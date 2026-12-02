@@ -19,8 +19,9 @@ public sealed class LauncherForm : Form
     private readonly Button _restore = new() { Text = "还原", AutoSize = true };
     private readonly CheckBox _startWithWindows = new() { Text = "随 Windows 登录启动", AutoSize = true };
     private readonly CheckBox _startGameWhenReady = new() { Text = "服务器就绪后自动进入游戏", AutoSize = true };
-    private readonly CheckBox _mobileAccess = new() { Text = "允许同一局域网手机访问", AutoSize = true };
-    private readonly ComboBox _gameplayProfile = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 210 };
+    private readonly TableLayoutPanel _root;
+    private readonly FlowLayoutPanel _primaryRow;
+    private readonly FlowLayoutPanel _secondaryRow;
     private readonly Label _networkDescription = new()
     {
         AutoSize = true,
@@ -43,48 +44,38 @@ public sealed class LauncherForm : Form
         this._startInBackground = startInBackground;
         this.Text = "OpenMU 本地版";
         this.StartPosition = FormStartPosition.CenterScreen;
-        this.MinimumSize = new Size(640, 300);
-        this.Size = new Size(720, 340);
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(16) };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        this._root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(16) };
+        this._root.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        this._root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        this._root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        this._root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         this._status.Font = new Font(this.Font, FontStyle.Bold);
-        root.Controls.Add(this._status, 0, 0);
+        this._root.Controls.Add(this._status, 0, 0);
 
-        var primary = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-        primary.Controls.AddRange(new Control[] { this._start, this._stop, this._game, this._admin, this._backup, this._restore });
-        root.Controls.Add(primary, 0, 1);
+        this._primaryRow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+        };
+        this._primaryRow.Controls.AddRange(new Control[] { this._start, this._stop, this._game, this._admin, this._backup, this._restore });
+        this._root.Controls.Add(this._primaryRow, 0, 1);
 
-        var secondary = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+        this._secondaryRow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+        };
         var logs = new Button { Text = "日志", AutoSize = true };
         var data = new Button { Text = "数据目录", AutoSize = true };
-        secondary.Controls.AddRange(new Control[] { logs, data, this._startWithWindows, this._startGameWhenReady, this._mobileAccess });
-        root.Controls.Add(secondary, 0, 2);
-        var profile = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-        profile.Controls.Add(new Label { Text = "数值规则", AutoSize = true, Margin = new Padding(3, 7, 6, 0) });
-        this._gameplayProfile.Items.AddRange(new object[]
-        {
-            "手机版平衡（标准）",
-            "手机版平衡（轻松）",
-            "手机版平衡（旅程）",
-            "原本地单机规则",
-        });
-        this._gameplayProfile.SelectedIndex = manager.Settings.GameplayProfile switch
-        {
-            "balance-v1-standard" => 0,
-            "balance-v1-relaxed" => 1,
-            "balance-v1-journey" => 2,
-            _ => 3,
-        };
-        profile.Controls.Add(this._gameplayProfile);
-        profile.Controls.Add(new Label { Text = "更改后重启服务；已有数据库不会自动转换。", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(8, 7, 3, 0) });
-        root.Controls.Add(profile, 0, 3);
-        root.Controls.Add(this._networkDescription, 0, 4);
-        this.Controls.Add(root);
+        this._secondaryRow.Controls.AddRange(new Control[] { logs, data, this._startWithWindows, this._startGameWhenReady });
+        this._root.Controls.Add(this._secondaryRow, 0, 2);
+        this._root.Controls.Add(this._networkDescription, 0, 3);
+        this.Controls.Add(this._root);
 
         this._start.Click += this.OnStartClicked;
         this._stop.Click += this.OnStopClicked;
@@ -96,11 +87,8 @@ public sealed class LauncherForm : Form
         data.Click += (_, _) => this.RunSynchronous(this._manager.OpenDataDirectory);
         this._startWithWindows.CheckedChanged += this.OnStartWithWindowsChanged;
         this._startGameWhenReady.CheckedChanged += this.OnStartGameWhenReadyChanged;
-        this._mobileAccess.CheckedChanged += this.OnMobileAccessChanged;
-        this._gameplayProfile.SelectedIndexChanged += this.OnGameplayProfileChanged;
         this._startWithWindows.Checked = manager.Settings.StartWithWindows;
         this._startGameWhenReady.Checked = manager.Settings.StartGameWhenReady;
-        this._mobileAccess.Checked = manager.Settings.MobileAccessEnabled;
         this.UpdateNetworkDescription();
 
         var trayMenu = new ContextMenuStrip();
@@ -129,7 +117,15 @@ public sealed class LauncherForm : Form
             this._trayIcon.Dispose();
         };
         this.ApplyStatus(this._manager.Status);
+        this.ApplyMinimumWindowSize(resetSize: true);
         this.Shown += this.OnShown;
+    }
+
+    /// <inheritdoc />
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        this.ApplyMinimumWindowSize();
     }
 
     private void OnStartClicked(object? sender, EventArgs e)
@@ -152,23 +148,41 @@ public sealed class LauncherForm : Form
     private void OnHealthTimerTick(object? sender, EventArgs e)
         => _ = this._manager.CheckHealthAsync(CancellationToken.None);
 
-    private void OnMobileAccessChanged(object? sender, EventArgs e)
+    private void ApplyMinimumWindowSize(bool resetSize = false)
     {
-        this._manager.Settings.MobileAccessEnabled = this._mobileAccess.Checked;
-        this._manager.SaveSettings();
-        this.UpdateNetworkDescription();
-    }
+        this._root.PerformLayout();
+        var dpiScale = this.DeviceDpi > 0 ? this.DeviceDpi / 96f : 1f;
+        int Scale(int pixelsAt96Dpi) => (int)Math.Ceiling(pixelsAt96Dpi * dpiScale);
 
-    private void OnGameplayProfileChanged(object? sender, EventArgs e)
-    {
-        this._manager.Settings.GameplayProfile = this._gameplayProfile.SelectedIndex switch
+        var primarySize = this._primaryRow.GetPreferredSize(Size.Empty);
+        var secondarySize = this._secondaryRow.GetPreferredSize(Size.Empty);
+        var descriptionSize = this._networkDescription.GetPreferredSize(Size.Empty);
+
+        var widestButtonRow = Math.Max(
+            primarySize.Width + this._primaryRow.Margin.Horizontal,
+            secondarySize.Width + this._secondaryRow.Margin.Horizontal);
+
+        var minClientWidth = Math.Max(
+            Scale(490),
+            this._root.Padding.Horizontal + widestButtonRow + Scale(16));
+
+        var statusHeight = (int)this._root.RowStyles[0].Height;
+        var requiredContentHeight = this._root.Padding.Vertical
+            + statusHeight
+            + primarySize.Height + this._primaryRow.Margin.Vertical
+            + secondarySize.Height + this._secondaryRow.Margin.Vertical
+            + descriptionSize.Height + this._networkDescription.Margin.Vertical
+            + Scale(36);
+        var minClientHeight = Math.Max(Scale(228), requiredContentHeight);
+
+        var minWindowSize = this.SizeFromClientSize(new Size(minClientWidth, minClientHeight));
+        this.MinimumSize = minWindowSize;
+        if (resetSize || this.Width < minWindowSize.Width || this.Height < minWindowSize.Height)
         {
-            0 => "balance-v1-standard",
-            1 => "balance-v1-relaxed",
-            2 => "balance-v1-journey",
-            _ => "solo",
-        };
-        this._manager.SaveSettings();
+            this.Size = new Size(
+                Math.Max(resetSize ? 0 : this.Width, minWindowSize.Width),
+                Math.Max(resetSize ? 0 : this.Height, minWindowSize.Height));
+        }
     }
 
     private void UpdateNetworkDescription()
@@ -191,6 +205,7 @@ public sealed class LauncherForm : Form
 
     private void OnShown(object? sender, EventArgs e)
     {
+        this.ApplyMinimumWindowSize();
         if (this._startInBackground)
         {
             this.Hide();

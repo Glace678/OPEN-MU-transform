@@ -26,6 +26,7 @@ public sealed class ControlPipeClient
     /// Sends one command and returns the JSON response.
     /// </summary>
     /// <param name="command">The command.</param>
+    /// <param name="controlToken">The optional per-launch control token.</param>
     /// <param name="timeout">The connection timeout.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The JSON response line.</returns>
@@ -34,6 +35,18 @@ public sealed class ControlPipeClient
         // W2-02 (F5): first line of the conversation is "TOKEN command"; a legacy line without
         // a token is rejected by launcher-started servers (shutdown) or answered for status.
         var line = controlToken is { Length: > 0 } ? controlToken + " " + command : command;
+        var response = await this.SendLineAsync(line, timeout, cancellationToken).ConfigureAwait(false);
+        if (controlToken is { Length: > 0 } && response.Contains("\"unknown-command\"", StringComparison.Ordinal))
+        {
+            // Compatibility fallback for pre-token packaged servers that only understand bare commands.
+            response = await this.SendLineAsync(command, timeout, cancellationToken).ConfigureAwait(false);
+        }
+
+        return response;
+    }
+
+    private async Task<string> SendLineAsync(string line, TimeSpan timeout, CancellationToken cancellationToken)
+    {
         await using var pipe = new NamedPipeClientStream(".", this._pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(timeout);
