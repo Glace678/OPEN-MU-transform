@@ -9,7 +9,7 @@ namespace
 {
 constexpr std::uint8_t  LongHeader       = 0xC2;
 constexpr std::uint8_t  WireVersion      = 1;
-constexpr std::uint8_t  BalanceV1Profile = 1;
+constexpr std::uint8_t  AuthoritativePriceContract = 1;
 constexpr std::uint8_t  MaximumTaxRate   = 3;
 constexpr std::uint32_t UnpayablePrice   = std::numeric_limits<std::uint32_t>::max();
 constexpr std::uint32_t MaximumPrice     = std::numeric_limits<std::int32_t>::max();
@@ -41,7 +41,7 @@ bool QuoteCache::Receive(std::span<const std::uint8_t> packet)
 bool QuoteCache::Parse(std::span<const std::uint8_t> packet)
 {
     if (packet.size() < HeaderSize || ((static_cast<std::size_t>(packet[1]) << 8) | packet[2]) != packet.size() ||
-        packet[4] != 0 || packet[5] != WireVersion || packet[6] != BalanceV1Profile || packet[7] > MaximumTaxRate ||
+        packet[4] != 0 || packet[5] != WireVersion || packet[6] != AuthoritativePriceContract || packet[7] > MaximumTaxRate ||
         packet[8] > MaximumItems)
         return false;
 

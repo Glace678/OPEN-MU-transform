@@ -69,3 +69,9 @@ mu_add_test(
     SOURCES MerchantPriceQuoteTests.cpp
         ${CMAKE_SOURCE_DIR}/src/source/Network/Server/MerchantPriceQuoteCache.cpp
 )
+
+mu_add_test(
+    NAME core_travel_quote_tests
+    SOURCES TravelQuoteTests.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Network/Server/TravelQuoteCache.cpp
+)

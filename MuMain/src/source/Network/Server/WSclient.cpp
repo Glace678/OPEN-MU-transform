@@ -44,6 +44,7 @@
 #include "Network/Server/ServerResultHapticPolicy.h"
 #include "Network/Server/SoloCashShopPackets.h"
 #include "Network/Server/MerchantPricePackets.h"
+#include "Network/Server/TravelQuoteCache.h"
 #include "Network/Server/ItemWireLayout.h"
 #include "Network/Server/PacketDispatchPolicy.h"
 #include "Data/GameConfig/GameConfig.h"
@@ -1035,6 +1036,7 @@ extern void StopMusic();
 void InitGame()
 {
     Network::MerchantPrices::Cache().Reset();
+    Network::TravelQuotes::Cache().Reset();
     EnableUse      = 0;
     SendGetItem    = -1;
     SummonLife     = 0;
@@ -14662,7 +14664,10 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
             }
             break;
         case Network::MerchantPrices::QuoteCache::PacketCode:
-            Network::MerchantPrices::Cache().Receive(received_span);
+            if (received_span.size() > 4 && received_span[4] == Network::TravelQuotes::QuoteCache::Subtype)
+                (void)Network::TravelQuotes::Cache().Receive(received_span);
+            else
+                Network::MerchantPrices::Cache().Receive(received_span);
             break;
         case 0x31:
             //AddDebugText(ReceiveBuffer,Size);

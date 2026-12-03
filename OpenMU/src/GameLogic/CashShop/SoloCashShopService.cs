@@ -40,6 +40,12 @@ public sealed class SoloCashShopService
                 return SoloCashShopResult.InvalidPlayerState;
             }
 
+            if (SoloTides.IsEnabled(player.GameContext.Configuration))
+            {
+                // Only legacy storage recovery is available. Reading the UI cannot mint a wallet.
+                return SoloCashShopResult.Success;
+            }
+
             var state = SoloCashShopState.Read(player.Account!.SoloCashShopData);
             return string.IsNullOrEmpty(player.Account.SoloCashShopData)
                 ? await CommitAsync(player, state).ConfigureAwait(false) : SoloCashShopResult.Success;
@@ -62,6 +68,11 @@ public sealed class SoloCashShopService
             if (!CanUse(player))
             {
                 return SoloCashShopResult.InvalidPlayerState;
+            }
+
+            if (SoloTides.IsEnabled(player.GameContext.Configuration))
+            {
+                return SoloCashShopResult.OfferNotFound;
             }
 
             var offer = SoloCashShopCatalog.GetOffers(player.GameContext.Configuration).FirstOrDefault(o => o.Id == offerId);
@@ -119,6 +130,11 @@ public sealed class SoloCashShopService
             if (!CanUse(player))
             {
                 return SoloCashShopResult.InvalidPlayerState;
+            }
+
+            if (SoloTides.IsEnabled(player.GameContext.Configuration))
+            {
+                return SoloCashShopResult.GenericFailure;
             }
 
             var state = SoloCashShopState.Read(player.Account!.SoloCashShopData);

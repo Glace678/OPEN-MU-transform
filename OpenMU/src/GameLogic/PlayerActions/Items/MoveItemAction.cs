@@ -123,6 +123,7 @@ public class MoveItemAction
     private async ValueTask FullStackAsync(Player player, IStorage sourceStorage, Item sourceItem, Item targetItem)
     {
         targetItem.Durability += sourceItem.Durability;
+        SoloTidesStarterSupplies.SyncQuiver(player, targetItem);
         await sourceStorage.RemoveItemAsync(sourceItem).ConfigureAwait(false);
         await player.InvokeViewPlugInAsync<IItemMoveFailedPlugIn>(p => p.ItemMoveFailedAsync(sourceItem)).ConfigureAwait(false);
         await player.InvokeViewPlugInAsync<Views.Inventory.IItemRemovedPlugIn>(p => p.RemoveItemAsync(sourceItem.ItemSlot)).ConfigureAwait(false);
@@ -134,6 +135,8 @@ public class MoveItemAction
         var partialAmount = (byte)Math.Min(targetItem.Definition!.Durability - targetItem.Durability, sourceItem.Durability);
         targetItem.Durability += partialAmount;
         sourceItem.Durability -= partialAmount;
+        SoloTidesStarterSupplies.SyncQuiver(player, sourceItem);
+        SoloTidesStarterSupplies.SyncQuiver(player, targetItem);
         await player.InvokeViewPlugInAsync<IItemMoveFailedPlugIn>(p => p.ItemMoveFailedAsync(sourceItem)).ConfigureAwait(false);
         await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(sourceItem, false)).ConfigureAwait(false);
         await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(targetItem, false)).ConfigureAwait(false);
@@ -266,6 +269,9 @@ public class MoveItemAction
         return result;
     }
 
+    private static bool IsPlainQuiver(Item item) =>
+        !item.HasSkill && item.SocketCount == 0 && item.ItemOptions.Count == 0 && item.ItemSetGroups.Count == 0;
+
     private async ValueTask<Movement> CanMoveAsync(Player player, Item item, byte toSlot, byte fromSlot, StorageInfo? toStorage, StorageInfo? fromStorage)
     {
         if (toStorage is null || fromStorage is null)
@@ -285,6 +291,26 @@ public class MoveItemAction
         if (toStorage.Storage == player.Inventory && toSlot <= LastEquippableItemSlotIndex)
         {
             var itemDefinition = item.Definition;
+            // Keep all normal equipment replacement restrictions. The campaign permits the
+            // player to refill a matching quiver from their own backpack without unequipping it.
+            if (fromStorage.Storage == player.Inventory && fromSlot > LastEquippableItemSlotIndex
+                && itemDefinition is { IsAmmunition: true, Group: 4, Number: 7 or 15 }
+                && SoloTides.IsEnabled(player.GameContext.Configuration)
+                && storage.GetItem(toSlot) is { } equippedAmmo
+                && ReferenceEquals(equippedAmmo, player.Inventory?.EquippedAmmunitionItem))
+            {
+                // Arrows are wearable items, so the ordinary consumable-stack helpers
+                // deliberately reject them. Respect the existing quiver's actual capacity.
+                if (item.IsSameItemAs(equippedAmmo) && IsPlainQuiver(item) && IsPlainQuiver(equippedAmmo)
+                    && item.Durability is > 0 and <= byte.MaxValue
+                    && equippedAmmo.Durability >= 0 && equippedAmmo.Durability < itemDefinition.Durability)
+                {
+                    return item.Durability + equippedAmmo.Durability <= itemDefinition.Durability
+                        ? Movement.CompleteStack
+                        : Movement.PartiallyStack;
+                }
+            }
+
             if (storage.GetItem(toSlot) != null || itemDefinition?.ItemSlot is null)
             {
                 return Movement.None;

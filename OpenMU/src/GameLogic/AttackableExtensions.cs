@@ -323,6 +323,48 @@ public static class AttackableExtensions
             }
         }
 
+        if (isPvp && SoloTides.IsEnabled(attackerPlayer!.GameContext.Configuration))
+        {
+            dmg = SoloTidesWorldBudget.CompactPlayerVersusPlayerHit(dmg,
+                defender.Attributes[Stats.MaximumHealth], defender.Attributes[Stats.MaximumShield]);
+        }
+        else if (defender is Player && attacker is Monster worldAttacker)
+        {
+            if (worldAttacker.WorldBudget is { } budget)
+            {
+                dmg = SoloTidesWorldBudget.CompactIncomingHit(dmg, defender.Attributes[Stats.MaximumHealth], budget.Elite, budget.Boss);
+            }
+            else if (worldAttacker.FinaleBudget is { IsFinalBoss: true })
+            {
+                dmg = SoloTidesWorldBudget.CompactIncomingHit(dmg, defender.Attributes[Stats.MaximumHealth], false, true);
+            }
+            else if (worldAttacker.EventBudget is { } eventBudget)
+            {
+                dmg = SoloTidesWorldBudget.CompactIncomingHit(dmg, defender.Attributes[Stats.MaximumHealth], !eventBudget.Heavy, eventBudget.Heavy);
+            }
+        }
+        else if ((attackerPlayer is not null || attacker is Monster { SummonedBy: not null }) && defender is Monster tideTarget)
+        {
+            if (tideTarget.StarterBudget is not null)
+            {
+                dmg = skill is null && !isCombo && attacker is Player
+                    ? SoloTidesStarterBudget.CompactBasicHit(dmg, attacker.Attributes[Stats.Level])
+                    : SoloTidesWorldBudget.CompactHit(dmg, 13 + (0.82 * Math.Clamp(attacker.Attributes[Stats.Level], 1, 40)));
+            }
+            else if (tideTarget.WorldBudget is { } world)
+            {
+                dmg = SoloTidesWorldBudget.CompactHit(dmg, world.DirectHitCeiling);
+            }
+            else if (tideTarget.FinaleBudget is { IsFinalBoss: true })
+            {
+                dmg = SoloTidesWorldBudget.CompactHit(dmg, 192);
+            }
+            else if (tideTarget.EventBudget is { } eventBudget)
+            {
+                dmg = SoloTidesWorldBudget.CompactHit(dmg, eventBudget.DamageCeiling);
+            }
+        }
+
         // Clamp before the unsigned cast. A negative result (e.g. heavy reduction
         // or combo adjustment) would otherwise wrap unchecked into a huge uint and
         // apply massive damage; mana toll must not be negative either.

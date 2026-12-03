@@ -114,7 +114,9 @@ public class CastleSiegePlugIn : IPeriodicTaskPlugIn, IObjectAddedToMapPlugIn, I
     /// <returns>The Castle Siege context, or <see langword="null"/>.</returns>
     public CastleSiegeContext? GetContext(IGameContext gameContext)
     {
-        return this._contexts.TryGetValue(gameContext, out var context) ? context : null;
+        // The periodic worker inserts the context before awaiting persistence. Players
+        // entering in that window get the initial broadcast when loading completes.
+        return this._contexts.TryGetValue(gameContext, out var context) && context.IsInitialized ? context : null;
     }
 
     /// <summary>

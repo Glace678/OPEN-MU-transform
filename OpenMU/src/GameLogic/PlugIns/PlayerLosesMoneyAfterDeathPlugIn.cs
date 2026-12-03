@@ -40,6 +40,17 @@ public class PlayerLosesMoneyAfterDeathPlugIn : IAttackableGotKilledPlugIn, ISup
             return;
         }
 
+        if (SoloTides.IsEnabled(player.GameContext.Configuration) && selectedCharacter.State <= HeroState.Normal)
+        {
+            var loss = SoloTidesContentEconomy.DeathWalletLoss(player.Money, (int)attributes[Stats.Level], characterClass.IsMasterClass);
+            if (loss > 0)
+            {
+                player.TryRemoveMoney(loss);
+            }
+
+            return;
+        }
+
         this.Configuration ??= CreateDefaultConfiguration();
         var losses = this.GetLossPercentage((int)attributes[Stats.Level], characterClass.IsMasterClass);
         var inventoryLoss = (int)(player.Money * losses.InventoryLoss / 100.0);

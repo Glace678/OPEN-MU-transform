@@ -21,6 +21,7 @@ public class CastleSiegeContext : IEventStateProvider
     private static readonly TimeSpan JoinSideEffectDuration = TimeSpan.FromDays(7);
 
     private readonly IGameContext _gameContext;
+    private volatile bool _isInitialized;
     private readonly object _guildRebindLock = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Player, CastleSiegeJoinSide> _notifiedPlayerJoinSides = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Player, byte> _siegeMapPlayers = new();
@@ -159,7 +160,7 @@ public class CastleSiegeContext : IEventStateProvider
     /// <summary>
     /// Gets a value indicating whether the context has been initialized.
     /// </summary>
-    internal bool IsInitialized { get; private set; }
+    internal bool IsInitialized => this._isInitialized;
 
     /// <summary>
     /// Gets the game context.
@@ -678,7 +679,7 @@ public class CastleSiegeContext : IEventStateProvider
         this.SetPeriod(period);
         await this.InitializeSiegeMapPlayersAsync().ConfigureAwait(false);
         this.NextNpcSaveUtc = utcNow.AddMinutes(2);
-        this.IsInitialized = true;
+        this._isInitialized = true;
         return period;
     }
 

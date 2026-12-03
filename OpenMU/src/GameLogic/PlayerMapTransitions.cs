@@ -405,7 +405,12 @@ internal sealed class PlayerMapTransitions
     {
         var player = this._player;
         var spawnPoint = gate.GetRandomPoint();
-        if (this._isRecoveringFromBlockedSpawn
+        // A paid town warp rolls a square just like a newly created character. If its
+        // rectangle straddles a wall, choose a real tile on the intended map before the
+        // client commits the transition. Keep event exits and other profiles unchanged.
+        var campaignTownGate = SoloTides.IsEnabled(player.GameContext.Configuration)
+            && (gate.IsSpawnGate || player.GameContext.Configuration.WarpList.Any(w => ReferenceEquals(w.Gate, gate)));
+        if ((this._isRecoveringFromBlockedSpawn || campaignTownGate)
             && gate.Map is { } definition
             && await player.GameContext.GetMapAsync(definition.Number.ToUnsigned()).ConfigureAwait(false) is { } targetMap
             && !targetMap.Terrain.WalkMap[spawnPoint.X, spawnPoint.Y])

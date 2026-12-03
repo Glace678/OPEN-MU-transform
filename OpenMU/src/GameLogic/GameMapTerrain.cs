@@ -136,6 +136,81 @@ public class GameMapTerrain
     }
 
     /// <summary>
+    /// Selects a real, preferably safe, tile before the new-character position is sent to a client.
+    /// Uses the same packed terrain rules as the live map without creating map objects during account writes.
+    /// </summary>
+    internal static Point GetStartingCoordinate(GameMapDefinition map, ExitGate? preferredGate, Point preferred)
+    {
+        var data = map.TerrainData;
+        if (data is null)
+        {
+            return preferred;
+        }
+
+        byte Tile(int x, int y)
+        {
+            var index = 3 + (y * MapSize) + x;
+            return index < data.Length ? data[index] : byte.MaxValue;
+        }
+
+        Point? SafeInGate(ExitGate? gate)
+        {
+            if (gate is null)
+            {
+                return null;
+            }
+
+            for (var x = Math.Min((int)gate.X1, gate.X2); x <= Math.Max((int)gate.X1, gate.X2); x++)
+            {
+                for (var y = Math.Min((int)gate.Y1, gate.Y2); y <= Math.Max((int)gate.Y1, gate.Y2); y++)
+                {
+                    if (Tile(x, y) == 1)
+                    {
+                        return new Point((byte)x, (byte)y);
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        if (Tile(preferred.X, preferred.Y) == 1)
+        {
+            return preferred;
+        }
+
+        if (SafeInGate(preferredGate) is { } safeTile)
+        {
+            return safeTile;
+        }
+
+        foreach (var gate in map.ExitGates.Where(g => g.IsSpawnGate && !ReferenceEquals(g, preferredGate)))
+        {
+            if (SafeInGate(gate) is { } alternateTile)
+            {
+                return alternateTile;
+            }
+        }
+
+        Point? walkable = IsWalkableTile(Tile(preferred.X, preferred.Y)) ? preferred : null;
+        for (var index = 0; index < Math.Min(data.Length - 3, MapSize * MapSize); index++)
+        {
+            var value = data[3 + index];
+            if (value == 1)
+            {
+                return new Point((byte)(index % MapSize), (byte)(index / MapSize));
+            }
+
+            if (walkable is null && IsWalkableTile(value))
+            {
+                walkable = new Point((byte)(index % MapSize), (byte)(index / MapSize));
+            }
+        }
+
+        return walkable ?? preferred;
+    }
+
+    /// <summary>
     /// Gets a random drop coordinate at the specified point in the specified radius.
     /// </summary>
     /// <param name="point">The target point.</param>
@@ -191,11 +266,14 @@ public class GameMapTerrain
             byte x = (byte)(i & 0xFF);
             byte y = (byte)((i >> 8) & 0xFF);
             byte value = data[i];
-            this.WalkMap[x, y] = value == 0 || value == 1;
+            this.WalkMap[x, y] = IsWalkableTile(value);
             this.SafezoneMap[x, y] = value == 1;
             this.UpdateAiGridValue(x, y);
         }
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsWalkableTile(byte value) => value is 0 or 1;
 
     /// <summary>
     /// Scans the terrain for the two lookups which are derived from it, in a single pass: the
