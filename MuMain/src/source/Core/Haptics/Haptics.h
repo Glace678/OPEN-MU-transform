@@ -46,7 +46,7 @@ struct ControllerPhrase
 {
     // Fixed-size, copyable voice. Small semantic cue tags share one
     // controller limiter without allocating a vector for each hit/cast.
-    std::array<HapticPulse, 3> pulses{};
+    std::array<HapticPulse, 4> pulses{};
     std::uint8_t count = 0;
     int priority = 0;
     std::uint32_t repeatMs = 0;
@@ -80,6 +80,7 @@ public:
     const HapticSettings& GetSettings() const { return m_settings; }
     bool                  Publish(HapticEvent event, double nowMs);
     bool                  PublishCombat(const ControllerPhrase& phrase, double nowMs);
+    void                  MarkCombatIntent(double nowMs);
     void                  Update(double nowMs);
     void                  Stop();
     bool                  SupportsRumble() const { return m_output.SupportsRumble(); }
@@ -91,6 +92,8 @@ private:
     void UpdateHandset(double nowMs);
     bool PublishController(HapticEvent event, double nowMs);
     bool AdmitController(const ControllerPhrase& phrase, double nowMs, bool landmark, bool bypassCategory);
+    bool ReadyForController() const;
+    bool CanRepeat(const ControllerPhrase& phrase, double nowMs) const;
     void UpdateController(double nowMs);
     void EndOutput();
 
@@ -100,6 +103,12 @@ private:
     std::optional<ControllerPhrase> m_voice;
     double m_voiceStart = 0;
     double m_voiceEnd = 0;
+    struct EarlyCue { HapticEvent event; double requestedAt; };
+    // One brief lookahead slot for low-value clicks and same-frame milestones,
+    // never a queue of motor pulses. A real result can replace it without noise.
+    std::optional<EarlyCue> m_earlyCue;
+    std::optional<double> m_levelRequestAt;
+    std::optional<double> m_combatIntentAt;
     std::optional<double> m_budgetTime;
     double m_regularBudget = 310;
     double m_landmarkBudget = 300;

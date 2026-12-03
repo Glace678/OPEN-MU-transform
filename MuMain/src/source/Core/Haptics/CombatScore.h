@@ -92,7 +92,7 @@ constexpr Tone CharacterTone(unsigned cls)
     return cls < std::size(ClassTones) ? ClassTones[cls] : Tone{100, 100, 0, 0, 0};
 }
 
-constexpr const SkillDescription* FindSkill(unsigned id)
+constexpr std::size_t FindSkillIndex(unsigned id)
 {
     std::size_t a = 0, b = std::size(Skills);
     while (a < b)
@@ -103,7 +103,13 @@ constexpr const SkillDescription* FindSkill(unsigned id)
         else
             b = m;
     }
-    return a < std::size(Skills) && Skills[a].id == id ? &Skills[a] : nullptr;
+    return a < std::size(Skills) && Skills[a].id == id ? a : std::size(Skills);
+}
+
+constexpr const SkillDescription* FindSkill(unsigned id)
+{
+    const auto index = FindSkillIndex(id);
+    return index < std::size(Skills) ? &Skills[index] : nullptr;
 }
 
 constexpr Gesture GestureFor(const SkillDescription& skill) { return FindSkill(skill.base)->gesture; }
@@ -195,6 +201,18 @@ constexpr ControllerPhrase Compose(unsigned cls, Phrase motif, unsigned grade, P
     if (phase == Phase::Miss || phase == Phase::Denied || phase == Phase::ChargeStep)
         motif.count = 1;
     group.count = motif.count;
+    // Give one strong stroke a secondary actuator floor rather than raising
+    // the whole phrase. A pad driven mainly by one motor can recover the cue;
+    // weaker tails/rests still carry the class and skill rhythm on dual pads.
+    unsigned anchor = 0;
+    for (unsigned i = 1; i < motif.count; ++i)
+    {
+        const auto weight = [](const Beat& beat) {
+            return (beat.low > beat.high ? beat.low : beat.high) * (beat.on + 42);
+        };
+        if (weight(motif.beats[i]) > weight(motif.beats[anchor]))
+            anchor = i;
+    }
     for (unsigned i = 0; i < motif.count; ++i)
     {
         const auto beat = motif.beats[i];
@@ -223,6 +241,16 @@ constexpr ControllerPhrase Compose(unsigned cls, Phrase motif, unsigned grade, P
         {
             on = 27;
             high += 3 * static_cast<int>(resultGrade);
+        }
+        if (i == anchor && (phase == Phase::Cast || phase == Phase::Contact))
+        {
+            const int main = low > high ? low : high;
+            const int lowFloor = Limit(16 + main / 4, 19, 32);
+            const int highFloor = Limit(12 + main / 4, 16, 25);
+            low = low < lowFloor ? lowFloor : low;
+            high = high < highFloor ? highFloor : high;
+            if (on < 39)
+                on += 9; // leave short motions short; avoid a forceful longer boom
         }
         group.pulses[i] = {Limit(low, 0, 86) / 100.0f, Limit(high, 0, 77) / 100.0f,
                            static_cast<std::uint32_t>(Limit(on, 18, 120)), static_cast<std::uint32_t>(rest)};
@@ -254,8 +282,8 @@ constexpr bool CompleteSkillScore()
         const auto& row = Skills[i];
         if ((i && Skills[i - 1].id >= row.id) || row.classMask == 0)
             return false;
-        const auto* root = FindSkill(row.base);
-        if (!root || root->base != root->id || !root->phrase.count)
+        const auto root = FindSkillIndex(row.base);
+        if (root == std::size(Skills) || Skills[root].base != Skills[root].id || !Skills[root].phrase.count)
             return false;
     }
     return true;

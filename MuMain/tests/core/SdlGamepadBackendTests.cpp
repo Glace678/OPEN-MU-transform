@@ -177,6 +177,7 @@ TEST_CASE("Every mapped button trigger and stick activation has input rumble")
         REQUIRE(SDL_SetJoystickVirtualButton(gamepad.joystick, button, true));
         SDL_UpdateJoysticks();
         service.Update(InputContext::World, now += 100, 640, 480, true);
+        service.Update(InputContext::World, now + 22, 640, 480, true);
         CHECK(gamepad.rumble.low > 0);
         CHECK(gamepad.rumble.high > 0);
         REQUIRE(SDL_SetJoystickVirtualButton(gamepad.joystick, button, false));
@@ -189,6 +190,7 @@ TEST_CASE("Every mapped button trigger and stick activation has input rumble")
         REQUIRE(SDL_SetJoystickVirtualAxis(gamepad.joystick, axis, SDL_JOYSTICK_AXIS_MAX));
         SDL_UpdateJoysticks();
         service.Update(InputContext::World, now += 100, 640, 480, true);
+        service.Update(InputContext::World, now + 22, 640, 480, true);
         CHECK(gamepad.rumble.high > 0);
         REQUIRE(SDL_SetJoystickVirtualAxis(gamepad.joystick, axis,
                                            axis >= SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? SDL_JOYSTICK_AXIS_MIN : 0));

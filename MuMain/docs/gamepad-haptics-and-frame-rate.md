@@ -90,9 +90,13 @@ the two motor amplitudes, the duration and rest of every beat, event
 ownership, priority and cooldown. Gameplay publishes confirmed results separately
 from input edges or cast animations. A mapped control edge alone requests a
 16 ms acknowledgment with a 150 ms minimum interval, never a hit or purchase.
+It waits briefly (~22 ms); a verified combat intent or higher-priority result can
+discard a pending click before it becomes a second vibration.
 
 On desktop, one active phrase owns its silences. Higher-priority cues can
-preempt; lower/equal-priority or over-budget cues are dropped, never queued.
+preempt; lower/equal-priority or over-budget cues are dropped, not replayed.
+An unplayed remainder shorter than 12 ms is skipped. The [player replay (中文)](gamepad-player-playtest.zh-CN.md)
+explains the duty limit, fused same-frame boss/level tail and actuator proxies.
 The global on-time budget and a small reserve for death/boss results prevent
 long sustained rumble even when many different events arrive. Each hardware
 command carries a deadline. Focus loss, device changes, disabling feedback

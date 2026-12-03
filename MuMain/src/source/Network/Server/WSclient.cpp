@@ -209,7 +209,10 @@ void Core::Haptics::Combat::OnBasicSubmitted(int target)
         const int left = Hero->Weapon[1].Type;
         const bool staff = right >= MODEL_STAFF && right < MODEL_STAFF + MAX_ITEM_INDEX;
         const auto style = StyleFromAnimation(Hero->Object.CurrentAction, blade(right) && blade(left), staff);
-        state->RequestBasic(target, style, SDL_GetTicks());
+        const auto now = SDL_GetTicks();
+        if (style != AttackStyle::Unidentified)
+            Core::Input::GamepadService::Instance().MarkCombatHapticIntent(static_cast<double>(now));
+        state->RequestBasic(target, style, now);
     }
 }
 
@@ -220,7 +223,10 @@ void Core::Haptics::Combat::OnSkillSubmitted(unsigned skill, int target, bool ar
         // 0/10000/0xffff are no-target values in area-skill paths.
         if (target < 0 || target > 0x7fff || (area && (target == 0 || target == 10000)))
             target = -1;
-        state->RequestSkill(skill, target, area, SDL_GetTicks());
+        const auto now = SDL_GetTicks();
+        if (FindSkill(skill))
+            Core::Input::GamepadService::Instance().MarkCombatHapticIntent(static_cast<double>(now));
+        state->RequestSkill(skill, target, area, now);
     }
 }
 
@@ -4008,7 +4014,8 @@ void ReceiveAttackDamageExtended(const BYTE* ReceiveBuffer, int Size)
                 {
                     const unsigned grade = *cue == Cue::HeavyHit ? 2 : *cue == Cue::CriticalHit ? 1 : 0;
                     const auto now = SDL_GetTicks();
-                    const auto hit = state->ConfirmedDamage(Key, actualDamage, grade, bRepeatedly || bEndRepeatedly, now);
+                    const auto hit = state->ConfirmedDamage(Key, actualDamage, grade, bRepeatedly || bEndRepeatedly,
+                                                            now, bEndRepeatedly);
                     if (hit.attributed)
                     {
                         PlayCombatPhrase(hit.phrase, now);

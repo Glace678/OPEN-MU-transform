@@ -12,6 +12,46 @@ namespace
 constexpr std::uint32_t MaximumPulseMs   = 500;
 constexpr std::uint32_t MaximumPatternMs = 1000;
 constexpr float         MaximumStrength  = 1.0f;
+constexpr std::uint32_t MinimumNewPulseMs = 12;
+constexpr double        EarlyCueDelayMs = 22;
+constexpr double        EarlyCueExpiryMs = 85;
+constexpr double        BossLevelPairMs = 36;
+constexpr double        RegularBudgetRefill = .19;
+
+bool IsEarlyCue(HapticEvent event)
+{
+    return event == HapticEvent::InputAcknowledged || event == HapticEvent::Confirmed || event == HapticEvent::LevelUp;
+}
+
+constexpr auto CueKey(HapticEvent event) { return static_cast<std::uint32_t>(event); }
+
+int FuseBossLevelTail(ControllerPhrase& voice)
+{
+    // Split the existing 92 ms bright tail into 49 + 43 ms. The level-up
+    // signature adds silence and a brighter last beat, not more motor-on time.
+    if (voice.count != 3 || voice.pulses[2].durationMs != 92)
+        return 0;
+    voice.pulses[2].lowFrequency = .14f;
+    voice.pulses[2].highFrequency = .51f;
+    voice.pulses[2].durationMs = 49;
+    voice.pulses[3] = {.26f, .63f, 43, 66};
+    voice.count = 4;
+    return 66;
+}
+
+ControllerPhrase MakeControllerPhrase(HapticEvent event)
+{
+    const auto& pattern = HapticScheduler::PatternFor(event);
+    ControllerPhrase phrase;
+    if (pattern.pulses.size() > phrase.pulses.size())
+        return phrase;
+    phrase.count = static_cast<std::uint8_t>(pattern.pulses.size());
+    phrase.key = CueKey(event);
+    phrase.priority = pattern.priority;
+    phrase.repeatMs = pattern.repeatMs;
+    std::copy(pattern.pulses.begin(), pattern.pulses.end(), phrase.pulses.begin());
+    return phrase;
+}
 
 HapticPattern MakePattern(HapticCategory category, int priority, std::initializer_list<HapticPulse> pulses)
 {
@@ -252,20 +292,77 @@ void HapticScheduler::UpdateHandset(double nowMs)
     m_outputScheduledUntilMs = nowMs + remainingMs;
 }
 
+bool HapticScheduler::ReadyForController() const
+{
+    return m_settings.enabled && m_settings.intensityPercent > 0 && m_output.SupportsRumble();
+}
+
+bool HapticScheduler::CanRepeat(const ControllerPhrase& phrase, double nowMs) const
+{
+    const auto last = m_lastPublished.find(phrase.key);
+    return last == m_lastPublished.end() || nowMs - last->second >= phrase.repeatMs;
+}
+
+void HapticScheduler::MarkCombatIntent(double nowMs)
+{
+    if (m_surface != HapticSurface::Controller || !std::isfinite(nowMs))
+        return;
+    m_combatIntentAt = nowMs;
+    if (m_earlyCue && m_earlyCue->event == HapticEvent::InputAcknowledged)
+        m_earlyCue.reset();
+}
+
 bool HapticScheduler::PublishController(HapticEvent event, double nowMs)
 {
-    const auto& pattern = PatternFor(event);
+    if (event == HapticEvent::InputAcknowledged && m_combatIntentAt &&
+        nowMs >= *m_combatIntentAt && nowMs - *m_combatIntentAt < EarlyCueDelayMs)
+        return false; // real local action on this frame, not a second button cue
     const bool isTest = event == HapticEvent::ShortTest || event == HapticEvent::LongTest;
-    if ((!isTest && !IsCategoryEnabled(pattern.category)) || pattern.pulses.size() > 3)
+    if (!ReadyForController() || (!isTest && !IsCategoryEnabled(PatternFor(event).category)))
         return false;
-    ControllerPhrase phrase;
-    phrase.count = static_cast<std::uint8_t>(pattern.pulses.size());
-    phrase.key = static_cast<std::uint32_t>(event);
-    phrase.priority = pattern.priority;
-    phrase.repeatMs = pattern.repeatMs;
-    std::copy(pattern.pulses.begin(), pattern.pulses.end(), phrase.pulses.begin());
-    const bool landmark = event == HapticEvent::Died || event == HapticEvent::BossDefeated;
-    return AdmitController(phrase, nowMs, landmark, true);
+    auto phrase = MakeControllerPhrase(event);
+    if (!phrase.count || !CanRepeat(phrase, nowMs))
+        return false;
+
+    if (event == HapticEvent::LevelUp)
+    {
+        if (m_voice && m_voice->key == CueKey(HapticEvent::BossDefeated) &&
+            nowMs >= m_voiceStart && nowMs - m_voiceStart <= BossLevelPairMs)
+        {
+            const int extraRest = FuseBossLevelTail(*m_voice);
+            if (!extraRest)
+                return false;
+            m_voiceEnd += extraRest;
+            m_lastPublished[phrase.key] = nowMs;
+            m_levelRequestAt.reset();
+            return true;
+        }
+        m_levelRequestAt = nowMs; // even if another sound currently owns the motors
+    }
+
+    if (IsEarlyCue(event))
+    {
+        if (m_voice && nowMs < m_voiceEnd && phrase.priority <= m_voice->priority)
+            return false;
+        if (m_earlyCue && nowMs - m_earlyCue->requestedAt <= EarlyCueExpiryMs &&
+            phrase.priority <= PatternFor(m_earlyCue->event).priority)
+            return false;
+        m_earlyCue = EarlyCue{event, nowMs};
+        return true;
+    }
+
+    const bool boss = event == HapticEvent::BossDefeated;
+    const bool paired = boss && m_settings.uiEnabled && m_levelRequestAt &&
+                        nowMs >= *m_levelRequestAt && nowMs - *m_levelRequestAt <= BossLevelPairMs &&
+                        FuseBossLevelTail(phrase) > 0;
+    if (!AdmitController(phrase, nowMs, boss || event == HapticEvent::Died, true))
+        return false;
+    if (paired)
+    {
+        m_lastPublished[CueKey(HapticEvent::LevelUp)] = nowMs;
+        m_levelRequestAt.reset();
+    }
+    return true;
 }
 
 bool HapticScheduler::PublishCombat(const ControllerPhrase& phrase, double nowMs)
@@ -276,21 +373,19 @@ bool HapticScheduler::PublishCombat(const ControllerPhrase& phrase, double nowMs
 
 bool HapticScheduler::AdmitController(const ControllerPhrase& phrase, double nowMs, bool landmark, bool bypassCategory)
 {
-    if (!std::isfinite(nowMs) || !m_settings.enabled || m_settings.intensityPercent <= 0 ||
-        (!bypassCategory && !m_settings.combatEnabled) || !m_output.SupportsRumble() ||
+    if (!std::isfinite(nowMs) || !ReadyForController() || (!bypassCategory && !m_settings.combatEnabled) ||
         !phrase.count || phrase.count > phrase.pulses.size())
         return false;
-    const auto last = m_lastPublished.find(phrase.key);
-    if (last != m_lastPublished.end() && nowMs - last->second < phrase.repeatMs)
+    if (!CanRepeat(phrase, nowMs))
         return false;
     if (m_voice && nowMs < m_voiceEnd && phrase.priority <= m_voice->priority)
         return false;
 
     // Milliseconds of motor-on time, not the span including rests. Refill at
-    // 22% regular and 8% reserve. Only boss victory and death may use reserve.
+    // 19% regular and 8% reserve. Only boss victory and death may use reserve.
     const double elapsed = m_budgetTime ? (std::max)(0.0, nowMs - *m_budgetTime) : 0.0;
     m_budgetTime = nowMs;
-    m_regularBudget = (std::min)(310.0, m_regularBudget + elapsed * .22);
+    m_regularBudget = (std::min)(310.0, m_regularBudget + elapsed * RegularBudgetRefill);
     m_landmarkBudget = (std::min)(300.0, m_landmarkBudget + elapsed * .08);
     double cost = 0, duration = 0;
     for (unsigned i = 0; i < phrase.count; ++i)
@@ -302,12 +397,24 @@ bool HapticScheduler::AdmitController(const ControllerPhrase& phrase, double now
         cost += pulse.durationMs;
         duration += pulse.durationMs + pulse.delayBeforeMs;
     }
+    ControllerPhrase admitted = phrase;
+    if (phrase.key == CueKey(HapticEvent::Injured) && m_regularBudget < cost && m_regularBudget >= 54.0)
+    {
+        // A distinctly heavy hurt cue is more useful than spending nothing
+        // after a combo burst. Shorten this one note; never exceed the bank.
+        admitted.count = 1;
+        admitted.pulses[0].durationMs = 54;
+        admitted.pulses[0].delayBeforeMs = 0;
+        cost = duration = 54.0;
+    }
     if (duration > MaximumPatternMs || cost > m_regularBudget + (landmark ? m_landmarkBudget : 0.0))
         return false;
     const double fromMain = (std::min)(cost, m_regularBudget);
     m_regularBudget -= fromMain;
     m_landmarkBudget -= cost - fromMain;
-    m_voice = phrase;
+    if (m_earlyCue && phrase.priority >= PatternFor(m_earlyCue->event).priority)
+        m_earlyCue.reset();
+    m_voice = admitted;
     m_voiceStart = nowMs;
     m_voiceEnd = nowMs + duration;
     m_lastPublished[phrase.key] = nowMs;
@@ -326,14 +433,30 @@ void HapticScheduler::EndOutput()
 
 void HapticScheduler::UpdateController(double nowMs)
 {
-    if (!m_voice)
-        return;
-    if (nowMs >= m_voiceEnd || !m_output.SupportsRumble())
+    if ((m_voice || m_earlyCue) && !ReadyForController())
     {
         m_voice.reset();
+        m_earlyCue.reset();
+        m_levelRequestAt.reset();
+        m_combatIntentAt.reset();
         EndOutput();
         return;
     }
+    if (m_voice && nowMs >= m_voiceEnd)
+    {
+        m_voice.reset();
+        EndOutput();
+    }
+    if (m_earlyCue && nowMs >= m_earlyCue->requestedAt + EarlyCueDelayMs)
+    {
+        const auto early = *m_earlyCue;
+        m_earlyCue.reset(); // no replay after a stall, rejection, or preemption
+        if (nowMs - early.requestedAt <= EarlyCueExpiryMs && IsCategoryEnabled(PatternFor(early.event).category) &&
+            AdmitController(MakeControllerPhrase(early.event), nowMs, false, true))
+            return;
+    }
+    if (!m_voice)
+        return;
     double start = m_voiceStart;
     for (unsigned i = 0; i < m_voice->count; ++i)
     {
@@ -344,6 +467,13 @@ void HapticScheduler::UpdateController(double nowMs)
         const double end = start + pulse.durationMs;
         if (nowMs < end)
         {
+            // A slow frame may find only the last milliseconds of an unplayed
+            // beat. Let the old hardware timeout stand instead of a tiny buzz.
+            if ((!m_outputActive || m_outputScheduledUntilMs != end) && end - nowMs < MinimumNewPulseMs)
+            {
+                EndOutput();
+                return;
+            }
             const float intensity = m_settings.intensityPercent / 100.0f;
             const auto low = ToMotorValue(pulse.lowFrequency, intensity);
             const auto high = ToMotorValue(pulse.highFrequency, intensity);
@@ -365,6 +495,9 @@ void HapticScheduler::UpdateController(double nowMs)
 void HapticScheduler::Stop()
 {
     m_voice.reset();
+    m_earlyCue.reset();
+    m_levelRequestAt.reset();
+    m_combatIntentAt.reset();
     // Keep thermal budgets across focus/device/settings changes.
     m_pulses.clear();
     m_lastPublished.clear();

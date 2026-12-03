@@ -69,3 +69,12 @@ mu_add_test(
     SOURCES MerchantPriceQuoteTests.cpp
         ${CMAKE_SOURCE_DIR}/src/source/Network/Server/MerchantPriceQuoteCache.cpp
 )
+
+# Deterministic player sequences, hardware deadlines and motor proxy.
+# This runs the real scheduler/feedback, even on runners without SDL devices.
+add_executable(gamepad_playtest
+    GamepadPlaytest.cpp
+    ${CMAKE_SOURCE_DIR}/src/source/Core/Haptics/Haptics.cpp)
+target_compile_features(gamepad_playtest PRIVATE cxx_std_20)
+target_include_directories(gamepad_playtest PRIVATE ${CMAKE_SOURCE_DIR}/src/source)
+add_test(NAME gamepad_playtest COMMAND gamepad_playtest --verify)

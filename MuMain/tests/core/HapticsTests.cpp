@@ -205,6 +205,12 @@ TEST_CASE("Every gamepad score reproduces its amplitudes, onsets and rests on a 
         HapticScheduler scheduler(out);
         double time = 100;
         REQUIRE(scheduler.Publish(event, time));
+        if (event == HapticEvent::Confirmed || event == HapticEvent::InputAcknowledged || event == HapticEvent::LevelUp)
+        {
+            CHECK(out.calls.empty());
+            time += 22;
+        }
+        const double onset = time;
         std::size_t call = 0;
         for (const auto& beat : phrase.pulses)
         {
@@ -231,8 +237,8 @@ TEST_CASE("Every gamepad score reproduces its amplitudes, onsets and rests on a 
             time += beat.durationMs;
             ++call;
         }
-        CHECK(time - 100 <= 500);
-        CHECK(phrase.repeatMs >= time - 100);
+        CHECK(time - onset <= 500);
+        CHECK(phrase.repeatMs >= time - onset);
         scheduler.Update(time);
         CHECK(out.stopCount >= 1);
     }
@@ -285,11 +291,16 @@ TEST_CASE("Crowded fights have a finite on-time and a landmark reserve")
         s.Update(t);
         for (auto e : {HapticEvent::NormalHit, HapticEvent::SkillArea, HapticEvent::Injured, HapticEvent::FocusMoved})
             if (s.Publish(e, t))
-                for (const auto& pulse : HapticScheduler::PatternFor(e).pulses)
-                    chargedRegular += pulse.durationMs;
+            {
+                if (e == HapticEvent::Injured)
+                    chargedRegular += out.calls.back().durationMs;
+                else
+                    for (const auto& pulse : HapticScheduler::PatternFor(e).pulses)
+                        chargedRegular += pulse.durationMs;
+            }
     }
     CHECK(chargedRegular > 300);
-    CHECK(chargedRegular <= 310 + 5000 * .22);
+    CHECK(chargedRegular <= 310 + 5000 * .19);
     REQUIRE(s.Publish(HapticEvent::BossDefeated, 5000));
 }
 
@@ -310,7 +321,7 @@ TEST_CASE("No replay after a frame stall or focus stop; intensity and unsupporte
     CHECK(out.calls.size() == 2);
     REQUIRE(s.Publish(HapticEvent::LevelUp, 500));
     s.Update(3000);
-    CHECK(out.calls.size() == 3);
+    CHECK(out.calls.size() == 2); // a stale deferred cue never fires on resume
     out.supported = false;
     CHECK_FALSE(s.Publish(HapticEvent::Died, 3200));
     out.supported = true;
@@ -532,4 +543,96 @@ TEST_CASE("Custom combat phrases reach the same deadline, motor scaling, setting
     HapticScheduler handset(phone, HapticSurface::Handset);
     CHECK_FALSE(handset.PublishCombat(frost, 100));
     CHECK(phone.calls.empty());
+}
+
+TEST_CASE("Immediate controller results replace speculative taps without a ghost pulse")
+{
+    FakeHapticOutput out;
+    HapticScheduler s(out);
+    CHECK(s.Publish(HapticEvent::InputAcknowledged, 100));
+    CHECK(out.calls.empty());
+    s.MarkCombatIntent(107);
+    s.Update(125);
+    CHECK(out.calls.empty());
+    CHECK_FALSE(s.Publish(HapticEvent::InputAcknowledged, 128)); // either order in a frame
+    REQUIRE(s.Publish(HapticEvent::Confirmed, 400));
+    REQUIRE(s.Publish(HapticEvent::PurchaseSucceeded, 411));
+    REQUIRE(out.calls.size() == 1);
+    CHECK(out.calls[0].durationMs == 28);
+    s.Update(434);
+    CHECK(out.calls.size() == 1);
+    s.Stop();
+    REQUIRE(s.Publish(HapticEvent::InputAcknowledged, 1000));
+    s.Update(1022);
+    REQUIRE(out.calls.size() == 2);
+    CHECK(out.calls[1].durationMs == 16);
+}
+
+TEST_CASE("A nearly missed beat is skipped instead of sending a four-millisecond rumble")
+{
+    FakeHapticOutput out;
+    HapticScheduler s(out);
+    REQUIRE(s.Publish(HapticEvent::PurchaseSucceeded, 100));
+    s.Update(130);
+    s.Update(210); // 4 ms remain in the second beat (172-214)
+    CHECK(out.calls.size() == 1);
+    s.Update(280);
+    CHECK(out.calls.size() == 1);
+}
+
+TEST_CASE("Boss plus level replaces its last beat in either order without adding motor-on time")
+{
+    for (bool levelFirst : {false, true})
+    {
+        FakeHapticOutput out;
+        HapticScheduler s(out);
+        if (levelFirst)
+        {
+            REQUIRE(s.Publish(HapticEvent::LevelUp, 100));
+            CHECK(out.calls.empty());
+        }
+        REQUIRE(s.Publish(HapticEvent::BossDefeated, 100));
+        if (!levelFirst)
+            REQUIRE(s.Publish(HapticEvent::LevelUp, 100));
+        CHECK_FALSE(s.Publish(HapticEvent::LevelUp, 101));
+        CHECK_FALSE(s.Publish(HapticEvent::PurchaseSucceeded, 250));
+        s.Update(281);
+        s.Update(447);
+        s.Update(562);
+        REQUIRE(out.calls.size() == 4);
+        CHECK(out.calls[0].durationMs == 106);
+        CHECK(out.calls[1].durationMs == 70);
+        CHECK(out.calls[2].durationMs == 49);
+        CHECK(out.calls[3].durationMs == 43);
+        CHECK(out.calls[3].high > out.calls[2].high);
+        s.Update(605);
+        CHECK(out.stopCount >= 1);
+    }
+
+    FakeHapticOutput out;
+    HapticScheduler s(out);
+    CHECK(s.Publish(HapticEvent::LevelUp, 100));
+    s.Update(122);
+    REQUIRE(out.calls.size() == 1);
+    CHECK(out.calls[0].durationMs == 38); // standalone shared upgrade is unchanged
+}
+
+TEST_CASE("Completed streaks do not mask a new local skill on the same target")
+{
+    Feedback f;
+    f.SetActor(5, CLASS_RAGEFIGHTER);
+    f.RequestSkill(261, 124, false, 100);
+    CHECK(f.ConfirmedCast(261, 124, 140).count > 0);
+    CHECK(f.ConfirmedDamage(124, true, 0, true, 163).phrase.count == 0);
+    CHECK(f.ConfirmedDamage(124, true, 0, true, 182, true).phrase.count == 0);
+    f.RequestSkill(262, 124, false, 200);
+    const auto next = f.ConfirmedDamage(124, true, 1, true, 246);
+    REQUIRE(next.phrase.count > 0);
+    CHECK(next.phrase.key == SkillPhrase(CLASS_RAGEFIGHTER, 262, Phase::Contact, 1).key);
+    CHECK(f.ConfirmedCast(262, 124, 261).count == 0);
+    CHECK(f.ConfirmedDamage(124, true, 1, true, 277, true).phrase.count == 0);
+
+    f.RequestSkill(261, 124, false, 350);
+    f.RequestSkill(262, 124, false, 356); // no final evidence; still ambiguous
+    CHECK(f.ConfirmedDamage(124, true, 0, true, 361).phrase.count == 0);
 }

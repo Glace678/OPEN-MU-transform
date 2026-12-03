@@ -107,18 +107,20 @@ public:
         return SkillPhrase(m_class, id, Phase::Cast);
     }
 
-    HitCue ConfirmedDamage(int target, bool damage, unsigned grade, bool streak, std::uint64_t now)
+    HitCue ConfirmedDamage(int target, bool damage, unsigned grade, bool streak, std::uint64_t now,
+                           bool finalStreak = false)
     {
         Intent* basic = nullptr;
         Intent* ability = nullptr;
         bool ambiguous = false;
         bool ownArea = false;
+        bool alreadyResolved = false;
         bool recentPet = false;
         for (auto& hint : m_intents)
         {
             if (!Recent(hint, now))
                 continue;
-            ownArea |= hint.area;
+            ownArea |= hint.area && !hint.resultClosed;
             if (hint.target != target)
                 continue;
             if (hint.style == AttackStyle::RavenSingle || hint.style == AttackStyle::RavenArea)
@@ -135,6 +137,11 @@ public:
             const auto* sk = FindSkill(hint.skill);
             if (streak && sk && GestureFor(*sk) != Gesture::Streak)
                 continue;
+            if (hint.resultClosed)
+            {
+                alreadyResolved = true;
+                continue;
+            }
             if (ability && ability->skill != hint.skill)
                 ambiguous = true;
             if (!ability || hint.serial > ability->serial)
@@ -145,9 +152,15 @@ public:
         if (ambiguous || recentPet || (basic && (ability || ownArea)))
             return {true, {}};
         if (streak && !ability)
-            return {ownArea, {}}; // never turn a RF continuation packet into a basic swing
+            return {ownArea || alreadyResolved, {}}; // a continuation is never a basic swing
         if (ability)
         {
+            const auto* skill = FindSkill(ability->skill);
+            // Exact direct hits have one result; the explicit RF final flag
+            // retires a streak. Keep old context just for cast dedupe, not
+            // as a contestant for the next different move on the same target.
+            if (finalStreak || (!streak && !ability->area && skill && GestureFor(*skill) == Gesture::Damage))
+                ability->resultClosed = true;
             if (ability->played || !damage)
                 return {true, {}};
             ability->played = true;
@@ -159,7 +172,7 @@ public:
             // Consume exactly one FIFO basic intent per personal damage ack.
             return {true, AttackPhrase(m_class, basic->style, damage ? Phase::Contact : Phase::Miss, grade)};
         }
-        return {ownArea, {}};
+        return {ownArea || alreadyResolved, {}};
     }
 
     ControllerPhrase PetAttack(int target, bool area, std::uint64_t now)
@@ -212,6 +225,7 @@ private:
         AttackStyle style = AttackStyle::Unidentified;
         bool area = false;
         bool played = false;
+        bool resultClosed = false;
         std::uint64_t time = 0, serial = 0;
     };
     struct Stamp { unsigned skill = 0; std::uint64_t time = 0; };
@@ -228,7 +242,7 @@ private:
     {
         auto& next = m_intents[m_cursor];
         m_cursor = (m_cursor + 1) % m_intents.size();
-        next = {skill, target, style, area, false, now, ++m_serial};
+        next = {skill, target, style, area, false, false, now, ++m_serial};
         return next;
     }
 
