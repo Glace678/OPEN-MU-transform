@@ -2,6 +2,7 @@
 //	NewUITextBox.cpp
 //=============================================================================
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "UI/NewUI/Widgets/NewUITextBox.h"
 #include "UI/Legacy/UIControls.h"
 #include "Core/Utilities/UsefulDef.h"
@@ -56,7 +57,7 @@ void CNewUITextBox::UpdateTextLayout()
 {
     g_pRenderText->SetFont(g_hFont);
     SIZE size{};
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), L"Ag", 2, &size);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), L"Ag", 2, &size);
     m_iTextHeight     = static_cast<int>(std::ceil(size.cy / g_fScreenRate_y));
     m_iTextLineHeight = std::max(1, m_iTextHeight + iLINE_INTERVAL);
     m_iLimitLine      = std::max(0, (m_iHeight + iLINE_INTERVAL) / m_iTextLineHeight);
@@ -66,7 +67,7 @@ void CNewUITextBox::UpdateTextLayout()
     m_vecText.clear();
     const auto measure = [](const wchar_t* text, size_t length) {
         SIZE measured{};
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), text, static_cast<int>(length), &measured);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), text, static_cast<int>(length), &measured);
         return static_cast<int>(measured.cx);
     };
     for (auto text : m_sourceText)

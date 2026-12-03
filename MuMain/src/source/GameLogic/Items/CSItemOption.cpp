@@ -2,6 +2,7 @@
     INCLUDE.
 +++++++++++++++++++++++++++++++++++++*/
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "Render/Models/ZzzBMD.h"
@@ -1161,7 +1162,7 @@ void CSItemOption::RenderOptionHelper(void)
     }
 
     SIZE TextSize = {0, 0};
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), TextList[0], 1, &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), TextList[0], 1, &TextSize);
     RenderTipTextList(sx, sy, TextNum, 0);
 }
 

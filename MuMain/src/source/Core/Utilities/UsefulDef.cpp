@@ -7,6 +7,7 @@
 //*****************************************************************************
 
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "Core/Utilities/UsefulDef.h"
 #include "Core/Text/TextLineWrap.h"
 #include "UI/Legacy/UIControls.h"
@@ -16,7 +17,7 @@ bool ReduceStringByPixel(LPTSTR lpszDst, int nDstSize, LPCTSTR lpszSrc, int nPix
     if (lpszDst == nullptr || lpszSrc == nullptr || nDstSize <= 0)
         return false;
     SIZE size;
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), lpszSrc, lstrlen(lpszSrc), &size);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), lpszSrc, lstrlen(lpszSrc), &size);
     const float screenScale = g_fScreenRate_x > 0 ? g_fScreenRate_x : 1.0f;
     int         nSrcWidth   = int(size.cx / screenScale);
 
@@ -45,7 +46,7 @@ int DivideStringByPixel(wchar_t* alpszDst, int nDstRow, int nDstColumn, const wc
 {
     const auto measure = [](const wchar_t* text, std::size_t length) {
         SIZE size{};
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), text, static_cast<int>(length), &size);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), text, static_cast<int>(length), &size);
         const float screenScale = g_fScreenRate_x > 0 ? g_fScreenRate_x : 1.0f;
         return static_cast<int>(std::ceil(size.cx / screenScale));
     };

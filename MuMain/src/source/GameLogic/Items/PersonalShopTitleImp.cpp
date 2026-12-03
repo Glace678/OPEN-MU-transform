@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "Core/Text/TextLineWrap.h"
 #include "Guild/UIGuildInfo.h"
 #include "PersonalShopTitleImp.h"
@@ -480,7 +481,7 @@ void CPersonalShopTitleImp::CShopTitleDrawObj::SetBoxContent(const std::wstring&
     m_fulltitle = title;
 
     g_pRenderText->SetFont(g_hFontBold);
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), I18N::Game::Store, wcslen(I18N::Game::Store), &m_icon);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), I18N::Game::Store, wcslen(I18N::Game::Store), &m_icon);
 
     SeparateShopTitle(title, m_topTitle, m_bottomTitle);
     CalculateBooleanSize(name, m_topTitle, m_bottomTitle, m_size);
@@ -617,10 +618,10 @@ void CPersonalShopTitleImp::CShopTitleDrawObj::CalculateBooleanSize(IN const std
 {
     SIZE text_size[3];
     g_pRenderText->SetFont(g_hFontBold);
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), name.c_str(), name.size(), &text_size[0]);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), name.c_str(), name.size(), &text_size[0]);
     g_pRenderText->SetFont(g_hFont);
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), topTitle.c_str(), topTitle.size(), &text_size[1]);
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), bottomTitle.c_str(), bottomTitle.size(), &text_size[2]);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), topTitle.c_str(), topTitle.size(), &text_size[1]);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), bottomTitle.c_str(), bottomTitle.size(), &text_size[2]);
 
     int maxWidth, maxHeight;
     if (!bottomTitle.empty())

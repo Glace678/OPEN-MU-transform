@@ -3,6 +3,7 @@
 //*****************************************************************************
 
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "CharInfoBalloon.h"
 #include "CharacterBalloonLayout.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
@@ -117,7 +118,7 @@ void CCharInfoBalloon::MeasureLines(int& maxWidth, int& maxHeight)
     maxWidth = maxHeight = 0;
     for (const auto* text : {m_szName, m_szGuild, m_szClass})
     {
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), text, lstrlen(text), &textSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), text, lstrlen(text), &textSize);
         maxWidth  = std::max(maxWidth, static_cast<int>(textSize.cx));
         maxHeight = std::max(maxHeight, static_cast<int>(textSize.cy));
     }

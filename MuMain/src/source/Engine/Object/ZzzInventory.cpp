@@ -2,6 +2,8 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
+#include "Core/Platform/BundledFonts.h"
 #include "Data/GameConfig/GameConfig.h"
 #include "UI/Legacy/UIManager.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
@@ -251,7 +253,7 @@ int RenderTextList(int sx, int sy, int TextNum, int Tab, int iSort = RT3_SORT_CE
             g_pRenderText->SetFont(g_hFont);
         }
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), TextList[i], lstrlen(TextList[i]), &Size[i]);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), TextList[i], lstrlen(TextList[i]), &Size[i]);
 
         if (TextWidth < Size[i].cx)
         {
@@ -375,11 +377,11 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
                 SIZE           cellSz = {0, 0};
                 if (len > 0)
                 {
-                    GetTextExtentPoint32(g_pRenderText->GetFontDC(), start, len, &cellSz);
+                    MuGameTextExtent(g_pRenderText->GetFontDC(), start, len, &cellSz);
                 }
                 else
                 {
-                    GetTextExtentPoint32(g_pRenderText->GetFontDC(), L" ", 1, &cellSz);
+                    MuGameTextExtent(g_pRenderText->GetFontDC(), L" ", 1, &cellSz);
                     cellSz.cx = 0;
                 }
                 if (maxColWidthPx[colIdx] < cellSz.cx)
@@ -396,7 +398,7 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
         }
         else
         {
-            GetTextExtentPoint32(g_pRenderText->GetFontDC(), TextList[i], lstrlen(TextList[i]), &TextSize);
+            MuGameTextExtent(g_pRenderText->GetFontDC(), TextList[i], lstrlen(TextList[i]), &TextSize);
             if (fWidth < TextSize.cx)
                 fWidth = TextSize.cx;
         }
@@ -936,12 +938,12 @@ void RenderHelpLine(int iColumnType, const wchar_t* pPrintStyle, int& TabSpace, 
 
     if (pGapText == NULL)
     {
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), TextList[TextNum - 1], lstrlen(TextList[TextNum - 1]),
+        MuGameTextExtent(g_pRenderText->GetFontDC(), TextList[TextNum - 1], lstrlen(TextList[TextNum - 1]),
                              &TextSize);
     }
     else
     {
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), pGapText, wcslen(pGapText), &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), pGapText, wcslen(pGapText), &TextSize);
     }
     TabSpace += int(TextSize.cx / g_fScreenRate_x);
     if (iType == 6)
@@ -6319,7 +6321,7 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
         fRateY = fRateY / 1.1f;
         g_pRenderText->SetFont(g_hFont);
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), TextList[0], 1, &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), TextList[0], 1, &TextSize);
 
         Height = (TextLine * TextSize.cy + EmptyLine * TextSize.cy / 2.0f) / fRateY;
 
@@ -6648,7 +6650,7 @@ void RenderRepairInfo(int sx, int sy, ITEM* ip, bool Sell)
 
     SIZE TextSize = {0, 0};
 
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), TextList[0], 1, &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), TextList[0], 1, &TextSize);
 
     int Height = ((TextNum - SkipNum) * TextSize.cy + SkipNum * TextSize.cy / 2) * REFERENCE_HEIGHT / WindowHeight;
     if (sy - Height >= 0)
@@ -6994,6 +6996,7 @@ struct GroundItemLabelDescriptor
 
 struct GroundItemLabelCacheKey
 {
+    std::uint32_t FontRevision = 0;
     int  Type                 = -1;
     int  Level                = 0;
     BYTE ExcellentFlags       = 0;
@@ -7002,7 +7005,7 @@ struct GroundItemLabelCacheKey
 
     bool operator==(const GroundItemLabelCacheKey& other) const
     {
-        return this->Type == other.Type && this->Level == other.Level && this->ExcellentFlags == other.ExcellentFlags &&
+        return FontRevision == other.FontRevision && this->Type == other.Type && this->Level == other.Level && this->ExcellentFlags == other.ExcellentFlags &&
                this->AncientDiscriminator == other.AncientDiscriminator && this->FeatureFlags == other.FeatureFlags;
     }
 };
@@ -7012,6 +7015,7 @@ struct GroundItemLabelCacheKeyHasher
     size_t operator()(const GroundItemLabelCacheKey& key) const
     {
         size_t seed = std::hash<int>{}(key.Type);
+        seed ^= key.FontRevision + 0x9e3779b9 + (seed << 6) + (seed >> 2);
         seed ^= std::hash<int>{}(key.Level) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
         seed ^= std::hash<unsigned int>{}(static_cast<unsigned int>(key.ExcellentFlags)) + 0x9e3779b9 + (seed << 6) +
                 (seed >> 2);
@@ -7089,6 +7093,7 @@ void AppendGroundItemLabelText(wchar_t (&buffer)[BufferSize], const wchar_t* for
 GroundItemLabelCacheKey BuildGroundItemLabelCacheKey(OBJECT* o, ITEM* ip)
 {
     GroundItemLabelCacheKey key;
+    key.FontRevision = mu::pixel::Revision();
     key.Type                 = o->Type;
     key.Level                = ip->Level;
     key.ExcellentFlags       = static_cast<BYTE>(ip->ExcellentFlags);
@@ -7616,7 +7621,7 @@ bool CreateGroundItemLabelTexture(const GroundItemLabelDescriptor& descriptor, G
     g_pRenderText->SetFont(descriptor.Font);
 
     SIZE textSize{};
-    GetTextExtentPoint32(fontDc, descriptor.Name, lstrlen(descriptor.Name), &textSize);
+    MuGameTextExtent(fontDc, descriptor.Name, lstrlen(descriptor.Name), &textSize);
     if (textSize.cx <= 0 || textSize.cy <= 0)
     {
         return false;
@@ -7627,7 +7632,7 @@ bool CreateGroundItemLabelTexture(const GroundItemLabelDescriptor& descriptor, G
 
     ::SetBkColor(fontDc, RGB(0, 0, 0));
     ::SetTextColor(fontDc, RGB(255, 255, 255));
-    TextOut(fontDc, 0, 0, descriptor.Name, lstrlen(descriptor.Name));
+    MuGameTextOut(fontDc, 0, 0, descriptor.Name, lstrlen(descriptor.Name));
 
     SIZE fontDcSize         = {static_cast<int>(640 * g_fScreenRate_x), static_cast<int>(480 * g_fScreenRate_y)};
     int  sourcePitch        = ((fontDcSize.cx * 24 + 31) & ~31) >> 3;

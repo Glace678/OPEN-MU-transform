@@ -1,0 +1,4 @@
+MU Grid 16
+bytes=5851086
+parts=12
+sha256=abb2fbca5e9ed7fac7c7c1f09ddacb5da704ceef6a45f9382f4ab194171c7c6e

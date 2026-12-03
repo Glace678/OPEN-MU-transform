@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "UI/NewUI/HUD/Skills/SkillTooltip.h"
 
 #include "UI/NewUI/HUD/Skills/SkillTooltipModel.h"
@@ -70,7 +71,7 @@ void Render(int sx, int sy, int Type, int /*SkillNum*/, int iRenderPoint /*= STR
     }
 
     SIZE TextSize = {0, 0};
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), TextList[0], 1, &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), TextList[0], 1, &TextSize);
 
     if (iRenderPoint == STRP_NONE)
     {

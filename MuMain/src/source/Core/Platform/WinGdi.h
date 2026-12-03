@@ -73,10 +73,8 @@ typedef struct tagPALETTEENTRY
 // ---- Font creation / text metrics / DIB text rasterization (wingdi.h) -------
 // The text is rendered through CUIRenderText, a Win32 GDI font-DC pipeline:
 // TextOut rasterizes white-on-black into a 24bpp DIB section, the engine scans
-// the pixels into a GL texture. Off Windows the same pipeline is backed by a
-// stb_truetype rasterizer (GdiText.cpp, issue #462 Phase 4): CreateFont picks a
-// system TTF by weight, CreateDIBSection allocates the pixel buffer with DIB
-// pitch rules, and TextOut draws antialiased glyphs into it.
+// the pixels into a GL texture. GameTextDC selects the same bitmap glyphs on
+// every platform; GDI handles are descriptors, never a source of glyphs.
 
 #ifndef FW_BOLD
 #define FW_BOLD 700
@@ -155,10 +153,5 @@ inline HGDIOBJ GetStockObject(int)
 BOOL     TextOut(HDC hdc, int x, int y, LPCWSTR lpString, int c);
 COLORREF SetBkColor(HDC hdc, COLORREF color);
 COLORREF SetTextColor(HDC hdc, COLORREF color);
-
-// UI-font discovery diagnostics for the crash log: one line per resolved font
-// weight (which file loaded, or that none was found). Empty until the first
-// font is created. Implemented in GdiText.cpp.
-std::string MuFontDiagnostics();
 
 #endif  // _WIN32

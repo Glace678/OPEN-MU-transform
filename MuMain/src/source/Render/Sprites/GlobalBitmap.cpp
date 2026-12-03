@@ -3,6 +3,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Core/Platform/BundledFonts.h"
 #include "turbojpeg.h"
 #include "Render/Sprites/GlobalBitmap.h"
 #include "Render/RHI/RHI.h"
@@ -807,6 +808,9 @@ bool CGlobalBitmap::OpenTga(GLuint uiBitmapIndex, const std::wstring& filename, 
             dst += pNewBitmap->Components;
         }
     }
+
+    if (uiBitmapIndex == BITMAP_FONT + 1)
+        mu::pixel::ApplyDigitStrip(mu::pixel::GameAtlas(), pNewBitmap->BufferStorage, Width, Height);
 
     RHI::TextureDesc desc;
     desc.width                = Width;

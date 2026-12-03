@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "Core/Text/TextLineWrap.h"
 #include "UI/NewUI/HUD/Notices.h"
 
@@ -66,7 +67,7 @@ void Create(const wchar_t* text, int color)
     g_pRenderText->SetFont(g_hFontBold);
     const auto measure = [](const wchar_t* value, size_t length) {
         SIZE size{};
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), value, static_cast<int>(length), &size);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), value, static_cast<int>(length), &size);
         return static_cast<int>(size.cx);
     };
     const auto lines = WrapTextToWidth(text, static_cast<int>(NOTICE_WIDTH * g_fScreenRate_x), measure);
@@ -99,7 +100,7 @@ void Render()
     g_pRenderText->SetFont(g_hFontBold);
 
     SIZE fontSize{};
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), L"Ag", 2, &fontSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), L"Ag", 2, &fontSize);
     const int lineHeight = static_cast<int>(std::ceil(fontSize.cy / g_fScreenRate_y)) + NOTICE_LINE_GAP;
 
     glColor3f(1.f, 1.f, 1.f);

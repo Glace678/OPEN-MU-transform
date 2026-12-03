@@ -2,6 +2,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "UI/NewUI/HUD/NewUIHeroPositionInfo.h"
 #include "I18N/All.h"
 
@@ -173,7 +174,7 @@ void CNewUIHeroPositionInfo::RenderPositionText()
                   m_CurHeroPosition.y);
 
     SIZE textSize{};
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), text, lstrlen(text), &textSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), text, lstrlen(text), &textSize);
     const float textHeight = textSize.cy / g_fScreenRate_y;
     const int   textY = static_cast<int>(std::lround(m_Pos.y + textPanelTop + (textPanelHeight - textHeight) / 2.f));
     g_pRenderText->RenderText(m_Pos.x + textInset, textY, text, WidenX + textWidthExtension, 0, RT3_SORT_CENTER);

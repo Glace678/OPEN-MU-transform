@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "I18N/All.h"
 
 #include "UI/NewUI/HUD/NewUIChatLogWindow.h"
@@ -939,11 +940,11 @@ void SEASON3B::CNewUIChatLogWindow::SeparateText(IN const type_string& strID, IN
     {
         const type_string strIDPart = strID + L" : ";
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), strIDPart.c_str(), strIDPart.length(), &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), strIDPart.c_str(), strIDPart.length(), &TextSize);
         max_first_line_size -= (TextSize.cx);
     }
 
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), strText.c_str(), strText.length(), &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), strText.c_str(), strText.length(), &TextSize);
     auto required_size = TextSize.cx;
 
     if (required_size <= max_first_line_size)
@@ -976,7 +977,7 @@ void SEASON3B::CNewUIChatLogWindow::SeparateText(IN const type_string& strID, IN
             iLocToken -= 1;
         }
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), (strText.substr(0, iLocToken)).c_str(), iLocToken, &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), (strText.substr(0, iLocToken)).c_str(), iLocToken, &TextSize);
         required_size = TextSize.cx;
     }
 

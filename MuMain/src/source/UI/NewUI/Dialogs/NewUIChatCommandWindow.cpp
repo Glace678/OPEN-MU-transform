@@ -3,6 +3,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "I18N/All.h"
 
 #include "UI/NewUI/Dialogs/NewUIChatCommandWindow.h"
@@ -69,7 +70,7 @@ void RenderLine(int x, int y, const wchar_t* text, int boxWidth, int boxHeight =
 int MeasureInReferenceUnits(const wchar_t* text, size_t length)
 {
     SIZE size = {0, 0};
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), text, static_cast<int>(length), &size);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), text, static_cast<int>(length), &size);
     return (g_fScreenRate_x > 0.f) ? static_cast<int>(size.cx / g_fScreenRate_x) : size.cx;
 }
 

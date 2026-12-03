@@ -2,6 +2,7 @@
 //////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "I18N/All.h"
 
 #include "GIPetManager.h"
@@ -394,7 +395,7 @@ bool RenderPetCmdInfo(int sx, int sy, int Type)
         }
 
         SIZE TextSize = {0, 0};
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), TextList[0], 1, &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), TextList[0], 1, &TextSize);
         int Height = (int)(((TextNum - SkipNum) * TextSize.cy + SkipNum * TextSize.cy / 2) / g_fScreenRate_y);
         sy -= Height;
 
@@ -826,7 +827,7 @@ bool RenderPetItemInfo(int sx, int sy, ITEM* pItem, int iInvenType)
     }
 
     SIZE TextSize = {0, 0};
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), TextList[0], 1, &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), TextList[0], 1, &TextSize);
     int Height = static_cast<int>(((TextNum - SkipNum) * TextSize.cy + SkipNum * TextSize.cy / 2) / g_fScreenRate_y);
     if (sy - Height >= 0)
     {
