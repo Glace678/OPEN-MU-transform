@@ -38,7 +38,9 @@ public class PetExperiencePlugIn : IPlayerGainedExperiencePlugIn
             return;
         }
 
-        var petExperience = (int)(experience * PetShare);
+        var petExperience = SoloTides.IsEnabled(player.GameContext.Configuration)
+            ? (int)Math.Clamp(experience * 0.16, 0, 9_600)
+            : (int)(experience * PetShare);
 
         if (movePet is not null && attackPet is not null)
         {
@@ -80,7 +82,7 @@ public class PetExperiencePlugIn : IPlayerGainedExperiencePlugIn
 
     private static async ValueTask AddExpToPetAsync(Player player, Item pet, double experience)
     {
-        pet.PetExperience += (int)experience;
+        pet.PetExperience = (int)Math.Clamp(pet.PetExperience + experience, 0, int.MaxValue);
 
         while (pet.PetExperience >= pet.Definition!.GetExperienceOfPetLevel((byte)(pet.Level + 1), pet.Definition!.MaximumItemLevel)
                && (!pet.IsDarkRaven() || pet.GetDarkRavenLeadershipRequirement(pet.Level + 1) <= player.Attributes![Stats.TotalLeadership]))

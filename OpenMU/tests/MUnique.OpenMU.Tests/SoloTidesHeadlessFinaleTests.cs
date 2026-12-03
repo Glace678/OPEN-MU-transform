@@ -19,6 +19,7 @@ using MUnique.OpenMU.GameLogic.PlayerActions.ItemConsumeActions;
 using MUnique.OpenMU.GameLogic.PlayerActions.Items;
 using MUnique.OpenMU.GameLogic.PlayerActions.Skills;
 using MUnique.OpenMU.GameLogic.PlugIns;
+using MUnique.OpenMU.GameLogic.PlugIns.ChatCommands;
 using MUnique.OpenMU.GameLogic.Views;
 using MUnique.OpenMU.Persistence.InMemory;
 using MUnique.OpenMU.Persistence.Initialization;
@@ -80,6 +81,17 @@ public class SoloTidesHeadlessFinaleTests
 
         // This is a late-stage encounter fixture, not a fake elapsed-time measurement. Feed the
         // cumulative thresholds through the production XP/level award code, then legally allocate.
+        if (classNumber == 0)
+        {
+            await player.AddExperienceAsync((int)(context.ExperienceTable[239] - character.Experience), null).ConfigureAwait(false);
+            Assert.That(player.TryAddMoney(300), Is.True);
+            var at239 = player.CurrentMap;
+            var walletAt239 = player.Money;
+            await new MoveChatCommandPlugIn().HandleCommandAsync(player, "/move 57").ConfigureAwait(false);
+            Assert.That(player.CurrentMap, Is.SameAs(at239));
+            Assert.That(player.Money, Is.EqualTo(walletAt239), "An early warp must not charge this eligible wallet.");
+        }
+
         var missingExperience = context.ExperienceTable[endLevel] - character.Experience;
         while (missingExperience > 0)
         {
@@ -101,7 +113,10 @@ public class SoloTidesHeadlessFinaleTests
 
         player.SetReclaimableAttributesToMaximum();
         Assert.That(character.LevelUpPoints, Is.Zero);
-        Assert.That(player.TryAddMoney(300), Is.True, "Fixture allowance, equivalent to fewer than 100 opening kills.");
+        if (classNumber != 0)
+        {
+            Assert.That(player.TryAddMoney(300), Is.True, "Fixture allowance, approximately 100 opening kills.");
+        }
 
         // Learn an ordinary starter/merchant scroll via its actual payment and consumption path,
         // or stay with the starter weapon if the class has no appropriate targeted store skill.
@@ -158,8 +173,11 @@ public class SoloTidesHeadlessFinaleTests
 
         var initialSupplies = player.Inventory!.Items.Where(i => i.Definition is { Group: 14, Number: 1 or 2 }).Sum(i => i.Durability);
         Assert.That(initialSupplies, Is.GreaterThanOrEqualTo(8));
-        var warp = configuration.WarpList.Single(w => w.Index == 34);
-        await new WarpAction().WarpToAsync(player, warp).ConfigureAwait(false);
+        var beforeTravel = player.Money;
+        var warp = configuration.WarpList.First(w => w.Gate?.Map?.Number == 57);
+        // Regular player command, with the same WarpAction conditions and fee as the menu's packet.
+        await new MoveChatCommandPlugIn().HandleCommandAsync(player, "/move 57").ConfigureAwait(false);
+        Assert.That(beforeTravel - player.Money, Is.EqualTo(warp.Costs));
         await player.ClientReadyAfterMapChangeAsync().ConfigureAwait(false);
         Assert.That(player.CurrentMap?.Definition.Number, Is.EqualTo(57));
         var gate = player.CurrentMap!.Definition.EnterGates.Single(g => g.Number == 290);

@@ -334,7 +334,7 @@ public static class AttackableExtensions
                 dmg = SoloTidesWorldBudget.CompactIncomingHit(dmg, defender.Attributes[Stats.MaximumHealth], false, true);
             }
         }
-        else if (attackerPlayer is not null && defender is Monster tideTarget)
+        else if ((attackerPlayer is not null || attacker is Monster { SummonedBy: not null }) && defender is Monster tideTarget)
         {
             if (tideTarget.StarterBudget is not null)
             {

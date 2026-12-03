@@ -36,7 +36,8 @@ public static class SoloTidesInitializer
                 && versionValues[0].Value == 1 && versionValues[0].AggregateType == AggregateType.AddRaw)
             {
                 var finaleChanged = InstallStockFinale(context, configuration);
-                return SoloTidesEquipmentAndSkillBudget.TryInstall(context, configuration) || finaleChanged;
+                var equipmentChanged = SoloTidesEquipmentAndSkillBudget.TryInstall(context, configuration);
+                return SoloTidesContentBudget.TryInstall(context, configuration) || finaleChanged || equipmentChanged;
             }
 
             throw new InvalidOperationException("Unexpected solo campaign version marker; refusing to replace it.");
@@ -48,6 +49,7 @@ public static class SoloTidesInitializer
         configuration.GlobalBaseAttributeValues.Add(context.CreateNew<ConstValueAttribute>(1f, marker, AggregateType.AddRaw));
         _ = InstallStockFinale(context, configuration);
         _ = SoloTidesEquipmentAndSkillBudget.TryInstall(context, configuration);
+        _ = SoloTidesContentBudget.TryInstall(context, configuration);
         return true;
     }
 

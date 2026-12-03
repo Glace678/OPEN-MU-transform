@@ -4,6 +4,7 @@
 
 namespace MUnique.OpenMU.GameServer.RemoteView.Character;
 
+using System.Buffers;
 using System.Runtime.InteropServices;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.Attributes;
@@ -76,6 +77,19 @@ public class UpdateCharacterStatsExtendedPlugIn : IUpdateCharacterStatsPlugIn
                 (byte)selectedCharacter.InventoryExtensions,
                 (ushort)attributes[Stats.Resets])
             .ConfigureAwait(false);
+
+        // The active configuration is authoritative; the open-source client otherwise
+        // only knows the old fixed MoveReq.bmd prices and unlock levels.
+        if (this._player.ClientVersion.Season == 106 && this._player.ClientVersion.Episode >= 3
+            && this._player.ItemSerializer is ItemSerializerExtended
+            && SoloTidesTravelQuotePacket.Create(this._player.GameContext.Configuration, selectedCharacter) is { } quotes)
+        {
+            await MUnique.OpenMU.Network.ConnectionExtensions.SendAsync(connection, () =>
+            {
+                quotes.AsSpan().CopyTo(connection.Output.GetSpan(quotes.Length));
+                return quotes.Length;
+            }).ConfigureAwait(false);
+        }
 
         if (selectedCharacter.CharacterClass!.IsMasterClass)
         {

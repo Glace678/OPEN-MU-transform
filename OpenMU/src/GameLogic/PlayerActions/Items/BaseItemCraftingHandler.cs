@@ -46,7 +46,11 @@ public abstract class BaseItemCraftingHandler : IItemCraftingHandler
 
         player.Logger.LogInformation("Crafting success chance: {successRate} %", successRate);
 
-        var price = (int)SoloBalance.ScalePrice(this.GetPrice(successRate, items), player.GameContext.Configuration);
+        var configuration = player.GameContext.Configuration;
+        var inputPrice = this.GetPrice(successRate, items);
+        var price = SoloTides.IsEnabled(configuration)
+            ? SoloTidesContentEconomy.CraftFee(inputPrice)
+            : (int)SoloBalance.ScalePrice(inputPrice, configuration);
         if (!await this._castleSiegeTaxProvider.TryPayChaosCostAsync(player, price).ConfigureAwait(false))
         {
             return (CraftingResult.NotEnoughMoney, null);
