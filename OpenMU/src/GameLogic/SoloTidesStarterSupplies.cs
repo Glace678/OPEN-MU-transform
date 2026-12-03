@@ -10,6 +10,16 @@ namespace MUnique.OpenMU.GameLogic;
 /// </summary>
 internal static class SoloTidesStarterSupplies
 {
+    /// <summary>Refreshes combat ammunition after changing the quantity of an already equipped quiver.</summary>
+    internal static void SyncQuiver(Player player, Item item)
+    {
+        if (item.Definition is { IsAmmunition: true } && SoloTides.IsEnabled(player.GameContext.Configuration)
+            && player.Attributes is { } attributes && ReferenceEquals(player.Inventory?.EquippedAmmunitionItem, item))
+        {
+            attributes[Attributes.Stats.AmmunitionAmount] = (float)Math.Clamp(item.Durability, 0, byte.MaxValue);
+        }
+    }
+
     /// <summary>Attempts to quote the whole quantity of an existing opening supply item.</summary>
     /// <param name="item">The actual shop stock or inventory stack.</param>
     /// <param name="configuration">The active game configuration.</param>

@@ -56,6 +56,31 @@ public class SoloTidesStarterExperienceTests
         }
     }
 
+    /// <summary>Near-tier alternatives are useful without inflating on-rank awards or rewarding trivial camps forever.</summary>
+    [TestCase(88)]
+    [TestCase(112)]
+    [TestCase(213)]
+    public void WorldShoulderNeverBeatsAnEvenMatch(int rank)
+    {
+        var linear = Enumerable.Range(0, 402).Select(level => (long)level * 100000).ToArray();
+        double Get(double level, bool elite = false, bool boss = false) =>
+            SoloTidesStarterExperience.GetWorldReward(linear, level, rank, elite, boss);
+        var even = Get(rank);
+        Assert.That(even, Is.EqualTo(100000 / (10 + (4 * Math.Pow(rank / 252.0, 1.25)))).Within(.001));
+        var previous = even;
+        for (int gap = 1; gap <= 70; gap++)
+        {
+            var next = Get(rank + gap);
+            Assert.That(next, Is.LessThanOrEqualTo(previous));
+            previous = next;
+        }
+
+        Assert.That(Get(rank + 19), Is.InRange(even * .48, even * .85));
+        Assert.That(Get(rank + 70), Is.LessThan(even * .08));
+        Assert.That(Get(rank + 16, elite: true), Is.GreaterThan(Get(rank + 16)));
+        Assert.That(Get(rank + 16, boss: true), Is.GreaterThan(Get(rank + 16, elite: true)));
+    }
+
     private static long[] CreateOpeningThresholds() =>
         Enumerable.Range(0, 402).Select(level => level switch
         {

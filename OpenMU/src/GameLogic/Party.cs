@@ -554,12 +554,27 @@ public sealed class Party : AsyncDisposable
             return [];
         }
 
+        // A character may be visible briefly at an old camp while it returns to town or
+        // changes zones. Do not increase (or divide) the campaign pool for that session.
+        var campaign = killer is Player attacker && SoloTides.IsEnabled(attacker.GameContext.Configuration);
+        Dictionary<Player, Character>? characters = campaign ? new() : null;
+        bool AtEncounter(Player member) => member.SelectedCharacter is not null
+            && member.IsAlive && killedObject.CurrentMap is { } map && ReferenceEquals(member.CurrentMap, map)
+            && !member.IsAtSafezone();
+
         using (await killer.ObserverLock.ReaderLockAsync().ConfigureAwait(false))
         {
-            this._distributionList.AddRange(
-                this._partyMembers.OfType<Player>()
-                    .Where(p => p.Attributes is { }
-                                && (p == killer || killer.Observers.Contains(p))));
+            foreach (var member in this._partyMembers.OfType<Player>())
+            {
+                if (member.Attributes is null || (member != killer && !killer.Observers.Contains(member))
+                    || (campaign && !AtEncounter(member)))
+                {
+                    continue;
+                }
+
+                this._distributionList.Add(member);
+                characters?.Add(member, member.SelectedCharacter!);
+            }
         }
 
         if (this._distributionList.Count == 0)
@@ -573,6 +588,12 @@ public sealed class Party : AsyncDisposable
         var shares = new List<ExperienceShare>(this._distributionList.Count);
         foreach (var player in this._distributionList)
         {
+            if (characters is not null && (!ReferenceEquals(characters[player], player.SelectedCharacter)
+                || !AtEncounter(player) || !ReferenceEquals(player.Party, this)))
+            {
+                continue;
+            }
+
             var experience = await AwardExperienceAsync(player, perLevel, killedObject, this._distributionList.Count).ConfigureAwait(false);
             shares.Add(new ExperienceShare(player, experience));
         }

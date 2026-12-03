@@ -82,7 +82,11 @@ internal static class SoloTidesStarterExperience
             return 0;
         }
 
-        var reference = (int)Math.Min(Math.Min(killerLevel, rank + 14), thresholds.Length - 2);
+        // Ordinary neighboring mid/late camps should remain a choice, not a trap if the
+        // player misses the one ideal warp. The gentle shoulder grows with content rank;
+        // very old camps still lose relevance and no on-rank or beginner reward grows.
+        var maturity = Math.Clamp((rank - 60d) / 55d, 0, 1);
+        var reference = (int)Math.Min(Math.Min(killerLevel, rank + 14 + (6 * maturity)), thresholds.Length - 2);
         var step = (double)thresholds[reference + 1] - thresholds[reference];
         if (step <= 0)
         {
@@ -92,7 +96,10 @@ internal static class SoloTidesStarterExperience
         var extra = Math.Max(0, killerLevel - rank - 8);
         var underLevel = Math.Max(0, rank - killerLevel - 12);
         var cadence = 10 + (4 * Math.Pow(rank / 252.0, 1.25));
-        var distance = (1 + (0.14 * extra) + (0.006 * extra * extra)) * (1 + (0.028 * underLevel));
+        var shoulder = Math.Min(extra, 20 * maturity);
+        var beyond = extra - shoulder;
+        var distance = (1 + (0.044 * shoulder) + (0.0015 * shoulder * shoulder) + (0.14 * beyond) + (0.006 * beyond * beyond))
+            * (1 + (0.028 * underLevel));
         var reward = step * (boss ? 4.2 : elite ? 1.8 : 1.0) / (cadence * distance);
         return Math.Clamp(reward, 1, 4_000_000);
     }

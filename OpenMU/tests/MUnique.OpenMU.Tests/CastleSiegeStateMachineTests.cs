@@ -511,6 +511,35 @@ public class CastleSiegeStateMachineTests
         return npcState.Id;
     }
 
+    /// <summary>Player entry cannot see partially loaded tax/registration state while the realm starts.</summary>
+    [Test]
+    public async Task PlayerEntrySeesOnlyAnInitializedSiegeContextAsync()
+    {
+        var fixture = await CreateFixtureAsync().ConfigureAwait(false);
+        fixture.CastleSiegeConfiguration.CastleSiegeMapDefinition = new MUnique.OpenMU.Persistence.BasicModel.GameMapDefinition { Number = 30 };
+        var readingRoster = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var roster = new TaskCompletionSource<IList<Player>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.GameContext.Setup(g => g.GetPlayersAsync()).Returns(() =>
+        {
+            readingRoster.TrySetResult();
+            return new ValueTask<IList<Player>>(roster.Task);
+        });
+        var plugin = new CastleSiegePlugIn();
+        var initialize = plugin.ExecuteTaskAsync(fixture.GameContext.Object).AsTask();
+        try
+        {
+            await readingRoster.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            Assert.That(plugin.GetContext(fixture.GameContext.Object), Is.Null);
+        }
+        finally
+        {
+            roster.TrySetResult(new List<Player>());
+            await initialize.ConfigureAwait(false);
+        }
+
+        Assert.That(plugin.GetContext(fixture.GameContext.Object)?.IsInitialized, Is.True);
+    }
+
     private static async ValueTask<TestFixture> CreateFixtureAsync(bool createSiegeData = true)
     {
         var persistenceContextProvider = new InMemoryPersistenceContextProvider();

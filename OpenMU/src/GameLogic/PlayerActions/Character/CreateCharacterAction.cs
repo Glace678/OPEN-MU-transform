@@ -138,7 +138,13 @@ public class CreateCharacterAction
             player.GameContext.PlugInManager.GetPlugInPoint<ICharacterCreatedPlugIn>()?.CharacterCreated(player, character);
             try
             {
-                await player.SaveProgressAsync().ConfigureAwait(false);
+                if (!await player.SaveProgressAsync().ConfigureAwait(false))
+                {
+                    account.Characters.Remove(character);
+                    player.PersistenceContext.Detach(character);
+                    player.Logger.LogWarning("Persistence declined to create character {CharacterName}.", name);
+                    return null;
+                }
             }
             catch (Exception ex)
             {

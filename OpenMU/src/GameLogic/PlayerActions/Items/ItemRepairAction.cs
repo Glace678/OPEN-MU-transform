@@ -35,7 +35,7 @@ public class ItemRepairAction
             return;
         }
 
-        if ((SoloTides.IsEnabled(player.GameContext.Configuration) && item.IsStackable())
+        if ((SoloTides.IsEnabled(player.GameContext.Configuration) && (item.IsStackable() || item.Definition?.IsAmmunition == true))
             || (byte)item.Durability == item.GetMaximumDurabilityOfOnePiece())
         {
             return;
@@ -83,7 +83,7 @@ public class ItemRepairAction
                 continue;
             }
 
-            if ((SoloTides.IsEnabled(player.GameContext.Configuration) && item.IsStackable())
+            if ((SoloTides.IsEnabled(player.GameContext.Configuration) && (item.IsStackable() || item.Definition?.IsAmmunition == true))
                 || (int)item.Durability == item.GetMaximumDurabilityOfOnePiece())
             {
                 continue;
