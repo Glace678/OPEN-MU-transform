@@ -36,7 +36,7 @@ inline FooterLayout LayoutFooter(int width, int height, float scale)
     const int decoW = px(kDecoSourceWidth * CompactScale), decoH = px(kDecoSourceHeight * CompactScale);
     return {{inset, y, right - inset, h},
             {{{inset, y, w, h}, {inset + w + gap, y, w, h}, {right - 2 * w - gap, y, w, h}, {right - w, y, w, h}}},
-            {infoLeft, y + (h - infoHeight) / 2, std::max(0, infoRight - infoLeft), infoHeight},
+            {infoLeft, y + (h - infoHeight) / 2, (std::max)(0, infoRight - infoLeft), infoHeight},
             {width - decoW, height - decoH, decoW, decoH}};
 }
 }

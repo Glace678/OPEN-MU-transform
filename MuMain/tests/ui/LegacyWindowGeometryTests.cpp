@@ -138,7 +138,7 @@ TEST_CASE("character footer is anchored, compact and aspect-correct after every 
         CAPTURE(size.x);
         CAPTURE(size.y);
         const float scaleX = size.x / 640.f, scaleY = size.y / 480.f;
-        const auto  layout = LayoutFooter(size.x, size.y, std::min(scaleX, scaleY));
+        const auto  layout = LayoutFooter(size.x, size.y, (std::min)(scaleX, scaleY));
         auto checkInside = [size](const FooterRect& r) {
             CHECK(r.x >= 0);
             CHECK(r.y >= 0);

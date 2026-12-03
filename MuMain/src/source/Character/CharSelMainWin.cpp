@@ -95,7 +95,7 @@ CCharSelMainWin::~CCharSelMainWin() {}
 void CCharSelMainWin::Create()
 {
     const auto layout = UI::CharacterSelection::LayoutFooter(
-        WindowWidth, WindowHeight, std::min(CSprite::ResolutionScaleX(), CSprite::ResolutionScaleY()));
+        WindowWidth, WindowHeight, (std::min)(CSprite::ResolutionScaleX(), CSprite::ResolutionScaleY()));
 
     // Release old children before creating any new sprites. CWin keeps its
     // non-draggable hit rectangle in device space, exactly like the layout.
