@@ -57,54 +57,84 @@ void CUIMng::CreateTitleSceneUI()
 {
     ReleaseTitleSceneUI();
 
-    // The title artwork is one 1280x1024 composite canvas (top/bottom strips
-    // are 400-wide pieces, the middle art is 512-wide pieces). Map that whole
-    // canvas into the 640x480 reference art space once; the resolution scale
-    // then takes it crisply to the actual window size.
-    constexpr float kCanvasSX = (float)REFERENCE_WIDTH / 1280.0f;   // 0.5
-    constexpr float kCanvasSY = (float)REFERENCE_HEIGHT / 1024.0f;  // 0.46875
+    // Title scene combines two legacy coordinate spaces mapped into the 640x480
+    // reference art space:
+    //   1) 800x600 frame + progress bar (top 400x69 x2, bottom 400x100 x2,
+    //      gauge at (72, 540) width 656x15, age badge at (544, 60)).
+    //   2) 1280x735 center illustration grid (columns 512 + 512 + 256 = 1280,
+    //      rows 512 + 223 = 735) filling the opening between the top (y=69)
+    //      and bottom (y=500) frame bars seamlessly.
+    // Pass unscaled source texel dimensions to Create() so UVs cover the full
+    // texture, then size/position quads in float art space without seam gaps.
+    constexpr float kFrameSX = (float)REFERENCE_WIDTH / 800.0f;   // 0.8
+    constexpr float kFrameSY = (float)REFERENCE_HEIGHT / 600.0f;  // 0.8
+
+    const float halfW = 400.0f * kFrameSX;
+    const float topH  = 69.0f * kFrameSY;
+    const float botY  = 500.0f * kFrameSY;
+    const float botH  = (float)REFERENCE_HEIGHT - botY;
+
+    const float artX0 = 0.0f;
+    const float artX1 = (float)REFERENCE_WIDTH * (512.0f / 1280.0f);
+    const float artX2 = (float)REFERENCE_WIDTH * (1024.0f / 1280.0f);
+    const float artX3 = (float)REFERENCE_WIDTH;
+
+    const float artY0 = topH;
+    const float artY1 = topH + (botY - topH) * (512.0f / 735.0f);
+    const float artY2 = botY;
 
     m_asprTitle = new CSprite[UIM_TS_MAX];
 
-    m_asprTitle[UIM_TS_BACK0].Create(int(400 * kCanvasSX), int(69 * kCanvasSY), BITMAP_TITLE);
-    m_asprTitle[UIM_TS_BACK0].SetPositionArt(0, 0);
+    m_asprTitle[UIM_TS_BACK0].Create(400, 69, BITMAP_TITLE);
+    m_asprTitle[UIM_TS_BACK0].SetPositionArt(0.0f, 0.0f);
+    m_asprTitle[UIM_TS_BACK0].SetSizeArt(halfW, topH);
 
-    m_asprTitle[UIM_TS_BACK1].Create(int(400 * kCanvasSX), int(69 * kCanvasSY), BITMAP_TITLE + 1);
-    m_asprTitle[UIM_TS_BACK1].SetPositionArt(400 * kCanvasSX, 0);
+    m_asprTitle[UIM_TS_BACK1].Create(400, 69, BITMAP_TITLE + 1);
+    m_asprTitle[UIM_TS_BACK1].SetPositionArt(halfW, 0.0f);
+    m_asprTitle[UIM_TS_BACK1].SetSizeArt((float)REFERENCE_WIDTH - halfW, topH);
 
-    m_asprTitle[UIM_TS_BACK2].Create(int(400 * kCanvasSX), int(100 * kCanvasSY), BITMAP_TITLE + 6);
-    m_asprTitle[UIM_TS_BACK2].SetPositionArt(0, 500 * kCanvasSY);
+    m_asprTitle[UIM_TS_BACK2].Create(400, 100, BITMAP_TITLE + 6);
+    m_asprTitle[UIM_TS_BACK2].SetPositionArt(0.0f, botY);
+    m_asprTitle[UIM_TS_BACK2].SetSizeArt(halfW, botH);
 
-    m_asprTitle[UIM_TS_BACK3].Create(int(400 * kCanvasSX), int(100 * kCanvasSY), BITMAP_TITLE + 7);
-    m_asprTitle[UIM_TS_BACK3].SetPositionArt(400 * kCanvasSX, 500 * kCanvasSY);
+    m_asprTitle[UIM_TS_BACK3].Create(400, 100, BITMAP_TITLE + 7);
+    m_asprTitle[UIM_TS_BACK3].SetPositionArt(halfW, botY);
+    m_asprTitle[UIM_TS_BACK3].SetSizeArt((float)REFERENCE_WIDTH - halfW, botH);
 
-    m_asprTitle[UIM_TS_BACK4].Create(int(512 * kCanvasSX), int(512 * kCanvasSY), BITMAP_TITLE + 8);
-    m_asprTitle[UIM_TS_BACK4].SetPositionArt(0, 119 * kCanvasSY);
+    m_asprTitle[UIM_TS_BACK4].Create(512, 512, BITMAP_TITLE + 8);
+    m_asprTitle[UIM_TS_BACK4].SetPositionArt(artX0, artY0);
+    m_asprTitle[UIM_TS_BACK4].SetSizeArt(artX1 - artX0, artY1 - artY0);
 
-    m_asprTitle[UIM_TS_BACK5].Create(int(512 * kCanvasSX), int(512 * kCanvasSY), BITMAP_TITLE + 9);
-    m_asprTitle[UIM_TS_BACK5].SetPositionArt(512 * kCanvasSX, 119 * kCanvasSY);
+    m_asprTitle[UIM_TS_BACK5].Create(512, 512, BITMAP_TITLE + 9);
+    m_asprTitle[UIM_TS_BACK5].SetPositionArt(artX1, artY0);
+    m_asprTitle[UIM_TS_BACK5].SetSizeArt(artX2 - artX1, artY1 - artY0);
 
-    m_asprTitle[UIM_TS_BACK6].Create(int(256 * kCanvasSX), int(512 * kCanvasSY), BITMAP_TITLE + 10);
-    m_asprTitle[UIM_TS_BACK6].SetPositionArt(1024 * kCanvasSX, 119 * kCanvasSY);
+    m_asprTitle[UIM_TS_BACK6].Create(256, 512, BITMAP_TITLE + 10);
+    m_asprTitle[UIM_TS_BACK6].SetPositionArt(artX2, artY0);
+    m_asprTitle[UIM_TS_BACK6].SetSizeArt(artX3 - artX2, artY1 - artY0);
 
-    m_asprTitle[UIM_TS_BACK7].Create(int(512 * kCanvasSX), int(223 * kCanvasSY), BITMAP_TITLE + 11);
-    m_asprTitle[UIM_TS_BACK7].SetPositionArt(0, (512 + 119) * kCanvasSY);
+    m_asprTitle[UIM_TS_BACK7].Create(512, 223, BITMAP_TITLE + 11);
+    m_asprTitle[UIM_TS_BACK7].SetPositionArt(artX0, artY1);
+    m_asprTitle[UIM_TS_BACK7].SetSizeArt(artX1 - artX0, artY2 - artY1);
 
-    m_asprTitle[UIM_TS_BACK8].Create(int(512 * kCanvasSX), int(223 * kCanvasSY), BITMAP_TITLE + 12);
-    m_asprTitle[UIM_TS_BACK8].SetPositionArt(512 * kCanvasSX, (512 + 119) * kCanvasSY);
+    m_asprTitle[UIM_TS_BACK8].Create(512, 223, BITMAP_TITLE + 12);
+    m_asprTitle[UIM_TS_BACK8].SetPositionArt(artX1, artY1);
+    m_asprTitle[UIM_TS_BACK8].SetSizeArt(artX2 - artX1, artY2 - artY1);
 
-    m_asprTitle[UIM_TS_BACK9].Create(int(256 * kCanvasSX), int(223 * kCanvasSY), BITMAP_TITLE + 13);
-    m_asprTitle[UIM_TS_BACK9].SetPositionArt(1024 * kCanvasSX, (512 + 119) * kCanvasSY);
+    m_asprTitle[UIM_TS_BACK9].Create(256, 223, BITMAP_TITLE + 13);
+    m_asprTitle[UIM_TS_BACK9].SetPositionArt(artX2, artY1);
+    m_asprTitle[UIM_TS_BACK9].SetSizeArt(artX3 - artX2, artY2 - artY1);
 
-    m_asprTitle[UIM_TS_121518].Create(int(256 * kCanvasSX), int(206 * kCanvasSY), BITMAP_TITLE + 3);
-    m_asprTitle[UIM_TS_121518].SetPositionArt(544 * kCanvasSX, 60 * kCanvasSY);
+    m_asprTitle[UIM_TS_121518].Create(256, 206, BITMAP_TITLE + 3);
+    m_asprTitle[UIM_TS_121518].SetPositionArt(544.0f * kFrameSX, 60.0f * kFrameSY);
+    m_asprTitle[UIM_TS_121518].SetSizeArt(256.0f * kFrameSX, 206.0f * kFrameSY);
 
     m_pgbLoding = new CGaugeBar;
 
-    RECT rc = {0, 0, int(656 * kCanvasSX), int(15 * kCanvasSY)};
-    m_pgbLoding->Create(int(4 * kCanvasSX), int(15 * kCanvasSY), BITMAP_TITLE + 5, &rc);
+    RECT rc = {0, 0, 656, 15};
+    m_pgbLoding->Create(4, 15, BITMAP_TITLE + 5, &rc, 0, 0, -1, true, kFrameSX, kFrameSY);
 
-    m_pgbLoding->SetPositionArt(72 * kCanvasSX, 540 * kCanvasSY);
+    m_pgbLoding->SetPositionArt(72.0f, 540.0f);
     for (int i = 0; i < UIM_TS_MAX; ++i)
     {
         if (i == 2 || i == 4)

@@ -91,8 +91,8 @@ void CGaugeBar::SetPositionArt(float fXCoord, float fYCoord)
 
     // Stored device-space so the fallback hit-test math (which scales the art
     // rect by the effective scale) offsets consistently.
-    m_nXPos = static_cast<int>(fXCoord * CSprite::ResolutionScaleX());
-    m_nYPos = static_cast<int>(fYCoord * CSprite::ResolutionScaleY());
+    m_nXPos = static_cast<int>(fXCoord * m_sprGauge.GetScaleX());
+    m_nYPos = static_cast<int>(fYCoord * m_sprGauge.GetScaleY());
 }
 
 int CGaugeBar::GetWidth() const

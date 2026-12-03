@@ -104,7 +104,8 @@ void CCreditWin::Create()
     constexpr float kCanvasS = (float)REFERENCE_WIDTH / 800.0f;  // 0.8 both axes
 
     m_aSpr[CRW_SPR_DECO].Create(189, 103, BITMAP_LOG_IN + 6);
-    m_aSpr[CRW_SPR_LOGO].Create(int(290 * kCanvasS), int(41 * kCanvasS), BITMAP_LOG_IN + 14);
+    m_aSpr[CRW_SPR_LOGO].Create(290, 41, BITMAP_LOG_IN + 14);
+    m_aSpr[CRW_SPR_LOGO].SetSizeArt(290.0f * kCanvasS, 41.0f * kCanvasS);
 
     for (int i = CRW_SPR_TXT_HIDE0; i <= CRW_SPR_TXT_HIDE2; ++i)
     {
@@ -316,7 +317,8 @@ void CCreditWin::LoadIllust()
         const auto& illustPath = m_illustPaths[m_byIllust][i];
         LoadBitmap(illustPath, BITMAP_TEMP + i, GL_LINEAR);
 
-        m_aSpr[i].Create(int(400 * kCanvasS), int(400 * kCanvasS), BITMAP_TEMP + i);
+        m_aSpr[i].Create(400, 400, BITMAP_TEMP + i);
+        m_aSpr[i].SetSizeArt(400.0f * kCanvasS, 400.0f * kCanvasS);
         m_aSpr[i].SetAlpha(0);
         m_aSpr[i].Show(true);
     }

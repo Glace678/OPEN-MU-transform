@@ -25,24 +25,32 @@ CLoadingScene::~CLoadingScene() {}
 
 void CLoadingScene::Create()
 {
-    // Loading artwork is a tiled 800x600 canvas; map it into the 640x480
-    // reference art space and let the resolution scale handle window sizing.
+    // Loading artwork is a tiled 800x600 canvas (two 400x512 top tiles and two
+    // 400x88 bottom strips). Keep full source texel dimensions in Create() so
+    // UVs are not cropped, then resize/position quads in float art space.
     constexpr float kCanvasSX = (float)REFERENCE_WIDTH / 800.0f;   // 0.8
     constexpr float kCanvasSY = (float)REFERENCE_HEIGHT / 600.0f;  // 0.8
 
-    const int tileW                  = int(400 * kCanvasSX);
-    const int mainH                  = int(512 * kCanvasSY);
-    const int stripH                 = int(88 * kCanvasSY);
-    const int anHeight[LDS_BACK_MAX] = {mainH, mainH, stripH, stripH};
+    const int   anSrcHeight[LDS_BACK_MAX] = {512, 512, 88, 88};
+    const float tileArtW                  = 400.0f * kCanvasSX;
+    const float rightArtW                 = (float)REFERENCE_WIDTH - tileArtW;
+    const float mainArtH                  = 512.0f * kCanvasSY;
+    const float stripArtH                 = (float)REFERENCE_HEIGHT - mainArtH;
+    const float afArtWidth[LDS_BACK_MAX]  = {tileArtW, rightArtW, tileArtW, rightArtW};
+    const float afArtHeight[LDS_BACK_MAX] = {mainArtH, mainArtH, stripArtH, stripArtH};
     for (int i = 0; i < LDS_BACK_MAX; ++i)
     {
-        m_asprBack[i].Create(tileW, anHeight[i], BITMAP_TITLE + i);
+        m_asprBack[i].Create(400, anSrcHeight[i], BITMAP_TITLE + i);
+        m_asprBack[i].SetSizeArt(afArtWidth[i], afArtHeight[i]);
         m_asprBack[i].Show(true);
     }
 
-    m_asprBack[1].SetPositionArt(400 * kCanvasSX, 0, X);
-    m_asprBack[2].SetPositionArt(0, 512 * kCanvasSY, Y);
-    m_asprBack[3].SetPositionArt(400 * kCanvasSX, 512 * kCanvasSY);
+    m_asprBack[1].SetPositionArt(tileArtW, 0.0f, X);
+    m_asprBack[2].SetPositionArt(0.0f, mainArtH, Y);
+    m_asprBack[3].SetPositionArt(tileArtW, mainArtH);
+    m_asprBack[1].SetSizeArt(rightArtW, mainArtH);
+    m_asprBack[2].SetSizeArt(tileArtW, stripArtH);
+    m_asprBack[3].SetSizeArt(rightArtW, stripArtH);
 }
 
 void CLoadingScene::Release()
