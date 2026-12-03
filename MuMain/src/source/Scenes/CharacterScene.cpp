@@ -231,34 +231,18 @@ void NewMoveCharacterScene()
     g_ConsoleDebug->UpdateMainScene();
 }
 
-/**
- * @brief Sets up viewport and character positioning for character selection scene.
- *
- * @param outWidth Output screen width
- * @param outHeight Output screen height
- */
-static void SetupCharacterSceneViewport(int& outWidth, int& outHeight)
+// Frame the whole drawable, including the area behind the footer. BeginOpengl
+// accepts reference units, not drawable pixels; its default rectangle is full size.
+static void SetupCharacterSceneViewport()
 {
-    vec3_t pos;
-    Vector(9758.0f, 18913.0f, 675.0f, pos);
-
     MoveMainCamera();
-
     glColor3f(1.f, 1.f, 1.f);
-    outHeight = REFERENCE_HEIGHT;
-    outWidth  = GetScreenWidth();
-
     SetClearColor(0.f, 0.f, 0.f, 1.f);
-    BeginOpengl(0, 25, REFERENCE_WIDTH, 430);
+    BeginOpengl();
 
-    // Build global frustum arrays for TestFrustrum/TestFrustrum2D
-    // Must be called after BeginOpengl (needs GL matrices) in every scene that renders terrain/objects
-    {
-        vec3_t cameraPos;
-        VectorCopy(g_Camera.Position, cameraPos);
-        CreateFrustrum((float)outWidth / (float)REFERENCE_WIDTH, 430.f / (float)REFERENCE_HEIGHT, cameraPos);
-    }
-
+    // CreateFrustrum expects horizontal/vertical half-extents relative to
+    // tan(vertical FOV / 2). Use the same physical aspect as the projection.
+    CreateFrustrum(static_cast<float>(WindowWidth) / static_cast<float>(WindowHeight), 1.f, g_Camera.Position);
     CameraProjection::ScreenToWorldRay(g_Camera, MouseX, MouseY, MouseTarget);
 
     // Reset character positions and lighting
@@ -387,7 +371,7 @@ static void RenderCharacterSceneUI()
  */
 bool NewRenderCharacterScene(HDC hDC)
 {
-    if (!InitCharacterScene)
+    if (!InitCharacterScene || WindowWidth == 0 || WindowHeight == 0)
     {
         return false;
     }
@@ -398,8 +382,7 @@ bool NewRenderCharacterScene(HDC hDC)
 
     FogEnable = true;
 
-    int width, height;
-    SetupCharacterSceneViewport(width, height);
+    SetupCharacterSceneViewport();
     ApplySelectedCharacterLighting();
     RenderCharacterScene3D();
     RenderSelectedCharacterEffects();

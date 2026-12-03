@@ -33,8 +33,9 @@ temporarily gives its choices priority over world and inventory gestures.
 ## Character Selection
 
 Tap a character, then the enter button at the bottom right. Entering does not
-require a mobile world-skill double tap or a hardware keyboard. The bottom bar
-stays within the reference canvas at desktop and mobile drawable sizes. Name,
+require a mobile world-skill double tap or a hardware keyboard. Character selection fills the window, including the area behind the bottom bar.
+Create and Menu sit at the lower left, and Connect and Delete at the lower right.
+The compact buttons retain their proportions when you resize the window. Name,
 guild and class labels are fitted into the available spacing between live
 character slots.
 

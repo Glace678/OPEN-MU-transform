@@ -842,7 +842,7 @@ void OrbitalCamera::UpdateFrustum()
 
     // Build frustum using the same viewport aspect ratio that BeginOpengl() will use.
     // BeginOpengl() scales reference coords (640×480) to actual window pixels.
-    // MainScene uses height=432 (480-48 for UI bar), CharacterScene uses 430, etc.
+    // Character selection uses the full drawable; only login is letterboxed.
     extern unsigned int WindowWidth;
     extern unsigned int WindowHeight;
     extern EGameScene   SceneFlag;
@@ -855,7 +855,7 @@ void OrbitalCamera::UpdateFrustum()
         refWidth  = GetScreenWidth();
         refHeight = REFERENCE_HEIGHT;
     }
-    else if (SceneFlag == CHARACTER_SCENE || SceneFlag == LOG_IN_SCENE)
+    else if (SceneFlag == LOG_IN_SCENE)
     {
         refHeight = 430;
     }

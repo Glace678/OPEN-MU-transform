@@ -2859,9 +2859,9 @@ void CreateFrustrum2D(vec3_t Position)
             // Viewport aspect ratio (matching BeginOpengl's calculation)
             extern unsigned int WindowWidth, WindowHeight;
             extern EGameScene   SceneFlag;
-            int                 refWidth  = GetScreenWidth();
+            int                 refWidth  = SceneFlag == CHARACTER_SCENE ? REFERENCE_WIDTH : GetScreenWidth();
             int                 refHeight = REFERENCE_HEIGHT;
-            if (SceneFlag == CHARACTER_SCENE || SceneFlag == LOG_IN_SCENE)
+            if (SceneFlag == LOG_IN_SCENE)
                 refHeight = 430;
             float vpW    = (float)(refWidth * WindowWidth) / (float)REFERENCE_WIDTH;
             float vpH    = (float)(refHeight * WindowHeight) / (float)REFERENCE_HEIGHT;

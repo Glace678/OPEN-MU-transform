@@ -303,10 +303,6 @@ void CUIMng::CreateCharacterScene()
 
     m_CharSelMainWin.Create();
     m_WinList.AddHead(&m_CharSelMainWin);
-    const float nArtBaseY = 567.0f * kCharSceneCanvas;
-    m_CharSelMainWin.SetPositionArt(22.0f * kCharSceneCanvas,
-                                    nArtBaseY - m_CharSelMainWin.GetHeight() / CSprite::ResolutionScaleY() -
-                                        11.0f * kCharSceneCanvas);
 
     m_CharMakeWin.Create();
     m_WinList.AddHead(&m_CharMakeWin);

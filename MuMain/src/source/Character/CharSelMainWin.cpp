@@ -4,6 +4,7 @@
 
 #include "stdafx.h"
 #include "CharSelMainWin.h"
+#include "CharacterFooterLayout.h"
 #include "Core/Input/Input.h"
 #include "UI/Legacy/UIMng.h"
 #include "Render/Models/ZzzBMD.h"
@@ -25,31 +26,22 @@
 namespace
 {
 constexpr int kCharacterSlotCount       = 5;
-constexpr int kButtonSpacing            = 1;
-constexpr int kInfoSpacing              = 2;
-constexpr int kInfoOffsetY              = 5;
-constexpr int kStatPanelBaseXOffset     = 346;
-constexpr int kStatPanelOffsetY         = 24;
-constexpr int kJobButtonsStartY         = 131;
-constexpr int kRageFighterButtonsY      = 246;
-constexpr int kSummonerRow              = 3;
-constexpr int kActionButtonsRowOffsetY  = 325;
-constexpr int kCancelButtonOffsetX      = 400;
-constexpr int kInputSpriteOffsetY       = 317;
-constexpr int kInputTextOffsetX         = 78;
-constexpr int kInputTextOffsetY         = 21;
-constexpr int kDescriptionSpriteOffsetY = 355;
-constexpr int kDecorOffsetX             = 22;
-constexpr int kDecorOffsetY             = 59;
 constexpr int kAccountBlockMsgX         = 320;
 constexpr int kAccountBlockPrimaryY     = 330;
 constexpr int kAccountBlockSecondaryY   = 348;
 constexpr int kWindowAlpha              = 143;
-constexpr int kInfoSpriteHeight         = 21;
-constexpr int kButtonSourceWidth        = 54;
-constexpr int kButtonSourceHeight       = 30;
-constexpr int kDecoSourceWidth          = 189;
-constexpr int kDecoSourceHeight         = 103;
+using UI::CharacterSelection::kButtonSourceWidth;
+using UI::CharacterSelection::kButtonSourceHeight;
+using UI::CharacterSelection::kDecoSourceWidth;
+using UI::CharacterSelection::kDecoSourceHeight;
+
+void PlaceFooterSprite(CSprite& sprite, const UI::CharacterSelection::FooterRect& rect)
+{
+    // CSprite's device-pixel setters drive both the rendered quad and PtInSprite;
+    // they do not change the source frame dimensions / texture coordinates.
+    sprite.SetSize(rect.width, rect.height);
+    sprite.SetPosition(rect.x, rect.y);
+}
 
 // Scene was authored at 800x600; map to the 640x480 art canvas.
 constexpr float kCanvasS = (float)REFERENCE_WIDTH / 800.0f;
@@ -102,20 +94,19 @@ CCharSelMainWin::~CCharSelMainWin() {}
 
 void CCharSelMainWin::Create()
 {
-    const int decoArtW = int(kDecoSourceWidth * kCanvasS);
-    const int decoArtH = int(kDecoSourceHeight * kCanvasS);
-    const int infoArtW = REFERENCE_WIDTH - int(266 * kCanvasS);
-    const int infoArtH = int(kInfoSpriteHeight * kCanvasS);
-    const int btnArtW  = int(kButtonSourceWidth * kCanvasS);
-    const int btnArtH  = int(kButtonSourceHeight * kCanvasS);
+    const auto layout = UI::CharacterSelection::LayoutFooter(
+        WindowWidth, WindowHeight, std::min(CSprite::ResolutionScaleX(), CSprite::ResolutionScaleY()));
 
-    // Release previous children before creating their new texture resources.
-    const int artWinW = btnArtW * CSMW_BTN_MAX + infoArtW + int(6 * kCanvasS);
-    CWin::Create(artWinW, btnArtH, -2);
+    // Release old children before creating any new sprites. CWin keeps its
+    // non-draggable hit rectangle in device space, exactly like the layout.
+    CWin::Create(0, 0, -2);
+    m_ptPos = {layout.bar.x, layout.bar.y};
+    m_Size  = {layout.bar.width, layout.bar.height};
 
     m_asprBack[CSMW_SPR_DECO].Create(kDecoSourceWidth, kDecoSourceHeight, BITMAP_LOG_IN + 2);
-    m_asprBack[CSMW_SPR_DECO].SetSizeArt(decoArtW, decoArtH);
-    m_asprBack[CSMW_SPR_INFO].Create(infoArtW, infoArtH);
+    PlaceFooterSprite(m_asprBack[CSMW_SPR_DECO], layout.decoration);
+    m_asprBack[CSMW_SPR_INFO].Create(1, 1);
+    PlaceFooterSprite(m_asprBack[CSMW_SPR_INFO], layout.info);
     m_asprBack[CSMW_SPR_INFO].SetColor(0, 0, 0);
     m_asprBack[CSMW_SPR_INFO].SetAlpha(kWindowAlpha);
 
@@ -127,7 +118,7 @@ void CCharSelMainWin::Create()
 
     for (int i = 0; i < CSMW_BTN_MAX; ++i)
     {
-        m_aBtn[i].SetSizeArt(btnArtW, btnArtH);
+        PlaceFooterSprite(m_aBtn[i], layout.buttons[i]);
         CWin::RegisterButton(&m_aBtn[i]);
     }
 
@@ -138,36 +129,6 @@ void CCharSelMainWin::PreRelease()
 {
     for (int i = 0; i < CSMW_SPR_MAX; ++i)
         m_asprBack[i].Release();
-}
-
-void CCharSelMainWin::SetPosition(int nXCoord, int nYCoord)
-{
-    SetPositionArt((float)nXCoord / CSprite::ResolutionScaleX(), (float)nYCoord / CSprite::ResolutionScaleY());
-}
-
-void CCharSelMainWin::SetPositionArt(float fBaseArtX, float fBaseArtY)
-{
-    // CWin base stays device space for hit testing / drag.
-    CWin::m_ptPos.x = int(fBaseArtX * CSprite::ResolutionScaleX());
-    CWin::m_ptPos.y = int(fBaseArtY * CSprite::ResolutionScaleY());
-
-    const float rateX       = CSprite::ResolutionScaleX();
-    const float rateY       = CSprite::ResolutionScaleY();
-    const float buttonWidth = m_aBtn[0].GetWidth() / rateX;
-
-    m_aBtn[CSMW_BTN_CREATE].SetPositionArt(fBaseArtX, fBaseArtY);
-    m_aBtn[CSMW_BTN_MENU].SetPositionArt(fBaseArtX + buttonWidth + kButtonSpacing * kCanvasS, fBaseArtY);
-
-    const float infoX = m_aBtn[CSMW_BTN_MENU].GetXPos() / rateX + buttonWidth + kInfoSpacing * kCanvasS;
-    m_asprBack[CSMW_SPR_INFO].SetPositionArt(infoX, fBaseArtY + kInfoOffsetY * kCanvasS);
-
-    const float windowRightX = fBaseArtX + CWin::GetWidth() / rateX;
-    const float decoWidth    = m_asprBack[CSMW_SPR_DECO].GetWidth() / rateX;
-    m_asprBack[CSMW_SPR_DECO].SetPositionArt(windowRightX - (decoWidth - kDecorOffsetX * kCanvasS),
-                                             fBaseArtY - kDecorOffsetY * kCanvasS);
-
-    m_aBtn[CSMW_BTN_DELETE].SetPositionArt(windowRightX - buttonWidth, fBaseArtY);
-    m_aBtn[CSMW_BTN_CONNECT].SetPositionArt(windowRightX - (buttonWidth * 2 + kButtonSpacing * kCanvasS), fBaseArtY);
 }
 
 void CCharSelMainWin::Show(bool bShow)

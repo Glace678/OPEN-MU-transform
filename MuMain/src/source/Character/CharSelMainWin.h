@@ -29,8 +29,6 @@ public:
     virtual ~CCharSelMainWin();
 
     void Create();
-    void SetPosition(int nXCoord, int nYCoord);
-    void SetPositionArt(float fXCoord, float fYCoord);
     void Show(bool bShow);
     bool CursorInWin(int nArea);
     void UpdateDisplay();
