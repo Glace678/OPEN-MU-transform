@@ -111,6 +111,7 @@ public class SoloTidesHeadlessFinaleTests
             .Where(x => x.Item.Definition is { ItemSlot: null, Group: 12 or 15, Skill: { } s }
                        && s.SkillType == SkillType.DirectHit && s.Target == SkillTarget.Explicit
                        && s.AttackDamage > 0 && s.CooldownSeconds == 0 && s.QualifiedCharacters.Contains(character.CharacterClass!)
+                       && !BotProgression.IsCastleSiegeOnly(s)
                        && x.Item.Definition.QualifiedCharacters.Contains(character.CharacterClass!)
                        && player.CompliesRequirements(x.Item)
                        && !(player.SkillList?.ContainsSkill((ushort)s.Number) ?? true))
@@ -127,9 +128,15 @@ public class SoloTidesHeadlessFinaleTests
             Assert.That(await new LearnablesConsumeHandlerPlugIn().ConsumeItemAsync(player, bought, null, default).ConfigureAwait(false), Is.True);
         }
 
-        var skillEntry = player.SkillList?.Skills.Where(x => x.Skill is { SkillType: SkillType.DirectHit, Target: SkillTarget.Explicit,
-                CooldownSeconds: 0, AttackDamage: > 0 } && (x.Skill.DamageType is DamageType.Wizardry or DamageType.Curse))
-            .OrderByDescending(x => x.Skill!.AttackDamage).FirstOrDefault();
+        // Only the actual energy builds try to cast. The Magic Gladiator here uses the
+        // ordinary strength build and starter sword, not a caster resource or siege skill.
+        var skillEntry = classNumber is 0 or 20
+            ? player.SkillList?.Skills.Where(x => x.Skill is { SkillType: SkillType.DirectHit, Target: SkillTarget.Explicit,
+                    CooldownSeconds: 0, AttackDamage: > 0 } && (x.Skill.DamageType is DamageType.Wizardry or DamageType.Curse)
+                    && !BotProgression.IsCastleSiegeOnly(x.Skill)
+                    && BotProgression.MeetsRequirements(x.Skill, attribute => player.Attributes![attribute]))
+                .OrderByDescending(x => x.Skill!.AttackDamage).FirstOrDefault()
+            : null;
 
         var potionStock = configuration.Maps.SelectMany(m => m.MonsterSpawns.Select(s => (Map: m, Spawn: s)))
             .Where(x => x.Spawn.MonsterDefinition?.MerchantStore is not null)
