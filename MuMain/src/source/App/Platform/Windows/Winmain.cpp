@@ -1867,7 +1867,7 @@ void HandleMouseButton(const SDL_Event& e)
         g_MessageBox->RecordPointerButton(e.button.button == SDL_BUTTON_LEFT, down, MouseX, MouseY);
 }
 
-#if defined(__ANDROID__) || defined(__OHOS__)
+#if MU_PLATFORM_MOBILE
 Core::Input::MobileGestureMapper g_mobileGestureMapper;
 bool                             g_touchLeftWasDown    = false;
 bool                             g_touchRightWasDown   = false;
@@ -2027,28 +2027,33 @@ void HandleMobileFinger(const SDL_Event& event)
             break;
     }
 
+    // Use acquisition times, not poll times: after a slow frame a long hold
+    // and its release may both be drained in the same event-loop iteration.
+    const auto nowMs = event.tfinger.timestamp ? SDL_NS_TO_MS(event.tfinger.timestamp) : SDL_GetTicks();
+    g_mobileGestureMapper.SetViewportSize(WindowWidth, WindowHeight);
     const Core::Input::TouchSample logicalContact{static_cast<std::int64_t>(event.tfinger.fingerID), phase,
                                                   event.tfinger.x * REFERENCE_WIDTH, event.tfinger.y * REFERENCE_HEIGHT,
-                                                  static_cast<std::uint64_t>(SDL_GetTicks())};
+                                                  nowMs};
     if (phase == Core::Input::TouchPhase::Down && !g_mobileGestureMapper.HasActiveContacts())
     {
         HandleMouseMotion(event.tfinger.x * WindowWidth, event.tfinger.y * WindowHeight);
         if (UI::Items::Touch::BeginItemContact(logicalContact))
             g_mobileGestureMapper.CaptureNextContact();
     }
-    if (phase == Core::Input::TouchPhase::Down)
-    {
-        const bool      worldInput         = GetGamepadInputContext() == Core::Input::InputContext::World;
-        constexpr float WorldGestureBottom = 0.86f;
-        g_mobileGestureMapper.SetWorldGesturesEnabled(worldInput && event.tfinger.y < WorldGestureBottom &&
-                                                      g_MessageBox->IsEmpty());
-    }
+    // The compact HUD is centered and shrinks on high-resolution displays.
+    // Hit-test the same rectangle as the HUD instead of reserving a fixed
+    // fraction of the entire bottom edge on every screen.
+    const bool overHud = SEASON3B::CNewUIMainFrameWindow::IsMouseInHudBar(static_cast<int>(logicalContact.x),
+                                                                         static_cast<int>(logicalContact.y));
+    const bool world = g_bWndActive && SceneFlag == MAIN_SCENE && g_pNewUISystem && g_MessageBox &&
+                       g_MessageBox->IsEmpty() && !overHud && GetGamepadInputContext() == Core::Input::InputContext::World;
+    g_mobileGestureMapper.SetWorldGesturesEnabled(world);
     const auto actions = g_mobileGestureMapper.Handle({
         static_cast<std::int64_t>(event.tfinger.fingerID),
         phase,
         event.tfinger.x,
         event.tfinger.y,
-        static_cast<std::uint64_t>(SDL_GetTicks()),
+        nowMs,
     });
     for (const auto& action : actions)
         HandleMobileGestureAction(action);
@@ -2065,7 +2070,16 @@ void HandleWindowResize(int width, int height)
     const bool sizeChanged =
         (WindowWidth != static_cast<unsigned int>(width) || WindowHeight != static_cast<unsigned int>(height));
     if (sizeChanged)
+    {
         UI::Items::Touch::CancelItemContact();
+#if MU_PLATFORM_MOBILE
+        UI::Items::Touch::FinishItemContactSequence();
+        const auto actions = g_mobileGestureMapper.CancelAll();
+        for (const auto& action : actions)
+            HandleMobileGestureAction(action);
+        Core::Input::ResetTouchMouseButtons();
+#endif
+    }
     WindowWidth  = width;
     WindowHeight = height;
     if (g_sdlWindow != nullptr)
@@ -2112,6 +2126,10 @@ void SyncWindowSizeFromSDL()
         HandleWindowResize(actualW, actualH);
 }
 
+// Desktop interactive resizing may need an event watch. A mobile UI/surface
+// callback may arrive on a producer thread: resize GL/input only on the game
+// thread when the queued mobile event is polled.
+#if !MU_PLATFORM_MOBILE
 bool SDLCALL WindowResizeEventWatch(void* /*userdata*/, SDL_Event* event)
 {
     if (!event)
@@ -2131,6 +2149,7 @@ bool SDLCALL WindowResizeEventWatch(void* /*userdata*/, SDL_Event* event)
     }
     return true;
 }
+#endif
 
 }
 void MuApplyWindowResolution(unsigned int width, unsigned int height, bool windowed);
@@ -2176,7 +2195,7 @@ void HandleFocusChange(bool active)
     Core::Input::GamepadService::Instance().OnFocusChanged(active);
     if (!active)
     {
-#if defined(__ANDROID__) || defined(__OHOS__)
+#if MU_PLATFORM_MOBILE
         UI::Items::Touch::CancelItemContact();
         UI::Items::Touch::FinishItemContactSequence();
         g_mobileGestureMapper.Reset();
@@ -2554,7 +2573,7 @@ MSG MainLoop()
                     Destroy = true;
                     break;
                 case SDL_EVENT_MOUSE_MOTION:
-#if defined(__ANDROID__) || defined(__OHOS__)
+#if MU_PLATFORM_MOBILE
                     // Mobile finger input is arbitrated by HandleMobileFinger.
                     if (event.motion.which == SDL_TOUCH_MOUSEID)
                         break;
@@ -2563,7 +2582,7 @@ MSG MainLoop()
                     break;
                 case SDL_EVENT_MOUSE_BUTTON_DOWN:
                 case SDL_EVENT_MOUSE_BUTTON_UP:
-#if defined(__ANDROID__) || defined(__OHOS__)
+#if MU_PLATFORM_MOBILE
                     if (event.button.which == SDL_TOUCH_MOUSEID)
                         break;
 #endif
@@ -2574,7 +2593,7 @@ MSG MainLoop()
                     MouseWheel = (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) ? -static_cast<int>(event.wheel.y)
                                                                                    : static_cast<int>(event.wheel.y);
                     break;
-#if defined(__ANDROID__) || defined(__OHOS__)
+#if MU_PLATFORM_MOBILE
                 case SDL_EVENT_FINGER_DOWN:
                 case SDL_EVENT_FINGER_UP:
                 case SDL_EVENT_FINGER_MOTION:
@@ -2584,7 +2603,14 @@ MSG MainLoop()
 #endif
                 case SDL_EVENT_WINDOW_RESIZED:
                 case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+#if MU_PLATFORM_MOBILE
+                    // RESIZED can carry points while PIXEL_SIZE_CHANGED carries
+                    // pixels (or the Android fixed-size render buffer). Do not
+                    // alternate coordinate spaces when both events arrive.
+                    SyncWindowSizeFromSDL();
+#else
                     HandleWindowResize(event.window.data1, event.window.data2);
+#endif
                     break;
                 case SDL_EVENT_WINDOW_MAXIMIZED:
                 case SDL_EVENT_WINDOW_RESTORED:
@@ -2635,7 +2661,7 @@ MSG MainLoop()
         }
 
         UpdateGamepadInput();
-#if defined(__ANDROID__) || defined(__OHOS__)
+#if MU_PLATFORM_MOBILE
         UpdateMobileMouseButtons();
 #endif
 
@@ -2651,7 +2677,7 @@ MSG MainLoop()
 
         // Fire any due timers. Replaces the Win32 SetTimer/WM_TIMER dispatch.
         Core::Time::FrameTimerScheduler::Instance().Tick();
-#if defined(__ANDROID__) || defined(__OHOS__)
+#if MU_PLATFORM_MOBILE
         UI::Items::Touch::TickItemContact(static_cast<std::uint64_t>(SDL_GetTicks()));
 #endif
 
@@ -3423,7 +3449,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
 
     // Load game settings from INI file first
     GameConfig::GetInstance().Load();
-#if defined(__ANDROID__) || defined(__OHOS__)
+#if MU_PLATFORM_MOBILE
     g_mobileGestureMapper.SetLeftHanded(GameConfig::GetInstance().GetMobileLeftHanded());
 #endif
     InitRenderConfig();
@@ -3529,7 +3555,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
 
     g_hInst = hInstance;
 
-#if defined(__ANDROID__) || defined(__OHOS__)
+#if MU_PLATFORM_MOBILE
     // The gesture mapper owns mobile mouse edges. SDL's automatic conversion
     // also affects GetMouseState, bypassing captured inventory gestures.
     if (!SDL_SetHintWithPriority(SDL_HINT_TOUCH_MOUSE_EVENTS, "0", SDL_HINT_OVERRIDE))
@@ -3992,10 +4018,14 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     }
 #endif  // _WIN32
 
+#if !MU_PLATFORM_MOBILE
     SDL_AddEventWatch(WindowResizeEventWatch, nullptr);
+#endif
     std::thread cpuUsageRecorder(RecordCpuUsage);
     const MSG   msg = MainLoop();
+#if !MU_PLATFORM_MOBILE
     SDL_RemoveEventWatch(WindowResizeEventWatch, nullptr);
+#endif
 
 #ifdef _WIN32
     if (screenSaverModified)

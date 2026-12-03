@@ -15,6 +15,11 @@ final class DisplayRefresh {
     private DisplayRefresh() {
     }
 
+    static boolean sameResolution(Display.Mode mode, Display.Mode current) {
+        return mode.getPhysicalWidth() == current.getPhysicalWidth()
+            && mode.getPhysicalHeight() == current.getPhysicalHeight();
+    }
+
     /**
      * Highest refresh rate (Hz) the display advertises at its current resolution,
      * rounded to an int. Falls back to the active refresh rate, then 60 Hz.
@@ -22,9 +27,11 @@ final class DisplayRefresh {
     static int maximumRefreshRate(Display display) {
         float best = 0f;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && display != null) {
+            Display.Mode current = display.getMode();
             Display.Mode[] modes = display.getSupportedModes();
-            if (modes != null) {
+            if (current != null && modes != null) {
                 for (Display.Mode mode : modes) {
+                    if (!sameResolution(mode, current)) continue;
                     float rate = mode.getRefreshRate();
                     if (rate > best) {
                         best = rate;

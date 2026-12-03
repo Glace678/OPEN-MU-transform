@@ -8,9 +8,9 @@
 // This mirrors Platform/Android/main.cpp and Platform/HarmonyOS/main.cpp: the
 // engine itself is platform-neutral C++ (the shared bootstrap lives in
 // App/Platform/Windows/Winmain.cpp), so this file only prepares the sandbox
-// data root and hands off. Touch, gestures and auto-login are shared with the
-// other mobile targets behind `#if defined(__ANDROID__) || defined(__OHOS__)`
-// plus the iOS-specific handling below.
+// data root and hands off. Touch and gesture handling is shared with the
+// other mobile targets through the MU_PLATFORM_MOBILE input path. The iOS
+// data-root handling follows below.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 

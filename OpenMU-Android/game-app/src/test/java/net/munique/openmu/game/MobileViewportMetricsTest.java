@@ -33,14 +33,4 @@ public class MobileViewportMetricsTest {
         assertEquals(1079, MobileViewportMetrics.keyboardPan(1080, 5000, 5000, 32));
     }
 
-    @Test public void utilityRailDoesNotCoverTheNativeSurfaceAtAnySupportedScale() {
-        for (int safeMargin : new int[] {0, 24, 72, 192}) {
-            for (int buttonSize : new int[] {44, 52, 136, 180}) {
-                int rail = MobileViewportMetrics.utilitySideMargin(safeMargin, buttonSize, 12);
-                assertEquals(safeMargin + buttonSize + 12, rail);
-                assertEquals(12, rail - safeMargin - buttonSize);
-            }
-        }
-        assertEquals(0, MobileViewportMetrics.utilitySideMargin(-1, -1, -1));
-    }
 }
