@@ -62,6 +62,33 @@ Locale=zh-CN
         throw 'The verified config.ini.template is missing from the integrity manifest.'
     }
 
+    $manifestBytesBefore = [IO.File]::ReadAllBytes((Join-Path $manifestPackage 'manifest.json'))
+    Set-Content -LiteralPath (Join-Path $manifestPackage 'manifest.json.sig') -Value 'c2lnbmF0dXJl' -Encoding ascii
+    $savedSigningKey = $env:OPENMU_MANIFEST_SIGNING_KEY
+    Remove-Item Env:\OPENMU_MANIFEST_SIGNING_KEY -ErrorAction SilentlyContinue
+    $unsignedOverwriteRejected = $false
+    try {
+        & (Join-Path $PSScriptRoot 'New-PackageManifest.ps1') `
+            -PackageRoot $manifestPackage `
+            -Version '0.9.10-local.2' `
+            -PostgreSqlVersion '17.11-1' `
+            -PostgreSqlArchiveSha256 ('0' * 64) `
+            -PostgreSqlSourceUrl 'https://get.enterprisedb.com/postgresql/test.zip' | Out-Null
+    } catch {
+        $unsignedOverwriteRejected = $true
+    } finally {
+        if ($null -ne $savedSigningKey) {
+            $env:OPENMU_MANIFEST_SIGNING_KEY = $savedSigningKey
+        }
+    }
+    if (-not $unsignedOverwriteRejected) {
+        throw 'Signed manifest.json was overwritten without OPENMU_MANIFEST_SIGNING_KEY.'
+    }
+    $manifestBytesAfter = [IO.File]::ReadAllBytes((Join-Path $manifestPackage 'manifest.json'))
+    if ([Convert]::ToBase64String($manifestBytesBefore) -cne [Convert]::ToBase64String($manifestBytesAfter)) {
+        throw 'Signed manifest.json bytes changed when signing key was missing.'
+    }
+
     Set-Content -LiteralPath (Join-Path $source 'config.ini.template') -Encoding utf8NoBOM -Value @'
 [LOGIN]
 RememberMe=1
