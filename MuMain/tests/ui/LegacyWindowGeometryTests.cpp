@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "UI/Widgets/Win.h"
+#include "Character/CharacterFooterLayout.h"
 #include "Core/Input/Input.h"
 #include <array>
 #include <cmath>
@@ -124,28 +125,59 @@ TEST_CASE("CWin description device height is converted before composing an art s
     }
 }
 
-TEST_CASE("character selection art-width bottom bar keeps its enter button on screen")
+TEST_CASE("character footer is anchored, compact and aspect-correct after every resize")
 {
-    constexpr float CanvasScale  = 640.f / 800.f;
-    constexpr int   ButtonWidth  = int(54 * CanvasScale);
-    constexpr int   ButtonHeight = int(30 * CanvasScale);
-    constexpr int   InfoWidth    = 640 - int(266 * CanvasScale);
-    constexpr int   BarWidth     = 4 * ButtonWidth + InfoWidth + int(6 * CanvasScale);
-    for (float scale : std::array{1.f, 1.5f, 2.f, 3.75f, 4.5f})
+    using UI::CharacterSelection::FooterRect;
+    using UI::CharacterSelection::LayoutFooter;
+
+    // Include the reported screenshot, high DPI, ultrawide, portrait and odd dimensions.
+    for (auto size : std::array{POINT{640, 480}, POINT{800, 600}, POINT{1280, 1024}, POINT{1920, 1080},
+                                POINT{2047, 1142}, POINT{2560, 1080}, POINT{3840, 2160}, POINT{1080, 2400},
+                                POINT{320, 240}, POINT{1001, 701}, POINT{640, 480}})
     {
-        ResolutionScope resolution(scale, 2.25f);
-        CWin            window;
-        window.Create(BarWidth, ButtonHeight, NoBackground);
-        const float x = 22 * CanvasScale;
-        const float y = 567 * CanvasScale - window.GetHeight() / g_fScreenRate_y - 11 * CanvasScale;
-        window.SetPositionArt(x, y);
-        window.Show(true);
-        const float right  = x + window.GetWidth() / scale;
-        const float enterX = right - (2 * ButtonWidth + CanvasScale) + ButtonWidth / 2.f;
-        CHECK(right <= 640);
-        CHECK(enterX < 640);
-        CHECK(y + ButtonHeight <= 480);
-        CInput::Instance().SetCursorDevice(LONG(enterX * scale), LONG((y + ButtonHeight / 2.f) * g_fScreenRate_y));
-        CHECK(window.CursorInWin(WA_ALL));
+        CAPTURE(size.x);
+        CAPTURE(size.y);
+        const float scaleX = size.x / 640.f, scaleY = size.y / 480.f;
+        const auto  layout = LayoutFooter(size.x, size.y, std::min(scaleX, scaleY));
+        auto checkInside = [size](const FooterRect& r) {
+            CHECK(r.x >= 0);
+            CHECK(r.y >= 0);
+            CHECK(r.width > 0);
+            CHECK(r.height > 0);
+            CHECK(r.x + r.width <= size.x);
+            CHECK(r.y + r.height <= size.y);
+        };
+        checkInside(layout.info);
+        checkInside(layout.decoration);
+        checkInside(layout.bar);
+        CHECK(layout.decoration.x + layout.decoration.width == size.x);
+        CHECK(layout.decoration.y + layout.decoration.height == size.y);
+        // CWin uses a device-space parent rectangle before dispatch to the
+        // button sprite. All four visual centers must pass that outer gate.
+        ResolutionScope resolution(scaleX, scaleY);
+        CWin            parent;
+        parent.Create(0, 0, NoBackground);
+        parent.SetSizeArt(layout.bar.width / scaleX, layout.bar.height / scaleY);
+        parent.SetPosition(layout.bar.x, layout.bar.y);
+        parent.Show(true);
+        const auto& b = layout.buttons;
+        for (const auto& button : b)
+        {
+            checkInside(button);
+            CInput::Instance().SetCursorDevice(button.x + button.width / 2, button.y + button.height / 2);
+            CHECK(parent.CursorInWin(WA_ALL));
+            CHECK(button.y == layout.bar.y);
+            CHECK(button.y + button.height == layout.bar.y + layout.bar.height);
+            CHECK(button.x >= layout.bar.x);
+            CHECK(button.x + button.width <= layout.bar.x + layout.bar.width);
+            CHECK(button.width < 43 * scaleX);
+            CHECK(button.height < 24 * scaleY);
+            CHECK(std::abs(button.width - button.height * 54.f / 30.f) <= 1.5f);
+        }
+        CHECK(b[0].x == size.x - b[3].x - b[3].width);
+        CHECK(b[0].x + b[0].width < b[1].x);
+        CHECK(b[1].x + b[1].width < layout.info.x);
+        CHECK(layout.info.x + layout.info.width < b[2].x);
+        CHECK(b[2].x + b[2].width < b[3].x);
     }
 }
