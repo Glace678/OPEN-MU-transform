@@ -61,8 +61,16 @@ try
         throw "Failed to restrict ACL on temporary sidecar credential file: $credentialPath"
     }
 
+    $gameExe = Join-Path $Root 'App\Game\Main.exe'
+    $dxKey = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
+    if (-not (Test-Path -LiteralPath $dxKey))
+    {
+        New-Item -Path $dxKey -Force | Out-Null
+    }
+    Set-ItemProperty -LiteralPath $dxKey -Name $gameExe -Value 'GpuPreference=2;AutoHDREnable=2096;SwapEffectUpgradeEnable=1;' -Type String -ErrorAction SilentlyContinue
+
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = Join-Path $Root 'App\Game\Main.exe'
+    $psi.FileName = $gameExe
     $psi.WorkingDirectory = Join-Path $Root 'App\Game'
     $psi.Arguments = 'connect /u127.0.0.1 /p44406'
     $psi.UseShellExecute = $false

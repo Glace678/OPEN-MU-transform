@@ -233,6 +233,20 @@ GLvoid KillGLWindow(GLvoid)
     Core::Input::FocusNavigator::Instance().Clear();
     Core::Input::GamepadService::Instance().Shutdown();
     Core::Input::ClearVirtualKeys();
+
+#if defined(_WIN32)
+    // Demote any fullscreen window back to desktop composition and sync with DWM
+    // while the GL context and DXGI swapchain are still alive. Tearing down a
+    // fullscreen window directly on Windows 11 HDR can leave DWM's backdrop
+    // tone-mapping desynced, darkening shell Acrylic surfaces (Taskbar and IME).
+    if (g_sdlWindow && (SDL_GetWindowFlags(g_sdlWindow) & SDL_WINDOW_FULLSCREEN) != 0)
+    {
+        SDL_SetWindowFullscreen(g_sdlWindow, false);
+        SDL_SyncWindow(g_sdlWindow);
+        SDL_HideWindow(g_sdlWindow);
+    }
+#endif
+
     // Release the bridged GDI DC obtained from the SDL window.
     if (g_hDC)
     {
@@ -975,7 +989,8 @@ BOOL Util_CheckOption(std::wstring lpszCommandLine, wchar_t cOption, std::wstrin
 #endif
 
 wchar_t g_lpszCmdURL[256] = {};
-BOOL    GetConnectServerInfo(wchar_t* szCmdLine, wchar_t* lpszURL, WORD* pwPort, size_t urlCapacity = _countof(g_lpszCmdURL))
+BOOL    GetConnectServerInfo(wchar_t* szCmdLine, wchar_t* lpszURL, WORD* pwPort,
+                             size_t urlCapacity = _countof(g_lpszCmdURL))
 {
     if (!szCmdLine || !lpszURL || !pwPort || urlCapacity == 0)
     {
@@ -995,8 +1010,8 @@ BOOL    GetConnectServerInfo(wchar_t* szCmdLine, wchar_t* lpszURL, WORD* pwPort,
         return FALSE;
     }
 
-    wchar_t* endPtr = nullptr;
-    errno           = 0;
+    wchar_t* endPtr             = nullptr;
+    errno                       = 0;
     const unsigned long portVal = std::wcstoul(lpszTemp.c_str(), &endPtr, 10);
     if (endPtr == lpszTemp.c_str() || *endPtr != L'\0' || errno != 0 || portVal < 1 || portVal > 65535)
     {
@@ -1014,10 +1029,13 @@ void       MoveObject(OBJECT* o);
 
 bool ExceptionCallback(_EXCEPTION_POINTERS* pExceptionInfo)
 {
+    (void)pExceptionInfo;
+#if !defined(_WIN32)
     if (g_bUseWindowMode == FALSE && g_bUseFullscreenMode == TRUE)
     {
         ChangeDisplaySettings(nullptr, 0);
     }
+#endif
     return true;
 }
 
@@ -2134,10 +2152,9 @@ void ToggleFullscreenMode()
             s_savedWindowedH = WindowHeight;
         }
         SDL_DisplayID          display = SDL_GetDisplayForWindow(g_sdlWindow);
-        const SDL_DisplayMode* desktop =
-            SDL_GetDesktopDisplayMode(display != 0 ? display : SDL_GetPrimaryDisplay());
-        const unsigned int targetW = (desktop && desktop->w > 0) ? static_cast<unsigned int>(desktop->w) : 1920u;
-        const unsigned int targetH = (desktop && desktop->h > 0) ? static_cast<unsigned int>(desktop->h) : 1080u;
+        const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(display != 0 ? display : SDL_GetPrimaryDisplay());
+        const unsigned int     targetW = (desktop && desktop->w > 0) ? static_cast<unsigned int>(desktop->w) : 1920u;
+        const unsigned int     targetH = (desktop && desktop->h > 0) ? static_cast<unsigned int>(desktop->h) : 1080u;
         MuApplyWindowResolution(targetW, targetH, false);
         GameConfig::GetInstance().SetWindowMode(false);
         GameConfig::GetInstance().SetWindowSize(WindowWidth, WindowHeight);
@@ -3036,6 +3053,314 @@ static void APIENTRY GLDebugCallback(GLenum source, GLenum type, GLuint id, GLen
 #endif  // ENABLE_GL_KHR_DEBUG_CALLBACK
 #endif  // _DEBUG
 
+#ifdef _WIN32
+namespace
+{
+#pragma pack(push, 4)
+struct NvDrsProfileV1
+{
+    std::uint32_t version;
+    std::uint16_t profileName[2048];
+    std::uint32_t gpuSupport;
+    std::uint32_t isPredefined;
+    std::uint32_t numOfApps;
+    std::uint32_t numOfSettings;
+};
+static_assert(sizeof(NvDrsProfileV1) == 4116, "NVDRS_PROFILE_V1 size mismatch");
+
+struct NvDrsApplicationV1
+{
+    std::uint32_t version;
+    std::uint32_t isPredefined;
+    std::uint16_t appName[2048];
+    std::uint16_t userFriendlyName[2048];
+    std::uint16_t launcher[2048];
+};
+static_assert(sizeof(NvDrsApplicationV1) == 12296, "NVDRS_APPLICATION_V1 size mismatch");
+
+struct NvDrsSettingV1
+{
+    std::uint32_t version;
+    std::uint16_t settingName[2048];
+    std::uint32_t settingId;
+    std::uint32_t settingType;
+    std::uint32_t settingLocation;
+    std::uint32_t isCurrentPredefined;
+    std::uint32_t isPredefinedValid;
+    std::uint32_t u32PredefinedValue;
+    std::uint8_t  predefinedPad[4096];
+    std::uint32_t u32CurrentValue;
+    std::uint8_t  currentPad[4096];
+};
+static_assert(sizeof(NvDrsSettingV1) == 12320, "NVDRS_SETTING_V1 size mismatch");
+#pragma pack(pop)
+
+void CopyToNvUnicode(std::uint16_t (&dst)[2048], const wchar_t* src)
+{
+    std::memset(dst, 0, sizeof(dst));
+    if (!src)
+        return;
+    for (std::size_t i = 0; i < 2047 && src[i] != L'\0'; ++i)
+        dst[i] = static_cast<std::uint16_t>(src[i]);
+}
+
+bool StartsWithCaseInsensitive(const std::wstring& value, const wchar_t* prefix)
+{
+    std::size_t i = 0;
+    for (; prefix[i] != L'\0'; ++i)
+    {
+        if (i >= value.size() || towlower(value[i]) != towlower(prefix[i]))
+            return false;
+    }
+    return true;
+}
+
+// Keep the game on an SDR flip swapchain without Windows 11 Auto HDR boosting
+// display luminance to peak nits when entering fullscreen.
+void EnsureDirectXUserGpuPreferences(const wchar_t* exePath)
+{
+    if (!exePath || exePath[0] == L'\0')
+        return;
+
+    HKEY hKey = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\DirectX\\UserGpuPreferences", 0, nullptr,
+                        REG_OPTION_NON_VOLATILE, KEY_QUERY_VALUE | KEY_SET_VALUE, nullptr, &hKey,
+                        nullptr) != ERROR_SUCCESS)
+    {
+        return;
+    }
+
+    std::wstring existing;
+    DWORD        type      = 0;
+    DWORD        byteCount = 0;
+    if (RegQueryValueExW(hKey, exePath, nullptr, &type, nullptr, &byteCount) == ERROR_SUCCESS && type == REG_SZ &&
+        byteCount >= sizeof(wchar_t))
+    {
+        std::vector<wchar_t> buffer(byteCount / sizeof(wchar_t) + 1, L'\0');
+        if (RegQueryValueExW(hKey, exePath, nullptr, &type, reinterpret_cast<LPBYTE>(buffer.data()), &byteCount) ==
+            ERROR_SUCCESS)
+        {
+            existing.assign(buffer.data());
+        }
+    }
+
+    std::vector<std::wstring> tokens;
+    bool                      hasGpuPref   = false;
+    bool                      hasAutoHdr   = false;
+    bool                      hasSwapUpgrd = false;
+
+    std::size_t start = 0;
+    while (start < existing.size())
+    {
+        std::size_t end = existing.find(L';', start);
+        if (end == std::wstring::npos)
+            end = existing.size();
+        std::wstring token = existing.substr(start, end - start);
+        if (!token.empty())
+        {
+            if (StartsWithCaseInsensitive(token, L"GpuPreference="))
+            {
+                hasGpuPref = true;
+                tokens.push_back(token);
+            }
+            else if (StartsWithCaseInsensitive(token, L"AutoHDREnable="))
+            {
+                hasAutoHdr = true;
+                tokens.emplace_back(L"AutoHDREnable=2096");
+            }
+            else if (StartsWithCaseInsensitive(token, L"SwapEffectUpgradeEnable="))
+            {
+                hasSwapUpgrd = true;
+                tokens.emplace_back(L"SwapEffectUpgradeEnable=1");
+            }
+            else
+            {
+                tokens.push_back(token);
+            }
+        }
+        start = end + 1;
+    }
+
+    if (!hasGpuPref)
+        tokens.emplace_back(L"GpuPreference=2");
+    if (!hasAutoHdr)
+        tokens.emplace_back(L"AutoHDREnable=2096");
+    if (!hasSwapUpgrd)
+        tokens.emplace_back(L"SwapEffectUpgradeEnable=1");
+
+    std::wstring updated;
+    for (const auto& token : tokens)
+    {
+        updated += token;
+        updated.push_back(L';');
+    }
+
+    if (updated != existing)
+    {
+        const DWORD writeBytes = static_cast<DWORD>((updated.size() + 1) * sizeof(wchar_t));
+        RegSetValueExW(hKey, exePath, 0, REG_SZ, reinterpret_cast<const BYTE*>(updated.c_str()), writeBytes);
+    }
+
+    RegCloseKey(hKey);
+}
+
+using NvQueryInterfaceFn = void*(__cdecl*)(std::uint32_t);
+
+template <typename Fn> Fn QueryNvProc(NvQueryInterfaceFn query, std::uint32_t id)
+{
+    void* raw = query ? query(id) : nullptr;
+    return reinterpret_cast<Fn>(raw);
+}
+
+// Route NVIDIA OpenGL presentation through a DXGI swapchain
+// (OGL_CPL_PREFER_DXPRESENT = OGL_CPL_PREFER_DXPRESENT_PREFER_ENABLED) BEFORE
+// opengl32/nvoglv loads. Without DXGI layering, a fullscreen OpenGL WS_POPUP
+// window on Windows 11 HDR engages legacy WGL fullscreen flip, bypassing DWM's
+// SDRWhiteLevel tone-mapping (blasting brightness to 100% peak nits on launch)
+// and leaving DWM's Taskbar/IME Acrylic backdrop darkened on exit.
+void EnsureNvidiaDxgiSwapchainPresent(const wchar_t* exePath)
+{
+    if (!exePath || exePath[0] == L'\0')
+        return;
+
+    wchar_t sysDir[MAX_PATH] = {};
+    UINT    sysLen           = GetSystemDirectoryW(sysDir, MAX_PATH);
+    if (sysLen == 0 || sysLen >= MAX_PATH)
+        return;
+
+    std::wstring nvapiPath(sysDir, sysLen);
+#ifdef _WIN64
+    nvapiPath += L"\\nvapi64.dll";
+#else
+    nvapiPath += L"\\nvapi.dll";
+#endif
+
+    HMODULE nvapi = LoadLibraryW(nvapiPath.c_str());
+    if (!nvapi)
+        return;
+
+    void* queryRaw = reinterpret_cast<void*>(GetProcAddress(nvapi, "nvapi_QueryInterface"));
+    auto  query    = reinterpret_cast<NvQueryInterfaceFn>(queryRaw);
+    if (!query)
+    {
+        FreeLibrary(nvapi);
+        return;
+    }
+
+    using InitFn        = int(__cdecl*)();
+    using CreateSessFn  = int(__cdecl*)(void**);
+    using DestroySessFn = int(__cdecl*)(void*);
+    using LoadFn        = int(__cdecl*)(void*);
+    using SaveFn        = int(__cdecl*)(void*);
+    using FindAppFn     = int(__cdecl*)(void*, std::uint16_t*, void**, NvDrsApplicationV1*);
+    using FindProfFn    = int(__cdecl*)(void*, std::uint16_t*, void**);
+    using CreateProfFn  = int(__cdecl*)(void*, NvDrsProfileV1*, void**);
+    using CreateAppFn   = int(__cdecl*)(void*, void*, NvDrsApplicationV1*);
+    using GetSettingFn  = int(__cdecl*)(void*, void*, std::uint32_t, NvDrsSettingV1*);
+    using SetSettingFn  = int(__cdecl*)(void*, void*, NvDrsSettingV1*);
+
+    auto fnInit        = QueryNvProc<InitFn>(query, 0x0150E828u);
+    auto fnCreateSess  = QueryNvProc<CreateSessFn>(query, 0x0694D52Eu);
+    auto fnDestroySess = QueryNvProc<DestroySessFn>(query, 0xDAD9CFF8u);
+    auto fnLoad        = QueryNvProc<LoadFn>(query, 0x375DBD6Bu);
+    auto fnSave        = QueryNvProc<SaveFn>(query, 0xFCBC7E14u);
+    auto fnFindApp     = QueryNvProc<FindAppFn>(query, 0xEEE566B2u);
+    auto fnFindProf    = QueryNvProc<FindProfFn>(query, 0x7E4A9A0Bu);
+    auto fnCreateProf  = QueryNvProc<CreateProfFn>(query, 0xCC176068u);
+    auto fnCreateApp   = QueryNvProc<CreateAppFn>(query, 0x4347A9DEu);
+    auto fnGetSetting  = QueryNvProc<GetSettingFn>(query, 0x73BF8338u);
+    auto fnSetSetting  = QueryNvProc<SetSettingFn>(query, 0x577DD202u);
+
+    if (fnInit && fnCreateSess && fnDestroySess && fnLoad && fnSave && fnFindApp && fnGetSetting && fnSetSetting &&
+        fnInit() == 0)
+    {
+        void* hSession = nullptr;
+        if (fnCreateSess(&hSession) == 0 && hSession != nullptr)
+        {
+            if (fnLoad(hSession) == 0)
+            {
+                constexpr std::uint32_t kNvVer1                  = 1u << 16;
+                constexpr std::uint32_t kOglCplPreferDxPresentId = 0x20D690F8u;
+                constexpr std::uint32_t kPreferDxPresentEnabled  = 0x00000001u;
+
+                auto          app = std::make_unique<NvDrsApplicationV1>();
+                std::uint16_t queryApp[2048];
+                CopyToNvUnicode(queryApp, exePath);
+                app->version   = kNvVer1 | static_cast<std::uint32_t>(sizeof(NvDrsApplicationV1));
+                void* hProfile = nullptr;
+
+                if (fnFindApp(hSession, queryApp, &hProfile, app.get()) != 0 && fnFindProf && fnCreateProf &&
+                    fnCreateApp)
+                {
+                    const wchar_t* baseName = exePath;
+                    for (const wchar_t* p = exePath; *p != L'\0'; ++p)
+                    {
+                        if (*p == L'\\' || *p == L'/')
+                            baseName = p + 1;
+                    }
+
+                    std::uint16_t profName[2048];
+                    CopyToNvUnicode(profName, L"OpenMU Client");
+                    if (fnFindProf(hSession, profName, &hProfile) != 0)
+                    {
+                        auto prof        = std::make_unique<NvDrsProfileV1>();
+                        prof->version    = kNvVer1 | static_cast<std::uint32_t>(sizeof(NvDrsProfileV1));
+                        prof->gpuSupport = 7u;
+                        CopyToNvUnicode(prof->profileName, L"OpenMU Client");
+                        fnCreateProf(hSession, prof.get(), &hProfile);
+                    }
+
+                    if (hProfile != nullptr && baseName[0] != L'\0')
+                    {
+                        std::memset(app.get(), 0, sizeof(NvDrsApplicationV1));
+                        app->version = kNvVer1 | static_cast<std::uint32_t>(sizeof(NvDrsApplicationV1));
+                        CopyToNvUnicode(app->appName, baseName);
+                        CopyToNvUnicode(app->userFriendlyName, L"OpenMU Client");
+                        fnCreateApp(hSession, hProfile, app.get());
+                    }
+                }
+
+                if (hProfile != nullptr)
+                {
+                    auto setting     = std::make_unique<NvDrsSettingV1>();
+                    setting->version = kNvVer1 | static_cast<std::uint32_t>(sizeof(NvDrsSettingV1));
+                    const int gs     = fnGetSetting(hSession, hProfile, kOglCplPreferDxPresentId, setting.get());
+                    if (gs != 0 || setting->u32CurrentValue != kPreferDxPresentEnabled ||
+                        setting->isCurrentPredefined != 0u)
+                    {
+                        std::memset(setting.get(), 0, sizeof(NvDrsSettingV1));
+                        setting->version         = kNvVer1 | static_cast<std::uint32_t>(sizeof(NvDrsSettingV1));
+                        setting->settingId       = kOglCplPreferDxPresentId;
+                        setting->settingType     = 0u;  // NVDRS_DWORD_TYPE
+                        setting->u32CurrentValue = kPreferDxPresentEnabled;
+                        if (fnSetSetting(hSession, hProfile, setting.get()) == 0 && fnSave(hSession) == 0)
+                        {
+                            g_ErrorReport.Write(
+                                L"> Enabled NVIDIA OpenGL layered DXGI swapchain presentation for desktop brightness preservation.\r\n");
+                        }
+                    }
+                }
+            }
+            fnDestroySess(hSession);
+        }
+    }
+
+    FreeLibrary(nvapi);
+}
+
+void EnsureWindowsHdrSafePresentation()
+{
+    wchar_t     exePath[MAX_PATH] = {};
+    const DWORD len               = GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH)
+        return;
+
+    EnsureDirectXUserGpuPreferences(exePath);
+    EnsureNvidiaDxgiSwapchainPresent(exePath);
+}
+}  // namespace
+#endif  // _WIN32
+
 static void InitializeGameTranslations()
 {
     const std::wstring uiLocaleW = GameConfig::GetInstance().GetUILocale();
@@ -3213,6 +3538,12 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
         return 0;
     }
 #endif
+#ifdef _WIN32
+    // Configure SDR DXGI swapchain presentation and opt out of Auto HDR before
+    // SDL loads opengl32/nvoglv or dxgi, preventing HDR luminance spikes on
+    // startup and DWM Taskbar/IME Acrylic darkening on exit.
+    EnsureWindowsHdrSafePresentation();
+#endif
     // SDL owns the window and GL context (issue #442).
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
     {
@@ -3246,6 +3577,8 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     // created with the debug flag to get synchronous, precisely-attributed messages.
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_DEBUG_FLAG);
 #endif
+    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);
+    SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, 0);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 16);
 
@@ -3646,12 +3979,16 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     }
 
 #ifdef _WIN32
+    bool screenSaverModified = false;
     if (g_bUseWindowMode == FALSE)
     {
-        int nOldVal;
+        int nOldVal = 0;
         SystemParametersInfo(SPI_SCREENSAVERRUNNING, 1, &nOldVal, 0);
-        SystemParametersInfo(SPI_GETSCREENSAVETIMEOUT, 0, &g_iScreenSaverOldValue, 0);
-        SystemParametersInfo(SPI_SETSCREENSAVETIMEOUT, 300 * 60, nullptr, 0);
+        if (SystemParametersInfo(SPI_GETSCREENSAVETIMEOUT, 0, &g_iScreenSaverOldValue, 0))
+        {
+            SystemParametersInfo(SPI_SETSCREENSAVETIMEOUT, 300 * 60, nullptr, 0);
+            screenSaverModified = true;
+        }
     }
 #endif  // _WIN32
 
@@ -3659,6 +3996,15 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     std::thread cpuUsageRecorder(RecordCpuUsage);
     const MSG   msg = MainLoop();
     SDL_RemoveEventWatch(WindowResizeEventWatch, nullptr);
+
+#ifdef _WIN32
+    if (screenSaverModified)
+    {
+        int nOldVal = 0;
+        SystemParametersInfo(SPI_SCREENSAVERRUNNING, 0, &nOldVal, 0);
+        SystemParametersInfo(SPI_SETSCREENSAVETIMEOUT, g_iScreenSaverOldValue, nullptr, 0);
+    }
+#endif  // _WIN32
 
     // Teardown that used to run in WM_DESTROY, now after the loop exits (SDL owns
     // the window/GL context, so they must not be destroyed from a message).

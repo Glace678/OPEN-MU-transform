@@ -32,4 +32,21 @@ endif()
 
 require_block("${main}" "if (!ApplyInitialWindowMode())"
               "Initial borderless fullscreen setup failed")
-message(STATUS "Windows startup uses borderless fullscreen without an exclusive mode switch")
+
+require_block("${main}" "GLvoid KillGLWindow(GLvoid)"
+              "SDL_SetWindowFullscreen(g_sdlWindow, false)")
+require_block("${main}" "GLvoid KillGLWindow(GLvoid)"
+              "SDL_SyncWindow(g_sdlWindow)")
+
+require_block("${main}" "void EnsureDirectXUserGpuPreferences("
+              "Software\\\\Microsoft\\\\DirectX\\\\UserGpuPreferences")
+require_block("${main}" "StartsWithCaseInsensitive(token, L\"AutoHDREnable=\")"
+              "AutoHDREnable=2096")
+require_block("${main}" "void EnsureNvidiaDxgiSwapchainPresent("
+              "nvapi64.dll")
+require_block("${main}" "constexpr std::uint32_t kOglCplPreferDxPresentId"
+              "0x20D690F8u")
+require_block("${main}" "EnsureWindowsHdrSafePresentation();"
+              "SDL_InitSubSystem(SDL_INIT_VIDEO)")
+
+message(STATUS "Windows startup uses HDR-safe DXGI borderless fullscreen and clean DWM teardown")
