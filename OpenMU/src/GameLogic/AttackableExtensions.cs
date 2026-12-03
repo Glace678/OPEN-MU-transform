@@ -323,7 +323,12 @@ public static class AttackableExtensions
             }
         }
 
-        if (defender is Player && attacker is Monster worldAttacker)
+        if (isPvp && SoloTides.IsEnabled(attackerPlayer!.GameContext.Configuration))
+        {
+            dmg = SoloTidesWorldBudget.CompactPlayerVersusPlayerHit(dmg,
+                defender.Attributes[Stats.MaximumHealth], defender.Attributes[Stats.MaximumShield]);
+        }
+        else if (defender is Player && attacker is Monster worldAttacker)
         {
             if (worldAttacker.WorldBudget is { } budget)
             {
@@ -332,6 +337,10 @@ public static class AttackableExtensions
             else if (worldAttacker.FinaleBudget is { IsFinalBoss: true })
             {
                 dmg = SoloTidesWorldBudget.CompactIncomingHit(dmg, defender.Attributes[Stats.MaximumHealth], false, true);
+            }
+            else if (worldAttacker.EventBudget is { } eventBudget)
+            {
+                dmg = SoloTidesWorldBudget.CompactIncomingHit(dmg, defender.Attributes[Stats.MaximumHealth], !eventBudget.Heavy, eventBudget.Heavy);
             }
         }
         else if ((attackerPlayer is not null || attacker is Monster { SummonedBy: not null }) && defender is Monster tideTarget)
@@ -349,6 +358,10 @@ public static class AttackableExtensions
             else if (tideTarget.FinaleBudget is { IsFinalBoss: true })
             {
                 dmg = SoloTidesWorldBudget.CompactHit(dmg, 192);
+            }
+            else if (tideTarget.EventBudget is { } eventBudget)
+            {
+                dmg = SoloTidesWorldBudget.CompactHit(dmg, eventBudget.DamageCeiling);
             }
         }
 

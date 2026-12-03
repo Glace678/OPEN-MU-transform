@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.DataModel.Entities;
 using MUnique.OpenMU.GameLogic;
+using MUnique.OpenMU.GameLogic.Resets;
 using MUnique.OpenMU.Persistence.InMemory;
 using MUnique.OpenMU.Persistence.Initialization;
 using MUnique.OpenMU.Persistence.Initialization.Updates;
@@ -81,6 +82,8 @@ public class SoloTidesContentCoverageTests
         Assert.That(report.masterFormulas, Is.Positive);
         Assert.That(report.eventRewards, Is.Positive);
         Assert.That(guaranteedDrops.All(g => g.Chance >= 1), Is.True);
+        Assert.That(config.PlugInConfigurations.Any(p => p.TypeId == typeof(ResetFeaturePlugIn).GUID && p.IsActive), Is.False,
+            "Reset-based progression must not gate the default campaign.");
 
         var expected = config.WarpList.Select(w => (w.Costs, w.LevelRequirement)).ToArray();
         Assert.That(SoloTidesInitializer.TryInstall(write, config), Is.False);
@@ -103,6 +106,26 @@ public class SoloTidesContentCoverageTests
         Assert.That(SoloTidesContentEconomy.CraftFee(0), Is.Zero);
         Assert.That(SoloTidesContentEconomy.CraftFee(1), Is.EqualTo(1));
         Assert.That(SoloTidesContentEconomy.CraftFee(1_000_000), Is.LessThan(1000));
+    }
+
+    /// <summary>Opening deaths have no wallet/XP loss; high-level mastery remains bounded.</summary>
+    [Test]
+    public void DeathAndMasterGrowthHaveNoOverflowOrEarlyPenalty()
+    {
+        Assert.That(SoloTidesContentEconomy.DeathWalletLoss(int.MaxValue, 12, false), Is.Zero);
+        Assert.That(SoloTidesContentEconomy.DeathWalletLoss(int.MaxValue, 240, false), Is.EqualTo(82));
+        Assert.That(SoloTidesContentEconomy.DeathWalletLoss(int.MaxValue, 400, true), Is.EqualTo(120));
+        Assert.That(SoloTidesContentEconomy.DeathWalletLoss(10, 240, false), Is.Zero);
+        Assert.That(SoloTidesContentEconomy.DeathExperienceLossPercentage(12, false), Is.Zero);
+        Assert.That(SoloTidesContentEconomy.DeathExperienceLossPercentage(400, false), Is.EqualTo(0.8).Within(0.0001));
+        Assert.That(SoloTidesContentEconomy.DeathExperienceLossPercentage(40, true), Is.EqualTo(0.45));
+
+        var master = new long[] { 0, 35_278_500, 72_000_000, 119_000_000 };
+        Assert.That(SoloTidesStarterExperience.GetNominalMasterReward(master, 0, 210, false), Is.Positive);
+        Assert.That(SoloTidesStarterExperience.GetNominalMasterReward(master, 0, 210, true),
+            Is.GreaterThan(SoloTidesStarterExperience.GetNominalMasterReward(master, 0, 210, false)));
+        Assert.That(SoloTidesStarterExperience.GetNominalMasterReward([0, long.MaxValue], 0, 252, true), Is.EqualTo(4_500_000));
+        Assert.That(SoloTidesStarterExperience.GetNominalMasterReward([], 0, 252, true), Is.Zero);
     }
 
     private static (Func<double> Get, double Before)[] Watch<T>(IEnumerable<T> entries, Func<T, double> read)

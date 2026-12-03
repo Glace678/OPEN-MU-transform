@@ -49,6 +49,24 @@ internal static class SoloTidesContentEconomy
     internal static int QuestPerLevelPerk(QuestDefinition quest, int value) =>
         quest.Repeatable || value <= 0 ? 0 : Math.Min(value, 4) * (8 + Math.Clamp(quest.MinimumCharacterLevel, 1, 240) / 24);
 
+    /// <summary>Regular PvE death does not charge stored savings or an entire wallet.</summary>
+    internal static int DeathWalletLoss(int money, int level, bool master)
+    {
+        if (money <= 0 || (level <= 12 && !master))
+        {
+            return 0;
+        }
+
+        var p = Math.Clamp(level / 240.0, 0, 1);
+        var cap = (int)Math.Round(master ? 120 : 10 + (72 * Math.Pow(p, 1.35)));
+        var fraction = master ? 0.017 : 0.004 + (0.009 * p);
+        return Math.Min(cap, (int)Math.Floor(money * fraction));
+    }
+
+    /// <summary>Opening levels lose no XP; later ordinary PvE deaths lose at most one percent of a level.</summary>
+    internal static double DeathExperienceLossPercentage(int level, bool master)
+        => master ? 0.45 : level <= 12 ? 0 : 0.45 + (0.35 * Math.Min(400, level) / 400);
+
     private static bool IsEmptyRepeat(QuestDefinition quest)
         => quest.Repeatable && quest.RequiredStartMoney <= 0
            && !quest.RequiredItems.Any(i => i.MinimumNumber > 0)

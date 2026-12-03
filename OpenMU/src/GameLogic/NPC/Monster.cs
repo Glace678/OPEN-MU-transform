@@ -62,13 +62,17 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
         (this._skillPowerUps, this._skillPowerUpDuration) = this.CreateMagicEffectPowerUps();
 
         BalanceV1NormalMonsterBudget.Apply(this, balanceConfiguration, eventStateProvider is not null);
-        if (eventStateProvider is null && this.SummonedBy is null && SoloTides.IsEnabled(balanceConfiguration))
+        if (this.SummonedBy is null && SoloTides.IsEnabled(balanceConfiguration))
         {
-            this.StarterBudget = SoloTidesStarterBudget.Find(map.Definition, spawnInfo, stats);
-            this.FinaleBudget = SoloTidesFinaleBudget.Find(map.Definition, spawnInfo, stats);
-            if (this.StarterBudget is null && this.FinaleBudget is null)
+            this.EventBudget = SoloTidesEventBudget.Find(spawnInfo, stats, eventStateProvider is not null);
+            if (eventStateProvider is null && this.EventBudget is null)
             {
-                this.WorldBudget = SoloTidesWorldBudget.Find(map.Definition, spawnInfo, stats);
+                this.StarterBudget = SoloTidesStarterBudget.Find(map.Definition, spawnInfo, stats);
+                this.FinaleBudget = SoloTidesFinaleBudget.Find(map.Definition, spawnInfo, stats);
+                if (this.StarterBudget is null && this.FinaleBudget is null)
+                {
+                    this.WorldBudget = SoloTidesWorldBudget.Find(map.Definition, spawnInfo, stats);
+                }
             }
         }
 
@@ -109,6 +113,9 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
 
     /// <summary>Gets the open-world campaign combat budget, if this is an eligible spawn.</summary>
     internal SoloTidesWorldBudget? WorldBudget { get; }
+
+    /// <summary>Gets the event or invasion combat budget; this does not confer ordinary-world currency.</summary>
+    internal SoloTidesEventBudget? EventBudget { get; }
 
     /// <summary>Gets whether this ordinary respawning encounter receives map population support.</summary>
     internal bool UsesTideRespawn => this.StarterBudget.HasValue || this.WorldBudget is { Boss: false, Elite: false };

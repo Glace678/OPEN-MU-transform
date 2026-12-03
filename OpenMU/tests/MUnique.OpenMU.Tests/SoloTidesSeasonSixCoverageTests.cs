@@ -6,9 +6,12 @@ namespace MUnique.OpenMU.Tests;
 
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.Attributes;
+using MUnique.OpenMU.GameLogic.NPC;
+using MUnique.OpenMU.PlugIns;
 using MUnique.OpenMU.Persistence.InMemory;
 using MUnique.OpenMU.Persistence.Initialization;
 using MUnique.OpenMU.Persistence.Initialization.Updates;
@@ -33,6 +36,9 @@ public class SoloTidesSeasonSixCoverageTests
         await new SoloCombatBalanceSeason6UpdatePlugIn().ApplyUpdateAsync(write, configuration).ConfigureAwait(false);
         Assert.That(SoloTidesInitializer.TryInstall(write, configuration), Is.True);
 
+        // ChaosCastleContext explicitly instantiates the authored ManuallyForEvent roster.
+        var chaosCastleMaps = configuration.MiniGameDefinitions.Where(g => g.Type == MiniGameType.ChaosCastle)
+            .Select(g => g.Entrance?.Map?.Number).OfType<short>().ToHashSet();
         var combatBindings = configuration.Maps.SelectMany(map => map.MonsterSpawns.Select(spawn => (map, spawn)))
             .Where(v => v.spawn.Quantity > 0 && v.spawn.MonsterDefinition?.ObjectKind == NpcObjectKind.Monster)
             .ToArray();
@@ -45,6 +51,10 @@ public class SoloTidesSeasonSixCoverageTests
         var boss = 0;
         var maxWorldHealth = 0;
         var scripted = 0;
+        var adaptedScripted = 0;
+        var scriptedHeavy = 0;
+        var scriptedExplicit = 0;
+        var scriptedSpecial = new Dictionary<string, int>();
         var uncovered = new List<string>();
         foreach (var (map, spawn) in combatBindings)
         {
@@ -69,15 +79,66 @@ public class SoloTidesSeasonSixCoverageTests
                 Assert.That(budget.TryGetAttribute(Stats.Level, out _), Is.False, "Original loot tier must not be overwritten.");
                 Assert.That(budget.Zen, Is.InRange(5, 70), $"Zen bounds {map.Number}/{definition.Number}");
             }
+            else if (SoloTidesEventBudget.Find(spawn, definition, manuallyCreatedByEvent: chaosCastleMaps.Contains(map.Number)) is { } eventBudget)
+            {
+                adaptedScripted++;
+                scriptedHeavy += eventBudget.Heavy ? 1 : 0;
+                Assert.That(eventBudget.Stats.Health, Is.InRange(1, 4500));
+                Assert.That(eventBudget.Stats.Health, Is.LessThanOrEqualTo(definition[Stats.MaximumHealth]));
+                Assert.That(eventBudget.TryGetAttribute(Stats.Level, out _), Is.False);
+            }
             else if (spawn.SpawnTrigger != SpawnTrigger.Automatic || spawn.MaximumHealthOverride.HasValue)
             {
                 scripted++;
+                scriptedExplicit += spawn.MaximumHealthOverride.HasValue ? 1 : 0;
+                var reason = $"{spawn.SpawnTrigger}:{spawn.MaximumHealthOverride.HasValue}";
+                scriptedSpecial[reason] = scriptedSpecial.GetValueOrDefault(reason) + 1;
             }
             else
             {
                 uncovered.Add($"{map.Number}/{map.Discriminator}/{definition.Number}");
             }
         }
+
+        var plugins = new PlugInManager([], NullLoggerFactory.Instance, null, null);
+        var mapFactory = new MapInitializer(configuration, NullLogger<MapInitializer>.Instance, NullDropGenerator.Instance, null);
+        await using var context = new GameContext(configuration, provider, mapFactory,
+            NullLoggerFactory.Instance, plugins, NullDropGenerator.Instance, new ConfigurationChangeMediator());
+        // A stock fixed coordinate can be blocked on a variant map. Measure the real
+        // budget on an authored fixed point a monster can actually stand on.
+        var (eventMap, representativeSpawn) = combatBindings.Where(pair =>
+                pair.spawn.X1 == pair.spawn.X2 && pair.spawn.Y1 == pair.spawn.Y2
+                && SoloTidesEventBudget.Find(pair.spawn, pair.spawn.MonsterDefinition!) is not null)
+            .GroupBy(pair => pair.map)
+            .SelectMany(group =>
+            {
+                var map = mapFactory.CreateGameMap(group.Key);
+                return group.Select(pair => (Map: map, Spawn: pair.spawn));
+            })
+            .First(pair => pair.Map.Terrain.WalkMap[pair.Spawn.X1, pair.Spawn.Y1]
+                           && !pair.Map.Terrain.SafezoneMap[pair.Spawn.X1, pair.Spawn.Y1]);
+        var eventState = new Mock<IEventStateProvider>();
+        eventState.Setup(s => s.IsEventRunning).Returns(true);
+        await using var eventNpc = new Monster(representativeSpawn, representativeSpawn.MonsterDefinition!, eventMap, NullDropGenerator.Instance,
+            new Mock<INpcIntelligence>().Object, plugins, context.PathFinderPool, eventState.Object, configuration);
+        eventNpc.Initialize();
+        Assert.That(eventNpc.EventBudget, Is.Not.Null);
+        Assert.That(eventNpc.Health, Is.EqualTo(eventNpc.EventBudget!.Value.Stats.Health));
+        Assert.That(eventNpc.WorldBudget, Is.Null);
+        Assert.That(eventNpc.CampaignZen, Is.Zero);
+
+        var explicitOverride = new MUnique.OpenMU.Persistence.BasicModel.MonsterSpawnArea
+        {
+            MonsterDefinition = representativeSpawn.MonsterDefinition,
+            Quantity = representativeSpawn.Quantity,
+            SpawnTrigger = representativeSpawn.SpawnTrigger,
+            MaximumHealthOverride = 12345,
+        };
+        Assert.That(SoloTidesEventBudget.Find(explicitOverride, representativeSpawn.MonsterDefinition!, true), Is.Null);
+        explicitOverride.MaximumHealthOverride = null;
+        explicitOverride.SpawnTrigger = SpawnTrigger.ManuallyForEvent;
+        Assert.That(SoloTidesEventBudget.Find(explicitOverride, representativeSpawn.MonsterDefinition!), Is.Null);
+        Assert.That(SoloTidesEventBudget.Find(explicitOverride, representativeSpawn.MonsterDefinition!, true), Is.Not.Null);
 
         var report = new
         {
@@ -104,6 +165,10 @@ public class SoloTidesSeasonSixCoverageTests
             boss,
             maxWorldHealth,
             scripted,
+            adaptedScripted,
+            scriptedHeavy,
+            scriptedExplicit,
+            scriptedSpecial,
             uncovered,
             activeEvents = configuration.MiniGameDefinitions.Count,
             quests = qu.Length,
@@ -119,6 +184,7 @@ public class SoloTidesSeasonSixCoverageTests
             Assert.That(opening, Is.GreaterThanOrEqualTo(24));
             Assert.That(finale, Is.EqualTo(11));
             Assert.That(world, Is.GreaterThan(100));
+            Assert.That(adaptedScripted, Is.GreaterThan(100));
             Assert.That(boss, Is.Positive);
             Assert.That(maxWorldHealth, Is.GreaterThan(500));
         });
@@ -136,6 +202,17 @@ public class SoloTidesSeasonSixCoverageTests
         Assert.That(minimum, Is.GreaterThan(0).And.LessThan(cap));
         Assert.That(middle, Is.InRange(minimum, cap));
         Assert.That(SoloTidesWorldBudget.CompactIncomingHit(int.MaxValue, 2500, elite, boss), Is.EqualTo(cap));
+    }
+
+    /// <summary>Enabled player combat preserves misses and gear benefit without raw burst inflation.</summary>
+    [TestCase(100, 0, 16)]
+    [TestCase(800, 400, 87)]
+    [TestCase(5000, 2000, 155)]
+    public void SoloPvpUsesHealthAndShieldBudget(int health, int shield, int ceiling)
+    {
+        Assert.That(SoloTidesWorldBudget.CompactPlayerVersusPlayerHit(0, health, shield), Is.Zero);
+        Assert.That(SoloTidesWorldBudget.CompactPlayerVersusPlayerHit(5, health, shield), Is.InRange(1, 5));
+        Assert.That(SoloTidesWorldBudget.CompactPlayerVersusPlayerHit(int.MaxValue, health, shield), Is.EqualTo(ceiling));
     }
 
     /// <summary>High raw damage still helps and cannot pass the bounded direct hit scale.</summary>

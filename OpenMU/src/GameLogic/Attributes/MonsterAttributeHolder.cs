@@ -100,6 +100,11 @@ public class MonsterAttributeHolder : IAttributeSystem
             {
                 return worldValue;
             }
+
+            if (monster.EventBudget is { } eventBudget && eventBudget.TryGetAttribute(attributeDefinition, out var eventValue))
+            {
+                return eventValue;
+            }
         }
 
         if (System.Threading.Volatile.Read(ref this._statAttributes).TryGetValue(attributeDefinition, out float value))

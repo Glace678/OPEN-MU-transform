@@ -97,6 +97,44 @@ internal static class SoloTidesStarterExperience
         return Math.Clamp(reward, 1, 4_000_000);
     }
 
+    /// <summary>Reads the optional master award only on vetted campaign encounters.</summary>
+    internal static bool TryGetMasterReward(IAttackable killed, double masterLevel, IGameContext game, out double baseReward)
+    {
+        baseReward = 0;
+        if (killed is not Monster monster || killed.IsSummonedMonster
+            || monster.Attributes[Stats.Level] < game.Configuration.MinimumMonsterLevelForMasterExperience
+            || (monster.WorldBudget is null && monster.EventBudget is null && monster.FinaleBudget is not { IsFinalBoss: true }))
+        {
+            return false;
+        }
+
+        var rank = monster.WorldBudget?.Rank ?? (int)Math.Clamp(monster.Attributes[Stats.Level] * 1.64, 1, 252);
+        var boss = monster.WorldBudget?.Boss ?? (monster.EventBudget?.Heavy ?? (monster.FinaleBudget is { IsFinalBoss: true }));
+        baseReward = GetNominalMasterReward(game.MasterExperienceTable, masterLevel, rank, boss) / 5;
+        return true;
+    }
+
+    /// <summary>Gets progress toward the next real master level without rewriting old saves.</summary>
+    internal static double GetNominalMasterReward(long[] thresholds, double masterLevel, int rank, bool boss)
+    {
+        if (thresholds.Length < 2 || !double.IsFinite(masterLevel) || masterLevel < 0 || rank is < 1 or > 252)
+        {
+            return 0;
+        }
+
+        var level = (int)Math.Min(masterLevel, thresholds.Length - 2);
+        var step = (double)thresholds[level + 1] - thresholds[level];
+        if (!(step > 0))
+        {
+            return 0;
+        }
+
+        var progress = level / (double)(thresholds.Length - 1);
+        var cadence = 36 + (22 * Math.Sqrt(progress));
+        var quality = 0.60 + (0.40 * rank / 252.0);
+        return Math.Clamp((step * quality * (boss ? 2.6 : 1.0)) / cadence, 1, 4_500_000);
+    }
+
     /// <summary>Scales one total campaign reward for eligible group members, not one reward per player.</summary>
     internal static double GetPartyPoolMultiplier(int recipients, double tide)
     {

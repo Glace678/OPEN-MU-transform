@@ -74,6 +74,18 @@ internal readonly record struct SoloTidesWorldBudget(
         return Math.Max(1, (int)Math.Round(damage * ceiling / (damage + ceiling), MidpointRounding.AwayFromZero));
     }
 
+    /// <summary>Scales voluntary and enabled player combat after normal duel, armor and status rules.</summary>
+    internal static int CompactPlayerVersusPlayerHit(int damage, double maximumHealth, double maximumShield)
+    {
+        if (!double.IsFinite(maximumHealth) || !double.IsFinite(maximumShield))
+        {
+            return damage;
+        }
+
+        var survivability = Math.Max(0, maximumHealth) + (0.38 * Math.Max(0, maximumShield));
+        return CompactHit(damage, Math.Clamp(0.091 * survivability, 16, 155));
+    }
+
     /// <summary>Bounds a landed enemy blow after armor and status effects; a miss or immunity stays zero.</summary>
     internal static int CompactIncomingHit(int damage, double maximumHealth, bool elite, bool boss)
     {

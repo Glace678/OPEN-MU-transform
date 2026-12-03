@@ -435,7 +435,7 @@ public sealed class Party : AsyncDisposable
         return (int)totalBaseExperience;
     }
 
-    private static async ValueTask<int> AwardExperienceAsync(Player player, float perLevel, IAttackable killed)
+    private static async ValueTask<int> AwardExperienceAsync(Player player, float perLevel, IAttackable killed, int eligibleMembers)
     {
         var attributes = player.Attributes!;
         var isAtMaxLevel = (short)attributes[Stats.Level] == player.GameContext.Configuration.MaximumLevel;
@@ -445,10 +445,24 @@ public sealed class Party : AsyncDisposable
 
         if (isAtMaxLevel && isMasterClass)
         {
-            var exp = (int)(perLevel
+            int exp;
+            if (SoloTidesStarterExperience.TryGetMasterReward(killed, attributes[Stats.MasterLevel], player.GameContext, out var baseReward))
+            {
+                var map = killed.CurrentMap;
+                var tide = map is not null && player.GameContext is GameContext context ? context.GetSoloTidesLocalTide(map.Id) : 0;
+                var pool = SoloTidesStarterExperience.GetPartyPoolMultiplier(eligibleMembers, tide);
+                var raw = baseReward * pool * (map?.Definition.ExpMultiplier ?? 1) / Math.Max(1, eligibleMembers)
+                    * player.GameContext.MasterExperienceRate
+                    * (attributes[Stats.MasterExperienceRate] + attributes[Stats.BonusExperienceRate]);
+                exp = double.IsFinite(raw) ? (int)Math.Clamp(raw, 0, int.MaxValue) : 0;
+            }
+            else
+            {
+                exp = (int)(perLevel
                             * (balanceV1Enabled ? playerRank : attributes[Stats.TotalLevel])
                             * player.GameContext.MasterExperienceRate
                             * (attributes[Stats.MasterExperienceRate] + attributes[Stats.BonusExperienceRate]));
+            }
 
             await player.AddMasterExperienceAsync(exp, killed).ConfigureAwait(false);
             return exp;
@@ -559,7 +573,7 @@ public sealed class Party : AsyncDisposable
         var shares = new List<ExperienceShare>(this._distributionList.Count);
         foreach (var player in this._distributionList)
         {
-            var experience = await AwardExperienceAsync(player, perLevel, killedObject).ConfigureAwait(false);
+            var experience = await AwardExperienceAsync(player, perLevel, killedObject, this._distributionList.Count).ConfigureAwait(false);
             shares.Add(new ExperienceShare(player, experience));
         }
 

@@ -83,10 +83,10 @@ internal sealed class PlayerExperience
         var killerRank = BalanceV1.IsEnabled(configuration)
             ? BalanceV1.GetCombatRank(attributes[Stats.Level], attributes[Stats.MasterLevel])
             : attributes[Stats.TotalLevel];
-        var starterReward = 0d;
-        var usesStarterReward = !isMasterExperience
-                                && SoloTidesStarterExperience.TryGetBaseReward(killedObject, killerRank, this._player.GameContext, out starterReward);
-        var experience = usesStarterReward ? starterReward : killedObject.CalculateBaseExperience(killerRank, configuration);
+        var usesCampaignReward = isMasterExperience
+            ? SoloTidesStarterExperience.TryGetMasterReward(killedObject, attributes[Stats.MasterLevel], this._player.GameContext, out var campaignReward)
+            : SoloTidesStarterExperience.TryGetBaseReward(killedObject, killerRank, this._player.GameContext, out campaignReward);
+        var experience = usesCampaignReward ? campaignReward : killedObject.CalculateBaseExperience(killerRank, configuration);
         experience *= gameRate;
         experience *= attributes[expRateAttribute] + attributes[Stats.BonusExperienceRate];
         experience *= this._player.CurrentMap?.Definition.ExpMultiplier ?? 1;
@@ -98,9 +98,9 @@ internal sealed class PlayerExperience
             experience = args.Experience;
         }
 
-        if (usesStarterReward)
+        if (usesCampaignReward)
         {
-            // Keep a consistent opening allowance rather than relying on favorable legacy random XP.
+            // Keep deterministic campaign yields rather than relying on favorable legacy random XP.
             return double.IsFinite(experience) ? (int)Math.Clamp(experience, 0, int.MaxValue) : 0;
         }
 
