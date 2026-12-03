@@ -78,14 +78,16 @@ TEST_CASE("DIB game path actually measures and paints bundled regular and bold t
     CHECK(z.cx == 32);
     CHECK(z.cy == 16);
     constexpr std::size_t bytes = 128u * 32u * 3u;
-    std::memset(data, 0, bytes);
+    // Start dirty, as when a previous loot label used the same surface. The
+    // CPU draw clears only this label, so it never needs a later native brush.
+    std::memset(data, 17, bytes);
     CHECK(MuGameTextOut(dc, 0, 0, label, 3));
     auto                      raw = static_cast<unsigned char*>(data);
-    std::vector<std::uint8_t> regular(raw, raw + bytes), reference(bytes);
+    std::vector<std::uint8_t> regular(raw, raw + bytes), reference(bytes, 17);
     Paint(GameAtlas(), ActiveRegion(), label, 16, false, {reference.data(), 128, 32, 384}, 0, 0, {255, 255, 255},
           {0, 0, 0});
     CHECK(regular == reference);
-    CHECK(regular != std::vector<std::uint8_t>(bytes));
+    CHECK((regular.front() == 0 && regular.back() == 17));
     SelectObject(dc, bold);
     CHECK(MuGameTextOut(dc, 0, 0, label, 3));
     CHECK(std::memcmp(regular.data(), data, bytes) != 0);

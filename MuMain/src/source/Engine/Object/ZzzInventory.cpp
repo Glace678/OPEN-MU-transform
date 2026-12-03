@@ -7627,9 +7627,8 @@ bool CreateGroundItemLabelTexture(const GroundItemLabelDescriptor& descriptor, G
         return false;
     }
 
-    RECT clearRect = {0, 0, textSize.cx, textSize.cy};
-    FillRect(fontDc, &clearRect, reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-
+    // The CPU renderer clears its complete measured rectangle before painting.
+    // Do not queue a separate GDI FillRect: it could flush after our direct DIB write.
     ::SetBkColor(fontDc, RGB(0, 0, 0));
     ::SetTextColor(fontDc, RGB(255, 255, 255));
     MuGameTextOut(fontDc, 0, 0, descriptor.Name, lstrlen(descriptor.Name));
