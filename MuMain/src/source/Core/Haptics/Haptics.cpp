@@ -18,7 +18,7 @@ HapticPattern MakePattern(HapticCategory category, int priority, std::initialize
     return {category, priority, pulses};
 }
 
-const std::array<HapticPattern, 18> Patterns = {
+const std::array<HapticPattern, 18> HandsetPatterns = {
     MakePattern(HapticCategory::UserInterface, 10, {{0.00f, 0.12f, 18, 0}}),
     MakePattern(HapticCategory::UserInterface, 10, {{0.00f, 0.18f, 22, 0}}),
     MakePattern(HapticCategory::UserInterface, 20, {{0.10f, 0.25f, 35, 0}}),
@@ -43,6 +43,33 @@ const std::array<HapticPattern, 18> Patterns = {
     MakePattern(HapticCategory::UserInterface, 1, {{0.06f, 0.14f, 18, 0}}),
 };
 
+const std::array<HapticPattern, static_cast<std::size_t>(HapticEvent::Count)> ControllerPatterns = {{
+#define MU_GAMEPAD_CUE(name, group, priority, cooldown, ...) {HapticCategory::group, priority, {__VA_ARGS__}, cooldown},
+#include "Core/Haptics/GamepadScore.inc"
+#undef MU_GAMEPAD_CUE
+}};
+
+// Mobile builds are touch-only. Keep the old phone feedback for refinements
+// of previous events and keep newly instrumented controller-only events silent.
+std::optional<HapticEvent> HandsetEquivalent(HapticEvent event)
+{
+    using E = HapticEvent;
+    if (static_cast<unsigned>(event) < HandsetPatterns.size())
+        return event;
+    switch (event)
+    {
+        case E::RareLoot:
+        case E::CoinPickedUp: return E::ItemPickedUp;
+        case E::ItemMoved:
+        case E::ItemEquipped: return E::ItemDropped;
+        case E::ItemSold:
+        case E::ItemRepaired:
+        case E::CraftSucceeded: return E::TransactionSucceeded;
+        case E::QuestCompleted: return E::Confirmed;
+        default: return std::nullopt;
+    }
+}
+
 std::size_t Index(HapticEvent event)
 {
     return static_cast<std::size_t>(event);
@@ -55,7 +82,7 @@ std::uint16_t ToMotorValue(float strength, float intensity)
 }
 }
 
-HapticScheduler::HapticScheduler(IHapticOutput& output) : m_output(output) {}
+HapticScheduler::HapticScheduler(IHapticOutput& output, HapticSurface surface) : m_surface(surface), m_output(output) {}
 
 void HapticScheduler::SetSettings(const HapticSettings& settings)
 {
@@ -73,12 +100,22 @@ void HapticScheduler::SetSettings(const HapticSettings& settings)
 
 bool HapticScheduler::Publish(HapticEvent event, double nowMs)
 {
+    if (Index(event) >= Index(HapticEvent::Count) || !std::isfinite(nowMs))
+        return false;
+    if (m_surface == HapticSurface::Controller)
+        return PublishController(event, nowMs);
+    auto phoneEvent = HandsetEquivalent(event);
+    return phoneEvent && PublishHandset(*phoneEvent, nowMs);
+}
+
+bool HapticScheduler::PublishHandset(HapticEvent event, double nowMs)
+{
     if (!m_settings.enabled || m_settings.intensityPercent <= 0 || !m_output.SupportsRumble())
     {
         return false;
     }
 
-    const HapticPattern& pattern     = PatternFor(event);
+    const HapticPattern& pattern     = HandsetPatterns.at(Index(event));
     const bool           isTestPulse = event == HapticEvent::ShortTest || event == HapticEvent::LongTest;
     if ((!isTestPulse && !IsCategoryEnabled(pattern.category)) || IsRateLimited(event, nowMs))
     {
@@ -113,6 +150,16 @@ bool HapticScheduler::Publish(HapticEvent event, double nowMs)
 }
 
 void HapticScheduler::Update(double nowMs)
+{
+    if (!std::isfinite(nowMs))
+        return;
+    if (m_surface == HapticSurface::Controller)
+        UpdateController(nowMs);
+    else
+        UpdateHandset(nowMs);
+}
+
+void HapticScheduler::UpdateHandset(double nowMs)
 {
     std::erase_if(m_pulses, [nowMs](const ScheduledPulse& pulse) { return pulse.endsAtMs <= nowMs; });
 
@@ -205,8 +252,96 @@ void HapticScheduler::Update(double nowMs)
     m_outputScheduledUntilMs = nowMs + remainingMs;
 }
 
+bool HapticScheduler::PublishController(HapticEvent event, double nowMs)
+{
+    if (!m_settings.enabled || m_settings.intensityPercent <= 0 || !m_output.SupportsRumble())
+        return false;
+
+    const auto& pattern = PatternFor(event);
+    if (event != HapticEvent::ShortTest && event != HapticEvent::LongTest && !IsCategoryEnabled(pattern.category))
+        return false;
+    const auto last = m_lastPublished.find(event);
+    if (last != m_lastPublished.end() && nowMs - last->second < pattern.repeatMs)
+        return false;
+    if (m_voice && nowMs < m_voiceEnd && pattern.priority <= PatternFor(*m_voice).priority)
+        return false;
+
+    // Milliseconds of motor-on time, not the span including rests. Refill at
+    // 22% regular and 8% reserve. Only boss victory and death may use reserve.
+    const double elapsed = m_budgetTime ? (std::max)(0.0, nowMs - *m_budgetTime) : 0.0;
+    m_budgetTime = nowMs;
+    m_regularBudget = (std::min)(310.0, m_regularBudget + elapsed * .22);
+    m_landmarkBudget = (std::min)(300.0, m_landmarkBudget + elapsed * .08);
+    double cost = 0, span = 0;
+    for (const auto& pulse : pattern.pulses)
+    {
+        cost += pulse.durationMs;
+        span += pulse.durationMs + pulse.delayBeforeMs;
+    }
+    const bool landmark = event == HapticEvent::Died || event == HapticEvent::BossDefeated;
+    if (cost > m_regularBudget + (landmark ? m_landmarkBudget : 0.0))
+        return false;
+    const double fromMain = (std::min)(cost, m_regularBudget);
+    m_regularBudget -= fromMain;
+    m_landmarkBudget -= cost - fromMain;
+    m_voice = event;
+    m_voiceStart = nowMs;
+    m_voiceEnd = nowMs + span;
+    m_lastPublished[event] = nowMs;
+    UpdateController(nowMs);
+    return true;
+}
+
+void HapticScheduler::EndOutput()
+{
+    if (m_outputActive)
+        m_output.Stop();
+    m_outputActive = false;
+    m_lastLow = m_lastHigh = 0;
+    m_outputScheduledUntilMs = 0;
+}
+
+void HapticScheduler::UpdateController(double nowMs)
+{
+    if (!m_voice)
+        return;
+    if (nowMs >= m_voiceEnd || !m_output.SupportsRumble())
+    {
+        m_voice.reset();
+        EndOutput();
+        return;
+    }
+    double start = m_voiceStart;
+    for (const auto& pulse : PatternFor(*m_voice).pulses)
+    {
+        start += pulse.delayBeforeMs;
+        if (nowMs < start)
+            break;
+        const double end = start + pulse.durationMs;
+        if (nowMs < end)
+        {
+            const float intensity = m_settings.intensityPercent / 100.0f;
+            const auto low = ToMotorValue(pulse.lowFrequency, intensity);
+            const auto high = ToMotorValue(pulse.highFrequency, intensity);
+            if (!m_outputActive || low != m_lastLow || high != m_lastHigh || end != m_outputScheduledUntilMs)
+            {
+                m_output.Play(low, high, static_cast<std::uint32_t>(std::ceil(end - nowMs)));
+                m_lastLow = low;
+                m_lastHigh = high;
+                m_outputScheduledUntilMs = end;
+                m_outputActive = true;
+            }
+            return;
+        }
+        start = end;
+    }
+    EndOutput(); // Authored rest, not a chance for low-priority UI to fill it.
+}
+
 void HapticScheduler::Stop()
 {
+    m_voice.reset();
+    // Keep thermal budgets across focus/device/settings changes.
     m_pulses.clear();
     m_lastPublished.clear();
     m_output.Stop();
@@ -218,7 +353,7 @@ void HapticScheduler::Stop()
 
 const HapticPattern& HapticScheduler::PatternFor(HapticEvent event)
 {
-    return Patterns.at(Index(event));
+    return ControllerPatterns.at(Index(event));
 }
 
 bool HapticScheduler::IsCategoryEnabled(HapticCategory category) const

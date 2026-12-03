@@ -1088,7 +1088,7 @@ CALLBACK_RESULT SEASON3B::CUseFruitCheckMsgBox::AddBtnDown(class CNewUIMessageBo
                                                            const leaf::xstreambuf&     xParam)
 {
     BYTE byIndex = g_pMyInventory->GetStandbyItemIndex();
-    SendRequestUse(byIndex, 0, true);
+    SendManualRequestUse(byIndex, 0, true);
 
     PlayBuffer(SOUND_CLICK01);
     g_MessageBox->SendEvent(pOwner, MSGBOX_EVENT_DESTROY);
@@ -1100,7 +1100,7 @@ CALLBACK_RESULT SEASON3B::CUseFruitCheckMsgBox::MinusBtnDown(class CNewUIMessage
                                                              const leaf::xstreambuf&     xParam)
 {
     BYTE byIndex = g_pMyInventory->GetStandbyItemIndex();
-    SendRequestUse(byIndex, 0, false);
+    SendManualRequestUse(byIndex, 0, false);
 
     PlayBuffer(SOUND_CLICK01);
     g_MessageBox->SendEvent(pOwner, MSGBOX_EVENT_DESTROY);

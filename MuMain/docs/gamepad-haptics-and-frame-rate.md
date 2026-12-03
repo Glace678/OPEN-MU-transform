@@ -83,23 +83,19 @@ not turn the static workflow inventory into completed runtime acceptance.
 
 ## Haptic behavior
 
-Gameplay code publishes semantic events. `HapticScheduler` owns timing,
-category filtering, rate limiting, priority, and mixing. Transaction results,
-item moves, combat hits, damage, and failures are published from response or
-resolved gameplay paths rather than from the initiating button press.
+The [controller score and event matrix (中文)](gamepad-haptic-score.zh-CN.md)
+documents both motor amplitudes, the duration and rest of every beat, event
+ownership, priority and cooldown. Gameplay publishes confirmed results separately
+from input edges or cast animations. A mapped control edge alone requests a
+16 ms acknowledgment with a 150 ms minimum interval, never a hit or purchase.
 
-Every mapped button/trigger activation and stick movement start also requests
-an 18 ms low-priority input acknowledgement (35 ms minimum spacing). It is not
-a success result and cannot override combat or transaction feedback. Disabled
-feedback, zero intensity, absent/unsupported motors, or lost focus correctly
-produce no rumble. Holding a stick does not continuously vibrate.
-
-At any instant, only pulses at the highest active priority participate; their
-strongest low- and high-frequency motor values are mixed. A lower-priority UI
-event cannot interrupt combat damage or a transaction result. Timings use the
-monotonic clock, each pulse is limited to 500 ms, and a complete pattern is
-limited to 1000 ms. Disconnect, focus loss, device switching, category/master
-disable, and shutdown stop the motors and clear queued feedback.
+On desktop, one active phrase owns its silences. Higher-priority cues can
+preempt; lower/equal-priority or over-budget cues are dropped, never queued.
+The global on-time budget and a small reserve for death/boss results prevent
+long sustained rumble even when many different events arrive. Each hardware
+command carries a deadline. Focus loss, device changes, disabling feedback
+and shutdown clear active output. Touch-only builds retain their legacy
+single-actuator score and mixing behavior.
 
 ## Virtual acceptance gamepad
 

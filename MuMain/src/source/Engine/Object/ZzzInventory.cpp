@@ -16,6 +16,8 @@
 #include "Render/Textures/ZzzTexture.h"
 #include "Engine/Object/ZzzInterface.h"
 #include "Engine/Object/ZzzInventory.h"
+#include "Core/Input/GamepadService.h"
+#include "Core/Platform/PlatformDetect.h"
 #include "Engine/AI/ZzzAI.h"
 #include "Render/Effects/ZzzEffect.h"
 #include "Audio/DSPlaySound.h"
@@ -590,10 +592,15 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
     DisableAlphaBlend();
 }
 
-void SendRequestUse(int Index, int Target, bool addPoints)
+void SendRequestUse(int Index, int Target, bool addPoints, bool manual)
 {
+    const auto feedback = [manual](Core::Haptics::HapticEvent cue) {
+        if (MU_PLATFORM_DESKTOP && manual)
+            Core::Input::GamepadService::Instance().PublishHaptic(cue, static_cast<double>(SDL_GetTicks()));
+    };
     if (!IsCanUseItem())
     {
+        feedback(Core::Haptics::HapticEvent::OperationFailed);
         g_pSystemLogBox->AddText(I18N::Game::YouCannotUseYourItemsWhileUsingTheVaultOrWhileTrading,
                                  SEASON3B::TYPE_ERROR_MESSAGE);
         return;
@@ -606,6 +613,7 @@ void SendRequestUse(int Index, int Target, bool addPoints)
     EnableUse = 10;
     SocketClient->ToGameServer()->SendConsumeItemRequest(Index, Target,
                                                          addPoints ? FruitUsage::AddPoints : FruitUsage::RemovePoints);
+    feedback(Core::Haptics::HapticEvent::ItemUseRequested); // intent, not a server success
     g_ConsoleDebug->Write(MCD_SEND, L"0x26 [SendRequestUse(%d)]", Index);
 }
 

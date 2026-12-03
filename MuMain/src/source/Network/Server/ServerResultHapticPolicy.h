@@ -45,7 +45,9 @@ constexpr bool IsSuccessfulResult(ResultOperation operation, std::uint8_t result
 
 constexpr Core::Haptics::HapticEvent HapticForResult(ResultOperation operation, std::uint8_t result)
 {
-    return IsSuccessfulResult(operation, result) ? Core::Haptics::HapticEvent::Confirmed
-                                                 : Core::Haptics::HapticEvent::OperationFailed;
+    if (!IsSuccessfulResult(operation, result))
+        return Core::Haptics::HapticEvent::OperationFailed;
+    return operation == ResultOperation::QuestComplete ? Core::Haptics::HapticEvent::QuestCompleted
+                                                        : Core::Haptics::HapticEvent::Confirmed;
 }
 }

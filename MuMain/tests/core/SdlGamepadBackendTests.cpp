@@ -18,6 +18,7 @@ struct RumbleState
     std::uint16_t low   = 0;
     std::uint16_t high  = 0;
     int           calls = 0;
+    bool          accept = true;
 };
 
 bool SDLCALL RecordRumble(void* userdata, Uint16 low, Uint16 high)
@@ -26,7 +27,7 @@ bool SDLCALL RecordRumble(void* userdata, Uint16 low, Uint16 high)
     state.low   = low;
     state.high  = high;
     ++state.calls;
-    return true;
+    return state.accept;
 }
 
 class SdlGamepadSubsystem
@@ -338,4 +339,68 @@ TEST_CASE("Gamepad setting ownership changes suppress held controls without rele
     CHECK_FALSE(disabled.pointer.leftReleased);
 
     service.Shutdown();
+}
+
+TEST_CASE("Real SDL virtual rumble delivers the boss downbeat and rests; focus prevents a stale final beat")
+{
+    using Cue = Core::Haptics::HapticEvent;
+    SdlGamepadSubsystem subsystem;
+    REQUIRE(subsystem.initialized);
+    VirtualGamepad pad("MuMain haptic score virtual test");
+    REQUIRE(pad.joystick != nullptr);
+    auto& service = GamepadService::Instance();
+    service.Shutdown();
+    REQUIRE(service.Initialize(GamepadSettings{}, Core::Haptics::HapticSettings{}));
+    service.OnFocusChanged(true);
+    service.HandleEvent(GamepadButtonEvent(pad.id));
+    constexpr double t = 60000;
+    REQUIRE(service.PublishHaptic(Cue::BossDefeated, t));
+    CHECK(pad.rumble.low > pad.rumble.high);
+    CHECK(pad.rumble.high > 0);
+    service.Update(InputContext::World, t + 106, 640, 480, true);
+    CHECK(pad.rumble.low == 0);
+    CHECK(pad.rumble.high == 0);
+    CHECK_FALSE(service.PublishHaptic(Cue::NormalHit, t + 115)); // a deliberate rest
+    service.Update(InputContext::World, t + 181, 640, 480, true);
+    CHECK(pad.rumble.low > 0);
+    CHECK(pad.rumble.high > 0);
+    service.OnFocusChanged(false);
+    CHECK(pad.rumble.low == 0);
+    CHECK(pad.rumble.high == 0);
+    CHECK_FALSE(service.PublishHaptic(Cue::PurchaseSucceeded, t + 343));
+    service.OnFocusChanged(true);
+    service.Update(InputContext::World, t + 347, 640, 480, true);
+    CHECK(pad.rumble.high == 0);
+    Core::Haptics::HapticSettings settings;
+    settings.enabled = false;
+    service.SetHapticSettings(settings);
+    CHECK_FALSE(service.PublishHaptic(Cue::CriticalHit, t + 1000));
+    service.Shutdown();
+}
+
+TEST_CASE("Rejected SDL rumble disables that device until replaced without affecting the next one")
+{
+    SdlGamepadSubsystem subsystem;
+    REQUIRE(subsystem.initialized);
+    VirtualGamepad first("MuMain haptic rejected");
+    VirtualGamepad second("MuMain haptic supported");
+    REQUIRE(first.joystick != nullptr);
+    REQUIRE(second.joystick != nullptr);
+    SdlGamepadBackend b;
+    REQUIRE(b.Initialize());
+    b.HandleEvent(GamepadButtonEvent(first.id));
+    REQUIRE(b.SupportsRumble());
+    first.rumble.accept = false;
+    b.Play(1000, 2000, 40);
+    CHECK_FALSE(b.SupportsRumble());
+    const int failedCalls = first.rumble.calls;
+    b.Play(2000, 5000, 30);
+    b.Stop();
+    CHECK(first.rumble.calls == failedCalls);
+    b.HandleEvent(GamepadButtonEvent(second.id));
+    REQUIRE(b.SupportsRumble());
+    b.Play(320, 900, 40);
+    CHECK(second.rumble.low == 320);
+    CHECK(second.rumble.high == 900);
+    b.Shutdown();
 }

@@ -271,7 +271,7 @@ GamepadIconFamily SdlGamepadBackend::GetIconFamily() const
 bool SdlGamepadBackend::SupportsRumble() const
 {
     const bool gamepadRumble =
-        m_gamepad != nullptr &&
+        m_gamepad != nullptr && !m_rumbleFaulted &&
         SDL_GetBooleanProperty(SDL_GetGamepadProperties(m_gamepad), SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
 #if MU_PLATFORM_MOBILE
     return gamepadRumble || m_systemHaptic != nullptr;
@@ -282,9 +282,13 @@ bool SdlGamepadBackend::SupportsRumble() const
 
 void SdlGamepadBackend::Play(std::uint16_t lowFrequency, std::uint16_t highFrequency, std::uint32_t durationMs)
 {
-    if (m_gamepad)
+    if (m_gamepad && !m_rumbleFaulted)
     {
-        SDL_RumbleGamepad(m_gamepad, lowFrequency, highFrequency, durationMs);
+        if (!SDL_RumbleGamepad(m_gamepad, lowFrequency, highFrequency, durationMs))
+        {
+            m_rumbleFaulted = true;
+            return;
+        }
 #ifdef MU_ENABLE_VIRTUAL_GAMEPAD_TESTS
         RecordVirtualRumble(lowFrequency, highFrequency, durationMs);
 #endif
@@ -300,7 +304,7 @@ void SdlGamepadBackend::Play(std::uint16_t lowFrequency, std::uint16_t highFrequ
 
 void SdlGamepadBackend::Stop()
 {
-    if (m_gamepad)
+    if (m_gamepad && !m_rumbleFaulted)
     {
         SDL_RumbleGamepad(m_gamepad, 0, 0, 0);
 #ifdef MU_ENABLE_VIRTUAL_GAMEPAD_TESTS
@@ -326,6 +330,7 @@ bool SdlGamepadBackend::OpenDevice(SDL_JoystickID deviceId)
         return false;
 
     CloseDevice();
+    m_rumbleFaulted  = false;
     m_gamepad        = next;
     m_activeDeviceId = deviceId;
     return true;

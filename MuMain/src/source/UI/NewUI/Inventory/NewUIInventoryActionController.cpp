@@ -601,7 +601,7 @@ bool CNewUIInventoryActionController::ApplyJewels(CNewUIInventoryCtrl* targetCon
     if (bSuccess)
     {
         const int targetIndex = targetControl->GetIndexByItem(pItem);
-        SendRequestUse(iSourceIndex, targetIndex);
+        SendManualRequestUse(iSourceIndex, targetIndex);
         PlayBuffer(SOUND_GET_ITEM01);
         return true;
     }
@@ -634,7 +634,7 @@ bool CNewUIInventoryActionController::TryConsumeItem(CNewUIInventoryCtrl* target
 
     if (pItem->Type == ITEM_TOWN_PORTAL_SCROLL)
     {
-        SendRequestUse(iIndex, 0);
+        SendManualRequestUse(iIndex, 0);
         return true;
     }
 
@@ -652,7 +652,7 @@ bool CNewUIInventoryActionController::TryConsumeItem(CNewUIInventoryCtrl* target
         (pItem->Type >= ITEM_POTION + 97 && pItem->Type <= ITEM_POTION + 98) || pItem->Type == ITEM_HELPER + 81 ||
         pItem->Type == ITEM_HELPER + 82 || pItem->Type == ITEM_POTION + 133)
     {
-        SendRequestUse(iIndex, 0);
+        SendManualRequestUse(iIndex, 0);
         if (isApple)
         {
             PlayBuffer(SOUND_EAT_APPLE01);
@@ -676,7 +676,7 @@ bool CNewUIInventoryActionController::TryConsumeItem(CNewUIInventoryCtrl* target
 
         if (g_isCharacterBufflist((&Hero->Object), secretPotionbufflist) == eBuffNone)
         {
-            SendRequestUse(iIndex, 0);
+            SendManualRequestUse(iIndex, 0);
             return true;
         }
 
@@ -716,7 +716,7 @@ bool CNewUIInventoryActionController::TryConsumeItem(CNewUIInventoryCtrl* target
             return true;
         }
 
-        SendRequestUse(iIndex, 0);
+        SendManualRequestUse(iIndex, 0);
         return true;
     }
 
@@ -770,7 +770,7 @@ bool CNewUIInventoryActionController::TryConsumeItem(CNewUIInventoryCtrl* target
             return true;
         }
 
-        SendRequestUse(iIndex, 0);
+        SendManualRequestUse(iIndex, 0);
         return true;
     }
 
@@ -858,7 +858,7 @@ bool CNewUIInventoryActionController::TryConsumeItem(CNewUIInventoryCtrl* target
             if (CharacterAttribute->Level >= ItemAttribute[pItem->Type].RequireLevel &&
                 wEnergy >= pItem->RequireEnergy && wStrength >= pItem->RequireStrength)
             {
-                SendRequestUse(iIndex, 0);
+                SendManualRequestUse(iIndex, 0);
             }
 
             return true;
@@ -921,7 +921,7 @@ bool CNewUIInventoryActionController::TryConsumeItem(CNewUIInventoryCtrl* target
 
         if (bUse)
         {
-            SendRequestUse(iIndex, 0);
+            SendManualRequestUse(iIndex, 0);
             return true;
         }
 

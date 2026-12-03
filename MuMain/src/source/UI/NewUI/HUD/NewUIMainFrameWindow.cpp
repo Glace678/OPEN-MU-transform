@@ -1199,13 +1199,13 @@ bool SEASON3B::CNewUIItemHotKey::UseSlot(int slot)
             }
             else
             {
-                SendRequestUse(iIndex, 0);
+                SendManualRequestUse(iIndex, 0);
             }
         }
         else
 
         {
-            SendRequestUse(iIndex, 0);
+            SendManualRequestUse(iIndex, 0);
         }
         return true;
     }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <unordered_map>
@@ -16,25 +17,13 @@ enum class HapticCategory
 
 enum class HapticEvent
 {
-    FocusMoved,
-    SettingChanged,
-    Confirmed,
-    Cancelled,
-    ItemPickedUp,
-    ItemDropped,
-    PurchaseSucceeded,
-    TransactionSucceeded,
-    OperationFailed,
-    NormalHit,
-    CriticalHit,
-    HeavyHit,
-    Injured,
-    Died,
-    MajorEvent,
-    ShortTest,
-    LongTest,
-    InputAcknowledged,
+#define MU_GAMEPAD_CUE(name, ...) name,
+#include "Core/Haptics/GamepadScore.inc"
+#undef MU_GAMEPAD_CUE
+    Count,
 };
+
+enum class HapticSurface { Controller, Handset };
 
 struct HapticPulse
 {
@@ -49,6 +38,7 @@ struct HapticPattern
     HapticCategory           category = HapticCategory::UserInterface;
     int                      priority = 0;
     std::vector<HapticPulse> pulses;
+    std::uint32_t repeatMs = 0;
 };
 
 struct HapticSettings
@@ -72,7 +62,7 @@ public:
 class HapticScheduler
 {
 public:
-    explicit HapticScheduler(IHapticOutput& output);
+    explicit HapticScheduler(IHapticOutput& output, HapticSurface surface = HapticSurface::Controller);
 
     void                  SetSettings(const HapticSettings& settings);
     const HapticSettings& GetSettings() const { return m_settings; }
@@ -84,6 +74,22 @@ public:
     static const HapticPattern& PatternFor(HapticEvent event);
 
 private:
+    bool PublishHandset(HapticEvent event, double nowMs);
+    void UpdateHandset(double nowMs);
+    bool PublishController(HapticEvent event, double nowMs);
+    void UpdateController(double nowMs);
+    void EndOutput();
+
+    // A single voice, no backlog. Reserve a complete phrase on acceptance;
+    // preemption does not refund it, so bursts cannot bypass the duty bound.
+    HapticSurface m_surface;
+    std::optional<HapticEvent> m_voice;
+    double m_voiceStart = 0;
+    double m_voiceEnd = 0;
+    std::optional<double> m_budgetTime;
+    double m_regularBudget = 310;
+    double m_landmarkBudget = 300;
+
     struct ScheduledPulse
     {
         double startsAtMs    = 0.0;

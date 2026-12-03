@@ -57,6 +57,7 @@ private:
 #endif
 
     SDL_Gamepad* m_gamepad = nullptr;
+    bool m_rumbleFaulted = false; // Property advertised but runtime rejected it; reset on next device.
 #if MU_PLATFORM_MOBILE
     // Declared for every mobile target (Android, HarmonyOS, iOS) which the implementation's
     // MU_PLATFORM_MOBILE branch initializes.

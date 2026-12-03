@@ -46,7 +46,8 @@ GamepadService& GamepadService::Instance()
     return instance;
 }
 
-GamepadService::GamepadService() : m_haptics(m_backend) {}
+GamepadService::GamepadService() : m_haptics(m_backend, MU_PLATFORM_MOBILE ? Core::Haptics::HapticSurface::Handset
+                                                                 : Core::Haptics::HapticSurface::Controller) {}
 
 bool GamepadService::Initialize(const GamepadSettings&               gamepadSettings,
                                 const Core::Haptics::HapticSettings& hapticSettings)

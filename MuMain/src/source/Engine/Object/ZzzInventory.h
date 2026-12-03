@@ -156,7 +156,11 @@ WORD    CalcMaxDurability(const ITEM* ip, ITEM_ATTRIBUTE* p, int Level);
 void    RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSort = RT3_SORT_CENTER,
                           int iRenderPoint = STRP_NONE, BOOL bUseBG = TRUE);
 
-void SendRequestUse(int Index, int Target, bool addPoints = true);
+void SendRequestUse(int Index, int Target, bool addPoints = true, bool manual = false);
+inline void SendManualRequestUse(int Index, int Target, bool addPoints = true)
+{
+    SendRequestUse(Index, Target, addPoints, true);
+}
 bool SendRequestEquipmentItem(STORAGE_TYPE iSrcType, int iSrcIndex, ITEM* pItem, STORAGE_TYPE iDstType, int iDstIndex);
 bool IsCanUseItem();
 bool IsCanTrade();
