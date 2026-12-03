@@ -6,6 +6,7 @@ namespace MUnique.OpenMU.GameServer.RemoteView.CashShop;
 
 using System.Buffers.Binary;
 using System.Text;
+using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.CashShop;
 using MUnique.OpenMU.Network;
 
@@ -52,7 +53,8 @@ internal static class SoloCashShopPackets
     /// <param name="player">The player whose balance is sent.</param>
     internal static ValueTask SendPointsAsync(RemotePlayer player)
     {
-        var credit = SoloCashShopState.Read(player.Account!.SoloCashShopData).Credit;
+        var credit = SoloTides.IsEnabled(player.GameContext.Configuration)
+            ? 0 : SoloCashShopState.Read(player.Account!.SoloCashShopData).Credit;
         var packet = Create(0x01, 45);
         BinaryPrimitives.WriteDoubleLittleEndian(packet.AsSpan(5), credit);
         BinaryPrimitives.WriteDoubleLittleEndian(packet.AsSpan(13), credit);

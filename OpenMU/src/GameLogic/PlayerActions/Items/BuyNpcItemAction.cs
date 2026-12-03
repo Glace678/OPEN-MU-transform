@@ -96,8 +96,7 @@ public class BuyNpcItemAction
 
     private ValueTask<bool> CheckMoneyAsync(Player player, Item item)
     {
-        var price = this._priceCalculator.CalculateFinalBuyingPrice(item, player.GameContext.Configuration);
-        price = SoloBalance.ScalePrice(price, player.GameContext.Configuration);
+        var price = this._priceCalculator.CalculateNpcPurchasePrice(item, player.GameContext.Configuration);
         return this._castleSiegeTaxProvider.TryPayStoreCostAsync(player, price);
     }
 }

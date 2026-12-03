@@ -531,6 +531,10 @@ internal sealed class Program : IDisposable
         await ValidateInstalledBalanceProfilesAsync(contextProvider).ConfigureAwait(false);
 
         await this.ApplyMandatoryUpdatesOnStartupAsync(contextProvider, loggerFactory).ConfigureAwait(false);
+        if (soloRequested)
+        {
+            await this.InstallSoloTidesAsync(contextProvider).ConfigureAwait(false);
+        }
 
         await this.ReadSystemConfigurationAsync(contextProvider).ConfigureAwait(false);
 
@@ -599,6 +603,26 @@ internal sealed class Program : IDisposable
             new SoloBalanceInitializer(context, configuration).Initialize();
             await context.SaveChangesAsync().ConfigureAwait(false);
             this._logger.Information("Solo balance v1 installed; existing character progress was preserved.");
+        }
+    }
+
+    private async Task InstallSoloTidesAsync(IPersistenceContextProvider provider)
+    {
+        using var readContext = provider.CreateNewConfigurationContext();
+        foreach (var configuration in await readContext.GetAsync<GameConfiguration>().ConfigureAwait(false))
+        {
+            using var context = provider.CreateNewContext(configuration);
+            using var suspension = context.SuspendChangeNotifications();
+            context.Attach(configuration);
+            if (SoloTidesInitializer.TryInstall(context, configuration))
+            {
+                if (!await context.SaveChangesAsync().ConfigureAwait(false))
+                {
+                    throw new InvalidOperationException("Could not persist the solo campaign configuration.");
+                }
+
+                this._logger.Information("Solo campaign version 1 installed. Saved characters were not changed.");
+            }
         }
     }
 

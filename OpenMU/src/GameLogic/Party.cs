@@ -371,7 +371,23 @@ public sealed class Party : AsyncDisposable
     private static float CalculatePartyExperiencePerLevel(List<Player> recipients, IAttackable killed)
     {
         var memberCount = recipients.Count;
-        if (BalanceV1.IsEnabled(recipients[0].GameContext.Configuration))
+        var game = recipients[0].GameContext;
+        if (killed is NPC.Monster { StarterBudget: not null } or NPC.Monster { WorldBudget: not null })
+        {
+            var starterTotalLevel = recipients.Sum(p => Math.Max(1d, p.Attributes![Stats.Level]));
+            if (SoloTidesStarterExperience.TryGetBaseReward(killed, starterTotalLevel / memberCount, game, out var starterBase))
+            {
+                var tide = killed.CurrentMap is { } map && game is GameContext liveGame
+                    ? liveGame.GetSoloTidesLocalTide(map.Id)
+                    : 0;
+                var pool = SoloTidesStarterExperience.GetPartyPoolMultiplier(memberCount, tide);
+                var mapRate = killed.CurrentMap?.Definition.ExpMultiplier ?? 1;
+                var weighted = (starterBase * pool * mapRate) / starterTotalLevel;
+                return double.IsFinite(weighted) ? (float)Math.Clamp(weighted, 0, int.MaxValue) : 0;
+            }
+        }
+
+        if (BalanceV1.IsEnabled(game.Configuration))
         {
             var totalRank = recipients.Sum(player => BalanceV1.GetCombatRank(
                 player.Attributes![Stats.Level], player.Attributes[Stats.MasterLevel]));

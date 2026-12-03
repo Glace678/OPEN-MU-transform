@@ -432,6 +432,36 @@ public class ItemPriceCalculator
         => BalanceV1Economy.TryGetBuyingPrice(item, configuration, out var price)
             ? price : this.CalculateFinalBuyingPrice(item);
 
+    /// <summary>Calculates the exact pre-tax charge for an NPC stock entry.</summary>
+    /// <param name="item">The actual stock entry, including its whole stack.</param>
+    /// <param name="configuration">The active configuration.</param>
+    /// <returns>Payable Zen before applying the current shop tax.</returns>
+    public long CalculateNpcPurchasePrice(Item item, GameConfiguration configuration)
+        => SoloTidesStarterSupplies.TryQuote(item, configuration, true, out var price)
+           || SoloTidesEquipmentPrices.TryQuote(item, configuration, true, out price)
+            ? price
+            : SoloBalance.ScalePrice(this.CalculateFinalBuyingPrice(item, configuration), configuration);
+
+    /// <summary>Gets the actual NPC sell value without changing crafting/equipment valuation.</summary>
+    /// <param name="item">The item being sold.</param>
+    /// <param name="configuration">The active configuration.</param>
+    /// <returns>Zen returned to the wallet.</returns>
+    public long CalculateNpcSalePrice(Item item, GameConfiguration configuration)
+        => SoloTidesStarterSupplies.TryQuote(item, configuration, false, out var price)
+           || SoloTidesEquipmentPrices.TryQuote(item, configuration, false, out price)
+            ? price
+            : SoloBalance.ScalePrice(this.CalculateSellingPrice(item, item.Durability(), configuration), configuration);
+
+    /// <summary>Gets the actual repair fee, applying the active budget exactly once.</summary>
+    /// <param name="item">The item being repaired.</param>
+    /// <param name="npcService">Whether the repair comes from a supported NPC.</param>
+    /// <param name="configuration">The active configuration.</param>
+    /// <returns>Zen charged for the repair.</returns>
+    public long CalculateNpcRepairPrice(Item item, bool npcService, GameConfiguration configuration)
+        => SoloTidesEquipmentPrices.TryQuoteRepair(item, npcService, configuration, out var price)
+            ? price
+            : SoloBalance.ScalePrice(this.CalculateRepairPrice(item, npcService, configuration), configuration);
+
     /// <summary>Calculates a profile-aware legacy crafting valuation.</summary>
     /// <param name="item">The item.</param>
     /// <param name="configuration">The active configuration.</param>

@@ -51,7 +51,7 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
     /// <param name="plugInManager">The plug in manager.</param>
     /// <param name="pathFinderPool">The path finder pool.</param>
     /// <param name="eventStateProvider">The event state provider.</param>
-    /// <param name="balanceConfiguration">The configuration for the opt-in, instance-only normal-route budget.</param>
+    /// <param name="balanceConfiguration">The game configuration for instance-only balance rules.</param>
     public Monster(MonsterSpawnArea spawnInfo, MonsterDefinition stats, GameMap map, IDropGenerator dropGenerator, INpcIntelligence npcIntelligence, PlugInManager plugInManager, IObjectPool<PathFinder> pathFinderPool, IEventStateProvider? eventStateProvider = null, GameConfiguration? balanceConfiguration = null)
         : base(spawnInfo, stats, map, eventStateProvider, dropGenerator, plugInManager)
     {
@@ -62,6 +62,15 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
         (this._skillPowerUps, this._skillPowerUpDuration) = this.CreateMagicEffectPowerUps();
 
         BalanceV1NormalMonsterBudget.Apply(this, balanceConfiguration, eventStateProvider is not null);
+        if (eventStateProvider is null && this.SummonedBy is null && SoloTides.IsEnabled(balanceConfiguration))
+        {
+            this.StarterBudget = SoloTidesStarterBudget.Find(map.Definition, spawnInfo, stats);
+            this.FinaleBudget = SoloTidesFinaleBudget.Find(map.Definition, spawnInfo, stats);
+            if (this.StarterBudget is null && this.FinaleBudget is null)
+            {
+                this.WorldBudget = SoloTidesWorldBudget.Find(map.Definition, spawnInfo, stats);
+            }
+        }
 
         this._intelligence.Npc = this;
     }
@@ -91,6 +100,21 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
     /// <inheritdoc/>
     /// <remarks>Monsters don't do combos.</remarks>
     public ComboStateMachine? ComboState => null;
+
+    /// <summary>Gets the scoped solo campaign starter values, or no override for other encounters.</summary>
+    internal SoloTidesStarterBudget? StarterBudget { get; }
+
+    /// <summary>Gets the scoped solo campaign finale values, or no override for other encounters.</summary>
+    internal SoloTidesFinaleBudget? FinaleBudget { get; }
+
+    /// <summary>Gets the open-world campaign combat budget, if this is an eligible spawn.</summary>
+    internal SoloTidesWorldBudget? WorldBudget { get; }
+
+    /// <summary>Gets whether this ordinary respawning encounter receives map population support.</summary>
+    internal bool UsesTideRespawn => this.StarterBudget.HasValue || this.WorldBudget is { Boss: false, Elite: false };
+
+    /// <summary>Gets the exact ordinary kill's Zen budget, without item roll or XP inflation.</summary>
+    internal uint CampaignZen => this.StarterBudget?.Zen ?? this.WorldBudget?.Zen ?? 0;
 
     /// <inheritdoc/>
     protected override bool CanSpawnInSafezone => base.CanSpawnInSafezone || this.SummonedBy is not null;

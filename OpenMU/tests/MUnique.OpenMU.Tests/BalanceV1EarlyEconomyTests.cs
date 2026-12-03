@@ -637,7 +637,49 @@ public class BalanceV1EarlyEconomyTests
         }
     }
 
-    /// <summary>Vanilla/Solo and non-merchant inventories never emit a price-profile packet.</summary>
+    /// <summary>A Tide campaign offer's displayed S6 quote matches the actual quantity and charge.</summary>
+    [TestCase(1, 2)]
+    [TestCase(4, 2)]
+    public async Task SoloTidesMerchantQuoteMatchesActualPurchaseAsync(int potionNumber, int price)
+    {
+        var (provider, configuration, context) = await CreateContextAsync("solo-tides").ConfigureAwait(false);
+        await using var ownedContext = context;
+        await using var player = await CreatePlayerAsync(context, provider, configuration, 0, 1).ConfigureAwait(false);
+        var merchant = await OpenMerchantAsync(player, 253).ConfigureAwait(false);
+        var stock = merchant.Definition.MerchantStore!.Items;
+        var unit = stock.First(item =>
+            item.Definition is { Group: 14 } definition && definition.Number == potionNumber
+            && item.Level == 0 && item.Durability == 1);
+        var wire = await RenderMerchantWireAsync(player, stock, StoreKind.Normal).ConfigureAwait(false);
+        Assert.That(wire[3], Is.EqualTo(MerchantPriceQuotePacket.Code));
+        Assert.That(wire[6], Is.EqualTo(1), "The existing authoritative-price wire contract is unchanged.");
+        Assert.That(wire[7], Is.Zero);
+
+        var offset = MerchantPriceQuotePacket.HeaderSize;
+        int? quoted = null;
+        for (var i = 0; i < wire[8]; i++)
+        {
+            var length = wire[offset + 1];
+            if (wire[offset] == unit.ItemSlot)
+            {
+                quoted = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(wire.AsSpan(offset + 6 + length)));
+            }
+
+            offset += MerchantPriceQuotePacket.EntryOverhead + length;
+        }
+
+        Assert.That(quoted, Is.EqualTo(price));
+        player.Money = price;
+        await new BuyNpcItemAction().BuyItemAsync(player, unit.ItemSlot).ConfigureAwait(false);
+        Assert.That(player.Money, Is.Zero);
+        Assert.That(player.Inventory!.Items.Count(item => item.Definition == unit.Definition && item.Durability == 1), Is.EqualTo(1));
+
+        var legacy = await RenderMerchantWireAsync(player, stock, StoreKind.Normal,
+            new ClientVersion(106, 2, ClientLanguage.English)).ConfigureAwait(false);
+        Assert.That(legacy[3], Is.EqualTo(0x31));
+    }
+
+    /// <summary>Original or legacy-only Solo and non-merchant inventories never emit a price-profile packet.</summary>
     [TestCase("original")]
     [TestCase("solo")]
     [TestCase("both")]
@@ -841,9 +883,13 @@ public class BalanceV1EarlyEconomyTests
             {
                 new BalanceV1Initializer(write, configuration, BalanceV1.ExperienceProfile.Standard).Initialize();
             }
-            else if (profile == "solo")
+            else if (profile is "solo" or "solo-tides")
             {
                 new SoloBalanceInitializer(write, configuration).Initialize();
+                if (profile == "solo-tides")
+                {
+                    Assert.That(SoloTidesInitializer.TryInstall(write, configuration), Is.True);
+                }
             }
             else if (profile != "original")
             {

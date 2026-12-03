@@ -84,6 +84,24 @@ public class MonsterAttributeHolder : IAttributeSystem
             return attribute.Value;
         }
 
+        if (this._monster is Monster monster)
+        {
+            if (monster.StarterBudget is { } starter && starter.TryGetAttribute(attributeDefinition, out var starterValue))
+            {
+                return starterValue;
+            }
+
+            if (monster.FinaleBudget is { } finale && finale.TryGetAttribute(attributeDefinition, out var finaleValue))
+            {
+                return finaleValue;
+            }
+
+            if (monster.WorldBudget is { } world && world.TryGetAttribute(attributeDefinition, out var worldValue))
+            {
+                return worldValue;
+            }
+        }
+
         if (System.Threading.Volatile.Read(ref this._statAttributes).TryGetValue(attributeDefinition, out float value))
         {
             return value;
