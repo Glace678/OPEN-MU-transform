@@ -1,5 +1,8 @@
 ﻿#include "Core/Input/GamepadService.h"
 #include "Core/Platform/PlatformDetect.h"
+#if MU_PLATFORM_DESKTOP
+#include "Core/Haptics/CombatFeedback.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -73,6 +76,9 @@ void GamepadService::Shutdown()
     if (!m_initialized)
         return;
     m_haptics.Stop();
+#if MU_PLATFORM_DESKTOP
+    Core::Haptics::Combat::LocalFeedback().Reset();
+#endif
     m_backend.Shutdown();
     m_initialized           = false;
     m_previousUpdateMs      = 0.0;
@@ -97,6 +103,9 @@ void GamepadService::HandleEvent(const SDL_Event& event)
     {
         m_inputOwnershipChanged = true;
         m_haptics.Stop();
+#if MU_PLATFORM_DESKTOP
+        Core::Haptics::Combat::LocalFeedback().Reset();
+#endif
         m_mapper.Reset(m_frame.pointer.x, m_frame.pointer.y);
     }
 #endif
@@ -126,6 +135,9 @@ const GamepadFrameState& GamepadService::Update(InputContext context, double now
     {
         m_inputOwnershipChanged = true;
         m_haptics.Stop();
+#if MU_PLATFORM_DESKTOP
+        Core::Haptics::Combat::LocalFeedback().Reset();
+#endif
         m_mapper.Reset(m_frame.pointer.x, m_frame.pointer.y);
         m_lastDeviceId = deviceId;
     }
@@ -162,6 +174,9 @@ void GamepadService::OnFocusChanged(bool focused)
     if (!focused)
     {
         m_haptics.Stop();
+#if MU_PLATFORM_DESKTOP
+        Core::Haptics::Combat::LocalFeedback().Reset();
+#endif
         m_mapper.Reset(m_frame.pointer.x, m_frame.pointer.y);
     }
 }
@@ -197,6 +212,17 @@ bool GamepadService::PublishHaptic(Core::Haptics::HapticEvent event, double nowM
 #endif
 }
 
+bool GamepadService::PublishCombatHaptic(const Core::Haptics::ControllerPhrase& phrase, double nowMs)
+{
+#if MU_PLATFORM_MOBILE
+    (void)phrase;
+    (void)nowMs;
+    return false;
+#else
+    return m_initialized && m_gamepadEnabled && m_focused && m_haptics.PublishCombat(phrase, nowMs);
+#endif
+}
+
 void GamepadService::SetGamepadSettings(const GamepadSettings& settings)
 {
 #if MU_PLATFORM_MOBILE
@@ -214,6 +240,9 @@ void GamepadService::SetGamepadSettings(const GamepadSettings& settings)
     }
     if (!m_gamepadEnabled)
         m_haptics.Stop();
+#if MU_PLATFORM_DESKTOP
+        Core::Haptics::Combat::LocalFeedback().Reset();
+#endif
 #endif
 }
 

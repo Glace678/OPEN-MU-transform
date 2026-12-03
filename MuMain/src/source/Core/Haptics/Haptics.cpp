@@ -144,7 +144,7 @@ bool HapticScheduler::PublishHandset(HapticEvent event, double nowMs)
             break;
     }
 
-    m_lastPublished[event] = nowMs;
+    m_lastPublished[static_cast<std::uint32_t>(event)] = nowMs;
     Update(nowMs);
     return true;
 }
@@ -254,16 +254,36 @@ void HapticScheduler::UpdateHandset(double nowMs)
 
 bool HapticScheduler::PublishController(HapticEvent event, double nowMs)
 {
-    if (!m_settings.enabled || m_settings.intensityPercent <= 0 || !m_output.SupportsRumble())
-        return false;
-
     const auto& pattern = PatternFor(event);
-    if (event != HapticEvent::ShortTest && event != HapticEvent::LongTest && !IsCategoryEnabled(pattern.category))
+    const bool isTest = event == HapticEvent::ShortTest || event == HapticEvent::LongTest;
+    if ((!isTest && !IsCategoryEnabled(pattern.category)) || pattern.pulses.size() > 3)
         return false;
-    const auto last = m_lastPublished.find(event);
-    if (last != m_lastPublished.end() && nowMs - last->second < pattern.repeatMs)
+    ControllerPhrase phrase;
+    phrase.count = static_cast<std::uint8_t>(pattern.pulses.size());
+    phrase.key = static_cast<std::uint32_t>(event);
+    phrase.priority = pattern.priority;
+    phrase.repeatMs = pattern.repeatMs;
+    std::copy(pattern.pulses.begin(), pattern.pulses.end(), phrase.pulses.begin());
+    const bool landmark = event == HapticEvent::Died || event == HapticEvent::BossDefeated;
+    return AdmitController(phrase, nowMs, landmark, true);
+}
+
+bool HapticScheduler::PublishCombat(const ControllerPhrase& phrase, double nowMs)
+{
+    return m_surface == HapticSurface::Controller && phrase.key >= 0x10000000u &&
+           AdmitController(phrase, nowMs, false, false);
+}
+
+bool HapticScheduler::AdmitController(const ControllerPhrase& phrase, double nowMs, bool landmark, bool bypassCategory)
+{
+    if (!std::isfinite(nowMs) || !m_settings.enabled || m_settings.intensityPercent <= 0 ||
+        (!bypassCategory && !m_settings.combatEnabled) || !m_output.SupportsRumble() ||
+        !phrase.count || phrase.count > phrase.pulses.size())
         return false;
-    if (m_voice && nowMs < m_voiceEnd && pattern.priority <= PatternFor(*m_voice).priority)
+    const auto last = m_lastPublished.find(phrase.key);
+    if (last != m_lastPublished.end() && nowMs - last->second < phrase.repeatMs)
+        return false;
+    if (m_voice && nowMs < m_voiceEnd && phrase.priority <= m_voice->priority)
         return false;
 
     // Milliseconds of motor-on time, not the span including rests. Refill at
@@ -272,22 +292,25 @@ bool HapticScheduler::PublishController(HapticEvent event, double nowMs)
     m_budgetTime = nowMs;
     m_regularBudget = (std::min)(310.0, m_regularBudget + elapsed * .22);
     m_landmarkBudget = (std::min)(300.0, m_landmarkBudget + elapsed * .08);
-    double cost = 0, span = 0;
-    for (const auto& pulse : pattern.pulses)
+    double cost = 0, duration = 0;
+    for (unsigned i = 0; i < phrase.count; ++i)
     {
+        const auto& pulse = phrase.pulses[i];
+        if (!pulse.durationMs || pulse.durationMs > MaximumPulseMs || pulse.delayBeforeMs > MaximumPatternMs ||
+            !std::isfinite(pulse.lowFrequency) || !std::isfinite(pulse.highFrequency))
+            return false;
         cost += pulse.durationMs;
-        span += pulse.durationMs + pulse.delayBeforeMs;
+        duration += pulse.durationMs + pulse.delayBeforeMs;
     }
-    const bool landmark = event == HapticEvent::Died || event == HapticEvent::BossDefeated;
-    if (cost > m_regularBudget + (landmark ? m_landmarkBudget : 0.0))
+    if (duration > MaximumPatternMs || cost > m_regularBudget + (landmark ? m_landmarkBudget : 0.0))
         return false;
     const double fromMain = (std::min)(cost, m_regularBudget);
     m_regularBudget -= fromMain;
     m_landmarkBudget -= cost - fromMain;
-    m_voice = event;
+    m_voice = phrase;
     m_voiceStart = nowMs;
-    m_voiceEnd = nowMs + span;
-    m_lastPublished[event] = nowMs;
+    m_voiceEnd = nowMs + duration;
+    m_lastPublished[phrase.key] = nowMs;
     UpdateController(nowMs);
     return true;
 }
@@ -312,8 +335,9 @@ void HapticScheduler::UpdateController(double nowMs)
         return;
     }
     double start = m_voiceStart;
-    for (const auto& pulse : PatternFor(*m_voice).pulses)
+    for (unsigned i = 0; i < m_voice->count; ++i)
     {
+        const auto& pulse = m_voice->pulses[i];
         start += pulse.delayBeforeMs;
         if (nowMs < start)
             break;
@@ -377,7 +401,7 @@ bool HapticScheduler::IsRateLimited(HapticEvent event, double nowMs)
     if (limitMs == 0)
         return false;
 
-    const auto previous = m_lastPublished.find(event);
+    const auto previous = m_lastPublished.find(static_cast<std::uint32_t>(event));
     return previous != m_lastPublished.end() && nowMs - previous->second < limitMs;
 }
 

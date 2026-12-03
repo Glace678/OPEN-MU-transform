@@ -2,6 +2,7 @@
 
 #include "Core/Input/SdlGamepadBackend.h"
 #include "Core/Input/GamepadService.h"
+#include "Core/Haptics/CombatScore.h"
 
 #include <SDL3/SDL.h>
 
@@ -403,4 +404,33 @@ TEST_CASE("Rejected SDL rumble disables that device until replaced without affec
     CHECK(second.rumble.low == 320);
     CHECK(second.rumble.high == 900);
     b.Shutdown();
+}
+
+TEST_CASE("Virtual hardware receives different pulses for the same spell on two classes")
+{
+    using namespace Core::Haptics::Combat;
+    SdlGamepadSubsystem subsystem;
+    REQUIRE(subsystem.initialized);
+    VirtualGamepad pad("MuMain class-specific motor test");
+    REQUIRE(pad.joystick != nullptr);
+    auto& service = GamepadService::Instance();
+    service.Shutdown();
+    REQUIRE(service.Initialize(GamepadSettings{}, Core::Haptics::HapticSettings{}));
+    service.OnFocusChanged(true);
+    service.HandleEvent(GamepadButtonEvent(pad.id));
+    constexpr double start = 90000;
+    const auto wizard = SkillPhrase(CLASS_WIZARD, 4, Phase::Cast);
+    const auto summoner = SkillPhrase(CLASS_SUMMONER, 4, Phase::Cast);
+    REQUIRE(service.PublishCombatHaptic(wizard, start));
+    const auto wizardFirst = pad.rumble;
+    CHECK(wizardFirst.low > 0);
+    CHECK(wizardFirst.high > 0);
+    service.OnFocusChanged(false);
+    CHECK(pad.rumble.low == 0);
+    CHECK(pad.rumble.high == 0);
+    service.OnFocusChanged(true);
+    REQUIRE(service.PublishCombatHaptic(summoner, start + 1000));
+    CHECK(pad.rumble.low != wizardFirst.low);
+    CHECK(pad.rumble.high != wizardFirst.high);
+    service.Shutdown();
 }

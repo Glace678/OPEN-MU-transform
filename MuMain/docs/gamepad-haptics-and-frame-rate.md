@@ -84,7 +84,9 @@ not turn the static workflow inventory into completed runtime acceptance.
 ## Haptic behavior
 
 The [controller score and event matrix (中文)](gamepad-haptic-score.zh-CN.md)
-documents both motor amplitudes, the duration and rest of every beat, event
+documents generic cues; the [class and combat score (中文)](gamepad-combat-haptics.zh-CN.md)
+covers normal attack poses, weapon styles and active skill IDs. Both specify
+the two motor amplitudes, the duration and rest of every beat, event
 ownership, priority and cooldown. Gameplay publishes confirmed results separately
 from input edges or cast animations. A mapped control edge alone requests a
 16 ms acknowledgment with a 150 ms minimum interval, never a hit or purchase.

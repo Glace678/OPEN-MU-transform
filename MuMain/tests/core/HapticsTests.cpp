@@ -7,6 +7,9 @@
 #include <limits>
 
 #include "Core/Haptics/Haptics.h"
+#include "Core/Haptics/CombatFeedback.h"
+#include <set>
+#include <tuple>
 
 #include <vector>
 
@@ -352,4 +355,181 @@ TEST_CASE("Production game classifications follow the local campaign, skill and 
     CHECK(IsItemUseFailure(std::span{data}.first(9)));
     data[3] = 0xFF;
     CHECK_FALSE(IsItemUseFailure(std::span{data}.first(9))); // unrelated stats update
+}
+
+namespace
+{
+using namespace Core::Haptics::Combat;
+using PatternSignature = std::vector<std::tuple<int, int, std::uint32_t, std::uint32_t>>;
+PatternSignature Signature(const ControllerPhrase& p)
+{
+    PatternSignature out;
+    for (unsigned i = 0; i < p.count; ++i)
+    {
+        const auto& beat = p.pulses[i];
+        out.emplace_back(std::lround(100 * beat.lowFrequency), std::lround(100 * beat.highFrequency),
+                         beat.durationMs, beat.delayBeforeMs);
+    }
+    return out;
+}
+}
+
+TEST_CASE("Every present class and active skill binds to an authored controller score")
+{
+    std::set<PatternSignature> classTimbres;
+    for (unsigned cls = CLASS_START; cls <= CLASS_END; ++cls)
+    {
+        INFO("Playable class " << cls);
+        CHECK(classTimbres.insert(Signature(AttackPhrase(cls, AttackStyle::Unarmed, Phase::Contact))).second);
+        std::set<PatternSignature> castPhrases;
+        for (const auto& sk : Skills)
+        {
+            const auto p = SkillPhrase(cls, sk.id, Phase::Cast);
+            REQUIRE(p.count > 0);
+            CHECK(p.count <= p.pulses.size());
+            if (!(sk.classMask & (1u << cls)))
+                continue;
+            INFO("Skill " << sk.id);
+            CHECK(castPhrases.insert(Signature(p)).second);
+        }
+        CHECK(castPhrases.size() >= 20);
+    }
+    CHECK_FALSE(FindSkill(300)); // passive durability mastery, no cast
+    CHECK_FALSE(FindSkill(150)); // monster skill, not a playable active ability
+    CHECK_FALSE(FindSkill(65535));
+}
+
+TEST_CASE("Basic hand, blade, bow, staff, fist and mount paths keep their own hit envelopes")
+{
+    CHECK(StyleFromAnimation(PLAYER_ATTACK_SWORD_RIGHT1, true, false) == AttackStyle::DualRight);
+    CHECK(StyleFromAnimation(PLAYER_ATTACK_SWORD_LEFT2, true, false) == AttackStyle::DualLeft);
+    CHECK(StyleFromAnimation(PLAYER_ATTACK_SWORD_RIGHT2, false, true) == AttackStyle::Staff);
+    CHECK(StyleFromAnimation(PLAYER_ATTACK_SWORD_RIGHT2, false, false) == AttackStyle::SwordRight);
+    CHECK(StyleFromAnimation(PLAYER_ATTACK_TWO_HAND_SWORD_TWO, false, false) == AttackStyle::Runeblade);
+    CHECK(StyleFromAnimation(PLAYER_ATTACK_FIST, false, false) == AttackStyle::Unarmed);
+    CHECK(StyleFromAnimation(PLAYER_ATTACK_RIDE_CROSSBOW, false, false) == AttackStyle::MountedCrossbow);
+    CHECK(StyleFromAnimation(PLAYER_FENRIR_ATTACK_SPEAR, false, false) == AttackStyle::FenrirSpear);
+    CHECK(StyleFromAnimation(PLAYER_RAGE_FENRIR_ATTACK_RIGHT, false, false) == AttackStyle::MountedGauntlet);
+    CHECK(StyleFromAnimation(PLAYER_ATTACK_RIDE_HORSE_SWORD, false, false) == AttackStyle::DarkHorse);
+    CHECK(StyleFromAnimation(PLAYER_SKILL_HELL, false, false) == AttackStyle::Unidentified);
+    CHECK(Signature(AttackPhrase(CLASS_DARK, AttackStyle::DualRight, Phase::Contact)) !=
+          Signature(AttackPhrase(CLASS_DARK, AttackStyle::DualLeft, Phase::Contact)));
+    CHECK(Signature(AttackPhrase(CLASS_DARK, AttackStyle::DualRight, Phase::Contact)) !=
+          Signature(AttackPhrase(CLASS_DARK, AttackStyle::Greatsword, Phase::Contact)));
+    CHECK(Signature(AttackPhrase(CLASS_ELF, AttackStyle::Bow, Phase::Contact)) !=
+          Signature(AttackPhrase(CLASS_ELF, AttackStyle::Crossbow, Phase::Contact)));
+    CHECK(Signature(AttackPhrase(CLASS_KNIGHT, AttackStyle::SwordRight, Phase::Contact, 1)) !=
+          Signature(AttackPhrase(CLASS_KNIGHT, AttackStyle::SwordRight, Phase::Contact, 0)));
+}
+
+TEST_CASE("Spells with a shared class or skill ID differ in motors, note count and spacing")
+{
+    const auto fireWizard = SkillPhrase(CLASS_WIZARD, 4, Phase::Cast);
+    const auto fireSummon = SkillPhrase(CLASS_SUMMONER, 4, Phase::Cast);
+    const auto lightning  = SkillPhrase(CLASS_WIZARD, 3, Phase::Cast);
+    CHECK(Signature(fireWizard) != Signature(fireSummon));
+    CHECK(Signature(fireWizard) != Signature(lightning));
+    CHECK(Signature(SkillPhrase(CLASS_HIGHELF, 235, Phase::Cast)) != Signature(SkillPhrase(CLASS_HIGHELF, 24, Phase::Cast)));
+    CHECK(Signature(SkillPhrase(CLASS_HIGHELF, 414, Phase::Cast)) != Signature(SkillPhrase(CLASS_HIGHELF, 418, Phase::Cast)));
+    CHECK(Signature(SkillPhrase(CLASS_RAGEFIGHTER, 260, Phase::Cast)) != Signature(SkillPhrase(CLASS_RAGEFIGHTER, 261, Phase::Cast)));
+    CHECK(Signature(SkillPhrase(CLASS_DARK_LORD, 61, Phase::Cast)) != Signature(SkillPhrase(CLASS_DARK_LORD, 62, Phase::Cast)));
+    CHECK(Signature(SkillPhrase(CLASS_BLADEMASTER, 43, Phase::Cast)) != Signature(SkillPhrase(CLASS_BLADEMASTER, 42, Phase::Cast)));
+    CHECK(Signature(SkillPhrase(CLASS_DUELMASTER, 55, Phase::Cast)) != Signature(SkillPhrase(CLASS_DUELMASTER, 237, Phase::Cast)));
+    CHECK(Signature(SkillPhrase(CLASS_DIMENSIONMASTER, 214, Phase::Cast)) != Signature(SkillPhrase(CLASS_DIMENSIONMASTER, 455, Phase::Cast)));
+}
+
+TEST_CASE("Local result correlation isolates class, exact target and impact versus cast")
+{
+    Feedback f;
+    f.SetActor(24, CLASS_ELF);
+    f.RequestBasic(300, AttackStyle::Crossbow, 100);
+    CHECK_FALSE(f.ConfirmedDamage(301, true, 0, false, 121).attributed);
+    const auto bow = f.ConfirmedDamage(300, true, 0, false, 147);
+    REQUIRE(bow.attributed);
+    CHECK(Signature(bow.phrase) == Signature(AttackPhrase(CLASS_ELF, AttackStyle::Crossbow, Phase::Contact)));
+    CHECK_FALSE(f.ConfirmedDamage(300, true, 0, false, 151).attributed);
+
+    f.SetActor(33, CLASS_RAGEFIGHTER);
+    f.RequestSkill(261, 300, false, 200);
+    const auto first = f.ConfirmedDamage(300, true, 1, true, 224);
+    CHECK(Signature(first.phrase) == Signature(SkillPhrase(CLASS_RAGEFIGHTER, 261, Phase::Contact, 1)));
+    CHECK(f.ConfirmedCast(261, 300, 237).count == 0);
+    const auto second = f.ConfirmedDamage(300, true, 0, true, 341);
+    CHECK(second.attributed);
+    CHECK(second.phrase.count == 0); // streak does not replay a full score
+
+    f.SetActor(34, CLASS_WIZARD);
+    f.RequestSkill(3, 310, false, 400);
+    CHECK(f.ConfirmedDamage(310, false, 0, false, 401).phrase.count == 0);
+    CHECK(f.ConfirmedCast(3, 310, 420).count > 0); // a miss is not proof the cast failed
+    CHECK(f.ConfirmedCast(3, 310, 448).count == 0); // duplicated notification
+    CHECK(f.ConfirmedDamage(310, true, 2, false, 470).phrase.count == 0); // no second score after cast receipt
+    CHECK_FALSE(f.ConfirmedDamage(310, true, 0, false, 5000).attributed);
+    f.RequestBasic(320, AttackStyle::Staff, 5100);
+    f.RequestSkill(4, 320, false, 5120);
+    const auto ambiguous = f.ConfirmedDamage(320, true, 2, false, 5150);
+    CHECK(ambiguous.attributed);
+    CHECK(ambiguous.phrase.count == 0);
+    CHECK(f.ConfirmedCast(4, 320, 5180).count > 0);
+    f.RequestSkill(9, -1, true, 7000);
+    const auto areaVictim = f.ConfirmedDamage(542, true, 2, false, 7020);
+    CHECK(areaVictim.attributed);
+    CHECK(areaVictim.phrase.count == 0);
+    CHECK(f.ConfirmedCast(9, -1, 7050).count > 0);
+}
+
+TEST_CASE("Charge checkpoints, own teleport, and the Dark Raven do not masquerade as ordinary hits")
+{
+    Feedback f;
+    f.SetActor(12, CLASS_GRANDMASTER);
+    CHECK(f.NovaStage(58, 1, 100).count == 0);
+    CHECK(f.ConfirmedCast(58, -1, 120).count > 0);
+    CHECK(f.NovaStage(58, 1, 150).count == 1);
+    CHECK(f.NovaStage(58, 2, 650).count == 0);
+    CHECK(f.NovaStage(58, 5, 2250).count == 1);
+    CHECK(f.NovaStage(58, 5, 2251).count == 0);
+    CHECK(f.ConfirmedCast(40, 12, 2300).count > 0);
+    CHECK(f.NovaStage(58, 9, 4300).count == 0);
+    f.RequestTeleport(21, 23, 2, 5000);
+    CHECK(f.OwnTeleport(21, 23, 3, 5001).count == 0);
+    f.RequestTeleport(21, 23, 2, 5002);
+    CHECK(f.OwnTeleport(21, 23, 2, 5030).count == 2);
+    CHECK(f.OwnTeleport(21, 23, 2, 5031).count == 0);
+    f.SetActor(4, CLASS_LORDEMPEROR);
+    f.RequestSkill(66, 502, false, 6000);
+    CHECK(Signature(f.ConfirmedCast(60, 502, 6030)) == Signature(SkillPhrase(CLASS_LORDEMPEROR, 66, Phase::Cast)));
+    CHECK(Signature(f.PetAttack(501, true, 7000)) == Signature(AttackPhrase(CLASS_LORDEMPEROR, AttackStyle::RavenArea, Phase::Cast)));
+    CHECK(f.PetAttack(502, false, 7020).count == 0); // secondary 0xA8 in the same range attack
+    const auto pet = f.ConfirmedDamage(502, true, 1, false, 7050);
+    CHECK(pet.attributed);
+    CHECK(pet.phrase.count == 0);
+    f.Reset();
+    CHECK_FALSE(f.ConfirmedDamage(502, true, 1, false, 7055).attributed);
+}
+
+TEST_CASE("Custom combat phrases reach the same deadline, motor scaling, settings and landmark priority")
+{
+    const auto frost = SkillPhrase(CLASS_GRANDMASTER, 39, Phase::Cast);
+    FakeHapticOutput out;
+    HapticScheduler gamepad(out);
+    REQUIRE(gamepad.PublishCombat(frost, 100));
+    REQUIRE(out.calls.size() == 1);
+    CHECK(out.calls[0].durationMs == frost.pulses[0].durationMs);
+    CHECK(out.calls[0].high == static_cast<unsigned>(std::lround(frost.pulses[0].highFrequency * .70f * 65535)));
+    const auto secondAt = 100 + frost.pulses[0].durationMs + frost.pulses[1].delayBeforeMs;
+    gamepad.Update(secondAt - 1);
+    CHECK(out.stopCount > 0);
+    gamepad.Update(secondAt);
+    CHECK(out.calls.size() == 2);
+    REQUIRE(gamepad.Publish(HapticEvent::BossDefeated, secondAt + 1));
+    CHECK_FALSE(gamepad.PublishCombat(frost, secondAt + 2));
+    HapticSettings settings;
+    settings.combatEnabled = false;
+    gamepad.SetSettings(settings);
+    CHECK_FALSE(gamepad.PublishCombat(frost, secondAt + 1000));
+    CHECK(gamepad.Publish(HapticEvent::LevelUp, secondAt + 1200));
+    FakeHapticOutput phone;
+    HapticScheduler handset(phone, HapticSurface::Handset);
+    CHECK_FALSE(handset.PublishCombat(frost, 100));
+    CHECK(phone.calls.empty());
 }

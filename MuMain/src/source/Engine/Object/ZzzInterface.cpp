@@ -2,6 +2,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Core/Haptics/ClientCombatFeedback.h"
 #include "Core/Input/KeyState.h"
 #include "Core/Platform/Imm.h"
 #include "UI/Legacy/UIManager.h"
@@ -1156,6 +1157,7 @@ void SendRequestMagic(int Type, int Key)
     if (Type == 40 || Type == 263 || Type == 261 || abs((int)(GetTickCount() - g_dwLatestMagicTick)) > 300)
     {
         g_dwLatestMagicTick = GetTickCount();
+        Core::Haptics::Combat::OnSkillSubmitted(Type, Key, false);
         SocketClient->ToGameServer()->SendTargetedSkill(Type, Key);
         g_ConsoleDebug->Write(MCD_SEND, L"0x19 [SendRequestMagic(%d %d)]", Type, Key);
     }
@@ -1181,6 +1183,7 @@ void SendRequestMagicContinue(int Type, int x, int y, int Angle, BYTE Dest, BYTE
 {
     CurrentSkill = Type;
 
+    Core::Haptics::Combat::OnSkillSubmitted(Type, TKey, true);
     SocketClient->ToGameServer()->SendAreaSkill(Type, x, y, Angle, TKey, MakeSkillSerialNumber(pSkillSerial));
 
     g_ConsoleDebug->Write(MCD_SEND, L"0x1E [SendRequestMagicContinue]");
@@ -1362,6 +1365,8 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
             c->TargetCharacter = ActionTarget;
             int Dir            = ((BYTE)((Hero->Object.Angle[2] + 22.5f) / 360.f * 8.f + 1.f) % 8);
             c->Skill           = 0;
+            if (c == Hero)
+                Core::Haptics::Combat::OnBasicSubmitted(CharactersClient[ActionTarget].Key);
             SocketClient->ToGameServer()->SendHitRequest(CharactersClient[ActionTarget].Key, AT_ATTACK1, Dir);
         }
         break;

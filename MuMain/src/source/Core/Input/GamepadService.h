@@ -27,6 +27,7 @@ public:
     void                     RequireNeutralInput();
 
     bool PublishHaptic(Core::Haptics::HapticEvent event, double nowMs);
+    bool PublishCombatHaptic(const Core::Haptics::ControllerPhrase& phrase, double nowMs);
     void SetGamepadSettings(const GamepadSettings& settings);
     void SetHapticSettings(const Core::Haptics::HapticSettings& settings);
     bool ConsumeInputOwnershipChanged();

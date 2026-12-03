@@ -13,6 +13,9 @@
 #include "UI/Chat/Whisper.h"
 #include "Core/Input/ImeInput.h"
 #include "Core/Input/GamepadService.h"
+#include "Core/Haptics/ClientCombatFeedback.h"
+#include "Core/Haptics/CombatFeedback.h"
+#include "Network/Server/WSclient.h"
 #include "UI/NewUI/HUD/Notices.h"
 #include "UI/NewUI/HUD/ServerNoticeLocalization.h"
 #include "Engine/Object/ZzzInventory.h"
@@ -120,6 +123,43 @@ void ControllerCue(Cue cue)
 using Network::Server::IsBossCueMonster;
 using Network::Server::TargetedCastCue;
 
+namespace CombatHaptics = Core::Haptics::Combat;
+
+CombatHaptics::Feedback* HeroCombatFeedback()
+{
+    if (MU_PLATFORM_DESKTOP && Hero != nullptr)
+    {
+        auto& state = CombatHaptics::LocalFeedback();
+        state.SetActor(HeroKey, Hero->Class);
+        return &state;
+    }
+    return nullptr;
+}
+
+void PlayCombatPhrase(const Core::Haptics::ControllerPhrase& phrase, std::uint64_t now)
+{
+    if (phrase.count)
+        Core::Input::GamepadService::Instance().PublishCombatHaptic(phrase, static_cast<double>(now));
+}
+
+void ConfirmLocalSkill(int source, unsigned id, int target, Cue unknown, bool accepted = true)
+{
+    if (source != HeroKey)
+        return;
+    auto* state = HeroCombatFeedback();
+    if (!state)
+        return;
+    if (!CombatHaptics::FindSkill(id))
+    {
+        if (accepted)
+            ControllerCue(unknown); // unmapped custom-server ID; no inferred per-skill signature
+        return;
+    }
+    const auto now = SDL_GetTicks();
+    PlayCombatPhrase(state->ConfirmedCast(id, target, now, accepted), now);
+}
+
+
 template <size_t N> void CopyWideTrunc(wchar_t (&dst)[N], const wchar_t* src)
 {
     static_assert(N > 0);
@@ -155,6 +195,39 @@ template <size_t N> void AppendWideTrunc(wchar_t (&dst)[N], const wchar_t* src)
     std::wmemcpy(dst + dstLen, src, copyLen);
     dst[dstLen + copyLen] = L'\0';
 }
+}
+
+
+void Core::Haptics::Combat::OnBasicSubmitted(int target)
+{
+    if (auto* state = HeroCombatFeedback())
+    {
+        if (Hero->Object.Type != MODEL_PLAYER)
+            return; // transformation art is not a weapon identifier
+        const auto blade = [](int type) { return type >= MODEL_SWORD && type < MODEL_MACE + MAX_ITEM_INDEX; };
+        const int right = Hero->Weapon[0].Type;
+        const int left = Hero->Weapon[1].Type;
+        const bool staff = right >= MODEL_STAFF && right < MODEL_STAFF + MAX_ITEM_INDEX;
+        const auto style = StyleFromAnimation(Hero->Object.CurrentAction, blade(right) && blade(left), staff);
+        state->RequestBasic(target, style, SDL_GetTicks());
+    }
+}
+
+void Core::Haptics::Combat::OnSkillSubmitted(unsigned skill, int target, bool area)
+{
+    if (auto* state = HeroCombatFeedback())
+    {
+        // 0/10000/0xffff are no-target values in area-skill paths.
+        if (target < 0 || target > 0x7fff || (area && (target == 0 || target == 10000)))
+            target = -1;
+        state->RequestSkill(skill, target, area, SDL_GetTicks());
+    }
+}
+
+void Core::Haptics::Combat::OnTeleportSubmitted(unsigned x, unsigned y)
+{
+    if (auto* state = HeroCombatFeedback(); state && x < 256 && y < 256)
+        state->RequestTeleport(x, y, gMapManager.WorldActive, SDL_GetTicks());
 }
 
 extern BYTE m_AltarState[];
@@ -2583,7 +2656,17 @@ BOOL ReceiveTeleport(const BYTE* ReceiveBuffer, BOOL bEncrypted)
         Hero->EtcPart = iEtcPart;
     }
 
-    ControllerCue(Cue::Teleported);
+    bool skillTeleport = false;
+    if (auto* state = HeroCombatFeedback())
+    {
+        const auto now = SDL_GetTicks();
+        const auto phrase = state->OwnTeleport(Data->PositionX, Data->PositionY, Data->Map, now);
+        state->Reset();
+        skillTeleport = phrase.count != 0;
+        PlayCombatPhrase(phrase, now);
+    }
+    if (!skillTeleport)
+        ControllerCue(Cue::Teleported);
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0x1C [ReceiveTeleport(%d)]", Data->Flag);
 
     return (TRUE);
@@ -3840,8 +3923,10 @@ void ReceiveAttackDamage(CHARACTER* c, OBJECT* o, const bool success, const int 
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0x15 [ReceiveAttackDamage(%d %d)]", AttackPlayer, damage);
 }
 
-void ReceiveAttackDamageExtended(const BYTE* ReceiveBuffer)
+void ReceiveAttackDamageExtended(const BYTE* ReceiveBuffer, int Size)
 {
+    if (Size < static_cast<int>(sizeof(PRECEIVE_ATTACK_EXTENDED)))
+        return;
     auto Data = (LPPRECEIVE_ATTACK_EXTENDED)ReceiveBuffer;
 
     int Key     = Data->TargetId;
@@ -3912,12 +3997,28 @@ void ReceiveAttackDamageExtended(const BYTE* ReceiveBuffer)
         // Summoned targets can receive this packet via their owner even when a
         // third party hit them; do not claim those as the hero's outgoing hit.
         const bool outgoing = c->OwnerID[0] == 0 && (IsMonster(c) || o->Type == MODEL_PLAYER);
-        if (Hero != nullptr)
+        if (auto* state = HeroCombatFeedback())
         {
-            if (const auto cue = Network::Server::HitFeedback(Key == HeroKey, outgoing,
-                                                               Damage > 0 || ShieldDamage > 0, DamageType,
+            const bool actualDamage = Damage > 0 || ShieldDamage > 0;
+            const bool isLocalVictim = Key == HeroKey;
+            if (const auto cue = Network::Server::HitFeedback(isLocalVictim, outgoing, actualDamage, DamageType,
                                                                bDoubleEnable || bComboEnable))
+            {
+                if (!isLocalVictim)
+                {
+                    const unsigned grade = *cue == Cue::HeavyHit ? 2 : *cue == Cue::CriticalHit ? 1 : 0;
+                    const auto now = SDL_GetTicks();
+                    const auto hit = state->ConfirmedDamage(Key, actualDamage, grade, bRepeatedly || bEndRepeatedly, now);
+                    if (hit.attributed)
+                    {
+                        PlayCombatPhrase(hit.phrase, now);
+                        return;
+                    }
+                    if (bRepeatedly || bEndRepeatedly)
+                        return; // not a new attack; its source-bearing continuation can play
+                }
                 ControllerCue(*cue);
+            }
         }
         return;
     }
@@ -4269,6 +4370,9 @@ void ReceiveMagicFinish(const BYTE* ReceiveBuffer)
     if (Index < 0 || Index >= MAX_CHARACTERS_CLIENT)
         return;
 
+    if (Key == HeroKey && (Data->Value == AT_SKILL_NOVA || Data->Value == AT_SKILL_NOVA_BEGIN))
+        if (auto* state = HeroCombatFeedback())
+            state->EndNova();
     OBJECT* o = &CharactersClient[Index].Object;
 
     switch (
@@ -4520,8 +4624,9 @@ BOOL ReceiveMonsterSkill(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
 
 BOOL ReceiveMagic(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
 {
-    (void)Size;
     (void)bEncrypted;
+    if (Size < static_cast<int>(sizeof(PRECEIVE_MAGIC)))
+        return TRUE;
     auto Data      = (LPPRECEIVE_MAGIC)ReceiveBuffer;
     int  SourceKey = ((int)(Data->SourceKeyH) << 8) + Data->SourceKeyL;
     int  TargetKey = ((int)(Data->TargetKeyH) << 8) + Data->TargetKeyL;
@@ -4537,7 +4642,7 @@ BOOL ReceiveMagic(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
         {
             if (SourceKey == HeroKey)
             {
-                ControllerCue(Cue::SkillDenied);
+                ConfirmLocalSkill(SourceKey, MagicNumber, TargetKey & 0x7fff, Cue::SkillDenied, false);
                 g_pSystemLogBox->AddText(I18N::Game::StongerEffectHasTakenPlace, SEASON3B::TYPE_SYSTEM_MESSAGE);
             }
             return FALSE;
@@ -4548,11 +4653,15 @@ BOOL ReceiveMagic(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
 
     int Index       = FindCharacterIndex(SourceKey);
     int TargetIndex = FindCharacterIndex(TargetKey);
-    if (Index < 0 || Index >= MAX_CHARACTERS_CLIENT || TargetIndex < 0 || TargetIndex >= MAX_CHARACTERS_CLIENT)
+    if (Index < 0 || Index >= MAX_CHARACTERS_CLIENT)
         return (TRUE);
 
-    if (Hero != nullptr && SourceKey == HeroKey)
-        ControllerCue(TargetedCastCue(MagicNumber)); // cast animation, not a damage claim
+    // Nova preparation is sent with target zero. Attribution uses the
+    // actual caster before any visual path requires a target in range.
+    ConfirmLocalSkill(SourceKey, MagicNumber, TargetIndex >= 0 && TargetIndex < MAX_CHARACTERS_CLIENT ? TargetKey : -1,
+                      TargetedCastCue(MagicNumber));
+    if (TargetIndex < 0 || TargetIndex >= MAX_CHARACTERS_CLIENT)
+        return (TRUE);
 
     AttackPlayer  = Index;
     CHARACTER* sc = &CharactersClient[Index];
@@ -5547,8 +5656,9 @@ BOOL ReceiveMagic(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
 
 BOOL ReceiveMagicContinue(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
 {
-    (void)Size;
     (void)bEncrypted;
+    if (Size < static_cast<int>(sizeof(PRECEIVE_MAGIC_CONTINUE)))
+        return TRUE;
     auto Data        = (LPPRECEIVE_MAGIC_CONTINUE)ReceiveBuffer;
     int  Key         = ((int)(Data->KeyH) << 8) + Data->KeyL;
     WORD MagicNumber = ((WORD)(Data->MagicH) << 8) + Data->MagicL;
@@ -5560,8 +5670,7 @@ BOOL ReceiveMagicContinue(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
     CHARACTER* sc = &CharactersClient[Index];
     OBJECT*    so = &sc->Object;
 
-    if (sc == Hero)
-        ControllerCue(Cue::SkillArea);
+    ConfirmLocalSkill(Key, MagicNumber, -1, Cue::SkillArea);
     sc->Skill = MagicNumber;
 
     if (MagicNumber == AT_SKILL_PLASMA_STORM_FENRIR)
@@ -5997,8 +6106,9 @@ void ReceiveChainMagic(std::span<const BYTE> ReceiveBuffer)
 
     pSourceChar->Skill = ((WORD)(pPacketData->MagicH) << 8) + pPacketData->MagicL;
 
-    if (pSourceChar == Hero)
-        ControllerCue(Cue::SkillArea);
+    if (sizeof(PRECEIVE_CHAIN_MAGIC) + static_cast<std::size_t>(pPacketData->byCount) *
+            sizeof(PRECEIVE_CHAIN_MAGIC_OBJECT) <= ReceiveBuffer.size())
+        ConfirmLocalSkill(pPacketData->wUserIndex, pSourceChar->Skill, -1, Cue::SkillArea);
     pTempObject = pSourceObject;
 
     int iOffset = sizeof(PRECEIVE_CHAIN_MAGIC);
@@ -6048,8 +6158,9 @@ void ReceiveMagicPosition(const BYTE* ReceiveBuffer, int Size)
 
     CHARACTER* c = &CharactersClient[Index];
     OBJECT*    o = &c->Object;
-    if (c == Hero)
-        ControllerCue(Cue::SkillArea);
+    if (sizeof(PRECEIVE_MAGIC_POSITIONS) + static_cast<std::size_t>(Data->Count) *
+            sizeof(PRECEIVE_MAGIC_POSITION) <= static_cast<std::size_t>(Size))
+        ConfirmLocalSkill(SourceKey, MagicNumber, -1, Cue::SkillArea);
     CreateMagicShiny(c);
     PlayBuffer(SOUND_MAGIC);
     SetAction(o, PLAYER_SKILL_HELL);
@@ -6089,8 +6200,10 @@ void ReceiveMagicPosition(const BYTE* ReceiveBuffer, int Size)
     }
 }
 
-void ReceiveSkillCount(const BYTE* ReceiveBuffer)
+void ReceiveSkillCount(const BYTE* ReceiveBuffer, int Size)
 {
+    if (Size < static_cast<int>(sizeof(PRECEIVE_EX_SKILL_COUNT)))
+        return;
     auto Data        = (LPPRECEIVE_EX_SKILL_COUNT)ReceiveBuffer;
     int  TargetKey   = ((int)(Data->KeyH) << 8) + Data->KeyL;
     int  targetIndex = FindCharacterIndex(TargetKey);
@@ -6100,6 +6213,14 @@ void ReceiveSkillCount(const BYTE* ReceiveBuffer)
     CHARACTER* tc = &CharactersClient[targetIndex];
     OBJECT*    to = &tc->Object;
 
+    if (TargetKey == HeroKey)
+    {
+        if (auto* state = HeroCombatFeedback())
+        {
+            const auto now = SDL_GetTicks();
+            PlayCombatPhrase(state->NovaStage(Data->m_byType, Data->m_byCount, now), now);
+        }
+    }
     switch (Data->m_byType)
     {
         case AT_SKILL_NOVA_BEGIN:
@@ -6416,6 +6537,8 @@ void ReceiveDie(const BYTE* ReceiveBuffer, int Size)
     if (c == Hero)
     {
         MUHelper::g_MuHelper.TriggerStop();
+        if (auto* state = HeroCombatFeedback())
+            state->Reset();
         PublishHaptic(Cue::Died);
     }
     else if (Hero != nullptr)
@@ -11720,8 +11843,10 @@ void ReceivePetCommand(const BYTE* ReceiveBuffer)
     giPetManager::SetPetCommand(Hero, Key, Data->m_byCommand);
 }
 
-void ReceivePetAttack(const BYTE* ReceiveBuffer)
+void ReceivePetAttack(const BYTE* ReceiveBuffer, int Size)
 {
+    if (Size < static_cast<int>(sizeof(PRECEIVE_PET_ATTACK)))
+        return;
     auto Data  = (LPPRECEIVE_PET_ATTACK)ReceiveBuffer;
     WORD Key   = ((WORD)(Data->m_byKeyH) << 8) + Data->m_byKeyL;
     int  index = FindCharacterIndex(Key);
@@ -11733,6 +11858,14 @@ void ReceivePetAttack(const BYTE* ReceiveBuffer)
 
     Key = ((WORD)(Data->m_byTKeyH) << 8) + Data->m_byTKeyL;
 
+    if (sc == Hero && Data->m_byPetType == PET_TYPE_DARK_SPIRIT && Data->m_bySkillType <= 1)
+    {
+        if (auto* state = HeroCombatFeedback())
+        {
+            const auto now = SDL_GetTicks();
+            PlayCombatPhrase(state->PetAttack(Key, Data->m_bySkillType == 1, now), now);
+        }
+    }
     giPetManager::SetAttack(sc, Key, Data->m_bySkillType);
 }
 
@@ -13179,8 +13312,13 @@ void ReceiveCursedTempleInfo(const BYTE* ReceiveBuffer)
     g_CursedTemple->ReceiveCursedTempleInfo(ReceiveBuffer);
 }
 
-void ReceiveCursedTempMagicResult(const BYTE* ReceiveBuffer)
+void ReceiveCursedTempMagicResult(const BYTE* ReceiveBuffer, int Size)
 {
+    if (Size < static_cast<int>(sizeof(PMSG_CURSED_TEMPLE_USE_MAGIC_RESULT)))
+        return;
+    auto Data = (LPPMSG_CURSED_TEMPLE_USE_MAGIC_RESULT)ReceiveBuffer;
+    const unsigned skill = (static_cast<unsigned>(Data->MagicH) << 8) | Data->MagicL;
+    ConfirmLocalSkill(Data->wSourceObjIndex, skill, Data->wTargetObjIndex, Cue::SkillCast, Data->MagicResult != 0);
     g_pCursedTempleWindow->ReceiveCursedTempRegisterSkill(ReceiveBuffer);
 }
 
@@ -14198,6 +14336,8 @@ bool ReceivePeriodItemList(const BYTE* pReceiveBuffer)
 
 BOOL ReceiveStraightAttack(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
 {
+    if (Size < static_cast<int>(sizeof(PRECEIVE_STRAIGHTATTACK)))
+        return TRUE;
     auto Data      = (LPPRECEIVE_STRAIGHTATTACK)ReceiveBuffer;
     int  SourceKey = ((int)(Data->SourceKeyH) << 8) + Data->SourceKeyL;
     int  TargetKey = ((int)(Data->TargetKeyH) << 8) + Data->TargetKeyL;
@@ -14217,6 +14357,7 @@ BOOL ReceiveStraightAttack(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
     if (!hasValidTarget && AttackNumber != AT_SKILL_DARKSIDE && AttackNumber != AT_SKILL_DARKSIDE_STR)
         return (TRUE);
 
+    ConfirmLocalSkill(SourceKey, AttackNumber, hasValidTarget ? TargetKey : -1, Cue::SkillCast);
     AttackPlayer  = Index;
     CHARACTER* sc = &CharactersClient[Index];
     CHARACTER* tc = hasValidTarget ? &CharactersClient[TargetIndex] : nullptr;
@@ -14663,7 +14804,7 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
             ReceiveChangePlayer(received_span);
             break;
         case PACKET_ATTACK:  //attack character
-            ReceiveAttackDamageExtended(ReceiveBuffer);
+            ReceiveAttackDamageExtended(ReceiveBuffer, Size);
             break;
         case 0x18:  //action character
             ReceiveAction(ReceiveBuffer, Size);
@@ -15116,7 +15257,7 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
             ReceivePetCommand(ReceiveBuffer);
             break;
         case 0xA8:
-            ReceivePetAttack(ReceiveBuffer);
+            ReceivePetAttack(ReceiveBuffer, Size);
             break;
         case 0xA9:
             ReceivePetInfo(ReceiveBuffer);
@@ -15481,7 +15622,7 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         break;
 
         case 0xBA:
-            ReceiveSkillCount(ReceiveBuffer);
+            ReceiveSkillCount(ReceiveBuffer, Size);
             break;
         case 0xBD: {
             int subcode;
@@ -15644,7 +15785,7 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
                     ReceiveCursedTempleInfo(ReceiveBuffer);
                     break;
                 case 0x02:
-                    ReceiveCursedTempMagicResult(ReceiveBuffer);
+                    ReceiveCursedTempMagicResult(ReceiveBuffer, Size);
                     break;
                 case 0x03:
                     ReceiveCursedTempleEnterInfo(ReceiveBuffer);
