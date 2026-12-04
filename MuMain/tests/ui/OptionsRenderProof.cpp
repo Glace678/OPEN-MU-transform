@@ -6,6 +6,7 @@
 #include "UI/NewUI/Options/OptionsLayout.h"
 #include "UI/Legacy/UIControls.h"
 #include "Core/Input/FocusNavigator.h"
+#include "Data/GameConfig/GameConfig.h"
 #include "Render/Sprites/GlobalBitmap.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Render/RHI/RHI.h"
@@ -14,6 +15,8 @@
 #include "I18N/All.h"
 
 #include <cstdio>
+#include <cstdlib>
+#include <iterator>
 #include <filesystem>
 #include <fstream>
 #include <vector>
@@ -36,6 +39,58 @@ void click(SEASON3B::CNewUIOptionWindow& option, Rect r)
 {
     input(option, r, SEASON3B::CNewKeyInput::KEY_PRESS);
     input(option, r, SEASON3B::CNewKeyInput::KEY_RELEASE);
+}
+// The reported failure left a panel outline but missing labels or leaked the world for one frame.
+// Compare the static, ink-bearing part of the panel on *every* present, not just before and after.
+bool stressDrag(SEASON3B::CNewUIOptionWindow& options, int sliderRow)
+{
+    const char* ini = std::getenv("MU_CONFIG_FILE");
+    if (!ini)
+        return false;
+    const auto fileContents = [ini] {
+        std::ifstream file(ini, std::ios::binary);
+        return std::string{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    };
+    const auto                 diskBefore = fileContents();
+    const auto                 stamp      = std::filesystem::last_write_time(ini);
+    const auto                 slider     = track(row(sliderRow));
+    const int                  x = (PanelX + Margin + 3) * g_fScreenRate_x, top = (PanelY + 68) * g_fScreenRate_y;
+    const int                  w = 202 * g_fScreenRate_x, h = 279 * g_fScreenRate_y;
+    std::vector<unsigned char> reference, pixels(static_cast<size_t>(w) * h * 3);
+    int                        transitions = 0, previous = -1;
+    for (int n = 0; n < 96; ++n)
+    {
+        const int dx = (slider.w - 1) * n / 95;
+        input(options, {slider.x + dx, slider.y, 1, slider.h},
+              n == 0 ? SEASON3B::CNewKeyInput::KEY_PRESS : SEASON3B::CNewKeyInput::KEY_REPEAT);
+        const auto& cfg   = GameConfig::GetInstance();
+        const int   value = sliderRow == 6 ? cfg.GetHapticSettings().intensityPercent
+                                           : static_cast<int>(cfg.GetGamepadSettings().pointerSpeed);
+        transitions += value != previous;
+        previous = value;
+        if (std::filesystem::last_write_time(ini) != stamp || fileContents() != diskBefore)
+            return false;
+        RHI::BeginFrame();
+        glClearColor(.12f, .23f, .35f, 1.f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        BeginBitmap();
+        options.Render();
+        EndBitmap();
+        IR::Flush();
+        if (!RHI::ReadColorFramebuffer(x, static_cast<int>(WindowHeight) - top - h, w, h, pixels.data()))
+            return false;
+        if (n == 0)
+        {
+            reference = pixels;
+            if (std::count_if(pixels.begin(), pixels.end(), [](unsigned char v) { return v > 180; }) < 100)
+                return false;
+        }
+        else if (pixels != reference)
+            return false;
+        PlatformSwapBuffers(true);
+    }
+    input(options, {slider.x + slider.w - 1, slider.y, 1, slider.h}, SEASON3B::CNewKeyInput::KEY_RELEASE);
+    return transitions >= 60 && fileContents() != diskBefore;
 }
 template <class Draw> bool snapshot(const char* label, Draw draw)
 {
@@ -83,6 +138,8 @@ int RunOptionsRenderProof()
     if (!snapshot("drag", [&] { options.Render(); }))
         return 25;
     input(options, track(row(6)), SEASON3B::CNewKeyInput::KEY_RELEASE);
+    if (std::getenv("MU_OPTIONS_DRAG_STRESS") && (!stressDrag(options, 3) || !stressDrag(options, 6)))
+        return 30;
     click(options, tab(3));
     if (!snapshot("bindings", [&] { options.Render(); }))
         return 26;
@@ -90,9 +147,16 @@ int RunOptionsRenderProof()
     if (!snapshot("picker", [&] { options.Render(); }))
         return 27;
     SEASON3B::CNewUIHelpWindow help;
+    help.Show(true);
     help.OpenningProcess();
     if (!snapshot("help", [&] { help.Render(); }))
         return 28;
+    help.NextPage();
+    if (!snapshot("help-2", [&] { help.Render(); }))
+        return 31;
+    help.NextPage();
+    if (!snapshot("help-3", [&] { help.Render(); }))
+        return 32;
     help.StartTutorial();
     if (!snapshot("tutorial", [&] { help.Render(); }))
         return 29;

@@ -85,12 +85,33 @@ void SEASON3B::CNewUIHelpWindow::SetPos(int x, int y)
 
 bool SEASON3B::CNewUIHelpWindow::UpdateMouseEvent()
 {
-    return true;
+    using namespace UI::Help;
+    const int         width  = m_iIndex < TutorialWelcomePage ? Width : TutorialWidth;
+    const int         height = m_iIndex < TutorialWelcomePage ? referenceHeight(entriesOnCard(m_iIndex, m_card))
+                                                              : 42 + static_cast<int>(m_tutorialLines.size()) * RowPitch;
+    UI::Options::Rect frame{(640 - width) / 2, Top, width, height};
+    if (!IsVisible() || !frame.contains(MouseX, MouseY))
+        return true;
+    if (MouseWheel)
+    {
+        const int wheel = MouseWheel;
+        MouseWheel      = 0;
+        wheel > 0 ? PreviousPage() : NextPage();
+        return false;
+    }
+    if (IsPress(VK_LBUTTON))
+    {
+        if (arrow(false, width).contains(MouseX, MouseY))
+            PreviousPage();
+        else if (arrow(true, width).contains(MouseX, MouseY))
+            NextPage();
+    }
+    return false;
 }
 
 bool SEASON3B::CNewUIHelpWindow::UpdateKeyEvent()
 {
-    if (!g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_HELP))
+    if (!IsVisible())
         return true;
 
     if (HandleGamepadInput())
@@ -150,6 +171,7 @@ void SEASON3B::CNewUIHelpWindow::OpenningProcess()
 {
     // Manual Help always opens at the reference index and never marks onboarding.
     m_isOnboarding = false;
+    m_card         = 0;
     m_iIndex       = 0;
 }
 
@@ -158,6 +180,7 @@ void SEASON3B::CNewUIHelpWindow::ClosingProcess() {}
 void SEASON3B::CNewUIHelpWindow::StartTutorial()
 {
     m_isOnboarding = true;
+    m_card         = 0;
     m_iIndex       = TutorialWelcomePage;
 }
 
@@ -168,7 +191,7 @@ void SEASON3B::CNewUIHelpWindow::AutoUpdateIndex()
 
 void SEASON3B::CNewUIHelpWindow::NextPage()
 {
-    if (!g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_HELP))
+    if (!IsVisible())
         return;
 
     if (m_iIndex >= LastHelpPage)
@@ -177,20 +200,31 @@ void SEASON3B::CNewUIHelpWindow::NextPage()
         return;
     }
 
-    ++m_iIndex;
+    if (m_iIndex < TutorialWelcomePage && m_card + 1 < UI::Help::cardCount(m_iIndex))
+        ++m_card;
+    else
+    {
+        ++m_iIndex;
+        m_card = 0;
+    }
     PlayBuffer(SOUND_CLICK01);
     PublishHelpHaptic(Core::Haptics::HapticEvent::FocusMoved);
 }
 
 void SEASON3B::CNewUIHelpWindow::PreviousPage()
 {
-    if (!g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_HELP))
+    if (!IsVisible())
         return;
 
-    if (m_iIndex <= FirstHelpPage)
-        return;
-
-    --m_iIndex;
+    if (m_card > 0)
+        --m_card;
+    else
+    {
+        if (m_iIndex <= FirstHelpPage)
+            return;
+        --m_iIndex;
+        m_card = m_iIndex < TutorialWelcomePage ? UI::Help::cardCount(m_iIndex) - 1 : 0;
+    }
     PlayBuffer(SOUND_CLICK01);
     PublishHelpHaptic(Core::Haptics::HapticEvent::FocusMoved);
 }
@@ -244,15 +278,18 @@ namespace
 using UI::Options::Rect;
 namespace Skin = UI::Options::Skin;
 using namespace UI::Help;
-constexpr int HelpWidth = Width, HelpTop = Top;
-void          HelpFrame(int height, const wchar_t* title, int page)
+constexpr int HelpTop = Top;
+void          HelpFrame(int width, int height, const wchar_t* title, int card, int pages)
 {
-    Skin::frame({Left, HelpTop, HelpWidth, height});
-    Skin::text({Left + 12, HelpTop + 5, HelpWidth - 62, 22}, title, Skin::Gold, false, true);
+    const int left = (640 - width) / 2;
+    Skin::frame({left, Top, width, height});
+    Skin::text({left + 10, Top + 5, width - 104, 22}, title, Skin::Gold, false, true);
     wchar_t num[24]{};
-    std::swprintf(num, std::size(num), L"%d / %d", page + 1, LastHelpPage + 1);
-    Skin::text({Left + HelpWidth - 50, HelpTop + 5, 38, 22}, num, Skin::Muted, true);
-    Skin::fill({Left + 10, HelpTop + 29, HelpWidth - 20, 1}, Skin::Edge);
+    std::swprintf(num, std::size(num), L"%d / %d", card + 1, pages);
+    Skin::text({left + width - 66, Top + 5, 39, 20}, num, Skin::Muted, true);
+    Skin::button(arrow(false, width), L"‹");
+    Skin::button(arrow(true, width), L"›");
+    Skin::fill({left + 10, Top + 29, width - 20, 1}, Skin::Edge);
 }
 const wchar_t* HotkeyLine(int index)
 {
@@ -281,29 +318,30 @@ const wchar_t* FunctionPart(const wchar_t* line)
 }
 void SEASON3B::CNewUIHelpWindow::RenderReferencePage()
 {
-    const wchar_t*       titles[] = {I18N::Game::KeyFunction, I18N::Game::ChattingInstructions, I18N::Game::AMPM,
-                                     I18N::Game::ChaosCastleDevilSSquare};
-    constexpr std::array counts{25, 16, 24, 18};
+    const wchar_t* titles[] = {I18N::Game::KeyFunction, I18N::Game::ChattingInstructions, I18N::Game::AMPM,
+                               I18N::Game::ChaosCastleDevilSSquare};
+
     constexpr std::array first{121, 141, 2422, 2447};
-    const int            count = counts[m_iIndex], rows = (count + 1) / 2;
-    HelpFrame(referenceHeight(count), titles[m_iIndex], m_iIndex);
+    const int            count = entriesOnCard(m_iIndex, m_card), rows = (count + 1) / 2;
+    HelpFrame(Width, referenceHeight(count), titles[m_iIndex], m_card, cardCount(m_iIndex));
     constexpr const wchar_t* keys[] = {
         L"F1",    L"F2",       L"F3",  L"F4",    L"F8",       L"F9",         L"F10",         L"F11", L"Home",
         L"J",     L"Enter",    L"C",   L"I / V", L"P",        L"G",          L"Q",           L"W",   L"E",
         L"Shift", L"Ctrl+Num", L"Num", L"Alt",   L"Alt+Item", L"Ctrl+Click", L"Print Screen"};
     for (int i = 0; i < count; ++i)
     {
-        Rect r = entry(i, count);
+        const int item = m_card * EntriesPerCard + i;
+        Rect      r    = entry(i, count);
         if (i % rows % 2 == 0)
             Skin::fill(r, Skin::Row);
         if (m_iIndex == 0)
         {
-            Skin::text({r.x + 2, r.y, 43, r.h}, keys[i], Skin::Gold);
-            Skin::text({r.x + 48, r.y, r.w - 50, r.h}, FunctionPart(HotkeyLine(i)));
+            Skin::text({r.x + 2, r.y, 35, r.h}, keys[item], Skin::Gold);
+            Skin::text({r.x + 40, r.y, r.w - 42, r.h}, FunctionPart(HotkeyLine(item)));
         }
         else
         {
-            Skin::text(r.inset(1), I18N::Game::Lookup(first[m_iIndex] + i));
+            Skin::text(r.inset(1), I18N::Game::Lookup(first[m_iIndex] + item));
         }
     }
 }
@@ -335,7 +373,9 @@ void SEASON3B::CNewUIHelpWindow::RenderTutorialPage()
             break;
     }
     g_pRenderText->SetFont(g_hFont);
-    const int widthPixels = static_cast<int>((HelpWidth - 28) * g_fScreenRate_x);
+    constexpr int HelpWidth    = TutorialWidth;
+    constexpr int tutorialLeft = (640 - HelpWidth) / 2;
+    const int     widthPixels  = static_cast<int>((HelpWidth - 28) * g_fScreenRate_x);
     if (m_cachedBody != body || m_cachedFont != g_hFont || m_cachedWidth != widthPixels)
     {
         std::wstring content = body;
@@ -355,11 +395,12 @@ void SEASON3B::CNewUIHelpWindow::RenderTutorialPage()
         m_cachedFont    = g_hFont;
         m_cachedWidth   = widthPixels;
     }
-    HelpFrame(42 + static_cast<int>(m_tutorialLines.size()) * RowPitch, I18N::Game::TutorialTitle, m_iIndex);
+    HelpFrame(HelpWidth, 42 + static_cast<int>(m_tutorialLines.size()) * RowPitch, I18N::Game::TutorialTitle, m_iIndex,
+              LastHelpPage + 1);
     int y = HelpTop + 34;
     for (const auto& line : m_tutorialLines)
     {
-        Skin::text({Left + 14, y, HelpWidth - 28, RowPitch - 1}, line.c_str());
+        Skin::text({tutorialLeft + 14, y, HelpWidth - 28, RowPitch - 1}, line.c_str());
         y += RowPitch;
     }
 }

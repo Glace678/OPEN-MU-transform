@@ -33,8 +33,12 @@ The bundled face stays the same in all languages. **UI font size** selects compa
 standard (default), or large: 8, 9 or 10.5 reference pixels. At 1440p, the
 standard regular/bold / title / fixed atlas heights are 27 / 54 / 30 px; previously
 they were 35 / 70 / 41 px. Long labels fit their own boxes instead of overpainting
-adjacent controls. The compact two-column F1 card uses a 322 × 247 reference-pixel
-frame for 25 shortcuts; the physical key and localized action are separate columns.
+adjacent controls. The default two-column F1 card is 264 × 119 reference pixels. Its three groups
+cover all 25 shortcuts without covering the chat log. The arrows, wheel,
+PageUp/PageDown and shoulder buttons change cards. Keys and actions are separate.
+At 1440p in simplified Chinese the first card occupies about 52% of the classic
+single column's area (computed from the original row layout and the bundled
+glyph advances, not estimated from an unavailable field screenshot).
 
 FPS presets are built from all SDL display modes of the monitor containing the window,
 including dual-mode panels; the current refresh and hardware maximum need not be identical.
@@ -68,7 +72,10 @@ SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy EGL_PLATFORM=surfaceless LIBGL_A
 
 This launches the actual client for all 15 bundled locales at six resolutions
 from 800 × 600 to 3840 × 2160, operates settings with pointer input and checks
-each rendered frame and the client's JPEG. It uses a plain clear color in place
+each of ten rendered states against the client's JPEG, including every F1 shortcut
+card. At zh-CN 1440p it also holds the pointer-speed and vibration sliders for
+96 frames each, checking that stable label pixels and the configuration file
+stay unchanged throughout a drag while the live value changes. It uses a plain clear color in place
 of licensed scene models/textures. It is not a hardware-controller, window-manager
 multi-monitor or full live-game test.
 

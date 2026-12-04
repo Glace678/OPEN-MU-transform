@@ -43,9 +43,9 @@ public:
     void PreviousPage();
 
 private:
-    bool HandleGamepadInput();
-    void Close();
-    void RenderTutorialPage();
+    bool                      HandleGamepadInput();
+    void                      Close();
+    void                      RenderTutorialPage();
     void                      RenderReferencePage();
     const wchar_t*            m_cachedBody  = nullptr;
     HFONT                     m_cachedFont  = nullptr;
@@ -56,6 +56,7 @@ private:
     POINT          m_Pos;
 
     int  m_iIndex;
+    int  m_card = 0;
     bool m_isOnboarding;
 };
 }

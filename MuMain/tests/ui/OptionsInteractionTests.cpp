@@ -58,14 +58,21 @@ TEST_CASE("each localized label, value, hitbox and binding lives inside a distin
                 CHECK(u.y + u.h < v.y);
                 CHECK(u.h * y >= ink);
             }
-            for (int count : {25, 16, 24, 18})
-            {
-                const auto first = UI::Help::entry(0, count), next = UI::Help::entry(1, count);
-                CHECK(std::lround((next.y - first.y) * y) >= std::ceil(ink * 1.45));
-                CHECK(first.y + first.h < next.y);
-                CHECK(first.x + first.w < UI::Help::entry((count + 1) / 2, count).x);
-                CHECK(UI::Help::Top + UI::Help::referenceHeight(count) < 430);
-            }
+            for (int section = 0; section < static_cast<int>(UI::Help::ReferenceCounts.size()); ++section)
+                for (int card = 0; card < UI::Help::cardCount(section); ++card)
+                {
+                    const int count = UI::Help::entriesOnCard(section, card);
+                    CHECK(count > 0);
+                    CHECK(count <= 10);
+                    if (card + 1 == UI::Help::cardCount(section))
+                        CHECK(card * UI::Help::EntriesPerCard + count == UI::Help::ReferenceCounts[section]);
+                    CHECK(UI::Help::Width * UI::Help::referenceHeight(count) <= 264 * 119);
+                    const auto first = UI::Help::entry(0, count), next = UI::Help::entry(1, count);
+                    CHECK(std::lround((next.y - first.y) * y) >= std::ceil(ink * 1.45));
+                    CHECK(first.y + first.h < next.y);
+                    CHECK(first.x + first.w < UI::Help::entry((count + 1) / 2, count).x);
+                    CHECK(UI::Help::Top + UI::Help::referenceHeight(count) < 430);
+                }
             CHECK(binding(VisibleBindings - 1).y + binding(VisibleBindings - 1).h < Footer.y);
             CHECK(controlButton(Control::LongTest).y + controlButton(Control::LongTest).h < Footer.y);
         }

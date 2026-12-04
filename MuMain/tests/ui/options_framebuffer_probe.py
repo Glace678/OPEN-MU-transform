@@ -16,7 +16,7 @@ from PIL import Image, ImageChops, ImageStat
 
 SIZES = ((800, 600), (1024, 768), (1280, 720), (1920, 1080), (2560, 1440), (3840, 2160))
 LOCALES = "zh-CN zh-TW de en es fr id ja ko pl pt ru tl uk vi".split()
-PAGES = "display dropdown interface drag bindings picker help tutorial".split()
+PAGES = "display dropdown interface drag bindings picker help help-2 help-3 tutorial".split()
 
 
 def check(exe, w, h, locale, keep):
@@ -27,6 +27,9 @@ def check(exe, w, h, locale, keep):
                        "[Audio]\nMusicVolume=0\nSoundVolume=0\n", encoding="utf-8")
         (work / "Scratch.OZT").write_bytes(bytes(16) + struct.pack("<hhBB", 256, 64, 32, 0) + bytes(256 * 64 * 4))
         env = {**os.environ, "MU_OPTIONS_RENDER_PROOF": "1", "MU_CONFIG_FILE": str(cfg)}
+        stress = (locale, w, h) == ("zh-CN", 2560, 1440)
+        if stress:
+            env["MU_OPTIONS_DRAG_STRESS"] = "1"
         run = subprocess.run([str(exe)], env=env, cwd=work, capture_output=True, timeout=60)
         if run.returncode:
             raise RuntimeError(f"client {run.returncode}: {run.stderr.decode(errors='replace')[-2000:]}")
@@ -61,6 +64,8 @@ def check(exe, w, h, locale, keep):
                     keep.mkdir(parents=True, exist_ok=True)
                     source.save(keep / f"{locale}-{w}x{h}-{name}.png")
         print(f"{locale} {w}x{h}: {len(PAGES)} real UI states and JPEGs matched", flush=True)
+        if stress:
+            print("  192 consecutive pointer-speed/vibration drag frames: static labels pixel-identical, config unchanged until release", flush=True)
         return locale_ink
 
 
