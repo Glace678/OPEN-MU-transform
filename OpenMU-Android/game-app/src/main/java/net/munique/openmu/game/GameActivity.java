@@ -7,7 +7,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Display;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -16,7 +15,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
-import android.util.DisplayMetrics;
+import android.view.DisplayCutout;
 import android.util.Log;
 
 import org.libsdl.app.SDLActivity;
@@ -25,7 +24,11 @@ public final class GameActivity extends SDLActivity {
     private static final int MIN_UTILITY_BUTTON_DP = 44;
     private static final int DEFAULT_UTILITY_BUTTON_DP = 52;
     private static final int UTILITY_GAP_DP = 4;
-    private int viewportHorizontalMargin;
+    private LinearLayout utilityRail;
+    private final Rect viewportInsets = new Rect();
+    private int viewportSafePercent;
+    private int preferredButtonSize;
+    private boolean railOnLeft;
     private int viewportVerticalMargin;
     private int viewportRenderPercent;
     private int viewportKeyboardHeight;
@@ -58,8 +61,8 @@ public final class GameActivity extends SDLActivity {
             return;
         }
         configureMobileIdentity();
-        configureMobileViewport();
         addUtilityButtons();
+        configureMobileViewport();
     }
 
     private void configureMobileIdentity() {
@@ -79,34 +82,29 @@ public final class GameActivity extends SDLActivity {
     }
 
     private void configureMobileViewport() {
-        if (mSurface == null) {
+        if (mSurface == null || mLayout == null) {
             return;
         }
-        if (mLayout != null) {
-            mLayout.setBackgroundColor(Color.BLACK);
-        }
+        mLayout.setBackgroundColor(Color.BLACK);
         android.content.SharedPreferences preferences = MobilePreferences.get(this);
-        int safePercent = preferences.getInt(MobilePreferences.KEY_SAFE_MARGIN,
+        viewportSafePercent = preferences.getInt(MobilePreferences.KEY_SAFE_MARGIN,
             MobilePreferences.DEFAULT_SAFE_MARGIN);
-        DisplayMetrics metrics = new DisplayMetrics();
-        MobileViewportMetrics.populateRealMetrics(getWindowManager(), metrics);
-        viewportHorizontalMargin = Math.round(metrics.widthPixels * safePercent / 100.0f);
-        viewportVerticalMargin = Math.round(metrics.heightPixels * safePercent / 100.0f);
-        RelativeLayout.LayoutParams surfaceParams = new RelativeLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        boolean leftHanded = usesLeftHandedControls();
-        int utilityMargin = MobileViewportMetrics.utilitySideMargin(viewportHorizontalMargin,
-            utilityButtonSize(), dp(UTILITY_GAP_DP));
-        surfaceParams.setMargins(leftHanded ? utilityMargin : viewportHorizontalMargin, viewportVerticalMargin,
-            leftHanded ? viewportHorizontalMargin : utilityMargin, viewportVerticalMargin);
-        mSurface.setLayoutParams(surfaceParams);
-
+        preferredButtonSize = utilityButtonSize();
+        railOnLeft = usesLeftHandedControls();
+        mLayout.addOnLayoutChangeListener((view, left, top, right, bottom,
+                oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop)
+                updateControlLayout();
+        });
+        updateControlLayout();
         viewportRenderPercent = preferences.getInt(MobilePreferences.KEY_RENDER_SCALE,
             MobilePreferences.DEFAULT_RENDER_SCALE);
         mSurface.addOnLayoutChangeListener((view, left, top, right, bottom,
                 oldLeft, oldTop, oldRight, oldBottom) -> updateRenderBuffer());
         mSurface.post(this::updateRenderBuffer);
         mLayout.setOnApplyWindowInsetsListener((view, insets) -> {
+            updateSafeInsets(insets);
+            updateControlLayout();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 int keyboard = insets.isVisible(WindowInsets.Type.ime())
                     ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
@@ -130,6 +128,60 @@ public final class GameActivity extends SDLActivity {
             updateKeyboardViewport(viewportKeyboardHeight);
         });
         mLayout.requestApplyInsets();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void updateSafeInsets(WindowInsets insets) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            android.graphics.Insets safe = insets.getInsets(
+                WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            viewportInsets.set(safe.left, safe.top, safe.right, safe.bottom);
+        } else {
+            // An older Android combines the IME and system bottom inset. The
+            // keyboard is handled by translation, never by shrinking the surface.
+            viewportInsets.set(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                insets.getSystemWindowInsetRight(), Math.min(insets.getSystemWindowInsetBottom(),
+                    insets.getStableInsetBottom()));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                DisplayCutout cutout = insets.getDisplayCutout();
+                if (cutout != null) {
+                    viewportInsets.left = Math.max(viewportInsets.left, cutout.getSafeInsetLeft());
+                    viewportInsets.top = Math.max(viewportInsets.top, cutout.getSafeInsetTop());
+                    viewportInsets.right = Math.max(viewportInsets.right, cutout.getSafeInsetRight());
+                    viewportInsets.bottom = Math.max(viewportInsets.bottom, cutout.getSafeInsetBottom());
+                }
+            }
+        }
+    }
+
+    private void updateControlLayout() {
+        int w = mLayout.getWidth(), h = mLayout.getHeight();
+        if (w <= 0 || h <= 0 || utilityRail == null) return;
+        MobileControlLayout g = MobileControlLayout.fit(w, h, viewportSafePercent, viewportInsets.left,
+            viewportInsets.top, viewportInsets.right, viewportInsets.bottom, railOnLeft, preferredButtonSize,
+            dp(UTILITY_GAP_DP), dp(8), dp(6));
+        viewportVerticalMargin = g.top;
+        RelativeLayout.LayoutParams surface = (RelativeLayout.LayoutParams) mSurface.getLayoutParams();
+        if (surface.width != ViewGroup.LayoutParams.MATCH_PARENT || surface.height != ViewGroup.LayoutParams.MATCH_PARENT
+                || surface.leftMargin != g.left || surface.rightMargin != g.right
+                || surface.topMargin != g.top || surface.bottomMargin != g.bottom) {
+            surface.width = surface.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            surface.setMargins(g.left, g.top, g.right, g.bottom);
+            mSurface.setLayoutParams(surface);
+        }
+        RelativeLayout.LayoutParams rail = (RelativeLayout.LayoutParams) utilityRail.getLayoutParams();
+        if (rail.leftMargin != g.railX || rail.topMargin != g.railY || rail.width != g.button) {
+            rail.leftMargin = g.railX;
+            rail.topMargin = g.railY;
+            rail.width = g.button;
+            rail.height = g.button * 2;
+            for (int i = 0; i < utilityRail.getChildCount(); ++i) {
+                ImageButton button = (ImageButton) utilityRail.getChildAt(i);
+                sizeUtilityButton(button, g.button);
+            }
+            utilityRail.setLayoutParams(rail);
+        }
+        utilityRail.setVisibility(g.button > 0 ? View.VISIBLE : View.GONE);
     }
 
     private void updateKeyboardViewport(int keyboardHeight) {
@@ -213,8 +265,7 @@ public final class GameActivity extends SDLActivity {
         Display.Mode current = display.getMode();
         Display.Mode best = null;
         for (Display.Mode mode : display.getSupportedModes()) {
-            if (mode.getPhysicalWidth() != current.getPhysicalWidth()
-                || mode.getPhysicalHeight() != current.getPhysicalHeight()) {
+            if (!DisplayRefresh.sameResolution(mode, current)) {
                 continue;
             }
             if (best == null) {
@@ -241,40 +292,25 @@ public final class GameActivity extends SDLActivity {
         if (mLayout == null) {
             return;
         }
-        LinearLayout utilities = new LinearLayout(this);
-        utilities.setOrientation(LinearLayout.VERTICAL);
-        boolean leftHanded = usesLeftHandedControls();
-        utilities.setGravity(leftHanded ? Gravity.START : Gravity.END);
-        utilities.addView(iconButton(android.R.drawable.ic_menu_help,
+        utilityRail = new LinearLayout(this);
+        utilityRail.setOrientation(LinearLayout.VERTICAL);
+        utilityRail.addView(iconButton(android.R.drawable.ic_menu_help,
             getString(R.string.gesture_help), v -> GestureTutorial.show(this, false, null)));
-        utilities.addView(iconButton(android.R.drawable.ic_menu_preferences,
+        utilityRail.addView(iconButton(android.R.drawable.ic_menu_preferences,
             getString(R.string.open_settings), v -> startActivity(new Intent(this, SettingsActivity.class))));
 
         RelativeLayout.LayoutParams params = new RelativeLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.addRule(RelativeLayout.ALIGN_PARENT_TOP);
-        params.addRule(leftHanded ? RelativeLayout.ALIGN_PARENT_START : RelativeLayout.ALIGN_PARENT_END);
-        int safePercent = MobilePreferences.get(this).getInt(MobilePreferences.KEY_SAFE_MARGIN,
-            MobilePreferences.DEFAULT_SAFE_MARGIN);
-        DisplayMetrics metrics = new DisplayMetrics();
-        MobileViewportMetrics.populateRealMetrics(getWindowManager(), metrics);
-        int horizontalMargin = Math.round(metrics.widthPixels * safePercent / 100.0f);
-        int verticalMargin = Math.round(metrics.heightPixels * safePercent / 100.0f);
-        params.topMargin = Math.max(dp(6), verticalMargin);
-        if (leftHanded) {
-            params.leftMargin = Math.max(dp(8), horizontalMargin);
-        } else {
-            params.rightMargin = Math.max(dp(8), horizontalMargin);
-        }
-        mLayout.addView(utilities, params);
+        // Handedness selects a physical side, independent of the UI locale's RTL direction.
+        params.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
+        mLayout.addView(utilityRail, params);
     }
 
     private ImageButton iconButton(int icon, String description, View.OnClickListener listener) {
         android.content.SharedPreferences preferences = MobilePreferences.get(this);
         int opacityPercent = preferences.getInt(MobilePreferences.KEY_TOUCH_OPACITY,
             MobilePreferences.DEFAULT_TOUCH_OPACITY);
-        int size = utilityButtonSize();
-        int inset = Math.max(dp(8), (size - dp(26)) / 2);
         ImageButton button = new ImageButton(this);
         button.setImageResource(icon);
         button.setColorFilter(Color.WHITE);
@@ -283,12 +319,17 @@ public final class GameActivity extends SDLActivity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             button.setTooltipText(description);
         }
-        button.setPadding(inset, inset, inset, inset);
         button.setOnClickListener(listener);
+        sizeUtilityButton(button, utilityButtonSize());
+        return button;
+    }
+
+    private void sizeUtilityButton(ImageButton button, int size) {
+        int inset = Math.min(size / 3, Math.max(dp(8), (size - dp(26)) / 2));
+        button.setPadding(inset, inset, inset, inset);
         button.setMinimumWidth(size);
         button.setMinimumHeight(size);
         button.setLayoutParams(new LinearLayout.LayoutParams(size, size));
-        return button;
     }
 
     private int dp(int value) {

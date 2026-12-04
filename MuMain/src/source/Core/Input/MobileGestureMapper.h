@@ -75,9 +75,11 @@ class MobileGestureMapper
 public:
     MobileGestureActions Handle(const TouchSample& sample);
     void                 SetLeftHanded(bool leftHanded) { m_leftHanded = leftHanded; }
+    void                 SetViewportSize(unsigned width, unsigned height);
     void                 SetWorldGesturesEnabled(bool enabled);
     void                 CaptureNextContact();
     bool                 HasActiveContacts() const { return ActiveCount() != 0; }
+    MobileGestureActions CancelAll();
     void                 Reset();
 
 private:
@@ -90,12 +92,13 @@ private:
     void                 StartMultiGesture();
     void                 StartThreeFingerGesture();
     MobileGestureActions HandleDown(const TouchSample& sample);
-    MobileGestureActions HandleMove(Finger& finger);
+    MobileGestureActions HandleMove(Finger& finger, std::uint64_t nowMs);
     MobileGestureActions HandleUp(Finger& finger, const TouchSample& sample);
     void                 AppendMultiGestureAction(MobileGestureActions& actions);
     void                 AppendThreeFingerAction(MobileGestureActions& actions);
     void                 ReleaseActiveButton(MobileGestureActions& actions, float x, float y);
     void                 CancelActiveButton(MobileGestureActions& actions, float x, float y);
+    float                Travel(float dx, float dy) const;
     bool                 IsActionRegion(float x) const;
 
     static constexpr std::size_t MaxFingers = 10;
@@ -110,13 +113,15 @@ private:
         float         x{};
         float         y{};
         std::uint64_t downAtMs{};
+        bool          leftTapSlop{};
+        bool          movedInBatch{};
     };
 
     enum class Mode
     {
         Idle,
         SingleLeft,
-        SingleRight,
+        PendingCast,
         Captured,
         Multi,
         Three,
@@ -130,12 +135,16 @@ private:
     float         m_anchorDistance{};
     float         m_threeStartX{};
     float         m_threeStartY{};
-    bool          m_threeActionSent{};
+    float         m_scaleX{1.f};
+    float         m_scaleY{1.f};
+    std::uint64_t m_multiMoveSince{};
+    bool          m_multiMovePending{};
     std::uint64_t m_lastRightTapAtMs{};
     float         m_lastRightTapX{};
     float         m_lastRightTapY{};
     bool          m_leftHanded{};
     bool          m_worldGesturesEnabled{true};
+    bool          m_sequenceAllowsWorld{};
     bool          m_captureNextContact{};
     bool          m_capturedSequence{};
 };

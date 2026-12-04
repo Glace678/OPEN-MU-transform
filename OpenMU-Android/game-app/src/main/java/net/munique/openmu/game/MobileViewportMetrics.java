@@ -21,9 +21,6 @@ final class MobileViewportMetrics {
         return Math.min(keyboard, Math.max(0, overlap));
     }
 
-    static int utilitySideMargin(int safeMargin, int buttonSize, int gap) {
-        return Math.max(0, safeMargin) + Math.max(0, buttonSize) + Math.max(0, gap);
-    }
     @SuppressWarnings("deprecation")
     static void populateRealMetrics(WindowManager windowManager, DisplayMetrics outMetrics) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
