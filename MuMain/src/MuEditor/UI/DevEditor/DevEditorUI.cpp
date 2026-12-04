@@ -13,6 +13,7 @@
 #include "Camera/CameraMove.h"
 #include "Engine/Object/ZzzCharacter.h"
 #include "Data/GameConfig/GameConfig.h"
+#include "Scenes/SceneCore.h"
 #include "UI/Console/MuEditorConsoleUI.h"
 
 // External C functions
@@ -121,7 +122,6 @@ void CDevEditorUI::Render(bool* p_open)
 
 void CDevEditorUI::RenderScenesTab()
 {
-    extern EGameScene SceneFlag;
     auto&             camMgr     = CameraManager_Instance();
     int               cameraMode = GetCurrentCameraMode();
 
@@ -672,7 +672,6 @@ float GetOrbitalCameraRadius()
 // an independent override state in the DevEditor UI.
 bool DevEditor_IsCameraOverrideEnabled(const char* cameraName)
 {
-    extern EGameScene SceneFlag;
     if (SceneFlag != MAIN_SCENE || !cameraName)
         return false;
     if (strcmp(cameraName, "Default") == 0)
@@ -684,7 +683,6 @@ bool DevEditor_IsCameraOverrideEnabled(const char* cameraName)
 
 void DevEditor_ApplyCameraOverride(const char* cameraName, CameraConfig* cfg)
 {
-    extern EGameScene SceneFlag;
     if (SceneFlag != MAIN_SCENE || !cfg || !cameraName)
         return;
     if (strcmp(cameraName, "Default") == 0)
@@ -695,7 +693,6 @@ void DevEditor_ApplyCameraOverride(const char* cameraName, CameraConfig* cfg)
 
 bool DevEditor_IsCameraFogOverrideEnabled(const char* cameraName)
 {
-    extern EGameScene SceneFlag;
     if (SceneFlag != MAIN_SCENE || !cameraName)
         return false;
     if (strcmp(cameraName, "Default") == 0)
@@ -756,7 +753,6 @@ void DevEditor_GetCameraFogRange(const char* cameraName, float viewFar, float* o
 // Return identity/zero when override disabled or not in MAIN_SCENE.
 void DevEditor_GetDefaultCameraOffset(float* outX, float* outY, float* outZ)
 {
-    extern EGameScene SceneFlag;
     const auto&       ov     = g_DevEditorUI.GetDefaultOverride();
     const bool        active = (SceneFlag == MAIN_SCENE) && ov.enabled;
     if (outX)
@@ -772,7 +768,6 @@ void DevEditor_GetDefaultCameraOffset(float* outX, float* outY, float* outZ)
 // in camera-local space (forward = view -Z, lateral = view X).
 bool DevEditor_GetOrbitalHullTrapezoid(float* outFarDist, float* outFarWidth, float* outNearDist, float* outNearWidth)
 {
-    extern EGameScene SceneFlag;
     const auto&       ov     = g_DevEditorUI.GetOrbitalOverride();
     const bool        active = (SceneFlag == MAIN_SCENE) && ov.enabled;
     if (!active)
@@ -790,7 +785,6 @@ bool DevEditor_GetOrbitalHullTrapezoid(float* outFarDist, float* outFarWidth, fl
 
 void DevEditor_GetDefaultTrapezoidMultipliers(float* outNearMul, float* outFarMul)
 {
-    extern EGameScene SceneFlag;
     const auto&       ov     = g_DevEditorUI.GetDefaultOverride();
     const bool        active = (SceneFlag == MAIN_SCENE) && ov.enabled;
     if (outNearMul)
