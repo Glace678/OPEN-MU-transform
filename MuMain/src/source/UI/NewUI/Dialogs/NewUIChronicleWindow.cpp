@@ -105,11 +105,12 @@ void Window::SetPosition(int right,int top)
 
 std::vector<Window::Widget> Window::Layout() const
 {
+    // Use universal escapes for UI glyphs: MSVC may use a legacy source code page.
     std::vector<Widget> out =
     {
         {World,C::WorldTab,12,34,74,23,tab_==Tab::World},{Journal,C::JournalTab,90,34,74,23,tab_==Tab::Journal},
         {Company,C::CompanionTab,168,34,74,23,tab_==Tab::Company},{Models,C::ModelsTab,246,34,74,23,tab_==Tab::Models},
-        {Back,C::BackLabel,12,7,62,20},{Close,L"×",296,7,24,20},
+        {Back,C::BackLabel,12,7,62,20},{Close,L"\u00D7",296,7,24,20},
     };
     auto add=[&](Action a,const wchar_t* label,int x,int y,int w=98,int h=23,bool active=false)
     { out.push_back({a,label,x,y,w,h,active}); };
@@ -118,7 +119,7 @@ std::vector<Window::Widget> Window::Layout() const
         case Tab::World:
             add(Family,C::Family,12,78,100,23,choices_.scope==0); add(Party,C::Party,116,78,100,23,choices_.scope==1);
             add(Realm,C::Realm,220,78,100,23,choices_.scope==2);
-            add(PreviousSlot,L"‹",12,107,29); add(NextSlot,L"›",79,107,29);
+            add(PreviousSlot,L"\u2039",12,107,29); add(NextSlot,L"\u203A",79,107,29);
             add(NewWorld,C::NewWorld,116,107,100); add(OpenWorld,C::OpenWorld,220,107,100);
             add(ThemeField,C::ThemeHint,12,152,212); add(Reshape,C::Reshape,230,152,90);
             add(GenreField,C::GenreHint,12,201,212); add(ApplyGenre,C::ApplyGenre,230,201,90);
@@ -129,7 +130,7 @@ std::vector<Window::Widget> Window::Layout() const
             add(Classic,C::Classic,12,407,308,25);
             break;
         case Tab::Journal:
-            add(Up,L"▲",262,139,27,20); add(Down,L"▼",293,139,27,20);
+            add(Up,L"\u25B2",262,139,27,20); add(Down,L"\u25BC",293,139,27,20);
             add(Witness,C::Witness,12,280,86,22,!choices_.companion);
             add(Companion,C::Companion,102,280,86,22,choices_.companion);
             add(Status,C::Status,210,280,110,22);
@@ -143,13 +144,13 @@ std::vector<Window::Widget> Window::Layout() const
             add(Escort,C::Escort,12,94,150,29); add(Hold,C::Hold,170,94,150,29);
             add(AudienceOn,C::AudienceOn,12,162,150,29); add(AudienceOff,C::AudienceOff,170,162,150,29);
             add(PerformParty,C::PerformParty,12,201,150,29); add(PerformNearby,C::PerformNearby,170,201,150,29);
-            add(Up,L"▲",262,252,27,20); add(Down,L"▼",293,252,27,20);
+            add(Up,L"\u25B2",262,252,27,20); add(Down,L"\u25BC",293,252,27,20);
             break;
         case Tab::Models:
             add(Online,modelsOptInPending_ ? C::ConfirmOnline : C::Online,12,78,150,29);
             add(Offline,C::Offline,170,78,150,29);
             add(RefreshRoutes,C::RefreshRoutes,12,118,150,26); add(ReloadRoutes,C::ReloadRoutes,170,118,150,26);
-            add(Up,L"▲",262,191,27,20); add(Down,L"▼",293,191,27,20);
+            add(Up,L"\u25B2",262,191,27,20); add(Down,L"\u25BC",293,191,27,20);
             break;
     }
 
