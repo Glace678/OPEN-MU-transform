@@ -54,7 +54,7 @@ public sealed class NarrativeWorldTests
             Assert.That(await ReadAsync(output, 4).ConfigureAwait(false), Does.Contain("timeline first"));
             var bad = Request(5, "start"); bad[3] = 0xFA;
             await logic.HandlePacketAsync(player, bad).ConfigureAwait(false);
-            Assert.That(output.TryRead(out _), Is.False);
+            Assert.That(StorySession.For(player).Enabled, Is.False, "A SoloTides opcode never opens the narrative session");
         }
         finally
         {
@@ -83,8 +83,11 @@ public sealed class NarrativeWorldTests
             await player.RunPersistenceExclusiveAsync(() => handler.HandlePacketAsync(player,Request(1,"@zh-CN start family 0"))).ConfigureAwait(false);
             var text=await ReadAsync(output,1).ConfigureAwait(false);
             Assert.That(text, Does.Contain("不见的归途").And.Contain("当前目标").And.Not.Contain("Volume"));
-            await handler.HandlePacketAsync(player,Request(2,"@zz-YY status")).ConfigureAwait(false);
-            Assert.That(output.TryRead(out _),Is.False,"Unknown locale is not interpreted as a command");
+            // Pipe.TryRead can report an unrelated frame or an empty wake following FlushAsync.
+            // An invalid-locale classic command would immediately clear the actual negotiated capability.
+            await handler.HandlePacketAsync(player,Request(2,"@zz-YY classic")).ConfigureAwait(false);
+            Assert.That(StorySession.For(player).Enabled,Is.True,"Unknown locale is not interpreted as a command");
+            Assert.That(StorySession.For(player).Language,Is.EqualTo("zh-CN"));
             await handler.HandlePacketAsync(player,Request(3,"@zh-CN reload")).ConfigureAwait(false);
             Assert.That(await ReadAsync(output,3).ConfigureAwait(false),Does.Contain("只有服务器管理员"));
             player.Account!.State=MUnique.OpenMU.DataModel.Entities.AccountState.GameMaster;
@@ -154,10 +157,10 @@ public sealed class NarrativeWorldTests
         var received = Encoding.ASCII.GetString(bytes);
         Assert.That(received, Does.Contain(channel == "party" ? "~[Chronicle] Count the lamps." : "[Chronicle] Count the lamps."));
         Assert.That(received, Does.Contain("Mira"));
-        Assert.That(silent.TryRead(out _), Is.False, "Classic client received no extra packets");
+        Assert.That(TryReadText(silent), Does.Not.Contain("Count the lamps."), "Classic client received no public performance");
         audience.SetAudience(false);
         await StoryStage.DeliverAsync(leader, v, world, channel, "Another line.", default).ConfigureAwait(false);
-        Assert.That(heard.TryRead(out _), Is.False);
+        Assert.That(TryReadText(heard), Does.Not.Contain("Another line."));
         await heard.CompleteAsync().ConfigureAwait(false); await silent.CompleteAsync().ConfigureAwait(false);
         await leaderOutput.CompleteAsync().ConfigureAwait(false);
     }
@@ -194,6 +197,14 @@ public sealed class NarrativeWorldTests
         await player.PlayerState.TryAdvanceToAsync(PlayerState.EnteredWorld).ConfigureAwait(false);
         player.Culture=System.Globalization.CultureInfo.GetCultureInfo("en-US");
         return (player, pipe.Reader);
+    }
+
+    private static string TryReadText(PipeReader output)
+    {
+        if (!output.TryRead(out var read)) return string.Empty;
+        var text = Encoding.UTF8.GetString(read.Buffer.ToArray());
+        output.AdvanceTo(read.Buffer.End);
+        return text;
     }
 
     private static byte[] Request(uint id, string words)

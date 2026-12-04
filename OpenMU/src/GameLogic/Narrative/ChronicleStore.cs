@@ -30,7 +30,11 @@ public sealed class ChronicleStore
             {
                 var cutoff = Environment.TickCount64 - 120_000;
                 foreach (var expired in Gates.Where(x => x.Value.Users == 0 && x.Value.LastUse < cutoff).Select(x => x.Key).ToArray()) Gates.Remove(expired);
-                if (Gates.Count >= 96 && Gates.Where(x => x.Value.Users == 0).MinBy(x => x.Value.LastUse).Key is { } oldest) Gates.Remove(oldest);
+                if (Gates.Count >= 96)
+                {
+                    var idle = Gates.Where(x => x.Value.Users == 0).OrderBy(x => x.Value.LastUse).FirstOrDefault();
+                    if (idle.Key != null) Gates.Remove(idle.Key);
+                }
                 Gates[path] = gate = new();
             }
             gate.Users++;
