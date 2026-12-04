@@ -81,6 +81,8 @@ class CNewUIChatCommandWindow : public CNewUIObj
         PAGE_COMMANDS,
         PAGE_PARAMETERS,
         PAGE_TEMPLATES,
+        PAGE_CHRONICLE,
+        PAGE_CHRONICLE_ACTIONS,
     };
 
 public:
@@ -102,6 +104,7 @@ public:
 
     void OpenningProcess();
     void ClosingProcess();
+    void OpenChronicle(bool actions);
 
 private:
     // The commands of the catalog, favourites first. Holds indices, because
@@ -140,7 +143,7 @@ private:
     int  GetVisibleDescriptionLineCount() const;
     int  GetParameterTop() const;
     int  GetActionTop() const;
-    bool HasLeftButton() const { return m_page != PAGE_COMMANDS; }
+    bool HasLeftButton() const { return true; }
     bool HasRightButton() const { return m_page != PAGE_TEMPLATES; }
 
     bool UpdateCommandPageMouseEvent();
@@ -150,6 +153,11 @@ private:
     void RenderBaseWindow();
     void RenderTitle();
     void RenderCommandPage();
+    void RenderChronicle();
+    bool ChronicleMouse();
+    void RefreshChronicle();
+    std::vector<std::wstring> m_chronicleLines;
+    std::uint64_t m_chronicleRevision{};
     void RenderParameterPage();
     void RenderParameter(size_t parameterIndex, int y);
     void RenderTemplatePage();

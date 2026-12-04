@@ -52,6 +52,7 @@
 #include "Network/Server/MerchantPricePackets.h"
 #include "Network/Server/TravelQuoteCache.h"
 #include "Network/Server/SoloBudgetSheet.h"
+#include "Network/Server/ChronicleReader.h"
 #include "Network/Server/SoloItemSheet.h"
 #include "Network/Server/ItemWireLayout.h"
 #include "Network/Server/PacketDispatchPolicy.h"
@@ -549,6 +550,7 @@ void DeleteSocket()
 {
     // Returning to the connect server must stop game-only heartbeat packets.
     g_bGameServerConnected = FALSE;
+    Network::Chronicle::Journal().Reset();
     if (Connection* conn = SocketClient)
     {
         SocketClient = nullptr;
@@ -918,6 +920,7 @@ void ReceiveChangePassword(const BYTE* ReceiveBuffer)
 
 void ReceiveCharacterListExtended(const std::span<const BYTE> Packet)
 {
+    Network::Chronicle::Journal().Reset();
     Network::SoloSheet::Skills().Reset();
     Network::SoloSheet::Items().Reset();
     Network::SoloSheet::HeroStats().Reset();
@@ -1133,6 +1136,7 @@ extern void StopMusic();
 
 void InitGame()
 {
+    Network::Chronicle::Journal().Reset();
     Network::MerchantPrices::Cache().Reset();
     Network::TravelQuotes::Cache().Reset();
     Network::SoloSheet::Skills().Reset();
@@ -2518,6 +2522,7 @@ BOOL ReceiveTeleport(const BYTE* ReceiveBuffer, BOOL bEncrypted)
     SEASON3B::CNewUIInventoryCtrl::BackupPickedItem();
 
     auto Data       = (LPPRECEIVE_TELEPORT_POSITION)ReceiveBuffer;
+    if (gMapManager.WorldActive != Data->Map) Network::Chronicle::Journal().Reset();
     Hero->PositionX = Data->PositionX;
     Hero->PositionY = Data->PositionY;
 
@@ -14897,6 +14902,9 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
             {
                 //return ( FALSE);
             }
+            break;
+        case Network::Chronicle::Code:
+            (void)Network::Chronicle::Journal().Receive(received_span);
             break;
         case Network::MerchantPrices::QuoteCache::PacketCode:
             if (received_span.size() > 4 && received_span[4] == 4)

@@ -19,6 +19,7 @@
 #include "Engine/AI/ZzzAI.h"
 #include "Engine/Object/ZzzInterface.h"
 #include "UI/Chat/ChatInput.h"
+#include "UI/NewUI/Dialogs/ChronicleActions.h"
 #include "GameLogic/Combat/ClassAttack.h"
 #include "GameLogic/Combat/SkillCast.h"
 #include "GameLogic/Combat/SkillExecution.h"
@@ -2059,6 +2060,7 @@ bool CheckMacroLimit(wchar_t* Text)
 
 bool CheckCommand(wchar_t* Text, bool bMacroText)
 {
+    if (UI::Chronicle::HandleChat(Text)) return true;
     if (g_ConsoleDebug->CheckCommand(Text) == true)
     {
         return true;

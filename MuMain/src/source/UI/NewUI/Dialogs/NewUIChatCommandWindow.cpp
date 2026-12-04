@@ -7,6 +7,10 @@
 #include "I18N/All.h"
 
 #include "UI/NewUI/Dialogs/NewUIChatCommandWindow.h"
+#include "UI/NewUI/Dialogs/ChronicleActions.h"
+#include "Network/Server/ChronicleReader.h"
+#include "Data/Translation/MultiLanguage.h"
+#include <array>
 
 #include "Audio/DSPlaySound.h"
 #include "Core/Text/TextLineWrap.h"
@@ -27,6 +31,11 @@ namespace
 {
 // A favourite is marked with a leading character instead of an icon, so
 // that it works with every font the client is started with.
+constexpr std::array ChronicleCommands = {
+    L"start family 0", L"start party 0", L"start realm 0", L"new family 1", L"status",
+    L"genre action", L"genre discovery", L"genre mystery", L"genre survival", L"inspect", L"listen", L"record",
+    L"talk", L"scene", L"companion escort", L"commission", L"accept", L"chapter", L"pledge", L"keep", L"break", L"ties", L"memories", L"models", L"online", L"offline", L"classic"
+};
 constexpr const wchar_t* FavouriteMarker = L"* ";
 // What tells the player that a command wants something filled in. The names
 // of the parameters don't fit next to the command at this width.
@@ -179,6 +188,8 @@ void SEASON3B::CNewUIChatCommandWindow::OpenningProcess()
 
 void SEASON3B::CNewUIChatCommandWindow::ClosingProcess()
 {
+    m_chronicleLines.clear();
+    m_chronicleRevision = 0;
     StopEditing();
 }
 
@@ -230,6 +241,7 @@ void SEASON3B::CNewUIChatCommandWindow::ShowPage(ePAGE page)
     switch (page)
     {
         case PAGE_COMMANDS:
+            m_BtnLeft.ChangeText(&I18N::Chronicle::Title);
             m_BtnRight.ChangeText(&I18N::Game::ChatCommandsTemplates);
             break;
 
@@ -242,6 +254,11 @@ void SEASON3B::CNewUIChatCommandWindow::ShowPage(ePAGE page)
         case PAGE_TEMPLATES:
             m_BtnLeft.ChangeText(&I18N::Game::ChatCommandsBack);
             m_templates = GameLogic::Commands::Templates::GetAll();
+            break;
+        case PAGE_CHRONICLE_ACTIONS:
+        case PAGE_CHRONICLE:
+            m_BtnLeft.ChangeText(&I18N::Game::ChatCommandsBack);
+            m_BtnRight.ChangeText(page == PAGE_CHRONICLE ? &I18N::Chronicle::Choices : &I18N::Chronicle::Read);
             break;
     }
 }
@@ -494,6 +511,8 @@ void SEASON3B::CNewUIChatCommandWindow::StopEditing()
 
 int SEASON3B::CNewUIChatCommandWindow::GetScrollableRowCount() const
 {
+    if (m_page == PAGE_CHRONICLE) return static_cast<int>(m_chronicleLines.size()) + 2;
+    if (m_page == PAGE_CHRONICLE_ACTIONS) return static_cast<int>(ChronicleCommands.size()) + 2;
     if (m_page == PAGE_TEMPLATES)
     {
         return static_cast<int>(m_templates.size());
@@ -562,14 +581,18 @@ bool SEASON3B::CNewUIChatCommandWindow::UpdateMouseEvent()
     if (HasLeftButton() && m_BtnLeft.UpdateMouseEvent())
     {
         StopEditing();
-        ShowPage(PAGE_COMMANDS);
+        ShowPage(m_page == PAGE_COMMANDS ? PAGE_CHRONICLE_ACTIONS : PAGE_COMMANDS);
         PlayBuffer(SOUND_CLICK01);
         return false;
     }
 
     if (HasRightButton() && m_BtnRight.UpdateMouseEvent())
     {
-        if (m_page == PAGE_COMMANDS)
+        if (m_page == PAGE_CHRONICLE || m_page == PAGE_CHRONICLE_ACTIONS)
+        {
+            OpenChronicle(m_page == PAGE_CHRONICLE);
+        }
+        else if (m_page == PAGE_COMMANDS)
         {
             ShowPage(PAGE_TEMPLATES);
             PlayBuffer(SOUND_CLICK01);
@@ -582,7 +605,8 @@ bool SEASON3B::CNewUIChatCommandWindow::UpdateMouseEvent()
         return false;
     }
 
-    const bool handled = (m_page == PAGE_COMMANDS)     ? UpdateCommandPageMouseEvent()
+    const bool handled = (m_page == PAGE_CHRONICLE || m_page == PAGE_CHRONICLE_ACTIONS) ? ChronicleMouse()
+                         : (m_page == PAGE_COMMANDS)     ? UpdateCommandPageMouseEvent()
                          : (m_page == PAGE_PARAMETERS) ? UpdateParameterPageMouseEvent()
                                                        : UpdateTemplatePageMouseEvent();
     if (handled)
@@ -794,6 +818,10 @@ bool SEASON3B::CNewUIChatCommandWindow::Render()
         case PAGE_TEMPLATES:
             RenderTemplatePage();
             break;
+        case PAGE_CHRONICLE:
+        case PAGE_CHRONICLE_ACTIONS:
+            RenderChronicle();
+            break;
     }
 
     if (HasLeftButton())
@@ -839,7 +867,11 @@ void SEASON3B::CNewUIChatCommandWindow::RenderBaseWindow()
 void SEASON3B::CNewUIChatCommandWindow::RenderTitle()
 {
     const wchar_t* title = I18N::Game::ChatCommandsTitle;
-    if (m_page == PAGE_TEMPLATES)
+    if (m_page == PAGE_CHRONICLE || m_page == PAGE_CHRONICLE_ACTIONS)
+    {
+        title = I18N::Chronicle::Title;
+    }
+    else if (m_page == PAGE_TEMPLATES)
     {
         title = I18N::Game::ChatCommandsTemplates;
     }
@@ -852,6 +884,73 @@ void SEASON3B::CNewUIChatCommandWindow::RenderTitle()
     UseTextColor(TitleColor);
     RenderLine(m_Pos.x, m_Pos.y + TITLE_Y, title, WINDOW_WIDTH, 0, RT3_SORT_CENTER);
     g_pRenderText->SetFont(g_hFont);
+}
+
+void SEASON3B::CNewUIChatCommandWindow::OpenChronicle(bool actions)
+{
+    ShowPage(actions ? PAGE_CHRONICLE_ACTIONS : PAGE_CHRONICLE);
+}
+
+void SEASON3B::CNewUIChatCommandWindow::RefreshChronicle()
+{
+    const auto& journal = Network::Chronicle::Journal();
+    if (journal.Revision() == m_chronicleRevision && !m_chronicleLines.empty()) return;
+    m_chronicleRevision = journal.Revision();
+    m_chronicleLines.clear();
+    if (journal.Text().empty())
+    {
+        m_chronicleLines = WrapTextToWidth(I18N::Chronicle::Hint, CONTENT_WIDTH, MeasureInReferenceUnits);
+        return;
+    }
+    const auto text = journal.Cue().empty() ? journal.Text() : journal.Text() + "\n\n" + journal.Cue();
+    std::vector<wchar_t> wide(text.size() + 1);
+    CMultiLanguage::ConvertFromUtf8Buffer(wide.data(), wide.size(), text.c_str(), static_cast<int>(text.size()));
+    std::wstring_view remaining(wide.data());
+    while (!remaining.empty())
+    {
+        const auto end = remaining.find(L'\n');
+        auto lines = WrapTextToWidth(std::wstring(remaining.substr(0, end)), CONTENT_WIDTH, MeasureInReferenceUnits);
+        m_chronicleLines.insert(m_chronicleLines.end(), lines.begin(), lines.end());
+        if (end == std::wstring_view::npos) break;
+        remaining.remove_prefix(end + 1);
+    }
+    m_scrollOffset = (std::min)(m_scrollOffset, (std::max)(0, GetScrollableRowCount() - int(VISIBLE_ROWS)));
+}
+
+bool SEASON3B::CNewUIChatCommandWindow::ChronicleMouse()
+{
+    constexpr int Rows = VISIBLE_ROWS - 2;
+    if (!IsRelease(VK_LBUTTON) || !CheckMouseIn(m_Pos.x + CONTENT_LEFT, m_Pos.y + CONTENT_TOP, CONTENT_WIDTH, VISIBLE_ROWS * ROW_HEIGHT)) return false;
+    const int row = (MouseY - m_Pos.y - CONTENT_TOP) / ROW_HEIGHT;
+    if (row >= Rows)
+    {
+        const int maxOffset = (std::max)(0, GetScrollableRowCount() - int(VISIBLE_ROWS));
+        m_scrollOffset = std::clamp(m_scrollOffset + (row == Rows ? -Rows : Rows), 0, maxOffset);
+    }
+    else if (m_page == PAGE_CHRONICLE_ACTIONS && static_cast<size_t>(m_scrollOffset + row) < ChronicleCommands.size())
+    {
+        ::UI::Chronicle::Send(ChronicleCommands[m_scrollOffset + row]);
+        OpenChronicle(false);
+    }
+    return true;
+}
+
+void SEASON3B::CNewUIChatCommandWindow::RenderChronicle()
+{
+    constexpr int Rows = VISIBLE_ROWS - 2;
+    if (m_page == PAGE_CHRONICLE) RefreshChronicle();
+    for (int row = 0; row < Rows; ++row)
+    {
+        auto i = static_cast<size_t>(m_scrollOffset + row);
+        const wchar_t* line = nullptr;
+        if (m_page == PAGE_CHRONICLE && i < m_chronicleLines.size()) line = m_chronicleLines[i].c_str();
+        if (m_page == PAGE_CHRONICLE_ACTIONS && i < ChronicleCommands.size()) line = ChronicleCommands[i];
+        if (!line) break;
+        RenderLine(m_Pos.x + CONTENT_LEFT, m_Pos.y + CONTENT_TOP + row * ROW_HEIGHT, line, CONTENT_WIDTH);
+    }
+    UseTextColor(ActionColor);
+    RenderLine(m_Pos.x + CONTENT_LEFT, m_Pos.y + CONTENT_TOP + Rows * ROW_HEIGHT, L"▲", CONTENT_WIDTH, 0, RT3_SORT_CENTER);
+    RenderLine(m_Pos.x + CONTENT_LEFT, m_Pos.y + CONTENT_TOP + (Rows + 1) * ROW_HEIGHT, L"▼", CONTENT_WIDTH, 0, RT3_SORT_CENTER);
 }
 
 void SEASON3B::CNewUIChatCommandWindow::RenderCommandPage()

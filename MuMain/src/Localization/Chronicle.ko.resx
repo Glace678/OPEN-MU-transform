@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0</value></resheader>
+  <data name="Title" xml:space="preserve"><value>세계 연대기</value></data>
+  <data name="Choices" xml:space="preserve"><value>행동</value></data>
+  <data name="Read" xml:space="preserve"><value>읽기</value></data>
+  <data name="Hint" xml:space="preserve"><value>시간선을 선택하세요. 대화하려면 /story talk 뒤에 할 말을 입력하세요.</value></data>
+</root>
