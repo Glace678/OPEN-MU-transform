@@ -20,7 +20,7 @@ public sealed record PromptBook(string Prefix, string Suffix, string Hash, int F
         var prefix = JsonSerializer.Serialize(new
         {
             protocol = "openmu.chronicle/1", rules = Roles.Value["global"], premise = w.Lore,
-            genre = new[] { w.Genre.Action, w.Genre.Discovery, w.Genre.Mystery, w.Genre.Survival },
+            style = w.GenreName, genre = new[] { w.Genre.Action, w.Genre.Discovery, w.Genre.Mystery, w.Genre.Survival },
             region = WorldLens.Region(w.Lore, v.MapName), roads = v.Neighbours.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal),
         });
         var facts = t.Evidence.Take(16).Select(s => NarrativeText.Limit(s, 256)).ToList();

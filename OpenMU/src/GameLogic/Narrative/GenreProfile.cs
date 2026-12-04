@@ -17,6 +17,33 @@ public sealed record GenreProfile(int Action, int Discovery, int Mystery, int Su
     public string Route => new[] { (this.Action, "action"), (this.Discovery, "discovery"), (this.Mystery, "mystery"), (this.Survival, "survival") }
         .OrderByDescending(x => x.Item1).First().Item2;
 
+    /// <summary>Open vocabulary for world style, plus explicit mechanical weights when the name has no known genre signals.</summary>
+    public static bool TrySelect(string input, GenreProfile previous, out GenreProfile genre, out string label)
+    {
+        var name = input.Trim();
+        label = string.Empty;
+        genre = previous;
+        if (name.Length == 0 || Encoding.UTF8.GetByteCount(name) > 220 || name.Any(char.IsControl)) return false;
+        var parts = name.Split('|');
+        if (parts.Length > 2) return false;
+        if (parts.Length == 2)
+        {
+            label = parts[0].Trim();
+            return label.Length > 0 && parts[1].Count(c => c == ',') == 3 && TryParse(parts[1].Trim(), out genre);
+        }
+        if (TryParse(name, out var known))
+        {
+            genre = known;
+            label = name;
+            return true;
+        }
+        // A malformed numeric vector must not silently turn into a title. For unfamiliar poetry keep
+        // the last rules rather than inventing a relationship between a made-up genre and game balance.
+        if (!name.Any(char.IsLetter) || name.Count(c => c == ',') == 3 && char.IsDigit(name[0])) return false;
+        label = name;
+        return true;
+    }
+
     public static bool TryParse(string value, out GenreProfile genre)
     {
         genre = value.Trim().ToLowerInvariant() switch

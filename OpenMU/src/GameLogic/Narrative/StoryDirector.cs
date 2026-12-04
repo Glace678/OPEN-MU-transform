@@ -60,10 +60,10 @@ public static class StoryDirector
                     "As the field grows quiet, a road-mark in the dust points back to your chapter.");
             case "genre":
                 if (!v.CanDirect) return Notice("Only the founder of this timeline may change its genre.");
-                if (!GenreProfile.TryParse(args, out var genre)) return Notice("Choose a genre or four 0–100 weights: action, discovery, mystery, survival.");
+                if (!GenreProfile.TrySelect(args, world.Genre, out var genre, out var label)) return Notice("Choose a genre or use a name | action,discovery,mystery,survival (each 0–100).");
                 Archive(world, arc);
-                world.Genre = genre;
-                return Director(world, v, arc, "The chapter will follow the " + genre.Route + " route. Existing proofs still count.", "genesis");
+                world.Genre = genre; world.GenreName = label;
+                return Director(world, v, arc, $"{label}: {genre.Action}/{genre.Discovery}/{genre.Mystery}/{genre.Survival}. The chapter follows the {genre.Route} route. Existing proofs still count.", "genesis");
             case "theme":
                 if (!v.CanDirect) return Notice("Only the founder of this timeline may rewrite its world.");
                 if (args.Length is 0 or > 280) return Notice("Give this world a premise of 1 to 280 characters.");
@@ -167,7 +167,7 @@ public static class StoryDirector
 
     private static void Archive(WorldChronicle w, WorldChronicle.HeroArc a)
     {
-        w.Archives.Add($"Edition {w.Edition}: {w.Lore} [{w.Genre.Route}; {ActNames[a.Chapter]}]");
+        w.Archives.Add($"Edition {w.Edition}: {w.Lore} [{w.GenreName}/{w.Genre.Route}; {ActNames[a.Chapter]}]");
         if (w.Archives.Count > 12) w.Archives.RemoveAt(0);
         w.Edition++;
     }
@@ -186,7 +186,7 @@ public static class StoryDirector
         var pace = a.Respite > 0 ? "relax" : a.Pressure >= 70 ? "peak" : a.Pressure >= 40 ? "sustain" : "build";
         var profession = (a.Profession >> 4) switch { 0 => "a scholar's cipher", 1 => "a sentinel's seal", 2 => "a warden's trail", _ => "an envoy's warrant" };
         var commission = a.Assignment is { } job ? " · " + QuestBoard.Describe(job.Kind) : string.Empty;
-        return $"Volume {a.Book} · Edition {w.Edition} · {ActNames[a.Chapter]} · {w.Genre.Route}/{pace}\n{w.Lore}\n{objective}\n{profession}; {a.Seals}/3 memorial seals{commission}";
+        return $"Volume {a.Book} · Edition {w.Edition} · {ActNames[a.Chapter]} · {w.GenreName} ({w.Genre.Route}/{pace})\n{w.Lore}\n{objective}\n{profession}; {a.Seals}/3 memorial seals{commission}";
     }
 
     private static StoryTurn Director(WorldChronicle w, StoryView v, WorldChronicle.HeroArc a, string line, string role = "director") =>

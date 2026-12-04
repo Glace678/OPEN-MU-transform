@@ -34,7 +34,16 @@ internal static class Program
     {
         Check(GenreProfile.TryParse("蒸汽推理与探索", out var mix) && mix.Discovery > mix.Action && mix.Mystery > mix.Survival, "Genre blends");
         Check(!GenreProfile.TryParse("1,2,3,101", out _) && !GenreProfile.TryParse("-1,2,3,4", out _), "Weight range");
-        var a = new WorldChronicle(); var b = new WorldChronicle(); var x = View();
+        var custom = new WorldChronicle(); var x = View();
+        StoryDirector.Step(custom,x,"genre 雨夜邮差歌剧 | 15,75,95,20");
+        Check(custom.GenreName == "雨夜邮差歌剧" && custom.Genre.Mystery == 95 && custom.Genre.Route == "mystery","Open-vocabulary titles bind to exact mechanics");
+        var firstStyle = PromptBook.Build(custom,x,new("director","director","",[]),"",4096)!;
+        StoryDirector.Step(custom,x,"genre 月亮收租人的挽歌");
+        var secondStyle = PromptBook.Build(custom,x,new("director","director","",[]),"",4096)!;
+        Check(custom.GenreName == "月亮收租人的挽歌" && custom.Genre.Mystery == 95 && firstStyle.Hash != secondStyle.Hash,"Unfamiliar prose is saved without changing weights, and invalidates its own prefix");
+        var edition=custom.Edition; StoryDirector.Step(custom,x,"genre mist | 0,2,3,101");
+        Check(custom.Edition==edition && !GenreProfile.TrySelect("1,2,3,101",custom.Genre,out _,out _) && !GenreProfile.TrySelect("mist | duel,duel",custom.Genre,out _,out _),"Invalid mechanics never silently become a style name");
+        var a = new WorldChronicle(); var b = new WorldChronicle();
         StoryDirector.Step(a, x, "genre action"); StoryDirector.Step(b, x, "genre mystery");
         Check(a.Genre.EncounterThreshold < b.Genre.EncounterThreshold && a.Genre.CourierMinutes > b.Genre.CourierMinutes, "Active mechanics differ");
         foreach (var w in new[] { a, b }) StoryDirector.Step(w, x, "inspect");

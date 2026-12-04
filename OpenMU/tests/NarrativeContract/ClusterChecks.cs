@@ -77,6 +77,9 @@ internal static class ClusterChecks
         for(int i=0;i<3;i++) Check((await solo.PerformAsync(w,v,a with { Partner=null },"",default)).Text==a.Text,"Local fallback on invalid provider");
         Check(traces.Count-before==2,"Open circuit bypasses third failure");
         Check((await new ModelCluster([],client).PerformAsync(w,v,a with {Partner=null},"",default)).Text==a.Text,"No providers required");
+        var noRoutes = new ModelCluster([],client);
+        Check((await noRoutes.PerformAsync(w,v,a with { Role="companion", Partner=null },"hold",default)).Act=="hold" &&
+            (await noRoutes.PerformAsync(w,v,a with { Role="actor", Partner=null },"hold",default)).Act=="say","Offline companion order survives provider loss; ordinary actors gain no ability");
         var all=await Task.WhenAll(Enumerable.Range(0,30).Select(_=>cluster.PerformAsync(w,v,a with {Partner=null},"",default)));
         Check(all.Length==30 && all.All(x=>x.Text.Length>0),"Bounded concurrent scenes complete");
     }

@@ -42,7 +42,8 @@ public sealed class ModelCluster
             var answer = await this.OneAsync(w, v, second, NarrativeText.Limit(result, 384), ct).ConfigureAwait(false);
             result += "\n" + other.Name + ": " + (answer?.Line ?? second.Text);
         }
-        return new(result, first?.Act ?? "say", first?.Proposal);
+        var localAct = turn.Role == "companion" && input.Trim().ToLowerInvariant() is "escort" or "hold" ? input.Trim().ToLowerInvariant() : "say";
+        return new(result, first?.Act ?? localAct, first?.Proposal);
     }
 
     private async Task<SpeechEnvelope?> OneAsync(WorldChronicle w, StoryView v, StoryTurn t, string input, CancellationToken ct)

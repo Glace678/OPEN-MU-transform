@@ -9,6 +9,7 @@ public sealed class WorldChronicle
     public int Edition { get; set; } = 1;
     public string Lore { get; set; } = "Beneath the continent, an ancient bell counts roads that have disappeared.";
     public GenreProfile Genre { get; set; } = GenreProfile.Adventure;
+    public string GenreName { get; set; } = "Epic adventure";
     public Dictionary<Guid, HeroArc> Heroes { get; set; } = new();
     public Dictionary<string, string> Legacies { get; set; } = new(StringComparer.Ordinal);
     public WitnessNetwork Witnesses { get; set; } = new();
