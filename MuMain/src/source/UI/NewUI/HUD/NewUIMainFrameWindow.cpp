@@ -2,6 +2,7 @@
 // NewUIMainFrameWindow.cpp: implementation of the CNewUIMainFrameWindow class.
 //////////////////////////////////////////////////////////////////////
 
+#include "Network/Server/SoloBudgetSheet.h"
 #include "stdafx.h"
 #include <algorithm>
 #include "I18N/All.h"
@@ -2904,7 +2905,7 @@ void SEASON3B::CNewUISkillList::RenderSkillDelay(int iIndex, float x, float y, f
             }
         }
 
-        int iSkillMaxDelay = SkillAttribute[iSkillType].Delay;
+        int iSkillMaxDelay = Network::SoloSheet::Delay(iSkillType, SkillAttribute[iSkillType].Delay);
 
         auto fPersent = (float)(iSkillDelay / (float)iSkillMaxDelay);
 

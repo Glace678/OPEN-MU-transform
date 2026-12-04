@@ -101,8 +101,7 @@ public class CreateCharacterAction
 
             if (characterClass.CreationAllowedFlag != 0)
             {
-                var unlockedFlags = account.UnlockedCharacterClasses
-                    .Aggregate(0, (flags, unlockedClass) => flags | unlockedClass.CreationAllowedFlag);
+                var unlockedFlags = SoloTides.GetCreationUnlockFlags(player.GameContext.Configuration, account);
                 if ((unlockedFlags & characterClass.CreationAllowedFlag) != characterClass.CreationAllowedFlag)
                 {
                     return null;
@@ -125,19 +124,27 @@ public class CreateCharacterAction
             attributes.ForEach(character.Attributes.Add);
             character.CurrentMap = characterClass.HomeMap;
             var randomSpawnGate = character.CurrentMap!.ExitGates.Where(g => g.IsSpawnGate).SelectRandom();
-            if (randomSpawnGate is not null)
+            var spawnPoint = randomSpawnGate?.GetRandomPoint() ?? default;
+            if (SoloTides.IsEnabled(player.GameContext.Configuration))
             {
-                var spawnPoint = randomSpawnGate.GetRandomPoint();
-                character.PositionX = spawnPoint.X;
-                character.PositionY = spawnPoint.Y;
+                spawnPoint = GameMapTerrain.GetStartingCoordinate(character.CurrentMap, randomSpawnGate, spawnPoint);
             }
+
+            character.PositionX = spawnPoint.X;
+            character.PositionY = spawnPoint.Y;
 
             character.Inventory = player.PersistenceContext.CreateNew<ItemStorage>();
             account.Characters.Add(character);
             player.GameContext.PlugInManager.GetPlugInPoint<ICharacterCreatedPlugIn>()?.CharacterCreated(player, character);
             try
             {
-                await player.SaveProgressAsync().ConfigureAwait(false);
+                if (!await player.SaveProgressAsync().ConfigureAwait(false))
+                {
+                    account.Characters.Remove(character);
+                    player.PersistenceContext.Detach(character);
+                    player.Logger.LogWarning("Persistence declined to create character {CharacterName}.", name);
+                    return null;
+                }
             }
             catch (Exception ex)
             {

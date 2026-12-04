@@ -36,6 +36,8 @@ public class ItemAppearPlugIn : IItemAppearPlugIn
             return;
         }
 
+        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player, [newItem]).ConfigureAwait(false);
+
         int Write()
         {
             var itemSerializer = this._player.ItemSerializer;

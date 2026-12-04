@@ -2,6 +2,7 @@
 // NewUIItemMng.cpp: implementation of the CNewUIItemMng class.
 //////////////////////////////////////////////////////////////////////
 
+#include "Network/Server/SoloItemSheet.h"
 #include "stdafx.h"
 #include "UI/NewUI/Inventory/NewUIItemMng.h"
 #include "GameLogic/Items/CSItemOption.h"
@@ -146,6 +147,13 @@ ITEM* SEASON3B::CNewUIItemMng::CreateItemExtended(std::span<const BYTE> itemData
 
     ItemCreationParams params = ParseItemData(itemData);
     auto               item   = CNewUIItemMng::CreateItemByParameters(&params);
+    if (item != nullptr)
+        if (const auto* row = Network::SoloSheet::Items().Find(itemData))
+        {
+            item->hasSoloQuote = 1;
+            for (unsigned i = 0; i < row->size(); ++i) item->soloQuote[i] = (*row)[i];
+            SetItemAttributes(item);
+        }
     return item;
 }
 

@@ -872,6 +872,9 @@ namespace MUnique.OpenMU.Persistence.EntityFramework.Migrations
                     b.Property<int>("UsedNegFruitPoints")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("SoloTidesCleared")
+                        .HasColumnType("boolean");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AccountId");

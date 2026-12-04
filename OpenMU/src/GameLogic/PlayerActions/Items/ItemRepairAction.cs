@@ -35,7 +35,8 @@ public class ItemRepairAction
             return;
         }
 
-        if ((byte)item.Durability == item.GetMaximumDurabilityOfOnePiece())
+        if ((SoloTides.IsEnabled(player.GameContext.Configuration) && (item.IsStackable() || item.Definition?.IsAmmunition == true))
+            || (byte)item.Durability == item.GetMaximumDurabilityOfOnePiece())
         {
             return;
         }
@@ -82,7 +83,8 @@ public class ItemRepairAction
                 continue;
             }
 
-            if ((int)item.Durability == item.GetMaximumDurabilityOfOnePiece())
+            if ((SoloTides.IsEnabled(player.GameContext.Configuration) && (item.IsStackable() || item.Definition?.IsAmmunition == true))
+                || (int)item.Durability == item.GetMaximumDurabilityOfOnePiece())
             {
                 continue;
             }
@@ -105,8 +107,7 @@ public class ItemRepairAction
         var priceCalculator = new ItemPriceCalculator();
         var npc = player.OpenedNpc?.Definition;
         var hasRepairService = npc?.MerchantStore is not null || (npc?.NpcWindow is NpcWindow.PetTrainer && item.IsTrainablePet());
-        var price = priceCalculator.CalculateRepairPrice(item, hasRepairService, player.GameContext.Configuration);
-        price = SoloBalance.ScalePrice(price, player.GameContext.Configuration);
+        var price = priceCalculator.CalculateNpcRepairPrice(item, hasRepairService, player.GameContext.Configuration);
         if (price < 0 || price > int.MaxValue)
         {
             player.Logger.LogWarning("Repair price for item {Item} is out of range ({Price}); rejecting the repair.", item, price);

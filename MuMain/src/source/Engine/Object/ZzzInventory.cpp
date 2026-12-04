@@ -1,6 +1,8 @@
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
 
+#include "Network/Server/SoloBudgetSheet.h"
+#include "Network/Server/SoloItemSheet.h"
 #include "stdafx.h"
 #include "Core/Platform/GameTextDC.h"
 #include "Core/Platform/BundledFonts.h"
@@ -731,10 +733,15 @@ bool IsRequireClassRenderItem(const short sType)
     return true;
 }
 
-void RequireClass(ITEM_ATTRIBUTE* pItem)
+void RequireClass(ITEM_ATTRIBUTE* pItem, const ITEM* instance)
 {
     if (pItem == NULL || TextNum < 0 || TextNum + 3 >= static_cast<int>(std::size(TextList)))
         return;
+    const bool quoted = instance && instance->hasSoloQuote;
+    const auto requirement = [&](int family) -> int {
+        return quoted ? Network::SoloSheet::MinimumClassStep(instance->soloQuote[10], instance->soloQuote[11], family)
+                      : pItem->RequireClass[family];
+    };
 
     BYTE byFirstClass = gCharacterManager.GetBaseClass(Hero->Class);
     BYTE byStepClass  = gCharacterManager.GetStepClass(Hero->Class);
@@ -749,7 +756,7 @@ void RequireClass(ITEM_ATTRIBUTE* pItem)
     int iCount = 0;
     for (int i = 0; i < MAX_CLASS; ++i)
     {
-        if (pItem->RequireClass[i] == 1)
+        if (requirement(i) == 1)
         {
             iCount++;
         }
@@ -762,12 +769,12 @@ void RequireClass(ITEM_ATTRIBUTE* pItem)
         if (TextNum >= static_cast<int>(std::size(TextList)))
             break;
 
-        BYTE byRequireClass = pItem->RequireClass[i];
+        const int byRequireClass = requirement(i);
 
         if (byRequireClass == 0)
             continue;
 
-        if (i == byFirstClass && byRequireClass <= byStepClass)
+        if (i == byFirstClass && (quoted ? instance->soloQuote[9] != 0 : byRequireClass <= byStepClass))
         {
             iTextColor = TEXT_COLOR_WHITE;
         }
@@ -4412,7 +4419,7 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
     {
         int minindex = 0, maxindex = 0, magicalindex = 0;
 
-        if (Level >= ip->Jewel_Of_Harmony_OptionLevel)
+        if (!ip->hasSoloQuote && Level >= ip->Jewel_Of_Harmony_OptionLevel)
         {
             StrengthenCapability SC;
             g_pUIJewelHarmonyinfo->GetStrengthenCapability(&SC, ip, 1);
@@ -4484,7 +4491,7 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
     {
         int maxdefense = 0;
 
-        if (Level >= ip->Jewel_Of_Harmony_OptionLevel)
+        if (!ip->hasSoloQuote && Level >= ip->Jewel_Of_Harmony_OptionLevel)
         {
             StrengthenCapability SC;
             g_pUIJewelHarmonyinfo->GetStrengthenCapability(&SC, ip, 2);
@@ -5435,12 +5442,12 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
     if (ip->RequireLevel && ip->Type != ITEM_LOCHS_FEATHER)
     {
         mu_swprintf(TextList[TextNum], I18N::Game::MinimumLevelRequirementD, ip->RequireLevel);
-        if (CharacterAttribute->Level < ip->RequireLevel)
+        if (Network::SoloSheet::HeroStats().Resolve(0, CharacterAttribute->Level) < ip->RequireLevel)
         {
             TextListColor[TextNum] = TEXT_COLOR_RED;
             TextBold[TextNum]      = false;
             TextNum++;
-            mu_swprintf(TextList[TextNum], I18N::Game::LackingD, ip->RequireLevel - CharacterAttribute->Level);
+            mu_swprintf(TextList[TextNum], I18N::Game::LackingD, ip->RequireLevel - Network::SoloSheet::HeroStats().Resolve(0, CharacterAttribute->Level));
             TextListColor[TextNum] = TEXT_COLOR_RED;
             TextBold[TextNum]      = false;
             TextNum++;
@@ -5459,7 +5466,7 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
     if (Check_LuckyItem(ip->Type))
         bRequireStat = false;
 
-    if (Level >= ip->Jewel_Of_Harmony_OptionLevel)
+    if (!ip->hasSoloQuote && Level >= ip->Jewel_Of_Harmony_OptionLevel)
     {
         StrengthenCapability SC;
         g_pUIJewelHarmonyinfo->GetStrengthenCapability(&SC, ip, 0);
@@ -5494,7 +5501,7 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
         mu_swprintf(TextList[TextNum], I18N::Game::StrengthRequirementD, ip->RequireStrength - si_iNeedStrength);
 
         WORD Strength;
-        Strength = CharacterAttribute->Strength + CharacterAttribute->AddStrength;
+        Strength = Network::SoloSheet::HeroStats().Resolve(1, CharacterAttribute->Strength + CharacterAttribute->AddStrength);
         if (Strength < ip->RequireStrength - si_iNeedStrength)
         {
             TextListColor[TextNum] = TEXT_COLOR_RED;
@@ -5524,7 +5531,7 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
     {
         mu_swprintf(TextList[TextNum], I18N::Game::AgilityRequirementD, ip->RequireDexterity - si_iNeedDex);
         WORD Dexterity;
-        Dexterity = CharacterAttribute->Dexterity + CharacterAttribute->AddDexterity;
+        Dexterity = Network::SoloSheet::HeroStats().Resolve(2, CharacterAttribute->Dexterity + CharacterAttribute->AddDexterity);
         if (Dexterity < (ip->RequireDexterity - si_iNeedDex))
         {
             TextListColor[TextNum] = TEXT_COLOR_RED;
@@ -5556,7 +5563,7 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
         mu_swprintf(TextList[TextNum], I18N::Game::StaminaRequirementD, ip->RequireVitality);
 
         WORD Vitality;
-        Vitality = CharacterAttribute->Vitality + CharacterAttribute->AddVitality;
+        Vitality = Network::SoloSheet::HeroStats().Resolve(3, CharacterAttribute->Vitality + CharacterAttribute->AddVitality);
         if (Vitality < ip->RequireVitality)
         {
             TextListColor[TextNum] = TEXT_COLOR_RED;
@@ -5580,7 +5587,7 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
         mu_swprintf(TextList[TextNum], I18N::Game::EnergyRequirementD, ip->RequireEnergy);
 
         WORD Energy;
-        Energy = CharacterAttribute->Energy + CharacterAttribute->AddEnergy;
+        Energy = Network::SoloSheet::HeroStats().Resolve(4, CharacterAttribute->Energy + CharacterAttribute->AddEnergy);
 
         if (Energy < ip->RequireEnergy)
         {
@@ -5605,7 +5612,7 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
         mu_swprintf(TextList[TextNum], I18N::Game::CharismaRequirementD, ip->RequireCharisma);
 
         WORD Charisma;
-        Charisma = CharacterAttribute->Charisma + CharacterAttribute->AddCharisma;
+        Charisma = Network::SoloSheet::HeroStats().Resolve(5, CharacterAttribute->Charisma + CharacterAttribute->AddCharisma);
         if (Charisma < ip->RequireCharisma)
         {
             TextListColor[TextNum] = TEXT_COLOR_RED;
@@ -5626,7 +5633,7 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
 
     if (IsRequireClassRenderItem(ip->Type))
     {
-        RequireClass(p);
+        RequireClass(p, ip);
     }
 
     if (ip->Type >= MODEL_BOOTS - MODEL_ITEM && ip->Type < MODEL_BOOTS + MAX_ITEM_INDEX - MODEL_ITEM)

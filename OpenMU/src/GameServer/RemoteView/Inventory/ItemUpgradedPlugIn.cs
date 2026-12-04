@@ -36,6 +36,8 @@ public class ItemUpgradedPlugIn : IItemUpgradedPlugIn
             return;
         }
 
+        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player, [item]).ConfigureAwait(false);
+
         int Write()
         {
             var itemSerializer = this._player.ItemSerializer;

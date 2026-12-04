@@ -84,6 +84,40 @@ public class SoloCashShopTests
         Assert.That(this.State.Entries.Single().ItemCode, Is.EqualTo(this._offer.ItemCode));
     }
 
+    /// <summary>Existing delivered and undelivered items survive removal of new purchases and exchange.</summary>
+    [Test]
+    public async Task CampaignDoesNotMintOrSpendCreditButStillAllowsLegacyClaimsAsync()
+    {
+        var account = this._player.Account!;
+        var configuration = this._player.GameContext.Configuration;
+        var originalData = account.SoloCashShopData;
+        Assert.That(await this.BuyAsync().ConfigureAwait(false), Is.EqualTo(SoloCashShopResult.Success));
+        var saved = account.SoloCashShopData;
+        var entry = this.State.Entries.Single();
+        var oldCredit = this.State.Credit;
+
+        configuration.GlobalBaseAttributeValues.Add(new ConstValueAttribute(
+            1, new AttributeDefinition(SoloTides.ProfileAttributeId, "Solo campaign", string.Empty)));
+        this._player.Money = 2000;
+
+        account.SoloCashShopData = originalData;
+        Assert.That(await this._shop.InitializeAsync(this._player).ConfigureAwait(false), Is.Zero);
+        Assert.That(account.SoloCashShopData, Is.EqualTo(originalData));
+        account.SoloCashShopData = saved;
+
+        Assert.That(SoloCashShopCatalog.GetOffers(configuration), Is.Empty);
+        Assert.That(await this.BuyAsync().ConfigureAwait(false), Is.EqualTo(SoloCashShopResult.OfferNotFound));
+        Assert.That(await this.BuyAsync("SoloAlt").ConfigureAwait(false), Is.EqualTo(SoloCashShopResult.OfferNotFound));
+        Assert.That(await this._shop.ExchangeAsync(this._player).ConfigureAwait(false), Is.Not.Zero);
+        Assert.That(this._player.Money, Is.EqualTo(2000));
+        Assert.That(account.SoloCashShopData, Is.EqualTo(saved));
+
+        Assert.That(await this.ClaimAsync(entry).ConfigureAwait(false), Is.Zero);
+        Assert.That(await this.ClaimAsync(entry).ConfigureAwait(false), Is.Not.Zero);
+        Assert.That(this._player.Inventory!.Items.Single().Definition, Is.SameAs(this._offer.Definition));
+        Assert.That(this.State.Credit, Is.EqualTo(oldCredit), "Unspent old credit is preserved as legacy data.");
+    }
+
     [TestCase("offer")]
     [TestCase("category")]
     [TestCase("price")]

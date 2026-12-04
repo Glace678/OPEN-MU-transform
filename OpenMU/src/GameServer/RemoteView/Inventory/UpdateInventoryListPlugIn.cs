@@ -43,6 +43,8 @@ public class UpdateInventoryListPlugIn : IUpdateInventoryListPlugIn
                 : this._player.SelectedCharacter?.Inventory?.Items ?? Enumerable.Empty<Item>())
             .OrderBy(item => item.ItemSlot)
             .ToList();
+        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player, items).ConfigureAwait(false);
+
         int Write()
         {
             var itemSerializer = this._player.ItemSerializer;

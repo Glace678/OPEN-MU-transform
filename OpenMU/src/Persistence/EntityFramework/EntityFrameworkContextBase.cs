@@ -396,6 +396,13 @@ internal class EntityFrameworkContextBase : IContext
     {
         using var l = await this._lock.LockAsync();
 
+        if (ProjectedConfiguration.HasProjections && this.Context.ChangeTracker.Entries().Any(entry =>
+                entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
+                && ProjectedConfiguration.IsFrozen(entry.Entity)))
+        {
+            throw new InvalidOperationException("A SoloTides runtime configuration object cannot be written to the database.");
+        }
+
         // when we have a change publisher attached, we want to get the changed entries before accepting them.
         // Otherwise, we can accept them.
         var acceptChanges = true;

@@ -38,6 +38,8 @@ public class NpcItemBoughtPlugIn : INpcItemBoughtPlugIn
 
         var itemSerializer = this._player.ItemSerializer;
 
+        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player, [newItem]).ConfigureAwait(false);
+
         int Write()
         {
             var size = ItemBoughtRef.GetRequiredSize(itemSerializer.NeededSpace);

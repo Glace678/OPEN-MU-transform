@@ -1,3 +1,4 @@
+#include "Network/Server/SoloBudgetSheet.h"
 #include "stdafx.h"
 #include "UI/NewUI/HUD/Skills/SkillTooltipModel.h"
 
@@ -117,7 +118,7 @@ void AddFormattedWide(Model& m, int globalTextIdx, LineColor color, const wchar_
 // Requirement line. In game mode, compares value vs current and colors
 // red/white accordingly, optionally emitting a `(lacking N)` deficit line.
 // In editor mode (currentValue == -1), always white, no deficit line.
-void AddRequirementLine(Model& m, int requiredValue, int currentValue, int reqStringIndex)
+void AddRequirementLine(Model& m, int requiredValue, int currentValue, int reqStringIndex, const wchar_t* directFormat = nullptr)
 {
     if (requiredValue <= 0)
         return;
@@ -127,7 +128,7 @@ void AddRequirementLine(Model& m, int requiredValue, int currentValue, int reqSt
 
     {
         Line&          l   = NextSlot(m);
-        const wchar_t* fmt = I18N::Game::Lookup(reqStringIndex);
+        const wchar_t* fmt = directFormat ? directFormat : I18N::Game::Lookup(reqStringIndex);
         std::swprintf(l.text, MAX_TOOLTIP_LINE_TEXT, fmt ? fmt : L"", requiredValue);
         l.text[MAX_TOOLTIP_LINE_TEXT - 1] = L'\0';
         l.color                           = requirementMet ? LineColor::White : LineColor::Red;
@@ -491,11 +492,24 @@ void EmitRequirements(Model& m, const BuildOptions& options, int skillType)
         curCha    = CharacterAttribute->Charisma + CharacterAttribute->AddCharisma;
     }
 
-    AddRequirementLine(m, SkillAttribute[skillType].Level, curLevel, GLOBAL_TEXT_REQUIRED_LEVEL);
-    AddRequirementLine(m, SkillAttribute[skillType].Strength, curStr, GLOBAL_TEXT_REQUIRED_STRENGTH);
-    AddRequirementLine(m, SkillAttribute[skillType].Dexterity, curDex, GLOBAL_TEXT_REQUIRED_DEXTERITY);
+    const auto* row = Network::SoloSheet::Skills().Find(skillType);
+    if (options.includeCharacterSpecific)
+    {
+        const auto& hero = Network::SoloSheet::HeroStats();
+        curLevel = hero.Resolve(0,curLevel); curStr = hero.Resolve(1,curStr); curDex = hero.Resolve(2,curDex);
+        curEnergy = hero.Resolve(4,curEnergy); curCha = hero.Resolve(5,curCha);
+    }
+    AddRequirementLine(m, row ? row->need.level : SkillAttribute[skillType].Level, curLevel, GLOBAL_TEXT_REQUIRED_LEVEL);
+    AddRequirementLine(m, row ? row->need.strength : SkillAttribute[skillType].Strength, curStr, GLOBAL_TEXT_REQUIRED_STRENGTH);
+    AddRequirementLine(m, row ? row->need.agility : SkillAttribute[skillType].Dexterity, curDex, GLOBAL_TEXT_REQUIRED_DEXTERITY);
+    if (row)
+    {
+        const int vitality = options.includeCharacterSpecific
+            ? Network::SoloSheet::HeroStats().Resolve(3, CharacterAttribute->Vitality + CharacterAttribute->AddVitality) : -1;
+        AddRequirementLine(m, row->need.vitality, vitality, 0, I18N::Game::StaminaRequirementD);
+    }
     AddRequirementLine(m, reqEnergy, curEnergy, GLOBAL_TEXT_REQUIRED_ENERGY);
-    AddRequirementLine(m, SkillAttribute[skillType].Charisma, curCha, GLOBAL_TEXT_REQUIRED_CHARISMA);
+    AddRequirementLine(m, row ? row->need.command : SkillAttribute[skillType].Charisma, curCha, GLOBAL_TEXT_REQUIRED_CHARISMA);
     EndSection(m, before);
 }
 
@@ -541,7 +555,8 @@ void EmitBottomBanners(Model& m, const BuildOptions& options, int skillType)
     if (SkillUseType == SKILL_USE_TYPE_BRAND && BrandType >= 0 && BrandType < MAX_SKILLS)
     {
         AddFormattedWide(m, 1480, LineColor::DarkRed, SkillAttribute[BrandType].Name);
-        AddFormatted(m, 1481, LineColor::DarkRed, SkillAttribute[BrandType].Damage);
+        const auto* brand = Network::SoloSheet::Skills().Find(BrandType);
+        AddFormatted(m, 1481, LineColor::DarkRed, brand ? brand->damage : SkillAttribute[BrandType].Damage);
     }
     if (SkillUseType == SKILL_USE_TYPE_MASTER)
     {
@@ -642,7 +657,7 @@ void BuildModel(const BuildOptions& options, Model& outModel)
     EmitTopBanners(outModel, SkillType);
     if (options.includeCharacterSpecific)
         EmitBodyDamage(outModel, SkillType);
-    EmitBodyStats(outModel, SkillType, iDistance, iMana, iSkillMana, SkillAttribute[SkillType].Delay);
+    EmitBodyStats(outModel, SkillType, iDistance, iMana, iSkillMana, Network::SoloSheet::Delay(SkillType, SkillAttribute[SkillType].Delay));
     EmitRequirements(outModel, options, SkillType);
     EmitBottomBanners(outModel, options, SkillType);
     EmitBlueTags(outModel, SkillType);

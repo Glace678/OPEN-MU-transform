@@ -1,6 +1,7 @@
 ﻿// SkillManager.cpp: implementation of the CSkillManager class.
 //////////////////////////////////////////////////////////////////////
 
+#include "Network/Server/SoloBudgetSheet.h"
 #include "stdafx.h"
 #include "SkillManager.h"
 #include "Character/CharacterManager.h"
@@ -54,7 +55,7 @@ void CSkillManager::GetSkillInformation(int iType, int iLevel, wchar_t* lpszName
     }
     if (piMana)
     {
-        *piMana = p->Mana;
+        *piMana = Network::SoloSheet::Skills().Find(iType) ? Network::SoloSheet::Skills().Find(iType)->mana : p->Mana;
     }
     if (piDistance)
     {
@@ -62,7 +63,7 @@ void CSkillManager::GetSkillInformation(int iType, int iLevel, wchar_t* lpszName
     }
     if (piSkillMana)
     {
-        *piSkillMana = p->AbilityGuage;
+        *piSkillMana = Network::SoloSheet::Skills().Find(iType) ? Network::SoloSheet::Skills().Find(iType)->ag : p->AbilityGuage;
     }
 }
 
@@ -70,6 +71,7 @@ void CSkillManager::GetSkillInformation_Energy(int iType, int* piEnergy)
 {
     if (!piEnergy)
         return;
+    if (const auto* row = Network::SoloSheet::Skills().Find(iType)) { *piEnergy = row->need.energy; return; }
 
     SKILL_ATTRIBUTE* p = &SkillAttribute[iType];
 
@@ -112,7 +114,7 @@ void CSkillManager::GetSkillInformation_Charisma(int iType, int* piCharisma)
 
     if (piCharisma)
     {
-        *piCharisma = p->Charisma;
+        *piCharisma = Network::SoloSheet::Skills().Find(iType) ? Network::SoloSheet::Skills().Find(iType)->need.command : p->Charisma;
     }
 }
 
@@ -122,7 +124,7 @@ void CSkillManager::GetSkillInformation_Damage(int iType, int* piDamage)
 
     if (piDamage)
     {
-        *piDamage = p->Damage;
+        *piDamage = Network::SoloSheet::Skills().Find(iType) ? Network::SoloSheet::Skills().Find(iType)->damage : p->Damage;
     }
 }
 
@@ -142,7 +144,7 @@ bool CSkillManager::CheckSkillDelay(int SkillIndex)
 {
     int Skill = CharacterAttribute->Skill[SkillIndex];
 
-    int Delay = SkillAttribute[Skill].Delay;
+    int Delay = Network::SoloSheet::Delay(Skill, SkillAttribute[Skill].Delay);
 
     if (!CheckAttack() &&
         (Skill == AT_SKILL_CHAIN_DRIVE || Skill == AT_SKILL_CHAIN_DRIVE_STR || Skill == AT_SKILL_DRAGON_ROAR ||
@@ -271,6 +273,13 @@ void CSkillManager::RebuildSkillAttributeRequirementsCache()
     heroCharacterInfo.SkillEnergy    = CharacterMachine->Character.Energy + CharacterMachine->Character.AddEnergy;
     heroCharacterInfo.SkillCharisma  = CharacterMachine->Character.Charisma + CharacterMachine->Character.AddCharisma;
 
+    const auto& sheet = Network::SoloSheet::HeroStats();
+    heroCharacterInfo.SkillLevel = sheet.Resolve(0, heroCharacterInfo.SkillLevel);
+    heroCharacterInfo.SkillStrength = sheet.Resolve(1, heroCharacterInfo.SkillStrength);
+    heroCharacterInfo.SkillDexterity = sheet.Resolve(2, heroCharacterInfo.SkillDexterity);
+    heroCharacterInfo.SkillVitality = sheet.Resolve(3, heroCharacterInfo.SkillVitality);
+    heroCharacterInfo.SkillEnergy = sheet.Resolve(4, heroCharacterInfo.SkillEnergy);
+    heroCharacterInfo.SkillCharisma = sheet.Resolve(5, heroCharacterInfo.SkillCharisma);
     for (int skillType = 0; skillType < MAX_SKILLS; ++skillType)
     {
         ActionSkillType baseSkill = MasterSkillToBaseSkillIndex(static_cast<ActionSkillType>(skillType));
@@ -290,6 +299,15 @@ void CSkillManager::RebuildSkillAttributeRequirementsCache()
         skillRequirements.SkillEnergy   = static_cast<WORD>(reqEnergy);
         skillRequirements.SkillCharisma = SkillAttribute[baseSkill].Charisma;
 
+        if (const auto* row = Network::SoloSheet::Skills().Find(skillType))
+        {
+            skillRequirements.SkillLevel = row->need.level;
+            skillRequirements.SkillStrength = row->need.strength;
+            skillRequirements.SkillDexterity = row->need.agility;
+            skillRequirements.SkillVitality = row->need.vitality;
+            skillRequirements.SkillEnergy = row->need.energy;
+            skillRequirements.SkillCharisma = row->need.command;
+        }
         m_aSkillAttributeRequirementsMet[skillType] = (skillRequirements <= heroCharacterInfo);
     }
 

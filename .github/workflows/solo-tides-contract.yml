@@ -1,0 +1,67 @@
+name: SoloTides CSharp and native wire contract
+on:
+  pull_request:
+    paths:
+      - 'OpenMU/src/Game*/**'
+      - 'OpenMU/src/Persistence/**'
+      - 'OpenMU/tests/MUnique.OpenMU.Tests/SoloTides*'
+      - 'OpenMU/tests/MUnique.OpenMU.Persistence.Initialization.Tests/SoloTidesProjectionPgTests.cs'
+      - 'MuMain/src/source/Network/Server/Solo*'
+      - 'MuMain/tests/solo_contract/**'
+      - '.github/workflows/solo-tides-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  server-fixture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '10.0.x'}
+      - name: Generate production Season 6 packet fixture
+        env:
+          MU_SOLO_BUDGET_FIXTURE: ${{ runner.temp }}/solo-budget.bin
+        run: dotnet test OpenMU/tests/MUnique.OpenMU.Tests/MUnique.OpenMU.Tests.csproj -c Release --filter FullyQualifiedName~SoloTidesBudgetSheetTests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solo-budget-wire
+          path: ${{ runner.temp }}/solo-budget.bin*
+          if-no-files-found: error
+  native-contract:
+    needs: server-fixture
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: solo-budget-wire, path: wire}
+      - if: runner.os == 'Windows'
+        run: cmake -S MuMain/tests/solo_contract -B build-contract -G "Visual Studio 17 2022" -A x64 "-DSOLO_BUDGET_FIXTURE=${{ github.workspace }}/wire/solo-budget.bin"
+      - if: runner.os != 'Windows'
+        run: cmake -S MuMain/tests/solo_contract -B build-contract -DSOLO_BUDGET_FIXTURE="${{ github.workspace }}/wire/solo-budget.bin"
+      - run: cmake --build build-contract --config Release
+      - run: ctest --test-dir build-contract -C Release --output-on-failure
+  stock-configuration-roundtrip:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: solo_ephemeral
+          POSTGRES_DB: openmu_solo_projection_test
+        ports: ['5432/tcp']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d openmu_solo_projection_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '10.0.x'}
+      - name: Roundtrip on fresh disposable PostgreSQL only
+        env:
+          OPENMU_EMPTY_SOLO_PROJECTION_TEST_CS: Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=openmu_solo_projection_test;Username=postgres;Password=solo_ephemeral
+        run: dotnet test OpenMU/tests/MUnique.OpenMU.Persistence.Initialization.Tests/MUnique.OpenMU.Persistence.Initialization.Tests.csproj -c Release --filter FullyQualifiedName~SoloTidesProjectionPgTests

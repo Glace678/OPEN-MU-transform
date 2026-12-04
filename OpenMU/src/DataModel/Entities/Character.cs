@@ -112,6 +112,9 @@ public class Character
     [Required]
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>Whether this character legitimately cleared the optional solo campaign.</summary>
+    public bool SoloTidesCleared { get; set; }
+
     /// <summary>
     /// Gets or sets the character class.
     /// </summary>

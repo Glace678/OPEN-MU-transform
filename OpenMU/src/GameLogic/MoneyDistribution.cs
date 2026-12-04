@@ -81,7 +81,15 @@ internal static class MoneyDistribution
     /// <param name="shares">The shares.</param>
     /// <param name="isEligible">Determines whether a player may still receive their share.</param>
     /// <returns><c>True</c>, if at least one player received money; Otherwise, <c>false</c>.</returns>
-    public static bool TryPayShares(IReadOnlyList<MoneyShare> shares, Func<Player, bool> isEligible)
+    public static bool TryPayShares(IReadOnlyList<MoneyShare> shares, Func<Player, bool> isEligible) =>
+        TryPayShares(shares, isEligible, TryPay);
+
+    /// <summary>Distributes game-budgeted Zen without attribute-based money bonuses.</summary>
+    internal static bool TryPayExactShares(IReadOnlyList<MoneyShare> shares, Func<Player, bool> isEligible) =>
+        TryPayShares(shares, isEligible, TryPayExact);
+
+    private static bool TryPayShares(
+        IReadOnlyList<MoneyShare> shares, Func<Player, bool> isEligible, Func<Player, uint, bool> pay)
     {
         var eligible = new List<MoneyShare>(shares.Count);
         uint forfeited = 0;
@@ -134,7 +142,7 @@ internal static class MoneyDistribution
 
                 var toPay = unpaidAmounts[i];
                 unpaidAmounts[i] = 0;
-                if (TryPay(eligible[i].Player, toPay))
+                if (pay(eligible[i].Player, toPay))
                 {
                     received = true;
                 }
@@ -188,12 +196,18 @@ internal static class MoneyDistribution
         // The rate is applied in double precision: a float multiplication would round money amounts
         // above the ~16.7M the float mantissa can represent exactly, before the cast to long.
         var scaled = (long)(amount * (double)(player.Attributes?[Stats.MoneyAmountRate] ?? 1.0f));
-        if (scaled <= 0)
+        return scaled > 0 && TryPayExact(player, (uint)Math.Min(scaled, int.MaxValue));
+    }
+
+    /// <summary>Attempts a direct amount, applying the same backpack limit as legacy pickups.</summary>
+    internal static bool TryPayExact(Player player, uint amount)
+    {
+        if (amount == 0)
         {
             return false;
         }
 
-        var amountToAdd = (int)Math.Min(scaled, int.MaxValue);
+        var amountToAdd = (int)Math.Min(amount, (uint)int.MaxValue);
         if (player.GameContext?.Configuration?.ClampMoneyOnPickup ?? false)
         {
             var maximumMoney = player.GameContext?.Configuration?.MaximumInventoryMoney ?? int.MaxValue;

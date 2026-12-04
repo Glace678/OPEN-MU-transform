@@ -32,6 +32,8 @@ public class ShowItemCraftingResultPlugIn : IShowItemCraftingResultPlugIn
     /// <inheritdoc />
     public async ValueTask ShowResultAsync(CraftingResult result, Item? createdItem)
     {
+        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player, createdItem is null ? [] : [createdItem]).ConfigureAwait(false);
+
         var itemData = new byte[this._player.ItemSerializer.NeededSpace];
         if (createdItem is { })
         {

@@ -45,6 +45,8 @@ public class ShowShopItemListExtendedPlugIn : IShowShopItemListPlugIn
         var itemSerializer = this._player.ItemSerializer;
         var playerId = requestedPlayer.GetId(this._player);
         var items = requestedPlayer.ShopStorage.Items.ToList();
+        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player, items).ConfigureAwait(false);
+
         int Write()
         {
             var size = PlayerShopItemListExtendedRef.GetRequiredSize(items.Count, PlayerShopItemExtendedRef.GetRequiredSize(itemSerializer.NeededSpace));

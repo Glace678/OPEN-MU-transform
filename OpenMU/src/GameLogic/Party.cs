@@ -371,7 +371,23 @@ public sealed class Party : AsyncDisposable
     private static float CalculatePartyExperiencePerLevel(List<Player> recipients, IAttackable killed)
     {
         var memberCount = recipients.Count;
-        if (BalanceV1.IsEnabled(recipients[0].GameContext.Configuration))
+        var game = recipients[0].GameContext;
+        if (killed is NPC.Monster { StarterBudget: not null } or NPC.Monster { WorldBudget: not null })
+        {
+            var starterTotalLevel = recipients.Sum(p => Math.Max(1d, p.Attributes![Stats.Level]));
+            if (SoloTidesStarterExperience.TryGetBaseReward(killed, starterTotalLevel / memberCount, game, out var starterBase))
+            {
+                var tide = killed.CurrentMap is { } map && game is GameContext liveGame
+                    ? liveGame.GetSoloTidesLocalTide(map.Id)
+                    : 0;
+                var pool = SoloTidesStarterExperience.GetPartyPoolMultiplier(memberCount, tide);
+                var mapRate = killed.CurrentMap?.Definition.ExpMultiplier ?? 1;
+                var weighted = (starterBase * pool * mapRate) / starterTotalLevel;
+                return double.IsFinite(weighted) ? (float)Math.Clamp(weighted, 0, int.MaxValue) : 0;
+            }
+        }
+
+        if (BalanceV1.IsEnabled(game.Configuration))
         {
             var totalRank = recipients.Sum(player => BalanceV1.GetCombatRank(
                 player.Attributes![Stats.Level], player.Attributes[Stats.MasterLevel]));
@@ -419,7 +435,7 @@ public sealed class Party : AsyncDisposable
         return (int)totalBaseExperience;
     }
 
-    private static async ValueTask<int> AwardExperienceAsync(Player player, float perLevel, IAttackable killed)
+    private static async ValueTask<int> AwardExperienceAsync(Player player, float perLevel, IAttackable killed, int eligibleMembers)
     {
         var attributes = player.Attributes!;
         var isAtMaxLevel = (short)attributes[Stats.Level] == player.GameContext.Configuration.MaximumLevel;
@@ -429,10 +445,24 @@ public sealed class Party : AsyncDisposable
 
         if (isAtMaxLevel && isMasterClass)
         {
-            var exp = (int)(perLevel
+            int exp;
+            if (SoloTidesStarterExperience.TryGetMasterReward(killed, attributes[Stats.MasterLevel], player.GameContext, out var baseReward))
+            {
+                var map = killed.CurrentMap;
+                var tide = map is not null && player.GameContext is GameContext context ? context.GetSoloTidesLocalTide(map.Id) : 0;
+                var pool = SoloTidesStarterExperience.GetPartyPoolMultiplier(eligibleMembers, tide);
+                var raw = baseReward * pool * (map?.Definition.ExpMultiplier ?? 1) / Math.Max(1, eligibleMembers)
+                    * player.GameContext.MasterExperienceRate
+                    * (attributes[Stats.MasterExperienceRate] + attributes[Stats.BonusExperienceRate]);
+                exp = double.IsFinite(raw) ? (int)Math.Clamp(raw, 0, int.MaxValue) : 0;
+            }
+            else
+            {
+                exp = (int)(perLevel
                             * (balanceV1Enabled ? playerRank : attributes[Stats.TotalLevel])
                             * player.GameContext.MasterExperienceRate
                             * (attributes[Stats.MasterExperienceRate] + attributes[Stats.BonusExperienceRate]));
+            }
 
             await player.AddMasterExperienceAsync(exp, killed).ConfigureAwait(false);
             return exp;
@@ -524,12 +554,27 @@ public sealed class Party : AsyncDisposable
             return [];
         }
 
+        // A character may be visible briefly at an old camp while it returns to town or
+        // changes zones. Do not increase (or divide) the campaign pool for that session.
+        var campaign = killer is Player attacker && SoloTides.IsEnabled(attacker.GameContext.Configuration);
+        Dictionary<Player, Character>? characters = campaign ? new() : null;
+        bool AtEncounter(Player member) => member.SelectedCharacter is not null
+            && member.IsAlive && killedObject.CurrentMap is { } map && ReferenceEquals(member.CurrentMap, map)
+            && !member.IsAtSafezone();
+
         using (await killer.ObserverLock.ReaderLockAsync().ConfigureAwait(false))
         {
-            this._distributionList.AddRange(
-                this._partyMembers.OfType<Player>()
-                    .Where(p => p.Attributes is { }
-                                && (p == killer || killer.Observers.Contains(p))));
+            foreach (var member in this._partyMembers.OfType<Player>())
+            {
+                if (member.Attributes is null || (member != killer && !killer.Observers.Contains(member))
+                    || (campaign && !AtEncounter(member)))
+                {
+                    continue;
+                }
+
+                this._distributionList.Add(member);
+                characters?.Add(member, member.SelectedCharacter!);
+            }
         }
 
         if (this._distributionList.Count == 0)
@@ -543,7 +588,13 @@ public sealed class Party : AsyncDisposable
         var shares = new List<ExperienceShare>(this._distributionList.Count);
         foreach (var player in this._distributionList)
         {
-            var experience = await AwardExperienceAsync(player, perLevel, killedObject).ConfigureAwait(false);
+            if (characters is not null && (!ReferenceEquals(characters[player], player.SelectedCharacter)
+                || !AtEncounter(player) || !ReferenceEquals(player.Party, this)))
+            {
+                continue;
+            }
+
+            var experience = await AwardExperienceAsync(player, perLevel, killedObject, this._distributionList.Count).ConfigureAwait(false);
             shares.Add(new ExperienceShare(player, experience));
         }
 

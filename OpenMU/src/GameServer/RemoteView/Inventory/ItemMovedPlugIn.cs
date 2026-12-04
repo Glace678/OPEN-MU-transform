@@ -45,6 +45,8 @@ public class ItemMovedPlugIn : IItemMovedPlugIn
             targetStorage = ItemStorageKind.Inventory;
         }
 
+        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player, [item]).ConfigureAwait(false);
+
         int Write()
         {
             var size = ItemMovedRef.GetRequiredSize(itemSerializer.NeededSpace);

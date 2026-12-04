@@ -67,8 +67,15 @@ public class SellItemToNpcAction
 
     private async ValueTask<bool> SellItemAsync(Player player, Item item)
     {
-        var sellingPrice = (int)SoloBalance.ScalePrice(
-            this._itemPriceCalculator.CalculateSellingPrice(item, item.Durability(), player.GameContext.Configuration), player.GameContext.Configuration);
+        var configuration = player.GameContext.Configuration;
+        var value = this._itemPriceCalculator.CalculateNpcSalePrice(item, configuration);
+        if (value is < 0 or > int.MaxValue)
+        {
+            await player.InvokeViewPlugInAsync<IItemSoldToNpcPlugIn>(p => p.ItemSoldToNpcAsync(false)).ConfigureAwait(false);
+            return false;
+        }
+
+        var sellingPrice = (int)value;
         player.Logger.LogDebug("Calculated selling price {0} for item {1}", sellingPrice, item);
         if (!player.TryAddMoney(sellingPrice))
         {

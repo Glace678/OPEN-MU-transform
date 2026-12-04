@@ -70,7 +70,7 @@ internal static class MerchantPriceQuotePacket
             }
 
             buffer[offset + 1] = checked((byte)length);
-            var price = calculator.CalculateFinalBuyingPrice(item, configuration);
+            var price = calculator.CalculateNpcPurchasePrice(item, configuration);
 
             // Match TryPayStoreCostAsync's int32 wallet bound before applying its percentage tax.
             var payable = price is >= 0 and <= int.MaxValue;

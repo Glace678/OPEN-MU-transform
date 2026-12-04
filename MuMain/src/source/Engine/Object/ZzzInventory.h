@@ -188,7 +188,7 @@ void         GetSpecialOptionText(int Type, wchar_t* Text, WORD Option, BYTE Val
 void         RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype = 0, bool bItemTextListBoxUse = false);
 void         RenderRepairInfo(int sz, int sy, ITEM* ip, bool Sell);
 void         RenderSkillInfo(int sx, int sy, int Type, int SkillNum = 0, int iRenderPoint = STRP_NONE);
-void         RequireClass(ITEM_ATTRIBUTE* p);
+void         RequireClass(ITEM_ATTRIBUTE* p, const ITEM* instance = nullptr);
 bool         IsRequireClassRenderItem(const short sType);
 unsigned int getGoldColor(DWORD Gold);
 

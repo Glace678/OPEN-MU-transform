@@ -92,3 +92,8 @@ add_executable(gamepad_playtest
 target_compile_features(gamepad_playtest PRIVATE cxx_std_20)
 target_include_directories(gamepad_playtest PRIVATE ${CMAKE_SOURCE_DIR}/src/source)
 add_test(NAME gamepad_playtest COMMAND gamepad_playtest --verify)
+mu_add_test(
+    NAME core_travel_quote_tests
+    SOURCES TravelQuoteTests.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Network/Server/TravelQuoteCache.cpp
+)

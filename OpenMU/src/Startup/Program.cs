@@ -502,6 +502,13 @@ internal sealed class Program : IDisposable
             contextProvider = await this.PrepareRepositoryProviderAsync(args.Contains("-reinit"), version, args, loggerFactory, changeListener).ConfigureAwait(false);
         }
 
+        // Fail before automatic account creation or mandatory data updates, including when starting without -solo.
+        using (var raw = contextProvider.CreateNewConfigurationContext())
+        {
+            foreach (var configuration in await raw.GetAsync<GameConfiguration>().ConfigureAwait(false))
+                SoloTidesRuntimeProjection.RejectLegacySolo(configuration);
+        }
+
         if (soloRequested)
         {
             if (!string.Equals(version, "season6", StringComparison.OrdinalIgnoreCase))
@@ -509,7 +516,7 @@ internal sealed class Program : IDisposable
                 throw new ArgumentException("The solo profile requires -version:season6.");
             }
 
-            await this.ApplySoloBalanceAsync(contextProvider).ConfigureAwait(false);
+            // Install only after ordinary persisted data updates, using a factory with no DB access.
         }
         else if (balanceV1Profile is { } profile)
         {
@@ -531,6 +538,13 @@ internal sealed class Program : IDisposable
         await ValidateInstalledBalanceProfilesAsync(contextProvider).ConfigureAwait(false);
 
         await this.ApplyMandatoryUpdatesOnStartupAsync(contextProvider, loggerFactory).ConfigureAwait(false);
+        if (soloRequested)
+        {
+            using var read = contextProvider.CreateNewConfigurationContext();
+            foreach (var configuration in await read.GetAsync<GameConfiguration>().ConfigureAwait(false))
+                await SoloTidesRuntimeProjection.InstallAsync(configuration).ConfigureAwait(false);
+            this._logger.Information("SoloTides is active in memory only; stock configuration rows are unchanged.");
+        }
 
         await this.ReadSystemConfigurationAsync(contextProvider).ConfigureAwait(false);
 
@@ -575,32 +589,6 @@ internal sealed class Program : IDisposable
     private static bool IsWildcardAddress(string? address) =>
         IPAddress.TryParse(address, out var parsedAddress)
         && (parsedAddress.Equals(IPAddress.Any) || parsedAddress.Equals(IPAddress.IPv6Any));
-
-    private async Task ApplySoloBalanceAsync(IPersistenceContextProvider provider)
-    {
-        using var readContext = provider.CreateNewConfigurationContext();
-        foreach (var configuration in await readContext.GetAsync<GameConfiguration>().ConfigureAwait(false))
-        {
-            BalanceV1.ValidateProfileMarkers(configuration);
-            if (BalanceV1.IsEnabled(configuration))
-            {
-                throw new InvalidOperationException(
-                    "Cannot install the Solo profile because this configuration already uses balance-v1.");
-            }
-
-            if (SoloBalance.IsEnabled(configuration))
-            {
-                continue;
-            }
-
-            using var context = provider.CreateNewContext(configuration);
-            using var suspension = context.SuspendChangeNotifications();
-            context.Attach(configuration);
-            new SoloBalanceInitializer(context, configuration).Initialize();
-            await context.SaveChangesAsync().ConfigureAwait(false);
-            this._logger.Information("Solo balance v1 installed; existing character progress was preserved.");
-        }
-    }
 
     private async Task ApplyBalanceV1Async(
         IPersistenceContextProvider provider,

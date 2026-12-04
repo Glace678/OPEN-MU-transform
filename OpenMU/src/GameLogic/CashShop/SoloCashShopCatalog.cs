@@ -28,6 +28,12 @@ public static class SoloCashShopCatalog
     /// <returns>The list of available shop offers.</returns>
     public static IReadOnlyList<Offer> GetOffers(GameConfiguration configuration)
     {
+        if (SoloTides.IsEnabled(configuration))
+        {
+            // Use ordinary NPCs and earned loot in the campaign. Keep the legacy wire list shape.
+            return [];
+        }
+
         var supplies = (configuration.Monsters ?? [])
             .Where(m => m.MerchantStore is not null)
             .SelectMany(m => m.MerchantStore!.Items)
