@@ -32,24 +32,34 @@ internal static class StoryCapture
     {
         var map = p.CurrentMap!;
         var region = MapKey(map.Definition);
+        var locale = NarrativeLocale.For(s.Language ?? p.Culture.Name);
+        var culture = System.Globalization.CultureInfo.GetCultureInfo(locale.Code);
         var speakers = map.GetNpcsInRange(p.Position, 3).Where(n => n.Definition.ObjectKind is NpcObjectKind.PassiveNpc or NpcObjectKind.Guard && p.GetDistanceTo(n) <= 3)
             .OrderBy(n => p.GetDistanceTo(n)).ThenBy(n => n.Id).Take(4)
-            .Select(n => new StorySpeaker($"npc:{region}:{n.Definition.Number}:{n.SpawnArea.X1}:{n.SpawnArea.Y1}:{n.SpawnIndex}",
-                n.Definition.Designation.GetTranslation(p.Culture) ?? n.Definition.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), Stance(n.Definition.Number))).ToList();
+            .Select(n => WorldBlueprint.Classic(n.Definition.Number) is { } voice
+                ? new StorySpeaker(voice.Key,voice.Name.In(locale),voice.Stance)
+                : new StorySpeaker($"npc:{region}:{n.Definition.Number}:{n.SpawnArea.X1}:{n.SpawnArea.Y1}:{n.SpawnIndex}",
+                    n.Definition.Designation.GetTranslation(culture) is { } alias && locale.FitsSpeech(alias) ? alias : locale.Choose("Town witness","城镇见证人","城鎮見證人"),
+                    NaturalStance(n.Definition.Number,n.SpawnArea.X1,n.SpawnArea.Y1))).DistinctBy(n => n.Key).ToList();
         if (p.Party is { } party)
         {
             foreach (var bot in party.PartyList.OfType<BotPlayer>().Where(x => x.CurrentMap == map && x.SelectedCharacter != null && p.GetDistanceTo(x) <= 8).Take(3))
-                speakers.Add(new("bot:" + bot.SelectedCharacter!.Id.ToString("N"), bot.Name, Stance(bot.SelectedCharacter.Id.ToByteArray()[0]), true));
+                speakers.Add(new("bot:" + bot.SelectedCharacter!.Id.ToString("N"), bot.Name, NaturalStance(bot.SelectedCharacter.Id.GetHashCode(),0,0), true));
         }
         var roads = map.Definition.EnterGates.Where(g => g.TargetGate?.Map != null)
             .Select(g => MapKey(g.TargetGate!.Map!)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(32).ToArray();
         return new(NarrativeText.Digest(p.Account!.LoginName.ToUpperInvariant()), p.SelectedCharacter!.Id, founder, region,
-            map.Definition.Name.GetTranslation(p.Culture) ?? region, roads, speakers.ToArray(), p.Level, p.Culture.Name, DateTimeOffset.UtcNow, s.Sample(),
+            map.Definition.Name.GetTranslation(culture) is { } name && locale.FitsSpeech(name) ? name : locale.Choose("Uncharted region","未测绘地域","未測繪地域"),
+            roads, speakers.ToArray(), p.Level, locale.Code, DateTimeOffset.UtcNow, s.Sample(),
             p.SelectedCharacter.Inventory?.Items.Where(i => i.ItemSlot < 12 && (i.IsExcellent() || i.IsAncient()))
-                .OrderBy(i => i.ItemSlot).Select(i => i.Definition?.Name.GetTranslation(p.Culture)).FirstOrDefault(),
+                .OrderBy(i => i.ItemSlot).Select(i => i.Definition?.Name.GetTranslation(culture)).FirstOrDefault(),
             p.SelectedCharacter.CharacterClass?.Number ?? 0);
     }
 
-    private static string MapKey(GameMapDefinition map) => $"{map.Number}:{map.Discriminator}";
-    private static string Stance(int n) => (n % 3) switch { 0 => "skeptic", 1 => "keeper", _ => "pathfinder" };
+    internal static bool MayReload(RemotePlayer p) => p.Account is { } a &&
+        (a.State is AccountState.GameMaster or AccountState.GameMasterInvisible || SoloTides.IsEnabled(p.GameContext.Configuration) &&
+            string.Equals(Environment.GetEnvironmentVariable("OPENMU_BIND_ADDRESS"),"127.0.0.1",StringComparison.Ordinal) &&
+            string.Equals(Environment.GetEnvironmentVariable("OPENMU_LOCAL_GAME_USERNAME"),a.LoginName,StringComparison.OrdinalIgnoreCase));
+    internal static string MapKey(GameMapDefinition map) => $"{map.Number}:{map.Discriminator}";
+    private static string NaturalStance(int n,int x,int y) => ((uint)((n*397)^(x*31)^y)%3) switch { 0 => "skeptic", 1 => "keeper", _ => "pathfinder" };
 }

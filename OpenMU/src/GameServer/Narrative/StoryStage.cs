@@ -28,7 +28,7 @@ internal static class StoryStage
                 && b.SelectedCharacter is { } ch && "bot:" + ch.Id.ToString("N") == key);
             if (bot is null || bot.Account?.ChatBanUntil > DateTime.UtcNow) return ValueTask.FromResult<Stage?>(null);
             // Prefixes have protocol semantics in native chat; the adapter, not the model, chooses the channel.
-            var line = (channel == "party" ? "~" : string.Empty) + "[Chronicle] " + NarrativeText.Limit(prose.Split('\n')[0], 80);
+            var line = (channel == "party" ? "~" : string.Empty) + view.Locale.Text("host.stageTag") + " " + NarrativeText.Limit(prose.Split('\n')[0], 80);
             var moderation = new CancelEventArgs();
             leader.GameContext.PlugInManager.GetPlugInPoint<IChatMessageReceivedPlugIn>()?.ChatMessageReceived(leader, line, moderation);
             if (moderation.Cancel) return ValueTask.FromResult<Stage?>(null);

@@ -10,11 +10,15 @@ public sealed class WorldChronicle
     public string Lore { get; set; } = "Beneath the continent, an ancient bell counts roads that have disappeared.";
     public GenreProfile Genre { get; set; } = GenreProfile.Adventure;
     public string GenreName { get; set; } = "Epic adventure";
+    public WorldBlueprint? Blueprint { get; set; }
+    public WorldBlueprint EnsureBlueprint() => this.Blueprint ??= WorldBlueprint.Create(this.Lore, this.Genre);
     public Dictionary<Guid, HeroArc> Heroes { get; set; } = new();
     public Dictionary<string, string> Legacies { get; set; } = new(StringComparer.Ordinal);
     public WitnessNetwork Witnesses { get; set; } = new();
     public List<string> Archives { get; set; } = [];
     public int Confluences { get; set; }
+
+    public sealed record Nemesis(int Monster, string Region, int Rebuffs, int Clashes, bool Avenged, DateTimeOffset Last);
 
     public sealed class HeroArc
     {
@@ -26,13 +30,17 @@ public sealed class WorldChronicle
         public int Seals { get; set; }
         public string? LastCommission { get; set; }
         public string? Offer { get; set; }
+        public Guid OfferKey { get; set; }
         public QuestBoard.Job? Assignment { get; set; }
         public int Kills { get; set; }
         public Guid CombatEpoch { get; set; }
+        public int LastCombatMark { get; set; }
+        public Dictionary<int, Nemesis> Nemeses { get; set; } = new();
         public int LastSample { get; set; }
         public string? EarlyBoss { get; set; }
         public HashSet<string> Observed { get; set; } = new(StringComparer.Ordinal);
         public HashSet<string> Consulted { get; set; } = new(StringComparer.Ordinal);
+        public HashSet<string> WitnessStances { get; set; } = new(StringComparer.Ordinal);
         public string? LastRelic { get; set; }
         public int Evidence { get; set; }
         public bool Pledged { get; set; }

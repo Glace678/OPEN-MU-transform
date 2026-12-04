@@ -6,7 +6,7 @@ using System.Buffers.Binary;
 /// <summary>Versioned duplex Season 6 wire. No extension traffic without an explicit reader request.</summary>
 public static class StoryWire
 {
-    public const byte Code = 0xED, Version = 1, Request = 1, Page = 2, Cue = 3;
+    public const byte Code = 0xED, Version = 1, Request = 1, Page = 2, Cue = 3, Panel = 4;
     public const int Header = 13, PageBytes = 192, MaxPages = 48, MaxRequest = 768;
     private static readonly UTF8Encoding Strict = new(false, true);
 
@@ -19,6 +19,29 @@ public static class StoryWire
         if (id == 0) return false;
         try { command = Strict.GetString(b[Header..]); return !command.Any(char.IsControl); }
         catch (DecoderFallbackException) { return false; }
+    }
+
+    // @language is an optional capability on the existing v1 request. Legacy callers always remain accepted.
+    public static bool SplitLocale(string request, out string? language, out string command)
+    {
+        language = null; command = request;
+        if (!request.StartsWith('@')) return true;
+        var delimiter = request.IndexOf(' ');
+        if (delimiter <= 1 || delimiter >= request.Length - 1 || !NarrativeLocale.TryCode(request[1..delimiter], out var code)) return false;
+        language = code; command = request[(delimiter + 1)..];
+        return true;
+    }
+
+    public static byte[] PanelFrame(uint id, ChroniclePanel panel)
+    {
+        string Field(string s) => NarrativeText.Limit(new string(s.Where(c => !char.IsControl(c)).ToArray()),240);
+        var text = Field(panel.Title) + "\n" + Field(panel.World) + "\n" + Field(panel.Objective);
+        var b = new byte[Header + Encoding.UTF8.GetByteCount(text)];
+        b[0] = 0xC2; BinaryPrimitives.WriteUInt16BigEndian(b.AsSpan(1),(ushort)b.Length);
+        b[3] = Code; b[4] = Version; b[5] = Panel; b[12] = 1;
+        BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(6),id);
+        Encoding.UTF8.GetBytes(text,b.AsSpan(Header));
+        return b;
     }
 
     public static IEnumerable<byte[]> Pages(uint id, string text, bool cue = false)

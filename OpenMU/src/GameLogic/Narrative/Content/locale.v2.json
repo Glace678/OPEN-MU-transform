@@ -1,0 +1,696 @@
+{
+  "ui.fallbackMode": [
+    "Local voices",
+    "本地模板",
+    "本地模板"
+  ],
+  "ui.onlineMode": [
+    "Online inference",
+    "在线模型",
+    "線上模型"
+  ],
+  "ui.none": [
+    "No configured routes.",
+    "尚未配置模型路由。",
+    "尚未配置模型路由。"
+  ],
+  "ui.mode": [
+    "Session: {0}",
+    "会话模式：{0}",
+    "會話模式：{0}"
+  ],
+  "ui.meter": [
+    "{0} · {1}\n{2} requests · {3} input / {4} cached tokens\n{5} repeated prefixes · {6} fallbacks",
+    "{0} · {1}\n请求 {2} 次，输入 {3}、命中 {4} 词元\n前缀复用 {5} 次，回退 {6} 次",
+    "{0} · {1}\n請求 {2} 次，輸入 {3}、命中 {4} 詞元\n字首複用 {5} 次，回退 {6} 次"
+  ],
+  "ui.fallbacks": [
+    "Local replies: {0}",
+    "本地回退：{0} 次",
+    "本地回退：{0} 次"
+  ],
+  "ui.reloadOk": [
+    "Model routes reloaded; current requests continue on their original routes.",
+    "模型路由已热重载。正在进行的推理继续使用原配置。",
+    "模型路由已熱過載。正在進行的推理繼續使用原配置。"
+  ],
+  "ui.reloadFail": [
+    "Invalid model registry. The previous routes are still active.",
+    "模型配置校验失败，已保留上一次可用路由。",
+    "模型配置校驗失敗，已保留上一次可用路由。"
+  ],
+  "ui.reloadDenied": [
+    "Only a server operator or local room host can reload model routes.",
+    "只有服务器管理员或单机房主可以重载模型。",
+    "只有伺服器管理員或單機房主可以過載模型。"
+  ],
+  "ui.operatorSet": [
+    "Director / actor / companion / reflection / scene",
+    "导演／演员／同伴／反思／对戏",
+    "導演／演員／同伴／反思／對戲"
+  ],
+  "host.start": [
+    "Choose and open a family, party or realm timeline first.",
+    "请先选择家族、队伍或全服世界线并开启编年史。",
+    "請先選擇家族、隊伍或全服世界線並開啟編年史。"
+  ],
+  "host.disabled": [
+    "The chronicle is closed on this server. Classic rules are unchanged.",
+    "这座大陆尚未开启编年史。经典玩法不受影响。",
+    "這座大陸尚未開啟編年史。經典玩法不受影響。"
+  ],
+  "host.classic": [
+    "Classic mode. Your chronicle is preserved.",
+    "已切回经典模式。世界线和人物印记均已保存。",
+    "已切回經典模式。世界線和人物印記均已儲存。"
+  ],
+  "host.online": [
+    "Online models enabled for this session; your words and selected memories may leave this server.",
+    "本次会话已启用在线模型。你输入的话和选中的相关记忆可能会发送至配置的模型服务。",
+    "本次會話已啟用線上模型。你輸入的話和選中的相關記憶可能會傳送至配置的模型服務。"
+  ],
+  "host.offline": [
+    "Local voices only.",
+    "已切换为本地模板，不再向外部模型发送内容。",
+    "已切換為本地模板，不再向外部模型傳送內容。"
+  ],
+  "host.audienceScope": [
+    "Public performances belong to party or realm timelines.",
+    "公开演出只在队伍或全服世界线开放。",
+    "公開演出只在隊伍或全服世界線開放。"
+  ],
+  "host.audienceOn": [
+    "Public companion performances in this timeline are audible.",
+    "已开启本世界线的公开演出。",
+    "已開啟本世界線的公開演出。"
+  ],
+  "host.audienceOff": [
+    "Public companion performances are muted.",
+    "已静音公开演出。",
+    "已靜音公開演出。"
+  ],
+  "host.stageDenied": [
+    "A party leader with an open audience can stage one performance every thirty seconds.",
+    "只有已开启听众选项的队长可以演出，每三十秒一次。",
+    "只有已開啟聽眾選項的隊長可以演出，每三十秒一次。"
+  ],
+  "host.slow": [
+    "Please give the scribe a moment.",
+    "书记官尚未落笔，请稍候。",
+    "書記官尚未落筆，請稍候。"
+  ],
+  "host.busy": [
+    "All scribes are busy. Try again after the next bell.",
+    "众书记正忙，稍待下一声钟响再来。",
+    "眾書記正忙，稍待下一聲鐘響再來。"
+  ],
+  "host.error": [
+    "The scribe could not open this chronicle. Classic play is unaffected.",
+    "编年史暂时无法展开，经典玩法不受影响。",
+    "編年史暫時無法展開，經典玩法不受影響。"
+  ],
+  "host.unfounded": [
+    "This timeline has not been founded by its leader.",
+    "这条世界线须由队长或创立者先行开启。",
+    "這條世界線須由隊長或創立者先行開啟。"
+  ],
+  "host.slotExists": [
+    "That slot already contains a chronicle. Open it instead.",
+    "这个槽位已有编年史，请选择开启而不是新建。",
+    "這個槽位已有編年史，請選擇開啟而不是新建。"
+  ],
+  "host.expired": [
+    "This journey no longer belongs to your current party or map.",
+    "队伍或地图已经变更，本轮行动没有写入。",
+    "隊伍或地圖已經變更，本輪行動沒有寫入。"
+  ],
+  "host.changed": [
+    "The chapter changed while the witness was speaking. Consult the new ledger.",
+    "见证人尚未言罢，纪元已翻页。请翻阅新版编年史。",
+    "見證人尚未言罷，紀元已翻頁。請翻閱新版編年史。"
+  ],
+  "host.stageTag": [
+    "[Chronicle]",
+    "【编年史】",
+    "【編年史】"
+  ],
+  "route.action": [
+    "Vanguard",
+    "先遣征伐",
+    "先遣征伐"
+  ],
+  "route.discovery": [
+    "Expedition",
+    "遗迹远征",
+    "遺蹟遠征"
+  ],
+  "route.mystery": [
+    "Cross-examination",
+    "迷案追证",
+    "迷案追證"
+  ],
+  "route.survival": [
+    "Last watch",
+    "末日守望",
+    "末日守望"
+  ],
+  "pace.relax": [
+    "Respite",
+    "战后静息",
+    "戰後靜息"
+  ],
+  "pace.peak": [
+    "Crisis",
+    "危机当头",
+    "危機當頭"
+  ],
+  "pace.sustain": [
+    "Rising stakes",
+    "风雨欲来",
+    "風雨欲來"
+  ],
+  "pace.build": [
+    "Gathering",
+    "线索初现",
+    "線索初現"
+  ],
+  "story.help": [
+    "Read the current objectives, ask a witness, or follow a commission. You can return to classic play at any time.",
+    "查阅卷章、就近拜访见证人，或请领一份委托。你随时可以切回经典玩法。",
+    "查閱卷章、就近拜訪見證人，或請領一份委託。你隨時可以切回經典玩法。"
+  ],
+  "story.full": [
+    "This chronicle is full. Choose another timeline.",
+    "卷册已满，请另选一条世界线。",
+    "卷冊已滿，請另選一條世界線。"
+  ],
+  "story.founder": [
+    "Only this timeline's founder may reshape it.",
+    "只有这条世界线的创立者可以重塑剧情。",
+    "只有這條世界線的創立者可以重塑劇情。"
+  ],
+  "story.badGenre": [
+    "Choose a genre, or use its name and four weights from 0 to 100.",
+    "请选择类型预设，或为自创类型填写四项 0 到 100 的权重。",
+    "請選擇型別預設，或為自創型別填寫四項 0 到 100 的權重。"
+  ],
+  "story.badTheme": [
+    "The premise must have between 1 and 180 characters.",
+    "世界观主题须填写 1 至 180 个字符。",
+    "世界觀主題須填寫 1 至 180 個字元。"
+  ],
+  "story.rewrite": [
+    "The landscape is unchanged, but its powers and promises have been recast. Earned proofs still count.",
+    "地貌未改，势力与誓约却已重写。既得证据仍然有效。",
+    "地貌未改，勢力與誓約卻已重寫。既得證據仍然有效。"
+  ],
+  "story.genre": [
+    "{0} · {1}/{2}/{3}/{4} · {5}. Earned proofs still count.",
+    "{0} · 权重 {1}／{2}／{3}／{4} · {5}。既得证据仍然有效。",
+    "{0} · 權重 {1}／{2}／{3}／{4} · {5}。既得證據仍然有效。"
+  ],
+  "story.defaultGenre": [
+    "Epic adventure",
+    "史诗远征",
+    "史詩遠征"
+  ],
+  "story.newVolume": [
+    "A new witness brings the broken seal of the last volume.",
+    "新见证人携上卷的断印而来，长夜并未就此终结。",
+    "新見證人攜上卷的斷印而來，長夜並未就此終結。"
+  ],
+  "story.needSeal": [
+    "Earn this volume's seal before opening the next.",
+    "须先取得本卷印记，方可开启下一卷。",
+    "須先取得本卷印記，方可開啟下一卷。"
+  ],
+  "story.quiet": [
+    "As the field grows quiet, a road-mark points back to your chapter.",
+    "战声渐歇。尘泥中的旧路标，指向尚未完结的一幕。",
+    "戰聲漸歇。塵泥中的舊路標，指向尚未完結的一幕。"
+  ],
+  "story.high": [
+    "The bell at the edge of the battlefield tolls for a truce.",
+    "战野尽头传来一记暮钟，连追兵也收起了刀锋。",
+    "戰野盡頭傳來一記暮鍾，連追兵也收起了刀鋒。"
+  ],
+  "story.inspect": [
+    "You trace a missing notch on {0}.",
+    "你在「{0}」拓下最后一道缺口。",
+    "你在「{0}」拓下最後一道缺口。"
+  ],
+  "story.listen": [
+    "Beyond {0}, two signals answer where there should have been three.",
+    "「{0}」外只回了两声暗号；本该有第三声。",
+    "「{0}」外只回了兩聲暗號；本該有第三聲。"
+  ],
+  "story.record": [
+    "You enter the tracing in the ledger. No inventory item is needed.",
+    "拓片已铭刻入册，不需保管任何背包道具。",
+    "拓片已銘刻入冊，不需保管任何揹包道具。"
+  ],
+  "story.needOath": [
+    "No oath can be kept or broken before it is sworn.",
+    "未立下誓约，便无所谓守誓或破誓。",
+    "未立下誓約，便無所謂守誓或破誓。"
+  ],
+  "story.pledge": [
+    "The oath is yours to keep or break.",
+    "道路收下了你的誓言。守或破，皆由你抉择。",
+    "道路收下了你的誓言。守或破，皆由你抉擇。"
+  ],
+  "story.keep": [
+    "An intact seal now hangs above the threshold.",
+    "一枚完好封印归于门楣，守望者将记住你的名字。",
+    "一枚完好封印歸於門楣，守望者將記住你的名字。"
+  ],
+  "story.break": [
+    "A broken seal joins the others beneath the threshold.",
+    "断印落入门槛下的灰堆。有人因此得救，也有人从此不再信你。",
+    "斷印落入門檻下的灰堆。有人因此得救，也有人從此不再信你。"
+  ],
+  "story.noBot": [
+    "Invite a server companion and stand close to them first.",
+    "请先邀一位服务器同伴入队，并走近一些。",
+    "請先邀一位伺服器同伴入隊，並走近一些。"
+  ],
+  "story.noNpc": [
+    "No town witness is close enough. You can still gather field evidence here.",
+    "附近没有触手可及的见证人，但可在此勘察、倾听并归档。",
+    "附近沒有觸手可及的見證人，但可在此勘察、傾聽並歸檔。"
+  ],
+  "story.noPartner": [
+    "A second witness must be within earshot.",
+    "需要另一位听得见对话的见证人在场。",
+    "需要另一位聽得見對話的見證人在場。"
+  ],
+  "story.noTies": [
+    "No ties are known to these witnesses yet.",
+    "这里的见证人还说不出彼此之间的联系。",
+    "這裡的見證人還說不出彼此之間的聯絡。"
+  ],
+  "story.noMemory": [
+    "We have not made a memory here yet.",
+    "这地方还没留下你我的旧事。",
+    "這地方還沒留下你我的舊事。"
+  ],
+  "story.speak": [
+    "An answer for {0}:",
+    "{0}的回话：",
+    "{0}的回話："
+  ],
+  "story.formatTitle": [
+    "Volume {0} · Edition {1} · {2}",
+    "第 {0} 卷 · 第 {1} 版 · {2}",
+    "第 {0} 卷 · 第 {1} 版 · {2}"
+  ],
+  "story.world": [
+    "{0} · {1} · {2}",
+    "{0} · {1} · {2}"
+  ],
+  "story.goal": [
+    "Objective: {0}",
+    "当前目标：{0}",
+    "當前目標：{0}"
+  ],
+  "story.spine": [
+    "{0} · {1} · {2}/3 memorial seals",
+    "{0} · {1} · 纪念印记 {2}／3",
+    "{0} · {1} · 紀念印記 {2}／3"
+  ],
+  "story.objectiveIntro": [
+    "Examine a landmark or speak with a witness.",
+    "勘察一处地标，或与附近见证人交谈。",
+    "勘察一處地標，或與附近見證人交談。"
+  ],
+  "story.objectiveAction": [
+    "Overcome {0} foes on real ground.",
+    "实地击败 {0} 名敌人，留下可核实的战绩。",
+    "實地擊敗 {0} 名敵人，留下可核實的戰績。"
+  ],
+  "story.objectiveExplore": [
+    "Read markers in two different regions.",
+    "勘察两片不同地域的遗址。",
+    "勘察兩片不同地域的遺址。"
+  ],
+  "story.objectiveMystery": [
+    "Compare two witnesses of different standing.",
+    "核对两位不同立场的证人。",
+    "核對兩位不同立場的證人。"
+  ],
+  "story.objectiveSurvive": [
+    "Swear an oath and survive one real encounter.",
+    "立下誓约，并经历一场真实战斗。",
+    "立下誓約，並經歷一場真實戰鬥。"
+  ],
+  "story.objectivePity": [
+    " Or inspect, listen and record here.",
+    "也可留在此地，依次勘察、倾听、归档。",
+    "也可留在此地，依次勘察、傾聽、歸檔。"
+  ],
+  "story.objectiveOath": [
+    "Pledge an oath, then choose to keep it or break it.",
+    "立下誓约，再决定守誓或破誓。",
+    "立下誓約，再決定守誓或破誓。"
+  ],
+  "story.objectiveRecord": [
+    "Record the decision on a marker in this region.",
+    "在本地域的地标铭刻这项抉择。",
+    "在本地域的地標銘刻這項抉擇。"
+  ],
+  "story.objectiveDone": [
+    "The chapter is sealed. Open the next volume when ready.",
+    "本卷已封存。准备就绪后可开启下一卷。",
+    "本卷已封存。準備就緒後可開啟下一卷。"
+  ],
+  "story.prof0": [
+    "Scholar's cipher",
+    "学者密文",
+    "學者密文"
+  ],
+  "story.prof1": [
+    "Sentinel's seal",
+    "哨卫凭印",
+    "哨衛憑印"
+  ],
+  "story.prof2": [
+    "Warden's trail",
+    "巡守旧踪",
+    "巡守舊蹤"
+  ],
+  "story.prof3": [
+    "Envoy's warrant",
+    "使节手令",
+    "使節手令"
+  ],
+  "story.family": [
+    "Household chronicle: {0}",
+    "家族传承：{0}",
+    "家族傳承：{0}"
+  ],
+  "story.legacyKept": [
+    "A predecessor carried the promise through the long night.",
+    "先辈曾在漫漫长夜守住这个承诺。",
+    "先輩曾在漫漫長夜守住這個承諾。"
+  ],
+  "story.legacyBroken": [
+    "A predecessor broke the seal to save a road not marked on any map.",
+    "先辈掰断封印，救下了一条地图上没有的道路。",
+    "先輩掰斷封印，救下了一條地圖上沒有的道路。"
+  ],
+  "story.nemesis": [
+    "Nemesis: {0} · rebuffs {1} · {2}",
+    "宿敌：{0} · 受挫 {1} 次 · {2}",
+    "宿敵：{0} · 受挫 {1} 次 · {2}"
+  ],
+  "story.nemesisLive": [
+    "unsettled",
+    "旧债未清",
+    "舊債未清"
+  ],
+  "story.nemesisDone": [
+    "avenged",
+    "血债已偿",
+    "血債已償"
+  ],
+  "quest.offer": [
+    "Unsigned commission: {0}",
+    "尚未签署的委托：{0}",
+    "尚未簽署的委託：{0}"
+  ],
+  "quest.already": [
+    "Already undertaken: {0}",
+    "正在执行的委托：{0}",
+    "正在執行的委託：{0}"
+  ],
+  "quest.noOffer": [
+    "Request a commission before accepting it.",
+    "先请领一份委托，再确认接取。",
+    "先請領一份委託，再確認接取。"
+  ],
+  "quest.accept": [
+    "Commission accepted: {0}\nYou can also inspect, listen and record a local dossier.",
+    "已接取委托：{0}\n无法奔赴目标时，也可就地勘察、倾听、归档，提交三段证据。",
+    "已接取委託：{0}\n無法奔赴目標時，也可就地勘察、傾聽、歸檔，提交三段證據。"
+  ],
+  "quest.change": [
+    "Proposed commission: {0}",
+    "见证人拟议的委托：{0}",
+    "見證人擬議的委託：{0}"
+  ],
+  "quest.done": [
+    "Commission recorded. Your memorial seal is kept in the chronicle.",
+    "委托已录入正卷。纪念印记留在编年史，不占背包。",
+    "委託已錄入正卷。紀念印記留在編年史，不佔揹包。"
+  ],
+  "quest.survey": [
+    "Survey ruins · inspect a second region.",
+    "跨城遗迹勘测：到另一地域勘察遗迹。",
+    "跨城遺蹟勘測：到另一地域勘察遺蹟。"
+  ],
+  "quest.parley": [
+    "Cross-examine witnesses · consult two different witnesses of different stances.",
+    "双证人交叉求证：向两位不同立场的见证人核对记录。",
+    "雙證人交叉求證：向兩位不同立場的見證人核對記錄。"
+  ],
+  "quest.pursue": [
+    "Break the vanguard · earn the required local combat proofs.",
+    "清剿前线强敌：完成要求数量的真实战斗战绩。",
+    "清剿前線強敵：完成要求數量的真實戰鬥戰績。"
+  ],
+  "quest.safeguard": [
+    "Old road pledge · carry its record to a second region and keep your oath.",
+    "古道信物护送：将档案带到另一地域，完成守誓。",
+    "古道信物護送：將檔案帶到另一地域，完成守誓。"
+  ],
+  "quest.patrol": [
+    "Companion patrol · record a road-mark with a nearby party companion.",
+    "同伴巡逻：与真实队伍同伴一同勘察并为地标归档。",
+    "同伴巡邏：與真實隊伍同伴一同勘察併為地標歸檔。"
+  ],
+  "quest.revenge": [
+    "The named debt · defeat your recorded nemesis (or gather the local alternate dossier).",
+    "追讨具名宿敌：击败档案中的宿敌，或提交本地替代证据。",
+    "追討具名宿敵：擊敗檔案中的宿敵，或提交本地替代證據。"
+  ],
+  "quest.omen": [
+    "Read the omen · witness two kinds of field signs before recording them.",
+    "夜兆勘验：查实两种实地迹象再铭刻入卷。",
+    "夜兆勘驗：查實兩種實地跡象再銘刻入卷。"
+  ],
+  "quest.cordon": [
+    "Hold the passage · survive combat and listen to a field signal.",
+    "守住关隘：经历一次真实战斗，随后倾听此处讯号。",
+    "守住關隘：經歷一次真實戰鬥，隨後傾聽此處訊號。"
+  ],
+  "npc.skeptic": [
+    "The wax may lie. Who saw the hand that pressed it?",
+    "蜡印会撒谎。按下它的那只手，谁亲眼见过？",
+    "蠟印會撒謊。按下它的那隻手，誰親眼見過？"
+  ],
+  "npc.keeper": [
+    "Bring the old seal here. I can tell you which of its lines was cut last.",
+    "把旧封印拿来。我认得哪道刻痕是最后添上去的。",
+    "把舊封印拿來。我認得哪道刻痕是最後添上去的。"
+  ],
+  "npc.pathfinder": [
+    "Keep the stones to your right. Where the path ends, the sound carries on.",
+    "贴着右侧的石头走。路尽之处，声响还会向前。",
+    "貼著右側的石頭走。路盡之處，聲響還會向前。"
+  ],
+  "npc.botSkeptic": [
+    "Count those lamps again. One has gone dark.",
+    "再数一遍路灯。方才有一盏灭了。",
+    "再數一遍路燈。方才有一盞滅了。"
+  ],
+  "npc.botGuide": [
+    "The old road sings beneath our feet. Put a hand to the stones.",
+    "旧路在脚下低鸣。用手贴一贴这些石头。",
+    "舊路在腳下低鳴。用手貼一貼這些石頭。"
+  ],
+  "npc.secondSkeptic": [
+    "A report is not a witness. Who saw it first?",
+    "传闻不是亲眼所见。最先看到的人是谁？",
+    "傳聞不是親眼所見。最先看到的人是誰？"
+  ],
+  "npc.secondGuide": [
+    "Lay the two seals side by side before we decide.",
+    "先把两枚封印放在一起，再下定论。",
+    "先把兩枚封印放在一起，再下定論。"
+  ],
+  "memory.you": [
+    "You once said: {0}",
+    "你曾对我说：{0}",
+    "你曾對我說：{0}"
+  ],
+  "memory.reply": [
+    "I replied: {0}",
+    "我当时答道：{0}",
+    "我當時答道：{0}"
+  ],
+  "memory.digest": [
+    "Older impression: {0}",
+    "旧日印象：{0}",
+    "舊日印象：{0}"
+  ],
+  "memory.summary": [
+    "An earlier exchange left this promise or detail: {0}",
+    "更早一轮交谈中留下的约定或要紧细节：{0}",
+    "更早一輪交談中留下的約定或要緊細節：{0}"
+  ],
+  "memory.seen": [
+    "Witnessed: {0} {1}",
+    "亲眼所见：{0}{1}",
+    "親眼所見：{0}{1}"
+  ],
+  "memory.heard": [
+    "Heard ({0}% confidence): {1} {2}",
+    "道听途说（可信度 {0}%）：{1}{2}",
+    "道聽途說（可信度 {0}%）：{1}{2}"
+  ],
+  "memory.your": [
+    "[your deed]",
+    "【你的事迹】",
+    "【你的事蹟】"
+  ],
+  "memory.house": [
+    "[your household]",
+    "【家族旧事】",
+    "【家族舊事】"
+  ],
+  "memory.other": [
+    "[another traveller]",
+    "【另一位旅人】",
+    "【另一位旅人】"
+  ],
+  "memory.world": [
+    "[this world]",
+    "【此世传闻】",
+    "【此世傳聞】"
+  ],
+  "memory.old": [
+    "An older report survives, but its detail is disputed.",
+    "尚存一则旧传闻，细节已难考证。",
+    "尚存一則舊傳聞，細節已難考證。"
+  ],
+  "event.victory": [
+    "Victory was witnessed over {0}.",
+    "有人亲眼见证「{0}」落败。",
+    "有人親眼見證「{0}」落敗。"
+  ],
+  "event.fall": [
+    "A traveller escaped {0} with a debt still to settle.",
+    "一位旅人在「{0}」手下败退，留下未偿的旧债。",
+    "一位旅人在「{0}」手下敗退，留下未償的舊債。"
+  ],
+  "event.clash": [
+    "The name {0} is being whispered after repeated clashes.",
+    "接连几场冲突之后，「{0}」的名号开始沿驿路传播。",
+    "接連幾場衝突之後，「{0}」的名號開始沿驛路傳播。"
+  ],
+  "event.revenge": [
+    "A long quarrel ended when {0} fell.",
+    "「{0}」已倒下，一笔旷日持久的旧债得偿。",
+    "「{0}」已倒下，一筆曠日持久的舊債得償。"
+  ],
+  "event.relic": [
+    "A relic was shown to the witnesses: {0}.",
+    "见证人在此看过一件遗物：{0}。",
+    "見證人在此看過一件遺物：{0}。"
+  ],
+  "event.relicAnonymous": [
+    "A rare heirloom was shown to the witnesses.",
+    "见证人在此看过一件罕见的传世遗物。",
+    "見證人在此看過一件罕見的傳世遺物。"
+  ],
+  "event.oathKept": [
+    "A traveller saw an old oath through.",
+    "一位旅人守住了旧日誓约。",
+    "一位旅人守住了舊日誓約。"
+  ],
+  "event.oathBroken": [
+    "A traveller refused to uphold an old oath.",
+    "一位旅人拒绝再守旧日誓约。",
+    "一位旅人拒絕再守舊日誓約。"
+  ],
+  "tie.ally": [
+    "allies",
+    "盟友",
+    "盟友"
+  ],
+  "tie.kin": [
+    "kin",
+    "亲缘",
+    "親緣"
+  ],
+  "tie.mentor": [
+    "mentor",
+    "师承",
+    "師承"
+  ],
+  "tie.confidant": [
+    "confidants",
+    "知己",
+    "知己"
+  ],
+  "tie.rival": [
+    "rivals",
+    "宿争",
+    "宿爭"
+  ],
+  "tie.feud": [
+    "old feud",
+    "世仇",
+    "世仇"
+  ],
+  "tie.truce": [
+    "uneasy truce",
+    "暂时休战",
+    "暫時休戰"
+  ],
+  "tie.pact": [
+    "secret pact",
+    "密盟",
+    "密盟"
+  ],
+  "tie.watch": [
+    "watch partners",
+    "共守一线",
+    "共守一線"
+  ],
+  "role.genesis": [
+    "Genesis",
+    "创世",
+    "創世"
+  ],
+  "role.director": [
+    "Director",
+    "主线导演",
+    "主線導演"
+  ],
+  "role.actor": [
+    "Witness",
+    "见证人",
+    "見證人"
+  ],
+  "role.companion": [
+    "Companion",
+    "随行同伴",
+    "隨行同伴"
+  ],
+  "role.reflection": [
+    "Reflection",
+    "记忆提炼",
+    "記憶提煉"
+  ],
+  "role.scene": [
+    "Scene partner",
+    "对手戏",
+    "對手戲"
+  ],
+  "role.*": [
+    "All roles",
+    "所有角色",
+    "所有角色"
+  ]
+}

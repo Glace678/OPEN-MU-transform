@@ -13,8 +13,12 @@ internal sealed class StorySession
     private readonly object _sync = new();
     private Guid _hero;
     private int _kills;
-    private string? _boss;
-    private int _bossAt;
+    private readonly CombatMark?[] _marks = new CombatMark?[24];
+    private readonly (int Id, int Count, bool Hostile)[] _contacts = new (int,int,bool)[8];
+    private int _sequence, _head, _covered, _contactHead;
+    private long _lastInterjection = long.MinValue / 2;
+    internal string? Language { get; set; }
+    internal bool NativePanel { get; set; }
     private Guid _epoch;
     private CancellationTokenSource? _active;
     private uint _lastId;
@@ -36,7 +40,7 @@ internal sealed class StorySession
         {
             if (this._hero != hero || this.Scope != scope || this.Slot != slot || !this.Enabled)
             {
-                this._kills = 0; this._boss = null; this._bossAt = 0; this._epoch = Guid.NewGuid(); this.Online = false; this._audience = false;
+                this.ClearBattle(); this._epoch = Guid.NewGuid(); this.Online = false; this._audience = false;
             }
             this._hero = hero; this.Scope = scope; this.Slot = slot; this.Enabled = true;
         }
@@ -48,7 +52,7 @@ internal sealed class StorySession
         {
             this._active?.Cancel();
             this._active = null;
-            if (leave) { this._audience = false; this.Enabled = false; this.Online = false; this._kills = 0; this._boss = null; this._hero = default; }
+            if (leave) { this._audience = false; this.Enabled = false; this.Online = false; this.ClearBattle(); this._hero = default; this.Language=null; this.NativePanel=false; }
         }
     }
 
@@ -67,16 +71,46 @@ internal sealed class StorySession
         }
     }
 
-    internal bool Kill(Guid who, string? boss)
+    private void ClearBattle()
+    {
+        this._kills = this._sequence = this._head = this._covered = this._contactHead = 0;
+        Array.Clear(this._marks); Array.Clear(this._contacts);
+    }
+
+    internal bool Battle(Guid who,int id,string site,bool won,bool strong)
     {
         lock (this._sync)
         {
             if (!this.Enabled || this._hero != who) return false;
-            if (this._kills < int.MaxValue) this._kills++;
-            if (boss != null) { this._boss = boss; this._bossAt = this._kills; }
+            if (won && this._kills < int.MaxValue) this._kills++;
+            int i=0;
+            while (i<this._contacts.Length && (this._contacts[i].Id!=id || this._contacts[i].Count==0)) i++;
+            if (i == this._contacts.Length) { i=this._contactHead++ & 7; this._contacts[i]=(id,0,false); }
+            var c = this._contacts[i];
+            var count = c.Count >= 180 ? 1 : c.Count + 1;
+            CombatMarkKind? mark = !won ? CombatMarkKind.Defeat :
+                strong || c.Hostile ? CombatMarkKind.Victory : count % 6 == 0 ? CombatMarkKind.HostileClash : null;
+            this._contacts[i] = (id,count,mark is CombatMarkKind.Defeat or CombatMarkKind.HostileClash);
+            if (mark is { } m)
+            {
+                this._marks[this._head] = new(++this._sequence,id,site,m,strong);
+                this._head = (this._head+1)%this._marks.Length;
+                this._covered = Math.Min(this._marks.Length,this._covered+1);
+            }
+
             this._lastHit = Environment.TickCount64;
-            if (this._armed || this._lastHit - this._lastCue < 30000 || (boss == null && this._kills % 3 != 0)) return false;
-            this._armed = true;
+            if (this._armed || this._lastHit-this._lastCue < 30000 || (mark == null && this._kills%3 != 0)) return false;
+            return this._armed = true;
+        }
+    }
+
+    internal bool MayInterject()
+    {
+        lock (this._sync)
+        {
+            var now=Environment.TickCount64;
+            if (now-this._lastInterjection<14000) return false;
+            this._lastInterjection=now;
             return true;
         }
     }
@@ -98,7 +132,13 @@ internal sealed class StorySession
 
     internal CombatSample Sample()
     {
-        lock (this._sync) return new(this._kills, this._boss, this._epoch, this._bossAt);
+        lock (this._sync)
+        {
+            var marks = new CombatMark[this._covered];
+            var start = (this._head - this._covered + this._marks.Length) % this._marks.Length;
+            for (var i = 0; i < marks.Length; i++) marks[i] = this._marks[(start+i)%this._marks.Length]!;
+            return new(this._kills,Epoch:this._epoch,Marks:marks);
+        }
     }
 
     internal CancellationTokenSource? TryBegin(uint id, bool immediate)

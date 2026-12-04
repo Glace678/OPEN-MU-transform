@@ -58,7 +58,7 @@ public sealed class ProviderTransport(HttpClient http)
             if (key != null) req.Headers.Add("x-api-key", key);
             var rules = Text(p.Prefix);
             if (r.Cache == "anthropic") rules["cache_control"] = new JsonObject { ["type"] = "ephemeral" };
-            return new() { ["model"] = r.Model, ["max_tokens"] = 300, ["stream"] = true, ["system"] = new JsonArray(rules),
+            return new() { ["model"] = r.Model, ["max_tokens"] = p.MaxOutput, ["stream"] = true, ["system"] = new JsonArray(rules),
                 ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = p.Suffix }) };
         }
         if (r.Api == "gemini")
@@ -66,13 +66,13 @@ public sealed class ProviderTransport(HttpClient http)
             if (key != null) req.Headers.Add("x-goog-api-key", key);
             static JsonObject Parts(string s) => new() { ["parts"] = new JsonArray(new JsonObject { ["text"] = s }) };
             var body = new JsonObject { ["contents"] = new JsonArray(Parts(p.Suffix)),
-                ["generationConfig"] = new JsonObject { ["maxOutputTokens"] = 300, ["responseMimeType"] = "application/json" } };
+                ["generationConfig"] = new JsonObject { ["maxOutputTokens"] = p.MaxOutput, ["responseMimeType"] = "application/json" } };
             if (r.Cache == "gemini" && r.CachedHash == p.Hash && r.CachedContent is { Length: > 0 }) body["cachedContent"] = r.CachedContent;
             else body["systemInstruction"] = Parts(p.Prefix);
             return body;
         }
         if (key != null) req.Headers.Authorization = new("Bearer", key);
-        var open = new JsonObject { ["model"] = r.Model, ["stream"] = true, ["max_tokens"] = 300,
+        var open = new JsonObject { ["model"] = r.Model, ["stream"] = true, ["max_tokens"] = p.MaxOutput,
             ["messages"] = new JsonArray(new JsonObject { ["role"] = "system", ["content"] = p.Prefix },
                 new JsonObject { ["role"] = "user", ["content"] = p.Suffix }) };
         if (r.Cache is "openai" or "vllm") open["stream_options"] = new JsonObject { ["include_usage"] = true };
@@ -97,8 +97,8 @@ public sealed class ProviderTransport(HttpClient http)
                 if ((string?)part?["type"] == "text") text.Append((string?)part?["text"]);
             if ((root["message"]?["usage"] ?? root["usage"]) is { } u && u["input_tokens"] != null)
             {
-                cached = Number(u["cache_read_input_tokens"]);
-                total = Number(u["input_tokens"]) + cached + Number(u["cache_creation_input_tokens"]);
+                if (u["cache_read_input_tokens"] != null) cached = Number(u["cache_read_input_tokens"]);
+                total = Math.Max(total, Number(u["input_tokens"]) + cached + Number(u["cache_creation_input_tokens"]));
             }
         }
         else

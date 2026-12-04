@@ -1,33 +1,58 @@
 // Licensed under the MIT License. See LICENSE in the project root.
 namespace MUnique.OpenMU.GameServer.Narrative;
 
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.GameLogic;
+using MUnique.OpenMU.GameLogic.Attributes;
+using MUnique.OpenMU.GameLogic.Narrative;
 using MUnique.OpenMU.GameLogic.NPC;
 using MUnique.OpenMU.GameLogic.PlugIns;
+using MUnique.OpenMU.GameServer.RemoteView;
 using MUnique.OpenMU.PlugIns;
 
-/// <summary>Only opted-in characters have battle counters; disconnect clears session-local work.</summary>
+/// <summary>Server-credited victory and defeat, sampled on the native combat event without IO.</summary>
 [PlugIn]
 [Guid("A1FA4DF6-32F4-4C8C-9E39-74D423730435")]
 public sealed class NarrativeEventsPlugIn : IAttackableGotKilledPlugIn, IPlayerStateChangedPlugIn
 {
+    private static readonly ConditionalWeakTable<MonsterDefinition,Threat> Threats = new();
+
     public ValueTask AttackableGotKilledAsync(IAttackable killed, IAttacker? killer)
     {
-        if (killer is MUnique.OpenMU.GameServer.RemoteView.RemotePlayer p && killed is Monster { IsSummonedMonster: false } m && p.SelectedCharacter is { } ch
-            && StorySession.Find(p, out var session) && session!.Kill(ch.Id, m.Definition.Number is 459 or 275 ? m.Definition.Designation.GetTranslation(p.Culture) : null))
-            StoryCue.Arm(p, session, ch.Id);
+        if (killed is Monster { IsSummonedMonster:false } m && killer is RemotePlayer winner && winner.SelectedCharacter is { } hero &&
+            StorySession.Find(winner,out var s) && s!.Battle(hero.Id,m.Definition.Number,StoryCapture.MapKey(m.CurrentMap.Definition),true,Classify(m)))
+            StoryCue.Arm(winner,s,hero.Id);
+        if (killed is RemotePlayer victim && killer is Monster { IsSummonedMonster:false } monster && victim.SelectedCharacter is { } fallen &&
+            StorySession.Find(victim,out var session) && session!.Battle(fallen.Id,monster.Definition.Number,StoryCapture.MapKey(monster.CurrentMap.Definition),false,Classify(monster)))
+            StoryCue.Arm(victim,session,fallen.Id);
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask PlayerStateChangedAsync(Player player, State previousState, State currentState)
+    private static bool Classify(Monster m) => Threats.GetValue(m.Definition,d =>
     {
-        if (StorySession.Find(player, out var session))
+        var level = 0; var hp = 0f;
+        foreach (var a in d.Attributes ?? [])
         {
-            if (currentState == PlayerState.ChangingMap) session!.Reset(false);
-            else if (currentState == PlayerState.CharacterSelection || currentState == PlayerState.Authenticated
-                || currentState == PlayerState.Disconnected || currentState == PlayerState.Finished) session!.Reset(true);
+            if (a.AttributeDefinition == Stats.Level) level = (int)a.Value;
+            else if (a.AttributeDefinition == Stats.MaximumHealth) hp = a.Value;
         }
+
+        return new(ThreatRegistry.IsStrong(d.Number,level,hp,d.RespawnDelay,d.Designation));
+    }).Strong;
+
+    public ValueTask PlayerStateChangedAsync(Player player,State previousState,State currentState)
+    {
+        if (StorySession.Find(player,out var s))
+        {
+            if (currentState == PlayerState.ChangingMap) s!.Reset(false);
+            else if (currentState == PlayerState.CharacterSelection || currentState == PlayerState.Authenticated ||
+                     currentState == PlayerState.Disconnected || currentState == PlayerState.Finished) s!.Reset(true);
+        }
+
         return ValueTask.CompletedTask;
     }
+
+    private sealed record Threat(bool Strong);
 }

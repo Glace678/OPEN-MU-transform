@@ -8,20 +8,7 @@ public sealed record SpeechEnvelope(string Act, string Line, int[] Facts, string
 {
     public static SpeechEnvelope? Parse(string raw, int factCount, bool companion)
     {
-        if (raw.Length > 12000) return null;
-        var s = raw.Trim();
-        if (s.StartsWith("<think>", StringComparison.OrdinalIgnoreCase))
-        {
-            var end = s.IndexOf("</think>", StringComparison.OrdinalIgnoreCase);
-            if (end < 0) return null;
-            s = s[(end + 8)..].TrimStart();
-        }
-        if (s.StartsWith("```", StringComparison.Ordinal) && s.EndsWith("```", StringComparison.Ordinal))
-        {
-            var nl = s.IndexOf('\n');
-            if (nl < 3 || (s[..nl].Trim() is not ("```" or "```json"))) return null;
-            s = s[(nl + 1)..^3].Trim();
-        }
+        if (Unwrap(raw) is not { } s) return null;
         try
         {
             using var doc = JsonDocument.Parse(s, new() { AllowTrailingCommas = true, MaxDepth = 6 });
@@ -45,6 +32,26 @@ public sealed record SpeechEnvelope(string Act, string Line, int[] Facts, string
             }
             return new(act, line, facts.Order().ToArray(), proposal);
         }
-        catch (JsonException) { return null; }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException) { return null; }
+    }
+
+    internal static string? Unwrap(string raw)
+    {
+        if (raw.Length > 12000) return null;
+        var s = raw.Trim();
+        if (s.StartsWith("<think>", StringComparison.OrdinalIgnoreCase))
+        {
+            var end = s.IndexOf("</think>", StringComparison.OrdinalIgnoreCase);
+            if (end < 0) return null;
+            s = s[(end + 8)..].TrimStart();
+        }
+        if (s.StartsWith("```", StringComparison.Ordinal) && s.EndsWith("```", StringComparison.Ordinal))
+        {
+            var nl = s.IndexOf('\n');
+            if (nl < 3 || (s[..nl].Trim() is not ("```" or "```json"))) return null;
+            s = s[(nl + 1)..^3].Trim();
+        }
+
+        return s;
     }
 }

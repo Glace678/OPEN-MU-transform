@@ -11,87 +11,113 @@ using MUnique.OpenMU.GameServer.RemoteView;
 using MUnique.OpenMU.Network.PlugIns;
 using MUnique.OpenMU.PlugIns;
 
-/// <summary>Only an explicit opt-in request on an enabled host opens a narrative timeline. Never waits for inference.</summary>
+/// <summary>Explicit locale and session negotiation; the game packet loop never waits for narrative IO.</summary>
 [PlugIn]
 [Guid("237D9703-A689-441E-B684-966F53829294")]
-[MinimumClient(6, 0, ClientLanguage.Invariant)]
+[MinimumClient(6,0,ClientLanguage.Invariant)]
 internal sealed class StoryPacketHandlerPlugIn : IPacketHandlerPlugIn
 {
-    private const string Start = "start family|party|realm [slot 0..7]; online opts this session into configured model routes; classic leaves.";
     public byte Key => StoryWire.Code;
     public bool IsEncryptionExpected => false;
 
-    public ValueTask HandlePacketAsync(Player player, Memory<byte> packet)
+    public ValueTask HandlePacketAsync(Player player,Memory<byte> packet)
     {
-        if (player is not RemotePlayer p || p.SelectedCharacter is not { } hero || p.CurrentMap is null || p.Account is null ||
-            (p.PlayerState.CurrentState != PlayerState.EnteredWorld && p.PlayerState.CurrentState != PlayerState.NpcDialogOpened) ||
-            !StoryWire.TryRequest(packet.Span, out var id, out var command)) return ValueTask.CompletedTask;
-        var (verb, args) = StoryDirector.Split(command);
-        var root = Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_STORE");
-        if (string.IsNullOrWhiteSpace(root)) return StoryHost.SendAsync(p, id, "The chronicle is closed on this server. Classic rules are unchanged.");
-        var s = StorySession.For(p);
-        if (verb == "classic") { s.Reset(true); return StoryHost.SendAsync(p, id, "Classic mode. Your chronicle is preserved."); }
-        if (verb == "start" || verb == "new")
+        if (player is not RemotePlayer p || p.SelectedCharacter is not { } hero || p.CurrentMap==null || p.Account==null ||
+            (p.PlayerState.CurrentState!=PlayerState.EnteredWorld && p.PlayerState.CurrentState!=PlayerState.NpcDialogOpened) ||
+            !StoryWire.TryRequest(packet.Span,out var id,out var payload) || !StoryWire.SplitLocale(payload,out var language,out var command)) return ValueTask.CompletedTask;
+        var s=StorySession.For(p);
+        if (language!=null) { s.Language=language; s.NativePanel=true; }
+        var l=NarrativeLocale.For(s.Language ?? p.Culture.Name);
+        var (verb,args)=StoryDirector.Split(command);
+        var root=Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_STORE");
+        if (string.IsNullOrWhiteSpace(root)) return Say("host.disabled");
+        if (verb=="classic") { s.Reset(true); return Say("host.classic"); }
+        if (verb is "models" or "reload")
         {
-            var parts = args.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            var scope = parts.Length == 0 ? "family" : parts[0];
-            int slot = 0;
-            if (parts.Length > 2 || (parts.Length == 2 && (!int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out slot) || slot > 7))
-                || StoryCapture.World(p, scope, slot, out _) == null) return StoryHost.SendAsync(p, id, Start);
-            s.Select(hero.Id, scope, slot);
+            if (verb=="reload" && !StoryCapture.MayReload(p)) return Say("ui.reloadDenied");
+            bool online=s.Online;
+            if (s.TryBegin(id,false) is not { } job) return Say("host.slow");
+            if (StoryHost.TryQueue(async () =>
+            {
+                try
+                {
+                    if (job.IsCancellationRequested || (verb=="reload" && !await p.RunPersistenceExclusiveAsync(
+                        () => ValueTask.FromResult(StoryCapture.MayReload(p)),job.Token).ConfigureAwait(false))) return;
+                    await StoryHost.SendAsync(p,id,StoryHost.Routing(l,online,verb=="reload"),job.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (job.IsCancellationRequested) { }
+                finally { s.Finish(job); }
+            })) return ValueTask.CompletedTask;
+            s.Finish(job);
+            return Say("host.busy");
         }
-        if (!s.Enabled || StoryCapture.World(p, s.Scope, s.Slot, out var founder) is not { } world)
-            return StoryHost.SendAsync(p, id, Start);
-        if (verb is "online" or "offline") { s.Online = verb == "online"; s.Reset(false); return StoryHost.SendAsync(p, id, s.Online ?
-            "Configured inference routes enabled for this session; your words and selected memories may leave this server." : "Local voices only."); }
-        if (verb == "audience")
+        if (verb=="online" || verb=="offline")
         {
-            if (args is not ("on" or "off") || s.Scope == "family") return StoryHost.SendAsync(p, id, "Choose audience on or audience off in a party or realm chronicle.");
-            s.SetAudience(args == "on");
-            return StoryHost.SendAsync(p, id, args == "on" ? "Public companion performances in this timeline are audible." : "Public companion performances are muted.");
+            // Scope and mode are distinct. Changing inference mode never creates a world line implicitly.
+            if (!s.Enabled) return Say("host.start");
+            s.Reset(false);
+            s.Online=verb=="online";
+            return Say(s.Online ? "host.online" : "host.offline");
         }
-        if (verb == "perform" && (args is not ("nearby" or "party") || p.Party?.PartyMaster != p || p.Account?.ChatBanUntil > DateTime.UtcNow ||
-            !s.TryStage(hero.Id, false))) return StoryHost.SendAsync(p, id, "A party leader with audience on may stage one public scene every thirty seconds.");
-        if (verb == "models") return StoryHost.SendAsync(p, id, "Configured model roles (no secrets): " + StoryHost.Routes());
-        if (s.TryBegin(id, verb is "start" or "new") is not { } request) return StoryHost.SendAsync(p, id, "Please give the scribe a moment.");
-        return QueueTurn(p, s, root, world, founder, id, command, request, false);
+        if (verb is "start" or "new")
+        {
+            var parts=args.Split(' ',StringSplitOptions.RemoveEmptyEntries); var scope=parts.Length==0 ? "family" : parts[0]; var slot=0;
+            if (parts.Length>2 || (parts.Length==2 && (!int.TryParse(parts[1],NumberStyles.None,CultureInfo.InvariantCulture,out slot) || slot>7)) ||
+                StoryCapture.World(p,scope,slot,out _)==null) return Say("host.start");
+            s.Select(hero.Id,scope,slot);
+        }
+        if (!s.Enabled || StoryCapture.World(p,s.Scope,s.Slot,out var founder) is not { } world) return Say("host.start");
+        if (verb=="audience")
+        {
+            if (args is not ("on" or "off") || s.Scope=="family") return Say("host.audienceScope");
+            s.SetAudience(args=="on"); return Say(args=="on" ? "host.audienceOn" : "host.audienceOff");
+        }
+        if (verb=="perform" && (args is not ("nearby" or "party") || p.Party?.PartyMaster!=p || p.Account.ChatBanUntil>DateTime.UtcNow ||
+            !s.TryStage(hero.Id,false))) return Say("host.stageDenied");
+        if (s.TryBegin(id,verb is "start" or "new") is not { } request) return Say("host.slow");
+        return QueueTurn(p,s,root,world,founder,id,command,request,false);
+
+        ValueTask Say(string key) => StoryHost.SendAsync(p,id,l.Text(key));
     }
 
-    internal static ValueTask QueueTurn(RemotePlayer p, StorySession s, string root, string world, bool founder, uint id,
-        string command, CancellationTokenSource request, bool cue)
+    internal static ValueTask QueueTurn(RemotePlayer p,StorySession s,string root,string world,bool founder,uint id,string command,CancellationTokenSource job,bool cue)
     {
-        var view = StoryCapture.Snapshot(p, s, founder);
-        var scopeNow = s.Scope; var slotNow = s.Slot; var online = s.Online; var mapNow = p.CurrentMap;
+        var view=StoryCapture.Snapshot(p,s,founder);
+        if (command.StartsWith("talk ",StringComparison.OrdinalIgnoreCase) && s.Online && view.Speakers.Any(x=>x.Companion))
+            view=view with { PermitInterjection=s.MayInterject() };
+        var scope=s.Scope; var slot=s.Slot; var online=s.Online; var map=p.CurrentMap; var panel=s.NativePanel;
+        ValueTask<bool> Authorized() => p.RunPersistenceExclusiveAsync(() => ValueTask.FromResult(!job.IsCancellationRequested &&
+            p.Connection is { Connected:true } && p.SelectedCharacter?.Id==view.Character && p.CurrentMap==map && s.Enabled && s.Scope==scope && s.Slot==slot &&
+            StoryCapture.World(p,scope,slot,out var mustDirect)==world && mustDirect==view.CanDirect),job.Token);
+
         if (!StoryHost.TryQueue(async () =>
         {
             try
             {
-                var performance = await StoryHost.RunAsync(root, world, view, command, online,
-                    () => p.RunPersistenceExclusiveAsync(() => new ValueTask<bool>(p.SelectedCharacter?.Id == view.Character && p.CurrentMap == mapNow &&
-                        StoryCapture.World(p, scopeNow, slotNow, out var stillFounder) == world && stillFounder == view.CanDirect), request.Token), request.Token).ConfigureAwait(false);
-                var valid = await p.RunPersistenceExclusiveAsync(() => new ValueTask<bool>(
-                    !request.IsCancellationRequested && p.Connection is { Connected: true } && p.SelectedCharacter?.Id == view.Character && p.CurrentMap == mapNow &&
-                    StoryCapture.World(p, scopeNow, slotNow, out _) == world), request.Token).ConfigureAwait(false);
-                if (!valid) return;
-                if (performance.PublicPerformance)
-                    await StoryStage.DeliverAsync(p, view, world, StoryDirector.Split(command).Args, performance.Text, request.Token).ConfigureAwait(false);
-                else if (performance.Act is "escort" or "hold")
-                    await p.RunPersistenceExclusiveAsync(() => { StoryHost.SignalCompanion(p, view, performance.Act); return ValueTask.CompletedTask; }, request.Token).ConfigureAwait(false);
-                await StoryHost.SendAsync(p, id, performance.Text, request.Token, cue).ConfigureAwait(false);
+                var result=await StoryHost.RunAsync(root,world,view,command,online,Authorized,job.Token).ConfigureAwait(false);
+                if (!await Authorized().ConfigureAwait(false)) return;
+                var reply=result.Performance;
+                if (reply.PublicPerformance)
+                    await StoryStage.DeliverAsync(p,view,world,StoryDirector.Split(command).Args,reply.Text,job.Token).ConfigureAwait(false);
+                else if (reply.Act is "escort" or "hold")
+                    await p.RunPersistenceExclusiveAsync(() => { StoryHost.SignalCompanion(p,view,reply.Act); return ValueTask.CompletedTask; },job.Token).ConfigureAwait(false);
+                await StoryHost.SendAsync(p,id,reply.Text,job.Token,cue,panel ? reply.Panel : null).ConfigureAwait(false);
+                if (result.Background is { } work && s.Online)
+                    await StoryHost.ReflectAsync(work,Authorized,job.Token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (request.IsCancellationRequested) { }
-            catch (Exception e)
+            catch (OperationCanceledException) when (job.IsCancellationRequested) { }
+            catch (Exception ex)
             {
-                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(p.Logger, "Narrative request failed ({ErrorType}).", e.GetType().Name);
-                if (!cue && !request.IsCancellationRequested) await StoryHost.SendAsync(p, id, "The scribe could not open this chronicle. Classic play is unaffected.", request.Token).ConfigureAwait(false);
+                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(p.Logger,"Narrative request failed ({ErrorType}).",ex.GetType().Name);
+                if (!cue && !job.IsCancellationRequested) await StoryHost.SendAsync(p,id,view.Locale.Text("host.error"),job.Token).ConfigureAwait(false);
             }
-            finally { s.Finish(request); }
+            finally { s.Finish(job); }
         }))
         {
-            s.Finish(request);
-            if (cue) return ValueTask.CompletedTask;
-            return StoryHost.SendAsync(p, id, "The scribes are busy. Try again after the next bell.");
+            s.Finish(job);
+            return cue ? ValueTask.CompletedTask : StoryHost.SendAsync(p,id,view.Locale.Text("host.busy"));
         }
+
         return ValueTask.CompletedTask;
     }
 }
