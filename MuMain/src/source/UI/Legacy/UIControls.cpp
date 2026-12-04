@@ -2,6 +2,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include <cmath>
 #include "Core/Platform/GameTextDC.h"
 #include "Core/Input/FocusNavigator.h"
 #include "Core/Input/KeyState.h"
