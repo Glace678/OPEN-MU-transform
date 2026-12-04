@@ -75,8 +75,9 @@ public static class ContentCompiler
         foreach (var id in d.Monsters.BossIds.Concat(d.Monsters.EliteIds))
             if (!monsters.ContainsKey(id)) errors.Add($"Unknown explicit rank ID: {id}");
         var explicitSkills = d.Skills.SelectMany(s => s.EngineIds).ToHashSet();
+        var catalogSkillIds = skills.Select(s => s.GetProperty("id").GetInt32()).ToHashSet();
         foreach (var id in explicitSkills)
-            if (!skills.Any(s => s.GetProperty("id").GetInt32() == id)) errors.Add($"Unknown skill ID: {id}");
+            if (!catalogSkillIds.Contains(id)) errors.Add($"Unknown skill ID: {id}");
         foreach (var potion in d.Economy.Potions)
             if (!items.Any(i => i.GetProperty("group").GetInt32() == potion.Group && i.GetProperty("id").GetInt32() == potion.Number))
                 errors.Add($"Unknown potion: {potion.Group}:{potion.Number}");
@@ -123,8 +124,9 @@ public static class ContentCompiler
                     : "family-budget-defined-item-requirements-affixes-and-client-mirror-need-review",
             };
         }).ToArray();
+        var skillsNeedingMapping = catalogSkillIds.Count(id => !explicitSkills.Contains(id));
         var report = new CoverageReport(monsters.Count, maps.Length, skills.Length, items.Length,
-            result.Count, excluded.Count, explicitSkills.Count, skills.Length - explicitSkills.Count, errors.ToArray());
+            result.Count, excluded.Count, explicitSkills.Count, skillsNeedingMapping, errors.ToArray());
         Write("content-monsters.json", result);
         Write("protected-content.json", excluded);
         Write("skill-coverage.json", skillPolicy);

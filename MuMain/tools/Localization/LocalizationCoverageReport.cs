@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace MuMain.Tools.Localization;
 
 internal sealed record LocalizationCoverageReport(
@@ -28,6 +30,7 @@ internal sealed record LocalizationCoverageReport(
         int SameAsEnglish,
         int PlainTextKeys,
         int PlaceholderMismatches,
+        int Errors,
         int Warnings);
 
     internal sealed record PlainTextClassification(string Group, string Key, string Reason);
@@ -38,5 +41,6 @@ internal sealed record LocalizationCoverageReport(
         string Severity,
         string Code,
         string? Key,
-        string Message);
+        string Message,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TextSide = null);
 }

@@ -26,6 +26,7 @@ extern CameraState g_Camera;
 extern "C" int   GetCurrentCameraMode();
 extern "C" float GetOrbitalCameraRadius();
 extern "C" void  GetOrbitalCameraAngles(float* outYaw, float* outPitch);
+extern "C" void  DevEditor_GetCameraFogRange(const char* cameraName, float viewFar, float* outStart, float* outEnd);
 
 // CCameraMove wrapper
 extern "C" CCameraMove* CCameraMove__GetInstancePtr();
@@ -318,7 +319,7 @@ void CDevEditorUI::RenderGameSceneSection(int cameraMode, ICamera* currentCamera
     if (focusingDefault)
         RenderDefaultCameraOverridePanel();
     else if (focusingOrbital)
-        RenderOrbitalCameraOverridePanel();
+        RenderOrbitalCameraOverridePanel(*currentCamera);
     else
         ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "%s",
                            I18N::Editor::SwitchToOrSpectateDefaultOrOrbitalToEditOverrides);
@@ -406,28 +407,24 @@ void CDevEditorUI::RenderDefaultCameraOverridePanel()
     ImGui::PopID();
 }
 
-void CDevEditorUI::RenderOrbitalCameraOverridePanel()
+void CDevEditorUI::RenderOrbitalCameraOverridePanel(const ICamera& orbitalCamera)
 {
     DevEditorOrbitalCameraOverride& ov = m_OrbitalOverride;
 
-    // Seed the trapezoid from the natural view pyramid when the override is
-    // first enabled. This way enabling at "defaults" == identical hull to
-    // override-off, and user sees zero visible change until they touch a slider.
-    auto seedFromNaturalPyramid = [&ov]() {
-        if (ICamera* cam = CameraManager::Instance().GetActiveCamera())
-        {
-            const CameraConfig& cfg = cam->GetConfig();
-            extern unsigned int WindowWidth, WindowHeight;
-            const float         aspect  = (WindowWidth > 0 && WindowHeight > 0)
-                                              ? ((float)WindowWidth / (float)WindowHeight)
-                                              : ((float)REFERENCE_WIDTH / (float)REFERENCE_HEIGHT);
-            const float         vFov    = HFovToVFov(cfg.hFov, aspect);
-            const float         tanHalf = tanf(vFov * 0.5f * Q_PI / 180.0f);
-            ov.farDist                  = cfg.terrainCullRange;
-            ov.farWidth                 = 2.0f * tanHalf * cfg.terrainCullRange * aspect;
-            ov.nearDist                 = 0.0f;
-            ov.nearWidth                = 800.0f;  // covers camera footprint so static 3D objects don't pop
-        }
+    // Start from an estimate of the focused Orbital camera's natural hull, even
+    // when FreeFly is active and spectating that camera.
+    const auto seedFromNaturalPyramid = [&ov, &orbitalCamera]() {
+        const CameraConfig& cfg = orbitalCamera.GetConfig();
+        extern unsigned int WindowWidth, WindowHeight;
+        const float         aspect  = (WindowWidth > 0 && WindowHeight > 0)
+                                          ? ((float)WindowWidth / (float)WindowHeight)
+                                          : ((float)REFERENCE_WIDTH / (float)REFERENCE_HEIGHT);
+        const float         vFov    = HFovToVFov(cfg.hFov, aspect);
+        const float         tanHalf = tanf(vFov * 0.5f * Q_PI / 180.0f);
+        ov.farDist                  = cfg.terrainCullRange;
+        ov.farWidth                 = 2.0f * tanHalf * cfg.terrainCullRange * aspect;
+        ov.nearDist                 = 0.0f;
+        ov.nearWidth                = 800.0f;  // covers camera footprint so static 3D objects don't pop
     };
 
     ImGui::PushID("orb");
@@ -469,9 +466,10 @@ void CDevEditorUI::RenderOrbitalCameraOverridePanel()
         ov.fogStartPct = startDisp / 100.0f;
     if (ImGui::InputFloat(I18N::Editor::FogEnd, &endDisp, 5.0f, 25.0f, "%.0f%%"))
         ov.fogEndPct = endDisp / 100.0f;
+    float fogStart = 0.0f, fogEnd = 0.0f;
+    DevEditor_GetCameraFogRange("Orbital", g_Camera.ViewFar, &fogStart, &fogEnd);
     ImGui::TextColored(ImVec4(0.7f, 1.0f, 0.7f, 1.0f), "%s: %.0f - %.0f (%s=%.0f)", I18N::Editor::Fog,
-                       g_Camera.ViewFar * ov.fogStartPct, g_Camera.ViewFar * ov.fogEndPct, I18N::Editor::ViewFar,
-                       g_Camera.ViewFar);
+                       fogStart, fogEnd, I18N::Editor::FarDistance, ov.farDist);
 
     ImGui::PopItemWidth();
     ImGui::Spacing();

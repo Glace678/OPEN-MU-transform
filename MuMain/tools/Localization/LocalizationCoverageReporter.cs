@@ -184,11 +184,14 @@ internal static class LocalizationCoverageReporter
                 LocalizationCoverageReport.ErrorSeverity);
         }
 
-        if (LocalizationTextChecks.ContainsSuspiciousLegacyText(key) || LocalizationTextChecks.ContainsSuspiciousLegacyText(value))
+        var keyNeedsReview = LocalizationTextChecks.ContainsSuspiciousLegacyText(key);
+        var valueNeedsReview = LocalizationTextChecks.ContainsSuspiciousLegacyText(value);
+        if (keyNeedsReview || valueNeedsReview)
         {
             AddIssue(issues, group, locale, "suspect_legacy_text", key,
                 "Review half-width kana; inherited legacy text is a review warning, not a failure.",
-                LocalizationCoverageReport.WarningSeverity);
+                LocalizationCoverageReport.WarningSeverity,
+                textSide: keyNeedsReview ? (valueNeedsReview ? "both" : "key") : "value");
         }
 
         if (LocalizationTextChecks.CountLogicalLineBreaks(source) != LocalizationTextChecks.CountLogicalLineBreaks(value))
@@ -237,6 +240,7 @@ internal static class LocalizationCoverageReporter
             presentKeys.Count(key => string.Equals(english.GetValue(key), localized!.GetValue(key), StringComparison.Ordinal)),
             presentKeys.Count(key => LocalizationFormatClassification.IsPlainText(group, key)),
             groupIssues.Count(issue => issue.Code == "placeholder_mismatch"),
+            groupIssues.Count(issue => issue.Severity == LocalizationCoverageReport.ErrorSeverity),
             groupIssues.Count(issue => issue.Severity == LocalizationCoverageReport.WarningSeverity));
     }
 
@@ -247,17 +251,18 @@ internal static class LocalizationCoverageReporter
         string code,
         string? key,
         string message,
-        string severity = LocalizationCoverageReport.ErrorSeverity)
+        string severity = LocalizationCoverageReport.ErrorSeverity,
+        string? textSide = null)
     {
-        issues.Add(new LocalizationCoverageReport.Issue(group, locale, severity, code, key, message));
+        issues.Add(new LocalizationCoverageReport.Issue(group, locale, severity, code, key, message, textSide));
     }
 
     private static void WriteSummary(LocalizationCoverageReport report)
     {
-        Console.WriteLine("Locale | Group | Present/Source | Fallback | Empty | Same as English | Plain-text keys | Placeholder errors | Warnings");
+        Console.WriteLine("Locale | Group | Present/Source | Fallback | Empty | Same as English | Plain-text keys | Placeholder errors | Errors | Warnings");
         foreach (var group in report.Groups)
         {
-            Console.WriteLine($"{group.Locale} | {group.Group} | {group.PresentKeys}/{group.SourceKeys} | {group.FallbackKeys} | {group.EmptyKeys} | {group.SameAsEnglish} | {group.PlainTextKeys} | {group.PlaceholderMismatches} | {group.Warnings}");
+            Console.WriteLine($"{group.Locale} | {group.Group} | {group.PresentKeys}/{group.SourceKeys} | {group.FallbackKeys} | {group.EmptyKeys} | {group.SameAsEnglish} | {group.PlainTextKeys} | {group.PlaceholderMismatches} | {group.Errors} | {group.Warnings}");
         }
 
         foreach (var entry in report.PlainTextClassifications)

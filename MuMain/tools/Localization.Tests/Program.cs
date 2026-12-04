@@ -30,6 +30,7 @@ internal static class Program
             ("unknown keys do not inflate coverage", UnknownKey),
             ("duplicate entries use the last value", DuplicateKey),
             ("inherited half-width kana only warns", LegacyTextWarning),
+            ("legacy-text JSON distinguishes key, value, and both without changing issue counts", LegacyTextSides),
             ("accented European text is not mojibake", AccentedText),
             ("latin-1 mojibake residue is a hard failure", MojibakeResidueHardFail),
             ("four question marks is a hard failure", RepeatedQuestionMarkHardFail),
@@ -43,6 +44,7 @@ internal static class Program
             ("all ten locales contain eight bounded tutorials", () => TutorialResources(resources)),
             ("German Very Fast has the corrected value", () => GermanResource(resources)),
             ("German game preserves labels and translates new hints", () => GermanGameLabels(resources)),
+            ("all game languages preserve the cooldown format", () => SkillCooldownResources(resources)),
             ("repository report includes the four-group matrix", () => RepositoryMatrix(resources)),
         ];
         return RunTests(tests.Concat(RepairedPrintfResourceTests.Create(resources)).ToArray());
@@ -90,6 +92,8 @@ internal static class Program
         var report = fixture.Report("es");
         Equal(1, report.Groups.Single().FallbackKeys);
         Equal(1, report.ErrorCount);
+        Equal(1, report.Groups.Single().Errors);
+        Equal(0, report.Groups.Single().PlaceholderMismatches);
         Equal("missing_key", report.Issues.Single().Code);
     }
 
@@ -116,6 +120,8 @@ internal static class Program
         var editor = report.Groups.Single(row => row.Group == "Editor");
         Equal(false, editor.ResourceFileExists);
         Equal(1, editor.FallbackKeys);
+        Equal(2, editor.Errors);
+        Equal(0, report.Groups.Single(row => row.Group == "Game").Errors);
         Equal(2, report.ErrorCount);
         Equal(true, report.Issues.Any(issue => issue.Code == "missing_file"));
     }
@@ -281,6 +287,31 @@ internal static class Program
         Equal("suspect_legacy_text", report.Issues.Single().Code);
     }
 
+    private static void LegacyTextSides()
+    {
+        using var fixture = new ResourceFixture();
+        const string keyOnly = "\uFF71Key";
+        const string both = "\uFF72Both";
+        fixture.Write("Game", "en", (keyOnly, "Source"), ("ValueOnly", "Source"), (both, "Source"), ("Multiline", "First\nSecond"));
+        fixture.Write("Game", "es", (keyOnly, "Text"), ("ValueOnly", "\uFF73"), (both, "\uFF74"), ("Multiline", "Text"));
+        var output = Path.Combine(fixture.DirectoryPath, "coverage.json");
+        var command = LocalizationCommandLine.Parse(["report", "--input", fixture.DirectoryPath, "--output", output, "--locale", "es"]);
+        Equal(0, LocalizationCoverageReporter.Run(command));
+        using var json = JsonDocument.Parse(File.ReadAllText(output));
+        var report = json.RootElement;
+        Equal(1, report.GetProperty("schemaVersion").GetInt32());
+        Equal(0, report.GetProperty("errorCount").GetInt32());
+        Equal(4, report.GetProperty("warningCount").GetInt32());
+        var issues = report.GetProperty("issues").EnumerateArray().ToArray();
+        var legacy = issues.Where(issue => issue.GetProperty("code").GetString() == "suspect_legacy_text")
+            .ToDictionary(issue => issue.GetProperty("key").GetString()!, issue => issue.GetProperty("textSide").GetString());
+        Equal(3, legacy.Count);
+        Equal("key", legacy[keyOnly]);
+        Equal("value", legacy["ValueOnly"]);
+        Equal("both", legacy[both]);
+        Equal(false, issues.Single(issue => issue.GetProperty("code").GetString() == "line_break_difference").TryGetProperty("textSide", out _));
+    }
+
     private static void AccentedText()
     {
         using var fixture = new ResourceFixture();
@@ -377,10 +408,12 @@ internal static class Program
         Equal(0, LocalizationCoverageReporter.Run(command));
         using var json = JsonDocument.Parse(File.ReadAllText(output));
         Equal(1, json.RootElement.GetProperty("schemaVersion").GetInt32());
+        Equal(0, json.RootElement.GetProperty("groups")[0].GetProperty("errors").GetInt32());
         fixture.Write("Game", "es");
         Equal(1, LocalizationCoverageReporter.Run(command));
         using var failed = JsonDocument.Parse(File.ReadAllText(output));
         Equal(1, failed.RootElement.GetProperty("groups")[0].GetProperty("fallbackKeys").GetInt32());
+        Equal(1, failed.RootElement.GetProperty("groups")[0].GetProperty("errors").GetInt32());
     }
 
     private static void TutorialResources(string resources)
@@ -404,6 +437,23 @@ internal static class Program
             {
                 Equal(true, localized.GetValue("TutorialPaging").Contains(token, StringComparison.Ordinal));
             }
+        }
+    }
+
+    private static void SkillCooldownResources(string resources)
+    {
+        const string key = "SkillCooldownSeconds";
+        var english = ResxDocument.Load(Path.Combine(resources, "Game.en.resx")).GetValue(key);
+        Equal("Cooldown: %.1f sec", english);
+        var signature = PlaceholderScanner.Scan(english);
+        foreach (var path in Directory.EnumerateFiles(resources, "Game.*.resx"))
+        {
+            var value = ResxDocument.Load(path).GetValue(key);
+            Equal(false, string.IsNullOrWhiteSpace(value));
+            Equal(true, value.Contains("%.1f", StringComparison.Ordinal));
+            if (!path.EndsWith("Game.en.resx", StringComparison.Ordinal))
+                Equal(false, string.Equals(value, english, StringComparison.Ordinal));
+            Equal(true, PlaceholderScanner.Scan(value).SequenceEqual(signature));
         }
     }
 
@@ -441,6 +491,8 @@ internal static class Program
         Equal(15, report.Locales.Count);
         Equal(60, report.Groups.Count);
         Equal(0, report.Groups.Sum(row => row.PlaceholderMismatches));
+        Equal(report.ErrorCount, report.Groups.Sum(row => row.Errors));
+        Equal(report.WarningCount, report.Groups.Sum(row => row.Warnings));
         Equal(1, report.PlainTextClassifications.Count);
         foreach (var locale in TutorialLocales)
         {

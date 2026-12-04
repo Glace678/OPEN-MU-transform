@@ -4,6 +4,7 @@
 
 #include "Camera/CameraMove.h"
 
+class ICamera;
 struct CameraConfig;
 
 // Per-camera override state used by the DevEditor Game Scene panel.
@@ -120,9 +121,9 @@ private:
     void RenderCameraModeControls();
     void RenderCameraSummaryLine(int cameraMode);
     void RenderLoginSceneSection();
-    void RenderGameSceneSection(int cameraMode, class ICamera* currentCamera);
+    void RenderGameSceneSection(int cameraMode, ICamera* currentCamera);
     void RenderDefaultCameraOverridePanel();
-    void RenderOrbitalCameraOverridePanel();
+    void RenderOrbitalCameraOverridePanel(const ICamera& orbitalCamera);
     void RenderScenesDebugSection();
 
     // RenderGraphicsTab section

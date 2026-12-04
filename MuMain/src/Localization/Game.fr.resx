@@ -34,4 +34,7 @@
   <data name="InvalidGuildRelationShipResult" xml:space="preserve">
     <value>Invalid GuildRelationShipResult</value>
   </data>
+  <data name="SkillCooldownSeconds" xml:space="preserve">
+    <value>Temps de recharge : %.1f s</value>
+  </data>
 </root>

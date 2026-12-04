@@ -100,8 +100,10 @@ OpenMU-数值重设计/
 | `upgrade-costs.json` | 强化期望尝试数、保底次数与成本 |
 | `pvp-matrix.json` | 14×14 归一化竞技场面板对阵基线，不包含完整控制链实战 |
 | `verification.json` | 执行的断言及失败详情 |
-| `acceptance.json` | 职业差距、生存等候选方案验收，不表示可直接部署 |
+| `acceptance.json` | 候选方案验收，不表示可直接部署。`progressionStallFailures` 记录升级停滞；`bossFailures` 只记录 Boss 胜率未达门槛，两者仍各自阻止通过。`coverageErrors: null` 表示未提供内容目录，不是已核验且无错误。 |
 | `run-manifest.json` | 参数哈希、SDK 版本以及原项目关键源文件前后哈希 |
+
+`content-coverage.json` 的 `skillsNeedingMapping` 只统计内容目录中实际存在、且尚无显式映射的不同技能 ID。设计中指向不在目录内的 ID 仍报告错误，不会抵消待映射数量。
 
 ## 不把候选版说成成品
 
