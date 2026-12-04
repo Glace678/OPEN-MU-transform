@@ -58,7 +58,7 @@ std::size_t MobileGestureMapper::ActiveCount() const
 
 void MobileGestureMapper::SetViewportSize(unsigned width, unsigned height)
 {
-    const unsigned shortEdge = std::min(width, height);
+    const unsigned shortEdge = (std::min)(width, height);
     if (shortEdge == 0)
         return;
     m_scaleX = static_cast<float>(width) / shortEdge;

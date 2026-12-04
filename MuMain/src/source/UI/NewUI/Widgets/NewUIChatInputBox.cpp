@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "UI/Chat/ChatInput.h"
 #include "UI/NewUI/Widgets/NewUIChatInputBox.h"
 #include "I18N/All.h"
@@ -772,7 +773,7 @@ void SEASON3B::CNewUIChatInputBox::RenderTooltip()
 
     SIZE fontsize;
     g_pRenderText->SetFont(g_hFont);
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), strTooltip, wcslen(strTooltip), &fontsize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), strTooltip, wcslen(strTooltip), &fontsize);
 
     const auto multiplier = ((float)WindowHeight / REFERENCE_HEIGHT);
     fontsize.cx           = fontsize.cx / multiplier;

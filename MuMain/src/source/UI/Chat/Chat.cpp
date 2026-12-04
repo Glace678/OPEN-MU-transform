@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "Core/Text/TextLineWrap.h"
 #include "UI/Chat/Chat.h"
 #include <cmath>
@@ -78,9 +79,9 @@ int MeasureChatLineHeight()
 {
     SIZE regular{}, bold{};
     g_pRenderText->SetFont(g_hFontBold);
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), L"Ag", 2, &bold);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), L"Ag", 2, &bold);
     g_pRenderText->SetFont(g_hFont);
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), L"Ag", 2, &regular);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), L"Ag", 2, &regular);
     return static_cast<int>(std::ceil(std::max(regular.cy, bold.cy) / g_fScreenRate_y));
 }
 
@@ -95,18 +96,18 @@ void SetBooleanPosition(CHAT* c)
         (c->Owner->CtlCode == CTLCODE_08OPERATOR))
     {
         g_pRenderText->SetFont(g_hFontBold);
-        bResult[0] = GetTextExtentPoint32(g_pRenderText->GetFontDC(), c->ID, lstrlen(c->ID), &Size[0]);
+        bResult[0] = MuGameTextExtent(g_pRenderText->GetFontDC(), c->ID, lstrlen(c->ID), &Size[0]);
         g_pRenderText->SetFont(g_hFont);
     }
     else
     {
-        bResult[0] = GetTextExtentPoint32(g_pRenderText->GetFontDC(), c->ID, lstrlen(c->ID), &Size[0]);
+        bResult[0] = MuGameTextExtent(g_pRenderText->GetFontDC(), c->ID, lstrlen(c->ID), &Size[0]);
     }
 
-    bResult[1] = GetTextExtentPoint32(g_pRenderText->GetFontDC(), c->Text[0], lstrlen(c->Text[0]), &Size[1]);
-    bResult[2] = GetTextExtentPoint32(g_pRenderText->GetFontDC(), c->Text[1], lstrlen(c->Text[1]), &Size[2]);
-    bResult[3] = GetTextExtentPoint32(g_pRenderText->GetFontDC(), c->Union, lstrlen(c->Union), &Size[3]);
-    bResult[4] = GetTextExtentPoint32(g_pRenderText->GetFontDC(), c->Guild, lstrlen(c->Guild), &Size[4]);
+    bResult[1] = MuGameTextExtent(g_pRenderText->GetFontDC(), c->Text[0], lstrlen(c->Text[0]), &Size[1]);
+    bResult[2] = MuGameTextExtent(g_pRenderText->GetFontDC(), c->Text[1], lstrlen(c->Text[1]), &Size[2]);
+    bResult[3] = MuGameTextExtent(g_pRenderText->GetFontDC(), c->Union, lstrlen(c->Union), &Size[3]);
+    bResult[4] = MuGameTextExtent(g_pRenderText->GetFontDC(), c->Guild, lstrlen(c->Guild), &Size[4]);
 
     Size[0].cx += 3;
 
@@ -127,8 +128,8 @@ void SetBooleanPosition(CHAT* c)
         SIZE sizeT[2];
         g_pRenderText->SetFont(g_hFontBold);
 
-        if (GetTextExtentPoint32(g_pRenderText->GetFontDC(), c->szShopTitle, lstrlen(c->szShopTitle), &sizeT[0]) &&
-            GetTextExtentPoint32(g_pRenderText->GetFontDC(), I18N::Game::Store, wcslen(I18N::Game::Store), &sizeT[1]))
+        if (MuGameTextExtent(g_pRenderText->GetFontDC(), c->szShopTitle, lstrlen(c->szShopTitle), &sizeT[0]) &&
+            MuGameTextExtent(g_pRenderText->GetFontDC(), I18N::Game::Store, wcslen(I18N::Game::Store), &sizeT[1]))
         {
             if (c->Width < sizeT[0].cx + sizeT[1].cx)
                 c->Width = sizeT[0].cx + sizeT[1].cx;

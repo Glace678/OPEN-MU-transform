@@ -105,9 +105,7 @@ inline constexpr int CfgDefaultZoom =
 // Mainland-local package starts new profiles in Simplified Chinese.
 inline constexpr wchar_t CfgDefaultUILocale[] = L"zh-CN";
 
-// UI font family name. Empty = each platform's built-in default (Tahoma on
-// Windows, fontconfig "sans-serif" on Linux), so the look is unchanged until
-// the user picks a font. Any value is passed through as the GDI face name.
+// Legacy config key is retained for compatibility. Game UI always uses the embedded pixel font.
 inline constexpr wchar_t CfgDefaultFont[] = L"";
 
 // DXP-08 Stage G: flipped to default-on after DXP-08a/DXP-09 prerequisites were fixed and

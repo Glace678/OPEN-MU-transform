@@ -74,7 +74,7 @@ public final class BootstrapActivity extends Activity {
         brand.setText(R.string.app_name);
         brand.setTextColor(Color.rgb(201, 162, 75));
         brand.setTextSize(18);
-        brand.setTypeface(Typeface.DEFAULT_BOLD);
+        brand.setTypeface(Typeface.create(getResources().getFont(R.font.mu_grid_16), Typeface.BOLD));
         brand.setLetterSpacing(0.16f);
         copy.addView(brand);
 
@@ -82,7 +82,7 @@ public final class BootstrapActivity extends Activity {
         status.setText(R.string.preparing_title);
         status.setTextColor(Color.WHITE);
         status.setTextSize(28);
-        status.setTypeface(Typeface.DEFAULT_BOLD);
+        status.setTypeface(Typeface.create(getResources().getFont(R.font.mu_grid_16), Typeface.BOLD));
         status.setShadowLayer(14f, 0f, 3f, Color.argb(170, 0, 0, 0));
         status.setPadding(0, dp(10), 0, dp(8));
         copy.addView(status);
@@ -153,7 +153,7 @@ public final class BootstrapActivity extends Activity {
         button.setMinWidth(0);
         button.setMinHeight(dp(50));
         button.setTextColor(primary ? Color.rgb(255, 236, 214) : Color.rgb(224, 229, 235));
-        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setTypeface(Typeface.create(getResources().getFont(R.font.mu_grid_16), Typeface.BOLD));
         GradientDrawable buttonBg = new GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             primary

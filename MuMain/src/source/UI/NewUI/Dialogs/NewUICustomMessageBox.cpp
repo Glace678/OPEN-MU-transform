@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "UI/NewUI/Dialogs/NewUICustomMessageBox.h"
 #include "Data/GameConfig/GameConfig.h"
 #include "Audio/DSPlaySound.h"
@@ -221,7 +222,7 @@ int SEASON3B::CNewUITextInputMsgBox::SeparateText(const type_string& strMsg, DWO
     size_t TextExtentWidth;
     int    iLine = 0;
 
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), strMsg.c_str(), strMsg.size(), &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), strMsg.c_str(), strMsg.size(), &TextSize);
     TextExtentWidth = (size_t)(TextSize.cx / g_fScreenRate_x);
 
     if (TextExtentWidth <= MSGBOX_TEXT_MAXWIDTH)
@@ -250,7 +251,7 @@ int SEASON3B::CNewUITextInputMsgBox::SeparateText(const type_string& strMsg, DWO
             cur_offset += offset;
 
             type_string strTemp(strRemainText, 0, cur_offset /* size */);
-            GetTextExtentPoint32(g_pRenderText->GetFontDC(), strTemp.c_str(), strTemp.size(), &TextSize);
+            MuGameTextExtent(g_pRenderText->GetFontDC(), strTemp.c_str(), strTemp.size(), &TextSize);
             TextExtentWidth = (size_t)(TextSize.cx / g_fScreenRate_x);
 
             if (TextExtentWidth > MSGBOX_TEXT_MAXWIDTH && cur_offset != 0)
@@ -268,7 +269,7 @@ int SEASON3B::CNewUITextInputMsgBox::SeparateText(const type_string& strMsg, DWO
                 m_MsgTextList.push_back(pMsg);
                 iLine++;
 
-                GetTextExtentPoint32(g_pRenderText->GetFontDC(), strRemainText.c_str(), strRemainText.size(),
+                MuGameTextExtent(g_pRenderText->GetFontDC(), strRemainText.c_str(), strRemainText.size(),
                                      &TextSize);
                 TextExtentWidth = (size_t)(TextSize.cx / g_fScreenRate_x);
 
@@ -398,7 +399,7 @@ void SEASON3B::CNewUITextInputMsgBox::RenderTexts()
         SIZE   TextSize;
         size_t TextExtentWidth, TextExtentHeight;
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
         TextExtentWidth  = (size_t)(TextSize.cx / g_fScreenRate_x);
         TextExtentHeight = (size_t)(TextSize.cy / g_fScreenRate_y);
 
@@ -888,7 +889,7 @@ void SEASON3B::CNewUIKeyPadMsgBox::RenderTexts()
         SIZE   TextSize;
         size_t TextExtentWidth, TextExtentHeight;
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
         TextExtentWidth  = (size_t)(TextSize.cx / g_fScreenRate_x);
         TextExtentHeight = (size_t)(TextSize.cy / g_fScreenRate_y);
 
@@ -1206,7 +1207,7 @@ void SEASON3B::CUseFruitCheckMsgBox::RenderTexts()
         SIZE   TextSize;
         size_t TextExtentWidth, TextExtentHeight;
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
         TextExtentWidth  = (size_t)(TextSize.cx / g_fScreenRate_x);
         TextExtentHeight = (size_t)(TextSize.cy / g_fScreenRate_y);
 
@@ -1461,7 +1462,7 @@ void SEASON3B::CGemIntegrationMsgBox::RenderTexts()
         SIZE   TextSize;
         size_t TextExtentWidth, TextExtentHeight;
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
         TextExtentWidth  = (size_t)(TextSize.cx / g_fScreenRate_x);
         TextExtentHeight = (size_t)(TextSize.cy / g_fScreenRate_y);
 
@@ -1711,7 +1712,7 @@ void SEASON3B::CGemIntegrationUnityMsgBox::RenderTexts()
         SIZE   TextSize;
         size_t TextExtentWidth, TextExtentHeight;
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
         TextExtentWidth  = (size_t)(TextSize.cx / g_fScreenRate_x);
         TextExtentHeight = (size_t)(TextSize.cy / g_fScreenRate_y);
 
@@ -2309,7 +2310,7 @@ void SEASON3B::CGemIntegrationDisjointMsgBox::RenderTexts()
         SIZE   TextSize;
         size_t TextExtentWidth, TextExtentHeight;
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
         TextExtentWidth  = (size_t)(TextSize.cx / g_fScreenRate_x);
         TextExtentHeight = (size_t)(TextSize.cy / g_fScreenRate_y);
 
@@ -3353,7 +3354,7 @@ int SEASON3B::CDialogMsgBox::SeparateText(const type_string& strMsg, DWORD dwCol
     size_t TextExtentWidth;
     int    iLine = 0;
 
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), strMsg.c_str(), strMsg.size(), &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), strMsg.c_str(), strMsg.size(), &TextSize);
     TextExtentWidth = (size_t)(TextSize.cx / g_fScreenRate_x);
 
     if (TextExtentWidth <= MSGBOX_TEXT_MAXWIDTH)
@@ -3382,7 +3383,7 @@ int SEASON3B::CDialogMsgBox::SeparateText(const type_string& strMsg, DWORD dwCol
             cur_offset += offset;
 
             type_string strTemp(strRemainText, 0, cur_offset /* size */);
-            GetTextExtentPoint32(g_pRenderText->GetFontDC(), strTemp.c_str(), strTemp.size(), &TextSize);
+            MuGameTextExtent(g_pRenderText->GetFontDC(), strTemp.c_str(), strTemp.size(), &TextSize);
             TextExtentWidth = (size_t)(TextSize.cx / g_fScreenRate_x);
 
             if (TextExtentWidth > MSGBOX_TEXT_MAXWIDTH && cur_offset != 0)
@@ -3400,7 +3401,7 @@ int SEASON3B::CDialogMsgBox::SeparateText(const type_string& strMsg, DWORD dwCol
                 m_MsgDataList.push_back(pMsg);
                 iLine++;
 
-                GetTextExtentPoint32(g_pRenderText->GetFontDC(), strRemainText.c_str(), strRemainText.size(),
+                MuGameTextExtent(g_pRenderText->GetFontDC(), strRemainText.c_str(), strRemainText.size(),
                                      &TextSize);
                 TextExtentWidth = (size_t)(TextSize.cx / g_fScreenRate_x);
 
@@ -3506,7 +3507,7 @@ void SEASON3B::CDialogMsgBox::RenderTexts()
         SIZE   TextSize;
         size_t TextExtentWidth, TextExtentHeight;
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
         TextExtentWidth  = (size_t)(TextSize.cx / g_fScreenRate_x);
         TextExtentHeight = (size_t)(TextSize.cy / g_fScreenRate_y);
 
@@ -3607,7 +3608,7 @@ int SEASON3B::CProgressMsgBox::SeparateText(const type_string& strMsg, DWORD dwC
     size_t TextExtentWidth;
     int    iLine = 0;
 
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), strMsg.c_str(), strMsg.size(), &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), strMsg.c_str(), strMsg.size(), &TextSize);
     TextExtentWidth = (size_t)(TextSize.cx / g_fScreenRate_x);
 
     if (TextExtentWidth <= MSGBOX_TEXT_MAXWIDTH)
@@ -3637,7 +3638,7 @@ int SEASON3B::CProgressMsgBox::SeparateText(const type_string& strMsg, DWORD dwC
             cur_offset += offset;
 
             type_string strTemp(strRemainText, 0, cur_offset /* size */);
-            GetTextExtentPoint32(g_pRenderText->GetFontDC(), strTemp.c_str(), strTemp.size(), &TextSize);
+            MuGameTextExtent(g_pRenderText->GetFontDC(), strTemp.c_str(), strTemp.size(), &TextSize);
             TextExtentWidth = (size_t)(TextSize.cx / g_fScreenRate_x);
 
             if (TextExtentWidth > MSGBOX_TEXT_MAXWIDTH && cur_offset != 0)
@@ -3655,7 +3656,7 @@ int SEASON3B::CProgressMsgBox::SeparateText(const type_string& strMsg, DWORD dwC
                 m_MsgDataList.push_back(pMsg);
                 iLine++;
 
-                GetTextExtentPoint32(g_pRenderText->GetFontDC(), strRemainText.c_str(), strRemainText.size(),
+                MuGameTextExtent(g_pRenderText->GetFontDC(), strRemainText.c_str(), strRemainText.size(),
                                      &TextSize);
                 TextExtentWidth = (size_t)(TextSize.cx / g_fScreenRate_x);
 
@@ -3768,7 +3769,7 @@ void SEASON3B::CProgressMsgBox::RenderTexts()
         SIZE   TextSize;
         size_t TextExtentWidth, TextExtentHeight;
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
         TextExtentWidth  = (size_t)(TextSize.cx / g_fScreenRate_x);
         TextExtentHeight = (size_t)(TextSize.cy / g_fScreenRate_y);
 
@@ -3881,7 +3882,7 @@ int SEASON3B::CCursedTempleProgressMsgBox::SeparateText(const type_string& strMs
     size_t TextExtentWidth;
     int    iLine = 0;
 
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), strMsg.c_str(), strMsg.size(), &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), strMsg.c_str(), strMsg.size(), &TextSize);
     TextExtentWidth = (size_t)(TextSize.cx / g_fScreenRate_x);
 
     if (TextExtentWidth <= MSGBOX_TEXT_MAXWIDTH)
@@ -3911,7 +3912,7 @@ int SEASON3B::CCursedTempleProgressMsgBox::SeparateText(const type_string& strMs
 
             type_string strTemp(strRemainText, 0, cur_offset /* size */);
 
-            GetTextExtentPoint32(g_pRenderText->GetFontDC(), strTemp.c_str(), strTemp.size(), &TextSize);
+            MuGameTextExtent(g_pRenderText->GetFontDC(), strTemp.c_str(), strTemp.size(), &TextSize);
             TextExtentWidth = (size_t)(TextSize.cx / g_fScreenRate_x);
 
             if (TextExtentWidth > MSGBOX_TEXT_MAXWIDTH && cur_offset != 0)
@@ -3929,7 +3930,7 @@ int SEASON3B::CCursedTempleProgressMsgBox::SeparateText(const type_string& strMs
                 m_MsgDataList.push_back(pMsg);
                 iLine++;
 
-                GetTextExtentPoint32(g_pRenderText->GetFontDC(), strRemainText.c_str(), strRemainText.size(),
+                MuGameTextExtent(g_pRenderText->GetFontDC(), strRemainText.c_str(), strRemainText.size(),
                                      &TextSize);
                 TextExtentWidth = (size_t)(TextSize.cx / g_fScreenRate_x);
 
@@ -4078,7 +4079,7 @@ void SEASON3B::CCursedTempleProgressMsgBox::RenderTexts()
         SIZE   TextSize;
         size_t TextExtentWidth, TextExtentHeight;
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
         TextExtentWidth  = (size_t)(TextSize.cx / g_fScreenRate_x);
         TextExtentHeight = (size_t)(TextSize.cy / g_fScreenRate_y);
 
@@ -7861,7 +7862,7 @@ void SEASON3B::CGuild_ToPerson_Position::RenderTexts()
         SIZE   TextSize;
         size_t TextExtentWidth, TextExtentHeight;
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), (*vi)->strMsg.c_str(), (*vi)->strMsg.size(), &TextSize);
         TextExtentWidth  = (size_t)(TextSize.cx / g_fScreenRate_x);
         TextExtentHeight = (size_t)(TextSize.cy / g_fScreenRate_y);
 

@@ -60,7 +60,7 @@
 #include "App/Platform/Windows/resource.h"
 #include "Core/Platform/Imm.h"
 #include "Core/Platform/BundledFonts.h"
-#include "Core/Platform/UIFontSelection.h"
+#include "Core/Platform/GameTextDC.h"
 #include "Engine/Pathing/ZzzPath.h"
 #include "App/Platform/Windows/Local.h"
 #include "GameLogic/Items/PersonalShopTitleImp.h"
@@ -2772,81 +2772,14 @@ FontSizes CalculateFontSizes()
     return {FontHeight - 1, fixFontHeight - 1};
 }
 
-#ifdef _WIN32
-// Absolute path of a bundled font file (relative to ./fonts) next to the exe.
-// The curated names in kBundledFonts are ASCII, so the byte-wise widen is safe.
-std::wstring BundledFontFullPath(const char* relative)
-{
-    wchar_t exePath[MAX_PATH] = {};
-    GetModuleFileNameW(nullptr, exePath, MAX_PATH);
-    std::wstring path(exePath);
-    path.resize(path.find_last_of(L"\\/") + 1);  // keep the directory + separator
-    while (*relative)
-        path.push_back(static_cast<wchar_t>(static_cast<unsigned char>(*relative++)));
-    return path;
-}
-#endif
-
-// Privately register the TTFs bundled in ./fonts so GDI resolves their face
-// names even when they are not installed system-wide — parity with the Linux
-// GdiText shim, which reads ./fonts directly. FR_PRIVATE scopes the faces to
-// this process, leaving the system font list untouched. No-op off Windows,
-// where bundled fonts are resolved by GdiText. Shares the kBundledFonts table.
-void RegisterBundledFonts()
-{
-#ifdef _WIN32
-    for (const auto& font : kBundledFonts)
-    {
-        AddFontResourceExW(BundledFontFullPath(font.regular).c_str(), FR_PRIVATE, nullptr);
-        AddFontResourceExW(BundledFontFullPath(font.bold).c_str(), FR_PRIVATE, nullptr);
-    }
-#endif
-}
-
-// Mirrors RegisterBundledFonts so the process leaves no private faces behind.
-void UnregisterBundledFonts()
-{
-#ifdef _WIN32
-    for (const auto& font : kBundledFonts)
-    {
-        RemoveFontResourceExW(BundledFontFullPath(font.regular).c_str(), FR_PRIVATE, nullptr);
-        RemoveFontResourceExW(BundledFontFullPath(font.bold).c_str(), FR_PRIVATE, nullptr);
-    }
-#endif
-}
-
-HFONT CreateUIFont(int size, int weight)
-{
-    // UI font family from config ([UI] Font). When the player leaves this at
-    // "Default", the face follows the active UI/data language: CJK scripts
-    // need a font that carries their own glyph variants. Tahoma has no CJK
-    // coverage, and on systems without a Tahoma font-link entry GDI falls
-    // back to the system-locale CJK face (YaHei on zh-CN Windows), which
-    // renders Japanese kanji as simplified-Chinese forms (e.g. 巻->卷,
-    // indistinguishable from garbled text to a Japanese reader).
-    std::wstring sel = GameConfig::GetInstance().GetFontSelection();
-    if (sel.empty())
-    {
-        const std::wstring uiLocale = GameConfig::GetInstance().GetUILocale();
-        const std::wstring dataLang = GameConfig::GetInstance().GetLanguageSelection();
-#ifdef _WIN32
-        constexpr auto platform = Core::Platform::Fonts::UIFontPlatform::Windows;
-#else
-        constexpr auto platform = Core::Platform::Fonts::UIFontPlatform::Portable;
-#endif
-        sel = Core::Platform::Fonts::SelectUIFontFamily(sel, uiLocale, dataLang, platform);
-    }
-    const wchar_t* face = sel.empty() ? L"Tahoma" : sel.c_str();
-    return CreateFont(size, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                      CLEARTYPE_NATURAL_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face);
-}
-
 void CreateNewFonts(FontSizes sizes)
 {
-    g_hFont     = CreateUIFont(sizes.uiFontSize, FW_NORMAL);
-    g_hFontBold = CreateUIFont(sizes.uiFontSize, FW_SEMIBOLD);
-    g_hFontBig  = CreateUIFont(sizes.uiFontSize * 2, FW_SEMIBOLD);
-    g_hFixFont  = CreateUIFont(sizes.fixFontSize, FW_NORMAL);
+    auto& config = GameConfig::GetInstance();
+    mu::pixel::SetRegion(mu::pixel::SelectRegion(config.GetUILocale(), config.GetLanguageSelection()));
+    g_hFont     = MuCreateGameFont(sizes.uiFontSize, FW_NORMAL);
+    g_hFontBold = MuCreateGameFont(sizes.uiFontSize, FW_SEMIBOLD);
+    g_hFontBig  = MuCreateGameFont(sizes.uiFontSize * 2, FW_SEMIBOLD);
+    g_hFixFont  = MuCreateGameFont(sizes.fixFontSize, FW_NORMAL);
 }
 
 void ReinitializeTextRenderer()
@@ -3906,13 +3839,15 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     InitVSync();
     ApplyFrameTimingConfiguration(true);
 
-    // Make the bundled ./fonts faces resolvable by GDI before the first CreateFont,
-    // so a chosen curated font works even without a system-wide install.
-    RegisterBundledFonts();
+    if (!mu::pixel::InitializePack())
+    {
+        g_ErrorReport.Write(L"!! Bundled MU Grid 16 font pack missing or invalid.\r\n");
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenMU", "Game font data is missing or invalid. Reinstall this client.", g_sdlWindow);
+        return 1;
+    }
     CreateNewFonts(CalculateFontSizes());
 
-    // Log which UI font was resolved now that the fonts have been created (the
-    // discovery is lazy on first CreateFont). Helps diagnose "no UI text".
+    // The diagnostics clearly distinguish packaged pixel glyphs from host UI.
     g_ErrorReport.AddSeparator();
     g_ErrorReport.WriteFontInfo();
     g_ErrorReport.AddSeparator();
@@ -4044,7 +3979,6 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     // are still alive; the static destructor runs too late (after KillGLWindow).
     g_MuEditorCore.Shutdown();
 #endif
-    UnregisterBundledFonts();  // mirror the startup registration
     RHI::Shutdown();
     KillGLWindow();
     DestroyWindow();

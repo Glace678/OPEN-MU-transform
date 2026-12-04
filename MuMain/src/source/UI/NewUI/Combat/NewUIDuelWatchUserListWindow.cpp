@@ -2,6 +2,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "UI/NewUI/Combat/NewUIDuelWatchUserListWindow.h"
 #include "UI/NewUI/NewUISystem.h"
 #include "GameLogic/Combat/DuelMgr.h"
@@ -88,7 +89,7 @@ bool CNewUIDuelWatchUserListWindow::Render()
 
     SIZE TextSize;
 
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), L"Q", 1, &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), L"Q", 1, &TextSize);
     float fFontHeight = TextSize.cy / g_fScreenRate_y;
 
     POINT ptSize = {57, 17};

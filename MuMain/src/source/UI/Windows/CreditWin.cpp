@@ -3,6 +3,7 @@
 //*****************************************************************************
 
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "UI/Windows/CreditWin.h"
 #include "Render/Core/RenderConfig.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
@@ -126,9 +127,7 @@ void CCreditWin::Create()
         nFontSize = 14;
     else if (nFontSize > 64)
         nFontSize = 64;
-    HFONT fontHandle = CreateFont(nFontSize, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                  CLIP_DEFAULT_PRECIS, NONANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
-                                  I18N::Game::Gulim[0] ? I18N::Game::Gulim : NULL);
+    HFONT fontHandle = MuCreateGameFont(nFontSize, FW_BOLD);
     m_font.reset(fontHandle);
 
     LoadText();

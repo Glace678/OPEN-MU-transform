@@ -2,6 +2,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "UIWindows.h"
 #include "Core/Time/FrameTimerScheduler.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
@@ -2779,7 +2780,7 @@ void CUIPhotoViewer::Render()
             TextBold[TextNum]      = false;
             TextNum++;
             SIZE TextSize;
-            GetTextExtentPoint32(g_pRenderText->GetFontDC(), L"Z", 1, &TextSize);
+            MuGameTextExtent(g_pRenderText->GetFontDC(), L"Z", 1, &TextSize);
             TextSize.cy /= g_fScreenRate_y;
             RenderTipTextList(m_iPos_x + m_iWidth / 2, m_iPos_y + m_iHeight - TextNum * (TextSize.cy + 2), TextNum, 0,
                               RT3_SORT_LEFT);
@@ -2790,7 +2791,7 @@ void CUIPhotoViewer::Render()
 void CUILetterWriteWindow::InitControls()
 {
     SIZE size;
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), I18N::Game::Receiver, wcslen(I18N::Game::Receiver), &size);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), I18N::Game::Receiver, wcslen(I18N::Game::Receiver), &size);
 
     size.cx = (size.cx / g_fScreenRate_x) + 0.5f;
 
@@ -2953,7 +2954,7 @@ void CUILetterWriteWindow::RenderSub()
     SIZE size;
 
     g_pRenderText->SetTextColor(230, 220, 200, 255);
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), I18N::Game::Receiver, wcslen(I18N::Game::Receiver), &size);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), I18N::Game::Receiver, wcslen(I18N::Game::Receiver), &size);
     g_pRenderText->RenderText(RPos_x(3), RPos_y(3), I18N::Game::Receiver, size.cx / g_fScreenRate_x, 0, RT3_SORT_RIGHT);
     g_pRenderText->RenderText(RPos_x(3), RPos_y(18), I18N::Game::Title, size.cx / g_fScreenRate_x, 0, RT3_SORT_RIGHT);
 
@@ -5112,7 +5113,7 @@ void CUIFriendWindow::RenderSub()
 
         TextLen = lstrlen(m_FriendListWnd.GetTitle());
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), m_FriendListWnd.GetTitle(), TextLen, &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), m_FriendListWnd.GetTitle(), TextLen, &TextSize);
         g_pRenderText->RenderText(RPos_x(0) + (52 - (float)TextSize.cx / g_fScreenRate_x + 0.5f) / 2,
                                   RPos_y(0) + (24 - (float)TextSize.cy / g_fScreenRate_y + 0.5f) / 2,
                                   m_FriendListWnd.GetTitle());
@@ -5129,7 +5130,7 @@ void CUIFriendWindow::RenderSub()
         }
         TextLen = lstrlen(m_LetterBoxWnd.GetTitle());
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), m_LetterBoxWnd.GetTitle(), TextLen, &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), m_LetterBoxWnd.GetTitle(), TextLen, &TextSize);
         g_pRenderText->RenderText(RPos_x(54) + (52 - (float)TextSize.cx / g_fScreenRate_x + 0.5f) / 2,
                                   RPos_y(0) + (24 - (float)TextSize.cy / g_fScreenRate_y + 0.5f) / 2,
                                   m_LetterBoxWnd.GetTitle());
@@ -5146,14 +5147,14 @@ void CUIFriendWindow::RenderSub()
         }
         TextLen = lstrlen(m_ChatRoomListWnd.GetTitle());
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), m_ChatRoomListWnd.GetTitle(), TextLen, &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), m_ChatRoomListWnd.GetTitle(), TextLen, &TextSize);
         g_pRenderText->RenderText(RPos_x(107) + (52 - (float)TextSize.cx / g_fScreenRate_x + 0.5f) / 2,
                                   RPos_y(0) + (24 - (float)TextSize.cy / g_fScreenRate_y + 0.5f) / 2,
                                   m_ChatRoomListWnd.GetTitle());
     }
 
     g_pRenderText->SetTextColor(230, 220, 200, 255);
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), I18N::Game::RefuseChat, wcslen(I18N::Game::RefuseChat), &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), I18N::Game::RefuseChat, wcslen(I18N::Game::RefuseChat), &TextSize);
     g_pRenderText->RenderText(RPos_x(0) + RWidth() - (float)TextSize.cx / g_fScreenRate_x - 2,
                               RPos_y(0) + (24 - (float)TextSize.cy / g_fScreenRate_y + 0.5f) / 2,
                               I18N::Game::RefuseChat);
@@ -5284,7 +5285,7 @@ void CUIFriendWindow::DoMouseActionSub()
         m_iTabMouseOverIndex = m_iTabIndex;
         SIZE TextSize;
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), I18N::Game::RefuseChat, wcslen(I18N::Game::RefuseChat),
+        MuGameTextExtent(g_pRenderText->GetFontDC(), I18N::Game::RefuseChat, wcslen(I18N::Game::RefuseChat),
                              &TextSize);
 
         if (CheckMouseIn(RPos_x(0) + RWidth() - TextSize.cx - 2 - 14, RPos_y(4), TextSize.cx + 2 + 14, 20) == TRUE)
@@ -5817,7 +5818,7 @@ void CUIFriendMenu::RenderSub()
     if (m_fLineHeight == 0)
     {
         SIZE TextSize;
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), L"0", 1, &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), L"0", 1, &TextSize);
 
         m_fLineHeight = TextSize.cy / g_fScreenRate_y;
     }

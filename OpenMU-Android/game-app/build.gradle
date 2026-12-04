@@ -144,6 +144,8 @@ android {
                 'src/main/java',
                 '../../MuMain/src/ThirdParty/SDL/android-project/app/src/main/java'
             ]
+            // font assets are bundled by Gradle, independent of the external game-data archive.
+            assets.srcDir '../../MuMain/resources/gamefonts/assets'
             jniLibs.srcDirs = ['../native']
         }
     }

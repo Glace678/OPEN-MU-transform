@@ -3,6 +3,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 
 #include "UI/NewUI/Widgets/NewUIButton.h"
 #include "Core/Input/FocusNavigator.h"
@@ -494,7 +495,7 @@ bool SEASON3B::CNewUIButton::Render(bool RendOption)
         {
             SIZE Fontsize;
             g_pRenderText->SetFont(m_hToolTipFont);
-            GetTextExtentPoint32(g_pRenderText->GetFontDC(), m_TooltipText.c_str(), m_TooltipText.size(), &Fontsize);
+            MuGameTextExtent(g_pRenderText->GetFontDC(), m_TooltipText.c_str(), m_TooltipText.size(), &Fontsize);
 
             Fontsize.cx = Fontsize.cx / ((float)WindowWidth / REFERENCE_WIDTH);
             Fontsize.cy = Fontsize.cy / ((float)WindowHeight / REFERENCE_HEIGHT);

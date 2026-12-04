@@ -1,102 +1,133 @@
 #include "doctest.h"
 #include "Core/Platform/BundledFonts.h"
-#include "Core/Platform/UIFontSelection.h"
-
-#include <initializer_list>
-#include <ostream>
+#include "Core/Platform/GameTextDC.h"
+#include <array>
+#include <cstring>
+#include <cwchar>
 #include <string>
-#include <string_view>
+#include <vector>
 
-using Core::Platform::Fonts::SelectUIFontFamily;
-using Core::Platform::Fonts::UIFontPlatform;
+using namespace mu::pixel;
 
-TEST_CASE("portable Latin and Cyrillic defaults use a bundled font")
+TEST_CASE("rotating languages changes regional Han shape but not the packaged font")
 {
-    for (const auto locale : {L"en", L"de", L"es", L"fr", L"id", L"pl", L"pt", L"ru", L"tl", L"uk", L"vi"})
-        CHECK(SelectUIFontFamily({}, locale, L"Eng", UIFontPlatform::Portable) == L"DejaVu Sans");
-}
-
-TEST_CASE("portable Japanese defaults select JP rather than SC glyphs")
-{
-    CHECK(SelectUIFontFamily({}, L"ja", L"Eng", UIFontPlatform::Portable) == L"Noto Sans CJK JP");
-    CHECK(SelectUIFontFamily({}, L"en", L"Jpn", UIFontPlatform::Portable) == L"Noto Sans CJK JP");
-}
-
-TEST_CASE("portable Traditional Chinese defaults select TC rather than SC glyphs")
-{
-    CHECK(SelectUIFontFamily({}, L"zh-TW", L"Eng", UIFontPlatform::Portable) == L"Noto Sans CJK TC");
-    CHECK(SelectUIFontFamily({}, L"en", L"Cht", UIFontPlatform::Portable) == L"Noto Sans CJK TC");
-}
-
-TEST_CASE("Simplified Chinese defaults retain the bundled SC font on both platforms")
-{
-    for (const auto platform : {UIFontPlatform::Windows, UIFontPlatform::Portable})
+    REQUIRE(InitializePack());
+    CHECK(SelectRegion(L"ja", L"Chs") == Region::Japanese);
+    CHECK(SelectRegion(L"zh-TW", L"Jpn") == Region::Traditional);
+    CHECK(SelectRegion(L"zh-CN", L"Cht") == Region::Common);
+    for (auto l : {L"en", L"de", L"es", L"fr", L"id", L"ko", L"pl", L"pt", L"ru", L"tl", L"uk", L"vi"})
+        CHECK(SelectRegion(l, L"Eng") == Region::Common);
+    for (auto r : {Region::Common, Region::Japanese, Region::Traditional})
     {
-        CHECK(SelectUIFontFamily({}, L"zh-CN", L"Eng", platform) == L"Noto Sans CJK SC");
-        CHECK(SelectUIFontFamily({}, L"en", L"Chs", platform) == L"Noto Sans CJK SC");
+        for (auto c : std::u32string_view(U"学校返骨直龍臺灣日本語한국어ЁїąćếéÜ"))
+            REQUIRE(GameAtlas().contains(c, r));
+        CHECK(GameAtlas().find('A', r).rows == GameAtlas().find('A', Region::Common).rows);
     }
-}
-
-TEST_CASE("Windows retains its historical Latin Japanese and Traditional Chinese defaults")
-{
-    CHECK(SelectUIFontFamily({}, L"en", L"Eng", UIFontPlatform::Windows) == L"Tahoma");
-    CHECK(SelectUIFontFamily({}, L"ru", L"Eng", UIFontPlatform::Windows) == L"Tahoma");
-    CHECK(SelectUIFontFamily({}, L"ja", L"Eng", UIFontPlatform::Windows) == L"Yu Gothic");
-    CHECK(SelectUIFontFamily({}, L"en", L"Jpn", UIFontPlatform::Windows) == L"Yu Gothic");
-    CHECK(SelectUIFontFamily({}, L"zh-TW", L"Eng", UIFontPlatform::Windows) == L"Microsoft JhengHei");
-    CHECK(SelectUIFontFamily({}, L"en", L"Cht", UIFontPlatform::Windows) == L"Microsoft JhengHei");
-}
-
-TEST_CASE("explicit font configuration is never replaced by a locale default")
-{
-    for (const auto platform : {UIFontPlatform::Windows, UIFontPlatform::Portable})
+    bool diffJP = false, diffTC = false;
+    for (auto c : std::u32string_view(U"骨直返海道邊令"))
     {
-        for (const auto locale : {L"ja", L"zh-TW", L"zh-CN", L"en", L"uk"})
-        {
-            CHECK(SelectUIFontFamily(L"User Custom Font", locale, L"Jpn", platform) == L"User Custom Font");
-            CHECK(SelectUIFontFamily(L"Noto Sans CJK SC", locale, L"Cht", platform) == L"Noto Sans CJK SC");
-        }
+        diffJP |=
+            std::memcmp(GameAtlas().find(c, Region::Common).rows, GameAtlas().find(c, Region::Japanese).rows, 32) != 0;
+        diffTC |= std::memcmp(GameAtlas().find(c, Region::Common).rows, GameAtlas().find(c, Region::Traditional).rows,
+                              32) != 0;
     }
+    CHECK(diffJP);
+    CHECK(diffTC);
 }
-
-TEST_CASE("empty language selection still has a usable platform default")
+TEST_CASE("width, wrapping, accents, surrogate pairs and replacement are OS independent")
 {
-    CHECK(SelectUIFontFamily({}, {}, {}, UIFontPlatform::Portable) == L"DejaVu Sans");
-    CHECK(SelectUIFontFamily({}, {}, {}, UIFontPlatform::Windows) == L"Tahoma");
-}
-
-TEST_CASE("default selection preserves the existing legacy data language priority")
-{
-    CHECK(SelectUIFontFamily({}, L"zh-TW", L"Jpn", UIFontPlatform::Windows) == L"Yu Gothic");
-    CHECK(SelectUIFontFamily({}, L"zh-TW", L"Jpn", UIFontPlatform::Portable) == L"Noto Sans CJK JP");
-}
-
-TEST_CASE("selected font views are owned before crossing the CreateFont boundary")
-{
-    std::wstring family;
-    family = SelectUIFontFamily(family, L"ja", L"Eng", UIFontPlatform::Portable);
-    CHECK(family == L"Noto Sans CJK JP");
-    CHECK(family.c_str()[family.size()] == L'\0');
-}
-
-TEST_CASE("portable CJK defaults have both bundled weight paths")
-{
-    constexpr BundledFont expectedFonts[] = {
-        {"Noto Sans CJK SC", "fonts/NotoSansCJKsc-Regular.otf", "fonts/NotoSansCJKsc-Bold.otf"},
-        {"Noto Sans CJK JP", "fonts/NotoSansCJKjp-Regular.otf", "fonts/NotoSansCJKjp-Bold.otf"},
-        {"Noto Sans CJK TC", "fonts/NotoSansCJKtc-Regular.otf", "fonts/NotoSansCJKtc-Bold.otf"},
-    };
-    for (const auto& expected : expectedFonts)
+    REQUIRE(InitializePack());
+    const auto& a = GameAtlas();
+    for (int h : {9, 11, 12, 16, 24, 32, 64})
     {
-        bool found = false;
-        for (const auto& font : kBundledFonts)
-        {
-            if (std::string_view(font.family) != expected.family)
-                continue;
-            found = true;
-            CHECK(std::string_view(font.regular) == expected.regular);
-            CHECK(std::string_view(font.bold) == expected.bold);
-        }
-        CHECK(found);
+        CHECK(Measure(a, Region::Common, L"00", h) == h);
+        CHECK(Measure(a, Region::Common, L"龍", h) == h);
+        CHECK(Measure(a, Region::Common, L"é", h) == Measure(a, Region::Common, L"e\u0301", h));
+        CHECK(Measure(a, Region::Common, L"A\u200d\ufe0f", h) == Measure(a, Region::Common, L"A", h));
     }
+    const wchar_t pair[] = {wchar_t(0xd83d), wchar_t(0xde00), 0};
+    CHECK(Measure(a, Region::Common, pair, 16) == Measure(a, Region::Common, L"\U0001f600", 16));
+    const wchar_t bad[] = {wchar_t(0xd800), 0};
+    CHECK(Measure(a, Region::Common, bad, 16) == Measure(a, Region::Common, L"\ufffd", 16));
+    CHECK(a.find(0x10ffff, Region::Japanese).rows == a.find(0xfffd, Region::Common).rows);
+}
+TEST_CASE("DIB game path actually measures and paints bundled regular and bold text")
+{
+    REQUIRE(InitializePack());
+    HDC dc = CreateCompatibleDC(nullptr);
+    REQUIRE(dc != nullptr);
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth       = 128;
+    bmi.bmiHeader.biHeight      = -32;
+    bmi.bmiHeader.biBitCount    = 24;
+    bmi.bmiHeader.biPlanes      = 1;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    void* data                  = nullptr;
+    auto  dib                   = CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &data, nullptr, 0);
+    REQUIRE(data != nullptr);
+    auto originalBitmap = SelectObject(dc, dib);
+    auto font           = MuCreateGameFont(16, FW_NORMAL);
+    auto bold           = MuCreateGameFont(16, FW_BOLD);
+    auto originalFont   = SelectObject(dc, font);
+    SetTextColor(dc, RGB(255, 255, 255));
+    SetBkColor(dc, RGB(0, 0, 0));
+    const wchar_t* label = L"A3龍";
+    SIZE           z{};
+    CHECK(MuGameTextExtent(dc, label, 3, &z));
+    CHECK(z.cx == 32);
+    CHECK(z.cy == 16);
+    constexpr std::size_t bytes = 128u * 32u * 3u;
+    // Start dirty, as when a previous loot label used the same surface. The
+    // CPU draw clears only this label, so it never needs a later native brush.
+    std::memset(data, 17, bytes);
+    CHECK(MuGameTextOut(dc, 0, 0, label, 3));
+    auto                      raw = static_cast<unsigned char*>(data);
+    std::vector<std::uint8_t> regular(raw, raw + bytes), reference(bytes, 17);
+    Paint(GameAtlas(), ActiveRegion(), label, 16, false, {reference.data(), 128, 32, 384}, 0, 0, {255, 255, 255},
+          {0, 0, 0});
+    CHECK(regular == reference);
+    CHECK((regular.front() == 0 && regular.back() == 17));
+    SelectObject(dc, bold);
+    CHECK(MuGameTextOut(dc, 0, 0, label, 3));
+    CHECK(std::memcmp(regular.data(), data, bytes) != 0);
+    CHECK(MuGameTextExtent(dc, label, 3, &z));
+    CHECK(z.cx == 32);
+    // A left-clipped scroll, top clipping and an offscreen draw may never write outside the DIB.
+    CHECK(MuGameTextOut(dc, -7, -5, label, 3));
+    CHECK(MuGameTextOut(dc, 129, 200, label, 3));
+    SelectObject(dc, originalBitmap);
+    SelectObject(dc, originalFont);
+    DeleteDC(dc);
+    DeleteObject(font);
+    DeleteObject(bold);
+    DeleteObject(dib);
+}
+TEST_CASE("compacted atlas rejects missing/invalid directory and bounds")
+{
+    Atlas                        a;
+    std::array<std::uint8_t, 32> corrupt{};
+    CHECK_FALSE(a.open({}));
+    std::memcpy(corrupt.data(), "MUF1", 4);
+    corrupt[4] = 200;
+    CHECK_FALSE(a.open(corrupt));
+    CHECK_FALSE(a.valid());
+}
+
+TEST_CASE("combat and HUD digits use the same font without changing the adjacent sprite artwork")
+{
+    REQUIRE(InitializePack());
+    std::vector<std::uint8_t> sheet(256 * 32 * 4, 17);
+    ApplyDigitStrip(GameAtlas(), sheet, 256, 32);
+    for (int d = 0; d < 10; ++d)
+    {
+        unsigned filled = 0;
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 16; ++x)
+                filled += sheet[4 * (y * 256 + d * 16 + x) + 3] == 255;
+        CHECK(filled > 5);
+        CHECK(filled < 230);
+    }
+    CHECK(sheet[4 * (16 * 256)] == 17);
+    CHECK(sheet[4 * 170] == 17);
 }

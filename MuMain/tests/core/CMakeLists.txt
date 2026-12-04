@@ -1,7 +1,21 @@
+include("${CMAKE_SOURCE_DIR}/cmake/GameFontPackage.cmake")
 mu_add_test(
     NAME core_ui_font_tests
     SOURCES UIFontSelectionTests.cpp
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Text/GamePixelFont.cpp"
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/GameTextDC.cpp"
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/GdiText.cpp"
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/BundledFonts.cpp"
+            ${MU_FONT_EMBED}
 )
+target_include_directories(core_ui_font_tests PRIVATE "${MU_FONT_GEN}")
+if(WIN32)
+    target_link_libraries(core_ui_font_tests PRIVATE gdi32)
+endif()
+if(HOST_PYTHON_EXECUTABLE)
+    add_test(NAME core_all_locales_pixel_font_coverage
+             COMMAND "${HOST_PYTHON_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/fonts/check_coverage.py")
+endif()
 
 mu_add_test(
     NAME core_input_timing_tests

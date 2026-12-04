@@ -2,6 +2,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "I18N/All.h"
 
 #include "UI/NewUI/HUD/NewUIMiniMap.h"
@@ -345,7 +346,7 @@ bool SEASON3B::CNewUIMiniMap::Check_Btn(int mx, int my)
                 SIZE Fontsize;
                 m_TooltipText = (std::wstring)m_Mini_Map_Data[i].Name;
                 g_pRenderText->SetFont(g_hFont);
-                GetTextExtentPoint32(g_pRenderText->GetFontDC(), m_TooltipText.c_str(), m_TooltipText.size(),
+                MuGameTextExtent(g_pRenderText->GetFontDC(), m_TooltipText.c_str(), m_TooltipText.size(),
                                      &Fontsize);
 
                 const float safeWinW = (WindowWidth > 0) ? static_cast<float>(WindowWidth) : static_cast<float>(REFERENCE_WIDTH);

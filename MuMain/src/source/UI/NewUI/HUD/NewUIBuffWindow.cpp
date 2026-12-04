@@ -2,6 +2,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "I18N/All.h"
 
 #include "UI/NewUI/HUD/NewUIBuffWindow.h"
@@ -416,7 +417,7 @@ void SEASON3B::CNewUIBuffWindow::RenderBuffTooltip(eBuffClass& eBuffClassType, e
     }
 
     SIZE TextSize = {0, 0};
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), TextList[0], 1, &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), TextList[0], 1, &TextSize);
     RenderTipTextList(x, y, TextNum, 0);
 }
 

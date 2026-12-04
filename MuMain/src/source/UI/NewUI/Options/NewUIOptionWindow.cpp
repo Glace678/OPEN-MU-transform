@@ -3,6 +3,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Core/Platform/BundledFonts.h"
 #include "Core/Platform/PlatformDetect.h"
 #include "UI/NewUI/Options/NewUIOptionWindow.h"
 #include "UI/NewUI/NewUISystem.h"
@@ -126,31 +127,12 @@ static const wchar_t* const* GetLanguageLabels()
     return labels;
 }
 
-// UI font families offered by the font combo. `name` is the GameConfig font
-// family value ([UI] Font); empty = the platform default (so the look is
-// unchanged). The curated entries are bundled in the client's ./fonts directory
-// (see Core/Platform/GdiText.cpp), so they resolve even without a system install.
-static const struct
-{
-    const wchar_t* name;
-    const wchar_t* label;
-} s_Fonts[] = {
-    {L"", L"Default"},
-    {L"Noto Sans CJK SC", L"Noto Sans CJK SC"},
-    {L"Liberation Sans", L"Liberation Sans"},
-    {L"DejaVu Sans", L"DejaVu Sans"},
-};
-static const int s_NumFonts = sizeof(s_Fonts) / sizeof(s_Fonts[0]);
-
+// The label is a proper family name in every locale. Old saved family strings
+// are ignored rather than changing glyph metrics when moving between devices.
+static constexpr int s_NumFonts = 1;
 static const wchar_t* const* GetFontLabels()
 {
-    // Rebuilt on every call so the localized "Default" entry follows a live
-    // language switch. The curated font names (Liberation Sans, ...) are proper
-    // nouns and stay as-is.
-    static const wchar_t* labels[s_NumFonts] = {};
-    labels[0]                                = I18N::Game::DefaultFont;
-    for (int i = 1; i < s_NumFonts; i++)
-        labels[i] = s_Fonts[i].label;
+    static const wchar_t* labels[] = {mu::pixel::kFamily};
     return labels;
 }
 
@@ -2330,6 +2312,7 @@ void SEASON3B::CNewUIOptionWindow::ApplyLanguage()
     {
         GameConfig::GetInstance().SetLanguageSelection(selected.dataDir);
     }
+    mu::pixel::SetRegion(mu::pixel::SelectRegion(uiWide, selected.dataDir));
     GameConfig::GetInstance().Save();
     InitFontCombo();
     InitFrameRateCombo();
@@ -2349,26 +2332,12 @@ void SEASON3B::CNewUIOptionWindow::ApplyLanguage()
 
 int SEASON3B::CNewUIOptionWindow::FindCurrentFontIndex()
 {
-    const std::wstring current = GameConfig::GetInstance().GetFontSelection();
-    for (int i = 0; i < s_NumFonts; ++i)
-    {
-        if (current == s_Fonts[i].name)
-            return i;
-    }
-    return 0;  // default ("")
+    return 0;
 }
 
 void SEASON3B::CNewUIOptionWindow::ApplyFont()
 {
-    // Re-selecting the active font is a no-op; skip the font rebuild and disk write.
-    if (GameConfig::GetInstance().GetFontSelection() == s_Fonts[m_iFontIndex].name)
-        return;
-
-    GameConfig::GetInstance().SetFontSelection(s_Fonts[m_iFontIndex].name);
-    // Recreate the GDI fonts from config so the change takes effect live.
-    ReinitializeFonts();
-    GameConfig::GetInstance().Save();
-    PublishSettingHaptic();
+    // One baked typeface; the combo no longer offers incompatible system faces.
 }
 
 void SEASON3B::CNewUIOptionWindow::ApplyResolution()

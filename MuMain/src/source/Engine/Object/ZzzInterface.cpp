@@ -3,6 +3,7 @@
 
 #include "stdafx.h"
 #include "Core/Haptics/ClientCombatFeedback.h"
+#include "Core/Platform/GameTextDC.h"
 #include "Core/Input/KeyState.h"
 #include "Core/Platform/Imm.h"
 #include "UI/Legacy/UIManager.h"
@@ -334,7 +335,7 @@ void RenderTipText(int sx, int sy, const wchar_t* Text)
 {
     SIZE TextSize = {0, 0};
     g_pRenderText->SetFont(g_hFont);
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), Text, lstrlen(Text), &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), Text, lstrlen(Text), &TextSize);
 
     int BackupAlphaBlendType = AlphaBlendType;
     EnableAlphaTest();

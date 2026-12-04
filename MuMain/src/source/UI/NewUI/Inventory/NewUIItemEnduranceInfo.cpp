@@ -2,6 +2,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "UI/NewUI/Inventory/NewUIItemEnduranceInfo.h"
 #include "UI/NewUI/NewUISystem.h"
 #include "I18N/All.h"
@@ -380,7 +381,7 @@ void SEASON3B::CNewUIItemEnduranceInfo::RenderTooltip(int iX, int iY, const ITEM
 
     wchar_t szText[256] = {};
     mu_swprintf(szText, L"%ls (%d/%d)", pItemAtt->Name, pItem->Durability, iMaxDurability);
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), szText, 1, &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), szText, 1, &TextSize);
 
     g_pRenderText->SetBgColor(0, 0, 0, 128);
     g_pRenderText->SetFont(g_hFontBold);

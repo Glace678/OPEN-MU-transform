@@ -1,0 +1,4 @@
+MU Grid 16. A pixel-font repack of GNU Unifont 17.0.04.
+Copyright © 1998-2026 Roman Czyborra, Paul Hardy, Qianqian Fang, Andrew Miller, Johnnie Weaver, David Corbett, Ælla Chiana Moskopp, Rebecca Bettencourt, Ho-Seok Ee, et al.
+The font and its derivatives in this game are licensed under SIL Open Font License 1.1.
+Compilation, regional deltas and the Android launcher subset are modifications, not a new original typeface or an endorsement. https://unifoundry.com/unifont/

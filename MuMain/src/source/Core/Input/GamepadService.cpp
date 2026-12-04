@@ -37,8 +37,8 @@ std::array<bool, static_cast<std::size_t>(GamepadControl::Count)> SnapshotContro
     set(GamepadControl::DpadRight, snapshot.buttons[static_cast<std::size_t>(GamepadButton::DpadRight)]);
     // Require a deliberate half-pull of an analog trigger rather than
     // the tiny dead-zone threshold used while playing.
-    set(GamepadControl::LeftTrigger, snapshot.leftTrigger > std::max(0.5f, settings.triggerDeadZone));
-    set(GamepadControl::RightTrigger, snapshot.rightTrigger > std::max(0.5f, settings.triggerDeadZone));
+    set(GamepadControl::LeftTrigger, snapshot.leftTrigger > (std::max)(0.5f, settings.triggerDeadZone));
+    set(GamepadControl::RightTrigger, snapshot.rightTrigger > (std::max)(0.5f, settings.triggerDeadZone));
     return active;
 }
 }

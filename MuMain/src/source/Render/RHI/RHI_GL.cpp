@@ -760,7 +760,7 @@ UboRing& EnsureRingCapacity(int bindingSlot, GLsizeiptr alignedSize)
     }
     else if (ring.replaceBeforeWrite)
     {
-        GrowRing(ring, std::max(ring.segmentSize, alignedSize));
+        GrowRing(ring, (std::max)(ring.segmentSize, alignedSize));
     }
     else if (ring.writeOffset + alignedSize > ring.segmentSize)
     {

@@ -2,6 +2,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Core/Platform/GameTextDC.h"
 #include "Core/Input/FocusNavigator.h"
 #include "Core/Input/KeyState.h"
 #include "Core/Time/FrameTimerScheduler.h"
@@ -48,7 +49,7 @@ int CutStr(const wchar_t* pszSrcText, wchar_t* pTextOut, const int iTargetPixelW
     const float screenScale = g_fScreenRate_x > 0 ? g_fScreenRate_x : 1.0f;
     const auto  measure     = [screenScale](const wchar_t* text, std::size_t length) {
         SIZE size{};
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), text, static_cast<int>(length), &size);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), text, static_cast<int>(length), &size);
         return static_cast<int>(std::ceil(size.cx / screenScale));
     };
     constexpr int RightPaddingPixels = 5;
@@ -448,7 +449,7 @@ void CUIButton::Render()
         {
             SIZE      TextSize;
             const int TextLen = lstrlen(m_pszCaption);
-            GetTextExtentPoint32(g_pRenderText->GetFontDC(), m_pszCaption, TextLen, &TextSize);
+            MuGameTextExtent(g_pRenderText->GetFontDC(), m_pszCaption, TextLen, &TextSize);
             g_pRenderText->SetTextColor(230, 220, 200, 255);
             g_pRenderText->SetBgColor(0);
             g_pRenderText->RenderText(m_iPos_x + (m_iWidth - (float)TextSize.cx / g_fScreenRate_x + 0.5f) / 2,
@@ -483,7 +484,7 @@ void CUIButton::Render()
         SIZE      TextSize;
         const int TextLen = lstrlen(m_pszCaption);
 
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), m_pszCaption, TextLen, &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), m_pszCaption, TextLen, &TextSize);
         g_pRenderText->SetTextColor(230, 220, 200, 255);
         g_pRenderText->SetBgColor(0, 0, 0, 0);
 
@@ -1542,7 +1543,7 @@ void CUISimpleChatListBox::AddTextToRenderList(const wchar_t* pszID, const wchar
     if (wcslen(pszID) + wcslen(pszText) >= 20)
     {
         SIZE nameSize;
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), pszID, lstrlen(pszID), &nameSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), pszID, lstrlen(pszID), &nameSize);
 
         wchar_t Text1[10][MAX_TEXT_LENGTH + 1] = {{0}, {0}, {0}, {0}, {0}};
         int     iLine =
@@ -1676,9 +1677,9 @@ CUIChatPalListBox::CUIChatPalListBox()
 
     m_iColumnWidth[0] = m_iColumnWidth[1] = m_iColumnWidth[2] = m_iColumnWidth[3] = 0;
     SIZE TextSize;
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), L"ZZZZZZZZZZZZZ", lstrlen(L"ZZZZZZZZZZZZZ"), &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), L"ZZZZZZZZZZZZZ", lstrlen(L"ZZZZZZZZZZZZZ"), &TextSize);
     SetColumnWidth(0, TextSize.cx / g_fScreenRate_x + 8);
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), I18N::Game::Server, wcslen(I18N::Game::Server), &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), I18N::Game::Server, wcslen(I18N::Game::Server), &TextSize);
     SetColumnWidth(1, TextSize.cx / g_fScreenRate_x + 8);
 
     m_bForceEditList = FALSE;
@@ -2161,11 +2162,11 @@ CUILetterListBox::CUILetterListBox()
     SIZE TextSize;
 
     SetColumnWidth(0, 15 + 10);
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), I18N::Game::Sender, wcslen(I18N::Game::Sender), &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), I18N::Game::Sender, wcslen(I18N::Game::Sender), &TextSize);
     SetColumnWidth(1, TextSize.cx / g_fScreenRate_x + 8);
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), I18N::Game::DateRcvd, wcslen(I18N::Game::DateRcvd), &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), I18N::Game::DateRcvd, wcslen(I18N::Game::DateRcvd), &TextSize);
     SetColumnWidth(2, TextSize.cx / g_fScreenRate_x + 8);
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), I18N::Game::Title1030, wcslen(I18N::Game::Title1030), &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), I18N::Game::Title1030, wcslen(I18N::Game::Title1030), &TextSize);
     SetColumnWidth(3, TextSize.cx / g_fScreenRate_x + 8);
 
     m_bForceEditList = FALSE;
@@ -3110,9 +3111,9 @@ void CUIRenderTextOriginal::RenderText(int iPos_x, int iPos_y, const wchar_t* ps
     SIZE RealTextSize;
 
     if (pszText[0] == '\0')
-        GetTextExtentPoint32(m_hFontDC, L"0", 1, &RealTextSize);
+        MuGameTextExtent(m_hFontDC, L"0", 1, &RealTextSize);
     else
-        GetTextExtentPoint32(m_hFontDC, pszText, lstrlen(pszText), &RealTextSize);
+        MuGameTextExtent(m_hFontDC, pszText, lstrlen(pszText), &RealTextSize);
 
     // Make sure the glyph atlas is tall enough for this font's cell (scaled
     // fonts can exceed the shipped 32px atlas height) before we paint into it.
@@ -3231,7 +3232,7 @@ void CUIRenderTextOriginal::RenderTextSections(const wchar_t* text, float x, flo
     {
         ::SetBkColor(m_hFontDC, RGB(0, 0, 0));
         ::SetTextColor(m_hFontDC, RGB(255, 255, 255));
-        TextOut(m_hFontDC, 0, 0, text, lstrlen(text));
+        MuGameTextOut(m_hFontDC, 0, 0, text, lstrlen(text));
     }
     for (int offset = 0; offset < width; offset += sectionWidth)
     {
@@ -3241,7 +3242,7 @@ void CUIRenderTextOriginal::RenderTextSections(const wchar_t* text, float x, flo
         {
             // Long fitted labels may exceed the DC width before scaling.
             // Rasterize each slice at the origin instead of reading beyond it.
-            TextOut(m_hFontDC, -(offset + clipPixels), 0, text, lstrlen(text));
+            MuGameTextOut(m_hFontDC, -(offset + clipPixels), 0, text, lstrlen(text));
             sourceOffset = 0;
         }
         if (WriteText(sourceOffset, currentWidth, height))
@@ -3700,7 +3701,7 @@ int CUITextInputBox::MeasureWidth(const wchar_t* pszText, int iLength) const
     g_pRenderText->SetFont(CurrentFont());
 
     SIZE sz = {0, 0};
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), pszText, iLength, &sz);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), pszText, iLength, &sz);
     return (g_fScreenRate_x > 0.f) ? static_cast<int>(sz.cx / g_fScreenRate_x) : sz.cx;
 }
 
@@ -3924,7 +3925,7 @@ void CUITextInputBox::OnEditKey(int iVirtualKey, bool bCtrl, bool bShift)
 int CUITextInputBox::LineHeightPx() const
 {
     SIZE qSize = {0, 0};
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), L"Q", 1, &qSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), L"Q", 1, &qSize);
     int iLineHeight = (g_fScreenRate_y > 0.f) ? static_cast<int>(qSize.cy / g_fScreenRate_y) : qSize.cy;
     if (iLineHeight <= 0)
         iLineHeight = 1;
@@ -4628,7 +4629,7 @@ void CUISlideHelp::Render(BOOL bForceFadeOut)
     if (m_iFontHeight == 0)
     {
         SIZE TextSize = {0, 0};
-        GetTextExtentPoint32(g_pRenderText->GetFontDC(), L"Z", 1, &TextSize);
+        MuGameTextExtent(g_pRenderText->GetFontDC(), L"Z", 1, &TextSize);
         m_iFontHeight = TextSize.cy /= g_fScreenRate_y;
 
         if (GetPosition_y() >= m_iFontHeight)
@@ -4739,7 +4740,7 @@ int CUISlideHelp::CheckCutSize(const wchar_t* pszSource, int iNeedValue)
     m_iCutLength = iTextSize;
 
     SIZE TextSize = {0, 0};
-    GetTextExtentPoint32(g_pRenderText->GetFontDC(), pszSource, m_iCutLength, &TextSize);
+    MuGameTextExtent(g_pRenderText->GetFontDC(), pszSource, m_iCutLength, &TextSize);
     return TextSize.cx;
 }
 
