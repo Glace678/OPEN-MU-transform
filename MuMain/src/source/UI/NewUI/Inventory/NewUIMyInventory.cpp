@@ -337,7 +337,7 @@ bool CNewUIMyInventory::IsEquipable(int iIndex, ITEM* pItem) const
     if (pItem->RequireLevel > wLevel)
         return false;
 
-    if (pItem->Type == ITEM_DARK_RAVEN_ITEM)
+    if (!pItem->hasSoloQuote && pItem->Type == ITEM_DARK_RAVEN_ITEM)
     {
         const auto pPetInfo = GetPetInfo(pItem);
         if (pPetInfo->m_dwPetType == PET_TYPE_NONE)

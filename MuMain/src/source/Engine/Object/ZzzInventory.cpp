@@ -4445,7 +4445,7 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
             if (ip->Type >= ITEM_ETC && ip->Type < ITEM_ETC + MAX_ITEM_INDEX)
             {
                 const ActionSkillType skillIndex = GetSkillByBook(ip->Type);
-                if (SkillAttribute != nullptr && skillIndex != AT_SKILL_UNDEFINED &&
+                if (!ip->hasSoloQuote && SkillAttribute != nullptr && skillIndex != AT_SKILL_UNDEFINED &&
                     IsValidateSkillIdx(static_cast<INT>(skillIndex)))
                 {
                     const SKILL_ATTRIBUTE& skillAtt = SkillAttribute[skillIndex];
@@ -5439,7 +5439,7 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
         }
     }
 
-    if (ip->RequireLevel && ip->Type != ITEM_LOCHS_FEATHER)
+    if (ip->RequireLevel && (ip->hasSoloQuote || ip->Type != ITEM_LOCHS_FEATHER))
     {
         mu_swprintf(TextList[TextNum], I18N::Game::MinimumLevelRequirementD, ip->RequireLevel);
         if (Network::SoloSheet::HeroStats().Resolve(0, CharacterAttribute->Level) < ip->RequireLevel)
@@ -5463,7 +5463,7 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
     int  si_iNeedStrength = 0, si_iNeedDex = 0;
     bool bRequireStat = true;
 
-    if (Check_LuckyItem(ip->Type))
+    if (!ip->hasSoloQuote && Check_LuckyItem(ip->Type))
         bRequireStat = false;
 
     if (!ip->hasSoloQuote && Level >= ip->Jewel_Of_Harmony_OptionLevel)
@@ -5478,9 +5478,9 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
         }
     }
 
-    if (ip->SocketCount > 0)
+    if (!ip->hasSoloQuote && ip->SocketCount > 0)
     {
-        const int socketCount = std::min<int>(ip->SocketCount, MAX_SOCKETS);
+        const int socketCount = (std::min)(static_cast<int>(ip->SocketCount), static_cast<int>(MAX_SOCKETS));
         for (int i = 0; i < socketCount; ++i)
         {
             if (ip->SocketSeedID[i] == 38)

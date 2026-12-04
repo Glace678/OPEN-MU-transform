@@ -71,7 +71,15 @@ internal static partial class SoloTidesBudgetSheet
             classes |= 1U << cls.Number;
         values[10] = (int)(classes & 0xFFFFU);
         values[11] = (int)(classes >> 16);
-        if (definition.ItemSlot?.ItemSlots.FirstOrDefault() is not { } slot) return values;
+        if (definition.ItemSlot?.ItemSlots.FirstOrDefault() is not { } slot)
+        {
+            if (definition.Group is 12 or 15 && definition.Skill is { } learned)
+            {
+                values[0] = learned.AttackDamage;
+                values[1] = learned.AttackDamage + learned.AttackDamage / 2;
+            }
+            return values;
+        }
 
         // Use an untracked view wearing the item in its natural slot (rather than its bag/shop cell).
         // Running the real item factory keeps reinforcement tables and exceptional base bonuses identical.

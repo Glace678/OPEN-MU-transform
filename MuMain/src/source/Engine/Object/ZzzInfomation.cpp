@@ -2405,7 +2405,7 @@ bool IsRequireEquipItem(ITEM* pItem)
     if (pItem->RequireLevel > wLevel)
         return false;
 
-    if (pItem->Type == ITEM_DARK_RAVEN_ITEM)
+    if (!pItem->hasSoloQuote && pItem->Type == ITEM_DARK_RAVEN_ITEM)
     {
         PET_INFO* pPetInfo         = giPetManager::GetPetInfo(pItem);
         WORD      wRequireCharisma = static_cast<WORD>((185 + pPetInfo->m_wLevel * 15) & 0xFFFF);

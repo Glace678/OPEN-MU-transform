@@ -128,6 +128,11 @@ public class SoloTidesBudgetSheetTests
                     Assert.That(actual[3+j],Is.EqualTo(Math.Max(0,expected)));
                 }
                 Assert.That(actual[9],Is.EqualTo(item.Definition.QualifiedCharacters.Contains(profession) ? 1 : 0));
+                if (item.Definition.ItemSlot is null && item.Definition.Group is 12 or 15 && item.Definition.Skill is { } learned)
+                {
+                    Assert.That(actual[0], Is.EqualTo(Math.Max(0,(int)learned.AttackDamage)));
+                    Assert.That(actual[1], Is.EqualTo(Math.Max(0,learned.AttackDamage+learned.AttackDamage/2)));
+                }
                 if (item.Definition.Group == 0 && item.ItemOptions.Count == 0)
                 {
                     int Base(AttributeDefinition a) => (int)item.Definition.BasePowerUpAttributes.Where(b=>b.TargetAttribute==a)
