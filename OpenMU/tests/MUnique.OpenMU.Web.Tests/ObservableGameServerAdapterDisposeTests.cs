@@ -46,6 +46,26 @@ public class ObservableGameServerAdapterDisposeTests
             "disposing the adapter must unsubscribe from GameMap.ObjectAdded");
     }
 
+    [Test]
+    public async Task Create_ThrowingSubscriberDoesNotDisposeRegisteredMap()
+    {
+        var gameMap = new GameMap(new GameMapDefinition { Number = 1, Name = "Test" }, TimeSpan.FromSeconds(5), 8);
+        var context = new Mock<IGameServerContext>();
+        context.Setup(c => c.GetMapsAsync())
+            .Returns(new ValueTask<IEnumerable<GameMap>>(Array.Empty<GameMap>()));
+        context.Setup(c => c.ForEachPlayerAsync(It.IsAny<Func<Player, Task>>()))
+            .Returns(new ValueTask());
+
+        using var adapter = new ObservableGameServerAdapter(context.Object);
+        await adapter.InitializeAsync().ConfigureAwait(false);
+        adapter.PropertyChanged += (_, _) => throw new InvalidOperationException("Notification failed");
+
+        context.Raise(c => c.GameMapCreated += null, context.Object, gameMap);
+
+        Assert.That(adapter.Maps.Select(m => m.Id), Is.EqualTo(new[] { gameMap.Id }));
+        Assert.That(GetObjectAddedHandlerCount(gameMap), Is.GreaterThan(0));
+    }
+
     private static int GetObjectAddedHandlerCount(GameMap map)
     {
         var field = typeof(GameMap).GetField("ObjectAdded", BindingFlags.NonPublic | BindingFlags.Instance);

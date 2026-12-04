@@ -26,7 +26,16 @@ var design = Design.Load(designPath);
 var rules = new Rules(design);
 var simulation = new Simulation(rules);
 var checks = new Checks(rules, simulation);
-checks.Run();
+try
+{
+    checks.Run();
+}
+catch (InvalidDataException ex)
+{
+    Console.Error.WriteLine($"Invalid balance design: {ex.Message}");
+    return 1;
+}
+
 Console.WriteLine($"Checks: {checks.Passed} passed, {checks.Failures.Count} failed");
 foreach (var failure in checks.Failures.Take(40)) Console.WriteLine("FAIL: " + failure);
 WriteJson("verification.json", new

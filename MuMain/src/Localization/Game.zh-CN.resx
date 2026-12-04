@@ -1444,7 +1444,7 @@
     <comment>legacy_id=388,1002</comment>
   </data>
   <data name="Volume" xml:space="preserve">
-    <value>体积</value>
+    <value>音量</value>
     <comment>legacy_id=389</comment>
   </data>
   <data name="Type more than 4 letters" xml:space="preserve">
@@ -3032,7 +3032,7 @@
     <comment>legacy_id=809</comment>
   </data>
   <data name="Stone" xml:space="preserve">
-    <value>结石</value>
+    <value>石头</value>
     <comment>legacy_id=810,2064</comment>
   </data>
   <data name="Absolute Staff of Archangel" xml:space="preserve">
@@ -3904,7 +3904,7 @@
     <comment>legacy_id=1042</comment>
   </data>
   <data name="Friend (F)" xml:space="preserve">
-    <value>朋友（女）</value>
+    <value>好友（F）</value>
     <comment>legacy_id=1043</comment>
   </data>
   <data name="F5(Right Click): Chat window" xml:space="preserve">
@@ -4912,7 +4912,7 @@
     <comment>legacy_id=1314</comment>
   </data>
   <data name="Do you want to appoint?" xml:space="preserve">
-    <value>您想预约吗？</value>
+    <value>确定要任命吗？</value>
     <comment>legacy_id=1315</comment>
   </data>
   <data name="Guild vault" xml:space="preserve">
@@ -10565,7 +10565,7 @@
     <comment>legacy_id=3015</comment>
   </data>
   <data name="Warp3016" xml:space="preserve">
-    <value>经</value>
+    <value>传送</value>
     <comment>legacy_id=3016</comment>
   </data>
   <data name="Loren Market" xml:space="preserve">

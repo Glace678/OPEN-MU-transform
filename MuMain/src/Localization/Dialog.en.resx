@@ -349,7 +349,7 @@
     <comment>legacy_id=82</comment>
   </data>
   <data name="Answer_82_Slot_0" xml:space="preserve">
-    <value>I will go find the it</value>
+    <value>I will go find it.</value>
     <comment>legacy_id=1820</comment>
   </data>
   <data name="Answer_82_Slot_1" xml:space="preserve">
@@ -409,7 +409,7 @@
     <comment>legacy_id=2000</comment>
   </data>
   <data name="Text_101" xml:space="preserve">
-    <value>More experience is required to survive this Quest. Return when you have gained up too 220 levels according to the trials of the lost empire.</value>
+    <value>More experience is required to survive this quest. Return when you have reached level 220, as required by the trials of the lost empire.</value>
     <comment>legacy_id=101</comment>
   </data>
   <data name="Answer_101_Slot_0" xml:space="preserve">
@@ -721,7 +721,7 @@
     <comment>legacy_id=2490</comment>
   </data>
   <data name="Text_150" xml:space="preserve">
-    <value>We're trying hard to understand the meaning of Lugar's trust towards us, but we still struggle to due to our inadequate ability.</value>
+    <value>We're trying hard to understand the meaning of Lugar's trust towards us, but we still struggle due to our inadequate ability.</value>
     <comment>legacy_id=150</comment>
   </data>
   <data name="Answer_150_Slot_0" xml:space="preserve">

@@ -21,3 +21,8 @@ mu_add_test(
 )
 add_dependencies(test_server_notice_localization ResxGen)
 target_include_directories(test_server_notice_localization PRIVATE ${CMAKE_BINARY_DIR}/Generated)
+
+mu_add_test(
+    NAME test_shop_list_line_reader
+    SOURCES test_shop_list_line_reader.cpp
+)

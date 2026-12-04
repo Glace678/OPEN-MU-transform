@@ -24,6 +24,8 @@
 #include "World/MapInfra/w_BaseMap.h"
 #include "World/MapInfra/w_MapHeaders.h"
 
+#include <bitset>
+
 using namespace SEASON3B;
 
 bool GMNewTown::m_bCharacterSceneCheckMouse = false;
@@ -230,6 +232,45 @@ void GMNewTown::PlayObjectSound(OBJECT* pObject)
     }
 }
 
+namespace
+{
+struct ElvelandDecorationSlot
+{
+    int index;
+    int key;
+};
+
+ElvelandDecorationSlot FindElvelandDecorationSlot()
+{
+    int firstFreeIndex = -1;
+    std::bitset<MAX_CHARACTERS_CLIENT> usedKeys;
+    for (int i = 0; i < MAX_CHARACTERS_CLIENT; ++i)
+    {
+        const CHARACTER& character = CharactersClient[i];
+        if (character.Object.Live)
+        {
+            if (character.Key >= 0 && character.Key < MAX_CHARACTERS_CLIENT)
+                usedKeys.set(character.Key);
+        }
+        else if (firstFreeIndex < 0)
+        {
+            firstFreeIndex = i;
+        }
+    }
+
+    if (firstFreeIndex < 0 || !usedKeys.test(firstFreeIndex))
+        return {firstFreeIndex, firstFreeIndex};
+
+    // The pool index is not necessarily a free key: CreateCharacter reuses live keys first.
+    for (int key = 0; key < MAX_CHARACTERS_CLIENT; ++key)
+    {
+        if (!usedKeys.test(key))
+            return {firstFreeIndex, key};
+    }
+    return {-1, -1};
+}
+}
+
 bool GMNewTown::RenderObjectVisual(OBJECT* pObject, BMD* pModel)
 {
     if (!IsCurrentMap())
@@ -341,22 +382,15 @@ bool GMNewTown::RenderObjectVisual(OBJECT* pObject, BMD* pModel)
         case 147:
             if (pObject->HiddenMesh != -2)
             {
-                pObject->HiddenMesh = -2;
+                const auto slot = FindElvelandDecorationSlot();
+                if (slot.index < 0)
+                    return true;
 
-                int icntIndex = 0;
-
-                for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
-                {
-                    icntIndex = i;
-                    if (!CharactersClient[i].Object.Live)
-                        break;
-                }
-
-                CHARACTER* pCharacter = &CharactersClient[icntIndex];
-                OBJECT*    pNewObject = &CharactersClient[icntIndex].Object;
+                CHARACTER* pCharacter = &CharactersClient[slot.index];
+                OBJECT*    pNewObject = &pCharacter->Object;
                 CreateCharacterPointer(pCharacter, MODEL_PLAYER, 0, 0, 0);
                 Vector(0.3f, 0.3f, 0.3f, pNewObject->Light);
-                pCharacter->Key = icntIndex;
+                pCharacter->Key = slot.key;
 
                 int Level = 0;
                 switch (pObject->Type)
@@ -578,8 +612,9 @@ bool GMNewTown::RenderObjectVisual(OBJECT* pObject, BMD* pModel)
                 {
                     pNewObject->PriorAnimationFrame = pNewObject->AnimationFrame = 0.f;
                 }
-                pObject->Owner   = pNewObject;
-                pObject->SubType = icntIndex;
+                pObject->Owner      = pNewObject;
+                pObject->SubType    = slot.index;
+                pObject->HiddenMesh = -2;
             }
             break;
         case 149:
@@ -591,47 +626,45 @@ bool GMNewTown::RenderObjectVisual(OBJECT* pObject, BMD* pModel)
         case 155:
             if (pObject->HiddenMesh != -2)
             {
-                pObject->HiddenMesh = -2;
+                const auto slot = FindElvelandDecorationSlot();
+                if (slot.index < 0)
+                    return true;
 
-                int icntIndex = 0;
-
-                for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
-                {
-                    icntIndex = i;
-                    if (!CharactersClient[i].Object.Live)
-                    {
-                        break;
-                    }
-                }
-
-                OBJECT* pNewObject = &CharactersClient[icntIndex].Object;
-
+                EMonsterType monsterType = MONSTER_UNDEFINED;
                 switch (pObject->Type)
                 {
-                        //case 148: CreateMonster(418, 0, 0, icntIndex); break;
                     case 149:
-                        CreateMonster(EMonsterType::MONSTER_POLLUTED_BUTTERFLY, 0, 0, icntIndex);
+                        monsterType = MONSTER_POLLUTED_BUTTERFLY;
                         break;
                     case 150:
-                        CreateMonster(MONSTER_HIDEOUS_RABBIT, 0, 0, icntIndex);
+                        monsterType = MONSTER_HIDEOUS_RABBIT;
                         break;
                     case 151:
-                        CreateMonster(MONSTER_WEREWOLF2, 0, 0, icntIndex);
+                        monsterType = MONSTER_WEREWOLF2;
                         break;
                     case 152:
-                        CreateMonster(MONSTER_CURSED_LICH, 0, 0, icntIndex);
+                        monsterType = MONSTER_CURSED_LICH;
                         break;
                     case 153:
-                        CreateMonster(MONSTER_TOTEM_GOLEM, 0, 0, icntIndex);
+                        monsterType = MONSTER_TOTEM_GOLEM;
                         break;
                     case 154:
-                        CreateMonster(MONSTER_GRIZZLY, 0, 0, icntIndex);
+                        monsterType = MONSTER_GRIZZLY;
                         break;
                     case 155:
-                        CreateMonster(MONSTER_CAPTAIN_GRIZZLY, 0, 0, icntIndex);
+                        monsterType = MONSTER_CAPTAIN_GRIZZLY;
                         break;
                 }
 
+                CHARACTER* pCharacter = CreateMonster(monsterType, 0, 0, slot.key);
+                if (pCharacter != &CharactersClient[slot.index] || !pCharacter->Object.Live ||
+                    pCharacter->Key != slot.key || pCharacter->MonsterIndex != monsterType ||
+                    pCharacter->Object.Type < 0 || pCharacter->Object.Type >= MAX_MODELS)
+                {
+                    return true;
+                }
+
+                OBJECT* pNewObject = &pCharacter->Object;
                 VectorCopy(pObject->Position, pNewObject->Position);
                 VectorCopy(pObject->Angle, pNewObject->Angle);
                 SetAction(pNewObject, MONSTER01_ATTACK1);
@@ -647,7 +680,8 @@ bool GMNewTown::RenderObjectVisual(OBJECT* pObject, BMD* pModel)
                 {
                     assert(!"Attack action is missing.");
                 }
-                pObject->Owner = pNewObject;
+                pObject->Owner      = pNewObject;
+                pObject->HiddenMesh = -2;
             }
             break;
     }

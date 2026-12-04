@@ -291,7 +291,7 @@
     <comment>legacy_id=71</comment>
   </data>
   <data name="%s Resistance: %d" xml:space="preserve">
-    <value>%s 電阻：%d</value>
+    <value>%s 抗性：%d</value>
     <comment>legacy_id=72</comment>
   </data>
   <data name="Strength Requirement: %d" xml:space="preserve">
@@ -646,7 +646,7 @@
     <comment>legacy_id=156</comment>
   </data>
   <data name="Warp to the corresponding area after %d seconds" xml:space="preserve">
-    <value>%d秒後扭曲到對應區域</value>
+    <value>%d 秒後傳送至對應區域</value>
     <comment>legacy_id=157</comment>
   </data>
   <data name="%s Warp scroll" xml:space="preserve">
@@ -662,7 +662,7 @@
     <comment>legacy_id=160</comment>
   </data>
   <data name="LV" xml:space="preserve">
-    <value>左心室</value>
+    <value>等級</value>
     <comment>legacy_id=161</comment>
   </data>
   <data name="ATK Dmg" xml:space="preserve">
@@ -686,15 +686,15 @@
     <comment>legacy_id=166</comment>
   </data>
   <data name="AGI" xml:space="preserve">
-    <value>通用人工智慧</value>
+    <value>敏捷</value>
     <comment>legacy_id=167</comment>
   </data>
   <data name="ENG" xml:space="preserve">
-    <value>英語</value>
+    <value>能量</value>
     <comment>legacy_id=168</comment>
   </data>
   <data name="STA" xml:space="preserve">
-    <value>史塔</value>
+    <value>體力</value>
     <comment>legacy_id=169</comment>
   </data>
   <data name="Wizardry Dmg:%d~%d" xml:space="preserve">
@@ -822,7 +822,7 @@
     <comment>legacy_id=200,1774,2654</comment>
   </data>
   <data name="Exp : %u/%u" xml:space="preserve">
-    <value>過期 : %u/%u</value>
+    <value>經驗值：%u/%u</value>
     <comment>legacy_id=201</comment>
   </data>
   <data name="Strength : %d" xml:space="preserve">
@@ -858,7 +858,7 @@
     <comment>legacy_id=210</comment>
   </data>
   <data name="HP: %d / %d" xml:space="preserve">
-    <value>惠普：%d / %d</value>
+    <value>生命值：%d / %d</value>
     <comment>legacy_id=211</comment>
   </data>
   <data name="Energy: %d" xml:space="preserve">
@@ -1302,7 +1302,7 @@
     <comment>legacy_id=356</comment>
   </data>
   <data name="Exp: %d/%d" xml:space="preserve">
-    <value>到期：%d/%d</value>
+    <value>經驗值：%d/%d</value>
     <comment>legacy_id=357</comment>
   </data>
   <data name="Life: %d/%d" xml:space="preserve">
@@ -1326,7 +1326,7 @@
     <comment>legacy_id=362</comment>
   </data>
   <data name="Inventory (I,V)" xml:space="preserve">
-    <value>庫存（一、五）</value>
+    <value>物品欄（I、V）</value>
     <comment>legacy_id=363</comment>
   </data>
   <data name="Guild (G)" xml:space="preserve">
@@ -1580,7 +1580,7 @@
     <comment>legacy_id=422</comment>
   </data>
   <data name="You are short of Zen." xml:space="preserve">
-    <value>你缺乏禪宗。</value>
+    <value>金幣不足。</value>
     <comment>legacy_id=423</comment>
   </data>
   <data name="You can not trade over 50 million Zen at once" xml:space="preserve">
@@ -2164,15 +2164,15 @@
     <comment>legacy_id=575</comment>
   </data>
   <data name="Increase 30%% of attacking &amp; Wizardry Dmg" xml:space="preserve">
-    <value>攻擊力和魔法傷害增加30%% of</value>
+    <value>攻擊力與魔法傷害增加 30%%</value>
     <comment>legacy_id=576</comment>
   </data>
   <data name="Increase %d%% of Damage" xml:space="preserve">
-    <value>增加 %d%% of 傷害</value>
+    <value>傷害增加 %d%%</value>
     <comment>legacy_id=577</comment>
   </data>
   <data name="Absorb %d%% of Damage" xml:space="preserve">
-    <value>吸收%d%% of傷害</value>
+    <value>吸收 %d%% 傷害</value>
     <comment>legacy_id=578</comment>
   </data>
   <data name="Increase speed" xml:space="preserve">
@@ -2828,7 +2828,7 @@
     <comment>legacy_id=743</comment>
   </data>
   <data name="Absorb %d%% additional damage" xml:space="preserve">
-    <value>吸收%d%% a額外傷害</value>
+    <value>吸收 %d%% 額外傷害</value>
     <comment>legacy_id=744</comment>
   </data>
   <data name="Raid Skill (Mana:%d)" xml:space="preserve">
@@ -2836,7 +2836,7 @@
     <comment>legacy_id=745</comment>
   </data>
   <data name="Parrying 10%% increased" xml:space="preserve">
-    <value>格擋增加10%% i</value>
+    <value>格擋提高 10%%</value>
     <comment>legacy_id=746</comment>
   </data>
   <data name="You have exchanged Dinorants" xml:space="preserve">
@@ -5208,7 +5208,7 @@
     <comment>legacy_id=1394</comment>
   </data>
   <data name="Tie!" xml:space="preserve">
-    <value>領帶！</value>
+    <value>平手！</value>
     <comment>legacy_id=1395</comment>
   </data>
   <data name="Lose" xml:space="preserve">
@@ -6364,11 +6364,11 @@
     <comment>legacy_id=1702</comment>
   </data>
   <data name="Vitality" xml:space="preserve">
-    <value>活力</value>
+    <value>體力</value>
     <comment>legacy_id=1703</comment>
   </data>
   <data name="Energy" xml:space="preserve">
-    <value>活力</value>
+    <value>能量</value>
     <comment>legacy_id=1704</comment>
   </data>
   <data name="KingdomOfWizardsDescendantOfArka" xml:space="preserve">
@@ -6720,7 +6720,7 @@
     <comment>legacy_id=1804</comment>
   </data>
   <data name="and press the button for no. of jewels" xml:space="preserve">
-    <value>然后按“否”按钮。珠寶的</value>
+    <value>接著按下對應寶石數量的按鈕</value>
     <comment>legacy_id=1805</comment>
   </data>
   <data name="Jewel of Bless" xml:space="preserve">
@@ -6844,7 +6844,7 @@
     <comment>legacy_id=1835</comment>
   </data>
   <data name="If it is used on event combine or thrown to the ground," xml:space="preserve">
-    <value>如果它用於聯合收割機或扔到地上，</value>
+    <value>如果將它用於活動合成或丟在地上，</value>
     <comment>legacy_id=1836</comment>
   </data>
   <data name="it will disappear with fire cracker effect" xml:space="preserve">
@@ -7128,7 +7128,7 @@
     <comment>legacy_id=1921</comment>
   </data>
   <data name="Broken horn" xml:space="preserve">
-    <value>喇叭斷了</value>
+    <value>破碎的角</value>
     <comment>legacy_id=1922</comment>
   </data>
   <data name="Fenrir's horn" xml:space="preserve">
@@ -7280,7 +7280,7 @@
     <comment>legacy_id=1966</comment>
   </data>
   <data name="5%% decrease in castle and arena invitation combine rate" xml:space="preserve">
-    <value>5%% d城堡和競技場邀請合併率增加</value>
+    <value>城堡與競技場邀請券的合成成功率降低 5%%</value>
     <comment>legacy_id=1967</comment>
   </data>
   <data name="Above reparation is valid till the next Crywolf battle." xml:space="preserve">
@@ -7700,15 +7700,15 @@
     <comment>legacy_id=2148</comment>
   </data>
   <data name="You may now proceed to the Refinery Tower." xml:space="preserve">
-    <value>您現在可以前往煉油塔。</value>
+    <value>您現在可以前往精煉塔。</value>
     <comment>legacy_id=2149</comment>
   </data>
   <data name="Path to the Refinery Tower is now opened." xml:space="preserve">
-    <value>通往煉油塔的道路現已開放。</value>
+    <value>通往精煉塔的道路現已開放。</value>
     <comment>legacy_id=2150</comment>
   </data>
   <data name="Path to the Refinery Tower will be closed in %d hours." xml:space="preserve">
-    <value>通往煉油塔的道路將在 %d 小時內關閉。</value>
+    <value>通往精煉塔的道路將在 %d 小時內關閉。</value>
     <comment>legacy_id=2151</comment>
   </data>
   <data name="Battle with Maya is ongoing." xml:space="preserve">
@@ -7812,7 +7812,7 @@
     <comment>legacy_id=2176</comment>
   </data>
   <data name="Kanturu" xml:space="preserve">
-    <value>燭光</value>
+    <value>坎圖魯</value>
     <comment>legacy_id=2177</comment>
   </data>
   <data name="Kanturu3" xml:space="preserve">
@@ -7820,7 +7820,7 @@
     <comment>legacy_id=2178</comment>
   </data>
   <data name="Refinery Tower" xml:space="preserve">
-    <value>煉油塔</value>
+    <value>精煉塔</value>
     <comment>legacy_id=2179</comment>
   </data>
   <data name="Character: %d" xml:space="preserve">
@@ -7928,7 +7928,7 @@
     <comment>legacy_id=2206</comment>
   </data>
   <data name="I.D. of Kantur Chief Scientist. You can enter the Refinery Tower." xml:space="preserve">
-    <value>ID。坎圖爾首席科學家。您可以進入煉油塔。</value>
+    <value>坎圖魯首席科學家的身分證明。您可以進入精煉塔。</value>
     <comment>legacy_id=2207</comment>
   </data>
   <data name="Jewel with impurities" xml:space="preserve">
@@ -7992,7 +7992,7 @@
     <comment>legacy_id=2223</comment>
   </data>
   <data name="RefineryHasStartedRefineryIsA" xml:space="preserve">
-    <value>煉油廠已啟動。精煉是將物品轉化為強化石的過程的一部分。精煉的物品將會消失，請務必檢查該物品。</value>
+    <value>精煉已開始。精煉能將物品轉化為強化石。精煉後原物品會消失，請確認要精煉的物品。</value>
     <comment>legacy_id=2224</comment>
   </data>
   <data name="VitalityD2225" xml:space="preserve">
@@ -8356,7 +8356,7 @@
     <comment>legacy_id=2322</comment>
   </data>
   <data name="GM has gifted this special box." xml:space="preserve">
-    <value>通用汽車贈送了這個特殊的盒子。</value>
+    <value>這是遊戲管理員贈送的特殊盒子。</value>
     <comment>legacy_id=2323</comment>
   </data>
   <data name="GM summon zone" xml:space="preserve">
@@ -8436,7 +8436,7 @@
     <comment>legacy_id=2342</comment>
   </data>
   <data name="Rate increase" xml:space="preserve">
-    <value>加息</value>
+    <value>成功率提升</value>
     <comment>legacy_id=2344</comment>
   </data>
   <data name="Quantity" xml:space="preserve">
@@ -9492,7 +9492,7 @@
     <comment>legacy_id=2700</comment>
   </data>
   <data name="Watch" xml:space="preserve">
-    <value>手錶</value>
+    <value>觀戰</value>
     <comment>legacy_id=2701</comment>
   </data>
   <data name="Colosseum" xml:space="preserve">
@@ -12021,11 +12021,11 @@
     <comment>legacy_id=3541</comment>
   </data>
   <data name="Pre-con" xml:space="preserve">
-    <value>預騙</value>
+    <value>前置條件</value>
     <comment>legacy_id=3543</comment>
   </data>
   <data name="Sub-con" xml:space="preserve">
-    <value>分包機</value>
+    <value>附加條件</value>
     <comment>legacy_id=3544</comment>
   </data>
   <data name="Auto Potion" xml:space="preserve">
@@ -12897,7 +12897,7 @@
     <comment>legacy_id=3809</comment>
   </data>
   <data name="Level: %u | Resets: %u" xml:space="preserve">
-    <value>Level: %u | Resets: %u</value>
+    <value>等級：%u｜轉生次數：%u</value>
     <comment>legacy_id=3810</comment>
   </data>
   <data name="Font" xml:space="preserve">
@@ -13349,7 +13349,7 @@
     <value>經驗值：%lu</value>
   </data>
   <data name="QuestRewardZen" xml:space="preserve">
-    <value>禪：%lu</value>
+    <value>金幣：%lu</value>
   </data>
   <data name="QuestRewardItem" xml:space="preserve">
     <value>物品：%s x %lu</value>

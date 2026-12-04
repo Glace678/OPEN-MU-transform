@@ -11197,11 +11197,11 @@ Maaari lang gamitin mula sa MU Online website.</value>
     <comment>legacy_id=3281</comment>
   </data>
   <data name="You need to clear at least 1 quest to" xml:space="preserve">
-    <value>Kailangan mong i-clear ang hindi bababa sa 1 quest to</value>
+    <value>Kailangan mong tapusin ang kahit isang misyon para</value>
     <comment>legacy_id=3282</comment>
   </data>
   <data name="accept this one." xml:space="preserve">
-    <value>tanggapin ang isang ito.</value>
+    <value>matanggap ang misyong ito.</value>
     <comment>legacy_id=3283</comment>
   </data>
   <data name="The same type seal is already in use." xml:space="preserve">

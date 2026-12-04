@@ -426,6 +426,15 @@
   <data name="TalkingNotImplementedFormat" xml:space="preserve">
     <value>Talking to this NPC ({0}, {1}) is not implemented yet.</value>
   </data>
+  <data name="LegacyQuestNpcNoQuestsForClass" xml:space="preserve">
+    <value>I have no quests for you.</value>
+  </data>
+  <data name="LegacyQuestNpcLevelTooLow" xml:space="preserve">
+    <value>I have nothing to do for you. Come back with more power.</value>
+  </data>
+  <data name="LegacyQuestNpcAllQuestsCompleted" xml:space="preserve">
+    <value>I have nothing to do for you. You solved all my quests already.</value>
+  </data>
   <data name="BloodCastleCrystalStatusDestroyed" xml:space="preserve">
     <value>{0} has destroyed the Crystal Statue!</value>
   </data>

@@ -86,7 +86,7 @@
     <value>固定 索引/名稱</value>
   </data>
   <data name="No columns selected. Click 'Columns' to show columns." xml:space="preserve">
-    <value>未選擇任何欄位。請點擊 '欄位' 以顯示欄位.</value>
+    <value>未選擇任何欄位。請點擊「欄位設定」以顯示欄位。</value>
   </data>
   <data name="Index" xml:space="preserve">
     <value>索引</value>

@@ -11,6 +11,7 @@
 #include "stdafx.h"
 #ifdef KJH_ADD_INGAMESHOP_UI_SYSTEM
 #include "ShopList.h"
+#include "ShopListLineReader.h"
 
 #include <filesystem>
 #include <fstream>
@@ -35,11 +36,12 @@ CShopList::~CShopList()  // OK
 
 WZResult CShopList::LoadCategroy(const wchar_t* szFilePath)  // OK
 {
+    constexpr auto openError = L"category file open fail";
     WZResult result;
 
     if (!szFilePath || !*szFilePath)
     {
-        result.SetResult(PT_LOADLIBRARY, ERROR_INVALID_PARAMETER, L"package file open fail");
+        result.SetResult(PT_LOADLIBRARY, ERROR_INVALID_PARAMETER, openError);
         return result;
     }
 
@@ -89,7 +91,7 @@ WZResult CShopList::LoadCategroy(const wchar_t* szFilePath)  // OK
     }
     else
     {
-        result.SetResult(PT_LOADLIBRARY, LastError, L"package file open fail");
+        result.SetResult(PT_LOADLIBRARY, LastError, openError);
     }
 
     return result;
@@ -147,13 +149,14 @@ WZResult CShopList::LoadPackage(const wchar_t* szFilePath)  // OK
 
 WZResult CShopList::LoadProduct(const wchar_t* szFilePath)  // OK
 {
+    constexpr auto openError = L"product file open fail";
     WZResult result;
 
     result.BuildSuccessResult();
 
     if (!szFilePath || !*szFilePath)
     {
-        result.SetResult(4, ERROR_INVALID_PARAMETER, L"package file open fail");
+        result.SetResult(4, ERROR_INVALID_PARAMETER, openError);
         return result;
     }
 
@@ -190,7 +193,7 @@ WZResult CShopList::LoadProduct(const wchar_t* szFilePath)  // OK
     }
     else
     {
-        result.SetResult(4, LastError, L"package file open fail");
+        result.SetResult(4, LastError, openError);
     }
 
     return result;
@@ -316,56 +319,7 @@ std::vector<std::wstring> CShopList::ReadShopListLines(const wchar_t* szFilePath
 
     if (encode == FE_UNICODE)
     {
-        size_t pos = 0;
-        if (content.size() >= 2 &&
-            static_cast<unsigned char>(content[0]) == 0xFF &&
-            static_cast<unsigned char>(content[1]) == 0xFE)
-        {
-            pos = 2;
-        }
-
-        std::wstring current;
-        for (; pos + 1 < content.size(); pos += 2)
-        {
-            const wchar_t ch = static_cast<wchar_t>(
-                static_cast<unsigned char>(content[pos]) |
-                (static_cast<unsigned char>(content[pos + 1]) << 8));
-
-            if (ch == L'\0')
-            {
-                break;
-            }
-
-            if (ch == L'\r')
-            {
-                const bool followedByLineFeed =
-                    (pos + 3 < content.size()) &&
-                    static_cast<unsigned char>(content[pos + 3]) == 0x0A;
-                if (!followedByLineFeed)
-                {
-                    lines.push_back(current);
-                    current.clear();
-                }
-
-                continue;
-            }
-
-            if (ch == L'\n')
-            {
-                lines.push_back(current);
-                current.clear();
-                continue;
-            }
-
-            current.push_back(ch);
-        }
-
-        if (!current.empty())
-        {
-            lines.push_back(current);
-        }
-
-        return lines;
+        return GameLogic::Shop::Text::SplitUtf16LeLines(content);
     }
 
     size_t pos = 0;

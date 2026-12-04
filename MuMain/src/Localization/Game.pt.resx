@@ -6536,7 +6536,7 @@
     <comment>legacy_id=1747</comment>
   </data>
   <data name="EXP:%I64d / %I64d" xml:space="preserve">
-    <value>EXP:%lld /%lld</value>
+    <value>EXP:%llu / %llu</value>
     <comment>legacy_id=1748</comment>
   </data>
   <data name="Master skill tree (A)" xml:space="preserve">
@@ -8712,23 +8712,23 @@
     <comment>legacy_id=2422</comment>
   </data>
   <data name="1:00 Illusion Temple 13:00 Illusion Temple" xml:space="preserve">
-    <value>13h00 Templo da Ilusão 13h00 Templo da Ilusão</value>
+    <value>1h00 Templo da Ilusão 13h00 Templo da Ilusão</value>
     <comment>legacy_id=2423</comment>
   </data>
   <data name="1:30 - 13:30 Chaos Castle(PC)" xml:space="preserve">
-    <value>13h30 - 13h30 Castelo do Caos (PC)</value>
+    <value>1h30 - 13h30 Castelo do Caos (PC)</value>
     <comment>legacy_id=2424</comment>
   </data>
   <data name="2:00 - 14:00 Chaos Castle" xml:space="preserve">
-    <value>14h00 - 14h00 Castelo do Caos</value>
+    <value>2h00 - 14h00 Castelo do Caos</value>
     <comment>legacy_id=2425</comment>
   </data>
   <data name="2:30 Blood Castle 14:30 Blood Castle" xml:space="preserve">
-    <value>14h30 Castelo de Sangue 14h30 Castelo de Sangue</value>
+    <value>2h30 Castelo de Sangue 14h30 Castelo de Sangue</value>
     <comment>legacy_id=2426</comment>
   </data>
   <data name="3:00 Devil's Square 15:00 Devil's Square" xml:space="preserve">
-    <value>15h00 Praça do Diabo 15h00 Praça do Diabo</value>
+    <value>3h00 Praça do Diabo 15h00 Praça do Diabo</value>
     <comment>legacy_id=2427</comment>
   </data>
   <data name="3:30 - 15:30 Chaos Castle(PC)" xml:space="preserve">

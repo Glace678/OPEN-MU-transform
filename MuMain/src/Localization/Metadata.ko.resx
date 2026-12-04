@@ -4,4 +4,182 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0</value></resheader>
+
+  <data name="Name" xml:space="preserve">
+    <value>이름</value>
+  </data>
+  <data name="Two-Hand" xml:space="preserve">
+    <value>양손</value>
+  </data>
+  <data name="Level" xml:space="preserve">
+    <value>레벨</value>
+  </data>
+  <data name="Slot" xml:space="preserve">
+    <value>장착 슬롯</value>
+  </data>
+  <data name="Skill" xml:space="preserve">
+    <value>스킬</value>
+  </data>
+  <data name="Width" xml:space="preserve">
+    <value>너비</value>
+  </data>
+  <data name="Height" xml:space="preserve">
+    <value>높이</value>
+  </data>
+  <data name="Min Damage" xml:space="preserve">
+    <value>최소 피해</value>
+  </data>
+  <data name="Max Damage" xml:space="preserve">
+    <value>최대 피해</value>
+  </data>
+  <data name="Block Rate" xml:space="preserve">
+    <value>막기 확률</value>
+  </data>
+  <data name="Defense" xml:space="preserve">
+    <value>방어력</value>
+  </data>
+  <data name="Magic Defense" xml:space="preserve">
+    <value>마법 방어력</value>
+  </data>
+  <data name="Attack Speed" xml:space="preserve">
+    <value>공격 속도</value>
+  </data>
+  <data name="Move Speed" xml:space="preserve">
+    <value>이동 속도</value>
+  </data>
+  <data name="Durability" xml:space="preserve">
+    <value>내구도</value>
+  </data>
+  <data name="Magic Durability" xml:space="preserve">
+    <value>마법 내구도</value>
+  </data>
+  <data name="Magic Power" xml:space="preserve">
+    <value>마력</value>
+  </data>
+  <data name="Req Strength" xml:space="preserve">
+    <value>필요 힘</value>
+  </data>
+  <data name="Req Dexterity" xml:space="preserve">
+    <value>필요 민첩</value>
+  </data>
+  <data name="Req Energy" xml:space="preserve">
+    <value>필요 에너지</value>
+  </data>
+  <data name="Req Vitality" xml:space="preserve">
+    <value>필요 체력</value>
+  </data>
+  <data name="Req Leadership" xml:space="preserve">
+    <value>필요 통솔</value>
+  </data>
+  <data name="Req Level" xml:space="preserve">
+    <value>필요 레벨</value>
+  </data>
+  <data name="Sell Value" xml:space="preserve">
+    <value>판매 가격</value>
+  </data>
+  <data name="Buy Price" xml:space="preserve">
+    <value>구매 가격</value>
+  </data>
+  <data name="Attack Type" xml:space="preserve">
+    <value>공격 유형</value>
+  </data>
+  <data name="DW/SM" xml:space="preserve">
+    <value>DW/SM</value>
+  </data>
+  <data name="DK/BK" xml:space="preserve">
+    <value>DK/BK</value>
+  </data>
+  <data name="ELF/ME" xml:space="preserve">
+    <value>ELF/ME</value>
+  </data>
+  <data name="MG/DM" xml:space="preserve">
+    <value>MG/DM</value>
+  </data>
+  <data name="DL/LE" xml:space="preserve">
+    <value>DL/LE</value>
+  </data>
+  <data name="SUM/BS" xml:space="preserve">
+    <value>SUM/BS</value>
+  </data>
+  <data name="RF/FM" xml:space="preserve">
+    <value>RF/FM</value>
+  </data>
+  <data name="Ice Resistance" xml:space="preserve">
+    <value>얼음 저항</value>
+  </data>
+  <data name="Poison Resistance" xml:space="preserve">
+    <value>독 저항</value>
+  </data>
+  <data name="Lightning Resistance" xml:space="preserve">
+    <value>번개 저항</value>
+  </data>
+  <data name="Fire Resistance" xml:space="preserve">
+    <value>불 저항</value>
+  </data>
+  <data name="Earth Resistance" xml:space="preserve">
+    <value>대지 저항</value>
+  </data>
+  <data name="Wind Resistance" xml:space="preserve">
+    <value>바람 저항</value>
+  </data>
+  <data name="Water Resistance" xml:space="preserve">
+    <value>물 저항</value>
+  </data>
+  <data name="Resistance 7" xml:space="preserve">
+    <value>저항 7</value>
+  </data>
+  <data name="Damage" xml:space="preserve">
+    <value>피해</value>
+  </data>
+  <data name="Mana" xml:space="preserve">
+    <value>마나</value>
+  </data>
+  <data name="AG Cost" xml:space="preserve">
+    <value>AG 소모량</value>
+  </data>
+  <data name="Range" xml:space="preserve">
+    <value>사거리</value>
+  </data>
+  <data name="Cooldown" xml:space="preserve">
+    <value>재사용 대기시간</value>
+  </data>
+  <data name="Mastery Type" xml:space="preserve">
+    <value>마스터리 유형</value>
+  </data>
+  <data name="Use Type" xml:space="preserve">
+    <value>사용 유형</value>
+  </data>
+  <data name="Brand" xml:space="preserve">
+    <value>각인</value>
+  </data>
+  <data name="Kill Count" xml:space="preserve">
+    <value>처치 수</value>
+  </data>
+  <data name="Rank" xml:space="preserve">
+    <value>등급</value>
+  </data>
+  <data name="Icon" xml:space="preserve">
+    <value>아이콘</value>
+  </data>
+  <data name="Type" xml:space="preserve">
+    <value>유형</value>
+  </data>
+  <data name="Item Skill" xml:space="preserve">
+    <value>아이템 스킬</value>
+  </data>
+  <data name="Is Damage" xml:space="preserve">
+    <value>피해 발생</value>
+  </data>
+  <data name="Effect" xml:space="preserve">
+    <value>효과</value>
+  </data>
+  <data name="Duty 0" xml:space="preserve">
+    <value>전직 단계 0</value>
+  </data>
+  <data name="Duty 1" xml:space="preserve">
+    <value>전직 단계 1</value>
+  </data>
+  <data name="Duty 2" xml:space="preserve">
+    <value>전직 단계 2</value>
+  </data>
 </root>

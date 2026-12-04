@@ -61,12 +61,30 @@ public class BotBuffHandlerTests
     [Test]
     public async ValueTask FindBuffNpcPositionReturnsNullWhenNoNpcOnMapAsync()
     {
-        var player = await PlayerTestHelper.CreateOfflineLevelingPlayerAsync(this._gameContext).ConfigureAwait(false);
-        if (player.CurrentMap is { } map)
+        // Configure an applicable buff without spawning its NPC, so the test reaches the map search.
+        var npc = new MUnique.OpenMU.Persistence.BasicModel.MonsterDefinition { NpcWindow = NpcWindow.NpcDialog };
+        var effect = new MUnique.OpenMU.Persistence.BasicModel.MagicEffectDefinition
         {
-            var pos = BotBuffHandler.FindBuffNpcPosition(player, map);
-            Assert.That(pos, Is.Null);
-        }
+            Duration = new MUnique.OpenMU.Persistence.BasicModel.PowerUpDefinitionValue { ConstantValue = { Value = 80 } },
+            PowerUpDefinitions =
+            {
+                new MUnique.OpenMU.Persistence.BasicModel.PowerUpDefinition
+                {
+                    TargetAttribute = Stats.AttackSpeedAny,
+                    Boost = new MUnique.OpenMU.Persistence.BasicModel.PowerUpDefinitionValue { ConstantValue = { Value = 20 } },
+                },
+            },
+        };
+        npc.Buffs.Add(new MUnique.OpenMU.Persistence.BasicModel.Buff { MagicEffectDefinition = effect });
+        this._gameContext.Configuration.Monsters.Add(npc);
+
+        var player = await PlayerTestHelper.CreateOfflineLevelingPlayerAsync(this._gameContext).ConfigureAwait(false);
+        var map = player.CurrentMap;
+        Assert.That(map, Is.Not.Null, "The offline player fixture must be on a map.");
+        Assert.That(BotBuffHandler.TryGetApplicableBuff(player)?.Npc, Is.SameAs(npc));
+
+        var pos = BotBuffHandler.FindBuffNpcPosition(player, map!);
+        Assert.That(pos, Is.Null);
     }
 
     /// <summary>

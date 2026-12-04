@@ -42,6 +42,7 @@ internal static class Program
             ("report command writes JSON and exits by errors", ReportCommand),
             ("all ten locales contain eight bounded tutorials", () => TutorialResources(resources)),
             ("German Very Fast has the corrected value", () => GermanResource(resources)),
+            ("German game preserves labels and translates new hints", () => GermanGameLabels(resources)),
             ("repository report includes the four-group matrix", () => RepositoryMatrix(resources)),
         ];
         return RunTests(tests.Concat(RepairedPrintfResourceTests.Create(resources)).ToArray());
@@ -412,6 +413,28 @@ internal static class Program
         Equal("Sehr schnell", german.GetValue("Very Fast"));
     }
 
+    private static void GermanGameLabels(string resources)
+    {
+        var german = ResxDocument.Load(Path.Combine(resources, "Game.de.resx"));
+        var english = ResxDocument.Load(Path.Combine(resources, "Game.en.resx"));
+        foreach (var label in new[] { "I", "Rasa", "Rance" })
+        {
+            Equal(label, german.GetValue(label));
+        }
+
+        Equal("Dauer: %d Sekunden", german.GetValue("Duration: %dseconds"));
+        foreach (var key in new[]
+        {
+            "TapToStart", "AlreadyReachedMaximumLevel", "AlreadyReachedMaximumMasterLevel",
+            "NeedToKillStrongerMonstersForMasterExp", "InvalidGuildAssign", "InvalidGuildRelationShipResult",
+        })
+        {
+            var text = german.GetValue(key);
+            Equal(false, string.IsNullOrWhiteSpace(text));
+            Equal(false, text == english.GetValue(key));
+        }
+    }
+
     private static void RepositoryMatrix(string resources)
     {
         var report = LocalizationCoverageReporter.Create(resources);
@@ -424,9 +447,20 @@ internal static class Program
             Equal(0, report.Groups.Single(row => row.Locale == locale && row.Group == "Game").FallbackKeys);
         }
 
+        foreach (var locale in new[] { "fr", "ja", "ko", "vi" })
+        {
+            var metadata = report.Groups.Single(row => row.Locale == locale && row.Group == "Metadata");
+            Equal(59, metadata.SourceKeys);
+            Equal(metadata.SourceKeys, metadata.PresentKeys);
+            Equal(0, metadata.FallbackKeys);
+            Equal(0, metadata.EmptyKeys);
+        }
+
         foreach (var locale in new[] { "fr", "ko", "vi" })
         {
-            Equal(9, report.Groups.Where(row => row.Locale == locale).Sum(row => row.PresentKeys));
+            var game = report.Groups.Single(row => row.Locale == locale && row.Group == "Game");
+            Equal(true, game.ResourceFileExists);
+            Equal(true, game.FallbackKeys > 0);
         }
     }
 

@@ -63,12 +63,11 @@ public class PreCalculator
                     continue;
                 }
 
-                var nodes = pathFinder.FindPath(new Point((byte)x, (byte)y), start, aiGrid, false);
+                var target = new Point((byte)x, (byte)y);
+                var nodes = pathFinder.FindPath(start, target, aiGrid, false);
                 if (nodes is { Count: > 0 })
                 {
-                    var firstNode = nodes[0];
-
-                    yield return new PathInfo(new PointCombination(new Point(start.X, start.Y), new Point((byte)x, (byte)y)), new Point(firstNode.X, firstNode.Y));
+                    yield return new PathInfo(new PointCombination(start, target), nodes[0].Point);
                 }
             }
         }

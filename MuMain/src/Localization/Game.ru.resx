@@ -538,7 +538,7 @@
     <comment>legacy_id=129</comment>
   </data>
   <data name="Q : Use Healing Potion" xml:space="preserve">
-    <value>Вопрос: Использовать лечебное зелье.</value>
+    <value>Q: использовать лечебное зелье.</value>
     <comment>legacy_id=130</comment>
   </data>
   <data name="W : Use Mana Potion" xml:space="preserve">

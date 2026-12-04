@@ -164,7 +164,7 @@
     <value>击杀次数</value>
   </data>
   <data name="Rank" xml:space="preserve">
-    <value>等级</value>
+    <value>品阶</value>
   </data>
   <data name="Icon" xml:space="preserve">
     <value>图标</value>

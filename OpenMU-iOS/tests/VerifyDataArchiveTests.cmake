@@ -86,6 +86,11 @@ run_verifier("valid sidecar" FALSE "${archive}" "${workDir}/valid.sha256")
 file(WRITE "${workDir}/plain.sha256" "  ${actualDigest}\n")
 run_verifier("plain digest sidecar" FALSE "${archive}" "${workDir}/plain.sha256")
 
+# Valid sidecar with uppercase hexadecimal emitted by other platforms.
+string(TOUPPER "${actualDigest}" uppercaseDigest)
+file(WRITE "${workDir}/uppercase.sha256" "${uppercaseDigest}  game-data.zip\n")
+run_verifier("uppercase digest sidecar" FALSE "${archive}" "${workDir}/uppercase.sha256")
+
 # 3. Missing sidecar.
 run_verifier("missing sidecar" TRUE "${archive}" "${workDir}/does-not-exist.sha256")
 
@@ -96,7 +101,7 @@ run_verifier("missing archive" TRUE "${workDir}/does-not-exist.zip"
 
 # 5. Tampered archive after the sidecar was pinned.
 file(WRITE "${workDir}/tampered.zip" "different payload\n")
-file(WRITE "${workDir}/tampered.sha256" "${actualDigest}\n")
+file(WRITE "${workDir}/tampered.sha256" "${uppercaseDigest}\n")
 run_verifier("tampered archive" TRUE "${workDir}/tampered.zip"
     "${workDir}/tampered.sha256")
 

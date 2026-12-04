@@ -410,14 +410,22 @@ HRESULT DirectSoundManager::RestoreBuffers(int bufferId, int channel)
         return S_OK;
     }
 
-    do
+    // A lost device may not become available until the window is active again.
+    // Bound the wait so PlayBuffer can release the audio mutex and retry later.
+    constexpr int kMaxRestoreAttempts = 3;
+    for (int attempt = 0; attempt < kMaxRestoreAttempts; ++attempt)
     {
         hr = buffer->Restore();
-        if (hr == DSERR_BUFFERLOST)
+        if (hr != DSERR_BUFFERLOST)
+        {
+            break;
+        }
+
+        if (attempt + 1 < kMaxRestoreAttempts)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
-    } while (hr == DSERR_BUFFERLOST);
+    }
 
     if (SUCCEEDED(hr))
     {

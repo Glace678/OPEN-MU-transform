@@ -202,7 +202,17 @@ public sealed class Checks(Rules rules, Simulation simulation)
             Require(curve.Zip(curve.Skip(1)).All(p => p.First[0] < p.Second[0] && p.First[1] <= p.Second[1]),
                 "Progression anchors ordered and monotone");
         }
-        Require(D.Progression.MasterAllocation.Values.Sum() == D.MasterCap, "Master tree budget must equal two hundred");
+        var masterAllocation = D.Progression.MasterAllocation;
+        RequireNotNull(masterAllocation, "progression.masterAllocation");
+        var masterBranches = new[] { "offense", "defense", "utility", "specialization" };
+        foreach (var branch in masterBranches)
+        {
+            Require(masterAllocation.TryGetValue(branch, out var points) && points > 0,
+                $"Master branch '{branch}' must have a positive point budget");
+        }
+
+        Require(masterAllocation.Count == masterBranches.Length, "Master tree has an unsupported branch");
+        Require(masterAllocation.Values.Sum() == D.MasterCap, "Master tree budget must equal two hundred");
         foreach (var step in D.Enhancement.Steps)
             Require(step.Pity > 0 && step.Chance > 0 && step.Chance <= 1 && step.Jewels > 0, "Invalid upgrade step");
         Require(D.Enhancement.Steps.Select(s => s.Level).SequenceEqual(Enumerable.Range(1, D.Enhancement.MaxLevel)),

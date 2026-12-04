@@ -28,10 +28,11 @@ public partial class PowerUpDefinition
     /// <inheritdoc/>
     public override string ToString()
     {
+        var constantValue = this.Boost?.ConstantValue?.Value ?? 0;
         string value;
-        if (this.Boost?.ConstantValue?.Value > 0)
+        if (constantValue > 0)
         {
-            value = this.Boost.ConstantValue.Value.ToString(CultureInfo.InvariantCulture);
+            value = constantValue.ToString(CultureInfo.InvariantCulture);
         }
         else if (this.Boost?.RelatedValues != null && this.Boost.RelatedValues.Any())
         {
@@ -47,8 +48,7 @@ public partial class PowerUpDefinition
         }
         else
         {
-            // no value defined, so we assume "0"
-            value = "0";
+            value = constantValue < 0 ? constantValue.ToString(CultureInfo.InvariantCulture) : "0";
         }
 
         return value + " " + new LocalizedString(this.TargetAttribute?.Designation).ToString();

@@ -11,12 +11,15 @@ if (args.Length != 1) { Console.Error.WriteLine("Usage: EngineProbe <output-dir>
 var output = ResolveControlledOutput(args[0]);
 Directory.CreateDirectory(output);
 
-var provider = new InMemoryPersistenceContextProvider();
-using var stockCtx = provider.CreateNewConfigurationContext();
+// Each provider owns the repositories. Separate contexts from one provider
+// still share data and would register the same fixed attribute IDs twice.
+var stockProvider = new InMemoryPersistenceContextProvider();
+using var stockCtx = stockProvider.CreateNewConfigurationContext();
 var stockCfg = stockCtx.CreateNew<GameConfiguration>();
 new GameConfigurationInitializer(stockCtx, stockCfg).Initialize();
 
-using var soloCtx = provider.CreateNewConfigurationContext();
+var soloProvider = new InMemoryPersistenceContextProvider();
+using var soloCtx = soloProvider.CreateNewConfigurationContext();
 var soloCfg = soloCtx.CreateNew<GameConfiguration>();
 new GameConfigurationInitializer(soloCtx, soloCfg).Initialize();
 new SoloBalanceInitializer(soloCtx, soloCfg).Initialize();

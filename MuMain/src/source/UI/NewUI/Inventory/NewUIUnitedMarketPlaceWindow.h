@@ -72,7 +72,7 @@ private:
     bool BtnProcess();
     void RenderItem3D();
 
-    void InitButton(CNewUIButton* pNewUIButton, int iPos_x, int iPos_y, const wchar_t* pCaption);
+    void InitButton(CNewUIButton* pNewUIButton, int iPos_x, int iPos_y, const wchar_t* const* captionSlot);
 
     int  m_iRemainTime;
     BOOL m_bIsEnterButtonLocked;

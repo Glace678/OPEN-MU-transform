@@ -51,6 +51,14 @@ string(REPLACE "\n" ";" LDD_LINES "${LDD_OUTPUT}")
 set(COPIED_COUNT 0)
 
 foreach(LINE IN LISTS LDD_LINES)
+  # ldd can report an unresolved dependency without failing the command.
+  if(LINE MATCHES "^[ \t]*([^ \t]+)[ \t]+=>[ \t]+not found[ \t\r]*$")
+    message(WARNING
+      "Could not bundle librime dependency '${CMAKE_MATCH_1}': ldd did not find it. "
+      "Controller pinyin may not start until the dependency is installed.")
+    continue()
+  endif()
+
   # Typical line: "\tlibfoo.so.1 => /opt/librime/lib/libfoo.so.1 (0x...)"
   if(LINE MATCHES "=> (/[^ ]+) \\(0x[0-9a-fA-F]+\\)")
     set(DEPENDENCY_PATH "${CMAKE_MATCH_1}")
