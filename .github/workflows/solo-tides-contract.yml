@@ -39,7 +39,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: {name: solo-budget-wire, path: wire}
       - if: runner.os == 'Windows'
-        run: cmake -S MuMain/tests/solo_contract -B build-contract -G "Visual Studio 17 2022" -A x64 "-DSOLO_BUDGET_FIXTURE=${{ github.workspace }}/wire/solo-budget.bin"
+        run: cmake -S MuMain/tests/solo_contract -B build-contract -G "Visual Studio 18 2026" -A x64 "-DSOLO_BUDGET_FIXTURE=${{ github.workspace }}/wire/solo-budget.bin"
       - if: runner.os != 'Windows'
         run: cmake -S MuMain/tests/solo_contract -B build-contract -DSOLO_BUDGET_FIXTURE="${{ github.workspace }}/wire/solo-budget.bin"
       - run: cmake --build build-contract --config Release
