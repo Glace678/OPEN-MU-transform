@@ -10,6 +10,40 @@ std::uint32_t ReadId(std::span<const std::uint8_t> b)
 {
     return std::uint32_t(b[6]) | (std::uint32_t(b[7]) << 8) | (std::uint32_t(b[8]) << 16) | (std::uint32_t(b[9]) << 24);
 }
+
+std::string_view TrimSpaces(std::string_view s)
+{
+    const auto first = s.find_first_not_of(' ');
+    return first == std::string_view::npos ? std::string_view{} : s.substr(first,s.find_last_not_of(' ')-first+1);
+}
+
+bool CommandIs(std::string_view word,std::string_view lower)
+{
+    return std::equal(word.begin(),word.end(),lower.begin(),lower.end(),
+        [](char a,char b) { return (a >= 'A' && a <= 'Z' ? a - 'A' + 'a' : a) == b; });
+}
+
+struct Lane { Feed feed; bool newTimeline; };
+Lane Route(std::string_view request)
+{
+    if (request.starts_with('@'))
+    {
+        const auto delimiter = request.find(' ');
+        if (delimiter == std::string_view::npos) return {Feed::Journal,false};
+        request.remove_prefix(delimiter+1);
+    }
+
+    request=TrimSpaces(request);
+    const auto split=request.find(' ');
+    const auto verb=request.substr(0,split);
+    const auto args=split == std::string_view::npos ? std::string_view{} : TrimSpaces(request.substr(split+1));
+    if (CommandIs(verb,"models") || CommandIs(verb,"reload") || CommandIs(verb,"online") || CommandIs(verb,"offline"))
+        return {Feed::Models,false};
+    if (CommandIs(verb,"audience") || CommandIs(verb,"perform") ||
+        (CommandIs(verb,"companion") && (args == "escort" || args == "hold")))
+        return {Feed::Company,false};
+    return {Feed::Journal,CommandIs(verb,"classic") || CommandIs(verb,"new") || CommandIs(verb,"start")};
+}
 }
 
 std::size_t SafePrefix(std::string_view value, std::size_t maximum)
@@ -40,7 +74,12 @@ std::vector<std::uint8_t> Reader::Request(std::string_view command)
 {
     const auto size = SafePrefix(command, MaxRequest);
     if (!size || size != command.size()) return {}; // Never turn truncated player intent into a different command.
-    text_.clear(); cue_.clear(); next_ = 0; lastCompleted_ = 0; ++revision_;
+    const auto route=Route(command);
+    if (route.newTimeline) Reset();
+    active_=route.feed;
+    text_[static_cast<std::size_t>(active_)].clear();
+    if (active_ == Feed::Journal) cue_.clear();
+    next_ = 0; lastCompleted_ = 0; ++revision_;
     if (++serial_ == 0) ++serial_;
     pending_ = serial_;
     std::vector<std::uint8_t> b(Header + size, 0);
@@ -88,14 +127,15 @@ bool Reader::Receive(std::span<const std::uint8_t> b)
     if (b.size() != (std::size_t(b[1]) << 8 | b[2]) || part != next_ || part >= MaxPages || b[12] > 1 ||
         (part + 1 == MaxPages && !b[12]) || SafePrefix(body, body.size()) != body.size())
     { Reset(); return false; }
-    text_.append(body); ++next_; ++revision_;
+    text_[static_cast<std::size_t>(active_)].append(body); ++next_; ++revision_;
     if (b[12]) { lastCompleted_ = pending_; pending_ = 0; }
     return true;
 }
 
 void Reader::Reset()
 {
-    pending_ = 0; lastCompleted_ = 0; next_ = 0; text_.clear(); cue_.clear(); panel_ = {}; ++revision_; ++epoch_;
+    pending_ = 0; lastCompleted_ = 0; next_ = 0; active_=Feed::Journal;
+    text_ = {}; cue_.clear(); panel_ = {}; ++revision_; ++epoch_;
 }
 
 Reader& Journal()

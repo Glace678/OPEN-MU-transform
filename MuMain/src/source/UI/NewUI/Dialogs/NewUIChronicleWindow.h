@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChronicleControls.h"
+#include "Network/Server/ChronicleReader.h"
 
 #include <array>
 #include <cstdint>
@@ -51,6 +52,7 @@ private:
     SEASON3B::CNewUIObj& owner_;
     std::unique_ptr<CUITextInputBox> input_;
     Tab tab_ = Tab::World;
+    Network::Chronicle::Feed visibleFeed_ = Network::Chronicle::Feed::Journal;
     Choices choices_;
     int x_ = 18, y_ = 8, offset_ = 0;
     std::optional<Action> edit_, drag_;

@@ -20,10 +20,7 @@ bool Send(std::wstring_view command)
     payload += I18N::GetCurrentLocale();
     payload += ' ';
     payload += bytes.data();
-    auto& journal = Network::Chronicle::Journal();
-    if (command == L"classic") journal.Reset();
-    else if (command.starts_with(L"start ") || command.starts_with(L"new ")) journal.ClearPanel();
-    const auto frame = journal.Request(payload);
+    const auto frame = Network::Chronicle::Journal().Request(payload);
     if (frame.empty()) return false;
     SocketClient->Send(frame.data(), static_cast<int>(frame.size()));
     return true;

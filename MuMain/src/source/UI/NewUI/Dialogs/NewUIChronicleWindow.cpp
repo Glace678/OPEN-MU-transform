@@ -7,7 +7,6 @@
 #include "Core/Text/TextLineWrap.h"
 #include "Data/Translation/MultiLanguage.h"
 #include "I18N/All.h"
-#include "Network/Server/ChronicleReader.h"
 #include "UI/Legacy/UIControls.h"
 #include "UI/NewUI/NewUIBase.h"
 #include "UI/NewUI/NewUICommon.h"
@@ -211,14 +210,20 @@ void Window::Sync()
         epoch_=r.Epoch(); StopEditing(); drag_.reset(); choices_={}; hint_=nullptr; modelsOptInPending_=false; offset_=0;
     }
 
-    if (r.Revision()==revision_) return;
-    revision_=r.Revision();
+    using Network::Chronicle::Feed;
+    const auto feed=tab_==Tab::Models ? Feed::Models : tab_==Tab::Company ? Feed::Company : Feed::Journal;
+    if (r.Revision()==revision_ && visibleFeed_==feed) return;
+    revision_=r.Revision(); visibleFeed_=feed;
     g_pRenderText->SetFont(g_hFont);
     for (std::size_t i=0;i<heading_.size();++i) heading_[i]=Wrapped(Wide(r.Panel()[i]),304);
-    auto body=r.Text();
-    if (!r.Cue().empty()) { body+="\n\n"; body+=r.Cue(); }
+    auto body=r.Text(feed);
+    if (feed==Feed::Journal && !r.Cue().empty())
+    {
+        if (!body.empty()) body+="\n\n";
+        body+=r.Cue();
+    }
     lines_=Wrapped(Wide(body),296);
-    offset_=(std::min)(offset_,(std::max)(0,static_cast<int>(lines_.size())-8));
+    Scroll(0);
 }
 
 std::wstring& Window::Field(Action a)
@@ -336,8 +341,9 @@ void Window::DrawReader(int y,int rows)
     Fill(x_+12,y_+y,308,rows*Row+8,12,14,18,230);
     if (lines_.empty())
     {
-        const auto* text=Network::Chronicle::Journal().Pending() ? C::Waiting : C::Hint;
-        auto wrapped=Wrapped(text,294);
+        const auto pending=Network::Chronicle::Journal().Pending(visibleFeed_);
+        if (!pending && tab_!=Tab::Journal) return;
+        auto wrapped=Wrapped(pending ? C::Waiting : C::Hint,294);
         for (int i=0;i<rows && i<static_cast<int>(wrapped.size());++i)
             Label(x_+18,y_+y+5+i*Row,294,wrapped[static_cast<std::size_t>(i)].c_str());
         return;

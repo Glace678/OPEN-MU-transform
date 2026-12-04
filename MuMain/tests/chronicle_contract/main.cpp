@@ -64,6 +64,47 @@ void DirectorControls()
     Check(focus.Move(Core::Input::FocusDirection::Down) && focus.Current()->id==2,"Vertical navigation leaves the slider");
 }
 
+// A single wire request is still active, but completed reading is scoped to its UI page.
+void ReplyFeeds(const std::vector<Bytes>& pages)
+{
+    using Network::Chronicle::Feed;
+    constexpr auto header=Network::Chronicle::Header;
+    Reader reader;
+    const auto request=reader.Request("@zh-CN talk tide");
+    Check(!request.empty() && reader.Pending(Feed::Journal),"Witness request owns the journal");
+    for(const auto& p:pages) Check(reader.Receive(p),"Load the conversation from real C# bytes");
+    const auto original=reader.Text(Feed::Journal);
+    auto reply=[&](std::string_view cmd,Feed feed,std::string_view line)
+    {
+        auto call=reader.Request(cmd);
+        Check(!call.empty() && reader.Pending(feed),"Requested feed owns the pending stream");
+        auto b=pages.back();
+        b.resize(header+line.size());
+        b[1]=static_cast<std::uint8_t>(b.size()>>8);
+        b[2]=static_cast<std::uint8_t>(b.size());
+        std::copy_n(call.begin()+6,4,b.begin()+6);
+        b[10]=0; b[11]=0; b[12]=1;
+        std::copy(line.begin(),line.end(),b.begin()+header);
+        return b;
+    };
+    const auto metrics=reply("@zh-CN MODELS",Feed::Models,"route usage");
+    Check(reader.Text(Feed::Journal)==original && reader.Text(Feed::Models).empty() &&
+        !reader.Pending(Feed::Journal),"Loading metrics does not overwrite the journal");
+    Check(reader.Receive(metrics) && reader.Text(Feed::Models)=="route usage","Model replies stay in the model page");
+    const auto company=reply("@zh-CN companion hold",Feed::Company,"hold confirmed");
+    Check(!reader.Receive(metrics) && reader.Receive(company) &&
+        reader.Text(Feed::Models)=="route usage" && reader.Text(Feed::Company)=="hold confirmed",
+        "Companion controls and model counters do not share a buffer");
+    Check(reader.Receive(reply("@zh-CN companion the tide",Feed::Journal,"a private companion line")) &&
+        reader.Text(Feed::Journal)=="a private companion line" && reader.Text(Feed::Company)=="hold confirmed",
+        "A private companion conversation never populates the public-stage panel");
+    auto switched=reader.Request("@zh-CN start realm 2");
+    Check(!switched.empty() && reader.Text(Feed::Journal).empty() && reader.Text(Feed::Models).empty() &&
+        reader.Text(Feed::Company).empty() && !reader.Receive(company),"Timeline transition clears every page and rejects late replies");
+    reader.Reset();
+    Check(!reader.Pending() && !reader.Receive(metrics),"Character reset drops old responses in all feeds");
+}
+
 void Failures(const std::vector<Bytes>& pages)
 {
     Reader inactive;
@@ -119,6 +160,7 @@ int main(int argc, char** argv)
         player.Reset(); Check(!player.Receive(cue) && player.Cue().empty() && player.Panel()[0].empty() && !player.Receive(panel),
             "Late text and header ignored after map or character transition");
         Failures(pages);
+        ReplyFeeds(pages);
         DirectorControls();
         std::cout << pages.size() << " C# pages; " << expected.size() << " text bytes; native request emitted\n";
     }

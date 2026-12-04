@@ -32,17 +32,17 @@
   "ui.reloadOk": [
     "Model routes reloaded; current requests continue on their original routes.",
     "模型路由已热重载。正在进行的推理继续使用原配置。",
-    "模型路由已熱過載。正在進行的推理繼續使用原配置。"
+    "已重新載入模型路由。進行中的推論繼續使用原設定。"
   ],
   "ui.reloadFail": [
     "Invalid model registry. The previous routes are still active.",
     "模型配置校验失败，已保留上一次可用路由。",
-    "模型配置校驗失敗，已保留上一次可用路由。"
+    "模型設定未通過檢查，已保留上次可用的路由。"
   ],
   "ui.reloadDenied": [
     "Only a server operator or local room host can reload model routes.",
     "只有服务器管理员或单机房主可以重载模型。",
-    "只有伺服器管理員或單機房主可以過載模型。"
+    "只有伺服器管理員或單機房主可以重新載入模型路由。"
   ],
   "ui.operatorSet": [
     "Director / actor / companion / reflection / scene",
