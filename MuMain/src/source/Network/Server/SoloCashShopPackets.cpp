@@ -3,6 +3,7 @@
 #ifdef KJH_ADD_INGAMESHOP_UI_SYSTEM
 #include "SoloCashShopPackets.h"
 #include "Core/Input/GamepadService.h"
+#include "Core/Platform/PlatformDetect.h"
 #include "Data/GameConfig/GameConfig.h"
 #include "Dotnet/Connection.h"
 #include "GameShop/InGameShopSystem.h"
@@ -58,8 +59,10 @@ void ReadOffer(std::span<const std::uint8_t> packet)
 
 void ShowResult(std::uint8_t operation, bool success)
 {
-    Core::Input::GamepadService::Instance().PublishHaptic(success ? Core::Haptics::HapticEvent::TransactionSucceeded
-                                                                  : Core::Haptics::HapticEvent::OperationFailed,
+    using Cue = Core::Haptics::HapticEvent;
+    // Exchange is a purchase with earned currency. Deleting storage is not.
+    const auto ok = MU_PLATFORM_DESKTOP && operation == Exchange ? Cue::PurchaseSucceeded : Cue::TransactionSucceeded;
+    Core::Input::GamepadService::Instance().PublishHaptic(success ? ok : Cue::OperationFailed,
                                                           static_cast<double>(SDL_GetTicks()));
     if (operation == Delete && success)
     {

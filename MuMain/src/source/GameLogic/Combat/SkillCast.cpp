@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Core/Haptics/ClientCombatFeedback.h"
 #include "GameLogic/Combat/SkillCast.h"
 #include "Character/CharacterManager.h"   // gCharacterManager
 #include "GameLogic/Social/MonkSystem.h"  // g_CMonkSystem
@@ -843,6 +844,8 @@ void UseSkillRagefighter(CHARACTER* pCha, OBJECT* pObj)
                 wTargetKey = CharactersClient[g_MovementSkill.m_iTarget].Key;
             }
 
+            if (pCha == Hero)
+                Core::Haptics::Combat::OnSkillSubmitted(iSkill, wTargetKey, false);
             SocketClient->ToGameServer()->SendRageAttackRequest(iSkill, wTargetKey);
 
             g_CMonkSystem.InitConsecutiveState(3.0f, 7.0f);
@@ -855,6 +858,8 @@ void UseSkillRagefighter(CHARACTER* pCha, OBJECT* pObj)
             {
                 wTargetKey = CharactersClient[g_MovementSkill.m_iTarget].Key;
             }
+            if (pCha == Hero)
+                Core::Haptics::Combat::OnSkillSubmitted(iSkill, wTargetKey, false);
             SocketClient->ToGameServer()->SendRageAttackRequest(iSkill, wTargetKey);
 
             g_CMonkSystem.InitConsecutiveState(3.0f, 12.0f);
@@ -869,6 +874,8 @@ void UseSkillRagefighter(CHARACTER* pCha, OBJECT* pObj)
             {
                 wTargetKey = CharactersClient[g_MovementSkill.m_iTarget].Key;
             }
+            if (pCha == Hero)
+                Core::Haptics::Combat::OnSkillSubmitted(iSkill, wTargetKey, false);
             SocketClient->ToGameServer()->SendRageAttackRequest(iSkill, wTargetKey);
 
             g_CMonkSystem.InitConsecutiveState(3.0f);
@@ -886,6 +893,8 @@ void UseSkillRagefighter(CHARACTER* pCha, OBJECT* pObj)
             }
 
             SocketClient->ToGameServer()->SendRageAttackRangeRequest(iSkill, wTargetKey);
+            if (pCha == Hero)
+                Core::Haptics::Combat::OnSkillSubmitted(iSkill, wTargetKey, false);
             SocketClient->ToGameServer()->SendRageAttackRequest(iSkill, wTargetKey);
 
             pObj->m_sTargetIndex = g_MovementSkill.m_iTarget;

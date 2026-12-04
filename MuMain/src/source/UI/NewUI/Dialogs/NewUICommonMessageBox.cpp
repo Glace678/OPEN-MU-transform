@@ -1667,7 +1667,7 @@ CALLBACK_RESULT SEASON3B::CFenrirRepairMsgBoxLayout::OkBtnDown(class CNewUIMessa
         return CALLBACK_CONTINUE;
     }
 
-    SendRequestUse(pMsgBox->GetSourceIndex(), pMsgBox->GetTargetIndex());
+    SendManualRequestUse(pMsgBox->GetSourceIndex(), pMsgBox->GetTargetIndex());
     CNewUIInventoryCtrl::BackupPickedItem();
 
     PlayBuffer(SOUND_CLICK01);
@@ -2204,7 +2204,7 @@ CALLBACK_RESULT SEASON3B::CUseReviveCharmMsgBoxLayout::OkBtnDown(class CNewUIMes
                                                                  const leaf::xstreambuf&     xParam)
 {
     BYTE srcIndex = g_pMyInventory->GetStandbyItemIndex();
-    SendRequestUse(srcIndex, 0);
+    SendManualRequestUse(srcIndex, 0);
     PlayBuffer(SOUND_CLICK01);
     g_MessageBox->SendEvent(pOwner, MSGBOX_EVENT_DESTROY);
 
@@ -2241,7 +2241,7 @@ CALLBACK_RESULT SEASON3B::CUsePortalCharmMsgBoxLayout::OkBtnDown(class CNewUIMes
 {
     g_PortalMgr.SavePortalPosition();
     BYTE srcIndex = g_pMyInventory->GetStandbyItemIndex();
-    SendRequestUse(srcIndex, 0);
+    SendManualRequestUse(srcIndex, 0);
     PlayBuffer(SOUND_CLICK01);
     g_MessageBox->SendEvent(pOwner, MSGBOX_EVENT_DESTROY);
 
@@ -2277,7 +2277,7 @@ CALLBACK_RESULT SEASON3B::CReturnPortalCharmMsgBoxLayout::OkBtnDown(class CNewUI
                                                                     const leaf::xstreambuf&     xParam)
 {
     BYTE srcIndex = g_pMyInventory->GetStandbyItemIndex();
-    SendRequestUse(srcIndex, 0);
+    SendManualRequestUse(srcIndex, 0);
     PlayBuffer(SOUND_CLICK01);
     g_MessageBox->SendEvent(pOwner, MSGBOX_EVENT_DESTROY);
 
@@ -2891,7 +2891,7 @@ CALLBACK_RESULT SEASON3B::CUsePartChargeFruitMsgBoxLayout::OkBtnDown(class CNewU
                                                                      const leaf::xstreambuf&     xParam)
 {
     BYTE srcIndex = g_pMyInventory->GetStandbyItemIndex();
-    SendRequestUse(srcIndex, 0);
+    SendManualRequestUse(srcIndex, 0);
     PlayBuffer(SOUND_CLICK01);
     g_MessageBox->SendEvent(pOwner, MSGBOX_EVENT_DESTROY);
     return CALLBACK_BREAK;
@@ -3679,7 +3679,7 @@ CALLBACK_RESULT SEASON3B::CUseSantaInvitationMsgBoxLayout::OkBtnDown(class CNewU
     if (pItem)
     {
         int iSrcIndex = g_pMyInventory->GetStandbyItemIndex();
-        SendRequestUse(iSrcIndex, 0);
+        SendManualRequestUse(iSrcIndex, 0);
     }
     else
     {

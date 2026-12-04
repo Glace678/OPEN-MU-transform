@@ -13,6 +13,9 @@
 #include "UI/Chat/Whisper.h"
 #include "Core/Input/ImeInput.h"
 #include "Core/Input/GamepadService.h"
+#include "Core/Haptics/ClientCombatFeedback.h"
+#include "Core/Haptics/CombatFeedback.h"
+#include "Network/Server/WSclient.h"
 #include "UI/NewUI/HUD/Notices.h"
 #include "UI/NewUI/HUD/ServerNoticeLocalization.h"
 #include "Engine/Object/ZzzInventory.h"
@@ -42,6 +45,9 @@
 #include "GameLogic/Pets/w_PetProcess.h"
 #include "Network/Server/CSMapServer.h"
 #include "Network/Server/ServerResultHapticPolicy.h"
+#include "Network/Server/CombatHapticPolicy.h"
+#include "Network/Server/GameplayCueTypes.h"
+#include "Core/Platform/PlatformDetect.h"
 #include "Network/Server/SoloCashShopPackets.h"
 #include "Network/Server/MerchantPricePackets.h"
 #include "Network/Server/ItemWireLayout.h"
@@ -106,6 +112,54 @@ void PublishHaptic(Core::Haptics::HapticEvent event)
     Core::Input::GamepadService::Instance().PublishHaptic(event, static_cast<double>(SDL_GetTicks()));
 }
 
+using Cue = Core::Haptics::HapticEvent;
+
+void ControllerCue(Cue cue)
+{
+    if constexpr (MU_PLATFORM_DESKTOP)
+        PublishHaptic(cue);
+}
+
+using Network::Server::IsBossCueMonster;
+using Network::Server::TargetedCastCue;
+
+namespace CombatHaptics = Core::Haptics::Combat;
+
+CombatHaptics::Feedback* HeroCombatFeedback()
+{
+    if (MU_PLATFORM_DESKTOP && Hero != nullptr)
+    {
+        auto& state = CombatHaptics::LocalFeedback();
+        state.SetActor(HeroKey, Hero->Class);
+        return &state;
+    }
+    return nullptr;
+}
+
+void PlayCombatPhrase(const Core::Haptics::ControllerPhrase& phrase, std::uint64_t now)
+{
+    if (phrase.count)
+        Core::Input::GamepadService::Instance().PublishCombatHaptic(phrase, static_cast<double>(now));
+}
+
+void ConfirmLocalSkill(int source, unsigned id, int target, Cue unknown, bool accepted = true)
+{
+    if (source != HeroKey)
+        return;
+    auto* state = HeroCombatFeedback();
+    if (!state)
+        return;
+    if (!CombatHaptics::FindSkill(id))
+    {
+        if (accepted)
+            ControllerCue(unknown); // unmapped custom-server ID; no inferred per-skill signature
+        return;
+    }
+    const auto now = SDL_GetTicks();
+    PlayCombatPhrase(state->ConfirmedCast(id, target, now, accepted), now);
+}
+
+
 template <size_t N> void CopyWideTrunc(wchar_t (&dst)[N], const wchar_t* src)
 {
     static_assert(N > 0);
@@ -141,6 +195,45 @@ template <size_t N> void AppendWideTrunc(wchar_t (&dst)[N], const wchar_t* src)
     std::wmemcpy(dst + dstLen, src, copyLen);
     dst[dstLen + copyLen] = L'\0';
 }
+}
+
+
+void Core::Haptics::Combat::OnBasicSubmitted(int target)
+{
+    if (auto* state = HeroCombatFeedback())
+    {
+        if (Hero->Object.Type != MODEL_PLAYER)
+            return; // transformation art is not a weapon identifier
+        const auto blade = [](int type) { return type >= MODEL_SWORD && type < MODEL_MACE + MAX_ITEM_INDEX; };
+        const int right = Hero->Weapon[0].Type;
+        const int left = Hero->Weapon[1].Type;
+        const bool staff = right >= MODEL_STAFF && right < MODEL_STAFF + MAX_ITEM_INDEX;
+        const auto style = StyleFromAnimation(Hero->Object.CurrentAction, blade(right) && blade(left), staff);
+        const auto now = SDL_GetTicks();
+        if (style != AttackStyle::Unidentified)
+            Core::Input::GamepadService::Instance().MarkCombatHapticIntent(static_cast<double>(now));
+        state->RequestBasic(target, style, now);
+    }
+}
+
+void Core::Haptics::Combat::OnSkillSubmitted(unsigned skill, int target, bool area)
+{
+    if (auto* state = HeroCombatFeedback())
+    {
+        // 0/10000/0xffff are no-target values in area-skill paths.
+        if (target < 0 || target > 0x7fff || (area && (target == 0 || target == 10000)))
+            target = -1;
+        const auto now = SDL_GetTicks();
+        if (FindSkill(skill))
+            Core::Input::GamepadService::Instance().MarkCombatHapticIntent(static_cast<double>(now));
+        state->RequestSkill(skill, target, area, now);
+    }
+}
+
+void Core::Haptics::Combat::OnTeleportSubmitted(unsigned x, unsigned y)
+{
+    if (auto* state = HeroCombatFeedback(); state && x < 256 && y < 256)
+        state->RequestTeleport(x, y, gMapManager.WorldActive, SDL_GetTicks());
 }
 
 extern BYTE m_AltarState[];
@@ -2569,6 +2662,17 @@ BOOL ReceiveTeleport(const BYTE* ReceiveBuffer, BOOL bEncrypted)
         Hero->EtcPart = iEtcPart;
     }
 
+    bool skillTeleport = false;
+    if (auto* state = HeroCombatFeedback())
+    {
+        const auto now = SDL_GetTicks();
+        const auto phrase = state->OwnTeleport(Data->PositionX, Data->PositionY, Data->Map, now);
+        state->Reset();
+        skillTeleport = phrase.count != 0;
+        PlayCombatPhrase(phrase, now);
+    }
+    if (!skillTeleport)
+        ControllerCue(Cue::Teleported);
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0x1C [ReceiveTeleport(%d)]", Data->Flag);
 
     return (TRUE);
@@ -3825,8 +3929,10 @@ void ReceiveAttackDamage(CHARACTER* c, OBJECT* o, const bool success, const int 
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0x15 [ReceiveAttackDamage(%d %d)]", AttackPlayer, damage);
 }
 
-void ReceiveAttackDamageExtended(const BYTE* ReceiveBuffer)
+void ReceiveAttackDamageExtended(const BYTE* ReceiveBuffer, int Size)
 {
+    if (Size < static_cast<int>(sizeof(PRECEIVE_ATTACK_EXTENDED)))
+        return;
     auto Data = (LPPRECEIVE_ATTACK_EXTENDED)ReceiveBuffer;
 
     int Key     = Data->TargetId;
@@ -3892,6 +3998,39 @@ void ReceiveAttackDamageExtended(const BYTE* ReceiveBuffer)
                             bDoubleEnable, bComboEnable);
     }
 
+    if constexpr (MU_PLATFORM_DESKTOP)
+    {
+        // Summoned targets can receive this packet via their owner even when a
+        // third party hit them; do not claim those as the hero's outgoing hit.
+        const bool outgoing = c->OwnerID[0] == 0 && (IsMonster(c) || o->Type == MODEL_PLAYER);
+        if (auto* state = HeroCombatFeedback())
+        {
+            const bool actualDamage = Damage > 0 || ShieldDamage > 0;
+            const bool isLocalVictim = Key == HeroKey;
+            if (const auto cue = Network::Server::HitFeedback(isLocalVictim, outgoing, actualDamage, DamageType,
+                                                               bDoubleEnable || bComboEnable))
+            {
+                if (!isLocalVictim)
+                {
+                    const unsigned grade = *cue == Cue::HeavyHit ? 2 : *cue == Cue::CriticalHit ? 1 : 0;
+                    const auto now = SDL_GetTicks();
+                    const auto hit = state->ConfirmedDamage(Key, actualDamage, grade, bRepeatedly || bEndRepeatedly,
+                                                            now, bEndRepeatedly);
+                    if (hit.attributed)
+                    {
+                        PlayCombatPhrase(hit.phrase, now);
+                        return;
+                    }
+                    if (bRepeatedly || bEndRepeatedly)
+                        return; // not a new attack; its source-bearing continuation can play
+                }
+                ControllerCue(*cue);
+            }
+        }
+        return;
+    }
+
+    // Touch-only builds retain their previous handset feedback profile.
     if (Damage == 0 && ShieldDamage == 0)
         return;
 
@@ -4238,6 +4377,9 @@ void ReceiveMagicFinish(const BYTE* ReceiveBuffer)
     if (Index < 0 || Index >= MAX_CHARACTERS_CLIENT)
         return;
 
+    if (Key == HeroKey && (Data->Value == AT_SKILL_NOVA || Data->Value == AT_SKILL_NOVA_BEGIN))
+        if (auto* state = HeroCombatFeedback())
+            state->EndNova();
     OBJECT* o = &CharactersClient[Index].Object;
 
     switch (
@@ -4489,8 +4631,9 @@ BOOL ReceiveMonsterSkill(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
 
 BOOL ReceiveMagic(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
 {
-    (void)Size;
     (void)bEncrypted;
+    if (Size < static_cast<int>(sizeof(PRECEIVE_MAGIC)))
+        return TRUE;
     auto Data      = (LPPRECEIVE_MAGIC)ReceiveBuffer;
     int  SourceKey = ((int)(Data->SourceKeyH) << 8) + Data->SourceKeyL;
     int  TargetKey = ((int)(Data->TargetKeyH) << 8) + Data->TargetKeyL;
@@ -4506,6 +4649,7 @@ BOOL ReceiveMagic(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
         {
             if (SourceKey == HeroKey)
             {
+                ConfirmLocalSkill(SourceKey, MagicNumber, TargetKey & 0x7fff, Cue::SkillDenied, false);
                 g_pSystemLogBox->AddText(I18N::Game::StongerEffectHasTakenPlace, SEASON3B::TYPE_SYSTEM_MESSAGE);
             }
             return FALSE;
@@ -4516,7 +4660,14 @@ BOOL ReceiveMagic(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
 
     int Index       = FindCharacterIndex(SourceKey);
     int TargetIndex = FindCharacterIndex(TargetKey);
-    if (Index < 0 || Index >= MAX_CHARACTERS_CLIENT || TargetIndex < 0 || TargetIndex >= MAX_CHARACTERS_CLIENT)
+    if (Index < 0 || Index >= MAX_CHARACTERS_CLIENT)
+        return (TRUE);
+
+    // Nova preparation is sent with target zero. Attribution uses the
+    // actual caster before any visual path requires a target in range.
+    ConfirmLocalSkill(SourceKey, MagicNumber, TargetIndex >= 0 && TargetIndex < MAX_CHARACTERS_CLIENT ? TargetKey : -1,
+                      TargetedCastCue(MagicNumber));
+    if (TargetIndex < 0 || TargetIndex >= MAX_CHARACTERS_CLIENT)
         return (TRUE);
 
     AttackPlayer  = Index;
@@ -5512,8 +5663,9 @@ BOOL ReceiveMagic(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
 
 BOOL ReceiveMagicContinue(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
 {
-    (void)Size;
     (void)bEncrypted;
+    if (Size < static_cast<int>(sizeof(PRECEIVE_MAGIC_CONTINUE)))
+        return TRUE;
     auto Data        = (LPPRECEIVE_MAGIC_CONTINUE)ReceiveBuffer;
     int  Key         = ((int)(Data->KeyH) << 8) + Data->KeyL;
     WORD MagicNumber = ((WORD)(Data->MagicH) << 8) + Data->MagicL;
@@ -5525,6 +5677,7 @@ BOOL ReceiveMagicContinue(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
     CHARACTER* sc = &CharactersClient[Index];
     OBJECT*    so = &sc->Object;
 
+    ConfirmLocalSkill(Key, MagicNumber, -1, Cue::SkillArea);
     sc->Skill = MagicNumber;
 
     if (MagicNumber == AT_SKILL_PLASMA_STORM_FENRIR)
@@ -5960,6 +6113,9 @@ void ReceiveChainMagic(std::span<const BYTE> ReceiveBuffer)
 
     pSourceChar->Skill = ((WORD)(pPacketData->MagicH) << 8) + pPacketData->MagicL;
 
+    if (sizeof(PRECEIVE_CHAIN_MAGIC) + static_cast<std::size_t>(pPacketData->byCount) *
+            sizeof(PRECEIVE_CHAIN_MAGIC_OBJECT) <= ReceiveBuffer.size())
+        ConfirmLocalSkill(pPacketData->wUserIndex, pSourceChar->Skill, -1, Cue::SkillArea);
     pTempObject = pSourceObject;
 
     int iOffset = sizeof(PRECEIVE_CHAIN_MAGIC);
@@ -6009,6 +6165,9 @@ void ReceiveMagicPosition(const BYTE* ReceiveBuffer, int Size)
 
     CHARACTER* c = &CharactersClient[Index];
     OBJECT*    o = &c->Object;
+    if (sizeof(PRECEIVE_MAGIC_POSITIONS) + static_cast<std::size_t>(Data->Count) *
+            sizeof(PRECEIVE_MAGIC_POSITION) <= static_cast<std::size_t>(Size))
+        ConfirmLocalSkill(SourceKey, MagicNumber, -1, Cue::SkillArea);
     CreateMagicShiny(c);
     PlayBuffer(SOUND_MAGIC);
     SetAction(o, PLAYER_SKILL_HELL);
@@ -6048,8 +6207,10 @@ void ReceiveMagicPosition(const BYTE* ReceiveBuffer, int Size)
     }
 }
 
-void ReceiveSkillCount(const BYTE* ReceiveBuffer)
+void ReceiveSkillCount(const BYTE* ReceiveBuffer, int Size)
 {
+    if (Size < static_cast<int>(sizeof(PRECEIVE_EX_SKILL_COUNT)))
+        return;
     auto Data        = (LPPRECEIVE_EX_SKILL_COUNT)ReceiveBuffer;
     int  TargetKey   = ((int)(Data->KeyH) << 8) + Data->KeyL;
     int  targetIndex = FindCharacterIndex(TargetKey);
@@ -6059,6 +6220,14 @@ void ReceiveSkillCount(const BYTE* ReceiveBuffer)
     CHARACTER* tc = &CharactersClient[targetIndex];
     OBJECT*    to = &tc->Object;
 
+    if (TargetKey == HeroKey)
+    {
+        if (auto* state = HeroCombatFeedback())
+        {
+            const auto now = SDL_GetTicks();
+            PlayCombatPhrase(state->NovaStage(Data->m_byType, Data->m_byCount, now), now);
+        }
+    }
     switch (Data->m_byType)
     {
         case AT_SKILL_NOVA_BEGIN:
@@ -6304,6 +6473,8 @@ void FallingStartCharacter(CHARACTER* c, OBJECT* o)
 
 void ReceiveDie(const BYTE* ReceiveBuffer, int Size)
 {
+    if (Size < static_cast<int>(sizeof(PHEADER_DEFAULT_DIE)))
+        return;
     auto Data = (LPPHEADER_DEFAULT_DIE)ReceiveBuffer;
 
     int Key = ((int)(Data->KeyH) << 8) + Data->KeyL;
@@ -6373,7 +6544,16 @@ void ReceiveDie(const BYTE* ReceiveBuffer, int Size)
     if (c == Hero)
     {
         MUHelper::g_MuHelper.TriggerStop();
-        PublishHaptic(Core::Haptics::HapticEvent::Died);
+        if (auto* state = HeroCombatFeedback())
+            state->Reset();
+        PublishHaptic(Cue::Died);
+    }
+    else if (Hero != nullptr)
+    {
+        const int killerKey = (static_cast<int>(Data->TKeyH) << 8) | Data->TKeyL;
+        if (const auto cue = Network::Server::KillFeedback(false, killerKey == HeroKey, IsMonster(c),
+                                                           IsBossCueMonster(c->MonsterIndex)))
+            ControllerCue(*cue);
     }
 
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0x17 [ReceiveDie(%d)]", Key);
@@ -6516,7 +6696,6 @@ void       ReceiveGetItem(std::span<const BYTE> ReceiveBuffer)
     }
     else
     {
-        PublishHaptic(Core::Haptics::HapticEvent::ItemPickedUp);
         if (Data->Value == GET_ITEM_ZEN)
         {
             auto Data2 = safe_cast<PRECEIVE_INVENTORY_MONEY>(ReceiveBuffer);
@@ -6536,6 +6715,7 @@ void       ReceiveGetItem(std::span<const BYTE> ReceiveBuffer)
 
             if (getGold > 0)
             {
+                PublishHaptic(Cue::CoinPickedUp);
                 mu_swprintf_trunc(szMessage, L"%lld %ls %ls", static_cast<long long>(getGold), I18N::Game::Zen,
                                   I18N::Game::Obtained);
                 g_pSystemLogBox->AddText(szMessage, SEASON3B::TYPE_SYSTEM_MESSAGE);
@@ -6619,9 +6799,11 @@ void       ReceiveGetItem(std::span<const BYTE> ReceiveBuffer)
             }
 
             int Type = parsedType;
-            if (Type == ITEM_JEWEL_OF_BLESS || Type == ITEM_JEWEL_OF_SOUL || Type == ITEM_JEWEL_OF_LIFE ||
+            const bool jewel = Type == ITEM_JEWEL_OF_BLESS || Type == ITEM_JEWEL_OF_SOUL || Type == ITEM_JEWEL_OF_LIFE ||
                 Type == ITEM_JEWEL_OF_CHAOS || Type == ITEM_JEWEL_OF_CREATION || Type == INDEX_COMPILED_CELE ||
-                Type == INDEX_COMPILED_SOUL || Type == ITEM_JEWEL_OF_GUARDIAN)
+                Type == INDEX_COMPILED_SOUL || Type == ITEM_JEWEL_OF_GUARDIAN;
+            PublishHaptic(jewel || Type == ITEM_GEMSTONE ? Cue::RareLoot : Cue::ItemPickedUp);
+            if (jewel)
                 PlayBuffer(SOUND_JEWEL01, &Hero->Object);
             else if (Type == ITEM_GEMSTONE)
                 PlayBuffer(SOUND_JEWEL02, &Hero->Object);
@@ -6693,7 +6875,6 @@ BOOL ReceiveEquipmentItemExtended(std::span<const BYTE> ReceiveBuffer)
         }
         itemData = itemData.subspan(0, length);
 
-        PublishHaptic(Core::Haptics::HapticEvent::ItemDropped);
         const auto                  storageType  = static_cast<STORAGE_TYPE>(Data->SubCode);
         SEASON3B::CNewUIPickedItem* pPickedItem  = SEASON3B::CNewUIInventoryCtrl::GetPickedItem();
         int                         iSourceIndex = g_pMyShopInventory->GetSourceIndex();
@@ -6775,6 +6956,8 @@ BOOL ReceiveEquipmentItemExtended(std::span<const BYTE> ReceiveBuffer)
             g_pLuckyItemWnd->GetResult(1, Data->Index, itemData);
         }
 
+        PublishHaptic(storageType == STORAGE_TYPE::INVENTORY && Data->Index < MAX_EQUIPMENT_INDEX
+                          ? Cue::ItemEquipped : Cue::ItemMoved);
         PlayBuffer(SOUND_GET_ITEM01);
     }
     else
@@ -7164,7 +7347,7 @@ void ReceiveMixExtended(std::span<const BYTE> ReceiveBuffer)
         return;
     }
 
-    PublishHaptic(Data->Index == 1 || Data->Index == 100 ? Core::Haptics::HapticEvent::TransactionSucceeded
+    PublishHaptic(Data->Index == 1 || Data->Index == 100 ? Cue::CraftSucceeded
                                                          : Core::Haptics::HapticEvent::OperationFailed);
 
     switch (Data->Index)
@@ -7331,7 +7514,7 @@ void ReceiveSell(const BYTE* ReceiveBuffer)
         }
         else
         {
-            PublishHaptic(Core::Haptics::HapticEvent::TransactionSucceeded);
+            PublishHaptic(Cue::ItemSold);
             SEASON3B::CNewUIInventoryCtrl::DeletePickedItem();
 
             CharacterMachine->Gold = Data->Gold;
@@ -7356,7 +7539,7 @@ void ReceiveRepair(const BYTE* ReceiveBuffer)
 
     if (Data->Gold != 0)
     {
-        PublishHaptic(Core::Haptics::HapticEvent::TransactionSucceeded);
+        PublishHaptic(Cue::ItemRepaired);
         CharacterMachine->Gold = Data->Gold;
         CharacterMachine->CalculateAll();
         PlayBuffer(SOUND_REPAIR);
@@ -7371,6 +7554,7 @@ void ReceiveRepair(const BYTE* ReceiveBuffer)
 
 void ReceiveLevelUp(const BYTE* ReceiveBuffer, int Size)
 {
+    const auto oldLevel = CharacterAttribute->Level;
     if (Size >= sizeof(PRECEIVE_LEVEL_UP_EXTENDED))
     {
         auto Data                        = (LPPRECEIVE_LEVEL_UP_EXTENDED)ReceiveBuffer;
@@ -7410,6 +7594,8 @@ void ReceiveLevelUp(const BYTE* ReceiveBuffer, int Size)
         CharacterAttribute->wMaxMinusPoint = Data->wMaxMinusPoint;
     }
 
+    if (CharacterAttribute->Level > oldLevel)
+        ControllerCue(Cue::LevelUp);
     CharacterMachine->CalculateNextExperince();
 
     OBJECT* o = &Hero->Object;
@@ -7521,6 +7707,15 @@ void ReceiveSetPointsExtended(const BYTE* ReceiveBuffer)
 
 void ReceiveStatsExtended(std::span<const BYTE> packet)
 {
+    // Failure is shorter than a full stats refresh (9 or 12 bytes). Do
+    // not read health, shield or speed from the refresh struct here.
+    if (Network::Server::IsItemUseFailure(packet))
+    {
+        EnableUse = 0;
+        ControllerCue(Cue::OperationFailed);
+        return;
+    }
+
     if (packet.size() < sizeof(PRECEIVE_STATS_EXTENDED))
         return;
 
@@ -7550,6 +7745,7 @@ void ReceiveStatsExtended(std::span<const BYTE> packet)
 
             break;
         case 0xfd:
+            ControllerCue(Cue::OperationFailed); // legacy padded stats response
             EnableUse = 0;
             break;
         default:
@@ -7649,6 +7845,7 @@ void ReceiveDurability(const BYTE* ReceiveBuffer)
 
     if (Data->KeyL)
     {
+        ControllerCue(Cue::ItemConsumed); // protocol ByConsumption; ordinary wear has this bit clear
         EnableUse = 0;
     }
 
@@ -7678,6 +7875,8 @@ BOOL ReceiveHelperItem(const BYTE* ReceiveBuffer, BOOL bEncrypted)
             CharacterAttribute->Ability |= ABILITY_FAST_ATTACK_SPEED2;
             break;
     }
+    if ((Data->Index == 0 || Data->Index == 1 || Data->Index == 77) && Data->Time > 0)
+        ControllerCue(Cue::ItemConsumed);
     EnableUse = 0;
 
     return (TRUE);
@@ -8762,6 +8961,8 @@ void ReceiveSoccerGoal(const BYTE* ReceiveBuffer)
 void Receive_Master_LevelUp(const BYTE* ReceiveBuffer, int Size)
 {
     auto Data                         = (LPPMSG_MASTERLEVEL_UP)ReceiveBuffer;
+    if (Data->nMLevel > Master_Level_Data.nMLevel)
+        ControllerCue(Cue::LevelUp);
     Master_Level_Data.nMLevel         = Data->nMLevel;
     Master_Level_Data.nAddMPoint      = Data->nAddMPoint;
     Master_Level_Data.nMLevelUpMPoint = Data->nMLevelUpMPoint;
@@ -9111,7 +9312,7 @@ void ReceiveMixExit(const BYTE* ReceiveBuffer)
 void ReceiveGemMixResult(const BYTE* ReceiveBuffer)
 {
     auto Data = (LPPMSG_ANS_JEWEL_MIX)ReceiveBuffer;
-    PublishHaptic(Data->m_iResult == 1 ? Core::Haptics::HapticEvent::TransactionSucceeded
+    PublishHaptic(Data->m_iResult == 1 ? Cue::CraftSucceeded
                                        : Core::Haptics::HapticEvent::OperationFailed);
     wchar_t sBuf[256];
     memset(sBuf, 0, 256);
@@ -9146,7 +9347,7 @@ void ReceiveGemMixResult(const BYTE* ReceiveBuffer)
 void ReceiveGemUnMixResult(const BYTE* ReceiveBuffer)
 {
     auto Data = (LPPMSG_ANS_JEWEL_UNMIX)ReceiveBuffer;
-    PublishHaptic(Data->m_iResult == 1 ? Core::Haptics::HapticEvent::TransactionSucceeded
+    PublishHaptic(Data->m_iResult == 1 ? Cue::CraftSucceeded
                                        : Core::Haptics::HapticEvent::OperationFailed);
     wchar_t sBuf[256];
     memset(sBuf, 0, 256);
@@ -11467,6 +11668,8 @@ void ReceiveUseStateItem(const BYTE* ReceiveBuffer)
 
     wchar_t strText[MAX_GLOBAL_TEXT_STRING];
 
+    if (fruit <= 4 && (result == 0 || result == 3 || result == 6))
+        ControllerCue(Cue::ItemConsumed);
     switch (result)
     {
         case 0x00:
@@ -11647,8 +11850,10 @@ void ReceivePetCommand(const BYTE* ReceiveBuffer)
     giPetManager::SetPetCommand(Hero, Key, Data->m_byCommand);
 }
 
-void ReceivePetAttack(const BYTE* ReceiveBuffer)
+void ReceivePetAttack(const BYTE* ReceiveBuffer, int Size)
 {
+    if (Size < static_cast<int>(sizeof(PRECEIVE_PET_ATTACK)))
+        return;
     auto Data  = (LPPRECEIVE_PET_ATTACK)ReceiveBuffer;
     WORD Key   = ((WORD)(Data->m_byKeyH) << 8) + Data->m_byKeyL;
     int  index = FindCharacterIndex(Key);
@@ -11660,6 +11865,14 @@ void ReceivePetAttack(const BYTE* ReceiveBuffer)
 
     Key = ((WORD)(Data->m_byTKeyH) << 8) + Data->m_byTKeyL;
 
+    if (sc == Hero && Data->m_byPetType == PET_TYPE_DARK_SPIRIT && Data->m_bySkillType <= 1)
+    {
+        if (auto* state = HeroCombatFeedback())
+        {
+            const auto now = SDL_GetTicks();
+            PlayCombatPhrase(state->PetAttack(Key, Data->m_bySkillType == 1, now), now);
+        }
+    }
     giPetManager::SetAttack(sc, Key, Data->m_bySkillType);
 }
 
@@ -11908,7 +12121,7 @@ void ReceiveBCNPCBuy(const BYTE* ReceiveBuffer)
 void ReceiveBCNPCRepair(const BYTE* ReceiveBuffer)
 {
     auto Data = (LPPMSG_ANS_NPCREPAIR)ReceiveBuffer;
-    PublishHaptic(Data->btResult == 1 ? Core::Haptics::HapticEvent::TransactionSucceeded
+    PublishHaptic(Data->btResult == 1 ? Cue::ItemRepaired
                                       : Core::Haptics::HapticEvent::OperationFailed);
     switch (Data->btResult)
     {
@@ -13106,8 +13319,13 @@ void ReceiveCursedTempleInfo(const BYTE* ReceiveBuffer)
     g_CursedTemple->ReceiveCursedTempleInfo(ReceiveBuffer);
 }
 
-void ReceiveCursedTempMagicResult(const BYTE* ReceiveBuffer)
+void ReceiveCursedTempMagicResult(const BYTE* ReceiveBuffer, int Size)
 {
+    if (Size < static_cast<int>(sizeof(PMSG_CURSED_TEMPLE_USE_MAGIC_RESULT)))
+        return;
+    auto Data = (LPPMSG_CURSED_TEMPLE_USE_MAGIC_RESULT)ReceiveBuffer;
+    const unsigned skill = (static_cast<unsigned>(Data->MagicH) << 8) | Data->MagicL;
+    ConfirmLocalSkill(Data->wSourceObjIndex, skill, Data->wTargetObjIndex, Cue::SkillCast, Data->MagicResult != 0);
     g_pCursedTempleWindow->ReceiveCursedTempRegisterSkill(ReceiveBuffer);
 }
 
@@ -13411,6 +13629,7 @@ bool ReceiveDoppelGangerResult(const BYTE* ReceiveBuffer)
     switch (Data->btResult)
     {
         case 0: {
+            ControllerCue(Cue::MajorEvent);
             g_pDoppelGangerFrame->SetRemainTime(0);
 
             SEASON3B::CNewUICommonMessageBox* pMsgBox = nullptr;
@@ -13425,6 +13644,7 @@ bool ReceiveDoppelGangerResult(const BYTE* ReceiveBuffer)
         }
         break;
         case 1: {
+            ControllerCue(Cue::EncounterLost);
             SEASON3B::CNewUICommonMessageBox* pMsgBox = nullptr;
             SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CDoppelGangerMsgBoxLayout), &pMsgBox);
             if (pMsgBox)
@@ -13435,6 +13655,7 @@ bool ReceiveDoppelGangerResult(const BYTE* ReceiveBuffer)
         }
         break;
         case 2: {
+            ControllerCue(Cue::EncounterLost);
             SEASON3B::CNewUICommonMessageBox* pMsgBox = nullptr;
             SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CDoppelGangerMsgBoxLayout), &pMsgBox);
             if (pMsgBox)
@@ -13594,6 +13815,7 @@ bool ReceiveResultEmpireGuardian(const BYTE* ReceiveBuffer)
     switch (Data->Result)
     {
         case 0: {
+            ControllerCue(Cue::EncounterLost);
             SEASON3B::CNewUICommonMessageBox* pMsgBox = nullptr;
             SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CEmpireGuardianMsgBoxLayout), &pMsgBox);
             if (pMsgBox)
@@ -13606,6 +13828,7 @@ bool ReceiveResultEmpireGuardian(const BYTE* ReceiveBuffer)
         }
         break;
         case 1: {
+            ControllerCue(Cue::MajorEvent);
             int                               day     = g_pEmpireGuardianTimer->GetDay();
             int                               zone    = g_pEmpireGuardianTimer->GetZone();
             SEASON3B::CNewUICommonMessageBox* pMsgBox = nullptr;
@@ -13621,6 +13844,7 @@ bool ReceiveResultEmpireGuardian(const BYTE* ReceiveBuffer)
         }
         break;
         case 2: {
+            ControllerCue(Cue::MajorEvent);
             int                               day     = g_pEmpireGuardianTimer->GetDay();
             SEASON3B::CNewUICommonMessageBox* pMsgBox = nullptr;
             SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CEmpireGuardianMsgBoxLayout), &pMsgBox);
@@ -13903,7 +14127,7 @@ bool ReceiveIGS_LeftCountItem(const BYTE* pReceiveBuffer)
 bool ReceiveIGS_UseStorageItem(const BYTE* pReceiveBuffer)
 {
     auto Data = (LPPMSG_CASHSHOP_STORAGE_ITEM_USE_ANS)pReceiveBuffer;
-    PublishHaptic((BYTE)Data->byResult == 0 ? Core::Haptics::HapticEvent::TransactionSucceeded
+    PublishHaptic((BYTE)Data->byResult == 0 ? (MU_PLATFORM_DESKTOP ? Cue::ItemConsumed : Cue::TransactionSucceeded)
                                             : Core::Haptics::HapticEvent::OperationFailed);
 
     auto showIgsMsg = [](const wchar_t* title, const wchar_t* text) {
@@ -14119,6 +14343,8 @@ bool ReceivePeriodItemList(const BYTE* pReceiveBuffer)
 
 BOOL ReceiveStraightAttack(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
 {
+    if (Size < static_cast<int>(sizeof(PRECEIVE_STRAIGHTATTACK)))
+        return TRUE;
     auto Data      = (LPPRECEIVE_STRAIGHTATTACK)ReceiveBuffer;
     int  SourceKey = ((int)(Data->SourceKeyH) << 8) + Data->SourceKeyL;
     int  TargetKey = ((int)(Data->TargetKeyH) << 8) + Data->TargetKeyL;
@@ -14138,6 +14364,7 @@ BOOL ReceiveStraightAttack(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
     if (!hasValidTarget && AttackNumber != AT_SKILL_DARKSIDE && AttackNumber != AT_SKILL_DARKSIDE_STR)
         return (TRUE);
 
+    ConfirmLocalSkill(SourceKey, AttackNumber, hasValidTarget ? TargetKey : -1, Cue::SkillCast);
     AttackPlayer  = Index;
     CHARACTER* sc = &CharactersClient[Index];
     CHARACTER* tc = hasValidTarget ? &CharactersClient[TargetIndex] : nullptr;
@@ -14584,7 +14811,7 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
             ReceiveChangePlayer(received_span);
             break;
         case PACKET_ATTACK:  //attack character
-            ReceiveAttackDamageExtended(ReceiveBuffer);
+            ReceiveAttackDamageExtended(ReceiveBuffer, Size);
             break;
         case 0x18:  //action character
             ReceiveAction(ReceiveBuffer, Size);
@@ -15037,7 +15264,7 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
             ReceivePetCommand(ReceiveBuffer);
             break;
         case 0xA8:
-            ReceivePetAttack(ReceiveBuffer);
+            ReceivePetAttack(ReceiveBuffer, Size);
             break;
         case 0xA9:
             ReceivePetInfo(ReceiveBuffer);
@@ -15402,7 +15629,7 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         break;
 
         case 0xBA:
-            ReceiveSkillCount(ReceiveBuffer);
+            ReceiveSkillCount(ReceiveBuffer, Size);
             break;
         case 0xBD: {
             int subcode;
@@ -15565,7 +15792,7 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
                     ReceiveCursedTempleInfo(ReceiveBuffer);
                     break;
                 case 0x02:
-                    ReceiveCursedTempMagicResult(ReceiveBuffer);
+                    ReceiveCursedTempMagicResult(ReceiveBuffer, Size);
                     break;
                 case 0x03:
                     ReceiveCursedTempleEnterInfo(ReceiveBuffer);

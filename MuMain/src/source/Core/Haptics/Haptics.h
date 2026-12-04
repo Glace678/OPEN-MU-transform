@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <unordered_map>
@@ -16,25 +17,13 @@ enum class HapticCategory
 
 enum class HapticEvent
 {
-    FocusMoved,
-    SettingChanged,
-    Confirmed,
-    Cancelled,
-    ItemPickedUp,
-    ItemDropped,
-    PurchaseSucceeded,
-    TransactionSucceeded,
-    OperationFailed,
-    NormalHit,
-    CriticalHit,
-    HeavyHit,
-    Injured,
-    Died,
-    MajorEvent,
-    ShortTest,
-    LongTest,
-    InputAcknowledged,
+#define MU_GAMEPAD_CUE(name, ...) name,
+#include "Core/Haptics/GamepadScore.inc"
+#undef MU_GAMEPAD_CUE
+    Count,
 };
+
+enum class HapticSurface { Controller, Handset };
 
 struct HapticPulse
 {
@@ -49,6 +38,19 @@ struct HapticPattern
     HapticCategory           category = HapticCategory::UserInterface;
     int                      priority = 0;
     std::vector<HapticPulse> pulses;
+    std::uint32_t repeatMs = 0;
+};
+
+
+struct ControllerPhrase
+{
+    // Fixed-size, copyable voice. Small semantic cue tags share one
+    // controller limiter without allocating a vector for each hit/cast.
+    std::array<HapticPulse, 4> pulses{};
+    std::uint8_t count = 0;
+    int priority = 0;
+    std::uint32_t repeatMs = 0;
+    std::uint32_t key = 0;
 };
 
 struct HapticSettings
@@ -72,11 +74,13 @@ public:
 class HapticScheduler
 {
 public:
-    explicit HapticScheduler(IHapticOutput& output);
+    explicit HapticScheduler(IHapticOutput& output, HapticSurface surface = HapticSurface::Controller);
 
     void                  SetSettings(const HapticSettings& settings);
     const HapticSettings& GetSettings() const { return m_settings; }
     bool                  Publish(HapticEvent event, double nowMs);
+    bool                  PublishCombat(const ControllerPhrase& phrase, double nowMs);
+    void                  MarkCombatIntent(double nowMs);
     void                  Update(double nowMs);
     void                  Stop();
     bool                  SupportsRumble() const { return m_output.SupportsRumble(); }
@@ -84,6 +88,31 @@ public:
     static const HapticPattern& PatternFor(HapticEvent event);
 
 private:
+    bool PublishHandset(HapticEvent event, double nowMs);
+    void UpdateHandset(double nowMs);
+    bool PublishController(HapticEvent event, double nowMs);
+    bool AdmitController(const ControllerPhrase& phrase, double nowMs, bool landmark, bool bypassCategory);
+    bool ReadyForController() const;
+    bool CanRepeat(const ControllerPhrase& phrase, double nowMs) const;
+    void UpdateController(double nowMs);
+    void EndOutput();
+
+    // A single voice, no backlog. Reserve a complete phrase on acceptance;
+    // preemption does not refund it, so bursts cannot bypass the duty bound.
+    HapticSurface m_surface;
+    std::optional<ControllerPhrase> m_voice;
+    double m_voiceStart = 0;
+    double m_voiceEnd = 0;
+    struct EarlyCue { HapticEvent event; double requestedAt; };
+    // One brief lookahead slot for low-value clicks and same-frame milestones,
+    // never a queue of motor pulses. A real result can replace it without noise.
+    std::optional<EarlyCue> m_earlyCue;
+    std::optional<double> m_levelRequestAt;
+    std::optional<double> m_combatIntentAt;
+    std::optional<double> m_budgetTime;
+    double m_regularBudget = 310;
+    double m_landmarkBudget = 300;
+
     struct ScheduledPulse
     {
         double startsAtMs    = 0.0;
@@ -100,7 +129,7 @@ private:
     IHapticOutput&                          m_output;
     HapticSettings                          m_settings;
     std::vector<ScheduledPulse>             m_pulses;
-    std::unordered_map<HapticEvent, double> m_lastPublished;
+    std::unordered_map<std::uint32_t, double> m_lastPublished;
     std::uint16_t                           m_lastLow                = 0;
     std::uint16_t                           m_lastHigh               = 0;
     double                                  m_outputScheduledUntilMs = 0.0;

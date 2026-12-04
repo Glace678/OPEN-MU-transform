@@ -93,6 +93,9 @@ if(HOST_PYTHON_EXECUTABLE)
   add_test(NAME arch_core_includes
            COMMAND "${HOST_PYTHON_EXECUTABLE}"
                    "${CMAKE_CURRENT_SOURCE_DIR}/arch/check_includes.py")
+  add_test(NAME gamepad_combat_skill_coverage
+           COMMAND "${HOST_PYTHON_EXECUTABLE}"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/../tools/check_combat_haptics.py")
 endif()
 
 add_subdirectory(text)

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Core/Haptics/ClientCombatFeedback.h"
 #include "GameLogic/Combat/ClassAttack.h"
 #include "GameLogic/Combat/CombatTarget.h"
 #include "GameLogic/Combat/SkillCast.h"
@@ -1508,6 +1509,8 @@ void AttackWizard(CHARACTER* c, int Skill, float Distance)
                         }
                         else
                         {
+                            if (c == Hero)
+                                Core::Haptics::Combat::OnTeleportSubmitted(TargetX, TargetY);
                             SocketClient->ToGameServer()->SendEnterGateRequest(0, TargetX, TargetY);
                             bResult = true;
                         }
