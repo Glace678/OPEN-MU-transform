@@ -65,4 +65,7 @@
       <LastGenOutput>PlugInResources.Designer.cs</LastGenOutput>
     </EmbeddedResource>
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Narrative/Prompts/v1.json" LogicalName="OpenMU.Narrative.v1" />
+  </ItemGroup>
 </Project>
