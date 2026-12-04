@@ -2,6 +2,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include <cmath>
 #include "Core/Platform/GameTextDC.h"
 #include "Core/Input/FocusNavigator.h"
 #include "Core/Input/KeyState.h"
@@ -3133,11 +3134,11 @@ void CUIRenderTextOriginal::RenderText(int iPos_x, int iPos_y, const wchar_t* ps
     float textScale   = 1.f;
     float textOffsetY = 0.f;
 
-    if (iSort == RT3_SORT_CENTER_FIT)
+    if (iSort == RT3_SORT_CENTER_FIT || iSort == RT3_SORT_LEFT_FIT)
     {
         const auto layout = Core::Text::FitTextInBox(RealTextSize.cx, RealTextSize.cy, RealBoxSize.cx, RealBoxSize.cy);
         textScale         = layout.scale;
-        iTab              = layout.offsetX;
+        iTab              = iSort == RT3_SORT_LEFT_FIT ? 0.f : layout.offsetX;
         textOffsetY       = layout.offsetY;
     }
     else if (iSort == RT3_SORT_LEFT_CLIP)

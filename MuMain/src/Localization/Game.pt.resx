@@ -13378,4 +13378,34 @@ Só pode ser usado no site MU Online.</value>
   <data name="SkillCooldownSeconds" xml:space="preserve">
     <value>Recarga: %.1f s</value>
   </data>
+  <data name="OptionsDisplay" xml:space="preserve">
+    <value>Vídeo</value>
+  </data>
+  <data name="OptionsInterface" xml:space="preserve">
+    <value>Áudio e interface</value>
+  </data>
+  <data name="OptionsController" xml:space="preserve">
+    <value>Controle</value>
+  </data>
+  <data name="OptionsBindings" xml:space="preserve">
+    <value>Mapeamento</value>
+  </data>
+  <data name="OptionsFontSize" xml:space="preserve">
+    <value>Tamanho do texto</value>
+  </data>
+  <data name="OptionsCompact" xml:space="preserve">
+    <value>Compacto</value>
+  </data>
+  <data name="OptionsStandard" xml:space="preserve">
+    <value>Padrão</value>
+  </data>
+  <data name="OptionsLarge" xml:space="preserve">
+    <value>Grande</value>
+  </data>
+  <data name="OptionsCapture" xml:space="preserve">
+    <value>Pressione um botão do controle ou Esc para cancelar.</value>
+  </data>
+  <data name="OptionsSwapped" xml:space="preserve">
+    <value>Botões trocados</value>
+  </data>
 </root>

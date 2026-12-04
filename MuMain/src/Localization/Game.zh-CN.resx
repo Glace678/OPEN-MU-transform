@@ -499,26 +499,26 @@
     <comment>legacy_id=123</comment>
   </data>
   <data name="F4 : Adjust Chat Window size" xml:space="preserve">
-    <value>F4 : 调整聊天窗口大小</value>
+    <value>F4：调整聊天窗口大小</value>
     <comment>legacy_id=124</comment>
   </data>
   <data name="F8 - Toggle Monster HP Bar" xml:space="preserve">
-    <value>F8 - 打开/关闭怪物血条</value>
+    <value>F8：打开/关闭怪物血条</value>
   </data>
   <data name="F9 - Toggle 3D Camera" xml:space="preserve">
-    <value>F9 - 切换 3D 摄影机</value>
+    <value>F9：切换 3D 摄影机</value>
   </data>
   <data name="F10 - Lock / Unlock Camera Zoom" xml:space="preserve">
-    <value>F10 - 锁定 / 解锁摄影机缩放</value>
+    <value>F10：锁定 / 解锁摄影机缩放</value>
   </data>
   <data name="F11 - Reset Camera View" xml:space="preserve">
-    <value>F11 - 重置摄影机视角</value>
+    <value>F11：重置摄影机视角</value>
   </data>
   <data name="Home - Toggle MU Helper" xml:space="preserve">
     <value>Home：开关奇迹助手</value>
   </data>
   <data name="Enter: Chatting Mode" xml:space="preserve">
-    <value>进入：聊天模式</value>
+    <value>Enter：聊天模式</value>
     <comment>legacy_id=125</comment>
   </data>
   <data name="C : Character Info" xml:space="preserve">
@@ -13375,5 +13375,35 @@
   </data>
   <data name="SkillCooldownSeconds" xml:space="preserve">
     <value>冷却时间：%.1f 秒</value>
+  </data>
+  <data name="OptionsDisplay" xml:space="preserve">
+    <value>显示与画面</value>
+  </data>
+  <data name="OptionsInterface" xml:space="preserve">
+    <value>音频与界面</value>
+  </data>
+  <data name="OptionsController" xml:space="preserve">
+    <value>手柄与震动</value>
+  </data>
+  <data name="OptionsBindings" xml:space="preserve">
+    <value>按键映射</value>
+  </data>
+  <data name="OptionsFontSize" xml:space="preserve">
+    <value>界面字号</value>
+  </data>
+  <data name="OptionsCompact" xml:space="preserve">
+    <value>紧凑</value>
+  </data>
+  <data name="OptionsStandard" xml:space="preserve">
+    <value>标准</value>
+  </data>
+  <data name="OptionsLarge" xml:space="preserve">
+    <value>偏大</value>
+  </data>
+  <data name="OptionsCapture" xml:space="preserve">
+    <value>请按下要绑定的手柄按键，或按 Esc 取消。</value>
+  </data>
+  <data name="OptionsSwapped" xml:space="preserve">
+    <value>已互换按键</value>
   </data>
 </root>

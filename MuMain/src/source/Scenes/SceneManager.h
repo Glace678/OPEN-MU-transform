@@ -1,5 +1,7 @@
 #pragma once
 
+void CapturePendingScreenshot(int width, int height);
+
 // SceneManager.h - Top-level scene orchestration
 
 #include "Core/Platform/WinCompat.h"

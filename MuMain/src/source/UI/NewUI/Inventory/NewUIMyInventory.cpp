@@ -744,8 +744,8 @@ void CNewUIMyInventory::RenderSetOption()
 
     wchar_t strText[128];
     mu_swprintf(strText, L"[%ls]", I18N::Game::SetOption);
-    g_pRenderText->RenderText(m_Pos.x + INVENTORY_WIDTH * 0.2f, m_Pos.y + 25, strText, INVENTORY_WIDTH * 0.3f, 0,
-                              RT3_SORT_CENTER);
+    g_pRenderText->RenderText(m_Pos.x + INVENTORY_WIDTH * 0.2f, m_Pos.y + 25, strText, INVENTORY_WIDTH * 0.3f, 13,
+                              RT3_SORT_CENTER_FIT);
 
     if (g_csItemOption.IsViewOptionList() == true)
     {
@@ -769,8 +769,8 @@ void CNewUIMyInventory::RenderSocketOption()
 
     wchar_t strText[128];
     mu_swprintf(strText, L"[%ls]", I18N::Game::SocketOption);
-    g_pRenderText->RenderText(m_Pos.x + INVENTORY_WIDTH * 0.5f, m_Pos.y + 25, strText, INVENTORY_WIDTH * 0.3f, 0,
-                              RT3_SORT_CENTER);
+    g_pRenderText->RenderText(m_Pos.x + INVENTORY_WIDTH * 0.5f, m_Pos.y + 25, strText, INVENTORY_WIDTH * 0.3f, 13,
+                              RT3_SORT_CENTER_FIT);
 
     if (CheckMouseIn(m_Pos.x + INVENTORY_WIDTH * 0.5f, m_Pos.y + 20, INVENTORY_WIDTH * 0.5f, 15) == true)
     {
@@ -1396,7 +1396,8 @@ void CNewUIMyInventory::RenderInventoryDetails() const
     g_pRenderText->SetFont(g_hFontBold);
     g_pRenderText->SetBgColor(0);
     g_pRenderText->SetTextColor(255, 255, 255, 255);
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 12, I18N::Game::Inventory, INVENTORY_WIDTH, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(m_Pos.x + 6, m_Pos.y + 12, I18N::Game::Inventory, INVENTORY_WIDTH - 12, 12,
+                              RT3_SORT_CENTER_FIT);
 
     RenderImage(IMAGE_INVENTORY_MONEY, m_Pos.x + 11, m_Pos.y + 364, 170.f, 26.f);
 

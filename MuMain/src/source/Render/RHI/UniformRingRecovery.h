@@ -18,8 +18,8 @@ template<class Wait> bool CanReuseUniformSegment(Wait wait)
 // GL reports a null map (no write occurred) and a false unmap (the store is
 // corrupt) differently. In both cases submit the requested bytes *before*
 // binding/caching the range. Only a corrupt store needs to be re-created.
-template<class Map, class Unmap, class Orphan, class Upload>
-void WriteMutableUniformRange(const void* data, std::size_t size, Map map, Unmap unmap, Orphan orphan, Upload upload)
+template <class Map, class Unmap, class Orphan, class Upload>
+void WriteMutableBufferRange(const void* data, std::size_t size, Map map, Unmap unmap, Orphan orphan, Upload upload)
 {
     if (void* dst = map())
     {

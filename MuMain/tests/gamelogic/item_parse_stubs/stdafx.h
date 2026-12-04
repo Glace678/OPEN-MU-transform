@@ -51,6 +51,8 @@ constexpr int MAX_SOCKET_OPTION = 256;
 // bounds-bearing paths are exercised.
 struct ITEM
 {
+    BYTE  hasSoloQuote{};
+    WORD  soloQuote[12]{};
     int   RefCount                     = 0;
     bool  bPeriodItem                  = false;
     bool  bExpiredPeriod               = false;

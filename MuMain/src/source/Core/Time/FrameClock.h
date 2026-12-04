@@ -39,6 +39,7 @@ struct EffectiveFramePolicy
     double             requestedFrameRate = 60.0;
     double             effectiveFrameRate = 60.0;
     DisplayRefreshRate displayRefreshRate{};
+    double             maximumRefreshRate      = 60.0;
     FrameLimitReason   reason                  = FrameLimitReason::FrameLimiter;
     bool               verticalSyncEngaged     = false;
     bool               verticalSyncPacesFrames = false;

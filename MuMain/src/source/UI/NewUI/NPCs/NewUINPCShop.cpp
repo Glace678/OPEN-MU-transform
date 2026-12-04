@@ -278,11 +278,12 @@ void SEASON3B::CNewUINPCShop::RenderTexts()
     g_pRenderText->SetBgColor(0);
     g_pRenderText->SetTextColor(220, 220, 220, 255);
 
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 12, I18N::Game::Merchant, NPCSHOP_WIDTH, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(m_Pos.x + 6, m_Pos.y + 12, I18N::Game::Merchant, NPCSHOP_WIDTH - 12, 13,
+                              RT3_SORT_CENTER_FIT);
 
     wchar_t strText[256];
     mu_swprintf(strText, I18N::Game::TaxRateDChangedInRealTime, m_iTaxRate);
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 27, strText, NPCSHOP_WIDTH, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(m_Pos.x + 6, m_Pos.y + 27, strText, NPCSHOP_WIDTH - 12, 13, RT3_SORT_CENTER_FIT);
 }
 
 void SEASON3B::CNewUINPCShop::RenderButton()

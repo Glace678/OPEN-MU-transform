@@ -191,7 +191,7 @@ void NewMoveCharacterScene()
     if (rInput.IsKeyDown(VK_RETURN))
     {
         if (!(rUIMng.m_MsgWin.IsShow() || rUIMng.m_CharMakeWin.IsShow() || rUIMng.m_SysMenuWin.IsShow() ||
-              rUIMng.m_OptionWin.IsShow()) &&
+              g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_OPTION)) &&
             SelectedHero > -1 && SelectedHero < MAX_CHARACTERS_PER_ACCOUNT)
         {
             ::PlayBuffer(SOUND_CLICK01);

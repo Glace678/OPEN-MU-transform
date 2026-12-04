@@ -173,11 +173,8 @@ void CNewUIHeroPositionInfo::RenderPositionText()
     mu_swprintf_s(text, L"%ls (%d, %d)", gMapManager.GetMapName(gMapManager.WorldActive), m_CurHeroPosition.x,
                   m_CurHeroPosition.y);
 
-    SIZE textSize{};
-    MuGameTextExtent(g_pRenderText->GetFontDC(), text, lstrlen(text), &textSize);
-    const float textHeight = textSize.cy / g_fScreenRate_y;
-    const int   textY = static_cast<int>(std::lround(m_Pos.y + textPanelTop + (textPanelHeight - textHeight) / 2.f));
-    g_pRenderText->RenderText(m_Pos.x + textInset, textY, text, WidenX + textWidthExtension, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(m_Pos.x + textInset, m_Pos.y + textPanelTop, text, WidenX + textWidthExtension,
+                              textPanelHeight, RT3_SORT_CENTER_FIT);
 }
 
 float CNewUIHeroPositionInfo::GetLayerDepth()

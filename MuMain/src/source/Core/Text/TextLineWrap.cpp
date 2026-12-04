@@ -1,6 +1,7 @@
 #include "TextLineWrap.h"
 
 #include <string>
+#include <string_view>
 #include <cwchar>
 #include <cstring>
 #include <algorithm>
@@ -177,8 +178,17 @@ std::vector<std::wstring> WrapTextToWidth(const std::wstring& text, int maxWidth
         {
             // A single word which is wider than a whole line. It has to be
             // broken somewhere, otherwise it would never fit.
-            lines.push_back(line.substr(0, line.size() - 1));
-            line = line.substr(line.size() - 1);
+            size_t split = line.size() - 1;
+            // Keep closing CJK punctuation with a preceding glyph. Likewise do
+            // not leave an opening bracket at the end of an otherwise full row.
+            constexpr std::wstring_view noStart = L"。，、；：？！）》】」』〉〕”’";
+            constexpr std::wstring_view noEnd   = L"（《【「『〈〔“‘";
+            while (split > 1 &&
+                   (noStart.find(line[split]) != noStart.npos || noEnd.find(line[split - 1]) != noEnd.npos) &&
+                   measureWidth(line.data() + split - 1, line.size() - split + 1) <= maxWidth)
+                --split;
+            lines.push_back(line.substr(0, split));
+            line.erase(0, split);
         }
 
         breakAt = std::wstring::npos;

@@ -1,0 +1,124 @@
+#include <doctest.h>
+#include "UI/NewUI/Options/OptionsLayout.h"
+#include "UI/NewUI/Dialogs/HelpPanelLayout.h"
+#include "Core/Time/DisplayFrameRates.h"
+#include "Core/Time/FrameClock.h"
+#include "Core/Text/UIFontMetrics.h"
+#include "Core/Input/GamepadTypes.h"
+#include <utility>
+#include <limits>
+
+using namespace UI::Options;
+TEST_CASE("physical display presets include the nominal maximum exactly once and never exceed it")
+{
+    for (double hz : {24., 60., 75., 90., 100., 119.88, 143.98, 144., 165., 170., 240., 360., 480., 600.})
+    {
+        auto      rates = Core::Time::DisplayFrameRates(hz);
+        const int limit = static_cast<int>(std::lround(hz));
+        REQUIRE_FALSE(rates.empty());
+        CHECK(rates.back() == limit);
+        CHECK(std::adjacent_find(rates.begin(), rates.end(), std::greater_equal<int>()) == rates.end());
+        CHECK(std::all_of(rates.begin(), rates.end(), [=](int r) { return r <= limit; }));
+        CHECK(std::binary_search(rates.begin(), rates.end(), 180) == (limit >= 180));
+        CHECK(std::binary_search(rates.begin(), rates.end(), 240) == (limit >= 240));
+    }
+    CHECK(Core::Time::DisplayFrameRates(0) == Core::Time::DisplayFrameRates(60));
+    CHECK(Core::Time::DisplayFrameRates(std::numeric_limits<double>::quiet_NaN()).back() == 60);
+    const auto saved = Core::Time::DisplayFrameRates(170, 87);
+    CHECK(std::count(saved.begin(), saved.end(), 87) == 1);
+    Core::Time::FrameTimingSettings s;
+    s.mode           = Core::Time::FrameRateMode::Fixed;
+    s.fixedFrameRate = 240;
+    s.verticalSync   = false;
+    for (double rate : {240., 143.98, 60., 240.})
+    {
+        auto p = Core::Time::ResolveFramePolicy(s, {rate, true}, true, false, {rate, true});
+        CHECK(p.effectiveFrameRate == doctest::Approx(rate));
+        CHECK(s.fixedFrameRate == 240);
+    }
+}
+TEST_CASE("each localized label, value, hitbox and binding lives inside a distinct row")
+{
+    for (const auto [w, h] : {std::pair{800, 600}, {1024, 768}, {1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}})
+    {
+        float x = w / 640.f, y = h / 480.f;
+        for (int preset : {0, 1, 2})
+        {
+            const int ink = Core::Text::UIPixelHeight(preset, y);
+            CHECK(((640 - Width) / 2 + Width) * x <= w);
+            CHECK(((430 - Height) / 2 + Height) * y <= h);
+            for (int i = 0; i < 9; ++i)
+            {
+                auto a = row(i), b = row(i + 1);
+                CHECK(std::lround((b.y - a.y) * y) >= static_cast<int>(std::ceil(ink * 1.45)));
+                CHECK(a.y + a.h <= b.y);
+                CHECK((label(a).x + label(a).w) * x < track(a).x * x);
+                CHECK(track(a).x + track(a).w < readout(a).x);
+                auto u = binding(i), v = binding(i + 1);
+                CHECK(u.y + u.h < v.y);
+                CHECK(u.h * y >= ink);
+            }
+            for (int count : {25, 16, 24, 18})
+            {
+                const auto first = UI::Help::entry(0, count), next = UI::Help::entry(1, count);
+                CHECK(std::lround((next.y - first.y) * y) >= std::ceil(ink * 1.45));
+                CHECK(first.y + first.h < next.y);
+                CHECK(first.x + first.w < UI::Help::entry((count + 1) / 2, count).x);
+                CHECK(UI::Help::Top + UI::Help::referenceHeight(count) < 430);
+            }
+            CHECK(binding(VisibleBindings - 1).y + binding(VisibleBindings - 1).h < Footer.y);
+            CHECK(controlButton(Control::LongTest).y + controlButton(Control::LongTest).h < Footer.y);
+        }
+    }
+}
+TEST_CASE("navigate past the scroll edge, capture and swap, cancel then restore defaults")
+{
+    BindingList list;
+    auto        map = Core::Input::DefaultGamepadBindings();
+    for (int row = 0; row < BindingCount; ++row)
+    {
+        list.reveal(row);
+        CHECK(row >= list.first);
+        CHECK(row < list.first + VisibleBindings);
+    }
+    CHECK(list.first == BindingCount - VisibleBindings);
+    list.arm(15);
+    CHECK(list.capture == 15);
+    const auto previous = map[15], target = map[2];
+    REQUIRE(Core::Input::RebindGamepadAction(map, static_cast<Core::Input::RemappableGamepadAction>(list.cancel()),
+                                             target));
+    CHECK(map[15] == target);
+    CHECK(map[2] == previous);
+    list.arm(0);
+    auto after = map;
+    CHECK(list.cancel() == 0);
+    CHECK(list.capture == -1);
+    CHECK(map == after);
+    list.scroll(-500);
+    CHECK(list.first == 0);
+    list.scroll(500);
+    CHECK(list.first == BindingCount - VisibleBindings);
+    map = Core::Input::DefaultGamepadBindings();
+    CHECK(map[15] == previous);
+    CHECK(map[2] == target);
+}
+TEST_CASE("a drag previews every change and commits once on release, blur, or close")
+{
+    SettingsCommit edit;
+    int            saves = 0;
+    auto           save  = [&] { ++saves; };
+    for (int event = 0; event < 100; ++event)
+    {
+        edit.changed();
+        edit.finish(true, save);
+    }
+    CHECK(saves == 0);
+    edit.finish(false, save);
+    CHECK(saves == 1);
+    edit.finish(false, save);
+    CHECK(saves == 1);
+    edit.changed();
+    edit.finish(false, save);
+    edit.finish(false, save);
+    CHECK(saves == 2);
+}

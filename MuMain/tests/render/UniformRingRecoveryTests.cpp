@@ -34,7 +34,7 @@ TEST_CASE("A uniform range contains the requested bytes even after a transient m
         {
             Bytes range{1, 2, 3, 4};
             int unmaps = 0, orphans = 0, uploads = 0;
-            RHI::Detail::WriteMutableUniformRange(
+            RHI::Detail::WriteMutableBufferRange(
                 next.data(), next.size(), [&] { return mapSucceeds ? range.data() : nullptr; },
                 [&] {
                     ++unmaps;
@@ -54,4 +54,41 @@ TEST_CASE("A uniform range contains the requested bytes even after a transient m
             CHECK(uploads == int(!(mapSucceeds && unmapSucceeds)));
         }
     }
+}
+
+#include "Render/Core/FramePresentation.h"
+TEST_CASE("skipped or interstitial frames cannot consume a screenshot before the last UI batch")
+{
+    bool pending = true;
+    int  saved = 0, passes = 0;
+    auto render = [&](bool complete) {
+        int step    = 0;
+        int overlay = 0;
+        Render::Presentation::Submit(
+            complete,
+            [&] {
+                CHECK(step++ == 0);
+                overlay = 37;
+            },
+            [&] {
+                CHECK(step++ == 1);
+                if (pending)
+                {
+                    saved   = overlay;
+                    pending = false;
+                }
+            },
+            [&] {
+                CHECK(step == (complete ? 2 : 1));
+                overlay = -1;
+                ++passes;
+            });
+    };
+    render(false);
+    CHECK(pending);
+    CHECK(saved == 0);
+    render(true);
+    CHECK_FALSE(pending);
+    CHECK(saved == 37);
+    CHECK(passes == 2);
 }

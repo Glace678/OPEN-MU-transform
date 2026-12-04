@@ -37,4 +37,355 @@
   <data name="SkillCooldownSeconds" xml:space="preserve">
     <value>Temps de recharge : %.1f s</value>
   </data>
+  <data name="OptionsDisplay" xml:space="preserve">
+    <value>Affichage</value>
+  </data>
+  <data name="OptionsInterface" xml:space="preserve">
+    <value>Son et interface</value>
+  </data>
+  <data name="OptionsController" xml:space="preserve">
+    <value>Manette</value>
+  </data>
+  <data name="OptionsBindings" xml:space="preserve">
+    <value>Commandes</value>
+  </data>
+  <data name="OptionsFontSize" xml:space="preserve">
+    <value>Taille du texte</value>
+  </data>
+  <data name="OptionsCompact" xml:space="preserve">
+    <value>Compacte</value>
+  </data>
+  <data name="OptionsStandard" xml:space="preserve">
+    <value>Normale</value>
+  </data>
+  <data name="OptionsLarge" xml:space="preserve">
+    <value>Grande</value>
+  </data>
+  <data name="OptionsCapture" xml:space="preserve">
+    <value>Appuyez sur une touche de la manette ou sur Échap pour annuler.</value>
+  </data>
+  <data name="OptionsSwapped" xml:space="preserve">
+    <value>Touches échangées</value>
+  </data>
+  <data name="ActualFrameRate" xml:space="preserve">
+    <value>IPS mesurées</value>
+  </data>
+  <data name="Automatic Attack" xml:space="preserve">
+    <value>Attaque automatique</value>
+  </data>
+  <data name="AverageFrameRate" xml:space="preserve">
+    <value>IPS moyennes</value>
+  </data>
+  <data name="Beep sound for whispering" xml:space="preserve">
+    <value>Signal sonore des murmures</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>Annuler</value>
+  </data>
+  <data name="Close388" xml:space="preserve">
+    <value>Fermer</value>
+  </data>
+  <data name="CombatHaptics" xml:space="preserve">
+    <value>Vibrations en combat</value>
+  </data>
+  <data name="Confirm" xml:space="preserve">
+    <value>Confirmer</value>
+  </data>
+  <data name="CurrentMapping" xml:space="preserve">
+    <value>Affectations actuelles</value>
+  </data>
+  <data name="DisplayNativeMaximum" xml:space="preserve">
+    <value>Maximum de l’écran</value>
+  </data>
+  <data name="DisplayRefreshRate" xml:space="preserve">
+    <value>Fréquence de l’écran</value>
+  </data>
+  <data name="DisplaySettingsConfirmation" xml:space="preserve">
+    <value>Conserver ces réglages ? Rétablissement dans %d s.</value>
+  </data>
+  <data name="+Effect limitation" xml:space="preserve">
+    <value>Limite des effets</value>
+  </data>
+  <data name="EffectiveFrameRate" xml:space="preserve">
+    <value>Plafond effectif</value>
+  </data>
+  <data name="FollowDisplay" xml:space="preserve">
+    <value>Suivre l’écran</value>
+  </data>
+  <data name="FrameLimitBackground" xml:space="preserve">
+    <value>Limite en arrière-plan</value>
+  </data>
+  <data name="FrameLimitDisplayFallback" xml:space="preserve">
+    <value>Fréquence inconnue : 60 Hz</value>
+  </data>
+  <data name="FrameLimitFrameLimiter" xml:space="preserve">
+    <value>Limiteur d’IPS</value>
+  </data>
+  <data name="FrameLimitPerformanceOrExternal" xml:space="preserve">
+    <value>Performances ou limite externe</value>
+  </data>
+  <data name="FrameLimitUnevenVSync" xml:space="preserve">
+    <value>Cadence VSync irrégulière</value>
+  </data>
+  <data name="FrameLimitVerticalSync" xml:space="preserve">
+    <value>Synchronisation verticale</value>
+  </data>
+  <data name="FrameRate" xml:space="preserve">
+    <value>Fréquence d’images</value>
+  </data>
+  <data name="GamepadActionCancel" xml:space="preserve">
+    <value>Annuler / retour</value>
+  </data>
+  <data name="GamepadActionConfirm" xml:space="preserve">
+    <value>Confirmer / interagir</value>
+  </data>
+  <data name="GamepadActionContext" xml:space="preserve">
+    <value>Action contextuelle</value>
+  </data>
+  <data name="GamepadActionHelper" xml:space="preserve">
+    <value>Assistant MU</value>
+  </data>
+  <data name="GamepadActionLockTarget" xml:space="preserve">
+    <value>Verrouiller la cible</value>
+  </data>
+  <data name="GamepadActionMap" xml:space="preserve">
+    <value>Carte</value>
+  </data>
+  <data name="GamepadActionMenu" xml:space="preserve">
+    <value>Menu système</value>
+  </data>
+  <data name="GamepadActionNextSkill" xml:space="preserve">
+    <value>Compétence suivante</value>
+  </data>
+  <data name="GamepadActionNextTarget" xml:space="preserve">
+    <value>Cible suivante</value>
+  </data>
+  <data name="GamepadActionPreviousSkill" xml:space="preserve">
+    <value>Compétence précédente</value>
+  </data>
+  <data name="GamepadActionPrimaryAttack" xml:space="preserve">
+    <value>Attaque normale</value>
+  </data>
+  <data name="GamepadActionUseSkill" xml:space="preserve">
+    <value>Utiliser la compétence</value>
+  </data>
+  <data name="GamepadEnabled" xml:space="preserve">
+    <value>Activer la manette</value>
+  </data>
+  <data name="HapticIntensity" xml:space="preserve">
+    <value>Intensité des vibrations</value>
+  </data>
+  <data name="Haptics" xml:space="preserve">
+    <value>Vibrations</value>
+  </data>
+  <data name="InvertPointerY" xml:space="preserve">
+    <value>Inverser l’axe Y</value>
+  </data>
+  <data name="KeepDisplaySettings" xml:space="preserve">
+    <value>Conserver (A / Entrée)</value>
+  </data>
+  <data name="Language" xml:space="preserve">
+    <value>Langue</value>
+  </data>
+  <data name="LimitReason" xml:space="preserve">
+    <value>Cause de la limitation</value>
+  </data>
+  <data name="LongRumbleTest" xml:space="preserve">
+    <value>Tester la vibration longue</value>
+  </data>
+  <data name="Music volume" xml:space="preserve">
+    <value>Volume de la musique</value>
+  </data>
+  <data name="No" xml:space="preserve">
+    <value>Non</value>
+  </data>
+  <data name="OnePercentLow" xml:space="preserve">
+    <value>1 % les plus lents</value>
+  </data>
+  <data name="Option385" xml:space="preserve">
+    <value>Options</value>
+  </data>
+  <data name="PhysicalControl" xml:space="preserve">
+    <value>Bouton de la manette</value>
+  </data>
+  <data name="PointerSpeed" xml:space="preserve">
+    <value>Vitesse du pointeur</value>
+  </data>
+  <data name="Render full effects" xml:space="preserve">
+    <value>Afficher tous les effets</value>
+  </data>
+  <data name="RequestedFrameRate" xml:space="preserve">
+    <value>Plafond demandé</value>
+  </data>
+  <data name="Resolution" xml:space="preserve">
+    <value>Résolution</value>
+  </data>
+  <data name="RestartLanguageMessage" xml:space="preserve">
+    <value>La langue des PNJ, quêtes, objets et compétences change au redémarrage. Redémarrer maintenant ?</value>
+  </data>
+  <data name="RestartRequiredTitle" xml:space="preserve">
+    <value>Langue modifiée</value>
+  </data>
+  <data name="RestoreDefaultMapping" xml:space="preserve">
+    <value>Rétablir les affectations</value>
+  </data>
+  <data name="RevertDisplaySettings" xml:space="preserve">
+    <value>Rétablir (B / Échap)</value>
+  </data>
+  <data name="RumbleUnsupported" xml:space="preserve">
+    <value>Cette manette ne gère pas les vibrations</value>
+  </data>
+  <data name="ShortRumbleTest" xml:space="preserve">
+    <value>Tester la vibration courte</value>
+  </data>
+  <data name="Slide Help" xml:space="preserve">
+    <value>Aide défilante</value>
+  </data>
+  <data name="Sound volume" xml:space="preserve">
+    <value>Volume des effets</value>
+  </data>
+  <data name="StickDeadZone" xml:space="preserve">
+    <value>Zone morte du stick</value>
+  </data>
+  <data name="TransactionHaptics" xml:space="preserve">
+    <value>Vibrations des transactions</value>
+  </data>
+  <data name="TriggerDeadZone" xml:space="preserve">
+    <value>Zone morte des gâchettes</value>
+  </data>
+  <data name="UIHaptics" xml:space="preserve">
+    <value>Vibrations des menus</value>
+  </data>
+  <data name="VerticalSync" xml:space="preserve">
+    <value>Synchronisation verticale</value>
+  </data>
+  <data name="Windowed mode" xml:space="preserve">
+    <value>Mode fenêtré</value>
+  </data>
+  <data name="Yes" xml:space="preserve">
+    <value>Oui</value>
+  </data>
+  <data name="Key Function" xml:space="preserve">
+    <value>Raccourcis clavier</value>
+  </data>
+  <data name="Chatting Instructions" xml:space="preserve">
+    <value>Commandes de discussion</value>
+  </data>
+  <data name="TutorialTitle" xml:space="preserve">
+    <value>Guide de démarrage</value>
+  </data>
+  <data name="F8 - Toggle Monster HP Bar" xml:space="preserve">
+    <value>F8 : Afficher la vie des monstres</value>
+  </data>
+  <data name="F9 - Toggle 3D Camera" xml:space="preserve">
+    <value>F9 : Activer la caméra 3D</value>
+  </data>
+  <data name="F10 - Lock / Unlock Camera Zoom" xml:space="preserve">
+    <value>F10 : Verrouiller le zoom</value>
+  </data>
+  <data name="F11 - Reset Camera View" xml:space="preserve">
+    <value>F11 : Réinitialiser la caméra</value>
+  </data>
+  <data name="Home - Toggle MU Helper" xml:space="preserve">
+    <value>Home : Activer l’assistant MU</value>
+  </data>
+  <data name="JToggleChatCommands" xml:space="preserve">
+    <value>J : Afficher les commandes</value>
+  </data>
+  <data name="GamepadActionQuickItem1" xml:space="preserve">
+    <value>Objet rapide 1</value>
+  </data>
+  <data name="GamepadActionQuickItem2" xml:space="preserve">
+    <value>Objet rapide 2</value>
+  </data>
+  <data name="GamepadActionQuickItem3" xml:space="preserve">
+    <value>Objet rapide 3</value>
+  </data>
+  <data name="GamepadActionQuickItem4" xml:space="preserve">
+    <value>Objet rapide 4</value>
+  </data>
+  <data name="F1 : Help On/Off" xml:space="preserve">
+    <value>F1 : Afficher l’aide</value>
+  </data>
+  <data name="F2 : Chat window on/off" xml:space="preserve">
+    <value>F2 : Masquer la discussion</value>
+  </data>
+  <data name="F3 : Whisper Mode window on/off" xml:space="preserve">
+    <value>F3 : Activer les murmures</value>
+  </data>
+  <data name="F4 : Adjust Chat Window size" xml:space="preserve">
+    <value>F4 : Taille de la discussion</value>
+  </data>
+  <data name="Enter: Chatting Mode" xml:space="preserve">
+    <value>Enter : Discuter</value>
+  </data>
+  <data name="C : Character Info" xml:space="preserve">
+    <value>C : Personnage</value>
+  </data>
+  <data name="I,V : Inventory" xml:space="preserve">
+    <value>I / V : Inventaire</value>
+  </data>
+  <data name="P : Party Window" xml:space="preserve">
+    <value>P : Groupe</value>
+  </data>
+  <data name="G : Guild Window" xml:space="preserve">
+    <value>G : Guilde</value>
+  </data>
+  <data name="Q : Use Healing Potion" xml:space="preserve">
+    <value>Q : Potion de vie</value>
+  </data>
+  <data name="W : Use Mana Potion" xml:space="preserve">
+    <value>W : Potion de mana</value>
+  </data>
+  <data name="E : Use Antidote" xml:space="preserve">
+    <value>E : Antidote</value>
+  </data>
+  <data name="Shift: Character lockup key" xml:space="preserve">
+    <value>Shift : Verrouiller le personnage</value>
+  </data>
+  <data name="Ctrl+Num: Set hot keys for skills" xml:space="preserve">
+    <value>Ctrl+Num : Attribuer un raccourci</value>
+  </data>
+  <data name="Num: Use skill hot keys" xml:space="preserve">
+    <value>Num : Utiliser une compétence</value>
+  </data>
+  <data name="Alt: Show dropped items" xml:space="preserve">
+    <value>Alt : Afficher les objets au sol</value>
+  </data>
+  <data name="Alt+items: Select items in primary order" xml:space="preserve">
+    <value>Alt+objet : Sélection prioritaire</value>
+  </data>
+  <data name="Ctrl+Click: PvP mode, attack other players" xml:space="preserve">
+    <value>Ctrl+clic : Attaquer un joueur</value>
+  </data>
+  <data name="Print Screen: Save screenshots" xml:space="preserve">
+    <value>Print Screen : Enregistrer une capture</value>
+  </data>
+  <data name="TutorialDesktopControls" xml:space="preserve">
+    <value>Souris : clic gauche pour se déplacer ou interagir ; clic droit pour utiliser une compétence ou un objet.</value>
+  </data>
+  <data name="TutorialKeyboardControls" xml:space="preserve">
+    <value>Clavier : Q/W/E utilisent les potions, 1 à 0 sélectionnent une compétence et Ctrl + chiffre l’attribue.</value>
+  </data>
+  <data name="TutorialTouchControls" xml:space="preserve">
+    <value>Écran tactile : touchez ou faites glisser en maintenant le doigt. Touchez deux fois le côté action pour un clic droit.</value>
+  </data>
+  <data name="TutorialTouchGestures" xml:space="preserve">
+    <value>À deux doigts, balayez pour changer de compétence ou pincez pour zoomer. À trois doigts, balayez pour ouvrir la carte ou les options.</value>
+  </data>
+  <data name="TutorialGamepadControls" xml:space="preserve">
+    <value>Manette : déplacez-vous avec le stick gauche. A confirme, B annule, LB/RB changent de compétence et la croix utilise les objets rapides.</value>
+  </data>
+  <data name="TutorialGamepadSettings" xml:space="preserve">
+    <value>Dans les options, modifiez les affectations, les zones mortes, la vitesse du pointeur et les vibrations.</value>
+  </data>
+  <data name="TutorialPaging" xml:space="preserve">
+    <value>F1 ou A : continuer. Page précédente/suivante ou LB/RB : changer de page. Échap ou B : fermer.</value>
+  </data>
+  <data name="TutorialWelcome" xml:space="preserve">
+    <value>Bienvenue dans le monde de MU ! Ce guide présente les bases. Échap permet de passer le guide ; vous pouvez le rouvrir depuis le menu.</value>
+  </data>
+  <data name="TutorialFinish" xml:space="preserve">
+    <value>À vous de jouer ! Parlez aux PNJ pour obtenir des quêtes et quittez la ville pour affronter les monstres. Bonne aventure !</value>
+  </data>
 </root>

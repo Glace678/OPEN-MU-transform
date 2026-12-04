@@ -192,7 +192,8 @@ void GamepadService::OnPhysicalPointerInput(float pointerX, float pointerY)
 {
     // Physical pointer activity owns the cursor until every controller
     // control returns neutral, preventing a held A/RT from reclaiming it.
-    CancelControlCapture();
+    // The release of the mouse click that armed a mapping row is not cancellation.
+    // Explicit Esc/right-click, loss of focus, disconnect and the Guide button are.
     m_frame.pointer.x = pointerX;
     m_frame.pointer.y = pointerY;
     m_mapper.Reset(pointerX, pointerY);
@@ -241,6 +242,7 @@ void GamepadService::SetGamepadSettings(const GamepadSettings& settings)
     if (!m_gamepadEnabled)
         m_haptics.Stop();
 #if MU_PLATFORM_DESKTOP
+    if (ownershipChanged)
         Core::Haptics::Combat::LocalFeedback().Reset();
 #endif
 #endif
@@ -309,7 +311,8 @@ void GamepadService::UpdateControlCapture(const GamepadSnapshot& snapshot)
 
     // Armed: the cancel control (typically B/East) aborts, any other
     // control newly pressed completes the capture.
-    if (active[cancelIndex] && !m_controlCaptureActive[cancelIndex])
+    if (snapshot.buttons[static_cast<size_t>(GamepadButton::Guide)] ||
+        (cancelIndex < active.size() && active[cancelIndex] && !m_controlCaptureActive[cancelIndex]))
     {
         CancelControlCapture();
         return;

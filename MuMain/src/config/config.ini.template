@@ -17,6 +17,7 @@ AccountPortalUrl=http://127.0.0.1:5080
 [UI]
 Locale=zh-CN
 Font=
+FontSize=1
 [Render]
 FrameRateMode=DisplayMaximum
 FrameRateLimit=60

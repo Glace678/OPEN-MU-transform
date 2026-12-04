@@ -16,8 +16,8 @@ inline BalloonLayout LayoutBalloon(int screenWidth, int screenHeight, float scal
                                    int bottomY, int textWidth, int textHeight, int nearestNeighborDistance)
 {
     constexpr int   LineCount       = 3;
-    constexpr float MinimumArtWidth = 44.f;
-    constexpr float Padding         = 6.f;
+    constexpr float MinimumArtWidth = 32.f;
+    constexpr float Padding         = 3.f;
     constexpr float LineGap         = 2.f;
     constexpr float NeighborGap     = 4.f;
     const int       textTop         = static_cast<int>(std::ceil(Padding * scaleY));

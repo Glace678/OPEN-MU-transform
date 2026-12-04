@@ -113,7 +113,7 @@ void CCharInfoBalloon::Render()
 
 void CCharInfoBalloon::MeasureLines(int& maxWidth, int& maxHeight)
 {
-    g_pRenderText->SetFont(g_hFixFont);
+    g_pRenderText->SetFont(g_hFont);
     SIZE textSize{};
     maxWidth = maxHeight = 0;
     for (const auto* text : {m_szName, m_szGuild, m_szClass})
@@ -167,7 +167,7 @@ void CCharInfoBalloon::UpdateLayout()
 
 void CCharInfoBalloon::RenderLines()
 {
-    g_pRenderText->SetFont(g_hFixFont);
+    g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetBgColor(0);
 
     const int spriteX = CSprite::GetXPos();
@@ -178,7 +178,7 @@ void CCharInfoBalloon::RenderLines()
 
     const wchar_t* lines[]           = {m_szName, m_szGuild, m_szClass};
     const DWORD    colors[]          = {m_dwNameColor, CLRDW_WHITE, CLRDW_BR_ORANGE};
-    constexpr int  horizontalPadding = 6;
+    constexpr int  horizontalPadding = 3;
     for (size_t line = 0; line < std::size(lines); ++line)
     {
         g_pRenderText->SetTextColor(colors[line]);

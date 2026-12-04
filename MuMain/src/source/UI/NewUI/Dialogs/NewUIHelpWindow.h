@@ -8,6 +8,8 @@
 #pragma once
 
 #include "UI/NewUI/NewUIManager.h"
+#include <string>
+#include <vector>
 
 namespace SEASON3B
 {
@@ -44,6 +46,11 @@ private:
     bool HandleGamepadInput();
     void Close();
     void RenderTutorialPage();
+    void                      RenderReferencePage();
+    const wchar_t*            m_cachedBody  = nullptr;
+    HFONT                     m_cachedFont  = nullptr;
+    int                       m_cachedWidth = 0;
+    std::vector<std::wstring> m_tutorialLines;
 
     CNewUIManager* m_pNewUIMng;
     POINT          m_Pos;

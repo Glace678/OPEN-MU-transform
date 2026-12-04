@@ -34,9 +34,12 @@ EffectiveFramePolicy ResolveFramePolicy(const FrameTimingSettings& settings, Dis
                                                                        : displayRefreshRate.hertz;
     }
 
+    policy.maximumRefreshRate =
+        maximumDisplayRefreshRate.detected ? SanitizedRefreshRate(maximumDisplayRefreshRate) : displayRefreshRate.hertz;
     if (!isForeground)
     {
-        policy.effectiveFrameRate = std::max(settings.backgroundFrameRate, MinimumFrameRate);
+        policy.effectiveFrameRate =
+            std::clamp(settings.backgroundFrameRate, MinimumFrameRate, policy.maximumRefreshRate);
         policy.reason             = FrameLimitReason::Background;
         return policy;
     }
@@ -49,7 +52,7 @@ EffectiveFramePolicy ResolveFramePolicy(const FrameTimingSettings& settings, Dis
         return policy;
     }
 
-    policy.effectiveFrameRate = policy.requestedFrameRate;
+    policy.effectiveFrameRate = std::min(policy.requestedFrameRate, policy.maximumRefreshRate);
     policy.reason =
         displayRefreshRate.detected ? FrameLimitReason::FrameLimiter : FrameLimitReason::DisplayRefreshFallback;
     return policy;

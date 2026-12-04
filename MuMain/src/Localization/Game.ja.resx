@@ -13378,4 +13378,34 @@
   <data name="SkillCooldownSeconds" xml:space="preserve">
     <value>再使用時間：%.1f秒</value>
   </data>
+  <data name="OptionsDisplay" xml:space="preserve">
+    <value>画面</value>
+  </data>
+  <data name="OptionsInterface" xml:space="preserve">
+    <value>サウンド・UI</value>
+  </data>
+  <data name="OptionsController" xml:space="preserve">
+    <value>コントローラー</value>
+  </data>
+  <data name="OptionsBindings" xml:space="preserve">
+    <value>ボタン割り当て</value>
+  </data>
+  <data name="OptionsFontSize" xml:space="preserve">
+    <value>文字サイズ</value>
+  </data>
+  <data name="OptionsCompact" xml:space="preserve">
+    <value>小さめ</value>
+  </data>
+  <data name="OptionsStandard" xml:space="preserve">
+    <value>標準</value>
+  </data>
+  <data name="OptionsLarge" xml:space="preserve">
+    <value>大きめ</value>
+  </data>
+  <data name="OptionsCapture" xml:space="preserve">
+    <value>割り当てるボタンを押してください。Esc で取り消します。</value>
+  </data>
+  <data name="OptionsSwapped" xml:space="preserve">
+    <value>割り当てを交換しました</value>
+  </data>
 </root>

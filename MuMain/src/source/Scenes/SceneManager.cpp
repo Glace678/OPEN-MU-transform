@@ -260,56 +260,27 @@ static void GenerateScreenshotFilename(wchar_t* outFileName, size_t fileNameCap,
 /**
  * @brief Captures the current frame buffer and saves it as a JPEG screenshot.
  */
-static void CaptureScreenshot()
+static bool CaptureScreenshot(int width, int height)
 {
-    if (WindowWidth <= 0 || WindowHeight <= 0)
-    {
-        return;
-    }
-
-    std::vector<unsigned char> Buffer(static_cast<size_t>(WindowWidth) * static_cast<size_t>(WindowHeight) * 3);
-    // DXP-12: RHI::ReadColorFramebuffer's contract is top-down (unlike raw glReadPixels'
-    // bottom-up) -- WriteJpeg's bottomUp=false tells turbojpeg to skip its own flip.
-    RHI::ReadColorFramebuffer(0, 0, static_cast<int>(WindowWidth), static_cast<int>(WindowHeight), Buffer.data());
-    WriteJpeg(GrabFileName, WindowWidth, WindowHeight, Buffer.data(), 100, false);
-
-    GrabScreen++;
-    GrabScreen %= 10000;
+    if (width <= 0 || height <= 0)
+        return false;
+    std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 3);
+    if (!RHI::ReadWindowBackbuffer(width, height, pixels.data()) ||
+        !WriteJpeg(GrabFileName, width, height, pixels.data(), 100, false))
+        return false;
+    GrabScreen = (GrabScreen + 1) % 10000;
+    return true;
 }
 
-/**
- * @brief Handles screenshot capture toggle and execution.
- */
-static void HandleScreenshotCapture()
+void CapturePendingScreenshot(int width, int height)
 {
-    if (PressKey(VK_SNAPSHOT))
-    {
-        GrabEnable = !GrabEnable;
-    }
-
     if (!GrabEnable)
-    {
         return;
-    }
-
-    const bool addTimeStampToCapture = !Core::Input::IsKeyDown(VK_SHIFT);
-    wchar_t    screenshotText[256]   = {};
-
-    GenerateScreenshotFilename(GrabFileName, _countof(GrabFileName), screenshotText, _countof(screenshotText));
-
-    if (addTimeStampToCapture && g_pSystemLogBox != nullptr)
-    {
-        g_pSystemLogBox->AddText(screenshotText, SEASON3B::TYPE_SYSTEM_MESSAGE);
-    }
-
-    CaptureScreenshot();
-
-    if (!addTimeStampToCapture && g_pSystemLogBox != nullptr)
-    {
-        g_pSystemLogBox->AddText(screenshotText, SEASON3B::TYPE_SYSTEM_MESSAGE);
-    }
-
     GrabEnable = false;
+    wchar_t screenshotText[256]{};
+    GenerateScreenshotFilename(GrabFileName, _countof(GrabFileName), screenshotText, _countof(screenshotText));
+    if (CaptureScreenshot(width, height) && g_pSystemLogBox)
+        g_pSystemLogBox->AddText(screenshotText, SEASON3B::TYPE_SYSTEM_MESSAGE);
 }
 
 /**
@@ -343,7 +314,8 @@ void UpdateSceneState()
 
     UpdateActiveScene();
     UI::Notices::Move();
-    HandleScreenshotCapture();
+    if (PressKey(VK_SNAPSHOT))
+        GrabEnable = true;  // latch until a successfully rendered scene presents
 }
 
 /**
@@ -1302,7 +1274,7 @@ void MainScene(HDC hDC)
             // cost, e.g. vsync block or genuine fill-rate/shader cost), not CPU-side render logic.
             {
                 FRAME_PROFILE(Present);
-                PlatformSwapBuffers();
+                PlatformSwapBuffers(true);
             }
         }
 

@@ -82,11 +82,14 @@ TEST_CASE("ResxGen exposes the fifteen UI locales and new locales fall back to E
     }
 
     I18N::SetLocale("en");
+    const std::wstring englishMasterLevel = I18N::Game::MasterLevel;
     const std::wstring englishLanguage = I18N::Game::Language;
     for (const auto* locale : {"fr", "ko", "vi"})
     {
         I18N::SetLocale(locale);
-        CHECK(std::wstring(I18N::Game::Language) == englishLanguage);
+        // The settings label is translated; absent legacy gameplay entries still fall back independently.
+        CHECK(std::wstring(I18N::Game::Language) != englishLanguage);
+        CHECK(std::wstring(I18N::Game::MasterLevel) == englishMasterLevel);
     }
     I18N::SetLocale("en");
 }

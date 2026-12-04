@@ -4,6 +4,7 @@
 
 #include "Network/Server/SoloBudgetSheet.h"
 #include "stdafx.h"
+#include <cmath>
 #include <algorithm>
 #include "I18N/All.h"
 

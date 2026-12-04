@@ -397,6 +397,7 @@ void GameConfig::Load()
     m_chatCommandTemplates  = ReadStringList(L"ChatCommands", L"Template");
 
     m_uiLocale      = ReadString(CfgSectionUI, CfgKeyUILocale, CfgDefaultUILocale);
+    SetUIFontSize(ReadInt(CfgSectionUI, CfgKeyUIFontSize, 1));
     m_fontSelection = ReadString(CfgSectionUI, CfgKeyFont, CfgDefaultFont);
 
     m_zoom = ReadInt(CfgSectionCamera, CfgKeyZoom, CfgDefaultZoom);
@@ -483,6 +484,7 @@ void GameConfig::Save()
     WriteStringList(L"ChatCommands", L"Template", m_chatCommandTemplates);
 
     WriteString(CfgSectionUI, CfgKeyUILocale, m_uiLocale);
+    WriteInt(CfgSectionUI, CfgKeyUIFontSize, m_uiFontSize);
     WriteString(CfgSectionUI, CfgKeyFont, m_fontSelection);
 
     WriteInt(CfgSectionCamera, CfgKeyZoom, m_zoom);
@@ -602,6 +604,11 @@ void GameConfig::SetLanguageSelection(const std::wstring& lang)
 void GameConfig::SetUILocale(const std::wstring& locale)
 {
     m_uiLocale = locale;
+}
+
+void GameConfig::SetUIFontSize(int size)
+{
+    m_uiFontSize = std::clamp(size, 0, 2);
 }
 
 void GameConfig::SetFontSelection(const std::wstring& font)

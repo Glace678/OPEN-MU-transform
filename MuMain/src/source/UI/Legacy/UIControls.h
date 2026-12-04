@@ -801,6 +801,7 @@ struct RENDER_TEXT_DATA
 
 // Opt-in fit mode for labels whose entire text must stay inside a fixed box.
 inline constexpr int RT3_SORT_CENTER_FIT = 9;
+inline constexpr int RT3_SORT_LEFT_FIT   = 10;
 
 class IUIRenderText
 {

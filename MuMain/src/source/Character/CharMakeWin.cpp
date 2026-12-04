@@ -3,6 +3,8 @@
 //*****************************************************************************
 
 #include "stdafx.h"
+#include "Core/Text/TextLineWrap.h"
+#include "Core/Platform/GameTextDC.h"
 #include "CharMakeWin.h"
 #include "Core/Input/Input.h"
 #include "UI/Legacy/UIMng.h"
@@ -163,6 +165,7 @@ void CCharMakeWin::Create()
     {
         m_abtnJob[classIndex].Create(108, 26, BITMAP_LOG_IN + 1, 4, 2, 1, 0, 3, 3, 3, 0);
         const int textId = kClassButtonTextIds[classIndex];
+        m_abtnJob[classIndex].SetSizeArt(94, 22);
         m_abtnJob[classIndex].SetText(I18N::Game::Lookup(textId), jobButtonColors.data());
         CWin::RegisterButton(&m_abtnJob[classIndex]);
     }
@@ -170,6 +173,7 @@ void CCharMakeWin::Create()
     for (int i = 0; i < 2; ++i)
     {
         m_aBtn[i].Create(54, 30, BITMAP_BUTTON + i, 3, 2, 1);
+        m_aBtn[i].SetSizeArt(47, 25);
         CWin::RegisterButton(&m_aBtn[i]);
     }
 
@@ -309,8 +313,16 @@ void CCharMakeWin::UpdateDisplay()
     m_asprBack[CMW_SPR_STAT].SetSize(0, isDarkLord ? kDarkLordStatHeight : kDefaultStatHeight, Y);
 
     const int descriptionTextId = ResolveDescriptionTextId(m_nSelJob);
-    m_nDescLine = ::SeparateTextIntoLines(I18N::Game::Lookup(descriptionTextId), m_aszJobDesc[0], CMW_DESC_LINE_MAX,
-                                          CMW_DESC_ROW_MAX);
+    g_pRenderText->SetFont(g_hFont);
+    const int innerWidth = m_asprBack[CMW_SPR_DESC].GetWidth() -
+                           static_cast<int>(2 * kDescriptionTextOffsetX * CSprite::ResolutionScaleX());
+    m_nDescLine =
+        WrapTextToBuffer(I18N::Game::Lookup(descriptionTextId), m_aszJobDesc[0], CMW_DESC_LINE_MAX, CMW_DESC_ROW_MAX,
+                         innerWidth, [](const wchar_t* text, size_t length) {
+                             SIZE extent{};
+                             MuGameTextExtent(g_pRenderText->GetFontDC(), text, static_cast<int>(length), &extent);
+                             return static_cast<int>(extent.cx);
+                         });
 
     SelectCreateCharacter();
 }
@@ -396,7 +408,7 @@ void CCharMakeWin::RenderControls()
         sprite.Render();
     }
     CWin::RenderButtons();
-    g_pRenderText->SetFont(g_hFixFont);
+    g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetTextColor(CLRDW_WHITE);
     g_pRenderText->SetBgColor(0);
 
