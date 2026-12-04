@@ -7,11 +7,7 @@
 #include "I18N/All.h"
 
 #include "UI/NewUI/Dialogs/NewUIChatCommandWindow.h"
-#include "UI/NewUI/Dialogs/ChronicleActions.h"
-#include "Network/Server/ChronicleReader.h"
-#include "Core/Input/FocusNavigator.h"
-#include "Data/Translation/MultiLanguage.h"
-#include <array>
+#include "UI/NewUI/Dialogs/NewUIChronicleWindow.h"
 
 #include "Audio/DSPlaySound.h"
 #include "Core/Text/TextLineWrap.h"
@@ -32,11 +28,6 @@ namespace
 {
 // A favourite is marked with a leading character instead of an icon, so
 // that it works with every font the client is started with.
-constexpr std::array ChronicleCommands = {
-    L"start family 0", L"start party 0", L"start realm 0", L"new family 1", L"status",
-    L"genre action", L"genre discovery", L"genre mystery", L"genre survival", L"inspect", L"listen", L"record",
-    L"talk", L"scene", L"companion escort", L"companion hold", L"audience on", L"perform party", L"perform nearby", L"audience off", L"commission", L"accept", L"chapter", L"pledge", L"keep", L"break", L"ties", L"memories", L"models", L"online", L"offline", L"classic"
-};
 constexpr const wchar_t* FavouriteMarker = L"* ";
 // What tells the player that a command wants something filled in. The names
 // of the parameters don't fit next to the command at this width.
@@ -126,6 +117,7 @@ bool SEASON3B::CNewUIChatCommandWindow::Create(CNewUIManager* pNewUIMng, int x, 
     m_pValueInput->SetFont(g_hFont);
     m_pValueInput->SetState(UISTATE_HIDE);
 
+    m_chronicle = std::make_unique<::UI::Chronicle::Window>(*this);
     SetPos(x, y);
     InitButtons();
     Show(false);
@@ -135,6 +127,7 @@ bool SEASON3B::CNewUIChatCommandWindow::Create(CNewUIManager* pNewUIMng, int x, 
 
 void SEASON3B::CNewUIChatCommandWindow::Release()
 {
+    m_chronicle.reset();
     m_pValueInput.reset();
 
     if (m_pNewUIMng)
@@ -149,6 +142,7 @@ void SEASON3B::CNewUIChatCommandWindow::SetPos(int x, int y)
 {
     m_Pos.x = x;
     m_Pos.y = y;
+    if (m_chronicle) m_chronicle->SetPosition(x + WINDOW_WIDTH, y);
 
     m_BtnExit.ChangeButtonInfo(m_Pos.x + EXIT_BUTTON_X, m_Pos.y + EXIT_BUTTON_Y, EXIT_BUTTON_WIDTH, EXIT_BUTTON_HEIGHT);
     m_BtnLeft.ChangeButtonInfo(m_Pos.x + CONTENT_LEFT, m_Pos.y + BUTTON_ROW_Y, BUTTON_WIDTH, BUTTON_HEIGHT);
@@ -189,8 +183,7 @@ void SEASON3B::CNewUIChatCommandWindow::OpenningProcess()
 
 void SEASON3B::CNewUIChatCommandWindow::ClosingProcess()
 {
-    m_chronicleLines.clear();
-    m_chronicleRevision = 0;
+    if (m_chronicle) m_chronicle->Leave();
     StopEditing();
 }
 
@@ -236,6 +229,7 @@ const ChatCommand* SEASON3B::CNewUIChatCommandWindow::GetSelectedCommand() const
 void SEASON3B::CNewUIChatCommandWindow::ShowPage(ePAGE page)
 {
     StopEditing();
+    if (m_page == PAGE_CHRONICLE && m_chronicle) m_chronicle->Leave();
     m_page         = page;
     m_scrollOffset = 0;
 
@@ -256,10 +250,7 @@ void SEASON3B::CNewUIChatCommandWindow::ShowPage(ePAGE page)
             m_BtnLeft.ChangeText(&I18N::Game::ChatCommandsBack);
             m_templates = GameLogic::Commands::Templates::GetAll();
             break;
-        case PAGE_CHRONICLE_ACTIONS:
         case PAGE_CHRONICLE:
-            m_BtnLeft.ChangeText(&I18N::Game::ChatCommandsBack);
-            m_BtnRight.ChangeText(page == PAGE_CHRONICLE ? &I18N::Chronicle::Choices : &I18N::Chronicle::Read);
             break;
     }
 }
@@ -512,8 +503,6 @@ void SEASON3B::CNewUIChatCommandWindow::StopEditing()
 
 int SEASON3B::CNewUIChatCommandWindow::GetScrollableRowCount() const
 {
-    if (m_page == PAGE_CHRONICLE) return static_cast<int>(m_chronicleLines.size()) + 2;
-    if (m_page == PAGE_CHRONICLE_ACTIONS) return static_cast<int>(ChronicleCommands.size()) + 2;
     if (m_page == PAGE_TEMPLATES)
     {
         return static_cast<int>(m_templates.size());
@@ -572,6 +561,15 @@ bool SEASON3B::CNewUIChatCommandWindow::UpdateMouseEvent()
         return false;
     }
 
+    if (m_page == PAGE_CHRONICLE)
+    {
+        using R = ::UI::Chronicle::Window::Result;
+        const auto result = m_chronicle->Mouse();
+        if (result == R::Back) ShowPage(PAGE_COMMANDS);
+        if (result == R::Close) g_pNewUISystem->Hide(SEASON3B::INTERFACE_COMMAND_LIST);
+        return result == R::Outside;
+    }
+
     if (m_BtnExit.UpdateMouseEvent())
     {
         g_pNewUISystem->Hide(SEASON3B::INTERFACE_COMMAND_LIST);
@@ -582,18 +580,15 @@ bool SEASON3B::CNewUIChatCommandWindow::UpdateMouseEvent()
     if (HasLeftButton() && m_BtnLeft.UpdateMouseEvent())
     {
         StopEditing();
-        ShowPage(m_page == PAGE_COMMANDS ? PAGE_CHRONICLE_ACTIONS : PAGE_COMMANDS);
+        if (m_page == PAGE_COMMANDS) OpenChronicle(true);
+        else ShowPage(PAGE_COMMANDS);
         PlayBuffer(SOUND_CLICK01);
         return false;
     }
 
     if (HasRightButton() && m_BtnRight.UpdateMouseEvent())
     {
-        if (m_page == PAGE_CHRONICLE || m_page == PAGE_CHRONICLE_ACTIONS)
-        {
-            OpenChronicle(m_page == PAGE_CHRONICLE);
-        }
-        else if (m_page == PAGE_COMMANDS)
+        if (m_page == PAGE_COMMANDS)
         {
             ShowPage(PAGE_TEMPLATES);
             PlayBuffer(SOUND_CLICK01);
@@ -606,8 +601,7 @@ bool SEASON3B::CNewUIChatCommandWindow::UpdateMouseEvent()
         return false;
     }
 
-    const bool handled = (m_page == PAGE_CHRONICLE || m_page == PAGE_CHRONICLE_ACTIONS) ? ChronicleMouse()
-                         : (m_page == PAGE_COMMANDS)     ? UpdateCommandPageMouseEvent()
+    const bool handled = (m_page == PAGE_COMMANDS)     ? UpdateCommandPageMouseEvent()
                          : (m_page == PAGE_PARAMETERS) ? UpdateParameterPageMouseEvent()
                                                        : UpdateTemplatePageMouseEvent();
     if (handled)
@@ -741,6 +735,14 @@ bool SEASON3B::CNewUIChatCommandWindow::UpdateKeyEvent()
         return true;
     }
 
+    if (m_page == PAGE_CHRONICLE)
+    {
+        using R = ::UI::Chronicle::Window::Result;
+        const auto result = m_chronicle->Keys();
+        if (result == R::Back) ShowPage(PAGE_COMMANDS);
+        return result == R::Outside;
+    }
+
     if (IsPress(VK_ESCAPE))
     {
         // The first escape leaves the field, the next one goes back a page and
@@ -797,6 +799,7 @@ bool SEASON3B::CNewUIChatCommandWindow::Update()
 
 bool SEASON3B::CNewUIChatCommandWindow::Render()
 {
+    if (m_page == PAGE_CHRONICLE) { m_chronicle->Render(); return true; }
     EnableAlphaTest();
     glColor4f(1.f, 1.f, 1.f, 1.f);
 
@@ -820,8 +823,6 @@ bool SEASON3B::CNewUIChatCommandWindow::Render()
             RenderTemplatePage();
             break;
         case PAGE_CHRONICLE:
-        case PAGE_CHRONICLE_ACTIONS:
-            RenderChronicle();
             break;
     }
 
@@ -868,7 +869,7 @@ void SEASON3B::CNewUIChatCommandWindow::RenderBaseWindow()
 void SEASON3B::CNewUIChatCommandWindow::RenderTitle()
 {
     const wchar_t* title = I18N::Game::ChatCommandsTitle;
-    if (m_page == PAGE_CHRONICLE || m_page == PAGE_CHRONICLE_ACTIONS)
+    if (m_page == PAGE_CHRONICLE)
     {
         title = I18N::Chronicle::Title;
     }
@@ -887,78 +888,10 @@ void SEASON3B::CNewUIChatCommandWindow::RenderTitle()
     g_pRenderText->SetFont(g_hFont);
 }
 
-void SEASON3B::CNewUIChatCommandWindow::OpenChronicle(bool actions)
+void SEASON3B::CNewUIChatCommandWindow::OpenChronicle(bool world)
 {
-    ShowPage(actions ? PAGE_CHRONICLE_ACTIONS : PAGE_CHRONICLE);
-}
-
-void SEASON3B::CNewUIChatCommandWindow::RefreshChronicle()
-{
-    const auto& journal = Network::Chronicle::Journal();
-    if (journal.Revision() == m_chronicleRevision && !m_chronicleLines.empty()) return;
-    m_chronicleRevision = journal.Revision();
-    m_chronicleLines.clear();
-    if (journal.Text().empty())
-    {
-        m_chronicleLines = WrapTextToWidth(I18N::Chronicle::Hint, CONTENT_WIDTH, MeasureInReferenceUnits);
-        return;
-    }
-    const auto text = journal.Cue().empty() ? journal.Text() : journal.Text() + "\n\n" + journal.Cue();
-    std::vector<wchar_t> wide(text.size() + 1);
-    CMultiLanguage::ConvertFromUtf8Buffer(wide.data(), wide.size(), text.c_str(), static_cast<int>(text.size()));
-    std::wstring_view remaining(wide.data());
-    while (!remaining.empty())
-    {
-        const auto end = remaining.find(L'\n');
-        auto lines = WrapTextToWidth(std::wstring(remaining.substr(0, end)), CONTENT_WIDTH, MeasureInReferenceUnits);
-        m_chronicleLines.insert(m_chronicleLines.end(), lines.begin(), lines.end());
-        if (end == std::wstring_view::npos) break;
-        remaining.remove_prefix(end + 1);
-    }
-    m_scrollOffset = (std::min)(m_scrollOffset, (std::max)(0, GetScrollableRowCount() - int(VISIBLE_ROWS)));
-}
-
-bool SEASON3B::CNewUIChatCommandWindow::ChronicleMouse()
-{
-    constexpr int Rows = VISIBLE_ROWS - 2;
-    if (!IsRelease(VK_LBUTTON) || !CheckMouseIn(m_Pos.x + CONTENT_LEFT, m_Pos.y + CONTENT_TOP, CONTENT_WIDTH, VISIBLE_ROWS * ROW_HEIGHT)) return false;
-    const int row = (MouseY - m_Pos.y - CONTENT_TOP) / ROW_HEIGHT;
-    if (row >= Rows)
-    {
-        const int maxOffset = (std::max)(0, GetScrollableRowCount() - int(VISIBLE_ROWS));
-        m_scrollOffset = std::clamp(m_scrollOffset + (row == Rows ? -Rows : Rows), 0, maxOffset);
-    }
-    else if (m_page == PAGE_CHRONICLE_ACTIONS && static_cast<size_t>(m_scrollOffset + row) < ChronicleCommands.size())
-    {
-        ::UI::Chronicle::Send(ChronicleCommands[m_scrollOffset + row]);
-        OpenChronicle(false);
-    }
-    return true;
-}
-
-void SEASON3B::CNewUIChatCommandWindow::RenderChronicle()
-{
-    constexpr int Rows = VISIBLE_ROWS - 2;
-    if (m_page == PAGE_CHRONICLE) RefreshChronicle();
-    for (int row = 0; row < Rows; ++row)
-    {
-        auto i = static_cast<size_t>(m_scrollOffset + row);
-        const wchar_t* line = nullptr;
-        if (m_page == PAGE_CHRONICLE && i < m_chronicleLines.size()) line = m_chronicleLines[i].c_str();
-        if (m_page == PAGE_CHRONICLE_ACTIONS && i < ChronicleCommands.size()) line = ChronicleCommands[i];
-        if (!line) break;
-        const int y = m_Pos.y + CONTENT_TOP + row * ROW_HEIGHT;
-        if (m_page == PAGE_CHRONICLE_ACTIONS)
-            Core::Input::FocusNavigator::Instance().Register(this, static_cast<std::uint32_t>(i + 1),
-                static_cast<float>(m_Pos.x + CONTENT_LEFT), static_cast<float>(y), CONTENT_WIDTH, ROW_HEIGHT);
-        RenderLine(m_Pos.x + CONTENT_LEFT, y, line, CONTENT_WIDTH);
-    }
-    UseTextColor(ActionColor);
-    for (int n = 0; n < 2; ++n)
-        Core::Input::FocusNavigator::Instance().Register(this, static_cast<std::uint32_t>(ChronicleCommands.size() + 1 + n),
-            static_cast<float>(m_Pos.x + CONTENT_LEFT), static_cast<float>(m_Pos.y + CONTENT_TOP + (Rows + n) * ROW_HEIGHT), CONTENT_WIDTH, ROW_HEIGHT);
-    RenderLine(m_Pos.x + CONTENT_LEFT, m_Pos.y + CONTENT_TOP + Rows * ROW_HEIGHT, L"▲", CONTENT_WIDTH, 0, RT3_SORT_CENTER);
-    RenderLine(m_Pos.x + CONTENT_LEFT, m_Pos.y + CONTENT_TOP + (Rows + 1) * ROW_HEIGHT, L"▼", CONTENT_WIDTH, 0, RT3_SORT_CENTER);
+    ShowPage(PAGE_CHRONICLE);
+    m_chronicle->Open(world);
 }
 
 void SEASON3B::CNewUIChatCommandWindow::RenderCommandPage()

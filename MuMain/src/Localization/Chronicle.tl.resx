@@ -7,5 +7,67 @@
   <data name="Title" xml:space="preserve"><value>Kronika</value></data>
   <data name="Choices" xml:space="preserve"><value>Mga kilos</value></data>
   <data name="Read" xml:space="preserve"><value>Basahin</value></data>
-  <data name="Hint" xml:space="preserve"><value>Pumili ng takbo ng panahon. Para makipag-usap, i-type ang /story talk at ang sasabihin mo.</value></data>
+  <data name="WorldTab" xml:space="preserve"><value>Mundo</value></data>
+  <data name="JournalTab" xml:space="preserve"><value>Talaarawan</value></data>
+  <data name="CompanionTab" xml:space="preserve"><value>Kasama</value></data>
+  <data name="ModelsTab" xml:space="preserve"><value>Mga modelo</value></data>
+  <data name="BackLabel" xml:space="preserve"><value>Bumalik</value></data>
+  <data name="Scope" xml:space="preserve"><value>Saklaw ng salaysay</value></data>
+  <data name="Family" xml:space="preserve"><value>Pamilya</value></data>
+  <data name="Party" xml:space="preserve"><value>Pangkat</value></data>
+  <data name="Realm" xml:space="preserve"><value>Kaharian</value></data>
+  <data name="NewWorld" xml:space="preserve"><value>Bagong salaysay</value></data>
+  <data name="OpenWorld" xml:space="preserve"><value>Buksan ang salaysay</value></data>
+  <data name="Theme" xml:space="preserve"><value>Baguhin ang mundo</value></data>
+  <data name="ThemeHint" xml:space="preserve"><value>Ilarawan ang mundo…</value></data>
+  <data name="Reshape" xml:space="preserve"><value>Hubugin ang mundo</value></data>
+  <data name="Genre" xml:space="preserve"><value>Halo ng mga uri</value></data>
+  <data name="GenreHint" xml:space="preserve"><value>Pangalan ng uri…</value></data>
+  <data name="ApplyGenre" xml:space="preserve"><value>Gamitin ang uri</value></data>
+  <data name="ActionPreset" xml:space="preserve"><value>Aksiyon</value></data>
+  <data name="DiscoveryPreset" xml:space="preserve"><value>Pagtuklas</value></data>
+  <data name="MysteryPreset" xml:space="preserve"><value>Hiwaga</value></data>
+  <data name="SurvivalPreset" xml:space="preserve"><value>Kaligtasan</value></data>
+  <data name="ActionWeight" xml:space="preserve"><value>Labanan</value></data>
+  <data name="DiscoveryWeight" xml:space="preserve"><value>Paggalugad</value></data>
+  <data name="MysteryWeight" xml:space="preserve"><value>Hiwaga</value></data>
+  <data name="SurvivalWeight" xml:space="preserve"><value>Kaligtasan</value></data>
+  <data name="Classic" xml:space="preserve"><value>Bumalik sa klasikong laro</value></data>
+  <data name="Witness" xml:space="preserve"><value>Saksi</value></data>
+  <data name="Companion" xml:space="preserve"><value>Kasama</value></data>
+  <data name="Status" xml:space="preserve"><value>Tingnan ang kabanata</value></data>
+  <data name="DialogueHint" xml:space="preserve"><value>Ano ang nais mong sabihin…</value></data>
+  <data name="Speak" xml:space="preserve"><value>Magsalita</value></data>
+  <data name="Scene" xml:space="preserve"><value>Eksena ng dalawa</value></data>
+  <data name="Memories" xml:space="preserve"><value>Mga alaala</value></data>
+  <data name="Ties" xml:space="preserve"><value>Mga ugnayan</value></data>
+  <data name="Commission" xml:space="preserve"><value>Humingi ng atas</value></data>
+  <data name="Accept" xml:space="preserve"><value>Tanggapin ang atas</value></data>
+  <data name="Chapter" xml:space="preserve"><value>Susunod na tomo</value></data>
+  <data name="Inspect" xml:space="preserve"><value>Siyasatin ang lugar</value></data>
+  <data name="Listen" xml:space="preserve"><value>Makinig sa bakas</value></data>
+  <data name="Record" xml:space="preserve"><value>Itala ang ebidensiya</value></data>
+  <data name="Pledge" xml:space="preserve"><value>Manumpa</value></data>
+  <data name="Keep" xml:space="preserve"><value>Tuparin ang sumpa</value></data>
+  <data name="Break" xml:space="preserve"><value>Sirain ang sumpa</value></data>
+  <data name="Escort" xml:space="preserve"><value>Samahan at bantayan</value></data>
+  <data name="Hold" xml:space="preserve"><value>Manatili rito</value></data>
+  <data name="AudienceOn" xml:space="preserve"><value>Pakinggan ang palabas</value></data>
+  <data name="AudienceOff" xml:space="preserve"><value>Patahimikin ang palabas</value></data>
+  <data name="PerformParty" xml:space="preserve"><value>Eksena para sa pangkat</value></data>
+  <data name="PerformNearby" xml:space="preserve"><value>Eksena sa paligid</value></data>
+  <data name="PublicStage" xml:space="preserve"><value>Pampublikong pagtatanghal</value></data>
+  <data name="Mode" xml:space="preserve"><value>Paraan ng modelo</value></data>
+  <data name="Online" xml:space="preserve"><value>Mga modelong online</value></data>
+  <data name="ConfirmOnline" xml:space="preserve"><value>Kumpirmahin</value></data>
+  <data name="Offline" xml:space="preserve"><value>Lokal na padron</value></data>
+  <data name="RefreshRoutes" xml:space="preserve"><value>Sariwain ang ruta</value></data>
+  <data name="ReloadRoutes" xml:space="preserve"><value>Ikarga uli ang ayos</value></data>
+  <data name="Metrics" xml:space="preserve"><value>Gamit at cache</value></data>
+  <data name="Waiting" xml:space="preserve"><value>Nagsusulat ang eskriba…</value></data>
+  <data name="NeedText" xml:space="preserve"><value>Maglagay muna ng teksto.</value></data>
+  <data name="SendFailed" xml:space="preserve"><value>Hindi naipadala. Suriin ang koneksiyon o paikliin ang teksto.</value></data>
+  <data name="OnlineConsent" xml:space="preserve"><value>Sa online na paraan, ipapadala ang salita at piling alaala sa serbisyong nakatalaga. Pindutin muli upang payagan.</value></data>
+  <data name="OperationsHint" xml:space="preserve"><value>Tagapangasiwa lamang ang maaaring magpalit ng ayos. Ang muling paggamit ng unahan ay hindi tiyak na cache hit.</value></data>
+  <data name="Hint" xml:space="preserve"><value>Magbukas ng salaysay sa Mundo. Lumapit sa saksi o maghanap ng ebidensiya rito.</value></data>
 </root>

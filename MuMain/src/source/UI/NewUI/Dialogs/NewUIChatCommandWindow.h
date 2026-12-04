@@ -13,6 +13,8 @@
 #include <memory>
 #include <vector>
 
+namespace UI::Chronicle { class Window; }
+
 namespace SEASON3B
 {
 // Offers the chat commands which the server told us about, so that nobody
@@ -82,7 +84,6 @@ class CNewUIChatCommandWindow : public CNewUIObj
         PAGE_PARAMETERS,
         PAGE_TEMPLATES,
         PAGE_CHRONICLE,
-        PAGE_CHRONICLE_ACTIONS,
     };
 
 public:
@@ -153,11 +154,7 @@ private:
     void RenderBaseWindow();
     void RenderTitle();
     void RenderCommandPage();
-    void RenderChronicle();
-    bool ChronicleMouse();
-    void RefreshChronicle();
-    std::vector<std::wstring> m_chronicleLines;
-    std::uint64_t m_chronicleRevision{};
+    std::unique_ptr<::UI::Chronicle::Window> m_chronicle;
     void RenderParameterPage();
     void RenderParameter(size_t parameterIndex, int y);
     void RenderTemplatePage();

@@ -7,5 +7,67 @@
   <data name="Title" xml:space="preserve"><value>Chronik</value></data>
   <data name="Choices" xml:space="preserve"><value>Aktionen</value></data>
   <data name="Read" xml:space="preserve"><value>Lesen</value></data>
-  <data name="Hint" xml:space="preserve"><value>Wähle eine Zeitlinie. Sprich mit /story talk und deinem Text.</value></data>
+  <data name="WorldTab" xml:space="preserve"><value>Welt</value></data>
+  <data name="JournalTab" xml:space="preserve"><value>Chronik</value></data>
+  <data name="CompanionTab" xml:space="preserve"><value>Gefährten</value></data>
+  <data name="ModelsTab" xml:space="preserve"><value>Modelle</value></data>
+  <data name="BackLabel" xml:space="preserve"><value>Zurück</value></data>
+  <data name="Scope" xml:space="preserve"><value>Zeitlinie wählen</value></data>
+  <data name="Family" xml:space="preserve"><value>Familie</value></data>
+  <data name="Party" xml:space="preserve"><value>Gruppe</value></data>
+  <data name="Realm" xml:space="preserve"><value>Reich</value></data>
+  <data name="NewWorld" xml:space="preserve"><value>Neue Zeitlinie</value></data>
+  <data name="OpenWorld" xml:space="preserve"><value>Zeitlinie öffnen</value></data>
+  <data name="Theme" xml:space="preserve"><value>Die Welt neu entwerfen</value></data>
+  <data name="ThemeHint" xml:space="preserve"><value>Beschreibe die Welt…</value></data>
+  <data name="Reshape" xml:space="preserve"><value>Welt umformen</value></data>
+  <data name="Genre" xml:space="preserve"><value>Genre-Mix</value></data>
+  <data name="GenreHint" xml:space="preserve"><value>Benenne dein Genre…</value></data>
+  <data name="ApplyGenre" xml:space="preserve"><value>Genre anwenden</value></data>
+  <data name="ActionPreset" xml:space="preserve"><value>Action</value></data>
+  <data name="DiscoveryPreset" xml:space="preserve"><value>Erkundung</value></data>
+  <data name="MysteryPreset" xml:space="preserve"><value>Krimi</value></data>
+  <data name="SurvivalPreset" xml:space="preserve"><value>Überleben</value></data>
+  <data name="ActionWeight" xml:space="preserve"><value>Kampf</value></data>
+  <data name="DiscoveryWeight" xml:space="preserve"><value>Erkundung</value></data>
+  <data name="MysteryWeight" xml:space="preserve"><value>Rätsel</value></data>
+  <data name="SurvivalWeight" xml:space="preserve"><value>Überleben</value></data>
+  <data name="Classic" xml:space="preserve"><value>Zum klassischen Spiel</value></data>
+  <data name="Witness" xml:space="preserve"><value>Zeuge</value></data>
+  <data name="Companion" xml:space="preserve"><value>Gefährte</value></data>
+  <data name="Status" xml:space="preserve"><value>Kapitelstand</value></data>
+  <data name="DialogueHint" xml:space="preserve"><value>Was willst du sagen…</value></data>
+  <data name="Speak" xml:space="preserve"><value>Sprechen</value></data>
+  <data name="Scene" xml:space="preserve"><value>Szene zu zweit</value></data>
+  <data name="Memories" xml:space="preserve"><value>Erinnerungen</value></data>
+  <data name="Ties" xml:space="preserve"><value>Beziehungen</value></data>
+  <data name="Commission" xml:space="preserve"><value>Auftrag erfragen</value></data>
+  <data name="Accept" xml:space="preserve"><value>Auftrag annehmen</value></data>
+  <data name="Chapter" xml:space="preserve"><value>Nächster Band</value></data>
+  <data name="Inspect" xml:space="preserve"><value>Ort erkunden</value></data>
+  <data name="Listen" xml:space="preserve"><value>Hinweis hören</value></data>
+  <data name="Record" xml:space="preserve"><value>Spur sichern</value></data>
+  <data name="Pledge" xml:space="preserve"><value>Eid schwören</value></data>
+  <data name="Keep" xml:space="preserve"><value>Eid halten</value></data>
+  <data name="Break" xml:space="preserve"><value>Eid brechen</value></data>
+  <data name="Escort" xml:space="preserve"><value>Begleiten</value></data>
+  <data name="Hold" xml:space="preserve"><value>Halt machen</value></data>
+  <data name="AudienceOn" xml:space="preserve"><value>Szenen hören</value></data>
+  <data name="AudienceOff" xml:space="preserve"><value>Szenen stumm</value></data>
+  <data name="PerformParty" xml:space="preserve"><value>Gruppenszene</value></data>
+  <data name="PerformNearby" xml:space="preserve"><value>Szene in der Nähe</value></data>
+  <data name="PublicStage" xml:space="preserve"><value>Öffentliche Szenen</value></data>
+  <data name="Mode" xml:space="preserve"><value>Modellmodus</value></data>
+  <data name="Online" xml:space="preserve"><value>Online-Modelle</value></data>
+  <data name="ConfirmOnline" xml:space="preserve"><value>Online bestätigen</value></data>
+  <data name="Offline" xml:space="preserve"><value>Lokale Vorlagen</value></data>
+  <data name="RefreshRoutes" xml:space="preserve"><value>Routen aktualisieren</value></data>
+  <data name="ReloadRoutes" xml:space="preserve"><value>Konfiguration laden</value></data>
+  <data name="Metrics" xml:space="preserve"><value>Nutzung und Cache</value></data>
+  <data name="Waiting" xml:space="preserve"><value>Der Schreiber schreibt…</value></data>
+  <data name="NeedText" xml:space="preserve"><value>Gib zuerst Text ein.</value></data>
+  <data name="SendFailed" xml:space="preserve"><value>Senden fehlgeschlagen. Prüfe die Verbindung oder kürze den Text.</value></data>
+  <data name="OnlineConsent" xml:space="preserve"><value>Online gehen deine Worte und ausgewählte Erinnerungen an den Anbieter. Nochmals drücken zum Bestätigen.</value></data>
+  <data name="OperationsHint" xml:space="preserve"><value>Nur die Spielleitung kann neu laden. Eine wiederverwendete Präfixfolge ist kein bestätigter Cache-Treffer.</value></data>
+  <data name="Hint" xml:space="preserve"><value>Öffne unter Welt eine Zeitlinie. Sprich mit einem Zeugen oder suche hier nach Spuren.</value></data>
 </root>

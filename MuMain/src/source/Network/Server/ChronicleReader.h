@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -16,15 +17,20 @@ public:
     std::vector<std::uint8_t> Request(std::string_view command);
     bool Receive(std::span<const std::uint8_t> frame);
     void Reset();
+    void ClearPanel() { panel_ = {}; ++revision_; }
     const std::string& Text() const { return text_; }
     const std::string& Cue() const { return cue_; }
+    const std::array<std::string,3>& Panel() const { return panel_; }
     std::uint64_t Revision() const { return revision_; }
+    std::uint64_t Epoch() const { return epoch_; }
+    bool Pending() const { return pending_ != 0; }
 
 private:
     std::uint32_t serial_{}, pending_{}, lastCompleted_{};
     std::uint16_t next_{};
-    std::uint64_t revision_{};
+    std::uint64_t revision_{}, epoch_{};
     std::string text_, cue_;
+    std::array<std::string,3> panel_;
 };
 
 Reader& Journal();

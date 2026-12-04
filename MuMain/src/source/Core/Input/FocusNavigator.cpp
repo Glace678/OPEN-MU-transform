@@ -76,7 +76,7 @@ void FocusRegistry::EndFrame(float preferredX, float preferredY)
 }
 
 bool FocusRegistry::Register(const void* owner, std::uint32_t id, float x, float y, float width, float height,
-                             bool enabled)
+                             bool enabled, bool horizontalAdjustment)
 {
     if (!m_collecting || owner == nullptr || !enabled || !IsFiniteRect(x, y, width, height))
     {
@@ -94,6 +94,7 @@ bool FocusRegistry::Register(const void* owner, std::uint32_t id, float x, float
     node.centerX = x + width * 0.5f;
     node.centerY = y + height * 0.5f;
     node.enabled = true;
+    node.horizontalAdjustment = horizontalAdjustment;
 
     const std::size_t duplicate = FindByIdentity(ownerKey, id);
     if (duplicate != NoIndex)
@@ -124,6 +125,14 @@ bool FocusRegistry::Move(FocusDirection direction)
     }
 
     const FocusNode& source              = m_nodes[current];
+    if (source.horizontalAdjustment && (direction == FocusDirection::Left || direction == FocusDirection::Right))
+    {
+        if (source.owner != m_adjustmentOwner || source.id != m_adjustmentId) m_adjustment = 0;
+        m_adjustmentOwner = source.owner;
+        m_adjustmentId = source.id;
+        m_adjustment = (std::clamp)(m_adjustment + (direction == FocusDirection::Left ? -1 : 1), -24, 24);
+        return false; // Focus did not move. The owning slider consumes the change.
+    }
     std::size_t      best                = NoIndex;
     float            bestScore           = std::numeric_limits<float>::infinity();
     float            bestPrimaryDistance = std::numeric_limits<float>::infinity();
@@ -227,8 +236,19 @@ std::optional<FocusNode> FocusRegistry::Current() const
     return m_nodes[current];
 }
 
+int FocusRegistry::TakeHorizontalAdjustment(const void* owner, std::uint32_t slider)
+{
+    if (reinterpret_cast<std::uintptr_t>(owner) != m_adjustmentOwner || slider != m_adjustmentId) return 0;
+    const int value = m_adjustment;
+    m_adjustment = 0;
+    return value;
+}
+
 void FocusRegistry::Clear()
 {
+    m_adjustmentOwner = 0;
+    m_adjustmentId = 0;
+    m_adjustment = 0;
     m_nodes.clear();
     m_currentOwner      = 0;
     m_currentId         = 0;

@@ -25,8 +25,9 @@ public:
     void EndFrame(float preferredX, float preferredY);
 
     bool Register(const void* owner, std::uint32_t id, float x, float y, float width, float height,
-                  bool enabled = true);
+                  bool enabled = true, bool horizontalAdjustment = false);
 
+    int TakeHorizontalAdjustment(const void* owner, std::uint32_t slider);
     bool Move(FocusDirection direction);
     bool SetCurrent(const void* owner, std::uint32_t id);
     bool SelectNearest(float x, float y);
@@ -49,6 +50,9 @@ private:
     bool                   m_hasCurrent        = false;
     bool                   m_hasPreviousCenter = false;
     bool                   m_collecting        = false;
+    std::uintptr_t m_adjustmentOwner = 0;
+    std::uint32_t m_adjustmentId = 0;
+    int m_adjustment = 0;
 };
 
 class FocusNavigator
@@ -60,10 +64,13 @@ public:
     void EndFrame() { m_registry.EndFrame(); }
     void EndFrame(float preferredX, float preferredY) { m_registry.EndFrame(preferredX, preferredY); }
 
-    bool Register(const void* owner, std::uint32_t id, float x, float y, float width, float height, bool enabled = true)
+    bool Register(const void* owner, std::uint32_t id, float x, float y, float width, float height, bool enabled = true,
+                  bool horizontalAdjustment = false)
     {
-        return m_registry.Register(owner, id, x, y, width, height, enabled);
+        return m_registry.Register(owner, id, x, y, width, height, enabled, horizontalAdjustment);
     }
+
+    int TakeHorizontalAdjustment(const void* owner, std::uint32_t slider) { return m_registry.TakeHorizontalAdjustment(owner, slider); }
 
     bool Move(FocusDirection direction) { return m_registry.Move(direction); }
     bool SetCurrent(const void* owner, std::uint32_t id) { return m_registry.SetCurrent(owner, id); }

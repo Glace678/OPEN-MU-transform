@@ -7,5 +7,67 @@
   <data name="Title" xml:space="preserve"><value>Літопис</value></data>
   <data name="Choices" xml:space="preserve"><value>Дії</value></data>
   <data name="Read" xml:space="preserve"><value>Читати</value></data>
-  <data name="Hint" xml:space="preserve"><value>Оберіть часову лінію. Щоб поговорити, введіть /story talk і свою репліку.</value></data>
+  <data name="WorldTab" xml:space="preserve"><value>Світ</value></data>
+  <data name="JournalTab" xml:space="preserve"><value>Щоденник</value></data>
+  <data name="CompanionTab" xml:space="preserve"><value>Супутники</value></data>
+  <data name="ModelsTab" xml:space="preserve"><value>Моделі</value></data>
+  <data name="BackLabel" xml:space="preserve"><value>Назад</value></data>
+  <data name="Scope" xml:space="preserve"><value>Область лінії часу</value></data>
+  <data name="Family" xml:space="preserve"><value>Родина</value></data>
+  <data name="Party" xml:space="preserve"><value>Група</value></data>
+  <data name="Realm" xml:space="preserve"><value>Сервер</value></data>
+  <data name="NewWorld" xml:space="preserve"><value>Нова лінія</value></data>
+  <data name="OpenWorld" xml:space="preserve"><value>Відкрити лінію</value></data>
+  <data name="Theme" xml:space="preserve"><value>Переосмислити світ</value></data>
+  <data name="ThemeHint" xml:space="preserve"><value>Опиши задум…</value></data>
+  <data name="Reshape" xml:space="preserve"><value>Змінити світ</value></data>
+  <data name="Genre" xml:space="preserve"><value>Поєднання жанрів</value></data>
+  <data name="GenreHint" xml:space="preserve"><value>Назви власний жанр…</value></data>
+  <data name="ApplyGenre" xml:space="preserve"><value>Застосувати жанр</value></data>
+  <data name="ActionPreset" xml:space="preserve"><value>Дія</value></data>
+  <data name="DiscoveryPreset" xml:space="preserve"><value>Відкриття</value></data>
+  <data name="MysteryPreset" xml:space="preserve"><value>Таємниця</value></data>
+  <data name="SurvivalPreset" xml:space="preserve"><value>Виживання</value></data>
+  <data name="ActionWeight" xml:space="preserve"><value>Битви</value></data>
+  <data name="DiscoveryWeight" xml:space="preserve"><value>Мандри</value></data>
+  <data name="MysteryWeight" xml:space="preserve"><value>Розслідування</value></data>
+  <data name="SurvivalWeight" xml:space="preserve"><value>Виживання</value></data>
+  <data name="Classic" xml:space="preserve"><value>Повернутися до класики</value></data>
+  <data name="Witness" xml:space="preserve"><value>Свідок</value></data>
+  <data name="Companion" xml:space="preserve"><value>Супутник</value></data>
+  <data name="Status" xml:space="preserve"><value>Стан розділу</value></data>
+  <data name="DialogueHint" xml:space="preserve"><value>Що хочеш сказати…</value></data>
+  <data name="Speak" xml:space="preserve"><value>Говорити</value></data>
+  <data name="Scene" xml:space="preserve"><value>Сцена вдвох</value></data>
+  <data name="Memories" xml:space="preserve"><value>Спогади</value></data>
+  <data name="Ties" xml:space="preserve"><value>Зв’язки</value></data>
+  <data name="Commission" xml:space="preserve"><value>Попросити доручення</value></data>
+  <data name="Accept" xml:space="preserve"><value>Прийняти доручення</value></data>
+  <data name="Chapter" xml:space="preserve"><value>Наступний том</value></data>
+  <data name="Inspect" xml:space="preserve"><value>Оглянути місце</value></data>
+  <data name="Listen" xml:space="preserve"><value>Почути слід</value></data>
+  <data name="Record" xml:space="preserve"><value>Записати доказ</value></data>
+  <data name="Pledge" xml:space="preserve"><value>Скласти присягу</value></data>
+  <data name="Keep" xml:space="preserve"><value>Дотримати присяги</value></data>
+  <data name="Break" xml:space="preserve"><value>Порушити присягу</value></data>
+  <data name="Escort" xml:space="preserve"><value>Йти слідом і охороняти</value></data>
+  <data name="Hold" xml:space="preserve"><value>Залишитись тут</value></data>
+  <data name="AudienceOn" xml:space="preserve"><value>Слухати вистави</value></data>
+  <data name="AudienceOff" xml:space="preserve"><value>Вимкнути вистави</value></data>
+  <data name="PerformParty" xml:space="preserve"><value>Сцена для групи</value></data>
+  <data name="PerformNearby" xml:space="preserve"><value>Сцена поруч</value></data>
+  <data name="PublicStage" xml:space="preserve"><value>Відкриті вистави</value></data>
+  <data name="Mode" xml:space="preserve"><value>Режим моделі</value></data>
+  <data name="Online" xml:space="preserve"><value>Моделі онлайн</value></data>
+  <data name="ConfirmOnline" xml:space="preserve"><value>Підтвердити</value></data>
+  <data name="Offline" xml:space="preserve"><value>Локальні шаблони</value></data>
+  <data name="RefreshRoutes" xml:space="preserve"><value>Оновити маршрути</value></data>
+  <data name="ReloadRoutes" xml:space="preserve"><value>Перечитати налаштування</value></data>
+  <data name="Metrics" xml:space="preserve"><value>Використання й кеш</value></data>
+  <data name="Waiting" xml:space="preserve"><value>Писар занотовує…</value></data>
+  <data name="NeedText" xml:space="preserve"><value>Спершу введи текст.</value></data>
+  <data name="SendFailed" xml:space="preserve"><value>Не надіслано. Перевір з’єднання або скороти текст.</value></data>
+  <data name="OnlineConsent" xml:space="preserve"><value>Онлайн слова й вибрані спогади передаються сервісу. Для згоди натисни ще раз.</value></data>
+  <data name="OperationsHint" xml:space="preserve"><value>Лише адміністратор може перечитати налаштування. Повтор префікса не означає влучання в кеш.</value></data>
+  <data name="Hint" xml:space="preserve"><value>Відкрий лінію на вкладці «Світ». Підійди до свідка або збери докази тут.</value></data>
 </root>

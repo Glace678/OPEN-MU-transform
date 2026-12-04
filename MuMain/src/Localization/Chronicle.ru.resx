@@ -7,5 +7,67 @@
   <data name="Title" xml:space="preserve"><value>Летопись</value></data>
   <data name="Choices" xml:space="preserve"><value>Действия</value></data>
   <data name="Read" xml:space="preserve"><value>Читать</value></data>
-  <data name="Hint" xml:space="preserve"><value>Выберите линию времени. Чтобы говорить, введите /story talk и свою реплику.</value></data>
+  <data name="WorldTab" xml:space="preserve"><value>Мир</value></data>
+  <data name="JournalTab" xml:space="preserve"><value>Дневник</value></data>
+  <data name="CompanionTab" xml:space="preserve"><value>Спутники</value></data>
+  <data name="ModelsTab" xml:space="preserve"><value>Модели</value></data>
+  <data name="BackLabel" xml:space="preserve"><value>Назад</value></data>
+  <data name="Scope" xml:space="preserve"><value>Область линии времени</value></data>
+  <data name="Family" xml:space="preserve"><value>Семья</value></data>
+  <data name="Party" xml:space="preserve"><value>Группа</value></data>
+  <data name="Realm" xml:space="preserve"><value>Сервер</value></data>
+  <data name="NewWorld" xml:space="preserve"><value>Новая линия</value></data>
+  <data name="OpenWorld" xml:space="preserve"><value>Открыть линию</value></data>
+  <data name="Theme" xml:space="preserve"><value>Переосмыслить мир</value></data>
+  <data name="ThemeHint" xml:space="preserve"><value>Опиши замысел…</value></data>
+  <data name="Reshape" xml:space="preserve"><value>Изменить мир</value></data>
+  <data name="Genre" xml:space="preserve"><value>Смешение жанров</value></data>
+  <data name="GenreHint" xml:space="preserve"><value>Назови свой жанр…</value></data>
+  <data name="ApplyGenre" xml:space="preserve"><value>Применить жанр</value></data>
+  <data name="ActionPreset" xml:space="preserve"><value>Действие</value></data>
+  <data name="DiscoveryPreset" xml:space="preserve"><value>Открытия</value></data>
+  <data name="MysteryPreset" xml:space="preserve"><value>Тайна</value></data>
+  <data name="SurvivalPreset" xml:space="preserve"><value>Выживание</value></data>
+  <data name="ActionWeight" xml:space="preserve"><value>Сражения</value></data>
+  <data name="DiscoveryWeight" xml:space="preserve"><value>Путешествия</value></data>
+  <data name="MysteryWeight" xml:space="preserve"><value>Расследование</value></data>
+  <data name="SurvivalWeight" xml:space="preserve"><value>Выживание</value></data>
+  <data name="Classic" xml:space="preserve"><value>Вернуться в классику</value></data>
+  <data name="Witness" xml:space="preserve"><value>Свидетель</value></data>
+  <data name="Companion" xml:space="preserve"><value>Спутник</value></data>
+  <data name="Status" xml:space="preserve"><value>Состояние главы</value></data>
+  <data name="DialogueHint" xml:space="preserve"><value>Что ты хочешь сказать…</value></data>
+  <data name="Speak" xml:space="preserve"><value>Говорить</value></data>
+  <data name="Scene" xml:space="preserve"><value>Сцена вдвоём</value></data>
+  <data name="Memories" xml:space="preserve"><value>Воспоминания</value></data>
+  <data name="Ties" xml:space="preserve"><value>Связи</value></data>
+  <data name="Commission" xml:space="preserve"><value>Спросить поручение</value></data>
+  <data name="Accept" xml:space="preserve"><value>Принять поручение</value></data>
+  <data name="Chapter" xml:space="preserve"><value>Следующий том</value></data>
+  <data name="Inspect" xml:space="preserve"><value>Осмотреть место</value></data>
+  <data name="Listen" xml:space="preserve"><value>Услышать улику</value></data>
+  <data name="Record" xml:space="preserve"><value>Записать улику</value></data>
+  <data name="Pledge" xml:space="preserve"><value>Принести клятву</value></data>
+  <data name="Keep" xml:space="preserve"><value>Сдержать клятву</value></data>
+  <data name="Break" xml:space="preserve"><value>Нарушить клятву</value></data>
+  <data name="Escort" xml:space="preserve"><value>Следовать и охранять</value></data>
+  <data name="Hold" xml:space="preserve"><value>Остаться на месте</value></data>
+  <data name="AudienceOn" xml:space="preserve"><value>Слышать выступления</value></data>
+  <data name="AudienceOff" xml:space="preserve"><value>Отключить сцены</value></data>
+  <data name="PerformParty" xml:space="preserve"><value>Сцена для группы</value></data>
+  <data name="PerformNearby" xml:space="preserve"><value>Сцена поблизости</value></data>
+  <data name="PublicStage" xml:space="preserve"><value>Открытые выступления</value></data>
+  <data name="Mode" xml:space="preserve"><value>Режим модели</value></data>
+  <data name="Online" xml:space="preserve"><value>Сетевые модели</value></data>
+  <data name="ConfirmOnline" xml:space="preserve"><value>Подтвердить</value></data>
+  <data name="Offline" xml:space="preserve"><value>Местные шаблоны</value></data>
+  <data name="RefreshRoutes" xml:space="preserve"><value>Обновить маршруты</value></data>
+  <data name="ReloadRoutes" xml:space="preserve"><value>Перечитать настройки</value></data>
+  <data name="Metrics" xml:space="preserve"><value>Использование и кэш</value></data>
+  <data name="Waiting" xml:space="preserve"><value>Писарь занят…</value></data>
+  <data name="NeedText" xml:space="preserve"><value>Сначала введи текст.</value></data>
+  <data name="SendFailed" xml:space="preserve"><value>Не отправлено. Проверь связь или сократи текст.</value></data>
+  <data name="OnlineConsent" xml:space="preserve"><value>В сетевом режиме слова и выбранные воспоминания передаются сервису. Нажми ещё раз для согласия.</value></data>
+  <data name="OperationsHint" xml:space="preserve"><value>Настройки перечитывает только администратор. Повтор префикса не равен попаданию в кэш.</value></data>
+  <data name="Hint" xml:space="preserve"><value>Открой линию на вкладке «Мир». Подойди к свидетелю или найди улики здесь.</value></data>
 </root>

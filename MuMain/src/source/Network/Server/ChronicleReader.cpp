@@ -40,7 +40,7 @@ std::vector<std::uint8_t> Reader::Request(std::string_view command)
 {
     const auto size = SafePrefix(command, MaxRequest);
     if (!size || size != command.size()) return {}; // Never turn truncated player intent into a different command.
-    Reset();
+    text_.clear(); cue_.clear(); next_ = 0; lastCompleted_ = 0; ++revision_;
     if (++serial_ == 0) ++serial_;
     pending_ = serial_;
     std::vector<std::uint8_t> b(Header + size, 0);
@@ -53,6 +53,26 @@ std::vector<std::uint8_t> Reader::Request(std::string_view command)
 
 bool Reader::Receive(std::span<const std::uint8_t> b)
 {
+    constexpr auto PanelFrame = 4;
+    if (b.size() >= Header && b[0] == Wide && b[3] == Code && b[4] == Version && b[5] == PanelFrame)
+    {
+        if (!pending_ || b.size() > Header+722 || ReadId(b) != pending_ || b[10] || b[11] || b[12] != 1 ||
+            b.size() != (std::size_t(b[1]) << 8 | b[2])) return false;
+        std::string_view remaining(reinterpret_cast<const char*>(b.data()+Header), b.size()-Header);
+        std::array<std::string,3> parsed;
+        for (std::size_t i = 0; i < parsed.size(); ++i)
+        {
+            const auto split = remaining.find('\n');
+            if ((split != std::string_view::npos) != (i < parsed.size()-1)) return false;
+            const auto field = remaining.substr(0,split);
+            if (field.empty() || SafePrefix(field,240) != field.size() || field.find('\r') != std::string_view::npos) return false;
+            parsed[i] = field;
+            if (split != std::string_view::npos) remaining.remove_prefix(split+1);
+        }
+        panel_ = std::move(parsed);
+        ++revision_;
+        return true;
+    }
     if (b.size() >= Header && b.size() <= Header + PageBytes && b[0] == Wide && b[3] == Code && b[4] == Version && b[5] == 3)
     {
         if (!lastCompleted_ || pending_ || ReadId(b) != lastCompleted_ || b[10] || b[11] || b[12] != 1 ||
@@ -75,7 +95,7 @@ bool Reader::Receive(std::span<const std::uint8_t> b)
 
 void Reader::Reset()
 {
-    pending_ = 0; lastCompleted_ = 0; next_ = 0; text_.clear(); cue_.clear(); ++revision_;
+    pending_ = 0; lastCompleted_ = 0; next_ = 0; text_.clear(); cue_.clear(); panel_ = {}; ++revision_; ++epoch_;
 }
 
 Reader& Journal()

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ChronicleActions.h"
+#include "I18N/All.h"
 #include "Data/Translation/MultiLanguage.h"
 #include "Dotnet/Connection.h"
 #include "Network/Server/ChronicleReader.h"
@@ -8,15 +9,24 @@
 
 namespace UI::Chronicle
 {
-void Send(std::wstring_view command)
+bool Send(std::wstring_view command)
 {
-    if (SocketClient == nullptr || command.empty() || command.size() > Network::Chronicle::MaxRequest) return;
+    if (SocketClient == nullptr || command.empty() || command.size() > Network::Chronicle::MaxRequest) return false;
     // Four bytes per scalar plus terminator: measure/validate UTF-8 before applying the request limit.
     std::vector<char> bytes(command.size() * 4 + 1);
     const std::wstring wide(command);
     CMultiLanguage::ConvertToUtf8(bytes.data(), wide.c_str(), static_cast<int>(bytes.size()));
-    const auto frame = Network::Chronicle::Journal().Request(bytes.data());
-    if (!frame.empty()) SocketClient->Send(frame.data(), static_cast<int>(frame.size()));
+    std::string payload = "@";
+    payload += I18N::GetCurrentLocale();
+    payload += ' ';
+    payload += bytes.data();
+    auto& journal = Network::Chronicle::Journal();
+    if (command == L"classic") journal.Reset();
+    else if (command.starts_with(L"start ") || command.starts_with(L"new ")) journal.ClearPanel();
+    const auto frame = journal.Request(payload);
+    if (frame.empty()) return false;
+    SocketClient->Send(frame.data(), static_cast<int>(frame.size()));
+    return true;
 }
 
 bool HandleChat(const wchar_t* text)
