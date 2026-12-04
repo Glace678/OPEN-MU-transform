@@ -19,7 +19,7 @@ internal static class ClusterChecks
         Check(p.Hash==q.Hash && Encoding.UTF8.GetBytes(p.Prefix).SequenceEqual(Encoding.UTF8.GetBytes(q.Prefix)) && p.Suffix!=q.Suffix, "Stable prefix across roles, dictionary order, time and history");
         var huge=a with {Evidence=Enumerable.Repeat(new string('界',450),16).ToArray()};
         var tiny=PromptBook.Build(w,v,huge,new string('界',1000),4096)!;
-        Check(Encoding.UTF8.GetByteCount(tiny.Prefix+tiny.Suffix)<=4096-768 && tiny.Facts<16,"Small context budgets actual serialized bytes");
+        Check(Encoding.UTF8.GetByteCount(tiny.Prefix+tiny.Suffix)<=4096-830 && tiny.Facts<16,"Small context budgets actual serialized bytes");
         Check(PromptBook.Build(w,v,a,"",1024)==null,"Impossible window falls back");
         const string good="{\"act\":\"say\",\"line\":\"The seal rings twice.\",\"facts\":[0]}";
         Check(SpeechEnvelope.Parse("<think>discard</think>\n```json\n"+good+"\n```",1,false)?.Line=="The seal rings twice.", "Thinking and fences stripped");
@@ -65,7 +65,7 @@ internal static class ClusterChecks
         await held;
         // Independently exercise a real short timeout and failover, rather than relying on its wall-clock timing above.
         var performance=await cluster.PerformAsync(w,v,a,"at the bell",default);
-        Check(performance.Text.Contains("Beren:") && performance.Text.Contains("rings twice") && traces.Count==3,"Finite scene, slow primary -> heterogeneous fallback -> one reply");
+        Check(performance.Text.Contains("Beren ·") && performance.Text.Contains("rings twice") && traces.Count==3,"Finite scene, slow primary -> heterogeneous fallback -> one reply");
         Check(traces.All(t=>!t.Body.Contains("secret-first") && !t.Body.Contains("secret-second")),"No private letters forwarded into either scene prompt");
         Check(traces.Any(t=>t.Route=="/actor" && t.Body.Contains("prompt_cache_key")) && traces.Last().Body.Contains("cache_control"),"Adapter cache controls");
         var gem=R("gem","gemini",["*"],"gemini") with {CachedHash=p.Hash,CachedContent="cachedContents/example"};
@@ -78,7 +78,7 @@ internal static class ClusterChecks
         Check(traces.Count-before==2,"Open circuit bypasses third failure");
         Check((await new ModelCluster([],client).PerformAsync(w,v,a with {Partner=null},"",default)).Text==a.Text,"No providers required");
         var noRoutes = new ModelCluster([],client);
-        Check((await noRoutes.PerformAsync(w,v,a with { Role="companion", Partner=null },"hold",default)).Act=="hold" &&
+        Check((await noRoutes.PerformAsync(w,v,a with { Role="companion", Partner=null, PublicScene=false },"hold",default)).Act=="hold" &&
             (await noRoutes.PerformAsync(w,v,a with { Role="actor", Partner=null },"hold",default)).Act=="say","Offline companion order survives provider loss; ordinary actors gain no ability");
         var all=await Task.WhenAll(Enumerable.Range(0,30).Select(_=>cluster.PerformAsync(w,v,a with {Partner=null},"",default)));
         Check(all.Length==30 && all.All(x=>x.Text.Length>0),"Bounded concurrent scenes complete");

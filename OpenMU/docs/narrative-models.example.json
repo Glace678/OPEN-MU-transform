@@ -10,8 +10,9 @@
       "reflection"
     ],
     "Window": 8192,
-    "TimeoutMs": 1600,
-    "Cache": "vllm"
+    "TimeoutMs": 4500,
+    "Cache": "vllm",
+    "PrefixProfile": "auto"
   },
   {
     "Name": "local-market",
@@ -20,12 +21,22 @@
     "Model": "replace-with-installed-model",
     "Roles": [
       "actor",
-      "companion",
-      "scene",
-      "*"
+      "scene"
     ],
     "Window": 4096,
     "TimeoutMs": 1000,
-    "Cache": "implicit"
+    "Cache": "implicit",
+    "PrefixProfile": "compact"
+  },
+  {
+    "Name": "local-companion",
+    "Api": "openai",
+    "Endpoint": "http://127.0.0.1:11434/v1/chat/completions",
+    "Model": "replace-with-a-different-companion-model",
+    "Roles": ["companion"],
+    "Window": 4096,
+    "TimeoutMs": 850,
+    "Cache": "implicit",
+    "PrefixProfile": "compact"
   }
 ]

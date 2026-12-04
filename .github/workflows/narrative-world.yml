@@ -11,6 +11,8 @@ on:
       - 'OpenMU/tests/MUnique.OpenMU.Tests/NarrativeWorldTests.cs'
       - 'MuMain/src/source/Network/Server/**'
       - 'MuMain/src/source/UI/NewUI/Dialogs/**'
+      - 'MuMain/src/source/Core/Input/**'
+      - 'MuMain/src/Localization/Chronicle.*.resx'
       - 'MuMain/tests/chronicle_contract/**'
       - '.github/workflows/narrative-world.yml'
   workflow_dispatch:
@@ -33,6 +35,12 @@ jobs:
       - run: python OpenMU/tests/NarrativeContract/check_opcode.py
       - name: Verify server semantics, provider simulations and emit production bytes
         run: dotnet run -c Release --project OpenMU/tests/NarrativeContract -- "${{ runner.temp }}/chronicle.bin"
+      - name: Verify real tokenizer floors without a provider call
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install --disable-pip-version-check tiktoken==0.14.0
+          dotnet run -c Release --no-build --project OpenMU/tests/NarrativeContract -- --export-prefix "${{ runner.temp }}/chronicle-prefix"
+          python OpenMU/tests/NarrativeContract/check_tokens.py "${{ runner.temp }}/chronicle-prefix"
       - name: Real remote-player packet entry point
         run: dotnet test OpenMU/tests/MUnique.OpenMU.Tests/MUnique.OpenMU.Tests.csproj -c Release --filter FullyQualifiedName~NarrativeWorldTests
       - run: cmake -S MuMain/tests/chronicle_contract -B wire "-DNARRATIVE_FIXTURE=${{ runner.temp }}/chronicle.bin"
@@ -40,6 +48,24 @@ jobs:
       - run: ctest --test-dir wire -C Release --output-on-failure
       - name: Decode the native client request on the server
         run: dotnet run -c Release --no-build --project OpenMU/tests/NarrativeContract -- --native-request wire/native-request.bin
+  msvc-client:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '10.0.x'}
+      - name: Prepare the common assets scaffold
+        run: cmake "-DASSETS_DIR=${{ github.workspace }}/MuMain/src/bin" "-DTEMPLATE_DIR=${{ github.workspace }}/MuMain/src/config" -P MuMain/cmake/PrepareAssets.cmake
+      - name: Configure the full native x64 client, without the editor
+        run: cmake -S MuMain -B msvc-build -A x64 -DENABLE_EDITOR=OFF -DBUILD_TESTING=ON
+      - name: Generate the stock wire sizes and build the real client
+        run: |
+          cmake --build msvc-build --config Release --target GenWireSizes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build msvc-build --config Release --parallel 5
+      - name: Run the full native suite and editor isolation guard
+        run: ctest --test-dir msvc-build -C Release --output-on-failure
   mingw:
     runs-on: ubuntu-latest
     steps:
@@ -49,6 +75,7 @@ jobs:
         run: |
           for cpu in i686 x86_64; do
             ${cpu}-w64-mingw32-g++-posix -std=c++20 -O2 -Wall -Wextra -Werror \
-              -I MuMain/src/source/Network/Server MuMain/tests/chronicle_contract/main.cpp \
-              MuMain/src/source/Network/Server/ChronicleReader.cpp -o "${cpu}-chronicle.exe"
+              -I MuMain/src/source -I MuMain/src/source/Network/Server MuMain/tests/chronicle_contract/main.cpp \
+              MuMain/src/source/Network/Server/ChronicleReader.cpp MuMain/src/source/UI/NewUI/Dialogs/ChronicleControls.cpp \
+              MuMain/src/source/Core/Input/FocusNavigator.cpp -o "${cpu}-chronicle.exe"
           done

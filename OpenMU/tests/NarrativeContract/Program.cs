@@ -10,7 +10,7 @@ internal static class Program
     internal static readonly DateTimeOffset Noon = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
     private static int assertions;
     internal static StoryView View(string map = "0", string family = "house", Guid hero = default, params StorySpeaker[] speakers) =>
-        new(family, hero, true, map, "Town" + map, ["2", "1"], speakers, 23, "zh-CN", Noon, new());
+        new(family, hero, true, map, "Town" + map, ["2", "1"], speakers, 23, "en", Noon, new());
 
     internal static void Check(bool condition, string message)
     {
@@ -23,10 +23,22 @@ internal static class Program
         if (args.Length == 2 && args[0] == "--native-request")
         {
             var packet = File.ReadAllBytes(args[1]);
-            Check(StoryWire.TryRequest(packet, out var id, out var cmd) && id == 1 && cmd == "talk 海潮🎐", "Native request decoding");
+            Check(StoryWire.TryRequest(packet, out var id, out var cmd) && id == 1 &&
+                StoryWire.SplitLocale(cmd,out var l,out var words) && l=="zh-CN" && words=="talk 海潮🎐", "Native locale and request decoding");
             Console.WriteLine("Native → C# request accepted."); return;
         }
+        if (args is ["--export-prefix", var target])
+        {
+            var view = View() with {Language="zh-CN"};
+            var world = new WorldChronicle();
+            var turn = StoryDirector.Step(world,view,"inspect");
+            foreach (var (profile,window) in new[] {("auto",8192),("compact",4096),("extended",32768)})
+                File.WriteAllText(target+"."+profile+".txt",PromptBook.Build(world,view,turn,"",window,profile)!.Prefix,new UTF8Encoding(false));
+            return;
+        }
+
         GenresAndSpine(); EpistemicIsolation(); Wire(args.FirstOrDefault()); await Storage(); await ClusterChecks.Run();
+        await UpgradeChecks.Run();
         Console.WriteLine($"{assertions} assertions passed: climax/rewrite/lineage, rumors and concurrent isolation, CAS, provider/timeout/cache and wire.");
     }
 
@@ -94,7 +106,7 @@ internal static class Program
         Check(!StoryDirector.Step(w,onstage,"perform arbitrary free text").Generate && !StoryDirector.Step(w,v,"perform nearby").Generate,"Public performance requires a bounded channel and actual companion");
         Check(w.Witnesses.Recall(v,Ana).Any(s=>s.StartsWith("Witnessed:")) && w.Witnesses.Recall(remote,Beren).Length==0,"No remote omniscience");
         w.Witnesses.Deliver(Noon.AddMinutes(5),2); Check(w.Witnesses.Recall(remote,Beren).Length==0,"Road delay enforced");
-        w.Witnesses.Deliver(Noon.AddMinutes(6),2); var news=w.Witnesses.Recall(remote,Beren);
+        w.Witnesses.Deliver(Noon.AddMinutes(6),2); var news=w.Witnesses.Recall(remote with { Now=Noon.AddMinutes(6) },Beren);
         Check(news.Length==1 && news[0].StartsWith("Heard (") && !news[0].Contains("private"),"Delivered rumor labeled and attenuated");
         w.Witnesses.Deliver(Noon.AddHours(3),2); Check(w.Witnesses.Post.Count==0,"Cyclic links quiesce");
         Check(w.Witnesses.Nodes[Beren.Key].Links[Ana.Key].Weight != -25, "Relationship evolves on delivery");
@@ -127,8 +139,10 @@ internal static class Program
         var strict=new UTF8Encoding(false,true);
         Check(string.Concat(pages.Select(p=>strict.GetString(p,StoryWire.Header,p.Length-StoryWire.Header)))==payload,"Unicode preserved");
         foreach(var p in pages) Check(p[3]==StoryWire.Code && BinaryPrimitives.ReadUInt16BigEndian(p.AsSpan(1))==p.Length,"Frame length and opcode");
+        var panel=StoryWire.PanelFrame(1,new("第七卷 · 暮钟🎐","勇者大陆 · 铜歌同盟","当前目标：守誓"));
+        Check(panel[5]==StoryWire.Panel && strict.GetString(panel,13,panel.Length-13)=="第七卷 · 暮钟🎐\n勇者大陆 · 铜歌同盟\n当前目标：守誓","Typed localized status fixture");
         Check(!StoryWire.TryRequest(pages[0],out _,out _),"Server cannot interpret a reply as a command");
         Check(NarrativeText.Limit("ab🌊Z",5)=="ab","Do not slice a scalar");
-        if(path!=null) { File.WriteAllBytes(path,pages.SelectMany(p=>p).ToArray()); File.WriteAllText(path+".txt",payload,new UTF8Encoding(false)); }
+        if(path!=null) { File.WriteAllBytes(path,panel.Concat(pages.SelectMany(p=>p)).ToArray()); File.WriteAllText(path+".txt",payload,new UTF8Encoding(false)); }
     }
 }

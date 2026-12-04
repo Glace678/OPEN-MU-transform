@@ -51,7 +51,7 @@ public sealed class NarrativeWorldTests
             Assert.That(player.SelectedCharacter!.Inventory, Is.SameAs(inventory));
             Assert.That(inventory.Money, Is.EqualTo(coins));
             await logic.HandlePacketAsync(player, Request(4, "theme stolen")).ConfigureAwait(false);
-            Assert.That(await ReadAsync(output, 4).ConfigureAwait(false), Does.Contain("start family"));
+            Assert.That(await ReadAsync(output, 4).ConfigureAwait(false), Does.Contain("timeline first"));
             var bad = Request(5, "start"); bad[3] = 0xFA;
             await logic.HandlePacketAsync(player, bad).ConfigureAwait(false);
             Assert.That(output.TryRead(out _), Is.False);
@@ -61,6 +61,54 @@ public sealed class NarrativeWorldTests
             Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", previous);
             if (Directory.Exists(root)) Directory.Delete(root, true);
             await output.CompleteAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task AdvertisedChineseOverridesEnglishConnectionAndReloadIsAuthorizedAsync()
+    {
+        var (player,output)=await PlayerAsync().ConfigureAwait(false);
+        var root=Path.Combine(Path.GetTempPath(),"chronicle-v2-entry-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var config=Path.Combine(root,"route.json");
+        var oldStore=Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_STORE");
+        var oldConfig=Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_MODELS");
+        var handler=new StoryPacketHandlerPlugIn();
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE",root);
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_MODELS",config);
+            File.WriteAllText(config,"[]");
+            Assert.That(player.Culture.Name, Does.StartWith("en"));
+            await player.RunPersistenceExclusiveAsync(() => handler.HandlePacketAsync(player,Request(1,"@zh-CN start family 0"))).ConfigureAwait(false);
+            var text=await ReadAsync(output,1).ConfigureAwait(false);
+            Assert.That(text, Does.Contain("不见的归途").And.Contain("当前目标").And.Not.Contain("Volume"));
+            await handler.HandlePacketAsync(player,Request(2,"@zz-YY status")).ConfigureAwait(false);
+            Assert.That(output.TryRead(out _),Is.False,"Unknown locale is not interpreted as a command");
+            await handler.HandlePacketAsync(player,Request(3,"@zh-CN reload")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output,3).ConfigureAwait(false),Does.Contain("只有服务器管理员"));
+            player.Account!.State=MUnique.OpenMU.DataModel.Entities.AccountState.GameMaster;
+            await Task.Delay(250).ConfigureAwait(false);
+            await handler.HandlePacketAsync(player,Request(4,"@zh-CN reload")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output,4).ConfigureAwait(false),Does.Contain("已热重载"));
+            File.WriteAllText(config,"{broken");
+            await Task.Delay(250).ConfigureAwait(false);
+            await handler.HandlePacketAsync(player,Request(5,"@zh-CN reload")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output,5).ConfigureAwait(false),Does.Contain("已保留上一次可用路由"));
+            var state=StorySession.For(player);
+            var who=player.SelectedCharacter!.Id;
+            _=state.Battle(who,25,"2:0",false,true);
+            _=state.Battle(who,25,"2:0",true,true);
+            var replay=state.Sample();
+            Assert.That(replay.Marks!.Select(m=>m.Kind),Is.EqualTo(new[]{CombatMarkKind.Defeat,CombatMarkKind.Victory}));
+            Assert.That(replay.Kills,Is.EqualTo(1));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE",oldStore);
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_MODELS",oldConfig);
+            await output.CompleteAsync().ConfigureAwait(false);
+            Directory.Delete(root,true);
         }
     }
 
@@ -144,6 +192,7 @@ public sealed class NarrativeWorldTests
         await player.SetSelectedCharacterAsync(seed2.SelectedCharacter!).ConfigureAwait(false);
         player.IsAlive = true;
         await player.PlayerState.TryAdvanceToAsync(PlayerState.EnteredWorld).ConfigureAwait(false);
+        player.Culture=System.Globalization.CultureInfo.GetCultureInfo("en-US");
         return (player, pipe.Reader);
     }
 
