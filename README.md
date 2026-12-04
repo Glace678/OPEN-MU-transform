@@ -4,6 +4,8 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
+[Living World Chronicle operator and architecture guide (中文)](OpenMU/docs/LivingNarrativeWorld.zh-CN.md): an opt-in narrative mode with an offline fallback; classic remains the default.
+
 A clean-room systems engineering initiative modernizing classic isometric virtual world architectures with native cross-device execution: Windows · Android · HarmonyOS · iOS · macOS · Linux.
 
 ![Cross-Platform Mobile Client](assets/mobile-client.png)

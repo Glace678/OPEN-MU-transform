@@ -9,6 +9,7 @@
 #include "UI/NewUI/Dialogs/NewUIChatCommandWindow.h"
 #include "UI/NewUI/Dialogs/ChronicleActions.h"
 #include "Network/Server/ChronicleReader.h"
+#include "Core/Input/FocusNavigator.h"
 #include "Data/Translation/MultiLanguage.h"
 #include <array>
 
@@ -946,9 +947,16 @@ void SEASON3B::CNewUIChatCommandWindow::RenderChronicle()
         if (m_page == PAGE_CHRONICLE && i < m_chronicleLines.size()) line = m_chronicleLines[i].c_str();
         if (m_page == PAGE_CHRONICLE_ACTIONS && i < ChronicleCommands.size()) line = ChronicleCommands[i];
         if (!line) break;
-        RenderLine(m_Pos.x + CONTENT_LEFT, m_Pos.y + CONTENT_TOP + row * ROW_HEIGHT, line, CONTENT_WIDTH);
+        const int y = m_Pos.y + CONTENT_TOP + row * ROW_HEIGHT;
+        if (m_page == PAGE_CHRONICLE_ACTIONS)
+            Core::Input::FocusNavigator::Instance().Register(this, static_cast<std::uint32_t>(i + 1),
+                static_cast<float>(m_Pos.x + CONTENT_LEFT), static_cast<float>(y), CONTENT_WIDTH, ROW_HEIGHT);
+        RenderLine(m_Pos.x + CONTENT_LEFT, y, line, CONTENT_WIDTH);
     }
     UseTextColor(ActionColor);
+    for (int n = 0; n < 2; ++n)
+        Core::Input::FocusNavigator::Instance().Register(this, static_cast<std::uint32_t>(ChronicleCommands.size() + 1 + n),
+            static_cast<float>(m_Pos.x + CONTENT_LEFT), static_cast<float>(m_Pos.y + CONTENT_TOP + (Rows + n) * ROW_HEIGHT), CONTENT_WIDTH, ROW_HEIGHT);
     RenderLine(m_Pos.x + CONTENT_LEFT, m_Pos.y + CONTENT_TOP + Rows * ROW_HEIGHT, L"▲", CONTENT_WIDTH, 0, RT3_SORT_CENTER);
     RenderLine(m_Pos.x + CONTENT_LEFT, m_Pos.y + CONTENT_TOP + (Rows + 1) * ROW_HEIGHT, L"▼", CONTENT_WIDTH, 0, RT3_SORT_CENTER);
 }
