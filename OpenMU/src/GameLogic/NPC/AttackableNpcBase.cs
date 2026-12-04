@@ -102,6 +102,9 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
         set => Interlocked.Exchange(ref this._health, value);
     }
 
+    private uint CampaignZen => this._dropGenerator is DefaultDropGenerator && this is Monster monster
+        ? monster.CampaignZen : 0;
+
     private bool ShouldRespawn => this.SpawnArea.SpawnTrigger == SpawnTrigger.Automatic
                                   || (this.SpawnArea.SpawnTrigger == SpawnTrigger.AutomaticDuringEvent && (this._eventStateProvider?.IsEventRunning ?? false))
                                   || (this.SpawnArea.SpawnTrigger == SpawnTrigger.AutomaticDuringWave && (this._eventStateProvider?.IsSpawnWaveActive(this.SpawnArea.WaveNumber) ?? false));
@@ -240,6 +243,8 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
         var killed = this.TryHit(hitInfo.HealthDamage + hitInfo.ShieldDamage, attacker);
 
         var player = this.GetHitNotificationTarget(attacker);
+        var finaleCharacter = killed && this is Monster { FinaleBudget: { IsFinalBoss: true } }
+            ? player?.SelectedCharacter : null;
         if (player is not null)
         {
             if (isFinalStreakHit.HasValue)
@@ -260,6 +265,11 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
         {
             this.LastDeath = new DeathInformation(attacker.Id, attacker.GetName(), hitInfo, skill?.Number ?? 0);
             await this.OnDeathAsync(attacker).ConfigureAwait(false);
+            if (finaleCharacter is not null && player is not null)
+            {
+                await SoloTidesFinale.RecordAfterKillAsync(player, finaleCharacter, this).ConfigureAwait(false);
+            }
+
             this.Died?.Invoke(this, this.LastDeath);
             if (!this.ShouldRespawn)
             {
@@ -334,11 +344,18 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
     {
         if (this.ShouldRespawn)
         {
+            var respawnDelay = this.Definition.RespawnDelay;
+            if (this is Monster { UsesTideRespawn: true }
+                && this.GetHitNotificationTarget(attacker)?.GameContext is GameContext context)
+            {
+                respawnDelay = context.GetSoloTidesRespawnDelay(respawnDelay, this.CurrentMap.Id);
+            }
+
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    await Task.Delay(this.Definition.RespawnDelay).ConfigureAwait(false);
+                    await Task.Delay(respawnDelay).ConfigureAwait(false);
                     await this.RespawnAsync().ConfigureAwait(false);
                 }
                 catch (Exception ex)
@@ -353,6 +370,7 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
         var player = this.GetHitNotificationTarget(attacker);
         if (player is { })
         {
+            var characterAtKill = player.SelectedCharacter;
             var experienceShares = player.Party is { } party
                 ? await party.DistributeExperienceAfterKillAsync(this, player).ConfigureAwait(false)
                 : [new ExperienceShare(player, await player.AddExpAfterKillAsync(this).ConfigureAwait(false))];
@@ -371,6 +389,23 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
                 if (selectedCharacter.State > HeroState.Normal)
                 {
                     selectedCharacter.StateRemainingSeconds -= (int)this.Attributes[Stats.Level];
+                }
+
+                var campaignZen = this.CampaignZen;
+                if (campaignZen > 0 && ReferenceEquals(characterAtKill, selectedCharacter) && player.CurrentMap == this.CurrentMap)
+                {
+                    if (player.Party is { } lootParty)
+                    {
+                        var eligible = experienceShares.Where(s => lootParty.IsEligibleForMoney(s.Player, player)).ToArray();
+                        var tide = (player.GameContext as GameContext)?.GetSoloTidesLocalTide(this.CurrentMap.Id) ?? 0;
+                        var pool = SoloTidesPopulation.GetSharedZenPool(campaignZen, eligible.Length, tide);
+                        var shares = MoneyDistribution.CreateShares(pool, eligible);
+                        _ = MoneyDistribution.TryPayExactShares(shares, recipient => lootParty.IsEligibleForMoney(recipient, player));
+                    }
+                    else
+                    {
+                        _ = MoneyDistribution.TryPayExact(player, campaignZen);
+                    }
                 }
 
                 _ = this.DropItemDelayedAsync(player, experienceShares); // don't wait for completion.
@@ -477,7 +512,12 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
         }
 
         var (generatedItems, droppedMoney) = await this._dropGenerator.GenerateItemDropsAsync(this.Definition, exp, killer).ConfigureAwait(false);
-        if (droppedMoney > 0)
+        if (this.CampaignZen > 0)
+        {
+            // The kill already paid the stable Zen pool. Preserve all item and quest rolls.
+            droppedMoney = null;
+        }
+        else if (droppedMoney > 0)
         {
             await this.HandleMoneyDropAsync(droppedMoney.Value, killer, experienceShares).ConfigureAwait(false);
         }

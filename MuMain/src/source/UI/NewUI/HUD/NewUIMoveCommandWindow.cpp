@@ -9,6 +9,7 @@
 #include "GameLogic/Items/ChangeRingManager.h"
 #include "Core/Utilities/KeyGenerator.h"
 #include "Network/Server/ServerListManager.h"
+#include "Network/Server/TravelQuoteCache.h"
 #include "Engine/Object/ZzzOpenData.h"
 #include "World/MapInfra/MapManager.h"
 #include "Character/CharacterManager.h"
@@ -24,6 +25,18 @@ const int MapNameCount = 6;
 const std::wstring MapName[MapNameCount] = {
     L"Lorencia", L"Noria", L"Elbeland", L"Dungeon", L"Devias", L"LostTower",
 };
+
+Network::TravelQuotes::Requirements GetMoveRequirements(const CMoveCommandData::MOVEINFODATA& entry)
+{
+    int legacyLevel = entry._ReqInfo.iReqLevel;
+    const auto baseClass = gCharacterManager.GetBaseClass(CharacterAttribute->Class);
+    if ((baseClass == CLASS_DARK || baseClass == CLASS_DARK_LORD || baseClass == CLASS_RAGEFIGHTER)
+        && legacyLevel != 400)
+        legacyLevel = static_cast<int>(static_cast<float>(legacyLevel) * 2.f / 3.f);
+
+    // The quote is already class-effective and in payable Zen; do not apply the legacy divisor or discount a second time.
+    return Network::TravelQuotes::Cache().Resolve(entry._ReqInfo.index, {legacyLevel, entry._ReqInfo.iReqZen});
+}
 
 const bool IsLuckySeal(const std::wstring& name)
 {
@@ -328,7 +341,7 @@ void SEASON3B::CNewUIMoveCommandWindow::SettingCanMoveMap()
     int a = gMapManager.WorldActive;
 
     DWORD iZen;
-    int   iLevel, iReqLevel, iReqZen;
+    int   iLevel;
 
     auto li = m_listMoveInfoData.begin();
     for (int i = 0; i < m_iRenderEndTextIndex; i++, li++)
@@ -349,18 +362,9 @@ void SEASON3B::CNewUIMoveCommandWindow::SettingCanMoveMap()
 
         iLevel    = CharacterAttribute->Level;
         iZen      = CharacterMachine->Gold;
-        iReqLevel = (*li)->_ReqInfo.iReqLevel;
-        iReqZen   = (*li)->_ReqInfo.iReqZen;
+        const auto requirements = GetMoveRequirements(**li);
 
-        if ((gCharacterManager.GetBaseClass(CharacterAttribute->Class) == CLASS_DARK ||
-             gCharacterManager.GetBaseClass(CharacterAttribute->Class) == CLASS_DARK_LORD ||
-             gCharacterManager.GetBaseClass(CharacterAttribute->Class) == CLASS_RAGEFIGHTER) &&
-            (iReqLevel != 400))
-        {
-            iReqLevel = int(float(iReqLevel) * 2.f / 3.f);
-        }
-
-        if (iLevel >= iReqLevel && (int)iZen >= iReqZen && (int)Hero->PK < PVP_MURDERER1)
+        if (requirements.Meets(iLevel, iZen) && (int)Hero->PK < PVP_MURDERER1)
         {
             ITEM* pEquipedRightRing = &CharacterMachine->Equipment[EQUIPMENT_RING_RIGHT];
             ITEM* pEquipedLeftRing  = &CharacterMachine->Equipment[EQUIPMENT_RING_LEFT];
@@ -801,7 +805,6 @@ bool SEASON3B::CNewUIMoveCommandWindow::Render()
 
     int     iLevel = CharacterAttribute->Level;
     DWORD   iZen   = CharacterMachine->Gold;
-    int     iReqLevel;
     wchar_t szText[24];
 
     int iCurRenderTextIndex = 0;
@@ -820,14 +823,7 @@ bool SEASON3B::CNewUIMoveCommandWindow::Render()
         iX = m_StartMapNamePos.x;
         iY = m_StartMapNamePos.y + (m_iRealFontHeight * iCurRenderTextIndex);
 
-        iReqLevel = (*li)->_ReqInfo.iReqLevel;
-        if ((gCharacterManager.GetBaseClass(CharacterAttribute->Class) == CLASS_DARK ||
-             gCharacterManager.GetBaseClass(CharacterAttribute->Class) == CLASS_DARK_LORD ||
-             gCharacterManager.GetBaseClass(CharacterAttribute->Class) == CLASS_RAGEFIGHTER) &&
-            (iReqLevel != 400))
-        {
-            iReqLevel = int(float(iReqLevel) * 2.f / 3.f);
-        }
+        const auto requirements = GetMoveRequirements(**li);
 
         if ((*li)->_bCanMove == true)
         {
@@ -836,9 +832,9 @@ bool SEASON3B::CNewUIMoveCommandWindow::Render()
             if ((*li)->_bStrife)
                 g_pRenderText->RenderText(m_StrifePos.x, iY, I18N::Game::Battle2987, 0, 0, RT3_WRITE_CENTER);
             g_pRenderText->RenderText(m_MapNamePos.x, iY, (*li)->_ReqInfo.szMainMapName, 0, 0, RT3_WRITE_CENTER);
-            _itow(iReqLevel, szText, 10);
+            _itow(requirements.level, szText, 10);
             g_pRenderText->RenderText(m_ReqLevelPos.x, iY, szText, 0, 0, RT3_WRITE_CENTER);
-            _itow((*li)->_ReqInfo.iReqZen, szText, 10);
+            _itow(requirements.zen, szText, 10);
             g_pRenderText->RenderText(m_ReqZenPos.x, iY, szText, 0, 0, RT3_WRITE_CENTER);
 
             if ((*li)->_bSelected == true)
@@ -858,8 +854,8 @@ bool SEASON3B::CNewUIMoveCommandWindow::Render()
 
             g_pRenderText->RenderText(m_MapNamePos.x, iY, (*li)->_ReqInfo.szMainMapName, 0, 0, RT3_WRITE_CENTER);
 
-            _itow(iReqLevel, szText, 10);
-            if (iReqLevel > iLevel)
+            _itow(requirements.level, szText, 10);
+            if (requirements.level > iLevel)
             {
                 g_pRenderText->SetTextColor(255, 51, 26, 255);
             }
@@ -869,8 +865,8 @@ bool SEASON3B::CNewUIMoveCommandWindow::Render()
             }
             g_pRenderText->RenderText(m_ReqLevelPos.x, iY, szText, 0, 0, RT3_WRITE_CENTER);
 
-            _itow((*li)->_ReqInfo.iReqZen, szText, 10);
-            if ((*li)->_ReqInfo.iReqZen > (int)iZen)
+            _itow(requirements.zen, szText, 10);
+            if (requirements.zen >= 0 && static_cast<DWORD>(requirements.zen) > iZen)
             {
                 g_pRenderText->SetTextColor(255, 51, 26, 255);
             }

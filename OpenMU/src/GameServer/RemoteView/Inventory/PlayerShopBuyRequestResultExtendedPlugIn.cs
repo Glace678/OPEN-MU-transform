@@ -39,6 +39,8 @@ public class PlayerShopBuyRequestResultExtendedPlugIn : IPlayerShopBuyRequestRes
             return;
         }
 
+        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player, item is null ? [] : [item]).ConfigureAwait(false);
+
         if (item is not null)
         {
             var itemSerializer = this._player.ItemSerializer;

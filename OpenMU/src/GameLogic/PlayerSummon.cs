@@ -66,6 +66,12 @@ internal sealed class PlayerSummon
         var monster = new Monster(area, definition, gameMap, NullDropGenerator.Instance, intelligence, this._player.GameContext.PlugInManager, this._player.GameContext.PathFinderPool);
         area.MaximumHealthOverride = (int)monster.Attributes[Stats.MaximumHealth];
         area.MaximumHealthOverride += (int)(monster.Attributes[Stats.MaximumHealth] * this._player.Attributes?[Stats.SummonedMonsterHealthIncrease] ?? 0);
+        if (SoloTides.IsEnabled(this._player.GameContext.Configuration))
+        {
+            var ownerLevel = Math.Clamp(this._player.Attributes?[Stats.Level] ?? 1, 1, 400);
+            var maximumHealth = (int)Math.Round(55 + (3.0 * ownerLevel));
+            area.MaximumHealthOverride = Math.Clamp(area.MaximumHealthOverride.GetValueOrDefault(), 1, maximumHealth);
+        }
 
         try
         {

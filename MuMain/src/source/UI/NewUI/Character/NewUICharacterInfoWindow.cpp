@@ -1,6 +1,7 @@
 // NewUICharacterInfoWindow.cpp: implementation of the CNewUICharacterInfoWindow class.
 //////////////////////////////////////////////////////////////////////
 
+#include "Network/Server/SoloBudgetSheet.h"
 #include "stdafx.h"
 #include "UI/Chat/Chat.h"
 #include "UI/NewUI/Character/NewUICharacterInfoWindow.h"
@@ -461,9 +462,9 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
 {
     g_pRenderText->SetFont(g_hFontBold);
 
-    WORD wStrength;
+    int wStrength;
 
-    wStrength = CharacterAttribute->Strength + CharacterAttribute->AddStrength;
+    wStrength = Network::SoloSheet::HeroStats().Resolve(1, CharacterAttribute->Strength + CharacterAttribute->AddStrength);
 
     if (g_isCharacterBuff((&Hero->Object), eBuff_SecretPotion1))
     {
@@ -521,7 +522,7 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
 
     if (g_isCharacterBuff((&Hero->Object), eBuff_AddAG))
     {
-        WORD wDexterity = CharacterAttribute->Dexterity + CharacterAttribute->AddDexterity;
+        int wDexterity = Network::SoloSheet::HeroStats().Resolve(2, CharacterAttribute->Dexterity + CharacterAttribute->AddDexterity);
         iAttackRating += wDexterity;
         iAttackRatingPK += wDexterity;
         if (PartyNumber >= 3)
@@ -796,6 +797,11 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
         g_pRenderText->SetTextColor(255, 0, 240, 255);
     }
 
+    if (Network::SoloSheet::HeroStats().Active())
+    {
+        const auto& sheet = Network::SoloSheet::HeroStats();
+        mu_swprintf(strAttakMamage, I18N::Game::DmgRateDDD, sheet.Resolve(6,0), sheet.Resolve(7,0), sheet.Resolve(13,0));
+    }
     int iY = HEIGHT_STRENGTH + 25;
     g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + HEIGHT_STRENGTH + 25, strAttakMamage);
 
@@ -832,7 +838,7 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
     }
 
     wchar_t strDexterity[32];
-    WORD    wDexterity = CharacterAttribute->Dexterity + CharacterAttribute->AddDexterity;
+    int    wDexterity = Network::SoloSheet::HeroStats().Resolve(2, CharacterAttribute->Dexterity + CharacterAttribute->AddDexterity);
     mu_swprintf(strDexterity, L"%d", wDexterity);
     g_pRenderText->RenderText(m_Pos.x + 12, m_Pos.y + HEIGHT_DEXTERITY + 6, I18N::Game::AGI, 74, 0, RT3_SORT_CENTER);
     g_pRenderText->RenderText(m_Pos.x + 86, m_Pos.y + HEIGHT_DEXTERITY + 6, strDexterity, 86, 0, RT3_SORT_CENTER);
@@ -1042,6 +1048,8 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
         g_pRenderText->SetTextColor(100, 150, 255, 255);
     }
     g_pRenderText->SetBgColor(0);
+    if (Network::SoloSheet::HeroStats().Active())
+        mu_swprintf(strBlocking, I18N::Game::DefenseRateDD, Network::SoloSheet::HeroStats().Resolve(12,0), Network::SoloSheet::HeroStats().Resolve(14,0));
     g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + iY, strBlocking);
 
     WORD wAttackSpeed = CLASS_WIZARD == iBaseClass || CLASS_SUMMONER == iBaseClass ? CharacterAttribute->MagicSpeed
@@ -1097,7 +1105,7 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
 
     g_pRenderText->SetFont(g_hFontBold);
 
-    WORD wVitality = CharacterAttribute->Vitality + CharacterAttribute->AddVitality;
+    int wVitality = Network::SoloSheet::HeroStats().Resolve(3, CharacterAttribute->Vitality + CharacterAttribute->AddVitality);
 
     if (g_isCharacterBuff((&Hero->Object), eBuff_SecretPotion3))
     {
@@ -1106,7 +1114,7 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
     else if (g_isCharacterBuff((&Hero->Object), eBuff_Hp_up_Ourforces))
     {
         CharacterMachine->CalculateAll();
-        wVitality = CharacterAttribute->Vitality + CharacterAttribute->AddVitality;
+        wVitality = Network::SoloSheet::HeroStats().Resolve(3, CharacterAttribute->Vitality + CharacterAttribute->AddVitality);
         g_pRenderText->SetTextColor(100, 150, 255, 255);
     }
     else if (CharacterAttribute->AddVitality)
@@ -1175,7 +1183,7 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
 
     g_pRenderText->SetFont(g_hFontBold);
 
-    WORD wEnergy = CharacterAttribute->Energy + CharacterAttribute->AddEnergy;
+    int wEnergy = Network::SoloSheet::HeroStats().Resolve(4, CharacterAttribute->Energy + CharacterAttribute->AddEnergy);
 
     if (g_isCharacterBuff((&Hero->Object), eBuff_SecretPotion4))
     {
@@ -1388,6 +1396,8 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
         {
             g_pRenderText->SetTextColor(255, 0, 240, 255);
         }
+        if (Network::SoloSheet::HeroStats().Active())
+            mu_swprintf(strEnergy, I18N::Game::WizardryDmgDD216, Network::SoloSheet::HeroStats().Resolve(8,0), Network::SoloSheet::HeroStats().Resolve(9,0));
         g_pRenderText->RenderText(m_Pos.x + 18, m_Pos.y + iY, strEnergy);
     }
 
@@ -1477,6 +1487,8 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
         }
 
         iY += 13;
+        if (Network::SoloSheet::HeroStats().Active())
+            mu_swprintf(strEnergy, I18N::Game::CurseSpellDD1694, Network::SoloSheet::HeroStats().Resolve(10,0), Network::SoloSheet::HeroStats().Resolve(11,0));
         g_pRenderText->RenderText(m_Pos.x + 18, m_Pos.y + iY, strEnergy);
     }
 
@@ -1513,9 +1525,9 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
         g_pRenderText->SetFont(g_hFontBold);
         g_pRenderText->SetBgColor(0);
 
-        WORD wCharisma;
+        int wCharisma;
 
-        wCharisma = CharacterAttribute->Charisma + CharacterAttribute->AddCharisma;
+        wCharisma = Network::SoloSheet::HeroStats().Resolve(5, CharacterAttribute->Charisma + CharacterAttribute->AddCharisma);
 
         if (g_isCharacterBuff((&Hero->Object), eBuff_SecretPotion5))
         {

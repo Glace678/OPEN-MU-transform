@@ -1,6 +1,7 @@
 // NewUIMyInventory.cpp: implementation of the CNewUIMyInventory class.
 //////////////////////////////////////////////////////////////////////
 
+#include "Network/Server/SoloBudgetSheet.h"
 #include "stdafx.h"
 #include "UI/NewUI/Inventory/NewUIMyInventory.h"
 #include "UI/NewUI/NewUISystem.h"
@@ -224,7 +225,8 @@ bool CNewUIMyInventory::IsEquipable(int iIndex, ITEM* pItem) const
 
     const BYTE byFirstClass = gCharacterManager.GetBaseClass(Hero->Class);
     const BYTE byStepClass  = gCharacterManager.GetStepClass(Hero->Class);
-    if (pItemAttr->RequireClass[byFirstClass] > byStepClass)
+    if (pItem->hasSoloQuote) bEquipable = pItem->soloQuote[9] != 0;
+    if (!pItem->hasSoloQuote && pItemAttr->RequireClass[byFirstClass] > byStepClass)
     {
         return false;
     }
@@ -281,12 +283,12 @@ bool CNewUIMyInventory::IsEquipable(int iIndex, ITEM* pItem) const
     if (bEquipable == false)
         return false;
 
-    const WORD wStrength  = CharacterAttribute->Strength + CharacterAttribute->AddStrength;
-    const WORD wDexterity = CharacterAttribute->Dexterity + CharacterAttribute->AddDexterity;
-    const WORD wEnergy    = CharacterAttribute->Energy + CharacterAttribute->AddEnergy;
-    const WORD wVitality  = CharacterAttribute->Vitality + CharacterAttribute->AddVitality;
-    const WORD wCharisma  = CharacterAttribute->Charisma + CharacterAttribute->AddCharisma;
-    const WORD wLevel     = CharacterAttribute->Level;
+    const WORD wStrength  = Network::SoloSheet::HeroStats().Resolve(1, CharacterAttribute->Strength + CharacterAttribute->AddStrength);
+    const WORD wDexterity = Network::SoloSheet::HeroStats().Resolve(2, CharacterAttribute->Dexterity + CharacterAttribute->AddDexterity);
+    const WORD wEnergy    = Network::SoloSheet::HeroStats().Resolve(4, CharacterAttribute->Energy + CharacterAttribute->AddEnergy);
+    const WORD wVitality  = Network::SoloSheet::HeroStats().Resolve(3, CharacterAttribute->Vitality + CharacterAttribute->AddVitality);
+    const WORD wCharisma  = Network::SoloSheet::HeroStats().Resolve(5, CharacterAttribute->Charisma + CharacterAttribute->AddCharisma);
+    const WORD wLevel     = Network::SoloSheet::HeroStats().Resolve(0, CharacterAttribute->Level);
 
     const int iItemLevel = pItem->Level;
 
@@ -321,6 +323,7 @@ bool CNewUIMyInventory::IsEquipable(int iIndex, ITEM* pItem) const
         }
     }
 
+    if (pItem->hasSoloQuote) { iDecNeedStrength = 0; iDecNeedDex = 0; }
     if (pItem->RequireStrength - iDecNeedStrength > wStrength)
         return false;
     if (pItem->RequireDexterity - iDecNeedDex > wDexterity)
@@ -334,7 +337,7 @@ bool CNewUIMyInventory::IsEquipable(int iIndex, ITEM* pItem) const
     if (pItem->RequireLevel > wLevel)
         return false;
 
-    if (pItem->Type == ITEM_DARK_RAVEN_ITEM)
+    if (!pItem->hasSoloQuote && pItem->Type == ITEM_DARK_RAVEN_ITEM)
     {
         const auto pPetInfo = GetPetInfo(pItem);
         if (pPetInfo->m_dwPetType == PET_TYPE_NONE)

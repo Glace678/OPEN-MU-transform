@@ -124,6 +124,13 @@ public class QuestCompletionAction
     {
         switch (reward.RewardType)
         {
+            case QuestRewardType.Attribute when reward.AttributeReward == Stats.PointsPerLevelUp
+                && SoloTides.IsEnabled(player.GameContext.Configuration):
+                var campaignPoints = SoloTidesContentEconomy.QuestPerLevelPerk(quest, reward.Value);
+                player.SelectedCharacter!.LevelUpPoints += campaignPoints;
+                await player.InvokeViewPlugInAsync<ILegacyQuestRewardPlugIn>(
+                    p => p.ShowAsync(player, QuestRewardType.LevelUpPoints, campaignPoints, null)).ConfigureAwait(false);
+                break;
             case QuestRewardType.Attribute:
                 var attribute = player.SelectedCharacter!.Attributes.FirstOrDefault(a => object.Equals(a.Definition, reward.AttributeReward));
                 if (attribute is null)
@@ -186,12 +193,18 @@ public class QuestCompletionAction
                 await player.InvokeViewPlugInAsync<IUpdateMasterStatsPlugIn>(p => p.SendMasterStatsAsync()).ConfigureAwait(false);
                 break;
             case QuestRewardType.Experience:
-                await player.AddExperienceAsync(reward.Value, null).ConfigureAwait(false);
+                var experience = SoloTides.IsEnabled(player.GameContext.Configuration)
+                    ? SoloTidesContentEconomy.QuestExperience(quest, reward.Value, player.GameContext.ExperienceTable)
+                    : reward.Value;
+                await player.AddExperienceAsync(experience, null).ConfigureAwait(false);
                 break;
             case QuestRewardType.Money:
-                if (!player.TryAddMoney(reward.Value) && reward.Value > 0 && player.CurrentMap is { } moneyMap)
+                var money = SoloTides.IsEnabled(player.GameContext.Configuration)
+                    ? SoloTidesContentEconomy.QuestMoney(quest, reward.Value)
+                    : reward.Value;
+                if (money != 0 && !player.TryAddMoney(money) && money > 0 && player.CurrentMap is { } moneyMap)
                 {
-                    await moneyMap.AddAsync(new DroppedMoney((uint)reward.Value, player.Position, moneyMap)).ConfigureAwait(false);
+                    await moneyMap.AddAsync(new DroppedMoney((uint)money, player.Position, moneyMap)).ConfigureAwait(false);
                 }
 
                 await player.InvokeViewPlugInAsync<IUpdateMoneyPlugIn>(p => p.UpdateMoneyAsync()).ConfigureAwait(false);

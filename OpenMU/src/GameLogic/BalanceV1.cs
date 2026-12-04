@@ -139,6 +139,9 @@ public static class BalanceV1
 
         /// <summary>Shield recovery.</summary>
         Shield,
+
+        /// <summary>Combined health and shield recovery in SoloTides.</summary>
+        Complex,
     }
 
     /// <summary>A candidate loot roll split into independent equipment, money, and jewel channels.</summary>

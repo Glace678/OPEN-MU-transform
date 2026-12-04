@@ -323,12 +323,66 @@ public static class AttackableExtensions
             }
         }
 
+        if (isPvp && SoloTides.IsEnabled(attackerPlayer!.GameContext.Configuration))
+        {
+            dmg = SoloTidesWorldBudget.CompactPlayerVersusPlayerHit(dmg,
+                defender.Attributes[Stats.MaximumHealth], defender.Attributes[Stats.MaximumShield]);
+        }
+        else if (defender is Player && attacker is Monster worldAttacker)
+        {
+            if (worldAttacker.WorldBudget is { } budget)
+            {
+                dmg = SoloTidesWorldBudget.CompactIncomingHit(dmg, defender.Attributes[Stats.MaximumHealth], budget.Elite, budget.Boss);
+            }
+            else if (worldAttacker.FinaleBudget is { IsFinalBoss: true })
+            {
+                dmg = SoloTidesWorldBudget.CompactIncomingHit(dmg, defender.Attributes[Stats.MaximumHealth], false, true);
+            }
+            else if (worldAttacker.EventBudget is { } eventBudget)
+            {
+                dmg = SoloTidesWorldBudget.CompactIncomingHit(dmg, defender.Attributes[Stats.MaximumHealth], !eventBudget.Heavy, eventBudget.Heavy);
+            }
+        }
+        else if ((attackerPlayer is not null || attacker is Monster { SummonedBy: not null }) && defender is Monster tideTarget)
+        {
+            if (tideTarget.StarterBudget is not null)
+            {
+                dmg = skill is null && !isCombo && attacker is Player
+                    ? SoloTidesStarterBudget.CompactBasicHit(dmg, attacker.Attributes[Stats.Level])
+                    : SoloTidesWorldBudget.CompactHit(dmg, 13 + (0.82 * Math.Clamp(attacker.Attributes[Stats.Level], 1, 40)));
+            }
+            else if (tideTarget.WorldBudget.HasValue || tideTarget.FinaleBudget is { IsFinalBoss: true })
+            {
+                dmg = SoloTidesWorldBudget.CampaignHit(dmg, attackerPlayer?.Level ?? attacker.Attributes[Stats.Level], SoloTidesWorldBudget.ActionCadence(attackerPlayer));
+            }
+            else if (tideTarget.EventBudget is { } eventBudget)
+            {
+                dmg = SoloTidesWorldBudget.CompactHit(dmg, eventBudget.DamageCeiling);
+            }
+        }
+
         // Clamp before the unsigned cast. A negative result (e.g. heavy reduction
         // or combo adjustment) would otherwise wrap unchecked into a huge uint and
         // apply massive damage; mana toll must not be negative either.
         dmg = Math.Max(0, dmg);
         manaToll = Math.Max(0, manaToll);
         return defender.GetHitInfo((uint)dmg, attributes, attacker, (uint)manaToll);
+    }
+
+    /// <summary>Neutral-target, noncritical base ranges for the campaign sheet. A monster's armor,
+    /// skill multiplier and random hit modifiers are deliberately not claimed as a universal per-hit result.</summary>
+    public static (int PhysMin, int PhysMax, int MagicMin, int MagicMax, int CurseMin, int CurseMax) GetSoloTidesPanelRanges(this Player player)
+    {
+        var a = player.Attributes!;
+        int Scale(double raw) => SoloTidesWorldBudget.CampaignHit((int)Math.Clamp(raw, 0, int.MaxValue),
+            player.Level, SoloTidesWorldBudget.ActionCadence(player));
+        var all = a[Stats.AttackDamageIncrease];
+        var phys = all * (a[Stats.HasDoubleWield] > 0 ? 2.0 : 1.0);
+        var magic = all * a[Stats.WizardryAttackDamageIncrease];
+        var curse = all * a[Stats.CurseAttackDamageIncrease];
+        return (Scale(a[Stats.MinimumPhysBaseDmg] * phys), Scale(a[Stats.MaximumPhysBaseDmg] * phys),
+                Scale(a[Stats.MinimumWizBaseDmg] * magic), Scale(a[Stats.MaximumWizBaseDmg] * magic),
+                Scale(a[Stats.MinimumCurseBaseDmg] * curse), Scale(a[Stats.MaximumCurseBaseDmg] * curse));
     }
 
     /// <summary>

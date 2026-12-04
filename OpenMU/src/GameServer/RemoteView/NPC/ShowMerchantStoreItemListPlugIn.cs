@@ -40,9 +40,14 @@ public class ShowMerchantStoreItemListPlugIn : IShowMerchantStoreItemListPlugIn
             return;
         }
 
+        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player, storeItems).ConfigureAwait(false);
+
+        var configuration = this._player.GameContext.Configuration;
+        var sendsAuthoritativePrices = BalanceV1.IsEnabled(configuration)
+            ? !SoloBalance.IsEnabled(configuration)
+            : SoloTides.IsEnabled(configuration);
         byte[]? quotes = null;
-        if (BalanceV1.IsEnabled(this._player.GameContext.Configuration)
-            && !SoloBalance.IsEnabled(this._player.GameContext.Configuration)
+        if (sendsAuthoritativePrices
             && this._player.ClientVersion.Season == 106
             && this._player.ClientVersion.Episode >= 3
             && this._player.ItemSerializer is ItemSerializerExtended
@@ -50,7 +55,7 @@ public class ShowMerchantStoreItemListPlugIn : IShowMerchantStoreItemListPlugIn
             && ReferenceEquals(this._player.OpenedNpc?.Definition.MerchantStore?.Items, storeItems))
         {
             var tax = await new CastleSiegeTaxProvider().GetStoreTaxAsync(this._player).ConfigureAwait(false);
-            quotes = MerchantPriceQuotePacket.Create(storeItems, this._player.ItemSerializer, this._player.GameContext.Configuration, tax);
+            quotes = MerchantPriceQuotePacket.Create(storeItems, this._player.ItemSerializer, configuration, tax);
         }
 
         int Write()

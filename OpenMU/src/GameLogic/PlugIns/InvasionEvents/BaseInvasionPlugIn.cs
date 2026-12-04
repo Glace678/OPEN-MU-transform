@@ -130,7 +130,8 @@ public abstract class BaseInvasionPlugIn<TConfiguration> : PeriodicTaskBasePlugI
                 gameContext.DropGenerator,
                 intelligence,
                 gameContext.PlugInManager,
-                gameContext.PathFinderPool);
+                gameContext.PathFinderPool,
+                balanceConfiguration: gameContext.Configuration);
 
             monster.Initialize();
             await gameMap.AddAsync(monster).ConfigureAwait(false);

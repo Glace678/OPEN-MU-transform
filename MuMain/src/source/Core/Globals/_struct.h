@@ -228,6 +228,11 @@ typedef struct tagITEM
 private:
     friend class SEASON3B::CNewUIItemMng;
     int RefCount;
+
+public:
+    // Append session-only metadata; leave every legacy field offset intact.
+    BYTE hasSoloQuote{};
+    WORD soloQuote[12]{};
 } ITEM;
 #pragma pack(pop)
 

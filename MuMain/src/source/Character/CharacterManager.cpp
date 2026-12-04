@@ -3,6 +3,7 @@
 
 #include "stdafx.h"
 #include "CharacterManager.h"
+#include "Network/Server/SoloBudgetSheet.h"
 #include "GameLogic/Items/CSItemOption.h"
 #include "I18N/All.h"
 #include "GameLogic/Skills/SkillManager.h"
@@ -365,7 +366,8 @@ void CCharacterManager::GetMagicSkillDamage(int iType, int* piMinDamage, int* pi
 
     SKILL_ATTRIBUTE* p = &SkillAttribute[iType];
 
-    int Damage = p->Damage;
+    const auto* quote = Network::SoloSheet::Skills().Find(iType);
+    int Damage = quote ? quote->damage : p->Damage;
 
     *piMinDamage = CharacterMachine->Character.MagicDamageMin + Damage;
     *piMaxDamage = CharacterMachine->Character.MagicDamageMax + Damage + Damage / 2;
@@ -398,8 +400,10 @@ void CCharacterManager::GetCurseSkillDamage(int iType, int* piMinDamage, int* pi
         AT_SKILL_SUMMON_EXPLOSION <= iType && iType <= AT_SKILL_SUMMON_REQUIEM)
     {
         SKILL_ATTRIBUTE* p = &SkillAttribute[iType];
-        *piMinDamage       = CharacterMachine->Character.CurseDamageMin + p->Damage;
-        *piMaxDamage       = CharacterMachine->Character.CurseDamageMax + p->Damage + p->Damage / 2;
+        const auto* quote = Network::SoloSheet::Skills().Find(iType);
+        const int damage = quote ? quote->damage : p->Damage;
+        *piMinDamage = CharacterMachine->Character.CurseDamageMin + damage;
+        *piMaxDamage = CharacterMachine->Character.CurseDamageMax + damage + damage / 2;
     }
     else
     {
@@ -422,7 +426,8 @@ void CCharacterManager::GetSkillDamage(int iType, int* piMinDamage, int* piMaxDa
 
     SKILL_ATTRIBUTE* p = &SkillAttribute[iType];
 
-    int Damage = p->Damage;
+    const auto* quote = Network::SoloSheet::Skills().Find(iType);
+    int Damage = quote ? quote->damage : p->Damage;
 
     *piMinDamage = Damage;
     *piMaxDamage = Damage + Damage / 2;

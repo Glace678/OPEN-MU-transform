@@ -1,6 +1,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
 
+#include "Network/Server/SoloBudgetSheet.h"
 #include "stdafx.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "Data/GameConfig/GameConfig.h"
@@ -1448,6 +1449,12 @@ void SetItemAttributes(ITEM* ip)
     CalcExcellentOptions(ip);
 
     CalcPartType(ip);
+    if (ip->hasSoloQuote)
+    {
+        ip->DamageMin = ip->soloQuote[0]; ip->DamageMax = ip->soloQuote[1]; ip->Defense = ip->soloQuote[2];
+        ip->RequireLevel = ip->soloQuote[3]; ip->RequireStrength = ip->soloQuote[4]; ip->RequireDexterity = ip->soloQuote[5];
+        ip->RequireVitality = ip->soloQuote[6]; ip->RequireEnergy = ip->soloQuote[7]; ip->RequireCharisma = ip->soloQuote[8];
+    }
 }
 
 static int64_t BaseItemValue(ITEM* ip, int goldType)
@@ -2351,7 +2358,8 @@ bool IsRequireEquipItem(ITEM* pItem)
 
     BYTE byFirstClass = gCharacterManager.GetBaseClass(Hero->Class);
     BYTE byStepClass  = gCharacterManager.GetStepClass(Hero->Class);
-    if (pItemAttr->RequireClass[byFirstClass] > byStepClass)
+    if (pItem->hasSoloQuote) bEquipable = pItem->soloQuote[9] != 0;
+    if (!pItem->hasSoloQuote && pItemAttr->RequireClass[byFirstClass] > byStepClass)
     {
         return false;
     }
@@ -2359,12 +2367,12 @@ bool IsRequireEquipItem(ITEM* pItem)
     if (bEquipable == false)
         return false;
 
-    WORD wStrength  = CharacterAttribute->Strength + CharacterAttribute->AddStrength;
-    WORD wDexterity = CharacterAttribute->Dexterity + CharacterAttribute->AddDexterity;
-    WORD wEnergy    = CharacterAttribute->Energy + CharacterAttribute->AddEnergy;
-    WORD wVitality  = CharacterAttribute->Vitality + CharacterAttribute->AddVitality;
-    WORD wCharisma  = CharacterAttribute->Charisma + CharacterAttribute->AddCharisma;
-    WORD wLevel     = CharacterAttribute->Level;
+    WORD wStrength  = Network::SoloSheet::HeroStats().Resolve(1, CharacterAttribute->Strength + CharacterAttribute->AddStrength);
+    WORD wDexterity = Network::SoloSheet::HeroStats().Resolve(2, CharacterAttribute->Dexterity + CharacterAttribute->AddDexterity);
+    WORD wEnergy    = Network::SoloSheet::HeroStats().Resolve(4, CharacterAttribute->Energy + CharacterAttribute->AddEnergy);
+    WORD wVitality  = Network::SoloSheet::HeroStats().Resolve(3, CharacterAttribute->Vitality + CharacterAttribute->AddVitality);
+    WORD wCharisma  = Network::SoloSheet::HeroStats().Resolve(5, CharacterAttribute->Charisma + CharacterAttribute->AddCharisma);
+    WORD wLevel     = Network::SoloSheet::HeroStats().Resolve(0, CharacterAttribute->Level);
 
     int iItemLevel = pItem->Level;
 
@@ -2383,6 +2391,7 @@ bool IsRequireEquipItem(ITEM* pItem)
         }
     }
 
+    if (pItem->hasSoloQuote) { iDecNeedStrength = 0; iDecNeedDex = 0; }
     if (pItem->RequireStrength - iDecNeedStrength > wStrength)
         return false;
     if (pItem->RequireDexterity - iDecNeedDex > wDexterity)
@@ -2396,7 +2405,7 @@ bool IsRequireEquipItem(ITEM* pItem)
     if (pItem->RequireLevel > wLevel)
         return false;
 
-    if (pItem->Type == ITEM_DARK_RAVEN_ITEM)
+    if (!pItem->hasSoloQuote && pItem->Type == ITEM_DARK_RAVEN_ITEM)
     {
         PET_INFO* pPetInfo         = giPetManager::GetPetInfo(pItem);
         WORD      wRequireCharisma = static_cast<WORD>((185 + pPetInfo->m_wLevel * 15) & 0xFFFF);

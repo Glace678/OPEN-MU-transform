@@ -83,7 +83,10 @@ internal sealed class PlayerExperience
         var killerRank = BalanceV1.IsEnabled(configuration)
             ? BalanceV1.GetCombatRank(attributes[Stats.Level], attributes[Stats.MasterLevel])
             : attributes[Stats.TotalLevel];
-        var experience = killedObject.CalculateBaseExperience(killerRank, configuration);
+        var usesCampaignReward = isMasterExperience
+            ? SoloTidesStarterExperience.TryGetMasterReward(killedObject, attributes[Stats.MasterLevel], this._player.GameContext, out var campaignReward)
+            : SoloTidesStarterExperience.TryGetBaseReward(killedObject, killerRank, this._player.GameContext, out campaignReward);
+        var experience = usesCampaignReward ? campaignReward : killedObject.CalculateBaseExperience(killerRank, configuration);
         experience *= gameRate;
         experience *= attributes[expRateAttribute] + attributes[Stats.BonusExperienceRate];
         experience *= this._player.CurrentMap?.Definition.ExpMultiplier ?? 1;
@@ -93,6 +96,12 @@ internal sealed class PlayerExperience
             var args = new ExperienceCalculationArgs(killedObject, isMasterExperience, experience);
             await plugInPoint.CalculateExperienceAsync(this._player, args).ConfigureAwait(false);
             experience = args.Experience;
+        }
+
+        if (usesCampaignReward)
+        {
+            // Keep deterministic campaign yields rather than relying on favorable legacy random XP.
+            return double.IsFinite(experience) ? (int)Math.Clamp(experience, 0, int.MaxValue) : 0;
         }
 
         var minMultiplier = attributes[Stats.RandomExperienceMinMultiplier];
@@ -240,7 +249,9 @@ internal sealed class PlayerExperience
             }
 
             player.Attributes[Stats.Level]++;
-            player.SelectedCharacter.LevelUpPoints += (int)player.Attributes[Stats.PointsPerLevelUp];
+            player.SelectedCharacter.LevelUpPoints += SoloTides.IsEnabled(player.GameContext.Configuration)
+                ? SoloTides.PointsForLevel((int)player.Attributes[Stats.Level])
+                : (int)player.Attributes[Stats.PointsPerLevelUp];
             player.SetReclaimableAttributesToMaximum();
             player.Logger.LogDebug("Character {0} leveled up to {1}", player.SelectedCharacter.Name, player.Attributes[Stats.Level]);
 

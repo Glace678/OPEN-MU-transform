@@ -50,6 +50,9 @@
 #include "Core/Platform/PlatformDetect.h"
 #include "Network/Server/SoloCashShopPackets.h"
 #include "Network/Server/MerchantPricePackets.h"
+#include "Network/Server/TravelQuoteCache.h"
+#include "Network/Server/SoloBudgetSheet.h"
+#include "Network/Server/SoloItemSheet.h"
 #include "Network/Server/ItemWireLayout.h"
 #include "Network/Server/PacketDispatchPolicy.h"
 #include "Data/GameConfig/GameConfig.h"
@@ -915,6 +918,9 @@ void ReceiveChangePassword(const BYTE* ReceiveBuffer)
 
 void ReceiveCharacterListExtended(const std::span<const BYTE> Packet)
 {
+    Network::SoloSheet::Skills().Reset();
+    Network::SoloSheet::Items().Reset();
+    Network::SoloSheet::HeroStats().Reset();
     if (Packet.size() < sizeof(PHEADER_DEFAULT_CHARACTER_LIST))
     {
         g_ErrorReport.Write(L"Rejected truncated character list header (%zu bytes).\r\n", Packet.size());
@@ -1128,6 +1134,10 @@ extern void StopMusic();
 void InitGame()
 {
     Network::MerchantPrices::Cache().Reset();
+    Network::TravelQuotes::Cache().Reset();
+    Network::SoloSheet::Skills().Reset();
+    Network::SoloSheet::Items().Reset();
+    Network::SoloSheet::HeroStats().Reset();
     EnableUse      = 0;
     SendGetItem    = -1;
     SummonLife     = 0;
@@ -14889,7 +14899,21 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
             }
             break;
         case Network::MerchantPrices::QuoteCache::PacketCode:
-            Network::MerchantPrices::Cache().Receive(received_span);
+            if (received_span.size() > 4 && received_span[4] == 4)
+            {
+                if (Network::SoloSheet::HeroStats().Receive(received_span)) gSkillManager.InvalidateSkillAttributeRequirementsCache();
+            }
+            else if (received_span.size() > 4 && received_span[4] == 3)
+                (void)Network::SoloSheet::Items().Receive(received_span);
+            else if (received_span.size() > 4 && received_span[4] == 2)
+            {
+                if (Network::SoloSheet::Skills().Receive(received_span))
+                    gSkillManager.InvalidateSkillAttributeRequirementsCache();
+            }
+            else if (received_span.size() > 4 && received_span[4] == Network::TravelQuotes::QuoteCache::Subtype)
+                (void)Network::TravelQuotes::Cache().Receive(received_span);
+            else
+                Network::MerchantPrices::Cache().Receive(received_span);
             break;
         case 0x31:
             //AddDebugText(ReceiveBuffer,Size);

@@ -58,6 +58,8 @@ public class GameContext : AsyncDisposable, IGameContext
 
     private readonly IDisposable _configChangeHandlerRegistration;
 
+    private readonly SoloTidesPopulation? _soloTidesPopulation;
+
     private int _periodicTasksStopped;
 
     /// <summary>
@@ -76,6 +78,11 @@ public class GameContext : AsyncDisposable, IGameContext
         {
             BalanceV1.ValidateProfileMarkers(configuration);
             this.Configuration = configuration;
+            if (SoloTides.IsEnabled(configuration))
+            {
+                this._soloTidesPopulation = new SoloTidesPopulation(TimeProvider.System, this.ReadSoloTidesRoster);
+            }
+
             this.PersistenceContextProvider = persistenceContextProvider;
             this.PlugInManager = plugInManager;
             this._mapInitializer = mapInitializer;
@@ -186,6 +193,16 @@ public class GameContext : AsyncDisposable, IGameContext
 
     /// <inheritdoc />
     public int PlayerCount => this._playerList.Count;
+
+    /// <summary>Returns the current captured tide from the per-shard population sample.</summary>
+    internal double GetSoloTidesWorldTide() => this._soloTidesPopulation?.GetWorldTide() ?? 0;
+
+    /// <summary>Returns the non-monotonic portion of the reward budget for the actual map.</summary>
+    internal double GetSoloTidesLocalTide(Guid map) => this._soloTidesPopulation?.GetLocalTide(map) ?? 0;
+
+    /// <summary>Returns the captured non-monotonic respawn delay for an eligible kill.</summary>
+    internal TimeSpan GetSoloTidesRespawnDelay(TimeSpan baseline, Guid map) =>
+        this._soloTidesPopulation?.GetRespawnDelay(baseline, map) ?? baseline;
 
     /// <summary>
     /// Gets the name of the meter of this class.
@@ -614,6 +631,7 @@ public class GameContext : AsyncDisposable, IGameContext
 
         try
         {
+            this._soloTidesPopulation?.Sample();
             if (this.PlugInManager.GetPlugInPoint<IPeriodicTaskPlugIn>() is { } plugInPoint)
             {
                 await plugInPoint.ExecuteTaskAsync(this).ConfigureAwait(false);
@@ -644,6 +662,19 @@ public class GameContext : AsyncDisposable, IGameContext
         {
             // This should never happen as we already handle Exceptions in player.RegenerateAsync.
             // However, if the player disconnects in the meantime, it could happen :-).
+        }
+    }
+
+    private IEnumerable<(string Account, Guid Map)> ReadSoloTidesRoster()
+    {
+        foreach (var (_, player) in this.PlayersByCharacterName)
+        {
+            // OfflinePlayer also covers the server-owned BotPlayer subclass.
+            if (player is not Offline.OfflinePlayer && player.IsConnected && !player.IsTemplatePlayer
+                && player.Account?.LoginName is { } account && player.CurrentMap is { } map)
+            {
+                yield return (account, map.Id);
+            }
         }
     }
 

@@ -69,6 +69,7 @@ public class SkillListViewPlugIn : ISkillListViewPlugIn
 
         var skillIndex = this.AddSkillToList(skill);
         await this._player.Connection.SendSkillAddedAsync(skillIndex, (ushort)skill.Number, 0).ConfigureAwait(false);
+        await SoloTidesBudgetSheet.SendSkillsAsync(this._player).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -87,6 +88,7 @@ public class SkillListViewPlugIn : ISkillListViewPlugIn
         {
             await this._player.Connection.SendSkillRemovedAsync((byte)skillIndex, (ushort)skill.Number).ConfigureAwait(false);
             this.SkillList[skillIndex] = null;
+            await SoloTidesBudgetSheet.SendSkillsAsync(this._player).ConfigureAwait(false);
         }
     }
 
@@ -140,6 +142,7 @@ public class SkillListViewPlugIn : ISkillListViewPlugIn
         }
 
         await connection.SendAsync(Write).ConfigureAwait(false);
+        await SoloTidesBudgetSheet.SendSkillsAsync(this._player).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

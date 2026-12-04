@@ -346,12 +346,18 @@ internal sealed class BotGenerator
     /// finished cycles were invested and wiped again at each reset, so only the current cycle's count;
     /// without it every cycle's investment survived and still counts.
     /// </summary>
-    private static int CalculateLevelUpPoints(CharacterClass characterClass, int level, int seededResets, ResetConfiguration? resetConfiguration, int bonusPerLevel)
+    private static int CalculateLevelUpPoints(CharacterClass characterClass, int level, int seededResets, ResetConfiguration? resetConfiguration, GameConfiguration configuration)
     {
-        var pointsPerLevel = (int)characterClass.StatAttributes.First(a => a.Attribute == Stats.PointsPerLevelUp).BaseValue + bonusPerLevel;
+        var campaign = SoloTides.IsEnabled(configuration);
+        var pointsPerLevel = (int)characterClass.StatAttributes.First(a => a.Attribute == Stats.PointsPerLevelUp).BaseValue
+            + SoloBalance.GetLevelUpPointBonus(configuration);
+        int GetCyclePoints(int startingLevel, int reachedLevel) => campaign
+            ? SoloTides.PointsFromLevels(startingLevel, reachedLevel)
+            : Math.Max(0, reachedLevel - startingLevel) * pointsPerLevel;
+
         if (seededResets <= 0 || resetConfiguration is null)
         {
-            return (level - 1) * pointsPerLevel;
+            return GetCyclePoints(1, level);
         }
 
         var pointsPerResetOverride = (int)(characterClass.StatAttributes.FirstOrDefault(a => a.Attribute == Stats.PointsPerReset)?.BaseValue ?? 0f);
@@ -364,14 +370,14 @@ internal sealed class BotGenerator
                 : resetPoints + progression.PointsForReset;
         }
 
-        var currentCyclePoints = Math.Max(0, level - resetConfiguration.LevelAfterReset) * pointsPerLevel;
+        var currentCyclePoints = GetCyclePoints(resetConfiguration.LevelAfterReset, level);
         if (resetConfiguration.ResetStats)
         {
             return resetPoints + currentCyclePoints;
         }
 
-        var firstCyclePoints = Math.Max(0, resetConfiguration.RequiredLevel - 1) * pointsPerLevel;
-        var laterCyclesPoints = (seededResets - 1) * Math.Max(0, resetConfiguration.RequiredLevel - resetConfiguration.LevelAfterReset) * pointsPerLevel;
+        var firstCyclePoints = GetCyclePoints(1, resetConfiguration.RequiredLevel);
+        var laterCyclesPoints = (seededResets - 1) * GetCyclePoints(resetConfiguration.LevelAfterReset, resetConfiguration.RequiredLevel);
         return resetPoints + firstCyclePoints + laterCyclesPoints + currentCyclePoints;
     }
 
@@ -421,8 +427,7 @@ internal sealed class BotGenerator
         }
 
         character.Experience = experienceTable[Math.Min(level, experienceTable.Length - 1)];
-        character.LevelUpPoints = CalculateLevelUpPoints(characterClass, level, seededResets, resetConfiguration,
-            SoloBalance.GetLevelUpPointBonus(this._gameContext.Configuration));
+        character.LevelUpPoints = CalculateLevelUpPoints(characterClass, level, seededResets, resetConfiguration, this._gameContext.Configuration);
         character.InventoryExtensions = BotInventoryExtensions;
         DistributeStatPoints(character, characterClass, resetConfiguration is not null);
 

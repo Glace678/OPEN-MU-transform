@@ -31,6 +31,18 @@ public abstract class RecoverConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn, IS
     /// <inheritdoc/>
     public override async ValueTask<bool> ConsumeItemAsync(Player player, Item item, Item? targetItem, FruitUsage fruitUsage)
     {
+        if (SoloTidesRecovery.TryGetRule(player.GameContext.Configuration, item, this.CurrentAttribute, out var soloRule))
+        {
+            if (!base.CheckPreconditions(player, item) || !SoloTidesRecovery.TryBegin(player, soloRule))
+            {
+                return false;
+            }
+
+            await this.ConsumeSourceItemAsync(player, item).ConfigureAwait(false);
+            await this.RecoverAsync(player, item).ConfigureAwait(false);
+            return true;
+        }
+
         if (this.TryGetBalanceV1Rule(player, item, out var balanceRule))
         {
             if (!this.CheckPreconditions(player, item)
@@ -65,6 +77,14 @@ public abstract class RecoverConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn, IS
     {
         if (player.Attributes is null)
         {
+            return;
+        }
+
+        if (SoloTidesRecovery.TryGetRule(player.GameContext.Configuration, item, this.CurrentAttribute, out var soloRule))
+        {
+            player.Attributes[this.CurrentAttribute] = soloRule.Apply(
+                player.Attributes[this.CurrentAttribute], player.Attributes[this.MaximumAttribute]);
+            await this.OnAfterRecoverAsync(player).ConfigureAwait(false);
             return;
         }
 

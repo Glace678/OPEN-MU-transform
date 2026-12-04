@@ -48,16 +48,17 @@ public class PlayerLosesExperienceAfterDeathPlugIn : IAttackableGotKilledPlugIn,
         }
 
         this.Configuration ??= CreateDefaultConfiguration();
+        var campaign = SoloTides.IsEnabled(player.GameContext.Configuration) && selectedCharacter.State <= HeroState.Normal;
         if (characterClass.IsMasterClass)
         {
-            if (this.CalculateNewExperience(selectedCharacter, selectedCharacter.MasterExperience, player.GameContext.MasterExperienceTable, attributes, Stats.MasterLevel, player.GameContext.Configuration.MaximumMasterLevel) is { } newExperience)
+            if (this.CalculateNewExperience(selectedCharacter, selectedCharacter.MasterExperience, player.GameContext.MasterExperienceTable, attributes, Stats.MasterLevel, player.GameContext.Configuration.MaximumMasterLevel, campaign) is { } newExperience)
             {
                 selectedCharacter.MasterExperience = newExperience;
             }
         }
         else
         {
-            if (this.CalculateNewExperience(selectedCharacter, selectedCharacter.Experience, player.GameContext.ExperienceTable, attributes, Stats.Level, player.GameContext.Configuration.MaximumLevel) is { } newExperience)
+            if (this.CalculateNewExperience(selectedCharacter, selectedCharacter.Experience, player.GameContext.ExperienceTable, attributes, Stats.Level, player.GameContext.Configuration.MaximumLevel, campaign) is { } newExperience)
             {
                 selectedCharacter.Experience = newExperience;
             }
@@ -128,7 +129,7 @@ public class PlayerLosesExperienceAfterDeathPlugIn : IAttackableGotKilledPlugIn,
         };
     }
 
-    private long? CalculateNewExperience(Character character, long currentExperience, long[] expTable, IAttributeSystem attributes, AttributeDefinition levelDefinition, int maximumLevel)
+    private long? CalculateNewExperience(Character character, long currentExperience, long[] expTable, IAttributeSystem attributes, AttributeDefinition levelDefinition, int maximumLevel, bool campaign)
     {
         var level = (int)attributes[levelDefinition];
         if (level >= maximumLevel)
@@ -139,7 +140,9 @@ public class PlayerLosesExperienceAfterDeathPlugIn : IAttackableGotKilledPlugIn,
         var expForCurrentLevel = expTable[level];
         var expForNextLevel = expTable[level + 1];
         var expDiff = expForNextLevel - expForCurrentLevel;
-        var lossPercentage = this.GetLossPercentage(level, levelDefinition == Stats.MasterLevel, character.State);
+        var lossPercentage = campaign
+            ? SoloTidesContentEconomy.DeathExperienceLossPercentage(level, levelDefinition == Stats.MasterLevel)
+            : this.GetLossPercentage(level, levelDefinition == Stats.MasterLevel, character.State);
 
         // The experience table and the character experience are 64 bit values; the loss must be
         // calculated in the same width so that high tables do not get truncated to a wrong int value.

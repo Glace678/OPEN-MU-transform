@@ -258,7 +258,7 @@ internal static class BotShoppingHandler
     private static async ValueTask<(int Sold, List<Item> Unsold)> SellJunkAsync(OfflinePlayer player, IStorage inventory)
     {
         var junk = GetSellableJunk(player, inventory)
-            .Select(i => (Item: i, Price: PriceCalculator.CalculateSellingPrice(i, i.Durability(), player.GameContext.Configuration)))
+            .Select(i => (Item: i, Price: PriceCalculator.CalculateNpcSalePrice(i, player.GameContext.Configuration)))
             .OrderByDescending(x => x.Price)
             .ToList();
 
@@ -362,9 +362,7 @@ internal static class BotShoppingHandler
             if (inventory.GetItem(slot) is { } item
                 && item.Durability() < item.GetMaximumDurabilityOfOnePiece())
             {
-                var repairPrice = SoloBalance.ScalePrice(
-                    PriceCalculator.CalculateRepairPrice(item, true, player.GameContext.Configuration),
-                    player.GameContext.Configuration);
+                var repairPrice = PriceCalculator.CalculateNpcRepairPrice(item, true, player.GameContext.Configuration);
                 damaged.Add((slot, repairPrice));
             }
         }
