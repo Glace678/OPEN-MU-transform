@@ -1,7 +1,7 @@
 name: Living world / cross-language contract
 on:
   push:
-    branches: ['feature/living-narrative-worlds']
+    branches: [main]
   pull_request:
     paths:
       - 'OpenMU/src/GameLogic/**'

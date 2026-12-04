@@ -44,8 +44,27 @@ internal static class ClusterChecks
         }));
         ModelRoute R(string name,string api,string[] roles,string cache="implicit")=>new(name,api,"https://fixture.invalid/"+name,name,roles,4096,name=="slow"?60:1000,Cache:cache);
         var cluster=new ModelCluster([R("slow","openai",["actor"]),R("actor","openai",["actor"],"openai"),R("scene","anthropic",["scene"],"anthropic")],client);
-        var task=cluster.PerformAsync(w,v,a,"at the bell",default); Check(!task.IsCompleted,"Model delays yield immediately");
-        var performance=await task;
+        // A timer can expire while a cold Windows runner is JIT-compiling before the caller samples task.IsCompleted.
+        // Establish the actual happens-before relation: the transport entered, but the test has not released it.
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var heldClient = new HttpClient(new Handler(async (_, token) =>
+        {
+            entered.TrySetResult();
+            await release.Task.WaitAsync(token);
+            return Reply(JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = good } } } }));
+        }));
+        var heldCluster = new ModelCluster([R("held","openai",["actor"]) with { TimeoutMs = 30000 }], heldClient);
+        var held = heldCluster.PerformAsync(w,v,a with { Partner=null },"at the bell",default);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Check(!held.IsCompleted,"The game caller returns while the model transport is explicitly held");
+        }
+        finally { release.TrySetResult(); }
+        await held;
+        // Independently exercise a real short timeout and failover, rather than relying on its wall-clock timing above.
+        var performance=await cluster.PerformAsync(w,v,a,"at the bell",default);
         Check(performance.Text.Contains("Beren:") && performance.Text.Contains("rings twice") && traces.Count==3,"Finite scene, slow primary -> heterogeneous fallback -> one reply");
         Check(traces.All(t=>!t.Body.Contains("secret-first") && !t.Body.Contains("secret-second")),"No private letters forwarded into either scene prompt");
         Check(traces.Any(t=>t.Route=="/actor" && t.Body.Contains("prompt_cache_key")) && traces.Last().Body.Contains("cache_control"),"Adapter cache controls");
