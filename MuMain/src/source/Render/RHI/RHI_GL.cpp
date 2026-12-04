@@ -8,6 +8,7 @@
 
 #include "stdafx.h"
 #include "Render/RHI/RHI.h"
+#include "Render/RHI/UniformRingRecovery.h"
 #include "Render/Textures/ZzzOpenglUtil.h"  // PlatformSwapBuffers()
 #include "Render/Core/BindState.h"
 #include "Render/Core/GLProcAddress.h"
@@ -594,6 +595,7 @@ struct UboRing
     int        currentSegment          = 0;
     GLsync     fence[kUboRingSegments] = {};
     int        bindingSlot             = -1;
+    bool       replaceBeforeWrite      = false; // an in-flight range could not be retired safely
 
     // GLP-10: content dirty-check shadow state. `lastFrameIndex == g_UboFrameIndex` is what
     // makes a skip safe with a ring buffer -- within a frame the ring only moves forward, so
@@ -638,17 +640,24 @@ void DeleteRingFence(UboRing& ring, int segment)
 // Zero-timeout wait first (the expected case with 3 segments -- see GLP-09's risk note: if
 // this ever genuinely blocks, the fix is a bigger ring, not more segments), falling through
 // to a real blocking wait only if the segment's last writer truly hasn't finished yet.
-void WaitRingSegment(UboRing& ring, int segment)
+bool WaitRingSegment(UboRing& ring, int segment)
 {
-    GLsync fence = ring.fence[segment];
-    if (fence == nullptr)
-        return;
-    GLenum result = fn_glesClientWaitSync(fence, 0, 0);
-    if (result == GL_TIMEOUT_EXPIRED)
-    {
-        fn_glesClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ULL /* 1s */);
-    }
+    const GLsync fence = ring.fence[segment];
+    if (!fence)
+        return true; // unused since allocation; fence creation failure is handled by AdvanceUboRings
+
+    const auto wait = [fence](bool flush) {
+        const GLenum result = fn_glesClientWaitSync(fence, flush ? GL_SYNC_FLUSH_COMMANDS_BIT : 0,
+                                                    flush ? 1000000000ULL : 0);
+        using Result = RHI::Detail::FenceResult;
+        if (result == GL_ALREADY_SIGNALED || result == GL_CONDITION_SATISFIED)
+            return Result::Complete;
+        return result == GL_TIMEOUT_EXPIRED ? Result::Pending : Result::Failed;
+    };
+    if (!RHI::Detail::CanReuseUniformSegment(wait))
+        return false;
     DeleteRingFence(ring, segment);
+    return true;
 }
 
 void DestroyRingBuffer(UboRing& ring)
@@ -685,12 +694,21 @@ void GrowRing(UboRing& ring, GLsizeiptr newSegmentSize)
     fn_glesGenBuffers(1, &id);
     fn_glesBindBuffer(GL_UNIFORM_BUFFER, id);
 
+    ring.persistent = false;
     if (g_Caps.bufferStorage && LoadBufferStorageFunction())
     {
         const GLbitfield storageFlags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
         fn_glesBufferStorage(GL_UNIFORM_BUFFER, totalSize, nullptr, storageFlags);
         ring.mappedPtr  = fn_glesMapBufferRange(GL_UNIFORM_BUFFER, 0, totalSize, storageFlags);
         ring.persistent = (ring.mappedPtr != nullptr);
+        if (!ring.persistent)
+        {
+            // glBufferStorage may have made this name immutable even though the
+            // subsequent map failed. The mutable fallback needs a fresh object.
+            fn_glesDeleteBuffers(1, &id);
+            fn_glesGenBuffers(1, &id);
+            fn_glesBindBuffer(GL_UNIFORM_BUFFER, id);
+        }
     }
 
     if (!ring.persistent)
@@ -705,9 +723,10 @@ void GrowRing(UboRing& ring, GLsizeiptr newSegmentSize)
 
     fn_glesBindBuffer(GL_UNIFORM_BUFFER, 0);
 
-    ring.bufferId       = id;
-    ring.writeOffset    = 0;
-    ring.currentSegment = 0;
+    ring.replaceBeforeWrite = false;
+    ring.bufferId           = id;
+    ring.writeOffset        = 0;
+    ring.currentSegment     = 0;
     for (int s = 0; s < kUboRingSegments; s++)
         ring.fence[s] = nullptr;
 
@@ -739,6 +758,10 @@ UboRing& EnsureRingCapacity(int bindingSlot, GLsizeiptr alignedSize)
         // streaming VBO ring already exhibits.
         GrowRing(ring, alignedSize * 8);
     }
+    else if (ring.replaceBeforeWrite)
+    {
+        GrowRing(ring, std::max(ring.segmentSize, alignedSize));
+    }
     else if (ring.writeOffset + alignedSize > ring.segmentSize)
     {
         GLsizeiptr newSegment = ring.segmentSize;
@@ -763,14 +786,21 @@ void AdvanceUboRings()
     for (auto& kv : g_UboRings)
     {
         UboRing& ring = kv.second;
-        if (ring.bufferId == 0)
+        if (ring.bufferId == 0 || ring.replaceBeforeWrite)
             continue;
 
-        DeleteRingFence(ring, ring.currentSegment);
-        ring.fence[ring.currentSegment] = fn_glesFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        const int finished = ring.currentSegment;
+        DeleteRingFence(ring, finished);
+        ring.fence[finished] = fn_glesFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
 
-        ring.currentSegment = (ring.currentSegment + 1) % kUboRingSegments;
-        WaitRingSegment(ring, ring.currentSegment);
+        ring.currentSegment = (finished + 1) % kUboRingSegments;
+        if (!ring.fence[finished] || !WaitRingSegment(ring, ring.currentSegment))
+        {
+            // Unknown completion is not permission to overwrite a range. Keep
+            // its old binding live until the next real upload can replace it.
+            ring.replaceBeforeWrite = true;
+            continue;
+        }
         ring.writeOffset = 0;
     }
 }
@@ -884,13 +914,13 @@ void UpdateUniformBlock(BufferHandle handle, const void* data, size_t sizeBytes)
     else
     {
         fn_glesBindBuffer(GL_UNIFORM_BUFFER, ring.bufferId);
-        void* dst = fn_glesMapBufferRange(GL_UNIFORM_BUFFER, writeOffset, (GLsizeiptr)sizeBytes,
-                                          GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
-        if (dst != nullptr)
-        {
-            memcpy(dst, data, sizeBytes);
-            fn_glesUnmapBuffer(GL_UNIFORM_BUFFER);
-        }
+        RHI::Detail::WriteMutableUniformRange(
+            data, sizeBytes,
+            [&] { return fn_glesMapBufferRange(GL_UNIFORM_BUFFER, writeOffset, (GLsizeiptr)sizeBytes,
+                                               GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT); },
+            [] { return fn_glesUnmapBuffer(GL_UNIFORM_BUFFER) != GL_FALSE; },
+            [&] { fn_glesBufferData(GL_UNIFORM_BUFFER, ring.segmentSize * kUboRingSegments, nullptr, GL_DYNAMIC_DRAW); },
+            [&] { fn_glesBufferSubData(GL_UNIFORM_BUFFER, writeOffset, (GLsizeiptr)sizeBytes, data); });
         fn_glesBindBuffer(GL_UNIFORM_BUFFER, 0);
         FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
     }
