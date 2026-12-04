@@ -1052,28 +1052,28 @@ if (MSVC)
     turbojpeg-static
   )
 
-  # Locate required DLLs in bin directory
-  set(DLL_SEARCH_PATH "${CMAKE_CURRENT_SOURCE_DIR}/bin")
-  set(REQUIRED_DLL_NAMES glew32 ogg vorbisfile)
-  set(REQUIRED_DLLS)
-
-  foreach(DLL_NAME IN LISTS REQUIRED_DLL_NAMES)
+  # Preserve DLLs from older distribution bundles when present, but do not require
+  # those bundles on a clean checkout. GL dispatch uses SDL_GL_GetProcAddress;
+  # the SDL3_mixer target builds the Vorbis decoder in (no ogg/vorbisfile DLL).
+  set(OPTIONAL_LEGACY_DLLS)
+  foreach(DLL_NAME IN ITEMS glew32 ogg vorbisfile)
     find_file(${DLL_NAME}_DLL
       NAMES "${DLL_NAME}.dll"
-      PATHS "${DLL_SEARCH_PATH}"
+      PATHS "${CMAKE_CURRENT_SOURCE_DIR}/bin"
       NO_DEFAULT_PATH
-      REQUIRED
     )
-    list(APPEND REQUIRED_DLLS "${${DLL_NAME}_DLL}")
+    if(${DLL_NAME}_DLL)
+      list(APPEND OPTIONAL_LEGACY_DLLS "${${DLL_NAME}_DLL}")
+    endif()
   endforeach()
-
-  # Copy required DLLs to build directory for MSVC builds
-  add_custom_command(TARGET Main POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      ${REQUIRED_DLLS}
-      $<TARGET_FILE_DIR:Main>
-    COMMENT "Copying required DLLs to build directory"
-  )
+  if(OPTIONAL_LEGACY_DLLS)
+    add_custom_command(TARGET Main POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${OPTIONAL_LEGACY_DLLS}
+        $<TARGET_FILE_DIR:Main>
+      COMMENT "Copying optional legacy bundle DLLs to the build directory"
+    )
+  endif()
 endif()
 
 # .NET Client Library and tools (platform-agnostic, requires dotnet SDK)
