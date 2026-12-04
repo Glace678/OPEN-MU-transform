@@ -26,7 +26,16 @@ var design = Design.Load(designPath);
 var rules = new Rules(design);
 var simulation = new Simulation(rules);
 var checks = new Checks(rules, simulation);
-checks.Run();
+try
+{
+    checks.Run();
+}
+catch (InvalidDataException ex)
+{
+    Console.Error.WriteLine($"Invalid balance design: {ex.Message}");
+    return 1;
+}
+
 Console.WriteLine($"Checks: {checks.Passed} passed, {checks.Failures.Count} failed");
 foreach (var failure in checks.Failures.Take(40)) Console.WriteLine("FAIL: " + failure);
 WriteJson("verification.json", new
@@ -50,6 +59,7 @@ var progression = new List<ProgressionResult>();
 var combatRows = new List<object>();
 var economyRows = new List<object>();
 var bossRows = new List<object>();
+var progressionStallFailures = new List<string>();
 var bossFailures = new List<string>();
 foreach (var cls in design.Classes)
 foreach (var build in cls.Builds)
@@ -58,7 +68,7 @@ foreach (var build in cls.Builds)
     progression.Add(progress);
     Console.WriteLine($"{cls.Id}/{build.Id}: normal={progress.NormalHours:F1}h master={progress.MasterHours:F1}h");
     if (progress.StalledNormalLevel is not null || progress.StalledMasterLevel is not null)
-        bossFailures.Add($"{cls.Id}/{build.Id}: stalled normal={progress.StalledNormalLevel}, master={progress.StalledMasterLevel}");
+        progressionStallFailures.Add($"{cls.Id}/{build.Id}: stalled normal={progress.StalledNormalLevel}, master={progress.StalledMasterLevel}");
     foreach (var level in new[] { 1, 20, 40, 80, 120, 180, 220, 300, 400 })
     foreach (var gear in design.Gear)
     {
@@ -131,7 +141,11 @@ if (bestNormal.Max() / bestNormal.Min() > 1.25) tuningFailures.Add("Best normal 
 if (bestMaster.Max() / bestMaster.Min() > 1.25) tuningFailures.Add("Best master build per class spread exceeds 25%.");
 if (normalRange.Max / normalRange.Min > 1.45 || masterRange.Max / masterRange.Min > 1.45)
     tuningFailures.Add("All-build progression spread exceeds 45%.");
-var accepted = checks.Failures.Count == 0 && bossFailures.Count == 0 && tuningFailures.Count == 0 && (coverage is null || coverage.Errors.Length == 0);
+var accepted = checks.Failures.Count == 0
+    && progressionStallFailures.Count == 0
+    && bossFailures.Count == 0
+    && tuningFailures.Count == 0
+    && (coverage is null || coverage.Errors.Length == 0);
 WriteJson("acceptance.json", new
 {
     acceptedAsIndependentCandidate = accepted, deployableToExistingServer = false,
@@ -139,12 +153,12 @@ WriteJson("acceptance.json", new
     expectedBestClassMasterSpread = bestMaster.Max() / bestMaster.Min(),
     allBuildNormalSpread = normalRange.Max / normalRange.Min,
     allBuildMasterSpread = masterRange.Max / masterRange.Min,
-    tuningFailures, bossFailures, coverageErrors = coverage?.Errors,
+    tuningFailures, progressionStallFailures, bossFailures, coverageErrors = coverage?.Errors,
 });
 var report = new StringBuilder();
 report.AppendLine("# 数值候选版验证报告\n");
 report.AppendLine($"配置版本：{design.Version}。生成日：{DateTimeOffset.Now:yyyy-MM-dd}。\n");
-report.AppendLine($"规则检查：{checks.Passed} 通过，{checks.Failures.Count} 失败。Boss 生存门槛未通过组合：{bossFailures.Count}。\n");
+report.AppendLine($"规则检查：{checks.Passed} 通过，{checks.Failures.Count} 失败。升级停滞组合：{progressionStallFailures.Count}。Boss 生存门槛未通过组合：{bossFailures.Count}。\n");
 if (coverage is not null)
     report.AppendLine($"实际内容映射：{coverage.MappedMonsterVariants} 个地图/怪物/难度组合；{coverage.Errors.Length} 个编号错误；{coverage.SkillsNeedingMapping} 个技能仍需效果或大师节点级接入。\n");
 report.AppendLine($"标准装备、标准档位下的期望模型：普通 1–400 为 {normalRange.Min:F1}–{normalRange.Max:F1} 小时；大师 0–200 为 {masterRange.Min:F1}–{masterRange.Max:F1} 小时。\n");
@@ -153,8 +167,10 @@ report.AppendLine("| 职业 | 流派 | 普通小时 | 大师小时 | 合计小�
 foreach (var p in progression)
     report.AppendLine($"| {p.ClassId} | {p.BuildId} | {p.NormalHours:F1} | {p.MasterHours:F1} | {p.NormalHours + p.MasterHours:F1} |");
 report.AppendLine("\n## 未通过项目\n");
-if (checks.Failures.Count + bossFailures.Count + tuningFailures.Count + (coverage?.Errors.Length ?? 0) == 0) report.AppendLine("本轮已执行检查没有未通过项。下面的接入限制仍然存在。\n");
-foreach (var fail in checks.Failures.Concat(bossFailures)) report.AppendLine("- " + fail);
+if (accepted) report.AppendLine("本轮已执行检查没有未通过项。下面的接入限制仍然存在。\n");
+foreach (var fail in checks.Failures) report.AppendLine("- " + fail);
+foreach (var fail in progressionStallFailures) report.AppendLine("- 升级停滞：" + fail);
+foreach (var fail in bossFailures) report.AppendLine("- Boss 胜率：" + fail);
 foreach (var fail in tuningFailures) report.AppendLine("- " + fail);
 foreach (var fail in coverage?.Errors ?? []) report.AppendLine("- " + fail);
 report.AppendLine("\n## 验证边界\n");
@@ -165,6 +181,7 @@ report.AppendLine("- Boss 每组 64 个固定随机种子，仅用于发现候�
 report.AppendLine("- 经济的强化预算是可选消费预算，并非强制扣费；不消费时余额会继续增长。");
 report.AppendLine("- 请先完成 docs/接入清单.md 中的运行时接口、客户端显示与存档迁移，再进行真实试玩。");
 File.WriteAllText(Path.Combine(output, "验证报告.md"), report.ToString(), new UTF8Encoding(false));
+Console.WriteLine($"Progression stall failures: {progressionStallFailures.Count}");
 Console.WriteLine($"Boss acceptance failures: {bossFailures.Count}");
 Console.WriteLine($"Artifacts: {output}");
 return accepted ? 0 : 1;

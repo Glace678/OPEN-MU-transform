@@ -20,6 +20,11 @@ function(resolve_platform system_name pointer_size processor osx_architectures)
     OUT_PLATFORM actual_platform
     OUT_EXTRA_ARGS actual_extra_args)
 
+  if(NOT "-p:ci=true" IN_LIST actual_extra_args)
+    message(FATAL_ERROR
+      "${system_name} ${processor}: Native AOT publish must not regenerate checked-in sources")
+  endif()
+
   set(ACTUAL_LIBRARY "${actual_library}" PARENT_SCOPE)
   set(ACTUAL_RID "${actual_rid}" PARENT_SCOPE)
   set(ACTUAL_PLATFORM "${actual_platform}" PARENT_SCOPE)
@@ -47,6 +52,11 @@ assert_equal("${ACTUAL_RID}" "linux-bionic-arm64" "Android arm64 RID")
 assert_equal("${ACTUAL_PLATFORM}" "arm64" "Android arm64 platform")
 assert_equal("${ACTUAL_EXTRA_ARGS}" "-p:ci=true;-p:NativeLib=Shared" "Android build arguments")
 
+resolve_platform("iOS" 8 "arm64" "")
+assert_equal("${ACTUAL_LIBRARY}" "libMUnique.Client.Library.dylib" "iOS library name")
+assert_equal("${ACTUAL_RID}" "ios-arm64" "iOS arm64 RID")
+assert_equal("${ACTUAL_PLATFORM}" "arm64" "iOS arm64 platform")
+
 # OpenHarmony: phones/tablets are arm64, HarmonyOS PCs can be x86_64. Both use
 # the lib*.so soname that Connection.h dlopens under __OHOS__.
 resolve_platform("OHOS" 8 "aarch64" "")
@@ -63,8 +73,8 @@ assert_equal("${ACTUAL_PLATFORM}" "x64" "HarmonyOS x64 platform")
 resolve_platform("Windows" 8 "AMD64" "")
 assert_equal("${ACTUAL_LIBRARY}" "MUnique.Client.Library.dll" "Windows library name")
 assert_equal("${ACTUAL_RID}" "win-x64" "Windows x64 RID")
-assert_equal("${ACTUAL_EXTRA_ARGS}" "-p:IlcUseEnvironmentalTools=true" "Windows build arguments")
+assert_equal("${ACTUAL_EXTRA_ARGS}" "-p:ci=true;-p:IlcUseEnvironmentalTools=true" "Windows build arguments")
 
 resolve_platform("Windows" 4 "x86" "")
 assert_equal("${ACTUAL_RID}" "win-x86" "Windows x86 RID")
-assert_equal("${ACTUAL_EXTRA_ARGS}" "-p:IlcUseEnvironmentalTools=true" "Windows x86 build arguments")
+assert_equal("${ACTUAL_EXTRA_ARGS}" "-p:ci=true;-p:IlcUseEnvironmentalTools=true" "Windows x86 build arguments")

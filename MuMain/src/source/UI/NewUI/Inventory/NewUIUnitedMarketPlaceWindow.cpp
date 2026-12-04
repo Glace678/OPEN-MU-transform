@@ -47,7 +47,7 @@ bool CNewUIUnitedMarketPlaceWindow::Create(CNewUIManager* pNewUIMng, CNewUI3DRen
 
     LoadImages();
 
-    InitButton(&m_BtnEnter, m_Pos.x + INVENTORY_WIDTH / 2 - 27, m_Pos.y + 230, I18N::Game::Warp3016);
+    InitButton(&m_BtnEnter, m_Pos.x + INVENTORY_WIDTH / 2 - 27, m_Pos.y + 230, &I18N::Game::Warp3016);
 
     m_BtnClose.ChangeButtonImgState(true, IMAGE_UNITEDMARKETPLACEWINDOW_BTN_CLOSE);
     m_BtnClose.ChangeButtonInfo(x + 13, y + 392, 36, 29);
@@ -59,9 +59,9 @@ bool CNewUIUnitedMarketPlaceWindow::Create(CNewUIManager* pNewUIMng, CNewUI3DRen
 }
 
 void CNewUIUnitedMarketPlaceWindow::InitButton(CNewUIButton* pNewUIButton, int iPos_x, int iPos_y,
-                                               const wchar_t* pCaption)
+                                               const wchar_t* const* captionSlot)
 {
-    pNewUIButton->ChangeText(pCaption);
+    pNewUIButton->ChangeText(captionSlot);
     pNewUIButton->ChangeTextBackColor(RGBA(255, 255, 255, 0));
     pNewUIButton->ChangeButtonImgState(true, IMAGE_UNITEDMARKETPLACEWINDOW_BUTTON, true);
     pNewUIButton->ChangeButtonInfo(iPos_x, iPos_y, 53, 23);

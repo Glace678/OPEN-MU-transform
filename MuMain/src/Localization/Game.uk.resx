@@ -682,7 +682,7 @@
     <comment>legacy_id=165</comment>
   </data>
   <data name="STR" xml:space="preserve">
-    <value>ВУЛ</value>
+    <value>СИЛ</value>
     <comment>legacy_id=166</comment>
   </data>
   <data name="AGI" xml:space="preserve">
@@ -7228,7 +7228,7 @@
     <comment>legacy_id=1953</comment>
   </data>
   <data name="Your role as a guardian will be cancelled when you warp." xml:space="preserve">
-    <value>Ваша роль опікуна буде скасована, коли ви деформуєтесь.</value>
+    <value>Після телепортації ви втратите роль опікуна.</value>
     <comment>legacy_id=1954</comment>
   </data>
   <data name="You have been disqualified to be a guardian." xml:space="preserve">
@@ -7800,11 +7800,11 @@
     <comment>legacy_id=2173</comment>
   </data>
   <data name="You can't warp to the Refinery Tower." xml:space="preserve">
-    <value>Ви не можете деформуватися до вежі нафтопереробного заводу.</value>
+    <value>Ви не можете телепортуватися до вежі нафтопереробного заводу.</value>
     <comment>legacy_id=2174</comment>
   </data>
   <data name="You can't warp wearing the Ring of Transformation." xml:space="preserve">
-    <value>Ви не можете деформуватися, одягнувши Перстень Трансформації.</value>
+    <value>Ви не можете телепортуватися, одягнувши Перстень Трансформації.</value>
     <comment>legacy_id=2175</comment>
   </data>
   <data name="YouCanOnlyWarpRidingA" xml:space="preserve">
@@ -8056,7 +8056,7 @@
     <comment>legacy_id=2239</comment>
   </data>
   <data name="Before my parents died, they taught me how to make the portion." xml:space="preserve">
-    <value>Перед смертю моїх батьків вони навчили мене готувати порцію.</value>
+    <value>Перед смертю моїх батьків вони навчили мене готувати зілля.</value>
     <comment>legacy_id=2240</comment>
   </data>
   <data name="Queen Ariel will bless you." xml:space="preserve">
@@ -11493,7 +11493,7 @@
     <comment>legacy_id=3358</comment>
   </data>
   <data name="Increases attack speed by 10d" xml:space="preserve">
-    <value>Збільшує швидкість атаки на 10d</value>
+    <value>Збільшує швидкість атаки на 10</value>
     <comment>legacy_id=3359</comment>
   </data>
   <data name="Increases max Mana by 6%%" xml:space="preserve">
@@ -13374,5 +13374,8 @@
   </data>
   <data name="InvalidGuildRelationShipResult" xml:space="preserve">
     <value>Invalid GuildRelationShipResult</value>
+  </data>
+  <data name="SkillCooldownSeconds" xml:space="preserve">
+    <value>Перезарядка: %.1f с</value>
   </data>
 </root>

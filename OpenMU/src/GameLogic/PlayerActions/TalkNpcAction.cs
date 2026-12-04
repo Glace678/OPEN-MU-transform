@@ -8,6 +8,7 @@ using MUnique.OpenMU.GameLogic.MiniGames;
 using MUnique.OpenMU.GameLogic.NPC;
 using MUnique.OpenMU.GameLogic.PlayerActions.Quests;
 using MUnique.OpenMU.GameLogic.PlugIns;
+using MUnique.OpenMU.GameLogic.Properties;
 using MUnique.OpenMU.GameLogic.Views;
 using MUnique.OpenMU.GameLogic.Views.Guild;
 using MUnique.OpenMU.GameLogic.Views.NPC;
@@ -179,7 +180,9 @@ public class TalkNpcAction
 
         if (!quests.Any())
         {
-            await player.InvokeViewPlugInAsync<IShowMessageOfObjectPlugIn>(p => p.ShowMessageOfObjectAsync("I have no quests for you.", player.OpenedNpc)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowMessageOfObjectPlugIn>(p => p.ShowMessageOfObjectAsync(
+                player.GetLocalizedMessage(nameof(PlayerMessage.LegacyQuestNpcNoQuestsForClass)),
+                player.OpenedNpc)).ConfigureAwait(false);
             player.OpenedNpc = null;
             await player.PlayerState.TryAdvanceToAsync(PlayerState.EnteredWorld).ConfigureAwait(false);
             return;
@@ -188,7 +191,7 @@ public class TalkNpcAction
         if (quests.All(quest => quest.MinimumCharacterLevel > player.Level))
         {
             await player.InvokeViewPlugInAsync<IShowMessageOfObjectPlugIn>(p => p.ShowMessageOfObjectAsync(
-                "I have nothing to do for you. Come back with more power.",
+                player.GetLocalizedMessage(nameof(PlayerMessage.LegacyQuestNpcLevelTooLow)),
                 player.OpenedNpc)).ConfigureAwait(false);
             player.OpenedNpc = null;
             await player.PlayerState.TryAdvanceToAsync(PlayerState.EnteredWorld).ConfigureAwait(false);
@@ -201,7 +204,7 @@ public class TalkNpcAction
         if (questState?.LastFinishedQuest?.Number >= maxQuestNumber)
         {
             await player.InvokeViewPlugInAsync<IShowMessageOfObjectPlugIn>(p => p.ShowMessageOfObjectAsync(
-                "I have nothing to do for you. You solved all my quests already.",
+                player.GetLocalizedMessage(nameof(PlayerMessage.LegacyQuestNpcAllQuestsCompleted)),
                 player.OpenedNpc)).ConfigureAwait(false);
             player.OpenedNpc = null;
             await player.PlayerState.TryAdvanceToAsync(PlayerState.EnteredWorld).ConfigureAwait(false);

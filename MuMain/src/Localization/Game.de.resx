@@ -2048,11 +2048,11 @@
     <comment>legacy_id=545</comment>
   </data>
   <data name="Rasa" xml:space="preserve">
-    <value>*&quot;Rasa.</value>
+    <value>Rasa</value>
     <comment>legacy_id=546</comment>
   </data>
   <data name="Rance" xml:space="preserve">
-    <value>rungs-</value>
+    <value>Rance</value>
     <comment>legacy_id=547</comment>
   </data>
   <data name="Tarh" xml:space="preserve">
@@ -2381,7 +2381,7 @@
     <comment>legacy_id=630</comment>
   </data>
   <data name="Increase Wizardry Dmg +level/20" xml:space="preserve">
-    <value>Erhöhe den Zauberschaden um +20</value>
+    <value>Erhöht den Zauberschaden um +Stufe/20</value>
     <comment>legacy_id=631</comment>
   </data>
   <data name="Increase Wizardry Dmg +%d%%" xml:space="preserve">
@@ -3281,7 +3281,7 @@
     <comment>legacy_id=880</comment>
   </data>
   <data name="Duration: %dseconds" xml:space="preserve">
-    <value>Dauer: %dSekunden</value>
+    <value>Dauer: %d Sekunden</value>
     <comment>legacy_id=881</comment>
   </data>
   <data name="Using accumulated stone" xml:space="preserve">
@@ -8057,7 +8057,7 @@
     <comment>legacy_id=2239</comment>
   </data>
   <data name="Before my parents died, they taught me how to make the portion." xml:space="preserve">
-    <value>Bevor meine Eltern starben, brachten sie mir bei, wie man die Portion zubereitet.</value>
+    <value>Bevor meine Eltern starben, brachten sie mir bei, wie man den Trank zubereitet.</value>
     <comment>legacy_id=2240</comment>
   </data>
   <data name="Queen Ariel will bless you." xml:space="preserve">
@@ -8721,7 +8721,7 @@
     <comment>legacy_id=2424</comment>
   </data>
   <data name="2:00 - 14:00 Chaos Castle" xml:space="preserve">
-    <value>14:00 – 14:00 Chaosschloss</value>
+    <value>2:00 – 14:00 Chaosschloss</value>
     <comment>legacy_id=2425</comment>
   </data>
   <data name="2:30 Blood Castle 14:30 Blood Castle" xml:space="preserve">
@@ -11494,7 +11494,7 @@ Kann nur über die MU Online-Website verwendet werden.</value>
     <comment>legacy_id=3358</comment>
   </data>
   <data name="Increases attack speed by 10d" xml:space="preserve">
-    <value>Erhöht die Angriffsgeschwindigkeit um 10d</value>
+    <value>Erhöht die Angriffsgeschwindigkeit um 10</value>
     <comment>legacy_id=3359</comment>
   </data>
   <data name="Increases max Mana by 6%%" xml:space="preserve">
@@ -11718,7 +11718,7 @@ Kann nur über die MU Online-Website verwendet werden.</value>
     <comment>legacy_id=3422</comment>
   </data>
   <data name="I" xml:space="preserve">
-    <value>ICH</value>
+    <value>I</value>
     <comment>legacy_id=3424</comment>
   </data>
   <data name="T" xml:space="preserve">
@@ -13359,21 +13359,24 @@ Kann nur über die MU Online-Website verwendet werden.</value>
     <value>Bonus: %s x %lu%s</value>
   </data>
   <data name="TapToStart" xml:space="preserve">
-    <value>Tap to Start</value>
+    <value>Zum Starten tippen</value>
   </data>
   <data name="AlreadyReachedMaximumLevel" xml:space="preserve">
-    <value>You already reached maximum Level.</value>
+    <value>Du hast bereits die maximale Stufe erreicht.</value>
   </data>
   <data name="AlreadyReachedMaximumMasterLevel" xml:space="preserve">
-    <value>You already reached maximum master Level.</value>
+    <value>Du hast bereits die maximale Meisterstufe erreicht.</value>
   </data>
   <data name="NeedToKillStrongerMonstersForMasterExp" xml:space="preserve">
-    <value>You need to kill stronger monsters to gain master experience.</value>
+    <value>Besiege stärkere Monster, um Meistererfahrung zu sammeln.</value>
   </data>
   <data name="InvalidGuildAssign" xml:space="preserve">
-    <value>Invalid GuildAssign</value>
+    <value>Ungültige Gildenzuweisung</value>
   </data>
   <data name="InvalidGuildRelationShipResult" xml:space="preserve">
-    <value>Invalid GuildRelationShipResult</value>
+    <value>Ungültiges Ergebnis für die Gildenbeziehung</value>
+  </data>
+  <data name="SkillCooldownSeconds" xml:space="preserve">
+    <value>Abklingzeit: %.1f s</value>
   </data>
 </root>

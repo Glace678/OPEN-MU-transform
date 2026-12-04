@@ -31,10 +31,10 @@ public class PreCalculatedPathFinder : IPathFinder
         // cells as the upper bound so a cycle in the precomputed next-step data
         // (or a truncated table) terminates instead of looping forever.
         var maximumSteps = terrain.GetLength(0) * terrain.GetLength(1);
-        Point nextStep = default;
-        while (this._nextSteps.TryGetValue(new PointCombination(start, end), out nextStep))
+        while (start != end)
         {
-            if (cancellationToken.IsCancellationRequested || result.Count >= maximumSteps)
+            if (cancellationToken.IsCancellationRequested || result.Count >= maximumSteps
+                || !this._nextSteps.TryGetValue(new PointCombination(start, end), out var nextStep))
             {
                 return null;
             }
@@ -43,11 +43,6 @@ public class PreCalculatedPathFinder : IPathFinder
             start = nextStep;
         }
 
-        if (result.Count == 0 || nextStep != end)
-        {
-            return null;
-        }
-
-        return result;
+        return result.Count == 0 ? null : result;
     }
 }

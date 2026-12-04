@@ -34,36 +34,32 @@ public class HappyHourPlugIn : PeriodicTaskBasePlugIn<HappyHourConfiguration, Pe
         try
         {
             var multiplier = this.GetMultiplier(player.GameContext);
-            if (currentState != PlayerState.EnteredWorld)
-            {
-                player.Attributes?.RemoveElement(multiplier, Stats.ExperienceRate);
-                player.Attributes?.RemoveElement(multiplier, Stats.MasterExperienceRate);
-            }
-
-            if (previousState != PlayerState.CharacterSelection || currentState != PlayerState.EnteredWorld)
-            {
-                return;
-            }
-
-            var state = this.GetStateByGameContext(player.GameContext);
-            multiplier.Value = state.State == PeriodicTaskState.Started
-                ? (this.Configuration?.ExperienceMultiplier ?? 1.0f)
-                : 1.0f;
-
             player.Attributes?.RemoveElement(multiplier, Stats.ExperienceRate);
             player.Attributes?.RemoveElement(multiplier, Stats.MasterExperienceRate);
 
-            player.Attributes?.AddElement(multiplier, Stats.ExperienceRate);
-            player.Attributes?.AddElement(multiplier, Stats.MasterExperienceRate);
-            // Only an actually started event has the increased multiplier (see OnStartedAsync), so only
-            // then the "happy hour started" message is correct. During the preparation phase the
-            // multiplier is still neutral.
-            if (state.State != PeriodicTaskState.Started)
+            if (currentState != PlayerState.EnteredWorld)
             {
                 return;
             }
 
-            await this.TrySendStartMessageAsync(player).ConfigureAwait(false);
+            // A return from an in-world state (such as an NPC dialog) uses the existing
+            // multiplier, which the periodic task updates as the event starts and ends.
+            var state = previousState == PlayerState.CharacterSelection
+                ? this.GetStateByGameContext(player.GameContext)
+                : null;
+            if (state is not null)
+            {
+                multiplier.Value = state.State == PeriodicTaskState.Started
+                    ? (this.Configuration?.ExperienceMultiplier ?? 1.0f)
+                    : 1.0f;
+            }
+
+            player.Attributes?.AddElement(multiplier, Stats.ExperienceRate);
+            player.Attributes?.AddElement(multiplier, Stats.MasterExperienceRate);
+            if (state?.State == PeriodicTaskState.Started)
+            {
+                await this.TrySendStartMessageAsync(player).ConfigureAwait(false);
+            }
         }
         catch (Exception ex)
         {

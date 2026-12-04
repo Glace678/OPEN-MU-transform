@@ -34,8 +34,8 @@ extern "C" bool DevEditor_ShouldRenderWeatherEffects();
 float RainTarget  = 0;
 float RainCurrent = 0.f;
 
-static int RainSpeed    = 30;
-static int RainAngle    = 0;
+static float RainSpeed  = 30.f;
+static float RainAngle  = 0.f;
 static int RainPosition = 0;
 
 void CreateBonfire(vec3_t Position, vec3_t Angle)
@@ -467,8 +467,8 @@ bool MoveLeaves()
     // velocity magnitude and a spawn orientation, so they must NOT carry the frame factor
     // (the move integration applies it). RainPosition below IS an integrated accumulator
     // and correctly keeps the factor.
-    RainSpeed = ((int)sinf(WorldTime * 0.001f) * 10 + 30);
-    RainAngle = (int)sinf(WorldTime * 0.0005f + 50.f) * 20;
+    RainSpeed = static_cast<float>(std::sin(WorldTime * 0.001) * 10.0 + 30.0);
+    RainAngle = static_cast<float>(std::sin(WorldTime * 0.0005 + 50.0) * 20.0);
     RainPosition += 20 * FPS_ANIMATION_FACTOR;
     RainPosition %= 2000;
 

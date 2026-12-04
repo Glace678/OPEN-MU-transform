@@ -4,4 +4,182 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0</value></resheader>
+
+  <data name="Name" xml:space="preserve">
+    <value>Nom</value>
+  </data>
+  <data name="Two-Hand" xml:space="preserve">
+    <value>À deux mains</value>
+  </data>
+  <data name="Level" xml:space="preserve">
+    <value>Niveau</value>
+  </data>
+  <data name="Slot" xml:space="preserve">
+    <value>Emplacement</value>
+  </data>
+  <data name="Skill" xml:space="preserve">
+    <value>Compétence</value>
+  </data>
+  <data name="Width" xml:space="preserve">
+    <value>Largeur</value>
+  </data>
+  <data name="Height" xml:space="preserve">
+    <value>Hauteur</value>
+  </data>
+  <data name="Min Damage" xml:space="preserve">
+    <value>Dégâts min.</value>
+  </data>
+  <data name="Max Damage" xml:space="preserve">
+    <value>Dégâts max.</value>
+  </data>
+  <data name="Block Rate" xml:space="preserve">
+    <value>Taux de blocage</value>
+  </data>
+  <data name="Defense" xml:space="preserve">
+    <value>Défense</value>
+  </data>
+  <data name="Magic Defense" xml:space="preserve">
+    <value>Défense magique</value>
+  </data>
+  <data name="Attack Speed" xml:space="preserve">
+    <value>Vitesse d’attaque</value>
+  </data>
+  <data name="Move Speed" xml:space="preserve">
+    <value>Vitesse de déplacement</value>
+  </data>
+  <data name="Durability" xml:space="preserve">
+    <value>Durabilité</value>
+  </data>
+  <data name="Magic Durability" xml:space="preserve">
+    <value>Durabilité magique</value>
+  </data>
+  <data name="Magic Power" xml:space="preserve">
+    <value>Puissance magique</value>
+  </data>
+  <data name="Req Strength" xml:space="preserve">
+    <value>Force requise</value>
+  </data>
+  <data name="Req Dexterity" xml:space="preserve">
+    <value>Dextérité requise</value>
+  </data>
+  <data name="Req Energy" xml:space="preserve">
+    <value>Énergie requise</value>
+  </data>
+  <data name="Req Vitality" xml:space="preserve">
+    <value>Vitalité requise</value>
+  </data>
+  <data name="Req Leadership" xml:space="preserve">
+    <value>Commandement requis</value>
+  </data>
+  <data name="Req Level" xml:space="preserve">
+    <value>Niveau requis</value>
+  </data>
+  <data name="Sell Value" xml:space="preserve">
+    <value>Prix de vente</value>
+  </data>
+  <data name="Buy Price" xml:space="preserve">
+    <value>Prix d’achat</value>
+  </data>
+  <data name="Attack Type" xml:space="preserve">
+    <value>Type d’attaque</value>
+  </data>
+  <data name="DW/SM" xml:space="preserve">
+    <value>DW/SM</value>
+  </data>
+  <data name="DK/BK" xml:space="preserve">
+    <value>DK/BK</value>
+  </data>
+  <data name="ELF/ME" xml:space="preserve">
+    <value>ELF/ME</value>
+  </data>
+  <data name="MG/DM" xml:space="preserve">
+    <value>MG/DM</value>
+  </data>
+  <data name="DL/LE" xml:space="preserve">
+    <value>DL/LE</value>
+  </data>
+  <data name="SUM/BS" xml:space="preserve">
+    <value>SUM/BS</value>
+  </data>
+  <data name="RF/FM" xml:space="preserve">
+    <value>RF/FM</value>
+  </data>
+  <data name="Ice Resistance" xml:space="preserve">
+    <value>Résistance à la glace</value>
+  </data>
+  <data name="Poison Resistance" xml:space="preserve">
+    <value>Résistance au poison</value>
+  </data>
+  <data name="Lightning Resistance" xml:space="preserve">
+    <value>Résistance à la foudre</value>
+  </data>
+  <data name="Fire Resistance" xml:space="preserve">
+    <value>Résistance au feu</value>
+  </data>
+  <data name="Earth Resistance" xml:space="preserve">
+    <value>Résistance à la terre</value>
+  </data>
+  <data name="Wind Resistance" xml:space="preserve">
+    <value>Résistance au vent</value>
+  </data>
+  <data name="Water Resistance" xml:space="preserve">
+    <value>Résistance à l’eau</value>
+  </data>
+  <data name="Resistance 7" xml:space="preserve">
+    <value>Résistance 7</value>
+  </data>
+  <data name="Damage" xml:space="preserve">
+    <value>Dégâts</value>
+  </data>
+  <data name="Mana" xml:space="preserve">
+    <value>Mana</value>
+  </data>
+  <data name="AG Cost" xml:space="preserve">
+    <value>Coût en AG</value>
+  </data>
+  <data name="Range" xml:space="preserve">
+    <value>Portée</value>
+  </data>
+  <data name="Cooldown" xml:space="preserve">
+    <value>Temps de recharge</value>
+  </data>
+  <data name="Mastery Type" xml:space="preserve">
+    <value>Type de maîtrise</value>
+  </data>
+  <data name="Use Type" xml:space="preserve">
+    <value>Type d’utilisation</value>
+  </data>
+  <data name="Brand" xml:space="preserve">
+    <value>Marque</value>
+  </data>
+  <data name="Kill Count" xml:space="preserve">
+    <value>Nombre d’éliminations</value>
+  </data>
+  <data name="Rank" xml:space="preserve">
+    <value>Rang</value>
+  </data>
+  <data name="Icon" xml:space="preserve">
+    <value>Icône</value>
+  </data>
+  <data name="Type" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="Item Skill" xml:space="preserve">
+    <value>Compétence d’objet</value>
+  </data>
+  <data name="Is Damage" xml:space="preserve">
+    <value>Inflige des dégâts</value>
+  </data>
+  <data name="Effect" xml:space="preserve">
+    <value>Effet</value>
+  </data>
+  <data name="Duty 0" xml:space="preserve">
+    <value>Palier de classe 0</value>
+  </data>
+  <data name="Duty 1" xml:space="preserve">
+    <value>Palier de classe 1</value>
+  </data>
+  <data name="Duty 2" xml:space="preserve">
+    <value>Palier de classe 2</value>
+  </data>
 </root>

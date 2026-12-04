@@ -20,6 +20,11 @@ public abstract class MiniGameStartBasePlugIn<TConfiguration, TGameState> : Peri
     /// <inheritdoc />
     public abstract MiniGameType Key { get; }
 
+    /// <summary>
+    /// Gets the UTC clock used to report the countdown.
+    /// </summary>
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
     /// <inheritdoc />
     public abstract object CreateDefaultConfig();
 
@@ -39,9 +44,11 @@ public abstract class MiniGameStartBasePlugIn<TConfiguration, TGameState> : Peri
             return TimeSpan.Zero;
         }
 
-        var timeNow = new TimeOnly(DateTime.UtcNow.TimeOfDay.Ticks);
-        var nextRun = this.Configuration?.Timetable.Where(time => time > timeNow).Order().FirstOrDefault();
-        return nextRun - timeNow;
+        var timeNow = TimeOnly.FromDateTime(this.Clock.GetUtcNow().UtcDateTime);
+
+        // TimeOnly subtraction wraps across midnight and gives zero at an exact match.
+        // Using nullable durations makes an empty timetable return no countdown.
+        return this.Configuration?.Timetable.Select(start => (TimeSpan?)(start - timeNow)).Min();
     }
 
     /// <inheritdoc />

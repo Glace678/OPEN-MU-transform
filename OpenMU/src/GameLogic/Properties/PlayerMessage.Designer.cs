@@ -671,6 +671,33 @@ namespace MUnique.OpenMU.GameLogic.Properties {
                 return ResourceManager.GetString("LanguageChanged", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to I have nothing to do for you. You solved all my quests already..
+        /// </summary>
+        public static string LegacyQuestNpcAllQuestsCompleted {
+            get {
+                return ResourceManager.GetString("LegacyQuestNpcAllQuestsCompleted", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to I have nothing to do for you. Come back with more power..
+        /// </summary>
+        public static string LegacyQuestNpcLevelTooLow {
+            get {
+                return ResourceManager.GetString("LegacyQuestNpcLevelTooLow", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to I have no quests for you..
+        /// </summary>
+        public static string LegacyQuestNpcNoQuestsForClass {
+            get {
+                return ResourceManager.GetString("LegacyQuestNpcNoQuestsForClass", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to Letter invalid..

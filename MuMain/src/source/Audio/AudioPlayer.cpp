@@ -54,18 +54,18 @@ bool LoadAndStartMusic(const char* path)
     }
 
     ReleaseCurrentAudio();
-    g_CurrentAudio = audio;
-    g_CurrentPath  = path;
 
     // Match the legacy wzAudioPlay(name, 1) semantics: play once.
-    // On failure, clear g_CurrentPath so a subsequent PlayMp3 with the
-    // same name doesn't early-return on the "already playing" check
-    // and is allowed to retry.
     if (!MIX_PlayTrack(g_MusicTrack, 0))
     {
-        g_CurrentPath.clear();
+        // Drop the track's reference before releasing the newly loaded audio.
+        MIX_SetTrackAudio(g_MusicTrack, nullptr);
+        MIX_DestroyAudio(audio);
         return false;
     }
+
+    g_CurrentAudio = audio;
+    g_CurrentPath  = path;
     return true;
 }
 }

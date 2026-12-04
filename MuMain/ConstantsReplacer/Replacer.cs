@@ -27,7 +27,7 @@ internal class Replacer
             cancellationToken.ThrowIfCancellationRequested();
             var file = files[index];
             progress?.Report((files.Length, index));
-            var content = FileEncoding.TryLoadFile(file, koreanEncoding);
+            var content = FileEncoding.LoadFile(file, koreanEncoding);
             var replaced = false;
             var lastMatch = 0;
             while (searchRegex.Match(content, lastMatch) is { Success: true } match)

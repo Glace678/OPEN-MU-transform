@@ -321,6 +321,15 @@
   <data name="TalkingNotImplementedFormat" xml:space="preserve">
     <value>暂未实现与此 NPC（{0}，{1}）的对话功能。</value>
   </data>
+  <data name="LegacyQuestNpcNoQuestsForClass" xml:space="preserve">
+    <value>我没有适合你的任务。</value>
+  </data>
+  <data name="LegacyQuestNpcLevelTooLow" xml:space="preserve">
+    <value>你现在还不能接任务。变得更强后再来吧。</value>
+  </data>
+  <data name="LegacyQuestNpcAllQuestsCompleted" xml:space="preserve">
+    <value>你已经完成了我这里的所有任务。</value>
+  </data>
   <data name="BloodCastleCrystalStatusDestroyed" xml:space="preserve">
     <value>{0} 摧毁了水晶雕像！</value>
   </data>

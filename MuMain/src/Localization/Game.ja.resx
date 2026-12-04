@@ -10975,7 +10975,7 @@
     <comment>legacy_id=3320</comment>
   </data>
   <data name="You can't buy W coin while in full screen mode." xml:space="preserve">
-    <value>JEWELのご購入は、ウィンドウモ?ドでご利用いただくか、一度プログラムを終了してください。</value>
+    <value>JEWELのご購入は、ウィンドウモードでご利用いただくか、一度プログラムを終了してください。</value>
     <comment>legacy_id=3324</comment>
   </data>
   <data name="Font" xml:space="preserve">
@@ -13374,5 +13374,8 @@
   </data>
   <data name="InvalidGuildRelationShipResult" xml:space="preserve">
     <value>Invalid GuildRelationShipResult</value>
+  </data>
+  <data name="SkillCooldownSeconds" xml:space="preserve">
+    <value>再使用時間：%.1f秒</value>
   </data>
 </root>

@@ -202,7 +202,7 @@ public class PlugInManagerTest
     public void DeactivatingUnknownPlugInDoesNotThrowError()
     {
         var manager = new PlugInManager(null, new NullLoggerFactory(), this.CreateServiceProvider(), null);
-        manager.ActivatePlugIn(new Guid("4C38A813-F9BF-428A-8EA1-A6C90A87E583"));
+        manager.DeactivatePlugIn(new Guid("4C38A813-F9BF-428A-8EA1-A6C90A87E583"));
     }
 
     /// <summary>

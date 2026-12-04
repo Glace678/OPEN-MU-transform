@@ -1,2 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<root><resheader name="resmimetype"><value>text/microsoft-resx</value></resheader><resheader name="version"><value>2.0</value></resheader><resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0</value></resheader><resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0</value></resheader></root>
+<root><resheader name="resmimetype"><value>text/microsoft-resx</value></resheader><resheader name="version"><value>2.0</value></resheader><resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0</value></resheader><resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0</value></resheader>
+  <data name="LegacyQuestNpcNoQuestsForClass" xml:space="preserve">
+    <value>我沒有適合你的任務。</value>
+  </data>
+  <data name="LegacyQuestNpcLevelTooLow" xml:space="preserve">
+    <value>你現在還不能接任務。變得更強後再來吧。</value>
+  </data>
+  <data name="LegacyQuestNpcAllQuestsCompleted" xml:space="preserve">
+    <value>你已經完成了我這裡的所有任務。</value>
+  </data>
+</root>

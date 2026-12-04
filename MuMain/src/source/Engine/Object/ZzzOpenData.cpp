@@ -2736,14 +2736,13 @@ void OpenMonsterModel(EMonsterModelType Type)
             b->Actions[MONSTER01_DIE].PlaySpeed = 0.2f;
             break;
         case MONSTER_MODEL_GOLDEN_STONE_GOLEM:
-            b->Actions[MONSTER01_DIE].PlaySpeed = 0.2f;
         case MONSTER_MODEL_DEATH_RIDER:
             b->Actions[MONSTER01_STOP1].PlaySpeed   = 0.15f;
             b->Actions[MONSTER01_STOP2].PlaySpeed   = 0.15f;
             b->Actions[MONSTER01_ATTACK1].PlaySpeed = 0.23f;
             b->Actions[MONSTER01_ATTACK2].PlaySpeed = 0.23f;
             b->Actions[MONSTER01_WALK].PlaySpeed    = 0.3f;
-            b->Actions[MONSTER01_DIE].PlaySpeed     = 0.15f;
+            b->Actions[MONSTER01_DIE].PlaySpeed     = Type == MONSTER_MODEL_GOLDEN_STONE_GOLEM ? 0.2f : 0.15f;
             break;
         case MONSTER_MODEL_DEATH_TREE:
             b->Actions[MONSTER01_DIE].PlaySpeed = 0.2f;

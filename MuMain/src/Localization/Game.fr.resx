@@ -16,6 +16,9 @@
   <data name="AccountPortalUnavailable" xml:space="preserve">
     <value>Impossible de joindre le serveur. Vérifiez qu&apos;il est démarré.</value>
   </data>
+  <data name="TapToStart" xml:space="preserve">
+    <value>Touchez l’écran pour commencer</value>
+  </data>
   <data name="AlreadyReachedMaximumLevel" xml:space="preserve">
     <value>You already reached maximum Level.</value>
   </data>
@@ -30,5 +33,8 @@
   </data>
   <data name="InvalidGuildRelationShipResult" xml:space="preserve">
     <value>Invalid GuildRelationShipResult</value>
+  </data>
+  <data name="SkillCooldownSeconds" xml:space="preserve">
+    <value>Temps de recharge : %.1f s</value>
   </data>
 </root>

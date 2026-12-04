@@ -319,6 +319,9 @@ dotnet run --project tools/Localization.Tests/LocalizationTool.Tests.csproj -c R
 The report includes every English resource group for every discovered locale.
 It counts non-empty source keys present, missing keys that fall back to English,
 empty values, text identical to English, and placeholder signature mismatches.
+Each group/locale row also reports its total errors and warnings. These row
+totals add up to the report-level error and warning counts; placeholder
+mismatches are a separate breakdown, not an additional error count.
 Empty values are separate: ResxGen preserves them instead of falling back.
 These counts measure structural coverage, not linguistic quality or native
 font and shaping support.

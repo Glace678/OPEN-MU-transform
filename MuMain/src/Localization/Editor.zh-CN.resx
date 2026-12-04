@@ -86,7 +86,7 @@
     <value>冻结索引/名称</value>
   </data>
   <data name="No columns selected. Click 'Columns' to show columns." xml:space="preserve">
-    <value>未选择任何字段。请点击“字段”以显示字段。</value>
+    <value>未选择任何字段。请点击“字段设置”以显示字段。</value>
   </data>
   <data name="Index" xml:space="preserve">
     <value>索引</value>

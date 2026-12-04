@@ -31,4 +31,7 @@
   <data name="InvalidGuildRelationShipResult" xml:space="preserve">
     <value>Invalid GuildRelationShipResult</value>
   </data>
+  <data name="SkillCooldownSeconds" xml:space="preserve">
+    <value>Thời gian hồi chiêu: %.1f giây</value>
+  </data>
 </root>

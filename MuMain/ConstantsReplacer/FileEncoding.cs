@@ -104,25 +104,22 @@ namespace ConstantsReplacer
     }
 
     /// <summary>
-    /// Tries to load file content with the correct encoding.
+    /// Loads a file with its detected encoding, reporting unreadable files to the caller.
     /// </summary>
     /// <param name="filename">The filename.</param>
-    /// <param name="defaultValue">The default value if unable to load file content.</param>
+    /// <param name="defaultEncoding">The fallback encoding when detection is inconclusive.</param>
     /// <returns>File content</returns>
-    public static string TryLoadFile(string filename, Encoding? defaultEncoding = null, string defaultValue = "")
+    public static string LoadFile(string filename, Encoding? defaultEncoding = null)
     {
         try
         {
-            if (System.IO.File.Exists(filename))
-            {
-                // enable file encoding detection
-                var encoding = FileEncoding.DetectFileEncoding(filename, defaultEncoding);
-                // Load data based on parameters
-                return System.IO.File.ReadAllText(filename, encoding);
-            }
+            var encoding = DetectFileEncoding(filename, defaultEncoding) ?? Encoding.UTF8;
+            return File.ReadAllText(filename, encoding);
         }
-        catch { }
-        return defaultValue;
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException($"Could not read '{filename}': {exception.Message}", exception);
+        }
     }
 
     /// <summary>

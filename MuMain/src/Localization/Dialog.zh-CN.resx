@@ -537,7 +537,7 @@
     <comment>legacy_id=2170</comment>
   </data>
   <data name="Text_118" xml:space="preserve">
-    <value>要让神圣化这项任务，你必须献上 3,000,000 金币。你的金币还不够。</value>
+    <value>要完成这项任务的祝圣仪式，你必须向神明献上 3,000,000 金币。你的金币还不够。</value>
     <comment>legacy_id=118</comment>
   </data>
   <data name="Answer_118_Slot_0" xml:space="preserve">

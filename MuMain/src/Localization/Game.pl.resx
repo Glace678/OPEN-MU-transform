@@ -6536,7 +6536,7 @@
     <comment>legacy_id=1747</comment>
   </data>
   <data name="EXP:%I64d / %I64d" xml:space="preserve">
-    <value>EXP:%lld /%lld</value>
+    <value>EXP:%llu / %llu</value>
     <comment>legacy_id=1748</comment>
   </data>
   <data name="Master skill tree (A)" xml:space="preserve">
@@ -8056,7 +8056,7 @@
     <comment>legacy_id=2239</comment>
   </data>
   <data name="Before my parents died, they taught me how to make the portion." xml:space="preserve">
-    <value>Zanim moi rodzice umarli, nauczyli mnie, jak przygotować tę porcję.</value>
+    <value>Zanim moi rodzice umarli, nauczyli mnie, jak przygotować tę miksturę.</value>
     <comment>legacy_id=2240</comment>
   </data>
   <data name="Queen Ariel will bless you." xml:space="preserve">
@@ -9656,7 +9656,7 @@
     <comment>legacy_id=2746</comment>
   </data>
   <data name="EXP rate 50%% increase" xml:space="preserve">
-    <value>Stawka EXP 50%% iwzrost</value>
+    <value>Wzrost zdobywanego doświadczenia o 50%%</value>
     <comment>legacy_id=2747</comment>
   </data>
   <data name="Increase Defensive Skill +50" xml:space="preserve">
@@ -11493,7 +11493,7 @@ Można używać wyłącznie na stronie internetowej MU Online.</value>
     <comment>legacy_id=3358</comment>
   </data>
   <data name="Increases attack speed by 10d" xml:space="preserve">
-    <value>Zwiększa prędkość ataku o 10d</value>
+    <value>Zwiększa prędkość ataku o 10</value>
     <comment>legacy_id=3359</comment>
   </data>
   <data name="Increases max Mana by 6%%" xml:space="preserve">
@@ -13358,21 +13358,24 @@ Można używać wyłącznie na stronie internetowej MU Online.</value>
     <value>Bonus: %s x %lu%s</value>
   </data>
   <data name="TapToStart" xml:space="preserve">
-    <value>Tap to Start</value>
+    <value>Dotknij, aby rozpocząć</value>
   </data>
   <data name="AlreadyReachedMaximumLevel" xml:space="preserve">
-    <value>You already reached maximum Level.</value>
+    <value>Osiągnięto już maksymalny poziom.</value>
   </data>
   <data name="AlreadyReachedMaximumMasterLevel" xml:space="preserve">
-    <value>You already reached maximum master Level.</value>
+    <value>Osiągnięto już maksymalny poziom mistrzowski.</value>
   </data>
   <data name="NeedToKillStrongerMonstersForMasterExp" xml:space="preserve">
-    <value>You need to kill stronger monsters to gain master experience.</value>
+    <value>Aby zdobywać doświadczenie mistrzowskie, pokonuj silniejsze potwory.</value>
   </data>
   <data name="InvalidGuildAssign" xml:space="preserve">
-    <value>Invalid GuildAssign</value>
+    <value>Nieprawidłowy przydział w gildii.</value>
   </data>
   <data name="InvalidGuildRelationShipResult" xml:space="preserve">
-    <value>Invalid GuildRelationShipResult</value>
+    <value>Nieprawidłowy wynik zmiany relacji między gildiami.</value>
+  </data>
+  <data name="SkillCooldownSeconds" xml:space="preserve">
+    <value>Czas odnowienia: %.1f s</value>
   </data>
 </root>

@@ -806,11 +806,13 @@ bool CQuestMng::GetRequestRewardText(SRequestRewardText* aDest, int nDestCount, 
                     break;
 
                 case QUEST_REWARD_EXP:
-                    mu_swprintf_trunc(aDest[nLine].m_szText, L"Exp.: %lu", pRewardInfo->m_dwValue);
+                    mu_swprintf_trunc(aDest[nLine].m_szText, I18N::Game::QuestRewardExp,
+                                      static_cast<unsigned long>(pRewardInfo->m_dwValue));
                     break;
 
                 case QUEST_REWARD_ZEN:
-                    mu_swprintf_trunc(aDest[nLine].m_szText, L"Zen: %lu", pRewardInfo->m_dwValue);
+                    mu_swprintf_trunc(aDest[nLine].m_szText, I18N::Game::QuestRewardZen,
+                                      static_cast<unsigned long>(pRewardInfo->m_dwValue));
                     break;
 
                 case QUEST_REWARD_ITEM: {
@@ -819,14 +821,15 @@ bool CQuestMng::GetRequestRewardText(SRequestRewardText* aDest, int nDestCount, 
                     {
                         ::GetItemName((int)pRewardInfo->m_pItem->Type, pRewardInfo->m_pItem->Level, szItemName);
                     }
-                    mu_swprintf_trunc(aDest[nLine].m_szText, L"Item: %ls x %lu", szItemName, pRewardInfo->m_dwValue);
+                    mu_swprintf_trunc(aDest[nLine].m_szText, I18N::Game::QuestRewardItem, szItemName,
+                                      static_cast<unsigned long>(pRewardInfo->m_dwValue));
                 }
                 break;
 
                 case QUEST_REWARD_BUFF: {
                     const BuffInfo buffinfo = g_BuffInfo((eBuffState)pRewardInfo->m_wIndex);
-                    mu_swprintf_trunc(aDest[nLine].m_szText, L"Bonus: %ls x %lu%ls", buffinfo.s_BuffName,
-                                      pRewardInfo->m_dwValue, I18N::Game::Minute);
+                    mu_swprintf_trunc(aDest[nLine].m_szText, I18N::Game::QuestRewardBuff, buffinfo.s_BuffName,
+                                      static_cast<unsigned long>(pRewardInfo->m_dwValue), I18N::Game::Minute);
                 }
                 break;
 

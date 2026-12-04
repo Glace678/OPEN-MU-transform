@@ -4,4 +4,182 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0</value></resheader>
+
+  <data name="Name" xml:space="preserve">
+    <value>名前</value>
+  </data>
+  <data name="Two-Hand" xml:space="preserve">
+    <value>両手用</value>
+  </data>
+  <data name="Level" xml:space="preserve">
+    <value>レベル</value>
+  </data>
+  <data name="Slot" xml:space="preserve">
+    <value>装備スロット</value>
+  </data>
+  <data name="Skill" xml:space="preserve">
+    <value>スキル</value>
+  </data>
+  <data name="Width" xml:space="preserve">
+    <value>幅</value>
+  </data>
+  <data name="Height" xml:space="preserve">
+    <value>高さ</value>
+  </data>
+  <data name="Min Damage" xml:space="preserve">
+    <value>最小ダメージ</value>
+  </data>
+  <data name="Max Damage" xml:space="preserve">
+    <value>最大ダメージ</value>
+  </data>
+  <data name="Block Rate" xml:space="preserve">
+    <value>ガード率</value>
+  </data>
+  <data name="Defense" xml:space="preserve">
+    <value>防御力</value>
+  </data>
+  <data name="Magic Defense" xml:space="preserve">
+    <value>魔法防御力</value>
+  </data>
+  <data name="Attack Speed" xml:space="preserve">
+    <value>攻撃速度</value>
+  </data>
+  <data name="Move Speed" xml:space="preserve">
+    <value>移動速度</value>
+  </data>
+  <data name="Durability" xml:space="preserve">
+    <value>耐久度</value>
+  </data>
+  <data name="Magic Durability" xml:space="preserve">
+    <value>魔法耐久度</value>
+  </data>
+  <data name="Magic Power" xml:space="preserve">
+    <value>魔力</value>
+  </data>
+  <data name="Req Strength" xml:space="preserve">
+    <value>必要な力</value>
+  </data>
+  <data name="Req Dexterity" xml:space="preserve">
+    <value>必要な敏捷性</value>
+  </data>
+  <data name="Req Energy" xml:space="preserve">
+    <value>必要なエナジー</value>
+  </data>
+  <data name="Req Vitality" xml:space="preserve">
+    <value>必要な体力</value>
+  </data>
+  <data name="Req Leadership" xml:space="preserve">
+    <value>必要な統率力</value>
+  </data>
+  <data name="Req Level" xml:space="preserve">
+    <value>必要レベル</value>
+  </data>
+  <data name="Sell Value" xml:space="preserve">
+    <value>売却価格</value>
+  </data>
+  <data name="Buy Price" xml:space="preserve">
+    <value>購入価格</value>
+  </data>
+  <data name="Attack Type" xml:space="preserve">
+    <value>攻撃タイプ</value>
+  </data>
+  <data name="DW/SM" xml:space="preserve">
+    <value>DW/SM</value>
+  </data>
+  <data name="DK/BK" xml:space="preserve">
+    <value>DK/BK</value>
+  </data>
+  <data name="ELF/ME" xml:space="preserve">
+    <value>ELF/ME</value>
+  </data>
+  <data name="MG/DM" xml:space="preserve">
+    <value>MG/DM</value>
+  </data>
+  <data name="DL/LE" xml:space="preserve">
+    <value>DL/LE</value>
+  </data>
+  <data name="SUM/BS" xml:space="preserve">
+    <value>SUM/BS</value>
+  </data>
+  <data name="RF/FM" xml:space="preserve">
+    <value>RF/FM</value>
+  </data>
+  <data name="Ice Resistance" xml:space="preserve">
+    <value>氷耐性</value>
+  </data>
+  <data name="Poison Resistance" xml:space="preserve">
+    <value>毒耐性</value>
+  </data>
+  <data name="Lightning Resistance" xml:space="preserve">
+    <value>雷耐性</value>
+  </data>
+  <data name="Fire Resistance" xml:space="preserve">
+    <value>火耐性</value>
+  </data>
+  <data name="Earth Resistance" xml:space="preserve">
+    <value>地耐性</value>
+  </data>
+  <data name="Wind Resistance" xml:space="preserve">
+    <value>風耐性</value>
+  </data>
+  <data name="Water Resistance" xml:space="preserve">
+    <value>水耐性</value>
+  </data>
+  <data name="Resistance 7" xml:space="preserve">
+    <value>耐性 7</value>
+  </data>
+  <data name="Damage" xml:space="preserve">
+    <value>ダメージ</value>
+  </data>
+  <data name="Mana" xml:space="preserve">
+    <value>マナ</value>
+  </data>
+  <data name="AG Cost" xml:space="preserve">
+    <value>消費AG</value>
+  </data>
+  <data name="Range" xml:space="preserve">
+    <value>射程</value>
+  </data>
+  <data name="Cooldown" xml:space="preserve">
+    <value>再使用時間</value>
+  </data>
+  <data name="Mastery Type" xml:space="preserve">
+    <value>マスタリー種別</value>
+  </data>
+  <data name="Use Type" xml:space="preserve">
+    <value>使用タイプ</value>
+  </data>
+  <data name="Brand" xml:space="preserve">
+    <value>刻印</value>
+  </data>
+  <data name="Kill Count" xml:space="preserve">
+    <value>撃破数</value>
+  </data>
+  <data name="Rank" xml:space="preserve">
+    <value>ランク</value>
+  </data>
+  <data name="Icon" xml:space="preserve">
+    <value>アイコン</value>
+  </data>
+  <data name="Type" xml:space="preserve">
+    <value>タイプ</value>
+  </data>
+  <data name="Item Skill" xml:space="preserve">
+    <value>アイテムスキル</value>
+  </data>
+  <data name="Is Damage" xml:space="preserve">
+    <value>ダメージあり</value>
+  </data>
+  <data name="Effect" xml:space="preserve">
+    <value>効果</value>
+  </data>
+  <data name="Duty 0" xml:space="preserve">
+    <value>転職段階 0</value>
+  </data>
+  <data name="Duty 1" xml:space="preserve">
+    <value>転職段階 1</value>
+  </data>
+  <data name="Duty 2" xml:space="preserve">
+    <value>転職段階 2</value>
+  </data>
 </root>

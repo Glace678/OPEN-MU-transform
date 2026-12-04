@@ -6,6 +6,7 @@ namespace MUnique.OpenMU.Web.Map;
 
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using Microsoft.Extensions.Logging.Abstractions;
 using MUnique.OpenMU.GameLogic;
 
 /// <summary>
@@ -14,6 +15,7 @@ using MUnique.OpenMU.GameLogic;
 public class ObservableGameServerAdapter : Disposable, IObservableGameServer
 {
     private readonly IGameServerContext _gameContext;
+    private readonly ILogger<ObservableGameServerAdapter> _logger;
     private readonly object _mapsLock = new();
     private readonly List<IGameMapInfo> _gameMapInfos = new();
 
@@ -24,6 +26,8 @@ public class ObservableGameServerAdapter : Disposable, IObservableGameServer
     public ObservableGameServerAdapter(IGameServerContext gameContext)
     {
         this._gameContext = gameContext;
+        this._logger = gameContext.LoggerFactory?.CreateLogger<ObservableGameServerAdapter>()
+            ?? NullLogger<ObservableGameServerAdapter>.Instance;
     }
 
     /// <inheritdoc />
@@ -155,6 +159,7 @@ public class ObservableGameServerAdapter : Disposable, IObservableGameServer
     private async void OnGameMapCreated(object? sender, GameMap gameMap)
     {
         GameMapInfoAdapter? map = null;
+        var added = false;
         try
         {
             lock (this._mapsLock)
@@ -166,7 +171,6 @@ public class ObservableGameServerAdapter : Disposable, IObservableGameServer
             }
 
             map = await this.CreateMapAdapterAsync(gameMap).ConfigureAwait(false);
-            var added = false;
             lock (this._mapsLock)
             {
                 if (!this.IsDisposed && this._gameMapInfos.All(i => i.Id != gameMap.Id))
@@ -185,15 +189,15 @@ public class ObservableGameServerAdapter : Disposable, IObservableGameServer
 
             this.RaisePropertyChanged(nameof(this.Maps));
         }
-        catch
+        catch (Exception ex)
         {
-            if (map is not null)
+            if (map is not null && !added)
             {
                 map.PropertyChanged -= this.OnMapPropertyChanged;
                 map.Dispose();
             }
 
-            // must be catched because it's an async void method.
+            this._logger.LogWarning(ex, "Failed to process newly created map {MapId}.", gameMap.Id);
         }
     }
 
