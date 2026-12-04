@@ -20,7 +20,8 @@ internal sealed class StorySession
     private uint _lastId;
     private long _lastStart;
     private long _lastHit, _lastCue;
-    private bool _armed;
+    private bool _armed, _audience;
+    private long _lastStage = long.MinValue / 2, _lastHeard = long.MinValue / 2;
     internal string Scope { get; set; } = "family";
     internal int Slot { get; set; }
     internal bool Online { get; set; }
@@ -35,7 +36,7 @@ internal sealed class StorySession
         {
             if (this._hero != hero || this.Scope != scope || this.Slot != slot || !this.Enabled)
             {
-                this._kills = 0; this._boss = null; this._bossAt = 0; this._epoch = Guid.NewGuid(); this.Online = false;
+                this._kills = 0; this._boss = null; this._bossAt = 0; this._epoch = Guid.NewGuid(); this.Online = false; this._audience = false;
             }
             this._hero = hero; this.Scope = scope; this.Slot = slot; this.Enabled = true;
         }
@@ -47,7 +48,22 @@ internal sealed class StorySession
         {
             this._active?.Cancel();
             this._active = null;
-            if (leave) { this.Enabled = false; this.Online = false; this._kills = 0; this._boss = null; this._hero = default; }
+            if (leave) { this._audience = false; this.Enabled = false; this.Online = false; this._kills = 0; this._boss = null; this._hero = default; }
+        }
+    }
+
+    internal bool Hears(Guid hero) { lock (this._sync) return this.Enabled && this._audience && hero == this._hero && this.Scope != "family"; }
+    internal void SetAudience(bool on) { lock (this._sync) this._audience = on; }
+    internal bool TryStage(Guid hero, bool receive)
+    {
+        lock (this._sync)
+        {
+            if (!this.Enabled || !this._audience || hero != this._hero || this.Scope == "family") return false;
+            var now = Environment.TickCount64;
+            ref long last = ref (receive ? ref this._lastHeard : ref this._lastStage);
+            if (now - last < (receive ? 8000 : 30000)) return false;
+            last = now;
+            return true;
         }
     }
 

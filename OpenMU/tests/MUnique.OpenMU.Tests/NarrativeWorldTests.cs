@@ -64,6 +64,56 @@ public sealed class NarrativeWorldTests
         }
     }
 
+    [TestCase("party")]
+    [TestCase("nearby")]
+    public async Task OnlyConsentingPlayersInSameWorldHearStagedBotAsync(string channel)
+    {
+        var (leader, leaderOutput) = await PlayerAsync().ConfigureAwait(false);
+        var game = leader.GameServerContext;
+        var (listener, heard) = await PlayerOnAsync(game).ConfigureAwait(false);
+        var (classic, silent) = await PlayerOnAsync(game).ConfigureAwait(false);
+        var seed = await PlayerTestHelper.CreatePlayerAsync(game).ConfigureAwait(false);
+        seed.SelectedCharacter!.Id = Guid.NewGuid(); seed.SelectedCharacter.Name = "Mira";
+        var bot = new MUnique.OpenMU.GameLogic.Bots.BotPlayer(game) { Account = seed.Account };
+        await bot.PlayerState.TryAdvanceToAsync(PlayerState.LoginScreen).ConfigureAwait(false);
+        await bot.PlayerState.TryAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
+        await bot.PlayerState.TryAdvanceToAsync(PlayerState.CharacterSelection).ConfigureAwait(false);
+        await bot.SetSelectedCharacterAsync(seed.SelectedCharacter).ConfigureAwait(false);
+        bot.IsAlive = true;
+        await using var party = new PartyManager(5, NullLogger<Party>.Instance).CreateParty();
+        foreach (var member in new Player[] { leader, listener, classic, bot })
+        {
+            Assert.That(await party.AddAsync(member).ConfigureAwait(false), Is.True);
+            if (!member.CurrentMap!.GetAttackablesInRange(member.Position, 1).Contains(member))
+                await member.CurrentMap.AddAsync(member).ConfigureAwait(false);
+        }
+        var master = StorySession.For(leader);
+        master.Select(leader.SelectedCharacter!.Id, "party", 0);
+        var audience = StorySession.For(listener);
+        audience.Select(listener.SelectedCharacter!.Id, "party", 0);
+        var world = StoryCapture.World(leader, "party", 0, out var founded)!;
+        var v = StoryCapture.Snapshot(leader, master, founded);
+        Assert.That(v.Speakers.Any(s => s.Companion && s.Name == "Mira"), Is.True);
+        Assert.That(master.TryStage(leader.SelectedCharacter.Id, false), Is.False, "Nobody opts in implicitly");
+        master.SetAudience(true); audience.SetAudience(true);
+        Assert.That(master.TryStage(leader.SelectedCharacter.Id, false), Is.True);
+        Assert.That(master.TryStage(leader.SelectedCharacter.Id, false), Is.False, "No channel storm");
+        await StoryStage.DeliverAsync(leader, v, world, channel, "Count the lamps.", default).ConfigureAwait(false);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var read = await heard.ReadAsync(stop.Token).ConfigureAwait(false);
+        var bytes = read.Buffer.ToArray();
+        heard.AdvanceTo(read.Buffer.End);
+        var received = Encoding.ASCII.GetString(bytes);
+        Assert.That(received, Does.Contain(channel == "party" ? "~[Chronicle] Count the lamps." : "[Chronicle] Count the lamps."));
+        Assert.That(received, Does.Contain("Mira"));
+        Assert.That(silent.TryRead(out _), Is.False, "Classic client received no extra packets");
+        audience.SetAudience(false);
+        await StoryStage.DeliverAsync(leader, v, world, channel, "Another line.", default).ConfigureAwait(false);
+        Assert.That(heard.TryRead(out _), Is.False);
+        await heard.CompleteAsync().ConfigureAwait(false); await silent.CompleteAsync().ConfigureAwait(false);
+        await leaderOutput.CompleteAsync().ConfigureAwait(false);
+    }
+
     private static async Task<(RemotePlayer, PipeReader)> PlayerAsync()
     {
         var seed = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
@@ -75,7 +125,15 @@ public sealed class NarrativeWorldTests
             new InMemoryPersistenceContextProvider(), init, NullLoggerFactory.Instance, new PlugInManager(null, NullLoggerFactory.Instance, null, null),
             NullDropGenerator.Instance, new ConfigurationChangeMediator());
         init.PlugInManager = game.PlugInManager; init.PathFinderPool = game.PathFinderPool;
+        ((PlugInManager)game.PlugInManager).RegisterPlugIn<MUnique.OpenMU.GameLogic.Views.IViewPlugIn, ChatViewPlugIn>();
+        return await PlayerOnAsync(game).ConfigureAwait(false);
+    }
+
+    private static async Task<(RemotePlayer, PipeReader)> PlayerOnAsync(IGameServerContext game)
+    {
         var seed2 = await PlayerTestHelper.CreatePlayerAsync(game).ConfigureAwait(false);
+        seed2.SelectedCharacter!.Id = Guid.NewGuid(); seed2.SelectedCharacter.Name = seed2.SelectedCharacter.Id.ToString("N")[..8];
+        seed2.Account!.LoginName = seed2.SelectedCharacter.Name;
         var pipe = new Pipe();
         var conn = new Mock<IConnection>(); conn.SetupGet(c => c.Connected).Returns(true);
         conn.SetupGet(c => c.Output).Returns(pipe.Writer); conn.SetupGet(c => c.OutputLock).Returns(new AsyncLock());

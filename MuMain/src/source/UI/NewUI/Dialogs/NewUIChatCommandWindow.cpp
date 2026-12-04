@@ -35,7 +35,7 @@ namespace
 constexpr std::array ChronicleCommands = {
     L"start family 0", L"start party 0", L"start realm 0", L"new family 1", L"status",
     L"genre action", L"genre discovery", L"genre mystery", L"genre survival", L"inspect", L"listen", L"record",
-    L"talk", L"scene", L"companion escort", L"commission", L"accept", L"chapter", L"pledge", L"keep", L"break", L"ties", L"memories", L"models", L"online", L"offline", L"classic"
+    L"talk", L"scene", L"companion escort", L"companion hold", L"audience on", L"perform party", L"perform nearby", L"audience off", L"commission", L"accept", L"chapter", L"pledge", L"keep", L"break", L"ties", L"memories", L"models", L"online", L"offline", L"classic"
 };
 constexpr const wchar_t* FavouriteMarker = L"* ";
 // What tells the player that a command wants something filled in. The names

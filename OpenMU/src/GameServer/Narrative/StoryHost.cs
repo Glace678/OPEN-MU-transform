@@ -62,14 +62,23 @@ internal static class StoryHost
                         if (await store.CommitAsync(worldKey, latest.Revision, latest, ct).ConfigureAwait(false))
                             return new(result.Text + "\nCommission: " + QuestBoard.Describe(suggestion) + " Use accept.");
                     }
-                    return latest?.Edition == world.Edition ? result : new("The chapter changed while the witness was speaking. Consult the new ledger.");
+                    if (latest?.Edition != world.Edition) return new("The chapter changed while the witness was speaking. Consult the new ledger.");
+                    if (verb is "talk" or "companion" && v.Speakers.FirstOrDefault(s => s.Key == turn.Speaker) is { } author
+                        && await authorized().ConfigureAwait(false))
+                    {
+                        // Remember only words heard by this character. An improvised line is not a public world fact.
+                        latest.Witnesses.WriteLetter(v, author, result.Text, true);
+                        _ = await store.CommitAsync(worldKey, latest.Revision, latest, ct).ConfigureAwait(false);
+                    }
+                    return verb == "perform" ? result with { Act = "say", PublicPerformance = true } : result;
                 }
                 catch (Exception e) when (!ct.IsCancellationRequested && e is IOException or InvalidDataException or System.Text.Json.JsonException or ArgumentException or UnauthorizedAccessException)
                 { return new(turn.Text); }
             }
             if (turn.Partner is { } partner && v.Speakers.FirstOrDefault(s => s.Key == partner) is { } other)
                 return new(turn.Text + "\n" + other.Name + ": " + (other.Stance == "skeptic" ? "But who saw the mark first?" : "Then let us compare our seals."));
-            return new(turn.Text, turn.Role == "companion" && args.Equals("escort", StringComparison.OrdinalIgnoreCase) ? "escort" : "say");
+            if (verb == "perform" && turn.Generate) return new(turn.Text, PublicPerformance: true);
+            return new(turn.Text, turn.Role == "companion" && args.ToLowerInvariant() is "escort" or "hold" ? args.ToLowerInvariant() : "say");
         }
         return new("Another traveller changed this chronicle. No progress was consumed; please try again.");
     }

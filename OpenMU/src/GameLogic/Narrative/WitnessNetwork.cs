@@ -35,9 +35,11 @@ public sealed class WitnessNetwork
         }
     }
 
-    public void WriteLetter(StoryView site, StorySpeaker npc, string text)
+    public void WriteLetter(StoryView site, StorySpeaker npc, string text, bool reply = false)
     {
-        this.Letters.Add(new(site.Character, npc.Key, text, site.Now));
+        var previous = this.Letters.Where(l => l.Hero == site.Character && l.Witness == npc.Key).Take(12).ToArray();
+        if (previous.Length == 12) this.Letters.Remove(previous[0]);
+        this.Letters.Add(new(site.Character, npc.Key, NarrativeText.Limit(text, 300), site.Now, reply));
         if (this.Letters.Count > MaxLetters) this.Letters.RemoveAt(0);
     }
 
@@ -45,7 +47,7 @@ public sealed class WitnessNetwork
     {
         var origins = site.Speakers.Where(s => this.Nodes.ContainsKey(s.Key)).ToArray();
         if (origins.Length == 0) return;
-        var report = new Report(Guid.NewGuid(), site.Family, fact, importance, site.Now);
+        var report = new Report(Guid.NewGuid(), site.Family, fact, importance, site.Now) { Subject = site.Character };
         this.Reports.Add(report);
         if (this.Reports.Count > MaxEvents)
         {
@@ -84,14 +86,17 @@ public sealed class WitnessNetwork
     public string[] Recall(StoryView site, StorySpeaker npc)
     {
         var privateLetters = this.Letters.Where(l => l.Hero == site.Character && l.Witness == npc.Key).ToList();
-        var recent = privateLetters.TakeLast(3).Select(l => "Private recollection: " + l.Text);
-        var reflections = privateLetters.Count >= 4 ? new[] { $"Impression: this traveller has returned to me {privateLetters.Count} times." } : Array.Empty<string>();
+        var recent = privateLetters.TakeLast(4).Select(l => (l.Reply ? "Private recollection: I replied: " : "Private recollection: you said: ") + l.Text);
+        var visits = privateLetters.Count(l => !l.Reply);
+        var reflections = visits >= 4 ? new[] { $"Impression: I remember at least {visits} exchanges with this traveller." } : Array.Empty<string>();
         var known = this.Reports.Where(r => r.Audience.ContainsKey(npc.Key)).Select(r => (r, h: r.Audience[npc.Key]))
             .OrderByDescending(x => x.r.Importance * 8 + x.h.Quality / 4 + (x.r.Family == site.Family ? 8 : 0)
                 - Math.Min(60, Math.Max(0, (site.Now - x.h.Time).TotalHours))).ThenBy(x => x.r.Id)
-            .Take(6).Select(x => (x.h.Hops == 0 ? "Witnessed: " : $"Heard ({x.h.Quality}% confidence): ") + x.r.Fact);
+            .Take(6).Select(x => (x.h.Hops == 0 ? "Witnessed: " : $"Heard ({x.h.Quality}% confidence): ") + (x.r.Subject == site.Character ? "[your deed] " : x.r.Family == site.Family ? "[your household] " : "[another traveller] ") + x.r.Fact);
         return recent.Concat(reflections).Concat(known).ToArray();
     }
+
+    public static bool IsPublic(string evidence) => evidence.StartsWith("Witnessed:", StringComparison.Ordinal) || evidence.StartsWith("Heard (", StringComparison.Ordinal);
 
     private void Schedule(Report report, string from, string target, DateTimeOffset now, int minutes)
     {
@@ -109,11 +114,12 @@ public sealed class WitnessNetwork
         public Dictionary<string, Link> Links { get; set; } = new(StringComparer.Ordinal);
     }
     public sealed record Link(string Kind, int Weight);
-    public sealed record Letter(Guid Hero, string Witness, string Text, DateTimeOffset At);
+    public sealed record Letter(Guid Hero, string Witness, string Text, DateTimeOffset At, bool Reply = false);
     public sealed record Delivery(Guid Id, string From, string Target, int Hops, int Quality, DateTimeOffset Due);
     public sealed record Hearing(int Hops, int Quality, DateTimeOffset Time, string Source);
     public sealed record Report(Guid Id, string Family, string Fact, int Importance, DateTimeOffset Occurred)
     {
+        public Guid? Subject { get; init; }
         public Dictionary<string, Hearing> Audience { get; set; } = new(StringComparer.Ordinal);
     }
 }

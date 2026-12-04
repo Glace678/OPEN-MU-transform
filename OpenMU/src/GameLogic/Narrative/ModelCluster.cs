@@ -25,7 +25,7 @@ public sealed class ModelCluster
         this._time = time ?? TimeProvider.System;
     }
 
-    public sealed record Performance(string Text, string Act = "say", string? Proposal = null);
+    public sealed record Performance(string Text, string Act = "say", string? Proposal = null, bool PublicPerformance = false);
     public async Task<Performance> PerformAsync(WorldChronicle w, StoryView v, StoryTurn turn, string input, CancellationToken ct)
     {
         if (!turn.Generate) return new(turn.Text);
@@ -35,7 +35,7 @@ public sealed class ModelCluster
         if (first != null && turn.Role is "genesis" or "director") result += "\n" + turn.Text;
         if (turn.Partner is not null && v.Speakers.FirstOrDefault(s => s.Key == turn.Partner) is { } other)
         {
-            var facts = w.Witnesses.Recall(v, other).Where(f => f.StartsWith("Witnessed:", StringComparison.Ordinal) || f.StartsWith("Heard (", StringComparison.Ordinal));
+            var facts = w.Witnesses.Recall(v, other).Where(WitnessNetwork.IsPublic);
             var second = new StoryTurn("scene", other.Key, other.Stance == "skeptic" ? "A report is not a witness. Who saw it first?" :
                 "Let us compare the two seals before we decide.", new[] { "Speaking as " + other.Name, "Stance: " + other.Stance, WorldLens.Persona(w.Lore, other) }.Concat(facts).ToArray(), true);
             // Never forward the first role's private prompt or letters. Only the displayed sentence from this public scene.

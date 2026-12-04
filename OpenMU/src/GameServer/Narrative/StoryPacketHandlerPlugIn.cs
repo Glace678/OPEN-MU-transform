@@ -44,6 +44,14 @@ internal sealed class StoryPacketHandlerPlugIn : IPacketHandlerPlugIn
             return StoryHost.SendAsync(p, id, Start);
         if (verb is "online" or "offline") { s.Online = verb == "online"; s.Reset(false); return StoryHost.SendAsync(p, id, s.Online ?
             "Configured inference routes enabled for this session; your words and selected memories may leave this server." : "Local voices only."); }
+        if (verb == "audience")
+        {
+            if (args is not ("on" or "off") || s.Scope == "family") return StoryHost.SendAsync(p, id, "Choose audience on or audience off in a party or realm chronicle.");
+            s.SetAudience(args == "on");
+            return StoryHost.SendAsync(p, id, args == "on" ? "Public companion performances in this timeline are audible." : "Public companion performances are muted.");
+        }
+        if (verb == "perform" && (args is not ("nearby" or "party") || p.Party?.PartyMaster != p || p.Account?.ChatBanUntil > DateTime.UtcNow ||
+            !s.TryStage(hero.Id, false))) return StoryHost.SendAsync(p, id, "A party leader with audience on may stage one public scene every thirty seconds.");
         if (verb == "models") return StoryHost.SendAsync(p, id, "Configured model roles (no secrets): " + StoryHost.Routes());
         if (s.TryBegin(id, verb is "start" or "new") is not { } request) return StoryHost.SendAsync(p, id, "Please give the scribe a moment.");
         return QueueTurn(p, s, root, world, founder, id, command, request, false);
@@ -65,7 +73,9 @@ internal sealed class StoryPacketHandlerPlugIn : IPacketHandlerPlugIn
                     !request.IsCancellationRequested && p.Connection is { Connected: true } && p.SelectedCharacter?.Id == view.Character && p.CurrentMap == mapNow &&
                     StoryCapture.World(p, scopeNow, slotNow, out _) == world), request.Token).ConfigureAwait(false);
                 if (!valid) return;
-                if (performance.Act is "escort" or "hold")
+                if (performance.PublicPerformance)
+                    await StoryStage.DeliverAsync(p, view, world, StoryDirector.Split(command).Args, performance.Text, request.Token).ConfigureAwait(false);
+                else if (performance.Act is "escort" or "hold")
                     await p.RunPersistenceExclusiveAsync(() => { StoryHost.SignalCompanion(p, view, performance.Act); return ValueTask.CompletedTask; }, request.Token).ConfigureAwait(false);
                 await StoryHost.SendAsync(p, id, performance.Text, request.Token, cue).ConfigureAwait(false);
             }

@@ -4,7 +4,7 @@ namespace MUnique.OpenMU.GameLogic.Narrative;
 /// <summary>A converging four-act spine over authoritative observations. Model prose cannot complete a gate.</summary>
 public static class StoryDirector
 {
-    public const string Help = "status · genre action|discovery|mystery|survival or A,D,M,S (0..100) · theme <world> · commission · accept · chapter · inspect · listen · record · talk <words> · scene · companion <words> · pledge · keep · break · ties · memories · classic";
+    public const string Help = "status · genre action|discovery|mystery|survival or A,D,M,S (0..100) · theme <world> · commission · accept · chapter · inspect · listen · record · talk <words> · scene · companion <words> · audience on|off · perform party|nearby · pledge · keep · break · ties · memories · classic";
     private static readonly string[] ActNames = ["The lost road", "Three proofs", "The unanswered oath", "The confluence", "The returning bell"];
 
     public static StoryTurn Step(WorldChronicle world, StoryView v, string command)
@@ -95,6 +95,13 @@ public static class StoryDirector
                 Advance(world, v, arc);
                 return Director(world, v, arc, verb == "pledge" ? "The roadward oath is yours. Choose keep or break." :
                     arc.Kept ? "One intact seal now hangs from the bell." : "A broken seal joins the others beneath the bell.");
+            case "perform":
+                if (args is not ("party" or "nearby") || v.Speakers.FirstOrDefault(s => s.Companion) is not { } actor)
+                    return Notice("Invite a nearby server companion. Choose perform party or perform nearby.");
+                var publicFacts = world.Witnesses.Recall(v, actor).Where(WitnessNetwork.IsPublic);
+                return new("companion", actor.Key, actor.Stance == "skeptic" ? "Count the lamps again. One has gone dark." :
+                    "The old road sings beneath our feet; keep an ear on the stones.", new[] { "A short public scene without player names or private correspondence.",
+                        "Speaking as " + actor.Name, WorldLens.Persona(world.Lore, actor) }.Concat(publicFacts).ToArray(), true);
             case "talk": case "scene": case "companion": case "memories":
                 return Conversation(world, v, arc, verb, args);
             case "ties":
@@ -114,7 +121,7 @@ public static class StoryDirector
         if (npc is null) return Notice(verb == "companion" ? "Invite a server adventurer to your party and stand near them first." :
             "Walk up to a town witness. The fieldbook (inspect, listen, record) works anywhere.");
         var memories = w.Witnesses.Recall(v, npc);
-        if (verb == "scene") memories = memories.Where(s => s.StartsWith("Witnessed:", StringComparison.Ordinal) || s.StartsWith("Heard (", StringComparison.Ordinal)).ToArray();
+        if (verb == "scene") memories = memories.Where(WitnessNetwork.IsPublic).ToArray();
         if (verb == "memories") return new("reflection", npc.Key, memories.Length == 0 ? "We have yet to make a memory here." : string.Join("\n", memories), memories, memories.Length > 0);
         if (a.Consulted.Count < 24) a.Consulted.Add(npc.Key);
         var partner = verb == "scene" ? v.Speakers.FirstOrDefault(s => s.Key != npc.Key) : null;

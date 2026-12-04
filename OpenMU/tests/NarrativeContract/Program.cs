@@ -74,8 +74,15 @@ internal static class Program
         var remote = View("1","other",Guid.NewGuid(), Beren);
         var ally = v with { Character = Guid.NewGuid() };
         w.Witnesses.Meet(v); w.Witnesses.Meet(remote);
-        w.Witnesses.WriteLetter(v,Ana,"private-name"); w.Witnesses.Publish(v,"the iron seal cracked",9,2);
+        w.Witnesses.WriteLetter(v,Ana,"private-name"); w.Witnesses.WriteLetter(v,Ana,"I counted seven",true); w.Witnesses.Publish(v,"the iron seal cracked",9,2);
         Check(w.Witnesses.Recall(v,Ana).Any(s=>s.Contains("private-name")) && !w.Witnesses.Recall(ally,Ana).Any(s=>s.Contains("private-name")), "Private dialogue isolated within a family");
+        Check(w.Witnesses.Recall(v,Ana).Any(s=>s.Contains("I replied: I counted seven")) && !w.Witnesses.Recall(ally,Ana).Any(s=>s.Contains("seven")),"Both sides of a private exchange are isolated");
+        Check(w.Witnesses.Recall(v,Ana).Any(s=>s.Contains("[your deed]")) && w.Witnesses.Recall(ally,Ana).Any(s=>s.Contains("[your household]")),"Delivered memory distinguishes actor from a relative");
+        var bot=new StorySpeaker("bot:01","Mira","skeptic",true); var onstage=v with { Speakers=[bot] };
+        w.Witnesses.Meet(onstage); w.Witnesses.WriteLetter(onstage,bot,"do-not-broadcast");
+        var stage=StoryDirector.Step(w,onstage,"perform party");
+        Check(stage.Generate && stage.Speaker==bot.Key && !stage.Evidence.Any(s=>s.Contains("do-not-broadcast")),"Public bot line never includes private correspondence");
+        Check(!StoryDirector.Step(w,onstage,"perform arbitrary free text").Generate && !StoryDirector.Step(w,v,"perform nearby").Generate,"Public performance requires a bounded channel and actual companion");
         Check(w.Witnesses.Recall(v,Ana).Any(s=>s.StartsWith("Witnessed:")) && w.Witnesses.Recall(remote,Beren).Length==0,"No remote omniscience");
         w.Witnesses.Deliver(Noon.AddMinutes(5),2); Check(w.Witnesses.Recall(remote,Beren).Length==0,"Road delay enforced");
         w.Witnesses.Deliver(Noon.AddMinutes(6),2); var news=w.Witnesses.Recall(remote,Beren);

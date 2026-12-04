@@ -10,7 +10,7 @@
 4. 点 `commission` 得到可选委托，点 `accept` 才生效。行动派要实打敌人，探索派检查不同区域，推理派访问见证人，生存派履行誓约。不想跨图或唯一目标已被别人击杀？在本地图依次 `inspect`、`listen`、`record` 完成同级替代证据链。纪念印记每个角色最多三枚，**没有从空气里产生 Zen、经验、道具或属性**。
 5. 宣誓 `pledge`，然后 `keep` 或 `break`。如果已记录本地证据，主线可以直接汇合。否则在所在地图 `record` 完成归档。`chapter` 从上一卷印记开启下一卷。同账号新角色能读家族遗产，而非继承对方背包或私人对话。
 6. `/story classic` 立即退出；重新 `start` 可恢复。用 `new family 1` 明确创建第二条线，不会覆写已存在的槽。每类 0–7 共八个槽。`party` 取**当前队长账号**为创立者，成员可互动但不能重写世界；`realm` 由 GM 创立和修改。队伍解散或换队长后重新选择合适的时间线。
-7. 如果启用了原有服务器 Bots，可邀请一名真正的 BotPlayer 入队，在八格内 `companion escort`。队长能传达靠拢/留守狩猎中心的意图，须在 bot 的下一次原有 AI tick 重查队伍、地图和距离；原生导航、释放技能、治疗、掉落机制保持权威。不会占用真人帐号、强制踢人下线或凭空生成一个“同伴”。个人对话在私人阅读面板，此版不会将玩家与模型的私人内容广播给全队。
+7. 如果启用了原有服务器 Bots，可邀请一名真正的 BotPlayer 入队，在八格内 `companion escort`。队长能传达靠拢/留守狩猎中心的意图，须在 bot 的下一次原有 AI tick 重查队伍、地图和距离；原生导航、释放技能、治疗、掉落机制保持权威。不会占用真人帐号、强制踢人下线或凭空生成一个“同伴”。个人对话留在私人阅读面板。公开演出另行开启：在同一条队伍／服务器线，每位听众先选 `audience on`；队长带同伴选 `perform party` 或 `perform nearby`，真实同伴会在原有队伍/附近聊天框说一句话。演出不接受自由文本，也不读取私信；八格内的附近听众、当前队友、账号禁言、聊天审核、世界线与冷却都会核验。用 `audience off` 退出；经典玩家不收台词。
 
 ### 接在线模型：可选、由玩家主动选择
 
@@ -65,7 +65,7 @@ RemotePlayer 已串行化的收包边界
 
 | 方向 | 从一手材料得到什么 | 在 MMO 中如何取舍 |
 |---|---|---|
-| 记忆与视角 | [Generative Agents](https://arxiv.org/abs/2304.03442)、[MemGPT](https://arxiv.org/abs/2310.08560)、[Zep](https://arxiv.org/abs/2501.13956)、[AriGraph](https://arxiv.org/abs/2407.04363) | 结合近期私信、重要度、拥有者、见证/送达时刻与局部图；不把全库塞进提示词。本版本不是完整双时态数据库。 |
+| 记忆与视角 | [Generative Agents](https://arxiv.org/abs/2304.03442)、[MemGPT](https://arxiv.org/abs/2310.08560)、[Zep](https://arxiv.org/abs/2501.13956)、[AriGraph](https://arxiv.org/abs/2407.04363) | 结合近期双向私信、重要度、拥有者、见证/送达时刻与局部图；不把全库塞进提示词。本版本不是完整双时态数据库。 |
 | 涌现与收敛 | [StoryVerse](https://arxiv.org/abs/2405.13042)、[IBSEN](https://arxiv.org/abs/2407.01093)、[Story2Game](https://arxiv.org/abs/2505.03547) | 保留开放对白和可选桥段，提交边界采用有限动作及显式证据，而不是让模型生成可执行脚本。 |
 | 多人运行与演出 | [Project Sid](https://arxiv.org/abs/2411.00114)、[LARP](https://arxiv.org/abs/2312.17653)、[Mantella](https://github.com/art-from-the-machine/Mantella)、[OpenMU 原生 Bots](https://github.com/MUnique/OpenMU/blob/master/docs-website/docs/server-features/bots.md) | 高频行为与低频语言推演分离，使用真实 BotPlayer 而非镜像真人登录；每场对戏严格限两轮。 |
 | 近期补充研究 | [AdaMARP，ACL Findings 2026](https://aclanthology.org/2026.findings-acl.1563/)、[结构化知识树与推理游戏，AIIDE 2026](https://pages.cpsc.ucalgary.ca/~richard.zhao1/publications/2026aiide-structured_knowledge_trees.pdf)、[Orchestrated Reality，2026 预印本](https://arxiv.org/abs/2606.16014) | 离散场景动作、披露门槛和“计划→验证→提交”适合游戏；没有移用项目论文的评测数字，也没有以计划中的实验宣称实证。 |
