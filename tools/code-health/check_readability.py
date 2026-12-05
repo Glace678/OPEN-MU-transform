@@ -45,7 +45,9 @@ TARGET_STEMS = {
 }
 CONTROL = {"if", "for", "foreach", "while", "switch", "catch", "else", "do", "try", "lock", "using"}
 NON_FUNCTION = CONTROL | {"sizeof", "requires", "noexcept", "decltype", "return", "new", "with"}
-PY_CONTROL = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Match, ast.Try, ast.TryStar, ast.With)
+PY_CONTROL = (
+    ast.If, ast.For, ast.AsyncFor, ast.While, ast.Match, ast.Try, getattr(ast, "TryStar", ast.Try), ast.With,
+)
 CODE_TOKEN = re.compile(
     r'(?P<comment>//[^\n]*|/\*[\s\S]*?\*/)'
     r'|(?P<raw>(?:u8|[LuU])?R"(?P<delimiter>[^ ()\\\n]{0,16})\([\s\S]*?\)(?P=delimiter)")'
@@ -433,6 +435,10 @@ def main() -> int:
     baseline = {} if parsed.snapshot else json.loads(baseline_file.read_text(encoding="utf-8"))
     if not parsed.snapshot and baseline.get("schema") != 1:
         parser.error("unsupported ratchet inventory schema")
+    if parsed.snapshot:
+        status = subprocess.check_output(["git", "status", "--porcelain"], cwd=root, text=True)
+        if status.strip():
+            parser.error("snapshot requires a clean Git worktree; check out its committed baseline elsewhere")
     files = tracked_and_new(root)
     inventory, summary, diagnostics = scan(root, files, baseline.get("files", {}), parsed.snapshot)
     if parsed.snapshot:

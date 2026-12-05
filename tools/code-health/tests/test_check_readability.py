@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import unittest
 
@@ -73,6 +74,33 @@ class ReadabilityTests(unittest.TestCase):
             previous = {path: {"lines": 1001, "wide140": 0}}
             _, _, failures = gate.scan(root, [path], previous, snapshot=False)
             self.assertEqual([f"{path}: historical file grew from 1001 to 1002 lines"], failures)
+
+    def test_snapshot_refuses_uncommitted_inventory(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            (root / "uncommitted.py").touch()
+            gate_script = Path(gate.__file__).resolve()
+            result = subprocess.run(
+                [sys.executable, str(gate_script), "--snapshot", "--root", str(root)],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(2, result.returncode)
+            self.assertIn("clean Git worktree", result.stderr)
+
+    def test_documentation_resolves_docusaurus_static_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            site = root / "site"
+            page = site / "docs/page.md"
+            page.parent.mkdir(parents=True)
+            (site / "docusaurus.config.js").touch()
+            (site / "static/img").mkdir(parents=True)
+            (site / "static/img/hero.png").touch()
+            page.write_text("![hero](/img/hero.png)\n", encoding="utf-8")
+            self.assertEqual((1, []), gate.documentation(root, ["site/docs/page.md"]))
 
     def test_documentation_checks_links_html_and_inline_source(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
