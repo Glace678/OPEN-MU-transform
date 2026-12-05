@@ -316,88 +316,94 @@ static uint64_t GetNormalLowerBound(const WORD level)
     return priorExperience;
 }
 
+static int64_t SaturatingMasterExperienceAdd(const int64_t left, const int64_t right)
+{
+    if (right > 0 && left > kInt64Max - right)
+    {
+        return kInt64Max;
+    }
+
+    if (right < 0 && left < kInt64Min - right)
+    {
+        return kInt64Min;
+    }
+
+    return left + right;
+}
+
+static int64_t SaturatingMasterExperienceSubtract(const int64_t left, const int64_t right)
+{
+    if (right == kInt64Min)
+    {
+        return kInt64Max;
+    }
+
+    return SaturatingMasterExperienceAdd(left, -right);
+}
+
+static uint64_t MasterExperienceMagnitude(int64_t value)
+{
+    if (value >= 0)
+        return static_cast<uint64_t>(value);
+    if (value == kInt64Min)
+        return uint64_t{1} << 63;
+
+    return static_cast<uint64_t>(-value);
+}
+
+static int64_t SaturatingMasterExperienceMultiply(const int64_t left, const int64_t right)
+{
+    if (left == 0 || right == 0)
+    {
+        return static_cast<int64_t>(0);
+    }
+
+    const bool     isNegativeResult = (left < 0) != (right < 0);
+    const uint64_t resultLimit      = isNegativeResult ? (uint64_t{1} << 63) : static_cast<uint64_t>(kInt64Max);
+    const uint64_t leftMagnitude    = MasterExperienceMagnitude(left);
+    const uint64_t rightMagnitude   = MasterExperienceMagnitude(right);
+
+    if (leftMagnitude > resultLimit / rightMagnitude)
+    {
+        return isNegativeResult ? kInt64Min : kInt64Max;
+    }
+
+    return left * right;
+}
+
+static int64_t SaturatingMasterExperienceDivide(const int64_t numerator, const int64_t denominator)
+{
+    if (denominator == 0)
+    {
+        return numerator >= 0 ? kInt64Max : kInt64Min;
+    }
+
+    if (numerator == kInt64Min && denominator == -1)
+    {
+        return kInt64Max;
+    }
+
+    return numerator / denominator;
+}
+
+
+static int64_t WeightedMasterCurve(int64_t level, int64_t multiplier)
+{
+    const auto levelOffset = SaturatingMasterExperienceAdd(9, level);
+    const auto term = SaturatingMasterExperienceMultiply(levelOffset, level);
+    const auto quadraticTerm = SaturatingMasterExperienceMultiply(term, level);
+    return SaturatingMasterExperienceMultiply(quadraticTerm, multiplier);
+}
+
 static int64_t GetMasterLowerBound(const short masterLevel)
 {
-    const auto saturatingAdd = [](const int64_t left, const int64_t right) {
-        if (right > 0 && left > kInt64Max - right)
-        {
-            return kInt64Max;
-        }
-
-        if (right < 0 && left < kInt64Min - right)
-        {
-            return kInt64Min;
-        }
-
-        return left + right;
-    };
-    const auto saturatingSub = [&](const int64_t left, const int64_t right) {
-        if (right == kInt64Min)
-        {
-            return kInt64Max;
-        }
-
-        return saturatingAdd(left, -right);
-    };
-    const auto saturatingMul = [](const int64_t left, const int64_t right) {
-        if (left == 0 || right == 0)
-        {
-            return static_cast<int64_t>(0);
-        }
-
-        const auto magnitude = [](const int64_t value) {
-            if (value >= 0)
-            {
-                return static_cast<uint64_t>(value);
-            }
-
-            if (value == kInt64Min)
-            {
-                return uint64_t{1} << 63;
-            }
-
-            return static_cast<uint64_t>(-value);
-        };
-
-        const bool     isNegativeResult = (left < 0) != (right < 0);
-        const uint64_t resultLimit      = isNegativeResult ? (uint64_t{1} << 63) : static_cast<uint64_t>(kInt64Max);
-        const uint64_t leftMagnitude    = magnitude(left);
-        const uint64_t rightMagnitude   = magnitude(right);
-
-        if (leftMagnitude > resultLimit / rightMagnitude)
-        {
-            return isNegativeResult ? kInt64Min : kInt64Max;
-        }
-
-        return left * right;
-    };
-    const auto saturatingDiv = [](const int64_t numerator, const int64_t denominator) {
-        if (denominator == 0)
-        {
-            return numerator >= 0 ? kInt64Max : kInt64Min;
-        }
-
-        if (numerator == kInt64Min && denominator == -1)
-        {
-            return kInt64Max;
-        }
-
-        return numerator / denominator;
-    };
-
-    const int64_t totalLevel = saturatingAdd(static_cast<int64_t>(masterLevel), static_cast<int64_t>(400));
-    const int64_t overLevel  = saturatingSub(totalLevel, static_cast<int64_t>(255));
-
-    const int64_t leftTerm = saturatingMul(
-        saturatingMul(saturatingMul(saturatingAdd(static_cast<int64_t>(9), totalLevel), totalLevel), totalLevel),
-        static_cast<int64_t>(10));
-    const int64_t rightTerm = saturatingMul(
-        saturatingMul(saturatingMul(saturatingAdd(static_cast<int64_t>(9), overLevel), overLevel), overLevel),
-        static_cast<int64_t>(1000));
-    const int64_t dataMaster = saturatingAdd(leftTerm, rightTerm);
-    const int64_t numerator  = saturatingSub(dataMaster, static_cast<int64_t>(3892250000ll));
-
-    return saturatingDiv(numerator, static_cast<int64_t>(2));
+    const auto totalLevel = SaturatingMasterExperienceAdd(masterLevel, 400);
+    const auto overLevel = SaturatingMasterExperienceSubtract(totalLevel, 255);
+    const auto baseTerm = WeightedMasterCurve(totalLevel, 10);
+    const auto overLevelTerm = WeightedMasterCurve(overLevel, 1000);
+    const auto combinedExperience = SaturatingMasterExperienceAdd(baseTerm, overLevelTerm);
+    const auto numerator = SaturatingMasterExperienceSubtract(combinedExperience, 3892250000ll);
+    return SaturatingMasterExperienceDivide(numerator, 2);
 }
 
 static uint64_t ClampToInterval(const uint64_t value, const uint64_t lower, uint64_t upper)
@@ -839,6 +845,57 @@ void ReceiveChangePassword(const BYTE* ReceiveBuffer)
     }
 }
 
+static bool UpsertCharacterSelectionEntry(LPPRECEIVE_CHARACTER_LIST_EXTENDED Data2)
+{
+    auto  iClass = gCharacterManager.ChangeServerClassTypeToClientClassType(Data2->Class);
+    float fPos[2], fAngle = 0.0f;
+
+    switch (Data2->Index)
+    {
+        case 0:
+            fPos[0] = 8008.0f;
+            fPos[1] = 18885.0f;
+            fAngle  = 115.0f;
+            break;
+        case 1:
+            fPos[0] = 7986.0f;
+            fPos[1] = 19145.0f;
+            fAngle  = 90.0f;
+            break;
+        case 2:
+            fPos[0] = 8046.0f;
+            fPos[1] = 19400.0f;
+            fAngle  = 75.0f;
+            break;
+        case 3:
+            fPos[0] = 8133.0f;
+            fPos[1] = 19645.0f;
+            fAngle  = 60.0f;
+            break;
+        case 4:
+            fPos[0] = 8282.0f;
+            fPos[1] = 19845.0f;
+            fAngle  = 35.0f;
+            break;
+        default:
+            return false;
+    }
+
+    CHARACTER* c = CreateHero(Data2->Index, iClass, 0, fPos[0], fPos[1], fAngle);
+
+    c->Level   = Data2->Level;
+    c->CtlCode = Data2->CtlCode;
+
+    memset(c->ID, 0, sizeof(c->ID));
+
+    CMultiLanguage::ConvertFromUtf8(c->ID, Data2->ID, MAX_USERNAME_SIZE);
+
+    ReadEquipmentExtended(Data2->Index, Data2->Flags, Data2->Equipment);
+
+    c->GuildStatus = Data2->byGuildStatus;
+    return true;
+}
+
 void ReceiveCharacterListExtended(const std::span<const BYTE> Packet)
 {
     Network::Chronicle::Journal().Reset();
@@ -882,52 +939,8 @@ void ReceiveCharacterListExtended(const std::span<const BYTE> Packet)
 
         auto Data2 = (LPPRECEIVE_CHARACTER_LIST_EXTENDED)(Packet.data() + Offset);
 
-        auto  iClass = gCharacterManager.ChangeServerClassTypeToClientClassType(Data2->Class);
-        float fPos[2], fAngle = 0.0f;
-
-        switch (Data2->Index)
-        {
-            case 0:
-                fPos[0] = 8008.0f;
-                fPos[1] = 18885.0f;
-                fAngle  = 115.0f;
-                break;
-            case 1:
-                fPos[0] = 7986.0f;
-                fPos[1] = 19145.0f;
-                fAngle  = 90.0f;
-                break;
-            case 2:
-                fPos[0] = 8046.0f;
-                fPos[1] = 19400.0f;
-                fAngle  = 75.0f;
-                break;
-            case 3:
-                fPos[0] = 8133.0f;
-                fPos[1] = 19645.0f;
-                fAngle  = 60.0f;
-                break;
-            case 4:
-                fPos[0] = 8282.0f;
-                fPos[1] = 19845.0f;
-                fAngle  = 35.0f;
-                break;
-            default:
-                return;
-        }
-
-        CHARACTER* c = CreateHero(Data2->Index, iClass, 0, fPos[0], fPos[1], fAngle);
-
-        c->Level   = Data2->Level;
-        c->CtlCode = Data2->CtlCode;
-
-        memset(c->ID, 0, sizeof(c->ID));
-
-        CMultiLanguage::ConvertFromUtf8(c->ID, Data2->ID, MAX_USERNAME_SIZE);
-
-        ReadEquipmentExtended(Data2->Index, Data2->Flags, Data2->Equipment);
-
-        c->GuildStatus = Data2->byGuildStatus;
+        if (!UpsertCharacterSelectionEntry(Data2))
+            return;
         Offset += sizeof(PRECEIVE_CHARACTER_LIST_EXTENDED);
     }
 
@@ -1055,7 +1068,7 @@ int SummonLife = 0;
 
 extern void StopMusic();
 
-void InitGame()
+static void ResetGameSessionCaches()
 {
     Network::Chronicle::Journal().Reset();
     Network::MerchantPrices::Cache().Reset();
@@ -1063,6 +1076,11 @@ void InitGame()
     Network::SoloSheet::Skills().Reset();
     Network::SoloSheet::Items().Reset();
     Network::SoloSheet::HeroStats().Reset();
+}
+
+void InitGame()
+{
+    ResetGameSessionCaches();
     EnableUse      = 0;
     SendGetItem    = -1;
     SummonLife     = 0;
@@ -1263,24 +1281,86 @@ void LogSafeCastSizeMismatch(const char* packet_type, std::size_t received, std:
                           static_cast<unsigned>(expected));
 }
 
-BOOL ReceiveJoinMapServer(std::span<const BYTE> ReceiveBuffer)
+static void StopChaosCastleAmbienceOutsideEvent()
 {
-    MouseLButton = false;
-    HeroIndex    = rand() % MAX_CHARACTERS_CLIENT;
-    CHARACTER* c = &CharactersClient[HeroIndex];
+    if (gMapManager.InChaosCastle())
+        return;
 
-    CharacterAttribute->Ability        = 0;
-    CharacterAttribute->AbilityTime[0] = 0;
-    CharacterAttribute->AbilityTime[1] = 0;
-    CharacterAttribute->AbilityTime[2] = 0;
+    StopBuffer(SOUND_CHAOSCASTLE, true);
+    StopBuffer(SOUND_CHAOS_ENVIR, true);
+}
 
-    auto const Data = safe_cast<PRECEIVE_JOIN_MAP_SERVER_EXTENDED>(ReceiveBuffer, "PRECEIVE_JOIN_MAP_SERVER_EXTENDED");
-    if (Data == nullptr)
+static void StopEmpireGuardianAmbienceOutsideEvent()
+{
+    if (gMapManager.IsEmpireGuardian1() || gMapManager.IsEmpireGuardian2() ||
+        gMapManager.IsEmpireGuardian3() || gMapManager.IsEmpireGuardian4())
+        return;
+
+    StopBuffer(SOUND_EMPIREGUARDIAN_WEATHER_RAIN, true);
+    StopBuffer(SOUND_EMPIREGUARDIAN_WEATHER_FOG, true);
+    StopBuffer(SOUND_EMPIREGUARDIAN_WEATHER_STORM, true);
+    StopBuffer(SOUND_EMPIREGUARDIAN_INDOOR_SOUND, true);
+}
+
+static void HideInactiveEventOverlays()
+{
+    if (gMapManager.WorldActive < WD_65DOPPLEGANGER1 || gMapManager.WorldActive > WD_68DOPPLEGANGER4)
+        g_pNewUISystem->Hide(SEASON3B::INTERFACE_DOPPELGANGER_FRAME);
+
+    if (gMapManager.WorldActive < WD_69EMPIREGUARDIAN1 || WD_72EMPIREGUARDIAN4 < gMapManager.WorldActive)
+        g_pNewUISystem->Hide(SEASON3B::INTERFACE_EMPIREGUARDIAN_TIMER);
+}
+
+static void ShowMapWelcomeOutsideDoppelganger()
+{
+    if (gMapManager.WorldActive >= WD_65DOPPLEGANGER1 && gMapManager.WorldActive <= WD_68DOPPLEGANGER4)
+        return;
+
+    wchar_t greeting[256];
+    mu_swprintf(greeting, I18N::Game::WelcomeTo, gMapManager.GetMapName(gMapManager.WorldActive));
+    g_pSystemLogBox->AddText(greeting, SEASON3B::TYPE_SYSTEM_MESSAGE);
+}
+
+static void ClearMapInteractionTargets()
+{
+    SelectedItem = -1;
+    SelectedNpc = -1;
+    SelectedCharacter = -1;
+    SelectedOperate = -1;
+    Attacking = -1;
+    RepairEnable = 0;
+}
+
+static void UpdateMapEntryHeight(CHARACTER* character, OBJECT* object)
+{
+    const int world = gMapManager.WorldActive;
+    const float terrainHeight = RequestTerrainHeight(object->Position[0], object->Position[1]);
+    if (world == -1 || character->Helper.Type != MODEL_HORN_OF_DINORANT || character->SafeZone)
     {
-        assert(false);
-        return false;
+        object->Position[2] = terrainHeight;
+        return;
     }
 
+    constexpr float highMountHeight = 90.f;
+    constexpr float regularMountHeight = 30.f;
+    const float mountHeight = world == WD_8TARKAN || world == WD_10HEAVEN ? highMountHeight : regularMountHeight;
+    object->Position[2] = terrainHeight + mountHeight;
+}
+
+static void CloseCursedTempleOnMapExit(int targetMap)
+{
+    const int oldWorld = gMapManager.WorldActive;
+    if (oldWorld < WD_45CURSEDTEMPLE_LV1 || oldWorld > WD_45CURSEDTEMPLE_LV6)
+        return;
+    if (targetMap >= WD_45CURSEDTEMPLE_LV1 && targetMap <= WD_45CURSEDTEMPLE_LV6)
+        return;
+
+    g_CursedTemple->ResetCursedTemple();
+    g_pNewUISystem->Hide(SEASON3B::INTERFACE_CURSEDTEMPLE_GAMESYSTEM);
+}
+
+static void ApplyJoinedCharacterStats(const PRECEIVE_JOIN_MAP_SERVER_EXTENDED* Data)
+{
     CharacterAttribute->Experience          = ntoh64(Data->CurrentExperience);
     CharacterAttribute->NextExperience      = ntoh64(Data->ExperienceForNextLevel);
     CharacterAttribute->LevelUpPoint        = Data->LevelUpPoint;
@@ -1307,22 +1387,10 @@ BOOL ReceiveJoinMapServer(std::span<const BYTE> ReceiveBuffer)
     CharacterAttribute->MagicSpeed          = Data->MagicSpeed;
     CharacterAttribute->MaxAttackSpeed      = Data->MaxAttackSpeed;
     CharacterMachine->Gold                  = Data->Gold;
+}
 
-    gMapManager.WorldActive = Data->Map;
-    gMapManager.LoadWorld(gMapManager.WorldActive);
-
-    if (gMapManager.WorldActive == WD_34CRYWOLF_1ST)
-    {
-        SocketClient->ToGameServer()->SendCrywolfInfoRequest();
-    }
-
-    matchEvent::CreateEventMatch(gMapManager.WorldActive);
-
-    CreateCharacterPointer(c, MODEL_PLAYER, Data->PositionX, Data->PositionY, ((float)Data->Angle - 1.f) * 45.f);
-    c->Key = HeroKey;
-
-    g_ConsoleDebug->Write(MCD_RECEIVE, L"0x03 [ReceiveJoinMapServer] Key: %d Map: %d X: %d Y:%d", c->Key,
-                          gMapManager.WorldActive, Data->PositionX, Data->PositionY);
+static void ActivateJoinedHero(CHARACTER* c, const PRECEIVE_JOIN_MAP_SERVER_EXTENDED* Data)
+{
     OBJECT* o    = &c->Object;
     c->Class     = CharacterAttribute->Class;
     c->SkinIndex = gCharacterManager.GetSkinModelIndex(c->Class);
@@ -1362,49 +1430,28 @@ BOOL ReceiveJoinMapServer(std::span<const BYTE> ReceiveBuffer)
 
     g_pNewUISystem->HideAll();
 
-    SelectedItem      = -1;
-    SelectedNpc       = -1;
-    SelectedCharacter = -1;
-    SelectedOperate   = -1;
-    Attacking         = -1;
-    RepairEnable      = 0;
+    ClearMapInteractionTargets();
 
     Hero->Movement = false;
     SetPlayerStop(Hero);
+}
 
+static void FinishJoinedMapUi()
+{
     if (gMapManager.InBloodCastle() == false)
     {
         StopBuffer(SOUND_BLOODCASTLE, true);
     }
 
-    if (gMapManager.InChaosCastle() == false)
-    {
-        StopBuffer(SOUND_CHAOSCASTLE, true);
-        StopBuffer(SOUND_CHAOS_ENVIR, true);
-    }
+    StopChaosCastleAmbienceOutsideEvent();
 
-    if (gMapManager.IsEmpireGuardian1() == false && gMapManager.IsEmpireGuardian2() == false &&
-        gMapManager.IsEmpireGuardian3() == false && gMapManager.IsEmpireGuardian4() == false)
-    {
-        StopBuffer(SOUND_EMPIREGUARDIAN_WEATHER_RAIN, true);
-        StopBuffer(SOUND_EMPIREGUARDIAN_WEATHER_FOG, true);
-        StopBuffer(SOUND_EMPIREGUARDIAN_WEATHER_STORM, true);
-        StopBuffer(SOUND_EMPIREGUARDIAN_INDOOR_SOUND, true);
-    }
+    StopEmpireGuardianAmbienceOutsideEvent();
 
     g_pUIMapName->ShowMapName();
 
     CreateMyGensInfluenceGroundEffect();
 
-    if (gMapManager.WorldActive >= WD_65DOPPLEGANGER1 && gMapManager.WorldActive <= WD_68DOPPLEGANGER4)
-        ;
-    else
-    {
-        wchar_t Text[256];
-        mu_swprintf(Text, I18N::Game::WelcomeTo, gMapManager.GetMapName(gMapManager.WorldActive));
-
-        g_pSystemLogBox->AddText(Text, SEASON3B::TYPE_SYSTEM_MESSAGE);
-    }
+    ShowMapWelcomeOutsideDoppelganger();
 
     if (gMapManager.WorldActive == WD_30BATTLECASTLE)
     {
@@ -1412,15 +1459,7 @@ BOOL ReceiveJoinMapServer(std::span<const BYTE> ReceiveBuffer)
             g_pSiegeWarfare->CreateMiniMapUI();
     }
 
-    if (gMapManager.WorldActive < WD_65DOPPLEGANGER1 || gMapManager.WorldActive > WD_68DOPPLEGANGER4)
-    {
-        g_pNewUISystem->Hide(SEASON3B::INTERFACE_DOPPELGANGER_FRAME);
-    }
-
-    if (gMapManager.WorldActive < WD_69EMPIREGUARDIAN1 || WD_72EMPIREGUARDIAN4 < gMapManager.WorldActive)
-    {
-        g_pNewUISystem->Hide(SEASON3B::INTERFACE_EMPIREGUARDIAN_TIMER);
-    }
+    HideInactiveEventOverlays();
 
     // Initialize skill requirements cache on character login
     gSkillManager.InitializeSkillAttributeRequirementsCache();
@@ -1441,22 +1480,52 @@ BOOL ReceiveJoinMapServer(std::span<const BYTE> ReceiveBuffer)
             g_pNewUISystem->Show(SEASON3B::INTERFACE_HELP);
         }
     }
+}
+
+BOOL ReceiveJoinMapServer(std::span<const BYTE> ReceiveBuffer)
+{
+    MouseLButton = false;
+    HeroIndex    = rand() % MAX_CHARACTERS_CLIENT;
+    CHARACTER* c = &CharactersClient[HeroIndex];
+
+    CharacterAttribute->Ability        = 0;
+    CharacterAttribute->AbilityTime[0] = 0;
+    CharacterAttribute->AbilityTime[1] = 0;
+    CharacterAttribute->AbilityTime[2] = 0;
+
+    auto const Data = safe_cast<PRECEIVE_JOIN_MAP_SERVER_EXTENDED>(ReceiveBuffer, "PRECEIVE_JOIN_MAP_SERVER_EXTENDED");
+    if (Data == nullptr)
+    {
+        assert(false);
+        return false;
+    }
+
+    ApplyJoinedCharacterStats(Data);
+
+    gMapManager.WorldActive = Data->Map;
+    gMapManager.LoadWorld(gMapManager.WorldActive);
+
+    if (gMapManager.WorldActive == WD_34CRYWOLF_1ST)
+    {
+        SocketClient->ToGameServer()->SendCrywolfInfoRequest();
+    }
+
+    matchEvent::CreateEventMatch(gMapManager.WorldActive);
+
+    CreateCharacterPointer(c, MODEL_PLAYER, Data->PositionX, Data->PositionY, ((float)Data->Angle - 1.f) * 45.f);
+    c->Key = HeroKey;
+
+    g_ConsoleDebug->Write(MCD_RECEIVE, L"0x03 [ReceiveJoinMapServer] Key: %d Map: %d X: %d Y:%d", c->Key,
+                          gMapManager.WorldActive, Data->PositionX, Data->PositionY);
+    ActivateJoinedHero(c, Data);
+
+    FinishJoinedMapUi();
 
     return (TRUE);
 }
 
-void ReceiveRevival(const BYTE* ReceiveBuffer)
+static void ApplyRevivalExperience(LPPRECEIVE_REVIVAL_EXTENDED Data)
 {
-    MouseLButton          = false;
-    Hero->Object.Teleport = false;
-    Hero->Object.Live     = false;
-    auto Data             = (LPPRECEIVE_REVIVAL_EXTENDED)ReceiveBuffer;
-
-    CharacterAttribute->Life      = Data->Life;
-    CharacterAttribute->Mana      = Data->Mana;
-    CharacterAttribute->Shield    = Data->Shield;
-    CharacterAttribute->SkillMana = Data->SkillMana;
-
     if (gCharacterManager.IsMasterExperienceActive(CharacterAttribute->Class, CharacterAttribute->Level) == true)
     {
         const auto lowerBound               = GetMasterLowerBound(Master_Level_Data.nMLevel);
@@ -1511,6 +1580,44 @@ void ReceiveRevival(const BYTE* ReceiveBuffer)
 
         CharacterAttribute->Experience = ClampToInterval(selectedExperience, lowerBound, upperBound);
     }
+}
+
+static void MoveRevivedHeroToMap(LPPRECEIVE_REVIVAL_EXTENDED Data, CHARACTER* c, OBJECT* o)
+{
+    if (gMapManager.WorldActive != Data->Map)
+    {
+        int OldWorld = gMapManager.WorldActive;
+
+        gMapManager.WorldActive = Data->Map;
+        gMapManager.LoadWorld(gMapManager.WorldActive);
+
+        if ((gMapManager.InChaosCastle(OldWorld) == true && OldWorld != gMapManager.WorldActive) ||
+            gMapManager.InChaosCastle() == true)
+        {
+            SetCharacterClass(Hero);
+        }
+
+        StopChaosCastleAmbienceOutsideEvent();
+
+        StopEmpireGuardianAmbienceOutsideEvent();
+
+        UpdateMapEntryHeight(c, o);
+    }
+}
+
+void ReceiveRevival(const BYTE* ReceiveBuffer)
+{
+    MouseLButton          = false;
+    Hero->Object.Teleport = false;
+    Hero->Object.Live     = false;
+    auto Data             = (LPPRECEIVE_REVIVAL_EXTENDED)ReceiveBuffer;
+
+    CharacterAttribute->Life      = Data->Life;
+    CharacterAttribute->Mana      = Data->Mana;
+    CharacterAttribute->Shield    = Data->Shield;
+    CharacterAttribute->SkillMana = Data->SkillMana;
+
+    ApplyRevivalExperience(Data);
 
     CharacterMachine->Gold = Data->Gold;
     for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
@@ -1550,55 +1657,9 @@ void ReceiveRevival(const BYTE* ReceiveBuffer)
     ClearCharacters(HeroKey);
     RemoveAllShopTitleExceptHero();
 
-    if (gMapManager.WorldActive >= WD_45CURSEDTEMPLE_LV1 && gMapManager.WorldActive <= WD_45CURSEDTEMPLE_LV6)
-    {
-        if (!(Data->Map >= WD_45CURSEDTEMPLE_LV1 && Data->Map <= WD_45CURSEDTEMPLE_LV6))
-        {
-            g_CursedTemple->ResetCursedTemple();
-            g_pNewUISystem->Hide(SEASON3B::INTERFACE_CURSEDTEMPLE_GAMESYSTEM);
-        }
-    }
+    CloseCursedTempleOnMapExit(Data->Map);
 
-    if (gMapManager.WorldActive != Data->Map)
-    {
-        int OldWorld = gMapManager.WorldActive;
-
-        gMapManager.WorldActive = Data->Map;
-        gMapManager.LoadWorld(gMapManager.WorldActive);
-
-        if ((gMapManager.InChaosCastle(OldWorld) == true && OldWorld != gMapManager.WorldActive) ||
-            gMapManager.InChaosCastle() == true)
-        {
-            SetCharacterClass(Hero);
-        }
-
-        if (gMapManager.InChaosCastle() == false)
-        {
-            StopBuffer(SOUND_CHAOSCASTLE, true);
-            StopBuffer(SOUND_CHAOS_ENVIR, true);
-        }
-
-        if (gMapManager.IsEmpireGuardian1() == false && gMapManager.IsEmpireGuardian2() == false &&
-            gMapManager.IsEmpireGuardian3() == false && gMapManager.IsEmpireGuardian4() == false)
-        {
-            StopBuffer(SOUND_EMPIREGUARDIAN_WEATHER_RAIN, true);
-            StopBuffer(SOUND_EMPIREGUARDIAN_WEATHER_FOG, true);
-            StopBuffer(SOUND_EMPIREGUARDIAN_WEATHER_STORM, true);
-            StopBuffer(SOUND_EMPIREGUARDIAN_INDOOR_SOUND, true);
-        }
-
-        if (gMapManager.WorldActive == -1 || c->Helper.Type != MODEL_HORN_OF_DINORANT || c->SafeZone)
-        {
-            o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]);
-        }
-        else
-        {
-            if (gMapManager.WorldActive == WD_8TARKAN || gMapManager.WorldActive == WD_10HEAVEN)
-                o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]) + 90.f;
-            else
-                o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]) + 30.f;
-        }
-    }
+    MoveRevivedHeroToMap(Data, c, o);
 
     CreatePetDarkSpirit_Now(c);
     SummonLife = 0;
@@ -1608,36 +1669,22 @@ void ReceiveRevival(const BYTE* ReceiveBuffer)
 
     CreateMyGensInfluenceGroundEffect();
 
-    if (gMapManager.WorldActive < WD_65DOPPLEGANGER1 || gMapManager.WorldActive > WD_68DOPPLEGANGER4)
-    {
-        g_pNewUISystem->Hide(SEASON3B::INTERFACE_DOPPELGANGER_FRAME);
-    }
-    if (gMapManager.WorldActive < WD_69EMPIREGUARDIAN1 || WD_72EMPIREGUARDIAN4 < gMapManager.WorldActive)
-    {
-        g_pNewUISystem->Hide(SEASON3B::INTERFACE_EMPIREGUARDIAN_TIMER);
-    }
+    HideInactiveEventOverlays();
 
     g_pNewUISystem->HideAll();
 
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0x04 [ReceiveRevival]");
 }
 
-void ReceiveMagicList(std::span<const BYTE> ReceiveBuffer)
+static bool ApplyCharacterSkillEntries(const PHEADER_MAGIC_LIST_COUNT* Data, std::span<const BYTE> packet)
 {
-    if (ReceiveBuffer.size() < sizeof(PHEADER_MAGIC_LIST_COUNT) || CharacterAttribute == nullptr || Hero == nullptr)
-        return;
-
-    int Master_Skill_Bool = -1;
-    int Skill_Bool        = -1;
-
-    auto         Data   = reinterpret_cast<const PHEADER_MAGIC_LIST_COUNT*>(ReceiveBuffer.data());
-    size_t       Offset = sizeof(PHEADER_MAGIC_LIST_COUNT);
-    const BYTE*  raw    = ReceiveBuffer.data();
-    const size_t total  = ReceiveBuffer.size();
+    size_t Offset = sizeof(PHEADER_MAGIC_LIST_COUNT);
+    const BYTE* raw = packet.data();
+    const size_t total = packet.size();
     if (Data->Value == 0xFF)
     {
         if (Offset + sizeof(PRECEIVE_MAGIC_LIST) > total)
-            return;
+            return false;
         auto Data2 = reinterpret_cast<const PRECEIVE_MAGIC_LIST*>(raw + Offset);
         if (Data2->Index < MAX_SKILLS)
         {
@@ -1648,7 +1695,7 @@ void ReceiveMagicList(std::span<const BYTE> ReceiveBuffer)
     else if (Data->Value == 0xFE)
     {
         if (Offset + sizeof(PRECEIVE_MAGIC_LIST) > total)
-            return;
+            return false;
         auto Data2 = reinterpret_cast<const PRECEIVE_MAGIC_LIST*>(raw + Offset);
         if (Data2->Index < MAX_SKILLS)
         {
@@ -1699,27 +1746,31 @@ void ReceiveMagicList(std::span<const BYTE> ReceiveBuffer)
             }
         }
     }
+    return true;
+}
 
-    CharacterAttribute->SkillNumber       = 0;
+static void RecountCharacterSkillList()
+{
+    CharacterAttribute->SkillNumber = 0;
     CharacterAttribute->SkillMasterNumber = 0;
-
-    int SkillType = 0;
-    for (auto& i : CharacterAttribute->Skill)
+    for (const auto skillType : CharacterAttribute->Skill)
     {
-        SkillType = i;
-        if (SkillType != 0)
-        {
-            CharacterAttribute->SkillNumber++;
-            if (SkillType > 0 && SkillType < MAX_SKILLS && SkillAttribute != nullptr)
-            {
-                BYTE SkillUseType = SkillAttribute[SkillType].SkillUseType;
-                if (SkillUseType == SKILL_USE_TYPE_MASTER)
-                {
-                    CharacterAttribute->SkillMasterNumber++;
-                }
-            }
-        }
+        if (skillType == 0)
+            continue;
+
+        ++CharacterAttribute->SkillNumber;
+        if (skillType <= 0 || skillType >= MAX_SKILLS || SkillAttribute == nullptr)
+            continue;
+
+        if (SkillAttribute[skillType].SkillUseType == SKILL_USE_TYPE_MASTER)
+            ++CharacterAttribute->SkillMasterNumber;
     }
+}
+
+static void RestoreSelectedCharacterSkill()
+{
+    int Master_Skill_Bool = -1;
+    int Skill_Bool = -1;
     if (Hero->CurrentSkill < 0 || Hero->CurrentSkill >= MAX_SKILLS ||
         Hero->CurrentSkill >= CharacterAttribute->SkillNumber)
         Hero->CurrentSkill = 0;
@@ -1760,10 +1811,20 @@ void ReceiveMagicList(std::span<const BYTE> ReceiveBuffer)
 
     if (Master_Skill_Bool > -1 && Skill_Bool > -1)
         CharacterAttribute->Skill[Skill_Bool] = AT_SKILL_UNDEFINED;
+}
 
-    // Skills have changed, invalidate skill requirements cache
+void ReceiveMagicList(std::span<const BYTE> ReceiveBuffer)
+{
+    if (ReceiveBuffer.size() < sizeof(PHEADER_MAGIC_LIST_COUNT) || !CharacterAttribute || !Hero)
+        return;
+
+    const auto data = reinterpret_cast<const PHEADER_MAGIC_LIST_COUNT*>(ReceiveBuffer.data());
+    if (!ApplyCharacterSkillEntries(data, ReceiveBuffer))
+        return;
+
+    RecountCharacterSkillList();
+    RestoreSelectedCharacterSkill();
     gSkillManager.InvalidateSkillAttributeRequirementsCache();
-
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0x11 [ReceiveMagicList]");
 }
 
@@ -1956,26 +2017,16 @@ BOOL ReceiveInventoryExtended(std::span<const BYTE> ReceiveBuffer)
     return (TRUE);
 }
 
-void ReceiveTradeInventoryExtended(std::span<const BYTE> ReceiveBuffer)
+static void PrepareTradeInventorySnapshot(BYTE subcode)
 {
-    auto Data = safe_cast<PHEADER_DEFAULT_SUBCODE_WORD>(ReceiveBuffer);
-    if (Data == nullptr)
-    {
-        assert(false);
-        return;
-    }
-
-    int Offset = sizeof(PHEADER_DEFAULT_SUBCODE_WORD);
-    Network::MerchantPrices::Cache().BeginStock();
-
-    if (Data->SubCode == 3)
+    if (subcode == 3)
     {
         g_pMixInventory->SetMixState(SEASON3B::CNewUIMixInventory::MIX_FINISHED);
         PlayBuffer(SOUND_MIX01);
         PlayBuffer(SOUND_BREAK01);
         g_pMixInventory->DeleteAllItems();
     }
-    else if (Data->SubCode == 5)
+    else if (subcode == 5)
     {
         g_pSystemLogBox->AddText(I18N::Game::ResurrectionFailed, SEASON3B::TYPE_ERROR_MESSAGE);
         PlayBuffer(SOUND_MIX01);
@@ -1996,6 +2047,41 @@ void ReceiveTradeInventoryExtended(std::span<const BYTE> ReceiveBuffer)
             g_pNPCShop->DeleteAllItems();
         }
     }
+}
+
+static void InsertTradeInventoryItem(BYTE subcode, int itemIndex, std::span<const BYTE> itemData)
+{
+    if (subcode == 3 || subcode == 5)
+    {
+        g_pMixInventory->InsertItem(itemIndex, itemData);
+        return;
+    }
+    if (g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_NPCSHOP))
+    {
+        g_pNPCShop->InsertItem(itemIndex, itemData);
+        return;
+    }
+    if (!g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_STORAGE))
+        return;
+    if (itemIndex < MAX_SHOP_INVENTORY)
+        g_pStorageInventory->InsertItem(itemIndex, itemData);
+    else
+        g_pStorageInventoryExt->InsertItem(itemIndex, itemData);
+}
+
+void ReceiveTradeInventoryExtended(std::span<const BYTE> ReceiveBuffer)
+{
+    auto Data = safe_cast<PHEADER_DEFAULT_SUBCODE_WORD>(ReceiveBuffer);
+    if (Data == nullptr)
+    {
+        assert(false);
+        return;
+    }
+
+    int Offset = sizeof(PHEADER_DEFAULT_SUBCODE_WORD);
+    Network::MerchantPrices::Cache().BeginStock();
+
+    PrepareTradeInventorySnapshot(Data->SubCode);
 
     int loadedCount = 0;
     for (int i = 0; i < Data->Value; i++)
@@ -2018,28 +2104,7 @@ void ReceiveTradeInventoryExtended(std::span<const BYTE> ReceiveBuffer)
             break;
         itemData = itemData.subspan(0, length);
 
-        if (Data->SubCode == 3 || Data->SubCode == 5)
-        {
-            g_pMixInventory->InsertItem(itemindex, itemData);
-        }
-        else
-        {
-            if (g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_NPCSHOP))
-            {
-                g_pNPCShop->InsertItem(itemindex, itemData);
-            }
-            else if (g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_STORAGE))
-            {
-                if (itemindex < MAX_SHOP_INVENTORY)
-                {
-                    g_pStorageInventory->InsertItem(itemindex, itemData);
-                }
-                else
-                {
-                    g_pStorageInventoryExt->InsertItem(itemindex, itemData);
-                }
-            }
-        }
+        InsertTradeInventoryItem(Data->SubCode, itemindex, itemData);
 
         Offset += length;
         ++loadedCount;
@@ -2049,114 +2114,96 @@ void ReceiveTradeInventoryExtended(std::span<const BYTE> ReceiveBuffer)
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0x31 [ReceiveTradeInventoryExtended]");
 }
 
+static bool IsVisibleChatOperator(const wchar_t* sender)
+{
+    for (int i = 0; i < MAX_CHARACTERS_CLIENT; ++i)
+    {
+        CHARACTER* c = &CharactersClient[i];
+        OBJECT* o = &c->Object;
+        if (!o->Live || o->Kind != KIND_PLAYER)
+            continue;
+        const bool hasOperatorBadge = g_isCharacterBuff(o, eBuff_GMEffect) ||
+                                      c->CtlCode == CTLCODE_20OPERATOR || c->CtlCode == CTLCODE_08OPERATOR;
+        if (hasOperatorBadge && wcscmp(c->ID, sender) == 0)
+            return true;
+    }
+    return false;
+}
+
+static void DisplayWorldChat(wchar_t* sender, wchar_t* text)
+{
+    if (text[0] == L'~')
+    {
+        wmemmove(text, text + 1, wcslen(text + 1) + 1);
+        g_pChatListBox->AddText(sender, text, SEASON3B::TYPE_PARTY_MESSAGE);
+        return;
+    }
+    if (text[0] == L'@' && text[1] == L'@')
+    {
+        wmemmove(text, text + 2, wcslen(text + 2) + 1);
+        g_pChatListBox->AddText(sender, text, SEASON3B::TYPE_UNION_MESSAGE);
+        return;
+    }
+    if (text[0] == L'@')
+    {
+        wmemmove(text, text + 1, wcslen(text + 1) + 1);
+        g_pChatListBox->AddText(sender, text, SEASON3B::TYPE_GUILD_MESSAGE);
+        return;
+    }
+    if (text[0] == L'$')
+    {
+        wmemmove(text, text + 1, wcslen(text + 1) + 1);
+        g_pChatListBox->AddText(sender, text, SEASON3B::TYPE_GENS_MESSAGE);
+        return;
+    }
+
+    const bool privateBanner = text[0] == L'#';
+    if (privateBanner)
+        wmemmove(text, text + 1, wcslen(text + 1) + 1);
+
+    if (IsVisibleChatOperator(sender))
+    {
+        UI::Chat::AssignChat(sender, text);
+        g_pChatListBox->AddText(sender, text, SEASON3B::TYPE_GM_MESSAGE);
+        return;
+    }
+    if (privateBanner)
+    {
+        UI::Chat::AssignChat(sender, text, 1);
+        return;
+    }
+    UI::Chat::AssignChat(sender, text);
+    g_pChatListBox->AddText(sender, text, SEASON3B::TYPE_CHAT_MESSAGE);
+}
+
 void ReceiveChat(std::span<const BYTE> ReceiveBuffer)
 {
     if (SceneFlag == LOG_IN_SCENE)
     {
         g_ErrorReport.Write(L"Send Request Server List.\r\n");
         SocketClient->ToConnectServer()->SendServerListRequest();
+        return;
     }
-    else
+
+    constexpr size_t chatOffset = offsetof(PCHATING, ChatText);
+    if (ReceiveBuffer.size() < chatOffset)
+        return;
+
+    auto Data = reinterpret_cast<const PCHATING*>(ReceiveBuffer.data());
+
+    wchar_t ID[MAX_USERNAME_SIZE + 1]{};
+    CMultiLanguage::ConvertFromUtf8(ID, Data->ID, MAX_USERNAME_SIZE);
+    ID[MAX_USERNAME_SIZE] = L'\0';
+
+    const int maxChatBytes = static_cast<int>(std::min<size_t>(ReceiveBuffer.size() - chatOffset, MAX_CHAT_SIZE));
+    wchar_t   Text[MAX_CHAT_SIZE + 1]{};
+    if (maxChatBytes > 0)
     {
-        constexpr size_t chatOffset = offsetof(PCHATING, ChatText);
-        if (ReceiveBuffer.size() < chatOffset)
-            return;
-
-        auto Data = reinterpret_cast<const PCHATING*>(ReceiveBuffer.data());
-
-        wchar_t ID[MAX_USERNAME_SIZE + 1]{};
-        CMultiLanguage::ConvertFromUtf8(ID, Data->ID, MAX_USERNAME_SIZE);
-        ID[MAX_USERNAME_SIZE] = L'\0';
-
-        const int maxChatBytes = static_cast<int>(std::min<size_t>(ReceiveBuffer.size() - chatOffset, MAX_CHAT_SIZE));
-        wchar_t   Text[MAX_CHAT_SIZE + 1]{};
-        if (maxChatBytes > 0)
-        {
-            CMultiLanguage::ConvertFromUtf8(Text, Data->ChatText, maxChatBytes);
-        }
-        Text[MAX_CHAT_SIZE] = L'\0';
-
-        if (Text[0] == L'~')
-        {
-            wmemmove(Text, Text + 1, wcslen(Text + 1) + 1);
-            g_pChatListBox->AddText(ID, Text, SEASON3B::TYPE_PARTY_MESSAGE);
-        }
-        else if (Text[0] == L'@' && Text[1] == L'@')
-        {
-            wmemmove(Text, Text + 2, wcslen(Text + 2) + 1);
-            g_pChatListBox->AddText(ID, Text, SEASON3B::TYPE_UNION_MESSAGE);
-        }
-        else if (Text[0] == L'@')
-        {
-            wmemmove(Text, Text + 1, wcslen(Text + 1) + 1);
-            g_pChatListBox->AddText(ID, Text, SEASON3B::TYPE_GUILD_MESSAGE);
-        }
-        else if (Text[0] == L'$')
-        {
-            wmemmove(Text, Text + 1, wcslen(Text + 1) + 1);
-            g_pChatListBox->AddText(ID, Text, SEASON3B::TYPE_GENS_MESSAGE);
-        }
-        else if (Text[0] == L'#')
-        {
-            wmemmove(Text, Text + 1, wcslen(Text + 1) + 1);
-
-            CHARACTER* pFindGm = nullptr;
-
-            for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
-            {
-                CHARACTER* c = &CharactersClient[i];
-                OBJECT*    o = &c->Object;
-                if (o->Live && o->Kind == KIND_PLAYER &&
-                    (g_isCharacterBuff((&c->Object), eBuff_GMEffect) || (c->CtlCode == CTLCODE_20OPERATOR) ||
-                     (c->CtlCode == CTLCODE_08OPERATOR)))
-                {
-                    if (wcscmp(c->ID, ID) == 0)
-                    {
-                        pFindGm = c;
-                        break;
-                    }
-                }
-            }
-            if (pFindGm)
-            {
-                UI::Chat::AssignChat(ID, Text);
-                g_pChatListBox->AddText(ID, Text, SEASON3B::TYPE_GM_MESSAGE);
-            }
-            else
-            {
-                UI::Chat::AssignChat(ID, Text, 1);
-            }
-        }
-        else
-        {
-            CHARACTER* pFindGm = nullptr;
-            for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
-            {
-                CHARACTER* c = &CharactersClient[i];
-                OBJECT*    o = &c->Object;
-                if (o->Live && o->Kind == KIND_PLAYER &&
-                    (g_isCharacterBuff((&c->Object), eBuff_GMEffect) || (c->CtlCode == CTLCODE_20OPERATOR) ||
-                     (c->CtlCode == CTLCODE_08OPERATOR)))
-                {
-                    if (wcscmp(c->ID, ID) == 0)
-                    {
-                        pFindGm = c;
-                        break;
-                    }
-                }
-            }
-            if (pFindGm)
-            {
-                UI::Chat::AssignChat(ID, Text);
-                g_pChatListBox->AddText(ID, Text, SEASON3B::TYPE_GM_MESSAGE);
-            }
-            else
-            {
-                UI::Chat::AssignChat(ID, Text);
-                g_pChatListBox->AddText(ID, Text, SEASON3B::TYPE_CHAT_MESSAGE);
-            }
-        }
+        CMultiLanguage::ConvertFromUtf8(Text, Data->ChatText, maxChatBytes);
     }
+    Text[MAX_CHAT_SIZE] = L'\0';
+
+    DisplayWorldChat(ID, Text);
 }
 
 void ReceiveChatWhisper(const std::span<const BYTE> Packet)
@@ -2310,6 +2357,30 @@ void ReceiveNotice(std::span<const BYTE> ReceiveBuffer)
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0x0D [ReceiveNotice(%ls)]", Text);
 }
 
+static void UpdateRemoteCharacterMovement(CHARACTER* c, int Key)
+{
+    if (c->Appear == 0)
+    {
+        int iDefaultWall = TW_CHARACTER;
+
+        if (gMapManager.WorldActive >= WD_65DOPPLEGANGER1 && gMapManager.WorldActive <= WD_68DOPPLEGANGER4 &&
+            Key != HeroKey)
+        {
+            iDefaultWall = TW_NOMOVE;
+        }
+
+        if (PathFinding2(c->PositionX, c->PositionY, c->TargetX, c->TargetY, &c->Path, 0.0f, iDefaultWall))
+        {
+            c->Movement = true;
+        }
+        else
+        {
+            c->Movement = false;
+            SetPlayerStop(c);
+        }
+    }
+}
+
 void ReceiveMoveCharacter(std::span<const BYTE> ReceiveBuffer)
 {
     auto fixedSize = sizeof(PMOVE_CHARACTER);
@@ -2379,26 +2450,7 @@ void ReceiveMoveCharacter(std::span<const BYTE> ReceiveBuffer)
         return;
     }
 
-    if (c->Appear == 0)
-    {
-        int iDefaultWall = TW_CHARACTER;
-
-        if (gMapManager.WorldActive >= WD_65DOPPLEGANGER1 && gMapManager.WorldActive <= WD_68DOPPLEGANGER4 &&
-            Key != HeroKey)
-        {
-            iDefaultWall = TW_NOMOVE;
-        }
-
-        if (PathFinding2(c->PositionX, c->PositionY, c->TargetX, c->TargetY, &c->Path, 0.0f, iDefaultWall))
-        {
-            c->Movement = true;
-        }
-        else
-        {
-            c->Movement = false;
-            SetPlayerStop(c);
-        }
-    }
+    UpdateRemoteCharacterMovement(c, Key);
 }
 
 void ReceiveMovePosition(const BYTE* ReceiveBuffer)
@@ -2434,6 +2486,67 @@ void ReceiveMovePosition(const BYTE* ReceiveBuffer)
 
 extern int EnableEvent;
 
+static void RefreshWorldAfterTeleport(LPPRECEIVE_TELEPORT_POSITION Data, OBJECT* o)
+{
+    ClearItems();
+    ClearCharacters(HeroKey);
+    RemoveAllShopTitleExceptHero();
+    if (gMapManager.WorldActive != Data->Map)
+    {
+        int OldWorld = gMapManager.WorldActive;
+
+        gMapManager.WorldActive = Data->Map;
+        gMapManager.LoadWorld(gMapManager.WorldActive);
+
+        if (gMapManager.WorldActive == WD_34CRYWOLF_1ST)
+        {
+            SocketClient->ToGameServer()->SendCrywolfInfoRequest();
+        }
+
+        if ((gMapManager.InChaosCastle(OldWorld) == true && OldWorld != gMapManager.WorldActive) ||
+            gMapManager.InChaosCastle() == true)
+        {
+            PlayBuffer(SOUND_CHAOS_ENVIR, nullptr, true);
+
+            g_pNewUISystem->Hide(SEASON3B::INTERFACE_FRIEND);
+
+            SetCharacterClass(Hero);
+            DeleteMount(&Hero->Object);
+        }
+        StopChaosCastleAmbienceOutsideEvent();
+
+        StopEmpireGuardianAmbienceOutsideEvent();
+
+        matchEvent::CreateEventMatch(gMapManager.WorldActive);
+
+        UpdateMapEntryHeight(Hero, o);
+
+        ShowMapWelcomeOutsideDoppelganger();
+    }
+
+    SocketClient->ToGameServer()->SendClientReadyAfterMapChange();
+
+    g_dwLatestZoneMoving = GetTickCount();
+    g_bWhileMovingZone   = FALSE;
+
+    LoadingWorld = 30;
+
+    MouseUpdateTime    = 0;
+    MouseUpdateTimeMax = 6;
+
+    HideInactiveEventOverlays();
+
+    g_pNewUISystem->HideAll();
+
+    CreatePetDarkSpirit_Now(Hero);
+    CreateEffect(BITMAP_MAGIC + 2, o->Position, o->Angle, o->Light, 0, o);
+
+    o->Alpha    = 0.f;
+    EnableEvent = 0;  //USE_EVENT_ELDORADO
+
+    ClearMapInteractionTargets();
+}
+
 BOOL ReceiveTeleport(const BYTE* ReceiveBuffer, BOOL bEncrypted)
 {
     SEASON3B::CNewUIInventoryCtrl::BackupPickedItem();
@@ -2449,26 +2562,9 @@ BOOL ReceiveTeleport(const BYTE* ReceiveBuffer, BOOL bEncrypted)
     o->Position[0] = ((float)(Hero->PositionX) + 0.5f) * TERRAIN_SCALE;
     o->Position[1] = ((float)(Hero->PositionY) + 0.5f) * TERRAIN_SCALE;
 
-    if (gMapManager.WorldActive == -1 || Hero->Helper.Type != MODEL_HORN_OF_DINORANT || Hero->SafeZone)
-    {
-        o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]);
-    }
-    else
-    {
-        if (gMapManager.WorldActive == WD_8TARKAN || gMapManager.WorldActive == WD_10HEAVEN)
-            o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]) + 90.f;
-        else
-            o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]) + 30.f;
-    }
+    UpdateMapEntryHeight(Hero, o);
 
-    if (gMapManager.WorldActive >= WD_45CURSEDTEMPLE_LV1 && gMapManager.WorldActive <= WD_45CURSEDTEMPLE_LV6)
-    {
-        if (!(Data->Map >= WD_45CURSEDTEMPLE_LV1 && Data->Map <= WD_45CURSEDTEMPLE_LV6))
-        {
-            g_CursedTemple->ResetCursedTemple();
-            g_pNewUISystem->Hide(SEASON3B::INTERFACE_CURSEDTEMPLE_GAMESYSTEM);
-        }
-    }
+    CloseCursedTempleOnMapExit(Data->Map);
 
     int iEtcPart = Hero->EtcPart;
 
@@ -2479,104 +2575,7 @@ BOOL ReceiveTeleport(const BYTE* ReceiveBuffer, BOOL bEncrypted)
     }
     else
     {
-        ClearItems();
-        ClearCharacters(HeroKey);
-        RemoveAllShopTitleExceptHero();
-        if (gMapManager.WorldActive != Data->Map)
-        {
-            int OldWorld = gMapManager.WorldActive;
-
-            gMapManager.WorldActive = Data->Map;
-            gMapManager.LoadWorld(gMapManager.WorldActive);
-
-            if (gMapManager.WorldActive == WD_34CRYWOLF_1ST)
-            {
-                SocketClient->ToGameServer()->SendCrywolfInfoRequest();
-            }
-
-            if ((gMapManager.InChaosCastle(OldWorld) == true && OldWorld != gMapManager.WorldActive) ||
-                gMapManager.InChaosCastle() == true)
-            {
-                PlayBuffer(SOUND_CHAOS_ENVIR, nullptr, true);
-
-                g_pNewUISystem->Hide(SEASON3B::INTERFACE_FRIEND);
-
-                SetCharacterClass(Hero);
-                DeleteMount(&Hero->Object);
-            }
-            if (gMapManager.InChaosCastle() == false)
-            {
-                StopBuffer(SOUND_CHAOSCASTLE, true);
-                StopBuffer(SOUND_CHAOS_ENVIR, true);
-            }
-
-            if (gMapManager.IsEmpireGuardian1() == false && gMapManager.IsEmpireGuardian2() == false &&
-                gMapManager.IsEmpireGuardian3() == false && gMapManager.IsEmpireGuardian4() == false)
-            {
-                StopBuffer(SOUND_EMPIREGUARDIAN_WEATHER_RAIN, true);
-                StopBuffer(SOUND_EMPIREGUARDIAN_WEATHER_FOG, true);
-                StopBuffer(SOUND_EMPIREGUARDIAN_WEATHER_STORM, true);
-                StopBuffer(SOUND_EMPIREGUARDIAN_INDOOR_SOUND, true);
-            }
-
-            matchEvent::CreateEventMatch(gMapManager.WorldActive);
-
-            if (gMapManager.WorldActive == -1 || Hero->Helper.Type != MODEL_HORN_OF_DINORANT || Hero->SafeZone)
-            {
-                o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]);
-            }
-            else
-            {
-                if (gMapManager.WorldActive == WD_8TARKAN || gMapManager.WorldActive == WD_10HEAVEN)
-                    o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]) + 90.f;
-                else
-                    o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]) + 30.f;
-            }
-
-            if (gMapManager.WorldActive >= WD_65DOPPLEGANGER1 && gMapManager.WorldActive <= WD_68DOPPLEGANGER4)
-                ;
-            else
-            {
-                wchar_t Text[256];
-                mu_swprintf(Text, I18N::Game::WelcomeTo, gMapManager.GetMapName(gMapManager.WorldActive));
-
-                g_pSystemLogBox->AddText(Text, SEASON3B::TYPE_SYSTEM_MESSAGE);
-            }
-        }
-
-        SocketClient->ToGameServer()->SendClientReadyAfterMapChange();
-
-        g_dwLatestZoneMoving = GetTickCount();
-        g_bWhileMovingZone   = FALSE;
-
-        LoadingWorld = 30;
-
-        MouseUpdateTime    = 0;
-        MouseUpdateTimeMax = 6;
-
-        if (gMapManager.WorldActive < WD_65DOPPLEGANGER1 || gMapManager.WorldActive > WD_68DOPPLEGANGER4)
-        {
-            g_pNewUISystem->Hide(SEASON3B::INTERFACE_DOPPELGANGER_FRAME);
-        }
-        if (gMapManager.WorldActive < WD_69EMPIREGUARDIAN1 || WD_72EMPIREGUARDIAN4 < gMapManager.WorldActive)
-        {
-            g_pNewUISystem->Hide(SEASON3B::INTERFACE_EMPIREGUARDIAN_TIMER);
-        }
-
-        g_pNewUISystem->HideAll();
-
-        CreatePetDarkSpirit_Now(Hero);
-        CreateEffect(BITMAP_MAGIC + 2, o->Position, o->Angle, o->Light, 0, o);
-
-        o->Alpha    = 0.f;
-        EnableEvent = 0;  //USE_EVENT_ELDORADO
-
-        SelectedItem      = -1;
-        SelectedNpc       = -1;
-        SelectedCharacter = -1;
-        SelectedOperate   = -1;
-        Attacking         = -1;
-        RepairEnable      = 0;
+        RefreshWorldAfterTeleport(Data, o);
     }
 
     MUHelper::g_MuHelper.TriggerStop();
@@ -3154,6 +3153,34 @@ void ReceiveCreateTransformViewport(std::span<const BYTE> ReceiveBuffer)
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0x45 [ReceiveCreateTransformViewport(%d)]", Data->Value);
 }
 
+static void AppearCrywolfMonster(CHARACTER* c)
+{
+    if (g_Direction.m_CMVP.m_iCryWolfState == CRYWOLF_STATE_READY)
+        c->Object.Alpha = 1.0f;
+    else
+    {
+        c->Object.Alpha = 0.f;
+
+        vec3_t vPos;
+        Vector(c->Object.Position[0] + 20.0f, c->Object.Position[1] + 20.0f, c->Object.Position[2], vPos);
+
+        CreateJoint(BITMAP_JOINT_THUNDER + 1, vPos, vPos, c->Object.Angle, 7, nullptr, 60.f + rand() % 10);
+        CreateJoint(BITMAP_JOINT_THUNDER + 1, vPos, vPos, c->Object.Angle, 7, nullptr, 50.f + rand() % 10);
+        CreateJoint(BITMAP_JOINT_THUNDER + 1, vPos, vPos, c->Object.Angle, 7, nullptr, 50.f + rand() % 10);
+        CreateJoint(BITMAP_JOINT_THUNDER + 1, vPos, vPos, c->Object.Angle, 7, nullptr, 60.f + rand() % 10);
+
+        CreateParticle(BITMAP_SMOKE + 4, c->Object.Position, c->Object.Angle, c->Object.Light, 1, 5.0f);
+        CreateParticle(BITMAP_SMOKE + 4, c->Object.Position, c->Object.Angle, c->Object.Light, 1, 5.0f);
+        CreateParticle(BITMAP_SMOKE + 4, c->Object.Position, c->Object.Angle, c->Object.Light, 1, 5.0f);
+
+        Vector(c->Object.Position[0], c->Object.Position[1], c->Object.Position[2] + 120.0f, vPos);
+        CreateJoint(BITMAP_JOINT_THUNDER, c->Object.Position, vPos, c->Object.Angle, 17);
+        CreateJoint(BITMAP_JOINT_THUNDER, c->Object.Position, vPos, c->Object.Angle, 17);
+        CreateJoint(BITMAP_JOINT_THUNDER, c->Object.Position, vPos, c->Object.Angle, 17);
+        CreateJoint(BITMAP_JOINT_THUNDER, c->Object.Position, vPos, c->Object.Angle, 17);
+    }
+}
+
 void AppearMonster(CHARACTER* c)
 {
     OBJECT* o = &c->Object;
@@ -3192,30 +3219,7 @@ void AppearMonster(CHARACTER* c)
         case MONSTER_SORAM:
         case MONSTER_BALRAM:
         case MONSTER_DEATH_SPIRIT: {
-            if (g_Direction.m_CMVP.m_iCryWolfState == CRYWOLF_STATE_READY)
-                c->Object.Alpha = 1.0f;
-            else
-            {
-                c->Object.Alpha = 0.f;
-
-                vec3_t vPos;
-                Vector(c->Object.Position[0] + 20.0f, c->Object.Position[1] + 20.0f, c->Object.Position[2], vPos);
-
-                CreateJoint(BITMAP_JOINT_THUNDER + 1, vPos, vPos, c->Object.Angle, 7, nullptr, 60.f + rand() % 10);
-                CreateJoint(BITMAP_JOINT_THUNDER + 1, vPos, vPos, c->Object.Angle, 7, nullptr, 50.f + rand() % 10);
-                CreateJoint(BITMAP_JOINT_THUNDER + 1, vPos, vPos, c->Object.Angle, 7, nullptr, 50.f + rand() % 10);
-                CreateJoint(BITMAP_JOINT_THUNDER + 1, vPos, vPos, c->Object.Angle, 7, nullptr, 60.f + rand() % 10);
-
-                CreateParticle(BITMAP_SMOKE + 4, c->Object.Position, c->Object.Angle, c->Object.Light, 1, 5.0f);
-                CreateParticle(BITMAP_SMOKE + 4, c->Object.Position, c->Object.Angle, c->Object.Light, 1, 5.0f);
-                CreateParticle(BITMAP_SMOKE + 4, c->Object.Position, c->Object.Angle, c->Object.Light, 1, 5.0f);
-
-                Vector(c->Object.Position[0], c->Object.Position[1], c->Object.Position[2] + 120.0f, vPos);
-                CreateJoint(BITMAP_JOINT_THUNDER, c->Object.Position, vPos, c->Object.Angle, 17);
-                CreateJoint(BITMAP_JOINT_THUNDER, c->Object.Position, vPos, c->Object.Angle, 17);
-                CreateJoint(BITMAP_JOINT_THUNDER, c->Object.Position, vPos, c->Object.Angle, 17);
-                CreateJoint(BITMAP_JOINT_THUNDER, c->Object.Position, vPos, c->Object.Angle, 17);
-            }
+            AppearCrywolfMonster(c);
         }
         break;
         case MONSTER_MAYA_HAND_LEFT:
@@ -3989,38 +3993,114 @@ void ReceiveAttackDamageExtended(const BYTE* ReceiveBuffer, int Size)
     }
 }
 
-void ReceiveAction(const BYTE* ReceiveBuffer, int Size)
+struct PlayerEmoteMotion
 {
-    (void)Size;
-    auto Data = (LPPRECEIVE_ACTION)ReceiveBuffer;
-    int  Key  = ((int)(Data->KeyH) << 8) + Data->KeyL;
+    int wireAction;
+    int regularAnimation;
+    int femaleAnimation;
+};
 
-    int Index = FindCharacterIndex(Key);
-    if (Index < 0 || Index >= MAX_CHARACTERS_CLIENT)
-        return;
+static constexpr PlayerEmoteMotion playerEmotes[] = {
+    {AT_SIT1, PLAYER_SIT1, PLAYER_SIT_FEMALE1},
+    {AT_POSE1, PLAYER_POSE1, PLAYER_POSE_FEMALE1},
+    {AT_HEALING1, PLAYER_HEALING1, PLAYER_HEALING_FEMALE1},
+    {AT_GREETING1, PLAYER_GREETING1, PLAYER_GREETING_FEMALE1},
+    {AT_GOODBYE1, PLAYER_GOODBYE1, PLAYER_GOODBYE_FEMALE1},
+    {AT_CLAP1, PLAYER_CLAP1, PLAYER_CLAP_FEMALE1},
+    {AT_GESTURE1, PLAYER_GESTURE1, PLAYER_GESTURE_FEMALE1},
+    {AT_DIRECTION1, PLAYER_DIRECTION1, PLAYER_DIRECTION_FEMALE1},
+    {AT_UNKNOWN1, PLAYER_UNKNOWN1, PLAYER_UNKNOWN_FEMALE1},
+    {AT_CRY1, PLAYER_CRY1, PLAYER_CRY_FEMALE1},
+    {AT_AWKWARD1, PLAYER_AWKWARD1, PLAYER_AWKWARD_FEMALE1},
+    {AT_SEE1, PLAYER_SEE1, PLAYER_SEE_FEMALE1},
+    {AT_CHEER1, PLAYER_CHEER1, PLAYER_CHEER_FEMALE1},
+    {AT_WIN1, PLAYER_WIN1, PLAYER_WIN_FEMALE1},
+    {AT_SMILE1, PLAYER_SMILE1, PLAYER_SMILE_FEMALE1},
+    {AT_SLEEP1, PLAYER_SLEEP1, PLAYER_SLEEP_FEMALE1},
+    {AT_COLD1, PLAYER_COLD1, PLAYER_COLD_FEMALE1},
+    {AT_AGAIN1, PLAYER_AGAIN1, PLAYER_AGAIN_FEMALE1},
+};
 
-    CHARACTER* c = &CharactersClient[Index];
-    OBJECT*    o = &c->Object;
-
-    int iTargetKey, iTargetIndex;
-
-    iTargetKey   = ((int)(Data->TargetKeyH) << 8) + Data->TargetKeyL;
-    iTargetIndex = FindCharacterIndex(iTargetKey);
-
-    if (!c->SafeZone && c->Helper.Type == MODEL_DARK_HORSE_ITEM)
+static consteval auto BuildPlayerEmoteMotions()
+{
+    std::array<const PlayerEmoteMotion*, 256> motions{};
+    for (const auto& motion : playerEmotes)
     {
-        // on a Dark Horse, don't show
-
-        return;
+        if (motion.wireAction < 0 || motion.wireAction >= motions.size() || motions[motion.wireAction])
+            throw "invalid or duplicate player emote motion";
+        motions[motion.wireAction] = &motion;
     }
-    //if(c->Helper.Type == MODEL_HELPER+37) return;
+    return motions;
+}
 
-    c->Object.Angle[2] = ((float)(Data->Angle) - 1.f) * 45.f;
-    c->Movement        = false;
+static constexpr auto playerEmoteMotions = BuildPlayerEmoteMotions();
 
-    c->Object.Position[0] = c->TargetX * TERRAIN_SCALE + TERRAIN_SCALE * 0.5f;
-    c->Object.Position[1] = c->TargetY * TERRAIN_SCALE + TERRAIN_SCALE * 0.5f;
-    switch (Data->Action)
+static bool TryApplyPlayerEmote(CHARACTER* character, BYTE wireAction)
+{
+    const auto* motion = playerEmoteMotions[wireAction];
+    if (!motion)
+        return false;
+
+    const int animation = gCharacterManager.IsFemale(character->Class)
+        ? motion->femaleAnimation : motion->regularAnimation;
+    SetAction(&character->Object, animation);
+    return true;
+}
+
+static bool TryApplySeasonalPlayerAction(CHARACTER* c, int wireAction)
+{
+    auto* o = &c->Object;
+    switch (wireAction)
+    {
+        case AT_JACK1:
+            SetAction(o, PLAYER_JACK_1);
+            o->m_iAnimation = 0;
+            return true;
+        case AT_JACK2:
+            SetAction(o, PLAYER_JACK_2);
+            o->m_iAnimation = 0;
+            return true;
+        case AT_SANTA1_1:
+        case AT_SANTA1_2:
+        case AT_SANTA1_3: {
+            SetAction(o, PLAYER_SANTA_1);
+            int i = wireAction % AT_SANTA1_1;
+            g_XmasEvent->CreateXmasEventEffect(c, o, i);
+            o->m_iAnimation = 0;
+            PlayBuffer(static_cast<ESound>(SOUND_XMAS_JUMP_SANTA + i));
+        }
+        return true;
+        case AT_SANTA2_1:
+        case AT_SANTA2_2:
+        case AT_SANTA2_3: {
+            SetAction(o, PLAYER_SANTA_2);
+            int i = wireAction % AT_SANTA2_1;
+            g_XmasEvent->CreateXmasEventEffect(c, o, i);
+            o->m_iAnimation = 0;
+            PlayBuffer(SOUND_XMAS_TURN);
+        }
+        return true;
+        case AT_RAGEBUFF_1: {
+            SetAction(o, PLAYER_SKILL_ATT_UP_OURFORCES);
+            PlayBuffer(SOUND_RAGESKILL_BUFF_1);
+        }
+        return true;
+        case AT_RAGEBUFF_2: {
+            SetAction(o, PLAYER_SKILL_HP_UP_OURFORCES);
+            PlayBuffer(SOUND_RAGESKILL_BUFF_2);
+        }
+        return true;
+    }
+    return false;
+}
+
+static void ApplyNonEmotePlayerAction(CHARACTER* c, int wireAction, int Key, int Index)
+{
+    if (TryApplySeasonalPlayerAction(c, wireAction))
+        return;
+
+    auto* o = &c->Object;
+    switch (wireAction)
     {
         case AT_STAND1:
         case AT_STAND2:
@@ -4043,114 +4123,6 @@ void ReceiveAction(const BYTE* ReceiveBuffer, int Size)
         case AT_SKILL_BLOCKING:
             SetAction(o, PLAYER_DEFENSE1);
             PlayBuffer(SOUND_SKILL_DEFENSE);
-            break;
-        case AT_SIT1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(&c->Object, PLAYER_SIT1);
-            else
-                SetAction(&c->Object, PLAYER_SIT_FEMALE1);
-            break;
-        case AT_POSE1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(&c->Object, PLAYER_POSE1);
-            else
-                SetAction(&c->Object, PLAYER_POSE_FEMALE1);
-            break;
-        case AT_HEALING1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(&c->Object, PLAYER_HEALING1);
-            else
-                SetAction(&c->Object, PLAYER_HEALING_FEMALE1);
-            break;
-        case AT_GREETING1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(o, PLAYER_GREETING1);
-            else
-                SetAction(o, PLAYER_GREETING_FEMALE1);
-            break;
-        case AT_GOODBYE1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(o, PLAYER_GOODBYE1);
-            else
-                SetAction(o, PLAYER_GOODBYE_FEMALE1);
-            break;
-        case AT_CLAP1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(o, PLAYER_CLAP1);
-            else
-                SetAction(o, PLAYER_CLAP_FEMALE1);
-            break;
-        case AT_GESTURE1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(o, PLAYER_GESTURE1);
-            else
-                SetAction(o, PLAYER_GESTURE_FEMALE1);
-            break;
-        case AT_DIRECTION1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(o, PLAYER_DIRECTION1);
-            else
-                SetAction(o, PLAYER_DIRECTION_FEMALE1);
-            break;
-        case AT_UNKNOWN1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(o, PLAYER_UNKNOWN1);
-            else
-                SetAction(o, PLAYER_UNKNOWN_FEMALE1);
-            break;
-        case AT_CRY1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(o, PLAYER_CRY1);
-            else
-                SetAction(o, PLAYER_CRY_FEMALE1);
-            break;
-        case AT_AWKWARD1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(o, PLAYER_AWKWARD1);
-            else
-                SetAction(o, PLAYER_AWKWARD_FEMALE1);
-            break;
-        case AT_SEE1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(o, PLAYER_SEE1);
-            else
-                SetAction(o, PLAYER_SEE_FEMALE1);
-            break;
-        case AT_CHEER1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(o, PLAYER_CHEER1);
-            else
-                SetAction(o, PLAYER_CHEER_FEMALE1);
-            break;
-        case AT_WIN1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(o, PLAYER_WIN1);
-            else
-                SetAction(o, PLAYER_WIN_FEMALE1);
-            break;
-        case AT_SMILE1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(o, PLAYER_SMILE1);
-            else
-                SetAction(o, PLAYER_SMILE_FEMALE1);
-            break;
-        case AT_SLEEP1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(o, PLAYER_SLEEP1);
-            else
-                SetAction(o, PLAYER_SLEEP_FEMALE1);
-            break;
-        case AT_COLD1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(o, PLAYER_COLD1);
-            else
-                SetAction(o, PLAYER_COLD_FEMALE1);
-            break;
-        case AT_AGAIN1:
-            if (!gCharacterManager.IsFemale(c->Class))
-                SetAction(o, PLAYER_AGAIN1);
-            else
-                SetAction(o, PLAYER_AGAIN_FEMALE1);
             break;
         case AT_RESPECT1:
             SetAction(o, PLAYER_RESPECT1);
@@ -4185,50 +4157,105 @@ void ReceiveAction(const BYTE* ReceiveBuffer, int Size)
         case AT_CHEERS:
             SetAction(o, PLAYER_CHEERS);
             break;
-        case AT_JACK1:
-            SetAction(o, PLAYER_JACK_1);
-            o->m_iAnimation = 0;
-            break;
-        case AT_JACK2:
-            SetAction(o, PLAYER_JACK_2);
-            o->m_iAnimation = 0;
-            break;
-        case AT_SANTA1_1:
-        case AT_SANTA1_2:
-        case AT_SANTA1_3: {
-            SetAction(o, PLAYER_SANTA_1);
-            int i = Data->Action % AT_SANTA1_1;
-            g_XmasEvent->CreateXmasEventEffect(c, o, i);
-            o->m_iAnimation = 0;
-            PlayBuffer(static_cast<ESound>(SOUND_XMAS_JUMP_SANTA + i));
-        }
-        break;
-        case AT_SANTA2_1:
-        case AT_SANTA2_2:
-        case AT_SANTA2_3: {
-            SetAction(o, PLAYER_SANTA_2);
-            int i = Data->Action % AT_SANTA2_1;
-            g_XmasEvent->CreateXmasEventEffect(c, o, i);
-            o->m_iAnimation = 0;
-            PlayBuffer(SOUND_XMAS_TURN);
-        }
-        break;
-        case AT_RAGEBUFF_1: {
-            SetAction(o, PLAYER_SKILL_ATT_UP_OURFORCES);
-            PlayBuffer(SOUND_RAGESKILL_BUFF_1);
-        }
-        break;
-        case AT_RAGEBUFF_2: {
-            SetAction(o, PLAYER_SKILL_HP_UP_OURFORCES);
-            PlayBuffer(SOUND_RAGESKILL_BUFF_2);
-        }
-        break;
         default:
-            SetAction(&c->Object, Data->Action);
+            SetAction(&c->Object, wireAction);
             break;
     }
+}
+
+void ReceiveAction(const BYTE* ReceiveBuffer, int Size)
+{
+    (void)Size;
+    auto Data = (LPPRECEIVE_ACTION)ReceiveBuffer;
+    int  Key  = ((int)(Data->KeyH) << 8) + Data->KeyL;
+
+    int Index = FindCharacterIndex(Key);
+    if (Index < 0 || Index >= MAX_CHARACTERS_CLIENT)
+        return;
+
+    CHARACTER* c = &CharactersClient[Index];
+    OBJECT*    o = &c->Object;
+
+    int iTargetKey, iTargetIndex;
+
+    iTargetKey   = ((int)(Data->TargetKeyH) << 8) + Data->TargetKeyL;
+    iTargetIndex = FindCharacterIndex(iTargetKey);
+
+    if (!c->SafeZone && c->Helper.Type == MODEL_DARK_HORSE_ITEM)
+    {
+        // on a Dark Horse, don't show
+
+        return;
+    }
+    //if(c->Helper.Type == MODEL_HELPER+37) return;
+
+    c->Object.Angle[2] = ((float)(Data->Angle) - 1.f) * 45.f;
+    c->Movement        = false;
+
+    c->Object.Position[0] = c->TargetX * TERRAIN_SCALE + TERRAIN_SCALE * 0.5f;
+    c->Object.Position[1] = c->TargetY * TERRAIN_SCALE + TERRAIN_SCALE * 0.5f;
+    if (!TryApplyPlayerEmote(c, Data->Action))
+        ApplyNonEmotePlayerAction(c, Data->Action, Key, Index);
 
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0x18 [ReceiveAction(%d)]", Data->Angle);
+}
+
+static bool IsCastleRegimentBuff(eBuffState buff)
+{
+    return buff == eBuff_CastleRegimentDefense || buff == eBuff_CastleRegimentAttack1 ||
+           buff == eBuff_CastleRegimentAttack2 || buff == eBuff_CastleRegimentAttack3;
+}
+
+static void RefreshExistingSkillBuff(OBJECT* object)
+{
+    const auto type = object->Type;
+    const bool supportsContract =
+        (type >= MODEL_CRYWOLF_ALTAR1 && type <= MODEL_CRYWOLF_ALTAR5) || type == MODEL_SMITH ||
+        type == MODEL_NPC_SERBIS || type == MODEL_MERCHANT_MAN || type == MODEL_STORAGE || type == MODEL_NPC_BREEDER;
+    if (!supportsContract)
+        return;
+
+    const bool ownContract = g_isCharacterBuff(object, eBuff_CrywolfHeroContracted);
+    g_TokenCharacterBuff(object, eBuff_CrywolfHeroContracted);
+    if (!ownContract)
+        g_CharacterUnRegisterBuff(object, eBuff_CrywolfHeroContracted);
+}
+
+static void ApplyReceivedSkillBuff(CHARACTER* c, eBuffState buff)
+{
+    OBJECT* o = &c->Object;
+    if (g_isCharacterBuff(o, buff))
+    {
+        RefreshExistingSkillBuff(o);
+        return;
+    }
+
+    RegisterBuff(buff, o);
+    if (IsCastleRegimentBuff(buff))
+    {
+        battleCastle::SettingBattleFormation(c, buff);
+    }
+    else if (buff == eBuff_GMEffect)
+    {
+        if (c->m_pParts)
+            DeleteParts(c);
+        c->EtcPart = PARTS_WEBZEN;
+    }
+    g_ConsoleDebug->Write(MCD_RECEIVE, L"RegisterBuff ID : %ls, Buff : %d", c->ID, static_cast<int>(buff));
+}
+
+static void RemoveReceivedSkillBuff(CHARACTER* c, eBuffState buff)
+{
+    UnRegisterBuff(buff, &c->Object);
+    if (IsCastleRegimentBuff(buff))
+    {
+        battleCastle::DeleteBattleFormation(c, buff);
+        g_ConsoleDebug->Write(MCD_RECEIVE, L"UnRegisterBuff ID : %ls, Buff : %d", c->ID, static_cast<int>(buff));
+    }
+    else if (buff == eBuff_GMEffect)
+    {
+        DeleteParts(c);
+    }
 }
 
 void ReceiveSkillStatus(const BYTE* ReceiveBuffer)
@@ -4239,74 +4266,15 @@ void ReceiveSkillStatus(const BYTE* ReceiveBuffer)
     if (Index < 0 || Index >= MAX_CHARACTERS_CLIENT)
         return;
 
-    CHARACTER* c = &CharactersClient[Index];
-    OBJECT*    o = &c->Object;
+    auto* character = &CharactersClient[Index];
+    const auto buff = static_cast<eBuffState>(Data->BuffIndex);
+    if (buff == eBuffNone || buff >= eBuff_Count)
+        return;
 
-    if (Data->State == 1)  // add
-    {
-        auto bufftype = static_cast<eBuffState>(Data->BuffIndex);
-
-        if (bufftype == eBuffNone || bufftype >= eBuff_Count)
-            return;
-
-        if (g_isCharacterBuff(o, bufftype))
-        {
-            if ((o->Type >= MODEL_CRYWOLF_ALTAR1 && o->Type <= MODEL_CRYWOLF_ALTAR5) || o->Type == MODEL_SMITH ||
-                o->Type == MODEL_NPC_SERBIS || o->Type == MODEL_MERCHANT_MAN || o->Type == MODEL_STORAGE ||
-                o->Type == MODEL_NPC_BREEDER)
-            {
-                if (g_isCharacterBuff(o, eBuff_CrywolfHeroContracted))
-                {
-                    g_TokenCharacterBuff(o, eBuff_CrywolfHeroContracted);
-                }
-                else
-                {
-                    g_TokenCharacterBuff(o, eBuff_CrywolfHeroContracted);
-                    g_CharacterUnRegisterBuff(o, eBuff_CrywolfHeroContracted);
-                }
-            }
-        }
-        else
-        {
-            RegisterBuff(bufftype, o);
-            if (bufftype == eBuff_CastleRegimentDefense || bufftype == eBuff_CastleRegimentAttack1 ||
-                bufftype == eBuff_CastleRegimentAttack2 || bufftype == eBuff_CastleRegimentAttack3)
-            {
-                battleCastle::SettingBattleFormation(c, bufftype);
-            }
-            else if (bufftype == eBuff_GMEffect)
-            {
-                if (c->m_pParts != nullptr)
-                {
-                    DeleteParts(c);
-                }
-                c->EtcPart = PARTS_WEBZEN;
-            }
-
-            g_ConsoleDebug->Write(MCD_RECEIVE, L"RegisterBuff ID : %ls, Buff : %d", c->ID, static_cast<int>(bufftype));
-        }
-    }
-    else  // clear
-    {
-        auto bufftype = static_cast<eBuffState>(Data->BuffIndex);
-
-        if (bufftype == eBuffNone || bufftype >= eBuff_Count)
-            return;
-
-        UnRegisterBuff(bufftype, o);
-        if (bufftype == eBuff_CastleRegimentDefense || bufftype == eBuff_CastleRegimentAttack1 ||
-            bufftype == eBuff_CastleRegimentAttack2 || bufftype == eBuff_CastleRegimentAttack3)
-        {
-            battleCastle::DeleteBattleFormation(c, bufftype);
-
-            g_ConsoleDebug->Write(MCD_RECEIVE, L"UnRegisterBuff ID : %ls, Buff : %d", c->ID,
-                                  static_cast<int>(bufftype));
-        }
-        else if (bufftype == eBuff_GMEffect)
-        {
-            DeleteParts(c);
-        }
-    }
+    if (Data->State == 1)
+        ApplyReceivedSkillBuff(character, buff);
+    else
+        RemoveReceivedSkillBuff(character, buff);
 }
 
 void ReceiveMagicFinish(const BYTE* ReceiveBuffer)
@@ -4569,6 +4537,1336 @@ BOOL ReceiveMonsterSkill(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
     return (TRUE);
 }
 
+namespace
+{
+struct TargetedMagicVisual
+{
+    CHARACTER* caster;
+    CHARACTER* target;
+    WORD skill;
+    int targetIndex;
+};
+
+template<class Visual>
+struct SkillVisualRoute
+{
+    WORD skill;
+    void (*apply)(const Visual&);
+};
+
+template<class Visual, std::size_t Count>
+consteval auto BuildSkillVisualRoutes(const SkillVisualRoute<Visual> (&routes)[Count])
+{
+    using Handler = void (*)(const Visual&);
+    std::array<Handler, MAX_SKILLS> handlers{};
+    for (const auto& route : routes)
+    {
+        if (route.skill >= handlers.size() || handlers[route.skill])
+            throw "invalid or duplicate skill visual route";
+        handlers[route.skill] = route.apply;
+    }
+    return handlers;
+}
+
+void ApplyTargetedMonsterSummonVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    const auto targetObject = &visual.target->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_MONSTER_SUMMON:
+            SetPlayerAttack(caster);
+            break;
+        case AT_SKILL_RECOVER: {
+            OBJECT* o = casterObject;
+            vec3_t  Light, Position, P, dp;
+            vec3_t  vFirePosition;
+
+            float Matrix[3][4];
+
+            if (caster != Hero)
+            {
+                Vector(0.f, -220.f, 130.f, P);
+                AngleMatrix(o->Angle, Matrix);
+                VectorRotate(P, Matrix, dp);
+                VectorAdd(dp, o->Position, Position);
+                Vector(0.7f, 0.6f, 0.f, Light);
+                CreateEffect(BITMAP_IMPACT, Position, o->Angle, Light, 0, o);
+                SetAction(o, PLAYER_RECOVER_SKILL);
+                caster->AttackTime = 1;
+            }
+
+            o = targetObject;
+
+            Vector(0.4f, 0.6f, 1.f, Light);
+            Vector(0.f, 0.f, 0.f, P);
+            AngleMatrix(o->Angle, Matrix);
+            VectorRotate(P, Matrix, dp);
+            VectorAdd(dp, o->Position, Position);
+            Position[2] += 130;
+            VectorCopy(o->Position, Position);
+            for (int i = 0; i < 19; ++i)
+            {
+                CreateJoint(BITMAP_FLARE, Position, Position, o->Angle, 47, o, 40, 2);
+            }
+            Vector(0.3f, 0.2f, 0.1f, Light);
+            CreateEffect(MODEL_SUMMON, Position, o->Angle, Light, 0);
+            CreateEffect(BITMAP_TWLIGHT, Position, o->Angle, Light, 0);
+            CreateEffect(BITMAP_TWLIGHT, Position, o->Angle, Light, 1);
+            CreateEffect(BITMAP_TWLIGHT, Position, o->Angle, Light, 2);
+
+            if (o->Type >= 0 && o->Type < MAX_MODELS && Models[o->Type].NumBones > 0)
+            {
+                int iNumBones = Models[o->Type].NumBones;
+                for (int i = 0; i < 2; ++i)
+                {
+                    Models[o->Type].TransformByObjectBone(vFirePosition, o, rand() % iNumBones);
+                    CreateEffect(BITMAP_FLARE, vFirePosition, o->Angle, Light, 3);
+                }
+            }
+        }
+
+        break;
+        case AT_SKILL_MONSTER_MAGIC_DEF:
+            caster->AttackTime = 1;
+            g_CharacterRegisterBuff(casterObject, eBuff_WizDefense);
+            SetPlayerAttack(caster);
+            break;
+
+        case AT_SKILL_MONSTER_PHY_DEF:
+            caster->AttackTime = 1;
+            g_CharacterRegisterBuff(casterObject, eBuff_Defense);
+            SetPlayerAttack(caster);
+            break;
+    }
+}
+
+void ApplyTargetedHealingVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_HEALING:
+        case AT_SKILL_HEALING_STR:
+        case AT_SKILL_ATTACK:
+        case AT_SKILL_ATTACK_STR:
+        case AT_SKILL_ATTACK_MASTERY:
+        case AT_SKILL_DEFENSE:
+        case AT_SKILL_DEFENSE_STR:
+        case AT_SKILL_DEFENSE_MASTERY:
+        case AT_SKILL_SUMMON:
+        case AT_SKILL_SUMMON + 1:
+        case AT_SKILL_SUMMON + 2:
+        case AT_SKILL_SUMMON + 3:
+        case AT_SKILL_SUMMON + 4:
+        case AT_SKILL_SUMMON + 5:
+        case AT_SKILL_SUMMON + 6:
+#ifdef ADD_ELF_SUMMON
+        case AT_SKILL_SUMMON + 7:
+#endif  // ADD_ELF_SUMMON
+            if (caster->MonsterIndex != MONSTER_DARK_PHOENIX)
+            {
+                PlayBuffer(SOUND_SKILL_DEFENSE);
+            }
+        case AT_SKILL_SOUL_BARRIER:
+        case AT_SKILL_SOUL_BARRIER_STR:
+        case AT_SKILL_SOUL_BARRIER_PROFICIENCY:
+            if (caster != Hero)
+            {
+                SetPlayerMagic(caster);
+                casterObject->AnimationFrame = 0;
+            }
+            caster->AttackTime = 1;
+            break;
+    }
+}
+
+void ApplyTargetedLightningVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    const auto target = visual.target;
+    const auto targetObject = &visual.target->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_LIGHTNING:
+        case AT_SKILL_LIGHTNING_STR:
+        case AT_SKILL_LIGHTNING_STR_MG:
+            if (casterObject->Type != MODEL_QUEEN_BEE)
+                PlayBuffer(SOUND_THUNDER01);
+            if (targetObject->CurrentAction == PLAYER_POSE1 || targetObject->CurrentAction == PLAYER_POSE_FEMALE1 ||
+                targetObject->CurrentAction == PLAYER_SIT1 || targetObject->CurrentAction == PLAYER_SIT_FEMALE1)
+                SetPlayerStop(target);
+        case AT_SKILL_FIREBALL:
+        case AT_SKILL_METEO:
+        case AT_SKILL_ICE:
+        case AT_SKILL_ICE_STR:
+        case AT_SKILL_ICE_STR_MG:
+        case AT_SKILL_ENERGYBALL:
+        case AT_SKILL_POWERWAVE:
+        case AT_SKILL_POISON:
+        case AT_SKILL_POISON_STR:
+        case AT_SKILL_FLAME:
+        case AT_SKILL_FLAME_STR:
+        case AT_SKILL_FLAME_STR_MG:
+            if (caster != Hero)
+            {
+                if (casterObject->Type == MODEL_PLAYER)
+                {
+                    SetPlayerMagic(caster);
+                    casterObject->AnimationFrame = 0;
+                }
+                else
+                {
+                    SetPlayerAttack(caster);
+                    casterObject->AnimationFrame = 0;
+                }
+            }
+            caster->AttackTime = 1;
+            break;
+
+        case AT_SKILL_TELEPORT_ALLY:
+            CreateTeleportBegin(targetObject);
+            CreateTeleportEnd(casterObject);
+
+            PlayBuffer(SOUND_TELEKINESIS, casterObject);
+            break;
+
+        case AT_SKILL_TELEPORT:
+            if (gMapManager.WorldActive == WD_39KANTURU_3RD && casterObject->Type == MODEL_DARK_SKULL_SOLDIER_5)
+            {
+                vec3_t Light;
+                Vector(1.0f, 1.0f, 1.0f, Light);
+                casterObject->AlphaTarget = 0.f;
+                CreateEffect(BITMAP_SPARK + 1, casterObject->Position, casterObject->Angle, Light);
+                CreateEffect(BITMAP_SPARK + 1, casterObject->Position, casterObject->Angle, Light);
+                PlayBuffer(SOUND_KANTURU_3RD_NIGHTMARE_TELE);
+            }
+            else
+                CreateTeleportBegin(casterObject);
+            break;
+    }
+}
+
+void ApplyTargetedForceVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_FORCE:
+        case AT_SKILL_FORCE_WAVE:
+        case AT_SKILL_FORCE_WAVE_STR:
+            if ((caster->Helper.Type >= MODEL_HORN_OF_UNIRIA &&
+                 caster->Helper.Type <= MODEL_DARK_HORSE_ITEM) && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_ATTACK_RIDE_STRIKE);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_FENRIR && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE);
+            }
+            else
+            {
+                SetAction(casterObject, PLAYER_ATTACK_STRIKE);
+            }
+            caster->AttackTime = 1;
+            PlayBuffer(SOUND_SKILL_SWORD1);
+            break;
+        case AT_SKILL_FIREBURST:
+        case AT_SKILL_FIREBURST_STR:
+        case AT_SKILL_FIREBURST_MASTERY:
+            if ((caster->Helper.Type >= MODEL_HORN_OF_UNIRIA &&
+                 caster->Helper.Type <= MODEL_DARK_HORSE_ITEM) && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_ATTACK_RIDE_STRIKE);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_FENRIR && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE);
+            }
+            else
+            {
+                SetAction(casterObject, PLAYER_ATTACK_STRIKE);
+            }
+            caster->AttackTime = 1;
+            PlayBuffer(SOUND_ATTACK_FIRE_BUST);
+            break;
+
+        case AT_SKILL_FALLING_SLASH:
+        case AT_SKILL_FALLING_SLASH_STR:
+            SetAction(casterObject,
+                      static_cast<int>(PLAYER_ATTACK_SKILL_SWORD1) + AT_SKILL_FALLING_SLASH - AT_SKILL_FALLING_SLASH);
+            caster->AttackTime = 1;
+            PlayBuffer(SOUND_SKILL_SWORD1);
+            break;
+
+        case AT_SKILL_LUNGE:
+        case AT_SKILL_LUNGE_STR:
+            SetAction(casterObject,
+                      static_cast<int>(PLAYER_ATTACK_SKILL_SWORD1) + AT_SKILL_LUNGE - AT_SKILL_FALLING_SLASH);
+            caster->AttackTime = 1;
+            PlayBuffer(SOUND_SKILL_SWORD2);
+            break;
+
+        case AT_SKILL_UPPERCUT:
+            SetAction(casterObject,
+                      static_cast<int>(PLAYER_ATTACK_SKILL_SWORD1) + AT_SKILL_UPPERCUT - AT_SKILL_FALLING_SLASH);
+            caster->AttackTime = 1;
+            PlayBuffer(SOUND_SKILL_SWORD3);
+            break;
+    }
+}
+
+void ApplyTargetedCycloneVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_CYCLONE:
+        case AT_SKILL_CYCLONE_STR:
+        case AT_SKILL_CYCLONE_STR_MG:
+            SetAction(casterObject,
+                      static_cast<int>(PLAYER_ATTACK_SKILL_SWORD1) + AT_SKILL_CYCLONE - AT_SKILL_FALLING_SLASH);
+            caster->AttackTime = 1;
+            PlayBuffer(SOUND_SKILL_SWORD4);
+            break;
+
+        case AT_SKILL_SLASH:  //베기
+        case AT_SKILL_SLASH_STR:
+            if (caster->SwordCount % 2 == 0)
+            {
+                SetAction(casterObject,
+                      static_cast<int>(PLAYER_ATTACK_SKILL_SWORD1) + AT_SKILL_SLASH - AT_SKILL_FALLING_SLASH);
+            }
+            else
+            {
+                SetAction(casterObject, PLAYER_ATTACK_TWO_HAND_SWORD1 + 2);
+                //SetAction(casterObject,PLAYER_ATTACK_TWO_HAND_SWORD1+caster->SwordCount%3);
+            }
+            caster->SwordCount++;
+            caster->AttackTime = 1;
+            PlayBuffer(SOUND_SKILL_SWORD4);
+            break;
+        case AT_SKILL_POWER_SLASH:
+        case AT_SKILL_POWER_SLASH_STR:
+            SetAction(casterObject, PLAYER_ATTACK_TWO_HAND_SWORD_TWO);
+            caster->AttackTime = 1;
+            PlayBuffer(SOUND_SKILL_SWORD4);
+            break;
+
+        case AT_SKILL_IMPALE:  // 창찌르기
+            if (caster->Helper.Type == MODEL_HORN_OF_FENRIR)
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_SPEAR);
+            else
+                SetAction(casterObject, PLAYER_ATTACK_SKILL_SPEAR);
+            caster->AttackTime = 1;
+            break;
+        case AT_SKILL_DEATHSTAB:
+        case AT_SKILL_DEATHSTAB_STR:
+            SetAction(casterObject, PLAYER_ATTACK_DEATHSTAB);
+            if (caster != Hero && casterObject->Type == MODEL_PLAYER)
+            {
+                casterObject->AnimationFrame = 0;
+            }
+            caster->AttackTime = 1;
+            break;
+        case AT_SKILL_TRIPLE_SHOT:
+        case AT_SKILL_TRIPLE_SHOT_STR:
+        case AT_SKILL_TRIPLE_SHOT_MASTERY:
+            SetPlayerBow(caster);
+            caster->AttackTime = 1;
+            break;
+        case AT_SKILL_MULTI_SHOT:
+            SetPlayerBow(caster);
+            if (caster != Hero && casterObject->Type == MODEL_PLAYER)
+            {
+                casterObject->AnimationFrame = 0;
+            }
+            caster->AttackTime = 1;
+            break;
+        case AT_SKILL_BLAST_CROSSBOW4:
+            SetPlayerBow(caster);
+            caster->AttackTime = 1;
+            break;
+    }
+}
+
+void ApplyTargetedFireSlashVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    const auto target = visual.target;
+    const auto targetObject = &visual.target->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_FIRE_SLASH:
+        case AT_SKILL_FIRE_SLASH_STR:
+            if (caster->SkillSuccess)
+            {
+                DeleteEffect(BITMAP_SKULL, targetObject, 0);
+                vec3_t Light = {1.0f, 1.f, 1.f};
+                CreateEffect(BITMAP_SKULL, targetObject->Position, targetObject->Angle, Light, 0, targetObject);
+
+                PlayBuffer(SOUND_BLOODATTACK, targetObject);
+                g_CharacterRegisterBuff(targetObject, eDeBuff_Defense);
+            }
+            if (casterObject->Type != MODEL_PLAYER)
+            {
+                SetPlayerAttack(caster);
+                casterObject->AnimationFrame = 0;
+                caster->AttackTime     = 1;
+            }
+            break;
+
+        case AT_SKILL_PENETRATION:
+        case AT_SKILL_PENETRATION_STR:
+            SetPlayerBow(caster);
+            caster->AttackTime = 1;
+            break;
+
+        case AT_SKILL_ICE_ARROW:
+        case AT_SKILL_ICE_ARROW_STR:
+            SetPlayerBow(caster);
+            if (caster->SkillSuccess)
+            {
+                DeleteEffect(MODEL_ICE, targetObject, 1);
+
+                vec3_t Angle;
+                VectorCopy(targetObject->Angle, Angle);
+
+                CreateEffect(MODEL_ICE, targetObject->Position, Angle, targetObject->Light, 1, targetObject);
+
+                Angle[2] += 180.f;
+                CreateEffect(MODEL_ICE, targetObject->Position, Angle, targetObject->Light, 2, targetObject);
+
+                target->Movement = false;
+                SetPlayerStop(target);
+
+                g_CharacterRegisterBuff(targetObject, eDeBuff_Harden);
+            }
+            caster->AttackTime = 1;
+            break;
+
+        case AT_SKILL_RUSH:
+            SetAction(casterObject, PLAYER_ATTACK_RUSH);
+            caster->AttackTime = 1;
+            PlayBuffer(SOUND_SKILL_SWORD2);
+            break;
+    }
+}
+
+void ApplyTargetedJavelinVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    const auto targetObject = &visual.target->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_JAVELIN:
+            if (caster != Hero)
+            {
+                if (casterObject->Type == MODEL_PLAYER)
+                {
+                    SetPlayerMagic(caster);
+                    casterObject->AnimationFrame = 0;
+                }
+            }
+            casterObject->AnimationFrame = 0;
+            caster->AttackTime     = 1;
+            break;
+
+        case AT_SKILL_DEATH_CANNON:
+            SetAction(casterObject, PLAYER_ATTACK_DEATH_CANNON);
+            casterObject->AnimationFrame = 0;
+            caster->AttackTime     = 1;
+            break;
+
+        case AT_SKILL_DEEPIMPACT:
+            SetPlayerHighBow(caster);
+            caster->AttackTime = 1;
+            break;
+
+        case AT_SKILL_SPACE_SPLIT:
+            if ((caster->Helper.Type >= MODEL_HORN_OF_UNIRIA &&
+                 caster->Helper.Type <= MODEL_DARK_HORSE_ITEM) && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_ATTACK_RIDE_STRIKE);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_FENRIR && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE);
+            }
+            else
+            {
+                SetAction(casterObject, PLAYER_ATTACK_STRIKE);
+            }
+            caster->AttackTime = 1;
+            PlayBuffer(SOUND_ATTACK_FIRE_BUST);
+            break;
+
+        case AT_SKILL_BRAND_OF_SKILL:
+
+            g_CharacterRegisterBuff(targetObject, eBuff_AddSkill);
+
+            if (caster->Helper.Type == MODEL_DARK_HORSE_ITEM && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_ATTACK_RIDE_ATTACK_MAGIC);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_FENRIR && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_MAGIC);
+            }
+            else
+            {
+                SetAction(casterObject, PLAYER_SKILL_HAND1);
+            }
+            caster->AttackTime = 1;
+            break;
+    }
+}
+
+void ApplyTargetedSpiralSlashVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    const auto targetObject = &visual.target->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_SPIRAL_SLASH:
+            SetAction(casterObject, PLAYER_ATTACK_ONE_FLASH);
+            caster->AttackTime = 1;
+            PlayBuffer(SOUND_SKILL_SWORD2);
+            break;
+
+        case AT_SKILL_STUN:
+            if (caster->Helper.Type == MODEL_DARK_HORSE_ITEM && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_ATTACK_RIDE_ATTACK_MAGIC);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_UNIRIA && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_SKILL_RIDER);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_DINORANT && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_SKILL_RIDER_FLY);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_FENRIR && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_MAGIC);
+            }
+            else
+            {
+                SetAction(casterObject, PLAYER_SKILL_VITALITY);
+            }
+            caster->AttackTime = 1;
+            break;
+
+        case AT_SKILL_REMOVAL_STUN:
+            if (caster->Helper.Type == MODEL_DARK_HORSE_ITEM && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_ATTACK_RIDE_ATTACK_MAGIC);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_UNIRIA && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_SKILL_RIDER);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_DINORANT && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_SKILL_RIDER_FLY);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_FENRIR && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_MAGIC);
+            }
+            else
+            {
+                SetAction(casterObject, PLAYER_ATTACK_REMOVAL);
+            }
+
+            if (caster->SkillSuccess)
+            {
+                UnRegisterBuff(eDeBuff_Stun, targetObject);
+            }
+            caster->AttackTime = 1;
+            break;
+    }
+}
+
+void ApplyTargetedInvisibleVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    const auto targetObject = &visual.target->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_INVISIBLE:
+            if (caster->Helper.Type == MODEL_DARK_HORSE_ITEM && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_ATTACK_RIDE_ATTACK_MAGIC);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_UNIRIA && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_SKILL_RIDER);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_DINORANT && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_SKILL_RIDER_FLY);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_FENRIR && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_MAGIC);
+            }
+            else
+                SetAction(casterObject, PLAYER_SKILL_VITALITY);
+            if (caster->SkillSuccess && !g_isCharacterBuff(targetObject, eBuff_Cloaking) &&
+                casterObject != targetObject)
+            {
+                g_CharacterRegisterBuff(targetObject, eBuff_Cloaking);
+            }
+            caster->AttackTime = 1;
+            break;
+
+        case AT_SKILL_REMOVAL_INVISIBLE:
+            if (caster->Helper.Type == MODEL_DARK_HORSE_ITEM && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_ATTACK_RIDE_ATTACK_MAGIC);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_UNIRIA && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_SKILL_RIDER);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_DINORANT && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_SKILL_RIDER_FLY);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_FENRIR && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_MAGIC);
+            }
+            else
+                SetAction(casterObject, PLAYER_ATTACK_REMOVAL);
+            if (caster->SkillSuccess)
+            {
+                UnRegisterBuff(eBuff_Cloaking, targetObject);
+            }
+            caster->AttackTime = 1;
+            break;
+    }
+}
+
+void ApplyTargetedManaVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    const auto targetObject = &visual.target->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_MANA:
+            if (caster->Helper.Type == MODEL_DARK_HORSE_ITEM && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_ATTACK_RIDE_ATTACK_MAGIC);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_UNIRIA && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_SKILL_RIDER);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_DINORANT && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_SKILL_RIDER_FLY);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_FENRIR && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_MAGIC);
+            }
+            else
+                SetAction(casterObject, PLAYER_SKILL_VITALITY);
+            if (caster->SkillSuccess)
+            {
+                g_CharacterRegisterBuff(casterObject, eBuff_AddMana);
+
+                CreateEffect(MODEL_MANA_RUNE, casterObject->Position, casterObject->Angle, casterObject->Light);
+            }
+            caster->AttackTime = 1;
+            break;
+
+        case AT_SKILL_REMOVAL_BUFF:
+            if (caster->SkillSuccess)
+            {
+                UnRegisterBuff(eBuff_Attack, targetObject);
+                UnRegisterBuff(eBuff_Defense, targetObject);
+                UnRegisterBuff(eBuff_Life, targetObject);
+                UnRegisterBuff(eBuff_WizDefense, targetObject);
+                UnRegisterBuff(eBuff_AddCriticalDamage, targetObject);
+                UnRegisterBuff(eBuff_AddMana, targetObject);
+            }
+            if (caster->Helper.Type == MODEL_DARK_HORSE_ITEM && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_ATTACK_RIDE_ATTACK_MAGIC);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_UNIRIA && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_SKILL_RIDER);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_DINORANT && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_SKILL_RIDER_FLY);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_FENRIR && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_MAGIC);
+            }
+            else
+                SetAction(casterObject, PLAYER_SKILL_VITALITY);
+            caster->AttackTime = 1;
+            break;
+    }
+}
+
+void ApplyTargetedImproveAgVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    const auto targetObject = &visual.target->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_IMPROVE_AG:
+            if (!g_isCharacterBuff(targetObject, eBuff_AddAG))
+            {
+                DeleteEffect(BITMAP_LIGHT, targetObject, 2);
+                DeleteJoint(BITMAP_JOINT_HEALING, targetObject, 9);
+
+                CreateEffect(BITMAP_LIGHT, targetObject->Position, targetObject->Angle,
+                             targetObject->Light, 2, targetObject);
+            }
+
+            g_CharacterRegisterBuff(targetObject, eBuff_AddAG);
+
+            if (caster != Hero)
+            {
+                SetPlayerMagic(caster);
+                casterObject->AnimationFrame = 0;
+            }
+            caster->AttackTime = 1;
+            break;
+        case AT_SKILL_ADD_CRITICAL:
+            SetAttackSpeed();
+
+            g_CharacterRegisterBuff(targetObject, eBuff_AddCriticalDamage);
+
+            if (caster->Helper.Type == MODEL_DARK_HORSE_ITEM && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_ATTACK_RIDE_ATTACK_MAGIC);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_FENRIR && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_MAGIC);
+            }
+            else
+            {
+                SetAction(casterObject, PLAYER_SKILL_HAND1);
+            }
+            caster->AttackTime = 1;
+            break;
+        case AT_SKILL_PARTY_TELEPORT:
+            if ((caster->Helper.Type >= MODEL_HORN_OF_UNIRIA &&
+                 caster->Helper.Type <= MODEL_DARK_HORSE_ITEM) && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_ATTACK_RIDE_TELEPORT);
+            }
+            else if (caster->Helper.Type == MODEL_HORN_OF_FENRIR && !caster->SafeZone)
+            {
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_DARKLORD_TELEPORT);
+            }
+            else
+            {
+                SetAction(casterObject, PLAYER_ATTACK_TELEPORT);
+            }
+            if (casterObject->Type != MODEL_PLAYER)
+            {
+                SetPlayerAttack(caster);
+                casterObject->AnimationFrame = 0;
+            }
+            caster->AttackTime = 1;
+            break;
+    }
+}
+
+void ApplyTargetedSwellLifeVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    const auto targetObject = &visual.target->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_SWELL_LIFE:
+        case AT_SKILL_SWELL_LIFE_STR:
+        case AT_SKILL_SWELL_LIFE_PROFICIENCY:
+            if (!g_isCharacterBuff(targetObject, eBuff_Life))
+            {
+                DeleteEffect(BITMAP_LIGHT, targetObject, 1);
+
+                CreateEffect(BITMAP_LIGHT, targetObject->Position, targetObject->Angle,
+                             targetObject->Light, 1, targetObject);
+            }
+
+            g_CharacterRegisterBuff(targetObject, eBuff_Life);
+
+            SetAction(casterObject, PLAYER_SKILL_VITALITY);
+            caster->AttackTime = 1;
+            break;
+
+        case AT_SKILL_RIDER:
+            if (gMapManager.WorldActive == WD_8TARKAN || gMapManager.WorldActive == WD_10HEAVEN ||
+                g_Direction.m_CKanturu.IsMayaScene())
+                SetAction(casterObject, PLAYER_SKILL_RIDER_FLY);
+            else
+                SetAction(casterObject, PLAYER_SKILL_RIDER);
+            caster->AttackTime = 1;
+            break;
+
+        case AT_SKILL_BOSS:
+            caster->AttackTime = 1;
+            break;
+
+        case AT_SKILL_COMBO:
+            CreateEffect(MODEL_COMBO, casterObject->Position, casterObject->Angle, casterObject->Light);
+            PlayBuffer(SOUND_COMBO);
+            break;
+        case AT_SKILL_NOVA_BEGIN:
+            SetAction(casterObject, PLAYER_SKILL_HELL_BEGIN);
+            PlayBuffer(SOUND_NUKE1);
+            casterObject->m_bySkillCount = 0;
+            break;
+        case AT_SKILL_NOVA:
+            SetAction(casterObject, PLAYER_SKILL_HELL_START);
+            if (caster == Hero)
+            {
+                MouseRButtonPop  = false;
+                MouseRButtonPush = false;
+                MouseRButton     = false;
+
+                MouseRButtonPress = 0;
+            }
+            caster->AttackTime = 1;
+            break;
+    }
+}
+
+void ApplyTargetedFireScreamVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    const auto targetObject = &visual.target->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_FIRE_SCREAM:
+        case AT_SKILL_FIRE_SCREAM_STR: {
+            if (caster->Helper.Type == MODEL_HORN_OF_FENRIR)
+            {
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE);
+            }
+            else if (caster->Helper.Type >= MODEL_HORN_OF_UNIRIA &&
+                         caster->Helper.Type <= MODEL_DARK_HORSE_ITEM)
+            {
+                SetAction(casterObject, PLAYER_ATTACK_RIDE_STRIKE);
+            }
+            else
+            {
+                SetAction(casterObject, PLAYER_ATTACK_STRIKE);
+            }
+            PlayBuffer(SOUND_FIRE_SCREAM);
+        }
+        break;
+        case AT_SKILL_EXPLODE: {
+            vec3_t Pos;
+            float  addx, addz;
+            for (int iaa = 0; iaa < 3; iaa++)
+            {
+                addx = rand() % 160;
+                addz = rand() % 160;
+                Vector(targetObject->Position[0] + addx, targetObject->Position[1] + addz,
+                       targetObject->Position[2], Pos);
+
+                CreateBomb(Pos, true);
+            }
+        }
+        break;
+        case AT_SKILL_INFINITY_ARROW:
+        case AT_SKILL_INFINITY_ARROW_STR: {
+            CharacterMachine->InfinityArrowAdditionalMana = 10;
+            CreateEffect(MODEL_INFINITY_ARROW, casterObject->Position, casterObject->Angle,
+                         casterObject->Light, 0, casterObject);
+            PlayBuffer(SOUND_INFINITYARROW);
+        }
+        break;
+        case AT_SKILL_ALICE_CHAINLIGHTNING:
+        case AT_SKILL_ALICE_CHAINLIGHTNING_STR: {
+            caster->AttackTime = 1;
+            PlayBuffer(SOUND_SKILL_CHAIN_LIGHTNING);
+        }
+        break;
+    }
+}
+
+void ApplyTargetedAliceSleepVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    const auto targetObject = &visual.target->Object;
+    const auto skill = visual.skill;
+    switch (visual.skill)
+    {
+        case AT_SKILL_ALICE_SLEEP:
+        case AT_SKILL_ALICE_SLEEP_STR: {
+            caster->AttackTime = 1;
+
+            switch (caster->Helper.Type)
+            {
+                case MODEL_HORN_OF_UNIRIA:
+                    SetAction(casterObject, PLAYER_SKILL_SLEEP_UNI);
+                    break;
+                case MODEL_HORN_OF_DINORANT:
+                    SetAction(casterObject, PLAYER_SKILL_SLEEP_DINO);
+                    break;
+                case MODEL_HORN_OF_FENRIR:
+                    SetAction(casterObject, PLAYER_SKILL_SLEEP_FENRIR);
+                    break;
+                default:
+                    SetAction(casterObject, PLAYER_SKILL_SLEEP);
+                    break;
+            }
+
+            PlayBuffer(SOUND_SUMMON_SKILL_SLEEP);
+        }
+        break;
+        case AT_SKILL_ALICE_BLIND:
+            caster->AttackTime = 1;  // todo: what is this?
+
+            SetAttackSpeed();
+            SetAction(casterObject, PLAYER_SKILL_SLEEP);  // todo: check if same action for this skill
+
+            PlayBuffer(SOUND_SUMMON_SKILL_BLIND);
+            break;
+        case AT_SKILL_ALICE_THORNS:
+            caster->AttackTime = 1;  // todo: what is this?
+
+            SetAttackSpeed();
+            SetAction(casterObject, PLAYER_SKILL_SLEEP);  // todo: check if same action for this skill
+
+            g_CharacterRegisterBuff(targetObject, eBuff_Thorns);
+
+            PlayBuffer(SOUND_SUMMON_SKILL_THORNS);
+            break;
+        case AT_SKILL_ALICE_BERSERKER:
+        case AT_SKILL_ALICE_BERSERKER_STR:
+            caster->AttackTime = 1;  // todo: what is this?
+
+            SetAttackSpeed();
+            SetAction(casterObject, PLAYER_SKILL_SLEEP);  // todo: check if same action for this skill
+
+            g_CharacterRegisterBuff(targetObject, eBuff_Berserker);
+
+            PlayBuffer(SOUND_SKILL_BERSERKER);
+            break;
+    }
+}
+
+void ApplyTargetedExpansionOfWizardryVisuals(const TargetedMagicVisual& visual)
+{
+    const auto casterObject = &visual.caster->Object;
+    const auto targetObject = &visual.target->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_EXPANSION_OF_WIZARDRY:
+        case AT_SKILL_EXPANSION_OF_WIZARDRY_STR:
+        case AT_SKILL_EXPANSION_OF_WIZARDRY_MASTERY: {
+            SetAttackSpeed();
+            SetAction(casterObject, PLAYER_SKILL_SWELL_OF_MP);
+
+            g_CharacterRegisterBuff(targetObject, eBuff_SwellOfMagicPower);
+
+            vec3_t vLight;
+            Vector(0.3f, 0.2f, 0.9f, vLight);
+            CreateEffect(MODEL_SWELL_OF_MAGICPOWER, casterObject->Position, casterObject->Angle,
+                          vLight, 0, casterObject);
+            PlayBuffer(SOUND_SKILL_SWELL_OF_MAGICPOWER);
+        }
+        break;
+        case AT_SKILL_DOPPELGANGER_SELFDESTRUCTION: {
+            SetAction(casterObject, MONSTER01_APEAR);
+            casterObject->m_bActionStart = FALSE;
+        }
+        break;
+    }
+}
+
+void ApplyTargetedChaoticDiseierVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_CHAOTIC_DISEIER: {
+            if (casterObject->Type == MODEL_PLAYER)
+            {
+                if (caster->Helper.Type == MODEL_HORN_OF_FENRIR)
+                {
+                    SetAction(&caster->Object, PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE);
+                }
+                else if (caster->Helper.Type >= MODEL_HORN_OF_UNIRIA &&
+                         caster->Helper.Type <= MODEL_DARK_HORSE_ITEM)
+                {
+                    SetAction(&caster->Object, PLAYER_ATTACK_RIDE_STRIKE);
+                }
+                else
+                {
+                    SetAction(&caster->Object, PLAYER_ATTACK_STRIKE);
+                }
+            }
+            else
+            {
+                SetPlayerAttack(caster);
+            }
+
+            OBJECT* o = casterObject;
+            vec3_t  Light, Position, P, dp;
+
+            float Matrix[3][4];
+            Vector(0.f, -20.f, 0.f, P);
+            Vector(0.f, 0.f, 0.f, P);
+            AngleMatrix(o->Angle, Matrix);
+            VectorRotate(P, Matrix, dp);
+            VectorAdd(dp, o->Position, Position);
+
+            Vector(0.5f, 0.5f, 0.5f, Light);
+            for (int i = 0; i < 5; ++i)
+            {
+                CreateEffect(BITMAP_SHINY + 6, Position, o->Angle, Light, 3, o, -1, 0, 0, 0, 0.5f);
+            }
+
+            VectorCopy(o->Position, Position);
+
+            for (int i = 0; i < 8; i++)
+            {
+                Position[0] = (o->Position[0] - 119.f) + (float)(rand() % 240);
+                Position[2] = (o->Position[2] + 49.f) + (float)(rand() % 60);
+                CreateJoint(BITMAP_2LINE_GHOST, Position, o->Position, o->Angle, 0, o, 20.f, o->PKKey, 0,
+                            o->m_bySkillSerialNum);
+            }
+            if (caster == Hero && SelectedCharacter >= 0 && SelectedCharacter < MAX_CHARACTERS_CLIENT)
+            {
+                vec3_t     Pos;
+                CHARACTER* st = &CharactersClient[SelectedCharacter];
+                VectorCopy(st->Object.Position, Pos);
+                CreateBomb(Pos, true);
+            }
+            PlayBuffer(SOUND_SKILL_CAOTIC);
+        }
+        break;
+    }
+}
+
+void ApplyTargetedKillingBlowVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    const auto targetIndex = visual.targetIndex;
+    const auto skill = visual.skill;
+    switch (visual.skill)
+    {
+        case AT_SKILL_KILLING_BLOW:
+        case AT_SKILL_KILLING_BLOW_STR:
+        case AT_SKILL_KILLING_BLOW_MASTERY: {
+            g_CMonkSystem.SetRageSkillAni(skill, casterObject);
+            casterObject->m_sTargetIndex = targetIndex;
+            caster->AttackTime     = 1;
+
+            if (caster != Hero)
+            {
+                g_CMonkSystem.RageCreateEffect(casterObject, skill);
+            }
+        }
+        break;
+    }
+}
+
+void ApplyTargetedAttUpOurforcesVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    const auto targetObject = &visual.target->Object;
+    const auto skill = visual.skill;
+    switch (visual.skill)
+    {
+        case AT_SKILL_ATT_UP_OURFORCES:
+        case AT_SKILL_HP_UP_OURFORCES:
+        case AT_SKILL_HP_UP_OURFORCES_STR:
+        case AT_SKILL_DEF_UP_OURFORCES:
+        case AT_SKILL_DEF_UP_OURFORCES_STR:
+        case AT_SKILL_DEF_UP_OURFORCES_MASTERY: {
+            if (caster == Hero)
+            {
+                if (casterObject->CurrentAction == PLAYER_SKILL_ATT_UP_OURFORCES)
+                {
+                    SendRequestAction(caster->Object, AT_RAGEBUFF_1);
+                }
+                else
+                {
+                    SendRequestAction(caster->Object, AT_RAGEBUFF_2);
+                }
+            }
+            OBJECT* _pObj = targetObject;
+            if (caster != Hero)
+            {
+                _pObj = casterObject;
+                g_CMonkSystem.RageCreateEffect(_pObj, skill);
+            }
+
+            if (skill == AT_SKILL_HP_UP_OURFORCES || skill == AT_SKILL_HP_UP_OURFORCES_STR)
+            {
+                DeleteEffect(BITMAP_LIGHT_RED, _pObj, 0);
+                CreateEffect(BITMAP_LIGHT_RED, _pObj->Position, _pObj->Angle, _pObj->Light, 0, _pObj, -1, 0, 0, 0,
+                             1.5f);
+            }
+            else if (skill == AT_SKILL_DEF_UP_OURFORCES || skill == AT_SKILL_DEF_UP_OURFORCES_STR ||
+                     skill == AT_SKILL_DEF_UP_OURFORCES_MASTERY)
+            {
+                DeleteEffect(BITMAP_LIGHT_RED, _pObj, 2);
+                CreateEffect(BITMAP_LIGHT_RED, _pObj->Position, _pObj->Angle, _pObj->Light, 2, _pObj, -1, 0, 0, 0,
+                             1.5f);
+
+                vec3_t vLight;
+                Vector(0.7f, 0.7f, 1.0f, vLight);
+                DeleteEffect(MODEL_WINDFOCE, _pObj, 1);
+                CreateEffect(MODEL_WINDFOCE, _pObj->Position, _pObj->Angle, vLight, 1, _pObj, -1, 0, 0, 0, 1.0f);
+            }
+            else if (skill == AT_SKILL_ATT_UP_OURFORCES)
+            {
+                DeleteEffect(BITMAP_LIGHT_RED, _pObj, 1);
+                CreateEffect(BITMAP_LIGHT_RED, _pObj->Position, _pObj->Angle, _pObj->Light, 1, _pObj, -1, 0, 0, 0,
+                             1.5f);
+            }
+
+            switch (skill)
+            {
+                case AT_SKILL_ATT_UP_OURFORCES:
+                    g_CharacterRegisterBuff(_pObj, eBuff_Att_up_Ourforces);
+                    break;
+                case AT_SKILL_HP_UP_OURFORCES:
+                case AT_SKILL_HP_UP_OURFORCES_STR:
+                    g_CharacterRegisterBuff(_pObj, eBuff_Hp_up_Ourforces);
+                    break;
+                case AT_SKILL_DEF_UP_OURFORCES:
+                case AT_SKILL_DEF_UP_OURFORCES_STR:
+                case AT_SKILL_DEF_UP_OURFORCES_MASTERY:
+                    g_CharacterRegisterBuff(_pObj, eBuff_Def_up_Ourforces);
+                    break;
+            }
+            caster->AttackTime = 1;
+        }
+        break;
+    }
+}
+
+void ApplyTargetedBeastUppercutVisuals(const TargetedMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    const auto targetObject = &visual.target->Object;
+    const auto skill = visual.skill;
+    switch (visual.skill)
+    {
+        case AT_SKILL_BEAST_UPPERCUT:
+        case AT_SKILL_BEAST_UPPERCUT_STR:
+        case AT_SKILL_BEAST_UPPERCUT_MASTERY: {
+            caster->AttackTime = 1;
+        }
+        break;
+        case AT_SKILL_CHAIN_DRIVE:
+        case AT_SKILL_CHAIN_DRIVE_STR:
+        case AT_SKILL_DRAGON_KICK: {
+            caster->AttackTime = 1;
+            if (caster != Hero)
+                g_CMonkSystem.RageCreateEffect(casterObject, skill);
+        }
+        break;
+        case AT_SKILL_OCCUPY: {
+            SetAction(casterObject, PLAYER_ATTACK_RUSH);
+            caster->AttackTime = 1;
+            PlayBuffer(SOUND_SKILL_SWORD2);
+        }
+        break;
+        case AT_SKILL_DRAGON_ROAR:
+        case AT_SKILL_DRAGON_ROAR_STR: {
+            vec3_t vLight;
+            Vector(1.0f, 1.0f, 1.0f, vLight);
+            if (g_CMonkSystem.SetLowerEffEct())
+            {
+                CreateEffect(MODEL_VOLCANO_OF_MONK, targetObject->Position, targetObject->Angle,
+                             vLight, g_CMonkSystem.GetLowerEffCnt(), targetObject,
+                             -1, 0, 0, 0, 0.8f);
+            }
+
+            CreateEffect(MODEL_TARGETMON_EFFECT, targetObject->Position, targetObject->Angle,
+                         vLight, 0, targetObject, -1, 0, 0, 0, 1.0f);
+            StopBuffer(SOUND_RAGESKILL_DRAGONLOWER_ATTACK, true);
+            PlayBuffer(SOUND_RAGESKILL_DRAGONLOWER_ATTACK);
+        }
+        break;
+        case AT_SKILL_DARKSIDE:
+        case AT_SKILL_DARKSIDE_STR: {
+            if (caster != Hero)
+                g_CMonkSystem.SetDarksideCnt();
+        }
+        break;
+    }
+}
+constexpr SkillVisualRoute<TargetedMagicVisual> kTargetedMagicRoutes[] = {
+    {AT_SKILL_MONSTER_SUMMON, ApplyTargetedMonsterSummonVisuals},
+    {AT_SKILL_RECOVER, ApplyTargetedMonsterSummonVisuals},
+    {AT_SKILL_MONSTER_MAGIC_DEF, ApplyTargetedMonsterSummonVisuals},
+    {AT_SKILL_MONSTER_PHY_DEF, ApplyTargetedMonsterSummonVisuals},
+    {AT_SKILL_HEALING, ApplyTargetedHealingVisuals},
+    {AT_SKILL_HEALING_STR, ApplyTargetedHealingVisuals},
+    {AT_SKILL_ATTACK, ApplyTargetedHealingVisuals},
+    {AT_SKILL_ATTACK_STR, ApplyTargetedHealingVisuals},
+    {AT_SKILL_ATTACK_MASTERY, ApplyTargetedHealingVisuals},
+    {AT_SKILL_DEFENSE, ApplyTargetedHealingVisuals},
+    {AT_SKILL_DEFENSE_STR, ApplyTargetedHealingVisuals},
+    {AT_SKILL_DEFENSE_MASTERY, ApplyTargetedHealingVisuals},
+    {AT_SKILL_SUMMON, ApplyTargetedHealingVisuals},
+    {AT_SKILL_SUMMON + 1, ApplyTargetedHealingVisuals},
+    {AT_SKILL_SUMMON + 2, ApplyTargetedHealingVisuals},
+    {AT_SKILL_SUMMON + 3, ApplyTargetedHealingVisuals},
+    {AT_SKILL_SUMMON + 4, ApplyTargetedHealingVisuals},
+    {AT_SKILL_SUMMON + 5, ApplyTargetedHealingVisuals},
+    {AT_SKILL_SUMMON + 6, ApplyTargetedHealingVisuals},
+#ifdef ADD_ELF_SUMMON
+    {AT_SKILL_SUMMON + 7, ApplyTargetedHealingVisuals},
+#endif
+    {AT_SKILL_SOUL_BARRIER, ApplyTargetedHealingVisuals},
+    {AT_SKILL_SOUL_BARRIER_STR, ApplyTargetedHealingVisuals},
+    {AT_SKILL_SOUL_BARRIER_PROFICIENCY, ApplyTargetedHealingVisuals},
+    {AT_SKILL_LIGHTNING, ApplyTargetedLightningVisuals},
+    {AT_SKILL_LIGHTNING_STR, ApplyTargetedLightningVisuals},
+    {AT_SKILL_LIGHTNING_STR_MG, ApplyTargetedLightningVisuals},
+    {AT_SKILL_FIREBALL, ApplyTargetedLightningVisuals},
+    {AT_SKILL_METEO, ApplyTargetedLightningVisuals},
+    {AT_SKILL_ICE, ApplyTargetedLightningVisuals},
+    {AT_SKILL_ICE_STR, ApplyTargetedLightningVisuals},
+    {AT_SKILL_ICE_STR_MG, ApplyTargetedLightningVisuals},
+    {AT_SKILL_ENERGYBALL, ApplyTargetedLightningVisuals},
+    {AT_SKILL_POWERWAVE, ApplyTargetedLightningVisuals},
+    {AT_SKILL_POISON, ApplyTargetedLightningVisuals},
+    {AT_SKILL_POISON_STR, ApplyTargetedLightningVisuals},
+    {AT_SKILL_FLAME, ApplyTargetedLightningVisuals},
+    {AT_SKILL_FLAME_STR, ApplyTargetedLightningVisuals},
+    {AT_SKILL_FLAME_STR_MG, ApplyTargetedLightningVisuals},
+    {AT_SKILL_TELEPORT_ALLY, ApplyTargetedLightningVisuals},
+    {AT_SKILL_TELEPORT, ApplyTargetedLightningVisuals},
+    {AT_SKILL_FORCE, ApplyTargetedForceVisuals},
+    {AT_SKILL_FORCE_WAVE, ApplyTargetedForceVisuals},
+    {AT_SKILL_FORCE_WAVE_STR, ApplyTargetedForceVisuals},
+    {AT_SKILL_FIREBURST, ApplyTargetedForceVisuals},
+    {AT_SKILL_FIREBURST_STR, ApplyTargetedForceVisuals},
+    {AT_SKILL_FIREBURST_MASTERY, ApplyTargetedForceVisuals},
+    {AT_SKILL_FALLING_SLASH, ApplyTargetedForceVisuals},
+    {AT_SKILL_FALLING_SLASH_STR, ApplyTargetedForceVisuals},
+    {AT_SKILL_LUNGE, ApplyTargetedForceVisuals},
+    {AT_SKILL_LUNGE_STR, ApplyTargetedForceVisuals},
+    {AT_SKILL_UPPERCUT, ApplyTargetedForceVisuals},
+    {AT_SKILL_CYCLONE, ApplyTargetedCycloneVisuals},
+    {AT_SKILL_CYCLONE_STR, ApplyTargetedCycloneVisuals},
+    {AT_SKILL_CYCLONE_STR_MG, ApplyTargetedCycloneVisuals},
+    {AT_SKILL_SLASH, ApplyTargetedCycloneVisuals},
+    {AT_SKILL_SLASH_STR, ApplyTargetedCycloneVisuals},
+    {AT_SKILL_POWER_SLASH, ApplyTargetedCycloneVisuals},
+    {AT_SKILL_POWER_SLASH_STR, ApplyTargetedCycloneVisuals},
+    {AT_SKILL_IMPALE, ApplyTargetedCycloneVisuals},
+    {AT_SKILL_DEATHSTAB, ApplyTargetedCycloneVisuals},
+    {AT_SKILL_DEATHSTAB_STR, ApplyTargetedCycloneVisuals},
+    {AT_SKILL_TRIPLE_SHOT, ApplyTargetedCycloneVisuals},
+    {AT_SKILL_TRIPLE_SHOT_STR, ApplyTargetedCycloneVisuals},
+    {AT_SKILL_TRIPLE_SHOT_MASTERY, ApplyTargetedCycloneVisuals},
+    {AT_SKILL_MULTI_SHOT, ApplyTargetedCycloneVisuals},
+    {AT_SKILL_BLAST_CROSSBOW4, ApplyTargetedCycloneVisuals},
+    {AT_SKILL_FIRE_SLASH, ApplyTargetedFireSlashVisuals},
+    {AT_SKILL_FIRE_SLASH_STR, ApplyTargetedFireSlashVisuals},
+    {AT_SKILL_PENETRATION, ApplyTargetedFireSlashVisuals},
+    {AT_SKILL_PENETRATION_STR, ApplyTargetedFireSlashVisuals},
+    {AT_SKILL_ICE_ARROW, ApplyTargetedFireSlashVisuals},
+    {AT_SKILL_ICE_ARROW_STR, ApplyTargetedFireSlashVisuals},
+    {AT_SKILL_RUSH, ApplyTargetedFireSlashVisuals},
+    {AT_SKILL_JAVELIN, ApplyTargetedJavelinVisuals},
+    {AT_SKILL_DEATH_CANNON, ApplyTargetedJavelinVisuals},
+    {AT_SKILL_DEEPIMPACT, ApplyTargetedJavelinVisuals},
+    {AT_SKILL_SPACE_SPLIT, ApplyTargetedJavelinVisuals},
+    {AT_SKILL_BRAND_OF_SKILL, ApplyTargetedJavelinVisuals},
+    {AT_SKILL_SPIRAL_SLASH, ApplyTargetedSpiralSlashVisuals},
+    {AT_SKILL_STUN, ApplyTargetedSpiralSlashVisuals},
+    {AT_SKILL_REMOVAL_STUN, ApplyTargetedSpiralSlashVisuals},
+    {AT_SKILL_INVISIBLE, ApplyTargetedInvisibleVisuals},
+    {AT_SKILL_REMOVAL_INVISIBLE, ApplyTargetedInvisibleVisuals},
+    {AT_SKILL_MANA, ApplyTargetedManaVisuals},
+    {AT_SKILL_REMOVAL_BUFF, ApplyTargetedManaVisuals},
+    {AT_SKILL_IMPROVE_AG, ApplyTargetedImproveAgVisuals},
+    {AT_SKILL_ADD_CRITICAL, ApplyTargetedImproveAgVisuals},
+    {AT_SKILL_PARTY_TELEPORT, ApplyTargetedImproveAgVisuals},
+    {AT_SKILL_SWELL_LIFE, ApplyTargetedSwellLifeVisuals},
+    {AT_SKILL_SWELL_LIFE_STR, ApplyTargetedSwellLifeVisuals},
+    {AT_SKILL_SWELL_LIFE_PROFICIENCY, ApplyTargetedSwellLifeVisuals},
+    {AT_SKILL_RIDER, ApplyTargetedSwellLifeVisuals},
+    {AT_SKILL_BOSS, ApplyTargetedSwellLifeVisuals},
+    {AT_SKILL_COMBO, ApplyTargetedSwellLifeVisuals},
+    {AT_SKILL_NOVA_BEGIN, ApplyTargetedSwellLifeVisuals},
+    {AT_SKILL_NOVA, ApplyTargetedSwellLifeVisuals},
+    {AT_SKILL_FIRE_SCREAM, ApplyTargetedFireScreamVisuals},
+    {AT_SKILL_FIRE_SCREAM_STR, ApplyTargetedFireScreamVisuals},
+    {AT_SKILL_EXPLODE, ApplyTargetedFireScreamVisuals},
+    {AT_SKILL_INFINITY_ARROW, ApplyTargetedFireScreamVisuals},
+    {AT_SKILL_INFINITY_ARROW_STR, ApplyTargetedFireScreamVisuals},
+    {AT_SKILL_ALICE_CHAINLIGHTNING, ApplyTargetedFireScreamVisuals},
+    {AT_SKILL_ALICE_CHAINLIGHTNING_STR, ApplyTargetedFireScreamVisuals},
+    {AT_SKILL_ALICE_SLEEP, ApplyTargetedAliceSleepVisuals},
+    {AT_SKILL_ALICE_SLEEP_STR, ApplyTargetedAliceSleepVisuals},
+    {AT_SKILL_ALICE_BLIND, ApplyTargetedAliceSleepVisuals},
+    {AT_SKILL_ALICE_THORNS, ApplyTargetedAliceSleepVisuals},
+    {AT_SKILL_ALICE_BERSERKER, ApplyTargetedAliceSleepVisuals},
+    {AT_SKILL_ALICE_BERSERKER_STR, ApplyTargetedAliceSleepVisuals},
+    {AT_SKILL_EXPANSION_OF_WIZARDRY, ApplyTargetedExpansionOfWizardryVisuals},
+    {AT_SKILL_EXPANSION_OF_WIZARDRY_STR, ApplyTargetedExpansionOfWizardryVisuals},
+    {AT_SKILL_EXPANSION_OF_WIZARDRY_MASTERY, ApplyTargetedExpansionOfWizardryVisuals},
+    {AT_SKILL_DOPPELGANGER_SELFDESTRUCTION, ApplyTargetedExpansionOfWizardryVisuals},
+    {AT_SKILL_CHAOTIC_DISEIER, ApplyTargetedChaoticDiseierVisuals},
+    {AT_SKILL_KILLING_BLOW, ApplyTargetedKillingBlowVisuals},
+    {AT_SKILL_KILLING_BLOW_STR, ApplyTargetedKillingBlowVisuals},
+    {AT_SKILL_KILLING_BLOW_MASTERY, ApplyTargetedKillingBlowVisuals},
+    {AT_SKILL_ATT_UP_OURFORCES, ApplyTargetedAttUpOurforcesVisuals},
+    {AT_SKILL_HP_UP_OURFORCES, ApplyTargetedAttUpOurforcesVisuals},
+    {AT_SKILL_HP_UP_OURFORCES_STR, ApplyTargetedAttUpOurforcesVisuals},
+    {AT_SKILL_DEF_UP_OURFORCES, ApplyTargetedAttUpOurforcesVisuals},
+    {AT_SKILL_DEF_UP_OURFORCES_STR, ApplyTargetedAttUpOurforcesVisuals},
+    {AT_SKILL_DEF_UP_OURFORCES_MASTERY, ApplyTargetedAttUpOurforcesVisuals},
+    {AT_SKILL_BEAST_UPPERCUT, ApplyTargetedBeastUppercutVisuals},
+    {AT_SKILL_BEAST_UPPERCUT_STR, ApplyTargetedBeastUppercutVisuals},
+    {AT_SKILL_BEAST_UPPERCUT_MASTERY, ApplyTargetedBeastUppercutVisuals},
+    {AT_SKILL_CHAIN_DRIVE, ApplyTargetedBeastUppercutVisuals},
+    {AT_SKILL_CHAIN_DRIVE_STR, ApplyTargetedBeastUppercutVisuals},
+    {AT_SKILL_DRAGON_KICK, ApplyTargetedBeastUppercutVisuals},
+    {AT_SKILL_OCCUPY, ApplyTargetedBeastUppercutVisuals},
+    {AT_SKILL_DRAGON_ROAR, ApplyTargetedBeastUppercutVisuals},
+    {AT_SKILL_DRAGON_ROAR_STR, ApplyTargetedBeastUppercutVisuals},
+    {AT_SKILL_DARKSIDE, ApplyTargetedBeastUppercutVisuals},
+    {AT_SKILL_DARKSIDE_STR, ApplyTargetedBeastUppercutVisuals},
+};
+constexpr auto kTargetedMagicHandlers = BuildSkillVisualRoutes(kTargetedMagicRoutes);
+}
+
 BOOL ReceiveMagic(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
 {
     (void)bEncrypted;
@@ -4628,31 +5926,331 @@ BOOL ReceiveMagic(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
         sc->SkillSuccess = (Success != 0);
         sc->Skill        = MagicNumber;
     }
-    switch (MagicNumber)
+    const TargetedMagicVisual visual{sc, tc, MagicNumber, TargetIndex};
+    if (MagicNumber < kTargetedMagicHandlers.size() && kTargetedMagicHandlers[MagicNumber])
+        kTargetedMagicHandlers[MagicNumber](visual);
+
+#ifdef CONSOLE_DEBUG
+    g_ConsoleDebug->Write(MCD_RECEIVE, L"0x19 [ReceiveMagic(%d)]", MagicNumber);
+#endif  // CONSOLE_DEBUG
+
+    return (TRUE);
+}
+
+namespace
+{
+struct AreaMagicVisual
+{
+    CHARACTER* caster;
+    LPPRECEIVE_MAGIC_CONTINUE payload;
+    WORD skill;
+};
+
+void ApplyAreaTripleShotVisuals(const AreaMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    switch (visual.skill)
     {
-        case AT_SKILL_MONSTER_SUMMON:
-            SetPlayerAttack(sc);
+        case AT_SKILL_TRIPLE_SHOT:
+        case AT_SKILL_TRIPLE_SHOT_STR:
+        case AT_SKILL_TRIPLE_SHOT_MASTERY:
+            SetPlayerAttack(caster);
             break;
-        case AT_SKILL_RECOVER: {
-            OBJECT* o = so;
+        case AT_SKILL_BLAST_CROSSBOW4:
+            SetPlayerAttack(caster);
+            break;
+        case AT_SKILL_DECAY:
+        case AT_SKILL_DECAY_STR:
+        case AT_SKILL_ICE_STORM:
+            SetPlayerMagic(caster);
+            break;
+
+        case AT_SKILL_PENETRATION:
+        case AT_SKILL_PENETRATION_STR:
+            SetPlayerAttack(caster);
+            break;
+
+        case AT_SKILL_FLASH:
+            SetAction(casterObject, PLAYER_SKILL_FLASH);
+            break;
+
+        case AT_SKILL_HELL_FIRE:
+        case AT_SKILL_HELL_FIRE_STR:
+            SetAction(casterObject, PLAYER_SKILL_HELL);
+            break;
+
+        case AT_SKILL_INFERNO:
+        case AT_SKILL_INFERNO_STR:
+        case AT_SKILL_INFERNO_STR_MG:
+            SetAction(casterObject, PLAYER_SKILL_INFERNO);
+            break;
+        case AT_SKILL_TWISTING_SLASH:
+        case AT_SKILL_TWISTING_SLASH_STR:
+        case AT_SKILL_TWISTING_SLASH_MASTERY:
+        case AT_SKILL_TWISTING_SLASH_STR_MG:
+#ifdef YDG_ADD_SKILL_RIDING_ANIMATIONS
+            switch (caster->Helper.Type)
+            {
+                case MODEL_HORN_OF_UNIRIA:
+                    SetAction(casterObject, PLAYER_ATTACK_SKILL_WHEEL_UNI);
+                    break;
+                case MODEL_HORN_OF_DINORANT:
+                    SetAction(casterObject, PLAYER_ATTACK_SKILL_WHEEL_DINO);
+                    break;
+                case MODEL_HORN_OF_FENRIR:
+                    SetAction(casterObject, PLAYER_ATTACK_SKILL_WHEEL_FENRIR);
+                    break;
+                default:
+                    SetAction(casterObject, PLAYER_ATTACK_SKILL_WHEEL);
+                    break;
+            }
+#else   // YDG_ADD_SKILL_RIDING_ANIMATIONS
+            SetAction(casterObject, PLAYER_ATTACK_SKILL_WHEEL);
+#endif  // YDG_ADD_SKILL_RIDING_ANIMATIONS
+            break;
+    }
+}
+
+void ApplyAreaFireScreamVisuals(const AreaMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_FIRE_SCREAM:
+        case AT_SKILL_FIRE_SCREAM_STR: {
+            if (caster->Helper.Type == MODEL_HORN_OF_FENRIR)
+            {
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE);
+            }
+            else if (caster->Helper.Type >= MODEL_HORN_OF_UNIRIA &&
+                         caster->Helper.Type <= MODEL_DARK_HORSE_ITEM)
+            {
+                SetAction(casterObject, PLAYER_ATTACK_RIDE_STRIKE);
+            }
+            else
+            {
+                SetAction(casterObject, PLAYER_ATTACK_STRIKE);
+            }
+            PlayBuffer(SOUND_FIRE_SCREAM);
+        }
+        break;
+
+        case AT_SKILL_THUNDER_STRIKE:
+            if (caster->Helper.Type == MODEL_HORN_OF_FENRIR)
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_DARKLORD_FLASH);
+            else
+                SetAction(casterObject, PLAYER_SKILL_FLASH);
+            break;
+        case AT_SKILL_EARTHSHAKE:
+        case AT_SKILL_EARTHSHAKE_STR:
+        case AT_SKILL_EARTHSHAKE_MASTERY:
+            SetAction(casterObject, PLAYER_ATTACK_DARKHORSE);
+            PlayBuffer(SOUND_EARTH_QUAKE);
+            break;
+        case AT_SKILL_RAGEFUL_BLOW:
+        case AT_SKILL_RAGEFUL_BLOW_STR:
+        case AT_SKILL_RAGEFUL_BLOW_MASTERY:
+
+            SetAction(casterObject, PLAYER_ATTACK_SKILL_FURY_STRIKE);
+            break;
+        case AT_SKILL_STRIKE_OF_DESTRUCTION:
+        case AT_SKILL_STRIKE_OF_DESTRUCTION_STR:
+            SetAction(casterObject, PLAYER_SKILL_BLOW_OF_DESTRUCTION);
+            break;
+        case AT_SKILL_IMPALE:
+            if (caster->Helper.Type == MODEL_HORN_OF_FENRIR)
+                SetAction(casterObject, PLAYER_FENRIR_ATTACK_SPEAR);
+            else
+                SetAction(casterObject, PLAYER_ATTACK_SKILL_SPEAR);
+            break;
+    }
+}
+
+void ApplyAreaFireSlashVisuals(const AreaMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_FIRE_SLASH:
+        case AT_SKILL_FIRE_SLASH_STR:
+#ifdef YDG_ADD_SKILL_RIDING_ANIMATIONS
+            switch (caster->Helper.Type)
+            {
+                case MODEL_HORN_OF_UNIRIA:
+                    SetAction(casterObject, PLAYER_ATTACK_SKILL_WHEEL_UNI);
+                    break;
+                case MODEL_HORN_OF_DINORANT:
+                    SetAction(casterObject, PLAYER_ATTACK_SKILL_WHEEL_DINO);
+                    break;
+                case MODEL_HORN_OF_FENRIR:
+                    SetAction(casterObject, PLAYER_ATTACK_SKILL_WHEEL_FENRIR);
+                    break;
+                default:
+                    SetAction(casterObject, PLAYER_ATTACK_SKILL_WHEEL);
+                    break;
+            }
+#else   // YDG_ADD_SKILL_RIDING_ANIMATIONS
+            SetAction(casterObject, PLAYER_ATTACK_SKILL_WHEEL);
+#endif  // YDG_ADD_SKILL_RIDING_ANIMATIONS
+            break;
+        case AT_SKILL_POWER_SLASH:
+        case AT_SKILL_POWER_SLASH_STR:
+            SetAction(casterObject, PLAYER_ATTACK_TWO_HAND_SWORD_TWO);
+            break;
+        case AT_SKILL_DEATHSTAB:
+        case AT_SKILL_DEATHSTAB_STR:
+            SetAction(casterObject, PLAYER_ATTACK_DEATHSTAB);
+            break;
+
+        case AT_SKILL_STUN:
+            SetAction(casterObject, PLAYER_SKILL_VITALITY);
+            break;
+
+        case AT_SKILL_INVISIBLE:
+            SetAction(casterObject, PLAYER_SKILL_VITALITY);
+            break;
+
+        case AT_SKILL_PLASMA_STORM_FENRIR:
+            SetAction_Fenrir_Skill(caster, casterObject);
+            break;
+    }
+}
+
+void ApplyAreaChaoticDiseierVisuals(const AreaMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_CHAOTIC_DISEIER: {
+            if (caster->Helper.Type == MODEL_HORN_OF_FENRIR)
+            {
+                SetAction(&caster->Object, PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE);
+            }
+            else if (caster->Helper.Type >= MODEL_HORN_OF_UNIRIA &&
+                         caster->Helper.Type <= MODEL_DARK_HORSE_ITEM)
+            {
+                SetAction(&caster->Object, PLAYER_ATTACK_RIDE_STRIKE);
+            }
+            else
+            {
+                SetAction(&caster->Object, PLAYER_ATTACK_STRIKE);
+            }
+
+            OBJECT* o = casterObject;
             vec3_t  Light, Position, P, dp;
-            vec3_t  vFirePosition;
+
+            float Matrix[3][4];
+            Vector(0.f, -20.f, 0.f, P);
+            Vector(0.f, 0.f, 0.f, P);
+            AngleMatrix(o->Angle, Matrix);
+            VectorRotate(P, Matrix, dp);
+            VectorAdd(dp, o->Position, Position);
+
+            Vector(0.5f, 0.5f, 0.5f, Light);
+            for (int i = 0; i < 5; ++i)
+            {
+                CreateEffect(BITMAP_SHINY + 6, Position, o->Angle, Light, 3, o, -1, 0, 0, 0, 0.5f);
+            }
+
+            VectorCopy(o->Position, Position);
+
+            for (int i = 0; i < 8; i++)
+            {
+                Position[0] = (o->Position[0] - 119.f) + (float)(rand() % 240);
+                Position[2] = (o->Position[2] + 49.f) + (float)(rand() % 60);
+                CreateJoint(BITMAP_2LINE_GHOST, Position, o->Position, o->Angle, 0, o, 20.f, o->PKKey, 0,
+                            o->m_bySkillSerialNum);
+            }
+            if (caster == Hero && SelectedCharacter >= 0 && SelectedCharacter < MAX_CHARACTERS_CLIENT)
+            {
+                vec3_t     Pos;
+                CHARACTER* st = &CharactersClient[SelectedCharacter];
+                VectorCopy(st->Object.Position, Pos);
+                CreateBomb(Pos, true);
+            }
+            PlayBuffer(SOUND_SKILL_CAOTIC);
+        }
+        break;
+    }
+}
+
+void ApplyAreaMultiShotVisuals(const AreaMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_MULTI_SHOT: {
+            SetPlayerBow(caster);
+            OBJECT* o = casterObject;
+            vec3_t  Light, Position, P, dp;
+
+            float Matrix[3][4];
+            Vector(0.f, 20.f, 0.f, P);
+            AngleMatrix(o->Angle, Matrix);
+            VectorRotate(P, Matrix, dp);
+            VectorAdd(dp, o->Position, Position);
+            Vector(0.8f, 0.9f, 1.6f, Light);
+            CreateEffect(MODEL_MULTI_SHOT3, Position, o->Angle, Light, 0);
+            CreateEffect(MODEL_MULTI_SHOT3, Position, o->Angle, Light, 0);
+
+            Vector(0.f, -20.f, 0.f, P);
+            Vector(0.f, 0.f, 0.f, P);
+            AngleMatrix(o->Angle, Matrix);
+            VectorRotate(P, Matrix, dp);
+            VectorAdd(dp, o->Position, Position);
+
+            CreateEffect(MODEL_MULTI_SHOT1, Position, o->Angle, Light, 0);
+            CreateEffect(MODEL_MULTI_SHOT1, Position, o->Angle, Light, 0);
+            CreateEffect(MODEL_MULTI_SHOT1, Position, o->Angle, Light, 0);
+
+            Vector(0.f, 20.f, 0.f, P);
+            AngleMatrix(o->Angle, Matrix);
+            VectorRotate(P, Matrix, dp);
+            VectorAdd(dp, o->Position, Position);
+            CreateEffect(MODEL_MULTI_SHOT2, Position, o->Angle, Light, 0);
+            CreateEffect(MODEL_MULTI_SHOT2, Position, o->Angle, Light, 0);
+
+            Vector(0.f, -120.f, 145.f, P);
+            AngleMatrix(o->Angle, Matrix);
+            VectorRotate(P, Matrix, dp);
+            VectorAdd(dp, o->Position, Position);
+
+            short Key = -1;
+            for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
+            {
+                CHARACTER* target = &CharactersClient[i];
+                if (target == caster)
+                {
+                    Key = i;
+                    break;
+                }
+            }
+
+            CreateEffect(MODEL_BLADE_SKILL, Position, o->Angle, Light, 1, o, Key);
+        }
+        break;
+    }
+}
+
+void ApplyAreaRecoverVisuals(const AreaMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    switch (visual.skill)
+    {
+        case AT_SKILL_RECOVER: {
+            //			OBJECT* o = casterObject;
+            vec3_t Light, Position, P, dp;
+            vec3_t vFirePosition;
 
             float Matrix[3][4];
 
-            if (sc != Hero)
-            {
-                Vector(0.f, -220.f, 130.f, P);
-                AngleMatrix(o->Angle, Matrix);
-                VectorRotate(P, Matrix, dp);
-                VectorAdd(dp, o->Position, Position);
-                Vector(0.7f, 0.6f, 0.f, Light);
-                CreateEffect(BITMAP_IMPACT, Position, o->Angle, Light, 0, o);
-                SetAction(o, PLAYER_RECOVER_SKILL);
-                sc->AttackTime = 1;
-            }
-
-            o = to;
+            OBJECT* o = casterObject;
 
             Vector(0.4f, 0.6f, 1.f, Light);
             Vector(0.f, 0.f, 0.f, P);
@@ -4680,925 +6278,163 @@ BOOL ReceiveMagic(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
                     CreateEffect(BITMAP_FLARE, vFirePosition, o->Angle, Light, 3);
                 }
             }
-        }
-
-        break;
-        case AT_SKILL_MONSTER_MAGIC_DEF:
-            sc->AttackTime = 1;
-            g_CharacterRegisterBuff(so, eBuff_WizDefense);
-            SetPlayerAttack(sc);
-            break;
-
-        case AT_SKILL_MONSTER_PHY_DEF:
-            sc->AttackTime = 1;
-            g_CharacterRegisterBuff(so, eBuff_Defense);
-            SetPlayerAttack(sc);
-            break;
-        case AT_SKILL_HEALING:
-        case AT_SKILL_HEALING_STR:
-        case AT_SKILL_ATTACK:
-        case AT_SKILL_ATTACK_STR:
-        case AT_SKILL_ATTACK_MASTERY:
-        case AT_SKILL_DEFENSE:
-        case AT_SKILL_DEFENSE_STR:
-        case AT_SKILL_DEFENSE_MASTERY:
-        case AT_SKILL_SUMMON:
-        case AT_SKILL_SUMMON + 1:
-        case AT_SKILL_SUMMON + 2:
-        case AT_SKILL_SUMMON + 3:
-        case AT_SKILL_SUMMON + 4:
-        case AT_SKILL_SUMMON + 5:
-        case AT_SKILL_SUMMON + 6:
-#ifdef ADD_ELF_SUMMON
-        case AT_SKILL_SUMMON + 7:
-#endif  // ADD_ELF_SUMMON
-            if (sc->MonsterIndex != MONSTER_DARK_PHOENIX)
-            {
-                PlayBuffer(SOUND_SKILL_DEFENSE);
-            }
-        case AT_SKILL_SOUL_BARRIER:
-        case AT_SKILL_SOUL_BARRIER_STR:
-        case AT_SKILL_SOUL_BARRIER_PROFICIENCY:
-            if (sc != Hero)
-            {
-                SetPlayerMagic(sc);
-                so->AnimationFrame = 0;
-            }
-            sc->AttackTime = 1;
-            break;
-        case AT_SKILL_LIGHTNING:
-        case AT_SKILL_LIGHTNING_STR:
-        case AT_SKILL_LIGHTNING_STR_MG:
-            if (so->Type != MODEL_QUEEN_BEE)
-                PlayBuffer(SOUND_THUNDER01);
-            if (to->CurrentAction == PLAYER_POSE1 || to->CurrentAction == PLAYER_POSE_FEMALE1 ||
-                to->CurrentAction == PLAYER_SIT1 || to->CurrentAction == PLAYER_SIT_FEMALE1)
-                SetPlayerStop(tc);
-        case AT_SKILL_FIREBALL:
-        case AT_SKILL_METEO:
-        case AT_SKILL_ICE:
-        case AT_SKILL_ICE_STR:
-        case AT_SKILL_ICE_STR_MG:
-        case AT_SKILL_ENERGYBALL:
-        case AT_SKILL_POWERWAVE:
-        case AT_SKILL_POISON:
-        case AT_SKILL_POISON_STR:
-        case AT_SKILL_FLAME:
-        case AT_SKILL_FLAME_STR:
-        case AT_SKILL_FLAME_STR_MG:
-            if (sc != Hero)
-            {
-                if (so->Type == MODEL_PLAYER)
-                {
-                    SetPlayerMagic(sc);
-                    so->AnimationFrame = 0;
-                }
-                else
-                {
-                    SetPlayerAttack(sc);
-                    so->AnimationFrame = 0;
-                }
-            }
-            sc->AttackTime = 1;
-            break;
-
-        case AT_SKILL_TELEPORT_ALLY:
-            CreateTeleportBegin(to);
-            CreateTeleportEnd(so);
-
-            PlayBuffer(SOUND_TELEKINESIS, so);
-            break;
-
-        case AT_SKILL_TELEPORT:
-            if (gMapManager.WorldActive == WD_39KANTURU_3RD && so->Type == MODEL_DARK_SKULL_SOLDIER_5)
-            {
-                vec3_t Light;
-                Vector(1.0f, 1.0f, 1.0f, Light);
-                so->AlphaTarget = 0.f;
-                CreateEffect(BITMAP_SPARK + 1, so->Position, so->Angle, Light);
-                CreateEffect(BITMAP_SPARK + 1, so->Position, so->Angle, Light);
-                PlayBuffer(SOUND_KANTURU_3RD_NIGHTMARE_TELE);
-            }
-            else
-                CreateTeleportBegin(so);
-            break;
-
-        case AT_SKILL_FORCE:
-        case AT_SKILL_FORCE_WAVE:
-        case AT_SKILL_FORCE_WAVE_STR:
-            if ((sc->Helper.Type >= MODEL_HORN_OF_UNIRIA && sc->Helper.Type <= MODEL_DARK_HORSE_ITEM) && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_ATTACK_RIDE_STRIKE);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_FENRIR && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE);
-            }
-            else
-            {
-                SetAction(so, PLAYER_ATTACK_STRIKE);
-            }
-            sc->AttackTime = 1;
-            PlayBuffer(SOUND_SKILL_SWORD1);
-            break;
-        case AT_SKILL_FIREBURST:
-        case AT_SKILL_FIREBURST_STR:
-        case AT_SKILL_FIREBURST_MASTERY:
-            if ((sc->Helper.Type >= MODEL_HORN_OF_UNIRIA && sc->Helper.Type <= MODEL_DARK_HORSE_ITEM) && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_ATTACK_RIDE_STRIKE);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_FENRIR && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE);
-            }
-            else
-            {
-                SetAction(so, PLAYER_ATTACK_STRIKE);
-            }
-            sc->AttackTime = 1;
-            PlayBuffer(SOUND_ATTACK_FIRE_BUST);
-            break;
-
-        case AT_SKILL_FALLING_SLASH:
-        case AT_SKILL_FALLING_SLASH_STR:
-            SetAction(so,
-                      static_cast<int>(PLAYER_ATTACK_SKILL_SWORD1) + AT_SKILL_FALLING_SLASH - AT_SKILL_FALLING_SLASH);
-            sc->AttackTime = 1;
-            PlayBuffer(SOUND_SKILL_SWORD1);
-            break;
-
-        case AT_SKILL_LUNGE:
-        case AT_SKILL_LUNGE_STR:
-            SetAction(so, static_cast<int>(PLAYER_ATTACK_SKILL_SWORD1) + AT_SKILL_LUNGE - AT_SKILL_FALLING_SLASH);
-            sc->AttackTime = 1;
-            PlayBuffer(SOUND_SKILL_SWORD2);
-            break;
-
-        case AT_SKILL_UPPERCUT:
-            SetAction(so, static_cast<int>(PLAYER_ATTACK_SKILL_SWORD1) + AT_SKILL_UPPERCUT - AT_SKILL_FALLING_SLASH);
-            sc->AttackTime = 1;
-            PlayBuffer(SOUND_SKILL_SWORD3);
-            break;
-
-        case AT_SKILL_CYCLONE:
-        case AT_SKILL_CYCLONE_STR:
-        case AT_SKILL_CYCLONE_STR_MG:
-            SetAction(so, static_cast<int>(PLAYER_ATTACK_SKILL_SWORD1) + AT_SKILL_CYCLONE - AT_SKILL_FALLING_SLASH);
-            sc->AttackTime = 1;
-            PlayBuffer(SOUND_SKILL_SWORD4);
-            break;
-
-        case AT_SKILL_SLASH:  //베기
-        case AT_SKILL_SLASH_STR:
-            if (sc->SwordCount % 2 == 0)
-            {
-                SetAction(so, static_cast<int>(PLAYER_ATTACK_SKILL_SWORD1) + AT_SKILL_SLASH - AT_SKILL_FALLING_SLASH);
-            }
-            else
-            {
-                SetAction(so, PLAYER_ATTACK_TWO_HAND_SWORD1 + 2);
-                //SetAction(so,PLAYER_ATTACK_TWO_HAND_SWORD1+sc->SwordCount%3);
-            }
-            sc->SwordCount++;
-            sc->AttackTime = 1;
-            PlayBuffer(SOUND_SKILL_SWORD4);
-            break;
-        case AT_SKILL_POWER_SLASH:
-        case AT_SKILL_POWER_SLASH_STR:
-            SetAction(so, PLAYER_ATTACK_TWO_HAND_SWORD_TWO);
-            sc->AttackTime = 1;
-            PlayBuffer(SOUND_SKILL_SWORD4);
-            break;
-
-        case AT_SKILL_IMPALE:  // 창찌르기
-            if (sc->Helper.Type == MODEL_HORN_OF_FENRIR)
-                SetAction(so, PLAYER_FENRIR_ATTACK_SPEAR);
-            else
-                SetAction(so, PLAYER_ATTACK_SKILL_SPEAR);
-            sc->AttackTime = 1;
-            break;
-        case AT_SKILL_DEATHSTAB:
-        case AT_SKILL_DEATHSTAB_STR:
-            SetAction(so, PLAYER_ATTACK_DEATHSTAB);
-            if (sc != Hero && so->Type == MODEL_PLAYER)
-            {
-                so->AnimationFrame = 0;
-            }
-            sc->AttackTime = 1;
-            break;
-        case AT_SKILL_TRIPLE_SHOT:
-        case AT_SKILL_TRIPLE_SHOT_STR:
-        case AT_SKILL_TRIPLE_SHOT_MASTERY:
-            SetPlayerBow(sc);
-            sc->AttackTime = 1;
-            break;
-        case AT_SKILL_MULTI_SHOT:
-            SetPlayerBow(sc);
-            if (sc != Hero && so->Type == MODEL_PLAYER)
-            {
-                so->AnimationFrame = 0;
-            }
-            sc->AttackTime = 1;
-            break;
-        case AT_SKILL_BLAST_CROSSBOW4:
-            SetPlayerBow(sc);
-            sc->AttackTime = 1;
-            break;
-        case AT_SKILL_FIRE_SLASH:
-        case AT_SKILL_FIRE_SLASH_STR:
-            if (sc->SkillSuccess)
-            {
-                DeleteEffect(BITMAP_SKULL, to, 0);
-                vec3_t Light = {1.0f, 1.f, 1.f};
-                CreateEffect(BITMAP_SKULL, to->Position, to->Angle, Light, 0, to);
-
-                PlayBuffer(SOUND_BLOODATTACK, to);
-                g_CharacterRegisterBuff(to, eDeBuff_Defense);
-            }
-            if (so->Type != MODEL_PLAYER)
-            {
-                SetPlayerAttack(sc);
-                so->AnimationFrame = 0;
-                sc->AttackTime     = 1;
-            }
-            break;
-
-        case AT_SKILL_PENETRATION:
-        case AT_SKILL_PENETRATION_STR:
-            SetPlayerBow(sc);
-            sc->AttackTime = 1;
-            break;
-
-        case AT_SKILL_ICE_ARROW:
-        case AT_SKILL_ICE_ARROW_STR:
-            SetPlayerBow(sc);
-            if (sc->SkillSuccess)
-            {
-                DeleteEffect(MODEL_ICE, to, 1);
-
-                vec3_t Angle;
-                VectorCopy(to->Angle, Angle);
-
-                CreateEffect(MODEL_ICE, to->Position, Angle, to->Light, 1, to);
-
-                Angle[2] += 180.f;
-                CreateEffect(MODEL_ICE, to->Position, Angle, to->Light, 2, to);
-
-                tc->Movement = false;
-                SetPlayerStop(tc);
-
-                g_CharacterRegisterBuff(to, eDeBuff_Harden);
-            }
-            sc->AttackTime = 1;
-            break;
-
-        case AT_SKILL_RUSH:
-            SetAction(so, PLAYER_ATTACK_RUSH);
-            sc->AttackTime = 1;
-            PlayBuffer(SOUND_SKILL_SWORD2);
-            break;
-
-        case AT_SKILL_JAVELIN:
-            if (sc != Hero)
-            {
-                if (so->Type == MODEL_PLAYER)
-                {
-                    SetPlayerMagic(sc);
-                    so->AnimationFrame = 0;
-                }
-            }
-            so->AnimationFrame = 0;
-            sc->AttackTime     = 1;
-            break;
-
-        case AT_SKILL_DEATH_CANNON:
-            SetAction(so, PLAYER_ATTACK_DEATH_CANNON);
-            so->AnimationFrame = 0;
-            sc->AttackTime     = 1;
-            break;
-
-        case AT_SKILL_DEEPIMPACT:
-            SetPlayerHighBow(sc);
-            sc->AttackTime = 1;
-            break;
-
-        case AT_SKILL_SPACE_SPLIT:
-            if ((sc->Helper.Type >= MODEL_HORN_OF_UNIRIA && sc->Helper.Type <= MODEL_DARK_HORSE_ITEM) && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_ATTACK_RIDE_STRIKE);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_FENRIR && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE);
-            }
-            else
-            {
-                SetAction(so, PLAYER_ATTACK_STRIKE);
-            }
-            sc->AttackTime = 1;
-            PlayBuffer(SOUND_ATTACK_FIRE_BUST);
-            break;
-
-        case AT_SKILL_BRAND_OF_SKILL:
-
-            g_CharacterRegisterBuff(to, eBuff_AddSkill);
-
-            if (sc->Helper.Type == MODEL_DARK_HORSE_ITEM && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_ATTACK_RIDE_ATTACK_MAGIC);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_FENRIR && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_FENRIR_ATTACK_MAGIC);
-            }
-            else
-            {
-                SetAction(so, PLAYER_SKILL_HAND1);
-            }
-            sc->AttackTime = 1;
-            break;
-
-        case AT_SKILL_SPIRAL_SLASH:
-            SetAction(so, PLAYER_ATTACK_ONE_FLASH);
-            sc->AttackTime = 1;
-            PlayBuffer(SOUND_SKILL_SWORD2);
-            break;
-
-        case AT_SKILL_STUN:
-            if (sc->Helper.Type == MODEL_DARK_HORSE_ITEM && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_ATTACK_RIDE_ATTACK_MAGIC);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_UNIRIA && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_SKILL_RIDER);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_DINORANT && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_SKILL_RIDER_FLY);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_FENRIR && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_FENRIR_ATTACK_MAGIC);
-            }
-            else
-            {
-                SetAction(so, PLAYER_SKILL_VITALITY);
-            }
-            sc->AttackTime = 1;
-            break;
-
-        case AT_SKILL_REMOVAL_STUN:
-            if (sc->Helper.Type == MODEL_DARK_HORSE_ITEM && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_ATTACK_RIDE_ATTACK_MAGIC);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_UNIRIA && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_SKILL_RIDER);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_DINORANT && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_SKILL_RIDER_FLY);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_FENRIR && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_FENRIR_ATTACK_MAGIC);
-            }
-            else
-            {
-                SetAction(so, PLAYER_ATTACK_REMOVAL);
-            }
-
-            if (sc->SkillSuccess)
-            {
-                UnRegisterBuff(eDeBuff_Stun, to);
-            }
-            sc->AttackTime = 1;
-            break;
-
-        case AT_SKILL_INVISIBLE:
-            if (sc->Helper.Type == MODEL_DARK_HORSE_ITEM && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_ATTACK_RIDE_ATTACK_MAGIC);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_UNIRIA && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_SKILL_RIDER);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_DINORANT && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_SKILL_RIDER_FLY);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_FENRIR && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_FENRIR_ATTACK_MAGIC);
-            }
-            else
-                SetAction(so, PLAYER_SKILL_VITALITY);
-            if (sc->SkillSuccess)
-            {
-                if (!g_isCharacterBuff(to, eBuff_Cloaking))
-                {
-                    if (so != to)
-                    {
-                        g_CharacterRegisterBuff(to, eBuff_Cloaking);
-                    }
-                }
-            }
-            sc->AttackTime = 1;
-            break;
-
-        case AT_SKILL_REMOVAL_INVISIBLE:
-            if (sc->Helper.Type == MODEL_DARK_HORSE_ITEM && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_ATTACK_RIDE_ATTACK_MAGIC);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_UNIRIA && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_SKILL_RIDER);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_DINORANT && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_SKILL_RIDER_FLY);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_FENRIR && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_FENRIR_ATTACK_MAGIC);
-            }
-            else
-                SetAction(so, PLAYER_ATTACK_REMOVAL);
-            if (sc->SkillSuccess)
-            {
-                UnRegisterBuff(eBuff_Cloaking, to);
-            }
-            sc->AttackTime = 1;
-            break;
-
-        case AT_SKILL_MANA:
-            if (sc->Helper.Type == MODEL_DARK_HORSE_ITEM && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_ATTACK_RIDE_ATTACK_MAGIC);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_UNIRIA && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_SKILL_RIDER);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_DINORANT && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_SKILL_RIDER_FLY);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_FENRIR && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_FENRIR_ATTACK_MAGIC);
-            }
-            else
-                SetAction(so, PLAYER_SKILL_VITALITY);
-            if (sc->SkillSuccess)
-            {
-                g_CharacterRegisterBuff(so, eBuff_AddMana);
-
-                CreateEffect(MODEL_MANA_RUNE, so->Position, so->Angle, so->Light);
-            }
-            sc->AttackTime = 1;
-            break;
-
-        case AT_SKILL_REMOVAL_BUFF:
-            if (sc->SkillSuccess)
-            {
-                UnRegisterBuff(eBuff_Attack, to);
-                UnRegisterBuff(eBuff_Defense, to);
-                UnRegisterBuff(eBuff_Life, to);
-                UnRegisterBuff(eBuff_WizDefense, to);
-                UnRegisterBuff(eBuff_AddCriticalDamage, to);
-                UnRegisterBuff(eBuff_AddMana, to);
-            }
-            if (sc->Helper.Type == MODEL_DARK_HORSE_ITEM && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_ATTACK_RIDE_ATTACK_MAGIC);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_UNIRIA && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_SKILL_RIDER);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_DINORANT && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_SKILL_RIDER_FLY);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_FENRIR && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_FENRIR_ATTACK_MAGIC);
-            }
-            else
-                SetAction(so, PLAYER_SKILL_VITALITY);
-            sc->AttackTime = 1;
-            break;
-        case AT_SKILL_IMPROVE_AG:
-            if (!g_isCharacterBuff(to, eBuff_AddAG))
-            {
-                DeleteEffect(BITMAP_LIGHT, to, 2);
-                DeleteJoint(BITMAP_JOINT_HEALING, to, 9);
-
-                CreateEffect(BITMAP_LIGHT, to->Position, to->Angle, to->Light, 2, to);
-            }
-
-            g_CharacterRegisterBuff(to, eBuff_AddAG);
-
-            if (sc != Hero)
-            {
-                SetPlayerMagic(sc);
-                so->AnimationFrame = 0;
-            }
-            sc->AttackTime = 1;
-            break;
-        case AT_SKILL_ADD_CRITICAL:
-            SetAttackSpeed();
-
-            g_CharacterRegisterBuff(to, eBuff_AddCriticalDamage);
-
-            if (sc->Helper.Type == MODEL_DARK_HORSE_ITEM && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_ATTACK_RIDE_ATTACK_MAGIC);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_FENRIR && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_FENRIR_ATTACK_MAGIC);
-            }
-            else
-            {
-                SetAction(so, PLAYER_SKILL_HAND1);
-            }
-            sc->AttackTime = 1;
-            break;
-        case AT_SKILL_PARTY_TELEPORT:
-            if ((sc->Helper.Type >= MODEL_HORN_OF_UNIRIA && sc->Helper.Type <= MODEL_DARK_HORSE_ITEM) && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_ATTACK_RIDE_TELEPORT);
-            }
-            else if (sc->Helper.Type == MODEL_HORN_OF_FENRIR && !sc->SafeZone)
-            {
-                SetAction(so, PLAYER_FENRIR_ATTACK_DARKLORD_TELEPORT);
-            }
-            else
-            {
-                SetAction(so, PLAYER_ATTACK_TELEPORT);
-            }
-            if (so->Type != MODEL_PLAYER)
-            {
-                SetPlayerAttack(sc);
-                so->AnimationFrame = 0;
-            }
-            sc->AttackTime = 1;
-            break;
-        case AT_SKILL_SWELL_LIFE:
-        case AT_SKILL_SWELL_LIFE_STR:
-        case AT_SKILL_SWELL_LIFE_PROFICIENCY:
-            if (!g_isCharacterBuff(to, eBuff_Life))
-            {
-                DeleteEffect(BITMAP_LIGHT, to, 1);
-
-                CreateEffect(BITMAP_LIGHT, to->Position, to->Angle, to->Light, 1, to);
-            }
-
-            g_CharacterRegisterBuff(to, eBuff_Life);
-
-            SetAction(so, PLAYER_SKILL_VITALITY);
-            sc->AttackTime = 1;
-            break;
-
-        case AT_SKILL_RIDER:
-            if (gMapManager.WorldActive == WD_8TARKAN || gMapManager.WorldActive == WD_10HEAVEN ||
-                g_Direction.m_CKanturu.IsMayaScene())
-                SetAction(so, PLAYER_SKILL_RIDER_FLY);
-            else
-                SetAction(so, PLAYER_SKILL_RIDER);
-            sc->AttackTime = 1;
-            break;
-
-        case AT_SKILL_BOSS:
-            sc->AttackTime = 1;
-            break;
-
-        case AT_SKILL_COMBO:
-            CreateEffect(MODEL_COMBO, so->Position, so->Angle, so->Light);
-            PlayBuffer(SOUND_COMBO);
-            break;
-        case AT_SKILL_NOVA_BEGIN:
-            SetAction(so, PLAYER_SKILL_HELL_BEGIN);
-            PlayBuffer(SOUND_NUKE1);
-            so->m_bySkillCount = 0;
-            break;
-        case AT_SKILL_NOVA:
-            SetAction(so, PLAYER_SKILL_HELL_START);
-            if (sc == Hero)
-            {
-                MouseRButtonPop  = false;
-                MouseRButtonPush = false;
-                MouseRButton     = false;
-
-                MouseRButtonPress = 0;
-            }
-            sc->AttackTime = 1;
-            break;
-        case AT_SKILL_FIRE_SCREAM:
-        case AT_SKILL_FIRE_SCREAM_STR: {
-            if (sc->Helper.Type == MODEL_HORN_OF_FENRIR)
-            {
-                SetAction(so, PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE);
-            }
-            else if ((sc->Helper.Type >= MODEL_HORN_OF_UNIRIA) && (sc->Helper.Type <= MODEL_DARK_HORSE_ITEM))
-            {
-                SetAction(so, PLAYER_ATTACK_RIDE_STRIKE);
-            }
-            else
-            {
-                SetAction(so, PLAYER_ATTACK_STRIKE);
-            }
-            PlayBuffer(SOUND_FIRE_SCREAM);
+            PlayBuffer(SOUND_SKILL_RECOVER);
         }
         break;
-        case AT_SKILL_EXPLODE: {
-            vec3_t Pos;
-            float  addx, addz;
-            for (int iaa = 0; iaa < 3; iaa++)
-            {
-                addx = rand() % 160;
-                addz = rand() % 160;
-                Vector(to->Position[0] + addx, to->Position[1] + addz, to->Position[2], Pos);
-
-                CreateBomb(Pos, true);
-            }
-        }
-        break;
-        case AT_SKILL_INFINITY_ARROW:
-        case AT_SKILL_INFINITY_ARROW_STR: {
-            CharacterMachine->InfinityArrowAdditionalMana = 10;
-            CreateEffect(MODEL_INFINITY_ARROW, so->Position, so->Angle, so->Light, 0, so);
-            PlayBuffer(SOUND_INFINITYARROW);
-        }
-        break;
-        case AT_SKILL_ALICE_CHAINLIGHTNING:
-        case AT_SKILL_ALICE_CHAINLIGHTNING_STR: {
-            sc->AttackTime = 1;
-            PlayBuffer(SOUND_SKILL_CHAIN_LIGHTNING);
-        }
-        break;
-        case AT_SKILL_ALICE_SLEEP:
-        case AT_SKILL_ALICE_SLEEP_STR: {
-            sc->AttackTime = 1;
-
-            switch (sc->Helper.Type)
+        case AT_SKILL_ALICE_LIGHTNINGORB: {
+            switch (caster->Helper.Type)
             {
                 case MODEL_HORN_OF_UNIRIA:
-                    SetAction(so, PLAYER_SKILL_SLEEP_UNI);
+                    SetAction(casterObject, PLAYER_SKILL_LIGHTNING_ORB_UNI);
                     break;
                 case MODEL_HORN_OF_DINORANT:
-                    SetAction(so, PLAYER_SKILL_SLEEP_DINO);
+                    SetAction(casterObject, PLAYER_SKILL_LIGHTNING_ORB_DINO);
                     break;
                 case MODEL_HORN_OF_FENRIR:
-                    SetAction(so, PLAYER_SKILL_SLEEP_FENRIR);
+                    SetAction(casterObject, PLAYER_SKILL_LIGHTNING_ORB_FENRIR);
                     break;
                 default:
-                    SetAction(so, PLAYER_SKILL_SLEEP);
+                    SetAction(casterObject, PLAYER_SKILL_LIGHTNING_ORB);
                     break;
             }
-
-            PlayBuffer(SOUND_SUMMON_SKILL_SLEEP);
-        }
-        break;
-        case AT_SKILL_ALICE_BLIND:
-            sc->AttackTime = 1;  // todo: what is this?
-
-            SetAttackSpeed();
-            SetAction(so, PLAYER_SKILL_SLEEP);  // todo: check if same action for this skill
-
-            PlayBuffer(SOUND_SUMMON_SKILL_BLIND);
-            break;
-        case AT_SKILL_ALICE_THORNS:
-            sc->AttackTime = 1;  // todo: what is this?
-
-            SetAttackSpeed();
-            SetAction(so, PLAYER_SKILL_SLEEP);  // todo: check if same action for this skill
-
-            g_CharacterRegisterBuff(to, eBuff_Thorns);
-
-            PlayBuffer(SOUND_SUMMON_SKILL_THORNS);
-            break;
-        case AT_SKILL_ALICE_BERSERKER:
-        case AT_SKILL_ALICE_BERSERKER_STR:
-            sc->AttackTime = 1;  // todo: what is this?
-
-            SetAttackSpeed();
-            SetAction(so, PLAYER_SKILL_SLEEP);  // todo: check if same action for this skill
-
-            g_CharacterRegisterBuff(to, eBuff_Berserker);
-
-            PlayBuffer(SOUND_SKILL_BERSERKER);
-            break;
-        case AT_SKILL_EXPANSION_OF_WIZARDRY:
-        case AT_SKILL_EXPANSION_OF_WIZARDRY_STR:
-        case AT_SKILL_EXPANSION_OF_WIZARDRY_MASTERY: {
-            SetAttackSpeed();
-            SetAction(so, PLAYER_SKILL_SWELL_OF_MP);
-
-            g_CharacterRegisterBuff(to, eBuff_SwellOfMagicPower);
-
-            vec3_t vLight;
-            Vector(0.3f, 0.2f, 0.9f, vLight);
-            CreateEffect(MODEL_SWELL_OF_MAGICPOWER, so->Position, so->Angle, vLight, 0, so);
-            PlayBuffer(SOUND_SKILL_SWELL_OF_MAGICPOWER);
-        }
-        break;
-        case AT_SKILL_DOPPELGANGER_SELFDESTRUCTION: {
-            SetAction(so, MONSTER01_APEAR);
-            so->m_bActionStart = FALSE;
-        }
-        break;
-        case AT_SKILL_CHAOTIC_DISEIER: {
-            if (so->Type == MODEL_PLAYER)
-            {
-                if (sc->Helper.Type == MODEL_HORN_OF_FENRIR)
-                {
-                    SetAction(&sc->Object, PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE);
-                }
-                else if ((sc->Helper.Type >= MODEL_HORN_OF_UNIRIA) && (sc->Helper.Type <= MODEL_DARK_HORSE_ITEM))
-                {
-                    SetAction(&sc->Object, PLAYER_ATTACK_RIDE_STRIKE);
-                }
-                else
-                {
-                    SetAction(&sc->Object, PLAYER_ATTACK_STRIKE);
-                }
-            }
-            else
-            {
-                SetPlayerAttack(sc);
-            }
-
-            OBJECT* o = so;
-            vec3_t  Light, Position, P, dp;
-
-            float Matrix[3][4];
-            Vector(0.f, -20.f, 0.f, P);
-            Vector(0.f, 0.f, 0.f, P);
-            AngleMatrix(o->Angle, Matrix);
-            VectorRotate(P, Matrix, dp);
-            VectorAdd(dp, o->Position, Position);
-
-            Vector(0.5f, 0.5f, 0.5f, Light);
-            for (int i = 0; i < 5; ++i)
-            {
-                CreateEffect(BITMAP_SHINY + 6, Position, o->Angle, Light, 3, o, -1, 0, 0, 0, 0.5f);
-            }
-
-            VectorCopy(o->Position, Position);
-
-            for (int i = 0; i < 8; i++)
-            {
-                Position[0] = (o->Position[0] - 119.f) + (float)(rand() % 240);
-                Position[2] = (o->Position[2] + 49.f) + (float)(rand() % 60);
-                CreateJoint(BITMAP_2LINE_GHOST, Position, o->Position, o->Angle, 0, o, 20.f, o->PKKey, 0,
-                            o->m_bySkillSerialNum);
-            }
-            if (sc == Hero && SelectedCharacter >= 0 && SelectedCharacter < MAX_CHARACTERS_CLIENT)
-            {
-                vec3_t     Pos;
-                CHARACTER* st = &CharactersClient[SelectedCharacter];
-                VectorCopy(st->Object.Position, Pos);
-                CreateBomb(Pos, true);
-            }
-            PlayBuffer(SOUND_SKILL_CAOTIC);
-        }
-        break;
-        case AT_SKILL_KILLING_BLOW:
-        case AT_SKILL_KILLING_BLOW_STR:
-        case AT_SKILL_KILLING_BLOW_MASTERY: {
-            g_CMonkSystem.SetRageSkillAni(MagicNumber, so);
-            so->m_sTargetIndex = TargetIndex;
-            sc->AttackTime     = 1;
-
-            if (sc != Hero)
-            {
-                g_CMonkSystem.RageCreateEffect(so, MagicNumber);
-            }
-        }
-        break;
-        case AT_SKILL_ATT_UP_OURFORCES:
-        case AT_SKILL_HP_UP_OURFORCES:
-        case AT_SKILL_HP_UP_OURFORCES_STR:
-        case AT_SKILL_DEF_UP_OURFORCES:
-        case AT_SKILL_DEF_UP_OURFORCES_STR:
-        case AT_SKILL_DEF_UP_OURFORCES_MASTERY: {
-            if (sc == Hero)
-            {
-                if (so->CurrentAction == PLAYER_SKILL_ATT_UP_OURFORCES)
-                {
-                    SendRequestAction(sc->Object, AT_RAGEBUFF_1);
-                }
-                else
-                {
-                    SendRequestAction(sc->Object, AT_RAGEBUFF_2);
-                }
-            }
-            OBJECT* _pObj = to;
-            if (sc != Hero)
-            {
-                _pObj = so;
-                g_CMonkSystem.RageCreateEffect(_pObj, MagicNumber);
-            }
-
-            if (MagicNumber == AT_SKILL_HP_UP_OURFORCES || MagicNumber == AT_SKILL_HP_UP_OURFORCES_STR)
-            {
-                DeleteEffect(BITMAP_LIGHT_RED, _pObj, 0);
-                CreateEffect(BITMAP_LIGHT_RED, _pObj->Position, _pObj->Angle, _pObj->Light, 0, _pObj, -1, 0, 0, 0,
-                             1.5f);
-            }
-            else if (MagicNumber == AT_SKILL_DEF_UP_OURFORCES || MagicNumber == AT_SKILL_DEF_UP_OURFORCES_STR ||
-                     MagicNumber == AT_SKILL_DEF_UP_OURFORCES_MASTERY)
-            {
-                DeleteEffect(BITMAP_LIGHT_RED, _pObj, 2);
-                CreateEffect(BITMAP_LIGHT_RED, _pObj->Position, _pObj->Angle, _pObj->Light, 2, _pObj, -1, 0, 0, 0,
-                             1.5f);
-
-                vec3_t vLight;
-                Vector(0.7f, 0.7f, 1.0f, vLight);
-                DeleteEffect(MODEL_WINDFOCE, _pObj, 1);
-                CreateEffect(MODEL_WINDFOCE, _pObj->Position, _pObj->Angle, vLight, 1, _pObj, -1, 0, 0, 0, 1.0f);
-            }
-            else if (MagicNumber == AT_SKILL_ATT_UP_OURFORCES)
-            {
-                DeleteEffect(BITMAP_LIGHT_RED, _pObj, 1);
-                CreateEffect(BITMAP_LIGHT_RED, _pObj->Position, _pObj->Angle, _pObj->Light, 1, _pObj, -1, 0, 0, 0,
-                             1.5f);
-            }
-
-            switch (MagicNumber)
-            {
-                case AT_SKILL_ATT_UP_OURFORCES:
-                    g_CharacterRegisterBuff(_pObj, eBuff_Att_up_Ourforces);
-                    break;
-                case AT_SKILL_HP_UP_OURFORCES:
-                case AT_SKILL_HP_UP_OURFORCES_STR:
-                    g_CharacterRegisterBuff(_pObj, eBuff_Hp_up_Ourforces);
-                    break;
-                case AT_SKILL_DEF_UP_OURFORCES:
-                case AT_SKILL_DEF_UP_OURFORCES_STR:
-                case AT_SKILL_DEF_UP_OURFORCES_MASTERY:
-                    g_CharacterRegisterBuff(_pObj, eBuff_Def_up_Ourforces);
-                    break;
-            }
-            sc->AttackTime = 1;
-        }
-        break;
-        case AT_SKILL_BEAST_UPPERCUT:
-        case AT_SKILL_BEAST_UPPERCUT_STR:
-        case AT_SKILL_BEAST_UPPERCUT_MASTERY: {
-            sc->AttackTime = 1;
-        }
-        break;
-        case AT_SKILL_CHAIN_DRIVE:
-        case AT_SKILL_CHAIN_DRIVE_STR:
-        case AT_SKILL_DRAGON_KICK: {
-            sc->AttackTime = 1;
-            if (sc != Hero)
-                g_CMonkSystem.RageCreateEffect(so, MagicNumber);
-        }
-        break;
-        case AT_SKILL_OCCUPY: {
-            SetAction(so, PLAYER_ATTACK_RUSH);
-            sc->AttackTime = 1;
-            PlayBuffer(SOUND_SKILL_SWORD2);
-        }
-        break;
-        case AT_SKILL_DRAGON_ROAR:
-        case AT_SKILL_DRAGON_ROAR_STR: {
-            vec3_t vLight;
-            Vector(1.0f, 1.0f, 1.0f, vLight);
-            if (g_CMonkSystem.SetLowerEffEct())
-            {
-                CreateEffect(MODEL_VOLCANO_OF_MONK, to->Position, to->Angle, vLight, g_CMonkSystem.GetLowerEffCnt(), to,
-                             -1, 0, 0, 0, 0.8f);
-            }
-
-            CreateEffect(MODEL_TARGETMON_EFFECT, to->Position, to->Angle, vLight, 0, to, -1, 0, 0, 0, 1.0f);
-            StopBuffer(SOUND_RAGESKILL_DRAGONLOWER_ATTACK, true);
-            PlayBuffer(SOUND_RAGESKILL_DRAGONLOWER_ATTACK);
-        }
-        break;
-        case AT_SKILL_DARKSIDE:
-        case AT_SKILL_DARKSIDE_STR: {
-            if (sc != Hero)
-                g_CMonkSystem.SetDarksideCnt();
         }
         break;
     }
+}
 
-#ifdef CONSOLE_DEBUG
-    g_ConsoleDebug->Write(MCD_RECEIVE, L"0x19 [ReceiveMagic(%d)]", MagicNumber);
-#endif  // CONSOLE_DEBUG
+void ApplyAreaAliceDrainlifeVisuals(const AreaMagicVisual& visual)
+{
+    const auto caster = visual.caster;
+    const auto casterObject = &visual.caster->Object;
+    const auto payload = visual.payload;
+    const auto skill = visual.skill;
+    switch (visual.skill)
+    {
+        case AT_SKILL_ALICE_DRAINLIFE:
+        case AT_SKILL_ALICE_DRAINLIFE_STR: {
+            switch (caster->Helper.Type)
+            {
+                case MODEL_HORN_OF_UNIRIA:
+                    SetAction(casterObject, PLAYER_SKILL_DRAIN_LIFE_UNI);
+                    break;
+                case MODEL_HORN_OF_DINORANT:
+                    SetAction(casterObject, PLAYER_SKILL_DRAIN_LIFE_DINO);
+                    break;
+                case MODEL_HORN_OF_FENRIR:
+                    SetAction(casterObject, PLAYER_SKILL_DRAIN_LIFE_FENRIR);
+                    break;
+                default:
+                    SetAction(casterObject, PLAYER_SKILL_DRAIN_LIFE);
+                    break;
+            }
+        }
+        break;
+        case AT_SKILL_ALICE_WEAKNESS:
+        case AT_SKILL_ALICE_ENERVATION:
+            switch (caster->Helper.Type)
+            {
+                case MODEL_HORN_OF_UNIRIA:
+                    SetAction(casterObject, PLAYER_SKILL_SLEEP_UNI);
+                    break;
+                case MODEL_HORN_OF_DINORANT:
+                    SetAction(casterObject, PLAYER_SKILL_SLEEP_DINO);
+                    break;
+                case MODEL_HORN_OF_FENRIR:
+                    SetAction(casterObject, PLAYER_SKILL_SLEEP_FENRIR);
+                    break;
+                default:
+                    SetAction(casterObject, PLAYER_SKILL_SLEEP);
+                    break;
+            }
+            break;
 
-    return (TRUE);
+        case AT_SKILL_SUMMON_EXPLOSION:
+        case AT_SKILL_SUMMON_REQUIEM:
+        case AT_SKILL_SUMMON_POLLUTION: {
+            g_SummonSystem.CastSummonSkill(skill, caster, casterObject, payload->PositionX, payload->PositionY);
+        }
+        break;
+        case AT_SKILL_FLAME_STRIKE:
+            SetAction(casterObject, PLAYER_SKILL_FLAMESTRIKE);
+            break;
+        case AT_SKILL_GIGANTIC_STORM:
+            SetAction(casterObject, PLAYER_SKILL_GIGANTICSTORM);
+            break;
+
+        case AT_SKILL_LIGHTNING_SHOCK:
+        case AT_SKILL_LIGHTNING_SHOCK_STR:
+            SetAction(casterObject, PLAYER_SKILL_LIGHTNING_SHOCK);
+            break;
+        case AT_SKILL_DRAGON_ROAR:
+        case AT_SKILL_DRAGON_ROAR_STR: {
+            if (caster != Hero)
+                g_CMonkSystem.RageCreateEffect(casterObject, skill);
+
+            g_CMonkSystem.SetRageSkillAni(skill, casterObject);
+        }
+        break;
+    }
+}
+constexpr SkillVisualRoute<AreaMagicVisual> kAreaMagicRoutes[] = {
+    {AT_SKILL_TRIPLE_SHOT, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_TRIPLE_SHOT_STR, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_TRIPLE_SHOT_MASTERY, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_BLAST_CROSSBOW4, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_DECAY, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_DECAY_STR, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_ICE_STORM, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_PENETRATION, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_PENETRATION_STR, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_FLASH, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_HELL_FIRE, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_HELL_FIRE_STR, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_INFERNO, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_INFERNO_STR, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_INFERNO_STR_MG, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_TWISTING_SLASH, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_TWISTING_SLASH_STR, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_TWISTING_SLASH_MASTERY, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_TWISTING_SLASH_STR_MG, ApplyAreaTripleShotVisuals},
+    {AT_SKILL_FIRE_SCREAM, ApplyAreaFireScreamVisuals},
+    {AT_SKILL_FIRE_SCREAM_STR, ApplyAreaFireScreamVisuals},
+    {AT_SKILL_THUNDER_STRIKE, ApplyAreaFireScreamVisuals},
+    {AT_SKILL_EARTHSHAKE, ApplyAreaFireScreamVisuals},
+    {AT_SKILL_EARTHSHAKE_STR, ApplyAreaFireScreamVisuals},
+    {AT_SKILL_EARTHSHAKE_MASTERY, ApplyAreaFireScreamVisuals},
+    {AT_SKILL_RAGEFUL_BLOW, ApplyAreaFireScreamVisuals},
+    {AT_SKILL_RAGEFUL_BLOW_STR, ApplyAreaFireScreamVisuals},
+    {AT_SKILL_RAGEFUL_BLOW_MASTERY, ApplyAreaFireScreamVisuals},
+    {AT_SKILL_STRIKE_OF_DESTRUCTION, ApplyAreaFireScreamVisuals},
+    {AT_SKILL_STRIKE_OF_DESTRUCTION_STR, ApplyAreaFireScreamVisuals},
+    {AT_SKILL_IMPALE, ApplyAreaFireScreamVisuals},
+    {AT_SKILL_FIRE_SLASH, ApplyAreaFireSlashVisuals},
+    {AT_SKILL_FIRE_SLASH_STR, ApplyAreaFireSlashVisuals},
+    {AT_SKILL_POWER_SLASH, ApplyAreaFireSlashVisuals},
+    {AT_SKILL_POWER_SLASH_STR, ApplyAreaFireSlashVisuals},
+    {AT_SKILL_DEATHSTAB, ApplyAreaFireSlashVisuals},
+    {AT_SKILL_DEATHSTAB_STR, ApplyAreaFireSlashVisuals},
+    {AT_SKILL_STUN, ApplyAreaFireSlashVisuals},
+    {AT_SKILL_INVISIBLE, ApplyAreaFireSlashVisuals},
+    {AT_SKILL_PLASMA_STORM_FENRIR, ApplyAreaFireSlashVisuals},
+    {AT_SKILL_CHAOTIC_DISEIER, ApplyAreaChaoticDiseierVisuals},
+    {AT_SKILL_MULTI_SHOT, ApplyAreaMultiShotVisuals},
+    {AT_SKILL_RECOVER, ApplyAreaRecoverVisuals},
+    {AT_SKILL_ALICE_LIGHTNINGORB, ApplyAreaRecoverVisuals},
+    {AT_SKILL_ALICE_DRAINLIFE, ApplyAreaAliceDrainlifeVisuals},
+    {AT_SKILL_ALICE_DRAINLIFE_STR, ApplyAreaAliceDrainlifeVisuals},
+    {AT_SKILL_ALICE_WEAKNESS, ApplyAreaAliceDrainlifeVisuals},
+    {AT_SKILL_ALICE_ENERVATION, ApplyAreaAliceDrainlifeVisuals},
+    {AT_SKILL_SUMMON_EXPLOSION, ApplyAreaAliceDrainlifeVisuals},
+    {AT_SKILL_SUMMON_REQUIEM, ApplyAreaAliceDrainlifeVisuals},
+    {AT_SKILL_SUMMON_POLLUTION, ApplyAreaAliceDrainlifeVisuals},
+    {AT_SKILL_FLAME_STRIKE, ApplyAreaAliceDrainlifeVisuals},
+    {AT_SKILL_GIGANTIC_STORM, ApplyAreaAliceDrainlifeVisuals},
+    {AT_SKILL_LIGHTNING_SHOCK, ApplyAreaAliceDrainlifeVisuals},
+    {AT_SKILL_LIGHTNING_SHOCK_STR, ApplyAreaAliceDrainlifeVisuals},
+    {AT_SKILL_DRAGON_ROAR, ApplyAreaAliceDrainlifeVisuals},
+    {AT_SKILL_DRAGON_ROAR_STR, ApplyAreaAliceDrainlifeVisuals},
+};
+constexpr auto kAreaMagicHandlers = BuildSkillVisualRoutes(kAreaMagicRoutes);
 }
 
 BOOL ReceiveMagicContinue(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
@@ -5629,376 +6465,11 @@ BOOL ReceiveMagicContinue(const BYTE* ReceiveBuffer, int Size, BOOL bEncrypted)
     {
         if (sc != Hero)
         {
-            switch (MagicNumber)
-            {
-                case AT_SKILL_TRIPLE_SHOT:
-                case AT_SKILL_TRIPLE_SHOT_STR:
-                case AT_SKILL_TRIPLE_SHOT_MASTERY:
-                    SetPlayerAttack(sc);
-                    break;
-                case AT_SKILL_BLAST_CROSSBOW4:
-                    SetPlayerAttack(sc);
-                    break;
-                case AT_SKILL_DECAY:
-                case AT_SKILL_DECAY_STR:
-                case AT_SKILL_ICE_STORM:
-                    SetPlayerMagic(sc);
-                    break;
-
-                case AT_SKILL_PENETRATION:
-                case AT_SKILL_PENETRATION_STR:
-                    SetPlayerAttack(sc);
-                    break;
-
-                case AT_SKILL_FLASH:
-                    SetAction(so, PLAYER_SKILL_FLASH);
-                    break;
-
-                case AT_SKILL_HELL_FIRE:
-                case AT_SKILL_HELL_FIRE_STR:
-                    SetAction(so, PLAYER_SKILL_HELL);
-                    break;
-
-                case AT_SKILL_INFERNO:
-                case AT_SKILL_INFERNO_STR:
-                case AT_SKILL_INFERNO_STR_MG:
-                    SetAction(so, PLAYER_SKILL_INFERNO);
-                    break;
-                case AT_SKILL_TWISTING_SLASH:
-                case AT_SKILL_TWISTING_SLASH_STR:
-                case AT_SKILL_TWISTING_SLASH_MASTERY:
-                case AT_SKILL_TWISTING_SLASH_STR_MG:
-#ifdef YDG_ADD_SKILL_RIDING_ANIMATIONS
-                    switch (sc->Helper.Type)
-                    {
-                        case MODEL_HORN_OF_UNIRIA:
-                            SetAction(so, PLAYER_ATTACK_SKILL_WHEEL_UNI);
-                            break;
-                        case MODEL_HORN_OF_DINORANT:
-                            SetAction(so, PLAYER_ATTACK_SKILL_WHEEL_DINO);
-                            break;
-                        case MODEL_HORN_OF_FENRIR:
-                            SetAction(so, PLAYER_ATTACK_SKILL_WHEEL_FENRIR);
-                            break;
-                        default:
-                            SetAction(so, PLAYER_ATTACK_SKILL_WHEEL);
-                            break;
-                    }
-#else   // YDG_ADD_SKILL_RIDING_ANIMATIONS
-                    SetAction(so, PLAYER_ATTACK_SKILL_WHEEL);
-#endif  // YDG_ADD_SKILL_RIDING_ANIMATIONS
-                    break;
-
-                case AT_SKILL_FIRE_SCREAM:
-                case AT_SKILL_FIRE_SCREAM_STR: {
-                    if (sc->Helper.Type == MODEL_HORN_OF_FENRIR)
-                    {
-                        SetAction(so, PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE);
-                    }
-                    else if ((sc->Helper.Type >= MODEL_HORN_OF_UNIRIA) && (sc->Helper.Type <= MODEL_DARK_HORSE_ITEM))
-                    {
-                        SetAction(so, PLAYER_ATTACK_RIDE_STRIKE);
-                    }
-                    else
-                    {
-                        SetAction(so, PLAYER_ATTACK_STRIKE);
-                    }
-                    PlayBuffer(SOUND_FIRE_SCREAM);
-                }
-                break;
-
-                case AT_SKILL_THUNDER_STRIKE:
-                    if (sc->Helper.Type == MODEL_HORN_OF_FENRIR)
-                        SetAction(so, PLAYER_FENRIR_ATTACK_DARKLORD_FLASH);
-                    else
-                        SetAction(so, PLAYER_SKILL_FLASH);
-                    break;
-                case AT_SKILL_EARTHSHAKE:
-                case AT_SKILL_EARTHSHAKE_STR:
-                case AT_SKILL_EARTHSHAKE_MASTERY:
-                    SetAction(so, PLAYER_ATTACK_DARKHORSE);
-                    PlayBuffer(SOUND_EARTH_QUAKE);
-                    break;
-                case AT_SKILL_RAGEFUL_BLOW:
-                case AT_SKILL_RAGEFUL_BLOW_STR:
-                case AT_SKILL_RAGEFUL_BLOW_MASTERY:
-
-                    SetAction(so, PLAYER_ATTACK_SKILL_FURY_STRIKE);
-                    break;
-                case AT_SKILL_STRIKE_OF_DESTRUCTION:
-                case AT_SKILL_STRIKE_OF_DESTRUCTION_STR:
-                    SetAction(so, PLAYER_SKILL_BLOW_OF_DESTRUCTION);
-                    break;
-                case AT_SKILL_IMPALE:
-                    if (sc->Helper.Type == MODEL_HORN_OF_FENRIR)
-                        SetAction(so, PLAYER_FENRIR_ATTACK_SPEAR);
-                    else
-                        SetAction(so, PLAYER_ATTACK_SKILL_SPEAR);
-                    break;
-                case AT_SKILL_FIRE_SLASH:
-                case AT_SKILL_FIRE_SLASH_STR:
-#ifdef YDG_ADD_SKILL_RIDING_ANIMATIONS
-                    switch (sc->Helper.Type)
-                    {
-                        case MODEL_HORN_OF_UNIRIA:
-                            SetAction(so, PLAYER_ATTACK_SKILL_WHEEL_UNI);
-                            break;
-                        case MODEL_HORN_OF_DINORANT:
-                            SetAction(so, PLAYER_ATTACK_SKILL_WHEEL_DINO);
-                            break;
-                        case MODEL_HORN_OF_FENRIR:
-                            SetAction(so, PLAYER_ATTACK_SKILL_WHEEL_FENRIR);
-                            break;
-                        default:
-                            SetAction(so, PLAYER_ATTACK_SKILL_WHEEL);
-                            break;
-                    }
-#else   // YDG_ADD_SKILL_RIDING_ANIMATIONS
-                    SetAction(so, PLAYER_ATTACK_SKILL_WHEEL);
-#endif  // YDG_ADD_SKILL_RIDING_ANIMATIONS
-                    break;
-                case AT_SKILL_POWER_SLASH:
-                case AT_SKILL_POWER_SLASH_STR:
-                    SetAction(so, PLAYER_ATTACK_TWO_HAND_SWORD_TWO);
-                    break;
-                case AT_SKILL_DEATHSTAB:
-                case AT_SKILL_DEATHSTAB_STR:
-                    SetAction(so, PLAYER_ATTACK_DEATHSTAB);
-                    break;
-
-                case AT_SKILL_STUN:
-                    SetAction(so, PLAYER_SKILL_VITALITY);
-                    break;
-
-                case AT_SKILL_INVISIBLE:
-                    SetAction(so, PLAYER_SKILL_VITALITY);
-                    break;
-
-                case AT_SKILL_PLASMA_STORM_FENRIR:
-                    SetAction_Fenrir_Skill(sc, so);
-                    break;
-                case AT_SKILL_CHAOTIC_DISEIER: {
-                    if (sc->Helper.Type == MODEL_HORN_OF_FENRIR)
-                    {
-                        SetAction(&sc->Object, PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE);
-                    }
-                    else if ((sc->Helper.Type >= MODEL_HORN_OF_UNIRIA) && (sc->Helper.Type <= MODEL_DARK_HORSE_ITEM))
-                    {
-                        SetAction(&sc->Object, PLAYER_ATTACK_RIDE_STRIKE);
-                    }
-                    else
-                    {
-                        SetAction(&sc->Object, PLAYER_ATTACK_STRIKE);
-                    }
-
-                    OBJECT* o = so;
-                    vec3_t  Light, Position, P, dp;
-
-                    float Matrix[3][4];
-                    Vector(0.f, -20.f, 0.f, P);
-                    Vector(0.f, 0.f, 0.f, P);
-                    AngleMatrix(o->Angle, Matrix);
-                    VectorRotate(P, Matrix, dp);
-                    VectorAdd(dp, o->Position, Position);
-
-                    Vector(0.5f, 0.5f, 0.5f, Light);
-                    for (int i = 0; i < 5; ++i)
-                    {
-                        CreateEffect(BITMAP_SHINY + 6, Position, o->Angle, Light, 3, o, -1, 0, 0, 0, 0.5f);
-                    }
-
-                    VectorCopy(o->Position, Position);
-
-                    for (int i = 0; i < 8; i++)
-                    {
-                        Position[0] = (o->Position[0] - 119.f) + (float)(rand() % 240);
-                        Position[2] = (o->Position[2] + 49.f) + (float)(rand() % 60);
-                        CreateJoint(BITMAP_2LINE_GHOST, Position, o->Position, o->Angle, 0, o, 20.f, o->PKKey, 0,
-                                    o->m_bySkillSerialNum);
-                    }
-                    if (sc == Hero && SelectedCharacter >= 0 && SelectedCharacter < MAX_CHARACTERS_CLIENT)
-                    {
-                        vec3_t     Pos;
-                        CHARACTER* st = &CharactersClient[SelectedCharacter];
-                        VectorCopy(st->Object.Position, Pos);
-                        CreateBomb(Pos, true);
-                    }
-                    PlayBuffer(SOUND_SKILL_CAOTIC);
-                }
-                break;
-                case AT_SKILL_MULTI_SHOT: {
-                    SetPlayerBow(sc);
-                    OBJECT* o = so;
-                    vec3_t  Light, Position, P, dp;
-
-                    float Matrix[3][4];
-                    Vector(0.f, 20.f, 0.f, P);
-                    AngleMatrix(o->Angle, Matrix);
-                    VectorRotate(P, Matrix, dp);
-                    VectorAdd(dp, o->Position, Position);
-                    Vector(0.8f, 0.9f, 1.6f, Light);
-                    CreateEffect(MODEL_MULTI_SHOT3, Position, o->Angle, Light, 0);
-                    CreateEffect(MODEL_MULTI_SHOT3, Position, o->Angle, Light, 0);
-
-                    Vector(0.f, -20.f, 0.f, P);
-                    Vector(0.f, 0.f, 0.f, P);
-                    AngleMatrix(o->Angle, Matrix);
-                    VectorRotate(P, Matrix, dp);
-                    VectorAdd(dp, o->Position, Position);
-
-                    CreateEffect(MODEL_MULTI_SHOT1, Position, o->Angle, Light, 0);
-                    CreateEffect(MODEL_MULTI_SHOT1, Position, o->Angle, Light, 0);
-                    CreateEffect(MODEL_MULTI_SHOT1, Position, o->Angle, Light, 0);
-
-                    Vector(0.f, 20.f, 0.f, P);
-                    AngleMatrix(o->Angle, Matrix);
-                    VectorRotate(P, Matrix, dp);
-                    VectorAdd(dp, o->Position, Position);
-                    CreateEffect(MODEL_MULTI_SHOT2, Position, o->Angle, Light, 0);
-                    CreateEffect(MODEL_MULTI_SHOT2, Position, o->Angle, Light, 0);
-
-                    Vector(0.f, -120.f, 145.f, P);
-                    AngleMatrix(o->Angle, Matrix);
-                    VectorRotate(P, Matrix, dp);
-                    VectorAdd(dp, o->Position, Position);
-
-                    short Key = -1;
-                    for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
-                    {
-                        CHARACTER* tc = &CharactersClient[i];
-                        if (tc == sc)
-                        {
-                            Key = i;
-                            break;
-                        }
-                    }
-
-                    CreateEffect(MODEL_BLADE_SKILL, Position, o->Angle, Light, 1, o, Key);
-                }
-                break;
-                case AT_SKILL_RECOVER: {
-                    //			OBJECT* o = so;
-                    vec3_t Light, Position, P, dp;
-                    vec3_t vFirePosition;
-
-                    float Matrix[3][4];
-
-                    OBJECT* o = so;
-
-                    Vector(0.4f, 0.6f, 1.f, Light);
-                    Vector(0.f, 0.f, 0.f, P);
-                    AngleMatrix(o->Angle, Matrix);
-                    VectorRotate(P, Matrix, dp);
-                    VectorAdd(dp, o->Position, Position);
-                    Position[2] += 130;
-                    VectorCopy(o->Position, Position);
-                    for (int i = 0; i < 19; ++i)
-                    {
-                        CreateJoint(BITMAP_FLARE, Position, Position, o->Angle, 47, o, 40, 2);
-                    }
-                    Vector(0.3f, 0.2f, 0.1f, Light);
-                    CreateEffect(MODEL_SUMMON, Position, o->Angle, Light, 0);
-                    CreateEffect(BITMAP_TWLIGHT, Position, o->Angle, Light, 0);
-                    CreateEffect(BITMAP_TWLIGHT, Position, o->Angle, Light, 1);
-                    CreateEffect(BITMAP_TWLIGHT, Position, o->Angle, Light, 2);
-
-                    if (o->Type >= 0 && o->Type < MAX_MODELS && Models[o->Type].NumBones > 0)
-                    {
-                        int iNumBones = Models[o->Type].NumBones;
-                        for (int i = 0; i < 2; ++i)
-                        {
-                            Models[o->Type].TransformByObjectBone(vFirePosition, o, rand() % iNumBones);
-                            CreateEffect(BITMAP_FLARE, vFirePosition, o->Angle, Light, 3);
-                        }
-                    }
-                    PlayBuffer(SOUND_SKILL_RECOVER);
-                }
-                break;
-                case AT_SKILL_ALICE_LIGHTNINGORB: {
-                    switch (sc->Helper.Type)
-                    {
-                        case MODEL_HORN_OF_UNIRIA:
-                            SetAction(so, PLAYER_SKILL_LIGHTNING_ORB_UNI);
-                            break;
-                        case MODEL_HORN_OF_DINORANT:
-                            SetAction(so, PLAYER_SKILL_LIGHTNING_ORB_DINO);
-                            break;
-                        case MODEL_HORN_OF_FENRIR:
-                            SetAction(so, PLAYER_SKILL_LIGHTNING_ORB_FENRIR);
-                            break;
-                        default:
-                            SetAction(so, PLAYER_SKILL_LIGHTNING_ORB);
-                            break;
-                    }
-                }
-                break;
-                case AT_SKILL_ALICE_DRAINLIFE:
-                case AT_SKILL_ALICE_DRAINLIFE_STR: {
-                    switch (sc->Helper.Type)
-                    {
-                        case MODEL_HORN_OF_UNIRIA:
-                            SetAction(so, PLAYER_SKILL_DRAIN_LIFE_UNI);
-                            break;
-                        case MODEL_HORN_OF_DINORANT:
-                            SetAction(so, PLAYER_SKILL_DRAIN_LIFE_DINO);
-                            break;
-                        case MODEL_HORN_OF_FENRIR:
-                            SetAction(so, PLAYER_SKILL_DRAIN_LIFE_FENRIR);
-                            break;
-                        default:
-                            SetAction(so, PLAYER_SKILL_DRAIN_LIFE);
-                            break;
-                    }
-                }
-                break;
-                case AT_SKILL_ALICE_WEAKNESS:
-                case AT_SKILL_ALICE_ENERVATION:
-                    switch (sc->Helper.Type)
-                    {
-                        case MODEL_HORN_OF_UNIRIA:
-                            SetAction(so, PLAYER_SKILL_SLEEP_UNI);
-                            break;
-                        case MODEL_HORN_OF_DINORANT:
-                            SetAction(so, PLAYER_SKILL_SLEEP_DINO);
-                            break;
-                        case MODEL_HORN_OF_FENRIR:
-                            SetAction(so, PLAYER_SKILL_SLEEP_FENRIR);
-                            break;
-                        default:
-                            SetAction(so, PLAYER_SKILL_SLEEP);
-                            break;
-                    }
-                    break;
-
-                case AT_SKILL_SUMMON_EXPLOSION:
-                case AT_SKILL_SUMMON_REQUIEM:
-                case AT_SKILL_SUMMON_POLLUTION: {
-                    g_SummonSystem.CastSummonSkill(MagicNumber, sc, so, Data->PositionX, Data->PositionY);
-                }
-                break;
-                case AT_SKILL_FLAME_STRIKE:
-                    SetAction(so, PLAYER_SKILL_FLAMESTRIKE);
-                    break;
-                case AT_SKILL_GIGANTIC_STORM:
-                    SetAction(so, PLAYER_SKILL_GIGANTICSTORM);
-                    break;
-
-                case AT_SKILL_LIGHTNING_SHOCK:
-                case AT_SKILL_LIGHTNING_SHOCK_STR:
-                    SetAction(so, PLAYER_SKILL_LIGHTNING_SHOCK);
-                    break;
-                case AT_SKILL_DRAGON_ROAR:
-                case AT_SKILL_DRAGON_ROAR_STR: {
-                    if (sc != Hero)
-                        g_CMonkSystem.RageCreateEffect(so, MagicNumber);
-
-                    g_CMonkSystem.SetRageSkillAni(MagicNumber, so);
-                }
-                break;
-                default:
-                    SetPlayerMagic(sc);
-                    break;
-            }
+            const AreaMagicVisual visual{sc, Data, MagicNumber};
+            if (MagicNumber < kAreaMagicHandlers.size() && kAreaMagicHandlers[MagicNumber])
+                kAreaMagicHandlers[MagicNumber](visual);
+            else
+                SetPlayerMagic(sc);
             so->AnimationFrame = 0;
         }
     }
@@ -6089,6 +6560,31 @@ void ReceiveChainMagic(std::span<const BYTE> ReceiveBuffer)
     }
 }
 
+static void ApplyMagicPositionHit(int targetIndex, int targetKey)
+{
+    if (targetIndex < 0 || targetIndex >= MAX_CHARACTERS_CLIENT)
+        return;
+
+    auto* character = &CharactersClient[targetIndex];
+    auto* object = &character->Object;
+    if (rand_fps_check(2))
+        SetPlayerShock(character, character->Hit);
+
+    if (character->Hit <= 0)
+        return;
+
+    vec3_t light;
+    Vector(1.f, 0.6f, 0.f, light);
+    CreatePoint(object->Position, character->Hit, light);
+    if (targetKey != HeroKey)
+        return;
+
+    if (character->Hit >= CharacterAttribute->Life)
+        CharacterAttribute->Life = 0;
+    else
+        CharacterAttribute->Life -= character->Hit;
+}
+
 void ReceiveMagicPosition(const BYTE* ReceiveBuffer, int Size)
 {
     if (Size < static_cast<int>(sizeof(PRECEIVE_MAGIC_POSITIONS)))
@@ -6123,26 +6619,7 @@ void ReceiveMagicPosition(const BYTE* ReceiveBuffer, int Size)
         auto Data2       = (LPPRECEIVE_MAGIC_POSITION)(ReceiveBuffer + Offset);
         int  TargetKey   = ((int)(Data2->KeyH) << 8) + Data2->KeyL;
         int  targetIndex = FindCharacterIndex(TargetKey);
-        if (targetIndex >= 0 && targetIndex < MAX_CHARACTERS_CLIENT)
-        {
-            CHARACTER* tc = &CharactersClient[targetIndex];
-            OBJECT*    to = &tc->Object;
-            if (rand_fps_check(2))
-                SetPlayerShock(tc, tc->Hit);
-            if (tc->Hit > 0)
-            {
-                vec3_t Light;
-                Vector(1.f, 0.6f, 0.f, Light);
-                CreatePoint(to->Position, tc->Hit, Light);
-                if (TargetKey == HeroKey)
-                {
-                    if (tc->Hit >= CharacterAttribute->Life)
-                        CharacterAttribute->Life = 0;
-                    else
-                        CharacterAttribute->Life -= tc->Hit;
-                }
-            }
-        }
+        ApplyMagicPositionHit(targetIndex, TargetKey);
         Offset += sizeof(PRECEIVE_MAGIC_POSITION);
     }
 }
@@ -8289,6 +8766,35 @@ void Receive_Master_Level_Exp(const BYTE* ReceiveBuffer, int Size)
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0x50 [Receive_Master_Level_Exp]");
 }
 
+static void RemoveUpgradedBaseSkill(ActionSkillType newSkill)
+{
+    if (auto search = SKILL_REPLACEMENTS.find(newSkill); search != SKILL_REPLACEMENTS.end())
+    {
+        const auto replacedSkill = search->second;
+        for (auto& i : CharacterAttribute->Skill)
+        {
+            if (i == replacedSkill)
+            {
+                i = AT_SKILL_UNDEFINED;
+                break;
+            }
+        }
+    }
+}
+
+static void AddMasterSkillToFreeSlot(ActionSkillType skill, BYTE level)
+{
+    for (int slot = 0; slot < MAX_MAGIC; ++slot)
+    {
+        if (CharacterAttribute->Skill[slot] != AT_SKILL_UNDEFINED)
+            continue;
+
+        CharacterAttribute->Skill[slot] = skill;
+        CharacterAttribute->SkillLevel[slot] = level;
+        return;
+    }
+}
+
 void Receive_Master_LevelGetSkill(const BYTE* ReceiveBuffer)
 {
     auto Data = (LPPMSG_ANS_MASTERLEVEL_SKILL)ReceiveBuffer;
@@ -8296,18 +8802,7 @@ void Receive_Master_LevelGetSkill(const BYTE* ReceiveBuffer)
     if (Data->Result == 1 && Data->SkillNumber > -1)
     {
         const auto newSkill = (ActionSkillType)Data->SkillNumber;
-        if (auto search = SKILL_REPLACEMENTS.find(newSkill); search != SKILL_REPLACEMENTS.end())
-        {
-            const auto replacedSkill = search->second;
-            for (auto& i : CharacterAttribute->Skill)
-            {
-                if (i == replacedSkill)
-                {
-                    i = AT_SKILL_UNDEFINED;
-                    break;
-                }
-            }
-        }
+        RemoveUpgradedBaseSkill(newSkill);
 
         bool isSkillUpdated = false;
 
@@ -8324,15 +8819,7 @@ void Receive_Master_LevelGetSkill(const BYTE* ReceiveBuffer)
         if (!isSkillUpdated)
         {
             // then we need to add it to the next free index
-            for (int i = 0; i < MAX_MAGIC; ++i)
-            {
-                if (CharacterAttribute->Skill[i] == AT_SKILL_UNDEFINED)
-                {
-                    CharacterAttribute->Skill[i]      = (ActionSkillType)Data->SkillNumber;
-                    CharacterAttribute->SkillLevel[i] = Data->SkillLevel;
-                    break;
-                }
-            }
+            AddMasterSkillToFreeSlot(newSkill, Data->SkillLevel);
         }
 
         auto interface = CNewUISystem::GetInstance()->GetUI_NewMasterLevelInterface();
@@ -9665,61 +10152,60 @@ void ReceiveDisplayEffectViewport(const BYTE* ReceiveBuffer)
 
     int key   = MAKEWORD(Header->byIndexL, Header->byIndexH);
     int index = FindCharacterIndex(key);
-    if (index >= 0 && index < MAX_CHARACTERS_CLIENT)
-    {
-        CHARACTER* pPlayer = &CharactersClient[index];
-        OBJECT*    o       = &pPlayer->Object;
-        if (o->Kind == KIND_PLAYER)
-        {
-            switch (Header->byType)
-            {
-                case 0x01:  //. HP up
-                {
-#ifdef ENABLE_POTION_EFFECT
-                    CreateEffect(BITMAP_MAGIC + 1, o->Position, o->Angle, o->Light, 5, o);
-#endif  // ENABLE_POTION_EFFECT
-                }
-                break;
-                case 0x02:  //. MP up
-                {
-                }
-                break;
-                case 0x10:  //. Level up
-                {
-                    if (gCharacterManager.IsMasterLevel(pPlayer->Class) == true)
-                    {
-                        CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 45, o, 80, 2);
-                        for (int i = 0; i < 19; ++i)
-                        {
-                            CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 46, o, 80, 2);
-                        }
-                    }
-                    else
-                    {
-                        for (int i = 0; i < 15; ++i)
-                        {
-                            CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 0, o, 40, 2);
-                        }
-                        CreateEffect(BITMAP_MAGIC + 1, o->Position, o->Angle, o->Light, 0, o);
-                    }
-                    PlayBuffer(SOUND_LEVEL_UP);
-                }
-                break;
-                case 0x03: {
-                    CreateEffect(BITMAP_MAGIC + 1, o->Position, o->Angle, o->Light, 5, o);
-                }
-                break;
+    if (index < 0 || index >= MAX_CHARACTERS_CLIENT)
+        return;
+    auto* pPlayer = &CharactersClient[index];
+    auto* o = &pPlayer->Object;
+    if (o->Kind != KIND_PLAYER)
+        return;
 
-                case 0x11: {
-                    if (!gMapManager.InChaosCastle())
-                    {
-                        CreateEffect(MODEL_SHIELD_CRASH, o->Position, o->Angle, o->Light, 0, o);
-                        PlayBuffer(SOUND_SHIELDCLASH);
-                    }
+    switch (Header->byType)
+    {
+        case 0x01:  //. HP up
+        {
+#ifdef ENABLE_POTION_EFFECT
+            CreateEffect(BITMAP_MAGIC + 1, o->Position, o->Angle, o->Light, 5, o);
+#endif  // ENABLE_POTION_EFFECT
+        }
+        break;
+        case 0x02:  //. MP up
+        {
+        }
+        break;
+        case 0x10:  //. Level up
+        {
+            if (gCharacterManager.IsMasterLevel(pPlayer->Class) == true)
+            {
+                CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 45, o, 80, 2);
+                for (int i = 0; i < 19; ++i)
+                {
+                    CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 46, o, 80, 2);
                 }
-                break;
-            }  //. end of switch
-        }  //. end of (o->Kind == KIND_PLAYER)
+            }
+            else
+            {
+                for (int i = 0; i < 15; ++i)
+                {
+                    CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 0, o, 40, 2);
+                }
+                CreateEffect(BITMAP_MAGIC + 1, o->Position, o->Angle, o->Light, 0, o);
+            }
+            PlayBuffer(SOUND_LEVEL_UP);
+        }
+        break;
+        case 0x03: {
+            CreateEffect(BITMAP_MAGIC + 1, o->Position, o->Angle, o->Light, 5, o);
+        }
+        break;
+
+        case 0x11: {
+            if (!gMapManager.InChaosCastle())
+            {
+                CreateEffect(MODEL_SHIELD_CRASH, o->Position, o->Angle, o->Light, 0, o);
+                PlayBuffer(SOUND_SHIELDCLASH);
+            }
+        }
+        break;
     }
 }
 
@@ -10239,16 +10725,16 @@ void ReceiveOption(const BYTE* ReceiveBuffer)
         int iIndex = i * 2;
         iHotKey    = MAKEWORD(Data->HotKey[iIndex + 1], Data->HotKey[iIndex]);
 
-        if (iHotKey != 0xffff)
+        if (iHotKey == 0xffff)
+            continue;
+
+        for (int skillIndex = 0; skillIndex < MAX_SKILLS; ++skillIndex)
         {
-            for (int j = 0; j < MAX_SKILLS; ++j)
-            {
-                if (iHotKey == CharacterAttribute->Skill[j])
-                {
-                    g_pMainFrame->SetSkillHotKey(i, j);
-                    break;
-                }
-            }
+            if (iHotKey != CharacterAttribute->Skill[skillIndex])
+                continue;
+
+            g_pMainFrame->SetSkillHotKey(i, skillIndex);
+            break;
         }
     }
 
@@ -14521,163 +15007,163 @@ struct PacketRoute { BYTE code; PacketHandler handler; };
 
 // One byte indexes the checked opcode directly; empty slots remain no-ops.
 constexpr PacketRoute kPacketRoutes[] = {
-    PacketRoute{0xF1, DispatchAccountReply},
-    PacketRoute{0xF3, DispatchCharacterState},
-    PacketRoute{0xF4, DispatchMapTransfer},
-    PacketRoute{0x00, DispatchChatAndAnnouncements},
-    PacketRoute{0x01, DispatchChatAndAnnouncements},
-    PacketRoute{0x02, DispatchChatAndAnnouncements},
-    PacketRoute{0x03, DispatchChatAndAnnouncements},
-    PacketRoute{0x0B, DispatchChatAndAnnouncements},
-    PacketRoute{0x0C, DispatchChatAndAnnouncements},
-    PacketRoute{0x0D, DispatchChatAndAnnouncements},
-    PacketRoute{0x0f, DispatchChatAndAnnouncements},
-    PacketRoute{PACKET_MOVE, DispatchViewportMovement},
-    PacketRoute{PACKET_POSITION, DispatchViewportMovement},
-    PacketRoute{0x12, DispatchViewportMovement},
-    PacketRoute{0x13, DispatchViewportMovement},
-    PacketRoute{0x1F, DispatchViewportMovement},
-    PacketRoute{0x45, DispatchViewportMovement},
-    PacketRoute{0x14, DispatchViewportMovement},
-    PacketRoute{0x20, DispatchItemsAndEquipment},
-    PacketRoute{0x2F, DispatchItemsAndEquipment},
-    PacketRoute{0x21, DispatchItemsAndEquipment},
-    PacketRoute{0x22, DispatchItemsAndEquipment},
-    PacketRoute{0x23, DispatchItemsAndEquipment},
-    PacketRoute{0x24, DispatchItemsAndEquipment},
-    PacketRoute{0x25, DispatchItemsAndEquipment},
-    PacketRoute{PACKET_ATTACK, DispatchCombat},
-    PacketRoute{0x18, DispatchCombat},
-    PacketRoute{0x19, DispatchCombat},
-    PacketRoute{0x69, DispatchCombat},
-    PacketRoute{0x1A, DispatchCombat},
-    PacketRoute{0x1E, DispatchCombat},
-    PacketRoute{0x1B, DispatchCombat},
-    PacketRoute{0x07, DispatchCombat},
-    PacketRoute{0x16, DispatchDeathAndCharacterVitals},
-    PacketRoute{0x17, DispatchDeathAndCharacterVitals},
-    PacketRoute{0x2A, DispatchDeathAndCharacterVitals},
-    PacketRoute{0x26, DispatchDeathAndCharacterVitals},
-    PacketRoute{0x28, DispatchDeathAndCharacterVitals},
-    PacketRoute{0x29, DispatchDeathAndCharacterVitals},
-    PacketRoute{0x2c, DispatchDeathAndCharacterVitals},
-    PacketRoute{0x30, DispatchDeathAndCharacterVitals},
-    PacketRoute{Network::MerchantPrices::QuoteCache::PacketCode, DispatchQuotesAndInventory},
-    PacketRoute{0x31, DispatchNpcCommerceAndTrade},
-    PacketRoute{0x32, DispatchNpcCommerceAndTrade},
-    PacketRoute{0x33, DispatchNpcCommerceAndTrade},
-    PacketRoute{0x34, DispatchNpcCommerceAndTrade},
-    PacketRoute{0x36, DispatchNpcCommerceAndTrade},
-    PacketRoute{0x37, DispatchNpcCommerceAndTrade},
-    PacketRoute{0x38, DispatchNpcCommerceAndTrade},
-    PacketRoute{0x39, DispatchNpcCommerceAndTrade},
-    PacketRoute{0x3A, DispatchNpcCommerceAndTrade},
-    PacketRoute{0x3B, DispatchNpcCommerceAndTrade},
-    PacketRoute{0x3C, DispatchNpcCommerceAndTrade},
-    PacketRoute{0x3D, DispatchNpcCommerceAndTrade},
-    PacketRoute{0x1C, DispatchNpcCommerceAndTrade},
-    PacketRoute{0x40, DispatchPartyAndDuel},
-    PacketRoute{0x41, DispatchPartyAndDuel},
-    PacketRoute{0x42, DispatchPartyAndDuel},
-    PacketRoute{0x43, DispatchPartyAndDuel},
-    PacketRoute{0x44, DispatchPartyAndDuel},
-    PacketRoute{0x46, DispatchPartyAndDuel},
-    PacketRoute{0x47, DispatchPartyAndDuel},
-    PacketRoute{0x48, DispatchPartyAndDuel},
-    PacketRoute{0x50, DispatchGuildMembership},
-    PacketRoute{0x51, DispatchGuildMembership},
-    PacketRoute{0x52, DispatchGuildMembership},
-    PacketRoute{0x53, DispatchGuildMembership},
-    PacketRoute{0x54, DispatchGuildMembership},
-    PacketRoute{0x55, DispatchGuildMembership},
-    PacketRoute{0x56, DispatchGuildMembership},
-    PacketRoute{0x65, DispatchGuildMembership},
-    PacketRoute{0x66, DispatchGuildMembership},
-    PacketRoute{0x5D, DispatchGuildMembership},
-    PacketRoute{0x60, DispatchGuildWarAndAlliances},
-    PacketRoute{0x61, DispatchGuildWarAndAlliances},
-    PacketRoute{0x62, DispatchGuildWarAndAlliances},
-    PacketRoute{0x63, DispatchGuildWarAndAlliances},
-    PacketRoute{0x64, DispatchGuildWarAndAlliances},
-    PacketRoute{0xE1, DispatchGuildWarAndAlliances},
-    PacketRoute{0xE5, DispatchGuildWarAndAlliances},
-    PacketRoute{0xE6, DispatchGuildWarAndAlliances},
-    PacketRoute{0xEB, DispatchGuildWarAndAlliances},
-    PacketRoute{0x67, DispatchGuildWarAndAlliances},
-    PacketRoute{0xE9, DispatchGuildWarAndAlliances},
-    PacketRoute{0xBC, DispatchGemStorageAndMix},
-    PacketRoute{0x68, DispatchGemStorageAndMix},
-    PacketRoute{0x71, DispatchGemStorageAndMix},
-    PacketRoute{0x81, DispatchGemStorageAndMix},
-    PacketRoute{0x82, DispatchGemStorageAndMix},
-    PacketRoute{0x83, DispatchGemStorageAndMix},
-    PacketRoute{0x86, DispatchGemStorageAndMix},
-    PacketRoute{0x87, DispatchGemStorageAndMix},
-    PacketRoute{0x8E, DispatchEventsAndPet},
-    PacketRoute{0x90, DispatchEventsAndPet},
-    PacketRoute{0x91, DispatchEventsAndPet},
-    PacketRoute{0x92, DispatchEventsAndPet},
-    PacketRoute{0x93, DispatchEventsAndPet},
-    PacketRoute{0x9A, DispatchEventsAndPet},
-    PacketRoute{0x9B, DispatchEventsAndPet},
-    PacketRoute{0x94, DispatchEventStatusAndPetCommands},
-    PacketRoute{0x95, DispatchEventStatusAndPetCommands},
-    PacketRoute{0x96, DispatchEventStatusAndPetCommands},
-    PacketRoute{0x99, DispatchEventStatusAndPetCommands},
-    PacketRoute{0x9D, DispatchEventStatusAndPetCommands},
-    PacketRoute{0x9E, DispatchEventStatusAndPetCommands},
-    PacketRoute{0x9F, DispatchEventStatusAndPetCommands},
-    PacketRoute{0xA0, DispatchEventStatusAndPetCommands},
-    PacketRoute{0xA1, DispatchEventStatusAndPetCommands},
-    PacketRoute{0xA2, DispatchEventStatusAndPetCommands},
-    PacketRoute{0xA3, DispatchEventStatusAndPetCommands},
-    PacketRoute{0xA4, DispatchEventStatusAndPetCommands},
-    PacketRoute{0xF5, DispatchMasterAndQuest},
-    PacketRoute{0xF6, DispatchQuests},
+    {0xF1, DispatchAccountReply},
+    {0xF3, DispatchCharacterState},
+    {0xF4, DispatchMapTransfer},
+    {0x00, DispatchChatAndAnnouncements},
+    {0x01, DispatchChatAndAnnouncements},
+    {0x02, DispatchChatAndAnnouncements},
+    {0x03, DispatchChatAndAnnouncements},
+    {0x0B, DispatchChatAndAnnouncements},
+    {0x0C, DispatchChatAndAnnouncements},
+    {0x0D, DispatchChatAndAnnouncements},
+    {0x0f, DispatchChatAndAnnouncements},
+    {PACKET_MOVE, DispatchViewportMovement},
+    {PACKET_POSITION, DispatchViewportMovement},
+    {0x12, DispatchViewportMovement},
+    {0x13, DispatchViewportMovement},
+    {0x1F, DispatchViewportMovement},
+    {0x45, DispatchViewportMovement},
+    {0x14, DispatchViewportMovement},
+    {0x20, DispatchItemsAndEquipment},
+    {0x2F, DispatchItemsAndEquipment},
+    {0x21, DispatchItemsAndEquipment},
+    {0x22, DispatchItemsAndEquipment},
+    {0x23, DispatchItemsAndEquipment},
+    {0x24, DispatchItemsAndEquipment},
+    {0x25, DispatchItemsAndEquipment},
+    {PACKET_ATTACK, DispatchCombat},
+    {0x18, DispatchCombat},
+    {0x19, DispatchCombat},
+    {0x69, DispatchCombat},
+    {0x1A, DispatchCombat},
+    {0x1E, DispatchCombat},
+    {0x1B, DispatchCombat},
+    {0x07, DispatchCombat},
+    {0x16, DispatchDeathAndCharacterVitals},
+    {0x17, DispatchDeathAndCharacterVitals},
+    {0x2A, DispatchDeathAndCharacterVitals},
+    {0x26, DispatchDeathAndCharacterVitals},
+    {0x28, DispatchDeathAndCharacterVitals},
+    {0x29, DispatchDeathAndCharacterVitals},
+    {0x2c, DispatchDeathAndCharacterVitals},
+    {0x30, DispatchDeathAndCharacterVitals},
+    {Network::MerchantPrices::QuoteCache::PacketCode, DispatchQuotesAndInventory},
+    {0x31, DispatchNpcCommerceAndTrade},
+    {0x32, DispatchNpcCommerceAndTrade},
+    {0x33, DispatchNpcCommerceAndTrade},
+    {0x34, DispatchNpcCommerceAndTrade},
+    {0x36, DispatchNpcCommerceAndTrade},
+    {0x37, DispatchNpcCommerceAndTrade},
+    {0x38, DispatchNpcCommerceAndTrade},
+    {0x39, DispatchNpcCommerceAndTrade},
+    {0x3A, DispatchNpcCommerceAndTrade},
+    {0x3B, DispatchNpcCommerceAndTrade},
+    {0x3C, DispatchNpcCommerceAndTrade},
+    {0x3D, DispatchNpcCommerceAndTrade},
+    {0x1C, DispatchNpcCommerceAndTrade},
+    {0x40, DispatchPartyAndDuel},
+    {0x41, DispatchPartyAndDuel},
+    {0x42, DispatchPartyAndDuel},
+    {0x43, DispatchPartyAndDuel},
+    {0x44, DispatchPartyAndDuel},
+    {0x46, DispatchPartyAndDuel},
+    {0x47, DispatchPartyAndDuel},
+    {0x48, DispatchPartyAndDuel},
+    {0x50, DispatchGuildMembership},
+    {0x51, DispatchGuildMembership},
+    {0x52, DispatchGuildMembership},
+    {0x53, DispatchGuildMembership},
+    {0x54, DispatchGuildMembership},
+    {0x55, DispatchGuildMembership},
+    {0x56, DispatchGuildMembership},
+    {0x65, DispatchGuildMembership},
+    {0x66, DispatchGuildMembership},
+    {0x5D, DispatchGuildMembership},
+    {0x60, DispatchGuildWarAndAlliances},
+    {0x61, DispatchGuildWarAndAlliances},
+    {0x62, DispatchGuildWarAndAlliances},
+    {0x63, DispatchGuildWarAndAlliances},
+    {0x64, DispatchGuildWarAndAlliances},
+    {0xE1, DispatchGuildWarAndAlliances},
+    {0xE5, DispatchGuildWarAndAlliances},
+    {0xE6, DispatchGuildWarAndAlliances},
+    {0xEB, DispatchGuildWarAndAlliances},
+    {0x67, DispatchGuildWarAndAlliances},
+    {0xE9, DispatchGuildWarAndAlliances},
+    {0xBC, DispatchGemStorageAndMix},
+    {0x68, DispatchGemStorageAndMix},
+    {0x71, DispatchGemStorageAndMix},
+    {0x81, DispatchGemStorageAndMix},
+    {0x82, DispatchGemStorageAndMix},
+    {0x83, DispatchGemStorageAndMix},
+    {0x86, DispatchGemStorageAndMix},
+    {0x87, DispatchGemStorageAndMix},
+    {0x8E, DispatchEventsAndPet},
+    {0x90, DispatchEventsAndPet},
+    {0x91, DispatchEventsAndPet},
+    {0x92, DispatchEventsAndPet},
+    {0x93, DispatchEventsAndPet},
+    {0x9A, DispatchEventsAndPet},
+    {0x9B, DispatchEventsAndPet},
+    {0x94, DispatchEventStatusAndPetCommands},
+    {0x95, DispatchEventStatusAndPetCommands},
+    {0x96, DispatchEventStatusAndPetCommands},
+    {0x99, DispatchEventStatusAndPetCommands},
+    {0x9D, DispatchEventStatusAndPetCommands},
+    {0x9E, DispatchEventStatusAndPetCommands},
+    {0x9F, DispatchEventStatusAndPetCommands},
+    {0xA0, DispatchEventStatusAndPetCommands},
+    {0xA1, DispatchEventStatusAndPetCommands},
+    {0xA2, DispatchEventStatusAndPetCommands},
+    {0xA3, DispatchEventStatusAndPetCommands},
+    {0xA4, DispatchEventStatusAndPetCommands},
+    {0xF5, DispatchMasterAndQuest},
+    {0xF6, DispatchQuests},
 #ifdef ASG_ADD_GENS_SYSTEM
-    PacketRoute{0xF8, DispatchGensSystem},
+    {0xF8, DispatchGensSystem},
 #endif
-    PacketRoute{0xF9, DispatchGensAndEvents},
-    PacketRoute{0xA7, DispatchGensAndEvents},
-    PacketRoute{0xA8, DispatchGensAndEvents},
-    PacketRoute{0xA9, DispatchGensAndEvents},
-    PacketRoute{0xAA, DispatchPlayerShop},
-    PacketRoute{0xF7, DispatchEnterEventAndExpansion},
-    PacketRoute{0x3F, DispatchPersonalShop},
-    PacketRoute{0xAF, DispatchWorldEventInformation},
-    PacketRoute{0xB1, DispatchWorldEventInformation},
-    PacketRoute{0xB2, DispatchCastleAdministration},
-    PacketRoute{0xB3, DispatchCastleListsAndSiege},
-    PacketRoute{0xB4, DispatchCastleListsAndSiege},
-    PacketRoute{0xB5, DispatchCastleListsAndSiege},
-    PacketRoute{0xB6, DispatchCastleListsAndSiege},
-    PacketRoute{0xBB, DispatchCastleListsAndSiege},
-    PacketRoute{0xB7, DispatchCastleListsAndSiege},
-    PacketRoute{0xB8, DispatchSiegeHuntAndTrial},
-    PacketRoute{0xB9, DispatchSiegeHuntAndTrial},
-    PacketRoute{0xBA, DispatchSiegeHuntAndTrial},
-    PacketRoute{0xBD, DispatchTrialAndAreaEffects},
-    PacketRoute{0xC0, DispatchFriendAndMail},
-    PacketRoute{0xC1, DispatchFriendAndMail},
-    PacketRoute{0xC2, DispatchFriendAndMail},
-    PacketRoute{0xC3, DispatchFriendAndMail},
-    PacketRoute{0xC4, DispatchFriendAndMail},
-    PacketRoute{0xC5, DispatchFriendAndMail},
-    PacketRoute{0xC6, DispatchFriendAndMail},
-    PacketRoute{0xC7, DispatchFriendAndMail},
-    PacketRoute{0xC8, DispatchFriendAndMail},
-    PacketRoute{0xCA, DispatchFriendAndMail},
-    PacketRoute{0xCB, DispatchFriendAndMail},
-    PacketRoute{0x2D, DispatchFriendAndMail},
-    PacketRoute{0xD1, DispatchKanturuAndRaklion},
-    PacketRoute{0xBF, DispatchTempleDoppelgangerAndHelper},
-    PacketRoute{0xDE, DispatchCharacterCards},
+    {0xF9, DispatchGensAndEvents},
+    {0xA7, DispatchGensAndEvents},
+    {0xA8, DispatchGensAndEvents},
+    {0xA9, DispatchGensAndEvents},
+    {0xAA, DispatchPlayerShop},
+    {0xF7, DispatchEnterEventAndExpansion},
+    {0x3F, DispatchPersonalShop},
+    {0xAF, DispatchWorldEventInformation},
+    {0xB1, DispatchWorldEventInformation},
+    {0xB2, DispatchCastleAdministration},
+    {0xB3, DispatchCastleListsAndSiege},
+    {0xB4, DispatchCastleListsAndSiege},
+    {0xB5, DispatchCastleListsAndSiege},
+    {0xB6, DispatchCastleListsAndSiege},
+    {0xBB, DispatchCastleListsAndSiege},
+    {0xB7, DispatchCastleListsAndSiege},
+    {0xB8, DispatchSiegeHuntAndTrial},
+    {0xB9, DispatchSiegeHuntAndTrial},
+    {0xBA, DispatchSiegeHuntAndTrial},
+    {0xBD, DispatchTrialAndAreaEffects},
+    {0xC0, DispatchFriendAndMail},
+    {0xC1, DispatchFriendAndMail},
+    {0xC2, DispatchFriendAndMail},
+    {0xC3, DispatchFriendAndMail},
+    {0xC4, DispatchFriendAndMail},
+    {0xC5, DispatchFriendAndMail},
+    {0xC6, DispatchFriendAndMail},
+    {0xC7, DispatchFriendAndMail},
+    {0xC8, DispatchFriendAndMail},
+    {0xCA, DispatchFriendAndMail},
+    {0xCB, DispatchFriendAndMail},
+    {0x2D, DispatchFriendAndMail},
+    {0xD1, DispatchKanturuAndRaklion},
+    {0xBF, DispatchTempleDoppelgangerAndHelper},
+    {0xDE, DispatchCharacterCards},
 #ifdef KJH_PBG_ADD_INGAMESHOP_SYSTEM
-    PacketRoute{0xD2, DispatchCashShop},
+    {0xD2, DispatchCashShop},
 #endif
-    PacketRoute{0x4A, DispatchMonkAndHelperConfiguration},
-    PacketRoute{0x4B, DispatchMonkAndHelperConfiguration},
-    PacketRoute{0xAE, DispatchMonkAndHelperConfiguration},
+    {0x4A, DispatchMonkAndHelperConfiguration},
+    {0x4B, DispatchMonkAndHelperConfiguration},
+    {0xAE, DispatchMonkAndHelperConfiguration},
 };
 
 consteval auto BuildPacketRoutes()
@@ -14685,7 +15171,7 @@ consteval auto BuildPacketRoutes()
     std::array<PacketHandler, 256> handlers{};
     for (const auto& route : kPacketRoutes)
     {
-        if (handlers[route.code])
+        if (route.code == Network::Chronicle::Code || handlers[route.code])
             throw "duplicate game packet opcode";
 
         handlers[route.code] = route.handler;
@@ -14777,51 +15263,54 @@ void ProcessPacketCallback(const BYTE* data, int32_t size)
     {}
 }
 
+static bool ClearExceptionalBuff(eBuffState buff, OBJECT* o)
+{
+    switch (buff)
+    {
+        case eBuff_SoulPotion: {
+            if (o->Type >= MODEL_CRYWOLF_ALTAR1 && o->Type <= MODEL_CRYWOLF_ALTAR5)
+            {
+                g_CharacterUnRegisterBuff(o, eBuff_CrywolfAltarEnable);
+                return false;
+            }
+        }
+        break;
+
+        case eBuff_RemovalMagic: {
+            std::list<eBuffState> bufflist;
+
+            //debuff
+            bufflist.push_back(eDeBuff_Poison);
+            bufflist.push_back(eDeBuff_Freeze);
+            bufflist.push_back(eDeBuff_Harden);
+            bufflist.push_back(eDeBuff_Defense);
+            bufflist.push_back(eDeBuff_Stun);
+            bufflist.push_back(eDeBuff_Sleep);
+            bufflist.push_back(eDeBuff_BlowOfDestruction);
+
+            //buff
+            bufflist.push_back(eBuff_Life);
+            bufflist.push_back(eBuff_Attack);
+            bufflist.push_back(eBuff_Defense);
+            bufflist.push_back(eBuff_AddAG);
+            bufflist.push_back(eBuff_Cloaking);
+            bufflist.push_back(eBuff_AddSkill);
+            bufflist.push_back(eBuff_WizDefense);
+            bufflist.push_back(eBuff_AddCriticalDamage);
+            bufflist.push_back(eBuff_CrywolfAltarOccufied);
+
+            g_CharacterUnRegisterBuffList(o, bufflist);
+        }
+        break;
+    }
+
+    return true;
+}
+
 bool CheckExceptionBuff(eBuffState buff, OBJECT* o, bool iserase)
 {
     if (iserase)
-    {
-        switch (buff)
-        {
-            case eBuff_SoulPotion: {
-                if (o->Type >= MODEL_CRYWOLF_ALTAR1 && o->Type <= MODEL_CRYWOLF_ALTAR5)
-                {
-                    g_CharacterUnRegisterBuff(o, eBuff_CrywolfAltarEnable);
-                    return false;
-                }
-            }
-            break;
-
-            case eBuff_RemovalMagic: {
-                std::list<eBuffState> bufflist;
-
-                //debuff
-                bufflist.push_back(eDeBuff_Poison);
-                bufflist.push_back(eDeBuff_Freeze);
-                bufflist.push_back(eDeBuff_Harden);
-                bufflist.push_back(eDeBuff_Defense);
-                bufflist.push_back(eDeBuff_Stun);
-                bufflist.push_back(eDeBuff_Sleep);
-                bufflist.push_back(eDeBuff_BlowOfDestruction);
-
-                //buff
-                bufflist.push_back(eBuff_Life);
-                bufflist.push_back(eBuff_Attack);
-                bufflist.push_back(eBuff_Defense);
-                bufflist.push_back(eBuff_AddAG);
-                bufflist.push_back(eBuff_Cloaking);
-                bufflist.push_back(eBuff_AddSkill);
-                bufflist.push_back(eBuff_WizDefense);
-                bufflist.push_back(eBuff_AddCriticalDamage);
-                bufflist.push_back(eBuff_CrywolfAltarOccufied);
-
-                g_CharacterUnRegisterBuffList(o, bufflist);
-            }
-            break;
-        }
-
-        return true;
-    }
+        return ClearExceptionalBuff(buff, o);
 
     switch (buff)
     {
@@ -14887,324 +15376,393 @@ bool CheckExceptionBuff(eBuffState buff, OBJECT* o, bool iserase)
     return true;
 }
 
+static bool StartHalloweenAndSealsLogic(eBuffState buff, int bufftime)
+{
+    switch (buff)
+    {
+        case eBuff_Hellowin1:
+        case eBuff_Hellowin2:
+        case eBuff_Hellowin3:
+        case eBuff_Hellowin4:
+        case eBuff_Hellowin5: {
+            g_RegisterBuffTime(buff, bufftime);
+
+            if (buff == eBuff_Hellowin2)
+            {
+                CharacterMachine->CalculateDamage();
+            }
+            if (buff == eBuff_Hellowin3)
+            {
+                CharacterMachine->CalculateDefense();
+            }
+        }
+        return true;
+        case eBuff_PcRoomSeal1:
+        case eBuff_PcRoomSeal2:
+        case eBuff_PcRoomSeal3: {
+            g_RegisterBuffTime(buff, bufftime);
+        }
+        return true;
+        case eBuff_Seal1:
+        case eBuff_Seal2:
+        case eBuff_Seal3:
+        case eBuff_Seal4:
+        case eBuff_Seal_HpRecovery:
+        case eBuff_Seal_MpRecovery:
+        case eBuff_GuardCharm:
+        case eBuff_ItemGuardCharm:
+        case eBuff_AscensionSealMaster:
+        case eBuff_WealthSealMaster:
+        case eBuff_NewWealthSeal:
+        case eBuff_AG_Addition:
+        case eBuff_SD_Addition:
+        case eBuff_PartyExpBonus: {
+            g_RegisterBuffTime(buff, bufftime);
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool StartScrollsAndPotionsLogic(eBuffState buff, int bufftime)
+{
+    switch (buff)
+    {
+        case eBuff_EliteScroll1:
+        case eBuff_EliteScroll2:
+        case eBuff_EliteScroll3:
+        case eBuff_EliteScroll4:
+        case eBuff_EliteScroll5:
+        case eBuff_EliteScroll6:
+        case eBuff_Scroll_Battle:
+        case eBuff_Scroll_Strengthen:
+        case eBuff_Scroll_Healing: {
+            g_RegisterBuffTime(buff, bufftime);
+
+            if (buff == eBuff_EliteScroll2)
+            {
+                CharacterMachine->CalculateDefense();
+            }
+            else if (buff == eBuff_EliteScroll3)
+            {
+                CharacterMachine->CalculateDamage();
+            }
+            else if (buff == eBuff_EliteScroll4)
+            {
+                CharacterMachine->CalculateMagicDamage();
+            }
+        }
+        return true;
+        case eBuff_SecretPotion1:
+        case eBuff_SecretPotion2:
+        case eBuff_SecretPotion3:
+        case eBuff_SecretPotion4:
+        case eBuff_SecretPotion5: {
+            g_RegisterBuffTime(buff, bufftime);
+
+            CharacterMachine->CalculateAll();
+        }
+        return true;
+        case eBuff_CherryBlossom_Liguor:
+        case eBuff_CherryBlossom_RiceCake:
+        case eBuff_CherryBlossom_Petal: {
+            g_RegisterBuffTime(buff, bufftime);
+
+            if (buff == eBuff_CherryBlossom_Petal)
+            {
+                CharacterMachine->CalculateDamage();
+            }
+        }
+        return true;
+        case eBuff_SwellOfMagicPower: {
+            g_RegisterBuffTime(buff, bufftime);
+
+            if (buff == eBuff_SwellOfMagicPower)
+            {
+                CharacterMachine->CalculateMagicDamage();
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool StartSeasonalAndDuelLogic(eBuffState buff, int bufftime)
+{
+    switch (buff)
+    {
+        case eBuff_BlessingOfXmax:
+        case eBuff_CureOfSanta:
+        case eBuff_SafeGuardOfSanta:
+        case eBuff_StrengthOfSanta:
+        case eBuff_DefenseOfSanta:
+        case eBuff_QuickOfSanta:
+        case eBuff_LuckOfSanta: {
+            g_RegisterBuffTime(buff, bufftime);
+
+            wchar_t _Temp[256] = {};
+
+            if (buff == eBuff_BlessingOfXmax)
+            {
+                g_pSystemLogBox->AddText(I18N::Game::TheAttackAndDefensePowerHaveIncreased,
+                                         SEASON3B::TYPE_SYSTEM_MESSAGE);
+                CharacterMachine->CalculateDamage();
+                CharacterMachine->CalculateDefense();
+            }
+            else if (buff == eBuff_StrengthOfSanta)
+            {
+                mu_swprintf_trunc(_Temp, I18N::Game::AttackPowerHasIncreasedOfD, 30);
+                g_pSystemLogBox->AddText(_Temp, SEASON3B::TYPE_SYSTEM_MESSAGE);
+
+                CharacterMachine->CalculateDamage();
+            }
+            else if (buff == eBuff_DefenseOfSanta)
+            {
+                mu_swprintf_trunc(_Temp, I18N::Game::DefenseHasIncreasedOfD, 100);
+                g_pSystemLogBox->AddText(_Temp, SEASON3B::TYPE_SYSTEM_MESSAGE);
+
+                CharacterMachine->CalculateDefense();
+            }
+            else if (buff == eBuff_QuickOfSanta)
+            {
+                mu_swprintf_trunc(_Temp, I18N::Game::AttackSpeedHasIncreasedOfD, 15);
+                g_pSystemLogBox->AddText(_Temp, SEASON3B::TYPE_SYSTEM_MESSAGE);
+            }
+            else if (buff == eBuff_LuckOfSanta)
+            {
+                mu_swprintf_trunc(_Temp, I18N::Game::AGRecoverySpeedHasIncreasedOfD, 10);
+                g_pSystemLogBox->AddText(_Temp, SEASON3B::TYPE_SYSTEM_MESSAGE);
+            }
+            else if (buff == eBuff_CureOfSanta)
+            {
+                mu_swprintf_trunc(_Temp, I18N::Game::MaximumLifeHasBeenIncreasedOfD, 500);
+                g_pSystemLogBox->AddText(_Temp, SEASON3B::TYPE_SYSTEM_MESSAGE);
+            }
+            else if (buff == eBuff_SafeGuardOfSanta)
+            {
+                mu_swprintf_trunc(_Temp, I18N::Game::MaximumManaHasIncreasedOfD, 500);
+                g_pSystemLogBox->AddText(_Temp, SEASON3B::TYPE_SYSTEM_MESSAGE);
+            }
+        }
+        return true;
+        case eBuff_DuelWatch: {
+            g_pNewUISystem->HideAll();
+            g_pNewUISystem->Hide(SEASON3B::INTERFACE_MAINFRAME);
+            g_pNewUISystem->Hide(SEASON3B::INTERFACE_BUFF_WINDOW);
+            g_pNewUISystem->Show(SEASON3B::INTERFACE_DUELWATCH_MAINFRAME);
+            g_pNewUISystem->Show(SEASON3B::INTERFACE_DUELWATCH_USERLIST);
+        }
+        return true;
+        case eBuff_HonorOfGladiator: {
+            g_RegisterBuffTime(buff, bufftime);
+        }
+        return true;
+    }
+    return false;
+}
+
 void InsertBuffLogicalEffect(eBuffState buff, OBJECT* o, const int bufftime)
 {
-    if (o && Hero && o == &Hero->Object)
+    if (!o || !Hero || o != &Hero->Object)
+        return;
+
+    if (StartHalloweenAndSealsLogic(buff, bufftime))
+        return;
+    if (StartScrollsAndPotionsLogic(buff, bufftime))
+        return;
+    (void)StartSeasonalAndDuelLogic(buff, bufftime);
+}
+
+static bool ClearHalloweenAndSealsLogic(eBuffState buff)
+{
+    switch (buff)
     {
-        switch (buff)
-        {
-            case eBuff_Hellowin1:
-            case eBuff_Hellowin2:
-            case eBuff_Hellowin3:
-            case eBuff_Hellowin4:
-            case eBuff_Hellowin5: {
-                g_RegisterBuffTime(buff, bufftime);
+        case eBuff_Hellowin1:
+        case eBuff_Hellowin2:
+        case eBuff_Hellowin3:
+        case eBuff_Hellowin4:
+        case eBuff_Hellowin5: {
+            g_UnRegisterBuffTime(buff);
 
-                if (buff == eBuff_Hellowin2)
-                {
-                    CharacterMachine->CalculateDamage();
-                }
-                if (buff == eBuff_Hellowin3)
-                {
-                    CharacterMachine->CalculateDefense();
-                }
-            }
-            break;
-            case eBuff_PcRoomSeal1:
-            case eBuff_PcRoomSeal2:
-            case eBuff_PcRoomSeal3: {
-                g_RegisterBuffTime(buff, bufftime);
-            }
-            break;
-            case eBuff_Seal1:
-            case eBuff_Seal2:
-            case eBuff_Seal3:
-            case eBuff_Seal4:
-            case eBuff_Seal_HpRecovery:
-            case eBuff_Seal_MpRecovery:
-            case eBuff_GuardCharm:
-            case eBuff_ItemGuardCharm:
-            case eBuff_AscensionSealMaster:
-            case eBuff_WealthSealMaster:
-            case eBuff_NewWealthSeal:
-            case eBuff_AG_Addition:
-            case eBuff_SD_Addition:
-            case eBuff_PartyExpBonus: {
-                g_RegisterBuffTime(buff, bufftime);
-            }
-            break;
-            case eBuff_EliteScroll1:
-            case eBuff_EliteScroll2:
-            case eBuff_EliteScroll3:
-            case eBuff_EliteScroll4:
-            case eBuff_EliteScroll5:
-            case eBuff_EliteScroll6:
-            case eBuff_Scroll_Battle:
-            case eBuff_Scroll_Strengthen:
-            case eBuff_Scroll_Healing: {
-                g_RegisterBuffTime(buff, bufftime);
+            if (buff == eBuff_Hellowin2)
+            {
+                int iBaseClass = gCharacterManager.GetBaseClass(Hero->Class);
 
-                if (buff == eBuff_EliteScroll2)
-                {
-                    CharacterMachine->CalculateDefense();
-                }
-                else if (buff == eBuff_EliteScroll3)
-                {
-                    CharacterMachine->CalculateDamage();
-                }
-                else if (buff == eBuff_EliteScroll4)
+                if (iBaseClass == CLASS_WIZARD || iBaseClass == CLASS_DARK || iBaseClass == CLASS_SUMMONER)
                 {
                     CharacterMachine->CalculateMagicDamage();
                 }
-            }
-            break;
-            case eBuff_SecretPotion1:
-            case eBuff_SecretPotion2:
-            case eBuff_SecretPotion3:
-            case eBuff_SecretPotion4:
-            case eBuff_SecretPotion5: {
-                g_RegisterBuffTime(buff, bufftime);
-
-                CharacterMachine->CalculateAll();
-            }
-            break;
-            case eBuff_CherryBlossom_Liguor:
-            case eBuff_CherryBlossom_RiceCake:
-            case eBuff_CherryBlossom_Petal: {
-                g_RegisterBuffTime(buff, bufftime);
-
-                if (buff == eBuff_CherryBlossom_Petal)
+                else
                 {
                     CharacterMachine->CalculateDamage();
                 }
             }
-            break;
-            case eBuff_SwellOfMagicPower: {
-                g_RegisterBuffTime(buff, bufftime);
-
-                if (buff == eBuff_SwellOfMagicPower)
-                {
-                    CharacterMachine->CalculateMagicDamage();
-                }
+            else if (buff == eBuff_Hellowin3)
+            {
+                CharacterMachine->CalculateDefense();
             }
-            break;
-            case eBuff_BlessingOfXmax:
-            case eBuff_CureOfSanta:
-            case eBuff_SafeGuardOfSanta:
-            case eBuff_StrengthOfSanta:
-            case eBuff_DefenseOfSanta:
-            case eBuff_QuickOfSanta:
-            case eBuff_LuckOfSanta: {
-                g_RegisterBuffTime(buff, bufftime);
-
-                wchar_t _Temp[256] = {};
-
-                if (buff == eBuff_BlessingOfXmax)
-                {
-                    g_pSystemLogBox->AddText(I18N::Game::TheAttackAndDefensePowerHaveIncreased,
-                                             SEASON3B::TYPE_SYSTEM_MESSAGE);
-                    CharacterMachine->CalculateDamage();
-                    CharacterMachine->CalculateDefense();
-                }
-                else if (buff == eBuff_StrengthOfSanta)
-                {
-                    mu_swprintf_trunc(_Temp, I18N::Game::AttackPowerHasIncreasedOfD, 30);
-                    g_pSystemLogBox->AddText(_Temp, SEASON3B::TYPE_SYSTEM_MESSAGE);
-
-                    CharacterMachine->CalculateDamage();
-                }
-                else if (buff == eBuff_DefenseOfSanta)
-                {
-                    mu_swprintf_trunc(_Temp, I18N::Game::DefenseHasIncreasedOfD, 100);
-                    g_pSystemLogBox->AddText(_Temp, SEASON3B::TYPE_SYSTEM_MESSAGE);
-
-                    CharacterMachine->CalculateDefense();
-                }
-                else if (buff == eBuff_QuickOfSanta)
-                {
-                    mu_swprintf_trunc(_Temp, I18N::Game::AttackSpeedHasIncreasedOfD, 15);
-                    g_pSystemLogBox->AddText(_Temp, SEASON3B::TYPE_SYSTEM_MESSAGE);
-                }
-                else if (buff == eBuff_LuckOfSanta)
-                {
-                    mu_swprintf_trunc(_Temp, I18N::Game::AGRecoverySpeedHasIncreasedOfD, 10);
-                    g_pSystemLogBox->AddText(_Temp, SEASON3B::TYPE_SYSTEM_MESSAGE);
-                }
-                else if (buff == eBuff_CureOfSanta)
-                {
-                    mu_swprintf_trunc(_Temp, I18N::Game::MaximumLifeHasBeenIncreasedOfD, 500);
-                    g_pSystemLogBox->AddText(_Temp, SEASON3B::TYPE_SYSTEM_MESSAGE);
-                }
-                else if (buff == eBuff_SafeGuardOfSanta)
-                {
-                    mu_swprintf_trunc(_Temp, I18N::Game::MaximumManaHasIncreasedOfD, 500);
-                    g_pSystemLogBox->AddText(_Temp, SEASON3B::TYPE_SYSTEM_MESSAGE);
-                }
-            }
-            break;
-            case eBuff_DuelWatch: {
-                g_pNewUISystem->HideAll();
-                g_pNewUISystem->Hide(SEASON3B::INTERFACE_MAINFRAME);
-                g_pNewUISystem->Hide(SEASON3B::INTERFACE_BUFF_WINDOW);
-                g_pNewUISystem->Show(SEASON3B::INTERFACE_DUELWATCH_MAINFRAME);
-                g_pNewUISystem->Show(SEASON3B::INTERFACE_DUELWATCH_USERLIST);
-            }
-            break;
-            case eBuff_HonorOfGladiator: {
-                g_RegisterBuffTime(buff, bufftime);
-            }
-            break;
         }
+        return true;
+        case eBuff_PcRoomSeal1:
+        case eBuff_PcRoomSeal2:
+        case eBuff_PcRoomSeal3: {
+            g_UnRegisterBuffTime(buff);
+        }
+        return true;
+        case eBuff_Seal1:
+        case eBuff_Seal2:
+        case eBuff_Seal3:
+        case eBuff_Seal4:
+        case eBuff_Seal_HpRecovery:
+        case eBuff_Seal_MpRecovery:
+        case eBuff_GuardCharm:
+        case eBuff_ItemGuardCharm:
+        case eBuff_AscensionSealMaster:
+        case eBuff_WealthSealMaster:
+        case eBuff_NewWealthSeal:
+        case eBuff_AG_Addition:
+        case eBuff_SD_Addition:
+        case eBuff_PartyExpBonus: {
+            g_UnRegisterBuffTime(buff);
+        }
+        return true;
     }
+    return false;
+}
+
+static bool ClearScrollsAndPotionsLogic(eBuffState buff)
+{
+    switch (buff)
+    {
+        case eBuff_EliteScroll1:
+        case eBuff_EliteScroll2:
+        case eBuff_EliteScroll3:
+        case eBuff_EliteScroll4:
+        case eBuff_EliteScroll5:
+        case eBuff_EliteScroll6:
+        case eBuff_Scroll_Battle:
+        case eBuff_Scroll_Strengthen:
+        case eBuff_Scroll_Healing: {
+            g_UnRegisterBuffTime(buff);
+
+            if (buff == eBuff_EliteScroll2)
+            {
+                CharacterMachine->CalculateDefense();
+            }
+            else if (buff == eBuff_EliteScroll3)
+            {
+                CharacterMachine->CalculateDamage();
+            }
+            else if (buff == eBuff_EliteScroll4)
+            {
+                CharacterMachine->CalculateMagicDamage();
+            }
+        }
+        return true;
+        case eBuff_SecretPotion1:
+        case eBuff_SecretPotion2:
+        case eBuff_SecretPotion3:
+        case eBuff_SecretPotion4:
+        case eBuff_SecretPotion5: {
+            g_UnRegisterBuffTime(buff);
+
+            CharacterMachine->CalculateAll();
+        }
+        return true;
+        case eBuff_CherryBlossom_Liguor:
+        case eBuff_CherryBlossom_RiceCake:
+        case eBuff_CherryBlossom_Petal: {
+            g_UnRegisterBuffTime(buff);
+
+            if (buff == eBuff_CherryBlossom_Petal)
+            {
+                CharacterMachine->CalculateDamage();
+            }
+        }
+        return true;
+        case eBuff_SwellOfMagicPower: {
+            g_UnRegisterBuffTime(buff);
+
+            CharacterMachine->CalculateMagicDamage();
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool ClearSeasonalAndDuelLogic(eBuffState buff)
+{
+    switch (buff)
+    {
+        case eBuff_BlessingOfXmax:
+        case eBuff_CureOfSanta:
+        case eBuff_SafeGuardOfSanta:
+        case eBuff_StrengthOfSanta:
+        case eBuff_DefenseOfSanta:
+        case eBuff_QuickOfSanta:
+        case eBuff_LuckOfSanta: {
+            g_UnRegisterBuffTime(buff);
+
+            if (buff == eBuff_BlessingOfXmax)
+            {
+                CharacterMachine->CalculateDamage();
+                CharacterMachine->CalculateDefense();
+            }
+            else if (buff == eBuff_StrengthOfSanta)
+            {
+                CharacterMachine->CalculateDamage();
+            }
+            else if (buff == eBuff_DefenseOfSanta)
+            {
+                CharacterMachine->CalculateDefense();
+            }
+        }
+        return true;
+        case eBuff_DuelWatch: {
+            g_pNewUISystem->Hide(SEASON3B::INTERFACE_DUELWATCH_MAINFRAME);
+            g_pNewUISystem->Hide(SEASON3B::INTERFACE_DUELWATCH_USERLIST);
+            g_pNewUISystem->Show(SEASON3B::INTERFACE_MAINFRAME);
+            g_pNewUISystem->Show(SEASON3B::INTERFACE_BUFF_WINDOW);
+        }
+        return true;
+        case eBuff_HonorOfGladiator: {
+            g_UnRegisterBuffTime(buff);
+        }
+        return true;
+    }
+    return false;
 }
 
 void ClearBuffLogicalEffect(eBuffState buff, OBJECT* o)
 {
-    if (o && Hero && o == &Hero->Object)
-    {
-        switch (buff)
-        {
-            case eBuff_Hellowin1:
-            case eBuff_Hellowin2:
-            case eBuff_Hellowin3:
-            case eBuff_Hellowin4:
-            case eBuff_Hellowin5: {
-                g_UnRegisterBuffTime(buff);
+    if (!o || !Hero || o != &Hero->Object)
+        return;
 
-                if (buff == eBuff_Hellowin2)
-                {
-                    int iBaseClass = gCharacterManager.GetBaseClass(Hero->Class);
-
-                    if (iBaseClass == CLASS_WIZARD || iBaseClass == CLASS_DARK || iBaseClass == CLASS_SUMMONER)
-                    {
-                        CharacterMachine->CalculateMagicDamage();
-                    }
-                    else
-                    {
-                        CharacterMachine->CalculateDamage();
-                    }
-                }
-                else if (buff == eBuff_Hellowin3)
-                {
-                    CharacterMachine->CalculateDefense();
-                }
-            }
-            break;
-            case eBuff_PcRoomSeal1:
-            case eBuff_PcRoomSeal2:
-            case eBuff_PcRoomSeal3: {
-                g_UnRegisterBuffTime(buff);
-            }
-            break;
-            case eBuff_Seal1:
-            case eBuff_Seal2:
-            case eBuff_Seal3:
-            case eBuff_Seal4:
-            case eBuff_Seal_HpRecovery:
-            case eBuff_Seal_MpRecovery:
-            case eBuff_GuardCharm:
-            case eBuff_ItemGuardCharm:
-            case eBuff_AscensionSealMaster:
-            case eBuff_WealthSealMaster:
-            case eBuff_NewWealthSeal:
-            case eBuff_AG_Addition:
-            case eBuff_SD_Addition:
-            case eBuff_PartyExpBonus: {
-                g_UnRegisterBuffTime(buff);
-            }
-            break;
-            case eBuff_EliteScroll1:
-            case eBuff_EliteScroll2:
-            case eBuff_EliteScroll3:
-            case eBuff_EliteScroll4:
-            case eBuff_EliteScroll5:
-            case eBuff_EliteScroll6:
-            case eBuff_Scroll_Battle:
-            case eBuff_Scroll_Strengthen:
-            case eBuff_Scroll_Healing: {
-                g_UnRegisterBuffTime(buff);
-
-                if (buff == eBuff_EliteScroll2)
-                {
-                    CharacterMachine->CalculateDefense();
-                }
-                else if (buff == eBuff_EliteScroll3)
-                {
-                    CharacterMachine->CalculateDamage();
-                }
-                else if (buff == eBuff_EliteScroll4)
-                {
-                    CharacterMachine->CalculateMagicDamage();
-                }
-            }
-            break;
-            case eBuff_SecretPotion1:
-            case eBuff_SecretPotion2:
-            case eBuff_SecretPotion3:
-            case eBuff_SecretPotion4:
-            case eBuff_SecretPotion5: {
-                g_UnRegisterBuffTime(buff);
-
-                CharacterMachine->CalculateAll();
-            }
-            break;
-            case eBuff_CherryBlossom_Liguor:
-            case eBuff_CherryBlossom_RiceCake:
-            case eBuff_CherryBlossom_Petal: {
-                g_UnRegisterBuffTime(buff);
-
-                if (buff == eBuff_CherryBlossom_Petal)
-                {
-                    CharacterMachine->CalculateDamage();
-                }
-            }
-            break;
-            case eBuff_SwellOfMagicPower: {
-                g_UnRegisterBuffTime(buff);
-
-                CharacterMachine->CalculateMagicDamage();
-            }
-            break;
-            case eBuff_BlessingOfXmax:
-            case eBuff_CureOfSanta:
-            case eBuff_SafeGuardOfSanta:
-            case eBuff_StrengthOfSanta:
-            case eBuff_DefenseOfSanta:
-            case eBuff_QuickOfSanta:
-            case eBuff_LuckOfSanta: {
-                g_UnRegisterBuffTime(buff);
-
-                if (buff == eBuff_BlessingOfXmax)
-                {
-                    CharacterMachine->CalculateDamage();
-                    CharacterMachine->CalculateDefense();
-                }
-                else if (buff == eBuff_StrengthOfSanta)
-                {
-                    CharacterMachine->CalculateDamage();
-                }
-                else if (buff == eBuff_DefenseOfSanta)
-                {
-                    CharacterMachine->CalculateDefense();
-                }
-            }
-            break;
-            case eBuff_DuelWatch: {
-                g_pNewUISystem->Hide(SEASON3B::INTERFACE_DUELWATCH_MAINFRAME);
-                g_pNewUISystem->Hide(SEASON3B::INTERFACE_DUELWATCH_USERLIST);
-                g_pNewUISystem->Show(SEASON3B::INTERFACE_MAINFRAME);
-                g_pNewUISystem->Show(SEASON3B::INTERFACE_BUFF_WINDOW);
-            }
-            break;
-            case eBuff_HonorOfGladiator: {
-                g_UnRegisterBuffTime(buff);
-            }
-            break;
-        }
-    }
+    if (ClearHalloweenAndSealsLogic(buff))
+        return;
+    if (ClearScrollsAndPotionsLogic(buff))
+        return;
+    (void)ClearSeasonalAndDuelLogic(buff);
 }
 
-void InsertBuffPhysicalEffect(eBuffState buff, OBJECT* o)
+static void StartStunVisual(OBJECT* o)
+{
+    DeleteEffect(BITMAP_SKULL, o, 5);
+
+    vec3_t Angle;
+    vec3_t Position;
+    VectorCopy(o->Position, Position);
+    Vector(0.f, 0.f, 90.f, Angle);
+    CreateJoint(MODEL_SPEARSKILL, Position, Position, Angle, 8, o, 30.0f);
+    Position[2] -= 10.f;
+    Vector(0.f, 0.f, 180.f, Angle);
+    CreateJoint(MODEL_SPEARSKILL, Position, Position, Angle, 8, o, 30.0f);
+    Position[2] -= 10.f;
+    Vector(0.f, 0.f, 270.f, Angle);
+    CreateJoint(MODEL_SPEARSKILL, Position, Position, Angle, 8, o, 30.0f);
+}
+
+static bool StartTempleAndDebuffVisuals(eBuffState buff, OBJECT* o)
 {
     switch (buff)
     {
@@ -15221,7 +15779,7 @@ void InsertBuffPhysicalEffect(eBuffState buff, OBJECT* o)
                 CreateEffect(BITMAP_SHOCK_WAVE, o->Position, o->Angle, Light, 10, o);
             }
         }
-        break;
+        return true;
         case eBuff_WizDefense: {
             if (o->Type == MODEL_PLAYER)
             {
@@ -15233,18 +15791,17 @@ void InsertBuffPhysicalEffect(eBuffState buff, OBJECT* o)
                 }
             }
         }
-        break;
+        return true;
         case eBuff_AddAG: {
             DeleteEffect(BITMAP_LIGHT, o, 2);
             CreateEffect(BITMAP_LIGHT, o->Position, o->Angle, o->Light, 2, o);
         }
-        break;
-
+        return true;
         case eBuff_Life: {
             DeleteEffect(BITMAP_LIGHT, o, 1);
             CreateEffect(BITMAP_LIGHT, o->Position, o->Angle, o->Light, 1, o);
         }
-        break;
+        return true;
         case eDeBuff_Harden: {
             vec3_t Angle;
             VectorCopy(o->Angle, Angle);
@@ -15255,7 +15812,7 @@ void InsertBuffPhysicalEffect(eBuffState buff, OBJECT* o)
             Angle[2] += 180.f;
             CreateEffect(MODEL_ICE, o->Position, Angle, o->Light, 2, o);
         }
-        break;
+        return true;
         case eDeBuff_Defense: {
             vec3_t Light = {1.0f, 1.f, 1.f};
             DeleteEffect(BITMAP_SKULL, o, 0);
@@ -15263,64 +15820,58 @@ void InsertBuffPhysicalEffect(eBuffState buff, OBJECT* o)
 
             PlayBuffer(SOUND_BLOODATTACK, o);
         }
-        break;
-        case eDeBuff_Stun: {
-            DeleteEffect(BITMAP_SKULL, o, 5);
-
-            vec3_t Angle;
-            vec3_t Position;
-            VectorCopy(o->Position, Position);
-            Vector(0.f, 0.f, 90.f, Angle);
-            CreateJoint(MODEL_SPEARSKILL, Position, Position, Angle, 8, o, 30.0f);
-            Position[2] -= 10.f;
-            Vector(0.f, 0.f, 180.f, Angle);
-            CreateJoint(MODEL_SPEARSKILL, Position, Position, Angle, 8, o, 30.0f);
-            Position[2] -= 10.f;
-            Vector(0.f, 0.f, 270.f, Angle);
-            CreateJoint(MODEL_SPEARSKILL, Position, Position, Angle, 8, o, 30.0f);
-        }
-        break;
+        return true;
+        case eDeBuff_Stun:
+            StartStunVisual(o);
+            return true;
         case eDeBuff_NeilDOT: {
             g_SummonSystem.CreateDamageOfTimeEffect(AT_SKILL_SUMMON_REQUIEM, o);
         }
-        break;
+        return true;
         case eDeBuff_SahamuttDOT: {
             g_SummonSystem.CreateDamageOfTimeEffect(AT_SKILL_SUMMON_EXPLOSION, o);
         }
-        break;
+        return true;
+    }
+    return false;
+}
+
+static bool StartDebuffAndRageVisuals(eBuffState buff, OBJECT* o)
+{
+    switch (buff)
+    {
         case eBuff_Thorns: {
             vec3_t vLight;
             Vector(0.9f, 0.6f, 0.1f, vLight);
             CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 43, o, 50.f, 0, 0, 0, 0, vLight);
         }
-        break;
+        return true;
         case eDeBuff_Blind: {
             vec3_t vLight;
             Vector(1.0f, 1.0f, 1.0f, vLight);
             CreateEffect(MODEL_ALICE_BUFFSKILL_EFFECT, o->Position, o->Angle, vLight, 3, o);
         }
-        break;
+        return true;
         case eDeBuff_Sleep: {
             vec3_t vLight;
             Vector(0.7f, 0.1f, 0.9f, vLight);
             CreateEffect(MODEL_ALICE_BUFFSKILL_EFFECT, o->Position, o->Angle, vLight, 4, o);
         }
-        break;
+        return true;
         case eDeBuff_AttackDown: {
             vec3_t vLight;
             Vector(1.4f, 0.2f, 0.2f, vLight);
             CreateEffect(BITMAP_SHINY + 6, o->Position, o->Angle, vLight, 1, o, -1, 0, 0, 0, 0.5f);
             CreateEffect(BITMAP_PIN_LIGHT, o->Position, o->Angle, vLight, 1, o, -1, 0, 0, 0, 1.f);
         }
-        break;
-
+        return true;
         case eDeBuff_DefenseDown: {
             vec3_t vLight;
             Vector(0.25f, 1.0f, 0.7f, vLight);
             CreateEffect(BITMAP_SHINY + 6, o->Position, o->Angle, vLight, 2, o, -1, 0, 0, 0, 0.5f);
             CreateEffect(BITMAP_PIN_LIGHT, o->Position, o->Angle, vLight, 2, o, -1, 0, 0, 0, 1.f);
         }
-        break;
+        return true;
         case eBuff_Berserker: {
             vec3_t vLight[2];
             Vector(0.9f, 0.0f, 0.1f, vLight[0]);
@@ -15338,36 +15889,44 @@ void InsertBuffPhysicalEffect(eBuffState buff, OBJECT* o)
             DeleteEffect(BITMAP_LIGHT_MARKS, o);
             CreateEffect(BITMAP_LIGHT_MARKS, o->Position, o->Angle, vLight[0], 0, o);
         }
-        break;
+        return true;
+    }
+    return false;
+}
+
+static bool StartRageAndEventVisuals(eBuffState buff, OBJECT* o)
+{
+    switch (buff)
+    {
         case eDeBuff_FlameStrikeDamage: {
             CreateEffect(BITMAP_FIRE_CURSEDLICH, o->Position, o->Angle, o->Light, 2, o);
         }
-        break;
+        return true;
         case eDeBuff_GiganticStormDamage: {
             DeleteEffect(BITMAP_JOINT_THUNDER, o, 0);
             CreateEffect(BITMAP_JOINT_THUNDER, o->Position, o->Angle, o->Light, 0, o);
         }
-        break;
+        return true;
         case eDeBuff_LightningShockDamage: {
             CreateEffect(MODEL_LIGHTNING_SHOCK, o->Position, o->Angle, o->Light, 2, o);
         }
-        break;
+        return true;
         case eDeBuff_BlowOfDestruction: {
             CreateEffect(MODEL_ICE, o->Position, o->Angle, o->Light);
         }
-        break;
+        return true;
         case eBuff_Doppelganger_Ascension: {
             PlayBuffer(SOUND_SKILL_BERSERKER);
             CreateEffect(MODEL_CHANGE_UP_EFF, o->Position, o->Angle, o->Light, 2, o);
             CreateEffect(MODEL_CHANGE_UP_CYLINDER, o->Position, o->Angle, o->Light, 2, o);
             CreateEffect(MODEL_INFINITY_ARROW3, o->Position, o->Angle, o->Light, 1, o);
         }
-        break;
+        return true;
         case eBuff_SD_Addition: {
             DeleteEffect(MODEL_EFFECT_SD_AURA, o);
             CreateEffect(MODEL_EFFECT_SD_AURA, o->Position, o->Angle, o->Light, 0, o);
         }
-        break;
+        return true;
         case eBuff_AG_Addition: {
             DeleteParticle(BITMAP_AG_ADDITION_EFFECT);
 
@@ -15378,26 +15937,36 @@ void InsertBuffPhysicalEffect(eBuffState buff, OBJECT* o)
                 CreateParticle(BITMAP_AG_ADDITION_EFFECT, o->Position, o->Angle, o->Light, 2, 1.0f, o);
             }
         }
-        break;
+        return true;
         case eBuff_Att_up_Ourforces: {
             DeleteEffect(BITMAP_LIGHT_RED, o, 1);
             CreateEffect(BITMAP_LIGHT_RED, o->Position, o->Angle, o->Light, 1, o, -1, 0, 0, 0, 1.5f);
         }
-        break;
+        return true;
         case eBuff_Hp_up_Ourforces: {
             DeleteEffect(BITMAP_LIGHT_RED, o, 0);
             CreateEffect(BITMAP_LIGHT_RED, o->Position, o->Angle, o->Light, 0, o, -1, 0, 0, 0, 1.5f);
         }
-        break;
+        return true;
         case eBuff_Def_up_Ourforces: {
             DeleteEffect(BITMAP_LIGHT_RED, o, 2);
             CreateEffect(BITMAP_LIGHT_RED, o->Position, o->Angle, o->Light, 2, o, -1, 0, 0, 0, 1.5f);
         }
-        break;
+        return true;
     }
+    return false;
 }
 
-void ClearBuffPhysicalEffect(eBuffState buff, OBJECT* o)
+void InsertBuffPhysicalEffect(eBuffState buff, OBJECT* o)
+{
+    if (StartTempleAndDebuffVisuals(buff, o))
+        return;
+    if (StartDebuffAndRageVisuals(buff, o))
+        return;
+    (void)StartRageAndEventVisuals(buff, o);
+}
+
+static bool ClearTempleAndDebuffVisuals(eBuffState buff, OBJECT* o)
 {
     switch (buff)
     {
@@ -15407,38 +15976,32 @@ void ClearBuffPhysicalEffect(eBuffState buff, OBJECT* o)
                 DeleteEffect(MODEL_CURSEDTEMPLE_PRODECTION_SKILL, o);
             }
         }
-        break;
-
+        return true;
         case eBuff_Defense: {
             DeleteJoint(MODEL_SPEARSKILL, o, 4);
             DeleteJoint(MODEL_SPEARSKILL, o, 9);
         }
-        break;
-
+        return true;
         case eBuff_AddAG: {
             DeleteEffect(BITMAP_LIGHT, o, 2);
         }
-        break;
-
+        return true;
         case eBuff_Life: {
             DeleteEffect(BITMAP_LIGHT, o, 1);
         }
-        break;
-
+        return true;
         case eBuff_WizDefense: {
             if (o->Type == MODEL_PLAYER)
             {
                 DeleteJoint(MODEL_SPEARSKILL, o, 0);
             }
         }
-        break;
-
+        return true;
         case eBuff_HelpNpc: {
             DeleteJoint(MODEL_SPEARSKILL, o, 4);
             DeleteJoint(MODEL_SPEARSKILL, o, 9);
         }
-        break;
-
+        return true;
         case eBuff_RemovalMagic: {
             DeleteEffect(BITMAP_LIGHT, o, 2);
             DeleteEffect(BITMAP_LIGHT, o, 1);
@@ -15447,59 +16010,58 @@ void ClearBuffPhysicalEffect(eBuffState buff, OBJECT* o)
             DeleteJoint(MODEL_SPEARSKILL, o, 9);
             DeleteJoint(MODEL_SPEARSKILL, o, 0);
         }
-        break;
+        return true;
         case eDeBuff_CursedTempleRestraint: {
             if (g_isCharacterBuff(o, eDeBuff_CursedTempleRestraint))
             {
                 DeleteEffect(MODEL_CURSEDTEMPLE_RESTRAINT_SKILL, o);
             }
         }
-        break;
-
+        return true;
         case eDeBuff_Defense: {
             DeleteEffect(BITMAP_SKULL, o, 0);
         }
-        break;
-
+        return true;
         case eDeBuff_Stun: {
             DeleteEffect(BITMAP_SKULL, o, 5);
         }
-        break;
-
+        return true;
         case eDeBuff_NeilDOT: {
             g_SummonSystem.RemoveDamageOfTimeEffect(AT_SKILL_SUMMON_REQUIEM, o);
         }
-        break;
-
+        return true;
         case eDeBuff_SahamuttDOT: {
             g_SummonSystem.RemoveDamageOfTimeEffect(AT_SKILL_SUMMON_EXPLOSION, o);
         }
-        break;
+        return true;
+    }
+    return false;
+}
 
+static bool ClearDebuffAndRageVisuals(eBuffState buff, OBJECT* o)
+{
+    switch (buff)
+    {
         case eBuff_Thorns: {
             DeleteJoint(BITMAP_FLARE, o, 43);
         }
-        break;
-
+        return true;
         case eDeBuff_Sleep: {
             DeleteEffect(MODEL_ALICE_BUFFSKILL_EFFECT, o, 4);
         }
-        break;
-
+        return true;
         case eDeBuff_Blind: {
             DeleteEffect(MODEL_ALICE_BUFFSKILL_EFFECT, o, 3);
         }
-        break;
-
+        return true;
         case eDeBuff_AttackDown:
             DeleteEffect(BITMAP_SHINY + 6, o, 1);
             DeleteEffect(BITMAP_PIN_LIGHT, o, 1);
-            break;
-
+            return true;
         case eDeBuff_DefenseDown:
             DeleteEffect(BITMAP_SHINY + 6, o, 2);
             DeleteEffect(BITMAP_PIN_LIGHT, o, 2);
-            break;
+            return true;
         case eBuff_Berserker: {
             for (int i = 0; i < 4; ++i)
             {
@@ -15509,51 +16071,69 @@ void ClearBuffPhysicalEffect(eBuffState buff, OBJECT* o)
             }
             DeleteEffect(BITMAP_LIGHT_MARKS, o);
         }
-        break;
+        return true;
+    }
+    return false;
+}
+
+static bool ClearRageAndEventVisuals(eBuffState buff, OBJECT* o)
+{
+    switch (buff)
+    {
         case eDeBuff_FlameStrikeDamage: {
             // 			DeleteEffect(BITMAP_FIRE_CURSEDLICH, o, 2);
         }
-        break;
+        return true;
         case eDeBuff_GiganticStormDamage: {
             // 			DeleteEffect(BITMAP_JOINT_THUNDER, o, 0);
         }
-        break;
+        return true;
         case eDeBuff_LightningShockDamage: {
             // 			DeleteEffect(MODEL_LIGHTNING_SHOCK, o, 2);
         }
-        break;
+        return true;
         case eDeBuff_BlowOfDestruction: {
         }
-        break;
+        return true;
         case eBuff_SwellOfMagicPower: {
             DeleteEffect(MODEL_SWELL_OF_MAGICPOWER_BUFF_EFF, o, 0);
         }
-        break;
+        return true;
         case eBuff_Doppelganger_Ascension: {
             DeleteEffect(BITMAP_JOINT_THUNDER, o, 0);
         }
-        break;
+        return true;
         case eBuff_SD_Addition: {
             DeleteEffect(MODEL_EFFECT_SD_AURA, o);
         }
-        break;
+        return true;
         case eBuff_AG_Addition: {
             DeleteParticle(BITMAP_AG_ADDITION_EFFECT);
         }
-        break;
+        return true;
         case eBuff_Att_up_Ourforces: {
             DeleteEffect(BITMAP_LIGHT_RED, o, 1);
         }
-        break;
+        return true;
         case eBuff_Hp_up_Ourforces: {
             DeleteEffect(BITMAP_LIGHT_RED, o, 0);
         }
-        break;
+        return true;
         case eBuff_Def_up_Ourforces: {
             DeleteEffect(BITMAP_LIGHT_RED, o, 2);
         }
-        break;
+        return true;
     }
+    return false;
+}
+
+void ClearBuffPhysicalEffect(eBuffState buff, OBJECT* o)
+{
+    if (ClearTempleAndDebuffVisuals(buff, o))
+        return;
+    if (ClearDebuffAndRageVisuals(buff, o))
+        return;
+    (void)ClearRageAndEventVisuals(buff, o);
 }
 
 void RegisterBuff(eBuffState buff, OBJECT* o, const int bufftime)
