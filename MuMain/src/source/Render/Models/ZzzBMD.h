@@ -390,6 +390,13 @@ public:
     //#endif //USE_SHADOWVOLUME
 private:
     BMD(const BMD& b);
+    bool AllocateArchiveRecords();
+    struct EagerSkinBounds;
+    void SkinEditorGeometry(float (*boneMatrix)[3][4], bool translate, float scale,
+        bool computeBounds, EagerSkinBounds& bounds);
+    void ReleaseBoneTracks();
+    void ReleaseActionPositions();
+    void ReleaseMeshRecords();
     bool OpenPackedModel(const std::wstring& modelPath, std::span<const std::uint8_t> fileData);
 
     struct MeshDraw
