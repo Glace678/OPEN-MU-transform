@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -20,6 +21,7 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+#include <unistd.h>
 
 namespace
 {
@@ -27,6 +29,43 @@ namespace fs = std::filesystem;
 constexpr int kContextSize = 32;
 constexpr std::array kCategories{"Player", "Monster", "NPC"};
 constexpr GLuint kProbeBitmapIndex = 1;  // one asset lives in the cache at a time
+
+// The game's .NET bridge can write a wide diagnostic before main. With
+// libstdc++ this can leave narrow std::cout silent even after unsyncing it.
+// Keep the probe's machine-readable output independent of C stream orientation.
+class ProbeOutputBuffer final : public std::streambuf
+{
+protected:
+    std::streamsize xsputn(const char* data, std::streamsize size) override
+    {
+        std::streamsize written = 0;
+        while (written < size)
+        {
+            const auto n = ::write(STDOUT_FILENO, data + written, static_cast<std::size_t>(size - written));
+            if (n < 0 && errno == EINTR)
+                continue;
+            if (n <= 0)
+                break;
+            written += n;
+        }
+        return written;
+    }
+
+    int_type overflow(int_type value) override
+    {
+        if (traits_type::eq_int_type(value, traits_type::eof()))
+            return traits_type::not_eof(value);
+        const char c = traits_type::to_char_type(value);
+        return xsputn(&c, 1) == 1 ? value : traits_type::eof();
+    }
+};
+
+std::ostream& ProbeOutput()
+{
+    static ProbeOutputBuffer buffer;
+    static std::ostream output(&buffer);
+    return output;
+}
 
 class HeadlessContext
 {
@@ -173,7 +212,7 @@ bool ProbeModel(const fs::path& path, bool details)
         int triangles = 0;
         for (int mesh = 0; mesh < model.NumMeshs; ++mesh)
             triangles += model.Meshs[mesh].NumTriangles;
-        std::cout << "meshes=" << model.NumMeshs << " triangles=" << triangles << ' ';
+        ProbeOutput() << "meshes=" << model.NumMeshs << " triangles=" << triangles << ' ';
     }
     return true;
 }
@@ -198,7 +237,7 @@ bool ProbeTexture(fs::path path, const std::string& extension, bool details)
         RHI::BindTexture(RHI::TextureHandle{texture->TextureNumber}, 0);
         glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &filter);
         glGetTexLevelParameteriv(GL_TEXTURE_2D, 1, GL_TEXTURE_WIDTH, &mipWidth);
-        std::cout << "width=" << texture->Width << " height=" << texture->Height
+        ProbeOutput() << "width=" << texture->Width << " height=" << texture->Height
                   << " mip=" << mipWidth << " trilinear=" << (filter == GL_LINEAR_MIPMAP_LINEAR) << ' ';
     }
     Bitmaps.UnloadImage(kProbeBitmapIndex, true);
@@ -240,7 +279,7 @@ bool ProbeCategory(const fs::path& category)
             ++failures;
         }
     }
-    std::cout << category.filename() << ": " << models << " models, " << textures << " textures, "
+    ProbeOutput() << category.filename() << ": " << models << " models, " << textures << " textures, "
               << failures << " failures\n";
     return models > 0 && textures > 0 && failures == 0;
 }
@@ -262,9 +301,6 @@ bool ProbePrewarm(const fs::path& root, std::uint64_t expected)
 
 int main(int argc, char** argv)
 {
-    // A missing optional managed library may log with wprintf before main.
-    // Keep our narrow output usable even when C stdout is already wide.
-    std::ios::sync_with_stdio(false);
     int arg = 1;
     const bool stock = arg < argc && std::string_view(argv[arg]) == "--stock";
     if (stock)
@@ -315,7 +351,7 @@ int main(int argc, char** argv)
                 const auto ext = Lower(asset.extension().string());
                 const bool supported = ext == ".bmd" || ext == ".ozj" || ext == ".ozt";
                 const bool passed = supported && ProbeFile(asset, ext, true);
-                std::cout << (passed ? "PASS " : "FAIL ") << asset << '\n';
+                ProbeOutput() << (passed ? "PASS " : "FAIL ") << asset << '\n';
                 ok = passed && ok;
             }
         }
@@ -326,7 +362,7 @@ int main(int argc, char** argv)
         }
 
         const auto stats = mu::hd::GetCacheStats();
-        std::cout << "cache hits=" << stats.hits << " builds=" << stats.builds << " writes=" << stats.writes
+        ProbeOutput() << "cache hits=" << stats.hits << " builds=" << stats.builds << " writes=" << stats.writes
                   << " fallbacks=" << stats.fallbacks << " hd=" << g_HDRemaster << '\n';
         if (cacheAssertion == "cold")
             ok = (stats.builds > 0 && stats.writes > 0 && stats.hits == 0) && ok;

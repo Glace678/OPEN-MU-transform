@@ -8,6 +8,8 @@ on:
       - 'MuMain/CMakeLists.txt'
       - 'MuMain/cmake/**'
       - 'MuMain/tools/HdAssetProbe/**'
+      - 'MuMain/tools/HdRemaster/**'
+      - 'MuMain/tests/render/**'
       - '.github/workflows/faithful-hd.yml'
       - '.github/workflows/mumain-linux-build.yml'
   push:
@@ -18,6 +20,8 @@ on:
       - 'MuMain/CMakeLists.txt'
       - 'MuMain/cmake/**'
       - 'MuMain/tools/HdAssetProbe/**'
+      - 'MuMain/tools/HdRemaster/**'
+      - 'MuMain/tests/render/**'
       - '.github/workflows/faithful-hd.yml'
       - '.github/workflows/mumain-linux-build.yml'
   workflow_dispatch:
