@@ -17,7 +17,9 @@
 - [ConfigurableIpResolver.cs](ConfigurableIpResolver.cs)：监听/连接地址配置。
 - [CapturedPacketReader.cs](CapturedPacketReader.cs)：受支持的包记录读取。
 - [IPacketCaptureSink.cs](IPacketCaptureSink.cs)：包捕获输出边界。
-- [Packets](Packets)：自动生成包结构与定义相关工件。
+- [Packets](Packets)：包定义、生成器输入及协议类型。
+- [PacketDefinitions.xsd](Packets/PacketDefinitions.xsd)：协议描述的 XML schema。
+- [GenerateRefStructs.xslt](Packets/GenerateRefStructs.xslt)：从定义生成 ref struct；新协议修改走定义和生成流程，不改产物。
 - [PacketTwister](PacketTwister)：旧协议混淆兼容与生成代码。
 
 ## 动手顺序

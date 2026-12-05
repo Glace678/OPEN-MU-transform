@@ -12,6 +12,8 @@
 - [BlueprintPatch.cs](BlueprintPatch.cs)：重写世界前提相关变更。
 - [ChronicleStore.cs](ChronicleStore.cs)：读写存档、修订与并发控制。
 - [StoryWire.cs](StoryWire.cs)：请求、页和面板二进制布局。
+- [StoryPacketHandlerPlugIn.cs](../../GameServer/Narrative/StoryPacketHandlerPlugIn.cs)：当前远端收包及访问控制的入口。
+- [StorySession.cs](../../GameServer/Narrative/StorySession.cs)：当前服务端会话与命令衔接。
 - [StoryView.cs](StoryView.cs)：玩家能读取的叙事视图。
 - [ModelCluster.cs](ModelCluster.cs)：候选模型集群和路由调用。
 - [ModelRegistry.cs](ModelRegistry.cs)：路由/模型装载。

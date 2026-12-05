@@ -32,8 +32,10 @@ flowchart LR
 ```
 
 1. [Core](MuMain/src/source/Core/README.md) 采事件和时间；同帧状态消费顺序不能颠倒。
-2. [Render](MuMain/src/source/Render/README.md) 处理 BMD 姿态、地形、固定步长特效和高清缓存。骨骼 GPU 上限、地形裁剪及光照上传的详细边界以实现和 CI 为准，不能拿未合入 PR 当当前基线。
-3. [UI](MuMain/src/source/UI/README.md) 使用共享文本排版/字体度量；屏幕缩放、输入命中区和字体字形缓存不能各用一套坐标。
+2. [BMDPoseDispatch](MuMain/src/source/Render/Models/BMDPoseDispatch.h) 封装姿态调度；[BoneUBO](MuMain/src/source/Render/Core/BoneUBO.h) 为 200 骨骼的矩阵调色板分配布局。提交侧保持行布局、骨骼编号和 CPU 回退。
+3. [TerrainVisibility](MuMain/src/source/Render/Terrain/TerrainVisibility.h) 提供地形可见性边界；[TerrainLightGrid](MuMain/src/source/Render/Terrain/TerrainLightGrid.h) 帮助限制光照更新范围，不把画面裁剪当逻辑裁剪。
+4. [EffectStep](MuMain/src/source/Render/Effects/EffectStep.h) 按 40 ms（25 Hz）推进效果事件，绘制帧用插值，不重复发射粒子或处理伤害。模型与贴图从合法的资产加载，衍生缓存不覆盖原件。
+5. [UI](MuMain/src/source/UI/README.md) 使用共享文本排版/字体度量；屏幕缩放、输入命中区和字体字形缓存不能各用一套坐标。
 
 ## 2. C++、NativeAOT 与 OpenMU 跨端协议
 
@@ -62,7 +64,7 @@ flowchart LR
     Player --> View[AOI与远端视图]
 ```
 
-- 地图拥有 AI 调度与寻路生命周期；不要把查路临时空间跨并发用途复用。
+- 地图拥有 AI 调度与寻路生命周期。[MapAiScheduler](OpenMU/src/GameLogic/NPC/MapAiScheduler.cs) 按分片堆管理单调截止时刻，仅非空分片启动定时器；[PathFinder](OpenMU/src/Pathfinding/PathFinder.cs) 的工作区不能跨并发任务共用。
 - 战斗和掉落要保持随机数使用位置、阶段顺序和整数舍入。数值实验室不代替生产线路测试。
 - 角色通过上下文保存，PostgreSQL 与内存测试约束不同。详见 [GameLogic](OpenMU/src/GameLogic/README.md)、[Persistence](OpenMU/src/Persistence/README.md)。
 
@@ -81,4 +83,5 @@ flowchart LR
     Overlay --> Runtime
 ```
 
+[StoryPacketHandlerPlugIn](OpenMU/src/GameServer/Narrative/StoryPacketHandlerPlugIn.cs) 是当前服务端协议入口，[StoryHost](OpenMU/src/GameServer/Narrative/StoryHost.cs) 与 [StorySession](OpenMU/src/GameServer/Narrative/StorySession.cs) 负责调用边界和会话。
 编年史不依赖高清资源；高清导出无需世界存档或模型 API。叙事启用、隔离与模型路由见 [Narrative](OpenMU/src/GameLogic/Narrative/README.md)。原始资产、缓存与覆盖目录的规则见 [高清工具](tools/hd-remaster/README.md)。
