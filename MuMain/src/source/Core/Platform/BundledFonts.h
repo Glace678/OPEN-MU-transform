@@ -3,7 +3,7 @@
 
 namespace mu::pixel
 {
-inline constexpr wchar_t kFamily[] = L"MU Grid 16";
+inline constexpr wchar_t kFamily[] = L"MU Label";
 bool                     InitializePack();
 const Atlas&             GameAtlas();
 void                     SetRegion(Region region);

@@ -12,6 +12,8 @@
 
 typedef std::list<DWORD> DWordList;
 
+namespace UI::Layout { class SidePanel; }
+
 namespace SEASON3B
 {
 class CNewUIMyQuestInfoWindow : public CNewUIObj
@@ -84,6 +86,9 @@ private:
 
     bool BtnProcess();
 
+    UI::Layout::SidePanel Panel() const;
+    void PlacePanelControls();
+    void RefreshSummaryLayout();
     void RenderFrame();
     void RenderSubjectTexts();
     void RenderQuestInfo();
@@ -111,5 +116,8 @@ private:
     CUIQuestContentsListBox m_QuestContentsListBox;
     wchar_t                 m_aszMsg[2][64];
     int                     m_nMsgLine;
+    int                     m_summaryWidth = 0;
+    std::uint32_t           m_summaryRevision = 0;
+    bool                    m_showRewards = false;
 };
 }

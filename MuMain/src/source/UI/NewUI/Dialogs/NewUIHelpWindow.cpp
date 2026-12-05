@@ -2,6 +2,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Core/Platform/BundledFonts.h"
 #include "UI/NewUI/Dialogs/NewUIHelpWindow.h"
 #include "UI/NewUI/NewUISystem.h"
 #include "Engine/Object/ZzzInventory.h"
@@ -83,6 +84,15 @@ void SEASON3B::CNewUIHelpWindow::SetPos(int x, int y)
     m_Pos.y = y;
 }
 
+namespace
+{
+UI::Options::Rect HelpAt(UI::Options::Rect r)
+{
+    return UI::Options::ScreenRect(r, 0, 0,
+                                   UI::Layout::PanelCanvas::ForRates(g_fScreenRate_x, g_fScreenRate_y));
+}
+}
+
 bool SEASON3B::CNewUIHelpWindow::UpdateMouseEvent()
 {
     using namespace UI::Help;
@@ -90,7 +100,7 @@ bool SEASON3B::CNewUIHelpWindow::UpdateMouseEvent()
     const int         height = m_iIndex < TutorialWelcomePage ? referenceHeight(entriesOnCard(m_iIndex, m_card))
                                                               : 42 + static_cast<int>(m_tutorialLines.size()) * RowPitch;
     UI::Options::Rect frame{(640 - width) / 2, Top, width, height};
-    if (!IsVisible() || !frame.contains(MouseX, MouseY))
+    if (!IsVisible() || !HelpAt(frame).contains(MouseX, MouseY))
         return true;
     if (MouseWheel)
     {
@@ -101,9 +111,9 @@ bool SEASON3B::CNewUIHelpWindow::UpdateMouseEvent()
     }
     if (IsPress(VK_LBUTTON))
     {
-        if (arrow(false, width).contains(MouseX, MouseY))
+        if (HelpAt(arrow(false, width)).contains(MouseX, MouseY))
             PreviousPage();
-        else if (arrow(true, width).contains(MouseX, MouseY))
+        else if (HelpAt(arrow(true, width)).contains(MouseX, MouseY))
             NextPage();
     }
     return false;
@@ -282,14 +292,14 @@ constexpr int HelpTop = Top;
 void          HelpFrame(int width, int height, const wchar_t* title, int card, int pages)
 {
     const int left = (640 - width) / 2;
-    Skin::frame({left, Top, width, height});
-    Skin::text({left + 10, Top + 5, width - 104, 22}, title, Skin::Gold, false, true);
+    Skin::frame(HelpAt({left, Top, width, height}));
+    Skin::text(HelpAt({left + 10, Top + 5, width - 104, 22}), title, Skin::Gold, false, true);
     wchar_t num[24]{};
     std::swprintf(num, std::size(num), L"%d / %d", card + 1, pages);
-    Skin::text({left + width - 66, Top + 5, 39, 20}, num, Skin::Muted, true);
-    Skin::button(arrow(false, width), L"\u2039");
-    Skin::button(arrow(true, width), L"\u203A");
-    Skin::fill({left + 10, Top + 29, width - 20, 1}, Skin::Edge);
+    Skin::text(HelpAt({left + width - 66, Top + 5, 39, 20}), num, Skin::Muted, true);
+    Skin::button(HelpAt(arrow(false, width)), L"\u2039");
+    Skin::button(HelpAt(arrow(true, width)), L"\u203A");
+    Skin::fill(HelpAt({left + 10, Top + 29, width - 20, 1}), Skin::Edge);
 }
 const wchar_t* HotkeyLine(int index)
 {
@@ -347,17 +357,17 @@ void SEASON3B::CNewUIHelpWindow::RenderReferencePage()
         const int item = m_card * EntriesPerCard + i;
         Rect      r    = entry(i, count);
         if (i % rows % 2 == 0)
-            Skin::fill(r, Skin::Row);
+            Skin::fill(HelpAt(r), Skin::Row);
         if (m_iIndex == 0)
         {
             const wchar_t* line = HotkeyLine(item);
             const auto     key  = KeyPart(item, line, keys[item]);
-            Skin::text({r.x + 2, r.y, 44, r.h}, key.c_str(), Skin::Gold);
-            Skin::text({r.x + 48, r.y, r.w - 50, r.h}, FunctionPart(line));
+            Skin::text(HelpAt({r.x + 2, r.y, 44, r.h}), key.c_str(), Skin::Gold);
+            Skin::text(HelpAt({r.x + 48, r.y, r.w - 50, r.h}), FunctionPart(line));
         }
         else
         {
-            Skin::text(r.inset(1), I18N::Game::Lookup(first[m_iIndex] + item));
+            Skin::text(HelpAt(r.inset(1)), I18N::Game::Lookup(first[m_iIndex] + item));
         }
     }
 }
@@ -391,8 +401,8 @@ void SEASON3B::CNewUIHelpWindow::RenderTutorialPage()
     g_pRenderText->SetFont(g_hFont);
     constexpr int HelpWidth    = TutorialWidth;
     constexpr int tutorialLeft = (640 - HelpWidth) / 2;
-    const int     widthPixels  = static_cast<int>((HelpWidth - 28) * g_fScreenRate_x);
-    if (m_cachedBody != body || m_cachedFont != g_hFont || m_cachedWidth != widthPixels)
+    const int     widthPixels  = static_cast<int>(HelpAt({tutorialLeft + 14, 0, HelpWidth - 28, 1}).w * g_fScreenRate_x);
+    if (m_cachedBody != body || m_fontRevision != mu::pixel::Revision() || m_cachedWidth != widthPixels)
     {
         std::wstring content = body;
         if (more)
@@ -408,7 +418,7 @@ void SEASON3B::CNewUIHelpWindow::RenderTutorialPage()
             return static_cast<int>(extent.cx);
         });
         m_cachedBody    = body;
-        m_cachedFont    = g_hFont;
+        m_fontRevision = mu::pixel::Revision();
         m_cachedWidth   = widthPixels;
     }
     HelpFrame(HelpWidth, 42 + static_cast<int>(m_tutorialLines.size()) * RowPitch, I18N::Game::TutorialTitle, m_iIndex,
@@ -416,7 +426,7 @@ void SEASON3B::CNewUIHelpWindow::RenderTutorialPage()
     int y = HelpTop + 34;
     for (const auto& line : m_tutorialLines)
     {
-        Skin::text({tutorialLeft + 14, y, HelpWidth - 28, RowPitch - 1}, line.c_str());
+        Skin::text(HelpAt({tutorialLeft + 14, y, HelpWidth - 28, RowPitch - 1}), line.c_str());
         y += RowPitch;
     }
 }

@@ -96,6 +96,7 @@ public:
         m_X = x;
         m_Y = y;
     }
+    void SetWidth(int width) { m_Width = width; }
     void SetSelectedIndex(int idx);
     int  GetSelectedIndex() const { return m_SelectedIndex; }
 

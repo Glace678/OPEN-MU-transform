@@ -45,6 +45,7 @@ CServerSelWin::~CServerSelWin() {}
 
 void CServerSelWin::Create()
 {
+    CWin::SetCenteredArt(true);
     CWin::Create(0, 0, -2);
 
     m_iSelectServerBtnIndex = -1;
@@ -62,21 +63,27 @@ void CServerSelWin::Create()
         m_aServerBtn[i].Create(SERVER_BTN_WIDTH, SERVER_BTN_HEIGHT, BITMAP_LOG_IN + 1, 3, 2, 1);
         CWin::RegisterButton(&m_aServerBtn[i]);
         m_aServerGauge[i].Create(160, 4, BITMAP_LOG_IN + 2);
+        m_aServerGauge[i].SetCenteredArt(true);
     }
 
     SImgInfo aiiDeco[2] = {{BITMAP_LOG_IN + 3, 0, 0, 68, 95}, {BITMAP_LOG_IN + 3, 68, 0, 68, 95}};
     m_aBtnDeco[0].Create(&aiiDeco[0], 8, 19);
     m_aBtnDeco[1].Create(&aiiDeco[1], 60, 19);
+    for (auto& deco : m_aBtnDeco)
+        deco.SetCenteredArt(true);
 
     SImgInfo aiiArrow[2] = {{BITMAP_LOG_IN + 3, 136, 0, 23, 29}, {BITMAP_LOG_IN + 3, 136, 30, 23, 29}};
     m_aArrowDeco[0].Create(&aiiArrow[0], 1, 2);
     m_aArrowDeco[1].Create(&aiiArrow[1], 23, 2);
+    for (auto& arrow : m_aArrowDeco)
+        arrow.SetCenteredArt(true);
 
     SImgInfo aiiDescBg[WE_BG_MAX] = {{BITMAP_LOG_IN + 11, 0, 0, 4, 4},
                                      {BITMAP_LOG_IN + 12, 0, 0, 512, 6},
                                      {BITMAP_LOG_IN + 12, 0, 6, 512, 6},
                                      {BITMAP_LOG_IN + 13, 0, 0, 3, 4},
                                      {BITMAP_LOG_IN + 13, 3, 0, 3, 4}};
+    m_winDescription.SetCenteredArt(true);
     m_winDescription.Create(aiiDescBg, 1, 10);
     m_winDescription.SetLine(10);
 
@@ -113,22 +120,22 @@ void CServerSelWin::PreRelease()
 
 void CServerSelWin::SetPosition(int nXCoord, int nYCoord)
 {
-    SetPositionArt((float)nXCoord / CSprite::ResolutionScaleX(), (float)nYCoord / CSprite::ResolutionScaleY());
+    SetPositionArt(GetPanelCanvas().InverseX((float)nXCoord / CSprite::ResolutionScaleX()),
+                   (float)nYCoord / CSprite::ResolutionScaleY());
 }
 
 void CServerSelWin::SetPositionArt(float fArtX, float fArtY)
 {
     CWin::SetPositionArt(fArtX, fArtY);
 
-    const float rateX = CSprite::ResolutionScaleX();
     const float rateY = CSprite::ResolutionScaleY();
 
-    const float nServerGBtnWidth  = m_aServerGroupBtn[0].GetWidth() / rateX;
+    const float nServerGBtnWidth  = m_aServerGroupBtn[0].GetArtWidth();
     const float nServerGBtnHeight = m_aServerGroupBtn[0].GetHeight() / rateY;
-    const float nServerBtnWidth   = m_aServerBtn[0].GetWidth() / rateX;
+    const float nServerBtnWidth   = m_aServerBtn[0].GetArtWidth();
     const float nServerBtnHeight  = m_aServerBtn[0].GetHeight() / rateY;
     const float nDescGgHeight     = m_winDescription.GetHeight() / rateY;
-    const float winW              = CWin::GetWidth() / rateX;
+    const float winW              = GetArtWidth();
     const float winH              = CWin::GetHeight() / rateY;
     float       nBtnPosY;
     int         i;
@@ -152,11 +159,11 @@ void CServerSelWin::SetPositionArt(float fArtX, float fArtY)
         m_aServerGroupBtn[icntServreGroup++].SetPositionArt(nRServerGBtnPosX, nBtnPosY);
     }
 
-    m_winDescription.SetPositionArt(fArtX - ((m_winDescription.GetWidth() / rateX - winW) / 2),
+    m_winDescription.SetPositionArt(fArtX - ((m_winDescription.GetArtWidth() - winW) / 2),
                                     fArtY + winH - nDescGgHeight);
 
-    m_aBtnDeco[0].SetPositionArt(m_aServerGroupBtn[1].GetXPos() / rateX, m_aServerGroupBtn[1].GetYPos() / rateY);
-    m_aBtnDeco[1].SetPositionArt(m_aServerGroupBtn[SSW_LEFT_SERVER_G_MAX + 1].GetXPos() / rateX + nServerGBtnWidth,
+    m_aBtnDeco[0].SetPositionArt(m_aServerGroupBtn[1].GetArtXPos(), m_aServerGroupBtn[1].GetYPos() / rateY);
+    m_aBtnDeco[1].SetPositionArt(m_aServerGroupBtn[SSW_LEFT_SERVER_G_MAX + 1].GetArtXPos() + nServerGBtnWidth,
                                  m_aServerGroupBtn[SSW_LEFT_SERVER_G_MAX + 1].GetYPos() / rateY);
 
     // Empty top-left corner of the window frame.
@@ -168,11 +175,10 @@ void CServerSelWin::SetServerBtnPosition()
     if (m_iSelectServerBtnIndex == -1)
         return;
 
-    const float rateX = CSprite::ResolutionScaleX();
     const float rateY = CSprite::ResolutionScaleY();
 
     float nServerBtnPosX =
-        m_aServerGroupBtn[1].GetXPos() / rateX + m_aServerGroupBtn[0].GetWidth() / rateX + SSW_GAP_WIDTH;
+        m_aServerGroupBtn[1].GetArtXPos() + m_aServerGroupBtn[0].GetArtWidth() + SSW_GAP_WIDTH;
 
     float nServerBtnHeight = m_aServerBtn[0].GetHeight() / rateY;
 
@@ -191,7 +197,7 @@ void CServerSelWin::SetServerBtnPosition()
     for (int i = 0; i < serverCount; i++)
     {
         m_aServerBtn[i].SetPositionArt(nServerBtnPosX, nServerBtnBasePosY + nServerBtnHeight * i);
-        m_aServerGauge[i].SetPositionArt(m_aServerBtn[i].GetXPos() / rateX + SSW_GB_POS_X,
+        m_aServerGauge[i].SetPositionArt(m_aServerBtn[i].GetArtXPos() + SSW_GB_POS_X,
                                          m_aServerBtn[i].GetYPos() / rateY + SSW_GB_POS_Y);
     }
 }
@@ -201,18 +207,17 @@ void CServerSelWin::SetArrowSpritePosition()
     if (m_iSelectServerBtnIndex == -1)
         return;
 
-    const float rateX            = CSprite::ResolutionScaleX();
     const float rateY            = CSprite::ResolutionScaleY();
     const float groupBtnArtWidth = SERVER_GROUP_BTN_WIDTH;
 
     if ((m_iSelectServerBtnIndex >= 0) && (m_iSelectServerBtnIndex <= SSW_LEFT_SERVER_G_MAX))
     {
-        m_aArrowDeco[0].SetPositionArt(m_aServerGroupBtn[m_iSelectServerBtnIndex].GetXPos() / rateX + groupBtnArtWidth,
+        m_aArrowDeco[0].SetPositionArt(m_aServerGroupBtn[m_iSelectServerBtnIndex].GetArtXPos() + groupBtnArtWidth,
                                        m_aServerGroupBtn[m_iSelectServerBtnIndex].GetYPos() / rateY);
     }
     else if ((m_iSelectServerBtnIndex > SSW_LEFT_SERVER_G_MAX) && (m_iSelectServerBtnIndex < SSW_SERVER_G_MAX))
     {
-        m_aArrowDeco[1].SetPositionArt(m_aServerGroupBtn[m_iSelectServerBtnIndex].GetXPos() / rateX,
+        m_aArrowDeco[1].SetPositionArt(m_aServerGroupBtn[m_iSelectServerBtnIndex].GetArtXPos(),
                                        m_aServerGroupBtn[m_iSelectServerBtnIndex].GetYPos() / rateY);
     }
 }
@@ -537,9 +542,9 @@ void CServerSelWin::RenderControls()
         if (m_pSelectServerGroup->m_bPvPServer == true)
         {
             g_pRenderText->SetTextColor(ARGB(255, 255, 255, 255));
-            g_pRenderText->RenderText(90, 164 - 60, I18N::Game::SinceHelheimServer);
-            g_pRenderText->RenderText(90, 164 - 45, I18N::Game::TendsToBeCrowded);
-            g_pRenderText->RenderText(90, 164 - 30, I18N::Game::WeRecommendThatYouUseOtherServers);
+            g_pRenderText->RenderText(GetPanelCanvas().TextX(90), 164 - 60, I18N::Game::SinceHelheimServer);
+            g_pRenderText->RenderText(GetPanelCanvas().TextX(90), 164 - 45, I18N::Game::TendsToBeCrowded);
+            g_pRenderText->RenderText(GetPanelCanvas().TextX(90), 164 - 30, I18N::Game::WeRecommendThatYouUseOtherServers);
         }
     }
 }

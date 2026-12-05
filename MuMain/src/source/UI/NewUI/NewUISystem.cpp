@@ -1905,7 +1905,12 @@ bool CNewUISystem::HandleFrameCornerClose(const POINT& winPos, DWORD dwKey)
     // every window. One place to tune for every window that uses this frame.
     constexpr int X_OFFSET = 169, Y_OFFSET = 7, WIDTH = 13, HEIGHT = 12;
 
-    if (IsPress(VK_LBUTTON) && CheckMouseIn(winPos.x + X_OFFSET, winPos.y + Y_OFFSET, WIDTH, HEIGHT))
+    return HandleFrameCornerClose(winPos.x + X_OFFSET, winPos.y + Y_OFFSET, WIDTH, HEIGHT, dwKey);
+}
+
+bool CNewUISystem::HandleFrameCornerClose(int x, int y, int width, int height, DWORD dwKey)
+{
+    if (IsPress(VK_LBUTTON) && CheckMouseIn(x, y, width, height))
     {
         Hide(dwKey);
         // Clear the raw button state: world movement reads MouseLButtonPush

@@ -9,6 +9,8 @@
 void CreateLogInScene();
 void NewMoveLogInScene();
 bool NewRenderLogInScene(HDC hDC);
+void RenderLoginLogo();
+void RenderLoginFooter();
 
 // Camera animation
 void MoveCamera();

@@ -1442,8 +1442,10 @@ target_link_libraries(MuClient PUBLIC
 if(ENABLE_FRAMEBUFFER_CAPTURE_TESTS)
   target_compile_definitions(Main PRIVATE MU_ENABLE_FRAMEBUFFER_CAPTURE_TESTS=1)
   if(BUILD_TESTING AND NOT ANDROID AND NOT OHOS AND NOT IOS)
-    target_sources(Main PRIVATE "${CMAKE_SOURCE_DIR}/tests/ui/OptionsRenderProof.cpp")
-    target_compile_definitions(Main PRIVATE MU_OPTIONS_RENDER_PROOF=1)
+    target_sources(Main PRIVATE "${CMAKE_SOURCE_DIR}/tests/ui/OptionsRenderProof.cpp"
+      "${CMAKE_SOURCE_DIR}/tests/ui/TypographyFrameProof.cpp"
+      "${CMAKE_SOURCE_DIR}/tests/ui/InventoryFramebufferProof.cpp")
+    target_compile_definitions(Main PRIVATE MU_OPTIONS_RENDER_PROOF=1 MU_INVENTORY_FRAME_PROOF=1)
   endif()
 endif()
 

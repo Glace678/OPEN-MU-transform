@@ -13,6 +13,8 @@
 #include "UI/NewUI/Inventory/NewUIMyInventory.h"
 #include "UI/NewUI/Widgets/NewUIButton.h"
 
+namespace UI::Layout { class SidePanel; }
+
 namespace SEASON3B
 {
 class CNewUINPCShop : public CNewUIObj
@@ -107,6 +109,8 @@ private:
     void Init();
     void SetButtonInfo();
 
+    UI::Layout::SidePanel Panel() const;
+    void PlacePanelButtons();
     void LoadImages();
     void UnloadImages();
 

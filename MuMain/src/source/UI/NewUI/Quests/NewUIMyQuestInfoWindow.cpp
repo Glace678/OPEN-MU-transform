@@ -2,6 +2,8 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Core/Platform/BundledFonts.h"
+#include "UI/NewUI/SidePanel.h"
 #include "UI/NewUI/Quests/NewUIMyQuestInfoWindow.h"
 #include "I18N/All.h"
 
@@ -64,16 +66,33 @@ void SEASON3B::CNewUIMyQuestInfoWindow::SetPos(int x, int y)
     m_Pos.x = x;
     m_Pos.y = y;
 
-    m_BtnExit.ChangeButtonInfo(m_Pos.x + 13, m_Pos.y + 392, 36, 29);
-    m_btnQuestOpen.ChangeButtonInfo(m_Pos.x + 50, m_Pos.y + 392, 36, 29);
-    m_btnQuestGiveUp.ChangeButtonInfo(m_Pos.x + 87, m_Pos.y + 392, 36, 29);
+    PlacePanelControls();
+}
 
-    m_CurQuestListBox.SetPosition(m_Pos.x + 9, m_Pos.y + 160);
-    m_QuestContentsListBox.SetPosition(m_Pos.x + 9, m_Pos.y + 390);
+UI::Layout::SidePanel CNewUIMyQuestInfoWindow::Panel() const
+{
+    return UI::Layout::SidePanel(m_Pos.x + MYQUESTINFO_WINDOW_WIDTH);
+}
+
+void CNewUIMyQuestInfoWindow::PlacePanelControls()
+{
+    constexpr int kListInset = 9, kListWidth = 174, kQuestListHeight = 105, kQuestDetailsHeight = 208;
+    const auto panel = Panel();
+    panel.Button(m_BtnExit, m_Pos.x + 13, m_Pos.y + 392, 36, 29);
+    panel.Button(m_btnQuestOpen, m_Pos.x + 50, m_Pos.y + 392, 36, 29);
+    panel.Button(m_btnQuestGiveUp, m_Pos.x + 87, m_Pos.y + 392, 36, 29);
+
+    const int left = panel.X(m_Pos.x + kListInset);
+    const int width = panel.Span(m_Pos.x + kListInset, kListWidth);
+    m_CurQuestListBox.SetPosition(left, m_Pos.y + 160);
+    m_CurQuestListBox.SetSize(width, kQuestListHeight);
+    m_QuestContentsListBox.SetPosition(left, m_Pos.y + 390);
+    m_QuestContentsListBox.SetSize(width, kQuestDetailsHeight);
 }
 
 bool SEASON3B::CNewUIMyQuestInfoWindow::UpdateMouseEvent()
 {
+    PlacePanelControls();
     if (m_eTabBtnIndex == TAB_QUEST)
     {
         m_CurQuestListBox.DoAction();
@@ -85,7 +104,7 @@ bool SEASON3B::CNewUIMyQuestInfoWindow::UpdateMouseEvent()
         return false;
     }
 
-    if (CheckMouseIn(m_Pos.x, m_Pos.y, MYQUESTINFO_WINDOW_WIDTH, MYQUESTINFO_WINDOW_HEIGHT))
+    if (Panel().Hit(m_Pos.x, m_Pos.y, MYQUESTINFO_WINDOW_WIDTH, MYQUESTINFO_WINDOW_HEIGHT))
     {
         return false;
     }
@@ -96,7 +115,7 @@ bool SEASON3B::CNewUIMyQuestInfoWindow::UpdateMouseEvent()
 bool SEASON3B::CNewUIMyQuestInfoWindow::BtnProcess()
 {
     // Top-right corner close "X" (shared frame). Hides + swallows the click.
-    if (g_pNewUISystem->HandleFrameCornerClose(m_Pos, SEASON3B::INTERFACE_MYQUEST))
+    if (Panel().CloseCorner(*g_pNewUISystem, m_Pos.x, m_Pos.y, SEASON3B::INTERFACE_MYQUEST))
         return true;
 
     if (m_BtnExit.UpdateMouseEvent() == true)
@@ -174,6 +193,7 @@ bool SEASON3B::CNewUIMyQuestInfoWindow::Update()
 
 bool SEASON3B::CNewUIMyQuestInfoWindow::Render()
 {
+    PlacePanelControls();
     EnableAlphaTest();
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     RenderFrame();
@@ -187,13 +207,13 @@ bool SEASON3B::CNewUIMyQuestInfoWindow::Render()
     }
     else if (m_eTabBtnIndex == TAB_JOB_CHANGE)
     {
-        RenderImage(IMAGE_MYQUEST_LINE, m_Pos.x, m_Pos.y + 182, 188.f, 21.f);
+        Panel().Image(IMAGE_MYQUEST_LINE, m_Pos.x, m_Pos.y + 182, 188.f, 21.f);
         RenderJobChangeContents();
         RenderJobChangeState();
     }
     else if (m_eTabBtnIndex == TAB_CASTLE_TEMPLE)
     {
-        RenderImage(IMAGE_MYQUEST_LINE, m_Pos.x, m_Pos.y + 210, 188.f, 21.f);
+        Panel().Image(IMAGE_MYQUEST_LINE, m_Pos.x, m_Pos.y + 210, 188.f, 21.f);
         RenderCastleInfo();
         RenderTempleInfo();
     }
@@ -243,11 +263,11 @@ void SEASON3B::CNewUIMyQuestInfoWindow::UnloadImages()
 
 void SEASON3B::CNewUIMyQuestInfoWindow::RenderFrame()
 {
-    RenderImage(IMAGE_MYQUEST_BACK, m_Pos.x, m_Pos.y, 190.f, 429.f);
-    RenderImage(IMAGE_MYQUEST_TOP, m_Pos.x, m_Pos.y, 190.f, 64.f);
-    RenderImage(IMAGE_MYQUEST_LEFT, m_Pos.x, m_Pos.y + 64, 21.f, 320.f);
-    RenderImage(IMAGE_MYQUEST_RIGHT, m_Pos.x + 190 - 21, m_Pos.y + 64, 21.f, 320.f);
-    RenderImage(IMAGE_MYQUEST_BOTTOM, m_Pos.x, m_Pos.y + 429 - 45, 190.f, 45.f);
+    Panel().Image(IMAGE_MYQUEST_BACK, m_Pos.x, m_Pos.y, 190.f, 429.f);
+    Panel().Image(IMAGE_MYQUEST_TOP, m_Pos.x, m_Pos.y, 190.f, 64.f);
+    Panel().Image(IMAGE_MYQUEST_LEFT, m_Pos.x, m_Pos.y + 64, 21.f, 320.f);
+    Panel().Image(IMAGE_MYQUEST_RIGHT, m_Pos.x + 190 - 21, m_Pos.y + 64, 21.f, 320.f);
+    Panel().Image(IMAGE_MYQUEST_BOTTOM, m_Pos.x, m_Pos.y + 429 - 45, 190.f, 45.f);
 }
 
 void SEASON3B::CNewUIMyQuestInfoWindow::RenderSubjectTexts()
@@ -255,12 +275,13 @@ void SEASON3B::CNewUIMyQuestInfoWindow::RenderSubjectTexts()
     g_pRenderText->SetFont(g_hFontBold);
     g_pRenderText->SetTextColor(230, 230, 230, 255);
     g_pRenderText->SetBgColor(0);
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 12, I18N::Game::Quest, 190, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x, m_Pos.y + 12, I18N::Game::Quest, 190, 0, RT3_SORT_CENTER);
 }
 
 void SEASON3B::CNewUIMyQuestInfoWindow::RenderQuestInfo()
 {
-    RenderImage(IMAGE_MYQUEST_LINE, m_Pos.x, m_Pos.y + 160, 188.f, 21.f);
+    RefreshSummaryLayout();
+    Panel().Image(IMAGE_MYQUEST_LINE, m_Pos.x, m_Pos.y + 160, 188.f, 21.f);
 
     if (0 == m_CurQuestListBox.GetLineNum())
     {
@@ -269,7 +290,7 @@ void SEASON3B::CNewUIMyQuestInfoWindow::RenderQuestInfo()
         g_pRenderText->SetBgColor(0);
         int i;
         for (i = 0; i < m_nMsgLine; ++i)
-            g_pRenderText->RenderText(m_Pos.x + 23, m_Pos.y + 96 + 18 * i, m_aszMsg[i], 0, 0, RT3_SORT_LEFT);
+            Panel().Text(m_Pos.x + 23, m_Pos.y + 96 + 18 * i, m_aszMsg[i], 0, 0, RT3_SORT_LEFT);
     }
     else
         m_CurQuestListBox.Render();
@@ -284,7 +305,7 @@ void SEASON3B::CNewUIMyQuestInfoWindow::RenderJobChangeContents()
 {
     g_pRenderText->SetFont(g_hFontBold);
     g_pRenderText->SetTextColor(36, 242, 252, 255);
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 58, g_csQuest.getQuestTitleWindow(), 190, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x, m_Pos.y + 58, g_csQuest.getQuestTitleWindow(), 190, 0, RT3_SORT_CENTER);
 
     g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetTextColor(255, 255, 255, 255);
@@ -293,7 +314,7 @@ void SEASON3B::CNewUIMyQuestInfoWindow::RenderJobChangeContents()
     int iY = m_Pos.y + 76;
     for (int i = 0; i < g_iNumLineMessageBoxCustom; ++i)
     {
-        g_pRenderText->RenderText(m_Pos.x, iY, g_lpszMessageBoxCustom[i], 190.f, 0.f, RT3_SORT_CENTER);
+        Panel().Text(m_Pos.x, iY, g_lpszMessageBoxCustom[i], 190.f, 0.f, RT3_SORT_CENTER);
         iY += 16;
     }
 }
@@ -314,7 +335,7 @@ void SEASON3B::CNewUIMyQuestInfoWindow::RenderJobChangeState()
 
     int i;
     for (i = 0; i < m_nMsgLine; ++i)
-        g_pRenderText->RenderText(m_Pos.x + 23, m_Pos.y + 283 + 18 * i, m_aszMsg[i], 0, 0, RT3_SORT_LEFT);
+        Panel().Text(m_Pos.x + 23, m_Pos.y + 283 + 18 * i, m_aszMsg[i], 0, 0, RT3_SORT_LEFT);
 }
 
 void SEASON3B::CNewUIMyQuestInfoWindow::RenderCastleInfo()
@@ -323,7 +344,7 @@ void SEASON3B::CNewUIMyQuestInfoWindow::RenderCastleInfo()
     g_pRenderText->SetTextColor(255, 255, 0, 255);
     g_pRenderText->SetBgColor(0, 0, 0, 0);
 
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 105, I18N::Game::BloodCastle, 190, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x, m_Pos.y + 105, I18N::Game::BloodCastle, 190, 0, RT3_SORT_CENTER);
 
     g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetTextColor(255, 255, 255, 255);
@@ -331,10 +352,10 @@ void SEASON3B::CNewUIMyQuestInfoWindow::RenderCastleInfo()
 
     wchar_t strText[256];
     mu_swprintf(strText, I18N::Game::EntranceIsAllowedForDTimes, g_csQuest.GetEventCount(2));
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 125, strText, 190, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x, m_Pos.y + 125, strText, 190, 0, RT3_SORT_CENTER);
 
     mu_swprintf(strText, I18N::Game::YouMayEnterOnlyDTimesPerDay, 6);
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 145, strText, 190, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x, m_Pos.y + 145, strText, 190, 0, RT3_SORT_CENTER);
 }
 
 void SEASON3B::CNewUIMyQuestInfoWindow::RenderTempleInfo()
@@ -343,7 +364,7 @@ void SEASON3B::CNewUIMyQuestInfoWindow::RenderTempleInfo()
     g_pRenderText->SetTextColor(255, 255, 0, 255);
     g_pRenderText->SetBgColor(0, 0, 0, 0);
 
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 285, I18N::Game::IllusionTemple, 190, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x, m_Pos.y + 285, I18N::Game::IllusionTemple, 190, 0, RT3_SORT_CENTER);
 
     g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetTextColor(255, 255, 255, 255);
@@ -351,10 +372,10 @@ void SEASON3B::CNewUIMyQuestInfoWindow::RenderTempleInfo()
 
     wchar_t strText[256];
     mu_swprintf(strText, I18N::Game::EntranceIsAllowedForDTimes, g_csQuest.GetEventCount(3));
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 305, strText, 190, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x, m_Pos.y + 305, strText, 190, 0, RT3_SORT_CENTER);
 
     mu_swprintf(strText, I18N::Game::YouMayEnterOnlyDTimesPerDay, 6);
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 325, strText, 190, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x, m_Pos.y + 325, strText, 190, 0, RT3_SORT_CENTER);
 }
 
 void SEASON3B::CNewUIMyQuestInfoWindow::OpenningProcess()
@@ -372,15 +393,12 @@ void SEASON3B::CNewUIMyQuestInfoWindow::ClosingProcess()
 void SEASON3B::CNewUIMyQuestInfoWindow::SetButtonInfo()
 {
     m_BtnExit.ChangeButtonImgState(true, IMAGE_MYQUEST_BTN_EXIT, false);
-    m_BtnExit.ChangeButtonInfo(m_Pos.x + 13, m_Pos.y + 392, 36, 29);
     m_BtnExit.ChangeToolTipText(&I18N::Game::Close388, true);
 
     m_btnQuestOpen.ChangeButtonImgState(true, IMAGE_MYQUEST_BTN_OPEN, false);
-    m_btnQuestOpen.ChangeButtonInfo(m_Pos.x + 50, m_Pos.y + 392, 36, 29);
     m_btnQuestOpen.ChangeToolTipText(&I18N::Game::StartQuest, true);
 
     m_btnQuestGiveUp.ChangeButtonImgState(true, IMAGE_MYQUEST_BTN_GIVE_UP, false);
-    m_btnQuestGiveUp.ChangeButtonInfo(m_Pos.x + 87, m_Pos.y + 392, 36, 29);
     m_btnQuestGiveUp.ChangeToolTipText(&I18N::Game::GiveUpQuest, true);
 }
 
@@ -389,14 +407,14 @@ CNewUIMyQuestInfoWindow::TAB_BUTTON_INDEX CNewUIMyQuestInfoWindow::UpdateTabBtn(
     if (!(SEASON3B::IsPress(VK_LBUTTON)))
         return TAB_NON;
 
-    if (!CheckMouseIn(m_Pos.x + 10, m_Pos.y + 27, 166, 22))
+    if (!Panel().Hit(m_Pos.x + 10, m_Pos.y + 27, 166, 22))
         return TAB_NON;
 
-    if (CheckMouseIn(m_Pos.x + 10, m_Pos.y + 27, 48, 22))
+    if (Panel().Hit(m_Pos.x + 10, m_Pos.y + 27, 48, 22))
         m_eTabBtnIndex = TAB_QUEST;
-    else if (CheckMouseIn(m_Pos.x + 57, m_Pos.y + 27, 48, 22))
+    else if (Panel().Hit(m_Pos.x + 57, m_Pos.y + 27, 48, 22))
         m_eTabBtnIndex = TAB_JOB_CHANGE;
-    else if (CheckMouseIn(m_Pos.x + 104, m_Pos.y + 27, 72, 22))
+    else if (Panel().Hit(m_Pos.x + 104, m_Pos.y + 27, 72, 22))
         m_eTabBtnIndex = TAB_CASTLE_TEMPLE;
 
     ::PlayBuffer(SOUND_CLICK01);
@@ -406,37 +424,37 @@ CNewUIMyQuestInfoWindow::TAB_BUTTON_INDEX CNewUIMyQuestInfoWindow::UpdateTabBtn(
 
 void CNewUIMyQuestInfoWindow::RenderTabBtn()
 {
-    RenderImage(IMAGE_MYQUEST_TAB_BACK, m_Pos.x + 10, m_Pos.y + 27, 166.f, 22.f);
+    Panel().Image(IMAGE_MYQUEST_TAB_BACK, m_Pos.x + 10, m_Pos.y + 27, 166.f, 22.f);
 
     g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetBgColor(0);
 
     if (m_eTabBtnIndex == TAB_QUEST)
     {
-        RenderImage(IMAGE_MYQUEST_TAB_SMALL, m_Pos.x + 10, m_Pos.y + 27, 48.f, 22.f);
+        Panel().Image(IMAGE_MYQUEST_TAB_SMALL, m_Pos.x + 10, m_Pos.y + 27, 48.f, 22.f);
         g_pRenderText->SetTextColor(255, 255, 255, 255);
-        g_pRenderText->RenderText(m_Pos.x + 10, m_Pos.y + 34, I18N::Game::Quest, 48, 0, RT3_SORT_CENTER);
+        Panel().Text(m_Pos.x + 10, m_Pos.y + 34, I18N::Game::Quest, 48, 0, RT3_SORT_CENTER);
         g_pRenderText->SetTextColor(181, 181, 181, 181);
-        g_pRenderText->RenderText(m_Pos.x + 57, m_Pos.y + 35, I18N::Game::ChangeClass, 48, 0, RT3_SORT_CENTER);
-        g_pRenderText->RenderText(m_Pos.x + 104, m_Pos.y + 35, I18N::Game::CastleTemple, 72, 0, RT3_SORT_CENTER);
+        Panel().Text(m_Pos.x + 57, m_Pos.y + 35, I18N::Game::ChangeClass, 48, 0, RT3_SORT_CENTER);
+        Panel().Text(m_Pos.x + 104, m_Pos.y + 35, I18N::Game::CastleTemple, 72, 0, RT3_SORT_CENTER);
     }
     else if (m_eTabBtnIndex == TAB_JOB_CHANGE)
     {
-        RenderImage(IMAGE_MYQUEST_TAB_SMALL, m_Pos.x + 57, m_Pos.y + 27, 48.f, 22.f);
+        Panel().Image(IMAGE_MYQUEST_TAB_SMALL, m_Pos.x + 57, m_Pos.y + 27, 48.f, 22.f);
         g_pRenderText->SetTextColor(255, 255, 255, 255);
-        g_pRenderText->RenderText(m_Pos.x + 57, m_Pos.y + 34, I18N::Game::ChangeClass, 48, 0, RT3_SORT_CENTER);
+        Panel().Text(m_Pos.x + 57, m_Pos.y + 34, I18N::Game::ChangeClass, 48, 0, RT3_SORT_CENTER);
         g_pRenderText->SetTextColor(181, 181, 181, 181);
-        g_pRenderText->RenderText(m_Pos.x + 10, m_Pos.y + 35, I18N::Game::Quest, 48, 0, RT3_SORT_CENTER);
-        g_pRenderText->RenderText(m_Pos.x + 104, m_Pos.y + 35, I18N::Game::CastleTemple, 72, 0, RT3_SORT_CENTER);
+        Panel().Text(m_Pos.x + 10, m_Pos.y + 35, I18N::Game::Quest, 48, 0, RT3_SORT_CENTER);
+        Panel().Text(m_Pos.x + 104, m_Pos.y + 35, I18N::Game::CastleTemple, 72, 0, RT3_SORT_CENTER);
     }
     else if (m_eTabBtnIndex == TAB_CASTLE_TEMPLE)
     {
-        RenderImage(IMAGE_MYQUEST_TAB_BIG, m_Pos.x + 104, m_Pos.y + 27, 72.f, 22.f);
+        Panel().Image(IMAGE_MYQUEST_TAB_BIG, m_Pos.x + 104, m_Pos.y + 27, 72.f, 22.f);
         g_pRenderText->SetTextColor(255, 255, 255, 255);
-        g_pRenderText->RenderText(m_Pos.x + 104, m_Pos.y + 34, I18N::Game::CastleTemple, 72, 0, RT3_SORT_CENTER);
+        Panel().Text(m_Pos.x + 104, m_Pos.y + 34, I18N::Game::CastleTemple, 72, 0, RT3_SORT_CENTER);
         g_pRenderText->SetTextColor(181, 181, 181, 181);
-        g_pRenderText->RenderText(m_Pos.x + 10, m_Pos.y + 35, I18N::Game::Quest, 48, 0, RT3_SORT_CENTER);
-        g_pRenderText->RenderText(m_Pos.x + 57, m_Pos.y + 35, I18N::Game::ChangeClass, 48, 0, RT3_SORT_CENTER);
+        Panel().Text(m_Pos.x + 10, m_Pos.y + 35, I18N::Game::Quest, 48, 0, RT3_SORT_CENTER);
+        Panel().Text(m_Pos.x + 57, m_Pos.y + 35, I18N::Game::ChangeClass, 48, 0, RT3_SORT_CENTER);
     }
 }
 
@@ -455,7 +473,6 @@ void CNewUIMyQuestInfoWindow::SetCurQuestList(DWordList* pDWordList)
         return;
 
     wchar_t szInput[64];
-    wchar_t szOutput[64];
     g_pRenderText->SetFont(g_hFont);
 
     int                 i;
@@ -465,8 +482,7 @@ void CNewUIMyQuestInfoWindow::SetCurQuestList(DWordList* pDWordList)
         // Clip to the 64-wchar buffer: quest subjects/words can be long
         // dialogue entries, and an unbounded swprintf smashed this frame.
         ::mu_swprintf_trunc(szInput, L"%d.%ls", i, g_QuestMng.GetSubject(*iter));
-        ::ReduceStringByPixel(szOutput, 64, szInput, 150);
-        m_CurQuestListBox.AddText(*iter, szOutput);
+        m_CurQuestListBox.AddText(*iter, szInput);
     }
 
     if (m_eTabBtnIndex == TAB_QUEST && 0 == m_CurQuestListBox.GetLineNum())
@@ -477,8 +493,22 @@ void CNewUIMyQuestInfoWindow::SetCurQuestList(DWordList* pDWordList)
     QuestGiveUpBtnEnable(false);
 }
 
+void CNewUIMyQuestInfoWindow::RefreshSummaryLayout()
+{
+    if (GetSelQuestIndex() == 0 ||
+        (m_summaryRevision == mu::pixel::Revision() && m_summaryWidth == m_QuestContentsListBox.GetWidth()))
+        return;
+    const bool restoreRewards = m_showRewards;
+    SetSelQuestSummary();
+    if (restoreRewards)
+        SetSelQuestRequestReward();
+}
+
 void CNewUIMyQuestInfoWindow::SetSelQuestSummary()
 {
+    m_summaryWidth = m_QuestContentsListBox.GetWidth();
+    m_summaryRevision = mu::pixel::Revision();
+    m_showRewards = false;
     m_QuestContentsListBox.Clear();
 
     DWORD dwSelQuestIndex = GetSelQuestIndex();
@@ -489,8 +519,11 @@ void CNewUIMyQuestInfoWindow::SetSelQuestSummary()
     m_QuestContentsListBox.AddText(g_hFontBold, 0xff0ab9ff, RT3_SORT_CENTER, g_QuestMng.GetSubject(dwSelQuestIndex));
 
     g_pRenderText->SetFont(g_hFont);
-    wchar_t aszSummary[8][64];
-    int     nLine = ::DivideStringByPixel(&aszSummary[0][0], 8, 64, g_QuestMng.GetSummary(dwSelQuestIndex), 150);
+    constexpr int kSummaryRows = 24, kSummaryColumns = 64;
+    wchar_t aszSummary[kSummaryRows][kSummaryColumns]{};
+    const int nLine = ::DivideStringByPixel(&aszSummary[0][0], kSummaryRows, kSummaryColumns,
+                                           g_QuestMng.GetSummary(dwSelQuestIndex),
+                                    std::max(1, m_QuestContentsListBox.GetWidth() - 18));
     int     i;
     for (i = 0; i < nLine; ++i)
         m_QuestContentsListBox.AddText(g_hFont, 0xffd2e6ff, RT3_SORT_LEFT, aszSummary[i]);
@@ -510,6 +543,7 @@ void CNewUIMyQuestInfoWindow::SetSelQuestRequestReward()
     if (NULL == pQuestRequestReward)
         return;
 
+    m_showRewards = true;
     SRequestRewardText aRequestRewardText[13] = {};
     g_QuestMng.GetRequestRewardText(aRequestRewardText, 13, dwSelQuestIndex);
 

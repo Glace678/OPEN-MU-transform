@@ -64,7 +64,6 @@ protected:
     std::uint8_t                                              m_byIllust;
     std::array<std::array<const wchar_t*, 2>, CRW_ILLUST_MAX> m_illustPaths;
 
-    std::unique_ptr<std::remove_pointer_t<HFONT>, void (*)(HFONT)> m_font;
     SCreditItem                                                    m_aCredit[CRW_ITEM_MAX];
     int                                                            m_nNowIndex;
     int                                                            m_nNameCount;

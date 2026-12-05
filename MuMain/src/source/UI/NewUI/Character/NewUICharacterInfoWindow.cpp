@@ -3,6 +3,7 @@
 
 #include "Network/Server/SoloBudgetSheet.h"
 #include "stdafx.h"
+#include "UI/NewUI/SidePanel.h"
 #include "UI/Chat/Chat.h"
 #include "UI/NewUI/Character/NewUICharacterInfoWindow.h"
 #include "UI/NewUI/NewUISystem.h"
@@ -98,35 +99,27 @@ void SEASON3B::CNewUICharacterInfoWindow::SetButtonInfo()
     wchar_t strText[256];
 
     m_BtnStat[STAT_STRENGTH].ChangeButtonImgState(true, IMAGE_CHAINFO_BTN_STAT, false);
-    m_BtnStat[STAT_STRENGTH].ChangeButtonInfo(m_Pos.x + 160, m_Pos.y + HEIGHT_STRENGTH + 2, 16, 15);
 
     m_BtnStat[STAT_DEXTERITY].ChangeButtonImgState(true, IMAGE_CHAINFO_BTN_STAT, false);
-    m_BtnStat[STAT_DEXTERITY].ChangeButtonInfo(m_Pos.x + 160, m_Pos.y + HEIGHT_DEXTERITY + 2, 16, 15);
 
     m_BtnStat[STAT_VITALITY].ChangeButtonImgState(true, IMAGE_CHAINFO_BTN_STAT, false);
-    m_BtnStat[STAT_VITALITY].ChangeButtonInfo(m_Pos.x + 160, m_Pos.y + HEIGHT_VITALITY + 2, 16, 15);
 
     m_BtnStat[STAT_ENERGY].ChangeButtonImgState(true, IMAGE_CHAINFO_BTN_STAT, false);
-    m_BtnStat[STAT_ENERGY].ChangeButtonInfo(m_Pos.x + 160, m_Pos.y + HEIGHT_ENERGY + 2, 16, 15);
 
     m_BtnStat[STAT_CHARISMA].ChangeButtonImgState(true, IMAGE_CHAINFO_BTN_STAT, false);
-    m_BtnStat[STAT_CHARISMA].ChangeButtonInfo(m_Pos.x + 160, m_Pos.y + HEIGHT_CHARISMA + 2, 16, 15);
 
     m_BtnExit.ChangeButtonImgState(true, IMAGE_CHAINFO_BTN_EXIT, false);
-    m_BtnExit.ChangeButtonInfo(m_Pos.x + 13, m_Pos.y + 392, 36, 29);
     swprintf_s(strText, _countof(strText), I18N::Game::CloseS, L"C");
     m_BtnExit.ChangeToolTipText(strText, true);
     m_BtnQuest.ChangeButtonImgState(true, IMAGE_CHAINFO_BTN_QUEST, false);
-    m_BtnQuest.ChangeButtonInfo(m_Pos.x + 50, m_Pos.y + 392, 36, 29);
     swprintf_s(strText, _countof(strText), L"%ls(%ls)", I18N::Game::Quest, L"T");
     m_BtnQuest.ChangeToolTipText(strText, true);
     m_BtnPet.ChangeButtonImgState(true, IMAGE_CHAINFO_BTN_PET, false);
-    m_BtnPet.ChangeButtonInfo(m_Pos.x + 87, m_Pos.y + 392, 36, 29);
     m_BtnPet.ChangeToolTipText(&I18N::Game::Pet, true);
 
     m_BtnMasterLevel.ChangeButtonImgState(true, IMAGE_CHAINFO_BTN_MASTERLEVEL, false);
-    m_BtnMasterLevel.ChangeButtonInfo(m_Pos.x + 124, m_Pos.y + 392, 36, 29);
     m_BtnMasterLevel.ChangeToolTipText(&I18N::Game::MasterSkillTreeA, true);
+    PlacePanelButtons();
 }
 
 void SEASON3B::CNewUICharacterInfoWindow::Release()
@@ -145,14 +138,34 @@ void SEASON3B::CNewUICharacterInfoWindow::SetPos(int x, int y)
     m_Pos.y = y;
 }
 
+UI::Layout::SidePanel CNewUICharacterInfoWindow::Panel() const
+{
+    return UI::Layout::SidePanel(m_Pos.x + CHAINFO_WINDOW_WIDTH);
+}
+
+void CNewUICharacterInfoWindow::PlacePanelButtons()
+{
+    const auto panel = Panel();
+    panel.Button(m_BtnStat[STAT_STRENGTH], m_Pos.x + 160, m_Pos.y + HEIGHT_STRENGTH + 2, 16, 15);
+    panel.Button(m_BtnStat[STAT_DEXTERITY], m_Pos.x + 160, m_Pos.y + HEIGHT_DEXTERITY + 2, 16, 15);
+    panel.Button(m_BtnStat[STAT_VITALITY], m_Pos.x + 160, m_Pos.y + HEIGHT_VITALITY + 2, 16, 15);
+    panel.Button(m_BtnStat[STAT_ENERGY], m_Pos.x + 160, m_Pos.y + HEIGHT_ENERGY + 2, 16, 15);
+    panel.Button(m_BtnStat[STAT_CHARISMA], m_Pos.x + 160, m_Pos.y + HEIGHT_CHARISMA + 2, 16, 15);
+    panel.Button(m_BtnExit, m_Pos.x + 13, m_Pos.y + 392, 36, 29);
+    panel.Button(m_BtnQuest, m_Pos.x + 50, m_Pos.y + 392, 36, 29);
+    panel.Button(m_BtnPet, m_Pos.x + 87, m_Pos.y + 392, 36, 29);
+    panel.Button(m_BtnMasterLevel, m_Pos.x + 124, m_Pos.y + 392, 36, 29);
+}
+
 bool SEASON3B::CNewUICharacterInfoWindow::UpdateMouseEvent()
 {
+    PlacePanelButtons();
     if (BtnProcess() == true)
     {
         return false;
     }
 
-    if (CheckMouseIn(m_Pos.x, m_Pos.y, CHAINFO_WINDOW_WIDTH, CHAINFO_WINDOW_HEIGHT))
+    if (Panel().Hit(m_Pos.x, m_Pos.y, CHAINFO_WINDOW_WIDTH, CHAINFO_WINDOW_HEIGHT))
     {
         return false;
     }
@@ -163,7 +176,7 @@ bool SEASON3B::CNewUICharacterInfoWindow::UpdateMouseEvent()
 bool SEASON3B::CNewUICharacterInfoWindow::BtnProcess()
 {
     // Top-right corner close "X" (shared frame). Hides + swallows the click.
-    if (g_pNewUISystem->HandleFrameCornerClose(m_Pos, SEASON3B::INTERFACE_CHARACTER))
+    if (Panel().CloseCorner(*g_pNewUISystem, m_Pos.x, m_Pos.y, SEASON3B::INTERFACE_CHARACTER))
         return true;
 
     if (CharacterAttribute->LevelUpPoint > 0)
@@ -239,49 +252,50 @@ bool SEASON3B::CNewUICharacterInfoWindow::Update()
 
 void SEASON3B::CNewUICharacterInfoWindow::RenderFrame()
 {
-    RenderImage(IMAGE_CHAINFO_BACK, m_Pos.x, m_Pos.y, 190.f, 429.f);
-    RenderImage(IMAGE_CHAINFO_TOP, m_Pos.x, m_Pos.y, 190.f, 64.f);
-    RenderImage(IMAGE_CHAINFO_LEFT, m_Pos.x, m_Pos.y + 64, 21.f, 320.f);
-    RenderImage(IMAGE_CHAINFO_RIGHT, m_Pos.x + 190 - 21, m_Pos.y + 64, 21.f, 320.f);
-    RenderImage(IMAGE_CHAINFO_BOTTOM, m_Pos.x, m_Pos.y + 429 - 45, 190.f, 45.f);
+    Panel().Image(IMAGE_CHAINFO_BACK, m_Pos.x, m_Pos.y, 190.f, 429.f);
+    Panel().Image(IMAGE_CHAINFO_TOP, m_Pos.x, m_Pos.y, 190.f, 64.f);
+    Panel().Image(IMAGE_CHAINFO_LEFT, m_Pos.x, m_Pos.y + 64, 21.f, 320.f);
+    Panel().Image(IMAGE_CHAINFO_RIGHT, m_Pos.x + 190 - 21, m_Pos.y + 64, 21.f, 320.f);
+    Panel().Image(IMAGE_CHAINFO_BOTTOM, m_Pos.x, m_Pos.y + 429 - 45, 190.f, 45.f);
 
     glColor4f(0.0f, 0.0f, 0.0f, 0.3f);
-    RenderColor(m_Pos.x + 12, m_Pos.y + 48, 160, 66);
+    Panel().Color(m_Pos.x + 12, m_Pos.y + 48, 160, 66);
     EndRenderColor();
-    RenderImage(IMAGE_CHAINFO_TABLE_TOP_LEFT, m_Pos.x + 12, m_Pos.y + 48, 14, 14);
-    RenderImage(IMAGE_CHAINFO_TABLE_TOP_RIGHT, m_Pos.x + 12 + 165 - 14, m_Pos.y + 48, 14, 14);
-    RenderImage(IMAGE_CHAINFO_TABLE_BOTTOM_LEFT, m_Pos.x + 12, m_Pos.y + 119 - 14, 14, 14);
-    RenderImage(IMAGE_CHAINFO_TABLE_BOTTOM_RIGHT, m_Pos.x + 12 + 165 - 14, m_Pos.y + 119 - 14, 14, 14);
+    Panel().Image(IMAGE_CHAINFO_TABLE_TOP_LEFT, m_Pos.x + 12, m_Pos.y + 48, 14, 14);
+    Panel().Image(IMAGE_CHAINFO_TABLE_TOP_RIGHT, m_Pos.x + 12 + 165 - 14, m_Pos.y + 48, 14, 14);
+    Panel().Image(IMAGE_CHAINFO_TABLE_BOTTOM_LEFT, m_Pos.x + 12, m_Pos.y + 119 - 14, 14, 14);
+    Panel().Image(IMAGE_CHAINFO_TABLE_BOTTOM_RIGHT, m_Pos.x + 12 + 165 - 14, m_Pos.y + 119 - 14, 14, 14);
 
     for (int x = m_Pos.x + 12 + 14; x < m_Pos.x + 12 + 165 - 14; ++x)
     {
-        RenderImage(IMAGE_CHAINFO_TABLE_TOP_PIXEL, x, m_Pos.y + 48, 1, 14);
-        RenderImage(IMAGE_CHAINFO_TABLE_BOTTOM_PIXEL, x, m_Pos.y + 119 - 14, 1, 14);
+        Panel().Image(IMAGE_CHAINFO_TABLE_TOP_PIXEL, x, m_Pos.y + 48, 1, 14);
+        Panel().Image(IMAGE_CHAINFO_TABLE_BOTTOM_PIXEL, x, m_Pos.y + 119 - 14, 1, 14);
     }
 
     for (int x = m_Pos.x + 14; x < m_Pos.x + 12 + 165 - 4; ++x)
     {
-        RenderImage(IMAGE_CHAINFO_TABLE_BOTTOM_PIXEL, x, m_Pos.y + 48 + 12, 1, 14);
+        Panel().Image(IMAGE_CHAINFO_TABLE_BOTTOM_PIXEL, x, m_Pos.y + 48 + 12, 1, 14);
     }
 
     for (int y = m_Pos.y + 48 + 14; y < m_Pos.y + 119 - 14; y++)
     {
-        RenderImage(IMAGE_CHAINFO_TABLE_LEFT_PIXEL, m_Pos.x + 12, y, 14, 1);
-        RenderImage(IMAGE_CHAINFO_TABLE_RIGHT_PIXEL, m_Pos.x + 12 + 165 - 14, y, 14, 1);
+        Panel().Image(IMAGE_CHAINFO_TABLE_LEFT_PIXEL, m_Pos.x + 12, y, 14, 1);
+        Panel().Image(IMAGE_CHAINFO_TABLE_RIGHT_PIXEL, m_Pos.x + 12 + 165 - 14, y, 14, 1);
     }
 
-    RenderImage(IMAGE_CHAINFO_TEXTBOX, m_Pos.x + 11, m_Pos.y + HEIGHT_STRENGTH, 170.f, 21.f);
-    RenderImage(IMAGE_CHAINFO_TEXTBOX, m_Pos.x + 11, m_Pos.y + HEIGHT_DEXTERITY, 170.f, 21.f);
-    RenderImage(IMAGE_CHAINFO_TEXTBOX, m_Pos.x + 11, m_Pos.y + HEIGHT_VITALITY, 170.f, 21.f);
-    RenderImage(IMAGE_CHAINFO_TEXTBOX, m_Pos.x + 11, m_Pos.y + HEIGHT_ENERGY, 170.f, 21.f);
+    Panel().Image(IMAGE_CHAINFO_TEXTBOX, m_Pos.x + 11, m_Pos.y + HEIGHT_STRENGTH, 170.f, 21.f);
+    Panel().Image(IMAGE_CHAINFO_TEXTBOX, m_Pos.x + 11, m_Pos.y + HEIGHT_DEXTERITY, 170.f, 21.f);
+    Panel().Image(IMAGE_CHAINFO_TEXTBOX, m_Pos.x + 11, m_Pos.y + HEIGHT_VITALITY, 170.f, 21.f);
+    Panel().Image(IMAGE_CHAINFO_TEXTBOX, m_Pos.x + 11, m_Pos.y + HEIGHT_ENERGY, 170.f, 21.f);
     if (gCharacterManager.GetBaseClass(Hero->Class) == CLASS_DARK_LORD)
     {
-        RenderImage(IMAGE_CHAINFO_TEXTBOX, m_Pos.x + 11, m_Pos.y + HEIGHT_CHARISMA, 170.f, 21.f);
+        Panel().Image(IMAGE_CHAINFO_TEXTBOX, m_Pos.x + 11, m_Pos.y + HEIGHT_CHARISMA, 170.f, 21.f);
     }
 }
 
 bool SEASON3B::CNewUICharacterInfoWindow::Render()
 {
+    PlacePanelButtons();
     EnableAlphaTest();
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     RenderFrame();
@@ -308,7 +322,7 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderSubjectTexts()
     g_pRenderText->SetFont(g_hFontBold);
     g_pRenderText->SetBgColor(20, 20, 20, 20);
     UI::Chat::SetPlayerColor(Hero->PK);
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 12, strID, 190, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x, m_Pos.y + 12, strID, 190, 0, RT3_SORT_CENTER);
 
     wchar_t strServerName[MAX_TEXT_LENGTH];
 
@@ -323,7 +337,7 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderSubjectTexts()
     constexpr int   titleRowHeight = 12;
     const wchar_t*  title          = sinf(WorldTime * titleCycleRate) >= 0.f ? strServerName : strClassName;
     g_pRenderText->SetTextColor(255, 255, 255, 255);
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 27, title, 190, titleRowHeight, RT3_SORT_CENTER_FIT);
+    Panel().Text(m_Pos.x, m_Pos.y + 27, title, 190, titleRowHeight, RT3_SORT_CENTER_FIT);
 }
 
 void SEASON3B::CNewUICharacterInfoWindow::RenderTableTexts()
@@ -362,7 +376,7 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderTableTexts()
     g_pRenderText->SetFont(g_hFontBold);
     g_pRenderText->SetTextColor(230, 230, 0, 255);
     g_pRenderText->SetBgColor(0, 0, 0, 0);
-    g_pRenderText->RenderText(m_Pos.x + 18, m_Pos.y + 58, strLevel);
+    Panel().Text(m_Pos.x + 18, m_Pos.y + 58, strLevel);
 
     if (CharacterAttribute->LevelUpPoint > 0)
     {
@@ -377,13 +391,13 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderTableTexts()
         g_pRenderText->SetFont(g_hFontBold);
         g_pRenderText->SetTextColor(255, 138, 0, 255);
         g_pRenderText->SetBgColor(0, 0, 0, 0);
-        g_pRenderText->RenderText(m_Pos.x + 110, m_Pos.y + 58, strLevelUpPoint);
+        Panel().Text(m_Pos.x + 110, m_Pos.y + 58, strLevelUpPoint);
     }
 
     g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetTextColor(255, 255, 255, 255);
     g_pRenderText->SetBgColor(0, 0, 0, 0);
-    g_pRenderText->RenderText(m_Pos.x + 18, m_Pos.y + 75, strExp);
+    Panel().Text(m_Pos.x + 18, m_Pos.y + 75, strExp);
 
     int iAddPoint = 100, iMinusPoint = 100;
 
@@ -451,11 +465,11 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderTableTexts()
     g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetTextColor(76, 197, 254, 255);
     g_pRenderText->SetBgColor(0, 0, 0, 0);
-    g_pRenderText->RenderText(m_Pos.x + 18, m_Pos.y + 88, strPointProbability);
+    Panel().Text(m_Pos.x + 18, m_Pos.y + 88, strPointProbability);
 
     g_pRenderText->SetTextColor(76, 197, 254, 255);
     g_pRenderText->SetBgColor(0, 0, 0, 0);
-    g_pRenderText->RenderText(m_Pos.x + 18, m_Pos.y + 101, strPoint);
+    Panel().Text(m_Pos.x + 18, m_Pos.y + 101, strPoint);
 }
 
 void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
@@ -483,8 +497,8 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
     mu_swprintf(strStrength, L"%d", wStrength);
 
     g_pRenderText->SetBgColor(0);
-    g_pRenderText->RenderText(m_Pos.x + 12, m_Pos.y + HEIGHT_STRENGTH + 6, I18N::Game::STR, 74, 0, RT3_SORT_CENTER);
-    g_pRenderText->RenderText(m_Pos.x + 86, m_Pos.y + HEIGHT_STRENGTH + 6, strStrength, 86, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x + 12, m_Pos.y + HEIGHT_STRENGTH + 6, I18N::Game::STR, 74, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x + 86, m_Pos.y + HEIGHT_STRENGTH + 6, strStrength, 86, 0, RT3_SORT_CENTER);
 
     wchar_t strAttakMamage[256];
     int     iAttackDamageMin = 0;
@@ -803,7 +817,7 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
         mu_swprintf(strAttakMamage, I18N::Game::DmgRateDDD, sheet.Resolve(6,0), sheet.Resolve(7,0), sheet.Resolve(13,0));
     }
     int iY = HEIGHT_STRENGTH + 25;
-    g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + HEIGHT_STRENGTH + 25, strAttakMamage);
+    Panel().Text(m_Pos.x + 20, m_Pos.y + HEIGHT_STRENGTH + 25, strAttakMamage);
 
     if (iAttackRatingPK > 0)
     {
@@ -818,7 +832,7 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
         }
 
         iY += 13;
-        g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + iY, strAttakMamage);
+        Panel().Text(m_Pos.x + 20, m_Pos.y + iY, strAttakMamage);
     }
 
     g_pRenderText->SetFont(g_hFontBold);
@@ -840,8 +854,8 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
     wchar_t strDexterity[32];
     int    wDexterity = Network::SoloSheet::HeroStats().Resolve(2, CharacterAttribute->Dexterity + CharacterAttribute->AddDexterity);
     mu_swprintf(strDexterity, L"%d", wDexterity);
-    g_pRenderText->RenderText(m_Pos.x + 12, m_Pos.y + HEIGHT_DEXTERITY + 6, I18N::Game::AGI, 74, 0, RT3_SORT_CENTER);
-    g_pRenderText->RenderText(m_Pos.x + 86, m_Pos.y + HEIGHT_DEXTERITY + 6, strDexterity, 86, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x + 12, m_Pos.y + HEIGHT_DEXTERITY + 6, I18N::Game::AGI, 74, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x + 86, m_Pos.y + HEIGHT_DEXTERITY + 6, strDexterity, 86, 0, RT3_SORT_CENTER);
 
     bool bDexSuccess = true;
     int  iBaseClass  = gCharacterManager.GetBaseClass(Hero->Class);
@@ -1050,7 +1064,7 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
     g_pRenderText->SetBgColor(0);
     if (Network::SoloSheet::HeroStats().Active())
         mu_swprintf(strBlocking, I18N::Game::DefenseRateDD, Network::SoloSheet::HeroStats().Resolve(12,0), Network::SoloSheet::HeroStats().Resolve(14,0));
-    g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + iY, strBlocking);
+    Panel().Text(m_Pos.x + 20, m_Pos.y + iY, strBlocking);
 
     WORD wAttackSpeed = CLASS_WIZARD == iBaseClass || CLASS_SUMMONER == iBaseClass ? CharacterAttribute->MagicSpeed
                                                                                    : CharacterAttribute->AttackSpeed;
@@ -1083,7 +1097,7 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
         }
     }
     g_pRenderText->SetBgColor(0);
-    g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + iY, strBlocking);
+    Panel().Text(m_Pos.x + 20, m_Pos.y + iY, strBlocking);
 
     if (itemoption380Defense != 0 || iDefenseRate != 0)
     {
@@ -1101,7 +1115,7 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
     g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetTextColor(255, 255, 255, 255);
     g_pRenderText->SetBgColor(0);
-    g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + iY, strBlocking);
+    Panel().Text(m_Pos.x + 20, m_Pos.y + iY, strBlocking);
 
     g_pRenderText->SetFont(g_hFontBold);
 
@@ -1129,8 +1143,8 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
     wchar_t strVitality[256];
     mu_swprintf(strVitality, L"%d", wVitality);
     g_pRenderText->SetBgColor(0);
-    g_pRenderText->RenderText(m_Pos.x + 12, m_Pos.y + HEIGHT_VITALITY + 6, I18N::Game::STA, 74, 0, RT3_SORT_CENTER);
-    g_pRenderText->RenderText(m_Pos.x + 86, m_Pos.y + HEIGHT_VITALITY + 6, strVitality, 86, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x + 12, m_Pos.y + HEIGHT_VITALITY + 6, I18N::Game::STA, 74, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x + 86, m_Pos.y + HEIGHT_VITALITY + 6, strVitality, 86, 0, RT3_SORT_CENTER);
 
     g_pRenderText->SetFont(g_hFont);
 
@@ -1171,14 +1185,14 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
     }
     g_pRenderText->SetBgColor(0);
     iY = HEIGHT_VITALITY + 24;
-    g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + iY, strVitality);
+    Panel().Text(m_Pos.x + 20, m_Pos.y + iY, strVitality);
 
     if (iBaseClass == CLASS_RAGEFIGHTER)
     {
         iY += 13;
         //물리공격력
         mu_swprintf(strVitality, I18N::Game::MeleeDamageD, 50 + (wVitality / 10));
-        g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + iY, strVitality);
+        Panel().Text(m_Pos.x + 20, m_Pos.y + iY, strVitality);
     }
 
     g_pRenderText->SetFont(g_hFontBold);
@@ -1202,8 +1216,8 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
     mu_swprintf(strEnergy, L"%d", wEnergy);
 
     g_pRenderText->SetBgColor(0);
-    g_pRenderText->RenderText(m_Pos.x + 12, m_Pos.y + HEIGHT_ENERGY + 6, I18N::Game::ENG, 74, 0, RT3_SORT_CENTER);
-    g_pRenderText->RenderText(m_Pos.x + 86, m_Pos.y + HEIGHT_ENERGY + 6, strEnergy, 86, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x + 12, m_Pos.y + HEIGHT_ENERGY + 6, I18N::Game::ENG, 74, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x + 86, m_Pos.y + HEIGHT_ENERGY + 6, strEnergy, 86, 0, RT3_SORT_CENTER);
 
     g_pRenderText->SetFont(g_hFont);
 
@@ -1234,7 +1248,7 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
 
     iY = HEIGHT_ENERGY + 24;
 
-    g_pRenderText->RenderText(m_Pos.x + 18, m_Pos.y + iY, strEnergy);
+    Panel().Text(m_Pos.x + 18, m_Pos.y + iY, strEnergy);
 
     if (iBaseClass == CLASS_WIZARD || iBaseClass == CLASS_DARK || iBaseClass == CLASS_SUMMONER)
     {
@@ -1398,7 +1412,7 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
         }
         if (Network::SoloSheet::HeroStats().Active())
             mu_swprintf(strEnergy, I18N::Game::WizardryDmgDD216, Network::SoloSheet::HeroStats().Resolve(8,0), Network::SoloSheet::HeroStats().Resolve(9,0));
-        g_pRenderText->RenderText(m_Pos.x + 18, m_Pos.y + iY, strEnergy);
+        Panel().Text(m_Pos.x + 18, m_Pos.y + iY, strEnergy);
     }
 
     if (iBaseClass == CLASS_SUMMONER)
@@ -1489,35 +1503,35 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
         iY += 13;
         if (Network::SoloSheet::HeroStats().Active())
             mu_swprintf(strEnergy, I18N::Game::CurseSpellDD1694, Network::SoloSheet::HeroStats().Resolve(10,0), Network::SoloSheet::HeroStats().Resolve(11,0));
-        g_pRenderText->RenderText(m_Pos.x + 18, m_Pos.y + iY, strEnergy);
+        Panel().Text(m_Pos.x + 18, m_Pos.y + iY, strEnergy);
     }
 
     iY += 13;
     if (iBaseClass == CLASS_KNIGHT)
     {
         mu_swprintf(strEnergy, I18N::Game::SkillDamageD, 200 + (wEnergy / 10));
-        g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + iY, strEnergy);
+        Panel().Text(m_Pos.x + 20, m_Pos.y + iY, strEnergy);
     }
     if (iBaseClass == CLASS_DARK)
     {
         mu_swprintf(strEnergy, I18N::Game::SkillDamageD, 200);
-        g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + iY, strEnergy);
+        Panel().Text(m_Pos.x + 20, m_Pos.y + iY, strEnergy);
     }
     if (iBaseClass == CLASS_DARK_LORD)
     {
         mu_swprintf(strEnergy, I18N::Game::SkillDamageD, 200 + (wEnergy / 20));
-        g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + iY, strEnergy);
+        Panel().Text(m_Pos.x + 20, m_Pos.y + iY, strEnergy);
     }
 
     if (iBaseClass == CLASS_RAGEFIGHTER)
     {
         //마법공격력
         mu_swprintf(strEnergy, I18N::Game::DivineDamageRoarSlasherD, 50 + (wEnergy / 10));
-        g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + iY, strEnergy);
+        Panel().Text(m_Pos.x + 20, m_Pos.y + iY, strEnergy);
         iY += 13;
         //범위공격력
         mu_swprintf(strEnergy, I18N::Game::AOEDamageDarkSideD, 100 + (wDexterity / 8 + wEnergy / 10));
-        g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + iY, strEnergy);
+        Panel().Text(m_Pos.x + 20, m_Pos.y + iY, strEnergy);
     }
 
     if (iBaseClass == CLASS_DARK_LORD)
@@ -1546,9 +1560,9 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderAttribute()
 
         wchar_t strCharisma[256];
         mu_swprintf(strCharisma, L"%d", wCharisma);
-        g_pRenderText->RenderText(m_Pos.x + 12, m_Pos.y + HEIGHT_CHARISMA + 6, I18N::Game::Command, 74, 0,
+        Panel().Text(m_Pos.x + 12, m_Pos.y + HEIGHT_CHARISMA + 6, I18N::Game::Command, 74, 0,
                                   RT3_SORT_CENTER);
-        g_pRenderText->RenderText(m_Pos.x + 86, m_Pos.y + HEIGHT_CHARISMA + 6, strCharisma, 86, 0, RT3_SORT_CENTER);
+        Panel().Text(m_Pos.x + 86, m_Pos.y + HEIGHT_CHARISMA + 6, strCharisma, 86, 0, RT3_SORT_CENTER);
     }
 }
 

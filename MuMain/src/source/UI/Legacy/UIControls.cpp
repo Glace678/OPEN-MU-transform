@@ -2963,7 +2963,7 @@ void CUIRenderTextOriginal::EnsureFontAtlasHeight(int neededHeightPx)
     b->Components = 4;
 }
 
-/// \brief Reads the Picture created by GDI and copies it to the texture bitmap.
+/// \brief Tint one slice from the shared CPU coverage surface.
 bool CUIRenderTextOriginal::WriteText(int iOffset, int iWidth, int iHeight)
 {
     const int LIMIT_WIDTH  = 256;
@@ -2987,25 +2987,9 @@ bool CUIRenderTextOriginal::WriteText(int iOffset, int iWidth, int iHeight)
         std::size_t DstIndex = y * destinationPitch;
         for (int x = 0; x < iWidth; ++x)
         {
-            if (*(m_pFontBuffer + SrcIndex) == 255)  // we hit a white pixel, so here is Text
-            {
-                *reinterpret_cast<unsigned int*>(pBitmapFont->Buffer + DstIndex) = m_dwTextColor;
-            }
-            else if (*(m_pFontBuffer + SrcIndex) != 0)  // we hit a semi transparent pixel, so anti aliasing hit here
-            {
-                // The alpha channel is the highest 8 bits.
-                DWORD alpha = *(m_pFontBuffer + SrcIndex);
-                alpha += *(m_pFontBuffer + SrcIndex + 1);
-                alpha += *(m_pFontBuffer + SrcIndex + 2);
-                alpha /= 3;
-                alpha <<= 24;
-                alpha |= 0x00FFFFFF;
-                *reinterpret_cast<unsigned int*>(pBitmapFont->Buffer + DstIndex) = m_dwTextColor & alpha;
-            }
-            else  // it's a black pixel, so there is no text
-            {
-                *reinterpret_cast<unsigned int*>(pBitmapFont->Buffer + DstIndex) = 0;  // Transparent
-            }
+            // The source is a grayscale coverage mask, not a binary color key.
+            const auto rgba = Core::Text::TintCoverage(m_dwTextColor, m_pFontBuffer[SrcIndex]);
+            std::memcpy(pBitmapFont->Buffer + DstIndex, &rgba, sizeof(rgba));
 
             SrcIndex += 3;  // RBG
             DstIndex += 4;  // RGBA
@@ -3036,7 +3020,7 @@ void CUIRenderTextOriginal::UploadText(float sx, float sy, int Width, int Height
     float TextureU = 0.f, TextureV = 0.f;
     if (sx < 0)
     {
-        TextureU = (-sx / scale + 0.01f) / b->Width;
+        TextureU = (-sx / scale) / b->Width;
         visibleWidth += sx / scale;
         sx = 0.f;
     }
@@ -3046,7 +3030,7 @@ void CUIRenderTextOriginal::UploadText(float sx, float sy, int Width, int Height
     }
     if (sy < 0)
     {
-        TextureV = (-sy / scale + 0.01f) / b->Height;
+        TextureV = (-sy / scale) / b->Height;
         visibleHeight += sy / scale;
         sy = 0.f;
     }
@@ -3083,8 +3067,8 @@ void CUIRenderTextOriginal::UploadText(float sx, float sy, int Width, int Height
             }
         }
 
-        float TextureUWidth  = (visibleWidth + 0.01f) / b->Width;
-        float TextureVHeight = (visibleHeight + 0.01f) / b->Height;
+        float TextureUWidth  = visibleWidth / b->Width;
+        float TextureVHeight = visibleHeight / b->Height;
         // DXP-16 fix: the glyph atlas is mostly-transparent (background pixels are alpha=0,
         // only the glyph strokes themselves are opaque) and RELIES on alpha blending to show
         // through to whatever is underneath (panel art, other text). RenderBitmap itself never
@@ -3093,13 +3077,13 @@ void CUIRenderTextOriginal::UploadText(float sx, float sy, int Width, int Height
         // checkboxes, etc.) left the blend state as -- a default set once at the top of
         // BeginBitmap() didn't survive that gauntlet (confirmed: had zero effect on the
         // reported flicker), so pin it right at the point of use instead.
-        EnableAlphaTest();
+        EnableAlphaBlend3();  // straight alpha, without the sprite cutout threshold
         RenderBitmap(BITMAP_FONT, sx, sy, visibleWidth * scale, visibleHeight * scale, TextureU, TextureV,
                      TextureUWidth, TextureVHeight, false, false);
     }
 }
 
-/// \brief Renders the text with GDI to the location of m_hFontDC/m_pFontBuffer as black/white picture. Text is white.
+/// \brief Align a measured native pixel run and transfer its grayscale coverage to the framebuffer.
 void CUIRenderTextOriginal::RenderText(int iPos_x, int iPos_y, const wchar_t* pszText, int iBoxWidth /* = 0 */,
                                        int iBoxHeight /* = 0 */, int iSort /* = RT3_SORT_LEFT */,
                                        OUT SIZE* lpTextSize /* = NULL */)
@@ -3109,16 +3093,10 @@ void CUIRenderTextOriginal::RenderText(int iPos_x, int iPos_y, const wchar_t* ps
     if (wcslen(pszText) <= 0 && iBoxWidth == 0)
         return;
 
-    SIZE RealTextSize;
-
-    if (pszText[0] == '\0')
-        MuGameTextExtent(m_hFontDC, L"0", 1, &RealTextSize);
-    else
-        MuGameTextExtent(m_hFontDC, pszText, lstrlen(pszText), &RealTextSize);
-
-    // Make sure the glyph atlas is tall enough for this font's cell (scaled
-    // fonts can exceed the shipped 32px atlas height) before we paint into it.
-    EnsureFontAtlasHeight(RealTextSize.cy);
+    const std::wstring_view label(pszText);
+    auto font = MuSelectedLabelFont(m_hFontDC);
+    const auto measured = label.empty() ? std::wstring_view(L"0") : label;
+    SIZE RealTextSize{Core::Text::MeasureLabel(measured, font), font.height};
 
     MU_POINTF RealBoxPos        = {(float)iPos_x * g_fScreenRate_x, (float)iPos_y * g_fScreenRate_y};
     SIZEF     RealBoxSize       = {(float)iBoxWidth * g_fScreenRate_x, (float)iBoxHeight * g_fScreenRate_y};
@@ -3131,15 +3109,18 @@ void CUIRenderTextOriginal::RenderText(int iPos_x, int iPos_y, const wchar_t* ps
 
     float iTab        = 0;
     int   iClipMove   = 0;
-    float textScale   = 1.f;
     float textOffsetY = 0.f;
 
     if (iSort == RT3_SORT_CENTER_FIT || iSort == RT3_SORT_LEFT_FIT)
     {
-        const auto layout = Core::Text::FitTextInBox(RealTextSize.cx, RealTextSize.cy, RealBoxSize.cx, RealBoxSize.cy);
-        textScale         = layout.scale;
-        iTab              = iSort == RT3_SORT_LEFT_FIT ? 0.f : layout.offsetX;
-        textOffsetY       = layout.offsetY;
+        if (RealTextSize.cx > RealBoxSize.cx || RealTextSize.cy > RealBoxSize.cy)
+        {
+            font = Core::Text::FitLabel(measured, font, int(RealBoxSize.cx), int(RealBoxSize.cy));
+            RealTextSize = {Core::Text::MeasureLabel(measured, font), font.height};
+        }
+        RealRenderingSize = {std::min<LONG>(RealTextSize.cx, LONG(RealBoxSize.cx)), font.height};
+        iTab = iSort == RT3_SORT_LEFT_FIT ? 0.f : (RealBoxSize.cx - RealRenderingSize.cx) * .5f;
+        textOffsetY = (RealBoxSize.cy - font.height) * .5f;
     }
     else if (iSort == RT3_SORT_LEFT_CLIP)
     {
@@ -3214,40 +3195,34 @@ void CUIRenderTextOriginal::RenderText(int iPos_x, int iPos_y, const wchar_t* ps
         EndRenderColor();
     }
 
-    RenderTextSections(pszText, RealBoxPos.x + iTab, RealBoxPos.y + textOffsetY, RealRenderingSize.cx,
-                       RealRenderingSize.cy, iClipMove, textScale);
+    EnsureFontAtlasHeight(font.height);
+    RenderTextSections(label, std::round(RealBoxPos.x + iTab), std::round(RealBoxPos.y + textOffsetY),
+                       RealRenderingSize.cx, font, iClipMove);
 
     if (lpTextSize)
     {
-        lpTextSize->cx = RealRenderingSize.cx * textScale / g_fScreenRate_x;
-        lpTextSize->cy = RealRenderingSize.cy * textScale / g_fScreenRate_y;
+        lpTextSize->cx = RealRenderingSize.cx / g_fScreenRate_x;
+        lpTextSize->cy = RealRenderingSize.cy / g_fScreenRate_y;
     }
 }
 
-void CUIRenderTextOriginal::RenderTextSections(const wchar_t* text, float x, float y, int width, int height,
-                                               int clipPixels, float scale)
+void CUIRenderTextOriginal::RenderTextSections(std::wstring_view text, float x, float y, int width,
+                                               Core::Text::LabelFont font, int clipPixels)
 {
-    constexpr int sectionWidth  = 256;
-    constexpr int bytesPerPixel = 3;
-    if (text[0] != L'\n')
-    {
-        ::SetBkColor(m_hFontDC, RGB(0, 0, 0));
-        ::SetTextColor(m_hFontDC, RGB(255, 255, 255));
-        MuGameTextOut(m_hFontDC, 0, 0, text, lstrlen(text));
-    }
+    constexpr int sectionWidth = 256;
+    if (text.empty() || text.front() == L'\n' || width <= 0)
+        return; // A spacer paints only the background, never the previous scratch-buffer contents.
+    ::SetBkColor(m_hFontDC, RGB(0, 0, 0));
+    ::SetTextColor(m_hFontDC, RGB(255, 255, 255));
+    const bool sliced = std::int64_t(width) + clipPixels > m_fontBufferSize.cx;
+    if (!sliced && !MuGameTextOutAt(m_hFontDC, 0, 0, text, font)) return;
     for (int offset = 0; offset < width; offset += sectionWidth)
     {
         const int currentWidth = std::min(sectionWidth, width - offset);
-        int sourceOffset = (offset + clipPixels) * bytesPerPixel;
-        if (width + clipPixels > m_fontBufferSize.cx)
-        {
-            // Long fitted labels may exceed the DC width before scaling.
-            // Rasterize each slice at the origin instead of reading beyond it.
-            MuGameTextOut(m_hFontDC, -(offset + clipPixels), 0, text, lstrlen(text));
-            sourceOffset = 0;
-        }
-        if (WriteText(sourceOffset, currentWidth, height))
-            UploadText(x + offset * scale, y, currentWidth, height, scale);
+        const int start = offset + clipPixels;
+        if (sliced && !MuGameTextOutAt(m_hFontDC, -start, 0, text, font)) continue;
+        if (WriteText(sliced ? 0 : start * 3, currentWidth, font.height))
+            UploadText(x + offset, y, currentWidth, font.height);
     }
 }
 
@@ -6425,7 +6400,7 @@ BOOL CUICurQuestListBox::RenderDataLine(int iLineNumber)
 
     wchar_t Text[MAX_TEXT_LENGTH + 1] = {0};
     mu_swprintf(Text, L"%ls", m_TextListIter->m_szText);
-    g_pRenderText->RenderText(iPos_x, iPos_y, Text);
+    g_pRenderText->RenderText(iPos_x, iPos_y, Text, std::max(1, GetWidth() - 18), 13, RT3_SORT_LEFT_FIT);
 
     return TRUE;
 }
@@ -6597,7 +6572,8 @@ BOOL CUIQuestContentsListBox::RenderDataLine(int iLineNumber)
 
     wchar_t Text[MAX_TEXT_LENGTH + 1] = {0};
     mu_swprintf(Text, L"%ls", m_TextListIter->m_szText);
-    g_pRenderText->RenderText(iPos_x, iPos_y, Text, GetWidth() - 18, 0, m_TextListIter->m_nSort);
+    const int sort = m_TextListIter->m_nSort == RT3_SORT_CENTER ? RT3_SORT_CENTER_FIT : RT3_SORT_LEFT_FIT;
+    g_pRenderText->RenderText(iPos_x, iPos_y, Text, std::max(1, GetWidth() - 18), 13, sort);
 
     return TRUE;
 }

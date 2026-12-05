@@ -192,29 +192,21 @@ COLORREF SetTextColor(HDC hdc, COLORREF color)
     return prev;
 }
 
-BOOL MuGameTextExtent(HDC hdc, LPCWSTR text, int n, LPSIZE size)
-{
-    if (!size || (!text && n != 0))
-        return FALSE;
-    auto*      dc     = AsGdi<MuGdiDC>(hdc, MuGdiKind::Dc);
-    const auto height = dc && dc->font ? dc->font->cellHeight : 16;
-    size->cy          = height;
-    size->cx = mu::pixel::Measure(mu::pixel::GameAtlas(), mu::pixel::ActiveRegion(),
-                                  {text ? text : L"", n < 0 ? std::wcslen(text) : static_cast<std::size_t>(n)}, height);
-    return TRUE;
-}
-
-BOOL MuGameTextOut(HDC hdc, int x, int y, LPCWSTR text, int n)
+Core::Text::LabelFont MuSelectedLabelFont(HDC hdc)
 {
     auto* dc = AsGdi<MuGdiDC>(hdc, MuGdiKind::Dc);
-    if (!dc || !dc->bitmap || !dc->font || !text)
+    if (!dc || !dc->font) return {};
+    return MuResolveFontRole(reinterpret_cast<HFONT>(dc->font), {dc->font->cellHeight, dc->font->bold});
+}
+BOOL MuGameTextOutAt(HDC hdc, int x, int y, std::wstring_view text, Core::Text::LabelFont font)
+{
+    auto* dc = AsGdi<MuGdiDC>(hdc, MuGdiKind::Dc);
+    if (!dc || !dc->bitmap)
         return FALSE;
     auto& bmp = *dc->bitmap;
-    auto  bgr = [](COLORREF c) -> mu::pixel::Color { return {GetBValue(c), GetGValue(c), GetRValue(c)}; };
-    mu::pixel::Paint(mu::pixel::GameAtlas(), mu::pixel::ActiveRegion(),
-                     {text, n < 0 ? std::wcslen(text) : static_cast<std::size_t>(n)}, dc->font->cellHeight,
-                     dc->font->bold, {bmp.pixels.data(), bmp.width, bmp.height, bmp.pitch}, x, y, bgr(dc->textColor),
-                     bgr(dc->bkColor));
+    const auto bgr = [](COLORREF c) -> mu::pixel::Color { return {GetBValue(c), GetGValue(c), GetRValue(c)}; };
+    Core::Text::PaintLabel(text, font, {bmp.pixels.data(), bmp.width, bmp.height, bmp.pitch}, x, y,
+                           bgr(dc->textColor), bgr(dc->bkColor));
     return TRUE;
 }
 // The portable GDI spellings remain usable by out-of-tree callers.

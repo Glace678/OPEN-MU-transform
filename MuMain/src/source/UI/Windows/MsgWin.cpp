@@ -41,10 +41,13 @@ void CMsgWin::Create()
     m_sprBack.Create(352, 113, BITMAP_MESSAGE_WIN);
 
     m_sprInput.Create(171, 23, BITMAP_MSG_WIN_INPUT);
+    m_sprBack.SetCenteredArt(true);
+    m_sprInput.SetCenteredArt(true);
 
     for (int i = 0; i < 2; ++i)
     {
         m_aBtn[i].Create(54, 30, BITMAP_BUTTON + i, 3, 2, 1);
+        m_aBtn[i].SetCenteredArt(true);
         CWin::RegisterButton(&m_aBtn[i]);
     }
 
@@ -72,7 +75,7 @@ void CMsgWin::SetPosition(int nXCoord, int nYCoord)
 void CMsgWin::SetCtrlPosition()
 {
     // Base position is device-space; the offsets are authored art units.
-    const float nBaseArtPos = m_sprBack.GetXPos() / CSprite::ResolutionScaleX();
+    const float nBaseArtPos = m_sprBack.GetArtXPos();
     const float nBtnArtYPos = m_sprBack.GetYPos() / CSprite::ResolutionScaleY() + 72.0f;
 
     switch (m_eType)
@@ -93,8 +96,12 @@ void CMsgWin::SetCtrlPosition()
             m_aBtn[MW_CANCEL].SetPositionArt(nBaseArtPos + 264, nBtnArtYPos);
             if (m_nMsgCode == MESSAGE_DELETE_CHARACTER_RESIDENT)
                 if (g_iChatInputType == 1)
-                    g_pSinglePasswdInputBox->SetPosition(static_cast<int>(nBaseArtPos + 32 + 10),
-                                                         static_cast<int>(nBtnArtYPos + 4 + 8));
+                    {
+                        const auto canvas = m_sprBack.GetPanelCanvas();
+                        g_pSinglePasswdInputBox->SetPosition(canvas.TextX(nBaseArtPos + 42),
+                                                             static_cast<int>(nBtnArtYPos + 12));
+                        g_pSinglePasswdInputBox->SetSize(canvas.TextWidth(151), 14);
+                    }
             break;
     }
 }
@@ -210,36 +217,25 @@ void CMsgWin::RenderControls()
 {
     m_sprBack.Render();
 
-    int nTextPosX, nTextPosY;
-
+    const auto canvas = m_sprBack.GetPanelCanvas();
+    constexpr float inset = 18;
+    constexpr int height = 14;
+    const int left = canvas.TextX(m_sprBack.GetArtXPos() + inset);
+    const int width = canvas.TextWidth(m_sprBack.GetArtWidth() - 2 * inset);
+    const int top = static_cast<int>(m_sprBack.GetYPos() / g_fScreenRate_y);
+    const bool hasControls = MWT_NON != m_eType;
     g_pRenderText->SetFont(g_hFixFont);
     g_pRenderText->SetTextColor(CLRDW_WHITE);
     g_pRenderText->SetBgColor(0);
 
-    if (1 == m_nMsgLine)
+    if (m_nMsgLine == 1)
+        g_pRenderText->RenderText(left, top + (hasControls ? 38 : 54), m_aszMsg[0], width, height,
+                                  RT3_SORT_CENTER_FIT);
+    else if (m_nMsgLine == 2)
     {
-        nTextPosX = int(m_sprBack.GetXPos() / g_fScreenRate_x);
-        if (MWT_NON != m_eType)
-            nTextPosY = int((m_sprBack.GetYPos() + 38) / g_fScreenRate_y);
-        else
-            nTextPosY = int((m_sprBack.GetYPos() + 54) / g_fScreenRate_y);
-        g_pRenderText->RenderText(nTextPosX, nTextPosY, m_aszMsg[0], m_sprBack.GetWidth() / g_fScreenRate_x, 0,
-                                  RT3_SORT_CENTER);
-    }
-    else if (2 == m_nMsgLine)
-    {
-        nTextPosX = int((m_sprBack.GetXPos() + 25) / g_fScreenRate_x);
-        if (MWT_NON != m_eType)
-            nTextPosY = int((m_sprBack.GetYPos() + 32) / g_fScreenRate_y);
-        else
-            nTextPosY = int((m_sprBack.GetYPos() + 44) / g_fScreenRate_y);
-        g_pRenderText->RenderText(nTextPosX, nTextPosY, m_aszMsg[0]);
-
-        if (MWT_NON != m_eType)
-            nTextPosY = int((m_sprBack.GetYPos() + 51) / g_fScreenRate_y);
-        else
-            nTextPosY = int((m_sprBack.GetYPos() + 66) / g_fScreenRate_y);
-        g_pRenderText->RenderText(nTextPosX, nTextPosY, m_aszMsg[1]);
+        const int rowTop = top + (hasControls ? 32 : 44);
+        g_pRenderText->RenderText(left, rowTop, m_aszMsg[0], width, height, RT3_SORT_LEFT_FIT);
+        g_pRenderText->RenderText(left, rowTop + 19, m_aszMsg[1], width, height, RT3_SORT_LEFT_FIT);
     }
 
     m_sprInput.Render();
@@ -251,7 +247,7 @@ void CMsgWin::RenderControls()
         else if (g_iChatInputType == 0)
         {
             InputTextWidth = 100;
-            ::RenderInputText(int(m_sprInput.GetXPos() / g_fScreenRate_x) + 10,
+            ::RenderInputText(canvas.TextX(m_sprInput.GetArtXPos() + 10),
                               int(m_sprInput.GetYPos() / g_fScreenRate_y) + 8, 0, 0);
             InputTextWidth = 256;
         }

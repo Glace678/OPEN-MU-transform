@@ -148,6 +148,7 @@ private:
     bool m_bRepairMode;
 
     bool m_bCanPushItem;
+    int m_panelRightEdge = -1;
 
     void Init();
 
@@ -163,6 +164,8 @@ private:
     ITEM* FindItemFromSlotIndex(int slotIndex, bool recoverIfMissing);
     void  ClearSlotKey(DWORD key);
     void  RequestInventoryRefresh() const;
+
+    int ColumnAt(int screenX) const;
 
     bool CheckSlot(int startIndex, int width, int height);
     bool CheckSlot(int iColumnX, int iRowY, int width, int height);
@@ -219,6 +222,10 @@ public:
     void Render();
 
     void         SetPos(int x, int y);
+    void         SetPanelRightEdge(int right) { m_panelRightEdge = right; }
+    float        MapGridX(float artX) const;
+    float        MapGridWidth(float artWidth) const;
+    int          DragAnchorX(int screenX, int itemColumns) const;
     const POINT& GetPos() const;
     int          GetNumberOfColumn() const;
     int          GetNumberOfRow() const;

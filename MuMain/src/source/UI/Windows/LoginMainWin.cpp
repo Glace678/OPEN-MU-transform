@@ -33,14 +33,14 @@ void CLoginMainWin::Create()
     // Width spans the canvas with 30-art margins; CWin hit size is device space.
     constexpr int kArtWidth  = REFERENCE_WIDTH - 30 * 2;
     constexpr int kArtHeight = 30;
+    CWin::SetCenteredArt(true);
     CWin::Create(kArtWidth, kArtHeight, -2);
-    m_Size.cx = int(kArtWidth * CSprite::ResolutionScaleX());
-    m_Size.cy = int(kArtHeight * CSprite::ResolutionScaleY());
 
     for (int i = 0; i < LMW_BTN_MAX; ++i)
         CWin::RegisterButton(&m_aBtn[i]);
 
     m_sprDeco.Create(189, 103, BITMAP_LOG_IN + 6, 0, nullptr, 105, 59);
+    m_sprDeco.SetCenteredArt(true);
 }
 
 void CLoginMainWin::PreRelease()
@@ -50,22 +50,22 @@ void CLoginMainWin::PreRelease()
 
 void CLoginMainWin::SetPosition(int nXCoord, int nYCoord)
 {
-    SetPositionArt((float)nXCoord / CSprite::ResolutionScaleX(), (float)nYCoord / CSprite::ResolutionScaleY());
+    SetPositionArt(GetPanelCanvas().InverseX((float)nXCoord / CSprite::ResolutionScaleX()),
+                   (float)nYCoord / CSprite::ResolutionScaleY());
 }
 
 void CLoginMainWin::SetPositionArt(float fArtX, float fArtY)
 {
     CWin::SetPositionArt(fArtX, fArtY);
 
-    const float rateX          = CSprite::ResolutionScaleX();
-    const float winArtWidth    = CWin::GetWidth() / rateX;
-    const float creditArtWidth = m_aBtn[LMW_BTN_CREDIT].GetWidth() / rateX;
+    const float winArtWidth    = GetArtWidth();
+    const float creditArtWidth = m_aBtn[LMW_BTN_CREDIT].GetArtWidth();
 
     m_aBtn[LMW_BTN_MENU].SetPositionArt(fArtX, fArtY);
 
     m_aBtn[LMW_BTN_CREDIT].SetPositionArt(fArtX + winArtWidth - creditArtWidth, fArtY);
 
-    m_sprDeco.SetPositionArt(m_aBtn[LMW_BTN_CREDIT].GetXPos() / rateX,
+    m_sprDeco.SetPositionArt(m_aBtn[LMW_BTN_CREDIT].GetArtXPos(),
                              m_aBtn[LMW_BTN_CREDIT].GetYPos() / CSprite::ResolutionScaleY());
 }
 

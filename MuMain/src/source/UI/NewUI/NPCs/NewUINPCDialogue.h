@@ -12,6 +12,8 @@
 #define ND_SEL_TEXT_LINE_MAX     ((ND_QUEST_INDEX_MAX_COUNT + 1) * 2)
 #define ND_SEL_TEXT_PAGE_LIMIT   4
 
+namespace UI::Layout { class SidePanel; }
+
 namespace SEASON3B
 {
 class CNewUINPCDialogue : public CNewUIObj
@@ -74,6 +76,9 @@ private:
     bool  m_bQuestListMode;
     DWORD m_dwCurDlgIndex;
     DWORD m_adwQuestIndex[ND_QUEST_INDEX_MAX_COUNT];
+    int m_receivedQuestCount = 0;
+    int m_textWidth = 0;
+    std::uint32_t m_textRevision = 0;
 
     bool  m_bCanClick;
     DWORD m_dwContributePoint;
@@ -114,6 +119,9 @@ private:
     void UnloadImages();
 
     bool UpdateSelTextMouseEvent();
+    UI::Layout::SidePanel Panel() const;
+    void PlacePanelButtons();
+    void RefreshTextLayout();
     void RenderBackImage();
     void RenderSelTextBlock();
     void RenderText();

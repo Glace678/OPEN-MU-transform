@@ -230,7 +230,7 @@ void CUIMng::CreateLoginScene()
 
     m_MsgWin.Create();
     m_WinList.AddHead(&m_MsgWin);
-    m_MsgWin.SetPosition(int((REFERENCE_WIDTH - 352) / 2.0f * rateX), int((REFERENCE_HEIGHT - 113) / 2.0f * rateY));
+    m_MsgWin.SetPosition(int(UI::Layout::PanelCanvas::ForRates(rateX, rateY).X((REFERENCE_WIDTH - 352) / 2.f) * rateX), int((REFERENCE_HEIGHT - 113) / 2.0f * rateY));
 
     m_SysMenuWin.Create();
     m_WinList.AddHead(&m_SysMenuWin);
@@ -247,25 +247,25 @@ void CUIMng::CreateLoginScene()
 
     m_ServerSelWin.Create();
     m_WinList.AddHead(&m_ServerSelWin);
-    m_ServerSelWin.SetPosition(int((REFERENCE_WIDTH - m_ServerSelWin.GetWidth() / rateX) / 2.0f * rateX),
-                               int((REFERENCE_HEIGHT - m_ServerSelWin.GetHeight() / rateY) / 2.0f * rateY));
+    m_ServerSelWin.SetPositionArt((REFERENCE_WIDTH - m_ServerSelWin.GetArtWidth()) / 2.f,
+                              (REFERENCE_HEIGHT - m_ServerSelWin.GetHeight() / rateY) / 2.f);
 
     m_LoginWin.Create();
     m_WinList.AddHead(&m_LoginWin);
     // Vertically centered in the art canvas.
-    m_LoginWin.SetPosition(int((REFERENCE_WIDTH - m_LoginWin.GetWidth() / rateX) / 2.0f * rateX),
-                           int((REFERENCE_HEIGHT - m_LoginWin.GetHeight() / rateY) / 2.0f * rateY));
+    m_LoginWin.SetPositionArt((REFERENCE_WIDTH - m_LoginWin.GetArtWidth()) / 2.f,
+                              (REFERENCE_HEIGHT - m_LoginWin.GetHeight() / rateY) / 2.f);
 
     m_RegisterWin.Create();
     m_WinList.AddHead(&m_RegisterWin);
-    m_RegisterWin.SetPosition(int((REFERENCE_WIDTH - m_RegisterWin.GetWidth() / rateX) / 2.0f * rateX),
-                              int((REFERENCE_HEIGHT - m_RegisterWin.GetHeight() / rateY) / 2.0f * rateY));
+    m_RegisterWin.SetPositionArt((REFERENCE_WIDTH - m_RegisterWin.GetArtWidth()) / 2.f,
+                              (REFERENCE_HEIGHT - m_RegisterWin.GetHeight() / rateY) / 2.f);
     m_RegisterWin.Show(FALSE);  // created hidden; opened from the server/login windows
 
     m_PasswordServiceWin.Create();
     m_WinList.AddHead(&m_PasswordServiceWin);
-    m_PasswordServiceWin.SetPosition(int((REFERENCE_WIDTH - m_PasswordServiceWin.GetWidth() / rateX) / 2.0f * rateX),
-                                     int((REFERENCE_HEIGHT - m_PasswordServiceWin.GetHeight() / rateY) / 2.0f * rateY));
+    m_PasswordServiceWin.SetPositionArt((REFERENCE_WIDTH - m_PasswordServiceWin.GetArtWidth()) / 2.f,
+                              (REFERENCE_HEIGHT - m_PasswordServiceWin.GetHeight() / rateY) / 2.f);
     m_PasswordServiceWin.Show(FALSE);  // opened from the login window
 
     m_CreditWin.Create();
@@ -288,13 +288,13 @@ void CUIMng::CreateCharacterScene()
 
     m_MsgWin.Create();
     m_WinList.AddHead(&m_MsgWin);
-    m_MsgWin.SetPosition(int((REFERENCE_WIDTH - 352) / 2.0f * rateX), int((REFERENCE_HEIGHT - 113) / 2.0f * rateY));
+    m_MsgWin.SetPosition(int(UI::Layout::PanelCanvas::ForRates(rateX, rateY).X((REFERENCE_WIDTH - 352) / 2.f) * rateX), int((REFERENCE_HEIGHT - 113) / 2.0f * rateY));
 
     m_ServerMsgWin.Create();
     m_WinList.AddHead(&m_ServerMsgWin);
     // 800x600-authored constants mapped to the 640x480 art canvas.
     constexpr float kCharSceneCanvas = (float)REFERENCE_WIDTH / 800.0f;
-    m_ServerMsgWin.SetPosition(int(10.0f * kCharSceneCanvas * rateX), int((31.0f + 10.0f) * kCharSceneCanvas * rateY));
+    m_ServerMsgWin.SetPosition(int(UI::Layout::PanelCanvas::ForRates(rateX, rateY).X(10.f * kCharSceneCanvas) * rateX), int((31.0f + 10.0f) * kCharSceneCanvas * rateY));
 
     m_SysMenuWin.Create();
     m_WinList.AddHead(&m_SysMenuWin);
@@ -308,8 +308,7 @@ void CUIMng::CreateCharacterScene()
     m_CharMakeWin.Create();
     m_WinList.AddHead(&m_CharMakeWin);
 
-    m_CharMakeWin.SetPosition(int((REFERENCE_WIDTH - 454) / 2.0f * rateX),
-                              int((REFERENCE_HEIGHT - 406) / 2.0f * rateY));
+    m_CharMakeWin.SetPositionArt((REFERENCE_WIDTH - 454) / 2.f, (REFERENCE_HEIGHT - 417) / 2.f);
 
     m_CharSelMainWin.UpdateDisplay();
     m_CharInfoBalloonMng.UpdateDisplay();

@@ -74,18 +74,12 @@ template <std::size_t N> void CopyNameToWide(const char* source, wchar_t (&desti
     destination[N - 1] = L'\0';
 }
 
-void FontDeleter(HFONT font)
-{
-    if (font != nullptr)
-    {
-        ::DeleteObject(font);
-    }
-}
+
 }
 
 CCreditWin::CCreditWin()
     : m_eIllustState(HIDE), m_illustElapsed(DurationMs::zero()), m_byIllust(0), m_illustPaths(kIllustPaths),
-      m_font(nullptr, &FontDeleter), m_nNowIndex(0), m_nNameCount(0), m_anTextIndex{}, m_aeTextState{},
+      m_nNowIndex(0), m_nNameCount(0), m_anTextIndex{}, m_aeTextState{},
       m_textElapsed(DurationMs::zero())
 {}
 
@@ -107,28 +101,19 @@ void CCreditWin::Create()
     m_aSpr[CRW_SPR_DECO].Create(189, 103, BITMAP_LOG_IN + 6);
     m_aSpr[CRW_SPR_LOGO].Create(290, 41, BITMAP_LOG_IN + 14);
     m_aSpr[CRW_SPR_LOGO].SetSizeArt(290.0f * kCanvasS, 41.0f * kCanvasS);
+    m_aSpr[CRW_SPR_LOGO].SetCenteredArt(true);
+    m_aSpr[CRW_SPR_DECO].SetCenteredArt(true);
 
     for (int i = CRW_SPR_TXT_HIDE0; i <= CRW_SPR_TXT_HIDE2; ++i)
     {
         m_aSpr[i].Create(int(800 * kCanvasS), int(42 * kCanvasS), -1);
         m_aSpr[i].SetColor(0, 0, 0);
+        m_aSpr[i].SetCenteredArt(true);
     }
 
     m_btnClose.Create(54, 30, BITMAP_BUTTON + 2, 3, 2, 1);
+    m_btnClose.SetCenteredArt(true);
     CWin::RegisterButton(&m_btnClose);
-
-    // Staff names must scale with the game window. The old lookup only knew
-    // three exact desktop widths (14/18/24 px) and fell back to a 10px font at
-    // every other resolution, which made the credits unreadable in scaled
-    // windows. 14px at the 800px reference width, scaled continuously (the old
-    // 1024 step rounds to 18 and the 1280 step to 23).
-    int nFontSize = std::lround(14.0f * g_fScreenRate_x);
-    if (nFontSize < 14)
-        nFontSize = 14;
-    else if (nFontSize > 64)
-        nFontSize = 64;
-    HFONT fontHandle = MuCreateGameFont(nFontSize, FW_BOLD);
-    m_font.reset(fontHandle);
 
     LoadText();
     SetPosition();
@@ -138,7 +123,6 @@ void CCreditWin::PreRelease()
 {
     for (int i = 0; i < CRW_SPR_MAX; ++i)
         m_aSpr[i].Release();
-    m_font.reset();
 }
 
 void CCreditWin::SetPosition()
@@ -149,17 +133,16 @@ void CCreditWin::SetPosition()
     m_aSpr[CRW_SPR_PIC_R].SetPositionArt(400 * kCanvasS, 126 * kCanvasS);
     m_aSpr[CRW_SPR_LOGO].SetPositionArt(241 * kCanvasS, 549 * kCanvasS);
 
-    CInput rInput = CInput::Instance();
-
-    int nBaseY = int(527.0f / 600.0f * (float)rInput.GetScreenHeight());
-    m_aSpr[CRW_SPR_DECO].SetPosition(rInput.GetScreenWidth() - m_aSpr[CRW_SPR_DECO].GetWidth(),
-                                     nBaseY - m_aSpr[CRW_SPR_DECO].GetHeight());
+    auto& footer = m_aSpr[CRW_SPR_DECO];
+    constexpr float kFooterBottom = 527.f * kCanvasS;
+    footer.SetPositionArt(REFERENCE_WIDTH - footer.GetArtWidth(),
+                          kFooterBottom - footer.GetHeight() / CSprite::ResolutionScaleY());
 
     for (int i = CRW_SPR_TXT_HIDE0; i <= CRW_SPR_TXT_HIDE2; ++i)
         m_aSpr[i].SetPositionArt(0, 42 * kCanvasS * (i - CRW_SPR_TXT_HIDE0));
 
     // Close button sits on the deco piece: +122/+63 on the 800x600 canvas.
-    m_btnClose.SetPositionArt(m_aSpr[CRW_SPR_DECO].GetXPos() / CSprite::ResolutionScaleX() + 122 * kCanvasS,
+    m_btnClose.SetPositionArt(m_aSpr[CRW_SPR_DECO].GetArtXPos() + 122 * kCanvasS,
                               m_aSpr[CRW_SPR_DECO].GetYPos() / CSprite::ResolutionScaleY() + 63 * kCanvasS);
 }
 
@@ -217,18 +200,20 @@ void CCreditWin::RenderControls()
     for (int i = 0; i <= CRW_SPR_LOGO; ++i)
         m_aSpr[i].Render();
 
-    long lScreenWidth = CInput::Instance().GetScreenWidth();
-    int  nTextBoxWidth;
+    const auto canvas = m_aSpr[CRW_SPR_LOGO].GetPanelCanvas();
+    int nTextBoxWidth = REFERENCE_WIDTH;
 
-    g_pRenderText->SetFont(m_font.get());
+    g_pRenderText->SetFont(g_hFontBold);
     g_pRenderText->SetTextColor(CLRDW_BR_GRAY);
     g_pRenderText->SetBgColor(0);
-    nTextBoxWidth = lScreenWidth / g_fScreenRate_x;
 
-    auto renderCentered = [&](const SCreditItem& item, int x, int y, int width) {
+    const auto renderCentered = [canvas](const SCreditItem& item, int x, int y, int width) {
+        constexpr int inset = 8;
+        constexpr int rowHeight = 16;
         wchar_t buffer[CRW_NAME_MAX]{};
         CopyNameToWide(item.szName, buffer);
-        g_pRenderText->RenderText(x, y, buffer, width, 0, RT3_SORT_CENTER);
+        g_pRenderText->RenderText(canvas.TextX(x + inset), y, buffer, canvas.TextWidth(width - 2 * inset), rowHeight,
+                                  RT3_SORT_CENTER_FIT);
     };
 
     // Text Y positions are on the 800x600 canvas; map with 480/600.
@@ -247,14 +232,14 @@ void CCreditWin::RenderControls()
             renderCentered(m_aCredit[m_anTextIndex[CRW_INDEX_NAME0]], 0, kNameY, nTextBoxWidth);
             break;
         case 2:
-            nTextBoxWidth = lScreenWidth / 4 / g_fScreenRate_x;
+            nTextBoxWidth = REFERENCE_WIDTH / 4;
             renderCentered(m_aCredit[m_anTextIndex[CRW_INDEX_NAME0]], 160 * REFERENCE_WIDTH / 800, kNameY,
                            nTextBoxWidth);
             renderCentered(m_aCredit[m_anTextIndex[CRW_INDEX_NAME1]], 320 * REFERENCE_WIDTH / 800, kNameY,
                            nTextBoxWidth);
             break;
         case 3:
-            nTextBoxWidth = lScreenWidth / 3 / g_fScreenRate_x;
+            nTextBoxWidth = REFERENCE_WIDTH / 3;
             renderCentered(m_aCredit[m_anTextIndex[CRW_INDEX_NAME0]], 0, kNameY, nTextBoxWidth);
             renderCentered(m_aCredit[m_anTextIndex[CRW_INDEX_NAME1]], 213 * REFERENCE_WIDTH / 800, kNameY,
                            nTextBoxWidth);
@@ -262,7 +247,7 @@ void CCreditWin::RenderControls()
                            nTextBoxWidth);
             break;
         case 4:
-            nTextBoxWidth = lScreenWidth / 4 / g_fScreenRate_x;
+            nTextBoxWidth = REFERENCE_WIDTH / 4;
 
             renderCentered(m_aCredit[m_anTextIndex[CRW_INDEX_NAME0]], 0, kNameY, nTextBoxWidth);
             renderCentered(m_aCredit[m_anTextIndex[CRW_INDEX_NAME1]], 160 * REFERENCE_WIDTH / 800, kNameY,
@@ -317,6 +302,7 @@ void CCreditWin::LoadIllust()
         LoadBitmap(illustPath, BITMAP_TEMP + i, GL_LINEAR);
 
         m_aSpr[i].Create(400, 400, BITMAP_TEMP + i);
+        m_aSpr[i].SetCenteredArt(true);
         m_aSpr[i].SetSizeArt(400.0f * kCanvasS, 400.0f * kCanvasS);
         m_aSpr[i].SetAlpha(0);
         m_aSpr[i].Show(true);

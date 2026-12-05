@@ -1,4 +1,6 @@
 #pragma once
+#include "UI/Widgets/PanelCanvas.h"
+
 
 #include "UI/Widgets/UIBaseDef.h"
 #include "Core/Utilities/PList.h"
@@ -33,6 +35,9 @@ protected:
     CSprite* m_psprBg;
     POINT    m_ptPos;
     SIZE     m_Size;
+    float    m_artWidth = 0.f;
+    float    m_artX = 0.f;
+    bool     m_centeredArt = false;
     POINT    m_ptTemp;
 
     CPList m_BtnList;
@@ -45,6 +50,10 @@ public:
     virtual void Release();
     virtual void SetPosition(int nXCoord, int nYCoord);
     void         SetPositionArt(float fXCoord, float fYCoord);
+    void         SetCenteredArt(bool enabled) { m_centeredArt = enabled; }
+    float        GetArtXPos() const { return m_artX; }
+    float        GetArtWidth() const { return m_artWidth; }
+    UI::Layout::PanelCanvas GetPanelCanvas() const;
     int          GetXPos() const { return m_ptPos.x; }
     int          GetYPos() const { return m_ptPos.y; }
     void         SetSize(int nWidth, int nHeight, CHANGE_PRAM eChangedPram = XY);

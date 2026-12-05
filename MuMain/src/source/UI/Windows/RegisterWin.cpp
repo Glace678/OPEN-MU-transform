@@ -57,15 +57,17 @@ CRegisterWin::~CRegisterWin()
 void CRegisterWin::Create()
 {
     // Native login panel background (same art as the Connect window).
+    CWin::SetCenteredArt(true);
     CWin::Create(kPanelWidth, kPanelHeight, BITMAP_LOG_IN + 7);
 
     for (int i = 0; i < FIELD_COUNT; ++i)
     {
         m_asprInputBox[i].Create(kFieldWidth, kFieldHeight, BITMAP_LOG_IN + 8);
+        m_asprInputBox[i].SetCenteredArt(true);
 
         SafeDelete(m_pBox[i]);
         m_pBox[i] = new CUITextInputBox;
-        m_pBox[i]->Init(g_hWnd, kFieldWidth - 12, 14, (i == FIELD_NAME) ? kNameLimit : kPasswordLimit,
+        m_pBox[i]->Init(g_hWnd, GetPanelCanvas().TextWidth(kFieldWidth - 12), 14, (i == FIELD_NAME) ? kNameLimit : kPasswordLimit,
                         (i != FIELD_NAME) ? TRUE : FALSE);
         m_pBox[i]->SetBackColor(0, 0, 0, 25);
         m_pBox[i]->SetTextColor(255, 255, 230, 210);
@@ -94,7 +96,8 @@ void CRegisterWin::PreRelease()
 
 void CRegisterWin::SetPosition(int x, int y)
 {
-    SetPositionArt((float)x / CSprite::ResolutionScaleX(), (float)y / CSprite::ResolutionScaleY());
+    SetPositionArt(GetPanelCanvas().InverseX((float)x / CSprite::ResolutionScaleX()),
+                   (float)y / CSprite::ResolutionScaleY());
 }
 
 void CRegisterWin::SetPositionArt(float fArtX, float fArtY)
@@ -105,7 +108,7 @@ void CRegisterWin::SetPositionArt(float fArtX, float fArtY)
     for (int i = 0; i < FIELD_COUNT; ++i)
     {
         m_asprInputBox[i].SetPositionArt(fArtX + kFieldX, fArtY + kRowY[i]);
-        m_pBox[i]->SetPosition(int(fArtX + kFieldX + 6), int(fArtY + kRowY[i] + 6));
+        m_pBox[i]->SetPosition(GetPanelCanvas().TextX(fArtX + kFieldX + 6), int(fArtY + kRowY[i] + 6));
     }
 
     m_aBtn[RB_OK].SetPositionArt(fArtX + 160, fArtY + kButtonY);
@@ -346,34 +349,34 @@ void CRegisterWin::RenderControls()
     g_pRenderText->SetBgColor(0);
     g_pRenderText->SetTextColor(CLRDW_WHITE);
 
-    const float rateX = CSprite::ResolutionScaleX();
     const float rateY = CSprite::ResolutionScaleY();
-    const int   baseX = int(GetXPos() / rateX);
+    const float baseX = GetArtXPos();
+    const auto canvas = GetPanelCanvas();
     const int   baseY = int(GetYPos() / rateY);
 
     // Title.
     g_pRenderText->SetTextColor(255, 220, 120, 255);
-    g_pRenderText->RenderText(baseX + 24, baseY + 20, L"\u6CE8\u518C\u8D26\u53F7");
+    g_pRenderText->RenderText(canvas.TextX(baseX + 24), baseY + 20, L"\u6CE8\u518C\u8D26\u53F7");
     g_pRenderText->SetTextColor(CLRDW_WHITE);
 
     // Row labels (right-aligned in the left column).
-    g_pRenderText->RenderText(baseX + kLabelX, baseY + kRowY[0] + 7, L"\u8D26\u53F7", kLabelWidth, 14, RT3_SORT_RIGHT);
-    g_pRenderText->RenderText(baseX + kLabelX, baseY + kRowY[1] + 7, L"\u5BC6\u7801", kLabelWidth, 14, RT3_SORT_RIGHT);
-    g_pRenderText->RenderText(baseX + kLabelX, baseY + kRowY[2] + 7, L"\u786E\u8BA4\u5BC6\u7801", kLabelWidth, 14,
+    g_pRenderText->RenderText(canvas.TextX(baseX + kLabelX), baseY + kRowY[0] + 7, L"\u8D26\u53F7", canvas.TextWidth(kLabelWidth), 14, RT3_SORT_RIGHT);
+    g_pRenderText->RenderText(canvas.TextX(baseX + kLabelX), baseY + kRowY[1] + 7, L"\u5BC6\u7801", canvas.TextWidth(kLabelWidth), 14, RT3_SORT_RIGHT);
+    g_pRenderText->RenderText(canvas.TextX(baseX + kLabelX), baseY + kRowY[2] + 7, L"\u786E\u8BA4\u5BC6\u7801", canvas.TextWidth(kLabelWidth), 14,
                               RT3_SORT_RIGHT);
 
     // Rules hint.
     g_pRenderText->SetTextColor(200, 200, 200, 200);
     g_pRenderText->RenderText(
-        baseX + 24, baseY + kHintY,
+        canvas.TextX(baseX + 24), baseY + kHintY,
         L"\u8D26\u53F7 3-10 \u4F4D\u5B57\u6BCD\u6216\u6570\u5B57\uFF1B\u5BC6\u7801 8-20 \u4F4D\u4E14\u4E0D\u542B\u7A7A\u683C",
-        285, 26);
+        canvas.TextWidth(285), 26, RT3_SORT_LEFT_FIT);
 
     // Status line.
     if (m_status[0] != L'\0')
     {
         g_pRenderText->SetTextColor(255, m_statusColorRgb[0], m_statusColorRgb[1], m_statusColorRgb[2]);
-        g_pRenderText->RenderText(baseX + 14, baseY + kStatusY, m_status, 301, 15);
+        g_pRenderText->RenderText(canvas.TextX(baseX + 14), baseY + kStatusY, m_status, canvas.TextWidth(301), 15, RT3_SORT_LEFT_FIT);
     }
 
     g_pRenderText->SetTextColor(CLRDW_WHITE);

@@ -176,13 +176,13 @@ bool Atlas::contains(std::uint32_t c, Region r) const
 {
     if (!valid())
         return false;
-    return (r != Region::Common && lookup(c, static_cast<unsigned>(r)).rows) || lookup(c, 0).rows;
+    return ((r == Region::Traditional || r == Region::Japanese) && lookup(c, static_cast<unsigned>(r)).rows) || lookup(c, 0).rows;
 }
 Glyph Atlas::find(std::uint32_t c, Region r) const
 {
     if (!valid())
         return {};
-    if (r != Region::Common)
+    if ((r == Region::Traditional || r == Region::Japanese))
         if (auto g = lookup(c, static_cast<unsigned>(r)); g.rows)
             return g;
     if (auto g = lookup(c, 0); g.rows)

@@ -43,6 +43,12 @@ public:
                 float fScaleY = 1.0f);
 
     void Release();
+    void SetCenteredArt(bool enabled)
+    {
+        m_sprGauge.SetCenteredArt(enabled);
+        if (m_backgroundSprite)
+            m_backgroundSprite->SetCenteredArt(enabled);
+    }
     void SetPosition(int nXCoord, int nYCoord);
     void SetPositionArt(float fXCoord, float fYCoord);
     int  GetXPos() const { return m_nXPos; }

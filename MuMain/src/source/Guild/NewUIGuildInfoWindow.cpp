@@ -36,6 +36,10 @@ void RenderText(wchar_t* text, int x, int y, int sx, int sy, DWORD color, DWORD 
 
     g_pRenderText->SetTextColor(color);
     g_pRenderText->SetBgColor(backcolor);
+    if (sx > 0 && sort == RT3_SORT_CENTER)
+        sort = RT3_SORT_CENTER_FIT;
+    else if (sx > 0 && sort == RT3_SORT_LEFT)
+        sort = RT3_SORT_LEFT_FIT;
     g_pRenderText->RenderText(x, y, text, sx, sy, sort);
 
     g_pRenderText->SetTextColor(backuptextcolor);
@@ -486,14 +490,14 @@ void SEASON3B::CNewUIGuildInfoWindow::RenderNoneGuild()
     g_pRenderText->SetTextColor(255, 255, 255, 255);
     g_pRenderText->SetBgColor(0);
     g_pRenderText->SetFont(g_hFontBold);
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 15, Text, 190, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 14, Text, 190, 14, RT3_SORT_CENTER_FIT);
 
     g_pRenderText->SetFont(g_hFont);
-    g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::TypeGuildInFrontOf);
+    g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::TypeGuildInFrontOf, 160, 13, RT3_SORT_LEFT_FIT);
     ptOrigin.y += 15;
-    g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::TheGuildMasterYouWantToJoin);
+    g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::TheGuildMasterYouWantToJoin, 160, 13, RT3_SORT_LEFT_FIT);
     ptOrigin.y += 15;
-    g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::AndYouCanJoinTheGuild);
+    g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::AndYouCanJoinTheGuild, 160, 13, RT3_SORT_LEFT_FIT);
 
     m_BtnExit.Render();
 }
@@ -804,28 +808,28 @@ void SEASON3B::CNewUIGuildInfoWindow::Render_Guild_Info()
 
         g_pRenderText->SetTextColor(255, 255, 255, 255);
         g_pRenderText->SetBgColor(0);
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::ToMakeTheAlliance);
+        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::ToMakeTheAlliance, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 15;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::FaceTheGuildMaster);
+        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::FaceTheGuildMaster, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 15;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::OfDesiredGuildForGuildAlliance);
+        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::OfDesiredGuildForGuildAlliance, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 15;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::EnterAllianceOrGuildAlliance);
+        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::EnterAllianceOrGuildAlliance, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 15;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::ButtonInCommandWindow);
+        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::ButtonInCommandWindow, 160, 13, RT3_SORT_LEFT_FIT);
 
         ptOrigin.y += 25;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::IfTheOppositeIsNotAGuild);
+        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::IfTheOppositeIsNotAGuild, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 15;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::AllianceOppositeAllianceShould);
+        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::AllianceOppositeAllianceShould, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 15;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::BeTheMainAllianceForCreating);
+        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::BeTheMainAllianceForCreating, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 20;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::GuildAllianceRequestThe);
+        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::GuildAllianceRequestThe, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 15;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::RegistrationToOppositeAlliance);
+        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::RegistrationToOppositeAlliance, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 15;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::IfTheOppositeIsGuildAlliance);
+        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::IfTheOppositeIsGuildAlliance, 160, 13, RT3_SORT_LEFT_FIT);
 
         g_pRenderText->SetTextColor(0xFFFFFFFF);
     }

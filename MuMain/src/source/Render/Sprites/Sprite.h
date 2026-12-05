@@ -6,6 +6,8 @@
 #define AFX_SPRITE_H__1696B800_F6E1_4AB2_AA02_F67BBA8EFD2E__INCLUDED_
 
 #pragma once
+#include "UI/Widgets/PanelCanvas.h"
+
 
 #include <set>
 
@@ -71,6 +73,7 @@ protected:
     float m_fArtWidth;
     float m_fArtHeight;
     bool  m_bTile;
+    bool  m_centeredArt = false;
     int   m_nSizingDatums;
     bool  m_bShow;
 
@@ -83,6 +86,20 @@ public:
     // Recompute every sprite's effective scale/art screen height after the
     // window resolution changed. Safe to call with sprites in any state.
     static void RefreshAllResolutionScales();
+
+    void SetCenteredArt(bool enabled) { m_centeredArt = enabled; }
+    UI::Layout::PanelCanvas GetPanelCanvas() const
+    {
+        return m_centeredArt ? UI::Layout::PanelCanvas::ForRates(ResolutionScaleX(), ResolutionScaleY())
+                             : UI::Layout::PanelCanvas{};
+    }
+    float GetArtXPos() const { return m_aScrCoord[LT].fX; }
+    float GetArtWidth() const { return m_aScrCoord[RT].fX - m_aScrCoord[LT].fX; }
+    float GetDeviceX(float artX) const
+    {
+        const auto canvas = GetPanelCanvas();
+        return canvas.X(artX * m_fArtScaleX) * ResolutionScaleX();
+    }
 
     void Release();
     void Create(int nOrgWidth, int nOrgHeight, int nTexID = -1, int nMaxFrame = 0, SFrameCoord* aFrameCoord = NULL,
@@ -100,15 +117,22 @@ public:
     void SetPositionArt(float fXCoord, float fYCoord, CHANGE_PRAM eChangedPram = XY);
     void SetSizeArt(float fWidth, float fHeight, CHANGE_PRAM eChangedPram = XY);
 
-    int GetXPos() const { return int(m_aScrCoord[LT].fX * m_fScaleX); }
+    int GetXPos() const { return int(GetDeviceX(m_aScrCoord[LT].fX)); }
     int GetYPos() const { return int((m_fScrHeight - m_aScrCoord[LT].fY) * m_fScaleY); }
-    int GetWidth() const { return int((m_aScrCoord[RT].fX - m_aScrCoord[LT].fX) * m_fScaleX); }
-    int GetHeight() const { return int((m_aScrCoord[LT].fY - m_aScrCoord[LB].fY) * m_fScaleY); }
+    int GetWidth() const
+    {
+        return m_centeredArt ? int(GetDeviceX(m_aScrCoord[RT].fX)) - GetXPos() : int(GetArtWidth() * m_fScaleX);
+    }
+    int GetHeight() const
+    {
+        return m_centeredArt ? int((m_fScrHeight - m_aScrCoord[LB].fY) * m_fScaleY) - GetYPos()
+                             : int((m_aScrCoord[LT].fY - m_aScrCoord[LB].fY) * m_fScaleY);
+    }
     int GetTexID() { return m_nTexID; };
     int GetTexWidth() { return (-1 < m_nTexID && m_pTexture != nullptr) ? (int)m_pTexture->Width : 0; }
     int GetTexHeight() { return (-1 < m_nTexID && m_pTexture != nullptr) ? (int)m_pTexture->Height : 0; }
 
-    float GetScaleX() const { return m_fScaleX; }
+    float GetScaleX() const { return GetPanelCanvas().W(m_fScaleX); }
     float GetScaleY() const { return m_fScaleY; }
     float GetArtScaleX() const { return m_fArtScaleX; }
     float GetArtScaleY() const { return m_fArtScaleY; }

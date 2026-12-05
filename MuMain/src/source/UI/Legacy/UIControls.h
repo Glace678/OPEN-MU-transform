@@ -6,6 +6,8 @@
 #include "Network/Server/WSclient.h"
 #include "GameLogic/Quests/QuestMng.h"
 #include "Core/Time/Timer.h"
+namespace Core::Text { struct LabelFont; }
+
 #include <memory>
 #include <vector>
 
@@ -865,7 +867,7 @@ public:
 protected:
     bool WriteText(int iOffset, int iWidth, int iHeight);
     void UploadText(float sx, float sy, int Width, int Height, float scale = 1.f);
-    void RenderTextSections(const wchar_t* text, float x, float y, int width, int height, int clipPixels, float scale);
+    void RenderTextSections(std::wstring_view text, float x, float y, int width, Core::Text::LabelFont font, int clipPixels);
 
     // Grows the GDI glyph atlas (BITMAP_FONT) so it can hold a glyph cell at
     // least neededHeightPx tall. The shipped atlas is 256x32, enough for the

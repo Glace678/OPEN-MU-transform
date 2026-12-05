@@ -181,7 +181,7 @@ void CSprite::Create(SImgInfo* pImgInfo, int nDatumX, int nDatumY, bool bTile, i
 
 void CSprite::SetPosition(int nXCoord, int nYCoord, CHANGE_PRAM eChangedPram)
 {
-    float fArtX = (float)nXCoord / ResolutionScaleX();
+    float fArtX = GetPanelCanvas().InverseX((float)nXCoord / ResolutionScaleX());
     float fArtY = (float)nYCoord / ResolutionScaleY();
     SetPositionArt(fArtX, fArtY, eChangedPram);
 }
@@ -234,7 +234,7 @@ void CSprite::ApplyArtPosition(float fXCoord, float fYCoord, CHANGE_PRAM eChange
 
 void CSprite::SetSize(int nWidth, int nHeight, CHANGE_PRAM eChangedPram)
 {
-    SetSizeArt((float)nWidth / ResolutionScaleX(), (float)nHeight / ResolutionScaleY(), eChangedPram);
+    SetSizeArt((float)nWidth / (ResolutionScaleX() * GetPanelCanvas().scaleX), (float)nHeight / ResolutionScaleY(), eChangedPram);
 }
 
 void CSprite::SetSizeArt(float fWidth, float fHeight, CHANGE_PRAM eChangedPram)
@@ -290,8 +290,8 @@ BOOL CSprite::PtInSprite(long lXPos, long lYPos)
     POINT pt = Core::Platform::MakePoint(lXPos, lYPos);
 
     RECT rc = Core::Platform::MakeRect(
-        long(m_aScrCoord[LT].fX * m_fScaleX), long((m_fScrHeight - m_aScrCoord[LT].fY) * m_fScaleY),
-        long(m_aScrCoord[RB].fX * m_fScaleX), long((m_fScrHeight - m_aScrCoord[RB].fY) * m_fScaleY));
+        long(GetDeviceX(m_aScrCoord[LT].fX)), long((m_fScrHeight - m_aScrCoord[LT].fY) * m_fScaleY),
+        long(GetDeviceX(m_aScrCoord[RB].fX)), long((m_fScrHeight - m_aScrCoord[RB].fY) * m_fScaleY));
 
     return ::PtInRect(&rc, pt);
 }
@@ -371,6 +371,20 @@ void CSprite::Render()
     if (!m_bShow)
         return;
 
+    const auto vertex = [this](int i)
+    {
+        float x = GetDeviceX(m_aScrCoord[i].fX);
+        float y = m_aScrCoord[i].fY * m_fScaleY;
+        if (m_centeredArt)
+        {
+            // Use the same half-open, integer device rectangle used by PtInSprite.
+            x = static_cast<float>(static_cast<long>(x));
+            y = static_cast<float>(WindowHeight) -
+                static_cast<float>(static_cast<long>((m_fScrHeight - m_aScrCoord[i].fY) * m_fScaleY));
+        }
+        IR::Vertex2f(x, y);
+    };
+
     if (-1 < m_nTexID)
     {
         BindTexture(m_nTexID);
@@ -380,7 +394,7 @@ void CSprite::Render()
         for (int i = LT; i < POS_MAX; ++i)
         {
             IR::TexCoord2f(m_aTexCoord[i].fTU, m_aTexCoord[i].fTV);
-            IR::Vertex2f(m_aScrCoord[i].fX * m_fScaleX, m_aScrCoord[i].fY * m_fScaleY);
+            vertex(i);
         }
         IR::End();
     }
@@ -391,7 +405,7 @@ void CSprite::Render()
         IR::Color4ub(m_byRed, m_byGreen, m_byBlue, m_byAlpha);
         for (int i = LT; i < POS_MAX; ++i)
         {
-            IR::Vertex2f(m_aScrCoord[i].fX * m_fScaleX, m_aScrCoord[i].fY * m_fScaleY);
+            vertex(i);
         }
         IR::End();
     }

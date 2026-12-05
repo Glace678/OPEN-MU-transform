@@ -3,6 +3,8 @@
 //*****************************************************************************
 
 #include "stdafx.h"
+#include "Core/Platform/BundledFonts.h"
+#include "UI/NewUI/SidePanel.h"
 #include "UI/NewUI/NPCs/NewUINPCDialogue.h"
 #include "Network/Server/PacketBoundsGuards.h"
 #include "I18N/All.h"
@@ -59,17 +61,12 @@ bool CNewUINPCDialogue::Create(CNewUIManager* pNewUIMng, int x, int y)
     LoadImages();
 
     m_btnProgressL.ChangeButtonImgState(true, IMAGE_ND_BTN_L);
-    m_btnProgressL.ChangeButtonInfo(x + 131, y + 165, 17, 18);
     m_btnProgressR.ChangeButtonImgState(true, IMAGE_ND_BTN_R);
-    m_btnProgressR.ChangeButtonInfo(x + 153, y + 165, 17, 18);
 
     m_btnSelTextL.ChangeButtonImgState(true, IMAGE_ND_BTN_L);
-    m_btnSelTextL.ChangeButtonInfo(x + 131, y + 372, 17, 18);
     m_btnSelTextR.ChangeButtonImgState(true, IMAGE_ND_BTN_R);
-    m_btnSelTextR.ChangeButtonInfo(x + 153, y + 372, 17, 18);
 
     m_btnClose.ChangeButtonImgState(true, IMAGE_ND_BTN_CLOSE);
-    m_btnClose.ChangeButtonInfo(x + 13, y + 392, 36, 29);
     m_btnClose.ChangeToolTipText(&I18N::Game::Close388, true);
 
     m_nSelTextCount  = 0;
@@ -95,22 +92,34 @@ void CNewUINPCDialogue::SetPos(int x, int y)
     m_Pos.x = x;
     m_Pos.y = y;
 
-    m_btnProgressL.SetPos(x + 131, y + 165);
-    m_btnProgressR.SetPos(x + 153, y + 165);
-    m_btnSelTextL.SetPos(x + 131, y + 372);
-    m_btnSelTextR.SetPos(x + 153, y + 372);
-    m_btnClose.SetPos(x + 13, y + 392);
+}
+
+UI::Layout::SidePanel CNewUINPCDialogue::Panel() const
+{
+    return UI::Layout::SidePanel(m_Pos.x + ND_WIDTH);
+}
+
+void CNewUINPCDialogue::PlacePanelButtons()
+{
+    const auto panel = Panel();
+    panel.Button(m_btnProgressL, m_Pos.x + 131, m_Pos.y + 165, 17, 18);
+    panel.Button(m_btnProgressR, m_Pos.x + 153, m_Pos.y + 165, 17, 18);
+    panel.Button(m_btnSelTextL, m_Pos.x + 131, m_Pos.y + 372, 17, 18);
+    panel.Button(m_btnSelTextR, m_Pos.x + 153, m_Pos.y + 372, 17, 18);
+    panel.Button(m_btnClose, m_Pos.x + 13, m_Pos.y + 392, 36, 29);
 }
 
 bool CNewUINPCDialogue::UpdateMouseEvent()
 {
+    PlacePanelButtons();
+    RefreshTextLayout();
     if (ProcessBtns())
         return false;
 
     if (UpdateSelTextMouseEvent())
         return false;
 
-    if (CheckMouseIn(m_Pos.x, m_Pos.y, ND_WIDTH, ND_HEIGHT))
+    if (Panel().Hit(m_Pos.x, m_Pos.y, ND_WIDTH, ND_HEIGHT))
         return false;
 
     return true;
@@ -124,9 +133,9 @@ bool CNewUINPCDialogue::ProcessBtns()
         return true;
     }
     // Top-right corner close "X" (shared frame): hides + swallows the click.
-    else if (g_pNewUISystem->HandleFrameCornerClose(m_Pos, SEASON3B::INTERFACE_NPC_DIALOGUE))
+    else if (Panel().CloseCorner(*g_pNewUISystem, m_Pos.x, m_Pos.y, SEASON3B::INTERFACE_NPC_DIALOGUE))
         return true;
-    else if (CheckMouseIn(m_Pos.x + 45, m_Pos.y + 34, 100, 18) && SEASON3B::IsRelease(VK_LBUTTON))
+    else if (Panel().Hit(m_Pos.x + 45, m_Pos.y + 34, 100, 18) && SEASON3B::IsRelease(VK_LBUTTON))
     {
         ::PlayBuffer(SOUND_CLICK01);
         g_pNewUISystem->Show(SEASON3B::INTERFACE_COMMAND_LIST);
@@ -200,7 +209,7 @@ bool CNewUINPCDialogue::UpdateSelTextMouseEvent()
         return false;
 
     m_nSelSelText = 0;
-    if (MouseX < m_Pos.x + 11 || MouseX > m_Pos.x + 179)
+    if (MouseX < Panel().X(m_Pos.x + 11) || MouseX >= Panel().X(m_Pos.x + 179))
         return false;
 
     int i;
@@ -256,6 +265,8 @@ bool CNewUINPCDialogue::Update()
 
 bool CNewUINPCDialogue::Render()
 {
+    PlacePanelButtons();
+    RefreshTextLayout();
     ::EnableAlphaTest();
 
     ::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
@@ -284,13 +295,13 @@ bool CNewUINPCDialogue::Render()
 
 void CNewUINPCDialogue::RenderBackImage()
 {
-    RenderImage(IMAGE_ND_BACK, m_Pos.x, m_Pos.y, float(ND_WIDTH), float(ND_HEIGHT));
-    RenderImage(IMAGE_ND_TOP, m_Pos.x, m_Pos.y, float(ND_WIDTH), 64.f);
-    RenderImage(IMAGE_ND_LEFT, m_Pos.x, m_Pos.y + 64, 21.f, 320.f);
-    RenderImage(IMAGE_ND_RIGHT, m_Pos.x + ND_WIDTH - 21, m_Pos.y + 64, 21.f, 320.f);
-    RenderImage(IMAGE_ND_BOTTOM, m_Pos.x, m_Pos.y + ND_HEIGHT - 45, float(ND_WIDTH), 45.f);
+    Panel().Image(IMAGE_ND_BACK, m_Pos.x, m_Pos.y, float(ND_WIDTH), float(ND_HEIGHT));
+    Panel().Image(IMAGE_ND_TOP, m_Pos.x, m_Pos.y, float(ND_WIDTH), 64.f);
+    Panel().Image(IMAGE_ND_LEFT, m_Pos.x, m_Pos.y + 64, 21.f, 320.f);
+    Panel().Image(IMAGE_ND_RIGHT, m_Pos.x + ND_WIDTH - 21, m_Pos.y + 64, 21.f, 320.f);
+    Panel().Image(IMAGE_ND_BOTTOM, m_Pos.x, m_Pos.y + ND_HEIGHT - 45, float(ND_WIDTH), 45.f);
 
-    RenderImage(IMAGE_ND_LINE, m_Pos.x + 1, m_Pos.y + 181, 188.f, 21.f);
+    Panel().Image(IMAGE_ND_LINE, m_Pos.x + 1, m_Pos.y + 181, 188.f, 21.f);
 }
 
 void CNewUINPCDialogue::RenderSelTextBlock()
@@ -313,7 +324,7 @@ void CNewUINPCDialogue::RenderSelTextBlock()
         nBlockPosY += ND_TEXT_GAP * m_anSelTextLine[i];
 
     ::glColor4f(0.5f, 0.7f, 0.3f, 0.5f);
-    ::RenderColor(m_Pos.x + 11, nBlockPosY, 168.f, ND_TEXT_GAP * m_anSelTextLine[m_nSelSelText - 1]);
+    Panel().Color(m_Pos.x + 11, nBlockPosY, 168.f, ND_TEXT_GAP * m_anSelTextLine[m_nSelSelText - 1]);
     ::EndRenderColor();
 }
 
@@ -323,26 +334,26 @@ void CNewUINPCDialogue::RenderText()
     g_pRenderText->SetBgColor(0);
 
     g_pRenderText->SetTextColor(150, 255, 240, 255);
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 12, g_QuestMng.GetNPCName(), ND_WIDTH, 0, RT3_SORT_CENTER);
+    Panel().Text(m_Pos.x, m_Pos.y + 12, g_QuestMng.GetNPCName(), ND_WIDTH, 0, RT3_SORT_CENTER);
 
     const int  bx   = m_Pos.x + 45;
     const int  by   = m_Pos.y + 34;
-    const bool over = CheckMouseIn(bx, by, 100, 18);
+    const bool over = Panel().Hit(bx, by, 100, 18);
     ::glColor4ub(over ? 214 : 125, over ? 180 : 98, over ? 117 : 56, 255);
-    ::RenderColor(float(bx), float(by), 100.f, 18.f);
+    Panel().Color(float(bx), float(by), 100.f, 18.f);
     ::glColor4ub(over ? 58 : 34, over ? 48 : 32, over ? 36 : 38, 248);
-    ::RenderColor(float(bx + 1), float(by + 1), 98.f, 16.f);
+    Panel().Color(float(bx + 1), float(by + 1), 98.f, 16.f);
     ::EndRenderColor();
     ::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetTextColor(253, 211, 136, 255);
-    g_pRenderText->RenderText(bx + 2, by + 2, I18N::Chronicle::Title, 96, 14, RT3_SORT_CENTER);
+    Panel().Text(bx + 2, by + 2, I18N::Chronicle::Title, 96, 14, RT3_SORT_CENTER);
 
     g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetTextColor(255, 230, 210, 255);
     int i;
     for (i = 0; i < ND_NPC_MAX_LINE_PER_PAGE; ++i)
-        g_pRenderText->RenderText(m_Pos.x + 13, m_Pos.y + 59 + (ND_TEXT_GAP * i),
+        Panel().Text(m_Pos.x + 13, m_Pos.y + 59 + (ND_TEXT_GAP * i),
                                   m_aszNPCWords[i + ND_NPC_MAX_LINE_PER_PAGE * m_nSelNPCPage], 0, 0, RT3_SORT_LEFT);
 
     if (SEL_TEXTS_MODE == m_eLowerView)
@@ -354,7 +365,7 @@ void CNewUINPCDialogue::RenderText()
             nStartSelTextLine += m_anSelTextLinePerPage[i];
 
         for (i = 0; i < m_anSelTextLinePerPage[m_nSelSelTextPage]; ++i)
-            g_pRenderText->RenderText(m_Pos.x + 13, m_Pos.y + 207 + (ND_TEXT_GAP * i),
+            Panel().Text(m_Pos.x + 13, m_Pos.y + 207 + (ND_TEXT_GAP * i),
                                       m_aszSelTexts[nStartSelTextLine + i], 0, 0, RT3_SORT_LEFT);
     }
 }
@@ -364,13 +375,13 @@ void CNewUINPCDialogue::RenderContributePoint()
     if ((543 == g_QuestMng.GetNPCIndex() && 1 == Hero->m_byGensInfluence) ||
         (544 == g_QuestMng.GetNPCIndex() && 2 == Hero->m_byGensInfluence))
     {
-        RenderImage(IMAGE_ND_CONTRIBUTE_BG, m_Pos.x + 11, m_Pos.y + 27, 168.f, 18.f);
+        Panel().Image(IMAGE_ND_CONTRIBUTE_BG, m_Pos.x + 11, m_Pos.y + 27, 168.f, 18.f);
 
         wchar_t szContribute[128] = {};
         swprintf_s(szContribute, _countof(szContribute), I18N::Game::GainContributionU,
                    static_cast<unsigned int>(m_dwContributePoint));
         g_pRenderText->SetTextColor(255, 230, 210, 255);
-        g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 30, szContribute, ND_WIDTH, 0, RT3_SORT_CENTER);
+        Panel().Text(m_Pos.x, m_Pos.y + 30, szContribute, ND_WIDTH, 0, RT3_SORT_CENTER);
     }
 }
 
@@ -442,8 +453,42 @@ void CNewUINPCDialogue::SetContents(DWORD dwDlgIndex)
     m_nSelSelText = 0;
 }
 
+void CNewUINPCDialogue::RefreshTextLayout()
+{
+    const int width = Panel().Width(160);
+    if (width == m_textWidth && m_textRevision == mu::pixel::Revision())
+        return;
+    const int wordPage = m_nSelNPCPage;
+    const int answerPage = m_nSelSelTextPage;
+    if (m_bQuestListMode)
+    {
+        const int count = m_receivedQuestCount;
+        std::array<DWORD, ND_QUEST_INDEX_MAX_COUNT> questIndexes{};
+        std::copy_n(m_adwQuestIndex, count, questIndexes.begin());
+        SetCurNPCWords(count);
+        SetQuestListText(questIndexes.data(), count);
+    }
+    else
+    {
+        SetCurNPCWords();
+        SetCurSelTexts();
+    }
+
+    m_nSelNPCPage = std::clamp(wordPage, 0, m_nMaxNPCPage);
+    m_nSelSelTextPage = std::clamp(answerPage, 0, m_nMaxSelTextPage);
+    m_nSelSelText = 0;
+    m_eLowerView = m_nSelNPCPage == m_nMaxNPCPage ? SEL_TEXTS_MODE : NON_SEL_TEXTS_MODE;
+
+    m_nSelNPCPage > 0 ? m_btnProgressL.UnLock() : m_btnProgressL.Lock();
+    m_nSelNPCPage < m_nMaxNPCPage ? m_btnProgressR.UnLock() : m_btnProgressR.Lock();
+    m_nSelSelTextPage > 0 ? m_btnSelTextL.UnLock() : m_btnSelTextL.Lock();
+    m_nSelSelTextPage < m_nMaxSelTextPage ? m_btnSelTextR.UnLock() : m_btnSelTextR.Lock();
+}
+
 void CNewUINPCDialogue::SetCurNPCWords(int nQuestListCount)
 {
+    m_textWidth = Panel().Width(160);
+    m_textRevision = mu::pixel::Revision();
     memset(m_aszNPCWords[0], 0, sizeof(wchar_t) * ND_NPC_LINE_MAX * ND_WORDS_ROW_MAX);
 
     g_pRenderText->SetFont(g_hFont);
@@ -453,12 +498,9 @@ void CNewUINPCDialogue::SetCurNPCWords(int nQuestListCount)
     else
         pszSrc = g_QuestMng.GetNPCDlgNPCWords(m_dwCurDlgIndex);
 
-    int nLine = ::DivideStringByPixel(&m_aszNPCWords[0][0], ND_NPC_LINE_MAX, ND_WORDS_ROW_MAX, pszSrc, 160);
+    int nLine = ::DivideStringByPixel(&m_aszNPCWords[0][0], ND_NPC_LINE_MAX, ND_WORDS_ROW_MAX, pszSrc, m_textWidth);
 
-    if (1 > nLine)
-        return;
-
-    m_nMaxNPCPage = (nLine - 1) / ND_NPC_MAX_LINE_PER_PAGE;
+    m_nMaxNPCPage = std::max(0, nLine - 1) / ND_NPC_MAX_LINE_PER_PAGE;
     if (1 <= m_nMaxNPCPage)
     {
         m_eLowerView = NON_SEL_TEXTS_MODE;
@@ -496,7 +538,7 @@ void CNewUINPCDialogue::SetCurSelTexts()
 
         const int nMaxRows = (ND_SEL_TEXT_LINE_MAX - nSelTextLineSum >= 2) ? 2 : 1;
         m_anSelTextLine[i] = ::DivideStringByPixel(&m_aszSelTexts[nSelTextLineSum][0], nMaxRows, ND_WORDS_ROW_MAX,
-                                                   szAnswer, 160, false);
+                                                   szAnswer, Panel().Width(160), false);
 
         nSelTextLineSum += m_anSelTextLine[i];
 
@@ -551,6 +593,7 @@ void CNewUINPCDialogue::SetQuestListText(DWORD* adwSrcQuestIndex, int nIndexCoun
                   "ND_QUEST_INDEX_MAX_COUNT drifted from MuPacketBounds::QuestIndexMaxCount");
     _ASSERT(0 <= nIndexCount && nIndexCount <= ND_QUEST_INDEX_MAX_COUNT);
     nIndexCount = MuPacketBounds::ClampQuestIndexCount(adwSrcQuestIndex, nIndexCount);
+    m_receivedQuestCount = nIndexCount;
 
     ::memset(m_adwQuestIndex, 0, sizeof(DWORD) * ND_QUEST_INDEX_MAX_COUNT);
     if (nIndexCount > 0)
@@ -587,7 +630,7 @@ void CNewUINPCDialogue::SetQuestListText(DWORD* adwSrcQuestIndex, int nIndexCoun
 
         const int nMaxRows = (ND_SEL_TEXT_LINE_MAX - nSelTextRow >= 2) ? 2 : 1;
         m_anSelTextLine[i] =
-            ::DivideStringByPixel(&m_aszSelTexts[nSelTextRow][0], nMaxRows, ND_WORDS_ROW_MAX, szSelText, 160, false);
+            ::DivideStringByPixel(&m_aszSelTexts[nSelTextRow][0], nMaxRows, ND_WORDS_ROW_MAX, szSelText, Panel().Width(160), false);
 
         nSelTextRow += m_anSelTextLine[i];
 
