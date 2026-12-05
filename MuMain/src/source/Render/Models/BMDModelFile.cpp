@@ -513,4 +513,3 @@ bool BMD::Save2(wchar_t* DirName, wchar_t* ModelFileName)
     fclose(fp);
     return ok;
 }
-
