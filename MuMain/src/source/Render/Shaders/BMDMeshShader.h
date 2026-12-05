@@ -18,7 +18,8 @@ public:
               const float specularTint[3] = nullptr, GLuint metalTexID = 0, GLuint chromeTex2ID = 0,
               float chromeWave2 = 0.0f, float chromeLightVecX = 0.0f, float chromeLightVecY = 0.0f,
               const float lightDir[3] = nullptr, const float bodyLight[3] = nullptr, int lightEnable = 0,
-              float alpha = 1.0f, int chromeVariant = 0, float chromeTimeTerm = 0.0f);
+              float alpha = 1.0f, int chromeVariant = 0, float chromeTimeTerm = 0.0f,
+              float restScale = 1.0f, float rotationScale = 1.0f);
     void Unbind();
 
     void SetTexture(GLuint texID, int slot = 0);
@@ -39,7 +40,8 @@ private:
                 const float bodyOrigin[3], float bodyScale, float chromeWave, GLuint chromeTex1ID,
                 const float specularTint[3], GLuint metalTexID, GLuint chromeTex2ID, float chromeWave2,
                 float chromeLightVecX, float chromeLightVecY, const float lightDir[3], const float bodyLight[3],
-                int lightEnable, float alpha, int chromeVariant, float chromeTimeTerm);
+                int lightEnable, float alpha, int chromeVariant, float chromeTimeTerm, float restScale,
+                float rotationScale);
 
     GLuint m_Program    = 0;
     GLuint m_VertShader = 0;
@@ -75,9 +77,9 @@ private:
         float   lightDir[3];
         int32_t lightEnable;
         float   bodyLight[3];
-        float   _pad0;
+        float   restScale;
         float   specularTint[3];
-        float   _pad1;
+        float   rotationScale;
     };
     static_assert(sizeof(BMDFlagsCB) == 176, "BMDFlagsCB must match the GLSL BMDFlags block layout byte-for-byte");
 

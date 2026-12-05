@@ -117,13 +117,14 @@ layout(location = 1) in vec2 a_UV;
 layout(location = 2) in vec4 a_Color;
 layout(location = 3) in vec3 a_Normal;
 layout(location = 4) in int  a_BoneIndex;
+layout(location = 5) in int  a_NormalBoneIndex;
 
 // GLS-09: all non-sampler uniforms consolidated into one std140 UBO (binding slot 6).
 // Field order/offsets match BMDMeshShader.h's BMDFlagsCB byte-for-byte (176 bytes) —
 // don't reorder without updating that struct too.
 layout(std140) uniform BMDFlags {
     mat4  u_MVPDraw;     // per-draw MVP from current GL matrix state
-    int   u_UseGPUSkin;  // 1 = skin via u_Bones[a_BoneIndex], 0 = pass-through (dynamic VBO)
+    int   u_UseGPUSkin;  // 1: rest pose + bone palette, 2: CPU-deformed position and normal, 0: precolored
     int   u_RenderMode;
     float u_WaveOffsetU;
     float u_WaveOffsetV;
@@ -132,12 +133,8 @@ layout(std140) uniform BMDFlags {
     float u_ChromeWave;  // RenderMode 3/4/5: CPU-computed wave term (see BMD::RenderMesh's `wave`)
     float u_ChromeWave2; // RenderMode 3 (variant 1/4) / 6: CPU-computed wave term for the RENDER_CHROME2/6 UV formulas (Wave2s)
     vec2  u_ChromeLightVec; // RenderMode 3 (variant 3) / 7: CPU-computed light vector xy for the RENDER_CHROME5/CHROME4 UV formulas (Lp; z is always 1.0)
-    // DXP-20 increment 5: RenderMode 3 covers plain RENDER_CHROME *and* CHROME2/3/5/6/7/METAL — ZzzBMD.cpp's
-    // `finalRenderFlags` collapses all of them to RENDER_CHROME, so BMD::RenderMesh's chromeGpuEligible
-    // GPU-skinned draw path was already silently taking these variants before this uniform existed, always
-    // using the plain-chrome UV formula. u_ChromeVariant selects the CPU-verified per-variant formula
-    // (ZzzBMD.cpp's g_chrome[] loop) to match: 0=plain CHROME, 1=CHROME2, 2=CHROME3, 3=CHROME5, 4=CHROME6,
-    // 5=CHROME7, 6=METAL/unmatched (same "else" formula the CPU loop falls back to).
+    // Legacy chrome modes in order: plain, CHROME2, CHROME3, CHROME5, CHROME6,
+    // CHROME7, METAL, CHROME4, OIL. CHROME4/OIL additionally use explicit UV scroll offsets.
     int   u_ChromeVariant;
     float u_ChromeTimeTerm; // RenderMode 3, variant 5 (CHROME7): CPU-computed WorldTime*0.00006 term
     float u_Alpha;
@@ -148,9 +145,9 @@ layout(std140) uniform BMDFlags {
     vec3  u_LightDir;
     int   u_LightEnable;
     vec3  u_BodyLight;
-    float _pad0;
+    float u_RestScale;
     vec3  u_SpecularTint; // RenderMode 4+ only
-    float _pad1;
+    float u_RotationScale;
 };
 
 out vec2 v_UV;
@@ -166,83 +163,69 @@ out vec2 v_ChromeUVStatic;
 // RENDER_CHROME one, driven by u_ChromeWave2 (Wave2s) instead of u_ChromeWave.
 out vec2 v_ChromeUV2;
 
+vec2 Chrome2UV(vec3 normal) {
+    return vec2((normal.z + normal.x) * 0.8 + u_ChromeWave2 * 2.0,
+                (normal.y + normal.x) + u_ChromeWave2 * 3.0);
+}
+
+vec2 Chrome4UV(vec3 normal) {
+    float d = dot(normal, vec3(u_ChromeLightVec, 1.0));
+    return vec2(d + (normal.y * 0.5 + u_ChromeLightVec.y * 3.0),
+                (1.0 - d) - (normal.z * 0.5 + u_ChromeWave * 3.0));
+}
+
 void main() {
     vec3 skinnedNormal = a_Normal;
     vec2 chromeUV = a_UV;
     vec4 gpuSkinColor = a_Color;
     v_ChromeUVStatic = vec2(0.5);
     v_ChromeUV2 = vec2(0.0);
-    if (u_UseGPUSkin == 1 && a_BoneIndex >= 0 && a_BoneIndex < 200) {
-        // GLP-11: reconstruct bonePos/skinnedNormal from the 3 affine rows via dot products,
-        // NOT mat3(...)/mat4(...) constructors -- those take COLUMNS, and r0/r1/r2 are ROWS, so
-        // a naive mat3(r0.xyz, r1.xyz, r2.xyz) would silently be the transpose of the rotation
-        // wanted. Dot products sidestep the trap entirely and match the old column-major mat4
-        // math exactly (verified by hand: old M*p had M[col][row], so (M*p).x/y/z were
-        // row0/1/2 dot p under GLSL's column-major multiply -- the same rows this palette now
-        // stores directly).
-        // u_Bones[a_BoneIndex*3 + i] transforms rest-pose position to skeleton-local space.
-        // u_BodyOrigin + u_BodyScale * bonePos replicates BMD::Transform VectorMA:
-        //   VectorMA(BodyOrigin, BodyScale, bonePos, VertexTransform)
-        // This produces the correct world-space position that u_MVPDraw (camera VP) expects.
-        vec4 r0 = u_Bones[a_BoneIndex * 3 + 0];
-        vec4 r1 = u_Bones[a_BoneIndex * 3 + 1];
-        vec4 r2 = u_Bones[a_BoneIndex * 3 + 2];
-        vec4 p = vec4(a_Pos, 1.0);
-        vec3 bonePos = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
-        vec3 worldPos = u_BodyOrigin + u_BodyScale * bonePos;
-        gl_Position = u_MVPDraw * vec4(worldPos, 1.0);
-        // Rotation-only skin of the rest normal, matching BMD::Transform's CPU
-        // VectorRotate(sn->Normal, BoneMatrix[sn->Node], tn) — same rows as position, dropping
-        // the translation component (row.xyz only, no homogeneous term).
-        skinnedNormal = normalize(vec3(dot(r0.xyz, a_Normal), dot(r1.xyz, a_Normal), dot(r2.xyz, a_Normal)));
-        // Per-vertex lighting, ported 1:1 from BMD::Transform's CPU loop:
-        //   Luminosity = DotProduct(tn, LightPosition) * 0.8f + 0.4f; clamp to >= 0.2f (no upper bound)
-        //   LightTransform = BodyLight * Luminosity
-        // u_LightEnable mirrors RenderMesh's `useLight` (false for RENDER_BRIGHT / !LightEnable /
-        // StreamMesh) — those cases use flat u_BodyLight, same as the CPU fallback did.
-        if (u_LightEnable == 1) {
-            float lum = max(dot(skinnedNormal, u_LightDir) * 0.8 + 0.4, 0.2);
-            gpuSkinColor = vec4(u_BodyLight * lum, u_Alpha);
-        } else {
-            gpuSkinColor = vec4(u_BodyLight, u_Alpha);
+    vec3 worldPos = a_Pos;
+    if (u_UseGPUSkin == 1) {
+        int bone = (a_BoneIndex >= 0 && a_BoneIndex < 200 ? a_BoneIndex : 0) * 3;
+        vec4 r0 = u_Bones[bone + 0];
+        vec4 r1 = u_Bones[bone + 1];
+        vec4 r2 = u_Bones[bone + 2];
+        vec3 rest = a_Pos * u_RestScale;
+        vec3 bonePos = vec3(dot(r0.xyz, rest), dot(r1.xyz, rest), dot(r2.xyz, rest))
+                     * u_RotationScale + vec3(r0.w, r1.w, r2.w);
+        worldPos = u_BodyOrigin + u_BodyScale * bonePos;
+
+        // Normals have their own BMD node, independent of a linked position's node.
+        // The reference CPU path rotates but never normalizes them.
+        if (u_LightEnable != 0 || u_RenderMode >= 3) {
+            int normalBone = (a_NormalBoneIndex >= 0 && a_NormalBoneIndex < 200 ? a_NormalBoneIndex : 0) * 3;
+            skinnedNormal = vec3(dot(u_Bones[normalBone + 0].xyz, a_Normal),
+                                 dot(u_Bones[normalBone + 1].xyz, a_Normal),
+                                 dot(u_Bones[normalBone + 2].xyz, a_Normal));
         }
-        // Plain RENDER_CHROME UV, ported 1:1 from BMD::RenderMesh's CPU g_chrome[] formula:
-        //   g_chrome[j][0] = normal[2]*0.5f + wave; g_chrome[j][1] = normal[1]*0.5f + wave*2.f;
-        chromeUV = vec2(skinnedNormal.z * 0.5 + u_ChromeWave, skinnedNormal.y * 0.5 + u_ChromeWave * 2.0);
-        // Static MatCap UV, ported 1:1 from the CPU g_chrome_static[] formula (ZzzBMD.cpp):
-        //   g_chrome_static[j][0] = n[0]*0.5f + 0.5f; g_chrome_static[j][1] = n[1]*0.5f + 0.5f;
-        v_ChromeUVStatic = skinnedNormal.xy * 0.5 + 0.5;
-        if (u_RenderMode == 7) {
-            // RENDER_CHROME4 animated UV, ported 1:1 from the CPU g_chrome[] formula (ZzzBMD.cpp):
-            //   g_chrome[j][0] = DotProduct(n,Lp);     g_chrome[j][1] = 1.f - DotProduct(n,Lp);
-            //   g_chrome[j][1] -= n[2]*0.5f + waveLoc*3.f; g_chrome[j][0] += n[1]*0.5f + Lp[1]*3.f;
-            // (waveLoc is the same CPU value as u_ChromeWave — confirmed identical formula.)
-            vec3 Lp = vec3(u_ChromeLightVec, 1.0);
-            float d = dot(skinnedNormal, Lp);
-            v_ChromeUV2 = vec2(d + skinnedNormal.y * 0.5 + u_ChromeLightVec.y * 3.0,
-                                (1.0 - d) - skinnedNormal.z * 0.5 - u_ChromeWave * 3.0);
-        } else {
-            // RENDER_CHROME2 animated UV, ported 1:1 from the CPU g_chrome[] formula (ZzzBMD.cpp):
-            //   g_chrome[j][0] = (n[2]+n[0])*0.8f + Wave2s*2.f; g_chrome[j][1] = (n[1]+n[0])*1.0f + Wave2s*3.f;
-            v_ChromeUV2 = vec2((skinnedNormal.z + skinnedNormal.x) * 0.8 + u_ChromeWave2 * 2.0,
-                                (skinnedNormal.y + skinnedNormal.x) * 1.0 + u_ChromeWave2 * 3.0);
-        }
-    } else {
-        // CPU pre-transformed position (dynamic VBO fallback / stream mesh)
-        // VertexTransform[] already has BodyOrigin+BodyScale applied on CPU side.
-        gl_Position = u_MVPDraw * vec4(a_Pos, 1.0);
+    }
+    gl_Position = u_MVPDraw * vec4(worldPos, 1.0);
+    if (u_UseGPUSkin == 1) {
+        // Same scalar lighting as the CPU-prepared vertex path; no upper clamp
+        // until the fragment step to preserve interpolation of bright values.
+        float lum = u_LightEnable == 1 ? max(dot(skinnedNormal, u_LightDir) * 0.8 + 0.4, 0.2) : 1.0;
+        gpuSkinColor = vec4(u_BodyLight * lum, u_Alpha);
+    }
+    if (u_UseGPUSkin != 0) {
+        if (u_RenderMode >= 3)
+            chromeUV = vec2(skinnedNormal.z * 0.5 + u_ChromeWave, skinnedNormal.y * 0.5 + u_ChromeWave * 2.0);
+        if (u_RenderMode >= 5)
+            v_ChromeUVStatic = skinnedNormal.xy * 0.5 + 0.5;
+        if (u_RenderMode == 7)
+            v_ChromeUV2 = Chrome4UV(skinnedNormal);
+        else if (u_RenderMode == 6)
+            v_ChromeUV2 = Chrome2UV(skinnedNormal);
     }
     v_Color = gpuSkinColor;
     v_ChromeUV = chromeUV;
-    if (u_RenderMode == 0) {
+    if (u_RenderMode == 0 || u_RenderMode >= 4) {
         v_UV = a_UV + vec2(u_WaveOffsetU, u_WaveOffsetV);
     } else if (u_RenderMode == 3) {
         // Chrome-family meshes: chrome UV replaces the base UV entirely. u_ChromeVariant selects
         // which of the 7 CPU g_chrome[] formulas this draw corresponds to (see uniform comment above).
         if (u_ChromeVariant == 1) {
-            // RENDER_CHROME2: g_chrome[0]=(n.z+n.x)*0.8+Wave2*2; g_chrome[1]=(n.y+n.x)*1.0+Wave2*3
-            v_UV = vec2((skinnedNormal.z + skinnedNormal.x) * 0.8 + u_ChromeWave2 * 2.0,
-                        (skinnedNormal.y + skinnedNormal.x) * 1.0 + u_ChromeWave2 * 3.0);
+            v_UV = Chrome2UV(skinnedNormal);
         } else if (u_ChromeVariant == 2) {
             // RENDER_CHROME3: g_chrome[0]=dot(n,LightVector); g_chrome[1]=1-dot(n,LightVector)
             // LightVector is ZzzBMD.cpp's file-static vec3_t{0,-0.1,-0.8} — never modified anywhere,
@@ -253,8 +236,8 @@ void main() {
             // RENDER_CHROME5: g_chrome[0]=dot(n,L)+n.y*3+L.y*5; g_chrome[1]=(1-dot(n,L))-n.z*2.5-wave*1
             vec3 L = vec3(u_ChromeLightVec, 1.0);
             float d = dot(skinnedNormal, L);
-            v_UV = vec2(d + skinnedNormal.y * 3.0 + u_ChromeLightVec.y * 5.0,
-                        (1.0 - d) - skinnedNormal.z * 2.5 - u_ChromeWave * 1.0);
+            v_UV = vec2(d + (skinnedNormal.y * 3.0 + u_ChromeLightVec.y * 5.0),
+                        (1.0 - d) - (skinnedNormal.z * 2.5 + u_ChromeWave));
         } else if (u_ChromeVariant == 4) {
             // RENDER_CHROME6: g_chrome[0]=g_chrome[1]=(n.z+n.x)*0.8+Wave2*2
             float t = (skinnedNormal.z + skinnedNormal.x) * 0.8 + u_ChromeWave2 * 2.0;
@@ -266,13 +249,15 @@ void main() {
         } else if (u_ChromeVariant == 6) {
             // RENDER_METAL / unmatched: g_chrome[0]=n.z*0.5+0.2; g_chrome[1]=n.y*0.5+0.5
             v_UV = vec2(skinnedNormal.z * 0.5 + 0.2, skinnedNormal.y * 0.5 + 0.5);
+        } else if (u_ChromeVariant == 7) {
+            v_UV = Chrome4UV(skinnedNormal) + vec2(u_WaveOffsetU, u_WaveOffsetV);
+        } else if (u_ChromeVariant == 8) {
+            v_UV = skinnedNormal.xy * a_UV + vec2(u_WaveOffsetU, u_WaveOffsetV);
         } else {
             // Plain RENDER_CHROME.
             v_UV = chromeUV;
         }
     } else {
-        // RenderMode 4 (item specular tier 1) keeps the base UV in v_UV and uses v_ChromeUV
-        // separately for the second (chrome1) texture sample.
         v_UV = a_UV;
     }
 }
@@ -308,9 +293,9 @@ layout(std140) uniform BMDFlags {
     vec3  u_LightDir;
     int   u_LightEnable;
     vec3  u_BodyLight;
-    float _pad0;
+    float u_RestScale;
     vec3  u_SpecularTint; // RenderMode 4+ only
-    float _pad1;
+    float u_RotationScale;
 };
 
 in vec2 v_UV;
@@ -339,7 +324,7 @@ void main() {
         // the correct BodyLight-scaled per-vertex lighting, same as every other render mode here.
         vec4 base    = texture(u_Tex, v_UV);
         vec4 chrome1 = texture(u_ChromeTex1, v_ChromeUV);
-        fragColor = vec4(base.rgb * c.rgb + chrome1.rgb * u_SpecularTint, base.a);
+        fragColor = vec4(base.rgb * c.rgb + chrome1.rgb * u_SpecularTint, base.a * c.a);
     } else if (u_RenderMode == 5) {
         // Item specular tier 2 (SHADER_VARIANT_CHROME_METAL), ported from ItemSpecularShader's V2:
         //   gl_FragColor = base.rgb * u_BodyLight + (chrome1.rgb + metal.rgb * 1.8) * u_SpecularTint
@@ -349,7 +334,7 @@ void main() {
         vec4 base    = texture(u_Tex, v_UV);
         vec4 chrome1 = texture(u_ChromeTex1, v_ChromeUV);
         vec4 metal   = texture(u_MetalTex, v_ChromeUVStatic);
-        fragColor = vec4(base.rgb * c.rgb + (chrome1.rgb + metal.rgb * 1.8) * u_SpecularTint, base.a);
+        fragColor = vec4(base.rgb * c.rgb + (chrome1.rgb + metal.rgb * 1.8) * u_SpecularTint, base.a * c.a);
     } else if (u_RenderMode == 6) {
         // Item specular tier 3 (SHADER_VARIANT_FULL_SPECULAR_V1), ported from ItemSpecularShader's V3:
         //   gl_FragColor = base.rgb*u_BodyLight + chrome2.rgb*u_BodyLight + (metal.rgb+chrome1.rgb)*u_SpecularTint
@@ -359,7 +344,7 @@ void main() {
         vec4 chrome2 = texture(u_ChromeTex2, v_ChromeUV2);
         vec4 metal   = texture(u_MetalTex, v_ChromeUVStatic);
         vec4 chrome1 = texture(u_ChromeTex1, v_ChromeUVStatic);
-        fragColor = vec4((base.rgb + chrome2.rgb) * c.rgb + (metal.rgb + chrome1.rgb) * u_SpecularTint, base.a);
+        fragColor = vec4((base.rgb + chrome2.rgb) * c.rgb + (metal.rgb + chrome1.rgb) * u_SpecularTint, base.a * c.a);
     } else if (u_RenderMode == 7) {
         // Item specular tier 4 (SHADER_VARIANT_FULL_SPECULAR_V2), ported from ItemSpecularShader's V4.
         // Textually identical blend formula to mode 6 (FULL_SPECULAR_V1) — only the animated Chrome2
@@ -369,7 +354,7 @@ void main() {
         vec4 chrome2 = texture(u_ChromeTex2, v_ChromeUV2);
         vec4 metal   = texture(u_MetalTex, v_ChromeUVStatic);
         vec4 chrome1 = texture(u_ChromeTex1, v_ChromeUVStatic);
-        fragColor = vec4((base.rgb + chrome2.rgb) * c.rgb + (metal.rgb + chrome1.rgb) * u_SpecularTint, base.a);
+        fragColor = vec4((base.rgb + chrome2.rgb) * c.rgb + (metal.rgb + chrome1.rgb) * u_SpecularTint, base.a * c.a);
     } else {
         // RENDER_TEXTURE / RENDER_CHROME: texture modulated by clamped vertex color
         fragColor = texture(u_Tex, v_UV) * c;
@@ -408,11 +393,11 @@ void BMDMeshShader::Bind(int renderMode, float waveOffsetU, float waveOffsetV, G
                          GLuint chromeTex1ID, const float specularTint[3], GLuint metalTexID, GLuint chromeTex2ID,
                          float chromeWave2, float chromeLightVecX, float chromeLightVecY, const float lightDir[3],
                          const float bodyLight[3], int lightEnable, float alpha, int chromeVariant,
-                         float chromeTimeTerm)
+                         float chromeTimeTerm, float restScale, float rotationScale)
 {
     BindGL(renderMode, waveOffsetU, waveOffsetV, texID, mvp, useGPUSkin, bodyOrigin, bodyScale, chromeWave,
            chromeTex1ID, specularTint, metalTexID, chromeTex2ID, chromeWave2, chromeLightVecX, chromeLightVecY,
-           lightDir, bodyLight, lightEnable, alpha, chromeVariant, chromeTimeTerm);
+           lightDir, bodyLight, lightEnable, alpha, chromeVariant, chromeTimeTerm, restScale, rotationScale);
 }
 
 void BMDMeshShader::Unbind()
@@ -424,7 +409,7 @@ void BMDMeshShader::CreateGL()
 {
     if (m_Program != 0)
         return;
-    if (!LoadGLShaderFunctions())
+    if (!LoadGLShaderFunctions() || !fn_glGetUniformBlockIndex || !fn_glUniformBlockBinding)
         return;
 
     // Compile Vertex Shader
@@ -508,6 +493,11 @@ void BMDMeshShader::CreateGL()
     if (!m_BMDFlagsUBO.IsValid())
     {
         m_BMDFlagsUBO = RHI::CreateUniformBlock(sizeof(BMDFlagsCB), 6);
+        if (!m_BMDFlagsUBO.IsValid())
+        {
+            DestroyGL();
+            return;
+        }
     }
 
     // Resolve sampler uniform locations (the only uniforms left outside the BMDFlags UBO —
@@ -571,7 +561,7 @@ void BMDMeshShader::BindGL(int renderMode, float waveOffsetU, float waveOffsetV,
                            GLuint chromeTex1ID, const float specularTint[3], GLuint metalTexID, GLuint chromeTex2ID,
                            float chromeWave2, float chromeLightVecX, float chromeLightVecY, const float lightDir[3],
                            const float bodyLight[3], int lightEnable, float alpha, int chromeVariant,
-                           float chromeTimeTerm)
+                           float chromeTimeTerm, float restScale, float rotationScale)
 {
     if (m_Program == 0)
     {
@@ -619,6 +609,8 @@ void BMDMeshShader::BindGL(int renderMode, float waveOffsetU, float waveOffsetV,
     // RenderMesh's useLight, ported to GLSL -- see the vertex shader above).
     memcpy(cb.bodyOrigin, bodyOrigin ? bodyOrigin : zeroOrigin, sizeof(cb.bodyOrigin));
     cb.bodyScale         = bodyScale;
+    cb.restScale         = restScale;
+    cb.rotationScale     = rotationScale;
     cb.chromeWave        = chromeWave;
     cb.chromeWave2       = chromeWave2;
     cb.chromeLightVec[0] = chromeLightVecX;
@@ -653,10 +645,8 @@ void BMDMeshShader::BindGL(int renderMode, float waveOffsetU, float waveOffsetV,
     {
         SetTexture(chromeTex2ID, 3);
     }
-    if (texID != 0)
-    {
+    if (renderMode != 2)
         SetTexture(texID, 0);
-    }
 }
 
 void BMDMeshShader::SetTexture(GLuint texID, int slot)

@@ -9,6 +9,9 @@
 #include "Core/Time/FrameScaling.h"
 #include <execution>
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
 #include <span>
 #include "UI/Chat/Chat.h"
 #include "Core/Globals/_enum.h"
@@ -21,11 +24,14 @@
 #include "Render/Core/RenderConfig.h"
 #include "Render/Core/GlobalUBO.h"
 #include "Render/Models/ZzzBMD.h"
+#include "Render/Models/BMDPoseDispatch.h"
+#include "Render/Models/BMDPoseMath.h"
+#include "Render/Models/BMDPreparedPose.h"
+#include "Render/Models/ScopedLinkedPose.h"
 #include "Core/Utilities/FrameProfiler.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "Engine/Object/ZzzObject.h"
 #include "Engine/Object/ZzzCharacter.h"
-#include "Engine/Object/AnimationTaskPool.h"
 #include "Engine/Object/PlayerActionState.h"
 #include "Render/Terrain/ZzzLodTerrain.h"
 #include "Render/Textures/ZzzTexture.h"
@@ -6721,58 +6727,108 @@ void MoveCharactersClient()
 size_t g_LastActiveCharacterCount = 0;
 bool   g_LastAnimationWasParallel = false;
 
-void UpdateCharactersAnimationParallel(std::span<CHARACTER> characters)
+namespace
 {
-    static thread_local std::vector<CHARACTER*> activeChars;
-    activeChars.clear();
-    activeChars.reserve(characters.size());
+using Render::Skeletal::Pose::PreparedPose;
+struct CharacterPoseJob
+{
+    OBJECT* object;
+    PreparedPose* prepared;
+};
+std::array<PreparedPose, MAX_CHARACTERS_CLIENT> characterPreparedPoses{};
 
-    for (CHARACTER& c : characters)
+bool CharacterPoseWorthPrecomputing(const OBJECT& object, const ICamera* camera)
+{
+    if (!object.Live || !object.Visible || !object.BoneTransform || object.Type < 0 || object.Type >= MAX_MODELS)
+        return false;
+    if (!camera)
+        return true;
+
+    // Circumscribe all eight local bounds corners around the object's origin.
+    // This only influences eager scheduling; the object's render/effects
+    // still run their normal on-demand pose path when visibility requires it.
+    float squaredRadius = 0.f;
+    for (int axis = 0; axis < 3; ++axis)
     {
-        c.Object.EnableBoneMatrix = false;
-        if (c.Object.Live && c.Object.Visible)
-        {
-            activeChars.push_back(&c);
-        }
+        const float extent = std::max(std::abs(object.BoundingBoxMin[axis]), std::abs(object.BoundingBoxMax[axis]));
+        squaredRadius += extent * extent;
     }
+    const float radius = std::sqrt(squaredRadius) * std::max(1.f, std::abs(object.Scale));
+    return !std::isfinite(radius) || radius <= 0.f || !camera->ShouldCullObject(object.Position, radius);
+}
 
-    g_LastActiveCharacterCount = activeChars.size();
-
-    if (activeChars.empty())
+void EvaluateCharacterPose(void* context, std::size_t index)
+{
+    auto& job = static_cast<CharacterPoseJob*>(context)[index];
+    auto& object = *job.object;
+    BMD& model = Models[object.Type];
+    if (model.NumBones <= 0)
         return;
 
-    extern bool      g_bDisableAnimationTaskPool;
-    constexpr size_t PARALLEL_ANIMATION_THRESHOLD = 20;
-    g_LastAnimationWasParallel = (!g_bDisableAnimationTaskPool && activeChars.size() >= PARALLEL_ANIMATION_THRESHOLD);
-    if (g_LastAnimationWasParallel)
+    model.Animation(object.BoneTransform, object.AnimationFrame, object.PriorAnimationFrame, object.PriorAction,
+                    object.Angle, object.HeadAngle, false, false, nullptr, object.CurrentAction);
+    object.EnableBoneMatrix = true;
+    if (job.prepared)
     {
-        AnimationTaskPool::Instance().DispatchCharacters(activeChars);
+        *job.prepared = {&model, object.BoneTransform, model.Bones, model.Actions, object.CurrentAction,
+                         object.PriorAction, object.AnimationFrame, object.PriorAnimationFrame, model.BodyHeight,
+                         model.BoneHead, model.NumBones, model.NumActions,
+                         {object.Angle[0], object.Angle[1], object.Angle[2]},
+                         {object.HeadAngle[0], object.HeadAngle[1], object.HeadAngle[2]}, {}};
+        std::memcpy(job.prepared->placement, ParentMatrix, sizeof(ParentMatrix));
     }
-    else
-    {
-        for (CHARACTER* c : activeChars)
-        {
-            OBJECT* o = &c->Object;
-            if (!o->BoneTransform || o->Type < 0 || o->Type >= MAX_MODELS)
-                continue;
-            BMD* model = &Models[o->Type];
-            if (!model || model->NumBones <= 0)
-                continue;
+}
+}
 
-            model->Animation(o->BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                             o->HeadAngle, false, false, nullptr, o->CurrentAction);
-            o->EnableBoneMatrix = true;
-        }
+void UpdateCharactersAnimationParallel(std::span<CHARACTER> characters)
+{
+    std::array<CharacterPoseJob, MAX_CHARACTERS_CLIENT> active;
+    Render::Skeletal::Pose::Matrix callerPlacement;
+    std::memcpy(callerPlacement, ParentMatrix, sizeof(ParentMatrix));
+    std::size_t count = 0;
+    const auto* camera = CameraManager::Instance().GetActiveCamera();
+    const bool gameplayRoster = characters.data() == CharactersClient;
+    if (gameplayRoster)
+        for (auto& prepared : characterPreparedPoses)
+            prepared.model = nullptr;
+
+    for (std::size_t i = 0; i < characters.size(); ++i)
+    {
+        auto& object = characters[i].Object;
+        object.EnableBoneMatrix = false;
+        if (!CharacterPoseWorthPrecomputing(object, camera))
+            continue;
+
+        CharacterPoseJob job{&object, gameplayRoster && i < characterPreparedPoses.size() ? &characterPreparedPoses[i]
+                                                                                         : nullptr};
+        if (count < active.size())
+            active[count++] = job;
+        else
+            EvaluateCharacterPose(&job, 0);
     }
+
+    g_LastActiveCharacterCount = count;
+    g_LastAnimationWasParallel = false;
+    extern bool g_bDisableAnimationTaskPool;
+    constexpr std::size_t kParallelAnimationThreshold = 20;
+    if (!g_bDisableAnimationTaskPool && count >= kParallelAnimationThreshold)
+    {
+        static Render::Skeletal::Pose::Dispatch dispatch;
+        g_LastAnimationWasParallel = dispatch.Run(active.data(), count, EvaluateCharacterPose);
+    }
+    if (!g_LastAnimationWasParallel)
+        for (std::size_t i = 0; i < count; ++i)
+            EvaluateCharacterPose(active.data(), i);
+    // The submitting render thread also prepares jobs; a job's root
+    // placement must not become the next legacy caller's implicit parent.
+    std::memcpy(ParentMatrix, callerPlacement, sizeof(ParentMatrix));
 }
 
 void WaitCharactersAnimation()
 {
-    FRAME_PROFILE(CharWait);
-    AnimationTaskPool::Instance().Wait();
+    // Compatibility entry point: character jobs now join before movement,
+    // effects or render code may mutate the same model and object state.
 }
-
-extern thread_local float ParentMatrix[3][4];
 
 void RenderGuild(OBJECT* o, int Type, vec3_t vPos)
 {
@@ -6859,7 +6915,10 @@ void RenderLinkObject(float x, float y, float z, CHARACTER* c, PART_t* f, int Ty
     }
 
     OBJECT* o = &c->Object;
-    BMD*    b = &Models[Type];
+    if (!o->BoneTransform || o->Type < 0 || o->Type >= MAX_MODELS || f->LinkBone < 0 ||
+        f->LinkBone >= MAX_BONES)
+        return;
+    BMD* b = &Models[Type];
 
     if (o->SubType == MODEL_CURSEDTEMPLE_ALLIED_PLAYER || o->SubType == MODEL_CURSEDTEMPLE_ILLUSION_PLAYER)
     {
@@ -6881,7 +6940,9 @@ void RenderLinkObject(float x, float y, float z, CHARACTER* c, PART_t* f, int Ty
     if (g_isCharacterBuff(o, eBuff_Cloaking))
         return;
 
-    //CopyShadowAngle(f,b);
+    Render::Skeletal::ScopedLinkedPose poseScope(*b);
+    if (!poseScope)
+        return;
     b->ContrastEnable = o->ContrastEnable;
     b->BodyScale      = o->Scale;
     b->CurrentAction  = f->CurrentAction;
@@ -6914,8 +6975,8 @@ void RenderLinkObject(float x, float y, float z, CHARACTER* c, PART_t* f, int Ty
             RenderType = RENDER_DOPPELGANGER | RENDER_BRIGHT | RENDER_TEXTURE;
     }
 
-    OBB_t  OBB;
-    vec3_t p, Position;
+    OBB_t  OBB{};
+    vec3_t p{}, Position{};
 
     if (Link)
     {
@@ -7163,7 +7224,7 @@ void RenderLinkObject(float x, float y, float z, CHARACTER* c, PART_t* f, int Ty
             mNewRot[1][3] = 10.f;
             mNewRot[2][3] = -30.f;
 
-            R_ConcatTransforms(Matrix, mNewRot, Matrix);
+            Render::Skeletal::Pose::Compose(Matrix, mNewRot, Matrix);
         }
 
         R_ConcatTransforms(o->BoneTransform[f->LinkBone], Matrix, ParentMatrix);
@@ -7173,15 +7234,13 @@ void RenderLinkObject(float x, float y, float z, CHARACTER* c, PART_t* f, int Ty
     else
     {
         Vector(x, y, z, p);
-        BMD* Owner = &Models[o->Type];
-        Owner->RotationPosition(o->BoneTransform[f->LinkBone], p, Position);
-        VectorAdd(c->Object.Position, Position, b->BodyOrigin);
+        const auto& ownerBone = o->BoneTransform[f->LinkBone];
+        VectorRotate(p, ownerBone, Position);
+        VectorScale(Position, o->Scale, Position);
+        VectorAdd(o->Position, Position, b->BodyOrigin);
         Vector(0.f, 0.f, 0.f, Object->Angle);
-        // For unlinked items (e.g. Wings), explicitly populate main-thread ParentMatrix
-        // with the character's link bone transform to prevent uninitialized thread_local garbage.
-        for (int r = 0; r < 3; ++r)
-            for (int c = 0; c < 4; ++c)
-                ParentMatrix[r][c] = o->BoneTransform[f->LinkBone][r][c];
+        // Wings and other unlinked items still use the owner's orientation.
+        std::memcpy(ParentMatrix, ownerBone, sizeof(ParentMatrix));
     }
     if (Type == MODEL_BOSS_HEAD)
     {
@@ -7214,14 +7273,7 @@ void RenderLinkObject(float x, float y, float z, CHARACTER* c, PART_t* f, int Ty
 
     VectorCopy(b->BodyOrigin, Object->Position);
 
-    // Save the caller's active bone transform pointer. Animation() and Transform() on the
-    // linked item's BMD will overwrite g_pActiveBoneTransform with BoneTransform (the local
-    // stack array used for this linked item). Restoring it afterwards prevents the caller's
-    // subsequent GPU skinning draws (characters, world objects) from reading stale/dangling data.
-    // This fixes Elf and Dark Lord rendering corruption in the character selection screen.
-    const float (*savedActiveBones)[3][4] = g_pActiveBoneTransform;
-
-    vec3_t Temp;
+    vec3_t Temp{};
     b->Animation(BoneTransform, f->AnimationFrame, f->PriorAnimationFrame, f->PriorAction, Object->Angle, Object->Angle,
                  true, true, ParentMatrix);
     if (g_CMonkSystem.IsRagefighterCommonWeapon(c->Class, Type) && !Link)
@@ -7246,15 +7298,6 @@ void RenderLinkObject(float x, float y, float z, CHARACTER* c, PART_t* f, int Ty
                               ? (RENDER_EXTRA | RENDER_TEXTURE)
                               : RENDER_TEXTURE));
     }
-
-    // Restore the caller's active bone transform — the linked item render above overwrote
-    // g_pActiveBoneTransform with the linked item's local BoneTransform stack array.
-    // Without this restore, world objects and terrain rendered afterward use the wrong (now
-    // dangling) bone pointer, causing GPU skinning corruption (visible as spikes / missing meshes).
-    // Goes through SetActiveBoneTransform() (not a raw assignment) so BoneUBO's upload-dedup
-    // cache also sees this as a change — the restored pointer may be the same address the
-    // linked item's stack-local BoneTransform just occupied, but with stale/different content.
-    SetActiveBoneTransform(savedActiveBones);
 
     if (Object->EnableShadow)
     {
@@ -11818,6 +11861,15 @@ void RenderCharactersClient()
         {
             if (o->Visible)
             {
+                auto& prepared = characterPreparedPoses[i];
+                if (!o->EnableBoneMatrix && o->BoneTransform && o->Type >= 0 && o->Type < MAX_MODELS)
+                {
+                    // Legacy 2D visibility also draws some objects outside the eager 3D
+                    // budget; give their linked parts a fresh per-object pose on demand.
+                    CharacterPoseJob job{o, &prepared};
+                    EvaluateCharacterPose(&job, 0);
+                }
+                Render::Skeletal::Pose::UsePreparedPose reuse(prepared);
                 if (i != SelectedCharacter && i != SelectedNpc)
                     RenderCharacter(c, o);
                 else
