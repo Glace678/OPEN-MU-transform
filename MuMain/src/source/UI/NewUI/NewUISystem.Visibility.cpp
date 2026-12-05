@@ -1489,4 +1489,3 @@ bool CNewUISystem::ShouldHideHeroPositionInfo()
     return IsVisible(INTERFACE_CHARACTER) || IsVisible(INTERFACE_STORAGE) || IsVisible(INTERFACE_MYSHOP_INVENTORY) ||
            IsVisible(INTERFACE_NPCSHOP) || IsVisible(INTERFACE_MIXINVENTORY) || IsVisible(INTERFACE_TRADE);
 }
-
