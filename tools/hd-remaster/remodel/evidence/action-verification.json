@@ -1,0 +1,8 @@
+{
+  "unique_finite_rigs": 1195,
+  "action_tracks": 3158,
+  "sampled_keys": 23633,
+  "bone_transforms": 1490028,
+  "largest_determinant_error": 2.220446049250313e-15,
+  "scope": "Source palette; output skeleton/action payload equality verified separately."
+}

@@ -1,0 +1,122 @@
+[
+  {
+    "id": "knight-face",
+    "path": "Player/HelmClass02.bmd",
+    "action": 1,
+    "key": 0,
+    "azimuth": 0,
+    "pixels": 308427,
+    "foreground_iou": 0.988039,
+    "rgb_mean_absolute_delta": 11.7624
+  },
+  {
+    "id": "knight-profile",
+    "path": "Player/HelmClass02.bmd",
+    "action": 1,
+    "key": 0,
+    "azimuth": 90,
+    "pixels": 413291,
+    "foreground_iou": 0.977423,
+    "rgb_mean_absolute_delta": 12.4812
+  },
+  {
+    "id": "lion-tabard",
+    "path": "Player/ArmorClass02.bmd",
+    "action": 1,
+    "key": 0,
+    "azimuth": 0,
+    "pixels": 894245,
+    "foreground_iou": 0.998122,
+    "rgb_mean_absolute_delta": 19.4271
+  },
+  {
+    "id": "starter-axe",
+    "path": "Item/Axe01.bmd",
+    "action": 0,
+    "key": 0,
+    "azimuth": 45,
+    "pixels": 322258,
+    "foreground_iou": 0.987439,
+    "rgb_mean_absolute_delta": 14.1791
+  },
+  {
+    "id": "lorencia-smith",
+    "path": "NPC/Smith01.bmd",
+    "action": 0,
+    "key": 0,
+    "azimuth": 25,
+    "pixels": 442878,
+    "foreground_iou": 0.99669,
+    "rgb_mean_absolute_delta": 9.7147
+  },
+  {
+    "id": "noria-merchant",
+    "path": "NPC/ElfMerchant01.bmd",
+    "action": 0,
+    "key": 0,
+    "azimuth": 25,
+    "pixels": 374647,
+    "foreground_iou": 0.996685,
+    "rgb_mean_absolute_delta": 13.45
+  },
+  {
+    "id": "devias-merchant",
+    "path": "NPC/SnowMerchant01.bmd",
+    "action": 0,
+    "key": 0,
+    "azimuth": 25,
+    "pixels": 143725,
+    "foreground_iou": 0.9957,
+    "rgb_mean_absolute_delta": 11.0411
+  },
+  {
+    "id": "lord-helmet",
+    "path": "Player/HelmClass305.bmd",
+    "action": 1,
+    "key": 0,
+    "azimuth": 20,
+    "pixels": 409464,
+    "foreground_iou": 0.974586,
+    "rgb_mean_absolute_delta": 15.9431
+  },
+  {
+    "id": "elf-helmet",
+    "path": "Player/HelmClass303.bmd",
+    "action": 2,
+    "key": 0,
+    "azimuth": 30,
+    "pixels": 260180,
+    "foreground_iou": 0.995215,
+    "rgb_mean_absolute_delta": 27.3192
+  },
+  {
+    "id": "summoner-helmet",
+    "path": "Player/HelmClass306.bmd",
+    "action": 3,
+    "key": 0,
+    "azimuth": 12,
+    "pixels": 280499,
+    "foreground_iou": 0.990125,
+    "rgb_mean_absolute_delta": 14.3435
+  },
+  {
+    "id": "fighter-helmet",
+    "path": "Player/HelmClass307.bmd",
+    "action": 1,
+    "key": 0,
+    "azimuth": 30,
+    "pixels": 449487,
+    "foreground_iou": 0.988311,
+    "rgb_mean_absolute_delta": 21.0804
+  },
+  {
+    "id": "mage-casting",
+    "path": "Player/ArmorClass01.bmd",
+    "action": 148,
+    "key": 3,
+    "azimuth": 35,
+    "pixels": 496850,
+    "foreground_iou": 0.995496,
+    "rgb_mean_absolute_delta": 12.5462
+  }
+]
