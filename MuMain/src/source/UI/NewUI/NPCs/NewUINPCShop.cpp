@@ -2,6 +2,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "UI/NewUI/SidePanel.h"
 #include "UI/NewUI/NPCs/NewUINPCShop.h"
 #include "I18N/All.h"
 
@@ -94,11 +95,27 @@ void SEASON3B::CNewUINPCShop::SetPos(int x, int y)
     m_Pos.y = y;
 
     if (m_pNewInventoryCtrl)
+    {
+        m_pNewInventoryCtrl->SetPanelRightEdge(x + NPCSHOP_WIDTH);
         m_pNewInventoryCtrl->SetPos(x + 15, y + 50);
+    }
+}
+
+UI::Layout::SidePanel CNewUINPCShop::Panel() const
+{
+    return UI::Layout::SidePanel(m_Pos.x + NPCSHOP_WIDTH);
+}
+
+void CNewUINPCShop::PlacePanelButtons()
+{
+    const auto panel = Panel();
+    panel.Button(m_BtnRepair, m_Pos.x + 54, m_Pos.y + 390, 36, 29);
+    panel.Button(m_BtnRepairAll, m_Pos.x + 98, m_Pos.y + 390, 36, 29);
 }
 
 bool SEASON3B::CNewUINPCShop::UpdateMouseEvent()
 {
+    PlacePanelButtons();
     if (m_pNewInventoryCtrl)
     {
         if (false == m_pNewInventoryCtrl->UpdateMouseEvent())
@@ -153,7 +170,7 @@ bool SEASON3B::CNewUINPCShop::UpdateMouseEvent()
         return false;
     }
 
-    if (CheckMouseIn(m_Pos.x, m_Pos.y, NPCSHOP_WIDTH, NPCSHOP_HEIGHT))
+    if (Panel().Hit(m_Pos.x, m_Pos.y, NPCSHOP_WIDTH, NPCSHOP_HEIGHT))
     {
         if (SEASON3B::IsNone(VK_LBUTTON) == false)
         {
@@ -249,6 +266,7 @@ bool SEASON3B::CNewUINPCShop::Update()
 
 bool SEASON3B::CNewUINPCShop::Render()
 {
+    PlacePanelButtons();
     EnableAlphaTest();
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     RenderFrame();
@@ -267,11 +285,11 @@ bool SEASON3B::CNewUINPCShop::Render()
 
 void SEASON3B::CNewUINPCShop::RenderFrame()
 {
-    RenderImage(IMAGE_NPCSHOP_BACK, m_Pos.x, m_Pos.y, 190.f, 429.f);
-    RenderImage(IMAGE_NPCSHOP_TOP, m_Pos.x, m_Pos.y, 190.f, 64.f);
-    RenderImage(IMAGE_NPCSHOP_LEFT, m_Pos.x, m_Pos.y + 64, 21.f, 320.f);
-    RenderImage(IMAGE_NPCSHOP_RIGHT, m_Pos.x + 190 - 21, m_Pos.y + 64, 21.f, 320.f);
-    RenderImage(IMAGE_NPCSHOP_BOTTOM, m_Pos.x, m_Pos.y + 429 - 45, 190.f, 45.f);
+    Panel().Image(IMAGE_NPCSHOP_BACK, m_Pos.x, m_Pos.y, 190.f, 429.f);
+    Panel().Image(IMAGE_NPCSHOP_TOP, m_Pos.x, m_Pos.y, 190.f, 64.f);
+    Panel().Image(IMAGE_NPCSHOP_LEFT, m_Pos.x, m_Pos.y + 64, 21.f, 320.f);
+    Panel().Image(IMAGE_NPCSHOP_RIGHT, m_Pos.x + 190 - 21, m_Pos.y + 64, 21.f, 320.f);
+    Panel().Image(IMAGE_NPCSHOP_BOTTOM, m_Pos.x, m_Pos.y + 429 - 45, 190.f, 45.f);
 }
 
 void SEASON3B::CNewUINPCShop::RenderTexts()
@@ -280,12 +298,12 @@ void SEASON3B::CNewUINPCShop::RenderTexts()
     g_pRenderText->SetBgColor(0);
     g_pRenderText->SetTextColor(220, 220, 220, 255);
 
-    g_pRenderText->RenderText(m_Pos.x + 6, m_Pos.y + 12, I18N::Game::Merchant, NPCSHOP_WIDTH - 12, 13,
+    Panel().Text(m_Pos.x + 6, m_Pos.y + 12, I18N::Game::Merchant, NPCSHOP_WIDTH - 12, 13,
                               RT3_SORT_CENTER_FIT);
 
     wchar_t strText[256];
     mu_swprintf(strText, I18N::Game::TaxRateDChangedInRealTime, m_iTaxRate);
-    g_pRenderText->RenderText(m_Pos.x + 6, m_Pos.y + 27, strText, NPCSHOP_WIDTH - 12, 13, RT3_SORT_CENTER_FIT);
+    Panel().Text(m_Pos.x + 6, m_Pos.y + 27, strText, NPCSHOP_WIDTH - 12, 13, RT3_SORT_CENTER_FIT);
 }
 
 void SEASON3B::CNewUINPCShop::RenderButton()
@@ -298,32 +316,32 @@ void SEASON3B::CNewUINPCShop::RenderButton()
     const int bx = m_Pos.x + (m_bRepairShop ? 138 : 45);
     const int bw = m_bRepairShop ? 44 : 100;
     const int by = m_Pos.y + 395;
-    const bool over = CheckMouseIn(bx, by, bw, 20);
+    const bool over = Panel().Hit(bx, by, bw, 20);
     glColor4ub(over ? 214 : 125, over ? 180 : 98, over ? 117 : 56, 255);
-    RenderColor(float(bx), float(by), float(bw), 20.f);
+    Panel().Color(float(bx), float(by), float(bw), 20.f);
     glColor4ub(over ? 58 : 34, over ? 48 : 32, over ? 36 : 38, 248);
-    RenderColor(float(bx + 1), float(by + 1), float(bw - 2), 18.f);
+    Panel().Color(float(bx + 1), float(by + 1), float(bw - 2), 18.f);
     EndRenderColor();
     glColor4f(1.f, 1.f, 1.f, 1.f);
     g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetBgColor(0);
     g_pRenderText->SetTextColor(253, 211, 136, 255);
-    g_pRenderText->RenderText(bx + 2, by + 3, I18N::Chronicle::Title, bw - 4, 14, RT3_SORT_CENTER);
+    Panel().Text(bx + 2, by + 3, I18N::Chronicle::Title, bw - 4, 14, RT3_SORT_CENTER_FIT);
 }
 
 void SEASON3B::CNewUINPCShop::RenderRepairMoney()
 {
     if (m_bRepairShop)
     {
-        RenderImage(IMAGE_NPCSHOP_REPAIR_MONEY, m_Pos.x + 10, m_Pos.y + 355, 170.f, 24.f);
+        Panel().Image(IMAGE_NPCSHOP_REPAIR_MONEY, m_Pos.x + 10, m_Pos.y + 355, 170.f, 24.f);
         g_pRenderText->SetBgColor(255, 255, 255, 0);
         g_pRenderText->SetTextColor(255, 220, 150, 255);
         wchar_t strText[256];
         ConvertGold(AllRepairGold, strText);
         g_pRenderText->SetFont(g_hFontBold);
-        g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + 362, I18N::Game::RepairAll);
+        Panel().Text(m_Pos.x + 20, m_Pos.y + 360, I18N::Game::RepairAll, 74, 16, RT3_SORT_LEFT_FIT);
         g_pRenderText->SetTextColor(getGoldColor(AllRepairGold));
-        g_pRenderText->RenderText(m_Pos.x + 100, m_Pos.y + 362, strText);
+        Panel().Text(m_Pos.x + 100, m_Pos.y + 360, strText, 69, 16, RT3_SORT_LEFT_FIT);
     }
 }
 
@@ -471,7 +489,7 @@ bool SEASON3B::CNewUINPCShop::BtnProcess()
 
     const int bx = m_Pos.x + (m_bRepairShop ? 138 : 45);
     const int bw = m_bRepairShop ? 44 : 100;
-    if (CheckMouseIn(bx, m_Pos.y + 395, bw, 20) && SEASON3B::IsRelease(VK_LBUTTON))
+    if (Panel().Hit(bx, m_Pos.y + 395, bw, 20) && SEASON3B::IsRelease(VK_LBUTTON))
     {
         PlayBuffer(SOUND_CLICK01);
         g_pNewUISystem->Show(SEASON3B::INTERFACE_COMMAND_LIST);
@@ -525,11 +543,9 @@ void SEASON3B::CNewUINPCShop::ClosingProcess()
 void SEASON3B::CNewUINPCShop::SetButtonInfo()
 {
     m_BtnRepair.ChangeButtonImgState(true, IMAGE_NPCSHOP_BTN_REPAIR, false);
-    m_BtnRepair.ChangeButtonInfo(m_Pos.x + 54, m_Pos.y + 390, 36, 29);
     m_BtnRepair.ChangeToolTipText(&I18N::Game::RepairL, true);
 
     m_BtnRepairAll.ChangeButtonImgState(true, IMAGE_NPCSHOP_BTN_REPAIR, false);
-    m_BtnRepairAll.ChangeButtonInfo(m_Pos.x + 98, m_Pos.y + 390, 36, 29);
     m_BtnRepairAll.ChangeToolTipText(&I18N::Game::RepairAllA, true);
 }
 

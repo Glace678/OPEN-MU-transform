@@ -1,0 +1,140 @@
+[
+  {
+    "path": "Item/Itemtest.bmd",
+    "kind": "item-table",
+    "reason": null,
+    "sha256": "c48ffac1d9263bcf160465a56cbc25f922893cfa3bd0c96a2050fcc990a123a9"
+  },
+  {
+    "path": "Item/dark_05.bmd",
+    "kind": "skeleton-source-exception",
+    "reason": "bone 3 action 0 positions contains NaN/Inf",
+    "sha256": "ad93d71192b9e8a1142819bce0b6abf47ec7fe440a7a7d2106e02754125c5333"
+  },
+  {
+    "path": "Item/godesteel.smd",
+    "kind": "companion",
+    "reason": null,
+    "sha256": "8587b302ac4f5d200e4e860ba088c5682859dca3dceff2c2b0e26cf2cb38d12f"
+  },
+  {
+    "path": "Item/item.bmd",
+    "kind": "item-table",
+    "reason": null,
+    "sha256": "0dd6db63d9d2ed3ff2efa144e68c80c7dcb7d308308c90555d0875e4da76b2bb"
+  },
+  {
+    "path": "Item/wing01.SMD",
+    "kind": "companion",
+    "reason": null,
+    "sha256": "5ffd89003542958bdd7eddfdd8f5587df58183d5c1319f71bbc02295c0c35ce8"
+  },
+  {
+    "path": "Item/wing01_1.SMD",
+    "kind": "companion",
+    "reason": null,
+    "sha256": "3a3fbaca381a45ca6117920fb292c445537678938f634aa6c46620768bf4b2c0"
+  },
+  {
+    "path": "Monster/condra_7_cone_left.bmd",
+    "kind": "skeleton-only",
+    "reason": null,
+    "sha256": "a2b45b501f8e1eda20321e0418cef4dcbd98afba9f036a757c55f547ecbfa810"
+  },
+  {
+    "path": "Monster/nar_condra_7_shoulder_left.bmd",
+    "kind": "skeleton-only",
+    "reason": null,
+    "sha256": "058e78b91a1d0c6a7601e8cc0e54262b759432c5f3976d25b001479fd7c11063"
+  },
+  {
+    "path": "Monster/sulpega.bmd",
+    "kind": "skeleton-only",
+    "reason": null,
+    "sha256": "70793f66d3bc71be6eef705725d6c592c1b66c8a8ba868397efe48273eb36eba"
+  },
+  {
+    "path": "NPC/Female01.bmd",
+    "kind": "skeleton-only",
+    "reason": null,
+    "sha256": "ec6b5bb383fb34e8ea7c49d76bb64002edf1699614fe4c571f4943568f304e5d"
+  },
+  {
+    "path": "NPC/Girl01.bmd",
+    "kind": "skeleton-only",
+    "reason": null,
+    "sha256": "a4f96cb52b907f614e595c2510f507d5340f76f3c7fcabbb5d7d37e335c60315"
+  },
+  {
+    "path": "NPC/Man01.bmd",
+    "kind": "skeleton-only",
+    "reason": null,
+    "sha256": "df3a249cd3f59ae4c30ef980d39361d4d2b9595c0dab18b0fa2501d71d48a9dd"
+  },
+  {
+    "path": "NPC/songkoani.bmd",
+    "kind": "skeleton-only",
+    "reason": null,
+    "sha256": "3d4523c5880d0621eef2c6eb6cf38e043d5d9ed000df9450e19bdb4c3ca108ae"
+  },
+  {
+    "path": "NPC/songsomani.bmd",
+    "kind": "skeleton-only",
+    "reason": null,
+    "sha256": "82fd24c4f5b276976381c8976edc6ff4453f0d03943f113d24da9a82456d0b76"
+  },
+  {
+    "path": "Player/LuckyItem/63/Thumbs.db",
+    "kind": "companion",
+    "reason": null,
+    "sha256": "09d8845b0932eaa42a3b3e83cbb7bb56bbfa08ad1048fbdc20adc179c9423f34"
+  },
+  {
+    "path": "Player/LuckyItem/64/Thumbs.db",
+    "kind": "companion",
+    "reason": null,
+    "sha256": "00dea99122dd8046425f870d5eefb76650aa47a6e8ac7cf7e70c00f68d31d7f8"
+  },
+  {
+    "path": "Player/LuckyItem/65/Thumbs.db",
+    "kind": "companion",
+    "reason": null,
+    "sha256": "c135d1c96326199d625deb1d4cb9efc1d7c48b15fa5b08d32ec32d0b471bd851"
+  },
+  {
+    "path": "Player/LuckyItem/68/Thumbs.db",
+    "kind": "companion",
+    "reason": null,
+    "sha256": "3bfb2877d6c8d001e3634638aa3aadc507623e02a9a1c330437f81d5f14c9c0a"
+  },
+  {
+    "path": "Player/LuckyItem/69/Thumbs.db",
+    "kind": "companion",
+    "reason": null,
+    "sha256": "ba9140914709b69c8f11395ba099e492393337849d909c3e9c2d0835b3eddfd6"
+  },
+  {
+    "path": "Player/LuckyItem/71/Thumbs.db",
+    "kind": "companion",
+    "reason": null,
+    "sha256": "e7bc2c388462119a0d12653fe81b4ff9b281cded459bc2582dbbd86f2104f3a3"
+  },
+  {
+    "path": "Player/LuckyItem/72/Thumbs.db",
+    "kind": "companion",
+    "reason": null,
+    "sha256": "71bc8b7b03c9719d8a2480c901eb2fca1491cd55eef4e8599f03fd18055ac1d7"
+  },
+  {
+    "path": "Player/player.bmd",
+    "kind": "skeleton-only",
+    "reason": null,
+    "sha256": "2964e7c41dcf686b79e53a74261192ebfc6879d36bc030c2e503ef0b8cef38ef"
+  },
+  {
+    "path": "Player/playertest.bmd",
+    "kind": "skeleton-only",
+    "reason": null,
+    "sha256": "2c60aaa9b89025f7f45dd3890c506457df2f776f71f8b6755bb16772cc4859e5"
+  }
+]

@@ -32,6 +32,8 @@
 
 CUIMapName::CUIMapName()
 {
+    // A newly constructed banner must never draw an unloaded texture during a scene transition.
+    Init();
     InitImgPathMap();
 }
 

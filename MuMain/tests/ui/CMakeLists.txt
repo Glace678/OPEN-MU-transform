@@ -2,6 +2,7 @@ mu_add_test(
     NAME legacy_window_geometry_tests
     SOURCES
         LegacyWindowGeometryTests.cpp
+        WinSdkMacroHeaderContract.cpp
         ${CMAKE_SOURCE_DIR}/src/source/UI/Widgets/Win.cpp
         ${CMAKE_SOURCE_DIR}/src/source/Core/Utilities/PList.cpp
     LINK_LIBS SDL3::SDL3

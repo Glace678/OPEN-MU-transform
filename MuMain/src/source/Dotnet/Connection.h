@@ -166,12 +166,21 @@ private:
     std::atomic<int32_t> _handle{0};
     void (*_packetHandler)(int32_t, const BYTE*, int32_t) = nullptr;
 
+    int32_t _inboxHandle = 0; // immutable once the receive loop is published
     void OnDisconnected();
     void OnPacketReceived(const BYTE* data, const int32_t length);
 
 public:
-    Connection(const wchar_t* host, int32_t port, bool isEncrypted,
-               void (*packetHandler)(int32_t, const BYTE*, int32_t));
+    struct GameInbox {};
+    using PacketHandler = void (*)(int32_t, const BYTE*, int32_t);
+    Connection(const wchar_t* host, int32_t port, bool isEncrypted, PacketHandler packetHandler)
+        : Connection(host, port, isEncrypted, packetHandler, false) {}
+    Connection(const wchar_t* host, int32_t port, bool isEncrypted, GameInbox)
+        : Connection(host, port, isEncrypted, nullptr, true) {}
+private:
+    Connection(const wchar_t* host, int32_t port, bool isEncrypted, PacketHandler packetHandler, bool gameInbox);
+
+public:
     ~Connection();
 
     bool IsConnected();

@@ -7,6 +7,8 @@
 #include <array>
 #include <cstdint>
 
+#include "TerrainAnimation.h"
+
 class CSWaterTerrain
 {
 private:
@@ -23,9 +25,9 @@ private:
     int    m_iTriangleListNum;
 
     double m_lastAutoWaveTime;
+    Render::Terrain::RippleClock m_rippleClock;
 
     void calcBaseWave(void);
-    void calcWave(void);
 
     void CreateTerrain(int x, int y);
     void RenderWaterBitmapTile(float xf, float yf, float lodf, int lodi, vec3_t c[4], bool LightEnable, float Alpha,

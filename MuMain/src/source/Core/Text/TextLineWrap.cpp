@@ -1,4 +1,5 @@
 #include "TextLineWrap.h"
+#include "Core/Text/UnicodeScalar.h"
 
 #include <string>
 #include <string_view>
@@ -141,8 +142,11 @@ std::vector<std::wstring> WrapTextToWidth(const std::wstring& text, int maxWidth
     // has seen. npos while it has none.
     size_t breakAt = std::wstring::npos;
 
-    for (const wchar_t character : text)
+    for (std::size_t pos = 0; pos < text.size();)
     {
+        const auto start = pos;
+        pos = Core::Text::ClusterEnd(text, start);
+        const wchar_t character = text[start];
         if (character == L'\n')
         {
             TrimTrailingSpaces(line);
@@ -152,7 +156,8 @@ std::vector<std::wstring> WrapTextToWidth(const std::wstring& text, int maxWidth
             continue;
         }
 
-        line += character;
+        const auto clusterStart = line.size();
+        line.append(text, start, pos - start);
         if (character == L' ')
         {
             breakAt = line.size();
@@ -174,11 +179,11 @@ std::vector<std::wstring> WrapTextToWidth(const std::wstring& text, int maxWidth
                 lines.push_back(line);
             line = std::move(rest);
         }
-        else if (line.size() > 1)
+        else if (clusterStart > 0)
         {
             // A single word which is wider than a whole line. It has to be
             // broken somewhere, otherwise it would never fit.
-            size_t split = line.size() - 1;
+            size_t split = clusterStart;
             // Keep closing CJK punctuation with a preceding glyph. Likewise do
             // not leave an opening bracket at the end of an otherwise full row.
             constexpr std::wstring_view noStart = L"。，、；：？！）》】」』〉〕”’";
@@ -186,7 +191,13 @@ std::vector<std::wstring> WrapTextToWidth(const std::wstring& text, int maxWidth
             while (split > 1 &&
                    (noStart.find(line[split]) != noStart.npos || noEnd.find(line[split - 1]) != noEnd.npos) &&
                    measureWidth(line.data() + split - 1, line.size() - split + 1) <= maxWidth)
-                --split;
+            {
+                std::size_t previous = 0;
+                for (std::size_t i = 0; i < split; i = Core::Text::ClusterEnd(line, i)) previous = i;
+                if (previous == 0 || measureWidth(line.data() + previous, line.size() - previous) > maxWidth)
+                    break;
+                split = previous;
+            }
             lines.push_back(line.substr(0, split));
             line.erase(0, split);
         }
@@ -246,7 +257,21 @@ int WrapTextToBuffer(const wchar_t* text, wchar_t* output, int rows, int columns
         {
             if (written == rows)
                 return written;
-            const auto count = std::min(line.size() - offset, static_cast<std::size_t>(columns - 1));
+            const auto limit = std::min(line.size(), offset + static_cast<std::size_t>(columns - 1));
+            auto end = offset;
+            while (end < limit)
+            {
+                const auto next = Core::Text::ClusterEnd(line, end);
+                if (next > limit) break;
+                end = next;
+            }
+            if (end == offset && end < line.size())
+            {
+                output[static_cast<std::size_t>(written++) * columns] = L'\ufffd';
+                offset = Core::Text::ClusterEnd(line, offset);
+                continue;
+            }
+            const auto count = end - offset;
             std::copy_n(line.data() + offset, count, output + static_cast<std::size_t>(written++) * columns);
             offset += count;
         } while (offset < line.size());

@@ -33,19 +33,13 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
     public int InfoRange { get; }
 
     /// <inheritdoc/>
-    public IList<Bucket<ILocateable>> ObservingBuckets { get; } = new List<Bucket<ILocateable>>();
+    public IList<Bucket<ILocateable>> ObservingBuckets { get; } = new ObservedBucketList();
 
     /// <inheritdoc/>
     public async ValueTask LocateableAddedAsync(ILocateable item)
     {
         if (this.IsDisposed || this.IsDisposing)
         {
-            return;
-        }
-
-        if (item is IHasBucketInformation { OldBucket: { } oldBucket } && this.ObservingBuckets.Contains(oldBucket))
-        {
-            // we already observe the bucket where the object came from
             return;
         }
 
@@ -65,7 +59,11 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
 
             if (item is IObservable observable and not Player { IsInvisible: true })
             {
-                this._observingObjects.Add(observable);
+                if (!this._observingObjects.Add(observable))
+                {
+                    return;
+                }
+
                 observableToSubscribe = observable;
             }
 
@@ -75,6 +73,11 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
         if (!shouldObserve)
         {
             return;
+        }
+
+        if (observableToSubscribe is not null)
+        {
+            await this.SyncObserverAsync(observableToSubscribe).ConfigureAwait(false);
         }
 
         if (item is Player { IsInvisible: false } player)
@@ -98,10 +101,6 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
             // no action required.
         }
 
-        if (observableToSubscribe is not null)
-        {
-            await observableToSubscribe.AddObserverAsync(this._adaptee).ConfigureAwait(false);
-        }
     }
 
     /// <inheritdoc/>
@@ -115,13 +114,6 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
         if (Equals(item, this._adaptee))
         {
             return; // we are always observing ourselves
-        }
-
-        var hasBucketInfo = item as IHasBucketInformation;
-        if (hasBucketInfo?.NewBucket != null && this.ObservingBuckets.Contains(hasBucketInfo.NewBucket))
-        {
-            // CurrentBucket contains the new bucket if the object is moving. So in this case we still observe the new bucket and don't need to remove the object from observation.
-            return;
         }
 
         IObservable? observableToUnsubscribe = null;
@@ -140,7 +132,7 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
 
         if (observableToUnsubscribe is not null)
         {
-            await observableToUnsubscribe.RemoveObserverAsync(this._adaptee).ConfigureAwait(false);
+            await this.SyncObserverAsync(observableToUnsubscribe).ConfigureAwait(false);
         }
 
         if (item is DroppedItem || item is DroppedMoney)
@@ -169,7 +161,7 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
                 return;
             }
 
-            oldItems = oldObjects.Where(this.ObjectWillBeOutOfScope).ToList();
+            oldItems = oldObjects.Where(o => !ReferenceEquals(o, this._adaptee)).ToList();
             oldItems
                 .OfType<IObservable>()
                 .ForEach(item => this._observingObjects.Remove(item));
@@ -177,7 +169,7 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
 
         await oldItems
             .OfType<IObservable>()
-            .ForEachAsync(item => item.RemoveObserverAsync(this._adaptee))
+            .ForEachAsync(this.SyncObserverAsync)
             .ConfigureAwait(false);
 
         if (this._adaptee is IHasBucketInformation { NewBucket: null })
@@ -211,9 +203,12 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
         IEnumerable<IObservable> newItems;
         using (await this._observingLock.WriterLockAsync())
         {
-            newItems = newObjects.OfType<IObservable>().Where(item => !this._observingObjects.Contains(item)).ToList();
+            if (this.IsDisposed || this.IsDisposing) { return; }
+            newItems = newObjects.Where(item => item.IsActive() && item is not Player { IsInvisible: true }).OfType<IObservable>().Where(item => !this._observingObjects.Contains(item)).ToList();
             newItems.ForEach(item => this._observingObjects.Add(item));
         }
+
+        await newItems.ForEachAsync(this.SyncObserverAsync).ConfigureAwait(false);
 
         var players = newItems.OfType<Player>().WhereActive().WhereNotInvisible();
         if (players.Any())
@@ -240,7 +235,7 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
             await this._adaptee.InvokeViewPlugInAsync<IShowMoneyDropPlugIn>(p => p.ShowMoneyAsync(money.Id, false, money.Amount, money.Position)).ConfigureAwait(false);
         }
 
-        await newItems.ForEachAsync(item => item.AddObserverAsync(this._adaptee)).ConfigureAwait(false);
+
     }
 
     /// <summary>
@@ -266,7 +261,7 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
             {
                 try
                 {
-                    await observable.RemoveObserverAsync(this._adaptee).ConfigureAwait(false);
+                    await this.SyncObserverAsync(observable).ConfigureAwait(false);
                 }
                 catch (ObjectDisposedException)
                 {
@@ -284,43 +279,39 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
             this.ObservingBuckets.Clear();
         }
 
-        if (this._observingObjects.Count > 0)
-        {
-            await this.ClearObservingObjectsListAsync().ConfigureAwait(false);
-        }
+        await this.ClearObservingObjectsListAsync().ConfigureAwait(false);
 
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
 
-    private bool ObjectWillBeOutOfScope(ILocateable locateable)
+    // Never nest our observer lock with the target's lock. A clear/dispose outside the FIFO
+    // can interleave with an add: repair the reverse edge if its desired state changed.
+    private async ValueTask SyncObserverAsync(IObservable target)
     {
-        var myBucketInformations = this._adaptee as IHasBucketInformation;
-        if (myBucketInformations is null)
+        while (true)
         {
-            return true;
-        }
-
-        if (myBucketInformations.NewBucket is null)
-        {
-            // I'll leave, so will be out of scope
-            return true;
-        }
-
-        if (locateable is IHasBucketInformation locateableBucketInformations)
-        {
-            if (locateableBucketInformations.NewBucket is null)
+            bool desired;
+            using (await this._observingLock.ReaderLockAsync().ConfigureAwait(false))
             {
-                // It's leaving the map, so will be out of scope
-                return true;
+                desired = this._observingObjects.Contains(target);
             }
 
-            // If we observe the target bucket of the observable, it will be in our range
-            return !this.ObservingBuckets.Contains(locateableBucketInformations.NewBucket);
-        }
+            if (desired)
+            {
+                await target.AddObserverAsync(this._adaptee).ConfigureAwait(false);
+            }
+            else
+            {
+                await target.RemoveObserverAsync(this._adaptee).ConfigureAwait(false);
+            }
 
-        // We have to assume that this observable will be
-        // out of scope since it can't tell us where it goes.
-        // That's okay, because otherwise, we wouldn't get here.
-        return true;
+            using (await this._observingLock.ReaderLockAsync().ConfigureAwait(false))
+            {
+                if (desired == this._observingObjects.Contains(target))
+                {
+                    return;
+                }
+            }
+        }
     }
 }

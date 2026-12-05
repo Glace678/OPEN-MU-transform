@@ -94,10 +94,14 @@ void CLoginWin::Create()
     // The login background is fixed artwork and does not scale with the window
     // size, so keep the original height. The credential-consent controls fit on
     // the panel and the trust warning is drawn just below it (issue #462).
+    CWin::SetCenteredArt(true);
     CWin::Create(329, 245, BITMAP_LOG_IN + 7);
 
     m_asprInputBox[LIW_ACCOUNT].Create(156, 23, BITMAP_LOG_IN + 8);
+
+    m_asprInputBox[LIW_ACCOUNT].SetCenteredArt(true);
     m_asprInputBox[LIW_PASSWORD].Create(156, 23, BITMAP_LOG_IN + 8);
+    m_asprInputBox[LIW_PASSWORD].SetCenteredArt(true);
 
     for (int i = 0; i < 2; ++i)
     {
@@ -116,7 +120,7 @@ void CLoginWin::Create()
     SafeDelete(m_pUsernameInputBox);
 
     m_pUsernameInputBox = new CUITextInputBox;
-    m_pUsernameInputBox->Init(g_hWnd, 140, 14, MAX_USERNAME_SIZE);
+    m_pUsernameInputBox->Init(g_hWnd, GetPanelCanvas().TextWidth(140), 14, MAX_USERNAME_SIZE);
     m_pUsernameInputBox->SetBackColor(0, 0, 0, 25);
     m_pUsernameInputBox->SetTextColor(255, 255, 230, 210);
     m_pUsernameInputBox->SetFont(g_hFixFont);
@@ -130,7 +134,7 @@ void CLoginWin::Create()
     SafeDelete(m_pPasswordInputBox);
 
     m_pPasswordInputBox = new CUITextInputBox;
-    m_pPasswordInputBox->Init(g_hWnd, 140, 14, MAX_PASSWORD_SIZE, TRUE);
+    m_pPasswordInputBox->Init(g_hWnd, GetPanelCanvas().TextWidth(140), 14, MAX_PASSWORD_SIZE, TRUE);
     m_pPasswordInputBox->SetBackColor(0, 0, 0, 25);
     m_pPasswordInputBox->SetTextColor(255, 255, 230, 210);
     m_pPasswordInputBox->SetFont(g_hFixFont);
@@ -207,7 +211,8 @@ void CLoginWin::RestoreResizeState(const ResizeState& state)
 
 void CLoginWin::SetPosition(int x, int y)
 {
-    SetPositionArt((float)x / CSprite::ResolutionScaleX(), (float)y / CSprite::ResolutionScaleY());
+    SetPositionArt(GetPanelCanvas().InverseX((float)x / CSprite::ResolutionScaleX()),
+                   (float)y / CSprite::ResolutionScaleY());
 }
 
 void CLoginWin::SetPositionArt(float fArtX, float fArtY)
@@ -221,8 +226,8 @@ void CLoginWin::SetPositionArt(float fArtX, float fArtY)
 
     if (g_iChatInputType == 1)
     {
-        m_pUsernameInputBox->SetPosition(int(fArtX + 115), int(fArtY + 112));
-        m_pPasswordInputBox->SetPosition(int(fArtX + 115), int(fArtY + 137));
+        m_pUsernameInputBox->SetPosition(GetPanelCanvas().TextX(fArtX + 115), int(fArtY + 112));
+        m_pPasswordInputBox->SetPosition(GetPanelCanvas().TextX(fArtX + 115), int(fArtY + 137));
     }
 
     // "Remember Username" (row 1) and "Remember Password" (row 2) stack
@@ -476,28 +481,36 @@ void CLoginWin::RenderControls()
     g_pRenderText->SetBgColor(0);
     g_pRenderText->SetTextColor(CLRDW_WHITE);
 
-    const float rateX = CSprite::ResolutionScaleX();
     const float rateY = CSprite::ResolutionScaleY();
-    const int   baseX = int(GetXPos() / rateX);
+    const float baseX = GetArtXPos();
+    const auto canvas = GetPanelCanvas();
     const int   baseY = int(GetYPos() / rateY);
 
-    g_pRenderText->RenderText(baseX + 30, baseY + 113, I18N::Game::Account);
-    g_pRenderText->RenderText(baseX + 30, baseY + 139, I18N::Game::Password);
+    g_pRenderText->RenderText(canvas.TextX(baseX + 30), baseY + 110, I18N::Game::Account, canvas.TextWidth(70), 18,
+                              RT3_SORT_LEFT_FIT);
+    g_pRenderText->RenderText(canvas.TextX(baseX + 30), baseY + 135, I18N::Game::Password, canvas.TextWidth(70), 18,
+                              RT3_SORT_LEFT_FIT);
 
+    g_pRenderText->SetFont(g_hFontBold);
     wchar_t        szServerName[MAX_TEXT_LENGTH] = {};
     const wchar_t* pServerStatus =
         g_ServerListManager->GetNonPVPInfo() ? I18N::Game::SDServer : I18N::Game::SDNonPvPServer;
     mu_swprintf(szServerName, pServerStatus, g_ServerListManager->GetSelectServerName(),
                 g_ServerListManager->GetSelectServerIndex());
-    g_pRenderText->RenderText(baseX + 111, baseY + 80, szServerName);
+    g_pRenderText->RenderText(canvas.TextX(baseX + 111), baseY + 76, szServerName, canvas.TextWidth(189), 18,
+                              RT3_SORT_LEFT_FIT);
 
-    g_pRenderText->RenderText(baseX + 130, baseY + 159, I18N::Game::LoginRememberUsername);
-    g_pRenderText->RenderText(baseX + 130, baseY + 179, I18N::Game::LoginRememberPassword);
+    g_pRenderText->SetFont(g_hFixFont);
+    g_pRenderText->RenderText(canvas.TextX(baseX + 130), baseY + 155, I18N::Game::LoginRememberUsername, canvas.TextWidth(182), 18,
+                              RT3_SORT_LEFT_FIT);
+    g_pRenderText->RenderText(canvas.TextX(baseX + 130), baseY + 175, I18N::Game::LoginRememberPassword, canvas.TextWidth(182), 18,
+                              RT3_SORT_LEFT_FIT);
 
     // Trust warning rendered just below the login panel (the panel artwork is a
     // fixed size, so there is no room for this long line inside it).
     g_pRenderText->SetTextColor(255, 210, 60, 255);
-    g_pRenderText->RenderText(baseX + 30, baseY + 252, I18N::Game::LoginTrustWarning);
+    g_pRenderText->RenderText(canvas.TextX(baseX + 18), baseY + 246, I18N::Game::LoginTrustWarning, canvas.TextWidth(293), 18,
+                              RT3_SORT_LEFT_FIT);
     g_pRenderText->SetTextColor(CLRDW_WHITE);
 }
 

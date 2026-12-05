@@ -1,17 +1,32 @@
 include("${CMAKE_SOURCE_DIR}/cmake/GameFontPackage.cmake")
 mu_add_test(
     NAME core_ui_font_tests
-    SOURCES UIFontSelectionTests.cpp
+    SOURCES UIFontSelectionTests.cpp OutlineTextTests.cpp
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Text/TextLineWrap.cpp"
+            "${CMAKE_SOURCE_DIR}/src/source/UI/Items/TooltipRows.cpp"
             "${CMAKE_SOURCE_DIR}/src/source/Core/Text/GamePixelFont.cpp"
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Text/OutlineText.cpp"
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/OutlinePackage.cpp"
             "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/GameTextDC.cpp"
             "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/GdiText.cpp"
             "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/BundledFonts.cpp"
             ${MU_FONT_EMBED}
 )
-target_include_directories(core_ui_font_tests PRIVATE "${MU_FONT_GEN}")
+target_include_directories(core_ui_font_tests PRIVATE "${MU_FONT_GEN}" "${CMAKE_SOURCE_DIR}/src/ThirdParty/stb")
 if(WIN32)
+    # This isolated test includes windows.h without the main client precompiled header.
+    target_compile_definitions(core_ui_font_tests PRIVATE NOMINMAX)
     target_link_libraries(core_ui_font_tests PRIVATE gdi32)
 endif()
+mu_add_test(
+    NAME core_ui_outline_fallback_tests
+    SOURCES OutlineFallbackTests.cpp
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Text/GamePixelFont.cpp"
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Text/OutlineText.cpp"
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/BundledFonts.cpp"
+            ${MU_FONT_EMBED}
+)
+target_include_directories(core_ui_outline_fallback_tests PRIVATE "${MU_FONT_GEN}" "${CMAKE_SOURCE_DIR}/src/ThirdParty/stb")
 if(HOST_PYTHON_EXECUTABLE)
     add_test(NAME core_all_locales_pixel_font_coverage
              COMMAND "${HOST_PYTHON_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/fonts/check_coverage.py")

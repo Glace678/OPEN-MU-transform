@@ -108,7 +108,7 @@ private:
     std::vector<std::wstring>     m_rateText;
     std::vector<const wchar_t*>   m_rateLabels;
     std::array<const wchar_t*, 3> m_fontLabels{};
-    Rect                          at(Rect r) const { return r.offset(m_Pos.x, m_Pos.y); }
+    Rect                          at(Rect r) const;
     bool                          hit(Rect r) const;
     void                          RegisterNode(int id, Rect r);
     void                          RegisterFocusNodes();
@@ -123,6 +123,7 @@ private:
     void                          ChooseTab(Tab tab);
     void                          FinishEdit();
     void                          InitCombos();
+    void                          PlaceCombos();
     void                          RefreshRates(bool force = false);
     void                          ApplyChoice(Control id);
     CNewUIComboBox*               Combo(Control id);

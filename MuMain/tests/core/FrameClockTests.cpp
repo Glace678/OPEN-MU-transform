@@ -173,3 +173,20 @@ TEST_CASE("Frame policy preserves fractional refresh and only lets VSync cap at 
     CHECK_FALSE(HasUnevenVSyncCadence(aboveDisplay));
     CHECK(aboveDisplay.reason == FrameLimitReason::VerticalSync);
 }
+
+TEST_CASE("One missed deadline does not cause an immediate catch-up render")
+{
+    for (const double hz : {25.0, 120.0, 144.0, 240.0})
+    {
+        const auto dt = 1000.0 / hz;
+        FrameClock clock;
+        clock.SetTargetFps(hz);
+        clock.UpdateCurrentTime(10.0);
+        clock.MarkFrameRendered();
+        clock.UpdateCurrentTime(10.0 + 2.2 * dt);
+        REQUIRE(clock.ShouldRenderNextFrame());
+        clock.MarkFrameRendered();
+        CHECK_FALSE(clock.ShouldRenderNextFrame());
+        CHECK(clock.GetTimeUntilNextFrame() == doctest::Approx(dt));
+    }
+}

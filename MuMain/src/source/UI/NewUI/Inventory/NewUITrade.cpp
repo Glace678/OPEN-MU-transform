@@ -3,6 +3,7 @@
 //*****************************************************************************
 
 #include "stdafx.h"
+#include "UI/NewUI/SidePanel.h"
 #include "I18N/All.h"
 
 #include "UI/NewUI/Inventory/NewUITrade.h"
@@ -67,11 +68,9 @@ bool CNewUITrade::Create(CNewUIManager* pNewUIMng, int x, int y)
     LoadImages();
 
     m_abtn[BTN_CLOSE].ChangeButtonImgState(true, IMAGE_TRADE_BTN_CLOSE);
-    m_abtn[BTN_CLOSE].ChangeButtonInfo(x + 13, y + 390, 36, 29);
     m_abtn[BTN_CLOSE].ChangeToolTipText(&I18N::Game::Close388, true);
 
     m_abtn[BTN_ZEN_INPUT].ChangeButtonImgState(true, IMAGE_TRADE_BTN_ZEN_INPUT);
-    m_abtn[BTN_ZEN_INPUT].ChangeButtonInfo(x + 104, y + 390, 36, 29);
     m_abtn[BTN_ZEN_INPUT].ChangeToolTipText(&I18N::Game::ZenTrade, true);
 
     ::memset(m_szYourID, 0, sizeof(m_szYourID));
@@ -122,12 +121,35 @@ void CNewUITrade::SetPos(int x, int y)
     m_Pos.x = x;
     m_Pos.y = y;
 
+    if (m_pYourInvenCtrl)
+    {
+        m_pYourInvenCtrl->SetPanelRightEdge(x + TRADE_WIDTH);
+        m_pYourInvenCtrl->SetPos(x + 16, y + 68);
+    }
+    if (m_pMyInvenCtrl)
+    {
+        m_pMyInvenCtrl->SetPanelRightEdge(x + TRADE_WIDTH);
+        m_pMyInvenCtrl->SetPos(x + 16, y + 274);
+    }
     m_posMyConfirm.x = m_Pos.x + 144;
     m_posMyConfirm.y = m_Pos.y + 390;
 }
 
+UI::Layout::SidePanel CNewUITrade::Panel() const
+{
+    return UI::Layout::SidePanel(m_Pos.x + TRADE_WIDTH);
+}
+
+void CNewUITrade::PlacePanelButtons()
+{
+    const auto panel = Panel();
+    panel.Button(m_abtn[BTN_CLOSE], m_Pos.x + 13, m_Pos.y + 390, 36, 29);
+    panel.Button(m_abtn[BTN_ZEN_INPUT], m_Pos.x + 104, m_Pos.y + 390, 36, 29);
+}
+
 bool CNewUITrade::UpdateMouseEvent()
 {
+    PlacePanelButtons();
     if ((m_pYourInvenCtrl && false == m_pYourInvenCtrl->UpdateMouseEvent()) ||
         (m_pMyInvenCtrl && false == m_pMyInvenCtrl->UpdateMouseEvent()))
     {
@@ -147,7 +169,7 @@ bool CNewUITrade::UpdateMouseEvent()
     if (ProcessBtns())
         return false;
 
-    if (CheckMouseIn(m_Pos.x, m_Pos.y, TRADE_WIDTH, TRADE_HEIGHT))
+    if (Panel().Hit(m_Pos.x, m_Pos.y, TRADE_WIDTH, TRADE_HEIGHT))
     {
         if (SEASON3B::IsPress(VK_RBUTTON))
         {
@@ -193,6 +215,7 @@ bool CNewUITrade::Update()
 
 bool CNewUITrade::Render()
 {
+    PlacePanelButtons();
     ::EnableAlphaTest();
 
     ::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
@@ -227,24 +250,24 @@ void CNewUITrade::UI2DEffectCallback(LPVOID pClass, DWORD dwParamA, DWORD dwPara
 
 void CNewUITrade::RenderBackImage()
 {
-    RenderImage(IMAGE_TRADE_BACK, m_Pos.x, m_Pos.y, float(TRADE_WIDTH), float(TRADE_HEIGHT));
-    RenderImage(IMAGE_TRADE_TOP, m_Pos.x, m_Pos.y, float(TRADE_WIDTH), 64.f);
-    RenderImage(IMAGE_TRADE_LEFT, m_Pos.x, m_Pos.y + 64, 21.f, 320.f);
-    RenderImage(IMAGE_TRADE_RIGHT, m_Pos.x + TRADE_WIDTH - 21, m_Pos.y + 64, 21.f, 320.f);
-    RenderImage(IMAGE_TRADE_BOTTOM, m_Pos.x, m_Pos.y + TRADE_HEIGHT - 45, float(TRADE_WIDTH), 45.f);
+    Panel().Image(IMAGE_TRADE_BACK, m_Pos.x, m_Pos.y, float(TRADE_WIDTH), float(TRADE_HEIGHT));
+    Panel().Image(IMAGE_TRADE_TOP, m_Pos.x, m_Pos.y, float(TRADE_WIDTH), 64.f);
+    Panel().Image(IMAGE_TRADE_LEFT, m_Pos.x, m_Pos.y + 64, 21.f, 320.f);
+    Panel().Image(IMAGE_TRADE_RIGHT, m_Pos.x + TRADE_WIDTH - 21, m_Pos.y + 64, 21.f, 320.f);
+    Panel().Image(IMAGE_TRADE_BOTTOM, m_Pos.x, m_Pos.y + TRADE_HEIGHT - 45, float(TRADE_WIDTH), 45.f);
 
-    RenderImage(IMAGE_TRADE_LINE, m_Pos.x + 1, m_Pos.y + 220, 188.f, 21.f);
-    RenderImage(IMAGE_TRADE_NICK_BACK, m_Pos.x + 11, m_Pos.y + 37, 171.f, 26.f);
-    RenderImage(IMAGE_TRADE_MONEY, m_Pos.x + 11, m_Pos.y + 150, 170.f, 26.f);
-    RenderImage(IMAGE_TRADE_NICK_BACK, m_Pos.x + 11, m_Pos.y + 243, 171.f, 26.f);
-    RenderImage(IMAGE_TRADE_MONEY, m_Pos.x + 11, m_Pos.y + 356, 170.f, 26.f);
+    Panel().Image(IMAGE_TRADE_LINE, m_Pos.x + 1, m_Pos.y + 220, 188.f, 21.f);
+    Panel().Image(IMAGE_TRADE_NICK_BACK, m_Pos.x + 11, m_Pos.y + 37, 171.f, 26.f);
+    Panel().Image(IMAGE_TRADE_MONEY, m_Pos.x + 11, m_Pos.y + 150, 170.f, 26.f);
+    Panel().Image(IMAGE_TRADE_NICK_BACK, m_Pos.x + 11, m_Pos.y + 243, 171.f, 26.f);
+    Panel().Image(IMAGE_TRADE_MONEY, m_Pos.x + 11, m_Pos.y + 356, 170.f, 26.f);
 
     float fSrcY = m_bYourConfirm ? 29.f : 0.f;
-    RenderImage(IMAGE_TRADE_CONFIRM, m_Pos.x + 146, m_Pos.y + 186, CONFIRM_WIDTH, CONFIRM_HEIGHT, 0.f, fSrcY);
+    Panel().Image(IMAGE_TRADE_CONFIRM, m_Pos.x + 146, m_Pos.y + 186, CONFIRM_WIDTH, CONFIRM_HEIGHT, 0.f, fSrcY);
 
     DWORD dwColor = m_nMyTradeWait > 0 ? RGBA(255, 0, 0, 255) : RGBA(255, 255, 255, 255);
     fSrcY         = m_bMyConfirm ? 29.f : 0.f;
-    RenderImage(IMAGE_TRADE_CONFIRM, m_Pos.x + 144, m_Pos.y + 390, CONFIRM_WIDTH, CONFIRM_HEIGHT, 0.f, fSrcY, dwColor);
+    Panel().Image(IMAGE_TRADE_CONFIRM, m_Pos.x + 144, m_Pos.y + 390, CONFIRM_WIDTH, CONFIRM_HEIGHT, 0.f, fSrcY, dwColor);
 }
 
 void CNewUITrade::RenderText()
@@ -255,15 +278,18 @@ void CNewUITrade::RenderText()
     g_pRenderText->SetBgColor(0);
 
     g_pRenderText->SetTextColor(216, 216, 216, 255);
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 11, I18N::Game::Trade, TRADE_WIDTH, 0, RT3_SORT_CENTER);
+    constexpr int kTextInset = 12;
+    constexpr int kInnerWidth = TRADE_WIDTH - 2 * kTextInset;
+    Panel().Text(m_Pos.x + kTextInset, m_Pos.y + 10, I18N::Game::Trade, kInnerWidth, 14,
+                              RT3_SORT_CENTER_FIT);
 
     for (int i = 0; i < MAX_MARKS; ++i)
     {
         if (GuildMark[i].Key != -1 && GuildMark[i].Key == m_nYourGuildType)
         {
             ::CreateGuildMark(i, false);
-            ::RenderBitmap(BITMAP_GUILD, (float)m_Pos.x + 15, (float)m_Pos.y + 42, 16, 16);
-            g_pRenderText->RenderText(m_Pos.x + 16, m_Pos.y + 30, GuildMark[i].GuildName);
+            Panel().Bitmap(BITMAP_GUILD, (float)m_Pos.x + 15, (float)m_Pos.y + 42, 16, 16);
+            Panel().Text(m_Pos.x + 16, m_Pos.y + 29, GuildMark[i].GuildName, kInnerWidth - 4, 14, RT3_SORT_LEFT_FIT);
             break;
         }
     }
@@ -271,7 +297,7 @@ void CNewUITrade::RenderText()
     g_pRenderText->SetFont(g_hFontBig);
 
     g_pRenderText->SetTextColor(210, 230, 255, 255);
-    g_pRenderText->RenderText(m_Pos.x + 32, m_Pos.y + 43, m_szYourID);
+    Panel().Text(m_Pos.x + 32, m_Pos.y + 42, m_szYourID, 96, 14, RT3_SORT_LEFT_FIT);
 
     g_pRenderText->SetFont(g_hFontBold);
 
@@ -287,27 +313,29 @@ void CNewUITrade::RenderText()
         mu_swprintf(szTemp, I18N::Game::AboutD, nLevel);
     }
     g_pRenderText->SetTextColor(dwColor);
-    g_pRenderText->RenderText(m_Pos.x + 134, m_Pos.y + 48, I18N::Game::Level);
-    g_pRenderText->RenderText(m_Pos.x + 148, m_Pos.y + 48, szTemp);
+    Panel().Text(m_Pos.x + 120, m_Pos.y + 46, I18N::Game::Level, 31, 13, RT3_SORT_LEFT_FIT);
+    Panel().Text(m_Pos.x + 153, m_Pos.y + 46, szTemp, 22, 13, RT3_SORT_LEFT_FIT);
 
     ::ConvertGold(m_nYourTradeGold, szTemp);
     g_pRenderText->SetTextColor(::getGoldColor(m_nYourTradeGold));
-    g_pRenderText->RenderText(m_Pos.x + 170, m_Pos.y + 150 + 8, szTemp, 0, 0, RT3_WRITE_RIGHT_TO_LEFT);
+    Panel().Text(m_Pos.x + 76, m_Pos.y + 150 + 7, szTemp, 94, 15, RT3_SORT_RIGHT);
 
     ::ConvertGold(m_nMyTradeGold, szTemp);
     g_pRenderText->SetTextColor(::getGoldColor(m_nMyTradeGold));
-    g_pRenderText->RenderText(m_Pos.x + 170, m_Pos.y + 356 + 8, szTemp, 0, 0, RT3_WRITE_RIGHT_TO_LEFT);
+    Panel().Text(m_Pos.x + 76, m_Pos.y + 356 + 7, szTemp, 94, 15, RT3_SORT_RIGHT);
 
     g_pRenderText->SetTextColor(210, 230, 255, 255);
-    g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + 253, Hero->ID);
+    Panel().Text(m_Pos.x + 20, m_Pos.y + 252, Hero->ID, kInnerWidth - 8, 14, RT3_SORT_LEFT_FIT);
 
     int nAlpha = int(std::min<int>(255, sin(WorldTime / 200) * 200 + 275));
     g_pRenderText->SetTextColor(210, 0, 0, nAlpha);
-    g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + 185, I18N::Game::Warning);
+    Panel().Text(m_Pos.x + 17, m_Pos.y + 184, I18N::Game::Warning, 48, 14, RT3_SORT_LEFT_FIT);
     g_pRenderText->SetTextColor(255, 220, 150, 255);
-    g_pRenderText->RenderText(m_Pos.x + 45, m_Pos.y + 185, I18N::Game::NoticePleaseCheckOut);
-    g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + 200, I18N::Game::TheLevelOfThePlayer);
-    g_pRenderText->RenderText(m_Pos.x + 20, m_Pos.y + 215, I18N::Game::AndTheItemsBeforeTrading);
+    Panel().Text(m_Pos.x + 68, m_Pos.y + 184, I18N::Game::NoticePleaseCheckOut, 105, 14, RT3_SORT_LEFT_FIT);
+    Panel().Text(m_Pos.x + 20, m_Pos.y + 199, I18N::Game::TheLevelOfThePlayer, kInnerWidth - 8, 14,
+                              RT3_SORT_LEFT_FIT);
+    Panel().Text(m_Pos.x + 20, m_Pos.y + 214, I18N::Game::AndTheItemsBeforeTrading, kInnerWidth - 8, 14,
+                              RT3_SORT_LEFT_FIT);
 }
 
 void CNewUITrade::RenderWarningArrow()
@@ -329,14 +357,14 @@ void CNewUITrade::RenderWarningArrow()
             fY = (float)ptYourInvenCtrl.y + (pYourItemObj->y * INVENTORY_SQUARE_WIDTH) + sinf(WorldTime * 0.015f);
 
             ::glColor3f(0.f, 1.f, 1.f);
-            ::RenderBitmap(IMAGE_TRADE_WARNING_ARROW, fX, fY + 5, 24.f, 24.f, 0.f, 0.4f);
+            Panel().Bitmap(IMAGE_TRADE_WARNING_ARROW, fX, fY + 5, 24.f, 24.f, 0.f, 0.4f);
             ::glColor3f(1.f, 1.f, 1.f);
 
             g_pRenderText->SetFont(g_hFontBold);
             g_pRenderText->SetTextColor(255, 255, 255, 255);
             g_pRenderText->SetBgColor(210, 0, 0, 255);
             nWidth = (int)ItemAttribute[pYourItemObj->Type].Width * INVENTORY_SQUARE_WIDTH;
-            g_pRenderText->RenderText((int)fX, (int)fY, I18N::Game::Warning, nWidth, 0, RT3_SORT_CENTER);
+            Panel().Text((int)fX, (int)fY, I18N::Game::Warning, nWidth, 0, RT3_SORT_CENTER);
         }
     }
 
@@ -529,7 +557,7 @@ bool CNewUITrade::ProcessBtns()
         ProcessCloseBtn();
         return true;
     }
-    else if (SEASON3B::IsPress(VK_LBUTTON) && CheckMouseIn(m_Pos.x + 169, m_Pos.y + 7, 13, 12))
+    else if (SEASON3B::IsPress(VK_LBUTTON) && Panel().Hit(m_Pos.x + 169, m_Pos.y + 7, 13, 12))
     {
         ::PlayBuffer(SOUND_CLICK01);
         ProcessCloseBtn();
@@ -542,7 +570,7 @@ bool CNewUITrade::ProcessBtns()
         return true;
     }
     else if (SEASON3B::IsRelease(VK_LBUTTON) &&
-             CheckMouseIn(m_posMyConfirm.x, m_posMyConfirm.y, CONFIRM_WIDTH, CONFIRM_HEIGHT))
+             Panel().Hit(m_posMyConfirm.x, m_posMyConfirm.y, CONFIRM_WIDTH, CONFIRM_HEIGHT))
     {
         if (0 == m_nMyTradeWait && CNewUIInventoryCtrl::GetPickedItem() == NULL)
         {

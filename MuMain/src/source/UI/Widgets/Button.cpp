@@ -214,15 +214,19 @@ void CButton::RenderLabel()
     g_pRenderText->SetBgColor(0);
     g_pRenderText->SetFont(g_hFixFont);
 
-    constexpr int padding       = 2;
-    const int     verticalInset = padding + static_cast<int>(std::ceil(std::abs(m_fTextAddYPos)));
-    const int     width         = static_cast<int>(CSprite::GetWidth() / g_fScreenRate_x) - padding * 2;
-    const int     height        = static_cast<int>(CSprite::GetHeight() / g_fScreenRate_y) - verticalInset * 2;
-    if (width <= 0 || height <= 0)
+    constexpr int padding = 2;
+    const auto canvas = GetPanelCanvas();
+    const int horizontalInset = std::max(1, static_cast<int>(std::ceil(canvas.W(padding))));
+    const int verticalInset = padding + static_cast<int>(std::ceil(std::abs(m_fTextAddYPos)));
+    const int left = static_cast<int>(std::ceil(CSprite::GetXPos() / g_fScreenRate_x)) + horizontalInset;
+    const int top = static_cast<int>(std::ceil(CSprite::GetYPos() / g_fScreenRate_y + m_fTextAddYPos)) + verticalInset;
+    const int right = static_cast<int>(std::floor((CSprite::GetXPos() + CSprite::GetWidth()) / g_fScreenRate_x)) -
+                      horizontalInset;
+    const int bottom = static_cast<int>(std::floor((CSprite::GetYPos() + CSprite::GetHeight()) / g_fScreenRate_y)) -
+                       verticalInset;
+    if (left >= right || top >= bottom)
         return;
-    g_pRenderText->RenderText(static_cast<int>(CSprite::GetXPos() / g_fScreenRate_x) + padding,
-                              static_cast<int>(CSprite::GetYPos() / g_fScreenRate_y + m_fTextAddYPos) + verticalInset,
-                              m_text.c_str(), width, height, RT3_SORT_CENTER_FIT);
+    g_pRenderText->RenderText(left, top, m_text.c_str(), right - left, bottom - top, RT3_SORT_CENTER_FIT);
 }
 
 void CButton::ReleaseText()

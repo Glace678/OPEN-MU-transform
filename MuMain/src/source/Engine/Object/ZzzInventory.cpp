@@ -6,6 +6,7 @@
 #include "stdafx.h"
 #include "Core/Platform/GameTextDC.h"
 #include "Core/Platform/BundledFonts.h"
+#include "UI/Items/TooltipRows.h"
 #include "Data/GameConfig/GameConfig.h"
 #include "UI/Legacy/UIManager.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
@@ -343,17 +344,35 @@ int RenderTextList(int sx, int sy, int TextNum, int Tab, int iSort = RT3_SORT_CE
 
 namespace
 {
-void SelectTooltipLineFont(int line)
+const auto& TooltipRows(int count, int width)
 {
-    g_pRenderText->SetFont(TextBold[line] ? g_hFontBold : g_hFont);
+    using namespace UI::Items::Tooltip;
+    static thread_local WrappedRows wrapped;
+    std::array<SourceRow, std::size(TextList)> source{};
+    int n = 0;
+    for (; n < count && TextList[n][0] != L'\0'; ++n)
+        source[n] = {TextList[n], TextListColor[n], TextBold[n] != 0};
+    g_pRenderText->SetFont(g_hFont);
+    const int body = MuSelectedLabelFont(g_pRenderText->GetFontDC()).height;
+    g_pRenderText->SetFont(g_hFontBold);
+    const int heading = MuSelectedLabelFont(g_pRenderText->GetFontDC()).height;
+    return wrapped.Get({source.data(), static_cast<std::size_t>(n)}, width, body, heading, mu::pixel::Revision());
+
 }
 }
 
 void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSort, int iRenderPoint, BOOL bUseBG)
 {
     TextNum                                         = std::clamp(TextNum, 0, static_cast<int>(std::size(TextList)));
+    constexpr float readableWidth = 280.f; // authored units, not stretched wide-screen units
+    const float uniform = std::min(g_fScreenRate_x, g_fScreenRate_y);
+    const int budget = std::max(1, int(std::min((REFERENCE_WIDTH - 16.f) * g_fScreenRate_x,
+                                    Tab > 0 ? Tab * 2.f : readableWidth * uniform)));
+    const auto& rows = TooltipRows(TextNum, budget);
+    TextNum = static_cast<int>(rows.size());
     SIZE                                   TextSize = {0, 0};
-    std::array<float, std::size(TextList)> lineHeights{};
+    static thread_local std::vector<float> lineHeights;
+    lineHeights.resize(rows.size());
     float                                  fWidth       = 0;
     float                                  fHeight      = 0;
     constexpr int                          kMaxCols     = 4;
@@ -362,17 +381,17 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
 
     for (int i = 0; i < TextNum; ++i)
     {
-        if (TextList[i][0] == '\0')
+        if (rows[i].text.c_str()[0] == '\0')
         {
             TextNum = i;
             break;
         }
 
-        SelectTooltipLineFont(i);
-        if (wcschr(TextList[i], L'\t') != nullptr)
+        g_pRenderText->SetFont(rows[i].bold ? g_hFontBold : g_hFont);
+        if (wcschr(rows[i].text.c_str(), L'\t') != nullptr)
         {
             TextSize = {0, 0};
-            const wchar_t* start  = TextList[i];
+            const wchar_t* start  = rows[i].text.c_str();
             int            colIdx = 0;
             while (*start != L'\0' && colIdx < kMaxCols)
             {
@@ -402,13 +421,13 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
         }
         else
         {
-            MuGameTextExtent(g_pRenderText->GetFontDC(), TextList[i], lstrlen(TextList[i]), &TextSize);
+            MuGameTextExtent(g_pRenderText->GetFontDC(), rows[i].text.c_str(), lstrlen(rows[i].text.c_str()), &TextSize);
             if (fWidth < TextSize.cx)
                 fWidth = TextSize.cx;
         }
 
         constexpr float lineSpacing    = 1.1f;
-        const float     heightFraction = TextList[i][0] == L'\n' ? 0.5f : 1.f;
+        const float     heightFraction = rows[i].text.c_str()[0] == L'\n' ? 0.5f : 1.f;
         lineHeights[i]                 = TextSize.cy / g_fScreenRate_y * heightFraction * lineSpacing;
         fHeight += lineHeights[i];
     }
@@ -427,7 +446,15 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
     fWidth /= g_fScreenRate_x;
     if (Tab > 0)
         fWidth = Tab / g_fScreenRate_x * 2;
-    fWidth += 10;
+    fWidth = std::clamp(fWidth + 10.f, 10.f, float(REFERENCE_WIDTH - 6));
+    // Extremely long lists use each line's native fit role; the panel itself never
+    // leaves the drawable area, even when anchored against the bottom/right edge.
+    const float verticalFit = std::min(1.f, float(REFERENCE_HEIGHT - 6) / std::max(1.f, fHeight));
+    if (verticalFit < 1.f)
+    {
+        fHeight *= verticalFit;
+        for (auto& height : lineHeights) height *= verticalFit;
+    }
     int iPos_x = sx - fWidth / 2;
     if (iPos_x < 2)
         iPos_x = 2;
@@ -451,6 +478,7 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
         break;
     }
 
+    fsy = std::clamp(fsy, 2.f, std::max(2.f, REFERENCE_HEIGHT - fHeight - 3.f));
     if (bUseBG == TRUE && TextNum > 0)
     {
         glColor4f(0.0f, 0.0f, 0.0f, 1.0f);
@@ -466,7 +494,7 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
 
     for (int i = 0; i < TextNum; i++)
     {
-        if (TextBold[i])
+        if (rows[i].bold)
         {
             g_pRenderText->SetFont(g_hFontBold);
         }
@@ -475,7 +503,7 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
             g_pRenderText->SetFont(g_hFont);
         }
 
-        if (TextList[i][0] == 0x0a || (TextList[i][0] == ' ' && TextList[i][1] == 0x00))
+        if (rows[i].text.c_str()[0] == 0x0a || (rows[i].text.c_str()[0] == ' ' && rows[i].text.c_str()[1] == 0x00))
         {
             fsy += lineHeights[i];
             continue;
@@ -483,7 +511,7 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
         else
         {
             g_pRenderText->SetTextColor(0xffffffff);
-            switch (TextListColor[i])
+            switch (rows[i].color)
             {
                 case TEXT_COLOR_WHITE:
                 case TEXT_COLOR_DARKRED:
@@ -523,22 +551,22 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
                     break;
             }
             bool hasRowBg = false;
-            if (TEXT_COLOR_DARKRED == TextListColor[i])
+            if (TEXT_COLOR_DARKRED == rows[i].color)
             {
                 g_pRenderText->SetBgColor(160, 0, 0, 255);
                 hasRowBg = true;
             }
-            else if (TEXT_COLOR_DARKBLUE == TextListColor[i])
+            else if (TEXT_COLOR_DARKBLUE == rows[i].color)
             {
                 g_pRenderText->SetBgColor(0, 0, 160, 255);
                 hasRowBg = true;
             }
-            else if (TEXT_COLOR_DARKYELLOW == TextListColor[i])
+            else if (TEXT_COLOR_DARKYELLOW == rows[i].color)
             {
                 g_pRenderText->SetBgColor(160, 102, 0, 255);
                 hasRowBg = true;
             }
-            else if (TEXT_COLOR_GREEN_BLUE == TextListColor[i])
+            else if (TEXT_COLOR_GREEN_BLUE == rows[i].color)
             {
                 g_pRenderText->SetBgColor(60, 60, 200, 255);
                 g_pRenderText->SetTextColor(0, 255, 0, 255);
@@ -549,7 +577,7 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
                 g_pRenderText->SetBgColor(0);
             }
             SIZE TextSize;
-            if (wcschr(TextList[i], L'\t') != nullptr && numTableCols > 1)
+            if (wcschr(rows[i].text.c_str(), L'\t') != nullptr && numTableCols > 1)
             {
                 if (hasRowBg)
                 {
@@ -564,8 +592,13 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
                     colWidthVirt[c] = maxColWidthPx[c] / g_fScreenRate_x;
                     totalTableVirt += colWidthVirt[c];
                 }
-                float          colX   = fsx + ((fWidth - 2.0f) - totalTableVirt) * 0.5f;
-                const wchar_t* start  = TextList[i];
+                const float available = fWidth - 2.f;
+                const float gaps = (numTableCols - 1) * colGapVirt;
+                const float ratio = std::min(1.f, std::max(1.f, available - gaps) / std::max(1.f, totalTableVirt - gaps));
+                for (int c = 0; c < numTableCols; ++c) colWidthVirt[c] *= ratio;
+                totalTableVirt = gaps + (totalTableVirt - gaps) * ratio;
+                float colX = fsx + (available - totalTableVirt) * .5f;
+                const wchar_t* start  = rows[i].text.c_str();
                 int            colIdx = 0;
                 while (*start != L'\0' && colIdx < numTableCols)
                 {
@@ -575,7 +608,7 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
                     if (len > 0)
                     {
                         wcsncpy_s(cellBuf, start, std::min<size_t>(len, std::size(cellBuf) - 1));
-                        g_pRenderText->RenderText(colX, fsy, cellBuf, colWidthVirt[colIdx], 0, RT3_SORT_CENTER, &TextSize);
+                        g_pRenderText->RenderText(colX, fsy, cellBuf, colWidthVirt[colIdx], std::max(1.f, lineHeights[i]), RT3_SORT_CENTER_FIT, &TextSize);
                     }
                     colX += colWidthVirt[colIdx] + colGapVirt;
                     ++colIdx;
@@ -586,7 +619,10 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
             }
             else
             {
-                g_pRenderText->RenderText(fsx, fsy, TextList[i], (fWidth - 2), 0, iSort, &TextSize);
+                const int align = verticalFit >= 1.f ? iSort :
+                    (iSort == RT3_SORT_LEFT ? RT3_SORT_LEFT_FIT : RT3_SORT_CENTER_FIT);
+                g_pRenderText->RenderText(fsx, fsy, rows[i].text.c_str(), fWidth - 2,
+                                          std::max(1.f, lineHeights[i]), align, &TextSize);
             }
         }
         fsy += lineHeights[i];

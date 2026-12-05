@@ -30,8 +30,10 @@ void CWinEx::Create(SImgInfo* aImgInfo, int nBgSideMin, int nBgSideMax)
     CWin::m_psprBg[WE_BG_LEFT].Create(aImgInfo + 3, 0, 0, true);
     CWin::m_psprBg[WE_BG_RIGHT].Create(aImgInfo + 4, 0, 0, true);
 
-    CWin::m_psprBg[WE_BG_CENTER].SetSizeArt(
-        CWin::m_psprBg[WE_BG_TOP].GetWidth() / CSprite::ResolutionScaleX() - WE_CENTER_SPR_POS * 2, 0, X);
+    for (int i = 0; i < WE_BG_MAX; ++i)
+        m_psprBg[i].SetCenteredArt(m_centeredArt);
+    m_artWidth = m_psprBg[WE_BG_TOP].GetArtWidth();
+    m_psprBg[WE_BG_CENTER].SetSizeArt(m_artWidth - WE_CENTER_SPR_POS * 2, 0, X);
 
     CWin::m_ptPos.x = CWin::m_ptPos.y = 0;
     CWin::m_ptHeld = CWin::m_ptTemp = CWin::m_ptPos;
@@ -60,7 +62,8 @@ void CWinEx::Release()
 
 void CWinEx::SetPosition(int nXCoord, int nYCoord)
 {
-    SetPositionArt((float)nXCoord / CSprite::ResolutionScaleX(), (float)nYCoord / CSprite::ResolutionScaleY());
+    SetPositionArt(GetPanelCanvas().InverseX((float)nXCoord / CSprite::ResolutionScaleX()),
+                   (float)nYCoord / CSprite::ResolutionScaleY());
 }
 
 void CWinEx::SetPositionArt(float fXCoord, float fYCoord)
@@ -74,8 +77,8 @@ void CWinEx::SetPositionArt(float fXCoord, float fYCoord)
     const float topArtH = psprBg[WE_BG_TOP].GetHeight() / CSprite::ResolutionScaleY();
     psprBg[WE_BG_LEFT].SetPositionArt(fXCoord, fYCoord + topArtH);
 
-    const float topArtW   = psprBg[WE_BG_TOP].GetWidth() / CSprite::ResolutionScaleX();
-    const float rightArtW = psprBg[WE_BG_RIGHT].GetWidth() / CSprite::ResolutionScaleX();
+    const float topArtW   = psprBg[WE_BG_TOP].GetArtWidth();
+    const float rightArtW = psprBg[WE_BG_RIGHT].GetArtWidth();
     const float leftArtY  = psprBg[WE_BG_LEFT].GetYPos() / CSprite::ResolutionScaleY();
     psprBg[WE_BG_RIGHT].SetPositionArt(fXCoord + topArtW - rightArtW, leftArtY);
 
@@ -83,7 +86,9 @@ void CWinEx::SetPositionArt(float fXCoord, float fYCoord)
     psprBg[WE_BG_BOTTOM].SetPositionArt(fXCoord, leftArtY + leftArtH);
 
     // m_ptPos stays in device space for win hit testing / drag math.
-    m_ptPos.x = int(fXCoord * CSprite::ResolutionScaleX());
+    m_artX = fXCoord;
+    m_ptPos.x = psprBg[WE_BG_TOP].GetXPos();
+    m_Size.cx = psprBg[WE_BG_TOP].GetWidth();
     m_ptPos.y = int(fYCoord * CSprite::ResolutionScaleY());
 }
 

@@ -30,7 +30,16 @@ if(TARGET MuHDRemaster AND NOT CMAKE_CROSSCOMPILING)
 endif()
 
 if(TARGET mu_hd_asset_probe)
+    add_executable(mu_rebuilt_native_frame RebuiltNativeFrame.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(mu_rebuilt_native_frame PRIVATE MuClient::MuClient)
+    set_target_properties(mu_rebuilt_native_frame PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME hd_true_remodel_overlay
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/../tools/hd-remaster/tests/rebuilt_native_contract.py"
+                "$<TARGET_FILE:mu_hd_asset_probe>")
+    set_tests_properties(hd_true_remodel_overlay PROPERTIES TIMEOUT 90
+        ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1;PYTHONDONTWRITEBYTECODE=1")
     add_test(NAME hd_remaster_native_runtime
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/HdAssetProbe/contract_test.py"
                 "$<TARGET_FILE:mu_hd_asset_probe>")
@@ -48,6 +57,10 @@ if(MU_HD_VERIFY_AB)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(MU_HD_VERIFY_PYTHON "${Python3_EXECUTABLE}" CACHE FILEPATH "Python with NumPy/Pillow")
     find_program(MU_HD_VERIFY_BLENDER NAMES blender REQUIRED)
+    add_test(NAME hd_true_remodel_blender_geometry
+        COMMAND "${MU_HD_VERIFY_BLENDER}" --background --factory-startup --threads 1 --python-exit-code 1
+                --python "${CMAKE_SOURCE_DIR}/../tools/hd-remaster/tests/rebuilt_sculpt_blender.py")
+    set_tests_properties(hd_true_remodel_blender_geometry PROPERTIES TIMEOUT 90 ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
     option(MU_HD_VERIFY_FULL_HD "Render 1920x1080 A/B measurement pairs (default quick check is 960x540)" OFF)
     set(MU_HD_VERIFY_EVIDENCE_DIR "" CACHE PATH "Save A/B evidence to this new directory instead of a disposable directory")
     set(_ab_capture_args "")
@@ -64,6 +77,36 @@ if(MU_HD_VERIFY_AB)
     set_tests_properties(hd_native_ab_articulated_visual_contract PROPERTIES
         TIMEOUT 900 ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1;PYTHONDONTWRITEBYTECODE=1")
 endif()
+
+find_package(Threads REQUIRED)
+add_executable(bmd_pose_contract BMDPoseContract.cpp)
+target_include_directories(bmd_pose_contract PRIVATE "${CMAKE_SOURCE_DIR}/src/source")
+target_link_libraries(bmd_pose_contract PRIVATE Threads::Threads)
+if(MINGW)
+    target_link_options(bmd_pose_contract PRIVATE -static)
+endif()
+add_test(NAME bmd_pose_contract COMMAND bmd_pose_contract)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+    # Winmain.cpp owns game globals; it defines WinMain, not the Linux process entry point.
+    foreach(probe IN ITEMS BMDInstanceContract BMDFrameProbe)
+        add_executable(${probe} ${probe}.cpp "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+        target_link_libraries(${probe} PRIVATE MuClient::MuClient)
+    endforeach()
+    add_test(NAME bmd_instance_readback COMMAND BMDInstanceContract)
+    set_tests_properties(bmd_instance_readback PROPERTIES WORKING_DIRECTORY "$<TARGET_FILE_DIR:Main>")
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME bmd_shader_transform_feedback COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/bmd_shader_transform_feedback.py")
+    set_tests_properties(bmd_shader_transform_feedback PROPERTIES SKIP_RETURN_CODE 77)
+    add_test(NAME bmd_native_framebuffer_contract COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/bmd_frame_contract.py" "$<TARGET_FILE:BMDFrameProbe>")
+    set_tests_properties(bmd_native_framebuffer_contract PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1" TIMEOUT 90)
+endif()
+add_executable(bmd_indexed_geometry_contract BMDIndexedGeometryContract.cpp)
+target_include_directories(bmd_indexed_geometry_contract PRIVATE "${CMAKE_SOURCE_DIR}/src/source")
+if(MINGW)
+    target_link_options(bmd_indexed_geometry_contract PRIVATE -static)
+endif()
+add_test(NAME bmd_indexed_geometry_contract COMMAND bmd_indexed_geometry_contract)
 
 # Manual artist acceptance: no external game Data is needed to build it.
 option(MU_BUILD_HD_OVERHAUL_FRAME "Build the Linux MuMain HD art framebuffer capture tool" ${MU_HD_VERIFY_AB})

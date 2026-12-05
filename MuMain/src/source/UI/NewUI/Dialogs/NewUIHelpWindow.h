@@ -6,6 +6,7 @@
 #define AFX_NEWUIHELPWINDOW_H__9A918DE0_7707_456C_9E5B_89503F1936D1__INCLUDED_
 
 #pragma once
+#include <cstdint>
 
 #include "UI/NewUI/NewUIManager.h"
 #include <string>
@@ -48,7 +49,7 @@ private:
     void                      RenderTutorialPage();
     void                      RenderReferencePage();
     const wchar_t*            m_cachedBody  = nullptr;
-    HFONT                     m_cachedFont  = nullptr;
+    std::uint32_t m_fontRevision{};
     int                       m_cachedWidth = 0;
     std::vector<std::wstring> m_tutorialLines;
 

@@ -73,14 +73,26 @@ public static class ConnectionExtensions
     </xsl:apply-templates>
     <xsl:text>)</xsl:text>
     <xsl:value-of select="$newline"/>
+    <!-- High-frequency fixed combat notifications write directly under the output
+         lock. No params array, delegate or closure per observer. -->
+    <xsl:variable name="hot" select="$subNamespace = 'ServerToClient' and (pd:Name = 'ObjectHit' or pd:Name = 'ObjectHitExtended' or pd:Name = 'ExperienceGained' or pd:Name = 'ExperienceGainedExtended' or pd:Name = 'CurrentHealthAndShield' or pd:Name = 'CurrentManaAndAbility')"/>
     <xsl:text>    {
-        if (connection is null)
+        if (connection is null</xsl:text><xsl:if test="$hot"><xsl:text> || !connection.Connected</xsl:text></xsl:if><xsl:text>)
         {
             return;
         }
-
-        int WritePacket()
+</xsl:text>
+    <xsl:choose><xsl:when test="$hot"><xsl:text>
+        using var writerLock = await connection.OutputLock.LockAsync().ConfigureAwait(false);
+        if (!connection.Connected)
         {
+            return;
+        }
+        var output = connection.Output;
+</xsl:text></xsl:when><xsl:otherwise><xsl:text>
+        int WritePacket()
+</xsl:text></xsl:otherwise></xsl:choose>
+    <xsl:text>        {
             var length = </xsl:text>
     <xsl:variable name="variableField" select="pd:Fields/pd:Field[last()][(pd:Type = 'Binary' or pd:Type = 'String') and not(pd:Length)]" />
     <xsl:choose>
@@ -116,7 +128,7 @@ public static class ConnectionExtensions
       </xsl:text>
     </xsl:if>
     <xsl:text>
-            var span = connection.Output.GetSpan(length)[..length];
+            var span = </xsl:text><xsl:choose><xsl:when test="$hot"><xsl:text>output</xsl:text></xsl:when><xsl:otherwise><xsl:text>connection.Output</xsl:text></xsl:otherwise></xsl:choose><xsl:text>.GetSpan(length)[..length];
             span.Clear();
             var packet = new </xsl:text>
     <xsl:apply-templates select="pd:Name" />
@@ -125,12 +137,18 @@ public static class ConnectionExtensions
       <xsl:value-of select="$newline"/>
       <xsl:apply-templates select="pd:Fields/pd:Field" mode="assignment" />
     </xsl:if>
-    <xsl:text>
+    <xsl:choose><xsl:when test="$hot"><xsl:text>
+            output.Advance(packet.Header.Length);
+        }
+
+        await output.FlushAsync().ConfigureAwait(false);
+</xsl:text></xsl:when><xsl:otherwise><xsl:text>
             return packet.Header.Length;
         }
 
         await connection.SendAsync(WritePacket).ConfigureAwait(false);
-    }</xsl:text>
+</xsl:text></xsl:otherwise></xsl:choose>
+    <xsl:text>    }</xsl:text>
   </xsl:template>
 
   <xsl:template match="pd:Field" mode="length">

@@ -22,7 +22,7 @@ public class GameMap
 {
     private readonly IDictionary<ushort, ILocateable> _objectsInMap = new ConcurrentDictionary<ushort, ILocateable>();
 
-    private readonly IAreaOfInterestManager _areaOfInterestManager;
+    private readonly BucketAreaOfInterestManager _areaOfInterestManager;
 
     private readonly IdGenerator _objectIdGenerator;
 
@@ -31,6 +31,11 @@ public class GameMap
     private readonly ExitGate? _safezoneSpawnGate;
 
     private int _playerCount;
+
+    internal T? FindNearest<T>(Point p, int range, Predicate<T> eligible)
+        where T : class, ILocateable => this._areaOfInterestManager.FindNearest(p, range, eligible);
+
+    internal MapAiScheduler AiScheduler { get; } = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GameMap" /> class.
@@ -155,35 +160,47 @@ public class GameMap
     /// <param name="locateable">The locateable.</param>
     public async ValueTask RemoveAsync(ILocateable locateable)
     {
-        await this._areaOfInterestManager.RemoveObjectAsync(locateable).ConfigureAwait(false);
-        var objectId = locateable.Id;
-        if (objectId == 0 && locateable is not (DroppedItem or DroppedMoney))
+        ushort id;
+        BucketAreaOfInterestManager.Change change;
+        lock (this._areaOfInterestManager.Gate)
         {
-            return;
-        }
-
-        if (this._objectsInMap.Remove(new KeyValuePair<ushort, ILocateable>(objectId, locateable)))
-        {
-            if (locateable is DroppedItem
-                || locateable is DroppedMoney)
+            id = locateable.Id;
+            if (!this._objectsInMap.Remove(new KeyValuePair<ushort, ILocateable>(id, locateable)))
             {
-                this._dropIdGenerator.GiveBack(objectId);
-            }
-            else
-            {
-                this._objectIdGenerator.GiveBack(objectId);
+                return;
             }
 
-            if (locateable is Player player)
+            if (locateable is AttackableNpcBase npc)
             {
-                player.Id = 0;
+                npc.CancelRespawn();
+            }
+
+            change = this._areaOfInterestManager.Commit(locateable, default, null, remove: true);
+            if (locateable is Player)
+            {
                 Interlocked.Decrement(ref this._playerCount);
             }
+        }
 
-            if (this.ObjectRemoved is { } eventHandler)
+        try
+        {
+            await change.PublishAsync(locateable).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (this._areaOfInterestManager.Gate)
             {
-                await eventHandler((this, locateable)).ConfigureAwait(false);
+                (locateable is DroppedItem or DroppedMoney ? this._dropIdGenerator : this._objectIdGenerator).GiveBack(id);
+                if (locateable is Player player && player.Id == id && (player.CurrentMap is null || player.CurrentMap == this))
+                {
+                    player.Id = 0;
+                }
             }
+        }
+
+        foreach (var handler in Delegate.EnumerateInvocationList(this.ObjectRemoved))
+        {
+            await handler((this, locateable)).ConfigureAwait(false);
         }
     }
 
@@ -193,38 +210,53 @@ public class GameMap
     /// <param name="locateable">The locateable object.</param>
     public async ValueTask AddAsync(ILocateable locateable)
     {
-        if (!this._objectsInMap.TryGetValue(locateable.Id, out var existing)
-            || existing != locateable)
+        BucketAreaOfInterestManager.Change change;
+        lock (this._areaOfInterestManager.Gate)
         {
-            switch (locateable)
+            if (locateable is NonPlayerCharacter { IsDisposed: true } or NonPlayerCharacter { IsDisposing: true })
             {
-                case DroppedItem droppedItem:
-                    droppedItem.Id = (ushort)this._dropIdGenerator.GenerateId();
-                    break;
-                case DroppedMoney droppedMoney:
-                    droppedMoney.Id = (ushort)this._dropIdGenerator.GenerateId();
-                    break;
-                case Player player:
-                    player.Id = (ushort)this._objectIdGenerator.GenerateId();
-                    Interlocked.Increment(ref this._playerCount);
-                    break;
-                case NonPlayerCharacter npc:
-                    npc.Id = (ushort)this._objectIdGenerator.GenerateId();
-                    break;
-                case ISupportIdUpdate idUpdate:
-                    idUpdate.Id = (ushort)this._objectIdGenerator.GenerateId();
-                    break;
-                default:
-                    throw new ArgumentException($"Adding an object of type {locateable.GetType()} is not supported.");
+                return;
             }
 
-            this._objectsInMap.Add(locateable.Id, locateable);
+            if (!this._objectsInMap.TryGetValue(locateable.Id, out var existing) || !ReferenceEquals(existing, locateable))
+            {
+                switch (locateable)
+                {
+                    case DroppedItem droppedItem:
+                        droppedItem.Id = (ushort)this._dropIdGenerator.GenerateId();
+                        break;
+                    case DroppedMoney droppedMoney:
+                        droppedMoney.Id = (ushort)this._dropIdGenerator.GenerateId();
+                        break;
+                    case Player player:
+                        player.Id = (ushort)this._objectIdGenerator.GenerateId();
+                        Interlocked.Increment(ref this._playerCount);
+                        break;
+                    case NonPlayerCharacter npc:
+                        npc.Id = (ushort)this._objectIdGenerator.GenerateId();
+                        break;
+                    case ISupportIdUpdate idUpdate:
+                        idUpdate.Id = (ushort)this._objectIdGenerator.GenerateId();
+                        break;
+                    default:
+                        throw new ArgumentException($"Adding an object of type {locateable.GetType()} is not supported.");
+                }
+
+                this._objectsInMap.Add(locateable.Id, locateable);
+            }
+
+            change = this._areaOfInterestManager.Commit(locateable, locateable.Position, null, remove: false);
         }
 
-        await this._areaOfInterestManager.AddObjectAsync(locateable).ConfigureAwait(false);
-        if (this.ObjectAdded is { } eventHandler)
+        if (change.Next is null)
         {
-            await eventHandler((this, locateable)).ConfigureAwait(false);
+            return;
+        }
+
+        await change.PublishAsync(locateable).ConfigureAwait(false);
+        foreach (var handler in Delegate.EnumerateInvocationList(this.ObjectAdded))
+        {
+            await handler((this, locateable)).ConfigureAwait(false);
         }
     }
 
@@ -240,6 +272,9 @@ public class GameMap
         return this._areaOfInterestManager.MoveObjectAsync(locatable, target, moveLock, moveType);
     }
 
+    internal ValueTask MoveIfCurrentAsync(Monster npc, Point target, AsyncLock moveLock, MoveType type, CancellationToken token, int epoch) =>
+        this._areaOfInterestManager.MoveIfCurrentAsync(npc, target, moveLock, type, token, epoch);
+
     /// <summary>
     /// Initializes a respawn for the specified locateable.
     /// </summary>
@@ -253,10 +288,26 @@ public class GameMap
     /// Respawns the specified locateable.
     /// </summary>
     /// <param name="locateable">The locateable.</param>
-    public async ValueTask RespawnAsync(ILocateable locateable)
+    public ValueTask RespawnAsync(ILocateable locateable) => this.RespawnIfPresentAsync(locateable, null, default);
+
+    internal async ValueTask RespawnIfPresentAsync(ILocateable locateable, Action? initialize, CancellationToken token)
     {
-        await this._areaOfInterestManager.RemoveObjectAsync(locateable).ConfigureAwait(false);
-        await this._areaOfInterestManager.AddObjectAsync(locateable).ConfigureAwait(false);
+        BucketAreaOfInterestManager.Change leave, enter;
+        lock (this._areaOfInterestManager.Gate)
+        {
+            if (token.IsCancellationRequested || !this._objectsInMap.TryGetValue(locateable.Id, out var current) || !ReferenceEquals(current, locateable)
+                || locateable is NonPlayerCharacter { IsDisposed: true } or NonPlayerCharacter { IsDisposing: true })
+            {
+                return;
+            }
+
+            initialize?.Invoke();
+            leave = this._areaOfInterestManager.Commit(locateable, default, null, remove: true);
+            enter = this._areaOfInterestManager.Commit(locateable, locateable.Position, null, remove: false);
+        }
+
+        await leave.PublishAsync(locateable).ConfigureAwait(false);
+        await enter.PublishAsync(locateable).ConfigureAwait(false);
     }
 
     /// <summary>

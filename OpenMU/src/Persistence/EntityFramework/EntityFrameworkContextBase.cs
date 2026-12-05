@@ -88,6 +88,9 @@ internal class EntityFrameworkContextBase : IContext
         // The mutation is a single, quick operation, so a bounded retry lands on a stable moment
         // instead of failing the whole save - which would otherwise leave the session unpersisted and
         // roll the player back on relog.
+        // Keep the failed write and its reconciliation in the same unit-of-work
+        // lock. No other save may advance the tracked state between them.
+        using var saveLock = await this._lock.LockAsync(cancellationToken).ConfigureAwait(false);
         const int maxAttempts = 3;
         var attempt = 0;
         while (true)
@@ -101,60 +104,37 @@ internal class EntityFrameworkContextBase : IContext
             {
                 this._logger.LogWarning(ex, "Optimistic concurrency conflict while saving (attempt {Attempt}/{MaxAttempts}); merging and retrying.", attempt, maxAttempts);
 
-                using (await this._lock.LockAsync(cancellationToken).ConfigureAwait(false))
+                // Only the rows EF identified are stale. Do not DetectChanges or
+                // snapshot every attribute, navigation and bag item in the session.
+                foreach (var entry in ex.Entries)
                 {
-                    // ReloadAsync overwrites the tracked entity with the database values, which would
-                    // silently discard exactly the changes this save was supposed to persist. Snapshot
-                    // the caller's pending modifications and deletions first and re-apply them after the
-                    // refresh, so the retry still saves the player's change on top of the current row.
-                    var pendingChanges = new Dictionary<EntityEntry, Dictionary<string, object?>>();
-                    var deletedEntries = new HashSet<EntityEntry>();
-                    var trackedEntries = this.Context.ChangeTracker.Entries().ToList();
-                    foreach (var entry in trackedEntries)
+                    if (entry.State is not (EntityState.Modified or EntityState.Deleted))
                     {
-                        if (entry.State == EntityState.Deleted)
-                        {
-                            deletedEntries.Add(entry);
-                            continue;
-                        }
-
-                        var modifiedProperties = entry.Properties.Where(p => p.IsModified).ToList();
-                        if (modifiedProperties.Count > 0)
-                        {
-                            pendingChanges[entry] = modifiedProperties.ToDictionary(p => p.Metadata.Name, p => p.CurrentValue);
-                        }
+                        throw;
                     }
 
-                    var conflictingEntities = new HashSet<object>(ex.Entries.Select(entry => entry.Entity));
-                    foreach (var entry in trackedEntries)
+                    var database = await entry.GetDatabaseValuesAsync(cancellationToken).ConfigureAwait(false);
+                    if (database is null)
                     {
-                        if (conflictingEntities.Contains(entry.Entity) && entry.State != EntityState.Detached)
+                        if (entry.State != EntityState.Deleted)
                         {
-                            await entry.ReloadAsync(cancellationToken).ConfigureAwait(false);
+                            // Do not report a successful save or resurrect a row
+                            // which someone else removed. Keep local intent tracked.
+                            throw;
                         }
+
+                        entry.State = EntityState.Detached; // already deleted
+                        continue;
                     }
 
-                    foreach (var deletedEntry in deletedEntries)
+                    var unchanged = entry.State == EntityState.Modified
+                        ? entry.Properties.Where(p => !p.IsModified && !p.Metadata.IsPrimaryKey()).ToArray()
+                        : [];
+                    entry.OriginalValues.SetValues(database);
+                    foreach (var property in unchanged)
                     {
-                        if (deletedEntry.State != EntityState.Detached)
-                        {
-                            deletedEntry.State = EntityState.Deleted;
-                        }
-                    }
-
-                    foreach (var (entry, values) in pendingChanges)
-                    {
-                        if (entry.State == EntityState.Detached)
-                        {
-                            continue;
-                        }
-
-                        foreach (var (propertyName, value) in values)
-                        {
-                            var property = entry.Property(propertyName);
-                            property.CurrentValue = value;
-                            property.IsModified = true;
-                        }
+                        property.CurrentValue = database[property.Metadata];
+                        property.IsModified = false;
                     }
                 }
 
@@ -394,14 +374,31 @@ internal class EntityFrameworkContextBase : IContext
 
     private async ValueTask<bool> SaveChangesCoreAsync(CancellationToken cancellationToken)
     {
-        using var l = await this._lock.LockAsync();
-
-        if (ProjectedConfiguration.HasProjections && this.Context.ChangeTracker.Entries().Any(entry =>
-                entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
-                && ProjectedConfiguration.IsFrozen(entry.Entity)))
+        var tracker = this.Context.ChangeTracker;
+        bool fence = ProjectedConfiguration.HasProjections;
+        // EF runs snapshot detection inside SaveChanges, after SavingChanges
+        // interceptors. Validate that actual write set before SQL, rather than
+        // triggering an extra full DetectChanges pass up front.
+        void ValidateWriteSet()
         {
-            throw new InvalidOperationException("A SoloTides runtime configuration object cannot be written to the database.");
+            var enabled = tracker.AutoDetectChangesEnabled;
+            try
+            {
+                tracker.AutoDetectChangesEnabled = false;
+                if (tracker.HasChanges() && tracker.Entries().Any(entry =>
+                        entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
+                        && ProjectedConfiguration.IsFrozen(entry.Entity)))
+                {
+                    throw new InvalidOperationException("A SoloTides runtime configuration object cannot be written to the database.");
+                }
+            }
+            finally
+            {
+                tracker.AutoDetectChangesEnabled = enabled;
+            }
         }
+
+        void OnDetected(object? _, DetectedChangesEventArgs __) => ValidateWriteSet();
 
         // when we have a change publisher attached, we want to get the changed entries before accepting them.
         // Otherwise, we can accept them.
@@ -417,6 +414,18 @@ internal class EntityFrameworkContextBase : IContext
 
         try
         {
+            if (fence)
+            {
+                if (tracker.AutoDetectChangesEnabled)
+                {
+                    tracker.DetectedAllChanges += OnDetected;
+                }
+                else
+                {
+                    ValidateWriteSet();
+                }
+            }
+
             await this.Context.SaveChangesAsync(acceptChanges, cancellationToken).ConfigureAwait(false);
 
             if (args is not null)
@@ -426,6 +435,11 @@ internal class EntityFrameworkContextBase : IContext
         }
         finally
         {
+            if (fence)
+            {
+                tracker.DetectedAllChanges -= OnDetected;
+            }
+
             this.Context.SavedChanges -= OnSavedChanges;
         }
 

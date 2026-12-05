@@ -1,0 +1,28 @@
+{
+  "checked": {
+    "model": 1444,
+    "texture": 2122
+  },
+  "unchanged_non_mesh_binaries": [
+    "Item/Itemtest.bmd",
+    "Item/dark_05.bmd",
+    "Item/item.bmd",
+    "Monster/condra_7_cone_left.bmd",
+    "Monster/nar_condra_7_shoulder_left.bmd",
+    "Monster/sulpega.bmd",
+    "NPC/Female01.bmd",
+    "NPC/Girl01.bmd",
+    "NPC/Man01.bmd",
+    "NPC/songkoani.bmd",
+    "NPC/songsomani.bmd",
+    "Player/player.bmd",
+    "Player/playertest.bmd"
+  ],
+  "maximum_rest_aabb_drift_ratio": 0.011000046948656353,
+  "skeleton_only": 10,
+  "source_exceptions": {
+    "Item/Itemtest.bmd": "item-table",
+    "Item/dark_05.bmd": "bone 3 action 0 positions contains NaN/Inf",
+    "Item/item.bmd": "item-table"
+  }
+}

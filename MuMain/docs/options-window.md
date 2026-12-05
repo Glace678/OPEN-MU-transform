@@ -22,18 +22,23 @@ identifiers and script-version diagnostics.
 
 ---
 
-## Pixel-font settings, bindings and frame capture
+## Typography settings, bindings and frame capture
 
 The single 440 × 398 reference-pixel panel has four tabs: Display, Audio & interface,
 Controller & haptics, and Button mapping. The last one is hidden on touch-only
 targets. Sliders have separate readouts; changes preview immediately but one
 continuous drag commits once on release, focus loss or closing the window.
 
-The bundled face stays the same in all languages. **UI font size** selects compact,
-standard (default), or large: 8, 9 or 10.5 reference pixels. At 1440p, the
-standard regular/bold / title / fixed atlas heights are 27 / 54 / 30 px; previously
-they were 35 / 70 / 41 px. Long labels fit their own boxes instead of overpainting
-adjacent controls. The default two-column F1 card is 264 × 119 reference pixels. Its three groups
+**UI font size** selects compact, standard (default), or large. Four independent
+roles share bundled Liberation Sans and regional Noto Sans CJK outlines; the
+legacy MU Grid 16 atlas is used only when an outline is missing. At 1440p the
+standard auxiliary / body / heading / banner line boxes are 23 / 26 / 29 / 38
+device pixels. Text is rasterized at the destination size, including smaller fits
+for bounded button labels. Cached widget fonts keep their identities when the
+preset changes; chat, text boxes, descriptions and tooltips remeasure their lines.
+See [font packaging and size tables](game-ui-pixel-font.zh-CN.md) and [native
+frame comparisons](typography-framebuffer.zh-CN.md).
+The default two-column F1 card is 264 × 119 reference pixels. Its three groups
 cover all 25 shortcuts without covering the chat log. The arrows, wheel,
 PageUp/PageDown and shoulder buttons change cards. Keys and actions are separate.
 At 1440p in simplified Chinese the first card occupies about 52% of the classic

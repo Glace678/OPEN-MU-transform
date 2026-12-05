@@ -19,6 +19,7 @@
 #include <string_view>
 #include <thread>
 #include <system_error>
+#include <utility>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -337,6 +338,15 @@ RebuiltAsset LoadRebuiltAsset(AssetKind kind, const fs::path& source,
         return {true, readArt(kind, *at, candidate, original, deviceLimit, false)};
     }
     catch (const std::exception&) { return {true, {}}; }
+}
+
+std::optional<Bytes> TryRebuiltAsset(AssetKind kind, const fs::path& source,
+    std::span<const std::uint8_t> original, int deviceLimit)
+{
+    // Preserve callers of the original v1 API. New callers can also observe
+    // whether to fall back to stock rather than the old generated cache.
+    auto result = LoadRebuiltAsset(kind, source, original, deviceLimit);
+    return std::move(result.bytes);
 }
 
 bool IsTargetPath(const fs::path& source, AssetKind kind)

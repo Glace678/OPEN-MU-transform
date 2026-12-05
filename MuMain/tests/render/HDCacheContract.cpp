@@ -105,6 +105,10 @@ void runArt()
         return LoadRebuiltAsset(AssetKind::Ozt, path, original.empty() ? src : original, 64);
     };
     expect(load().bytes == old, "v1 padded NPOT");
+    auto sameSize = src; sameSize[22] ^= 1;
+    put(legacy, record(1, AssetKind::Ozt, "item/icon.ozt", src, sameSize, 8));
+    expect(TryRebuiltAsset(AssetKind::Ozt, path, src, 64) == sameSize, "preserve a same-size v1 painter overlay");
+    put(legacy, record(1, AssetKind::Ozt, "item/icon.ozt", src, old, 16));
     fs::create_directories(v2 / "item");
     expect(load().bytes == old, "v2 missing entry allows v1");
     const auto good = record(2, AssetKind::Ozt, "item/icon.ozt", src, hd, 28);
@@ -122,6 +126,8 @@ void runArt()
     expect(!load().bytes, "record copied to a different route");
     put(candidate, record(2, AssetKind::Ozt, "item/icon.ozt", src, texture(28, 19), 28));
     expect(!load().bytes, "UV aspect drift");
+    put(candidate, record(2, AssetKind::Ozt, "item/icon.ozt", src, sameSize, 7));
+    expect(!load().bytes, "v2 must improve dimensions");
     put(candidate, record(2, AssetKind::Ozt, "item/icon.ozt", src, hd, 32));
     expect(!load().bytes, "dishonest dimensions");
     auto appended = good; appended.push_back(0);

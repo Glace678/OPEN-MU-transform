@@ -46,6 +46,9 @@ struct CacheStats
 
 // No GL, Blender, or network calls. The caller retains the original buffer;
 // nullopt means use the game's original path/bytes.
+// Optional, separately installed artist-authored package. Never generates or writes assets.
+std::optional<std::vector<std::uint8_t>> TryRebuiltAsset(AssetKind kind, const std::filesystem::path& source,
+    std::span<const std::uint8_t> original, int deviceLimit);
 bool IsTargetPath(const std::filesystem::path& source, AssetKind kind);
 std::optional<std::vector<std::uint8_t>> ResolveAsset(AssetKind kind, const std::filesystem::path& actualSource,
     std::span<const std::uint8_t> original, const Options& options, CacheInfo* info = nullptr);

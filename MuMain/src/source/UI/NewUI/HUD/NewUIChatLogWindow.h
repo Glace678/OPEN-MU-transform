@@ -8,6 +8,9 @@
 #include "UI/NewUI/Widgets/NewUIChatInputBox.h"
 
 #pragma warning(disable : 4786)
+#include <array>
+#include <cstdint>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -111,6 +114,13 @@ private:
     typedef std::vector<CMessageText*> type_vector_msgs;
     typedef std::vector<type_string>   type_vector_filters;
 
+    struct ChatSource { type_string id, text; MESSAGE_TYPE style; };
+    std::array<std::deque<ChatSource>, NUMBER_OF_TYPES> m_sources;
+    std::uint32_t m_fontRevision{};
+    int m_layoutWidth{};
+    void LayoutMessage(const ChatSource& source, type_vector_msgs& out) const;
+    void RefreshMessageLayout();
+
     CNewUIManager* m_pNewUIMng;
 
     type_vector_msgs    m_vecAllMsgs;
@@ -204,8 +214,7 @@ protected:
     void              ProcessAddText(const type_string& strID, const type_string& strText, MESSAGE_TYPE MsgType,
                                      MESSAGE_TYPE ErrMsgType);
 
-    void SeparateText(IN const type_string& strID, IN const type_string& strText, OUT type_string& strText1,
-                      OUT type_string& strText2);
+
 
     bool CheckFilterText(const type_string& strTestText);
     void AddFilterWord(const type_string& strWord);

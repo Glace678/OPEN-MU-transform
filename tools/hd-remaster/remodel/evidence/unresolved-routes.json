@@ -1,0 +1,492 @@
+[
+  {
+    "model": "Item/DarkHorseHorn.bmd",
+    "slot": "dkhead2.JPG",
+    "context": "initial",
+    "requested": "Skill/dkhead2.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Skill/dkhead2.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/DarkHorseHorn.bmd",
+    "slot": "dkhead2.JPG",
+    "context": "item-common-pass",
+    "requested": "Item/dkhead2.OZJ",
+    "resolved": null,
+    "source": "earlier guaranteed OpenTexture basename cache",
+    "error": "missing texture for item-common-pass: Item/dkhead2.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/DarkHorseHorn.bmd",
+    "slot": "dkheadwing.JPG",
+    "context": "initial",
+    "requested": "Skill/dkheadwing.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Skill/dkheadwing.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/DarkHorseHorn.bmd",
+    "slot": "dkheadwing.JPG",
+    "context": "item-common-pass",
+    "requested": "Item/dkheadwing.OZJ",
+    "resolved": null,
+    "source": "earlier guaranteed OpenTexture basename cache",
+    "error": "missing texture for item-common-pass: Item/dkheadwing.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/PartCharge6/suhocham01.bmd",
+    "slot": "flareBlue.jpg",
+    "context": "initial",
+    "requested": "Item/PartCharge6/flareBlue.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Item/PartCharge6/flareBlue.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/Shield_18.bmd",
+    "slot": "flareRed.jpg",
+    "context": "initial",
+    "requested": "Item/flareRed.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Item/flareRed.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/Sword34.bmd",
+    "slot": "Item762_Sword.jpg",
+    "context": "initial",
+    "requested": "Player/Item762_Sword.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Player/Item762_Sword.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/SwordL34.bmd",
+    "slot": "Item762_Sword.jpg",
+    "context": "initial",
+    "requested": "Player/Item762_Sword.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Player/Item762_Sword.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/SwordR34.bmd",
+    "slot": "Item762_Sword.jpg",
+    "context": "initial",
+    "requested": "Player/Item762_Sword.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Player/Item762_Sword.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/partCharge2/expensiveitem04b.bmd",
+    "slot": "expensiveitem03bc.jpg",
+    "context": "initial",
+    "requested": "Item/partCharge2/expensiveitem03bc.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Item/partCharge2/expensiveitem03bc.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/partcharge4/curemark.bmd",
+    "slot": "monmark02a.jpg",
+    "context": "initial",
+    "requested": "Item/partcharge4/monmark02a.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Item/partcharge4/monmark02a.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/partcharge7/ESDPotion.bmd",
+    "slot": "EPotion_R.jpg",
+    "context": "initial",
+    "requested": "Item/partcharge7/EPotion_R.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Item/partcharge7/EPotion_R.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/s30_seed.bmd",
+    "slot": "chysukmoon.jpg",
+    "context": "initial",
+    "requested": "Item/chysukmoon.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Item/chysukmoon.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/s30_sphere01.bmd",
+    "slot": "chysukmoon.jpg",
+    "context": "initial",
+    "requested": "Item/chysukmoon.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Item/chysukmoon.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/s30_sphere02.bmd",
+    "slot": "chysukmoon.jpg",
+    "context": "initial",
+    "requested": "Item/chysukmoon.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Item/chysukmoon.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/s30_sphere03.bmd",
+    "slot": "chysukmoon.jpg",
+    "context": "initial",
+    "requested": "Item/chysukmoon.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Item/chysukmoon.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/s30_sphere04.bmd",
+    "slot": "chysukmoon.jpg",
+    "context": "initial",
+    "requested": "Item/chysukmoon.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Item/chysukmoon.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/s30_sphere05.bmd",
+    "slot": "chysukmoon.jpg",
+    "context": "initial",
+    "requested": "Item/chysukmoon.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Item/chysukmoon.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/spiritbill.bmd",
+    "slot": "dkshelmet.jpg",
+    "context": "initial",
+    "requested": "Skill/dkshelmet.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Skill/dkshelmet.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/spiritbill.bmd",
+    "slot": "dkshelmet.jpg",
+    "context": "item-common-pass",
+    "requested": "Item/dkshelmet.OZJ",
+    "resolved": null,
+    "source": "earlier guaranteed OpenTexture basename cache",
+    "error": "missing texture for item-common-pass: Item/dkshelmet.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/spiritbill.bmd",
+    "slot": "dksbody.tga",
+    "context": "initial",
+    "requested": "Skill/dksbody.OZT",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Skill/dksbody.OZT",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/spiritbill.bmd",
+    "slot": "dksbody.tga",
+    "context": "item-common-pass",
+    "requested": "Item/dksbody.OZT",
+    "resolved": null,
+    "source": "earlier guaranteed OpenTexture basename cache",
+    "error": "missing texture for item-common-pass: Item/dksbody.OZT",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Item/waterring.bmd",
+    "slot": "waterring.JPG",
+    "context": "initial",
+    "requested": "Item/waterring.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Item/waterring.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Monster/Boss_Karane_sword_left01.bmd",
+    "slot": "mu_rgb_lights.jpg",
+    "context": "initial",
+    "requested": "Monster/mu_rgb_lights.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Monster/mu_rgb_lights.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Monster/Boss_Karane_sword_left02.bmd",
+    "slot": "mu_rgb_lights.jpg",
+    "context": "initial",
+    "requested": "Monster/mu_rgb_lights.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Monster/mu_rgb_lights.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Monster/Boss_Karane_sword_main01.bmd",
+    "slot": "mu_rgb_lights.jpg",
+    "context": "initial",
+    "requested": "Monster/mu_rgb_lights.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Monster/mu_rgb_lights.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Monster/Boss_Karane_sword_right01.bmd",
+    "slot": "mu_rgb_lights.jpg",
+    "context": "initial",
+    "requested": "Monster/mu_rgb_lights.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Monster/mu_rgb_lights.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Monster/Boss_Karane_sword_right02.bmd",
+    "slot": "mu_rgb_lights.jpg",
+    "context": "initial",
+    "requested": "Monster/mu_rgb_lights.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Monster/mu_rgb_lights.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Monster/Karane_sword_left01.bmd",
+    "slot": "mu_rgb_lights.jpg",
+    "context": "initial",
+    "requested": "Monster/mu_rgb_lights.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Monster/mu_rgb_lights.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Monster/Karane_sword_left02.bmd",
+    "slot": "mu_rgb_lights.jpg",
+    "context": "initial",
+    "requested": "Monster/mu_rgb_lights.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Monster/mu_rgb_lights.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Monster/Karane_sword_main01.bmd",
+    "slot": "mu_rgb_lights.jpg",
+    "context": "initial",
+    "requested": "Monster/mu_rgb_lights.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Monster/mu_rgb_lights.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Monster/Karane_sword_right01.bmd",
+    "slot": "mu_rgb_lights.jpg",
+    "context": "initial",
+    "requested": "Monster/mu_rgb_lights.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Monster/mu_rgb_lights.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Monster/Karane_sword_right02.bmd",
+    "slot": "mu_rgb_lights.jpg",
+    "context": "initial",
+    "requested": "Monster/mu_rgb_lights.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Monster/mu_rgb_lights.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Monster/Monster151.bmd",
+    "slot": "blast2_r.jpg",
+    "context": "initial",
+    "requested": "Monster/blast2_r.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Monster/blast2_r.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Monster/Monster75.bmd",
+    "slot": "suhobody02.jpg",
+    "context": "battle-castle",
+    "requested": "Object31/suhobody02.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Object31/suhobody02.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Monster/Monster75.bmd",
+    "slot": "suhobody01.jpg",
+    "context": "battle-castle",
+    "requested": "Object31/suhobody01.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Object31/suhobody01.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Monster/Monster75.bmd",
+    "slot": "suhobody00_R.jpg",
+    "context": "battle-castle",
+    "requested": "Object31/suhobody00_R.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Object31/suhobody00_R.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Monster/Monster87.bmd",
+    "slot": "TowerGateplane_R.JPG",
+    "context": "initial",
+    "requested": "Monster/TowerGateplane_R.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Monster/TowerGateplane_R.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Monster/umbrella_eyes_object.bmd",
+    "slot": "lightmarks.jpg",
+    "context": "initial",
+    "requested": "Monster/lightmarks.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Monster/lightmarks.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "NPC/UnitedMarkedPlace_raul.bmd",
+    "slot": "flareRed.jpg",
+    "context": "initial",
+    "requested": "NPC/flareRed.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture NPC/flareRed.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "NPC/UnitedMarkedPlace_raul.bmd",
+    "slot": "youmuk01aeff.jpg",
+    "context": "initial",
+    "requested": "NPC/youmuk01aeff.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture NPC/youmuk01aeff.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "NPC/UnitedMarkedPlace_raul.bmd",
+    "slot": "sulnalbagiteam.jpg",
+    "context": "initial",
+    "requested": "NPC/sulnalbagiteam.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture NPC/sulnalbagiteam.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "NPC/UnitedMarkedPlace_raul.bmd",
+    "slot": "xmaseffitemx.jpg",
+    "context": "initial",
+    "requested": "NPC/xmaseffitemx.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture NPC/xmaseffitemx.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "NPC/UnitedMarkedPlace_raul.bmd",
+    "slot": "puckitemz.jpg",
+    "context": "initial",
+    "requested": "NPC/puckitemz.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture NPC/puckitemz.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "NPC/UnitedMarkedPlace_raul.bmd",
+    "slot": "sulnalbagiteampeg.jpg",
+    "context": "initial",
+    "requested": "NPC/sulnalbagiteampeg.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture NPC/sulnalbagiteampeg.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "NPC/UnitedMarkedPlace_raul.bmd",
+    "slot": "motion_blur_r3.JPG",
+    "context": "initial",
+    "requested": "NPC/motion_blur_r3.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture NPC/motion_blur_r3.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Player/Helper04.bmd",
+    "slot": "RedDragonT.jpg",
+    "context": "initial",
+    "requested": "Skill/RedDragonT.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Skill/RedDragonT.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Player/LuckyItem/70/new_Helm09.bmd",
+    "slot": "head helmet Luck 40.jpg",
+    "context": "initial",
+    "requested": "Player/LuckyItem/70/head helmet Luck 40.OZJ",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Player/LuckyItem/70/head helmet Luck 40.OZJ",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  },
+  {
+    "model": "Player/Wing02.bmd",
+    "slot": "angel_wing.tga",
+    "context": "initial",
+    "requested": "Player/angel_wing.OZT",
+    "resolved": null,
+    "source": "direct",
+    "error": "missing required texture Player/angel_wing.OZT",
+    "fallback": "client may reuse an already loaded basename; not proven here"
+  }
+]

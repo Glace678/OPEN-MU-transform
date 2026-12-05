@@ -65,15 +65,17 @@ CPasswordServiceWin::~CPasswordServiceWin()
 void CPasswordServiceWin::Create()
 {
     // Native login panel background (same art as the Connect window).
+    CWin::SetCenteredArt(true);
     CWin::Create(kPanelWidth, kPanelHeight, BITMAP_LOG_IN + 7);
 
     for (int i = 0; i < FIELD_COUNT; ++i)
     {
         m_asprInputBox[i].Create(kFieldWidth, kFieldHeight, BITMAP_LOG_IN + 8);
+        m_asprInputBox[i].SetCenteredArt(true);
 
         SafeDelete(m_pBox[i]);
         m_pBox[i] = new CUITextInputBox;
-        m_pBox[i]->Init(g_hWnd, kFieldWidth - 12, 14, (i == FIELD_NAME) ? kNameLimit : kPasswordLimit,
+        m_pBox[i]->Init(g_hWnd, GetPanelCanvas().TextWidth(kFieldWidth - 12), 14, (i == FIELD_NAME) ? kNameLimit : kPasswordLimit,
                         (i != FIELD_NAME) ? TRUE : FALSE);
         m_pBox[i]->SetBackColor(0, 0, 0, 25);
         m_pBox[i]->SetTextColor(255, 255, 230, 210);
@@ -98,7 +100,8 @@ void CPasswordServiceWin::PreRelease()
 
 void CPasswordServiceWin::SetPosition(int x, int y)
 {
-    SetPositionArt((float)x / CSprite::ResolutionScaleX(), (float)y / CSprite::ResolutionScaleY());
+    SetPositionArt(GetPanelCanvas().InverseX((float)x / CSprite::ResolutionScaleX()),
+                   (float)y / CSprite::ResolutionScaleY());
 }
 
 void CPasswordServiceWin::SetPositionArt(float fArtX, float fArtY)
@@ -119,7 +122,7 @@ void CPasswordServiceWin::LayoutChildren()
             continue;
 
         m_asprInputBox[i].SetPositionArt(m_fArtX + kFieldX, m_fArtY + rows[i]);
-        m_pBox[i]->SetPosition(int(m_fArtX + kFieldX + 6), int(m_fArtY + rows[i] + 6));
+        m_pBox[i]->SetPosition(GetPanelCanvas().TextX(m_fArtX + kFieldX + 6), int(m_fArtY + rows[i] + 6));
     }
 
     m_aBtn[SB_OK].SetPositionArt(m_fArtX + 160, m_fArtY + kButtonY);
@@ -394,47 +397,51 @@ void CPasswordServiceWin::RenderControls()
     g_pRenderText->SetBgColor(0);
     g_pRenderText->SetTextColor(CLRDW_WHITE);
 
-    const float rateX = CSprite::ResolutionScaleX();
     const float rateY = CSprite::ResolutionScaleY();
-    const int   baseX = int(GetXPos() / rateX);
+    const float baseX = GetArtXPos();
+    const auto canvas = GetPanelCanvas();
     const int   baseY = int(GetYPos() / rateY);
 
     const int* rows = (m_mode == ModeChange) ? kRowYChange : kRowYReset;
 
     // Title.
     g_pRenderText->SetTextColor(255, 220, 120, 255);
-    g_pRenderText->RenderText(baseX + 24, baseY + 18, (m_mode == ModeChange) ? L"修改密码" : L"忘记密码");
+    g_pRenderText->RenderText(canvas.TextX(baseX + 24), baseY + 18, (m_mode == ModeChange) ? L"修改密码" : L"忘记密码");
     g_pRenderText->SetTextColor(CLRDW_WHITE);
 
     // Row labels (right-aligned in the left column).
-    g_pRenderText->RenderText(baseX + kLabelX, baseY + rows[FIELD_NAME] + 7, L"账号", kLabelWidth, 14, RT3_SORT_RIGHT);
+    g_pRenderText->RenderText(canvas.TextX(baseX + kLabelX), baseY + rows[FIELD_NAME] + 7, L"账号", canvas.TextWidth(kLabelWidth), 14, RT3_SORT_RIGHT);
 
     if (m_mode == ModeChange)
-        g_pRenderText->RenderText(baseX + kLabelX, baseY + rows[FIELD_OLD] + 7, L"当前密码", kLabelWidth, 14,
+        g_pRenderText->RenderText(canvas.TextX(baseX + kLabelX), baseY + rows[FIELD_OLD] + 7, L"当前密码", canvas.TextWidth(kLabelWidth), 14,
                                   RT3_SORT_RIGHT);
 
-    g_pRenderText->RenderText(baseX + kLabelX, baseY + rows[FIELD_NEW] + 7, L"新密码", kLabelWidth, 14, RT3_SORT_RIGHT);
-    g_pRenderText->RenderText(baseX + kLabelX, baseY + rows[FIELD_CONFIRM] + 7, L"确认新密码", kLabelWidth, 14,
+    g_pRenderText->RenderText(canvas.TextX(baseX + kLabelX), baseY + rows[FIELD_NEW] + 7, L"新密码", canvas.TextWidth(kLabelWidth), 14, RT3_SORT_RIGHT);
+    g_pRenderText->RenderText(canvas.TextX(baseX + kLabelX), baseY + rows[FIELD_CONFIRM] + 7, L"确认新密码", canvas.TextWidth(kLabelWidth), 14,
                               RT3_SORT_RIGHT);
 
     // Hint lines.
     g_pRenderText->SetTextColor(200, 200, 200, 200);
     if (m_mode == ModeChange)
     {
-        g_pRenderText->RenderText(baseX + 24, baseY + kHintY1, L"使用当前密码验证身份。");
-        g_pRenderText->RenderText(baseX + 24, baseY + kHintY2, L"新密码 8-20 位，不能含空格。");
+        g_pRenderText->RenderText(canvas.TextX(baseX + 24), baseY + kHintY1, L"使用当前密码验证身份。",
+                                  canvas.TextWidth(281), 15, RT3_SORT_LEFT_FIT);
+        g_pRenderText->RenderText(canvas.TextX(baseX + 24), baseY + kHintY2, L"新密码 8-20 位，不能含空格。",
+                                  canvas.TextWidth(281), 15, RT3_SORT_LEFT_FIT);
     }
     else
     {
-        g_pRenderText->RenderText(baseX + 24, baseY + kHintY1, L"只能在运行服务器的电脑上操作。");
-        g_pRenderText->RenderText(baseX + 24, baseY + kHintY2, L"远程设备请联系管理员重置。");
+        g_pRenderText->RenderText(canvas.TextX(baseX + 24), baseY + kHintY1, L"只能在运行服务器的电脑上操作。",
+                                  canvas.TextWidth(281), 15, RT3_SORT_LEFT_FIT);
+        g_pRenderText->RenderText(canvas.TextX(baseX + 24), baseY + kHintY2, L"远程设备请联系管理员重置。",
+                                  canvas.TextWidth(281), 15, RT3_SORT_LEFT_FIT);
     }
 
     // Status line.
     if (m_status[0] != L'\0')
     {
         g_pRenderText->SetTextColor(255, m_statusColorRgb[0], m_statusColorRgb[1], m_statusColorRgb[2]);
-        g_pRenderText->RenderText(baseX + 14, baseY + kStatusY, m_status, 301, 15);
+        g_pRenderText->RenderText(canvas.TextX(baseX + 14), baseY + kStatusY, m_status, canvas.TextWidth(301), 15, RT3_SORT_LEFT_FIT);
     }
 
     g_pRenderText->SetTextColor(CLRDW_WHITE);

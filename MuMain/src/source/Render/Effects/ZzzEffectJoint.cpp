@@ -2,7 +2,16 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "EffectPools.h"
+#include "OwnerLease.h"
+#include "JointRibbonGpu.h"
+#include "EffectStep.h"
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
+#include <type_traits>
+#include <vector>
 #include <SDL3/SDL.h>
 #include "Core/Utilities/Log/ErrorReport.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
@@ -16,6 +25,8 @@
 #include "Render/Textures/ZzzTexture.h"
 #include "Engine/AI/ZzzAI.h"
 #include "ZzzEffect.h"
+#include "JointTrail.h"
+#include "Scenes/SceneConstants.h"
 #include "Audio/DSPlaySound.h"
 #include "Network/Server/WSclient.h"
 #include "GameLogic/Pets/CSPetSystem.h"
@@ -23,6 +34,154 @@
 
 extern float g_fBoneSave[10][3][4];
 extern int   EditFlag;
+
+extern EGameScene SceneFlag;
+extern float FPS_ANIMATION_FACTOR;
+
+namespace
+{
+namespace Tail = Render::Effects::JointTrail;
+using JointQuad = vec3_t[4];
+constexpr float MaxTargetStep = 800.f;
+constexpr float AttachedLifetime = 1.0e9f;
+
+struct JointHistory
+{
+    Tail::Ring<MAX_TAILS> tails;
+    std::uint64_t generation;
+    std::uint64_t geometryRevision;
+    vec3_t trackedTargetPosition;
+    int targetType;
+    Render::Effects::OwnerLease ownerLease;
+    float startLifetime;
+    double createdMs;
+    // A seed is valid only after WriteQuad; the slot may contain old vertices.
+    bool hasTails;
+};
+
+std::array<JointHistory, MAX_JOINTS> s_JointHistory;
+Tail::Clock s_JointClock;
+double s_JointTickMs;
+int s_StepJointIndex = -1;
+int s_LastJointWorld = -1;
+int s_LastJointScene = -1;
+
+class JointReferenceStep
+{
+public:
+    JointReferenceStep() : saved_(FPS_ANIMATION_FACTOR) { FPS_ANIMATION_FACTOR = 1.f; }
+    ~JointReferenceStep() { FPS_ANIMATION_FACTOR = saved_; }
+    JointReferenceStep(const JointReferenceStep&) = delete;
+    JointReferenceStep& operator=(const JointReferenceStep&) = delete;
+
+private:
+    float saved_;
+};
+
+struct JointLight
+{
+    int index;
+    std::uint64_t generation;
+    float x, y;
+    vec3_t light;
+    int range;
+};
+
+struct JointSprite
+{
+    int index;
+    std::uint64_t generation;
+    int type;
+    vec3_t position;
+    float scale;
+    vec3_t light;
+    OBJECT* owner;
+    float rotation;
+    int subtype;
+};
+
+// These commands describe the last simulation step; without replay a 1-frame
+// sprite or dynamic terrain light would blink between 25 Hz ticks.
+std::vector<JointLight> s_JointLights;
+std::vector<JointSprite> s_JointSprites;
+
+JointHistory& History(JOINT* joint)
+{
+    return s_JointHistory[joint - Joints];
+}
+
+JointQuad& At(JOINT* joint, int age)
+{
+    return joint->Tails[History(joint).tails.Index(age)];
+}
+
+bool TargetStillLive(JOINT* joint)
+{
+    return joint->Target == nullptr ||
+           (History(joint).ownerLease.Matches(joint->Target) && joint->Target->Live && joint->Target->Type == History(joint).targetType);
+}
+
+double JointTimeMs()
+{
+    return s_StepJointIndex >= 0 ? s_JointTickMs : WorldTime;
+}
+
+void TrackJointLight(float x, float y, vec3_t light, int range, vec3_t* buffer)
+{
+    if (s_StepJointIndex < 0)
+    {
+        AddTerrainLight(x, y, light, range, buffer);
+        return;
+    }
+    s_JointLights.push_back({s_StepJointIndex, s_JointHistory[s_StepJointIndex].generation, x, y,
+                             {light[0], light[1], light[2]}, range});
+}
+
+void TrackJointSprite(int type, vec3_t position, float scale, vec3_t light, OBJECT* owner,
+                      float rotation = 0.f, int subtype = 0)
+{
+    if (s_StepJointIndex < 0)
+    {
+        CreateSprite(type, position, scale, light, owner, rotation, subtype);
+        return;
+    }
+    s_JointSprites.push_back({s_StepJointIndex, s_JointHistory[s_StepJointIndex].generation, type,
+                              {position[0], position[1], position[2]}, scale,
+                              {light[0], light[1], light[2]}, owner, rotation, subtype});
+}
+
+bool CanReplay(int index, std::uint64_t generation, bool stepped)
+{
+    return s_JointHistory[index].generation == generation && (stepped || Joints[index].Live) &&
+           TargetStillLive(&Joints[index]);
+}
+
+void ReplayJointDrawCommands(bool stepped)
+{
+    for (auto& light : s_JointLights)
+        if (CanReplay(light.index, light.generation, stepped))
+            AddTerrainLight(light.x, light.y, light.light, light.range, PrimaryTerrainLight);
+    for (auto& sprite : s_JointSprites)
+        if (CanReplay(sprite.index, sprite.generation, stepped) && (!sprite.owner || sprite.owner->Live))
+            CreateSprite(sprite.type, sprite.position, sprite.scale, sprite.light, sprite.owner, sprite.rotation,
+                         sprite.subtype);
+}
+
+void WriteQuad(JointQuad& out, const vec3_t position, float scale, const float matrix[3][4], bool yAxis)
+{
+    const float half = scale * 0.5f;
+    const int otherAxis = yAxis ? 1 : 2;
+    for (int component = 0; component < 3; ++component)
+    {
+        const float across = matrix[component][0] * half;
+        const float other = matrix[component][otherAxis] * half;
+        out[0][component] = position[component] - across;
+        out[1][component] = position[component] + across;
+        out[2][component] = position[component] - other;
+        out[3][component] = position[component] + other;
+    }
+}
+}
 
 void CreateJointFpsChecked(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle, int SubType, OBJECT* Target,
                            float Scale, short PKKey, WORD SkillIndex, WORD SkillSerialNum, int iChaIndex,
@@ -80,17 +239,26 @@ void MoveAttachedJointTrail(JOINT* joint, bool rotate)
         joint->Live = false;
         return;
     }
-    constexpr int   SegmentCount    = 3;
+    constexpr int subdivisions = 3;
     constexpr float SegmentRotation = 30.f;
-    vec3_t          step, angle;
-    float           tailMatrix[3][4];
-    VectorSubtract(joint->Target->Position, joint->Target->StartPosition, step);
-    VectorScale(step, 1.f / SegmentCount, step);
-    VectorCopy(joint->Target->StartPosition, joint->TargetPosition);
+    const auto* current = joint->Target->Position;
+    const auto* prior = joint->Target->StartPosition;
+    const int segmentCount = Tail::AttachmentSampleCount(prior, current, MaxTargetStep, subdivisions);
+    // StartPosition can still be the pre-teleport location (or a spawn
+    // anchor with no recent sample). Never fabricate intermediate world
+    // positions in either case. MoveJoint handles history invalidation
+    // separately, using the previous observed live target position.
+    if (segmentCount == 1)
+        prior = current;
+    vec3_t step, angle;
+    float tailMatrix[3][4];
+    VectorSubtract(current, prior, step);
+    VectorScale(step, 1.f / segmentCount, step);
+    VectorCopy(prior, joint->TargetPosition);
     VectorCopy(joint->Angle, angle);
     AngleMatrix(joint->Angle, tailMatrix);
 
-    for (int segment = 0; segment < SegmentCount; ++segment)
+    for (int segment = 0; segment < segmentCount; ++segment)
     {
         if (rotate)
             angle[1] += SegmentRotation * FPS_ANIMATION_FACTOR;
@@ -106,34 +274,65 @@ void MoveAttachedJointTrail(JOINT* joint, bool rotate)
 }
 }
 
-static inline bool IsValidTailQuad(const vec3_t tail[4])
+namespace
 {
-    vec3_t mid;
-    mid[0] = (tail[0][0] + tail[1][0]) * 0.5f;
-    mid[1] = (tail[0][1] + tail[1][1]) * 0.5f;
-    mid[2] = (tail[0][2] + tail[1][2]) * 0.5f;
-    return (mid[0] * mid[0] + mid[1] * mid[1] + mid[2] * mid[2]) >= 1.0f;
-}
+bool ValidJointSpawnTarget(int type, int subtype, const OBJECT* target)
+{
+    if (type == BITMAP_JOINT_THUNDER && (subtype == 2 || subtype == 21))
+        return target && target->BoneTransform && target->Type >= 0 && target->Type < MAX_MODELS &&
+               Models[target->Type].NumBones > 33;
 
-static inline float GetTailDistanceSq(const vec3_t a, const vec3_t b)
-{
-    float dx = a[0] - b[0];
-    float dy = a[1] - b[1];
-    float dz = a[2] - b[2];
-    return dx * dx + dy * dy + dz * dz;
+    if ((type == BITMAP_FLARE || type == BITMAP_FLARE_BLUE) && subtype == 20)
+        return target && target->BoneTransform && target->Type >= 0 && target->Type < MAX_MODELS &&
+               Models[target->Type].NumBones > 33;
+
+    if ((type == BITMAP_JOINT_ENERGY && (subtype == 25 || subtype == 54)) ||
+        (type == BITMAP_JOINT_HEALING && (subtype == 4 || subtype == 9 || subtype == 10)) ||
+        ((type == BITMAP_FLARE || type == BITMAP_FLARE_BLUE) &&
+         (subtype == 1 || subtype == 4 || subtype == 10 || subtype == 22)))
+        return target != nullptr;
+    return true;
+}
 }
 
 void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle, int SubType, OBJECT* Target,
                  float Scale, short PKKey, WORD SkillIndex, WORD SkillSerialNum, int iChaIndex,
                  const float* vPriorColor, short int sTargetindex)
 {
-    for (int i = 0; i < MAX_JOINTS; i++)
+    if (!ValidJointSpawnTarget(Type, SubType, Target))
+        return;
+
+    if (const int i = Render::Effects::Pools::joints.Acquire(Joints, WorldTime); i >= 0)
     {
         JOINT* o = &Joints[i];
         if (!o->Live)
         {
+            // Snapshot input even if a producer passed this slot's previous fields.
+            vec3_t birthPosition, birthTargetPosition, birthAngle, birthColor;
+            VectorCopy(Position, birthPosition);
+            VectorCopy(TargetPosition, birthTargetPosition);
+            VectorCopy(Angle, birthAngle);
+            if (vPriorColor)
+                VectorCopy(vPriorColor, birthColor);
+
+            static_assert(std::is_trivially_copyable_v<JOINT> && std::is_standard_layout_v<JOINT>);
+            std::memset(static_cast<void*>(o), 0, offsetof(JOINT, Tails));
+            auto& history = History(o);
+            ++history.generation;
+            history.tails.Reset();
+            history.hasTails = false;
+            history.createdMs = JointTimeMs();
+            history.targetType = Target ? Target->Type : 0;
+            history.ownerLease = Render::Effects::OwnerLease::Capture(Target);
+            if (Target)
+                VectorCopy(Target->Position, history.trackedTargetPosition);
+            JointReferenceStep setupStep;
+
             o->Live = true;
-            std::memset(o->Tails, 0, sizeof(o->Tails));
+            o->m_iChaIndex = -1;
+            VectorCopy(birthTargetPosition, o->TargetPosition);
+            VectorCopy(birthPosition, o->StartPosition);
+            VectorCopy(birthAngle, o->HeadAngle);
             o->Type               = Type;
             o->TexType            = o->Type;
             o->SubType            = SubType;
@@ -150,43 +349,24 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
             o->m_byReverseUV      = 0;
             o->m_bySkillSerialNum = (BYTE)SkillSerialNum;
             o->m_sTargetIndex     = sTargetindex;
-            VectorCopy(Position, o->Position);
-            VectorCopy(Angle, o->Angle);
+            VectorCopy(birthPosition, o->Position);
+            VectorCopy(birthAngle, o->Angle);
             if (vPriorColor)
             {
-                VectorCopy(vPriorColor, o->Light);
+                VectorCopy(birthColor, o->Light);
             }
             else
             {
                 Vector(1.f, 1.f, 1.f, o->Light);
             }
             Vector(0.f, 0.f, 0.f, o->Direction);
-            if (Target == NULL)
+            o->Target = Target;
+            if (Target && Type == MODEL_SPEARSKILL && iChaIndex != -1)
             {
-                VectorCopy(TargetPosition, o->TargetPosition);
-            }
-            else if (MODEL_SPEARSKILL == Type && o->SubType == 2)
-            {
-                VectorCopy(TargetPosition, o->TargetPosition);
-                o->Target = Target;
-            }
-            else if (Type == MODEL_SPEARSKILL && (o->SubType == 4 || o->SubType == 9))
-            {
-                if (iChaIndex != -1)
+                if (SubType == 4 || SubType == 9)
                     o->m_iChaIndex = iChaIndex;
-                o->Target = Target;
-            }
-            else if (Type == MODEL_SPEARSKILL && (o->SubType == 10 || o->SubType == 11))
-            {
-                if (iChaIndex != -1)
-                {
+                else if (SubType == 10 || SubType == 11)
                     o->m_iChaIndex = FindCharacterIndex(iChaIndex);
-                }
-                o->Target = Target;
-            }
-            else
-            {
-                o->Target = Target;
             }
 
             o->NumTails = 0;
@@ -243,18 +423,12 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
             if (bCreateStartTail)
             {
                 AngleMatrix(o->Angle, Matrix);
-                Vector(-o->Scale * 0.5f, 0.f, 0.f, Position);
-                VectorRotate(Position, Matrix, p);
-                VectorAdd(o->Position, p, o->Tails[0][0]);
-                Vector(o->Scale * 0.5f, 0.f, 0.f, Position);
-                VectorRotate(Position, Matrix, p);
-                VectorAdd(o->Position, p, o->Tails[0][1]);
-                Vector(0.f, 0.f, -o->Scale * 0.5f, Position);
-                VectorRotate(Position, Matrix, p);
-                VectorAdd(o->Position, p, o->Tails[0][2]);
-                Vector(0.f, 0.f, o->Scale * 0.5f, Position);
-                VectorRotate(Position, Matrix, p);
-                VectorAdd(o->Position, p, o->Tails[0][3]);
+                WriteQuad(At(o, 0), o->Position, o->Scale, Matrix, false);
+                history.hasTails = true;
+            }
+            else
+            {
+                o->NumTails = -1;
             }
 
             vec3_t BitePosition;
@@ -340,7 +514,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         case 32:
                         case 33:
                             o->Velocity = 0.f;
-                            o->LifeTime = 999999999;
+                            o->LifeTime = AttachedLifetime;
                             if (o->SubType == 5)
                                 o->MaxTails = 10;
                             else if (o->SubType == 10 || o->SubType == 11)
@@ -396,35 +570,35 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                             break;
                         case 22:
                             o->Velocity = 0.f;
-                            o->LifeTime = 999999999;
+                            o->LifeTime = AttachedLifetime;
                             o->MaxTails = 10;
                             UpdateJointTargetPosition(o, &OBJECT::EyeLeft);
                             break;
                         case 23:
                             o->Velocity = 0.f;
-                            o->LifeTime = 999999999;
+                            o->LifeTime = AttachedLifetime;
                             o->MaxTails = 10;
                             UpdateJointTargetPosition(o, &OBJECT::EyeRight);
                             break;
                         case 24:
                             o->Velocity = 0.f;
-                            o->LifeTime = 999999999;
+                            o->LifeTime = AttachedLifetime;
                             o->MaxTails = 10;
                             UpdateJointTargetPosition(o, &OBJECT::EyeLeft);
                             break;
                         case 25:
                             o->Velocity = 0.f;
-                            o->LifeTime = 999999999;
+                            o->LifeTime = AttachedLifetime;
                             o->MaxTails = 10;
                             VectorCopy(o->Target->EyeRight, o->Position);
                             break;
                         case 40:
                         case 41:
                             o->Velocity = 0.f;
-                            o->LifeTime = 999999999;
+                            o->LifeTime = AttachedLifetime;
                             if (o->SubType == 5)
                                 o->MaxTails = 10;
-                            VectorCopy(TargetPosition, o->Position);
+                            VectorCopy(birthTargetPosition, o->Position);
                             break;
                         case 42: {
                             o->LifeTime = 100;
@@ -445,13 +619,13 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         case 51:
                         case 52:
                         case 53:
-                            o->LifeTime = 999999999;
+                            o->LifeTime = AttachedLifetime;
                             o->MaxTails = 3;
                             Vector(0.5f, 0.5f, 0.9f, o->Light);
                             break;
                         case 54:
                             o->Velocity = 0.f;
-                            o->LifeTime = 999999999;
+                            o->LifeTime = AttachedLifetime;
                             o->MaxTails = 30;
                             o->TexType  = BITMAP_SPARK + 1;
                             switch (o->PKKey)
@@ -604,7 +778,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         o->Light[0] = 0.5f;
                         o->Light[1] = 0.5f;
                         o->Light[2] = (rand() % 128) / 255.f + 0.5f;
-                        VectorCopy(TargetPosition, o->TargetPosition);
+                        VectorCopy(birthTargetPosition, o->TargetPosition);
                         o->TargetPosition[2] += 100.f;
                     }
                     else if (o->SubType == 9)
@@ -650,7 +824,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         o->Light[0] = 1.0f;
                         o->Light[1] = 0.3f;
                         o->Light[2] = 0.2f;
-                        VectorCopy(TargetPosition, o->TargetPosition);
+                        VectorCopy(birthTargetPosition, o->TargetPosition);
                         o->TargetPosition[2] += 200.f;
                     }
                     else if (o->SubType == 14)
@@ -660,7 +834,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         o->Light[0] = 0.8f;
                         o->Light[1] = 1.0f;
                         o->Light[2] = 0.8f;
-                        VectorCopy(TargetPosition, o->TargetPosition);
+                        VectorCopy(birthTargetPosition, o->TargetPosition);
                     }
                     else if (o->SubType == 15)
                     {
@@ -684,7 +858,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         o->Light[0] = (rand() % 128) / 255.f + 0.6f;
                         o->Light[1] = 0.1f;
                         o->Light[2] = 0.f;
-                        VectorCopy(TargetPosition, o->TargetPosition);
+                        VectorCopy(birthTargetPosition, o->TargetPosition);
                         o->TargetPosition[2] += 100.f;
                     }
                     break;
@@ -788,9 +962,9 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                             o->MaxTails   = 10;
                             Vector(0.f, 0.f, 0.f, o->Angle);
                             Vector(0.3f, 0.3f, 1.f, o->Light);
-                            o->StartPosition[0] = (TargetPosition[0] - o->Position[0]) / o->MaxTails;
-                            o->StartPosition[1] = (TargetPosition[1] - o->Position[1]) / o->MaxTails;
-                            o->StartPosition[2] = (TargetPosition[2] - o->Position[2]) / o->MaxTails;
+                            o->StartPosition[0] = (birthTargetPosition[0] - o->Position[0]) / o->MaxTails;
+                            o->StartPosition[1] = (birthTargetPosition[1] - o->Position[1]) / o->MaxTails;
+                            o->StartPosition[2] = (birthTargetPosition[2] - o->Position[2]) / o->MaxTails;
                             VectorCopy(o->StartPosition, Position);
 
                             AngleMatrix(o->Angle, Matrix);
@@ -1222,7 +1396,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                             o->MaxTails = 10;
                             Vector(0.f, 0.f, 0.f, o->Direction);
                             Vector(0.5f, 0.5f, 1.f, o->Light);
-                            VectorCopy(TargetPosition, o->TargetPosition);
+                            VectorCopy(birthTargetPosition, o->TargetPosition);
                             VectorCopy(o->Position, o->StartPosition);
                             break;
 
@@ -1232,7 +1406,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                             o->MaxTails = 10;
                             Vector(0.f, 0.f, 0.f, o->Direction);
                             Vector(0.5f, 0.5f, 1.f, o->Light);
-                            VectorCopy(TargetPosition, o->TargetPosition);
+                            VectorCopy(birthTargetPosition, o->TargetPosition);
                             VectorCopy(o->Position, o->StartPosition);
                             o->TargetPosition[2] += 600.f;
                             break;
@@ -1285,9 +1459,9 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                             o->MaxTails     = 10;
                             Vector(0.f, 0.f, 0.f, o->Angle);
                             Vector(0.3f, 0.3f, 1.f, o->Light);
-                            o->StartPosition[0] = (TargetPosition[0] - o->Position[0]) / o->MaxTails;
-                            o->StartPosition[1] = (TargetPosition[1] - o->Position[1]) / o->MaxTails;
-                            o->StartPosition[2] = (TargetPosition[2] - o->Position[2]) / o->MaxTails;
+                            o->StartPosition[0] = (birthTargetPosition[0] - o->Position[0]) / o->MaxTails;
+                            o->StartPosition[1] = (birthTargetPosition[1] - o->Position[1]) / o->MaxTails;
+                            o->StartPosition[2] = (birthTargetPosition[2] - o->Position[2]) / o->MaxTails;
                             VectorCopy(o->StartPosition, Position);
 
                             AngleMatrix(o->Angle, Matrix);
@@ -1334,9 +1508,9 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                             o->MaxTails = 10;
                             Vector(0.f, 0.f, 0.f, o->Angle);
                             Vector(0.3f, 0.3f, 1.f, o->Light);
-                            o->StartPosition[0] = (TargetPosition[0] - o->Position[0]) / o->MaxTails;
-                            o->StartPosition[1] = (TargetPosition[1] - o->Position[1]) / o->MaxTails;
-                            o->StartPosition[2] = (TargetPosition[2] - o->Position[2]) / o->MaxTails;
+                            o->StartPosition[0] = (birthTargetPosition[0] - o->Position[0]) / o->MaxTails;
+                            o->StartPosition[1] = (birthTargetPosition[1] - o->Position[1]) / o->MaxTails;
+                            o->StartPosition[2] = (birthTargetPosition[2] - o->Position[2]) / o->MaxTails;
                             VectorCopy(o->StartPosition, Position);
 
                             AngleMatrix(o->Angle, Matrix);
@@ -1391,7 +1565,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                             o->Weapon   = targetCount * 15;
                             o->MultiUse = 0;
 
-                            VectorCopy(TargetPosition, o->StartPosition);
+                            VectorCopy(birthTargetPosition, o->StartPosition);
                             o->StartPosition[2] += 150.f;
                         }
                         break;
@@ -1490,7 +1664,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                             o->Position[2] += 800.f;
                         }
                         Vector(0.f, 0.f, 0.f, o->Angle);
-                        VectorCopy(TargetPosition, o->TargetPosition);
+                        VectorCopy(birthTargetPosition, o->TargetPosition);
 
                         if (o->SubType == 1)
                         {
@@ -1521,9 +1695,9 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         o->StartPosition[1] = (float)(1.f / (o->MaxTails - o->TargetIndex[0] - 1));
                         Vector(0.f, 0.f, 0.f, o->Angle);
                         Vector(1.f, 0.8f, 1.f, o->Light);
-                        VectorCopy(TargetPosition, o->TargetPosition);
+                        VectorCopy(birthTargetPosition, o->TargetPosition);
                         o->TargetPosition[2] += 100.f;
-                        Angle[2] = CreateAngle2D(o->Position, o->TargetPosition);
+                        o->Angle[2] = CreateAngle2D(o->Position, o->TargetPosition);
                     }
                     else if (o->SubType == 8)
                     {
@@ -1536,7 +1710,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         o->Position[2] += 1100.0f;
 
                         Vector(0.f, 0.f, 0.f, o->Angle);
-                        VectorCopy(TargetPosition, o->TargetPosition);
+                        VectorCopy(birthTargetPosition, o->TargetPosition);
                         VectorCopy(o->Position, o->StartPosition);
                     }
                     else if (o->SubType == 9)
@@ -1548,7 +1722,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         o->Position[0] -= 50.0f;
 
                         Vector(0.f, 0.f, 0.f, o->Angle);
-                        VectorCopy(TargetPosition, o->TargetPosition);
+                        VectorCopy(birthTargetPosition, o->TargetPosition);
                         VectorCopy(o->Position, o->StartPosition);
                     }
                     else if (o->SubType == 10)
@@ -1560,7 +1734,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         o->Position[1] -= 350.0f;
 
                         Vector(0.f, 0.f, 0.f, o->Angle);
-                        VectorCopy(TargetPosition, o->TargetPosition);
+                        VectorCopy(birthTargetPosition, o->TargetPosition);
                         VectorCopy(o->Position, o->StartPosition);
                     }
                     else if (o->SubType == 11)
@@ -1570,7 +1744,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         o->LifeTime = 5;
                         o->MaxTails = 30;
                         VectorCopy(o->Position, o->StartPosition);
-                        VectorCopy(TargetPosition, o->TargetPosition);
+                        VectorCopy(birthTargetPosition, o->TargetPosition);
                     }
                     else if (o->SubType == 12)
                     {
@@ -1592,9 +1766,9 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
 
                         int iScale           = 1;
                         iScale               = (int)(o->Scale / 4.0f);
-                        o->TargetPosition[0] = TargetPosition[0] + rand() % (iScale * 2) - iScale;
-                        o->TargetPosition[1] = TargetPosition[1] + rand() % (iScale * 2) - iScale;
-                        o->TargetPosition[2] = TargetPosition[2] + rand() % (iScale * 2) - iScale;
+                        o->TargetPosition[0] = birthTargetPosition[0] + rand() % (iScale * 2) - iScale;
+                        o->TargetPosition[1] = birthTargetPosition[1] + rand() % (iScale * 2) - iScale;
+                        o->TargetPosition[2] = birthTargetPosition[2] + rand() % (iScale * 2) - iScale;
                     }
                     break;
                 case BITMAP_JOINT_FIRE:
@@ -1662,7 +1836,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                             o->TexType  = BITMAP_JOINT_SPIRIT;
                             break;
                         case 2:
-                            VectorCopy(TargetPosition, o->TargetPosition);
+                            VectorCopy(birthTargetPosition, o->TargetPosition);
                             Vector(1.0f, .3f, .3f, o->Light);
                             o->LifeTime = 20;
                             o->MaxTails = 5;
@@ -1709,7 +1883,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                                 o->TexType = BITMAP_FLARE + 1;
                             }
                             Vector(0.f, 800.f, 0.f, o->Direction);
-                            VectorCopy(TargetPosition, o->StartPosition);
+                            VectorCopy(birthTargetPosition, o->StartPosition);
 
                             AngleMatrix(o->Angle, Matrix);
                             VectorRotate(o->Direction, Matrix, Position);
@@ -1727,7 +1901,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                             Vector(0.5f, 0.5f, 0.5f, o->Light);
                             o->TexType = BITMAP_LIGHT;
                             Vector(0.f, -40.f, 0.f, o->Direction);
-                            VectorCopy(TargetPosition, o->StartPosition);
+                            VectorCopy(birthTargetPosition, o->StartPosition);
 
                             AngleMatrix(o->Angle, Matrix);
                             VectorRotate(o->Direction, Matrix, Position);
@@ -1848,7 +2022,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         o->LifeTime       = 60;
                         o->m_bCreateTails = false;
                         Vector(0.1f, 0.1f, 0.1f, o->Light);
-                        VectorCopy(TargetPosition, o->TargetPosition);
+                        VectorCopy(birthTargetPosition, o->TargetPosition);
                         o->Scale = Scale;
                         for (int j = 0; j < o->MaxTails; ++j)
                         {
@@ -2043,9 +2217,9 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         o->MaxTails = 10;
                         Vector(0.f, 0.f, 0.f, o->Angle);
                         Vector(0.3f, 0.3f, 1.f, o->Light);
-                        o->StartPosition[0] = (TargetPosition[0] - o->Position[0]) / o->MaxTails;
-                        o->StartPosition[1] = (TargetPosition[1] - o->Position[1]) / o->MaxTails;
-                        o->StartPosition[2] = (TargetPosition[2] - o->Position[2]) / o->MaxTails;
+                        o->StartPosition[0] = (birthTargetPosition[0] - o->Position[0]) / o->MaxTails;
+                        o->StartPosition[1] = (birthTargetPosition[1] - o->Position[1]) / o->MaxTails;
+                        o->StartPosition[2] = (birthTargetPosition[2] - o->Position[2]) / o->MaxTails;
 
                         AngleMatrix(o->Angle, Matrix);
 
@@ -2164,7 +2338,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                     {
                         o->m_bCreateTails = false;
                     }
-                    VectorCopy(TargetPosition, o->TargetPosition);
+                    VectorCopy(birthTargetPosition, o->TargetPosition);
                     break;
 
                 case BITMAP_FLARE + 1:
@@ -2218,9 +2392,9 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
 
                             Vector(0.f, 0.f, 0.f, o->Angle);
                             Vector(1.f, 1.f, 1.f, o->Light);
-                            o->StartPosition[0] = (TargetPosition[0] - o->Position[0]) / o->MaxTails;
-                            o->StartPosition[1] = (TargetPosition[1] - o->Position[1]) / o->MaxTails;
-                            o->StartPosition[2] = (TargetPosition[2] - o->Position[2]) / o->MaxTails;
+                            o->StartPosition[0] = (birthTargetPosition[0] - o->Position[0]) / o->MaxTails;
+                            o->StartPosition[1] = (birthTargetPosition[1] - o->Position[1]) / o->MaxTails;
+                            o->StartPosition[2] = (birthTargetPosition[2] - o->Position[2]) / o->MaxTails;
 
                             AngleMatrix(o->Angle, Matrix);
 
@@ -2259,8 +2433,8 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                             o->Velocity     = 10.f;
                             o->TexType      = BITMAP_FLARE;
                             o->Direction[0] = 15.f;
-                            o->Position[0]  = TargetPosition[0] + (float)cos((float)(rand() % 360)) * 40;
-                            o->Position[1]  = TargetPosition[1] - (float)sin((float)(rand() % 360)) * 40;
+                            o->Position[0]  = birthTargetPosition[0] + (float)cos((float)(rand() % 360)) * 40;
+                            o->Position[1]  = birthTargetPosition[1] - (float)sin((float)(rand() % 360)) * 40;
                             VectorCopy(o->Position, o->StartPosition);
                             break;
                         case 8:
@@ -2374,7 +2548,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         }
                         break;
                     }
-                    VectorCopy(TargetPosition, o->TargetPosition);
+                    VectorCopy(birthTargetPosition, o->TargetPosition);
                     break;
                 case BITMAP_JOINT_FORCE:
                     if (o->SubType == 0 || o->SubType == 10)
@@ -2549,7 +2723,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         o->Scale    = Scale;
 
                         o->Velocity = 20.f;
-                        Vector(-90.f, 0.f, Angle[2], o->Angle);
+                        Vector(-90.f, 0.f, birthAngle[2], o->Angle);
                         Vector(0.f, 0.f, 0.f, o->Direction);
                         if (rand_fps_check(2))
                         {
@@ -2570,7 +2744,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         o->Scale        = Scale;
 
                         o->Velocity = 20.f;
-                        Vector(-90.f, 0.f, Angle[2], o->Angle);
+                        Vector(-90.f, 0.f, birthAngle[2], o->Angle);
                         Vector(0.f, 0.f, 0.f, o->Direction);
                         if (rand_fps_check(2))
                         {
@@ -2727,7 +2901,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                         o->Position[1] -= 20.f;
                         o->Position[2] += 130.f;
                         VectorCopy(o->Position, o->StartPosition);
-                        VectorCopy(Angle, o->Angle);
+                        VectorCopy(birthAngle, o->Angle);
                         AngleMatrix(o->Angle, Matrix);
                         o->m_bCreateTails = false;
                         o->m_byReverseUV  = 3;
@@ -2766,7 +2940,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                                 o->Angle[2] -= 90.f;
                             }
 
-                            VectorCopy(TargetPosition, o->TargetPosition);
+                            VectorCopy(birthTargetPosition, o->TargetPosition);
                             o->Angle[0] += (float)((rand() % 100) - 50);               // -140 ~ 140
                             o->Angle[1] += (float)((rand() % 100) - 50);               // -140 ~ 140
                             o->Angle[2] += (float)((rand() % 100) - 50);               // -140 ~ 140
@@ -2838,13 +3012,10 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
                 break;
             }
 
-            // Because the Tails will be too short when FPS is high, we need to
-            // increase the MaxTails.
-            o->MaxTails = static_cast<int>(o->MaxTails / FPS_ANIMATION_FACTOR);
-            if (o->MaxTails > MAX_TAILS)
-            {
-                o->MaxTails = MAX_TAILS;
-            }
+            o->MaxTails = std::clamp(o->MaxTails, 0, MAX_TAILS);
+            history.startLifetime = o->LifeTime;
+            if (!history.hasTails)
+                o->NumTails = -1;
 
             return;
         }
@@ -2853,7 +3024,7 @@ void CreateJoint(int Type, vec3_t Position, vec3_t TargetPosition, vec3_t Angle,
 
 void DeleteJoint(int Type, OBJECT* Target, int SubType)
 {
-    for (int i = 0; i < MAX_JOINTS; i++)
+    for (int i : Render::Effects::Pools::joints.Visit(Joints))
     {
         JOINT* o = &Joints[i];
 
@@ -2877,7 +3048,7 @@ void DeleteJoint(int Type, OBJECT* Target, int SubType)
 
 bool SearchJoint(int Type, OBJECT* Target, int SubType)
 {
-    for (int i = 0; i < MAX_JOINTS; i++)
+    for (int i : Render::Effects::Pools::joints.Visit(Joints))
     {
         JOINT* o = &Joints[i];
         if (o->Live && o->Type == Type && o->Target == Target)
@@ -2889,187 +3060,74 @@ bool SearchJoint(int Type, OBJECT* Target, int SubType)
     return false;
 }
 
-void CreateTailAxis(JOINT* o, float Matrix[3][4], BYTE axis)
+namespace
 {
-    if (o->MaxTails <= 0)
+void PushJointQuad(JOINT* joint, const JointQuad& quad)
+{
+    auto& history = History(joint);
+    if (!history.hasTails)
+        joint->NumTails = -1;
+    history.tails.Push(joint->NumTails, joint->MaxTails);
+    std::memcpy(At(joint, 0), quad, sizeof(JointQuad));
+    history.hasTails = true;
+}
+}
+
+void CreateTailAxis(JOINT* joint, float matrix[3][4], BYTE axis)
+{
+    if (joint->MaxTails <= 0)
         return;
 
-    const int maxTailIdx = std::min<int>(o->MaxTails, MAX_TAILS) - 1;
-    o->NumTails++;
-
-    if (o->NumTails > maxTailIdx)
-    {
-        o->NumTails = maxTailIdx;
-    }
-
-    for (int j = (int)(o->NumTails - 1); j >= 0; j--)
-    {
-        for (int k = 0; k < 4; k++)
-            VectorCopy(o->Tails[j][k], o->Tails[j + 1][k]);
-    }
-
-    vec3_t Position, p;
-    if (axis == 0)
-    {
-        Vector(-o->Scale * 0.5f, 0.f, 0.f, Position);
-        VectorRotate(Position, Matrix, p);
-        VectorAdd(o->Position, p, o->Tails[0][0]);
-        Vector(o->Scale * 0.5f, 0.f, 0.f, Position);
-        VectorRotate(Position, Matrix, p);
-        VectorAdd(o->Position, p, o->Tails[0][1]);
-        Vector(0.f, 0.f, -o->Scale * 0.5f, Position);
-        VectorRotate(Position, Matrix, p);
-        VectorAdd(o->Position, p, o->Tails[0][2]);
-        Vector(0.f, 0.f, o->Scale * 0.5f, Position);
-        VectorRotate(Position, Matrix, p);
-        VectorAdd(o->Position, p, o->Tails[0][3]);
-    }
-    else
-    {
-        Vector(-o->Scale * 0.5f, 0.f, 0.f, Position);
-        VectorRotate(Position, Matrix, p);
-        VectorAdd(o->Position, p, o->Tails[0][0]);
-        Vector(o->Scale * 0.5f, 0.f, 0.f, Position);
-        VectorRotate(Position, Matrix, p);
-        VectorAdd(o->Position, p, o->Tails[0][1]);
-        Vector(0.f, -o->Scale * 0.5f, 0.f, Position);
-        VectorRotate(Position, Matrix, p);
-        VectorAdd(o->Position, p, o->Tails[0][2]);
-        Vector(0.f, o->Scale * 0.5f, 0.f, Position);
-        VectorRotate(Position, Matrix, p);
-        VectorAdd(o->Position, p, o->Tails[0][3]);
-    }
+    JointQuad quad;
+    WriteQuad(quad, joint->Position, joint->Scale, matrix, axis != 0);
+    PushJointQuad(joint, quad);
 }
 
-void CreateTail(JOINT* o, float Matrix[3][4], bool Blur)
+void CreateTail(JOINT* joint, float matrix[3][4], bool blur)
 {
-    if (o->MaxTails <= 0)
+    if (joint->MaxTails <= 0)
         return;
 
-    const int maxTailIdx = std::min<int>(o->MaxTails, MAX_TAILS) - 1;
-    //return; // TODO
-    if (Blur == true)
+    JointQuad quad;
+    WriteQuad(quad, joint->Position, joint->Scale, matrix, false);
+    if (blur && joint->NumTails > 0)
     {
-        int i = 0;
-        for (i = 0; i < 2; i++)
-        {
-            o->NumTails++;
-            if (o->NumTails > maxTailIdx)
-            {
-                o->NumTails = maxTailIdx;
-            }
-
-            for (int j = o->NumTails - 1; j >= 0; j--)
-            {
-                for (int k = 0; k < 4; k++)
-                    VectorCopy(o->Tails[j][k], o->Tails[j + 1][k]);
-            }
-
-            if (i == 0 && (int)o->NumTails > 1)
-            {
-                vec3_t Position, p;
-                Vector(-o->Scale * 0.5f, 0.f, 0.f, Position);
-                VectorRotate(Position, Matrix, p);
-                VectorAdd(o->Position, p, o->Tails[0][0]);
-                o->Tails[0][0][0] = (o->Tails[0][0][0] + o->Tails[1][0][0]) / 2.f;
-                o->Tails[0][0][1] = (o->Tails[0][0][1] + o->Tails[1][0][1]) / 2.f;
-                o->Tails[0][0][2] = (o->Tails[0][0][2] + o->Tails[1][0][2]) / 2.f;
-                Vector(o->Scale * 0.5f, 0.f, 0.f, Position);
-                VectorRotate(Position, Matrix, p);
-                VectorAdd(o->Position, p, o->Tails[0][1]);
-                o->Tails[0][1][0] = (o->Tails[0][1][0] + o->Tails[1][1][0]) / 2.f;
-                o->Tails[0][1][1] = (o->Tails[0][1][1] + o->Tails[1][1][1]) / 2.f;
-                o->Tails[0][1][2] = (o->Tails[0][1][2] + o->Tails[1][1][2]) / 2.f;
-                Vector(0.f, 0.f, -o->Scale * 0.5f, Position);
-                VectorRotate(Position, Matrix, p);
-                VectorAdd(o->Position, p, o->Tails[0][2]);
-                o->Tails[0][2][0] = (o->Tails[0][2][0] + o->Tails[1][2][0]) / 2.f;
-                o->Tails[0][2][1] = (o->Tails[0][2][1] + o->Tails[1][2][1]) / 2.f;
-                o->Tails[0][2][2] = (o->Tails[0][2][2] + o->Tails[1][2][2]) / 2.f;
-                Vector(0.f, 0.f, o->Scale * 0.5f, Position);
-                VectorRotate(Position, Matrix, p);
-                VectorAdd(o->Position, p, o->Tails[0][3]);
-                o->Tails[0][3][0] = (o->Tails[0][3][0] + o->Tails[1][3][0]) / 2.f;
-                o->Tails[0][3][1] = (o->Tails[0][3][1] + o->Tails[1][3][1]) / 2.f;
-                o->Tails[0][3][2] = (o->Tails[0][3][2] + o->Tails[1][3][2]) / 2.f;
-            }
-            else
-            {
-                vec3_t Position, p;
-
-                Vector(-o->Scale * 0.5f, 0.f, 0.f, Position);
-                VectorRotate(Position, Matrix, p);
-                VectorAdd(o->Position, p, o->Tails[0][0]);
-
-                Vector(o->Scale * 0.5f, 0.f, 0.f, Position);
-                VectorRotate(Position, Matrix, p);
-                VectorAdd(o->Position, p, o->Tails[0][1]);
-
-                Vector(0.f, 0.f, -o->Scale * 0.5f, Position);
-                VectorRotate(Position, Matrix, p);
-                VectorAdd(o->Position, p, o->Tails[0][2]);
-
-                Vector(0.f, 0.f, o->Scale * 0.5f, Position);
-                VectorRotate(Position, Matrix, p);
-                VectorAdd(o->Position, p, o->Tails[0][3]);
-            }
-        }
+        auto& previous = At(joint, 0);
+        JointQuad middle;
+        for (int vertex = 0; vertex < 4; ++vertex)
+            for (int axis = 0; axis < 3; ++axis)
+                middle[vertex][axis] = (quad[vertex][axis] + previous[vertex][axis]) * 0.5f;
+        PushJointQuad(joint, middle);
     }
-    else
+    else if (blur)
     {
-        o->NumTails++;
-        if (o->NumTails > maxTailIdx)
-        {
-            o->NumTails = maxTailIdx;
-        }
-
-        // TODO: Instead of copying, leave it and add new tail values at the end
-        // We need something like a circular buffer here ...
-        for (int j = o->NumTails - 1; j >= 0; j--)
-        {
-            for (int k = 0; k < 4; k++)
-                VectorCopy(o->Tails[j][k], o->Tails[j + 1][k]);
-        }
-
-        vec3_t Position, p;
-
-        Vector(-o->Scale * 0.5f, 0.f, 0.f, Position);
-        VectorRotate(Position, Matrix, p);
-        VectorAdd(o->Position, p, o->Tails[0][0]);
-
-        Vector(o->Scale * 0.5f, 0.f, 0.f, Position);
-        VectorRotate(Position, Matrix, p);
-        VectorAdd(o->Position, p, o->Tails[0][1]);
-
-        Vector(0.f, 0.f, -o->Scale * 0.5f, Position);
-        VectorRotate(Position, Matrix, p);
-        VectorAdd(o->Position, p, o->Tails[0][2]);
-
-        Vector(0.f, 0.f, o->Scale * 0.5f, Position);
-        VectorRotate(Position, Matrix, p);
-        VectorAdd(o->Position, p, o->Tails[0][3]);
+        PushJointQuad(joint, quad);
     }
+    PushJointQuad(joint, quad);
 }
-
-/*void MoveShpere(vec3_t Position,vec3_t Angle)
-{
-OBJECT *to = &Hero->Object;
-vec3_t Range;
-VectorSubtract(Position,to->Position,Range);
-float Distance = Range[0]*Range[0]+Range[1]*Range[1];
-float CollisionRange = 100.f*100.f;
-if(Distance <= CollisionRange)
-{
-float Rotation = 360.f-CreateAngle2D(Position, to->Position);
-Angle[2] = TurnAngle2(Angle[2],Rotation,FarAngle(Angle[2],Rotation)*0.2f);
-}
-else Angle[2] = TurnAngle2(Angle[2],0.f,FarAngle(Angle[2],0.f)*0.5f);
-}*/
 
 //LONG FAR PASCAL WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 void MoveJoint(JOINT* o, int iIndex)
 {
+    ++History(o).geometryRevision;
+    if (!TargetStillLive(o))
+    {
+        o->Live = false;
+        return;
+    }
+
+    if (o->Target)
+    {
+        auto& history = History(o);
+        if (!Tail::PositionGapWithin(o->Target->Position, history.trackedTargetPosition, MaxTargetStep))
+        {
+            history.hasTails = false;
+            o->NumTails = -1;
+        }
+        VectorCopy(o->Target->Position, history.trackedTargetPosition);
+    }
+
     float  Height;
     vec3_t Light;
     float  Luminosity;
@@ -3080,6 +3138,7 @@ void MoveJoint(JOINT* o, int iIndex)
     float dy       = o->Position[1] - o->TargetPosition[1];
 
     float Matrix[3][4];
+    AngleMatrix(o->Angle, Matrix);
 
     if (!(o->Type == BITMAP_JOINT_FORCE && o->SubType == 0) && !(o->Type == BITMAP_JOINT_THUNDER && o->SubType == 15) &&
         o->Type != BITMAP_LIGHT && o->Type != BITMAP_PIERCING && o->Type != BITMAP_FLARE_FORCE &&
@@ -3087,7 +3146,6 @@ void MoveJoint(JOINT* o, int iIndex)
         !(o->Type == MODEL_SPEARSKILL && (o->SubType == 5 || o->SubType == 6 || o->SubType == 7 || o->SubType == 8)) &&
         !((o->Type == BITMAP_FLARE) && (o->SubType == 42)) && !((o->Type == BITMAP_FLASH) && (o->SubType == 6)))
     {
-        AngleMatrix(o->Angle, Matrix);
         if (o->Velocity != 0.0f)
         {
             Vector(0.f, -o->Velocity, 0.f, p);
@@ -3120,7 +3178,7 @@ void MoveJoint(JOINT* o, int iIndex)
             Vector(Luminosity, Luminosity, Luminosity, o->Light);
             Luminosity = -(float)(rand() % 4 + 4) * 0.01f;
             Vector(Luminosity, Luminosity, Luminosity, Light);
-            AddTerrainLight(o->Position[0], o->Position[1], Light, 4, PrimaryTerrainLight);
+            TrackJointLight(o->Position[0], o->Position[1], Light, 4, PrimaryTerrainLight);
             break;
         case BITMAP_SCOLPION_TAIL:
             if (o->Target == nullptr || !o->Target->Live)
@@ -3321,36 +3379,36 @@ void MoveJoint(JOINT* o, int iIndex)
                     {
                         case 2:
                         case 3:
-                            Luminosity = sinf(WorldTime * 0.002f) * 0.3f + 0.8f;
+                            Luminosity = sinf(JointTimeMs() * 0.002f) * 0.3f + 0.8f;
                             Vector(Luminosity * 0.5f, Luminosity * 0.1f, Luminosity, Light);
                             VectorMul(Light, o->Light, Light);
                             CreateParticle(BITMAP_LIGHTNING + 1, o->Position, o->Angle, Light);
                             break;
                         case 14:
                         case 15:
-                            Luminosity = sinf(WorldTime * 0.002f) * 0.3f + 0.8f;
+                            Luminosity = sinf(JointTimeMs() * 0.002f) * 0.3f + 0.8f;
                             Vector(Luminosity, Luminosity * 0.1f, Luminosity * 0.1f, Light);
                             CreateParticleFpsChecked(BITMAP_LIGHTNING + 1, o->Position, o->Angle, Light, 4);
                             break;
                         case 22:
                         case 23:
-                            Luminosity = sinf(WorldTime * 0.002f) * 0.2f + 0.8f;
+                            Luminosity = sinf(JointTimeMs() * 0.002f) * 0.2f + 0.8f;
                             Vector(Luminosity, Luminosity, Luminosity, Light);
                             VectorMul(Light, o->Light, Light);
                             CreateParticleFpsChecked(BITMAP_LIGHTNING + 1, o->Position, o->Angle, Light, 4);
                             break;
                         case 24:
                         case 25:
-                            Luminosity = sinf(WorldTime * 0.002f) * 0.1f + 0.2f;
+                            Luminosity = sinf(JointTimeMs() * 0.002f) * 0.1f + 0.2f;
                             Vector(Luminosity, Luminosity, Luminosity, Light);
                             VectorMul(Light, o->Light, Light);
-                            CreateSprite(BITMAP_FLARE + 1, o->Position, Luminosity, Light, o->Target);
+                            TrackJointSprite(BITMAP_FLARE + 1, o->Position, Luminosity, Light, o->Target);
                             break;
                         case 54:
-                            Luminosity = sinf(WorldTime * 0.002f) * 0.1f;
+                            Luminosity = sinf(JointTimeMs() * 0.002f) * 0.1f;
                             Vector(Luminosity, Luminosity, Luminosity, Light);
                             VectorMul(Light, o->Light, Light);
-                            CreateSprite(BITMAP_BLUR, o->Position, Luminosity, Light, o->Target);
+                            TrackJointSprite(BITMAP_BLUR, o->Position, Luminosity, Light, o->Target);
                             break;
                     }
                     break;
@@ -3499,7 +3557,7 @@ void MoveJoint(JOINT* o, int iIndex)
                     }
                     Luminosity = (float)(rand() % 4 + 8) * 0.03f;
                     Vector(Luminosity * 0.4f, Luminosity, Luminosity * 0.8f, Light);
-                    AddTerrainLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
+                    TrackJointLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
 
                     if (o->SubType == 6 || o->SubType == 9)
                     {
@@ -3507,13 +3565,13 @@ void MoveJoint(JOINT* o, int iIndex)
                     }
                     else if (o->SubType == 12 || o->SubType == 13)
                     {
-                        CreateSprite(BITMAP_LIGHT, o->Position, 1.f, o->Light, NULL);
-                        CreateSprite(BITMAP_SHINY + 1, o->Position, 1.f, o->Light, NULL, (float)(rand() % 360));
+                        TrackJointSprite(BITMAP_LIGHT, o->Position, 1.f, o->Light, NULL);
+                        TrackJointSprite(BITMAP_SHINY + 1, o->Position, 1.f, o->Light, NULL, (float)(rand() % 360));
                     }
                     else if (o->SubType == 44)
                     {
-                        CreateSprite(BITMAP_LIGHT, o->Position, 0.2f, o->Light, NULL);
-                        CreateSprite(BITMAP_SHINY + 1, o->Position, 0.1f, o->Light, NULL, (float)(rand() % 360));
+                        TrackJointSprite(BITMAP_LIGHT, o->Position, 0.2f, o->Light, NULL);
+                        TrackJointSprite(BITMAP_SHINY + 1, o->Position, 0.1f, o->Light, NULL, (float)(rand() % 360));
                     }
                     else if (o->SubType == 16)
                     {
@@ -3528,7 +3586,7 @@ void MoveJoint(JOINT* o, int iIndex)
                     else if (o->SubType == 45)
                     {
                         Vector(1.f, 1.f, 1.f, Light);
-                        CreateSprite(BITMAP_FLARE_RED, o->Position, 0.3f, Light, o->Target);
+                        TrackJointSprite(BITMAP_FLARE_RED, o->Position, 0.3f, Light, o->Target);
                     }
                     else
                     {
@@ -3572,7 +3630,7 @@ void MoveJoint(JOINT* o, int iIndex)
 
                     Luminosity = (float)(rand() % 4 + 8) * 0.03f;
                     Vector(Luminosity * 0.4f, Luminosity, Luminosity * 0.8f, Light);
-                    AddTerrainLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
+                    TrackJointLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
 
                     CreateParticleFpsChecked(BITMAP_LIGHTNING + 1, o->Position, o->Angle, o->Light, 5, 0.12f);
                 }
@@ -3607,19 +3665,19 @@ void MoveJoint(JOINT* o, int iIndex)
                     Luminosity = (float)(rand() % 4 + 8) * 0.03f;
                     Vector(Luminosity * 1.0f, Luminosity * 0.4, Luminosity * 0.3f, Light);
                     //Vector(Luminosity*0.3f,Luminosity*0.4,Luminosity*1.0f,Light);
-                    AddTerrainLight(o->Position[0], o->Position[1], Light, 1, PrimaryTerrainLight);
+                    TrackJointLight(o->Position[0], o->Position[1], Light, 1, PrimaryTerrainLight);
 
                     float  fLumi;
                     vec3_t vPos, vLight;
                     VectorCopy(o->Position, vPos);
-                    fLumi = (sinf(WorldTime * 0.002f) + 1.f) * 0.1f;
+                    fLumi = (sinf(JointTimeMs() * 0.002f) + 1.f) * 0.1f;
                     Vector(2.0f + fLumi, 1.0f + fLumi, 1.0f + fLumi, vLight);
-                    CreateSprite(BITMAP_POUNDING_BALL, vPos, 0.7f + fLumi, vLight, NULL, (WorldTime / 10.0f));
-                    fLumi = (sinf(WorldTime * 0.002f) + 1.f) * 1.0f;
+                    TrackJointSprite(BITMAP_POUNDING_BALL, vPos, 0.7f + fLumi, vLight, NULL, (JointTimeMs() / 10.0f));
+                    fLumi = (sinf(JointTimeMs() * 0.002f) + 1.f) * 1.0f;
                     Vector(2.0f + (rand() % 10) * 0.03f, 0.4f + (rand() % 10) * 0.03f, 0.4f + (rand() % 10) * 0.03f,
                            vLight);
-                    CreateSprite(BITMAP_LIGHT, vPos, 2.0f, vLight, NULL, -(WorldTime * 0.1f));
-                    CreateSprite(BITMAP_LIGHT, vPos, 2.0f, vLight, NULL, (WorldTime * 0.12f));
+                    TrackJointSprite(BITMAP_LIGHT, vPos, 2.0f, vLight, NULL, -(JointTimeMs() * 0.1f));
+                    TrackJointSprite(BITMAP_LIGHT, vPos, 2.0f, vLight, NULL, (JointTimeMs() * 0.12f));
                     Vector(1.0f, 0.6f, 0.4f, vLight);
                     CreateParticleFpsChecked(BITMAP_SMOKE, vPos, o->Angle, vLight, 31, 1.0f);
                 }
@@ -3648,10 +3706,10 @@ void MoveJoint(JOINT* o, int iIndex)
                 // Ancient blur
                 VectorSubtract(o->TargetPosition, o->Target->Position, Position);
                 VectorCopy(o->Target->Position, o->TargetPosition);
-                for (int j = o->NumTails - 1; j >= 0; j--)
+                for (int j = o->NumTails; j >= 0; --j)
                 {
                     for (int k = 0; k < 4; k++)
-                        VectorSubtract(o->Tails[j][k], Position, o->Tails[j][k]);
+                        VectorSubtract(At(o, j)[k], Position, At(o, j)[k]);
                 }
 
                 o->Position[0] = o->TargetPosition[0] + sinf(o->MultiUse * 0.1f) * o->Direction[0];
@@ -3680,10 +3738,10 @@ void MoveJoint(JOINT* o, int iIndex)
             {
                 VectorSubtract(o->TargetPosition, o->Target->Position, Position);
                 VectorCopy(o->Target->Position, o->TargetPosition);
-                for (int j = o->NumTails - 1; j >= 0; j--)
+                for (int j = o->NumTails; j >= 0; --j)
                 {
                     for (int k = 0; k < 4; k++)
-                        VectorSubtract(o->Tails[j][k], Position, o->Tails[j][k]);
+                        VectorSubtract(At(o, j)[k], Position, At(o, j)[k]);
                 }
 
                 o->Position[0] = o->TargetPosition[0] + sinf(o->MultiUse * 0.1f) * o->Direction[0];
@@ -3735,7 +3793,7 @@ void MoveJoint(JOINT* o, int iIndex)
 
                 VectorScale(o->Light, powf(1.f / 1.08f, FPS_ANIMATION_FACTOR), o->Light);
 
-                CreateSprite(BITMAP_SHINY + 1, p, (float)(rand() % 4 + 4) * 0.2f, o->Light, o->Target,
+                TrackJointSprite(BITMAP_SHINY + 1, p, (float)(rand() % 4 + 4) * 0.2f, o->Light, o->Target,
                              (float)(rand() % 360));
             }
             else if (o->SubType == 16)
@@ -3748,7 +3806,7 @@ void MoveJoint(JOINT* o, int iIndex)
 
                 VectorScale(o->Light, powf(1.f / 1.08f, FPS_ANIMATION_FACTOR), o->Light);
 
-                CreateSprite(BITMAP_SHINY + 1, p, (float)(rand() % 4 + 4) * 0.2f, o->Light, o->Target,
+                TrackJointSprite(BITMAP_SHINY + 1, p, (float)(rand() % 4 + 4) * 0.2f, o->Light, o->Target,
                              (float)(rand() % 360), 1);
             }
             else
@@ -3782,9 +3840,9 @@ void MoveJoint(JOINT* o, int iIndex)
                         }
 
                         if (o->SubType == 13)
-                            CreateSprite(BITMAP_LIGHT, o->Position, 1.f, o->Light, NULL);
+                            TrackJointSprite(BITMAP_LIGHT, o->Position, 1.f, o->Light, NULL);
                         else
-                            CreateSprite(BITMAP_LIGHT, o->Position, 1.f, o->Light, NULL);
+                            TrackJointSprite(BITMAP_LIGHT, o->Position, 1.f, o->Light, NULL);
                     }
                     else
                     {
@@ -3820,7 +3878,7 @@ void MoveJoint(JOINT* o, int iIndex)
                         float  fAlpha = (float)(6 - abs(o->LifeTime - 6)) * 0.15f;
                         vec3_t Light;
                         Light[0] = Light[1] = Light[2] = fAlpha;
-                        CreateSprite(BITMAP_SHINY + 1, p, (float)(rand() % 8 + 8) * 0.05f, Light, o->Target,
+                        TrackJointSprite(BITMAP_SHINY + 1, p, (float)(rand() % 8 + 8) * 0.05f, Light, o->Target,
                                      (float)(rand() % 360));
                     }
                 }
@@ -3828,14 +3886,14 @@ void MoveJoint(JOINT* o, int iIndex)
                 {
                     if ((int)o->LifeTime == 1)
                     {
-                        CreateSprite(BITMAP_SHINY + 1, p, (float)(rand() % 8 + 8) * 0.2f, o->Light, o->Target,
+                        TrackJointSprite(BITMAP_SHINY + 1, p, (float)(rand() % 8 + 8) * 0.2f, o->Light, o->Target,
                                      (float)(rand() % 360));
                     }
                     if (o->SubType == 11)
                     {
                         Luminosity = (float)(rand() % 4 + 4) * 0.01f;
                         Vector(Luminosity, Luminosity, Luminosity, Light);
-                        AddTerrainLight(p[0], p[1], Light, 1, PrimaryTerrainLight);
+                        TrackJointLight(p[0], p[1], Light, 1, PrimaryTerrainLight);
                     }
                 }
             }
@@ -3966,13 +4024,13 @@ void MoveJoint(JOINT* o, int iIndex)
                     Vector(Luminosity, Luminosity, Luminosity, o->Light);
                     Luminosity = -(float)(rand() % 4 + 4) * 0.01f;
                     Vector(Luminosity, Luminosity, Luminosity, Light);
-                    AddTerrainLight(o->Position[0], o->Position[1], Light, 4, PrimaryTerrainLight);
+                    TrackJointLight(o->Position[0], o->Position[1], Light, 4, PrimaryTerrainLight);
                 }
             }
             else if (1 == o->SubType)
             {
                 Vector(.8f, 0.4f, 1.f, Light);
-                CreateSprite(BITMAP_LIGHT, o->Position, 4.0f, Light, o->Target, (float)(rand() % 360), 0);
+                TrackJointSprite(BITMAP_LIGHT, o->Position, 4.0f, Light, o->Target, (float)(rand() % 360), 0);
             }
             else if (o->SubType == 3 || o->SubType == 13)
             {
@@ -4028,8 +4086,8 @@ void MoveJoint(JOINT* o, int iIndex)
                         Scale = 2.f * (o->LifeTime / 10) + 2.f;
                     }
                 }
-                CreateSprite(BITMAP_LIGHT, o->Position, Scale, Light, o->Target, (float)(rand() % 360), 0);
-                CreateSprite(BITMAP_SHINY + 1, o->Position, Scale / 2.f, Light, o->Target, (float)(rand() % 360), 0);
+                TrackJointSprite(BITMAP_LIGHT, o->Position, Scale, Light, o->Target, (float)(rand() % 360), 0);
+                TrackJointSprite(BITMAP_SHINY + 1, o->Position, Scale / 2.f, Light, o->Target, (float)(rand() % 360), 0);
             }
             else if (o->SubType == 2 || o->SubType == 6 || o->SubType == 7 || o->SubType == 21 || o->SubType == 22 ||
                      o->SubType == 23)
@@ -4089,11 +4147,11 @@ void MoveJoint(JOINT* o, int iIndex)
 
                 if (o->SubType == 22 || o->SubType == 23)
                 {
-                    CreateSprite(BITMAP_FLAME, o->Position, (o->Scale + (20 - o->LifeTime) / 5), Light, o->Target,
+                    TrackJointSprite(BITMAP_FLAME, o->Position, (o->Scale + (20 - o->LifeTime) / 5), Light, o->Target,
                                  (float)(rand() % 360), 0);
                 }
                 else
-                    CreateSprite(BITMAP_LIGHT, o->Position, (4.0f + (20 - o->LifeTime) / 5), Light, o->Target,
+                    TrackJointSprite(BITMAP_LIGHT, o->Position, (4.0f + (20 - o->LifeTime) / 5), Light, o->Target,
                                  (float)(rand() % 360), 0);
 
                 o->Velocity += FPS_ANIMATION_FACTOR * 5.f;
@@ -4143,7 +4201,7 @@ void MoveJoint(JOINT* o, int iIndex)
                 {
                     CreateJoint(BITMAP_JOINT_SPIRIT, Position, Position, o->Angle, 12, NULL, 0.9f);
                 }
-                //			CreateSprite(BITMAP_FIRE+1,Position,2.0f,Light,o->Target,(float)(rand()%360),0);
+                //			TrackJointSprite(BITMAP_FIRE+1,Position,2.0f,Light,o->Target,(float)(rand()%360),0);
                 o->Position[0] += (cosf(o->Angle[2]) * 20.0f) * FPS_ANIMATION_FACTOR;
                 o->Position[1] += (sinf(o->Angle[2]) * 20.0f) * FPS_ANIMATION_FACTOR;
             }
@@ -4218,7 +4276,7 @@ void MoveJoint(JOINT* o, int iIndex)
                     }
                 }
                 //CreateParticle(BITMAP_FIRE+1,Position,o->Angle,Light,5,0.9f);
-                //			CreateSprite(BITMAP_FIRE+1,Position,2.0f,Light,o->Target,(float)(rand()%360),0);
+                //			TrackJointSprite(BITMAP_FIRE+1,Position,2.0f,Light,o->Target,(float)(rand()%360),0);
                 o->Position[0] += (sinf(o->Angle[2]) * (30.0f + o->PKKey * 0.1f)) * FPS_ANIMATION_FACTOR;
                 o->Position[1] -= (cosf(o->Angle[2]) * (30.0f + o->PKKey * 0.1f)) * FPS_ANIMATION_FACTOR;
             }
@@ -4343,8 +4401,8 @@ void MoveJoint(JOINT* o, int iIndex)
                     o->Scale += (3.0f) * FPS_ANIMATION_FACTOR;
                 }
 
-                CreateSprite(BITMAP_LIGHT, o->Position, 0.5f, o->Light, o->Target);
-                CreateSprite(BITMAP_DS_SHOCK, o->Position, 0.15f, o->Light, o->Target);
+                TrackJointSprite(BITMAP_LIGHT, o->Position, 0.5f, o->Light, o->Target);
+                TrackJointSprite(BITMAP_DS_SHOCK, o->Position, 0.15f, o->Light, o->Target);
 
                 if ((int)o->LifeTime == 10)
                 {
@@ -4393,7 +4451,7 @@ void MoveJoint(JOINT* o, int iIndex)
             }
             Luminosity = (float)(rand() % 4 + 4) * 0.1f;
             Vector(Luminosity, Luminosity * 0.6f, Luminosity * 0.2f, Light);
-            AddTerrainLight(o->Position[0], o->Position[1], Light, 4, PrimaryTerrainLight);
+            TrackJointLight(o->Position[0], o->Position[1], Light, 4, PrimaryTerrainLight);
             Vector(0.f, -o->Velocity * FPS_ANIMATION_FACTOR, 0.f, Position);
             VectorRotate(Position, Matrix, p);
             VectorAddScaled(o->Position, p, o->Position, FPS_ANIMATION_FACTOR);
@@ -4567,7 +4625,7 @@ void MoveJoint(JOINT* o, int iIndex)
                 {
                     float fLumi = (float)(rand() % 4 + 4) * 0.1f;
                     Vector(fLumi * 1.5f, fLumi * 0.6f, fLumi * 0.6f, Light);
-                    AddTerrainLight(o->Position[0], o->Position[1], Light, 1, PrimaryTerrainLight);
+                    TrackJointLight(o->Position[0], o->Position[1], Light, 1, PrimaryTerrainLight);
 
                     if (rand_fps_check(10))
                     {
@@ -4594,10 +4652,10 @@ void MoveJoint(JOINT* o, int iIndex)
                 if (0 == o->SubType || o->SubType == 4 || o->SubType == 9 || o->SubType == 10 || o->SubType == 11 ||
                     o->SubType == 14 || o->SubType == 16)
                 {
-                    for (int j = o->NumTails - 1; j >= 0; j--)
+                    for (int j = o->NumTails; j >= 0; --j)
                     {
                         for (int k = 0; k < 4; k++)
-                            VectorSubtract(o->Tails[j][k], o->TargetPosition, o->Tails[j][k]);
+                            VectorSubtract(At(o, j)[k], o->TargetPosition, At(o, j)[k]);
                     }
                 }
 
@@ -4624,18 +4682,18 @@ void MoveJoint(JOINT* o, int iIndex)
                         break;
                     }
 
-                    for (int j = o->NumTails - 1; j >= 0; j--)
+                    for (int j = o->NumTails; j >= 0; --j)
                     {
                         for (int k = 0; k < 4; k++)
-                            VectorSubtract(o->Tails[j][k], o->StartPosition, o->Tails[j][k]);
+                            VectorSubtract(At(o, j)[k], o->StartPosition, At(o, j)[k]);
                     }
                     VectorCopy(o->Target->Owner->Position, o->StartPosition);
                     VectorCopy(o->Target->Position, o->TargetPosition);
 
-                    for (int j = o->NumTails - 1; j >= 0; j--)
+                    for (int j = o->NumTails; j >= 0; --j)
                     {
                         for (int k = 0; k < 4; k++)
-                            VectorAdd(o->Tails[j][k], o->StartPosition, o->Tails[j][k]);
+                            VectorAdd(At(o, j)[k], o->StartPosition, At(o, j)[k]);
                     }
                 }
                 else
@@ -4647,13 +4705,13 @@ void MoveJoint(JOINT* o, int iIndex)
                 if (0 == o->SubType || o->SubType == 4 || o->SubType == 9 || o->SubType == 10 || o->SubType == 11 ||
                     o->SubType == 14 || o->SubType == 16)
                 {
-                    for (int j = o->NumTails - 1; j >= 0; j--)
+                    for (int j = o->NumTails; j >= 0; --j)
                     {
                         for (int k = 0; k < 4; k++)
-                            VectorAdd(o->Tails[j][k], o->TargetPosition, o->Tails[j][k]);
+                            VectorAdd(At(o, j)[k], o->TargetPosition, At(o, j)[k]);
                     }
                 }
-                int iFrame = static_cast<int>(WorldTime / 40.f);
+                int iFrame = static_cast<int>(JointTimeMs() / 40.f);
 
                 iFrame = ((iIndex % 2) ? iFrame : -iFrame) + iIndex * 53731;
 
@@ -4815,7 +4873,7 @@ void MoveJoint(JOINT* o, int iIndex)
                 {
                     Luminosity = (float)(rand() % 4 + 4) * 0.04f;
                     Vector(Luminosity * 0.4f, Luminosity * 0.4f, Luminosity * 0.4f, Light);
-                    AddTerrainLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
+                    TrackJointLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
                 }
 
                 Vector(0.f, -o->Velocity * FPS_ANIMATION_FACTOR, 0.f, Position);
@@ -4885,7 +4943,7 @@ void MoveJoint(JOINT* o, int iIndex)
                 {
                     Vector(Luminosity * 0.f, Luminosity * 0.1f, Luminosity * 0.2f, Light);
                 }
-                AddTerrainLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
+                TrackJointLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
                 Vector(0.f, -o->Velocity, 0.f, Position);
                 VectorRotate(Position, Matrix, p);
                 VectorAddScaled(o->Position, p, o->Position, FPS_ANIMATION_FACTOR);
@@ -4904,7 +4962,7 @@ void MoveJoint(JOINT* o, int iIndex)
                     {
                         VectorCopy(o->TargetPosition, Position);
                         Position[2] += (30.f) * FPS_ANIMATION_FACTOR;
-                        CreateSprite(BITMAP_SHINY + 1, Position, (float)(rand() % 8 + 8) * 0.2f, o->Light, NULL,
+                        TrackJointSprite(BITMAP_SHINY + 1, Position, (float)(rand() % 8 + 8) * 0.2f, o->Light, NULL,
                                      (float)(rand() % 360));
                     }
                     break;
@@ -5149,7 +5207,7 @@ void MoveJoint(JOINT* o, int iIndex)
                         }
                         if (o->SubType == 0 || o->SubType == 27)
                         {
-                            if ((int)WorldTime % 1000 < 500 && rand_fps_check(16))
+                            if ((int)JointTimeMs() % 1000 < 500 && rand_fps_check(16))
                             {
                                 Vector((float)(rand() % 100 - 50), (float)(rand() % 100 - 50),
                                        (float)(rand() % 120 - 60), Position);
@@ -5180,7 +5238,7 @@ void MoveJoint(JOINT* o, int iIndex)
                         if (o->SubType == 27)
                             VectorCopy(o->Light, Light);
 
-                        AddTerrainLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
+                        TrackJointLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
                     }
                 }
 
@@ -5329,8 +5387,8 @@ void MoveJoint(JOINT* o, int iIndex)
                 {
                     Vector(o->Light[0] * 0.5f, o->Light[1] * 0.6f, o->Light[2], Light);
 
-                    CreateSprite(BITMAP_SHINY + 1, o->TargetPosition, 1.5f, Light, NULL, (float)((rand() % 360)));
-                    CreateSprite(BITMAP_SHINY + 1, o->TargetPosition, 1.5f, Light, NULL, (float)((rand() % 360)));
+                    TrackJointSprite(BITMAP_SHINY + 1, o->TargetPosition, 1.5f, Light, NULL, (float)((rand() % 360)));
+                    TrackJointSprite(BITMAP_SHINY + 1, o->TargetPosition, 1.5f, Light, NULL, (float)((rand() % 360)));
                     CreateParticleFpsChecked(BITMAP_TRUE_BLUE, o->TargetPosition, o->Angle, Light);
                 }
                 else if (o->SubType == 3)
@@ -5377,8 +5435,8 @@ void MoveJoint(JOINT* o, int iIndex)
                     VectorCopy(o->TargetPosition, o->Position);
                     CreateTail(o, Matrix);
 
-                    CreateSprite(BITMAP_SHINY + 1, o->TargetPosition, 1.5f, o->Light, NULL, (float)((rand() % 360)));
-                    CreateSprite(BITMAP_SHINY + 1, o->TargetPosition, 1.5f, o->Light, NULL, (float)((rand() % 360)));
+                    TrackJointSprite(BITMAP_SHINY + 1, o->TargetPosition, 1.5f, o->Light, NULL, (float)((rand() % 360)));
+                    TrackJointSprite(BITMAP_SHINY + 1, o->TargetPosition, 1.5f, o->Light, NULL, (float)((rand() % 360)));
                     if (o->LifeTime < 8)
                     {
                         VectorScale(o->Light, powf(1.f / 1.4f, FPS_ANIMATION_FACTOR), o->Light);
@@ -5674,7 +5732,7 @@ void MoveJoint(JOINT* o, int iIndex)
                     o->Position[2] += (o->Direction[2]) * FPS_ANIMATION_FACTOR;
                     VectorScale(o->Light, powf(1.f / 1.1f, FPS_ANIMATION_FACTOR), o->Light);
                 }
-                AddTerrainLight(o->Position[0], o->Position[1], o->Light, 1, PrimaryTerrainLight);
+                TrackJointLight(o->Position[0], o->Position[1], o->Light, 1, PrimaryTerrainLight);
             }
             else if (o->SubType == 42)
             {
@@ -5704,7 +5762,7 @@ void MoveJoint(JOINT* o, int iIndex)
                     Vector(0.f, 0.f, 0.f, Angle);
                     CreateJointFpsChecked(BITMAP_FLARE, o->Position, o->Position, Angle, 41, NULL, o->Scale);
                 }
-                AddTerrainLight(o->TargetPosition[0], o->TargetPosition[1], o->Light, 2, PrimaryTerrainLight);
+                TrackJointLight(o->TargetPosition[0], o->TargetPosition[1], o->Light, 2, PrimaryTerrainLight);
             }
             else if (o->SubType == 19)
             {
@@ -5718,12 +5776,12 @@ void MoveJoint(JOINT* o, int iIndex)
             }
             else if (o->SubType == 40)
             {
-                static int lMax    = o->LifeTime;
+                const float lMax = History(o).startLifetime;
                 int        radious = 50.f;
                 vec3_t     vPos;
                 vec3_t     backPos;
                 o->m_bCreateTails = false;
-                o->NumTails       = 0;
+                o->NumTails       = -1;
 
                 VectorCopy(o->Position, backPos);
                 for (int i = 0; i < MAX_TAILS; ++i)
@@ -5813,7 +5871,7 @@ void MoveJoint(JOINT* o, int iIndex)
                     }
                 }
 
-                int iFrame = static_cast<int>(WorldTime / 40.f);
+                int iFrame = static_cast<int>(JointTimeMs() / 40.f);
 
                 iFrame = ((iIndex % 2) ? iFrame : -iFrame) + iIndex * 53731;
 
@@ -5931,11 +5989,11 @@ void MoveJoint(JOINT* o, int iIndex)
                 {
                     if (o->SubType != 47)
                     {
-                        CreateSprite(BITMAP_SHINY + 1, o->Position, (float)(rand() % 2 + 8) * 0.10f, Light, o->Target,
+                        TrackJointSprite(BITMAP_SHINY + 1, o->Position, (float)(rand() % 2 + 8) * 0.10f, Light, o->Target,
                                      (float)(rand() % 360));
-                        CreateSprite(BITMAP_LIGHT, o->Position, (float)(rand() % 2 + 8) * 0.18f, Light, o->Target,
+                        TrackJointSprite(BITMAP_LIGHT, o->Position, (float)(rand() % 2 + 8) * 0.18f, Light, o->Target,
                                      (float)(rand() % 360));
-                        CreateSprite(BITMAP_LIGHT, o->Position, (float)(rand() % 2 + 8) * 0.18f, Light, o->Target,
+                        TrackJointSprite(BITMAP_LIGHT, o->Position, (float)(rand() % 2 + 8) * 0.18f, Light, o->Target,
                                      (float)(rand() % 360));
                     }
                 }
@@ -6009,10 +6067,10 @@ void MoveJoint(JOINT* o, int iIndex)
                 VectorSubtract(o->TargetPosition, o->Target->Position, Position);
                 VectorCopy(o->Target->Position, o->TargetPosition);
 
-                for (int j = o->NumTails - 1; j >= 0; j--)
+                for (int j = o->NumTails; j >= 0; --j)
                 {
                     for (int k = 0; k < 4; k++)
-                        VectorSubtract(o->Tails[j][k], Position, o->Tails[j][k]);
+                        VectorSubtract(At(o, j)[k], Position, At(o, j)[k]);
                 }
 
                 if (o->LifeTime < 20)
@@ -6139,8 +6197,8 @@ void MoveJoint(JOINT* o, int iIndex)
                         o->Position[2] += (o->Direction[2]) * FPS_ANIMATION_FACTOR;
                         VectorScale(o->Light, powf(1.f / 1.05f, FPS_ANIMATION_FACTOR), o->Light);
 
-                        CreateSprite(BITMAP_PIN_LIGHT, o->Position, 1.5f, o->Light, NULL);
-                        CreateSprite(BITMAP_PIN_LIGHT, o->Position, 0.5f, o->Light, NULL);
+                        TrackJointSprite(BITMAP_PIN_LIGHT, o->Position, 1.5f, o->Light, NULL);
+                        TrackJointSprite(BITMAP_PIN_LIGHT, o->Position, 0.5f, o->Light, NULL);
 
                         if (o->Position[2] >= 400.f)
                         {
@@ -6207,7 +6265,7 @@ void MoveJoint(JOINT* o, int iIndex)
                 }
                 Luminosity = (float)(rand() % 4 + 8) * 0.03f;
                 Vector(Luminosity * 0.4f, Luminosity * 0.8f, Luminosity * 0.4f, Light);
-                AddTerrainLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
+                TrackJointLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
             }
             else if (o->SubType == 16)
             {
@@ -6242,7 +6300,7 @@ void MoveJoint(JOINT* o, int iIndex)
                 }
                 Luminosity = 1.f;
                 Vector(Luminosity * 1.0f, Luminosity * 1.0f, Luminosity * 1.0f, Light);
-                AddTerrainLight(o->Position[0], o->Position[1], Light, 1, PrimaryTerrainLight);
+                TrackJointLight(o->Position[0], o->Position[1], Light, 1, PrimaryTerrainLight);
             }
             else if (o->SubType == 6)
             {
@@ -6281,7 +6339,7 @@ void MoveJoint(JOINT* o, int iIndex)
                     }
                     Luminosity = (float)(rand() % 4 + 8) * 0.03f;
                     Vector(Luminosity * 0.4f, Luminosity, Luminosity * 0.8f, Light);
-                    AddTerrainLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
+                    TrackJointLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
                 }
                 else
                 {
@@ -6336,7 +6394,7 @@ void MoveJoint(JOINT* o, int iIndex)
                     }
                     if (o->SubType == 14 && o->Live == true)
                     {
-                        CreateSprite(BITMAP_SPARK + 1, o->Position, 5.0f, o->Light, NULL);
+                        TrackJointSprite(BITMAP_SPARK + 1, o->Position, 5.0f, o->Light, NULL);
 
                         CreateParticleFpsChecked(BITMAP_SMOKE, o->Position, o->Angle, o->Light, 34, 1.0f);
                         CreateParticleFpsChecked(BITMAP_SMOKE, o->Position, o->Angle, o->Light, 35, 1.0f);
@@ -6360,7 +6418,7 @@ void MoveJoint(JOINT* o, int iIndex)
                     {
                         Luminosity = (float)(rand() % 4 + 8) * 0.03f;
                         Vector(Luminosity * 0.4f, Luminosity, Luminosity * 0.8f, Light);
-                        AddTerrainLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
+                        TrackJointLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
                     }
                 }
                 else
@@ -6604,8 +6662,8 @@ void MoveJoint(JOINT* o, int iIndex)
                     Vector(0.1f, 0.6f, 1.f, Light);
 
                     CreateJointFpsChecked(BITMAP_FLARE_BLUE, o->Position, o->Position, o->Angle, 6, NULL, 30.0f);
-                    CreateSprite(BITMAP_LIGHT, o->Position, 1.6f, Light, NULL);
-                    CreateSprite(BITMAP_SHINY + 1, o->Position, 1.5f, Light, NULL, WorldTime * 0.1f);
+                    TrackJointSprite(BITMAP_LIGHT, o->Position, 1.6f, Light, NULL);
+                    TrackJointSprite(BITMAP_SHINY + 1, o->Position, 1.5f, Light, NULL, JointTimeMs() * 0.1f);
                 }
             }
             else if (o->SubType == 7 || o->SubType == 20)
@@ -6713,7 +6771,9 @@ void MoveJoint(JOINT* o, int iIndex)
         case BITMAP_FLARE_FORCE:
             if (o->SubType == 5 || o->SubType == 6 || o->SubType == 7)
             {
-                if (o->Target != NULL)
+                if (o->Target && o->Target->BoneTransform && o->Target->Type >= 0 &&
+                    o->Target->Type < MAX_MODELS && o->MultiUse >= 0.f &&
+                    o->MultiUse < Models[o->Target->Type].NumBones)
                 {
                     vec3_t Direction, Angle;
 
@@ -6724,7 +6784,7 @@ void MoveJoint(JOINT* o, int iIndex)
                     b->TransformPosition(o->Target->BoneTransform[(int)o->MultiUse], p, o->StartPosition, true);
                     VectorCopy(o->StartPosition, o->Position);
 
-                    o->NumTails          = 0;
+                    o->NumTails          = -1;
                     int MaxTails         = std::min<int>(o->MaxTails, o->Weapon);
                     o->MaxTails          = MaxTails;
                     o->TargetPosition[1] = o->TargetPosition[2];
@@ -6760,7 +6820,7 @@ void MoveJoint(JOINT* o, int iIndex)
 
                         if ((i % 2) == 0)
                         {
-                            CreateSprite(BITMAP_FLARE, o->StartPosition, o->Light[0] / 2.f, o->Light, NULL);
+                            TrackJointSprite(BITMAP_FLARE, o->StartPosition, o->Light[0] / 2.f, o->Light, NULL);
                         }
                     }
                     o->MaxTails++;
@@ -6942,16 +7002,16 @@ void MoveJoint(JOINT* o, int iIndex)
                 }
                 if (o->SubType < 2)
                 {
-                    CreateSprite(BITMAP_FLARE, o->Position, 1.f, o->Light, NULL, (float)(rand() % 360));
+                    TrackJointSprite(BITMAP_FLARE, o->Position, 1.f, o->Light, NULL, (float)(rand() % 360));
                 }
                 else if (o->SubType == 5)
                 {
-                    CreateSprite(BITMAP_FLARE, o->Position, 2.5f, o->Light, NULL, (float)(rand() % 360));
+                    TrackJointSprite(BITMAP_FLARE, o->Position, 2.5f, o->Light, NULL, (float)(rand() % 360));
                 }
                 else
                 {
                     Vector(0.f, 1.f, 1.f, Light);
-                    CreateSprite(BITMAP_SHINY + 2, o->Position, 1.6f, Light, NULL, (float)(rand() % 360));
+                    TrackJointSprite(BITMAP_SHINY + 2, o->Position, 1.6f, Light, NULL, (float)(rand() % 360));
                 }
             }
             else if (o->SubType == 4)
@@ -7041,8 +7101,8 @@ void MoveJoint(JOINT* o, int iIndex)
                     VectorCopy(o->Light, Light);
                     float Scale = 2.f * (o->LifeTime / 10) + 2.f;
 
-                    //CreateSprite(BITMAP_LIGHT,o->Position,Scale,Light,o->Target,(float)(rand()%360),0);
-                    //CreateSprite(BITMAP_SHINY+1,o->Position,Scale/2.f,Light,o->Target,(float)(rand()%360),0);
+                    //TrackJointSprite(BITMAP_LIGHT,o->Position,Scale,Light,o->Target,(float)(rand()%360),0);
+                    //TrackJointSprite(BITMAP_SHINY+1,o->Position,Scale/2.f,Light,o->Target,(float)(rand()%360),0);
                 }
                 break;
             }
@@ -7134,12 +7194,17 @@ void MoveJoint(JOINT* o, int iIndex)
             CreateTail(o, Matrix);
     }
 
+    if (o->NumTails > 0 && o->Type == BITMAP_JOINT_THUNDER + 1 && o->SubType == 6)
+        o->Velocity *= 1.f / 1.1f;
+    if (o->NumTails > 1 && o->Type == BITMAP_JOINT_HEALING && (o->SubType == 9 || o->SubType == 10))
+        VectorScale(o->Light, powf(0.9978f, static_cast<float>(o->NumTails - 1)), o->Light);
+
     o->LifeTime -= FPS_ANIMATION_FACTOR;
     if (o->LifeTime < 0)
     {
         o->Live = false;
     }
-    else if (0 != (((int)o->LifeTime) % 12))
+    else if (o->Live && 0 != (((int)o->LifeTime) % 12))
     {
         switch (o->Type)
         {
@@ -7156,416 +7221,547 @@ void MoveJoint(JOINT* o, int iIndex)
 
 void MoveJoints()
 {
-    for (int i = 0; i < MAX_JOINTS; i++)
+    if (s_LastJointWorld != gMapManager.WorldActive || s_LastJointScene != static_cast<int>(SceneFlag))
     {
-        JOINT* o = &Joints[i];
-        if (o->Live)
+        s_LastJointWorld = gMapManager.WorldActive;
+        s_LastJointScene = static_cast<int>(SceneFlag);
+        s_JointClock = {};
+        s_JointLights.clear();
+        s_JointSprites.clear();
+    }
+
+    bool stepped = false;
+    s_JointClock.Advance(WorldTime, [&stepped](double tickMs) {
+        stepped = true;
+        JointReferenceStep step;
+        s_JointTickMs = tickMs;
+        s_JointLights.clear();
+        s_JointSprites.clear();
+
+        for (int i : Render::Effects::Pools::joints.Visit(Joints))
         {
-            MoveJoint(o, i);
+            JOINT* o = &Joints[i];
+            if (o->Live && s_JointHistory[i].createdMs <= tickMs + 1e-5)
+            {
+                s_StepJointIndex = i;
+                MoveJoint(o, i);
+            }
+        }
+        s_StepJointIndex = -1;
+    });
+    ReplayJointDrawCommands(stepped);
+}
+
+namespace
+{
+bool JointVisibleForPass(JOINT* joint, BYTE pass)
+{
+    if (!joint->Live || joint->NumTails <= 0 || joint->RenderFace == 0 || !TargetStillLive(joint))
+        return false;
+    if (joint->Type == BITMAP_JOINT_ENERGY && joint->SubType == 54 &&
+        (!joint->Target || joint->Target->CurrentAction != MONSTER01_ATTACK1))
+        return false;
+    if (joint->Target &&
+        !Tail::PositionGapWithin(joint->Target->Position, History(joint).trackedTargetPosition, MaxTargetStep))
+        return false;  // interpolation must not pull a teleported target's old strip across the map
+    return !((pass == 1 && joint->byOnlyOneRender == 2) || (pass == 2 && joint->byOnlyOneRender == 1));
+}
+
+bool IsJointReorderable(const JOINT& joint)
+{
+    if (joint.RenderType != RENDER_TYPE_ALPHA_BLEND)
+        return false;
+    // Each excluded case overrides a GL state or emits an ordered sprite/ground-decal.
+    return joint.Type != MODEL_SPEARSKILL && joint.Type != BITMAP_JOINT_HEALING &&
+           !(joint.Type == BITMAP_FLARE_BLUE && joint.SubType == 20) &&
+           !(joint.Type == BITMAP_FLARE + 1 && (joint.SubType == 6 || joint.SubType == 8)) &&
+           !(joint.Type == BITMAP_JOINT_THUNDER + 1 && joint.SubType == 6);
+}
+
+void RenderJoint(JOINT* o, float scrollPhase)
+{
+    switch (o->RenderType)
+    {
+        case RENDER_TYPE_ALPHA_BLEND:
+            EnableAlphaBlend();
+            break;
+
+        case RENDER_TYPE_ALPHA_TEST:
+            EnableAlphaTest();
+            break;
+
+        case RENDER_TYPE_ALPHA_BLEND_MINUS:
+            EnableAlphaBlendMinus();
+            break;
+
+        case RENDER_TYPE_ALPHA_BLEND_OTHER:
+            EnableAlphaBlend2();
+            break;
+    }
+
+    if (o->Type == BITMAP_JOINT_HEALING && o->SubType == 8)
+    {
+        DisableDepthTest();
+    }
+
+    if (o->Type == MODEL_SPEARSKILL)
+    {
+        float fAlpha;
+        switch (o->SubType)
+        {
+            case 0:
+            case 1:
+            case 2:
+            case 4:
+            case 9:
+            case 10:
+                fAlpha = (float)std::min<int>(o->LifeTime, 20) * 0.05f;
+                IR::Color3f(fAlpha * o->Light[0], fAlpha * o->Light[1], fAlpha * o->Light[2]);
+                break;
+            case 3:
+            case 5:
+            case 6:
+            case 7:
+            case 8:
+            case 16:
+            case 14:
+            case 17:
+                IR::Color3f(o->Light[0], o->Light[1], o->Light[2]);
+                break;
+            case 15:
+                IR::Color3f(o->Light[0], o->Light[1], o->Light[2]);
+                EnableAlphaBlendMinus();
+                break;
         }
     }
+    else if (o->Type == BITMAP_FLARE_BLUE && o->SubType == 20)
+    {
+        EnableAlphaBlend2();
+        IR::Color3fv(o->Light);
+    }
+    else if (o->Type == BITMAP_SMOKE && o->SubType == 0)
+    {
+        float fAlpha = (float)std::min<int>(o->LifeTime, 20) * 0.1f;
+        IR::Color3f(fAlpha * o->Light[0], fAlpha * o->Light[1], fAlpha * o->Light[2]);
+    }
+    else if (o->Type == BITMAP_JOINT_SPARK)
+    {
+        IR::Color3fv(o->Light);
+        if (o->SubType == 5)
+            BindTexture(o->TexType);
+    }
+    else
+    {
+        IR::Color3fv(o->Light);
+    }
+
+    BindTexture(o->TexType);
+
+    IR::Begin(GL_QUADS);
+
+    for (int j = 0; j < (int)o->NumTails && j + 1 < MAX_TAILS; j++)
+    {
+        if (o->Type == BITMAP_SMOKE && o->SubType == 0 && j < 1)
+        {
+            continue;
+        }
+
+        if (o->Type == BITMAP_JOINT_HEALING && (o->SubType == 9 || o->SubType == 10) &&
+            j == (int)o->NumTails - 1)
+        {
+            continue;
+        }
+
+        const auto& currentTail = At(o, j);
+        const auto& nextTail = At(o, j + 1);
+        if (!Tail::SegmentUsable(currentTail, nextTail, o->Velocity))
+            continue;
+
+        float       Light1, Light2;
+        const float tailDenom = (float)std::max<int>(o->MaxTails - 1, 1);
+        if (o->bTileMapping)
+        {
+            Light1 = ((int)o->NumTails - (j)) / 16.f;
+            Light2 = ((int)o->NumTails - (j + 1)) / 16.f;
+        }
+        else if (o->m_byReverseUV == 3)
+        {
+            Light1 = 1.f - (j) / tailDenom;
+            Light2 = 1.f - (j + 1) / tailDenom;
+        }
+        else
+        {
+            Light1 = ((int)o->NumTails - (j)) / tailDenom;
+            Light2 = ((int)o->NumTails - (j + 1)) / tailDenom;
+        }
+
+        float Scroll = scrollPhase;
+        if (o->Type == BITMAP_JOINT_THUNDER || o->Type == BITMAP_JOINT_THUNDER + 1)
+        {
+            Light1 *= 2.f;
+            Light2 *= 2.f;
+            Light1 -= Scroll;
+            Light2 -= Scroll;
+        }
+        if (o->Type == BITMAP_FLARE_FORCE &&
+            ((o->SubType >= 0 && o->SubType <= 4) || (o->SubType >= 11 && o->SubType <= 13)))
+        {
+            const float flareDenom = std::max<float>((float)((o->MaxTails - 1) / 2), 1.f);
+            Light1                 = ((int)o->NumTails - (j)) / flareDenom;
+            Light2                 = ((int)o->NumTails - (j + 1)) / flareDenom;
+            Light1 -= Scroll;
+            Light2 -= Scroll;
+        }
+        if (o->bTileMapping)
+        {
+            Scroll *= 2.f;
+            Light1 *= 2.f;
+            Light2 *= 2.f;
+            Light1 -= Scroll;
+            Light2 -= Scroll;
+        }
+        if (o->Type == BITMAP_JOINT_FORCE && o->SubType == 0)
+        {
+            float Luminosity = ((float)((o->MaxTails - j) / (float)(o->MaxTails)) * 2);
+            Luminosity *= o->Light[0];
+
+            IR::Color3f(Luminosity, Luminosity, Luminosity);
+            IR::TexCoord2f(Light1, 0.f);
+            IR::Vertex3fv(currentTail[0]);
+            IR::TexCoord2f(Light1, 1.f);
+            IR::Vertex3fv(currentTail[1]);
+            IR::TexCoord2f(Light2, 1.f);
+            IR::Vertex3fv(nextTail[1]);
+            IR::TexCoord2f(Light2, 0.f);
+            IR::Vertex3fv(nextTail[0]);
+        }
+        else
+        {
+            if (o->Type == MODEL_SPEARSKILL && (o->SubType == 0 || o->SubType == 4 || o->SubType == 9))
+            {
+                float  scale = 0.7f;
+                vec3_t Light = {1.f, 1.f, 1.f};
+                if (o->Target != NULL)
+                {
+                    float fJointHeight;
+
+                    if (o->SubType == 9)
+                        fJointHeight = (currentTail[0][2] - (o->Target->Position[2] + 180)) * 0.01f;
+                    else
+                        fJointHeight = (currentTail[0][2] - (o->Target->Position[2] + 50)) * 0.01f;
+
+                    if (fJointHeight > 0)
+                    {
+                        Vector(o->Light[0] - fJointHeight, o->Light[1] - fJointHeight,
+                               o->Light[2] - fJointHeight, Light);
+                        IR::Color3fv(Light);
+                    }
+                    else
+                    {
+                        VectorCopy(o->Light, Light);
+                        IR::Color3fv(o->Light);
+                    }
+                }
+                else
+                {
+                    IR::Color3f(1.f, 1.f, 1.f);
+                }
+
+                if (j == ((int)o->NumTails / 2))
+                {
+                    vec3_t Position;
+
+                    Vector(0.f, 0.f, 0.f, Position);
+                    for (int k = 0; k < 4; ++k)
+                    {
+                        VectorAdd(currentTail[k], Position, Position);
+                    }
+                    VectorScale(Position, 0.25f, Position);
+
+                    CreateSprite(BITMAP_FLARE_BLUE, Position, scale, Light, NULL);
+                }
+            }
+            else if (o->Type == BITMAP_JOINT_HEALING && (o->SubType == 9 || o->SubType == 10))
+            {
+                if (o->Target != NULL)
+                {
+                    float  scale = 0.7f;
+                    vec3_t Light;
+                    float  fJointHeight = (j) * 0.01f;
+                    Vector(o->Light[0] - fJointHeight, o->Light[1] - fJointHeight, o->Light[2] - fJointHeight,
+                           Light);
+                    IR::Color3fv(Light);
+
+                    vec3_t Position;
+
+                    Vector(0.f, 0.f, 0.f, Position);
+                    for (int k = 0; k < 4; ++k)
+                    {
+                        VectorAdd(currentTail[k], Position, Position);
+                    }
+                    VectorScale(Position, 0.25f, Position);
+
+                    if (o->SubType == 9)
+                        scale = 0.5f;
+                    CreateSprite(BITMAP_FLARE_BLUE, Position, scale, Light, NULL);
+                }
+            }
+            else if (o->Type == BITMAP_JOINT_THUNDER + 1 && o->SubType == 0)
+            {
+                int tail = (int)(o->Light[2]);
+                if (tail == j)
+                {
+                    float l = o->Light[2] - j;
+                    IR::Color3f(l, l, l);
+                }
+                else if (tail < j)
+                {
+                    IR::Color3f(0.f, 0.f, 0.f);
+                }
+                else
+                {
+                    IR::Color3f(0.7f, 0.7f, 0.7f);
+                }
+            }
+            else if (o->Type == BITMAP_FLARE + 1 && o->SubType == 6)
+            {
+                if (j == 0)
+                {
+                    vec3_t Position;
+                    Vector(0.f, 0.f, 0.f, Position);
+                    for (int k = 0; k < 4; ++k)
+                    {
+                        VectorAdd(currentTail[k], Position, Position);
+                    }
+                    VectorScale(Position, 0.25f, Position);
+
+                    CreateSprite(BITMAP_FLARE_BLUE, Position, 0.5f, o->Light, NULL, (float)(rand() % 360), 3);
+                    CreateSprite(BITMAP_SHINY + 1, Position, 1.5f, o->Light, NULL, (float)(rand() % 360), 3);
+                }
+            }
+            else if (o->Type == BITMAP_FLARE + 1 && o->SubType == 8)
+            {
+                if (j == 0)
+                {
+                    vec3_t Position;
+                    Vector(0.f, 0.f, 0.f, Position);
+                    for (int k = 0; k < 4; ++k)
+                    {
+                        VectorAdd(currentTail[k], Position, Position);
+                    }
+                    VectorScale(Position, 0.25f, Position);
+
+                    CreateSprite(BITMAP_FLARE_BLUE, Position, 0.3f, o->Light, NULL, (float)(rand() % 360), 3);
+                    CreateSprite(BITMAP_SHINY + 1, Position, 1.f, o->Light, NULL, (float)(rand() % 360), 3);
+                }
+            }
+            else if (o->Type == BITMAP_FLARE_FORCE &&
+                     ((o->SubType >= 0 && o->SubType <= 4) || (o->SubType >= 11 && o->SubType <= 13)))
+            {
+                float Luminosity = ((float)(((int)o->NumTails - 1 - j) / (float)(o->MaxTails)) * 2);
+
+                IR::Color3f(o->Light[0] * Luminosity, o->Light[1] * Luminosity, o->Light[2] * Luminosity);
+            }
+            else if (o->Type == BITMAP_JOINT_FORCE && o->SubType == 1)
+            {
+                float Luminosity = (1.f - ((int)o->NumTails - j) / (float)(o->NumTails)) * 2.f;
+
+                IR::Color3f(o->Light[0] * Luminosity, o->Light[1] * Luminosity, o->Light[2] * Luminosity);
+            }
+
+            float V1 = 0.f;
+            float V2 = 1.f;
+            float L1 = Light1;
+            float L2 = Light2;
+            if (o->m_byReverseUV == 1)
+            {
+                V1 = 1.f;
+                V2 = 0.f;
+            }
+            else if (o->m_byReverseUV == 2)
+            {
+                L1 = 1.f - L1;
+                L2 = 1.f - L2;
+            }
+
+            if ((o->RenderFace & RENDER_FACE_ONE) == RENDER_FACE_ONE)
+            {
+                IR::TexCoord2f(L1, V2);
+                IR::Vertex3fv(currentTail[2]);
+                IR::TexCoord2f(L1, V1);
+                IR::Vertex3fv(currentTail[3]);
+                IR::TexCoord2f(L2, V1);
+                IR::Vertex3fv(nextTail[3]);
+                IR::TexCoord2f(L2, V2);
+                IR::Vertex3fv(nextTail[2]);
+            }
+
+            if ((o->RenderFace & RENDER_FACE_TWO) == RENDER_FACE_TWO)
+            {
+                if (o->Type == BITMAP_JOINT_THUNDER || o->Type == BITMAP_JOINT_THUNDER + 1)
+                {
+                    L1 += Scroll * 2.f;
+                    L2 += Scroll * 2.f;
+                }
+                IR::TexCoord2f(L1, V1);
+                IR::Vertex3fv(currentTail[0]);
+                IR::TexCoord2f(L1, V2);
+                IR::Vertex3fv(currentTail[1]);
+                IR::TexCoord2f(L2, V2);
+                IR::Vertex3fv(nextTail[1]);
+                IR::TexCoord2f(L2, V1);
+                IR::Vertex3fv(nextTail[0]);
+            }
+        }
+    }
+
+    IR::End();
+
+    if (o->Type == BITMAP_JOINT_HEALING && o->SubType == 8)
+    {
+        EnableDepthTest();
+    }
+    if (o->Type == BITMAP_JOINT_THUNDER + 1 && o->SubType == 6)
+    {
+        vec3_t Light;
+        EnableAlphaBlend();
+        Vector(o->Velocity, o->Velocity, o->Velocity, Light);
+        RenderTerrainAlphaBitmap(BITMAP_MAGIC + 1, o->TargetPosition[0], o->TargetPosition[1], 2.f, 2.f, Light);
+        DisableAlphaBlend();
+    }
+}
+
+namespace Ribbon = Render::Effects::Ribbon;
+Ribbon::Device s_RibbonGpu;
+
+bool CanRetainRibbon(const JOINT& o)
+{
+    if (!IsJointReorderable(o) || o.NumTails <= 0 || o.NumTails >= MAX_TAILS || o.MaxTails > MAX_TAILS)
+        return false;
+    // The only accepted cases are additive ribbons with no per-segment
+    // sprite, decal, depth change or arbitrary color override.
+    const bool simple = o.Type == BITMAP_JOINT_THUNDER || o.Type == BITMAP_JOINT_THUNDER + 1 ||
+                        o.Type == BITMAP_SWORDEFF || o.Type == BITMAP_JOINT_ENERGY;
+    return simple && std::isfinite(o.Light[0]) && std::isfinite(o.Light[1]) && std::isfinite(o.Light[2]);
+}
+
+bool RenderRetainedRun(const Tail::Draw* run, int n, unsigned pass, unsigned batchId, float phase)
+{
+    static_assert(MAX_TAILS <= 256);
+    static_assert(Ribbon::MaxJointsPerDraw * (MAX_TAILS * 4 + 8) < 65536);
+    auto& batch = s_RibbonGpu.Get(pass, batchId);
+    std::array<Ribbon::Key, Ribbon::MaxJointsPerDraw> keys{};
+    std::array<Ribbon::Params, Ribbon::MaxJointsPerDraw> params{};
+    const auto fading = [](const JOINT& j) { return j.Type == BITMAP_JOINT_THUNDER + 1 && j.SubType == 0; };
+    for (int i = 0; i < n; ++i)
+    {
+        auto* j = &Joints[run[i].index];
+        const auto& hist = History(j);
+        const bool fade = fading(*j);
+        const bool thunder = j->Type == BITMAP_JOINT_THUNDER || j->Type == BITMAP_JOINT_THUNDER + 1;
+        keys[i] = {run[i].index, hist.generation, hist.geometryRevision, j->NumTails, j->RenderFace, fade,
+                   fade ? std::trunc(j->Light[2]) : 0.f, j->Velocity};
+        params[i] = {j->Light[0], j->Light[1], j->Light[2], j->Light[2] - std::trunc(j->Light[2]),
+                     static_cast<float>(j->NumTails), static_cast<float>(std::max(j->MaxTails - 1, 1)),
+                     static_cast<float>(j->m_byReverseUV), static_cast<float>((j->bTileMapping ? 1 : 0) | (thunder ? 2 : 0))};
+    }
+    const std::span<const Ribbon::Key> stamp(keys.data(), n);
+    if (!batch.ready || !std::equal(batch.key.begin(), batch.key.end(), stamp.begin(), stamp.end()))
+    {
+        // A material run is rebuilt on a simulation revision, not on a render
+        // frame. Scroll, view, projection and current color remain uniforms.
+        static Ribbon::Mesh mesh;
+        mesh.vertices.clear();
+        mesh.indices.clear();
+        for (int i = 0; i < n; ++i)
+        {
+            auto* j = &Joints[run[i].index];
+            mesh.Append(i, j->NumTails, j->RenderFace,
+                [&](int age) { return Tail::SegmentUsable(At(j, age), At(j, age + 1), j->Velocity); },
+                [&](int age) -> const JointQuad& { return At(j, age); },
+                [&](int age) { return fading(*j) ? Ribbon::Shade(age, j->Light[2]) : 0; });
+        }
+        if (!s_RibbonGpu.Upload(batch, mesh, stamp))
+            return false;
+    }
+    s_RibbonGpu.Draw(batch, run[0].texture, phase, std::span<const Ribbon::Params>(params.data(), n));
+
+    // The legacy renderer leaves its immediate-mode color and UV sticky.
+    // Reproduce the final draw's values for callers which intentionally
+    // inherit them. This is independent of the retained VBO's contents.
+    IR::Color3fv(Joints[run[n - 1].index].Light);
+    for (int i = n - 1; i >= 0; --i)
+    {
+        auto* last = &Joints[run[i].index];
+        for (int age = last->NumTails - 1; age >= 0; --age)
+        {
+            if (!Tail::SegmentUsable(At(last, age), At(last, age + 1), last->Velocity))
+                continue;
+            const bool isThunder = last->Type == BITMAP_JOINT_THUNDER || last->Type == BITMAP_JOINT_THUNDER + 1;
+            if (i == n - 1 && fading(*last))
+            {
+                const int shade = Ribbon::Shade(age, last->Light[2]);
+                const float value = shade == 1 ? 0.f : shade == 2 ? params[i].fraction : 0.7f;
+                IR::Color3f(value, value, value);
+            }
+            const auto uv = Ribbon::UV(age + 1, (last->RenderFace & RENDER_FACE_TWO) ? 2 : 0, last->NumTails,
+                                      std::max(last->MaxTails - 1, 1), last->m_byReverseUV, last->bTileMapping, isThunder, phase);
+            IR::TexCoord2f(uv[0], uv[1]);
+            return true;
+        }
+    }
+    return true;
+}
+
 }
 
 void RenderJoints(BYTE bRenderOneMore)
 {
-    if (IsJointsDisabledDebug())  // DXP-23 diagnostic
-    {
+    s_RibbonGpu.Maintain(WorldTime, Render::Effects::Step::mapGeneration, gMapManager.WorldActive,
+                        static_cast<int>(SceneFlag));
+    if (IsJointsDisabledDebug())
         return;
-    }
-    for (int i = 0; i < MAX_JOINTS; i++)
+
+    std::array<Tail::Draw, MAX_JOINTS> order;
+    int count = 0;
+    for (int i : Render::Effects::Pools::joints.Visit(Joints))
     {
         JOINT* o = &Joints[i];
-        if (o->Type == BITMAP_JOINT_ENERGY && o->SubType == 54 &&
-            (o->Target == nullptr || o->Target->CurrentAction != MONSTER01_ATTACK1))
-            continue;
-        if (o->Live && o->NumTails > 0 && o->RenderFace != 0)
-        {
-            if (bRenderOneMore == 1 && o->byOnlyOneRender == 2)
-                continue;
-            else if (bRenderOneMore == 2 && o->byOnlyOneRender == 1)
-                continue;
-
-            switch (o->RenderType)
-            {
-                case RENDER_TYPE_ALPHA_BLEND:
-                    EnableAlphaBlend();
-                    break;
-
-                case RENDER_TYPE_ALPHA_TEST:
-                    EnableAlphaTest();
-                    break;
-
-                case RENDER_TYPE_ALPHA_BLEND_MINUS:
-                    EnableAlphaBlendMinus();
-                    break;
-
-                case RENDER_TYPE_ALPHA_BLEND_OTHER:
-                    EnableAlphaBlend2();
-                    break;
-            }
-
-            if (o->Type == BITMAP_JOINT_HEALING && o->SubType == 8)
-            {
-                DisableDepthTest();
-            }
-
-            if (o->Type == MODEL_SPEARSKILL)
-            {
-                float fAlpha;
-                switch (o->SubType)
-                {
-                    case 0:
-                    case 1:
-                    case 2:
-                    case 4:
-                    case 9:
-                    case 10:
-                        fAlpha = (float)std::min<int>(o->LifeTime, 20) * 0.05f;
-                        IR::Color3f(fAlpha * o->Light[0], fAlpha * o->Light[1], fAlpha * o->Light[2]);
-                        break;
-                    case 3:
-                    case 5:
-                    case 6:
-                    case 7:
-                    case 8:
-                    case 16:
-                    case 14:
-                    case 17:
-                        IR::Color3f(o->Light[0], o->Light[1], o->Light[2]);
-                        break;
-                    case 15:
-                        IR::Color3f(o->Light[0], o->Light[1], o->Light[2]);
-                        EnableAlphaBlendMinus();
-                        break;
-                }
-            }
-            else if (o->Type == BITMAP_FLARE_BLUE && o->SubType == 20)
-            {
-                EnableAlphaBlend2();
-                IR::Color3fv(o->Light);
-            }
-            else if (o->Type == BITMAP_SMOKE && o->SubType == 0)
-            {
-                float fAlpha = (float)std::min<int>(o->LifeTime, 20) * 0.1f;
-                IR::Color3f(fAlpha * o->Light[0], fAlpha * o->Light[1], fAlpha * o->Light[2]);
-            }
-            else if (o->Type == BITMAP_JOINT_SPARK)
-            {
-                IR::Color3fv(o->Light);
-                if (o->SubType == 5)
-                    BindTexture(o->TexType);
-            }
-            else
-            {
-                IR::Color3fv(o->Light);
-            }
-
-            BindTexture(o->TexType);
-
-            IR::Begin(GL_QUADS);
-
-            for (int j = 0; j < (int)o->NumTails && j + 1 < MAX_TAILS; j++)
-            {
-                if (o->Type == BITMAP_SMOKE && o->SubType == 0 && j < 1)
-                {
-                    continue;
-                }
-
-                if (o->Type == BITMAP_JOINT_HEALING && (o->SubType == 9 || o->SubType == 10) &&
-                    j == (int)o->NumTails - 1)
-                {
-                    continue;
-                }
-
-                auto currentTail = o->Tails[j];
-                auto nextTail    = o->Tails[j + 1];
-
-                if (!IsValidTailQuad(currentTail) || !IsValidTailQuad(nextTail))
-                {
-                    continue;
-                }
-
-                vec3_t midCur, midNext;
-                midCur[0]  = (currentTail[0][0] + currentTail[1][0]) * 0.5f;
-                midCur[1]  = (currentTail[0][1] + currentTail[1][1]) * 0.5f;
-                midCur[2]  = (currentTail[0][2] + currentTail[1][2]) * 0.5f;
-                midNext[0] = (nextTail[0][0] + nextTail[1][0]) * 0.5f;
-                midNext[1] = (nextTail[0][1] + nextTail[1][1]) * 0.5f;
-                midNext[2] = (nextTail[0][2] + nextTail[1][2]) * 0.5f;
-
-                float distSq = GetTailDistanceSq(midCur, midNext);
-                if (distSq > 60.f * 60.f)
-                {
-                    continue;
-                }
-
-                float       Light1, Light2;
-                const float tailDenom = (float)std::max<int>(o->MaxTails - 1, 1);
-                if (o->bTileMapping)
-                {
-                    Light1 = ((int)o->NumTails - (j)) / 16.f;
-                    Light2 = ((int)o->NumTails - (j + 1)) / 16.f;
-                }
-                else if (o->m_byReverseUV == 3)
-                {
-                    Light1 = 1.f - (j) / tailDenom;
-                    Light2 = 1.f - (j + 1) / tailDenom;
-                }
-                else
-                {
-                    Light1 = ((int)o->NumTails - (j)) / tailDenom;
-                    Light2 = ((int)o->NumTails - (j + 1)) / tailDenom;
-                }
-
-                float Scroll = (float)((int)WorldTime % 1000) * 0.001f;
-                if (o->Type == BITMAP_JOINT_THUNDER || o->Type == BITMAP_JOINT_THUNDER + 1)
-                {
-                    Light1 *= powf(2.f, FPS_ANIMATION_FACTOR);
-                    Light2 *= powf(2.f, FPS_ANIMATION_FACTOR);
-                    Light1 -= Scroll;
-                    Light2 -= Scroll;
-                }
-                if (o->Type == BITMAP_FLARE_FORCE &&
-                    ((o->SubType >= 0 && o->SubType <= 4) || (o->SubType >= 11 && o->SubType <= 13)))
-                {
-                    const float flareDenom = std::max<float>((float)((o->MaxTails - 1) / 2), 1.f);
-                    Light1                 = ((int)o->NumTails - (j)) / flareDenom;
-                    Light2                 = ((int)o->NumTails - (j + 1)) / flareDenom;
-                    Light1 -= Scroll;
-                    Light2 -= Scroll;
-                }
-                if (o->bTileMapping)
-                {
-                    Scroll *= powf(2.f, FPS_ANIMATION_FACTOR);
-                    Light1 *= powf(2.f, FPS_ANIMATION_FACTOR);
-                    Light2 *= powf(2.f, FPS_ANIMATION_FACTOR);
-                    Light1 -= Scroll;
-                    Light2 -= Scroll;
-                }
-                if (o->Type == BITMAP_JOINT_FORCE && o->SubType == 0)
-                {
-                    float Luminosity = ((float)((o->MaxTails - j) / (float)(o->MaxTails)) * 2);
-                    Luminosity *= powf(o->Light[0], FPS_ANIMATION_FACTOR);
-
-                    IR::Color3f(Luminosity, Luminosity, Luminosity);
-                    IR::TexCoord2f(Light1, 0.f);
-                    IR::Vertex3fv(currentTail[0]);
-                    IR::TexCoord2f(Light1, 1.f);
-                    IR::Vertex3fv(currentTail[1]);
-                    IR::TexCoord2f(Light2, 1.f);
-                    IR::Vertex3fv(nextTail[1]);
-                    IR::TexCoord2f(Light2, 0.f);
-                    IR::Vertex3fv(nextTail[0]);
-                }
-                else
-                {
-                    if (o->Type == MODEL_SPEARSKILL && (o->SubType == 0 || o->SubType == 4 || o->SubType == 9))
-                    {
-                        float  scale = 0.7f;
-                        vec3_t Light;
-                        if (o->Target != NULL)
-                        {
-                            float fJointHeight;
-
-                            if (o->SubType == 9)
-                                fJointHeight = (currentTail[0][2] - (o->Target->Position[2] + 180)) * 0.01f;
-                            else
-                                fJointHeight = (currentTail[0][2] - (o->Target->Position[2] + 50)) * 0.01f;
-
-                            if (fJointHeight > 0)
-                            {
-                                Vector(o->Light[0] - fJointHeight, o->Light[1] - fJointHeight,
-                                       o->Light[2] - fJointHeight, Light);
-                                IR::Color3fv(Light);
-                            }
-                            else
-                            {
-                                VectorCopy(o->Light, Light);
-                                IR::Color3fv(o->Light);
-                            }
-                        }
-                        else
-                        {
-                            IR::Color3f(1.f, 1.f, 1.f);
-                        }
-
-                        if (j == ((int)o->NumTails / 2))
-                        {
-                            vec3_t Position;
-
-                            Vector(0.f, 0.f, 0.f, Position);
-                            for (int k = 0; k < 4; ++k)
-                            {
-                                VectorAdd(currentTail[k], Position, Position);
-                            }
-                            VectorScale(Position, 0.25f, Position);
-
-                            CreateSprite(BITMAP_FLARE_BLUE, Position, scale, Light, NULL);
-                        }
-                    }
-                    else if (o->Type == BITMAP_JOINT_HEALING && (o->SubType == 9 || o->SubType == 10))
-                    {
-                        if (o->Target != NULL)
-                        {
-                            float  scale = 0.7f;
-                            vec3_t Light;
-                            float  fJointHeight = (j) * 0.01f;
-                            VectorScale(o->Light, powf(0.9978f, FPS_ANIMATION_FACTOR), o->Light);
-                            Vector(o->Light[0] - fJointHeight, o->Light[1] - fJointHeight, o->Light[2] - fJointHeight,
-                                   Light);
-                            IR::Color3fv(Light);
-
-                            vec3_t Position;
-
-                            Vector(0.f, 0.f, 0.f, Position);
-                            for (int k = 0; k < 4; ++k)
-                            {
-                                VectorAdd(currentTail[k], Position, Position);
-                            }
-                            VectorScale(Position, 0.25f, Position);
-
-                            if (o->SubType == 9)
-                                scale = 0.5f;
-                            CreateSprite(BITMAP_FLARE_BLUE, Position, scale, Light, NULL);
-                        }
-                    }
-                    else if (o->Type == BITMAP_JOINT_THUNDER + 1 && o->SubType == 0)
-                    {
-                        int tail = (int)(o->Light[2]);
-                        if (tail == j)
-                        {
-                            float l = o->Light[2] - j;
-                            IR::Color3f(l, l, l);
-                        }
-                        else if (tail < j)
-                        {
-                            IR::Color3f(0.f, 0.f, 0.f);
-                        }
-                        else
-                        {
-                            IR::Color3f(0.7f, 0.7f, 0.7f);
-                        }
-                    }
-                    else if (o->Type == BITMAP_FLARE + 1 && o->SubType == 6)
-                    {
-                        if (j == 0)
-                        {
-                            vec3_t Position;
-                            Vector(0.f, 0.f, 0.f, Position);
-                            for (int k = 0; k < 4; ++k)
-                            {
-                                VectorAdd(currentTail[k], Position, Position);
-                            }
-                            VectorScale(Position, 0.25f, Position);
-
-                            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.5f, o->Light, NULL, (float)(rand() % 360), 3);
-                            CreateSprite(BITMAP_SHINY + 1, Position, 1.5f, o->Light, NULL, (float)(rand() % 360), 3);
-                        }
-                    }
-                    else if (o->Type == BITMAP_FLARE + 1 && o->SubType == 8)
-                    {
-                        if (j == 0)
-                        {
-                            vec3_t Position;
-                            Vector(0.f, 0.f, 0.f, Position);
-                            for (int k = 0; k < 4; ++k)
-                            {
-                                VectorAdd(currentTail[k], Position, Position);
-                            }
-                            VectorScale(Position, 0.25f, Position);
-
-                            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.3f, o->Light, NULL, (float)(rand() % 360), 3);
-                            CreateSprite(BITMAP_SHINY + 1, Position, 1.f, o->Light, NULL, (float)(rand() % 360), 3);
-                        }
-                    }
-                    else if (o->Type == BITMAP_FLARE_FORCE && (o->SubType >= 0 && o->SubType <= 4) ||
-                             (o->SubType >= 11 && o->SubType <= 13))
-                    {
-                        float Luminosity = ((float)(((int)o->NumTails - 1 - j) / (float)(o->MaxTails)) * 2);
-
-                        IR::Color3f(o->Light[0] * Luminosity, o->Light[1] * Luminosity, o->Light[2] * Luminosity);
-                    }
-                    else if (o->Type == BITMAP_JOINT_FORCE && o->SubType == 1)
-                    {
-                        float Luminosity = (1.f - ((int)o->NumTails - j) / (float)(o->NumTails)) * 2.f;
-
-                        IR::Color3f(o->Light[0] * Luminosity, o->Light[1] * Luminosity, o->Light[2] * Luminosity);
-                    }
-
-                    float V1 = 0.f;
-                    float V2 = 1.f;
-                    float L1 = Light1;
-                    float L2 = Light2;
-                    if (o->m_byReverseUV == 1)
-                    {
-                        V1 = 1.f;
-                        V2 = 0.f;
-                    }
-                    else if (o->m_byReverseUV == 2)
-                    {
-                        L1 = 1.f - L1;
-                        L2 = 1.f - L2;
-                    }
-
-                    if ((o->RenderFace & RENDER_FACE_ONE) == RENDER_FACE_ONE)
-                    {
-                        IR::TexCoord2f(L1, V2);
-                        IR::Vertex3fv(currentTail[2]);
-                        IR::TexCoord2f(L1, V1);
-                        IR::Vertex3fv(currentTail[3]);
-                        IR::TexCoord2f(L2, V1);
-                        IR::Vertex3fv(nextTail[3]);
-                        IR::TexCoord2f(L2, V2);
-                        IR::Vertex3fv(nextTail[2]);
-                    }
-
-                    if ((o->RenderFace & RENDER_FACE_TWO) == RENDER_FACE_TWO)
-                    {
-                        if (o->Type == BITMAP_JOINT_THUNDER || o->Type == BITMAP_JOINT_THUNDER + 1)
-                        {
-                            L1 += Scroll * 2.f;
-                            L2 += Scroll * 2.f;
-                        }
-                        IR::TexCoord2f(L1, V1);
-                        IR::Vertex3fv(currentTail[0]);
-                        IR::TexCoord2f(L1, V2);
-                        IR::Vertex3fv(currentTail[1]);
-                        IR::TexCoord2f(L2, V2);
-                        IR::Vertex3fv(nextTail[1]);
-                        IR::TexCoord2f(L2, V1);
-                        IR::Vertex3fv(nextTail[0]);
-                    }
-                }
-            }
-
-            IR::End();
-
-            if (o->Type == BITMAP_JOINT_HEALING && o->SubType == 8)
-            {
-                EnableDepthTest();
-            }
-            if (o->Type == BITMAP_JOINT_THUNDER + 1 && o->SubType == 6)
-            {
-                vec3_t Light;
-                EnableAlphaBlend();
-                o->Velocity *= powf(1.f / 1.1f, FPS_ANIMATION_FACTOR);
-                Vector(o->Velocity, o->Velocity, o->Velocity, Light);
-                RenderTerrainAlphaBitmap(BITMAP_MAGIC + 1, o->TargetPosition[0], o->TargetPosition[1], 2.f, 2.f, Light);
-                DisableAlphaBlend();
-            }
-        }
+        if (JointVisibleForPass(o, bRenderOneMore))
+            order[count++] = {i, o->TexType, IsJointReorderable(*o)};
     }
+    Tail::GroupAdditive(order.data(), count);
+    const float scrollPhase = static_cast<float>(std::fmod(WorldTime, 1000.) / 1000.);
+    const bool canRetain = count && s_RibbonGpu.Ready();
+    unsigned batchId = 0;
+    for (int i = 0; i < count;)
+    {
+        if (!canRetain || !CanRetainRibbon(Joints[order[i].index]))
+        {
+            RenderJoint(&Joints[order[i++].index], scrollPhase);
+            continue;
+        }
+        int end = i + 1;
+        while (end < count && end - i < Ribbon::MaxJointsPerDraw && order[end].texture == order[i].texture &&
+               CanRetainRibbon(Joints[order[end].index]))
+            ++end;
+        if (!RenderRetainedRun(order.data() + i, end - i, bRenderOneMore, batchId++, scrollPhase))
+            for (int j = i; j < end; ++j) RenderJoint(&Joints[order[j].index], scrollPhase);
+        i = end;
+    }
+    if (canRetain)
+        s_RibbonGpu.Finish(bRenderOneMore, batchId, WorldTime);
 }
 
 void GetMagicScrew(int iParam, vec3_t vResult, float fSpeedRate)
 {
-    iParam += static_cast<int>(WorldTime / 40.f);
+    iParam += static_cast<int>(std::fmod(JointTimeMs() / 40., 100000000.));
 
     vec3_t vDirTemp;
     float  fSpeed[3] = {0.048f, 0.0613f, 0.1113f};
-    fSpeed[0] *= powf(fSpeedRate, FPS_ANIMATION_FACTOR);
-    fSpeed[1] *= powf(fSpeedRate, FPS_ANIMATION_FACTOR);
-    fSpeed[2] *= powf(fSpeedRate, FPS_ANIMATION_FACTOR);
+    fSpeed[0] *= fSpeedRate;
+    fSpeed[1] *= fSpeedRate;
+    fSpeed[2] *= fSpeedRate;
     vDirTemp[0]   = sinf((float)(iParam + 55555) * fSpeed[0]) * cosf((float)iParam * fSpeed[1]);
     vDirTemp[1]   = sinf((float)(iParam + 55555) * fSpeed[0]) * sinf((float)iParam * fSpeed[1]);
     vDirTemp[2]   = cosf((float)(iParam + 55555) * fSpeed[0]);

@@ -451,6 +451,50 @@ void NewMoveLogInScene()
     g_ConsoleDebug->UpdateMainScene();
 }
 
+void RenderLoginLogo()
+{
+    constexpr float kLogoWidth = 256.f * 0.8f;
+    constexpr float kLogoHeight = 128.f * 0.8f;
+    constexpr float kLogoTop = 25.f;
+    const float width = kLogoWidth * std::min(1.f, g_fScreenRate_y / g_fScreenRate_x);
+    const float left = (REFERENCE_WIDTH - width) * 0.5f;
+
+    g_fMULogoAlpha += Core::Time::ScaleLinearStep(0.02f, FPS_ANIMATION_FACTOR);
+    g_fMULogoAlpha = std::min(10.f, g_fMULogoAlpha);
+    EnableAlphaBlend();
+    const float glow = g_fMULogoAlpha - 0.3f;
+    glColor4f(glow, glow, glow, glow);
+    RenderBitmap(BITMAP_LOG_IN + 17, left, kLogoTop, width, kLogoHeight);
+    EnableAlphaTest();
+    glColor4f(g_fMULogoAlpha, g_fMULogoAlpha, g_fMULogoAlpha, g_fMULogoAlpha);
+    RenderBitmap(BITMAP_LOG_IN + 16, left, kLogoTop, width, kLogoHeight);
+}
+
+void RenderLoginFooter()
+{
+    constexpr int kEdgeInset = 9;
+    constexpr int kBottomInset = 5;
+    constexpr int kFooterHeight = 14;
+    constexpr int kVersionWidth = 122;
+    constexpr int kCopyrightWidth = REFERENCE_WIDTH - 2 * (kEdgeInset + kVersionWidth);
+    constexpr int kTop = REFERENCE_HEIGHT - kBottomInset - kFooterHeight;
+    wchar_t version[100]{};
+    swprintf_s(version, std::size(version), I18N::Game::VerS, m_ExeVersion);
+    wchar_t copyright[256]{};
+    swprintf_s(copyright, std::size(copyright), L"%ls %ls",
+               static_cast<const wchar_t*>(I18N::Game::CCopyright2001Webzen),
+               static_cast<const wchar_t*>(I18N::Game::AllRightsReserved));
+
+    glColor3f(1.f, 1.f, 1.f);
+    g_pRenderText->SetFont(g_hFixFont);
+    g_pRenderText->SetTextColor(255, 255, 255, 255);
+    g_pRenderText->SetBgColor(0, 0, 0, 128);
+    g_pRenderText->RenderText(kEdgeInset, kTop, version, kVersionWidth, kFooterHeight, RT3_SORT_LEFT_FIT);
+    g_pRenderText->RenderText(kEdgeInset + kVersionWidth, kTop, copyright, kCopyrightWidth, kFooterHeight,
+                              RT3_SORT_CENTER_FIT);
+    g_pRenderText->SetFont(g_hFont);
+}
+
 bool NewRenderLogInScene(HDC hDC)
 {
     if (!InitLogIn)
@@ -517,43 +561,10 @@ bool NewRenderLogInScene(HDC hDC)
     BeginBitmap();
 
     if (CCameraMove::GetInstancePtr()->IsTourMode())
-    {
-        g_fMULogoAlpha += Core::Time::ScaleLinearStep(0.02f, FPS_ANIMATION_FACTOR);
-        if (g_fMULogoAlpha > 10.0f)
-            g_fMULogoAlpha = 10.0f;
-
-        EnableAlphaBlend();
-        glColor4f(g_fMULogoAlpha - 0.3f, g_fMULogoAlpha - 0.3f, g_fMULogoAlpha - 0.3f, g_fMULogoAlpha - 0.3f);
-        RenderBitmap(BITMAP_LOG_IN + 17, 320.0f - 128.0f * 0.8f, 25.0f, 256.0f * 0.8f, 128.0f * 0.8f);
-        EnableAlphaTest();
-        glColor4f(g_fMULogoAlpha, g_fMULogoAlpha, g_fMULogoAlpha, g_fMULogoAlpha);
-        RenderBitmap(BITMAP_LOG_IN + 16, 320.0f - 128.0f * 0.8f, 25.0f, 256.0f * 0.8f, 128.0f * 0.8f);
-    }
-
-    SIZE    Size;
-    wchar_t Text[100];
-
-    g_pRenderText->SetFont(g_hFont);
+        RenderLoginLogo();
 
     InputTextWidth = 256;
-    glColor3f(0.8f, 0.7f, 0.6f);
-    g_pRenderText->SetTextColor(255, 255, 255, 255);
-    g_pRenderText->SetBgColor(0, 0, 0, 128);
-
-    wcscpy_s(Text, 100, I18N::Game::CCopyright2001Webzen);
-    MuGameTextExtent(g_pRenderText->GetFontDC(), Text, lstrlen(Text), &Size);
-    g_pRenderText->RenderText(335 - Size.cx * REFERENCE_WIDTH / WindowWidth,
-                              REFERENCE_HEIGHT - Size.cy * REFERENCE_HEIGHT / WindowHeight - 1, Text);
-
-    wcscpy_s(Text, 100, I18N::Game::AllRightsReserved);
-
-    MuGameTextExtent(g_pRenderText->GetFontDC(), Text, lstrlen(Text), &Size);
-    g_pRenderText->RenderText(335, REFERENCE_HEIGHT - Size.cy * REFERENCE_HEIGHT / WindowHeight - 1, Text);
-
-    swprintf_s(Text, 100, I18N::Game::VerS, m_ExeVersion);
-
-    MuGameTextExtent(g_pRenderText->GetFontDC(), Text, lstrlen(Text), &Size);
-    g_pRenderText->RenderText(0, REFERENCE_HEIGHT - Size.cy * REFERENCE_HEIGHT / WindowHeight - 1, Text);
+    RenderLoginFooter();
 
 #if defined(__ANDROID__) || defined(__OHOS__)
     // Blinking "tap to start" prompt while the opening cinematic is waiting

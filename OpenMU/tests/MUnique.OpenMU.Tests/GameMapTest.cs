@@ -39,9 +39,10 @@ public class GameMapTest
         var player2 = this.GetPlayer();
         player2.Object.Position = new Point(101, 100);
         await map.AddAsync(player2.Object).ConfigureAwait(false);
-        player1.Verify(p => p.NewLocateablesInScopeAsync(It.Is<IEnumerable<ILocateable>>(n => n.Contains(player2.Object))), Times.Once);
+        // An already-delivered snapshot cannot acquire a future entrant. Its arrival is a delta.
+        player1.Verify(p => p.NewLocateablesInScopeAsync(It.Is<IEnumerable<ILocateable>>(n => n.Contains(player2.Object))), Times.Never);
         player2.Verify(p => p.NewLocateablesInScopeAsync(It.Is<IEnumerable<ILocateable>>(n => n.Contains(player1.Object))), Times.Once);
-        player1.Verify(p => p.LocateableAddedAsync(It.IsAny<ILocateable>()), Times.Once);
+        player1.Verify(p => p.LocateableAddedAsync(player2.Object), Times.Once);
     }
 
     /// <summary>
@@ -63,8 +64,8 @@ public class GameMapTest
 
         player1.Verify(p => p.NewLocateablesInScopeAsync(It.Is<IEnumerable<ILocateable>>(n => n.Contains(player2.Object))), Times.Once);
         player1.Verify(p => p.NewLocateablesInScopeAsync(It.Is<IEnumerable<ILocateable>>(n => n.Contains(player1.Object))), Times.Once);
-        player2.Verify(p => p.NewLocateablesInScopeAsync(It.Is<IEnumerable<ILocateable>>(n => n.Contains(player1.Object))), Times.Once);
-        player2.Verify(p => p.LocateableAddedAsync(It.IsAny<ILocateable>()), Times.Once);
+        player2.Verify(p => p.NewLocateablesInScopeAsync(It.Is<IEnumerable<ILocateable>>(n => n.Contains(player1.Object))), Times.Never);
+        player2.Verify(p => p.LocateableAddedAsync(player1.Object), Times.Once);
     }
 
     /// <summary>
@@ -102,9 +103,10 @@ public class GameMapTest
         player2.Object.Position = new Point(101, 100);
         await map.AddAsync(player2.Object).ConfigureAwait(false);
 
-        player1.Verify(p => p.NewLocateablesInScopeAsync(It.Is<IEnumerable<ILocateable>>(n => n.Contains(player2.Object))), Times.Once);
+        // An already-delivered snapshot cannot acquire a future entrant. Its arrival is a delta.
+        player1.Verify(p => p.NewLocateablesInScopeAsync(It.Is<IEnumerable<ILocateable>>(n => n.Contains(player2.Object))), Times.Never);
         player2.Verify(p => p.NewLocateablesInScopeAsync(It.Is<IEnumerable<ILocateable>>(n => n.Contains(player1.Object))), Times.Once);
-        player1.Verify(p => p.LocateableAddedAsync(It.IsAny<ILocateable>()), Times.Once);
+        player1.Verify(p => p.LocateableAddedAsync(player2.Object), Times.Once);
         player1.Invocations.Clear();
         player2.Invocations.Clear();
 

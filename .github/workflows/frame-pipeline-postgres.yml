@@ -1,0 +1,38 @@
+name: Combat and persistence pipeline
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/frame-pipeline-postgres.yml'
+      - 'OpenMU/src/GameLogic/PlayerActions/**'
+      - 'OpenMU/src/Network/**'
+      - 'OpenMU/src/Persistence/EntityFramework/**'
+      - 'OpenMU/tests/MUnique.OpenMU.Persistence.Initialization.Tests/SaveBurstContractTests.cs'
+
+permissions:
+  contents: read
+
+jobs:
+  real-postgres:
+    name: Concurrent damage, autosave and rollback (PostgreSQL 16)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: frame_test_only
+          POSTGRES_DB: frame_pipeline_test
+        ports: ['5432/tcp']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d frame_pipeline_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with: {dotnet-version: '10.0.x'}
+      - name: Check row conservation, packet digest, real overlap and rollback
+        env:
+          OPENMU_FRAME4_TEST_PG: Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=frame_pipeline_test;Username=postgres;Password=frame_test_only
+        run: dotnet test OpenMU/tests/MUnique.OpenMU.Persistence.Initialization.Tests/MUnique.OpenMU.Persistence.Initialization.Tests.csproj -c Release -p:ci=true --filter FullyQualifiedName~SaveBurstContractTests

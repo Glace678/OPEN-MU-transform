@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Render/RHI/RHI.h"
 #include "Render/Shaders/PlanarShadowShader.h"
 #include "Render/Shaders/ShaderLanguage.h"
 #include "Render/Core/BindState.h"
@@ -94,31 +95,35 @@ uniform float u_Sx;
 uniform float u_Sy;
 uniform int   u_UseGPUSkin;  // 1 = skin a_Pos via u_Bones[a_BoneIndex] before the skew, 0 = a_Pos is already world-space
 uniform vec3  u_SkinOrigin;  // DXP-20: mirrors RenderMesh's gpuBodyOrigin (zero when bones already encode world pos)
-uniform float u_SkinScale;   // DXP-20: mirrors RenderMesh's gpuBodyScale
+uniform float u_SkinScale;
+uniform float u_RestScale;
+uniform float u_RotationScale;
 
 void main()
 {
-    vec3 worldPos;
-    if (u_UseGPUSkin == 1 && a_BoneIndex >= 0 && a_BoneIndex < 200) {
-        // Ported 1:1 from BMDMeshShader's GPU skinning branch, which itself mirrors
-        // BMD::Transform's VectorMA(BodyOrigin, BodyScale, bonePos, VertexTransform).
-        // GLP-11: dot-product reconstruction from the 3 affine rows -- see BMDMeshShader.cpp's
-        // equivalent site for the full row/column transpose reasoning.
-        vec4 r0 = u_Bones[a_BoneIndex * 3 + 0];
-        vec4 r1 = u_Bones[a_BoneIndex * 3 + 1];
-        vec4 r2 = u_Bones[a_BoneIndex * 3 + 2];
-        vec4 p = vec4(a_Pos, 1.0);
-        vec3 bonePos = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
+    vec3 worldPos = a_Pos;
+    if (u_UseGPUSkin == 1) {
+        int bone = (a_BoneIndex >= 0 && a_BoneIndex < 200 ? a_BoneIndex : 0) * 3;
+        vec4 r0 = u_Bones[bone + 0];
+        vec4 r1 = u_Bones[bone + 1];
+        vec4 r2 = u_Bones[bone + 2];
+        vec3 rest = a_Pos * u_RestScale;
+        vec3 bonePos = vec3(dot(r0.xyz, rest), dot(r1.xyz, rest), dot(r2.xyz, rest))
+                     * u_RotationScale + vec3(r0.w, r1.w, r2.w);
         worldPos = u_SkinOrigin + u_SkinScale * bonePos;
-    } else {
-        // CPU path: a_Pos is already a fully world-space VertexTransform position.
-        worldPos = a_Pos;
     }
 
     vec3 rel = worldPos - u_BodyOrigin;
+    if (any(isnan(rel)) || any(isinf(rel))) {
+        gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+        return;
+    }
 
+    // A finite denominator alone is insufficient: heights just beside u_Sy
+    // can create huge streaks. Match the CPU projection's bounded ratio.
     float denom = rel.z - u_Sy;
-    float skewX = (abs(denom) > 0.001) ? (rel.z * (rel.x + u_Sx) / denom) : 0.0;
+    float ratio = (abs(denom) > 0.001) ? rel.z / denom : 0.0;
+    float skewX = (abs(ratio) <= 8.0) ? ratio * (rel.x + u_Sx) : 0.0;
 
     vec4 projPos;
     projPos.x = u_BodyOrigin.x + rel.x + skewX;
@@ -126,6 +131,10 @@ void main()
     projPos.z = u_BodyOrigin.z + 5.0;
     projPos.w = 1.0;
 
+    if (any(isnan(projPos)) || any(isinf(projPos))) {
+        gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+        return;
+    }
     gl_Position = u_MVP * projPos;
 }
 )";
@@ -239,7 +248,9 @@ bool CPlanarShadowShader::CompileShaders()
     m_locMVP         = fn_glGetUniformLocation(m_hProgram, "u_MVP");
     m_locUseGPUSkin  = fn_glGetUniformLocation(m_hProgram, "u_UseGPUSkin");
     m_locSkinOrigin  = fn_glGetUniformLocation(m_hProgram, "u_SkinOrigin");
-    m_locSkinScale   = fn_glGetUniformLocation(m_hProgram, "u_SkinScale");
+    m_locSkinScale     = fn_glGetUniformLocation(m_hProgram, "u_SkinScale");
+    m_locRestScale     = fn_glGetUniformLocation(m_hProgram, "u_RestScale");
+    m_locRotationScale = fn_glGetUniformLocation(m_hProgram, "u_RotationScale");
 
     // Bind BoneMatrices to binding point 2 -- same slot BMDMeshShader/BoneUBO use, so the caller's
     // one BoneUBO::UploadBones() call per body feeds this program too.
@@ -319,35 +330,29 @@ void CPlanarShadowShader::Draw(const float* vertices, int vertexCount)
     DrawGL(vertices, vertexCount);
 }
 
-void CPlanarShadowShader::DrawGPUSkinned(GLuint vao, int baseCorner, int vertexCount, const float* skinOrigin,
-                                         float skinScale)
+void CPlanarShadowShader::DrawGPUSkinned(GLuint vao, unsigned firstIndex, unsigned indexCount,
+                                        const float* skinOrigin, float skinScale, float restScale,
+                                        float rotationScale)
 {
-    if (!m_bActive || vao == 0 || vertexCount <= 0)
+    if (!m_bActive || vao == 0 || indexCount == 0)
         return;
 
-    const float  zeroOrigin[3] = {0.f, 0.f, 0.f};
-    const float* origin        = skinOrigin ? skinOrigin : zeroOrigin;
-
-    if (m_locUseGPUSkin != -1)
+    // Every indexed range in one Begin/End pair belongs to the same pose.
+    if (!m_bIndexedPoseActive)
     {
+        const float zeroOrigin[3] = {};
         fn_glUniform1i(m_locUseGPUSkin, 1);
-        FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
-    }
-    if (m_locSkinOrigin != -1)
-    {
-        fn_glUniform3fv(m_locSkinOrigin, 1, origin);
-        FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
-    }
-    if (m_locSkinScale != -1)
-    {
+        fn_glUniform3fv(m_locSkinOrigin, 1, skinOrigin ? skinOrigin : zeroOrigin);
         fn_glUniform1f(m_locSkinScale, skinScale);
-        FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
+        fn_glUniform1f(m_locRestScale, restScale);
+        fn_glUniform1f(m_locRotationScale, rotationScale);
+        for (int i = 0; i < 5; ++i)
+            FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
+        m_bIndexedPoseActive = true;
     }
 
     BindVAO(vao);
-    glDrawArrays(GL_TRIANGLES, baseCorner, vertexCount);
-    FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
-    BindVAO(0);
+    RHI::DrawIndexed(RHI::Topology::TriangleList, indexCount, firstIndex);
 }
 
 bool CPlanarShadowShader::InitGL()
@@ -395,6 +400,7 @@ bool CPlanarShadowShader::BeginGL(const float* bodyOrigin, const float mvp[16], 
     const float* origin        = bodyOrigin ? bodyOrigin : zeroOrigin;
 
     m_bActive = true;
+    m_bIndexedPoseActive = false;
     BindProgram(m_hProgram);
 
     if (m_locBodyOrigin != -1)
@@ -451,10 +457,11 @@ void CPlanarShadowShader::DrawGL(const float* vertices, int vertexCount)
     if (!m_bActive || m_VAO == 0 || m_VBO == 0 || vertexCount <= 0)
         return;
 
-    if (m_locUseGPUSkin != -1)
+    if (m_bIndexedPoseActive)
     {
         fn_glUniform1i(m_locUseGPUSkin, 0);
         FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
+        m_bIndexedPoseActive = false;
     }
 
     const size_t neededSize = (size_t)vertexCount * 3 * sizeof(float);
@@ -476,7 +483,5 @@ void CPlanarShadowShader::DrawGL(const float* vertices, int vertexCount)
     fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
 
     BindVAO(m_VAO);
-    glDrawArrays(GL_TRIANGLES, 0, vertexCount);
-    FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
-    BindVAO(0);
+    RHI::Draw(RHI::Topology::TriangleList, vertexCount, 0);
 }

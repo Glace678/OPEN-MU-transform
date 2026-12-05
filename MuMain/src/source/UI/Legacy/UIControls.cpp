@@ -2,6 +2,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "UI/Widgets/PanelCanvas.h"
 #include <cmath>
 #include "Core/Platform/GameTextDC.h"
 #include "Core/Input/FocusNavigator.h"
@@ -817,6 +818,11 @@ template <class T> BOOL CUITextListBox<T>::HandleMessage()
 
 template <class T> BOOL CUITextListBox<T>::DoMouseAction()
 {
+    return DoListMouseAction(false);
+}
+
+template <class T> BOOL CUITextListBox<T>::DoListMouseAction(bool externalScrollBar)
+{
     BOOL bResult = FALSE;
     if (m_bUseSelectLine == TRUE && g_dwKeyFocusUIID == GetUIID())
     {
@@ -874,7 +880,7 @@ template <class T> BOOL CUITextListBox<T>::DoMouseAction()
 
             int iNewTypePos_x = 0;
 
-            if (m_bUseNewUIScrollBar == TRUE)
+            if (!externalScrollBar && m_bUseNewUIScrollBar == TRUE)
             {
                 if (GetLineNum() < m_iNumRenderLine)
                     ;
@@ -930,7 +936,7 @@ template <class T> BOOL CUITextListBox<T>::DoMouseAction()
                     }
                 }
             }
-            else
+            else if (!externalScrollBar)
             {
                 if (m_bNewTypeScrollBar == TRUE)
                     iNewTypePos_x = 8;
@@ -2963,7 +2969,7 @@ void CUIRenderTextOriginal::EnsureFontAtlasHeight(int neededHeightPx)
     b->Components = 4;
 }
 
-/// \brief Reads the Picture created by GDI and copies it to the texture bitmap.
+/// \brief Tint one slice from the shared CPU coverage surface.
 bool CUIRenderTextOriginal::WriteText(int iOffset, int iWidth, int iHeight)
 {
     const int LIMIT_WIDTH  = 256;
@@ -2987,25 +2993,9 @@ bool CUIRenderTextOriginal::WriteText(int iOffset, int iWidth, int iHeight)
         std::size_t DstIndex = y * destinationPitch;
         for (int x = 0; x < iWidth; ++x)
         {
-            if (*(m_pFontBuffer + SrcIndex) == 255)  // we hit a white pixel, so here is Text
-            {
-                *reinterpret_cast<unsigned int*>(pBitmapFont->Buffer + DstIndex) = m_dwTextColor;
-            }
-            else if (*(m_pFontBuffer + SrcIndex) != 0)  // we hit a semi transparent pixel, so anti aliasing hit here
-            {
-                // The alpha channel is the highest 8 bits.
-                DWORD alpha = *(m_pFontBuffer + SrcIndex);
-                alpha += *(m_pFontBuffer + SrcIndex + 1);
-                alpha += *(m_pFontBuffer + SrcIndex + 2);
-                alpha /= 3;
-                alpha <<= 24;
-                alpha |= 0x00FFFFFF;
-                *reinterpret_cast<unsigned int*>(pBitmapFont->Buffer + DstIndex) = m_dwTextColor & alpha;
-            }
-            else  // it's a black pixel, so there is no text
-            {
-                *reinterpret_cast<unsigned int*>(pBitmapFont->Buffer + DstIndex) = 0;  // Transparent
-            }
+            // The source is a grayscale coverage mask, not a binary color key.
+            const auto rgba = Core::Text::TintCoverage(m_dwTextColor, m_pFontBuffer[SrcIndex]);
+            std::memcpy(pBitmapFont->Buffer + DstIndex, &rgba, sizeof(rgba));
 
             SrcIndex += 3;  // RBG
             DstIndex += 4;  // RGBA
@@ -3036,7 +3026,7 @@ void CUIRenderTextOriginal::UploadText(float sx, float sy, int Width, int Height
     float TextureU = 0.f, TextureV = 0.f;
     if (sx < 0)
     {
-        TextureU = (-sx / scale + 0.01f) / b->Width;
+        TextureU = (-sx / scale) / b->Width;
         visibleWidth += sx / scale;
         sx = 0.f;
     }
@@ -3046,7 +3036,7 @@ void CUIRenderTextOriginal::UploadText(float sx, float sy, int Width, int Height
     }
     if (sy < 0)
     {
-        TextureV = (-sy / scale + 0.01f) / b->Height;
+        TextureV = (-sy / scale) / b->Height;
         visibleHeight += sy / scale;
         sy = 0.f;
     }
@@ -3083,8 +3073,8 @@ void CUIRenderTextOriginal::UploadText(float sx, float sy, int Width, int Height
             }
         }
 
-        float TextureUWidth  = (visibleWidth + 0.01f) / b->Width;
-        float TextureVHeight = (visibleHeight + 0.01f) / b->Height;
+        float TextureUWidth  = visibleWidth / b->Width;
+        float TextureVHeight = visibleHeight / b->Height;
         // DXP-16 fix: the glyph atlas is mostly-transparent (background pixels are alpha=0,
         // only the glyph strokes themselves are opaque) and RELIES on alpha blending to show
         // through to whatever is underneath (panel art, other text). RenderBitmap itself never
@@ -3093,13 +3083,13 @@ void CUIRenderTextOriginal::UploadText(float sx, float sy, int Width, int Height
         // checkboxes, etc.) left the blend state as -- a default set once at the top of
         // BeginBitmap() didn't survive that gauntlet (confirmed: had zero effect on the
         // reported flicker), so pin it right at the point of use instead.
-        EnableAlphaTest();
+        EnableAlphaBlend3();  // straight alpha, without the sprite cutout threshold
         RenderBitmap(BITMAP_FONT, sx, sy, visibleWidth * scale, visibleHeight * scale, TextureU, TextureV,
                      TextureUWidth, TextureVHeight, false, false);
     }
 }
 
-/// \brief Renders the text with GDI to the location of m_hFontDC/m_pFontBuffer as black/white picture. Text is white.
+/// \brief Align a measured native pixel run and transfer its grayscale coverage to the framebuffer.
 void CUIRenderTextOriginal::RenderText(int iPos_x, int iPos_y, const wchar_t* pszText, int iBoxWidth /* = 0 */,
                                        int iBoxHeight /* = 0 */, int iSort /* = RT3_SORT_LEFT */,
                                        OUT SIZE* lpTextSize /* = NULL */)
@@ -3109,16 +3099,10 @@ void CUIRenderTextOriginal::RenderText(int iPos_x, int iPos_y, const wchar_t* ps
     if (wcslen(pszText) <= 0 && iBoxWidth == 0)
         return;
 
-    SIZE RealTextSize;
-
-    if (pszText[0] == '\0')
-        MuGameTextExtent(m_hFontDC, L"0", 1, &RealTextSize);
-    else
-        MuGameTextExtent(m_hFontDC, pszText, lstrlen(pszText), &RealTextSize);
-
-    // Make sure the glyph atlas is tall enough for this font's cell (scaled
-    // fonts can exceed the shipped 32px atlas height) before we paint into it.
-    EnsureFontAtlasHeight(RealTextSize.cy);
+    const std::wstring_view label(pszText);
+    auto font = MuSelectedLabelFont(m_hFontDC);
+    const auto measured = label.empty() ? std::wstring_view(L"0") : label;
+    SIZE RealTextSize{Core::Text::MeasureLabel(measured, font), font.height};
 
     MU_POINTF RealBoxPos        = {(float)iPos_x * g_fScreenRate_x, (float)iPos_y * g_fScreenRate_y};
     SIZEF     RealBoxSize       = {(float)iBoxWidth * g_fScreenRate_x, (float)iBoxHeight * g_fScreenRate_y};
@@ -3131,15 +3115,18 @@ void CUIRenderTextOriginal::RenderText(int iPos_x, int iPos_y, const wchar_t* ps
 
     float iTab        = 0;
     int   iClipMove   = 0;
-    float textScale   = 1.f;
     float textOffsetY = 0.f;
 
     if (iSort == RT3_SORT_CENTER_FIT || iSort == RT3_SORT_LEFT_FIT)
     {
-        const auto layout = Core::Text::FitTextInBox(RealTextSize.cx, RealTextSize.cy, RealBoxSize.cx, RealBoxSize.cy);
-        textScale         = layout.scale;
-        iTab              = iSort == RT3_SORT_LEFT_FIT ? 0.f : layout.offsetX;
-        textOffsetY       = layout.offsetY;
+        if (RealTextSize.cx > RealBoxSize.cx || RealTextSize.cy > RealBoxSize.cy)
+        {
+            font = Core::Text::FitLabel(measured, font, int(RealBoxSize.cx), int(RealBoxSize.cy));
+            RealTextSize = {Core::Text::MeasureLabel(measured, font), font.height};
+        }
+        RealRenderingSize = {std::min<LONG>(RealTextSize.cx, LONG(RealBoxSize.cx)), font.height};
+        iTab = iSort == RT3_SORT_LEFT_FIT ? 0.f : (RealBoxSize.cx - RealRenderingSize.cx) * .5f;
+        textOffsetY = (RealBoxSize.cy - font.height) * .5f;
     }
     else if (iSort == RT3_SORT_LEFT_CLIP)
     {
@@ -3214,40 +3201,34 @@ void CUIRenderTextOriginal::RenderText(int iPos_x, int iPos_y, const wchar_t* ps
         EndRenderColor();
     }
 
-    RenderTextSections(pszText, RealBoxPos.x + iTab, RealBoxPos.y + textOffsetY, RealRenderingSize.cx,
-                       RealRenderingSize.cy, iClipMove, textScale);
+    EnsureFontAtlasHeight(font.height);
+    RenderTextSections(label, std::round(RealBoxPos.x + iTab), std::round(RealBoxPos.y + textOffsetY),
+                       RealRenderingSize.cx, font, iClipMove);
 
     if (lpTextSize)
     {
-        lpTextSize->cx = RealRenderingSize.cx * textScale / g_fScreenRate_x;
-        lpTextSize->cy = RealRenderingSize.cy * textScale / g_fScreenRate_y;
+        lpTextSize->cx = RealRenderingSize.cx / g_fScreenRate_x;
+        lpTextSize->cy = RealRenderingSize.cy / g_fScreenRate_y;
     }
 }
 
-void CUIRenderTextOriginal::RenderTextSections(const wchar_t* text, float x, float y, int width, int height,
-                                               int clipPixels, float scale)
+void CUIRenderTextOriginal::RenderTextSections(std::wstring_view text, float x, float y, int width,
+                                               Core::Text::LabelFont font, int clipPixels)
 {
-    constexpr int sectionWidth  = 256;
-    constexpr int bytesPerPixel = 3;
-    if (text[0] != L'\n')
-    {
-        ::SetBkColor(m_hFontDC, RGB(0, 0, 0));
-        ::SetTextColor(m_hFontDC, RGB(255, 255, 255));
-        MuGameTextOut(m_hFontDC, 0, 0, text, lstrlen(text));
-    }
+    constexpr int sectionWidth = 256;
+    if (text.empty() || text.front() == L'\n' || width <= 0)
+        return; // A spacer paints only the background, never the previous scratch-buffer contents.
+    ::SetBkColor(m_hFontDC, RGB(0, 0, 0));
+    ::SetTextColor(m_hFontDC, RGB(255, 255, 255));
+    const bool sliced = std::int64_t(width) + clipPixels > m_fontBufferSize.cx;
+    if (!sliced && !MuGameTextOutAt(m_hFontDC, 0, 0, text, font)) return;
     for (int offset = 0; offset < width; offset += sectionWidth)
     {
         const int currentWidth = std::min(sectionWidth, width - offset);
-        int sourceOffset = (offset + clipPixels) * bytesPerPixel;
-        if (width + clipPixels > m_fontBufferSize.cx)
-        {
-            // Long fitted labels may exceed the DC width before scaling.
-            // Rasterize each slice at the origin instead of reading beyond it.
-            MuGameTextOut(m_hFontDC, -(offset + clipPixels), 0, text, lstrlen(text));
-            sourceOffset = 0;
-        }
-        if (WriteText(sourceOffset, currentWidth, height))
-            UploadText(x + offset * scale, y, currentWidth, height, scale);
+        const int start = offset + clipPixels;
+        if (sliced && !MuGameTextOutAt(m_hFontDC, -start, 0, text, font)) continue;
+        if (WriteText(sliced ? 0 : start * 3, currentWidth, font.height))
+            UploadText(x + offset, y, currentWidth, font.height);
     }
 }
 
@@ -5172,6 +5153,14 @@ int CUIGuildNoticeListBox::GetRenderLinePos_y(int iLineNumber)
         return (m_iPos_y - m_iHeight + (GetLineNum() - 1) * 13 - iLineNumber * 13 + 3);
 }
 
+namespace
+{
+int GuildColumn(float x)
+{
+    return UI::Layout::PanelCanvas::ForRates(g_fScreenRate_x, g_fScreenRate_y).TextWidth(x);
+}
+}
+
 BOOL CUIGuildNoticeListBox::RenderDataLine(int iLineNumber)
 {
     EnableAlphaTest();
@@ -5179,7 +5168,7 @@ BOOL CUIGuildNoticeListBox::RenderDataLine(int iLineNumber)
     if (SLGetSelectLineNum() == m_iCurrentRenderEndLine + iLineNumber + 1)
     {
         glColor4f(1.0f, 1.0f, 1.0f, 0.5f);
-        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13);
+        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13);
         glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         g_pRenderText->SetTextColor(0, 0, 0, 255);
     }
@@ -5190,10 +5179,10 @@ BOOL CUIGuildNoticeListBox::RenderDataLine(int iLineNumber)
     EnableTexture2D();
     g_pRenderText->SetBgColor(0);
 
-    int iPos_x = m_iPos_x + 4;
+    int iPos_x = m_iPos_x + GuildColumn(4);
     int iPos_y = GetRenderLinePos_y(iLineNumber);
 
-    g_pRenderText->RenderText(iPos_x, iPos_y, m_TextListIter->m_szContent, 0, 0, RT3_SORT_LEFT);
+    g_pRenderText->RenderText(iPos_x, iPos_y, m_TextListIter->m_szContent, m_iWidth - GuildColumn(17), 13, RT3_SORT_LEFT_FIT);
 
     DisableAlphaBlend();
 
@@ -5202,7 +5191,7 @@ BOOL CUIGuildNoticeListBox::RenderDataLine(int iLineNumber)
 
 BOOL CUIGuildNoticeListBox::DoLineMouseAction(int iLineNumber)
 {
-    if (::CheckMouseIn(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13))
+    if (::CheckMouseIn(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13))
     {
         if (MouseLButtonPush)
         {
@@ -5321,7 +5310,7 @@ void CUINewGuildMemberListBox::RenderInterface()
 
         EnableAlphaTest();
         SetLineColor(2);
-        RenderColor((float)m_iPos_x + m_iWidth - m_fScrollBarWidth + 1, m_fScrollBarRange_top, (float)1,
+        RenderColor((float)m_iPos_x + m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, m_fScrollBarRange_top, (float)1,
                     (float)m_fScrollBarRange_bottom - m_fScrollBarRange_top);
         RenderColor((float)m_iPos_x + m_iWidth, m_fScrollBarRange_top, (float)1,
                     (float)m_fScrollBarRange_bottom - m_fScrollBarRange_top);
@@ -5382,26 +5371,26 @@ BOOL CUINewGuildMemberListBox::RenderDataLine(int iLineNumber)
     if (iCharacterLevel == 0)
     {
         glColor4ub(255, 100, 50, 127);
-        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13);
+        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13);
         glColor4f(255, 255, 255, 255);
     }
     else if (iCharacterLevel == 1)
     {
         glColor4ub(255, 150, 80, 127);
-        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13);
+        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13);
         glColor4f(255, 255, 255, 255);
     }
     else if (iCharacterLevel == 2)
     {
         glColor4ub(255, 200, 100, 127);
-        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13);
+        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13);
         glColor4f(255, 255, 255, 255);
     }
 
     if (SLGetSelectLineNum() == m_iCurrentRenderEndLine + iLineNumber + 1)
     {
         glColor4f(1.0f, 1.0f, 1.0f, 0.5f);
-        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13);
+        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13);
         glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         g_pRenderText->SetTextColor(0, 0, 0, 255);
     }
@@ -5412,19 +5401,19 @@ BOOL CUINewGuildMemberListBox::RenderDataLine(int iLineNumber)
     EnableTexture2D();
     g_pRenderText->SetBgColor(0);
 
-    int iPos_x = m_iPos_x + 8;
+    int iPos_x = m_iPos_x + GuildColumn(8);
     int iPos_y = GetRenderLinePos_y(iLineNumber);
 
     wchar_t Text[MAX_TEXT_LENGTH + 1] = {0};
     mu_swprintf(Text, L"%ls", m_TextListIter->m_szID);
-    g_pRenderText->RenderText(iPos_x, iPos_y, Text);
+    g_pRenderText->RenderText(iPos_x, iPos_y, Text, GuildColumn(50), 13, RT3_SORT_LEFT_FIT);
 
     if (iCharacterLevel == 0)
-        g_pRenderText->RenderText(iPos_x + 45, iPos_y, I18N::Game::Master, 70, 0, RT3_SORT_CENTER);
+        g_pRenderText->RenderText(iPos_x + GuildColumn(53), iPos_y, I18N::Game::Master, GuildColumn(49), 13, RT3_SORT_CENTER_FIT);
     else if (iCharacterLevel == 1)
-        g_pRenderText->RenderText(iPos_x + 45, iPos_y, I18N::Game::AssistM, 70, 0, RT3_SORT_CENTER);
+        g_pRenderText->RenderText(iPos_x + GuildColumn(53), iPos_y, I18N::Game::AssistM, GuildColumn(49), 13, RT3_SORT_CENTER_FIT);
     else if (iCharacterLevel == 2)
-        g_pRenderText->RenderText(iPos_x + 45, iPos_y, I18N::Game::BattleM, 70, 0, RT3_SORT_CENTER);
+        g_pRenderText->RenderText(iPos_x + GuildColumn(53), iPos_y, I18N::Game::BattleM, GuildColumn(49), 13, RT3_SORT_CENTER_FIT);
 
     if (m_TextListIter->m_Server != 255 /* && m_TextListIter->m_Number != 0*/)
     {
@@ -5432,7 +5421,7 @@ BOOL CUINewGuildMemberListBox::RenderDataLine(int iLineNumber)
         g_pRenderText->SetTextColor(255, 196, 0, 255);
 
         mu_swprintf(Text, L"%d", m_TextListIter->m_Server + 1);
-        g_pRenderText->RenderText(m_iPos_x + m_iWidth - 30, iPos_y, Text);
+        g_pRenderText->RenderText(m_iPos_x + m_iWidth - GuildColumn(30), iPos_y, Text, GuildColumn(15), 13, RT3_SORT_LEFT_FIT);
     }
 
     DisableAlphaBlend();
@@ -5442,7 +5431,7 @@ BOOL CUINewGuildMemberListBox::RenderDataLine(int iLineNumber)
 
 BOOL CUINewGuildMemberListBox::DoLineMouseAction(int iLineNumber)
 {
-    if (::CheckMouseIn(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13))
+    if (::CheckMouseIn(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13))
     {
         if (MouseLButtonPush)
         {
@@ -5555,7 +5544,7 @@ void CUIUnionGuildListBox::RenderInterface()
 
         EnableAlphaTest();
         SetLineColor(2);
-        RenderColor((float)m_iPos_x + m_iWidth - m_fScrollBarWidth + 1, m_fScrollBarRange_top, (float)1,
+        RenderColor((float)m_iPos_x + m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, m_fScrollBarRange_top, (float)1,
                     (float)m_fScrollBarRange_bottom - m_fScrollBarRange_top);
         RenderColor((float)m_iPos_x + m_iWidth, m_fScrollBarRange_top, (float)1,
                     (float)m_fScrollBarRange_bottom - m_fScrollBarRange_top);
@@ -5605,7 +5594,7 @@ BOOL CUIUnionGuildListBox::RenderDataLine(int iLineNumber)
     if (SLGetSelectLineNum() == m_iCurrentRenderEndLine + iLineNumber + 1)
     {
         glColor4f(1.0f, 1.0f, 1.0f, 0.5f);
-        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13);
+        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13);
         glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         g_pRenderText->SetTextColor(0, 0, 0, 255);
     }
@@ -5616,12 +5605,12 @@ BOOL CUIUnionGuildListBox::RenderDataLine(int iLineNumber)
     EnableTexture2D();
     g_pRenderText->SetBgColor(0);
 
-    int iPos_x = m_iPos_x + 4;
+    int iPos_x = m_iPos_x + GuildColumn(4);
     int iPos_y = GetRenderLinePos_y(iLineNumber);
 
     memcpy(GuildMark[MARK_EDIT].Mark, m_TextListIter->GuildMark, sizeof(BYTE) * 64);
     CreateGuildMark(MARK_EDIT);
-    RenderBitmap(BITMAP_GUILD, (float)iPos_x, (float)iPos_y, 8, 8);
+    RenderBitmap(BITMAP_GUILD, (float)iPos_x, (float)iPos_y, GuildColumn(8), 8);
     if (Hero->GuildMarkIndex >= 0)
         memcpy(GuildMark[MARK_EDIT].Mark, GuildMark[Hero->GuildMarkIndex].Mark, sizeof(BYTE) * 64);
     else
@@ -5629,10 +5618,10 @@ BOOL CUIUnionGuildListBox::RenderDataLine(int iLineNumber)
 
     wchar_t Text[MAX_TEXT_LENGTH + 1] = {0};
     mu_swprintf(Text, L"%ls", m_TextListIter->szName);
-    g_pRenderText->RenderText(iPos_x + 12, iPos_y, Text);
+    g_pRenderText->RenderText(iPos_x + GuildColumn(12), iPos_y, Text, GuildColumn(100), 13, RT3_SORT_LEFT_FIT);
 
     mu_swprintf(Text, L"%d", m_TextListIter->nMemberCount);
-    g_pRenderText->RenderText(iPos_x + 138, iPos_y, Text, 0, 0, RT3_WRITE_RIGHT_TO_LEFT);
+    g_pRenderText->RenderText(iPos_x + GuildColumn(138), iPos_y, Text, 0, 0, RT3_WRITE_RIGHT_TO_LEFT);
 
     DisableAlphaBlend();
 
@@ -5641,7 +5630,7 @@ BOOL CUIUnionGuildListBox::RenderDataLine(int iLineNumber)
 
 BOOL CUIUnionGuildListBox::DoLineMouseAction(int iLineNumber)
 {
-    if (::CheckMouseIn(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13))
+    if (::CheckMouseIn(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13))
     {
         if (MouseLButtonPush)
         {
@@ -6425,7 +6414,7 @@ BOOL CUICurQuestListBox::RenderDataLine(int iLineNumber)
 
     wchar_t Text[MAX_TEXT_LENGTH + 1] = {0};
     mu_swprintf(Text, L"%ls", m_TextListIter->m_szText);
-    g_pRenderText->RenderText(iPos_x, iPos_y, Text);
+    g_pRenderText->RenderText(iPos_x, iPos_y, Text, std::max(1, GetWidth() - 18), 13, RT3_SORT_LEFT_FIT);
 
     return TRUE;
 }
@@ -6597,7 +6586,8 @@ BOOL CUIQuestContentsListBox::RenderDataLine(int iLineNumber)
 
     wchar_t Text[MAX_TEXT_LENGTH + 1] = {0};
     mu_swprintf(Text, L"%ls", m_TextListIter->m_szText);
-    g_pRenderText->RenderText(iPos_x, iPos_y, Text, GetWidth() - 18, 0, m_TextListIter->m_nSort);
+    const int sort = m_TextListIter->m_nSort == RT3_SORT_CENTER ? RT3_SORT_CENTER_FIT : RT3_SORT_LEFT_FIT;
+    g_pRenderText->RenderText(iPos_x, iPos_y, Text, std::max(1, GetWidth() - 18), 13, sort);
 
     return TRUE;
 }

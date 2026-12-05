@@ -4,7 +4,6 @@
 
 namespace MUnique.OpenMU.GameLogic.NPC;
 
-using System.Diagnostics;
 using System.Threading;
 using MUnique.OpenMU.Pathfinding;
 
@@ -13,9 +12,8 @@ using MUnique.OpenMU.Pathfinding;
 /// </summary>
 public abstract class TrapIntelligenceBase : INpcIntelligence, IDisposable
 {
-    private Timer? _aiTimer;
+    private readonly AiScheduleBinding _schedule;
     private Trap? _trap;
-    private int _isTicking;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TrapIntelligenceBase"/> class.
@@ -24,6 +22,11 @@ public abstract class TrapIntelligenceBase : INpcIntelligence, IDisposable
     protected TrapIntelligenceBase(GameMap map)
     {
         this.Map = map;
+        this._schedule = new(async token =>
+        {
+            this.TickCancellation = token;
+            await this.TickAsync().ConfigureAwait(false);
+        });
     }
 
     /// <summary>
@@ -57,15 +60,16 @@ public abstract class TrapIntelligenceBase : INpcIntelligence, IDisposable
     {
         get
         {
-            List<IWorldObserver> tempObservers;
-            using (this.Trap.ObserverLock.ReaderLock()) // todo: async?
-            {
-                tempObservers = new List<IWorldObserver>(this.Trap.Observers);
-            }
-
-            return tempObservers.OfType<IAttackable>();
+            using var read = this.Trap.ObserverLock.ReaderLock();
+            return this.Trap.Observers.OfType<IAttackable>().ToArray();
         }
     }
+
+    internal bool CanHit(IAttackable target) =>
+        !this.TickCancellation.IsCancellationRequested && this.Trap.NewBucket is not null && target.IsActive() && target is not Player { IsInvisible: true }
+        && ReferenceEquals(target.CurrentMap, this.Map) && !target.IsAtSafezone();
+
+    internal CancellationToken TickCancellation { get; private set; }
 
     /// <summary>
     /// If Trap can walk on target.
@@ -82,48 +86,17 @@ public abstract class TrapIntelligenceBase : INpcIntelligence, IDisposable
     /// <inheritdoc/>
     public void Start()
     {
-        var startDelay = this.Npc.Definition.AttackDelay + TimeSpan.FromMilliseconds(Rand.NextInt(0, 1000));
-        this._aiTimer ??= new Timer(_ => this.SafeTick(), null, startDelay, this.Npc.Definition.AttackDelay);
+        this._schedule.Start(this.Npc);
     }
 
     /// <inheritdoc/>
-    public void Pause()
-    {
-        this._aiTimer?.Dispose();
-        this._aiTimer = null;
-    }
+    public void Pause() => this._schedule.Stop();
 
     /// <inheritdoc/>
-    public void Dispose()
-    {
-        this._aiTimer?.Dispose();
-        this._aiTimer = null;
-    }
+    public void Dispose() => this._schedule.Stop(permanently: true);
 
     /// <summary>
     /// Function which is executed in an interval.
     /// </summary>
     protected abstract ValueTask TickAsync();
-
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
-    private async void SafeTick()
-    {
-        if (this._aiTimer is null || System.Threading.Interlocked.CompareExchange(ref this._isTicking, 1, 0) != 0)
-        {
-            return;
-        }
-
-        try
-        {
-            await this.TickAsync().ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            Debug.Fail(ex.Message, ex.StackTrace);
-        }
-        finally
-        {
-            System.Threading.Interlocked.Exchange(ref this._isTicking, 0);
-        }
-    }
 }

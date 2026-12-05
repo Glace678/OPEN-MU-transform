@@ -14,7 +14,7 @@ import tempfile
 
 from PIL import Image, ImageChops, ImageStat
 
-SIZES = ((800, 600), (1024, 768), (1280, 720), (1920, 1080), (2560, 1440), (3840, 2160))
+SIZES = ((800, 600), (1024, 768), (1280, 720), (1920, 1080), (2560, 1440), (3840, 2160), (3440, 1440))
 LOCALES = "zh-CN zh-TW de en es fr id ja ko pl pt ru tl uk vi".split()
 PAGES = "display dropdown interface drag bindings picker help help-2 help-3 tutorial".split()
 
@@ -33,6 +33,10 @@ def check(exe, w, h, locale, keep):
         run = subprocess.run([str(exe)], env=env, cwd=work, capture_output=True, timeout=60)
         if run.returncode:
             raise RuntimeError(f"client {run.returncode}: {run.stderr.decode(errors='replace')[-2000:]}")
+        def panel_x(x):
+            scale = min(w / 640, h / 480)
+            return round((w - 640 * scale) * 0.5 + x * scale)
+
         previous = None
         locale_ink = None
         for name in PAGES:
@@ -40,7 +44,7 @@ def check(exe, w, h, locale, keep):
                 assert source.size == (w, h), (name, source.size, (w, h))
                 # Count actual pixels significantly brighter than dark panels and the scene clear color.
                 # Empty frames, missing glyph passes or an unchanged tab cannot pass all three checks.
-                rect = (100*w//640, 15*h//480, 540*w//640, 414*h//480)
+                rect = (panel_x(100), 15*h//480, panel_x(540), 414*h//480)
                 page = source.crop(rect)
                 colors = page.convert("L").histogram()
                 assert sum(colors[145:]) > w*h*0.001, (name, "no foreground")
@@ -49,12 +53,12 @@ def check(exe, w, h, locale, keep):
                 previous = page.copy()
                 if name == "display":
                     # Only glyphs occur inside the title; decorative frame lines cannot satisfy this check.
-                    title = source.crop((130*w//640, 23*h//480, 510*w//640, 41*h//480)).convert("L")
+                    title = source.crop((panel_x(130), 23*h//480, panel_x(510), 41*h//480)).convert("L")
                     assert sum(title.histogram()[145:]) > 0, (locale, "missing title ink")
                     if w == 1280:
                         # Exclude live diagnostics, resolution values and the pointer. Identical titles alone
                         # are valid across languages; four tab labels and six row labels must not all match.
-                        fields = source.crop((123*w//640, 88*h//480, 319*w//640, 226*h//480))
+                        fields = source.crop((panel_x(123), 88*h//480, panel_x(319), 226*h//480))
                         locale_ink = hashlib.sha256(fields.tobytes()).hexdigest()
                 with Image.open(work / f"{name}.jpg") as jpeg:
                     assert jpeg.size == (w, h)
@@ -72,7 +76,7 @@ def check(exe, w, h, locale, keep):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("client", type=Path)
-    parser.add_argument("--full", action="store_true", help="all six sizes in all fifteen locales")
+    parser.add_argument("--full", action="store_true", help="all seven sizes in all fifteen locales")
     parser.add_argument("--keep", type=Path, help="save representative zh-CN 1440p PNGs")
     args = parser.parse_args()
     locales_seen = {}

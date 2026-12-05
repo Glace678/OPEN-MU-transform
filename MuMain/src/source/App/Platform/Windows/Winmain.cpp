@@ -20,6 +20,7 @@
 #include <dpapi.h>
 #endif
 #include <clocale>
+#include <cstdlib>
 #include "Core/Platform/WinIni.h"  // private-profile (.ini) API
 #include "Core/Platform/NativeModal.h"
 #include "Data/GameConfig/GameConfig.h"
@@ -684,18 +685,10 @@ void DestroyWindow()
 
     CUIMng::Instance().Release();
 
-    //. release font handle
-    if (g_hFont)
-        DeleteObject((HGDIOBJ)g_hFont);
-
-    if (g_hFontBold)
-        DeleteObject((HGDIOBJ)g_hFontBold);
-
-    if (g_hFontBig)
-        DeleteObject((HGDIOBJ)g_hFontBig);
-
-    if (g_hFixFont)
-        ::DeleteObject((HGDIOBJ)g_hFixFont);
+    MuReleaseFontRole(g_hFont);
+    MuReleaseFontRole(g_hFontBold);
+    MuReleaseFontRole(g_hFontBig);
+    MuReleaseFontRole(g_hFixFont);
 
     ReleaseCharacters();
 
@@ -2737,26 +2730,28 @@ namespace
 {
 struct FontSizes
 {
-    int uiFontSize;
-    int fixFontSize;
+    int body, heading, banner, auxiliary;
 };
 
 FontSizes CalculateFontSizes()
 {
-    const int preset  = GameConfig::GetInstance().GetUIFontSize();
-    const int regular = Core::Text::UIPixelHeight(preset, g_fScreenRate_y);
-    FontHeight        = regular + 1;  // legacy text buffer/line advance includes a 1 px gutter
-    return {regular, Core::Text::UIPixelHeight(preset, g_fScreenRate_y, true)};
+    using Core::Text::FontRole;
+    const int preset = GameConfig::GetInstance().GetUIFontSize();
+    const auto px = [preset](FontRole role) {
+        return Core::Text::UIPixelHeight(preset, (std::min)(g_fScreenRate_x, g_fScreenRate_y), role);
+    };
+    FontHeight = px(FontRole::Body) + 1;
+    return {px(FontRole::Body), px(FontRole::Heading), px(FontRole::Banner), px(FontRole::Auxiliary)};
 }
 
 void CreateNewFonts(FontSizes sizes)
 {
     auto& config = GameConfig::GetInstance();
     mu::pixel::SetRegion(mu::pixel::SelectRegion(config.GetUILocale(), config.GetLanguageSelection()));
-    g_hFont     = MuCreateGameFont(sizes.uiFontSize, FW_NORMAL);
-    g_hFontBold = MuCreateGameFont(sizes.uiFontSize, FW_SEMIBOLD);
-    g_hFontBig  = MuCreateGameFont(sizes.uiFontSize * 2, FW_SEMIBOLD);
-    g_hFixFont  = MuCreateGameFont(sizes.fixFontSize, FW_NORMAL);
+    g_hFont     = MuConfigureFontRole(Core::Text::FontRole::Body, g_hFont, sizes.body, FW_NORMAL);
+    g_hFontBold = MuConfigureFontRole(Core::Text::FontRole::Heading, g_hFontBold, sizes.heading, FW_SEMIBOLD);
+    g_hFontBig  = MuConfigureFontRole(Core::Text::FontRole::Banner, g_hFontBig, sizes.banner, FW_SEMIBOLD);
+    g_hFixFont  = MuConfigureFontRole(Core::Text::FontRole::Auxiliary, g_hFixFont, sizes.auxiliary, FW_NORMAL);
 }
 
 void ReinitializeTextRenderer()
@@ -2783,25 +2778,9 @@ void RefreshInventoryEquipmentSlots()
 // Reinitialize fonts when window resolution changes
 void ReinitializeFonts()
 {
-    // Save old font handles so we can delete them after the renderer has switched over
-    HFONT hOldFont     = g_hFont;
-    HFONT hOldFontBold = g_hFontBold;
-    HFONT hOldFontBig  = g_hFontBig;
-    HFONT hOldFixFont  = g_hFixFont;
-
-    FontSizes sizes = CalculateFontSizes();
-    CreateNewFonts(sizes);
+    // Stored button/quest font handles remain valid; only the role metrics and scratch DIB change.
+    CreateNewFonts(CalculateFontSizes());
     ReinitializeTextRenderer();
-
-    if (hOldFont)
-        DeleteObject(hOldFont);
-    if (hOldFontBold)
-        DeleteObject(hOldFontBold);
-    if (hOldFontBig)
-        DeleteObject(hOldFontBig);
-    if (hOldFixFont)
-        DeleteObject(hOldFixFont);
-
     RefreshInventoryEquipmentSlots();
     // Text fields render through g_pRenderText and resolve their font by kind
     // each frame, so they need no per-control rebuild after a resolution change.
@@ -3921,6 +3900,25 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
         SaveIMEStatus();
         g_bIMEBlock = TRUE;
     }
+
+#if defined(MU_OPTIONS_RENDER_PROOF)
+    if (const char* scene = std::getenv("MU_TYPOGRAPHY_FRAME_PROOF"))
+    {
+        extern int RunTypographyFrameProof(const char* scene);
+        AnimationTaskPool::Instance().Shutdown();
+        // The offline probe never enters the normal game loop/teardown. Its
+        // capture is closed before exit; do not run session-global destructors.
+        std::_Exit(RunTypographyFrameProof(scene));
+    }
+#endif
+#if defined(MU_INVENTORY_FRAME_PROOF)
+    if (std::getenv("MU_INVENTORY_FRAME_PROOF"))
+    {
+        extern int RunInventoryFramebufferProof();
+        AnimationTaskPool::Instance().Shutdown();
+        std::_Exit(RunInventoryFramebufferProof());
+    }
+#endif
 
 #ifdef _WIN32
     bool screenSaverModified = false;

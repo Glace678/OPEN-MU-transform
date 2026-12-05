@@ -3697,12 +3697,7 @@ void ResetClientToLoginScene();
 
 void ReceiveMovePosition(const BYTE* ReceiveBuffer);
 
-struct PacketInfo
-{
-    std::unique_ptr<BYTE[]> ReceiveBuffer;
-    int32_t                 Size;
-};
-void ProcessPacketCallback(const PacketInfo* Packet);
+void ProcessPacketCallback(const BYTE* data, int32_t size);
 
 void InitGame();
 void InitGuildWar();

@@ -13,6 +13,7 @@ public:
     static float ResolutionScaleX() { return g_fScreenRate_x > 0 ? g_fScreenRate_x : 1.0f; }
     static float ResolutionScaleY() { return g_fScreenRate_y > 0 ? g_fScreenRate_y : 1.0f; }
     void         Create(int, int, int, int, SFrameCoord*, int, int, bool) {}
+    void         SetCenteredArt(bool) {}
     void         SetSizeArt(float, float, CHANGE_PRAM) {}
     void         SetSize(int, int, CHANGE_PRAM) {}
     void         SetPositionArt(float, float) {}

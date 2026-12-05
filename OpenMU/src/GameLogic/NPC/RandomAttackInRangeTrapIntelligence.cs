@@ -23,69 +23,24 @@ public class RandomAttackInRangeTrapIntelligence : TrapIntelligenceBase
     /// <inheritdoc />
     protected override async ValueTask TickAsync()
     {
-        if (this._currentTarget != null)
+        var observers = await this.Trap.GetObserversAsync().ConfigureAwait(false);
+        if (this._currentTarget is not IWorldObserver existing || !this.CanHit(this._currentTarget) || Array.IndexOf(observers, existing) < 0)
         {
-            // Old Target out of Range?
-            if (!this._currentTarget.IsActive()
-                || this._currentTarget.IsAtSafezone()
-                || !await this.IsTargetInObserversAsync().ConfigureAwait(false))
+            this._currentTarget = null;
+            double nearest = 100;
+            foreach (var observer in observers)
             {
-                this._currentTarget = await this.SearchNextTargetAsync().ConfigureAwait(false);
-            }
-        }
-        else
-        {
-            this._currentTarget = await this.SearchNextTargetAsync().ConfigureAwait(false);
-        }
-
-        // no target?
-        if (this._currentTarget is null)
-        {
-            return;
-        }
-
-        // Target in Attack Range?
-        ushort dist = (ushort)this._currentTarget.GetDistanceTo(this.Trap);
-        if (this.Trap.Definition.AttackRange + 1 >= dist)
-        {
-            await this.Trap.AttackAsync(this._currentTarget).ConfigureAwait(false);  // yes, attack
-        }
-    }
-
-    private async ValueTask<IAttackable?> SearchNextTargetAsync()
-    {
-        List<IWorldObserver> tempObservers;
-        using (await this.Trap.ObserverLock.ReaderLockAsync())
-        {
-            tempObservers = new List<IWorldObserver>(this.Trap.Observers);
-        }
-
-        double closestDistance = 100;
-        IAttackable? closest = null;
-
-        foreach (var target in tempObservers.OfType<IAttackable>())
-        {
-            if (this.Map.Terrain.SafezoneMap[target.Position.X, target.Position.Y])
-            {
-                continue;
-            }
-
-            double d = target.GetDistanceTo(this.Trap);
-            if (closestDistance > d)
-            {
-                closest = target;
-                closestDistance = d;
+                if (observer is IAttackable target && this.CanHit(target) && target.GetDistanceTo(this.Trap) is var distance && distance < nearest)
+                {
+                    nearest = distance;
+                    this._currentTarget = target;
+                }
             }
         }
 
-        return closest;
-    }
-
-    private async ValueTask<bool> IsTargetInObserversAsync()
-    {
-        using (await this.Trap.ObserverLock.ReaderLockAsync())
+        if (this._currentTarget is { } next && this.Trap.Definition.AttackRange + 1 >= (ushort)next.GetDistanceTo(this.Trap) && this.CanHit(next))
         {
-            return this._currentTarget is IWorldObserver worldObserver && this.Trap.Observers.Contains(worldObserver);
+            await this.Trap.AttackAsync(next).ConfigureAwait(false);
         }
     }
 }

@@ -1,0 +1,12 @@
+knight-face native BMD::RenderMesh PASS 0.98804 11.76
+knight-profile native BMD::RenderMesh PASS 0.97742 12.48
+lion-tabard native BMD::RenderMesh PASS 0.99812 19.43
+starter-axe native BMD::RenderMesh PASS 0.98744 14.18
+lorencia-smith native BMD::RenderMesh PASS 0.99669 9.71
+noria-merchant native BMD::RenderMesh PASS 0.99668 13.45
+devias-merchant native BMD::RenderMesh PASS 0.9957 11.04
+lord-helmet native BMD::RenderMesh PASS 0.97459 15.94
+elf-helmet native BMD::RenderMesh PASS 0.99521 27.32
+summoner-helmet native BMD::RenderMesh PASS 0.99012 14.34
+fighter-helmet native BMD::RenderMesh PASS 0.98831 21.08
+mage-casting native BMD::RenderMesh PASS 0.9955 12.55

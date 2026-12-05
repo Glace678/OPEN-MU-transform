@@ -3,16 +3,21 @@
 
 #include "stdafx.h"
 #include "Render/Core/GLProcAddress.h"
+#include "Data/GameConfig/GameConfig.h"
 #include "Render/HD/HDClientAsset.h"
 #include <cstdint>
 #include <cmath>
 #include <cassert>
-#include <set>
+#include <cstdlib>
 #include <utility>
 #include "Render/Textures/ZzzOpenglUtil.h"
 
 #include "Engine/Object/ZzzInfomation.h"
 #include "ZzzBMD.h"
+#include "SkeletalMeshGeometry.h"
+#include "BMDPoseMath.h"
+#include "BMDScalarSkin.h"
+#include "BMDPreparedPose.h"
 #include "Engine/Object/ZzzObject.h"
 #include "Engine/Object/ZzzCharacter.h"
 #include "Render/Terrain/ZzzLodTerrain.h"
@@ -51,7 +56,6 @@ typedef void(APIENTRY* PFNGLENABLEVERTEXATTRIBARRAYPROC)(GLuint index);
 typedef void(APIENTRY* PFNGLGENBUFFERSPROC)(GLsizei n, GLuint* buffers);
 typedef void(APIENTRY* PFNGLBINDBUFFERPROC)(GLenum target, GLuint buffer);
 typedef void(APIENTRY* PFNGLBUFFERDATAPROC)(GLenum target, GLsizeiptr size, const void* data, GLenum usage);
-typedef void(APIENTRY* PFNGLBUFFERSUBDATAPROC)(GLenum target, GLintptr offset, GLsizeiptr size, const void* data);
 typedef void(APIENTRY* PFNGLDELETEBUFFERSPROC)(GLsizei n, const GLuint* buffers);
 typedef void(APIENTRY* PFNGLVERTEXATTRIBIPOINTERPROC)(GLuint index, GLint size, GLenum type, GLsizei stride,
                                                       const void* pointer);
@@ -63,7 +67,6 @@ static PFNGLENABLEVERTEXATTRIBARRAYPROC fn_glEnableVertexAttribArray = nullptr;
 static PFNGLGENBUFFERSPROC              fn_glGenBuffers              = nullptr;
 static PFNGLBINDBUFFERPROC              fn_glBindBuffer              = nullptr;
 static PFNGLBUFFERDATAPROC              fn_glBufferData              = nullptr;
-static PFNGLBUFFERSUBDATAPROC           fn_glBufferSubData           = nullptr;
 static PFNGLDELETEBUFFERSPROC           fn_glDeleteBuffers           = nullptr;
 static PFNGLVERTEXATTRIBIPOINTERPROC    fn_glVertexAttribIPointer    = nullptr;
 
@@ -80,14 +83,13 @@ static bool LoadBMDGLFunctions()
     fn_glGenBuffers              = (PFNGLGENBUFFERSPROC)MuGL::GetProcAddress("glGenBuffers");
     fn_glBindBuffer              = (PFNGLBINDBUFFERPROC)MuGL::GetProcAddress("glBindBuffer");
     fn_glBufferData              = (PFNGLBUFFERDATAPROC)MuGL::GetProcAddress("glBufferData");
-    fn_glBufferSubData           = (PFNGLBUFFERSUBDATAPROC)MuGL::GetProcAddress("glBufferSubData");
     fn_glDeleteBuffers           = (PFNGLDELETEBUFFERSPROC)MuGL::GetProcAddress("glDeleteBuffers");
     fn_glVertexAttribIPointer    = (PFNGLVERTEXATTRIBIPOINTERPROC)MuGL::GetProcAddress("glVertexAttribIPointer");
 
     loaded =
         (fn_glGenVertexArrays != nullptr && fn_glDeleteVertexArrays != nullptr && fn_glVertexAttribPointer != nullptr &&
          fn_glEnableVertexAttribArray != nullptr && fn_glGenBuffers != nullptr && fn_glBindBuffer != nullptr &&
-         fn_glBufferData != nullptr && fn_glBufferSubData != nullptr && fn_glDeleteBuffers != nullptr);
+         fn_glBufferData != nullptr && fn_glDeleteBuffers != nullptr);
     return loaded;
 }
 
@@ -114,277 +116,178 @@ vec3_t NormalTransform[MAX_MESH][MAX_VERTICES];
 float  IntensityTransform[MAX_MESH][MAX_VERTICES];
 vec3_t LightTransform[MAX_MESH][MAX_VERTICES];
 
-// DXP-20 increment 4: lazy CPU-skin materialization. Bumped by every TransformCheap() call;
-// a BMD's m_SkinStamp matching this value means it currently owns VertexTransform/NormalTransform/
-// IntensityTransform (last-writer-wins global scratch, same sharing model as before this increment).
-// g_LazyCpuSkin is a kill switch -- false reproduces pre-increment-4 eager behavior exactly.
-static uint32_t g_SkinStampCounter = 0;
-static bool     g_LazyCpuSkin      = true;  // DXP-20 inc4 Step D: gate flipped on -- see DXP-20-inc4-plan.md
+// Only the render thread writes the shared readback arrays. Transform issues a new
+// ticket, but cannot evict an unrelated mesh until a consumer really overwrites it.
+static uint64_t g_SkinStampCounter{};
+static uint64_t g_VertexTicket[MAX_MESH]{};
+static uint64_t g_NormalTicket[MAX_MESH]{};
+static constexpr bool g_LazyCpuSkin = true;
 
 vec3_t RenderArrayVertices[MAX_VERTICES * 3];
 vec4_t RenderArrayColors[MAX_VERTICES * 3];
 vec2_t RenderArrayTexCoords[MAX_VERTICES * 3];
 
 bool               StopMotion = false;
-thread_local float ParentMatrix[3][4];
+thread_local float ParentMatrix[3][4]{{1.f, 0.f, 0.f, 0.f}, {0.f, 1.f, 0.f, 0.f}, {0.f, 0.f, 1.f, 0.f}};
 
 static vec3_t LightVector  = {0.f, -0.1f, -0.8f};
 static vec3_t LightVector2 = {0.f, -0.5f, -0.8f};
+
+namespace
+{
+namespace Pose = Render::Skeletal::Pose;
+
+struct PoseKeys
+{
+    unsigned int action;
+    Pose::KeySample key;
+    bool lockRoot;
+};
+
+PoseKeys MakePoseKeys(const BMD& model, unsigned int action, float frame)
+{
+    if (action >= static_cast<unsigned int>(model.NumActions))
+        action = 0;
+    return {action, Pose::SampleKey(frame, model.Actions[action].NumAnimationKeys), model.Actions[action].LockPositions};
+}
+
+const float* BoneQuaternion(const BoneMatrix_t& track, const int key, const float* headAngle, vec4_t computedHead)
+{
+    if (headAngle && track.Rotation)
+    {
+        vec3_t angles;
+        VectorCopy(track.Rotation[key], angles);
+        constexpr float kRadiansPerDegree = Q_PI / 180.f;
+        angles[0] -= headAngle[0] * kRadiansPerDegree;
+        angles[2] -= headAngle[1] * kRadiansPerDegree;
+        AngleQuaternion(angles, computedHead);
+        return computedHead;
+    }
+    return track.Quaternion ? track.Quaternion[key] : Pose::IdentityQuaternion;
+}
+
+void BuildLocalBone(const Bone_t& bone, const PoseKeys& from, const PoseKeys& to, const float* headAngle,
+                    bool rootBone, float bodyHeight, Pose::Matrix& local)
+{
+    const auto& prior = bone.BoneMatrixes[from.action];
+    const auto& current = bone.BoneMatrixes[to.action];
+    if (!prior.Position || !current.Position)
+    {
+        Pose::SetIdentity(local);
+        return;
+    }
+
+    vec4_t priorHead, currentHead, rotation;
+    const float* first = BoneQuaternion(prior, from.key.index, headAngle, priorHead);
+    const float* last = (from.action == to.action && from.key.index == to.key.index)
+                            ? first
+                            : BoneQuaternion(current, to.key.index, headAngle, currentHead);
+    const float weight = to.key.weight;
+    Pose::Interpolate(first, last, weight, rotation);
+    QuaternionMatrix(rotation, local);
+
+    // A locked action fixes only its own endpoint, not the endpoint in the other
+    // action. Snapping both endpoints to the incoming clip's origin jumps at t=0.
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const bool lockableAxis = rootBone && axis < 2;
+        const int a = lockableAxis && from.lockRoot ? 0 : from.key.index;
+        const int b = lockableAxis && to.lockRoot ? 0 : to.key.index;
+        local[axis][3] = prior.Position[a][axis] * (1.f - weight) + current.Position[b][axis] * weight;
+    }
+    if (rootBone && (from.lockRoot || to.lockRoot))
+        local[2][3] = Pose::RootCoordinate(prior.Position[from.key.index][2], current.Position[to.key.index][2],
+                                            weight, bodyHeight, from.lockRoot, to.lockRoot);
+}
+
+void EvaluateBones(const BMD& model, Pose::Matrix* output, int capacity, const Pose::Matrix& placement,
+                   unsigned int action, float frame, unsigned int priorAction, float priorFrame,
+                   const float* headAngle, float bodyHeight)
+{
+    if (!output || capacity <= 0)
+        return;
+    const int limit = model.Bones ? std::clamp<int>(model.NumBones, 0, std::min(capacity, MAX_BONES)) : 0;
+    if (!model.Actions || model.NumActions <= 0)
+    {
+        for (int i = 0; i < capacity; ++i)
+            Pose::SetIdentity(output[i]);
+        return;
+    }
+
+    auto from = MakePoseKeys(model, priorAction, priorFrame);
+    auto to = MakePoseKeys(model, action, frame);
+    if (model.Actions[from.action].NumAnimationKeys <= 0)
+        from = to;
+    if (model.Actions[to.action].NumAnimationKeys <= 0)
+        to = from;
+    const bool hasKeys = model.Actions[to.action].NumAnimationKeys > 0;
+
+    for (int i = 0; i < limit; ++i)
+    {
+        const auto& bone = model.Bones[i];
+        if (!hasKeys || bone.Dummy || !bone.BoneMatrixes)
+        {
+            Pose::SetIdentity(output[i]);
+            continue;
+        }
+
+        Pose::Matrix local;
+        BuildLocalBone(bone, from, to, i == model.BoneHead ? headAngle : nullptr, i == 0, bodyHeight, local);
+        const auto& parent = bone.Parent >= 0 && bone.Parent < i ? output[bone.Parent] : placement;
+        Pose::Compose(parent, local, output[i]);
+    }
+    for (int i = limit; i < capacity; ++i)
+        Pose::SetIdentity(output[i]);
+}
+
+void BuildPlacement(const float* angles, float scale, const float* origin, Pose::Matrix& placement)
+{
+    if (angles)
+        AngleMatrix(angles, placement);
+    else
+        Pose::SetIdentity(placement);
+    if (!origin)
+        return;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        for (int column = 0; column < 3; ++column)
+            placement[axis][column] *= scale;
+        placement[axis][3] = origin[axis];
+    }
+}
+}
 
 void BMD::Animation(float (*BoneMatrix)[3][4], float AnimationFrame, float PriorFrame, unsigned short PriorAction,
                     vec3_t Angle, vec3_t HeadAngle, bool Parent, bool Translate, const float (*ExtParentMatrix)[4],
                     short CurrentActionArg, int BoneMatrixCapacity)
 {
-    if (NumActions <= 0 || Actions == nullptr || Bones == nullptr || BoneMatrix == nullptr || BoneMatrixCapacity <= 0)
-        return;
-
-    const int safeBoneLimit = std::max<int>(0, std::min<int>(NumBones, std::min<int>(MAX_BONES, BoneMatrixCapacity)));
-
-    unsigned short currentAction = (CurrentActionArg < 0) ? CurrentAction : (unsigned short)CurrentActionArg;
-    if (PriorAction >= NumActions)
-        PriorAction = 0;
-    if (currentAction >= NumActions)
-        currentAction = 0;
-
-    vec4_t boneQuaternion[MAX_BONES] = {};
-
-    float currentAnimation      = AnimationFrame;
-    int   currentAnimationFrame = (int)AnimationFrame;
-    float s1                    = (currentAnimation - currentAnimationFrame);
-    float s2                    = 1.f - s1;
-    auto  PriorAnimationFrame   = (int)PriorFrame;
-    if (NumActions > 0)
+    const unsigned action = CurrentActionArg < 0 ? CurrentAction : static_cast<unsigned short>(CurrentActionArg);
+    if (auto* prepared = Pose::activePreparedPose; prepared && prepared->output == BoneMatrix)
     {
-        if (PriorAnimationFrame < 0)
-            PriorAnimationFrame = 0;
-        if (currentAnimationFrame < 0)
-            currentAnimationFrame = 0;
-        if (PriorAnimationFrame >= Actions[PriorAction].NumAnimationKeys)
-            PriorAnimationFrame = 0;
-        if (currentAnimationFrame >= Actions[currentAction].NumAnimationKeys)
-            currentAnimationFrame = 0;
+        if (!Parent && !Translate && BoneMatrixCapacity == MAX_BONES && Angle && HeadAngle &&
+            prepared->Matches({this, BoneMatrix, Bones, Actions, action, PriorAction, AnimationFrame, PriorFrame,
+                               BodyHeight, BoneHead, NumBones, NumActions, {Angle[0], Angle[1], Angle[2]},
+                               {HeadAngle[0], HeadAngle[1], HeadAngle[2]}, {}}))
+        {
+            std::memcpy(ParentMatrix, prepared->placement, sizeof(ParentMatrix));
+            return;
+        }
+
+        // A different pose is about to overwrite this object's palette.
+        prepared->model = nullptr;
     }
 
-    bool hasPriorKeys = (Actions[PriorAction].NumAnimationKeys > 0);
-    bool hasCurrKeys  = (Actions[currentAction].NumAnimationKeys > 0);
-    if (!hasPriorKeys && hasCurrKeys)
+    Pose::Matrix placement;
+    if (Parent)
+        std::memcpy(placement, ExtParentMatrix ? ExtParentMatrix : ParentMatrix, sizeof(placement));
+    else
     {
-        PriorAction         = currentAction;
-        PriorAnimationFrame = currentAnimationFrame;
-        hasPriorKeys        = true;
-    }
-    else if (hasPriorKeys && !hasCurrKeys)
-    {
-        currentAction         = PriorAction;
-        currentAnimationFrame = PriorAnimationFrame;
-        hasCurrKeys           = true;
+        BuildPlacement(Angle, BodyScale, Translate ? BodyOrigin : nullptr, placement);
+        std::memcpy(ParentMatrix, placement, sizeof(placement));  // legacy implicit attachment call
     }
 
-    // Pre-calculate localParentMatrix ONCE outside bone loop for thread-safe root transforms
-    float localParentMatrix[3][4];
-    if (!Parent)
-    {
-        AngleMatrix(Angle, localParentMatrix);
-        if (Translate)
-        {
-            for (auto& y : localParentMatrix)
-            {
-                for (int x = 0; x < 3; ++x)
-                {
-                    y[x] *= BodyScale;
-                }
-            }
-
-            localParentMatrix[0][3] = BodyOrigin[0];
-            localParentMatrix[1][3] = BodyOrigin[1];
-            localParentMatrix[2][3] = BodyOrigin[2];
-        }
-        for (int r = 0; r < 3; ++r)
-        {
-            for (int c = 0; c < 4; ++c)
-            {
-                ParentMatrix[r][c] = localParentMatrix[r][c];
-            }
-        }
-    }
-
-    // Pre-calculate Head bone quaternions ONCE outside loop
-    vec4_t     headQ1{}, headQ2{};
-    const bool hasHeadBone =
-        (BoneHead >= 0 && BoneHead < safeBoneLimit && !Bones[BoneHead].Dummy &&
-         Bones[BoneHead].BoneMatrixes != nullptr && hasPriorKeys && hasCurrKeys &&
-         Bones[BoneHead].BoneMatrixes[PriorAction].Rotation != nullptr &&
-         Bones[BoneHead].BoneMatrixes[currentAction].Rotation != nullptr);
-    if (hasHeadBone)
-    {
-        const Bone_t*       hb   = &Bones[BoneHead];
-        const BoneMatrix_t* hbm1 = &hb->BoneMatrixes[PriorAction];
-        const BoneMatrix_t* hbm2 = &hb->BoneMatrixes[currentAction];
-
-        vec3_t Angle1, Angle2;
-        VectorCopy(hbm1->Rotation[PriorAnimationFrame], Angle1);
-        VectorCopy(hbm2->Rotation[currentAnimationFrame], Angle2);
-
-        constexpr float radFactor  = 1.0f / (180.f / Q_PI);
-        const float     HeadAngleX = HeadAngle[0] * radFactor;
-        const float     HeadAngleY = HeadAngle[1] * radFactor;
-
-        Angle1[0] -= HeadAngleX;
-        Angle2[0] -= HeadAngleX;
-        Angle1[2] -= HeadAngleY;
-        Angle2[2] -= HeadAngleY;
-
-        AngleQuaternion(Angle1, headQ1);
-        AngleQuaternion(Angle2, headQ2);
-    }
-
-    const bool bLockPositions = (Actions[PriorAction].LockPositions || Actions[currentAction].LockPositions);
-
-    // bones loop
-    for (int i = 0; i < safeBoneLimit; i++)
-    {
-        const Bone_t* b = &Bones[i];
-        if (b->Dummy || b->BoneMatrixes == nullptr || !hasPriorKeys || !hasCurrKeys)
-        {
-            // DXP-24 fix (part 2): Dummy bones carry no name/parent/animation data (see Open2's
-            // loader -- the !Dummy branch is the only one that reads anything), so this slot was
-            // previously left holding whatever the LAST model to animate into this shared buffer
-            // wrote there. If that was a differently-positioned character (character-select roster),
-            // any vertex or child bone reading this slot picks up a real matrix anchored thousands
-            // of units away -- which PlanarShadowShader's skew division then amplifies into the
-            // "infinity shadow". The tail fill below only covers slots >= NumBones; Dummy slots
-            // live INSIDE [0, NumBones) and need the same identity treatment.
-            BoneMatrix[i][0][0] = 1.f;
-            BoneMatrix[i][0][1] = 0.f;
-            BoneMatrix[i][0][2] = 0.f;
-            BoneMatrix[i][0][3] = 0.f;
-            BoneMatrix[i][1][0] = 0.f;
-            BoneMatrix[i][1][1] = 1.f;
-            BoneMatrix[i][1][2] = 0.f;
-            BoneMatrix[i][1][3] = 0.f;
-            BoneMatrix[i][2][0] = 0.f;
-            BoneMatrix[i][2][1] = 0.f;
-            BoneMatrix[i][2][2] = 1.f;
-            BoneMatrix[i][2][3] = 0.f;
-            continue;
-        }
-        const BoneMatrix_t* bm1 = &b->BoneMatrixes[PriorAction];
-        const BoneMatrix_t* bm2 = &b->BoneMatrixes[currentAction];
-        if (bm1->Position == nullptr || bm2->Position == nullptr ||
-            (i != BoneHead && (bm1->Quaternion == nullptr || bm2->Quaternion == nullptr)))
-        {
-            BoneMatrix[i][0][0] = 1.f;
-            BoneMatrix[i][0][1] = 0.f;
-            BoneMatrix[i][0][2] = 0.f;
-            BoneMatrix[i][0][3] = 0.f;
-            BoneMatrix[i][1][0] = 0.f;
-            BoneMatrix[i][1][1] = 1.f;
-            BoneMatrix[i][1][2] = 0.f;
-            BoneMatrix[i][1][3] = 0.f;
-            BoneMatrix[i][2][0] = 0.f;
-            BoneMatrix[i][2][1] = 0.f;
-            BoneMatrix[i][2][2] = 1.f;
-            BoneMatrix[i][2][3] = 0.f;
-            continue;
-        }
-
-        const float* q1;
-        const float* q2;
-
-        if (i == BoneHead && hasHeadBone)
-        {
-            q1 = headQ1;
-            q2 = headQ2;
-        }
-        else if (bm1->Quaternion != nullptr && bm2->Quaternion != nullptr)
-        {
-            q1 = bm1->Quaternion[PriorAnimationFrame];
-            q2 = bm2->Quaternion[currentAnimationFrame];
-        }
-        else
-        {
-            static constexpr vec4_t kIdentityQ = {0.f, 0.f, 0.f, 1.f};
-            q1                                 = kIdentityQ;
-            q2                                 = kIdentityQ;
-        }
-
-        if (!QuaternionCompare(q1, q2))
-        {
-            QuaternionNLERP(q1, q2, s1, boneQuaternion[i]);
-        }
-        else
-        {
-            QuaternionCopy(q1, boneQuaternion[i]);
-        }
-
-        float Matrix[3][4];
-        QuaternionMatrix(boneQuaternion[i], Matrix);
-        const float* Position1 = bm1->Position[PriorAnimationFrame];
-        const float* Position2 = bm2->Position[currentAnimationFrame];
-
-        if (i == 0 && bLockPositions)
-        {
-            Matrix[0][3] = bm2->Position[0][0];
-            Matrix[1][3] = bm2->Position[0][1];
-            Matrix[2][3] = Position1[2] * s2 + Position2[2] * s1 + BodyHeight;
-        }
-        else
-        {
-            Matrix[0][3] = Position1[0] * s2 + Position2[0] * s1;
-            Matrix[1][3] = Position1[1] * s2 + Position2[1] * s1;
-            Matrix[2][3] = Position1[2] * s2 + Position2[2] * s1;
-        }
-
-        if (b->Parent < 0 || b->Parent >= i)
-        {
-            if (Parent && ExtParentMatrix)
-            {
-                R_ConcatTransforms(ExtParentMatrix, Matrix, BoneMatrix[i]);
-            }
-            else if (!Parent)
-            {
-                R_ConcatTransforms(localParentMatrix, Matrix, BoneMatrix[i]);
-            }
-            else
-            {
-                R_ConcatTransforms(ParentMatrix, Matrix, BoneMatrix[i]);
-            }
-        }
-        else
-        {
-            R_ConcatTransforms(BoneMatrix[b->Parent], Matrix, BoneMatrix[i]);
-        }
-    }
-
-    // DXP-24 fix: this model's own skeleton may have fewer than MAX_BONES real bones, and the loop
-    // above only ever writes BoneMatrix[0..NumBones). BoneMatrix is caller-supplied and shared/reused
-    // across different models' Animation() calls (not cleared between them), so slots >= NumBones
-    // would otherwise keep holding a PREVIOUS, differently-boned model's real (not garbage) transform
-    // matrix. BoneUBO::UploadBones() always uploads the full MAX_BONES-slot buffer regardless, so any
-    // mesh vertex whose a_BoneIndex lands in that untouched tail would read a foreign character's
-    // matrix -- confirmed via RenderDoc to be the root cause of a shadow-rendering vertex explosion
-    // (PlanarShadowShader's ground-skew division amplifies a stale-but-plausible foreign matrix into
-    // an astronomical position when it lands near the division's singularity; see
-    // .ai-os/memory/tasks/dxp/DXP-24-shadow-bone-matrix-corruption.md). Identity-fill the unused tail
-    // so any out-of-range bone index reads a safe no-op transform instead. Bounded by the caller's
-    // declared buffer capacity -- NOT MAX_BONES -- because several internal callers pass
-    // NumBones-sized heap scratch buffers (AnimationTransformWithAttachHighModel* /
-    // AnimationTransformOnlySelf), which a MAX_BONES-bound loop would overflow.
-    for (int i = safeBoneLimit; i < BoneMatrixCapacity; i++)
-    {
-        BoneMatrix[i][0][0] = 1.f;
-        BoneMatrix[i][0][1] = 0.f;
-        BoneMatrix[i][0][2] = 0.f;
-        BoneMatrix[i][0][3] = 0.f;
-        BoneMatrix[i][1][0] = 0.f;
-        BoneMatrix[i][1][1] = 1.f;
-        BoneMatrix[i][1][2] = 0.f;
-        BoneMatrix[i][1][3] = 0.f;
-        BoneMatrix[i][2][0] = 0.f;
-        BoneMatrix[i][2][1] = 0.f;
-        BoneMatrix[i][2][2] = 1.f;
-        BoneMatrix[i][2][3] = 0.f;
-    }
+    EvaluateBones(*this, BoneMatrix, BoneMatrixCapacity, placement, action, AnimationFrame, PriorAction, PriorFrame,
+                  HeadAngle, BodyHeight);
 }
 
 extern EGameScene SceneFlag;
@@ -393,50 +296,67 @@ extern int        EditFlag;
 bool  HighLight = true;
 float BoneScale = 1.f;
 
-void BMD::ClaimSkinStamp() const
+void BMD::PrepareSkinStorage()
 {
-    if (m_SkinStamp == g_SkinStampCounter)
+    if (!Meshs || NumMeshs <= 0)
         return;
-#ifdef _DEBUG
-    // Reaching here means some OTHER BMD's TransformCheap() ran since this BMD's own last one --
-    // this BMD's slice of the shared scratch arrays was evicted, and we're about to re-derive it
-    // from our own stashed skin request (self-heal). This is a pre-existing sharing model (last
-    // Transform() wins), not new to DXP-20 inc4 -- but a consumer reaching this branch means it
-    // read/wrote the arrays OUTSIDE the Calc/Draw (or equivalent) bracket that owns this BMD's
-    // data, which is worth knowing about if the soak turns up anything odd.
-    g_ErrorReport.Write(
-        L"[DXP-20-inc4] ClaimSkinStamp: stale skin stamp (this=%p, stamp=%u vs current=%u) -- self-healing\r\n",
-        (void*)this, m_SkinStamp, g_SkinStampCounter);
-#endif
-    m_SkinStamp = ++g_SkinStampCounter;
-    for (int i = 0; i < MAX_MESH; i++)
+    // Geometry may borrow the parent character's rig (including nodes beyond
+    // this mesh-only asset's NumBones), so retain the complete palette ABI.
+    if (!m_PaletteCopy)
+        m_PaletteCopy = std::make_unique<BoneRows[]>(MAX_BONES);
+    if (!m_ClothCopy)
+        m_ClothCopy = std::make_unique<ClothCache>();
+    for (int i = 0; i < MAX_BONES; ++i)
+        Render::Skeletal::Pose::SetIdentity(m_PaletteCopy[i]);
+    m_SkinBoneCount = 1;
+    const auto observe = [this](int n) {
+        if (n >= 0 && n < MAX_BONES)
+            m_SkinBoneCount = std::max(m_SkinBoneCount, n + 1);
+    };
+    size_t count = 0;
+    for (int i = 0; i < std::min<int>(MAX_MESH, NumMeshs); ++i)
     {
-        m_CpuVertsReady[i]   = false;
-        m_CpuNormalsReady[i] = false;
+        const auto& mesh = Meshs[i];
+        for (int j = 0; mesh.Vertices && j < mesh.NumVertices; ++j) observe(mesh.Vertices[j].Node);
+        for (int j = 0; mesh.Normals && j < mesh.NumNormals; ++j) observe(mesh.Normals[j].Node);
+        m_ClothCopy->offset[i] = count;
+        count += 3 * std::clamp<int>(Meshs[i].NumVertices, 0, MAX_VERTICES);
     }
+    m_ClothCopy->positions.resize(count);
+}
+
+bool BMD::HasExternalVertices(int mesh) const
+{
+    static_assert(MAX_MESH <= 64);
+    return mesh >= 0 && mesh < MAX_MESH && (m_ExternalMask & (uint64_t{1} << mesh));
 }
 
 void BMD::TransformCheap(float (*BoneMatrix)[3][4], vec3_t BoundingBoxMin, vec3_t BoundingBoxMax, OBB_t* OBB,
                          bool Translate, float _Scale)
 {
+    // The global palette is routinely rewritten in-place for the next model. A
+    // delayed shadow/pick must not dereference that same address as the old pose.
     m_pCurrentBoneTransform = BoneMatrix;
-    SetActiveBoneTransform(BoneMatrix);
-    m_LastTranslate = Translate;         // persist for RenderMesh GPU skinning path
-    m_LastSkinScale = _Scale;            // DXP-20 inc4: stashed for EnsureCpuVertices()
-    m_LastBoneScale = BoneScale;         // DXP-20 inc4: snapshot of the global -- callers mutate it right
-                                         // after Transform() returns (e.g. monster edge-scale resets),
-                                         // so a deferred read of the live global would skin wrong.
-    m_SkinStamp = ++g_SkinStampCounter;  // this BMD now owns the shared scratch arrays
-    for (int i = 0; i < MAX_MESH; i++)
+    if (BoneMatrix && m_PaletteCopy && BoneMatrix != m_PaletteCopy.get())
     {
-        m_CpuVertsReady[i]   = false;
-        m_CpuNormalsReady[i] = false;
+        std::memcpy(m_PaletteCopy.get(), BoneMatrix, m_SkinBoneCount * sizeof(BoneRows));
+        m_pCurrentBoneTransform = m_PaletteCopy.get();
     }
+    SetActiveBoneTransform(BoneMatrix);
+    m_PoseVersion = g_BoneTransformVersion;
+    m_LastTranslate = Translate;
+    m_LastSkinScale = _Scale;
+    m_LastBoneScale = BoneScale;
+    m_LastBodyScale = BodyScale;
+    VectorCopy(BodyOrigin, m_LastBodyOrigin);
+    m_LastLightEnable = LightEnable;
+    m_SkinStamp = ++g_SkinStampCounter;
+    m_ExternalMask = 0;
 
     if (LightEnable)
     {
-        vec3_t Position;
-
+        vec3_t Position, lightAngle;
+        VectorCopy(ShadowAngle, lightAngle);
         float Matrix[3][4];
         if (HighLight)
         {
@@ -445,14 +365,14 @@ void BMD::TransformCheap(float (*BoneMatrix)[3][4], vec3_t BoundingBoxMin, vec3_
         else if (gMapManager.InBattleCastle())
         {
             Vector(0.5f, -1.f, 1.f, Position);
-            Vector(0.f, 0.f, -45.f, ShadowAngle);
+            Vector(0.f, 0.f, -45.f, lightAngle);
         }
         else
         {
             Vector(0.f, -1.5f, 0.f, Position);
         }
 
-        AngleMatrix(ShadowAngle, Matrix);
+        AngleMatrix(lightAngle, Matrix);
         VectorIRotate(Position, Matrix,
                       m_LastLightPosition);  // DXP-20: for RenderMesh's GPU-skinned in-shader lighting
     }
@@ -460,21 +380,21 @@ void BMD::TransformCheap(float (*BoneMatrix)[3][4], vec3_t BoundingBoxMin, vec3_
     // Release/gameplay OBB: from the caller-supplied bounding box args, not a vertex-loop-derived
     // one -- this is Transform()'s own "else" branch (EditFlag != 2), which is why TransformCheap()
     // is only a valid substitute for Transform() in that same case (see header comment).
-    VectorCopy(BoundingBoxMin, OBB->StartPos);
-    OBB->XAxis[0] = (BoundingBoxMax[0] - BoundingBoxMin[0]);
-    OBB->YAxis[1] = (BoundingBoxMax[1] - BoundingBoxMin[1]);
-    OBB->ZAxis[2] = (BoundingBoxMax[2] - BoundingBoxMin[2]);
-    VectorAdd(OBB->StartPos, BodyOrigin, OBB->StartPos);
-    OBB->XAxis[1] = 0.f;
-    OBB->XAxis[2] = 0.f;
-    OBB->YAxis[0] = 0.f;
-    OBB->YAxis[2] = 0.f;
-    OBB->ZAxis[0] = 0.f;
-    OBB->ZAxis[1] = 0.f;
-    // NOTE: does not update fTransformedSize (left at its last value from a real Transform() call).
-    // Its only consumer (ZzzCharacter.cpp's character-select pick-box fallback height) already
-    // floors the result, and Models[] is shared-by-type mutable state already, so a stale value
-    // here is no worse than the existing sharing model.
+    if (!OBB || !BoundingBoxMin || !BoundingBoxMax)
+        return;
+    // Some attachment callers deliberately pass the same unused Temp vector twice.
+    // Do not read an indeterminate point, or carry another instance's pick-box height.
+    vec3_t empty{};
+    if (BoundingBoxMin == BoundingBoxMax)
+    {
+        BoundingBoxMin = empty;
+        BoundingBoxMax = BoundingBoxMin;
+    }
+    VectorAdd(BoundingBoxMin, m_LastBodyOrigin, OBB->StartPos);
+    Vector(BoundingBoxMax[0] - BoundingBoxMin[0], 0.f, 0.f, OBB->XAxis);
+    Vector(0.f, BoundingBoxMax[1] - BoundingBoxMin[1], 0.f, OBB->YAxis);
+    Vector(0.f, 0.f, BoundingBoxMax[2] - BoundingBoxMin[2], OBB->ZAxis);
+    fTransformedSize = std::max({0.f, OBB->XAxis[0], OBB->YAxis[1], OBB->ZAxis[2]});
 }
 
 void BMD::SkinVertex(int mesh, int vertexIndex, float (*BoneMatrix)[3][4], bool Translate, float _Scale,
@@ -489,42 +409,16 @@ void BMD::SkinVertex(int mesh, int vertexIndex, float (*BoneMatrix)[3][4], bool 
     const Vertex_t* v    = &Meshs[mesh].Vertices[vertexIndex];
     const int       node = (v->Node >= 0 && v->Node < MAX_BONES) ? v->Node : 0;
 
-    // DXP-20 inc4: reads the BoneScale snapshotted at TransformCheap() time, not the live global --
-    // this makes SkinVertex()/SkinVertices() safe to call from a deferred EnsureCpuVertices(), where
-    // the global may already have been reset/reused by a later object. Behavior-identical for the
-    // pre-inc4 callers (coin heap, skin-shell effect), which always run immediately after
-    // TransformCheap() -- the stash and the global agree at that point.
-    if (m_LastBoneScale == 1.f)
-    {
-        if (_Scale)
-        {
-            vec3_t Position;
-            VectorCopy(v->Position, Position);
-            VectorScale(Position, _Scale, Position);
-            VectorTransform(Position, BoneMatrix[node], out);
-        }
-        else
-            VectorTransform(v->Position, BoneMatrix[node], out);
-        if (Translate)
-            VectorScale(out, BodyScale, out);
-    }
-    else
-    {
-        VectorRotate(v->Position, BoneMatrix[node], out);
-        out[0] = out[0] * m_LastBoneScale + BoneMatrix[node][0][3];
-        out[1] = out[1] * m_LastBoneScale + BoneMatrix[node][1][3];
-        out[2] = out[2] * m_LastBoneScale + BoneMatrix[node][2][3];
-        if (Translate)
-            VectorScale(out, BodyScale, out);
-    }
-    if (Translate)
-        VectorAdd(out, BodyOrigin, out);
+    const float restScale = m_LastBoneScale == 1.f && _Scale != 0.f ? _Scale : 1.f;
+    Render::Skeletal::ScalarSkin::Position(v->Position, BoneMatrix[node], restScale, m_LastBoneScale,
+        Translate ? m_LastBodyScale : 1.f, Translate ? m_LastBodyOrigin : nullptr, out);
 }
 
 void BMD::SkinVertices(int mesh, float (*BoneMatrix)[3][4], bool Translate, float _Scale) const
 {
     if (!Meshs || mesh < 0 || mesh >= NumMeshs || mesh >= MAX_MESH)
         return;
+    g_VertexTicket[mesh] = 0; // direct public readback writes this same shared slice
     const Mesh_t* m        = &Meshs[mesh];
     const int     numVerts = std::min<int>(m->NumVertices, MAX_VERTICES);
     for (int j = 0; j < numVerts; j++)
@@ -533,8 +427,6 @@ void BMD::SkinVertices(int mesh, float (*BoneMatrix)[3][4], bool Translate, floa
 
 void BMD::EnsureCpuVertices(int mesh) const
 {
-    ClaimSkinStamp();
-
     if (mesh < 0)
     {
         for (int i = 0; i < NumMeshs; i++)
@@ -544,17 +436,21 @@ void BMD::EnsureCpuVertices(int mesh) const
 
     if (mesh >= MAX_MESH || mesh >= NumMeshs)
         return;
-    if (m_CpuVertsReady[mesh])
+    if (!Meshs || !m_SkinStamp || g_VertexTicket[mesh] == m_SkinStamp)
         return;
-
-    SkinVertices(mesh, m_pCurrentBoneTransform, m_LastTranslate, m_LastSkinScale);
-    m_CpuVertsReady[mesh] = true;
+    if (HasExternalVertices(mesh) && m_ClothCopy)
+    {
+        const size_t count = std::clamp<int>(Meshs[mesh].NumVertices, 0, MAX_VERTICES);
+        if (count)
+            std::memcpy(VertexTransform[mesh], m_ClothCopy->positions.data() + m_ClothCopy->offset[mesh], count * sizeof(vec3_t));
+    }
+    else
+        SkinVertices(mesh, m_pCurrentBoneTransform, m_LastTranslate, m_LastSkinScale);
+    g_VertexTicket[mesh] = m_SkinStamp;
 }
 
 void BMD::EnsureCpuNormals(int mesh) const
 {
-    ClaimSkinStamp();
-
     if (mesh < 0)
     {
         for (int i = 0; i < NumMeshs; i++)
@@ -564,7 +460,7 @@ void BMD::EnsureCpuNormals(int mesh) const
 
     if (!Meshs || !m_pCurrentBoneTransform || mesh >= MAX_MESH || mesh >= NumMeshs)
         return;
-    if (m_CpuNormalsReady[mesh])
+    if (!m_SkinStamp || g_NormalTicket[mesh] == m_SkinStamp || !Meshs[mesh].Normals)
         return;
 
     const Mesh_t* m        = &Meshs[mesh];
@@ -574,24 +470,26 @@ void BMD::EnsureCpuNormals(int mesh) const
         const Normal_t* sn   = &m->Normals[j];
         const int       node = (sn->Node >= 0 && sn->Node < MAX_BONES) ? sn->Node : 0;
         float*          tn   = NormalTransform[mesh][j];
-        VectorRotate(sn->Normal, m_pCurrentBoneTransform[node], tn);
-        if (LightEnable)
-        {
-            float Luminosity = DotProduct(tn, m_LastLightPosition) * 0.8f + 0.4f;
-            if (Luminosity < 0.2f)
-                Luminosity = 0.2f;
-            IntensityTransform[mesh][j] = Luminosity;
-        }
+        Render::Skeletal::ScalarSkin::RotateNormal(sn->Normal, m_pCurrentBoneTransform[node], tn);
+        IntensityTransform[mesh][j] = m_LastLightEnable ? Render::Skeletal::ScalarSkin::Intensity(tn, m_LastLightPosition) : 1.f;
     }
-    m_CpuNormalsReady[mesh] = true;
+    g_NormalTicket[mesh] = m_SkinStamp;
 }
 
 void BMD::MarkCpuVerticesExternallyWritten(int mesh) const
 {
-    if (mesh < 0 || mesh >= MAX_MESH)
+    if (!Meshs || !m_SkinStamp || mesh < 0 || mesh >= MAX_MESH || mesh >= NumMeshs)
         return;
-    ClaimSkinStamp();
-    m_CpuVertsReady[mesh] = true;
+    g_VertexTicket[mesh] = m_SkinStamp;
+    // Cloth deformations are not reproducible by skinning. Retain just the
+    // written mesh in its model's pre-sized backing, not the entire scene.
+    if (m_ClothCopy)
+    {
+        const size_t count = std::clamp<int>(Meshs[mesh].NumVertices, 0, MAX_VERTICES);
+        if (count)
+            std::memcpy(m_ClothCopy->positions.data() + m_ClothCopy->offset[mesh], VertexTransform[mesh], count * sizeof(vec3_t));
+    }
+    m_ExternalMask |= uint64_t{1} << mesh;
 }
 
 void BMD::Transform(float (*BoneMatrix)[3][4], vec3_t BoundingBoxMin, vec3_t BoundingBoxMax, OBB_t* OBB, bool Translate,
@@ -606,8 +504,7 @@ void BMD::Transform(float (*BoneMatrix)[3][4], vec3_t BoundingBoxMin, vec3_t Bou
     // those need. EditFlag == 2 (map editor) always takes the eager path below: it needs the
     // vertex-loop-derived OBB override further down, which EnsureCpu*() never computes (see
     // TransformCheap()'s header comment -- same restriction that already applied to it in
-    // increment 2). fTransformedSize is intentionally left stale on the lazy path in both Debug
-    // and Release builds (see DXP-20-inc4-plan.md) -- its only consumer already floors the result.
+    // increment 2). TransformCheap already refreshed the gameplay pick extent from the supplied bounds.
     if (g_LazyCpuSkin && EditFlag != 2)
         return;
     if (!Meshs || !BoneMatrix)
@@ -632,29 +529,9 @@ void BMD::Transform(float (*BoneMatrix)[3][4], vec3_t BoundingBoxMin, vec3_t Bou
             const int node = (v->Node >= 0 && v->Node < MAX_BONES) ? v->Node : 0;
             float*    vp   = VertexTransform[i][j];
 
-            if (BoneScale == 1.f)
-            {
-                if (_Scale)
-                {
-                    vec3_t Position;
-                    VectorCopy(v->Position, Position);
-                    VectorScale(Position, _Scale, Position);
-                    VectorTransform(Position, BoneMatrix[node], vp);
-                }
-                else
-                    VectorTransform(v->Position, BoneMatrix[node], vp);
-                if (Translate)
-                    VectorScale(vp, BodyScale, vp);
-            }
-            else
-            {
-                VectorRotate(v->Position, BoneMatrix[node], vp);
-                vp[0] = vp[0] * BoneScale + BoneMatrix[node][0][3];
-                vp[1] = vp[1] * BoneScale + BoneMatrix[node][1][3];
-                vp[2] = vp[2] * BoneScale + BoneMatrix[node][2][3];
-                if (Translate)
-                    VectorScale(vp, BodyScale, vp);
-            }
+            const float restScale = m_LastBoneScale == 1.f && _Scale != 0.f ? _Scale : 1.f;
+            Render::Skeletal::ScalarSkin::Position(v->Position, BoneMatrix[node], restScale, m_LastBoneScale,
+                Translate ? m_LastBodyScale : 1.f, nullptr, vp);
             if (computeBounds)
             {
                 hasAnyVertex = true;
@@ -676,17 +553,11 @@ void BMD::Transform(float (*BoneMatrix)[3][4], vec3_t BoundingBoxMin, vec3_t Bou
             Normal_t* sn   = &m->Normals[j];
             const int node = (sn->Node >= 0 && sn->Node < MAX_BONES) ? sn->Node : 0;
             float*    tn   = NormalTransform[i][j];
-            VectorRotate(sn->Normal, BoneMatrix[node], tn);
-            if (LightEnable)
-            {
-                float Luminosity;
-                Luminosity = DotProduct(tn, m_LastLightPosition) * 0.8f + 0.4f;
-
-                if (Luminosity < 0.2f)
-                    Luminosity = 0.2f;
-                IntensityTransform[i][j] = Luminosity;
-            }
+            Render::Skeletal::ScalarSkin::RotateNormal(sn->Normal, BoneMatrix[node], tn);
+            IntensityTransform[i][j] = m_LastLightEnable ? Render::Skeletal::ScalarSkin::Intensity(tn, m_LastLightPosition) : 1.f;
         }
+        g_VertexTicket[i] = m_SkinStamp;
+        g_NormalTicket[i] = m_SkinStamp;
     }
     if (!hasAnyVertex)
     {
@@ -756,7 +627,8 @@ void BMD::TransformByObjectBone(vec3_t vResultPosition, OBJECT* pObject, int iBo
     {
         VectorTransform(vRelativePosition, TransformMatrix, vTemp);
     }
-    VectorScale(vTemp, BodyScale, vTemp);
+    // The matrix belongs to the supplied instance, not the BMD template's last draw.
+    VectorScale(vTemp, pObject->Scale, vTemp);
     VectorAdd(vTemp, pObject->Position, vResultPosition);
 }
 
@@ -834,45 +706,56 @@ bool BMD::PlayAnimation(float* AnimationFrame, float* PriorAnimationFrame, unsig
 {
     bool Loop = true;
 
-    if (AnimationFrame == nullptr || PriorAnimationFrame == nullptr || PriorAction == nullptr ||
-        (NumActions > 0 && CurrentAction >= NumActions))
+    if (!AnimationFrame || !PriorAnimationFrame || !PriorAction || !Actions ||
+        NumActions <= 0 || CurrentAction >= NumActions)
     {
         return Loop;
     }
 
-    if (NumActions == 0 || Actions[CurrentAction].NumAnimationKeys <= 1)
+    const auto& action = Actions[CurrentAction];
+    if (action.NumAnimationKeys <= 1)
     {
+        *AnimationFrame = 0.f;
+        CurrentAnimation = 0.f;
+        CurrentAnimationFrame = 0;
         return Loop;
     }
 
-    const auto priorAnimationFrame = (int)*AnimationFrame;
-    *AnimationFrame += Speed * FPS_ANIMATION_FACTOR;
-    if (priorAnimationFrame != (int)*AnimationFrame)
+    if (!std::isfinite(*AnimationFrame) || *AnimationFrame < 0.f)
+        *AnimationFrame = 0.f;
+    const auto previous = Pose::SampleKey(*AnimationFrame, action.NumAnimationKeys);
+    const float step = Speed * FPS_ANIMATION_FACTOR;
+    if (!std::isfinite(step))
+        return Loop;
+    *AnimationFrame += step;
+    if (!std::isfinite(*AnimationFrame))
+        *AnimationFrame = 0.f;
+
+    const int period = action.NumAnimationKeys - (action.LockPositions && !action.Loop ? 1 : 0);
+    if (*AnimationFrame < 0.f)
     {
-        *PriorAction         = CurrentAction;
-        *PriorAnimationFrame = (float)priorAnimationFrame;
+        *AnimationFrame = std::fmod(*AnimationFrame, static_cast<float>(period));
+        if (*AnimationFrame < 0.f)
+            *AnimationFrame += static_cast<float>(period);
     }
-    if (*AnimationFrame <= 0.f)
+    const auto next = Pose::SampleKey(*AnimationFrame, action.NumAnimationKeys);
+    if (previous.index != next.index || *AnimationFrame >= static_cast<float>(period))
     {
-        *AnimationFrame += (float)Actions[CurrentAction].NumAnimationKeys - 1.f;
+        *PriorAction = CurrentAction;
+        *PriorAnimationFrame = static_cast<float>(previous.index);
     }
 
-    if (Actions[CurrentAction].Loop)
+    if (action.Loop)
     {
-        if (*AnimationFrame >= (float)Actions[CurrentAction].NumAnimationKeys)
+        if (*AnimationFrame >= static_cast<float>(action.NumAnimationKeys))
         {
-            *AnimationFrame = (float)Actions[CurrentAction].NumAnimationKeys - 0.01f;
+            constexpr float kTerminalFraction = 0.01f;
+            *AnimationFrame = static_cast<float>(action.NumAnimationKeys) - kTerminalFraction;
             Loop            = false;
         }
     }
     else
     {
-        int Key;
-        if (Actions[CurrentAction].LockPositions)
-            Key = Actions[CurrentAction].NumAnimationKeys - 1;
-        else
-            Key = Actions[CurrentAction].NumAnimationKeys;
-
         float fTemp;
 
         if (SceneFlag == CHARACTER_SCENE)
@@ -888,10 +771,9 @@ bool BMD::PlayAnimation(float* AnimationFrame, float* PriorAnimationFrame, unsig
             fTemp = *AnimationFrame;
         }
 
-        if (fTemp >= (int)Key)
+        if (fTemp >= static_cast<float>(period))
         {
-            auto Frame      = (int)*AnimationFrame;
-            *AnimationFrame = (float)(Frame % (Key)) + (*AnimationFrame - (float)Frame);
+            *AnimationFrame = std::fmod(*AnimationFrame, static_cast<float>(period));
             Loop            = false;
         }
     }
@@ -900,211 +782,109 @@ bool BMD::PlayAnimation(float* AnimationFrame, float* PriorAnimationFrame, unsig
 
     return Loop;
 }
-void BMD::AnimationTransformWithAttachHighModel_usingGlobalTM(OBJECT* oHighHierarchyModel, BMD* bmdHighHierarchyModel,
-                                                              int     iBoneNumberHighHierarchyModel,
-                                                              vec3_t& vOutPosHighHiearachyModelBone,
-                                                              vec3_t* arrOutSetfAllBonePositions,
-                                                              bool    bApplyTMtoVertices)
+namespace
 {
-    if (NumBones < 1 || NumBones > MAX_BONES || oHighHierarchyModel == nullptr ||
-        oHighHierarchyModel->BoneTransform == nullptr || iBoneNumberHighHierarchyModel < 0 ||
-        iBoneNumberHighHierarchyModel >= MAX_BONES || arrOutSetfAllBonePositions == nullptr)
-        return;
+// Each helper borrows this thread's single fixed palette only for evaluation
+// and immediately copies out positions (no callback, rendering, or escaping
+// pointer while the scratch is borrowed).
+alignas(16) thread_local Pose::Matrix attachmentScratch[MAX_BONES];
+constexpr vec3_t kNoHeadMotion{};
 
-    vec34_t* arrBonesTMLocal;
-
-    vec34_t tmBoneHierarchicalObject;
-
-    vec3_t Temp, v3Position;
-    OBB_t  OBB;
-
-    arrBonesTMLocal = new vec34_t[NumBones];
-    Vector(0.0f, 0.0f, 0.0f, Temp);
-
-    memset(arrBonesTMLocal, 0, sizeof(vec34_t) * NumBones);
-    memset(tmBoneHierarchicalObject, 0, sizeof(vec34_t));
-
-    memcpy(tmBoneHierarchicalObject, oHighHierarchyModel->BoneTransform[iBoneNumberHighHierarchyModel],
-           sizeof(vec34_t));
-    BodyScale = oHighHierarchyModel->Scale;
-
-    tmBoneHierarchicalObject[0][3] = tmBoneHierarchicalObject[0][3] * BodyScale;
-    tmBoneHierarchicalObject[1][3] = tmBoneHierarchicalObject[1][3] * BodyScale;
-    tmBoneHierarchicalObject[2][3] = tmBoneHierarchicalObject[2][3] * BodyScale;
-
-    if (nullptr != vOutPosHighHiearachyModelBone)
-    {
-        Vector(tmBoneHierarchicalObject[0][3], tmBoneHierarchicalObject[1][3], tmBoneHierarchicalObject[2][3],
-               vOutPosHighHiearachyModelBone);
-    }
-
-    VectorCopy(oHighHierarchyModel->Position, v3Position);
-
-    Animation(arrBonesTMLocal, 0, 0, 0, Temp, Temp, false, false, nullptr, -1, NumBones);
-
-    for (int i_ = 0; i_ < NumBones; ++i_)
-    {
-        R_ConcatTransforms(tmBoneHierarchicalObject, arrBonesTMLocal[i_], BoneTransform[i_]);
-        BoneTransform[i_][0][3] = BoneTransform[i_][0][3] + v3Position[0];
-        BoneTransform[i_][1][3] = BoneTransform[i_][1][3] + v3Position[1];
-        BoneTransform[i_][2][3] = BoneTransform[i_][2][3] + v3Position[2];
-
-        Vector(BoneTransform[i_][0][3], BoneTransform[i_][1][3], BoneTransform[i_][2][3],
-               arrOutSetfAllBonePositions[i_]);
-    }
-
-    if (true == bApplyTMtoVertices)
-    {
-        Transform(BoneTransform, Temp, Temp, &OBB, false);
-    }
-
-    delete[] arrBonesTMLocal;
+bool HasPoseDestination(const BMD& model, const void* output)
+{
+    return output && model.NumBones > 0 && model.NumBones <= MAX_BONES;
 }
 
-void BMD::AnimationTransformWithAttachHighModel(OBJECT* oHighHierarchyModel, BMD* bmdHighHierarchyModel,
-                                                int     iBoneNumberHighHierarchyModel,
-                                                vec3_t& vOutPosHighHiearachyModelBone,
-                                                vec3_t* arrOutSetfAllBonePositions)
+bool ResolveAttachment(const BMD* ownerModel, const OBJECT* owner, int link, Pose::Matrix& matrix, vec3_t linkPosition)
 {
-    if (NumBones < 1 || NumBones > MAX_BONES || oHighHierarchyModel == nullptr ||
-        oHighHierarchyModel->BoneTransform == nullptr || iBoneNumberHighHierarchyModel < 0 ||
-        iBoneNumberHighHierarchyModel >= MAX_BONES || arrOutSetfAllBonePositions == nullptr)
-        return;
-
-    vec34_t* arrBonesTMLocal;
-    vec34_t* arrBonesTMLocalResult;
-    vec34_t  tmBoneHierarchicalObject;
-    vec3_t   Temp, v3Position;
-
-    arrBonesTMLocal = new vec34_t[NumBones];
-    Vector(0.0f, 0.0f, 0.0f, Temp);
-
-    arrBonesTMLocalResult = new vec34_t[NumBones];
-
-    memset(arrBonesTMLocalResult, 0, sizeof(vec34_t) * NumBones);
-    memset(arrBonesTMLocal, 0, sizeof(vec34_t) * NumBones);
-
-    memset(tmBoneHierarchicalObject, 0, sizeof(vec34_t));
-
-    memcpy(tmBoneHierarchicalObject, oHighHierarchyModel->BoneTransform[iBoneNumberHighHierarchyModel],
-           sizeof(vec34_t));
-
-    BodyScale = oHighHierarchyModel->Scale;
-
-    tmBoneHierarchicalObject[0][3] = tmBoneHierarchicalObject[0][3] * BodyScale;
-    tmBoneHierarchicalObject[1][3] = tmBoneHierarchicalObject[1][3] * BodyScale;
-    tmBoneHierarchicalObject[2][3] = tmBoneHierarchicalObject[2][3] * BodyScale;
-
-    if (nullptr != vOutPosHighHiearachyModelBone)
+    if (!owner || !owner->BoneTransform || link < 0 || link >= MAX_BONES ||
+        (ownerModel && ownerModel->NumBones > 0 && link >= ownerModel->NumBones))
+        return false;
+    std::memcpy(matrix, owner->BoneTransform[link], sizeof(matrix));
+    for (int axis = 0; axis < 3; ++axis)
     {
-        Vector(tmBoneHierarchicalObject[0][3], tmBoneHierarchicalObject[1][3], tmBoneHierarchicalObject[2][3],
-               vOutPosHighHiearachyModelBone);
+        matrix[axis][3] *= owner->Scale;
+        if (linkPosition)
+            linkPosition[axis] = matrix[axis][3];
+        matrix[axis][3] += owner->Position[axis];
     }
-
-    VectorCopy(oHighHierarchyModel->Position, v3Position);
-
-    Animation(arrBonesTMLocal, 0, 0, 0, Temp, Temp, false, false, nullptr, -1, NumBones);
-    for (int i_ = 0; i_ < NumBones; ++i_)
-    {
-        R_ConcatTransforms(tmBoneHierarchicalObject, arrBonesTMLocal[i_], arrBonesTMLocalResult[i_]);
-        arrBonesTMLocalResult[i_][0][3] = arrBonesTMLocalResult[i_][0][3] + v3Position[0];
-        arrBonesTMLocalResult[i_][1][3] = arrBonesTMLocalResult[i_][1][3] + v3Position[1];
-        arrBonesTMLocalResult[i_][2][3] = arrBonesTMLocalResult[i_][2][3] + v3Position[2];
-
-        Vector(arrBonesTMLocalResult[i_][0][3], arrBonesTMLocalResult[i_][1][3], arrBonesTMLocalResult[i_][2][3],
-               arrOutSetfAllBonePositions[i_]);
-    }
-
-    delete[] arrBonesTMLocalResult;
-    delete[] arrBonesTMLocal;
+    return true;
 }
 
-void BMD::AnimationTransformOnlySelf(vec3_t* arrOutSetfAllBonePositions, const OBJECT* oSelf)
+void EvaluateAttachment(const BMD& model, const Pose::Matrix& placement, vec3_t* output, Pose::Matrix* global)
 {
-    if (NumBones < 1)
-        return;
-    if (NumBones > MAX_BONES)
-        return;
-
-    vec34_t* arrBonesTMLocal;
-
-    vec3_t Temp;
-
-    arrBonesTMLocal = new vec34_t[NumBones];
-    Vector(0.0f, 0.0f, 0.0f, Temp);
-
-    memset(arrBonesTMLocal, 0, sizeof(vec34_t) * NumBones);
-
-    Animation(arrBonesTMLocal, oSelf->AnimationFrame, oSelf->PriorAnimationFrame, oSelf->PriorAction,
-              (const_cast<OBJECT*>(oSelf))->Angle, Temp, false, true, nullptr, -1, NumBones);
-
-    for (int i_ = 0; i_ < NumBones; ++i_)
+    EvaluateBones(model, attachmentScratch, model.NumBones, Pose::Identity, model.CurrentAction, 0.f, 0, 0.f,
+                  kNoHeadMotion, model.BodyHeight);
+    // Dummy slots in the older local evaluation were explicitly composed with
+    // the owner transform too. Preserve those positions for attached effects.
+    for (int i = 0; i < model.NumBones; ++i)
     {
-        Vector(arrBonesTMLocal[i_][0][3], arrBonesTMLocal[i_][1][3], arrBonesTMLocal[i_][2][3],
-               arrOutSetfAllBonePositions[i_]);
+        Pose::Matrix composed;
+        Pose::Compose(placement, attachmentScratch[i], composed);
+        Vector(composed[0][3], composed[1][3], composed[2][3], output[i]);
+        if (global)
+            std::memcpy(global[i], composed, sizeof(composed));
     }
-    delete[] arrBonesTMLocal;
+    if (global)
+        for (int i = model.NumBones; i < MAX_BONES; ++i)
+            Pose::SetIdentity(global[i]);
+}
 }
 
-void BMD::AnimationTransformOnlySelf(vec3_t* arrOutSetfAllBonePositions, const vec3_t& v3Angle,
-                                     const vec3_t& v3Position, const float& fScale, OBJECT* oRefAnimation,
-                                     const float fFrameArea, const float fWeight)
+void BMD::AnimationTransformWithAttachHighModel_usingGlobalTM(OBJECT* owner, BMD* ownerModel, int link,
+                                                              vec3_t& linkPosition, vec3_t* output,
+                                                              bool applyToVertices)
 {
-    if (NumBones < 1)
+    Pose::Matrix placement;
+    if (!HasPoseDestination(*this, output) || !ResolveAttachment(ownerModel, owner, link, placement, linkPosition))
         return;
-    if (NumBones > MAX_BONES)
+
+    EvaluateAttachment(*this, placement, output, BoneTransform);
+    if (applyToVertices)
+    {
+        vec3_t zero{};
+        OBB_t bounds{};
+        Transform(BoneTransform, zero, zero, &bounds, false);
+    }
+}
+
+void BMD::AnimationTransformWithAttachHighModel(OBJECT* owner, BMD* ownerModel, int link, vec3_t& linkPosition,
+                                                vec3_t* output)
+{
+    Pose::Matrix placement;
+    if (HasPoseDestination(*this, output) && ResolveAttachment(ownerModel, owner, link, placement, linkPosition))
+        EvaluateAttachment(*this, placement, output, nullptr);
+}
+
+void BMD::AnimationTransformOnlySelf(vec3_t* output, const OBJECT* object)
+{
+    if (!object || !HasPoseDestination(*this, output))
+        return;
+    Pose::Matrix placement;
+    BuildPlacement(object->Angle, object->Scale, object->Position, placement);
+    EvaluateBones(*this, attachmentScratch, NumBones, placement, object->CurrentAction, object->AnimationFrame,
+                  object->PriorAction, object->PriorAnimationFrame, kNoHeadMotion, BodyHeight);
+    for (int i = 0; i < NumBones; ++i)
+        Vector(attachmentScratch[i][0][3], attachmentScratch[i][1][3], attachmentScratch[i][2][3], output[i]);
+}
+
+void BMD::AnimationTransformOnlySelf(vec3_t* output, const vec3_t& angles, const vec3_t& origin, const float& scale,
+                                     OBJECT* reference, const float frameArea, const float weight)
+{
+    if (!HasPoseDestination(*this, output))
         return;
 
-    vec34_t* arrBonesTMLocal;
-    vec3_t   v3RootAngle, v3RootPosition;
-    float    fRootScale;
-    vec3_t   Temp;
+    Pose::Matrix placement;
+    BuildPlacement(angles, scale, origin, placement);
+    float frame = reference ? reference->AnimationFrame : 0.f;
+    if (reference && weight >= 0.f && frameArea > 0.f)
+        frame -= frameArea * (1.f - std::min(weight, 1.f));
 
-    fRootScale = const_cast<float&>(fScale);
-
-    v3RootAngle[0] = v3Angle[0];
-    v3RootAngle[1] = v3Angle[1];
-    v3RootAngle[2] = v3Angle[2];
-
-    v3RootPosition[0] = v3Position[0];
-    v3RootPosition[1] = v3Position[1];
-    v3RootPosition[2] = v3Position[2];
-
-    arrBonesTMLocal = new vec34_t[NumBones];
-    Vector(0.0f, 0.0f, 0.0f, Temp);
-
-    memset(arrBonesTMLocal, 0, sizeof(vec34_t) * NumBones);
-
-    if (nullptr == oRefAnimation)
-    {
-        Animation(arrBonesTMLocal, 0, 0, 0, v3RootAngle, Temp, false, true, nullptr, -1, NumBones);
-    }
-    else
-    {
-        float fAnimationFrame        = oRefAnimation->AnimationFrame,
-              fPiriorAnimationFrame  = oRefAnimation->PriorAnimationFrame;
-        unsigned short iPiriorAction = oRefAnimation->PriorAction;
-
-        if (fWeight >= 0.0f && fFrameArea > 0.0f)
-        {
-            float fAnimationFrameStart = fAnimationFrame - fFrameArea;
-            float fAnimationFrameEnd   = fAnimationFrame;
-            LInterpolationF(fAnimationFrame, fAnimationFrameStart, fAnimationFrameEnd, fWeight);
-        }
-
-        Animation(arrBonesTMLocal, fAnimationFrame, fPiriorAnimationFrame, iPiriorAction, v3RootAngle, Temp, false,
-                  true, nullptr, -1, NumBones);
-    }
-
-    vec3_t v3RelatePos;
-    Vector(1.0f, 1.0f, 1.0f, v3RelatePos);
-    for (int i_ = 0; i_ < NumBones; ++i_)
-    {
-        Vector(arrBonesTMLocal[i_][0][3], arrBonesTMLocal[i_][1][3], arrBonesTMLocal[i_][2][3],
-               arrOutSetfAllBonePositions[i_]);
-    }
-
-    delete[] arrBonesTMLocal;
+    EvaluateBones(*this, attachmentScratch, NumBones, placement, reference ? reference->CurrentAction : CurrentAction,
+                  frame, reference ? reference->PriorAction : 0, reference ? reference->PriorAnimationFrame : 0.f,
+                  kNoHeadMotion, BodyHeight);
+    for (int i = 0; i < NumBones; ++i)
+        Vector(attachmentScratch[i][0][3], attachmentScratch[i][1][3], attachmentScratch[i][2][3], output[i]);
 }
 
 vec3_t g_vright;                   // needs to be set to viewer's right in order for chrome to work
@@ -1554,8 +1334,127 @@ void BMD::EndRenderCoinHeap(int coinCount)
     IR::End();
 }
 
+namespace
+{
+constexpr int ChromeFlags = RENDER_CHROME | RENDER_CHROME2 | RENDER_CHROME3 | RENDER_CHROME4 | RENDER_CHROME5 |
+                            RENDER_CHROME6 | RENDER_CHROME7 | RENDER_OIL | RENDER_METAL;
+
+enum class ChromeVariant
+{
+    Plain, Wave2, Directional, Sweep, PairedWave, TimedWave, Metal, SweepScroll, Oil
+};
+
+ChromeVariant GetChromeVariant(int flags)
+{
+    constexpr std::pair<int, ChromeVariant> priority[] = {{RENDER_CHROME2, ChromeVariant::Wave2},
+        {RENDER_CHROME3, ChromeVariant::Directional}, {RENDER_CHROME4, ChromeVariant::SweepScroll},
+        {RENDER_CHROME5, ChromeVariant::Sweep}, {RENDER_CHROME6, ChromeVariant::PairedWave},
+        {RENDER_CHROME7, ChromeVariant::TimedWave}, {RENDER_OIL, ChromeVariant::Oil},
+        {RENDER_CHROME, ChromeVariant::Plain}};
+    for (const auto& [flag, variant] : priority)
+        if (flags & flag)
+            return variant;
+    return ChromeVariant::Metal;
+}
+
+int SelectChromeTexture(int flags, int baseTexture)
+{
+    if (flags & (RENDER_CHROME2 | RENDER_CHROME3 | RENDER_CHROME4))
+        return BITMAP_CHROME2;
+    if (flags & RENDER_CHROME6)
+        return BITMAP_CHROME6;
+    if (flags & RENDER_CHROME)
+        return BITMAP_CHROME;
+    if (flags & RENDER_METAL)
+        return BITMAP_SHINY;
+    return baseTexture;
+}
+
+int ResolveDrawTextureIndex(int source, int overrideTexture)
+{
+    if (source == BITMAP_HIDE)
+        return BITMAP_HIDE;
+    if (overrideTexture != -1)
+        return overrideTexture;
+    return source == BITMAP_WATER ? BITMAP_WATER + WaterTextureNumber : source;
+}
+
+GLuint ResolveTextureID(int textureIndex)
+{
+    const auto* image = Bitmaps.GetTexture(textureIndex);
+    return image ? image->TextureNumber : 0;
+}
+
+bool UseReferenceCpuSkinning()
+{
+    // Read once; allows A/B playback through the native material shaders.
+    static const bool forceCpu = [] {
+        const char* value = std::getenv("OPENMU_BMD_CPU_SKINNING");
+        return value && value[0] == '1' && value[1] == '\0';
+    }();
+    return forceCpu;
+}
+
+float RestPoseScale(float explicitScale, float edgeScale)
+{
+    return edgeScale == 1.f && explicitScale != 0.f ? explicitScale : 1.f;
+}
+
+float ProjectShadowX(float x, float z, float sx, float sy)
+{
+    constexpr float minimumDenominator = 0.001f;
+    constexpr float maximumProjectionRatio = 8.f;
+    const float denom = z - sy;
+    const float ratio = std::abs(denom) > minimumDenominator ? z / denom : 0.f;
+    return std::abs(ratio) <= maximumProjectionRatio ? x + ratio * (x + sx) : x;
+}
+
+int ItemSpecularMode(EShaderVariant variant)
+{
+    switch (variant)
+    {
+    case SHADER_VARIANT_CHROME_1:         return 4;
+    case SHADER_VARIANT_CHROME_METAL:     return 5;
+    case SHADER_VARIANT_FULL_SPECULAR_V1: return 6;
+    case SHADER_VARIANT_FULL_SPECULAR_V2: return 7;
+    default:                            return 0;
+    }
+}
+
+struct AnimatedMaterialParameters
+{
+    float wave2 = 0.f;
+    float lightX = 0.f;
+    float lightY = 0.f;
+    float timeTerm = 0.f;
+};
+
+AnimatedMaterialParameters GetAnimatedMaterial(ChromeVariant chrome, int mode)
+{
+    AnimatedMaterialParameters result;
+    if (chrome == ChromeVariant::Wave2 || chrome == ChromeVariant::PairedWave || mode == 6)
+        result.wave2 = static_cast<int>(WorldTime) % 5000 * 0.00024f - 0.4f;
+    if (chrome == ChromeVariant::SweepScroll || chrome == ChromeVariant::Sweep || mode == 7)
+    {
+        result.lightX = static_cast<float>(cos(WorldTime * 0.001f));
+        result.lightY = static_cast<float>(sin(WorldTime * 0.002f));
+    }
+    if (chrome == ChromeVariant::TimedWave)
+        result.timeTerm = static_cast<float>(WorldTime) * 0.00006f;
+    return result;
+}
+}
+
 void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshIndex, float blendMeshAlpha,
                      float blendMeshTextureCoordU, float blendMeshTextureCoordV, int explicitTextureIndex)
+{
+    RenderMeshRange(meshIndex, meshIndex + 1, renderFlags, alpha, blendMeshIndex, blendMeshAlpha,
+                    blendMeshTextureCoordU, blendMeshTextureCoordV, explicitTextureIndex);
+}
+
+void BMD::RenderMeshRange(int meshIndex, int meshEnd, int renderFlags, float alpha, int blendMeshIndex,
+                          float blendMeshAlpha, float blendMeshTextureCoordU, float blendMeshTextureCoordV,
+                          int explicitTextureIndex)
 {
     if (!Meshs || !IndexTexture || meshIndex >= NumMeshs || meshIndex < 0 || meshIndex >= MAX_MESH)
         return;
@@ -1566,21 +1465,9 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
 
     float wave = static_cast<long>(WorldTime) % 10000 * 0.0001f;
 
-    int textureIndex = IndexTexture[m->Texture];
+    const int textureIndex = ResolveDrawTextureIndex(IndexTexture[m->Texture], explicitTextureIndex);
     if (textureIndex == BITMAP_HIDE)
-    {
         return;
-    }
-
-    if (textureIndex == BITMAP_WATER)
-    {
-        textureIndex = BITMAP_WATER + WaterTextureNumber;
-    }
-
-    if (explicitTextureIndex != -1)
-    {
-        textureIndex = explicitTextureIndex;
-    }
 
     const auto texture = Bitmaps.GetTexture(textureIndex);
     if (!texture)
@@ -1597,6 +1484,7 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
         return;
     }
 
+    int drawTextureIndex = textureIndex;
     bool EnableWave = false;
     int  streamMesh = static_cast<u_char>(this->StreamMesh);
     if (m->m_csTScript != nullptr)
@@ -1613,7 +1501,7 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
         EnableWave = true;
     }
 
-    bool enableLight = LightEnable;
+    bool enableLight = LightEnable && m_LastLightEnable;
     // FIX-549: modulates the bodyLight value fed to BMDMeshShader::Bind() below for the
     // blendMeshIndex<=-2 branch (Force Wave / MODEL_WAVES-style fade effects). Under Core
     // Profile, glColor3f() (used further down for this same branch) is intercepted into a
@@ -1688,11 +1576,6 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
             finalRenderFlags = RENDER_OIL;
         }
 
-        // DXP-20 inc4 Step C: the g_chrome-writing loop that used to run right here unconditionally
-        // (even for the plain-RENDER_CHROME case, which IS GPU-eligible and never reads g_chrome on
-        // that path) has moved into the materializeCpuLightingAndChrome() lambda below, called only
-        // from the CPU-fallback sub-paths that actually read it.
-
         if ((renderFlags & RENDER_CHROME3) == RENDER_CHROME3 || (renderFlags & RENDER_CHROME4) == RENDER_CHROME4 ||
             (renderFlags & RENDER_CHROME5) == RENDER_CHROME5 || (renderFlags & RENDER_CHROME7) == RENDER_CHROME7 ||
             (renderFlags & RENDER_BRIGHT) == RENDER_BRIGHT)
@@ -1724,35 +1607,11 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
 
         if (explicitTextureIndex == -1)
         {
-            if ((renderFlags & RENDER_CHROME2) == RENDER_CHROME2)
-            {
-                BindTexture(BITMAP_CHROME2);
-            }
-            else if ((renderFlags & RENDER_CHROME3) == RENDER_CHROME3)
-            {
-                BindTexture(BITMAP_CHROME2);
-            }
-            else if ((renderFlags & RENDER_CHROME4) == RENDER_CHROME4)
-            {
-                BindTexture(BITMAP_CHROME2);
-            }
-            else if ((renderFlags & RENDER_CHROME6) == RENDER_CHROME6)
-            {
-                BindTexture(BITMAP_CHROME6);
-            }
-            else if ((renderFlags & RENDER_CHROME) == RENDER_CHROME)
-            {
-                BindTexture(BITMAP_CHROME);
-            }
-            else if ((renderFlags & RENDER_METAL) == RENDER_METAL)
-            {
-                BindTexture(BITMAP_SHINY);
-            }
+            const int chromeTexture = SelectChromeTexture(renderFlags, textureIndex);
+            if (ResolveTextureID(chromeTexture))
+                drawTextureIndex = chromeTexture;
         }
-        else
-        {
-            BindTexture(textureIndex);
-        }
+        BindTexture(drawTextureIndex);
     }
     else if (blendMeshIndex <= -2 || m->Texture == blendMeshIndex)
     {
@@ -1819,6 +1678,7 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
     else
     {
         finalRenderFlags = RENDER_TEXTURE;
+        BindTexture(textureIndex);
     }
     if (renderFlags & RENDER_DOPPELGANGER)
     {
@@ -1829,35 +1689,10 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
         }
     }
 
-    bool enableColor = (enableLight && finalRenderFlags == RENDER_TEXTURE) || finalRenderFlags == RENDER_CHROME ||
-                       finalRenderFlags == RENDER_CHROME4 || finalRenderFlags == RENDER_OIL;
+    const bool useChrome = (renderFlags & ChromeFlags) != 0;
+    const auto activeSpecularVariant = CItemSpecularShader::Instance().GetActiveVariant();
 
-    bool bShaderActive = CItemSpecularShader::Instance().GetActiveVariant() != SHADER_VARIANT_NONE;
-
-    const bool useChrome = (renderFlags & RENDER_CHROME) || (renderFlags & RENDER_CHROME2) ||
-                           (renderFlags & RENDER_CHROME3) || (renderFlags & RENDER_CHROME4) ||
-                           (renderFlags & RENDER_CHROME5) || (renderFlags & RENDER_CHROME6) ||
-                           (renderFlags & RENDER_CHROME7) || (renderFlags & RENDER_OIL) || (renderFlags & RENDER_METAL);
-
-    // TASK-28 increment 2 / DXP-02 increments 1-3: item specular tiers 1-4 (+7/+8, +9/+10, +11/+12,
-    // +13/+15 gear) — renderFlags here carries no chrome bits at all (the multi-texture blend is
-    // purely a function of the bound CItemSpecularShader variant, not renderFlags), so `useChrome`
-    // is false for this call; only the blanket `!bShaderActive` below excludes it from the GPU path.
-    const EShaderVariant activeSpecularVariant   = CItemSpecularShader::Instance().GetActiveVariant();
-    const bool           itemSpecularGpuEligible = bShaderActive && (activeSpecularVariant == SHADER_VARIANT_CHROME_1 ||
-                                                           activeSpecularVariant == SHADER_VARIANT_CHROME_METAL ||
-                                                           activeSpecularVariant == SHADER_VARIANT_FULL_SPECULAR_V1 ||
-                                                           activeSpecularVariant == SHADER_VARIANT_FULL_SPECULAR_V2);
-
-    // DXP-20 inc4 Step C: materializes NormalTransform/IntensityTransform plus the two CPU-fallback-
-    // only derived products (LightTransform, g_chrome) that used to be computed unconditionally
-    // earlier in this function -- even for meshes that end up on the GPU-skinned draw path below,
-    // which computes lighting and chrome UVs in-shader and never reads either array. Called from
-    // both CPU-fallback sub-paths (UploadDynamicBuffers and the legacy client-array loop) right
-    // before each needs the result; a no-op for meshes that take the true GPU-skinned return path,
-    // since neither call site is reached in that case. Bodies are unchanged from their original
-    // locations (were: the `else if (enableLight)` block above, and the chrome dispatch's
-    // Wave2/L/g_chrome loop above).
+    // Only the last-resort legacy shader needs pre-generated lighting colors and chrome UVs.
     auto materializeCpuLightingAndChrome = [&]() {
         EnsureCpuNormals(meshIndex);
         const int numNormals = std::min<int>(m->NumNormals, MAX_VERTICES);
@@ -1931,257 +1766,68 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
         }
     };
 
-    if ((!bShaderActive || itemSpecularGpuEligible) && !(renderFlags & (RENDER_SHADOWMAP | RENDER_WAVE)))
+    if (!m_StaticUploadAttempted)
+        UploadStaticVBOs();
+
+    auto& shader = BMDMeshShader::Instance();
+    if (!shader.IsCreated())
+        shader.Create();
+    if (shader.IsCreated())
     {
-        // Only attempt upload if not yet tried. m_MeshIndexCount is allocated at the TOP
-        // of UploadStaticVBOs() before the threshold check, so non-null means already attempted.
-        // Without this sentinel, models below the threshold call UploadStaticVBOs every frame.
-        if (m_VAO_Static == 0 && m_MeshIndexCount == nullptr)
+        const bool gpuSkin = CanDrawIndexed(meshIndex) && !(renderFlags & (RENDER_SHADOWMAP | RENDER_WAVE));
+        if (gpuSkin || InitPreparedMeshBuffer())
         {
-            UploadStaticVBOs();
-        }
+            const auto chrome = useChrome ? GetChromeVariant(renderFlags) : ChromeVariant::Plain;
+            int shaderMode = ItemSpecularMode(activeSpecularVariant);
+            if (finalRenderFlags == RENDER_BRIGHT || finalRenderFlags == RENDER_COLOR)
+                shaderMode = 2;
+            else if (useChrome)
+                shaderMode = 3;
 
-        // GPU Skinning path for static meshes (when chrome UV is not needed, or is the plain
-        // RENDER_CHROME variant — TASK-28 increment 1: the chrome UV is generated in-shader from
-        // the GPU-skinned normal instead of requiring the CPU dynamic-VBO rebuild below. Other
-        // chrome variants (CHROME2..7/OIL/METAL) are unchanged and still fall through to that path.
-        const bool chromeGpuEligible    = (finalRenderFlags == RENDER_CHROME) && !bShaderActive;
-        const bool staticGpuBufferReady = (m_VAO_StaticGPU != 0);
-        if (m_HasStaticGPUVBO && staticGpuBufferReady && (!useChrome || chromeGpuEligible) && m_MeshIndexCount &&
-            m_MeshIndexOffset && m_MeshIndexCount[meshIndex] > 0)
-        {
-            int shaderRenderMode = 0;
-            if (finalRenderFlags == RENDER_BRIGHT)
-                shaderRenderMode = 2;
-            else if (chromeGpuEligible)
-                shaderRenderMode = 3;
-            else if (itemSpecularGpuEligible)
-            {
-                if (activeSpecularVariant == SHADER_VARIANT_FULL_SPECULAR_V2)
-                    shaderRenderMode = 7;
-                else if (activeSpecularVariant == SHADER_VARIANT_FULL_SPECULAR_V1)
-                    shaderRenderMode = 6;
-                else if (activeSpecularVariant == SHADER_VARIANT_CHROME_METAL)
-                    shaderRenderMode = 5;
-                else
-                    shaderRenderMode = 4;
-            }
+            const bool drawLighting = enableLight && finalRenderFlags == RENDER_TEXTURE;
+            const bool explicitChromeScroll = finalRenderFlags == RENDER_CHROME4 || finalRenderFlags == RENDER_OIL;
+            const bool scrollUV = EnableWave || explicitChromeScroll;
+            const auto animation = GetAnimatedMaterial(chrome, shaderMode);
+            const float tintedLight[3] = {BodyLight[0] * blendTintAlpha, BodyLight[1] * blendTintAlpha,
+                                          BodyLight[2] * blendTintAlpha};
 
-            // TASK-27: MVP fetched via per-body cache — computed once per BeginRender/EndRender
-            // bracket instead of re-querying the driver for every mesh.
+            // Scripts, cloth and compatibility effects use the CPU-prepared vertex input
+            // of the same shader, preserving the selected material rather than silently
+            // dropping specular layers in the fallback.
             GLfloat mvp[16];
             GetCurrentMVP(mvp);
-
-            // Upload active object's bone transformation palette to BoneUBO (Slot 2).
-            // Always upload all MAX_BONES (200) matrices because armor items reference character bones > NumBones.
-            // UploadBones() dedups against (pointer, g_BoneTransformVersion) — body + every
-            // equipped armor piece of one character share the same palette and version, so
-            // only the first RenderMesh() call of that group actually re-uploads.
-            const void* activeBones =
-                g_pActiveBoneTransform
-                    ? (const void*)g_pActiveBoneTransform
-                    : (m_pCurrentBoneTransform ? (const void*)m_pCurrentBoneTransform : (const void*)BoneTransform);
-            BoneUBO::Instance().UploadBones(activeBones, MAX_BONES, g_BoneTransformVersion);
-
-            GLuint activeTexID = texture ? texture->TextureNumber : 0;
-            // GPU skinning world-space placement:
-            //   Translate=true  → bone matrices are in local skeleton space; BodyOrigin+BodyScale shift to world.
-            //   Translate=false → bone matrices already encode world position (world objects, effects);
-            //                     pass identity (origin=0, scale=1) so the shader adds nothing.
-            const float* gpuBodyOrigin =
-                m_LastTranslate ? BodyOrigin : nullptr;  // nullptr → BMDMeshShader uses (0,0,0)
-            float gpuBodyScale = m_LastTranslate ? BodyScale : 1.0f;
-            // `wave` (function-top local, computed at line ~1118) matches the CPU g_chrome[] formula's
-            // wave term exactly — consumed by the shader when shaderRenderMode is 3 (chromeGpuEligible)
-            // or 4 (itemSpecularGpuEligible).
-            GLuint       chromeTex1ID    = 0;
-            GLuint       metalTexID      = 0;
-            GLuint       chromeTex2ID    = 0;
-            float        chromeWave2     = 0.0f;
-            float        chromeLightVecX = 0.0f, chromeLightVecY = 0.0f;
-            const float* specularTint   = nullptr;
-            int          chromeVariant  = 0;
-            float        chromeTimeTerm = 0.0f;
-            if (itemSpecularGpuEligible)
+            if (gpuSkin)
             {
-                chromeTex1ID = Bitmaps.GetTexture(BITMAP_CHROME)->TextureNumber;
-                specularTint = CItemSpecularShader::Instance().GetSpecularTint();
-                if (activeSpecularVariant == SHADER_VARIANT_CHROME_METAL ||
-                    activeSpecularVariant == SHADER_VARIANT_FULL_SPECULAR_V1 ||
-                    activeSpecularVariant == SHADER_VARIANT_FULL_SPECULAR_V2)
-                    metalTexID = Bitmaps.GetTexture(BITMAP_SHINY)->TextureNumber;
-                if (activeSpecularVariant == SHADER_VARIANT_FULL_SPECULAR_V1 ||
-                    activeSpecularVariant == SHADER_VARIANT_FULL_SPECULAR_V2)
-                    chromeTex2ID = Bitmaps.GetTexture(BITMAP_CHROME2)->TextureNumber;
-                if (activeSpecularVariant == SHADER_VARIANT_FULL_SPECULAR_V1)
-                {
-                    // Matches the CPU g_chrome[] RENDER_CHROME2 prepass's Wave2s exactly (ZzzBMD.cpp ~1631).
-                    chromeWave2 = (int)WorldTime % 5000 * 0.00024f - 0.4f;
-                }
-                else if (activeSpecularVariant == SHADER_VARIANT_FULL_SPECULAR_V2)
-                {
-                    // Matches the CPU g_chrome[] RENDER_CHROME4 prepass's Lp vector exactly (ZzzBMD.cpp ~1633).
-                    chromeLightVecX = (float)cos(WorldTime * 0.001f);
-                    chromeLightVecY = (float)sin(WorldTime * 0.002f);
-                }
+                const auto* palette = m_pCurrentBoneTransform ? m_pCurrentBoneTransform : g_pActiveBoneTransform;
+                BoneUBO::Instance().UploadBones(palette ? palette : BoneTransform, MAX_BONES,
+                    m_pCurrentBoneTransform ? m_PoseVersion : g_BoneTransformVersion);
             }
-            else if (chromeGpuEligible)
+            shader.Bind(shaderMode, scrollUV ? blendMeshTextureCoordU : 0.f,
+                        scrollUV ? blendMeshTextureCoordV : 0.f, ResolveTextureID(drawTextureIndex), mvp,
+                        gpuSkin ? 1 : 2, m_LastTranslate ? m_LastBodyOrigin : nullptr,
+                        m_LastTranslate ? m_LastBodyScale : 1.f, wave, shaderMode >= 4 ? ResolveTextureID(BITMAP_CHROME) : 0,
+                        CItemSpecularShader::Instance().GetSpecularTint(),
+                        shaderMode >= 5 ? ResolveTextureID(BITMAP_SHINY) : 0,
+                        shaderMode >= 6 ? ResolveTextureID(BITMAP_CHROME2) : 0,
+                        animation.wave2, animation.lightX, animation.lightY, m_LastLightPosition, tintedLight,
+                        drawLighting ? 1 : 0, alpha,
+                        static_cast<int>(chrome), animation.timeTerm, RestPoseScale(m_LastSkinScale, m_LastBoneScale),
+                        m_LastBoneScale);
+            if (gpuSkin)
             {
-                // DXP-20 inc5: finalRenderFlags collapses CHROME2/3/5/6/7/METAL down to RENDER_CHROME
-                // (see the `finalRenderFlags = RENDER_CHROME;` default a few hundred lines up), so this
-                // GPU-skinned path was already silently taking these variants before this uniform
-                // existed -- always with the plain-chrome formula. Select the CPU-verified per-variant
-                // formula (ZzzBMD.cpp's g_chrome[] loop, same bit-check order) via u_ChromeVariant.
-                // CHROME4 and OIL get their own distinct finalRenderFlags and never reach this branch --
-                // they correctly stay on the CPU dynamic-VBO path (mode 1) with the right formula already.
-                if ((renderFlags & RENDER_CHROME2) == RENDER_CHROME2)
-                {
-                    chromeVariant = 1;
-                    chromeWave2   = (int)WorldTime % 5000 * 0.00024f - 0.4f;
-                }
-                else if ((renderFlags & RENDER_CHROME3) == RENDER_CHROME3)
-                {
-                    chromeVariant = 2;
-                }
-                else if ((renderFlags & RENDER_CHROME5) == RENDER_CHROME5)
-                {
-                    chromeVariant   = 3;
-                    chromeLightVecX = (float)cos(WorldTime * 0.001f);
-                    chromeLightVecY = (float)sin(WorldTime * 0.002f);
-                }
-                else if ((renderFlags & RENDER_CHROME6) == RENDER_CHROME6)
-                {
-                    chromeVariant = 4;
-                    chromeWave2   = (int)WorldTime % 5000 * 0.00024f - 0.4f;
-                }
-                else if ((renderFlags & RENDER_CHROME7) == RENDER_CHROME7)
-                {
-                    chromeVariant  = 5;
-                    chromeTimeTerm = static_cast<float>(WorldTime) * 0.00006f;
-                }
-                else if ((renderFlags & RENDER_METAL) == RENDER_METAL)
-                {
-                    chromeVariant = 6;
-                }
-                // else: plain RENDER_CHROME -> chromeVariant stays 0 (existing formula, untouched).
-            }
-            // DXP-20 increment 1: lighting moves in-shader (BMDMeshShader now computes it from the
-            // GPU-skinned normal + u_LightDir/u_BodyLight/u_LightEnable) — the per-corner
-            // LightTransform color VBO upload that used to run here every draw is gone; only alpha
-            // and the light state need passing, as uniforms. `useLight` mirrors BMD::Transform's
-            // IntensityTransform gating (RENDER_BRIGHT / !LightEnable / StreamMesh keep flat BodyLight).
-            bool isBright = (renderFlags & RENDER_BRIGHT) != 0;
-            bool useLight = !isBright && (LightEnable && meshIndex != StreamMesh);
-
-            // FIX-549: blendTintAlpha is 1.0 outside the blendMeshIndex<=-2 branch (no-op here),
-            // and blendMeshAlpha inside it -- carries that branch's fade into the shader uniform
-            // since glColor3f() above is a no-op under Core Profile.
-            const float shaderBodyLight[3] = {BodyLight[0] * blendTintAlpha, BodyLight[1] * blendTintAlpha,
-                                              BodyLight[2] * blendTintAlpha};
-
-            BMDMeshShader::Instance().Bind(
-                shaderRenderMode, EnableWave ? blendMeshTextureCoordU : 0.0f,
-                EnableWave ? blendMeshTextureCoordV : 0.0f, activeTexID, mvp, 1, gpuBodyOrigin, gpuBodyScale, wave,
-                chromeTex1ID, specularTint, metalTexID, chromeTex2ID, chromeWave2, chromeLightVecX, chromeLightVecY,
-                m_LastLightPosition, shaderBodyLight, useLight ? 1 : 0, alpha, chromeVariant, chromeTimeTerm);
-
-            const int flatCount  = m_MeshIndexCount[meshIndex];
-            const int baseCorner = m_MeshIndexOffset[meshIndex];
-
-            BindVAO(m_VAO_StaticGPU);
-
-            glDrawArrays(GL_TRIANGLES, baseCorner, flatCount);
-            FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
-
-            // DXP-22 step 4: no reflexive BindVAO(0)/Unbind() here -- the next draw's own Bind()/
-            // BindVAO() call (any of the 4 shader classes, or this same one) self-corrects via the
-            // cache regardless of what's left bound. The only case that needs program forced back to
-            // 0 is immediately before raw fixed-function glBegin/glEnd draws (ZzzLodTerrain.cpp's
-            // grass-pass sites), which now call UnbindAllShaders() explicitly at pass level instead
-            // of relying on this per-mesh reset. See DXP-22-bind-state-monopoly-perf.md.
-            // GLP-06: no trailing glBindBuffer(GL_ARRAY_BUFFER, 0) either -- a VAO doesn't consult
-            // the generic GL_ARRAY_BUFFER binding point at draw time, only what was bound when each
-            // glVertexAttribPointer call captured it, so this unbind affected nothing.
-            return;
-        }
-
-        // Excludes bShaderActive: this branch binds BMDMeshShader directly, which would silently
-        // steal the GL program away from CItemSpecularShader's already-bound program (TASK-28
-        // increment 2) for any item-specular mesh that falls through here (e.g. lacking a static
-        // GPU VBO). Such meshes must instead fall all the way through to the legacy
-        // CItemSpecularShader CPU path below, which is unaffected by this exclusion.
-        if (!bShaderActive && m_StaticGeomReady && m_MeshIndexCount && m_MeshIndexOffset &&
-            m_MeshIndexCount[meshIndex] > 0)
-        {
-            materializeCpuLightingAndChrome();  // DXP-20 inc4: UploadDynamicBuffers() reads LightTransform/g_chrome
-            UploadDynamicBuffers(meshIndex, alpha, renderFlags, blendTintAlpha);
-
-            // Only draw via VBO path if dynamic buffers were successfully uploaded this frame
-            const bool dynVBReady = (m_VBO_Dynamic != 0);
-            if (m_DynBufsReady && dynVBReady)
-            {
-                int shaderRenderMode = 0;
-                if (finalRenderFlags == RENDER_BRIGHT)
-                {
-                    shaderRenderMode = 2;
-                }
-                else if (finalRenderFlags == RENDER_CHROME || finalRenderFlags == RENDER_CHROME4 ||
-                         finalRenderFlags == RENDER_OIL)
-                {
-                    shaderRenderMode = 1;
-                }
-
-                // TASK-27: MVP fetched via per-body cache — computed once per BeginRender/EndRender
-                // bracket instead of re-querying the driver for every mesh.
-                GLfloat mvp[16];
-                GetCurrentMVP(mvp);
-
-                GLuint activeTexID = texture ? texture->TextureNumber : 0;
-                BMDMeshShader::Instance().Bind(shaderRenderMode, EnableWave ? blendMeshTextureCoordU : 0.0f,
-                                               EnableWave ? blendMeshTextureCoordV : 0.0f, activeTexID, mvp, 0);
-
-                // GLP-06: single interleaved VBO (Pos vec3 | UV vec2 | Color vec4, 9 floats/36 bytes
-                // stride) whose attribute format is baked into m_VAO_Static once, the first time
-                // UploadDynamicBuffers() creates m_VBO_Dynamic (see that function) -- not
-                // re-specified here on every draw. BindVAO alone is enough; the VAO already knows
-                // which buffer and layout to read.
-                BindVAO(m_VAO_Static);
-
-                // Flat expansion — glDrawArrays starting at index 0.
-                glDrawArrays(GL_TRIANGLES, 0, m_MeshIndexCount[meshIndex]);
-                FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
-
-                // DXP-22 step 4: no reflexive BindVAO(0)/Unbind() here -- see the GPU-skinned path
-                // above for the full reasoning (self-corrects via the wrapper cache). GLP-06: no
-                // trailing glBindBuffer(GL_ARRAY_BUFFER, 0) either, same reasoning as that path.
+                const auto first = m_SkeletalIndexRanges[meshIndex];
+                const auto last = m_SkeletalIndexRanges[meshEnd - 1];
+                BindVAO(m_VAO_StaticGPU);
+                RHI::DrawIndexed(RHI::Topology::TriangleList, last.first + last.count - first.first, first.first);
                 return;
             }
+
+            DrawPreparedMesh(meshIndex, renderFlags, tintedLight, alpha, drawLighting);
+            return;
         }
     }
 
-#ifdef _DEBUG
-    // DXP-08a Category 4 investigation (temporary): one-shot log of why this (model,mesh)
-    // fell through to the legacy client-array path instead of a GPU VBO path, keyed on
-    // (this, meshIndex) so repeats across frames don't spam. Remove once the trigger
-    // condition is understood and the fallback itself is ported.
-    {
-        static std::set<std::pair<void*, int>> s_seenFallback;
-        if (s_seenFallback.insert({(void*)this, meshIndex}).second)
-        {
-            g_ErrorReport.Write(L"[DXP-08a-CAT4] RenderMesh fallback: this=%p meshIndex=%d NumMeshs=%d "
-                                L"bShaderActive=%d m_VAO_Static=%u m_MeshIndexCount=%p m_HasStaticGPUVBO=%d "
-                                L"m_VAO_StaticGPU=%u m_DynBufsReady=%d m_VBO_Dynamic=%u renderFlags=0x%X\r\n",
-                                (void*)this, meshIndex, NumMeshs, bShaderActive ? 1 : 0, m_VAO_Static,
-                                (void*)m_MeshIndexCount, m_HasStaticGPUVBO ? 1 : 0, m_VAO_StaticGPU,
-                                m_DynBufsReady ? 1 : 0, m_VBO_Dynamic, renderFlags);
-        }
-    }
-#endif  // _DEBUG
-
-    // DXP-20 inc4: legacy client-array path -- reads VertexTransform/NormalTransform (RENDER_WAVE)
-    // directly below, plus LightTransform/g_chrome via materializeCpuLightingAndChrome() (the
-    // UploadDynamicBuffers call above already ran its own copy of this for its own fallthrough case;
-    // both are idempotent per-mesh, so no double work if this is reached after that one).
+    // This last-resort path is for systems unable to initialize the BMD shader and mesh VAO.
     EnsureCpuVertices(meshIndex);
     materializeCpuLightingAndChrome();
 
@@ -2204,6 +1850,7 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
             return;
 
         IR::Begin(GL_TRIANGLES);
+        PassthroughShader::Instance().SetUseTexture(finalRenderFlags != RENDER_COLOR && finalRenderFlags != RENDER_BRIGHT);
         for (int i = 0; i < vertexCount; i++)
         {
             IR::Color4f(colors[i][0], colors[i][1], colors[i][2], colors[i][3]);
@@ -2214,9 +1861,6 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
         target_vertex_index = -1;
     };
 
-#ifdef _DEBUG
-    int totalCorners = 0;
-#endif
     auto emitLegacyCorner = [&](const Triangle_t* triangle, int k) {
         const int source_vertex_index = triangle->VertexIndex[k];
         target_vertex_index++;
@@ -2272,11 +1916,7 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
             vec3_t pos;
             VectorSubtract(vertices[target_vertex_index], BodyOrigin, pos);
 
-            const float denom = pos[2] - 4000.f;
-            if (fabsf(denom) > 1e-3f)
-            {
-                pos[0] += pos[2] * (pos[0] + 2000.f) / denom;
-            }
+            pos[0] = ProjectShadowX(pos[0], pos[2], 2000.f, 4000.f);
             pos[2] = 5.f;
 
             VectorAdd(pos, BodyOrigin, pos);
@@ -2320,9 +1960,6 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
         if (target_vertex_index + neededCorners >= maxArrayVert)
             flushLegacyCorners();
 
-#ifdef _DEBUG
-        totalCorners += neededCorners;
-#endif
         emitLegacyCorner(triangle, 0);
         emitLegacyCorner(triangle, 1);
         emitLegacyCorner(triangle, 2);
@@ -2333,27 +1970,6 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
             emitLegacyCorner(triangle, 3);
         }
     }
-
-#ifdef _DEBUG
-    // DXP-08a Category 4 investigation part 2 (temporary): the port didn't fix visibility on
-    // first soak -- log what's actually about to be submitted, in case totalCorners is 0/bogus
-    // or alpha is fully transparent, before assuming the IR:: submission itself is broken.
-    {
-        static std::set<std::pair<void*, int>> s_seenSubmit;
-        if (s_seenSubmit.insert({(void*)this, meshIndex}).second)
-        {
-            g_ErrorReport.Write(L"[DXP-08a-CAT4-SUBMIT] this=%p meshIndex=%d totalCorners=%d "
-                                L"NumTriangles=%d alpha=%.3f color0=(%.2f,%.2f,%.2f,%.2f) vertex0=(%.2f,%.2f,%.2f) "
-                                L"finalRenderFlags=0x%X enableColor=%d enableLight=%d\r\n",
-                                (void*)this, meshIndex, totalCorners, m->NumTriangles, alpha,
-                                target_vertex_index >= 0 ? colors[0][0] : -1.f, target_vertex_index >= 0 ? colors[0][1] : -1.f,
-                                target_vertex_index >= 0 ? colors[0][2] : -1.f, target_vertex_index >= 0 ? colors[0][3] : -1.f,
-                                target_vertex_index >= 0 ? vertices[0][0] : 0.f, target_vertex_index >= 0 ? vertices[0][1] : 0.f,
-                                target_vertex_index >= 0 ? vertices[0][2] : 0.f, finalRenderFlags, enableColor ? 1 : 0,
-                                enableLight ? 1 : 0);
-        }
-    }
-#endif  // _DEBUG
 
     flushLegacyCorners();
 }
@@ -2528,10 +2144,41 @@ void BMD::RenderMeshEffect(int i, int iType, int iSubType, vec3_t Angle, VOID* o
     }
 }
 
+int BMD::FindMeshBatchEnd(int meshIndex, int renderFlags, int blendMeshIndex, int hiddenMesh,
+                          int explicitTextureIndex) const
+{
+    int end = meshIndex + 1;
+    // Only contiguous unscripted textured draws can merge. Preserve the primitive
+    // order for alpha testing, partial opacity and additive/subtractive passes.
+    constexpr int texturedFlags = RENDER_TEXTURE | RENDER_NODEPTH | RENDER_EXTRA | RENDER_BRIGHT | RENDER_DARK;
+    if (!(renderFlags & RENDER_TEXTURE) || (renderFlags & ~texturedFlags) || !IndexTexture ||
+        !BMDMeshShader::Instance().IsCreated() || !CanDrawIndexed(meshIndex) ||
+        meshIndex == StreamMesh || blendMeshIndex <= -2)
+        return end;
+
+    const auto base = Meshs[meshIndex].Texture;
+    if (base < 0 || base >= NumMeshs || base == blendMeshIndex)
+        return end;
+    const int texture = ResolveDrawTextureIndex(IndexTexture[base], explicitTextureIndex);
+    if (texture == BITMAP_HIDE)
+        return end;
+
+    for (; end < NumMeshs; ++end)
+    {
+        const auto& candidate = Meshs[end];
+        if (end == hiddenMesh || end == StreamMesh || candidate.m_csTScript || candidate.Texture < 0 ||
+            candidate.Texture >= NumMeshs || candidate.Texture == blendMeshIndex ||
+            ResolveDrawTextureIndex(IndexTexture[candidate.Texture], explicitTextureIndex) != texture ||
+            !CanDrawIndexed(end))
+            break;
+    }
+    return end;
+}
+
 void BMD::RenderBody(int Flag, float Alpha, int BlendMesh, float BlendMeshLight, float BlendMeshTexCoordU,
                      float BlendMeshTexCoordV, int HiddenMesh, int Texture)
 {
-    if (NumMeshs == 0)
+    if (!Meshs || NumMeshs <= 0)
         return;
 
     int iBlendMesh = BlendMesh;
@@ -2558,30 +2205,17 @@ void BMD::RenderBody(int Flag, float Alpha, int BlendMesh, float BlendMeshLight,
                 }
                 RenderMesh(i, Flag, Alpha, iBlendMesh, BlendMeshLight, BlendMeshTexCoordU, BlendMeshTexCoordV, Texture);
 
-                BYTE shadowType = m->m_csTScript->getShadowMesh();
-                if (shadowType == SHADOW_RENDER_COLOR)
+                const auto shadowType = m->m_csTScript->getShadowMesh();
+                if (shadowType == SHADOW_RENDER_COLOR || shadowType == SHADOW_RENDER_TEXTURE)
                 {
                     DisableAlphaBlend();
-                    if (Alpha >= 0.99f)
-                        glColor3f(0.f, 0.f, 0.f);
-                    else
-                        glColor4f(0.f, 0.f, 0.f, Alpha);
-
-                    RenderMesh(i, RENDER_COLOR | RENDER_SHADOWMAP, Alpha, iBlendMesh, BlendMeshLight,
+                    vec3_t savedLight;
+                    VectorCopy(BodyLight, savedLight);
+                    Vector(0.f, 0.f, 0.f, BodyLight);
+                    const int mode = shadowType == SHADOW_RENDER_COLOR ? RENDER_COLOR : RENDER_TEXTURE;
+                    RenderMesh(i, mode | RENDER_SHADOWMAP, Alpha, iBlendMesh, BlendMeshLight,
                                BlendMeshTexCoordU, BlendMeshTexCoordV);
-                    glColor3f(1.f, 1.f, 1.f);
-                }
-                else if (shadowType == SHADOW_RENDER_TEXTURE)
-                {
-                    DisableAlphaBlend();
-                    if (Alpha >= 0.99f)
-                        glColor3f(0.f, 0.f, 0.f);
-                    else
-                        glColor4f(0.f, 0.f, 0.f, Alpha);
-
-                    RenderMesh(i, RENDER_TEXTURE | RENDER_SHADOWMAP, Alpha, iBlendMesh, BlendMeshLight,
-                               BlendMeshTexCoordU, BlendMeshTexCoordV);
-                    glColor3f(1.f, 1.f, 1.f);
+                    VectorCopy(savedLight, BodyLight);
                 }
             }
         }
@@ -2589,268 +2223,187 @@ void BMD::RenderBody(int Flag, float Alpha, int BlendMesh, float BlendMeshLight,
         {
             if (i != HiddenMesh)
             {
-                RenderMesh(i, Flag, Alpha, iBlendMesh, BlendMeshLight, BlendMeshTexCoordU, BlendMeshTexCoordV, Texture);
+                const int end = FindMeshBatchEnd(i, Flag, iBlendMesh, HiddenMesh, Texture);
+                RenderMeshRange(i, end, Flag, Alpha, iBlendMesh, BlendMeshLight, BlendMeshTexCoordU,
+                                BlendMeshTexCoordV, Texture);
+                i = end - 1;
             }
         }
     }
     EndRender();
 }
 
-__forceinline void CalcShadowPosition(vec3_t* position, const vec3_t origin, const float sx, const float sy)
+namespace
 {
-    vec3_t result;
-    VectorCopy(*position, result);
-
-    // Subtract the origin (position of the character) from the current position of the vertex
-    // The result is the relative coordinate of the vertex to the origin.
-    VectorSubtract(result, origin, result);
-
-    // scale the shadow in the x direction
-    const float denom = result[2] - sy;
-    if (fabsf(denom) > 1e-3f)
+void CalcShadowPosition(vec3_t& position, const vec3_t origin, float sx, float sy)
+{
+    const float x = position[0] - origin[0];
+    const float z = position[2] - origin[2];
+    if (!std::isfinite(x) || !std::isfinite(position[1]) || !std::isfinite(z))
     {
-        result[0] += result[2] * (result[0] + sx) / denom;
+        VectorCopy(origin, position);
+        position[2] += 5.f;
+        return;
     }
-
-    // Add the origin again, to get the absolute coordinate of the vertex again
-    VectorAdd(result, origin, result);
-
-    // put it on the ground by adding 5 to the actual ground coordinate.
-    result[2] = RequestTerrainHeight(result[0], result[1]) + 5.f;
-
-    // copy to result
-    VectorCopy(result, *position);
+    position[0] = origin[0] + ProjectShadowX(x, z, sx, sy);
+    // The terrain lookup casts world coordinates to integer tile indices.
+    // Skip it for non-map coordinates rather than passing overflow to the cast.
+    constexpr float limit = static_cast<float>(TERRAIN_SIZE) * TERRAIN_SCALE;
+    if (position[0] >= 0.f && position[0] < limit && position[1] >= 0.f && position[1] < limit)
+        position[2] = RequestTerrainHeight(position[0], position[1]) + 5.f;
+    else
+        position[2] = origin[2] + 5.f;
 }
 
-__forceinline void GetClothShadowPosition(vec3_t* target, CPhysicsCloth* pCloth, const int index, const vec3_t origin,
-                                          const float sx, const float sy)
+void DrawPreparedShadow(vec3_t* corners, int count, bool shaderActive)
 {
-    pCloth->GetPosition(index, target);
-    if (!CPlanarShadowShader::Instance().IsActive())
+    if (count <= 0)
+        return;
+    if (shaderActive)
     {
+        CPlanarShadowShader::Instance().Draw(corners[0], count);
+        return;
+    }
+
+    IR::Begin(GL_TRIANGLES);
+    PassthroughShader::Instance().SetUseTexture(false);
+    IR::Color4f(0.f, 0.f, 0.f, 0.5f);
+    for (int i = 0; i < count; ++i)
+        IR::Vertex3fv(corners[i]);
+    IR::End();
+    IR::Flush(IR::FlushCause::Draw);
+}
+
+void GetClothShadowPosition(vec3_t& target, CPhysicsCloth& cloth, int index, const vec3_t origin,
+                           float sx, float sy, bool shaderActive)
+{
+    cloth.GetPosition(index, &target);
+    if (!shaderActive)
         CalcShadowPosition(target, origin, sx, sy);
-    }
+}
 }
 
-void BMD::AddClothesShadowTriangles(void* pClothes, const int clothesCount, const float sx, const float sy) const
+void BMD::AddClothesShadowTriangles(void* pClothes, int clothesCount, float sx, float sy) const
 {
     if (!pClothes || clothesCount <= 0)
         return;
 
-    auto          vertices            = RenderArrayVertices;
-    int           target_vertex_index = -1;
-    constexpr int maxArrayVert        = MAX_VERTICES * 3;
+    const bool shaderActive = CPlanarShadowShader::Instance().IsActive();
+    constexpr int capacity = MAX_VERTICES * 3;
+    constexpr int quadCornerOrder[] = {0, 1, 2, 3, 1, 2};
+    int used = 0;
+    const auto* shadowOrigin = m_LastTranslate ? m_LastBodyOrigin : BodyOrigin;
 
-    for (int i = 0; i < clothesCount; i++)
+    for (int i = 0; i < clothesCount; ++i)
     {
-        auto* const pCloth  = &static_cast<CPhysicsCloth*>(pClothes)[i];
-        auto const  columns = pCloth->GetVerticalCount();
-        auto const  rows    = pCloth->GetHorizontalCount();
-
+        auto& cloth = static_cast<CPhysicsCloth*>(pClothes)[i];
+        const int columns = cloth.GetVerticalCount();
+        const int rows = cloth.GetHorizontalCount();
         for (int col = 0; col < columns - 1; ++col)
         {
             for (int row = 0; row < rows - 1; ++row)
             {
-                if (target_vertex_index + 6 >= maxArrayVert)
-                    break;
-
-                // first we take each point for an square from which we derive
-                // a A-Triangle and the V-Triangle.
-                int a = rows * col + row;
-                int b = rows * (col + 1) + row;
-                int c = rows * col + row + 1;
-                int d = rows * (col + 1) + row + 1;
-
-                vec3_t posA, posB, posC, posD;
-
-                GetClothShadowPosition(&posA, pCloth, a, BodyOrigin, sx, sy);
-                GetClothShadowPosition(&posB, pCloth, b, BodyOrigin, sx, sy);
-                GetClothShadowPosition(&posC, pCloth, c, BodyOrigin, sx, sy);
-                GetClothShadowPosition(&posD, pCloth, d, BodyOrigin, sx, sy);
-
-                // A-Triangle:
-                target_vertex_index++;
-                VectorCopy(posA, vertices[target_vertex_index]);
-                target_vertex_index++;
-                VectorCopy(posB, vertices[target_vertex_index]);
-                target_vertex_index++;
-                VectorCopy(posC, vertices[target_vertex_index]);
-
-                // V-Triangle:
-                target_vertex_index++;
-                VectorCopy(posD, vertices[target_vertex_index]);
-                target_vertex_index++;
-                VectorCopy(posB, vertices[target_vertex_index]);
-                target_vertex_index++;
-                VectorCopy(posC, vertices[target_vertex_index]);
+                if (used + static_cast<int>(std::size(quadCornerOrder)) > capacity)
+                {
+                    DrawPreparedShadow(RenderArrayVertices, used, shaderActive);
+                    used = 0;
+                }
+                const int a = rows * col + row;
+                const int b = rows * (col + 1) + row;
+                const int clothPoints[] = {a, b, a + 1, b + 1};
+                vec3_t positions[4];
+                for (int k = 0; k < 4; ++k)
+                    GetClothShadowPosition(positions[k], cloth, clothPoints[k], shadowOrigin, sx, sy, shaderActive);
+                for (int corner : quadCornerOrder)
+                {
+                    VectorCopy(positions[corner], RenderArrayVertices[used]);
+                    ++used;
+                }
             }
         }
     }
-
-    if (target_vertex_index < 0)
-    {
-        return;
-    }
-
-    // DXP-06: when the shader is active, vertices are still raw (unskewed) world positions — the
-    // GPU vertex shader does the ground-skew projection now instead of CalcShadowPosition() above.
-    // Submit through CPlanarShadowShader's own VAO/VBO (explicit attribute 0), not the legacy
-    // glVertexPointer path, which would read attribute 0 from unrelated client-array state.
-    if (CPlanarShadowShader::Instance().IsActive())
-    {
-        CPlanarShadowShader::Instance().Draw(reinterpret_cast<const float*>(vertices), target_vertex_index + 1);
-    }
-    else
-    {
-        glEnableClientState(GL_VERTEX_ARRAY);
-        glVertexPointer(3, GL_FLOAT, 0, vertices);
-        glDrawArrays(GL_TRIANGLES, 0, target_vertex_index + 1);
-        FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
-        glDisableClientState(GL_TEXTURE_COORD_ARRAY);
-    }
+    DrawPreparedShadow(RenderArrayVertices, used, shaderActive);
 }
 
-void BMD::AddMeshShadowTriangles(const int blendMesh, const int hiddenMesh, const int startMesh, const int endMesh,
-                                 const float sx, const float sy) const
+void BMD::AddMeshShadowTriangles(int blendMesh, int hiddenMesh, int startMesh, int endMesh, float sx, float sy) const
 {
     if (!Meshs || NumMeshs <= 0)
         return;
 
-    const int clampedStart = std::max<int>(0, startMesh);
-    const int clampedEnd   = std::min<int>(std::min<int>(NumMeshs, MAX_MESH), endMesh);
+    const int clampedStart = std::max(0, startMesh);
+    const int clampedEnd = std::min({static_cast<int>(NumMeshs), MAX_MESH, endMesh});
     if (clampedStart >= clampedEnd)
         return;
 
-    auto          vertices            = RenderArrayVertices;
-    int           target_vertex_index = -1;
-    constexpr int maxArrayVert        = MAX_VERTICES * 3;
+    auto& shader = CPlanarShadowShader::Instance();
+    const bool shaderActive = shader.IsActive();
+    const auto* shadowOrigin = m_LastTranslate ? m_LastBodyOrigin : BodyOrigin;
+    const float staticScale = m_LastTranslate ? m_LastBodyScale : 1.f;
+    const float restScale = RestPoseScale(m_LastSkinScale, m_LastBoneScale);
+    Render::Skeletal::SkeletalMesh::IndexRange pending{};
+    bool uploadedPalette = false;
+    int used = 0;
 
-    const bool bShaderActive = CPlanarShadowShader::Instance().IsActive();
-    // Flush complete triangles before the fixed scratch buffer fills, including
-    // models whose total across individually valid meshes exceeds the budget.
-    auto flushShadowCorners = [&] {
-        if (target_vertex_index < 0)
-        {
+    auto drawCpu = [&] {
+        DrawPreparedShadow(RenderArrayVertices, used, shaderActive);
+        used = 0;
+    };
+    auto drawIndexed = [&] {
+        if (pending.count == 0)
             return;
-        }
-
-        // DXP-06: see AddClothesShadowTriangles() above for why this branches on shader activity.
-        if (bShaderActive)
+        if (!uploadedPalette)
         {
-            CPlanarShadowShader::Instance().Draw(reinterpret_cast<const float*>(vertices), target_vertex_index + 1);
+            const auto* palette = m_pCurrentBoneTransform ? m_pCurrentBoneTransform : g_pActiveBoneTransform;
+            BoneUBO::Instance().UploadBones(palette ? palette : BoneTransform, MAX_BONES,
+                m_pCurrentBoneTransform ? m_PoseVersion : g_BoneTransformVersion);
+            uploadedPalette = true;
         }
-        else
-        {
-            glEnableClientState(GL_VERTEX_ARRAY);
-            glVertexPointer(3, GL_FLOAT, 0, vertices);
-            glDrawArrays(GL_TRIANGLES, 0, target_vertex_index + 1);
-            FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
-            glDisableClientState(GL_TEXTURE_COORD_ARRAY);
-        }
-        target_vertex_index = -1;
+        shader.DrawGPUSkinned(m_VAO_StaticGPU, pending.first, pending.count,
+                              m_LastTranslate ? shadowOrigin : nullptr, staticScale, restScale, m_LastBoneScale);
+        pending = {};
     };
 
-    // DXP-20 increment 3: a mesh with a ready static GPU VBO (built once by UploadStaticVBOs(),
-    // independent of chrome/render-mode eligibility -- shadows are flat silhouettes, so texture
-    // doesn't matter) skips the CPU VertexTransform replay entirely and draws straight from that
-    // VBO, skinning + ground-skewing inside CPlanarShadowShader's vertex shader. Meshes without one
-    // (below the static-VBO size threshold, or not yet uploaded) fall back to the CPU path below,
-    // batched into one draw call exactly as before.
-    const float* gpuBodyOrigin = nullptr;
-    float        gpuBodyScale  = 1.0f;
-    if (bShaderActive)
+    for (int i = clampedStart; i < clampedEnd; ++i)
     {
-        // Mirrors RenderMesh()'s GPU skinning world-space placement exactly (ZzzBMD.cpp ~1502-1507).
-        gpuBodyOrigin = m_LastTranslate ? BodyOrigin : nullptr;
-        gpuBodyScale  = m_LastTranslate ? BodyScale : 1.0f;
+        if (i == hiddenMesh || Meshs[i].Texture == blendMesh)
+            continue;
 
-        // Mirrors RenderMesh()'s active-bone-palette resolution (ZzzBMD.cpp ~1498-1500);
-        // UploadBones() dedups on (pointer, g_BoneTransformVersion), so this is cheap even when
-        // RenderMesh() already uploaded the same palette earlier this frame.
-        const void* activeBones =
-            g_pActiveBoneTransform
-                ? (const void*)g_pActiveBoneTransform
-                : (m_pCurrentBoneTransform ? (const void*)m_pCurrentBoneTransform : (const void*)BoneTransform);
-        BoneUBO::Instance().UploadBones(activeBones, MAX_BONES, g_BoneTransformVersion);
-    }
-
-    for (int i = clampedStart; i < clampedEnd; i++)
-    {
-        if (i == hiddenMesh)
+        if (shaderActive && CanDrawIndexed(i))
         {
+            drawCpu();
+            const auto range = m_SkeletalIndexRanges[i];
+            if (pending.count && pending.first + pending.count != range.first)
+                drawIndexed();
+            if (pending.count == 0)
+                pending.first = range.first;
+            pending.count += range.count;
             continue;
         }
 
-        const Mesh_t* mesh = &Meshs[i];
-        if (!mesh->Triangles || mesh->NumTriangles <= 0 || mesh->NumVertices <= 0 || mesh->Texture == blendMesh)
-        {
-            continue;
-        }
-
-        if (bShaderActive && m_HasStaticGPUVBO && m_VAO_StaticGPU != 0 && m_MeshIndexCount && m_MeshIndexOffset &&
-            m_MeshIndexCount[i] > 0)
-        {
-            CPlanarShadowShader::Instance().DrawGPUSkinned(m_VAO_StaticGPU, m_MeshIndexOffset[i], m_MeshIndexCount[i],
-                                                           gpuBodyOrigin, gpuBodyScale);
-            continue;
-        }
-
-        EnsureCpuVertices(i);  // DXP-20 inc4: CPU shadow fallback for meshes without a static GPU VBO
-        const int vertLimit = std::min<int>(mesh->NumVertices, MAX_VERTICES);
-
-        auto emitShadowCorner = [&](const Triangle_t* tp, int k) {
-            const int source_vertex_index = tp->VertexIndex[k];
-            target_vertex_index++;
-            VectorCopy(VertexTransform[i][source_vertex_index], vertices[target_vertex_index]);
-            if (!bShaderActive)
-            {
-                CalcShadowPosition(&vertices[target_vertex_index], BodyOrigin, sx, sy);
-            }
-        };
-
-        for (int j = 0; j < mesh->NumTriangles; j++)
-        {
-            const auto* tp   = &mesh->Triangles[j];
-            const int   poly = (tp->Polygon == 3 || tp->Polygon == 4) ? tp->Polygon : 0;
-            if (poly == 0)
-                continue;
-
-            const int neededCorners = (poly == 4) ? 6 : 3;
-            bool validFace = true;
-            for (int k = 0; k < poly; k++)
-            {
-                const int sv = tp->VertexIndex[k];
-                if (sv < 0 || sv >= vertLimit)
+        drawIndexed();
+        EnsureCpuVertices(i);
+        Render::Skeletal::SkeletalMesh::VisitTriangles(Meshs[i], MAX_VERTICES,
+            [&](const Triangle_t& face, const int* corners, int count) {
+                if (used + count > MAX_VERTICES * 3)
+                    drawCpu();
+                for (int k = 0; k < count; ++k)
                 {
-                    validFace = false;
-                    break;
+                    VectorCopy(VertexTransform[i][face.VertexIndex[corners[k]]], RenderArrayVertices[used]);
+                    if (!shaderActive)
+                        CalcShadowPosition(RenderArrayVertices[used], shadowOrigin, sx, sy);
+                    ++used;
                 }
-            }
-            if (!validFace)
-                continue;
-
-            if (target_vertex_index + neededCorners >= maxArrayVert)
-                flushShadowCorners();
-
-            emitShadowCorner(tp, 0);
-            emitShadowCorner(tp, 1);
-            emitShadowCorner(tp, 2);
-            if (poly == 4)
-            {
-                emitShadowCorner(tp, 0);
-                emitShadowCorner(tp, 2);
-                emitShadowCorner(tp, 3);
-            }
-        }
+            });
     }
-
-    flushShadowCorners();
+    drawIndexed();
+    drawCpu();
 }
 
 void BMD::RenderBodyShadow(const int blendMesh, const int hiddenMesh, const int startMeshNumber,
                            const int endMeshNumber, void* pClothes, const int clothesCount)
 {
-    if (!g_pOption->GetRenderAllEffects())
+    // Selection/preview scenes can draw models before the options window exists.
+    if (!(g_pOption ? g_pOption->GetRenderAllEffects() : GameConfig::GetInstance().GetRenderAllEffects()))
     {
         return;
     }
@@ -2890,7 +2443,10 @@ void BMD::RenderBodyShadow(const int blendMesh, const int hiddenMesh, const int 
     // reuse the existing per-body cache instead of a fresh glGetFloatv (TASK-27).
     GLfloat shadowMVP[16];
     GetCurrentMVP(shadowMVP);
-    bool bShaderActive = CPlanarShadowShader::Instance().Begin(BodyOrigin, shadowMVP, sx, sy, 0.45f);
+    const auto* shadowOrigin = m_LastTranslate ? m_LastBodyOrigin : BodyOrigin;
+    const bool bShaderActive = CPlanarShadowShader::Instance().Begin(shadowOrigin, shadowMVP, sx, sy, 0.45f);
+    if (clothesCount == 0 && !m_StaticUploadAttempted)
+        UploadStaticVBOs();
 
     if (clothesCount == 0)
     {
@@ -2910,449 +2466,210 @@ void BMD::RenderBodyShadow(const int blendMesh, const int hiddenMesh, const int 
     EnableDepthMask();
 }
 
-void BMD::UploadStaticVBOs()
+namespace
 {
-    if (!Meshs || NumMeshs <= 0)
-        return;
-    if (m_VAO_Static != 0)
-        return;
+using Render::Skeletal::SkeletalMesh::PreparedVertex;
+using Render::Skeletal::SkeletalMesh::StaticVertex;
 
-    if (!LoadBMDGLFunctions() || !fn_glGenVertexArrays || !fn_glGenBuffers || !fn_glBindBuffer || !fn_glBufferData ||
-        !fn_glVertexAttribPointer || !fn_glEnableVertexAttribArray)
-        return;
-
-    ReleaseStaticVBOs();
-
-    m_MeshUVOffset    = new int[NumMeshs]();
-    m_MeshIndexOffset = new int[NumMeshs]();  // flat corner offset
-    m_MeshIndexCount  = new int[NumMeshs]();  // flat corner count (drawn via glDrawArrays)
-
-    // Count flat corners per mesh (triangles × 3, quads × 6).
-    // UV is NOT built here — it is dynamic (chrome vs texture) and uploaded
-    // per-mesh per-frame inside UploadDynamicBuffers.
-    int flatOffset = 0;
-    for (int i = 0; i < NumMeshs; i++)
-    {
-        Mesh_t* m            = &Meshs[i];
-        m_MeshUVOffset[i]    = flatOffset;
-        m_MeshIndexOffset[i] = flatOffset;
-        if (!m || !m->Triangles || !m->Vertices || m->NumTriangles <= 0 || m->NumVertices <= 0)
-        {
-            m_MeshIndexCount[i] = 0;
-            continue;
-        }
-
-        int meshFlatCount = 0;
-        for (int j = 0; j < m->NumTriangles; j++)
-        {
-            int p = m->Triangles[j].Polygon;
-            if (p == 3)
-                meshFlatCount += 3;
-            else if (p == 4)
-                meshFlatCount += 6;  // quad → 2 triangles
-        }
-        m_MeshIndexCount[i] = meshFlatCount;
-        flatOffset += meshFlatCount;
-    }
-
-    if (flatOffset <= 0)
-        return;  // Genuinely empty model — nothing to draw.
-
-    // Pre-allocate CPU staging buffer once per model — 9 floats per flat corner.
-    // This eliminates per-frame std::vector heap allocations during dynamic upload.
-    m_Staging.assign(flatOffset * 9, 0.0f);
-
-    // Create VAO for OpenGL core profile (dynamic VBO fallback path)
-    fn_glGenVertexArrays(1, &m_VAO_Static);
-    BindVAO(m_VAO_Static);
-    BindVAO(0);
-
-    // Build Static Geometry VBO (GL_STATIC_DRAW) for GPU Bone Skinning path
-    // Interleaved layout per corner: RestPos (3 floats) | static UV (2 floats) | RestNormal (3 floats) | BoneIndex (1 int)
-    // Stride = 9 floats/ints (36 bytes)
-    std::vector<float> gpuGeomBuffer(flatOffset * 9, 0.0f);
-    int                gpuIdx = 0;
-
-#ifdef _DEBUG
-    // GLP-12 investigation: what is the actual highest bone Node index any model's vertices
-    // reference, versus GPU_MAX_BONES (200)? Debug-only, additive -- doesn't change uploaded
-    // data or runtime behavior. Logs only when a NEW session-wide maximum is found, so this
-    // stays quiet across a normal session instead of spamming once per model.
-    int debugMaxNodeThisModel = -1;
-#endif
-
-    for (int i = 0; i < NumMeshs; i++)
-    {
-        Mesh_t* m = &Meshs[i];
-        if (!m || !m->Triangles || !m->Vertices || m->NumTriangles <= 0 || m->NumVertices <= 0)
-            continue;
-
-        for (int j = 0; j < m->NumTriangles; j++)
-        {
-            const Triangle_t& tri           = m->Triangles[j];
-            auto              emitGPUCorner = [&](int k) {
-                int vi  = tri.VertexIndex[k];
-                int ni  = (tri.NormalIndex != nullptr) ? tri.NormalIndex[k] : -1;
-                int tci = (tri.TexCoordIndex != nullptr) ? tri.TexCoordIndex[k] : -1;
-
-                // Rest Position (3 floats) & Bone Index
-                int boneNode = 0;
-                if (vi >= 0 && vi < m->NumVertices)
-                {
-                    gpuGeomBuffer[gpuIdx * 9 + 0] = m->Vertices[vi].Position[0];
-                    gpuGeomBuffer[gpuIdx * 9 + 1] = m->Vertices[vi].Position[1];
-                    gpuGeomBuffer[gpuIdx * 9 + 2] = m->Vertices[vi].Position[2];
-                    boneNode                      = m->Vertices[vi].Node;
-#ifdef _DEBUG
-                    if (boneNode > debugMaxNodeThisModel)
-                        debugMaxNodeThisModel = boneNode;
-#endif
-                    if (boneNode < 0 || boneNode >= MAX_BONES)
-                        boneNode = 0;
-                }
-                // Static UV (2 floats)
-                if (m->TexCoords && tci >= 0 && tci < m->NumTexCoords)
-                {
-                    gpuGeomBuffer[gpuIdx * 9 + 3] = m->TexCoords[tci].TexCoordU;
-                    gpuGeomBuffer[gpuIdx * 9 + 4] = m->TexCoords[tci].TexCoordV;
-                }
-                // Rest Normal (3 floats)
-                if (m->Normals && ni >= 0 && ni < m->NumNormals)
-                {
-                    gpuGeomBuffer[gpuIdx * 9 + 5] = m->Normals[ni].Normal[0];
-                    gpuGeomBuffer[gpuIdx * 9 + 6] = m->Normals[ni].Normal[1];
-                    gpuGeomBuffer[gpuIdx * 9 + 7] = m->Normals[ni].Normal[2];
-                }
-                // Bone Index (1 int bitcast to float storage)
-                int32_t bNode  = (int32_t)boneNode;
-                float   bFloat = 0.0f;
-                memcpy(&bFloat, &bNode, sizeof(int32_t));
-                gpuGeomBuffer[gpuIdx * 9 + 8] = bFloat;
-
-                gpuIdx++;
-            };
-
-            if (tri.Polygon == 3)
-            {
-                emitGPUCorner(0);
-                emitGPUCorner(1);
-                emitGPUCorner(2);
-            }
-            else if (tri.Polygon == 4)
-            {
-                emitGPUCorner(0);
-                emitGPUCorner(1);
-                emitGPUCorner(2);
-                emitGPUCorner(0);
-                emitGPUCorner(2);
-                emitGPUCorner(3);
-            }
-        }
-    }
-
-#ifdef _DEBUG
-    if (debugMaxNodeThisModel >= 0)
-    {
-        static int s_debugSessionMaxNode = -1;
-        if (debugMaxNodeThisModel > s_debugSessionMaxNode)
-        {
-            s_debugSessionMaxNode = debugMaxNodeThisModel;
-            g_ErrorReport.Write(
-                L"[GLP-12] New session-max bone Node: %d (model \"%hs\", this model's own NumBones=%d)\r\n",
-                s_debugSessionMaxNode, Name, NumBones);
-        }
-    }
-#endif
-
-    if (!gpuGeomBuffer.empty())
-    {
-        m_StaticGeomReady = true;
-
-        if (fn_glVertexAttribIPointer != nullptr)
-        {
-            fn_glGenVertexArrays(1, &m_VAO_StaticGPU);
-            fn_glGenBuffers(1, &m_VBO_StaticGeom);
-
-            BindVAO(m_VAO_StaticGPU);
-            fn_glBindBuffer(GL_ARRAY_BUFFER, m_VBO_StaticGeom);
-            fn_glBufferData(GL_ARRAY_BUFFER, gpuGeomBuffer.size() * sizeof(float), gpuGeomBuffer.data(),
-                            GL_STATIC_DRAW);
-
-            constexpr GLsizei stride = 9 * sizeof(float);  // 36 bytes
-
-            // location 0: Rest Position (3 floats) at offset 0
-            fn_glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
-            fn_glEnableVertexAttribArray(0);
-
-            // location 1: Static UV (2 floats) at offset 12
-            fn_glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (void*)(3 * sizeof(float)));
-            fn_glEnableVertexAttribArray(1);
-
-            // location 3: Rest Normal (3 floats) at offset 20
-            fn_glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, stride, (void*)(5 * sizeof(float)));
-            fn_glEnableVertexAttribArray(3);
-
-            // location 4: Bone Index (1 int) at offset 32
-            fn_glVertexAttribIPointer(4, 1, GL_INT, stride, (void*)(8 * sizeof(float)));
-            fn_glEnableVertexAttribArray(4);
-
-            BindVAO(0);
-            fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
-            m_HasStaticGPUVBO =
-                true;  // TASK-20 re-enabled 2026-07-31 for retest — was unconditionally disabled here, making the GPU-skin path (BoneUBO, u_UseGPUSkin, bone-index VAO) dead code despite the task file claiming it was "verified OK". Watch armor/linked items/procedural effects specifically — that's what the disabling comment cited.
-
-            // Pre-allocate color buffer for GPU skinning path — sized for all flat corners
-            // so glBufferSubData(offset=0, size=meshFlatCount*16) is always in-bounds.
-            fn_glGenBuffers(1, &m_VBO_Color);
-            fn_glBindBuffer(GL_ARRAY_BUFFER, m_VBO_Color);
-            fn_glBufferData(GL_ARRAY_BUFFER, flatOffset * 4 * sizeof(float), nullptr, GL_STREAM_DRAW);
-
-            BindVAO(m_VAO_StaticGPU);
-            fn_glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
-            fn_glEnableVertexAttribArray(2);
-            BindVAO(0);
-
-            fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
-        }
-    }
+template <typename Vertex>
+void SetMeshVertexAttributes()
+{
+    constexpr GLsizei stride = sizeof(Vertex);
+    fn_glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride,
+                             reinterpret_cast<const void*>(offsetof(Vertex, position)));
+    fn_glEnableVertexAttribArray(0);
+    fn_glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride,
+                             reinterpret_cast<const void*>(offsetof(Vertex, uv)));
+    fn_glEnableVertexAttribArray(1);
+    fn_glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, stride,
+                             reinterpret_cast<const void*>(offsetof(Vertex, normal)));
+    fn_glEnableVertexAttribArray(3);
 }
 
-void BMD::UploadDynamicBuffers(int meshIndex, float alpha, int renderFlags, float bodyLightScale)
+PreparedVertex PrepareMeshCorner(const BMD& model, int meshIndex, const Triangle_t& face, int corner, int flags,
+                                 const float* tint, float alpha, bool lightEnabled)
 {
-    if (!Meshs || meshIndex < 0 || meshIndex >= NumMeshs)
-        return;
-    Mesh_t* m = &Meshs[meshIndex];
-    if (!m || !m->Triangles || !m->Vertices || m->NumTriangles <= 0 || m->NumVertices <= 0)
-        return;
+    const auto& mesh = model.Meshs[meshIndex];
+    const int positionIndex = face.VertexIndex[corner];
+    const auto* point = VertexTransform[meshIndex][positionIndex];
+    const int normalIndex = face.NormalIndex[corner];
+    const auto* normal = NormalTransform[meshIndex][normalIndex];
+    const auto& uv = mesh.TexCoords[face.TexCoordIndex[corner]];
+    const float intensity = lightEnabled ? IntensityTransform[meshIndex][normalIndex] : 1.f;
+    PreparedVertex vertex{{point[0], point[1], point[2]}, {uv.TexCoordU, uv.TexCoordV},
+                          {normal[0], normal[1], normal[2]},
+                          {tint[0] * intensity, tint[1] * intensity, tint[2] * intensity, alpha}};
 
-    // VertexTransform, LightTransform, g_chrome are GLOBAL STATIC ARRAYS — never null.
-    if (!m_MeshIndexCount || m_MeshIndexCount[meshIndex] == 0)
-        return;
-
-    if (!LoadBMDGLFunctions() || !fn_glGenBuffers || !fn_glBindBuffer || !fn_glBufferData)
-        return;
-
-    // DXP-20 inc4: only called from RenderMesh()'s CPU dynamic-VBO fallback branch (never the
-    // GPU-skinned path), so an unconditional Ensure here can't defeat the gate for GPU-eligible
-    // meshes. g_chrome/LightTransform (read below) are populated by RenderMesh()'s own prologue
-    // loops, handled separately (DXP-20 inc4 Step C).
-    EnsureCpuVertices(meshIndex);
-
-    // Lazy-create single dynamic interleaved VBO on first use
-    if (m_VBO_Dynamic == 0)
+    if (flags & RENDER_SHADOWMAP)
     {
-        fn_glGenBuffers(1, &m_VBO_Dynamic);
+        const float* origin = model.m_LastTranslate ? model.m_LastBodyOrigin : model.BodyOrigin;
+        const float projected = origin[0] + ProjectShadowX(point[0] - origin[0], point[2] - origin[2], 2000.f, 4000.f);
+        vertex.position[0] = std::isfinite(projected) ? projected : origin[0];
+        vertex.position[1] = std::isfinite(vertex.position[1]) ? vertex.position[1] : origin[1];
+        vertex.position[2] = origin[2] + 5.f;
+    }
+    else if (flags & RENDER_WAVE)
+    {
+        const float displacement = sinf(static_cast<float>(static_cast<int>(WorldTime) + positionIndex * 931) *
+                                       0.007f) * 28.f;
+        for (int axis = 0; axis < 3; ++axis)
+            vertex.position[axis] += vertex.normal[axis] * displacement;
+    }
+    return vertex;
+}
+}
 
-        // GLP-06: bake the vertex attribute format into m_VAO_Static here, once, instead of
-        // RenderMesh()'s draw path re-issuing all six calls on every mesh draw. This is the one
-        // point both m_VAO_Static (created earlier in UploadStaticVBOs() -- guaranteed to already
-        // exist, since reaching this line means m_MeshIndexCount[meshIndex] > 0, which is the
-        // same condition that gates m_VAO_Static's creation there) and this buffer are known to
-        // exist together. glVertexAttribPointer captures whatever is bound to GL_ARRAY_BUFFER at
-        // call time, so the bind below must happen before these calls and nothing else may bind
-        // GL_ARRAY_BUFFER in between.
+void BMD::UploadStaticVBOs()
+{
+    if (!Meshs || NumMeshs <= 0 || m_StaticUploadAttempted || !SDL_GL_GetCurrentContext())
+        return;
+    if (!LoadBMDGLFunctions())
+        return;
+
+    m_StaticUploadAttempted = true;
+    if (!fn_glVertexAttribIPointer || UseReferenceCpuSkinning())
+        return;
+
+    std::vector<StaticVertex> vertices;
+    std::vector<std::uint32_t> indices;
+    const int meshCount = std::min<int>(NumMeshs, MAX_MESH);
+    m_SkeletalIndexRanges.reserve(meshCount);
+    for (int i = 0; i < meshCount; ++i)
+        m_SkeletalIndexRanges.push_back(
+            Render::Skeletal::SkeletalMesh::AppendIndexedMesh(Meshs[i], MAX_VERTICES, MAX_BONES, vertices, indices));
+
+    if (indices.empty())
+        return;
+    fn_glGenVertexArrays(1, &m_VAO_StaticGPU);
+    fn_glGenBuffers(1, &m_VBO_StaticGeom);
+    fn_glGenBuffers(1, &m_EBO);
+    if (!m_VAO_StaticGPU || !m_VBO_StaticGeom || !m_EBO)
+        return;
+
+    BindVAO(m_VAO_StaticGPU);
+    fn_glBindBuffer(GL_ARRAY_BUFFER, m_VBO_StaticGeom);
+    fn_glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(StaticVertex), vertices.data(), GL_STATIC_DRAW);
+    fn_glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_EBO);
+    fn_glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(indices[0]), indices.data(), GL_STATIC_DRAW);
+
+    SetMeshVertexAttributes<StaticVertex>();
+    constexpr GLsizei stride = sizeof(StaticVertex);
+    fn_glVertexAttribIPointer(4, 1, GL_INT, stride,
+                              reinterpret_cast<const void*>(offsetof(StaticVertex, positionBone)));
+    fn_glEnableVertexAttribArray(4);
+    fn_glVertexAttribIPointer(5, 1, GL_INT, stride,
+                              reinterpret_cast<const void*>(offsetof(StaticVertex, normalBone)));
+    fn_glEnableVertexAttribArray(5);
+    BindVAO(0);
+    fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+bool BMD::CanDrawIndexed(int meshIndex) const
+{
+    return m_VAO_StaticGPU && m_VBO_StaticGeom && m_EBO && BoneUBO::Instance().IsCreated() && meshIndex >= 0 &&
+           static_cast<std::size_t>(meshIndex) < m_SkeletalIndexRanges.size() &&
+           m_SkeletalIndexRanges[meshIndex].count != 0 && !HasExternalVertices(meshIndex);
+}
+
+bool BMD::InitPreparedMeshBuffer()
+{
+    if (m_VAO_Static && m_VBO_Dynamic)
+        return true;
+    if (!LoadBMDGLFunctions())
+        return false;
+
+    if (!m_VAO_Static)
+        fn_glGenVertexArrays(1, &m_VAO_Static);
+    if (!m_VBO_Dynamic)
+        fn_glGenBuffers(1, &m_VBO_Dynamic);
+    if (!m_VAO_Static || !m_VBO_Dynamic)
+        return false;
+
+    BindVAO(m_VAO_Static);
+    fn_glBindBuffer(GL_ARRAY_BUFFER, m_VBO_Dynamic);
+    SetMeshVertexAttributes<PreparedVertex>();
+    fn_glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(PreparedVertex),
+                             reinterpret_cast<const void*>(offsetof(PreparedVertex, color)));
+    fn_glEnableVertexAttribArray(2);
+    fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
+    return true;
+}
+
+void BMD::DrawPreparedMesh(int meshIndex, int renderFlags, const float* tint, float alpha, bool lightEnabled) const
+{
+    {
+        FRAME_PROFILE(Skinning);
+        EnsureCpuVertices(meshIndex);
+        EnsureCpuNormals(meshIndex);
+    }
+
+    // CPU fallback runs on the render thread. Stream mesh-by-mesh in fixed batches
+    // instead of permanently allocating a fully expanded staging copy per model.
+    static std::array<PreparedVertex, MAX_VERTICES * 3> staging;
+    std::size_t used = 0;
+    auto draw = [&] {
+        if (used == 0)
+            return;
         BindVAO(m_VAO_Static);
         fn_glBindBuffer(GL_ARRAY_BUFFER, m_VBO_Dynamic);
-
-        constexpr GLsizei stride = 9 * sizeof(float);
-
-        // Location 0: Position (3 floats) at offset 0
-        fn_glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
-        fn_glEnableVertexAttribArray(0);
-
-        // Location 1: UV (2 floats) at offset 12 bytes (3 * sizeof(float))
-        fn_glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (void*)(3 * sizeof(float)));
-        fn_glEnableVertexAttribArray(1);
-
-        // Location 2: Color (4 floats) at offset 20 bytes (5 * sizeof(float))
-        fn_glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, (void*)(5 * sizeof(float)));
-        fn_glEnableVertexAttribArray(2);
-
-        BindVAO(0);
+        fn_glBufferData(GL_ARRAY_BUFFER, used * sizeof(PreparedVertex), staging.data(), GL_STREAM_DRAW);
         fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
-    }
-
-    const int flatCount  = m_MeshIndexCount[meshIndex];
-    const int baseCorner = m_MeshIndexOffset[meshIndex];
-
-    // Determine UV source:
-    //   Chrome modes: g_chrome[NormalIndex[k]] — per-frame, computed from NormalTransform
-    //   Texture mode: TexCoords[TexCoordIndex[k]] — static mesh UVs
-    const bool useChrome = (renderFlags & RENDER_CHROME) || (renderFlags & RENDER_CHROME2) ||
-                           (renderFlags & RENDER_CHROME3) || (renderFlags & RENDER_CHROME4) ||
-                           (renderFlags & RENDER_CHROME5) || (renderFlags & RENDER_CHROME6) ||
-                           (renderFlags & RENDER_CHROME7) || (renderFlags & RENDER_OIL) || (renderFlags & RENDER_METAL);
-
-    // RENDER_BRIGHT uses BodyLight as color for ALL corners (matching FFP enableColor=false).
-    const bool isBright = (renderFlags & RENDER_BRIGHT) != 0;
-    const bool useLight = !isBright && (LightEnable && meshIndex != StreamMesh);
-
-    // Ensure m_Staging is large enough
-    if ((int)m_Staging.size() < (baseCorner + flatCount) * 9)
-    {
-        m_Staging.resize((baseCorner + flatCount) * 9, 0.0f);
-    }
-
-    float* dst = m_Staging.data() + baseCorner * 9;
-    int    idx = 0;
-
-    for (int j = 0; j < m->NumTriangles && idx < flatCount; j++)
-    {
-        const Triangle_t& tri = m->Triangles[j];
-
-        auto emitCorner = [&](int k) {
-            int vi  = tri.VertexIndex[k];
-            int ni  = (tri.NormalIndex != nullptr) ? tri.NormalIndex[k] : -1;
-            int tci = (tri.TexCoordIndex != nullptr) ? tri.TexCoordIndex[k] : -1;
-
-            // Position (3 floats)
-            if (vi >= 0 && vi < m->NumVertices)
-            {
-                dst[0] = VertexTransform[meshIndex][vi][0];
-                dst[1] = VertexTransform[meshIndex][vi][1];
-                dst[2] = VertexTransform[meshIndex][vi][2];
-            }
-            else
-            {
-                dst[0] = dst[1] = dst[2] = 0.0f;
-            }
-
-            // UV (2 floats)
-            if (useChrome && ni >= 0 && ni < m->NumNormals && ni < MAX_VERTICES)
-            {
-                dst[3] = g_chrome[ni][0];
-                dst[4] = g_chrome[ni][1];
-            }
-            else if (!useChrome && m->TexCoords && tci >= 0 && tci < m->NumTexCoords)
-            {
-                dst[3] = m->TexCoords[tci].TexCoordU;
-                dst[4] = m->TexCoords[tci].TexCoordV;
-            }
-            else
-            {
-                dst[3] = dst[4] = 0.0f;
-            }
-
-            // Color (4 floats)
-            if (useLight && ni >= 0 && ni < m->NumNormals && ni < MAX_VERTICES)
-            {
-                dst[5] = LightTransform[meshIndex][ni][0];
-                dst[6] = LightTransform[meshIndex][ni][1];
-                dst[7] = LightTransform[meshIndex][ni][2];
-            }
-            else
-            {
-                dst[5] = BodyLight[0] * bodyLightScale;
-                dst[6] = BodyLight[1] * bodyLightScale;
-                dst[7] = BodyLight[2] * bodyLightScale;
-            }
-            dst[8] = alpha;
-
-            dst += 9;
-            idx++;
-        };
-
-        if (tri.Polygon == 3)
-        {
-            emitCorner(0);
-            emitCorner(1);
-            emitCorner(2);
-        }
-        else if (tri.Polygon == 4)
-        {
-            emitCorner(0);
-            emitCorner(1);
-            emitCorner(2);
-            emitCorner(0);
-            emitCorner(2);
-            emitCorner(3);
-        }
-    }
-
-    // Single 1x interleaved VBO orphan-upload per mesh (map-discard semantics)
-    fn_glBindBuffer(GL_ARRAY_BUFFER, m_VBO_Dynamic);
-    fn_glBufferData(GL_ARRAY_BUFFER, flatCount * 9 * sizeof(float), m_Staging.data() + baseCorner * 9, GL_STREAM_DRAW);
-    fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-    m_DynBufsReady = true;
+        FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
+        RHI::Draw(RHI::Topology::TriangleList, static_cast<std::uint32_t>(used), 0);
+        used = 0;
+    };
+    Render::Skeletal::SkeletalMesh::VisitTriangles(Meshs[meshIndex], MAX_VERTICES,
+        [&](const Triangle_t& face, const int* corners, int count) {
+            if (used + count > staging.size())
+                draw();
+            for (int i = 0; i < count; ++i)
+                staging[used++] = PrepareMeshCorner(*this, meshIndex, face, corners[i], renderFlags, tint, alpha, lightEnabled);
+        });
+    draw();
 }
 
 void BMD::ReleaseDynamicVBOs()
 {
-    LoadBMDGLFunctions();
-    if (m_VBO_Dynamic != 0 && fn_glDeleteBuffers)
-    {
+    if (m_VBO_Dynamic && fn_glDeleteBuffers)
         fn_glDeleteBuffers(1, &m_VBO_Dynamic);
-        m_VBO_Dynamic = 0;
+    if (m_VAO_Static && fn_glDeleteVertexArrays)
+    {
+        fn_glDeleteVertexArrays(1, &m_VAO_Static);
+        InvalidateVAOCache();
     }
-    m_Staging.clear();
-    m_Staging.shrink_to_fit();
-    m_DynBufsReady = false;
+    m_VBO_Dynamic = 0;
+    m_VAO_Static = 0;
 }
 
 void BMD::ReleaseStaticVBOs()
 {
-    m_StaticGeomReady = false;
-
-    // GLP-06: m_VAO_Static's baked vertex attribute format (UploadDynamicBuffers(), first use)
-    // is tied to m_VBO_Dynamic's specific GL buffer name. Deleting m_VAO_Static below without
-    // also resetting m_VBO_Dynamic would let a later UploadStaticVBOs() rebuild create a *new*,
-    // unconfigured VAO that UploadDynamicBuffers()'s lazy-init check (`if (m_VBO_Dynamic == 0)`)
-    // would then never re-configure, since the old buffer name would still be non-zero -- same
-    // class of bug RHI_GL::DestroyTexture's InvalidateTextureCache() call guards against. Both
-    // current call sites (Release(), and this function's own re-entry from UploadStaticVBOs())
-    // already happen to be safe, but tying the lifecycles together here makes that true by
-    // construction instead of by audit.
     ReleaseDynamicVBOs();
-
-    LoadBMDGLFunctions();
-    if (m_EBO != 0 && fn_glDeleteBuffers)
-    {
+    if (m_EBO && fn_glDeleteBuffers)
         fn_glDeleteBuffers(1, &m_EBO);
-        m_EBO = 0;
-    }
-    if (m_VBO_StaticGeom != 0 && fn_glDeleteBuffers)
-    {
+    if (m_VBO_StaticGeom && fn_glDeleteBuffers)
         fn_glDeleteBuffers(1, &m_VBO_StaticGeom);
-        m_VBO_StaticGeom = 0;
-    }
-    if (m_VBO_Color != 0 && fn_glDeleteBuffers)
-    {
-        fn_glDeleteBuffers(1, &m_VBO_Color);
-        m_VBO_Color = 0;
-    }
-    if (m_VAO_StaticGPU != 0 && fn_glDeleteVertexArrays)
+    if (m_VAO_StaticGPU && fn_glDeleteVertexArrays)
     {
         fn_glDeleteVertexArrays(1, &m_VAO_StaticGPU);
-        m_VAO_StaticGPU = 0;
-        InvalidateVAOCache();  // DXP-22 fix: deleted id may get recycled by a later model's VAO
-    }
-    m_HasStaticGPUVBO = false;
-    if (m_VAO_Static != 0 && fn_glDeleteVertexArrays)
-    {
-        fn_glDeleteVertexArrays(1, &m_VAO_Static);
-        m_VAO_Static = 0;
         InvalidateVAOCache();
     }
-    if (m_MeshUVOffset)
-    {
-        delete[] m_MeshUVOffset;
-        m_MeshUVOffset = nullptr;
-    }
-    if (m_MeshIndexOffset)
-    {
-        delete[] m_MeshIndexOffset;
-        m_MeshIndexOffset = nullptr;
-    }
-    if (m_MeshIndexCount)
-    {
-        delete[] m_MeshIndexCount;
-        m_MeshIndexCount = nullptr;
-    }
+    m_EBO = 0;
+    m_VBO_StaticGeom = 0;
+    m_VAO_StaticGPU = 0;
+    m_StaticUploadAttempted = false;
+    m_SkeletalIndexRanges.clear();
 }
 
 void BMD::Release()
 {
+    if (g_pActiveBoneTransform && g_pActiveBoneTransform == m_PaletteCopy.get())
+        SetActiveBoneTransform(nullptr);
+    m_pCurrentBoneTransform = nullptr;
+    m_SkinStamp = 0;
+    m_ExternalMask = 0;
+    m_PaletteCopy.reset();
+    m_ClothCopy.reset();
+
     ReleaseDynamicVBOs();
     ReleaseStaticVBOs();
 
@@ -4007,6 +3324,15 @@ bool BMD::OpenPackedModel(const std::wstring& modelPath, std::span<const std::ui
     }
 
     Init(false);
+    try
+    {
+        PrepareSkinStorage();
+    }
+    catch (const std::bad_alloc&)
+    {
+        Release();
+        return false;
+    }
 
     if (NumMeshs > 0)
     {

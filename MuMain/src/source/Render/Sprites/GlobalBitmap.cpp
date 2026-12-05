@@ -121,7 +121,9 @@ constexpr bool PreservesTextureLayout(TextureDimensions original, TextureDimensi
     if (!logical.width || !logical.height || !padded.width || !padded.height)
         return false;
     const int scale = physical.width / original.width;
-    if (scale < 2 || !std::has_single_bit(static_cast<unsigned>(scale)) ||
+    // v1 painter overlays may only improve a texture without resizing it.
+    // V2 imposes upscaling at its record gate, independently of layout.
+    if (scale < 1 || !std::has_single_bit(static_cast<unsigned>(scale)) ||
         physical.width != original.width * scale || physical.height != original.height * scale ||
         padded.width != logical.width * scale || padded.height != logical.height * scale)
         return false;

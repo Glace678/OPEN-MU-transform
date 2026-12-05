@@ -4,6 +4,7 @@
 #include "stdafx.h"
 #include "Core/Platform/GameTextDC.h"
 #include "UI/NewUI/HUD/NewUIHeroPositionInfo.h"
+#include "UI/Widgets/PanelCanvas.h"
 #include "I18N/All.h"
 
 #include "Audio/DSPlaySound.h"
@@ -36,22 +37,16 @@ bool CNewUIHeroPositionInfo::Create(CNewUIManager* pNewUIMng, int x, int y)
     m_pNewUIMng = pNewUIMng;
     m_pNewUIMng->AddUIObj(SEASON3B::INTERFACE_HERO_POSITION_INFO, this);
 
-    WidenX = (HERO_POSITION_INFO_BASEB_WINDOW_WIDTH + (HERO_POSITION_INFO_BASEB_WINDOW_WIDTH * 0.2f));
-    if (WindowWidth > 800)
-    {
-        WidenX = (HERO_POSITION_INFO_BASEB_WINDOW_WIDTH + (HERO_POSITION_INFO_BASEB_WINDOW_WIDTH * 0.4f));
-    }
-
     SetPos(x, y);
     LoadImages();
 
-    SetButtonInfo(&m_BtnConfig, IMAGE_HERO_POSITION_INFO_BASE_WINDOW + 3, x + WidenX + 41, y, 18, 13, 1, 0, 1, 1u,
+    SetButtonInfo(&m_BtnConfig, IMAGE_HERO_POSITION_INFO_BASE_WINDOW + 3, x + MapPlateWidth + 41, y, 18, 13, 1, 0, 1, 1u,
                   nullptr, &I18N::Game::OfficialMUHelperSetting, 0);
 
-    SetButtonInfo(&m_BtnStart, IMAGE_HERO_POSITION_INFO_BASE_WINDOW + 4, x + WidenX + 59, y, 18, 13, 1, 0, 1, 1u,
+    SetButtonInfo(&m_BtnStart, IMAGE_HERO_POSITION_INFO_BASE_WINDOW + 4, x + MapPlateWidth + 59, y, 18, 13, 1, 0, 1, 1u,
                   nullptr, &I18N::Game::StartOfficialMUHelper, 0);
 
-    SetButtonInfo(&m_BtnStop, IMAGE_HERO_POSITION_INFO_BASE_WINDOW + 5, x + WidenX + 59, y, 18, 13, 1, 0, 1, 1u,
+    SetButtonInfo(&m_BtnStop, IMAGE_HERO_POSITION_INFO_BASE_WINDOW + 5, x + MapPlateWidth + 59, y, 18, 13, 1, 0, 1, 1u,
                   nullptr, &I18N::Game::StopOfficialMUHelper, 0);
 
     MoveTextTipPos(&m_BtnConfig, -20, 9);
@@ -80,6 +75,26 @@ void CNewUIHeroPositionInfo::SetPos(int x, int y)
     m_Pos.y = y;
 }
 
+int CNewUIHeroPositionInfo::PlateX(float localX) const
+{
+    const auto canvas = UI::Layout::PanelCanvas::ForRates(g_fScreenRate_x, g_fScreenRate_y);
+    return m_Pos.x + static_cast<int>(std::lround(canvas.W(localX)));
+}
+
+void CNewUIHeroPositionInfo::PlaceButtons()
+{
+    constexpr int buttonWidth = 18, buttonHeight = 13;
+    const auto place = [this](CNewUIButton& button, int x)
+    {
+        const int left = PlateX(x);
+        button.SetSourceSize(buttonWidth, buttonHeight);
+        button.ChangeButtonInfo(left, m_Pos.y, PlateX(x + buttonWidth) - left, buttonHeight);
+    };
+    place(m_BtnConfig, MapPlateWidth + 41);
+    place(m_BtnStart, MapPlateWidth + 59);
+    place(m_BtnStop, MapPlateWidth + 59);
+}
+
 bool CNewUIHeroPositionInfo::BtnProcess()
 {
     if (m_BtnConfig.UpdateMouseEvent())
@@ -102,14 +117,15 @@ bool CNewUIHeroPositionInfo::BtnProcess()
 
 bool CNewUIHeroPositionInfo::UpdateMouseEvent()
 {
+    PlaceButtons();
     if (true == BtnProcess())
     {
         return false;
     }
 
-    int Width = HERO_POSITION_INFO_BASEA_WINDOW_WIDTH + WidenX + 73;
+    const int width = PlateX(HERO_POSITION_INFO_BASEA_WINDOW_WIDTH + MapPlateWidth + 73) - m_Pos.x;
 
-    if (CheckMouseIn(m_Pos.x, m_Pos.y, Width, HERO_POSITION_INFO_BASE_WINDOW_HEIGHT))
+    if (CheckMouseIn(m_Pos.x, m_Pos.y, width, HERO_POSITION_INFO_BASE_WINDOW_HEIGHT))
     {
         return false;
     }
@@ -135,6 +151,7 @@ bool CNewUIHeroPositionInfo::Update()
 
 bool CNewUIHeroPositionInfo::Render()
 {
+    PlaceButtons();
     EnableAlphaTest();
     glColor4f(1.f, 1.f, 1.f, 1.f);
 
@@ -142,14 +159,17 @@ bool CNewUIHeroPositionInfo::Render()
     g_pRenderText->SetTextColor(255, 255, 255, 255);
     g_pRenderText->SetBgColor(0, 0, 0, 0);
 
-    RenderImage(IMAGE_HERO_POSITION_INFO_BASE_WINDOW, m_Pos.x, m_Pos.y, float(HERO_POSITION_INFO_BASEA_WINDOW_WIDTH),
-                float(HERO_POSITION_INFO_BASE_WINDOW_HEIGHT));
-
-    RenderImage(IMAGE_HERO_POSITION_INFO_BASE_WINDOW + 1, m_Pos.x + HERO_POSITION_INFO_BASEA_WINDOW_WIDTH, m_Pos.y,
-                float(WidenX), float(HERO_POSITION_INFO_BASE_WINDOW_HEIGHT), 0.1f, 0.f, 22.4f / 32.f, 25.f / 32.f);
-
-    RenderImage(IMAGE_HERO_POSITION_INFO_BASE_WINDOW + 2, m_Pos.x + HERO_POSITION_INFO_BASEA_WINDOW_WIDTH + WidenX,
-                m_Pos.y, 73.f, 20.f);
+    constexpr float leftWidth = HERO_POSITION_INFO_BASEA_WINDOW_WIDTH;
+    constexpr float rightWidth = 73.f;
+    constexpr float height = HERO_POSITION_INFO_BASE_WINDOW_HEIGHT;
+    const float middle = PlateX(leftWidth);
+    const float end = PlateX(leftWidth + MapPlateWidth);
+    RenderImageStretch(IMAGE_HERO_POSITION_INFO_BASE_WINDOW, m_Pos.x, m_Pos.y, middle - m_Pos.x, height,
+                       0.f, 0.f, leftWidth, height);
+    RenderImage(IMAGE_HERO_POSITION_INFO_BASE_WINDOW + 1, middle, m_Pos.y, end - middle, height,
+                0.1f, 0.f, 22.4f / 32.f, 25.f / 32.f);
+    RenderImageStretch(IMAGE_HERO_POSITION_INFO_BASE_WINDOW + 2, end, m_Pos.y, PlateX(leftWidth + MapPlateWidth + rightWidth) - end,
+                       20.f, 0.f, 0.f, rightWidth, 20.f);
     //--
     m_BtnConfig.Render();
 
@@ -173,7 +193,8 @@ void CNewUIHeroPositionInfo::RenderPositionText()
     mu_swprintf_s(text, L"%ls (%d, %d)", gMapManager.GetMapName(gMapManager.WorldActive), m_CurHeroPosition.x,
                   m_CurHeroPosition.y);
 
-    g_pRenderText->RenderText(m_Pos.x + textInset, m_Pos.y + textPanelTop, text, WidenX + textWidthExtension,
+    const int left = PlateX(textInset);
+    g_pRenderText->RenderText(left, m_Pos.y + textPanelTop, text, PlateX(textInset + MapPlateWidth + textWidthExtension) - left,
                               textPanelHeight, RT3_SORT_CENTER_FIT);
 }
 

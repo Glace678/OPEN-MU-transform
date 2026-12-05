@@ -26,6 +26,16 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
     private readonly PlugInManager _plugInManager;
     private readonly List<IDisposable> _registrations = new();
 
+    private CancellationTokenSource? _respawnCancellation;
+
+    internal void CancelRespawn()
+    {
+        if (Interlocked.Exchange(ref this._respawnCancellation, null) is { } previous)
+        {
+            _ = previous.CancelAsync();
+        }
+    }
+
     private int _health;
     private int _isAlive;
 
@@ -85,13 +95,25 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
         get => base.Position;
         set
         {
-            if (base.Position != value)
+            if (this.SetMapPosition(value))
             {
-                base.Position = value;
-                this._plugInManager?.GetPlugInPoint<IAttackableMovedPlugIn>()?.AttackableMoved(this);
+                this.NotifyMapPosition();
             }
         }
     }
+
+    internal bool SetMapPosition(Point value)
+    {
+        if (base.Position == value)
+        {
+            return false;
+        }
+
+        base.Position = value;
+        return true;
+    }
+
+    internal void NotifyMapPosition() => this._plugInManager?.GetPlugInPoint<IAttackableMovedPlugIn>()?.AttackableMoved(this);
 
     /// <summary>
     /// Gets or sets the current health.
@@ -201,6 +223,7 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
     {
         if (managed)
         {
+            this.CancelRespawn();
             this.Died = null;
             this.IsAlive = false;
             foreach (var registration in this._registrations)
@@ -275,6 +298,10 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
             {
                 await this.RemoveFromMapAndDisposeAsync().ConfigureAwait(false);
             }
+            else if (!this.IsDisposing && !this.IsDisposed && ReferenceEquals(this.CurrentMap.GetObject(this.Id), this))
+            {
+                this.ScheduleRespawn(attacker);
+            }
         }
     }
 
@@ -342,29 +369,6 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
     /// <param name="attacker">The attacker which killed this instance.</param>
     protected virtual async ValueTask OnDeathAsync(IAttacker attacker)
     {
-        if (this.ShouldRespawn)
-        {
-            var respawnDelay = this.Definition.RespawnDelay;
-            if (this is Monster { UsesTideRespawn: true }
-                && this.GetHitNotificationTarget(attacker)?.GameContext is GameContext context)
-            {
-                respawnDelay = context.GetSoloTidesRespawnDelay(respawnDelay, this.CurrentMap.Id);
-            }
-
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await Task.Delay(respawnDelay).ConfigureAwait(false);
-                    await this.RespawnAsync().ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    Debug.Fail($"Unexpected error during respawning the attackable npc {this}: {ex}", ex.StackTrace);
-                }
-            });
-        }
-
         await this.ForEachWorldObserverAsync<IObjectGotKilledPlugIn>(p => p.ObjectGotKilledAsync(this, attacker), true).ConfigureAwait(false);
 
         var player = this.GetHitNotificationTarget(attacker);
@@ -413,6 +417,21 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
         }
     }
 
+    private void ScheduleRespawn(IAttacker attacker)
+    {
+        var respawnDelay = this.Definition.RespawnDelay;
+        if (this is Monster { UsesTideRespawn: true }
+            && this.GetHitNotificationTarget(attacker)?.GameContext is GameContext context)
+        {
+            respawnDelay = context.GetSoloTidesRespawnDelay(respawnDelay, this.CurrentMap.Id);
+        }
+
+        var cancellation = new CancellationTokenSource();
+        this.CancelRespawn();
+        Volatile.Write(ref this._respawnCancellation, cancellation);
+        _ = this.RespawnAfterAsync(respawnDelay, cancellation);
+    }
+
     private async ValueTask RemoveFromMapAndDisposeAsync()
     {
         await this.CurrentMap.RemoveAsync(this).ConfigureAwait(false);
@@ -423,23 +442,39 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
     /// <summary>
     /// Respawns this instance on the map.
     /// </summary>
-    private async ValueTask RespawnAsync()
+    private async Task RespawnAfterAsync(TimeSpan delay, CancellationTokenSource source)
     {
+        var token = source.Token;
         try
         {
+            await Task.Delay(delay, token).ConfigureAwait(false);
+            if (token.IsCancellationRequested || this.IsDisposing || this.IsDisposed || !ReferenceEquals(this.CurrentMap.GetObject(this.Id), this))
+            {
+                return;
+            }
+
             if (!this.ShouldRespawn)
             {
                 await this.RemoveFromMapAndDisposeAsync().ConfigureAwait(false);
                 return;
             }
 
-            this.Initialize();
-            await this.CurrentMap.RespawnAsync(this).ConfigureAwait(false);
-            this.OnSpawn();
+            await this.CurrentMap.RespawnIfPresentAsync(this, this.Initialize, token).ConfigureAwait(false);
+            if (!token.IsCancellationRequested && this.IsAlive && !this.IsDisposing && !this.IsDisposed && ReferenceEquals(this.CurrentMap.GetObject(this.Id), this))
+            {
+                this.OnSpawn();
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
         }
         catch (Exception ex)
         {
-            Debug.Fail(ex.Message, ex.StackTrace);
+            Trace.TraceError("NPC respawn failed: {0}", ex);
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref this._respawnCancellation, null, source);
         }
     }
 

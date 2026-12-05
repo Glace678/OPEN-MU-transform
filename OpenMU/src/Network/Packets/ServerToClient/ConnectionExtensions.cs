@@ -1284,12 +1284,17 @@ public static class ConnectionExtensions
     /// </remarks>
     public static async ValueTask SendObjectHitAsync(this IConnection? connection, byte @headerCode, ushort @objectId, ushort @healthDamage, DamageKind @kind, bool @isRageFighterStreakHit, bool @isRageFighterStreakFinalHit, bool @isDoubleDamage, bool @isTripleDamage, ushort @shieldDamage)
     {
-        if (connection is null)
+        if (connection is null || !connection.Connected)
         {
             return;
         }
 
-        int WritePacket()
+        using var writerLock = await connection.OutputLock.LockAsync().ConfigureAwait(false);
+        if (!connection.Connected)
+        {
+            return;
+        }
+        var output = connection.Output;
         {
             var length = ObjectHitRef.Length;
             if (length > byte.MaxValue)
@@ -1297,7 +1302,7 @@ public static class ConnectionExtensions
                 throw new ArgumentException($"The packet length {length} exceeds the single-byte header maximum ({byte.MaxValue}).");
             }
       
-            var span = connection.Output.GetSpan(length)[..length];
+            var span = output.GetSpan(length)[..length];
             span.Clear();
             var packet = new ObjectHitRef(span);
             packet.HeaderCode = @headerCode;
@@ -1310,10 +1315,10 @@ public static class ConnectionExtensions
             packet.IsTripleDamage = @isTripleDamage;
             packet.ShieldDamage = @shieldDamage;
 
-            return packet.Header.Length;
+            output.Advance(packet.Header.Length);
         }
 
-        await connection.SendAsync(WritePacket).ConfigureAwait(false);
+        await output.FlushAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1336,12 +1341,17 @@ public static class ConnectionExtensions
     /// </remarks>
     public static async ValueTask SendObjectHitExtendedAsync(this IConnection? connection, DamageKind @kind, bool @isRageFighterStreakHit, bool @isRageFighterStreakFinalHit, bool @isDoubleDamage, bool @isTripleDamage, ushort @objectId, byte @healthStatus, byte @shieldStatus, uint @healthDamage, uint @shieldDamage)
     {
-        if (connection is null)
+        if (connection is null || !connection.Connected)
         {
             return;
         }
 
-        int WritePacket()
+        using var writerLock = await connection.OutputLock.LockAsync().ConfigureAwait(false);
+        if (!connection.Connected)
+        {
+            return;
+        }
+        var output = connection.Output;
         {
             var length = ObjectHitExtendedRef.Length;
             if (length > byte.MaxValue)
@@ -1349,7 +1359,7 @@ public static class ConnectionExtensions
                 throw new ArgumentException($"The packet length {length} exceeds the single-byte header maximum ({byte.MaxValue}).");
             }
       
-            var span = connection.Output.GetSpan(length)[..length];
+            var span = output.GetSpan(length)[..length];
             span.Clear();
             var packet = new ObjectHitExtendedRef(span);
             packet.Kind = @kind;
@@ -1363,10 +1373,10 @@ public static class ConnectionExtensions
             packet.HealthDamage = @healthDamage;
             packet.ShieldDamage = @shieldDamage;
 
-            return packet.Header.Length;
+            output.Advance(packet.Header.Length);
         }
 
-        await connection.SendAsync(WritePacket).ConfigureAwait(false);
+        await output.FlushAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1562,12 +1572,17 @@ public static class ConnectionExtensions
     /// </remarks>
     public static async ValueTask SendExperienceGainedAsync(this IConnection? connection, ushort @killedObjectId, ushort @addedExperience, ushort @damageOfLastHit)
     {
-        if (connection is null)
+        if (connection is null || !connection.Connected)
         {
             return;
         }
 
-        int WritePacket()
+        using var writerLock = await connection.OutputLock.LockAsync().ConfigureAwait(false);
+        if (!connection.Connected)
+        {
+            return;
+        }
+        var output = connection.Output;
         {
             var length = ExperienceGainedRef.Length;
             if (length > byte.MaxValue)
@@ -1575,17 +1590,17 @@ public static class ConnectionExtensions
                 throw new ArgumentException($"The packet length {length} exceeds the single-byte header maximum ({byte.MaxValue}).");
             }
       
-            var span = connection.Output.GetSpan(length)[..length];
+            var span = output.GetSpan(length)[..length];
             span.Clear();
             var packet = new ExperienceGainedRef(span);
             packet.KilledObjectId = @killedObjectId;
             packet.AddedExperience = @addedExperience;
             packet.DamageOfLastHit = @damageOfLastHit;
 
-            return packet.Header.Length;
+            output.Advance(packet.Header.Length);
         }
 
-        await connection.SendAsync(WritePacket).ConfigureAwait(false);
+        await output.FlushAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1603,12 +1618,17 @@ public static class ConnectionExtensions
     /// </remarks>
     public static async ValueTask SendExperienceGainedExtendedAsync(this IConnection? connection, ExperienceGainedExtended.AddResult @type, uint @addedExperience, uint @damageOfLastHit, ushort @killedObjectId, ushort @killerObjectId)
     {
-        if (connection is null)
+        if (connection is null || !connection.Connected)
         {
             return;
         }
 
-        int WritePacket()
+        using var writerLock = await connection.OutputLock.LockAsync().ConfigureAwait(false);
+        if (!connection.Connected)
+        {
+            return;
+        }
+        var output = connection.Output;
         {
             var length = ExperienceGainedExtendedRef.Length;
             if (length > byte.MaxValue)
@@ -1616,7 +1636,7 @@ public static class ConnectionExtensions
                 throw new ArgumentException($"The packet length {length} exceeds the single-byte header maximum ({byte.MaxValue}).");
             }
       
-            var span = connection.Output.GetSpan(length)[..length];
+            var span = output.GetSpan(length)[..length];
             span.Clear();
             var packet = new ExperienceGainedExtendedRef(span);
             packet.Type = @type;
@@ -1625,10 +1645,10 @@ public static class ConnectionExtensions
             packet.KilledObjectId = @killedObjectId;
             packet.KillerObjectId = @killerObjectId;
 
-            return packet.Header.Length;
+            output.Advance(packet.Header.Length);
         }
 
-        await connection.SendAsync(WritePacket).ConfigureAwait(false);
+        await output.FlushAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -2123,12 +2143,17 @@ public static class ConnectionExtensions
     /// </remarks>
     public static async ValueTask SendCurrentHealthAndShieldAsync(this IConnection? connection, ushort @health, ushort @shield)
     {
-        if (connection is null)
+        if (connection is null || !connection.Connected)
         {
             return;
         }
 
-        int WritePacket()
+        using var writerLock = await connection.OutputLock.LockAsync().ConfigureAwait(false);
+        if (!connection.Connected)
+        {
+            return;
+        }
+        var output = connection.Output;
         {
             var length = CurrentHealthAndShieldRef.Length;
             if (length > byte.MaxValue)
@@ -2136,16 +2161,16 @@ public static class ConnectionExtensions
                 throw new ArgumentException($"The packet length {length} exceeds the single-byte header maximum ({byte.MaxValue}).");
             }
       
-            var span = connection.Output.GetSpan(length)[..length];
+            var span = output.GetSpan(length)[..length];
             span.Clear();
             var packet = new CurrentHealthAndShieldRef(span);
             packet.Health = @health;
             packet.Shield = @shield;
 
-            return packet.Header.Length;
+            output.Advance(packet.Header.Length);
         }
 
-        await connection.SendAsync(WritePacket).ConfigureAwait(false);
+        await output.FlushAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -2400,12 +2425,17 @@ public static class ConnectionExtensions
     /// </remarks>
     public static async ValueTask SendCurrentManaAndAbilityAsync(this IConnection? connection, ushort @mana, ushort @ability)
     {
-        if (connection is null)
+        if (connection is null || !connection.Connected)
         {
             return;
         }
 
-        int WritePacket()
+        using var writerLock = await connection.OutputLock.LockAsync().ConfigureAwait(false);
+        if (!connection.Connected)
+        {
+            return;
+        }
+        var output = connection.Output;
         {
             var length = CurrentManaAndAbilityRef.Length;
             if (length > byte.MaxValue)
@@ -2413,16 +2443,16 @@ public static class ConnectionExtensions
                 throw new ArgumentException($"The packet length {length} exceeds the single-byte header maximum ({byte.MaxValue}).");
             }
       
-            var span = connection.Output.GetSpan(length)[..length];
+            var span = output.GetSpan(length)[..length];
             span.Clear();
             var packet = new CurrentManaAndAbilityRef(span);
             packet.Mana = @mana;
             packet.Ability = @ability;
 
-            return packet.Header.Length;
+            output.Advance(packet.Header.Length);
         }
 
-        await connection.SendAsync(WritePacket).ConfigureAwait(false);
+        await output.FlushAsync().ConfigureAwait(false);
     }
 
     /// <summary>

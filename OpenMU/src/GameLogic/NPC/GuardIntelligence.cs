@@ -19,6 +19,7 @@ using MUnique.OpenMU.Pathfinding;
 public sealed class GuardIntelligence : BasicMonsterIntelligence
 {
     private Point _spawnPoint;
+    private readonly Predicate<Player> _eligible;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GuardIntelligence"/> class.
@@ -26,6 +27,7 @@ public sealed class GuardIntelligence : BasicMonsterIntelligence
     public GuardIntelligence()
     {
         this.CanWalkOnSafezone = true;
+        this._eligible = p => p.SelectedCharacter?.State >= HeroState.PlayerKiller1stStage && this.IsEligible(p);
     }
 
     /// <inheritdoc/>
@@ -35,16 +37,11 @@ public sealed class GuardIntelligence : BasicMonsterIntelligence
     }
 
     /// <inheritdoc />
-    protected override async ValueTask<IAttackable?> SearchNextTargetAsync()
+    protected override ValueTask<IAttackable?> SearchNextTargetAsync()
     {
-        var currentMap = this.Npc.CurrentMap;
-        var nextTarget = currentMap.GetAttackablesInRange(this.Npc.Position, this.Npc.Definition.ViewRange)
-            .OfType<Player>()
-            .Where(o => o is { SelectedCharacter.State: >= HeroState.PlayerKiller1stStage, IsAlive: true }
-                && !o.IsAtSafezone())
-            .MinBy(this.Npc.GetDistanceTo) as IAttackable;
-
-        return nextTarget;
+        IAttackable? next = this.Npc.CurrentMap.FindNearest<Player>(this.Npc.Position, this.Npc.Definition.ViewRange,
+            this._eligible);
+        return ValueTask.FromResult(next);
     }
 
     /// <inheritdoc />
@@ -72,14 +69,14 @@ public sealed class GuardIntelligence : BasicMonsterIntelligence
             // walk back towards the spawn point
             var middle = (this._spawnPoint / 2) + (this.Monster.Position / 2);
             var walkTarget = this.Monster.CurrentMap!.Terrain.GetRandomCoordinate(middle, 1);
-            await this.Monster.WalkToAsync(walkTarget).ConfigureAwait(false);
+            await this.Monster.WalkToAsync(walkTarget, this.TickCancellation).ConfigureAwait(false);
             return;
         }
 
         // we move around randomly, so the monster does not look dead when watched from distance.
         if (await this.IsObservedByAttackerAsync().ConfigureAwait(false))
         {
-            await this.Monster.RandomMoveAsync().ConfigureAwait(false);
+            await this.Monster.RandomMoveAsync(this.TickCancellation).ConfigureAwait(false);
         }
     }
 }

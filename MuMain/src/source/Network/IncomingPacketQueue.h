@@ -1,47 +1,41 @@
 #pragma once
 
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <mutex>
-#include <queue>
-
-struct PacketInfo;
 
 namespace Network
 {
-// Thread-safe hand-off of received server packets from the network thread
-// to the main thread. The socket read callback enqueues packets; the main
-// loop drains and processes them once per frame.
-//
-// This preserves the "packets are processed on the main thread" guarantee
-// that the previous PostMessage(WM_RECEIVE_BUFFER) round-trip provided,
-// without routing game data through the Win32 message queue (which does not
-// exist off Windows).
+// One ordered stream per game connection. The producing thread may wait for
+// space, but never holds the native connection registry lock while doing so.
+// A borrowed managed span is copied exactly once to a slot owned by the inbox.
 class IncomingPacketQueue
 {
 public:
-    using Processor = void (*)(const PacketInfo*);
+    using Processor = void (*)(const std::uint8_t*, std::int32_t);
+    static constexpr std::size_t Capacity = 1024;
+    static constexpr std::size_t ByteLimit = 2u * 1024u * 1024u;
 
     static IncomingPacketQueue& Instance();
 
-    // Enqueue a received packet. Called from the network thread.
-    void Push(std::unique_ptr<PacketInfo> packet);
+    // Open and close are lifecycle operations. A late close cannot invalidate
+    // a newer handle, and replacing a session wakes producers of the old one.
+    void Open(std::int32_t handle);
+    void Close(std::int32_t handle);
+    void Push(std::int32_t handle, const std::uint8_t* data, std::int32_t size);
 
-    // Process every queued packet in arrival order. Called from the main
-    // thread once per frame. The queue is moved out under the lock and
-    // drained after releasing it, so packet handling never blocks the
-    // network thread.
-    void DrainTo(Processor process);
-
-    // Discard all queued packets. Called on session teardown (disconnect /
-    // reconnect) so packets for the old session are not processed against
-    // freed world data.
-    void Clear();
+    // Only the main loop consumes. Processors are synchronous and may close
+    // or replace their own session. A handler already running is not preempted.
+    std::size_t DrainTo(Processor process, std::size_t limit = 128,
+                        std::chrono::microseconds budget = std::chrono::microseconds{750});
 
 private:
-    IncomingPacketQueue() = default;
-    ~IncomingPacketQueue();
-
-    std::mutex                              m_mutex;
-    std::queue<std::unique_ptr<PacketInfo>> m_queue;
+    struct Session;
+    std::mutex               m_mutex;
+    std::condition_variable  m_space;
+    std::shared_ptr<Session> m_current;
 };
 }

@@ -18,6 +18,8 @@
 #include "UI/NewUI/Quests/NewUIMyQuestInfoWindow.h"
 #include "UI/NewUI/Inventory/NewUIStorageInventory.h"
 
+namespace UI::Layout { class SidePanel; }
+
 namespace SEASON3B
 {
 class CNewUITrade : public CNewUIObj
@@ -126,6 +128,8 @@ public:
     int GetPointedItemIndexYourInven();
 
 private:
+    UI::Layout::SidePanel Panel() const;
+    void PlacePanelButtons();
     void LoadImages();
     void UnloadImages();
 

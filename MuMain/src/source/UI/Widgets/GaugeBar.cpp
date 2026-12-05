@@ -77,7 +77,8 @@ void CGaugeBar::Release()
 void CGaugeBar::SetPosition(int nXCoord, int nYCoord)
 {
     // Base position is device-space; the gauge rect offsets are art units.
-    SetPositionArt((float)nXCoord / CSprite::ResolutionScaleX(), (float)nYCoord / CSprite::ResolutionScaleY());
+    SetPositionArt(m_sprGauge.GetPanelCanvas().InverseX((float)nXCoord / CSprite::ResolutionScaleX()),
+                   (float)nYCoord / CSprite::ResolutionScaleY());
 }
 
 void CGaugeBar::SetPositionArt(float fXCoord, float fYCoord)
@@ -91,7 +92,7 @@ void CGaugeBar::SetPositionArt(float fXCoord, float fYCoord)
 
     // Stored device-space so the fallback hit-test math (which scales the art
     // rect by the effective scale) offsets consistently.
-    m_nXPos = static_cast<int>(fXCoord * m_sprGauge.GetScaleX());
+    m_nXPos = static_cast<int>(m_sprGauge.GetDeviceX(fXCoord));
     m_nYPos = static_cast<int>(fYCoord * m_sprGauge.GetScaleY());
 }
 
@@ -153,7 +154,7 @@ bool CGaugeBar::CursorInObject()
         return m_backgroundSprite->CursorInObject() != FALSE;
     }
 
-    float fScaleX = m_sprGauge.GetScaleX();
+    const float fScaleX = m_sprGauge.GetScaleX();
     float fScaleY = m_sprGauge.GetScaleY();
 
     CInput& rInput = CInput::Instance();

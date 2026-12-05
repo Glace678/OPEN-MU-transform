@@ -355,6 +355,25 @@ void CNewUIOptionWindow::SetPos(int x, int y)
     m_Pos.x = x;
     m_Pos.y = y;
 }
+Rect CNewUIOptionWindow::at(Rect r) const
+{
+    const auto canvas = UI::Layout::PanelCanvas::ForRates(g_fScreenRate_x, g_fScreenRate_y);
+    return ScreenRect(r, m_Pos.x, m_Pos.y, canvas);
+}
+
+void CNewUIOptionWindow::PlaceCombos()
+{
+    const auto place = [this](CNewUIComboBox& combo, int rowIndex) {
+        const auto r = at(value(row(rowIndex)));
+        combo.SetPos(r.x, r.y);
+        combo.SetWidth(r.w);
+    };
+    place(m_ResolutionCombo, 0);
+    place(m_FrameRateCombo, 1);
+    place(m_LanguageCombo, 0);
+    place(m_FontCombo, 1);
+}
+
 bool CNewUIOptionWindow::hit(Rect r) const
 {
     return at(r).contains(MouseX, MouseY);
@@ -1022,8 +1041,9 @@ bool CNewUIOptionWindow::UpdateRows()
             m_drag = item.id;
         if (m_drag == item.id)
         {
-            const auto   offset   = MouseX - at(t).x;
-            const double fraction = std::clamp(offset / static_cast<double>(t.w - 1), 0., 1.);
+            const auto mapped = at(t);
+            const auto offset = MouseX - mapped.x;
+            const double fraction = std::clamp(offset / static_cast<double>(std::max(1, mapped.w - 1)), 0., 1.);
             SetValue(item.id, range.min + static_cast<int>(std::lround(fraction * (range.max - range.min))));
             return true;
         }
@@ -1302,6 +1322,7 @@ bool CNewUIOptionWindow::UpdateMouseEvent()
 {
     UpdateDisplayChange();
     RefreshRates();
+    PlaceCombos();
     if ((m_drag != Control::Count || m_draggingBindingScroll) &&
         ((!IsRepeat(VK_LBUTTON) && !IsPress(VK_LBUTTON)) || !g_bWndActive))
     {
@@ -1400,16 +1421,16 @@ void CNewUIOptionWindow::DrawRows()
     {
         if (!OnTab(item, m_tab))
             continue;
-        const auto r = at(row(item.index));
-        Skin::fill(r, item.index % 2 ? Skin::Panel : Skin::Row);
-        Skin::text(label(r), Caption(item.id));
+        const auto r = row(item.index);
+        Skin::fill(at(r), item.index % 2 ? Skin::Panel : Skin::Row);
+        Skin::text(at(label(r)), Caption(item.id));
         const auto v = value(r);
         if (item.kind == Kind::Check)
         {
             const Rect mark{v.x + v.w - 18, v.y + 2, 16, 16};
-            Skin::box(mark, Checked(item.id) ? Skin::Gold : Skin::Edge, Skin::Dark);
+            Skin::box(at(mark), Checked(item.id) ? Skin::Gold : Skin::Edge, Skin::Dark);
             if (Checked(item.id))
-                Skin::fill(mark.inset(4), Skin::Gold);
+                Skin::fill(at(mark.inset(4)), Skin::Gold);
         }
         else if (item.kind == Kind::Slider)
         {
@@ -1417,17 +1438,17 @@ void CNewUIOptionWindow::DrawRows()
             const auto range = GetRange(item.id);
             const int  pos   = (range.value - range.min) * (t.w - 5) / std::max(1, range.max - range.min);
             const int  y     = t.y + t.h / 2;
-            Skin::fill({t.x, y - 1, t.w, 3}, Skin::Edge);
+            Skin::fill(at({t.x, y - 1, t.w, 3}), Skin::Edge);
             if (pos > 0)
-                Skin::fill({t.x, y - 1, pos, 3}, Skin::Accent);
-            Skin::box({t.x + pos, y - 5, 5, 11}, Skin::Gold, Skin::Ivory);
+                Skin::fill(at({t.x, y - 1, pos, 3}), Skin::Accent);
+            Skin::box(at({t.x + pos, y - 5, 5, 11}), Skin::Gold, Skin::Ivory);
             wchar_t    buf[24]{};
             const bool percent =
                 item.id == Control::Stick || item.id == Control::Trigger || item.id == Control::Intensity;
             const int displayValue = item.id == Control::Effects ? 5 + range.value * 2 : range.value;
             std::swprintf(buf, std::size(buf), percent ? L"%d%%" : L"%d", displayValue);
-            Skin::box(readout(r), Skin::Edge, Skin::Dark);
-            Skin::text(readout(r).inset(2), buf, Skin::Ivory, true);
+            Skin::box(at(readout(r)), Skin::Edge, Skin::Dark);
+            Skin::text(at(readout(r).inset(2)), buf, Skin::Ivory, true);
         }
     }
     if (m_tab == Tab::Controller)
@@ -1483,14 +1504,14 @@ void CNewUIOptionWindow::DrawBindings()
     for (int i = 0; i < VisibleBindings; ++i)
     {
         const int  index    = m_list.first + i;
-        const auto r        = at(binding(i));
+        const auto r        = binding(i);
         const bool selected = index == m_list.capture || (swapped && index == m_swappedRow);
-        Skin::box(r, selected ? Skin::Gold : Skin::Row,
-                  r.contains(MouseX, MouseY) ? Skin::Hot : (i % 2 ? Skin::Panel : Skin::Row));
-        Skin::text({r.x + 8, r.y + 2, r.w - 115, r.h - 4}, actions[index], selected ? Skin::Gold : Skin::Ivory);
+        Skin::box(at(r), selected ? Skin::Gold : Skin::Row,
+                  hit(r) ? Skin::Hot : (i % 2 ? Skin::Panel : Skin::Row));
+        Skin::text(at({r.x + 8, r.y + 2, r.w - 115, r.h - 4}), actions[index], selected ? Skin::Gold : Skin::Ivory);
         Rect badge{r.x + r.w - 97, r.y + 3, 90, r.h - 6};
-        Skin::box(badge, Skin::Edge, Skin::Dark);
-        Skin::text(badge.inset(1), Badge(map[index]), Skin::Accent, true);
+        Skin::box(at(badge), Skin::Edge, Skin::Dark);
+        Skin::text(at(badge.inset(1)), Badge(map[index]), Skin::Accent, true);
     }
     Skin::button(at(scrollButton(false)), L"\u25B2");
     Skin::button(at(scrollButton(true)), L"\u25BC");
@@ -1554,6 +1575,7 @@ void CNewUIOptionWindow::UpdateFocus()
 }
 bool CNewUIOptionWindow::Render()
 {
+    PlaceCombos();
     EnableAlphaTest();
     Skin::frame(at({0, 0, Width, Height}));
     Skin::text(at({Margin, 5, Width - 2 * Margin, 22}), I18N::Game::Option385, Skin::Gold, true, true);

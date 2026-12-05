@@ -128,6 +128,8 @@ public:
     void Release();
 
     void SetPos(int x, int y);
+    void RenderPanelText(wchar_t* text, int x, int y, int sx, int sy, DWORD color, DWORD backcolor, int sort);
+
 
     bool UpdateMouseEvent();
     bool UpdateKeyEvent();
@@ -162,6 +164,7 @@ private:
     void LoadImages();
     void UnloadImages();
 
+    friend struct GuildFramebufferAccess;
     bool Check_Mouse(int mx, int my);
     bool Check_Btn();
 

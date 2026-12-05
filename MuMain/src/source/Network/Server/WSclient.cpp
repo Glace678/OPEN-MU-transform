@@ -30,7 +30,6 @@
 #include "Network/Reconnect/ReconnectManager.h"
 #include "Network/Login/LocalAutoLogin.h"
 #include "Network/Login/LocalLoginCredentials.h"
-#include "Network/IncomingPacketQueue.h"
 #include "Network/Server/PacketBoundsGuards.h"
 #include "I18N/All.h"
 
@@ -322,7 +321,6 @@ void AddDebugText(const unsigned char* Buffer, int Size)
 }
 
 // Forward declaration
-static void HandleIncomingPacket(int32_t Handle, const BYTE* ReceiveBuffer, int32_t Size);
 
 static constexpr int64_t kInt64Max = std::numeric_limits<int64_t>::max();
 static constexpr int64_t kInt64Min = std::numeric_limits<int64_t>::min();
@@ -520,7 +518,7 @@ BOOL CreateSocket(const wchar_t* IpAddr, unsigned short Port)
 
     // todo: generally, it's a bad idea to assume a specific port number (range).
     const bool isEncrypted = Port > 0xADFF || Port < 0xAD00;
-    SocketClient           = new Connection(IpAddr, Port, isEncrypted, &HandleIncomingPacket);
+    SocketClient           = new Connection(IpAddr, Port, isEncrypted, Connection::GameInbox{});
     if (!SocketClient->IsConnected())
     {
         bResult = FALSE;
@@ -1316,10 +1314,6 @@ void ResetClientToLoginScene()
         SocketClient->Close();
         g_bGameServerConnected = false;
     }
-
-    // Drop packets received for the session we just tore down so they are not
-    // processed against the freed world data on the next frame.
-    Network::IncomingPacketQueue::Instance().Clear();
 
     ReleaseCharacterSceneData();
     SceneFlag = LOG_IN_SCENE;
@@ -15996,27 +15990,14 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
     }
 }
 
-void ProcessPacketCallback(const PacketInfo* Packet)
+void ProcessPacketCallback(const BYTE* data, int32_t size)
 {
     try
     {
-        ProcessPacket(Packet->ReceiveBuffer.get(), Packet->Size);
+        ProcessPacket(data, size);
     }
     catch (const std::exception&)
     {}
-}
-
-static void HandleIncomingPacket(int32_t Handle, const BYTE* ReceiveBuffer, int32_t Size)
-{
-    auto Packet           = std::make_unique<PacketInfo>();
-    Packet->ReceiveBuffer = std::make_unique<BYTE[]>(Size);
-    std::copy(ReceiveBuffer, ReceiveBuffer + Size, Packet->ReceiveBuffer.get());
-    Packet->Size = Size;
-
-    // Hand the packet to the main thread for processing. The main loop drains
-    // this queue every frame and calls ProcessPacketCallback. Replaces the old
-    // PostMessage(WM_RECEIVE_BUFFER) round-trip through the Win32 message queue.
-    Network::IncomingPacketQueue::Instance().Push(std::move(Packet));
 }
 
 bool CheckExceptionBuff(eBuffState buff, OBJECT* o, bool iserase)

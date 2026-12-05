@@ -167,9 +167,10 @@ bool artPayloadMatches(AssetKind kind, const Bytes& bytes, std::span<const std::
     const auto actualMax = std::max(hd->w, hd->h);
     const auto gpuMax = std::bit_ceil(actualMax);
     const auto scale = hd->w / base->w;
-    // v1 records store padded max; v2 stores the image's pre-padding max.
+    // v1 records store padded max and could contain a same-size paint edit.
+    // v2 stores the image's pre-padding max and requires actual upsizing.
     return gpuMax <= deviceLimit && declaredMax == (version == 1 ? gpuMax : actualMax) &&
-           scale >= 2 && std::has_single_bit(scale) &&
+           scale >= (version == 1 ? 1u : 2u) && std::has_single_bit(scale) &&
            hd->w == base->w * scale && hd->h == base->h * scale;
 }
 

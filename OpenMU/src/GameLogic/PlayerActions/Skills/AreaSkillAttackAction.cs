@@ -5,6 +5,7 @@
 namespace MUnique.OpenMU.GameLogic.PlayerActions.Skills;
 
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.GameLogic.Attributes;
@@ -256,6 +257,10 @@ public class AreaSkillAttackAction
         var minAttacks = areaSkillSettings.MinimumNumberOfHitsPerAttack == 0 ? maxAttacks : areaSkillSettings.MinimumNumberOfHitsPerAttack;
         var currentDelay = TimeSpan.Zero;
 
+        var casterLife = new SkillHitLifetime(player);
+        var castMap = player.CurrentMap;
+        var castStarted = Stopwatch.GetTimestamp();
+        List<(TimeSpan Due, int Order, IAttackable Target, SkillHitLifetime Life)>? deferred = null;
         var orderedTargets = targets.ToList();
         FrustumBasedTargetFilter? filter = null;
         var extraProjectiles = 0;
@@ -311,7 +316,7 @@ public class AreaSkillAttackAction
                     }
 
                     // Skip targets that have died in previous rounds
-                    if (!target.IsAlive)
+                    if (!casterLife.IsCurrent(player) || target.CurrentMap != castMap || !target.IsAlive)
                     {
                         continue;
                     }
@@ -355,39 +360,13 @@ public class AreaSkillAttackAction
                     }
                     else
                     {
-                        // The most pragmatic approach is just spawning a Task for each hit.
-                        // Bound the fan-out per cast to avoid an unbounded number of pending timers,
-                        // and re-validate the target (alive, present, not safezone) right before hitting.
-                        if (attackCount > MaximumDeferredSkillHits)
+                        // One bounded timeline/timer per cast, not one detached
+                        // thread-pool task per victim per hit. Never reorder ties.
+                        deferred ??= [];
+                        if (deferred.Count < MaximumDeferredSkillHits)
                         {
-                            continue;
+                            deferred.Add((attackDelay, deferred.Count, target, new SkillHitLifetime(target)));
                         }
-
-                        var deferredTarget = target;
-                        var expectedMap = player.CurrentMap;
-                        _ = Task.Run(async () =>
-                        {
-                            try
-                            {
-                                await Task.Delay(attackDelay).ConfigureAwait(false);
-                                if (player.IsAlive
-                                    && player.IsActive()
-                                    && !player.IsAtSafezone()
-                                    && expectedMap is not null
-                                    && player.CurrentMap == expectedMap
-                                    && deferredTarget.CurrentMap == expectedMap
-                                    && !deferredTarget.IsAtSafezone()
-                                    && deferredTarget.IsActive()
-                                    && deferredTarget.IsAlive)
-                                {
-                                    await this.ApplySkillAsync(player, skillEntry, deferredTarget, targetAreaCenter, isCombo).ConfigureAwait(false);
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                player.Logger.LogError(ex, "Unexpected error during deferred area skill hit for {Player}.", player);
-                            }
-                        });
                     }
 
                     if (filter != null)
@@ -397,6 +376,40 @@ public class AreaSkillAttackAction
                 }
 
                 currentDelay += areaSkillSettings.DelayBetweenHits;
+            }
+        }
+
+        if (deferred is { Count: > 0 })
+        {
+            deferred.Sort(static (a, b) => a.Due != b.Due ? a.Due.CompareTo(b.Due) : a.Order.CompareTo(b.Order));
+            // Detached work must not inherit the packet handler's AsyncLocal
+            // persistence lock ownership. Each delivery re-enters the actor gate.
+            DeferredAction.Start(DeliverAsync);
+
+            async Task DeliverAsync()
+            {
+                foreach (var hit in deferred)
+                {
+                    try
+                    {
+                        var remaining = hit.Due - Stopwatch.GetElapsedTime(castStarted);
+                        if (remaining > TimeSpan.Zero)
+                        {
+                            await Task.Delay(remaining).ConfigureAwait(false);
+                        }
+
+                        await player.RunPersistenceExclusiveAsync(() =>
+                            casterLife.IsCurrent(player) && player.IsActive() && !player.IsAtSafezone()
+                            && hit.Life.IsCurrent(hit.Target) && hit.Target.CurrentMap == castMap
+                            && hit.Target.IsActive() && !hit.Target.IsAtSafezone()
+                            ? this.ApplySkillAsync(player, skillEntry, hit.Target, targetAreaCenter, isCombo)
+                            : ValueTask.CompletedTask).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        player.Logger.LogError(ex, "Unexpected error during deferred area skill hit for {Player}.", player);
+                    }
+                }
             }
         }
 
@@ -415,7 +428,7 @@ public class AreaSkillAttackAction
         return extraTarget;
     }
 
-    private async ValueTask ApplySkillAsync(Player player, SkillEntry skillEntry, IAttackable target, Point targetAreaCenter, bool isCombo)
+    internal async ValueTask ApplySkillAsync(Player player, SkillEntry skillEntry, IAttackable target, Point targetAreaCenter, bool isCombo)
     {
         skillEntry.ThrowNotInitializedProperty(skillEntry.Skill is null, nameof(skillEntry.Skill));
         var skill = skillEntry.Skill;
@@ -426,11 +439,21 @@ public class AreaSkillAttackAction
             return;
         }
 
+        var attackerLife = new SkillHitLifetime(player);
+        var victimLife = new SkillHitLifetime(target);
+        if (!attackerLife.IsCurrent(player) || !victimLife.IsCurrent(target) || player.CurrentMap != target.CurrentMap)
+        {
+            return;
+        }
+
         var hitWeight = skill.NumberOfHitsPerAttack > 1 ? (1.0 / skill.NumberOfHitsPerAttack) : 1.0;
         var hitInfo = await target.AttackByAsync(player, skillEntry, isCombo, hitWeight, skill.NumberOfHitsPerAttack > 1 ? false : null).ConfigureAwait(false);
-        await target.TryApplyElementalEffectsAsync(player, skillEntry, hitInfo).ConfigureAwait(false);
+        if (victimLife.IsCurrent(target) && attackerLife.IsCurrent(player))
+        {
+            await target.TryApplyElementalEffectsAsync(player, skillEntry, hitInfo).ConfigureAwait(false);
+        }
 
-        for (int hit = 2; hit <= skill.NumberOfHitsPerAttack; hit++)
+        for (int hit = 2; hit <= skill.NumberOfHitsPerAttack && victimLife.IsCurrent(target) && attackerLife.IsCurrent(player); hit++)
         {
             await target.AttackByAsync(player, skillEntry, isCombo, hitWeight, hit == skill.NumberOfHitsPerAttack).ConfigureAwait(false);
         }

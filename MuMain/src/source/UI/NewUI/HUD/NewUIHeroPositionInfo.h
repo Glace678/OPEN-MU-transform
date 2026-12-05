@@ -28,7 +28,7 @@ private:
     static constexpr float HERO_POSITION_INFO_BASEC_WINDOW_WIDTH = 22.0f;
 
 private:
-    int            WidenX;
+    static constexpr int MapPlateWidth = 112;
     CNewUIManager* m_pNewUIMng;
     POINT          m_Pos;
     POINT          m_CurHeroPosition;
@@ -65,6 +65,8 @@ public:
                        const wchar_t* const* tooltipSlot, bool istoppos);
 
 private:
+    int PlateX(float localX) const;
+    void PlaceButtons();
     void RenderPositionText();
     void LoadImages();
     void UnloadImages();

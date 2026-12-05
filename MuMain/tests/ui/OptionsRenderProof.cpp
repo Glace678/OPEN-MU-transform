@@ -27,8 +27,10 @@ using namespace UI::Options;
 constexpr int PanelX = (640 - Width) / 2, PanelY = (430 - Height) / 2;
 void          input(SEASON3B::CNewUIOptionWindow& option, Rect r, SEASON3B::CNewKeyInput::KEY_STATE state)
 {
-    MouseX = PanelX + r.x + r.w / 2;
-    MouseY = PanelY + r.y + r.h / 2;
+    const auto canvas = UI::Layout::PanelCanvas::ForRates(g_fScreenRate_x, g_fScreenRate_y);
+    const auto target = ScreenRect(r, PanelX, PanelY, canvas);
+    MouseX = target.x + target.w / 2;
+    MouseY = target.y + target.h / 2;
     g_pNewKeyInput->SetKeyState(VK_LBUTTON, state);
     auto& nav = Core::Input::FocusNavigator::Instance();
     nav.BeginFrame();
@@ -54,8 +56,10 @@ bool stressDrag(SEASON3B::CNewUIOptionWindow& options, int sliderRow)
     const auto                 diskBefore = fileContents();
     const auto                 stamp      = std::filesystem::last_write_time(ini);
     const auto                 slider     = track(row(sliderRow));
-    const int                  x = (PanelX + Margin + 3) * g_fScreenRate_x, top = (PanelY + 68) * g_fScreenRate_y;
-    const int                  w = 202 * g_fScreenRate_x, h = 279 * g_fScreenRate_y;
+    const auto canvas = UI::Layout::PanelCanvas::ForRates(g_fScreenRate_x, g_fScreenRate_y);
+    const auto probe = ScreenRect({Margin + 3, 68, 202, 279}, PanelX, PanelY, canvas);
+    const int x = probe.x * g_fScreenRate_x, top = probe.y * g_fScreenRate_y;
+    const int w = probe.w * g_fScreenRate_x, h = probe.h * g_fScreenRate_y;
     std::vector<unsigned char> reference, pixels(static_cast<size_t>(w) * h * 3);
     int                        transitions = 0, previous = -1;
     for (int n = 0; n < 96; ++n)

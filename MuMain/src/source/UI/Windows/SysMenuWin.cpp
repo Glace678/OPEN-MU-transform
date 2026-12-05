@@ -28,7 +28,6 @@ CSysMenuWin::~CSysMenuWin() {}
 
 void CSysMenuWin::Create()
 {
-    CInput rInput = CInput::Instance();
     // Modal dim backdrop sized to the art canvas; hit size stays device space.
     CWin::Create(REFERENCE_WIDTH, REFERENCE_HEIGHT);
     m_Size.cx = int(REFERENCE_WIDTH * CSprite::ResolutionScaleX());
@@ -39,6 +38,7 @@ void CSysMenuWin::Create()
                                    {BITMAP_SYS_WIN + 2, 0, 0, 213, 43},
                                    {BITMAP_SYS_WIN + 3, 0, 0, 5, 8},
                                    {BITMAP_SYS_WIN + 4, 0, 0, 5, 8}};
+    m_winBack.SetCenteredArt(true);
     m_winBack.Create(aiiBack, 1, 10);
 
     const wchar_t* apszBtnText[SMW_BTN_MAX] = {I18N::Game::ExitGame, I18N::Game::SelectServer, I18N::Game::Option385,
@@ -47,6 +47,7 @@ void CSysMenuWin::Create()
     for (int i = 0; i < SMW_BTN_MAX; ++i)
     {
         m_aBtn[i].Create(108, 30, BITMAP_TEXT_BTN, 4, 2, 1);
+        m_aBtn[i].SetCenteredArt(true);
         m_aBtn[i].SetSizeArt(92, 25);
         m_aBtn[i].SetText(apszBtnText[i], adwBtnClr);
         CWin::RegisterButton(&m_aBtn[i]);
@@ -64,8 +65,8 @@ void CSysMenuWin::Create()
             break;
     }
 
-    SetPosition((rInput.GetScreenWidth() - m_winBack.GetWidth()) / 2,
-                (rInput.GetScreenHeight() - m_winBack.GetHeight()) / 2);
+    SetPosition((WindowWidth - m_winBack.GetWidth()) / 2,
+                (WindowHeight - m_winBack.GetHeight()) / 2);
 }
 
 void CSysMenuWin::PreRelease()
@@ -76,15 +77,15 @@ void CSysMenuWin::PreRelease()
 void CSysMenuWin::SetPosition(int nXCoord, int nYCoord)
 {
     // Window base position is device-space; all child offsets are art units.
-    const float backArtX = (float)nXCoord / CSprite::ResolutionScaleX();
+    const float backArtX = m_winBack.GetPanelCanvas().InverseX((float)nXCoord / CSprite::ResolutionScaleX());
     const float backArtY = (float)nYCoord / CSprite::ResolutionScaleY();
     m_winBack.SetPositionArt(backArtX, backArtY);
 
-    const float winArtX = m_winBack.GetXPos() / CSprite::ResolutionScaleX();
+    const float winArtX = m_winBack.GetArtXPos();
     const float winArtY = m_winBack.GetYPos() / CSprite::ResolutionScaleY();
-    const float winArtW = m_winBack.GetWidth() / CSprite::ResolutionScaleX();
+    const float winArtW = m_winBack.GetArtWidth();
     const float winArtH = m_winBack.GetHeight() / CSprite::ResolutionScaleY();
-    const float btnArtW = m_aBtn[0].GetWidth() / CSprite::ResolutionScaleX();
+    const float btnArtW = m_aBtn[0].GetArtWidth();
     const float btnArtH = m_aBtn[0].GetHeight() / CSprite::ResolutionScaleY();
 
     float fBtnPosX       = winArtX + (winArtW - btnArtW) / 2.0f;

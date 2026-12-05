@@ -1,0 +1,675 @@
+Test project <build>
+        Start 335: hd_native_ab_articulated_visual_contract
+        Start 333: hd_remaster_native_runtime
+        Start 217: core_all_locales_pixel_font_coverage
+  1/335 Test #217: core_all_locales_pixel_font_coverage ..............................................................   Passed    1.03 sec
+        Start 332: hd_true_remodel_overlay
+  2/335 Test #332: hd_true_remodel_overlay ...........................................................................   Passed    0.55 sec
+        Start 218: gamepad_playtest
+  3/335 Test #333: hd_remaster_native_runtime ........................................................................   Passed    1.97 sec
+        Start 286: mobile_item_touch_contract
+  4/335 Test #218: gamepad_playtest ..................................................................................   Passed    0.50 sec
+        Start 331: hd_remaster_native_cli
+  5/335 Test #331: hd_remaster_native_cli ............................................................................   Passed    0.09 sec
+        Start  91: editor_leak
+  6/335 Test  #91: editor_leak .......................................................................................   Passed    0.01 sec
+        Start   5: gamepad_combat_skill_coverage
+  7/335 Test #286: mobile_item_touch_contract ........................................................................   Passed    0.22 sec
+        Start 329: bmd_hd_remaster_contract
+  8/335 Test   #5: gamepad_combat_skill_coverage .....................................................................   Passed    0.03 sec
+        Start   4: arch_core_includes
+  9/335 Test #329: bmd_hd_remaster_contract ..........................................................................   Passed    0.04 sec
+        Start   3: windows_startup_borderless_fullscreen
+ 10/335 Test   #3: windows_startup_borderless_fullscreen .............................................................   Passed    0.01 sec
+        Start 284: login_resize_state_contract
+ 11/335 Test   #4: arch_core_includes ................................................................................   Passed    0.03 sec
+        Start  87: every truncated terrain mapping is rejected before output changes
+ 12/335 Test  #87: every truncated terrain mapping is rejected before output changes .................................   Passed    0.01 sec
+        Start 173: double-tap recognition includes exact time and distance boundaries
+ 13/335 Test #284: login_resize_state_contract .......................................................................   Passed    0.02 sec
+        Start 191: Gamepad service reports device ownership changes exactly once
+ 14/335 Test #173: double-tap recognition includes exact time and distance boundaries ................................   Passed    0.00 sec
+        Start 190: Every mapped button trigger and stick activation has input rumble
+ 15/335 Test #191: Gamepad service reports device ownership changes exactly once .....................................   Passed    0.00 sec
+        Start 122: Gamepad rebinding swaps occupied controls without conflicts
+ 16/335 Test #122: Gamepad rebinding swaps occupied controls without conflicts .......................................   Passed    0.00 sec
+        Start 311: lookup contract: hit returns true and the live slot
+ 17/335 Test #311: lookup contract: hit returns true and the live slot ...............................................   Passed    0.00 sec
+        Start  15: empty notices clear the previous contents
+ 18/335 Test  #15: empty notices clear the previous contents .........................................................   Passed    0.00 sec
+        Start  90: terrain attributes reject bad headers and incomplete payloads atomically
+ 19/335 Test #190: Every mapped button trigger and stick activation has input rumble .................................   Passed    0.01 sec
+        Start  49: Simplified Chinese translates bracketed map names in invasion notices
+ 20/335 Test  #90: terrain attributes reject bad headers and incomplete payloads atomically ..........................   Passed    0.00 sec
+        Start 192: Gamepad service suppresses held input until a fresh post-neutral press
+ 21/335 Test  #49: Simplified Chinese translates bracketed map names in invasion notices .............................   Passed    0.01 sec
+        Start  88: terrain mapping checks destination capacity and permits legacy padding
+ 22/335 Test  #88: terrain mapping checks destination capacity and permits legacy padding ............................   Passed    0.00 sec
+        Start 257: message box same pump down and up retain both edges and their own coordinates
+ 23/335 Test #257: message box same pump down and up retain both edges and their own coordinates .....................   Passed    0.00 sec
+        Start 197: Virtual hardware receives different pulses for the same spell on two classes
+ 24/335 Test #192: Gamepad service suppresses held input until a fresh post-neutral press ............................   Passed    0.01 sec
+        Start 285: message_box_pointer_bridge_contract
+ 25/335 Test #197: Virtual hardware receives different pulses for the same spell on two classes ......................   Passed    0.00 sec
+        Start   1: client_library_platform_config
+ 26/335 Test #285: message_box_pointer_bridge_contract ...............................................................   Passed    0.01 sec
+        Start  22: english: short text fits on one line
+ 27/335 Test   #1: client_library_platform_config ....................................................................   Passed    0.01 sec
+        Start   2: client_library_universal_macos_rejected
+ 28/335 Test  #22: english: short text fits on one line ..............................................................   Passed    0.00 sec
+        Start 133: Input acknowledgement does not replace combat or transaction feedback
+ 29/335 Test #133: Input acknowledgement does not replace combat or transaction feedback .............................   Passed    0.00 sec
+        Start  59: particle draw order: each stretch between barriers is grouped independently
+ 30/335 Test   #2: client_library_universal_macos_rejected ...........................................................   Passed    0.00 sec
+        Start  51: Changing UI locale does not translate English or Traditional Chinese notices
+ 31/335 Test  #59: particle draw order: each stretch between barriers is grouped independently .......................   Passed    0.00 sec
+        Start 119: GamepadMapper exposes UI secondary and details actions
+ 32/335 Test  #51: Changing UI locale does not translate English or Traditional Chinese notices ......................   Passed    0.00 sec
+        Start 100: FocusRegistry preserves identity when registration order changes
+ 33/335 Test #119: GamepadMapper exposes UI secondary and details actions ............................................   Passed    0.00 sec
+        Start 202: merchant uses actual quoted stack price and exact wallet rather than Solo division
+ 34/335 Test #100: FocusRegistry preserves identity when registration order changes ..................................   Passed    0.00 sec
+        Start 105: FrameClock keeps an absolute deadline without cumulative drift
+ 35/335 Test #202: merchant uses actual quoted stack price and exact wallet rather than Solo division ................   Passed    0.00 sec
+        Start 109: FrameClock has no long-term drift at every supported fixed rate
+ 36/335 Test #105: FrameClock keeps an absolute deadline without cumulative drift ....................................   Passed    0.00 sec
+        Start 230: item touch second finger restores a drag without placing or using
+ 37/335 Test #109: FrameClock has no long-term drift at every supported fixed rate ...................................   Passed    0.00 sec
+        Start 201: wide configuration text is validated without lossy character conversion
+ 38/335 Test #230: item touch second finger restores a drag without placing or using .................................   Passed    0.00 sec
+        Start 240: inventory touch actual control selects first touch without a preexisting hover frame
+ 39/335 Test #201: wide configuration text is validated without lossy character conversion ...........................   Passed    0.00 sec
+        Start 154: quick keyboard taps survive an event pump until a game frame consumes them
+ 40/335 Test #240: inventory touch actual control selects first touch without a preexisting hover frame ..............   Passed    0.00 sec
+        Start 196: Rejected SDL rumble disables that device until replaced without affecting the next one
+ 41/335 Test #154: quick keyboard taps survive an event pump until a game frame consumes them ........................   Passed    0.00 sec
+        Start  98: FocusRegistry registers valid nodes once per frame
+ 42/335 Test  #98: FocusRegistry registers valid nodes once per frame ................................................   Passed    0.00 sec
+        Start  37: iMaxLine cap is honoured
+ 43/335 Test #196: Rejected SDL rumble disables that device until replaced without affecting the next one ............   Passed    0.00 sec
+        Start  58: particle draw order: nothing is moved across a barrier
+ 44/335 Test  #37: iMaxLine cap is honoured ..........................................................................   Passed    0.00 sec
+        Start 303: dispatch gate: C2 multiplexed packet of only 4 bytes is dropped
+ 45/335 Test  #58: particle draw order: nothing is moved across a barrier ............................................   Passed    0.00 sec
+        Start  97: font presets change actual baked glyph metrics without replacing the atlas
+ 46/335 Test #303: dispatch gate: C2 multiplexed packet of only 4 bytes is dropped ...................................   Passed    0.00 sec
+        Start 265: message box bounded raw edges cannot be overwritten by another pump contact
+ 47/335 Test  #97: font presets change actual baked glyph metrics without replacing the atlas ........................   Passed    0.00 sec
+        Start 280: physical display presets include the nominal maximum exactly once and never exceed it
+ 48/335 Test #265: message box bounded raw edges cannot be overwritten by another pump contact .......................   Passed    0.00 sec
+        Start 175: left-handed mode swaps action zones without mirroring pointer coordinates
+ 49/335 Test #280: physical display presets include the nominal maximum exactly once and never exceed it .............   Passed    0.00 sec
+        Start 287: valid record counts
+ 50/335 Test #175: left-handed mode swaps action zones without mirroring pointer coordinates .........................   Passed    0.00 sec
+        Start  53: UTF-16LE shop catalog treats CRLF as one delimiter
+ 51/335 Test #287: valid record counts ...............................................................................   Passed    0.00 sec
+        Start 149: Custom combat phrases reach the same deadline, motor scaling, settings and landmark priority
+ 52/335 Test  #53: UTF-16LE shop catalog treats CRLF as one delimiter ................................................   Passed    0.00 sec
+        Start 193: Gamepad setting ownership changes suppress held controls without release edges
+ 53/335 Test #149: Custom combat phrases reach the same deadline, motor scaling, settings and landmark priority ......   Passed    0.00 sec
+        Start 167: Cancellation and repeated server addresses do not restart automatic login
+ 54/335 Test #167: Cancellation and repeated server addresses do not restart automatic login .........................   Passed    0.00 sec
+        Start 160: touch reset clears both buttons and ignores invalid virtual keys
+ 55/335 Test #193: Gamepad setting ownership changes suppress held controls without release edges ....................   Passed    0.00 sec
+        Start 151: A nearly missed beat is skipped instead of sending a four-millisecond rumble
+ 56/335 Test #160: touch reset clears both buttons and ignores invalid virtual keys ..................................   Passed    0.00 sec
+        Start 189: SDL backend handles virtual input active-device switching and disconnect
+ 57/335 Test #151: A nearly missed beat is skipped instead of sending a four-millisecond rumble ......................   Passed    0.00 sec
+        Start 194: Real SDL virtual rumble delivers the boss downbeat and rests
+ 58/335 Test #194: Real SDL virtual rumble delivers the boss downbeat and rests ......................................   Passed    0.00 sec
+        Start 159: held touch buttons persist across frames and cancel without a stray click
+ 59/335 Test #189: SDL backend handles virtual input active-device switching and disconnect ..........................   Passed    0.00 sec
+        Start  92: rotating languages changes regional Han shape but not the packaged font
+ 60/335 Test #159: held touch buttons persist across frames and cancel without a stray click .........................   Passed    0.00 sec
+        Start  36: long unbroken word hard-breaks
+ 61/335 Test  #36: long unbroken word hard-breaks ....................................................................   Passed    0.00 sec
+        Start  77: truncated world object files fail before any object is created
+ 62/335 Test  #92: rotating languages changes regional Han shape but not the packaged font ...........................   Passed    0.00 sec
+        Start 170: right-half double tap casts with the legacy right mouse button
+ 63/335 Test  #77: truncated world object files fail before any object is created ....................................   Passed    0.00 sec
+        Start 308: dispatch gate: multiplexed families require the documented sub packet size
+ 64/335 Test #170: right-half double tap casts with the legacy right mouse button ....................................   Passed    0.00 sec
+        Start  12: paragraphs cannot write past the remaining rows
+ 65/335 Test #308: dispatch gate: multiplexed families require the documented sub packet size ........................   Passed    0.00 sec
+        Start  96: combat and HUD digits use the same font without changing the adjacent sprite artwork
+ 66/335 Test  #12: paragraphs cannot write past the remaining rows ...................................................   Passed    0.00 sec
+        Start 269: persistent skill and party layers block only while their panels are active
+ 67/335 Test  #96: combat and HUD digits use the same font without changing the adjacent sprite artwork ..............   Passed    0.00 sec
+        Start 298: full-table position rejected
+ 68/335 Test #269: persistent skill and party layers block only while their panels are active ........................   Passed    0.00 sec
+        Start  30: korean: hangul syllables hard-break (full-width)
+ 69/335 Test #298: full-table position rejected ......................................................................   Passed    0.00 sec
+        Start 180: captured item contact never creates primary or secondary mouse edges
+ 70/335 Test  #30: korean: hangul syllables hard-break (full-width) ..................................................   Passed    0.00 sec
+        Start 239: item touch quick slot geometry has four non-overlapping enlarged targets
+ 71/335 Test #180: captured item contact never creates primary or secondary mouse edges ..............................   Passed    0.00 sec
+        Start  86: terrain mapping preserves both layers and alpha endpoints
+ 72/335 Test #239: item touch quick slot geometry has four non-overlapping enlarged targets ..........................   Passed    0.00 sec
+        Start   7: item explanation retains the four legacy layouts
+ 73/335 Test  #86: terrain mapping preserves both layers and alpha endpoints .........................................   Passed    0.00 sec
+        Start 186: two parallel finger events advance one skill and do not zoom
+ 74/335 Test   #7: item explanation retains the four legacy layouts ..................................................   Passed    0.00 sec
+        Start  52: ResxGen exposes the fifteen UI locales and new locales fall back to English
+ 75/335 Test #186: two parallel finger events advance one skill and do not zoom ......................................   Passed    0.00 sec
+        Start 144: Every present class and active skill binds to an authored controller score
+ 76/335 Test  #52: ResxGen exposes the fifteen UI locales and new locales fall back to English .......................   Passed    0.00 sec
+        Start  63: particle draw order: degenerate inputs are safe
+ 77/335 Test #144: Every present class and active skill binds to an authored controller score ........................   Passed    0.00 sec
+        Start  21: empty string produces one empty line
+ 78/335 Test  #63: particle draw order: degenerate inputs are safe ...................................................   Passed    0.00 sec
+        Start 169: gesture action batches remain bounded when a caller appends too many actions
+ 79/335 Test  #21: empty string produces one empty line ..............................................................   Passed    0.00 sec
+        Start  64: particle draw order: every particle is drawn exactly once
+ 80/335 Test #169: gesture action batches remain bounded when a caller appends too many actions ......................   Passed    0.00 sec
+        Start  11: shop notices terminate every row in a previously uninitialized buffer
+ 81/335 Test  #64: particle draw order: every particle is drawn exactly once .........................................   Passed    0.00 sec
+        Start 112: GamepadMapper emits complete pointer press hold release lifecycle
+ 82/335 Test  #11: shop notices terminate every row in a previously uninitialized buffer .............................   Passed    0.00 sec
+        Start 241: inventory touch actual control rejects stale keys indices locks repair and hidden owners
+ 83/335 Test #112: GamepadMapper emits complete pointer press hold release lifecycle .................................   Passed    0.00 sec
+        Start 121: Gamepad dead zone boundary remains neutral
+ 84/335 Test #241: inventory touch actual control rejects stale keys indices locks repair and hidden owners ..........   Passed    0.00 sec
+        Start 261: message box replacement discards a pending up rather than cascading confirmation
+ 85/335 Test #121: Gamepad dead zone boundary remains neutral ........................................................   Passed    0.00 sec
+        Start 256: message box creation while idle accepts the genuine first down without an idle update
+ 86/335 Test #261: message box replacement discards a pending up rather than cascading confirmation ..................   Passed    0.00 sec
+        Start 183: three stationary fingers at different heights do not open map or settings on staggered lift
+ 87/335 Test #256: message box creation while idle accepts the genuine first down without an idle update .............   Passed    0.00 sec
+        Start 330: hd_remaster_cache_contract
+ 88/335 Test #183: three stationary fingers at different heights do not open map or settings on staggered lift .......   Passed    0.00 sec
+        Start 259: message box created by a held opener ignores its up and accepts the next contact
+ 89/335 Test #259: message box created by a held opener ignores its up and accepts the next contact ..................   Passed    0.00 sec
+        Start 185: menu or bottom bar owns the entire contact sequence until all fingers lift
+ 90/335 Test #330: hd_remaster_cache_contract ........................................................................   Passed    0.00 sec
+        Start 220: CWin accepts the lower login button center at the Android drawable scale
+ 91/335 Test #185: menu or bottom bar owns the entire contact sequence until all fingers lift ........................   Passed    0.00 sec
+        Start 128: Repeated equal-strength hits extend the hardware rumble deadline
+ 92/335 Test #220: CWin accepts the lower login button center at the Android drawable scale ..........................   Passed    0.00 sec
+        Start 273: message box manager stale queued events cannot target an allocator reused popup
+ 93/335 Test #128: Repeated equal-strength hits extend the hardware rumble deadline ..................................   Passed    0.00 sec
+        Start 216: production server travel bytes set the native wallet and level gates
+ 94/335 Test #273: message box manager stale queued events cannot target an allocator reused popup ...................   Passed    0.00 sec
+        Start 156: clearing keyboard presses preserves independent controller keys
+ 95/335 Test #216: production server travel bytes set the native wallet and level gates ..............................   Passed    0.00 sec
+        Start  14: paragraph delimiters and measured wrapping coexist
+ 96/335 Test #156: clearing keyboard presses preserves independent controller keys ...................................   Passed    0.00 sec
+        Start  42: wrap to width: a word wider than the line is broken inside
+ 97/335 Test  #14: paragraph delimiters and measured wrapping coexist ................................................   Passed    0.00 sec
+        Start  45: wrap to width: explicit inset only reduces the first line
+ 98/335 Test  #42: wrap to width: a word wider than the line is broken inside ........................................   Passed    0.00 sec
+        Start 117: Suspended input emits pointer releases once
+ 99/335 Test  #45: wrap to width: explicit inset only reduces the first line .........................................   Passed    0.00 sec
+        Start 279: message box manager callback replacement cannot cascade to the same address
+100/335 Test #117: Suspended input emits pointer releases once .......................................................   Passed    0.00 sec
+        Start  60: particle draw order: an all-pinned sequence is left untouched
+101/335 Test #279: message box manager callback replacement cannot cascade to the same address .......................   Passed    0.00 sec
+        Start 123: GamepadMapper follows remapped confirmation control
+102/335 Test  #60: particle draw order: an all-pinned sequence is left untouched .....................................   Passed    0.00 sec
+        Start 260: message box an old release on creation cannot suppress a new genuine down
+103/335 Test #123: GamepadMapper follows remapped confirmation control ...............................................   Passed    0.00 sec
+        Start  74: terrain light rows: out-of-range buffer indices are rejected
+104/335 Test #260: message box an old release on creation cannot suppress a new genuine down .........................   Passed    0.00 sec
+        Start 205: duplicate slots and repeated item binding cannot install merchant prices
+105/335 Test  #74: terrain light rows: out-of-range buffer indices are rejected ......................................   Passed    0.00 sec
+        Start  34: mixed: latin then cjk hard-breaks at the cjk overflow
+106/335 Test #205: duplicate slots and repeated item binding cannot install merchant prices ..........................   Passed    0.00 sec
+        Start  71: terrain light rows: an inverted range marks nothing
+107/335 Test  #34: mixed: latin then cjk hard-breaks at the cjk overflow .............................................   Passed    0.00 sec
+        Start 310: lookup contract: miss returns false and out=-1, never out of range
+108/335 Test  #71: terrain light rows: an inverted range marks nothing ...............................................   Passed    0.00 sec
+        Start  20: guards: null or non-positive args return 0
+109/335 Test #310: lookup contract: miss returns false and out=-1, never out of range ................................   Passed    0.00 sec
+        Start 221: CWin nonuniform keyboard viewport size keeps scene centering in device pixels
+110/335 Test  #20: guards: null or non-positive args return 0 ........................................................   Passed    0.00 sec
+        Start 198: account portal uses explicit HTTPS origins and bounded view and culture
+111/335 Test #221: CWin nonuniform keyboard viewport size keeps scene centering in device pixels .....................   Passed    0.00 sec
+        Start  23: english: wraps at space when line overflows
+112/335 Test #198: account portal uses explicit HTTPS origins and bounded view and culture ...........................   Passed    0.00 sec
+        Start 145: Basic hand, blade, bow, staff, fist and mount paths keep their own hit envelopes
+113/335 Test  #23: english: wraps at space when line overflows .......................................................   Passed    0.00 sec
+        Start 120: Gamepad action aliases preserve matching press hold release edges
+114/335 Test #145: Basic hand, blade, bow, staff, fist and mount paths keep their own hit envelopes ..................   Passed    0.00 sec
+        Start 116: GamepadMapper requires neutral after focus returns
+115/335 Test #120: Gamepad action aliases preserve matching press hold release edges .................................   Passed    0.00 sec
+        Start 233: item touch stale item key or slot blocks deferred use
+116/335 Test #116: GamepadMapper requires neutral after focus returns ................................................   Passed    0.00 sec
+        Start 248: long translated character labels cannot overlap adjacent panels
+117/335 Test #233: item touch stale item key or slot blocks deferred use .............................................   Passed    0.00 sec
+        Start  83: pet data layout retains the 32-bit file scalars on 64-bit clients
+118/335 Test #248: long translated character labels cannot overlap adjacent panels ...................................   Passed    0.00 sec
+        Start 187: tap tolerance uses a circular screen-space distance across aspect ratios and buffer scales
+119/335 Test  #83: pet data layout retains the 32-bit file scalars on 64-bit clients .................................   Passed    0.00 sec
+        Start 314: 86-69: SocketCount nibble of 15 is clamped to MAX_SOCKETS, valid payload consumed
+120/335 Test #187: tap tolerance uses a circular screen-space distance across aspect ratios and buffer scales ........   Passed    0.00 sec
+        Start 328: texture_hd_remaster_contract
+121/335 Test #314: 86-69: SocketCount nibble of 15 is clamped to MAX_SOCKETS, valid payload consumed .................   Passed    0.00 sec
+        Start 235: item touch system cancellation and failed placement restore once
+122/335 Test #235: item touch system cancellation and failed placement restore once ..................................   Passed    0.00 sec
+        Start 251: message box first secondary press and ordinary mouse hover remain supported
+123/335 Test #328: texture_hd_remaster_contract ......................................................................   Passed    0.00 sec
+        Start  17: legacy chat indentation only reduces the first line width
+124/335 Test #251: message box first secondary press and ordinary mouse hover remain supported .......................   Passed    0.00 sec
+        Start 153: Completed streaks do not mask a new local skill on the same target
+125/335 Test  #17: legacy chat indentation only reduces the first line width .........................................   Passed    0.00 sec
+        Start 124: Configured trigger dead zone affects digital trigger bindings
+126/335 Test #153: Completed streaks do not mask a new local skill on the same target ................................   Passed    0.00 sec
+        Start  81: world object saves retain the binary layout and actual record count
+127/335 Test #124: Configured trigger dead zone affects digital trigger bindings .....................................   Passed    0.00 sec
+        Start  84: truncated pet data is rejected before allocating or decoding records
+128/335 Test  #81: world object saves retain the binary layout and actual record count ...............................   Passed    0.00 sec
+        Start  50: Custom and malformed notices remain verbatim
+129/335 Test  #84: truncated pet data is rejected before allocating or decoding records ..............................   Passed    0.00 sec
+        Start 278: message box manager idle creation with a stale push accepts a new real down
+130/335 Test  #50: Custom and malformed notices remain verbatim ......................................................   Passed    0.00 sec
+        Start  47: Simplified Chinese translates scheduled event countdowns
+131/335 Test #278: message box manager idle creation with a stale push accepts a new real down .......................   Passed    0.00 sec
+        Start  24: chinese: hard-breaks at character (no spaces)
+132/335 Test  #47: Simplified Chinese translates scheduled event countdowns ..........................................   Passed    0.00 sec
+133/335 Test  #24: chinese: hard-breaks at character (no spaces) .....................................................   Passed    0.00 sec
+        Start 143: Production game classifications follow the local campaign, skill and failed consumption packets
+        Start 142: Additional gamepad events do not give a touch-only phone new vibrations
+134/335 Test #143: Production game classifications follow the local campaign, skill and failed consumption packets ...   Passed    0.00 sec
+        Start 306: dispatch gate: C1 multiplexed packet passes at header+subcode
+135/335 Test #142: Additional gamepad events do not give a touch-only phone new vibrations ...........................   Passed    0.00 sec
+        Start 135: Every gamepad score reproduces its amplitudes, onsets and rests on a fake output
+136/335 Test #306: dispatch gate: C1 multiplexed packet passes at header+subcode .....................................   Passed    0.00 sec
+        Start 215: travel does not apply truncated, duplicate, unsigned overflow, or foreign packets
+137/335 Test #135: Every gamepad score reproduces its amplitudes, onsets and rests on a fake output ..................   Passed    0.01 sec
+        Start  40: wrap to width: text which fits stays on one line
+138/335 Test #215: travel does not apply truncated, duplicate, unsigned overflow, or foreign packets .................   Passed    0.00 sec
+        Start 211: existing server tax updates keep active quoted totals current without affecting legacy stock
+139/335 Test  #40: wrap to width: text which fits stays on one line ..................................................   Passed    0.00 sec
+        Start 118: Ownership reset suppresses stale release and requires neutral input
+140/335 Test #211: existing server tax updates keep active quoted totals current without affecting legacy stock ......   Passed    0.00 sec
+        Start   6: item explanation supports resized and high-resolution game windows
+141/335 Test #118: Ownership reset suppresses stale release and requires neutral input ...............................   Passed    0.01 sec
+        Start 174: touch coordinates are clamped after contact begins
+142/335 Test   #6: item explanation supports resized and high-resolution game windows ................................   Passed    0.00 sec
+        Start   8: Text fitting keeps full labels inside both dimensions at supported window scales
+143/335 Test #174: touch coordinates are clamped after contact begins ................................................   Passed    0.00 sec
+        Start  79: nonfinite world object coordinates cannot enter the renderer
+144/335 Test   #8: Text fitting keeps full labels inside both dimensions at supported window scales ..................   Passed    0.00 sec
+        Start 101: FocusRegistry falls back near the vanished node
+145/335 Test  #79: nonfinite world object coordinates cannot enter the renderer ......................................   Passed    0.02 sec
+        Start 200: only explicit loopback or paired private HTTP portals can carry credentials
+146/335 Test #101: FocusRegistry falls back near the vanished node ...................................................   Passed    0.03 sec
+        Start 213: travel uses the same reported unlock and exact ordinary wallet payment
+147/335 Test #213: travel uses the same reported unlock and exact ordinary wallet payment ............................   Passed    0.01 sec
+        Start  26: russian: wraps at space at the right column count
+148/335 Test #200: only explicit loopback or paired private HTTP portals can carry credentials .......................   Passed    0.04 sec
+        Start  18: a name occupying the first line leaves the message for the next line
+149/335 Test  #26: russian: wraps at space at the right column count .................................................   Passed    0.03 sec
+        Start  16: an indented long word does not waste a row on an empty prefix
+150/335 Test  #16: an indented long word does not waste a row on an empty prefix .....................................   Passed    0.00 sec
+        Start  27: greek: counts as single-width
+151/335 Test  #18: a name occupying the first line leaves the message for the next line ..............................   Passed    0.03 sec
+        Start 163: Local automatic login requires opt-in, saved credentials and literal loopback
+152/335 Test  #27: greek: counts as single-width .....................................................................   Passed    0.10 sec
+        Start 325: A uniform range is reusable only after a positive GPU completion result
+153/335 Test #163: Local automatic login requires opt-in, saved credentials and literal loopback .....................   Passed    0.07 sec
+        Start  56: particle draw order: grouping is stable within a texture
+154/335 Test #325: A uniform range is reusable only after a positive GPU completion result ...........................   Passed    0.01 sec
+        Start  10: Text fitting rejects empty or invalid boxes
+155/335 Test  #56: particle draw order: grouping is stable within a texture ..........................................   Passed    0.01 sec
+        Start 115: D-pad moves the UI pointer fallback
+156/335 Test  #10: Text fitting rejects empty or invalid boxes .......................................................   Passed    0.01 sec
+        Start 162: Malformed launcher credentials cannot be truncated or injected into login
+157/335 Test #115: D-pad moves the UI pointer fallback ...............................................................   Passed    0.01 sec
+        Start 250: message box first touch activates without a preceding hover frame
+158/335 Test #162: Malformed launcher credentials cannot be truncated or injected into login .........................   Passed    0.00 sec
+        Start 130: Disabling a category immediately clears active feedback
+159/335 Test #250: message box first touch activates without a preceding hover frame .................................   Passed    0.00 sec
+        Start 107: FrameClock resynchronizes after a stall instead of catch-up rendering
+160/335 Test #130: Disabling a category immediately clears active feedback ...........................................   Passed    0.00 sec
+        Start  28: hebrew: counts as single-width
+161/335 Test #107: FrameClock resynchronizes after a stall instead of catch-up rendering .............................   Passed    0.01 sec
+        Start  55: particle draw order: reorderable entries are grouped by texture
+162/335 Test  #28: hebrew: counts as single-width ....................................................................   Passed    0.00 sec
+        Start 282: navigate past the scroll edge, capture and swap, cancel then restore defaults
+163/335 Test  #55: particle draw order: reorderable entries are grouped by texture ...................................   Passed    0.00 sec
+        Start  29: japanese: hiragana hard-breaks (full-width)
+164/335 Test #282: navigate past the scroll edge, capture and swap, cancel then restore defaults .....................   Passed    0.00 sec
+        Start 276: message box manager mobile latch and secondary button do not duplicate recorded edges
+165/335 Test  #29: japanese: hiragana hard-breaks (full-width) .......................................................   Passed    0.00 sec
+        Start 150: Immediate controller results replace speculative taps without a ghost pulse
+166/335 Test #276: message box manager mobile latch and secondary button do not duplicate recorded edges .............   Passed    0.00 sec
+        Start  13: pixel wrapping also respects the capacity of each destination row
+167/335 Test #150: Immediate controller results replace speculative taps without a ghost pulse .......................   Passed    0.00 sec
+        Start  99: FocusRegistry navigates by direction and geometric proximity
+168/335 Test  #13: pixel wrapping also respects the capacity of each destination row .................................   Passed    0.00 sec
+        Start 231: item touch release-only movement starts a drag instead of long-press use
+169/335 Test  #99: FocusRegistry navigates by direction and geometric proximity ......................................   Passed    0.00 sec
+        Start  93: width, wrapping, accents, surrogate pairs and replacement are OS independent
+170/335 Test #231: item touch release-only movement starts a drag instead of long-press use ..........................   Passed    0.00 sec
+        Start 165: A remote or unsolicited game server address cannot receive automatic credentials
+171/335 Test #165: A remote or unsolicited game server address cannot receive automatic credentials ..................   Passed    0.00 sec
+        Start 110: Frame policy preserves fractional refresh and only lets VSync cap at the display
+172/335 Test  #93: width, wrapping, accents, surrogate pairs and replacement are OS independent ......................   Passed    0.01 sec
+        Start 176: two-finger gestures cancel held movement without producing a click
+173/335 Test #110: Frame policy preserves fractional refresh and only lets VSync cap at the display ..................   Passed    0.00 sec
+        Start 277: message box manager cancellation invalidates already queued pointer callbacks
+174/335 Test #176: two-finger gestures cancel held movement without producing a click ................................   Passed    0.00 sec
+        Start 212: production OpenMU merchant bytes drive native display and affordability
+175/335 Test #277: message box manager cancellation invalidates already queued pointer callbacks .....................   Passed    0.00 sec
+        Start 223: CWin Create and art size setters use the same device units
+176/335 Test #212: production OpenMU merchant bytes drive native display and affordability ...........................   Passed    0.00 sec
+        Start 157: unknown keyboard scancodes cannot access outside the input table
+177/335 Test #223: CWin Create and art size setters use the same device units ........................................   Passed    0.00 sec
+        Start 226: item touch first contact selects without mouse hover or picking on release
+178/335 Test #157: unknown keyboard scancodes cannot access outside the input table ..................................   Passed    0.00 sec
+        Start 222: CWin recreation applies the new scale exactly once
+179/335 Test #226: item touch first contact selects without mouse hover or picking on release ........................   Passed    0.00 sec
+        Start 161: First-run launcher credentials fit the normal login protocol
+180/335 Test #222: CWin recreation applies the new scale exactly once ................................................   Passed    0.00 sec
+        Start  54: UTF-16LE shop catalog keeps a CR before a non-LF code unit
+181/335 Test #161: First-run launcher credentials fit the normal login protocol ......................................   Passed    0.00 sec
+        Start  39: wrap to width: guards return no lines
+182/335 Test  #54: UTF-16LE shop catalog keeps a CR before a non-LF code unit ........................................   Passed    0.00 sec
+        Start   9: Text fitting leaves small labels at their requested font size
+183/335 Test  #39: wrap to width: guards return no lines .............................................................   Passed    0.00 sec
+        Start  38: forward progress: char wider than the line lands on its own row
+184/335 Test   #9: Text fitting leaves small labels at their requested font size .....................................   Passed    0.00 sec
+        Start 300: character client roster guard rejects the -1 miss sentinel and >= capacity
+185/335 Test  #38: forward progress: char wider than the line lands on its own row ...................................   Passed    0.00 sec
+        Start  19: a full-width closing stop or an opening quote does not get stranded at a forced CJK break
+186/335 Test #300: character client roster guard rejects the -1 miss sentinel and >= capacity ........................   Passed    0.00 sec
+        Start 207: replayed quote and unquoted replacement stock cannot revive stale or legacy prices
+187/335 Test  #19: a full-width closing stop or an opening quote does not get stranded at a forced CJK break .........   Passed    0.00 sec
+        Start 236: item touch quick slot taps use exactly once without press-and-hold repeats
+188/335 Test #207: replayed quote and unquoted replacement stock cannot revive stale or legacy prices ................   Passed    0.00 sec
+        Start  67: terrain light rows: marks land in every buffer and clear independently
+189/335 Test #236: item touch quick slot taps use exactly once without press-and-hold repeats ........................   Passed    0.00 sec
+        Start 302: quest index list clamps the server WORD count into the 20-DWORD buffer
+190/335 Test  #67: terrain light rows: marks land in every buffer and clear independently ............................   Passed    0.00 sec
+        Start 270: read only 3D render layers preserve every registered camera slot
+191/335 Test #302: quest index list clamps the server WORD count into the 20-DWORD buffer ............................   Passed    0.00 sec
+        Start 323: 85-08 personal shop buy rejects the -1 reset shop character index
+192/335 Test #270: read only 3D render layers preserve every registered camera slot ..................................   Passed    0.00 sec
+        Start 214: travel retains legacy required level and expense without an active quote
+193/335 Test #323: 85-08 personal shop buy rejects the -1 reset shop character index .................................   Passed    0.00 sec
+        Start 294: invalid monster indices
+194/335 Test #294: invalid monster indices ...........................................................................   Passed    0.00 sec
+        Start 114: UI pointer fallback accepts either stick without changing world movement
+195/335 Test #214: travel retains legacy required level and expense without an active quote ..........................   Passed    0.00 sec
+        Start 209: merchant tax uses exact integer charge and never overflows into a cheap offer
+196/335 Test #114: UI pointer fallback accepts either stick without changing world movement ..........................   Passed    0.00 sec
+        Start 232: item touch cancelled pending gesture never uses or picks an item
+197/335 Test #209: merchant tax uses exact integer charge and never overflows into a cheap offer .....................   Passed    0.00 sec
+        Start 102: FocusRegistry can seed focus from the pointer position
+198/335 Test #232: item touch cancelled pending gesture never uses or picks an item ..................................   Passed    0.00 sec
+        Start 195:  focus prevents a stale final beat
+199/335 Test #102: FocusRegistry can seed focus from the pointer position ............................................   Passed    0.00 sec
+        Start 131: Long test pulse is bounded to 500 milliseconds
+200/335 Test #195:  focus prevents a stale final beat ................................................................   Passed    0.00 sec
+        Start  78: world object files reject negative counts and skip invalid model indexes
+201/335 Test #131: Long test pulse is bounded to 500 milliseconds ....................................................   Passed    0.00 sec
+        Start  94: DIB game path actually measures and paints bundled regular and bold text
+202/335 Test  #78: world object files reject negative counts and skip invalid model indexes ..........................   Passed    0.00 sec
+        Start 206: original and Solo stock preserves legacy behavior and session changes clear quotes
+203/335 Test  #94: DIB game path actually measures and paints bundled regular and bold text ..........................   Passed    0.00 sec
+        Start 288: zero records or zero struct size rejected
+204/335 Test #206: original and Solo stock preserves legacy behavior and session changes clear quotes ................   Passed    0.00 sec
+        Start 301: ability helper guard rejects index beyond the 3-slot AbilityTime array
+205/335 Test #288: zero records or zero struct size rejected .........................................................   Passed    0.00 sec
+        Start  25: russian: cyrillic counts as single-width and fits without wrap
+206/335 Test #301: ability helper guard rejects index beyond the 3-slot AbilityTime array ............................   Passed    0.00 sec
+        Start  82: world object save cannot wrap the signed record count
+207/335 Test  #25: russian: cyrillic counts as single-width and fits without wrap ....................................   Passed    0.00 sec
+        Start 321: 85-03 siege map team byte cannot overrun the 7-slot buffer
+208/335 Test #321: 85-03 siege map team byte cannot overrun the 7-slot buffer ........................................   Passed    0.00 sec
+        Start 134: Test pulses bypass category switches but respect the master switch
+209/335 Test  #82: world object save cannot wrap the signed record count .............................................   Passed    0.01 sec
+        Start 146: Spells with a shared class or skill ID differ in motors, note count and spacing
+210/335 Test #134: Test pulses bypass category switches but respect the master switch ................................   Passed    0.00 sec
+        Start 291: valid file record counts
+211/335 Test #146: Spells with a shared class or skill ID differ in motors, note count and spacing ...................   Passed    0.00 sec
+        Start 125: Legacy handset: Purchase haptic uses two server-result pulses and the specified gap
+212/335 Test #291: valid file record counts ..........................................................................   Passed    0.00 sec
+        Start  43: wrap to width: an own line break starts a new line
+213/335 Test #125: Legacy handset: Purchase haptic uses two server-result pulses and the specified gap ...............   Passed    0.00 sec
+        Start 234: item touch popup or interface switch restores a held drag
+214/335 Test  #43: wrap to width: an own line break starts a new line ................................................   Passed    0.00 sec
+        Start  70: terrain light rows: an over-wide range collapses to the whole grid
+215/335 Test #234: item touch popup or interface switch restores a held drag .........................................   Passed    0.00 sec
+        Start 188: per-finger cancellation suppresses residual contacts while a window reset clears all
+216/335 Test  #70: terrain light rows: an over-wide range collapses to the whole grid ................................   Passed    0.00 sec
+        Start 177: system cancellation clears a held touch without clicking
+217/335 Test #188: per-finger cancellation suppresses residual contacts while a window reset clears all ..............   Passed    0.00 sec
+        Start 219: CWin Create scales its actual device hit region for desktop and mobile
+218/335 Test #177: system cancellation clears a held touch without clicking ..........................................   Passed    0.00 sec
+        Start 326: A uniform range contains the requested bytes even after a transient map or unmap failure
+219/335 Test #219: CWin Create scales its actual device hit region for desktop and mobile ............................   Passed    0.00 sec
+        Start  80: empty world object maps remain valid
+220/335 Test #326: A uniform range contains the requested bytes even after a transient map or unmap failure ..........   Passed    0.00 sec
+        Start 148: Charge checkpoints, own teleport, and the Dark Raven do not masquerade as ordinary hits
+221/335 Test  #80: empty world object maps remain valid ..............................................................   Passed    0.00 sec
+        Start 237: item touch quick slot movement cancels rather than dragging or casting
+222/335 Test #148: Charge checkpoints, own teleport, and the Dark Raven do not masquerade as ordinary hits ...........   Passed    0.00 sec
+        Start 229: item touch drag threshold begins a real pick before release and cancels consumption
+223/335 Test #237: item touch quick slot movement cancels rather than dragging or casting ............................   Passed    0.00 sec
+        Start 127: High frequency events are rate limited and stop clears the queue
+224/335 Test #229: item touch drag threshold begins a real pick before release and cancels consumption ...............   Passed    0.00 sec
+        Start 320: 85-02 senatus gate/statue wire index is clamped to the arrays
+225/335 Test #127: High frequency events are rate limited and stop clears the queue ..................................   Passed    0.00 sec
+        Start 290: struct size times count overflow rejected
+226/335 Test #320: 85-02 senatus gate/statue wire index is clamped to the arrays .....................................   Passed    0.00 sec
+        Start  89: terrain attributes support byte and little-endian word formats
+227/335 Test #290: struct size times count overflow rejected .........................................................   Passed    0.00 sec
+        Start 292: invalid file record counts
+228/335 Test  #89: terrain attributes support byte and little-endian word formats ....................................   Passed    0.00 sec
+        Start 147: Local result correlation isolates class, exact target and impact versus cast
+229/335 Test #292: invalid file record counts ........................................................................   Passed    0.00 sec
+        Start 210: extended item wire length checks truncated option and socket data
+230/335 Test #147: Local result correlation isolates class, exact target and impact versus cast ......................   Passed    0.00 sec
+        Start 137: Gaps belong to a phrase
+231/335 Test #210: extended item wire length checks truncated option and socket data .................................   Passed    0.00 sec
+        Start 266: persistent world HUD and rolling notices do not capture player input
+232/335 Test #137: Gaps belong to a phrase ...........................................................................   Passed    0.00 sec
+        Start 252: message box focus loss or touch cancellation is not a release confirmation
+233/335 Test #266: persistent world HUD and rolling notices do not capture player input ..............................   Passed    0.00 sec
+        Start  41: wrap to width: breaks at spaces and drops them
+234/335 Test #252: message box focus loss or touch cancellation is not a release confirmation ........................   Passed    0.00 sec
+        Start  48: Simplified Chinese translates event closures and happy hour
+235/335 Test  #41: wrap to width: breaks at spaces and drops them ....................................................   Passed    0.00 sec
+        Start 253: message box release outside and dragging into a button do not confirm
+236/335 Test #253: message box release outside and dragging into a button do not confirm .............................   Passed    0.00 sec
+        Start 152: Boss plus level replaces its last beat in either order without adding motor-on time
+237/335 Test #152: Boss plus level replaces its last beat in either order without adding motor-on time ...............   Passed    0.00 sec
+        Start 182: captured contact cancellation clears ownership and double tap history
+238/335 Test #182: captured contact cancellation clears ownership and double tap history .............................   Passed    0.00 sec
+        Start 141:  intensity and unsupported pads are respected
+239/335 Test #141:  intensity and unsupported pads are respected .....................................................   Passed    0.00 sec
+        Start 322: 85-07 guild DeleteIndex is bounded by the live member count
+240/335 Test #322: 85-07 guild DeleteIndex is bounded by the live member count .......................................   Passed    0.00 sec
+        Start 155: keyboard modifiers and keypad enter retain fast presses
+241/335 Test  #48: Simplified Chinese translates event closures and happy hour .......................................   Passed    0.01 sec
+        Start 304: dispatch gate: C1 login packet that reads Value needs 5 bytes
+242/335 Test #155: keyboard modifiers and keypad enter retain fast presses ...........................................   Passed    0.00 sec
+        Start 225: character footer is anchored, compact and aspect-correct after every resize
+243/335 Test #304: dispatch gate: C1 login packet that reads Value needs 5 bytes .....................................   Passed    0.00 sec
+        Start 166: Mobile automatic login accepts only a pinned private IPv4 game server
+244/335 Test #225: character footer is anchored, compact and aspect-correct after every resize .......................   Passed    0.00 sec
+        Start 275: message box manager ignores a bare release and a held popup opener
+245/335 Test #166: Mobile automatic login accepts only a pinned private IPv4 game server .............................   Passed    0.00 sec
+        Start  62: particle draw order: adjacent barriers do not swallow the stretch between them
+246/335 Test #275: message box manager ignores a bare release and a held popup opener ................................   Passed    0.00 sec
+        Start 126: Concurrent pulses mix by the stronger value on each motor
+247/335 Test  #62: particle draw order: adjacent barriers do not swallow the stretch between them ....................   Passed    0.00 sec
+        Start  85: invalid pet counts cannot overflow record or payload sizes
+248/335 Test #126: Concurrent pulses mix by the stronger value on each motor .........................................   Passed    0.00 sec
+        Start 136: Boss signature is reserved for a credited local monster kill, not a bystander or PvP
+249/335 Test  #85: invalid pet counts cannot overflow record or payload sizes ........................................   Passed    0.00 sec
+        Start 305: dispatch gate: simple opcodes are not over-constrained
+250/335 Test #136: Boss signature is reserved for a credited local monster kill, not a bystander or PvP ..............   Passed    0.00 sec
+        Start 172: multi-touch in a menu cancels its press without world commands
+251/335 Test #305: dispatch gate: simple opcodes are not over-constrained ............................................   Passed    0.00 sec
+        Start  32: mixed: latin + cyrillic wraps at space (both single-width)
+252/335 Test #172: multi-touch in a menu cancels its press without world commands ....................................   Passed    0.00 sec
+        Start  44: wrap to width: legacy three-argument symbol forwards with no inset
+253/335 Test  #32: mixed: latin + cyrillic wraps at space (both single-width) ........................................   Passed    0.00 sec
+        Start 113: GamepadMapper uses time based pointer movement
+254/335 Test  #44: wrap to width: legacy three-argument symbol forwards with no inset ................................   Passed    0.00 sec
+        Start 243: inventory touch failed picked creation preserves the original and cleans the partial pick
+255/335 Test #113: GamepadMapper uses time based pointer movement ....................................................   Passed    0.00 sec
+        Start  75: terrain light rows: a null or zero-length destination collects nothing
+256/335 Test #243: inventory touch failed picked creation preserves the original and cleans the partial pick .........   Passed    0.00 sec
+        Start 244: inventory touch cancelled drag cannot overwrite a server replacement in its original slot
+257/335 Test  #75: terrain light rows: a null or zero-length destination collects nothing ............................   Passed    0.00 sec
+        Start 158: touch taps survive the event pump independently of controller keys
+258/335 Test #244: inventory touch cancelled drag cannot overwrite a server replacement in its original slot .........   Passed    0.00 sec
+        Start 274: message box manager focus and touch cancellation discard pending confirmation
+259/335 Test #158: touch taps survive the event pump independently of controller keys ................................   Passed    0.00 sec
+        Start 171: rapid menu taps remain left clicks and cannot cast a skill
+260/335 Test #274: message box manager focus and touch cancellation discard pending confirmation .....................   Passed    0.00 sec
+        Start 255: message box newly opened during a held press waits for a new contact
+261/335 Test #171: rapid menu taps remain left clicks and cannot cast a skill ........................................   Passed    0.00 sec
+        Start 184: a round trip drag, long second tap or accepted UI/chord never casts
+262/335 Test #255: message box newly opened during a held press waits for a new contact ..............................   Passed    0.00 sec
+        Start  35: mixed: latin word then cjk wraps at the preceding space
+263/335 Test #184: a round trip drag, long second tap or accepted UI/chord never casts ...............................   Passed    0.00 sec
+        Start 318: over-long row is truncated to 100 and NUL-terminated
+264/335 Test  #35: mixed: latin word then cjk wraps at the preceding space ...........................................   Passed    0.00 sec
+        Start 204: malformed and unsupported merchant quotes fail closed without reusing older prices
+265/335 Test #318: over-long row is truncated to 100 and NUL-terminated ..............................................   Passed    0.00 sec
+266/335 Test #204: malformed and unsupported merchant quotes fail closed without reusing older prices ................   Passed    0.00 sec
+        Start 111: Legacy pointer geometry retains Win32 widths on LP64 hosts
+        Start  57: particle draw order: a pinned entry keeps its exact position
+267/335 Test #111: Legacy pointer geometry retains Win32 widths on LP64 hosts ........................................   Passed    0.00 sec
+        Start 106: FrameClock preserves phase for an ordinary late frame
+268/335 Test  #57: particle draw order: a pinned entry keeps its exact position ......................................   Passed    0.00 sec
+        Start 267: always visible message manager blocks only while an actual message exists
+269/335 Test #106: FrameClock preserves phase for an ordinary late frame .............................................   Passed    0.00 sec
+        Start 140: No replay after a frame stall or focus stop
+270/335 Test #267: always visible message manager blocks only while an actual message exists .........................   Passed    0.00 sec
+        Start  66: terrain light rows: a marked range becomes one run
+271/335 Test #140: No replay after a frame stall or focus stop .......................................................   Passed    0.00 sec
+        Start  31: full-width latin: counted as 2 cols, hard-breaks
+272/335 Test  #66: terrain light rows: a marked range becomes one run ................................................   Passed    0.00 sec
+        Start 316: 86-72: out-of-range built Type is rejected, valid Type is accepted
+273/335 Test  #31: full-width latin: counted as 2 cols, hard-breaks ..................................................   Passed    0.00 sec
+        Start 164: Local automatic login waits for selection and a loopback game server
+274/335 Test #316: 86-72: out-of-range built Type is rejected, valid Type is accepted ................................   Passed    0.00 sec
+        Start 297: appendable positions
+275/335 Test #164: Local automatic login waits for selection and a loopback game server ..............................   Passed    0.00 sec
+        Start 313: 86-69: flags claim sockets on a 5-byte packet -> no OOB read, sockets dropped
+276/335 Test #297: appendable positions ..............................................................................   Passed    0.00 sec
+        Start  46: wrap to width: negative inset preserves legacy width
+277/335 Test #313: 86-69: flags claim sockets on a 5-byte packet -> no OOB read, sockets dropped .....................   Passed    0.00 sec
+        Start 271: message box manager delivers a coalesced first tap using captured edge coordinates
+278/335 Test  #46: wrap to width: negative inset preserves legacy width ..............................................   Passed    0.00 sec
+        Start  95: compacted atlas rejects missing/invalid directory and bounds
+279/335 Test #271: message box manager delivers a coalesced first tap using captured edge coordinates ................   Passed    0.00 sec
+        Start 199: account portal rejects unsafe and ambiguous origins before opening a browser
+280/335 Test  #95: compacted atlas rejects missing/invalid directory and bounds ......................................   Passed    0.00 sec
+        Start  61: particle draw order: barriers at the ends are handled
+281/335 Test #199: account portal rejects unsafe and ambiguous origins before opening a browser ......................   Passed    0.00 sec
+        Start 317: 51st line is dropped instead of writing past TextList[50]
+282/335 Test  #61: particle draw order: barriers at the ends are handled .............................................   Passed    0.00 sec
+        Start 179: three-finger vertical swipes open map and settings
+283/335 Test #317: 51st line is dropped instead of writing past TextList[50] .........................................   Passed    0.00 sec
+        Start 289: record count above the cap rejected
+284/335 Test #179: three-finger vertical swipes open map and settings ................................................   Passed    0.00 sec
+        Start 104: Reference movement, interpolation and integer ticks are frame-rate independent
+285/335 Test #289: record count above the cap rejected ...............................................................   Passed    0.00 sec
+        Start  65: terrain light rows: nothing is dirty until something marks it
+286/335 Test #104: Reference movement, interpolation and integer ticks are frame-rate independent ....................   Passed    0.00 sec
+        Start 268: menus shops inventories and editable panels still capture world input
+287/335 Test  #65: terrain light rows: nothing is dirty until something marks it .....................................   Passed    0.00 sec
+        Start 139: Crowded fights have a finite on-time and a landmark reserve
+288/335 Test #268: menus shops inventories and editable panels still capture world input .............................   Passed    0.00 sec
+        Start  33: mixed: cyrillic + cjk wraps at space when the cjk char overflows
+289/335 Test #139: Crowded fights have a finite on-time and a landmark reserve .......................................   Passed    0.00 sec
+        Start 181: second and third contacts cannot turn an item drag into world gestures
+290/335 Test  #33: mixed: cyrillic + cjk wraps at space when the cjk char overflows ..................................   Passed    0.00 sec
+        Start 108: Frame policy reports display, VSync, and background constraints
+291/335 Test #181: second and third contacts cannot turn an item drag into world gestures ............................   Passed    0.00 sec
+        Start  76: world object records preserve the legacy little-endian layout
+292/335 Test #108: Frame policy reports display, VSync, and background constraints ...................................   Passed    0.00 sec
+        Start  68: terrain light rows: a range crossing the wrap splits into head and tail runs
+293/335 Test  #76: world object records preserve the legacy little-endian layout .....................................   Passed    0.00 sec
+        Start 168: single-finger drag preserves the legacy left mouse contract
+294/335 Test  #68: terrain light rows: a range crossing the wrap splits into head and tail runs ......................   Passed    0.00 sec
+        Start 299: magic list indices fit the skill table
+295/335 Test #168: single-finger drag preserves the legacy left mouse contract .......................................   Passed    0.00 sec
+        Start 129: UI test feedback cannot override a higher-priority combat event
+296/335 Test #299: magic list indices fit the skill table ............................................................   Passed    0.00 sec
+        Start 281: each localized label, value, hitbox and binding lives inside a distinct row
+297/335 Test #129: UI test feedback cannot override a higher-priority combat event ...................................   Passed    0.00 sec
+        Start 312: base 5-byte packet with no options parses and has no sockets
+298/335 Test #312: base 5-byte packet with no options parses and has no sockets ......................................   Passed    0.00 sec
+        Start  72: terrain light rows: worst-case fragmentation fits in MaxRuns
+299/335 Test  #72: terrain light rows: worst-case fragmentation fits in MaxRuns ......................................   Passed    0.00 sec
+        Start 264: message box mobile held latch cannot replay a recorded quick tap
+300/335 Test #281: each localized label, value, hitbox and binding lives inside a distinct row .......................   Passed    0.01 sec
+        Start 293: valid monster indices
+301/335 Test #264: message box mobile held latch cannot replay a recorded quick tap ..................................   Passed    0.00 sec
+        Start 228: item touch long release works even when no move event or timer frame was delivered
+302/335 Test #293: valid monster indices .............................................................................   Passed    0.00 sec
+        Start 178: pinch and vertical two-finger motion control camera zoom
+303/335 Test #228: item touch long release works even when no move event or timer frame was delivered ................   Passed    0.00 sec
+        Start 315: 86-69: socket payload shorter than claimed count is truncated, not read OOB
+304/335 Test #178: pinch and vertical two-finger motion control camera zoom ..........................................   Passed    0.00 sec
+        Start 309: dispatch gate: fixed-layout by-server packets require their documented size
+305/335 Test #315: 86-69: socket payload shorter than claimed count is truncated, not read OOB .......................   Passed    0.00 sec
+        Start 138:  death interrupts a boss and suppressed events never replay
+306/335 Test #309: dispatch gate: fixed-layout by-server packets require their documented size .......................   Passed    0.00 sec
+        Start 295: stored counts readable in place
+307/335 Test #138:  death interrupts a boss and suppressed events never replay .......................................   Passed    0.00 sec
+308/335 Test #295: stored counts readable in place ...................................................................   Passed    0.00 sec
+        Start 103: Display maximum stays distinct from the active refresh and follows monitor changes
+        Start 296: corrupt stored count rejected
+309/335 Test #103: Display maximum stays distinct from the active refresh and follows monitor changes ................   Passed    0.00 sec
+        Start 327: skipped or interstitial frames cannot consume a screenshot before the last UI batch
+310/335 Test #296: corrupt stored count rejected .....................................................................   Passed    0.00 sec
+        Start 319: SafeTextRowForAppend guards the index and returns nullptr at capacity
+311/335 Test #327: skipped or interstitial frames cannot consume a screenshot before the last UI batch ...............   Passed    0.00 sec
+        Start 324: 85-09 chat parameter page respects the value vector, not just the command
+312/335 Test #319: SafeTextRowForAppend guards the index and returns nullptr at capacity .............................   Passed    0.00 sec
+        Start 227: item touch 500ms consumption is once only and suppresses primary release
+313/335 Test #324: 85-09 chat parameter page respects the value vector, not just the command .........................   Passed    0.00 sec
+        Start 246: inventory touch actual placement is restricted to unlocked normal inventory
+314/335 Test #227: item touch 500ms consumption is once only and suppresses primary release ..........................   Passed    0.00 sec
+        Start 245: inventory touch actual action entry consumes or learns but has no right-click fallback
+315/335 Test #246: inventory touch actual placement is restricted to unlocked normal inventory .......................   Passed    0.00 sec
+        Start 272: message box manager does not transfer pending contact to a replacement
+316/335 Test #245: inventory touch actual action entry consumes or learns but has no right-click fallback ............   Passed    0.00 sec
+        Start 249: character balloon bounds clamp safely at all viewport edges
+317/335 Test #272: message box manager does not transfer pending contact to a replacement ............................   Passed    0.00 sec
+        Start 203: merchant prices require matching complete inventory and every item identity byte
+318/335 Test #249: character balloon bounds clamp safely at all viewport edges .......................................   Passed    0.00 sec
+        Start 238: item touch long press is elapsed-time based at 30 60 and 120 frames per second
+319/335 Test #203: merchant prices require matching complete inventory and every item identity byte ..................   Passed    0.00 sec
+        Start 132: Server response haptics preserve protocol-specific result codes
+320/335 Test #238: item touch long press is elapsed-time based at 30 60 and 120 frames per second ....................   Passed    0.00 sec
+        Start 247: character balloons fit content rather than a 118-art-pixel minimum
+321/335 Test #132: Server response haptics preserve protocol-specific result codes ...................................   Passed    0.00 sec
+        Start 254: message box replacements cannot inherit the preceding held press
+322/335 Test #247: character balloons fit content rather than a 118-art-pixel minimum ................................   Passed    0.00 sec
+        Start 307: dispatch gate: subcode expected min sizes protect against truncation
+323/335 Test #254: message box replacements cannot inherit the preceding held press ..................................   Passed    0.00 sec
+        Start 208: different merchant slots cannot impersonate the same allocated item key
+324/335 Test #307: dispatch gate: subcode expected min sizes protect against truncation ..............................   Passed    0.00 sec
+        Start  69: terrain light rows: negative rows wrap like TERRAIN_INDEX_REPEAT
+325/335 Test #208: different merchant slots cannot impersonate the same allocated item key ...........................   Passed    0.00 sec
+        Start 242: inventory touch actual drag duplicates removes before release and restores once
+326/335 Test  #69: terrain light rows: negative rows wrap like TERRAIN_INDEX_REPEAT ..................................   Passed    0.00 sec
+        Start 283: a drag previews every change and commits once on release, blur, or close
+327/335 Test #242: inventory touch actual drag duplicates removes before release and restores once ...................   Passed    0.00 sec
+        Start 258: message box raw bare release never confirms even after owner creation
+328/335 Test #283: a drag previews every change and commits once on release, blur, or close ..........................   Passed    0.00 sec
+        Start 263: message box raw outside contact and release outside cannot confirm
+329/335 Test #258: message box raw bare release never confirms even after owner creation .............................   Passed    0.00 sec
+        Start  73: terrain light rows: MarkAll dirties every row of every buffer
+330/335 Test #263: message box raw outside contact and release outside cannot confirm ................................   Passed    0.00 sec
+        Start 224: CWin description device height is converted before composing an art size
+331/335 Test  #73: terrain light rows: MarkAll dirties every row of every buffer .....................................   Passed    0.00 sec
+        Start 262: message box focus loss or multitouch cancel discard pending raw confirmation
+332/335 Test #224: CWin description device height is converted before composing an art size ..........................   Passed    0.00 sec
+        Start 334: hd_true_remodel_blender_geometry
+333/335 Test #262: message box focus loss or multitouch cancel discard pending raw confirmation ......................   Passed    0.00 sec
+334/335 Test #334: hd_true_remodel_blender_geometry ..................................................................   Passed    1.34 sec
+335/335 Test #335: hd_native_ab_articulated_visual_contract ..........................................................   Passed   41.82 sec
+
+100% tests passed out of 335
+
+Total Test time (real) =  41.84 sec

@@ -454,14 +454,26 @@ public class Player : AsyncDisposable, IBucketMapObserver, IAttackable, IAttacke
 
         set
         {
-            if (this.Position != value && this.SelectedCharacter is { } character)
+            if (this.SetMapPosition(value))
             {
-                character.PositionX = value.X;
-                character.PositionY = value.Y;
-                this.GameContext.PlugInManager?.GetPlugInPoint<IAttackableMovedPlugIn>()?.AttackableMoved(this);
+                this.NotifyMapPosition();
             }
         }
     }
+
+    internal bool SetMapPosition(Point value)
+    {
+        if (this.SelectedCharacter is not { } character || this.Position == value)
+        {
+            return false;
+        }
+
+        character.PositionX = value.X;
+        character.PositionY = value.Y;
+        return true;
+    }
+
+    internal void NotifyMapPosition() => this.GameContext.PlugInManager?.GetPlugInPoint<IAttackableMovedPlugIn>()?.AttackableMoved(this);
 
     /// <summary>
     /// Gets or sets Position with a randomized shim.

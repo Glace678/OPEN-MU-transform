@@ -114,38 +114,47 @@ public abstract class PacketPipeReaderBase
     {
         ReadResult result = await this.Source.ReadAsync().ConfigureAwait(false);
         ReadOnlySequence<byte> buffer = result.Buffer;
-        int? length = null;
+
         var readingCancelledOrCompleted = false;
-        do
+        while (buffer.Length >= 2)
         {
-            if (buffer.Length > 2)
+            // No temporary header copy on the common contiguous path. Copy only
+            // a straddling prefix; an incomplete C2/C4 header waits for more data.
+            int available = (int)Math.Min(buffer.Length, 3);
+            var prefix = buffer.FirstSpan;
+            if (prefix.Length < available)
             {
-                // peek the length of the next packet
-                buffer.Slice(0, 3).CopyTo(this._headerBuffer);
-                length = this._headerBuffer.AsSpan().GetPacketSize();
-                if (length == 0)
-                {
-                    var exception = new InvalidPacketHeaderException(this._headerBuffer, result.Buffer, buffer.Start);
-
-                    // Notify our source, that we don't intend to read anymore.
-                    await this.Source.CompleteAsync(exception).ConfigureAwait(false);
-
-                    await this.TryOnCompleteAsync(exception).ConfigureAwait(false);
-                    throw exception;
-                }
+                buffer.Slice(0, available).CopyTo(this._headerBuffer);
+                prefix = this._headerBuffer.AsSpan(0, available);
             }
 
-            if (length is > 0 && buffer.Length >= length)
+            int headerSize = ArrayExtensions.GetPacketHeaderSize(prefix[0]);
+            if (prefix.Length < headerSize)
             {
-                var packet = buffer.Slice(0, length.Value);
+                break;
+            }
+
+            int length = headerSize == 2 ? prefix[1] : headerSize == 3 ? (prefix[1] << 8) | prefix[2] : 0;
+            if (headerSize == 0 || length < headerSize)
+            {
+                prefix[..available].CopyTo(this._headerBuffer);
+                this._headerBuffer.AsSpan(available).Clear();
+                var exception = new InvalidPacketHeaderException(this._headerBuffer, result.Buffer, buffer.Start);
+                await this.Source.CompleteAsync(exception).ConfigureAwait(false);
+                await this.TryOnCompleteAsync(exception).ConfigureAwait(false);
+                throw exception;
+            }
+
+            if (buffer.Length >= length)
+            {
+                var packet = buffer.Slice(0, length);
                 if (!await this.ReadPacketAsync(packet).ConfigureAwait(false))
                 {
                     readingCancelledOrCompleted = true;
                     break;
                 }
 
-                buffer = buffer.Slice(buffer.GetPosition(length.Value), buffer.End);
-                length = null;
+                buffer = buffer.Slice(buffer.GetPosition(length), buffer.End);
             }
             else
             {
@@ -153,7 +162,6 @@ public abstract class PacketPipeReaderBase
                 break;
             }
         }
-        while (buffer.Length > 2);
 
         if (result.IsCanceled || result.IsCompleted)
         {
@@ -166,6 +174,6 @@ public abstract class PacketPipeReaderBase
             this.Source.AdvanceTo(buffer.Start, buffer.End);
         }
 
-        return result.IsCompleted || readingCancelledOrCompleted;
+        return result.IsCanceled || result.IsCompleted || readingCancelledOrCompleted;
     }
 }

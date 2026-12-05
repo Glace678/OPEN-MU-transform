@@ -50,10 +50,12 @@ void CSWaterTerrain::Update(void)
         return;
     }
 
-    SpawnAmbientWave(WorldTime);
-
-    m_iWaterPage ^= 1;
-    calcWave();
+    m_rippleClock.Advance(WorldTime, [this](double tickMs) {
+        SpawnAmbientWave(tickMs);
+        m_iWaterPage ^= 1;
+        Render::Terrain::StepRipple<WATER_TERRAIN_SIZE>(m_iWaveHeight[m_iWaterPage].data(),
+                                                        m_iWaveHeight[m_iWaterPage ^ 1].data());
+    });
     calcBaseWave();
 }
 
@@ -109,6 +111,9 @@ void CSWaterTerrain::SpawnAmbientWave(double currentTimeMs)
     {
         return;
     }
+
+    if (!Hero)
+        return;
 
     const int heroWaveX = static_cast<int>(Hero->PositionX * 2.0f);
     const int waveX     = heroWaveX + Random::RangeInt(-15, 14);
@@ -259,8 +264,7 @@ void CSWaterTerrain::addSineWave(int x, int y, int radiusX, int radiusY, int hei
             if (square < radsquare)
             {
                 const float dist = std::sqrt(static_cast<float>(square) * length);
-                int         sine = static_cast<int>((std::cos(dist) + 0xffff) * height) >> 19;
-                sine *= FPS_ANIMATION_FACTOR;
+                const int sine = static_cast<int>((std::cos(dist) + 0xffff) * height) >> 19;
                 waveBuffer[WATER_TERRAIN_SIZE * (cy + y) + cx + x] += sine;
             }
         }
@@ -307,29 +311,6 @@ void CSWaterTerrain::calcBaseWave(void)
             MaxHeight = (int)(sin((WorldTime * 0.001f) + (i * 0.5f) + (j * 0.5f)) * 25 * (1 + alpha));
             m_iWaveHeight[3][offset] =
                 (int)(MaxHeight - sin((WorldTime * 0.002f) + (j * 1.f) + (i * 0.3f)) * 25 * (1 + alpha));
-        }
-    }
-}
-
-void CSWaterTerrain::calcWave(void)
-{
-    int newh;
-
-    int* newptr = m_iWaveHeight[m_iWaterPage].data();
-    int* oldptr = m_iWaveHeight[m_iWaterPage ^ 1].data();
-
-    int x;
-    int y = (WATER_TERRAIN_SIZE - 1) * WATER_TERRAIN_SIZE;
-    for (int count = WATER_TERRAIN_SIZE + 1; count < y; count += 2)
-    {
-        for (x = count + WATER_TERRAIN_SIZE - 2; count < x; count++)
-        {
-            newh = ((oldptr[count + WATER_TERRAIN_SIZE] + oldptr[count - WATER_TERRAIN_SIZE] + oldptr[count + 1] +
-                     oldptr[count - 1]) >>
-                    1) -
-                   newptr[count];
-            newh *= FPS_ANIMATION_FACTOR;
-            newptr[count] = newh - (newh >> 4);
         }
     }
 }
