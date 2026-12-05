@@ -13,6 +13,21 @@ GROUPS={"player","npc","item","monster"}
 DATA_TABLES={"item/item.bmd","item/itemtest.bmd"}
 def sha(raw): return hashlib.sha256(raw).hexdigest()
 
+def weapon_family(stem):
+    """Special names are native ZzzOpenData::OpenItemModels/GlobalEnums_3 assignments.
+    In particular the gambling *x01 token models are helper items, not their weapons.
+    """
+    s=stem.lower()
+    named={"crosssheild":"shield","cw_mace":"scepter","hdk_mace":"scepter",
+           "gamblebow":"bow","gamble_wand":"staff","gamble_stick":"staff",
+           "gamble_scyder01":"spear","gamble_safter01":"scepter","mace_18":"scepter"}
+    if s in named:return named[s]
+    if re.fullmatch(r"mace(09|10|11|12|13)",s):return "scepter"
+    special=re.fullmatch(r"(?:cw|hdk)_(sword|bow|staff)(?:2|_old)?",s)
+    if special:return special[1]
+    regular=re.match(r"(crossbow|sword|spear|staff|wand|axe|mace|bow|shield)",s)
+    return regular[1] if regular else None
+
 def _model_kind(rel, meshes):
     p=Path(rel);s=p.stem.lower();group=p.parts[0].lower()
     if not meshes: return "skeleton-only"
@@ -21,7 +36,7 @@ def _model_kind(rel, meshes):
     if group=="monster":return "monster"
     if group=="item":
         if s.startswith(("wing","cape","cloak")): return "wings-cape"
-        if s.startswith(("sword","spear","staff","wand","axe","mace","bow","crossbow","shield")):return "weapon-shield"
+        if weapon_family(s):return "weapon-shield"
         return "item-other"
     if "class" in s or s.startswith(("face","hair")):return "class-body-head"
     return "wings-cape" if any(x in s for x in ("wing","cape","robe")) else "wearable"

@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+from catalog import weapon_family
 
 def dump(file,obj):file.write_text(json.dumps(obj,ensure_ascii=False,indent=2)+"\n",encoding="utf8")
 def csv_to(file,fields,rows):
@@ -22,8 +23,7 @@ def detail(rel,kind):
         m=re.match(r"(helm|armor|pant|glove|boot)",stem)
         if m:return {"helm":"helmet","armor":"chest","pant":"greaves","glove":"gauntlets","boot":"boots"}[m[0]]
     if kind=="weapon-shield":
-        m=re.match(r"(sword|spear|staff|wand|axe|mace|bow|crossbow|shield)",stem)
-        if m:return m[0]
+        return weapon_family(stem) or kind
     if kind=="modular-npc":
         m=re.fullmatch(r"(female|girl|man)(head|upper|lower|boots|gloves)(\d+)",stem)
         return m[1]+"/"+m[3]+"/"+m[2] if m else kind

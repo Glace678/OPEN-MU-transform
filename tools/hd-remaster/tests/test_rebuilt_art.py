@@ -13,6 +13,10 @@ class RebuiltTests(unittest.TestCase):
     def test_source_companion_is_not_a_weapon(self):
         self.assertEqual(catalog.classify_header("Item/Itemtest.bmd",bytes.fromhex("39661352")),"item-table")
         with self.assertRaises(ValueError):catalog.classify_header("Item/Axe01.bmd",bytes.fromhex("39661352"))
+        for stem,family in [("CW_Mace","scepter"),("HDK_Staff","staff"),("Mace11","scepter"),
+                            ("crosssheild","shield"),("gamble_scyder01","spear")]:
+            self.assertEqual(catalog.weapon_family(stem),family)
+        self.assertIsNone(catalog.weapon_family("gamble_bowx01"))
     def test_facial_landmarks_and_polarity(self):
         self.assertGreater(len(profiles.landmarks("skin_wizard_01.jpg")),30)
         self.assertGreater(profiles.face_height(0,.6),profiles.face_height(.49,0))
