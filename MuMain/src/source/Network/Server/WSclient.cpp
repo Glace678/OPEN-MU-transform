@@ -2625,35 +2625,123 @@ void ReceiveEquipment(std::span<const BYTE> ReceiveBuffer)
     ReadEquipmentExtended(Index, 0, Data->Equipment);
 }
 
-void ReceiveChangePlayer(std::span<const BYTE> ReceiveBuffer)
+static void ApplyChangedArmorPart(CHARACTER* c, const PCHANGE_CHARACTER_EXTENDED* Data,
+                                  int itemType, int bodyPart, int skinModel)
 {
-    auto Data = safe_cast<PCHANGE_CHARACTER_EXTENDED>(ReceiveBuffer);
-    if (Data == nullptr)
+    auto& armor = c->BodyPart[bodyPart];
+    if (Data->ItemGroup == 0xFF)
     {
-        assert(false);
+        armor.Type = skinModel + c->SkinIndex;
+        armor.Level = 0;
+        armor.ExcellentFlags = 0;
+        armor.AncientDiscriminator = 0;
         return;
     }
+    armor.Type = MODEL_ITEM + itemType;
+    armor.Level = Data->ItemLevel;
+    armor.ExcellentFlags = Data->ExcellentFlags;
+    armor.AncientDiscriminator = Data->AncientDiscriminator;
+}
 
-    int Key   = Data->Key;
-    int Index = FindCharacterIndex(Key);
-    if (Index < 0 || Index >= MAX_CHARACTERS_CLIENT)
-        return;
+static void ApplyChangedHelperModel(CHARACTER* c, const PCHANGE_CHARACTER_EXTENDED* Data, int Type)
+{
+    auto* o = &c->Object;
+    if (Data->ItemGroup == 0xFF)
+    {
+        c->Helper.Type = -1;
+        DeleteMount(o);
+        ThePetProcess().DeletePet(c, c->Helper.Type, true);
+    }
+    else
+    {
+        c->Helper.Type  = MODEL_ITEM + Type;
+        c->Helper.Level = 0;
+        switch (Type)
+        {
+            case ITEM_HELPER:
+                CreateMount(MODEL_HELPER, o->Position, o);
+                break;
+            case ITEM_HORN_OF_UNIRIA:
+                CreateMount(MODEL_UNICON, o->Position, o);
+                break;
+            case ITEM_HORN_OF_DINORANT:
+                CreateMount(MODEL_PEGASUS, o->Position, o);
+                break;
+            case ITEM_DARK_HORSE_ITEM:
+                CreateMount(MODEL_DARK_HORSE, o->Position, o);
+                break;
+            case ITEM_HORN_OF_FENRIR:
+                c->Helper.ExcellentFlags = Data->ExcellentFlags;
+                if (Data->ExcellentFlags == 0x01)
+                {
+                    CreateMount(MODEL_FENRIR_BLACK, o->Position, o);
+                }
+                else if (Data->ExcellentFlags == 0x02)
+                {
+                    CreateMount(MODEL_FENRIR_BLUE, o->Position, o);
+                }
+                else if (Data->ExcellentFlags == 0x04)
+                {
+                    CreateMount(MODEL_FENRIR_GOLD, o->Position, o);
+                }
+                else
+                {
+                    CreateMount(MODEL_FENRIR_RED, o->Position, o);
+                }
+                break;
+            case ITEM_DEMON:
+            case ITEM_SPIRIT_OF_GUARDIAN: {
+                {
+                    ThePetProcess().CreatePet(Type, c->Helper.Type, o->Position, c);
+                }
+            }
+            break;
+            case ITEM_PET_RUDOLF:
+                ThePetProcess().CreatePet(Type, c->Helper.Type, o->Position, c);
+                break;
+            case ITEM_PET_PANDA:
+                ThePetProcess().CreatePet(Type, c->Helper.Type, o->Position, c);
+                break;
+            case ITEM_PET_UNICORN:
+                ThePetProcess().CreatePet(Type, c->Helper.Type, o->Position, c);
+                break;
+            case ITEM_PET_SKELETON:
+                ThePetProcess().CreatePet(Type, c->Helper.Type, o->Position, c);
+                break;
+        }
+    }
+}
 
-    CHARACTER* c = &CharactersClient[Index];
-    OBJECT*    o = &c->Object;
+static void ApplyChangedWingModel(CHARACTER* c, const PCHANGE_CHARACTER_EXTENDED* Data, int Type)
+{
+    auto* o = &c->Object;
+    if (Data->ItemGroup == 0xFF)
+    {
+        if (c->Wing.Type == MODEL_WING_OF_RUIN || c->Wing.Type == MODEL_CAPE_OF_LORD ||
+            c->Wing.Type == MODEL_WING + 130 || c->Wing.Type == MODEL_CAPE_OF_FIGHTER ||
+            c->Wing.Type == MODEL_CAPE_OF_OVERRULE || c->Wing.Type == MODEL_WING + 135 ||
+            c->Wing.Type == MODEL_CAPE_OF_EMPEROR)
+        {
+            DeleteCloth(c, o);
+        }
+        c->Wing.Type = -1;
+    }
+    else
+    {
+        c->Wing.Type  = MODEL_ITEM + Type;
+        c->Wing.Level = 0;
+        if (c->Wing.Type == MODEL_WING_OF_RUIN || c->Wing.Type == MODEL_CAPE_OF_LORD ||
+            c->Wing.Type == MODEL_WING + 130 || c->Wing.Type == MODEL_CAPE_OF_FIGHTER ||
+            c->Wing.Type == MODEL_CAPE_OF_OVERRULE || c->Wing.Type == MODEL_WING + 135 ||
+            c->Wing.Type == MODEL_CAPE_OF_EMPEROR)
+        {
+            DeleteCloth(c, o);
+        }
+    }
+}
 
-    int Type = ((Data->ItemGroup & 0xF) * MAX_ITEM_INDEX) | Data->ItemNumber;
-    //BYTE Level = Data->Item[1] & 0xf;
-    //BYTE Option = Data->Item[3] & 63;
-    //BYTE ExtOption = Data->Item[4];
-
-    g_ConsoleDebug->Write(
-        MCD_RECEIVE,
-        L"0x25 ReceiveChangePlayer Key(0x%04X) Item Slot(0x%02X) Group(0x%02X) Number(0x%04X) Level(0x%02X)", Data->Key,
-        Data->ItemSlot, Data->ItemGroup, Data->ItemNumber, Data->ItemLevel);
-
-    int maxClass = MAX_CLASS;
-
+static void ApplyReceivedEquipmentAppearance(CHARACTER* c, const PCHANGE_CHARACTER_EXTENDED* Data, int Type)
+{
     switch (Data->ItemSlot)
     {
         case 0:
@@ -2686,179 +2774,54 @@ void ReceiveChangePlayer(std::span<const BYTE> ReceiveBuffer)
             }
             break;
         case 2:
-            if (Data->ItemGroup == 0xFF)
-            {
-                c->BodyPart[BODYPART_HELM].Type                 = static_cast<int>(MODEL_BODY_HELM) + c->SkinIndex;
-                c->BodyPart[BODYPART_HELM].Level                = 0;
-                c->BodyPart[BODYPART_HELM].ExcellentFlags       = 0;
-                c->BodyPart[BODYPART_HELM].AncientDiscriminator = 0;
-            }
-            else
-            {
-                c->BodyPart[BODYPART_HELM].Type                 = MODEL_ITEM + Type;
-                c->BodyPart[BODYPART_HELM].Level                = Data->ItemLevel;
-                c->BodyPart[BODYPART_HELM].ExcellentFlags       = Data->ExcellentFlags;
-                c->BodyPart[BODYPART_HELM].AncientDiscriminator = Data->AncientDiscriminator;
-            }
+            ApplyChangedArmorPart(c, Data, Type, BODYPART_HELM, MODEL_BODY_HELM);
             break;
         case 3:
-            if (Data->ItemGroup == 0xFF)
-            {
-                c->BodyPart[BODYPART_ARMOR].Type                 = static_cast<int>(MODEL_BODY_ARMOR) + c->SkinIndex;
-                c->BodyPart[BODYPART_ARMOR].Level                = 0;
-                c->BodyPart[BODYPART_ARMOR].ExcellentFlags       = 0;
-                c->BodyPart[BODYPART_ARMOR].AncientDiscriminator = 0;
-            }
-            else
-            {
-                c->BodyPart[BODYPART_ARMOR].Type                 = MODEL_ITEM + Type;
-                c->BodyPart[BODYPART_ARMOR].Level                = Data->ItemLevel;
-                c->BodyPart[BODYPART_ARMOR].ExcellentFlags       = Data->ExcellentFlags;
-                c->BodyPart[BODYPART_ARMOR].AncientDiscriminator = Data->AncientDiscriminator;
-            }
+            ApplyChangedArmorPart(c, Data, Type, BODYPART_ARMOR, MODEL_BODY_ARMOR);
             break;
         case 4:
-            if (Data->ItemGroup == 0xFF)
-            {
-                c->BodyPart[BODYPART_PANTS].Type                 = static_cast<int>(MODEL_BODY_PANTS) + c->SkinIndex;
-                c->BodyPart[BODYPART_PANTS].Level                = 0;
-                c->BodyPart[BODYPART_PANTS].ExcellentFlags       = 0;
-                c->BodyPart[BODYPART_PANTS].AncientDiscriminator = 0;
-            }
-            else
-            {
-                c->BodyPart[BODYPART_PANTS].Type                 = MODEL_ITEM + Type;
-                c->BodyPart[BODYPART_PANTS].Level                = Data->ItemLevel;
-                c->BodyPart[BODYPART_PANTS].ExcellentFlags       = Data->ExcellentFlags;
-                c->BodyPart[BODYPART_PANTS].AncientDiscriminator = Data->AncientDiscriminator;
-            }
+            ApplyChangedArmorPart(c, Data, Type, BODYPART_PANTS, MODEL_BODY_PANTS);
             break;
         case 5:
-            if (Data->ItemGroup == 0xFF)
-            {
-                c->BodyPart[BODYPART_GLOVES].Type                 = static_cast<int>(MODEL_BODY_GLOVES) + c->SkinIndex;
-                c->BodyPart[BODYPART_GLOVES].Level                = 0;
-                c->BodyPart[BODYPART_GLOVES].ExcellentFlags       = 0;
-                c->BodyPart[BODYPART_GLOVES].AncientDiscriminator = 0;
-            }
-            else
-            {
-                c->BodyPart[BODYPART_GLOVES].Type                 = MODEL_ITEM + Type;
-                c->BodyPart[BODYPART_GLOVES].Level                = Data->ItemLevel;
-                c->BodyPart[BODYPART_GLOVES].ExcellentFlags       = Data->ExcellentFlags;
-                c->BodyPart[BODYPART_GLOVES].AncientDiscriminator = Data->AncientDiscriminator;
-            }
+            ApplyChangedArmorPart(c, Data, Type, BODYPART_GLOVES, MODEL_BODY_GLOVES);
             break;
         case 6:
-            if (Data->ItemGroup == 0xFF)
-            {
-                c->BodyPart[BODYPART_BOOTS].Type                 = static_cast<int>(MODEL_BODY_BOOTS) + c->SkinIndex;
-                c->BodyPart[BODYPART_BOOTS].Level                = 0;
-                c->BodyPart[BODYPART_BOOTS].ExcellentFlags       = 0;
-                c->BodyPart[BODYPART_BOOTS].AncientDiscriminator = 0;
-            }
-            else
-            {
-                c->BodyPart[BODYPART_BOOTS].Type                 = MODEL_ITEM + Type;
-                c->BodyPart[BODYPART_BOOTS].Level                = Data->ItemLevel;
-                c->BodyPart[BODYPART_BOOTS].ExcellentFlags       = Data->ExcellentFlags;
-                c->BodyPart[BODYPART_BOOTS].AncientDiscriminator = Data->AncientDiscriminator;
-            }
+            ApplyChangedArmorPart(c, Data, Type, BODYPART_BOOTS, MODEL_BODY_BOOTS);
             break;
         case 7:
-            if (Data->ItemGroup == 0xFF)
-            {
-                if (c->Wing.Type == MODEL_WING_OF_RUIN || c->Wing.Type == MODEL_CAPE_OF_LORD ||
-                    c->Wing.Type == MODEL_WING + 130 || c->Wing.Type == MODEL_CAPE_OF_FIGHTER ||
-                    c->Wing.Type == MODEL_CAPE_OF_OVERRULE || c->Wing.Type == MODEL_WING + 135 ||
-                    c->Wing.Type == MODEL_CAPE_OF_EMPEROR)
-                {
-                    DeleteCloth(c, o);
-                }
-                c->Wing.Type = -1;
-            }
-            else
-            {
-                c->Wing.Type  = MODEL_ITEM + Type;
-                c->Wing.Level = 0;
-                if (c->Wing.Type == MODEL_WING_OF_RUIN || c->Wing.Type == MODEL_CAPE_OF_LORD ||
-                    c->Wing.Type == MODEL_WING + 130 || c->Wing.Type == MODEL_CAPE_OF_FIGHTER ||
-                    c->Wing.Type == MODEL_CAPE_OF_OVERRULE || c->Wing.Type == MODEL_WING + 135 ||
-                    c->Wing.Type == MODEL_CAPE_OF_EMPEROR)
-                {
-                    DeleteCloth(c, o);
-                }
-            }
+            ApplyChangedWingModel(c, Data, Type);
             break;
         case 8:
-            if (Data->ItemGroup == 0xFF)
-            {
-                c->Helper.Type = -1;
-                DeleteMount(o);
-                ThePetProcess().DeletePet(c, c->Helper.Type, true);
-            }
-            else
-            {
-                c->Helper.Type  = MODEL_ITEM + Type;
-                c->Helper.Level = 0;
-                switch (Type)
-                {
-                    case ITEM_HELPER:
-                        CreateMount(MODEL_HELPER, o->Position, o);
-                        break;
-                    case ITEM_HORN_OF_UNIRIA:
-                        CreateMount(MODEL_UNICON, o->Position, o);
-                        break;
-                    case ITEM_HORN_OF_DINORANT:
-                        CreateMount(MODEL_PEGASUS, o->Position, o);
-                        break;
-                    case ITEM_DARK_HORSE_ITEM:
-                        CreateMount(MODEL_DARK_HORSE, o->Position, o);
-                        break;
-                    case ITEM_HORN_OF_FENRIR:
-                        c->Helper.ExcellentFlags = Data->ExcellentFlags;
-                        if (Data->ExcellentFlags == 0x01)
-                        {
-                            CreateMount(MODEL_FENRIR_BLACK, o->Position, o);
-                        }
-                        else if (Data->ExcellentFlags == 0x02)
-                        {
-                            CreateMount(MODEL_FENRIR_BLUE, o->Position, o);
-                        }
-                        else if (Data->ExcellentFlags == 0x04)
-                        {
-                            CreateMount(MODEL_FENRIR_GOLD, o->Position, o);
-                        }
-                        else
-                        {
-                            CreateMount(MODEL_FENRIR_RED, o->Position, o);
-                        }
-                        break;
-                    case ITEM_DEMON:
-                    case ITEM_SPIRIT_OF_GUARDIAN: {
-                        {
-                            ThePetProcess().CreatePet(Type, c->Helper.Type, o->Position, c);
-                        }
-                    }
-                    break;
-                    case ITEM_PET_RUDOLF:
-                        ThePetProcess().CreatePet(Type, c->Helper.Type, o->Position, c);
-                        break;
-                    case ITEM_PET_PANDA:
-                        ThePetProcess().CreatePet(Type, c->Helper.Type, o->Position, c);
-                        break;
-                    case ITEM_PET_UNICORN:
-                        ThePetProcess().CreatePet(Type, c->Helper.Type, o->Position, c);
-                        break;
-                    case ITEM_PET_SKELETON:
-                        ThePetProcess().CreatePet(Type, c->Helper.Type, o->Position, c);
-                        break;
-                }
-            }
+            ApplyChangedHelperModel(c, Data, Type);
             break;
     }
+}
 
-    // Ancient full-set glow state (purple aura) is sent explicitly per equipment change.
+void ReceiveChangePlayer(std::span<const BYTE> ReceiveBuffer)
+{
+    auto Data = safe_cast<PCHANGE_CHARACTER_EXTENDED>(ReceiveBuffer);
+    if (Data == nullptr)
+    {
+        assert(false);
+        return;
+    }
+
+    int Key   = Data->Key;
+    int Index = FindCharacterIndex(Key);
+    if (Index < 0 || Index >= MAX_CHARACTERS_CLIENT)
+        return;
+
+    CHARACTER* c = &CharactersClient[Index];
+
+    int Type = ((Data->ItemGroup & 0xF) * MAX_ITEM_INDEX) | Data->ItemNumber;
+
+    g_ConsoleDebug->Write(
+        MCD_RECEIVE,
+        L"0x25 ReceiveChangePlayer Key(0x%04X) Item Slot(0x%02X) Group(0x%02X) Number(0x%04X) Level(0x%02X)", Data->Key,
+        Data->ItemSlot, Data->ItemGroup, Data->ItemNumber, Data->ItemLevel);
+
+    ApplyReceivedEquipmentAppearance(c, Data, Type);
+
     c->ExtendState = Data->IsAncientSetComplete > 0;
 
     ChangeChaosCastleUnit(c);
@@ -2870,61 +2833,14 @@ void RegisterBuff(eBuffState buff, OBJECT* o, const int bufftime = 0);
 
 void UnRegisterBuff(eBuffState buff, OBJECT* o);
 
-void ReceiveCreatePlayerViewportExtended(std::span<const BYTE> ReceiveBuffer)
+static void ApplyPlayerViewportPose(CHARACTER* c, BYTE flags)
 {
-    auto Data = safe_cast<PCREATE_CHARACTER_EXTENDED>(ReceiveBuffer);
-    if (Data == nullptr)
-    {
-        assert(false);
-        return;
-    }
-
-    WORD Key        = Data->Key;
-    int  CreateFlag = (Key >> 15);
-    Key &= 0x7FFF;
-
-    //if (Index != MAX_CHARACTERS_CLIENT)
-    //{
-    //auto BackUpGuildMarkIndex = CharactersClient[Index].GuildMarkIndex;
-    //auto BackUpGuildStatus = CharactersClient[Index].GuildStatus;
-    //auto BackUpGuildType = CharactersClient[Index].GuildType;
-    //auto BackUpGuildRelationShip = CharactersClient[Index].GuildRelationShip;
-    //auto BackUpGuildMasterKillCount = CharactersClient[Index].GuildMasterKillCount;
-    //auto EtcPart = CharactersClient[Index].EtcPart;
-    //BYTE BackupCtlcode = 0;
-    //if (&CharactersClient[Index] == Hero)
-    //{
-    //    BackupCtlcode = CharactersClient[Index].CtlCode;
-    //}
-    //}
-
-    CHARACTER* c = CreateCharacter(Key, MODEL_PLAYER, Data->PositionX, Data->PositionY, 0);
-    if (c == nullptr)
-    {
-        return;
-    }
-    memset(c->ID, 0, sizeof c->ID);
-    CMultiLanguage::ConvertFromUtf8(c->ID, Data->ID, MAX_USERNAME_SIZE);
-    OBJECT* o = &c->Object;
-    //DeleteCloth(c, o);
-    c->Class           = gCharacterManager.ChangeServerClassTypeToClientClassType(Data->Class);
-    c->SkinIndex       = gCharacterManager.GetSkinModelIndex(c->Class);
-    c->Skin            = 0;
-    c->AttackSpeed     = Data->AttackSpeed;
-    c->MagicSpeed      = Data->MagicSpeed;
-    c->PK              = Data->RotationAndHeroState & 0xf;
-    c->Object.Angle[2] = ((float)(Data->RotationAndHeroState >> 4) - 1.f) * 45.f;
-    o->Kind            = KIND_PLAYER;
-    o->Type            = MODEL_PLAYER;
-    c->PositionX       = Data->PositionX;
-    c->PositionY       = Data->PositionY;
-    c->TargetX         = Data->TargetX;
-    c->TargetY         = Data->TargetY;
-    switch (Data->Flags & 0x07)
+    auto* o = &c->Object;
+    switch (flags & 0x07)
     {
         case 1:
             CreateTeleportEnd(o);
-            // AddDebugText(ReceiveBuffer, Size);
+
             break;
         case 2:
             if (!gCharacterManager.IsFemale(c->Class))
@@ -2945,10 +2861,22 @@ void ReceiveCreatePlayerViewportExtended(std::span<const BYTE> ReceiveBuffer)
                 SetAction(o, PLAYER_HEALING_FEMALE1);
             break;
     }
+}
 
-    g_ConsoleDebug->Write(MCD_RECEIVE, L"(RCPV)ID : %ls | sX : %d | sY : %d | tX : %d | tY : %d", c->ID, c->PositionX,
-                          c->PositionY, c->TargetX, c->TargetY);
+static void ApplyPlayerViewportBuffs(CHARACTER* character, std::span<const BYTE> buffs)
+{
+    auto* object = &character->Object;
+    for (const auto wireBuff : buffs)
+    {
+        const auto buff = static_cast<eBuffState>(wireBuff);
+        RegisterBuff(buff, object);
+        battleCastle::SettingBattleFormation(character, buff);
+        g_ConsoleDebug->Write(MCD_RECEIVE, L"ID : %ls, Buff : %d", character->ID, static_cast<int>(buff));
+    }
+}
 
+static void ApplyPlayerViewportArrival(CHARACTER* c, OBJECT* o, int CreateFlag, const PCREATE_CHARACTER_EXTENDED* Data)
+{
     if (CreateFlag)
     {
         c->Object.Position[0] = ((c->PositionX) + 0.5f) * TERRAIN_SCALE;
@@ -2965,6 +2893,49 @@ void ReceiveCreatePlayerViewportExtended(std::span<const BYTE> ReceiveBuffer)
     {
         CreateJoint(BITMAP_FLARE + 1, o->Position, o->Position, o->Angle, 8, o, 20.f);
     }
+}
+
+void ReceiveCreatePlayerViewportExtended(std::span<const BYTE> ReceiveBuffer)
+{
+    auto Data = safe_cast<PCREATE_CHARACTER_EXTENDED>(ReceiveBuffer);
+    if (Data == nullptr)
+    {
+        assert(false);
+        return;
+    }
+
+    WORD Key        = Data->Key;
+    int  CreateFlag = (Key >> 15);
+    Key &= 0x7FFF;
+
+    CHARACTER* c = CreateCharacter(Key, MODEL_PLAYER, Data->PositionX, Data->PositionY, 0);
+    if (c == nullptr)
+    {
+        return;
+    }
+    memset(c->ID, 0, sizeof c->ID);
+    CMultiLanguage::ConvertFromUtf8(c->ID, Data->ID, MAX_USERNAME_SIZE);
+    OBJECT* o = &c->Object;
+
+    c->Class           = gCharacterManager.ChangeServerClassTypeToClientClassType(Data->Class);
+    c->SkinIndex       = gCharacterManager.GetSkinModelIndex(c->Class);
+    c->Skin            = 0;
+    c->AttackSpeed     = Data->AttackSpeed;
+    c->MagicSpeed      = Data->MagicSpeed;
+    c->PK              = Data->RotationAndHeroState & 0xf;
+    c->Object.Angle[2] = ((float)(Data->RotationAndHeroState >> 4) - 1.f) * 45.f;
+    o->Kind            = KIND_PLAYER;
+    o->Type            = MODEL_PLAYER;
+    c->PositionX       = Data->PositionX;
+    c->PositionY       = Data->PositionY;
+    c->TargetX         = Data->TargetX;
+    c->TargetY         = Data->TargetY;
+    ApplyPlayerViewportPose(c, Data->Flags);
+
+    g_ConsoleDebug->Write(MCD_RECEIVE, L"(RCPV)ID : %ls | sX : %d | sY : %d | tX : %d | tY : %d", c->ID, c->PositionX,
+                          c->PositionY, c->TargetX, c->TargetY);
+
+    ApplyPlayerViewportArrival(c, o, CreateFlag, Data);
 
     int Index = FindCharacterIndex(Key);
     if (Index >= 0 && Index < MAX_CHARACTERS_CLIENT)
@@ -2972,43 +2943,129 @@ void ReceiveCreatePlayerViewportExtended(std::span<const BYTE> ReceiveBuffer)
         ReadEquipmentExtended(Index, Data->Flags, Data->Equipment);
     }
 
-    //if ((Data->Flags & 0x07) == 1)
-    //{
-    //    // after teleport between servers, restore some previous values.
-    //    c->GuildMarkIndex = BackUpGuildMarkIndex;
-    //    c->GuildStatus = BackUpGuildStatus;
-    //    c->GuildType = BackUpGuildType;
-    //    c->GuildRelationShip = BackUpGuildRelationShip;
-    //    c->EtcPart = EtcPart;
-    //    c->GuildMasterKillCount = BackUpGuildMasterKillCount;
-
-    //    if (&CharactersClient[Index] == Hero)
-    //    {
-    //        c->CtlCode = BackupCtlcode;
-    //    }
-    //}
-
     if (Data->s_BuffCount > 0 && ReceiveBuffer.size() > sizeof(PCREATE_CHARACTER_EXTENDED))
     {
         const size_t availableBuffs = ReceiveBuffer.size() - sizeof(PCREATE_CHARACTER_EXTENDED);
         const size_t buffCount      = std::min<size_t>(Data->s_BuffCount, availableBuffs);
         auto         buffs          = ReceiveBuffer.subspan(sizeof(PCREATE_CHARACTER_EXTENDED), buffCount);
 
-        for (size_t j = 0; j < buffCount; ++j)
-        {
-            auto buff = static_cast<eBuffState>(buffs[j]);
-            RegisterBuff(buff, o);
-            battleCastle::SettingBattleFormation(c, buff);
-            g_ConsoleDebug->Write(MCD_RECEIVE, L"ID : %ls, Buff : %d", c->ID, static_cast<int>(buff));
-        }
-
-        if (gMapManager.InBattleCastle() && battleCastle::IsBattleCastleStart())
-        {
-            //g_pSiegeWarfare->InitSkillUI();
-        }
+        ApplyPlayerViewportBuffs(c, buffs);
     }
 
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0x12 [ReceiveCreatePlayerViewportExtended]");
+}
+
+static void SetTransformedViewportMotionAndEquipment(
+    const PCREATE_TRANSFORM_EXTENDED* Data2, CHARACTER* c, WORD Key, int CreateFlag)
+{
+    auto* o = &c->Object;
+    c->PositionX       = Data2->PositionX;
+    c->PositionY       = Data2->PositionY;
+    c->TargetX         = Data2->PositionX;
+    c->TargetY         = Data2->PositionY;
+    c->Object.Angle[2] = ((float)(Data2->Path >> 4) - 1.f) * 45.f;
+
+    if (CreateFlag)
+    {
+        c->Object.Position[0] = ((c->PositionX) + 0.5f) * TERRAIN_SCALE;
+        c->Object.Position[1] = ((c->PositionY) + 0.5f) * TERRAIN_SCALE;
+        c->Object.Alpha       = 0.f;
+        CreateEffect(MODEL_MAGIC_CIRCLE1, o->Position, o->Angle, o->Light, 0, o);
+        CreateParticle(BITMAP_LIGHTNING + 1, o->Position, o->Angle, o->Light, 2, 1.f, o);
+    }
+    else if (PathFinding2((c->PositionX), (c->PositionY), Data2->TargetX, Data2->TargetY, &c->Path))
+    {
+        c->Movement = true;
+    }
+
+    memset(c->ID, 0, sizeof(c->ID));
+    CMultiLanguage::ConvertFromUtf8(c->ID, Data2->ID, MAX_USERNAME_SIZE);
+
+    int extIndex = FindCharacterIndex(Key);
+    if (extIndex >= 0 && extIndex < MAX_CHARACTERS_CLIENT)
+    {
+        ChangeCharacterExt(extIndex, const_cast<BYTE*>(Data2->Equipment));
+    }
+}
+
+static bool ApplyTransformedViewportEntry(const PCREATE_TRANSFORM_EXTENDED* Data2, std::span<const BYTE> buffSpan)
+{
+    WORD Key        = ((WORD)(Data2->KeyH) << 8) + Data2->KeyL;
+    int  CreateFlag = (Key >> 15);
+    Key &= 0x7FFF;
+
+    wchar_t characterName[MAX_USERNAME_SIZE + 1]{};
+    CMultiLanguage::ConvertFromUtf8(characterName, Data2->ID, MAX_USERNAME_SIZE);
+
+    int iIndex = FindCharacterIndex(Key);
+
+    short sBackUpGuildMarkIndex        = -1;
+    BYTE  byBackUpGuildStatus          = 0;
+    BYTE  byBackUpGuildType            = 0;
+    BYTE  byBackUpGuildRelationShip    = 0;
+    BYTE  byBackUpGuildMasterKillCount = 0;
+    BYTE  byEtcPart                    = 0;
+    BYTE  byBackupCtlcode              = 0;
+
+    if (iIndex >= 0 && iIndex < MAX_CHARACTERS_CLIENT)
+    {
+        CHARACTER* pCha              = &CharactersClient[iIndex];
+        sBackUpGuildMarkIndex        = pCha->GuildMarkIndex;
+        byBackUpGuildStatus          = pCha->GuildStatus;
+        byBackUpGuildType            = pCha->GuildType;
+        byBackUpGuildRelationShip    = pCha->GuildRelationShip;
+        byBackUpGuildMasterKillCount = pCha->GuildMasterKillCount;
+        byEtcPart                    = pCha->EtcPart;
+        byBackupCtlcode              = pCha->CtlCode;
+    }
+
+    if (FindText(characterName, L"webzen"))
+        return true;
+
+    auto Class = gCharacterManager.ChangeServerClassTypeToClientClassType(Data2->Class);
+
+    auto Type = (EMonsterType)(((WORD)(Data2->TypeH) << 8) + Data2->TypeL);
+
+    CHARACTER* c = CreateMonster(Type, Data2->PositionX, Data2->PositionY, Key);
+    if (c == nullptr)
+        return false;
+    OBJECT* o = &c->Object;
+
+    if (c->MonsterIndex == MONSTER_GIANT)
+    {
+        o->Scale = 0.8f;
+    }
+
+    if (Type == MONSTER_JACK_OLANTERN)
+    {
+        DeleteCloth(c, o);
+    }
+
+    if (Type == MONSTER_MU_ALLIES || Type == MONSTER_ILLUSION_SORCERER)
+    {
+        DeleteCloth(c, o);
+    }
+
+    DeleteCloth(c, o);
+
+    c->GuildMarkIndex       = sBackUpGuildMarkIndex;
+    c->GuildStatus          = byBackUpGuildStatus;
+    c->GuildType            = byBackUpGuildType;
+    c->GuildRelationShip    = byBackUpGuildRelationShip;
+    c->GuildMasterKillCount = byBackUpGuildMasterKillCount;
+    c->EtcPart              = byEtcPart;
+    c->CtlCode              = byBackupCtlcode;
+    c->Class                = Class;
+    c->SkinIndex            = gCharacterManager.GetSkinModelIndex(c->Class);
+    c->PK                   = Data2->Path & 0xf;
+    o->Kind                 = KIND_PLAYER;
+    c->Change               = true;
+
+
+    ApplyPlayerViewportBuffs(c, buffSpan);
+
+    SetTransformedViewportMotionAndEquipment(Data2, c, Key, CreateFlag);
+    return true;
 }
 
 void ReceiveCreateTransformViewport(std::span<const BYTE> ReceiveBuffer)
@@ -3038,114 +3095,9 @@ void ReceiveCreateTransformViewport(std::span<const BYTE> ReceiveBuffer)
             break;
         }
 
-        WORD Key        = ((WORD)(Data2->KeyH) << 8) + Data2->KeyL;
-        int  CreateFlag = (Key >> 15);
-        Key &= 0x7FFF;
-
-        wchar_t characterName[MAX_USERNAME_SIZE + 1]{};
-        CMultiLanguage::ConvertFromUtf8(characterName, Data2->ID, MAX_USERNAME_SIZE);
-
-        int iIndex = FindCharacterIndex(Key);
-
-        short sBackUpGuildMarkIndex        = -1;
-        BYTE  byBackUpGuildStatus          = 0;
-        BYTE  byBackUpGuildType            = 0;
-        BYTE  byBackUpGuildRelationShip    = 0;
-        BYTE  byBackUpGuildMasterKillCount = 0;
-        BYTE  byEtcPart                    = 0;
-        BYTE  byBackupCtlcode              = 0;
-
-        if (iIndex >= 0 && iIndex < MAX_CHARACTERS_CLIENT)
-        {
-            CHARACTER* pCha              = &CharactersClient[iIndex];
-            sBackUpGuildMarkIndex        = pCha->GuildMarkIndex;
-            byBackUpGuildStatus          = pCha->GuildStatus;
-            byBackUpGuildType            = pCha->GuildType;
-            byBackUpGuildRelationShip    = pCha->GuildRelationShip;
-            byBackUpGuildMasterKillCount = pCha->GuildMasterKillCount;
-            byEtcPart                    = pCha->EtcPart;
-            byBackupCtlcode              = pCha->CtlCode;
-        }
-
-        if (FindText(characterName, L"webzen") == false)
-        {
-            auto Class = gCharacterManager.ChangeServerClassTypeToClientClassType(Data2->Class);
-
-            auto Type = (EMonsterType)(((WORD)(Data2->TypeH) << 8) + Data2->TypeL);
-
-            CHARACTER* c = CreateMonster(Type, Data2->PositionX, Data2->PositionY, Key);
-            if (c == nullptr)
-                break;
-            OBJECT* o = &c->Object;
-
-            if (c->MonsterIndex == MONSTER_GIANT)
-            {
-                o->Scale = 0.8f;
-            }
-
-            if (Type == MONSTER_JACK_OLANTERN)
-            {
-                DeleteCloth(c, o);
-            }
-
-            if (Type == MONSTER_MU_ALLIES || Type == MONSTER_ILLUSION_SORCERER)
-            {
-                DeleteCloth(c, o);
-            }
-
-            DeleteCloth(c, o);
-
-            c->GuildMarkIndex       = sBackUpGuildMarkIndex;
-            c->GuildStatus          = byBackUpGuildStatus;
-            c->GuildType            = byBackUpGuildType;
-            c->GuildRelationShip    = byBackUpGuildRelationShip;
-            c->GuildMasterKillCount = byBackUpGuildMasterKillCount;
-            c->EtcPart              = byEtcPart;
-            c->CtlCode              = byBackupCtlcode;
-            c->Class                = Class;
-            c->SkinIndex            = gCharacterManager.GetSkinModelIndex(c->Class);
-            c->PK                   = Data2->Path & 0xf;
-            o->Kind                 = KIND_PLAYER;
-            c->Change               = true;
-
-            const auto buffSpan = ReceiveBuffer.subspan(static_cast<size_t>(Offset) + baseEntrySize, buffCount);
-            for (size_t j = 0; j < buffCount; ++j)
-            {
-                const auto buffState = static_cast<eBuffState>(buffSpan[j]);
-                RegisterBuff(buffState, o);
-                battleCastle::SettingBattleFormation(c, buffState);
-
-                g_ConsoleDebug->Write(MCD_RECEIVE, L"ID : %ls, Buff : %d", c->ID, static_cast<int>(buffSpan[j]));
-            }
-
-            c->PositionX       = Data2->PositionX;
-            c->PositionY       = Data2->PositionY;
-            c->TargetX         = Data2->PositionX;
-            c->TargetY         = Data2->PositionY;
-            c->Object.Angle[2] = ((float)(Data2->Path >> 4) - 1.f) * 45.f;
-
-            if (CreateFlag)
-            {
-                c->Object.Position[0] = ((c->PositionX) + 0.5f) * TERRAIN_SCALE;
-                c->Object.Position[1] = ((c->PositionY) + 0.5f) * TERRAIN_SCALE;
-                c->Object.Alpha       = 0.f;
-                CreateEffect(MODEL_MAGIC_CIRCLE1, o->Position, o->Angle, o->Light, 0, o);
-                CreateParticle(BITMAP_LIGHTNING + 1, o->Position, o->Angle, o->Light, 2, 1.f, o);
-            }
-            else if (PathFinding2((c->PositionX), (c->PositionY), Data2->TargetX, Data2->TargetY, &c->Path))
-            {
-                c->Movement = true;
-            }
-
-            memset(c->ID, 0, sizeof(c->ID));
-            CMultiLanguage::ConvertFromUtf8(c->ID, Data2->ID, MAX_USERNAME_SIZE);
-
-            int extIndex = FindCharacterIndex(Key);
-            if (extIndex >= 0 && extIndex < MAX_CHARACTERS_CLIENT)
-            {
-                ChangeCharacterExt(extIndex, const_cast<BYTE*>(Data2->Equipment));
-            }
-        }
+        const auto buffSpan = ReceiveBuffer.subspan(static_cast<size_t>(Offset) + baseEntrySize, buffCount);
+        if (!ApplyTransformedViewportEntry(Data2, buffSpan))
+            break;
 
         Offset += static_cast<int>(entrySize);
     }
@@ -3243,6 +3195,143 @@ void AppearMonster(CHARACTER* c)
     }
 }
 
+static void SetMonsterViewportFacing(CHARACTER* c, BYTE path)
+{
+    auto* o = &c->Object;
+    float fAngle = 45.0f;
+    if (o->Type == MODEL_BALLISTA)
+    {
+        if (c->PositionY == 90)
+            fAngle = 0.0f;
+        if (c->PositionX == 62)
+            fAngle = -135.0f;
+        if (c->PositionX == 183)
+            fAngle = 90.0f;
+    }
+    else if (o->Type == MODEL_KANTURU2ND_ENTER_NPC)
+    {
+        o->m_fEdgeScale = 1.0f;
+        fAngle          = 90.f;
+    }
+
+    c->Object.Angle[2] = ((float)(path >> 4) - 1.f) * fAngle;
+
+    if (o->Type >= MODEL_LITTLESANTA + 1 && o->Type <= MODEL_LITTLESANTA + 4)
+    {
+        c->Object.Angle[2] = 90.f;
+    }
+    else if (o->Type >= MODEL_LITTLESANTA + 6 && o->Type <= MODEL_LITTLESANTA + 7)
+    {
+        c->Object.Angle[2] = 90.f;
+    }
+    else if (o->Type == MODEL_XMAS2008_SANTA_NPC)
+    {
+        c->Object.Angle[2] = 20.f;
+    }
+    else if (o->Type == MODEL_UNITEDMARKETPLACE_JULIA)
+    {
+
+        c->Object.Angle[2] = 49.0f;
+
+    }
+}
+
+static void ApplyMonsterViewportMotion(
+    const PCREATE_MONSTER* Data2, CHARACTER* c, WORD Key, int CreateFlag, int TeleportFlag)
+{
+    auto* o = &c->Object;
+    if (gMapManager.InBattleCastle() && c->MonsterIndex == MONSTER_CASTLE_GATE1)
+    {
+        if (g_isCharacterBuff((&c->Object), eBuff_CastleGateIsOpen))
+        {
+            SetAction(&c->Object, 1);
+            battleCastle::SetCastleGate_Attribute(Data2->PositionX, Data2->PositionY, 0);
+        }
+        else
+        {
+            SetAction(&c->Object, 0);
+            battleCastle::SetCastleGate_Attribute(Data2->PositionX, Data2->PositionY, 1);
+        }
+    }
+    if (CreateFlag)
+    {
+        AppearMonster(c);
+    }
+    else if (gMapManager.WorldActive == WD_39KANTURU_3RD && o->Type == MODEL_DARK_SKULL_SOLDIER_5 && TeleportFlag)
+    {
+        vec3_t Light;
+        Vector(1.0f, 1.0f, 1.0f, Light);
+        o->AlphaTarget = 1.f;
+        CreateEffect(BITMAP_SPARK + 1, o->Position, o->Angle, Light);
+        CreateEffect(BITMAP_SPARK + 1, o->Position, o->Angle, Light);
+        PlayBuffer(SOUND_KANTURU_3RD_NIGHTMARE_TELE);
+    }
+
+    int iDefaultWall = TW_CHARACTER;
+
+    if (gMapManager.WorldActive >= WD_65DOPPLEGANGER1 && gMapManager.WorldActive <= WD_68DOPPLEGANGER4 &&
+        Key != HeroKey)
+    {
+        iDefaultWall = TW_NOMOVE;
+    }
+
+    if (PathFinding2(c->PositionX, c->PositionY, Data2->TargetX, Data2->TargetY, &c->Path, 0.0f, iDefaultWall))
+    {
+        c->Movement = true;
+    }
+    else
+    {
+        c->Movement = false;
+    }
+}
+
+static bool ApplyMonsterViewportEntry(const PCREATE_MONSTER* Data2, std::span<const BYTE> buffSpan)
+{
+    WORD Key = ((WORD)(Data2->KeyH) << 8) + Data2->KeyL;
+
+    BYTE bMyMob      = (Data2->TypeH) & 0x80;
+    BYTE byBuildTime = (Data2->TypeH & 0x70) >> 4;
+    auto Type        = (EMonsterType)(((WORD)(Data2->TypeH & 0x03) << 8) + Data2->TypeL);
+
+    int CreateFlag   = (Key >> 15);
+    int TeleportFlag = (Data2->KeyH & 0x40) >> 6;
+
+    Key &= 0x7FFF;
+    CHARACTER* c = CreateMonster(Type, Data2->PositionX, Data2->PositionY, Key);
+
+    g_ConsoleDebug->Write(MCD_RECEIVE, L"0x13 [ReceiveCreateMonsterViewport(Type : %d | Key : %d)]", Type, Key);
+
+    if (c == nullptr)
+        return false;
+
+    OBJECT* o = &c->Object;
+    if (IsMonster(c))
+    {
+        MUHelper::g_MuHelper.AddTarget(Key, false);
+    }
+
+
+    for (size_t j = 0; j < buffSpan.size(); ++j)
+    {
+        RegisterBuff(static_cast<eBuffState>(buffSpan[j]), o);
+
+        g_ConsoleDebug->Write(MCD_RECEIVE, L"ID : %ls, Buff : %d", c->ID, static_cast<int>(buffSpan[j]));
+    }
+
+    SetMonsterViewportFacing(c, Data2->Path);
+
+    c->PositionX = Data2->PositionX;
+    c->PositionY = Data2->PositionY;
+    c->TargetX   = Data2->PositionX;
+    c->TargetY   = Data2->PositionY;
+
+    c->m_byFriend    = bMyMob;
+    o->m_byBuildTime = byBuildTime;
+
+    ApplyMonsterViewportMotion(Data2, c, Key, CreateFlag, TeleportFlag);
+    return true;
+}
+
 void ReceiveCreateMonsterViewport(std::span<const BYTE> ReceiveBuffer)
 {
     auto Data = safe_cast<PWHEADER_DEFAULT_WORD>(ReceiveBuffer, "ReceiveCreateMonsterViewport");
@@ -3268,128 +3357,89 @@ void ReceiveCreateMonsterViewport(std::span<const BYTE> ReceiveBuffer)
             break;
         }
 
-        WORD Key = ((WORD)(Data2->KeyH) << 8) + Data2->KeyL;
-
-        BYTE bMyMob      = (Data2->TypeH) & 0x80;
-        BYTE byBuildTime = (Data2->TypeH & 0x70) >> 4;
-        auto Type        = (EMonsterType)(((WORD)(Data2->TypeH & 0x03) << 8) + Data2->TypeL);
-
-        int CreateFlag   = (Key >> 15);
-        int TeleportFlag = (Data2->KeyH & 0x40) >> 6;
-
-        Key &= 0x7FFF;
-        CHARACTER* c = CreateMonster(Type, Data2->PositionX, Data2->PositionY, Key);
-
-        g_ConsoleDebug->Write(MCD_RECEIVE, L"0x13 [ReceiveCreateMonsterViewport(Type : %d | Key : %d)]", Type, Key);
-
-        if (c == nullptr)
-            break;
-
-        OBJECT* o = &c->Object;
-        if (IsMonster(c))
-        {
-            MUHelper::g_MuHelper.AddTarget(Key, false);
-        }
-
         const auto buffSpan = ReceiveBuffer.subspan(static_cast<size_t>(Offset) + baseEntrySize, buffCount);
-        for (size_t j = 0; j < buffCount; ++j)
-        {
-            RegisterBuff(static_cast<eBuffState>(buffSpan[j]), o);
-
-            g_ConsoleDebug->Write(MCD_RECEIVE, L"ID : %ls, Buff : %d", c->ID, static_cast<int>(buffSpan[j]));
-        }
-
-        float fAngle = 45.0f;
-        if (o->Type == MODEL_BALLISTA)
-        {
-            if (c->PositionY == 90)
-                fAngle = 0.0f;
-            if (c->PositionX == 62)
-                fAngle = -135.0f;
-            if (c->PositionX == 183)
-                fAngle = 90.0f;
-        }
-        else if (o->Type == MODEL_KANTURU2ND_ENTER_NPC)
-        {
-            o->m_fEdgeScale = 1.0f;
-            fAngle          = 90.f;
-        }
-
-        c->Object.Angle[2] = ((float)(Data2->Path >> 4) - 1.f) * fAngle;
-
-        if (o->Type >= MODEL_LITTLESANTA + 1 && o->Type <= MODEL_LITTLESANTA + 4)
-        {
-            c->Object.Angle[2] = 90.f;
-        }
-        else if (o->Type >= MODEL_LITTLESANTA + 6 && o->Type <= MODEL_LITTLESANTA + 7)
-        {
-            c->Object.Angle[2] = 90.f;
-        }
-        else if (o->Type == MODEL_XMAS2008_SANTA_NPC)
-        {
-            c->Object.Angle[2] = 20.f;
-        }
-        else if (o->Type == MODEL_UNITEDMARKETPLACE_JULIA)
-        {
-            //c->Object.Angle[2] = 44.0f;
-            c->Object.Angle[2] = 49.0f;
-            //c->Object.Angle[2] = 90.0f;
-        }
-
-        c->PositionX = Data2->PositionX;
-        c->PositionY = Data2->PositionY;
-        c->TargetX   = Data2->PositionX;
-        c->TargetY   = Data2->PositionY;
-
-        c->m_byFriend    = bMyMob;
-        o->m_byBuildTime = byBuildTime;
-
-        if (gMapManager.InBattleCastle() && c->MonsterIndex == MONSTER_CASTLE_GATE1)
-        {
-            if (g_isCharacterBuff((&c->Object), eBuff_CastleGateIsOpen))
-            {
-                SetAction(&c->Object, 1);
-                battleCastle::SetCastleGate_Attribute(Data2->PositionX, Data2->PositionY, 0);
-            }
-            else
-            {
-                SetAction(&c->Object, 0);
-                battleCastle::SetCastleGate_Attribute(Data2->PositionX, Data2->PositionY, 1);
-            }
-        }
-        if (CreateFlag)
-        {
-            AppearMonster(c);
-        }
-        else if (gMapManager.WorldActive == WD_39KANTURU_3RD && o->Type == MODEL_DARK_SKULL_SOLDIER_5 && TeleportFlag)
-        {
-            vec3_t Light;
-            Vector(1.0f, 1.0f, 1.0f, Light);
-            o->AlphaTarget = 1.f;
-            CreateEffect(BITMAP_SPARK + 1, o->Position, o->Angle, Light);
-            CreateEffect(BITMAP_SPARK + 1, o->Position, o->Angle, Light);
-            PlayBuffer(SOUND_KANTURU_3RD_NIGHTMARE_TELE);
-        }
-
-        int iDefaultWall = TW_CHARACTER;
-
-        if (gMapManager.WorldActive >= WD_65DOPPLEGANGER1 && gMapManager.WorldActive <= WD_68DOPPLEGANGER4 &&
-            Key != HeroKey)
-        {
-            iDefaultWall = TW_NOMOVE;
-        }
-
-        if (PathFinding2(c->PositionX, c->PositionY, Data2->TargetX, Data2->TargetY, &c->Path, 0.0f, iDefaultWall))
-        {
-            c->Movement = true;
-        }
-        else
-        {
-            c->Movement = false;
-        }
+        if (!ApplyMonsterViewportEntry(Data2, buffSpan))
+            break;
 
         Offset += static_cast<int>(entrySize);
     }
+}
+
+static void ApplySummonedViewportMotion(
+    const PCREATE_SUMMON* Data2, CHARACTER* c, EMonsterType Type, int CreateFlag)
+{
+    auto* o = &c->Object;
+    if (CreateFlag)
+    {
+        AppearMonster(c);
+        CreateEffect(MODEL_MAGIC_CIRCLE1, o->Position, o->Angle, o->Light, 0, o);
+        CreateParticle(BITMAP_LIGHTNING + 1, o->Position, o->Angle, o->Light, 2, 1.f, o);
+        if (Type >= 152 && Type <= 158)
+        {
+            o->PriorAnimationFrame = 0.f;
+            o->AnimationFrame      = 0.f;
+            PlayBuffer(SOUND_CHAOS_FALLING_STONE);
+        }
+    }
+    else if (PathFinding2(c->PositionX, c->PositionY, Data2->TargetX, Data2->TargetY, &c->Path))
+    {
+        c->Movement = true;
+    }
+}
+
+static bool ApplySummonedViewportEntry(const PCREATE_SUMMON* Data2, std::span<const BYTE> buffSpan)
+{
+    WORD Key        = ((WORD)(Data2->KeyH) << 8) + Data2->KeyL;
+    auto Type       = (EMonsterType)(((WORD)(Data2->TypeH) << 8) + Data2->TypeL);
+    int  CreateFlag = (Key >> 15);
+    Key &= 0x7FFF;
+
+    CHARACTER* c;
+
+    if (Type >= MONSTER_GATE_TO_KALIMA_1 && Type <= MONSTER_GATE_TO_KALIMA_7)
+    {
+        c = CreateHellGate(const_cast<char*>(Data2->ID), Key, Type, Data2->PositionX, Data2->PositionY, CreateFlag);
+    }
+    else
+    {
+        c = CreateMonster(Type, Data2->PositionX, Data2->PositionY, Key);
+    }
+
+    if (c == nullptr)
+        return false;
+
+    OBJECT* o = &c->Object;
+
+
+    for (size_t j = 0; j < buffSpan.size(); ++j)
+    {
+        RegisterBuff(static_cast<eBuffState>(buffSpan[j]), o);
+    }
+
+    c->Object.Angle[2] = ((float)(Data2->Path >> 4) - 1.f) * 45.f;
+    c->PositionX       = Data2->PositionX;
+    c->PositionY       = Data2->PositionY;
+    c->TargetX         = Data2->PositionX;
+    c->TargetY         = Data2->PositionY;
+    o->Kind            = KIND_PLAYER;
+    c->PK              = Data2->Path & 0xf;
+
+    if (c->PK >= PVP_MURDERER2)
+        c->Level = 1;
+
+    if (Type < 152 || Type > 158)
+    {
+        wchar_t Temp[MAX_USERNAME_SIZE + 1]{};
+        AppendWideTrunc(c->ID, I18N::Game::Of);
+        CMultiLanguage::ConvertFromUtf8(Temp, Data2->ID, MAX_USERNAME_SIZE);
+        AppendWideTrunc(c->ID, Temp);
+
+        memset(c->OwnerID, 0, sizeof(c->OwnerID));
+        CMultiLanguage::ConvertFromUtf8(c->OwnerID, Data2->ID, MAX_USERNAME_SIZE);
+    }
+
+    ApplySummonedViewportMotion(Data2, c, Type, CreateFlag);
+    return true;
 }
 
 void ReceiveCreateSummonViewport(std::span<const BYTE> ReceiveBuffer)
@@ -3417,71 +3467,9 @@ void ReceiveCreateSummonViewport(std::span<const BYTE> ReceiveBuffer)
             break;
         }
 
-        WORD Key        = ((WORD)(Data2->KeyH) << 8) + Data2->KeyL;
-        auto Type       = (EMonsterType)(((WORD)(Data2->TypeH) << 8) + Data2->TypeL);
-        int  CreateFlag = (Key >> 15);
-        Key &= 0x7FFF;
-
-        CHARACTER* c;
-
-        if (Type >= MONSTER_GATE_TO_KALIMA_1 && Type <= MONSTER_GATE_TO_KALIMA_7)
-        {
-            c = CreateHellGate(const_cast<char*>(Data2->ID), Key, Type, Data2->PositionX, Data2->PositionY, CreateFlag);
-        }
-        else
-        {
-            c = CreateMonster(Type, Data2->PositionX, Data2->PositionY, Key);
-        }
-
-        if (c == nullptr)
-            break;
-
-        OBJECT* o = &c->Object;
-
         const auto buffSpan = ReceiveBuffer.subspan(static_cast<size_t>(Offset) + baseEntrySize, buffCount);
-        for (size_t j = 0; j < buffCount; ++j)
-        {
-            RegisterBuff(static_cast<eBuffState>(buffSpan[j]), o);
-        }
-
-        c->Object.Angle[2] = ((float)(Data2->Path >> 4) - 1.f) * 45.f;
-        c->PositionX       = Data2->PositionX;
-        c->PositionY       = Data2->PositionY;
-        c->TargetX         = Data2->PositionX;
-        c->TargetY         = Data2->PositionY;
-        o->Kind            = KIND_PLAYER;
-        c->PK              = Data2->Path & 0xf;
-
-        if (c->PK >= PVP_MURDERER2)
-            c->Level = 1;
-
-        if (Type < 152 || Type > 158)
-        {
-            wchar_t Temp[MAX_USERNAME_SIZE + 1]{};
-            AppendWideTrunc(c->ID, I18N::Game::Of);
-            CMultiLanguage::ConvertFromUtf8(Temp, Data2->ID, MAX_USERNAME_SIZE);
-            AppendWideTrunc(c->ID, Temp);
-
-            memset(c->OwnerID, 0, sizeof(c->OwnerID));
-            CMultiLanguage::ConvertFromUtf8(c->OwnerID, Data2->ID, MAX_USERNAME_SIZE);
-        }
-
-        if (CreateFlag)
-        {
-            AppearMonster(c);
-            CreateEffect(MODEL_MAGIC_CIRCLE1, o->Position, o->Angle, o->Light, 0, o);
-            CreateParticle(BITMAP_LIGHTNING + 1, o->Position, o->Angle, o->Light, 2, 1.f, o);
-            if (Type >= 152 && Type <= 158)
-            {
-                o->PriorAnimationFrame = 0.f;
-                o->AnimationFrame      = 0.f;
-                PlayBuffer(SOUND_CHAOS_FALLING_STONE);
-            }
-        }
-        else if (PathFinding2(c->PositionX, c->PositionY, Data2->TargetX, Data2->TargetY, &c->Path))
-        {
-            c->Movement = true;
-        }
+        if (!ApplySummonedViewportEntry(Data2, buffSpan))
+            break;
 
         Offset += static_cast<int>(entrySize);
     }
@@ -6888,29 +6876,8 @@ void FallingStartCharacter(CHARACTER* c, OBJECT* o)
     }
 }
 
-void ReceiveDie(const BYTE* ReceiveBuffer, int Size)
+static void ApplyDeathAnimation(CHARACTER* c, OBJECT* o, WORD SkillType, LPPHEADER_DEFAULT_DIE Data)
 {
-    if (Size < static_cast<int>(sizeof(PHEADER_DEFAULT_DIE)))
-        return;
-    auto Data = (LPPHEADER_DEFAULT_DIE)ReceiveBuffer;
-
-    int Key = ((int)(Data->KeyH) << 8) + Data->KeyL;
-
-    int Index = FindCharacterIndex(Key);
-    if (Index < 0 || Index >= MAX_CHARACTERS_CLIENT)
-    {
-        return;
-    }
-
-    CHARACTER* c = &CharactersClient[Index];
-    OBJECT*    o = &c->Object;
-    c->Dead      = 1;
-    c->Movement  = false;
-
-    WORD SkillType = ((int)(Data->MagicH) << 8) + Data->MagicL;
-
-    c->m_byDieType = SkillType;
-
     if (gMapManager.InBloodCastle() == true)
     {
         FallingStartCharacter(c, o);
@@ -6957,6 +6924,32 @@ void ReceiveDie(const BYTE* ReceiveBuffer, int Size)
             }
         }
     }
+}
+
+void ReceiveDie(const BYTE* ReceiveBuffer, int Size)
+{
+    if (Size < static_cast<int>(sizeof(PHEADER_DEFAULT_DIE)))
+        return;
+    auto Data = (LPPHEADER_DEFAULT_DIE)ReceiveBuffer;
+
+    int Key = ((int)(Data->KeyH) << 8) + Data->KeyL;
+
+    int Index = FindCharacterIndex(Key);
+    if (Index < 0 || Index >= MAX_CHARACTERS_CLIENT)
+    {
+        return;
+    }
+
+    CHARACTER* c = &CharactersClient[Index];
+    OBJECT*    o = &c->Object;
+    c->Dead      = 1;
+    c->Movement  = false;
+
+    WORD SkillType = ((int)(Data->MagicH) << 8) + Data->MagicL;
+
+    c->m_byDieType = SkillType;
+
+    ApplyDeathAnimation(c, o, SkillType, Data);
 
     if (c == Hero)
     {
@@ -7098,6 +7091,126 @@ void RequestInventorySync()
 }
 
 extern int ItemKey;
+static bool ApplyPickedUpGold(std::span<const BYTE> ReceiveBuffer)
+{
+    auto Data2 = safe_cast<PRECEIVE_INVENTORY_MONEY>(ReceiveBuffer);
+    if (Data2 == nullptr)
+    {
+        assert(false);
+        return false;
+    }
+
+    wchar_t       szMessage[128];
+    const int64_t backupGold = CharacterMachine->Gold;
+    CharacterMachine->Gold   = (static_cast<DWORD>(Data2->Money[0]) << 24) |
+                             (static_cast<DWORD>(Data2->Money[1]) << 16) |
+                             (static_cast<DWORD>(Data2->Money[2]) << 8) | static_cast<DWORD>(Data2->Money[3]);
+
+    const int64_t getGold = static_cast<int64_t>(CharacterMachine->Gold) - backupGold;
+
+    if (getGold > 0)
+    {
+        PublishHaptic(Cue::CoinPickedUp);
+        mu_swprintf_trunc(szMessage, L"%lld %ls %ls", static_cast<long long>(getGold), I18N::Game::Zen,
+                          I18N::Game::Obtained);
+        g_pSystemLogBox->AddText(szMessage, SEASON3B::TYPE_SYSTEM_MESSAGE);
+    }
+    return true;
+}
+
+static void ApplyPickedUpItemSlot(BYTE slot, std::span<const BYTE> payload, ITEM*& item, bool& shouldResync)
+{
+    if (IsMainInventorySlot(slot))
+    {
+        if (g_pMyInventory->InsertItem(slot, payload))
+            item = g_pMyInventory->FindItem(slot);
+        else
+            shouldResync = true;
+        return;
+    }
+    if (IsInventoryExtensionSlot(slot))
+    {
+        if (g_pMyInventoryExt->InsertItem(slot, payload))
+            item = g_pMyInventoryExt->FindItem(slot);
+        else
+            shouldResync = true;
+    }
+}
+
+static void PlayPickupFeedback(int Type)
+{
+    const bool jewel = Type == ITEM_JEWEL_OF_BLESS || Type == ITEM_JEWEL_OF_SOUL ||
+                       Type == ITEM_JEWEL_OF_LIFE ||
+        Type == ITEM_JEWEL_OF_CHAOS || Type == ITEM_JEWEL_OF_CREATION || Type == INDEX_COMPILED_CELE ||
+        Type == INDEX_COMPILED_SOUL || Type == ITEM_JEWEL_OF_GUARDIAN;
+    PublishHaptic(jewel || Type == ITEM_GEMSTONE ? Cue::RareLoot : Cue::ItemPickedUp);
+    if (jewel)
+        PlayBuffer(SOUND_JEWEL01, &Hero->Object);
+    else if (Type == ITEM_GEMSTONE)
+        PlayBuffer(SOUND_JEWEL02, &Hero->Object);
+    else
+        PlayBuffer(SOUND_GET_ITEM01, &Hero->Object);
+}
+
+static bool ApplyPickedUpItem(std::span<const BYTE> ReceiveBuffer, BYTE itemIndex)
+{
+    ITEM* pickedItem            = (ItemKey >= 0 && ItemKey < MAX_ITEMS) ? &Items[ItemKey].Item : nullptr;
+    int   parsedType            = pickedItem ? pickedItem->Type : -1;
+    int   parsedLevel           = pickedItem ? pickedItem->Level : 0;
+    bool  shouldResyncInventory = false;
+    if (itemIndex != GET_ITEM_MULTI)
+    {
+        if (safe_cast<PRECEIVE_GET_ITEM_EXTENDED>(ReceiveBuffer) == nullptr)
+        {
+            assert(false);
+            SendGetItem = -1;
+            return false;
+        }
+
+        auto offset   = sizeof(PBMSG_HEADER) + 1;
+        auto itemData = ReceiveBuffer.subspan(offset);
+        int  length   = CalcItemLength(itemData);
+        if (length <= 0 || static_cast<size_t>(length) > itemData.size())
+        {
+            SendGetItem = -1;
+            return false;
+        }
+        itemData = itemData.subspan(0, length);
+
+        const auto parsedParams = ParseItemData(itemData);
+        parsedType              = parsedParams.Group * MAX_ITEM_INDEX + parsedParams.Number;
+        parsedLevel             = parsedParams.Level;
+
+        ApplyPickedUpItemSlot(itemIndex, itemData, pickedItem, shouldResyncInventory);
+    }
+
+    if (shouldResyncInventory)
+    {
+        RequestInventorySync();
+    }
+
+    if (pickedItem != nullptr)
+    {
+        parsedType  = pickedItem->Type;
+        parsedLevel = pickedItem->Level;
+    }
+
+    if (parsedType >= 0 && parsedType < MAX_ITEM)
+    {
+        wchar_t szItem[64] = {
+            0,
+        };
+        GetItemName(parsedType, parsedLevel, szItem);
+
+        wchar_t szMessage[128];
+        mu_swprintf_trunc(szMessage, L"%ls %ls", szItem, I18N::Game::Obtained);
+        g_pSystemLogBox->AddText(szMessage, SEASON3B::TYPE_SYSTEM_MESSAGE);
+    }
+
+    PlayPickupFeedback(parsedType);
+    return true;
+}
+
 void       ReceiveGetItem(std::span<const BYTE> ReceiveBuffer)
 {
     auto Data = safe_cast<PHEADER_DEFAULT>(ReceiveBuffer);
@@ -7107,128 +7220,19 @@ void       ReceiveGetItem(std::span<const BYTE> ReceiveBuffer)
         return;
     }
 
-    if (Data->Value == NOT_GET_ITEM)
-    {
+    const auto result = Data->Value;
+    if (result == NOT_GET_ITEM)
         PublishHaptic(Core::Haptics::HapticEvent::OperationFailed);
-    }
-    else
+    else if (result == GET_ITEM_ZEN)
     {
-        if (Data->Value == GET_ITEM_ZEN)
-        {
-            auto Data2 = safe_cast<PRECEIVE_INVENTORY_MONEY>(ReceiveBuffer);
-            if (Data2 == nullptr)
-            {
-                assert(false);
-                return;
-            }
-
-            wchar_t       szMessage[128];
-            const int64_t backupGold = CharacterMachine->Gold;
-            CharacterMachine->Gold   = (static_cast<DWORD>(Data2->Money[0]) << 24) |
-                                     (static_cast<DWORD>(Data2->Money[1]) << 16) |
-                                     (static_cast<DWORD>(Data2->Money[2]) << 8) | static_cast<DWORD>(Data2->Money[3]);
-
-            const int64_t getGold = static_cast<int64_t>(CharacterMachine->Gold) - backupGold;
-
-            if (getGold > 0)
-            {
-                PublishHaptic(Cue::CoinPickedUp);
-                mu_swprintf_trunc(szMessage, L"%lld %ls %ls", static_cast<long long>(getGold), I18N::Game::Zen,
-                                  I18N::Game::Obtained);
-                g_pSystemLogBox->AddText(szMessage, SEASON3B::TYPE_SYSTEM_MESSAGE);
-            }
-        }
-        else
-        {
-            ITEM* pickedItem            = (ItemKey >= 0 && ItemKey < MAX_ITEMS) ? &Items[ItemKey].Item : nullptr;
-            int   parsedType            = pickedItem ? pickedItem->Type : -1;
-            int   parsedLevel           = pickedItem ? pickedItem->Level : 0;
-            bool  shouldResyncInventory = false;
-            auto  itemIndex             = Data->Value;
-            if (itemIndex != GET_ITEM_MULTI)
-            {
-                if (safe_cast<PRECEIVE_GET_ITEM_EXTENDED>(ReceiveBuffer) == nullptr)
-                {
-                    assert(false);
-                    SendGetItem = -1;
-                    return;
-                }
-
-                auto offset   = sizeof(PBMSG_HEADER) + 1;
-                auto itemData = ReceiveBuffer.subspan(offset);
-                int  length   = CalcItemLength(itemData);
-                if (length <= 0 || static_cast<size_t>(length) > itemData.size())
-                {
-                    SendGetItem = -1;
-                    return;
-                }
-                itemData = itemData.subspan(0, length);
-
-                const auto parsedParams = ParseItemData(itemData);
-                parsedType              = parsedParams.Group * MAX_ITEM_INDEX + parsedParams.Number;
-                parsedLevel             = parsedParams.Level;
-
-                if (IsMainInventorySlot(itemIndex))
-                {
-                    if (g_pMyInventory->InsertItem(itemIndex, itemData))
-                    {
-                        pickedItem = g_pMyInventory->FindItem(itemIndex);
-                    }
-                    else
-                    {
-                        shouldResyncInventory = true;
-                    }
-                }
-                else if (IsInventoryExtensionSlot(itemIndex))
-                {
-                    if (g_pMyInventoryExt->InsertItem(itemIndex, itemData))
-                    {
-                        pickedItem = g_pMyInventoryExt->FindItem(itemIndex);
-                    }
-                    else
-                    {
-                        shouldResyncInventory = true;
-                    }
-                }
-            }
-
-            if (shouldResyncInventory)
-            {
-                RequestInventorySync();
-            }
-
-            if (pickedItem != nullptr)
-            {
-                parsedType  = pickedItem->Type;
-                parsedLevel = pickedItem->Level;
-            }
-
-            if (parsedType >= 0 && parsedType < MAX_ITEM)
-            {
-                wchar_t szItem[64] = {
-                    0,
-                };
-                GetItemName(parsedType, parsedLevel, szItem);
-
-                wchar_t szMessage[128];
-                mu_swprintf_trunc(szMessage, L"%ls %ls", szItem, I18N::Game::Obtained);
-                g_pSystemLogBox->AddText(szMessage, SEASON3B::TYPE_SYSTEM_MESSAGE);
-            }
-
-            int Type = parsedType;
-            const bool jewel = Type == ITEM_JEWEL_OF_BLESS || Type == ITEM_JEWEL_OF_SOUL ||
-                               Type == ITEM_JEWEL_OF_LIFE ||
-                Type == ITEM_JEWEL_OF_CHAOS || Type == ITEM_JEWEL_OF_CREATION || Type == INDEX_COMPILED_CELE ||
-                Type == INDEX_COMPILED_SOUL || Type == ITEM_JEWEL_OF_GUARDIAN;
-            PublishHaptic(jewel || Type == ITEM_GEMSTONE ? Cue::RareLoot : Cue::ItemPickedUp);
-            if (jewel)
-                PlayBuffer(SOUND_JEWEL01, &Hero->Object);
-            else if (Type == ITEM_GEMSTONE)
-                PlayBuffer(SOUND_JEWEL02, &Hero->Object);
-            else
-                PlayBuffer(SOUND_GET_ITEM01, &Hero->Object);
-        }
+        if (!ApplyPickedUpGold(ReceiveBuffer))
+            return;
     }
+    else if (!ApplyPickedUpItem(ReceiveBuffer, result))
+    {
+        return;
+    }
+
     SendGetItem = -1;
 
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0x22 [ReceiveGetItem(%d)]", Data->Value);
@@ -9260,6 +9264,53 @@ void ReceiveMoveToEventMatchResult(const BYTE* ReceiveBuffer)
     }
 }
 
+static void ShowChaosCastleEntryTime(LPPHEADER_MATCH_OPEN_VALUE Data)
+{
+    WORD time = MAKEWORD(Data->KeyL, Data->KeyH);
+
+    if (0 == time)
+    {
+        wchar_t szOpenTime1[256] = {
+            0,
+        };
+        wchar_t szOpenTime2[256] = {
+            0,
+        };
+
+        mu_swprintf(szOpenTime1, I18N::Game::YouCanEnterSNow, I18N::Game::ChaosCastle);
+        mu_swprintf(szOpenTime2, I18N::Game::InSCurrentlyDDEntered, I18N::Game::ChaosCastle, Data->KeyM, 100);
+
+        SEASON3B::CNewUICommonMessageBox* pMsgBox = nullptr;
+        SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CChaosCastleTimeCheckMsgBoxLayout), &pMsgBox);
+        if (pMsgBox)
+        {
+            pMsgBox->AddMsg(szOpenTime1);
+            pMsgBox->AddMsg(szOpenTime2);
+        }
+    }
+    else
+    {
+        wchar_t Text[256];
+        auto    Hour = (int)(time / 60);
+        int     Mini = (int)(time) - (Hour * 60);
+
+        wchar_t szOpenTime[256] = {
+            0,
+        };
+
+        mu_swprintf_trunc(szOpenTime, I18N::Game::WhenD, Hour);
+        mu_swprintf_trunc(Text, I18N::Game::AfterDMinutesYouMayEnterS, Mini, I18N::Game::ChaosCastle);
+        AppendWideTrunc(szOpenTime, Text);
+
+        SEASON3B::CNewUICommonMessageBox* pMsgBox = nullptr;
+        SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CChaosCastleTimeCheckMsgBoxLayout), &pMsgBox);
+        if (pMsgBox)
+        {
+            pMsgBox->AddMsg(szOpenTime);
+        }
+    }
+}
+
 void ReceiveEventZoneOpenTime(const BYTE* ReceiveBuffer)
 {
     auto Data = (LPPHEADER_MATCH_OPEN_VALUE)ReceiveBuffer;
@@ -9291,49 +9342,7 @@ void ReceiveEventZoneOpenTime(const BYTE* ReceiveBuffer)
     }
     else if (Data->Value == 4)
     {
-        WORD time = MAKEWORD(Data->KeyL, Data->KeyH);
-
-        if (0 == time)
-        {
-            wchar_t szOpenTime1[256] = {
-                0,
-            };
-            wchar_t szOpenTime2[256] = {
-                0,
-            };
-
-            mu_swprintf(szOpenTime1, I18N::Game::YouCanEnterSNow, I18N::Game::ChaosCastle);
-            mu_swprintf(szOpenTime2, I18N::Game::InSCurrentlyDDEntered, I18N::Game::ChaosCastle, Data->KeyM, 100);
-
-            SEASON3B::CNewUICommonMessageBox* pMsgBox = nullptr;
-            SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CChaosCastleTimeCheckMsgBoxLayout), &pMsgBox);
-            if (pMsgBox)
-            {
-                pMsgBox->AddMsg(szOpenTime1);
-                pMsgBox->AddMsg(szOpenTime2);
-            }
-        }
-        else
-        {
-            wchar_t Text[256];
-            auto    Hour = (int)(time / 60);
-            int     Mini = (int)(time) - (Hour * 60);
-
-            wchar_t szOpenTime[256] = {
-                0,
-            };
-
-            mu_swprintf_trunc(szOpenTime, I18N::Game::WhenD, Hour);
-            mu_swprintf_trunc(Text, I18N::Game::AfterDMinutesYouMayEnterS, Mini, I18N::Game::ChaosCastle);
-            AppendWideTrunc(szOpenTime, Text);
-
-            SEASON3B::CNewUICommonMessageBox* pMsgBox = nullptr;
-            SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CChaosCastleTimeCheckMsgBoxLayout), &pMsgBox);
-            if (pMsgBox)
-            {
-                pMsgBox->AddMsg(szOpenTime);
-            }
-        }
+        ShowChaosCastleEntryTime(Data);
     }
     else if (Data->Value == 5)
     {
