@@ -5966,17 +5966,6 @@ void EmitPartSpirit(OBJECT* o, BMD* b, int Level, float Alpha)
     }
 }
 
-void EmitPartPotion(int Level)
-{
-    if (Level > 0)
-        Level = 7;
-}
-
-void EmitPartSeedFire(int Level)
-{
-    Level = 0;
-}
-
 void EmitPartFruits(OBJECT* o, BMD* b, int Level)
 {
     switch (Level)
@@ -6465,7 +6454,7 @@ void EmitPartWingOfDimension(OBJECT* o, BMD* b)
     }
 }
 
-PartEffectDecision EmitPartAlchemyAndScroll(OBJECT* o, BMD* b, int Type, int Level, int ItemLevel, float Alpha,
+PartEffectDecision EmitPartAlchemyAndScroll(OBJECT* o, BMD* b, int Type, int& Level, int ItemLevel, float Alpha,
     int RenderType, vec3_t Light)
 {
     if (o->Type == MODEL_BILL_OF_BALROG)
@@ -6506,14 +6495,15 @@ PartEffectDecision EmitPartAlchemyAndScroll(OBJECT* o, BMD* b, int Type, int Lev
     }
     if (o->Type >= MODEL_POTION && o->Type <= MODEL_LARGE_MANA_POTION)
     {
-        EmitPartPotion(Level);
+        if (Level > 0)
+            Level = 7;
         return PartEffectDecision::ContinueMaterial;
     }
     if ((o->Type >= MODEL_SEED_FIRE && o->Type <= MODEL_SEED_EARTH) ||
              (o->Type >= MODEL_SPHERE_MONO && o->Type <= MODEL_SPHERE_5) ||
              (o->Type >= MODEL_SEED_SPHERE_FIRE_1 && o->Type <= MODEL_SEED_SPHERE_EARTH_5))
     {
-        EmitPartSeedFire(Level);
+        Level = 0;
         return PartEffectDecision::ContinueMaterial;
     }
     if (o->Type == MODEL_FRUITS)
@@ -6671,7 +6661,7 @@ PartEffectDecision EmitPartEventTokensAndPotions(OBJECT* o, BMD* b, int Type, in
     return PartEffectDecision::Unmatched;
 }
 
-PartEffectDecision EmitSpecialPartEffects(OBJECT* o, BMD* b, int Type, int Level, int ItemLevel, float Alpha,
+PartEffectDecision EmitSpecialPartEffects(OBJECT* o, BMD* b, int Type, int& Level, int ItemLevel, float Alpha,
     int RenderType, vec3_t Light)
 {
     if (const auto decision = EmitPartAlchemyAndScroll(o, b, Type, Level, ItemLevel, Alpha, RenderType, Light);
