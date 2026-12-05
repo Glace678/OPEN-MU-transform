@@ -2600,110 +2600,90 @@ bool CheckMonsterSkill(CHARACTER* pCharacter, OBJECT* pObject)
     return true;
 }
 
-bool CharacterAnimation(CHARACTER* c, OBJECT* o)
+namespace
 {
-    if (c == nullptr || o == nullptr || o->Type < 0 || o->Type >= MAX_MODELS)
+float GetModelActionSpeed(const BMD& model, const OBJECT& object)
+{
+    if (model.CurrentAction >= 0 && model.CurrentAction < model.NumActions)
+        return model.Actions[model.CurrentAction].PlaySpeed;
+    if (object.CurrentAction >= 0 && object.CurrentAction < model.NumActions)
+        return model.Actions[object.CurrentAction].PlaySpeed;
+    return model.Actions[0].PlaySpeed;
+}
+
+// All multipliers apply to the reference-rate speed, not the scaled frame delta.
+float ApplyCharacterSkillSpeed(CHARACTER* character, const OBJECT& object, float speed)
+{
+    if (character->Change && object.CurrentAction >= MONSTER01_ATTACK1 && object.CurrentAction <= MONSTER01_ATTACK2)
+        speed *= 1.5f;
+
+    const bool isTeleport = object.CurrentAction == PLAYER_ATTACK_TELEPORT ||
+                            object.CurrentAction == PLAYER_ATTACK_RIDE_TELEPORT ||
+                            object.CurrentAction == PLAYER_FENRIR_ATTACK_DARKLORD_TELEPORT;
+    if (object.CurrentAction == PLAYER_SKILL_VITALITY && object.AnimationFrame > 6.f)
     {
+        speed *= 0.5f;
+    }
+    else if (isTeleport && object.AnimationFrame > 5.5f)
+    {
+        speed *= 0.1f;
+    }
+    else if (gCharacterManager.GetBaseClass(character->Class) == CLASS_DARK_LORD)
+    {
+        const bool isFlash = object.CurrentAction == PLAYER_SKILL_FLASH ||
+                             object.CurrentAction == PLAYER_ATTACK_RIDE_ATTACK_FLASH ||
+                             object.CurrentAction == PLAYER_FENRIR_ATTACK_DARKLORD_FLASH;
+        if (isFlash && object.AnimationFrame > 1.f && object.AnimationFrame < 3.f)
+        {
+            const bool isPartyMember = g_pPartyManager->IsPartyMemberChar(character);
+            speed *= isPartyMember ? 0.125f : 0.5f;
+        }
+    }
+
+    if (object.CurrentAction == PLAYER_SKILL_HELL_BEGIN)
+        speed *= 0.5f;
+    return speed;
+}
+
+float ApplyNonPlayerAnimationSpeed(const OBJECT& object, float speed)
+{
+    if (object.Type == MODEL_ILLUSION_OF_KUNDUN && object.CurrentAction == MONSTER01_DIE &&
+        object.AnimationFrame > 6.f)
+        return speed * 4.0f;
+    if (object.Type >= MODEL_FACE && object.Type <= MODEL_FACE + 6)
+        return speed * 2.0f;
+    if (object.Type == MODEL_EROHIM && object.CurrentAction == MONSTER01_DIE)
+        return speed * 0.5f;
+    return speed;
+}
+}
+
+bool CharacterAnimation(CHARACTER* character, OBJECT* object)
+{
+    if (character == nullptr || object == nullptr || object->Type < 0 || object->Type >= MAX_MODELS)
         return false;
+
+    auto& model = Models[object->Type];
+    float playSpeed = 0.f;
+    if (model.NumActions > 0)
+    {
+        playSpeed = GetModelActionSpeed(model, *object);
+        if (playSpeed < 0.f)
+            playSpeed = 0.f;
+        playSpeed = ApplyCharacterSkillSpeed(character, *object, playSpeed);
+        playSpeed = ApplyNonPlayerAnimationSpeed(*object, playSpeed);
     }
 
-    bool Play;
-    BMD* b = &Models[o->Type];
-
-    float PlaySpeed = 0.f;
-    if (b->NumActions > 0)
-    {
-        const bool isModelActionValid = b->CurrentAction >= 0 && b->CurrentAction < b->NumActions;
-        int actionIndex = 0;
-        if (isModelActionValid)
-            actionIndex = b->CurrentAction;
-        else if (o->CurrentAction >= 0 && o->CurrentAction < b->NumActions)
-            actionIndex = o->CurrentAction;
-
-        PlaySpeed = b->Actions[actionIndex].PlaySpeed;
-        if (PlaySpeed < 0.f)
-            PlaySpeed = 0.f;
-        if (c->Change && o->CurrentAction >= MONSTER01_ATTACK1 && o->CurrentAction <= MONSTER01_ATTACK2)
-            PlaySpeed *= 1.5f;
-        // PlaySpeed is the per-reference-frame rate; BMD::PlayAnimation already
-        // multiplies it by FPS_ANIMATION_FACTOR (ZzzBMD.cpp), so these dramatic
-        // slow-down / speed-up modifiers must be plain constants. Wrapping them in
-        // pow(base, FPS_ANIMATION_FACTOR) applied the frame factor twice, which
-        // cancelled most of the effect at high refresh rates (slow-motion skills
-        // played near-normal speed, 2x/4x actions barely sped up).
-        if (o->CurrentAction == PLAYER_SKILL_VITALITY && o->AnimationFrame > 6.f)
-        {
-            PlaySpeed *= 0.5f;
-        }
-        else if ((o->CurrentAction == PLAYER_ATTACK_TELEPORT || o->CurrentAction == PLAYER_ATTACK_RIDE_TELEPORT ||
-                  o->CurrentAction == PLAYER_FENRIR_ATTACK_DARKLORD_TELEPORT) &&
-                 o->AnimationFrame > 5.5f)
-        {
-            PlaySpeed *= 0.1f;
-        }
-        else if (gCharacterManager.GetBaseClass(c->Class) == CLASS_DARK_LORD &&
-                 (o->CurrentAction == PLAYER_SKILL_FLASH || o->CurrentAction == PLAYER_ATTACK_RIDE_ATTACK_FLASH ||
-                  o->CurrentAction == PLAYER_FENRIR_ATTACK_DARKLORD_FLASH) &&
-                 (o->AnimationFrame > 1.f && o->AnimationFrame < 3.f))
-        {
-            if (g_pPartyManager->IsPartyMemberChar(c) == false)
-            {
-                PlaySpeed *= 0.5f;
-            }
-            else
-            {
-                PlaySpeed *= 0.125f;
-            }
-        }
-        if (o->CurrentAction == PLAYER_SKILL_HELL_BEGIN)
-        {
-            PlaySpeed *= 0.5f;
-        }
-        if (o->Type != MODEL_PLAYER)
-        {
-            switch (o->Type)
-            {
-                case MODEL_ILLUSION_OF_KUNDUN:
-                    if (o->CurrentAction == MONSTER01_DIE && o->AnimationFrame > 6)
-                        PlaySpeed *= 4.0f;
-                    break;
-                case MODEL_FACE:
-                case MODEL_FACE + 1:
-                case MODEL_FACE + 2:
-                case MODEL_FACE + 3:
-                case MODEL_FACE + 4:
-                case MODEL_FACE + 5:
-                case MODEL_FACE + 6:
-                    PlaySpeed *= 2.0f;
-                    break;
-            }
-        }
-        if (o->Type == MODEL_EROHIM)
-        {
-            if (o->CurrentAction == MONSTER01_DIE)
-                PlaySpeed *= 0.5f;
-        }
-    }
-
-    if (g_isCharacterBuff(o, eDeBuff_Stun) || g_isCharacterBuff(o, eDeBuff_Sleep))
-    {
+    if (g_isCharacterBuff(object, eDeBuff_Stun) || g_isCharacterBuff(object, eDeBuff_Sleep))
         return false;
-    }
 
-    Play = b->PlayAnimation(&o->AnimationFrame, &o->PriorAnimationFrame, &o->PriorAction, PlaySpeed, o->Position,
-                            o->Angle);
-    if (o->CurrentAction == PLAYER_CHANGE_UP)
-    {
-        if (Play == false)
-            SetPlayerStop(c);
-    }
-
-    if (o->CurrentAction == PLAYER_RECOVER_SKILL)
-    {
-        if (Play == false)
-            SetPlayerStop(c);
-    }
-    return Play;
+    const bool playing = model.PlayAnimation(&object->AnimationFrame, &object->PriorAnimationFrame,
+                                             &object->PriorAction, playSpeed, object->Position, object->Angle);
+    if (object->CurrentAction == PLAYER_CHANGE_UP && !playing)
+        SetPlayerStop(character);
+    if (object->CurrentAction == PLAYER_RECOVER_SKILL && !playing)
+        SetPlayerStop(character);
+    return playing;
 }
 
 int GetHandOfWeapon(OBJECT* o)
@@ -6620,67 +6600,65 @@ void MoveCharacterPosition(CHARACTER* c)
     o->Timer += 0.15f * FPS_ANIMATION_FACTOR;
 }
 
-void MoveMonsterClient(CHARACTER* c, OBJECT* o)
+namespace
 {
-    if (c == Hero)
+void TryStartMonsterMove(CHARACTER* character, const OBJECT& object)
+{
+    if (character->Appear != 0 || object.Type == MODEL_GHOST)
+        return;
+    if (character->PositionX == character->TargetX && character->PositionY == character->TargetY)
         return;
 
-    if (c->Dead == 0)
+    const bool isDoppelganger = gMapManager.WorldActive >= WD_65DOPPLEGANGER1 &&
+                               gMapManager.WorldActive <= WD_68DOPPLEGANGER4;
+    const int blockingWall = isDoppelganger ? TW_NOMOVE : TW_CHARACTER;
+    if (PathFinding2(character->PositionX, character->PositionY, character->TargetX, character->TargetY,
+                     &character->Path, 0.f, blockingWall))
+        character->Movement = true;
+}
+}
+
+void MoveMonsterClient(CHARACTER* character, OBJECT* object)
+{
+    if (character == Hero)
+        return;
+    if (character->Dead != 0)
     {
-        if (c->MonsterIndex == MONSTER_ILLUSION_ITEM_STORAGE || c->MonsterIndex == MONSTER_ALLIANCE_ITEM_STORAGE)
-        {
-            c->Movement = false;
-        }
+        if (object->Type == MODEL_BUDGE_DRAGON)
+            object->Position[2] = RequestTerrainHeight(object->Position[0], object->Position[1]);
+        return;
+    }
 
-        if (!c->Movement)
-        {
-            if (c->Appear == 0 && o->Type != MODEL_GHOST &&
-                ((c->PositionX) != c->TargetX || (c->PositionY) != c->TargetY))
-            {
-                int iDefaultWall = TW_CHARACTER;
+    if (character->MonsterIndex == MONSTER_ILLUSION_ITEM_STORAGE ||
+        character->MonsterIndex == MONSTER_ALLIANCE_ITEM_STORAGE)
+        character->Movement = false;
 
-                if (gMapManager.WorldActive >= WD_65DOPPLEGANGER1 && gMapManager.WorldActive <= WD_68DOPPLEGANGER4)
-                {
-                    iDefaultWall = TW_NOMOVE;
-                }
+    if (!character->Movement)
+    {
+        TryStartMonsterMove(character, *object);
+        return;
+    }
 
-                if (PathFinding2((c->PositionX), (c->PositionY), c->TargetX, c->TargetY, &c->Path, 0.0f, iDefaultWall))
-                {
-                    c->Movement = true;
-                }
-            }
-        }
-        else
-        {
-            if (o->Type == MODEL_DARK_SKULL_SOLDIER_5 &&
-                (o->CurrentAction == MONSTER01_ATTACK1 || o->CurrentAction == MONSTER01_ATTACK2 ||
-                 o->CurrentAction == MONSTER01_ATTACK3 || o->CurrentAction == MONSTER01_ATTACK4 ||
-                 o->CurrentAction == MONSTER01_ATTACK5))
-            {
-                c->Movement = true;
-                SetAction(o, o->CurrentAction);
-            }
-            else
-            {
-                SetPlayerWalk(c);
-            }
-
-            if (MovePath(c))
-            {
-                c->Movement = false;
-                SetPlayerStop(c);
-            }
-
-            MoveCharacterPosition(c);
-        }
+    const bool isSkullAttack = object->Type == MODEL_DARK_SKULL_SOLDIER_5 &&
+        (object->CurrentAction == MONSTER01_ATTACK1 || object->CurrentAction == MONSTER01_ATTACK2 ||
+         object->CurrentAction == MONSTER01_ATTACK3 || object->CurrentAction == MONSTER01_ATTACK4 ||
+         object->CurrentAction == MONSTER01_ATTACK5);
+    if (isSkullAttack)
+    {
+        character->Movement = true;
+        SetAction(object, object->CurrentAction);
     }
     else
     {
-        if (o->Type == MODEL_BUDGE_DRAGON)
-        {
-            o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]);
-        }
+        SetPlayerWalk(character);
     }
+
+    if (MovePath(character))
+    {
+        character->Movement = false;
+        SetPlayerStop(character);
+    }
+    MoveCharacterPosition(character);
 }
 
 void MoveCharacterClient(CHARACTER* cc)
@@ -8745,6 +8723,392 @@ void RenderEye(OBJECT* o, int Left, int Right, float fSize = 1.0f)
     VectorCopy(Position, o->EyeLeft);
 }
 
+namespace
+{
+void RenderGoldenDragonAura(OBJECT* object, BMD* model, vec3_t relativePosition)
+{
+    constexpr float kFireEffectScaleFactor = 1.6f;
+    constexpr int kGlowBones[] = {0, 4, 57, 60, 87};
+    constexpr int kFireBones[] = {57, 60, 66, 78, 91};
+    constexpr int kEmitFireReferenceFrames = 1;
+    const float effectScale = object->Scale * kFireEffectScaleFactor;
+    vec3_t light;
+    vec3_t position;
+
+    Vector(0.f, 0.f, 0.f, relativePosition);
+    Vector(1.0f, 0.6f, 0.1f, light);
+    for (int bone : kGlowBones)
+    {
+        model->TransformPosition(object->BoneTransform[bone], relativePosition, position, true);
+        CreateSprite(BITMAP_LIGHTMARKS, position, 2.5f, light, object);
+    }
+
+    Vector(1.0f, 0.8f, 0.1f, light);
+    if (!rand_fps_check(kEmitFireReferenceFrames))
+        return;
+
+    for (int bone : kFireBones)
+    {
+        model->TransformPosition(object->BoneTransform[bone], relativePosition, position, true);
+        CreateEffect(MODEL_EFFECT_FIRE_HIK3_MONO, position, object->Angle, light, 1, nullptr,
+                     -1, 0, 0, 0, effectScale);
+    }
+}
+
+void RenderMonsterReflectiveCoat(CHARACTER* c, OBJECT* o, BMD* b, vec3_t p)
+{
+    vec3_t vBackupBodyLight;
+
+    float Bright = 1.f;
+    if (c->MonsterIndex == MONSTER_ZAIKAN)
+        Bright = 0.5f;
+    if (c->MonsterIndex == MONSTER_GOLDEN_BUDGE_DRAGON ||
+        (78 <= c->MonsterIndex && c->MonsterIndex <= MONSTER_GOLDEN_WHEEL) ||
+        (c->MonsterIndex >= MONSTER_GOLDEN_DARK_KNIGHT && c->MonsterIndex <= MONSTER_GOLDEN_RABBIT))
+    {
+        if (c->MonsterIndex >= MONSTER_GOLDEN_DARK_KNIGHT)
+        {
+            VectorCopy(Models[o->Type].BodyLight, vBackupBodyLight);
+            Vector(1.f, 0.6f, 0.3f, Models[o->Type].BodyLight);
+        }
+
+        if (c->MonsterIndex == MONSTER_GOLDEN_GREAT_DRAGON)
+        {
+            Vector(1.f, 0.0f, 0.0f, Models[o->Type].BodyLight);
+
+            RenderGoldenDragonAura(o, b, p);
+        }
+        RenderPartObjectBodyColor(&Models[o->Type], o, o->Type, o->Alpha, RENDER_METAL | RENDER_BRIGHT, Bright);
+    }
+
+    if (c->MonsterIndex == MONSTER_METAL_BALROG)
+    {
+        RenderPartObjectBodyColor(&Models[o->Type], o, o->Type, o->Alpha,
+                                  RENDER_CHROME | RENDER_BRIGHT | RENDER_EXTRA, Bright);
+    }
+    else
+    {
+        RenderPartObjectBodyColor(&Models[o->Type], o, o->Type, o->Alpha, RENDER_CHROME | RENDER_BRIGHT, Bright);
+    }
+
+    if (c->MonsterIndex >= MONSTER_GOLDEN_DARK_KNIGHT && c->MonsterIndex <= MONSTER_GOLDEN_RABBIT)
+    {
+        VectorCopy(vBackupBodyLight, Models[o->Type].BodyLight);
+    }
+}
+
+struct CharacterEffectScratch
+{
+    vec3_t& relative;
+    vec3_t& worldPosition;
+    vec3_t& light;
+};
+
+void RenderAlquamosEyes(OBJECT* o, BMD* b, CharacterEffectScratch scratch)
+{
+    float Luminosity = (float)(rand() % 30 + 70) * 0.01f;
+    Vector(Luminosity * 0.8f, Luminosity * 0.9f, Luminosity * 1.f, scratch.light);
+
+    for (int i = 0; i < 9; ++i)
+    {
+        b->TransformPosition(o->BoneTransform[g_chStar[i]], scratch.relative, scratch.worldPosition, true);
+        CreateSprite(BITMAP_LIGHT, scratch.worldPosition, 0.6f, scratch.light, o);
+    }
+
+    Vector(Luminosity * 0.6f, Luminosity * 0.7f, Luminosity * 0.8f, scratch.light);
+
+    if (rand_fps_check(1))
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            Vector((float)(rand() % 20 - 10), (float)(rand() % 20 - 10), (float)(rand() % 20 - 10), scratch.relative);
+            b->TransformPosition(o->BoneTransform[rand() % b->NumBones], scratch.relative, scratch.worldPosition, true);
+            CreateParticle(BITMAP_SPARK + 1, scratch.worldPosition, o->Angle, scratch.light, 3);
+        }
+    }
+}
+
+void RenderQueenRainerEyes(OBJECT* o, BMD* b, CharacterEffectScratch scratch)
+{
+    b->TransformPosition(o->BoneTransform[20], scratch.relative, scratch.worldPosition, true);
+    CreateSprite(BITMAP_LIGHT, scratch.worldPosition, 0.8f, scratch.light, o);
+}
+
+void RenderCrustCloth(CHARACTER* c, OBJECT* o)
+{
+    if (!c->Object.m_pCloth)
+    {
+        int   iTex   = (c->MonsterIndex == MONSTER_MEGA_CRUST) ? BITMAP_ROBE + 3 : BITMAP_ROBE + 5;
+        auto* pCloth = new CPhysicsCloth[1];
+        pCloth[0].Create(&(c->Object), 19, 0.0f, 10.0f, 0.0f, 5, 15, 30.0f, 300.0f, iTex, iTex,
+                         PCT_RUBBER | PCT_MASK_ALPHA);
+        c->Object.m_pCloth     = (void*)pCloth;
+        c->Object.m_byNumCloth = 1;
+    }
+    auto* pCloth = (CPhysicsCloth*)c->Object.m_pCloth;
+    if (!pCloth[0].Move2(0.005f, 5))
+    {
+        DeleteCloth(c, o);
+    }
+    else
+    {
+        pCloth[0].Render();
+    }
+}
+
+void RenderDrakanEmbers(CHARACTER* c, OBJECT* o, BMD* b, CharacterEffectScratch scratch)
+{
+    vec3_t pos1, pos2;
+    switch (c->MonsterIndex)
+    {
+        case MONSTER_DRAKAN:
+            Vector(0.1f, 0.1f, 1.f, scratch.light);
+
+            for (int i = 13; i < 27; ++i)
+            {
+                b->TransformPosition(o->BoneTransform[i], scratch.relative, scratch.worldPosition, true);
+                CreateSprite(BITMAP_LIGHT, scratch.worldPosition, 0.8f, scratch.light, o);
+
+                VectorCopy(scratch.worldPosition, pos2);
+                if ((i >= 14 && i <= 16 || i == 23) && rand_fps_check(1))
+                {
+                    CreateJoint(BITMAP_JOINT_THUNDER, pos1, pos2, o->Angle, 7, NULL, 20.f);
+                }
+                VectorCopy(scratch.worldPosition, pos1);
+            }
+
+            for (int i = 52; i < 59; ++i)
+            {
+                b->TransformPosition(o->BoneTransform[i], scratch.relative, scratch.worldPosition, true);
+                CreateSprite(BITMAP_LIGHT, scratch.worldPosition, 0.8f, scratch.light, o);
+            }
+            break;
+        case MONSTER_GREAT_DRAKAN:
+            Vector(1.f, 1.f, 1.0f, scratch.light);
+
+            if (rand_fps_check(1))
+            {
+                for (int i = 18; i < 19; ++i)
+                {
+                    Vector(0.f, 0.f, 0.f, scratch.relative);
+                    b->TransformPosition(o->BoneTransform[i], scratch.relative, scratch.worldPosition, true);
+                    CreateParticle(BITMAP_FIRE, scratch.worldPosition, o->Angle, scratch.light, 0, 0.3f);
+                }
+            }
+            break;
+    }
+
+    int RenderType = (c->MonsterIndex == MONSTER_DRAKAN) ? 0 : RENDER_EXTRA;
+    RenderPartObjectBodyColor(&Models[o->Type], o, o->Type, o->Alpha, RENDER_CHROME | RENDER_BRIGHT | RenderType,
+                              1.f);
+
+    if (c->MonsterIndex == MONSTER_DRAKAN)
+    {
+        RenderPartObjectBodyColor2(&Models[o->Type], o, o->Type, o->Alpha,
+                                   RENDER_CHROME2 | RENDER_LIGHTMAP | RENDER_BRIGHT, 1.f);
+    }
+}
+
+void RenderDarkPhoenix(CHARACTER* c, OBJECT* o, bool Translate, int Select)
+{
+    float fSin = 0.5f * (1.0f + sinf((float)((int)WorldTime % 10000) * 0.001f));
+    RenderPartObjectBodyColor(&Models[o->Type], o, o->Type, o->Alpha, RENDER_CHROME | RENDER_BRIGHT,
+                              0.3f + fSin * 0.7f);
+    fSin              = 0.3f * (1.0f - fSin) + 0.3f;
+    o->BlendMeshLight = fSin;
+    o->BlendMesh      = 0;
+    RenderObject(o, Translate, 2, 0);
+    RenderObject(o, Translate, 3, 0);
+    o->BlendMesh = -1;
+    memcpy(g_fBoneSave[2], o->BoneTransform[24], 3 * 4 * sizeof(float));
+    o->Type++;
+    RenderObject(o, Translate, Select, 0);
+    memcpy(g_fBoneSave[0], o->BoneTransform[23], 3 * 4 * sizeof(float));
+    memcpy(g_fBoneSave[1], o->BoneTransform[14], 3 * 4 * sizeof(float));
+
+    if (!c->Object.m_pCloth)
+    {
+        auto* pCloth = new CPhysicsCloth[1];
+        pCloth[0].Create(o, 10, 0.0f, -10.0f, 0.0f, 5, 12, 15.0f, 240.0f, BITMAP_PHO_R_HAIR, BITMAP_PHO_R_HAIR,
+                         PCT_RUBBER | PCT_MASK_ALPHA);
+        pCloth[0].AddCollisionSphere(0.0f, 0.0f, 40.0f, 30.0f, 10);
+        o->m_pCloth     = (void*)pCloth;
+        o->m_byNumCloth = 1;
+    }
+    auto* pCloth = (CPhysicsCloth*)c->Object.m_pCloth;
+    if (!pCloth[0].Move2(0.005f, 5))
+    {
+        DeleteCloth(c, o);
+    }
+    else
+    {
+        pCloth[0].Render();
+    }
+    o->Type--;
+}
+
+void RenderMonsterModelEffects(CHARACTER* c, OBJECT* o, BMD* b, CharacterEffectScratch scratch,
+                               bool Translate, int Select)
+{
+    if (c->MonsterIndex == MONSTER_BALROG || c->MonsterIndex == MONSTER_GOLDEN_BUDGE_DRAGON ||
+        c->MonsterIndex == MONSTER_SILVER_VALKYRIE || c->MonsterIndex == MONSTER_ZAIKAN ||
+        c->MonsterIndex == MONSTER_METAL_BALROG || (78 <= c->MonsterIndex && c->MonsterIndex <= MONSTER_GOLDEN_WHEEL) ||
+        (c->MonsterIndex >= MONSTER_GOLDEN_DARK_KNIGHT && c->MonsterIndex <= MONSTER_GOLDEN_RABBIT))
+        RenderMonsterReflectiveCoat(c, o, b, scratch.relative);
+    else if (c->MonsterIndex == MONSTER_ALQUAMOS)
+        RenderAlquamosEyes(o, b, scratch);
+    else if (c->MonsterIndex == MONSTER_QUEEN_RAINER)
+        RenderQueenRainerEyes(o, b, scratch);
+    else if (c->MonsterIndex == MONSTER_MEGA_CRUST || c->MonsterIndex == MONSTER_ALPHA_CRUST ||
+             c->MonsterIndex == MONSTER_OMEGA_WING)
+        RenderCrustCloth(c, o);
+    else if (c->MonsterIndex == MONSTER_DRAKAN || c->MonsterIndex == MONSTER_GREAT_DRAKAN)
+        RenderDrakanEmbers(c, o, b, scratch);
+    else if (c->MonsterIndex == MONSTER_DARK_PHOENIX)
+        RenderDarkPhoenix(c, o, Translate, Select);
+}
+
+void RenderMonsterAttachments(CHARACTER* c, OBJECT* o, bool Translate)
+{
+    if (c->MonsterIndex == MONSTER_GOLDEN_TITAN || c->MonsterIndex == MONSTER_GOLDEN_SOLDIER)
+    {
+        RenderPartObjectBodyColor(&Models[o->Type], o, o->Type, o->Alpha, RENDER_METAL | RENDER_BRIGHT, 1.f,
+                                  BITMAP_SHINY + 1);
+    }
+
+    if (c->MonsterIndex == MONSTER_RED_DRAGON)
+    {
+        PART_t* w        = &c->Wing;
+        w->Type          = MODEL_BOSS_HEAD;
+        w->LinkBone      = 9;
+        w->CurrentAction = 1;
+        w->PriorAction   = 1;
+        w->PlaySpeed     = 0.2f;
+        RenderLinkObject(0.f, 0.f, -40.f, c, w, w->Type, 0, 0, false, Translate);
+
+        w->Type          = MODEL_PRINCESS;
+        w->LinkBone      = 61;
+        float  TempScale = o->Scale;
+        vec3_t TempLight;
+        VectorCopy(c->Light, TempLight);
+        Vector(1.f, 1.f, 1.f, c->Light);
+        o->Scale = 0.9f;
+        RenderLinkObject(0.f, -40.f, 45.f, c, w, w->Type, 0, 0, false, Translate);
+        VectorCopy(TempLight, c->Light);
+        o->Scale = TempScale;
+    }
+    else if (c->MonsterIndex >= MONSTER_STATUE_OF_SAINT_1 && c->MonsterIndex <= MONSTER_STATUE_OF_SAINT_3)
+    {
+        PART_t* w        = &c->Wing;
+        w->LinkBone      = 1;
+        w->CurrentAction = 1;
+        w->PriorAction   = 1;
+        w->PlaySpeed     = 0.2f;
+        float TempScale  = o->Scale;
+        o->Scale         = 0.7f;
+
+        if (c->MonsterIndex == MONSTER_STATUE_OF_SAINT_1)
+            w->Type = MODEL_DIVINE_STAFF_OF_ARCHANGEL;
+        if (c->MonsterIndex == MONSTER_STATUE_OF_SAINT_2)
+            w->Type = MODEL_DIVINE_SWORD_OF_ARCHANGEL;
+        if (c->MonsterIndex == MONSTER_STATUE_OF_SAINT_3)
+        {
+            w->Type  = MODEL_DIVINE_CB_OF_ARCHANGEL;
+            o->Scale = 0.9f;
+        }
+
+        RenderLinkObject(0.f, 0.f, 0.f, c, w, w->Type, 0, 0, true, true);
+        o->Scale = TempScale;
+    }
+    else if (c->MonsterIndex == MONSTER_WHITE_WIZARD)
+    {
+        RenderPartObjectBodyColor(&Models[o->Type], o, o->Type, o->Alpha, RENDER_BRIGHT | RENDER_EXTRA, 1.0f);
+    }
+}
+
+void RenderCherryBlossomVisuals(OBJECT* o, vec3_t Light)
+{
+    if (o->Type == MODEL_NPC_CHERRYBLOSSOM)
+    {
+        vec3_t vRelativePos, vtaWorldPos, vLight, vLight1, vLight2;
+        BMD*   b = &Models[MODEL_NPC_CHERRYBLOSSOM];
+
+        Vector(0.f, 0.f, 0.f, vRelativePos);
+        Vector(1.f, 0.6f, 0.8f, vLight);
+        Vector(0.3f, 0.3f, 0.3f, vLight1);
+        Vector(1.f, 1.f, 1.f, vLight2);
+
+        float Scale      = absf(sinf(WorldTime * 0.002f)) * 0.2f;
+        float Luminosity = absf(sinf(WorldTime * 0.002f)) * 0.4f;
+        Vector(0.5f + Luminosity, 0.0f + Luminosity, 0.0f + Luminosity, Light);
+
+        if (rand_fps_check(2))
+        {
+            VectorCopy(o->Position, b->BodyOrigin);
+            b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
+                         o->HeadAngle);
+            b->TransformPosition(BoneTransform[43], vRelativePos, vtaWorldPos, false);
+            vtaWorldPos[2] += 20.f;
+
+            CreateParticle(BITMAP_CHERRYBLOSSOM_EVENT_PETAL, vtaWorldPos, o->Angle,
+                           rand_fps_check(3) ? vLight : vLight1, 1, 0.3f);
+        }
+
+        VectorCopy(o->Position, b->BodyOrigin);
+        b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle, o->HeadAngle);
+        b->TransformPosition(BoneTransform[43], vRelativePos, vtaWorldPos, false);
+        vtaWorldPos[2] += 20.f;
+
+        if (rand_fps_check(1))
+        {
+            CreateParticle(BITMAP_SPARK + 1, vtaWorldPos, o->Angle, rand_fps_check(3) ? vLight2 : vLight1, 25,
+                           Scale + 0.2f);
+            CreateParticle(BITMAP_SPARK + 1, vtaWorldPos, o->Angle, rand_fps_check(2) ? vLight2 : vLight1, 25,
+                           Scale + 0.3f);
+        }
+
+        Vector(0.7f, 0.5f, 0.2f, vLight);
+        CreateSprite(BITMAP_LIGHT, vtaWorldPos, 2.f, vLight, o, 0.f);
+
+        Vector(0.7f, 0.2f, 0.6f, vLight);
+        VectorCopy(o->Position, b->BodyOrigin);
+        b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle, o->HeadAngle);
+        b->TransformPosition(BoneTransform[3], vRelativePos, vtaWorldPos, false);
+        CreateSprite(BITMAP_LIGHT, vtaWorldPos, 5.f, vLight, o, 0.f);
+
+        int iRedFlarePos[] = {53, 56, 59, 62};
+        for (int i = 0; i < 4; ++i)
+        {
+            Vector(0.9f, 0.4f, 0.8f, vLight);
+            VectorCopy(o->Position, b->BodyOrigin);
+            b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
+                         o->HeadAngle);
+            b->TransformPosition(BoneTransform[iRedFlarePos[i]], vRelativePos, vtaWorldPos, false);
+
+            CreateSprite(BITMAP_LIGHT, vtaWorldPos, 1.5f, vLight, o, 0.f);
+
+            if (rand_fps_check(3))
+            {
+                auto randpos = (float)(rand() % 30 + 5);
+
+                if (rand_fps_check(2))
+                {
+                    vtaWorldPos[0] += randpos;
+                }
+                else
+                {
+                    vtaWorldPos[0] -= randpos;
+                }
+
+                Vector(1.f, 0.8f, 0.4f, vLight);
+                CreateParticle(BITMAP_SPARK + 1, vtaWorldPos, o->Angle, vLight, 15, Scale + 0.4f);
+            }
+        }
+    }
+}
+
+}
+
 void RenderCharacter(CHARACTER* c, OBJECT* o, int Select)
 {
     if (g_isCharacterBuff(o, eBuff_CrywolfNPCHide))
@@ -8980,287 +9344,8 @@ void RenderCharacter(CHARACTER* c, OBJECT* o, int Select)
         }
     }
 
-    if (c->MonsterIndex == MONSTER_BALROG || c->MonsterIndex == MONSTER_GOLDEN_BUDGE_DRAGON ||
-        c->MonsterIndex == MONSTER_SILVER_VALKYRIE || c->MonsterIndex == MONSTER_ZAIKAN ||
-        c->MonsterIndex == MONSTER_METAL_BALROG || (78 <= c->MonsterIndex && c->MonsterIndex <= MONSTER_GOLDEN_WHEEL) ||
-        (c->MonsterIndex >= MONSTER_GOLDEN_DARK_KNIGHT && c->MonsterIndex <= MONSTER_GOLDEN_RABBIT))
-    {
-        vec3_t vBackupBodyLight;
-
-        float Bright = 1.f;
-        if (c->MonsterIndex == MONSTER_ZAIKAN)
-            Bright = 0.5f;
-        if (c->MonsterIndex == MONSTER_GOLDEN_BUDGE_DRAGON ||
-            (78 <= c->MonsterIndex && c->MonsterIndex <= MONSTER_GOLDEN_WHEEL) ||
-            (c->MonsterIndex >= MONSTER_GOLDEN_DARK_KNIGHT && c->MonsterIndex <= MONSTER_GOLDEN_RABBIT))
-        {
-            if (c->MonsterIndex >= MONSTER_GOLDEN_DARK_KNIGHT)
-            {
-                VectorCopy(Models[o->Type].BodyLight, vBackupBodyLight);
-                Vector(1.f, 0.6f, 0.3f, Models[o->Type].BodyLight);
-            }
-
-            if (c->MonsterIndex == MONSTER_GOLDEN_GREAT_DRAGON)
-            {
-                Vector(1.f, 0.0f, 0.0f, Models[o->Type].BodyLight);
-
-                float  fEffectScale = o->Scale * 1.6f;
-                vec3_t v3EffectLightColor, v3EffectPosition;
-
-                Vector(0.f, 0.f, 0.f, p);
-                Vector(1.0f, 0.6f, 0.1f, v3EffectLightColor);
-
-                b->TransformPosition(o->BoneTransform[0], p, v3EffectPosition, true);
-                CreateSprite(BITMAP_LIGHTMARKS, v3EffectPosition, 2.5f, v3EffectLightColor, o);
-
-                b->TransformPosition(o->BoneTransform[4], p, v3EffectPosition, true);
-                CreateSprite(BITMAP_LIGHTMARKS, v3EffectPosition, 2.5f, v3EffectLightColor, o);
-
-                b->TransformPosition(o->BoneTransform[57], p, v3EffectPosition, true);
-                CreateSprite(BITMAP_LIGHTMARKS, v3EffectPosition, 2.5f, v3EffectLightColor, o);
-
-                b->TransformPosition(o->BoneTransform[60], p, v3EffectPosition, true);
-                CreateSprite(BITMAP_LIGHTMARKS, v3EffectPosition, 2.5f, v3EffectLightColor, o);
-
-                b->TransformPosition(o->BoneTransform[87], p, v3EffectPosition, true);
-                CreateSprite(BITMAP_LIGHTMARKS, v3EffectPosition, 2.5f, v3EffectLightColor, o);
-
-                Vector(1.0f, 0.8f, 0.1f, v3EffectLightColor);
-                if (rand_fps_check(1))
-                {
-                    b->TransformPosition(o->BoneTransform[57], p, v3EffectPosition, true);
-                    CreateEffect(MODEL_EFFECT_FIRE_HIK3_MONO, v3EffectPosition, o->Angle, v3EffectLightColor, 1, NULL,
-                                 -1, 0, 0, 0, fEffectScale);
-
-                    b->TransformPosition(o->BoneTransform[60], p, v3EffectPosition, true);
-                    CreateEffect(MODEL_EFFECT_FIRE_HIK3_MONO, v3EffectPosition, o->Angle, v3EffectLightColor, 1, NULL,
-                                 -1, 0, 0, 0, fEffectScale);
-
-                    b->TransformPosition(o->BoneTransform[66], p, v3EffectPosition, true);
-                    CreateEffect(MODEL_EFFECT_FIRE_HIK3_MONO, v3EffectPosition, o->Angle, v3EffectLightColor, 1, NULL,
-                                 -1, 0, 0, 0, fEffectScale);
-
-                    b->TransformPosition(o->BoneTransform[78], p, v3EffectPosition, true);
-                    CreateEffect(MODEL_EFFECT_FIRE_HIK3_MONO, v3EffectPosition, o->Angle, v3EffectLightColor, 1, NULL,
-                                 -1, 0, 0, 0, fEffectScale);
-
-                    b->TransformPosition(o->BoneTransform[91], p, v3EffectPosition, true);
-                    CreateEffect(MODEL_EFFECT_FIRE_HIK3_MONO, v3EffectPosition, o->Angle, v3EffectLightColor, 1, NULL,
-                                 -1, 0, 0, 0, fEffectScale);
-                }
-            }
-            RenderPartObjectBodyColor(&Models[o->Type], o, o->Type, o->Alpha, RENDER_METAL | RENDER_BRIGHT, Bright);
-        }
-
-        if (c->MonsterIndex == MONSTER_METAL_BALROG)
-        {
-            RenderPartObjectBodyColor(&Models[o->Type], o, o->Type, o->Alpha,
-                                      RENDER_CHROME | RENDER_BRIGHT | RENDER_EXTRA, Bright);
-        }
-        else
-        {
-            RenderPartObjectBodyColor(&Models[o->Type], o, o->Type, o->Alpha, RENDER_CHROME | RENDER_BRIGHT, Bright);
-        }
-
-        if (c->MonsterIndex >= MONSTER_GOLDEN_DARK_KNIGHT && c->MonsterIndex <= MONSTER_GOLDEN_RABBIT)
-        {
-            VectorCopy(vBackupBodyLight, Models[o->Type].BodyLight);
-        }
-    }
-    else if (c->MonsterIndex == MONSTER_ALQUAMOS)
-    {
-        float Luminosity = (float)(rand() % 30 + 70) * 0.01f;
-        Vector(Luminosity * 0.8f, Luminosity * 0.9f, Luminosity * 1.f, Light);
-
-        for (int i = 0; i < 9; ++i)
-        {
-            b->TransformPosition(o->BoneTransform[g_chStar[i]], p, Position, true);
-            CreateSprite(BITMAP_LIGHT, Position, 0.6f, Light, o);
-        }
-
-        Vector(Luminosity * 0.6f, Luminosity * 0.7f, Luminosity * 0.8f, Light);
-
-        if (rand_fps_check(1))
-        {
-            for (int i = 0; i < 3; i++)
-            {
-                Vector((float)(rand() % 20 - 10), (float)(rand() % 20 - 10), (float)(rand() % 20 - 10), p);
-                b->TransformPosition(o->BoneTransform[rand() % b->NumBones], p, Position, true);
-                CreateParticle(BITMAP_SPARK + 1, Position, o->Angle, Light, 3);
-            }
-        }
-    }
-    else if (c->MonsterIndex == MONSTER_QUEEN_RAINER)
-    {
-        b->TransformPosition(o->BoneTransform[20], p, Position, true);
-        CreateSprite(BITMAP_LIGHT, Position, 0.8f, Light, o);
-    }
-    else if (c->MonsterIndex == MONSTER_MEGA_CRUST || c->MonsterIndex == MONSTER_ALPHA_CRUST ||
-             c->MonsterIndex == MONSTER_OMEGA_WING)
-    {
-        if (!c->Object.m_pCloth)
-        {
-            int   iTex   = (c->MonsterIndex == MONSTER_MEGA_CRUST) ? BITMAP_ROBE + 3 : BITMAP_ROBE + 5;
-            auto* pCloth = new CPhysicsCloth[1];
-            pCloth[0].Create(&(c->Object), 19, 0.0f, 10.0f, 0.0f, 5, 15, 30.0f, 300.0f, iTex, iTex,
-                             PCT_RUBBER | PCT_MASK_ALPHA);
-            c->Object.m_pCloth     = (void*)pCloth;
-            c->Object.m_byNumCloth = 1;
-        }
-        auto* pCloth = (CPhysicsCloth*)c->Object.m_pCloth;
-        if (!pCloth[0].Move2(0.005f, 5))
-        {
-            DeleteCloth(c, o);
-        }
-        else
-        {
-            pCloth[0].Render();
-        }
-    }
-    else if (c->MonsterIndex == MONSTER_DRAKAN || c->MonsterIndex == MONSTER_GREAT_DRAKAN)
-    {
-        vec3_t pos1, pos2;
-        switch (c->MonsterIndex)
-        {
-            case MONSTER_DRAKAN:
-                Vector(0.1f, 0.1f, 1.f, Light);
-
-                for (int i = 13; i < 27; ++i)
-                {
-                    b->TransformPosition(o->BoneTransform[i], p, Position, true);
-                    CreateSprite(BITMAP_LIGHT, Position, 0.8f, Light, o);
-
-                    VectorCopy(Position, pos2);
-                    if ((i >= 14 && i <= 16 || i == 23) && rand_fps_check(1))
-                    {
-                        CreateJoint(BITMAP_JOINT_THUNDER, pos1, pos2, o->Angle, 7, NULL, 20.f);
-                    }
-                    VectorCopy(Position, pos1);
-                }
-
-                for (int i = 52; i < 59; ++i)
-                {
-                    b->TransformPosition(o->BoneTransform[i], p, Position, true);
-                    CreateSprite(BITMAP_LIGHT, Position, 0.8f, Light, o);
-                }
-                break;
-            case MONSTER_GREAT_DRAKAN:
-                Vector(1.f, 1.f, 1.0f, Light);
-
-                if (rand_fps_check(1))
-                {
-                    for (int i = 18; i < 19; ++i)
-                    {
-                        Vector(0.f, 0.f, 0.f, p);
-                        b->TransformPosition(o->BoneTransform[i], p, Position, true);
-                        CreateParticle(BITMAP_FIRE, Position, o->Angle, Light, 0, 0.3f);
-                    }
-                }
-                break;
-        }
-
-        int RenderType = (c->MonsterIndex == MONSTER_DRAKAN) ? 0 : RENDER_EXTRA;
-        RenderPartObjectBodyColor(&Models[o->Type], o, o->Type, o->Alpha, RENDER_CHROME | RENDER_BRIGHT | RenderType,
-                                  1.f);
-
-        if (c->MonsterIndex == MONSTER_DRAKAN)
-        {
-            RenderPartObjectBodyColor2(&Models[o->Type], o, o->Type, o->Alpha,
-                                       RENDER_CHROME2 | RENDER_LIGHTMAP | RENDER_BRIGHT, 1.f);
-        }
-    }
-    else if (c->MonsterIndex == MONSTER_DARK_PHOENIX)
-    {
-        float fSin = 0.5f * (1.0f + sinf((float)((int)WorldTime % 10000) * 0.001f));
-        RenderPartObjectBodyColor(&Models[o->Type], o, o->Type, o->Alpha, RENDER_CHROME | RENDER_BRIGHT,
-                                  0.3f + fSin * 0.7f);
-        fSin              = 0.3f * (1.0f - fSin) + 0.3f;
-        o->BlendMeshLight = fSin;
-        o->BlendMesh      = 0;
-        RenderObject(o, Translate, 2, 0);
-        RenderObject(o, Translate, 3, 0);
-        o->BlendMesh = -1;
-        memcpy(g_fBoneSave[2], o->BoneTransform[24], 3 * 4 * sizeof(float));
-        o->Type++;
-        RenderObject(o, Translate, Select, 0);
-        memcpy(g_fBoneSave[0], o->BoneTransform[23], 3 * 4 * sizeof(float));
-        memcpy(g_fBoneSave[1], o->BoneTransform[14], 3 * 4 * sizeof(float));
-
-        if (!c->Object.m_pCloth)
-        {
-            auto* pCloth = new CPhysicsCloth[1];
-            pCloth[0].Create(o, 10, 0.0f, -10.0f, 0.0f, 5, 12, 15.0f, 240.0f, BITMAP_PHO_R_HAIR, BITMAP_PHO_R_HAIR,
-                             PCT_RUBBER | PCT_MASK_ALPHA);
-            pCloth[0].AddCollisionSphere(0.0f, 0.0f, 40.0f, 30.0f, 10);
-            o->m_pCloth     = (void*)pCloth;
-            o->m_byNumCloth = 1;
-        }
-        auto* pCloth = (CPhysicsCloth*)c->Object.m_pCloth;
-        if (!pCloth[0].Move2(0.005f, 5))
-        {
-            DeleteCloth(c, o);
-        }
-        else
-        {
-            pCloth[0].Render();
-        }
-        o->Type--;
-    }
-
-    if (c->MonsterIndex == MONSTER_GOLDEN_TITAN || c->MonsterIndex == MONSTER_GOLDEN_SOLDIER)
-    {
-        RenderPartObjectBodyColor(&Models[o->Type], o, o->Type, o->Alpha, RENDER_METAL | RENDER_BRIGHT, 1.f,
-                                  BITMAP_SHINY + 1);
-    }
-
-    if (c->MonsterIndex == MONSTER_RED_DRAGON)
-    {
-        PART_t* w        = &c->Wing;
-        w->Type          = MODEL_BOSS_HEAD;
-        w->LinkBone      = 9;
-        w->CurrentAction = 1;
-        w->PriorAction   = 1;
-        w->PlaySpeed     = 0.2f;
-        RenderLinkObject(0.f, 0.f, -40.f, c, w, w->Type, 0, 0, false, Translate);
-
-        w->Type          = MODEL_PRINCESS;
-        w->LinkBone      = 61;
-        float  TempScale = o->Scale;
-        vec3_t TempLight;
-        VectorCopy(c->Light, TempLight);
-        Vector(1.f, 1.f, 1.f, c->Light);
-        o->Scale = 0.9f;
-        RenderLinkObject(0.f, -40.f, 45.f, c, w, w->Type, 0, 0, false, Translate);
-        VectorCopy(TempLight, c->Light);
-        o->Scale = TempScale;
-    }
-    else if (c->MonsterIndex >= MONSTER_STATUE_OF_SAINT_1 && c->MonsterIndex <= MONSTER_STATUE_OF_SAINT_3)
-    {
-        PART_t* w        = &c->Wing;
-        w->LinkBone      = 1;
-        w->CurrentAction = 1;
-        w->PriorAction   = 1;
-        w->PlaySpeed     = 0.2f;
-        float TempScale  = o->Scale;
-        o->Scale         = 0.7f;
-
-        if (c->MonsterIndex == MONSTER_STATUE_OF_SAINT_1)
-            w->Type = MODEL_DIVINE_STAFF_OF_ARCHANGEL;
-        if (c->MonsterIndex == MONSTER_STATUE_OF_SAINT_2)
-            w->Type = MODEL_DIVINE_SWORD_OF_ARCHANGEL;
-        if (c->MonsterIndex == MONSTER_STATUE_OF_SAINT_3)
-        {
-            w->Type  = MODEL_DIVINE_CB_OF_ARCHANGEL;
-            o->Scale = 0.9f;
-        }
-
-        RenderLinkObject(0.f, 0.f, 0.f, c, w, w->Type, 0, 0, true, true);
-        o->Scale = TempScale;
-    }
-    else if (c->MonsterIndex == MONSTER_WHITE_WIZARD)
-    {
-        RenderPartObjectBodyColor(&Models[o->Type], o, o->Type, o->Alpha, RENDER_BRIGHT | RENDER_EXTRA, 1.0f);
-    }
+    RenderMonsterModelEffects(c, o, b, {p, Position, Light}, Translate, Select);
+    RenderMonsterAttachments(c, o, Translate);
 
     if (o->Type == MODEL_LUNAR_RABBIT)
     {
@@ -9367,83 +9452,7 @@ void RenderCharacter(CHARACTER* c, OBJECT* o, int Select)
         }
     }
 
-    if (o->Type == MODEL_NPC_CHERRYBLOSSOM)
-    {
-        vec3_t vRelativePos, vtaWorldPos, vLight, vLight1, vLight2;
-        BMD*   b = &Models[MODEL_NPC_CHERRYBLOSSOM];
-
-        Vector(0.f, 0.f, 0.f, vRelativePos);
-        Vector(1.f, 0.6f, 0.8f, vLight);
-        Vector(0.3f, 0.3f, 0.3f, vLight1);
-        Vector(1.f, 1.f, 1.f, vLight2);
-
-        float Scale      = absf(sinf(WorldTime * 0.002f)) * 0.2f;
-        float Luminosity = absf(sinf(WorldTime * 0.002f)) * 0.4f;
-        Vector(0.5f + Luminosity, 0.0f + Luminosity, 0.0f + Luminosity, Light);
-
-        if (rand_fps_check(2))
-        {
-            VectorCopy(o->Position, b->BodyOrigin);
-            b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                         o->HeadAngle);
-            b->TransformPosition(BoneTransform[43], vRelativePos, vtaWorldPos, false);
-            vtaWorldPos[2] += 20.f;
-
-            CreateParticle(BITMAP_CHERRYBLOSSOM_EVENT_PETAL, vtaWorldPos, o->Angle,
-                           rand_fps_check(3) ? vLight : vLight1, 1, 0.3f);
-        }
-
-        VectorCopy(o->Position, b->BodyOrigin);
-        b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle, o->HeadAngle);
-        b->TransformPosition(BoneTransform[43], vRelativePos, vtaWorldPos, false);
-        vtaWorldPos[2] += 20.f;
-
-        if (rand_fps_check(1))
-        {
-            CreateParticle(BITMAP_SPARK + 1, vtaWorldPos, o->Angle, rand_fps_check(3) ? vLight2 : vLight1, 25,
-                           Scale + 0.2f);
-            CreateParticle(BITMAP_SPARK + 1, vtaWorldPos, o->Angle, rand_fps_check(2) ? vLight2 : vLight1, 25,
-                           Scale + 0.3f);
-        }
-
-        Vector(0.7f, 0.5f, 0.2f, vLight);
-        CreateSprite(BITMAP_LIGHT, vtaWorldPos, 2.f, vLight, o, 0.f);
-
-        Vector(0.7f, 0.2f, 0.6f, vLight);
-        VectorCopy(o->Position, b->BodyOrigin);
-        b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle, o->HeadAngle);
-        b->TransformPosition(BoneTransform[3], vRelativePos, vtaWorldPos, false);
-        CreateSprite(BITMAP_LIGHT, vtaWorldPos, 5.f, vLight, o, 0.f);
-
-        int iRedFlarePos[] = {53, 56, 59, 62};
-        for (int i = 0; i < 4; ++i)
-        {
-            Vector(0.9f, 0.4f, 0.8f, vLight);
-            VectorCopy(o->Position, b->BodyOrigin);
-            b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                         o->HeadAngle);
-            b->TransformPosition(BoneTransform[iRedFlarePos[i]], vRelativePos, vtaWorldPos, false);
-
-            CreateSprite(BITMAP_LIGHT, vtaWorldPos, 1.5f, vLight, o, 0.f);
-
-            if (rand_fps_check(3))
-            {
-                auto randpos = (float)(rand() % 30 + 5);
-
-                if (rand_fps_check(2))
-                {
-                    vtaWorldPos[0] += randpos;
-                }
-                else
-                {
-                    vtaWorldPos[0] -= randpos;
-                }
-
-                Vector(1.f, 0.8f, 0.4f, vLight);
-                CreateParticle(BITMAP_SPARK + 1, vtaWorldPos, o->Angle, vLight, 15, Scale + 0.4f);
-            }
-        }
-    }
+    RenderCherryBlossomVisuals(o, Light);
 
     bool fullset = false;
     if (o->Type == MODEL_PLAYER)
@@ -11806,6 +11815,79 @@ void RenderCharacter(CHARACTER* c, OBJECT* o, int Select)
     }
 }
 
+namespace
+{
+enum class SiegeCharacterTeam
+{
+    Unassigned,
+    AttackOne,
+    AttackTwo,
+    AttackThree,
+    Defense
+};
+
+SiegeCharacterTeam GetSiegeCharacterTeam(int mark)
+{
+    switch (mark)
+    {
+        case PARTS_ATTACK_KING_TEAM_MARK:
+        case PARTS_ATTACK_TEAM_MARK:
+            return SiegeCharacterTeam::AttackOne;
+        case PARTS_ATTACK_KING_TEAM_MARK2:
+        case PARTS_ATTACK_TEAM_MARK2:
+            return SiegeCharacterTeam::AttackTwo;
+        case PARTS_ATTACK_KING_TEAM_MARK3:
+        case PARTS_ATTACK_TEAM_MARK3:
+            return SiegeCharacterTeam::AttackThree;
+        case PARTS_DEFENSE_KING_TEAM_MARK:
+        case PARTS_DEFENSE_TEAM_MARK:
+            return SiegeCharacterTeam::Defense;
+    }
+    return SiegeCharacterTeam::Unassigned;
+}
+
+bool HideCloakedSiegeOpponent(CHARACTER* character)
+{
+    if (character == Hero || !battleCastle::IsBattleCastleStart() ||
+        !g_isCharacterBuff(&character->Object, eBuff_Cloaking))
+        return false;
+
+    const auto heroTeam = GetSiegeCharacterTeam(Hero->EtcPart);
+    if (heroTeam == SiegeCharacterTeam::Unassigned || heroTeam == GetSiegeCharacterTeam(character->EtcPart))
+        return false;
+
+    if (Hero->TargetCharacter == character->Key)
+        Hero->TargetCharacter = -1;
+    return true;
+}
+
+void RenderVisibleRosterCharacter(CHARACTER* character, int index)
+{
+    auto* object = &character->Object;
+    auto& prepared = characterPreparedPoses[index];
+    if (!object->EnableBoneMatrix && object->BoneTransform && object->Type >= 0 && object->Type < MAX_MODELS)
+    {
+        // 2D visibility can include characters outside the eager 3D pose budget.
+        CharacterPoseJob job{object, &prepared};
+        EvaluateCharacterPose(&job, 0);
+    }
+
+    Render::Skeletal::Pose::UsePreparedPose reuse(prepared);
+    if (index != SelectedCharacter && index != SelectedNpc)
+        RenderCharacter(character, object);
+    else
+        RenderCharacter(character, object, true);
+
+    if (object->Type == MODEL_PLAYER)
+        battleCastle::CreateBattleCastleCharacter_Visual(character, object);
+
+#ifdef _EDITOR
+    if (s_bShowCharacterPickBoxes)
+        RenderCharacterPickBoxDebug(object);
+#endif
+}
+}
+
 void RenderCharactersClient()
 {
 #ifdef _EDITOR
@@ -11814,89 +11896,27 @@ void RenderCharactersClient()
 
     WaitCharactersAnimation();
 
-    for (int i = 0; i < MAX_CHARACTERS_CLIENT; ++i)
+    for (int index = 0; index < MAX_CHARACTERS_CLIENT; ++index)
     {
-        CHARACTER* c = &CharactersClient[i];
-        OBJECT*    o = &c->Object;
+        auto* character = &CharactersClient[index];
+        auto* object = &character->Object;
+        if (HideCloakedSiegeOpponent(character))
+            continue;
 
-        if (c != Hero && battleCastle::IsBattleCastleStart() == true && g_isCharacterBuff(o, eBuff_Cloaking))
+        constexpr int kInvisibleHeroControlFlag = 0x04;
+        if (character == Hero && (Hero->CtlCode & kInvisibleHeroControlFlag) && SceneFlag == MAIN_SCENE)
         {
-            if ((Hero->EtcPart == PARTS_ATTACK_KING_TEAM_MARK || Hero->EtcPart == PARTS_ATTACK_TEAM_MARK))
-            {
-                if (!(c->EtcPart == PARTS_ATTACK_KING_TEAM_MARK || c->EtcPart == PARTS_ATTACK_TEAM_MARK))
-                {
-                    if (Hero->TargetCharacter == c->Key)
-                        Hero->TargetCharacter = -1;
-                    continue;
-                }
-            }
-            else if ((Hero->EtcPart == PARTS_ATTACK_KING_TEAM_MARK2 || Hero->EtcPart == PARTS_ATTACK_TEAM_MARK2))
-            {
-                if (!(c->EtcPart == PARTS_ATTACK_KING_TEAM_MARK2 || c->EtcPart == PARTS_ATTACK_TEAM_MARK2))
-                {
-                    if (Hero->TargetCharacter == c->Key)
-                        Hero->TargetCharacter = -1;
-                    continue;
-                }
-            }
-            else if ((Hero->EtcPart == PARTS_ATTACK_KING_TEAM_MARK3 || Hero->EtcPart == PARTS_ATTACK_TEAM_MARK3))
-            {
-                if (!(c->EtcPart == PARTS_ATTACK_KING_TEAM_MARK3 || c->EtcPart == PARTS_ATTACK_TEAM_MARK3))
-                {
-                    if (Hero->TargetCharacter == c->Key)
-                        Hero->TargetCharacter = -1;
-                    continue;
-                }
-            }
-            else if (Hero->EtcPart == PARTS_DEFENSE_KING_TEAM_MARK || Hero->EtcPart == PARTS_DEFENSE_TEAM_MARK)
-            {
-                if (!(c->EtcPart == PARTS_DEFENSE_KING_TEAM_MARK || c->EtcPart == PARTS_DEFENSE_TEAM_MARK))
-                {
-                    if (Hero->TargetCharacter == c->Key)
-                        Hero->TargetCharacter = -1;
-                    continue;
-                }
-            }
-        }
-        if (c == Hero && (0x04 & Hero->CtlCode) && SceneFlag == MAIN_SCENE)
-        {
-            o->OBB.StartPos[0] = 1000.0f;
-            o->OBB.XAxis[0] = o->OBB.YAxis[1] = o->OBB.ZAxis[2] = 1.0f;
+            object->OBB.StartPos[0] = 1000.0f;
+            object->OBB.XAxis[0] = object->OBB.YAxis[1] = object->OBB.ZAxis[2] = 1.0f;
             continue;
         }
-        if (o->Live)
-        {
-            if (o->Visible)
-            {
-                auto& prepared = characterPreparedPoses[i];
-                if (!o->EnableBoneMatrix && o->BoneTransform && o->Type >= 0 && o->Type < MAX_MODELS)
-                {
-                    // Legacy 2D visibility also draws some objects outside the eager 3D
-                    // budget; give their linked parts a fresh per-object pose on demand.
-                    CharacterPoseJob job{o, &prepared};
-                    EvaluateCharacterPose(&job, 0);
-                }
-                Render::Skeletal::Pose::UsePreparedPose reuse(prepared);
-                if (i != SelectedCharacter && i != SelectedNpc)
-                    RenderCharacter(c, o);
-                else
-                    RenderCharacter(c, o, true);
 
-                if (o->Type == MODEL_PLAYER)
-                    battleCastle::CreateBattleCastleCharacter_Visual(c, o);
-
-#ifdef _EDITOR
-                if (s_bShowCharacterPickBoxes)
-                    RenderCharacterPickBoxDebug(o);
-#endif
-            }
-        }
+        if (object->Live && object->Visible)
+            RenderVisibleRosterCharacter(character, index);
     }
 
     if (gMapManager.InBattleCastle() || gMapManager.WorldActive == WD_31HUNTING_GROUND)
-    {
         battleCastle::InitEtcSetting();
-    }
 }
 
 void RenderProtectGuildMark(CHARACTER* c)
@@ -12064,7 +12084,9 @@ void ReleaseCharacters(void)
     BoneManager::UnregisterAll();
 }
 
-void CreateCharacterPointer(CHARACTER* c, int Type, unsigned char PositionX, unsigned char PositionY, float Rotation)
+namespace
+{
+void ResetSpawnCharacter(CHARACTER* c, int Type, unsigned char PositionX, unsigned char PositionY)
 {
     OBJECT* o    = &c->Object;
     c->PositionX = PositionX;
@@ -12134,7 +12156,10 @@ void CreateCharacterPointer(CHARACTER* c, int Type, unsigned char PositionX, uns
     c->m_CursedTempleCurSkillPacket = false;
     c->HealthStatus                 = -1;
     c->ShieldStatus                 = -1;
+}
 
+void ResetSpawnAnimation(CHARACTER* c, OBJECT* o, int Type)
+{
     if (Type < MODEL_FACE || Type > MODEL_FACE + 6)
     {
         c->Class = CLASS_WIZARD;
@@ -12176,7 +12201,10 @@ void CreateCharacterPointer(CHARACTER* c, int Type, unsigned char PositionX, uns
     c->Weapon[1].Level      = 0;
     c->Wing.Type            = -1;
     c->Helper.Type          = -1;
+}
 
+void InitializeCharacterSpawnTransform(CHARACTER* c, OBJECT* o, float Rotation)
+{
     o->Position[0] = (float)((c->PositionX) * TERRAIN_SCALE) + 0.5f * TERRAIN_SCALE;
     o->Position[1] = (float)((c->PositionY) * TERRAIN_SCALE) + 0.5f * TERRAIN_SCALE;
 
@@ -12197,105 +12225,10 @@ void CreateCharacterPointer(CHARACTER* c, int Type, unsigned char PositionX, uns
     Vector(0.f, 0.f, Rotation, o->Angle);
     Vector(0.f, 0.f, 0.f, c->Light);
     Vector(0.f, 0.f, 0.f, o->Light);
-    Vector(-60.f, -60.f, 0.f, o->BoundingBoxMin);
-    switch (Type)
-    {
-        case MODEL_PLAYER:
-            Vector(40.f, 40.f, 120.f, o->BoundingBoxMax);
-            break;
-        case MODEL_CHAOS_CASTLE_KNIGHT:
-        case MODEL_CHAOS_CASTLE_ELF:
-        case MODEL_CHAOS_CASTLE_WIZARD:
-            Vector(40.f, 40.f, 120.f, o->BoundingBoxMax);
-            break;
-        case MODEL_BUDGE_DRAGON:
-        case MODEL_LARVA:
-        case MODEL_SPIDER:
-        case MODEL_CHAIN_SCORPION:
-        case MODEL_GOBLIN:
-        case MODEL_WORM:
-            Vector(50.f, 50.f, 80.f, o->BoundingBoxMax);
-            break;
-        case MODEL_GORGON:
-        case MODEL_DRAGON_:
-        case MODEL_TITAN:
-        case MODEL_TANTALLOS:
-        case MODEL_BEAM_KNIGHT:
-            Vector(70.f, 70.f, 250.f, o->BoundingBoxMax);
-            break;
-        case MODEL_HYDRA:
-            Vector(100.f, 100.f, 150.f, o->BoundingBoxMax);
-            break;
-        case MODEL_CASTLE_GATE:
-            Vector(-120.f, -120.f, 0.f, o->BoundingBoxMin);
-            Vector(100.f, 100.f, 300.f, o->BoundingBoxMax);
-            break;
-        case MODEL_STATUE_OF_SAINT:
-            Vector(-90.f, -50.f, 0.f, o->BoundingBoxMin);
-            Vector(90.f, 50.f, 200.f, o->BoundingBoxMax);
-            break;
-        case MODEL_SELUPAN:
-            Vector(-150.f, -150.f, 0.f, o->BoundingBoxMin);
-            Vector(150.f, 150.f, 400.f, o->BoundingBoxMax);
-            break;
-        case MODEL_SPIDER_EGGS_1:
-        case MODEL_SPIDER_EGGS_2:
-        case MODEL_SPIDER_EGGS_3:
-            Vector(-100.f, -100.f, 0.f, o->BoundingBoxMin);
-            Vector(100.f, 100.f, 200.f, o->BoundingBoxMax);
-            break;
-        case MODEL_LITTLESANTA:
-        case MODEL_LITTLESANTA + 1:
-        case MODEL_LITTLESANTA + 2:
-        case MODEL_LITTLESANTA + 3:
-        case MODEL_LITTLESANTA + 4:
-        case MODEL_LITTLESANTA + 5:
-        case MODEL_LITTLESANTA + 6:
-        case MODEL_LITTLESANTA + 7: {
-            Vector(-160.f, -60.f, -20.f, o->BoundingBoxMin);
-            Vector(10.f, 80.f, 50.f, o->BoundingBoxMax);
-        }
-        break;
-        case MODEL_ZOMBIE_FIGHTER: {
-            Vector(-100.f, -70.f, 0.f, o->BoundingBoxMin);
-            Vector(100.f, 70.f, 150.f, o->BoundingBoxMax);
-        }
-        break;
-        case MODEL_GLADIATOR: {
-            Vector(-100.f, -100.f, 50.f, o->BoundingBoxMin);
-            Vector(100.f, 100.f, 150.f, o->BoundingBoxMax);
-        }
-        break;
-        case MODEL_SLAUGHTERER: {
-            Vector(-100.f, -100.f, 0.f, o->BoundingBoxMin);
-            Vector(100.f, 100.f, 180.f, o->BoundingBoxMax);
-        }
-        break;
-        case MODEL_BLOOD_ASSASSIN: {
-            Vector(-80.f, -80.f, 0.f, o->BoundingBoxMin);
-            Vector(80.f, 80.f, 130.f, o->BoundingBoxMax);
-        }
-        break;
-        case MODEL_CRUEL_BLOOD_ASSASSIN: {
-            Vector(-80.f, -80.f, 0.f, o->BoundingBoxMin);
-            Vector(80.f, 80.f, 130.f, o->BoundingBoxMax);
-        }
-        break;
-        case MODEL_LAVA_GIANT: {
-            Vector(-100.f, -80.f, 50.f, o->BoundingBoxMin);
-            Vector(100.f, 70.f, 280.f, o->BoundingBoxMax);
-        }
-        break;
-        case MODEL_BURNING_LAVA_GIANT: {
-            Vector(-100.f, -80.f, 50.f, o->BoundingBoxMin);
-            Vector(100.f, 70.f, 280.f, o->BoundingBoxMax);
-        }
-        break;
-        default:
-            Vector(50.f, 50.f, 150.f, o->BoundingBoxMax);
-            break;
-    }
+}
 
+void ResetSpawnAttachments(CHARACTER* c, OBJECT* o)
+{
     if (o->BoneTransform != NULL)
     {
         delete[] o->BoneTransform;
@@ -12330,148 +12263,165 @@ void CreateCharacterPointer(CHARACTER* c, int Type, unsigned char PositionX, uns
 
     for (int i = 0; i < 32; ++i)
         c->OwnerID[i] = 0;
+}
 
-    o->BlendMesh      = -1;
-    o->BlendMeshLight = 1.f;
-    switch (Type)
+
+struct CharacterBounds
+{
+    int modelType;
+    std::array<float, 3> minimumWorld;
+    std::array<float, 3> maximumWorld;
+};
+
+constexpr CharacterBounds kDefaultCharacterBounds = {-1, {-60.f, -60.f, 0.f}, {50.f, 50.f, 150.f}};
+constexpr CharacterBounds kCharacterBounds[] = {
+    {MODEL_PLAYER, {-60.f, -60.f, 0.f}, {40.f, 40.f, 120.f}},
+    {MODEL_CHAOS_CASTLE_KNIGHT, {-60.f, -60.f, 0.f}, {40.f, 40.f, 120.f}},
+    {MODEL_CHAOS_CASTLE_ELF, {-60.f, -60.f, 0.f}, {40.f, 40.f, 120.f}},
+    {MODEL_CHAOS_CASTLE_WIZARD, {-60.f, -60.f, 0.f}, {40.f, 40.f, 120.f}},
+    {MODEL_BUDGE_DRAGON, {-60.f, -60.f, 0.f}, {50.f, 50.f, 80.f}},
+    {MODEL_LARVA, {-60.f, -60.f, 0.f}, {50.f, 50.f, 80.f}},
+    {MODEL_SPIDER, {-60.f, -60.f, 0.f}, {50.f, 50.f, 80.f}},
+    {MODEL_CHAIN_SCORPION, {-60.f, -60.f, 0.f}, {50.f, 50.f, 80.f}},
+    {MODEL_GOBLIN, {-60.f, -60.f, 0.f}, {50.f, 50.f, 80.f}},
+    {MODEL_WORM, {-60.f, -60.f, 0.f}, {50.f, 50.f, 80.f}},
+    {MODEL_GORGON, {-60.f, -60.f, 0.f}, {70.f, 70.f, 250.f}},
+    {MODEL_DRAGON_, {-60.f, -60.f, 0.f}, {70.f, 70.f, 250.f}},
+    {MODEL_TITAN, {-60.f, -60.f, 0.f}, {70.f, 70.f, 250.f}},
+    {MODEL_TANTALLOS, {-60.f, -60.f, 0.f}, {70.f, 70.f, 250.f}},
+    {MODEL_BEAM_KNIGHT, {-60.f, -60.f, 0.f}, {70.f, 70.f, 250.f}},
+    {MODEL_HYDRA, {-60.f, -60.f, 0.f}, {100.f, 100.f, 150.f}},
+    {MODEL_CASTLE_GATE, {-120.f, -120.f, 0.f}, {100.f, 100.f, 300.f}},
+    {MODEL_STATUE_OF_SAINT, {-90.f, -50.f, 0.f}, {90.f, 50.f, 200.f}},
+    {MODEL_SELUPAN, {-150.f, -150.f, 0.f}, {150.f, 150.f, 400.f}},
+    {MODEL_SPIDER_EGGS_1, {-100.f, -100.f, 0.f}, {100.f, 100.f, 200.f}},
+    {MODEL_SPIDER_EGGS_2, {-100.f, -100.f, 0.f}, {100.f, 100.f, 200.f}},
+    {MODEL_SPIDER_EGGS_3, {-100.f, -100.f, 0.f}, {100.f, 100.f, 200.f}},
+    {MODEL_LITTLESANTA, {-160.f, -60.f, -20.f}, {10.f, 80.f, 50.f}},
+    {MODEL_LITTLESANTA + 1, {-160.f, -60.f, -20.f}, {10.f, 80.f, 50.f}},
+    {MODEL_LITTLESANTA + 2, {-160.f, -60.f, -20.f}, {10.f, 80.f, 50.f}},
+    {MODEL_LITTLESANTA + 3, {-160.f, -60.f, -20.f}, {10.f, 80.f, 50.f}},
+    {MODEL_LITTLESANTA + 4, {-160.f, -60.f, -20.f}, {10.f, 80.f, 50.f}},
+    {MODEL_LITTLESANTA + 5, {-160.f, -60.f, -20.f}, {10.f, 80.f, 50.f}},
+    {MODEL_LITTLESANTA + 6, {-160.f, -60.f, -20.f}, {10.f, 80.f, 50.f}},
+    {MODEL_LITTLESANTA + 7, {-160.f, -60.f, -20.f}, {10.f, 80.f, 50.f}},
+    {MODEL_ZOMBIE_FIGHTER, {-100.f, -70.f, 0.f}, {100.f, 70.f, 150.f}},
+    {MODEL_GLADIATOR, {-100.f, -100.f, 50.f}, {100.f, 100.f, 150.f}},
+    {MODEL_SLAUGHTERER, {-100.f, -100.f, 0.f}, {100.f, 100.f, 180.f}},
+    {MODEL_BLOOD_ASSASSIN, {-80.f, -80.f, 0.f}, {80.f, 80.f, 130.f}},
+    {MODEL_CRUEL_BLOOD_ASSASSIN, {-80.f, -80.f, 0.f}, {80.f, 80.f, 130.f}},
+    {MODEL_LAVA_GIANT, {-100.f, -80.f, 50.f}, {100.f, 70.f, 280.f}},
+    {MODEL_BURNING_LAVA_GIANT, {-100.f, -80.f, 50.f}, {100.f, 70.f, 280.f}},
+};
+
+struct WeaponAttachmentBones
+{
+    int modelType;
+    int rightBone;
+    int leftBone;
+};
+
+constexpr WeaponAttachmentBones kWeaponAttachmentBones[] = {
+    {MODEL_CHAOS_CASTLE_KNIGHT, 33, 42},
+    {MODEL_CHAOS_CASTLE_ELF, 33, 42},
+    {MODEL_CHAOS_CASTLE_WIZARD, 33, 42},
+    {MODEL_RED_SKELETON_KNIGHT, 30, 39},
+    {MODEL_DARK_SKULL_SOLDIER, 33, 20},
+    {MODEL_STATUE_OF_SAINT, 1, 1},
+    {MODEL_DARK_PHEONIX_SHIELD, 27, 18},
+    {MODEL_CRUST, 36, 45},
+    {MODEL_PHANTOM_KNIGHT, 30, 39},
+    {MODEL_ORC_ARCHER, 39, 39},
+    {MODEL_ORC, 27, 38},
+    {MODEL_CURSED_KING, 32, 43},
+    {MODEL_BEAM_KNIGHT, 55, 70},
+    {MODEL_TANTALLOS, 43, -1},
+    {MODEL_GOLDEN_WHEEL, 23, -1},
+    {MODEL_LIZARD, 52, 65},
+    {MODEL_VALKYRIE, 30, 39},
+    {MODEL_VEPAR, 30, 39},
+    {MODEL_DEVIL, 16, 25},
+    {MODEL_DEATH_KNIGHT, 30, 39},
+    {MODEL_BALROG, 17, 28},
+    {MODEL_AGON, 39, 30},
+    {MODEL_HUNTER, 25, 16},
+    {MODEL_BEETLE_MONSTER, 24, 19},
+    {MODEL_GOBLIN, 31, 22},
+    {MODEL_ICE_QUEEN, 26, 35},
+    {MODEL_HOMMERD, 30, 39},
+    {MODEL_GORGON, 30, 39},
+    {MODEL_DARK_KNIGHT, 26, 36},
+    {MODEL_BULL_FIGHTER, 42, 33},
+    {MODEL_DEATH_COW, 42, 33},
+    {MODEL_CYCLOPS, 41, 32},
+    {MODEL_LICH, 41, 32},
+    {MODEL_GIANT, 41, 32},
+    {MODEL_HOUND, 19, 14},
+    {MODEL_HELL_SPIDER, 29, 38},
+    {MODEL_SOLDIER, 20, 33},
+};
+
+template<typename Preset, std::size_t Count>
+constexpr auto BuildCharacterModelPresetIndex(const Preset (&presets)[Count])
+{
+    std::array<std::uint8_t, MAX_MODELS> index{};
+    static_assert(Count < 255);
+    for (std::uint8_t i = 0; i < Count; ++i)
+        index[presets[i].modelType] = i + 1;
+    return index;
+}
+
+constexpr auto kBoundsPresetIndex = BuildCharacterModelPresetIndex(kCharacterBounds);
+constexpr auto kWeaponBonePresetIndex = BuildCharacterModelPresetIndex(kWeaponAttachmentBones);
+
+void ApplyCharacterBounds(OBJECT* object, int modelType)
+{
+    const int index = modelType >= 0 && modelType < MAX_MODELS ? kBoundsPresetIndex[modelType] : 0;
+    const auto& bounds = (index != 0) ? kCharacterBounds[index - 1] : kDefaultCharacterBounds;
+    for (int axis = 0; axis < 3; ++axis)
     {
-        case MODEL_CHAOS_CASTLE_KNIGHT:
-        case MODEL_CHAOS_CASTLE_ELF:
-        case MODEL_CHAOS_CASTLE_WIZARD:
-            c->Weapon[0].LinkBone = 33;
-            c->Weapon[1].LinkBone = 42;
-            break;
-        case MODEL_RED_SKELETON_KNIGHT:
-            c->Weapon[0].LinkBone = 30;
-            c->Weapon[1].LinkBone = 39;
-            break;
-        case MODEL_DARK_SKULL_SOLDIER:
-            c->Weapon[0].LinkBone = 33;
-            c->Weapon[1].LinkBone = 20;
-            break;
-        case MODEL_STATUE_OF_SAINT:
-            c->Weapon[0].LinkBone = 1;
-            c->Weapon[1].LinkBone = 1;
-            break;
-        case MODEL_DARK_PHEONIX_SHIELD:
-            c->Weapon[0].LinkBone = 27;
-            c->Weapon[1].LinkBone = 18;
-            break;
-        case MODEL_CRUST:
-            c->Weapon[0].LinkBone = 36;
-            c->Weapon[1].LinkBone = 45;
-            break;
-        case MODEL_PHANTOM_KNIGHT:
-            c->Weapon[0].LinkBone = 30;
-            c->Weapon[1].LinkBone = 39;
-            break;
-        case MODEL_ORC_ARCHER:
-            c->Weapon[0].LinkBone = 39;
-            c->Weapon[1].LinkBone = 39;
-            break;
-        case MODEL_ORC:
-            c->Weapon[0].LinkBone = 27;
-            c->Weapon[1].LinkBone = 38;
-            break;
-        case MODEL_CURSED_KING:
-            c->Weapon[0].LinkBone = 32;
-            c->Weapon[1].LinkBone = 43;
-            break;
-        case MODEL_BEAM_KNIGHT:
-            c->Weapon[0].LinkBone = 55;
-            c->Weapon[1].LinkBone = 70;
-            break;
-        case MODEL_TANTALLOS:
-            c->Weapon[0].LinkBone = 43;
-            break;
-        case MODEL_GOLDEN_WHEEL:
-            c->Weapon[0].LinkBone = 23;
-            break;
-        case MODEL_LIZARD:
-            c->Weapon[0].LinkBone = 52;
-            c->Weapon[1].LinkBone = 65;
-            break;
-        case MODEL_VALKYRIE:
-            c->Weapon[0].LinkBone = 30;
-            c->Weapon[1].LinkBone = 39;
-            break;
-        case MODEL_VEPAR:
-            c->Weapon[0].LinkBone = 30;
-            c->Weapon[1].LinkBone = 39;
-            break;
-        case MODEL_DEVIL:
-            c->Weapon[0].LinkBone = 16;
-            c->Weapon[1].LinkBone = 25;
-            break;
-        case MODEL_DEATH_KNIGHT:
-            c->Weapon[0].LinkBone = 30;
-            c->Weapon[1].LinkBone = 39;
-            break;
-        case MODEL_BALROG:
-            c->Weapon[0].LinkBone = 17;
-            c->Weapon[1].LinkBone = 28;
-            break;
-        case MODEL_AGON:
-            c->Weapon[0].LinkBone = 39;
-            c->Weapon[1].LinkBone = 30;
-            break;
-        case MODEL_HUNTER:
-            c->Weapon[0].LinkBone = 25;
-            c->Weapon[1].LinkBone = 16;
-            break;
-        case MODEL_BEETLE_MONSTER:
-            c->Weapon[0].LinkBone = 24;
-            c->Weapon[1].LinkBone = 19;
-            break;
-        case MODEL_GOBLIN:
-            c->Weapon[0].LinkBone = 31;
-            c->Weapon[1].LinkBone = 22;
-            break;
-        case MODEL_ICE_QUEEN:
-            c->Weapon[0].LinkBone = 26;
-            c->Weapon[1].LinkBone = 35;
-            break;
-        case MODEL_HOMMERD:
-        case MODEL_GORGON:
-            c->Weapon[0].LinkBone = 30;
-            c->Weapon[1].LinkBone = 39;
-            break;
-        case MODEL_DARK_KNIGHT:
-            c->Weapon[0].LinkBone = 26;
-            c->Weapon[1].LinkBone = 36;
-            break;
-        case MODEL_BULL_FIGHTER:
-        case MODEL_DEATH_COW:
-            c->Weapon[0].LinkBone = 42;
-            c->Weapon[1].LinkBone = 33;
-            break;
-        case MODEL_CYCLOPS:
-        case MODEL_LICH:
-        case MODEL_GIANT:
-            c->Weapon[0].LinkBone = 41;
-            c->Weapon[1].LinkBone = 32;
-            break;
-        case MODEL_HOUND:
-            c->Weapon[0].LinkBone = 19;
-            c->Weapon[1].LinkBone = 14;
-            break;
-        case MODEL_HELL_SPIDER:
-            c->Weapon[0].LinkBone = 29;
-            c->Weapon[1].LinkBone = 38;
-            break;
-        case MODEL_SOLDIER:
-            c->Weapon[0].LinkBone = 20;
-            c->Weapon[1].LinkBone = 33;
-            break;
-        default:
-            if (SettingHellasMonsterLinkBone(c, Type))
-                return;
-            if (battleCastle::SettingBattleCastleMonsterLinkBone(c, Type))
-                return;
-            c->Weapon[0].LinkBone = 33;
-            c->Weapon[1].LinkBone = 42;
-            break;
+        object->BoundingBoxMin[axis] = bounds.minimumWorld[axis];
+        object->BoundingBoxMax[axis] = bounds.maximumWorld[axis];
     }
+}
+
+void ApplyCharacterWeaponBones(CHARACTER* character, int modelType)
+{
+    character->Object.BlendMesh = -1;
+    character->Object.BlendMeshLight = 1.f;
+
+    const int index = modelType >= 0 && modelType < MAX_MODELS ? kWeaponBonePresetIndex[modelType] : 0;
+    if (index != 0)
+    {
+        const auto& bones = kWeaponAttachmentBones[index - 1];
+        if (bones.rightBone != -1)
+            character->Weapon[0].LinkBone = bones.rightBone;
+        if (bones.leftBone != -1)
+            character->Weapon[1].LinkBone = bones.leftBone;
+        return;
+    }
+
+    if (SettingHellasMonsterLinkBone(character, modelType))
+        return;
+    if (battleCastle::SettingBattleCastleMonsterLinkBone(character, modelType))
+        return;
+
+    constexpr int kDefaultRightWeaponBone = 33;
+    constexpr int kDefaultLeftWeaponBone = 42;
+    character->Weapon[0].LinkBone = kDefaultRightWeaponBone;
+    character->Weapon[1].LinkBone = kDefaultLeftWeaponBone;
+}
+}
+
+void CreateCharacterPointer(CHARACTER* character, int modelType, unsigned char tileX, unsigned char tileY, float yawDeg)
+{
+    auto* object = &character->Object;
+    ResetSpawnCharacter(character, modelType, tileX, tileY);
+    ResetSpawnAnimation(character, object, modelType);
+    InitializeCharacterSpawnTransform(character, object, yawDeg);
+    ApplyCharacterBounds(object, modelType);
+    ResetSpawnAttachments(character, object);
+    ApplyCharacterWeaponBones(character, modelType);
 }
 
 CHARACTER* CreateCharacter(int Key, int Type, unsigned char PositionX, unsigned char PositionY, float Rotation)
@@ -12519,91 +12469,69 @@ CHARACTER* CreateCharacter(int Key, int Type, unsigned char PositionX, unsigned 
     return sentinel;
 }
 
-void SetCharacterScale(CHARACTER* c)
+namespace
 {
-    if (c->Change)
+bool ExposesCharacterHead(int helmType)
+{
+    if (helmType >= MODEL_VINE_HELM && helmType <= MODEL_SPIRIT_HELM)
+        return true;
+
+    switch (helmType)
+    {
+        case MODEL_HELM:
+        case MODEL_PAD_HELM:
+        case MODEL_HELM + 63:
+        case MODEL_HELM + 68:
+        case MODEL_HELM + 65:
+        case MODEL_HELM + 70:
+            return true;
+    }
+    return false;
+}
+
+struct ClassBodyScale
+{
+    int characterClass;
+    float defaultSkinScale;
+    float alternateSkinScale;
+};
+
+constexpr ClassBodyScale kClassBodyScales[] = {
+    {CLASS_WIZARD,      0.90f, 0.93f},
+    {CLASS_KNIGHT,      0.90f, 0.93f},
+    {CLASS_ELF,         0.88f, 0.86f},
+    {CLASS_DARK,        0.95f, 0.95f},
+    {CLASS_DARK_LORD,   0.92f, 0.92f},
+    {CLASS_SUMMONER,    0.90f, 0.90f},
+    {CLASS_RAGEFIGHTER, 1.03f, 1.03f},
+};
+}
+
+void SetCharacterScale(CHARACTER* character)
+{
+    if (character->Change)
         return;
 
-    if (c->BodyPart[BODYPART_HELM].Type == MODEL_HELM || c->BodyPart[BODYPART_HELM].Type == MODEL_PAD_HELM ||
-        c->BodyPart[BODYPART_HELM].Type == MODEL_HELM + 63 || c->BodyPart[BODYPART_HELM].Type == MODEL_HELM + 68 ||
-        c->BodyPart[BODYPART_HELM].Type == MODEL_HELM + 65 || c->BodyPart[BODYPART_HELM].Type == MODEL_HELM + 70 ||
-        (c->BodyPart[BODYPART_HELM].Type >= MODEL_VINE_HELM && c->BodyPart[BODYPART_HELM].Type <= MODEL_SPIRIT_HELM))
-    {
-        c->BodyPart[BODYPART_HEAD].Type = static_cast<int>(MODEL_BODY_HELM) + c->SkinIndex;
-    }
-    else
-    {
-        c->BodyPart[BODYPART_HEAD].Type = -1;
-    }
+    const auto& helm = character->BodyPart[BODYPART_HELM];
+    auto& head = character->BodyPart[BODYPART_HEAD];
+    head.Type = ExposesCharacterHead(helm.Type) ? static_cast<int>(MODEL_BODY_HELM) + character->SkinIndex : -1;
 
+    const auto baseClass = gCharacterManager.GetBaseClass(character->Class);
     if (SceneFlag == CHARACTER_SCENE)
     {
-        switch (gCharacterManager.GetBaseClass(c->Class))
-        {
-            case CLASS_RAGEFIGHTER:
-                c->Object.Scale = 1.35f;
-                break;
-            default:
-                c->Object.Scale = 1.2f;
-                break;
-        }
+        constexpr float kRageFighterSelectionScale = 1.35f;
+        constexpr float kStandardSelectionScale = 1.2f;
+        character->Object.Scale = baseClass == CLASS_RAGEFIGHTER ? kRageFighterSelectionScale
+                                                               : kStandardSelectionScale;
+        return;
     }
-    else
+
+    for (const auto& preset : kClassBodyScales)
     {
-        if (c->Skin == 0)
-        {
-            switch (gCharacterManager.GetBaseClass(c->Class))
-            {
-                case CLASS_WIZARD:
-                    c->Object.Scale = 0.9f;
-                    break;
-                case CLASS_KNIGHT:
-                    c->Object.Scale = 0.9f;
-                    break;
-                case CLASS_ELF:
-                    c->Object.Scale = 0.88f;
-                    break;
-                case CLASS_DARK:
-                    c->Object.Scale = 0.95f;
-                    break;
-                case CLASS_DARK_LORD:
-                    c->Object.Scale = 0.92f;
-                    break;
-                case CLASS_SUMMONER:
-                    c->Object.Scale = 0.90f;
-                    break;
-                case CLASS_RAGEFIGHTER:
-                    c->Object.Scale = 1.03f;
-                    break;
-            }
-        }
-        else
-        {
-            switch (gCharacterManager.GetBaseClass(c->Class))
-            {
-                case CLASS_WIZARD:
-                    c->Object.Scale = 0.93f;
-                    break;
-                case CLASS_KNIGHT:
-                    c->Object.Scale = 0.93f;
-                    break;
-                case CLASS_ELF:
-                    c->Object.Scale = 0.86f;
-                    break;
-                case CLASS_DARK:
-                    c->Object.Scale = 0.95f;
-                    break;
-                case CLASS_DARK_LORD:
-                    c->Object.Scale = 0.92f;
-                    break;
-                case CLASS_SUMMONER:
-                    c->Object.Scale = 0.90f;
-                    break;
-                case CLASS_RAGEFIGHTER:
-                    c->Object.Scale = 1.03f;
-                    break;
-            }
-        }
+        if (preset.characterClass != baseClass)
+            continue;
+        character->Object.Scale = character->Skin == 0 ? preset.defaultSkinScale : preset.alternateSkinScale;
+        return;
     }
 }
 
