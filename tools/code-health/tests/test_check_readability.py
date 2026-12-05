@@ -88,6 +88,21 @@ class ReadabilityTests(unittest.TestCase):
         tokens, _ = gate.cpp_tokens(source)
         self.assertEqual([gate.Function(2, 7, 1)], gate.cpp_functions(tokens))
 
+    def test_attributes_do_not_count_as_methods(self) -> None:
+        source = (
+            "[PlugIn]\n"
+            "[MinimumClient(6, 0, ClientLanguage.Invariant)]\n"
+            "class Handler : IHandler {\n"
+            "    void Run() { return; }\n"
+            "}\n"
+        )
+        tokens, _ = gate.cpp_tokens(source)
+        self.assertEqual([gate.Function(4, 4, 0)], gate.cpp_functions(tokens))
+
+    def test_focus_disambiguates_guild_server_from_dapr_proxy(self) -> None:
+        self.assertTrue(gate.focus_path("OpenMU/src/GuildServer/GuildServer.cs"))
+        self.assertFalse(gate.focus_path("OpenMU/src/Dapr/ServerClients/GuildServer.cs"))
+
     def test_width_exempts_long_literal_but_not_wide_code(self) -> None:
         literal = 'const auto payload = "' + "a" * 150 + '";'
         source = literal + "\n" + "identifier " * 12 + "\n"

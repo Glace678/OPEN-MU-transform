@@ -31,7 +31,7 @@ EXCLUDED_FILES = {
     "OpenMU/src/GameLogic/Attributes/Stats.cs",
 }
 TARGET_STEMS = {
-    "Player", "BotNavigator", "AttackableExtensions", "MiniGameContext", "GuildServer", "CombatHandler",
+    "Player", "BotNavigator", "AttackableExtensions", "MiniGameContext", "CombatHandler",
     "ItemPriceCalculator", "DefaultDropGenerator", "MoneyDistribution", "MapAiScheduler",
     "BucketAreaOfInterestManager", "PathFinder", "RebuiltAsset", "CommonDataSaver", "BMDHDRemaster",
     "TextureHDRemaster", "HDAssetCache", "GlobalBitmap", "ZzzBMD", "BMDPoseDispatch", "BMDMeshShader",
@@ -116,6 +116,7 @@ def focus_path(name: str) -> bool:
         stem in TARGET_STEMS
         or stem.startswith("BalanceV1")
         or name == "OpenMU/src/Startup/Program.cs"
+        or (stem == "GuildServer" and name.startswith("OpenMU/src/GuildServer/"))
         or name.startswith(("tools/hd-remaster/", "OpenMU/src/GameLogic/Narrative/"))
         or name.startswith(("OpenMU/src/GameServer/RemoteView/Story/", "OpenMU/src/GameServer/Narrative/"))
     )
@@ -264,7 +265,7 @@ def classify_open(
             return kind, name.line
         if name.value in NON_FUNCTION or not name.value.isidentifier():
             continue
-        if tokens[opening - 2].value in {".", "->", "="} | TYPE_DECLARATIONS:
+        if tokens[opening - 2].value in {".", "->", "=", "["} | TYPE_DECLARATIONS:
             return "block", first
         return "function", name.line
     return "block", first
