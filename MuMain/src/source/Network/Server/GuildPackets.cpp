@@ -5,6 +5,7 @@
 // Text copies are bounded in wchar_t elements; extended packets use byte spans.
 
 #include "stdafx.h"
+#include <optional>
 #include "Engine/Object/ZzzInterface.h"
 #include "Dotnet/Connection.h"
 #include "Engine/Object/ZzzCharacter.h"
@@ -529,18 +530,12 @@ void ReceiveGuildIDViewport(std::span<const BYTE> ReceiveBuffer)
 
         GuildTeam(c);
 
-        if (gMapManager.WorldActive == WD_30BATTLECASTLE)
-        {
-            if (g_pSiegeWarfare)
-            {
-                if (g_pSiegeWarfare->IsCreated() == false)
-                {
-                    g_pSiegeWarfare->InitMiniMapUI();
-                    g_pSiegeWarfare->SetGuildData(Hero);
-                    g_pSiegeWarfare->CreateMiniMapUI();
-                }
-            }
-        }
+        if (gMapManager.WorldActive != WD_30BATTLECASTLE || !g_pSiegeWarfare || g_pSiegeWarfare->IsCreated())
+            continue;
+
+        g_pSiegeWarfare->InitMiniMapUI();
+        g_pSiegeWarfare->SetGuildData(Hero);
+        g_pSiegeWarfare->CreateMiniMapUI();
     }
 }
 
@@ -605,98 +600,94 @@ void ReceiveGuildRelationShip(const BYTE* ReceiveBuffer)
                                                  pData->byTargetUserIndexH, pData->byTargetUserIndexL);
 }
 
+namespace
+{
+constexpr BYTE kGuildRelationSuccess = 0x01;
+constexpr BYTE kGuildAlliance = 0x01;
+constexpr BYTE kGuildAllianceRegister = 0x01;
+constexpr BYTE kGuildAllianceWithdraw = 0x02;
+constexpr BYTE kGuildAllianceDisband = 0x10;
+
+std::optional<const wchar_t*> GuildRelationFailureMessage(BYTE result)
+{
+    if (result == 0)
+        return I18N::Game::Failed;
+
+            switch (result)
+            {
+                case GUILD_ANS_UNIONFAIL_BY_CASTLE:
+                    return I18N::Game::AllianceFunctionWillBeRestrictedDueToTheCastleSiege;
+                case GUILD_ANS_NOTEXIST_PERMISSION:
+                    return I18N::Game::NoAuthorization;
+                case GUILD_ANS_EXIST_RELATIONSHIP_UNION:
+                    return I18N::Game::AllianceGuild;
+                case GUILD_ANS_EXIST_RELATIONSHIP_RIVAL:
+                    return I18N::Game::HostileGuild;
+                case GUILD_ANS_EXIST_UNION:
+                    return I18N::Game::GuildAllianceExists;
+                case GUILD_ANS_EXIST_RIVAL:
+                    return I18N::Game::HostileGuildExists;
+                case GUILD_ANS_NOTEXIST_UNION:
+                    return I18N::Game::GuildAllianceDoesNotExist;
+                case GUILD_ANS_NOTEXIST_RIVAL:
+                    return I18N::Game::HostileGuildDoesNotExist;
+                case GUILD_ANS_NOT_UNION_MASTER:
+                    return I18N::Game::NotAMasterOfGuildAlliance;
+                case GUILD_ANS_NOT_GUILD_RIVAL:
+                    return I18N::Game::Income;
+                case GUILD_ANS_CANNOT_BE_UNION_MASTER_GUILD:
+                    return I18N::Game::IncompleteRequirementsForCreatingAGuildAlliance;
+                case GUILD_ANS_EXCEED_MAX_UNION_MEMBER:
+                    return I18N::Game::MaximumNoOfGuildAllianceIs7;
+                case GUILD_ANS_CANCEL_REQUEST:
+                    return I18N::Game::RequestHasBeenCancelled;
+    #ifdef ASG_ADD_GENS_SYSTEM
+                case GUILD_ANS_UNION_MASTER_NOT_GENS:
+                    return I18N::Game::TheAllianceMasterHasNotJoinedTheGens;
+                case GUILD_ANS_GUILD_MASTER_NOT_GENS:
+                    return I18N::Game::TheGuildMasterHasNotJoinedTheGens;
+                case GUILD_ANS_UNION_MASTER_DISAGREE_GENS:
+                    return I18N::Game::YouAreWithADifferentGensThanTheAllianceMaster;
+    #endif  // ASG_ADD_GENS_SYSTEM
+                default:
+                    assert(!"Packet (0xE6)");
+                    break;
+            }
+    return std::nullopt;
+}
+
+std::optional<const wchar_t*> GuildRelationSuccessMessage(BYTE relationship, BYTE request)
+{
+    if (relationship != kGuildAlliance)
+    {
+        if (request == kGuildAllianceRegister)
+            return I18N::Game::HostileGuildIsConnected;
+        return I18N::Game::HostileGuildIsDisconnected;
+    }
+
+    switch (request)
+    {
+        case kGuildAllianceRegister:
+            return I18N::Game::GuildAllianceRegistrationIsSuccessful;
+        case kGuildAllianceWithdraw:
+            return I18N::Game::GuildAllianceWithdrawalIsSuccessful;
+        case kGuildAllianceDisband:
+            return I18N::Game::DisbandOfAllianceGuildOrRequest;
+    }
+    return std::nullopt;
+}
+}
+
 void ReceiveGuildRelationShipResult(const BYTE* ReceiveBuffer)
 {
     wchar_t szTemp[MAX_GLOBAL_TEXT_STRING] = L"Invalid GuildRelationShipResult";
-    auto    pData                          = (LPPMSG_GUILD_RELATIONSHIP_RESULT)ReceiveBuffer;
-    if (pData->byResult == 0x01)
-    {
-        if (pData->byRelationShipType == 0x01)
-        {
-            if (pData->byRequestType == 0x01)
-            {
-                CopyWideTrunc(szTemp, I18N::Game::GuildAllianceRegistrationIsSuccessful);
-            }
-            else if (pData->byRequestType == 0x02)
-            {
-                CopyWideTrunc(szTemp, I18N::Game::GuildAllianceWithdrawalIsSuccessful);
-            }
-            else if (pData->byRequestType == 0x10)
-            {
-                CopyWideTrunc(szTemp, I18N::Game::DisbandOfAllianceGuildOrRequest);
-            }
-        }
-        else
-        {
-            if (pData->byRequestType == 0x01)
-                CopyWideTrunc(szTemp, I18N::Game::HostileGuildIsConnected);
-            else
-                CopyWideTrunc(szTemp, I18N::Game::HostileGuildIsDisconnected);
-        }
-    }
-    else if (pData->byResult == 0)
-    {
-        CopyWideTrunc(szTemp, I18N::Game::Failed);
-    }
-    else
-    {
-        switch (pData->byResult)
-        {
-            case GUILD_ANS_UNIONFAIL_BY_CASTLE:
-                CopyWideTrunc(szTemp, I18N::Game::AllianceFunctionWillBeRestrictedDueToTheCastleSiege);
-                break;
-            case GUILD_ANS_NOTEXIST_PERMISSION:
-                CopyWideTrunc(szTemp, I18N::Game::NoAuthorization);
-                break;
-            case GUILD_ANS_EXIST_RELATIONSHIP_UNION:
-                CopyWideTrunc(szTemp, I18N::Game::AllianceGuild);
-                break;
-            case GUILD_ANS_EXIST_RELATIONSHIP_RIVAL:
-                CopyWideTrunc(szTemp, I18N::Game::HostileGuild);
-                break;
-            case GUILD_ANS_EXIST_UNION:
-                CopyWideTrunc(szTemp, I18N::Game::GuildAllianceExists);
-                break;
-            case GUILD_ANS_EXIST_RIVAL:
-                CopyWideTrunc(szTemp, I18N::Game::HostileGuildExists);
-                break;
-            case GUILD_ANS_NOTEXIST_UNION:
-                CopyWideTrunc(szTemp, I18N::Game::GuildAllianceDoesNotExist);
-                break;
-            case GUILD_ANS_NOTEXIST_RIVAL:
-                CopyWideTrunc(szTemp, I18N::Game::HostileGuildDoesNotExist);
-                break;
-            case GUILD_ANS_NOT_UNION_MASTER:
-                CopyWideTrunc(szTemp, I18N::Game::NotAMasterOfGuildAlliance);
-                break;
-            case GUILD_ANS_NOT_GUILD_RIVAL:
-                CopyWideTrunc(szTemp, I18N::Game::Income);
-                break;
-            case GUILD_ANS_CANNOT_BE_UNION_MASTER_GUILD:
-                CopyWideTrunc(szTemp, I18N::Game::IncompleteRequirementsForCreatingAGuildAlliance);
-                break;
-            case GUILD_ANS_EXCEED_MAX_UNION_MEMBER:
-                CopyWideTrunc(szTemp, I18N::Game::MaximumNoOfGuildAllianceIs7);
-                break;
-            case GUILD_ANS_CANCEL_REQUEST:
-                CopyWideTrunc(szTemp, I18N::Game::RequestHasBeenCancelled);
-                break;
-#ifdef ASG_ADD_GENS_SYSTEM
-            case GUILD_ANS_UNION_MASTER_NOT_GENS:
-                CopyWideTrunc(szTemp, I18N::Game::TheAllianceMasterHasNotJoinedTheGens);
-                break;
-            case GUILD_ANS_GUILD_MASTER_NOT_GENS:
-                CopyWideTrunc(szTemp, I18N::Game::TheGuildMasterHasNotJoinedTheGens);
-                break;
-            case GUILD_ANS_UNION_MASTER_DISAGREE_GENS:
-                CopyWideTrunc(szTemp, I18N::Game::YouAreWithADifferentGensThanTheAllianceMaster);
-                break;
-#endif  // ASG_ADD_GENS_SYSTEM
-            default:
-                assert(!"Packet (0xE6)");
-                break;
-        }
-    }
+    auto pData = (LPPMSG_GUILD_RELATIONSHIP_RESULT)ReceiveBuffer;
+    const auto message = pData->byResult == kGuildRelationSuccess
+                                 ? GuildRelationSuccessMessage(pData->byRelationShipType, pData->byRequestType)
+                                 : GuildRelationFailureMessage(pData->byResult);
+    if (message)
+        CopyWideTrunc(szTemp, *message);
+
     g_pSystemLogBox->AddText(szTemp, SEASON3B::TYPE_SYSTEM_MESSAGE);
 
     int nCharKey = MAKEWORD(pData->byTargetUserIndexL, pData->byTargetUserIndexH);

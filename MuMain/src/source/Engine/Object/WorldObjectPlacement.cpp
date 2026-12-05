@@ -36,33 +36,10 @@ void CreateOperate(OBJECT* Owner)
     }
 }
 
-OBJECT* CreateObject(int Type, vec3_t Position, vec3_t Angle, float Scale)
+namespace
 {
-    int i = (int)(Position[0] / (16 * TERRAIN_SCALE));
-    int j = (int)(Position[1] / (16 * TERRAIN_SCALE));
-    if (i < 0 || j < 0 || i >= 16 || j >= 16)
-        return NULL;
-
-    BYTE          Block = i * 16 + j;
-    OBJECT_BLOCK* ob    = &ObjectBlock[Block];
-    auto*         o     = new OBJECT;
-
-    o->Initialize();
-
-    if (ob->Head == NULL)
-    {
-        o->Prior = NULL;
-        o->Next  = NULL;
-        ob->Head = o;
-        ob->Tail = o;
-    }
-    else
-    {
-        ob->Tail->Next = o;
-        o->Prior       = ob->Tail;
-        o->Next        = NULL;
-        ob->Tail       = o;
-    }
+void InitializeObjectPlacement(OBJECT* o, int Type, vec3_t Position, vec3_t Angle, float Scale, BYTE Block)
+{
     o->Live             = true;
     o->Visible          = false;
     o->AlphaEnable      = false;
@@ -102,6 +79,10 @@ OBJECT* CreateObject(int Type, vec3_t Position, vec3_t Angle, float Scale)
     Vector(0.f, 0.f, 0.f, o->Direction);
     Vector(-40.f, -40.f, 0.f, o->BoundingBoxMin);
     Vector(40.f, 40.f, 80.f, o->BoundingBoxMax);
+}
+
+void ApplyCharacterAndLoginScenePreset(OBJECT* o, int Type)
+{
     if (SceneFlag == LOG_IN_SCENE || SceneFlag == CHARACTER_SCENE)
     {
         switch (Type)
@@ -146,246 +127,324 @@ OBJECT* CreateObject(int Type, vec3_t Position, vec3_t Angle, float Scale)
                 break;
         }
     }
+}
+
+void ApplyLorenciaObjectPreset(OBJECT* o, int Type)
+{
+    switch (Type)
+    {
+        case MODEL_BRIDGE:
+            o->CollisionRange = -50.f;
+            break;
+        case MODEL_HOUSE01 + 2:
+            o->BlendMesh = 4;
+            break;
+        case MODEL_HOUSE01 + 3:
+            o->BlendMesh = 8;
+            break;
+        case MODEL_HOUSE01 + 4:
+            o->BlendMesh = 2;
+            break;
+        case MODEL_HOUSE_WALL01 + 1:
+            o->BlendMesh = 4;
+            break;
+        case MODEL_WATERSPOUT:
+            o->BlendMesh = 3;
+            break;
+        case MODEL_BONFIRE:
+            o->BlendMesh = 1;
+            break;
+        case MODEL_CARRIAGE01:
+            o->BlendMesh = 2;
+            break;
+        case MODEL_TREE01:
+        case MODEL_TREE01 + 1:
+            //case MODEL_TREE01+10:
+            Vector(-150.f, -150.f, 0.f, o->BoundingBoxMin);
+            Vector(150.f, 150.f, 500.f, o->BoundingBoxMax);
+            o->Velocity = 1.f / o->Scale * 0.4f;
+            //o->AlphaEnable = true;
+            break;
+        case MODEL_STREET_LIGHT:
+            o->BlendMesh = 1;
+            o->Velocity  = 0.3f;
+            break;
+        case MODEL_CANDLE:
+            o->BlendMesh = 1;
+            o->Velocity  = 0.3f;
+            break;
+        case MODEL_TREASURE_CHEST:
+            o->Velocity = 0.f;
+            break;
+        case MODEL_SIGN01:
+        case MODEL_SIGN01 + 1:
+            o->Velocity = 0.3f;
+            //CreateNpc(o);
+            break;
+        case MODEL_POSE_BOX:
+            CreateOperate(o);
+            Vector(40.f, 40.f, 160.f, o->BoundingBoxMax);
+            o->HiddenMesh = -2;
+            break;
+        case MODEL_TREE01 + 6:
+        case MODEL_FURNITURE01 + 5:
+        case MODEL_FURNITURE01 + 6:
+            CreateOperate(o);
+            break;
+    }
+}
+
+void ApplyDungeonObjectPreset(OBJECT* o, int Type)
+{
+    switch (Type)
+    {
+        case 59:
+            CreateOperate(o);
+            break;
+        case 60:
+            CreateOperate(o);
+            Vector(40.f, 40.f, 160.f, o->BoundingBoxMax);
+            o->HiddenMesh = -2;
+            break;
+    }
+}
+
+void ApplyDeviasObjectPreset(OBJECT* o, int Type)
+{
+    switch (Type)
+    {
+        case MODEL_WARP: {
+            vec3_t Position;
+            Vector(o->Position[0], o->Position[1], o->Position[2] + 360.f, Position);
+            CreateEffect(MODEL_WARP, Position, o->Angle, o->Light, 1);
+
+            Vector(o->Position[0], o->Position[1] + 4.0f, o->Position[2] + 360.f, Position);
+            CreateEffect(MODEL_WARP2, Position, o->Angle, o->Light, 1);
+
+            Vector(o->Position[0], o->Position[1] + 20.0f, o->Position[2] + 360.f, Position);
+            CreateEffect(MODEL_WARP3, Position, o->Angle, o->Light, 1);
+        }
+        break;
+        case 22:
+        case 25:
+        case 40:
+        case 45:
+        case 55:
+        case 73:
+            CreateOperate(o);
+            break;
+        case 91:
+            CreateOperate(o);
+            Vector(40.f, 40.f, 160.f, o->BoundingBoxMax);
+            o->HiddenMesh = -2;
+            break;
+        case 19:
+        case 92:
+        case 93:
+            o->BlendMesh = 0;
+            break;
+        case 54:
+        case 56:
+            o->BlendMesh = 1;
+            break;
+        case 78:
+            o->BlendMesh = 3;
+            break;
+        case 20:
+        case 65:
+        case 88:
+        case 86:
+            o->Angle[2] = (float)((int)o->Angle[2] % 360);
+            VectorCopy(o->Angle, o->HeadAngle);
+            VectorCopy(o->Position, o->HeadTargetAngle);
+            break;
+        case 100:
+            o->HiddenMesh = -2;
+            break;
+    }
+}
+
+void ApplyNoriaObjectPreset(OBJECT* o, int Type)
+{
+    switch (Type)
+    {
+        case MODEL_WARP: {
+            vec3_t Position;
+            Vector(o->Position[0], o->Position[1], o->Position[2] + 350.f, Position);
+            CreateEffect(MODEL_WARP, Position, o->Angle, o->Light);
+
+            Vector(o->Position[0], o->Position[1] + 4.0f, o->Position[2] + 350.f, Position);
+            CreateEffect(MODEL_WARP2, Position, o->Angle, o->Light);
+
+            Vector(o->Position[0], o->Position[1] + 8.0f, o->Position[2] + 350.f, Position);
+            CreateEffect(MODEL_WARP, Position, o->Angle, o->Light);
+
+            Vector(o->Position[0], o->Position[1] + 12.0f, o->Position[2] + 350.f, Position);
+            CreateEffect(MODEL_WARP2, Position, o->Angle, o->Light);
+
+            Vector(o->Position[0], o->Position[1] + 20.0f, o->Position[2] + 350.f, Position);
+            CreateEffect(MODEL_WARP3, Position, o->Angle, o->Light);
+        }
+        break;
+        case 8:
+            CreateOperate(o);
+            break;
+        case 1:
+            o->BlendMesh = 1;
+            break;
+        case 9:
+            o->BlendMesh = 3;
+            break;
+        case 38:
+            CreateOperate(o);
+            o->HiddenMesh = -2;
+            break;
+        case 17:
+        case 37:
+            o->BlendMesh = 0;
+            break;
+        case 19:
+            o->BlendMesh = 0;
+            break;
+        case 18:
+            o->BlendMesh = 2;
+            break;
+    }
+}
+
+void ApplyAtlansObjectPreset(OBJECT* o, int Type)
+{
+    switch (Type)
+    {
+        case 39:
+            CreateOperate(o);
+            o->HiddenMesh = -2;
+            break;
+    }
+}
+
+void ApplyTarkanObjectPreset(OBJECT* o, int Type)
+{
+    switch (Type)
+    {
+        case 78:
+            CreateOperate(o);
+            //CreateJoint(BITMAP_JOINT_ENERGY,o->Position,o->Position,o->Angle,2,o,30.f);
+            //CreateJoint(BITMAP_JOINT_ENERGY,o->Position,o->Position,o->Angle,3,o,30.f);
+            break;
+    }
+}
+
+void ApplyLoginWorldObjectPreset(OBJECT* o, int Type)
+{
+    switch (Type)
+    {
+        case 90:
+        case 86:
+            o->Position[0] = 8600.0f;
+            o->Position[1] = 25000.0f;
+            if (Type == 90)
+            {
+                o->Scale       = 110.0f;
+                o->Position[2] = 5000.0f;
+            }
+            else
+            {
+                o->Scale       = 60.0f;
+                o->Position[2] = 5000.0f;
+            }
+            Vector(0.0f, 0.0f, 0.0f, o->Angle);
+            break;
+    }
+}
+
+void ApplyMapSpecificObjectPreset(OBJECT* o)
+{
+    if (CreateChaosCastleObject(o) == true)
+        return;
+    if (CreateHellasObject(o) == true)
+        return;
+    battleCastle::CreateBattleCastleObject(o);
+    M31HuntingGround::CreateHuntingGroundObject(o);
+    M34CryingWolf2nd::CreateCryingWolf2ndObject(o);
+    M33Aida::CreateAidaObject(o);
+    M34CryWolf1st::CreateCryWolf1stObject(o);
+    M37Kanturu1st::CreateKanturu1stObject(o);
+    M38Kanturu2nd::Create_Kanturu2nd_Object(o);
+    M39Kanturu3rd::CreateKanturu3rdObject(o);
+    SEASON3A::CGM3rdChangeUp::Instance().CreateBalgasBarrackObject(o);
+    SEASON3A::CGM3rdChangeUp::Instance().CreateBalgasRefugeObject(o);
+    g_CursedTemple->CreateObject(o);
+    SEASON3B::GMNewTown::CreateObject(o);
+    SEASON3C::GMSwampOfQuiet::CreateObject(o);
+    TheMapProcess().CreateObject(o);
+}
+
+void ApplyWorldObjectPreset(OBJECT* o, int originalType)
+{
     switch (gMapManager.WorldActive)
     {
         case WD_0LORENCIA:
-            switch (Type)
-            {
-                case MODEL_BRIDGE:
-                    o->CollisionRange = -50.f;
-                    break;
-                case MODEL_HOUSE01 + 2:
-                    o->BlendMesh = 4;
-                    break;
-                case MODEL_HOUSE01 + 3:
-                    o->BlendMesh = 8;
-                    break;
-                case MODEL_HOUSE01 + 4:
-                    o->BlendMesh = 2;
-                    break;
-                case MODEL_HOUSE_WALL01 + 1:
-                    o->BlendMesh = 4;
-                    break;
-                case MODEL_WATERSPOUT:
-                    o->BlendMesh = 3;
-                    break;
-                case MODEL_BONFIRE:
-                    o->BlendMesh = 1;
-                    break;
-                case MODEL_CARRIAGE01:
-                    o->BlendMesh = 2;
-                    break;
-                case MODEL_TREE01:
-                case MODEL_TREE01 + 1:
-                    //case MODEL_TREE01+10:
-                    Vector(-150.f, -150.f, 0.f, o->BoundingBoxMin);
-                    Vector(150.f, 150.f, 500.f, o->BoundingBoxMax);
-                    o->Velocity = 1.f / o->Scale * 0.4f;
-                    //o->AlphaEnable = true;
-                    break;
-                case MODEL_STREET_LIGHT:
-                    o->BlendMesh = 1;
-                    o->Velocity  = 0.3f;
-                    break;
-                case MODEL_CANDLE:
-                    o->BlendMesh = 1;
-                    o->Velocity  = 0.3f;
-                    break;
-                case MODEL_TREASURE_CHEST:
-                    o->Velocity = 0.f;
-                    break;
-                case MODEL_SIGN01:
-                case MODEL_SIGN01 + 1:
-                    o->Velocity = 0.3f;
-                    //CreateNpc(o);
-                    break;
-                case MODEL_POSE_BOX:
-                    CreateOperate(o);
-                    Vector(40.f, 40.f, 160.f, o->BoundingBoxMax);
-                    o->HiddenMesh = -2;
-                    break;
-                case MODEL_TREE01 + 6:
-                case MODEL_FURNITURE01 + 5:
-                case MODEL_FURNITURE01 + 6:
-                    CreateOperate(o);
-                    break;
-            }
-            break;
+            ApplyLorenciaObjectPreset(o, originalType);
+            return;
         case WD_1DUNGEON:
-            switch (Type)
-            {
-                case 59:
-                    CreateOperate(o);
-                    break;
-                case 60:
-                    CreateOperate(o);
-                    Vector(40.f, 40.f, 160.f, o->BoundingBoxMax);
-                    o->HiddenMesh = -2;
-                    break;
-            }
-            break;
+            ApplyDungeonObjectPreset(o, originalType);
+            return;
         case WD_2DEVIAS:
-            switch (Type)
-            {
-                case MODEL_WARP: {
-                    vec3_t Position;
-                    Vector(o->Position[0], o->Position[1], o->Position[2] + 360.f, Position);
-                    CreateEffect(MODEL_WARP, Position, o->Angle, o->Light, 1);
-
-                    Vector(o->Position[0], o->Position[1] + 4.0f, o->Position[2] + 360.f, Position);
-                    CreateEffect(MODEL_WARP2, Position, o->Angle, o->Light, 1);
-
-                    Vector(o->Position[0], o->Position[1] + 20.0f, o->Position[2] + 360.f, Position);
-                    CreateEffect(MODEL_WARP3, Position, o->Angle, o->Light, 1);
-                }
-                break;
-                case 22:
-                case 25:
-                case 40:
-                case 45:
-                case 55:
-                case 73:
-                    CreateOperate(o);
-                    break;
-                case 91:
-                    CreateOperate(o);
-                    Vector(40.f, 40.f, 160.f, o->BoundingBoxMax);
-                    o->HiddenMesh = -2;
-                    break;
-                case 19:
-                case 92:
-                case 93:
-                    o->BlendMesh = 0;
-                    break;
-                case 54:
-                case 56:
-                    o->BlendMesh = 1;
-                    break;
-                case 78:
-                    o->BlendMesh = 3;
-                    break;
-                case 20:
-                case 65:
-                case 88:
-                case 86:
-                    o->Angle[2] = (float)((int)o->Angle[2] % 360);
-                    VectorCopy(o->Angle, o->HeadAngle);
-                    VectorCopy(o->Position, o->HeadTargetAngle);
-                    break;
-                case 100:
-                    o->HiddenMesh = -2;
-                    break;
-            }
-            break;
+            ApplyDeviasObjectPreset(o, originalType);
+            return;
         case WD_3NORIA:
-            switch (Type)
-            {
-                case MODEL_WARP: {
-                    vec3_t Position;
-                    Vector(o->Position[0], o->Position[1], o->Position[2] + 350.f, Position);
-                    CreateEffect(MODEL_WARP, Position, o->Angle, o->Light);
-
-                    Vector(o->Position[0], o->Position[1] + 4.0f, o->Position[2] + 350.f, Position);
-                    CreateEffect(MODEL_WARP2, Position, o->Angle, o->Light);
-
-                    Vector(o->Position[0], o->Position[1] + 8.0f, o->Position[2] + 350.f, Position);
-                    CreateEffect(MODEL_WARP, Position, o->Angle, o->Light);
-
-                    Vector(o->Position[0], o->Position[1] + 12.0f, o->Position[2] + 350.f, Position);
-                    CreateEffect(MODEL_WARP2, Position, o->Angle, o->Light);
-
-                    Vector(o->Position[0], o->Position[1] + 20.0f, o->Position[2] + 350.f, Position);
-                    CreateEffect(MODEL_WARP3, Position, o->Angle, o->Light);
-                }
-                break;
-                case 8:
-                    CreateOperate(o);
-                    break;
-                case 1:
-                    o->BlendMesh = 1;
-                    break;
-                case 9:
-                    o->BlendMesh = 3;
-                    break;
-                case 38:
-                    CreateOperate(o);
-                    o->HiddenMesh = -2;
-                    break;
-                case 17:
-                case 37:
-                    o->BlendMesh = 0;
-                    break;
-                case 19:
-                    o->BlendMesh = 0;
-                    break;
-                case 18:
-                    o->BlendMesh = 2;
-                    break;
-            }
-            break;
+            ApplyNoriaObjectPreset(o, originalType);
+            return;
         case WD_7ATLANSE:
-            switch (Type)
-            {
-                case 39:
-                    CreateOperate(o);
-                    o->HiddenMesh = -2;
-                    break;
-            }
-            break;
+            ApplyAtlansObjectPreset(o, originalType);
+            return;
         case WD_8TARKAN:
-            switch (Type)
-            {
-                case 78:
-                    CreateOperate(o);
-                    //CreateJoint(BITMAP_JOINT_ENERGY,o->Position,o->Position,o->Angle,2,o,30.f);
-                    //CreateJoint(BITMAP_JOINT_ENERGY,o->Position,o->Position,o->Angle,3,o,30.f);
-                    break;
-            }
-            break;
-        case WD_55LOGINSCENE: {
-            switch (Type)
-            {
-                case 90:
-                case 86:
-                    o->Position[0] = 8600.0f;
-                    o->Position[1] = 25000.0f;
-                    if (Type == 90)
-                    {
-                        o->Scale       = 110.0f;
-                        o->Position[2] = 5000.0f;
-                    }
-                    else
-                    {
-                        o->Scale       = 60.0f;
-                        o->Position[2] = 5000.0f;
-                    }
-                    Vector(0.0f, 0.0f, 0.0f, o->Angle);
-                    break;
-            }
-            break;
-        }
-        default: {
-            if (CreateChaosCastleObject(o) == true)
-                return o;
-            if (CreateHellasObject(o) == true)
-                return o;
-            battleCastle::CreateBattleCastleObject(o);
-            M31HuntingGround::CreateHuntingGroundObject(o);
-            M34CryingWolf2nd::CreateCryingWolf2ndObject(o);
-            M33Aida::CreateAidaObject(o);
-            M34CryWolf1st::CreateCryWolf1stObject(o);
-            M37Kanturu1st::CreateKanturu1stObject(o);
-            M38Kanturu2nd::Create_Kanturu2nd_Object(o);
-            M39Kanturu3rd::CreateKanturu3rdObject(o);
-            SEASON3A::CGM3rdChangeUp::Instance().CreateBalgasBarrackObject(o);
-            SEASON3A::CGM3rdChangeUp::Instance().CreateBalgasRefugeObject(o);
-            g_CursedTemple->CreateObject(o);
-            SEASON3B::GMNewTown::CreateObject(o);
-            SEASON3C::GMSwampOfQuiet::CreateObject(o);
-            TheMapProcess().CreateObject(o);
-        }
-        break;
+            ApplyTarkanObjectPreset(o, originalType);
+            return;
+        case WD_55LOGINSCENE:
+            ApplyLoginWorldObjectPreset(o, originalType);
+            return;
+        default:
+            ApplyMapSpecificObjectPreset(o);
+            return;
     }
+}
+}
+
+OBJECT* CreateObject(int Type, vec3_t Position, vec3_t Angle, float Scale)
+{
+    constexpr int kWorldBlockTileSide = 16;
+    constexpr int kWorldBlockGridSide = 16;
+    constexpr float kWorldBlockSideWorld = kWorldBlockTileSide * TERRAIN_SCALE;
+    const int blockX = static_cast<int>(Position[0] / kWorldBlockSideWorld);
+    const int blockY = static_cast<int>(Position[1] / kWorldBlockSideWorld);
+    if (blockX < 0 || blockY < 0 || blockX >= kWorldBlockGridSide || blockY >= kWorldBlockGridSide)
+        return nullptr;
+
+    const auto Block = static_cast<BYTE>(blockX * kWorldBlockGridSide + blockY);
+    OBJECT_BLOCK* ob    = &ObjectBlock[Block];
+    auto*         o     = new OBJECT;
+
+    o->Initialize();
+
+    if (ob->Head == NULL)
+    {
+        o->Prior = NULL;
+        o->Next  = NULL;
+        ob->Head = o;
+        ob->Tail = o;
+    }
+    else
+    {
+        ob->Tail->Next = o;
+        o->Prior       = ob->Tail;
+        o->Next        = NULL;
+        ob->Tail       = o;
+    }
+    InitializeObjectPlacement(o, Type, Position, Angle, Scale, Block);
+    ApplyCharacterAndLoginScenePreset(o, Type);
+    ApplyWorldObjectPreset(o, Type);
     return o;
 }
 
@@ -410,38 +469,17 @@ void DeleteObject(OBJECT* object, OBJECT_BLOCK* block)
     SafeDelete(object);
 }
 
-typedef std::vector<OBJECT*>          ObjectPtrVec_t;
-typedef std::map<int, ObjectPtrVec_t> SortObj_t;
-void                                  SortInBlockByType()
+void SortInBlockByType()
 {
-    SortObj_t sortMap;
-    for (int i = 0; i < 16; ++i)
+    // This legacy routine builds a grouped view but does not relink the block.
+    // Keep allocations and traversal for callers of this compatibility entry.
+    std::map<int, std::vector<OBJECT*>> objectsByType;
+    for (auto& block : ObjectBlock)
     {
-        for (int j = 0; j < 16; ++j)
-        {
-            OBJECT_BLOCK* ob = &ObjectBlock[i * 16 + j];
-            OBJECT*       o  = ob->Head;
-            while (1)
-            {
-                if (o == NULL)
-                    break;
-                sortMap[o->Type].push_back(o);
-                o = o->Next;
-            }
+        for (auto* object = block.Head; object != nullptr; object = object->Next)
+            objectsByType[object->Type].push_back(object);
 
-            o = ob->Head;
-            for (SortObj_t::iterator iter = sortMap.begin(); iter != sortMap.end(); ++iter)
-            {
-                ObjectPtrVec_t& rObjectVec = iter->second;
-                for (ObjectPtrVec_t::iterator iter2 = rObjectVec.begin(); iter2 != rObjectVec.end(); ++iter2)
-                {
-                    o = *iter2;
-                    o = o->Next;
-                }
-            }
-
-            sortMap.clear();
-        }
+        objectsByType.clear();
     }
 }
 
@@ -541,54 +579,62 @@ bool SaveObjects(wchar_t* FileName, int iMapNumber)
            fflush(file.get()) == 0;
 }
 
+namespace
+{
+struct TrapExportId
+{
+    int world;
+    int modelType;
+    int scriptType;
+};
+
+constexpr TrapExportId kTrapExportIds[] = {
+    {WD_1DUNGEON, 39, 100},
+    {WD_1DUNGEON, 40, 101},
+    {WD_1DUNGEON, 51, 102},
+    {WD_4LOSTTOWER, 25, 103},
+};
+
+const TrapExportId* FindTrapExportId(int world, int modelType)
+{
+    for (const auto& entry : kTrapExportIds)
+    {
+        if (entry.world == world && entry.modelType == modelType)
+            return &entry;
+    }
+    return nullptr;
+}
+
+void WriteTrapPlacement(FILE* file, const OBJECT& object, const TrapExportId& trap)
+{
+    constexpr float kTrapHeadingOffsetDeg = 22.5f;
+    constexpr float kFullTurnDeg = 360.f;
+    constexpr int kTrapHeadingCount = 8;
+    const auto tileX = static_cast<BYTE>(object.Position[0] / TERRAIN_SCALE);
+    const auto tileY = static_cast<BYTE>(object.Position[1] / TERRAIN_SCALE);
+    const float turn = (object.Angle[2] + kTrapHeadingOffsetDeg) / kFullTurnDeg;
+    const BYTE unwrappedHeading = static_cast<BYTE>(turn * kTrapHeadingCount + 1.f);
+    const int heading = unwrappedHeading % kTrapHeadingCount;
+    fwprintf(file, L"%4d %4d 0 %4d %4d %4d\n", trap.scriptType, trap.world, tileX, tileY, heading);
+}
+}
+
 void SaveTrapObjects(wchar_t* FileName)
 {
-    FILE* fp = _wfopen(FileName, L"wt");
-    if (fp == nullptr)
+    FILE* file = _wfopen(FileName, L"wt");
+    if (file == nullptr)
         return;
-    fwprintf(fp, L"0\n");
-    for (int i = 0; i < 16; i++)
+
+    fwprintf(file, L"0\n");
+    for (const auto& block : ObjectBlock)
     {
-        for (int j = 0; j < 16; j++)
+        for (const auto* object = block.Head; object != nullptr; object = object->Next)
         {
-            OBJECT_BLOCK* ob = &ObjectBlock[i * 16 + j];
-            OBJECT*       o  = ob->Head;
-            while (1)
-            {
-                if (o != NULL)
-                {
-                    if ((gMapManager.WorldActive == WD_1DUNGEON && (o->Type == 39 || o->Type == 40 || o->Type == 51)) ||
-                        (gMapManager.WorldActive == WD_4LOSTTOWER && (o->Type == 25)))
-                    {
-                        int Type = 0;
-                        switch (o->Type)
-                        {
-                            case 39:
-                                Type = 100;
-                                break;
-                            case 40:
-                                Type = 101;
-                                break;
-                            case 51:
-                                Type = 102;
-                                break;
-                            case 25:
-                                Type = 103;
-                                break;
-                        }
-                        fwprintf(fp, L"%4d %4d 0 %4d %4d %4d\n", Type, gMapManager.WorldActive,
-                                 (BYTE)(o->Position[0] / TERRAIN_SCALE), (BYTE)(o->Position[1] / TERRAIN_SCALE),
-                                 (BYTE)((o->Angle[2] + 22.5f) / 360.f * 8.f + 1.f) % 8);
-                    }
-                    if (o->Next == NULL)
-                        break;
-                    o = o->Next;
-                }
-                else
-                    break;
-            }
+            const auto* trap = FindTrapExportId(gMapManager.WorldActive, object->Type);
+            if (trap != nullptr)
+                WriteTrapPlacement(file, *object, *trap);
         }
     }
-    fwprintf(fp, L"end\n");
-    fclose(fp);
+    fwprintf(file, L"end\n");
+    fclose(file);
 }

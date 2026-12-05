@@ -5,6 +5,8 @@
 // Distances are world units; the item screen anchor is stored in pixels.
 
 #include "stdafx.h"
+#include <array>
+#include <optional>
 #include "Audio/DSPlaySound.h"
 #include "Camera/OrbitalCamera.h"
 #include "Engine/Object/ZzzInterface.h"
@@ -55,6 +57,121 @@ void ClearItems()
     }
 }
 
+namespace
+{
+void ApplyGroundItemMeshPreset(OBJECT* o)
+{
+    switch (o->Type)
+    {
+        case MODEL_ELEMENTAL_SHIELD:
+        case MODEL_ELEMENTAL_MACE:
+        case MODEL_RUNE_BLADE:
+            o->HiddenMesh = 2;
+            break;
+        case MODEL_DRAGON_SPEAR:
+            o->HiddenMesh = 1;
+            break;
+        case MODEL_ETC:
+            o->Scale = 0.7f;
+            break;
+        case MODEL_SMALL_HEALING_POTION:
+            o->Scale = 1.f;
+            break;
+        case MODEL_POTION + 21:
+            o->Scale = 0.5f;
+            break;
+        case MODEL_WINGS_OF_SPIRITS:
+            o->Scale     = 0.5f;
+            o->BlendMesh = 0;
+            break;
+        case MODEL_WING:
+        case MODEL_ORB_OF_HEALING:
+        case MODEL_ORB_OF_GREATER_DEFENSE:
+        case MODEL_ORB_OF_GREATER_DAMAGE:
+        case MODEL_ORB_OF_SUMMONING:
+        case MODEL_WING + 20:
+        case MODEL_WING + 132:
+            o->BlendMesh = 0;
+            break;
+    }
+}
+
+void ApplyGroundItemBlendPreset(OBJECT* o)
+{
+    constexpr float kDefaultWavePerWorldTimeUnit = 0.004f;
+    constexpr float kRedSpiritWavePerWorldTimeUnit = 0.001f;
+    switch (o->Type)
+    {
+        case MODEL_SAINT_CROSSBOW:
+        case MODEL_STAFF_OF_DESTRUCTION:
+            o->BlendMesh      = -2;
+            o->BlendMeshLight = sinf(WorldTime * kDefaultWavePerWorldTimeUnit) * 0.2f + 0.9f;
+            break;
+        case MODEL_CHAOS_LIGHTNING_STAFF:
+            o->BlendMesh      = 1;
+            o->BlendMeshLight = (float)(rand() % 11) * 0.1f;
+            break;
+        case MODEL_STAFF_OF_RESURRECTION:
+        case MODEL_CHAOS_NATURE_BOW:
+        case MODEL_BLUEWING_CROSSBOW:
+        case MODEL_AQUAGOLD_CROSSBOW:
+            o->BlendMesh      = -2;
+            o->BlendMeshLight = sinf(WorldTime * kDefaultWavePerWorldTimeUnit) * 0.3f + 0.7f;
+            break;
+        case MODEL_RED_SPIRIT_PANTS:
+        case MODEL_RED_SPIRIT_HELM:
+            o->BlendMeshLight = sinf(WorldTime * kRedSpiritWavePerWorldTimeUnit) * 0.4f + 0.6f;
+            break;
+        case MODEL_STAFF_OF_KUNDUN:
+            o->BlendMesh      = 2;
+            o->BlendMeshLight = sinf(WorldTime * kDefaultWavePerWorldTimeUnit) * 0.3f + 0.7f;
+            break;
+        case MODEL_CRYSTAL_MORNING_STAR:
+            o->BlendMesh      = 1;
+            o->BlendMeshLight = sinf(WorldTime * kDefaultWavePerWorldTimeUnit) * 0.2f + 0.8f;
+            break;
+        case MODEL_CRYSTAL_SWORD:
+            o->BlendMesh = 0;
+            break;
+        case MODEL_SERPENT_SHIELD:
+        case MODEL_BRONZE_SHIELD:
+        case MODEL_DRAGON_SHIELD:
+        case MODEL_LIGHT_SABER:
+        case MODEL_SPEAR:
+        case MODEL_CHAOS_DRAGON_AXE:
+            o->BlendMesh      = 1;
+            o->BlendMeshLight = sinf(WorldTime * kDefaultWavePerWorldTimeUnit) * 0.3f + 0.7f;
+            break;
+        case MODEL_BILL_OF_BALROG:
+            o->BlendMeshTexCoordV = -(float)((int)(WorldTime) % 2000) * 0.0005f;
+            break;
+        case MODEL_LEGENDARY_SHIELD:
+            o->BlendMesh          = 1;
+            o->BlendMeshTexCoordU = (float)(rand() % 10) * 0.1f;
+            o->BlendMeshTexCoordV = (float)(rand() % 10) * 0.1f;
+            break;
+        case MODEL_LEGENDARY_STAFF:
+            o->BlendMesh          = 2;
+            o->BlendMeshTexCoordU = (float)(rand() % 10) * 0.1f;
+            o->BlendMeshTexCoordV = (float)(rand() % 10) * 0.1f;
+            break;
+        case MODEL_LIGHTING_SWORD:
+            o->BlendMesh          = 1;
+            o->BlendMeshTexCoordU = (float)(rand() % 10) * 0.1f;
+            o->BlendMeshLight     = sinf(WorldTime * kDefaultWavePerWorldTimeUnit) * 0.3f + 0.7f;
+            break;
+        case MODEL_DRAGON_SOUL_STAFF:
+        case MODEL_HELPER:
+        case MODEL_BLADE:
+        case MODEL_DOUBLE_BLADE:
+            o->BlendMesh = 1;
+            break;
+        case MODEL_STAFF:
+            o->BlendMesh = 2;
+            break;
+    }
+}
+}
 void ItemObjectAttribute(OBJECT* o)
 {
     Vector(0.3f, 0.3f, 0.3f, o->Light);
@@ -79,131 +196,9 @@ void ItemObjectAttribute(OBJECT* o)
     g_CharacterClearBuff(o);
     if (o->Type >= MODEL_SPEAR && o->Type <= MODEL_PLATINA_STAFF)
         o->Scale = 0.7f;
-    switch (o->Type)
-    {
-        case MODEL_SAINT_CROSSBOW:
-            o->BlendMesh      = -2;
-            o->BlendMeshLight = sinf(WorldTime * 0.004f) * 0.2f + 0.9f;
-            break;
-        case MODEL_STAFF_OF_DESTRUCTION:
-            o->BlendMesh      = -2;
-            o->BlendMeshLight = sinf(WorldTime * 0.004f) * 0.2f + 0.9f;
-            //o->BlendMeshTexCoordU = (float)((int)(WorldTime)%2000)*0.0005f;
-            break;
-        case MODEL_CHAOS_LIGHTNING_STAFF:
-            o->BlendMesh      = 1;
-            o->BlendMeshLight = (float)(rand() % 11) * 0.1f;
-            break;
-        case MODEL_STAFF_OF_RESURRECTION:
-            o->BlendMesh      = -2;
-            o->BlendMeshLight = sinf(WorldTime * 0.004f) * 0.3f + 0.7f;
-            break;
-        case MODEL_CHAOS_NATURE_BOW:
-        case MODEL_BLUEWING_CROSSBOW:
-        case MODEL_AQUAGOLD_CROSSBOW:
-            o->BlendMesh      = -2;
-            o->BlendMeshLight = sinf(WorldTime * 0.004f) * 0.3f + 0.7f;
-            break;
-        case MODEL_RED_SPIRIT_PANTS:
-        case MODEL_RED_SPIRIT_HELM:
-            o->BlendMeshLight = sinf(WorldTime * 0.001f) * 0.4f + 0.6f;
-            break;
-        case MODEL_STAFF_OF_KUNDUN:
-            o->BlendMesh      = 2;
-            o->BlendMeshLight = sinf(WorldTime * 0.004f) * 0.3f + 0.7f;
-            break;
-        case MODEL_CRYSTAL_MORNING_STAR:
-            o->BlendMesh      = 1;
-            o->BlendMeshLight = sinf(WorldTime * 0.004f) * 0.2f + 0.8f;
-            break;
-        case MODEL_CRYSTAL_SWORD:
-            o->BlendMesh = 0;
-            break;
-        case MODEL_CHAOS_DRAGON_AXE:
-            o->BlendMesh      = 1;
-            o->BlendMeshLight = sinf(WorldTime * 0.004f) * 0.3f + 0.7f;
-            break;
-        case MODEL_BILL_OF_BALROG:
-            o->BlendMeshTexCoordV = -(float)((int)(WorldTime) % 2000) * 0.0005f;
-            break;
-        case MODEL_LEGENDARY_SHIELD:
-            o->BlendMesh          = 1;
-            o->BlendMeshTexCoordU = (float)(rand() % 10) * 0.1f;
-            o->BlendMeshTexCoordV = (float)(rand() % 10) * 0.1f;
-            break;
-        case MODEL_ELEMENTAL_SHIELD:
-            o->HiddenMesh = 2;
-            break;
-        case MODEL_ELEMENTAL_MACE:
-            o->HiddenMesh = 2;
-            break;
-        case MODEL_RUNE_BLADE:
-            o->HiddenMesh = 2;
-            break;
-        case MODEL_DRAGON_SPEAR:
-            o->HiddenMesh = 1;
-            break;
-        case MODEL_DRAGON_SOUL_STAFF:
-            o->BlendMesh = 1;
-            break;
-        case MODEL_LEGENDARY_STAFF:
-            o->BlendMesh          = 2;
-            o->BlendMeshTexCoordU = (float)(rand() % 10) * 0.1f;
-            o->BlendMeshTexCoordV = (float)(rand() % 10) * 0.1f;
-            break;
-        case MODEL_ETC:
-            o->Scale = 0.7f;
-            break;
-        case MODEL_SMALL_HEALING_POTION:
-            o->Scale = 1.f;
-            break;
-        case MODEL_POTION + 21:
-            o->Scale = 0.5f;
-            break;
-        case MODEL_LIGHTING_SWORD:
-            o->BlendMesh          = 1;
-            o->BlendMeshTexCoordU = (float)(rand() % 10) * 0.1f;
-            o->BlendMeshLight     = sinf(WorldTime * 0.004f) * 0.3f + 0.7f;
-            break;
-        case MODEL_LIGHT_SABER:
-        case MODEL_SPEAR:
-            o->BlendMesh      = 1;
-            o->BlendMeshLight = sinf(WorldTime * 0.004f) * 0.3f + 0.7f;
-            break;
-        case MODEL_BLADE:
-        case MODEL_DOUBLE_BLADE:
-            o->BlendMesh = 1;
-            break;
-        case MODEL_STAFF:
-            o->BlendMesh = 2;
-            break;
-        case MODEL_HELPER:
-            o->BlendMesh = 1;
-            break;
-        case MODEL_WINGS_OF_SPIRITS:
-            o->Scale     = 0.5f;
-            o->BlendMesh = 0;
-            break;
-        case MODEL_WINGS_OF_SOUL:
-        case MODEL_WINGS_OF_DRAGON:
-        case MODEL_WINGS_OF_DARKNESS:
-            break;
-        case MODEL_WING:
-        case MODEL_ORB_OF_HEALING:
-        case MODEL_ORB_OF_GREATER_DEFENSE:
-        case MODEL_ORB_OF_GREATER_DAMAGE:
-        case MODEL_ORB_OF_SUMMONING:
-        case MODEL_WING + 20:
-        case MODEL_WING + 132:
-            o->BlendMesh = 0;
-            break;
-        case MODEL_SERPENT_SHIELD:
-        case MODEL_BRONZE_SHIELD:
-        case MODEL_DRAGON_SHIELD:
-            o->BlendMesh      = 1;
-            o->BlendMeshLight = sinf(WorldTime * 0.004f) * 0.3f + 0.7f;
-            break;
-    }
+    // The two preset switches cover disjoint model IDs.
+    ApplyGroundItemMeshPreset(o);
+    ApplyGroundItemBlendPreset(o);
 }
 
 bool ItemAngleRF(OBJECT* o)
@@ -242,691 +237,234 @@ bool ItemAngleRF(OBJECT* o)
     return false;
 }
 
-void ItemAngle(OBJECT* o)
+namespace
 {
-    Vector(0.f, 0.f, -45.f, o->Angle);
+constexpr float kDefaultPitchDeg = 0.f;
+constexpr float kDefaultYawDeg = 0.f;
+constexpr float kDefaultRollDeg = -45.f;
 
-    o->Angle[0] = 0.f;
+struct GroundPose
+{
+    float pitchDeg = kDefaultPitchDeg;
+    float yawDeg = kDefaultYawDeg;
+    float rollDeg = kDefaultRollDeg;
+    std::optional<float> scale;
+};
 
-    if (o->Type >= MODEL_SWORD && o->Type < MODEL_AXE + MAX_ITEM_INDEX)
-    {
-        o->Angle[0] = 60.f;
-        if (o->Type == MODEL_DIVINE_SWORD_OF_ARCHANGEL)
-            o->Scale = 0.7f;
-    }
-    else if (o->Type == MODEL_ARROW_VIPER_BOW || o->Type == MODEL_SYLPH_WIND_BOW || o->Type == MODEL_ALBATROSS_BOW)
-    {
-        o->Angle[0] = 0.f;
-        o->Angle[1] = 0.f;
-    }
-    else if ((o->Type >= MODEL_CROSSBOW && o->Type < MODEL_CELESTIAL_BOW) ||
-             (o->Type >= MODEL_DIVINE_CB_OF_ARCHANGEL && o->Type < MODEL_ARROW_VIPER_BOW))
-    {
-        o->Angle[0] = 90.f;
-        o->Angle[1] = 0.f;
-    }
-    else if (o->Type >= MODEL_MACE && o->Type < MODEL_STAFF + MAX_ITEM_INDEX)
-    {
-        o->Angle[0] = 0.f;
-        o->Angle[1] = 270.f;
-    }
-    else if (o->Type >= MODEL_SHIELD && o->Type < MODEL_SHIELD + MAX_ITEM_INDEX)
-    {
-        o->Angle[1] = 270.f;
-        o->Angle[2] = 270.f - 45.f;
-    }
-    else if (MODEL_MISTERY_HELM <= o->Type && MODEL_LILIUM_HELM >= o->Type)
-    {
-        o->Scale    = 1.5f;
-        o->Angle[2] = 45.f;
-    }
-    else if (o->Type >= MODEL_ARMOR && o->Type < MODEL_GLOVES + MAX_ITEM_INDEX)
-    {
-        o->Angle[0] = 270.f;
-    }
-    else if (o->Type >= MODEL_RED_RIBBON_BOX && o->Type <= MODEL_BLUE_RIBBON_BOX)
-    {
-        o->Scale    = 0.3f;
-        o->Angle[0] = 0.f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type >= MODEL_SEED_FIRE && o->Type <= MODEL_SEED_EARTH)
-    {
-        o->Angle[0] = 0.f;
-        o->Scale    = 0.6f;
-    }
-    else if (o->Type >= MODEL_SPHERE_MONO && o->Type <= MODEL_SPHERE_5)
-    {
-        o->Angle[0] = 0.f;
-        o->Scale    = 0.6f;
-    }
-    else if (o->Type >= MODEL_SEED_SPHERE_FIRE_1 && o->Type <= MODEL_SEED_SPHERE_EARTH_5)
-    {
-        o->Angle[0] = 0.f;
-        o->Scale    = 0.6f;
-    }
-    else if (o->Type == MODEL_PUMPKIN_OF_LUCK)
-    {
-        o->Scale    = 0.9f;
-        o->Angle[0] = 0.f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type >= MODEL_JACK_OLANTERN_BLESSINGS && o->Type <= MODEL_JACK_OLANTERN_CRY)
-    {
-        o->Scale    = 0.7f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_JACK_OLANTERN_FOOD)
-    {
-        o->Scale    = 0.9f;
-        o->Angle[0] = 0.f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_JACK_OLANTERN_DRINK)
-    {
-        o->Scale    = 0.26f;
-        o->Angle[0] = 0.f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type >= MODEL_PINK_CHOCOLATE_BOX && o->Type <= MODEL_BLUE_CHOCOLATE_BOX)
-    {
-        o->Scale    = 0.7f;
-        o->Angle[0] = 0.f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type >= MODEL_EVENT + 21 && o->Type <= MODEL_EVENT + 23)
-    {
-        o->Scale    = 0.7f;
-        o->Angle[0] = 0.f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type >= MODEL_HELPER + 46 && o->Type <= MODEL_HELPER + 48)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_POTION + 54)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_POTION + 58)
-    {
-        o->Scale    = 0.3f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_POTION + 59 || o->Type == MODEL_POTION + 60)
-    {
-        o->Scale    = 0.3f;
-        o->Angle[0] = 90.f;
-        o->Angle[1] = 90.f;
-    }
-    else if (o->Type == MODEL_POTION + 61 || o->Type == MODEL_POTION + 62)
-    {
-        o->Scale    = 0.3f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_POTION + 53)
-    {
-        o->Scale    = 0.2f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_HELPER + 43 || o->Type == MODEL_HELPER + 44 || o->Type == MODEL_HELPER + 45)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type >= MODEL_POTION + 70 && o->Type <= MODEL_POTION + 71)
-    {
-        o->Scale    = 0.6f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type >= MODEL_POTION + 72 && o->Type <= MODEL_POTION + 77)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_HELPER + 59)
-    {
-        o->Scale    = 0.2f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type >= MODEL_HELPER + 54 && o->Type <= MODEL_HELPER + 58)
-    {
-        o->Scale    = 0.7f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type >= MODEL_POTION + 78 && o->Type <= MODEL_POTION + 82)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_HELPER + 60)
-    {
-        o->Scale    = 1.5f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_HELPER + 61)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_POTION + 83)
-    {
-        o->Scale    = 0.3f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type >= MODEL_POTION + 145 && o->Type <= MODEL_POTION + 150)
-    {
-        o->Scale    = 0.3f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type >= MODEL_HELPER + 125 && o->Type <= MODEL_HELPER + 127)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_POTION + 91)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_POTION + 92)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_POTION + 93)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_POTION + 95)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_POTION + 94)
-    {
-        o->Scale    = 0.6f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_CHERRY_BLOSSOM_PLAYBOX)
-    {
-        o->Scale    = 0.8f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_CHERRY_BLOSSOM_WINE)
-    {
-        o->Scale    = 0.9f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_CHERRY_BLOSSOM_RICE_CAKE)
-    {
-        o->Scale    = 0.7f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_CHERRY_BLOSSOM_FLOWER_PETAL)
-    {
-        o->Scale    = 1.3f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_POTION + 88)
-    {
-        o->Scale    = 0.7f;
-        o->Angle[0] = 180.f;
-        o->Angle[1] = 180.f;
-        //o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_POTION + 89)
-    {
-        o->Scale    = 0.7f;
-        o->Angle[0] = 30.f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_GOLDEN_CHERRY_BLOSSOM_BRANCH)
-    {
-        o->Scale    = 0.7f;
-        o->Angle[0] = 30.f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type >= MODEL_HELPER + 62 && o->Type <= MODEL_HELPER + 63)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type >= MODEL_POTION + 97 && o->Type <= MODEL_POTION + 98)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_POTION + 140)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_POTION + 96)
-    {
-        o->Scale    = 0.2f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type >= MODEL_DEMON && o->Type <= MODEL_SPIRIT_OF_GUARDIAN)
-    {
-        switch (o->Type)
-        {
-            case MODEL_DEMON:
-                o->Scale = 0.21f;
-                break;
-            case MODEL_SPIRIT_OF_GUARDIAN:
-                o->Scale = 0.5f;
-                break;
-        }
-        o->Angle[2] = 70.f;
-    }
+struct GroundPoseRule
+{
+    int firstModel;
+    int lastModel;
+    GroundPose pose;
+};
 
-    else if (o->Type == MODEL_OLD_SCROLL)
-    {
-        o->Angle[0] = 90.f;
-        o->Angle[1] = 0.f;
-        o->Scale    = 0.3f;
-    }
-    else if (o->Type == MODEL_ILLUSION_SORCERER_COVENANT)
-    {
-        o->Angle[0] = 0.f;
-        o->Scale    = 0.6f;
-    }
-    else if (o->Type == MODEL_SCROLL_OF_BLOOD)
-    {
-        o->Angle[0] = 90.f;
-        o->Scale    = 0.45f;
-    }
-    else if (o->Type == MODEL_POTION + 64)
-    {
-        o->Angle[0] = 0.f;
-        o->Scale    = 0.8f;
-    }
-    else if (o->Type == MODEL_FLAME_OF_CONDOR)
-    {
-        o->Angle[0] = 0.f;
-        o->Scale    = 1.2f;
-    }
-    else if (o->Type == MODEL_FEATHER_OF_CONDOR)
-    {
-        o->Angle[0] = 0.f;
-        o->Scale    = 1.2f;
-    }
-    else if (o->Type == MODEL_FLAME_OF_DEATH_BEAM_KNIGHT)
-    {
-        o->Angle[0] = 90.f;
-        o->Scale    = 0.6f;
-    }
-    else if (o->Type == MODEL_HORN_OF_HELL_MAINE)
-    {
-        o->Angle[0] = 90.f;
-        o->Scale    = 0.8f;
-    }
-    else if (o->Type == MODEL_FEATHER_OF_DARK_PHOENIX)
-    {
-        o->Angle[0] = 270.f;
-        o->Scale    = 0.8f;
-    }
-    else if (o->Type == MODEL_EYE_OF_ABYSSAL)
-    {
-        o->Angle[2] = -135.f;
-        o->Scale    = 0.6f;
-    }
-    else if (o->Type == MODEL_EVENT + 4)
-    {
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_EVENT + 8 || o->Type == MODEL_EVENT + 9)
-    {
-        o->Angle[0] = 270.f;
-        o->Angle[2] = 45.f;
-    }
-    else if (o->Type == MODEL_EVENT + 10)
-    {
-        o->Scale = .2f;
-    }
-    else if (o->Type == MODEL_EVENT + 5)
-    {
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_SCROLL_OF_EMPEROR_RING_OF_HONOR)
-    {
-        o->Angle[1] = 45.f;
-        o->Angle[2] = 45.f;
-    }
-    else if (o->Type == MODEL_BROKEN_SWORD_DARK_STONE)
-    {
-        o->Angle[2] = 45.f;
-    }
-    else if ((o->Type >= MODEL_TEAR_OF_ELF && o->Type < MODEL_POTION + 27) || o->Type == MODEL_LOCHS_FEATHER)
-    {
-        o->Angle[2] = 45.f;
-    }
-    else if (o->Type == MODEL_DEVILS_EYE)
-    {
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_FIRECRACKER)
-    {
-        o->Angle[0] = 70.f;
-        o->Scale    = 1.5f;
-    }
-    else if (o->Type == MODEL_CHRISTMAS_FIRECRACKER)
-    {
-        o->Angle[0] = 70.f;
-        o->Angle[2] = 0.f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_GM_GIFT)
-    {
-        o->Angle[2] = -10.f;
-        o->Scale    = 0.4f;
-    }
-    else if (o->Type == MODEL_DEVILS_KEY)
-    {
-        o->Angle[0] = o->Angle[2] = 270.f;
-    }
-    else if (o->Type == MODEL_DEVILS_INVITATION)
-    {
-        o->Angle[0] = 270.f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_SYMBOL_OF_KUNDUN)
-    {
-        o->Angle[0] = 90.f;
-        o->Angle[2] = 70.f;
-    }
-    else if (o->Type == MODEL_EVENT + 11)
-    {
-        o->Angle[0] = 115.f;
-        o->Angle[1] = 75.f;
-        o->Angle[2] = 8.f;
-        o->Scale    = 0.4f;
-    }
-    else if (o->Type == MODEL_SCROLL_OF_ARCHANGEL || o->Type == MODEL_BLOOD_BONE)
-    {
-        o->Angle[0] = -45.f;
-        o->Angle[1] = -5.f;
-        o->Angle[2] = 18.f;
-        o->Scale    = 0.48f;
-    }
-    else if (o->Type == MODEL_INVISIBILITY_CLOAK)
-    {
-        o->Angle[0] = 165.f;
-        o->Angle[1] = -168.f;
-        o->Angle[2] = 198.f;
-        o->Scale    = 0.48f;
-    }
-    else if (o->Type == MODEL_CAPE_OF_LORD)
-    {
-        o->Angle[0] = -45.f;
-        o->Angle[1] = 0.f;
-        o->Angle[2] = 45.f;
-        o->Scale    = 0.5f;
-    }
-    else if (o->Type == MODEL_EVENT + 16)
-    {
-        o->Angle[2] = 45.f;
-        o->Scale    = 0.5f;
-    }
-    else if (o->Type == MODEL_EVENT + 12)
-    {
-        o->Angle[0] = 160.f;
-        o->Angle[1] = -183.f;
-        o->Angle[2] = 198.f;
-        o->Scale    = 0.38f;
-    }
-    else if (o->Type == MODEL_EVENT + 13)
-    {
-        o->Angle[0] = 160.f;
-        o->Angle[1] = -183.f;
-        o->Angle[2] = 198.f;
-        o->Scale    = 0.54f;
-    }
-    else if (o->Type == MODEL_POTION + 21)
-    {
-        o->Angle[0] = 270.f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_EVENT + 7)
-    {
-        o->Angle[2] = 45.f;
-    }
-    else if (o->Type == MODEL_POTION + 20)
-    {
-        o->Angle[2] = 45.f;
-    }
-    else if (o->Type >= MODEL_RING_OF_FIRE && o->Type <= MODEL_RING_OF_MAGIC)
-    {
-        o->Angle[2] = 20.f;
-    }
-    else if (o->Type == MODEL_BLESS_OF_GUARDIAN)
-    {
-        o->Angle[2] = 45.f;
-        o->Scale    = 1.2f;
-    }
-    else if (o->Type == MODEL_CLAW_OF_BEAST)
-    {
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_FRAGMENT_OF_HORN)
-    {
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_BROKEN_HORN)
-    {
-        o->Angle[2] = 90.f;
-        o->Scale    = 1.3f;
-    }
-    else if (o->Type == MODEL_HORN_OF_FENRIR)
-    {
-        o->Angle[2] = 180.f;
-    }
-    else if (o->Type == MODEL_JEWEL_OF_LIFE)
-    {
-        o->Angle[0] = 270.f;
-        o->Angle[2] = 90.f - 45.f;
-    }
-    else if (o->Type == MODEL_JEWEL_OF_HARMONY)
-    {
-        o->Angle[0] = 270.f;
-        o->Angle[2] = -15.f;
-        o->Scale    = 1.3f;
-    }
-    else if (o->Type == MODEL_LOWER_REFINE_STONE || o->Type == MODEL_HIGHER_REFINE_STONE)
-    {
-        o->Angle[0] = 270.f;
-        o->Angle[2] = -15.f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type >= MODEL_CHAIN_LIGHTNING_PARCHMENT && o->Type <= MODEL_INNOVATION_PARCHMENT)
-    {
-        o->Angle[0] = 270.f;
-        o->Scale    = 0.8f;
-    }
-    else if (o->Type == MODEL_HELPER + 66)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_POTION + 100)
-    {
-        o->Angle[0] = 180.0f;
-        //	o->Angle[2] = 0.0f;
-        o->Scale = 1.0f;
-    }
-    else if (o->Type >= static_cast<int>(MODEL_TYPE_CHARM_MIXWING) + EWS_BEGIN &&
-             o->Type <= static_cast<int>(MODEL_TYPE_CHARM_MIXWING) + EWS_END)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[2] = 90.f;
-    }
-    else if (o->Type == MODEL_HELPER + 97 || o->Type == MODEL_HELPER + 98 || o->Type == MODEL_POTION + 91)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_HELPER + 99)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_POTION + 110 || o->Type == MODEL_POTION + 111)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_HELPER + 107)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_HELPER + 104)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_HELPER + 105)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_HELPER + 103)
-    {
-        o->Angle[0] = 0.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_POTION + 133)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_HELPER + 109)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_HELPER + 110)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_HELPER + 111)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_HELPER + 112)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_HELPER + 113)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_HELPER + 114)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_HELPER + 115)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_POTION + 112)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_POTION + 113)
-    {
-        o->Angle[0] = 270.0f;
-        o->Scale    = 1.0f;
-    }
-    else if (o->Type == MODEL_HELPER + 116)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_HELPER + 121)
-    {
-        o->Scale    = 0.5f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_PET_SKELETON)
-    {
-        o->Scale    = 0.4f;
-        o->Angle[0] = 30.f;
-    }
-    else if (o->Type >= MODEL_WING && o->Type < MODEL_WING + MAX_ITEM_INDEX)
-    {
-        {
-            o->Angle[0] = 270.f;
-            o->Angle[2] = 90.f - 45.f;
-        }
-    }
-    else if (o->Type >= MODEL_HELPER + 135 && o->Type <= MODEL_HELPER + 145)
-    {
-        o->Scale    = 0.2f;
-        o->Angle[0] = 90.f;
-    }
-    else if (o->Type == MODEL_POTION + 160 || o->Type == MODEL_POTION + 161)
-    {
-        o->Scale    = 0.2f;
-        o->Angle[0] = 90.f;
-    }
-    else if (Check_LuckyItem(o->Type - MODEL_ITEM))
-    {
-        o->Angle[0] = 250.0f;
-        o->Angle[1] = 180.0f;
-        o->Angle[2] = 45.0f;
-    }
+constexpr GroundPoseRule SingleModelPose(int modelType, GroundPose pose)
+{
+    return {modelType, modelType, pose};
 }
 
-void CreateItemDrop(ITEM_t* ip, ItemCreationParams params, vec3_t position, bool isFreshDrop)
+constexpr GroundPoseRule ModelRangePose(int firstModel, int lastModel, GroundPose pose)
 {
-    if (params.Group >= MAX_ITEM_TYPE || params.Number >= MAX_ITEM_INDEX)
+    return {firstModel, lastModel, pose};
+}
+
+// Earlier entries win where an exceptional model overlaps a category range.
+// Angles are degrees; an absent scale keeps the caller's current model scale.
+constexpr GroundPoseRule kGroundPoseRules[] = {
+    SingleModelPose(MODEL_DIVINE_SWORD_OF_ARCHANGEL, {.pitchDeg = 60.f, .scale = 0.7f}),
+    ModelRangePose(MODEL_SWORD, MODEL_AXE + MAX_ITEM_INDEX - 1, {.pitchDeg = 60.f}),
+    SingleModelPose(MODEL_ARROW_VIPER_BOW, {.pitchDeg = 0.f, .yawDeg = 0.f}),
+    SingleModelPose(MODEL_SYLPH_WIND_BOW, {.pitchDeg = 0.f, .yawDeg = 0.f}),
+    SingleModelPose(MODEL_ALBATROSS_BOW, {.pitchDeg = 0.f, .yawDeg = 0.f}),
+    ModelRangePose(MODEL_CROSSBOW, MODEL_CELESTIAL_BOW - 1, {.pitchDeg = 90.f, .yawDeg = 0.f}),
+    ModelRangePose(MODEL_DIVINE_CB_OF_ARCHANGEL, MODEL_ARROW_VIPER_BOW - 1, {.pitchDeg = 90.f, .yawDeg = 0.f}),
+    ModelRangePose(MODEL_MACE, MODEL_STAFF + MAX_ITEM_INDEX - 1, {.pitchDeg = 0.f, .yawDeg = 270.f}),
+    ModelRangePose(MODEL_SHIELD, MODEL_SHIELD + MAX_ITEM_INDEX - 1, {.yawDeg = 270.f, .rollDeg = 270.f - 45.f}),
+    ModelRangePose(MODEL_MISTERY_HELM, MODEL_LILIUM_HELM, {.rollDeg = 45.f, .scale = 1.5f}),
+    ModelRangePose(MODEL_ARMOR, MODEL_GLOVES + MAX_ITEM_INDEX - 1, {.pitchDeg = 270.f}),
+    ModelRangePose(MODEL_RED_RIBBON_BOX, MODEL_BLUE_RIBBON_BOX, {.pitchDeg = 0.f, .rollDeg = 90.f, .scale = 0.3f}),
+    ModelRangePose(MODEL_SEED_FIRE, MODEL_SEED_EARTH, {.pitchDeg = 0.f, .scale = 0.6f}),
+    ModelRangePose(MODEL_SPHERE_MONO, MODEL_SPHERE_5, {.pitchDeg = 0.f, .scale = 0.6f}),
+    ModelRangePose(MODEL_SEED_SPHERE_FIRE_1, MODEL_SEED_SPHERE_EARTH_5, {.pitchDeg = 0.f, .scale = 0.6f}),
+    SingleModelPose(MODEL_PUMPKIN_OF_LUCK, {.pitchDeg = 0.f, .rollDeg = 90.f, .scale = 0.9f}),
+    ModelRangePose(MODEL_JACK_OLANTERN_BLESSINGS, MODEL_JACK_OLANTERN_CRY, {.pitchDeg = 90.f, .scale = 0.7f}),
+    SingleModelPose(MODEL_JACK_OLANTERN_FOOD, {.pitchDeg = 0.f, .rollDeg = 90.f, .scale = 0.9f}),
+    SingleModelPose(MODEL_JACK_OLANTERN_DRINK, {.pitchDeg = 0.f, .rollDeg = 90.f, .scale = 0.26f}),
+    ModelRangePose(MODEL_PINK_CHOCOLATE_BOX, MODEL_BLUE_CHOCOLATE_BOX,
+        {.pitchDeg = 0.f, .rollDeg = 90.f, .scale = 0.7f}),
+    ModelRangePose(MODEL_EVENT + 21, MODEL_EVENT + 23, {.pitchDeg = 0.f, .rollDeg = 90.f, .scale = 0.7f}),
+    ModelRangePose(MODEL_HELPER + 46, MODEL_HELPER + 48, {.pitchDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_POTION + 54, {.pitchDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_POTION + 58, {.rollDeg = 90.f, .scale = 0.3f}),
+    SingleModelPose(MODEL_POTION + 59, {.pitchDeg = 90.f, .yawDeg = 90.f, .scale = 0.3f}),
+    SingleModelPose(MODEL_POTION + 60, {.pitchDeg = 90.f, .yawDeg = 90.f, .scale = 0.3f}),
+    SingleModelPose(MODEL_POTION + 61, {.pitchDeg = 90.f, .scale = 0.3f}),
+    SingleModelPose(MODEL_POTION + 62, {.pitchDeg = 90.f, .scale = 0.3f}),
+    SingleModelPose(MODEL_POTION + 53, {.rollDeg = 90.f, .scale = 0.2f}),
+    SingleModelPose(MODEL_HELPER + 43, {.pitchDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_HELPER + 44, {.pitchDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_HELPER + 45, {.pitchDeg = 90.f, .scale = 0.5f}),
+    ModelRangePose(MODEL_POTION + 70, MODEL_POTION + 71, {.rollDeg = 90.f, .scale = 0.6f}),
+    ModelRangePose(MODEL_POTION + 72, MODEL_POTION + 77, {.rollDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_HELPER + 59, {.rollDeg = 90.f, .scale = 0.2f}),
+    ModelRangePose(MODEL_HELPER + 54, MODEL_HELPER + 58, {.rollDeg = 90.f, .scale = 0.7f}),
+    ModelRangePose(MODEL_POTION + 78, MODEL_POTION + 82, {.rollDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_HELPER + 60, {.rollDeg = 90.f, .scale = 1.5f}),
+    SingleModelPose(MODEL_HELPER + 61, {.pitchDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_POTION + 83, {.pitchDeg = 90.f, .scale = 0.3f}),
+    ModelRangePose(MODEL_POTION + 145, MODEL_POTION + 150, {.pitchDeg = 90.f, .scale = 0.3f}),
+    ModelRangePose(MODEL_HELPER + 125, MODEL_HELPER + 127, {.pitchDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_POTION + 91, {.pitchDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_POTION + 92, {.pitchDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_POTION + 93, {.pitchDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_POTION + 95, {.pitchDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_POTION + 94, {.rollDeg = 90.f, .scale = 0.6f}),
+    SingleModelPose(MODEL_CHERRY_BLOSSOM_PLAYBOX, {.rollDeg = 90.f, .scale = 0.8f}),
+    SingleModelPose(MODEL_CHERRY_BLOSSOM_WINE, {.rollDeg = 90.f, .scale = 0.9f}),
+    SingleModelPose(MODEL_CHERRY_BLOSSOM_RICE_CAKE, {.rollDeg = 90.f, .scale = 0.7f}),
+    SingleModelPose(MODEL_CHERRY_BLOSSOM_FLOWER_PETAL, {.rollDeg = 90.f, .scale = 1.3f}),
+    SingleModelPose(MODEL_POTION + 88, {.pitchDeg = 180.f, .yawDeg = 180.f, .scale = 0.7f}),
+    SingleModelPose(MODEL_POTION + 89, {.pitchDeg = 30.f, .rollDeg = 90.f, .scale = 0.7f}),
+    SingleModelPose(MODEL_GOLDEN_CHERRY_BLOSSOM_BRANCH, {.pitchDeg = 30.f, .rollDeg = 90.f, .scale = 0.7f}),
+    ModelRangePose(MODEL_HELPER + 62, MODEL_HELPER + 63, {.pitchDeg = 90.f, .scale = 0.5f}),
+    ModelRangePose(MODEL_POTION + 97, MODEL_POTION + 98, {.rollDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_POTION + 140, {.rollDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_POTION + 96, {.rollDeg = 90.f, .scale = 0.2f}),
+    SingleModelPose(MODEL_DEMON, {.rollDeg = 70.f, .scale = 0.21f}),
+    SingleModelPose(MODEL_SPIRIT_OF_GUARDIAN, {.rollDeg = 70.f, .scale = 0.5f}),
+    ModelRangePose(MODEL_DEMON, MODEL_SPIRIT_OF_GUARDIAN, {.rollDeg = 70.f}),
+    SingleModelPose(MODEL_OLD_SCROLL, {.pitchDeg = 90.f, .yawDeg = 0.f, .scale = 0.3f}),
+    SingleModelPose(MODEL_ILLUSION_SORCERER_COVENANT, {.pitchDeg = 0.f, .scale = 0.6f}),
+    SingleModelPose(MODEL_SCROLL_OF_BLOOD, {.pitchDeg = 90.f, .scale = 0.45f}),
+    SingleModelPose(MODEL_POTION + 64, {.pitchDeg = 0.f, .scale = 0.8f}),
+    SingleModelPose(MODEL_FLAME_OF_CONDOR, {.pitchDeg = 0.f, .scale = 1.2f}),
+    SingleModelPose(MODEL_FEATHER_OF_CONDOR, {.pitchDeg = 0.f, .scale = 1.2f}),
+    SingleModelPose(MODEL_FLAME_OF_DEATH_BEAM_KNIGHT, {.pitchDeg = 90.f, .scale = 0.6f}),
+    SingleModelPose(MODEL_HORN_OF_HELL_MAINE, {.pitchDeg = 90.f, .scale = 0.8f}),
+    SingleModelPose(MODEL_FEATHER_OF_DARK_PHOENIX, {.pitchDeg = 270.f, .scale = 0.8f}),
+    SingleModelPose(MODEL_EYE_OF_ABYSSAL, {.rollDeg = -135.f, .scale = 0.6f}),
+    SingleModelPose(MODEL_EVENT + 4, {.pitchDeg = 90.f}),
+    SingleModelPose(MODEL_EVENT + 8, {.pitchDeg = 270.f, .rollDeg = 45.f}),
+    SingleModelPose(MODEL_EVENT + 9, {.pitchDeg = 270.f, .rollDeg = 45.f}),
+    SingleModelPose(MODEL_EVENT + 10, {.scale = .2f}),
+    SingleModelPose(MODEL_EVENT + 5, {.pitchDeg = 90.f}),
+    SingleModelPose(MODEL_SCROLL_OF_EMPEROR_RING_OF_HONOR, {.yawDeg = 45.f, .rollDeg = 45.f}),
+    SingleModelPose(MODEL_BROKEN_SWORD_DARK_STONE, {.rollDeg = 45.f}),
+    ModelRangePose(MODEL_TEAR_OF_ELF, MODEL_POTION + 27 - 1, {.rollDeg = 45.f}),
+    SingleModelPose(MODEL_LOCHS_FEATHER, {.rollDeg = 45.f}),
+    SingleModelPose(MODEL_DEVILS_EYE, {.pitchDeg = 90.f}),
+    SingleModelPose(MODEL_FIRECRACKER, {.pitchDeg = 70.f, .scale = 1.5f}),
+    SingleModelPose(MODEL_CHRISTMAS_FIRECRACKER, {.pitchDeg = 70.f, .rollDeg = 0.f, .scale = 1.0f}),
+    SingleModelPose(MODEL_GM_GIFT, {.rollDeg = -10.f, .scale = 0.4f}),
+    SingleModelPose(MODEL_DEVILS_KEY, {.pitchDeg = 270.f, .rollDeg = 270.f}),
+    SingleModelPose(MODEL_DEVILS_INVITATION, {.pitchDeg = 270.f, .rollDeg = 90.f}),
+    SingleModelPose(MODEL_SYMBOL_OF_KUNDUN, {.pitchDeg = 90.f, .rollDeg = 70.f}),
+    SingleModelPose(MODEL_EVENT + 11, {.pitchDeg = 115.f, .yawDeg = 75.f, .rollDeg = 8.f, .scale = 0.4f}),
+    SingleModelPose(MODEL_SCROLL_OF_ARCHANGEL, {.pitchDeg = -45.f, .yawDeg = -5.f, .rollDeg = 18.f, .scale = 0.48f}),
+    SingleModelPose(MODEL_BLOOD_BONE, {.pitchDeg = -45.f, .yawDeg = -5.f, .rollDeg = 18.f, .scale = 0.48f}),
+    SingleModelPose(MODEL_INVISIBILITY_CLOAK, {.pitchDeg = 165.f, .yawDeg = -168.f, .rollDeg = 198.f, .scale = 0.48f}),
+    SingleModelPose(MODEL_CAPE_OF_LORD, {.pitchDeg = -45.f, .yawDeg = 0.f, .rollDeg = 45.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_EVENT + 16, {.rollDeg = 45.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_EVENT + 12, {.pitchDeg = 160.f, .yawDeg = -183.f, .rollDeg = 198.f, .scale = 0.38f}),
+    SingleModelPose(MODEL_EVENT + 13, {.pitchDeg = 160.f, .yawDeg = -183.f, .rollDeg = 198.f, .scale = 0.54f}),
+    SingleModelPose(MODEL_POTION + 21, {.pitchDeg = 270.f, .rollDeg = 90.f}),
+    SingleModelPose(MODEL_EVENT + 7, {.rollDeg = 45.f}),
+    SingleModelPose(MODEL_POTION + 20, {.rollDeg = 45.f}),
+    ModelRangePose(MODEL_RING_OF_FIRE, MODEL_RING_OF_MAGIC, {.rollDeg = 20.f}),
+    SingleModelPose(MODEL_BLESS_OF_GUARDIAN, {.rollDeg = 45.f, .scale = 1.2f}),
+    SingleModelPose(MODEL_CLAW_OF_BEAST, {.pitchDeg = 90.f}),
+    SingleModelPose(MODEL_FRAGMENT_OF_HORN, {.rollDeg = 90.f}),
+    SingleModelPose(MODEL_BROKEN_HORN, {.rollDeg = 90.f, .scale = 1.3f}),
+    SingleModelPose(MODEL_HORN_OF_FENRIR, {.rollDeg = 180.f}),
+    SingleModelPose(MODEL_JEWEL_OF_LIFE, {.pitchDeg = 270.f, .rollDeg = 90.f - 45.f}),
+    SingleModelPose(MODEL_JEWEL_OF_HARMONY, {.pitchDeg = 270.f, .rollDeg = -15.f, .scale = 1.3f}),
+    SingleModelPose(MODEL_LOWER_REFINE_STONE, {.pitchDeg = 270.f, .rollDeg = -15.f, .scale = 1.0f}),
+    SingleModelPose(MODEL_HIGHER_REFINE_STONE, {.pitchDeg = 270.f, .rollDeg = -15.f, .scale = 1.0f}),
+    ModelRangePose(MODEL_CHAIN_LIGHTNING_PARCHMENT, MODEL_INNOVATION_PARCHMENT, {.pitchDeg = 270.f, .scale = 0.8f}),
+    SingleModelPose(MODEL_HELPER + 66, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_POTION + 100, {.pitchDeg = 180.0f, .scale = 1.0f}),
+    ModelRangePose(static_cast<int>(MODEL_TYPE_CHARM_MIXWING) + EWS_BEGIN,
+        static_cast<int>(MODEL_TYPE_CHARM_MIXWING) + EWS_END,
+        {.rollDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_HELPER + 97, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_HELPER + 98, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_POTION + 91, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_HELPER + 99, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_POTION + 110, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_POTION + 111, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_HELPER + 107, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_HELPER + 104, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_HELPER + 105, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_HELPER + 103, {.pitchDeg = 0.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_POTION + 133, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_HELPER + 109, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_HELPER + 110, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_HELPER + 111, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_HELPER + 112, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_HELPER + 113, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_HELPER + 114, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_HELPER + 115, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_POTION + 112, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_POTION + 113, {.pitchDeg = 270.0f, .scale = 1.0f}),
+    SingleModelPose(MODEL_HELPER + 116, {.pitchDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_HELPER + 121, {.pitchDeg = 90.f, .scale = 0.5f}),
+    SingleModelPose(MODEL_PET_SKELETON, {.pitchDeg = 30.f, .scale = 0.4f}),
+    ModelRangePose(MODEL_WING, MODEL_WING + MAX_ITEM_INDEX - 1, {.pitchDeg = 270.f, .rollDeg = 90.f - 45.f}),
+    ModelRangePose(MODEL_HELPER + 135, MODEL_HELPER + 145, {.pitchDeg = 90.f, .scale = 0.2f}),
+    SingleModelPose(MODEL_POTION + 160, {.pitchDeg = 90.f, .scale = 0.2f}),
+    SingleModelPose(MODEL_POTION + 161, {.pitchDeg = 90.f, .scale = 0.2f}),
+};
+
+constexpr auto BuildGroundPoseIndex()
+{
+    std::array<std::uint16_t, MAX_MODELS> poseByModel{};
+    for (std::uint16_t index = 0; index < std::size(kGroundPoseRules); ++index)
     {
-        ip->Object.Live = false;
+        const auto& rule = kGroundPoseRules[index];
+        for (int model = rule.firstModel; model <= rule.lastModel; ++model)
+        {
+            if (poseByModel[model] == 0)
+                poseByModel[model] = index + 1;
+        }
+    }
+    return poseByModel;
+}
+
+constexpr auto kGroundPoseIndex = BuildGroundPoseIndex();
+
+const GroundPose* FindGroundPose(int modelType)
+{
+    if (modelType < 0 || modelType >= MAX_MODELS)
+        return nullptr;
+
+    const auto index = kGroundPoseIndex[modelType];
+    return index == 0 ? nullptr : &kGroundPoseRules[index - 1].pose;
+}
+}
+
+void ItemAngle(OBJECT* object)
+{
+    if (const auto* pose = FindGroundPose(object->Type))
+    {
+        Vector(pose->pitchDeg, pose->yawDeg, pose->rollDeg, object->Angle);
+        if (pose->scale)
+            object->Scale = *pose->scale;
         return;
     }
 
-    const int Type          = params.Group * MAX_ITEM_INDEX + params.Number;
-    ITEM* n                 = &ip->Item;
-    n->Type                 = Type;
-    n->Level                = params.Level;
-    n->HasSkill             = params.WithSkill;
-    n->HasLuck              = params.WithLuck;
-    n->OptionLevel          = params.OptionLevel;
-    n->OptionType           = params.OptionType;
-    n->Durability           = params.Durability;
-    n->ExcellentFlags       = params.ExcellentFlags;
-    n->AncientDiscriminator = params.AncientDiscriminator;
-    n->AncientBonusOption   = params.AncientBonusOption;
-    n->option_380           = params.HasGuardianOption;
-
-    if (isFreshDrop)
+    if (Check_LuckyItem(object->Type - MODEL_ITEM))
     {
-        if (Type == ITEM_JEWEL_OF_BLESS || Type == ITEM_JEWEL_OF_SOUL || Type == ITEM_JEWEL_OF_LIFE ||
-            Type == ITEM_JEWEL_OF_CHAOS || Type == ITEM_JEWEL_OF_CREATION || Type == ITEM_JEWEL_OF_GUARDIAN)
-            PlayBuffer(SOUND_JEWEL01, &ip->Object);
-        else if (Type == ITEM_GEMSTONE)
-            PlayBuffer(SOUND_JEWEL02, &ip->Object);
-        else
-            PlayBuffer(SOUND_DROP_ITEM01, &ip->Object);
+        Vector(250.f, 180.f, 45.f, object->Angle);
+        return;
     }
+    Vector(kDefaultPitchDeg, kDefaultYawDeg, kDefaultRollDeg, object->Angle);
+}
 
-    OBJECT* o  = &ip->Object;
-    o->Live    = true;
-    o->Type    = MODEL_ITEM + Type;
-    o->SubType = 1;
-    if (Type == (int)(ITEM_BOX_OF_LUCK))
+namespace
+{
+void ApplyLuckyBoxModel(int Type, const ITEM* n, OBJECT* o)
+{
+    if (Type == ITEM_BOX_OF_LUCK)
     {
         switch (n->Level)
         {
@@ -960,10 +498,10 @@ void CreateItemDrop(ITEM_t* ip, ItemCreationParams params, vec3_t position, bool
                 o->Type = MODEL_EVENT + 5;
         }
     }
-    if (Type >= ITEM_JACK_OLANTERN_BLESSINGS && Type <= ITEM_JACK_OLANTERN_CRY)
-    {
-        o->Type = MODEL_ITEM + Type;
-    }
+}
+
+void ApplySpecialDropModel(int Type, ITEM* n, OBJECT* o)
+{
     if (Type >= ITEM_PINK_CHOCOLATE_BOX && Type <= ITEM_BLUE_CHOCOLATE_BOX)
     {
         if (n->Level == 1)
@@ -1000,13 +538,16 @@ void CreateItemDrop(ITEM_t* ip, ItemCreationParams params, vec3_t position, bool
                 break;
         }
     }
-    else if (Type == ITEM_SCROLL_OF_EMPEROR_RING_OF_HONOR)
+}
+
+void ApplyEventAndJewelDropModel(int Type, const ITEM* n, OBJECT* o)
+{
+    if (Type == ITEM_SCROLL_OF_EMPEROR_RING_OF_HONOR)
     {
         switch (n->Level)
         {
             case 1:
                 o->Type = MODEL_EVENT + 12;
-                break;
                 break;
         }
     }
@@ -1066,6 +607,10 @@ void CreateItemDrop(ITEM_t* ip, ItemCreationParams params, vec3_t position, bool
     {
         o->Type = MODEL_HIGHER_REFINE_STONE;
     }
+}
+
+void InitializeGroundDropPhysics(OBJECT* o, vec3_t position, bool isFreshDrop)
+{
     ItemObjectAttribute(o);
     Vector(-30.f, -30.f, -30.f, o->BoundingBoxMin);
     Vector(30.f, 30.f, 30.f, o->BoundingBoxMax);
@@ -1099,7 +644,54 @@ void CreateItemDrop(ITEM_t* ip, ItemCreationParams params, vec3_t position, bool
     {
         o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]);
     }
+}
 
+}
+
+void CreateItemDrop(ITEM_t* ip, ItemCreationParams params, vec3_t position, bool isFreshDrop)
+{
+    if (params.Group >= MAX_ITEM_TYPE || params.Number >= MAX_ITEM_INDEX)
+    {
+        ip->Object.Live = false;
+        return;
+    }
+
+    const int Type          = params.Group * MAX_ITEM_INDEX + params.Number;
+    ITEM* n                 = &ip->Item;
+    n->Type                 = Type;
+    n->Level                = params.Level;
+    n->HasSkill             = params.WithSkill;
+    n->HasLuck              = params.WithLuck;
+    n->OptionLevel          = params.OptionLevel;
+    n->OptionType           = params.OptionType;
+    n->Durability           = params.Durability;
+    n->ExcellentFlags       = params.ExcellentFlags;
+    n->AncientDiscriminator = params.AncientDiscriminator;
+    n->AncientBonusOption   = params.AncientBonusOption;
+    n->option_380           = params.HasGuardianOption;
+
+    if (isFreshDrop)
+    {
+        if (Type == ITEM_JEWEL_OF_BLESS || Type == ITEM_JEWEL_OF_SOUL || Type == ITEM_JEWEL_OF_LIFE ||
+            Type == ITEM_JEWEL_OF_CHAOS || Type == ITEM_JEWEL_OF_CREATION || Type == ITEM_JEWEL_OF_GUARDIAN)
+            PlayBuffer(SOUND_JEWEL01, &ip->Object);
+        else if (Type == ITEM_GEMSTONE)
+            PlayBuffer(SOUND_JEWEL02, &ip->Object);
+        else
+            PlayBuffer(SOUND_DROP_ITEM01, &ip->Object);
+    }
+
+    OBJECT* o  = &ip->Object;
+    o->Live    = true;
+    o->Type    = MODEL_ITEM + Type;
+    o->SubType = 1;
+    ApplyLuckyBoxModel(Type, n, o);
+    if ((Type >= ITEM_PINK_CHOCOLATE_BOX && Type <= ITEM_BLUE_CHOCOLATE_BOX) ||
+        Type == ITEM_POTION + 21 || Type == ITEM_WEAPON_OF_ARCHANGEL)
+        ApplySpecialDropModel(Type, n, o);
+    else
+        ApplyEventAndJewelDropModel(Type, n, o);
+    InitializeGroundDropPhysics(o, position, isFreshDrop);
     ItemAngle(o);
 }
 

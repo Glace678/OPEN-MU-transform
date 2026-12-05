@@ -11,7 +11,9 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <span>
+#include <utility>
 #include "UI/Chat/Chat.h"
 #include "Core/Globals/_enum.h"
 #ifdef _WIN32
@@ -223,230 +225,223 @@ BOOL PlayMonsterSound(OBJECT* pObject)
     return FALSE;
 }
 
-void SetPlayerStop(CHARACTER* c)
+namespace
 {
-    c->Run = 0;
+bool ShouldHoverWhileIdle(const CHARACTER& character)
+{
+    const auto& object = character.Object;
+    const bool isTempleUniform = object.SubType == MODEL_CURSEDTEMPLE_ALLIED_PLAYER ||
+                                 object.SubType == MODEL_CURSEDTEMPLE_ILLUSION_PLAYER;
+    const bool isWingedOutsideSafeZone = !isTempleUniform && !character.SafeZone && character.Wing.Type != -1;
+    const int tileX = static_cast<int>(object.Position[0] / TERRAIN_SCALE);
+    const int tileY = static_cast<int>(object.Position[1] / TERRAIN_SCALE);
+    const int terrainIndex = TERRAIN_INDEX_REPEAT(tileX, tileY);
+    const bool isFloatingWorld = SceneFlag == MAIN_SCENE &&
+        (gMapManager.WorldActive == WD_7ATLANSE || gMapManager.InHellas() ||
+         gMapManager.WorldActive == WD_67DOPPLEGANGER3) &&
+        (TerrainWall[terrainIndex] & TW_SAFEZONE) != TW_SAFEZONE;
+    return isWingedOutsideSafeZone || isFloatingWorld || character.MonsterIndex == MONSTER_ELF_SOLDIER;
+}
 
-    OBJECT* o = &c->Object;
-    if (c->Object.Type == MODEL_PLAYER)
+void SetFenrirIdlePose(CHARACTER* character)
+{
+    const bool isRageFighter = gCharacterManager.GetBaseClass(character->Class) == CLASS_RAGEFIGHTER;
+    const bool hasRightWeapon = character->Weapon[0].Type != -1;
+    const bool hasLeftWeapon = character->Weapon[1].Type != -1;
+
+    if (isRageFighter)
     {
-        if (c->Helper.Type == MODEL_HORN_OF_FENRIR && !c->SafeZone)
-        {
-            if (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER)  //레이지파이터이면
-            {
-                if (c->Weapon[0].Type != -1 && c->Weapon[1].Type != -1)
-                    SetAction(&c->Object, PLAYER_RAGE_FENRIR_STAND_TWO_SWORD);
-                else if (c->Weapon[0].Type != -1 && c->Weapon[1].Type == -1)
-                    SetAction(&c->Object, PLAYER_RAGE_FENRIR_STAND_ONE_RIGHT);
-                else if (c->Weapon[0].Type == -1 && c->Weapon[1].Type != -1)
-                    SetAction(&c->Object, PLAYER_RAGE_FENRIR_STAND_ONE_LEFT);
-                else
-                    SetAction(&c->Object, PLAYER_RAGE_FENRIR_STAND);
-            }
-            else
-            {
-                if (c->Weapon[0].Type != -1 && c->Weapon[1].Type != -1)  // 양손무기
-                    SetAction(&c->Object, PLAYER_FENRIR_STAND_TWO_SWORD);
-                else if (c->Weapon[0].Type != -1 && c->Weapon[1].Type == -1)  // 오른손 무기
-                    SetAction(&c->Object, PLAYER_FENRIR_STAND_ONE_RIGHT);
-                else if (c->Weapon[0].Type == -1 && c->Weapon[1].Type != -1)  // 왼손 무기
-                    SetAction(&c->Object, PLAYER_FENRIR_STAND_ONE_LEFT);
-                else  // 맨손
-                    SetAction(&c->Object, PLAYER_FENRIR_STAND);
-            }
-        }
-        else if (c->Helper.Type == MODEL_DARK_HORSE_ITEM && !c->SafeZone)
-        {
-            if (c->Weapon[0].Type == -1 && c->Weapon[1].Type == -1)
-                SetAction(&c->Object, PLAYER_STOP_RIDE_HORSE);
-            else
-                SetAction(&c->Object, PLAYER_STOP_RIDE_HORSE);
-        }
-        else if (c->SafeZone && c->m_PetInfo->m_dwPetType == PET_TYPE_DARK_SPIRIT && !gMapManager.InChaosCastle())
-        {
-            SetAction(&c->Object, PLAYER_DARKLORD_STAND);
-        }
-        else if ((c->Helper.Type == MODEL_HORN_OF_UNIRIA || c->Helper.Type == MODEL_HORN_OF_DINORANT) && !c->SafeZone)
-        {
-            if (c->Weapon[0].Type == -1 && c->Weapon[1].Type == -1)
-                SetAction(&c->Object, PLAYER_STOP_RIDE);
-            else if (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER)
-                SetAction(&c->Object, PLAYER_RAGE_UNI_STOP_ONE_RIGHT);
-            else
-                SetAction(&c->Object, PLAYER_STOP_RIDE_WEAPON);
-        }
+        if (hasRightWeapon && hasLeftWeapon)
+            SetAction(&character->Object, PLAYER_RAGE_FENRIR_STAND_TWO_SWORD);
+        else if (hasRightWeapon)
+            SetAction(&character->Object, PLAYER_RAGE_FENRIR_STAND_ONE_RIGHT);
+        else if (hasLeftWeapon)
+            SetAction(&character->Object, PLAYER_RAGE_FENRIR_STAND_ONE_LEFT);
         else
-        {
-            bool Fly = false;
+            SetAction(&character->Object, PLAYER_RAGE_FENRIR_STAND);
+        return;
+    }
 
-            if (!(c->Object.SubType == MODEL_CURSEDTEMPLE_ALLIED_PLAYER ||
-                  c->Object.SubType == MODEL_CURSEDTEMPLE_ILLUSION_PLAYER) &&
-                !c->SafeZone && c->Wing.Type != -1)
-                Fly = true;
+    if (hasRightWeapon && hasLeftWeapon)
+        SetAction(&character->Object, PLAYER_FENRIR_STAND_TWO_SWORD);
+    else if (hasRightWeapon)
+        SetAction(&character->Object, PLAYER_FENRIR_STAND_ONE_RIGHT);
+    else if (hasLeftWeapon)
+        SetAction(&character->Object, PLAYER_FENRIR_STAND_ONE_LEFT);
+    else
+        SetAction(&character->Object, PLAYER_FENRIR_STAND);
+}
 
-            int Index = TERRAIN_INDEX_REPEAT((int)(c->Object.Position[0] / TERRAIN_SCALE),
-                                             (int)(c->Object.Position[1] / TERRAIN_SCALE));
+void SetGroundedClassIdlePose(CHARACTER* character, bool allowSummonerPose)
+{
+    const auto characterClass = gCharacterManager.GetBaseClass(character->Class);
+    if (characterClass == CLASS_ELF)
+        SetAction(&character->Object, PLAYER_STOP_FEMALE);
+    else if (characterClass == CLASS_SUMMONER && allowSummonerPose)
+        SetAction(&character->Object, PLAYER_STOP_SUMMONER);
+    else if (characterClass == CLASS_RAGEFIGHTER)
+        SetAction(&character->Object, PLAYER_STOP_RAGEFIGHTER);
+    else
+        SetAction(&character->Object, PLAYER_STOP_MALE);
+}
 
-            if (SceneFlag == MAIN_SCENE &&
-                (gMapManager.WorldActive == WD_7ATLANSE || gMapManager.InHellas() ||
-                 gMapManager.WorldActive == WD_67DOPPLEGANGER3) &&
-                (TerrainWall[Index] & TW_SAFEZONE) != TW_SAFEZONE)
-                Fly = true;
-
-            if (c->MonsterIndex == MONSTER_ELF_SOLDIER)
-                Fly = true;
-
-            if (Fly)
-            {
-                if (g_isCharacterBuff((&c->Object), eBuff_CrywolfHeroContracted))
-                {
-                    if (c->Object.CurrentAction != PLAYER_HEALING_FEMALE1)
-                    {
-                        SetAction(&c->Object, PLAYER_HEALING_FEMALE1);
-                        SendRequestAction(c->Object, AT_HEALING1);
-                    }
-                }
-                else
-                {
-                    if (gCharacterManager.GetEquipedBowType(c) == BOWTYPE_CROSSBOW)
-                    {
-                        SetAction(&c->Object, PLAYER_STOP_FLY_CROSSBOW);
-                    }
-                    else
-                    {
-                        SetAction(&c->Object, PLAYER_STOP_FLY);
-                    }
-                }
-            }
-            else
-            {
-                if (g_isCharacterBuff((&c->Object), eBuff_CrywolfHeroContracted))
-                {
-                    if (c->Object.CurrentAction != PLAYER_HEALING_FEMALE1)
-                    {
-                        SetAction(&c->Object, PLAYER_HEALING_FEMALE1);
-                        SendRequestAction(c->Object, AT_HEALING1);
-                    }
-                }
-                else
-                {
-                    //  No weapons or. Blur when you are in a safe zone that is not a hunting ground.
-                    if ((c->Weapon[0].Type == -1 && c->Weapon[1].Type == -1) ||
-                        (c->SafeZone && (gMapManager.InBloodCastle() == false)))
-                    {
-                        if (gCharacterManager.GetBaseClass(c->Class) == CLASS_ELF)
-                            SetAction(&c->Object, PLAYER_STOP_FEMALE);
-                        else if (gCharacterManager.GetBaseClass(c->Class) == CLASS_SUMMONER &&
-                                 !gMapManager.InChaosCastle())
-                            SetAction(&c->Object, PLAYER_STOP_SUMMONER);
-                        else if (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER)
-                            SetAction(&c->Object, PLAYER_STOP_RAGEFIGHTER);
-                        else
-                            SetAction(&c->Object, PLAYER_STOP_MALE);
-                    }
-                    else
-                    {
-                        //  칼 장착.
-                        if (c->Weapon[0].Type >= MODEL_SWORD && c->Weapon[0].Type < MODEL_MACE + MAX_ITEM_INDEX)
-                        {
-                            if (!ItemAttribute[c->Weapon[0].Type - MODEL_ITEM].TwoHand)
-                            {
-                                SetAction(&c->Object, PLAYER_STOP_SWORD);
-                            }
-                            else if (c->Weapon[0].Type == MODEL_DARK_REIGN_BLADE ||
-                                     c->Weapon[0].Type == MODEL_RUNE_BLADE ||
-                                     c->Weapon[0].Type == MODEL_EXPLOSION_BLADE ||
-                                     c->Weapon[0].Type == MODEL_SWORD_DANCER)
-                            {
-                                SetAction(&c->Object, PLAYER_STOP_TWO_HAND_SWORD_TWO);
-                            }
-                            else
-                            {
-                                SetAction(&c->Object, PLAYER_STOP_TWO_HAND_SWORD);
-                            }
-                        }
-                        //  창 장착.
-                        else if (c->Weapon[0].Type == MODEL__SPEAR || c->Weapon[0].Type == MODEL_DRAGON_LANCE)
-                        {
-                            SetAction(&c->Object, PLAYER_STOP_SPEAR);
-                        }
-                        //  창 장착.
-                        else if (c->Weapon[0].Type >= MODEL_SPEAR && c->Weapon[0].Type < MODEL_SPEAR + MAX_ITEM_INDEX)
-                        {
-                            if (!ItemAttribute[c->Weapon[0].Type - MODEL_ITEM].TwoHand)
-                                SetAction(&c->Object, PLAYER_STOP_SWORD);
-                            else
-                                SetAction(&c->Object, PLAYER_STOP_SCYTHE);
-                        }
-                        // 소환술사 스틱.
-                        else if (c->Weapon[0].Type >= MODEL_MISTERY_STICK &&
-                                 c->Weapon[0].Type <= MODEL_ETERNAL_WING_STICK)
-                        {
-                            ::SetAction(&c->Object, PLAYER_STOP_WAND);
-                        }
-                        else if (c->Weapon[0].Type >= MODEL_STAFF && c->Weapon[0].Type < MODEL_STAFF + MAX_ITEM_INDEX)
-                        {
-                            if (!ItemAttribute[c->Weapon[0].Type - MODEL_ITEM].TwoHand)
-                                SetAction(&c->Object, PLAYER_STOP_SWORD);
-                            else
-                                SetAction(&c->Object, PLAYER_STOP_SCYTHE);
-                        }
-                        else if (gCharacterManager.GetEquipedBowType(c) == BOWTYPE_BOW)
-                        {
-                            SetAction(&c->Object, PLAYER_STOP_BOW);
-                        }
-                        else if (gCharacterManager.GetEquipedBowType(c) == BOWTYPE_CROSSBOW)
-                        {
-                            SetAction(&c->Object, PLAYER_STOP_CROSSBOW);
-                        }
-                        else
-                        {
-                            if (gCharacterManager.GetBaseClass(c->Class) == CLASS_ELF)
-                                SetAction(&c->Object, PLAYER_STOP_FEMALE);
-                            else if (gCharacterManager.GetBaseClass(c->Class) == CLASS_SUMMONER)
-                                SetAction(&c->Object, PLAYER_STOP_SUMMONER);
-                            else if (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER)
-                                SetAction(&c->Object, PLAYER_STOP_RAGEFIGHTER);
-                            else
-                                SetAction(&c->Object, PLAYER_STOP_MALE);
-                        }
-                    }
-                }
-            }
-        }
+void SetGroundedWeaponIdlePose(CHARACTER* character)
+{
+    auto* object = &character->Object;
+    const int weaponType = character->Weapon[0].Type;
+    if (weaponType >= MODEL_SWORD && weaponType < MODEL_MACE + MAX_ITEM_INDEX)
+    {
+        if (!ItemAttribute[weaponType - MODEL_ITEM].TwoHand)
+            SetAction(object, PLAYER_STOP_SWORD);
+        else if (weaponType == MODEL_DARK_REIGN_BLADE || weaponType == MODEL_RUNE_BLADE ||
+                 weaponType == MODEL_EXPLOSION_BLADE || weaponType == MODEL_SWORD_DANCER)
+            SetAction(object, PLAYER_STOP_TWO_HAND_SWORD_TWO);
+        else
+            SetAction(object, PLAYER_STOP_TWO_HAND_SWORD);
+    }
+    else if (weaponType == MODEL__SPEAR || weaponType == MODEL_DRAGON_LANCE)
+    {
+        SetAction(object, PLAYER_STOP_SPEAR);
+    }
+    else if (weaponType >= MODEL_SPEAR && weaponType < MODEL_SPEAR + MAX_ITEM_INDEX)
+    {
+        const bool twoHanded = ItemAttribute[weaponType - MODEL_ITEM].TwoHand;
+        SetAction(object, twoHanded ? PLAYER_STOP_SCYTHE : PLAYER_STOP_SWORD);
+    }
+    else if (weaponType >= MODEL_MISTERY_STICK && weaponType <= MODEL_ETERNAL_WING_STICK)
+    {
+        SetAction(object, PLAYER_STOP_WAND);
+    }
+    else if (weaponType >= MODEL_STAFF && weaponType < MODEL_STAFF + MAX_ITEM_INDEX)
+    {
+        const bool twoHanded = ItemAttribute[weaponType - MODEL_ITEM].TwoHand;
+        SetAction(object, twoHanded ? PLAYER_STOP_SCYTHE : PLAYER_STOP_SWORD);
+    }
+    else if (gCharacterManager.GetEquipedBowType(character) == BOWTYPE_BOW)
+    {
+        SetAction(object, PLAYER_STOP_BOW);
+    }
+    else if (gCharacterManager.GetEquipedBowType(character) == BOWTYPE_CROSSBOW)
+    {
+        SetAction(object, PLAYER_STOP_CROSSBOW);
     }
     else
     {
-        int Index = TERRAIN_INDEX_REPEAT((c->PositionX), (c->PositionY));
-        if (o->Type == MODEL_BALI && (TerrainWall[Index] & TW_SAFEZONE) == TW_SAFEZONE)  //발리
-            SetAction(&c->Object, MONSTER01_APEAR);
-        else
-            SetAction(&c->Object, MONSTER01_STOP1);
+        constexpr bool kAllowSummonerWithVisibleWeapon = true;
+        SetGroundedClassIdlePose(character, kAllowSummonerWithVisibleWeapon);
     }
+}
 
-    if (rand_fps_check(16))
+void SetUnmountedIdlePose(CHARACTER* character)
+{
+    const bool isFlying = ShouldHoverWhileIdle(*character);
+    auto& object = character->Object;
+
+    if (g_isCharacterBuff(&object, eBuff_CrywolfHeroContracted))
     {
-        if (o->Type != MODEL_PLAYER || (o->SubType >= MODEL_SKELETON1 && o->SubType <= MODEL_SKELETON3))
+        if (object.CurrentAction != PLAYER_HEALING_FEMALE1)
         {
-            if (Models[o->Type].Sounds[0] != -1)
-            {
-                int offset = 0;
-                if (o->SubType == 9)
-                {
-                    offset = 5;
-                }
-
-                PlayBuffer(static_cast<ESound>(SOUND_MONSTER + offset + Models[o->Type].Sounds[rand() % 2]), o);
-            }
+            SetAction(&object, PLAYER_HEALING_FEMALE1);
+            SendRequestAction(object, AT_HEALING1);
         }
-        else if (c->Helper.Type == MODEL_HORN_OF_FENRIR)
-        {
-            if (rand_fps_check(3))
-            {
-                PlayBuffer(static_cast<ESound>(SOUND_FENRIR_IDLE_1 + rand() % 2), o);
-            }
-        }
+        return;
     }
+
+    if (isFlying)
+    {
+        const bool hasCrossbow = gCharacterManager.GetEquipedBowType(character) == BOWTYPE_CROSSBOW;
+        SetAction(&object, hasCrossbow ? PLAYER_STOP_FLY_CROSSBOW : PLAYER_STOP_FLY);
+        return;
+    }
+
+    const bool hasNoWeapon = character->Weapon[0].Type == -1 && character->Weapon[1].Type == -1;
+    if (hasNoWeapon || (character->SafeZone && !gMapManager.InBloodCastle()))
+    {
+        // The Chaos Castle transformation suppresses the usual idle summoner pose.
+        const bool allowSummonerPose = gCharacterManager.GetBaseClass(character->Class) != CLASS_SUMMONER ||
+                                       !gMapManager.InChaosCastle();
+        SetGroundedClassIdlePose(character, allowSummonerPose);
+    }
+    else
+    {
+        SetGroundedWeaponIdlePose(character);
+    }
+}
+
+void SetHumanIdlePose(CHARACTER* character)
+{
+    auto* object = &character->Object;
+    const auto helperType = character->Helper.Type;
+    if (helperType == MODEL_HORN_OF_FENRIR && !character->SafeZone)
+        SetFenrirIdlePose(character);
+    else if (helperType == MODEL_DARK_HORSE_ITEM && !character->SafeZone)
+        SetAction(object, PLAYER_STOP_RIDE_HORSE);
+    else if (character->SafeZone && character->m_PetInfo->m_dwPetType == PET_TYPE_DARK_SPIRIT &&
+             !gMapManager.InChaosCastle())
+        SetAction(object, PLAYER_DARKLORD_STAND);
+    else if ((helperType == MODEL_HORN_OF_UNIRIA || helperType == MODEL_HORN_OF_DINORANT) && !character->SafeZone)
+    {
+        if (character->Weapon[0].Type == -1 && character->Weapon[1].Type == -1)
+            SetAction(object, PLAYER_STOP_RIDE);
+        else if (gCharacterManager.GetBaseClass(character->Class) == CLASS_RAGEFIGHTER)
+            SetAction(object, PLAYER_RAGE_UNI_STOP_ONE_RIGHT);
+        else
+            SetAction(object, PLAYER_STOP_RIDE_WEAPON);
+    }
+    else
+        SetUnmountedIdlePose(character);
+}
+
+void PlayIdleSound(CHARACTER& character)
+{
+    constexpr int kIdleSoundReferenceFrames = 16;
+    if (!rand_fps_check(kIdleSoundReferenceFrames))
+        return;
+
+    auto& object = character.Object;
+    const bool isSkeleton = object.SubType >= MODEL_SKELETON1 && object.SubType <= MODEL_SKELETON3;
+    if (object.Type != MODEL_PLAYER || isSkeleton)
+    {
+        if (Models[object.Type].Sounds[0] == -1)
+            return;
+
+        constexpr int kAlternateMonsterSoundSubtype = 9;
+        constexpr int kAlternateSoundOffset = 5;
+        const int groupOffset = (object.SubType == kAlternateMonsterSoundSubtype) ? kAlternateSoundOffset : 0;
+        const int sampleIndex = rand() % 2;
+        const auto sample = static_cast<ESound>(SOUND_MONSTER + groupOffset + Models[object.Type].Sounds[sampleIndex]);
+        PlayBuffer(sample, &object);
+        return;
+    }
+
+    constexpr int kFenrirSoundReferenceFrames = 3;
+    if (character.Helper.Type == MODEL_HORN_OF_FENRIR && rand_fps_check(kFenrirSoundReferenceFrames))
+    {
+        const auto sample = static_cast<ESound>(SOUND_FENRIR_IDLE_1 + rand() % 2);
+        PlayBuffer(sample, &object);
+    }
+}
+}
+
+void SetPlayerStop(CHARACTER* character)
+{
+    character->Run = 0;
+
+    auto& object = character->Object;
+    if (object.Type == MODEL_PLAYER)
+    {
+        SetHumanIdlePose(character);
+    }
+    else
+    {
+        const int terrainIndex = TERRAIN_INDEX_REPEAT(character->PositionX, character->PositionY);
+        if (object.Type == MODEL_BALI && (TerrainWall[terrainIndex] & TW_SAFEZONE) == TW_SAFEZONE)
+            SetAction(&object, MONSTER01_APEAR);
+        else
+            SetAction(&object, MONSTER01_STOP1);
+    }
+
+    PlayIdleSound(*character);
 }
 
 void SetPlayerWalk(CHARACTER* c)
@@ -827,222 +822,229 @@ int        AttackHand = 0;
 
 #define RGZ_FIX_ATTACK_SPEED
 
-void SetAttackSpeed()
+namespace
 {
-#ifndef RGZ_FIX_ATTACK_SPEED
-    float AttackSpeed1 = CharacterAttribute->AttackSpeed * 0.004f;
-    float MagicSpeed1  = CharacterAttribute->MagicSpeed * 0.004f;
-    float MagicSpeed2  = CharacterAttribute->MagicSpeed * 0.002f;
-#else
-    float AttackSpeed1 = CharacterAttribute->AttackSpeed;
-    float MagicSpeed1  = CharacterAttribute->MagicSpeed;
-    float MagicSpeed2  = CharacterAttribute->MagicSpeed;
+enum class ActionSpeedFactor
+{
+    Fixed,
+    Attack,
+    PrimaryMagic,
+    SecondaryMagic,
+    RageAttack
+};
 
-    if (CharacterAttribute->AttackSpeed >= 509 && CharacterAttribute->AttackSpeed <= 549)
-    {
-        AttackSpeed1 = AttackSpeed1 * 0.0026000f;
-    }
-    else if (CharacterAttribute->AttackSpeed >= 550 && CharacterAttribute->AttackSpeed <= 750)
-    {
-        AttackSpeed1 = AttackSpeed1 * 0.0017000f;
-    }
-    else
-    {
-        AttackSpeed1 = AttackSpeed1 * 0.0040000f;
-    }
+struct ActionSpeedRule
+{
+    int firstAction;
+    int lastAction;
+    float baseFramesPerTick;
+    ActionSpeedFactor factor;
+};
 
-    if (CharacterAttribute->MagicSpeed >= 509 && CharacterAttribute->MagicSpeed <= 549)
-    {
-        MagicSpeed1 = MagicSpeed1 * 0.0026000f;
-    }
-    else if (CharacterAttribute->MagicSpeed >= 550 && CharacterAttribute->MagicSpeed <= 750)
-    {
-        MagicSpeed1 = MagicSpeed1 * 0.0017000f;
-    }
-    else
-    {
-        MagicSpeed1 = MagicSpeed1 * 0.0040000f;
-    }
+constexpr ActionSpeedRule ActionSpeed(int action, float baseFramesPerTick, ActionSpeedFactor factor)
+{
+    return {action, action, baseFramesPerTick, factor};
+}
 
-    if (CharacterAttribute->MagicSpeed >= 455 && CharacterAttribute->MagicSpeed <= 479)
+constexpr ActionSpeedRule ActionSpeedRange(int first, int last, float baseFramesPerTick, ActionSpeedFactor factor)
+{
+    return {first, last, baseFramesPerTick, factor};
+}
+
+// Preserve write precedence: later entries specialize the default weapon ranges.
+constexpr ActionSpeedRule kPlayerActionSpeedRules[] = {
+    ActionSpeed(PLAYER_ATTACK_FIST, 0.6f, ActionSpeedFactor::Attack),
+    ActionSpeedRange(PLAYER_ATTACK_SWORD_RIGHT1, PLAYER_ATTACK_RIDE_CROSSBOW, 0.25f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_ATTACK_SKILL_SWORD1, 0.30f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_ATTACK_SKILL_SWORD2, 0.30f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_ATTACK_SKILL_SWORD3, 0.27f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_ATTACK_SKILL_SWORD4, 0.30f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_ATTACK_SKILL_SWORD5, 0.24f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_ATTACK_SKILL_WHEEL, 0.24f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_ATTACK_DEATHSTAB, 0.25f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_ATTACK_SKILL_SPEAR, 0.30f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_SKILL_RIDER, 0.3f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_SKILL_RIDER_FLY, 0.3f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_ATTACK_TWO_HAND_SWORD_TWO, 0.25f, ActionSpeedFactor::Attack),
+    ActionSpeedRange(PLAYER_ATTACK_BOW, PLAYER_ATTACK_FLY_CROSSBOW, 0.30f, ActionSpeedFactor::Attack),
+    ActionSpeedRange(PLAYER_ATTACK_RIDE_BOW, PLAYER_ATTACK_RIDE_CROSSBOW, 0.30f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_SKILL_ELF1, 0.25f, ActionSpeedFactor::PrimaryMagic),
+    ActionSpeedRange(PLAYER_SKILL_HAND1, PLAYER_SKILL_WEAPON2, 0.29f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_TELEPORT, 0.30f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_FLASH, 0.40f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_INFERNO, 0.60f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_HELL, 0.50f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_RIDE_SKILL, 0.30f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_HELL_BEGIN, 0.50f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_ATTACK_STRIKE, 0.25f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_ATTACK_RIDE_STRIKE, 0.2f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_ATTACK_RIDE_HORSE_SWORD, 0.25f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_ATTACK_RIDE_ATTACK_FLASH, 0.40f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_ATTACK_RIDE_ATTACK_MAGIC, 0.3f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_FENRIR_ATTACK, 0.25f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE, 0.2f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_FENRIR_ATTACK_DARKLORD_SWORD, 0.25f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_FENRIR_ATTACK_DARKLORD_FLASH, 0.40f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_FENRIR_ATTACK_TWO_SWORD, 0.25f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_FENRIR_ATTACK_MAGIC, 0.37f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_FENRIR_ATTACK_CROSSBOW, 0.30f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_FENRIR_ATTACK_SPEAR, 0.25f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_FENRIR_ATTACK_ONE_SWORD, 0.25f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_FENRIR_ATTACK_BOW, 0.30f, ActionSpeedFactor::Attack),
+    ActionSpeedRange(PLAYER_ATTACK_BOW_UP, PLAYER_ATTACK_RIDE_CROSSBOW_UP, 0.30f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_ATTACK_ONE_FLASH, 0.4f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_ATTACK_RUSH, 0.3f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_ATTACK_DEATH_CANNON, 0.2f, ActionSpeedFactor::Attack),
+    ActionSpeed(PLAYER_SKILL_SLEEP, 0.3f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_SLEEP_UNI, 0.3f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_SLEEP_DINO, 0.3f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_SLEEP_FENRIR, 0.3f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_LIGHTNING_ORB, 0.4f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_LIGHTNING_ORB_UNI, 0.25f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_LIGHTNING_ORB_DINO, 0.25f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_LIGHTNING_ORB_FENRIR, 0.25f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_CHAIN_LIGHTNING, 0.25f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_CHAIN_LIGHTNING_UNI, 0.15f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_CHAIN_LIGHTNING_DINO, 0.15f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_CHAIN_LIGHTNING_FENRIR, 0.15f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_DRAIN_LIFE, 0.25f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_DRAIN_LIFE_UNI, 0.25f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_DRAIN_LIFE_DINO, 0.25f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_DRAIN_LIFE_FENRIR, 0.25f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_GIGANTICSTORM, 0.55f, ActionSpeedFactor::PrimaryMagic),
+    ActionSpeed(PLAYER_SKILL_FLAMESTRIKE, 0.69f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_LIGHTNING_SHOCK, 0.35f, ActionSpeedFactor::SecondaryMagic),
+    ActionSpeed(PLAYER_SKILL_SUMMON, 0.25f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_SKILL_SUMMON_UNI, 0.25f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_SKILL_SUMMON_DINO, 0.25f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_SKILL_SUMMON_FENRIR, 0.25f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_SKILL_BLOW_OF_DESTRUCTION, 0.3f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_RECOVER_SKILL, 0.33f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_SKILL_SWELL_OF_MP, 0.2f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_ATTACK_SKILL_FURY_STRIKE, 0.38f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_SKILL_VITALITY, 0.34f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_SKILL_HELL_START, 0.30f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_ATTACK_TELEPORT, 0.28f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_ATTACK_RIDE_TELEPORT, 0.3f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_ATTACK_DARKHORSE, 0.3f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_FENRIR_ATTACK_DARKLORD_TELEPORT, 0.3f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_ATTACK_REMOVAL, 0.28f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_SKILL_THRUST, 0.4f, ActionSpeedFactor::RageAttack),
+    ActionSpeed(PLAYER_SKILL_STAMP, 0.4f, ActionSpeedFactor::RageAttack),
+    ActionSpeed(PLAYER_SKILL_GIANTSWING, 0.4f, ActionSpeedFactor::RageAttack),
+    ActionSpeed(PLAYER_SKILL_DARKSIDE_READY, 0.3f, ActionSpeedFactor::RageAttack),
+    ActionSpeed(PLAYER_SKILL_DARKSIDE_ATTACK, 0.3f, ActionSpeedFactor::RageAttack),
+    ActionSpeed(PLAYER_SKILL_DRAGONKICK, 0.4f, ActionSpeedFactor::RageAttack),
+    ActionSpeed(PLAYER_SKILL_DRAGONLORE, 0.3f, ActionSpeedFactor::RageAttack),
+    ActionSpeed(PLAYER_SKILL_ATT_UP_OURFORCES, 0.35f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_SKILL_HP_UP_OURFORCES, 0.35f, ActionSpeedFactor::Fixed),
+    ActionSpeed(PLAYER_RAGE_FENRIR_ATTACK_RIGHT, 0.25f, ActionSpeedFactor::RageAttack),
+};
+
+struct AnimationSpeedBand
+{
+    int firstAttribute;
+    int lastAttribute;
+    float factorPerAttribute;
+};
+
+#ifdef RGZ_FIX_ATTACK_SPEED
+constexpr AnimationSpeedBand kPrimarySpeedBands[] = {
+    {509, 549, 0.0026000f},
+    {550, 750, 0.0017000f},
+};
+
+constexpr AnimationSpeedBand kSecondaryMagicSpeedBands[] = {
+    {455, 479, 0.0024700f},
+    {605, 636, 0.0019000f},
+    {637, 668, 0.0018000f},
+    {669, 688, 0.0017000f},
+    {855, 1040, 0.0016300f},
+    {1041, 1104, 0.0015500f},
+    {1301, 1500, 0.0017500f},
+    {1501, 1524, 0.0015000f},
+    {1525, 1800, 0.0014500f},
+    {1801, 1999, 0.0013000f},
+    {2000, 2167, 0.0012500f},
+    {2168, 2354, 0.0011500f},
+    {2855, 3011, 0.0009000f},
+    {3011, std::numeric_limits<int>::max(), 0.0008100f},
+};
+
+float GetAnimationSpeedBonus(int attribute, std::span<const AnimationSpeedBand> bands, float fallback)
+{
+    for (const auto& band : bands)
     {
-        MagicSpeed2 = MagicSpeed2 * 0.0024700f;
+        if (attribute >= band.firstAttribute && attribute <= band.lastAttribute)
+            return static_cast<float>(attribute) * band.factorPerAttribute;
     }
-    else if (CharacterAttribute->MagicSpeed >= 605 && CharacterAttribute->MagicSpeed <= 636)
-    {
-        MagicSpeed2 = MagicSpeed2 * 0.0019000f;
-    }
-    else if (CharacterAttribute->MagicSpeed >= 637 && CharacterAttribute->MagicSpeed <= 668)
-    {
-        MagicSpeed2 = MagicSpeed2 * 0.0018000f;
-    }
-    else if (CharacterAttribute->MagicSpeed >= 669 && CharacterAttribute->MagicSpeed <= 688)
-    {
-        MagicSpeed2 = MagicSpeed2 * 0.0017000f;
-    }
-    else if (CharacterAttribute->MagicSpeed >= 855 && CharacterAttribute->MagicSpeed <= 1040)
-    {
-        MagicSpeed2 = MagicSpeed2 * 0.0016300f;
-    }
-    else if (CharacterAttribute->MagicSpeed >= 1041 && CharacterAttribute->MagicSpeed <= 1104)
-    {
-        MagicSpeed2 = MagicSpeed2 * 0.0015500f;
-    }
-    else if (CharacterAttribute->MagicSpeed >= 1301 && CharacterAttribute->MagicSpeed <= 1500)
-    {
-        MagicSpeed2 = MagicSpeed2 * 0.0017500f;
-    }
-    else if (CharacterAttribute->MagicSpeed >= 1501 && CharacterAttribute->MagicSpeed <= 1524)
-    {
-        MagicSpeed2 = MagicSpeed2 * 0.0015000f;
-    }
-    else if (CharacterAttribute->MagicSpeed >= 1525 && CharacterAttribute->MagicSpeed <= 1800)
-    {
-        MagicSpeed2 = MagicSpeed2 * 0.0014500f;
-    }
-    else if (CharacterAttribute->MagicSpeed >= 1801 && CharacterAttribute->MagicSpeed <= 1999)
-    {
-        MagicSpeed2 = MagicSpeed2 * 0.0013000f;
-    }
-    else if (CharacterAttribute->MagicSpeed >= 2000 && CharacterAttribute->MagicSpeed <= 2167)
-    {
-        MagicSpeed2 = MagicSpeed2 * 0.0012500f;
-    }
-    else if (CharacterAttribute->MagicSpeed >= 2168 && CharacterAttribute->MagicSpeed <= 2354)
-    {
-        MagicSpeed2 = MagicSpeed2 * 0.0011500f;
-    }
-    else if (CharacterAttribute->MagicSpeed >= 2855 && CharacterAttribute->MagicSpeed <= 3011)
-    {
-        MagicSpeed2 = MagicSpeed2 * 0.0009000f;
-    }
-    else if (CharacterAttribute->MagicSpeed >= 3011)
-    {
-        MagicSpeed2 = MagicSpeed2 * 0.0008100f;
-    }
-    else
-    {
-        MagicSpeed2 = MagicSpeed2 * 0.0020000f;
-    }
+    return static_cast<float>(attribute) * fallback;
+}
 #endif
 
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_FIST].PlaySpeed = 0.6f + AttackSpeed1;
+struct PlayerAnimationBonuses
+{
+    float attack;
+    float primaryMagic;
+    float secondaryMagic;
+    float rageAttack;
+};
 
-    for (int i = PLAYER_ATTACK_SWORD_RIGHT1; i <= PLAYER_ATTACK_RIDE_CROSSBOW; i++)
+float ResolveAnimationSpeed(const ActionSpeedRule& rule, const PlayerAnimationBonuses& bonuses)
+{
+    switch (rule.factor)
     {
-        Models[MODEL_PLAYER].Actions[i].PlaySpeed = 0.25f + AttackSpeed1;
+        case ActionSpeedFactor::Fixed:
+            return rule.baseFramesPerTick;
+        case ActionSpeedFactor::Attack:
+            return rule.baseFramesPerTick + bonuses.attack;
+        case ActionSpeedFactor::PrimaryMagic:
+            return rule.baseFramesPerTick + bonuses.primaryMagic;
+        case ActionSpeedFactor::SecondaryMagic:
+            return rule.baseFramesPerTick + bonuses.secondaryMagic;
+        case ActionSpeedFactor::RageAttack:
+            return rule.baseFramesPerTick + bonuses.rageAttack;
     }
+    return rule.baseFramesPerTick;
+}
 
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_SKILL_SWORD1].PlaySpeed = 0.30f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_SKILL_SWORD2].PlaySpeed = 0.30f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_SKILL_SWORD3].PlaySpeed = 0.27f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_SKILL_SWORD4].PlaySpeed = 0.30f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_SKILL_SWORD5].PlaySpeed = 0.24f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_SKILL_WHEEL].PlaySpeed  = 0.24f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_DEATHSTAB].PlaySpeed    = 0.25f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_SKILL_SPEAR].PlaySpeed  = 0.30f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_RIDER].PlaySpeed         = 0.3f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_RIDER_FLY].PlaySpeed     = 0.3f + AttackSpeed1;
+template<std::size_t Index>
+void ApplyActionSpeedRule(BMD& playerModel, const PlayerAnimationBonuses& bonuses)
+{
+    constexpr auto rule = kPlayerActionSpeedRules[Index];
+    const float playSpeed = ResolveAnimationSpeed(rule, bonuses);
+    for (int action = rule.firstAction; action <= rule.lastAction; ++action)
+        playerModel.Actions[action].PlaySpeed = playSpeed;
+}
 
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_TWO_HAND_SWORD_TWO].PlaySpeed = 0.25f + AttackSpeed1;
+template<std::size_t... Indices>
+void ApplyActionSpeedRules(BMD& playerModel, const PlayerAnimationBonuses& bonuses, std::index_sequence<Indices...>)
+{
+    // Specialize static rules so the attack hot path does not interpret the table.
+    (ApplyActionSpeedRule<Indices>(playerModel, bonuses), ...);
+}
+}
 
-    for (int i = PLAYER_ATTACK_BOW; i <= PLAYER_ATTACK_FLY_CROSSBOW; i++)
-        Models[MODEL_PLAYER].Actions[i].PlaySpeed = 0.30f + AttackSpeed1;
-    for (int i = PLAYER_ATTACK_RIDE_BOW; i <= PLAYER_ATTACK_RIDE_CROSSBOW; i++)
-        Models[MODEL_PLAYER].Actions[i].PlaySpeed = 0.30f + AttackSpeed1;
+void SetAttackSpeed()
+{
+    constexpr float kDefaultPrimarySpeed = 0.004f;
+    constexpr float kDefaultSecondaryOrRageSpeed = 0.002f;
+    const int attack = CharacterAttribute->AttackSpeed;
+    const int magic = CharacterAttribute->MagicSpeed;
+    PlayerAnimationBonuses bonuses{};
+#ifndef RGZ_FIX_ATTACK_SPEED
+    bonuses.attack = attack * kDefaultPrimarySpeed;
+    bonuses.primaryMagic = magic * kDefaultPrimarySpeed;
+    bonuses.secondaryMagic = magic * kDefaultSecondaryOrRageSpeed;
+#else
+    bonuses.attack = GetAnimationSpeedBonus(attack, kPrimarySpeedBands, kDefaultPrimarySpeed);
+    bonuses.primaryMagic = GetAnimationSpeedBonus(magic, kPrimarySpeedBands, kDefaultPrimarySpeed);
+    bonuses.secondaryMagic = GetAnimationSpeedBonus(magic, kSecondaryMagicSpeedBands, kDefaultSecondaryOrRageSpeed);
+#endif
+    bonuses.rageAttack = attack * kDefaultSecondaryOrRageSpeed;
 
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_ELF1].PlaySpeed = 0.25f + MagicSpeed1;
-
-    for (int i = PLAYER_SKILL_HAND1; i <= PLAYER_SKILL_WEAPON2; i++)
-        Models[MODEL_PLAYER].Actions[i].PlaySpeed = 0.29f + MagicSpeed2;
-
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_TELEPORT].PlaySpeed = 0.30f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_FLASH].PlaySpeed    = 0.40f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_INFERNO].PlaySpeed  = 0.60f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_HELL].PlaySpeed     = 0.50f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_RIDE_SKILL].PlaySpeed     = 0.30f + MagicSpeed2;
-
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_HELL_BEGIN].PlaySpeed         = 0.50f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_STRIKE].PlaySpeed            = 0.25f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_RIDE_STRIKE].PlaySpeed       = 0.2f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_RIDE_HORSE_SWORD].PlaySpeed  = 0.25f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_RIDE_ATTACK_FLASH].PlaySpeed = 0.40f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_RIDE_ATTACK_MAGIC].PlaySpeed = 0.3f + MagicSpeed2;
-
-    Models[MODEL_PLAYER].Actions[PLAYER_FENRIR_ATTACK].PlaySpeed                 = 0.25f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE].PlaySpeed = 0.2f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_FENRIR_ATTACK_DARKLORD_SWORD].PlaySpeed  = 0.25f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_FENRIR_ATTACK_DARKLORD_FLASH].PlaySpeed  = 0.40f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_FENRIR_ATTACK_TWO_SWORD].PlaySpeed       = 0.25f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_FENRIR_ATTACK_MAGIC].PlaySpeed           = 0.37f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_FENRIR_ATTACK_CROSSBOW].PlaySpeed        = 0.30f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_FENRIR_ATTACK_SPEAR].PlaySpeed           = 0.25f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_FENRIR_ATTACK_ONE_SWORD].PlaySpeed       = 0.25f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_FENRIR_ATTACK_BOW].PlaySpeed             = 0.30f + AttackSpeed1;
-
-    for (int i = PLAYER_ATTACK_BOW_UP; i <= PLAYER_ATTACK_RIDE_CROSSBOW_UP; ++i)
-    {
-        Models[MODEL_PLAYER].Actions[i].PlaySpeed = 0.30f + AttackSpeed1;
-    }
-
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_ONE_FLASH].PlaySpeed    = 0.4f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_RUSH].PlaySpeed         = 0.3f + AttackSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_DEATH_CANNON].PlaySpeed = 0.2f + AttackSpeed1;
-
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_SLEEP].PlaySpeed        = 0.3f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_SLEEP_UNI].PlaySpeed    = 0.3f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_SLEEP_DINO].PlaySpeed   = 0.3f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_SLEEP_FENRIR].PlaySpeed = 0.3f + MagicSpeed2;
-
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_LIGHTNING_ORB].PlaySpeed        = 0.4f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_LIGHTNING_ORB_UNI].PlaySpeed    = 0.25f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_LIGHTNING_ORB_DINO].PlaySpeed   = 0.25f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_LIGHTNING_ORB_FENRIR].PlaySpeed = 0.25f + MagicSpeed2;
-
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_CHAIN_LIGHTNING].PlaySpeed        = 0.25f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_CHAIN_LIGHTNING_UNI].PlaySpeed    = 0.15f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_CHAIN_LIGHTNING_DINO].PlaySpeed   = 0.15f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_CHAIN_LIGHTNING_FENRIR].PlaySpeed = 0.15f + MagicSpeed2;
-
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_DRAIN_LIFE].PlaySpeed        = 0.25f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_DRAIN_LIFE_UNI].PlaySpeed    = 0.25f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_DRAIN_LIFE_DINO].PlaySpeed   = 0.25f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_DRAIN_LIFE_FENRIR].PlaySpeed = 0.25f + MagicSpeed2;
-
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_GIGANTICSTORM].PlaySpeed   = 0.55f + MagicSpeed1;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_FLAMESTRIKE].PlaySpeed     = 0.69f + MagicSpeed2;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_LIGHTNING_SHOCK].PlaySpeed = 0.35f + MagicSpeed2;
-
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_SUMMON].PlaySpeed        = 0.25f;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_SUMMON_UNI].PlaySpeed    = 0.25f;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_SUMMON_DINO].PlaySpeed   = 0.25f;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_SUMMON_FENRIR].PlaySpeed = 0.25f;
-
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_BLOW_OF_DESTRUCTION].PlaySpeed = 0.3f;
-    Models[MODEL_PLAYER].Actions[PLAYER_RECOVER_SKILL].PlaySpeed             = 0.33f;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_SWELL_OF_MP].PlaySpeed         = 0.2f;
-
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_SKILL_FURY_STRIKE].PlaySpeed        = 0.38f;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_VITALITY].PlaySpeed                  = 0.34f;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_HELL_START].PlaySpeed                = 0.30f;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_TELEPORT].PlaySpeed                 = 0.28f;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_RIDE_TELEPORT].PlaySpeed            = 0.3f;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_DARKHORSE].PlaySpeed                = 0.3f;
-    Models[MODEL_PLAYER].Actions[PLAYER_FENRIR_ATTACK_DARKLORD_TELEPORT].PlaySpeed = 0.3f;
-    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_REMOVAL].PlaySpeed                  = 0.28f;
-
-    float RageAttackSpeed = CharacterAttribute->AttackSpeed * 0.002f;
-
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_THRUST].PlaySpeed             = 0.4f + RageAttackSpeed;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_STAMP].PlaySpeed              = 0.4f + RageAttackSpeed;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_GIANTSWING].PlaySpeed         = 0.4f + RageAttackSpeed;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_DARKSIDE_READY].PlaySpeed     = 0.3f + RageAttackSpeed;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_DARKSIDE_ATTACK].PlaySpeed    = 0.3f + RageAttackSpeed;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_DRAGONKICK].PlaySpeed         = 0.4f + RageAttackSpeed;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_DRAGONLORE].PlaySpeed         = 0.3f + RageAttackSpeed;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_ATT_UP_OURFORCES].PlaySpeed   = 0.35f;
-    Models[MODEL_PLAYER].Actions[PLAYER_SKILL_HP_UP_OURFORCES].PlaySpeed    = 0.35f;
-    Models[MODEL_PLAYER].Actions[PLAYER_RAGE_FENRIR_ATTACK_RIGHT].PlaySpeed = 0.25f + RageAttackSpeed;
+    using PlayerActionRules = std::make_index_sequence<std::size(kPlayerActionSpeedRules)>;
+    ApplyActionSpeedRules(Models[MODEL_PLAYER], bonuses, PlayerActionRules{});
 }
 
 void SetPlayerHighBowAttack(CHARACTER* c)
@@ -12605,166 +12607,6 @@ void SetCharacterScale(CHARACTER* c)
     }
 }
 
-void SetCharacterClass(CHARACTER* c)
-{
-    if (c->Object.Type != MODEL_PLAYER)
-    {
-        return;
-    }
-
-    ITEM* p = CharacterMachine->Equipment;
-
-    if (p[EQUIPMENT_WEAPON_RIGHT].Type == -1)
-    {
-        c->Weapon[0].Type = -1;
-    }
-    else
-    {
-        c->Weapon[0].Type = p[EQUIPMENT_WEAPON_RIGHT].Type + MODEL_ITEM;
-    }
-
-    if (p[EQUIPMENT_WEAPON_LEFT].Type == -1)
-    {
-        c->Weapon[1].Type = -1;
-    }
-    else
-    {
-        c->Weapon[1].Type = p[EQUIPMENT_WEAPON_LEFT].Type + MODEL_ITEM;
-    }
-
-    if (p[EQUIPMENT_WING].Type == -1)
-    {
-        c->Wing.Type = -1;
-    }
-    else
-    {
-        c->Wing.Type = p[EQUIPMENT_WING].Type + MODEL_ITEM;
-    }
-
-    if (p[EQUIPMENT_HELPER].Type == -1)
-    {
-        c->Helper.Type = -1;
-    }
-    else
-    {
-        c->Helper.Type = p[EQUIPMENT_HELPER].Type + MODEL_ITEM;
-    }
-
-    c->Weapon[0].Level                = p[EQUIPMENT_WEAPON_RIGHT].Level;
-    c->Weapon[1].Level                = p[EQUIPMENT_WEAPON_LEFT].Level;
-    c->Weapon[0].ExcellentFlags       = p[EQUIPMENT_WEAPON_RIGHT].ExcellentFlags;
-    c->Weapon[1].ExcellentFlags       = p[EQUIPMENT_WEAPON_LEFT].ExcellentFlags;
-    c->Weapon[0].AncientDiscriminator = p[EQUIPMENT_WEAPON_RIGHT].AncientDiscriminator;
-    c->Weapon[1].AncientDiscriminator = p[EQUIPMENT_WEAPON_LEFT].AncientDiscriminator;
-    c->Wing.Level                     = p[EQUIPMENT_WING].Level;
-    c->Helper.Level                   = p[EQUIPMENT_HELPER].Level;
-
-    bool Success = true;
-
-    if (gMapManager.InChaosCastle() == true)
-        Success = false;
-
-    if (Engine::Object::IsSitOrPoseAction(c->Object.CurrentAction))
-    {
-        Success = false;
-    }
-    if (Engine::Object::IsAttackAction(c->Object.CurrentAction))
-    {
-        Success = false;
-    }
-
-    if (Success)
-    {
-        SetPlayerStop(c);
-    }
-
-    if (p[EQUIPMENT_HELM].Type == -1)
-    {
-        c->BodyPart[BODYPART_HELM].Type                 = static_cast<int>(MODEL_BODY_HELM) + c->SkinIndex;
-        c->BodyPart[BODYPART_HELM].Level                = 0;
-        c->BodyPart[BODYPART_HELM].ExcellentFlags       = 0;
-        c->BodyPart[BODYPART_HELM].AncientDiscriminator = 0;
-    }
-    else
-    {
-        c->BodyPart[BODYPART_HELM].Type                 = p[EQUIPMENT_HELM].Type + MODEL_ITEM;
-        c->BodyPart[BODYPART_HELM].Level                = p[EQUIPMENT_HELM].Level;
-        c->BodyPart[BODYPART_HELM].ExcellentFlags       = p[EQUIPMENT_HELM].ExcellentFlags;
-        c->BodyPart[BODYPART_HELM].AncientDiscriminator = p[EQUIPMENT_HELM].AncientDiscriminator;
-    }
-
-    if (p[EQUIPMENT_ARMOR].Type == -1)
-    {
-        c->BodyPart[BODYPART_ARMOR].Type                 = static_cast<int>(MODEL_BODY_ARMOR) + c->SkinIndex;
-        c->BodyPart[BODYPART_ARMOR].Level                = 0;
-        c->BodyPart[BODYPART_ARMOR].ExcellentFlags       = 0;
-        c->BodyPart[BODYPART_ARMOR].AncientDiscriminator = 0;
-    }
-    else
-    {
-        c->BodyPart[BODYPART_ARMOR].Type                 = p[EQUIPMENT_ARMOR].Type + MODEL_ITEM;
-        c->BodyPart[BODYPART_ARMOR].Level                = p[EQUIPMENT_ARMOR].Level;
-        c->BodyPart[BODYPART_ARMOR].ExcellentFlags       = p[EQUIPMENT_ARMOR].ExcellentFlags;
-        c->BodyPart[BODYPART_ARMOR].AncientDiscriminator = p[EQUIPMENT_ARMOR].AncientDiscriminator;
-    }
-
-    if (p[EQUIPMENT_PANTS].Type == -1)
-    {
-        c->BodyPart[BODYPART_PANTS].Type                 = static_cast<int>(MODEL_BODY_PANTS) + c->SkinIndex;
-        c->BodyPart[BODYPART_PANTS].Level                = 0;
-        c->BodyPart[BODYPART_PANTS].ExcellentFlags       = 0;
-        c->BodyPart[BODYPART_PANTS].AncientDiscriminator = 0;
-    }
-    else
-    {
-        c->BodyPart[BODYPART_PANTS].Type                 = p[EQUIPMENT_PANTS].Type + MODEL_ITEM;
-        c->BodyPart[BODYPART_PANTS].Level                = p[EQUIPMENT_PANTS].Level;
-        c->BodyPart[BODYPART_PANTS].ExcellentFlags       = p[EQUIPMENT_PANTS].ExcellentFlags;
-        c->BodyPart[BODYPART_PANTS].AncientDiscriminator = p[EQUIPMENT_PANTS].AncientDiscriminator;
-    }
-
-    if (p[EQUIPMENT_GLOVES].Type == -1)
-    {
-        c->BodyPart[BODYPART_GLOVES].Type                 = static_cast<int>(MODEL_BODY_GLOVES) + c->SkinIndex;
-        c->BodyPart[BODYPART_GLOVES].Level                = 0;
-        c->BodyPart[BODYPART_GLOVES].ExcellentFlags       = 0;
-        c->BodyPart[BODYPART_GLOVES].AncientDiscriminator = 0;
-    }
-    else
-    {
-        c->BodyPart[BODYPART_GLOVES].Type                 = p[EQUIPMENT_GLOVES].Type + MODEL_ITEM;
-        c->BodyPart[BODYPART_GLOVES].Level                = p[EQUIPMENT_GLOVES].Level;
-        c->BodyPart[BODYPART_GLOVES].ExcellentFlags       = p[EQUIPMENT_GLOVES].ExcellentFlags;
-        c->BodyPart[BODYPART_GLOVES].AncientDiscriminator = p[EQUIPMENT_GLOVES].AncientDiscriminator;
-    }
-
-    if (p[EQUIPMENT_BOOTS].Type == -1)
-    {
-        c->BodyPart[BODYPART_BOOTS].Type                 = static_cast<int>(MODEL_BODY_BOOTS) + c->SkinIndex;
-        c->BodyPart[BODYPART_BOOTS].Level                = 0;
-        c->BodyPart[BODYPART_BOOTS].ExcellentFlags       = 0;
-        c->BodyPart[BODYPART_BOOTS].AncientDiscriminator = 0;
-    }
-    else
-    {
-        c->BodyPart[BODYPART_BOOTS].Type                 = p[EQUIPMENT_BOOTS].Type + MODEL_ITEM;
-        c->BodyPart[BODYPART_BOOTS].Level                = p[EQUIPMENT_BOOTS].Level;
-        c->BodyPart[BODYPART_BOOTS].ExcellentFlags       = p[EQUIPMENT_BOOTS].ExcellentFlags;
-        c->BodyPart[BODYPART_BOOTS].AncientDiscriminator = p[EQUIPMENT_BOOTS].AncientDiscriminator;
-    }
-
-    ChangeChaosCastleUnit(c);
-
-    SetCharacterScale(c);
-
-    if (c == Hero)
-    {
-        CheckFullSet(Hero);
-    }
-
-    CharacterMachine->CalculateAll();
-}
-
 void SetChangeClass(CHARACTER* c)
 {
     if (c->Object.Type != MODEL_PLAYER)
@@ -13103,7 +12945,9 @@ bool IsBackItem(CHARACTER* c, int iType)
     return false;
 }
 
-bool RenderCharacterBackItem(CHARACTER* c, OBJECT* o, bool bTranslate)
+namespace
+{
+bool ShouldBindBackWeapon(CHARACTER* c, OBJECT* o)
 {
     bool bBindBack = false;
 
@@ -13132,218 +12976,239 @@ bool RenderCharacterBackItem(CHARACTER* c, OBJECT* o, bool bTranslate)
     {
         bBindBack = false;
     }
+    return bBindBack;
+}
 
-    if (o->Type == MODEL_PLAYER)
+void RenderStowedWeapon(CHARACTER* c, OBJECT* o, int i, int iType, int iLevel, int iOption1, bool bTranslate)
+{
+    PART_t* w = &c->Wing;
+
+    float fAnimationFrameBackUp = w->AnimationFrame;
+
+    w->LinkBone = 47;
+
+    if (o->CurrentAction == PLAYER_FLY || o->CurrentAction == PLAYER_FLY_CROSSBOW)
     {
-        bool bBack       = false;
-        int  iBackupType = -1;
-
-        for (int i = 0; i < 2; ++i)
-        {
-            int iType    = c->Weapon[i].Type;
-            int iLevel   = c->Weapon[i].Level;
-            int iOption1 = c->Weapon[i].ExcellentFlags;
-
-            if (iType < 0)
-                continue;
-
-            if (o->Kind == KIND_NPC && gMapManager.WorldActive == WD_0LORENCIA && o->Type == MODEL_PLAYER &&
-                (o->SubType >= MODEL_SKELETON1 && o->SubType <= MODEL_SKELETON3))
-            {
-                if (i == 0)
-                {
-                    bBack  = true;
-                    iType  = MODEL_GOLDEN_CROSSBOW;
-                    iLevel = 8;
-                }
-            }
-
-            if (IsBackItem(c, iType) == true)
-            {
-                bBack = true;
-            }
-
-            if (iType == MODEL_BOLT || iType == MODEL_ARROWS)
-            {
-                bBack = true;
-            }
-            else
-            {
-                if (bBindBack == false)
-                    bBack = false;
-            }
-
-            // 			if(iBackupType == iType)
-            // 			{
-            // 				bBack = false;
-            // 			}
-
-            if (bBack && iType != -1)
-            {
-                PART_t* w = &c->Wing;
-
-                float fAnimationFrameBackUp = w->AnimationFrame;
-
-                w->LinkBone = 47;
-
-                if (o->CurrentAction == PLAYER_FLY || o->CurrentAction == PLAYER_FLY_CROSSBOW)
-                {
-                    w->PlaySpeed = 1.f;
-                }
-                else
-                {
-                    w->PlaySpeed = 0.25f;
-                }
-
-                PART_t t_Part = *w;
-
-                if (iType >= MODEL_SWORD && iType < MODEL_SHIELD + MAX_ITEM_INDEX)
-                {
-                    t_Part.CurrentAction       = 0;
-                    t_Part.AnimationFrame      = 0.f;
-                    t_Part.PlaySpeed           = 0.f;
-                    t_Part.PriorAction         = 0;
-                    t_Part.PriorAnimationFrame = 0.f;
-                }
-
-                if (iType == MODEL_STINGER_BOW)
-                {
-                    PART_t* pWeapon        = &c->Weapon[1];
-                    BYTE    byTempLinkBone = pWeapon->LinkBone;
-                    pWeapon->CurrentAction = 2;
-                    pWeapon->PlaySpeed     = 0.25f;
-                    pWeapon->LinkBone      = 47;
-                    RenderLinkObject(0.f, 0.f, 15.f, c, pWeapon, iType, iLevel, iOption1, true, bTranslate);
-                    pWeapon->LinkBone = byTempLinkBone;
-                }
-                else if (g_CMonkSystem.IsSwordformGloves(iType))
-                    g_CMonkSystem.RenderSwordformGloves(c, iType, i, o->Alpha, bTranslate);
-                else
-                {
-                    bool bRightHandItem = false;
-                    if (i == 0)
-                        bRightHandItem = true;
-                    RenderLinkObject(0.f, 0.f, 15.f, c, &t_Part, iType, iLevel, iOption1, true, bTranslate, 0,
-                                     bRightHandItem);
-                }
-
-                w->AnimationFrame = fAnimationFrameBackUp;
-            }
-
-            iBackupType = iType;
-        }
-
-        // Blood Castle Archangel Quest Item Check: Bounded to 1..3 to prevent default iType=0
-        // from rendering Models[0] (Blood Castle stone wall map object) on character back.
-        if (gMapManager.InBloodCastle() && (c->EtcPart >= 1 && c->EtcPart <= 3))
-        {
-            PART_t* w = &c->Wing;
-
-            int iType    = 0;
-            int iLevel   = 0;
-            int iOption1 = 0;
-
-            w->LinkBone = 47;
-            if (o->CurrentAction == PLAYER_FLY || o->CurrentAction == PLAYER_FLY_CROSSBOW)
-                w->PlaySpeed = 1.f;
-            else
-                w->PlaySpeed = 0.25f;
-
-            switch (c->EtcPart)
-            {
-                case 1:
-                    iType = MODEL_DIVINE_STAFF_OF_ARCHANGEL;
-                    break;
-                case 2:
-                    iType = MODEL_DIVINE_SWORD_OF_ARCHANGEL;
-                    break;
-                case 3:
-                    iType = MODEL_DIVINE_CB_OF_ARCHANGEL;
-                    break;
-            }
-
-            if (iType != 0)
-            {
-                RenderLinkObject(0.f, 0.f, 15.f, c, w, iType, iLevel, iOption1, true, bTranslate);
-            }
-        }
-
-        CreatePartsFactory(c);
-        RenderParts(c);
-
-        if (gMapManager.InChaosCastle() == false)
-        {
-            PART_t* w = &c->Wing;
-            if (w->Type != -1)
-            {
-                w->LinkBone = 47;
-                if (o->CurrentAction == PLAYER_FLY || o->CurrentAction == PLAYER_FLY_CROSSBOW)
-                {
-                    if (w->Type == MODEL_WING_OF_STORM)
-                    {
-                        w->PlaySpeed = 0.5f;
-                    }
-                    else
-                    {
-                        w->PlaySpeed = 1.f;
-                    }
-                }
-                else
-                {
-                    w->PlaySpeed = 0.25f;
-                }
-
-                switch (w->Type)
-                {
-                    case MODEL_CAPE_OF_EMPEROR:
-                    case MODEL_CAPE_OF_OVERRULE:
-                        w->LinkBone = 19;
-                        RenderLinkObject(0.f, 0.f, 15.f, c, w, w->Type, w->Level, w->ExcellentFlags, true, bTranslate);
-                        break;
-                    default:
-                        RenderLinkObject(0.f, 0.f, 15.f, c, w, w->Type, w->Level, w->ExcellentFlags, false, bTranslate);
-                        break;
-                }
-            }
-
-            // 사탄
-            int iType    = c->Helper.Type;
-            int iLevel   = c->Helper.Level;
-            int iOption1 = 0;
-            if (iType == MODEL_IMP)
-            {
-                PART_t* w    = &c->Helper;
-                w->LinkBone  = 34;
-                w->PlaySpeed = 0.5f;
-                iOption1     = w->ExcellentFlags;
-                vec3_t vRelativePos;
-                if (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER &&
-                    (c->BodyPart[BODYPART_ARMOR].Type == MODEL_SACRED_ARMOR ||
-                     c->BodyPart[BODYPART_ARMOR].Type == MODEL_STORM_HARD_ARMOR ||
-                     c->BodyPart[BODYPART_ARMOR].Type == MODEL_PIERCING_ARMOR ||
-                     c->BodyPart[BODYPART_ARMOR].Type == MODEL_PHOENIX_SOUL_ARMOR))
-                {
-                    RenderLinkObject(20.f, -5.f, 20.f, c, w, iType, iLevel, iOption1, false, bTranslate);
-                    Vector(20.f, -5.f, 35.f, vRelativePos);
-                }
-                else
-                {
-                    RenderLinkObject(20.f, 0.f, 0.f, c, w, iType, iLevel, iOption1, false, bTranslate);
-                    Vector(20.f, 0.f, 15.f, vRelativePos);
-                }
-
-                vec3_t vPos;
-                Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], vRelativePos, vPos, true);
-
-                vec3_t vLight;
-                float  fLuminosity = (float)(rand() % 30 + 70) * 0.01f;
-                Vector(fLuminosity * 0.5f, fLuminosity * 0.f, fLuminosity * 0.f, vLight);
-                CreateSprite(BITMAP_LIGHT, vPos, 1.5f, vLight, o);
-            }
-        }
+        w->PlaySpeed = 1.f;
+    }
+    else
+    {
+        w->PlaySpeed = 0.25f;
     }
 
-    return bBindBack;
+    PART_t t_Part = *w;
+
+    if (iType >= MODEL_SWORD && iType < MODEL_SHIELD + MAX_ITEM_INDEX)
+    {
+        t_Part.CurrentAction       = 0;
+        t_Part.AnimationFrame      = 0.f;
+        t_Part.PlaySpeed           = 0.f;
+        t_Part.PriorAction         = 0;
+        t_Part.PriorAnimationFrame = 0.f;
+    }
+
+    if (iType == MODEL_STINGER_BOW)
+    {
+        PART_t* pWeapon        = &c->Weapon[1];
+        BYTE    byTempLinkBone = pWeapon->LinkBone;
+        pWeapon->CurrentAction = 2;
+        pWeapon->PlaySpeed     = 0.25f;
+        pWeapon->LinkBone      = 47;
+        RenderLinkObject(0.f, 0.f, 15.f, c, pWeapon, iType, iLevel, iOption1, true, bTranslate);
+        pWeapon->LinkBone = byTempLinkBone;
+    }
+    else if (g_CMonkSystem.IsSwordformGloves(iType))
+        g_CMonkSystem.RenderSwordformGloves(c, iType, i, o->Alpha, bTranslate);
+    else
+    {
+        bool bRightHandItem = false;
+        if (i == 0)
+            bRightHandItem = true;
+        RenderLinkObject(0.f, 0.f, 15.f, c, &t_Part, iType, iLevel, iOption1, true, bTranslate, 0,
+                         bRightHandItem);
+    }
+
+    w->AnimationFrame = fAnimationFrameBackUp;
+}
+
+void RenderStowedWeapons(CHARACTER* c, OBJECT* o, bool bBindBack, bool bTranslate)
+{
+    bool bBack       = false;
+
+    for (int i = 0; i < 2; ++i)
+    {
+        int iType    = c->Weapon[i].Type;
+        int iLevel   = c->Weapon[i].Level;
+        int iOption1 = c->Weapon[i].ExcellentFlags;
+
+        if (iType < 0)
+            continue;
+
+        if (o->Kind == KIND_NPC && gMapManager.WorldActive == WD_0LORENCIA && o->Type == MODEL_PLAYER &&
+            (o->SubType >= MODEL_SKELETON1 && o->SubType <= MODEL_SKELETON3))
+        {
+            if (i == 0)
+            {
+                bBack  = true;
+                iType  = MODEL_GOLDEN_CROSSBOW;
+                iLevel = 8;
+            }
+        }
+
+        if (IsBackItem(c, iType) == true)
+        {
+            bBack = true;
+        }
+
+        if (iType == MODEL_BOLT || iType == MODEL_ARROWS)
+        {
+            bBack = true;
+        }
+        else
+        {
+            if (bBindBack == false)
+                bBack = false;
+        }
+
+        if (bBack && iType != -1)
+        {
+            RenderStowedWeapon(c, o, i, iType, iLevel, iOption1, bTranslate);
+        }
+
+    }
+}
+
+void RenderBackQuestItem(CHARACTER* c, OBJECT* o, bool bTranslate)
+{
+    // Blood Castle Archangel Quest Item Check: Bounded to 1..3 to prevent default iType=0
+    // from rendering Models[0] (Blood Castle stone wall map object) on character back.
+    if (gMapManager.InBloodCastle() && (c->EtcPart >= 1 && c->EtcPart <= 3))
+    {
+        PART_t* w = &c->Wing;
+
+        int iType    = 0;
+        int iLevel   = 0;
+        int iOption1 = 0;
+
+        w->LinkBone = 47;
+        if (o->CurrentAction == PLAYER_FLY || o->CurrentAction == PLAYER_FLY_CROSSBOW)
+            w->PlaySpeed = 1.f;
+        else
+            w->PlaySpeed = 0.25f;
+
+        switch (c->EtcPart)
+        {
+            case 1:
+                iType = MODEL_DIVINE_STAFF_OF_ARCHANGEL;
+                break;
+            case 2:
+                iType = MODEL_DIVINE_SWORD_OF_ARCHANGEL;
+                break;
+            case 3:
+                iType = MODEL_DIVINE_CB_OF_ARCHANGEL;
+                break;
+        }
+
+        if (iType != 0)
+        {
+            RenderLinkObject(0.f, 0.f, 15.f, c, w, iType, iLevel, iOption1, true, bTranslate);
+        }
+    }
+}
+
+void RenderAvatarWing(CHARACTER* c, OBJECT* o, bool bTranslate)
+{
+    PART_t* w = &c->Wing;
+    if (w->Type != -1)
+    {
+        w->LinkBone = 47;
+        if (o->CurrentAction == PLAYER_FLY || o->CurrentAction == PLAYER_FLY_CROSSBOW)
+        {
+            if (w->Type == MODEL_WING_OF_STORM)
+            {
+                w->PlaySpeed = 0.5f;
+            }
+            else
+            {
+                w->PlaySpeed = 1.f;
+            }
+        }
+        else
+        {
+            w->PlaySpeed = 0.25f;
+        }
+
+        switch (w->Type)
+        {
+            case MODEL_CAPE_OF_EMPEROR:
+            case MODEL_CAPE_OF_OVERRULE:
+                w->LinkBone = 19;
+                RenderLinkObject(0.f, 0.f, 15.f, c, w, w->Type, w->Level, w->ExcellentFlags, true, bTranslate);
+                break;
+            default:
+                RenderLinkObject(0.f, 0.f, 15.f, c, w, w->Type, w->Level, w->ExcellentFlags, false, bTranslate);
+                break;
+        }
+    }
+}
+
+void RenderBackImp(CHARACTER* c, OBJECT* o, bool bTranslate)
+{
+    int iType    = c->Helper.Type;
+    int iLevel   = c->Helper.Level;
+    int iOption1 = 0;
+    if (iType == MODEL_IMP)
+    {
+        PART_t* w    = &c->Helper;
+        w->LinkBone  = 34;
+        w->PlaySpeed = 0.5f;
+        iOption1     = w->ExcellentFlags;
+        vec3_t vRelativePos;
+        if (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER &&
+            (c->BodyPart[BODYPART_ARMOR].Type == MODEL_SACRED_ARMOR ||
+             c->BodyPart[BODYPART_ARMOR].Type == MODEL_STORM_HARD_ARMOR ||
+             c->BodyPart[BODYPART_ARMOR].Type == MODEL_PIERCING_ARMOR ||
+             c->BodyPart[BODYPART_ARMOR].Type == MODEL_PHOENIX_SOUL_ARMOR))
+        {
+            RenderLinkObject(20.f, -5.f, 20.f, c, w, iType, iLevel, iOption1, false, bTranslate);
+            Vector(20.f, -5.f, 35.f, vRelativePos);
+        }
+        else
+        {
+            RenderLinkObject(20.f, 0.f, 0.f, c, w, iType, iLevel, iOption1, false, bTranslate);
+            Vector(20.f, 0.f, 15.f, vRelativePos);
+        }
+
+        vec3_t vPos;
+        Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], vRelativePos, vPos, true);
+
+        vec3_t vLight;
+        float  fLuminosity = (float)(rand() % 30 + 70) * 0.01f;
+        Vector(fLuminosity * 0.5f, fLuminosity * 0.f, fLuminosity * 0.f, vLight);
+        CreateSprite(BITMAP_LIGHT, vPos, 1.5f, vLight, o);
+    }
+}
+
+}
+
+bool RenderCharacterBackItem(CHARACTER* c, OBJECT* o, bool bTranslate)
+{
+    const bool bindOnBack = ShouldBindBackWeapon(c, o);
+    if (o->Type != MODEL_PLAYER)
+        return bindOnBack;
+
+    RenderStowedWeapons(c, o, bindOnBack, bTranslate);
+    RenderBackQuestItem(c, o, bTranslate);
+
+    CreatePartsFactory(c);
+    RenderParts(c);
+
+    if (!gMapManager.InChaosCastle())
+    {
+        RenderAvatarWing(c, o, bTranslate);
+        RenderBackImp(c, o, bTranslate);
+    }
+    return bindOnBack;
 }
 
 bool IsPlayer(CHARACTER* c)

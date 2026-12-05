@@ -5,6 +5,8 @@
 // Spawn coordinates are terrain tiles; visual offsets and model scales retain existing units.
 
 #include "stdafx.h"
+#include <array>
+#include <optional>
 #include "Engine/AI/ZzzAI.h"
 #include "Render/Terrain/ZzzLodTerrain.h"
 #include "Engine/Object/ZzzCharacter.h"
@@ -207,12 +209,174 @@ CHARACTER* TryMapMonsterPreset(EMonsterType type, int tileX, int tileY, int key)
     return nullptr;
 }
 
-CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+enum class LegacyAssetKind
+{
+    AlreadyLoaded,
+    Npc,
+    Monster
+};
+
+struct LegacyAsset
+{
+    LegacyAssetKind kind = LegacyAssetKind::AlreadyLoaded;
+    int assetId = 0;
+};
+
+constexpr LegacyAsset NpcAsset(int assetId)
+{
+    return {LegacyAssetKind::Npc, assetId};
+}
+
+constexpr LegacyAsset MonsterAsset(EMonsterModelType assetId)
+{
+    return {LegacyAssetKind::Monster, static_cast<int>(assetId)};
+}
+
+struct LegacyAppearance
+{
+    const wchar_t* displayName = nullptr;
+    std::optional<float> scale;
+    std::optional<float> edgeScale;
+};
+
+struct LegacyModelPreset
+{
+    EMonsterType monsterType;
+    LegacyAsset asset;
+    int modelType;
+    LegacyAppearance appearance;
+};
+
+// Entries without special behavior use the same asset setup and optional visual
+// overrides. Complex transformations, combat units and map effects use the
+// procedural fallback below; no preset here changes spawn selection.
+constexpr LegacyModelPreset kLegacyModelPresets[] = {
+    {MONSTER_GOLDEN_DERKON, MonsterAsset(MONSTER_MODEL_DRAGON), MODEL_DRAGON_,
+        {.displayName = L"드래곤", .scale = 0.9f}},
+    {MONSTER_GOLDEN_VEPAR, MonsterAsset(MONSTER_MODEL_VEPAR), MODEL_VEPAR, {.scale = 1.f}},
+    {MONSTER_MOLT, MonsterAsset(MONSTER_MODEL_MOLT), MODEL_MOLT, {.scale = 1.4f}},
+    {MONSTER_SEA_WORM, MonsterAsset(MONSTER_MODEL_SEA_WORM), MODEL_SEA_WORM, {.scale = 1.8f}},
+    {MONSTER_VEPAR, MonsterAsset(MONSTER_MODEL_VEPAR), MODEL_VEPAR, {.scale = 1.f}},
+    {MONSTER_BAHAMUT, MonsterAsset(MONSTER_MODEL_BAHAMUT), MODEL_BAHAMUT, {.scale = 0.6f}},
+    {MONSTER_BALI, MonsterAsset(MONSTER_MODEL_BALI), MODEL_BALI, {.displayName = L"발리", .scale = 0.12f}},
+    {MONSTER_GOLDEN_DRAGON, MonsterAsset(MONSTER_MODEL_DRAGON), MODEL_DRAGON_,
+        {.displayName = L"드래곤", .scale = 0.9f}},
+    {MONSTER_GOLDEN_BUDGE_DRAGON, MonsterAsset(MONSTER_MODEL_BUDGE_DRAGON), MODEL_BUDGE_DRAGON,
+        {.displayName = L"황금버지드래곤", .scale = 0.7f}},
+    {MONSTER_DEVIL, MonsterAsset(MONSTER_MODEL_DEVIL), MODEL_DEVIL, {.displayName = L"데빌", .scale = 1.1f}},
+    {MONSTER_STONE_GOLEM, MonsterAsset(MONSTER_MODEL_STONE_GOLEM), MODEL_STONE_GOLEM, {.displayName = L"돌괴물"}},
+    {MONSTER_FOREST_MONSTER, MonsterAsset(MONSTER_MODEL_FOREST_MONSTER), MODEL_FOREST_MONSTER,
+        {.displayName = L"숲의괴물", .scale = 0.75f}},
+    {MONSTER_CHAIN_SCORPION, MonsterAsset(MONSTER_MODEL_CHAIN_SCORPION), MODEL_CHAIN_SCORPION,
+        {.displayName = L"고리전갈", .scale = 1.1f}},
+    {MONSTER_WORM, MonsterAsset(MONSTER_MODEL_WORM), MODEL_WORM, {.displayName = L"웜"}},
+    {MONSTER_ASSASSIN, MonsterAsset(MONSTER_MODEL_ASSASSIN), MODEL_ASSASSIN,
+        {.displayName = L"암살자", .scale = 0.95f}},
+    {MONSTER_ELITE_YETI, MonsterAsset(MONSTER_MODEL_ELITE_YETI), MODEL_ELITE_YETI,
+        {.displayName = L"설인 대장", .scale = 1.4f}},
+    {MONSTER_YETI, MonsterAsset(MONSTER_MODEL_YETI), MODEL_YETI, {.displayName = L"설인", .scale = 1.1f}},
+    {MONSTER_SPIDER, MonsterAsset(MONSTER_MODEL_SPIDER), MODEL_SPIDER, {.displayName = L"거미", .scale = 0.4f}},
+    {MONSTER_LARVA, MonsterAsset(MONSTER_MODEL_LARVA), MODEL_LARVA, {.displayName = L"유충", .scale = 0.6f}},
+    {MONSTER_BUDGE_DRAGON, MonsterAsset(MONSTER_MODEL_BUDGE_DRAGON), MODEL_BUDGE_DRAGON,
+        {.displayName = L"Unknown2", .scale = 0.5f}},
+    {MONSTER_LANCE_TRAP, {}, 39, {}},
+    {MONSTER_IRON_STICK_TRAP, {}, 40, {}},
+    {MONSTER_FIRE_TRAP, {}, 51, {}},
+    {MONSTER_METEORITE_TRAP, {}, 25, {}},
+    {MONSTER_LASER_TRAP, {}, 51, {}},
+    {MONSTER_THOMPSON_THE_MERCHANT, NpcAsset(MODEL_DEVIAS_TRADER), MODEL_DEVIAS_TRADER,
+        {.displayName = L"데비추가상인"}},
+    {MONSTER_CHARON, NpcAsset(MODEL_NPC_DEVILSQUARE), MODEL_NPC_DEVILSQUARE, {}},
+    {MONSTER_ARENA_GUARD, NpcAsset(MODEL_TOURNAMENT), MODEL_TOURNAMENT, {}},
+    {MONSTER_BAZ_THE_VAULT_KEEPER, NpcAsset(MODEL_STORAGE), MODEL_STORAGE, {}},
+    {MONSTER_GUILD_MASTER, NpcAsset(MODEL_MASTER), MODEL_MASTER, {.displayName = L"마스터"}},
+    {MONSTER_LAHAP, NpcAsset(MODEL_NPC_SERBIS), MODEL_NPC_SERBIS, {.displayName = L"세르비스"}},
+    {MONSTER_EO_THE_CRAFTSMAN, NpcAsset(MODEL_ELF_MERCHANT), MODEL_ELF_MERCHANT, {.displayName = L"장인"}},
+    {MONSTER_CAREN_THE_BARMAID, NpcAsset(MODEL_SNOW_MERCHANT), MODEL_SNOW_MERCHANT, {.displayName = L"술집마담"}},
+    {MONSTER_IZABEL_THE_WIZARD, NpcAsset(MODEL_SNOW_WIZARD), MODEL_SNOW_WIZARD, {.displayName = L"마법사"}},
+    {MONSTER_ZIENNA_THE_WEAPONS_MERCHANT, NpcAsset(MODEL_SNOW_SMITH), MODEL_SNOW_SMITH,
+        {.displayName = L"무기상인"}},
+    {MONSTER_HANZO_THE_BLACKSMITH, NpcAsset(MODEL_SMITH), MODEL_SMITH,
+        {.displayName = L"대장장이 한스", .scale = 0.95f}},
+    {MONSTER_PASI_THE_MAGE, NpcAsset(MODEL_SCIENTIST), MODEL_SCIENTIST, {.displayName = L"마법사 파시"}},
+    {MONSTER_PRIEST_DEVIN, NpcAsset(MODEL_NPC_DEVIN), MODEL_NPC_DEVIN, {.displayName = L"사제데빈"}},
+    {MONSTER_WEREWOLF_QUARREL, NpcAsset(MODEL_NPC_QUARREL), MODEL_NPC_QUARREL,
+        {.displayName = L"웨어울프쿼렐", .scale = 1.9f}},
+    {MONSTER_SEED_MASTER, NpcAsset(MODEL_SEED_MASTER), MODEL_SEED_MASTER,
+        {.displayName = L"시드마스터", .scale = 1.1f, .edgeScale = 1.2f}},
+    {MONSTER_SEED_RESEARCHER, NpcAsset(MODEL_SEED_INVESTIGATOR), MODEL_SEED_INVESTIGATOR,
+        {.displayName = L"시드연구가", .scale = 0.9f, .edgeScale = 1.15f}},
+    {MONSTER_DELGADO, NpcAsset(MODEL_NPC_SERBIS), MODEL_NPC_SERBIS, {.displayName = L"Unknown"}},
+    {MONSTER_GATEKEEPER_TITUS, NpcAsset(MODEL_DUEL_NPC_TITUS), MODEL_DUEL_NPC_TITUS,
+        {.displayName = L"Unknown", .scale = 1.1f, .edgeScale = 1.2f}},
+    {MONSTER_GOLDEN_DEVIL, MonsterAsset(MONSTER_MODEL_DEVIL), MODEL_DEVIL, {.displayName = L"Unknown", .scale = 1.1f}},
+    {MONSTER_LUGARD, NpcAsset(MODEL_DOPPELGANGER_NPC_LUGARD), MODEL_DOPPELGANGER_NPC_LUGARD,
+        {.displayName = L"Unknown", .scale = 1.1f, .edgeScale = 1.2f}},
+    {MONSTER_COMPENSATION_BOX, NpcAsset(MODEL_DOPPELGANGER_NPC_BOX), MODEL_DOPPELGANGER_NPC_BOX,
+        {.displayName = L"Unknown", .scale = 2.3f, .edgeScale = 1.1f}},
+    {MONSTER_GOLDEN_COMPENSATION_BOX, NpcAsset(MODEL_DOPPELGANGER_NPC_GOLDENBOX), MODEL_DOPPELGANGER_NPC_GOLDENBOX,
+        {.displayName = L"Unknown", .scale = 3.3f, .edgeScale = 1.1f}},
+    {MONSTER_GENS_DUPRIAN, NpcAsset(MODAL_GENS_NPC_DUPRIAN), MODAL_GENS_NPC_DUPRIAN,
+        {.displayName = L"Unknown", .scale = 1.0f}},
+    {MONSTER_GENS_VANERT, NpcAsset(MODAL_GENS_NPC_BARNERT), MODAL_GENS_NPC_BARNERT,
+        {.displayName = L"Unknown", .scale = 1.0f}},
+    {MONSTER_CHRISTINE_THE_GENERAL_GOODS_MERCHANT, NpcAsset(MODEL_UNITEDMARKETPLACE_CHRISTIN),
+        MODEL_UNITEDMARKETPLACE_CHRISTIN,
+        {.displayName = L"Unknown", .scale = 1.1f, .edgeScale = 1.2f}},
+    {MONSTER_JEWELER_RAUL, NpcAsset(MODEL_UNITEDMARKETPLACE_RAUL), MODEL_UNITEDMARKETPLACE_RAUL,
+        {.displayName = L"Unknown", .scale = 1.0f, .edgeScale = 1.15f}},
+    {MONSTER_MARKET_UNION_MEMBER_JULIA, NpcAsset(MODEL_UNITEDMARKETPLACE_JULIA), MODEL_UNITEDMARKETPLACE_JULIA,
+        {.displayName = L"Unknown", .scale = 1.0f, .edgeScale = 1.1f}},
+    {MONSTER_MERCENARY_GUILD_FELICIA, NpcAsset(MODEL_TERSIA), MODEL_TERSIA,
+        {.displayName = L"길드관리인 테르시아", .scale = 0.93f}},
+    {MONSTER_LEINA_THE_GENERAL_GOODS_MERCHANT, NpcAsset(MODEL_KARUTAN_NPC_REINA), MODEL_KARUTAN_NPC_REINA,
+        {.displayName = L"잡화상인 레이나", .scale = 1.1f, .edgeScale = 1.2f}},
+    {MONSTER_WEAPONS_MERCHANT_BOLO, NpcAsset(MODEL_KARUTAN_NPC_VOLVO), MODEL_KARUTAN_NPC_VOLVO,
+        {.displayName = L"무기상인 볼로", .scale = 0.9f}},
+};
+
+constexpr auto BuildLegacyModelIndex()
+{
+    std::array<std::uint16_t, MAX_MONSTER> presetByMonster{};
+    for (std::uint16_t index = 0; index < std::size(kLegacyModelPresets); ++index)
+    {
+        const auto type = static_cast<std::size_t>(kLegacyModelPresets[index].monsterType);
+        if (presetByMonster.at(type) != 0)
+            throw "Duplicate monster appearance preset";
+        presetByMonster[type] = index + 1;
+    }
+    return presetByMonster;
+}
+
+constexpr auto kLegacyModelIndex = BuildLegacyModelIndex();
+
+CHARACTER* TrySimpleLegacyMonsterPreset(EMonsterType type, int tileX, int tileY, int key)
+{
+    const auto index = static_cast<std::size_t>(type);
+    if (index >= kLegacyModelIndex.size() || kLegacyModelIndex[index] == 0)
+        return nullptr;
+
+    const auto& preset = kLegacyModelPresets[kLegacyModelIndex[index] - 1];
+    if (preset.asset.kind == LegacyAssetKind::Npc)
+        OpenNpc(preset.asset.assetId);
+    else if (preset.asset.kind == LegacyAssetKind::Monster)
+        OpenMonsterModel(static_cast<EMonsterModelType>(preset.asset.assetId));
+
+    auto* monster = CreateCharacter(key, preset.modelType, tileX, tileY);
+    if (preset.appearance.displayName != nullptr)
+        wcscpy(monster->ID, preset.appearance.displayName);
+    if (preset.appearance.scale)
+        monster->Object.Scale = *preset.appearance.scale;
+    if (preset.appearance.edgeScale)
+        monster->Object.m_fEdgeScale = *preset.appearance.edgeScale;
+
+    return monster;
+}
+
+CHARACTER* CreateGuardOrKalimaPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
 {
     CHARACTER* c = nullptr;
     OBJECT* o;
-    int Level;
-
     switch (Type)
     {
         case MONSTER_GUARDSMAN:
@@ -253,6 +417,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             o->BlendMesh           = -1;
             wcscpy(c->ID, L"");
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateChaosCastlePreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_CHAOS_CASTLE_1:
         case MONSTER_CHAOS_CASTLE_3:
         case MONSTER_CHAOS_CASTLE_5:
@@ -263,7 +436,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             OpenMonsterModel(MONSTER_MODEL_CHAOSCASTLE_KNIGHT);
             c               = CreateCharacter(Key, MODEL_CHAOS_CASTLE_KNIGHT, PositionX, PositionY);
             c->Object.Scale = 0.9f;
-            o               = &c->Object;
 
             c->Weapon[0].Type  = MODEL_SWORD_OF_DESTRUCTION;
             c->Weapon[0].Level = 0;
@@ -286,7 +458,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             OpenMonsterModel(randType == 0 ? MONSTER_MODEL_CHAOSCASTLE_ELF : MONSTER_MODEL_CHAOSCASTLE_WIZARD);
             c               = CreateCharacter(Key, MODEL_CHAOS_CASTLE_ELF + randType, PositionX, PositionY);
             c->Object.Scale = 0.9f;
-            o               = &c->Object;
 
             c->Weapon[0].Type  = -1;
             c->Weapon[0].Level = 0;
@@ -320,6 +491,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.Scale    = 1.2f;
             wcscpy(c->ID, L"마법해골");
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateCastleStructurePreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_CASTLE_GATE:  // ???
             OpenMonsterModel(MONSTER_MODEL_CASTLE_GATE);
             c                      = CreateCharacter(Key, MODEL_CASTLE_GATE, PositionX, PositionY);
@@ -329,21 +509,7 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             wcscpy(c->ID, L"성문");
             break;
         case MONSTER_STATUE_OF_SAINT_1:
-            OpenMonsterModel(MONSTER_MODEL_STATUE_OF_SAINT);
-            c                      = CreateCharacter(Key, MODEL_STATUE_OF_SAINT, PositionX, PositionY);
-            c->NotRotateOnMagicHit = true;
-            c->Object.Scale        = 0.8f;
-            c->Object.EnableShadow = false;
-            wcscpy(c->ID, L"성자의석관");
-            break;
         case MONSTER_STATUE_OF_SAINT_2:
-            OpenMonsterModel(MONSTER_MODEL_STATUE_OF_SAINT);
-            c                      = CreateCharacter(Key, MODEL_STATUE_OF_SAINT, PositionX, PositionY);
-            c->NotRotateOnMagicHit = true;
-            c->Object.Scale        = 0.8f;
-            c->Object.EnableShadow = false;
-            wcscpy(c->ID, L"성자의석관");
-            break;
         case MONSTER_STATUE_OF_SAINT_3:
             OpenMonsterModel(MONSTER_MODEL_STATUE_OF_SAINT);
             c                      = CreateCharacter(Key, MODEL_STATUE_OF_SAINT, PositionX, PositionY);
@@ -352,84 +518,72 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.EnableShadow = false;
             wcscpy(c->ID, L"성자의석관");
             break;
-        case MONSTER_CHIEF_SKELETON_WARRIOR_1:
-        case MONSTER_CHIEF_SKELETON_WARRIOR_2:
-        case MONSTER_CHIEF_SKELETON_WARRIOR_3:
-        case MONSTER_CHIEF_SKELETON_WARRIOR_4:
-        case MONSTER_CHIEF_SKELETON_WARRIOR_5:
-        case MONSTER_CHIEF_SKELETON_WARRIOR_6:
-        case MONSTER_CHIEF_SKELETON_WARRIOR_7:
-        case MONSTER_CHIEF_SKELETON_WARRIOR_8:
-            OpenMonsterModel(MONSTER_MODEL_ORC);
-            c               = CreateCharacter(Key, MODEL_ORC, PositionX, PositionY);
-            c->Object.Scale = 1.1f;
-            o               = &c->Object;
-            break;
-        case MONSTER_CHIEF_SKELETON_ARCHER_1:
-        case MONSTER_CHIEF_SKELETON_ARCHER_2:
-        case MONSTER_CHIEF_SKELETON_ARCHER_3:
-        case MONSTER_CHIEF_SKELETON_ARCHER_4:
-        case MONSTER_CHIEF_SKELETON_ARCHER_5:
-        case MONSTER_CHIEF_SKELETON_ARCHER_6:
-        case MONSTER_CHIEF_SKELETON_ARCHER_7:
-        case MONSTER_CHIEF_SKELETON_ARCHER_8:
-            OpenMonsterModel(MONSTER_MODEL_ORC_ARCHER);
-            c                  = CreateCharacter(Key, MODEL_ORC_ARCHER, PositionX, PositionY);
-            c->Object.Scale    = 1.1f;
-            c->Weapon[1].Type  = MODEL_BATTLE_BOW;
-            c->Weapon[1].Level = 1;
-            o                  = &c->Object;
-            break;
-        case MONSTER_DARK_SKULL_SOLDIER_1:
-        case MONSTER_DARK_SKULL_SOLDIER_2:
-        case MONSTER_DARK_SKULL_SOLDIER_3:
-        case MONSTER_DARK_SKULL_SOLDIER_4:
-        case MONSTER_DARK_SKULL_SOLDIER_5:
-        case MONSTER_DARK_SKULL_SOLDIER_6:
-        case MONSTER_DARK_SKULL_SOLDIER_7:
-        case MONSTER_DARK_SKULL_SOLDIER_8:
-            OpenMonsterModel(MONSTER_MODEL_DARK_SKULL_SOLDIER);
-            c                  = CreateCharacter(Key, MODEL_DARK_SKULL_SOLDIER, PositionX, PositionY);
-            c->Weapon[0].Type  = MODEL_CRESCENT_AXE;
-            c->Weapon[0].Level = 0;
-            c->Weapon[1].Type  = MODEL_CRESCENT_AXE;
-            c->Weapon[1].Level = 0;
-            c->Object.Scale    = 1.0f;
-            wcscpy(c->ID, L"흑해골전사");
-            break;
-        case MONSTER_GIANT_OGRE_1:
-        case MONSTER_GIANT_OGRE_2:
-        case MONSTER_GIANT_OGRE_3:
-        case MONSTER_GIANT_OGRE_4:
-        case MONSTER_GIANT_OGRE_5:
-        case MONSTER_GIANT_OGRE_6:
-        case MONSTER_GIANT_OGRE_7:
-        case MONSTER_GIANT_OGRE_8:
-            OpenMonsterModel(MONSTER_MODEL_GIANT_OGRE);
-            c               = CreateCharacter(Key, MODEL_GIANT_OGRE, PositionX, PositionY);
-            c->Object.Scale = 0.8f;
-            wcscpy(c->ID, L"자이언트오우거");
-            break;
-        case MONSTER_RED_SKELETON_KNIGHT_1:
-        case MONSTER_RED_SKELETON_KNIGHT_2:
-        case MONSTER_RED_SKELETON_KNIGHT_3:
-        case MONSTER_RED_SKELETON_KNIGHT_4:
-        case MONSTER_RED_SKELETON_KNIGHT_5:
-        case MONSTER_RED_SKELETON_KNIGHT_6:
-        case MONSTER_RED_SKELETON_KNIGHT_7:
-        case MONSTER_RED_SKELETON_KNIGHT_8:
-            OpenMonsterModel(MONSTER_MODEL_RED_SKELETON_KNIGHT);
-            c                 = CreateCharacter(Key, MODEL_RED_SKELETON_KNIGHT, PositionX, PositionY);
-            c->Weapon[0].Type = MODEL_CHAOS_DRAGON_AXE;
+    }
+    return c;
+}
 
-            if (!int((7 + (gMapManager.WorldActive - WD_11BLOODCASTLE_END)) / 3))
-                c->Weapon[0].Level = 8;
-            else
-                c->Weapon[0].Level = 0;
+CHARACTER* CreateCastleSkeletonWarrior(EMonsterType, int PositionX, int PositionY, int Key)
+{
+    OpenMonsterModel(MONSTER_MODEL_ORC);
+    auto* c               = CreateCharacter(Key, MODEL_ORC, PositionX, PositionY);
+    c->Object.Scale = 1.1f;
+    return c;
+}
 
-            c->Object.Scale = 1.19f;
-            wcscpy(c->ID, L"붉은해골기사");
-            break;
+CHARACTER* CreateCastleSkeletonArcher(EMonsterType, int PositionX, int PositionY, int Key)
+{
+    OpenMonsterModel(MONSTER_MODEL_ORC_ARCHER);
+    auto* c                  = CreateCharacter(Key, MODEL_ORC_ARCHER, PositionX, PositionY);
+    c->Object.Scale    = 1.1f;
+    c->Weapon[1].Type  = MODEL_BATTLE_BOW;
+    c->Weapon[1].Level = 1;
+    return c;
+}
+
+CHARACTER* CreateCastleDarkSkullSoldier(EMonsterType, int PositionX, int PositionY, int Key)
+{
+    OpenMonsterModel(MONSTER_MODEL_DARK_SKULL_SOLDIER);
+    auto* c                  = CreateCharacter(Key, MODEL_DARK_SKULL_SOLDIER, PositionX, PositionY);
+    c->Weapon[0].Type  = MODEL_CRESCENT_AXE;
+    c->Weapon[0].Level = 0;
+    c->Weapon[1].Type  = MODEL_CRESCENT_AXE;
+    c->Weapon[1].Level = 0;
+    c->Object.Scale    = 1.0f;
+    wcscpy(c->ID, L"흑해골전사");
+    return c;
+}
+
+CHARACTER* CreateCastleOgre(EMonsterType, int PositionX, int PositionY, int Key)
+{
+    OpenMonsterModel(MONSTER_MODEL_GIANT_OGRE);
+    auto* c               = CreateCharacter(Key, MODEL_GIANT_OGRE, PositionX, PositionY);
+    c->Object.Scale = 0.8f;
+    wcscpy(c->ID, L"자이언트오우거");
+    return c;
+}
+
+CHARACTER* CreateCastleRedSkeletonKnight(EMonsterType, int PositionX, int PositionY, int Key)
+{
+    OpenMonsterModel(MONSTER_MODEL_RED_SKELETON_KNIGHT);
+    auto* c                 = CreateCharacter(Key, MODEL_RED_SKELETON_KNIGHT, PositionX, PositionY);
+    c->Weapon[0].Type = MODEL_CHAOS_DRAGON_AXE;
+
+    if (!int((7 + (gMapManager.WorldActive - WD_11BLOODCASTLE_END)) / 3))
+        c->Weapon[0].Level = 8;
+    else
+        c->Weapon[0].Level = 0;
+
+    c->Object.Scale = 1.19f;
+    wcscpy(c->ID, L"붉은해골기사");
+    return c;
+}
+
+CHARACTER* CreateEarlyGoldenInvasionPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    OBJECT* o;
+    switch (Type)
+    {
         case MONSTER_GOLDEN_GOBLIN:
             OpenMonsterModel(MONSTER_MODEL_GOBLIN);
             c                  = CreateCharacter(Key, MODEL_GOBLIN, PositionX, PositionY);
@@ -438,23 +592,12 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.Scale    = 0.8f;
             wcscpy(c->ID, L"고블린");
             break;
-        case MONSTER_GOLDEN_DERKON:
-            OpenMonsterModel(MONSTER_MODEL_DRAGON);
-            c = CreateCharacter(Key, MODEL_DRAGON_, PositionX, PositionY);
-            wcscpy(c->ID, L"드래곤");
-            c->Object.Scale = 0.9f;
-            break;
         case MONSTER_GOLDEN_LIZARD_KING:
             OpenMonsterModel(MONSTER_MODEL_LIZARD);
             c                           = CreateCharacter(Key, MODEL_LIZARD, PositionX, PositionY);
             c->Object.Scale             = 1.4f;
             c->Weapon[0].Type           = MODEL_CHAOS_LIGHTNING_STAFF;
             c->Weapon[0].ExcellentFlags = 63;
-            break;
-        case MONSTER_GOLDEN_VEPAR:
-            OpenMonsterModel(MONSTER_MODEL_VEPAR);
-            c               = CreateCharacter(Key, MODEL_VEPAR, PositionX, PositionY);
-            c->Object.Scale = 1.f;
             break;
         case MONSTER_GOLDEN_TANTALLOS:  //??
             OpenMonsterModel(MONSTER_MODEL_TANTALLOS);
@@ -474,17 +617,20 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.Scale             = 1.4f;
             c->Weapon[0].Type           = MODEL_AQUAGOLD_CROSSBOW;
             c->Weapon[0].ExcellentFlags = 63;
-            //c->Weapon[0].Type = MODEL_BOW+16;
+
             o = &c->Object;
             CreateJoint(BITMAP_JOINT_ENERGY, o->Position, o->Position, o->Angle, 2, o, 30.f);
             CreateJoint(BITMAP_JOINT_ENERGY, o->Position, o->Position, o->Angle, 3, o, 30.f);
             break;
-        case MONSTER_MOLT:
-            OpenMonsterModel(MONSTER_MODEL_MOLT);
-            c               = CreateCharacter(Key, MODEL_MOLT, PositionX, PositionY);
-            c->Object.Scale = 1.4f;
-            break;
+    }
+    return c;
+}
 
+CHARACTER* CreateIcarusPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_ALQUAMOS:
             OpenMonsterModel(MONSTER_MODEL_ALQUAMOS);
             c                   = CreateCharacter(Key, MODEL_ALQUAMOS, PositionX, PositionY);
@@ -522,7 +668,7 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             }
             c->Object.BlendMesh      = 1;
             c->Object.BlendMeshLight = 1.f;
-            //Models[MODEL_MONSTER01+52].StreamMesh = 1;
+
             break;
 
         case MONSTER_PHANTOM_KNIGHT:
@@ -532,7 +678,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Weapon[0].Type  = MODEL_DARK_BREAKER;  //MODEL_SWORD+15;
             c->Weapon[0].Level = 5;
             break;
+    }
+    return c;
+}
 
+CHARACTER* CreateIcarusBossPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_DRAKAN:
         case MONSTER_GREAT_DRAKAN:
             OpenMonsterModel(MONSTER_MODEL_DRAKAN);
@@ -561,6 +715,16 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             Models[MODEL_DARK_PHEONIX_SHIELD].StreamMesh = 0;
         }
         break;
+    }
+    return c;
+}
+
+CHARACTER* CreateOrcVariantPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    OBJECT* o;
+    switch (Type)
+    {
         case MONSTER_ORC_ARCHER:
             OpenMonsterModel(MONSTER_MODEL_ORC_ARCHER);
             c                  = CreateCharacter(Key, MODEL_ORC_ARCHER, PositionX, PositionY);
@@ -593,27 +757,43 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             o               = &c->Object;
             o->HiddenMesh   = 2;
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateInvasionSorcererPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_CURSED_KING:
         case MONSTER_WHITE_WIZARD:
             OpenMonsterModel(MONSTER_MODEL_CURSED_KING);
             c               = CreateCharacter(Key, MODEL_CURSED_KING, PositionX, PositionY);
             c->Object.Scale = 1.7f;
-            o               = &c->Object;
             break;
         case MONSTER_EVIL_GOBLIN:
             OpenMonsterModel(MONSTER_MODEL_EVIL_GOBLIN);
             c               = CreateCharacter(Key, MODEL_EVIL_GOBLIN, PositionX, PositionY);
             c->Object.Scale = 0.9f;
             wcscpy(c->ID, L"저주받은 고블린");
-            o = &c->Object;
             break;
         case MONSTER_CURSED_SANTA:
             OpenMonsterModel(MONSTER_MODEL_CURSED_SANTA);
             c               = CreateCharacter(Key, MODEL_CURSED_SANTA, PositionX, PositionY);
             c->Object.Scale = 1.7f;
             wcscpy(c->ID, L"저주받은 산타");
-            o = &c->Object;
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateTarkanSoldierPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    OBJECT* o;
+    switch (Type)
+    {
         case MONSTER_MUTANT_HERO:
         case MONSTER_MUTANT:
             OpenMonsterModel(MONSTER_MODEL_MUTANT);
@@ -649,6 +829,16 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             CreateJoint(BITMAP_JOINT_ENERGY, o->Position, o->Position, o->Angle, 2, o, 30.f);
             CreateJoint(BITMAP_JOINT_ENERGY, o->Position, o->Position, o->Angle, 3, o, 30.f);
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateTarkanHeavyPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    OBJECT* o;
+    switch (Type)
+    {
         case MONSTER_TANTALLOS:
         case MONSTER_ZAIKAN:
             OpenMonsterModel(MONSTER_MODEL_TANTALLOS);
@@ -675,7 +865,7 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c                 = CreateCharacter(Key, MODEL_GOLDEN_WHEEL, PositionX, PositionY);
             c->Object.Scale   = 1.4f;
             c->Weapon[0].Type = MODEL_AQUAGOLD_CROSSBOW;
-            //c->Weapon[0].Type = MODEL_BOW+16;
+
             o = &c->Object;
             CreateJoint(BITMAP_JOINT_ENERGY, o->Position, o->Position, o->Angle, 2, o, 30.f);
             CreateJoint(BITMAP_JOINT_ENERGY, o->Position, o->Position, o->Angle, 3, o, 30.f);
@@ -686,16 +876,20 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.Scale   = 1.4f;
             c->Weapon[0].Type = MODEL_BLUEWING_CROSSBOW;
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateAtlansPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_GREAT_BAHAMUT:
             OpenMonsterModel(MONSTER_MODEL_BAHAMUT);
             c               = CreateCharacter(Key, MODEL_BAHAMUT, PositionX, PositionY);
             c->Object.Scale = 1.f;
             c->Level        = 1;
-            break;
-        case MONSTER_SEA_WORM:
-            OpenMonsterModel(MONSTER_MODEL_SEA_WORM);
-            c               = CreateCharacter(Key, MODEL_SEA_WORM, PositionX, PositionY);
-            c->Object.Scale = 1.8f;
             break;
         case MONSTER_HYDRA:
             OpenMonsterModel(MONSTER_MODEL_HYDRA);
@@ -718,34 +912,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.BlendMesh      = 0;
             c->Object.BlendMeshLight = 1.f;
             break;
-        case MONSTER_VEPAR:
-            OpenMonsterModel(MONSTER_MODEL_VEPAR);
-            c               = CreateCharacter(Key, MODEL_VEPAR, PositionX, PositionY);
-            c->Object.Scale = 1.f;
-            break;
-        case MONSTER_BAHAMUT:
-            OpenMonsterModel(MONSTER_MODEL_BAHAMUT);
-            c               = CreateCharacter(Key, MODEL_BAHAMUT, PositionX, PositionY);
-            c->Object.Scale = 0.6f;
-            break;
-        case MONSTER_BALI:
-            OpenMonsterModel(MONSTER_MODEL_BALI);
-            c = CreateCharacter(Key, MODEL_BALI, PositionX, PositionY);
-            wcscpy(c->ID, L"발리");
-            c->Object.Scale = 0.12f;
-            break;
-        case MONSTER_GOLDEN_DRAGON:
-            OpenMonsterModel(MONSTER_MODEL_DRAGON);
-            c = CreateCharacter(Key, MODEL_DRAGON_, PositionX, PositionY);
-            wcscpy(c->ID, L"드래곤");
-            c->Object.Scale = 0.9f;
-            break;
-        case MONSTER_GOLDEN_BUDGE_DRAGON:
-            OpenMonsterModel(MONSTER_MODEL_BUDGE_DRAGON);
-            c = CreateCharacter(Key, MODEL_BUDGE_DRAGON, PositionX, PositionY);
-            wcscpy(c->ID, L"황금버지드래곤");
-            c->Object.Scale = 0.7f;
-            break;
+    }
+    return c;
+}
+
+CHARACTER* CreateDungeonDemonPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_RED_DRAGON:
             OpenMonsterModel(MONSTER_MODEL_DRAGON);
             c = CreateCharacter(Key, MODEL_DRAGON_, PositionX, PositionY);
@@ -758,9 +933,9 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c = CreateCharacter(Key, MODEL_DEATH_COW, PositionX, PositionY);
             wcscpy(c->ID, L"데쓰 카우");
             c->Weapon[0].Type = MODEL_GREAT_HAMMER;
-            //c->Weapon[0].Type = MODEL_SWORD+14;
+
             c->Object.Scale = 1.1f;
-            //c->Level = 1;
+
             break;
         case MONSTER_DEATH_KNIGHT:
             OpenMonsterModel(MONSTER_MODEL_DEATH_KNIGHT);
@@ -768,9 +943,9 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             wcscpy(c->ID, L"데쓰 나이트");
             c->Weapon[0].Type = MODEL_GIANT_SWORD;
             c->Weapon[0].Type = MODEL_LIGHTING_SWORD;
-            //c->Weapon[1].Type = MODEL_SHIELD+8;
+
             c->Object.Scale = 1.3f;
-            //c->Level = 1;
+
             break;
         case MONSTER_POISON_SHADOW:
             OpenMonsterModel(MONSTER_MODEL_SHADOW);
@@ -787,12 +962,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Weapon[0].Type  = MODEL_BILL_OF_BALROG;
             c->Weapon[0].Level = 9;
             c->Object.Scale    = 1.6f;
-            break;
-        case MONSTER_DEVIL:
-            OpenMonsterModel(MONSTER_MODEL_DEVIL);
-            c = CreateCharacter(Key, MODEL_DEVIL, PositionX, PositionY);
-            wcscpy(c->ID, L"데빌");
-            c->Object.Scale = 1.1f;
             break;
         case MONSTER_SHADOW:
             OpenMonsterModel(MONSTER_MODEL_SHADOW);
@@ -819,6 +988,16 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.BlendMeshLight = 1.f;
             c->Level                 = 2;
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateLostTowerAndNoriaPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    int Level;
+    switch (Type)
+    {
         case MONSTER_CURSED_WIZARD:
             c = CreateCharacter(Key, MODEL_PLAYER, PositionX, PositionY);
             wcscpy(c->ID, L"저주받은 법사");
@@ -835,8 +1014,8 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->BodyPart[BODYPART_PANTS].Level  = Level;
             c->BodyPart[BODYPART_GLOVES].Level = Level;
             c->BodyPart[BODYPART_BOOTS].Level  = Level;
-            //c->Weapon[0].Level = Level;
-            //c->Weapon[1].Level = Level;
+
+
             c->PK = PVP_MURDERER2;
             SetCharacterScale(c);
             if (gMapManager.InDevilSquare() == true)
@@ -844,14 +1023,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
                 c->Object.Scale = 1.0f;
             }
             break;
-            /*OpenMonsterModel(MONSTER_MODEL_HELL_HOUND);
-        c = CreateCharacter(Key,MODEL_MONSTER01+5,PositionX,PositionY);
-        wcscpy(c->ID,"자이언트");
-        c->Weapon[0].Type = MODEL_AXE+2;
-        c->Weapon[1].Type = MODEL_AXE+2;
-        c->Object.Scale = 0.7f;
-        Vector(50.f,50.f,80.f,c->Object.BoundingBoxMax);
-        break;*/
         case MONSTER_ELITE_GOBLIN:
             OpenMonsterModel(MONSTER_MODEL_GOBLIN);
             c                 = CreateCharacter(Key, MODEL_GOBLIN, PositionX, PositionY);
@@ -861,11 +1032,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Level          = 1;
             wcscpy(c->ID, L"고블린 대장");
             break;
-        case MONSTER_STONE_GOLEM:
-            OpenMonsterModel(MONSTER_MODEL_STONE_GOLEM);
-            c = CreateCharacter(Key, MODEL_STONE_GOLEM, PositionX, PositionY);
-            wcscpy(c->ID, L"돌괴물");
-            break;
         case MONSTER_AGON:
             OpenMonsterModel(MONSTER_MODEL_AGON);
             c = CreateCharacter(Key, MODEL_AGON, PositionX, PositionY);
@@ -873,12 +1039,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.Scale   = 1.3f;
             c->Weapon[0].Type = MODEL_SERPENT_SWORD;
             c->Weapon[1].Type = MODEL_SERPENT_SWORD;
-            break;
-        case MONSTER_FOREST_MONSTER:
-            OpenMonsterModel(MONSTER_MODEL_FOREST_MONSTER);
-            c = CreateCharacter(Key, MODEL_FOREST_MONSTER, PositionX, PositionY);
-            wcscpy(c->ID, L"숲의괴물");
-            c->Object.Scale = 0.75f;
             break;
         case MONSTER_HUNTER:
             OpenMonsterModel(MONSTER_MODEL_HUNTER);
@@ -895,12 +1055,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             wcscpy(c->ID, L"풍뎅이괴물");
             c->Object.BlendMesh = 1;
             break;
-        case MONSTER_CHAIN_SCORPION:
-            OpenMonsterModel(MONSTER_MODEL_CHAIN_SCORPION);
-            c               = CreateCharacter(Key, MODEL_CHAIN_SCORPION, PositionX, PositionY);
-            c->Object.Scale = 1.1f;
-            wcscpy(c->ID, L"고리전갈");
-            break;
         case MONSTER_GOBLIN:
             OpenMonsterModel(MONSTER_MODEL_GOBLIN);
             c                 = CreateCharacter(Key, MODEL_GOBLIN, PositionX, PositionY);
@@ -908,6 +1062,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.Scale   = 0.8f;
             wcscpy(c->ID, L"고블린");
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateDeviasPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_ICE_QUEEN:
             OpenMonsterModel(MONSTER_MODEL_ICE_QUEEN);
             c                        = CreateCharacter(Key, MODEL_ICE_QUEEN, PositionX, PositionY);
@@ -918,11 +1081,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.LightEnable    = false;
             c->Level                 = 3;
             wcscpy(c->ID, L"아이스퀸");
-            break;
-        case MONSTER_WORM:
-            OpenMonsterModel(MONSTER_MODEL_WORM);
-            c = CreateCharacter(Key, MODEL_WORM, PositionX, PositionY);
-            wcscpy(c->ID, L"웜");
             break;
         case MONSTER_HOMMERD:
             OpenMonsterModel(MONSTER_MODEL_HOMMERD);
@@ -939,24 +1097,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.BlendMeshLight = 1.f;
             wcscpy(c->ID, L"얼음괴물");
             break;
-        case MONSTER_ASSASSIN:
-            OpenMonsterModel(MONSTER_MODEL_ASSASSIN);
-            c               = CreateCharacter(Key, MODEL_ASSASSIN, PositionX, PositionY);
-            c->Object.Scale = 0.95f;
-            wcscpy(c->ID, L"암살자");
-            break;
-        case MONSTER_ELITE_YETI:
-            OpenMonsterModel(MONSTER_MODEL_ELITE_YETI);
-            c = CreateCharacter(Key, MODEL_ELITE_YETI, PositionX, PositionY);
-            wcscpy(c->ID, L"설인 대장");
-            c->Object.Scale = 1.4f;
-            break;
-        case MONSTER_YETI:
-            OpenMonsterModel(MONSTER_MODEL_YETI);
-            c = CreateCharacter(Key, MODEL_YETI, PositionX, PositionY);
-            wcscpy(c->ID, L"설인");
-            c->Object.Scale = 1.1f;
-            break;
         case MONSTER_GORGON:
             OpenMonsterModel(MONSTER_MODEL_GORGON);
             c = CreateCharacter(Key, MODEL_GORGON, PositionX, PositionY);
@@ -966,20 +1106,23 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.BlendMesh      = 1;
             c->Object.BlendMeshLight = 1.f;
             break;
-        case MONSTER_SPIDER:
-            OpenMonsterModel(MONSTER_MODEL_SPIDER);
-            c = CreateCharacter(Key, MODEL_SPIDER, PositionX, PositionY);
-            wcscpy(c->ID, L"거미");
-            c->Object.Scale = 0.4f;
-            break;
         case MONSTER_CYCLOPS:
             OpenMonsterModel(MONSTER_MODEL_CYCLOPS);
             c = CreateCharacter(Key, MODEL_CYCLOPS, PositionX, PositionY);
             wcscpy(c->ID, L"싸이크롭스");
             c->Weapon[0].Type = MODEL_CRESCENT_AXE;
-            //c->Weapon[1].Type = MODEL_MACE+2;
-            //c->Object.HiddenMesh = 2;
+
+
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateBullFallback(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_BULL_FIGHTER:
         case MONSTER_ELITE_BULL_FIGHTER:
         case MONSTER_POISON_BULL:
@@ -1010,6 +1153,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
                 g_CharacterRegisterBuff((&c->Object), eDeBuff_Poison);
             }
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateDungeonCreaturePreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_GHOST:
             OpenMonsterModel(MONSTER_MODEL_GHOST);
             c = CreateCharacter(Key, MODEL_GHOST_MONSTER, PositionX, PositionY);
@@ -1017,12 +1169,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.AlphaTarget = 0.4f;
             c->MoveSpeed          = 15;
             c->Blood              = true;
-            break;
-        case MONSTER_LARVA:
-            OpenMonsterModel(MONSTER_MODEL_LARVA);
-            c = CreateCharacter(Key, MODEL_LARVA, PositionX, PositionY);
-            wcscpy(c->ID, L"유충");
-            c->Object.Scale = 0.6f;
             break;
         case MONSTER_HELL_SPIDER:
             OpenMonsterModel(MONSTER_MODEL_HELL_SPIDER);
@@ -1052,14 +1198,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
                 c->Level        = 1;
             }
             break;
+    }
+    return c;
+}
 
-        case MONSTER_BUDGE_DRAGON:
-            OpenMonsterModel(MONSTER_MODEL_BUDGE_DRAGON);
-            c = CreateCharacter(Key, MODEL_BUDGE_DRAGON, PositionX, PositionY);
-            wcscpy(c->ID, L"Unknown2");
-            c->Object.Scale = 0.5f;
-            break;
-
+CHARACTER* CreateArmoredCreaturePreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_DARK_KNIGHT:
             OpenMonsterModel(MONSTER_MODEL_DARK_KNIGHT);
             c = CreateCharacter(Key, MODEL_DARK_KNIGHT, PositionX, PositionY);
@@ -1094,7 +1241,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Weapon[1].Type = MODEL_DOUBLE_AXE;
             c->Object.Scale   = 1.6f;
             break;
+    }
+    return c;
+}
 
+CHARACTER* CreateSkeletonVariantPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_SKELETON_WARRIOR:
         case MONSTER_DEATH_KING:
         case MONSTER_DEATH_BONE:
@@ -1145,6 +1300,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.Scale   = 0.95f;
             c->Object.SubType = MODEL_SKELETON_PCBANG;
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateHolidayOrAdminPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_JACK_OLANTERN:
             c = CreateCharacter(Key, MODEL_PLAYER, PositionX, PositionY);
             ::wcscpy(c->ID, L"잭 오랜턴");
@@ -1163,6 +1327,16 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.Scale   = 1.0f;
             c->Object.SubType = MODEL_GM_CHARACTER;
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateGoldenSoldierOrArenaPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    OBJECT* o;
+    switch (Type)
+    {
         case MONSTER_GOLDEN_TITAN:
             OpenMonsterModel(MONSTER_MODEL_TITAN);
             c = CreateCharacter(Key, MODEL_TITAN, PositionX, PositionY);
@@ -1185,21 +1359,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             else
                 c->Object.Scale = 1.3f;
             break;
-        case MONSTER_LANCE_TRAP:
-            c = CreateCharacter(Key, 39, PositionX, PositionY);
-            break;
-        case MONSTER_IRON_STICK_TRAP:
-            c = CreateCharacter(Key, 40, PositionX, PositionY);
-            break;
-        case MONSTER_FIRE_TRAP:
-            c = CreateCharacter(Key, 51, PositionX, PositionY);
-            break;
-        case MONSTER_METEORITE_TRAP:
-            c = CreateCharacter(Key, 25, PositionX, PositionY);
-            break;
-        case MONSTER_LASER_TRAP:
-            c = CreateCharacter(Key, 51, PositionX, PositionY);
-            break;
         case MONSTER_SOCCERBALL:
             c            = CreateCharacter(Key, MODEL_BALL, PositionX, PositionY);
             o            = &c->Object;
@@ -1207,6 +1366,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             o->Scale     = 1.8f;
             c->Level     = 1;
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateTrainerAndVendorPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_PET_TRAINER:
             OpenNpc(MODEL_NPC_BREEDER);
             c = CreateCharacter(Key, MODEL_NPC_BREEDER, PositionX, PositionY);
@@ -1226,7 +1394,16 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             wcscpy(c->ID, L"영웅상점");
             break;
 #endif  // _PVP_MURDERER_HERO_ITEM
+    }
+    return c;
+}
 
+CHARACTER* CreateVeteranNpcPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    OBJECT* o;
+    switch (Type)
+    {
         case MONSTER_MARLON:
             c = CreateCharacter(Key, MODEL_PLAYER, PositionX, PositionY);
             wcscpy(c->ID, L"말론");
@@ -1255,12 +1432,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->BodyPart[BODYPART_GLOVES].Type = MODEL_MERCHANT_MAN_GLOVES + 1;
             c->BodyPart[BODYPART_BOOTS].Type  = MODEL_MERCHANT_MAN_BOOTS;
             break;
-        case MONSTER_THOMPSON_THE_MERCHANT:
-            OpenNpc(MODEL_DEVIAS_TRADER);
-            c = CreateCharacter(Key, MODEL_DEVIAS_TRADER, PositionX, PositionY);
-            wcscpy(c->ID, L"데비추가상인");
-            break;
-
         case MONSTER_ARCHANGEL:
             OpenNpc(MODEL_NPC_ARCHANGEL);
             c        = CreateCharacter(Key, MODEL_NPC_ARCHANGEL, PositionX, PositionY);
@@ -1285,7 +1456,16 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.Kind     = KIND_NPC;
             SetAction(&c->Object, 0);
             break;
+    }
+    return c;
+}
 
+CHARACTER* CreateQuestNpcPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    OBJECT* o;
+    switch (Type)
+    {
         case MONSTER_SEVINA_THE_PRIESTESS:
             OpenNpc(MODEL_NPC_SEVINA);
             c        = CreateCharacter(Key, MODEL_NPC_SEVINA, PositionX, PositionY);
@@ -1303,10 +1483,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             o->Kind    = KIND_NPC;
             c->Level   = 8;
             break;
-        case MONSTER_CHARON:
-            OpenNpc(MODEL_NPC_DEVILSQUARE);
-            c = CreateCharacter(Key, MODEL_NPC_DEVILSQUARE, PositionX, PositionY);
-            break;
         case MONSTER_OSBOURNE:
             OpenNpc(MODEL_REFINERY_NPC);
             c = CreateCharacter(Key, MODEL_REFINERY_NPC, PositionX, PositionY);
@@ -1323,24 +1499,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             o            = &c->Object;
             o->BlendMesh = 1;
             break;
-        case MONSTER_ARENA_GUARD:
-            OpenNpc(MODEL_TOURNAMENT);
-            c = CreateCharacter(Key, MODEL_TOURNAMENT, PositionX, PositionY);
-            break;
-        case MONSTER_BAZ_THE_VAULT_KEEPER:
-            OpenNpc(MODEL_STORAGE);
-            c = CreateCharacter(Key, MODEL_STORAGE, PositionX, PositionY);
-            break;
-        case MONSTER_GUILD_MASTER:
-            OpenNpc(MODEL_MASTER);
-            c = CreateCharacter(Key, MODEL_MASTER, PositionX, PositionY);
-            wcscpy(c->ID, L"마스터");
-            break;
-        case MONSTER_LAHAP:
-            OpenNpc(MODEL_NPC_SERBIS);
-            c = CreateCharacter(Key, MODEL_NPC_SERBIS, PositionX, PositionY);
-            wcscpy(c->ID, L"세르비스");
-            break;
         case MONSTER_ELF_SOLDIER:
             c = CreateCharacter(Key, MODEL_PLAYER, PositionX, PositionY);
             MakeElfHelper(c);
@@ -1356,26 +1514,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             o->BlendMesh   = 1;
             o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]) + 140.f;
             break;
-        case MONSTER_EO_THE_CRAFTSMAN:
-            OpenNpc(MODEL_ELF_MERCHANT);
-            c = CreateCharacter(Key, MODEL_ELF_MERCHANT, PositionX, PositionY);
-            wcscpy(c->ID, L"장인");
-            break;
-        case MONSTER_CAREN_THE_BARMAID:
-            OpenNpc(MODEL_SNOW_MERCHANT);
-            c = CreateCharacter(Key, MODEL_SNOW_MERCHANT, PositionX, PositionY);
-            wcscpy(c->ID, L"술집마담");
-            break;
-        case MONSTER_IZABEL_THE_WIZARD:
-            OpenNpc(MODEL_SNOW_WIZARD);
-            c = CreateCharacter(Key, MODEL_SNOW_WIZARD, PositionX, PositionY);
-            wcscpy(c->ID, L"마법사");
-            break;
-        case MONSTER_ZIENNA_THE_WEAPONS_MERCHANT:
-            OpenNpc(MODEL_SNOW_SMITH);
-            c = CreateCharacter(Key, MODEL_SNOW_SMITH, PositionX, PositionY);
-            wcscpy(c->ID, L"무기상인");
-            break;
+    }
+    return c;
+}
+
+CHARACTER* CreateGuardAndTravelingVendorPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_CROSSBOW_GUARD:
             c = CreateCharacter(Key, MODEL_PLAYER, PositionX, PositionY);
             wcscpy(c->ID, L"경비병");
@@ -1429,12 +1576,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
                 Models[MODEL_GAMBLE_NPC_MOSS].Actions[i].PlaySpeed = 0.33f;
             }
             break;
-        case MONSTER_HANZO_THE_BLACKSMITH:
-            OpenNpc(MODEL_SMITH);
-            c = CreateCharacter(Key, MODEL_SMITH, PositionX, PositionY);
-            wcscpy(c->ID, L"대장장이 한스");
-            c->Object.Scale = 0.95f;
-            break;
+    }
+    return c;
+}
+
+CHARACTER* CreateTownMerchantPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_POTION_GIRL_AMY:
             OpenNpc(MODEL_MERCHANT_GIRL);
             c = CreateCharacter(Key, MODEL_MERCHANT_GIRL, PositionX, PositionY);
@@ -1442,11 +1592,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->BodyPart[BODYPART_HELM].Type  = MODEL_MERCHANT_GIRL_HEAD;
             c->BodyPart[BODYPART_ARMOR].Type = MODEL_MERCHANT_GIRL_UPPER;
             c->BodyPart[BODYPART_PANTS].Type = MODEL_MERCHANT_GIRL_LOWER;
-            break;
-        case MONSTER_PASI_THE_MAGE:
-            OpenNpc(MODEL_SCIENTIST);
-            c = CreateCharacter(Key, MODEL_SCIENTIST, PositionX, PositionY);
-            wcscpy(c->ID, L"마법사 파시");
             break;
         case MONSTER_LUMEN_THE_BARMAID:
             OpenNpc(MODEL_MERCHANT_FEMALE);
@@ -1457,6 +1602,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->BodyPart[BODYPART_PANTS].Type = MODEL_MERCHANT_FEMALE_LOWER + 1;
             c->BodyPart[BODYPART_BOOTS].Type = MODEL_MERCHANT_FEMALE_BOOTS + 1;
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateCrywolfAltarPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_WOLF_STATUS:
             OpenNpc(MODEL_CRYWOLF_STATUE);
             c = CreateCharacter(Key, MODEL_CRYWOLF_STATUE, PositionX, PositionY);
@@ -1508,6 +1662,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.Visible      = false;
             c->Object.EnableShadow = false;
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateSeasonalHelperPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_ELPHIS:
             OpenNpc(MODEL_SMELTING_NPC);
             c = CreateCharacter(Key, MODEL_SMELTING_NPC, PositionX + 1, PositionY - 1);
@@ -1544,6 +1707,16 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.Position[2] += 140.0f;
             wcscpy(c->ID, L"KalimaShop");
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateEventRewardNpcPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    OBJECT* o;
+    switch (Type)
+    {
         case MONSTER_CHAOS_CARD_MASTER: {
             c = CreateCharacter(Key, MODEL_PLAYER, PositionX, PositionY);
             wcscpy(c->ID, L"ChaosCard");
@@ -1582,17 +1755,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             CreateObject(MODEL_BC_BOX, c->Object.Position, c->Object.Angle);
         }
         break;
-        case MONSTER_PRIEST_DEVIN:
-            OpenNpc(MODEL_NPC_DEVIN);
-            c = CreateCharacter(Key, MODEL_NPC_DEVIN, PositionX, PositionY);
-            wcscpy(c->ID, L"사제데빈");
-            break;
-        case MONSTER_WEREWOLF_QUARREL:
-            OpenNpc(MODEL_NPC_QUARREL);
-            c = CreateCharacter(Key, MODEL_NPC_QUARREL, PositionX, PositionY);
-            wcscpy(c->ID, L"웨어울프쿼렐");
-            c->Object.Scale = 1.9f;
-            break;
         case MONSTER_GATEKEEPER:
             OpenNpc(MODEL_NPC_CASTEL_GATE);
             c = CreateCharacter(Key, MODEL_NPC_CASTEL_GATE, PositionX, PositionY, 90.f);
@@ -1604,6 +1766,16 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Object.EnableShadow    = false;
             c->Object.m_bRenderShadow = false;
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateSpringEventPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    OBJECT* o;
+    switch (Type)
+    {
         case MONSTER_LUNAR_RABBIT: {
             OpenMonsterModel(MONSTER_MODEL_LUNAR_RABBIT);
             c = CreateCharacter(Key, MODEL_LUNAR_RABBIT, PositionX, PositionY);
@@ -1640,7 +1812,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             wcscpy(c->ID, L"벚꽃나무");
         }
         break;
+    }
+    return c;
+}
 
+CHARACTER* CreateLuckyAndResetNpcPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_DAVID:
             OpenNpc(MODEL_LUCKYITEM_NPC);
             c = CreateCharacter(Key, MODEL_LUCKYITEM_NPC, PositionX, PositionY);
@@ -1650,28 +1830,12 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             Models[MODEL_LUCKYITEM_NPC].Actions[0].PlaySpeed = 0.45f;
             Models[MODEL_LUCKYITEM_NPC].Actions[1].PlaySpeed = 0.5f;
 
-            //	Models[MODEL_LUCKYITEM_NPC].Actions[0].PlaySpeed = 50.0f;
-            //	Models[MODEL_LUCKYITEM_NPC].Actions[1].PlaySpeed = 50.0f;
-            break;
-        case MONSTER_SEED_MASTER:
-            OpenNpc(MODEL_SEED_MASTER);
-            c = CreateCharacter(Key, MODEL_SEED_MASTER, PositionX, PositionY);
-            wcscpy(c->ID, L"시드마스터");
-            c->Object.Scale        = 1.1f;
-            c->Object.m_fEdgeScale = 1.2f;
-            break;
-        case MONSTER_SEED_RESEARCHER:
-            OpenNpc(MODEL_SEED_INVESTIGATOR);
-            c = CreateCharacter(Key, MODEL_SEED_INVESTIGATOR, PositionX, PositionY);
-            wcscpy(c->ID, L"시드연구가");
-            c->Object.Scale        = 0.9f;
-            c->Object.m_fEdgeScale = 1.15f;
-            //Models[MODEL_SEED_INVESTIGATOR].Actions[0].PlaySpeed = 0.2f;
-            //Models[MODEL_SEED_INVESTIGATOR].Actions[1].PlaySpeed = 0.1f;
+
+
             break;
         case MONSTER_REINIT_HELPER: {
             c = CreateCharacter(Key, MODEL_PLAYER, PositionX, PositionY);
-            //c->Class = 2;
+
             wcscpy(c->ID, L"초기화 도우미");
 
             c->BodyPart[BODYPART_HELM].Type   = MODEL_PLATE_HELM;
@@ -1686,6 +1850,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             SetCharacterScale(c);
         }
         break;
+    }
+    return c;
+}
+
+CHARACTER* CreateTransformationPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_TRANSFORMED_SNOWMAN:
             OpenNpc(MODEL_XMAS2008_SNOWMAN);
             c = CreateCharacter(Key, MODEL_XMAS2008_SNOWMAN, PositionX, PositionY);
@@ -1705,6 +1878,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             ::wcscpy(c->ID, L"Unknown");
             c->Object.SubType = MODEL_SKELETON_CHANGED;
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateLittleSantaPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_LITTLE_SANTA_YELLOW:
         case MONSTER_LITTLE_SANTA_GREEN:
         case MONSTER_LITTLE_SANTA_RED:
@@ -1736,20 +1918,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             wcscpy(c->ID, L"little santa");
         }
         break;
-        case MONSTER_DELGADO:
-            //델가도
-            OpenNpc(MODEL_NPC_SERBIS);
-            c = CreateCharacter(Key, MODEL_NPC_SERBIS, PositionX, PositionY);
-            wcscpy(c->ID, L"Unknown");
-            break;
-        case MONSTER_GATEKEEPER_TITUS:
-            // 결투장 문지기 NPC 타이투스
-            OpenNpc(MODEL_DUEL_NPC_TITUS);
-            c = CreateCharacter(Key, MODEL_DUEL_NPC_TITUS, PositionX, PositionY);
-            wcscpy(c->ID, L"Unknown");
-            c->Object.Scale        = 1.1f;
-            c->Object.m_fEdgeScale = 1.2f;
-            break;
+    }
+    return c;
+}
+
+CHARACTER* CreateMerchantAndGoldenRabbitPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_MOSS_THE_MERCHANT: {
             OpenNpc(MODEL_GAMBLE_NPC_MOSS);
             c = CreateCharacter(Key, MODEL_GAMBLE_NPC_MOSS, PositionX, PositionY);
@@ -1772,6 +1949,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Weapon[0].Type = -1;
             c->Weapon[1].Type = -1;
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateGoldenCombatPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_GOLDEN_DARK_KNIGHT:
             OpenMonsterModel(MONSTER_MODEL_DARK_KNIGHT);
             c = CreateCharacter(Key, MODEL_DARK_KNIGHT, PositionX, PositionY);
@@ -1780,12 +1966,6 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Level          = 1;
             c->Weapon[0].Type = MODEL_DOUBLE_BLADE;
             break;
-            break;
-        case MONSTER_GOLDEN_DEVIL:
-            OpenMonsterModel(MONSTER_MODEL_DEVIL);
-            c = CreateCharacter(Key, MODEL_DEVIL, PositionX, PositionY);
-            wcscpy(c->ID, L"Unknown");
-            c->Object.Scale = 1.1f;
             break;
         case MONSTER_GOLDEN_STONE_GOLEM:
             OpenMonsterModel(MONSTER_MODEL_GOLDEN_STONE_GOLEM);
@@ -1816,6 +1996,15 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Weapon[1].Type = -1;
             wcscpy(c->ID, L"Unknown");
             break;
+    }
+    return c;
+}
+
+CHARACTER* CreateGoldenBossPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_GOLDEN_TWIN_TAIL:
             OpenMonsterModel(MONSTER_MODEL_TWIN_TAIL);
             c                  = CreateCharacter(Key, MODEL_TWIN_TAIL, PositionX, PositionY);
@@ -1852,95 +2041,292 @@ CHARACTER* CreateLegacyMonsterPreset(EMonsterType Type, int PositionX, int Posit
             c->Weapon[0].Type = -1;
             c->Weapon[1].Type = -1;
             break;
-        case MONSTER_LUGARD:
-            OpenNpc(MODEL_DOPPELGANGER_NPC_LUGARD);
-            c = CreateCharacter(Key, MODEL_DOPPELGANGER_NPC_LUGARD, PositionX, PositionY);
-            wcscpy(c->ID, L"Unknown");
-            c->Object.Scale        = 1.1f;
-            c->Object.m_fEdgeScale = 1.2f;
-            break;
-        case MONSTER_COMPENSATION_BOX:
-            OpenNpc(MODEL_DOPPELGANGER_NPC_BOX);
-            c = CreateCharacter(Key, MODEL_DOPPELGANGER_NPC_BOX, PositionX, PositionY);
-            wcscpy(c->ID, L"Unknown");
-            c->Object.Scale        = 2.3f;
-            c->Object.m_fEdgeScale = 1.1f;
-            break;
-        case MONSTER_GOLDEN_COMPENSATION_BOX:
-            OpenNpc(MODEL_DOPPELGANGER_NPC_GOLDENBOX);
-            c = CreateCharacter(Key, MODEL_DOPPELGANGER_NPC_GOLDENBOX, PositionX, PositionY);
-            wcscpy(c->ID, L"Unknown");
-            c->Object.Scale        = 3.3f;
-            c->Object.m_fEdgeScale = 1.1f;
-            break;
-        case MONSTER_GENS_DUPRIAN:
-            OpenNpc(MODAL_GENS_NPC_DUPRIAN);
-            c = CreateCharacter(Key, MODAL_GENS_NPC_DUPRIAN, PositionX, PositionY);
-            wcscpy(c->ID, L"Unknown");
-            c->Object.Scale = 1.0f;
-            break;
-        case MONSTER_GENS_VANERT:
-            OpenNpc(MODAL_GENS_NPC_BARNERT);
-            c = CreateCharacter(Key, MODAL_GENS_NPC_BARNERT, PositionX, PositionY);
-            wcscpy(c->ID, L"Unknown");
-            c->Object.Scale = 1.0f;
-            break;
-        case MONSTER_CHRISTINE_THE_GENERAL_GOODS_MERCHANT:
-            OpenNpc(MODEL_UNITEDMARKETPLACE_CHRISTIN);
-            c = CreateCharacter(Key, MODEL_UNITEDMARKETPLACE_CHRISTIN, PositionX, PositionY);
-            wcscpy(c->ID, L"Unknown");
-            c->Object.Scale        = 1.1f;
-            c->Object.m_fEdgeScale = 1.2f;
-            break;
-        case MONSTER_JEWELER_RAUL:
-            OpenNpc(MODEL_UNITEDMARKETPLACE_RAUL);
-            c = CreateCharacter(Key, MODEL_UNITEDMARKETPLACE_RAUL, PositionX, PositionY);
-            wcscpy(c->ID, L"Unknown");
-            c->Object.Scale        = 1.0f;
-            c->Object.m_fEdgeScale = 1.15f;
-            break;
-        case MONSTER_MARKET_UNION_MEMBER_JULIA:
-            OpenNpc(MODEL_UNITEDMARKETPLACE_JULIA);
-            c = CreateCharacter(Key, MODEL_UNITEDMARKETPLACE_JULIA, PositionX, PositionY);
-            wcscpy(c->ID, L"Unknown");
-            c->Object.Scale        = 1.0f;
-            c->Object.m_fEdgeScale = 1.1f;
-            break;
+    }
+    return c;
+}
 
-        case MONSTER_MERCENARY_GUILD_FELICIA:
-            OpenNpc(MODEL_TERSIA);
-            c = CreateCharacter(Key, MODEL_TERSIA, PositionX, PositionY);
-            wcscpy(c->ID, L"길드관리인 테르시아");
-            c->Object.Scale = 0.93f;
-            break;
+CHARACTER* CreateVeinaPreset(EMonsterType Type, int PositionX, int PositionY, int Key)
+{
+    CHARACTER* c = nullptr;
+    switch (Type)
+    {
         case MONSTER_PRIESTESS_VEINA:
             OpenNpc(MODEL_BENA);
             c = CreateCharacter(Key, MODEL_BENA, PositionX, PositionY);
             wcscpy(c->ID, L"신녀 베이나");
             c->Object.Position[2] += 145.0f;
             break;
-        case MONSTER_LEINA_THE_GENERAL_GOODS_MERCHANT:
-            OpenNpc(MODEL_KARUTAN_NPC_REINA);
-            c = CreateCharacter(Key, MODEL_KARUTAN_NPC_REINA, PositionX, PositionY);
-            wcscpy(c->ID, L"잡화상인 레이나");
-            c->Object.Scale        = 1.1f;
-            c->Object.m_fEdgeScale = 1.2f;
-            break;
-        case MONSTER_WEAPONS_MERCHANT_BOLO:
-            OpenNpc(MODEL_KARUTAN_NPC_VOLVO);
-            c = CreateCharacter(Key, MODEL_KARUTAN_NPC_VOLVO, PositionX, PositionY);
-            wcscpy(c->ID, L"무기상인 볼로");
-            c->Object.Scale = 0.9f;
-            break;
     }
-
     return c;
 }
+
+using LegacyMonsterFactory = CHARACTER* (*)(EMonsterType, int, int, int);
+
+struct LegacyFactoryRoute
+{
+    int monsterType;
+    LegacyMonsterFactory create;
+};
+
+// Direct indexing selects exactly one procedural group, without running a
+// linear trial of every specialized spawn routine on the viewport hot path.
+constexpr LegacyFactoryRoute kLegacyFactoryRoutes[] = {
+    {MONSTER_GUARDSMAN, CreateGuardOrKalimaPreset},
+#ifdef ADD_ELF_SUMMON
+    {276, CreateGuardOrKalimaPreset},
+#endif  // ADD_ELF_SUMMON
+    {MONSTER_GATE_TO_KALIMA_1, CreateGuardOrKalimaPreset},
+    {MONSTER_GATE_TO_KALIMA_2, CreateGuardOrKalimaPreset},
+    {MONSTER_GATE_TO_KALIMA_3, CreateGuardOrKalimaPreset},
+    {MONSTER_GATE_TO_KALIMA_4, CreateGuardOrKalimaPreset},
+    {MONSTER_GATE_TO_KALIMA_5, CreateGuardOrKalimaPreset},
+    {MONSTER_GATE_TO_KALIMA_6, CreateGuardOrKalimaPreset},
+    {MONSTER_GATE_TO_KALIMA_7, CreateGuardOrKalimaPreset},
+    {MONSTER_CHAOS_CASTLE_1, CreateChaosCastlePreset},
+    {MONSTER_CHAOS_CASTLE_3, CreateChaosCastlePreset},
+    {MONSTER_CHAOS_CASTLE_5, CreateChaosCastlePreset},
+    {MONSTER_CHAOS_CASTLE_7, CreateChaosCastlePreset},
+    {MONSTER_CHAOS_CASTLE_9, CreateChaosCastlePreset},
+    {MONSTER_CHAOS_CASTLE_11, CreateChaosCastlePreset},
+    {MONSTER_CHAOS_CASTLE_13, CreateChaosCastlePreset},
+    {MONSTER_CHAOS_CASTLE_2, CreateChaosCastlePreset},
+    {MONSTER_CHAOS_CASTLE_4, CreateChaosCastlePreset},
+    {MONSTER_CHAOS_CASTLE_6, CreateChaosCastlePreset},
+    {MONSTER_CHAOS_CASTLE_8, CreateChaosCastlePreset},
+    {MONSTER_CHAOS_CASTLE_10, CreateChaosCastlePreset},
+    {MONSTER_CHAOS_CASTLE_12, CreateChaosCastlePreset},
+    {MONSTER_CHAOS_CASTLE_14, CreateChaosCastlePreset},
+    {MONSTER_MAGIC_SKELETON_1, CreateChaosCastlePreset},
+    {MONSTER_MAGIC_SKELETON_2, CreateChaosCastlePreset},
+    {MONSTER_MAGIC_SKELETON_3, CreateChaosCastlePreset},
+    {MONSTER_MAGIC_SKELETON_4, CreateChaosCastlePreset},
+    {MONSTER_MAGIC_SKELETON_5, CreateChaosCastlePreset},
+    {MONSTER_MAGIC_SKELETON_6, CreateChaosCastlePreset},
+    {MONSTER_MAGIC_SKELETON_7, CreateChaosCastlePreset},
+    {MONSTER_MAGIC_SKELETON_8, CreateChaosCastlePreset},
+    {MONSTER_CASTLE_GATE, CreateCastleStructurePreset},
+    {MONSTER_STATUE_OF_SAINT_1, CreateCastleStructurePreset},
+    {MONSTER_STATUE_OF_SAINT_2, CreateCastleStructurePreset},
+    {MONSTER_STATUE_OF_SAINT_3, CreateCastleStructurePreset},
+    {MONSTER_CHIEF_SKELETON_WARRIOR_1, CreateCastleSkeletonWarrior},
+    {MONSTER_CHIEF_SKELETON_WARRIOR_2, CreateCastleSkeletonWarrior},
+    {MONSTER_CHIEF_SKELETON_WARRIOR_3, CreateCastleSkeletonWarrior},
+    {MONSTER_CHIEF_SKELETON_WARRIOR_4, CreateCastleSkeletonWarrior},
+    {MONSTER_CHIEF_SKELETON_WARRIOR_5, CreateCastleSkeletonWarrior},
+    {MONSTER_CHIEF_SKELETON_WARRIOR_6, CreateCastleSkeletonWarrior},
+    {MONSTER_CHIEF_SKELETON_WARRIOR_7, CreateCastleSkeletonWarrior},
+    {MONSTER_CHIEF_SKELETON_WARRIOR_8, CreateCastleSkeletonWarrior},
+    {MONSTER_CHIEF_SKELETON_ARCHER_1, CreateCastleSkeletonArcher},
+    {MONSTER_CHIEF_SKELETON_ARCHER_2, CreateCastleSkeletonArcher},
+    {MONSTER_CHIEF_SKELETON_ARCHER_3, CreateCastleSkeletonArcher},
+    {MONSTER_CHIEF_SKELETON_ARCHER_4, CreateCastleSkeletonArcher},
+    {MONSTER_CHIEF_SKELETON_ARCHER_5, CreateCastleSkeletonArcher},
+    {MONSTER_CHIEF_SKELETON_ARCHER_6, CreateCastleSkeletonArcher},
+    {MONSTER_CHIEF_SKELETON_ARCHER_7, CreateCastleSkeletonArcher},
+    {MONSTER_CHIEF_SKELETON_ARCHER_8, CreateCastleSkeletonArcher},
+    {MONSTER_DARK_SKULL_SOLDIER_1, CreateCastleDarkSkullSoldier},
+    {MONSTER_DARK_SKULL_SOLDIER_2, CreateCastleDarkSkullSoldier},
+    {MONSTER_DARK_SKULL_SOLDIER_3, CreateCastleDarkSkullSoldier},
+    {MONSTER_DARK_SKULL_SOLDIER_4, CreateCastleDarkSkullSoldier},
+    {MONSTER_DARK_SKULL_SOLDIER_5, CreateCastleDarkSkullSoldier},
+    {MONSTER_DARK_SKULL_SOLDIER_6, CreateCastleDarkSkullSoldier},
+    {MONSTER_DARK_SKULL_SOLDIER_7, CreateCastleDarkSkullSoldier},
+    {MONSTER_DARK_SKULL_SOLDIER_8, CreateCastleDarkSkullSoldier},
+    {MONSTER_GIANT_OGRE_1, CreateCastleOgre},
+    {MONSTER_GIANT_OGRE_2, CreateCastleOgre},
+    {MONSTER_GIANT_OGRE_3, CreateCastleOgre},
+    {MONSTER_GIANT_OGRE_4, CreateCastleOgre},
+    {MONSTER_GIANT_OGRE_5, CreateCastleOgre},
+    {MONSTER_GIANT_OGRE_6, CreateCastleOgre},
+    {MONSTER_GIANT_OGRE_7, CreateCastleOgre},
+    {MONSTER_GIANT_OGRE_8, CreateCastleOgre},
+    {MONSTER_RED_SKELETON_KNIGHT_1, CreateCastleRedSkeletonKnight},
+    {MONSTER_RED_SKELETON_KNIGHT_2, CreateCastleRedSkeletonKnight},
+    {MONSTER_RED_SKELETON_KNIGHT_3, CreateCastleRedSkeletonKnight},
+    {MONSTER_RED_SKELETON_KNIGHT_4, CreateCastleRedSkeletonKnight},
+    {MONSTER_RED_SKELETON_KNIGHT_5, CreateCastleRedSkeletonKnight},
+    {MONSTER_RED_SKELETON_KNIGHT_6, CreateCastleRedSkeletonKnight},
+    {MONSTER_RED_SKELETON_KNIGHT_7, CreateCastleRedSkeletonKnight},
+    {MONSTER_RED_SKELETON_KNIGHT_8, CreateCastleRedSkeletonKnight},
+    {MONSTER_GOLDEN_GOBLIN, CreateEarlyGoldenInvasionPreset},
+    {MONSTER_GOLDEN_LIZARD_KING, CreateEarlyGoldenInvasionPreset},
+    {MONSTER_GOLDEN_TANTALLOS, CreateEarlyGoldenInvasionPreset},
+    {MONSTER_GOLDEN_WHEEL, CreateEarlyGoldenInvasionPreset},
+    {MONSTER_ALQUAMOS, CreateIcarusPreset},
+    {MONSTER_QUEEN_RAINER, CreateIcarusPreset},
+    {MONSTER_OMEGA_WING, CreateIcarusPreset},
+    {MONSTER_MEGA_CRUST, CreateIcarusPreset},
+    {MONSTER_ALPHA_CRUST, CreateIcarusPreset},
+    {MONSTER_PHANTOM_KNIGHT, CreateIcarusPreset},
+    {MONSTER_DRAKAN, CreateIcarusBossPreset},
+    {MONSTER_GREAT_DRAKAN, CreateIcarusBossPreset},
+    {MONSTER_DARK_PHOENIX, CreateIcarusBossPreset},
+    {MONSTER_ORC_ARCHER, CreateOrcVariantPreset},
+    {MONSTER_ORC_ARCHER_OF_DOOM, CreateOrcVariantPreset},
+    {MONSTER_ELITE_ORC, CreateOrcVariantPreset},
+    {MONSTER_ORC_SOLDIER_OF_DOOM, CreateOrcVariantPreset},
+    {MONSTER_CURSED_KING, CreateInvasionSorcererPreset},
+    {MONSTER_WHITE_WIZARD, CreateInvasionSorcererPreset},
+    {MONSTER_EVIL_GOBLIN, CreateInvasionSorcererPreset},
+    {MONSTER_CURSED_SANTA, CreateInvasionSorcererPreset},
+    {MONSTER_MUTANT_HERO, CreateTarkanSoldierPreset},
+    {MONSTER_MUTANT, CreateTarkanSoldierPreset},
+    {MONSTER_DEATH_BEAM_KNIGHT, CreateTarkanSoldierPreset},
+    {MONSTER_BEAM_KNIGHT, CreateTarkanSoldierPreset},
+    {MONSTER_BLOODY_WOLF, CreateTarkanSoldierPreset},
+    {MONSTER_TANTALLOS, CreateTarkanHeavyPreset},
+    {MONSTER_ZAIKAN, CreateTarkanHeavyPreset},
+    {MONSTER_IRON_WHEEL, CreateTarkanHeavyPreset},
+    {MONSTER_SILVER_VALKYRIE, CreateTarkanHeavyPreset},
+    {MONSTER_GREAT_BAHAMUT, CreateAtlansPreset},
+    {MONSTER_HYDRA, CreateAtlansPreset},
+    {MONSTER_LIZARD_KING, CreateAtlansPreset},
+    {MONSTER_VALKYRIE, CreateAtlansPreset},
+    {MONSTER_RED_DRAGON, CreateDungeonDemonPreset},
+    {MONSTER_DEATH_COW, CreateDungeonDemonPreset},
+    {MONSTER_DEATH_KNIGHT, CreateDungeonDemonPreset},
+    {MONSTER_POISON_SHADOW, CreateDungeonDemonPreset},
+    {MONSTER_BALROG, CreateDungeonDemonPreset},
+    {MONSTER_METAL_BALROG, CreateDungeonDemonPreset},
+    {MONSTER_SHADOW, CreateDungeonDemonPreset},
+    {MONSTER_DEATH_GORGON, CreateDungeonDemonPreset},
+    {MONSTER_CURSED_WIZARD, CreateLostTowerAndNoriaPreset},
+    {MONSTER_ELITE_GOBLIN, CreateLostTowerAndNoriaPreset},
+    {MONSTER_AGON, CreateLostTowerAndNoriaPreset},
+    {MONSTER_HUNTER, CreateLostTowerAndNoriaPreset},
+    {MONSTER_BEETLE_MONSTER, CreateLostTowerAndNoriaPreset},
+    {MONSTER_GOBLIN, CreateLostTowerAndNoriaPreset},
+    {MONSTER_ICE_QUEEN, CreateDeviasPreset},
+    {MONSTER_HOMMERD, CreateDeviasPreset},
+    {MONSTER_ICE_MONSTER, CreateDeviasPreset},
+    {MONSTER_GORGON, CreateDeviasPreset},
+    {MONSTER_CYCLOPS, CreateDeviasPreset},
+    {MONSTER_GHOST, CreateDungeonCreaturePreset},
+    {MONSTER_HELL_SPIDER, CreateDungeonCreaturePreset},
+    {MONSTER_HOUND, CreateDungeonCreaturePreset},
+    {MONSTER_HELL_HOUND, CreateDungeonCreaturePreset},
+    {MONSTER_DARK_KNIGHT, CreateArmoredCreaturePreset},
+    {MONSTER_LICH, CreateArmoredCreaturePreset},
+    {MONSTER_THUNDER_LICH, CreateArmoredCreaturePreset},
+    {MONSTER_GIANT, CreateArmoredCreaturePreset},
+    {MONSTER_SKELETON_WARRIOR, CreateSkeletonVariantPreset},
+    {MONSTER_DEATH_KING, CreateSkeletonVariantPreset},
+    {MONSTER_DEATH_BONE, CreateSkeletonVariantPreset},
+    {MONSTER_SKELETON_ARCHER, CreateSkeletonVariantPreset},
+    {MONSTER_ELITE_SKELETON, CreateSkeletonVariantPreset},
+    {MONSTER_ELITE_SKILL_SOLDIER, CreateSkeletonVariantPreset},
+    {MONSTER_JACK_OLANTERN, CreateHolidayOrAdminPreset},
+    {MONSTER_SANTA, CreateHolidayOrAdminPreset},
+    {MONSTER_GAMEMASTER, CreateHolidayOrAdminPreset},
+    {MONSTER_GOLDEN_TITAN, CreateGoldenSoldierOrArenaPreset},
+    {MONSTER_GOLDEN_SOLDIER, CreateGoldenSoldierOrArenaPreset},
+    {MONSTER_SOLDIER, CreateGoldenSoldierOrArenaPreset},
+    {MONSTER_SOCCERBALL, CreateGoldenSoldierOrArenaPreset},
+    {MONSTER_PET_TRAINER, CreateTrainerAndVendorPreset},
+#ifdef _PVP_MURDERER_HERO_ITEM
+    {227, CreateTrainerAndVendorPreset},
+    {228, CreateTrainerAndVendorPreset},
+#endif  // _PVP_MURDERER_HERO_ITEM
+    {MONSTER_MARLON, CreateVeteranNpcPreset},
+    {MONSTER_ALEX, CreateVeteranNpcPreset},
+    {MONSTER_ARCHANGEL, CreateVeteranNpcPreset},
+    {MONSTER_MESSENGER_OF_ARCH, CreateVeteranNpcPreset},
+    {MONSTER_GOBLIN_GATE, CreateVeteranNpcPreset},
+    {MONSTER_SEVINA_THE_PRIESTESS, CreateQuestNpcPreset},
+    {MONSTER_GOLDEN_ARCHER, CreateQuestNpcPreset},
+    {MONSTER_OSBOURNE, CreateQuestNpcPreset},
+    {MONSTER_JERRIDON, CreateQuestNpcPreset},
+    {MONSTER_CHAOS_GOBLIN, CreateQuestNpcPreset},
+    {MONSTER_ELF_SOLDIER, CreateQuestNpcPreset},
+    {MONSTER_ELF_LALA, CreateQuestNpcPreset},
+    {MONSTER_CROSSBOW_GUARD, CreateGuardAndTravelingVendorPreset},
+    {MONSTER_WANDERING_MERCHANT_MARTIN, CreateGuardAndTravelingVendorPreset},
+    {MONSTER_BERDYSH_GUARD, CreateGuardAndTravelingVendorPreset},
+    {MONSTER_WANDERING_MERCHANT_HAROLD, CreateGuardAndTravelingVendorPreset},
+    {MONSTER_WANDERING_MERCHANT_ZYRO, CreateGuardAndTravelingVendorPreset},
+    {MONSTER_POTION_GIRL_AMY, CreateTownMerchantPreset},
+    {MONSTER_LUMEN_THE_BARMAID, CreateTownMerchantPreset},
+    {MONSTER_WOLF_STATUS, CreateCrywolfAltarPreset},
+    {MONSTER_WOLF_ALTAR1, CreateCrywolfAltarPreset},
+    {MONSTER_WOLF_ALTAR2, CreateCrywolfAltarPreset},
+    {MONSTER_WOLF_ALTAR3, CreateCrywolfAltarPreset},
+    {MONSTER_WOLF_ALTAR4, CreateCrywolfAltarPreset},
+    {MONSTER_WOLF_ALTAR5, CreateCrywolfAltarPreset},
+    {MONSTER_ELPHIS, CreateSeasonalHelperPreset},
+    {MONSTER_FIREWORKS_GIRL, CreateSeasonalHelperPreset},
+    {MONSTER_LUKE_THE_HELPER, CreateSeasonalHelperPreset},
+    {MONSTER_LEO_THE_HELPER, CreateSeasonalHelperPreset},
+    {MONSTER_HELPER_ELLEN, CreateSeasonalHelperPreset},
+    {MONSTER_ORACLE_LAYLA, CreateSeasonalHelperPreset},
+    {MONSTER_CHAOS_CARD_MASTER, CreateEventRewardNpcPreset},
+    {MONSTER_PAMELA_THE_SUPPLIER, CreateEventRewardNpcPreset},
+    {MONSTER_ANGELA_THE_SUPPLIER, CreateEventRewardNpcPreset},
+    {MONSTER_GATEKEEPER, CreateEventRewardNpcPreset},
+    {MONSTER_LUNAR_RABBIT, CreateSpringEventPreset},
+    {MONSTER_CHERRY_BLOSSOM_SPIRIT, CreateSpringEventPreset},
+    {MONSTER_CHERRY_BLOSSOM_TREE, CreateSpringEventPreset},
+    {MONSTER_DAVID, CreateLuckyAndResetNpcPreset},
+    {MONSTER_REINIT_HELPER, CreateLuckyAndResetNpcPreset},
+    {MONSTER_TRANSFORMED_SNOWMAN, CreateTransformationPreset},
+#ifdef PJH_ADD_PANDA_CHANGERING
+    {MONSTER_TRANSFORMED_PANDA, CreateTransformationPreset},
+#endif  //PJH_ADD_PANDA_CHANGERING
+    {MONSTER_TRANSFORMED_SKELETON, CreateTransformationPreset},
+    {MONSTER_LITTLE_SANTA_YELLOW, CreateLittleSantaPreset},
+    {MONSTER_LITTLE_SANTA_GREEN, CreateLittleSantaPreset},
+    {MONSTER_LITTLE_SANTA_RED, CreateLittleSantaPreset},
+    {MONSTER_LITTLE_SANTA_BLUE, CreateLittleSantaPreset},
+    {MONSTER_LITTLE_SANTA_WHITE, CreateLittleSantaPreset},
+    {MONSTER_LITTLE_SANTA_BLACK, CreateLittleSantaPreset},
+    {MONSTER_LITTLE_SANTA_ORANGE, CreateLittleSantaPreset},
+    {MONSTER_LITTLE_SANTA_PINK, CreateLittleSantaPreset},
+    {MONSTER_MOSS_THE_MERCHANT, CreateMerchantAndGoldenRabbitPreset},
+    {MONSTER_GOLDEN_RABBIT, CreateMerchantAndGoldenRabbitPreset},
+    {MONSTER_GOLDEN_DARK_KNIGHT, CreateGoldenCombatPreset},
+    {MONSTER_GOLDEN_STONE_GOLEM, CreateGoldenCombatPreset},
+    {MONSTER_GOLDEN_CRUST, CreateGoldenCombatPreset},
+    {MONSTER_GOLDEN_SATYROS, CreateGoldenCombatPreset},
+    {MONSTER_GOLDEN_TWIN_TAIL, CreateGoldenBossPreset},
+    {MONSTER_GOLDEN_IRON_KNIGHT, CreateGoldenBossPreset},
+    {MONSTER_GOLDEN_NAPIN, CreateGoldenBossPreset},
+    {MONSTER_GOLDEN_GREAT_DRAGON, CreateGoldenBossPreset},
+    {MONSTER_PRIESTESS_VEINA, CreateVeinaPreset},
+};
+
+constexpr auto BuildLegacyFactoryIndex()
+{
+    std::array<LegacyMonsterFactory, MAX_MONSTER> factoryByType{};
+    for (const auto& route : kLegacyFactoryRoutes)
+    {
+        const auto type = static_cast<std::size_t>(route.monsterType);
+        if (factoryByType.at(type) != nullptr || kLegacyModelIndex[type] != 0)
+            throw "Duplicate monster appearance preset";
+        factoryByType[type] = route.create;
+    }
+    return factoryByType;
+}
+
+constexpr auto kLegacyFactoryIndex = BuildLegacyFactoryIndex();
+
+CHARACTER* CreateLegacyMonsterPreset(EMonsterType type, int tileX, int tileY, int key)
+{
+    const auto index = static_cast<std::size_t>(type);
+    if (index < kLegacyFactoryIndex.size())
+    {
+        const auto factory = kLegacyFactoryIndex[index];
+        if (factory != nullptr)
+            return factory(type, tileX, tileY, key);
+    }
+    return CreateBullFallback(type, tileX, tileY, key);
+}
+
 }
 
 CHARACTER* CreateMonster(EMonsterType type, int tileX, int tileY, int key)
 {
     auto* monster = TryMapMonsterPreset(type, tileX, tileY, key);
+    if (monster == nullptr)
+        monster = TrySimpleLegacyMonsterPreset(type, tileX, tileY, key);
     if (monster == nullptr)
         monster = CreateLegacyMonsterPreset(type, tileX, tileY, key);
 

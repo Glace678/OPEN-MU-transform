@@ -1,4 +1,4 @@
-// Purpose: decode viewport equipment and update the character's displayed equipment.
+// Purpose: refresh character equipment appearance from viewport bytes or local inventory.
 // Entry points: ChangeCharacterExt, ReadEquipmentExtended and MakeElfHelper.
 // Dependencies: packet-decoded equipment bytes, CharacterManager, models and attachments.
 // Invariant: retain indices, masks, slot order and summon/attachment lifetimes.
@@ -9,6 +9,7 @@
 #include "Character/CharacterManager.h"
 #include "Character/CSParts.h"
 #include "Engine/Object/ZzzCharacter.h"
+#include "Engine/Object/PlayerActionState.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "Engine/Object/ZzzInventory.h"
 #include "Engine/Object/ZzzObject.h"
@@ -73,34 +74,18 @@ void MakeElfHelper(CHARACTER* c)
     o->BoundingBoxMax[2] += 70.f;
 }
 
-void ChangeCharacterExt(int Key, BYTE* Equipment, CHARACTER* pCharacter, OBJECT* pHelper)
+namespace
 {
-    if (Equipment == NULL)
-        return;
-
-    CHARACTER* c;
-    if (pCharacter == NULL)
-    {
-        if (Key < 0 || Key >= MAX_CHARACTERS_CLIENT)
-            return;
-        c = &CharactersClient[Key];
-    }
-    else
-        c = pCharacter;
-
-    OBJECT* o = &c->Object;
-    if (o->Type != MODEL_PLAYER)
-        return;
-
+void ApplyLegacyWeapons(CHARACTER* c, const BYTE* Equipment, int ItemLevels)
+{
     BYTE  Type    = 0;
-    BYTE  ExtBit  = 0;
     short ExtType = 0;
 
     Type    = Equipment[0];
     ExtType = Equipment[11] & 0xF0;
     ExtType = (ExtType << 4) | Type;
 
-    int ItemLevels  = ((int)Equipment[5] << 16) + ((int)Equipment[6] << 8) + ((int)Equipment[7]);
+
     c->Wing.Level   = 0;
     c->Helper.Level = 0;
     if (ExtType == 0x0FFF)
@@ -148,8 +133,11 @@ void ChangeCharacterExt(int Key, BYTE* Equipment, CHARACTER* pCharacter, OBJECT*
         c->Weapon[1].ExcellentFlags       = (Equipment[9] & 2) / 2;
         c->Weapon[1].AncientDiscriminator = (Equipment[10] & 2) / 2;
     }
+}
 
-    Type = (Equipment[4] >> 2) & 3;
+void ApplyLegacyWings(CHARACTER* c, const BYTE* Equipment)
+{
+    BYTE Type = (Equipment[4] >> 2) & 3;
 
     //신규캐릭터 추가로 인한 날개 인덱스 확장 구조변경
     if (Type == 1)  //1차 날개
@@ -212,100 +200,85 @@ void ChangeCharacterExt(int Key, BYTE* Equipment, CHARACTER* pCharacter, OBJECT*
         c->Wing.ExcellentFlags       = 0;
         c->Wing.AncientDiscriminator = 0;
     }
+}
 
-    if (pHelper == NULL)
+void AttachMountForAppearance(int modelType, OBJECT& characterObject, OBJECT* previewHelper)
+{
+    if (previewHelper == nullptr)
+        CreateMount(modelType, characterObject.Position, &characterObject);
+    else
+        CreateMountSub(modelType, characterObject.Position, &characterObject, previewHelper);
+}
+
+int LegacyPetItemNumber(BYTE petBits)
+{
+    switch (petBits)
     {
-        DeleteMount(o);
-        if (c->Helper.Type >= MODEL_ITEM)
-            ThePetProcess().DeletePet(c, c->Helper.Type - MODEL_ITEM, true);
+        case 32:  return 64;
+        case 64:  return 65;
+        case 128: return 67;
+        case 224: return 80;
+        case 160: return 106;
+        case 96:  return 123;
+    }
+    return -1;
+}
+
+void ApplyLegacyCompanion(CHARACTER* character, const BYTE* equipment, OBJECT* previewHelper)
+{
+    auto& object = character->Object;
+    if (previewHelper == nullptr)
+    {
+        DeleteMount(&object);
+        if (character->Helper.Type >= MODEL_ITEM)
+            ThePetProcess().DeletePet(character, character->Helper.Type - MODEL_ITEM, true);
     }
     else
     {
-        pHelper->Live = false;
+        previewHelper->Live = false;
     }
-    Type = Equipment[4] & 3;
-    if (Type == 3)
+
+    constexpr BYTE kStandardHelperMask = 0x03;
+    constexpr BYTE kNoStandardHelper = 0x03;
+    constexpr BYTE kDinorantBit = 0x01;
+    constexpr BYTE kSpecialPetMask = 0xE0;
+    const BYTE helperBits = equipment[4] & kStandardHelperMask;
+    if (helperBits == kNoStandardHelper)
     {
-        Type = Equipment[9] & 0x01;
-        if (Type == 1)
+        if (equipment[9] & kDinorantBit)
         {
-            c->Helper.Type = MODEL_HORN_OF_DINORANT;
-            if (pHelper == NULL)
-                CreateMount(MODEL_PEGASUS, o->Position, o);
-            else
-                CreateMountSub(MODEL_PEGASUS, o->Position, o, pHelper);
+            character->Helper.Type = MODEL_HORN_OF_DINORANT;
+            AttachMountForAppearance(MODEL_PEGASUS, object, previewHelper);
         }
         else
         {
-            c->Helper.Type                 = -1;
-            c->Helper.ExcellentFlags       = 0;
-            c->Helper.AncientDiscriminator = 0;
+            character->Helper.Type = -1;
+            character->Helper.ExcellentFlags = 0;
+            character->Helper.AncientDiscriminator = 0;
         }
+        return;
     }
-    else
+
+    const BYTE specialPetBits = equipment[15] & kSpecialPetMask;
+    const int petItemNumber = LegacyPetItemNumber(specialPetBits);
+    if (petItemNumber >= 0)
     {
-        BYTE _temp = Equipment[15] & 0xE0;
-
-        if (32 == _temp || 64 == _temp || 128 == _temp || 224 == _temp || 160 == _temp || 96 == _temp)
-        {
-            short _type = 0;
-            switch (_temp)
-            {
-                case 32:
-                    _type = 64;
-                    break;
-                case 64:
-                    _type = 65;
-                    break;
-                case 128:
-                    _type = 67;
-                    break;
-                case 224:
-                    _type = 80;
-                    break;
-                case 160:
-                    _type = 106;
-                    break;
-                case 96:
-                    _type = 123;
-                    break;
-            }
-
-            c->Helper.Type = MODEL_HELPER + _type;
-
-            ThePetProcess().CreatePet(ITEM_HELPER + _type, c->Helper.Type, o->Position, c);
-        }
-        else
-        {
-            c->Helper.Type     = MODEL_HELPER + Type;
-            int  HelperType    = 0;
-            BOOL bCreateHelper = TRUE;
-            switch (Type)
-            {
-                case 0:
-                    HelperType = MODEL_HELPER;
-                    break;
-                case 2:
-                    HelperType = MODEL_UNICON;
-                    break;
-                case 3:
-                    HelperType = MODEL_PEGASUS;
-                    break;
-                default:
-                    bCreateHelper = FALSE;
-                    break;
-            }
-            if (bCreateHelper == TRUE)
-            {
-                if (pHelper == NULL)
-                    CreateMount(HelperType, o->Position, o);
-                else
-                    CreateMountSub(HelperType, o->Position, o, pHelper);
-            }
-        }
+        character->Helper.Type = MODEL_HELPER + petItemNumber;
+        ThePetProcess().CreatePet(ITEM_HELPER + petItemNumber, character->Helper.Type, object.Position, character);
+        return;
     }
 
-    Type = Equipment[11] & 0x01;
+    character->Helper.Type = MODEL_HELPER + helperBits;
+    if (helperBits == 0)
+        AttachMountForAppearance(MODEL_HELPER, object, previewHelper);
+    else if (helperBits == 2)
+        AttachMountForAppearance(MODEL_UNICON, object, previewHelper);
+}
+
+void ApplyLegacyDarkHorse(CHARACTER* c, const BYTE* Equipment, OBJECT* pHelper)
+{
+    auto* o = &c->Object;
+    const BYTE Type = Equipment[11] & 0x01;
     if (Type == 1)
     {
         c->Helper.Type = MODEL_DARK_HORSE_ITEM;
@@ -314,8 +287,12 @@ void ChangeCharacterExt(int Key, BYTE* Equipment, CHARACTER* pCharacter, OBJECT*
         else
             CreateMountSub(MODEL_DARK_HORSE, o->Position, o, pHelper);
     }
+}
 
-    Type = Equipment[11] & 0x04;
+void ApplyLegacyFenrir(CHARACTER* c, const BYTE* Equipment, OBJECT* pHelper)
+{
+    auto* o = &c->Object;
+    BYTE Type = Equipment[11] & 0x04;
     if (Type == 4)
     {
         c->Helper.Type = MODEL_HORN_OF_FENRIR;
@@ -358,9 +335,12 @@ void ChangeCharacterExt(int Key, BYTE* Equipment, CHARACTER* pCharacter, OBJECT*
                 CreateMountSub(MODEL_FENRIR_RED, o->Position, o, pHelper);
         }
     }
+}
 
+void ApplyLegacyAdditionalParts(CHARACTER* c, const BYTE* Equipment)
+{
     DeleteParts(c);
-    Type = (Equipment[11] >> 1) & 0x01;
+    const BYTE Type = (Equipment[11] >> 1) & 0x01;
     if (Type == 1)
     {
         if (c->EtcPart <= 0 || c->EtcPart > 3)
@@ -375,99 +355,68 @@ void ChangeCharacterExt(int Key, BYTE* Equipment, CHARACTER* pCharacter, OBJECT*
             c->EtcPart = 0;
         }
     }
-
-    if (c->Change)
-        return;
-
-    ExtType = (Equipment[2] >> 4) + ((Equipment[8] >> 7) & 1) * 16 + (Equipment[12] & 15) * 32;
-    if (ExtType == 0x1FF)
-    {
-        c->BodyPart[BODYPART_HELM].Type                 = static_cast<int>(MODEL_BODY_HELM) + c->SkinIndex;
-        c->BodyPart[BODYPART_HELM].Level                = 0;
-        c->BodyPart[BODYPART_HELM].ExcellentFlags       = 0;
-        c->BodyPart[BODYPART_HELM].AncientDiscriminator = 0;
-    }
-    else
-    {
-        c->BodyPart[BODYPART_HELM].Type                 = MODEL_HELM + ExtType;
-        c->BodyPart[BODYPART_HELM].Level                = LevelConvert((ItemLevels >> 6) & 7);
-        c->BodyPart[BODYPART_HELM].ExcellentFlags       = (Equipment[9] & 128) / 128;
-        c->BodyPart[BODYPART_HELM].AncientDiscriminator = (Equipment[10] & 128) / 128;
-    }
-
-    ExtType = (Equipment[2] & 15) + ((Equipment[8] >> 6) & 1) * 16 + ((Equipment[13] >> 4) & 15) * 32;
-    if (ExtType == 0x1FF)
-    {
-        c->BodyPart[BODYPART_ARMOR].Type                 = static_cast<int>(MODEL_BODY_ARMOR) + c->SkinIndex;
-        c->BodyPart[BODYPART_ARMOR].Level                = 0;
-        c->BodyPart[BODYPART_ARMOR].ExcellentFlags       = 0;
-        c->BodyPart[BODYPART_ARMOR].AncientDiscriminator = 0;
-    }
-    else
-    {
-        c->BodyPart[BODYPART_ARMOR].Type                 = MODEL_ARMOR + ExtType;
-        c->BodyPart[BODYPART_ARMOR].Level                = LevelConvert((ItemLevels >> 9) & 7);
-        c->BodyPart[BODYPART_ARMOR].ExcellentFlags       = (Equipment[9] & 64) / 64;
-        c->BodyPart[BODYPART_ARMOR].AncientDiscriminator = (Equipment[10] & 64) / 64;
-    }
-
-    ExtType = (Equipment[3] >> 4) + ((Equipment[8] >> 5) & 1) * 16 + (Equipment[13] & 15) * 32;
-    if (ExtType == 0x1FF)
-    {
-        c->BodyPart[BODYPART_PANTS].Type                 = static_cast<int>(MODEL_BODY_PANTS) + c->SkinIndex;
-        c->BodyPart[BODYPART_PANTS].Level                = 0;
-        c->BodyPart[BODYPART_PANTS].ExcellentFlags       = 0;
-        c->BodyPart[BODYPART_PANTS].AncientDiscriminator = 0;
-    }
-    else
-    {
-        c->BodyPart[BODYPART_PANTS].Type                 = MODEL_PANTS + ExtType;
-        c->BodyPart[BODYPART_PANTS].Level                = LevelConvert((ItemLevels >> 12) & 7);
-        c->BodyPart[BODYPART_PANTS].ExcellentFlags       = (Equipment[9] & 32) / 32;
-        c->BodyPart[BODYPART_PANTS].AncientDiscriminator = (Equipment[10] & 32) / 32;
-    }
-
-    ExtType = (Equipment[3] & 15) + ((Equipment[8] >> 4) & 1) * 16 + ((Equipment[14] >> 4) & 15) * 32;
-    if (ExtType == 0x1FF)
-    {
-        c->BodyPart[BODYPART_GLOVES].Type                 = static_cast<int>(MODEL_BODY_GLOVES) + c->SkinIndex;
-        c->BodyPart[BODYPART_GLOVES].Level                = 0;
-        c->BodyPart[BODYPART_GLOVES].ExcellentFlags       = 0;
-        c->BodyPart[BODYPART_GLOVES].AncientDiscriminator = 0;
-    }
-    else
-    {
-        c->BodyPart[BODYPART_GLOVES].Type                 = MODEL_GLOVES + ExtType;
-        c->BodyPart[BODYPART_GLOVES].Level                = LevelConvert((ItemLevels >> 15) & 7);
-        c->BodyPart[BODYPART_GLOVES].ExcellentFlags       = (Equipment[9] & 16) / 16;
-        c->BodyPart[BODYPART_GLOVES].AncientDiscriminator = (Equipment[10] & 16) / 16;
-    }
-
-    ExtType = (Equipment[4] >> 4) + ((Equipment[8] >> 3) & 1) * 16 + (Equipment[14] & 15) * 32;
-    if (ExtType == 0x1FF)
-    {
-        c->BodyPart[BODYPART_BOOTS].Type                 = static_cast<int>(MODEL_BODY_BOOTS) + c->SkinIndex;
-        c->BodyPart[BODYPART_BOOTS].Level                = 0;
-        c->BodyPart[BODYPART_BOOTS].ExcellentFlags       = 0;
-        c->BodyPart[BODYPART_BOOTS].AncientDiscriminator = 0;
-    }
-    else
-    {
-        c->BodyPart[BODYPART_BOOTS].Type                 = MODEL_BOOTS + ExtType;
-        c->BodyPart[BODYPART_BOOTS].Level                = LevelConvert((ItemLevels >> 18) & 7);
-        c->BodyPart[BODYPART_BOOTS].ExcellentFlags       = (Equipment[9] & 8) / 8;
-        c->BodyPart[BODYPART_BOOTS].AncientDiscriminator = (Equipment[10] & 8) / 8;
-    }
-
-    c->ExtendState = Equipment[10] & 0x01;
-
-    ChangeChaosCastleUnit(c);
-    SetCharacterScale(c);
 }
 
-void ReadEquipmentExtended(int Key, BYTE flags, BYTE* Equipment, CHARACTER* pCharacter, OBJECT* pHelper)
+struct LegacyArmorField
 {
-    if (Equipment == nullptr)
+    int bodyPart;
+    int unequippedModel;
+    int equippedModelBase;
+    int lowIndexByte;
+    int lowIndexShift;
+    int highBitShift;
+    int upperIndexByte;
+    int upperIndexShift;
+    int levelShift;
+    int featureMask;
+};
+
+// The legacy viewport packet spreads each nine-bit armor index over three bytes.
+// Table order must match the rendered body slots and the level-bit order.
+constexpr LegacyArmorField kLegacyArmorFields[] = {
+    {BODYPART_HELM,   MODEL_BODY_HELM,   MODEL_HELM,   2, 4, 7, 12, 0,  6, 128},
+    {BODYPART_ARMOR,  MODEL_BODY_ARMOR,  MODEL_ARMOR,  2, 0, 6, 13, 4,  9,  64},
+    {BODYPART_PANTS,  MODEL_BODY_PANTS,  MODEL_PANTS,  3, 4, 5, 13, 0, 12,  32},
+    {BODYPART_GLOVES, MODEL_BODY_GLOVES, MODEL_GLOVES, 3, 0, 4, 14, 4, 15,  16},
+    {BODYPART_BOOTS,  MODEL_BODY_BOOTS,  MODEL_BOOTS,  4, 4, 3, 14, 0, 18,   8},
+};
+
+void ApplyLegacyArmor(CHARACTER* character, const BYTE* equipment, int packedLevels)
+{
+    constexpr int kEmptyArmorIndex = 0x1FF;
+    constexpr int kExcellentFlagsByte = 9;
+    constexpr int kAncientFlagsByte = 10;
+    constexpr int kArmorIndexMiddleBitByte = 8;
+
+    for (const auto& field : kLegacyArmorFields)
+    {
+        auto& part = character->BodyPart[field.bodyPart];
+        const int lowBits = (equipment[field.lowIndexByte] >> field.lowIndexShift) & 15;
+        const int middleBit = (equipment[kArmorIndexMiddleBitByte] >> field.highBitShift) & 1;
+        const int upperBits = (equipment[field.upperIndexByte] >> field.upperIndexShift) & 15;
+        const int itemIndex = lowBits + middleBit * 16 + upperBits * 32;
+
+        if (itemIndex == kEmptyArmorIndex)
+        {
+            part.Type = field.unequippedModel + character->SkinIndex;
+            part.Level = 0;
+            part.ExcellentFlags = 0;
+            part.AncientDiscriminator = 0;
+            continue;
+        }
+
+        const int wireLevel = (packedLevels >> field.levelShift) & 7;
+        part.Type = field.equippedModelBase + itemIndex;
+        part.Level = LevelConvert(wireLevel);
+        part.ExcellentFlags = (equipment[kExcellentFlagsByte] & field.featureMask) / field.featureMask;
+        part.AncientDiscriminator = (equipment[kAncientFlagsByte] & field.featureMask) / field.featureMask;
+    }
+}
+}
+
+void ChangeCharacterExt(int Key, BYTE* Equipment, CHARACTER* pCharacter, OBJECT* pHelper)
+{
+    if (Equipment == NULL)
         return;
 
     CHARACTER* c;
@@ -484,129 +433,151 @@ void ReadEquipmentExtended(int Key, BYTE flags, BYTE* Equipment, CHARACTER* pCha
     if (o->Type != MODEL_PLAYER)
         return;
 
-    c->ExtendState = (flags & 0x10) > 0;
-    int offset     = 0;
-    for (int i = 0; i < 2; i++)
-    {
-        c->Weapon[i].Type                 = -1;
-        c->Weapon[i].ExcellentFlags       = 0;
-        c->Weapon[i].AncientDiscriminator = 0;
-        if (Equipment[offset] != 0xFF || Equipment[offset + 1] != 0xFF)
-        {
-            short number      = MAKEWORD(Equipment[offset + 1], Equipment[offset] & 0xF);
-            BYTE  group       = (Equipment[offset] & 0xF0) >> 4;
-            bool  isAncient   = Equipment[offset + 2] & 0x04;
-            bool  isExcellent = Equipment[offset + 2] & 0x08;
-            BYTE  glowLevel   = (Equipment[offset + 2] & 0xF0) >> 4;
-            if (number >= MAX_ITEM_INDEX)
-            {
-                // not supported yet!
-            }
-            else if (group == ITEM_GROUP_HELPER && number == ITEM_NUMBER_DARK_SPIRIT)
-            {
-                PET_INFO* pPetInfo = (c == Hero && Hero != nullptr)
-                                         ? giPetManager::GetPetInfo(&CharacterMachine->Equipment[i])
-                                         : c->GetEquipedPetInfo(PET_TYPE_DARK_SPIRIT);
-                giPetManager::CreatePetDarkSpirit(c);
-                if (!gMapManager.InChaosCastle() && c->m_pPet != nullptr && pPetInfo != nullptr)
-                    ((CSPetSystem*)c->m_pPet)->SetPetInfo(pPetInfo);
-            }
-            else
-            {
-                auto modelOffset                  = group * MAX_ITEM_INDEX + number;
-                c->Weapon[i].Type                 = MODEL_ITEM + modelOffset;
-                c->Weapon[i].Level                = LevelConvert(glowLevel);
-                c->Weapon[i].ExcellentFlags       = isExcellent;
-                c->Weapon[i].AncientDiscriminator = isAncient;
-            }
-        }
+    int ItemLevels  = ((int)Equipment[5] << 16) + ((int)Equipment[6] << 8) + ((int)Equipment[7]);
+    ApplyLegacyWeapons(c, Equipment, ItemLevels);
+    ApplyLegacyWings(c, Equipment);
 
-        offset += 3;
-    }
+    ApplyLegacyCompanion(c, Equipment, pHelper);
+    ApplyLegacyDarkHorse(c, Equipment, pHelper);
+    ApplyLegacyFenrir(c, Equipment, pHelper);
 
-    DeleteParts(c);
+    ApplyLegacyAdditionalParts(c, Equipment);
     if (c->Change)
-    {
-        // todo: is this the correct place to return?
         return;
-    }
 
-    short bodyParts[] = {0, MODEL_BODY_HELM, MODEL_BODY_ARMOR, MODEL_BODY_PANTS, MODEL_BODY_GLOVES, MODEL_BODY_BOOTS};
-    for (int i = 1; i < MAX_BODYPART; i++)
+    ApplyLegacyArmor(c, Equipment, ItemLevels);
+    c->ExtendState = Equipment[10] & 0x01;
+
+    ChangeChaosCastleUnit(c);
+    SetCharacterScale(c);
+}
+
+namespace
+{
+constexpr int kExtendedSlotBytes = 3;
+constexpr int kExtendedWingBytes = 2;
+constexpr int kWeaponSlots = 2;
+constexpr int kExtendedBodyStart = kWeaponSlots * kExtendedSlotBytes;
+constexpr int kExtendedWingStart = kExtendedBodyStart + (MAX_BODYPART - 1) * kExtendedSlotBytes;
+constexpr int kExtendedHelperStart = kExtendedWingStart + kExtendedWingBytes;
+
+bool IsEmptyExtendedSlot(const BYTE* slot)
+{
+    return slot[0] == 0xFF && slot[1] == 0xFF;
+}
+
+int GetExtendedItemNumber(const BYTE* slot)
+{
+    return MAKEWORD(slot[1], slot[0] & 0x0F);
+}
+
+int GetExtendedItemGroup(const BYTE* slot)
+{
+    return (slot[0] & 0xF0) >> 4;
+}
+
+void ApplyExtendedItemModel(PART_t& part, int group, int number, BYTE appearance)
+{
+    const int modelOffset = group * MAX_ITEM_INDEX + number;
+    const BYTE glowLevel = (appearance & 0xF0) >> 4;
+    const bool isAncient = (appearance & 0x04) != 0;
+    const bool isExcellent = (appearance & 0x08) != 0;
+
+    part.Type = MODEL_ITEM + modelOffset;
+    part.Level = LevelConvert(glowLevel);
+    part.ExcellentFlags = isExcellent;
+    part.AncientDiscriminator = isAncient;
+}
+
+void ApplyExtendedWeapons(CHARACTER* character, const BYTE* equipment)
+{
+    for (int index = 0; index < kWeaponSlots; ++index)
     {
-        c->BodyPart[i].Type                 = bodyParts[i] + c->SkinIndex;
-        c->BodyPart[i].ExcellentFlags       = 0;
-        c->BodyPart[i].AncientDiscriminator = 0;
-        c->BodyPart[i].Level                = 0;
+        auto& part = character->Weapon[index];
+        part.Type = -1;
+        part.ExcellentFlags = 0;
+        part.AncientDiscriminator = 0;
 
-        if (Equipment[offset] != 0xFF || Equipment[offset + 1] != 0xFF)
+        const BYTE* slot = equipment + index * kExtendedSlotBytes;
+        if (IsEmptyExtendedSlot(slot))
+            continue;
+        const int number = GetExtendedItemNumber(slot);
+        if (number >= MAX_ITEM_INDEX)
+            continue;
+
+        const int group = GetExtendedItemGroup(slot);
+        const bool isDarkSpirit = group == ITEM_GROUP_HELPER && number == ITEM_NUMBER_DARK_SPIRIT;
+        if (isDarkSpirit)
         {
-            short number      = MAKEWORD(Equipment[offset + 1], Equipment[offset] & 0xF);
-            BYTE  group       = (Equipment[offset] & 0xF0) >> 4;
-            BYTE  glowLevel   = (Equipment[offset + 2] & 0xF0) >> 4;
-            bool  isAncient   = Equipment[offset + 2] & 0x04;
-            bool  isExcellent = Equipment[offset + 2] & 0x08;
-
-            if (number >= MAX_ITEM_INDEX)
-            {
-                // not supported
-            }
-            else
-            {
-                auto modelOffset                    = group * MAX_ITEM_INDEX + number;
-                c->BodyPart[i].Type                 = MODEL_ITEM + modelOffset;
-                c->BodyPart[i].Level                = LevelConvert(glowLevel);
-                c->BodyPart[i].ExcellentFlags       = isExcellent;
-                c->BodyPart[i].AncientDiscriminator = isAncient;
-            }
+            PET_INFO* petInfo = character == Hero && Hero != nullptr
+                                    ? giPetManager::GetPetInfo(&CharacterMachine->Equipment[index])
+                                    : character->GetEquipedPetInfo(PET_TYPE_DARK_SPIRIT);
+            giPetManager::CreatePetDarkSpirit(character);
+            if (!gMapManager.InChaosCastle() && character->m_pPet != nullptr && petInfo != nullptr)
+                static_cast<CSPetSystem*>(character->m_pPet)->SetPetInfo(petInfo);
+            continue;
         }
 
-        offset += 3;
+        ApplyExtendedItemModel(part, group, number, slot[2]);
     }
+}
 
-    // Wings:
+void ApplyExtendedArmor(CHARACTER* character, const BYTE* equipment)
+{
+    constexpr short kDefaultBodyModels[] = {
+        0, MODEL_BODY_HELM, MODEL_BODY_ARMOR, MODEL_BODY_PANTS, MODEL_BODY_GLOVES, MODEL_BODY_BOOTS
+    };
+    for (int index = 1; index < MAX_BODYPART; ++index)
     {
-        c->Wing.Type  = -1;
-        c->Wing.Level = 0;
+        auto& part = character->BodyPart[index];
+        part.Type = kDefaultBodyModels[index] + character->SkinIndex;
+        part.ExcellentFlags = 0;
+        part.AncientDiscriminator = 0;
+        part.Level = 0;
 
-        if (Equipment[offset] != 0xFF || Equipment[offset + 1] != 0xFF)
-        {
-            short number = MAKEWORD(Equipment[offset + 1], Equipment[offset] & 0xF);
-            BYTE  group  = (Equipment[offset] & 0xF0) >> 4;
-            if (number >= MAX_ITEM_INDEX)
-            {
-                // not supported
-            }
-            else
-            {
-                auto modelOffset = group * MAX_ITEM_INDEX + number;
-                c->Wing.Type     = MODEL_ITEM + modelOffset;
-            }
-        }
-
-        offset += 2;
+        const BYTE* slot = equipment + kExtendedBodyStart + (index - 1) * kExtendedSlotBytes;
+        if (IsEmptyExtendedSlot(slot))
+            continue;
+        const int number = GetExtendedItemNumber(slot);
+        if (number < MAX_ITEM_INDEX)
+            ApplyExtendedItemModel(part, GetExtendedItemGroup(slot), number, slot[2]);
     }
+}
 
-    // Helper:
-    const int oldHelperType = c->Helper.Type;
-    int       HelperVariant = 0;
-    {
-        c->Helper.Type  = -1;
-        c->Helper.Level = 0;
+void ApplyExtendedWing(CHARACTER* character, const BYTE* slot)
+{
+    character->Wing.Type = -1;
+    character->Wing.Level = 0;
+    if (IsEmptyExtendedSlot(slot))
+        return;
 
-        if (Equipment[offset] != 0xFF || Equipment[offset + 1] != 0xFF)
-        {
-            short number     = Equipment[offset + 1] + ((Equipment[offset] & 0xF) << 8);
-            short itemNumber = number & (MAX_ITEM_INDEX - 1);
-            HelperVariant    = (Equipment[offset] & 0xE) >> 1;
-            BYTE group       = (Equipment[offset] & 0xF0) >> 4;
-            auto modelOffset = group * MAX_ITEM_INDEX + itemNumber;
-            c->Helper.Type   = MODEL_ITEM + modelOffset;
-        }
+    const int number = GetExtendedItemNumber(slot);
+    if (number >= MAX_ITEM_INDEX)
+        return;
+    const int group = GetExtendedItemGroup(slot);
+    const int modelOffset = group * MAX_ITEM_INDEX + number;
+    character->Wing.Type = MODEL_ITEM + modelOffset;
+}
 
-        // offset += 2;
-    }
+int ApplyExtendedHelperModel(CHARACTER* character, const BYTE* slot)
+{
+    character->Helper.Type = -1;
+    character->Helper.Level = 0;
+    if (IsEmptyExtendedSlot(slot))
+        return 0;
 
+    const int number = GetExtendedItemNumber(slot);
+    const int itemNumber = number & (MAX_ITEM_INDEX - 1);
+    const int helperVariant = (slot[0] & 0x0E) >> 1;
+    const int group = GetExtendedItemGroup(slot);
+    const int modelOffset = group * MAX_ITEM_INDEX + itemNumber;
+    character->Helper.Type = MODEL_ITEM + modelOffset;
+    return helperVariant;
+}
+
+void ClearPreviousExtendedHelper(CHARACTER* c, int oldHelperType, OBJECT* pHelper)
+{
+    auto* o = &c->Object;
     if (pHelper == nullptr)
     {
         DeleteMount(o);
@@ -617,7 +588,11 @@ void ReadEquipmentExtended(int Key, BYTE flags, BYTE* Equipment, CHARACTER* pCha
     {
         pHelper->Live = false;
     }
+}
 
+void AttachExtendedHelper(CHARACTER* c, int HelperVariant, OBJECT* pHelper)
+{
+    auto* o = &c->Object;
     switch (c->Helper.Type)
     {
         case MODEL_GUARDIAN_ANGEL:
@@ -677,6 +652,41 @@ void ReadEquipmentExtended(int Key, BYTE flags, BYTE* Equipment, CHARACTER* pCha
                 CreateMountSub(type, o->Position, o, pHelper);
             break;
     }
+}
+}
+
+void ReadEquipmentExtended(int Key, BYTE flags, BYTE* Equipment, CHARACTER* pCharacter, OBJECT* pHelper)
+{
+    if (Equipment == nullptr)
+        return;
+
+    CHARACTER* c;
+    if (pCharacter == NULL)
+    {
+        if (Key < 0 || Key >= MAX_CHARACTERS_CLIENT)
+            return;
+        c = &CharactersClient[Key];
+    }
+    else
+        c = pCharacter;
+
+    if (c->Object.Type != MODEL_PLAYER)
+        return;
+
+    c->ExtendState = (flags & 0x10) > 0;
+    ApplyExtendedWeapons(c, Equipment);
+
+    DeleteParts(c);
+    if (c->Change)
+        return;
+
+    ApplyExtendedArmor(c, Equipment);
+    ApplyExtendedWing(c, Equipment + kExtendedWingStart);
+
+    const int oldHelperType = c->Helper.Type;
+    const int helperVariant = ApplyExtendedHelperModel(c, Equipment + kExtendedHelperStart);
+    ClearPreviousExtendedHelper(c, oldHelperType, pHelper);
+    AttachExtendedHelper(c, helperVariant, pHelper);
 
     c->EtcPart = 0;
     if ((flags & 0x20) > 0)
@@ -686,4 +696,92 @@ void ReadEquipmentExtended(int Key, BYTE flags, BYTE* Equipment, CHARACTER* pCha
 
     ChangeChaosCastleUnit(c);
     SetCharacterScale(c);
+}
+
+namespace
+{
+int ItemAppearanceModel(const ITEM& item)
+{
+    return item.Type == -1 ? -1 : item.Type + MODEL_ITEM;
+}
+
+void ApplyLocalWeaponAppearance(PART_t& part, const ITEM& item)
+{
+    part.Type = ItemAppearanceModel(item);
+    part.Level = item.Level;
+    part.ExcellentFlags = item.ExcellentFlags;
+    part.AncientDiscriminator = item.AncientDiscriminator;
+}
+
+struct LocalArmorSlot
+{
+    int equippedItem;
+    int bodyPart;
+    int baseSkinModel;
+};
+
+constexpr LocalArmorSlot kLocalArmorSlots[] = {
+    {EQUIPMENT_HELM,   BODYPART_HELM,   MODEL_BODY_HELM},
+    {EQUIPMENT_ARMOR,  BODYPART_ARMOR,  MODEL_BODY_ARMOR},
+    {EQUIPMENT_PANTS,  BODYPART_PANTS,  MODEL_BODY_PANTS},
+    {EQUIPMENT_GLOVES, BODYPART_GLOVES, MODEL_BODY_GLOVES},
+    {EQUIPMENT_BOOTS,  BODYPART_BOOTS,  MODEL_BODY_BOOTS},
+};
+
+void ApplyLocalArmorAppearance(CHARACTER* character, const ITEM* equipment)
+{
+    for (const auto& slot : kLocalArmorSlots)
+    {
+        const auto& item = equipment[slot.equippedItem];
+        auto& part = character->BodyPart[slot.bodyPart];
+        if (item.Type == -1)
+        {
+            part.Type = slot.baseSkinModel + character->SkinIndex;
+            part.Level = 0;
+            part.ExcellentFlags = 0;
+            part.AncientDiscriminator = 0;
+        }
+        else
+        {
+            ApplyLocalWeaponAppearance(part, item);
+        }
+    }
+}
+
+bool CanRefreshClassIdlePose(const OBJECT& object)
+{
+    const bool isChaosCastle = gMapManager.InChaosCastle();
+    const bool isPosing = Engine::Object::IsSitOrPoseAction(object.CurrentAction);
+    const bool isAttacking = Engine::Object::IsAttackAction(object.CurrentAction);
+    return !isChaosCastle && !isPosing && !isAttacking;
+}
+}
+
+void SetCharacterClass(CHARACTER* character)
+{
+    if (character->Object.Type != MODEL_PLAYER)
+        return;
+
+    const ITEM* equipment = CharacterMachine->Equipment;
+    ApplyLocalWeaponAppearance(character->Weapon[0], equipment[EQUIPMENT_WEAPON_RIGHT]);
+    ApplyLocalWeaponAppearance(character->Weapon[1], equipment[EQUIPMENT_WEAPON_LEFT]);
+
+    const auto& wing = equipment[EQUIPMENT_WING];
+    character->Wing.Type = ItemAppearanceModel(wing);
+    character->Wing.Level = wing.Level;
+
+    const auto& helper = equipment[EQUIPMENT_HELPER];
+    character->Helper.Type = ItemAppearanceModel(helper);
+    character->Helper.Level = helper.Level;
+
+    if (CanRefreshClassIdlePose(character->Object))
+        SetPlayerStop(character);
+
+    ApplyLocalArmorAppearance(character, equipment);
+    ChangeChaosCastleUnit(character);
+    SetCharacterScale(character);
+    if (character == Hero)
+        CheckFullSet(Hero);
+
+    CharacterMachine->CalculateAll();
 }
