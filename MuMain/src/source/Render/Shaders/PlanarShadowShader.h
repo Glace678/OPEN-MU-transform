@@ -27,14 +27,10 @@ public:
     // through this shader's own VAO/VBO. Only valid to call while Begin() is active.
     void Draw(const float* vertices, int vertexCount);
 
-    // DXP-20 increment 3: draws directly from a caller-owned VAO (BMD::m_VAO_StaticGPU, the same
-    // rest-pose-position + bone-index buffer BMDMeshShader's GPU skinning path draws from) instead
-    // of re-skinning on the CPU into `vertices` first. Skins in-shader from BoneMatrices (binding 2,
-    // populated by BoneUBO::UploadBones() — caller must upload before calling this), then applies
-    // the same ground-skew projection as Draw(). `skinOrigin`/`skinScale` mirror RenderMesh's
-    // gpuBodyOrigin/gpuBodyScale (nullptr/1.0 when bone matrices already encode world position).
-    // Only valid to call while Begin() is active.
-    void DrawGPUSkinned(GLuint vao, int baseCorner, int vertexCount, const float* skinOrigin, float skinScale);
+    // Draw a contiguous range from the model's indexed rest pose. The caller binds
+    // the palette and supplies the same scale/origin used by the main body pass.
+    void DrawGPUSkinned(GLuint vao, unsigned firstIndex, unsigned indexCount, const float* skinOrigin,
+                        float skinScale, float restScale, float rotationScale);
 
     bool IsActive() const { return m_bActive; }
 
@@ -69,6 +65,10 @@ private:
     GLint m_locUseGPUSkin  = -1;  // DXP-20: 1 = skin a_Pos via BoneMatrices[a_BoneIndex] before the skew
     GLint m_locSkinOrigin  = -1;  // DXP-20: mirrors RenderMesh's gpuBodyOrigin (world placement of skinned rest pose)
     GLint m_locSkinScale   = -1;  // DXP-20: mirrors RenderMesh's gpuBodyScale
+
+    GLint m_locRestScale     = -1;
+    GLint m_locRotationScale = -1;
+    bool m_bIndexedPoseActive = false;
 
     GLuint m_VAO         = 0;
     GLuint m_VBO         = 0;

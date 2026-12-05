@@ -2,10 +2,13 @@
 #define __ZZZBMD_H__
 
 #include <vector>
+#include <memory>
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string>
 #include "Render/Sprites/TextureScript.h"
+#include "Render/Models/SkeletalIndexRange.h"
 
 extern const float (*g_pActiveBoneTransform)[3][4];
 // Bumped by every SetActiveBoneTransform() call — lets BoneUBO detect "the pointer is
@@ -225,27 +228,16 @@ public:
 
     bool m_bCompletedAlloc;
 
-    GLuint m_VAO_Static;
-    GLuint m_VBO_Dynamic;  // Interleaved: Pos (3) | UV (2) | Color (4) = 9 floats per corner
-    GLuint m_EBO;
-
-    GLuint m_VAO_StaticGPU;   // VAO for GPU skinning path
-    GLuint m_VBO_StaticGeom;  // Static Interleaved VBO: RestPos(3) | UV(2) | RestNormal(3) | BoneIndex(1)
-    GLuint m_VBO_Color;       // Pre-allocated dynamic color buffer for GPU skinning path
-    bool   m_HasStaticGPUVBO;
-
-    // True once UploadStaticVBOs() has built the per-corner geometry arrays for this model
-    // (both m_VAO_StaticGPU's GPU-skin buffer AND the CPU dynamic-VBO fallback's
-    // m_MeshIndexCount/m_MeshIndexOffset bookkeeping are ready).
-    bool m_StaticGeomReady;
+    GLuint m_VAO_Static;     // VAO for previously CPU-transformed positions/normals
+    GLuint m_VBO_Dynamic;
+    GLuint m_EBO;            // Immutable uint32 index buffer, captured by m_VAO_StaticGPU
+    GLuint m_VAO_StaticGPU;
+    GLuint m_VBO_StaticGeom;
+    bool m_StaticUploadAttempted;
+    std::vector<Render::Skeletal::SkeletalMesh::IndexRange> m_SkeletalIndexRanges;
 
     float (*m_pCurrentBoneTransform)[3][4];  // Active bone matrix palette stored during Transform()
 
-    int* m_MeshUVOffset;
-    int* m_MeshIndexOffset;
-    int* m_MeshIndexCount;
-
-    bool m_DynBufsReady;
     bool m_LastTranslate;        // Set by Transform(): true=Translate mode (BodyOrigin/BodyScale shift world pos),
                                  // false=non-Translate mode (bone matrices already encode world position)
     vec3_t m_LastLightPosition;  // Set by Transform() when LightEnable: the per-body light direction
@@ -253,24 +245,24 @@ public:
                                  // RenderMesh()'s GPU-skinned draw to compute per-vertex lighting
                                  // in-shader instead of replaying IntensityTransform on the CPU (DXP-20).
 
-    // DXP-20 increment 4: lazy CPU-skin materialization. TransformCheap() stashes the skin
-    // request and bumps m_SkinStamp instead of eagerly filling VertexTransform/NormalTransform/
-    // IntensityTransform; EnsureCpuVertices()/EnsureCpuNormals() run the deferred work on first
-    // read per mesh per Transform() call. See DXP-20-inc4-plan.md.
-    // mutable: several consumers (e.g. AddMeshShadowTriangles()) are const methods that only read
-    // game state but still need to trigger materialization -- this is cache state, not object
-    // identity, same rationale as any other lazy-init pattern behind a const accessor.
-    mutable uint32_t m_SkinStamp;  // matches g_SkinStampCounter iff this BMD owns the scratch arrays right now
-    mutable bool     m_CpuVertsReady[MAX_MESH];  // per-mesh: VertexTransform[mesh] materialized under m_SkinStamp
-    mutable bool     m_CpuNormalsReady
-        [MAX_MESH];         // per-mesh: NormalTransform/IntensityTransform[mesh] materialized under m_SkinStamp
+    // Render-thread pose identity is separate from the ownership of each shared CPU scratch slice.
+    uint64_t m_SkinStamp{};
+    unsigned m_PoseVersion{};
+    float m_LastBodyScale{1.f};
+    vec3_t m_LastBodyOrigin{};
+    bool m_LastLightEnable{};
+    mutable uint64_t m_ExternalMask{};
+    using BoneRows = float[3][4];
+    std::unique_ptr<BoneRows[]> m_PaletteCopy;
+    int m_SkinBoneCount{1}; // cold-scanned mesh node extent, not the local skeleton count
+    struct ClothCache { std::array<size_t, MAX_MESH> offset{}; std::vector<float> positions; };
+    std::unique_ptr<ClothCache> m_ClothCopy;
+    void PrepareSkinStorage(); // load-time reservation; no allocations in Transform/Ensure/Mark
+    bool HasExternalVertices(int mesh) const;
     float m_LastSkinScale;  // Transform()'s `_Scale` arg, stashed for deferred materialization
     float m_LastBoneScale;  // global BoneScale AT TransformCheap() time (callers mutate the global right after)
 
-    std::vector<float> m_Staging;  // Pre-allocated CPU staging buffer (size = flatOffset * 9)
-
     void UploadStaticVBOs();
-    void UploadDynamicBuffers(int meshIndex, float alpha = 1.0f, int renderFlags = 0, float bodyLightScale = 1.0f);
     void ReleaseDynamicVBOs();
     void ReleaseStaticVBOs();
 
@@ -282,10 +274,9 @@ public:
           Velocity(0.f), CurrentAction(0), PriorAction(0), CurrentAnimation(0.f), CurrentAnimationFrame(0), Sounds{},
           renderCount(0), fTransformedSize(0.f), m_iBMDSeqID(0), bLightMap(false), bOffLight(false), iBillType(-1),
           m_bCompletedAlloc(false), m_VAO_Static(0), m_VBO_Dynamic(0), m_EBO(0), m_VAO_StaticGPU(0),
-          m_VBO_StaticGeom(0), m_VBO_Color(0), m_HasStaticGPUVBO(false), m_StaticGeomReady(false),
-          m_pCurrentBoneTransform(nullptr), m_MeshUVOffset(nullptr), m_MeshIndexOffset(nullptr),
-          m_MeshIndexCount(nullptr), m_DynBufsReady(false), m_LastTranslate(false), m_LastLightPosition{},
-          m_SkinStamp(0), m_CpuVertsReady{}, m_CpuNormalsReady{}, m_LastSkinScale(0.f), m_LastBoneScale(1.f),
+          m_VBO_StaticGeom(0), m_StaticUploadAttempted(false), m_pCurrentBoneTransform(nullptr),
+          m_LastTranslate(false), m_LastLightPosition{},
+          m_LastSkinScale(0.f), m_LastBoneScale(1.f),
           LightMapEnable(false)
     {
     }
@@ -300,10 +291,8 @@ public:
 
     bool PlayAnimation(float* AnimationFrame, float* PriorAnimationFrame, unsigned short* PriorAction, float Speed,
                        vec3_t Origin, vec3_t Angle);
-    // BoneMatrixCapacity: element count of the caller's BoneTransform buffer. The DXP-24 stale-slot
-    // fill writes identity into [NumBones, BoneMatrixCapacity) so UBO-uploaded full-size palettes
-    // never carry a previous model's matrices; callers passing a buffer smaller than MAX_BONES
-    // (e.g. the internal new vec34_t[NumBones] scratch arrays) MUST pass their real capacity.
+    // BoneMatrixCapacity is the destination's real element count, not the rig size.
+    // Unused/Dummy slots are initialized to identity before either CPU or GPU consumers read a pose.
     void Animation(float (*BoneTransform)[3][4], float AnimationFrame, float PriorAnimationFrame,
                    unsigned short PriorAction, vec3_t Angle, vec3_t HeadAngle, bool Parent = false,
                    bool Translate = true, const float (*ExtParentMatrix)[4] = nullptr, short CurrentAction = -1,
@@ -401,11 +390,14 @@ private:
     BMD(const BMD& b);
     bool OpenPackedModel(const std::wstring& modelPath, std::span<const std::uint8_t> fileData);
 
-    // DXP-20 increment 4: claims ownership of the shared scratch arrays (VertexTransform etc.)
-    // for this BMD if another BMD's TransformCheap()/claim ran since ours -- clears both ready
-    // arrays so stale per-mesh flags from before the eviction can't be mistaken for fresh data.
-    // No-op if this BMD already owns the scratch under the current stamp.
-    void ClaimSkinStamp() const;
+    void RenderMeshRange(int meshIndex, int meshEnd, int renderFlags, float alpha, int blendMeshIndex,
+                         float blendMeshAlpha, float blendMeshTextureCoordU, float blendMeshTextureCoordV,
+                         int explicitTextureIndex);
+    int FindMeshBatchEnd(int meshIndex, int renderFlags, int blendMeshIndex, int hiddenMesh,
+                         int explicitTextureIndex) const;
+    bool CanDrawIndexed(int meshIndex) const;
+    bool InitPreparedMeshBuffer();
+    void DrawPreparedMesh(int meshIndex, int renderFlags, const float* tint, float alpha, bool lightEnabled) const;
 
     void AddClothesShadowTriangles(void* pClothes, int clothesCount, float sx, float sy) const;
     void AddMeshShadowTriangles(int blendMesh, int hiddenMesh, int startMesh, int endMesh, float sx, float sy) const;
