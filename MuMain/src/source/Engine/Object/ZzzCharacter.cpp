@@ -12300,7 +12300,7 @@ void RenderCharacterNameAndSiegeMarks(AvatarRenderScratch& scratch)
     }
 }
 
-void RenderCharacterBackAndHandEquipment(AvatarRenderScratch& scratch)
+void RenderCriticalDamageWeaponAura(AvatarRenderScratch& scratch)
 {
     auto* c = scratch.character;
     auto* o = scratch.object;
@@ -12308,8 +12308,683 @@ void RenderCharacterBackAndHandEquipment(AvatarRenderScratch& scratch)
     auto& p = scratch.relative;
     auto& Position = scratch.position;
     auto& Light = scratch.light;
+    constexpr float CritDamageEffectInterval = 1200.0f;
+    if (g_isCharacterBuff(o, eBuff_Cloaking))
+        return;
+    if (!(g_isCharacterBuff(o, eBuff_AddCriticalDamage) && o->Kind == KIND_PLAYER && o->Type == MODEL_PLAYER &&
+          c->LastCritDamageEffect < WorldTime - CritDamageEffectInterval))
+        return;
+
+    c->LastCritDamageEffect = WorldTime;
+    bool  renderSkillWave   = (rand() % 20) ? true : false;
+    short weaponType        = -1;
+    Vector(0.f, 0.f, 0.f, p);
+    Vector(1.f, 0.6f, 0.3f, Light);
+    if (c->Weapon[0].Type != -1 &&
+        c->Weapon[0].Type != MODEL_ARROWS &&
+        c->Weapon[0].LinkBone >= 0 && c->Weapon[0].LinkBone < b->NumBones)
+    {
+        b->TransformPosition(o->BoneTransform[c->Weapon[0].LinkBone], p, Position, true);
+        if (c->Weapon[0].Type >= MODEL_BOW && c->Weapon[0].Type < MODEL_BOW + MAX_ITEM_INDEX)
+        {
+            weaponType = 1;
+        }
+        CreateEffect(BITMAP_FLARE_FORCE, Position, o->Angle, o->Light, 1, o, weaponType,
+                     c->Weapon[0].LinkBone);
+        if (renderSkillWave == false)
+        {
+            CreateEffect(MODEL_DARKLORD_SKILL, Position, o->Angle, Light, 0);
+        }
+    }
+    if (c->Weapon[1].Type != -1 && c->Weapon[1].Type != MODEL_BOLT &&
+        c->Weapon[1].LinkBone >= 0 && c->Weapon[1].LinkBone < b->NumBones &&
+        (c->Weapon[1].Type < MODEL_SHIELD || c->Weapon[1].Type >= MODEL_SHIELD + MAX_ITEM_INDEX))
+    {
+        b->TransformPosition(o->BoneTransform[c->Weapon[1].LinkBone], p, Position, true);
+        if (c->Weapon[1].Type >= MODEL_BOW && c->Weapon[1].Type < MODEL_BOW + MAX_ITEM_INDEX)
+        {
+            weaponType = 1;
+        }
+        CreateEffect(BITMAP_FLARE_FORCE, Position, o->Angle, o->Light, 1, o, weaponType,
+                     c->Weapon[1].LinkBone);
+        if (renderSkillWave == false)
+        {
+            CreateEffect(MODEL_DARKLORD_SKILL, Position, o->Angle, Light, 1);
+        }
+    }
+
+    PlayBuffer(SOUND_CRITICAL, o);
+}
+
+void UpdateEquippedWeaponAnimation(AvatarRenderScratch& scratch, PART_t* w)
+{
+    auto* o = scratch.object;
+    if (o->CurrentAction == PLAYER_ATTACK_BOW || o->CurrentAction == PLAYER_ATTACK_CROSSBOW ||
+        o->CurrentAction == PLAYER_ATTACK_FLY_BOW || o->CurrentAction == PLAYER_ATTACK_FLY_CROSSBOW)
+    {
+        if (w->Type == MODEL_STINGER_BOW)
+        {
+            w->CurrentAction = 1;
+        }
+        else
+        {
+            w->CurrentAction = 0;
+        }
+        w->PlaySpeed = Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_BOW].PlaySpeed;
+    }
+    else if (w->Type == MODEL_FLAIL)
+    {
+        if (o->CurrentAction >= PLAYER_ATTACK_SWORD_RIGHT1 &&
+            o->CurrentAction <= PLAYER_ATTACK_SWORD_RIGHT2)
+        {
+            w->CurrentAction = 2;
+            w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_SWORD_RIGHT1].PlaySpeed;
+        }
+        else
+        {
+            w->CurrentAction = 1;
+            w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed;
+        }
+    }
+    else if (w->Type == MODEL_CRYSTAL_SWORD)
+    {
+        w->CurrentAction = 0;
+        w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed * 2.f;
+    }
+    else if (w->Type == MODEL_STAFF_OF_RESURRECTION)
+    {
+        w->CurrentAction = 0;
+        w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed * 15.f;
+    }
+    else if (w->Type == MODEL_PHOENIX_SOUL_STAR)
+    {
+        if (w->AnimationFrame < 2.f)
+        {
+            w->CurrentAction = 0;
+            w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_RAGEFIGHTER].PlaySpeed * 1.5f;
+            PlayBuffer(SOUND_EMPIREGUARDIAN_DEFENDER_ATTACK02);
+        }
+        else
+        {
+            w->AnimationFrame = 2.f;
+        }
+    }
+    else if (w->Type >= MODEL_SWORD && w->Type < MODEL_SWORD + MAX_ITEM_INDEX)
+    {
+        w->CurrentAction = 0;
+        w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed;
+    }
+    else if (w->Type == MODEL_STINGER_BOW)
+    {
+        w->CurrentAction = 0;
+        w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed;
+    }
+    else if ((w->Type == MODEL_FROST_MACE) || (w->Type == MODEL_ABSOLUTE_SCEPTER))
+    {
+        w->CurrentAction = 0;
+        w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed;
+    }
+    else if (w->Type == MODEL_RAVEN_STICK)
+    {
+        w->CurrentAction = 0;
+        w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed;
+    }
+    else
+    {
+        w->CurrentAction       = 0;
+        w->PlaySpeed           = 0.f;
+        w->AnimationFrame      = 0.001f;
+        w->PriorAnimationFrame = 0.f;
+    }
+}
+
+void ChooseEquippedWeaponLight(AvatarRenderScratch& scratch, const PART_t* w)
+{
+    auto& Light = scratch.light;
     auto& Luminosity = scratch.luminosity;
+    if (w->Level >= 7)
+    {
+        Vector(Luminosity * 0.5f, Luminosity * 0.4f, Luminosity * 0.3f, Light);
+    }
+    else if (w->Level >= 5)
+    {
+        Vector(Luminosity * 0.3f, Luminosity * 0.3f, Luminosity * 0.5f, Light);
+    }
+    else if (w->Level >= 3)
+    {
+        Vector(Luminosity * 0.5f, Luminosity * 0.3f, Luminosity * 0.3f, Light);
+    }
+    else
+    {
+        Vector(Luminosity * 0.3f, Luminosity * 0.3f, Luminosity * 0.3f, Light);
+    }
+}
+
+struct HeldSwordGlow
+{
+    int model;
+    float length;
+    float height;
+};
+
+constexpr HeldSwordGlow kHeldSwordGlows[] = {
+    {MODEL_SWORD_OF_ASSASSIN, 110.f, 5.f},
+    {MODEL_BLADE, 110.f, 5.f},
+    {MODEL_DOUBLE_BLADE, 110.f, 5.f},
+    {MODEL_SERPENT_SWORD, 110.f, -5.f},
+    {MODEL_SWORD_OF_SALAMANDER, 110.f, -5.f},
+    {MODEL_FALCHION, 110.f, 0.f},
+    {MODEL_LIGHT_SABER, 110.f, 0.f},
+    {MODEL_LIGHTING_SWORD, 150.f, 0.f},
+    {MODEL_LEGENDARY_SWORD, 150.f, 0.f},
+    {MODEL_HELIACAL_SWORD, 160.f, 0.f},
+};
+
+bool TryRenderHeldSwordGlow(AvatarRenderScratch& scratch, const PART_t* w)
+{
+    auto* o = scratch.object;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    static constexpr auto glowBySword = [] {
+        std::array<const HeldSwordGlow*, MAX_ITEM_INDEX> indexed{};
+        for (const auto& glow : kHeldSwordGlows)
+            indexed[glow.model - MODEL_SWORD] = &glow;
+        return indexed;
+    }();
+    const auto modelIndex = w->Type - MODEL_SWORD;
+    if (modelIndex < 0 || modelIndex >= MAX_ITEM_INDEX)
+        return false;
+    const auto* glow = glowBySword[modelIndex];
+    if (!glow)
+        return false;
+
+    if (w->Type == MODEL_HELIACAL_SWORD)
+        Vector(Luminosity, Luminosity, Luminosity, Light);
+    Vector(0.f, -glow->length, glow->height, Position);
+    Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
+    CreateSprite(BITMAP_LIGHT, p, 1.4f, Light, o);
+    return true;
+}
+
+void RenderHeldDarkBreakerGlow(AvatarRenderScratch& scratch, const PART_t* w)
+{
+    auto* o = scratch.object;
+    auto& Position = scratch.position;
+    float Scale   = sinf(WorldTime * 0.004f) * 10.f + 20.f;
+    {
+        vec3_t pos1, pos2;
+
+        Vector(0.f, -20.f, -40.f, Position);
+        Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, pos1, true);
+        Vector(0.f, -160.f, -10.f, Position);
+        Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, pos2, true);
+        CreateJoint(BITMAP_FLARE + 1, pos1, pos2, o->Angle, 4, o, Scale);
+
+        Vector(0.f, -10.f, 28.f, Position);
+        Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, pos1, true);
+        Vector(0.f, -145.f, 18.f, Position);
+        Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, pos2, true);
+        CreateJoint(BITMAP_FLARE + 1, pos1, pos2, o->Angle, 4, o, Scale);
+    }
+}
+
+void RenderHeldThunderBladeGlow(AvatarRenderScratch& scratch, const PART_t* w)
+{
+    auto* o = scratch.object;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+
+    Vector(0.f, -20.f, 15.f, Position);
+    Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
+
+    float Scale = sinf(WorldTime * 0.004f) * 0.3f + 0.3f;
+    Vector(Scale * 0.2f, Scale * 0.2f, Scale * 1.f, Light);
+    CreateSprite(BITMAP_SHINY + 1, p, Scale + 1.f, Light, o, 0);
+
+    Vector(0.f, -133.f, 7.f, Position);
+    Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, Position, true);
+
+    Scale = (Scale * 20.f) + 20.f;
+    CreateJoint(BITMAP_JOINT_THUNDER, p, Position, o->Angle, 10, NULL, Scale);
+    CreateJoint(BITMAP_JOINT_THUNDER, p, Position, o->Angle, 10, NULL, Scale);
+    CreateJoint(BITMAP_JOINT_THUNDER, p, Position, o->Angle, 10, NULL, Scale);
+}
+
+void RenderHeldDragonSoulStaffGlow(AvatarRenderScratch& scratch, const PART_t* w)
+{
+    auto* o = scratch.object;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    Vector(0.f, -120.f, 5.f, Position);
+    Vector(Luminosity * 0.6f, Luminosity * 0.6f, Luminosity * 2.f, Light);
+    Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
+    CreateSprite(BITMAP_SHINY + 1, p, 1.5f, Light, o);
+    CreateSprite(BITMAP_LIGHT, p, Luminosity + 1.f, Light, o);
+
+    Vector(0.f, 100.f, 10.f, Position);
+    Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
+    CreateSprite(BITMAP_LIGHT, p, Luminosity + 1.f, Light, o);
+}
+
+void RenderHeldGorgonStaffGlow(AvatarRenderScratch& scratch, const PART_t* w)
+{
+    auto* o = scratch.object;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    Vector(0.f, -90.f, 0.f, Position);
+    Vector(Luminosity * 0.4f, Luminosity * 0.8f, Luminosity * 0.6f, Light);
+    Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
+    CreateSprite(BITMAP_SHINY + 1, p, 2.f, Light, o);
+}
+
+void RenderHeldLegendaryShieldGlow(AvatarRenderScratch& scratch, const PART_t* w)
+{
+    auto* o = scratch.object;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    Vector(20.f, 0.f, 0.f, Position);
+    Vector(Luminosity * 0.4f, Luminosity * 0.6f, Luminosity * 1.5f, Light);
+    Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
+    CreateSprite(BITMAP_SHINY + 1, p, 1.5f, Light, o);
+}
+
+void RenderHeldLegendaryStaffGlow(AvatarRenderScratch& scratch, const PART_t* w)
+{
+    auto* o = scratch.object;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    Vector(0.f, -145.f, 0.f, Position);
+    Vector(Luminosity * 0.4f, Luminosity * 0.6f, Luminosity * 1.f, Light);
+    Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
+    CreateSprite(BITMAP_SHINY + 1, p, 1.5f, Light, o);
+    CreateSprite(BITMAP_LIGHTNING + 1, p, 0.3f, Light, o);
+}
+
+void RenderHeldChaosLightningStaffGlow(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    Vector(Luminosity * 0.4f, Luminosity * 0.6f, Luminosity * 1.f, Light);
+    RenderBrightEffect(b, BITMAP_SHINY + 1, 27, 2.f, Light, o);
+
+    for (int j = 28; j <= 37; j++)
+    {
+        RenderBrightEffect(b, BITMAP_LIGHT, j, 1.5f, Light, o);
+    }
+}
+
+void RenderHeldStaffOfResurrectionGlow(AvatarRenderScratch& scratch, const PART_t* w)
+{
+    auto* o = scratch.object;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    Vector(0.f, -145.f, 0.f, Position);
+    Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
+    Vector(Luminosity * 1.f, Luminosity * 0.6f, Luminosity * 0.4f, Light);
+    CreateSprite(BITMAP_SPARK, p, 3.f, Light, o);
+    CreateSprite(BITMAP_SHINY + 2, p, 1.5f, Light, o);
+
+    for (int j = 0; j < 4; j++)
+    {
+        Vector((float)(rand() % 20 - 10), (float)(rand() % 20 - 10 - 90.f),
+               (float)(rand() % 20 - 10), Position);
+        Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
+        if (rand_fps_check(1))
+        {
+            CreateParticle(BITMAP_SPARK, p, o->Angle, Light, 1);
+        }
+    }
+    Vector(Luminosity * 1.f, Luminosity * 0.2f, Luminosity * 0.1f, Light);
+
+    for (int j = 0; j < 10; j++)
+    {
+        if (rand() % 4 < 3)
+        {
+            Vector(0.f, -j * 20 + 60.f, 0.f, Position);
+            Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
+            CreateSprite(BITMAP_LIGHT, p, 1.f, Light, o);
+        }
+    }
+}
+
+void RenderHeldViolentWindStickGlow(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    Vector(Luminosity * 0.2f, Luminosity * 0.3f, Luminosity * 1.4f, Light);
+    Vector(0.f, 0.f, 0.f, Position);
+    b->TransformPosition(BoneTransform[1], Position, p, true);
+    CreateSprite(BITMAP_SHINY + 1, p, 1.f, Light, o, -(int)WorldTime * 0.1f);
+    b->TransformPosition(BoneTransform[2], Position, p, true);
+    CreateSprite(BITMAP_SHINY + 1, p, 0.5f, Light, o, (int)WorldTime * 0.1f);
+}
+
+void RenderHeldRedWingStickGlow(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    Vector(Luminosity * 1.0f, Luminosity * 0.3f, Luminosity * 0.4f, Light);
+    Vector(0.f, 0.f, 0.f, Position);
+    b->TransformPosition(BoneTransform[1], Position, p, true);
+    CreateSprite(BITMAP_SHINY + 1, p, 1.f, Light, o, -(int)WorldTime * 0.1f);
+    CreateSprite(BITMAP_SHINY + 1, p, 1.f, Light, o, -(int)WorldTime * 0.13f);
+}
+
+void RenderHeldAncientStickGlow(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    float Scale      = absf(sinf(WorldTime * 0.002f)) * 0.2f;
+    Luminosity = absf(sinf(WorldTime * 0.002f)) * 0.4f;
+    Vector(0.5f + Luminosity, 0.2f + Luminosity, 0.9f + Luminosity, Light);
+
+    for (int j = 1; j <= 4; ++j)
+        RenderBrightEffect(b, BITMAP_LIGHT, j, Scale + 1.0f, Light, o);
+}
+
+void RenderHeldDemonicStickGlow(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    float Scale      = absf(sinf(WorldTime * 0.002f)) * 0.2f;
+    Luminosity = absf(sinf(WorldTime * 0.002f)) * 0.4f;
+    Vector(0.5f + Luminosity, 0.2f + Luminosity, 0.9f + Luminosity, Light);
+
+    for (int j = 1; j <= 2; ++j)
+    {
+        RenderBrightEffect(b, BITMAP_SHINY + 1, j, Scale + 1.0f, Light, o);
+        RenderBrightEffect(b, BITMAP_LIGHT, j, Scale + 1.0f, Light, o);
+    }
+    Vector(0.8f + Luminosity, 0.6f + Luminosity, 0.3f + Luminosity, Light);
+    RenderBrightEffect(b, BITMAP_LIGHT, 3, Scale + 1.0f, Light, o);
+}
+
+void RenderHeldStormBlitzStickGlow(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    float Scale      = absf(sinf(WorldTime * 0.002f)) * 0.2f;
+    Luminosity = absf(sinf(WorldTime * 0.002f)) * 0.4f;
+    Vector(0.5f + Luminosity, 0.2f + Luminosity, 0.9f + Luminosity, Light);
+
+    for (int j = 2; j <= 3; ++j)
+        RenderBrightEffect(b, BITMAP_LIGHT, j, Scale + 1.0f, Light, o);
+
+    Vector(0.8f + Luminosity, 0.6f + Luminosity, 0.3f + Luminosity, Light);
+    RenderBrightEffect(b, BITMAP_SHINY + 2, 2, Scale + 1.0f, Light, o);
+}
+
+void RenderHeldEternalWingStickGlow(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    Vector(1.0f, 0.2f, 0.1f, Light);
+    Vector(0.f, 0.f, 0.f, Position);
+    b->TransformPosition(BoneTransform[2], Position, p, true);
+    CreateSprite(BITMAP_EVENT_CLOUD, p, 0.25f, Light, o, -(int)WorldTime * 0.1f);
+    CreateSprite(BITMAP_EVENT_CLOUD, p, 0.25f, Light, o, -(int)WorldTime * 0.2f);
+    Vector(1.0f, 0.4f, 0.3f, Light);
+    RenderBrightEffect(b, BITMAP_SHINY + 1, 2, 1.0f, Light, o);
+    Vector(1.0f, 0.2f, 0.0f, Light);
+    if (rand_fps_check(1))
+    {
+        CreateParticle(BITMAP_SPARK + 1, p, o->Angle, Light, 16, 1.0f);
+        CreateParticle(BITMAP_SPARK + 1, p, o->Angle, Light, 23, 1.0f);
+    }
+
+#ifdef ASG_ADD_ETERNALWING_STICK_EFFECT
+    if (rand_fps_check(20))
+        CreateParticle(BITMAP_SPARK + 1, p, o->Angle, Light, 20, 1.0f);
+    Vector(1.0f, 0.0f, 0.0f, Light);
+    RenderBrightEffect(b, BITMAP_LIGHT, 2, 3.0f, Light, o);
+#endif  // ASG_ADD_ETERNALWING_STICK_EFFECT
+}
+
+void RenderHeldSaintCrossbowGlow(AvatarRenderScratch& scratch, const PART_t* w)
+{
+    auto* o = scratch.object;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    Vector(Luminosity * 0.4f, Luminosity * 0.6f, Luminosity * 1.f, Light);
+
+    for (int j = 0; j < 6; j++)
+    {
+        Vector(0.f, -10.f, -j * 20.f, Position);
+        Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
+        CreateSprite(BITMAP_LIGHT, p, 2.f, Light, o);
+    }
+}
+
+void RenderHeldCrystalSwordGlow(AvatarRenderScratch& scratch, const PART_t* w)
+{
+    auto* o = scratch.object;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    Vector(Luminosity * 1.f, Luminosity * 0.6f, Luminosity * 0.4f, Light);
+
+    for (int j = 0; j < 8; j++)
+    {
+        if (rand() % 4 < 3)
+        {
+            Vector(0.f, -j * 20 - 30.f, 0.f, Position);
+            Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
+            CreateSprite(BITMAP_LIGHT, p, 1.f, Light, o);
+        }
+    }
+}
+
+void RenderHeldChaosDragonAxeGlow(AvatarRenderScratch& scratch, const PART_t* w)
+{
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    Vector(0.f, -84.f, 0.f, Position);
+    Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
+    float Scale = sinf(WorldTime * 0.004f) * 0.3f + 0.7f;
+    Vector(Scale * 1.f, Scale * 0.2f, Scale * 0.1f, Light);
+    CreateSprite(BITMAP_SHINY + 1, p, Scale + 1.5f, Light, o);
+
+    for (int j = 0; j < 5; j++)
+    {
+        Vector(0.f, -j * 20.f - 10.f, 0.f, Position);
+        Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
+        CreateSprite(BITMAP_SHINY + 1, p, 1.f, Light, o);
+    }
+    Vector(Scale * 0.5f, Scale * 0.1f, Scale * 0.05f, Light);
+    RenderBrightEffect(b, BITMAP_SHINY + 1, 2, 1.f, Light, o);
+    RenderBrightEffect(b, BITMAP_SHINY + 1, 6, 1.f, Light, o);
+}
+
+void RenderHeldFeatheredCrossbowGlow(AvatarRenderScratch& scratch, const PART_t* w)
+{
+    auto* o = scratch.object;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    if (w->Type == MODEL_BLUEWING_CROSSBOW)
+    {
+        Vector(Luminosity * 0.2f, Luminosity * 0.4f, Luminosity * 0.6f, Light);
+    }
+    else
+    {
+        Vector(Luminosity * 0.6f, Luminosity * 0.4f, Luminosity * 0.2f, Light);
+    }
+
+    for (int j = 0; j < 6; j++)
+    {
+        Vector(0.f, -20.f, (float)(-j * 20), Position);
+        Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
+        CreateSprite(BITMAP_LIGHT, p, 2.f, Light, o);
+    }
+}
+
+void RenderHeldWeaponAmbientGlow(AvatarRenderScratch& scratch, const PART_t* w)
+{
+    if (TryRenderHeldSwordGlow(scratch, w))
+        return;
+    switch (w->Type)
+    {
+        case MODEL_DARK_BREAKER:
+            RenderHeldDarkBreakerGlow(scratch, w);
+            break;
+        case MODEL_THUNDER_BLADE:
+            RenderHeldThunderBladeGlow(scratch, w);
+            break;
+        case MODEL_DRAGON_SOUL_STAFF:
+            RenderHeldDragonSoulStaffGlow(scratch, w);
+            break;
+        case MODEL_GORGON_STAFF:
+            RenderHeldGorgonStaffGlow(scratch, w);
+            break;
+        case MODEL_LEGENDARY_SHIELD:
+            RenderHeldLegendaryShieldGlow(scratch, w);
+            break;
+        case MODEL_LEGENDARY_STAFF:
+            RenderHeldLegendaryStaffGlow(scratch, w);
+            break;
+        case MODEL_CHAOS_LIGHTNING_STAFF:
+            RenderHeldChaosLightningStaffGlow(scratch);
+            break;
+        case MODEL_STAFF_OF_RESURRECTION:
+            RenderHeldStaffOfResurrectionGlow(scratch, w);
+            break;
+        case MODEL_VIOLENT_WIND_STICK:
+            RenderHeldViolentWindStickGlow(scratch);
+            break;
+        case MODEL_RED_WING_STICK:
+            RenderHeldRedWingStickGlow(scratch);
+            break;
+        case MODEL_ANCIENT_STICK:
+            RenderHeldAncientStickGlow(scratch);
+            break;
+        case MODEL_DEMONIC_STICK:
+            RenderHeldDemonicStickGlow(scratch);
+            break;
+        case MODEL_STORM_BLITZ_STICK:
+            RenderHeldStormBlitzStickGlow(scratch);
+            break;
+        case MODEL_ETERNAL_WING_STICK:
+            RenderHeldEternalWingStickGlow(scratch);
+            break;
+        case MODEL_SAINT_CROSSBOW:
+            RenderHeldSaintCrossbowGlow(scratch, w);
+            break;
+        case MODEL_CRYSTAL_SWORD:
+            RenderHeldCrystalSwordGlow(scratch, w);
+            break;
+        case MODEL_CHAOS_DRAGON_AXE:
+            RenderHeldChaosDragonAxeGlow(scratch, w);
+            break;
+        case MODEL_BLUEWING_CROSSBOW:
+        case MODEL_AQUAGOLD_CROSSBOW:
+            RenderHeldFeatheredCrossbowGlow(scratch, w);
+            break;
+    }
+}
+
+void RenderWeaponsInHand(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
     const int Select = scratch.select;
+    const bool Translate = scratch.translate;
+    RenderCriticalDamageWeaponAura(scratch);
+    c->PostMoveProcess_Process();
+
+    for (int i = 0; i < 2; ++i)
+    {
+        if (i == 0)
+        {
+            if (o->CurrentAction == PLAYER_ATTACK_SKILL_FURY_STRIKE && o->AnimationFrame <= 4.f)
+            {
+                continue;
+            }
+
+            if (true == c->PostMoveProcess_IsProcessing())
+            {
+                c->Skill = 0;
+
+                continue;
+            }
+        }
+
+        PART_t* w = &c->Weapon[i];
+        if (w->Type == -1 || w->Type == MODEL_BOLT || w->Type == MODEL_ARROWS || w->Type == MODEL_DARK_RAVEN_ITEM)
+            continue;
+        UpdateEquippedWeaponAnimation(scratch, w);
+        if (g_CMonkSystem.IsSwordformGloves(w->Type))
+            g_CMonkSystem.RenderSwordformGloves(c, w->Type, i, o->Alpha, Translate, Select);
+        else
+            RenderLinkObject(0.f, 0.f, 0.f, c, w, w->Type, w->Level, w->ExcellentFlags, false, Translate);
+
+        ChooseEquippedWeaponLight(scratch, w);
+        if (c->PK < PVP_MURDERER2 && c->Level != 4)
+            RenderHeldWeaponAmbientGlow(scratch, w);
+    }
+}
+
+void ResetHolsteredPhoenixSoulStar(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    for (int i = 0; i < 2; i++)
+    {
+        if (c->Weapon[i].Type == MODEL_PHOENIX_SOUL_STAR)
+        {
+            if (c->Weapon[i].AnimationFrame > 0.f)
+            {
+                PlayBuffer(SOUND_EMPIREGUARDIAN_DEFENDER_ATTACK02);
+                c->Weapon[i].CurrentAction       = 0;
+                c->Weapon[i].AnimationFrame      = 0;
+                c->Weapon[i].PriorAnimationFrame = 0;
+                c->Weapon[i].PlaySpeed           = 0;
+            }
+        }
+    }
+}
+
+void RenderCharacterBackAndHandEquipment(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
     const bool Translate = scratch.translate;
     if (!gMapManager.InChaosCastle() && !(gMapManager.IsCursedTemple() && !c->SafeZone))
     {
@@ -12324,489 +12999,12 @@ void RenderCharacterBackAndHandEquipment(AvatarRenderScratch& scratch)
         }
     }
 
-    bool Bind = false;
-    Bind      = RenderCharacterBackItem(c, o, Translate);
-
-    if (!Bind)
-    {
-        if (!g_isCharacterBuff(o, eBuff_Cloaking))
-        {
-            constexpr float CritDamageEffectInterval = 1200.0f;
-            if (g_isCharacterBuff(o, eBuff_AddCriticalDamage) && o->Kind == KIND_PLAYER && o->Type == MODEL_PLAYER &&
-                (c->LastCritDamageEffect < WorldTime - CritDamageEffectInterval))
-            {
-                c->LastCritDamageEffect = WorldTime;
-                bool  renderSkillWave   = (rand() % 20) ? true : false;
-                short weaponType        = -1;
-                Vector(0.f, 0.f, 0.f, p);
-                Vector(1.f, 0.6f, 0.3f, Light);
-                if (c->Weapon[0].Type != -1 &&
-                    c->Weapon[0].Type != MODEL_ARROWS &&
-                    c->Weapon[0].LinkBone >= 0 && c->Weapon[0].LinkBone < b->NumBones)
-                {
-                    b->TransformPosition(o->BoneTransform[c->Weapon[0].LinkBone], p, Position, true);
-                    if (c->Weapon[0].Type >= MODEL_BOW && c->Weapon[0].Type < MODEL_BOW + MAX_ITEM_INDEX)
-                    {
-                        weaponType = 1;
-                    }
-                    CreateEffect(BITMAP_FLARE_FORCE, Position, o->Angle, o->Light, 1, o, weaponType,
-                                 c->Weapon[0].LinkBone);
-                    if (renderSkillWave == false)
-                    {
-                        CreateEffect(MODEL_DARKLORD_SKILL, Position, o->Angle, Light, 0);
-                    }
-                }
-                if (c->Weapon[1].Type != -1 && c->Weapon[1].Type != MODEL_BOLT &&
-                    c->Weapon[1].LinkBone >= 0 && c->Weapon[1].LinkBone < b->NumBones &&
-                    (c->Weapon[1].Type < MODEL_SHIELD || c->Weapon[1].Type >= MODEL_SHIELD + MAX_ITEM_INDEX))
-                {
-                    b->TransformPosition(o->BoneTransform[c->Weapon[1].LinkBone], p, Position, true);
-                    if (c->Weapon[1].Type >= MODEL_BOW && c->Weapon[1].Type < MODEL_BOW + MAX_ITEM_INDEX)
-                    {
-                        weaponType = 1;
-                    }
-                    CreateEffect(BITMAP_FLARE_FORCE, Position, o->Angle, o->Light, 1, o, weaponType,
-                                 c->Weapon[1].LinkBone);
-                    if (renderSkillWave == false)
-                    {
-                        CreateEffect(MODEL_DARKLORD_SKILL, Position, o->Angle, Light, 1);
-                    }
-                }
-
-                PlayBuffer(SOUND_CRITICAL, o);
-            }
-        }
-
-        c->PostMoveProcess_Process();
-
-        for (int i = 0; i < 2; i++)
-        {
-            if (i == 0)
-            {
-                if (o->CurrentAction == PLAYER_ATTACK_SKILL_FURY_STRIKE && o->AnimationFrame <= 4.f)
-                {
-                    continue;
-                }
-
-                if (true == c->PostMoveProcess_IsProcessing())
-                {
-                    c->Skill = 0;
-
-                    continue;
-                }
-            }
-
-            PART_t* w = &c->Weapon[i];
-            if (w->Type != -1 && w->Type != MODEL_BOLT && w->Type != MODEL_ARROWS && w->Type != MODEL_DARK_RAVEN_ITEM)
-            {
-                if (o->CurrentAction == PLAYER_ATTACK_BOW || o->CurrentAction == PLAYER_ATTACK_CROSSBOW ||
-                    o->CurrentAction == PLAYER_ATTACK_FLY_BOW || o->CurrentAction == PLAYER_ATTACK_FLY_CROSSBOW)
-                {
-                    if (w->Type == MODEL_STINGER_BOW)
-                    {
-                        w->CurrentAction = 1;
-                    }
-                    else
-                    {
-                        w->CurrentAction = 0;
-                    }
-                    w->PlaySpeed = Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_BOW].PlaySpeed;
-                }
-                else if (w->Type == MODEL_FLAIL)
-                {
-                    if (o->CurrentAction >= PLAYER_ATTACK_SWORD_RIGHT1 &&
-                        o->CurrentAction <= PLAYER_ATTACK_SWORD_RIGHT2)
-                    {
-                        w->CurrentAction = 2;
-                        w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_SWORD_RIGHT1].PlaySpeed;
-                    }
-                    else
-                    {
-                        w->CurrentAction = 1;
-                        w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed;
-                    }
-                }
-                else if (w->Type == MODEL_CRYSTAL_SWORD)
-                {
-                    w->CurrentAction = 0;
-                    w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed * 2.f;
-                }
-                else if (w->Type == MODEL_STAFF_OF_RESURRECTION)
-                {
-                    w->CurrentAction = 0;
-                    w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed * 15.f;
-                }
-                else if (w->Type == MODEL_PHOENIX_SOUL_STAR)
-                {
-                    if (w->AnimationFrame < 2.f)
-                    {
-                        w->CurrentAction = 0;
-                        w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_RAGEFIGHTER].PlaySpeed * 1.5f;
-                        PlayBuffer(SOUND_EMPIREGUARDIAN_DEFENDER_ATTACK02);
-                    }
-                    else
-                    {
-                        w->AnimationFrame = 2.f;
-                    }
-                }
-                else if (w->Type >= MODEL_SWORD && w->Type < MODEL_SWORD + MAX_ITEM_INDEX)
-                {
-                    w->CurrentAction = 0;
-                    w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed;
-                }
-                else if (w->Type == MODEL_STINGER_BOW)
-                {
-                    w->CurrentAction = 0;
-                    w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed;
-                }
-                else if ((w->Type == MODEL_FROST_MACE) || (w->Type == MODEL_ABSOLUTE_SCEPTER))
-                {
-                    w->CurrentAction = 0;
-                    w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed;
-                }
-                else if (w->Type == MODEL_RAVEN_STICK)
-                {
-                    w->CurrentAction = 0;
-                    w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed;
-                }
-                else
-                {
-                    w->CurrentAction       = 0;
-                    w->PlaySpeed           = 0.f;
-                    w->AnimationFrame      = 0.001f;
-                    w->PriorAnimationFrame = 0.f;
-                }
-
-                if (g_CMonkSystem.IsSwordformGloves(w->Type))
-                    g_CMonkSystem.RenderSwordformGloves(c, w->Type, i, o->Alpha, Translate, Select);
-                else
-                    RenderLinkObject(0.f, 0.f, 0.f, c, w, w->Type, w->Level, w->ExcellentFlags, false, Translate);
-
-                if (w->Level >= 7)
-                {
-                    Vector(Luminosity * 0.5f, Luminosity * 0.4f, Luminosity * 0.3f, Light);
-                }
-                else if (w->Level >= 5)
-                {
-                    Vector(Luminosity * 0.3f, Luminosity * 0.3f, Luminosity * 0.5f, Light);
-                }
-                else if (w->Level >= 3)
-                {
-                    Vector(Luminosity * 0.5f, Luminosity * 0.3f, Luminosity * 0.3f, Light);
-                }
-                else
-                {
-                    Vector(Luminosity * 0.3f, Luminosity * 0.3f, Luminosity * 0.3f, Light);
-                }
-                float Scale;
-                if (c->PK < PVP_MURDERER2 && c->Level != 4)
-                {
-                    bool Success = true;
-
-                    switch (w->Type)
-                    {
-                        case MODEL_SWORD_OF_ASSASSIN:
-                        case MODEL_BLADE:
-                        case MODEL_DOUBLE_BLADE:
-                            Vector(0.f, -110.f, 5.f, Position);
-                            break;
-                        case MODEL_SERPENT_SWORD:
-                        case MODEL_SWORD_OF_SALAMANDER:
-                            Vector(0.f, -110.f, -5.f, Position);
-                            break;
-                        case MODEL_FALCHION:
-                        case MODEL_LIGHT_SABER:
-                            Vector(0.f, -110.f, 0.f, Position);
-                            break;
-                        case MODEL_LIGHTING_SWORD:
-                        case MODEL_LEGENDARY_SWORD:
-                            Vector(0.f, -150.f, 0.f, Position);
-                            break;
-                        case MODEL_HELIACAL_SWORD:
-                            Vector(Luminosity, Luminosity, Luminosity, Light);
-                            Vector(0.f, -160.f, 0.f, Position);
-                            break;
-                        case MODEL_DARK_BREAKER:
-                            Success = false;
-                            Scale   = sinf(WorldTime * 0.004f) * 10.f + 20.f;
-                            {
-                                vec3_t pos1, pos2;
-
-                                Vector(0.f, -20.f, -40.f, Position);
-                                Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, pos1, true);
-                                Vector(0.f, -160.f, -10.f, Position);
-                                Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, pos2, true);
-                                CreateJoint(BITMAP_FLARE + 1, pos1, pos2, o->Angle, 4, o, Scale);
-
-                                Vector(0.f, -10.f, 28.f, Position);
-                                Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, pos1, true);
-                                Vector(0.f, -145.f, 18.f, Position);
-                                Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, pos2, true);
-                                CreateJoint(BITMAP_FLARE + 1, pos1, pos2, o->Angle, 4, o, Scale);
-                            }
-                            break;
-
-                        case MODEL_THUNDER_BLADE: {
-                            Success = false;
-
-                            Vector(0.f, -20.f, 15.f, Position);
-                            Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
-
-                            Scale = sinf(WorldTime * 0.004f) * 0.3f + 0.3f;
-                            Vector(Scale * 0.2f, Scale * 0.2f, Scale * 1.f, Light);
-                            CreateSprite(BITMAP_SHINY + 1, p, Scale + 1.f, Light, o, 0);
-
-                            Vector(0.f, -133.f, 7.f, Position);
-                            Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, Position, true);
-
-                            Scale = (Scale * 20.f) + 20.f;
-                            CreateJoint(BITMAP_JOINT_THUNDER, p, Position, o->Angle, 10, NULL, Scale);
-                            CreateJoint(BITMAP_JOINT_THUNDER, p, Position, o->Angle, 10, NULL, Scale);
-                            CreateJoint(BITMAP_JOINT_THUNDER, p, Position, o->Angle, 10, NULL, Scale);
-                        }
-                        break;
-                        case MODEL_DRAGON_SOUL_STAFF:
-                            Success = false;
-                            Vector(0.f, -120.f, 5.f, Position);
-                            Vector(Luminosity * 0.6f, Luminosity * 0.6f, Luminosity * 2.f, Light);
-                            Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
-                            CreateSprite(BITMAP_SHINY + 1, p, 1.5f, Light, o);
-                            CreateSprite(BITMAP_LIGHT, p, Luminosity + 1.f, Light, o);
-
-                            Vector(0.f, 100.f, 10.f, Position);
-                            Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
-                            CreateSprite(BITMAP_LIGHT, p, Luminosity + 1.f, Light, o);
-                            break;
-                        case MODEL_GORGON_STAFF:
-                            Success = false;
-                            Vector(0.f, -90.f, 0.f, Position);
-                            Vector(Luminosity * 0.4f, Luminosity * 0.8f, Luminosity * 0.6f, Light);
-                            Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
-                            CreateSprite(BITMAP_SHINY + 1, p, 2.f, Light, o);
-                            break;
-                        case MODEL_LEGENDARY_SHIELD:
-                            Success = false;
-                            Vector(20.f, 0.f, 0.f, Position);
-                            Vector(Luminosity * 0.4f, Luminosity * 0.6f, Luminosity * 1.5f, Light);
-                            Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
-                            CreateSprite(BITMAP_SHINY + 1, p, 1.5f, Light, o);
-                            break;
-                        case MODEL_LEGENDARY_STAFF:
-                            Success = false;
-                            Vector(0.f, -145.f, 0.f, Position);
-                            Vector(Luminosity * 0.4f, Luminosity * 0.6f, Luminosity * 1.f, Light);
-                            Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
-                            CreateSprite(BITMAP_SHINY + 1, p, 1.5f, Light, o);
-                            CreateSprite(BITMAP_LIGHTNING + 1, p, 0.3f, Light, o);
-                            break;
-                        case MODEL_CHAOS_LIGHTNING_STAFF:
-                            Success = false;
-                            Vector(Luminosity * 0.4f, Luminosity * 0.6f, Luminosity * 1.f, Light);
-                            RenderBrightEffect(b, BITMAP_SHINY + 1, 27, 2.f, Light, o);
-
-                            for (int j = 28; j <= 37; j++)
-                            {
-                                RenderBrightEffect(b, BITMAP_LIGHT, j, 1.5f, Light, o);
-                            }
-                            break;
-                        case MODEL_STAFF_OF_RESURRECTION:
-                            Success = false;
-                            Vector(0.f, -145.f, 0.f, Position);
-                            Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
-                            Vector(Luminosity * 1.f, Luminosity * 0.6f, Luminosity * 0.4f, Light);
-                            CreateSprite(BITMAP_SPARK, p, 3.f, Light, o);
-                            CreateSprite(BITMAP_SHINY + 2, p, 1.5f, Light, o);
-
-                            for (int j = 0; j < 4; j++)
-                            {
-                                Vector((float)(rand() % 20 - 10), (float)(rand() % 20 - 10 - 90.f),
-                                       (float)(rand() % 20 - 10), Position);
-                                Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
-                                if (rand_fps_check(1))
-                                {
-                                    CreateParticle(BITMAP_SPARK, p, o->Angle, Light, 1);
-                                }
-                            }
-                            Vector(Luminosity * 1.f, Luminosity * 0.2f, Luminosity * 0.1f, Light);
-
-                            for (int j = 0; j < 10; j++)
-                            {
-                                if (rand() % 4 < 3)
-                                {
-                                    Vector(0.f, -j * 20 + 60.f, 0.f, Position);
-                                    Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
-                                    CreateSprite(BITMAP_LIGHT, p, 1.f, Light, o);
-                                }
-                            }
-                            break;
-                        case MODEL_VIOLENT_WIND_STICK:
-                            Success = false;
-                            Vector(Luminosity * 0.2f, Luminosity * 0.3f, Luminosity * 1.4f, Light);
-                            Vector(0.f, 0.f, 0.f, Position);
-                            b->TransformPosition(BoneTransform[1], Position, p, true);
-                            CreateSprite(BITMAP_SHINY + 1, p, 1.f, Light, o, -(int)WorldTime * 0.1f);
-                            b->TransformPosition(BoneTransform[2], Position, p, true);
-                            CreateSprite(BITMAP_SHINY + 1, p, 0.5f, Light, o, (int)WorldTime * 0.1f);
-                            break;
-                        case MODEL_RED_WING_STICK:
-                            Success = false;
-                            Vector(Luminosity * 1.0f, Luminosity * 0.3f, Luminosity * 0.4f, Light);
-                            Vector(0.f, 0.f, 0.f, Position);
-                            b->TransformPosition(BoneTransform[1], Position, p, true);
-                            CreateSprite(BITMAP_SHINY + 1, p, 1.f, Light, o, -(int)WorldTime * 0.1f);
-                            CreateSprite(BITMAP_SHINY + 1, p, 1.f, Light, o, -(int)WorldTime * 0.13f);
-                            break;
-                        case MODEL_ANCIENT_STICK:
-                            Success    = false;
-                            Scale      = absf(sinf(WorldTime * 0.002f)) * 0.2f;
-                            Luminosity = absf(sinf(WorldTime * 0.002f)) * 0.4f;
-                            Vector(0.5f + Luminosity, 0.2f + Luminosity, 0.9f + Luminosity, Light);
-
-                            for (int j = 1; j <= 4; ++j)
-                                RenderBrightEffect(b, BITMAP_LIGHT, j, Scale + 1.0f, Light, o);
-                            break;
-                        case MODEL_DEMONIC_STICK:
-                            Success    = false;
-                            Scale      = absf(sinf(WorldTime * 0.002f)) * 0.2f;
-                            Luminosity = absf(sinf(WorldTime * 0.002f)) * 0.4f;
-                            Vector(0.5f + Luminosity, 0.2f + Luminosity, 0.9f + Luminosity, Light);
-
-                            for (int j = 1; j <= 2; ++j)
-                            {
-                                RenderBrightEffect(b, BITMAP_SHINY + 1, j, Scale + 1.0f, Light, o);
-                                RenderBrightEffect(b, BITMAP_LIGHT, j, Scale + 1.0f, Light, o);
-                            }
-                            Vector(0.8f + Luminosity, 0.6f + Luminosity, 0.3f + Luminosity, Light);
-                            RenderBrightEffect(b, BITMAP_LIGHT, 3, Scale + 1.0f, Light, o);
-                            break;
-                        case MODEL_STORM_BLITZ_STICK:
-                            Success    = false;
-                            Scale      = absf(sinf(WorldTime * 0.002f)) * 0.2f;
-                            Luminosity = absf(sinf(WorldTime * 0.002f)) * 0.4f;
-                            Vector(0.5f + Luminosity, 0.2f + Luminosity, 0.9f + Luminosity, Light);
-
-                            for (int j = 2; j <= 3; ++j)
-                                RenderBrightEffect(b, BITMAP_LIGHT, j, Scale + 1.0f, Light, o);
-
-                            Vector(0.8f + Luminosity, 0.6f + Luminosity, 0.3f + Luminosity, Light);
-                            RenderBrightEffect(b, BITMAP_SHINY + 2, 2, Scale + 1.0f, Light, o);
-                            break;
-                        case MODEL_ETERNAL_WING_STICK:
-                            Success = false;
-                            Vector(1.0f, 0.2f, 0.1f, Light);
-                            Vector(0.f, 0.f, 0.f, Position);
-                            b->TransformPosition(BoneTransform[2], Position, p, true);
-                            CreateSprite(BITMAP_EVENT_CLOUD, p, 0.25f, Light, o, -(int)WorldTime * 0.1f);
-                            CreateSprite(BITMAP_EVENT_CLOUD, p, 0.25f, Light, o, -(int)WorldTime * 0.2f);
-                            Vector(1.0f, 0.4f, 0.3f, Light);
-                            RenderBrightEffect(b, BITMAP_SHINY + 1, 2, 1.0f, Light, o);
-                            Vector(1.0f, 0.2f, 0.0f, Light);
-                            if (rand_fps_check(1))
-                            {
-                                CreateParticle(BITMAP_SPARK + 1, p, o->Angle, Light, 16, 1.0f);
-                                CreateParticle(BITMAP_SPARK + 1, p, o->Angle, Light, 23, 1.0f);
-                            }
-
-#ifdef ASG_ADD_ETERNALWING_STICK_EFFECT
-                            if (rand_fps_check(20))
-                                CreateParticle(BITMAP_SPARK + 1, p, o->Angle, Light, 20, 1.0f);
-                            Vector(1.0f, 0.0f, 0.0f, Light);
-                            RenderBrightEffect(b, BITMAP_LIGHT, 2, 3.0f, Light, o);
-#endif  // ASG_ADD_ETERNALWING_STICK_EFFECT
-                            break;
-                        case MODEL_SAINT_CROSSBOW:
-                            Success = false;
-                            Vector(Luminosity * 0.4f, Luminosity * 0.6f, Luminosity * 1.f, Light);
-
-                            for (int j = 0; j < 6; j++)
-                            {
-                                Vector(0.f, -10.f, -j * 20.f, Position);
-                                Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
-                                CreateSprite(BITMAP_LIGHT, p, 2.f, Light, o);
-                            }
-                            break;
-                        case MODEL_CRYSTAL_SWORD:
-                            Success = false;
-                            Vector(Luminosity * 1.f, Luminosity * 0.6f, Luminosity * 0.4f, Light);
-
-                            for (int j = 0; j < 8; j++)
-                            {
-                                if (rand() % 4 < 3)
-                                {
-                                    Vector(0.f, -j * 20 - 30.f, 0.f, Position);
-                                    Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
-                                    CreateSprite(BITMAP_LIGHT, p, 1.f, Light, o);
-                                }
-                            }
-                            break;
-                        case MODEL_CHAOS_DRAGON_AXE:
-                            Success = false;
-                            Vector(0.f, -84.f, 0.f, Position);
-                            Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
-                            Scale = sinf(WorldTime * 0.004f) * 0.3f + 0.7f;
-                            Vector(Scale * 1.f, Scale * 0.2f, Scale * 0.1f, Light);
-                            CreateSprite(BITMAP_SHINY + 1, p, Scale + 1.5f, Light, o);
-
-                            for (int j = 0; j < 5; j++)
-                            {
-                                Vector(0.f, -j * 20.f - 10.f, 0.f, Position);
-                                Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
-                                CreateSprite(BITMAP_SHINY + 1, p, 1.f, Light, o);
-                            }
-                            Vector(Scale * 0.5f, Scale * 0.1f, Scale * 0.05f, Light);
-                            RenderBrightEffect(b, BITMAP_SHINY + 1, 2, 1.f, Light, o);
-                            RenderBrightEffect(b, BITMAP_SHINY + 1, 6, 1.f, Light, o);
-                            break;
-                        case MODEL_BLUEWING_CROSSBOW:
-                        case MODEL_AQUAGOLD_CROSSBOW:
-                            Success = false;
-                            if (w->Type == MODEL_BLUEWING_CROSSBOW)
-                            {
-                                Vector(Luminosity * 0.2f, Luminosity * 0.4f, Luminosity * 0.6f, Light);
-                            }
-                            else
-                            {
-                                Vector(Luminosity * 0.6f, Luminosity * 0.4f, Luminosity * 0.2f, Light);
-                            }
-
-                            for (int j = 0; j < 6; j++)
-                            {
-                                Vector(0.f, -20.f, (float)(-j * 20), Position);
-                                Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
-                                CreateSprite(BITMAP_LIGHT, p, 2.f, Light, o);
-                            }
-                            break;
-                        default:
-                            Success = false;
-                    }
-                    if (Success)
-                    {
-                        Models[o->Type].TransformPosition(o->BoneTransform[w->LinkBone], Position, p, true);
-                        CreateSprite(BITMAP_LIGHT, p, 1.4f, Light, o);
-                    }
-                }
-            }
-        }
-    }
-
+    if (RenderCharacterBackItem(c, o, Translate))
+        ResetHolsteredPhoenixSoulStar(scratch);
     else
-    {
-        for (int i = 0; i < 2; i++)
-        {
-            if (c->Weapon[i].Type == MODEL_PHOENIX_SOUL_STAR)
-            {
-                if (c->Weapon[i].AnimationFrame > 0.f)
-                {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_DEFENDER_ATTACK02);
-                    c->Weapon[i].CurrentAction       = 0;
-                    c->Weapon[i].AnimationFrame      = 0;
-                    c->Weapon[i].PriorAnimationFrame = 0;
-                    c->Weapon[i].PlaySpeed           = 0;
-                }
-            }
-        }
-    }
+        RenderWeaponsInHand(scratch);
 }
+
 
 bool RenderFlashPartyLinks(CHARACTER* caster, OBJECT* object, vec3_t position)
 {
