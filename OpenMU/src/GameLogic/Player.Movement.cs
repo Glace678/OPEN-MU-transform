@@ -119,7 +119,8 @@ public partial class Player
         return true;
     }
 
-    internal void NotifyMapPosition() => this.GameContext.PlugInManager?.GetPlugInPoint<IAttackableMovedPlugIn>()?.AttackableMoved(this);
+    internal void NotifyMapPosition() => this.GameContext.PlugInManager?.GetPlugInPoint<IAttackableMovedPlugIn>(
+        )?.AttackableMoved(this);
 
     /// <summary>
     /// Gets or sets Position with a randomized shim.
@@ -136,14 +137,16 @@ public partial class Player
     /// </summary>
     /// <param name="target">The target.</param>
     /// <param name="teleportSkill">The teleport skill.</param>
-    public Task TeleportAsync(Point target, Skill teleportSkill) => this._mapTransitions.TeleportAsync(target, teleportSkill);
+    public Task TeleportAsync(Point target, Skill teleportSkill) => this._mapTransitions.TeleportAsync(target,
+        teleportSkill);
 
     /// <summary>
     /// Teleports this player to the specified target map and point.
     /// </summary>
     /// <param name="targetMap">The target map for teleportation.</param>
     /// <param name="targetPoint">The target coordinate in the target map.</param>
-    public Task TeleportToMapAsync(GameMap targetMap, Point targetPoint) => this._mapTransitions.TeleportToMapAsync(targetMap, targetPoint);
+    public Task TeleportToMapAsync(GameMap targetMap, Point targetPoint) => this._mapTransitions.TeleportToMapAsync(
+        targetMap, targetPoint);
 
     /// <summary>
     /// Moves the player to the specified gate.
@@ -193,7 +196,8 @@ public partial class Player
     public ValueTask WalkToAsync(Point target, Memory<WalkingStep> steps) => this._movement.WalkToAsync(target, steps);
 
     /// <inheritdoc />
-    public ValueTask<int> GetDirectionsAsync(Memory<Direction> directions) => this._movement.GetDirectionsAsync(directions);
+    public ValueTask<int> GetDirectionsAsync(Memory<Direction> directions) => this._movement.GetDirectionsAsync(
+        directions);
 
     /// <inheritdoc />
     public ValueTask<int> GetStepsAsync(Memory<WalkingStep> steps) => this._movement.GetStepsAsync(steps);

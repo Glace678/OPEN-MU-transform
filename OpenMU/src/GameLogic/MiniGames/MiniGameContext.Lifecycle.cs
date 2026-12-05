@@ -169,40 +169,30 @@ public partial class MiniGameContext
         {
             var enterDuration = this.Definition.EnterDuration.AtLeast(countdownMessageDuration);
             var gameDuration = this.Definition.GameDuration.AtLeast(countdownMessageDuration);
-            var exitDuration = this.Definition.ExitDuration.Subtract(countdownMessageDuration).AtLeast(countdownMessageDuration);
+            var exitDuration = this.Definition.ExitDuration.Subtract(countdownMessageDuration).AtLeast(
+                countdownMessageDuration);
 
             this.Logger.LogDebug("{context}: Waiting for entering players for {enterDuration}", this, enterDuration);
 
-            var messagePeriod = TimeSpan.FromMinutes(1);
-            for (; enterDuration >= messagePeriod; enterDuration = enterDuration.Subtract(messagePeriod))
-            {
-                if (this.Definition.MapCreationPolicy != MiniGameMapCreationPolicy.Shared)
-                {
-                    await this.ShowGoldenMessageAsync(nameof(PlayerMessage.MiniGameStartsInMinutesFormat), this.Definition.Name, (int)enterDuration.TotalMinutes).ConfigureAwait(false);
-                }
-
-                await Task.Delay(messagePeriod, cancellationToken).ConfigureAwait(false);
-            }
-
-            if (enterDuration >= TimeSpan.Zero)
-            {
-                await Task.Delay(enterDuration, cancellationToken).ConfigureAwait(false);
-            }
+            await this.AwaitEntranceWindowAsync(enterDuration, cancellationToken).ConfigureAwait(false);
 
             await this.CloseEntranceAsync().ConfigureAwait(false);
             if (this.PlayerCount < this.MinimumPlayerCount)
             {
-                await this.ShowGoldenMessageAsync(nameof(PlayerMessage.MiniGameCantStartWithLessThanPlayers), this.MinimumPlayerCount).ConfigureAwait(false);
+                await this.ShowGoldenMessageAsync(nameof(PlayerMessage.MiniGameCantStartWithLessThanPlayers),
+                    this.MinimumPlayerCount).ConfigureAwait(false);
                 if (this.Definition.EntranceFee > 0)
                 {
-                    await this.ForEachPlayerAsync(async player => player.TryAddMoney(this.Definition.EntranceFee)).ConfigureAwait(false);
+                    await this.ForEachPlayerAsync(async player => player.TryAddMoney(this.Definition.EntranceFee))
+                        .ConfigureAwait(false);
                 }
 
                 return;
             }
 
             await this.ShowCountdownMessageAsync().ConfigureAwait(false);
-            this.Logger.LogDebug("{context}: Waiting for the countdown duration of {countdownMessageDuration}", this, countdownMessageDuration);
+            this.Logger.LogDebug("{context}: Waiting for the countdown duration of {countdownMessageDuration}", this,
+                countdownMessageDuration);
             await Task.Delay(countdownMessageDuration, cancellationToken).ConfigureAwait(false);
 
             this.Logger.LogDebug("{context}: Starting the game...", this);
@@ -225,7 +215,8 @@ public partial class MiniGameContext
             await Task.Delay(exitDuration, default(CancellationToken)).ConfigureAwait(false);
             await this.ShowCountdownMessageAsync().ConfigureAwait(false);
 
-            this.Logger.LogDebug("{context}: Waiting for the exit countdown duration of {countdownMessageDuration}", this, countdownMessageDuration);
+            this.Logger.LogDebug("{context}: Waiting for the exit countdown duration of {countdownMessageDuration}",
+                this, countdownMessageDuration);
             await Task.Delay(countdownMessageDuration, default(CancellationToken)).ConfigureAwait(false);
 
             this.Logger.LogDebug("{context}: Shutting down event", this);
@@ -269,7 +260,8 @@ public partial class MiniGameContext
 
     private async ValueTask ShowCountdownMessageAsync()
     {
-        await this.ForEachPlayerAsync(player => player.InvokeViewPlugInAsync<IUpdateMiniGameStateViewPlugIn>(p => p.UpdateStateAsync(this.Definition.Type, this.State)).AsTask()).ConfigureAwait(false);
+        await this.ForEachPlayerAsync(player => player.InvokeViewPlugInAsync<IUpdateMiniGameStateViewPlugIn>(p
+            => p.UpdateStateAsync(this.Definition.Type, this.State)).AsTask()).ConfigureAwait(false);
     }
 
     private async ValueTask StopAsync()
@@ -326,11 +318,32 @@ public partial class MiniGameContext
         {
             if (!this.IsItemAllowedToEquip(item))
             {
-                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.CantEnterEventWithItem), item.Definition?.Name.GetTranslation(player.Culture) ?? item.ToString()).ConfigureAwait(false);
+                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.CantEnterEventWithItem),
+                    item.Definition?.Name.GetTranslation(player.Culture) ?? item.ToString()).ConfigureAwait(false);
                 result = false;
             }
         }
 
         return result;
+    }
+
+    private async ValueTask AwaitEntranceWindowAsync(TimeSpan enterDuration, CancellationToken cancellationToken)
+    {
+        var messagePeriod = TimeSpan.FromMinutes(1);
+        for (; enterDuration >= messagePeriod; enterDuration = enterDuration.Subtract(messagePeriod))
+        {
+            if (this.Definition.MapCreationPolicy != MiniGameMapCreationPolicy.Shared)
+            {
+                await this.ShowGoldenMessageAsync(nameof(PlayerMessage.MiniGameStartsInMinutesFormat),
+                    this.Definition.Name, (int)enterDuration.TotalMinutes).ConfigureAwait(false);
+            }
+
+            await Task.Delay(messagePeriod, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (enterDuration >= TimeSpan.Zero)
+        {
+            await Task.Delay(enterDuration, cancellationToken).ConfigureAwait(false);
+        }
     }
 }

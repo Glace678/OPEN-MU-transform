@@ -1,4 +1,4 @@
-﻿// <copyright file="GuildServer.cs" company="MUnique">
+// <copyright file="GuildServer.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -56,7 +56,8 @@ public partial class GuildServer : IGuildServer
     /// <param name="changePublisher">The change publisher.</param>
     /// <param name="persistenceContextProvider">The persistence context provider.</param>
     /// <param name="logger">The logger.</param>
-    public GuildServer(IGuildChangePublisher changePublisher, IPersistenceContextProvider persistenceContextProvider, ILogger<GuildServer> logger)
+    public GuildServer(IGuildChangePublisher changePublisher, IPersistenceContextProvider persistenceContextProvider,
+        ILogger<GuildServer> logger)
     {
         this._changePublisher = changePublisher;
         this._persistenceContextProvider = persistenceContextProvider;
@@ -145,7 +146,8 @@ public partial class GuildServer : IGuildServer
     }
 
     /// <inheritdoc/>
-    public async ValueTask<bool> CreateGuildAsync(string name, string masterName, Guid masterId, byte[] logo, byte serverId)
+    public async ValueTask<bool> CreateGuildAsync(string name, string masterName, Guid masterId, byte[] logo,
+        byte serverId)
     {
         var context = this._persistenceContextProvider.CreateNewGuildContext();
         var contextTransferred = false;
@@ -173,7 +175,8 @@ public partial class GuildServer : IGuildServer
                 container.SetServerId(masterId, serverId);
                 container.Members[masterId].PlayerName = masterName;
                 var status = new GuildMemberStatus(container.Id, GuildPosition.GuildMaster);
-                await this._changePublisher.AssignGuildToPlayerAsync(serverId, masterName, status).ConfigureAwait(false);
+                await this._changePublisher.AssignGuildToPlayerAsync(serverId, masterName, status).ConfigureAwait(
+                    false);
                 return true;
             }
 
@@ -266,7 +269,8 @@ public partial class GuildServer : IGuildServer
 
             foreach (var container in this._guildDictionary.Values)
             {
-                if (container.Guild.Hostility is DataModel.Entities.Guild cachedHostility && cachedHostility.Id == deletedGuildId)
+                if (container.Guild.Hostility is DataModel.Entities.Guild cachedHostility
+                    && cachedHostility.Id == deletedGuildId)
                 {
                     container.Guild.Hostility = null;
                 }

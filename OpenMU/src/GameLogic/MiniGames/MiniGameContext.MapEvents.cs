@@ -247,10 +247,14 @@ public partial class MiniGameContext
 
             if (!this._currentSpawnWaves.TryAdd(spawnWave.WaveNumber, spawnWave))
             {
-                this.Logger.LogWarning("{context}: Duplicate spawn wave number in event: {wave}. Check your configuration, every spawn wave needs a distinct number.", this, spawnWave.Description);
+                this.Logger.LogWarning(
+                    "{context}: Duplicate spawn wave number in event: {wave}."
+                + " Check your configuration, every spawn wave needs a distinct number.",
+                this, spawnWave.Description);
             }
 
-            await this._mapInitializer.InitializeNpcsOnWaveStartAsync(this.Map, this, spawnWave.WaveNumber).ConfigureAwait(false);
+            await this._mapInitializer.InitializeNpcsOnWaveStartAsync(this.Map, this, spawnWave.WaveNumber)
+                .ConfigureAwait(false);
             await Task.Delay(spawnWave.EndTime - spawnWave.StartTime, cancellationToken).ConfigureAwait(false);
             this.Logger.LogDebug("{context}: Wave ended: {wave}", this, spawnWave.Description);
         }
@@ -276,7 +280,8 @@ public partial class MiniGameContext
             throw new InvalidOperationException("The map is already created.");
         }
 
-        var mapDefinition = this.Definition.Entrance?.Map ?? throw new InvalidOperationException($"{nameof(this.Definition)} contains no entrance map.");
+        var mapDefinition = this.Definition.Entrance?.Map
+            ?? throw new InvalidOperationException($"{nameof(this.Definition)} contains no entrance map.");
         var map = this._mapInitializer.CreateGameMap(mapDefinition);
 
         map.ObjectRemoved += this.OnObjectRemovedFromMapAsync;
@@ -312,7 +317,8 @@ public partial class MiniGameContext
         }
         catch (Exception ex)
         {
-            this.Logger.LogError(ex, "Unexpected exception at change event {changeEvent}: {ex}", changeEvent.Description, ex);
+            this.Logger.LogError(ex, "Unexpected exception at change event {changeEvent}: {ex}",
+                changeEvent.Description, ex);
         }
     }
 
@@ -348,7 +354,8 @@ public partial class MiniGameContext
         {
             foreach (var group in groupedChanges)
             {
-                await player.InvokeViewPlugInAsync<IChangeTerrainAttributesViewPlugin>(p => p.ChangeAttributesAsync(group.Key.TerrainAttribute, group.Key.SetTerrainAttribute, group.Areas)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IChangeTerrainAttributesViewPlugin>(p => p.ChangeAttributesAsync(
+                    group.Key.TerrainAttribute, group.Key.SetTerrainAttribute, group.Areas)).ConfigureAwait(false);
             }
         }).ConfigureAwait(false);
     }
@@ -377,7 +384,8 @@ public partial class MiniGameContext
 
     private bool IsKillValid(IAttackable killedObject, MiniGameChangeEvent definition)
     {
-        if (definition.MinimumTargetLevel.HasValue && killedObject.Attributes[Stats.Level] < definition.MinimumTargetLevel)
+        if (definition.MinimumTargetLevel.HasValue
+            && killedObject.Attributes[Stats.Level] < definition.MinimumTargetLevel)
         {
             return false;
         }
@@ -388,7 +396,8 @@ public partial class MiniGameContext
         }
 
         if (definition.Target == KillTarget.Specific
-            && (killedObject is not NonPlayerCharacter npc || npc.Definition.Number != definition.TargetDefinition?.Number))
+            && (killedObject is not NonPlayerCharacter npc
+                || npc.Definition.Number != definition.TargetDefinition?.Number))
         {
             return false;
         }

@@ -93,7 +93,8 @@ public partial class GuildServer
             return true;
         }
 
-        await this._changePublisher.GuildHostilityChangedAsync(guildIdA, allianceIdsA, guildIdB, allianceIdsB, create).ConfigureAwait(false);
+        await this._changePublisher.GuildHostilityChangedAsync(guildIdA, allianceIdsA, guildIdB, allianceIdsB, create)
+            .ConfigureAwait(false);
 
         return true;
     }

@@ -1,4 +1,10 @@
 // Licensed under the MIT License. See LICENSE in the project root.
+// 模块导读
+// 给编年史选择语言及本地化句式。
+// For、Text、FitsSpeech
+// 故事导演、角色输出和世界观察都共用此语言层。
+// 简繁体回退和公共台词语言检查保持一致。
+
 namespace MUnique.OpenMU.GameLogic.Narrative;
 
 using System.Globalization;
@@ -8,10 +14,12 @@ using System.Text.Json;
 /// <summary>Negotiated presentation only. It never modifies server culture, player identity or permissions.</summary>
 public sealed class NarrativeLocale
 {
-    private static readonly string[] Codes = ["en", "zh-CN", "zh-TW", "de", "es", "fr", "id", "ja", "ko", "pl", "pt", "ru", "tl", "uk", "vi"];
+    private static readonly string[] Codes = ["en", "zh-CN", "zh-TW", "de", "es", "fr", "id", "ja", "ko", "pl", "pt",
+        "ru", "tl", "uk", "vi"];
     private static readonly Lazy<Dictionary<string, string[]>> Templates = new(() =>
     {
-        using var stream = typeof(NarrativeLocale).Assembly.GetManifestResourceStream("OpenMU.Narrative.Locale.v2") ?? throw new InvalidDataException("Missing chronicle translations.");
+        using var stream = typeof(NarrativeLocale).Assembly.GetManifestResourceStream("OpenMU.Narrative.Locale.v2")
+            ?? throw new InvalidDataException("Missing chronicle translations.");
         return JsonSerializer.Deserialize<Dictionary<string, string[]>>(stream)!;
     });
 
@@ -28,7 +36,8 @@ public sealed class NarrativeLocale
     public static NarrativeLocale For(string? value)
     {
         if (TryCode(value, out var code)) return new(code);
-        if (value?.StartsWith("zh-Hant", StringComparison.OrdinalIgnoreCase) == true || value?.StartsWith("zh-HK", StringComparison.OrdinalIgnoreCase) == true) return new("zh-TW");
+        if (value?.StartsWith("zh-Hant", StringComparison.OrdinalIgnoreCase) == true || value?.StartsWith("zh-HK",
+            StringComparison.OrdinalIgnoreCase) == true) return new("zh-TW");
         if (value?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true) return new("zh-CN");
         return new(value is not null && TryCode(value.Split('-')[0], out code) ? code : "en");
     }
@@ -36,12 +45,36 @@ public sealed class NarrativeLocale
     public string Text(string key, params object?[] args)
     {
         var values = Templates.Value[key];
-        var i = this.Code == "zh-TW" && values.Length > 2 ? 2 : this.Chinese ? 1 : 0;
-        return args.Length > 0 ? string.Format(CultureInfo.InvariantCulture, values[i], args) : values[i];
+        var localeIndex = this.Chinese ? 1 : 0;
+        if (this.Code == "zh-TW" && values.Length > 2)
+        {
+            localeIndex = 2;
+        }
+
+        var template = values[localeIndex];
+        return args.Length > 0 ? string.Format(CultureInfo.InvariantCulture, template, args) : template;
     }
 
-    public string Choose(string en, string cn, string? tw = null) => this.Code == "zh-TW" ? tw ?? cn : this.Chinese ? cn : en;
-    public bool FitsSpeech(string text) => !this.Chinese || text.EnumerateRunes().Any(r => r.Value is >= 0x3400 and <= 0x9FFF or >= 0x20000 and <= 0x323AF);
-    public string Genre(WorldChronicle w) => w.GenreName is "Epic adventure" or "action" or "discovery" or "mystery" or "survival"
-        ? this.Text(w.GenreName == "Epic adventure" ? "story.defaultGenre" : "route." + w.GenreName) : w.GenreName;
+    public string Choose(string en, string cn, string? tw = null)
+    {
+        if (this.Code == "zh-TW")
+        {
+            return tw ?? cn;
+        }
+
+        return this.Chinese ? cn : en;
+    }
+
+    public bool FitsSpeech(string text) => !this.Chinese || text.EnumerateRunes().Any(r
+        => r.Value is >= 0x3400 and <= 0x9FFF or >= 0x20000 and <= 0x323AF);
+    public string Genre(WorldChronicle w)
+    {
+        var genre = w.GenreName;
+        return genre switch
+        {
+            "Epic adventure" => this.Text("story.defaultGenre"),
+            "action" or "discovery" or "mystery" or "survival" => this.Text("route." + genre),
+            _ => genre,
+        };
+    }
 }

@@ -61,7 +61,8 @@ public partial class Player
     public ISkillList? SkillList { get; private set; }
 
     /// <inheritdoc />
-    public ComboStateMachine? ComboState => this.Attributes?[Stats.IsSkillComboAvailable] > 0 ? this._comboStateLazy?.Value : null;
+    public ComboStateMachine? ComboState => this.Attributes?[Stats.IsSkillComboAvailable] > 0
+        ? this._comboStateLazy?.Value : null;
 
     /// <inheritdoc/>
     public bool IsAlive { get; set; }
@@ -130,7 +131,8 @@ public partial class Player
             throw new InvalidOperationException("AttributeSystem not set.");
         }
 
-        var hitInfo = new HitInfo((uint)this.Attributes[Stats.CurrentHealth], (uint)this.Attributes[Stats.CurrentShield], DamageAttributes.Undefined);
+        var hitInfo = new HitInfo((uint)this.Attributes[Stats.CurrentHealth],
+            (uint)this.Attributes[Stats.CurrentShield], DamageAttributes.Undefined);
         this.Attributes[Stats.CurrentHealth] = 0;
 
         this.LastDeath = new DeathInformation(0, string.Empty, hitInfo, 0);
@@ -138,7 +140,8 @@ public partial class Player
     }
 
     /// <inheritdoc/>
-    public async ValueTask<HitInfo?> AttackByAsync(IAttacker attacker, SkillEntry? skill, bool isCombo, double damageFactor = 1.0, bool? isFinalStreakHit = null)
+    public async ValueTask<HitInfo?> AttackByAsync(IAttacker attacker, SkillEntry? skill, bool isCombo,
+        double damageFactor = 1.0, bool? isFinalStreakHit = null)
     {
         if (this.Attributes is null)
         {
@@ -151,7 +154,8 @@ public partial class Player
         }
 
         if (attacker is Player or AttackerSurrogate or Monster { SummonedBy: not null }
-            && !(this.CurrentMiniGame?.AllowPlayerKilling ?? (this.GameContext.PvpEnabled || this.CurrentMap?.Definition.BattleZone is not null)))
+            && !(this.CurrentMiniGame?.AllowPlayerKilling ?? (this.GameContext.PvpEnabled
+                || this.CurrentMap?.Definition.BattleZone is not null)))
         {
             return null;
         }
@@ -168,7 +172,8 @@ public partial class Player
             await this.InvokeViewPlugInAsync<IShowHitPlugIn>(p => p.ShowHitAsync(this, hitInfo)).ConfigureAwait(false);
             if (attacker is IWorldObserver observer)
             {
-                await observer.InvokeViewPlugInAsync<IShowHitPlugIn>(p => p.ShowHitAsync(this, hitInfo)).ConfigureAwait(false);
+                await observer.InvokeViewPlugInAsync<IShowHitPlugIn>(p => p.ShowHitAsync(this, hitInfo)).ConfigureAwait(
+                    false);
             }
 
             return hitInfo;
@@ -187,7 +192,8 @@ public partial class Player
         var manaFullyRecovered = Rand.NextRandomBool(this.Attributes[Stats.FullyRecoverManaAfterHitChance]);
         if (hitInfo.ManaToll > 0 || manaFullyRecovered)
         {
-            this.Attributes[Stats.CurrentMana] = (manaFullyRecovered ? this.Attributes[Stats.MaximumMana] : this.Attributes[Stats.CurrentMana]) - hitInfo.ManaToll;
+            this.Attributes[Stats.CurrentMana] = (manaFullyRecovered ? this.Attributes[Stats.MaximumMana]
+                : this.Attributes[Stats.CurrentMana]) - hitInfo.ManaToll;
         }
 
         await this.HitAsync(hitInfo, attacker, skill?.Skill, isFinalStreakHit).ConfigureAwait(false);
@@ -216,7 +222,8 @@ public partial class Player
     /// </summary>
     public async ValueTask AfterHitTargetAsync()
     {
-        this.Attributes![Stats.CurrentHealth] = Math.Max(this.Attributes[Stats.CurrentHealth] - this.Attributes[Stats.HealthLossAfterHit], 1);
+        this.Attributes![Stats.CurrentHealth] = Math.Max(
+            this.Attributes[Stats.CurrentHealth] - this.Attributes[Stats.HealthLossAfterHit], 1);
 
         await this.DecreaseWeaponDurabilityAfterHitAsync().ConfigureAwait(false);
     }
@@ -236,7 +243,8 @@ public partial class Player
     /// <inheritdoc/>
     public ValueTask ApplyBleedingDamageAsync(IAttacker initialAttacker, uint damage)
     {
-        return this.HitAsync(this.GetHitInfo(damage, DamageAttributes.Undefined, initialAttacker), initialAttacker, null);
+        return this.HitAsync(this.GetHitInfo(damage, DamageAttributes.Undefined, initialAttacker), initialAttacker,
+            null);
     }
 
     /// <summary>
@@ -247,8 +255,13 @@ public partial class Player
     {
         foreach (var recoverAfterMonsterKill in Stats.AfterMonsterKillRegenerationAttributes)
         {
-            var additionalValue = (uint)((this.Attributes![recoverAfterMonsterKill.RegenerationMultiplier] * this.Attributes[recoverAfterMonsterKill.MaximumAttribute]) + this.Attributes[recoverAfterMonsterKill.AbsoluteAttribute]);
-            this.Attributes[recoverAfterMonsterKill.CurrentAttribute] = (uint)Math.Min(this.Attributes[recoverAfterMonsterKill.MaximumAttribute], this.Attributes[recoverAfterMonsterKill.CurrentAttribute] + additionalValue);
+            var multiplier = this.Attributes![recoverAfterMonsterKill.RegenerationMultiplier];
+            var maximum = this.Attributes[recoverAfterMonsterKill.MaximumAttribute];
+            var absoluteRecovery = this.Attributes[recoverAfterMonsterKill.AbsoluteAttribute];
+            var additionalValue = (uint)((multiplier * maximum) + absoluteRecovery);
+            this.Attributes[recoverAfterMonsterKill.CurrentAttribute] = (uint)Math.Min(
+                this.Attributes[recoverAfterMonsterKill.MaximumAttribute],
+                this.Attributes[recoverAfterMonsterKill.CurrentAttribute] + additionalValue);
         }
     }
 
@@ -350,7 +363,8 @@ public partial class Player
 
         this._selectedCharacter.StateRemainingSeconds += (int)TimeSpan.FromHours(1).TotalSeconds;
         this._selectedCharacter.PlayerKillCount += 1;
-        await this.ForEachWorldObserverAsync<IUpdateCharacterHeroStatePlugIn>(o => o.UpdateCharacterHeroStateAsync(this), true).ConfigureAwait(false);
+        await this.ForEachWorldObserverAsync<IUpdateCharacterHeroStatePlugIn>(o => o.UpdateCharacterHeroStateAsync(
+            this), true).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -367,15 +381,15 @@ public partial class Player
     {
         this._summon.RegisterHit(attacker);
         var healthDamage = hitInfo.HealthDamage;
-        int oversd = (int)(this.Attributes![Stats.CurrentShield] - hitInfo.ShieldDamage);
-        if (oversd < 0)
+        int shieldAfterHit = (int)(this.Attributes![Stats.CurrentShield] - hitInfo.ShieldDamage);
+        if (shieldAfterHit < 0)
         {
             this.Attributes[Stats.CurrentShield] = 0;
-            healthDamage += (uint)(oversd * (-1));
+            healthDamage += (uint)(shieldAfterHit * (-1));
         }
         else
         {
-            this.Attributes[Stats.CurrentShield] = oversd;
+            this.Attributes[Stats.CurrentShield] = shieldAfterHit;
         }
 
         this.Attributes[Stats.CurrentHealth] -= healthDamage;
@@ -393,10 +407,12 @@ public partial class Player
         await this.InvokeViewPlugInAsync<IShowHitPlugIn>(p => p.ShowHitAsync(this, hitInfo)).ConfigureAwait(false);
         if (attacker is IWorldObserver observer)
         {
-            await observer.InvokeViewPlugInAsync<IShowHitPlugIn>(p => p.ShowHitAsync(this, hitInfo)).ConfigureAwait(false);
+            await observer.InvokeViewPlugInAsync<IShowHitPlugIn>(p => p.ShowHitAsync(this, hitInfo)).ConfigureAwait(
+                false);
         }
 
-        this.GameContext.PlugInManager.GetPlugInPoint<IAttackableGotHitPlugIn>()?.AttackableGotHit(this, attacker, hitInfo);
+        this.GameContext.PlugInManager.GetPlugInPoint<IAttackableGotHitPlugIn>()?.AttackableGotHit(this, attacker,
+            hitInfo);
 
         if (this.Attributes[Stats.CurrentHealth] < 1)
         {
@@ -404,53 +420,8 @@ public partial class Player
             await this.OnDeathAsync(attacker).ConfigureAwait(false);
         }
 
-        if (hitInfo.Attributes.HasFlag(DamageAttributes.Poison))
-        {
-            // Poison Damage does not reflect to the attacker.
-            return;
-        }
+        this.ScheduleHitReflection(hitInfo, attacker);
 
-        if (attacker is IAttackable or AttackerSurrogate)
-        {
-            var attackableAttacker = attacker is AttackerSurrogate surrogate ? surrogate.Owner : (IAttackable)attacker;
-
-            var reflectPercentage = this.Attributes[Stats.DamageReflection];
-            if (reflectPercentage > 0)
-            {
-                var reflectedDamage = (hitInfo.HealthDamage + hitInfo.ShieldDamage) * reflectPercentage;
-                ReflectDamage((int)reflectedDamage, attackableAttacker);
-            }
-
-            if (attacker is not AttackerSurrogate)
-            {
-                // Raven does not cause full reflect.
-                var fullReflectPercentage = this.Attributes[Stats.FullyReflectDamageAfterHitChance];
-                if (fullReflectPercentage > 0 && Rand.NextRandomBool(fullReflectPercentage))
-                {
-                    var reflectedDamage = attackableAttacker is Player
-                        ? hitInfo.HealthDamage + hitInfo.ShieldDamage
-                        : attackableAttacker.Attributes[Stats.MaximumPhysBaseDmg];
-                    ReflectDamage((int)reflectedDamage, attackableAttacker);
-                }
-            }
-        }
-
-        void ReflectDamage(int reflectedDamage, IAttackable attackable)
-        {
-            if (reflectedDamage <= 0)
-            {
-                return;
-            }
-
-            _ = Task.Run(async () =>
-            {
-                await Task.Delay(500).ConfigureAwait(false);
-                if (attackable.IsAlive)
-                {
-                    await attackable.ReflectDamageAsync(this, (uint)reflectedDamage).ConfigureAwait(false);
-                }
-            });
-        }
     }
 
     private async ValueTask OnDeathAsync(IAttacker? killer)
@@ -463,7 +434,8 @@ public partial class Player
         await this._movement.StopWalkingAsync().ConfigureAwait(false);
         this.IsAlive = false;
         this._respawnAfterDeathCts = new CancellationTokenSource();
-        await this.ForEachWorldObserverAsync<IObjectGotKilledPlugIn>(p => p.ObjectGotKilledAsync(this, killer), true).ConfigureAwait(false);
+        await this.ForEachWorldObserverAsync<IObjectGotKilledPlugIn>(p => p.ObjectGotKilledAsync(this, killer), true)
+            .ConfigureAwait(false);
 
         if (killer is Player killerAfterKilled
             && !(killerAfterKilled.GuildWarContext?.Score is { } score && score == this.GuildWarContext?.Score)
@@ -488,7 +460,8 @@ public partial class Player
 
                 await this.MagicEffectList.ClearEffectsAfterDeathAsync().ConfigureAwait(false);
                 this.SetReclaimableAttributesToMaximum();
-                await this.RespawnAtAsync(await this._mapTransitions.GetSpawnGateOfCurrentMapAsync().ConfigureAwait(false)).ConfigureAwait(false);
+                await this.RespawnAtAsync(await this._mapTransitions.GetSpawnGateOfCurrentMapAsync().ConfigureAwait(
+                    false)).ConfigureAwait(false);
                 await this.RespawnOfDuelPartnerIfInDuelAsync().ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -523,7 +496,8 @@ public partial class Player
     {
         if (this.DuelRoom is { State: DuelState.DuelStarted } duelRoom
             && duelRoom.IsDuelist(this)
-            && (duelRoom.Requester == this ? duelRoom.Opponent : duelRoom.Requester) is { IsAlive: true, CurrentMap: not null } duelPartner
+            && (duelRoom.Requester == this ? duelRoom.Opponent : duelRoom.Requester) is { IsAlive: true,
+                CurrentMap: not null } duelPartner
             && duelRoom.GetSpawnGate(duelPartner) is { } partnerSpawnGate)
         {
             duelPartner.IsAlive = false; // Avoid ending the duel...
@@ -544,9 +518,63 @@ public partial class Player
             }
 
             // Check previous class.
-            characterClass = this.GameContext.Configuration.CharacterClasses.FirstOrDefault(c => c.NextGenerationClass == characterClass);
+            characterClass = this.GameContext.Configuration.CharacterClasses.FirstOrDefault(c
+                => c.NextGenerationClass == characterClass);
         }
 
         return null;
+    }
+
+    private void ScheduleHitReflection(HitInfo hitInfo, IAttacker attacker)
+    {
+        if (hitInfo.Attributes.HasFlag(DamageAttributes.Poison))
+        {
+            // Poison Damage does not reflect to the attacker.
+            return;
+        }
+
+        if (attacker is not (IAttackable or AttackerSurrogate))
+        {
+            return;
+        }
+
+        var attackableAttacker = attacker is AttackerSurrogate surrogate ? surrogate.Owner : (IAttackable)attacker;
+
+        var reflectPercentage = this.Attributes![Stats.DamageReflection];
+        if (reflectPercentage > 0)
+        {
+            var reflectedDamage = (hitInfo.HealthDamage + hitInfo.ShieldDamage) * reflectPercentage;
+            ReflectDamage((int)reflectedDamage, attackableAttacker);
+        }
+
+        // Raven does not cause full reflect.
+        if (attacker is not AttackerSurrogate)
+        {
+            var fullReflectChance = this.Attributes[Stats.FullyReflectDamageAfterHitChance];
+            if (fullReflectChance > 0 && Rand.NextRandomBool(fullReflectChance))
+            {
+                var reflectedDamage = attackableAttacker is Player
+                    ? hitInfo.HealthDamage + hitInfo.ShieldDamage
+                    : attackableAttacker.Attributes[Stats.MaximumPhysBaseDmg];
+                ReflectDamage((int)reflectedDamage, attackableAttacker);
+            }
+        }
+
+        void ReflectDamage(int reflectedDamage, IAttackable attackable)
+        {
+            if (reflectedDamage <= 0)
+            {
+                return;
+            }
+
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(500).ConfigureAwait(false);
+                if (attackable.IsAlive)
+                {
+                    await attackable.ReflectDamageAsync(this, (uint)reflectedDamage).ConfigureAwait(false);
+                }
+            });
+        }
     }
 }

@@ -78,7 +78,8 @@ public partial class Player
 
                 attributes[r.CurrentAttribute] = Math.Min(
                     attributes[r.CurrentAttribute] +
-                        (((attributes[r.MaximumAttribute] * attributes[r.RegenerationMultiplier]) + attributes[r.AbsoluteAttribute]) * factor),
+                        (((attributes[r.MaximumAttribute] * attributes[r.RegenerationMultiplier])
+                            + attributes[r.AbsoluteAttribute]) * factor),
                     attributes[r.MaximumAttribute]);
 
                 // this.Logger.LogDebug($"Regenerated {r.CurrentAttribute} with elapsed time {now - this._lastRegenerate} and factor {factor}");
@@ -150,7 +151,8 @@ public partial class Player
                     // State is already Normal, no change needed.
                 }
 
-                await this.ForEachWorldObserverAsync<IUpdateCharacterHeroStatePlugIn>(p => p.UpdateCharacterHeroStateAsync(this), true).ConfigureAwait(false);
+                await this.ForEachWorldObserverAsync<IUpdateCharacterHeroStatePlugIn>(p
+                    => p.UpdateCharacterHeroStateAsync(this), true).ConfigureAwait(false);
                 currentCharacter.StateRemainingSeconds = currentCharacter.State == HeroState.Normal
                     ? 0
                     : (int)TimeSpan.FromHours(1).TotalSeconds;
@@ -168,9 +170,11 @@ public partial class Player
             throw new InvalidOperationException($"The character {this.SelectedCharacter} has no assigned character class.");
         }
 
-        var missingStats = characterClass.StatAttributes.Where(a => this.SelectedCharacter.Attributes.All(c => c.Definition != a.Attribute));
+        var missingStats = characterClass.StatAttributes.Where(a => this.SelectedCharacter.Attributes.All(c
+            => c.Definition != a.Attribute));
 
-        var attributes = missingStats.Select(a => this.PersistenceContext.CreateNew<StatAttribute>(a.Attribute, a.BaseValue)).ToList();
+        var attributes = missingStats.Select(a => this.PersistenceContext.CreateNew<StatAttribute>(a.Attribute,
+            a.BaseValue)).ToList();
         attributes.ForEach(character.Attributes.Add);
     }
 
@@ -185,10 +189,12 @@ public partial class Player
         this.Attributes![Stats.CurrentShield] = this.Attributes[Stats.MaximumShield];
         this.Attributes[Stats.CurrentMana] = this.Attributes[Stats.MaximumMana];
         this.Attributes[Stats.CurrentAbility] = this.Attributes[Stats.MaximumAbility] / 2;
-        this.Attributes[Stats.CurrentHealth] = Math.Min(this.Attributes[Stats.CurrentHealth], this.Attributes[Stats.MaximumHealth]);
+        this.Attributes[Stats.CurrentHealth] = Math.Min(this.Attributes[Stats.CurrentHealth],
+            this.Attributes[Stats.MaximumHealth]);
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification =
+        "Catching all Exceptions.")]
     private async void OnAttributeValueChanged(object? sender, IAttribute attribute)
     {
         try
@@ -198,11 +204,13 @@ public partial class Player
                 || LimitCurrentAttribute(Stats.MaximumShield, Stats.CurrentShield)
                 || LimitCurrentAttribute(Stats.MaximumAbility, Stats.CurrentAbility);
 
-            await this.InvokeViewPlugInAsync<IUpdateStatsPlugIn>(p => p.UpdateStatsAsync(attribute.Definition, attribute.Value)).ConfigureAwait(false);
+            await this.InvokeViewPlugInAsync<IUpdateStatsPlugIn>(p => p.UpdateStatsAsync(attribute.Definition,
+                attribute.Value)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            this.Logger.LogError(ex, $"{nameof(this.OnAttributeValueChanged)} failed for attribute {attribute.Definition}.");
+            this.Logger.LogError(
+                ex, $"{nameof(this.OnAttributeValueChanged)} failed for attribute {attribute.Definition}.");
         }
 
         bool LimitCurrentAttribute(AttributeDefinition maximumDefinition, AttributeDefinition currentDefinition)
@@ -217,7 +225,8 @@ public partial class Player
         }
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification =
+        "Catching all Exceptions.")]
     private async void OnAmmunitionAmountChanged(object? sender, EventArgs args)
     {
         try
@@ -235,7 +244,8 @@ public partial class Player
                 }
                 else
                 {
-                    await this.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(ammoItem, false)).ConfigureAwait(false);
+                    await this.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(
+                        ammoItem, false)).ConfigureAwait(false);
                 }
             }
         }

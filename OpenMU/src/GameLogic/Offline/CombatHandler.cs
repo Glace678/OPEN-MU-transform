@@ -125,7 +125,8 @@ public sealed partial class CombatHandler
     /// the <see cref="MonsterDefinition"/> instance via <see cref="ConditionalWeakTable{TKey,TValue}"/>
     /// so distinct configurations or reloaded definitions never share stale stats and unloaded definitions can be GC'd.
     /// </summary>
-    private static readonly ConditionalWeakTable<MonsterDefinition, StrongBox<(int Level, float AverageDamage, float Defense, float Health, float AttackRate)>> MonsterStatsCache = new();
+    private static readonly ConditionalWeakTable<MonsterDefinition, StrongBox<(int Level, float AverageDamage,
+        float Defense, float Health, float AttackRate)>> MonsterStatsCache = new();
 
     private readonly OfflinePlayer _player;
 
@@ -170,8 +171,10 @@ public sealed partial class CombatHandler
         this._movementHandler = movementHandler;
         this._conditionalSkillSlots = config is null ? [] :
         [
-            new ConditionalSkillSlot(config.ActivationSkill1Id, config.Skill1UseTimer, config.DelayMinSkill1, config.Skill1UseCondition, config.Skill1ConditionAttacking, config.Skill1SubCondition),
-            new ConditionalSkillSlot(config.ActivationSkill2Id, config.Skill2UseTimer, config.DelayMinSkill2, config.Skill2UseCondition, config.Skill2ConditionAttacking, config.Skill2SubCondition),
+            new ConditionalSkillSlot(config.ActivationSkill1Id, config.Skill1UseTimer, config.DelayMinSkill1,
+                config.Skill1UseCondition, config.Skill1ConditionAttacking, config.Skill1SubCondition),
+            new ConditionalSkillSlot(config.ActivationSkill2Id, config.Skill2UseTimer, config.DelayMinSkill2,
+                config.Skill2UseCondition, config.Skill2ConditionAttacking, config.Skill2SubCondition),
         ];
     }
 
@@ -243,7 +246,8 @@ public sealed partial class CombatHandler
         byte attackRange = this.GetEffectiveAttackRange();
         if (!this.IsTargetInAttackRange(this._currentTarget, attackRange))
         {
-            if (await this._movementHandler.MoveCloserToTargetAsync(this._currentTarget, attackRange).ConfigureAwait(false))
+            if (await this._movementHandler.MoveCloserToTargetAsync(this._currentTarget, attackRange).ConfigureAwait(
+                false))
             {
                 this._approachFailures = 0;
             }
@@ -276,7 +280,8 @@ public sealed partial class CombatHandler
     /// <summary>
     /// Holds the configuration for one conditional skill slot, along with its mutable last-use timestamp.
     /// </summary>
-    private sealed class ConditionalSkillSlot(int skillId, bool useTimer, int timerIntervalSeconds, bool useCondition, bool conditionAttacking, int subCondition)
+    private sealed class ConditionalSkillSlot(int skillId, bool useTimer, int timerIntervalSeconds, bool useCondition,
+        bool conditionAttacking, int subCondition)
     {
         public int SkillId { get; } = skillId;
         public bool UseTimer { get; } = useTimer;

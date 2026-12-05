@@ -53,7 +53,8 @@ public sealed partial class CombatHandler
             return;
         }
 
-        if (skill.SkillType is SkillType.AreaSkillAutomaticHits or SkillType.AreaSkillExplicitTarget or SkillType.AreaSkillExplicitHits)
+        if (skill.SkillType is SkillType.AreaSkillAutomaticHits or SkillType.AreaSkillExplicitTarget
+            or SkillType.AreaSkillExplicitHits)
         {
             await this.ExecuteAreaSkillAttackAsync(target, skillEntry, isCombo).ConfigureAwait(false);
         }
@@ -160,13 +161,16 @@ public sealed partial class CombatHandler
         var skillId = (ushort)ids[this._currentComboStep % ids.Count];
         var skillEntry = this._player.SkillList?.GetSkill(skillId);
 
-        if (skillEntry?.Skill is { } currentSkill && !this._currentTarget.IsInRange(this._player.Position, (byte)currentSkill.Range + 1))
+        if (skillEntry?.Skill is { } currentSkill && !this._currentTarget.IsInRange(this._player.Position,
+            (byte)currentSkill.Range + 1))
         {
             this._currentComboStep = 0;
             return;
         }
 
-        bool isAreaSkill = skillEntry?.Skill?.SkillType is SkillType.AreaSkillAutomaticHits or SkillType.AreaSkillExplicitTarget or SkillType.AreaSkillExplicitHits;
+        bool isAreaSkill =
+            skillEntry?.Skill?.SkillType is SkillType.AreaSkillAutomaticHits or SkillType.AreaSkillExplicitTarget
+                or SkillType.AreaSkillExplicitHits;
         var comboState = this._player.ComboState;
         var stateBefore = comboState?.CurrentState;
 

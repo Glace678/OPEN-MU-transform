@@ -80,7 +80,8 @@ internal sealed partial class BotNavigator
         if (!this.TryPickHuntingGround(map, out var ground, out var groundLevel))
         {
             this._hasDestination = false;
-            this._player.Logger.LogDebug("Bot {Character}: no hunting ground found on map {Map}.", this._player.Name, map.Definition.Name);
+            this._player.Logger.LogDebug("Bot {Character}: no hunting ground found on map {Map}.", this._player.Name,
+                map.Definition.Name);
             return;
         }
 
@@ -207,7 +208,8 @@ internal sealed partial class BotNavigator
         // the bot farms somewhere else instead of walking back into the same lost fight. Only if
         // EVERY candidate lies near the death site, are they all kept - relocating within the band is
         // still better than not picking any ground at all (the point pick below still steers away).
-        Point? siteToAvoid = this._player.TryGetDeathSiteToAvoid(map.Definition, out var avoidPoint) ? avoidPoint : null;
+        Point? siteToAvoid = this._player.TryGetDeathSiteToAvoid(map.Definition, out var avoidPoint) ? avoidPoint
+            : null;
         if (siteToAvoid is { } avoid)
         {
             var farGrounds = band.Where(x => GroundDistance(x.Area, avoid) > DeathSiteAvoidanceRange).ToList();

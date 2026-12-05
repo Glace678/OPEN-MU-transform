@@ -1,4 +1,10 @@
 // Licensed under the MIT License. See LICENSE in the project root.
+// 模块导读
+// 描述题材偏好并解析导演选择。
+// TrySelect
+// StoryDirector 写入并供 PromptBook 和蓝图消费。
+// 保留已持久化的题材键与维度边界。
+
 namespace MUnique.OpenMU.GameLogic.Narrative;
 
 using System.Globalization;
@@ -14,7 +20,8 @@ public sealed record GenreProfile(int Action, int Discovery, int Mystery, int Su
 
     public int CourierMinutes => 1 + ((100 - this.Mystery) / 25);
 
-    public string Route => new[] { (this.Action, "action"), (this.Discovery, "discovery"), (this.Mystery, "mystery"), (this.Survival, "survival") }
+    public string Route => new[] { (this.Action, "action"), (this.Discovery, "discovery"), (this.Mystery, "mystery"),
+        (this.Survival, "survival") }
         .OrderByDescending(x => x.Item1).First().Item2;
 
     /// <summary>Open vocabulary for world style, plus explicit mechanical weights when the name has no known genre signals.</summary>
@@ -60,15 +67,19 @@ public sealed record GenreProfile(int Action, int Discovery, int Mystery, int Su
         if (fields.Length != numbers.Length)
         {
             var words = value.ToLowerInvariant();
-            string[][] signals = [["combat", "duel", "battle", "action", "战斗", "动作", "宿敌"], ["explor", "discover", "adventure", "探索", "遗迹", "冒险"],
-                ["myster", "detect", "intrigue", "social", "悬疑", "推理", "社交"], ["surviv", "scarcity", "chronicle", "生存", "世代", "求生"]];
-            for (var i = 0; i < numbers.Length; i++) numbers[i] = Math.Min(100, 20 + (45 * signals[i].Count(words.Contains)));
+            string[][] signals = [["combat", "duel", "battle", "action", "战斗", "动作", "宿敌"], ["explor", "discover",
+                "adventure", "探索", "遗迹", "冒险"],
+                ["myster", "detect", "intrigue", "social", "悬疑", "推理", "社交"], ["surviv", "scarcity", "chronicle", "生存",
+                    "世代", "求生"]];
+            for (var i = 0; i < numbers.Length; i++) numbers[i] = Math.Min(100, 20 + (45 * signals[i].Count(
+                words.Contains)));
             if (numbers.All(n => n == 20)) return false;
             genre = new(numbers[0], numbers[1], numbers[2], numbers[3]); return true;
         }
         for (int i = 0; i < numbers.Length; i++)
         {
-            if (!int.TryParse(fields[i].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out numbers[i]) || numbers[i] > 100) return false;
+            if (!int.TryParse(fields[i].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out numbers[i])
+                || numbers[i] > 100) return false;
         }
 
         genre = new(numbers[0], numbers[1], numbers[2], numbers[3]);

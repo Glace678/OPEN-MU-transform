@@ -75,6 +75,58 @@ internal sealed partial class BotNavigator
         // passed (see BotPartyHandler).
         await BotPartyHandler.ProcessAsync(this._player).ConfigureAwait(false);
 
+        this.QueueInventoryMaintenance();
+
+        var inSafezone = map.Terrain.SafezoneMap[this._player.Position.X, this._player.Position.Y];
+
+        var (monstersNearby, recovered) = await this
+            .UpdateHuntingOriginAndRecoverIfStuckAsync(map, inSafezone, cancellationToken).ConfigureAwait(false);
+        if (recovered)
+        {
+            return;
+        }
+
+        // A walk (travel hop or local combat move) is already in progress.
+        if (this._player.IsWalking)
+        {
+            return;
+        }
+
+        // On servers with the reset feature, a due character reset outranks the whole routine below:
+        // the bot has reached the required level, so hunting on only gains it nothing until it resets.
+        // It keeps fighting normally through the random grace delay, then resets and starts its next
+        // cycle (see BotResetHandler).
+        if (await this.TryResetCharacterAsync().ConfigureAwait(false))
+        {
+            return;
+        }
+
+        // A master bot invests freshly earned master points (one per master level). Queued into the
+        // MuHelper tick like the level-up progression - learning a skill mutates the skill list, which
+        // must never happen while the combat handler enumerates it (see PendingBotActions). The master
+        // evolution itself is handled by the feature plugin's maintenance pass because it restarts the bot.
+        if (BotMasterHandler.HasMasterPointsToSpend(this._player))
+        {
+            this._player.PendingBotActions.Enqueue(() => BotMasterHandler.TrySpendMasterPointsAsync(this._player));
+        }
+
+        if (await this.TryRunPriorityErrandsAsync(map, inSafezone, cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var leaderToFollow = this.GetPartyLeaderToFollow();
+        if (await this.TryFollowOrWarpAsync(map, leaderToFollow, cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        await this.HuntOrRelocateAsync(map, inSafezone, monstersNearby, leaderToFollow, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private void QueueInventoryMaintenance()
+    {
         // Make sure the bot always carries healing and mana potions. Without them, the offline handlers
         // have nothing to drink: the bot dies to sustained damage, and casters degrade to weak melee
         // once their mana runs dry. This also tops up already-generated bots at runtime.
@@ -97,13 +149,11 @@ internal sealed partial class BotNavigator
             // for the same reason: equipping mount item power-ups.
             this._player.PendingBotActions.Enqueue(() => BotWingHandler.TryAdvanceWingsAsync(this._player));
         }
+    }
 
-        // Keep the combat centre on the bot's current position, so the combat handler always engages
-        // monsters right next to the bot - both at the hunting ground and while travelling through hostile
-        // territory (self-defence). This is what keeps a travelling bot alive. The travel destination is
-        // tracked separately in _destination.
-        var inSafezone = map.Terrain.SafezoneMap[this._player.Position.X, this._player.Position.Y];
-
+    private async ValueTask<(int MonstersNearby, bool Recovered)> UpdateHuntingOriginAndRecoverIfStuckAsync(
+        GameMap map, bool inSafezone, CancellationToken cancellationToken)
+    {
         // Combat centre: normally the bot's own position (self-defence while travelling and at the hunting
         // ground). But while inside the safezone we aim it at the destination, so the combat handler does NOT
         // make the bot stand in town swinging at monsters just outside (which it can't damage from a safezone) -
@@ -137,39 +187,20 @@ internal sealed partial class BotNavigator
             this._lastMoveUtc = DateTime.UtcNow;
             this._emptyGroundSince = null;
             await this.PickGroundAndTravelAsync(map, cancellationToken).ConfigureAwait(false);
-            return;
+            return (monstersNearby, true);
         }
+        return (monstersNearby, false);
+    }
 
-        // A walk (travel hop or local combat move) is already in progress.
-        if (this._player.IsWalking)
-        {
-            return;
-        }
-
-        // On servers with the reset feature, a due character reset outranks the whole routine below:
-        // the bot has reached the required level, so hunting on only gains it nothing until it resets.
-        // It keeps fighting normally through the random grace delay, then resets and starts its next
-        // cycle (see BotResetHandler).
-        if (await this.TryResetCharacterAsync().ConfigureAwait(false))
-        {
-            return;
-        }
-
-        // A master bot invests freshly earned master points (one per master level). Queued into the
-        // MuHelper tick like the level-up progression - learning a skill mutates the skill list, which
-        // must never happen while the combat handler enumerates it (see PendingBotActions). The master
-        // evolution itself is handled by the feature plugin's maintenance pass because it restarts the bot.
-        if (BotMasterHandler.HasMasterPointsToSpend(this._player))
-        {
-            this._player.PendingBotActions.Enqueue(() => BotMasterHandler.TrySpendMasterPointsAsync(this._player));
-        }
-
+    private async ValueTask<bool> TryRunPriorityErrandsAsync(
+        GameMap map, bool inSafezone, CancellationToken cancellationToken)
+    {
         // A shopping trip (selling junk loot, restocking potions with Zen) runs before everything else,
         // so it completes even for party members - the follow logic below would otherwise pull them
         // back to the leader mid-trade.
         if (await this.TryShoppingAsync(map, inSafezone, cancellationToken).ConfigureAwait(false))
         {
-            return;
+            return true;
         }
 
         // A buff trip (claiming the free defense/damage buff a dialog NPC like the Elf Soldier offers)
@@ -177,7 +208,7 @@ internal sealed partial class BotNavigator
         // the follow logic below pulling the bot back to the leader mid-visit.
         if (await this.TryBuffTripAsync(map, inSafezone, cancellationToken).ConfigureAwait(false))
         {
-            return;
+            return true;
         }
 
         // Armed revenge (a player killed this bot; it respawned on the same map) overrides the
@@ -187,35 +218,14 @@ internal sealed partial class BotNavigator
         // back into the routine (and a follower rejoins its group).
         if (await this.TryRevengeMarchAsync(map, cancellationToken).ConfigureAwait(false))
         {
-            return;
+            return true;
         }
+        return false;
+    }
 
-        // Party members follow their leader instead of roaming on their own: to the leader's map when
-        // it warped away, and towards the leader when it moved off. Near the leader they hunt normally
-        // (the party heal/buff handlers and the party experience bonus need the group to stay together).
-        // Followers never warp on their own - the leader (the lowest-level member, so it only ever picks
-        // maps the whole group can hunt on) decides where the party goes.
-        var leaderToFollow = this.GetPartyLeaderToFollow();
-        if (leaderToFollow is not null)
-        {
-            if (await this.TryFollowLeaderAsync(map, leaderToFollow, cancellationToken).ConfigureAwait(false))
-            {
-                return;
-            }
-        }
-
-        // A bot whose map is no longer the best it could safely hunt warps away with priority - even
-        // though trivial monsters are still around. Without this, the nearest-monster homing always
-        // finds SOMETHING huntable on the starter map, the warp logic below is never reached, and
-        // high-level bots farm level-5 mobs on Lorencia forever (with the experience penalty) instead
-        // of moving on to their level's maps. TryWarpToBetterMapAsync itself only fires when another
-        // map is meaningfully better (margin + cooldown), so a bot on an adequate map stays put.
-        if (leaderToFollow is null
-            && await this.TryWarpToBetterMapAsync().ConfigureAwait(false))
-        {
-            return;
-        }
-
+    private async ValueTask HuntOrRelocateAsync(
+        GameMap map, bool inSafezone, int monstersNearby, Player? leaderToFollow, CancellationToken cancellationToken)
+    {
         // Inside the safezone the bot can't fight anyway, so it must keep walking out of town instead of
         // freezing at the gate when a monster is just outside. Only stop to fight once it has left the safezone.
         if (!inSafezone && monstersNearby > 0)
@@ -285,5 +295,27 @@ internal sealed partial class BotNavigator
         }
 
         await this.PickGroundAndTravelAsync(map, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask<bool> TryFollowOrWarpAsync(
+        GameMap map, Player? leaderToFollow, CancellationToken cancellationToken)
+    {
+        // Party members follow their leader instead of roaming on their own: to the leader's map when
+        // it warped away, and towards the leader when it moved off. Near the leader they hunt normally
+        // (the party heal/buff handlers and the party experience bonus need the group to stay together).
+        // Followers never warp on their own - the leader (the lowest-level member, so it only ever picks
+        // maps the whole group can hunt on) decides where the party goes.
+        if (leaderToFollow is not null)
+        {
+            return await this.TryFollowLeaderAsync(map, leaderToFollow, cancellationToken).ConfigureAwait(false);
+        }
+
+        // A bot whose map is no longer the best it could safely hunt warps away with priority - even
+        // though trivial monsters are still around. Without this, the nearest-monster homing always
+        // finds SOMETHING huntable on the starter map, the warp logic below is never reached, and
+        // high-level bots farm level-5 mobs on Lorencia forever (with the experience penalty) instead
+        // of moving on to their level's maps. TryWarpToBetterMapAsync itself only fires when another
+        // map is meaningfully better (margin + cooldown), so a bot on an adequate map stays put.
+        return await this.TryWarpToBetterMapAsync().ConfigureAwait(false);
     }
 }

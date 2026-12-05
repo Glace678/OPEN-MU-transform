@@ -76,12 +76,15 @@ public static partial class AttackableExtensions
             player.Logger.LogWarning($"Player '{player.Name}' tried to perform Skill '{skill.Name}' on target '{target}', but the skill is restricted to himself.");
             result = false;
         }
-        else if (skill.TargetRestriction == SkillTargetRestriction.Party && target != player && target is IPartyMember partyMember && (player.Party is null || !player.Party.PartyList.Contains(partyMember)))
+        else if (skill.TargetRestriction == SkillTargetRestriction.Party && target != player
+            && target is IPartyMember partyMember && (player.Party is null || !player.Party.PartyList.Contains(
+            partyMember)))
         {
             player.Logger.LogWarning($"Player '{player.Name}' tried to perform Skill '{skill.Name}' on target '{target}', but the skill is restricted to his party.");
             result = false;
         }
-        else if (skill.TargetRestriction == SkillTargetRestriction.Player && target is not Player && target is Monster { SummonedBy: null })
+        else if (skill.TargetRestriction == SkillTargetRestriction.Player && target is not Player
+            && target is Monster { SummonedBy: null })
         {
             player.Logger.LogWarning($"Player '{player.Name}' tried to perform Skill '{skill.Name}' on target '{target}', but the skill is restricted to players.");
             result = false;
@@ -119,11 +122,13 @@ public static partial class AttackableExtensions
     /// <param name="attributeRequirement">The attribute requirement, e.g. of a skill.</param>
     /// <param name="skillEntry">The skill entry, if there is one.</param>
     /// <returns>The required value.</returns>
-    public static int GetRequiredValue(this IAttacker attacker, AttributeRequirement attributeRequirement, SkillEntry? skillEntry = null)
+    public static int GetRequiredValue(this IAttacker attacker, AttributeRequirement attributeRequirement,
+        SkillEntry? skillEntry = null)
     {
         var modifier = 1.0f;
         if (ReductionModifiers.TryGetValue(
-                attributeRequirement.Attribute ?? throw Error.NotInitializedProperty(attributeRequirement, nameof(attributeRequirement.Attribute)),
+                attributeRequirement.Attribute ?? throw Error.NotInitializedProperty(attributeRequirement, nameof(
+                    attributeRequirement.Attribute)),
                 out var reductionAttribute))
         {
             modifier -= attacker.Attributes[reductionAttribute];
@@ -134,7 +139,8 @@ public static partial class AttackableExtensions
         {
             if (skillEntry?.Level > 0)
             {
-                extraCost += (int)(attributeRequirement.MinimumValue * MasterSkillExtensions.CalculateManaRateValue(skillEntry.Level));
+                extraCost += (int)(attributeRequirement.MinimumValue * MasterSkillExtensions.CalculateManaRateValue(
+                    skillEntry.Level));
             }
 
             if (skillEntry?.EnsureSkillAttributes(attacker.Attributes) is { } skillAttributes)
@@ -143,7 +149,8 @@ public static partial class AttackableExtensions
             }
         }
 
-        if (BalanceV1SkillResources.TryGetAbilityCost(attacker, attributeRequirement, skillEntry, out var routineAbilityCost))
+        if (BalanceV1SkillResources.TryGetAbilityCost(attacker, attributeRequirement, skillEntry,
+            out var routineAbilityCost))
         {
             // A positive reviewed AP cost remains positive even with stacked reduction effects.
             return Math.Max(1, (int)(routineAbilityCost * Math.Clamp(float.IsFinite(modifier) ? modifier : 1, 0, 1)));
@@ -187,7 +194,8 @@ public static partial class AttackableExtensions
     /// <param name="killerRank">The killer's content rank or legacy level.</param>
     /// <param name="configuration">The active game configuration.</param>
     /// <returns>The base experience before experience rates.</returns>
-    public static double CalculateBaseExperience(this IAttackable killedObject, double killerRank, GameConfiguration configuration)
+    public static double CalculateBaseExperience(this IAttackable killedObject, double killerRank,
+        GameConfiguration configuration)
     {
         if (!BalanceV1.IsEnabled(configuration))
         {
@@ -200,7 +208,8 @@ public static partial class AttackableExtensions
         }
 
         var monsterNumber = killedObject is NonPlayerCharacter npc ? npc.Definition.Number : (short)-1;
-        return BalanceV1.CalculateKillExperience(BalanceV1ContentRank.ResolveRank(killedObject), monsterNumber, killerRank);
+        return BalanceV1.CalculateKillExperience(BalanceV1ContentRank.ResolveRank(killedObject), monsterNumber,
+            killerRank);
     }
 
     /// <summary>

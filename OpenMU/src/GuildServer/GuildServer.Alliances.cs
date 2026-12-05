@@ -131,20 +131,8 @@ public partial class GuildServer
                         return false;
                     }
 
-                    targetContainer.Guild.AllianceGuild = null;
-                    if (willHaveNoMembers && masterContainer is { IsRemoved: false })
-                    {
-                        // Write both sides in one SaveChanges on the target's context (atomic).
-                        var masterInTargetContext = await targetContainer.DatabaseContext
-                            .GetByIdAsync<Guild>(masterContainer.Guild.Id).ConfigureAwait(false);
-                        if (masterInTargetContext is not null)
-                        {
-                            masterInTargetContext.AllianceGuild = null;
-                        }
-
-                        // Keep the master container's in-memory state in sync.
-                        masterContainer.Guild.AllianceGuild = null;
-                    }
+                    await ClearGuildAllianceAsync(targetContainer, masterContainer, willHaveNoMembers)
+                        .ConfigureAwait(false);
 
                     await targetContainer.DatabaseContext.SaveChangesAsync().ConfigureAwait(false);
                 }
@@ -222,19 +210,7 @@ public partial class GuildServer
                         return false;
                     }
 
-                    foreach (var member in allianceMembers)
-                    {
-                        member.Guild.AllianceGuild = null;
-                        if (member != masterContainer)
-                        {
-                            var memberInMasterContext = await masterContainer.DatabaseContext
-                                .GetByIdAsync<Guild>(member.Guild.Id).ConfigureAwait(false);
-                            if (memberInMasterContext is not null)
-                            {
-                                memberInMasterContext.AllianceGuild = null;
-                            }
-                        }
-                    }
+                    await ClearAllianceMembersAsync(masterContainer, allianceMembers).ConfigureAwait(false);
 
                     await masterContainer.DatabaseContext.SaveChangesAsync().ConfigureAwait(false);
                 }
@@ -298,7 +274,8 @@ public partial class GuildServer
         var result = ImmutableList.CreateBuilder<AllianceGuildEntry>();
         foreach (var persistentGuild in persistentGuilds)
         {
-            if (await this.GetOrCreateGuildContainerAsync(persistentGuild.Id).ConfigureAwait(false) is not { } runtimeGuild)
+            if (await this.GetOrCreateGuildContainerAsync(persistentGuild.Id).ConfigureAwait(
+                false) is not { } runtimeGuild)
             {
                 continue;
             }
@@ -399,5 +376,45 @@ public partial class GuildServer
             .Where(kvp => GetAllianceMasterGuid(kvp.Value.Guild) == masterGuid)
             .Select(kvp => kvp.Key)
             .ToList();
+    }
+
+    private static async ValueTask ClearGuildAllianceAsync(
+        GuildContainer targetContainer, GuildContainer? masterContainer, bool willHaveNoMembers)
+    {
+        targetContainer.Guild.AllianceGuild = null;
+        if (!willHaveNoMembers || masterContainer is not { IsRemoved: false })
+        {
+            return;
+        }
+
+        // Write both sides in the same persistence context for the following atomic SaveChanges.
+        var masterInTargetContext = await targetContainer.DatabaseContext
+            .GetByIdAsync<Guild>(masterContainer.Guild.Id).ConfigureAwait(false);
+        if (masterInTargetContext is not null)
+        {
+            masterInTargetContext.AllianceGuild = null;
+        }
+
+        masterContainer.Guild.AllianceGuild = null;
+    }
+
+    private static async ValueTask ClearAllianceMembersAsync(
+        GuildContainer masterContainer, IReadOnlyList<GuildContainer> allianceMembers)
+    {
+        foreach (var member in allianceMembers)
+        {
+            member.Guild.AllianceGuild = null;
+            if (member == masterContainer)
+            {
+                continue;
+            }
+
+            var memberInMasterContext = await masterContainer.DatabaseContext
+                .GetByIdAsync<Guild>(member.Guild.Id).ConfigureAwait(false);
+            if (memberInMasterContext is not null)
+            {
+                memberInMasterContext.AllianceGuild = null;
+            }
+        }
     }
 }

@@ -29,7 +29,8 @@ public static partial class AttackableExtensions
     /// <param name="hitInfo">The hit information.</param>
     public static void ApplyAmmunitionConsumption(this IAttacker attacker, HitInfo hitInfo)
     {
-        if (!hitInfo.Attributes.HasFlag(DamageAttributes.Reflected) && attacker.Attributes[Stats.AmmunitionConsumptionRate] > 0.0)
+        if (!hitInfo.Attributes.HasFlag(DamageAttributes.Reflected)
+            && attacker.Attributes[Stats.AmmunitionConsumptionRate] > 0.0)
         {
             // Every hit needs ammo, missed or not
             if (attacker.Attributes[Stats.AmmunitionAmount] < attacker.Attributes[Stats.AmmunitionConsumptionRate])
@@ -67,7 +68,8 @@ public static partial class AttackableExtensions
         return result;
     }
 
-    private static void GetSkillDmg(this IAttacker attacker, SkillEntry? skillEntry, out int skillMinimumDamage, out int skillMaximumDamage, out DamageType damageType, out bool isSummonerSkill)
+    private static void GetSkillDmg(this IAttacker attacker, SkillEntry? skillEntry, out int skillMinimumDamage,
+        out int skillMaximumDamage, out DamageType damageType, out bool isSummonerSkill)
     {
         skillMinimumDamage = 0;
         skillMaximumDamage = 0;
@@ -121,7 +123,8 @@ public static partial class AttackableExtensions
 
         if (isSummonerSkill)
         {
-            skillMinimumDamage += (int)(attackerStats[Stats.WizardryAndCurseBaseDmgBonus] + attackerStats[Stats.MinWizardryAndCurseDmgBonus]);
+            skillMinimumDamage += (int)(attackerStats[Stats.WizardryAndCurseBaseDmgBonus]
+                + attackerStats[Stats.MinWizardryAndCurseDmgBonus]);
             skillMaximumDamage += (int)attackerStats[Stats.WizardryAndCurseBaseDmgBonus];
 
             if (damageType == DamageType.Wizardry)
@@ -145,23 +148,33 @@ public static partial class AttackableExtensions
     /// <param name="minimumBaseDamage">Minimum base damage.</param>
     /// <param name="maximumBaseDamage">Maximum base damage.</param>
     /// <param name="damageType">The damage type.</param>
-    private static void GetBaseDmg(this IAttacker attacker, SkillEntry? skill, out int minimumBaseDamage, out int maximumBaseDamage, out DamageType damageType)
+    private static void GetBaseDmg(this IAttacker attacker, SkillEntry? skill, out int minimumBaseDamage,
+        out int maximumBaseDamage, out DamageType damageType)
     {
         minimumBaseDamage = 0;
         maximumBaseDamage = 0;
         var attackerStats = attacker.Attributes;
-        GetSkillDmg(attacker, skill, out var skillMinimumDamage, out var skillMaximumDamage, out damageType, out var isSummonerSkill);
+        GetSkillDmg(attacker, skill, out var skillMinimumDamage, out var skillMaximumDamage, out damageType,
+            out var isSummonerSkill);
 
         switch (damageType)
         {
             // Common damage types
             case DamageType.Wizardry:
-                minimumBaseDamage = (int)((attackerStats[Stats.MinimumWizBaseDmg] + skillMinimumDamage) * attackerStats[Stats.WizardryAttackDamageIncrease]);
-                maximumBaseDamage = (int)((attackerStats[Stats.MaximumWizBaseDmg] + skillMaximumDamage) * attackerStats[Stats.WizardryAttackDamageIncrease]);
+                minimumBaseDamage =
+                    (int)((attackerStats[Stats.MinimumWizBaseDmg]
+                        + skillMinimumDamage) * attackerStats[Stats.WizardryAttackDamageIncrease]);
+                maximumBaseDamage =
+                    (int)((attackerStats[Stats.MaximumWizBaseDmg]
+                        + skillMaximumDamage) * attackerStats[Stats.WizardryAttackDamageIncrease]);
                 break;
             case DamageType.Curse:
-                minimumBaseDamage = (int)((attackerStats[Stats.MinimumCurseBaseDmg] + skillMinimumDamage) * attackerStats[Stats.CurseAttackDamageIncrease]);
-                maximumBaseDamage = (int)((attackerStats[Stats.MaximumCurseBaseDmg] + skillMaximumDamage) * attackerStats[Stats.CurseAttackDamageIncrease]);
+                minimumBaseDamage =
+                    (int)((attackerStats[Stats.MinimumCurseBaseDmg]
+                        + skillMinimumDamage) * attackerStats[Stats.CurseAttackDamageIncrease]);
+                maximumBaseDamage =
+                    (int)((attackerStats[Stats.MaximumCurseBaseDmg]
+                        + skillMaximumDamage) * attackerStats[Stats.CurseAttackDamageIncrease]);
                 break;
             case DamageType.Physical:
                 minimumBaseDamage = (int)attackerStats[Stats.MinimumPhysBaseDmg] + skillMinimumDamage;

@@ -1,4 +1,10 @@
 // Licensed under the MIT License. See LICENSE in the project root.
+// 模块导读
+// 协调故事指令、模型输出与版本验证。
+// RunAsync、ReflectAsync
+// 连接 ChronicleStore、StoryDirector 与 ModelCluster。
+// 写回要校验权限及版本，不能改动失效分支。
+
 namespace MUnique.OpenMU.GameServer.Narrative;
 
 using System.IO;
@@ -36,25 +42,31 @@ internal static class StoryHost
         foreach (var r in published.Routes)
         {
             var m=published.Cluster.RouteUsage(r.Name)!;
-            var roles=string.Join(" / ",r.Roles.Take(6).Select(k=>k is "genesis" or "director" or "actor" or "companion" or "reflection" or "scene" or "*"
+            var roles=string.Join(" / ",r.Roles.Take(6).Select(k
+                =>k is "genesis" or "director" or "actor" or "companion" or "reflection" or "scene" or "*"
                 ? l.Text("role."+k) : k));
-            rows.Add(l.Text("ui.meter",r.Name,roles,m.Requests,m.InputTokens,m.CachedTokens,m.RepeatedPrefixes,m.Fallbacks));
+            rows.Add(l.Text("ui.meter",r.Name,roles,m.Requests,m.InputTokens,m.CachedTokens,m.RepeatedPrefixes,
+                m.Fallbacks));
         }
 
         rows.Add(l.Text("ui.fallbacks",published.Cluster.LocalReplies));
         return string.Join("\n\n",rows);
     }
 
-    internal sealed record Result(ModelCluster.Performance Performance,Reflection? Background = null,int AwardedSeals = 0);
-    internal sealed record Reflection(ChronicleStore Store,string Key,int Edition,WorldChronicle View,StoryView Viewer,ModelCluster Models,WitnessNetwork.DigestTarget Target);
+    internal sealed record Result(ModelCluster.Performance Performance,Reflection? Background = null,int AwardedSeals =
+        0);
+    internal sealed record Reflection(ChronicleStore Store,string Key,int Edition,WorldChronicle View,StoryView Viewer,
+        ModelCluster Models,WitnessNetwork.DigestTarget Target);
 
-    internal static async Task<Result> RunAsync(string root,string key,StoryView v,string command,bool online,Func<ValueTask<bool>> authorized,CancellationToken ct)
+    internal static async Task<Result> RunAsync(string root,string key,StoryView v,string command,bool online,
+        Func<ValueTask<bool>> authorized,CancellationToken ct)
     {
         var store=new ChronicleStore(root); var l=v.Locale; var (verb,args)=StoryDirector.Split(command);
         if (online) Registry.Check(Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_MODELS"));
         var models=Registry.Current.Cluster;
         var bot=v.Speakers.FirstOrDefault(s=>s.Companion);
-        if (v.PermitInterjection && (!online || bot==null || !models.HasDedicatedCompanion(bot.Key))) v=v with { PermitInterjection=false };
+        if (v.PermitInterjection && (!online || bot==null || !models.HasDedicatedCompanion(bot.Key))) v=
+            v with { PermitInterjection=false };
         var prepared=await store.UpdateAsync(key,async current =>
         {
             if (!await authorized().ConfigureAwait(false)) return Notice(l.Text("host.expired"));
@@ -63,25 +75,19 @@ internal static class StoryHost
             var world=current ?? new WorldChronicle();
             var beforeSeals=world.Heroes.TryGetValue(v.Character,out var preArc) ? preArc.Seals : 0;
             var turn=StoryDirector.Step(world,v,verb=="new" ? "start" : command);
-            var copy=new WorldChronicle { Edition=world.Edition,Genre=world.Genre,GenreName=world.GenreName,Lore=world.Lore,Blueprint=world.Blueprint };
+            var copy=new WorldChronicle { Edition=world.Edition,Genre=world.Genre,GenreName=world.GenreName,Lore=
+                world.Lore,Blueprint=world.Blueprint };
             var offer=world.Heroes.TryGetValue(v.Character,out var arc) ? arc.OfferKey : Guid.Empty;
             var awarded=Math.Max(0,(arc?.Seals ?? 0)-beforeSeals);
             return new ChronicleStore.Change<Prepared>(new(copy,turn,offer,awarded),world);
         },ct).ConfigureAwait(false);
         var t=prepared.Turn;
-        if (!t.Generate || prepared.World is not { } snapshot) return new(new(t.Text,Panel:t.Panel),AwardedSeals:prepared.AwardedSeals);
+        if (!t.Generate || prepared.World is not { } snapshot) return new(new(t.Text,Panel:t.Panel),
+            AwardedSeals:prepared.AwardedSeals);
 
-        var localAct=t.Role=="companion" && !t.PublicScene && args.ToLowerInvariant() is "escort" or "hold" ? args.ToLowerInvariant() : "say";
-        ModelCluster.Performance reply;
-        if (online) reply=await models.PerformAsync(snapshot,v,t,t.PublicScene ? "" : args,ct).ConfigureAwait(false);
-        else
-        {
-            models.RecordLocal();
-            var text=t.Text;
-            if (t.PublicScene && t.Partner is { } partner && v.Speakers.FirstOrDefault(x=>x.Key==partner) is { } other)
-                text+="\n\n"+WorldLens.Name(snapshot.EnsureBlueprint(),other,l)+" · "+l.Text(other.Stance=="skeptic" ? "npc.secondSkeptic" : "npc.secondGuide");
-            reply=new(text,localAct,Panel:t.Panel);
-        }
+        var localAct=t.Role=="companion" && !t.PublicScene && args.ToLowerInvariant() is "escort" or "hold"
+            ? args.ToLowerInvariant() : "say";
+        var reply = await RenderTurnAsync(models, snapshot, v, t, args, localAct, online, ct).ConfigureAwait(false);
         if (verb=="perform") reply=reply with { Act="say",PublicPerformance=true };
         if (!online && verb is not ("talk" or "companion")) return new(reply,AwardedSeals:prepared.AwardedSeals);
         var verify=await store.UpdateAsync(key,async current =>
@@ -104,7 +110,8 @@ internal static class StoryHost
                 reply=reply with { Text=reply.Text+"\n\n"+l.Text("quest.change",QuestBoard.Describe(option,l)) };
                 dirty=true;
             }
-            if (verb is "talk" or "companion" && (verb=="talk" || localAct=="say") && v.Speakers.FirstOrDefault(s=>s.Key==t.Speaker) is { } npc)
+            if (verb is "talk" or "companion" && (verb=="talk" || localAct=="say") && v.Speakers.FirstOrDefault(s
+                =>s.Key==t.Speaker) is { } npc)
             {
                 var personal=reply.PrivateLine ?? t.Text.Split('\n')[0];
                 var after=current.Witnesses.WriteLetter(v,npc,personal,true);
@@ -113,9 +120,41 @@ internal static class StoryHost
             }
             return new ChronicleStore.Change<Checked>(new(reply,digest),dirty ? current : null);
         },ct).ConfigureAwait(false);
-        return new(verify.Reply,online && verify.Digest is { } target ? new(store,key,snapshot.Edition,snapshot,v,models,target) : null,prepared.AwardedSeals);
+        return new(verify.Reply,online && verify.Digest is { } target ? new(store,key,snapshot.Edition,snapshot,v,
+            models,target) : null,prepared.AwardedSeals);
 
-        static ChronicleStore.Change<Prepared> Notice(string text) => new(new(null,new("notice","ledger",text,[]),Guid.Empty,0));
+        static ChronicleStore.Change<Prepared> Notice(string text) => new(new(null,new("notice","ledger",text,[]),
+            Guid.Empty,0));
+    }
+
+    private static async Task<ModelCluster.Performance> RenderTurnAsync(
+        ModelCluster models,
+        WorldChronicle snapshot,
+        StoryView view,
+        StoryTurn turn,
+        string arguments,
+        string localAct,
+        bool online,
+        CancellationToken cancellationToken)
+    {
+        if (online)
+        {
+            var input = turn.PublicScene ? "" : arguments;
+            return await models.PerformAsync(snapshot, view, turn, input, cancellationToken).ConfigureAwait(false);
+        }
+
+        models.RecordLocal();
+        var text = turn.Text;
+        if (turn.PublicScene
+            && turn.Partner is { } partner
+            && view.Speakers.FirstOrDefault(speaker => speaker.Key == partner) is { } other)
+        {
+            var name = WorldLens.Name(snapshot.EnsureBlueprint(), other, view.Locale);
+            var lineKey = other.Stance == "skeptic" ? "npc.secondSkeptic" : "npc.secondGuide";
+            text += "\n\n" + name + " · " + view.Locale.Text(lineKey);
+        }
+
+        return new(text, localAct, Panel: turn.Panel);
     }
 
     internal static async Task ReflectAsync(Reflection job,Func<ValueTask<bool>> authorized,CancellationToken ct)
@@ -141,10 +180,12 @@ internal static class StoryHost
         var key=view.Speakers.FirstOrDefault(s=>s.Companion)?.Key;
         if (key==null || p.Party?.PartyMaster!=p || p.Party is not { } party) return;
         foreach (var bot in party.PartyList.OfType<BotPlayer>())
-            if (bot.SelectedCharacter is { } ch && "bot:"+ch.Id.ToString("N")==key) { bot.TryQueueNarrativeSignal(p,act=="escort"); return; }
+            if (bot.SelectedCharacter is { } ch && "bot:"+ch.Id.ToString("N")==key) { bot.TryQueueNarrativeSignal(p,
+                act=="escort"); return; }
     }
 
-    internal static async ValueTask SendAsync(RemotePlayer p,uint id,string text,CancellationToken ct=default,bool cue=false,ChroniclePanel? panel=null)
+    internal static async ValueTask SendAsync(RemotePlayer p,uint id,string text,CancellationToken ct=default,bool cue=
+        false,ChroniclePanel? panel=null)
     {
         if (p.Connection is not { Connected:true } connection) return;
         var frames=StoryWire.Pages(id,text,cue);
@@ -165,7 +206,8 @@ internal static class StoryHost
         await foreach (var work in Queue.Reader.ReadAllAsync().ConfigureAwait(false))
         {
             try { await work().ConfigureAwait(false); }
-            catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("Narrative delivery failed: {0}",ex.GetType().Name); }
+            catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("Narrative delivery failed: {0}",ex.GetType(
+                ).Name); }
         }
     }
 

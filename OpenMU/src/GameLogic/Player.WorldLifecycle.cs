@@ -53,60 +53,64 @@ public partial class Player
 
         if (character is null)
         {
-            if (this._muHelperLazy.IsValueCreated)
-            {
-                await this._muHelperLazy.Value.StopAsync().ConfigureAwait(false);
-            }
-
-            this.RemovePetCommandManager();
-            this.LastAttackedTarget.SetTarget(null);
-            this._comboStateLazy = null;
-            lock (this._skillCooldowns)
-            {
-                this._skillCooldowns.Clear();
-            }
-
-            this._appearanceData.RaiseAppearanceChanged();
-
-            await this.PlayerLeftWorld.SafeInvokeAsync(this).ConfigureAwait(false);
-
-            (this.SkillList as IDisposable)?.Dispose();
-            this.SkillList = null;
-
-            if (this.DuelRoom is { } duelRoom)
-            {
-                if (!duelRoom.IsDuelist(this))
-                {
-                    await duelRoom.RemoveSpectatorAsync(this).ConfigureAwait(false);
-                }
-                else if (duelRoom.State is DuelState.DuelRequested or DuelState.DuelAccepted)
-                {
-                    // The other player did not respond (or the duel did not start yet); without this,
-                    // the room and the other player's duel state would leak until a server restart.
-                    await duelRoom.ResetAndDisposeAsync(DuelStartResult.FailedByError).ConfigureAwait(false);
-                }
-                else if (duelRoom.State is DuelState.DuelStarted)
-                {
-                    await duelRoom.CancelDuelAsync().ConfigureAwait(false);
-                    if (this.GameContext.Configuration.DuelConfiguration?.Exit is { } exit)
-                    {
-                        await this._mapTransitions.PlaceAtGateAsync(exit).ConfigureAwait(false);
-                    }
-                }
-            }
-
-            this.DuelRoom = null;
-
-            this._selectedCharacter = null;
+            await this.LeaveSelectedCharacterAsync().ConfigureAwait(false);
+            return;
         }
-        else
+
+        this._selectedCharacter = character;
+        await this.OnPlayerEnteredWorldAsync().ConfigureAwait(false);
+        await this.PlayerEnteredWorld.SafeInvokeAsync(this).ConfigureAwait(false);
+
+        this._appearanceData.RaiseAppearanceChanged();
+    }
+
+    private async ValueTask LeaveSelectedCharacterAsync()
+    {
+        if (this._muHelperLazy.IsValueCreated)
         {
-            this._selectedCharacter = character;
-            await this.OnPlayerEnteredWorldAsync().ConfigureAwait(false);
-            await this.PlayerEnteredWorld.SafeInvokeAsync(this).ConfigureAwait(false);
-
-            this._appearanceData.RaiseAppearanceChanged();
+            await this._muHelperLazy.Value.StopAsync().ConfigureAwait(false);
         }
+
+        this.RemovePetCommandManager();
+        this.LastAttackedTarget.SetTarget(null);
+        this._comboStateLazy = null;
+        lock (this._skillCooldowns)
+        {
+            this._skillCooldowns.Clear();
+        }
+
+        this._appearanceData.RaiseAppearanceChanged();
+
+        await this.PlayerLeftWorld.SafeInvokeAsync(this).ConfigureAwait(false);
+
+        (this.SkillList as IDisposable)?.Dispose();
+        this.SkillList = null;
+
+        if (this.DuelRoom is { } duelRoom)
+        {
+            if (!duelRoom.IsDuelist(this))
+            {
+                await duelRoom.RemoveSpectatorAsync(this).ConfigureAwait(false);
+            }
+            else if (duelRoom.State is DuelState.DuelRequested or DuelState.DuelAccepted)
+            {
+                // The other player did not respond (or the duel did not start yet); without this,
+                // the room and the other player's duel state would leak until a server restart.
+                await duelRoom.ResetAndDisposeAsync(DuelStartResult.FailedByError).ConfigureAwait(false);
+            }
+            else if (duelRoom.State is DuelState.DuelStarted)
+            {
+                await duelRoom.CancelDuelAsync().ConfigureAwait(false);
+                if (this.GameContext.Configuration.DuelConfiguration?.Exit is { } exit)
+                {
+                    await this._mapTransitions.PlaceAtGateAsync(exit).ConfigureAwait(false);
+                }
+            }
+        }
+
+        this.DuelRoom = null;
+
+        this._selectedCharacter = null;
     }
 
     /// <summary>
@@ -131,7 +135,8 @@ public partial class Player
                     // needs to advance from, so no later call can raise the event again. The player
                     // would stay in the list, counting towards the server's maximum player count and
                     // keeping its whole object graph alive, until the process restarts.
-                    this.Logger.LogError(ex, "Error while disconnecting player {Player}; continuing the teardown.", this);
+                    this.Logger.LogError(ex, "Error while disconnecting player {Player}; continuing the teardown.",
+                        this);
 
                     // Saving is the LAST step of the regular teardown (see RemoveFromGameAsync), so
                     // the throw above may well have skipped it. Without a save, continuing would turn
@@ -144,7 +149,8 @@ public partial class Player
                     }
                     catch (Exception saveException)
                     {
-                        this.Logger.LogError(saveException, "Couldn't save the progress of player {Player} after its teardown failed.", this);
+                        this.Logger.LogError(saveException,
+                            "Couldn't save the progress of player {Player} after its teardown failed.", this);
                     }
                 }
 
@@ -166,7 +172,8 @@ public partial class Player
                         }
                         catch (Exception ex)
                         {
-                            this.Logger.LogError(ex, "A PlayerDisconnected subscriber of player {Player} failed.", this);
+                            this.Logger.LogError(ex, "A PlayerDisconnected subscriber of player {Player} failed.",
+                                this);
                         }
                     }
                 }
@@ -228,7 +235,8 @@ public partial class Player
         catch (Exception ex)
         {
             // Must not abort the rest of the disposal - the remaining resources have to be released.
-            this.Logger.LogError(ex, "Error while removing player {Player} from the game context during disposal.", this);
+            this.Logger.LogError(ex, "Error while removing player {Player} from the game context during disposal.",
+                this);
         }
 
         await this._muHelperLazy.DisposeIfCreatedAsync().ConfigureAwait(false);
@@ -280,13 +288,15 @@ public partial class Player
         if (selectedCharacter!.Inventory is null)
         {
             selectedCharacter.Inventory = this.PersistenceContext.CreateNew<ItemStorage>();
-            this.GameContext.PlugInManager.GetPlugInPoint<ICharacterCreatedPlugIn>()?.CharacterCreated(this, selectedCharacter);
+            this.GameContext.PlugInManager.GetPlugInPoint<ICharacterCreatedPlugIn>()?.CharacterCreated(this,
+                selectedCharacter);
         }
 
         selectedCharacter.CurrentMap ??= selectedCharacter.CharacterClass?.HomeMap;
         this.AddMissingStatAttributes();
 
-        this.Attributes = new ItemAwareAttributeSystem(this.Account!, selectedCharacter, this.GameContext.Configuration);
+        this.Attributes = new ItemAwareAttributeSystem(this.Account!, selectedCharacter,
+            this.GameContext.Configuration);
         this.Attributes[Stats.NearbyPartyMemberCount] = 0;
         this.Attributes[Stats.IsResting] = 0;
         this.LogInvalidInventoryItems();
@@ -299,12 +309,7 @@ public partial class Player
             this._comboStateLazy = new Lazy<ComboStateMachine>(() => ComboStateMachine.Create(comboDefinition));
         }
 
-        await this.InvokeViewPlugInAsync<IUpdateCharacterStatsPlugIn>(p => p.UpdateCharacterStatsAsync()).ConfigureAwait(false);
-        await this.InvokeViewPlugInAsync<IUpdateInventoryListPlugIn>(p => p.UpdateInventoryListAsync()).ConfigureAwait(false);
-        await this.InvokeViewPlugInAsync<ISkillListViewPlugIn>(p => p.UpdateSkillListAsync()).ConfigureAwait(false);
-        await this.InvokeViewPlugInAsync<IApplyKeyConfigurationPlugIn>(p => p.ApplyKeyConfigurationAsync()).ConfigureAwait(false);
-        await this.InvokeViewPlugInAsync<IQuestStateResponsePlugIn>(p => p.ShowQuestStateAsync(null)).ConfigureAwait(false); // Legacy quest system
-        await this.InvokeViewPlugInAsync<ICurrentlyActiveQuestsPlugIn>(p => p.ShowActiveQuestsAsync()).ConfigureAwait(false); // New quest system
+        await this.SendInitialCharacterViewAsync().ConfigureAwait(false);
 
         this.Attributes.AttributeValueChanged += this.OnAttributeValueChanged;
         this.Attributes.GetOrCreateAttribute(Stats.TransformationSkin).ValueChanged += this.OnTransformationSkinChanged;
@@ -315,7 +320,8 @@ public partial class Player
 
         if (this.Attributes[Stats.MaximumShield] > 0)
         {
-            this.Attributes.GetComposableAttribute(Stats.ShieldRecoveryHiatus)?.AddElement(new SimpleElement(0, AggregateType.AddRaw));
+            this.Attributes.GetComposableAttribute(Stats.ShieldRecoveryHiatus)?.AddElement(new SimpleElement(0,
+                AggregateType.AddRaw));
             this.LastShieldRecoveryHiatusAccrual = DateTime.UtcNow;
         }
 
@@ -327,7 +333,8 @@ public partial class Player
 
         if (selectedCharacter.MuHelperConfiguration is { } muHelperConfiguration)
         {
-            await this.InvokeViewPlugInAsync<IMuHelperConfigurationUpdatePlugIn>(p => p.UpdateMuHelperConfigurationAsync(muHelperConfiguration)).ConfigureAwait(false);
+            await this.InvokeViewPlugInAsync<IMuHelperConfigurationUpdatePlugIn>(p
+                => p.UpdateMuHelperConfigurationAsync(muHelperConfiguration)).ConfigureAwait(false);
         }
 
         // Add GM mark (mu logo above character's head).
@@ -340,6 +347,22 @@ public partial class Player
 
         // Restore previously opened Store.
         var openStoreAction = new PlayerActions.PlayerStore.OpenStoreAction();
-        await openStoreAction.RestoreAfterEnterWorldAsync(this, this.IsPlayerStoreOpeningAfterEnterSupported).ConfigureAwait(false);
+        await openStoreAction.RestoreAfterEnterWorldAsync(this, this.IsPlayerStoreOpeningAfterEnterSupported)
+            .ConfigureAwait(false);
+    }
+
+    private async ValueTask SendInitialCharacterViewAsync()
+    {
+        await this.InvokeViewPlugInAsync<IUpdateCharacterStatsPlugIn>(p => p.UpdateCharacterStatsAsync())
+            .ConfigureAwait(false);
+        await this.InvokeViewPlugInAsync<IUpdateInventoryListPlugIn>(p => p.UpdateInventoryListAsync()).ConfigureAwait(
+            false);
+        await this.InvokeViewPlugInAsync<ISkillListViewPlugIn>(p => p.UpdateSkillListAsync()).ConfigureAwait(false);
+        await this.InvokeViewPlugInAsync<IApplyKeyConfigurationPlugIn>(p => p.ApplyKeyConfigurationAsync())
+            .ConfigureAwait(false);
+        await this.InvokeViewPlugInAsync<IQuestStateResponsePlugIn>(p => p.ShowQuestStateAsync(null)).ConfigureAwait(
+            false); // Legacy quest system
+        await this.InvokeViewPlugInAsync<ICurrentlyActiveQuestsPlugIn>(p => p.ShowActiveQuestsAsync()).ConfigureAwait(
+            false); // New quest system
     }
 }

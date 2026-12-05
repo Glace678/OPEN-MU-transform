@@ -225,7 +225,8 @@ internal sealed partial class BotNavigator
             // its ticks), and only the stuck watchdog kept it twitching between hunting grounds.
             if (DateTime.UtcNow - this._lastWarpUtc >= FollowWarpCooldown
                 && leader.CurrentMap is { } leaderMap
-                && (leaderMap.Definition.ExitGates.Where(g => g.IsSpawnGate).SelectRandom() ?? warpListGate) is { } leaderGate)
+                && (leaderMap.Definition.ExitGates.Where(g => g.IsSpawnGate).SelectRandom()
+                    ?? warpListGate) is { } leaderGate)
             {
                 this._lastWarpUtc = DateTime.UtcNow;
                 this._hasDestination = false;

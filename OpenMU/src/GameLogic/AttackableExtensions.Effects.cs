@@ -29,7 +29,8 @@ public static partial class AttackableExtensions
     /// <param name="attacker">The attacker.</param>
     /// <param name="skillEntry">The skill entry.</param>
     /// <param name="hitInfo">The hit information.</param>
-    public static async ValueTask ApplyMagicEffectAsync(this IAttackable target, IAttacker attacker, SkillEntry skillEntry, HitInfo? hitInfo = null)
+    public static async ValueTask ApplyMagicEffectAsync(this IAttackable target, IAttacker attacker,
+        SkillEntry skillEntry, HitInfo? hitInfo = null)
     {
         if (skillEntry.PowerUps is null && attacker is Player player)
         {
@@ -44,7 +45,8 @@ public static partial class AttackableExtensions
 
         var duration = target is Player ? skillEntry.PowerUpDurationPvp! : skillEntry.PowerUpDuration!;
         var powerUps = target is Player ? skillEntry.PowerUpsPvp! : skillEntry.PowerUps!;
-        await target.ApplyMagicEffectAsync(attacker, skillEntry.Skill!.MagicEffectDef!, duration, hitInfo, powerUps).ConfigureAwait(false);
+        await target.ApplyMagicEffectAsync(attacker, skillEntry.Skill!.MagicEffectDef!, duration, hitInfo, powerUps)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -63,13 +65,16 @@ public static partial class AttackableExtensions
         skillEntry.ThrowNotInitializedProperty(skillEntry.Skill is null, nameof(skillEntry.Skill));
 
         var skill = skillEntry.Skill;
-        foreach (var powerUpDefinition in skill.MagicEffectDef?.PowerUpDefinitions ?? Enumerable.Empty<PowerUpDefinition>())
+        foreach (var powerUpDefinition in skill.MagicEffectDef?.PowerUpDefinitions
+            ?? Enumerable.Empty<PowerUpDefinition>())
         {
-            var regeneration = Stats.IntervalRegenerationAttributes.FirstOrDefault(r => r.CurrentAttribute == powerUpDefinition.TargetAttribute);
+            var regeneration = Stats.IntervalRegenerationAttributes.FirstOrDefault(r
+                => r.CurrentAttribute == powerUpDefinition.TargetAttribute);
             if (regeneration != null)
             {
                 var regenerationValue = player.Attributes.CreateElement(powerUpDefinition);
-                var value = regenerationValue.Value + (skillEntry.Level == 0 ? 0 : regenerationValue.Value * skillEntry.CalculateValue() / 100);
+                var value = regenerationValue.Value + (skillEntry.Level == 0 ? 0
+                    : regenerationValue.Value * skillEntry.CalculateValue() / 100);
                 target.Attributes[regeneration.CurrentAttribute] = Math.Min(
                     target.Attributes[regeneration.CurrentAttribute] + value,
                     target.Attributes[regeneration.MaximumAttribute]);
@@ -104,7 +109,8 @@ public static partial class AttackableExtensions
             && Rand.NextRandomBool(1 / ((normalizedResistance * 255f) + 1));
     }
 
-    public static async ValueTask<bool> TryApplyElementalEffectsAsync(this IAttackable target, IAttacker attacker, SkillEntry skillEntry, HitInfo? hitInfo = null)
+    public static async ValueTask<bool> TryApplyElementalEffectsAsync(this IAttackable target, IAttacker attacker,
+        SkillEntry skillEntry, HitInfo? hitInfo = null)
     {
         if (!target.IsAlive)
         {
@@ -152,7 +158,9 @@ public static partial class AttackableExtensions
     /// <param name="duration">The duration.</param>
     /// <param name="hitInfo">The hit information.</param>
     /// <returns>The success of the appliance.</returns>
-    public static async ValueTask<bool> TryApplyElementalEffectsAsync(this IAttackable target, IAttacker attacker, Skill skill, IReadOnlyCollection<(AttributeDefinition Target, IElement Boost)> powerUps, IElement? duration, HitInfo? hitInfo)
+    public static async ValueTask<bool> TryApplyElementalEffectsAsync(this IAttackable target, IAttacker attacker,
+        Skill skill, IReadOnlyCollection<(AttributeDefinition Target, IElement Boost)> powerUps, IElement? duration,
+        HitInfo? hitInfo)
     {
         if (!target.IsAlive)
         {
@@ -178,7 +186,8 @@ public static partial class AttackableExtensions
             && powerUps.Count > 0)
         {
             // power-up is the wrong term here... it's more like a power-down ;-)
-            await target.ApplyMagicEffectAsync(attacker, effectDefinition, duration, hitInfo, [.. powerUps]).ConfigureAwait(false);
+            await target.ApplyMagicEffectAsync(attacker, effectDefinition, duration, hitInfo, [.. powerUps])
+                .ConfigureAwait(false);
             applied = true;
         }
 
@@ -199,9 +208,12 @@ public static partial class AttackableExtensions
     /// <returns>A task representing the asynchronous operation.</returns>
     public static async ValueTask ApplyMaceMasteryStunEffectAsync(this Player attacker, IAttackable attackable)
     {
-        var stunEffectDefinition = attacker.GameContext.Configuration.MagicEffects.First(m => m.Number == StunnedMagicEffectNumber);
-        var powerUp = attackable.Attributes.CreateElement(stunEffectDefinition.PowerUpDefinitions.First(pu => pu.TargetAttribute == Stats.IsStunned));
-        var magicEffect = new MagicEffect(TimeSpan.FromSeconds(2), stunEffectDefinition, [new MagicEffect.ElementWithTarget(powerUp, Stats.IsStunned)]);
+        var stunEffectDefinition = attacker.GameContext.Configuration.MagicEffects.First(m
+            => m.Number == StunnedMagicEffectNumber);
+        var powerUp = attackable.Attributes.CreateElement(stunEffectDefinition.PowerUpDefinitions.First(pu
+            => pu.TargetAttribute == Stats.IsStunned));
+        var magicEffect = new MagicEffect(TimeSpan.FromSeconds(2), stunEffectDefinition,
+            [new MagicEffect.ElementWithTarget(powerUp, Stats.IsStunned)]);
         await attackable.MagicEffectList.AddEffectAsync(magicEffect).ConfigureAwait(false);
     }
 
@@ -214,13 +226,16 @@ public static partial class AttackableExtensions
     /// <param name="duration">The duration.</param>
     /// <param name="hitInfo">The hit information.</param>
     /// <param name="powerUps">The power ups of the effect.</param>
-    private static async ValueTask ApplyMagicEffectAsync(this IAttackable target, IAttacker attacker, MagicEffectDefinition magicEffectDefinition, IElement duration, HitInfo? hitInfo, params (AttributeDefinition Target, IElement Boost)[] powerUps)
+    private static async ValueTask ApplyMagicEffectAsync(this IAttackable target, IAttacker attacker,
+        MagicEffectDefinition magicEffectDefinition, IElement duration, HitInfo? hitInfo,
+        params (AttributeDefinition Target, IElement Boost)[] powerUps)
     {
         float finalDuration = duration.Value;
 
         if (magicEffectDefinition.DurationDependsOnTargetLevel)
         {
-            var divisor = target is Player ? magicEffectDefinition.PlayerTargetLevelDivisor : magicEffectDefinition.MonsterTargetLevelDivisor;
+            var divisor = target is Player ? magicEffectDefinition.PlayerTargetLevelDivisor
+                : magicEffectDefinition.MonsterTargetLevelDivisor;
             if (divisor != 0)
             {
                 finalDuration -= target.Attributes[Stats.Level] / divisor;
@@ -236,7 +251,8 @@ public static partial class AttackableExtensions
         MagicEffect magicEffect;
         if (magicEffectDefinition.PowerUpDefinitions.Any(e => e.TargetAttribute == Stats.IsPoisoned))
         {
-            magicEffect = new PoisonMagicEffect(powerUps[0].Boost, magicEffectDefinition, durationSpan, attacker, target);
+            magicEffect = new PoisonMagicEffect(powerUps[0].Boost, magicEffectDefinition, durationSpan, attacker,
+                target);
         }
         else if (magicEffectDefinition.PowerUpDefinitions.Any(e => e.TargetAttribute == Stats.IsBleeding))
         {
@@ -245,9 +261,11 @@ public static partial class AttackableExtensions
                 return;
             }
 
-            var multiplier = magicEffectDefinition.Number == ExplosionMagicEffectNumber ? attacker.Attributes[Stats.BleedingDamageMultiplier] : 0.6f;
+            var multiplier = magicEffectDefinition.Number == ExplosionMagicEffectNumber
+                ? attacker.Attributes[Stats.BleedingDamageMultiplier] : 0.6f;
             var damage = (hit.HealthDamage + hit.ShieldDamage) * multiplier;
-            magicEffect = new BleedingMagicEffect(powerUps[0].Boost, magicEffectDefinition, durationSpan, attacker, target, damage);
+            magicEffect = new BleedingMagicEffect(powerUps[0].Boost, magicEffectDefinition, durationSpan, attacker,
+                target, damage);
         }
         else if (magicEffectDefinition.PowerUpDefinitions.Any(e => e.TargetAttribute == Stats.IsStunned))
         {
@@ -257,15 +275,18 @@ public static partial class AttackableExtensions
                 return;
             }
 
-            magicEffect = new MagicEffect(durationSpan, magicEffectDefinition, [.. powerUps.Where(p => p != stunChancePowerUp).Select(p => new MagicEffect.ElementWithTarget(p.Boost, p.Target))]);
+            magicEffect = new MagicEffect(durationSpan, magicEffectDefinition, [.. powerUps.Where(p
+                => p != stunChancePowerUp).Select(p => new MagicEffect.ElementWithTarget(p.Boost, p.Target))]);
         }
         else
         {
-            magicEffect = new MagicEffect(durationSpan, magicEffectDefinition, [.. powerUps.Select(p => new MagicEffect.ElementWithTarget(p.Boost, p.Target))]);
+            magicEffect = new MagicEffect(durationSpan, magicEffectDefinition, [.. powerUps.Select(p
+                => new MagicEffect.ElementWithTarget(p.Boost, p.Target))]);
         }
 
         if (magicEffect.Definition.SubType > 0
-            && await target.MagicEffectList.TryGetActiveEffectOfSubTypeAsync(magicEffect.Definition.SubType).ConfigureAwait(false) is { } existingEffect
+            && await target.MagicEffectList.TryGetActiveEffectOfSubTypeAsync(magicEffect.Definition.SubType)
+                .ConfigureAwait(false) is { } existingEffect
             && existingEffect.Id != magicEffect.Id)
         {
             // The new effect replaces an existing effect with a different number
@@ -273,9 +294,16 @@ public static partial class AttackableExtensions
         }
 
         await target.MagicEffectList.AddEffectAsync(magicEffect).ConfigureAwait(false);
+        await StopMovementForControlEffectAsync(target, magicEffectDefinition).ConfigureAwait(false);
+    }
+
+    private static async ValueTask StopMovementForControlEffectAsync(
+        IAttackable target, MagicEffectDefinition magicEffectDefinition)
+    {
         if (target is ISupportWalk walkSupporter
             && walkSupporter.IsWalking
-            && magicEffectDefinition.PowerUpDefinitions.Any(e => e.TargetAttribute == Stats.IsFrozen || e.TargetAttribute == Stats.IsStunned || e.TargetAttribute == Stats.IsAsleep))
+            && magicEffectDefinition.PowerUpDefinitions.Any(e => e.TargetAttribute == Stats.IsFrozen
+                || e.TargetAttribute == Stats.IsStunned || e.TargetAttribute == Stats.IsAsleep))
         {
             await walkSupporter.StopWalkingAsync().ConfigureAwait(false);
 
@@ -283,7 +311,8 @@ public static partial class AttackableExtensions
             // coordinates, we simply update the position on the client side.
             if (walkSupporter is IObservable observable)
             {
-                await observable.ForEachWorldObserverAsync<IObjectMovedPlugIn>(p => p.ObjectMovedAsync(walkSupporter, MoveType.Instant), true).ConfigureAwait(false);
+                await observable.ForEachWorldObserverAsync<IObjectMovedPlugIn>(p => p.ObjectMovedAsync(walkSupporter,
+                    MoveType.Instant), true).ConfigureAwait(false);
             }
         }
     }

@@ -295,9 +295,15 @@ public sealed partial class CombatHandler
             return DefaultRange;
         }
 
-        var skillIds = this._config.UseCombo
-            ? this.GetConfiguredComboSkillIds()
-            : (this._config.BasicSkillId > 0 ? [this._config.BasicSkillId] : []);
+        List<int> skillIds;
+        if (this._config.UseCombo)
+        {
+            skillIds = this.GetConfiguredComboSkillIds();
+        }
+        else
+        {
+            skillIds = this._config.BasicSkillId > 0 ? [this._config.BasicSkillId] : [];
+        }
 
         if (skillIds.Count > 0)
         {

@@ -41,7 +41,8 @@ using Nito.AsyncEx;
 /// <summary>
 /// The base implementation of a player.
 /// </summary>
-public partial class Player : AsyncDisposable, IBucketMapObserver, IAttackable, IAttacker, ITrader, IPartyMember, IRotatable, IHasBucketInformation, ISupportWalk, IMovable, ILoggerOwner<Player>
+public partial class Player : AsyncDisposable, IBucketMapObserver, IAttackable, IAttacker, ITrader, IPartyMember,
+    IRotatable, IHasBucketInformation, ISupportWalk, IMovable, ILoggerOwner<Player>
 {
     private static readonly MagicEffectDefinition GMEffect = new GameMasterMagicEffectDefinition
     {
@@ -108,7 +109,8 @@ public partial class Player : AsyncDisposable, IBucketMapObserver, IAttackable, 
     {
         this.GameContext = gameContext;
         this.Logger = gameContext.LoggerFactory.CreateLogger<Player>();
-        this.PersistenceContext = this.GameContext.PersistenceContextProvider.CreateNewPlayerContext(gameContext.Configuration);
+        this.PersistenceContext = this.GameContext.PersistenceContextProvider.CreateNewPlayerContext(
+            gameContext.Configuration);
         this._persistence = new PlayerPersistence(this);
         this._experience = new PlayerExperience(this);
         this._movement = new PlayerMovement(this);
@@ -127,9 +129,12 @@ public partial class Player : AsyncDisposable, IBucketMapObserver, IAttackable, 
                 this.Vault = null;
             }
 
-            await (this.GameContext.PlugInManager.GetPlugInPoint<IPlayerStateChangedPlugIn>()?.PlayerStateChangedAsync(this, args.PreviousState, args.CurrentState) ?? ValueTask.CompletedTask).ConfigureAwait(false);
+            await (this.GameContext.PlugInManager.GetPlugInPoint<IPlayerStateChangedPlugIn>()?.PlayerStateChangedAsync(
+                this, args.PreviousState, args.CurrentState) ?? ValueTask.CompletedTask).ConfigureAwait(false);
         };
-        this.PlayerState.StateChanges += async args => await (this.GameContext.PlugInManager.GetPlugInPoint<IPlayerStateChangingPlugIn>()?.PlayerStateChangingAsync(this, args) ?? ValueTask.CompletedTask).ConfigureAwait(false);
+        this.PlayerState.StateChanges += async args
+            => await (this.GameContext.PlugInManager.GetPlugInPoint<IPlayerStateChangingPlugIn>(
+            )?.PlayerStateChangingAsync(this, args) ?? ValueTask.CompletedTask).ConfigureAwait(false);
         this._observerToWorldViewAdapter = new ObserverToWorldViewAdapter(this, this.InfoRange);
         this._muHelperLazy = new Lazy<MuHelper.MuHelper>(() => new MuHelper.MuHelper(this));
         this._balanceV1PotionCooldownTracker = new PotionCooldownTracker(() => this.SelectedCharacter?.Id);
@@ -253,7 +258,9 @@ public partial class Player : AsyncDisposable, IBucketMapObserver, IAttackable, 
                     // ones such as zh-CN), so ResourceManager falls back to invariant English resources and the
                     // player would see English even though a translated satellite exists. Map the neutral
                     // simplified-Chinese culture to the zh-CN satellite that is actually shipped.
-                    if ((culture.IsNeutralCulture && culture.Name == "zh") || (CultureInfo.CurrentCulture.TwoLetterISOLanguageName == "zh" && (string.IsNullOrWhiteSpace(account.LanguageIsoCode) || account.LanguageIsoCode is "en" or "uk" or "zh")))
+                    if ((culture.IsNeutralCulture && culture.Name == "zh")
+                        || (CultureInfo.CurrentCulture.TwoLetterISOLanguageName == "zh" && (string.IsNullOrWhiteSpace(
+                        account.LanguageIsoCode) || account.LanguageIsoCode is "en" or "uk" or "zh")))
                     {
                         culture = new CultureInfo("zh-CN");
                     }

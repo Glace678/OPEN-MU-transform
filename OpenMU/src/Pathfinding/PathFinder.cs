@@ -1,6 +1,12 @@
-﻿// <copyright file="PathFinder.cs" company="MUnique">
+// <copyright file="PathFinder.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
+
+// 模块导读
+// 地图 A* 寻路、无分配前沿队列和直达快路径。
+// Search 和 SearchCore
+// 接受网格或自定义网络，实现供玩家与机器人复用。
+// 遇到有权格或墙退回 A*；保持并列候选的顺序。
 
 namespace MUnique.OpenMU.Pathfinding;
 
@@ -18,7 +24,8 @@ public class PathFinder : IPathFinder
     private static readonly Counter<long> CurrentSearches = Meter.CreateCounter<long>("CurrentSearches");
     private static readonly Counter<long> CompletedSearches = Meter.CreateCounter<long>("CompletedSearches");
     private static readonly Counter<long> FailedSearches = Meter.CreateCounter<long>("FailedSearches");
-    private static readonly Histogram<double> DurationCompletedMs = Meter.CreateHistogram<double>("DurationCompletedMs");
+    private static readonly Histogram<double> DurationCompletedMs = Meter.CreateHistogram<double>(
+        "DurationCompletedMs");
     private static readonly Histogram<double> DurationFailedMs = Meter.CreateHistogram<double>("DurationFailedMs");
 
     private readonly INetwork _network;
@@ -33,9 +40,13 @@ public class PathFinder : IPathFinder
     public PathFinder(INetwork network)
     {
         this._network = network;
-        this.Heuristic = network is BaseGridNetwork grid
-            ? grid.DirectionCount == 8 ? new MaximumDistanceOfXorYHeuristic() : new ManhattanHeuristic()
-            : new NoHeuristic();
+        if (network is not BaseGridNetwork grid)
+        {
+            this.Heuristic = new NoHeuristic();
+            return;
+        }
+
+        this.Heuristic = grid.DirectionCount == 8 ? new MaximumDistanceOfXorYHeuristic() : new ManhattanHeuristic();
     }
 
     /// <summary>
@@ -75,7 +86,8 @@ public class PathFinder : IPathFinder
     public IHeuristic Heuristic { get; set; }
 
     /// <inheritdoc/>
-    public IList<PathResultNode>? FindPath(Point start, Point end, byte[,] terrain, bool includeSafezone, CancellationToken cancellationToken = default)
+    public IList<PathResultNode>? FindPath(Point start, Point end, byte[,] terrain, bool includeSafezone,
+        CancellationToken cancellationToken = default)
     {
         lock (this._network)
         {
@@ -97,7 +109,8 @@ public class PathFinder : IPathFinder
     /// Writes the first steps in travel order into caller-owned storage. Returns the full path length,
     /// zero at the destination, or -1 on failure. No buffer escapes the call.
     /// </summary>
-    public int FindPathPrefix(Point start, Point end, byte[,] terrain, bool includeSafezone, Span<PathResultNode> destination, CancellationToken cancellationToken = default)
+    public int FindPathPrefix(Point start, Point end, byte[,] terrain, bool includeSafezone,
+        Span<PathResultNode> destination, CancellationToken cancellationToken = default)
     {
         lock (this._network)
         {
@@ -164,7 +177,8 @@ public class PathFinder : IPathFinder
         {
             var result = this.SearchCore(start, end, terrain, includeSafezone, token);
             (result is null ? FailedSearches : CompletedSearches).Add(1);
-            (result is null ? DurationFailedMs : DurationCompletedMs).Record(Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds);
+            (result is null ? DurationFailedMs : DurationCompletedMs).Record(Stopwatch.GetElapsedTime(
+                timestamp).TotalMilliseconds);
             return result;
         }
         finally
@@ -184,7 +198,8 @@ public class PathFinder : IPathFinder
         }
 
         var grid = this._network as BaseGridNetwork;
-        if (grid is not null && (!grid.Contains(start) || !grid.Contains(end) || (start != end && grid.CostAt(end) == 0)))
+        if (grid is not null && (!grid.Contains(start) || !grid.Contains(end) || (start != end && grid.CostAt(
+            end) == 0)))
         {
             return null;
         }
@@ -211,46 +226,8 @@ public class PathFinder : IPathFinder
             return direct;
         }
 
-        this.Enqueue(root, 0);
-        int closed = 0;
-        while (!token.IsCancellationRequested && this.TryDequeue() is { } node)
-        {
-            if (node.Status == NodeStatus.Closed)
-            {
-                continue;
-            }
+        return this.SearchFrontier(grid, root, start, end, token);
 
-            if (node.Position == end)
-            {
-                return node;
-            }
-
-            if (closed++ >= this.SearchLimit)
-            {
-                break;
-            }
-
-            node.Status = NodeStatus.Closed;
-            if (grid is not null)
-            {
-                for (int i = 0; i < grid.DirectionCount; i++)
-                {
-                    if (grid.TryRelax(node, i) is { } neighbour)
-                    {
-                        this.Visit(neighbour, node, start, end);
-                    }
-                }
-            }
-            else
-            {
-                foreach (var neighbour in this._network.GetPossibleNextNodes(node))
-                {
-                    this.Visit(neighbour, node, start, end);
-                }
-            }
-        }
-
-        return null;
     }
 
     private Node? TryMonotone(BaseGridNetwork grid, Node node, Point end, CancellationToken token)
@@ -280,7 +257,8 @@ public class PathFinder : IPathFinder
 
     private void Visit(Node neighbour, Node parent, Point start, Point end)
     {
-        if (this.MaximumDistance != 0 && start.EuclideanDistanceTo(neighbour.Position) + neighbour.Position.EuclideanDistanceTo(end) > this.MaximumDistance)
+        if (this.MaximumDistance != 0 && start.EuclideanDistanceTo(
+            neighbour.Position) + neighbour.Position.EuclideanDistanceTo(end) > this.MaximumDistance)
         {
             return;
         }
@@ -296,7 +274,8 @@ public class PathFinder : IPathFinder
         if (this._customQueue is { } custom)
         {
             // A decrease-key must not mutate a key still in a caller-supplied heap.
-            custom.Push(new Node { Position = node.Position, PredictedTotalCost = node.PredictedTotalCost, CostUntilNow = node.CostUntilNow, PreviousNode = node });
+            custom.Push(new Node { Position = node.Position, PredictedTotalCost = node.PredictedTotalCost,
+                CostUntilNow = node.CostUntilNow, PreviousNode = node });
         }
         else
         {
@@ -312,5 +291,55 @@ public class PathFinder : IPathFinder
         }
 
         return this._frontier.TryDequeue(out var node, out _) ? node : null;
+    }
+
+    private Node? SearchFrontier(BaseGridNetwork? grid, Node root, Point start, Point end, CancellationToken token)
+    {
+        this.Enqueue(root, 0);
+        int closed = 0;
+        while (!token.IsCancellationRequested && this.TryDequeue() is { } node)
+        {
+            if (node.Status == NodeStatus.Closed)
+            {
+                continue;
+            }
+
+            if (node.Position == end)
+            {
+                return node;
+            }
+
+            if (closed++ >= this.SearchLimit)
+            {
+                break;
+            }
+
+            node.Status = NodeStatus.Closed;
+            this.VisitNeighbours(grid, node, start, end);
+        }
+
+        return null;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private void VisitNeighbours(BaseGridNetwork? grid, Node node, Point start, Point end)
+    {
+        if (grid is null)
+        {
+            foreach (var neighbour in this._network.GetPossibleNextNodes(node))
+            {
+                this.Visit(neighbour, node, start, end);
+            }
+
+            return;
+        }
+
+        for (int direction = 0; direction < grid.DirectionCount; direction++)
+        {
+            if (grid.TryRelax(node, direction) is { } neighbour)
+            {
+                this.Visit(neighbour, node, start, end);
+            }
+        }
     }
 }

@@ -1,4 +1,10 @@
 // Licensed under the MIT License. See LICENSE in the project root.
+// 模块导读
+// 从在线角色与场景生成叙事快照。
+// Snapshot
+// StoryHost 读地图、可见角色和允许的战斗摘要。
+// NPC 距离和公开权限决定快照可见范围。
+
 namespace MUnique.OpenMU.GameServer.Narrative;
 
 using MUnique.OpenMU.DataModel.Configuration;
@@ -22,7 +28,8 @@ internal static class StoryCapture
             owner = lead.LoginName;
             founder = ReferenceEquals(master, p);
         }
-        else if (scope == "realm") { owner = "public"; founder = account.State is AccountState.GameMaster or AccountState.GameMasterInvisible; }
+        else if (scope == "realm") { owner = "public"; founder =
+            account.State is AccountState.GameMaster or AccountState.GameMasterInvisible; }
         else if (scope == "family") founder = true;
         else return null;
         return $"{p.GameServerContext.Id}/{scope}/{NarrativeText.Digest(owner.ToUpperInvariant())}/{slot}";
@@ -34,22 +41,41 @@ internal static class StoryCapture
         var region = MapKey(map.Definition);
         var locale = NarrativeLocale.For(s.Language ?? p.Culture.Name);
         var culture = System.Globalization.CultureInfo.GetCultureInfo(locale.Code);
-        var speakers = map.GetNpcsInRange(p.Position, 3).Where(n => n.Definition.ObjectKind is NpcObjectKind.PassiveNpc or NpcObjectKind.Guard && p.GetDistanceTo(n) <= 3)
+        var speakers = map.GetNpcsInRange(p.Position, 3).Where(n
+            => n.Definition.ObjectKind is NpcObjectKind.PassiveNpc or NpcObjectKind.Guard && p.GetDistanceTo(n) <= 3)
             .OrderBy(n => p.GetDistanceTo(n)).ThenBy(n => n.Id).Take(4)
-            .Select(n => WorldBlueprint.Classic(n.Definition.Number) is { } voice
-                ? new StorySpeaker(voice.Key,voice.Name.In(locale),voice.Stance)
-                : new StorySpeaker($"npc:{region}:{n.Definition.Number}:{n.SpawnArea.X1}:{n.SpawnArea.Y1}:{n.SpawnIndex}",
-                    n.Definition.Designation.GetTranslation(culture) is { } alias && locale.FitsSpeech(alias) ? alias : locale.Choose("Town witness","城镇见证人","城鎮見證人"),
-                    NaturalStance(n.Definition.Number,n.SpawnArea.X1,n.SpawnArea.Y1))).DistinctBy(n => n.Key).ToList();
+            .Select(npc =>
+            {
+                if (WorldBlueprint.Classic(npc.Definition.Number) is { } voice)
+                {
+                    return new StorySpeaker(voice.Key, voice.Name.In(locale), voice.Stance);
+                }
+
+                var key =
+                    $"npc:{region}:{npc.Definition.Number}:{npc.SpawnArea.X1}:{npc.SpawnArea.Y1}:{npc.SpawnIndex}";
+                var translation = npc.Definition.Designation.GetTranslation(culture);
+                var alias = translation is not null && locale.FitsSpeech(translation)
+                    ? translation
+                    : locale.Choose("Town witness", "城镇见证人", "城鎮見證人");
+                var stance = NaturalStance(npc.Definition.Number, npc.SpawnArea.X1, npc.SpawnArea.Y1);
+                return new StorySpeaker(key, alias, stance);
+            })
+            .DistinctBy(npc => npc.Key)
+            .ToList();
         if (p.Party is { } party)
         {
-            foreach (var bot in party.PartyList.OfType<BotPlayer>().Where(x => x.CurrentMap == map && x.SelectedCharacter != null && p.GetDistanceTo(x) <= 8).Take(3))
-                speakers.Add(new("bot:" + bot.SelectedCharacter!.Id.ToString("N"), bot.Name, NaturalStance(bot.SelectedCharacter.Id.GetHashCode(),0,0), true));
+            foreach (var bot in party.PartyList.OfType<BotPlayer>().Where(x => x.CurrentMap == map
+                && x.SelectedCharacter != null && p.GetDistanceTo(x) <= 8).Take(3))
+                speakers.Add(new("bot:" + bot.SelectedCharacter!.Id.ToString("N"), bot.Name, NaturalStance(
+                    bot.SelectedCharacter.Id.GetHashCode(),0,0), true));
         }
         var roads = map.Definition.EnterGates.Where(g => g.TargetGate?.Map != null)
-            .Select(g => MapKey(g.TargetGate!.Map!)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(32).ToArray();
-        return new(NarrativeText.Digest(p.Account!.LoginName.ToUpperInvariant()), p.SelectedCharacter!.Id, founder, region,
-            map.Definition.Name.GetTranslation(culture) is { } name && locale.FitsSpeech(name) ? name : locale.Choose("Uncharted region","未测绘地域","未測繪地域"),
+            .Select(g => MapKey(g.TargetGate!.Map!)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
+                .Take(32).ToArray();
+        return new(NarrativeText.Digest(p.Account!.LoginName.ToUpperInvariant()), p.SelectedCharacter!.Id, founder,
+            region,
+            map.Definition.Name.GetTranslation(culture) is { } name && locale.FitsSpeech(name) ? name : locale.Choose(
+                "Uncharted region","未测绘地域","未測繪地域"),
             roads, speakers.ToArray(), p.Level, locale.Code, DateTimeOffset.UtcNow, s.Sample(),
             p.SelectedCharacter.Inventory?.Items.Where(i => i.ItemSlot < 12 && (i.IsExcellent() || i.IsAncient()))
                 .OrderBy(i => i.ItemSlot).Select(i => i.Definition?.Name.GetTranslation(culture)).FirstOrDefault(),
@@ -57,9 +83,13 @@ internal static class StoryCapture
     }
 
     internal static bool MayReload(RemotePlayer p) => p.Account is { } a &&
-        (a.State is AccountState.GameMaster or AccountState.GameMasterInvisible || SoloTides.IsEnabled(p.GameContext.Configuration) &&
-            string.Equals(Environment.GetEnvironmentVariable("OPENMU_BIND_ADDRESS"),"127.0.0.1",StringComparison.Ordinal) &&
-            string.Equals(Environment.GetEnvironmentVariable("OPENMU_LOCAL_GAME_USERNAME"),a.LoginName,StringComparison.OrdinalIgnoreCase));
+        (a.State is AccountState.GameMaster or AccountState.GameMasterInvisible || SoloTides.IsEnabled(
+            p.GameContext.Configuration) &&
+            string.Equals(Environment.GetEnvironmentVariable("OPENMU_BIND_ADDRESS"),"127.0.0.1",
+                StringComparison.Ordinal) &&
+            string.Equals(Environment.GetEnvironmentVariable("OPENMU_LOCAL_GAME_USERNAME"),a.LoginName,
+                StringComparison.OrdinalIgnoreCase));
     internal static string MapKey(GameMapDefinition map) => $"{map.Number}:{map.Discriminator}";
-    private static string NaturalStance(int n,int x,int y) => ((uint)((n*397)^(x*31)^y)%3) switch { 0 => "skeptic", 1 => "keeper", _ => "pathfinder" };
+    private static string NaturalStance(int n,int x,int y) => ((uint)((n*397)^(x*31)^y)%3) switch { 0 => "skeptic", 1
+        => "keeper", _ => "pathfinder" };
 }

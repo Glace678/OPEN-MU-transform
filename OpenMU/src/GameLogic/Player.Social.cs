@@ -51,7 +51,8 @@ public partial class Player
     /// <summary>
     /// Gets or sets the player who sent a pending alliance request to this player.
     /// </summary>
-    public (Player? Player, GuildRelationshipType RelationshipType, GuildRelationshipRequestType RequestType) PendingAllianceRequest { get; set; }
+    public (Player? Player, GuildRelationshipType RelationshipType,
+        GuildRelationshipRequestType RequestType) PendingAllianceRequest { get; set; }
 
     /// <summary>
     /// Gets or sets the guild war context.

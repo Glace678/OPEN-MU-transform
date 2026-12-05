@@ -104,7 +104,8 @@ internal sealed partial class BotNavigator
 
         if (this._resetDueAtUtc is not { } dueAt)
         {
-            var delay = MinResetDelay + TimeSpan.FromSeconds(Rand.NextInt(0, (int)(MaxResetDelay - MinResetDelay).TotalSeconds + 1));
+            var delay = MinResetDelay + TimeSpan.FromSeconds(Rand.NextInt(0,
+                (int)(MaxResetDelay - MinResetDelay).TotalSeconds + 1));
             this._resetDueAtUtc = DateTime.UtcNow + delay;
             this._player.Logger.LogDebug(
                 "Bot {Character} reached the reset level; resetting in {Delay}.",
@@ -119,7 +120,8 @@ internal sealed partial class BotNavigator
         }
 
         this._resetDueAtUtc = null;
-        var payCosts = this._player.GameContext.FeaturePlugIns.GetPlugIn<BotFeaturePlugIn>()?.Configuration?.BotsPayResetCosts == true;
+        var payCosts = this._player.GameContext.FeaturePlugIns.GetPlugIn<BotFeaturePlugIn>(
+            )?.Configuration?.BotsPayResetCosts == true;
 
         // Queued into the MuHelper tick: the reset writes the level/reset/stat attributes, and such
         // mutations must not race the combat handler's recalculations (see PendingBotActions). The
@@ -202,35 +204,7 @@ internal sealed partial class BotNavigator
             return false;
         }
 
-        // The barren timer restarts with the move: the new map deserves the same chance to prove itself
-        // before it is judged, and without this every following tick would warp again.
-        this._player.LastAttackUtc = DateTime.UtcNow;
-        this._lastWarpUtc = DateTime.UtcNow;
-        this._hasDestination = false;
-        this._travelPath = null;
-        this._player.Logger.LogDebug(
-            "Bot {Character} (level {Level}) warping to map {Map} (monsters ~{MonsterLevel}, fare {Fare} zen).",
-            this._player.Name,
-            botLevel,
-            targetMap!.Name,
-            targetLevel,
-            fare?.Costs ?? 0);
-
-        if (fare is not null)
-        {
-            // Through the player action, so the bot pays the fare and passes every check the game makes
-            // of a player warping there - including any this navigator does not know about.
-            await WarpAction.WarpToAsync(this._player, fare).ConfigureAwait(false);
-        }
-        else
-        {
-            await this._player.WarpToAsync(targetGate).ConfigureAwait(false);
-        }
-
-        // Where the character ACTUALLY ended up, not where it was sent: the warp action re-checks what
-        // the candidate filter checked and may refuse, and remembering a refused trip as a move would
-        // reload the bot onto a map it never reached.
-        await this.TryPersistCurrentMapAsync(this._player.CurrentMap?.Definition ?? targetMap).ConfigureAwait(false);
+        await this.TravelToChosenMapAsync(fare, targetGate, targetMap!, targetLevel, botLevel).ConfigureAwait(false);
         return true;
     }
 
@@ -313,7 +287,8 @@ internal sealed partial class BotNavigator
     /// <param name="mapDefinition">The home map.</param>
     /// <param name="monsterLevel">The level of the strongest safe monster there (informational).</param>
     /// <returns>True, if the bot has a home map it is not already on.</returns>
-    private bool TryGetHomeEscapeGate([MaybeNullWhen(false)] out ExitGate gate, [MaybeNullWhen(false)] out GameMapDefinition mapDefinition, out int monsterLevel)
+    private bool TryGetHomeEscapeGate([MaybeNullWhen(false)] out ExitGate gate,
+        [MaybeNullWhen(false)] out GameMapDefinition mapDefinition, out int monsterLevel)
     {
         gate = null;
         mapDefinition = null;
@@ -375,7 +350,8 @@ internal sealed partial class BotNavigator
             }
 
             var level = GetMonsterLevel(area.MonsterDefinition!);
-            if (level >= minimumLevel && level > best && CombatHandler.IsSafeTarget(this._player, area.MonsterDefinition!))
+            if (level >= minimumLevel && level > best && CombatHandler.IsSafeTarget(this._player,
+                area.MonsterDefinition!))
             {
                 best = level;
             }
@@ -394,7 +370,8 @@ internal sealed partial class BotNavigator
     /// </summary>
     private bool IsPermanentMonsterSpawn(MonsterSpawnArea area)
     {
-        return area is { Quantity: > 0, SpawnTrigger: SpawnTrigger.Automatic, MonsterDefinition.ObjectKind: NpcObjectKind.Monster };
+        return area is { Quantity: > 0, SpawnTrigger: SpawnTrigger.Automatic,
+            MonsterDefinition.ObjectKind: NpcObjectKind.Monster };
     }
 
     /// <summary>
@@ -456,7 +433,8 @@ internal sealed partial class BotNavigator
     /// In escape mode (fleeing a hostile or illegal map) any legal map with something safe to hunt counts,
     /// no matter how it compares to the current one.
     /// </summary>
-    private bool TryPickBetterMap(bool escape, out WarpInfo warp, out GameMapDefinition mapDefinition, out int monsterLevel)
+    private bool TryPickBetterMap(bool escape, out WarpInfo warp, out GameMapDefinition mapDefinition,
+        out int monsterLevel)
     {
         // A mastered bot earns nothing below the master-experience floor, so it first looks for a map
         // which pays at all. Only when no map within its reach offers monsters above the floor that it
@@ -471,14 +449,20 @@ internal sealed partial class BotNavigator
     /// Picks the best map (see <see cref="TryPickBetterMap"/>), counting only monsters of at least
     /// <paramref name="minimumMonsterLevel"/>.
     /// </summary>
-    private bool TryPickBetterMapCore(bool escape, int minimumMonsterLevel, out WarpInfo warp, out GameMapDefinition mapDefinition, out int monsterLevel)
+    private bool TryPickBetterMapCore(bool escape, int minimumMonsterLevel, out WarpInfo warp,
+        out GameMapDefinition mapDefinition, out int monsterLevel)
     {
         warp = default!;
         mapDefinition = default!;
         monsterLevel = 0;
 
         var current = this._player.CurrentMap?.Definition;
-        var threshold = escape ? 1 : (current is null ? 0 : this.BestSafeLevel(current, minimumMonsterLevel)) + WarpImprovementMargin;
+        var threshold = 1;
+        if (!escape)
+        {
+            var currentSafeLevel = current is null ? 0 : this.BestSafeLevel(current, minimumMonsterLevel);
+            threshold = currentSafeLevel + WarpImprovementMargin;
+        }
 
         var candidates = new List<(WarpInfo Warp, GameMapDefinition Map, int Level)>();
         foreach (var candidate in this._player.GameContext.Configuration.Maps)
@@ -518,5 +502,39 @@ internal sealed partial class BotNavigator
         mapDefinition = picked.Map;
         monsterLevel = picked.Level;
         return true;
+    }
+
+    private async ValueTask TravelToChosenMapAsync(WarpInfo? fare, ExitGate targetGate,
+        GameMapDefinition targetMap, int targetLevel, int botLevel)
+    {
+        // The barren timer restarts with the move: the new map deserves the same chance to prove itself
+        // before it is judged, and without this every following tick would warp again.
+        this._player.LastAttackUtc = DateTime.UtcNow;
+        this._lastWarpUtc = DateTime.UtcNow;
+        this._hasDestination = false;
+        this._travelPath = null;
+        this._player.Logger.LogDebug(
+            "Bot {Character} (level {Level}) warping to map {Map} (monsters ~{MonsterLevel}, fare {Fare} zen).",
+            this._player.Name,
+            botLevel,
+            targetMap!.Name,
+            targetLevel,
+            fare?.Costs ?? 0);
+
+        if (fare is not null)
+        {
+            // Through the player action, so the bot pays the fare and passes every check the game makes
+            // of a player warping there - including any this navigator does not know about.
+            await WarpAction.WarpToAsync(this._player, fare).ConfigureAwait(false);
+        }
+        else
+        {
+            await this._player.WarpToAsync(targetGate).ConfigureAwait(false);
+        }
+
+        // Where the character ACTUALLY ended up, not where it was sent: the warp action re-checks what
+        // the candidate filter checked and may refuse, and remembering a refused trip as a move would
+        // reload the bot onto a map it never reached.
+        await this.TryPersistCurrentMapAsync(this._player.CurrentMap?.Definition ?? targetMap).ConfigureAwait(false);
     }
 }

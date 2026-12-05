@@ -249,7 +249,8 @@ internal sealed partial class BotNavigator : AsyncDisposable
     /// </summary>
     private static readonly int TravelPathFinderPoolSize = Math.Clamp(Environment.ProcessorCount / 3, 2, 6);
 
-    private static readonly SemaphoreSlim TravelPathFinderPool = new(TravelPathFinderPoolSize, TravelPathFinderPoolSize);
+    private static readonly SemaphoreSlim TravelPathFinderPool = new(TravelPathFinderPoolSize,
+        TravelPathFinderPoolSize);
 
     private static readonly ConcurrentBag<PathFinder> TravelPathFinders = CreateTravelPathFinderPool();
 

@@ -45,28 +45,32 @@ public partial class Player
     /// </summary>
     /// <param name="killedObject">The killed object.</param>
     /// <returns>The gained experience.</returns>
-    public ValueTask<int> AddExpAfterKillAsync(IAttackable killedObject) => this._experience.AddAfterKillAsync(killedObject);
+    public ValueTask<int> AddExpAfterKillAsync(IAttackable killedObject) => this._experience.AddAfterKillAsync(
+        killedObject);
 
     /// <summary>
     /// Calculates the amount of experience gained after a kill, without applying it to the character.
     /// </summary>
     /// <param name="killedObject">The killed monster.</param>
     /// <returns>The calculated experience amount.</returns>
-    public ValueTask<int> CalculateExpAfterKillAsync(IAttackable killedObject) => this._experience.CalculateAfterKillAsync(killedObject);
+    public ValueTask<int> CalculateExpAfterKillAsync(IAttackable killedObject)
+        => this._experience.CalculateAfterKillAsync(killedObject);
 
     /// <summary>
     /// Adds the master experience to the current character.
     /// </summary>
     /// <param name="experience">The experience that should be added.</param>
     /// <param name="killedObject">The killed object that caused the experience gain.</param>
-    public ValueTask AddMasterExperienceAsync(int experience, IAttackable? killedObject) => this._experience.AddMasterExperienceAsync(experience, killedObject);
+    public ValueTask AddMasterExperienceAsync(int experience, IAttackable? killedObject)
+        => this._experience.AddMasterExperienceAsync(experience, killedObject);
 
     /// <summary>
     /// Adds the experience to the current character.
     /// </summary>
     /// <param name="experience">The experience that should be added.</param>
     /// <param name="killedObject">The killed object that caused the experience gain.</param>
-    public ValueTask AddExperienceAsync(int experience, IAttackable? killedObject) => this._experience.AddExperienceAsync(experience, killedObject);
+    public ValueTask AddExperienceAsync(int experience, IAttackable? killedObject)
+        => this._experience.AddExperienceAsync(experience, killedObject);
 
     /// <summary>
     /// Saves the progress of the player.
@@ -85,7 +89,8 @@ public partial class Player
     /// <param name="operation">The operation to run exclusively.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The result of the operation.</returns>
-    public ValueTask<T> RunPersistenceExclusiveAsync<T>(Func<ValueTask<T>> operation, CancellationToken cancellationToken = default)
+    public ValueTask<T> RunPersistenceExclusiveAsync<T>(Func<ValueTask<T>> operation,
+        CancellationToken cancellationToken = default)
         => this._persistence.RunExclusiveAsync(operation, cancellationToken);
 
     /// <summary>
@@ -95,6 +100,7 @@ public partial class Player
     /// <param name="operation">The operation to run exclusively.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A value task which completes when the operation completed.</returns>
-    public ValueTask RunPersistenceExclusiveAsync(Func<ValueTask> operation, CancellationToken cancellationToken = default)
+    public ValueTask RunPersistenceExclusiveAsync(Func<ValueTask> operation, CancellationToken cancellationToken =
+        default)
         => this._persistence.RunExclusiveAsync(operation, cancellationToken);
 }

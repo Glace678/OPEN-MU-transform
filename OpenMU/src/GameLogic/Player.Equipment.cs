@@ -112,12 +112,14 @@ public partial class Player
         }
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification =
+        "Catching all Exceptions.")]
     private async void OnTransformationSkinChanged(object? sender, EventArgs args)
     {
         try
         {
-            await this.ForEachWorldObserverAsync<INewPlayersInScopePlugIn>(p => p.NewPlayersInScopeAsync(this.GetAsEnumerable()), true).ConfigureAwait(false);
+            await this.ForEachWorldObserverAsync<INewPlayersInScopePlugIn>(p => p.NewPlayersInScopeAsync(
+                this.GetAsEnumerable()), true).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -138,9 +140,11 @@ public partial class Player
             var randomArmorItem = this.Inventory?.EquippedItems.Where(ItemExtensions.IsArmorItem).SelectRandom();
             if (randomArmorItem is { })
             {
-                if (randomArmorItem.DecreaseDurability(randomArmorItem.GetMaximumDurabilityOfOnePiece() * this.Attributes![Stats.DurabilityReductionFactor]))
+                if (randomArmorItem.DecreaseDurability(randomArmorItem.GetMaximumDurabilityOfOnePiece(
+                    ) * this.Attributes![Stats.DurabilityReductionFactor]))
                 {
-                    await this.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(randomArmorItem, false)).ConfigureAwait(false);
+                    await this.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(
+                        randomArmorItem, false)).ConfigureAwait(false);
                 }
             }
         }
@@ -152,7 +156,8 @@ public partial class Player
             {
                 if (pet.IsTrainablePet())
                 {
-                    var minimumExp = pet.Definition!.GetExperienceOfPetLevel(pet.Level, pet.Definition!.MaximumItemLevel);
+                    var minimumExp = pet.Definition!.GetExperienceOfPetLevel(pet.Level,
+                        pet.Definition!.MaximumItemLevel);
                     pet.PetExperience = (int)Math.Max((int)(pet.PetExperience * 0.9), minimumExp);
                 }
                 else
@@ -165,13 +170,15 @@ public partial class Player
 
     private async ValueTask DecreaseDefenseItemDurabilityAsync(Item targetItem, HitInfo hitInfo)
     {
-        var itemDurationIncrease = targetItem.IsTrainablePet() ? this.Attributes?[Stats.PetDurationIncrease] : this.Attributes?[Stats.ItemDurationIncrease];
+        var itemDurationIncrease = targetItem.IsTrainablePet() ? this.Attributes?[Stats.PetDurationIncrease]
+            : this.Attributes?[Stats.ItemDurationIncrease];
         if (itemDurationIncrease == 0)
         {
             itemDurationIncrease = 1;
         }
 
-        var damageDivisor = targetItem.IsTrainablePet() ? this.GameContext.Configuration.DamagePerOnePetDurability : this.GameContext.Configuration.DamagePerOneItemDurability;
+        var damageDivisor = targetItem.IsTrainablePet() ? this.GameContext.Configuration.DamagePerOnePetDurability
+            : this.GameContext.Configuration.DamagePerOneItemDurability;
         if (itemDurationIncrease.HasValue)
         {
             damageDivisor *= (double)itemDurationIncrease;
@@ -180,7 +187,8 @@ public partial class Player
         var decrement = hitInfo.HealthDamage / damageDivisor;
         if (targetItem.DecreaseDurability(decrement))
         {
-            await this.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(targetItem, false)).ConfigureAwait(false);
+            await this.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(targetItem,
+                false)).ConfigureAwait(false);
         }
     }
 
@@ -195,7 +203,8 @@ public partial class Player
         var decrement = 1.0 / this.GameContext.Configuration.HitsPerOneItemDurability;
         if (targetItem.DecreaseDurability(decrement))
         {
-            await this.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(targetItem, false)).ConfigureAwait(false);
+            await this.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(targetItem,
+                false)).ConfigureAwait(false);
 
             if (targetItem is { Durability: 0.0 } pet && pet.IsTrainablePet())
             {

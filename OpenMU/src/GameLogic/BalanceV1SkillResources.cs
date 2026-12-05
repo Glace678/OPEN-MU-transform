@@ -2,6 +2,12 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 模块导读
+// BalanceV1 的技能资源消耗与冷却规则。
+// BalanceV1SkillResources 的技能规则接口
+// 与战斗出招、属性和数值规则协作。
+// 保持技能编号和资源消耗的量纲。
+
 namespace MUnique.OpenMU.GameLogic;
 
 using MUnique.OpenMU.DataModel.Configuration;
@@ -24,11 +30,13 @@ public static class BalanceV1SkillResources
     /// <param name="entry">The actual learned skill entry.</param>
     /// <param name="cost">The positive base AP cost before existing reductions.</param>
     /// <returns>Whether this exact live contract has an opt-in resource rule.</returns>
-    public static bool TryGetAbilityCost(IAttacker attacker, AttributeRequirement requirement, SkillEntry? entry, out int cost)
+    public static bool TryGetAbilityCost(IAttacker attacker, AttributeRequirement requirement, SkillEntry? entry,
+        out int cost)
     {
         cost = 0;
         if (requirement.Attribute != Stats.CurrentAbility
-            || attacker is not Player { Attributes: { } attributes, SelectedCharacter.CharacterClass: { } characterClass } player
+            || attacker is not Player { Attributes: { } attributes,
+                SelectedCharacter.CharacterClass: { } characterClass } player
             || !BalanceV1.IsEnabled(player.GameContext.Configuration)
             || SoloBalance.IsEnabled(player.GameContext.Configuration)
             || entry?.Skill is not { MasterDefinition: null, DamageType: DamageType.Physical } skill
@@ -46,8 +54,10 @@ public static class BalanceV1SkillResources
         var contract = skill.Number switch
         {
             43 when characterClass.Number is 6 or 7 => (SkillType.DirectHit, Hits: 1, Mana: 15, Ability: 12),
-            52 when characterClass.Number is 8 or 10 or 11 => (SkillType.AreaSkillAutomaticHits, Hits: 1, Mana: 7, Ability: 9),
-            55 when characterClass.Number is 12 or 13 => (SkillType.AreaSkillAutomaticHits, Hits: 1, Mana: 15, Ability: 20),
+            52 when characterClass.Number is 8 or 10 or 11 => (SkillType.AreaSkillAutomaticHits, Hits: 1, Mana: 7,
+                Ability: 9),
+            55 when characterClass.Number is 12 or 13 => (SkillType.AreaSkillAutomaticHits, Hits: 1, Mana: 15,
+                Ability: 20),
             262 when characterClass.Number is 24 or 25 => (SkillType.DirectHit, Hits: 4, Mana: 15, Ability: 20),
             _ => default,
         };
@@ -55,13 +65,15 @@ public static class BalanceV1SkillResources
             || requirement.MinimumValue != contract.Ability
             || skill.ConsumeRequirements.Count != 2
             || skill.ConsumeRequirements.Count(value => value.Attribute == Stats.CurrentAbility) != 1
-            || skill.ConsumeRequirements.Count(value => value.Attribute == Stats.CurrentMana && value.MinimumValue == contract.Mana) != 1)
+            || skill.ConsumeRequirements.Count(value => value.Attribute == Stats.CurrentMana
+                && value.MinimumValue == contract.Mana) != 1)
         {
             return false;
         }
 
         var maximum = attributes[Stats.MaximumAbility];
-        var recovery = ((maximum * attributes[Stats.AbilityRecoveryMultiplier]) + attributes[Stats.AbilityRecoveryAbsolute])
+        var recovery =
+            ((maximum * attributes[Stats.AbilityRecoveryMultiplier]) + attributes[Stats.AbilityRecoveryAbsolute])
             / Stats.AbilityRegeneration.Interval.TotalSeconds;
         if (!float.IsFinite(maximum) || maximum <= 0 || !double.IsFinite(recovery) || recovery < 0)
         {

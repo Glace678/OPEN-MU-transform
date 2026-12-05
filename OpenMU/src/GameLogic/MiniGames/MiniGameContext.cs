@@ -1,4 +1,4 @@
-﻿// <copyright file="MiniGameContext.cs" company="MUnique">
+// <copyright file="MiniGameContext.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -54,7 +54,8 @@ public partial class MiniGameContext : AsyncDisposable, IEventStateProvider
     /// <param name="definition">The definition of the mini game.</param>
     /// <param name="gameContext">The game context, to which this game belongs.</param>
     /// <param name="mapInitializer">The map initializer, which is used when the event starts.</param>
-    public MiniGameContext(MiniGameMapKey key, MiniGameDefinition definition, IGameContext gameContext, IMapInitializer mapInitializer)
+    public MiniGameContext(MiniGameMapKey key, MiniGameDefinition definition, IGameContext gameContext,
+        IMapInitializer mapInitializer)
     {
         this._gameContext = gameContext;
         this._mapInitializer = mapInitializer;
@@ -218,7 +219,8 @@ public partial class MiniGameContext : AsyncDisposable, IEventStateProvider
             case MiniGameRewardType.Money:
                 if (!player.TryAddMoney(reward.RewardAmount))
                 {
-                    await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.AwardMoneyFailByFullInventory)).ConfigureAwait(false);
+                    await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.AwardMoneyFailByFullInventory))
+                        .ConfigureAwait(false);
                     return (0, 0);
                 }
 

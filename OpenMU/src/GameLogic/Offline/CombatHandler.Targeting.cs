@@ -45,7 +45,8 @@ public sealed partial class CombatHandler
     /// <param name="monster">The monster definition.</param>
     public static bool IsSafeTarget(Player player, MonsterDefinition monster)
     {
-        var (monsterLevel, averageDamage, monsterDefense, monsterHealth, monsterAttackRate) = GetMonsterCombatStats(monster);
+        var (monsterLevel, averageDamage, monsterDefense, monsterHealth, monsterAttackRate) = GetMonsterCombatStats(
+            monster);
         if (monsterLevel <= 0 || player.Attributes is not { } attributes)
         {
             return false;
@@ -60,7 +61,8 @@ public sealed partial class CombatHandler
             return false;
         }
 
-        var netHit = Math.Max(0f, averageDamage - attributes[Stats.DefensePvm]) * GetExpectedHitShare(player, monsterAttackRate);
+        var netHit = Math.Max(0f, averageDamage - attributes[Stats.DefensePvm]) * GetExpectedHitShare(player,
+            monsterAttackRate);
         if (netHit > SafeHitHealthShare * Math.Max(1f, attributes[Stats.MaximumHealth]))
         {
             return false;
@@ -75,7 +77,8 @@ public sealed partial class CombatHandler
         return (attackPower - monsterDefense) * GetHitBudget(player, monsterLevel) >= monsterHealth;
     }
 
-    private static (int Level, float AverageDamage, float Defense, float Health, float AttackRate) GetMonsterCombatStats(MonsterDefinition monster)
+    private static (int Level, float AverageDamage, float Defense, float Health,
+        float AttackRate) GetMonsterCombatStats(MonsterDefinition monster)
     {
         return MonsterStatsCache.GetValue(
             monster,
@@ -86,7 +89,8 @@ public sealed partial class CombatHandler
 
                 var level = (int)GetValue(Stats.Level);
                 var averageDamage = (GetValue(Stats.MinimumPhysBaseDmg) + GetValue(Stats.MaximumPhysBaseDmg)) / 2f;
-                return new StrongBox<(int, float, float, float, float)>((level, averageDamage, GetValue(Stats.DefenseBase), GetValue(Stats.MaximumHealth), GetValue(Stats.AttackRatePvm)));
+                return new StrongBox<(int, float, float, float, float)>((level, averageDamage, GetValue(
+                    Stats.DefenseBase), GetValue(Stats.MaximumHealth), GetValue(Stats.AttackRatePvm)));
             }).Value;
     }
 

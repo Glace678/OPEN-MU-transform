@@ -23,7 +23,8 @@ using GuildMember = MUnique.OpenMU.DataModel.Entities.GuildMember;
 public partial class GuildServer
 {
     /// <inheritdoc/>
-    public async ValueTask CreateGuildMemberAsync(uint guildId, Guid characterId, string characterName, GuildPosition role, byte serverId)
+    public async ValueTask CreateGuildMemberAsync(uint guildId, Guid characterId, string characterName,
+        GuildPosition role, byte serverId)
     {
         try
         {
@@ -39,7 +40,8 @@ public partial class GuildServer
 
                     // Atomically claim the membership so two concurrent registrations for the same
                     // player can't both pass the check and add the member twice.
-                    if (!guild.Members.TryAdd(characterId, new GuildListEntry { PlayerName = characterName, PlayerPosition = role, ServerId = serverId }))
+                    if (!guild.Members.TryAdd(characterId, new GuildListEntry { PlayerName = characterName,
+                        PlayerPosition = role, ServerId = serverId }))
                     {
                         this._logger.LogWarning("Guildmember already exists: {0}", characterName);
                         return;
@@ -69,7 +71,8 @@ public partial class GuildServer
                     }
                 }
 
-                await this._changePublisher.AssignGuildToPlayerAsync(serverId, characterName, new GuildMemberStatus(guildId, assignedStatus)).ConfigureAwait(false);
+                await this._changePublisher.AssignGuildToPlayerAsync(serverId, characterName, new GuildMemberStatus(
+                    guildId, assignedStatus)).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
@@ -113,10 +116,12 @@ public partial class GuildServer
     public async ValueTask PlayerEnteredGameAsync(Guid characterId, string characterName, byte serverId)
     {
         using var tempContext = this._persistenceContextProvider.CreateNewGuildContext();
-        var guildMember = await tempContext.GetByIdAsync<GuildMember>(characterId).ConfigureAwait(false); // we use the same id for Character.Id and GuildMemberInfo.Id
+        var guildMember = await tempContext.GetByIdAsync<GuildMember>(characterId).ConfigureAwait(
+            false); // we use the same id for Character.Id and GuildMemberInfo.Id
         if (guildMember is not null)
         {
-            var guildId = await this.GuildMemberEnterGameAsync(guildMember.GuildId, guildMember.Id, serverId).ConfigureAwait(false);
+            var guildId = await this.GuildMemberEnterGameAsync(guildMember.GuildId, guildMember.Id, serverId)
+                .ConfigureAwait(false);
             var status = new GuildMemberStatus(guildId, guildMember.Status);
             await this._changePublisher.AssignGuildToPlayerAsync(serverId, characterName, status).ConfigureAwait(false);
         }
@@ -210,7 +215,8 @@ public partial class GuildServer
     public async ValueTask<GuildPosition> GetGuildPositionAsync(Guid characterId)
     {
         using var tempContext = this._persistenceContextProvider.CreateNewGuildContext();
-        var guildMember = await tempContext.GetByIdAsync<GuildMember>(characterId).ConfigureAwait(false); // we use the same id for Character.Id and GuildMemberInfo.Id
+        var guildMember = await tempContext.GetByIdAsync<GuildMember>(characterId).ConfigureAwait(
+            false); // we use the same id for Character.Id and GuildMemberInfo.Id
         return guildMember?.Status ?? GuildPosition.Undefined;
     }
 

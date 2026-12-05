@@ -63,7 +63,9 @@ internal sealed partial class BotNavigator
                     // No way to the merchant from here - give up this trip and don't retry every
                     // check interval (an unreachable merchant stays unreachable for a while; a bot
                     // retrying twice a minute wastes its hunting time on futile marches).
-                    this._player.Logger.LogDebug("Bot '{Name}' gives up its shopping trip: no route to the merchant at {Target}.", this._player.Name, target);
+                    this._player.Logger.LogDebug(
+                        "Bot '{Name}' gives up its shopping trip: no route to the merchant at {Target}.",
+                        this._player.Name, target);
                     this._shoppingTarget = null;
                     this._player.IsOnShoppingTrip = false;
                     this._nextShoppingCheckUtc = NextShoppingCheckUtc();
@@ -109,7 +111,9 @@ internal sealed partial class BotNavigator
                 this._hasDestination = false;
                 this._lastWarpUtc = DateTime.UtcNow;
                 this._nextShoppingCheckUtc = DateTime.UtcNow; // start the trip on the new map right away
-                this._player.Logger.LogDebug("Bot '{Name}' warps home to {Map} for a shopping trip - no merchant on its map.", this._player.Name, homeMap.Name);
+                this._player.Logger.LogDebug(
+                    "Bot '{Name}' warps home to {Map} for a shopping trip - no merchant on its map.", this._player.Name,
+                    homeMap.Name);
                 await this._player.WarpToAsync(homeGate).ConfigureAwait(false);
                 return true;
             }
@@ -118,15 +122,7 @@ internal sealed partial class BotNavigator
             return false;
         }
 
-        // Merchants stand in town: when out in the field, warp to the map's safezone first (like using
-        // a town portal scroll), then walk over to the merchant.
-        if (!inSafezone
-            && map.Definition.ExitGates.Where(g => g.IsSpawnGate).SelectRandom() is { } townGate)
-        {
-            this._travelPath = null;
-            this._hasDestination = false;
-            await this._player.WarpToAsync(townGate).ConfigureAwait(false);
-        }
+        await this.TryWarpIntoTownAsync(map, inSafezone).ConfigureAwait(false);
 
         this._shoppingTarget = merchantPosition;
         this._player.IsOnShoppingTrip = true;
@@ -169,7 +165,9 @@ internal sealed partial class BotNavigator
                     // No way to the buff NPC from here - give up this trip and don't retry every
                     // check interval: an unreachable NPC stays unreachable for a while, and a bot
                     // retrying twice a minute wastes its hunting time on futile marches.
-                    this._player.Logger.LogDebug("Bot '{Name}' gives up its buff trip: no route to the buff NPC at {Target}.", this._player.Name, target);
+                    this._player.Logger.LogDebug(
+                        "Bot '{Name}' gives up its buff trip: no route to the buff NPC at {Target}.", this._player.Name,
+                        target);
                     this._buffTarget = null;
                     this._player.IsOnBuffTrip = false;
                     this._nextBuffCheckUtc = NextBuffCheckUtc();
@@ -214,7 +212,8 @@ internal sealed partial class BotNavigator
                 this._hasDestination = false;
                 this._lastWarpUtc = DateTime.UtcNow;
                 this._nextBuffCheckUtc = DateTime.UtcNow; // start the trip on the new map right away
-                this._player.Logger.LogDebug("Bot '{Name}' warps home to {Map} for its buff - no buff NPC on its map.", this._player.Name, homeMap.Name);
+                this._player.Logger.LogDebug("Bot '{Name}' warps home to {Map} for its buff - no buff NPC on its map.",
+                    this._player.Name, homeMap.Name);
                 await this._player.WarpToAsync(homeGate).ConfigureAwait(false);
                 return true;
             }
@@ -223,15 +222,7 @@ internal sealed partial class BotNavigator
             return false;
         }
 
-        // Buff NPCs stand in town (in or near the safezone): when out in the field, warp to the map's
-        // safezone first (like using a town portal scroll), then walk over to the NPC.
-        if (!inSafezone
-            && map.Definition.ExitGates.Where(g => g.IsSpawnGate).SelectRandom() is { } townGate)
-        {
-            this._travelPath = null;
-            this._hasDestination = false;
-            await this._player.WarpToAsync(townGate).ConfigureAwait(false);
-        }
+        await this.TryWarpIntoTownAsync(map, inSafezone).ConfigureAwait(false);
 
         this._buffTarget = buffNpcPosition;
         this._player.IsOnBuffTrip = true;
@@ -358,5 +349,24 @@ internal sealed partial class BotNavigator
 
             charges += stackSize;
         }
+    }
+
+    private async ValueTask TryWarpIntoTownAsync(GameMap map, bool inSafezone)
+    {
+        // Town NPCs are easier to reach after warping to the safezone.
+        if (inSafezone)
+        {
+            return;
+        }
+
+        var townGate = map.Definition.ExitGates.Where(gate => gate.IsSpawnGate).SelectRandom();
+        if (townGate is null)
+        {
+            return;
+        }
+
+        this._travelPath = null;
+        this._hasDestination = false;
+        await this._player.WarpToAsync(townGate).ConfigureAwait(false);
     }
 }

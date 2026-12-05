@@ -1,4 +1,10 @@
 // Licensed under the MIT License. See LICENSE in the project root.
+// 模块导读
+// 把已构造的模型请求发送给所配置的提供方。
+// InvokeAsync
+// ModelCluster 决定何时调用、重试及验证内容。
+// 超时和取消由调用方控制；不改变密钥及缓存边界。
+
 namespace MUnique.OpenMU.GameLogic.Narrative;
 
 using System.IO;
@@ -16,7 +22,8 @@ public sealed class ProviderTransport(HttpClient http)
     {
         using var req = new HttpRequestMessage(HttpMethod.Post, route.Endpoint);
         var secret = route.SecretEnv is null ? null : Environment.GetEnvironmentVariable(route.SecretEnv);
-        if (route.SecretEnv != null && string.IsNullOrEmpty(secret)) throw new InvalidDataException("Missing operator secret.");
+        if (route.SecretEnv != null && string.IsNullOrEmpty(secret)) throw new InvalidDataException(
+            "Missing operator secret.");
         var payload = Request(route, p, req, secret);
         req.Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
         using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
@@ -32,7 +39,8 @@ public sealed class ProviderTransport(HttpClient http)
             await body.WriteAsync(chunk.AsMemory(0, count), ct).ConfigureAwait(false);
         }
         var text = new UTF8Encoding(false, true).GetString(body.GetBuffer(), 0, checked((int)body.Length));
-        var sse = res.Content.Headers.ContentType?.MediaType == "text/event-stream" || text.TrimStart().StartsWith("data:", StringComparison.Ordinal);
+        var sse = res.Content.Headers.ContentType?.MediaType == "text/event-stream" || text.TrimStart().StartsWith(
+            "data:", StringComparison.Ordinal);
         var output = new StringBuilder(); long total = 0, cached = 0;
         if (!sse) Extract(route.Api, JsonNode.Parse(text), output, ref total, ref cached);
         else
@@ -58,7 +66,8 @@ public sealed class ProviderTransport(HttpClient http)
             if (key != null) req.Headers.Add("x-api-key", key);
             var rules = Text(p.Prefix);
             if (r.Cache == "anthropic") rules["cache_control"] = new JsonObject { ["type"] = "ephemeral" };
-            return new() { ["model"] = r.Model, ["max_tokens"] = p.MaxOutput, ["stream"] = true, ["system"] = new JsonArray(rules),
+            return new() { ["model"] = r.Model, ["max_tokens"] = p.MaxOutput, ["stream"] = true, ["system"] =
+                new JsonArray(rules),
                 ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = p.Suffix }) };
         }
         if (r.Api == "gemini")
@@ -66,8 +75,10 @@ public sealed class ProviderTransport(HttpClient http)
             if (key != null) req.Headers.Add("x-goog-api-key", key);
             static JsonObject Parts(string s) => new() { ["parts"] = new JsonArray(new JsonObject { ["text"] = s }) };
             var body = new JsonObject { ["contents"] = new JsonArray(Parts(p.Suffix)),
-                ["generationConfig"] = new JsonObject { ["maxOutputTokens"] = p.MaxOutput, ["responseMimeType"] = "application/json" } };
-            if (r.Cache == "gemini" && r.CachedHash == p.Hash && r.CachedContent is { Length: > 0 }) body["cachedContent"] = r.CachedContent;
+                ["generationConfig"] = new JsonObject { ["maxOutputTokens"] = p.MaxOutput, ["responseMimeType"] =
+                    "application/json" } };
+            if (r.Cache == "gemini" && r.CachedHash == p.Hash
+                && r.CachedContent is { Length: > 0 }) body["cachedContent"] = r.CachedContent;
             else body["systemInstruction"] = Parts(p.Prefix);
             return body;
         }
@@ -82,30 +93,95 @@ public sealed class ProviderTransport(HttpClient http)
 
     private static void Extract(string api, JsonNode? obj, StringBuilder text, ref long total, ref long cached)
     {
-        static long Number(JsonNode? n) => n is JsonValue v && v.TryGetValue<long>(out var x) ? x : 0;
-        if (obj is not JsonObject root) throw new InvalidDataException("Unexpected model event.");
-        if (api == "gemini")
+        if (obj is not JsonObject root)
         {
-            if (root["candidates"] is JsonArray arr && arr.Count > 0 && arr[0]?["content"]?["parts"] is JsonArray parts)
-                foreach (var part in parts) if ((bool?)part?["thought"] != true) text.Append((string?)part?["text"]);
-            if (root["usageMetadata"] is { } u) { total = Number(u["promptTokenCount"]); cached = Number(u["cachedContentTokenCount"]); }
+            throw new InvalidDataException("Unexpected model event.");
         }
-        else if (api == "anthropic")
+
+        switch (api)
         {
-            if (root["delta"]?["type"]?.ToString() == "text_delta") text.Append((string?)root["delta"]?["text"]);
-            if (root["content"] is JsonArray parts) foreach (var part in parts)
-                if ((string?)part?["type"] == "text") text.Append((string?)part?["text"]);
-            if ((root["message"]?["usage"] ?? root["usage"]) is { } u && u["input_tokens"] != null)
-            {
-                if (u["cache_read_input_tokens"] != null) cached = Number(u["cache_read_input_tokens"]);
-                total = Math.Max(total, Number(u["input_tokens"]) + cached + Number(u["cache_creation_input_tokens"]));
-            }
-        }
-        else
-        {
-            if (root["choices"] is JsonArray choices && choices.Count > 0)
-                text.Append((string?)(choices[0]?["delta"]?["content"] ?? choices[0]?["message"]?["content"]));
-            if (root["usage"] is { } u) { total = Number(u["prompt_tokens"]); cached = Number(u["prompt_tokens_details"]?["cached_tokens"] ?? u["prompt_cache_hit_tokens"]); }
+            case "gemini":
+                ExtractGemini(root, text, ref total, ref cached);
+                break;
+            case "anthropic":
+                ExtractAnthropic(root, text, ref total, ref cached);
+                break;
+            default:
+                ExtractOpenAi(root, text, ref total, ref cached);
+                break;
         }
     }
+
+    private static void ExtractGemini(JsonObject root, StringBuilder text, ref long total, ref long cached)
+    {
+        if (root["candidates"] is JsonArray candidates
+            && candidates.Count > 0
+            && candidates[0]?["content"]?["parts"] is JsonArray parts)
+        {
+            foreach (var part in parts)
+            {
+                if ((bool?)part?["thought"] != true)
+                {
+                    text.Append((string?)part?["text"]);
+                }
+            }
+        }
+
+        if (root["usageMetadata"] is { } usage)
+        {
+            total = ReadCount(usage["promptTokenCount"]);
+            cached = ReadCount(usage["cachedContentTokenCount"]);
+        }
+    }
+
+    private static void ExtractAnthropic(JsonObject root, StringBuilder text, ref long total, ref long cached)
+    {
+        if (root["delta"]?["type"]?.ToString() == "text_delta")
+        {
+            text.Append((string?)root["delta"]?["text"]);
+        }
+
+        if (root["content"] is JsonArray parts)
+        {
+            foreach (var part in parts)
+            {
+                if ((string?)part?["type"] == "text")
+                {
+                    text.Append((string?)part?["text"]);
+                }
+            }
+        }
+
+        var usage = root["message"]?["usage"] ?? root["usage"];
+        if (usage?["input_tokens"] is null)
+        {
+            return;
+        }
+
+        if (usage["cache_read_input_tokens"] is { } cacheRead)
+        {
+            cached = ReadCount(cacheRead);
+        }
+
+        var cacheCreated = ReadCount(usage["cache_creation_input_tokens"]);
+        total = Math.Max(total, ReadCount(usage["input_tokens"]) + cached + cacheCreated);
+    }
+
+    private static void ExtractOpenAi(JsonObject root, StringBuilder text, ref long total, ref long cached)
+    {
+        if (root["choices"] is JsonArray choices && choices.Count > 0)
+        {
+            var message = choices[0]?["delta"]?["content"] ?? choices[0]?["message"]?["content"];
+            text.Append((string?)message);
+        }
+
+        if (root["usage"] is { } usage)
+        {
+            total = ReadCount(usage["prompt_tokens"]);
+            cached = ReadCount(usage["prompt_tokens_details"]?["cached_tokens"] ?? usage["prompt_cache_hit_tokens"]);
+        }
+    }
+
+    private static long ReadCount(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<long>(out var count) ? count : 0;
 }

@@ -2,6 +2,12 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 模块导读
+// 普通与首领怪物的每实例按等级缩放。
+// Apply
+// 地图生成交给本文件把预算写到属性系统。
+// 地图共享的怪物定义不修改，复活沿用实例属性。
+
 namespace MUnique.OpenMU.GameLogic;
 
 using MUnique.OpenMU.AttributeSystem;
@@ -65,7 +71,8 @@ public static class BalanceV1NormalMonsterBudget
         }
 
         var aboveKink = rank - HighRankKink;
-        return checked((int)Math.Round(linear + (HighRankQuadratic * aboveKink * aboveKink), MidpointRounding.AwayFromZero));
+        return checked((int)Math.Round(linear + (HighRankQuadratic * aboveKink * aboveKink),
+            MidpointRounding.AwayFromZero));
     }
 
     /// <summary>Computes the cap on the source physical-attack maximum, before armor and skills.</summary>
@@ -88,29 +95,7 @@ public static class BalanceV1NormalMonsterBudget
 
         if (BossNumbers.Contains(monster.Definition.Number))
         {
-            var rank = BossRanks.TryGetValue(monster.Definition.Number, out var bRank) ? bRank : monster.Definition[Stats.Level];
-            var originalHealth = monster.Attributes[Stats.MaximumHealth];
-            if (originalHealth > 0 && float.IsFinite(originalHealth))
-            {
-                var ratio = Math.Min(1, GetBossHealthCap(monster.Definition.Number, rank) / originalHealth);
-                if (ratio < 1)
-                {
-                    monster.Attributes.AddElement(new SimpleElement((float)ratio, AggregateType.Multiplicate), Stats.MaximumHealth);
-                }
-            }
-
-            var originalMaximum = monster.Attributes[Stats.MaximumPhysBaseDmg];
-            if (originalMaximum > 0 && float.IsFinite(originalMaximum))
-            {
-                var ratio = Math.Min(1, GetBossPhysicalMaximumCap(rank) / originalMaximum);
-                if (ratio < 1)
-                {
-                    var element = new SimpleElement((float)ratio, AggregateType.Multiplicate);
-                    monster.Attributes.AddElement(element, Stats.MinimumPhysBaseDmg);
-                    monster.Attributes.AddElement(element, Stats.MaximumPhysBaseDmg);
-                }
-            }
-
+            ApplyBossCaps(monster);
             return;
         }
 
@@ -149,7 +134,8 @@ public static class BalanceV1NormalMonsterBudget
             var ratio = Math.Min(1, GetHealthCap(normalRank) / mobOriginalHealth);
             if (ratio < 1)
             {
-                monster.Attributes.AddElement(new SimpleElement((float)ratio, AggregateType.Multiplicate), Stats.MaximumHealth);
+                monster.Attributes.AddElement(new SimpleElement((float)ratio, AggregateType.Multiplicate),
+                    Stats.MaximumHealth);
             }
         }
 
@@ -205,7 +191,8 @@ public static class BalanceV1NormalMonsterBudget
         if (originalHealth > 0 && float.IsFinite(originalHealth) && targetHealth > originalHealth)
         {
             monster.Attributes.AddElement(
-                new SimpleElement((float)(targetHealth / originalHealth), AggregateType.Multiplicate), Stats.MaximumHealth);
+                new SimpleElement((float)(targetHealth / originalHealth), AggregateType.Multiplicate),
+                    Stats.MaximumHealth);
         }
 
         var targetPhysMax = GetSharedRouteAttackTarget(rank);
@@ -213,8 +200,10 @@ public static class BalanceV1NormalMonsterBudget
         if (originalPhysMax > 0 && float.IsFinite(originalPhysMax) && targetPhysMax > originalPhysMax)
         {
             var ratio = (float)(targetPhysMax / originalPhysMax);
-            monster.Attributes.AddElement(new SimpleElement(ratio, AggregateType.Multiplicate), Stats.MinimumPhysBaseDmg);
-            monster.Attributes.AddElement(new SimpleElement(ratio, AggregateType.Multiplicate), Stats.MaximumPhysBaseDmg);
+            monster.Attributes.AddElement(new SimpleElement(ratio, AggregateType.Multiplicate),
+                Stats.MinimumPhysBaseDmg);
+            monster.Attributes.AddElement(new SimpleElement(ratio, AggregateType.Multiplicate),
+                Stats.MaximumPhysBaseDmg);
         }
 
         var targetDefense = 10.0 + (0.65 * rank);
@@ -222,7 +211,36 @@ public static class BalanceV1NormalMonsterBudget
         if (originalDefense > 0 && float.IsFinite(originalDefense) && targetDefense > originalDefense)
         {
             monster.Attributes.AddElement(
-                new SimpleElement((float)(targetDefense / originalDefense), AggregateType.Multiplicate), Stats.DefensePvm);
+                new SimpleElement((float)(targetDefense / originalDefense), AggregateType.Multiplicate),
+                    Stats.DefensePvm);
+        }
+    }
+
+    private static void ApplyBossCaps(Monster monster)
+    {
+        var rank = BossRanks.TryGetValue(monster.Definition.Number, out var bRank) ? bRank
+            : monster.Definition[Stats.Level];
+        var originalHealth = monster.Attributes[Stats.MaximumHealth];
+        if (originalHealth > 0 && float.IsFinite(originalHealth))
+        {
+            var ratio = Math.Min(1, GetBossHealthCap(monster.Definition.Number, rank) / originalHealth);
+            if (ratio < 1)
+            {
+                monster.Attributes.AddElement(new SimpleElement((float)ratio, AggregateType.Multiplicate),
+                    Stats.MaximumHealth);
+            }
+        }
+
+        var originalMaximum = monster.Attributes[Stats.MaximumPhysBaseDmg];
+        if (originalMaximum > 0 && float.IsFinite(originalMaximum))
+        {
+            var ratio = Math.Min(1, GetBossPhysicalMaximumCap(rank) / originalMaximum);
+            if (ratio < 1)
+            {
+                var element = new SimpleElement((float)ratio, AggregateType.Multiplicate);
+                monster.Attributes.AddElement(element, Stats.MinimumPhysBaseDmg);
+                monster.Attributes.AddElement(element, Stats.MaximumPhysBaseDmg);
+            }
         }
     }
 }

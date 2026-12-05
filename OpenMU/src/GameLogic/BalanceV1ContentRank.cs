@@ -2,6 +2,12 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 模块导读
+// 将地图和怪物定义映射到固定内容等级。
+// TryGetRank
+// 由怪物预算、战斗和掉落规则共用。
+// 地图持久标识和怪物编号共同决定等级。
+
 namespace MUnique.OpenMU.GameLogic;
 
 using System.Collections.Frozen;
@@ -74,7 +80,8 @@ public static class BalanceV1ContentRank
             var monsters = maps.Count == 1
                 ? maps[0].MonsterSpawns.Select(spawn => spawn.MonsterDefinition)
                     .OfType<MonsterDefinition>().Where(monster => monster.Number == mapping.MonsterNumber
-                                                                 && monster.ObjectKind == NpcObjectKind.Monster).Distinct().ToArray()
+                                                                 && monster.ObjectKind == NpcObjectKind.Monster)
+                                                                     .Distinct().ToArray()
                 : [];
             if (monsters.Length == 0)
             {
@@ -85,7 +92,8 @@ public static class BalanceV1ContentRank
 
             foreach (var monster in monsters)
             {
-                var originalLevel = monster.Attributes.SingleOrDefault(attribute => attribute.AttributeDefinition?.Id == Stats.Level.Id)?.Value;
+                var originalLevel = monster.Attributes.SingleOrDefault(attribute
+                    => attribute.AttributeDefinition?.Id == Stats.Level.Id)?.Value;
                 if (originalLevel is not { } level || !float.IsFinite(level) || level < 1 || level > byte.MaxValue)
                 {
                     throw new InvalidOperationException(
@@ -130,7 +138,8 @@ public static class BalanceV1ContentRank
             || mappings.Select(mapping => (mapping.MapDefinitionId, mapping.MonsterNumber, mapping.Difficulty))
                 .Distinct().Count() != mappings.Length)
         {
-            throw new InvalidOperationException("balance-v1 requires exactly 135 unique, valid normal content bindings.");
+            throw new InvalidOperationException(
+                "balance-v1 requires exactly 135 unique, valid normal content bindings.");
         }
 
         return Array.AsReadOnly(mappings);

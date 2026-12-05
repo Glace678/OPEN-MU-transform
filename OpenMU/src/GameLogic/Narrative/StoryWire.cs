@@ -1,4 +1,10 @@
 // Licensed under the MIT License. See LICENSE in the project root.
+// 模块导读
+// 翻译故事命令、响应和面板的线协议。
+// StoryWire 的编码和解析入口
+// 与客户端编年史 UI 使用相同字节契约。
+// 禁止改变字段布局、包长、编码和上限。
+
 namespace MUnique.OpenMU.GameLogic.Narrative;
 
 using System.Buffers.Binary;
@@ -13,7 +19,8 @@ public static class StoryWire
     public static bool TryRequest(ReadOnlySpan<byte> b, out uint id, out string command)
     {
         id = 0; command = string.Empty;
-        if (b.Length <= Header || b.Length > Header + MaxRequest || b[0] != 0xC2 || BinaryPrimitives.ReadUInt16BigEndian(b[1..]) != b.Length ||
+        if (b.Length <= Header || b.Length > Header + MaxRequest || b[0] != 0xC2
+            || BinaryPrimitives.ReadUInt16BigEndian(b[1..]) != b.Length ||
             b[3] != Code || b[4] != Version || b[5] != Request || b[10] != 0 || b[11] != 0 || b[12] != 1) return false;
         id = BinaryPrimitives.ReadUInt32LittleEndian(b[6..]);
         if (id == 0) return false;
@@ -27,7 +34,8 @@ public static class StoryWire
         language = null; command = request;
         if (!request.StartsWith('@')) return true;
         var delimiter = request.IndexOf(' ');
-        if (delimiter <= 1 || delimiter >= request.Length - 1 || !NarrativeLocale.TryCode(request[1..delimiter], out var code)) return false;
+        if (delimiter <= 1 || delimiter >= request.Length - 1 || !NarrativeLocale.TryCode(request[1..delimiter],
+            out var code)) return false;
         language = code; command = request[(delimiter + 1)..];
         return true;
     }

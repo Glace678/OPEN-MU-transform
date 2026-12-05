@@ -22,6 +22,17 @@ using MUnique.OpenMU.Pathfinding;
 
 public static partial class AttackableExtensions
 {
+    private const double ClassicDuelDamageShare = 0.6;
+    private const double ExcellentDamageMultiplier = 1.2;
+    private const double DinorantDamageMultiplier = 1.3;
+    private const short DragonSlasherSkillId = 265;
+    private const int DragonSlasherPvmMultiplier = 3;
+
+    private readonly record struct BaseDamageRoll(int Minimum, int Maximum, bool IsCritical, bool IsExcellent);
+
+    // Keep the two multipliers separate: folding them would change rounding near the integer cast.
+    private readonly record struct DamageMitigation(double DuelShare, double ArmorShare);
+
     /// <summary>
     /// Calculates the damage using a skill.
     /// </summary>
@@ -33,166 +44,214 @@ public static partial class AttackableExtensions
     /// <returns>
     /// The hit information.
     /// </returns>
-    public static async ValueTask<HitInfo> CalculateDamageAsync(this IAttacker attacker, IAttackable defender, SkillEntry? skill, bool isCombo, double damageFactor = 1.0)
+    public static async ValueTask<HitInfo> CalculateDamageAsync(
+        this IAttacker attacker,
+        IAttackable defender,
+        SkillEntry? skill,
+        bool isCombo,
+        double damageFactor = 1.0)
     {
         if (!attacker.IsAttackSuccessfulTo(defender))
         {
             return new HitInfo(0, 0, DamageAttributes.Undefined);
         }
 
-        Player? attackerPlayer = attacker is AttackerSurrogate surrogate ? surrogate.Owner : (attacker is Player player ? player : null);
+        Player? attackerPlayer = attacker as Player;
+        if (attacker is AttackerSurrogate surrogate)
+        {
+            attackerPlayer = surrogate.Owner;
+        }
+
         var balanceV1Enabled = IsBalanceV1Enabled(attacker, defender);
         bool isPvp = attackerPlayer is not null && defender is Player;
         bool isClassicPvp = isPvp && defender.Attributes[Stats.MaximumShield] == 0;
         bool isClassicPvpDuel = isClassicPvp && attackerPlayer!.DuelRoom?.Opponent == defender;
-        var duelDmgDec = isClassicPvpDuel ? 0.6 : 1;
+        var duelDamageShare = isClassicPvpDuel ? ClassicDuelDamageShare : 1;
 
         DamageAttributes attributes = DamageAttributes.Undefined;
         bool isCriticalHit = Rand.NextRandomBool(attacker.Attributes[Stats.CriticalDamageChance]);
         bool isExcellentHit = Rand.NextRandomBool(attacker.Attributes[Stats.ExcellentDamageChance]);
         bool isIgnoringDefense = Rand.NextRandomBool(attacker.Attributes[Stats.DefenseIgnoreChance]);
-
-        var defense = 0;
-        var balanceDamageMultiplier = 1.0;
+        var armorDamageShare = 1.0;
         if (isIgnoringDefense)
         {
             attributes |= DamageAttributes.IgnoreDefense;
         }
         else
         {
-            var defenseAttribute = defender.GetDefenseAttribute(attacker);
-            defense = (int)((defender.Attributes[defenseAttribute] + defender.Attributes[Stats.GreaterDefenseBonus]) * defender.Attributes[Stats.DefenseDecrement]);
-            if (defense < 0)
-            {
-                defense = 0;
-            }
-
-            var attackerRank = GetBalanceCombatRank(attacker);
-            double reduction = balanceV1Enabled
-                ? BalanceV1.CalculateDamageReduction(defense, attackerRank)
-                : CalculateArmorMitigation(defense, attackerRank);
-            balanceDamageMultiplier = 1.0 - reduction;
-            defense = 0;
+            armorDamageShare = GetArmorDamageShare(attacker, defender, balanceV1Enabled);
         }
 
-        attacker.GetBaseDmg(skill, out int baseMinDamage, out int baseMaxDamage, out DamageType damageType);
-        int dmg;
-        if (damageType == DamageType.Physical)
+        attacker.GetBaseDmg(skill, out int minimumDamage, out int maximumDamage, out DamageType damageType);
+        var baseRoll = new BaseDamageRoll(minimumDamage, maximumDamage, isCriticalHit, isExcellentHit);
+        var mitigation = new DamageMitigation(duelDamageShare, armorDamageShare);
+        var damage = damageType == DamageType.Physical
+            ? RollPhysicalDamage(attacker, baseRoll, mitigation, ref attributes)
+            : RollNonPhysicalDamage(attacker, baseRoll, mitigation, ref attributes);
+
+        damage = ApplyCharacterDamageModifiers(attacker, damageType, damage);
+        damage = ApplyDefenderDamageModifiers(attacker, defender, attackerPlayer, balanceV1Enabled, isPvp, damage);
+        damage = ApplySkillDamageModifier(attacker, skill, isPvp, damageFactor, damage);
+        damage = ApplySoulBarrier(defender, damage, out float manaToll);
+        damage = ApplyFinalDamageBonuses(attacker, attackerPlayer, isPvp, damage);
+        damage = ApplySuccessfulHitBonuses(attacker, attackerPlayer, isClassicPvp, isCombo, damage, ref attributes);
+        damage = ApplySoloTidesDamageBudget(attacker, defender, attackerPlayer, skill, isPvp, isCombo, damage);
+
+        // Clamp before the unsigned cast. A negative result (e.g. heavy reduction
+        // or combo adjustment) would otherwise wrap unchecked into a huge uint and
+        // apply massive damage; mana toll must not be negative either.
+        damage = Math.Max(0, damage);
+        manaToll = Math.Max(0, manaToll);
+        return defender.GetHitInfo((uint)damage, attributes, attacker, (uint)manaToll);
+    }
+
+    private static double GetArmorDamageShare(IAttacker attacker, IAttackable defender, bool balanceV1Enabled)
+    {
+        var defenseAttribute = defender.GetDefenseAttribute(attacker);
+        var defenseBeforeDecrement =
+            defender.Attributes[defenseAttribute] + defender.Attributes[Stats.GreaterDefenseBonus];
+        var defense = (int)(defenseBeforeDecrement * defender.Attributes[Stats.DefenseDecrement]);
+        defense = Math.Max(0, defense);
+
+        var attackerRank = GetBalanceCombatRank(attacker);
+        double reduction = balanceV1Enabled
+            ? BalanceV1.CalculateDamageReduction(defense, attackerRank)
+            : CalculateArmorMitigation(defense, attackerRank);
+        return 1.0 - reduction;
+    }
+
+    private static int RollPhysicalDamage(
+        IAttacker attacker, BaseDamageRoll roll, DamageMitigation mitigation, ref DamageAttributes attributes)
+    {
+        int damage;
+        var baseMinDamage = roll.Minimum;
+        var baseMaxDamage = roll.Maximum;
+        if (roll.IsExcellent)
         {
-            if (isExcellentHit)
-            {
-                dmg = (int)((baseMaxDamage * 1.2) + attacker.Attributes[Stats.ExcellentDamageBonus]);
-                dmg += (int)(attacker.Attributes[Stats.CriticalDamageBonus] + attacker.Attributes[Stats.BerserkerMaxPhysDmgBonus]);
-                attributes |= DamageAttributes.Excellent;
-            }
-            else if (isCriticalHit)
-            {
-                dmg = baseMaxDamage + (int)(attacker.Attributes[Stats.CriticalDamageBonus] + attacker.Attributes[Stats.BerserkerMaxPhysDmgBonus]);
-                attributes |= DamageAttributes.Critical;
-            }
-            else
-            {
-                baseMinDamage += (int)attacker.Attributes[Stats.BerserkerMinPhysDmgBonus];
-                baseMaxDamage += (int)attacker.Attributes[Stats.BerserkerMaxPhysDmgBonus];
-
-                if (baseMaxDamage <= baseMinDamage)
-                {
-                    dmg = baseMinDamage;
-                }
-                else
-                {
-                    dmg = Rand.NextInt(baseMinDamage, baseMaxDamage);
-                }
-            }
-
-            if (attacker.Attributes[Stats.HasDoubleWield] > 0)
-            {
-                // Double wield => 110% dmg. The attribute system already scaled the base
-                // damage down to 55% (see AddDoubleWieldAttributeRelationships, which
-                // multiplies PhysicalBaseDmgIncrease by 0.55), so doubling here restores
-                // 110%. Do not "fix" this to a 1.1 factor without raising that 0.55 first.
-                dmg += dmg;
-            }
-
-            dmg = (int)(dmg * duelDmgDec * balanceDamageMultiplier);
-            dmg += GetMasterSkillTreePhysicalPassiveDamageBonus(attacker, true);
-
-            if (attacker.Attributes[Stats.IsTwoHandedWeaponEquipped] > 0)
-            {
-                dmg += (int)(dmg * attacker.Attributes[Stats.TwoHandedWeaponDamageIncrease]);
-            }
-
-            if (attacker is AttackerSurrogate)
-            {
-                dmg += (int)attacker.Attributes[Stats.RavenBonusDamage];
-
-                if ((attributes & (DamageAttributes.Excellent | DamageAttributes.Critical)) == DamageAttributes.Undefined)
-                {
-                    dmg = (int)(dmg / 1.5);
-                }
-            }
+            damage =
+                (int)((baseMaxDamage * ExcellentDamageMultiplier) + attacker.Attributes[Stats.ExcellentDamageBonus]);
+            damage += (int)(attacker.Attributes[Stats.CriticalDamageBonus]
+                + attacker.Attributes[Stats.BerserkerMaxPhysDmgBonus]);
+            attributes |= DamageAttributes.Excellent;
+        }
+        else if (roll.IsCritical)
+        {
+            damage =
+                baseMaxDamage + (int)(attacker.Attributes[Stats.CriticalDamageBonus]
+                    + attacker.Attributes[Stats.BerserkerMaxPhysDmgBonus]);
+            attributes |= DamageAttributes.Critical;
         }
         else
         {
-            // Wizardry, Curse, and Fenrir.
-            if (isExcellentHit)
+            baseMinDamage += (int)attacker.Attributes[Stats.BerserkerMinPhysDmgBonus];
+            baseMaxDamage += (int)attacker.Attributes[Stats.BerserkerMaxPhysDmgBonus];
+
+            if (baseMaxDamage <= baseMinDamage)
             {
-                dmg = (int)(baseMaxDamage * duelDmgDec * balanceDamageMultiplier);
-                dmg = (int)((dmg * 1.2) + attacker.Attributes[Stats.ExcellentDamageBonus]);
-                attributes |= DamageAttributes.Excellent;
-            }
-            else if (isCriticalHit)
-            {
-                dmg = (int)(baseMaxDamage * duelDmgDec * balanceDamageMultiplier);
-                dmg += (int)attacker.Attributes[Stats.CriticalDamageBonus];
-                attributes |= DamageAttributes.Critical;
+                damage = baseMinDamage;
             }
             else
             {
-                if (baseMaxDamage <= baseMinDamage)
-                {
-                    dmg = baseMinDamage;
-                }
-                else
-                {
-                    dmg = Rand.NextInt(baseMinDamage, baseMaxDamage);
-                }
-
-                dmg = (int)(dmg * duelDmgDec * balanceDamageMultiplier);
+                damage = Rand.NextInt(baseMinDamage, baseMaxDamage);
             }
         }
 
-        dmg += (int)attacker.Attributes[Stats.GreaterDamageBonus];
+        if (attacker.Attributes[Stats.HasDoubleWield] > 0)
+        {
+            // Double wield => 110% damage. The attribute system already scaled the base
+            // damage down to 55% (see AddDoubleWieldAttributeRelationships, which
+            // multiplies PhysicalBaseDmgIncrease by 0.55), so doubling here restores
+            // 110%. Do not "fix" this to a 1.1 factor without raising that 0.55 first.
+            damage += damage;
+        }
 
-        /*Scroll of Wrath/Wizardry and Remedy of Love go here (but for now they don't exist)*/
+        damage = (int)(damage * mitigation.DuelShare * mitigation.ArmorShare);
+        damage += GetMasterSkillTreePhysicalPassiveDamageBonus(attacker, true);
+
+        if (attacker.Attributes[Stats.IsTwoHandedWeaponEquipped] > 0)
+        {
+            damage += (int)(damage * attacker.Attributes[Stats.TwoHandedWeaponDamageIncrease]);
+        }
+
+        if (attacker is AttackerSurrogate)
+        {
+            damage += (int)attacker.Attributes[Stats.RavenBonusDamage];
+
+            if ((attributes & (DamageAttributes.Excellent | DamageAttributes.Critical)) == DamageAttributes.Undefined)
+            {
+                damage = (int)(damage / 1.5);
+            }
+        }
+
+        return damage;
+    }
+
+    private static int RollNonPhysicalDamage(
+        IAttacker attacker, BaseDamageRoll roll, DamageMitigation mitigation, ref DamageAttributes attributes)
+    {
+        int damage;
+        var baseMinDamage = roll.Minimum;
+        var baseMaxDamage = roll.Maximum;
+        // Wizardry, Curse, and Fenrir.
+        if (roll.IsExcellent)
+        {
+            damage = (int)(baseMaxDamage * mitigation.DuelShare * mitigation.ArmorShare);
+            damage = (int)((damage * ExcellentDamageMultiplier) + attacker.Attributes[Stats.ExcellentDamageBonus]);
+            attributes |= DamageAttributes.Excellent;
+        }
+        else if (roll.IsCritical)
+        {
+            damage = (int)(baseMaxDamage * mitigation.DuelShare * mitigation.ArmorShare);
+            damage += (int)attacker.Attributes[Stats.CriticalDamageBonus];
+            attributes |= DamageAttributes.Critical;
+        }
+        else
+        {
+            if (baseMaxDamage <= baseMinDamage)
+            {
+                damage = baseMinDamage;
+            }
+            else
+            {
+                damage = Rand.NextInt(baseMinDamage, baseMaxDamage);
+            }
+
+            damage = (int)(damage * mitigation.DuelShare * mitigation.ArmorShare);
+        }
+
+        return damage;
+    }
+
+    private static int ApplyCharacterDamageModifiers(IAttacker attacker, DamageType damageType, int damage)
+    {
+        damage += (int)attacker.Attributes[Stats.GreaterDamageBonus];
 
         if (damageType == DamageType.Wizardry || damageType == DamageType.Curse)
         {
-            dmg += (int)(dmg * attacker.Attributes[Stats.BerserkerProficiencyMultiplier]);
+            damage += (int)(damage * attacker.Attributes[Stats.BerserkerProficiencyMultiplier]);
         }
         else if (damageType == DamageType.Physical)
         {
-            dmg -= (int)(dmg * attacker.Attributes[Stats.WeaknessPhysDmgDecrement]);
-            dmg += GetMasterSkillTreePhysicalPassiveDamageBonus(attacker, false);
-        }
-        else
-        {
-            // nothing to do
+            damage -= (int)(damage * attacker.Attributes[Stats.WeaknessPhysDmgDecrement]);
+            damage += GetMasterSkillTreePhysicalPassiveDamageBonus(attacker, false);
         }
 
-        /*Scroll of Battle (crit dmg)/Strengthener (exc dmg) go here (but for now they don't exist)*/
+        return damage;
+    }
 
+    private static int ApplyDefenderDamageModifiers(
+        IAttacker attacker, IAttackable defender, Player? attackerPlayer, bool balanceV1Enabled, bool isPvp, int damage)
+    {
         if (!balanceV1Enabled && !isPvp && defender.Overrates(attacker))
         {
             var overrateMultiplier = EarlyGameBalance.GetOverrateMultiplier(
                 EarlyGameBalance.GetAttackerLevel(attacker));
-            dmg = (int)(dmg * overrateMultiplier);
+            damage = (int)(damage * overrateMultiplier);
         }
 
-        dmg -= (int)(dmg * defender.Attributes[Stats.ArmorDamageDecrease]);
+        damage -= (int)(damage * defender.Attributes[Stats.ArmorDamageDecrease]);
 
-        var attackerLevel = attacker is Player ? attacker.Attributes[Stats.TotalLevel] :
-            attacker is AttackerSurrogate ? attackerPlayer!.Attributes![Stats.Level] : attacker.Attributes[Stats.Level];
+        var attackerLevel = GetAttackerLevel(attacker, attackerPlayer);
         // Early-game minimum-damage guarantee. The legacy floor (max(1, level/10) = 1 at level 1)
         // let an attacker whose computed damage collapsed to ~0 -- e.g. a fresh character whose
         // stat->damage attribute relationships are missing after a profile marker migration mismatch
@@ -200,146 +259,198 @@ public static partial class AttackableExtensions
         // end to 4 (max(4, level/10)) so level 1 gets a real safety net while the late-game floor stays
         // identical to the legacy level/10 ramp (40 at level 400), preserving tuned late-game TTK.
         var minLevelDmg = Math.Max(1, (int)Math.Max(4.0, attackerLevel / 10.0));
-        if (dmg < minLevelDmg)
+        if (damage < minLevelDmg)
         {
-            dmg = minLevelDmg;
+            damage = minLevelDmg;
         }
 
-        dmg = (int)(dmg * attacker.Attributes[Stats.AttackDamageIncrease]);
-        if (dmg > 1)
+        damage = (int)(damage * attacker.Attributes[Stats.AttackDamageIncrease]);
+        if (damage > 1)
         {
-            dmg = (int)(dmg * defender.Attributes[Stats.DamageReceiveDecrement]);
+            damage = (int)(damage * defender.Attributes[Stats.DamageReceiveDecrement]);
         }
 
-        if (skill != null)
-        {
-            var multiplier = attacker.Attributes[Stats.SkillMultiplier];
+        return damage;
+    }
 
-            if (skill.EnsureSkillAttributes(attacker.Attributes) is { } skillAttributes)
+    private static float GetAttackerLevel(IAttacker attacker, Player? attackerPlayer)
+    {
+        if (attacker is Player)
+        {
+            return attacker.Attributes[Stats.TotalLevel];
+        }
+
+        if (attacker is AttackerSurrogate)
+        {
+            return attackerPlayer!.Attributes![Stats.Level];
+        }
+
+        return attacker.Attributes[Stats.Level];
+    }
+
+    private static int ApplySkillDamageModifier(
+        IAttacker attacker, SkillEntry? skill, bool isPvp, double damageFactor, int damage)
+    {
+        if (skill is null)
+        {
+            if (attacker.Attributes[Stats.IsDinorantEquipped] > 0)
             {
-                dmg += (int)skillAttributes[Stats.SkillFinalDamageBonus];
-
-                var skillMultiplier = skillAttributes[Stats.SkillFinalMultiplier];
-                if (skillMultiplier > 0)
-                {
-                    multiplier = skillMultiplier;
-
-                    // DragonSlasher.
-                    if (skill.Skill!.Number == 265 && !isPvp)
-                    {
-                        multiplier *= 3;
-                    }
-                }
+                return (int)(damage * DinorantDamageMultiplier);
             }
 
-            dmg = (int)(dmg * multiplier * damageFactor);
-        }
-        else if (attacker.Attributes[Stats.IsDinorantEquipped] > 0)
-        {
-            dmg = (int)(dmg * 1.3);
-        }
-        else
-        {
-            // Nothing to do
+            return damage;
         }
 
-        float manaToll = 0;
+        var multiplier = attacker.Attributes[Stats.SkillMultiplier];
+        if (skill.EnsureSkillAttributes(attacker.Attributes) is { } skillAttributes)
+        {
+            damage += (int)skillAttributes[Stats.SkillFinalDamageBonus];
+
+            var skillMultiplier = skillAttributes[Stats.SkillFinalMultiplier];
+            if (skillMultiplier > 0)
+            {
+                multiplier = skillMultiplier;
+                if (skill.Skill!.Number == DragonSlasherSkillId && !isPvp)
+                {
+                    multiplier *= DragonSlasherPvmMultiplier;
+                }
+            }
+        }
+
+        return (int)(damage * multiplier * damageFactor);
+    }
+
+    private static int ApplySoulBarrier(IAttackable defender, int damage, out float manaToll)
+    {
+        manaToll = 0;
         var soulBarrierManaToll = defender.Attributes[Stats.SoulBarrierManaTollPerHit];
         if (soulBarrierManaToll > 0 && defender.Attributes[Stats.CurrentMana] > soulBarrierManaToll)
         {
             manaToll = soulBarrierManaToll;
             float soulBarrierReduction = defender.Attributes[Stats.SoulBarrierReceiveDecrement];
             soulBarrierReduction = Math.Clamp(soulBarrierReduction, 0f, 0.9f);
-            dmg -= (int)(dmg * soulBarrierReduction);
+            damage -= (int)(damage * soulBarrierReduction);
         }
 
-        dmg += (int)attacker.Attributes[Stats.FinalDamageBonus];
+        return damage;
+    }
+
+    private static int ApplyFinalDamageBonuses(IAttacker attacker, Player? attackerPlayer, bool isPvp, int damage)
+    {
+        damage += (int)attacker.Attributes[Stats.FinalDamageBonus];
 
         if (isPvp && attacker is not AttackerSurrogate)
         {
-            dmg += (int)attacker.Attributes[Stats.FinalDamageIncreasePvp];
-            dmg += GetMasterSkillTreeMasteryPvpDamageBonus(attacker);
+            damage += (int)attacker.Attributes[Stats.FinalDamageIncreasePvp];
+            damage += GetMasterSkillTreeMasteryPvpDamageBonus(attacker);
 
             if (attackerPlayer!.CurrentMiniGame?.Definition.Type == MiniGameType.ChaosCastle)
             {
                 // In Chaos Castle PvP damage is halved (except for raven)
-                dmg /= 2;
+                damage /= 2;
             }
         }
 
-        if (dmg > 0)
+        return damage;
+    }
+
+    private static int ApplySuccessfulHitBonuses(
+        IAttacker attacker,
+        Player? attackerPlayer,
+        bool isClassicPvp,
+        bool isCombo,
+        int damage,
+        ref DamageAttributes attributes)
+    {
+        if (damage <= 0)
         {
-            // To-do: Ice arrow magic effect duration is reduced by 1s for every successful hit (dmg >0)
-            //        Sleep magic effect is canceled for successful hit (dmg > 0)
-            if (isCombo)
-            {
-                dmg += (int)attacker.Attributes[Stats.ComboBonus];
-                attributes |= DamageAttributes.Combo;
-            }
-
-            bool isDoubleDamage = Rand.NextRandomBool(attacker.Attributes[Stats.DoubleDamageChance]);
-            if (isDoubleDamage)
-            {
-                dmg *= 2;
-                attributes |= DamageAttributes.Double;
-            }
-
-            if (isClassicPvp && attackerPlayer!.CurrentMiniGame?.Definition.Type == MiniGameType.ChaosCastle)
-            {
-                // Further halve damage in Chaos Castle for classic PvP
-                dmg /= 2;
-            }
+            return damage;
         }
 
+        // To-do: Ice arrow magic effect duration is reduced by 1s for every successful hit (damage >0)
+        //        Sleep magic effect is canceled for successful hit (damage > 0)
+        if (isCombo)
+        {
+            damage += (int)attacker.Attributes[Stats.ComboBonus];
+            attributes |= DamageAttributes.Combo;
+        }
+
+        bool isDoubleDamage = Rand.NextRandomBool(attacker.Attributes[Stats.DoubleDamageChance]);
+        if (isDoubleDamage)
+        {
+            damage *= 2;
+            attributes |= DamageAttributes.Double;
+        }
+
+        if (isClassicPvp && attackerPlayer!.CurrentMiniGame?.Definition.Type == MiniGameType.ChaosCastle)
+        {
+            // Further halve damage in Chaos Castle for classic PvP
+            damage /= 2;
+        }
+
+        return damage;
+    }
+
+    private static int ApplySoloTidesDamageBudget(
+        IAttacker attacker,
+        IAttackable defender,
+        Player? attackerPlayer,
+        SkillEntry? skill,
+        bool isPvp,
+        bool isCombo,
+        int damage)
+    {
         if (isPvp && SoloTides.IsEnabled(attackerPlayer!.GameContext.Configuration))
         {
-            dmg = SoloTidesWorldBudget.CompactPlayerVersusPlayerHit(dmg,
+            damage = SoloTidesWorldBudget.CompactPlayerVersusPlayerHit(damage,
                 defender.Attributes[Stats.MaximumHealth], defender.Attributes[Stats.MaximumShield]);
         }
         else if (defender is Player && attacker is Monster worldAttacker)
         {
             if (worldAttacker.WorldBudget is { } budget)
             {
-                dmg = SoloTidesWorldBudget.CompactIncomingHit(dmg, defender.Attributes[Stats.MaximumHealth], budget.Elite, budget.Boss);
+                damage = SoloTidesWorldBudget.CompactIncomingHit(damage, defender.Attributes[Stats.MaximumHealth],
+                    budget.Elite, budget.Boss);
             }
             else if (worldAttacker.FinaleBudget is { IsFinalBoss: true })
             {
-                dmg = SoloTidesWorldBudget.CompactIncomingHit(dmg, defender.Attributes[Stats.MaximumHealth], false, true);
+                damage = SoloTidesWorldBudget.CompactIncomingHit(damage, defender.Attributes[Stats.MaximumHealth],
+                    false, true);
             }
             else if (worldAttacker.EventBudget is { } eventBudget)
             {
-                dmg = SoloTidesWorldBudget.CompactIncomingHit(dmg, defender.Attributes[Stats.MaximumHealth], !eventBudget.Heavy, eventBudget.Heavy);
+                damage = SoloTidesWorldBudget.CompactIncomingHit(damage, defender.Attributes[Stats.MaximumHealth],
+                    !eventBudget.Heavy, eventBudget.Heavy);
             }
         }
-        else if ((attackerPlayer is not null || attacker is Monster { SummonedBy: not null }) && defender is Monster tideTarget)
+        else if ((attackerPlayer is not null || attacker is Monster { SummonedBy: not null })
+            && defender is Monster tideTarget)
         {
             if (tideTarget.StarterBudget is not null)
             {
-                dmg = skill is null && !isCombo && attacker is Player
-                    ? SoloTidesStarterBudget.CompactBasicHit(dmg, attacker.Attributes[Stats.Level])
-                    : SoloTidesWorldBudget.CompactHit(dmg, 13 + (0.82 * Math.Clamp(attacker.Attributes[Stats.Level], 1, 40)));
+                damage = skill is null && !isCombo && attacker is Player
+                    ? SoloTidesStarterBudget.CompactBasicHit(damage, attacker.Attributes[Stats.Level])
+                    : SoloTidesWorldBudget.CompactHit(damage, 13 + (0.82 * Math.Clamp(attacker.Attributes[Stats.Level],
+                        1, 40)));
             }
             else if (tideTarget.WorldBudget.HasValue || tideTarget.FinaleBudget is { IsFinalBoss: true })
             {
-                dmg = SoloTidesWorldBudget.CampaignHit(dmg, attackerPlayer?.Level ?? attacker.Attributes[Stats.Level], SoloTidesWorldBudget.ActionCadence(attackerPlayer));
+                damage = SoloTidesWorldBudget.CampaignHit(damage, attackerPlayer?.Level
+                    ?? attacker.Attributes[Stats.Level], SoloTidesWorldBudget.ActionCadence(attackerPlayer));
             }
             else if (tideTarget.EventBudget is { } eventBudget)
             {
-                dmg = SoloTidesWorldBudget.CompactHit(dmg, eventBudget.DamageCeiling);
+                damage = SoloTidesWorldBudget.CompactHit(damage, eventBudget.DamageCeiling);
             }
         }
 
-        // Clamp before the unsigned cast. A negative result (e.g. heavy reduction
-        // or combo adjustment) would otherwise wrap unchecked into a huge uint and
-        // apply massive damage; mana toll must not be negative either.
-        dmg = Math.Max(0, dmg);
-        manaToll = Math.Max(0, manaToll);
-        return defender.GetHitInfo((uint)dmg, attributes, attacker, (uint)manaToll);
+        return damage;
     }
 
     /// <summary>Neutral-target, noncritical base ranges for the campaign sheet. A monster's armor,
     /// skill multiplier and random hit modifiers are deliberately not claimed as a universal per-hit result.</summary>
-    public static (int PhysMin, int PhysMax, int MagicMin, int MagicMax, int CurseMin, int CurseMax) GetSoloTidesPanelRanges(this Player player)
+    public static (int PhysMin, int PhysMax, int MagicMin, int MagicMax, int CurseMin,
+        int CurseMax) GetSoloTidesPanelRanges(this Player player)
     {
         var a = player.Attributes!;
         int Scale(double raw) => SoloTidesWorldBudget.CampaignHit((int)Math.Clamp(raw, 0, int.MaxValue),
@@ -362,7 +473,8 @@ public static partial class AttackableExtensions
     /// <param name="attacker">The attacker.</param>
     /// <param name="manaToll">The mana reduction amount that is traded for damage (e.g. from Soul Barrier).</param>
     /// <returns>The calculated hit info.</returns>
-    public static HitInfo GetHitInfo(this IAttackable defender, uint damage, DamageAttributes attributes, IAttacker attacker, uint manaToll = 0)
+    public static HitInfo GetHitInfo(this IAttackable defender, uint damage, DamageAttributes attributes,
+        IAttacker attacker, uint manaToll = 0)
     {
         var shieldBypass = Rand.NextRandomBool(attacker.Attributes[Stats.ShieldBypassChance]);
         if (shieldBypass || defender.Attributes[Stats.CurrentShield] < 1)

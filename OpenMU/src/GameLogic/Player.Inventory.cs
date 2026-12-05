@@ -61,7 +61,8 @@ public partial class Player
                     return;
                 }
 
-                this.SelectedCharacter.ThrowNotInitializedProperty(this.SelectedCharacter.Inventory is null, nameof(this.SelectedCharacter.Inventory));
+                this.SelectedCharacter.ThrowNotInitializedProperty(this.SelectedCharacter.Inventory is null, nameof(
+                    this.SelectedCharacter.Inventory));
 
                 if (this.SelectedCharacter.Inventory.Money != value)
                 {
@@ -214,7 +215,8 @@ public partial class Player
                 return false;
             }
 
-            this.SelectedCharacter.ThrowNotInitializedProperty(this.SelectedCharacter.Inventory is null, nameof(this.SelectedCharacter.Inventory));
+            this.SelectedCharacter.ThrowNotInitializedProperty(this.SelectedCharacter.Inventory is null, nameof(
+                this.SelectedCharacter.Inventory));
             if (this.SelectedCharacter.Inventory.Money != (int)newTotal)
             {
                 this.SelectedCharacter.Inventory.Money = (int)newTotal;
@@ -262,7 +264,8 @@ public partial class Player
                 return false;
             }
 
-            this.SelectedCharacter.ThrowNotInitializedProperty(this.SelectedCharacter.Inventory is null, nameof(this.SelectedCharacter.Inventory));
+            this.SelectedCharacter.ThrowNotInitializedProperty(this.SelectedCharacter.Inventory is null, nameof(
+                this.SelectedCharacter.Inventory));
             if (this.SelectedCharacter.Inventory.Money != (int)newTotal)
             {
                 this.SelectedCharacter.Inventory.Money = (int)newTotal;
