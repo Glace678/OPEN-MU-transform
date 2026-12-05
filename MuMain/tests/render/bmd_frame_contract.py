@@ -22,6 +22,7 @@ def check(probe, directory):
         subprocess.run([str(probe), 'pixels', str(case_dir)], check=True, env=env)
         modes.append([(case_dir / f'pass{i}.rgba').read_bytes() for i in range(len(CASES))])
     unique = set()
+    errors = []
     for name, gpu, cpu in zip(CASES, *modes):
         if len(gpu) != 256*256*4 or len(cpu) != len(gpu):
             raise ValueError(f'{name}: wrong framebuffer size')
@@ -29,11 +30,18 @@ def check(probe, directory):
         mismatch = sum(gpu[i:i+4] != cpu[i:i+4] for i in range(0, len(gpu), 4))
         digest = hashlib.sha256(gpu).hexdigest()
         print(f'{name}: drawn={changed}, differing={mismatch}, sha256={digest}', flush=True)
-        if mismatch or changed < 256:
-            raise ValueError(f'{name}: unequal or empty render')
+        if mismatch:
+            offset = next(i for i in range(0, len(gpu), 4) if gpu[i:i+4] != cpu[i:i+4])
+            x, y = (offset // 4) % 256, (offset // 4) // 256
+            errors.append(f'{name}: {mismatch} mismatching pixel(s); first at ({x}, {y}), '
+                          f'GPU={list(gpu[offset:offset+4])}, CPU={list(cpu[offset:offset+4])}')
+        if changed < 256:
+            errors.append(f'{name}: nearly empty render ({changed} drawn pixels)')
         unique.add(digest)
     if len(unique) < 10:
-        raise ValueError('material passes collapsed to indistinguishable results')
+        errors.append('material passes collapsed to indistinguishable results')
+    if errors:
+        raise ValueError('\n'.join(errors))
 
 
 if __name__ == '__main__':

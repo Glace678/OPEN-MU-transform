@@ -1,5 +1,6 @@
 #include "Render/Models/BMDPoseDispatch.h"
 #include "Render/Models/BMDPoseMath.h"
+#include "Render/Models/BMDScalarSkin.h"
 
 #include <array>
 #include <cmath>
@@ -25,6 +26,19 @@ bool MatricesEqual(const Pose::Matrix& a, const Pose::Matrix& b)
             if (!Near(a[row][column], b[row][column]))
                 return false;
     return true;
+}
+
+bool ScalarSkinBinary32Contract()
+{
+    // (1+2^-23)*(1-2^-23) rounds to one in binary32; retaining a fused
+    // product yields -2^-46 when subtracting one. Both dot orders are tested
+    // with runtime inputs so that the optimizer cannot fold the witness away.
+    volatile float epsilon = 0x1p-23f;
+    const float hi = 1.f + epsilon, lo = 1.f - epsilon;
+    const float lhs[3] = {hi, -1.f, 0.f}, rhs[3] = {lo, 1.f, 0.f};
+    const float revLhs[3] = {-1.f, hi, 0.f}, revRhs[3] = {1.f, lo, 0.f};
+    namespace Skin = Render::Skeletal::ScalarSkin;
+    return Skin::Dot3(lhs, rhs) == 0.f && Skin::Dot3(revLhs, revRhs) == 0.f;
 }
 
 bool MatrixContract()
@@ -197,7 +211,7 @@ bool DispatchContract()
 
 int main()
 {
-    if (!MatrixContract() || !AffineStressContract() || !KeyContract() || !QuaternionContract() ||
+    if (!ScalarSkinBinary32Contract() || !MatrixContract() || !AffineStressContract() || !KeyContract() || !QuaternionContract() ||
         !SlerpPrecisionContract() || !DispatchContract())
     {
         std::fputs("BMD pose contract failed\n", stderr);

@@ -11,6 +11,7 @@ import subprocess
 
 def run(baseline, candidate, output, frames, rounds):
     samples = {mode: [] for mode in ('main_gpu', 'pr_gpu', 'pr_cpu')}
+    annotated = []
     for round_num in range(rounds):
         order = list(samples)
         order = order[round_num % 3:] + order[:round_num % 3]
@@ -27,6 +28,12 @@ def run(baseline, candidate, output, frames, rounds):
             if len(rows) != frames or min(int(row['draw_calls']) for row in rows) == 0:
                 raise ValueError(f'{mode}: missing or empty frames')
             samples[mode].extend(rows)
+            annotated.extend(dict(round=round_num+1, variant=mode, frame=i, **row)
+                             for i, row in enumerate(rows, 1))
+    with (output / 'frames.csv').open('w', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=list(annotated[0]), lineterminator='\n')
+        writer.writeheader()
+        writer.writerows(annotated)
     report = {}
     for mode, batch in samples.items():
         report[mode] = {}

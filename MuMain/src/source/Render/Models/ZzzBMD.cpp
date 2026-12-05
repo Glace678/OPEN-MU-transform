@@ -16,6 +16,7 @@
 #include "ZzzBMD.h"
 #include "SkeletalMeshGeometry.h"
 #include "BMDPoseMath.h"
+#include "BMDScalarSkin.h"
 #include "BMDPreparedPose.h"
 #include "Engine/Object/ZzzObject.h"
 #include "Engine/Object/ZzzCharacter.h"
@@ -408,36 +409,9 @@ void BMD::SkinVertex(int mesh, int vertexIndex, float (*BoneMatrix)[3][4], bool 
     const Vertex_t* v    = &Meshs[mesh].Vertices[vertexIndex];
     const int       node = (v->Node >= 0 && v->Node < MAX_BONES) ? v->Node : 0;
 
-    // DXP-20 inc4: reads the BoneScale snapshotted at TransformCheap() time, not the live global --
-    // this makes SkinVertex()/SkinVertices() safe to call from a deferred EnsureCpuVertices(), where
-    // the global may already have been reset/reused by a later object. Behavior-identical for the
-    // pre-inc4 callers (coin heap, skin-shell effect), which always run immediately after
-    // TransformCheap() -- the stash and the global agree at that point.
-    if (m_LastBoneScale == 1.f)
-    {
-        if (_Scale)
-        {
-            vec3_t Position;
-            VectorCopy(v->Position, Position);
-            VectorScale(Position, _Scale, Position);
-            VectorTransform(Position, BoneMatrix[node], out);
-        }
-        else
-            VectorTransform(v->Position, BoneMatrix[node], out);
-        if (Translate)
-            VectorScale(out, m_LastBodyScale, out);
-    }
-    else
-    {
-        VectorRotate(v->Position, BoneMatrix[node], out);
-        out[0] = out[0] * m_LastBoneScale + BoneMatrix[node][0][3];
-        out[1] = out[1] * m_LastBoneScale + BoneMatrix[node][1][3];
-        out[2] = out[2] * m_LastBoneScale + BoneMatrix[node][2][3];
-        if (Translate)
-            VectorScale(out, m_LastBodyScale, out);
-    }
-    if (Translate)
-        VectorAdd(out, m_LastBodyOrigin, out);
+    const float restScale = m_LastBoneScale == 1.f && _Scale != 0.f ? _Scale : 1.f;
+    Render::Skeletal::ScalarSkin::Position(v->Position, BoneMatrix[node], restScale, m_LastBoneScale,
+        Translate ? m_LastBodyScale : 1.f, Translate ? m_LastBodyOrigin : nullptr, out);
 }
 
 void BMD::SkinVertices(int mesh, float (*BoneMatrix)[3][4], bool Translate, float _Scale) const
@@ -496,16 +470,8 @@ void BMD::EnsureCpuNormals(int mesh) const
         const Normal_t* sn   = &m->Normals[j];
         const int       node = (sn->Node >= 0 && sn->Node < MAX_BONES) ? sn->Node : 0;
         float*          tn   = NormalTransform[mesh][j];
-        VectorRotate(sn->Normal, m_pCurrentBoneTransform[node], tn);
-        if (m_LastLightEnable)
-        {
-            float Luminosity = DotProduct(tn, m_LastLightPosition) * 0.8f + 0.4f;
-            if (Luminosity < 0.2f)
-                Luminosity = 0.2f;
-            IntensityTransform[mesh][j] = Luminosity;
-        }
-        else
-            IntensityTransform[mesh][j] = 1.f;
+        Render::Skeletal::ScalarSkin::RotateNormal(sn->Normal, m_pCurrentBoneTransform[node], tn);
+        IntensityTransform[mesh][j] = m_LastLightEnable ? Render::Skeletal::ScalarSkin::Intensity(tn, m_LastLightPosition) : 1.f;
     }
     g_NormalTicket[mesh] = m_SkinStamp;
 }
@@ -563,29 +529,9 @@ void BMD::Transform(float (*BoneMatrix)[3][4], vec3_t BoundingBoxMin, vec3_t Bou
             const int node = (v->Node >= 0 && v->Node < MAX_BONES) ? v->Node : 0;
             float*    vp   = VertexTransform[i][j];
 
-            if (BoneScale == 1.f)
-            {
-                if (_Scale)
-                {
-                    vec3_t Position;
-                    VectorCopy(v->Position, Position);
-                    VectorScale(Position, _Scale, Position);
-                    VectorTransform(Position, BoneMatrix[node], vp);
-                }
-                else
-                    VectorTransform(v->Position, BoneMatrix[node], vp);
-                if (Translate)
-                    VectorScale(vp, BodyScale, vp);
-            }
-            else
-            {
-                VectorRotate(v->Position, BoneMatrix[node], vp);
-                vp[0] = vp[0] * BoneScale + BoneMatrix[node][0][3];
-                vp[1] = vp[1] * BoneScale + BoneMatrix[node][1][3];
-                vp[2] = vp[2] * BoneScale + BoneMatrix[node][2][3];
-                if (Translate)
-                    VectorScale(vp, BodyScale, vp);
-            }
+            const float restScale = m_LastBoneScale == 1.f && _Scale != 0.f ? _Scale : 1.f;
+            Render::Skeletal::ScalarSkin::Position(v->Position, BoneMatrix[node], restScale, m_LastBoneScale,
+                Translate ? m_LastBodyScale : 1.f, nullptr, vp);
             if (computeBounds)
             {
                 hasAnyVertex = true;
@@ -607,18 +553,8 @@ void BMD::Transform(float (*BoneMatrix)[3][4], vec3_t BoundingBoxMin, vec3_t Bou
             Normal_t* sn   = &m->Normals[j];
             const int node = (sn->Node >= 0 && sn->Node < MAX_BONES) ? sn->Node : 0;
             float*    tn   = NormalTransform[i][j];
-            VectorRotate(sn->Normal, BoneMatrix[node], tn);
-            if (LightEnable)
-            {
-                float Luminosity;
-                Luminosity = DotProduct(tn, m_LastLightPosition) * 0.8f + 0.4f;
-
-                if (Luminosity < 0.2f)
-                    Luminosity = 0.2f;
-                IntensityTransform[i][j] = Luminosity;
-            }
-            else
-                IntensityTransform[i][j] = 1.f;
+            Render::Skeletal::ScalarSkin::RotateNormal(sn->Normal, BoneMatrix[node], tn);
+            IntensityTransform[i][j] = m_LastLightEnable ? Render::Skeletal::ScalarSkin::Intensity(tn, m_LastLightPosition) : 1.f;
         }
         g_VertexTicket[i] = m_SkinStamp;
         g_NormalTicket[i] = m_SkinStamp;

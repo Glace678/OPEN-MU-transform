@@ -31,6 +31,26 @@ namespace Detail
 {
 inline constexpr std::array QuadCorners{0, 1, 2, 0, 2, 3};
 
+constexpr std::uint32_t HashCorner32(std::uint64_t key) noexcept
+{
+    // Truncating the packed key loses the entire UV index on 32-bit libstdc++.
+    // Multiplication by an odd constant mixes the UV into the lower word,
+    // without producing any identical hashes for UV-only seam variants.
+    constexpr std::uint32_t uvMix = 0x9e3779b9u;
+    return static_cast<std::uint32_t>(key) ^ (static_cast<std::uint32_t>(key >> 32) * uvMix);
+}
+
+struct CornerHash
+{
+    std::size_t operator()(std::uint64_t key) const noexcept
+    {
+        if constexpr (sizeof(std::size_t) < sizeof(key))
+            return HashCorner32(key);
+        else
+            return std::hash<std::uint64_t>{}(key);
+    }
+};
+
 template <typename Mesh, typename Face>
 bool HasCornerIndices(const Mesh& mesh, const Face& face, int corner, int limit)
 {
@@ -92,7 +112,7 @@ IndexRange AppendIndexedMesh(const Mesh& mesh, int transformLimit, int maxBones,
                              std::vector<std::uint32_t>& indices)
 {
     const auto first = static_cast<std::uint32_t>(indices.size());
-    std::unordered_map<std::uint64_t, std::uint32_t> uniqueCorners;
+    std::unordered_map<std::uint64_t, std::uint32_t, Detail::CornerHash> uniqueCorners;
     VisitTriangles(mesh, transformLimit, [&](const auto& face, const int* corners, int count) {
         for (int i = 0; i < count; ++i)
         {
