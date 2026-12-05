@@ -22,7 +22,10 @@ public class ItemConsumeAction
     /// <param name="inventorySlot">The inventory slot.</param>
     /// <param name="inventoryTargetSlot">The inventory target slot.</param>
     /// <param name="fruitUsage">The fruit usage.</param>
-    public async ValueTask HandleConsumeRequestAsync(Player player, byte inventorySlot, byte inventoryTargetSlot, FruitUsage fruitUsage)
+    public ValueTask HandleConsumeRequestAsync(Player player, byte inventorySlot, byte inventoryTargetSlot, FruitUsage fruitUsage)
+        => player.RunPersistenceExclusiveAsync(() => this.HandleConsumeRequestCoreAsync(player, inventorySlot, inventoryTargetSlot, fruitUsage));
+
+    private async ValueTask HandleConsumeRequestCoreAsync(Player player, byte inventorySlot, byte inventoryTargetSlot, FruitUsage fruitUsage)
     {
         var item = player.Inventory?.GetItem(inventorySlot);
         if (item?.Definition is null)

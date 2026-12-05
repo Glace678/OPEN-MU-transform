@@ -144,7 +144,7 @@ void FrameClock::MarkFrameRendered()
     // A long stall should not trigger a burst of catch-up frames. Keep the
     // phase for ordinary late frames, but resynchronize once an entire
     // interval was missed.
-    if (m_currentTimeMs >= m_nextDeadlineMs + m_frameIntervalMs)
+    if (ShouldRenderNextFrame())
     {
         m_nextDeadlineMs = m_currentTimeMs + m_frameIntervalMs;
     }

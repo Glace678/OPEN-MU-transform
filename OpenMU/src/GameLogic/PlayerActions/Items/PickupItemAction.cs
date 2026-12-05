@@ -20,7 +20,10 @@ public class PickupItemAction
     /// </summary>
     /// <param name="player">The player.</param>
     /// <param name="dropId">The drop identifier.</param>
-    public async ValueTask PickupItemAsync(Player player, ushort dropId)
+    public ValueTask PickupItemAsync(Player player, ushort dropId)
+        => player.RunPersistenceExclusiveAsync(() => this.PickupItemCoreAsync(player, dropId));
+
+    private async ValueTask PickupItemCoreAsync(Player player, ushort dropId)
     {
         var droppedLocateable = player.CurrentMap?.GetDrop(dropId);
 

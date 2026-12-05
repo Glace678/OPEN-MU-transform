@@ -1,62 +1,138 @@
-#include "stdafx.h"
 #include "Network/IncomingPacketQueue.h"
-#include "Network/Server/WSclient.h"  // PacketInfo (complete type for the queued unique_ptr)
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstring>
+#include <limits>
 
 namespace Network
 {
-IncomingPacketQueue::~IncomingPacketQueue() = default;
+struct IncomingPacketQueue::Session
+{
+    struct Slot
+    {
+        std::array<std::uint8_t, 128> small;
+        std::unique_ptr<std::uint8_t[]> large;
+        std::int32_t size = 0;
+        const std::uint8_t* Data() const { return large ? large.get() : small.data(); }
+    };
+
+    explicit Session(std::int32_t h) : handle(h) {}
+    const std::int32_t handle;
+    std::atomic<bool> active{true};
+    std::array<Slot, Capacity> slots;
+    std::size_t head = 0, count = 0, bytes = 0;
+    bool draining = false;
+};
 
 IncomingPacketQueue& IncomingPacketQueue::Instance()
 {
-    // Intentionally leaked: the instance is never destroyed at process exit,
-    // so a network thread still winding down during shutdown can call Push()
-    // without racing a destroyed static. The OS reclaims the memory on exit.
-    static IncomingPacketQueue* instance = new IncomingPacketQueue();
+    // Native callbacks can still finish during process teardown.
+    static auto* instance = new IncomingPacketQueue;
     return *instance;
 }
 
-void IncomingPacketQueue::Push(std::unique_ptr<PacketInfo> packet)
+void IncomingPacketQueue::Open(std::int32_t handle)
 {
-    if (!packet)
+    auto next = std::make_shared<Session>(handle);
     {
-        return;
+        std::lock_guard lock(m_mutex);
+        m_current.swap(next);
+        if (next)
+            next->active.store(false, std::memory_order_release);
     }
-
-    std::lock_guard<std::mutex> lock(m_mutex);
-    m_queue.push(std::move(packet));
+    m_space.notify_all();
 }
 
-void IncomingPacketQueue::DrainTo(Processor process)
+void IncomingPacketQueue::Close(std::int32_t handle)
 {
-    if (!process)
+    std::shared_ptr<Session> old;
     {
-        return;
+        std::lock_guard lock(m_mutex);
+        if (!m_current || m_current->handle != handle)
+            return;
+        old.swap(m_current);
+        old->active.store(false, std::memory_order_release);
     }
-
-    // Push rejects null packets, so every entry here is non-null; no
-    // per-packet guard is needed.
-    std::queue<std::unique_ptr<PacketInfo>> pending;
-    {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        std::swap(pending, m_queue);
-    }
-
-    while (!pending.empty())
-    {
-        process(pending.front().get());
-        pending.pop();
-    }
+    m_space.notify_all();
 }
 
-void IncomingPacketQueue::Clear()
+void IncomingPacketQueue::Push(std::int32_t handle, const std::uint8_t* data, std::int32_t size)
 {
-    // Discard packets queued before a session teardown so they are not
-    // processed against freed world data on the next frame. Swap under the
-    // lock and let the packets destruct after releasing it.
-    std::queue<std::unique_ptr<PacketInfo>> discarded;
+    if (!data || size <= 0 || size > std::numeric_limits<std::uint16_t>::max())
+        return;
+
+    std::unique_lock lock(m_mutex);
+    const auto bytes = static_cast<std::size_t>(size);
+    // Only the exceptional full path sleeps. Do not acquire/release a shared
+    // ownership reference to the session for every packet in the hot path.
+    m_space.wait(lock, [&] {
+        return !m_current || m_current->handle != handle ||
+               (m_current->count < Capacity && m_current->bytes + bytes <= ByteLimit);
+    });
+    if (!m_current || m_current->handle != handle)
+        return;
+    auto& s = *m_current;
+    auto& slot = s.slots[(s.head + s.count) % Capacity];
+    if (bytes > slot.small.size())
+        slot.large = std::make_unique_for_overwrite<std::uint8_t[]>(bytes);
+    std::memcpy(slot.large ? slot.large.get() : slot.small.data(), data, bytes);
+    slot.size = size;
+    s.bytes += bytes;
+    ++s.count;
+}
+
+std::size_t IncomingPacketQueue::DrainTo(Processor process, std::size_t limit, std::chrono::microseconds budget)
+{
+    if (!process || !limit || budget <= std::chrono::microseconds::zero())
+        return 0;
+    std::shared_ptr<Session> current;
+    std::size_t available, head;
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        std::swap(discarded, m_queue);
+        std::lock_guard lock(m_mutex);
+        if (!m_current || m_current->count == 0 || m_current->draining)
+            return 0;
+        current = m_current;
+        current->draining = true;
+        available = std::min(limit, current->count);
+        head = current->head;
     }
+
+    std::size_t used = 0, bytes = 0;
+    const auto release = [&] {
+        // The batch remains reserved until head advances. No producer can
+        // overwrite even an inline slot while the processor borrows its bytes.
+        for (std::size_t i = 0; i < used; ++i)
+            current->slots[(head + i) % Capacity].large.reset();
+        {
+            std::lock_guard lock(m_mutex);
+            current->head = (head + used) % Capacity;
+            current->count -= used;
+            current->bytes -= bytes;
+            current->draining = false;
+        }
+        m_space.notify_one(); // One ordered receive loop per game connection.
+    };
+    const auto deadline = std::chrono::steady_clock::now() + budget;
+    try
+    {
+        while (used < available && current->active.load(std::memory_order_acquire))
+        {
+            const auto& slot = current->slots[(head + used) % Capacity];
+            ++used;
+            bytes += static_cast<std::size_t>(slot.size);
+            process(slot.Data(), slot.size);
+            if (std::chrono::steady_clock::now() >= deadline)
+                break;
+        }
+    }
+    catch (...)
+    {
+        release();
+        throw;
+    }
+    release();
+    return used;
 }
 }

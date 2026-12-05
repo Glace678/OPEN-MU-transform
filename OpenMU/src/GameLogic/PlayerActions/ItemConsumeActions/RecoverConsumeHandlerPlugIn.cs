@@ -6,6 +6,7 @@ namespace MUnique.OpenMU.GameLogic.PlayerActions.ItemConsumeActions;
 
 using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.GameLogic.Attributes;
+using MUnique.OpenMU.GameLogic.PlayerActions.Skills;
 using MUnique.OpenMU.PlugIns;
 
 /// <summary>
@@ -111,7 +112,19 @@ public abstract class RecoverConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn, IS
         }
         else
         {
-            _ = this.RecoverByStepsAsync(player, delayReduction, configuration, totalRecoverAmount);
+            var life = new SkillHitLifetime(player);
+            var character = player.SelectedCharacter;
+            DeferredAction.Start(async () =>
+            {
+                try
+                {
+                    await this.RecoverByStepsAsync(player, character, life, delayReduction, configuration, totalRecoverAmount).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    player.Logger.LogError(ex, "Unexpected error during delayed potion recovery.");
+                }
+            });
         }
 
         player.PotionCooldownUntil = DateTime.UtcNow.Add(this.Configuration.CooldownTime);
@@ -175,24 +188,34 @@ public abstract class RecoverConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn, IS
         throw new InvalidOperationException($"Unsupported balance-v1 recovery attribute {this.CurrentAttribute}.");
     }
 
-    private async Task RecoverByStepsAsync(Player player, double delayReduction, RecoverConsumeHandlerConfiguration configuration, double totalRecoverAmount)
+    internal async Task RecoverByStepsAsync(Player player, DataModel.Entities.Character? character, SkillHitLifetime life, double delayReduction, RecoverConsumeHandlerConfiguration configuration, double totalRecoverAmount)
     {
         foreach (var step in configuration.RecoverSteps)
         {
-            if (!player.IsAlive || player.Attributes is not { } playerAttributes)
-            {
-                break;
-            }
-
             var delay = TimeSpan.FromMilliseconds(step.Delay.TotalMilliseconds * (1.0 - delayReduction));
             if (delay.TotalMilliseconds > 0)
             {
                 await Task.Delay(delay).ConfigureAwait(false);
             }
 
-            var recoverAmount = totalRecoverAmount * (step.RecoverPercentage / 100.0);
-            playerAttributes[this.CurrentAttribute] = (uint)Math.Min(playerAttributes[this.MaximumAttribute], playerAttributes[this.CurrentAttribute] + recoverAmount);
-            await this.OnAfterRecoverAsync(player).ConfigureAwait(false);
+            // Never keep an attribute object borrowed across a delay. Death,
+            // character changes and map transitions can all replace its owner.
+            var applied = await player.RunPersistenceExclusiveAsync(async () =>
+            {
+                if (!life.IsCurrent(player) || !ReferenceEquals(character, player.SelectedCharacter) || player.Attributes is not { } attributes)
+                {
+                    return false;
+                }
+
+                var amount = totalRecoverAmount * (step.RecoverPercentage / 100.0);
+                attributes[this.CurrentAttribute] = (uint)Math.Min(attributes[this.MaximumAttribute], attributes[this.CurrentAttribute] + amount);
+                await this.OnAfterRecoverAsync(player).ConfigureAwait(false);
+                return true;
+            }).ConfigureAwait(false);
+            if (!applied)
+            {
+                break;
+            }
         }
     }
 

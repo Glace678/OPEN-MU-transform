@@ -1,0 +1,5 @@
+baseline,dirty,rows,changed,n,detects,sql_commands,mean_ms,p99_ms,max_ms
+True,False,4096,0,500,1020,0,2.8952,18.7682,32.7991
+False,False,4096,0,500,510,0,0.8427,1.6384,2.5448
+True,True,4096,16,500,1020,510,3.6870,7.4278,21.1742
+False,True,4096,16,500,510,510,2.2106,4.2952,8.1979
