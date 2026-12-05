@@ -11439,6 +11439,371 @@ void RenderHeroEquipmentBuffs(AvatarRenderScratch& scratch)
     }
 }
 
+int SelectBodyPartModel(AvatarRenderScratch& scratch, PART_t* p, int i)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    int Type = p->Type;
+
+    if (CLASS_SUMMONER == gCharacterManager.GetBaseClass(c->Class))
+    {
+        int nItemType    = (Type - MODEL_ITEM) / MAX_ITEM_INDEX;
+        int nItemSubType = (Type - MODEL_ITEM) % MAX_ITEM_INDEX;
+
+        if (nItemType >= 7 && nItemType <= 11 && (nItemSubType == 10 || nItemSubType == 11))
+        {
+            Type = MODEL_HELM2 + (nItemType - 7) * MODEL_ITEM_COMMON_NUM + nItemSubType - 10;
+        }
+    }
+    else if (CLASS_RAGEFIGHTER == gCharacterManager.GetBaseClass(c->Class))
+    {
+        Type = g_CMonkSystem.ModifyTypeCommonItemMonk(Type);
+    }
+
+    BMD* b = &Models[Type];
+
+    if (CLASS_RAGEFIGHTER == gCharacterManager.GetBaseClass(c->Class))
+    {
+        b->Skin =
+            gCharacterManager.GetBaseClass(c->Class) * 2 + gCharacterManager.IsThirdClass(c->Class);
+    }
+    else
+    {
+        b->Skin =
+            gCharacterManager.GetBaseClass(c->Class) * 2 + gCharacterManager.IsSecondClass(c->Class);
+    }
+
+    if (gCharacterManager.GetBaseClass(c->Class) == CLASS_DARK_LORD && i == BODYPART_HELM)
+    {
+        o->BlendMeshLight = sinf(WorldTime * 0.001f) * 0.1f + 0.7f;
+        if (i == BODYPART_HELM)
+        {
+            int index = Type - MODEL_HELM;
+            if (index == 0 || index == 5 || index == 6 || index == 8 || index == 9)
+            {
+                Type              = MODEL_MASK_HELM + index;
+                Models[Type].Skin = b->Skin;
+            }
+        }
+    }
+    return Type;
+}
+
+void RenderEquippedBodyPart(AvatarRenderScratch& scratch, PART_t* p, int i)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    const int Select = scratch.select;
+    const bool Translate = scratch.translate;
+    int Type = SelectBodyPartModel(scratch, p, i);
+    if (c->MonsterIndex >= MONSTER_TERRIBLE_BUTCHER && c->MonsterIndex <= MONSTER_DOPPELGANGER_SUM)
+    {
+        int flags = RENDER_DOPPELGANGER | RENDER_TEXTURE;
+        if (gMapManager.WorldActive != WD_65DOPPLEGANGER1)
+            flags |= RENDER_BRIGHT;
+        RenderPartObject(&c->Object, Type, p, c->Light, o->Alpha, p->Level, p->ExcellentFlags,
+                         p->AncientDiscriminator, false, false, Translate, Select, flags);
+        return;
+    }
+
+    if (o->CurrentAction == PLAYER_SKILL_DRAGONKICK && gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER)
+    {
+        RenderCharacter_AfterImage(c, p, Translate, Select, 2.5f, 1.0f);
+        return;
+    }
+    if (o->CurrentAction == PLAYER_SKILL_DARKSIDE_READY &&
+        gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER &&
+        !(o->m_sTargetIndex < 0 || c->JumpTime > 0))
+    {
+        g_CMonkSystem.DarksideRendering(c, p, Translate, Select);
+        return;
+    }
+    RenderPartObject(&c->Object, Type, p, c->Light, o->Alpha, p->Level, p->ExcellentFlags,
+                     p->AncientDiscriminator, false, false, Translate, Select);
+}
+
+void RenderArmorGuildCrest(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    if (gMapManager.InChaosCastle())
+        return;
+    if (!(c->GuildMarkIndex >= 0 && o->Type == MODEL_PLAYER && o->Alpha != 0.0f &&
+          (c->GuildMarkIndex == MARK_EDIT || !g_isCharacterBuff(o, eBuff_Cloaking))))
+        return;
+
+    CreateGuildMark(c->GuildMarkIndex);
+    if (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER)
+    {
+        vec3_t vPos;
+        if (c->BodyPart[BODYPART_ARMOR].Type == MODEL_SACRED_ARMOR ||
+            c->BodyPart[BODYPART_ARMOR].Type == MODEL_STORM_HARD_ARMOR ||
+            c->BodyPart[BODYPART_ARMOR].Type == MODEL_PIERCING_ARMOR ||
+            c->BodyPart[BODYPART_ARMOR].Type == MODEL_PHOENIX_SOUL_ARMOR)
+        {
+            Vector(5.0f, 0.0f, -35.0f, vPos);
+        }
+        else
+        {
+            Vector(5.0f, 0.0f, -21.0f, vPos);
+        }
+        RenderGuild(o, c->BodyPart[BODYPART_ARMOR].Type, vPos);
+    }
+    else
+    {
+        RenderGuild(o, c->BodyPart[BODYPART_ARMOR].Type);
+    }
+}
+
+#ifndef GUILD_WAR_EVENT
+void RenderChaosCastleAngelArmor(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    const int Select = scratch.select;
+    const bool Translate = scratch.translate;
+    int     RenderType = RENDER_TEXTURE;
+    PART_t* p          = &c->BodyPart[BODYPART_HEAD];
+    if (c == Hero)
+    {
+        RenderType |= RENDER_CHROME;
+    }
+
+    if ((o->CurrentAction == PLAYER_SKILL_DRAGONKICK) &&
+        (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER))
+    {
+        PART_t angelPart = *p;
+        angelPart.Type   = MODEL_ANGEL;
+        RenderCharacter_AfterImage(c, &angelPart, Translate, Select, 2.5f, 1.0f);
+    }
+    else if ((gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER))
+    {
+        OBJECT* pObj = &c->Object;
+        if (pObj->m_sTargetIndex < 0 || c->JumpTime > 0)
+        {
+            RenderPartObject(&c->Object, MODEL_ANGEL, p, c->Light, o->Alpha, 0, 0, 0, false, false, Translate,
+                             Select, RenderType);
+        }
+        else
+        {
+            PART_t angelPart = *p;
+            angelPart.Type   = MODEL_ANGEL;
+            g_CMonkSystem.DarksideRendering(c, &angelPart, Translate, Select);
+        }
+    }
+    else
+    {
+        RenderPartObject(&c->Object, MODEL_ANGEL, p, c->Light, o->Alpha, 0, 0, 0, false, false, Translate,
+                         Select, RenderType);
+    }
+}
+
+#endif
+
+void RenderEquippedAvatarArmor(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    #ifndef GUILD_WAR_EVENT
+    if (o->Kind == KIND_PLAYER && gMapManager.InChaosCastle())
+    {
+        RenderChaosCastleAngelArmor(scratch);
+    }
+    else
+    #endif
+    {
+        for (int i = MAX_BODYPART - 1; i >= 0; --i)
+        {
+            PART_t* part = &c->BodyPart[i];
+            if (part->Type != -1)
+                RenderEquippedBodyPart(scratch, part, i);
+        }
+    }
+    RenderArmorGuildCrest(scratch);
+}
+
+void RenderEventDisguise(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    const int Select = scratch.select;
+    const bool Translate = scratch.translate;
+    PART_t  tempPart = c->BodyPart[BODYPART_ARMOR];
+    PART_t* p        = &tempPart;
+    if (o->CurrentAction == PLAYER_SKILL_DRAGONKICK)
+    {
+        p->Type = o->SubType;
+        RenderCharacter_AfterImage(c, p, Translate, Select, 2.5f, 1.0f);
+    }
+    else if (o->CurrentAction == PLAYER_SKILL_DARKSIDE_READY || o->CurrentAction == PLAYER_SKILL_DARKSIDE_ATTACK)
+    {
+        OBJECT* pObj = &c->Object;
+        if (pObj->m_sTargetIndex < 0 || c->JumpTime > 0)
+        {
+            RenderPartObject(&c->Object, o->SubType, p, c->Light, o->Alpha, 0, 0, 0, false, false, Translate,
+                             Select);
+        }
+        else
+        {
+            p->Type = o->SubType;
+            g_CMonkSystem.DarksideRendering(c, p, Translate, Select);
+        }
+    }
+    else
+    {
+        RenderPartObject(&c->Object, o->SubType, NULL, c->Light, o->Alpha, 0, 0, 0, false, false, Translate,
+                         Select);
+    }
+
+    if (o->SubType == MODEL_XMAS_EVENT_CHANGE_GIRL)
+    {
+        if (c->m_pTempParts == NULL)
+        {
+            c->m_pTempParts = (CSIPartsMDL*)new CSParts(MODEL_XMAS_EVENT_EARRING, 20);
+            auto*   pParts  = (CSIPartsMDL*)c->m_pTempParts;
+            OBJECT* pObj    = pParts->GetObject();
+            pObj->Velocity  = 0.25f;
+            pObj->Owner     = &c->Object;
+        }
+        else
+        {
+            RenderParts(c);
+        }
+    }
+}
+
+void RenderChristmasGirlDisguise(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    const int Select = scratch.select;
+    const bool Translate = scratch.translate;
+    RenderPartObject(&c->Object, o->SubType, NULL, c->Light, o->Alpha, 0, 0, 0, false, false, Translate, Select);
+
+    if (c->m_pTempParts == NULL)
+    {
+        c->m_pTempParts = (CSIPartsMDL*)new CSParts(MODEL_XMAS_EVENT_EARRING, 20);
+        auto*   pParts  = (CSIPartsMDL*)c->m_pTempParts;
+        OBJECT* pObj    = pParts->GetObject();
+        pObj->Velocity  = 0.25f;
+        pObj->Owner     = &c->Object;
+    }
+    else
+    {
+        auto*   pParts = (CSIPartsMDL*)c->m_pTempParts;
+        OBJECT* pObj   = pParts->GetObject();
+
+        RenderParts(c);
+    }
+}
+
+void RenderAdministratorDisguise(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    const int Select = scratch.select;
+    const bool Translate = scratch.translate;
+    RenderPartObject(&c->Object, o->SubType, NULL, c->Light, o->Alpha, 0, 0, 0, false, false, Translate, Select);
+
+    if (!g_isCharacterBuff(o, eBuff_Cloaking))
+    {
+        vec3_t vLight, vPos;
+        Vector(0.4f, 0.6f, 0.8f, vLight);
+        VectorCopy(o->Position, vPos);
+        vPos[2] += 100.f;
+        CreateSprite(BITMAP_LIGHT, vPos, 6.0f, vLight, o, 0.5f);
+
+        float fLumi;
+        fLumi = sinf(WorldTime * 0.05f) * 0.4f + 0.9f;
+        Vector(fLumi * 0.3f, fLumi * 0.5f, fLumi * 0.8f, vLight);
+        CreateSprite(BITMAP_LIGHT, vPos, 2.0f, vLight, o);
+
+        Vector(0.3f, 0.2f, 1.f, vLight);
+        RenderAurora(BITMAP_MAGIC + 1, RENDER_BRIGHT, o->Position[0], o->Position[1], 2.5f, 2.5f, vLight);
+
+        Vector(1.0f, 1.0f, 1.f, vLight);
+        fLumi = sinf(WorldTime * 0.0015f) * 0.3f + 0.5f;
+        EnableAlphaBlend();
+        Vector(fLumi * vLight[0], fLumi * vLight[1], fLumi * vLight[2], vLight);
+        RenderTerrainAlphaBitmap(BITMAP_GM_AURORA, o->Position[0], o->Position[1], 1.5f, 1.5f, vLight,
+                                 WorldTime * 0.01f);
+        RenderTerrainAlphaBitmap(BITMAP_GM_AURORA, o->Position[0], o->Position[1], 1.f, 1.f, vLight,
+                                 -WorldTime * 0.01f);
+        //RenderAurora ( BITMAP_GM_AURORA, RENDER_BRIGHT, o->Position[0], o->Position[1], 1.5f, 1.5f, vLight );
+
+        if (c->Object.m_pCloth == NULL)
+        {
+            int iNumCloth = 2;
+
+            auto* pCloth = new CPhysicsCloth[iNumCloth];
+
+            pCloth[0].Create(o, 20, 0.0f, 5.0f, 10.0f, 6, 5, 30.0f, 70.0f, BITMAP_GM_HAIR_1, BITMAP_GM_HAIR_1,
+                             PCT_COTTON | PCT_SHORT_SHOULDER | PCT_MASK_ALPHA);
+            pCloth[0].SetWindMinMax(10, 20);
+            pCloth[0].AddCollisionSphere(-10.f, 20.0f, 20.0f, 27.0f, 17);
+            pCloth[0].AddCollisionSphere(10.f, 20.0f, 20.0f, 27.0f, 17);
+
+            pCloth[1].Create(o, 20, 0.0f, 5.0f, 25.0f, 4, 4, 30.0f, 40.0f, BITMAP_GM_HAIR_3, BITMAP_GM_HAIR_3,
+                             PCT_COTTON | PCT_SHORT_SHOULDER | PCT_MASK_ALPHA);
+            pCloth[1].SetWindMinMax(8, 15);
+            pCloth[1].AddCollisionSphere(-10.f, 20.0f, 20.0f, 27.0f, 17);
+            pCloth[1].AddCollisionSphere(10.f, 20.0f, 20.0f, 27.0f, 17);
+
+            o->m_pCloth     = (void*)pCloth;
+            o->m_byNumCloth = iNumCloth;
+        }
+
+        auto* pCloth = (CPhysicsCloth*)c->Object.m_pCloth;
+
+        if (pCloth != nullptr)
+        {
+            for (int i = 0; i < o->m_byNumCloth; ++i)
+            {
+                if (pCloth[i].Move2(0.005f, 5) == false)
+                {
+                    DeleteCloth(c, o);
+                    break;
+                }
+                else
+                {
+                    vec3_t vLight;
+                    Vector(1.f, 1.f, 1.f, vLight);
+                    pCloth[i].Render(&vLight);
+                }
+            }
+        }
+
+        DisableAlphaBlend();
+    }
+}
+
+void RenderChristmasCreatureDisguise(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    const int Select = scratch.select;
+    const bool Translate = scratch.translate;
+    vec3_t vOriginPos;
+    VectorCopy(o->Position, vOriginPos);
+    o->Position[0] += 50.f;
+    o->Position[1] += 50.f;
+    o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]);
+    RenderPartObject(&c->Object, o->SubType, NULL, c->Light, o->Alpha, 0, 0, 0, false, false, Translate, Select);
+
+    VectorCopy(vOriginPos, o->Position);
+    o->Position[0] -= 50.f;
+    o->Position[1] -= 50.f;
+    o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]);
+    RenderPartObject(&c->Object, o->SubType, NULL, c->Light, o->Alpha, 0, 0, 0, false, false, Translate, Select);
+
+    VectorCopy(vOriginPos, o->Position);
+    o->Position[0] += 50.f;
+    o->Position[1] -= 50.f;
+    o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]);
+    RenderPartObject(&c->Object, o->SubType, NULL, c->Light, o->Alpha, 0, 0, 0, false, false, Translate, Select);
+    VectorCopy(vOriginPos, o->Position);
+}
+
 void RenderAvatarBodyAndCostume(AvatarRenderScratch& scratch)
 {
     auto* c = scratch.character;
@@ -11459,48 +11824,7 @@ void RenderAvatarBodyAndCostume(AvatarRenderScratch& scratch)
               o->SubType == MODEL_SKELETON_CHANGED || o->SubType == MODEL_XMAS_EVENT_CHANGE_GIRL ||
               o->SubType == MODEL_SKELETON1))
     {
-        PART_t  tempPart = c->BodyPart[BODYPART_ARMOR];
-        PART_t* p        = &tempPart;
-        if (o->CurrentAction == PLAYER_SKILL_DRAGONKICK)
-        {
-            p->Type = o->SubType;
-            RenderCharacter_AfterImage(c, p, Translate, Select, 2.5f, 1.0f);
-        }
-        else if (o->CurrentAction == PLAYER_SKILL_DARKSIDE_READY || o->CurrentAction == PLAYER_SKILL_DARKSIDE_ATTACK)
-        {
-            OBJECT* pObj = &c->Object;
-            if (pObj->m_sTargetIndex < 0 || c->JumpTime > 0)
-            {
-                RenderPartObject(&c->Object, o->SubType, p, c->Light, o->Alpha, 0, 0, 0, false, false, Translate,
-                                 Select);
-            }
-            else
-            {
-                p->Type = o->SubType;
-                g_CMonkSystem.DarksideRendering(c, p, Translate, Select);
-            }
-        }
-        else
-        {
-            RenderPartObject(&c->Object, o->SubType, NULL, c->Light, o->Alpha, 0, 0, 0, false, false, Translate,
-                             Select);
-        }
-
-        if (o->SubType == MODEL_XMAS_EVENT_CHANGE_GIRL)
-        {
-            if (c->m_pTempParts == NULL)
-            {
-                c->m_pTempParts = (CSIPartsMDL*)new CSParts(MODEL_XMAS_EVENT_EARRING, 20);
-                auto*   pParts  = (CSIPartsMDL*)c->m_pTempParts;
-                OBJECT* pObj    = pParts->GetObject();
-                pObj->Velocity  = 0.25f;
-                pObj->Owner     = &c->Object;
-            }
-            else
-            {
-                RenderParts(c);
-            }
-        }
+        RenderEventDisguise(scratch);
     }
     else if (o->Kind == KIND_PLAYER && o->Type == MODEL_PLAYER && o->SubType == MODEL_SKELETON_PCBANG)
     {
@@ -11528,122 +11852,17 @@ void RenderAvatarBodyAndCostume(AvatarRenderScratch& scratch)
     }
     else if (o->Kind == KIND_PLAYER && o->Type == MODEL_PLAYER && o->SubType == MODEL_XMAS_EVENT_CHANGE_GIRL)
     {
-        RenderPartObject(&c->Object, o->SubType, NULL, c->Light, o->Alpha, 0, 0, 0, false, false, Translate, Select);
-
-        if (c->m_pTempParts == NULL)
-        {
-            c->m_pTempParts = (CSIPartsMDL*)new CSParts(MODEL_XMAS_EVENT_EARRING, 20);
-            auto*   pParts  = (CSIPartsMDL*)c->m_pTempParts;
-            OBJECT* pObj    = pParts->GetObject();
-            pObj->Velocity  = 0.25f;
-            pObj->Owner     = &c->Object;
-        }
-        else
-        {
-            auto*   pParts = (CSIPartsMDL*)c->m_pTempParts;
-            OBJECT* pObj   = pParts->GetObject();
-
-            RenderParts(c);
-        }
+        RenderChristmasGirlDisguise(scratch);
     }
     else if (o->Kind == KIND_PLAYER && o->Type == MODEL_PLAYER && o->SubType == MODEL_GM_CHARACTER)
     {
-        RenderPartObject(&c->Object, o->SubType, NULL, c->Light, o->Alpha, 0, 0, 0, false, false, Translate, Select);
-
-        if (!g_isCharacterBuff(o, eBuff_Cloaking))
-        {
-            vec3_t vLight, vPos;
-            Vector(0.4f, 0.6f, 0.8f, vLight);
-            VectorCopy(o->Position, vPos);
-            vPos[2] += 100.f;
-            CreateSprite(BITMAP_LIGHT, vPos, 6.0f, vLight, o, 0.5f);
-
-            float fLumi;
-            fLumi = sinf(WorldTime * 0.05f) * 0.4f + 0.9f;
-            Vector(fLumi * 0.3f, fLumi * 0.5f, fLumi * 0.8f, vLight);
-            CreateSprite(BITMAP_LIGHT, vPos, 2.0f, vLight, o);
-
-            Vector(0.3f, 0.2f, 1.f, vLight);
-            RenderAurora(BITMAP_MAGIC + 1, RENDER_BRIGHT, o->Position[0], o->Position[1], 2.5f, 2.5f, vLight);
-
-            Vector(1.0f, 1.0f, 1.f, vLight);
-            fLumi = sinf(WorldTime * 0.0015f) * 0.3f + 0.5f;
-            EnableAlphaBlend();
-            Vector(fLumi * vLight[0], fLumi * vLight[1], fLumi * vLight[2], vLight);
-            RenderTerrainAlphaBitmap(BITMAP_GM_AURORA, o->Position[0], o->Position[1], 1.5f, 1.5f, vLight,
-                                     WorldTime * 0.01f);
-            RenderTerrainAlphaBitmap(BITMAP_GM_AURORA, o->Position[0], o->Position[1], 1.f, 1.f, vLight,
-                                     -WorldTime * 0.01f);
-            //RenderAurora ( BITMAP_GM_AURORA, RENDER_BRIGHT, o->Position[0], o->Position[1], 1.5f, 1.5f, vLight );
-
-            if (c->Object.m_pCloth == NULL)
-            {
-                int iNumCloth = 2;
-
-                auto* pCloth = new CPhysicsCloth[iNumCloth];
-
-                pCloth[0].Create(o, 20, 0.0f, 5.0f, 10.0f, 6, 5, 30.0f, 70.0f, BITMAP_GM_HAIR_1, BITMAP_GM_HAIR_1,
-                                 PCT_COTTON | PCT_SHORT_SHOULDER | PCT_MASK_ALPHA);
-                pCloth[0].SetWindMinMax(10, 20);
-                pCloth[0].AddCollisionSphere(-10.f, 20.0f, 20.0f, 27.0f, 17);
-                pCloth[0].AddCollisionSphere(10.f, 20.0f, 20.0f, 27.0f, 17);
-
-                pCloth[1].Create(o, 20, 0.0f, 5.0f, 25.0f, 4, 4, 30.0f, 40.0f, BITMAP_GM_HAIR_3, BITMAP_GM_HAIR_3,
-                                 PCT_COTTON | PCT_SHORT_SHOULDER | PCT_MASK_ALPHA);
-                pCloth[1].SetWindMinMax(8, 15);
-                pCloth[1].AddCollisionSphere(-10.f, 20.0f, 20.0f, 27.0f, 17);
-                pCloth[1].AddCollisionSphere(10.f, 20.0f, 20.0f, 27.0f, 17);
-
-                o->m_pCloth     = (void*)pCloth;
-                o->m_byNumCloth = iNumCloth;
-            }
-
-            auto* pCloth = (CPhysicsCloth*)c->Object.m_pCloth;
-
-            if (pCloth != nullptr)
-            {
-                for (int i = 0; i < o->m_byNumCloth; ++i)
-                {
-                    if (pCloth[i].Move2(0.005f, 5) == false)
-                    {
-                        DeleteCloth(c, o);
-                        break;
-                    }
-                    else
-                    {
-                        vec3_t vLight;
-                        Vector(1.f, 1.f, 1.f, vLight);
-                        pCloth[i].Render(&vLight);
-                    }
-                }
-            }
-
-            DisableAlphaBlend();
-        }
+        RenderAdministratorDisguise(scratch);
     }
     else if (o->Type == MODEL_PLAYER &&
              (o->SubType == MODEL_XMAS_EVENT_CHA_SSANTA || o->SubType == MODEL_XMAS_EVENT_CHA_SNOWMAN ||
               o->SubType == MODEL_XMAS_EVENT_CHA_DEER))
     {
-        vec3_t vOriginPos;
-        VectorCopy(o->Position, vOriginPos);
-        o->Position[0] += 50.f;
-        o->Position[1] += 50.f;
-        o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]);
-        RenderPartObject(&c->Object, o->SubType, NULL, c->Light, o->Alpha, 0, 0, 0, false, false, Translate, Select);
-
-        VectorCopy(vOriginPos, o->Position);
-        o->Position[0] -= 50.f;
-        o->Position[1] -= 50.f;
-        o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]);
-        RenderPartObject(&c->Object, o->SubType, NULL, c->Light, o->Alpha, 0, 0, 0, false, false, Translate, Select);
-
-        VectorCopy(vOriginPos, o->Position);
-        o->Position[0] += 50.f;
-        o->Position[1] -= 50.f;
-        o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]);
-        RenderPartObject(&c->Object, o->SubType, NULL, c->Light, o->Alpha, 0, 0, 0, false, false, Translate, Select);
-        VectorCopy(vOriginPos, o->Position);
+        RenderChristmasCreatureDisguise(scratch);
     }
     else if (o->Type == MODEL_PLAYER && (o->SubType >= MODEL_SKELETON1 && o->SubType <= MODEL_SKELETON3))
     {
@@ -11651,168 +11870,373 @@ void RenderAvatarBodyAndCostume(AvatarRenderScratch& scratch)
     }
     else if (!c->Change)
     {
-#ifndef GUILD_WAR_EVENT
-        if ((o->Kind == KIND_PLAYER && gMapManager.InChaosCastle() == true))
-        {
-            int     RenderType = RENDER_TEXTURE;
-            PART_t* p          = &c->BodyPart[BODYPART_HEAD];
-            if (c == Hero)
-            {
-                RenderType |= RENDER_CHROME;
-            }
+        RenderEquippedAvatarArmor(scratch);
+    }
+}
 
-            if ((o->CurrentAction == PLAYER_SKILL_DRAGONKICK) &&
-                (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER))
-            {
-                PART_t angelPart = *p;
-                angelPart.Type   = MODEL_ANGEL;
-                RenderCharacter_AfterImage(c, &angelPart, Translate, Select, 2.5f, 1.0f);
-            }
-            else if ((gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER))
-            {
-                OBJECT* pObj = &c->Object;
-                if (pObj->m_sTargetIndex < 0 || c->JumpTime > 0)
-                {
-                    RenderPartObject(&c->Object, MODEL_ANGEL, p, c->Light, o->Alpha, 0, 0, 0, false, false, Translate,
-                                     Select, RenderType);
-                }
-                else
-                {
-                    PART_t angelPart = *p;
-                    angelPart.Type   = MODEL_ANGEL;
-                    g_CMonkSystem.DarksideRendering(c, &angelPart, Translate, Select);
-                }
-            }
-            else
-            {
-                RenderPartObject(&c->Object, MODEL_ANGEL, p, c->Light, o->Alpha, 0, 0, 0, false, false, Translate,
-                                 Select, RenderType);
-            }
+void AttachDarkLordClassCloth(AvatarRenderScratch& scratch, CPhysicsCloth* pCloth, int& numCloth)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    if (c->Wing.Type == MODEL_CAPE_OF_EMPEROR)
+    {
+        pCloth[2].Create(o, 19, 0.0f, 8.0f, 10.0f, 10, 10, 180.0f, 180.0f, BITMAP_ROBE + 9, BITMAP_ROBE + 9,
+                         PCT_CURVED | PCT_SHORT_SHOULDER | PCT_HEAVY | PCT_MASK_ALPHA);
+        pCloth[2].AddCollisionSphere(-10.f, -10.0f, -10.0f, 25.0f, 17);
+        pCloth[2].AddCollisionSphere(10.f, -10.0f, -10.0f, 25.0f, 17);
+        pCloth[2].AddCollisionSphere(-10.f, -10.0f, 20.0f, 27.0f, 17);
+        pCloth[2].AddCollisionSphere(10.f, -10.0f, 20.0f, 27.0f, 17);
+    }
+    else if (c->Wing.Type == MODEL_WING + 130)
+    {
+        pCloth[2].Create(o, 19, 0.0f, 8.0f, 10.0f, 10, 10, 100.0f, 100.0f, BITMAP_ROBE + 7, BITMAP_ROBE + 7,
+                         PCT_CURVED | PCT_SHORT_SHOULDER | PCT_MASK_ALPHA);
+        pCloth[2].AddCollisionSphere(-10.f, -10.0f, -10.0f, 25.0f, 17);
+        pCloth[2].AddCollisionSphere(10.f, -10.0f, -10.0f, 25.0f, 17);
+        pCloth[2].AddCollisionSphere(-10.f, -10.0f, 20.0f, 27.0f, 17);
+        pCloth[2].AddCollisionSphere(10.f, -10.0f, 20.0f, 27.0f, 17);
+    }
+    else
+    {
+        //
+        pCloth[2].Create(o, 19, 0.0f, 8.0f, 10.0f, 10, 10, 180.0f, 180.0f, BITMAP_ROBE + 7, BITMAP_ROBE + 7,
+                         PCT_CURVED | PCT_SHORT_SHOULDER | PCT_MASK_ALPHA);
+        pCloth[2].AddCollisionSphere(-10.f, -10.0f, -10.0f, 25.0f, 17);
+        pCloth[2].AddCollisionSphere(10.f, -10.0f, -10.0f, 25.0f, 17);
+        pCloth[2].AddCollisionSphere(-10.f, -10.0f, 20.0f, 27.0f, 17);
+        pCloth[2].AddCollisionSphere(10.f, -10.0f, 20.0f, 27.0f, 17);
+    }
+
+    if (c->Wing.Type == MODEL_CAPE_OF_EMPEROR)
+    {
+        numCloth = 6;
+    }
+    else
+    {
+        numCloth = 3;
+    }
+
+    if (c->BodyPart[BODYPART_ARMOR].Type == static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_DARK_LORD)
+    {
+        pCloth[3].Create(o, 18, 0.0f, 10.0f, -5.0f, 5, 5, 50.0f, 90.0f, BITMAP_DARK_LOAD_SKIRT,
+                         BITMAP_DARK_LOAD_SKIRT,
+                         PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_SHORT_SHOULDER);
+        pCloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
+        if (numCloth == 3)
+            numCloth = 4;
+    }
+    else if (c->BodyPart[BODYPART_ARMOR].Type ==
+             static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_LORDEMPEROR)
+    {
+        pCloth[3].Create(o, 18, 0.0f, 10.0f, -5.0f, 5, 5, 50.0f, 90.0f, BITMAP_DARKLOAD_SKIRT_3RD,
+                         BITMAP_DARKLOAD_SKIRT_3RD,
+                         PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_SHORT_SHOULDER);
+        pCloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
+        if (numCloth == 3)
+            numCloth = 4;
+    }
+
+    if (c->Wing.Type == MODEL_CAPE_OF_EMPEROR)
+    {
+        pCloth[4].Create(o, 19, 30.0f, 15.0f, 10.0f, 2, 5, 12.0f, 200.0f, BITMAP_ROBE + 10,
+                         BITMAP_ROBE + 10, PCT_FLAT | PCT_SHAPE_NORMAL | PCT_COTTON | PCT_MASK_ALPHA);
+        pCloth[4].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
+        pCloth[4].AddCollisionSphere(0.f, 0.0f, 0.0f, 35.0f, 17);
+
+        pCloth[5].Create(o, 19, -30.0f, 20.0f, 10.0f, 2, 5, 12.0f, 200.0f, BITMAP_ROBE + 10,
+                         BITMAP_ROBE + 10, PCT_FLAT | PCT_SHAPE_NORMAL | PCT_COTTON | PCT_MASK_ALPHA);
+        pCloth[5].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
+        pCloth[5].AddCollisionSphere(0.f, 0.0f, 0.0f, 35.0f, 17);
+    }
+
+}
+
+void InstallDarkLordClassCloth(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    int numCloth = 4;
+    if (c->Wing.Type == MODEL_CAPE_OF_EMPEROR)
+    {
+        numCloth = 6;
+    }
+    else
+    {
+        numCloth = 4;
+    }
+
+    auto* pCloth = new CPhysicsCloth[numCloth];
+
+    pCloth[0].Create(o, 20, 0.0f, 0.0f, 20.0f, 6, 5, 30.0f, 70.0f, BITMAP_ROBE + 6, BITMAP_ROBE + 6,
+                     PCT_CURVED | PCT_RUBBER2 | PCT_MASK_LIGHT | PLS_STRICTDISTANCE | PCT_SHORT_SHOULDER |
+                         PCT_NORMAL_THICKNESS | PCT_OPT_HAIR);
+    pCloth[0].SetWindMinMax(10, 50);
+    pCloth[0].AddCollisionSphere(-10.f, 20.0f, 20.0f, 27.0f, 17);
+    pCloth[0].AddCollisionSphere(10.f, 20.0f, 20.0f, 27.0f, 17);
+
+    pCloth[1].Create(o, 20, 0.0f, 5.0f, 18.0f, 5, 5, 30.0f, 70.0f, BITMAP_ROBE + 6, BITMAP_ROBE + 6,
+                     PCT_CURVED | PCT_RUBBER2 | PCT_MASK_BLEND | PLS_STRICTDISTANCE | PCT_SHORT_SHOULDER |
+                         PCT_NORMAL_THICKNESS | PCT_OPT_HAIR);
+    pCloth[1].SetWindMinMax(8, 40);
+    pCloth[1].AddCollisionSphere(-10.f, 20.0f, 20.0f, 27.0f, 17);
+    pCloth[1].AddCollisionSphere(10.f, 20.0f, 20.0f, 27.0f, 17);
+
+    AttachDarkLordClassCloth(scratch, pCloth, numCloth);
+
+    o->m_pCloth     = (void*)pCloth;
+    o->m_byNumCloth = numCloth;
+}
+
+void InstallRageFighterClassCloth(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    int numCloth = (c->Wing.Type == MODEL_CAPE_OF_OVERRULE) ? 3 : 1;
+
+    auto* pCloth = new CPhysicsCloth[numCloth];
+
+    if (c->Wing.Type == MODEL_CAPE_OF_OVERRULE)
+    {
+        pCloth[0].Create(o, 19, 0.0f, 15.0f, 5.0f, 10, 10, 180.0f, 170.0f, BITMAP_MANTOE, BITMAP_MANTOE,
+                         PCT_CURVED | PCT_SHORT_SHOULDER | PCT_HEAVY | PCT_MASK_ALPHA);
+        pCloth[0].AddCollisionSphere(-10.f, -10.0f, -10.0f, 35.0f, 17);
+        pCloth[0].AddCollisionSphere(10.f, -10.0f, -10.0f, 35.0f, 17);
+        pCloth[0].AddCollisionSphere(-10.f, -10.0f, 20.0f, 37.0f, 17);
+        pCloth[0].AddCollisionSphere(10.f, -10.0f, 20.0f, 37.0f, 17);
+    }
+    else if (c->Wing.Type == MODEL_WING + 135)
+    {
+        pCloth[0].Create(o, 19, 0.0f, 15.0f, 5.0f, 10, 10, 150.0f, 130.0f, BITMAP_NCCAPE, BITMAP_NCCAPE,
+                         PCT_CURVED | PCT_SHORT_SHOULDER | PCT_HEAVY | PCT_MASK_ALPHA);
+        pCloth[0].AddCollisionSphere(-10.f, -10.0f, -10.0f, 35.0f, 17);
+        pCloth[0].AddCollisionSphere(10.f, -10.0f, -10.0f, 35.0f, 17);
+        pCloth[0].AddCollisionSphere(-10.f, -10.0f, 20.0f, 37.0f, 17);
+        pCloth[0].AddCollisionSphere(10.f, -10.0f, 20.0f, 37.0f, 17);
+    }
+    else
+    {
+        pCloth[0].Create(o, 19, 0.0f, 15.0f, 5.0f, 10, 10, 180.0f, 170.0f, BITMAP_NCCAPE, BITMAP_NCCAPE,
+                         PCT_CURVED | PCT_SHORT_SHOULDER | PCT_HEAVY | PCT_MASK_ALPHA);
+        pCloth[0].AddCollisionSphere(-10.f, -10.0f, -10.0f, 35.0f, 17);
+        pCloth[0].AddCollisionSphere(10.f, -10.0f, -10.0f, 35.0f, 17);
+        pCloth[0].AddCollisionSphere(-10.f, -10.0f, 20.0f, 37.0f, 17);
+        pCloth[0].AddCollisionSphere(10.f, -10.0f, 20.0f, 37.0f, 17);
+    }
+
+    if (c->Wing.Type == MODEL_CAPE_OF_OVERRULE)
+    {
+        pCloth[1].Create(o, 19, 25.0f, 15.0f, 2.0f, 2, 5, 12.0f, 180.0f, BITMAP_MANTO01, BITMAP_MANTO01,
+                         PCT_FLAT | PCT_SHAPE_NORMAL | PCT_COTTON | PCT_ELASTIC_RAGE_L | PCT_MASK_ALPHA);
+        pCloth[1].AddCollisionSphere(0.0f, -15.0f, -20.0f, 35.0f, 2);
+        pCloth[1].AddCollisionSphere(0.0f, 0.0f, 0.0f, 45.0f, 17);
+
+        pCloth[2].Create(o, 19, -25.0f, 15.0f, 2.0f, 2, 5, 12.0f, 180.0f, BITMAP_MANTO01, BITMAP_MANTO01,
+                         PCT_FLAT | PCT_SHAPE_NORMAL | PCT_COTTON | PCT_ELASTIC_RAGE_R | PCT_MASK_ALPHA);
+        pCloth[2].AddCollisionSphere(0.0f, -15.0f, -20.0f, 35.0f, 2);
+        pCloth[2].AddCollisionSphere(0.0f, 0.0f, 0.0f, 50.0f, 17);
+    }
+
+    o->m_pCloth     = (void*)pCloth;
+    o->m_byNumCloth = numCloth;
+}
+
+void InstallMonsterOrCostumeCloth(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    auto* pCloth = new CPhysicsCloth[1];
+
+    if (c->MonsterIndex == MONSTER_DEATH_KING)
+    {
+        pCloth[0].Create(o, 19, 0.0f, 10.0f, 0.0f, 10, 10, 55.0f, 140.0f, BITMAP_ROBE + 2, BITMAP_ROBE + 2,
+                         PCT_CURVED | PCT_MASK_ALPHA);
+        pCloth[0].AddCollisionSphere(-10.f, -10.0f, -10.0f, 35.0f, 17);
+        pCloth[0].AddCollisionSphere(10.f, -10.0f, -10.0f, 35.0f, 17);
+        pCloth[0].AddCollisionSphere(0.f, -10.0f, -40.0f, 50.0f, 19);
+    }
+    else if (c->MonsterIndex == MONSTER_NIGHTMARE)
+    {
+        pCloth[0].Create(o, 2, 0.0f, 0.0f, 0.0f, 6, 6, 180.0f, 100.0f, BITMAP_NIGHTMARE_ROBE,
+                         BITMAP_NIGHTMARE_ROBE, PCT_CYLINDER | PCT_MASK_ALPHA);
+    }
+    else
+    {
+        if (c->Wing.Type == MODEL_WING_OF_RUIN)
+        {
+            pCloth[0].Create(o, 19, 0.0f, 15.0f, 0.0f, 10, 10, 120.0f, 120.0f, BITMAP_ROBE + 8,
+                             BITMAP_ROBE + 8, PCT_CURVED | PCT_SHORT_SHOULDER | PCT_HEAVY | PCT_MASK_ALPHA);
         }
         else
-#endif  // GUILD_WAR_EVENT
         {
-            for (int i = MAX_BODYPART - 1; i >= 0; i--)
+            pCloth[0].Create(o, 19, 0.0f, 10.0f, 0.0f, 10, 10, /*45.0f*/ 75.0f, 120.0f, BITMAP_ROBE,
+                             BITMAP_ROBE + 1, PCT_CURVED | PCT_SHORT_SHOULDER | PCT_HEAVY);
+        }
+    }
+    o->m_pCloth     = (void*)pCloth;
+    o->m_byNumCloth = 1;
+}
+
+void RefreshDarkLordHairCloth(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    if ((c->BodyPart[BODYPART_ARMOR].Type != static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_DARK_LORD &&
+         c->BodyPart[BODYPART_ARMOR].Type != static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_LORDEMPEROR) &&
+        o->m_byNumCloth == 4)
+    {
+        if (o && o->m_pCloth)
+        {
+            auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
+            pCloth[3].Destroy();
+
+            o->m_byNumCloth = 3;
+        }
+    }
+    else if (c->BodyPart[BODYPART_ARMOR].Type == static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_DARK_LORD &&
+             o->m_byNumCloth == 3)
+    {
+        if (o && o->m_pCloth)
+        {
+            auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
+
+            pCloth[3].Create(o, 18, 0.0f, 8.0f, -5.0f, 5, 5, 50.0f, 90.0f, BITMAP_DARK_LOAD_SKIRT,
+                             BITMAP_DARK_LOAD_SKIRT,
+                             PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_CURVED | PCT_SHORT_SHOULDER);
+            pCloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
+            o->m_byNumCloth = 4;
+        }
+    }
+    else if (c->BodyPart[BODYPART_ARMOR].Type == static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_LORDEMPEROR &&
+             o->m_byNumCloth == 3)
+    {
+        if (o && o->m_pCloth)
+        {
+            auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
+
+            pCloth[3].Create(o, 18, 0.0f, 8.0f, -5.0f, 5, 5, 50.0f, 90.0f, BITMAP_DARKLOAD_SKIRT_3RD,
+                             BITMAP_DARKLOAD_SKIRT_3RD,
+                             PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_CURVED | PCT_SHORT_SHOULDER);
+            pCloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
+            o->m_byNumCloth = 4;
+        }
+    }
+    else if (c->BodyPart[BODYPART_ARMOR].Type != static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_DARK_LORD &&
+             c->BodyPart[BODYPART_ARMOR].Type != static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_LORDEMPEROR &&
+             o->m_byNumCloth == 6)
+    {
+        if (o && o->m_pCloth)
+        {
+            auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
+            if (pCloth[3].GetOwner() != NULL)
+                pCloth[3].Destroy();
+        }
+    }
+    else if (c->BodyPart[BODYPART_ARMOR].Type == static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_DARK_LORD &&
+             o->m_byNumCloth == 6)
+    {
+        if (o && o->m_pCloth)
+        {
+            auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
+            if (pCloth[3].GetOwner() == NULL)
             {
-                PART_t* p = &c->BodyPart[i];
-                if (p->Type != -1)
-                {
-                    int Type = p->Type;
-
-                    if (CLASS_SUMMONER == gCharacterManager.GetBaseClass(c->Class))
-                    {
-                        int nItemType    = (Type - MODEL_ITEM) / MAX_ITEM_INDEX;
-                        int nItemSubType = (Type - MODEL_ITEM) % MAX_ITEM_INDEX;
-
-                        if (nItemType >= 7 && nItemType <= 11 && (nItemSubType == 10 || nItemSubType == 11))
-                        {
-                            Type = MODEL_HELM2 + (nItemType - 7) * MODEL_ITEM_COMMON_NUM + nItemSubType - 10;
-                        }
-                    }
-                    else if (CLASS_RAGEFIGHTER == gCharacterManager.GetBaseClass(c->Class))
-                    {
-                        Type = g_CMonkSystem.ModifyTypeCommonItemMonk(Type);
-                    }
-
-                    BMD* b = &Models[Type];
-
-                    if (CLASS_RAGEFIGHTER == gCharacterManager.GetBaseClass(c->Class))
-                    {
-                        b->Skin =
-                            gCharacterManager.GetBaseClass(c->Class) * 2 + gCharacterManager.IsThirdClass(c->Class);
-                    }
-                    else
-                    {
-                        b->Skin =
-                            gCharacterManager.GetBaseClass(c->Class) * 2 + gCharacterManager.IsSecondClass(c->Class);
-                    }
-
-                    if (gCharacterManager.GetBaseClass(c->Class) == CLASS_DARK_LORD && i == BODYPART_HELM)
-                    {
-                        o->BlendMeshLight = sinf(WorldTime * 0.001f) * 0.1f + 0.7f;
-                        if (i == BODYPART_HELM)
-                        {
-                            int index = Type - MODEL_HELM;
-                            if (index == 0 || index == 5 || index == 6 || index == 8 || index == 9)
-                            {
-                                Type              = MODEL_MASK_HELM + index;
-                                Models[Type].Skin = b->Skin;
-                            }
-                        }
-                    }
-
-                    if (c->MonsterIndex >= MONSTER_TERRIBLE_BUTCHER && c->MonsterIndex <= MONSTER_DOPPELGANGER_SUM)
-                    {
-                        if (gMapManager.WorldActive == WD_65DOPPLEGANGER1)
-                            RenderPartObject(&c->Object, Type, p, c->Light, o->Alpha, p->Level, p->ExcellentFlags,
-                                             p->AncientDiscriminator, false, false, Translate, Select,
-                                             RENDER_DOPPELGANGER | RENDER_TEXTURE);
-                        else
-                            RenderPartObject(&c->Object, Type, p, c->Light, o->Alpha, p->Level, p->ExcellentFlags,
-                                             p->AncientDiscriminator, false, false, Translate, Select,
-                                             RENDER_DOPPELGANGER | RENDER_BRIGHT | RENDER_TEXTURE);
-                        // 						RenderPartObject(&c->Object,Type,p,c->Light,o->Alpha,p->Level<<3,p->Option1,p->ExtOption,false,false,Translate,
-                        // 							Select,RENDER_DOPPELGANGER|RENDER_BRIGHT|RENDER_CHROME);
-                    }
-                    else
-                    {
-                        if ((o->CurrentAction == PLAYER_SKILL_DRAGONKICK) &&
-                            (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER))
-                        {
-                            RenderCharacter_AfterImage(c, p, Translate, Select, 2.5f, 1.0f);
-                        }
-                        else if ((o->CurrentAction == PLAYER_SKILL_DARKSIDE_READY) &&
-                                 (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER))
-                        {
-                            if (o->m_sTargetIndex < 0 || c->JumpTime > 0)
-                            {
-                                RenderPartObject(&c->Object, Type, p, c->Light, o->Alpha, p->Level, p->ExcellentFlags,
-                                                 p->AncientDiscriminator, false, false, Translate, Select);
-                            }
-                            else
-                            {
-                                g_CMonkSystem.DarksideRendering(c, p, Translate, Select);
-                            }
-                        }
-                        else
-                        {
-                            RenderPartObject(&c->Object, Type, p, c->Light, o->Alpha, p->Level, p->ExcellentFlags,
-                                             p->AncientDiscriminator, false, false, Translate, Select);
-                        }
-                    }
-                }
+                pCloth[3].Create(o, 18, 0.0f, 8.0f, -5.0f, 5, 5, 50.0f, 90.0f, BITMAP_DARK_LOAD_SKIRT,
+                                 BITMAP_DARK_LOAD_SKIRT,
+                                 PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_CURVED | PCT_SHORT_SHOULDER);
+                pCloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
             }
         }
-
-        if (gMapManager.InChaosCastle() == false)
+    }
+    else if (c->BodyPart[BODYPART_ARMOR].Type == static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_LORDEMPEROR &&
+             o->m_byNumCloth == 6)
+    {
+        if (o && o->m_pCloth)
         {
-            if (c->GuildMarkIndex >= 0 && o->Type == MODEL_PLAYER && o->Alpha != 0.0f &&
-                (c->GuildMarkIndex == MARK_EDIT ||
-                 g_GuildCache.IsExistGuildMark(GuildMark[c->GuildMarkIndex].Key) == TRUE) &&
-                (!g_isCharacterBuff(o, eBuff_Cloaking)))
+            auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
+            if (pCloth[3].GetOwner() == NULL)
             {
-                CreateGuildMark(c->GuildMarkIndex);
-                if (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER)
-                {
-                    vec3_t vPos;
-                    if (c->BodyPart[BODYPART_ARMOR].Type == MODEL_SACRED_ARMOR ||
-                        c->BodyPart[BODYPART_ARMOR].Type == MODEL_STORM_HARD_ARMOR ||
-                        c->BodyPart[BODYPART_ARMOR].Type == MODEL_PIERCING_ARMOR ||
-                        c->BodyPart[BODYPART_ARMOR].Type == MODEL_PHOENIX_SOUL_ARMOR)
-                    {
-                        Vector(5.0f, 0.0f, -35.0f, vPos);
-                    }
-                    else
-                    {
-                        Vector(5.0f, 0.0f, -21.0f, vPos);
-                    }
-                    RenderGuild(o, c->BodyPart[BODYPART_ARMOR].Type, vPos);
-                }
-                else
-                {
-                    RenderGuild(o, c->BodyPart[BODYPART_ARMOR].Type);
-                }
+                pCloth[3].Create(o, 18, 0.0f, 8.0f, -5.0f, 5, 5, 50.0f, 90.0f, BITMAP_DARKLOAD_SKIRT_3RD,
+                                 BITMAP_DARKLOAD_SKIRT_3RD,
+                                 PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_CURVED | PCT_SHORT_SHOULDER);
+                pCloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
             }
+        }
+    }
+}
+
+bool ShouldRenderClothSegment(AvatarRenderScratch& scratch, int i)
+{
+    auto* c = scratch.character;
+    auto& CloakLight = scratch.cloakLight;
+    if (gCharacterManager.GetBaseClass(c->Class) == CLASS_DARK_LORD)
+    {
+        if (i == 2 && ((c->Wing.Type != MODEL_CAPE_OF_LORD && c->Wing.Type != MODEL_CAPE_OF_EMPEROR &&
+                        c->Wing.Type != MODEL_WING + 130) &&
+                       (CloakLight[0] == 1.f && CloakLight[1] == 1.f && CloakLight[2] == 1.f)))
+        {
+            return false;
+        }
+        if ((i >= 0 && i <= 1) && g_ChangeRingMgr->CheckDarkLordHair(c->Object.SubType) == true)
+        {
+            return false;
+        }
+        if (i == 3 && g_ChangeRingMgr->CheckDarkLordHair(c->Object.SubType) == true)
+        {
+            return false;
+        }
+    }
+    if (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER)
+    {
+        if (i == 0 && ((c->Wing.Type != MODEL_CAPE_OF_FIGHTER && c->Wing.Type != MODEL_CAPE_OF_OVERRULE &&
+                        c->Wing.Type != MODEL_WING + 135) &&
+                       (CloakLight[0] == 1.f && CloakLight[1] == 1.f && CloakLight[2] == 1.f)))
+        {
+            return false;
+        }
+    }
+    if (i == 0 && g_ChangeRingMgr->CheckDarkCloak(c->Class, c->Object.SubType) == true)
+    {
+        return false;
+    }
+
+    if (c->Object.SubType == MODEL_CURSEDTEMPLE_ALLIED_PLAYER ||
+        c->Object.SubType == MODEL_CURSEDTEMPLE_ILLUSION_PLAYER)
+    {
+        return false;
+    }
+    return true;
+}
+
+void SimulateVisibleCloth(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    auto& CloakLight = scratch.cloakLight;
+    if (g_isCharacterBuff(o, eBuff_Cloaking))
+        return;
+    auto* pCloth = (CPhysicsCloth*)c->Object.m_pCloth;
+    for (int i = 0; i < o->m_byNumCloth; ++i)
+    {
+        if (!ShouldRenderClothSegment(scratch, i))
+            continue;
+
+        float Flag = 0.005f;
+        if (g_isCharacterBuff(o, eDeBuff_Stun) || g_isCharacterBuff(o, eDeBuff_Sleep))
+        {
+            Flag = 0.0f;
+        }
+
+        if (pCloth[i].GetOwner() == NULL)
+        {
+            continue;
+        }
+        else if (!pCloth[i].Move2(Flag, 5))
+        {
+            DeleteCloth(c, o);
+            break;
+        }
+        else
+        {
+            pCloth[i].Render(&CloakLight);
         }
     }
 }
@@ -11820,349 +12244,26 @@ void RenderAvatarBodyAndCostume(AvatarRenderScratch& scratch)
 void RenderCharacterCapeAndClassMark(AvatarRenderScratch& scratch)
 {
     auto* c = scratch.character;
-    auto* o = scratch.object;
-    auto& CloakLight = scratch.cloakLight;
-    auto& bCloak = scratch.cloak;
-    if (bCloak)
+    const bool bCloak = scratch.cloak;
+    if (!bCloak)
+        return;
+
+    if (!c->Object.m_pCloth)
     {
-        if (!c->Object.m_pCloth)
-        {
-            if (gCharacterManager.GetBaseClass(c->Class) == CLASS_DARK_LORD)
-            {
-                int numCloth = 4;
-                if (c->Wing.Type == MODEL_CAPE_OF_EMPEROR)
-                {
-                    numCloth = 6;
-                }
-                else
-                {
-                    numCloth = 4;
-                }
-
-                auto* pCloth = new CPhysicsCloth[numCloth];
-
-                pCloth[0].Create(o, 20, 0.0f, 0.0f, 20.0f, 6, 5, 30.0f, 70.0f, BITMAP_ROBE + 6, BITMAP_ROBE + 6,
-                                 PCT_CURVED | PCT_RUBBER2 | PCT_MASK_LIGHT | PLS_STRICTDISTANCE | PCT_SHORT_SHOULDER |
-                                     PCT_NORMAL_THICKNESS | PCT_OPT_HAIR);
-                pCloth[0].SetWindMinMax(10, 50);
-                pCloth[0].AddCollisionSphere(-10.f, 20.0f, 20.0f, 27.0f, 17);
-                pCloth[0].AddCollisionSphere(10.f, 20.0f, 20.0f, 27.0f, 17);
-
-                pCloth[1].Create(o, 20, 0.0f, 5.0f, 18.0f, 5, 5, 30.0f, 70.0f, BITMAP_ROBE + 6, BITMAP_ROBE + 6,
-                                 PCT_CURVED | PCT_RUBBER2 | PCT_MASK_BLEND | PLS_STRICTDISTANCE | PCT_SHORT_SHOULDER |
-                                     PCT_NORMAL_THICKNESS | PCT_OPT_HAIR);
-                pCloth[1].SetWindMinMax(8, 40);
-                pCloth[1].AddCollisionSphere(-10.f, 20.0f, 20.0f, 27.0f, 17);
-                pCloth[1].AddCollisionSphere(10.f, 20.0f, 20.0f, 27.0f, 17);
-
-                if (c->Wing.Type == MODEL_CAPE_OF_EMPEROR)
-                {
-                    pCloth[2].Create(o, 19, 0.0f, 8.0f, 10.0f, 10, 10, 180.0f, 180.0f, BITMAP_ROBE + 9, BITMAP_ROBE + 9,
-                                     PCT_CURVED | PCT_SHORT_SHOULDER | PCT_HEAVY | PCT_MASK_ALPHA);
-                    pCloth[2].AddCollisionSphere(-10.f, -10.0f, -10.0f, 25.0f, 17);
-                    pCloth[2].AddCollisionSphere(10.f, -10.0f, -10.0f, 25.0f, 17);
-                    pCloth[2].AddCollisionSphere(-10.f, -10.0f, 20.0f, 27.0f, 17);
-                    pCloth[2].AddCollisionSphere(10.f, -10.0f, 20.0f, 27.0f, 17);
-                }
-                else if (c->Wing.Type == MODEL_WING + 130)
-                {
-                    pCloth[2].Create(o, 19, 0.0f, 8.0f, 10.0f, 10, 10, 100.0f, 100.0f, BITMAP_ROBE + 7, BITMAP_ROBE + 7,
-                                     PCT_CURVED | PCT_SHORT_SHOULDER | PCT_MASK_ALPHA);
-                    pCloth[2].AddCollisionSphere(-10.f, -10.0f, -10.0f, 25.0f, 17);
-                    pCloth[2].AddCollisionSphere(10.f, -10.0f, -10.0f, 25.0f, 17);
-                    pCloth[2].AddCollisionSphere(-10.f, -10.0f, 20.0f, 27.0f, 17);
-                    pCloth[2].AddCollisionSphere(10.f, -10.0f, 20.0f, 27.0f, 17);
-                }
-                else
-                {
-                    //
-                    pCloth[2].Create(o, 19, 0.0f, 8.0f, 10.0f, 10, 10, 180.0f, 180.0f, BITMAP_ROBE + 7, BITMAP_ROBE + 7,
-                                     PCT_CURVED | PCT_SHORT_SHOULDER | PCT_MASK_ALPHA);
-                    pCloth[2].AddCollisionSphere(-10.f, -10.0f, -10.0f, 25.0f, 17);
-                    pCloth[2].AddCollisionSphere(10.f, -10.0f, -10.0f, 25.0f, 17);
-                    pCloth[2].AddCollisionSphere(-10.f, -10.0f, 20.0f, 27.0f, 17);
-                    pCloth[2].AddCollisionSphere(10.f, -10.0f, 20.0f, 27.0f, 17);
-                }
-
-                if (c->Wing.Type == MODEL_CAPE_OF_EMPEROR)
-                {
-                    numCloth = 6;
-                }
-                else
-                {
-                    numCloth = 3;
-                }
-
-                if (c->BodyPart[BODYPART_ARMOR].Type == static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_DARK_LORD)
-                {
-                    pCloth[3].Create(o, 18, 0.0f, 10.0f, -5.0f, 5, 5, 50.0f, 90.0f, BITMAP_DARK_LOAD_SKIRT,
-                                     BITMAP_DARK_LOAD_SKIRT,
-                                     PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_SHORT_SHOULDER);
-                    pCloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
-                    if (numCloth == 3)
-                        numCloth = 4;
-                }
-                else if (c->BodyPart[BODYPART_ARMOR].Type ==
-                         static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_LORDEMPEROR)
-                {
-                    pCloth[3].Create(o, 18, 0.0f, 10.0f, -5.0f, 5, 5, 50.0f, 90.0f, BITMAP_DARKLOAD_SKIRT_3RD,
-                                     BITMAP_DARKLOAD_SKIRT_3RD,
-                                     PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_SHORT_SHOULDER);
-                    pCloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
-                    if (numCloth == 3)
-                        numCloth = 4;
-                }
-
-                if (c->Wing.Type == MODEL_CAPE_OF_EMPEROR)
-                {
-                    pCloth[4].Create(o, 19, 30.0f, 15.0f, 10.0f, 2, 5, 12.0f, 200.0f, BITMAP_ROBE + 10,
-                                     BITMAP_ROBE + 10, PCT_FLAT | PCT_SHAPE_NORMAL | PCT_COTTON | PCT_MASK_ALPHA);
-                    pCloth[4].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
-                    pCloth[4].AddCollisionSphere(0.f, 0.0f, 0.0f, 35.0f, 17);
-
-                    pCloth[5].Create(o, 19, -30.0f, 20.0f, 10.0f, 2, 5, 12.0f, 200.0f, BITMAP_ROBE + 10,
-                                     BITMAP_ROBE + 10, PCT_FLAT | PCT_SHAPE_NORMAL | PCT_COTTON | PCT_MASK_ALPHA);
-                    pCloth[5].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
-                    pCloth[5].AddCollisionSphere(0.f, 0.0f, 0.0f, 35.0f, 17);
-                }
-
-                o->m_pCloth     = (void*)pCloth;
-                o->m_byNumCloth = numCloth;
-            }
-            else if (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER)
-            {
-                int numCloth = (c->Wing.Type == MODEL_CAPE_OF_OVERRULE) ? 3 : 1;
-
-                auto* pCloth = new CPhysicsCloth[numCloth];
-
-                if (c->Wing.Type == MODEL_CAPE_OF_OVERRULE)
-                {
-                    pCloth[0].Create(o, 19, 0.0f, 15.0f, 5.0f, 10, 10, 180.0f, 170.0f, BITMAP_MANTOE, BITMAP_MANTOE,
-                                     PCT_CURVED | PCT_SHORT_SHOULDER | PCT_HEAVY | PCT_MASK_ALPHA);
-                    pCloth[0].AddCollisionSphere(-10.f, -10.0f, -10.0f, 35.0f, 17);
-                    pCloth[0].AddCollisionSphere(10.f, -10.0f, -10.0f, 35.0f, 17);
-                    pCloth[0].AddCollisionSphere(-10.f, -10.0f, 20.0f, 37.0f, 17);
-                    pCloth[0].AddCollisionSphere(10.f, -10.0f, 20.0f, 37.0f, 17);
-                }
-                else if (c->Wing.Type == MODEL_WING + 135)
-                {
-                    pCloth[0].Create(o, 19, 0.0f, 15.0f, 5.0f, 10, 10, 150.0f, 130.0f, BITMAP_NCCAPE, BITMAP_NCCAPE,
-                                     PCT_CURVED | PCT_SHORT_SHOULDER | PCT_HEAVY | PCT_MASK_ALPHA);
-                    pCloth[0].AddCollisionSphere(-10.f, -10.0f, -10.0f, 35.0f, 17);
-                    pCloth[0].AddCollisionSphere(10.f, -10.0f, -10.0f, 35.0f, 17);
-                    pCloth[0].AddCollisionSphere(-10.f, -10.0f, 20.0f, 37.0f, 17);
-                    pCloth[0].AddCollisionSphere(10.f, -10.0f, 20.0f, 37.0f, 17);
-                }
-                else
-                {
-                    pCloth[0].Create(o, 19, 0.0f, 15.0f, 5.0f, 10, 10, 180.0f, 170.0f, BITMAP_NCCAPE, BITMAP_NCCAPE,
-                                     PCT_CURVED | PCT_SHORT_SHOULDER | PCT_HEAVY | PCT_MASK_ALPHA);
-                    pCloth[0].AddCollisionSphere(-10.f, -10.0f, -10.0f, 35.0f, 17);
-                    pCloth[0].AddCollisionSphere(10.f, -10.0f, -10.0f, 35.0f, 17);
-                    pCloth[0].AddCollisionSphere(-10.f, -10.0f, 20.0f, 37.0f, 17);
-                    pCloth[0].AddCollisionSphere(10.f, -10.0f, 20.0f, 37.0f, 17);
-                }
-
-                if (c->Wing.Type == MODEL_CAPE_OF_OVERRULE)
-                {
-                    pCloth[1].Create(o, 19, 25.0f, 15.0f, 2.0f, 2, 5, 12.0f, 180.0f, BITMAP_MANTO01, BITMAP_MANTO01,
-                                     PCT_FLAT | PCT_SHAPE_NORMAL | PCT_COTTON | PCT_ELASTIC_RAGE_L | PCT_MASK_ALPHA);
-                    pCloth[1].AddCollisionSphere(0.0f, -15.0f, -20.0f, 35.0f, 2);
-                    pCloth[1].AddCollisionSphere(0.0f, 0.0f, 0.0f, 45.0f, 17);
-
-                    pCloth[2].Create(o, 19, -25.0f, 15.0f, 2.0f, 2, 5, 12.0f, 180.0f, BITMAP_MANTO01, BITMAP_MANTO01,
-                                     PCT_FLAT | PCT_SHAPE_NORMAL | PCT_COTTON | PCT_ELASTIC_RAGE_R | PCT_MASK_ALPHA);
-                    pCloth[2].AddCollisionSphere(0.0f, -15.0f, -20.0f, 35.0f, 2);
-                    pCloth[2].AddCollisionSphere(0.0f, 0.0f, 0.0f, 50.0f, 17);
-                }
-
-                o->m_pCloth     = (void*)pCloth;
-                o->m_byNumCloth = numCloth;
-            }
-            else
-            {
-                auto* pCloth = new CPhysicsCloth[1];
-
-                if (c->MonsterIndex == MONSTER_DEATH_KING)
-                {
-                    pCloth[0].Create(o, 19, 0.0f, 10.0f, 0.0f, 10, 10, 55.0f, 140.0f, BITMAP_ROBE + 2, BITMAP_ROBE + 2,
-                                     PCT_CURVED | PCT_MASK_ALPHA);
-                    pCloth[0].AddCollisionSphere(-10.f, -10.0f, -10.0f, 35.0f, 17);
-                    pCloth[0].AddCollisionSphere(10.f, -10.0f, -10.0f, 35.0f, 17);
-                    pCloth[0].AddCollisionSphere(0.f, -10.0f, -40.0f, 50.0f, 19);
-                }
-                else if (c->MonsterIndex == MONSTER_NIGHTMARE)
-                {
-                    pCloth[0].Create(o, 2, 0.0f, 0.0f, 0.0f, 6, 6, 180.0f, 100.0f, BITMAP_NIGHTMARE_ROBE,
-                                     BITMAP_NIGHTMARE_ROBE, PCT_CYLINDER | PCT_MASK_ALPHA);
-                }
-                else
-                {
-                    if (c->Wing.Type == MODEL_WING_OF_RUIN)
-                    {
-                        pCloth[0].Create(o, 19, 0.0f, 15.0f, 0.0f, 10, 10, 120.0f, 120.0f, BITMAP_ROBE + 8,
-                                         BITMAP_ROBE + 8, PCT_CURVED | PCT_SHORT_SHOULDER | PCT_HEAVY | PCT_MASK_ALPHA);
-                    }
-                    else
-                    {
-                        pCloth[0].Create(o, 19, 0.0f, 10.0f, 0.0f, 10, 10, /*45.0f*/ 75.0f, 120.0f, BITMAP_ROBE,
-                                         BITMAP_ROBE + 1, PCT_CURVED | PCT_SHORT_SHOULDER | PCT_HEAVY);
-                    }
-                }
-                o->m_pCloth     = (void*)pCloth;
-                o->m_byNumCloth = 1;
-            }
-        }
-        else if (gCharacterManager.GetBaseClass(c->Class) == CLASS_DARK_LORD)
-        {
-            if ((c->BodyPart[BODYPART_ARMOR].Type != static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_DARK_LORD &&
-                 c->BodyPart[BODYPART_ARMOR].Type != static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_LORDEMPEROR) &&
-                o->m_byNumCloth == 4)
-            {
-                if (o && o->m_pCloth)
-                {
-                    auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
-                    pCloth[3].Destroy();
-
-                    o->m_byNumCloth = 3;
-                }
-            }
-            else if (c->BodyPart[BODYPART_ARMOR].Type == static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_DARK_LORD &&
-                     o->m_byNumCloth == 3)
-            {
-                if (o && o->m_pCloth)
-                {
-                    auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
-
-                    pCloth[3].Create(o, 18, 0.0f, 8.0f, -5.0f, 5, 5, 50.0f, 90.0f, BITMAP_DARK_LOAD_SKIRT,
-                                     BITMAP_DARK_LOAD_SKIRT,
-                                     PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_CURVED | PCT_SHORT_SHOULDER);
-                    pCloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
-                    o->m_byNumCloth = 4;
-                }
-            }
-            else if (c->BodyPart[BODYPART_ARMOR].Type == static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_LORDEMPEROR &&
-                     o->m_byNumCloth == 3)
-            {
-                if (o && o->m_pCloth)
-                {
-                    auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
-
-                    pCloth[3].Create(o, 18, 0.0f, 8.0f, -5.0f, 5, 5, 50.0f, 90.0f, BITMAP_DARKLOAD_SKIRT_3RD,
-                                     BITMAP_DARKLOAD_SKIRT_3RD,
-                                     PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_CURVED | PCT_SHORT_SHOULDER);
-                    pCloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
-                    o->m_byNumCloth = 4;
-                }
-            }
-            else if (c->BodyPart[BODYPART_ARMOR].Type != static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_DARK_LORD &&
-                     c->BodyPart[BODYPART_ARMOR].Type != static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_LORDEMPEROR &&
-                     o->m_byNumCloth == 6)
-            {
-                if (o && o->m_pCloth)
-                {
-                    auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
-                    if (pCloth[3].GetOwner() != NULL)
-                        pCloth[3].Destroy();
-                }
-            }
-            else if (c->BodyPart[BODYPART_ARMOR].Type == static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_DARK_LORD &&
-                     o->m_byNumCloth == 6)
-            {
-                if (o && o->m_pCloth)
-                {
-                    auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
-                    if (pCloth[3].GetOwner() == NULL)
-                    {
-                        pCloth[3].Create(o, 18, 0.0f, 8.0f, -5.0f, 5, 5, 50.0f, 90.0f, BITMAP_DARK_LOAD_SKIRT,
-                                         BITMAP_DARK_LOAD_SKIRT,
-                                         PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_CURVED | PCT_SHORT_SHOULDER);
-                        pCloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
-                    }
-                }
-            }
-            else if (c->BodyPart[BODYPART_ARMOR].Type == static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_LORDEMPEROR &&
-                     o->m_byNumCloth == 6)
-            {
-                if (o && o->m_pCloth)
-                {
-                    auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
-                    if (pCloth[3].GetOwner() == NULL)
-                    {
-                        pCloth[3].Create(o, 18, 0.0f, 8.0f, -5.0f, 5, 5, 50.0f, 90.0f, BITMAP_DARKLOAD_SKIRT_3RD,
-                                         BITMAP_DARKLOAD_SKIRT_3RD,
-                                         PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_CURVED | PCT_SHORT_SHOULDER);
-                        pCloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
-                    }
-                }
-            }
-        }
-        auto* pCloth = (CPhysicsCloth*)c->Object.m_pCloth;
-
-        if (!g_isCharacterBuff(o, eBuff_Cloaking))
-        {
-            for (int i = 0; i < o->m_byNumCloth; i++)
-            {
-                if (gCharacterManager.GetBaseClass(c->Class) == CLASS_DARK_LORD)
-                {
-                    if (i == 2 && ((c->Wing.Type != MODEL_CAPE_OF_LORD && c->Wing.Type != MODEL_CAPE_OF_EMPEROR &&
-                                    c->Wing.Type != MODEL_WING + 130) &&
-                                   (CloakLight[0] == 1.f && CloakLight[1] == 1.f && CloakLight[2] == 1.f)))
-                    {
-                        continue;
-                    }
-                    if ((i >= 0 && i <= 1) && g_ChangeRingMgr->CheckDarkLordHair(c->Object.SubType) == true)
-                    {
-                        continue;
-                    }
-                    if (i == 3 && g_ChangeRingMgr->CheckDarkLordHair(c->Object.SubType) == true)
-                    {
-                        continue;
-                    }
-                }
-                if (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER)
-                {
-                    if (i == 0 && ((c->Wing.Type != MODEL_CAPE_OF_FIGHTER && c->Wing.Type != MODEL_CAPE_OF_OVERRULE &&
-                                    c->Wing.Type != MODEL_WING + 135) &&
-                                   (CloakLight[0] == 1.f && CloakLight[1] == 1.f && CloakLight[2] == 1.f)))
-                    {
-                        continue;
-                    }
-                }
-                if (i == 0 && g_ChangeRingMgr->CheckDarkCloak(c->Class, c->Object.SubType) == true)
-                {
-                    continue;
-                }
-
-                if (c->Object.SubType == MODEL_CURSEDTEMPLE_ALLIED_PLAYER ||
-                    c->Object.SubType == MODEL_CURSEDTEMPLE_ILLUSION_PLAYER)
-                {
-                    continue;
-                }
-
-                float Flag = 0.005f;
-                if (g_isCharacterBuff(o, eDeBuff_Stun) || g_isCharacterBuff(o, eDeBuff_Sleep))
-                {
-                    Flag = 0.0f;
-                }
-
-                if (pCloth[i].GetOwner() == NULL)
-                {
-                    continue;
-                }
-                else if (!pCloth[i].Move2(Flag, 5))
-                {
-                    DeleteCloth(c, o);
-                    break;
-                }
-                else
-                {
-                    pCloth[i].Render(&CloakLight);
-                }
-            }
-        }  // if( !g_isCharacterBuff(o, eBuff_Cloaking) )
-    }  //if ( bCloak )
+        if (gCharacterManager.GetBaseClass(c->Class) == CLASS_DARK_LORD)
+            InstallDarkLordClassCloth(scratch);
+        else if (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER)
+            InstallRageFighterClassCloth(scratch);
+        else
+            InstallMonsterOrCostumeCloth(scratch);
+    }
+    else if (gCharacterManager.GetBaseClass(c->Class) == CLASS_DARK_LORD)
+    {
+        RefreshDarkLordHairCloth(scratch);
+    }
+    SimulateVisibleCloth(scratch);
 }
+
 
 void RenderCharacterNameAndSiegeMarks(AvatarRenderScratch& scratch)
 {
