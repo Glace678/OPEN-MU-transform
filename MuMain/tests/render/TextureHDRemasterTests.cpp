@@ -196,6 +196,20 @@ void JpegTests()
             "connected anti-ringing clamp preserves disjoint dark fringe and hue");
     Require(!mu::hd::RemasterTexture(std::span(original).first(30), "bad.ozj", 2, 4096, converted, error), "truncated JPEG fails");
     Require(!mu::hd::RemasterTexture(original, "bad.ozj", 3, 4096, converted, error), "invalid scale fails");
+
+    // Verify bounded unsharp detail enhancement actually steepens an opaque OZT step edge without halo overshoot.
+    Bytes step(22);
+    step[0] = 0x2b; step[6] = 2; step[16] = 8; step[18] = 8; step[20] = 32; step[21] = 8;
+    for (int y = 7; y >= 0; --y)
+        for (int x = 0; x < 8; ++x)
+            PushPixel(step, x < 4 ? std::array<Byte, 4>{40, 40, 40, 255} : std::array<Byte, 4>{200, 200, 200, 255});
+    Bytes stepOut;
+    Require(mu::hd::RemasterTexture(step, "Player/ArmorStep.OZT", 4, 4096, stepOut, error), "opaque step OZT succeeds");
+    const auto leftEdge  = TgaAt(stepOut, 32, 32, 15, 16)[0];
+    const auto rightEdge = TgaAt(stepOut, 32, 32, 16, 16)[0];
+    // Plain 4x bilinear at x=15,16 between 40 and 200 is (100, 140) -> gap=40; bounded sharpening must widen the gap while staying in [40, 200].
+    Require(leftEdge >= 40 && rightEdge <= 200 && (rightEdge - leftEdge) > 48,
+            "bounded sharpening must steepen edge contrast without overshoot");
 }
 
 int main()

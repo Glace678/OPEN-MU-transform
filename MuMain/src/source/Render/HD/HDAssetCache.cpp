@@ -39,7 +39,7 @@ namespace
 namespace fs = std::filesystem;
 using Bytes = std::vector<std::uint8_t>;
 constexpr std::array<std::uint8_t, 8> Magic{'M','U','H','D','C','0','0','1'};
-constexpr std::string_view Algorithm = "MU/faithful-hd/PN3-texture4/v1";
+constexpr std::string_view Algorithm = "MU/faithful-hd/PN3-texture4/v2";
 constexpr std::uint64_t MaxModel = 128ULL << 20;
 constexpr std::uint64_t MaxTexture = (4096ULL * 4096 * 4) + (1ULL << 20);
 constexpr std::size_t HeaderSize = 40;

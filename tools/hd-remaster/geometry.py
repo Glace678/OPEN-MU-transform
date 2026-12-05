@@ -30,8 +30,8 @@ MAX_TRIANGLES = 15_000  # both per mesh and shared across shadow meshes
 CREASE_COS = math.cos(math.radians(57))
 AUTHORED_NORMAL_COS = math.cos(math.radians(35))
 MIN_NORMAL = 1e-9
-DISPLACEMENT = 0.035
-MAX_GLOBAL_DISPLACEMENT = 0.0075
+DISPLACEMENT = 0.060
+MAX_GLOBAL_DISPLACEMENT = 0.014
 # ZzzObject.cpp (Queen Rainer, mesh 1) and GMHellas.cpp (Shriker,
 # meshes 2/4): RENDER_WAVE phase depends on the original vertex index.
 BUILTIN_WAVE_MESHES = {52: {1}, 70: {2, 4}}

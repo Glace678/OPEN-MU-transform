@@ -562,7 +562,7 @@ std::optional<OutputMesh> MakeMesh(const Mesh& m,const Model& skeleton,bool allo
         }
         shared.emplace(edge,e);
     }
-    const auto globalEnvelope=Length(restBounds.hi-restBounds.lo)*.0075;
+    const auto globalEnvelope=Length(restBounds.hi-restBounds.lo)*.014;
     for(const auto& tri:triangles)
     {
         if(!tri.eligible) { out.faces.push_back(tri); continue; }
@@ -597,7 +597,7 @@ std::optional<OutputMesh> MakeMesh(const Mesh& m,const Model& skeleton,bool allo
             const auto bone=forcedBone?*forcedBone:DominantBone(m,tri,bary);
             const auto& transform=skeleton.rest[bone];
             auto delta=point-base;
-            const auto limit=std::min(globalEnvelope,span*.035);
+            const auto limit=std::min(globalEnvelope,span*.060);
             const auto length=Length(delta);
             if(length>limit) delta=delta*(limit/length);
             // Compare original-local box extents exactly after float32
@@ -754,8 +754,27 @@ bool IsArmor(std::string_view stem)
         if(stem.starts_with(p)) return true;
     return false;
 }
-bool IsProcedural(std::string_view cat,std::string_view stem,int idx)
+bool HasHiddenTextureScript(View rawName)
 {
+    std::string_view s(reinterpret_cast<const char*>(rawName.data()), rawName.size());
+    const auto end = s.find('\0');
+    if (end != std::string_view::npos) s = s.substr(0, end);
+    const auto under = s.find('_');
+    if (under == std::string_view::npos) return false;
+    const auto dot = s.find('.', under);
+    const auto flags = s.substr(under + 1, (dot == std::string_view::npos ? s.size() : dot) - (under + 1));
+    if (flags.empty() || flags.size() > 4) return false;
+    bool hasH = false;
+    for (char c : flags)
+    {
+        if (c != 'R' && c != 'H' && c != 'S' && c != 'N') return false;
+        if (c == 'H') hasH = true;
+    }
+    return hasH;
+}
+bool IsProcedural(std::string_view cat,std::string_view stem,int idx,View textureName)
+{
+    if (HasHiddenTextureScript(textureName)) return true;
     if(cat=="monster")
         return (stem=="monster52"&&idx==1)||(stem=="monster63"&&idx==2)||
             (stem=="monster70"&&(idx==2||idx==4));
@@ -797,7 +816,7 @@ Bytes Transform(View source,std::string_view relative,View requestedSkeleton)
     for(std::size_t i=0;i<model.meshes.size();++i)
     {
         const auto& mesh=model.meshes[i];
-        const auto lock=IsProcedural(category,stem,static_cast<int>(i));
+        const auto lock=IsProcedural(category,stem,static_cast<int>(i),mesh.textureName);
         // Charge only actual added faces to the shared whole-model budget.
         // An original mesh already above the budget may not grow further.
         const auto perMesh=std::min(32'767,meshBefore[i]+budget);

@@ -61,11 +61,16 @@ class ComparisonTests(unittest.TestCase):
             file.touch()
             self.assertEqual(compare.resolve_path(root, "NPC/smith01.bmd"), file)
             (npc / "smith01.bmd").touch()
-            with self.assertRaises(ValueError):
-                compare.resolve_path(root, "NPC/Smith01.bmd")
-            (npc / "escape").symlink_to(outer, target_is_directory=True)
-            with self.assertRaises(ValueError):
-                compare.resolve_path(root, "NPC/escape")
+            if len(list(npc.iterdir())) > 1:
+                with self.assertRaises(ValueError):
+                    compare.resolve_path(root, "NPC/Smith01.bmd")
+            try:
+                (npc / "escape").symlink_to(outer, target_is_directory=True)
+            except OSError:
+                pass
+            else:
+                with self.assertRaises(ValueError):
+                    compare.resolve_path(root, "NPC/escape")
 
     def test_default_cli_emits_editable_manifest_without_blender(self):
         with tempfile.TemporaryDirectory() as td:

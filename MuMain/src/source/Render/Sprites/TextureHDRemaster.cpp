@@ -282,8 +282,17 @@ std::vector<std::int8_t> Diagonals(const Image& im)
     return result;
 }
 
-std::array<int, 4> InterpolationWeights(int x, int y, int den, int diagonal)
+std::array<int, 4> InterpolationWeights(int rawX, int rawY, int den, int diagonal, bool steepen = true)
 {
+    auto curve = [&](int f) {
+        if (!steepen || f <= 0 || f >= den)
+            return f;
+        // Blend 55% cubic smoothstep (3u^2 - 2u^3) with 45% linear to tighten 4x edges without stair-stepping.
+        const int num = f * f * (3 * den - 2 * f);
+        const int smooth = (num + (den * den) / 2) / (den * den);
+        return std::clamp((11 * smooth + 9 * f + 10) / 20, 0, den);
+    };
+    const int x = curve(rawX), y = curve(rawY);
     const int alpha = std::abs(diagonal);
     std::array<int, 4> weight{(den - x) * (den - y), x * (den - y), (den - x) * y, x * y};
     if (alpha == 0)
@@ -304,14 +313,87 @@ std::array<int, 4> InterpolationWeights(int x, int y, int den, int diagonal)
     return weight;
 }
 
+void SharpenBounded(const Bytes& base, const Bytes& minBound, const Bytes& maxBound, Bytes& out,
+                    int width, int height, int channels, const Bytes* mask = nullptr)
+{
+    for (int y = 0; y < height; ++y)
+    {
+        const std::array<int, 5> ys{std::max(0, y - 2), std::max(0, y - 1), y,
+                                    std::min(height - 1, y + 1), std::min(height - 1, y + 2)};
+        for (int x = 0; x < width; ++x)
+        {
+            const std::size_t idx = static_cast<std::size_t>(y) * width + x;
+            const auto dst = idx * channels;
+            if (mask && !(*mask)[idx])
+                continue;
+            const std::array<int, 5> xs{std::max(0, x - 2), std::max(0, x - 1), x,
+                                        std::min(width - 1, x + 1), std::min(width - 1, x + 2)};
+            for (int c = 0; c < 3; ++c)
+            {
+                int sum25 = 0;
+                for (int ny : ys)
+                    for (int nx : xs)
+                        sum25 += base[(static_cast<std::size_t>(ny) * width + nx) * channels + c];
+                const int center = base[dst + c];
+                const int detail = 25 * center - sum25;
+                const int sharpened = center + (detail * 3 + (detail >= 0 ? 32 : -32)) / 64;
+                out[dst + c] = static_cast<Byte>(
+                    std::clamp(sharpened, static_cast<int>(minBound[idx * 3 + c]), static_cast<int>(maxBound[idx * 3 + c])));
+            }
+        }
+    }
+}
+
+std::vector<std::int8_t> DiagonalsRgba(const Image& im)
+{
+    const int w = im.width, h = im.height;
+    Bytes signal(static_cast<std::size_t>(w) * h);
+    for (std::size_t i = 0; i < signal.size(); ++i)
+    {
+        const Byte* p = im.pixels.data() + i * 4;
+        const int luma = (77 * p[0] + 150 * p[1] + 29 * p[2] + 128) >> 8;
+        signal[i] = static_cast<Byte>((luma * p[3] + 127) / 255);
+    }
+    std::vector<std::int8_t> result(signal.size(), 0);
+    for (int y = 0; y + 1 < h; ++y)
+    {
+        for (int x = 0; x + 1 < w; ++x)
+        {
+            int xx = 0, yy = 0, xy = 0;
+            for (int dy = 0; dy < 2; ++dy)
+            {
+                for (int dx = 0; dx < 2; ++dx)
+                {
+                    const int px = x + dx, py = y + dy;
+                    const int gx = signal[Offset(std::min(px + 1, w - 1), py, w, 1)]
+                                 - signal[Offset(std::max(px - 1, 0), py, w, 1)];
+                    const int gy = signal[Offset(px, std::min(py + 1, h - 1), w, 1)]
+                                 - signal[Offset(px, std::max(py - 1, 0), w, 1)];
+                    const int gax = im.pixels[Offset(std::min(px + 1, w - 1), py, w, 4) + 3]
+                                  - im.pixels[Offset(std::max(px - 1, 0), py, w, 4) + 3];
+                    const int gay = im.pixels[Offset(px, std::min(py + 1, h - 1), w, 4) + 3]
+                                  - im.pixels[Offset(px, std::max(py - 1, 0), w, 4) + 3];
+                    xx += gx * gx + gax * gax;
+                    yy += gy * gy + gay * gay;
+                    xy += gx * gy + gax * gay;
+                }
+            }
+            const int energy = xx + yy;
+            if (energy >= 256)
+            {
+                const int influence = std::min(7, 16 * std::abs(xy) / energy);
+                result[Offset(x, y, w, 1)] = static_cast<std::int8_t>(xy > 0 ? -influence : influence);
+            }
+        }
+    }
+    return result;
+}
+
 void UpscaleRgb(const Image& im, std::span<const Byte> original, Image& out, int scale)
 {
     const auto x = Coordinates(im.width, scale), y = Coordinates(im.height, scale);
     const auto slopes = Diagonals(im);
     const int den = 2 * scale, divisor = 16 * den * den;
-    // Cache the original 3×3 envelope per native texel. The interpolation is
-    // already convex on four samples but this explicit envelope protects the
-    // encoded result from future local contrast/sharpening changes.
     Bytes lo(im.pixels.size()), hi(im.pixels.size());
     for (int iy = 0; iy < im.height; ++iy)
     {
@@ -333,6 +415,8 @@ void UpscaleRgb(const Image& im, std::span<const Byte> original, Image& out, int
             }
         }
     }
+    Bytes base(out.pixels.size());
+    Bytes minBound(out.pixels.size()), maxBound(out.pixels.size());
     for (int oy = 0; oy < out.height; ++oy)
     {
         const auto [ya, yb, fy] = y[oy];
@@ -344,29 +428,33 @@ void UpscaleRgb(const Image& im, std::span<const Byte> original, Image& out, int
             const int diag = xa != xb && ya != yb ? slopes[p[0] / 3] : 0;
             const auto weights = InterpolationWeights(fx, fy, den, diag);
             const auto dst = Offset(ox, oy, out.width, 3);
+            bool allBlack = true;
+            for (auto tap : p)
+                allBlack = allBlack && !(original[tap] | original[tap + 1] | original[tap + 2]);
             for (int c = 0; c < 3; ++c)
             {
                 int sum = 0;
                 for (std::size_t k = 0; k < p.size(); ++k)
                     sum += im.pixels[p[k] + c] * weights[k];
-                out.pixels[dst + c] = static_cast<Byte>(std::clamp((sum + divisor / 2) / divisor,
-                                                               static_cast<int>(lo[p[0] + c]), static_cast<int>(hi[p[0] + c])));
+                minBound[dst + c] = allBlack ? 0 : lo[p[0] + c];
+                maxBound[dst + c] = allBlack ? 0 : hi[p[0] + c];
+                base[dst + c] = static_cast<Byte>(std::clamp((sum + divisor / 2) / divisor,
+                                                             static_cast<int>(minBound[dst + c]),
+                                                             static_cast<int>(maxBound[dst + c])));
             }
         }
     }
+    out.pixels = base;
+    SharpenBounded(base, minBound, maxBound, out.pixels, out.width, out.height, 3);
 }
 
 void UpscaleRgba(const Image& im, Image& out, int scale)
 {
-    // All four fixed-point weights are nonnegative. Their taps are in the
-    // original 3x3 neighborhood of the lower interpolation coordinate.
-    // Alpha is their weighted average. For alpha>0, unpremultiplied RGB is
-    // another weighted average with weights w[k]*alpha[k], so it cannot
-    // exceed the original visible-source channel extrema. Pre-dilated RGB
-    // has alpha=0 and contributes zero to all visible outputs. Transparent
-    // RGB filled afterwards has no visible RGBA or alpha-coverage effect.
     const auto x = Coordinates(im.width, scale), y = Coordinates(im.height, scale);
-    const int den = 2 * scale, divisor = den * den;
+    const auto slopes = DiagonalsRgba(im);
+    const int den = 2 * scale, divisor = 16 * den * den;
+    const std::size_t totalPixels = static_cast<std::size_t>(out.width) * out.height;
+    Bytes minBound(totalPixels * 3, 255), maxBound(totalPixels * 3, 0), opaqueMask(totalPixels, 0);
     for (int oy = 0; oy < out.height; ++oy)
     {
         const auto [ya, yb, fy] = y[oy];
@@ -375,23 +463,40 @@ void UpscaleRgba(const Image& im, Image& out, int scale)
             const auto [xa, xb, fx] = x[ox];
             const std::array<std::size_t, 4> p{Offset(xa, ya, im.width, 4), Offset(xb, ya, im.width, 4),
                                                Offset(xa, yb, im.width, 4), Offset(xb, yb, im.width, 4)};
-            const std::array<int, 4> w{(den - fx) * (den - fy), fx * (den - fy), (den - fx) * fy, fx * fy};
-            const auto dst = Offset(ox, oy, out.width, 4);
-            int alpha = 0;
-            std::array<int, 3> premul{};
+            const int diag = xa != xb && ya != yb ? slopes[p[0] / 4] : 0;
+            const auto w = InterpolationWeights(fx, fy, den, diag);
+            const std::size_t pixIdx = static_cast<std::size_t>(oy) * out.width + ox;
+            const auto dst = pixIdx * 4;
+            std::int64_t alpha = 0;
+            std::array<std::int64_t, 3> premul{};
+            bool allOpaque = true;
             for (std::size_t k = 0; k < p.size(); ++k)
             {
-                const auto a = im.pixels[p[k] + 3] * w[k];
+                const Byte srcA = im.pixels[p[k] + 3];
+                allOpaque = allOpaque && (srcA == 255);
+                const std::int64_t a = static_cast<std::int64_t>(srcA) * w[k];
                 alpha += a;
                 for (int c = 0; c < 3; ++c)
-                    premul[c] += im.pixels[p[k] + c] * a;
+                {
+                    premul[c] += static_cast<std::int64_t>(im.pixels[p[k] + c]) * a;
+                    if (srcA)
+                    {
+                        minBound[pixIdx * 3 + c] = std::min(minBound[pixIdx * 3 + c], im.pixels[p[k] + c]);
+                        maxBound[pixIdx * 3 + c] = std::max(maxBound[pixIdx * 3 + c], im.pixels[p[k] + c]);
+                    }
+                }
             }
             out.pixels[dst + 3] = static_cast<Byte>((alpha + divisor / 2) / divisor);
             if (alpha && out.pixels[dst + 3])
+            {
                 for (int c = 0; c < 3; ++c)
                     out.pixels[dst + c] = static_cast<Byte>((premul[c] + alpha / 2) / alpha);
+                opaqueMask[pixIdx] = allOpaque ? 1 : 0;
+            }
         }
     }
+    const Bytes base = out.pixels;
+    SharpenBounded(base, minBound, maxBound, out.pixels, out.width, out.height, 4, &opaqueMask);
 }
 
 void ExtendTransparentRGB(Image& im, int radius)

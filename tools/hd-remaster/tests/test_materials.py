@@ -82,12 +82,17 @@ class MaterialsTests(unittest.TestCase):
         self.put("Npc/" + "x"*27 + ".OZJ")
         self.assertTrue(materials.audit(self.data, [path])[0][path])
         self.put("Npc/" + "x"*27 + ".ozj")
-        with self.assertRaisesRegex(materials.MaterialError, "case collision"):
-            materials.audit(self.data, [path])
+        if len(list((self.data / "Npc").glob("x*"))) > 1:
+            with self.assertRaisesRegex(materials.MaterialError, "case collision"):
+                materials.audit(self.data, [path])
         bad = self.model("Npc/sym.bmd", b"link.tga")
-        (self.data / "Npc/link.OZT").symlink_to("/etc/passwd")
-        with self.assertRaisesRegex(materials.MaterialError, "symlink"):
-            materials.audit(self.data, [bad])
+        try:
+            (self.data / "Npc/link.OZT").symlink_to("/etc/passwd")
+        except OSError:
+            pass
+        else:
+            with self.assertRaisesRegex(materials.MaterialError, "symlink"):
+                materials.audit(self.data, [bad])
 
     def test_traversal_and_unproven_nested_dispatch_are_blocked(self):
         bad = self.model("Npc/bad.bmd", b"..\\Secret\\foo.jpg")
