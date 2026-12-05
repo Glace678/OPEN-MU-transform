@@ -1,8 +1,11 @@
-// NewUINPCShop.cpp: implementation of the CNewUINPCShop class.
-//////////////////////////////////////////////////////////////////////
-
+// 把服务器商店库存、报价和鼠标动作接到 NPC 交易窗口。
+// InventoryConsumesInput 先把事件交给格子，再决定是否下单。
+// 赌博商店必须先进入确认框；普通商店仍经权威报价校验。
+// 侧栏用同一个入口矩形做绘制与命中，不干预其他交易按钮。
+// 任何窗口切换仍由 NewUISystem 管理。
 #include "stdafx.h"
 #include "UI/NewUI/SidePanel.h"
+#include "UI/NewUI/Dialogs/ChronicleLaunchButton.h"
 #include "UI/NewUI/NPCs/NewUINPCShop.h"
 #include "I18N/All.h"
 
@@ -116,54 +119,8 @@ void CNewUINPCShop::PlacePanelButtons()
 bool SEASON3B::CNewUINPCShop::UpdateMouseEvent()
 {
     PlacePanelButtons();
-    if (m_pNewInventoryCtrl)
-    {
-        if (false == m_pNewInventoryCtrl->UpdateMouseEvent())
-        {
-            return false;
-        }
-
-        if (InventoryProcess() == true)
-        {
-            return false;
-        }
-
-        if (m_pNewInventoryCtrl->CheckPtInRect(MouseX, MouseY) == true)
-        {
-            ITEM* pItem = m_pNewInventoryCtrl->FindItemAtPt(MouseX, MouseY);
-
-            if ((m_bIsNPCShopOpen == true) && (pItem) && (SEASON3B::IsRelease(VK_LBUTTON)))
-            {
-                int           iIndex     = (pItem->y * m_pNewInventoryCtrl->GetNumberOfColumn()) + pItem->x;
-                GambleSystem& _gambleSys = GambleSystem::Instance();
-
-                if (_gambleSys.IsGambleShop())
-                {
-                    _gambleSys.SetBuyItemInfo(iIndex, ItemValue(pItem, 0));
-                    g_pNPCShop->SetStandbyItemKey(pItem->Key);
-
-                    SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CGambleBuyMsgBoxLayout));
-
-                    return false;
-                }
-                if (BuyCost == 0)
-                {
-                    RequestPurchase(pItem, iIndex);
-                }
-
-                return false;
-            }
-            if (SEASON3B::IsRelease(VK_LBUTTON))
-            {
-                m_bIsNPCShopOpen = true;
-                return false;
-            }
-            if (SEASON3B::IsPress(VK_LBUTTON))
-            {
-                return false;
-            }
-        }
-    }
+    if (m_pNewInventoryCtrl && InventoryConsumesInput())
+        return false;
 
     if (BtnProcess() == true)
     {
@@ -179,6 +136,36 @@ bool SEASON3B::CNewUINPCShop::UpdateMouseEvent()
     }
 
     return true;
+}
+
+bool CNewUINPCShop::InventoryConsumesInput()
+{
+    if (!m_pNewInventoryCtrl->UpdateMouseEvent() || InventoryProcess())
+        return true;
+    if (!m_pNewInventoryCtrl->CheckPtInRect(MouseX, MouseY))
+        return false;
+
+    auto* item = m_pNewInventoryCtrl->FindItemAtPt(MouseX, MouseY);
+    if (m_bIsNPCShopOpen && item && SEASON3B::IsRelease(VK_LBUTTON))
+    {
+        const int slot = item->y * m_pNewInventoryCtrl->GetNumberOfColumn() + item->x;
+        auto& gamble = GambleSystem::Instance();
+        if (gamble.IsGambleShop())
+        {
+            gamble.SetBuyItemInfo(slot, ItemValue(item, 0));
+            g_pNPCShop->SetStandbyItemKey(item->Key);
+            SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CGambleBuyMsgBoxLayout));
+        }
+        else if (BuyCost == 0)
+            RequestPurchase(item, slot);
+        return true;
+    }
+    if (SEASON3B::IsRelease(VK_LBUTTON))
+    {
+        m_bIsNPCShopOpen = true;
+        return true;
+    }
+    return SEASON3B::IsPress(VK_LBUTTON);
 }
 
 void SEASON3B::CNewUINPCShop::RequestPurchase(ITEM* item, int index)
@@ -313,20 +300,13 @@ void SEASON3B::CNewUINPCShop::RenderButton()
         m_BtnRepair.Render();
         m_BtnRepairAll.Render();
     }
-    const int bx = m_Pos.x + (m_bRepairShop ? 138 : 45);
-    const int bw = m_bRepairShop ? 44 : 100;
-    const int by = m_Pos.y + 395;
-    const bool over = Panel().Hit(bx, by, bw, 20);
-    glColor4ub(over ? 214 : 125, over ? 180 : 98, over ? 117 : 56, 255);
-    Panel().Color(float(bx), float(by), float(bw), 20.f);
-    glColor4ub(over ? 58 : 34, over ? 48 : 32, over ? 36 : 38, 248);
-    Panel().Color(float(bx + 1), float(by + 1), float(bw - 2), 18.f);
-    EndRenderColor();
-    glColor4f(1.f, 1.f, 1.f, 1.f);
+    const auto storyButton = UI::Chronicle::LaunchButton::ForMerchant(m_Pos.x, m_Pos.y, m_bRepairShop);
+    storyButton.DrawFrame(Panel());
     g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetBgColor(0);
     g_pRenderText->SetTextColor(253, 211, 136, 255);
-    Panel().Text(bx + 2, by + 3, I18N::Chronicle::Title, bw - 4, 14, RT3_SORT_CENTER_FIT);
+    Panel().Text(storyButton.leftPx + 2, storyButton.topPx + 3, I18N::Chronicle::Title,
+                 storyButton.widthPx - 4, 14, RT3_SORT_CENTER_FIT);
 }
 
 void SEASON3B::CNewUINPCShop::RenderRepairMoney()
@@ -487,9 +467,8 @@ bool SEASON3B::CNewUINPCShop::BtnProcess()
         }
     }
 
-    const int bx = m_Pos.x + (m_bRepairShop ? 138 : 45);
-    const int bw = m_bRepairShop ? 44 : 100;
-    if (Panel().Hit(bx, m_Pos.y + 395, bw, 20) && SEASON3B::IsRelease(VK_LBUTTON))
+    const auto storyButton = UI::Chronicle::LaunchButton::ForMerchant(m_Pos.x, m_Pos.y, m_bRepairShop);
+    if (storyButton.Hit(Panel()) && SEASON3B::IsRelease(VK_LBUTTON))
     {
         PlayBuffer(SOUND_CLICK01);
         g_pNewUISystem->Show(SEASON3B::INTERFACE_COMMAND_LIST);

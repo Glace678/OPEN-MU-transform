@@ -1,6 +1,8 @@
-// NewUIHelpWindow.cpp: implementation of the CNewUIHelpWindow class.
-//////////////////////////////////////////////////////////////////////
-
+// 组织 F1 参考卡、引导页与键鼠/手柄翻页。
+// UpdateMouseEvent 和 Render 共享同一参考框再做屏幕换算。
+// 参考卡按固定条数，引导页按实际字体与页面宽度换行。
+// 手动打开帮助页不应标记新手引导已经完成。
+// 旧段落缓存只有在内容、字体版本或设备宽度改变时失效。
 #include "stdafx.h"
 #include "Core/Platform/BundledFonts.h"
 #include "UI/NewUI/Dialogs/NewUIHelpWindow.h"
@@ -26,6 +28,7 @@ using namespace SEASON3B;
 namespace
 {
 constexpr int FirstHelpPage = 0;
+constexpr int tutorialChromeHeightPx = 42;
 
 // Page order: reference pages 0..3, then the onboarding sequence:
 // welcome, keyboard/mouse, touch, gamepad, and a closing page.
@@ -96,9 +99,10 @@ UI::Options::Rect HelpAt(UI::Options::Rect r)
 bool SEASON3B::CNewUIHelpWindow::UpdateMouseEvent()
 {
     using namespace UI::Help;
-    const int         width  = m_iIndex < TutorialWelcomePage ? Width : TutorialWidth;
-    const int         height = m_iIndex < TutorialWelcomePage ? referenceHeight(entriesOnCard(m_iIndex, m_card))
-                                                              : 42 + static_cast<int>(m_tutorialLines.size()) * RowPitch;
+    const bool referencePage = m_iIndex < TutorialWelcomePage;
+    const int width = referencePage ? Width : TutorialWidth;
+    const int tutorialHeightPx = tutorialChromeHeightPx + static_cast<int>(m_tutorialLines.size()) * RowPitch;
+    const int height = referencePage ? referenceHeight(entriesOnCard(m_iIndex, m_card)) : tutorialHeightPx;
     UI::Options::Rect frame{(640 - width) / 2, Top, width, height};
     if (!IsVisible() || !HelpAt(frame).contains(MouseX, MouseY))
         return true;
@@ -106,7 +110,10 @@ bool SEASON3B::CNewUIHelpWindow::UpdateMouseEvent()
     {
         const int wheel = MouseWheel;
         MouseWheel      = 0;
-        wheel > 0 ? PreviousPage() : NextPage();
+        if (wheel > 0)
+            PreviousPage();
+        else
+            NextPage();
         return false;
     }
     if (IsPress(VK_LBUTTON))
@@ -401,7 +408,8 @@ void SEASON3B::CNewUIHelpWindow::RenderTutorialPage()
     g_pRenderText->SetFont(g_hFont);
     constexpr int HelpWidth    = TutorialWidth;
     constexpr int tutorialLeft = (640 - HelpWidth) / 2;
-    const int     widthPixels  = static_cast<int>(HelpAt({tutorialLeft + 14, 0, HelpWidth - 28, 1}).w * g_fScreenRate_x);
+    const auto textBounds = HelpAt({tutorialLeft + 14, 0, HelpWidth - 28, 1});
+    const int widthPixels = static_cast<int>(textBounds.w * g_fScreenRate_x);
     if (m_cachedBody != body || m_fontRevision != mu::pixel::Revision() || m_cachedWidth != widthPixels)
     {
         std::wstring content = body;
@@ -421,8 +429,8 @@ void SEASON3B::CNewUIHelpWindow::RenderTutorialPage()
         m_fontRevision = mu::pixel::Revision();
         m_cachedWidth   = widthPixels;
     }
-    HelpFrame(HelpWidth, 42 + static_cast<int>(m_tutorialLines.size()) * RowPitch, I18N::Game::TutorialTitle, m_iIndex,
-              LastHelpPage + 1);
+    const int frameHeightPx = tutorialChromeHeightPx + static_cast<int>(m_tutorialLines.size()) * RowPitch;
+    HelpFrame(HelpWidth, frameHeightPx, I18N::Game::TutorialTitle, m_iIndex, LastHelpPage + 1);
     int y = HelpTop + 34;
     for (const auto& line : m_tutorialLines)
     {

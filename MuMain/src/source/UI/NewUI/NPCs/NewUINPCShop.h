@@ -115,6 +115,7 @@ private:
     void UnloadImages();
 
     bool InventoryProcess();
+    bool InventoryConsumesInput();
     void RequestPurchase(ITEM* item, int index);
     bool BtnProcess();
 
