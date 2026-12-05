@@ -1,3 +1,9 @@
+// Main-frame HUD and skill selector interfaces.
+// Read frame-model state through layout helpers before rendering.
+// The character HUD and skill list share the immutable reference-canvas units.
+// The mouse pathway must keep captured and pass-through input distinct.
+// Persisted hotkey order is shared by number labels and hit tests.
+
 // NewUIMainFrameWindow.h: interface for the CNewUIMainFrameWindow class.
 //
 //////////////////////////////////////////////////////////////////////
@@ -8,6 +14,7 @@
 #pragma once
 
 #include "UI/NewUI/NewUIBase.h"
+#include "Core/Enums/GlobalEnums_1.h"
 #include "Render/Textures/ZzzTexture.h"
 #include "UI/NewUI/NewUI3DRenderMng.h"
 #include "UI/NewUI/Widgets/NewUIButton.h"
@@ -60,7 +67,11 @@ public:
     void RenderItemCount();
 
 private:
-    int  GetHotKeyItemIndex(int iType, bool bItemCount = false);
+    int FindHotKeyItem(int hotKey);
+    struct ItemTypeRange { int high = 0; int low = 0; };
+    ItemTypeRange GetHotKeyTypeRange(int hotKey);
+    int CountHotKeyItems(ItemTypeRange range, int itemLevel);
+    int FindHotKeyItem(ItemTypeRange range, int itemLevel);
     bool GetHotKeyCommonItem(IN int iHotKey, OUT int& iStart, OUT int& iEnd);
     int  GetHotKeyItemCount(int iType);
 
@@ -142,6 +153,21 @@ private:
     bool IsArrayIn(BYTE bySkill);
     void UseHotKey(int iHotKey);
 
+    enum class MouseFlow { NextRegion, PassToWorld, CaptureInHud };
+    MouseFlow UpdateCurrentSkillMouse();
+    MouseFlow UpdateSkillHotKeyMouse();
+    MouseFlow UpdateHoveredHotKey();
+    void ClearEmptyHotKeyHover();
+    void UpdateHoveredSkillTooltip(int skillIndex, float x, float y);
+    void SelectSkillWithClick(int skillIndex);
+    void PickPopupSkill(int skillIndex);
+    bool UpdateOpenSkillGrid();
+    MouseFlow UpdateCharacterSkillGrid(bool& hitGrid);
+    MouseFlow UpdatePetSkillGrid(bool& hitGrid);
+    void RenderOpenSkillGrid();
+    void DrawSkillHotKeyLabel(int skillIndex, float x, float y);
+    void DrawSkillAtlasIcon(ActionSkillType skillType, int iconIndex, int atlasKind, float u, float v,
+                            float x, float y, float width, float height, bool unavailable);
     void RenderSkillIcon(int iIndex, float x, float y, float width, float height);
     void RenderSkillDelay(int iIndex, float x, float y, float width, float height);
     void RenderPetSkill();
@@ -254,6 +280,11 @@ private:
     void RenderGuageAG();
     void RenderGuageSD();
     void RenderExperience();
+    bool UpdateInventoryButton();
+    void OpenFriendWindowFromButton();
+#ifdef PBG_ADD_INGAMESHOP_UI_MAINFRAME
+    bool UpdateCashShopButton();
+#endif
     void RenderHotKeyItemCount();
     void RenderButtons();
     void RenderCharInfoButton();
