@@ -396,8 +396,10 @@ void BMD::EnsureCpuVertices(int mesh) const
     {
         const size_t count = std::clamp<int>(Meshs[mesh].NumVertices, 0, MAX_VERTICES);
         if (count)
+        {
             const auto* savedVertices = m_ClothCopy->positions.data() + m_ClothCopy->offset[mesh];
             std::memcpy(VertexTransform[mesh], savedVertices, count * sizeof(vec3_t));
+        }
     }
     else
         SkinVertices(mesh, m_pCurrentBoneTransform, m_LastTranslate, m_LastSkinScale);
@@ -444,8 +446,10 @@ void BMD::MarkCpuVerticesExternallyWritten(int mesh) const
     {
         const size_t count = std::clamp<int>(Meshs[mesh].NumVertices, 0, MAX_VERTICES);
         if (count)
+        {
             auto* savedVertices = m_ClothCopy->positions.data() + m_ClothCopy->offset[mesh];
             std::memcpy(savedVertices, VertexTransform[mesh], count * sizeof(vec3_t));
+        }
     }
     m_ExternalMask |= uint64_t{1} << mesh;
 }
