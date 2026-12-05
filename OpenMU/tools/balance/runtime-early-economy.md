@@ -9,7 +9,7 @@ The independent candidate still reports 30228 passed and 20 failed checks:
 RF/vitality levels 80 through 98, plus the duplicate level-80 economy check.
 The verifier, thresholds, candidate allocations, and candidate prices were NOT
 changed in this phase. A new repeat is retained in the adjacent lab directory
-at `artifacts/early-economy-runtime-crosscheck/verification.json`.
+in the artifacts directory, under early-economy-runtime-crosscheck; that generated verification.json is not tracked.
 
 Those failures are not a runtime combat acceptance result. The candidate selects
 basic attacks until its learned-skill unlocks and chooses the highest recovery

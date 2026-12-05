@@ -20,7 +20,7 @@ The admin panel is then available at http://admin.docker.localhost/.
 **Security (84-05 / 75-01):**
 - `OPENMU_ADMIN_USER` and `OPENMU_ADMIN_PASSWORD` are **required**; compose
   refuses to start when they are unset. The panel can never be reached
-  anonymously. Run `deploy/quick-start.sh` first to generate them into `.env`.
+  anonymously. Run `../quick-start.sh` first to generate them into `.env`.
 - In the production variant (`docker-compose.prod.yml`) the admin panel router
   is restricted to private source IPs (loopback + RFC1918) via the
   `admin-allowlist@file` middleware in `data-traefik/configurations/dynamic.yml`.

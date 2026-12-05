@@ -56,7 +56,7 @@ the reference; every implementation below is tested against the same vectors.
 | `OpenMU-Android/gm-app/.../ServerAddressPolicy.java` | Java | rejected | parses but only lists the first hextet (stricter) |
 | `OpenMU-HarmonyOS/build-tools/mobile-pairing.cjs` | JavaScript | rejected | not supported |
 | `OpenMU-HarmonyOS/harmony-gm/.../MobileGmClient.ets` | ArkTS | rejected | not supported |
-| `OpenMU/src/.../ListenerAddressResolver.cs` | C# | rejected | rejected with a clear error (deliberate) |
+| `../OpenMU/src/Network/ListenerAddressResolver.cs` | C# | rejected | rejected with a clear error (deliberate) |
 
 `OpenMU-HarmonyOS/build-tools/tests/mobile-pairing.test.cjs` runs the vectors
 above for the build-time validator. The Android and ArkTS clients cover their

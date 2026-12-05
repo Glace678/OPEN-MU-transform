@@ -24,7 +24,7 @@ An existing saved account is never silently replaced with an empty account.
 This option does not bypass authentication or make an unavailable server playable.
 
 To restore manual login in the local package, set `AutomaticGameLogin` to `false`
-in its `Data/Keys/local-settings.json` and restart the launcher.
+in the installed package’s local-settings.json under Data/Keys and restart the launcher.
 After upgrading an older package, restart its local service once so the new
 first-run account is provisioned. The game account is not a GM account.
 

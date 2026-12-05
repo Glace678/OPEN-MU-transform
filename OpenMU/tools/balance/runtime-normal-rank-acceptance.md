@@ -5,7 +5,7 @@ only the approved normal-route adapter. It is not acceptance of the complete num
 
 ## Installed Scope
 
-- Embedded schema-v1 resource: `src/GameLogic/Balance/NormalContentRanks.v1.json`.
+- Embedded schema-v1 resource: `../../src/GameLogic/Balance/NormalContentRanks.v1.json`.
 - Exact key: persistent map definition GUID, original monster number, fixed `normal` difficulty.
 - 135 bindings on 17 distinct map identities, covering ranks 1..400.
 - 50 bindings are in ranks 300..400. All 73 candidate master-instance rows are excluded.

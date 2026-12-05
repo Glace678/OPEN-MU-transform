@@ -97,7 +97,7 @@ The slot is updated in place when the locale switches, so call sites never
 have to be re-read:
 
 ```cpp
-#include "I18N/All.h"
+#include "All.h（I18N 下的生成头）"
 
 g_pRenderText->RenderText(x, y, I18N::Game::SoundVolume);
 ImGui::Text("%s", I18N::Editor::SaveSkills);
@@ -148,7 +148,7 @@ will overflow the buffer if a translated string is longer than expected.
 
 ### Master entry points
 
-`I18N/All.h` exposes the global API:
+`All.h（I18N 下的生成头）` exposes the global API:
 
 ```cpp
 namespace I18N {
@@ -200,7 +200,7 @@ chat and item tooltip rows use the measured font height rather than fixed pixel
 spacing.
 
 The active locale is selected through the Option window's language dropdown
-(see `src/source/UI/NewUI/Options/NewUIOptionWindow.cpp`). It calls
+(see `../src/source/UI/NewUI/Options/NewUIOptionWindow.cpp`). It calls
 `I18N::SetLocale(code)` and persists the choice via `GameConfig.UILocale`
 (the single source of truth for the active locale; on startup
 `src/source/Data/GameConfig/GameConfig` re-applies it).
@@ -254,7 +254,7 @@ automatically without needing their own observer.
 
 There's no per-key "key name shown in red" debug mode today; missing keys
 just fall back. If you want a hard-fail mode for new development, the
-generator is the place to add it (`tools/ResxGen/CppEmitter.cs`).
+generator is the place to add it (`../tools/ResxGen/CppEmitter.cs`).
 
 ## Adding a new string
 
@@ -366,7 +366,7 @@ to the two-letter `zh` code. The client ships complete `zh-CN` resources for
 The first draft for `Game`, `Editor`, and `Metadata` is generated from the
 Traditional Chinese resources with OpenCC's `tw2sp` profile. `Dialog` has no
 Traditional Chinese source and is translated from English. In both cases,
-reviewed Mainland terminology in `tools/Localization/zh-cn-overrides.json`
+reviewed Mainland terminology in `../tools/Localization/zh-cn-overrides.json`
 takes precedence over automatic conversion.
 
 Install the pinned converter and build the localization tool:

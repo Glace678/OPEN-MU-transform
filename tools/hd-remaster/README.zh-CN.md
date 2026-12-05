@@ -67,7 +67,7 @@ python3 -m venv .venv
 
 - `Original/`、`original-sha256.json`：逐文件 SHA-256 校对的私有备份。
 - `pilot-review/index.html`：实际选中样本的初检。默认样本表覆盖多个男女职业五件套、三名 NPC、五只怪（含冰后、红龙）；`compare.py --write-default-manifest roster.json` 导出可编辑清单。自定义版本可用 `--manifest roster.json` 选择真实存在的代表资产。
-- `work/contract-full.json`、`material-links.json`、`assets.json`、`output-sha256.json`：逐文件校验、材质解析、各类平均面数/尺寸与摘要。
+- 运行输出目录中 work 下的 contract-full.json（生成物）、`material-links.json`、`assets.json`、`output-sha256.json`：逐文件校验、材质解析、各类平均面数/尺寸与摘要。
 - `comparisons/index.html`：同光照、同动作、同机位的着色和线框对照。三通道不等于全部加法混合。只有清单显式标记的槽位（例如样机 B 的 `"additive_meshes":{"model":[1]}`）按加法发光显示：黑底透出后景，亮部保留。其余 RGB 保持普通材质，OZT 仍用 Alpha。Alpha 剪影、中心、尺寸和整体色偏有数值门槛；这不是人工美术签收，也不是客户端中的强化流光、粒子或攻城帧率实测。
 - 所有门槛通过才发布新的 `Data/` 覆盖目录。失败时看 `status.json` 及 `work/` 对应日志；完整记录保留在本地，换用新输出路径重跑。
 

@@ -23,10 +23,10 @@
   - [ ] include 整理（仅触碰文件）；LF 行尾全仓归一（建议加 `.gitattributes` 单独提交）。
   - [ ] 剩余 1,244 警告（变量隐藏/有符号无符号/C4189 副作用/疑似缺陷）随 P3–P7 逐文件处理；C4701/4703 单独评审。
 - [~] **P2 Core/Globals 拆解（进行中）**：
-  - [x] include 方向守卫 `tests/arch/check_includes.py`（CTest `arch_core_includes`，基线锁定，当前基线 23）。
-  - [x] `_define.h` 分域：Scene 常量 → `Scenes/SceneConstants.h`；寻路常量 → `Engine/Pathing/PathConstants.h`。
+  - [x] include 方向守卫 `../tests/arch/check_includes.py`（CTest `arch_core_includes`，基线锁定，当前基线 23）。
+  - [x] `_define.h` 分域：Scene 常量 → `../src/source/Scenes/SceneConstants.h`；寻路常量 → `../src/source/Engine/Pathing/PathConstants.h`。
   - [ ] 其余域（Camera/Models/BodyPart/Kinds/Guild/Inventory/Storage 等）继续抽出；消费者改为直接 include 后移除垫片、缩小基线。
-  - [ ] `_enum.h`(5,433) 分域；371 extern 收敛（统计脚本 `tools/list_globals.py` 待补；当前可临时用 `grep -Rc '^extern' src/source` 粗估）。
+  - [ ] `_enum.h`(5,433) 分域；371 extern 收敛（统计脚本 list_globals.py（旧提案中的脚本，未提交） 待补；当前可临时用 `grep -Rc '^extern' src/source` 粗估）。
 - [ ] **P3 Network 拆分**（WSclient 按协议域切割）
 - [ ] **P4 Engine 拆分**（ZzzCharacter/ZzzObject/ZzzInventory）
 - [ ] **P5 Render/Effects 拆分**（三巨头 + MoveHandlers）
@@ -40,47 +40,47 @@
 重新生成：`python tools/list_big_files.py [--threshold N] [--json]`。基线快照：`out/big-files-baseline.txt`。
 
 ### Network（P3）
-- [ ] `src/source/Network/Server/WSclient.cpp` — 15,893
-- [ ] `src/source/Network/Server/WSclient.h` — 3,717
+- [ ] `../src/source/Network/Server/WSclient.cpp` — 15,893
+- [ ] `../src/source/Network/Server/WSclient.h` — 3,717
 
 ### Engine（P4）
-- [ ] `src/source/Engine/Object/ZzzCharacter.cpp` — 15,469
-- [ ] `src/source/Engine/Object/ZzzInventory.cpp` — 7,987
-- [ ] `src/source/Engine/Object/ZzzObject.cpp` — 7,580
-- [ ] `src/source/Engine/Object/ZzzOpenData.cpp` — 4,473
-- [ ] `src/source/Engine/Object/ZzzInterface.cpp` — 4,273
-- [ ] `src/source/Engine/Object/ZzzInfomation.cpp` — 3,650
+- [ ] `../src/source/Engine/Object/ZzzCharacter.cpp` — 15,469
+- [ ] `../src/source/Engine/Object/ZzzInventory.cpp` — 7,987
+- [ ] `../src/source/Engine/Object/ZzzObject.cpp` — 7,580
+- [ ] `../src/source/Engine/Object/ZzzOpenData.cpp` — 4,473
+- [ ] `../src/source/Engine/Object/ZzzInterface.cpp` — 4,273
+- [ ] `../src/source/Engine/Object/ZzzInfomation.cpp` — 3,650
 
 ### Render（P5）
-- [ ] `src/source/Render/Effects/Behaviors/MoveHandlers.cpp` — 10,537
-- [ ] `src/source/Render/Effects/ZzzEffect.cpp` — 9,799
-- [ ] `src/source/Render/Effects/ZzzEffectParticle.cpp` — 9,378
-- [ ] `src/source/Render/Effects/ZzzEffectJoint.cpp` — 7,372
-- [ ] `src/source/Render/Renderer/MuRendererSDLGpu.cpp` — 4,767
-- [ ] `src/source/Render/Models/ZzzBMD.cpp` — 3,550
-- [ ] `src/source/Render/Terrain/ZzzLodTerrain.cpp` — 3,287
+- [ ] `../src/source/Render/Effects/Behaviors/MoveHandlers.cpp` — 10,537
+- [ ] `../src/source/Render/Effects/ZzzEffect.cpp` — 9,799
+- [ ] `../src/source/Render/Effects/ZzzEffectParticle.cpp` — 9,378
+- [ ] `../src/source/Render/Effects/ZzzEffectJoint.cpp` — 7,372
+- [ ] MuRendererSDLGpu.cpp（旧目录规划中的文件，未提交） — 4,767
+- [ ] `../src/source/Render/Models/ZzzBMD.cpp` — 3,550
+- [ ] `../src/source/Render/Terrain/ZzzLodTerrain.cpp` — 3,287
 
 ### UI（P6）
-- [ ] `src/source/UI/NewUI/Dialogs/NewUICustomMessageBox.cpp` — 7,409
-- [ ] `src/source/UI/Legacy/UIControls.cpp` — 6,422
-- [ ] `src/source/UI/Legacy/UIWindows.cpp` — 5,820
-- [ ] `src/source/UI/NewUI/Dialogs/NewUICommonMessageBox.cpp` — 3,638
-- [ ] `src/source/UI/NewUI/NewUIMuHelper.cpp` — 3,371
-- [ ] `src/source/UI/NewUI/HUD/NewUIMainFrameWindow.cpp` — 2,791
-- [ ] `src/source/UI/NewUI/NewUISystem.cpp` — 2,533
+- [ ] `../src/source/UI/NewUI/Dialogs/NewUICustomMessageBox.cpp` — 7,409
+- [ ] `../src/source/UI/Legacy/UIControls.cpp` — 6,422
+- [ ] `../src/source/UI/Legacy/UIWindows.cpp` — 5,820
+- [ ] `../src/source/UI/NewUI/Dialogs/NewUICommonMessageBox.cpp` — 3,638
+- [ ] `../src/source/UI/NewUI/NewUIMuHelper.cpp` — 3,371
+- [ ] `../src/source/UI/NewUI/HUD/NewUIMainFrameWindow.cpp` — 2,791
+- [ ] `../src/source/UI/NewUI/NewUISystem.cpp` — 2,533
 
 ### World（P7）
-- [ ] `src/source/World/GameMaps/GMEmpireGuardian1.cpp` — 2,996
-- [ ] `src/source/World/GameMaps/GM_Raklion.cpp` — 2,946
-- [ ] `src/source/World/GameMaps/GMCrywolf1st.cpp` — 2,743
-- [ ] `src/source/World/GameMaps/GMHellas.cpp` — 2,275
-- [ ] `src/source/World/GameMaps/GMBattleCastle.cpp` — 2,105
+- [ ] `../src/source/World/GameMaps/GMEmpireGuardian1.cpp` — 2,996
+- [ ] `../src/source/World/GameMaps/GM_Raklion.cpp` — 2,946
+- [ ] `../src/source/World/GameMaps/GMCrywolf1st.cpp` — 2,743
+- [ ] `../src/source/World/GameMaps/GMHellas.cpp` — 2,275
+- [ ] `../src/source/World/GameMaps/GMBattleCastle.cpp` — 2,105
 
 ### Core / App / Dotnet（P2 / P8）
-- [ ] `src/source/Core/Globals/_enum.h` — 5,433（P2 地基，最先拆）
-- [ ] `src/source/App/Platform/Windows/Winmain.cpp` — 2,317
-- [ ] `src/source/Dotnet/PacketFunctions_ClientToServer.cpp` — 2,131
-- [ ] `src/source/Dotnet/PacketFunctions_ClientToServer.h` — 2,083
+- [ ] `../src/source/Core/Globals/_enum.h` — 5,433（P2 地基，最先拆）
+- [ ] `../src/source/App/Platform/Windows/Winmain.cpp` — 2,317
+- [ ] `../src/source/Dotnet/PacketFunctions_ClientToServer.cpp` — 2,131
+- [ ] `../src/source/Dotnet/PacketFunctions_ClientToServer.h` — 2,083
 
 ## 目标终态目录
 
@@ -102,7 +102,7 @@ src/source/
 ## 本地工具链
 
 - VS（MSVC 14.50，x86）+ Ninja Multi-Config，构建树 `out/build/windows-x86`。
-- vcpkg 本地经典模式：`D:\vcpkg`（x86-windows：openssl、curl）。安装脚本 `scripts/setup_vcpkg_local.sh`。
+- vcpkg 本地经典模式：`D:\vcpkg`（x86-windows：openssl、curl）。安装脚本 `../scripts/setup_vcpkg_local.sh`。
 - 一键验证：`scripts/refactor-smoke.sh [--configure]`（configure → build Main+tests → ctest）。
 
 ## 冒烟 5 步（每 Phase 结束，连本地 OpenMU 服）

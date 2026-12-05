@@ -57,7 +57,7 @@
    -POPENMU_MOBILE_PACKAGE_KEY=<mobile-server-settings.json 中的 MobilePackageKey>`
    构建成功（APK 约 1.07 GB，资源内置）。
 3. 模拟器 /data 空间不足以覆盖安装，先备份应用偏好
-   （`acceptance/openmu-mobile-prefs-backup.xml`）后卸载重装，装后经 run-as 恢复偏好。
+   （本地生成的 openmu-mobile-prefs-backup.xml，未入库）后卸载重装，装后经 run-as 恢复偏好。
 4. 安装后校验 `/data/app/.../lib/arm64/libmain.so` SHA256 = `3cacdee6...`，
    证明修复库随 APK 正式分发，不再依赖热替换。
 5. 回归：dragtest/DragElf1 登录进入 Noria，打开背包，把战士之戒从第 2 行第 1 格

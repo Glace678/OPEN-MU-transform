@@ -33,7 +33,7 @@ Windows; it runs under Linux and macOS as well.
 
 1. Open the OpenMU solution with Visual Studio.
 2. Right click the solution and select *Restore NuGet Packages*.
-3. Edit `src/Persistence/EntityFramework/ConnectionSettings.xml` so that the
+3. Edit `../../../src/Persistence/EntityFramework/ConnectionSettings.xml` so that the
    connection strings are correct. Only the user/password of the **first and
    second** connection string need to be correct — the server will try to create
    the other roles specified by the settings.

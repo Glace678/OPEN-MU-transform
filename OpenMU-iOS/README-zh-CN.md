@@ -46,7 +46,7 @@ GM App 共用，未来若需要 SwiftUI 原生 GM App 可直接复用该 API。
 
 | 组件 | Android | HarmonyOS | iOS |
 |---|---|---|---|
-| 引擎入口 | `Platform/Android/main.cpp` | `Platform/HarmonyOS/main.cpp` | `Platform/iOS/main.mm` |
+| 引擎入口 | `../MuMain/src/source/App/Platform/Android/main.cpp` | `../MuMain/src/source/App/Platform/HarmonyOS/main.cpp` | `Platform/iOS/main.mm` |
 | 工程 | `OpenMU-Android/`（Gradle） | `OpenMU-HarmonyOS/`（hvigor ×3） | `OpenMU-iOS/`（CMake→Xcode） |
 | 渲染 | gl4es→GLES | gl4es→GLES | gl4es→GLES2 或 Metal（**待验证**） |
 | 协议库 | NativeAOT linux-bionic-arm64 | NativeAOT linux-ohos/bionic-arm64 | NativeAOT ios-arm64（**实验**） |

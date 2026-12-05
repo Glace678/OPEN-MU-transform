@@ -6,7 +6,7 @@ description: What lives in which project of the OpenMU solution.
 
 # Solution structure
 
-The solution is at `src/MUnique.OpenMU.sln`. Each project has a `Readme.md` next
+The solution is at `../../../src/MUnique.OpenMU.sln`. Each project has a `Readme.md` next
 to its code with the details; this page is the map.
 
 ## Servers and game logic

@@ -21,12 +21,12 @@ this codebase. Follow the style of surrounding code where the rules don't speak.
 ## Build setup
 
 The project uses CMake. Supported build environments and setup steps are
-documented in [`docs/build/README.md`](docs/build/README.md).
+documented in [`../CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 Quick references:
 
 - Requirements and IDE-specific instructions: [`README.md`](README.md).
-- Cross-platform / WSL build details: [`docs/build/README.md`](docs/build/README.md).
+- Cross-platform / WSL build details: [`../CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 ## Branch and PR conventions
 

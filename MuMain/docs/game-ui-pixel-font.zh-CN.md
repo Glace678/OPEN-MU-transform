@@ -6,7 +6,7 @@
 
 [打包清单、原文件名和 SHA-256](../resources/gamefonts/assets/mu-ui/outlines.txt) 对应四个未修改的上游文件，共 40,360,932 字节，分为 79 个资源块。CMake 配置时验证每块 SHA-256 和每个字包总长，避免损坏的字库进入解析器。Windows 从 EXE 的 RCDATA、Android 从 APK 的 assets、其他桌面端从只读程序段读取。普通维护者不用运行制包脚本；更新字库时，在拥有上述原版文件和许可证的情况下运行 [package_outlines.py](../tools/fonts/package_outlines.py)。[上游、作者与许可证](../resources/gamefonts/assets/mu-ui/OUTLINE-NOTICE.txt)。
 
-`Core/Text/OutlineText.cpp` 用随库 stb_truetype 把字形直接光栅化到目标像素高度。测量、折行与绘制共享小数进位的 advance、对偶字距和基线。度量/覆盖位图只在需要时生成，缓存按字体、字形与像素高度区分。一个中文字或一段拉丁文缺字时回退到 GNU Unifont 衍生的 MU Grid 16；整个矢量字包都没有时，整行回到原来的测量与绘制。两级都没有的 Unicode 字符保留可见替代符。这里使用的是**单通道灰度抗锯齿，不是依赖显示器排列的 RGB 子像素着色**。支持 UTF-16 代理对、常见组合标记与不拆分这些文本簇的折行，不承诺完整复杂文字塑形或彩色 emoji。
+`../src/source/Core/Text/OutlineText.cpp` 用随库 stb_truetype 把字形直接光栅化到目标像素高度。测量、折行与绘制共享小数进位的 advance、对偶字距和基线。度量/覆盖位图只在需要时生成，缓存按字体、字形与像素高度区分。一个中文字或一段拉丁文缺字时回退到 GNU Unifont 衍生的 MU Grid 16；整个矢量字包都没有时，整行回到原来的测量与绘制。两级都没有的 Unicode 字符保留可见替代符。这里使用的是**单通道灰度抗锯齿，不是依赖显示器排列的 RGB 子像素着色**。支持 UTF-16 代理对、常见组合标记与不拆分这些文本簇的折行，不承诺完整复杂文字塑形或彩色 emoji。
 
 ## 字号与宽屏
 

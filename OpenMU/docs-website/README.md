@@ -95,5 +95,5 @@ fail before the merge and not after it.
   documentation stays next to the code in `docs/` and `src/*/Readme.md`; this
   site links to it.
 * Use relative links between doc pages **including the `.md` extension**
-  (`../admin-panel/setup.md`) — Docusaurus resolves and validates those.
+  (`docs/admin-panel/setup.md`) — Docusaurus resolves and validates those.
 * Screenshots go to `static/img/` and are referenced as `/img/name.png`.

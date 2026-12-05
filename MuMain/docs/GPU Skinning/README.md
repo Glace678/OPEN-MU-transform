@@ -30,7 +30,7 @@ This documentation details the architecture, design decisions, milestone catalog
 
 ## Architectural Highlights
 
-- **Zero-CPU Skeletal Skinning**: Character, monster, equipment, weapon, wing, and mount meshes perform skeletal bone transformation directly in the vertex shader, freeing significant CPU resources. The authoritative shader source is the embedded `g_szBMDMeshVert` string in [`Render/Shaders/BMDMeshShader.cpp`](../../src/source/Render/Shaders/BMDMeshShader.cpp) — **not** `Render/Shaders/glsl/bmd_mesh.vert`, which is a stale, non-runtime-loaded snapshot (see the caution in [GPU Skinning Architecture](gpu-skinning-architecture.md)).
+- **Zero-CPU Skeletal Skinning**: Character, monster, equipment, weapon, wing, and mount meshes perform skeletal bone transformation directly in the vertex shader, freeing significant CPU resources. The authoritative shader source is the embedded `g_szBMDMeshVert` string in [`../../src/source/Render/Shaders/BMDMeshShader.cpp`](../../src/source/../../src/source/Render/Shaders/BMDMeshShader.cpp) — **not** `Render/Shaders/glsl/bmd_mesh.vert`, which is a stale, non-runtime-loaded snapshot (see the caution in [GPU Skinning Architecture](gpu-skinning-architecture.md)).
 - **Render Hardware Interface (RHI)**: Modernized graphics abstraction layer (`RHI.h`) decoupling low-level driver state, shaders, textures, and vertex buffers from client application code.
 - **Core Profile Conformance**: Retirement of legacy immediate mode (`glBegin`/`glEnd`), `glPushMatrix`/`glPopMatrix`, and FFP matrix stack operations in favor of UBO-driven GLSL 3.3 Core Profile pipelines.
 - **Interleaved Streaming VBOs**: High-efficiency dynamic vertex buffer streaming (`[Pos | UV | Color]` interleaving) eliminating runtime heap allocations during draw passes.
@@ -42,11 +42,11 @@ This documentation details the architecture, design decisions, milestone catalog
 
 | Subsystem | Key Files | Description |
 |---|---|---|
-| **RHI Core** | [`Render/RHI/RHI.h`](../../src/source/Render/RHI/RHI.h) | Abstract rendering hardware interface definitions. |
-| **Model & Mesh Shader** | [`Render/Shaders/BMDMeshShader.cpp`](../../src/source/Render/Shaders/BMDMeshShader.cpp)<br>[`Render/Models/ZzzBMD.cpp`](../../src/source/Render/Models/ZzzBMD.cpp) | BMD mesh skinning shader, static/dynamic VBO management, matrix caching. |
-| **Uniform Buffers** | [`Render/Core/GlobalUBO.h`](../../src/source/Render/Core/GlobalUBO.h)<br>[`Render/Core/BoneUBO.h`](../../src/source/Render/Core/BoneUBO.h) | Uniform Buffer Objects for Camera/Model matrices (`Slot 0`), SceneData (`Slot 1`), Skeletal Bones (`Slot 2`, `vec4[600]` — 3 affine rows per bone since `GLP-11`) and per-draw `BMDFlags` (`Slot 6`). |
-| **Immediate Renderer** | [`Render/Core/ImmediateRenderer.cpp`](../../src/source/Render/Core/ImmediateRenderer.cpp) | Dynamic quad/fan topology decomposition and 2D/3D immediate-mode submission. |
-| **Item Specular Shader** | [`Render/Shaders/ItemSpecularShader.cpp`](../../src/source/Render/Shaders/ItemSpecularShader.cpp) | Modern single-pass GPU shader for +7 through +15 equipment shine & chrome effects. |
+| **RHI Core** | [`../../src/source/Render/RHI/RHI.h`](../../src/source/../../src/source/Render/RHI/RHI.h) | Abstract rendering hardware interface definitions. |
+| **Model & Mesh Shader** | [`../../src/source/Render/Shaders/BMDMeshShader.cpp`](../../src/source/../../src/source/Render/Shaders/BMDMeshShader.cpp)<br>[`../../src/source/Render/Models/ZzzBMD.cpp`](../../src/source/../../src/source/Render/Models/ZzzBMD.cpp) | BMD mesh skinning shader, static/dynamic VBO management, matrix caching. |
+| **Uniform Buffers** | [`../../src/source/Render/Core/GlobalUBO.h`](../../src/source/../../src/source/Render/Core/GlobalUBO.h)<br>[`../../src/source/Render/Core/BoneUBO.h`](../../src/source/../../src/source/Render/Core/BoneUBO.h) | Uniform Buffer Objects for Camera/Model matrices (`Slot 0`), SceneData (`Slot 1`), Skeletal Bones (`Slot 2`, `vec4[600]` — 3 affine rows per bone since `GLP-11`) and per-draw `BMDFlags` (`Slot 6`). |
+| **Immediate Renderer** | [`../../src/source/Render/Core/ImmediateRenderer.cpp`](../../src/source/../../src/source/Render/Core/ImmediateRenderer.cpp) | Dynamic quad/fan topology decomposition and 2D/3D immediate-mode submission. |
+| **Item Specular Shader** | [`../../src/source/Render/Shaders/ItemSpecularShader.cpp`](../../src/source/../../src/source/Render/Shaders/ItemSpecularShader.cpp) | Modern single-pass GPU shader for +7 through +15 equipment shine & chrome effects. |
 
 ---
 
