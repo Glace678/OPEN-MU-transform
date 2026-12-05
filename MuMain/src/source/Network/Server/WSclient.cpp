@@ -3566,12 +3566,51 @@ void ReceiveDamage(const BYTE* ReceiveBuffer)
         PublishHaptic(Core::Haptics::HapticEvent::Injured);
 }
 
-void ReceiveAttackDamageCastle(CHARACTER* c, OBJECT* o, const bool success, const int key, const int damage,
-                               const int shieldDamage, const int damageType, const bool bRepeatedly,
-                               const bool bEndRepeatedly, const bool bDoubleEnable, const bool bComboEnable)
+struct AttackHit
+{
+    int key;
+    int damage;
+    int shieldDamage;
+    int damageType;
+    bool success;
+    bool repeatedly;
+    bool endRepeatedly;
+    bool doubleHit;
+    bool comboHit;
+};
+
+static void ApplyReceivedHeroDamage(int damage, int shieldDamage)
+{
+    if (damage >= CharacterAttribute->Life)
+        CharacterAttribute->Life = 0;
+    else
+        CharacterAttribute->Life -= damage;
+
+    if (shieldDamage >= CharacterAttribute->Shield)
+        CharacterAttribute->Shield = 0;
+    else
+        CharacterAttribute->Shield -= shieldDamage;
+}
+
+static void PlayReceivedMagicDefenseEffect(OBJECT* victim)
+{
+    if (!g_isCharacterBuff(victim, eBuff_WizDefense) || victim->Type != MODEL_PLAYER ||
+        AttackPlayer < 0 || AttackPlayer >= MAX_CHARACTERS_CLIENT)
+        return;
+
+    const OBJECT& attacker = CharactersClient[AttackPlayer].Object;
+    const float angle = CreateAngle2D(attacker.Position, victim->Position);
+    if (fabs(angle - attacker.Angle[2]) < 10.f)
+    {
+        vec3_t effectAngle = {0.0f, 0.0f, angle + 180.f};
+        CreateEffect(MODEL_MAGIC_CAPSULE2, victim->Position, effectAngle, victim->Light, 0, victim);
+    }
+}
+
+static void ReceiveAttackDamageCastle(CHARACTER* c, OBJECT* o, const AttackHit& hit)
 {
     vec3_t Light;
-    int    accumDamage = shieldDamage + damage;
+    int    accumDamage = hit.shieldDamage + hit.damage;
     int    rstDamage   = -1;
     float  rstScale    = 0.8f;
     Vector(0.5f, 0.5f, 0.5f, Light);
@@ -3594,7 +3633,7 @@ void ReceiveAttackDamageCastle(CHARACTER* c, OBJECT* o, const bool success, cons
     }
     else
     {
-        if (key == HeroKey)
+        if (hit.key == HeroKey)
         {
             Vector(1.f, 1.f, 1.f, Light);
         }
@@ -3604,253 +3643,249 @@ void ReceiveAttackDamageCastle(CHARACTER* c, OBJECT* o, const bool success, cons
         }
     }
 
-    if (success)
+    if (hit.success)
     {
-        SetPlayerShock(c, damage);
+        SetPlayerShock(c, hit.damage);
         Vector(1.f, 0.f, 0.f, Light);
-        if (key == HeroKey)
-        {
-            if (damage >= CharacterAttribute->Life)
-                CharacterAttribute->Life = 0;
-            else
-                CharacterAttribute->Life -= damage;
-
-            if (shieldDamage >= CharacterAttribute->Shield)
-                CharacterAttribute->Shield = 0;
-            else
-                CharacterAttribute->Shield -= shieldDamage;
-        }
-
-        CreatePoint(o->Position, rstDamage, Light, rstScale);
+        if (hit.key == HeroKey)
+            ApplyReceivedHeroDamage(hit.damage, hit.shieldDamage);
     }
     else
     {
-        if (key == HeroKey)
+        if (hit.key == HeroKey)
         {
-            if (damage >= CharacterAttribute->Life)
-                CharacterAttribute->Life = 0;
-            else
-                CharacterAttribute->Life -= damage;
-
-            if (shieldDamage >= CharacterAttribute->Shield)
-                CharacterAttribute->Shield = 0;
-            else
-                CharacterAttribute->Shield -= shieldDamage;
-
-            if (g_isCharacterBuff(o, eBuff_WizDefense) && o->Type == MODEL_PLAYER && AttackPlayer >= 0 &&
-                AttackPlayer < MAX_CHARACTERS_CLIENT)
-            {
-                CHARACTER* cm     = &CharactersClient[AttackPlayer];
-                OBJECT*    om     = &cm->Object;
-                float      fAngle = CreateAngle2D(om->Position, o->Position);
-                if (fabs(fAngle - om->Angle[2]) < 10.f)
-                {
-                    vec3_t Angle = {0.0f, 0.0f, fAngle + 180.f};
-                    CreateEffect(MODEL_MAGIC_CAPSULE2, o->Position, Angle, o->Light, 0, o);
-                }
-            }
+            ApplyReceivedHeroDamage(hit.damage, hit.shieldDamage);
+            PlayReceivedMagicDefenseEffect(o);
 #ifdef _PVP_ADD_MOVE_SCROLL
             if (Damage > 0)
                 g_MurdererMove.CancelMove();
 #endif  // _PVP_ADD_MOVE_SCROLL
         }
-        else
+        else if (c->MonsterIndex != MONSTER_ILLUSION_OF_KUNDUN_7 && rand_fps_check(2))
         {
-            if (c->MonsterIndex != MONSTER_ILLUSION_OF_KUNDUN_7 && rand_fps_check(2))
-            {
-                SetPlayerShock(c, damage);
-            }
+            SetPlayerShock(c, hit.damage);
         }
 
-        if (damageType == 4)
-        {
+        if (hit.damageType == 4)
             Vector(1.f, 0.f, 1.f, Light);
-        }
-
-        CreatePoint(o->Position, rstDamage, Light, rstScale);
     }
 
-    c->Hit = damage;
+    CreatePoint(o->Position, rstDamage, Light, rstScale);
+    c->Hit = hit.damage;
 }
 
-void ReceiveAttackDamage(CHARACTER* c, OBJECT* o, const bool success, const int key, const int damage,
-                         const int shieldDamage, const int damageType, const bool bRepeatedly,
-                         const bool bEndRepeatedly, const bool bDoubleEnable, const bool bComboEnable)
+static float ChooseIncomingDamageColor(const AttackHit& hit, vec3_t Light)
 {
-    vec3_t Light;
-    if (success)
+    float scale = 15.f;
+    if (hit.damage == 0)
     {
-        SetPlayerShock(c, damage);
-        Vector(1.f, 0.f, 0.f, Light);
-
-        CreatePoint(o->Position, damage, Light);
-
-        if (shieldDamage > 0)
+        if (hit.key == HeroKey)
         {
-            vec3_t nPosShieldDamage;
-            Vector(0.8f, 1.f, 0.f, Light);
-            nPosShieldDamage[0] = o->Position[0];
-            nPosShieldDamage[1] = o->Position[1];
-            nPosShieldDamage[2] = o->Position[2] + 25.f;
-            CreatePoint(nPosShieldDamage, shieldDamage, Light);
+            Vector(1.f, 1.f, 1.f, Light);
         }
-
-        if (key == HeroKey)
+        else
         {
-            if (damage >= CharacterAttribute->Life)
-                CharacterAttribute->Life = 0;
-            else
-                CharacterAttribute->Life -= damage;
-
-            if (shieldDamage >= CharacterAttribute->Shield)
-                CharacterAttribute->Shield = 0;
-            else
-                CharacterAttribute->Shield -= shieldDamage;
+            Vector(0.5f, 0.5f, 0.5f, Light);
         }
     }
     else
     {
-        if (key == HeroKey)
+        switch (hit.damageType)
         {
-            if (damage >= CharacterAttribute->Life)
-                CharacterAttribute->Life = 0;
-            else
-                CharacterAttribute->Life -= damage;
-
-            if (shieldDamage >= CharacterAttribute->Shield)
-                CharacterAttribute->Shield = 0;
-            else
-                CharacterAttribute->Shield -= shieldDamage;
-
-            if (g_isCharacterBuff(o, eBuff_WizDefense) && o->Type == MODEL_PLAYER && AttackPlayer >= 0 &&
-                AttackPlayer < MAX_CHARACTERS_CLIENT)
-            {
-                CHARACTER* cm     = &CharactersClient[AttackPlayer];
-                OBJECT*    om     = &cm->Object;
-                float      fAngle = CreateAngle2D(om->Position, o->Position);
-                if (fabs(fAngle - om->Angle[2]) < 10.f)
+            case 0:  //	DT_NONE
+                if (hit.key == HeroKey)
                 {
-                    vec3_t Angle = {0.0f, 0.0f, fAngle + 180.f};
-                    CreateEffect(MODEL_MAGIC_CAPSULE2, o->Position, Angle, o->Light, 0, o);
+                    Vector(1.f, 0.f, 0.f, Light);
                 }
-            }
-        }
-        else
-        {
-            if (c->MonsterIndex != MONSTER_ILLUSION_OF_KUNDUN_7 && rand_fps_check(2))
-            {
-                SetPlayerShock(c, damage);
-            }
-        }
-        float scale = 15.f;
-        if (damage == 0)
-        {
-            if (key == HeroKey)
-            {
-                Vector(1.f, 1.f, 1.f, Light);
-            }
-            else
-            {
-                Vector(0.5f, 0.5f, 0.5f, Light);
-            }
-        }
-        else
-        {
-            switch (damageType)
-            {
-                case 0:  //	DT_NONE
-                    if (key == HeroKey)
-                    {
-                        Vector(1.f, 0.f, 0.f, Light);
-                    }
-                    else
-                    {
-                        Vector(1.f, 0.6f, 0.f, Light);
-                    }
-                    break;
-                case 1:  //	DT_PERFECT
-                    scale = 50.f;
-                    Vector(0.0f, 1.f, 1.f, Light);
-                    break;
-                case 2:  //	DT_EXCELLENT
-                    scale = 50.f;
-                    Vector(0.f, 1.f, 0.6f, Light);
-                    break;
-                case 3:  //	DT_CRITICAL
-                    scale = 50.f;
-                    Vector(0.f, 0.6f, 1.f, Light);
-                    break;
-                case 4:  //	DT_MIRROR
-                    Vector(1.f, 0.f, 1.f, Light);
-                    break;
-                case 5:  //	DT_POSION
-                    Vector(0.f, 1.f, 0.f, Light);
-                    break;
-                case 6:  //	DT_DOT
-                    Vector(0.7f, 0.4f, 1.0f, Light);
-                    break;
-                default:
-                    Vector(1.f, 1.f, 1.f, Light);
-                    break;
-            }
-
-            if (bComboEnable)
-            {
+                else
+                {
+                    Vector(1.f, 0.6f, 0.f, Light);
+                }
+                break;
+            case 1:  //	DT_PERFECT
                 scale = 50.f;
-            }
+                Vector(0.0f, 1.f, 1.f, Light);
+                break;
+            case 2:  //	DT_EXCELLENT
+                scale = 50.f;
+                Vector(0.f, 1.f, 0.6f, Light);
+                break;
+            case 3:  //	DT_CRITICAL
+                scale = 50.f;
+                Vector(0.f, 0.6f, 1.f, Light);
+                break;
+            case 4:  //	DT_MIRROR
+                Vector(1.f, 0.f, 1.f, Light);
+                break;
+            case 5:  //	DT_POSION
+                Vector(0.f, 1.f, 0.f, Light);
+                break;
+            case 6:  //	DT_DOT
+                Vector(0.7f, 0.4f, 1.0f, Light);
+                break;
+            default:
+                Vector(1.f, 1.f, 1.f, Light);
+                break;
         }
 
-        if (bRepeatedly || bEndRepeatedly)
+        if (hit.comboHit)
         {
-            g_CMonkSystem.SetRepeatedly(damage, damageType, bDoubleEnable, bEndRepeatedly);
-            if (bEndRepeatedly)
-            {
-                g_CMonkSystem.RenderRepeatedly(key, o);
-            }
-        }
-        else if (damage == 0)
-            CreatePoint(o->Position, -1, Light);
-        else
-        {
-            if (bComboEnable)
-            {
-                vec3_t Position, Light2;
-                VectorCopy(o->Position, Position);
-                Vector(Light[0] - 0.4f, Light[1] - 0.4f, Light[2] - 0.4f, Light2);
-                CreatePoint(Position, damage, Light2, scale);
-                Position[2] += 10.f;
-                Vector(Light[0] - 0.2f, Light[1] - 0.2f, Light[2] - 0.2f, Light2);
-                CreatePoint(Position, damage, Light2, scale + 5.f);
-                Position[2] += 10.f;
-                CreatePoint(Position, damage, Light, scale + 10.f);
-            }
-            else if (bDoubleEnable)  //  Double Damage
-            {
-                vec3_t Position, Light2;
-                VectorCopy(o->Position, Position);
-                Vector(Light[0] - 0.4f, Light[1] - 0.4f, Light[2] - 0.4f, Light2);
-                CreatePoint(Position, damage, Light2, scale);
-                Position[2] += 10.f;
-                Vector(Light[0] - 0.2f, Light[1] - 0.2f, Light[2] - 0.2f, Light2);
-                CreatePoint(Position, damage, Light2, scale + 5.f);
-            }
-
-            CreatePoint(o->Position, damage, Light, scale);
-        }
-
-        if (shieldDamage > 0)
-        {
-            vec3_t nPosShieldDamage;
-            Vector(0.8f, 1.f, 0.f, Light);
-            nPosShieldDamage[0] = o->Position[0];
-            nPosShieldDamage[1] = o->Position[1];
-            nPosShieldDamage[2] = o->Position[2] + 25.f;
-            CreatePoint(nPosShieldDamage, shieldDamage, Light);
+            scale = 50.f;
         }
     }
-    c->Hit = damage;
+    return scale;
+}
 
-    g_ConsoleDebug->Write(MCD_RECEIVE, L"0x15 [ReceiveAttackDamage(%d %d)]", AttackPlayer, damage);
+static void DrawIncomingDamage(OBJECT* o, const AttackHit& hit, vec3_t Light, float scale)
+{
+    if (hit.repeatedly || hit.endRepeatedly)
+    {
+        g_CMonkSystem.SetRepeatedly(hit.damage, hit.damageType, hit.doubleHit, hit.endRepeatedly);
+        if (hit.endRepeatedly)
+        {
+            g_CMonkSystem.RenderRepeatedly(hit.key, o);
+        }
+    }
+    else if (hit.damage == 0)
+        CreatePoint(o->Position, -1, Light);
+    else
+    {
+        if (hit.comboHit)
+        {
+            vec3_t Position, Light2;
+            VectorCopy(o->Position, Position);
+            Vector(Light[0] - 0.4f, Light[1] - 0.4f, Light[2] - 0.4f, Light2);
+            CreatePoint(Position, hit.damage, Light2, scale);
+            Position[2] += 10.f;
+            Vector(Light[0] - 0.2f, Light[1] - 0.2f, Light[2] - 0.2f, Light2);
+            CreatePoint(Position, hit.damage, Light2, scale + 5.f);
+            Position[2] += 10.f;
+            CreatePoint(Position, hit.damage, Light, scale + 10.f);
+        }
+        else if (hit.doubleHit)  //  Double Damage
+        {
+            vec3_t Position, Light2;
+            VectorCopy(o->Position, Position);
+            Vector(Light[0] - 0.4f, Light[1] - 0.4f, Light[2] - 0.4f, Light2);
+            CreatePoint(Position, hit.damage, Light2, scale);
+            Position[2] += 10.f;
+            Vector(Light[0] - 0.2f, Light[1] - 0.2f, Light[2] - 0.2f, Light2);
+            CreatePoint(Position, hit.damage, Light2, scale + 5.f);
+        }
+
+        CreatePoint(o->Position, hit.damage, Light, scale);
+    }
+}
+
+static void DrawIncomingShieldDamage(OBJECT* o, int shieldDamage)
+{
+    if (shieldDamage <= 0)
+        return;
+
+    vec3_t position;
+    vec3_t light;
+    Vector(0.8f, 1.f, 0.f, light);
+    position[0] = o->Position[0];
+    position[1] = o->Position[1];
+    position[2] = o->Position[2] + 25.f;
+    CreatePoint(position, shieldDamage, light);
+}
+
+static void ReceiveAttackDamage(CHARACTER* c, OBJECT* o, const AttackHit& hit)
+{
+    vec3_t light;
+    if (hit.success)
+    {
+        SetPlayerShock(c, hit.damage);
+        Vector(1.f, 0.f, 0.f, light);
+        CreatePoint(o->Position, hit.damage, light);
+        DrawIncomingShieldDamage(o, hit.shieldDamage);
+        if (hit.key == HeroKey)
+            ApplyReceivedHeroDamage(hit.damage, hit.shieldDamage);
+    }
+    else
+    {
+        if (hit.key == HeroKey)
+        {
+            ApplyReceivedHeroDamage(hit.damage, hit.shieldDamage);
+            PlayReceivedMagicDefenseEffect(o);
+        }
+        else if (c->MonsterIndex != MONSTER_ILLUSION_OF_KUNDUN_7 && rand_fps_check(2))
+        {
+            SetPlayerShock(c, hit.damage);
+        }
+
+        const auto scale = ChooseIncomingDamageColor(hit, light);
+        DrawIncomingDamage(o, hit, light, scale);
+        DrawIncomingShieldDamage(o, hit.shieldDamage);
+    }
+
+    c->Hit = hit.damage;
+    g_ConsoleDebug->Write(MCD_RECEIVE, L"0x15 [ReceiveAttackDamage(%d %d)]", AttackPlayer, hit.damage);
+}
+
+static void PublishDesktopHitFeedback(CHARACTER* target, OBJECT* object, const AttackHit& hit)
+{
+    // A summon packet can be relayed to its owner without crediting that owner for the attack.
+    const bool outgoing = target->OwnerID[0] == 0 && (IsMonster(target) || object->Type == MODEL_PLAYER);
+    auto* state = HeroCombatFeedback();
+    if (!state)
+        return;
+
+    const bool actualDamage = hit.damage > 0 || hit.shieldDamage > 0;
+    const bool localVictim = hit.key == HeroKey;
+    const auto cue = Network::Server::HitFeedback(
+        localVictim, outgoing, actualDamage, hit.damageType, hit.doubleHit || hit.comboHit);
+    if (!cue)
+        return;
+    if (localVictim)
+    {
+        ControllerCue(*cue);
+        return;
+    }
+
+    constexpr unsigned normalHitGrade = 0;
+    constexpr unsigned criticalHitGrade = 1;
+    constexpr unsigned heavyHitGrade = 2;
+    unsigned grade = normalHitGrade;
+    if (*cue == Cue::HeavyHit)
+        grade = heavyHitGrade;
+    else if (*cue == Cue::CriticalHit)
+        grade = criticalHitGrade;
+
+    const auto now = SDL_GetTicks();
+    const auto confirmed = state->ConfirmedDamage(
+        hit.key, actualDamage, grade, hit.repeatedly || hit.endRepeatedly, now, hit.endRepeatedly);
+    if (confirmed.attributed)
+    {
+        PlayCombatPhrase(confirmed.phrase, now);
+        return;
+    }
+    if (hit.repeatedly || hit.endRepeatedly)
+        return; // A source-bearing continuation can still play.
+
+    ControllerCue(*cue);
+}
+
+static void PublishMobileHitFeedback(const AttackHit& hit)
+{
+    // Touch-only builds retain their previous handset feedback profile.
+    if (hit.damage == 0 && hit.shieldDamage == 0)
+        return;
+
+    if (hit.key == HeroKey)
+    {
+        PublishHaptic(Core::Haptics::HapticEvent::Injured);
+    }
+    else if (AttackPlayer >= 0 && AttackPlayer < MAX_CHARACTERS_CLIENT && &CharactersClient[AttackPlayer] == Hero)
+    {
+        if (hit.comboHit || hit.doubleHit)
+            PublishHaptic(Core::Haptics::HapticEvent::HeavyHit);
+        else if (hit.damageType == 3)
+            PublishHaptic(Core::Haptics::HapticEvent::CriticalHit);
+        else
+            PublishHaptic(Core::Haptics::HapticEvent::NormalHit);
+    }
 }
 
 void ReceiveAttackDamageExtended(const BYTE* ReceiveBuffer, int Size)
@@ -3911,74 +3946,17 @@ void ReceiveAttackDamageExtended(const BYTE* ReceiveBuffer, int Size)
         c->ShieldStatus = static_cast<float>(Data->ShieldStatus) / 250.f;
     }
 
+    const AttackHit hit{Key, Damage, ShieldDamage, DamageType, Success != 0, bRepeatedly,
+                        bEndRepeatedly, bDoubleEnable, bComboEnable};
     if (gMapManager.InChaosCastle())
-    {
-        ReceiveAttackDamageCastle(c, o, Success, Key, Damage, ShieldDamage, DamageType, bRepeatedly, bEndRepeatedly,
-                                  bDoubleEnable, bComboEnable);
-    }
+        ReceiveAttackDamageCastle(c, o, hit);
     else
-    {
-        ReceiveAttackDamage(c, o, Success, Key, Damage, ShieldDamage, DamageType, bRepeatedly, bEndRepeatedly,
-                            bDoubleEnable, bComboEnable);
-    }
+        ReceiveAttackDamage(c, o, hit);
 
     if constexpr (MU_PLATFORM_DESKTOP)
-    {
-        // Summoned targets can receive this packet via their owner even when a
-        // third party hit them; do not claim those as the hero's outgoing hit.
-        const bool outgoing = c->OwnerID[0] == 0 && (IsMonster(c) || o->Type == MODEL_PLAYER);
-        if (auto* state = HeroCombatFeedback())
-        {
-            const bool actualDamage = Damage > 0 || ShieldDamage > 0;
-            const bool isLocalVictim = Key == HeroKey;
-            if (const auto cue = Network::Server::HitFeedback(isLocalVictim, outgoing, actualDamage, DamageType,
-                                                               bDoubleEnable || bComboEnable))
-            {
-                if (!isLocalVictim)
-                {
-                    constexpr unsigned kNormalHitGrade = 0;
-                    constexpr unsigned kCriticalHitGrade = 1;
-                    constexpr unsigned kHeavyHitGrade = 2;
-
-                    unsigned grade = kNormalHitGrade;
-                    if (*cue == Cue::HeavyHit)
-                        grade = kHeavyHitGrade;
-                    else if (*cue == Cue::CriticalHit)
-                        grade = kCriticalHitGrade;
-                    const auto now = SDL_GetTicks();
-                    const auto hit = state->ConfirmedDamage(Key, actualDamage, grade, bRepeatedly || bEndRepeatedly,
-                                                            now, bEndRepeatedly);
-                    if (hit.attributed)
-                    {
-                        PlayCombatPhrase(hit.phrase, now);
-                        return;
-                    }
-                    if (bRepeatedly || bEndRepeatedly)
-                        return; // not a new attack; its source-bearing continuation can play
-                }
-                ControllerCue(*cue);
-            }
-        }
-        return;
-    }
-
-    // Touch-only builds retain their previous handset feedback profile.
-    if (Damage == 0 && ShieldDamage == 0)
-        return;
-
-    if (Key == HeroKey)
-    {
-        PublishHaptic(Core::Haptics::HapticEvent::Injured);
-    }
-    else if (AttackPlayer >= 0 && AttackPlayer < MAX_CHARACTERS_CLIENT && &CharactersClient[AttackPlayer] == Hero)
-    {
-        if (bComboEnable || bDoubleEnable)
-            PublishHaptic(Core::Haptics::HapticEvent::HeavyHit);
-        else if (DamageType == 3)
-            PublishHaptic(Core::Haptics::HapticEvent::CriticalHit);
-        else
-            PublishHaptic(Core::Haptics::HapticEvent::NormalHit);
-    }
+        PublishDesktopHitFeedback(c, o, hit);
+    else
+        PublishMobileHitFeedback(hit);
 }
 
 struct PlayerEmoteMotion
@@ -4265,6 +4243,79 @@ void ReceiveSkillStatus(const BYTE* ReceiveBuffer)
         RemoveReceivedSkillBuff(character, buff);
 }
 
+struct FinishedSkillBuff
+{
+    ActionSkillType skill;
+    eBuffState buff;
+};
+
+static constexpr FinishedSkillBuff finishedSkillBuffs[] = {
+    {AT_SKILL_POISON, eDeBuff_Poison},
+    {AT_SKILL_POISON_STR, eDeBuff_Poison},
+    {AT_SKILL_ICE, eDeBuff_Freeze},
+    {AT_SKILL_ICE_STR, eDeBuff_Freeze},
+    {AT_SKILL_ICE_STR_MG, eDeBuff_Freeze},
+    {AT_SKILL_STRIKE_OF_DESTRUCTION, eDeBuff_BlowOfDestruction},
+    {AT_SKILL_STRIKE_OF_DESTRUCTION_STR, eDeBuff_BlowOfDestruction},
+    {AT_SKILL_ATTACK, eBuff_Attack},
+    {AT_SKILL_ATTACK_STR, eBuff_Attack},
+    {AT_SKILL_ATTACK_MASTERY, eBuff_Attack},
+    {AT_SKILL_DEFENSE, eBuff_Defense},
+    {AT_SKILL_DEFENSE_STR, eBuff_Defense},
+    {AT_SKILL_DEFENSE_MASTERY, eBuff_Defense},
+    {AT_SKILL_STUN, eDeBuff_Stun},
+    {AT_SKILL_INVISIBLE, eBuff_Cloaking},
+    {AT_SKILL_MANA, eBuff_AddMana},
+    {AT_SKILL_BRAND_OF_SKILL, eBuff_AddSkill},
+    {AT_SKILL_IMPROVE_AG, eBuff_AddAG},
+    {AT_SKILL_ADD_CRITICAL, eBuff_AddCriticalDamage},
+    {AT_SKILL_ADD_CRITICAL_STR1, eBuff_AddCriticalDamage},
+    {AT_SKILL_ADD_CRITICAL_STR2, eBuff_AddCriticalDamage},
+    {AT_SKILL_ADD_CRITICAL_STR3, eBuff_AddCriticalDamage},
+    {AT_SKILL_SWELL_LIFE, eBuff_Life},
+    {AT_SKILL_SWELL_LIFE_STR, eBuff_Life},
+    {AT_SKILL_SWELL_LIFE_PROFICIENCY, eBuff_Life},
+    {AT_SKILL_ICE_ARROW, eDeBuff_Harden},
+    {AT_SKILL_ICE_ARROW_STR, eDeBuff_Harden},
+    {AT_SKILL_FIRE_SLASH, eDeBuff_Defense},
+    {AT_SKILL_FIRE_SLASH_STR, eDeBuff_Defense},
+    {AT_SKILL_SOUL_BARRIER, eBuff_WizDefense},
+    {AT_SKILL_SOUL_BARRIER_STR, eBuff_WizDefense},
+    {AT_SKILL_SOUL_BARRIER_PROFICIENCY, eBuff_WizDefense},
+    {AT_SKILL_DECAY, eDeBuff_Poison},
+    {AT_SKILL_DECAY_STR, eDeBuff_Poison},
+    {AT_SKILL_ICE_STORM, eDeBuff_Freeze},
+    {AT_SKILL_MONSTER_MAGIC_DEF, eBuff_Defense},
+    {AT_SKILL_MONSTER_PHY_DEF, eBuff_WizDefense},
+    {AT_SKILL_ATT_UP_OURFORCES, eBuff_Att_up_Ourforces},
+    {AT_SKILL_HP_UP_OURFORCES, eBuff_Hp_up_Ourforces},
+    {AT_SKILL_HP_UP_OURFORCES_STR, eBuff_Hp_up_Ourforces},
+    {AT_SKILL_DEF_UP_OURFORCES, eBuff_Def_up_Ourforces},
+    {AT_SKILL_DEF_UP_OURFORCES_STR, eBuff_Def_up_Ourforces},
+    {AT_SKILL_DEF_UP_OURFORCES_MASTERY, eBuff_Def_up_Ourforces},
+    {AT_SKILL_ALICE_THORNS, eBuff_Thorns},
+    {AT_SKILL_EXPANSION_OF_WIZARDRY, eBuff_SwellOfMagicPower},
+    {AT_SKILL_EXPANSION_OF_WIZARDRY_STR, eBuff_SwellOfMagicPower},
+    {AT_SKILL_EXPANSION_OF_WIZARDRY_MASTERY, eBuff_SwellOfMagicPower},
+    {AT_SKILL_ALICE_BERSERKER, eBuff_Berserker},
+    {AT_SKILL_ALICE_BERSERKER_STR, eBuff_Berserker},
+};
+
+static consteval auto BuildFinishedSkillBuffs()
+{
+    std::array<eBuffState, MAX_SKILLS> buffs{};
+    buffs.fill(eBuffNone);
+    for (const auto& pairing : finishedSkillBuffs)
+    {
+        if (pairing.skill < 0 || pairing.skill >= buffs.size() || buffs[pairing.skill] != eBuffNone)
+            throw "invalid or duplicate finished skill";
+        buffs[pairing.skill] = pairing.buff;
+    }
+    return buffs;
+}
+
+static constexpr auto finishedBuffBySkill = BuildFinishedSkillBuffs();
+
 void ReceiveMagicFinish(const BYTE* ReceiveBuffer)
 {
     auto Data  = (LPPHEADER_DEFAULT_VALUE_KEY)ReceiveBuffer;
@@ -4278,110 +4329,15 @@ void ReceiveMagicFinish(const BYTE* ReceiveBuffer)
             state->EndNova();
     OBJECT* o = &CharactersClient[Index].Object;
 
-    switch (
-        (ActionSkillType)Data->Value)  // todo: is this correct? Data->Value is a byte, but ActionSkillType is an int
+    const auto skill = static_cast<ActionSkillType>(Data->Value);
+    if (skill == AT_SKILL_MONSTER_MAGIC_DEF || skill == AT_SKILL_MONSTER_PHY_DEF)
+        SetActionDestroy_Def(o);
+
+    if (skill < finishedBuffBySkill.size())
     {
-        case AT_SKILL_POISON:
-        case AT_SKILL_POISON_STR:
-            UnRegisterBuff(eDeBuff_Poison, o);
-            break;
-        case AT_SKILL_ICE:
-        case AT_SKILL_ICE_STR:
-        case AT_SKILL_ICE_STR_MG:
-            UnRegisterBuff(eDeBuff_Freeze, o);
-            break;
-        case AT_SKILL_STRIKE_OF_DESTRUCTION:
-        case AT_SKILL_STRIKE_OF_DESTRUCTION_STR:
-            UnRegisterBuff(eDeBuff_BlowOfDestruction, o);
-            break;
-        case AT_SKILL_ATTACK:
-        case AT_SKILL_ATTACK_STR:
-        case AT_SKILL_ATTACK_MASTERY:
-            UnRegisterBuff(eBuff_Attack, o);
-            break;
-        case AT_SKILL_DEFENSE:
-        case AT_SKILL_DEFENSE_STR:
-        case AT_SKILL_DEFENSE_MASTERY:
-            UnRegisterBuff(eBuff_Defense, o);
-            break;
-        case AT_SKILL_STUN:
-            UnRegisterBuff(eDeBuff_Stun, o);
-            break;
-        case AT_SKILL_INVISIBLE:
-            UnRegisterBuff(eBuff_Cloaking, o);
-            break;
-        case AT_SKILL_MANA:
-            UnRegisterBuff(eBuff_AddMana, o);
-            break;
-        case AT_SKILL_BRAND_OF_SKILL:
-            UnRegisterBuff(eBuff_AddSkill, o);
-            break;
-        case AT_SKILL_IMPROVE_AG:
-            UnRegisterBuff(eBuff_AddAG, o);
-            break;
-        case AT_SKILL_ADD_CRITICAL:
-        case AT_SKILL_ADD_CRITICAL_STR1:
-        case AT_SKILL_ADD_CRITICAL_STR2:
-        case AT_SKILL_ADD_CRITICAL_STR3:
-            UnRegisterBuff(eBuff_AddCriticalDamage, o);
-            break;
-        case AT_SKILL_SWELL_LIFE:
-        case AT_SKILL_SWELL_LIFE_STR:
-        case AT_SKILL_SWELL_LIFE_PROFICIENCY:
-            UnRegisterBuff(eBuff_Life, o);
-            break;
-        case AT_SKILL_ICE_ARROW:
-        case AT_SKILL_ICE_ARROW_STR:
-            UnRegisterBuff(eDeBuff_Harden, o);
-            break;
-        case AT_SKILL_FIRE_SLASH:
-        case AT_SKILL_FIRE_SLASH_STR:
-            UnRegisterBuff(eDeBuff_Defense, o);
-            break;
-        case AT_SKILL_SOUL_BARRIER:
-        case AT_SKILL_SOUL_BARRIER_STR:
-        case AT_SKILL_SOUL_BARRIER_PROFICIENCY:
-            UnRegisterBuff(eBuff_WizDefense, o);
-            break;
-        case AT_SKILL_DECAY:
-        case AT_SKILL_DECAY_STR:
-            UnRegisterBuff(eDeBuff_Poison, o);
-            break;
-        case AT_SKILL_ICE_STORM:
-            UnRegisterBuff(eDeBuff_Freeze, o);
-            break;
-        case AT_SKILL_MONSTER_MAGIC_DEF:
-            SetActionDestroy_Def(o);
-            UnRegisterBuff(eBuff_Defense, o);
-            break;
-        case AT_SKILL_MONSTER_PHY_DEF:
-            SetActionDestroy_Def(o);
-            UnRegisterBuff(eBuff_WizDefense, o);
-            break;
-        case AT_SKILL_ATT_UP_OURFORCES:
-            UnRegisterBuff(eBuff_Att_up_Ourforces, o);
-            break;
-        case AT_SKILL_HP_UP_OURFORCES:
-        case AT_SKILL_HP_UP_OURFORCES_STR:
-            UnRegisterBuff(eBuff_Hp_up_Ourforces, o);
-            break;
-        case AT_SKILL_DEF_UP_OURFORCES:
-        case AT_SKILL_DEF_UP_OURFORCES_STR:
-        case AT_SKILL_DEF_UP_OURFORCES_MASTERY:
-            UnRegisterBuff(eBuff_Def_up_Ourforces, o);
-            break;
-        case AT_SKILL_ALICE_THORNS:
-            UnRegisterBuff(eBuff_Thorns, o);
-            break;
-        case AT_SKILL_EXPANSION_OF_WIZARDRY:
-        case AT_SKILL_EXPANSION_OF_WIZARDRY_STR:
-        case AT_SKILL_EXPANSION_OF_WIZARDRY_MASTERY:
-            UnRegisterBuff(eBuff_SwellOfMagicPower, o);
-            break;
-        case AT_SKILL_ALICE_BERSERKER:
-        case AT_SKILL_ALICE_BERSERKER_STR:
-            UnRegisterBuff(eBuff_Berserker, o);
-            break;
+        const auto buff = finishedBuffBySkill[skill];
+        if (buff != eBuffNone)
+            UnRegisterBuff(buff, o);
     }
 }
 
@@ -6722,17 +6678,11 @@ BOOL ReceiveDieExp(const BYTE* ReceiveBuffer, BOOL bEncrypted)
     return (TRUE);
 }
 
-BOOL ReceiveDieExpLarge(const BYTE* ReceiveBuffer, BOOL bEncrypted)
+static void ApplyLastHitPreview(LPPRECEIVE_EXP_EXTENDED Data)
 {
-    (void)bEncrypted;
-    auto Data = (LPPRECEIVE_EXP_EXTENDED)ReceiveBuffer;
-
-    auto addedExperience = Data->AddedExperience;
-    auto damageOfLastHit = Data->DamageOfLastHit;
-    auto experienceType  = Data->ExperienceType;
-    auto killedId        = Data->KilledObjectId;
-    auto killerId        = Data->KillerObjectId;
-
+    const auto damageOfLastHit = Data->DamageOfLastHit;
+    const auto killerId = Data->KillerObjectId;
+    const auto killedId = Data->KilledObjectId;
     int Index = FindCharacterIndex(killedId);
     if (Index >= 0 && Index < MAX_CHARACTERS_CLIENT)
     {
@@ -6759,6 +6709,17 @@ BOOL ReceiveDieExpLarge(const BYTE* ReceiveBuffer, BOOL bEncrypted)
         killedObject->Dead     = 1;
         killedObject->Movement = false;
     }
+}
+
+BOOL ReceiveDieExpLarge(const BYTE* ReceiveBuffer, BOOL bEncrypted)
+{
+    (void)bEncrypted;
+    auto Data = (LPPRECEIVE_EXP_EXTENDED)ReceiveBuffer;
+
+    auto addedExperience = Data->AddedExperience;
+    auto experienceType  = Data->ExperienceType;
+
+    ApplyLastHitPreview(Data);
 
     switch (experienceType)
     {
@@ -7269,6 +7230,120 @@ BYTE g_byPacketAfter_EquipmentItem[256];
 
 void ReceiveTradeExit(const BYTE* ReceiveBuffer);
 
+static void UpdatePickedItemShopPrice(int destinationSlot)
+{
+    SEASON3B::CNewUIPickedItem* pPickedItem  = SEASON3B::CNewUIInventoryCtrl::GetPickedItem();
+    int                         iSourceIndex = g_pMyShopInventory->GetSourceIndex();
+    if (pPickedItem)
+    {
+        iSourceIndex = pPickedItem->GetSourceLinealPos();
+    }
+
+    if (iSourceIndex >= MAX_MY_INVENTORY_EX_INDEX)
+    {
+        int price = 0;
+        if (GetPersonalItemPrice(iSourceIndex, price, g_IsPurchaseShop))
+        {
+            RemovePersonalItemPrice(iSourceIndex, g_IsPurchaseShop);
+            if (destinationSlot >= MAX_MY_INVENTORY_EX_INDEX)
+            {
+                AddPersonalItemPrice(destinationSlot, price, g_IsPurchaseShop);
+            }
+        }
+    }
+}
+
+static void ApplyMovedInventoryItem(int itemindex, std::span<const BYTE> itemData)
+{
+    SEASON3B::CNewUIInventoryCtrl::DeletePickedItem();
+
+    bool shouldResyncInventory = false;
+
+    if (itemindex >= 0 && itemindex < MAX_EQUIPMENT_INDEX)
+    {
+        g_pMyInventory->EquipItem(itemindex, itemData);
+    }
+    else if (IsMainInventorySlot(itemindex))
+    {
+        g_pStorageInventory->ProcessStorageItemAutoMoveSuccess();
+        g_pStorageInventoryExt->ProcessStorageItemAutoMoveSuccess();
+        shouldResyncInventory = !g_pMyInventory->InsertItem(itemindex, itemData);
+    }
+    else if (IsInventoryExtensionSlot(itemindex))
+    {
+        g_pStorageInventory->ProcessStorageItemAutoMoveSuccess();
+        g_pStorageInventoryExt->ProcessStorageItemAutoMoveSuccess();
+        shouldResyncInventory = !g_pMyInventoryExt->InsertItem(itemindex, itemData);
+    }
+    else if (IsMyShopSlot(itemindex))
+    {
+        shouldResyncInventory = !g_pMyShopInventory->InsertItem(itemindex, itemData);
+    }
+
+    if (shouldResyncInventory)
+    {
+        RequestInventorySync();
+    }
+}
+
+static bool ApplyEquipmentItemResponse(std::span<const BYTE> ReceiveBuffer)
+{
+    auto Data = safe_cast<PHEADER_DEFAULT_SUBCODE_ITEM_EXTENDED>(ReceiveBuffer);
+    if (Data == nullptr)
+    {
+        assert(false);
+        return false;
+    }
+
+    auto Offset   = sizeof(PBMSG_HEADER) + 2;
+    auto itemData = ReceiveBuffer.subspan(Offset);
+    int  length   = CalcItemLength(itemData);
+    if (length <= 0 || static_cast<size_t>(length) > itemData.size())
+    {
+        return false;
+    }
+    itemData = itemData.subspan(0, length);
+
+    const auto                  storageType  = static_cast<STORAGE_TYPE>(Data->SubCode);
+    UpdatePickedItemShopPrice(Data->Index);
+
+    if (storageType == STORAGE_TYPE::INVENTORY)
+    {
+        ApplyMovedInventoryItem(Data->Index, itemData);
+    }
+    else if (storageType == STORAGE_TYPE::TRADE)
+    {
+        g_pTrade->ProcessToReceiveTradeItems(Data->Index, itemData);
+    }
+    else if (storageType == STORAGE_TYPE::VAULT)
+    {
+        if (Data->Index < MAX_SHOP_INVENTORY)
+        {
+            g_pStorageInventory->ProcessToReceiveStorageItems(Data->Index, itemData);
+        }
+        else
+        {
+            g_pStorageInventoryExt->ProcessToReceiveStorageItems(Data->Index, itemData);
+        }
+    }
+    if (storageType == STORAGE_TYPE::CHAOS_MIX ||
+        (storageType >= STORAGE_TYPE::TRAINER_MIX && storageType <= STORAGE_TYPE::DETACH_SOCKET_MIX))
+    {
+        SEASON3B::CNewUIInventoryCtrl::DeletePickedItem();
+        if (Data->Index >= 0 && Data->Index < MAX_MIX_INVENTORY)
+            g_pMixInventory->InsertItem(Data->Index, itemData);
+    }
+    else if (storageType == STORAGE_TYPE::LUCKYITEM_TRADE || storageType == STORAGE_TYPE::LUCKYITEM_REFINERY)
+    {
+        g_pLuckyItemWnd->GetResult(1, Data->Index, itemData);
+    }
+
+    PublishHaptic(storageType == STORAGE_TYPE::INVENTORY && Data->Index < MAX_EQUIPMENT_INDEX
+                      ? Cue::ItemEquipped : Cue::ItemMoved);
+    PlayBuffer(SOUND_GET_ITEM01);
+    return true;
+}
+
 BOOL ReceiveEquipmentItemExtended(std::span<const BYTE> ReceiveBuffer)
 {
     EquipmentItem = false;
@@ -7281,106 +7356,8 @@ BOOL ReceiveEquipmentItemExtended(std::span<const BYTE> ReceiveBuffer)
 
     if (Header->SubCode != 255)
     {
-        auto Data = safe_cast<PHEADER_DEFAULT_SUBCODE_ITEM_EXTENDED>(ReceiveBuffer);
-        if (Data == nullptr)
-        {
-            assert(false);
+        if (!ApplyEquipmentItemResponse(ReceiveBuffer))
             return false;
-        }
-
-        auto Offset   = sizeof(PBMSG_HEADER) + 2;
-        auto itemData = ReceiveBuffer.subspan(Offset);
-        int  length   = CalcItemLength(itemData);
-        if (length <= 0 || static_cast<size_t>(length) > itemData.size())
-        {
-            return false;
-        }
-        itemData = itemData.subspan(0, length);
-
-        const auto                  storageType  = static_cast<STORAGE_TYPE>(Data->SubCode);
-        SEASON3B::CNewUIPickedItem* pPickedItem  = SEASON3B::CNewUIInventoryCtrl::GetPickedItem();
-        int                         iSourceIndex = g_pMyShopInventory->GetSourceIndex();
-        if (pPickedItem)
-        {
-            iSourceIndex = pPickedItem->GetSourceLinealPos();
-        }
-
-        if (iSourceIndex >= MAX_MY_INVENTORY_EX_INDEX)
-        {
-            int price = 0;
-            if (GetPersonalItemPrice(iSourceIndex, price, g_IsPurchaseShop))
-            {
-                RemovePersonalItemPrice(iSourceIndex, g_IsPurchaseShop);
-                if (Data->Index >= MAX_MY_INVENTORY_EX_INDEX)
-                {
-                    AddPersonalItemPrice(Data->Index, price, g_IsPurchaseShop);
-                }
-            }
-        }
-
-        if (storageType == STORAGE_TYPE::INVENTORY)
-        {
-            SEASON3B::CNewUIInventoryCtrl::DeletePickedItem();
-
-            int  itemindex             = Data->Index;
-            bool shouldResyncInventory = false;
-
-            if (itemindex >= 0 && itemindex < MAX_EQUIPMENT_INDEX)
-            {
-                g_pMyInventory->EquipItem(itemindex, itemData);
-            }
-            else if (IsMainInventorySlot(itemindex))
-            {
-                g_pStorageInventory->ProcessStorageItemAutoMoveSuccess();
-                g_pStorageInventoryExt->ProcessStorageItemAutoMoveSuccess();
-                shouldResyncInventory = !g_pMyInventory->InsertItem(itemindex, itemData);
-            }
-            else if (IsInventoryExtensionSlot(itemindex))
-            {
-                g_pStorageInventory->ProcessStorageItemAutoMoveSuccess();
-                g_pStorageInventoryExt->ProcessStorageItemAutoMoveSuccess();
-                shouldResyncInventory = !g_pMyInventoryExt->InsertItem(itemindex, itemData);
-            }
-            else if (IsMyShopSlot(itemindex))
-            {
-                shouldResyncInventory = !g_pMyShopInventory->InsertItem(itemindex, itemData);
-            }
-
-            if (shouldResyncInventory)
-            {
-                RequestInventorySync();
-            }
-        }
-        else if (storageType == STORAGE_TYPE::TRADE)
-        {
-            g_pTrade->ProcessToReceiveTradeItems(Data->Index, itemData);
-        }
-        else if (storageType == STORAGE_TYPE::VAULT)
-        {
-            if (Data->Index < MAX_SHOP_INVENTORY)
-            {
-                g_pStorageInventory->ProcessToReceiveStorageItems(Data->Index, itemData);
-            }
-            else
-            {
-                g_pStorageInventoryExt->ProcessToReceiveStorageItems(Data->Index, itemData);
-            }
-        }
-        if (storageType == STORAGE_TYPE::CHAOS_MIX ||
-            (storageType >= STORAGE_TYPE::TRAINER_MIX && storageType <= STORAGE_TYPE::DETACH_SOCKET_MIX))
-        {
-            SEASON3B::CNewUIInventoryCtrl::DeletePickedItem();
-            if (Data->Index >= 0 && Data->Index < MAX_MIX_INVENTORY)
-                g_pMixInventory->InsertItem(Data->Index, itemData);
-        }
-        else if (storageType == STORAGE_TYPE::LUCKYITEM_TRADE || storageType == STORAGE_TYPE::LUCKYITEM_REFINERY)
-        {
-            g_pLuckyItemWnd->GetResult(1, Data->Index, itemData);
-        }
-
-        PublishHaptic(storageType == STORAGE_TYPE::INVENTORY && Data->Index < MAX_EQUIPMENT_INDEX
-                          ? Cue::ItemEquipped : Cue::ItemMoved);
-        PlayBuffer(SOUND_GET_ITEM01);
     }
     else
     {
@@ -7475,18 +7452,13 @@ void ReceiveModifyItemExtended(std::span<const BYTE> ReceiveBuffer)
     }
 }
 
-BOOL ReceiveTalk(const BYTE* ReceiveBuffer, BOOL bEncrypted)
+static bool OpenStorageTrainerOrSiegeDialog(LPPHEADER_DEFAULT Data)
 {
-    Network::MerchantPrices::Cache().Reset();
-    auto Data = (LPPHEADER_DEFAULT)ReceiveBuffer;
-
-    g_pNewUISystem->HideAll();
-
     switch (Data->Value)
     {
         case 2:
             g_pNewUISystem->Show(SEASON3B::INTERFACE_STORAGE);
-            break;
+            return true;
 
         case 3:
             g_MixRecipeMgr.SetMixType(SEASON3A::MIXTYPE_GOBLIN_NORMAL);
@@ -7495,23 +7467,23 @@ BOOL ReceiveTalk(const BYTE* ReceiveBuffer, BOOL bEncrypted)
             //int iDummyRate[6];	// 광장표 확률을 서버에서 받으나 사용하지 않고 버림
             //for ( int i = 0; i < 6; ++i)
             //	iDummyRate[i] = ( int)pbyChaosRate[i];	// 광장표 확률을 서버에서 받으나 사용하지 않고 버림(스크립트사용)
-            break;
+            return true;
 
         case 4:
             g_pNewUISystem->Show(SEASON3B::INTERFACE_DEVILSQUARE);
-            break;
+            return true;
 
         case 5:
             g_pUIManager->Open(::INTERFACE_SERVERDIVISION);
-            break;
+            return true;
 
         case 6:
             g_pNewUISystem->Show(SEASON3B::INTERFACE_BLOODCASTLE);
-            break;
+            return true;
 
         case 7:
             SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CTrainerMenuMsgBoxLayout));
-            break;
+            return true;
 
         case INDEX_NPC_LAHAP: {
             if (COMGEM::isAble())
@@ -7520,98 +7492,130 @@ BOOL ReceiveTalk(const BYTE* ReceiveBuffer, BOOL bEncrypted)
                 SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CGemIntegrationMsgBoxLayout));
             }
         }
-        break;
+        return true;
 
         case 0x0C:
             g_pNewUISystem->Show(SEASON3B::INTERFACE_SENATUS);
-            break;
+            return true;
 
         case 0x0D:
             SocketClient->ToGameServer()->SendCastleSiegeStatusRequest();
-            break;
+            return true;
+    }
+    return false;
+}
+
+static bool OpenMixOrTempleDialog(LPPHEADER_DEFAULT Data)
+{
+    switch (Data->Value)
+    {
         case 0x11: {
             SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CElpisMsgBoxLayout));
         }
-        break;
+        return true;
         case 0x12: {
             SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::COsbourneMsgBoxLayout));
             // 			BYTE *pbyChaosRate = ( &Data->Value) + 1;
             // 			g_pUIJewelHarmony->SetMixSuccessRate(pbyChaosRate);
         }
-        break;
+        return true;
         case 0x13: {
             g_MixRecipeMgr.SetMixType(SEASON3A::MIXTYPE_JERRIDON);
             g_pNewUISystem->Show(SEASON3B::INTERFACE_MIXINVENTORY);
             // 			BYTE *pbyChaosRate = ( &Data->Value) + 1;
             // 			g_pUIJewelHarmony->SetMixSuccessRate(pbyChaosRate);
         }
-        break;
+        return true;
         case 0x14: {
             g_pNewUISystem->Show(SEASON3B::INTERFACE_CURSEDTEMPLE_NPC);
 
             BYTE* cursedtempleenterinfo = (&Data->Value) + 1;
             g_pCursedTempleEnterWindow->SetCursedTempleEnterInfo(cursedtempleenterinfo);
         }
-        break;
+        return true;
         case 0x15: {
             g_MixRecipeMgr.SetMixType(SEASON3A::MIXTYPE_CHAOS_CARD);
             g_pNewUISystem->Show(SEASON3B::INTERFACE_MIXINVENTORY);
         }
-        break;
+        return true;
         case 0x16: {
             g_MixRecipeMgr.SetMixType(SEASON3A::MIXTYPE_CHERRYBLOSSOM);
             g_pNewUISystem->Show(SEASON3B::INTERFACE_MIXINVENTORY);
         }
-        break;
+        return true;
         case 0x17: {
             SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CSeedMasterMenuMsgBoxLayout));
         }
-        break;
+        return true;
         case 0x18: {
             SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CSeedInvestigatorMenuMsgBoxLayout));
         }
-        break;
+        return true;
         case 0x19: {
             SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CResetCharacterPointMsgBoxLayout));
         }
-        break;
+        return true;
+    }
+    return false;
+}
+
+static bool OpenEventOrNpcDialog(LPPHEADER_DEFAULT Data)
+{
+    switch (Data->Value)
+    {
         case 0x20: {
             SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CDelgardoMainMenuMsgBoxLayout));
         }
-        break;
+        return true;
         case 0x21: {
             g_pNewUISystem->Show(SEASON3B::INTERFACE_DUELWATCH);
         }
-        break;
+        return true;
         case 0x22: {
             GambleSystem::Instance().SetGambleShop();
             g_pNewUISystem->Show(SEASON3B::INTERFACE_NPCSHOP);
         }
-        break;
+        return true;
         case 0x23: {
             g_pNewUISystem->Show(SEASON3B::INTERFACE_DOPPELGANGER_NPC);
             BYTE* pbtRemainTime = (&Data->Value) + 1;
             g_pDoppelGangerWindow->SetRemainTime(*pbtRemainTime);
         }
-        break;
+        return true;
         case 0x24: {
             g_pNewUISystem->Show(SEASON3B::INTERFACE_EMPIREGUARDIAN_NPC);
         }
-        break;
+        return true;
         case 0x25: {
             g_pNewUISystem->Show(SEASON3B::INTERFACE_UNITEDMARKETPLACE_NPC_JULIA);
         }
-        break;
+        return true;
         case 0x26: {
             SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CLuckyTradeMenuMsgBoxLayout));
         }
-        break;
+        return true;
         default: {
             // Data->Value
             g_pNewUISystem->Show(SEASON3B::INTERFACE_NPCSHOP);
         }
-        break;
+        return true;
     }
+    return false;
+}
+
+BOOL ReceiveTalk(const BYTE* ReceiveBuffer, BOOL bEncrypted)
+{
+    Network::MerchantPrices::Cache().Reset();
+    auto Data = (LPPHEADER_DEFAULT)ReceiveBuffer;
+
+    g_pNewUISystem->HideAll();
+
+    if (!OpenStorageTrainerOrSiegeDialog(Data) &&
+        !OpenMixOrTempleDialog(Data))
+    {
+        (void)OpenEventOrNpcDialog(Data);
+    }
+
     PlayBuffer(SOUND_CLICK01);
     PlayBuffer(SOUND_INTERFACE01);
 #ifndef FOR_WORK
@@ -7741,6 +7745,109 @@ void ReceiveTradeYourInventoryExtended(std::span<const BYTE> ReceiveBuffer)
     g_pTrade->ProcessToReceiveYourItemAdd(Data->Index, itemData);
 }
 
+static void ApplyFailedItemMix(BYTE result)
+{
+    if (g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_LUCKYITEMWND) && g_pLuckyItemWnd->GetAct())
+    {
+        std::span<const BYTE> empty = {};
+        g_pLuckyItemWnd->GetResult(0, result, empty);
+        return;
+    }
+    g_pMixInventory->SetMixState(SEASON3B::CNewUIMixInventory::MIX_FINISHED);
+    wchar_t szText[256] = {
+        0,
+    };
+    switch (g_MixRecipeMgr.GetMixInventoryType())
+    {
+        case SEASON3A::MIXTYPE_GOBLIN_NORMAL:
+        case SEASON3A::MIXTYPE_GOBLIN_CHAOSITEM:
+        case SEASON3A::MIXTYPE_GOBLIN_ADD380:
+        case SEASON3A::MIXTYPE_EXTRACT_SEED:
+        case SEASON3A::MIXTYPE_SEED_SPHERE:
+            CopyWideTrunc(szText, I18N::Game::ChaosCombinationHasFailed);
+            g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_ERROR_MESSAGE);
+            break;
+
+
+
+
+        case SEASON3A::MIXTYPE_OSBOURNE:
+            mu_swprintf_trunc(szText, I18N::Game::SHasFailed, I18N::Game::Refine);
+            g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_ERROR_MESSAGE);
+            break;
+        case SEASON3A::MIXTYPE_JERRIDON:
+            mu_swprintf_trunc(szText, I18N::Game::SHasFailed, I18N::Game::Restore);
+            g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_ERROR_MESSAGE);
+            break;
+        case SEASON3A::MIXTYPE_ELPIS:
+            mu_swprintf_trunc(szText, I18N::Game::SHasFailed2112, I18N::Game::Refine);
+            g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_ERROR_MESSAGE);
+            break;
+        case SEASON3A::MIXTYPE_CHAOS_CARD:
+            mu_swprintf_trunc(szText, I18N::Game::SHasFailed2112, I18N::Game::ChaosCardCombination);
+            g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_ERROR_MESSAGE);
+            break;
+        case SEASON3A::MIXTYPE_CHERRYBLOSSOM:
+            mu_swprintf_trunc(szText, I18N::Game::SHasFailed2112, I18N::Game::CherryBlossomsBranchesAssembly);
+            g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_ERROR_MESSAGE);
+            break;
+    }
+}
+
+static void ApplySuccessfulItemMix(std::span<const BYTE> itemData)
+{
+    if (g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_LUCKYITEMWND) && g_pLuckyItemWnd->GetAct())
+    {
+        g_pLuckyItemWnd->GetResult(1, 0, itemData);
+        return;
+    }
+    g_pMixInventory->SetMixState(SEASON3B::CNewUIMixInventory::MIX_FINISHED);
+    wchar_t szText[256] = {
+        0,
+    };
+    switch (g_MixRecipeMgr.GetMixInventoryType())
+    {
+        case SEASON3A::MIXTYPE_GOBLIN_NORMAL:
+        case SEASON3A::MIXTYPE_GOBLIN_CHAOSITEM:
+        case SEASON3A::MIXTYPE_GOBLIN_ADD380:
+        case SEASON3A::MIXTYPE_EXTRACT_SEED:
+        case SEASON3A::MIXTYPE_SEED_SPHERE:
+            CopyWideTrunc(szText, I18N::Game::ChaosCombinationHasSucceeded);
+            g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_SYSTEM_MESSAGE);
+            break;
+
+
+
+
+        case SEASON3A::MIXTYPE_OSBOURNE:
+            mu_swprintf_trunc(szText, I18N::Game::SWasSuccessful, I18N::Game::Refine);
+            g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_SYSTEM_MESSAGE);
+            break;
+        case SEASON3A::MIXTYPE_JERRIDON:
+            mu_swprintf_trunc(szText, I18N::Game::SWasSuccessful, I18N::Game::Restore);
+            g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_SYSTEM_MESSAGE);
+            break;
+        case SEASON3A::MIXTYPE_ELPIS:
+            mu_swprintf_trunc(szText, I18N::Game::SWasSuccessful, I18N::Game::Refine);
+            g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_SYSTEM_MESSAGE);
+            break;
+        case SEASON3A::MIXTYPE_CHAOS_CARD:
+            mu_swprintf_trunc(szText, I18N::Game::SWasSuccessful, I18N::Game::ChaosCardCombination);
+            g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_SYSTEM_MESSAGE);
+            break;
+        case SEASON3A::MIXTYPE_CHERRYBLOSSOM:
+            mu_swprintf_trunc(szText, I18N::Game::SWasSuccessful, I18N::Game::CherryBlossomsBranchesAssembly);
+            g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_SYSTEM_MESSAGE);
+            break;
+    }
+
+    g_pMixInventory->DeleteAllItems();
+    g_pMixInventory->InsertItem(0, itemData);
+
+    PlayBuffer(SOUND_MIX01);
+    PlayBuffer(SOUND_JEWEL01);
+}
+
 void ReceiveMixExtended(std::span<const BYTE> ReceiveBuffer)
 {
     auto Data = safe_cast<PHEADER_DEFAULT_ITEM_EXTENDED_HEAD>(ReceiveBuffer);
@@ -7775,107 +7882,12 @@ void ReceiveMixExtended(std::span<const BYTE> ReceiveBuffer)
 
     switch (Data->Index)
     {
-        case 0: {
-            if (g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_LUCKYITEMWND) && g_pLuckyItemWnd->GetAct())
-            {
-                std::span<const BYTE> empty = {};
-                g_pLuckyItemWnd->GetResult(0, Data->Index, empty);
-                break;
-            }
-            g_pMixInventory->SetMixState(SEASON3B::CNewUIMixInventory::MIX_FINISHED);
-            wchar_t szText[256] = {
-                0,
-            };
-            switch (g_MixRecipeMgr.GetMixInventoryType())
-            {
-                case SEASON3A::MIXTYPE_GOBLIN_NORMAL:
-                case SEASON3A::MIXTYPE_GOBLIN_CHAOSITEM:
-                case SEASON3A::MIXTYPE_GOBLIN_ADD380:
-                case SEASON3A::MIXTYPE_EXTRACT_SEED:
-                case SEASON3A::MIXTYPE_SEED_SPHERE:
-                    CopyWideTrunc(szText, I18N::Game::ChaosCombinationHasFailed);
-                    g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_ERROR_MESSAGE);
-                    break;
-                    // 			case SEASON3A::MIXTYPE_TRAINER:
-                    // 				wprintf(szText, I18N::Game::ResurrectionFailed);	// 부활 실패
-                    // 				g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_ERROR_MESSAGE);
-                    // 				break;
-                case SEASON3A::MIXTYPE_OSBOURNE:
-                    mu_swprintf_trunc(szText, I18N::Game::SHasFailed, I18N::Game::Refine);
-                    g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_ERROR_MESSAGE);
-                    break;
-                case SEASON3A::MIXTYPE_JERRIDON:
-                    mu_swprintf_trunc(szText, I18N::Game::SHasFailed, I18N::Game::Restore);
-                    g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_ERROR_MESSAGE);
-                    break;
-                case SEASON3A::MIXTYPE_ELPIS:
-                    mu_swprintf_trunc(szText, I18N::Game::SHasFailed2112, I18N::Game::Refine);
-                    g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_ERROR_MESSAGE);
-                    break;
-                case SEASON3A::MIXTYPE_CHAOS_CARD:
-                    mu_swprintf_trunc(szText, I18N::Game::SHasFailed2112, I18N::Game::ChaosCardCombination);
-                    g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_ERROR_MESSAGE);
-                    break;
-                case SEASON3A::MIXTYPE_CHERRYBLOSSOM:
-                    mu_swprintf_trunc(szText, I18N::Game::SHasFailed2112, I18N::Game::CherryBlossomsBranchesAssembly);
-                    g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_ERROR_MESSAGE);
-                    break;
-            }
-        }
-        break;
-        case 1: {
-            if (g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_LUCKYITEMWND) && g_pLuckyItemWnd->GetAct())
-            {
-                g_pLuckyItemWnd->GetResult(1, 0, itemData);
-                break;
-            }
-            g_pMixInventory->SetMixState(SEASON3B::CNewUIMixInventory::MIX_FINISHED);
-            wchar_t szText[256] = {
-                0,
-            };
-            switch (g_MixRecipeMgr.GetMixInventoryType())
-            {
-                case SEASON3A::MIXTYPE_GOBLIN_NORMAL:
-                case SEASON3A::MIXTYPE_GOBLIN_CHAOSITEM:
-                case SEASON3A::MIXTYPE_GOBLIN_ADD380:
-                case SEASON3A::MIXTYPE_EXTRACT_SEED:
-                case SEASON3A::MIXTYPE_SEED_SPHERE:
-                    CopyWideTrunc(szText, I18N::Game::ChaosCombinationHasSucceeded);
-                    g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_SYSTEM_MESSAGE);
-                    break;
-                    // 			case SEASON3A::MIXTYPE_TRAINER:
-                    // 				wprintf(szText, I18N::Game::ResurrectionSuccessful);
-                    // 				g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_SYSTEM_MESSAGE);
-                    // 				break;
-                case SEASON3A::MIXTYPE_OSBOURNE:
-                    mu_swprintf_trunc(szText, I18N::Game::SWasSuccessful, I18N::Game::Refine);
-                    g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_SYSTEM_MESSAGE);
-                    break;
-                case SEASON3A::MIXTYPE_JERRIDON:
-                    mu_swprintf_trunc(szText, I18N::Game::SWasSuccessful, I18N::Game::Restore);
-                    g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_SYSTEM_MESSAGE);
-                    break;
-                case SEASON3A::MIXTYPE_ELPIS:
-                    mu_swprintf_trunc(szText, I18N::Game::SWasSuccessful, I18N::Game::Refine);
-                    g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_SYSTEM_MESSAGE);
-                    break;
-                case SEASON3A::MIXTYPE_CHAOS_CARD:
-                    mu_swprintf_trunc(szText, I18N::Game::SWasSuccessful, I18N::Game::ChaosCardCombination);
-                    g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_SYSTEM_MESSAGE);
-                    break;
-                case SEASON3A::MIXTYPE_CHERRYBLOSSOM:
-                    mu_swprintf_trunc(szText, I18N::Game::SWasSuccessful, I18N::Game::CherryBlossomsBranchesAssembly);
-                    g_pSystemLogBox->AddText(szText, SEASON3B::TYPE_SYSTEM_MESSAGE);
-                    break;
-            }
-
-            g_pMixInventory->DeleteAllItems();
-            g_pMixInventory->InsertItem(0, itemData);
-
-            PlayBuffer(SOUND_MIX01);
-            PlayBuffer(SOUND_JEWEL01);
-        }
-        break;
+        case 0:
+            ApplyFailedItemMix(Data->Index);
+            break;
+        case 1:
+            ApplySuccessfulItemMix(itemData);
+            break;
         case 2:
         case 0x0B: {
             g_pMixInventory->SetMixState(SEASON3B::CNewUIMixInventory::MIX_READY);
@@ -8835,14 +8847,13 @@ void Receive_Master_LevelGetSkill(const BYTE* ReceiveBuffer)
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0x52 [Receive_Master_LevelGetSkill]");
 }
 
-void ReceiveServerCommand(const BYTE* ReceiveBuffer)
+static bool ApplyEnvironmentServerCommand(LPPRECEIVE_SERVER_COMMAND Data)
 {
-    auto Data = (LPPRECEIVE_SERVER_COMMAND)ReceiveBuffer;
     switch (Data->Cmd1)
     {
         case 2:
             PlayBuffer(SOUND_MEDAL);
-            break;
+            return true;
         case 0: {
             vec3_t Position, Angle, Light;
             Position[0] = (float)(Data->Cmd2 + 0.5f) * TERRAIN_SCALE;
@@ -8852,7 +8863,7 @@ void ReceiveServerCommand(const BYTE* ReceiveBuffer)
             Light[0] = Light[1] = Light[2] = 1.0f;
             CreateEffect(BITMAP_FIRECRACKER0001, Position, Angle, Light, 0);
         }
-        break;
+        return true;
         case 1:
             if (Data->Cmd2 >= 20)
             {
@@ -8862,14 +8873,14 @@ void ReceiveServerCommand(const BYTE* ReceiveBuffer)
             {
                 SEASON3B::CreateOkMessageBox(I18N::Game::Lookup(650 + Data->Cmd2));
             }
-            break;
+            return true;
 
         case 3:
             SEASON3B::CreateOkMessageBox(I18N::Game::Lookup(710 + Data->Cmd2));
-            break;
+            return true;
         case 4:
             SEASON3B::CreateOkMessageBox(I18N::Game::Lookup(725 + Data->Cmd2));
-            break;
+            return true;
         case 5: {
             SEASON3B::CDialogMsgBox* pMsgBox = nullptr;
             SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CDialogMsgBoxLayout), &pMsgBox);
@@ -8878,14 +8889,22 @@ void ReceiveServerCommand(const BYTE* ReceiveBuffer)
                 pMsgBox->AddMsg(I18N::Dialog::Lookup(Data->Cmd2));
             }
         }
-        break;
+        return true;
 
         case 6:
             SEASON3B::CreateOkMessageBox(I18N::Game::DissolveOrLeaveYourGuild);
-            break;
+            return true;
         case 13:
             SEASON3B::CreateOkMessageBox(I18N::Game::YouCanNowStandAloneWithoutMySupport);
-            break;
+            return true;
+    }
+    return false;
+}
+
+static bool ApplyBattleServerCommand(LPPRECEIVE_SERVER_COMMAND Data)
+{
+    switch (Data->Cmd1)
+    {
         case 14: {
             switch (Data->Cmd2)
             {
@@ -8914,7 +8933,7 @@ void ReceiveServerCommand(const BYTE* ReceiveBuffer)
                     break;
             }
         }
-        break;
+        return true;
         case 15: {
             switch (Data->Cmd2)
             {
@@ -8929,7 +8948,7 @@ void ReceiveServerCommand(const BYTE* ReceiveBuffer)
                     break;
             }
         }
-        break;
+        return true;
         case 16: {
             SEASON3B::CNewUICommonMessageBox* pMsgBox = nullptr;
 
@@ -8957,33 +8976,41 @@ void ReceiveServerCommand(const BYTE* ReceiveBuffer)
                     break;
             }
         }
-        break;
+        return true;
+    }
+    return false;
+}
+
+static bool ApplyNpcEventServerCommand(LPPRECEIVE_SERVER_COMMAND Data)
+{
+    switch (Data->Cmd1)
+    {
         case 17:
             SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CSantaTownLeaveMsgBoxLayout));
-            break;
+            return true;
         case 47:
         case 48:
         case 49:
             SEASON3B::CreateOkMessageBox(I18N::Game::Lookup(1823 + Data->Cmd1 - 47));
-            break;
+            return true;
         case 55: {
             wchar_t strText[128];
             mu_swprintf(strText, I18N::Game::KillersAreRestrictedToEnterS, I18N::Game::DevilSquare);
             SEASON3B::CreateOkMessageBox(strText);
         }
-        break;
+        return true;
         case 56: {
             wchar_t strText[128];
             mu_swprintf(strText, I18N::Game::KillersAreRestrictedToEnterS, I18N::Game::BloodCastle);
             SEASON3B::CreateOkMessageBox(strText);
         }
-        break;
+        return true;
         case 57: {
             wchar_t strText[128];
             mu_swprintf(strText, I18N::Game::KillersAreRestrictedToEnterS, I18N::Game::ChaosCastle);
             SEASON3B::CreateOkMessageBox(strText);
         }
-        break;
+        return true;
         case 58: {
             WORD Key = ((WORD)(Data->Cmd2) << 8) + Data->Cmd3;
             Key &= 0x7FFF;
@@ -8998,7 +9025,7 @@ void ReceiveServerCommand(const BYTE* ReceiveBuffer)
                 }
             }
         }
-        break;
+        return true;
         case 59: {
             vec3_t Position, Angle, Light;
             Position[0] = (float)(Data->Cmd2 + 0.5f) * TERRAIN_SCALE;
@@ -9008,14 +9035,26 @@ void ReceiveServerCommand(const BYTE* ReceiveBuffer)
             Light[0] = Light[1] = Light[2] = 1.0f;
             CreateEffect(BITMAP_FIRECRACKER0001, Position, Angle, Light, 1);
         }
-        break;
+        return true;
         case 60:
             g_PortalMgr.ResetRevivePosition();
-            break;
+            return true;
         case 61:
             g_PortalMgr.ResetPortalPosition();
-            break;
+            return true;
     }
+    return false;
+}
+
+void ReceiveServerCommand(const BYTE* ReceiveBuffer)
+{
+    auto Data = (LPPRECEIVE_SERVER_COMMAND)ReceiveBuffer;
+    if (!ApplyEnvironmentServerCommand(Data) &&
+        !ApplyBattleServerCommand(Data))
+    {
+        (void)ApplyNpcEventServerCommand(Data);
+    }
+
 }
 
 void ReceiveMixExit(const BYTE* ReceiveBuffer)
@@ -9853,6 +9892,61 @@ void ReceiveDestroyPersonalShop(const BYTE* ReceiveBuffer)
     }
 }
 
+enum class PersonalShopStockView { OpenedPurchase, RefreshedPurchase, RefreshedSale };
+
+static bool LoadPersonalShopStock(std::span<const BYTE> packet, int itemCount, PersonalShopStockView view)
+{
+    constexpr size_t itemDataOffset = offsetof(GETPSHOPITEM_DATAINFO, Item);
+    size_t offset = sizeof(GETPSHOPITEMLIST_HEADERINFO);
+    for (int index = 0; index < itemCount; ++index)
+    {
+        if (offset >= packet.size())
+            break;
+
+        const auto* item = safe_cast<GETPSHOPITEM_DATAINFO>(packet.subspan(offset));
+        if (!item)
+        {
+            assert(false);
+            return false;
+        }
+
+        offset += itemDataOffset;
+        auto payload = packet.subspan(offset);
+        const int length = CalcItemLength(payload);
+        if (length <= 0 || static_cast<size_t>(length) > payload.size())
+            return false;
+        payload = payload.first(length);
+
+        if (item->MoneyPrice > 0)
+        {
+            if (view == PersonalShopStockView::RefreshedSale)
+            {
+                g_pMyShopInventory->InsertItem(item->ItemSlot, payload);
+                AddPersonalItemPrice(item->ItemSlot, item->MoneyPrice, PSHOPWNDTYPE_SALE);
+            }
+            else
+            {
+                g_pPurchaseShopInventory->InsertItem(item->ItemSlot, payload);
+                AddPersonalItemPrice(item->ItemSlot, item->MoneyPrice, PSHOPWNDTYPE_PURCHASE);
+            }
+        }
+        else if (view == PersonalShopStockView::OpenedPurchase)
+        {
+            g_ConsoleDebug->Write(MCD_ERROR,
+                L"[ReceivePersonalShopItemList]Item Count : %d, Item Index : %d, Item Price : %d",
+                itemCount, index, item->MoneyPrice);
+            g_ErrorReport.Write(L"@ ReceivePersonalShopItemList - item price less than zero(%d)\n", item->MoneyPrice);
+            g_pNewUISystem->Hide(SEASON3B::INTERFACE_INVENTORY);
+            g_pNewUISystem->Hide(SEASON3B::INTERFACE_MYSHOP_INVENTORY);
+            g_pNewUISystem->Hide(SEASON3B::INTERFACE_PURCHASESHOP_INVENTORY);
+            return false;
+        }
+
+        offset += static_cast<size_t>(length);
+    }
+    return true;
+}
+
 void ReceivePersonalShopItemList(std::span<const BYTE> ReceiveBuffer)
 {
     auto Header = safe_cast<GETPSHOPITEMLIST_HEADERINFO>(ReceiveBuffer);
@@ -9887,54 +9981,8 @@ void ReceivePersonalShopItemList(std::span<const BYTE> ReceiveBuffer)
         g_pMyInventory->ChangeMyShopButtonStateOpen();
 
         RemoveAllPerosnalItemPrice(PSHOPWNDTYPE_PURCHASE);  //. clear item price table
-        constexpr size_t shopItemDataOffset = offsetof(GETPSHOPITEM_DATAINFO, Item);
-        size_t           Offset             = sizeof(GETPSHOPITEMLIST_HEADERINFO);
-        for (int i = 0; i < Header->ItemCount; i++)
-        {
-            if (Offset >= ReceiveBuffer.size())
-            {
-                break;
-            }
-            auto pShopItem = safe_cast<GETPSHOPITEM_DATAINFO>(ReceiveBuffer.subspan(Offset));
-            if (pShopItem == nullptr)
-            {
-                assert(false);
-                return;
-            }
-
-            Offset += shopItemDataOffset;
-            auto itemData = ReceiveBuffer.subspan(Offset);
-            int  length   = CalcItemLength(itemData);
-            if (length <= 0 || static_cast<size_t>(length) > itemData.size())
-            {
-                return;
-            }
-            itemData = itemData.subspan(0, length);
-
-            // todo: use item prices as well when the UI is ready
-            if (pShopItem->MoneyPrice > 0)
-            {
-                g_pPurchaseShopInventory->InsertItem(pShopItem->ItemSlot, itemData);
-                AddPersonalItemPrice(pShopItem->ItemSlot, pShopItem->MoneyPrice, PSHOPWNDTYPE_PURCHASE);
-            }
-            else
-            {
-                g_ConsoleDebug->Write(MCD_ERROR,
-                                      L"[ReceivePersonalShopItemList]Item Count : %d, Item Index : %d, Item Price : %d",
-                                      Header->ItemCount, i, pShopItem->MoneyPrice);
-
-                g_ErrorReport.Write(L"@ ReceivePersonalShopItemList - item price less than zero(%d)\n",
-                                    pShopItem->MoneyPrice);
-
-                g_pNewUISystem->Hide(SEASON3B::INTERFACE_INVENTORY);
-                g_pNewUISystem->Hide(SEASON3B::INTERFACE_MYSHOP_INVENTORY);
-                g_pNewUISystem->Hide(SEASON3B::INTERFACE_PURCHASESHOP_INVENTORY);
-
-                return;
-            }
-
-            Offset += static_cast<size_t>(length);
-        }
+        if (!LoadPersonalShopStock(ReceiveBuffer, Header->ItemCount, PersonalShopStockView::OpenedPurchase))
+            return;
 
         int key   = MAKEWORD(Header->byIndexL, Header->byIndexH);
         int index = FindCharacterIndex(key);
@@ -9967,42 +10015,12 @@ void ReceiveRefreshItemList(std::span<const BYTE> ReceiveBuffer)
         return;
     }
 
-    constexpr size_t shopItemDataOffset = offsetof(GETPSHOPITEM_DATAINFO, Item);
-    size_t           Offset             = sizeof(GETPSHOPITEMLIST_HEADERINFO);
     int              key                = MAKEWORD(Header->byIndexL, Header->byIndexH);
     if (Header->byResult == Success && Hero->Key == key)
     {
         g_pMyShopInventory->GetInventoryCtrl()->RemoveAllItems();
-        for (int i = 0; i < Header->ItemCount; i++)
-        {
-            if (Offset >= ReceiveBuffer.size())
-            {
-                break;
-            }
-            auto pShopItem = safe_cast<GETPSHOPITEM_DATAINFO>(ReceiveBuffer.subspan(Offset));
-            if (pShopItem == nullptr)
-            {
-                assert(false);
-                return;
-            }
-
-            Offset += shopItemDataOffset;
-            auto itemData = ReceiveBuffer.subspan(Offset);
-            int  length   = CalcItemLength(itemData);
-            if (length <= 0 || static_cast<size_t>(length) > itemData.size())
-            {
-                return;
-            }
-            itemData = itemData.subspan(0, length);
-
-            if (pShopItem->MoneyPrice > 0)
-            {
-                g_pMyShopInventory->InsertItem(pShopItem->ItemSlot, itemData);
-                AddPersonalItemPrice(pShopItem->ItemSlot, pShopItem->MoneyPrice, PSHOPWNDTYPE_SALE);
-            }
-
-            Offset += static_cast<size_t>(length);
-        }
+        if (!LoadPersonalShopStock(ReceiveBuffer, Header->ItemCount, PersonalShopStockView::RefreshedSale))
+            return;
 
         g_pMyShopInventory->ChangePersonal(true);
         g_bEnablePersonalShop = true;
@@ -10016,36 +10034,8 @@ void ReceiveRefreshItemList(std::span<const BYTE> ReceiveBuffer)
     {
         g_pPurchaseShopInventory->GetInventoryCtrl()->RemoveAllItems();
 
-        for (int i = 0; i < Header->ItemCount; i++)
-        {
-            if (Offset >= ReceiveBuffer.size())
-            {
-                break;
-            }
-            auto pShopItem = safe_cast<GETPSHOPITEM_DATAINFO>(ReceiveBuffer.subspan(Offset));
-            if (pShopItem == nullptr)
-            {
-                assert(false);
-                return;
-            }
-
-            Offset += shopItemDataOffset;
-            auto itemData = ReceiveBuffer.subspan(Offset);
-            int  length   = CalcItemLength(itemData);
-            if (length <= 0 || static_cast<size_t>(length) > itemData.size())
-            {
-                return;
-            }
-            itemData = itemData.subspan(0, length);
-
-            if (pShopItem->MoneyPrice > 0)
-            {
-                g_pPurchaseShopInventory->InsertItem(pShopItem->ItemSlot, itemData);
-                AddPersonalItemPrice(pShopItem->ItemSlot, pShopItem->MoneyPrice, PSHOPWNDTYPE_PURCHASE);
-            }
-
-            Offset += static_cast<size_t>(length);
-        }
+        if (!LoadPersonalShopStock(ReceiveBuffer, Header->ItemCount, PersonalShopStockView::RefreshedPurchase))
+            return;
     }
     else
     {
@@ -10604,6 +10594,56 @@ void ReceiveLetterDeleteResult(const BYTE* ReceiveBuffer)
     g_pWindowMgr->RefreshMainWndLetterList();
 }
 
+static CUIChatWindow* FindChatRoomWindow(DWORD windowId)
+{
+    return windowId ? static_cast<CUIChatWindow*>(g_pWindowMgr->GetWindow(windowId)) : nullptr;
+}
+
+static void OpenChatRoom(LPFS_CHAT_CREATE_RESULT packet, wchar_t* name, wchar_t* address)
+{
+    if (packet->Type == 0)
+    {
+        const auto id = g_pWindowMgr->AddWindow(UIWNDTYPE_CHAT, 100, 100, I18N::Game::Talking);
+        if (auto* window = FindChatRoomWindow(id))
+            window->ConnectToChatServer(address, packet->RoomNumber, packet->Ticket);
+        return;
+    }
+
+    if (packet->Type != 1 && packet->Type != 2)
+        return;
+
+    if (packet->Type == 1)
+    {
+        const auto existingId = g_pFriendMenu->CheckChatRoomDuplication(name);
+        if (existingId == static_cast<DWORD>(-1))
+            return;
+
+        if (existingId != 0)
+        {
+            if (auto* window = FindChatRoomWindow(existingId))
+            {
+                window->DisconnectToChatServer();
+                window->ConnectToChatServer(address, packet->RoomNumber, packet->Ticket);
+            }
+            return;
+        }
+    }
+
+    const auto id = g_pWindowMgr->AddWindow(UIWNDTYPE_CHAT_READY, 100, 100, I18N::Game::Talking);
+    auto* window = FindChatRoomWindow(id);
+    if (!window)
+        return;
+
+    window->ConnectToChatServer(address, packet->RoomNumber, packet->Ticket);
+    window->SetState(UISTATE_READY);
+    g_pWindowMgr->SendUIMessage(UI_MESSAGE_BOTTOM, id, 0);
+    if (packet->Type == 1)
+    {
+        window->SetState(UISTATE_HIDE);
+        g_pWindowMgr->SendUIMessage(UI_MESSAGE_SELECT, id, 0);
+    }
+}
+
 void ReceiveCreateChatRoomResult(const BYTE* ReceiveBuffer)
 {
     auto Data = (LPFS_CHAT_CREATE_RESULT)ReceiveBuffer;
@@ -10623,60 +10663,7 @@ void ReceiveCreateChatRoomResult(const BYTE* ReceiveBuffer)
             break;
         case 0x01:
             g_pFriendMenu->RemoveRequestWindow(szName);
-            if (Data->Type == 0)
-            {
-                DWORD dwUIID = g_pWindowMgr->AddWindow(UIWNDTYPE_CHAT, 100, 100, I18N::Game::Talking);
-                if (dwUIID != 0)
-                {
-                    if (auto* pChat = (CUIChatWindow*)g_pWindowMgr->GetWindow(dwUIID))
-                    {
-                        pChat->ConnectToChatServer(szIP, Data->RoomNumber, Data->Ticket);
-                    }
-                }
-            }
-            else if (Data->Type == 1)
-            {
-                DWORD dwUIID = g_pFriendMenu->CheckChatRoomDuplication(szName);
-                if (dwUIID == 0)
-                {
-                    dwUIID = g_pWindowMgr->AddWindow(UIWNDTYPE_CHAT_READY, 100, 100, I18N::Game::Talking);
-                    if (dwUIID != 0)
-                    {
-                        if (auto* pChat = (CUIChatWindow*)g_pWindowMgr->GetWindow(dwUIID))
-                        {
-                            pChat->ConnectToChatServer(szIP, Data->RoomNumber, Data->Ticket);
-                            pChat->SetState(UISTATE_READY);
-                            g_pWindowMgr->SendUIMessage(UI_MESSAGE_BOTTOM, dwUIID, 0);
-
-                            pChat->SetState(UISTATE_HIDE);
-                            g_pWindowMgr->SendUIMessage(UI_MESSAGE_SELECT, dwUIID, 0);
-                        }
-                    }
-                }
-                else if (dwUIID == static_cast<DWORD>(-1))
-                    ;
-                else
-                {
-                    if (auto* pChat = (CUIChatWindow*)g_pWindowMgr->GetWindow(dwUIID))
-                    {
-                        pChat->DisconnectToChatServer();
-                        pChat->ConnectToChatServer(szIP, Data->RoomNumber, Data->Ticket);
-                    }
-                }
-            }
-            else if (Data->Type == 2)
-            {
-                DWORD dwUIID = g_pWindowMgr->AddWindow(UIWNDTYPE_CHAT_READY, 100, 100, I18N::Game::Talking);
-                if (dwUIID != 0)
-                {
-                    if (auto* pChat = (CUIChatWindow*)g_pWindowMgr->GetWindow(dwUIID))
-                    {
-                        pChat->ConnectToChatServer(szIP, Data->RoomNumber, Data->Ticket);
-                        pChat->SetState(UISTATE_READY);
-                        g_pWindowMgr->SendUIMessage(UI_MESSAGE_BOTTOM, dwUIID, 0);
-                    }
-                }
-            }
+            OpenChatRoom(Data, szName, szIP);
             break;
         case 0x02:
             g_pFriendMenu->RemoveRequestWindow(szName);
@@ -10962,18 +10949,8 @@ void ReceiveQuestResult(const BYTE* ReceiveBuffer)
     }
 }
 
-void ReceiveQuestPrize(const BYTE* ReceiveBuffer)
+static bool ApplyQuestJobAndSkillPrize(LPPRECEIVE_QUEST_REPARATION Data, int Index)
 {
-    auto Data = (LPPRECEIVE_QUEST_REPARATION)ReceiveBuffer;
-
-    WORD Key = ((WORD)(Data->m_byKeyH) << 8) + Data->m_byKeyL;
-    Key &= 0x7FFF;
-    int Index = FindCharacterIndex(Key);
-    if (Index < 0 || Index >= MAX_CHARACTERS_CLIENT)
-    {
-        return;
-    }
-
     switch (Data->m_byReparation)
     {
         case 200: {
@@ -10995,7 +10972,7 @@ void ReceiveQuestPrize(const BYTE* ReceiveBuffer)
             CreateEffect(BITMAP_MAGIC + 1, o->Position, o->Angle, o->Light, 0, o);
             PlayBuffer(SOUND_CHANGE_UP);
         }
-        break;
+        return true;
 
         case 201: {
             // Evolution from 1st to 2nd class
@@ -11030,8 +11007,15 @@ void ReceiveQuestPrize(const BYTE* ReceiveBuffer)
 
             PlayBuffer(SOUND_CHANGE_UP);
         }
-        break;
+        return true;
+    }
+    return false;
+}
 
+static bool ApplyQuestStatPrize(LPPRECEIVE_QUEST_REPARATION Data, int Index)
+{
+    switch (Data->m_byReparation)
+    {
         case 202: {
             CHARACTER* c = &CharactersClient[Index];
             OBJECT*    o = &c->Object;
@@ -11055,7 +11039,7 @@ void ReceiveQuestPrize(const BYTE* ReceiveBuffer)
             SetAction(o, PLAYER_SALUTE1);
             PlayBuffer(SOUND_CHANGE_UP);
         }
-        break;
+        return true;
 
         case 203: {
             CHARACTER* c = &CharactersClient[Index];
@@ -11076,8 +11060,15 @@ void ReceiveQuestPrize(const BYTE* ReceiveBuffer)
 
             PlayBuffer(SOUND_CHANGE_UP);
         }
-        break;
+        return true;
+    }
+    return false;
+}
 
+static bool ApplyQuestMasterPrize(LPPRECEIVE_QUEST_REPARATION Data, int Index)
+{
+    switch (Data->m_byReparation)
+    {
         case 204: {
             // Evolution from 2nd to 3rd class
             CHARACTER* c = &CharactersClient[Index];
@@ -11104,11 +11095,32 @@ void ReceiveQuestPrize(const BYTE* ReceiveBuffer)
             SetAction(&c->Object, PLAYER_CHANGE_UP);
             PlayBuffer(SOUND_CHANGE_UP);
         }
-        break;
+        return true;
 
         default:
-            break;
+            return true;
     }
+    return false;
+}
+
+void ReceiveQuestPrize(const BYTE* ReceiveBuffer)
+{
+    auto Data = (LPPRECEIVE_QUEST_REPARATION)ReceiveBuffer;
+
+    WORD Key = ((WORD)(Data->m_byKeyH) << 8) + Data->m_byKeyL;
+    Key &= 0x7FFF;
+    int Index = FindCharacterIndex(Key);
+    if (Index < 0 || Index >= MAX_CHARACTERS_CLIENT)
+    {
+        return;
+    }
+
+    if (!ApplyQuestJobAndSkillPrize(Data, Index) &&
+        !ApplyQuestStatPrize(Data, Index))
+    {
+        (void)ApplyQuestMasterPrize(Data, Index);
+    }
+
 }
 
 void ReceiveQuestMonKillInfo(const BYTE* ReceiveBuffer)
@@ -11376,6 +11388,135 @@ void ReceiveReward(const BYTE* ReceiveBuffer)
 }
 #endif  //PBG_ADD_GENSRANKING
 
+static void ApplyFruitStatGain(BYTE fruit, WORD point)
+{
+    wchar_t strText[MAX_GLOBAL_TEXT_STRING];
+    if (fruit >= 0 && fruit <= 4)
+    {
+        int index = 0;
+
+        switch (fruit)
+        {
+            case 0:
+                CharacterAttribute->Energy += point;
+                index = 168;
+                break;
+
+            case 1:
+                CharacterAttribute->Vitality += point;
+                index = 169;
+                break;
+
+            case 2:
+                CharacterAttribute->Dexterity += point;
+                index = 167;
+                break;
+
+            case 3:
+                CharacterAttribute->Strength += point;
+                index = 166;
+                break;
+            case 4:
+                CharacterAttribute->Charisma += point;
+                index = 1900;
+                break;
+        }
+
+        CharacterAttribute->AddPoint += point;
+
+        mu_swprintf(strText, I18N::Game::SFruitStatDPointsHaveBeenS, I18N::Game::Lookup(index), point,
+                    I18N::Game::Create);
+        SEASON3B::CreateOkMessageBox(strText);
+    }
+}
+
+static void ApplyFruitStatLoss(BYTE fruit, WORD point)
+{
+    wchar_t strText[MAX_GLOBAL_TEXT_STRING];
+    if (fruit >= 0 && fruit <= 4)
+    {
+        int index = 0;
+
+        switch (fruit)
+        {
+            case 0:
+                CharacterAttribute->Energy -= point;
+                index = 168;
+                break;
+
+            case 1:
+                CharacterAttribute->Vitality -= point;
+                index = 169;
+                break;
+
+            case 2:
+                CharacterAttribute->Dexterity -= point;
+                index = 167;
+                break;
+
+            case 3:
+                CharacterAttribute->Strength -= point;
+                index = 166;
+                break;
+            case 4:
+                CharacterAttribute->Charisma -= point;
+                index = 1900;
+                break;
+        }
+
+        CharacterAttribute->LevelUpPoint += point;
+        CharacterAttribute->wMinusPoint += point;
+
+        wchar_t strText[128];
+        mu_swprintf(strText, I18N::Game::SFruitStatDPointsHaveBeenS, I18N::Game::Lookup(index), point,
+                    I18N::Game::Decrease);
+        SEASON3B::CreateOkMessageBox(strText);
+    }
+}
+
+static void ApplyFruitBonusIncrease(BYTE fruit, WORD point)
+{
+    wchar_t strText[MAX_GLOBAL_TEXT_STRING];
+    if (fruit >= 0 && fruit <= 4)
+    {
+        wchar_t Text[MAX_GLOBAL_TEXT_STRING];
+        int     index = 0;
+
+        switch (fruit)
+        {
+            case 0:
+                CharacterAttribute->Energy -= point;
+                index = 168;
+                break;
+
+            case 1:
+                CharacterAttribute->Vitality -= point;
+                index = 169;
+                break;
+
+            case 2:
+                CharacterAttribute->Dexterity -= point;
+                index = 167;
+                break;
+
+            case 3:
+                CharacterAttribute->Strength -= point;
+                index = 166;
+                break;
+            case 4:
+                CharacterAttribute->Charisma -= point;
+                index = 1900;
+                break;
+        }
+
+        CharacterAttribute->LevelUpPoint += point;
+
+        mu_swprintf(Text, I18N::Game::SFruitStatDPointsHaveBeenS, I18N::Game::Lookup(index), point,
+                    I18N::Game::Decrease);
+        SEASON3B::CreateOkMessageBox(Text);
+    }
+}
+
 void ReceiveUseStateItem(const BYTE* ReceiveBuffer)
 {
     auto Data = (LPPMSG_USE_STAT_FRUIT)ReceiveBuffer;
@@ -11391,43 +11532,7 @@ void ReceiveUseStateItem(const BYTE* ReceiveBuffer)
     switch (result)
     {
         case 0x00:
-            if (fruit >= 0 && fruit <= 4)
-            {
-                int index = 0;
-
-                switch (fruit)
-                {
-                    case 0:
-                        CharacterAttribute->Energy += point;
-                        index = 168;
-                        break;
-
-                    case 1:
-                        CharacterAttribute->Vitality += point;
-                        index = 169;
-                        break;
-
-                    case 2:
-                        CharacterAttribute->Dexterity += point;
-                        index = 167;
-                        break;
-
-                    case 3:
-                        CharacterAttribute->Strength += point;
-                        index = 166;
-                        break;
-                    case 4:
-                        CharacterAttribute->Charisma += point;
-                        index = 1900;
-                        break;
-                }
-
-                CharacterAttribute->AddPoint += point;
-
-                mu_swprintf(strText, I18N::Game::SFruitStatDPointsHaveBeenS, I18N::Game::Lookup(index), point,
-                            I18N::Game::Create);
-                SEASON3B::CreateOkMessageBox(strText);
-            }
+            ApplyFruitStatGain(fruit, point);
             break;
 
         case 0x01:
@@ -11440,45 +11545,7 @@ void ReceiveUseStateItem(const BYTE* ReceiveBuffer)
         }
         break;
         case 0x03:
-            if (fruit >= 0 && fruit <= 4)
-            {
-                int index = 0;
-
-                switch (fruit)
-                {
-                    case 0:
-                        CharacterAttribute->Energy -= point;
-                        index = 168;
-                        break;
-
-                    case 1:
-                        CharacterAttribute->Vitality -= point;
-                        index = 169;
-                        break;
-
-                    case 2:
-                        CharacterAttribute->Dexterity -= point;
-                        index = 167;
-                        break;
-
-                    case 3:
-                        CharacterAttribute->Strength -= point;
-                        index = 166;
-                        break;
-                    case 4:
-                        CharacterAttribute->Charisma -= point;
-                        index = 1900;
-                        break;
-                }
-
-                CharacterAttribute->LevelUpPoint += point;
-                CharacterAttribute->wMinusPoint += point;
-
-                wchar_t strText[128];
-                mu_swprintf(strText, I18N::Game::SFruitStatDPointsHaveBeenS, I18N::Game::Lookup(index), point,
-                            I18N::Game::Decrease);
-                SEASON3B::CreateOkMessageBox(strText);
-            }
+            ApplyFruitStatLoss(fruit, point);
             break;
 
         case 0x04:
@@ -11492,45 +11559,9 @@ void ReceiveUseStateItem(const BYTE* ReceiveBuffer)
         }
         break;
         case 0x06:
-            if (fruit >= 0 && fruit <= 4)
-            {
-                wchar_t Text[MAX_GLOBAL_TEXT_STRING];
-                int     index = 0;
-
-                switch (fruit)
-                {
-                    case 0:
-                        CharacterAttribute->Energy -= point;
-                        index = 168;
-                        break;
-
-                    case 1:
-                        CharacterAttribute->Vitality -= point;
-                        index = 169;
-                        break;
-
-                    case 2:
-                        CharacterAttribute->Dexterity -= point;
-                        index = 167;
-                        break;
-
-                    case 3:
-                        CharacterAttribute->Strength -= point;
-                        index = 166;
-                        break;
-                    case 4:
-                        CharacterAttribute->Charisma -= point;
-                        index = 1900;
-                        break;
-                }
-
-                CharacterAttribute->LevelUpPoint += point;
-
-                mu_swprintf(Text, I18N::Game::SFruitStatDPointsHaveBeenS, I18N::Game::Lookup(index), point,
-                            I18N::Game::Decrease);
-                SEASON3B::CreateOkMessageBox(Text);
-            }
+            ApplyFruitBonusIncrease(fruit, point);
             break;
+
         case 0x07:
             SEASON3B::CreateOkMessageBox(I18N::Game::FruitDecreaseIsFailed);
             break;
@@ -11664,6 +11695,94 @@ void ReceiveChangeMapServerResult(const BYTE* ReceiveBuffer)
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0xB1 [ReceiveChangeMapServerResult]");
 }
 
+static void ApplyPlayerPreviewObject(const PRECEIVE_PREVIEW_PORT_EXTENDED* pData2, WORD Key,
+                               std::span<const BYTE> buffBytes)
+{
+    CHARACTER* c = CreateCharacter(Key, MODEL_PLAYER, pData2->m_byPosX, pData2->m_byPosY, 0);
+    if (c == nullptr)
+    {
+        return;
+    }
+    OBJECT* o = &c->Object;
+
+    c->Class =
+        gCharacterManager.ChangeServerClassTypeToClientClassType((SERVER_CLASS_TYPE)pData2->m_byTypeH);
+    c->SkinIndex = gCharacterManager.GetSkinModelIndex(c->Class);
+    c->Skin      = 0;
+    c->PK        = 0;
+    o->Kind      = KIND_TMP;
+
+    for (size_t j = 0; j < buffBytes.size(); ++j)
+    {
+        const auto buffState = static_cast<eBuffState>(buffBytes[j]);
+        if (buffState > eBuffNone && buffState < eBuff_Count)
+        {
+            RegisterBuff(buffState, o);
+        }
+    }
+
+    c->PositionX       = pData2->m_byPosX;
+    c->PositionY       = pData2->m_byPosY;
+    c->TargetX         = pData2->m_byPosX;
+    c->TargetY         = pData2->m_byPosY;
+    c->Object.Angle[2] = rand() % 360;
+
+    c->m_iDeleteTime = 150;
+
+    const int charIdx = FindCharacterIndex(Key);
+    if (charIdx >= 0 && charIdx < MAX_CHARACTERS_CLIENT)
+    {
+        BYTE equipment[sizeof(pData2->m_byEquipment)]{};
+        std::memcpy(equipment, pData2->m_byEquipment, sizeof(equipment));
+        ChangeCharacterExt(charIdx, equipment);
+    }
+
+    CopyWideTrunc(c->ID, L"   ");
+    c->ID[MAX_USERNAME_SIZE] = 0;
+}
+
+static void ApplyMonsterPreviewObject(const PRECEIVE_PREVIEW_PORT_EXTENDED* pData2, WORD Key,
+                               std::span<const BYTE> buffBytes)
+{
+    auto       Type = (EMonsterType)(((WORD)(pData2->m_byTypeH) << 8) + pData2->m_byTypeL);
+    CHARACTER* c    = CreateMonster(Type, pData2->m_byPosX, pData2->m_byPosY, Key);
+    if (c == nullptr)
+        return;
+    OBJECT* o = &c->Object;
+
+    for (size_t j = 0; j < buffBytes.size(); ++j)
+    {
+        const auto buffState = static_cast<eBuffState>(buffBytes[j]);
+        if (buffState > eBuffNone && buffState < eBuff_Count)
+        {
+            RegisterBuff(buffState, o);
+        }
+    }
+
+    c->PositionX       = pData2->m_byPosX;
+    c->PositionY       = pData2->m_byPosY;
+    c->TargetX         = pData2->m_byPosX;
+    c->TargetY         = pData2->m_byPosY;
+    c->Object.Angle[2] = rand() % 360;
+
+    c->m_iDeleteTime = 150;
+
+    if (gMapManager.InBattleCastle() && c->MonsterIndex == MONSTER_CASTLE_GATE1)
+    {
+        //  State
+        if (g_isCharacterBuff((&c->Object), eBuff_CastleGateIsOpen))
+        {
+            SetAction(&c->Object, 1);
+            battleCastle::SetCastleGate_Attribute(pData2->m_byPosX, pData2->m_byPosY, 0);
+        }
+        else if (g_isNotCharacterBuff((&c->Object)))
+        {
+            SetAction(&c->Object, 0);
+            battleCastle::SetCastleGate_Attribute(pData2->m_byPosX, pData2->m_byPosY, 1);
+        }
+    }
+}
+
 void ReceivePreviewPort(std::span<const BYTE> ReceiveBuffer)
 {
     auto pData = safe_cast<PWHEADER_DEFAULT_WORD>(ReceiveBuffer, "ReceivePreviewPort");
@@ -11697,93 +11816,13 @@ void ReceivePreviewPort(std::span<const BYTE> ReceiveBuffer)
 
         switch (pData2->m_byObjType)
         {
-            case 1: {
-                CHARACTER* c = CreateCharacter(Key, MODEL_PLAYER, pData2->m_byPosX, pData2->m_byPosY, 0);
-                if (c == nullptr)
-                {
-                    break;
-                }
-                OBJECT* o = &c->Object;
-
-                c->Class =
-                    gCharacterManager.ChangeServerClassTypeToClientClassType((SERVER_CLASS_TYPE)pData2->m_byTypeH);
-                c->SkinIndex = gCharacterManager.GetSkinModelIndex(c->Class);
-                c->Skin      = 0;
-                c->PK        = 0;
-                o->Kind      = KIND_TMP;
-
-                for (size_t j = 0; j < buffCount; ++j)
-                {
-                    const auto buffState = static_cast<eBuffState>(buffBytes[j]);
-                    if (buffState > eBuffNone && buffState < eBuff_Count)
-                    {
-                        RegisterBuff(buffState, o);
-                    }
-                }
-
-                c->PositionX       = pData2->m_byPosX;
-                c->PositionY       = pData2->m_byPosY;
-                c->TargetX         = pData2->m_byPosX;
-                c->TargetY         = pData2->m_byPosY;
-                c->Object.Angle[2] = rand() % 360;
-
-                c->m_iDeleteTime = 150;
-
-                const int charIdx = FindCharacterIndex(Key);
-                if (charIdx >= 0 && charIdx < MAX_CHARACTERS_CLIENT)
-                {
-                    BYTE equipment[sizeof(pData2->m_byEquipment)]{};
-                    std::memcpy(equipment, pData2->m_byEquipment, sizeof(equipment));
-                    ChangeCharacterExt(charIdx, equipment);
-                }
-
-                CopyWideTrunc(c->ID, L"   ");
-                c->ID[MAX_USERNAME_SIZE] = 0;
-            }
-            break;
-
+            case 1:
+                ApplyPlayerPreviewObject(pData2, Key, buffBytes);
+                break;
             case 2:
-            case 3:  //   NPC
-            {
-                auto       Type = (EMonsterType)(((WORD)(pData2->m_byTypeH) << 8) + pData2->m_byTypeL);
-                CHARACTER* c    = CreateMonster(Type, pData2->m_byPosX, pData2->m_byPosY, Key);
-                if (c == nullptr)
-                    break;
-                OBJECT* o = &c->Object;
-
-                for (size_t j = 0; j < buffCount; ++j)
-                {
-                    const auto buffState = static_cast<eBuffState>(buffBytes[j]);
-                    if (buffState > eBuffNone && buffState < eBuff_Count)
-                    {
-                        RegisterBuff(buffState, o);
-                    }
-                }
-
-                c->PositionX       = pData2->m_byPosX;
-                c->PositionY       = pData2->m_byPosY;
-                c->TargetX         = pData2->m_byPosX;
-                c->TargetY         = pData2->m_byPosY;
-                c->Object.Angle[2] = rand() % 360;
-
-                c->m_iDeleteTime = 150;
-
-                if (gMapManager.InBattleCastle() && c->MonsterIndex == MONSTER_CASTLE_GATE1)
-                {
-                    //  State
-                    if (g_isCharacterBuff((&c->Object), eBuff_CastleGateIsOpen))
-                    {
-                        SetAction(&c->Object, 1);
-                        battleCastle::SetCastleGate_Attribute(pData2->m_byPosX, pData2->m_byPosY, 0);
-                    }
-                    else if (g_isNotCharacterBuff((&c->Object)))
-                    {
-                        SetAction(&c->Object, 0);
-                        battleCastle::SetCastleGate_Attribute(pData2->m_byPosX, pData2->m_byPosY, 1);
-                    }
-                }
-            }
-            break;
+            case 3:
+                ApplyMonsterPreviewObject(pData2, Key, buffBytes);
+                break;
         }
     }
 }
