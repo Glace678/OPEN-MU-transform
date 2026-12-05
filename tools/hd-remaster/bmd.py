@@ -419,13 +419,17 @@ def validate_output(
     for action, frame in poses:
         palette = pose(model, action, frame, skeleton=skeleton)
         for i, mesh in enumerate(model.meshes):
-            points = [transform_point(palette[v.node], v.position) for v in mesh.vertices]
-            for point in points:
-                _floats(point, 3, f"mesh {i} posed vertex")
-            for j, face in enumerate(mesh.faces):
-                a, b, c = (points[k] for k in face.vertices)
-                u = tuple(b[k] - a[k] for k in range(3))
-                v = tuple(c[k] - a[k] for k in range(3))
-                cross = tuple(u[k - 2] * v[k - 1] - u[k - 1] * v[k - 2] for k in range(3))
-                if not any(cross):
-                    raise BMDError(f"mesh {i} face {j}: zero area at action {action} frame {frame}")
+            _verify_posed_mesh(mesh, palette, i, action, frame)
+
+
+def _verify_posed_mesh(mesh: Mesh, palette: list[Matrix], mesh_index: int, action: int, frame: int) -> None:
+    points = [transform_point(palette[v.node], v.position) for v in mesh.vertices]
+    for point in points:
+        _floats(point, 3, f"mesh {mesh_index} posed vertex")
+    for j, face in enumerate(mesh.faces):
+        a, b, c = (points[k] for k in face.vertices)
+        u = tuple(b[k] - a[k] for k in range(3))
+        v = tuple(c[k] - a[k] for k in range(3))
+        cross = tuple(u[k - 2] * v[k - 1] - u[k - 1] * v[k - 2] for k in range(3))
+        if not any(cross):
+            raise BMDError(f"mesh {mesh_index} face {j}: zero area at action {action} frame {frame}")

@@ -11,7 +11,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Iterator, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import re
@@ -34,6 +34,7 @@ MAX_TRIANGLES = 15_000  # both per mesh and shared across shadow meshes
 CREASE_COS = math.cos(math.radians(57))
 AUTHORED_NORMAL_COS = math.cos(math.radians(35))
 MIN_NORMAL = 1e-9
+MIN_CHILD_ORIENTATION_RATIO = 0.015
 DISPLACEMENT = 0.060
 MAX_GLOBAL_DISPLACEMENT = 0.014
 # ZzzObject.cpp (Queen Rainer, mesh 1) and GMHellas.cpp (Shriker,
@@ -178,10 +179,58 @@ def refine_mesh(
     # Endpoint-specific authored directions are used to detect UV/normal seams
     # and avoid rotating surfaces authored with discontinuous normals.
     normal_world = [(forward[n.node].to_3x3() @ Vector(n.normal)).normalized() for n in mesh.normals]
+    pose = _RestPose(forward, inverse, rest, normal_world, original_bounds, diagonal)
     area_vectors = [triangle_area_vector([rest[x] for x in f.vertices]) for f in faces]
     if any(not math.isfinite(n.length_squared) or n.length_squared == 0 for n in area_vectors):
         raise ValueError('source contains degenerate rest triangles; not repaired implicitly')
     face_dirs = [area.normalized() for area in area_vectors]
+    locks: Counter[str] = Counter()
+    candidates = _find_eligible_edges(mesh, faces, pose, face_dirs, locks)
+    selected = _choose_budgeted_splits(mesh, faces, remaining, pose, candidates, locks)
+    _discard_folded_splits(faces, face_dirs, area_vectors, rest, selected, locks)
+    new_vertices, new_normals, new_uvs, new_faces = _emit_split_geometry(mesh, faces, pose, selected)
+    if _local_bounds(new_vertices) != original_bounds:
+        raise ValueError('bone-local box changed')
+    result = replace(mesh, vertices=new_vertices, normals=new_normals, uvs=new_uvs, faces=new_faces)
+    return result, {
+        'before': len(mesh.faces),
+        'after': len(new_faces),
+        'quads': quad_count,
+        'split_edges': len(selected),
+        'max_rest_delta': max((x[4] for x in selected.values()), default=0.0),
+        'rest_diagonal': diagonal,
+        'locks': dict(locks),
+    }
+
+
+@dataclass(frozen=True)
+class _RestPose:
+    """One mesh's original bone-space and rest-space geometry."""
+
+    forward: dict[int, Matrix]
+    inverse: dict[int, Matrix]
+    vertices: list[Vector]
+    normals: list[Vector]
+    local_bounds: dict
+    diagonal: float
+
+
+_Edge = tuple[int, int]
+_Incident = tuple[int, int, int]
+_Candidate = tuple[float, int, int, list[_Incident]]
+_Split = tuple[tuple[float, ...], Vector, Vector, tuple[float, ...], float]
+
+
+def _find_eligible_edges(
+    mesh: bmd.Mesh,
+    faces: list[bmd.Face],
+    pose: _RestPose,
+    face_dirs: list[Vector],
+    locks: Counter[str],
+) -> list[_Candidate]:
+    base = mesh.vertices
+    rest = pose.vertices
+    normal_world = pose.normals
     uniform = [len({base[i].node for i in f.vertices}) == 1 for f in faces]
     edges = defaultdict(list)
     for fi, face in enumerate(faces):
@@ -189,7 +238,6 @@ def refine_mesh(
             k = (j + 1) % 3
             a, b = face.vertices[j], face.vertices[k]
             edges[key(a, b)].append((fi, j, k) if a < b else (fi, k, j))
-    locks = Counter()
     candidates = []
     for edge, incidents in edges.items():
         if len(incidents) != 2:
@@ -223,6 +271,22 @@ def refine_mesh(
             locks['authored_crease'] += 1
             continue
         candidates.append((-(rest[b] - rest[a]).length_squared, a, b, incidents))
+    return candidates
+
+
+def _choose_budgeted_splits(
+    mesh: bmd.Mesh,
+    faces: list[bmd.Face],
+    remaining: int,
+    pose: _RestPose,
+    candidates: list[_Candidate],
+    locks: Counter[str],
+) -> dict[_Edge, _Split]:
+    base = mesh.vertices
+    rest = pose.vertices
+    normal_world = pose.normals
+    forward, inverse = pose.forward, pose.inverse
+    original_bounds, diagonal = pose.local_bounds, pose.diagonal
     candidates.sort()
     capacity = max(
         0,
@@ -249,6 +313,17 @@ def refine_mesh(
         selected[(a, b)] = (pos, world, direction, uv, error)
     locks['budget'] = max(0, len(candidates) - capacity)
 
+    return selected
+
+
+def _discard_folded_splits(
+    faces: list[bmd.Face],
+    face_dirs: list[Vector],
+    area_vectors: list[Vector],
+    rest: list[Vector],
+    selected: dict[_Edge, _Split],
+    locks: Counter[str],
+) -> None:
     # Feathering must not turn a thin or obtuse source triangle inside out.
     # Remove all selected incident edges if ANY child fails and retry; edges
     # are removed globally, so there can be no T-junctions after this pass.
@@ -261,17 +336,38 @@ def refine_mesh(
             if not any(mask):
                 continue
             points = [rest[i] for i in v] + [selected[e][1] if e in selected else None for e in ek]
-            for part in templates(mask):
-                cross = triangle_area_vector([points[i] for i in part])
-                if not math.isfinite(cross.length_squared) or cross.dot(parent_dir) < parent_area.length * 0.015:
-                    rejected.update(e for e in ek if e in selected)
-                    break
+            if _children_reverse_orientation(mask, points, parent_dir, parent_area):
+                rejected.update(edge for edge in ek if edge in selected)
         if not rejected:
             break
         for edge in rejected:
             del selected[edge]
         locks['envelope_reject'] += len(rejected)
 
+
+def _children_reverse_orientation(
+    mask: list[bool],
+    points: list[Vector | None],
+    parent_dir: Vector,
+    parent_area: Vector,
+) -> bool:
+    minimum_child_area = parent_area.length * MIN_CHILD_ORIENTATION_RATIO
+    for part in templates(mask):
+        cross = triangle_area_vector([points[index] for index in part])
+        if not math.isfinite(cross.length_squared) or cross.dot(parent_dir) < minimum_child_area:
+            return True
+    return False
+
+
+def _emit_split_geometry(
+    mesh: bmd.Mesh,
+    faces: list[bmd.Face],
+    pose: _RestPose,
+    selected: dict[_Edge, _Split],
+) -> tuple[list[bmd.Vertex], list[bmd.Normal], list[tuple[float, float]], list[bmd.Face]]:
+    base = mesh.vertices
+    rest = pose.vertices
+    inverse = pose.inverse
     new_vertices, new_normals, new_uvs = map(list, (base, mesh.normals, mesh.uvs))
     edge_indices = {}
     geometric_normals = {e: Vector((0.0, 0.0, 0.0)) for e in selected}
@@ -284,9 +380,9 @@ def refine_mesh(
         points = [rest[i] for i in v] + [selected[e][1] if e in selected else None for e in ek]
         for part in templates(mask):
             cross = triangle_area_vector([points[i] for i in part])
-            for i in part:
-                if i >= 3:
-                    geometric_normals[ek[i - 3]] += cross
+            midpoint_corners = [index for index in part if index >= 3]
+            for index in midpoint_corners:
+                geometric_normals[ek[index - 3]] += cross
     for e, (pos, world, authored, uv, error) in selected.items():
         node = base[e[0]].node
         idx = len(new_vertices)
@@ -315,18 +411,7 @@ def refine_mesh(
             bmd.Face(*tuple(tuple(corner[i][j] for i in part) for j in range(3)))
             for part in templates([x is not None for x in e])
         )
-    if _local_bounds(new_vertices) != original_bounds:
-        raise ValueError('bone-local box changed')
-    result = replace(mesh, vertices=new_vertices, normals=new_normals, uvs=new_uvs, faces=new_faces)
-    return result, {
-        'before': len(mesh.faces),
-        'after': len(new_faces),
-        'quads': quad_count,
-        'split_edges': len(selected),
-        'max_rest_delta': max((x[4] for x in selected.values()), default=0.0),
-        'rest_diagonal': diagonal,
-        'locks': dict(locks),
-    }
+    return new_vertices, new_normals, new_uvs, new_faces
 
 
 def _pose_check(anim, model, deformation_bound):
@@ -351,31 +436,32 @@ def _pose_check(anim, model, deformation_bound):
         for frame in range(action.key_count):
             palette = bmd.pose(model, ai, frame, skeleton=anim if anim is not model else None)
             for node in nodes:
-                mat = palette[node]
-                if not all(math.isfinite(f) for row in mat for f in row):
-                    raise ValueError('non-finite animation transform')
-                for i in range(3):
-                    for j in range(3):
-                        dot = sum(mat[i][k] * mat[j][k] for k in range(3))
-                        if abs(dot - (1 if i == j else 0)) > 1e-4:
-                            raise ValueError('nonrigid animation transform')
-                # Gershgorin bound on the squared spectral norm of this
-                # measured 3x3 rotation (includes floating-point deviations).
-                norm_limit = max(
-                    norm_limit,
-                    math.sqrt(
-                        max(
-                            sum(abs(sum(mat[i][k] * mat[j][k] for k in range(3))) for j in range(3))
-                            for i in range(3)
-                        )
-                    ),
-                )
+                norm_limit = max(norm_limit, _rotation_norm_bound(palette[node]))
             checked += 1
     if digest is not None:
         if len(_PALETTE_CACHE) >= 128:
             del _PALETTE_CACHE[next(iter(_PALETTE_CACHE))]
         _PALETTE_CACHE[digest] = (checked, norm_limit)
     return checked, deformation_bound * norm_limit
+
+
+def _rotation_norm_bound(matrix: bmd.Matrix) -> float:
+    if not all(math.isfinite(value) for row in matrix for value in row):
+        raise ValueError('non-finite animation transform')
+    for row in range(3):
+        for column in range(3):
+            dot = sum(matrix[row][axis] * matrix[column][axis] for axis in range(3))
+            diagonal = 1 if row == column else 0
+            if abs(dot - diagonal) > 1e-4:
+                raise ValueError('nonrigid animation transform')
+
+    # Gershgorin bound on the squared spectral norm includes rounding error.
+    return math.sqrt(
+        max(
+            sum(abs(sum(matrix[row][axis] * matrix[column][axis] for axis in range(3))) for column in range(3))
+            for row in range(3)
+        )
+    )
 
 
 def remaster_model(

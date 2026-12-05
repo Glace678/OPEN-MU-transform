@@ -202,25 +202,7 @@ def inspect_pair(
     bounds = [[half, height, -1, -1] for _ in range(2)]
     rgb = [[0.0] * 3 for _ in range(2)]
     for y in range(height):
-        for x in range(half):
-            base = 4 * (y * width + x)
-            indices = (base, base + 4 * half)
-            flags = tuple(pixels[index + 3] >= SILHOUETTE_ALPHA_THRESHOLD for index in indices)
-            if not any(flags):
-                continue
-            both += flags[0] and flags[1]
-            for side, (i, filled) in enumerate(zip(indices, flags)):
-                if not filled:
-                    continue
-                counts[side] += 1
-                centers[side][0] += x
-                centers[side][1] += y
-                b = bounds[side]
-                b[0], b[1] = min(b[0], x), min(b[1], y)
-                b[2], b[3] = max(b[2], x), max(b[3], y)
-                if textured:
-                    for channel in range(3):
-                        rgb[side][channel] += pixels[i + channel]
+        both += _measure_viewport_row(y, width, half, pixels, counts, centers, bounds, rgb, textured=textured)
     coverage = [n / (half * height) for n in counts]
     if min(coverage) < PREVIEW_LIMITS["minimum_coverage"]:
         raise ValueError(f"Blank or near-blank capture (coverage {coverage})")
@@ -264,6 +246,43 @@ def inspect_pair(
             chroma_delta_l1=None if chroma_delta is None else round(chroma_delta, 5),
         )
     return result
+
+
+def _measure_viewport_row(
+    y: int,
+    width: int,
+    half: int,
+    pixels: Sequence[float],
+    counts: list[int],
+    centers: list[list[int]],
+    bounds: list[list[int]],
+    rgb: list[list[float]],
+    *,
+    textured: bool,
+) -> int:
+    both = 0
+    for x in range(half):
+        base = 4 * (y * width + x)
+        indices = (base, base + 4 * half)
+        flags = tuple(pixels[index + 3] >= SILHOUETTE_ALPHA_THRESHOLD for index in indices)
+        if not any(flags):
+            continue
+        both += flags[0] and flags[1]
+        for side, (i, filled) in enumerate(zip(indices, flags)):
+            if not filled:
+                continue
+            counts[side] += 1
+            centers[side][0] += x
+            centers[side][1] += y
+            b = bounds[side]
+            b[0], b[1] = min(b[0], x), min(b[1], y)
+            b[2], b[3] = max(b[2], x), max(b[3], y)
+            if textured:
+                red, green, blue = pixels[i], pixels[i + 1], pixels[i + 2]
+                rgb[side][0] += red
+                rgb[side][1] += green
+                rgb[side][2] += blue
+    return both
 
 
 def write_index(output: Path, records: Sequence[dict[str, object]], pilot: bool) -> None:
@@ -330,12 +349,7 @@ def main() -> None:
             or output.is_relative_to(remastered)
         ):
             raise ValueError("Original, remastered and output must be separate directory trees")
-        for root in (original, remastered):
-            for sample in samples:
-                files = [sample["model"]] if "model" in sample else [sample["skeleton"], *sample["parts"].values()]
-                for name in files:
-                    if not resolve_path(root, name).is_file():
-                        raise ValueError(f"{name}: expected a model file")
+        _validate_sample_sources((original, remastered), samples)
         output.mkdir(parents=True, exist_ok=False)
         payload = output / "run.json"
         payload.write_text(
@@ -375,6 +389,19 @@ def main() -> None:
         print(output / "index.html")
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Comparison failed: {exc}\n")
+
+
+def _validate_sample_sources(roots: Sequence[Path], samples: Sequence[dict]) -> None:
+    for root in roots:
+        for sample in samples:
+            _validate_model_paths(root, sample)
+
+
+def _validate_model_paths(root: Path, sample: dict) -> None:
+    files = [sample["model"]] if "model" in sample else [sample["skeleton"], *sample["parts"].values()]
+    for name in files:
+        if not resolve_path(root, name).is_file():
+            raise ValueError(f"{name}: expected a model file")
 
 
 if __name__ == "__main__":

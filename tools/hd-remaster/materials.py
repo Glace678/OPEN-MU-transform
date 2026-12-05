@@ -231,41 +231,54 @@ def audit(data: Path, model_paths: list[str]) -> tuple[dict[str, list[dict[str, 
             loc = resolver.find(path)
             _assert(loc == path, f"model path missing or its supplied spelling does not match: {path}")
             model = bmd.load(resolver.root / loc)
-            primary, follow, map_context = _model_routes(path)
+            routes = _model_routes(path)
         except (OSError, ValueError) as exc:
             errors.append(f"{path}: {exc}")
             continue
         records = references[path] = []
-        for index, slot in enumerate(model.meshes):
-            raw = _raw_name(slot.texture_name)
-            record = {
-                "slot": index,
-                "name": raw.decode("utf-8", errors="replace"),
-                "used_by_meshes": [i for i, m in enumerate(model.meshes) if m.texture == index],
-                "kind": "unresolved",
-                "routes": [],
-            }
-            records.append(record)
-            santa = path.casefold() == "npc/xmassanta.bmd" and index == 0
-            variants = _xmassanta_names(slot.texture_name) if santa else (("initial", raw),)
-            for context, name in variants:
-                try:
-                    kind, rows = _read_slot(resolver, name, context, primary, follow, map_context)
-                    if record["kind"] in ("unresolved", kind):
-                        record["kind"] = kind
-                    else:
-                        record["kind"] = "variant-mixed"
-                    record["routes"].extend(rows)
-                    for row in rows:
-                        if "error" in row:
-                            errors.append(f"{path} slot {index} ({context}): {row['error']}")
-                        target = row.get("resolved")
-                        if target and target.split("/", 1)[0].casefold() not in GROUPS:
-                            external.add(target)
-                except (OSError, ValueError) as exc:
-                    message = f"{path} slot {index} ({context}): {exc}"
-                    errors.append(message)
-                    record["routes"].append({"context": context, "error": str(exc)})
+        _audit_model_slots(resolver, model, path, routes, records, errors, external)
     if errors:
         raise MaterialError(errors, references)
     return references, sorted(external, key=lambda value: (value.casefold(), value))
+
+
+def _audit_model_slots(
+    resolver: _Resolver,
+    model: bmd.Model,
+    path: str,
+    routes: tuple[str, str | None, str | None],
+    records: list[dict],
+    errors: list[str],
+    external: set[str],
+) -> None:
+    primary, follow, map_context = routes
+    for index, slot in enumerate(model.meshes):
+        raw = _raw_name(slot.texture_name)
+        record = {
+            "slot": index,
+            "name": raw.decode("utf-8", errors="replace"),
+            "used_by_meshes": [i for i, m in enumerate(model.meshes) if m.texture == index],
+            "kind": "unresolved",
+            "routes": [],
+        }
+        records.append(record)
+        santa = path.casefold() == "npc/xmassanta.bmd" and index == 0
+        variants = _xmassanta_names(slot.texture_name) if santa else (("initial", raw),)
+        for context, name in variants:
+            try:
+                kind, rows = _read_slot(resolver, name, context, primary, follow, map_context)
+                if record["kind"] in ("unresolved", kind):
+                    record["kind"] = kind
+                else:
+                    record["kind"] = "variant-mixed"
+                record["routes"].extend(rows)
+                for row in rows:
+                    if "error" in row:
+                        errors.append(f"{path} slot {index} ({context}): {row['error']}")
+                    target = row.get("resolved")
+                    if target and target.split("/", 1)[0].casefold() not in GROUPS:
+                        external.add(target)
+            except (OSError, ValueError) as exc:
+                message = f"{path} slot {index} ({context}): {exc}"
+                errors.append(message)
+                record["routes"].append({"context": context, "error": str(exc)})

@@ -100,7 +100,7 @@ def rebuild(
     )
     pix = np.asarray(rgb.convert("RGB")).astype(np.float32)
     original_hi = pix.copy()
-    h, w = pix.shape[:2]
+    w = pix.shape[1]
     detail = np.asarray(
         rgb.convert("L").filter(
             ImageFilter.UnsharpMask(radius=max(1, w / original.width * 0.55), percent=68, threshold=3)
@@ -109,21 +109,73 @@ def rebuild(
     ) - np.asarray(rgb.convert("L"), np.float32)
     pix += detail[:, :, None] * 0.6
     if reference:
-        ref = Image.open(reference).convert("RGB").resize(size, Image.Resampling.LANCZOS)
-        re = np.asarray(ref, np.float32)
-        ref_low = np.asarray(ref.filter(ImageFilter.GaussianBlur(max(2, w / 62))), np.float32)
-        src_low = np.asarray(rgb.convert("RGB").filter(ImageFilter.GaussianBlur(max(2, w / 62))), np.float32)
-        # Locally match luminance/palette to the source. Reduce influence drastically
-        # at mismatched islands, never move a UV seam to fit a guessed feature.
-        mismatch = np.abs(src_low - ref_low).mean(2)
-        weight = np.clip(1 - (mismatch - 24) / 55, 0.08, 0.9)[:, :, None]
-        pix = (1 - weight) * pix + weight * (re + np.clip(src_low - ref_low, -50, 50) * 0.77)
+        pix = _register_reference(pix, rgb, reference, size)
+    lum = _luma(original_hi)
+    strength = np.clip(lum / 25, 0, 1) * np.clip((255 - lum) / 35, 0, 1)
+    _apply_material_grain(pix, strength, original, rel, used_by)
+    if maps:
+        field = np.asarray(_field(maps).resize(size, Image.Resampling.BILINEAR), np.float32) - 128
+        pix += (field * strength * 0.58)[:, :, None]
+    pix = np.uint8(np.clip(np.rint(pix), 0, 255))
+    if not alpha:
+        # JPEG is an 8x8 transform. Zero entire MCU-aligned interior tiles,
+        # so isolated protected black blocks survive a decode exactly.
+        black = np.asarray(original.convert("RGB")).max(2) <= 1
+        mask = np.asarray(Image.fromarray(black).resize(size, Image.Resampling.NEAREST))
+        pix[mask] = 0
+        image = Image.fromarray(pix)
+    else:
+        al = np.asarray(rgb)[:, :, 3].copy()
+        arr = np.dstack((pix, al))
+        textures._bleed(arr, 2)
+        image = Image.fromarray(arr)
+    extension = src.suffix.lower()
+    raw = textures._encode(image, src.read_bytes(), extension)
+    peak = _verify_encoded_surface(raw, extension, size, alpha, al if alpha else mask)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_bytes(raw)
+    return {
+        "path": rel,
+        "source_size": list(original.size),
+        "result_size": list(size),
+        "geometry_bakes": len(maps),
+        "registered_art_reference": bool(reference),
+        "alpha": alpha,
+        "black_tile_peak": peak,
+        "sha256": hashlib.sha256(raw).hexdigest(),
+    }
+
+
+def _register_reference(
+    pix: np.ndarray,
+    rgb: Image.Image,
+    reference: Path,
+    size: tuple[int, int],
+) -> np.ndarray:
+    w = pix.shape[1]
+    ref = Image.open(reference).convert("RGB").resize(size, Image.Resampling.LANCZOS)
+    re = np.asarray(ref, np.float32)
+    ref_low = np.asarray(ref.filter(ImageFilter.GaussianBlur(max(2, w / 62))), np.float32)
+    src_low = np.asarray(rgb.convert("RGB").filter(ImageFilter.GaussianBlur(max(2, w / 62))), np.float32)
+    # Locally match luminance/palette to the source. Reduce influence drastically
+    # at mismatched islands, never move a UV seam to fit a guessed feature.
+    mismatch = np.abs(src_low - ref_low).mean(2)
+    weight = np.clip(1 - (mismatch - 24) / 55, 0.08, 0.9)[:, :, None]
+    return (1 - weight) * pix + weight * (re + np.clip(src_low - ref_low, -50, 50) * 0.77)
+
+
+def _apply_material_grain(
+    pix: np.ndarray,
+    strength: np.ndarray,
+    original: Image.Image,
+    rel: str,
+    used_by: list[str],
+) -> None:
+    h, w = pix.shape[:2]
     rng = np.random.default_rng(int.from_bytes(hashlib.sha256(rel.casefold().encode()).digest()[:8], "little"))
     noise = rng.standard_normal((h, w), dtype=np.float32)
     x = np.arange(w, dtype=np.float32)[None, :]
     y = np.arange(h, dtype=np.float32)[:, None]
-    lum = _luma(original_hi)
-    strength = np.clip(lum / 25, 0, 1) * np.clip((255 - lum) / 35, 0, 1)
     category = role(used_by[0] if used_by else rel, Path(rel).stem, "")
     name = Path(rel).stem.lower()
     if category in ("plate", "edge"):
@@ -141,46 +193,28 @@ def rebuild(
     # Leave genuinely uniform 2x2 swatches and colored index maps uniform.
     if np.ptp(np.asarray(original.convert("L"))) > 12:
         pix += (grain * strength)[:, :, None] * 1.75
-    if maps:
-        field = np.asarray(_field(maps).resize(size, Image.Resampling.BILINEAR), np.float32) - 128
-        pix += (field * strength * 0.58)[:, :, None]
-    pix = np.uint8(np.clip(np.rint(pix), 0, 255))
+
+
+def _verify_encoded_surface(
+    raw: bytes,
+    extension: str,
+    size: tuple[int, int],
+    alpha: bool,
+    protected: np.ndarray,
+) -> int | None:
+    w, h = size
     peak = None
-    if not alpha:
-        # JPEG is an 8x8 transform. Zero entire MCU-aligned interior tiles,
-        # so isolated protected black blocks survive a decode exactly.
-        black = np.asarray(original.convert("RGB")).max(2) <= 1
-        mask = np.asarray(Image.fromarray(black).resize(size, Image.Resampling.NEAREST))
-        pix[mask] = 0
-        image = Image.fromarray(pix)
-    else:
-        al = np.asarray(rgb)[:, :, 3].copy()
-        arr = np.dstack((pix, al))
-        textures._bleed(arr, 2)
-        image = Image.fromarray(arr)
-    raw = textures._encode(image, src.read_bytes(), src.suffix.lower())
-    reread = textures._decode(raw, src.suffix.lower(), canonical=True)
+    reread = textures._decode(raw, extension, canonical=True)
     if reread.size != size or (reread.mode == "RGBA") != alpha:
         raise ValueError("invalid material output")
     if alpha:
-        if not np.array_equal(np.asarray(reread)[:, :, 3], al):
+        if not np.array_equal(np.asarray(reread)[:, :, 3], protected):
             raise ValueError("OZT alpha changed in encoding")
-    elif w % 8 == 0 and h % 8 == 0 and mask.any():
-        black_tiles = mask.reshape(h // 8, 8, w // 8, 8).all(axis=(1, 3))
+    elif w % 8 == 0 and h % 8 == 0 and protected.any():
+        black_tiles = protected.reshape(h // 8, 8, w // 8, 8).all(axis=(1, 3))
         if black_tiles.any():
             p = np.asarray(reread).max(2).reshape(h // 8, 8, w // 8, 8).max(axis=(1, 3))
             peak = int(p[black_tiles].max())
             if peak != 0:
                 raise ValueError("black interior leaked from JPEG encode")
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_bytes(raw)
-    return {
-        "path": rel,
-        "source_size": list(original.size),
-        "result_size": list(size),
-        "geometry_bakes": len(maps),
-        "registered_art_reference": bool(reference),
-        "alpha": alpha,
-        "black_tile_peak": peak,
-        "sha256": hashlib.sha256(raw).hexdigest(),
-    }
+    return peak
