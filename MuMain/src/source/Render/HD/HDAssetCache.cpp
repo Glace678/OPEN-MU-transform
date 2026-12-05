@@ -4,7 +4,10 @@
 #include "Render/Models/BMDHDRemaster.h"
 #include "Render/Sprites/TextureHDRemaster.h"
 
+#include "turbojpeg.h"
+
 #include <algorithm>
+#include <bit>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -89,7 +92,7 @@ struct Address
     fs::path relative;
 };
 
-std::optional<Address> address(const fs::path& source, AssetKind kind)
+std::optional<Address> address(const fs::path& source, AssetKind kind, bool allowArtItems = false)
 {
     auto native = utf8(source);
     std::replace(native.begin(), native.end(), '\\', '/');
@@ -113,7 +116,8 @@ std::optional<Address> address(const fs::path& source, AssetKind kind)
         else if (seen) relative /= component;
         else root /= component;
     }
-    if (!seen || !relative.has_parent_path() || !category(asciiLower(utf8(*relative.begin()))))
+    if (!seen || !relative.has_parent_path() || (!category(asciiLower(utf8(*relative.begin()))) &&
+        !(allowArtItems && asciiLower(utf8(*relative.begin())) == "item")))
         return {};
     return Address{root, relative};
 }
@@ -249,6 +253,8 @@ bool atomicFile(const fs::path& dest, const Header& h, const Bytes& bytes)
     if (!ok) { std::error_code ignored; fs::remove(tmp, ignored); }
     return ok;
 }
+#include "Render/HD/RebuiltAsset.inl"
+
 void warm(fs::path data, Options options)
 {
 #ifdef _WIN32
@@ -276,10 +282,13 @@ void warm(fs::path data, Options options)
             }
         }
         std::sort(paths.begin(), paths.end());
+        const bool artistPackPresent = safeDirectory(data / "HDCache" / "Rebuilt-v1", false);
         for (const auto& path : paths)
         {
             if (warmWorker.stop.load(std::memory_order_relaxed)) return;
             const auto kind = *kindFor(path);
+            if (artistPackPresent)
+                if (const auto addr = address(path, kind, true); addr && artPath(*addr)) continue;
             if (auto bytes = loadOriginal(path, kind == AssetKind::Bmd ? MaxModel : MaxTexture))
                 (void)ResolveAsset(kind, path, *bytes, options);
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -288,6 +297,20 @@ void warm(fs::path data, Options options)
     catch (...) { /* The foreground game's original path is always authoritative. */ }
 }
 } // namespace
+
+std::optional<Bytes> TryRebuiltAsset(AssetKind kind, const fs::path& file,
+    std::span<const std::uint8_t> original, int deviceLimit)
+{
+    try
+    {
+        if (deviceLimit < 1 || deviceLimit > 4096) return {};
+        const auto addr = address(file, kind, true);
+        if (addr) return readArt(kind, *addr, original,
+            static_cast<int>(std::bit_floor(static_cast<unsigned>(deviceLimit))));
+    }
+    catch (const std::exception&) { /* Broken local packs never replace the original. */ }
+    return {};
+}
 
 bool IsTargetPath(const fs::path& source, AssetKind kind)
 {

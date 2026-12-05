@@ -31,6 +31,11 @@ endif()
 
 if(TARGET mu_hd_asset_probe)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME hd_true_remodel_overlay
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/../tools/hd-remaster/tests/rebuilt_native_contract.py"
+                "$<TARGET_FILE:mu_hd_asset_probe>")
+    set_tests_properties(hd_true_remodel_overlay PROPERTIES TIMEOUT 90
+        ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1;PYTHONDONTWRITEBYTECODE=1")
     add_test(NAME hd_remaster_native_runtime
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/HdAssetProbe/contract_test.py"
                 "$<TARGET_FILE:mu_hd_asset_probe>")
