@@ -25,6 +25,53 @@ def check(ok, message):
         raise SystemExit(message)
 
 
+BASIC_ATTACK_BASELINE = {
+    "PLAYER_ATTACK_BOW",
+    "PLAYER_ATTACK_CROSSBOW",
+    "PLAYER_ATTACK_FIST",
+    "PLAYER_ATTACK_FLY_BOW",
+    "PLAYER_ATTACK_FLY_CROSSBOW",
+    "PLAYER_ATTACK_RIDE_BOW",
+    "PLAYER_ATTACK_RIDE_CROSSBOW",
+    "PLAYER_ATTACK_RIDE_HORSE_SWORD",
+    "PLAYER_ATTACK_RIDE_SCYTHE",
+    "PLAYER_ATTACK_RIDE_SPEAR",
+    "PLAYER_ATTACK_RIDE_SWORD",
+    "PLAYER_ATTACK_RIDE_TWO_HAND_SWORD",
+    "PLAYER_ATTACK_SCYTHE1",
+    "PLAYER_ATTACK_SPEAR1",
+    "PLAYER_ATTACK_SWORD_LEFT1",
+    "PLAYER_ATTACK_SWORD_RIGHT1",
+    "PLAYER_ATTACK_TWO_HAND_SWORD1",
+    "PLAYER_ATTACK_TWO_HAND_SWORD_TWO",
+    "PLAYER_FENRIR_ATTACK",
+    "PLAYER_FENRIR_ATTACK_BOW",
+    "PLAYER_FENRIR_ATTACK_CROSSBOW",
+    "PLAYER_FENRIR_ATTACK_DARKLORD_SWORD",
+    "PLAYER_FENRIR_ATTACK_ONE_SWORD",
+    "PLAYER_FENRIR_ATTACK_SPEAR",
+    "PLAYER_FENRIR_ATTACK_TWO_SWORD",
+    "PLAYER_RAGE_FENRIR_ATTACK_RIGHT",
+    "PLAYER_RAGE_UNI_ATTACK",
+    "PLAYER_RAGE_UNI_ATTACK_ONE_RIGHT",
+    "PLAYER_SKILL_WEAPON1",
+}
+
+def basic_attack_writes(source):
+    begin = "// BEGIN BASIC ATTACK POSES"
+    end = "// END BASIC ATTACK POSES"
+    check(source.count(begin) == 1 and source.count(end) == 1, "Missing or duplicate basic-attack scope")
+    _, _, from_start = source.partition(begin)
+    helpers, divider, after = from_start.partition(end)
+    check(bool(divider), "Unordered basic-attack scope")
+
+    entrance = after.split("void SetPlayerAttack(CHARACTER* c)", 1)[-1].split("\nvoid ", 1)[0]
+    check("SetAvatarBasicAttackPose(c)" in entrance, "The real combat entry no longer invokes the pose dispatcher")
+    for helper in ("SetFenrirBasicAttackPose", "SetSmallMountBasicAttackPose", "SetGroundBasicAttackPose"):
+        check(f"{helper}(c)" in helpers, f"The pose dispatcher lost {helper}")
+    return set(re.findall(r"SetAction\(&c->Object,\s*(PLAYER_[A-Z_0-9]+)", helpers))
+
+
 def main():
     numbers = {name: int(value) for name, value in re.findall(
         r"^\s*(\w+)\s*=\s*(\d+)\b", read(SERVER / "Skills/SkillNumber.cs"), re.M)}
@@ -74,15 +121,19 @@ def main():
     for sid, parent in re.findall(r"^MU_COMBAT_ALIAS\((\d+),[^,]*,[^,]*,\s*(\d+),", data, re.M):
         check(parent in direct, f"Master skill {sid} cannot find authored root {parent}")
 
-    # The basic pose table must be updated if SetPlayerAttack chooses a new
-    # player attack animation. For +N groups the explicit variants are
-    # additionally exercised by the C++ signature/pose tests.
-    animations = read(CLIENT / "Engine/Object/ZzzCharacter.cpp").split("void SetPlayerAttack(CHARACTER* c)", 1)[1]
-    animations = animations.split("\nvoid ", 1)[0]
-    sent_poses = set(re.findall(r"SetAction\(&c->Object,\s*(PLAYER_[A-Z_0-9]+)", animations))
+    # Scope the check to the actual basic-attack pose helpers. Extending the
+    # search to all of ZzzCharacter would admit unrelated skill animations.
+    animations = read(CLIENT / "Engine/Object/ZzzCharacter.cpp")
+    sent_poses = basic_attack_writes(animations)
     routed_poses = set(re.findall(r"case (PLAYER_[A-Z_0-9]+):", read(HAPTICS / "CombatScore.h")))
-    check(bool(sent_poses) and sent_poses <= routed_poses,
+    check(sent_poses <= routed_poses,
           f"Normal attack gained an unmapped player animation: {sorted(sent_poses-routed_poses)}")
+    check(BASIC_ATTACK_BASELINE <= sent_poses,
+          f"Normal attack lost an established player animation: {sorted(BASIC_ATTACK_BASELINE-sent_poses)}")
+    # Exercise the negative check even if other valid action IDs remain.
+    negative = animations.replace("SetAction(&c->Object, PLAYER_FENRIR_ATTACK_DARKLORD_SWORD);", "", 1)
+    check(bool(BASIC_ATTACK_BASELINE - basic_attack_writes(negative)),
+          "Basic attack guard masked the removal of an established pose")
     print(f"{len(CLASSES)} roster forms; {len(expected)} configured active IDs; {len(EXTRA_CLIENT_ACTIONS)} client actions; "
           f"{len(direct)} authored roots; {len(rows)-len(direct)} master variations; {len(sent_poses)} used pose branches")
 
