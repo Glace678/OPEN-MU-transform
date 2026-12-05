@@ -10861,14 +10861,10 @@ struct AvatarRenderScratch
     float luminosity = 0.f;
 };
 
-bool PrepareCharacterRenderBase(AvatarRenderScratch& scratch)
+BYTE PrepareSkeletonClothOrChooseRenderMode(AvatarRenderScratch& scratch)
 {
     auto* c = scratch.character;
     auto* o = scratch.object;
-    auto& p = scratch.relative;
-    auto& Position = scratch.position;
-    auto& Light = scratch.light;
-    auto& Luminosity = scratch.luminosity;
     const int Select = scratch.select;
     const bool Translate = scratch.translate;
     BYTE byRender = CHARACTER_NONE;
@@ -10922,7 +10918,13 @@ bool PrepareCharacterRenderBase(AvatarRenderScratch& scratch)
                 byRender = CHARACTER_RENDER_OBJ;
             break;
     }
+    return byRender;
+}
 
+bool RefreshChristmasCostumeOwnerAndAction(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
     if (o->Type == MODEL_PLAYER &&
         (o->SubType == MODEL_XMAS_EVENT_CHA_SSANTA || o->SubType == MODEL_XMAS_EVENT_CHA_SNOWMAN ||
          o->SubType == MODEL_XMAS_EVENT_CHA_DEER))
@@ -10957,137 +10959,274 @@ bool PrepareCharacterRenderBase(AvatarRenderScratch& scratch)
             SetPlayerStop(c);
         }
     }
+    return true;
+}
 
-    if (byRender == CHARACTER_ANIMATION)
-        Calc_ObjectAnimation(o, Translate, Select);
-
-    if (o->Alpha >= 0.5f && c->HideShadow == false)
+void ClampBloodCastleCorpseToGround(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    if (gMapManager.InBloodCastle() && o->m_bActionStart && c->Dead > 0)
     {
-        if (gMapManager.WorldActive != WD_10HEAVEN && (o->Type == MODEL_PLAYER) &&
-            (!(MODEL_HORN_OF_UNIRIA <= c->Helper.Type && c->Helper.Type <= MODEL_HORN_OF_DINORANT) || c->SafeZone) &&
-            gMapManager.InHellas() == false)
+        float height = RequestTerrainHeight(o->Position[0], o->Position[1]);
+        if (height < o->Position[2])
         {
-            if (gMapManager.InBloodCastle() && o->m_bActionStart && c->Dead > 0)
-            {
-                float height = RequestTerrainHeight(o->Position[0], o->Position[1]);
-                if (height < o->Position[2])
-                {
-                    o->Position[2] = height;
-                }
-            }
-            o->EnableShadow = true;
-            for (int i = MAX_BODYPART - 1; i >= 0; i--)
-            {
-                PART_t* p = &c->BodyPart[i];
-                if (p->Type != -1)
-                {
-                    int Type = p->Type;
-
-                    RenderPartObject(&c->Object, Type, p, c->Light, o->Alpha, 0, 0, 0, false, false, Translate);
-                }
-                else
-                {
-                    RenderPartObject(&c->Object, MODEL_SHADOW_BODY, NULL, c->Light, o->Alpha, 0, 0, 0, false, false,
-                                     Translate);
-                }
-            }
-
-            for (int i = 0; i < 2; i++)
-            {
-                if (c->Weapon[i].Type >= MODEL_SHORT_BOW && c->Weapon[i].Type <= MODEL_BOW + 32)
-                {
-                    continue;
-                }
-
-                PART_t* p = &c->Weapon[i];
-
-                if (p->Type != -1 && c->SafeZone == false)
-                {
-                    int    Type       = p->Type;
-                    PART_t ShadowPart = *p;
-
-                    RenderLinkObject(0.f, 0.f, 0.f, c, &ShadowPart, Type, 0, 0, false, Translate);
-                }
-            }
-            o->EnableShadow = false;
+            o->Position[2] = height;
         }
     }
+}
 
-    if (byRender == CHARACTER_RENDER_OBJ)
+void RenderPlayerTerrainShadow(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    const bool Translate = scratch.translate;
+    if (!(o->Alpha >= 0.5f && !c->HideShadow))
+        return;
+    if (!(gMapManager.WorldActive != WD_10HEAVEN && o->Type == MODEL_PLAYER &&
+          (!(MODEL_HORN_OF_UNIRIA <= c->Helper.Type && c->Helper.Type <= MODEL_HORN_OF_DINORANT) || c->SafeZone) &&
+          !gMapManager.InHellas()))
+        return;
+
+    ClampBloodCastleCorpseToGround(scratch);
+    o->EnableShadow = true;
+    for (int i = MAX_BODYPART - 1; i >= 0; i--)
     {
-        if (MONSTER_METAL_BALROG == c->MonsterIndex || MONSTER_ALPHA_CRUST == c->MonsterIndex ||
-            MONSTER_GREAT_DRAKAN == c->MonsterIndex || MONSTER_WHITE_WIZARD == c->MonsterIndex ||
-            MONSTER_ORC_SOLDIER_OF_DOOM == c->MonsterIndex || MONSTER_ORC_ARCHER_OF_DOOM == c->MonsterIndex ||
-            MONSTER_MUTANT_HERO == c->MonsterIndex || MONSTER_OMEGA_WING == c->MonsterIndex ||
-            MONSTER_AXE_HERO == c->MonsterIndex || MONSTER_GIGAS_GOLEM == c->MonsterIndex ||
-            MONSTER_SCOUTHERO == c->MonsterIndex || MONSTER_WEREWOLFHERO == c->MonsterIndex ||
-            MONSTER_VALAM == c->MonsterIndex || MONSTER_SOLAM == c->MonsterIndex || MONSTER_SCOUT == c->MonsterIndex ||
-            319 == c->MonsterIndex)
+        PART_t* p = &c->BodyPart[i];
+        if (p->Type != -1)
         {
-            RenderObject(o, Translate, Select, c->MonsterIndex);
+            int Type = p->Type;
+
+            RenderPartObject(&c->Object, Type, p, c->Light, o->Alpha, 0, 0, 0, false, false, Translate);
         }
         else
         {
-            if ((c->MonsterIndex == MONSTER_DREADFEAR && o->CurrentAction == MONSTER01_ATTACK2))
-            {
-                RenderObject_AfterImage(o, Translate, Select, 0);
-            }
-            else
-            {
-                RenderObject(o, Translate, Select, 0);
-            }
+            RenderPartObject(&c->Object, MODEL_SHADOW_BODY, NULL, c->Light, o->Alpha, 0, 0, 0, false, false,
+                             Translate);
         }
     }
 
-    if ((o->Type != MODEL_PLAYER && o->Kind != KIND_TRAP && c->MonsterIndex != MONSTER_ICE_QUEEN &&
-         c->MonsterIndex != MONSTER_ICE_MONSTER && c->MonsterIndex != MONSTER_RED_DRAGON &&
-         c->MonsterIndex != MONSTER_ELF_LALA && c->MonsterIndex != MONSTER_ZAIKAN &&
-         c->MonsterIndex != MONSTER_DEATH_BEAM_KNIGHT && c->MonsterIndex != MONSTER_GATE_TO_KALIMA_1) &&
-        gMapManager.WorldActive != WD_10HEAVEN)
+    for (int i = 0; i < 2; i++)
     {
-        if (o->Alpha >= 0.3f)
+        if (c->Weapon[i].Type >= MODEL_SHORT_BOW && c->Weapon[i].Type <= MODEL_BOW + 32)
         {
-            if (gMapManager.InBloodCastle() == true && o->m_bActionStart && c->Dead > 0)
-            {
-                float height = RequestTerrainHeight(o->Position[0], o->Position[1]);
-                if (height < o->Position[2])
-                {
-                    o->Position[2] = height;
-                }
-            }
+            continue;
+        }
 
-            if (c->MonsterIndex == MONSTER_ARCHANGEL)
-                o->HiddenMesh = 2;
-            else if (c->MonsterIndex == MONSTER_MESSENGER_OF_ARCH)
-                o->HiddenMesh = 2;
+        PART_t* p = &c->Weapon[i];
 
-            if (o->Type != MODEL_STATUE_OF_SAINT && o->Type != MODEL_CASTLE_GATE &&
-                !(o->Type >= MODEL_FACE && o->Type <= MODEL_FACE + 6))
-            {
-                o->EnableShadow = true;
-                RenderPartObject(&c->Object, o->Type, NULL, c->Light, o->Alpha, 0, 0, 0, false, false, Translate);
-                o->EnableShadow = false;
-            }
-            if (c->MonsterIndex == MONSTER_ARCHANGEL || c->MonsterIndex == MONSTER_MESSENGER_OF_ARCH)
-            {
-                EnableAlphaBlend();
+        if (p->Type != -1 && c->SafeZone == false)
+        {
+            int    Type       = p->Type;
+            PART_t ShadowPart = *p;
 
-                vec3_t Position, Light;
-
-                VectorCopy(o->Position, Position);
-                Position[2] += 20.f;
-
-                float Luminosity = sinf(WorldTime * 0.0015f) * 0.3f + 0.8f;
-
-                Vector(Luminosity * 0.5f, Luminosity * 0.5f, Luminosity, Light);
-                RenderTerrainAlphaBitmap(BITMAP_MAGIC + 1, o->Position[0], o->Position[1], 2.7f, 2.7f, Light,
-                                         -o->Angle[2]);
-
-                o->HiddenMesh = -1;
-            }
+            RenderLinkObject(0.f, 0.f, 0.f, c, &ShadowPart, Type, 0, 0, false, Translate);
         }
     }
+    o->EnableShadow = false;
+}
+
+void RenderCharacterNonPlayerBase(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    const int Select = scratch.select;
+    const bool Translate = scratch.translate;
+    if (MONSTER_METAL_BALROG == c->MonsterIndex || MONSTER_ALPHA_CRUST == c->MonsterIndex ||
+        MONSTER_GREAT_DRAKAN == c->MonsterIndex || MONSTER_WHITE_WIZARD == c->MonsterIndex ||
+        MONSTER_ORC_SOLDIER_OF_DOOM == c->MonsterIndex || MONSTER_ORC_ARCHER_OF_DOOM == c->MonsterIndex ||
+        MONSTER_MUTANT_HERO == c->MonsterIndex || MONSTER_OMEGA_WING == c->MonsterIndex ||
+        MONSTER_AXE_HERO == c->MonsterIndex || MONSTER_GIGAS_GOLEM == c->MonsterIndex ||
+        MONSTER_SCOUTHERO == c->MonsterIndex || MONSTER_WEREWOLFHERO == c->MonsterIndex ||
+        MONSTER_VALAM == c->MonsterIndex || MONSTER_SOLAM == c->MonsterIndex || MONSTER_SCOUT == c->MonsterIndex ||
+        319 == c->MonsterIndex)
+    {
+        RenderObject(o, Translate, Select, c->MonsterIndex);
+    }
+    else
+    {
+        if ((c->MonsterIndex == MONSTER_DREADFEAR && o->CurrentAction == MONSTER01_ATTACK2))
+        {
+            RenderObject_AfterImage(o, Translate, Select, 0);
+        }
+        else
+        {
+            RenderObject(o, Translate, Select, 0);
+        }
+    }
+}
+
+void RenderMonsterTerrainShadow(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    auto& Light = scratch.light;
+    const bool Translate = scratch.translate;
+    if (!(o->Type != MODEL_PLAYER && o->Kind != KIND_TRAP && c->MonsterIndex != MONSTER_ICE_QUEEN &&
+          c->MonsterIndex != MONSTER_ICE_MONSTER && c->MonsterIndex != MONSTER_RED_DRAGON &&
+          c->MonsterIndex != MONSTER_ELF_LALA && c->MonsterIndex != MONSTER_ZAIKAN &&
+          c->MonsterIndex != MONSTER_DEATH_BEAM_KNIGHT && c->MonsterIndex != MONSTER_GATE_TO_KALIMA_1 &&
+          gMapManager.WorldActive != WD_10HEAVEN))
+        return;
+    if (!(o->Alpha >= 0.3f))
+        return;
+
+    ClampBloodCastleCorpseToGround(scratch);
+    if (c->MonsterIndex == MONSTER_ARCHANGEL)
+        o->HiddenMesh = 2;
+    else if (c->MonsterIndex == MONSTER_MESSENGER_OF_ARCH)
+        o->HiddenMesh = 2;
+
+    if (o->Type != MODEL_STATUE_OF_SAINT && o->Type != MODEL_CASTLE_GATE &&
+        !(o->Type >= MODEL_FACE && o->Type <= MODEL_FACE + 6))
+    {
+        o->EnableShadow = true;
+        RenderPartObject(&c->Object, o->Type, NULL, c->Light, o->Alpha, 0, 0, 0, false, false, Translate);
+        o->EnableShadow = false;
+    }
+    if (c->MonsterIndex == MONSTER_ARCHANGEL || c->MonsterIndex == MONSTER_MESSENGER_OF_ARCH)
+    {
+        EnableAlphaBlend();
+
+        vec3_t Position, Light;
+
+        VectorCopy(o->Position, Position);
+        Position[2] += 20.f;
+
+        float Luminosity = sinf(WorldTime * 0.0015f) * 0.3f + 0.8f;
+
+        Vector(Luminosity * 0.5f, Luminosity * 0.5f, Luminosity, Light);
+        RenderTerrainAlphaBitmap(BITMAP_MAGIC + 1, o->Position[0], o->Position[1], 2.7f, 2.7f, Light,
+                                 -o->Angle[2]);
+
+        o->HiddenMesh = -1;
+    }
+}
+
+bool PrepareCharacterRenderBase(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    const int Select = scratch.select;
+    const bool Translate = scratch.translate;
+    const BYTE mode = PrepareSkeletonClothOrChooseRenderMode(scratch);
+    if (!RefreshChristmasCostumeOwnerAndAction(scratch))
+        return false;
+    if (mode == CHARACTER_ANIMATION)
+        Calc_ObjectAnimation(o, Translate, Select);
+    RenderPlayerTerrainShadow(scratch);
+    if (mode == CHARACTER_RENDER_OBJ)
+        RenderCharacterNonPlayerBase(scratch);
+    RenderMonsterTerrainShadow(scratch);
     return true;
+}
+
+void ScatterLunarRabbitHarvest(OBJECT* o, vec3_t vPos, vec3_t vLight)
+{
+    switch (o->SubType)
+    {
+        case 0: {
+            for (int i = 0; i < 10; i++)
+            {
+                CreateEffect(MODEL_MOONHARVEST_GAM, vPos, o->Angle, vLight);
+            }
+        }
+        break;
+        case 1: {
+            for (int i = 0; i < 5; i++)
+            {
+                CreateEffect(MODEL_MOONHARVEST_SONGPUEN1, vPos, o->Angle, vLight);
+                CreateEffect(MODEL_MOONHARVEST_SONGPUEN2, vPos, o->Angle, vLight);
+            }
+        }
+        break;
+        case 2: {
+            for (int i = 0; i < 10; i++)
+            {
+                CreateEffect(MODEL_NEWYEARSDAY_EVENT_BEKSULKI, vPos, o->Angle, vLight);
+            }
+        }
+        break;
+    }
+}
+
+void RenderLunarRabbitDeathBurst(OBJECT* o, vec3_t vPos, vec3_t vLight)
+{
+    Vector(0.5f, 0.5f, 0.0f, vLight);
+    BoneManager::GetBonePosition(o, L"Rabbit_1", vPos);
+
+    Vector(0.7f, 1.0f, 0.6f, vLight);
+    vec3_t vMoonPos;
+    VectorCopy(vPos, vMoonPos);
+    vMoonPos[2] += 28.f;
+    CreateEffect(MODEL_MOONHARVEST_MOON, vMoonPos, o->Angle, vLight, 0, NULL, -1, 0, 0, 0, 0.5f);
+
+    Vector(0.4f, 0.4f, 0.8f, vLight);
+    CreateParticle(BITMAP_EXPLOTION_MONO, vPos, o->Angle, vLight, 10, 1.0f);
+
+    Vector(1.0f, 1.0f, 1.0f, vLight);
+    for (int i = 0; i < 200; i++)
+    {
+        CreateParticle(BITMAP_SPARK + 1, vPos, o->Angle, vLight, 21);
+    }
+
+    for (int i = 0; i < 150; i++)
+    {
+        CreateParticle(BITMAP_SPARK + 1, vPos, o->Angle, vLight, 22);
+    }
+    Vector(1.0f, 1.0f, 1.0f, vLight);
+    ScatterLunarRabbitHarvest(o, vPos, vLight);
+    o->SubType = -1;
+
+    if (o->AnimationFrame <= 10.f)
+    {
+        // flare
+        Vector(1.0f, 0.0f, 0.0f, vLight);
+        CreateSprite(BITMAP_LIGHT, vPos, 8.0f, vLight, o);
+    }
+}
+
+void RenderLunarRabbitEffects(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    if (o->Type != MODEL_LUNAR_RABBIT)
+        return;
+    vec3_t vLight;
+    vec3_t vPos, vRelatedPos;
+    Vector(0.3f, 0.3f, 0.0f, vLight);
+    Vector(0.f, 0.f, 0.f, vRelatedPos);
+
+    if (o->CurrentAction == MONSTER01_WALK)
+    {
+        o->m_iAnimation++;
+        if (rand_fps_check(20))
+            PlayBuffer(SOUND_MOONRABBIT_WALK);
+    }
+
+    if (o->CurrentAction == MONSTER01_SHOCK)
+    {
+        if (o->AnimationFrame > 2.f && o->AnimationFrame <= 3.f && rand_fps_check(1))
+            PlayBuffer(SOUND_MOONRABBIT_DAMAGE);
+    }
+
+    if (o->CurrentAction == MONSTER01_DIE)
+    {
+        if (o->AnimationFrame > 1.f && o->AnimationFrame <= 2.f && rand_fps_check(1))
+            PlayBuffer(SOUND_MOONRABBIT_DEAD);
+        if (o->AnimationFrame > 9.f && o->SubType != -1)
+            RenderLunarRabbitDeathBurst(o, vPos, vLight);
+        return;
+    }
+    BoneManager::GetBonePosition(o, L"Rabbit_1", vPos);  // Bip01 Spine
+    Vector(0.4f, 0.4f, 0.9f, vLight);
+    CreateSprite(BITMAP_LIGHT, vPos, 3.0f, vLight, o);  // flare01.jpg
+
+    BoneManager::GetBonePosition(o, L"Rabbit_2", vPos);  // Bip01 Head
+    Vector(0.4f, 0.4f, 0.9f, vLight);
+    CreateSprite(BITMAP_LIGHT, vPos, 2.0f, vLight, o);  // flare01.jpg
+
+    BoneManager::GetBonePosition(o, L"Rabbit_4", vPos);  // Bip01 Pelvis
+    Vector(0.4f, 0.4f, 0.9f, vLight);
+    CreateSprite(BITMAP_LIGHT, vPos, 1.0f, vLight, o);  // flare01.jpg
 }
 
 void RenderCharacterMonsterOrFestivalEffects(AvatarRenderScratch& scratch)
@@ -11102,113 +11241,57 @@ void RenderCharacterMonsterOrFestivalEffects(AvatarRenderScratch& scratch)
     const bool Translate = scratch.translate;
     RenderMonsterModelEffects(c, o, b, {p, Position, Light}, Translate, Select);
     RenderMonsterAttachments(c, o, Translate);
+    RenderLunarRabbitEffects(scratch);
+    RenderCherryBlossomVisuals(o, Light);
+}
 
-    if (o->Type == MODEL_LUNAR_RABBIT)
+void ChooseSoccerTeamCapeColor(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto& CloakLight = scratch.cloakLight;
+    auto& bCloak = scratch.cloak;
+    if (c->GuildMarkIndex == -1)
+        return;
+    if (EnableSoccer)
     {
-        vec3_t vLight;
-        vec3_t vPos, vRelatedPos;
-        Vector(0.3f, 0.3f, 0.0f, vLight);
-        Vector(0.f, 0.f, 0.f, vRelatedPos);
-
-        if (o->CurrentAction == MONSTER01_WALK)
+        if (wcscmp(GuildMark[Hero->GuildMarkIndex].GuildName, GuildMark[c->GuildMarkIndex].GuildName) == 0)
         {
-            o->m_iAnimation++;
-            if (rand_fps_check(20))
-                PlayBuffer(SOUND_MOONRABBIT_WALK);
-        }
-
-        if (o->CurrentAction == MONSTER01_SHOCK)
-        {
-            if (o->AnimationFrame > 2.f && o->AnimationFrame <= 3.f && rand_fps_check(1))
-                PlayBuffer(SOUND_MOONRABBIT_DAMAGE);
-        }
-
-        if (o->CurrentAction == MONSTER01_DIE)
-        {
-            if (o->AnimationFrame > 1.f && o->AnimationFrame <= 2.f && rand_fps_check(1))
-                PlayBuffer(SOUND_MOONRABBIT_DEAD);
-
-            if (o->AnimationFrame > 9.f)
+            bCloak = true;
+            if (HeroSoccerTeam == 0)
             {
-                if (o->SubType != -1)
-                {
-                    Vector(0.5f, 0.5f, 0.0f, vLight);
-                    BoneManager::GetBonePosition(o, L"Rabbit_1", vPos);
-
-                    Vector(0.7f, 1.0f, 0.6f, vLight);
-                    vec3_t vMoonPos;
-                    VectorCopy(vPos, vMoonPos);
-                    vMoonPos[2] += 28.f;
-                    CreateEffect(MODEL_MOONHARVEST_MOON, vMoonPos, o->Angle, vLight, 0, NULL, -1, 0, 0, 0, 0.5f);
-
-                    Vector(0.4f, 0.4f, 0.8f, vLight);
-                    CreateParticle(BITMAP_EXPLOTION_MONO, vPos, o->Angle, vLight, 10, 1.0f);
-
-                    Vector(1.0f, 1.0f, 1.0f, vLight);
-                    for (int i = 0; i < 200; i++)
-                    {
-                        CreateParticle(BITMAP_SPARK + 1, vPos, o->Angle, vLight, 21);
-                    }
-
-                    for (int i = 0; i < 150; i++)
-                    {
-                        CreateParticle(BITMAP_SPARK + 1, vPos, o->Angle, vLight, 22);
-                    }
-                    Vector(1.0f, 1.0f, 1.0f, vLight);
-                    switch (o->SubType)
-                    {
-                        case 0: {
-                            for (int i = 0; i < 10; i++)
-                            {
-                                CreateEffect(MODEL_MOONHARVEST_GAM, vPos, o->Angle, vLight);
-                            }
-                        }
-                        break;
-                        case 1: {
-                            for (int i = 0; i < 5; i++)
-                            {
-                                CreateEffect(MODEL_MOONHARVEST_SONGPUEN1, vPos, o->Angle, vLight);
-                                CreateEffect(MODEL_MOONHARVEST_SONGPUEN2, vPos, o->Angle, vLight);
-                            }
-                        }
-                        break;
-                        case 2: {
-                            for (int i = 0; i < 10; i++)
-                            {
-                                CreateEffect(MODEL_NEWYEARSDAY_EVENT_BEKSULKI, vPos, o->Angle, vLight);
-                            }
-                        }
-                        break;
-                    }
-
-                    o->SubType = -1;
-
-                    if (o->AnimationFrame <= 10.f)
-                    {
-                        // flare
-                        Vector(1.0f, 0.0f, 0.0f, vLight);
-                        CreateSprite(BITMAP_LIGHT, vPos, 8.0f, vLight, o);
-                    }
-                }
+                Vector(1.f, 0.2f, 0.f, CloakLight);
+            }
+            else
+            {
+                Vector(0.f, 0.2f, 1.f, CloakLight);
             }
         }
-        else
+        if (wcscmp(GuildWarName, GuildMark[c->GuildMarkIndex].GuildName) == 0)
         {
-            BoneManager::GetBonePosition(o, L"Rabbit_1", vPos);  // Bip01 Spine
-            Vector(0.4f, 0.4f, 0.9f, vLight);
-            CreateSprite(BITMAP_LIGHT, vPos, 3.0f, vLight, o);  // flare01.jpg
-
-            BoneManager::GetBonePosition(o, L"Rabbit_2", vPos);  // Bip01 Head
-            Vector(0.4f, 0.4f, 0.9f, vLight);
-            CreateSprite(BITMAP_LIGHT, vPos, 2.0f, vLight, o);  // flare01.jpg
-
-            BoneManager::GetBonePosition(o, L"Rabbit_4", vPos);  // Bip01 Pelvis
-            Vector(0.4f, 0.4f, 0.9f, vLight);
-            CreateSprite(BITMAP_LIGHT, vPos, 1.0f, vLight, o);  // flare01.jpg
+            bCloak = true;
+            if (HeroSoccerTeam == 0)
+            {
+                Vector(0.f, 0.2f, 1.f, CloakLight);
+            }
+            else
+            {
+                Vector(1.f, 0.2f, 0.f, CloakLight);
+            }
         }
     }
-
-    RenderCherryBlossomVisuals(o, Light);
+    if (SoccerObserver)
+    {
+        if (wcscmp(SoccerTeamName[0], GuildMark[c->GuildMarkIndex].GuildName) == 0)
+        {
+            bCloak = true;
+            Vector(1.f, 0.2f, 0.f, CloakLight);
+        }
+        if (wcscmp(SoccerTeamName[1], GuildMark[c->GuildMarkIndex].GuildName) == 0)
+        {
+            bCloak = true;
+            Vector(0.f, 0.2f, 1.f, CloakLight);
+        }
+    }
 }
 
 void ChooseCharacterCapeColor(AvatarRenderScratch& scratch)
@@ -11255,49 +11338,7 @@ void ChooseCharacterCapeColor(AvatarRenderScratch& scratch)
     }
 
     Vector(1.f, 1.f, 1.f, CloakLight);
-    if (c->GuildMarkIndex != -1)
-    {
-        if (EnableSoccer)
-        {
-            if (wcscmp(GuildMark[Hero->GuildMarkIndex].GuildName, GuildMark[c->GuildMarkIndex].GuildName) == 0)
-            {
-                bCloak = true;
-                if (HeroSoccerTeam == 0)
-                {
-                    Vector(1.f, 0.2f, 0.f, CloakLight);
-                }
-                else
-                {
-                    Vector(0.f, 0.2f, 1.f, CloakLight);
-                }
-            }
-            if (wcscmp(GuildWarName, GuildMark[c->GuildMarkIndex].GuildName) == 0)
-            {
-                bCloak = true;
-                if (HeroSoccerTeam == 0)
-                {
-                    Vector(0.f, 0.2f, 1.f, CloakLight);
-                }
-                else
-                {
-                    Vector(1.f, 0.2f, 0.f, CloakLight);
-                }
-            }
-        }
-        if (SoccerObserver)
-        {
-            if (wcscmp(SoccerTeamName[0], GuildMark[c->GuildMarkIndex].GuildName) == 0)
-            {
-                bCloak = true;
-                Vector(1.f, 0.2f, 0.f, CloakLight);
-            }
-            if (wcscmp(SoccerTeamName[1], GuildMark[c->GuildMarkIndex].GuildName) == 0)
-            {
-                bCloak = true;
-                Vector(0.f, 0.2f, 1.f, CloakLight);
-            }
-        }
-    }
+    ChooseSoccerTeamCapeColor(scratch);
 
     if (g_DuelMgr.IsDuelEnabled())
     {
@@ -11313,6 +11354,7 @@ void ChooseCharacterCapeColor(AvatarRenderScratch& scratch)
         }
     }
 }
+
 
 void SetCharacterLighting(AvatarRenderScratch& scratch)
 {
