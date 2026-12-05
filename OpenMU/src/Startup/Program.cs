@@ -82,7 +82,7 @@ internal sealed class Program : IDisposable
         var configuration = new ConfigurationBuilder()
             .SetBasePath(Directory.GetCurrentDirectory())
             .AddJsonFile("appsettings.json", false, true)
-            .AddJsonFile($"appsettings.{Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production"}.json", true, true)
+            .AddJsonFile(GetEnvironmentConfigurationFile(), true, true)
             .AddEnvironmentVariables()
             .Build();
 
@@ -209,6 +209,12 @@ internal sealed class Program : IDisposable
             var lifetime = this._serverHost?.Services.GetRequiredService<IHostApplicationLifetime>();
             return lifetime?.ApplicationStopping.IsCancellationRequested is true;
         }
+    }
+
+    private static string GetEnvironmentConfigurationFile()
+    {
+        var environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production";
+        return $"appsettings.{environment}.json";
     }
 
     private static void DisplayCommands()
@@ -582,7 +588,8 @@ internal sealed class Program : IDisposable
             if (SoloBalance.IsEnabled(configuration))
             {
                 throw new InvalidOperationException(
-                    "Cannot install balance-v1 because this configuration already uses the mutually exclusive Solo profile.");
+                    "Cannot install balance-v1 because this configuration already uses"
+                    + " the mutually exclusive Solo profile.");
             }
 
             if (BalanceV1.IsEnabled(configuration))
@@ -713,7 +720,8 @@ internal sealed class Program : IDisposable
                 {
                     Console.WriteLine("Cancelled the schema update process, can't start the server.");
                     throw new InvalidOperationException(
-                        "The database schema is not up to date and the required schema update was declined, so the server cannot be started.");
+                        "The database schema is not up to date and the required schema update was declined,"
+                        + " so the server cannot be started.");
                 }
             }
         }

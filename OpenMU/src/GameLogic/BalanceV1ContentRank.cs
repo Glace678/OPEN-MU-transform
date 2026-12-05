@@ -98,7 +98,8 @@ public static class BalanceV1ContentRank
                 {
                     throw new InvalidOperationException(
                         $"balance-v1 normal content binding {mapping.MapDefinitionId}/{mapping.MonsterNumber} "
-                        + "requires an original item-tier level in 1..255; the content rank must not replace Stats.Level.");
+                        + "requires an original item-tier level in 1..255;"
+                        + " the content rank must not replace Stats.Level.");
                 }
             }
         }

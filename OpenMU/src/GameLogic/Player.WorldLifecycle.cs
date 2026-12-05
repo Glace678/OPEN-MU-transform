@@ -279,7 +279,8 @@ public partial class Player
 
         if (selectedCharacter.CharacterClass is null)
         {
-            throw new InvalidOperationException($"The character '{selectedCharacter}' has no assigned character class.");
+            throw new InvalidOperationException(
+                $"The character '{selectedCharacter}' has no assigned character class.");
         }
 
         // For characters which got created on the database or with the admin panel,
@@ -337,6 +338,11 @@ public partial class Player
                 => p.UpdateMuHelperConfigurationAsync(muHelperConfiguration)).ConfigureAwait(false);
         }
 
+        await this.RestoreWorldRoleAndOpenStoreAsync(selectedCharacter).ConfigureAwait(false);
+    }
+
+    private async ValueTask RestoreWorldRoleAndOpenStoreAsync(Character selectedCharacter)
+    {
         // Add GM mark (mu logo above character's head).
         if (selectedCharacter.CharacterStatus == CharacterStatus.GameMaster)
         {

@@ -194,7 +194,8 @@ public static class BalanceV1
         if (IsEnabled(configuration) && SoloBalance.IsEnabled(configuration))
         {
             throw new InvalidOperationException(
-                "The configuration contains both Solo and balance-v1 profile markers. These profiles are mutually exclusive.");
+                "The configuration contains both Solo and balance-v1 profile markers."
+                + " These profiles are mutually exclusive.");
         }
     }
 

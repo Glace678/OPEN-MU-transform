@@ -167,7 +167,8 @@ public partial class Player
     {
         if (this.SelectedCharacter is not { CharacterClass: { } characterClass } character)
         {
-            throw new InvalidOperationException($"The character {this.SelectedCharacter} has no assigned character class.");
+            throw new InvalidOperationException(
+                $"The character {this.SelectedCharacter} has no assigned character class.");
         }
 
         var missingStats = characterClass.StatAttributes.Where(a => this.SelectedCharacter.Attributes.All(c
