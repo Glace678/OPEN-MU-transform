@@ -15,8 +15,9 @@ class ReadabilityTests(unittest.TestCase):
         self.assertFalse(gate.core_path("OpenMU/src/Network/Packets/Client/Test.cs"))
         self.assertFalse(gate.core_path("OpenMU/src/GameLogic/Attributes/Stats.cs"))
         self.assertFalse(gate.core_path("OpenMU/src/GameLogic/Some.Designer.cs"))
+        self.assertFalse(gate.core_path("OpenMU/src/Persistence/Initialization/BalanceV1Initializer.cs"))
         self.assertTrue(gate.core_path("OpenMU/src/Network/PacketHandler.cs"))
-        self.assertTrue(gate.core_path("OpenMU/src/Persistence/Initialization/BalanceV1Initializer.cs"))
+        self.assertTrue(gate.core_path("OpenMU/src/GameLogic/BalanceV1.cs"))
 
     def test_cpp_nested_ternaries_and_lexical_exemptions(self) -> None:
         source = (

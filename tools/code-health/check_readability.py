@@ -103,7 +103,7 @@ def tracked_and_new(root: Path) -> list[str]:
 def core_path(name: str) -> bool:
     return (
         name.startswith(CORE_PREFIXES)
-        and (not name.startswith(EXCLUDED_PREFIXES) or Path(name).name.startswith("BalanceV1"))
+        and not name.startswith(EXCLUDED_PREFIXES)
         and name not in EXCLUDED_FILES
         and not name.lower().endswith((".designer.cs", ".generated.cs", ".g.cs"))
         and PurePosixPath(name).suffix in SOURCE_SUFFIXES
@@ -390,11 +390,16 @@ def _documentation_candidates(root: Path, page: Path, path: str, explicit: bool)
     return candidates
 
 
-def documentation(root: Path, files: list[str]) -> tuple[int, list[str]]:
+def _is_vendor_doc(name: str) -> bool:
+    parts = [segment.casefold() for segment in PurePosixPath(name).parts[:-1]]
+    return "thirdparty" in parts or "third_party" in parts
+
+
+def documentation(root: Path, files: list[str], *, include_vendor: bool = True) -> tuple[int, list[str]]:
     checked = 0
     broken = []
     for name in files:
-        if not name.lower().endswith(".md"):
+        if not name.lower().endswith(".md") or (not include_vendor and _is_vendor_doc(name)):
             continue
         source = (root / name).read_text(encoding="utf-8", errors="replace")
         for line, raw, explicit in markdown_targets(source):
@@ -464,6 +469,9 @@ def main() -> int:
     mode.add_argument("--snapshot", action="store_true", help="emit inventory on stdout for review")
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--baseline", type=Path)
+    parser.add_argument(
+        "--include-vendor-docs", action="store_true", help="also audit third-party vendor Markdown files",
+    )
     parser.add_argument("--limit", type=int, default=50, help="maximum number of printed violations")
     parsed = parser.parse_args()
     root = parsed.root.resolve()
@@ -483,7 +491,7 @@ def main() -> int:
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
         print(json.dumps({"schema": 1, "revision": revision, "files": inventory}, ensure_ascii=False, indent=2))
         return 0
-    checked, broken = documentation(root, files)
+    checked, broken = documentation(root, files, include_vendor=parsed.include_vendor_docs)
     count = summary["focus_functions"]
     baseline_wide = sum(item["wide140"] for item in baseline["files"].values())
     if baseline_wide and 4 * summary["wide140"] > baseline_wide:
