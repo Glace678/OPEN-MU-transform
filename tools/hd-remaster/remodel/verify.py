@@ -80,12 +80,19 @@ def run(src,out,log,jobs):
     actual={i[0] for i in todo}
     if len(actual)!=len(todo) or actual!=expected:raise ValueError("coverage gap or duplicate entries")
     rig=next(k for k in cat if k.casefold()=="player/player.bmd")
-    errors=[];seen=Counter();worst=0.
+    preserved=[]
+    for rel,row in cat.items():
+        if row["kind"] not in ("skeleton-only","skeleton-source-exception","item-table"):continue
+        expected=row["sha256"]
+        if sha((src/rel).read_bytes())!=expected or sha((out/"Data"/rel).read_bytes())!=expected:
+            raise ValueError("untouched skeleton/table changed: "+rel)
+        preserved.append(rel)
+    seen=Counter();worst=0.
     with log.open("w") as f,ProcessPoolExecutor(max_workers=jobs,initializer=setup,initargs=(src,out/"Data",rig)) as pool:
         for result in pool.map(validate,todo,chunksize=4):
             seen[result["kind"]]+=1;worst=max(worst,result.get("rest_aabb_drift_ratio",0))
             f.write(json.dumps(result,separators=(",",":"))+"\n")
-    summary={"checked":dict(seen),"maximum_rest_aabb_drift_ratio":worst,
+    summary={"checked":dict(seen),"unchanged_non_mesh_binaries":preserved,"maximum_rest_aabb_drift_ratio":worst,
              "skeleton_only":sum(k["kind"]=="skeleton-only" for k in cat.values()),
              "source_exceptions":{p:r.get("reason",r["kind"]) for p,r in cat.items()
                                   if r["kind"] in ("skeleton-source-exception","item-table")}}
