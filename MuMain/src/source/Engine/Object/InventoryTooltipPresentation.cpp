@@ -918,7 +918,7 @@ void AppendArchangelSkillOptions(int Level)
     AppendStyledRow(TEXT_COLOR_BLUE, false, I18N::Game::IncreasesAcquisitionRateOfManaAfterHuntingMonstersMana8);
 }
 
-void AppendArchangelWeaponStats(ITEM* ip, ITEM_ATTRIBUTE* p, int Level)
+void AppendArchangelWeaponStats(ITEM* ip, int Level)
 {
     if (ip->Type == ITEM_WEAPON_OF_ARCHANGEL)
     {
@@ -1195,7 +1195,7 @@ bool TryAppendResourcePotionDescriptions(ITEM* ip)
     }
     if (ip->Type == ITEM_POTION + 97)
     {
-        const ITEM_ADD_OPTION& Item_data = g_pItemAddOptioninfo->GetItemAddOtioninfo(ip->Type);
+        (void)g_pItemAddOptioninfo->GetItemAddOtioninfo(ip->Type);
 
         AppendStyledRow(TEXT_COLOR_BLUE, false, I18N::Game::IncreasesCriticalDamageBy20);
 
@@ -1204,7 +1204,7 @@ bool TryAppendResourcePotionDescriptions(ITEM* ip)
     }
     if (ip->Type == ITEM_POTION + 98)
     {
-        const ITEM_ADD_OPTION& Item_data = g_pItemAddOptioninfo->GetItemAddOtioninfo(ip->Type);
+        (void)g_pItemAddOptioninfo->GetItemAddOtioninfo(ip->Type);
 
         AppendStyledRow(TEXT_COLOR_BLUE, false, I18N::Game::IncresesExcellentDamageBy20);
         AppendStyledRow(TEXT_COLOR_BLUE, false, I18N::Game::YouMayContinueToUseTheStrengthenerPower);
@@ -1818,7 +1818,7 @@ void AppendLateCatalogDescriptions(ITEM* ip)
     }
 }
 
-void AppendCatalogItemDescription(ITEM* ip, ITEM_ATTRIBUTE* p, int Level, int Color)
+void AppendCatalogItemDescription(ITEM* ip, int Level)
 {
     if (TryAppendQuestAndEventDescriptions(ip, Level))
         return;
@@ -2165,7 +2165,7 @@ void AppendJewelsAndCompanionHints(ITEM* ip, int Level)
     }
 }
 
-void AppendEventAndCompanionHints(ITEM* ip, ITEM_ATTRIBUTE* p, int Level, int Color)
+void AppendEventAndCompanionHints(ITEM* ip, int Level)
 {
     AppendRibbonAndPumpkinHints(ip);
     AppendChocolateAndLuckyBoxHints(ip, Level);
@@ -2471,7 +2471,7 @@ bool TryAppendSiegeToolEffects(ITEM* ip, int Level)
     return false;
 }
 
-bool TryAppendCastleGuardEffects(ITEM* ip, int Level)
+bool TryAppendCastleGuardEffects(ITEM* ip)
 {
     if (ip->Type == ITEM_ARMOR_OF_GUARDSMAN)
     {
@@ -2568,7 +2568,7 @@ void AppendCastleEntryAndCapeEffects(ITEM* ip, int Level)
     }
 }
 
-void AppendEquipmentEffects(ITEM* ip, ITEM_ATTRIBUTE* p, int Level, int Color)
+void AppendEquipmentEffects(ITEM* ip, int Level)
 {
     if (TryAppendBasicWingAndGemEffects(ip, Level))
         return;
@@ -2582,7 +2582,7 @@ void AppendEquipmentEffects(ITEM* ip, ITEM_ATTRIBUTE* p, int Level, int Color)
         return;
     if (TryAppendSiegeToolEffects(ip, Level))
         return;
-    if (TryAppendCastleGuardEffects(ip, Level))
+    if (TryAppendCastleGuardEffects(ip))
         return;
     AppendCastleEntryAndCapeEffects(ip, Level);
 }
@@ -3126,9 +3126,6 @@ void AppendClassAndEquipmentPerks(ITEM* ip, ITEM_ATTRIBUTE* p, int Level)
 
     if (ip->SpecialNum > 0)
     {
-        int iModelType      = ip->Type;
-        int iStartModelType = ITEM_HELPER + 109;
-        int iEndModelType   = ITEM_HELPER + 115;
 
         if (!(ITEM_HELPER + 109 <= ip->Type && ITEM_HELPER + 115 >= ip->Type))
         {
@@ -3137,7 +3134,7 @@ void AppendClassAndEquipmentPerks(ITEM* ip, ITEM_ATTRIBUTE* p, int Level)
     }
 }
 
-void AppendPvpItemOptions(ITEM* ip, int Level)
+void AppendPvpItemOptions(ITEM* ip)
 {
     if (ip->option_380 != 0)
     {
@@ -3279,7 +3276,7 @@ void AppendSkillAndDefaultOptions(ITEM* ip)
 void AppendSetAndItemOptions(ITEM* ip, ITEM_ATTRIBUTE* p, int Level)
 {
     AppendClassAndEquipmentPerks(ip, p, Level);
-    AppendPvpItemOptions(ip, Level);
+    AppendPvpItemOptions(ip);
     AppendHarmonyItemOptions(ip, Level);
     AppendSkillAndDefaultOptions(ip);
 }
@@ -3387,7 +3384,7 @@ void AppendInventoryUseEffect(ITEM* ip)
 }
 #endif
 
-bool TryAppendFenrirAssemblyHints(ITEM* ip, int Level)
+bool TryAppendFenrirAssemblyHints(ITEM* ip)
 {
     if (ip->Type == ITEM_SPLINTER_OF_ARMOR || ip->Type == ITEM_BLESS_OF_GUARDIAN)
     {
@@ -3450,7 +3447,7 @@ bool TryAppendFenrirAssemblyHints(ITEM* ip, int Level)
     return false;
 }
 
-bool TryAppendEarlyTransformationHints(ITEM* ip, int Level)
+bool TryAppendEarlyTransformationHints(ITEM* ip)
 {
     if (ip->Type == ITEM_TRANSFORMATION_RING)
     {
@@ -3573,7 +3570,7 @@ bool TryAppendSeasonalTransformationHints(ITEM* ip)
     return false;
 }
 
-bool TryAppendInventoryUsableItemHint(ITEM* ip)
+bool TryAppendInventoryUsableItemHint([[maybe_unused]] ITEM* ip)
 {
 #ifdef LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
     if (g_pMyInventory != nullptr && g_pMyInventory->IsInvenItem(ip->Type))
@@ -3593,13 +3590,13 @@ void AppendSnowmanTransformationHint(ITEM* ip)
     }
 }
 
-void AppendItemUsageHints(ITEM* ip, ITEM_ATTRIBUTE* p, int Level)
+void AppendItemUsageHints(ITEM* ip)
 {
     AppendBlankTooltipRow();
 
-    if (TryAppendFenrirAssemblyHints(ip, Level))
+    if (TryAppendFenrirAssemblyHints(ip))
         return;
-    if (TryAppendEarlyTransformationHints(ip, Level))
+    if (TryAppendEarlyTransformationHints(ip))
         return;
     if (TryAppendSeasonalTransformationHints(ip))
         return;
@@ -3631,7 +3628,7 @@ void AppendExpirationRows(ITEM* ip, const tm* ExpireTime)
     }
 }
 
-void LayoutAndRenderItemTooltip(int sx, int sy, ITEM* ip, ITEM_ATTRIBUTE* p, bool bItemTextListBoxUse)
+void LayoutAndRenderItemTooltip(int sx, int sy, ITEM* ip, bool bItemTextListBoxUse)
 {
     if (!bItemTextListBoxUse)
     {
@@ -3670,27 +3667,17 @@ void LayoutAndRenderItemTooltip(int sx, int sy, ITEM* ip, ITEM_ATTRIBUTE* p, boo
 
         int iScreenHeight = 420;
 
-        int nInvenHeight = p->Height * INVENTORY_SCALE;
-
         sy += INVENTORY_SCALE;
         if (sy + Height > iScreenHeight)
         {
             sy += iScreenHeight - (sy + Height);
         }
-        else if (sy + Height > iScreenHeight)
-        {
-        }
     }
 
-    bool isrendertooltip = true;
-
-    if (isrendertooltip)
-    {
-        if (bItemTextListBoxUse)
-            RenderTipTextList(sx, sy, TextNum, 0, RT3_SORT_CENTER, STRP_BOTTOMCENTER);
-        else
-            RenderTipTextList(sx, sy, TextNum, 0);
-    }
+    if (bItemTextListBoxUse)
+        RenderTipTextList(sx, sy, TextNum, 0, RT3_SORT_CENTER, STRP_BOTTOMCENTER);
+    else
+        RenderTipTextList(sx, sy, TextNum, 0);
 }
 
 } // namespace
@@ -3727,15 +3714,15 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
 
     AppendItemShopPrices(ip, Sell, Inventype, Color);
     AppendItemTitle(ip, p, Level, Color, nGemType);
-    AppendArchangelWeaponStats(ip, p, Level);
-    AppendCatalogItemDescription(ip, p, Level, Color);
+    AppendArchangelWeaponStats(ip, Level);
+    AppendCatalogItemDescription(ip, Level);
     AppendCombatStats(ip, p, Level);
-    AppendEventAndCompanionHints(ip, p, Level, Color);
-    AppendEquipmentEffects(ip, p, Level, Color);
+    AppendEventAndCompanionHints(ip, Level);
+    AppendEquipmentEffects(ip, Level);
     AppendItemDurability(ip, p, Level);
     AppendEquipmentRequirements(ip, p, Level);
     AppendSetAndItemOptions(ip, p, Level);
-    AppendItemUsageHints(ip, p, Level);
+    AppendItemUsageHints(ip);
     AppendExpirationRows(ip, ExpireTime);
-    LayoutAndRenderItemTooltip(sx, sy, ip, p, bItemTextListBoxUse);
+    LayoutAndRenderItemTooltip(sx, sy, ip, bItemTextListBoxUse);
 }
