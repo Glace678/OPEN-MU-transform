@@ -9,6 +9,7 @@
 #include <bit>
 #include <fstream>
 #include <new>
+#include <utility>
 
 namespace Render::HD
 {
@@ -64,12 +65,16 @@ std::optional<std::vector<std::uint8_t>> TryRemaster(mu::hd::AssetKind kind,
     if (!g_HDRemaster)
         return std::nullopt;
 
-    const auto options = DeviceOptions();
+    auto options = DeviceOptions();
     if (options.maxTextureDimension <= 0)
         return std::nullopt;
 
     try
     {
+        auto installed = mu::hd::LoadRebuiltAsset(kind, source, original, options.maxTextureDimension);
+        if (installed.packMounted)
+            return std::move(installed.bytes);
+        options.buildOnMiss = !mu::hd::BackgroundWarmupActive();
         if (mu::hd::IsTargetPath(source, kind))
             return mu::hd::ResolveAsset(kind, source, original, options);
         return std::nullopt;

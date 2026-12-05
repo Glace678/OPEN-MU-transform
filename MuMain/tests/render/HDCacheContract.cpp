@@ -30,10 +30,13 @@ struct Temp
     }
     ~Temp() { std::error_code ec; fs::remove_all(path, ec); }
 };
-Bytes texture()
+Bytes texture(unsigned width = 8, unsigned height = 8)
 {
-    Bytes tex(22 + 8 * 8 * 4);
-    tex[6] = 2; tex[16] = tex[18] = 8; tex[20] = 32; tex[21] = 8;
+    Bytes tex(22 + width * height * 4);
+    tex[6] = 2;
+    tex[16] = static_cast<std::uint8_t>(width); tex[17] = static_cast<std::uint8_t>(width >> 8);
+    tex[18] = static_cast<std::uint8_t>(height); tex[19] = static_cast<std::uint8_t>(height >> 8);
+    tex[20] = 32; tex[21] = 8;
     for (std::size_t i=22; i<tex.size(); i+=4)
     {
         tex[i] = 15; tex[i+1] = 72; tex[i+2] = 222; tex[i+3] = (i % 12) ? 255 : 0;
@@ -44,6 +47,108 @@ void put(const fs::path& p, const Bytes& bytes)
 {
     std::ofstream out(p, std::ios::binary);
     expect(static_cast<bool>(out.write(reinterpret_cast<const char*>(bytes.data()), bytes.size())), "fixture write");
+}
+std::uint32_t crc(std::span<const std::uint8_t> bytes)
+{
+    std::uint32_t c = 0xffffffffu;
+    for (auto b : bytes)
+    {
+        c ^= b;
+        for (int bit = 0; bit < 8; ++bit) c = (c >> 1) ^ ((c & 1u) ? 0xedb88320u : 0);
+    }
+    return c ^ 0xffffffffu;
+}
+void field(Bytes& bytes, unsigned at, std::uint32_t value)
+{
+    for (unsigned i = 0; i < 4; ++i) bytes[at + i] = static_cast<std::uint8_t>(value >> (i * 8));
+}
+Bytes record(int version, AssetKind kind, const std::string& route, const Bytes& source,
+             const Bytes& hd, unsigned size, const Bytes& rig = {})
+{
+    Bytes raw{'M','U','R','M','D','0','0',static_cast<std::uint8_t>('0' + version)};
+    raw.resize(44);
+    field(raw, 8, static_cast<std::uint32_t>(kind));
+    field(raw, 12, static_cast<std::uint32_t>(source.size()));
+    field(raw, 16, crc(source));
+    field(raw, 20, static_cast<std::uint32_t>(rig.size()));
+    field(raw, 24, crc(rig));
+    field(raw, 28, static_cast<std::uint32_t>(hd.size()));
+    field(raw, 32, crc(hd));
+    field(raw, 36, size);
+    field(raw, 40, crc({reinterpret_cast<const std::uint8_t*>(route.data()), route.size()}));
+    raw.insert(raw.end(), hd.begin(), hd.end());
+    return raw;
+}
+void runArt()
+{
+    Temp tmp;
+    const auto data = tmp.path / "Data";
+    const auto v2 = data / "HDCache" / "Rebuilt-v2";
+    const auto v1 = data / "HDCache" / "Rebuilt-v1";
+    for (const char* domain : {"Player","NPC","Item","Monster","World1","World99","Object1",
+                               "Object99","Interface","Logo","Skill","Effect"})
+        expect(IsRebuiltAssetPath(data / domain / "a.OZT", AssetKind::Ozt), domain);
+    for (const char* invalid : {"World0","World01","World100","Object100","Objects1","HDCache","Custom"})
+        expect(!IsRebuiltAssetPath(data / invalid / "a.OZT", AssetKind::Ozt), invalid);
+    const auto src = texture(7, 5);
+    const auto old = texture(14, 10);
+    const auto hd = texture(28, 20);
+    fs::create_directories(data / "Item");
+    const auto path = data / "Item" / "Icon.OZT";
+    put(path, src);
+    expect(!LoadRebuiltAsset(AssetKind::Ozt, path, src, 64).packMounted, "no pack");
+    fs::create_directories(v1 / "item");
+    const auto legacy = v1 / "item" / "icon.ozt.mhd";
+    const auto candidate = v2 / "item" / "icon.ozt.mhd";
+    put(legacy, record(1, AssetKind::Ozt, "item/icon.ozt", src, old, 16));
+    auto load = [&](const Bytes& original = Bytes{}) {
+        return LoadRebuiltAsset(AssetKind::Ozt, path, original.empty() ? src : original, 64);
+    };
+    expect(load().bytes == old, "v1 padded NPOT");
+    fs::create_directories(v2 / "item");
+    expect(load().bytes == old, "v2 missing entry allows v1");
+    const auto good = record(2, AssetKind::Ozt, "item/icon.ozt", src, hd, 28);
+    put(candidate, good);
+    expect(load().bytes == hd, "v2 pre-padding NPOT");
+    expect(!LoadRebuiltAsset(AssetKind::Ozt, path, src, 30).bytes, "padded device limit");
+    auto edited = src; edited[23] ^= 1;
+    expect(load(edited).packMounted && !load(edited).bytes, "changed source CRC");
+    edited.push_back(0);
+    expect(!load(edited).bytes, "changed source length");
+    auto broken = good; broken.back() ^= 1;
+    put(candidate, broken);
+    expect(load().packMounted && !load().bytes, "corrupt v2 must use stock, not v1");
+    put(candidate, record(2, AssetKind::Ozt, "item/different.ozt", src, hd, 28));
+    expect(!load().bytes, "record copied to a different route");
+    put(candidate, record(2, AssetKind::Ozt, "item/icon.ozt", src, texture(28, 19), 28));
+    expect(!load().bytes, "UV aspect drift");
+    put(candidate, record(2, AssetKind::Ozt, "item/icon.ozt", src, hd, 32));
+    expect(!load().bytes, "dishonest dimensions");
+    auto appended = good; appended.push_back(0);
+    put(candidate, appended);
+    expect(!load().bytes, "unexpected pack trailer");
+    put(candidate, good);
+    StartBackgroundWarmup(data, {4, 64});
+    expect(BackgroundWarmupActive() && load().bytes == hd, "background and foreground agree");
+    StopBackgroundWarmup();
+    expect(!BackgroundWarmupActive(), "stop joins the worker");
+    fs::remove(candidate);
+    std::error_code ec;
+    fs::create_symlink(legacy, candidate, ec);
+    if (!ec) expect(load().packMounted && !load().bytes, "linked record must use stock");
+
+    fs::create_directories(data / "Player");
+    fs::create_directories(v2 / "player");
+    const auto player = data / "Player" / "Helm.bmd";
+    const auto rigFile = data / "Player" / "Player.bmd";
+    const Bytes original{'B','M','D',10,0}, mesh{'B','M','D',12,1};
+    const Bytes rig{'B','M','D',10,3};
+    put(rigFile, rig); put(player, original);
+    put(v2 / "player" / "helm.bmd.mhd", record(2, AssetKind::Bmd, "player/helm.bmd", original, mesh, 0, rig));
+    expect(LoadRebuiltAsset(AssetKind::Bmd, player, original, 4096).bytes == mesh, "shared rig");
+    auto rigChanged = rig; rigChanged.push_back(0);
+    put(rigFile, rigChanged);
+    expect(!LoadRebuiltAsset(AssetKind::Bmd, player, original, 4096).bytes, "changed shared rig");
 }
 void run()
 {
@@ -58,6 +163,8 @@ void run()
     expect(!IsTargetPath("Data/Interface/texture.OZJ", AssetKind::Ozj) &&
            !IsTargetPath("Data/HDCache/Player/a.BMD", AssetKind::Bmd) &&
            !IsTargetPath("Data/PlayerOther/a.BMD", AssetKind::Bmd), "wrong rendering scope");
+    expect(!ResolveAsset(AssetKind::Ozt, file, source, {4,4096,false}) &&
+           !fs::exists(data / "HDCache"), "a foreground cold cache must never convert or write");
 
     constexpr unsigned parties = 8;
     std::array<Bytes,parties> results;
@@ -97,6 +204,8 @@ void run()
     CacheInfo info;
     auto out = ResolveAsset(AssetKind::Ozt, file, source, {4,4096}, &info);
     expect(out && *out == results[0] && info.stored && !info.hit, "corrupt record not rebuilt");
+    expect(ResolveAsset(AssetKind::Ozt, file, source, {4,4096,false}, &info) == out && info.hit,
+           "foreground may consume an atomic cache record");
     auto two = ResolveAsset(AssetKind::Ozt, file, source, {2,4096}, &info);
     expect(two && two->size() < out->size() && info.stored && !info.hit, "scale missing from key");
     auto newer = source; newer[23] ^= 7;
@@ -117,6 +226,6 @@ void run()
 }
 int main()
 {
-    try { run(); std::cout << "native HD cache contract passed\n"; return 0; }
+    try { run(); runArt(); std::cout << "native HD cache and installed art contract passed\n"; return 0; }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

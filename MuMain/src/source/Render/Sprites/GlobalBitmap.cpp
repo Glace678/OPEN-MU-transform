@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <codecvt>
 #include <cstring>
@@ -22,6 +23,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 CBitmapCache::CBitmapCache() = default;
@@ -78,6 +80,97 @@ int PaddedTextureDimension(int value, int softwareLimit)
 
     // Do not crop an NPOT image if its padded size exceeds the device limit.
     return (padded <= limit) ? padded : 0;
+}
+
+struct TextureDimensions
+{
+    int width = 0, height = 0;
+};
+
+TextureDimensions JpegDimensions(tjhandle decoder, std::span<const std::uint8_t> bytes)
+{
+    if (bytes.size() <= 24)
+        return {};
+    int width = 0, height = 0, subsamp = TJSAMP_444, colorspace = TJCS_RGB;
+    if (tjDecompressHeader3(decoder, bytes.data() + 24, static_cast<unsigned long>(bytes.size() - 24),
+                           &width, &height, &subsamp, &colorspace) != 0)
+        return {};
+    return {width, height};
+}
+
+TextureDimensions TgaDimensions(std::span<const std::uint8_t> bytes)
+{
+    if (bytes.size() < 22 || bytes[20] != 32)
+        return {};
+    const int width = bytes[16] | (static_cast<int>(bytes[17]) << 8);
+    const int height = bytes[18] | (static_cast<int>(bytes[19]) << 8);
+    if (width <= 0 || height <= 0 || static_cast<std::uint64_t>(width) * height * 4u > bytes.size() - 22)
+        return {};
+    return {width, height};
+}
+
+TextureDimensions PaddedDimensions(TextureDimensions size)
+{
+    return {PaddedTextureDimension(size.width, Render::HD::kMaxTextureDimension),
+            PaddedTextureDimension(size.height, Render::HD::kMaxTextureDimension)};
+}
+
+constexpr bool PreservesTextureLayout(TextureDimensions original, TextureDimensions physical,
+                                      TextureDimensions logical, TextureDimensions padded, bool requiresFullPeriod)
+{
+    if (!logical.width || !logical.height || !padded.width || !padded.height)
+        return false;
+    const int scale = physical.width / original.width;
+    if (scale < 2 || !std::has_single_bit(static_cast<unsigned>(scale)) ||
+        physical.width != original.width * scale || physical.height != original.height * scale ||
+        padded.width != logical.width * scale || padded.height != logical.height * scale)
+        return false;
+
+    // A toroidally baked world tile can repeat only if its real content spans
+    // the period sampled by GL. Standard BMD and UI atlases often also pass
+    // GL_REPEAT despite using a subrectangle, so retain proportional legacy
+    // padding for those non-tile domains.
+    return !requiresFullPeriod || (original.width == logical.width && original.height == logical.height);
+}
+
+// The 13×9 sprite occupies exactly the same fraction of its legacy 16×16
+// atlas when rebuilt as 52×36 inside a 64×64 backing. Terrain cannot tile
+// this texture over a full period, and a one-pixel aspect drift is invalid.
+static_assert(PreservesTextureLayout({13, 9}, {52, 36}, {16, 16}, {64, 64}, false));
+static_assert(!PreservesTextureLayout({13, 9}, {52, 36}, {16, 16}, {64, 64}, true));
+static_assert(!PreservesTextureLayout({13, 9}, {52, 37}, {16, 16}, {64, 64}, false));
+static_assert(PreservesTextureLayout({16, 8}, {64, 32}, {16, 8}, {64, 32}, true));
+
+bool IsMutableBitmap(GLuint index)
+{
+    // These clients write Buffer as tightly packed logical RGBA rows and
+    // directly update the corresponding region. Font+1 is a code-drawn strip.
+    return index == BITMAP_FONT || index == BITMAP_FONT + 1 || index == BITMAP_GUILD ||
+           index == BITMAP_INTERFACE_MAP;
+}
+
+enum class HDTextureClass { Sprite, Model, World };
+
+HDTextureClass HDClass(const std::wstring& filename)
+{
+    std::wstring path = filename;
+    std::replace(path.begin(), path.end(), L'\\', L'/');
+    for (auto& c : path)
+        if (c >= L'A' && c <= L'Z')
+            c += L'a' - L'A';
+    const auto data = path.rfind(L"/data/");
+    const std::wstring_view relative = data != std::wstring::npos
+        ? std::wstring_view(path).substr(data + 6)
+        : (path.starts_with(L"data/") ? std::wstring_view(path).substr(5) : std::wstring_view(path));
+    const auto separator = relative.find(L'/');
+    if (separator == std::wstring_view::npos)
+        return HDTextureClass::Sprite;
+    const auto domain = relative.substr(0, separator);
+    if (domain.starts_with(L"world") || domain.starts_with(L"object"))
+        return HDTextureClass::World;
+    if (domain == L"player" || domain == L"npc" || domain == L"item" || domain == L"monster")
+        return HDTextureClass::Model;
+    return HDTextureClass::Sprite;
 }
 
 std::string NarrowPath(const std::wstring& wide)
@@ -633,40 +726,30 @@ bool CGlobalBitmap::OpenPackedTexture(GLuint index, const std::wstring& filename
     auto decode = [&](std::span<const std::uint8_t> bytes, bool remastered) {
         const auto actualFilter = remastered ? GL_LINEAR : filter;
         return jpeg ? DecodeJpeg(index, filename, actualFilter, wrapMode, bytes, original, remastered)
-                    : DecodeTga(index, filename, actualFilter, wrapMode, bytes, remastered);
+                    : DecodeTga(index, filename, actualFilter, wrapMode, bytes, original, remastered);
     };
-    const auto hd = Render::HD::TryRemaster(kind, source, original);
-    if (hd)
+    if (!IsMutableBitmap(index))
     {
-        try
+        if (const auto hd = Render::HD::TryRemaster(kind, source, original))
         {
-            if (decode(*hd, true))
-                return true;
-        }
-        catch (const std::bad_alloc&)
-        {
-            // A device under memory pressure can still load the smaller image.
+            try
+            {
+                if (decode(*hd, true))
+                    return true;
+            }
+            catch (const std::bad_alloc&)
+            {
+                // A device under memory pressure can still load the smaller image.
+            }
         }
     }
     return decode(original, false);
 }
 
 bool CGlobalBitmap::DecodeJpeg(GLuint uiBitmapIndex, const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode,
-                              std::span<const std::uint8_t> jpegBuf, std::span<const std::uint8_t> original, bool hd)
+                              std::span<const std::uint8_t> jpegBuf, std::span<const std::uint8_t> original,
+                              bool hd)
 {
-    if (jpegBuf.size() <= 24)
-    {
-        return false;
-    }
-
-    // Skip first 24 bytes (OZJ header)
-    const unsigned char* jpegData = jpegBuf.data() + 24;
-    const auto           jpegSize = static_cast<unsigned long>(jpegBuf.size() - 24);
-
-    int jpegWidth = 0, jpegHeight = 0;
-    int jpegSubsamp    = TJSAMP_444;
-    int jpegColorspace = TJCS_RGB;
-
     TurboJpegHandle tjHandle;
     if (!tjHandle.valid())
     {
@@ -674,23 +757,25 @@ bool CGlobalBitmap::DecodeJpeg(GLuint uiBitmapIndex, const std::wstring& filenam
         return false;
     }
 
-    auto headerResult =
-        tjDecompressHeader3(tjHandle.get(), jpegData, jpegSize, &jpegWidth, &jpegHeight, &jpegSubsamp, &jpegColorspace);
-    if (headerResult != 0)
-    {
-        ReportTurboError(L"tjDecompressHeader3");
-        return false;
-    }
-
-    const int textureWidth  = PaddedTextureDimension(jpegWidth, Render::HD::kMaxTextureDimension);
-    const int textureHeight = PaddedTextureDimension(jpegHeight, Render::HD::kMaxTextureDimension);
-    if (textureWidth == 0 || textureHeight == 0)
+    const auto originalSize = hd ? JpegDimensions(tjHandle.get(), original) : TextureDimensions{};
+    const auto decoded = JpegDimensions(tjHandle.get(), jpegBuf);
+    const auto physical = PaddedDimensions(decoded);
+    const auto logical = hd ? PaddedDimensions(originalSize) : physical;
+    const auto textureClass = hd ? HDClass(filename) : HDTextureClass::Sprite;
+    const bool fullPeriod = textureClass == HDTextureClass::World && uiWrapMode == GL_REPEAT;
+    if (!physical.width || !physical.height ||
+        (hd && !PreservesTextureLayout(originalSize, decoded, logical, physical, fullPeriod)))
         return false;
 
+    // Packed OZJ starts with a 24-byte wrapper followed by the JPEG stream.
+    const unsigned char* jpegData = jpegBuf.data() + 24;
+    const auto jpegSize = static_cast<unsigned long>(jpegBuf.size() - 24);
+    const auto [jpegWidth, jpegHeight] = decoded;
+    const auto [textureWidth, textureHeight] = physical;
     std::vector<unsigned char> decompressedBuffer(static_cast<std::size_t>(jpegWidth) *
                                                   static_cast<std::size_t>(jpegHeight) * 3u);
     auto decompressResult = tjDecompress2(tjHandle.get(), jpegData, jpegSize, decompressedBuffer.data(), jpegWidth, 0,
-                                          jpegHeight, TJPF_RGB, TJFLAG_FASTDCT);
+                                          jpegHeight, TJPF_RGB, hd ? TJFLAG_ACCURATEDCT : TJFLAG_FASTDCT);
     if (decompressResult != 0)
     {
         ReportTurboError(L"tjDecompress2");
@@ -710,8 +795,10 @@ bool CGlobalBitmap::DecodeJpeg(GLuint uiBitmapIndex, const std::wstring& filenam
     wcsncpy(pNewBitmap->FileName, filename.c_str(), MAX_BITMAP_FILE_NAME - 1);
     pNewBitmap->FileName[MAX_BITMAP_FILE_NAME - 1] = L'\0';
 
-    pNewBitmap->Width  = static_cast<float>(textureWidth);
-    pNewBitmap->Height = static_cast<float>(textureHeight);
+    pNewBitmap->Width      = static_cast<float>(logical.width);
+    pNewBitmap->Height     = static_cast<float>(logical.height);
+    pNewBitmap->m_hdWidth  = hd ? textureWidth : 0;
+    pNewBitmap->m_hdHeight = hd ? textureHeight : 0;
     // DXP-12: RHI's texture format contract is RGBA8 always (DXGI has no 24-bit RGB format), so
     // the RGB->RGBA expansion (alpha=255) that used to happen implicitly on the GL side (upload
     // format=GL_RGB into an internalformat=GL_RGBA8 texture) now happens explicitly here, in the
@@ -751,18 +838,19 @@ bool CGlobalBitmap::DecodeJpeg(GLuint uiBitmapIndex, const std::wstring& filenam
         }
     }
 
-    return RegisterTexture(uiBitmapIndex, std::move(pNewBitmap), uiFilter, uiWrapMode, hd);
+    return RegisterTexture(uiBitmapIndex, std::move(pNewBitmap), uiFilter, uiWrapMode,
+                           textureClass != HDTextureClass::Sprite);
 }
 
 bool CGlobalBitmap::RegisterTexture(GLuint index, std::unique_ptr<BITMAP_t> bitmap, GLuint filter, GLuint wrapMode,
-                                   bool hd)
+                                   bool mipmaps)
 {
     RHI::TextureDesc desc;
-    desc.width  = static_cast<int>(bitmap->Width);
-    desc.height = static_cast<int>(bitmap->Height);
+    desc.width  = bitmap->GpuPixelWidth();
+    desc.height = bitmap->GpuPixelHeight();
     desc.filter = (filter == GL_LINEAR) ? RHI::TexFilter::Linear : RHI::TexFilter::Nearest;
     desc.wrap   = (wrapMode == GL_REPEAT) ? RHI::TexWrap::Repeat : RHI::TexWrap::Clamp;
-    desc.mipmaps = hd;
+    desc.mipmaps = mipmaps;
 
     auto [slot, inserted] = m_mapBitmap.try_emplace(index, std::move(bitmap));
     if (!inserted)
@@ -786,38 +874,22 @@ bool CGlobalBitmap::OpenTga(GLuint uiBitmapIndex, const std::wstring& filename, 
 }
 
 bool CGlobalBitmap::DecodeTga(GLuint uiBitmapIndex, const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode,
-                             std::span<const std::uint8_t> pakBuffer, bool hd)
+                             std::span<const std::uint8_t> pakBuffer, std::span<const std::uint8_t> original,
+                             bool hd)
 {
-    if (pakBuffer.size() < 22)  // full 22-byte OZT header length check before reading nx/ny/bit
-    {
+    const auto decoded = TgaDimensions(pakBuffer);
+    const auto physical = PaddedDimensions(decoded);
+    const auto originalSize = hd ? TgaDimensions(original) : decoded;
+    const auto logical = hd ? PaddedDimensions(originalSize) : physical;
+    const auto textureClass = hd ? HDClass(filename) : HDTextureClass::Sprite;
+    const bool fullPeriod = textureClass == HDTextureClass::World && uiWrapMode == GL_REPEAT;
+    if (!physical.width || !physical.height ||
+        (hd && !PreservesTextureLayout(originalSize, decoded, logical, physical, fullPeriod)))
         return false;
-    }
 
-    int index = 12;
-    index += 4;
-    std::int16_t nx, ny;
-    std::memcpy(&nx, &pakBuffer[index], sizeof(nx));
-    index += 2;
-    std::memcpy(&ny, &pakBuffer[index], sizeof(ny));
-    index += 2;
-    const char bit = pakBuffer[index];
-    index += 1;
-    index += 1;
-
-    const int Width  = PaddedTextureDimension(nx, Render::HD::kMaxTextureDimension);
-    const int Height = PaddedTextureDimension(ny, Render::HD::kMaxTextureDimension);
-    if (bit != 32 || Width == 0 || Height == 0)
-    {
-        return false;
-    }
-
-    // #MG-06: verify the full 22-byte header and the exact pixel payload
-    // (nx*ny*4) actually exist before reading pixels.
-    if (pakBuffer.size() < static_cast<std::size_t>(index))
-        return false;
-    if (static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) * 4u >
-        pakBuffer.size() - static_cast<std::size_t>(index))
-        return false;
+    const auto [nx, ny] = decoded;
+    const auto [width, height] = physical;
+    std::size_t index = 22; // validated OZT header length above
 
     auto pNewBitmap = std::make_unique<BITMAP_t>();
 
@@ -826,12 +898,14 @@ bool CGlobalBitmap::DecodeTga(GLuint uiBitmapIndex, const std::wstring& filename
     wcsncpy(pNewBitmap->FileName, filename.c_str(), MAX_BITMAP_FILE_NAME - 1);
     pNewBitmap->FileName[MAX_BITMAP_FILE_NAME - 1] = L'\0';
 
-    pNewBitmap->Width      = static_cast<float>(Width);
-    pNewBitmap->Height     = static_cast<float>(Height);
+    pNewBitmap->Width      = static_cast<float>(logical.width);
+    pNewBitmap->Height     = static_cast<float>(logical.height);
+    pNewBitmap->m_hdWidth  = hd ? width : 0;
+    pNewBitmap->m_hdHeight = hd ? height : 0;
     pNewBitmap->Components = 4;
     pNewBitmap->Ref        = 1;
 
-    const std::size_t BufferSize = static_cast<std::size_t>(Width) * static_cast<std::size_t>(Height) * 4u;
+    const std::size_t BufferSize = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u;
     pNewBitmap->BufferStorage.resize(BufferSize);
     pNewBitmap->Buffer = pNewBitmap->BufferStorage.data();
 
@@ -839,7 +913,7 @@ bool CGlobalBitmap::DecodeTga(GLuint uiBitmapIndex, const std::wstring& filename
     {
         const unsigned char* src = &pakBuffer[index];
         index += nx * 4;
-        unsigned char* dst = &pNewBitmap->Buffer[(ny - 1 - y) * Width * pNewBitmap->Components];
+        unsigned char* dst = &pNewBitmap->Buffer[(ny - 1 - y) * width * pNewBitmap->Components];
 
         for (int x = 0; x < nx; x++)
         {
@@ -853,9 +927,10 @@ bool CGlobalBitmap::DecodeTga(GLuint uiBitmapIndex, const std::wstring& filename
     }
 
     if (uiBitmapIndex == BITMAP_FONT + 1)
-        mu::pixel::ApplyDigitStrip(mu::pixel::GameAtlas(), pNewBitmap->BufferStorage, Width, Height);
+        mu::pixel::ApplyDigitStrip(mu::pixel::GameAtlas(), pNewBitmap->BufferStorage, width, height);
 
-    if (!RegisterTexture(uiBitmapIndex, std::move(pNewBitmap), uiFilter, uiWrapMode, hd))
+    if (!RegisterTexture(uiBitmapIndex, std::move(pNewBitmap), uiFilter, uiWrapMode,
+                         textureClass != HDTextureClass::Sprite))
         return false;
 
     // DXP-08a: GL_TEXTURE_ENV/GL_TEXTURE_ENV_MODE is FFP-only texture-combiner state Core Profile

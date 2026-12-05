@@ -23,6 +23,8 @@ struct BITMAP_t
 {
     GLuint                    BitmapIndex;
     wchar_t                   FileName[MAX_BITMAP_FILE_NAME];
+    // Legacy logical art space: size of the original padded texture, also
+    // the denominator used for atlas UVs. Never scale these for installed HD.
     float                     Width;
     float                     Height;
     char                      Components;
@@ -33,7 +35,15 @@ struct BITMAP_t
     BYTE*                     Buffer;
     std::vector<std::uint8_t> BufferStorage;
 
+    // Real backing size; an unscaled texture (including runtime-mutated
+    // font/emblem buffers) follows its current logical size.
+    int GpuPixelWidth() const noexcept { return m_hdWidth != 0 ? m_hdWidth : static_cast<int>(Width); }
+    int GpuPixelHeight() const noexcept { return m_hdHeight != 0 ? m_hdHeight : static_cast<int>(Height); }
+
 private:
+    friend class CGlobalBitmap;
+    int m_hdWidth;
+    int m_hdHeight;
     friend class CBitmapCache;
     std::uint32_t dwCallCount;
 };
@@ -139,12 +149,12 @@ protected:
     GLuint GenerateTextureIndex();
     GLuint FindAvailableTextureIndex(GLuint uiSeed);
 
-    bool RegisterTexture(GLuint index, std::unique_ptr<BITMAP_t> bitmap, GLuint filter, GLuint wrapMode, bool hd);
+    bool RegisterTexture(GLuint index, std::unique_ptr<BITMAP_t> bitmap, GLuint filter, GLuint wrapMode, bool mipmaps);
     bool OpenPackedTexture(GLuint index, const std::wstring& filename, GLuint filter, GLuint wrapMode, bool jpeg);
     bool DecodeJpeg(GLuint index, const std::wstring& filename, GLuint filter, GLuint wrapMode,
                     std::span<const std::uint8_t> bytes, std::span<const std::uint8_t> original, bool hd);
     bool DecodeTga(GLuint index, const std::wstring& filename, GLuint filter, GLuint wrapMode,
-                   std::span<const std::uint8_t> bytes, bool hd);
+                   std::span<const std::uint8_t> bytes, std::span<const std::uint8_t> original, bool hd);
     bool OpenJpegTurbo(GLuint uiBitmapIndex, const std::wstring& filename, GLuint uiFilter = GL_NEAREST,
                        GLuint uiWrapMode = GL_CLAMP_TO_EDGE);
     bool OpenTga(GLuint uiBitmapIndex, const std::wstring& filename, GLuint uiFilter = GL_NEAREST,

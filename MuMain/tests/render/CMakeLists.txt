@@ -64,3 +64,27 @@ if(MU_HD_VERIFY_AB)
     set_tests_properties(hd_native_ab_articulated_visual_contract PROPERTIES
         TIMEOUT 900 ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1;PYTHONDONTWRITEBYTECODE=1")
 endif()
+
+# Manual artist acceptance: no external game Data is needed to build it.
+option(MU_BUILD_HD_OVERHAUL_FRAME "Build the Linux MuMain HD art framebuffer capture tool" ${MU_HD_VERIFY_AB})
+if(MU_BUILD_HD_OVERHAUL_FRAME)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING)
+        message(FATAL_ERROR "HD overhaul framebuffer capture requires native Linux and SDL offscreen")
+    endif()
+    add_executable(mu_hd_overhaul_frame HDOverhaulNativeFrame.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(mu_hd_overhaul_frame PRIVATE MuClient::MuClient)
+    set_target_properties(mu_hd_overhaul_frame PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(_hd_frame_python "${Python3_EXECUTABLE}")
+    if(MU_HD_VERIFY_PYTHON)
+        set(_hd_frame_python "${MU_HD_VERIFY_PYTHON}")
+    endif()
+    add_test(NAME hd_overhaul_native_texture_contract
+        COMMAND "${_hd_frame_python}"
+                "${CMAKE_SOURCE_DIR}/../tools/hd-remaster/overhaul_native_frames.py"
+                --probe "$<TARGET_FILE:mu_hd_overhaul_frame>" --fixture)
+    set_tests_properties(hd_overhaul_native_texture_contract PROPERTIES
+        TIMEOUT 120 ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1;PYTHONDONTWRITEBYTECODE=1")
+endif()

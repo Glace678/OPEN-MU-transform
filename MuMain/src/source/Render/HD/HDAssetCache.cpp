@@ -3,15 +3,18 @@
 #include "Render/HD/HDAssetCache.h"
 #include "Render/Models/BMDHDRemaster.h"
 #include "Render/Sprites/TextureHDRemaster.h"
+#include "turbojpeg.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cerrno>
 #include <cstdio>
 #include <stdexcept>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <string_view>
 #include <thread>
@@ -48,15 +51,7 @@ using Header = std::array<std::uint8_t, HeaderSize>;
 std::atomic<std::uint64_t> hits{}, builds{}, writes{}, fallbacks{}, ticket{};
 std::array<std::mutex, 64> locks;
 std::mutex warmMutex;
-// Some supported mobile standard libraries still lack std::jthread. The
-// worker is destructed before locks/counters and joins even on an early exit.
-struct WarmWorker
-{
-    std::atomic<bool> stop{false};
-    std::thread thread;
-    ~WarmWorker() { stop.store(true); if (thread.joinable()) thread.join(); }
-};
-WarmWorker warmWorker;
+std::atomic<bool> warmActive{false};
 bool warmStarted = false;
 
 std::string utf8(const fs::path& path)
@@ -75,6 +70,15 @@ bool category(const std::string& component)
 {
     return component == "player" || component == "monster" || component == "npc";
 }
+bool artCategory(const std::string& component)
+{
+    if (category(component) || component == "item" || component == "interface" ||
+        component == "logo" || component == "skill" || component == "effect") return true;
+    if (!(component.starts_with("world") || component.starts_with("object"))) return false;
+    const auto id = std::string_view(component).substr(component.front() == 'w' ? 5 : 6);
+    return !id.empty() && id.size() <= 2 && id[0] >= '1' && id[0] <= '9' &&
+           (id.size() == 1 || (id[1] >= '0' && id[1] <= '9'));
+}
 std::optional<AssetKind> kindFor(const fs::path& path)
 {
     const auto ext = asciiLower(utf8(path.extension()));
@@ -89,7 +93,7 @@ struct Address
     fs::path relative;
 };
 
-std::optional<Address> address(const fs::path& source, AssetKind kind)
+std::optional<Address> address(const fs::path& source, AssetKind kind, bool art = false)
 {
     auto native = utf8(source);
     std::replace(native.begin(), native.end(), '\\', '/');
@@ -113,8 +117,10 @@ std::optional<Address> address(const fs::path& source, AssetKind kind)
         else if (seen) relative /= component;
         else root /= component;
     }
-    if (!seen || !relative.has_parent_path() || !category(asciiLower(utf8(*relative.begin()))))
+    if (!seen || !relative.has_parent_path())
         return {};
+    const auto domain = asciiLower(utf8(*relative.begin()));
+    if (!(art ? artCategory(domain) : category(domain))) return {};
     return Address{root, relative};
 }
 struct Hash
@@ -249,6 +255,18 @@ bool atomicFile(const fs::path& dest, const Header& h, const Bytes& bytes)
     if (!ok) { std::error_code ignored; fs::remove(tmp, ignored); }
     return ok;
 }
+#include "Render/HD/RebuiltAsset.inl"
+
+// Some supported mobile standard libraries still lack std::jthread.
+// Join before destroying either the legacy locks or the prepared art cache.
+struct WarmWorker
+{
+    std::atomic<bool> stop{false};
+    std::thread thread;
+    ~WarmWorker() { stop.store(true); if (thread.joinable()) thread.join(); }
+};
+WarmWorker warmWorker;
+
 void warm(fs::path data, Options options)
 {
 #ifdef _WIN32
@@ -262,17 +280,21 @@ void warm(fs::path data, Options options)
     {
         std::vector<fs::path> paths;
         std::error_code ec;
-        for (const char* name : {"Player", "Monster", "NPC"})
+        const bool installed = packPresent(data);
+        if (!installed && !options.buildOnMiss) return;
+        for (fs::directory_iterator parts(data, fs::directory_options::skip_permission_denied, ec), end;
+             !ec && parts != end; parts.increment(ec))
         {
-            const fs::path part = caseChild(data, name);
-            if (part.empty() || !fs::is_directory(fs::symlink_status(part, ec))) continue;
-            ec.clear();
-            for (fs::recursive_directory_iterator it(part, fs::directory_options::skip_permission_denied, ec), end;
-                 !ec && it != end; it.increment(ec))
+            const auto& part = parts->path();
+            const auto name = asciiLower(utf8(part.filename()));
+            if (!(installed ? artCategory(name) : category(name)) || !safeDirectory(part, false)) continue;
+            std::error_code scanError;
+            for (fs::recursive_directory_iterator it(part, fs::directory_options::skip_permission_denied, scanError), filesEnd;
+                 !scanError && it != filesEnd; it.increment(scanError))
             {
                 if (warmWorker.stop.load(std::memory_order_relaxed)) return;
-                const auto s = it->symlink_status(ec);
-                if (!ec && fs::is_regular_file(s) && kindFor(it->path())) paths.push_back(it->path());
+                const auto s = it->symlink_status(scanError);
+                if (!scanError && fs::is_regular_file(s) && kindFor(it->path())) paths.push_back(it->path());
             }
         }
         std::sort(paths.begin(), paths.end());
@@ -280,7 +302,14 @@ void warm(fs::path data, Options options)
         {
             if (warmWorker.stop.load(std::memory_order_relaxed)) return;
             const auto kind = *kindFor(path);
-            if (auto bytes = loadOriginal(path, kind == AssetKind::Bmd ? MaxModel : MaxTexture))
+            const auto limit = kind == AssetKind::Bmd ? MaxModel : MaxTexture;
+            if (installed)
+            {
+                if (const auto at = address(path, kind, true))
+                    prefetchArt(kind, *at, path, options.maxTextureDimension, limit);
+                if (prefetchBytes.load(std::memory_order_relaxed) >= ArtBudget) break;
+            }
+            else if (auto bytes = loadOriginal(path, limit))
                 (void)ResolveAsset(kind, path, *bytes, options);
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
@@ -288,6 +317,27 @@ void warm(fs::path data, Options options)
     catch (...) { /* The foreground game's original path is always authoritative. */ }
 }
 } // namespace
+
+bool IsRebuiltAssetPath(const fs::path& source, AssetKind kind)
+{
+    try { return address(source, kind, true).has_value(); }
+    catch (const std::exception&) { return false; }
+}
+
+RebuiltAsset LoadRebuiltAsset(AssetKind kind, const fs::path& source,
+    std::span<const std::uint8_t> original, int deviceLimit)
+{
+    try
+    {
+        if (deviceLimit < 1 || deviceLimit > 4096) return {};
+        const auto at = address(source, kind, true);
+        if (!at || !packPresent(at->root)) return {};
+        const auto candidate = chooseArt(*at);
+        if (candidate.file.empty()) return {true, {}};
+        return {true, readArt(kind, *at, candidate, original, deviceLimit, false)};
+    }
+    catch (const std::exception&) { return {true, {}}; }
+}
 
 bool IsTargetPath(const fs::path& source, AssetKind kind)
 {
@@ -336,7 +386,10 @@ std::optional<Bytes> ResolveAsset(AssetKind kind, const fs::path& actualSource,
         const auto id = hex(key.value);
         const auto shard = addr->root / "HDCache" / "v1" / id.substr(0, 2);
         const auto record = shard / (id + ".hdc");
-        const std::lock_guard guard(locks[key.value % locks.size()]);
+        // Cache records are atomically published. Readers do not have to wait
+        // on a converter's lock or create a duplicate face/texture on a miss.
+        std::unique_lock guard(locks[key.value % locks.size()], std::defer_lock);
+        if (options.buildOnMiss) guard.lock();
         if (cacheDirs(addr->root, shard, false))
         {
             if (auto cached = readRecord(record, key.value, sourceHash, limit))
@@ -346,6 +399,7 @@ std::optional<Bytes> ResolveAsset(AssetKind kind, const fs::path& actualSource,
                 return cached;
             }
         }
+        if (!options.buildOnMiss) return {};
         Bytes transformed;
         std::string issue;
         const auto relative = utf8(addr->relative);
@@ -387,6 +441,7 @@ void StartBackgroundWarmup(const fs::path& dataRoot, Options options)
         warmWorker.stop.store(false);
         warmWorker.thread = std::thread(warm, fs::absolute(normal), options);
         warmStarted = true;
+        warmActive.store(true);
     }
     catch (const std::system_error&) { /* On-demand conversion still works. */ }
 }
@@ -396,5 +451,10 @@ void StopBackgroundWarmup()
     warmWorker.stop.store(true);
     if (warmWorker.thread.joinable()) warmWorker.thread.join();
     warmStarted = false;
+    warmActive.store(false);
+    std::lock_guard artGuard(artMutex);
+    prefetchedArt.clear();
+    prefetchBytes = 0;
 }
+bool BackgroundWarmupActive() { return warmActive.load(std::memory_order_relaxed); }
 } // namespace mu::hd
