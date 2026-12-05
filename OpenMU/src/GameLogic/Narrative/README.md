@@ -1,0 +1,62 @@
+# 叙事与世界编年史导览
+
+管理可选叙事模式内的世界线、NPC 关系、角色目标和模型路由。
+
+协议包由远端视图处理；核心叙事状态由 StoryDirector 和 WorldChronicle 推进。
+
+## 主要文件
+
+- [StoryDirector.cs](StoryDirector.cs)：Step 推进世界线，Panel 读取展示。
+- [WorldChronicle.cs](WorldChronicle.cs)：世界线和人物进度的状态模型。
+- [WorldBlueprint.cs](WorldBlueprint.cs)：剧本和世界前提。
+- [BlueprintPatch.cs](BlueprintPatch.cs)：重写世界前提相关变更。
+- [ChronicleStore.cs](ChronicleStore.cs)：读写存档、修订与并发控制。
+- [StoryWire.cs](StoryWire.cs)：请求、页和面板二进制布局。
+- [StoryView.cs](StoryView.cs)：玩家能读取的叙事视图。
+- [ModelCluster.cs](ModelCluster.cs)：候选模型集群和路由调用。
+- [ModelRegistry.cs](ModelRegistry.cs)：路由/模型装载。
+- [ProviderTransport.cs](ProviderTransport.cs)：供应商调用边界。
+- [PromptBook.cs](PromptBook.cs)：提示词组合。
+- [QuestBoard.cs](QuestBoard.cs)：叙事任务。
+- [WitnessNetwork.cs](WitnessNetwork.cs)：见证人与角色关系。
+- [ThreatRegistry.cs](ThreatRegistry.cs)：威胁状态。
+
+## 动手顺序
+
+1. 先辨别命令、世界状态、对话输入还是模型输出。
+2. 追踪玩家视图和聊天渠道的同意范围。
+3. 确认是同世界线并发写还是多个世界线彼此独立。
+4. 查询模型注册、配额和回退，不把本地前缀复用当计费命中。
+5. 异常诊断记录修订号，不记录访问密钥。
+
+## 不能破坏的契约
+
+- 未启用叙事的玩家仍按经典模式运行。
+- 不把私聊回传团队或附近频道。
+- 静态提示词与可变角色上下文分开。
+- 同世界线存档避免写入覆盖较新修订。
+- 请求 ID、页序和字段长度不能改。
+- 本地存档不要求外部模型可用。
+- 保持游戏事件与小说式描述区分。
+- 不把模型请求和响应当成可执行指令。
+
+## 如何验证
+
+- 校验 opcode 并用 C# / C++ 双向夹具。
+- 用并发写入和取消检查修订状态。
+- 用经典玩家、同意及撤回事件覆盖聊天范围。
+- 模型不可用条件下仍验证状态机。
+- 对接口/模型费用的真实验收和模拟测试分开写。
+
+## 下一站
+
+- [架构导航](../../../../ARCHITECTURE.md)：按数据流继续找调用方和下游。
+- [贡献指南](../../../../CONTRIBUTING.md)：按平台选择真实构建命令。
+- [防劣化手册](../../../../AGENTS.md)：判断哪些历史和生成区不要动。
+- 尚不能复现的用户场景，请记录相同配置、复现步骤与平台，不猜为回归。
+- 提交前记录受影响的入口、输入、输出、不变量及适用的测试。
+
+## 接手检查
+
+- 每个改动应能指出本页的哪个接口/边界需要变化。
+- 若实际需要改变不变量，独立提交行为变更与迁移测试，勿当成纯可读性重构。
