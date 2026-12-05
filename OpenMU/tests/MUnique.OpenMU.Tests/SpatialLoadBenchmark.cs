@@ -5,6 +5,7 @@
 namespace MUnique.OpenMU.Tests;
 
 using System.Diagnostics;
+using System.Diagnostics.Tracing;
 using System.Threading;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -40,6 +41,8 @@ public sealed class SpatialLoadBenchmark
             Assert.Ignore("Opt-in process-wide performance measurement.");
         }
 
+        // Optional allocation-kind profiling is a separate run, never used to report service latency.
+        using var allocationSamples = Environment.GetEnvironmentVariable("OPENMU_SPATIAL_GC_TRACE") == "1" ? new AllocationSamples() : null;
         var game = GameContextTestHelper.CreateGameContext();
         var map = new GameMap(new GameMapDefinition(), TimeSpan.FromMinutes(1), 8);
         var grid = map.Terrain.AIgrid;
@@ -99,6 +102,7 @@ public sealed class SpatialLoadBenchmark
         int[] collections = [GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2)];
         var baseline = GC.GetTotalAllocatedBytes(precise: true);
         _ticks = _hits = _paths = 0;
+        allocationSamples?.Begin();
         Volatile.Write(ref _recording, 1);
         int moves = 0;
         long timerDelta = Timer.ActiveCount - initialTimers;
@@ -126,6 +130,7 @@ public sealed class SpatialLoadBenchmark
         Volatile.Write(ref _recording, 0);
         elapsed = Stopwatch.GetElapsedTime(stamp);
         long total = GC.GetTotalAllocatedBytes(precise: true) - baseline;
+        allocationSamples?.End();
         int[] deltas = [GC.CollectionCount(0) - collections[0], GC.CollectionCount(1) - collections[1], GC.CollectionCount(2) - collections[2]];
         int n = Math.Min(_ticks, Samples.Length);
         Array.Sort(Samples, 0, n);
@@ -152,6 +157,42 @@ public sealed class SpatialLoadBenchmark
         }
 
         return finder.FindPath(start, end, grid, false)?.Count ?? -1;
+    }
+
+    /// <summary>Runtime allocation ticks are samples attributed by allocation heap, not exact per-generation counters.</summary>
+    private sealed class AllocationSamples : EventListener
+    {
+        private readonly long[] _bytes = new long[3];
+        private int _enabled, _events;
+
+        internal void Begin() => Volatile.Write(ref this._enabled, 1);
+
+        internal void End()
+        {
+            Volatile.Write(ref this._enabled, 0);
+            TestContext.Progress.WriteLine($"GC_ALLOCATION_TICKS events={this._events} estimatedSOH={this._bytes[0]} estimatedLOH={this._bytes[1]} estimatedPOH={this._bytes[2]}");
+        }
+
+        protected override void OnEventSourceCreated(EventSource source)
+        {
+            if (source.Name == "Microsoft-Windows-DotNETRuntime")
+            {
+                this.EnableEvents(source, EventLevel.Verbose, (EventKeywords)1); // CLR GC keyword
+            }
+        }
+
+        protected override void OnEventWritten(EventWrittenEventArgs e)
+        {
+            if (Volatile.Read(ref this._enabled) == 0 || e.EventId != 10 || e.PayloadNames is null || e.Payload is null) { return; }
+            int pos = e.PayloadNames.IndexOf("AllocationAmount64"), kindPos = e.PayloadNames.IndexOf("AllocationKind");
+            if (pos < 0 || kindPos < 0) { return; }
+            int kind = Convert.ToInt32(e.Payload[kindPos]);
+            if ((uint)kind < 3)
+            {
+                Interlocked.Add(ref this._bytes[kind], Convert.ToInt64(e.Payload[pos]));
+                Interlocked.Increment(ref this._events);
+            }
+        }
     }
 
     private sealed class MeasuredAi : BasicMonsterIntelligence
