@@ -48,10 +48,19 @@ if(MU_HD_VERIFY_AB)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(MU_HD_VERIFY_PYTHON "${Python3_EXECUTABLE}" CACHE FILEPATH "Python with NumPy/Pillow")
     find_program(MU_HD_VERIFY_BLENDER NAMES blender REQUIRED)
+    option(MU_HD_VERIFY_FULL_HD "Render 1920x1080 A/B measurement pairs (default quick check is 960x540)" OFF)
+    set(MU_HD_VERIFY_EVIDENCE_DIR "" CACHE PATH "Save A/B evidence to this new directory instead of a disposable directory")
+    set(_ab_capture_args "")
+    if(MU_HD_VERIFY_FULL_HD)
+        list(APPEND _ab_capture_args --full-hd)
+    endif()
+    if(MU_HD_VERIFY_EVIDENCE_DIR)
+        list(APPEND _ab_capture_args --keep "${MU_HD_VERIFY_EVIDENCE_DIR}")
+    endif()
     add_test(NAME hd_native_ab_articulated_visual_contract
         COMMAND "${MU_HD_VERIFY_PYTHON}" "${CMAKE_SOURCE_DIR}/../tools/hd-remaster/tests/native_samples.py"
                 --probe "$<TARGET_FILE:mu_hd_asset_probe>" --cli "$<TARGET_FILE:MuHDRemaster>"
-                --blender "${MU_HD_VERIFY_BLENDER}")
+                --blender "${MU_HD_VERIFY_BLENDER}" ${_ab_capture_args})
     set_tests_properties(hd_native_ab_articulated_visual_contract PROPERTIES
         TIMEOUT 900 ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1;PYTHONDONTWRITEBYTECODE=1")
 endif()

@@ -38,22 +38,27 @@ def unpack_texture(path):
 
 def load_sample(root, sample):
     if "model" in sample:
-        parts = [bmd.load(resolve_path(root, sample["model"]))]
-        skeleton = parts[0]
+        parts = {"model": bmd.load(resolve_path(root, sample["model"]))}
+        skeleton = parts["model"]
         folder = str(relative_path(sample["model"]).parent)
     else:
-        parts = [bmd.load(resolve_path(root, path)) for path in sample["parts"].values()]
+        parts = {name: bmd.load(resolve_path(root, path)) for name, path in sample["parts"].items()}
         skeleton = bmd.load(resolve_path(root, sample["skeleton"]))
         folder = "Player"
     folder = sample.get("texture_dir", folder)
     meshes = []
-    for model in parts:
-        for mesh in model.meshes:
-            if not mesh.faces:
-                continue
-            texture = find_texture(root, folder, model.meshes[mesh.texture].texture_name)
+    for name, model in parts.items():
+        additive_slots = set(sample.get("additive_meshes", {}).get(name, ()))
+        if any(slot >= len(model.meshes) for slot in additive_slots):
+            raise ValueError(f"{sample['id']}: additive mesh slot outside {name}")
+        for slot, mesh in enumerate(model.meshes):
+            additive = slot in additive_slots
+            texture = (find_texture(root, folder, model.meshes[mesh.texture].texture_name)
+                       if mesh.faces else None)
+            if additive and (texture is None or texture.suffix.lower() != ".ozj"):
+                raise ValueError(f"{sample['id']}: additive {name} slot {slot} must be a visible RGB/OZJ")
             if texture is not None:  # BITMAP_HIDE convention
-                meshes.append((mesh, texture))
+                meshes.append((mesh, texture, additive))
     if not meshes:
         raise ValueError(f"{sample['id']}: no visible model faces")
     return skeleton, meshes
@@ -64,8 +69,9 @@ def revalidate_pair(sample, original, remastered):
         raise ValueError(f"{sample['id']}: source and target skeleton/action bytes differ")
     if len(original[1]) != len(remastered[1]):
         raise ValueError(f"{sample['id']}: visible mesh count differs")
-    for (mesh_a, tex_a), (mesh_b, tex_b) in zip(original[1], remastered[1]):
-        if mesh_a.texture != mesh_b.texture or mesh_a.texture_name != mesh_b.texture_name:
+    for (mesh_a, tex_a, blend_a), (mesh_b, tex_b, blend_b) in zip(original[1], remastered[1]):
+        if (mesh_a.texture != mesh_b.texture or mesh_a.texture_name != mesh_b.texture_name or
+                blend_a != blend_b):
             raise ValueError(f"{sample['id']}: texture metadata differs")
         if tex_a.name.casefold() != tex_b.name.casefold():
             raise ValueError(f"{sample['id']}: resolved texture paths differ")
@@ -73,7 +79,7 @@ def revalidate_pair(sample, original, remastered):
 
 def probe_vertices(meshes):
     samples = []
-    for mesh, _ in meshes:
+    for mesh, *_ in meshes:
         indices = sorted({index for face in mesh.faces for index in face.vertices})
         stride = max(1, math.ceil(len(indices) / 256))
         samples.extend(mesh.vertices[index] for index in indices[::stride])
@@ -147,9 +153,10 @@ def choose_poses(sample, source):
     return {"rest": rest, "motion": motion}
 
 
-def texture_material(path, unwrap_dir, materials):
-    if path in materials:
-        return materials[path]
+def texture_material(path, unwrap_dir, materials, *, additive=False):
+    key = (path, additive)
+    if key in materials:
+        return materials[key]
     suffix, data = unpack_texture(path)
     digest = hashlib.sha256(data).hexdigest()
     unwrapped = unwrap_dir / (digest + suffix)
@@ -192,13 +199,61 @@ def texture_material(path, unwrap_dir, materials):
         tex.extension = "CLIP"
     links.new(coords, tex.inputs["Vector"])
     surface = n.get("Principled BSDF")
-    surface.inputs["Roughness"].default_value = 0.72
-    surface.inputs["Specular IOR Level"].default_value = 0.15
-    links.new(tex.outputs["Color"], surface.inputs["Base Color"])
-    if suffix == ".tga":
-        links.new(tex.outputs["Alpha"], surface.inputs["Alpha"])
-    materials[path] = material
+    if additive:
+        # Match the emissive RGB overlay rather than treating its black texels
+        # as opaque PBR. A transparent BSDF continues the existing view ray
+        # and the emission closure adds the texture in linear render space.
+        n.remove(surface)
+        material.cycles.emission_sampling = "NONE"  # a screen blend, not a new scene light
+        transparent = n.new("ShaderNodeBsdfTransparent")
+        emission = n.new("ShaderNodeEmission")
+        add = n.new("ShaderNodeAddShader")
+        links.new(tex.outputs["Color"], emission.inputs["Color"])
+        links.new(transparent.outputs[0], add.inputs[0])
+        links.new(emission.outputs[0], add.inputs[1])
+        links.new(add.outputs[0], n.get("Material Output").inputs["Surface"])
+    else:
+        surface.inputs["Roughness"].default_value = 0.72
+        surface.inputs["Specular IOR Level"].default_value = 0.15
+        links.new(tex.outputs["Color"], surface.inputs["Base Color"])
+        if suffix == ".tga":
+            links.new(tex.outputs["Alpha"], surface.inputs["Alpha"])
+    materials[key] = material
     return material
+
+
+
+def retain_clear_additive_pixels(path):
+    """Make camera emission survive PNG's ordinary straight-alpha display.
+
+    Cycles adds RGB exactly while tracing through the material. In pixels
+    without another surface, it writes that emission with alpha zero. PNG
+    viewers hide it, so encode only those camera-emission pixels with the
+    minimal alpha needed to preserve their contribution on a dark canvas.
+    Opaque/partially covered scene colors remain the native Cycles result.
+    """
+    image = bpy.data.images.load(str(path), check_existing=False)
+    try:
+        width, height = image.size
+        pixels = array("f", [0.0]) * (4 * width * height)
+        image.pixels.foreach_get(pixels)
+        changed = False
+        for j in range(0, len(pixels), 4):
+            if pixels[j + 3] != 0.0:
+                continue
+            scale = max(pixels[j], pixels[j+1], pixels[j+2])
+            if scale <= 2 / 255:  # do not turn JPEG near-black ringing into coverage
+                continue
+            pixels[j] /= scale
+            pixels[j+1] /= scale
+            pixels[j+2] /= scale
+            pixels[j+3] = scale
+            changed = True
+        if changed:
+            image.pixels.foreach_set(pixels)
+            image.save()
+    finally:
+        bpy.data.images.remove(image)
 
 
 def wire_material(size):
@@ -219,7 +274,7 @@ def instantiate(source, key, directory, collection, materials):
     model, meshes = source
     pose = bmd.pose(model, *key)
     objects = []
-    for index, (source_mesh, texture) in enumerate(meshes):
+    for index, (source_mesh, texture, additive) in enumerate(meshes):
         # Export only vertices that are referenced by faces; some BMD arrays
         # contain unused padding far away from visible body geometry.
         indices = sorted({v for face in source_mesh.faces for v in face.vertices})
@@ -241,8 +296,11 @@ def instantiate(source, key, directory, collection, materials):
                 normal = source_mesh.normals[normal_id]
                 normals.append(bmd.transform_normal(pose[normal.node], normal.normal))
         mesh.normals_split_custom_set(normals)
-        mesh.materials.append(texture_material(texture, directory, materials))
+        mesh.materials.append(texture_material(texture, directory, materials, additive=additive))
         obj = bpy.data.objects.new(mesh.name, mesh)
+        if additive:
+            obj.visible_diffuse = obj.visible_glossy = obj.visible_shadow = False
+            obj.visible_transmission = obj.visible_volume_scatter = False
         collection.objects.link(obj)
         objects.append(obj)
     return objects
@@ -330,6 +388,7 @@ def render_sample(config, sample, out, unpack_dir):
     originals = load_sample(Path(config["original"]), sample)
     hd = load_sample(Path(config["remastered"]), sample)
     revalidate_pair(sample, originals, hd)
+    has_additive = any(additive for _, _, additive in originals[1])
     keys = choose_poses(sample, originals)
     clear()
     scene = bpy.context.scene
@@ -357,6 +416,8 @@ def render_sample(config, sample, out, unpack_dir):
             bpy.ops.render.render(write_still=True)
             if not (out / filename).is_file():
                 raise RuntimeError(f"Failed to render {filename}")
+            if has_additive and style == "textured":
+                retain_clear_additive_pixels(out / filename)
             image = bpy.data.images.load(str(out / filename))
             try:
                 w, h = image.size
@@ -375,7 +436,7 @@ def render_sample(config, sample, out, unpack_dir):
     scene.view_layers[0].material_override = None
     scene.world = None
     return {"id": sample["id"], "kind": sample["kind"], "files": records,
-            "triangles": [sum(len(mesh.faces) for mesh, _ in side[1]) for side in (originals, hd)]}
+            "triangles": [sum(len(mesh.faces) for mesh, *_ in side[1]) for side in (originals, hd)]}
 
 
 def main():

@@ -82,6 +82,15 @@ def validate_manifest(data):
             counts["boss"] += kind == "monster" and sample.get("boss") is True
         else:
             raise ValueError(f"{name}: unknown sample kind: {kind!r}")
+        additive = sample.get("additive_meshes", {})
+        expected_parts = set(sample["parts"]) if kind == "player" else {"model"}
+        if not isinstance(additive, dict) or not set(additive).issubset(expected_parts):
+            raise ValueError(f"{name}: additive_meshes must map explicit parts to zero-based mesh slots")
+        for part, slots in additive.items():
+            if (not isinstance(slots, list) or not slots or
+                    any(type(slot) is not int or not 0 <= slot < 50 for slot in slots) or
+                    len(set(slots)) != len(slots)):
+                raise ValueError(f"{name}: invalid additive mesh slots for {part}")
         if files in model_keys:
             raise ValueError(f"{name}: duplicate model or set")
         model_keys.add(files)
@@ -220,9 +229,11 @@ def write_index(output, records, pilot):
     (output / "index.html").write_text(
         f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
         f'<title>{title}</title><style>body{{background:#161a20;color:#eee;font:16px system-ui;margin:2em auto;'
-        'max-width:1100px;padding:0 1em}}figure{margin:1em 0}img{width:100%;height:auto}</style>'
+        'max-width:1100px;padding:0 1em}figure{margin:1em 0}img{width:100%;height:auto}</style>'
         f'<h1>{title}</h1><p>Left: original. Right: remastered. Shared camera, pose, exposure and lighting. '
-        'Blender asset preview, not a screenshot of native game effects, attachments or material-state mixing. Automated broad tolerances, not artistic approval.</p>'
+        'Blender asset preview, with simulation only for explicitly declared additive mesh slots. '
+        'Not a screenshot of game effects, attachments or other native material mixing. '
+        'Automated broad tolerances, not artistic approval.</p>'
         + "\n".join(sections) + "</html>\n", encoding="utf-8")
 
 

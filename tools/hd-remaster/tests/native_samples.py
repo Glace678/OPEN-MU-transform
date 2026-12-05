@@ -29,12 +29,14 @@ import textures
 
 RINGS = 48
 HEIGHT_SAMPLES = 7
+DOME_CENTER = (0.0, 0.0, 2.76)
+DOME_RADIUS = 1.18
 A_PARTS = ("GloveClass01", "ArmorClass01", "HelmClass01")
 A_ROSTER = {"id": "sample-a-modular-rigid", "kind": "player", "skeleton": "Player/Player.bmd",
             "parts": dict(zip(("glove", "armor", "helm"), (f"Player/{name}.bmd" for name in A_PARTS))),
             "rest": [0, 0], "motion": [0, 2]}
 B_ROSTER = {"id": "sample-b-wing-and-eye", "kind": "monster", "model": "Monster/FixtureBoss.bmd",
-            "rest": [0, 0], "motion": [0, 2]}
+            "additive_meshes": {"model": [1]}, "rest": [0, 0], "motion": [0, 2]}
 
 
 def require(condition, message):
@@ -64,8 +66,8 @@ def node_at(z):
     return 0 if z < -1 - 1e-8 else (1 if z < 1 - 1e-8 else 2)
 
 
-def tube(z_low, z_hi, palette, texture, *, radius=1.0, y=0, x=0, slot=0, count=HEIGHT_SAMPLES, node=None):
-    """Closed circular casing: cylindrical soft sides plus exact 90° capped edges."""
+def tube(z_low, z_hi, palette, texture, *, radius=1.0, y=0, x=0, slot=0, count=HEIGHT_SAMPLES, node=None, caps=(True, True)):
+    """Circular casing, with optional true open seams and exact 90° capped edges."""
     verts, norms, uvs, faces = [], [], [], []
     def add(p, norm, uv, owner):
         ix = len(verts)
@@ -88,7 +90,9 @@ def tube(z_low, z_hi, palette, texture, *, radius=1.0, y=0, x=0, slot=0, count=H
             c, d = a + RINGS, b + RINGS
             tri(a, b, d)
             tri(a, d, c)
-    for upper in (False, True):
+    for upper, closed in zip((False, True), caps):
+        if not closed:
+            continue
         start = (count - 1) * RINGS if upper else 0
         z = z_hi if upper else z_low
         owner = node_at(z) if node is None else node
@@ -105,6 +109,73 @@ def tube(z_low, z_hi, palette, texture, *, radius=1.0, y=0, x=0, slot=0, count=H
             r, s = (i, (i + 1) % RINGS) if upper else ((i + 1) % RINGS, i)
             tri(hub, start + r, start + s, normal_indices=(hub_normal, cap_norms[r], cap_norms[s]))
     return bmd.Mesh(verts, norms, uvs, faces, slot, field(texture))
+
+
+def helmet_dome(palette):
+    """A real capped hemisphere with analytic radial shading normals."""
+    vertices, normals, uvs, faces = [], [], [], []
+    node = 2
+    longitude, bands = 32, 10
+
+    def point(direction, uv, cap=False):
+        i = len(vertices)
+        xyz = tuple(DOME_CENTER[j] + DOME_RADIUS * direction[j] for j in range(3))
+        vertices.append(bmd.Vertex(node, bmd.inverse_point(palette[node], xyz)))
+        normals.append(bmd.Normal(node, bmd.inverse_normal(palette[node], (0, 0, -1) if cap else direction), i))
+        uvs.append(uv)
+        return i
+
+    for band in range(bands):
+        phi = math.pi * band / (2 * bands)
+        for step in range(longitude):
+            theta = 2 * math.pi * step / longitude
+            u, v = math.cos(phi) * math.cos(theta), math.cos(phi) * math.sin(theta)
+            point((u, v, math.sin(phi)), (0.5 + 0.45 * u, 0.5 + 0.45 * v))
+    peak = point((0, 0, 1), (0.5, 0.5))
+    base = point((0, 0, 0), (0.5, 0.5), cap=True)
+    down = bmd.inverse_normal(palette[node], (0, 0, -1))
+    flat = len(normals)
+    normals.extend(bmd.Normal(node, down, i) for i in range(longitude))
+
+    def face(index, normal_indices=None):
+        faces.append(bmd.Face(index, normal_indices or index, index))
+
+    for band in range(bands):
+        for j in range(longitude):
+            k = (j + 1) % longitude
+            a, b = longitude * band + j, longitude * band + k
+            if band == bands - 1:
+                face((a, b, peak))
+            else:
+                face((a, b, b + longitude))
+                face((a, b + longitude, a + longitude))
+            if band == 0:
+                face((base, k, j), (base, flat + k, flat + j))
+    return bmd.Mesh(vertices, normals, uvs, faces, 1, field("fixture-dome.jpg"))
+
+
+def shoulder_plates(palette):
+    """Two closed steel plates. All measured box edges are exact 90°."""
+    vertices, normals, uvs, faces = [], [], [], []
+    node = 1
+    sides = (((0, 3, 2, 1), (0, 0, -1)), ((4, 5, 6, 7), (0, 0, 1)),
+             ((0, 1, 5, 4), (0, -1, 0)), ((1, 2, 6, 5), (1, 0, 0)),
+             ((2, 3, 7, 6), (0, 1, 0)), ((3, 0, 4, 7), (-1, 0, 0)))
+    for side in (-1, 1):
+        start = len(vertices)
+        x0, x1 = sorted((side * 0.60, side * 1.82))
+        y0, y1, z0, z1 = -0.52, 0.48, 0.50, 0.86
+        corners = ((x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0),
+                   (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1))
+        vertices.extend(bmd.Vertex(node, bmd.inverse_point(palette[node], p)) for p in corners)
+        for quad, n in sides:
+            normal_start, uv_start = len(normals), len(uvs)
+            normals.extend(bmd.Normal(node, bmd.inverse_normal(palette[node], n), start + i) for i in quad)
+            uvs.extend(((0, 0), (1, 0), (1, 1), (0, 1)))
+            for tri in ((0, 1, 2), (0, 2, 3)):
+                faces.append(bmd.Face(tuple(start + quad[i] for i in tri),
+                                      tuple(normal_start + i for i in tri), tuple(uv_start + i for i in tri)))
+    return bmd.Mesh(vertices, normals, uvs, faces, 1, field("fixture-shoulder.jpg"))
 
 
 def wing(palette):
@@ -139,8 +210,10 @@ def write_assets(root):
     palette = bmd.pose(rig)
     (root / "Player/Player.bmd").write_bytes(bmd.encode(rig))
     for n, name in enumerate(A_PARTS):
-        part = tube(-3 + n * 2, -1 + n * 2, palette, "fixture-shell.jpg")
-        model = replace(rig, name=field("TEST FIXTURE A"), meshes=[part], actions=(),
+        part = tube(-3 + n * 2, -1 + n * 2, palette, "fixture-shell.jpg",
+                    caps=(n == 0, n == len(A_PARTS) - 1))
+        ornaments = [shoulder_plates(palette)] if n == 1 else ([helmet_dome(palette)] if n == 2 else [])
+        model = replace(rig, name=field("TEST FIXTURE A"), meshes=[part, *ornaments], actions=(),
                         bones=(), skeleton_bytes=memoryview(b""), version=(0x0C if n % 2 else 0x0A))
         (root / "Player" / f"{name}.bmd").write_bytes(bmd.encode(model))
     torso = tube(-2, 2.4, palette, "fixture-body.jpg", count=18)
@@ -158,6 +231,8 @@ def write_assets(root):
         picture.save(stream, format="JPEG", quality=100, subsampling=0)
         path.write_bytes(bytes(24) + stream.getvalue())
     jpg(root / "Player/fixture-shell.OZJ", img)
+    jpg(root / "Player/fixture-dome.OZJ", Image.new("RGB", (128, 128), (59, 171, 180)))
+    jpg(root / "Player/fixture-shoulder.OZJ", Image.new("RGB", (128, 128), (213, 138, 53)))
     jpg(root / "Monster/fixture-body.OZJ", img)
     jpg(root / "NPC/fixture-npc.OZJ", img)
     eyes_image = Image.new("RGB", (128, 128))
@@ -249,6 +324,66 @@ def soft_strip_metrics(mesh, palette, low, high):
             "geometric_vs_analytic_radial_error_mean_deg": float(np.mean(ideal_error))}
 
 
+def dome_metrics(mesh, palette):
+    """Measure sampled spherical geometry; exclude the flat base and rim."""
+    pos = [bmd.transform_point(palette[v.node], v.position) for v in mesh.vertices]
+    faces = {i: f for i, f in enumerate(mesh.faces)
+             if min(pos[v][2] for v in f.vertices) > DOME_CENTER[2] + 0.10}
+    geom, normal_error = {}, []
+    for i, f in faces.items():
+        a, b, c = [pos[v] for v in f.vertices]
+        n = real_contract.cross(real_contract.vec_sub(b, a), real_contract.vec_sub(c, a))
+        mid = tuple((a[j] + b[j] + c[j]) / 3 for j in range(3))
+        geom[i] = n
+        normal_error.append(angular_degrees(n, real_contract.vec_sub(mid, DOME_CENTER)))
+    jump = [angular_degrees(geom[adj[0]], geom[adj[1]])
+            for adj in face_edges(mesh).values() if len(adj) == 2 and all(i in geom for i in adj)]
+    radial_error = [abs(math.dist(p, DOME_CENTER) - DOME_RADIUS)
+                    for p in pos if p[2] > DOME_CENTER[2] + 0.10]
+    require(jump and radial_error, "Missing helm dome angular or radial coverage")
+    return {"total_triangles": len(mesh.faces), "spherical_faces_sampled": len(faces),
+            "adjacent_normal_jump_p95_deg": float(np.percentile(jump, 95)),
+            "normal_vs_analytic_sphere_mean_deg": float(np.mean(normal_error)),
+            "max_radial_deviation": max(radial_error)}
+
+
+def helm_and_shoulder_metrics(before, after, palette0, palette1):
+    dome0 = dome_metrics(before[2].meshes[1], palette0)
+    dome1 = dome_metrics(after[2].meshes[1], palette1)
+    require(dome1["total_triangles"] >= 4 * dome0["total_triangles"]
+            and dome1["adjacent_normal_jump_p95_deg"] < dome0["adjacent_normal_jump_p95_deg"]
+            and dome1["normal_vs_analytic_sphere_mean_deg"] < dome0["normal_vs_analytic_sphere_mean_deg"]
+            and dome1["max_radial_deviation"] < 0.01,
+            f"Hemisphere was not faithfully smoothed: {dome0} -> {dome1}")
+    shoulder0, shoulder1 = before[1].meshes[1], after[1].meshes[1]
+    candidate = sorted(face_edges(shoulder0))
+    rim = [edge for edge in candidate if min(cap_angles(shoulder0, palette0, [edge])) > 89.99]
+    require(len(rim) == 24, "Expected two plate boxes with 12 orthogonal edges each")
+    old_angles, new_angles = (cap_angles(m, p, rim) for m, p in ((shoulder0, palette0), (shoulder1, palette1)))
+    max_delta = max(abs(a - b) for a, b in zip(old_angles, new_angles))
+    require(max_delta <= 0.01 and min(new_angles) >= 89.99 and max(new_angles) <= 90.01,
+            f"Armor shoulder edges have softened: Δ={max_delta}°")
+
+    def world(mesh, palette):
+        return [bmd.transform_point(palette[v.node], v.position) for v in mesh.vertices]
+
+    orig, hd = world(shoulder0, palette0), world(shoulder1, palette1)
+    max_off_plane = 0.0
+    for p in hd:
+        box = orig[:8] if p[0] < 0 else orig[8:]
+        limits = [(min(axis), max(axis)) for axis in zip(*box)]
+        require(all(lo - 1e-5 <= v <= hi + 1e-5 for v, (lo, hi) in zip(p, limits)),
+                "A plate point escaped the original armor AABB")
+        max_off_plane = max(max_off_plane, min(abs(p[i] - plane)
+                                               for i, planes in enumerate(limits) for plane in planes))
+    require(max_off_plane <= 1e-5, f"A plate surface became curved: {max_off_plane}")
+    return {"helmet_hemisphere": {"before": dome0, "after": dome1},
+            "shoulder_plates": {"preserved_hard_edges": len(rim), "angle_samples": len(new_angles),
+                                "before_angle_deg": [min(old_angles), max(old_angles)],
+                                "after_angle_deg": [min(new_angles), max(new_angles)],
+                                "max_angle_change_deg": max_delta, "max_distance_from_plane": max_off_plane}}
+
+
 def canonical_a_paths(root):
     return [root / "Player" / f"{name}.bmd" for name in A_PARTS]
 
@@ -281,12 +416,20 @@ def independently_measure(original, target):
                         if len({old.vertices[vi].node for vi in face.vertices}) > 1]
             require(all(face in new_faces for face in crossing), "cross-bone hinge topology was modified")
             rigid_joint_triangles += len(crossing)
-            if a is boss0 and mi == 2:
-                continue  # wing is intentionally not a closed cylinder
+            if (a is boss0 and mi == 2) or (a is not boss0 and mi != 0):
+                continue  # wing and A specialist parts have separate tests
             edges = face_edges(new)
             rim_edges = []
-            rings = (len(old.vertices) - 2) // RINGS
-            for start in (0, (rings - 1) * RINGS):
+            if a is boss0:
+                rings = (len(old.vertices) - 2) // RINGS
+                starts = (0, (rings - 1) * RINGS)
+            elif a is a0[0]:
+                starts = (0,)
+            elif a is a0[2]:
+                starts = ((HEIGHT_SAMPLES - 1) * RINGS,)
+            else:
+                starts = ()
+            for start in starts:
                 for j in range(RINGS):
                     edge = tuple(sorted((start + j, start + (j + 1) % RINGS)))
                     require(edge in edges, "90-degree shell cap crease was subdivided")
@@ -296,6 +439,17 @@ def independently_measure(original, target):
             palette_1 = bmd.pose(rig_out if b is not boss1 else boss1)
             old_cap_angles.extend(cap_angles(old, palette_0, rim_edges))
             new_cap_angles.extend(cap_angles(new, palette_1, rim_edges))
+    seam_open_edges = 0
+    for parts in (a0, a1):
+        for left, right in zip(parts, parts[1:]):
+            for model, start in ((left, (HEIGHT_SAMPLES - 1) * RINGS), (right, 0)):
+                edges = face_edges(model.meshes[0])
+                for i in range(RINGS):
+                    edge = tuple(sorted((start + i, start + (i + 1) % RINGS)))
+                    require(len(edges.get(edge, ())) == 1,
+                            "A seam edge is not a genuinely open one-face boundary")
+                    seam_open_edges += 1
+    require(seam_open_edges == 384, f"Expected 384 pre/post boundary incidences, got {seam_open_edges}")
     for frame in range(4):
         pa = [bmd.pose(rig, 0, frame) for rig in (rig_in, rig_out)]
         pb = [bmd.pose(rig, 0, frame) for rig in (boss0, boss1)]
@@ -305,11 +459,14 @@ def independently_measure(original, target):
             points_l, points_r = world(left.meshes[0], pa[1]), world(right.meshes[0], pa[1])
             for l, r in zip(points_l[(HEIGHT_SAMPLES - 1) * RINGS:HEIGHT_SAMPLES * RINGS], points_r[:RINGS]):
                 seam = max(seam, math.dist(l, r))
-        for left, right, palettes, closed_count in (*((a, b, pa, 1) for a, b in zip(a0, a1)),
-                                               (boss0, boss1, pb, 2)):
+        for left, right, palettes, closed_meshes in (*((a, b, pa, {1}) for a, b in zip(a0, a1)),
+                                               (boss0, boss1, pb, {0, 1})):
             for index, (before, after) in enumerate(zip(left.meshes, right.meshes)):
                 p, q = world(before, palettes[0]), world(after, palettes[1])
-                if index < closed_count:
+                if index in closed_meshes:
+                    require(all(len(neighbors) == 2 for neighbors in face_edges(before).values())
+                            and all(len(neighbors) == 2 for neighbors in face_edges(after).values()),
+                            "Volume gauge unexpectedly evaluates an open or nonmanifold mesh")
                     v0, v1 = volume(before, p), volume(after, q)
                     require(v0 > 1e-5, "invalid volume gauge")
                     volume_delta = max(volume_delta, abs(v1 / v0 - 1))
@@ -349,6 +506,8 @@ def independently_measure(original, target):
     result["b_torso_soft_normal_continuity"] = {"before": soft_before, "after": soft_after}
     result["rigid_joint_triangles_unchanged"] = rigid_joint_triangles
     result["hard_cap_edges_undivided"] = locked_cap_edges
+    result.update(helm_and_shoulder_metrics(a0, a1, bmd.pose(rig_in), bmd.pose(rig_out)))
+    result["a_open_boundary_pre_and_post_edge_checks"] = seam_open_edges
     result["a_two_rings_seam_max"] = seam
     result["closed_volume_fraction_max"] = volume_delta
     result["posed_nearest_vertex_ratio_max"] = largest
@@ -411,16 +570,18 @@ def cache_snapshot(data):
             for p in sorted(cache.rglob("*")) if p.is_file()}
 
 
-def contact_sheet(preview, destination):
+def contact_sheet(preview, destination, source_size):
     tiles = sorted(p for p in preview.glob("sample-*.png"))
     require(len(tiles) == 8, f"Expected eight paired previews; found {len(tiles)}")
     board = Image.new("RGB", (1160, 4*345 + 52), (24, 26, 31))
     ink = ImageDraw.Draw(board)
-    ink.text((15, 15), "TEST FIXTURE A / B  |  left: stock   right: native HD   |  no original game artwork",
+    ink.text((15, 15), ("TEST FIXTURE A / B  |  left: stock   right: native HD   |  no original game artwork"
+                        f"   |   source pairs: {source_size[0]} x {source_size[1]}"),
              fill=(248, 241, 210))
     for i, tile in enumerate(tiles):
         x, y = (i // 4) * 580 + 10, (i % 4) * 345 + 46
         image = Image.open(tile).convert("RGBA")
+        require(image.size == source_size, f"Unexpected size {image.size}: {tile.name}")
         image.thumbnail((555, 315), Image.Resampling.LANCZOS)
         board.paste(image, (x, y + 19), image.getchannel("A"))
         ink.text((x, y), tile.stem, fill=(236, 234, 229))
@@ -448,7 +609,8 @@ def acceptance(work, args):
                                    "native_probe": "SDL offscreen, software GL"},
                    "thresholds": {"max_seam_distance": 1e-5, "max_closed_volume_fraction_delta": 0.02,
                                   "max_nearest_stock_vertex_ratio": 0.16, "soft_torso_multiplier": [4, 9],
-                                  "hard_corner_max_angle_drift_deg": 0.01,
+                                  "hard_corner_max_angle_drift_deg": 0.01, "dome_max_radial_deviation": 0.01,
+                                  "shoulder_max_distance_from_plane": 1e-5,
                                   "soft_normal_metrics": "p95 adjacent face jump, p95 adjacent vertex shading normal step, and mean analytic radial error must decrease",
                                   "glow_matte_max_channel": 0, "glow_matte_min_pure_black_ratio": 1.0,
                                   "min_transparent_border_color_fraction": 0.90}}
@@ -547,14 +709,17 @@ def acceptance(work, args):
         preview.mkdir()
         options = preview / "run.json"
         options.write_text(json.dumps({"original": str(source), "remastered": str(output),
-                                       "samples": [A_ROSTER, B_ROSTER]}, indent=2) + "\n")
+                                       "samples": [A_ROSTER, B_ROSTER],
+                                       "resolution_percentage": 100 if args.full_hd else 50}, indent=2) + "\n")
         run_logged([args.blender, "--background", "--factory-startup", "--threads", 2,
                     "--python-exit-code", 1, "--python", HERE / "tests/native_sample_visual.py", "--", options],
                    work, "blender-native-fixture-A-B", env)
-        contact_sheet(preview, preview / "TEST-FIXTURE-A-B-contact-sheet.png")
+        source_size = (1920, 1080) if args.full_hd else (960, 540)
+        contact_sheet(preview, preview / "TEST-FIXTURE-A-B-contact-sheet.png", source_size)
         measurement["environment"]["blender"] = version
         measurement["previews"] = {"pairs": json.loads((preview / "comparison.json").read_text()),
                                    "thresholds": json.loads((preview / "thresholds.json").read_text()),
+                                   "dimensions_px": list(source_size),
                                    "contact_sheet": "TEST-FIXTURE-A-B-contact-sheet.png"}
     (work / "TEST-FIXTURE-A-B-metrics.json").write_text(json.dumps(measurement, indent=2) + "\n")
     print(json.dumps(measurement, indent=2))
@@ -566,6 +731,7 @@ def main():
     p.add_argument("--cli", type=Path, required=True)
     p.add_argument("--blender", default="blender")
     p.add_argument("--keep", type=Path)
+    p.add_argument("--full-hd", action="store_true", help="Render 1920×1080 pairs instead of the 960×540 CTest default")
     p.add_argument("--no-visual", action="store_true", help="Run native gauges only")
     args = p.parse_args()
     args.probe = args.probe.resolve(strict=True)

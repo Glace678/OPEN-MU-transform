@@ -38,6 +38,19 @@ class ComparisonTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     compare.validate_manifest(manifest)
 
+    def test_additive_preview_opt_in_uses_part_and_explicit_slot(self):
+        defaults = compare.default_manifest()
+        self.assertTrue(all("additive_meshes" not in sample for sample in defaults["samples"]))
+        defaults["samples"][0]["additive_meshes"] = {"helm": [0], "boot": [1, 2]}
+        defaults["samples"][-1]["additive_meshes"] = {"model": [1]}
+        self.assertEqual(compare.validate_manifest(defaults)[-1]["additive_meshes"], {"model": [1]})
+        for invalid in (True, [1], {"model": [False]}, {"model": [0, 0]}, {"model": []},
+                        {"model": [-1]}, {"model": [50]}, {"head": [0]}):
+            with self.subTest(invalid=invalid):
+                defaults["samples"][-1]["additive_meshes"] = invalid
+                with self.assertRaisesRegex(ValueError, "additive"):
+                    compare.validate_manifest(defaults)
+
     def test_paths_are_case_insensitive_but_cannot_escape(self):
         with tempfile.TemporaryDirectory() as td:
             outer = Path(td)
