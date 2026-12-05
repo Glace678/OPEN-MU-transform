@@ -34,5 +34,5 @@ if errorlevel 1 (
     echo error: vcvars32.bat failed to initialize the MSVC environment. 1>&2
     exit /b %errorlevel%
 )
-"%CMAKE%" --build "%~dp0MuMain\out\build\windows-x86" --config RelWithDebInfo --target Main > "%~dp0build_log.txt" 2>&1
+"%CMAKE%" --build "%~dp0..\..\MuMain\out\build\windows-x86" --config RelWithDebInfo --target Main > "%~dp0..\..\build_log.txt" 2>&1
 exit /b %ERRORLEVEL%

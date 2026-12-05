@@ -16,7 +16,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+WORKSPACE = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(WORKSPACE))
 import config  # noqa: E402  (path bootstrap above)
 
 try:
@@ -29,7 +30,7 @@ except FileNotFoundError:
     raise SystemExit(2)
 
 SERVER = ROOT / "App" / "Server"
-DEFAULT_BUILD_DIR = Path(__file__).resolve().parent / "OpenMU" / "bin" / "Debug"
+DEFAULT_BUILD_DIR = WORKSPACE / "OpenMU" / "bin" / "Debug"
 BUILD = Path(os.environ.get("OPENMU_BUILD_DIR", str(DEFAULT_BUILD_DIR)))
 if not BUILD.is_dir():
     print(f"build output directory not found: {BUILD}", file=sys.stderr)
@@ -37,7 +38,7 @@ if not BUILD.is_dir():
     raise SystemExit(2)
 LAUNCHER_EXE = ROOT / "OpenMU-Local.exe"
 SIGNATURE = MANIFEST.with_name(MANIFEST.name + ".sig")
-SIGNER_SCRIPT = Path(__file__).resolve().parent / "OpenMU" / "tools" / "ManifestSigner" / "Sign-Manifest.ps1"
+SIGNER_SCRIPT = WORKSPACE / "OpenMU" / "tools" / "ManifestSigner" / "Sign-Manifest.ps1"
 SIGNING_KEY_ENV = "OPENMU_MANIFEST_SIGNING_KEY"
 HEALTH_URL = os.environ.get("OPENMU_HEALTH_URL", "http://127.0.0.1:5080/_health")
 SERVER_PROCESS_NAMES = ["OpenMU-Local", "MUnique.OpenMU.Startup"]

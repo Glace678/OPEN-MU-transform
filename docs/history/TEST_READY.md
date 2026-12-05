@@ -1,5 +1,7 @@
 # TEST_READY — OpenMU Numerical Redesign & Adversarial Test Suite Publication
 
+> 历史里程碑归档。现行构建、测试及目录入口见[贡献指南](../../CONTRIBUTING.md)。
+
 ## Executive Summary
 
 The production-grade, multi-round automated adversarial simulation test suite has been designed, implemented, and fully verified for the OpenMU Numerical Redesign project per Requirement R3 and project Acceptance Criteria.

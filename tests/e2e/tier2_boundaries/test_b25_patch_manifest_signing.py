@@ -16,7 +16,7 @@ import tempfile
 import unittest
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-SCRIPT = os.path.join(REPO_ROOT, "patch_manifest.py")
+SCRIPT = os.path.join(REPO_ROOT, "tools", "ops", "patch_manifest.py")
 TARGETS = ["App/Game/Main.exe", "App/Game/MUnique.Client.Library.dll"]
 
 

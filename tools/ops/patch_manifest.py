@@ -12,6 +12,10 @@ import shutil
 import subprocess
 import sys
 
+from pathlib import Path
+
+WORKSPACE = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(WORKSPACE))
 import config
 
 try:
@@ -25,7 +29,7 @@ TARGETS = ['App/Game/Main.exe', 'App/Game/MUnique.Client.Library.dll']
 _CHUNK = 1024 * 1024
 SIGNATURE = LIVE + '.sig'
 SIGNER_SCRIPT = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), 'OpenMU', 'tools', 'ManifestSigner', 'Sign-Manifest.ps1')
+    WORKSPACE, 'OpenMU', 'tools', 'ManifestSigner', 'Sign-Manifest.ps1')
 SIGNING_KEY_ENV = 'OPENMU_MANIFEST_SIGNING_KEY'
 
 

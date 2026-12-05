@@ -1,12 +1,14 @@
 @echo off
-rem Locate Visual Studio and its bundled CMake via vswhere instead of a hardcoded path.
+rem Diagnostics build entry: resolve paths relative to this script (%~dp0) and
+rem fail loudly if the build dir is unconfigured, instead of building
+rem whatever is the current working directory.
 setlocal
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%VSWHERE%" (
     if exist "D:\Microsoft Visual Studio" (
         set "VSPATH=D:\Microsoft Visual Studio"
     ) else (
-        echo error: vswhere not found at "%VSWHERE%" - install Visual Studio with the C++ workload. 1>&2
+        echo error: vswhere not found at "%VSWHERE%". 1>&2
         exit /b 9009
     )
 )
@@ -23,18 +25,23 @@ if not exist "%VCVARS%" (
     exit /b 9009
 )
 if not exist "%CMAKE%" (
-    where cmake >nul 2>&1
-    if errorlevel 1 (
-        echo error: no cmake found: neither "%CMAKE%" nor a cmake on PATH. Install the Visual Studio CMake component or add cmake to PATH. 1>&2
-        exit /b 9009
-    )
-    set "CMAKE=cmake"
+    echo error: bundled cmake.exe not found at "%CMAKE%". 1>&2
+    exit /b 9009
 )
-cd /d "%~dp0MuMain"
+set "BUILDDIR=%~dp0..\..\MuMain\out\build\windows-x86"
+if not exist "%BUILDDIR%\CMakeCache.txt" (
+    echo error: build directory is not configured at "%BUILDDIR%" - run configure first. 1>&2
+    exit /b 1
+)
+cd /d "%BUILDDIR%"
+if errorlevel 1 (
+    echo error: could not enter "%BUILDDIR%". 1>&2
+    exit /b 1
+)
 call "%VCVARS%" >nul 2>&1
 if errorlevel 1 (
-    echo error: vcvars32.bat failed to initialize the MSVC environment. 1>&2
+    echo error: vcvars32.bat failed. 1>&2
     exit /b %errorlevel%
 )
-"%CMAKE%" --preset windows-x86 > "%~dp0configure_log.txt" 2>&1
+"%CMAKE%" --build . --config RelWithDebInfo
 exit /b %ERRORLEVEL%

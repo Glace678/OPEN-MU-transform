@@ -1,13 +1,15 @@
 # Project: OpenMU Production-Grade Full Numerical Redesign
 
+> 历史里程碑归档。现行构建、测试及目录入口见[贡献指南](../../CONTRIBUTING.md)。
+
 ## Architecture
 - **OpenMU Server**: Modular game server in C# / .NET 10 (`MUnique.OpenMU.sln`):
   * `GameLogic`: Core game state, combat mechanics (`AttackableExtensions.cs`), skill processing (`TargetedSkillDefaultPlugin.cs`), drop generation (`DefaultDropGenerator.cs`), item pricing (`ItemPriceCalculator.cs`), and numerical balance engine (`BalanceV1.cs`, `BalanceV1NormalMonsterBudget.cs`, `BalanceV1Economy.cs`).
-  * `Persistence/Initialization`: Game configuration scripts (`GameConfigurationInitializerBase.cs`), character class initializers (`CharacterClasses/`), map monsters & bosses (`VersionSeasonSix/Maps/`, `Version075/Maps/`), drops & boxes (`Items/BoxOfLuck.cs`), chaos mixes (`ChaosMixes.cs`), and gates (`Gates.cs`).
+  * `Persistence/Initialization`: Game configuration scripts (`GameConfigurationInitializerBase.cs`), character class initializers (`CharacterClasses/`), map monsters & bosses (`VersionSeasonSix/Maps/`, `Version075/Maps/`), drops & boxes (`../../OpenMU/src/Persistence/Initialization/VersionSeasonSix/Items/BoxOfLuck.cs`), chaos mixes (`ChaosMixes.cs`), and gates (`Gates.cs`).
   * `DataModel`: Configuration entities, monster attributes (`MonsterAttribute.cs`), crafting settings (`SimpleCraftingSettings.cs`).
   * `Startup`: Server bootstrapping and data initialization pipelines.
 - **Numerical Laboratory (`OpenMU-数值重设计`)**:
-  * `design/balance.v2.json`: Authoritative production numerical specification for all 7 classes, 18 stages, 14 builds, monster scaling, drop probabilities, and economic tables.
+  * `../../OpenMU-数值重设计/design/balance.v2.json`: Authoritative production numerical specification for all 7 classes, 18 stages, 14 builds, monster scaling, drop probabilities, and economic tables.
   * `src/BalanceLab`: High-performance deterministic simulation and verification engine (`Simulation.cs`, `Rules.cs`).
   * `artifacts/`: Exported progression benchmarks (`progression.csv`) and verification reports.
 - **Dual-Track Testing & Adversarial Verification Infrastructure**:

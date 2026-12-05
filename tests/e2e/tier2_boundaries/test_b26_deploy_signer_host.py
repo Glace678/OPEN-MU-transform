@@ -17,7 +17,7 @@ import tempfile
 import unittest
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-SCRIPT = os.path.join(REPO_ROOT, "deploy_server_update.py")
+SCRIPT = os.path.join(REPO_ROOT, "tools", "ops", "deploy_server_update.py")
 
 FILES = [
     "MUnique.OpenMU.Web.AdminPanel.dll",

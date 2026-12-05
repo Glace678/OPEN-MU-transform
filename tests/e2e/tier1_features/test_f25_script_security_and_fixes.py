@@ -24,11 +24,11 @@ class TestF25ScriptSecurityAndFixes(unittest.TestCase):
         self.assertTrue(audit["has_os_import"])
 
     def test_start_client_script_exists(self):
-        start_client_ps1 = os.path.join(self.REPO_ROOT, "start_client.ps1")
+        start_client_ps1 = os.path.join(self.REPO_ROOT, "tools", "ops", "start_client.ps1")
         self.assertTrue(os.path.exists(start_client_ps1), f"Missing {start_client_ps1}")
 
     def test_start_client_has_cleanup(self):
-        start_client_ps1 = os.path.join(self.REPO_ROOT, "start_client.ps1")
+        start_client_ps1 = os.path.join(self.REPO_ROOT, "tools", "ops", "start_client.ps1")
         audit = SecurityScanner.audit_sidecar_credentials_lifecycle(start_client_ps1)
         self.assertTrue(audit["exists"])
         self.assertTrue(audit["has_finally_cleanup"])

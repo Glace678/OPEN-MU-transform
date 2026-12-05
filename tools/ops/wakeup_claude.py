@@ -12,8 +12,10 @@ Claude Code 任务唤醒与恢复脚本 (Wakeup & Resume Script)
 """
 
 import os as _os, sys as _sys
+from pathlib import Path
+
+_sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import config
-W = _os.path.dirname(_os.path.abspath(__file__))
 
 import sys
 import os

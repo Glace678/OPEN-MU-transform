@@ -1,5 +1,7 @@
 # OpenMU Numerical Redesign & Adversarial Test Infrastructure Specification
 
+> 历史里程碑归档。现行构建、测试及目录入口见[贡献指南](../../CONTRIBUTING.md)。
+
 ## 1. Testing Philosophy & Core Principles
 
 The numerical testing infrastructure for the OpenMU Production-Grade Full Numerical Redesign enforces strict, continuous, and automated validation of all game balance requirements defined in `PROJECT.md` and `ORIGINAL_REQUEST.md`:
@@ -35,7 +37,7 @@ The 14 numerical redesign features defined in `PROJECT.md` are verified across t
 | **7** | High-Precision Decimal Drop Tables | `BoxOfLuck.cs`, `BoxOfKundun.cs` | `tests/adversarial/adversarial_python_runner.py` | 4-decimal place probabilities (no flat 0.20 or 0.50); excellent pity guarantee at 220 kills. |
 | **8** | Money Drop Decoupling & Deflation | `DefaultDropGenerator.cs`, `BalanceV1.cs` | `sim_engine.py` (`base_zen`) | Zen decoupled from gained XP; deflated quadratic scaling: `8 + 1.6R + 0.006R^2`. |
 | **9** | Economy Pricing & RoundPrice Cleanup | `ItemPriceCalculator.cs` | `tests/e2e/tier1_features/test_f16*` | Exact 64-bit prices preserved without `/ 100 * 100` rounding truncation. |
-| **10** | Chaos Machine & Soft Failure Tuning | `ChaosMixes.cs`, `SimpleCraftingSettings.cs` | `BalanceLab/Checks.cs` (`TestEconomyAndUpgrades`) | Pity-bounded upgrade attempts (pity 1 to 7); zero gear destruction/downgrade on normal upgrade failure. |
+| **10** | Chaos Machine & Soft Failure Tuning | `ChaosMixes.cs`, `SimpleCraftingSettings.cs` | `../../OpenMU-数值重设计/src/BalanceLab/Checks.cs` (`TestEconomyAndUpgrades`) | Pity-bounded upgrade attempts (pity 1 to 7); zero gear destruction/downgrade on normal upgrade failure. |
 | **11** | 15-Hour Solo Route 100% Convergence | `balance.v2.json`, `BalanceV1.cs` | `Round1GrindingSpeedSuite` (all 6 tests) | All 7 classes and 14 builds converge to 15 ± 1.5 hours (13.5h - 16.5h); 0 progression stalls. |
 | **12** | 3-Round Adversarial Simulation Harness | `tests/adversarial/run_3round_adversarial_simulations.py` | Multi-round runner | R1: grinding speed, R2: boss interaction, R3: parity & stress; exit code 0. |
 | **13** | Full Solution Build & In-Engine Tests | `OpenMU.sln`, `MUnique.OpenMU.Tests` | `dotnet build`, `dotnet test` | Release build 0 errors; all BalanceV1 in-engine unit tests pass. |
