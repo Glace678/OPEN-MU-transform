@@ -211,9 +211,8 @@ def _catalog_slots(
                 rs = [{"context": ctx, "error": str(exc)}]
             # A name-only fallback is conditional on what is already
             # registered, not a license to pick an unrelated same-name image.
-            for rt in rs:
-                if "error" in rt and rt.get("requested"):
-                    rt["fallback"] = "client may reuse an already loaded basename; not proven here"
+            for route in (row for row in rs if "error" in row and row.get("requested")):
+                route["fallback"] = "client may reuse an already loaded basename; not proven here"
             routes.extend(rs)
         slots.append(
             {

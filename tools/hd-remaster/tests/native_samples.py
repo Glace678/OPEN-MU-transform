@@ -20,6 +20,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from typing import NamedTuple
 
 import numpy as np
 from PIL import Image, ImageDraw, __version__ as pillow_version
@@ -250,10 +251,14 @@ def wing(palette: Sequence[bmd.Matrix]) -> bmd.Mesh:
         for i in range(8):
             for j in range(4):
                 a, b = base + 5 * i + j, base + 5 * i + j + 1
-                for tri in ((a, a + 5, b + 5), (a, b + 5, b)):
-                    tri = tri if side > 0 else tri[::-1]
-                    faces.append(bmd.Face(tri, tri, tri))
+                triangles = ((a, a + 5, b + 5), (a, b + 5, b))
+                faces.extend(_wing_faces(triangles, side))
     return bmd.Mesh(vertices, normals, uvs, faces, 2, field("fixture-wing.tga"))
+
+
+def _wing_faces(triangles: Sequence[tuple[int, int, int]], side: int) -> list[bmd.Face]:
+    winding = triangles if side > 0 else [triangle[::-1] for triangle in triangles]
+    return [bmd.Face(triangle, triangle, triangle) for triangle in winding]
 
 
 def write_assets(root: Path) -> None:
@@ -498,98 +503,12 @@ def independently_measure(original: Path, target: Path) -> dict:
     boss0, boss1 = (bmd.load(root / B_ROSTER["model"]) for root in (original, target))
     require(len(boss0.meshes) == len(boss1.meshes) == 3, "B mesh slots differ")
     require({m.version for m in (*a0, boss0)} == {0x0A, 0x0C}, "v10/v12 not both exercised")
-    seam = 0.0
-    volume_delta = 0.0
-    largest = 0.0
-    rigid_joint_triangles = 0
-    locked_cap_edges = 0
-    old_cap_angles, new_cap_angles = [], []
-    for a, b in zip((*a0, boss0), (*a1, boss1)):
-        require(
-            (a.version, bytes(a.skeleton_bytes)) == (b.version, bytes(b.skeleton_bytes)),
-            "skeleton/animation bytes changed",
-        )
-        require(
-            [(m.texture, m.texture_name) for m in a.meshes] == [(m.texture, m.texture_name) for m in b.meshes],
-            "material or slot bytes changed",
-        )
-        require(
-            all(new.vertices[: len(old.vertices)] == old.vertices for old, new in zip(a.meshes, b.meshes)),
-            "a gauge point moved in bone-local coordinates",
-        )
-        for mi, (old, new) in enumerate(zip(a.meshes, b.meshes)):
-            require(new.normals[: len(old.normals)] == old.normals, "authored hard/soft corner normal moved")
-            new_faces = {face.vertices for face in new.faces}
-            crossing = [
-                face.vertices for face in old.faces if len({old.vertices[vi].node for vi in face.vertices}) > 1
-            ]
-            require(all(face in new_faces for face in crossing), "cross-bone hinge topology was modified")
-            rigid_joint_triangles += len(crossing)
-            if (a is boss0 and mi == 2) or (a is not boss0 and mi != 0):
-                continue  # wing and A specialist parts have separate tests
-            edges = face_edges(new)
-            rim_edges = []
-            if a is boss0:
-                rings = (len(old.vertices) - 2) // RINGS
-                starts = (0, (rings - 1) * RINGS)
-            elif a is a0[0]:
-                starts = (0,)
-            elif a is a0[2]:
-                starts = ((HEIGHT_SAMPLES - 1) * RINGS,)
-            else:
-                starts = ()
-            for start in starts:
-                for j in range(RINGS):
-                    edge = tuple(sorted((start + j, start + (j + 1) % RINGS)))
-                    require(edge in edges, "90-degree shell cap crease was subdivided")
-                    locked_cap_edges += 1
-                    rim_edges.append(edge)
-            palette_0 = bmd.pose(rig_in if a is not boss0 else boss0)
-            palette_1 = bmd.pose(rig_out if b is not boss1 else boss1)
-            old_cap_angles.extend(cap_angles(old, palette_0, rim_edges))
-            new_cap_angles.extend(cap_angles(new, palette_1, rim_edges))
-    seam_open_edges = 0
-    for parts in (a0, a1):
-        for left, right in zip(parts, parts[1:]):
-            for model, start in ((left, (HEIGHT_SAMPLES - 1) * RINGS), (right, 0)):
-                edges = face_edges(model.meshes[0])
-                for i in range(RINGS):
-                    edge = tuple(sorted((start + i, start + (i + 1) % RINGS)))
-                    require(len(edges.get(edge, ())) == 1, "A seam edge is not a genuinely open one-face boundary")
-                    seam_open_edges += 1
-    require(seam_open_edges == 384, f"Expected 384 pre/post boundary incidences, got {seam_open_edges}")
-    for frame in range(4):
-        pa = [bmd.pose(rig, 0, frame) for rig in (rig_in, rig_out)]
-        pb = [bmd.pose(rig, 0, frame) for rig in (boss0, boss1)]
-
-        def world(mesh, palette):
-            return [bmd.transform_point(palette[v.node], v.position) for v in mesh.vertices]
-
-        for left, right in zip(a1, a1[1:]):
-            points_l, points_r = world(left.meshes[0], pa[1]), world(right.meshes[0], pa[1])
-            for l, r in zip(points_l[(HEIGHT_SAMPLES - 1) * RINGS : HEIGHT_SAMPLES * RINGS], points_r[:RINGS]):
-                seam = max(seam, math.dist(l, r))
-        for left, right, palettes, closed_meshes in (
-            *((a, b, pa, {1}) for a, b in zip(a0, a1)),
-            (boss0, boss1, pb, {0, 1}),
-        ):
-            for index, (before, after) in enumerate(zip(left.meshes, right.meshes)):
-                p, q = world(before, palettes[0]), world(after, palettes[1])
-                if index in closed_meshes:
-                    require(
-                        all(len(neighbors) == 2 for neighbors in face_edges(before).values())
-                        and all(len(neighbors) == 2 for neighbors in face_edges(after).values()),
-                        "Volume gauge unexpectedly evaluates an open or nonmanifold mesh",
-                    )
-                    v0, v1 = volume(before, p), volume(after, q)
-                    require(v0 > 1e-5, "invalid volume gauge")
-                    volume_delta = max(volume_delta, abs(v1 / v0 - 1))
-                # Bound new vertices' distance to their old model surface samples
-                # across all real motion keys, not just neutral/bind pose.
-                diagonal = math.sqrt(sum((max(c) - min(c)) ** 2 for c in zip(*p)))
-                for v in q[len(p) :]:
-                    d = min(math.dist(v, u) for u in p) / diagonal
-                    largest = max(largest, d)
+    edges = _verify_original_edges(a0, a1, boss0, boss1, rig_in, rig_out)
+    seam_open_edges = _verify_a_open_seams(a0, a1)
+    poses = _verify_pose_geometry(a0, a1, boss0, boss1, rig_in, rig_out)
+    seam, volume_delta, largest = poses.seam, poses.volume_delta, poses.largest
+    old_cap_angles, new_cap_angles = edges.old_cap_angles, edges.new_cap_angles
+    rigid_joint_triangles, locked_cap_edges = edges.rigid_joint_triangles, edges.locked_cap_edges
     require(seam < 1e-5, f"seam separation {seam:.8g}; allowed <1e-5")
     require(volume_delta < 0.02, f"closed volume changed {volume_delta:.3%}; allowed <2%")
     require(largest < 0.16, f"new vertices exceed stock surface-point envelope: {largest:.3%}")
@@ -635,6 +554,162 @@ def independently_measure(original: Path, target: Path) -> dict:
     result["b_torso_whole_triangle_multiplier"] = len(new.faces) / len(old.faces)
     result["b_torso_soft_strip"] = {"triangles_before": soft_old, "triangles_after": soft_new, "factor": ratio}
     return result
+
+
+class _EdgeChecks(NamedTuple):
+    rigid_joint_triangles: int
+    locked_cap_edges: int
+    old_cap_angles: list[float]
+    new_cap_angles: list[float]
+
+
+def _verify_original_edges(
+    a0: list[bmd.Model],
+    a1: list[bmd.Model],
+    boss0: bmd.Model,
+    boss1: bmd.Model,
+    rig_in: bmd.Model,
+    rig_out: bmd.Model,
+) -> _EdgeChecks:
+    rigid_joint_triangles = 0
+    locked_cap_edges = 0
+    old_cap_angles, new_cap_angles = [], []
+    for a, b in zip((*a0, boss0), (*a1, boss1)):
+        require(
+            (a.version, bytes(a.skeleton_bytes)) == (b.version, bytes(b.skeleton_bytes)),
+            "skeleton/animation bytes changed",
+        )
+        require(
+            [(m.texture, m.texture_name) for m in a.meshes] == [(m.texture, m.texture_name) for m in b.meshes],
+            "material or slot bytes changed",
+        )
+        require(
+            all(new.vertices[: len(old.vertices)] == old.vertices for old, new in zip(a.meshes, b.meshes)),
+            "a gauge point moved in bone-local coordinates",
+        )
+        for mi, (old, new) in enumerate(zip(a.meshes, b.meshes)):
+            require(new.normals[: len(old.normals)] == old.normals, "authored hard/soft corner normal moved")
+            new_faces = {face.vertices for face in new.faces}
+            crossing = [
+                face.vertices for face in old.faces if len({old.vertices[vi].node for vi in face.vertices}) > 1
+            ]
+            require(all(face in new_faces for face in crossing), "cross-bone hinge topology was modified")
+            rigid_joint_triangles += len(crossing)
+            if (a is boss0 and mi == 2) or (a is not boss0 and mi != 0):
+                continue  # wing and A specialist parts have separate tests
+            edges = face_edges(new)
+            rim_edges = []
+            if a is boss0:
+                rings = (len(old.vertices) - 2) // RINGS
+                starts = (0, (rings - 1) * RINGS)
+            elif a is a0[0]:
+                starts = (0,)
+            elif a is a0[2]:
+                starts = ((HEIGHT_SAMPLES - 1) * RINGS,)
+            else:
+                starts = ()
+            rim_edges = _ring_edges(starts)
+            for edge in rim_edges:
+                require(edge in edges, "90-degree shell cap crease was subdivided")
+                locked_cap_edges += 1
+            palette_0 = bmd.pose(rig_in if a is not boss0 else boss0)
+            palette_1 = bmd.pose(rig_out if b is not boss1 else boss1)
+            old_cap_angles.extend(cap_angles(old, palette_0, rim_edges))
+            new_cap_angles.extend(cap_angles(new, palette_1, rim_edges))
+    return _EdgeChecks(rigid_joint_triangles, locked_cap_edges, old_cap_angles, new_cap_angles)
+
+
+def _ring_edges(starts: tuple[int, ...]) -> list[tuple[int, int]]:
+    return [
+        tuple(sorted((start + corner, start + (corner + 1) % RINGS))) for start in starts for corner in range(RINGS)
+    ]
+
+
+def _verify_a_open_seams(a0: list[bmd.Model], a1: list[bmd.Model]) -> int:
+    seam_open_edges = 0
+    for parts in (a0, a1):
+        for left, right in zip(parts, parts[1:]):
+            for model, start in ((left, (HEIGHT_SAMPLES - 1) * RINGS), (right, 0)):
+                edges = face_edges(model.meshes[0])
+                seam_open_edges += _verify_ring_boundary(edges, start)
+    require(seam_open_edges == 384, f"Expected 384 pre/post boundary incidences, got {seam_open_edges}")
+    return seam_open_edges
+
+
+def _verify_ring_boundary(edges: dict, start: int) -> int:
+    ring = _ring_edges((start,))
+    for edge in ring:
+        require(len(edges.get(edge, ())) == 1, "A seam edge is not a genuinely open one-face boundary")
+    return len(ring)
+
+
+class _PoseChecks(NamedTuple):
+    seam: float
+    volume_delta: float
+    largest: float
+
+
+def _verify_pose_geometry(
+    a0: list[bmd.Model],
+    a1: list[bmd.Model],
+    boss0: bmd.Model,
+    boss1: bmd.Model,
+    rig_in: bmd.Model,
+    rig_out: bmd.Model,
+) -> _PoseChecks:
+    seam = 0.0
+    volume_delta = 0.0
+    largest = 0.0
+    for frame in range(4):
+        pa = [bmd.pose(rig, 0, frame) for rig in (rig_in, rig_out)]
+        pb = [bmd.pose(rig, 0, frame) for rig in (boss0, boss1)]
+
+        def world(mesh, palette):
+            return [bmd.transform_point(palette[v.node], v.position) for v in mesh.vertices]
+
+        for left, right in zip(a1, a1[1:]):
+            points_l, points_r = world(left.meshes[0], pa[1]), world(right.meshes[0], pa[1])
+            for l, r in zip(points_l[(HEIGHT_SAMPLES - 1) * RINGS : HEIGHT_SAMPLES * RINGS], points_r[:RINGS]):
+                seam = max(seam, math.dist(l, r))
+        for left, right, palettes, closed_meshes in (
+            *((a, b, pa, {1}) for a, b in zip(a0, a1)),
+            (boss0, boss1, pb, {0, 1}),
+        ):
+            closed_delta, posed_delta = _measure_posed_meshes(left, right, palettes, closed_meshes)
+            volume_delta = max(volume_delta, closed_delta)
+            largest = max(largest, posed_delta)
+    return _PoseChecks(seam, volume_delta, largest)
+
+
+def _measure_posed_meshes(
+    left: bmd.Model,
+    right: bmd.Model,
+    palettes: list[list[bmd.Matrix]],
+    closed_meshes: set[int],
+) -> tuple[float, float]:
+    volume_delta, largest = 0.0, 0.0
+
+    def world(mesh: bmd.Mesh, palette: list[bmd.Matrix]) -> list[bmd.Vec3]:
+        return [bmd.transform_point(palette[v.node], v.position) for v in mesh.vertices]
+
+    for index, (before, after) in enumerate(zip(left.meshes, right.meshes)):
+        p, q = world(before, palettes[0]), world(after, palettes[1])
+        if index in closed_meshes:
+            require(
+                all(len(neighbors) == 2 for neighbors in face_edges(before).values())
+                and all(len(neighbors) == 2 for neighbors in face_edges(after).values()),
+                "Volume gauge unexpectedly evaluates an open or nonmanifold mesh",
+            )
+            v0, v1 = volume(before, p), volume(after, q)
+            require(v0 > 1e-5, "invalid volume gauge")
+            volume_delta = max(volume_delta, abs(v1 / v0 - 1))
+        # Bound new vertices' distance to their old model surface samples
+        # across all real motion keys, not just neutral/bind pose.
+        diagonal = math.sqrt(sum((max(c) - min(c)) ** 2 for c in zip(*p)))
+        for v in q[len(p) :]:
+            d = min(math.dist(v, u) for u in p) / diagonal
+            largest = max(largest, d)
+    return volume_delta, largest
 
 
 def verify_texture(original: Path, target: Path) -> dict:
@@ -723,7 +798,7 @@ def contact_sheet(preview: Path, destination: Path, source_size: tuple[int, int]
     board.save(destination, optimize=True)
 
 
-def acceptance(work: Path, args: argparse.Namespace) -> dict[str, int]:
+def acceptance(work: Path, args: argparse.Namespace) -> None:
     import os
 
     source, output = work / "Data", work / "native-export"
@@ -775,16 +850,26 @@ def acceptance(work: Path, args: argparse.Namespace) -> dict[str, int]:
     measurement.update(independently_measure(source, output))
     measurement["texture"] = verify_texture(source, output)
 
+    measurement["native_cache"] = _exercise_native_cache(work, args, source, output, env, before)
+    if not args.no_visual:
+        _verify_contact_sheet(work, args, source, output, env, measurement)
+    (work / "TEST-FIXTURE-A-B-metrics.json").write_text(json.dumps(measurement, indent=2) + "\n")
+    print(json.dumps(measurement, indent=2))
+
+
+def _exercise_native_cache(
+    work: Path,
+    args: argparse.Namespace,
+    source: Path,
+    output: Path,
+    env: dict[str, str],
+    before: dict[str, str],
+) -> dict:
     settings = work / "runtime-default.ini"  # Deliberately absent: exercise actual defaults.
     env["MU_CONFIG_FILE"] = str(settings)
 
-    def stats(log):
-        values = re.search(r"cache hits=(\d+) builds=(\d+) writes=(\d+) fallbacks=(\d+) hd=(\d+)", log.read_text())
-        require(values is not None, "Probe did not print production cache statistics")
-        return dict(zip(("hits", "builds", "writes", "fallbacks", "hd"), map(int, values.groups())))
-
     logs = {}
-    logs["cold"] = stats(
+    logs["cold"] = _cache_stats(
         run_logged([args.probe, "--assert-cache", "cold", source], work, "native-cache-first", env)
     )
     first = cache_snapshot(source)
@@ -797,7 +882,7 @@ def acceptance(work: Path, args: argparse.Namespace) -> dict[str, int]:
     warm = run_logged(
         [args.probe, "--assert-cache", "warm", "--files", *live_assets], work, "native-cache-repeat", env
     )
-    logs["warm"] = stats(warm)
+    logs["warm"] = _cache_stats(warm)
     require(logs["warm"]["hits"] == len(live_assets), "Selected native assets did not all hit persistent cache")
     baked_boss = bmd.load(output / B_ROSTER["model"])
     expected_triangles = sum(len(m.faces) for m in baked_boss.meshes)
@@ -819,7 +904,7 @@ def acceptance(work: Path, args: argparse.Namespace) -> dict[str, int]:
         "native-cache-stock-switch",
         {**env, "MU_CONFIG_FILE": str(disabled)},
     )
-    logs["off"] = stats(off)
+    logs["off"] = _cache_stats(off)
     require(
         logs["off"]["hd"] == 0 and off.read_text().count("width=128 height=128 mip=0 trilinear=0") == 2,
         "HDRemaster=0 did not produce stock width and disabled HD filters",
@@ -828,6 +913,23 @@ def acceptance(work: Path, args: argparse.Namespace) -> dict[str, int]:
     live = {k: v for k, v in digest_tree(source).items() if not k.startswith("HDCache/")}
     require(live == before, "native cache run modified originals")
 
+    damaged = _verify_cached_payloads(source, output, first)
+    bytes_before = damaged.read_bytes()
+    damaged.write_bytes(b"TEST CACHE CORRUPTION")
+    repair = run_logged(
+        [args.probe, "--assert-cache", "cold", "--files", live_assets[1]], work, "native-cache-rebuild-corrupt", env
+    )
+    logs["corrupt_rebuild"] = _cache_stats(repair)
+    require(
+        damaged.read_bytes() == bytes_before and logs["corrupt_rebuild"]["writes"] == 1,
+        "Corrupt cache payload was not re-derived",
+    )
+
+    _verify_cache_input_invalidation(work, args, env, source, before, live_assets, logs)
+    return {"initial_payloads": len(first), "checks": logs}
+
+
+def _verify_cached_payloads(source: Path, output: Path, first: dict[str, tuple[int, str]]) -> Path:
     payloads = {}
     for name in first:
         path = source / "HDCache" / name
@@ -842,18 +944,24 @@ def acceptance(work: Path, args: argparse.Namespace) -> dict[str, int]:
         )
     baked_eye = (output / "Monster/fixture-eyes.OZJ").read_bytes()
     require(baked_eye in payloads, "Cached eye bytes differ from offline native CLI output")
-    damaged = payloads[baked_eye][0]
-    bytes_before = damaged.read_bytes()
-    damaged.write_bytes(b"TEST CACHE CORRUPTION")
-    repair = run_logged(
-        [args.probe, "--assert-cache", "cold", "--files", live_assets[1]], work, "native-cache-rebuild-corrupt", env
-    )
-    logs["corrupt_rebuild"] = stats(repair)
-    require(
-        damaged.read_bytes() == bytes_before and logs["corrupt_rebuild"]["writes"] == 1,
-        "Corrupt cache payload was not re-derived",
-    )
+    return payloads[baked_eye][0]
 
+
+def _cache_stats(log: Path) -> dict[str, int]:
+    values = re.search(r"cache hits=(\d+) builds=(\d+) writes=(\d+) fallbacks=(\d+) hd=(\d+)", log.read_text())
+    require(values is not None, "Probe did not print production cache statistics")
+    return dict(zip(("hits", "builds", "writes", "fallbacks", "hd"), map(int, values.groups())))
+
+
+def _verify_cache_input_invalidation(
+    work: Path,
+    args: argparse.Namespace,
+    env: dict[str, str],
+    source: Path,
+    before: dict[str, str],
+    live_assets: list[Path],
+    logs: dict,
+) -> None:
     # Change the source bytes in one disposable test texture without changing its
     # valid JPEG payload. The source identity must invalidate exactly that entry.
     eye = live_assets[1]
@@ -863,7 +971,7 @@ def acceptance(work: Path, args: argparse.Namespace) -> dict[str, int]:
         change = run_logged(
             [args.probe, "--assert-cache", "cold", "--files", eye], work, "native-cache-rebuild-source-changed", env
         )
-        logs["changed_source"] = stats(change)
+        logs["changed_source"] = _cache_stats(change)
         require(logs["changed_source"]["writes"] == 1, "Modified input did not produce one fresh cache entry")
     finally:
         eye.write_bytes(original_eye)
@@ -879,7 +987,7 @@ def acceptance(work: Path, args: argparse.Namespace) -> dict[str, int]:
             "native-cache-rebuild-shared-rig-changed",
             env,
         )
-        logs["changed_player_rig"] = stats(change)
+        logs["changed_player_rig"] = _cache_stats(change)
         require(
             logs["changed_player_rig"]["writes"] == 3, "Modified Player rig did not invalidate all modular parts"
         )
@@ -889,55 +997,60 @@ def acceptance(work: Path, args: argparse.Namespace) -> dict[str, int]:
         {k: v for k, v in digest_tree(source).items() if not k.startswith("HDCache/")} == before,
         "fixture originals not restored after cache invalidation test",
     )
-    measurement["native_cache"] = {"initial_payloads": len(first), "checks": logs}
 
-    if not args.no_visual:
-        version = subprocess.check_output([args.blender, "--version"], text=True, encoding="utf-8").splitlines()[0]
-        require(version.split()[:2] == ["Blender", "4.3.2"], f"Expected Blender 4.3.2, found {version}")
-        preview = work / "TEST-FIXTURE-A-B-comparisons"
-        preview.mkdir()
-        options = preview / "run.json"
-        options.write_text(
-            json.dumps(
-                {
-                    "original": str(source),
-                    "remastered": str(output),
-                    "samples": [A_ROSTER, B_ROSTER],
-                    "resolution_percentage": 100 if args.full_hd else 50,
-                },
-                indent=2,
-            )
-            + "\n"
+
+def _verify_contact_sheet(
+    work: Path,
+    args: argparse.Namespace,
+    source: Path,
+    output: Path,
+    env: dict[str, str],
+    measurement: dict,
+) -> None:
+    version = subprocess.check_output([args.blender, "--version"], text=True, encoding="utf-8").splitlines()[0]
+    require(version.split()[:2] == ["Blender", "4.3.2"], f"Expected Blender 4.3.2, found {version}")
+    preview = work / "TEST-FIXTURE-A-B-comparisons"
+    preview.mkdir()
+    options = preview / "run.json"
+    options.write_text(
+        json.dumps(
+            {
+                "original": str(source),
+                "remastered": str(output),
+                "samples": [A_ROSTER, B_ROSTER],
+                "resolution_percentage": 100 if args.full_hd else 50,
+            },
+            indent=2,
         )
-        run_logged(
-            [
-                args.blender,
-                "--background",
-                "--factory-startup",
-                "--threads",
-                2,
-                "--python-exit-code",
-                1,
-                "--python",
-                HERE / "tests/native_sample_visual.py",
-                "--",
-                options,
-            ],
-            work,
-            "blender-native-fixture-A-B",
-            env,
-        )
-        source_size = (1920, 1080) if args.full_hd else (960, 540)
-        contact_sheet(preview, preview / "TEST-FIXTURE-A-B-contact-sheet.png", source_size)
-        measurement["environment"]["blender"] = version
-        measurement["previews"] = {
-            "pairs": json.loads((preview / "comparison.json").read_text()),
-            "thresholds": json.loads((preview / "thresholds.json").read_text()),
-            "dimensions_px": list(source_size),
-            "contact_sheet": "TEST-FIXTURE-A-B-contact-sheet.png",
-        }
-    (work / "TEST-FIXTURE-A-B-metrics.json").write_text(json.dumps(measurement, indent=2) + "\n")
-    print(json.dumps(measurement, indent=2))
+        + "\n"
+    )
+    run_logged(
+        [
+            args.blender,
+            "--background",
+            "--factory-startup",
+            "--threads",
+            2,
+            "--python-exit-code",
+            1,
+            "--python",
+            HERE / "tests/native_sample_visual.py",
+            "--",
+            options,
+        ],
+        work,
+        "blender-native-fixture-A-B",
+        env,
+    )
+    source_size = (1920, 1080) if args.full_hd else (960, 540)
+    contact_sheet(preview, preview / "TEST-FIXTURE-A-B-contact-sheet.png", source_size)
+    measurement["environment"]["blender"] = version
+    measurement["previews"] = {
+        "pairs": json.loads((preview / "comparison.json").read_text()),
+        "thresholds": json.loads((preview / "thresholds.json").read_text()),
+        "dimensions_px": list(source_size),
+        "contact_sheet": "TEST-FIXTURE-A-B-contact-sheet.png",
+    }
 
 
 def main() -> None:

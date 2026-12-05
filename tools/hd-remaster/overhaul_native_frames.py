@@ -7,7 +7,7 @@ only the engine HD flag changes. Does not copy licensed asset binaries.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -223,6 +223,26 @@ def discover(
             return
         grouped[domain].append(Subject(key, domain, rig, slots, action, frame, azimuth, 11.0, mode))
 
+    _offer_player_roster(index["Player"], data, resolver, art, offer)
+    for group in ("NPC", "Item", "Monster"):
+        priority = [s.casefold() for s in CANONICAL[group]]
+        ordered = list(dict.fromkeys(priority + list(index[group])))
+        for stem in ordered:
+            item = index[group].get(stem)
+            if item:
+                offer(f"{group.lower()}-{stem}", group, [item], "model", 32 if group == "Item" else 22)
+
+    subjects = _choose_subjects(grouped, count, art)
+    return subjects, {"skips": reject, "eligible_by_domain": {d: len(s) for d, s in grouped.items()}}
+
+
+def _offer_player_roster(
+    player_index: dict[str, str],
+    data: Path,
+    resolver: materials._Resolver,
+    art: dict[str, str] | None,
+    offer: Callable[..., None],
+) -> None:
     # Prefer all seven complete classes and actual same-family armor sets
     # before choosing detail shots or later standalone pieces.
     classes = ["%02d" % k for k in range(1, 8)]
@@ -231,7 +251,7 @@ def discover(
         offer(
             f"player-class-{variant}-body",
             "Player",
-            [index["Player"].get((p + "Class" + variant).casefold()) for p in PARTS],
+            [player_index.get((p + "Class" + variant).casefold()) for p in PARTS],
             "full-body",
             20,
             stop_action,
@@ -240,7 +260,7 @@ def discover(
         offer(
             f"player-set-{family.lower()}",
             "Player",
-            [index["Player"].get((p + family).casefold()) for p in PARTS],
+            [player_index.get((p + family).casefold()) for p in PARTS],
             "matching-equipment-set",
             25,
             2 if family.startswith("Elf") else 1,
@@ -250,7 +270,7 @@ def discover(
         offer(
             f"player-class-{variant}-head",
             "Player",
-            [index["Player"].get(("HelmClass" + variant).casefold())],
+            [player_index.get(("HelmClass" + variant).casefold())],
             "head-detail",
             24,
             stop_action,
@@ -260,7 +280,7 @@ def discover(
         offer(
             f"player-class-{variant}-body",
             "Player",
-            [index["Player"].get((p + "Class" + variant).casefold()) for p in PARTS],
+            [player_index.get((p + "Class" + variant).casefold()) for p in PARTS],
             "alternate-full-body",
             20,
             stop_action,
@@ -278,11 +298,9 @@ def discover(
         "monk01",
         "monk04",
     ):
-        offer(
-            f"player-armor-{key}", "Player", [index["Player"].get(("Armor" + key).casefold())], "armor-detail", 24
-        )
+        offer(f"player-armor-{key}", "Player", [player_index.get(("Armor" + key).casefold())], "armor-detail", 24)
     if art:
-        for stem, rel in index["Player"].items():
+        for stem, rel in player_index.items():
             if not stem.startswith(("armor", "helm")):
                 continue
             try:
@@ -291,14 +309,13 @@ def discover(
                     offer(f"player-art-detail-{stem}", "Player", [rel], "art-reference-focus", 25, 1)
             except (ValueError, OSError, UnicodeError):
                 continue
-    for group in ("NPC", "Item", "Monster"):
-        priority = [s.casefold() for s in CANONICAL[group]]
-        ordered = list(dict.fromkeys(priority + list(index[group])))
-        for stem in ordered:
-            item = index[group].get(stem)
-            if item:
-                offer(f"{group.lower()}-{stem}", group, [item], "model", 32 if group == "Item" else 22)
 
+
+def _choose_subjects(
+    grouped: dict[str, list[Subject]],
+    count: int,
+    art: dict[str, str] | None,
+) -> list[Subject]:
     # Distinct setup/model/pose subjects. Weight the player roster twice so
     # the normal run includes the seven assembled classes and detail studies.
     subjects = []
@@ -328,19 +345,20 @@ def discover(
         previous = sum(next_index.values())
         for group in schedule:
             i = next_index[group]
-            if i < len(grouped[group]):
-                next_index[group] += 1
-                candidate = grouped[group][i]
-                model_key = tuple(p for p, _ in candidate.parts)
-                if model_key in used:
-                    continue
-                used.add(model_key)
-                subjects.append(candidate)
-                if len(subjects) >= count:
-                    break
+            if i >= len(grouped[group]):
+                continue
+            next_index[group] += 1
+            candidate = grouped[group][i]
+            model_key = tuple(p for p, _ in candidate.parts)
+            if model_key in used:
+                continue
+            used.add(model_key)
+            subjects.append(candidate)
+            if len(subjects) >= count:
+                break
         if previous == sum(next_index.values()):
             break
-    return subjects, {"skips": reject, "eligible_by_domain": {d: len(s) for d, s in grouped.items()}}
+    return subjects
 
 
 def projection(data: Path, subject: Subject) -> list[float]:
@@ -493,6 +511,28 @@ def capture(
     result["verified_imagegen_materials"] = sorted(
         {e["path"] for e in expected if e and (art or {}).get(e["path"]) == e["payload_sha256"]}
     )
+    expected_models = _expected_model_counts(data, subject, allow_stock=allow_stock)
+    with tempfile.TemporaryDirectory(prefix="mu-hd-frame-") as work:
+        td = Path(work)
+        plan = td / "scene.txt"
+        plan.write_text(inputs, encoding="utf-8")
+        for w, h in sizes:
+            images, reports, model_reports = [], [], []
+            for mode in ("stock", "overlay"):
+                temp = td / f"{mode}.ppm"
+                image, report, model_report, renderer = _native(probe, plan, temp, mode, "studio", w, h)
+                images.append(image)
+                reports.append(report)
+                model_reports.append(model_report)
+            _verify_studio_uploads(subject, slots, reports, model_reports, expected, expected_models)
+            frame = _publish_studio_resolution(out, subject, w, h, renderer, images, allow_stock=allow_stock)
+            frame["packed_texture_gpu_checks"] = _verify_trace_fields(expected, reports)
+            frame["packed_model_mesh_checks"] = _verify_trace_fields(expected_models, model_reports)
+            result["resolutions"].append(frame)
+    return result
+
+
+def _expected_model_counts(data: Path, subject: Subject, *, allow_stock: bool) -> list[dict | None]:
     expected_models = []
 
     def model_counts(model):
@@ -514,79 +554,87 @@ def capture(
             if payload
             else None
         )
-    changed_output = []
-    with tempfile.TemporaryDirectory(prefix="mu-hd-frame-") as work:
-        td = Path(work)
-        plan = td / "scene.txt"
-        plan.write_text(inputs, encoding="utf-8")
-        for w, h in sizes:
-            images, reports, model_reports = [], [], []
-            for mode in ("stock", "overlay"):
-                temp = td / f"{mode}.ppm"
-                image, report, model_report, renderer = _native(probe, plan, temp, mode, "studio", w, h)
-                images.append(image)
-                reports.append(report)
-                model_reports.append(model_report)
-            if len(reports[0]) != len(slots) or len(reports[1]) != len(slots):
-                raise ValueError(f"{subject.key}: GPU slot trace incomplete")
-            for stock, hd, expect in zip(*reports, expected):
-                if expect and (
-                    stock["logical"] != hd["logical"]
-                    or stock["gpu"] != expect["stock_expected_gpu"]
-                    or hd["gpu"] != expect["hd_expected_gpu"]
-                ):
-                    raise ValueError(
-                        f"{subject.key}: installed HD texture metadata differs from native upload: "
-                        f"{expect['path']} stock {stock} HD {hd}"
-                    )
-            if any(len(r) != len(subject.parts) for r in model_reports):
-                raise ValueError(f"{subject.key}: native model trace incomplete")
-            for expected_model, original_mesh, rebuilt_mesh in zip(expected_models, *model_reports):
-                if expected_model:
-                    for stage, actual in (("stock", original_mesh), ("overlay", rebuilt_mesh)):
-                        if any(actual.get(k) != v for k, v in expected_model[stage].items()):
-                            raise ValueError(
-                                f"{subject.key}: {stage} native model differs from validated bytes: "
-                                f"{expected_model['path']}"
-                            )
-            metrics = _image_metrics(*images)
-            if not allow_stock and (
-                metrics["non_background_pixels"] < w * h * 0.0075
-                or metrics["foreground_iou"] < 0.86
-                or not 0.06 < metrics["rgb_mae"] <= MAX_STUDIO_MAE
-            ):
-                raise ValueError(
-                    f"{subject.key}: A/B does not satisfy visibility/fidelity limits "
-                    f"(foreground IoU >= .86 and RGB MAE in (.06, {MAX_STUDIO_MAE:g}]): {metrics}"
-                )
-            resolution = f"{w}x{h}"
-            for mode, im in zip(("stock", "overlay"), images):
-                filename = f"{subject.key}--{resolution}--{mode}.png"
-                im.save(out / filename, "PNG", compress_level=3)
-                changed_output.append(filename)
-            result["resolutions"].append(
-                dict(
-                    width=w,
-                    height=h,
-                    gl_renderer=renderer,
-                    **metrics,
-                    stock_png=changed_output[-2],
-                    overlay_png=changed_output[-1],
-                    stock_png_sha256=sha((out / changed_output[-2]).read_bytes()),
-                    overlay_png_sha256=sha((out / changed_output[-1]).read_bytes()),
-                    packed_texture_gpu_checks=[
-                        {**exp, "actual_stock": r0, "actual_overlay": r1}
-                        for exp, r0, r1 in zip(expected, *reports)
-                        if exp
-                    ],
-                    packed_model_mesh_checks=[
-                        {**exp, "actual_stock": r0, "actual_overlay": r1}
-                        for exp, r0, r1 in zip(expected_models, *model_reports)
-                        if exp
-                    ],
-                )
+    return expected_models
+
+
+def _verify_studio_uploads(
+    subject: Subject,
+    slots: list,
+    reports: list,
+    model_reports: list,
+    expected: list,
+    expected_models: list,
+) -> None:
+    if len(reports[0]) != len(slots) or len(reports[1]) != len(slots):
+        raise ValueError(f"{subject.key}: GPU slot trace incomplete")
+    for stock, hd, expect in zip(*reports, expected):
+        if expect and (
+            stock["logical"] != hd["logical"]
+            or stock["gpu"] != expect["stock_expected_gpu"]
+            or hd["gpu"] != expect["hd_expected_gpu"]
+        ):
+            raise ValueError(
+                f"{subject.key}: installed HD texture metadata differs from native upload: "
+                f"{expect['path']} stock {stock} HD {hd}"
             )
-    return result
+    if any(len(r) != len(subject.parts) for r in model_reports):
+        raise ValueError(f"{subject.key}: native model trace incomplete")
+    for expected_model, original_mesh, rebuilt_mesh in zip(expected_models, *model_reports):
+        if not expected_model:
+            continue
+        for stage, actual in (("stock", original_mesh), ("overlay", rebuilt_mesh)):
+            if any(actual.get(k) != v for k, v in expected_model[stage].items()):
+                raise ValueError(
+                    f"{subject.key}: {stage} native model differs from validated bytes: "
+                    f"{expected_model['path']}"
+                )
+
+
+def _verify_trace_fields(expected: list[dict | None], actual: list[list[dict]]) -> list[dict]:
+    return [
+        {**record, "actual_stock": stock, "actual_overlay": overlay}
+        for record, stock, overlay in zip(expected, *actual)
+        if record
+    ]
+
+
+def _publish_studio_resolution(
+    out: Path,
+    subject: Subject,
+    w: int,
+    h: int,
+    renderer: str | None,
+    images: list[Image.Image],
+    *,
+    allow_stock: bool,
+) -> dict:
+    changed_output: list[str] = []
+    metrics = _image_metrics(*images)
+    if not allow_stock and (
+        metrics["non_background_pixels"] < w * h * 0.0075
+        or metrics["foreground_iou"] < 0.86
+        or not 0.06 < metrics["rgb_mae"] <= MAX_STUDIO_MAE
+    ):
+        raise ValueError(
+            f"{subject.key}: A/B does not satisfy visibility/fidelity limits "
+            f"(foreground IoU >= .86 and RGB MAE in (.06, {MAX_STUDIO_MAE:g}]): {metrics}"
+        )
+    resolution = f"{w}x{h}"
+    for mode, image in zip(("stock", "overlay"), images):
+        filename = f"{subject.key}--{resolution}--{mode}.png"
+        image.save(out / filename, "PNG", compress_level=3)
+        changed_output.append(filename)
+    stock, overlay = changed_output
+    return {
+        "width": w,
+        "height": h,
+        "gl_renderer": renderer,
+        **metrics,
+        "stock_png": stock,
+        "overlay_png": overlay,
+        "stock_png_sha256": sha((out / stock).read_bytes()),
+        "overlay_png_sha256": sha((out / overlay).read_bytes()),
+    }
 
 
 def texture_fixtures(probe: Path, out: Path) -> dict:
@@ -608,33 +656,7 @@ def texture_fixtures(probe: Path, out: Path) -> dict:
             src.parent.mkdir(parents=True, exist_ok=True)
             dst = data / "HDCache" / "Rebuilt-v2" / (rel.lower() + ".mhd")
             dst.parent.mkdir(parents=True, exist_ok=True)
-            scale = 4
-            if role == "ui":
-                stock = Image.new("RGBA", (w, h), (196, 93, 16, 255))
-                hd = Image.new("RGBA", (w * scale, h * scale), (196, 93, 16, 255))
-                for x in range(0, hd.width, 4):
-                    for y in range(hd.height):
-                        hd.putpixel((x, y), (205, 95, 26, 255))
-            elif role == "tile":
-
-                def periodic_image(t):
-                    coord = np.arange(t) * (2 * np.pi / t)
-                    a, b = np.meshgrid(coord, coord)
-                    res = np.empty((t, t, 4), dtype=np.uint8)
-                    res[..., 0] = np.rint(133 + 31 * np.sin(a) + 44 * np.cos(b)).astype(np.uint8)
-                    res[..., 1] = np.rint(109 + 55 * np.cos(a)).astype(np.uint8)
-                    res[..., 2] = np.rint(116 + 57 * np.sin(b)).astype(np.uint8)
-                    res[..., 3] = 255
-                    return Image.fromarray(res, "RGBA")
-
-                stock, hd = periodic_image(w), periodic_image(w * scale)
-            else:
-                # The bright regions cover complete JPEG blocks in the exact
-                # source geometry; measured black interior must not add light.
-                stock = Image.new("RGB", (w, h), (0, 0, 0))
-                stock.paste((170, 16, 12), (8, 8, 16, 16))
-                hd = Image.new("RGB", (w * scale, h * scale), (0, 0, 0))
-                hd.paste((182, 20, 15), (8 * scale, 8 * scale, 16 * scale, 16 * scale))
+            stock, hd = _fixture_images(role, w, h)
             ext = src.suffix.lower()
             stock_bytes = textures._encode(stock, bytes(24), ext)
             hd_bytes = textures._encode(hd, stock_bytes, ext)
@@ -662,32 +684,68 @@ def texture_fixtures(probe: Path, out: Path) -> dict:
             for row in rows:
                 if row["components"] != (3 if role == "additive" else 4):
                     raise ValueError(f"{role}: real alpha semantic changed: {row}")
-            extras = {}
-            if role == "ui":
-                bounds = []
-                for arr in images:
-                    changed = np.max(np.abs(arr - BG), axis=2) > 4
-                    y, x = np.nonzero(changed)
-                    bounds.append([int(x.min()), int(y.min()), int(x.max()) + 1, int(y.max()) + 1])
-                if bounds[0] != bounds[1] or bounds[0] != [24, 16, 56, 48]:
-                    raise ValueError(f"RenderBitmap moved or resized: {bounds}")
-                extras["native_widget_bounds"] = bounds
-            elif role == "tile":
-                a = images[1][:120, :160]
-                periodic_x = int(np.abs(a - images[1][:120, 160:320]).max())
-                periodic_y = int(np.abs(a - images[1][120:240, :160]).max())
-                if max(periodic_x, periodic_y) > 1:
-                    raise ValueError(f"GPU GL_REPEAT differs across periods: {periodic_x}, {periodic_y}")
-                extras["repeat_pixel_error_max_rgb"] = [periodic_x, periodic_y]
-            else:
-                black_regions = [(a[20:26, 28:34] - BG) for a in images]
-                peaks = [int(np.abs(px).max()) for px in black_regions]
-                if peaks != [0, 0] or not (images[1][46:50, 54:58, 0] > BG[0] + 50).any():
-                    raise ValueError(f"additive black pollutes framebuffer or glow absent: {peaks}")
-                extras["framebuffer_black_background_delta"] = peaks
+            extras = _fixture_pixel_invariants(role, images)
             results[role] = dict(renderer=renderer, stock=o, overlay=h, **extras)
     (out / "synthetic-fixtures.json").write_text(json.dumps(results, indent=2) + "\n")
     return results
+
+
+def _fixture_images(role: str, w: int, h: int) -> tuple[Image.Image, Image.Image]:
+    scale = 4
+    if role == "ui":
+        stock = Image.new("RGBA", (w, h), (196, 93, 16, 255))
+        hd = Image.new("RGBA", (w * scale, h * scale), (196, 93, 16, 255))
+        for x in range(0, hd.width, 4):
+            for y in range(hd.height):
+                hd.putpixel((x, y), (205, 95, 26, 255))
+    elif role == "tile":
+
+        def periodic_image(t):
+            coord = np.arange(t) * (2 * np.pi / t)
+            a, b = np.meshgrid(coord, coord)
+            res = np.empty((t, t, 4), dtype=np.uint8)
+            res[..., 0] = np.rint(133 + 31 * np.sin(a) + 44 * np.cos(b)).astype(np.uint8)
+            res[..., 1] = np.rint(109 + 55 * np.cos(a)).astype(np.uint8)
+            res[..., 2] = np.rint(116 + 57 * np.sin(b)).astype(np.uint8)
+            res[..., 3] = 255
+            return Image.fromarray(res, "RGBA")
+
+        stock, hd = periodic_image(w), periodic_image(w * scale)
+    else:
+        # The bright regions cover complete JPEG blocks in the exact
+        # source geometry; measured black interior must not add light.
+        stock = Image.new("RGB", (w, h), (0, 0, 0))
+        stock.paste((170, 16, 12), (8, 8, 16, 16))
+        hd = Image.new("RGB", (w * scale, h * scale), (0, 0, 0))
+        hd.paste((182, 20, 15), (8 * scale, 8 * scale, 16 * scale, 16 * scale))
+    return stock, hd
+
+
+def _fixture_pixel_invariants(role: str, images: list[np.ndarray]) -> dict:
+    extras = {}
+    if role == "ui":
+        bounds = []
+        for arr in images:
+            changed = np.max(np.abs(arr - BG), axis=2) > 4
+            y, x = np.nonzero(changed)
+            bounds.append([int(x.min()), int(y.min()), int(x.max()) + 1, int(y.max()) + 1])
+        if bounds[0] != bounds[1] or bounds[0] != [24, 16, 56, 48]:
+            raise ValueError(f"RenderBitmap moved or resized: {bounds}")
+        extras["native_widget_bounds"] = bounds
+    elif role == "tile":
+        a = images[1][:120, :160]
+        periodic_x = int(np.abs(a - images[1][:120, 160:320]).max())
+        periodic_y = int(np.abs(a - images[1][120:240, :160]).max())
+        if max(periodic_x, periodic_y) > 1:
+            raise ValueError(f"GPU GL_REPEAT differs across periods: {periodic_x}, {periodic_y}")
+        extras["repeat_pixel_error_max_rgb"] = [periodic_x, periodic_y]
+    else:
+        black_regions = [(a[20:26, 28:34] - BG) for a in images]
+        peaks = [int(np.abs(px).max()) for px in black_regions]
+        if peaks != [0, 0] or not (images[1][46:50, 54:58, 0] > BG[0] + 50).any():
+            raise ValueError(f"additive black pollutes framebuffer or glow absent: {peaks}")
+        extras["framebuffer_black_background_delta"] = peaks
+    return extras
 
 
 def main() -> None:
@@ -752,6 +810,25 @@ def main() -> None:
         results=[],
         errors=[],
     )
+    _capture_roster(a, subjects, sizes, art, report)
+    report["unique_verified_imagegen_materials"] = sorted(
+        {p for scene in report["results"] for p in scene["verified_imagegen_materials"]}
+    )
+    report["accepted_dual_resolution"] = len(report["results"]) if not (a.allow_stock or a.smoke_size) else 0
+    (a.out / "native-frames.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    if len(report["results"]) != a.count:
+        raise SystemExit(f"{len(report['results'])}/{a.count} subjects verified; see native-frames.json")
+
+
+def _capture_roster(
+    a: argparse.Namespace,
+    subjects: list[Subject],
+    sizes: Sequence[tuple[int, int]],
+    art: dict,
+    report: dict,
+) -> None:
     candidates = iter(subjects)
     with ThreadPoolExecutor(a.jobs) as pool:
         while len(report["results"]) < a.count:
@@ -770,15 +847,6 @@ def main() -> None:
                 except (OSError, ValueError, subprocess.SubprocessError) as exc:
                     report["errors"].append(dict(id=subject.key, error=str(exc)))
                     print(f"{subject.key}: {exc}", flush=True)
-    report["unique_verified_imagegen_materials"] = sorted(
-        {p for scene in report["results"] for p in scene["verified_imagegen_materials"]}
-    )
-    report["accepted_dual_resolution"] = len(report["results"]) if not (a.allow_stock or a.smoke_size) else 0
-    (a.out / "native-frames.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    if len(report["results"]) != a.count:
-        raise SystemExit(f"{len(report['results'])}/{a.count} subjects verified; see native-frames.json")
 
 
 if __name__ == "__main__":

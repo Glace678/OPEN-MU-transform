@@ -344,20 +344,7 @@ def remaster(src: Path | str, dst: Path | str, *, scale: int = 4, max_size: int 
     if record["changed"]:
         source = np.asarray(original)
         if ext == ".ozj":
-            for refine in (True, False):
-                enhanced = _rgb_image(source, target, refine)
-                payload = _encode(enhanced, data, ext)
-                del enhanced
-                observed = _decode(payload, ext, canonical=True)
-                try:
-                    record.update(_quality(original, observed))
-                except TextureError:
-                    if not refine:
-                        raise
-                    del observed
-                    continue
-                record["filter"] = "deblock+bounded-bicubic" if refine else "bilinear"
-                break
+            payload, observed = _remaster_rgb(source, target, data, ext, original, record)
         else:
             payload = _encode(_rgba_image(source, target), data, ext)
             observed = _decode(payload, ext, canonical=True)
@@ -370,6 +357,31 @@ def remaster(src: Path | str, dst: Path | str, *, scale: int = 4, max_size: int 
     record["new_sha256"] = hashlib.sha256(payload).hexdigest()
     _atomic_write(dst, payload)
     return record
+
+
+def _remaster_rgb(
+    source: np.ndarray,
+    target: tuple[int, int],
+    data: bytes,
+    ext: str,
+    original: Image.Image,
+    record: dict,
+) -> tuple[bytes, Image.Image]:
+    for refine in (True, False):
+        enhanced = _rgb_image(source, target, refine)
+        payload = _encode(enhanced, data, ext)
+        del enhanced
+        observed = _decode(payload, ext, canonical=True)
+        try:
+            record.update(_quality(original, observed))
+        except TextureError:
+            if not refine:
+                raise
+            del observed
+            continue
+        record["filter"] = "deblock+bounded-bicubic" if refine else "bilinear"
+        break
+    return payload, observed
 
 
 if __name__ == "__main__":

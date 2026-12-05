@@ -76,28 +76,44 @@ def register(
             vis = evidence[top:bot, left:right]
             if vis.sum() < 24:
                 continue
-            yidx, xidx = np.indices(vis.shape)
-            holdout = (xidx + 2 * yidx) % 3 == 0
-            base = a[top:bot, left:right]
-            best = (-1.0, 0.0, 0.0)
-            for dy in range(-r, r + 1):
-                for dx in range(-r, r + 1):
-                    crop = bp[top + r + dy : bot + r + dy, left + r + dx : right + r + dx]
-                    corr = _unit_response(base, crop, vis & ~holdout)
-                    priority = corr - 0.026 * (abs(dx) + abs(dy))
-                    if priority > best[0]:
-                        best = (priority, dx, dy)
-            if best[0] < 0.26:
+            fit = _best_tile_registration(a, bp, vis, (top, bot, left, right), r)
+            if fit is None:
                 continue
-            _, dx, dy = best
-            crop = bp[top + r + dy : bot + r + dy, left + r + dx : right + r + dx]
-            check = _unit_response(base, crop, vis & holdout)
-            if check < 0.32:
-                continue
+            dx, dy, check = fit
             quality[i, j] = min(1.0, (check - 0.24) * 1.7)
             shift_x[i, j], shift_y[i, j] = dx, dy
             scores.append(check)
     return shift_x, shift_y, quality, scores
+
+
+def _best_tile_registration(
+    native: np.ndarray,
+    padded: np.ndarray,
+    vis: np.ndarray,
+    tile: tuple[int, int, int, int],
+    radius: int,
+) -> tuple[float, float, float] | None:
+    top, bot, left, right = tile
+    r = radius
+    yidx, xidx = np.indices(vis.shape)
+    holdout = (xidx + 2 * yidx) % 3 == 0
+    base = native[top:bot, left:right]
+    best = (-1.0, 0.0, 0.0)
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            crop = padded[top + r + dy : bot + r + dy, left + r + dx : right + r + dx]
+            corr = _unit_response(base, crop, vis & ~holdout)
+            priority = corr - 0.026 * (abs(dx) + abs(dy))
+            if priority > best[0]:
+                best = (priority, dx, dy)
+    if best[0] < 0.26:
+        return None
+    _, dx, dy = best
+    crop = padded[top + r + dy : bot + r + dy, left + r + dx : right + r + dx]
+    check = _unit_response(base, crop, vis & holdout)
+    if check < 0.32:
+        return None
+    return dx, dy, check
 
 
 def _warp(guide, size, sx, sy, confidence, scale):
@@ -327,41 +343,7 @@ def encode(
     image: Image.Image, original: bytes, ext: str, *, black: np.ndarray | None = None, tile: bool = False
 ) -> tuple[bytes, np.ndarray, dict]:
     if black is not None:
-        if ext != ".ozj" or not black.any():
-            raise textures.TextureError("additive gate has no source-defined black background")
-        arr = np.asarray(image.convert("RGB")).copy()
-        arr[black] = 0
-        arr0 = arr.copy()
-        peak = -1
-        # JPEG 8x8 blocks are independent for RGB at 1:1 sampling. If
-        # quantizing a mixed block pollutes black pixels, suppress only
-        # failing blocks until RGB is exactly black in both decoders.
-        for index in range(5):
-            payload = _jpeg(Image.fromarray(arr), original, keep_zero=True)
-            pillow = np.asarray(textures._decode(payload, ext))
-            native = native_read_jpeg(payload, image.size)
-            peak = max(int(pillow[black].max()), int(native[black].max()))
-            if peak == 0:
-                break
-            if index == 4:
-                raise textures.TextureError(f"JPEG black peak {peak}; refusing output")
-            failed = black & (np.maximum(pillow, native).max(axis=2) > 0)
-            for r, c in np.unique(np.column_stack(np.where(failed)) // 8, axis=0):
-                y, x = r * 8, c * 8
-                if index >= 2:
-                    arr[y : y + 8, x : x + 8] = 0
-                else:
-                    arr[y : y + 8, x : x + 8] = arr0[y : y + 8, x : x + 8] // (2 + 2 * index)
-        visible_mass = arr0.sum(dtype=np.float64)
-        loss = (visible_mass - arr.sum(dtype=np.float64)) / max(1.0, visible_mass)
-        if loss > 0.035:
-            raise textures.TextureError(f"black-safe JPEG loses {100*loss:.2f}% additive light")
-        metrics = {
-            "additive_black_peak": peak,
-            "additive_black_pixels": int(black.sum()),
-            "additive_light_loss": round(loss, 6),
-            "additive_decode": "Pillow+MuMain/libturbojpeg FASTDCT",
-        }
+        payload, pillow, native, metrics = _encode_additive_jpeg(image, original, ext, black)
     else:
         payload = _jpeg(image, original) if ext == ".ozj" else textures._encode(image, original, ext)
         pillow = np.asarray(textures._decode(payload, ext, canonical=True))
@@ -373,3 +355,47 @@ def encode(
             raise textures.TextureError(f"postdecode periodicity failed C0={e0}, C1={e1}")
         metrics.update(tile_c0=e0, tile_c1=e1)
     return payload, pillow, metrics
+
+
+def _encode_additive_jpeg(
+    image: Image.Image,
+    original: bytes,
+    ext: str,
+    black: np.ndarray,
+) -> tuple[bytes, np.ndarray, np.ndarray, dict]:
+    if ext != ".ozj" or not black.any():
+        raise textures.TextureError("additive gate has no source-defined black background")
+    arr = np.asarray(image.convert("RGB")).copy()
+    arr[black] = 0
+    arr0 = arr.copy()
+    peak = -1
+    # JPEG 8x8 blocks are independent for RGB at 1:1 sampling. If
+    # quantizing a mixed block pollutes black pixels, suppress only
+    # failing blocks until RGB is exactly black in both decoders.
+    for index in range(5):
+        payload = _jpeg(Image.fromarray(arr), original, keep_zero=True)
+        pillow = np.asarray(textures._decode(payload, ext))
+        native = native_read_jpeg(payload, image.size)
+        peak = max(int(pillow[black].max()), int(native[black].max()))
+        if peak == 0:
+            break
+        if index == 4:
+            raise textures.TextureError(f"JPEG black peak {peak}; refusing output")
+        failed = black & (np.maximum(pillow, native).max(axis=2) > 0)
+        for r, c in np.unique(np.column_stack(np.where(failed)) // 8, axis=0):
+            y, x = r * 8, c * 8
+            if index >= 2:
+                arr[y : y + 8, x : x + 8] = 0
+            else:
+                arr[y : y + 8, x : x + 8] = arr0[y : y + 8, x : x + 8] // (2 + 2 * index)
+    visible_mass = arr0.sum(dtype=np.float64)
+    loss = (visible_mass - arr.sum(dtype=np.float64)) / max(1.0, visible_mass)
+    if loss > 0.035:
+        raise textures.TextureError(f"black-safe JPEG loses {100*loss:.2f}% additive light")
+    metrics = {
+        "additive_black_peak": peak,
+        "additive_black_pixels": int(black.sum()),
+        "additive_light_loss": round(loss, 6),
+        "additive_decode": "Pillow+MuMain/libturbojpeg FASTDCT",
+    }
+    return payload, pillow, native, metrics

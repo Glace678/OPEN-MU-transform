@@ -172,30 +172,39 @@ def main() -> None:
             assert row["checks"]["silhouette_iou"] >= 0.88, row
             if row["view"] != "rest/textured":
                 continue
-            half = w // 2
-            for negative in ("blank", "shift", "bright"):
-                perturbed = list(pixels)
-                for y in range(h):
-                    for x in range(half, w):
-                        pos = 4 * (y * w + x)
-                        if negative == "blank":
-                            perturbed[pos + 3] = 0.0
-                        elif negative == "shift":
-                            source = x - half // 5
-                            a = 4 * (y * w + source)
-                            perturbed[pos : pos + 4] = pixels[a : a + 4] if source >= half else [0.0] * 4
-                        else:
-                            perturbed[pos : pos + 3] = [1.0] * 3
-                try:
-                    inspect_pair(w, h, perturbed, textured=True)
-                except ValueError as exc:
-                    expected = {"blank": "Blank", "shift": "Silhouette drift", "bright": "Global color drift"}
-                    assert expected[negative] in str(exc), (negative, exc)
-                else:
-                    raise AssertionError(f"{negative} capture was accepted")
+            _verify_negative_captures(w, h, pixels)
     print(
         "PASS: Blender CPU comparison camera, two poses, additive RGB pixels, OZT/NPOT and positive/blank/shifted/bright RGBA evidence gates (format fixture only)"
     )
+
+
+def _verify_negative_captures(w: int, h: int, pixels: list[float]) -> None:
+    half = w // 2
+    for negative in ("blank", "shift", "bright"):
+        perturbed = _perturb_capture(w, h, pixels, negative, half)
+        try:
+            inspect_pair(w, h, perturbed, textured=True)
+        except ValueError as exc:
+            expected = {"blank": "Blank", "shift": "Silhouette drift", "bright": "Global color drift"}
+            assert expected[negative] in str(exc), (negative, exc)
+        else:
+            raise AssertionError(f"{negative} capture was accepted")
+
+
+def _perturb_capture(w: int, h: int, pixels: list[float], negative: str, half: int) -> list[float]:
+    perturbed = list(pixels)
+    for y in range(h):
+        for x in range(half, w):
+            pos = 4 * (y * w + x)
+            if negative == "blank":
+                perturbed[pos + 3] = 0.0
+            elif negative == "shift":
+                source = x - half // 5
+                a = 4 * (y * w + source)
+                perturbed[pos : pos + 4] = pixels[a : a + 4] if source >= half else [0.0] * 4
+            else:
+                perturbed[pos : pos + 3] = [1.0] * 3
+    return perturbed
 
 
 if __name__ == "__main__":

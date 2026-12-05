@@ -182,38 +182,43 @@ def texture_dimensions(kind: int, raw: bytes) -> tuple[int, int]:
         if 22 + w * h * 4 != len(raw):
             raise ValueError("invalid OZT payload length")
     elif kind == 1:
-        if len(raw) < 27 or raw[24:26] != b"\xff\xd8":
-            raise ValueError("missing OZJ JPEG stream")
-        off = 26
-        w = h = 0
-        while off < min(len(raw), 1 << 20):
-            if raw[off] != 0xFF:
-                raise ValueError("invalid OZJ JPEG marker")
-            while off < len(raw) and raw[off] == 0xFF:
-                off += 1
-            if off + 2 >= len(raw):
-                break
-            marker = raw[off]
-            off += 1
-            span = struct.unpack_from(">H", raw, off)[0]
-            if span < 2 or off + span > len(raw):
-                break
-            if marker in (0xC0, 0xC1, 0xC2):
-                if span < 8 or raw[off + 2] != 8:
-                    break
-                h, w = struct.unpack_from(">HH", raw, off + 3)
-                break
-            if marker in (0xDA, 0xD9):
-                break
-            off += span
-        else:
-            raise ValueError("missing OZJ JPEG frame marker")
-        if w == h == 0:
-            raise ValueError("invalid OZJ JPEG frame")
+        w, h = _jpeg_dimensions(raw)
     else:
         raise ValueError("not a texture kind")
     if not (0 < w <= 4096 and 0 < h <= 4096):
         raise ValueError("image exceeds 4096-pixel dimension")
+    return w, h
+
+
+def _jpeg_dimensions(raw: bytes) -> tuple[int, int]:
+    if len(raw) < 27 or raw[24:26] != b"\xff\xd8":
+        raise ValueError("missing OZJ JPEG stream")
+    off = 26
+    w = h = 0
+    while off < min(len(raw), 1 << 20):
+        if raw[off] != 0xFF:
+            raise ValueError("invalid OZJ JPEG marker")
+        while off < len(raw) and raw[off] == 0xFF:
+            off += 1
+        if off + 2 >= len(raw):
+            break
+        marker = raw[off]
+        off += 1
+        span = struct.unpack_from(">H", raw, off)[0]
+        if span < 2 or off + span > len(raw):
+            break
+        if marker in (0xC0, 0xC1, 0xC2):
+            if span < 8 or raw[off + 2] != 8:
+                break
+            h, w = struct.unpack_from(">HH", raw, off + 3)
+            break
+        if marker in (0xDA, 0xD9):
+            break
+        off += span
+    else:
+        raise ValueError("missing OZJ JPEG frame marker")
+    if w == h == 0:
+        raise ValueError("invalid OZJ JPEG frame")
     return w, h
 
 
@@ -426,10 +431,11 @@ def collect_evidence(paths: Path | Iterable[Path] | None) -> dict[str, Path]:
     for root in paths:
         for name in sorted(EVIDENCE_NAMES):
             p = root / name
-            if file_status(p, missing=True):
-                if name in result:
-                    raise ValueError(f"duplicate evidence file across inputs: {name}")
-                result[name] = checked_path(p)
+            if not file_status(p, missing=True):
+                continue
+            if name in result:
+                raise ValueError(f"duplicate evidence file across inputs: {name}")
+            result[name] = checked_path(p)
     return result
 
 
@@ -678,24 +684,8 @@ def _read_manifest(manifest: Path):
             if total > MAX_RECORDS or key in member_names or not _sha_shape(member["sha256"]):
                 raise ValueError(f"duplicate or invalid member: {name}")
             member_names.add(key)
-            if kind == "install":
-                if not name.startswith(INSTALL_PREFIX) or not name.endswith(".mhd"):
-                    raise ValueError(f"invalid overlay archive path: {name}")
-                fmt = check_asset_key(name[len(INSTALL_PREFIX) : -4])
-                lim = LIMITS[fmt] + HEADER.size
-                records += 1
-            else:
-                if name.startswith("evidence/"):
-                    if name[len("evidence/") :] not in EVIDENCE_NAMES:
-                        raise ValueError(f"unexpected evidence file: {name}")
-                elif not name.startswith("references/") or Path(name).suffix.lower() not in (
-                    ".png",
-                    ".webp",
-                    ".jpg",
-                    ".jpeg",
-                ):
-                    raise ValueError(f"unexpected reference file: {name}")
-                lim = MAX_AUXILIARY
+            lim = _member_payload_limit(name, kind)
+            records += kind == "install"
             if not _is_size(member["bytes"], lim + 1):
                 raise ValueError(f"invalid member length: {name}")
     if records != obj["assets"]:
@@ -708,6 +698,27 @@ def _read_manifest(manifest: Path):
     if any(not _is_size(f.get("bytes"), MAX_AUXILIARY + 1) or not _sha_shape(f.get("sha256")) for f in extra):
         raise ValueError("invalid auxiliary hash or length")
     return manifest, obj
+
+
+def _member_payload_limit(name: str, kind: str) -> int:
+    if kind == "install":
+        if not name.startswith(INSTALL_PREFIX) or not name.endswith(".mhd"):
+            raise ValueError(f"invalid overlay archive path: {name}")
+        fmt = check_asset_key(name[len(INSTALL_PREFIX) : -4])
+        lim = LIMITS[fmt] + HEADER.size
+    else:
+        if name.startswith("evidence/"):
+            if name[len("evidence/") :] not in EVIDENCE_NAMES:
+                raise ValueError(f"unexpected evidence file: {name}")
+        elif not name.startswith("references/") or Path(name).suffix.lower() not in (
+            ".png",
+            ".webp",
+            ".jpg",
+            ".jpeg",
+        ):
+            raise ValueError(f"unexpected reference file: {name}")
+        lim = MAX_AUXILIARY
+    return lim
 
 
 def _visit(manifest: Path, *, install_only: bool, writer=None, original=None) -> dict:
@@ -728,35 +739,47 @@ def _visit(manifest: Path, *, install_only: bool, writer=None, original=None) ->
                 info = zip.infolist()
                 if len(info) != len(p["entries"]) or zip.comment:
                     raise ValueError(f"unexpected ZIP contents: {filename.name}")
-                for i, member in enumerate(p["entries"]):
-                    item = info[i]
-                    name = member["path"]
-                    if (
-                        item.filename != name
-                        or item.orig_filename != name
-                        or item.is_dir()
-                        or item.file_size != member["bytes"]
-                        or item.compress_size != item.file_size
-                        or item.compress_type != zipfile.ZIP_STORED
-                        or item.flag_bits & 1
-                        or (item.external_attr >> 16) & 0o170000 != stat.S_IFREG
-                    ):
-                        raise ValueError(f"unexpected ZIP member: {name}")
-                    with zip.open(item) as inp:
-                        raw = inp.read(item.file_size + 1)
-                    if descriptor(raw, name) != member:
-                        raise ValueError(f"member SHA-256 mismatch: {name}")
-                    if kind == "install":
-                        key = name[len(INSTALL_PREFIX) : -4]
-                        validate_record(key, raw, original, shared)
-                        if writer:
-                            writer(key, raw)
+                _verify_zip_members(zip, info, p["entries"], kind, writer, original, shared)
     if not install_only:
         for f in obj["files"]:
             path = checked_path(mp.parent / f["file"])
             if path.stat().st_size != f["bytes"] or digest_file(path) != f["sha256"]:
                 raise ValueError(f"auxiliary file SHA-256/size mismatch: {path.name}")
     return obj
+
+
+def _verify_zip_members(
+    zip: zipfile.ZipFile,
+    info: list[zipfile.ZipInfo],
+    entries: list[dict],
+    kind: str,
+    writer,
+    original,
+    shared: dict,
+) -> None:
+    for i, member in enumerate(entries):
+        item = info[i]
+        name = member["path"]
+        if (
+            item.filename != name
+            or item.orig_filename != name
+            or item.is_dir()
+            or item.file_size != member["bytes"]
+            or item.compress_size != item.file_size
+            or item.compress_type != zipfile.ZIP_STORED
+            or item.flag_bits & 1
+            or (item.external_attr >> 16) & 0o170000 != stat.S_IFREG
+        ):
+            raise ValueError(f"unexpected ZIP member: {name}")
+        with zip.open(item) as inp:
+            raw = inp.read(item.file_size + 1)
+        if descriptor(raw, name) != member:
+            raise ValueError(f"member SHA-256 mismatch: {name}")
+        if kind == "install":
+            key = name[len(INSTALL_PREFIX) : -4]
+            validate_record(key, raw, original, shared)
+            if writer:
+                writer(key, raw)
 
 
 def verify(manifest: Path, *, install_only: bool = False) -> dict:

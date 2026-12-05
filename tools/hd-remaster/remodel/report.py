@@ -177,22 +177,7 @@ def _write_route_ledger(out: Path, cat: dict) -> tuple[list[tuple], list[dict]]:
     for rel, item in cat.items():
         if "slots" not in item:
             continue
-        for s in item["slots"]:
-            for route in s["routes"]:
-                graph.append(
-                    (
-                        rel,
-                        s["texture_index"],
-                        s["name"],
-                        route.get("context", ""),
-                        route.get("requested", ""),
-                        route.get("resolved", ""),
-                        route.get("source", ""),
-                        route.get("error", ""),
-                    )
-                )
-                if route.get("error"):
-                    missing.append({"model": rel, "slot": s["name"], **route})
+        _add_model_routes(rel, item["slots"], graph, missing)
     csv_to(
         out / "dependencies.csv",
         [
@@ -209,6 +194,25 @@ def _write_route_ledger(out: Path, cat: dict) -> tuple[list[tuple], list[dict]]:
     )
     dump(out / "unresolved-routes.json", missing)
     return graph, missing
+
+
+def _add_model_routes(rel: str, slots: list[dict], graph: list[tuple], missing: list[dict]) -> None:
+    for s in slots:
+        for route in s["routes"]:
+            graph.append(
+                (
+                    rel,
+                    s["texture_index"],
+                    s["name"],
+                    route.get("context", ""),
+                    route.get("requested", ""),
+                    route.get("resolved", ""),
+                    route.get("source", ""),
+                    route.get("error", ""),
+                )
+            )
+            if route.get("error"):
+                missing.append({"model": rel, "slot": s["name"], **route})
 
 
 def _write_source_provenance(out: Path, refs: Path | None, cat: dict, tex: list[dict]) -> None:

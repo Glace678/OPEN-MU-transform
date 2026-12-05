@@ -61,49 +61,68 @@ def collect(data: Path, targets: set[str]) -> tuple[dict[str, UvRecord], dict]:
             except (OSError, ValueError, bmd.BMDError):
                 diagnostics["models_unparsed"] += 1
                 continue
-            for mesh in model.meshes:
-                if not mesh.faces or not (0 <= mesh.texture < len(model.meshes)):
-                    continue
-                name = _texture_name(model.meshes[mesh.texture].texture_name)
-                if not name:
-                    continue
-                # Models use the caller-supplied texture folder; nested source
-                # models may be loaded with either nested or domain-level path.
-                base = modelpath.parent.relative_to(data).as_posix().casefold()
-                paths = {base + "/" + name, domain.name.casefold() + "/" + name} & wanted
-                if not paths:
-                    continue
-                edges = Counter()
-                polys = set()
-                large = False
-                mixed = False
-                for face in mesh.faces:
-                    uv = tuple(tuple(round(p, 7) for p in mesh.uvs[i]) for i in face.uvs)
-                    if len(uv) not in (3, 4):
-                        continue
-                    lo, hi = [math.floor(min(p[a] for p in uv)) for a in (0, 1)], [
-                        math.ceil(max(p[a] for p in uv)) for a in (0, 1)
-                    ]
-                    outside = any(any(x < -0.00001 or x > 1.00001 for x in p) for p in uv)
-                    mixed |= outside
-                    if max(1, hi[0] - lo[0]) * max(1, hi[1] - lo[1]) > MAX_REPEAT_CELLS:
-                        large = True
-                        continue
-                    polys.add(uv)
-                    for a, b in pairwise((*uv, uv[0])):
-                        if a != b:
-                            edges[tuple(sorted((a, b)))] += 1
-                relpath = modelpath.relative_to(data).as_posix()
-                for key in paths:
-                    record = out[key]
-                    record.users.add(relpath)
-                    record.borders.update(e for e, n in edges.items() if n == 1)
-                    record.faces.extend(polys)
-                    record.needs_repeat_review |= mixed
-                    record.uncertain |= large
+            _collect_model_routes(model, modelpath, data, domain.name.casefold(), wanted, out)
     for record in out.values():
         record.faces = sorted(set(record.faces))
     return dict(out), dict(diagnostics)
+
+
+def _collect_model_routes(
+    model: bmd.Model,
+    modelpath: Path,
+    data: Path,
+    domain: str,
+    wanted: set[str],
+    out: dict[str, UvRecord],
+) -> None:
+    for mesh in model.meshes:
+        if not mesh.faces or not (0 <= mesh.texture < len(model.meshes)):
+            continue
+        name = _texture_name(model.meshes[mesh.texture].texture_name)
+        if not name:
+            continue
+        # Models use the caller-supplied texture folder; nested source
+        # models may be loaded with either nested or domain-level path.
+        base = modelpath.parent.relative_to(data).as_posix().casefold()
+        paths = {base + "/" + name, domain + "/" + name} & wanted
+        if not paths:
+            continue
+        _accumulate_uv_faces(mesh, paths, modelpath.relative_to(data).as_posix(), out)
+
+
+def _accumulate_uv_faces(
+    mesh: bmd.Mesh,
+    paths: set[str],
+    relpath: str,
+    out: dict[str, UvRecord],
+) -> None:
+    edges = Counter()
+    polys = set()
+    large = False
+    mixed = False
+    for face in mesh.faces:
+        uv = tuple(tuple(round(p, 7) for p in mesh.uvs[i]) for i in face.uvs)
+        if len(uv) not in (3, 4):
+            continue
+        lo, hi = [math.floor(min(p[a] for p in uv)) for a in (0, 1)], [
+            math.ceil(max(p[a] for p in uv)) for a in (0, 1)
+        ]
+        outside = any(any(x < -0.00001 or x > 1.00001 for x in p) for p in uv)
+        mixed |= outside
+        if max(1, hi[0] - lo[0]) * max(1, hi[1] - lo[1]) > MAX_REPEAT_CELLS:
+            large = True
+            continue
+        polys.add(uv)
+        for a, b in pairwise((*uv, uv[0])):
+            if a != b:
+                edges[tuple(sorted((a, b)))] += 1
+    for key in paths:
+        record = out[key]
+        record.users.add(relpath)
+        record.borders.update(e for e, n in edges.items() if n == 1)
+        record.faces.extend(polys)
+        record.needs_repeat_review |= mixed
+        record.uncertain |= large
 
 
 def pot(size: tuple[int, int]) -> tuple[int, int]:
@@ -131,22 +150,7 @@ def mask(record: UvRecord, size: tuple[int, int], *, repeat: bool = False, margi
         for poly in _copies(face, repeat):
             coords = [(u * pw - 0.5, v * ph - 0.5) for u, v in poly]
             for i in range(1, len(coords) - 1):
-                (ax, ay), (bx, by), (cx, cy) = coords[0], coords[i], coords[i + 1]
-                det = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
-                if abs(det) < 1.0e-10:
-                    continue
-                lx = max(0, math.ceil(min(ax, bx, cx)))
-                rx = min(width - 1, math.floor(max(ax, bx, cx)))
-                ly = max(0, math.ceil(min(ay, by, cy)))
-                ry = min(height - 1, math.floor(max(ay, by, cy)))
-                if lx > rx or ly > ry:
-                    continue
-                y, x = np.ogrid[ly : ry + 1, lx : rx + 1]
-                v = ((x - ax) * (cy - ay) - (y - ay) * (cx - ax)) / det
-                w = ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / det
-                # Coverage is sampled at the texel center, not rounded
-                # vertices plus a whole rasterized pixel outside an island.
-                sampled[ly : ry + 1, lx : rx + 1][(v >= 0) & (w >= 0) & (v + w <= 1)] = 255
+                _rasterize_texel_triangle(sampled, coords[0], coords[i], coords[i + 1])
     live = Image.fromarray(sampled)
     for edge in record.borders:
         for side in _copies(edge, repeat):
@@ -156,3 +160,28 @@ def mask(record: UvRecord, size: tuple[int, int], *, repeat: bool = False, margi
         live = live.filter(ImageFilter.MinFilter(2 * margin + 1))
         boundary = boundary.filter(ImageFilter.MaxFilter(2 * margin + 1))
     return (np.asarray(live) > 0) & (np.asarray(boundary) == 0)
+
+
+def _rasterize_texel_triangle(
+    sampled: np.ndarray,
+    a: tuple[float, float],
+    b: tuple[float, float],
+    c: tuple[float, float],
+) -> None:
+    height, width = sampled.shape
+    (ax, ay), (bx, by), (cx, cy) = a, b, c
+    det = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+    if abs(det) < 1.0e-10:
+        return
+    lx = max(0, math.ceil(min(ax, bx, cx)))
+    rx = min(width - 1, math.floor(max(ax, bx, cx)))
+    ly = max(0, math.ceil(min(ay, by, cy)))
+    ry = min(height - 1, math.floor(max(ay, by, cy)))
+    if lx > rx or ly > ry:
+        return
+    y, x = np.ogrid[ly : ry + 1, lx : rx + 1]
+    v = ((x - ax) * (cy - ay) - (y - ay) * (cx - ax)) / det
+    w = ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / det
+    # Coverage is sampled at the texel center, not rounded
+    # vertices plus a whole rasterized pixel outside an island.
+    sampled[ly : ry + 1, lx : rx + 1][(v >= 0) & (w >= 0) & (v + w <= 1)] = 255

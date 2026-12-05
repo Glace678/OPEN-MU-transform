@@ -6,6 +6,7 @@ from collections.abc import Iterable, Sequence
 
 import argparse
 from collections import defaultdict
+from dataclasses import dataclass
 from functools import cache
 import hashlib
 import io
@@ -153,23 +154,10 @@ def face_match(
     for pattern in PATTERNS:
         if len(children) < len(pattern):
             continue
-        slots = list(parent) + [None, None, None]
-        valid = True
-        for expected, observed in zip(pattern, children):
-            for slot, value in zip(expected, observed):
-                previous = slots[slot]
-                if previous is None:
-                    if value[0] < original_count:
-                        valid = False
-                        break
-                    slots[slot] = value
-                elif previous != value:
-                    valid = False
-                    break
-            if not valid:
-                break
-        if not valid:
+        slots = _match_pattern_slots(parent, pattern, children, original_count)
+        if slots is None:
             continue
+        valid = True
         claim = {}
         owned_vertices = {}
         for i in range(3):
@@ -178,15 +166,34 @@ def face_match(
             if e in known_edges and known_edges[e] != midpoint:
                 valid = False
                 break
-            if midpoint is not None:
-                if owners.get(midpoint[0], e) != e or owned_vertices.get(midpoint[0], e) != e:
-                    valid = False
-                    break
-                owned_vertices[midpoint[0]] = e
+            if midpoint is None:
+                claim[e] = None
+                continue
+            vertex_id = midpoint[0]
+            if owners.get(vertex_id, e) != e or owned_vertices.get(vertex_id, e) != e:
+                valid = False
+                break
+            owned_vertices[vertex_id] = e
             claim[e] = midpoint
         if valid:
             return len(pattern), claim, owned_vertices
     raise ValueError("output does not preserve face winding, corners, UVs, and shared edge topology")
+
+
+def _match_pattern_slots(
+    parent: Sequence, pattern: Sequence, children: Sequence, original_count: int
+) -> list | None:
+    slots = list(parent) + [None, None, None]
+    for expected, observed in zip(pattern, children):
+        for slot, value in zip(expected, observed):
+            previous = slots[slot]
+            if previous is not None and previous != value:
+                return None
+            if previous is None and value[0] < original_count:
+                return None
+            if previous is None:
+                slots[slot] = value
+    return slots
 
 
 def mesh_contract(old: bmd.Mesh, new: bmd.Mesh, palette: Sequence[bmd.Matrix], locked: bool) -> dict:
@@ -209,6 +216,35 @@ def mesh_contract(old: bmd.Mesh, new: bmd.Mesh, palette: Sequence[bmd.Matrix], l
     if locked:
         assert_that(old == new, "procedural mesh must not be changed")
 
+    rest = _measure_rest_geometry(old, new, palette)
+    ancestry = _prove_face_ancestry(old_faces, new_faces, old, new, rest)
+    max_error = _measure_midpoint_errors(old, new, rest, ancestry)
+    return {
+        "faces_before": len(old.faces),
+        "triangles_equivalent_before": len(old_faces),
+        "triangles_after": len(new.faces),
+        "vertices_before": nv,
+        "vertices_after": len(new.vertices),
+        "split_edges": len(ancestry.owners),
+        "rest_bounds_max_delta": rest.jitter,
+        "max_new_vertex_local_delta": max_error,
+        "procedural_mesh_locked": bool(locked),
+    }
+
+
+@dataclass(frozen=True)
+class _RestGeometry:
+    old_points: list[bmd.Vec3]
+    new_points: list[bmd.Vec3]
+    diagonal: float
+    jitter: float
+
+
+def _measure_rest_geometry(
+    old: bmd.Mesh,
+    new: bmd.Mesh,
+    palette: Sequence[bmd.Matrix],
+) -> _RestGeometry:
     old_rest = [bmd.transform_point(palette[v.node], v.position) for v in old.vertices]
     new_rest = [bmd.transform_point(palette[v.node], v.position) for v in new.vertices]
     diagonal = box_size(bounds(old_rest))
@@ -228,6 +264,25 @@ def mesh_contract(old: bmd.Mesh, new: bmd.Mesh, palette: Sequence[bmd.Matrix], l
     jitter = max((abs(a - b) for ax, bx in zip(old_box, new_box) for a, b in zip(ax, bx)), default=0.0)
     assert_that(jitter <= diagonal * WIDE_LIMIT + max(diagonal, 1.0) * 1e-6, "rest bounding box envelope changed")
 
+    return _RestGeometry(old_rest, new_rest, diagonal, jitter)
+
+
+@dataclass(frozen=True)
+class _FaceAncestry:
+    claims: dict
+    owners: dict
+    adjacent: dict
+
+
+def _prove_face_ancestry(
+    old_faces: list,
+    new_faces: list,
+    old: bmd.Mesh,
+    new: bmd.Mesh,
+    rest: _RestGeometry,
+) -> _FaceAncestry:
+    nv, nn, nu = len(old.vertices), len(old.normals), len(old.uvs)
+    old_rest, new_rest = rest.old_points, rest.new_points
     claims, owners, adjacent = {}, {}, defaultdict(list)
     cursor = 0
     for parent in old_faces:
@@ -259,6 +314,18 @@ def mesh_contract(old: bmd.Mesh, new: bmd.Mesh, palette: Sequence[bmd.Matrix], l
         "new UV or normal is missing, duplicated, or not embedded",
     )
 
+    return _FaceAncestry(claims, owners, adjacent)
+
+
+def _measure_midpoint_errors(
+    old: bmd.Mesh,
+    new: bmd.Mesh,
+    rest: _RestGeometry,
+    ancestry: _FaceAncestry,
+) -> float:
+    nn, nu = len(old.normals), len(old.uvs)
+    claims, adjacent = ancestry.claims, ancestry.adjacent
+    old_rest, diagonal = rest.old_points, rest.diagonal
     max_error = 0.0
     for e, (vi, ni, ui) in ((e, x) for e, x in claims.items() if x is not None):
         a, b = e
@@ -294,17 +361,7 @@ def mesh_contract(old: bmd.Mesh, new: bmd.Mesh, palette: Sequence[bmd.Matrix], l
             "new vertex beyond measured curvature envelope",
         )
         max_error = max(max_error, err)
-    return {
-        "faces_before": len(old.faces),
-        "triangles_equivalent_before": len(old_faces),
-        "triangles_after": len(new.faces),
-        "vertices_before": nv,
-        "vertices_after": len(new.vertices),
-        "split_edges": len(owners),
-        "rest_bounds_max_delta": jitter,
-        "max_new_vertex_local_delta": max_error,
-        "procedural_mesh_locked": bool(locked),
-    }
+    return max_error
 
 
 def bmd_contract(
@@ -336,14 +393,8 @@ def bmd_contract(
         for ai, action in enumerate(anim.actions):
             for frame in range(action.key_count):
                 matrices = bmd.pose(anim, ai, frame)
-                for matrix, bone in zip(matrices, anim.bones):
-                    if bone.dummy:
-                        continue
-                    residual = max(
-                        abs(dot(matrix[x][:3], matrix[y][:3]) - (x == y)) for x in range(3) for y in range(3)
-                    )
-                    assert_that(residual <= 1e-4, "keyframe palette is not a rigid isometry")
-                    max_norm = max(max_norm, math.sqrt(1 + 3 * residual))
+                norm_bound = _rigid_palette_norm_bound(matrices, anim.bones)
+                max_norm = max(max_norm, norm_bound)
                 checked += 1
         palette_cache[digest] = (checked, max_norm)
     checked, max_norm = palette_cache[digest]
@@ -370,6 +421,17 @@ def bmd_contract(
         "triangles_equivalent_before": before,
         "triangles_after": after,
     }
+
+
+def _rigid_palette_norm_bound(matrices: list[bmd.Matrix], bones: Sequence[bmd.Bone]) -> float:
+    max_norm = 1.0
+    for matrix, bone in zip(matrices, bones):
+        if bone.dummy:
+            continue
+        residual = max(abs(dot(matrix[x][:3], matrix[y][:3]) - (x == y)) for x in range(3) for y in range(3))
+        assert_that(residual <= 1e-4, "keyframe palette is not a rigid isometry")
+        max_norm = max(max_norm, math.sqrt(1 + 3 * residual))
+    return max_norm
 
 
 def pot(x: int) -> int:

@@ -216,13 +216,14 @@ def _plan(data, path, all_textures):
         out[key] = item
     if all_textures:
         for p in sorted(data.rglob("*")):
-            if p.is_file() and p.suffix.lower() in (".ozj", ".ozt"):
-                rel = p.relative_to(data).as_posix()
-                if not DOMAINS.fullmatch(p.relative_to(data).parts[0]) or rel.casefold() in seen:
-                    continue
-                _allowed(data, rel)
-                seen.add(rel.casefold())
-                out["baseline-" + _sha(rel.encode())[:16]] = {"path": rel, "baseline_only": True}
+            if not p.is_file() or p.suffix.lower() not in (".ozj", ".ozt"):
+                continue
+            rel = p.relative_to(data).as_posix()
+            if not DOMAINS.fullmatch(p.relative_to(data).parts[0]) or rel.casefold() in seen:
+                continue
+            _allowed(data, rel)
+            seen.add(rel.casefold())
+            out["baseline-" + _sha(rel.encode())[:16]] = {"path": rel, "baseline_only": True}
     return out
 
 

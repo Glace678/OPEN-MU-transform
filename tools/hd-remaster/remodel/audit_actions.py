@@ -25,13 +25,7 @@ def audit(job: tuple[Path, str, str]) -> dict:
         for f in range(action.key_count):
             palette = np.asarray(bmd.pose(model, a, f)[: len(model.bones)], dtype=np.float64)
             if palette.size:
-                rotations = palette[:, :, :3]
-                if not np.isfinite(palette).all():
-                    raise ValueError(f"{rel} non-finite A{a} F{f}")
-                delta = float(np.max(np.abs(np.linalg.det(rotations) - 1)))
-                if delta > 1e-6:
-                    raise ValueError(f"{rel} invalid rotation A{a} F{f}")
-                worst = max(worst, delta)
+                worst = max(worst, _check_palette_rotation(palette, rel, a, f))
             key_total += 1
             matrix_total += len(palette)
     return {
@@ -43,6 +37,16 @@ def audit(job: tuple[Path, str, str]) -> dict:
         "bone_transforms": matrix_total,
         "max_determinant_error": worst,
     }
+
+
+def _check_palette_rotation(palette: np.ndarray, rel: str, a: int, f: int) -> float:
+    rotations = palette[:, :, :3]
+    if not np.isfinite(palette).all():
+        raise ValueError(f"{rel} non-finite A{a} F{f}")
+    delta = float(np.max(np.abs(np.linalg.det(rotations) - 1)))
+    if delta > 1e-6:
+        raise ValueError(f"{rel} invalid rotation A{a} F{f}")
+    return delta
 
 
 def run(data: Path, catalog: Path, log: Path, jobs: int) -> dict:
