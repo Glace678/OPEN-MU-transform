@@ -105,6 +105,13 @@ TEST_CASE("navigate past the scroll edge, capture and swap, cancel then restore 
     CHECK(list.first == 0);
     list.scroll(500);
     CHECK(list.first == BindingCount - VisibleBindings);
+    const auto bar = scrollTrack();
+    list.dragTo(bar.y, bar.y, bar.h);
+    CHECK(list.first == 0);
+    list.dragTo(bar.y + bar.h / 2, bar.y, bar.h);
+    CHECK(list.first == (BindingCount - VisibleBindings) / 2);
+    list.dragTo(bar.y + bar.h, bar.y, bar.h);
+    CHECK(list.first == BindingCount - VisibleBindings);
     map = Core::Input::DefaultGamepadBindings();
     CHECK(map[15] == previous);
     CHECK(map[2] == target);

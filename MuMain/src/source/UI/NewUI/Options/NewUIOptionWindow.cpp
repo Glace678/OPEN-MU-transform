@@ -419,8 +419,9 @@ void CNewUIOptionWindow::OpenningProcess()
 }
 void CNewUIOptionWindow::FinishEdit()
 {
-    const bool applyRate = m_drag == Control::FrameLimit && m_commit.dirty;
-    m_drag               = Control::Count;
+    const bool applyRate    = m_drag == Control::FrameLimit && m_commit.dirty;
+    m_drag                  = Control::Count;
+    m_draggingBindingScroll = false;
     if (applyRate)
         ApplyFrameTimingConfiguration();
     m_commit.finish(false, [] { GameConfig::GetInstance().Save(); });
@@ -1258,6 +1259,13 @@ bool CNewUIOptionWindow::UpdateBindings()
             m_list.scroll(down ? 1 : -1);
             return true;
         }
+    if (hit(scrollTrack()))
+    {
+        m_draggingBindingScroll = true;
+        const auto bar          = at(scrollTrack());
+        m_list.dragTo(MouseY, bar.y, bar.h);
+        return true;
+    }
     if (hit(controlButton(Control::Reset)))
     {
         ResetGamepadBindings();
@@ -1294,13 +1302,20 @@ bool CNewUIOptionWindow::UpdateMouseEvent()
 {
     UpdateDisplayChange();
     RefreshRates();
-    if (m_drag != Control::Count && ((!IsRepeat(VK_LBUTTON) && !IsPress(VK_LBUTTON)) || !g_bWndActive))
+    if ((m_drag != Control::Count || m_draggingBindingScroll) &&
+        ((!IsRepeat(VK_LBUTTON) && !IsPress(VK_LBUTTON)) || !g_bWndActive))
     {
         FinishEdit();
     }
     RegisterFocusNodes();
     if (UpdateDialog() || (m_list.capture >= 0 && UpdateBindings()))
         return false;
+    if (m_draggingBindingScroll)
+    {
+        const auto bar = at(scrollTrack());
+        m_list.dragTo(MouseY, bar.y, bar.h);
+        return false;
+    }
     if (m_drag != Control::Count)
     {
         UpdateRows();
@@ -1477,9 +1492,10 @@ void CNewUIOptionWindow::DrawBindings()
         Skin::box(badge, Skin::Edge, Skin::Dark);
         Skin::text(badge.inset(1), Badge(map[index]), Skin::Accent, true);
     }
-    Skin::button(at(scrollButton(false)), L"▲");
-    Skin::button(at(scrollButton(true)), L"▼");
-    Skin::fill(at({Width - Margin - 10, 105, 4, 197}), Skin::Row);
+    Skin::button(at(scrollButton(false)), L"\u25B2");
+    Skin::button(at(scrollButton(true)), L"\u25BC");
+    const bool trackActive = m_draggingBindingScroll || hit(scrollTrack());
+    Skin::fill(at({Width - Margin - 10, 105, 4, 197}), trackActive ? Skin::Hot : Skin::Row);
     const int extent = 197 * VisibleBindings / BindingCount;
     Skin::fill(
         at({Width - Margin - 10, 105 + m_list.first * (197 - extent) / (BindingCount - VisibleBindings), 4, extent}),

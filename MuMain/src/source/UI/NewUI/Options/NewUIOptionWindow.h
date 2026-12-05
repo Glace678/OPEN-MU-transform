@@ -98,8 +98,9 @@ private:
         m_iFontIndex                           = 1;
     int                      m_iFrameRateIndex = 0, m_maxFps = 0, m_sliderFps = 60, m_focusNext = -1, m_swappedRow = -1;
     int                      m_focusBeforeModal = -1;
-    Tab                      m_tab              = Tab::Display;
-    Control                  m_drag             = Control::Count;
+    Tab                      m_tab                   = Tab::Display;
+    Control                  m_drag                  = Control::Count;
+    bool                     m_draggingBindingScroll = false;
     UI::Options::BindingList m_list;
     UI::Options::SettingsCommit   m_commit;
     CNewUIComboBox                m_ResolutionCombo, m_LanguageCombo, m_FontCombo, m_FrameRateCombo;

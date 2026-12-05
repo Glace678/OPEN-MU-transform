@@ -94,6 +94,10 @@ constexpr Rect scrollButton(bool down)
 {
     return {Width - Margin - 16, down ? 307 : 80, 16, 21};
 }
+constexpr Rect scrollTrack()
+{
+    return {Width - Margin - 16, 105, 16, 197};
+}
 constexpr Rect controlButton(Control c)
 {
     switch (c)
@@ -118,6 +122,13 @@ struct BindingList
 {
     int  first = 0, capture = -1;
     void scroll(int step) { first = std::clamp(first + step, 0, BindingCount - VisibleBindings); }
+    void dragTo(int pointerY, int trackTop, int trackHeight)
+    {
+        const int extent = trackHeight * VisibleBindings / BindingCount;
+        const int travel = std::max(1, trackHeight - extent);
+        const int pos    = std::clamp(pointerY - trackTop - extent / 2, 0, travel);
+        first            = (pos * (BindingCount - VisibleBindings) + travel / 2) / travel;
+    }
     void reveal(int row)
     {
         first =

@@ -287,8 +287,8 @@ void          HelpFrame(int width, int height, const wchar_t* title, int card, i
     wchar_t num[24]{};
     std::swprintf(num, std::size(num), L"%d / %d", card + 1, pages);
     Skin::text({left + width - 66, Top + 5, 39, 20}, num, Skin::Muted, true);
-    Skin::button(arrow(false, width), L"‹");
-    Skin::button(arrow(true, width), L"›");
+    Skin::button(arrow(false, width), L"\u2039");
+    Skin::button(arrow(true, width), L"\u203A");
     Skin::fill({left + 10, Top + 29, width - 20, 1}, Skin::Edge);
 }
 const wchar_t* HotkeyLine(int index)
@@ -315,6 +315,20 @@ const wchar_t* FunctionPart(const wchar_t* line)
     } while (*split == L' ' || *split == L'-');
     return split;
 }
+std::wstring KeyPart(int item, const wchar_t* line, const wchar_t* fallback)
+{
+    if (item != 19 && item != 22 && item != 23)
+        return fallback;
+    const wchar_t* split = std::wcspbrk(line, L":：");
+    if (!split)
+        split = std::wcsstr(line, L" - ");
+    if (!split || split == line)
+        return fallback;
+    const wchar_t* end = split;
+    while (end > line && (end[-1] == L' ' || end[-1] == L'\t'))
+        --end;
+    return end > line ? std::wstring(line, end) : std::wstring(fallback);
+}
 }
 void SEASON3B::CNewUIHelpWindow::RenderReferencePage()
 {
@@ -336,8 +350,10 @@ void SEASON3B::CNewUIHelpWindow::RenderReferencePage()
             Skin::fill(r, Skin::Row);
         if (m_iIndex == 0)
         {
-            Skin::text({r.x + 2, r.y, 35, r.h}, keys[item], Skin::Gold);
-            Skin::text({r.x + 40, r.y, r.w - 42, r.h}, FunctionPart(HotkeyLine(item)));
+            const wchar_t* line = HotkeyLine(item);
+            const auto     key  = KeyPart(item, line, keys[item]);
+            Skin::text({r.x + 2, r.y, 44, r.h}, key.c_str(), Skin::Gold);
+            Skin::text({r.x + 48, r.y, r.w - 50, r.h}, FunctionPart(line));
         }
         else
         {
