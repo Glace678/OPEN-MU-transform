@@ -50,20 +50,49 @@ public sealed class ModelCluster
     public async Task<Performance> PerformAsync(WorldChronicle w,StoryView v,StoryTurn t,string input,CancellationToken ct)
     {
         if (!t.Generate) return new(t.Text,Panel:t.Panel);
-        var result = await this.OneAsync(w,v,t,input,ct).ConfigureAwait(false);
+        StorySpeaker? partner = !t.MakeBlueprint && t.Partner != null ? v.Speakers.FirstOrDefault(s => s.Key == t.Partner) : null;
+        bool hasSecond = partner != null && (t.PublicScene || partner.Companion && this.HasDedicatedCompanion(partner.Key));
+        Task<Reply?>? parallelCompanion = null;
+        string partnerFallback = "";
+        if (hasSecond && !t.PublicScene)
+        {
+            partnerFallback = v.Locale.Text(partner!.Stance == "skeptic" ? "npc.secondSkeptic" : "npc.secondGuide");
+            var second = new StoryTurn("companion",partner.Key,partnerFallback,t.PartnerFacts ?? [],true,PublicScene:true);
+            // Launch companion beat concurrently: it never receives any private input or first-model output.
+            parallelCompanion = this.OneAsync(w,v,second,"",ct);
+        }
+
+        Reply? result;
+        if (parallelCompanion != null)
+        {
+            var primary = this.OneAsync(w,v,t,input,ct);
+            await Task.WhenAll(primary,parallelCompanion).ConfigureAwait(false);
+            result = await primary.ConfigureAwait(false);
+        }
+        else
+        {
+            result = await this.OneAsync(w,v,t,input,ct).ConfigureAwait(false);
+        }
+
         if (t.MakeBlueprint) return new(t.Text,Blueprint:result?.Blueprint,Panel:t.Panel);
         var speech = result?.Speech;
         var line = speech?.Line ?? t.Text;
         var privateLine = speech?.Line;
         if (speech != null && (t.Role == "director" || t.Speaker == "quartermaster")) line += "\n\n" + t.Text;
-        if (t.Partner != null && v.Speakers.FirstOrDefault(s=>s.Key == t.Partner) is { } other &&
-            (t.PublicScene || other.Companion && this.HasDedicatedCompanion(other.Key)))
+        if (hasSecond && partner is { } other)
         {
-            var fallback = v.Locale.Text(other.Stance == "skeptic" ? "npc.secondSkeptic" : "npc.secondGuide");
-            var second = new StoryTurn(other.Companion ? "companion" : "scene",other.Key,fallback,t.PartnerFacts ?? [],true,PublicScene:true);
-            // A companion never receives a private exchange, including the first model's paraphrase.
-            var answer = await this.OneAsync(w,v,second,t.PublicScene ? NarrativeText.Limit(line,360) : "",ct).ConfigureAwait(false);
-            line += "\n\n" + WorldLens.Name(w.EnsureBlueprint(),other,v.Locale) + " · " + (answer?.Speech?.Line ?? fallback);
+            Reply? answer;
+            if (parallelCompanion != null)
+            {
+                answer = await parallelCompanion.ConfigureAwait(false);
+            }
+            else
+            {
+                partnerFallback = v.Locale.Text(other.Stance == "skeptic" ? "npc.secondSkeptic" : "npc.secondGuide");
+                var second = new StoryTurn(other.Companion ? "companion" : "scene",other.Key,partnerFallback,t.PartnerFacts ?? [],true,PublicScene:true);
+                answer = await this.OneAsync(w,v,second,NarrativeText.Limit(line,360),ct).ConfigureAwait(false);
+            }
+            line += "\n\n" + WorldLens.Name(w.EnsureBlueprint(),other,v.Locale) + " · " + (answer?.Speech?.Line ?? partnerFallback);
         }
 
         var order = input.Trim().ToLowerInvariant();

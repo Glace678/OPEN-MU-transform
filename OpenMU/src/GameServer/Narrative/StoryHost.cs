@@ -45,7 +45,7 @@ internal static class StoryHost
         return string.Join("\n\n",rows);
     }
 
-    internal sealed record Result(ModelCluster.Performance Performance,Reflection? Background = null);
+    internal sealed record Result(ModelCluster.Performance Performance,Reflection? Background = null,int AwardedSeals = 0);
     internal sealed record Reflection(ChronicleStore Store,string Key,int Edition,WorldChronicle View,StoryView Viewer,ModelCluster Models,WitnessNetwork.DigestTarget Target);
 
     internal static async Task<Result> RunAsync(string root,string key,StoryView v,string command,bool online,Func<ValueTask<bool>> authorized,CancellationToken ct)
@@ -61,13 +61,15 @@ internal static class StoryHost
             if (current==null && !v.CanDirect) return Notice(l.Text("host.unfounded"));
             if (current!=null && verb=="new") return Notice(l.Text("host.slotExists"));
             var world=current ?? new WorldChronicle();
+            var beforeSeals=world.Heroes.TryGetValue(v.Character,out var preArc) ? preArc.Seals : 0;
             var turn=StoryDirector.Step(world,v,verb=="new" ? "start" : command);
             var copy=new WorldChronicle { Edition=world.Edition,Genre=world.Genre,GenreName=world.GenreName,Lore=world.Lore,Blueprint=world.Blueprint };
             var offer=world.Heroes.TryGetValue(v.Character,out var arc) ? arc.OfferKey : Guid.Empty;
-            return new ChronicleStore.Change<Prepared>(new(copy,turn,offer),world);
+            var awarded=Math.Max(0,(arc?.Seals ?? 0)-beforeSeals);
+            return new ChronicleStore.Change<Prepared>(new(copy,turn,offer,awarded),world);
         },ct).ConfigureAwait(false);
         var t=prepared.Turn;
-        if (!t.Generate || prepared.World is not { } snapshot) return new(new(t.Text,Panel:t.Panel));
+        if (!t.Generate || prepared.World is not { } snapshot) return new(new(t.Text,Panel:t.Panel),AwardedSeals:prepared.AwardedSeals);
 
         var localAct=t.Role=="companion" && !t.PublicScene && args.ToLowerInvariant() is "escort" or "hold" ? args.ToLowerInvariant() : "say";
         ModelCluster.Performance reply;
@@ -81,7 +83,7 @@ internal static class StoryHost
             reply=new(text,localAct,Panel:t.Panel);
         }
         if (verb=="perform") reply=reply with { Act="say",PublicPerformance=true };
-        if (!online && verb is not ("talk" or "companion")) return new(reply);
+        if (!online && verb is not ("talk" or "companion")) return new(reply,AwardedSeals:prepared.AwardedSeals);
         var verify=await store.UpdateAsync(key,async current =>
         {
             if (current?.Edition!=snapshot.Edition || !await authorized().ConfigureAwait(false))
@@ -111,9 +113,9 @@ internal static class StoryHost
             }
             return new ChronicleStore.Change<Checked>(new(reply,digest),dirty ? current : null);
         },ct).ConfigureAwait(false);
-        return new(verify.Reply,online && verify.Digest is { } target ? new(store,key,snapshot.Edition,snapshot,v,models,target) : null);
+        return new(verify.Reply,online && verify.Digest is { } target ? new(store,key,snapshot.Edition,snapshot,v,models,target) : null,prepared.AwardedSeals);
 
-        static ChronicleStore.Change<Prepared> Notice(string text) => new(new(null,new("notice","ledger",text,[]),Guid.Empty));
+        static ChronicleStore.Change<Prepared> Notice(string text) => new(new(null,new("notice","ledger",text,[]),Guid.Empty,0));
     }
 
     internal static async Task ReflectAsync(Reflection job,Func<ValueTask<bool>> authorized,CancellationToken ct)
@@ -167,6 +169,6 @@ internal static class StoryHost
         }
     }
 
-    private sealed record Prepared(WorldChronicle? World,StoryTurn Turn,Guid Offer);
+    private sealed record Prepared(WorldChronicle? World,StoryTurn Turn,Guid Offer,int AwardedSeals);
     private sealed record Checked(ModelCluster.Performance Reply,WitnessNetwork.DigestTarget? Digest);
 }

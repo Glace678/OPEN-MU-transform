@@ -24,21 +24,26 @@ public sealed class ChronicleStore
     public async Task<T> UpdateAsync<T>(string id, Func<WorldChronicle?, ValueTask<Change<T>>> change, CancellationToken token)
     {
         var path = this.PathFor(id); Gate gate;
+        List<Gate>? evicted = null;
         lock (Registry)
         {
             if (!Gates.TryGetValue(path, out gate!))
             {
                 var cutoff = Environment.TickCount64 - 120_000;
-                foreach (var expired in Gates.Where(x => x.Value.Users == 0 && x.Value.LastUse < cutoff).Select(x => x.Key).ToArray()) Gates.Remove(expired);
+                foreach (var expired in Gates.Where(x => x.Value.Users == 0 && x.Value.LastUse < cutoff).ToArray())
+                {
+                    if (Gates.Remove(expired.Key)) (evicted ??= []).Add(expired.Value);
+                }
                 if (Gates.Count >= 96)
                 {
                     var idle = Gates.Where(x => x.Value.Users == 0).OrderBy(x => x.Value.LastUse).FirstOrDefault();
-                    if (idle.Key != null) Gates.Remove(idle.Key);
+                    if (idle.Key != null && Gates.Remove(idle.Key)) (evicted ??= []).Add(idle.Value);
                 }
                 Gates[path] = gate = new();
             }
             gate.Users++;
         }
+        if (evicted != null) foreach (var old in evicted) old.Queue.Dispose();
 
         try
         {

@@ -26,13 +26,13 @@ public sealed record BlueprintPatch(string Locale, string Faction, BlueprintPatc
             }).OrderBy(x => x.Index).ToArray();
             if (!acts.Select(x => x.Index).SequenceEqual(new[] { 0, 1, 2, 3 })) return null;
             var maps = bible.Regions.Select(x => x.Id).ToHashSet();
-            var regions = Elements(r, "regions", 1, 3).Select(x =>
+            var regions = Elements(r, "regions", 1, Math.Max(3, bible.Regions.Length)).Select(x =>
             {
                 Fields(x, "id", "landmark", "faction", "crisis");
                 return new RegionPatch(x.GetProperty("id").GetInt32(), Line(x, "landmark", 64, language), Line(x, "faction", 54, language), Line(x, "crisis", 132, language));
             }).OrderBy(x => x.Id).ToArray();
             if (regions.Any(x => !maps.Contains(x.Id)) || regions.Select(x => x.Id).Distinct().Count() != regions.Length) return null;
-            var rumors = Elements(r, "rumors", 2, 3).Select(x =>
+            var rumors = Elements(r, "rumors", 2, 6).Select(x =>
             {
                 Fields(x, "region", "line");
                 return new RumorPatch(x.GetProperty("region").GetInt32(), Line(x, "line", 132, language));

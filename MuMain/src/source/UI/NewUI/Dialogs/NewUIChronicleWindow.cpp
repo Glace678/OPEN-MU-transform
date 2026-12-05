@@ -338,7 +338,8 @@ Window::Result Window::Mouse()
 
 void Window::DrawReader(int y,int rows)
 {
-    Fill(x_+12,y_+y,308,rows*Row+8,12,14,18,230);
+    Fill(x_+11,y_+y-1,310,rows*Row+10,98,79,48,235);
+    Fill(x_+12,y_+y,308,rows*Row+8,12,14,18,236);
     if (lines_.empty())
     {
         const auto pending=Network::Chronicle::Journal().Pending(visibleFeed_);
@@ -365,9 +366,13 @@ void Window::Render()
 {
     Sync();
     EnableAlphaTest();
-    Fill(x_-1,y_-1,Width+2,Height+2,125,98,56);
-    Fill(x_,y_,Width,Height,23,25,30,248);
+    Fill(x_-2,y_-2,Width+4,Height+4,214,180,117);
+    Fill(x_-1,y_-1,Width+2,Height+2,18,20,25);
+    Fill(x_,y_,Width,Height,118,95,58);
+    Fill(x_+1,y_+1,Width-2,Height-2,23,25,30,250);
     Fill(x_+2,y_+2,Width-4,28,45,35,31);
+    Fill(x_+2,y_+30,Width-4,1,148,118,68);
+    Fill(x_+8,y_+60,Width-16,1,82,68,45);
     g_pRenderText->SetFont(g_hFontBold);
     Label(x_+74,y_+11,204,C::Title,true,true);
     g_pRenderText->SetFont(g_hFont);
@@ -416,8 +421,8 @@ void Window::Render()
         const bool active=(focused && focused->owner==reinterpret_cast<std::uintptr_t>(this) && focused->id==id) ||
             CheckMouseIn(x_+w.x,y_+w.y,w.w,w.h);
         const int x=x_+w.x, y=y_+w.y;
-        if (active || w.selected) Fill(x,y,w.w,w.h,149,116,66);
-        Fill(x+1,y+1,w.w-2,w.h-2,w.selected ? 68 : slider ? 34 : 40,w.selected ? 56 : 39,w.selected ? 37 : 46);
+        Fill(x,y,w.w,w.h,active || w.selected ? 214 : 96,active || w.selected ? 180 : 79,active || w.selected ? 117 : 52);
+        Fill(x+1,y+1,w.w-2,w.h-2,w.selected ? 68 : active ? 52 : slider ? 34 : 40,w.selected ? 56 : active ? 46 : 39,w.selected ? 37 : active ? 36 : 46);
         if (slider)
         {
             const int value=choices_.weights[id-static_cast<unsigned>(ActionWeight)];

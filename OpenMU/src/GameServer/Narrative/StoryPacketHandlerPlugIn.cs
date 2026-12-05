@@ -97,6 +97,18 @@ internal sealed class StoryPacketHandlerPlugIn : IPacketHandlerPlugIn
                 var result=await StoryHost.RunAsync(root,world,view,command,online,Authorized,job.Token).ConfigureAwait(false);
                 if (!await Authorized().ConfigureAwait(false)) return;
                 var reply=result.Performance;
+                if (result.AwardedSeals > 0)
+                {
+                    await p.RunPersistenceExclusiveAsync(async () =>
+                    {
+                        var level = Math.Clamp((int)(p.Attributes?[MUnique.OpenMU.GameLogic.Attributes.Stats.Level] ?? 1f), 1, 400);
+                        var zen = (int)Math.Clamp(level * 250L, 500L, 50_000L) * result.AwardedSeals;
+                        if (p.Inventory?.TryAddMoney(zen) == true)
+                            await p.InvokeViewPlugInAsync<MUnique.OpenMU.GameLogic.Views.Inventory.IUpdateMoneyPlugIn>(v => v.UpdateMoneyAsync()).ConfigureAwait(false);
+                        if (p.Attributes != null)
+                            await p.AddExperienceAsync((int)Math.Clamp(level * 120L, 200L, 25_000L) * result.AwardedSeals, null).ConfigureAwait(false);
+                    }, job.Token).ConfigureAwait(false);
+                }
                 if (reply.PublicPerformance)
                     await StoryStage.DeliverAsync(p,view,world,StoryDirector.Split(command).Args,reply.Text,job.Token).ConfigureAwait(false);
                 else if (reply.Act is "escort" or "hold")
