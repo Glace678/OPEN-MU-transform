@@ -100,6 +100,14 @@ def tracked_and_new(root: Path) -> list[str]:
     return sorted({name for name in listing.split("\0") if name and (root / name).is_file()})
 
 
+def tracked_only(root: Path) -> list[str]:
+    """Return tracked files so local untracked scratch notes do not trigger doc checks."""
+
+    command = ["git", "ls-files", "-z", "--cached"]
+    listing = subprocess.check_output(command, cwd=root).decode("utf-8", "surrogateescape")
+    return sorted({name for name in listing.split("\0") if name and (root / name).is_file()})
+
+
 def core_path(name: str) -> bool:
     return (
         name.startswith(CORE_PREFIXES)
@@ -491,7 +499,8 @@ def main() -> int:
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
         print(json.dumps({"schema": 1, "revision": revision, "files": inventory}, ensure_ascii=False, indent=2))
         return 0
-    checked, broken = documentation(root, files, include_vendor=parsed.include_vendor_docs)
+    doc_files = tracked_only(root)
+    checked, broken = documentation(root, doc_files, include_vendor=parsed.include_vendor_docs)
     count = summary["focus_functions"]
     baseline_wide = sum(item["wide140"] for item in baseline["files"].values())
     if baseline_wide and 4 * summary["wide140"] > baseline_wide:
