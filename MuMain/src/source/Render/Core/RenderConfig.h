@@ -30,6 +30,11 @@ extern float g_AlphaFuncRef;
 // until that has been confirmed by eye against real effects.
 extern bool g_SortParticleDraws;
 
+// Runtime faithful remaster. Changed by [Render] in the game's config.ini.
+extern bool g_HDRemaster;
+extern int  g_HDRemasterTextureScale;
+extern bool g_HDRemasterPrewarm;
+
 // Vsync flag mirroring SDL's actual swap interval (ZzzOpenglUtil.cpp's EnableVSync/
 // DisableVSync call SDL_GL_SetSwapInterval). Default true matches EnableVSync()'s
 // unconditional call at boot (Winmain.cpp).

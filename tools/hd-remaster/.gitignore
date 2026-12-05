@@ -1,0 +1,19 @@
+# Licensed inputs, transformed assets, renders, environments and backups are local.
+Data/
+Original/
+work/
+output/
+comparisons/
+pilot-review/
+.venv/
+*.blend*
+*.bmd
+*.BMD
+*.ozj
+*.OZJ
+*.ozt
+*.OZT
+*.png
+*.exr
+# The only redistributable imagery here is our authored software test jig.
+!tests/fixture-evidence/TEST-FIXTURE-A-B-contact-sheet.png

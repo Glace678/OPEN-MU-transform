@@ -1,0 +1,119 @@
+name: Faithful HD asset contracts
+
+on:
+  pull_request:
+    paths:
+      - 'tools/hd-remaster/**'
+      - 'MuMain/src/**'
+      - 'MuMain/CMakeLists.txt'
+      - 'MuMain/cmake/**'
+      - 'MuMain/tools/HdAssetProbe/**'
+      - 'MuMain/tools/HdRemaster/**'
+      - 'MuMain/tests/render/**'
+      - '.github/workflows/faithful-hd.yml'
+      - '.github/workflows/mumain-linux-build.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/hd-remaster/**'
+      - 'MuMain/src/**'
+      - 'MuMain/CMakeLists.txt'
+      - 'MuMain/cmake/**'
+      - 'MuMain/tools/HdAssetProbe/**'
+      - 'MuMain/tools/HdRemaster/**'
+      - 'MuMain/tests/render/**'
+      - '.github/workflows/faithful-hd.yml'
+      - '.github/workflows/mumain-linux-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  remaster:
+    name: Python and Blender 4.3.2 format contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PYTHONPATH: tools/hd-remaster
+      PYTHONDONTWRITEBYTECODE: '1'
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU tools and OpenGL runtime libraries
+        run: |
+          python -m pip install --disable-pip-version-check numpy==2.3.5 Pillow==13.0.0
+          sudo apt-get update
+          sudo apt-get install -y libgl1 libgl1-mesa-dri libegl1 libx11-6 libxi6 libxrender1 libxxf86vm1 libxfixes3 libxkbcommon0 libsm6 libgomp1
+      - name: Install verified Blender 4.3.2 (official mirrors or signed Debian package)
+        run: bash tools/hd-remaster/tests/install-blender-ci.sh
+      - name: Run Python BMD, texture, batch and manifest tests
+        run: |
+          for file in tools/hd-remaster/tests/test_*.py; do
+            if [[ "${file##*/}" != test_geometry.py ]]; then
+              python -m unittest discover -v -s tools/hd-remaster/tests -p "${file##*/}"
+            fi
+          done
+      - name: Run Blender geometry and offline CPU comparison smoke
+        # Only wire-format fixtures. No game data or rendered assets are uploaded.
+        run: |
+          blender --version | grep -m1 '^Blender 4\.3\.2$'
+          blender --background --factory-startup --threads 1 --python-exit-code 1 --python tools/hd-remaster/tests/test_geometry.py
+          blender --background --factory-startup --threads 2 --python-exit-code 1 --python tools/hd-remaster/tests/compare_smoke_blender.py
+
+  msvc-client:
+    name: Native Windows x64 client (MSVC) and CTest
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Prepare the empty asset scaffold
+        run: cmake "-DASSETS_DIR=${{ github.workspace }}/MuMain/src/bin" "-DTEMPLATE_DIR=${{ github.workspace }}/MuMain/src/config" -P MuMain/cmake/PrepareAssets.cmake
+      - name: Configure and build the complete MSVC client and tests
+        run: |
+          cmake -S MuMain -B msvc-build -A x64 -DENABLE_EDITOR=OFF -DBUILD_TESTING=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build msvc-build --config Release --target GenWireSizes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build msvc-build --config Release --parallel 5
+      - name: Run full native CTest, including editor-leak guard
+        run: ctest --test-dir msvc-build -C Release --output-on-failure
+
+  server:
+    name: Server publish, solution tests and isolated PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: hd_fixture_only
+          POSTGRES_DB: openmu_solo_projection_test
+        ports: ['5432/tcp']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d openmu_solo_projection_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish startup server
+        run: dotnet publish OpenMU/src/Startup/MUnique.OpenMU.Startup.csproj -c Release -p:ci=true
+      - name: Build and test full OpenMU solution
+        # Windows/distribution tests with explicit environment prerequisites retain
+        # their reported skip status. PostgreSQL is exercised separately below.
+        run: dotnet test OpenMU/src/MUnique.OpenMU.sln -c Release -p:ci=true
+      - name: Exercise stock data roundtrip in an empty, disposable PostgreSQL 16
+        env:
+          OPENMU_EMPTY_SOLO_PROJECTION_TEST_CS: Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=openmu_solo_projection_test;Username=postgres;Password=hd_fixture_only
+        run: dotnet test OpenMU/tests/MUnique.OpenMU.Persistence.Initialization.Tests/MUnique.OpenMU.Persistence.Initialization.Tests.csproj -c Release -p:ci=true --no-build --filter FullyQualifiedName~SoloTidesProjectionPgTests

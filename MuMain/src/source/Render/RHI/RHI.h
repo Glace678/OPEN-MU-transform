@@ -45,6 +45,8 @@ struct Caps
     bool timerQuery          = false;  // ARB_timer_query / core 3.3          -> GLP-01
     int  uboOffsetAlignment =
         256;  // GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT -- GLP-09 ring stride, do not hardcode 256 elsewhere
+    float maxTextureAnisotropy = 1.0f;  // queried only when supported
+    int maxTextureSize      = 0;      // GL_MAX_TEXTURE_SIZE, zero before Init()
     int maxUniformBlockSize = 16384;  // GL_MAX_UNIFORM_BLOCK_SIZE
 };
 const Caps& GetCaps();
@@ -130,6 +132,7 @@ struct TextureDesc
     int       width, height;
     TexFilter filter = TexFilter::Nearest;
     TexWrap   wrap   = TexWrap::Clamp;
+    bool      mipmaps = false;  // static HD 3D textures only
 };
 TextureHandle CreateTexture(const TextureDesc&, const void* initialPixelsRGBA);
 void          UpdateTexture(TextureHandle, int x, int y, int w, int h,

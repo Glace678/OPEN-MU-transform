@@ -219,7 +219,26 @@ endif()
 # requirements (C++20, include paths, definitions, third-party libraries) are
 # attached PUBLIC below so both the Main executable and any test binary that
 # links MuClient inherit them automatically.
+# The in-client remaster and the standalone baker share exactly one native
+# implementation. Do not also sweep these translation units into MuClient.
+list(FILTER MU_CLIENT_SOURCES EXCLUDE REGEX "/(HDAssetCache|BMDHDRemaster|TextureHDRemaster)[.]cpp$")
+find_package(Threads REQUIRED)
+add_library(MuHDCore STATIC
+  source/Render/HD/HDAssetCache.cpp
+  source/Render/Models/BMDHDRemaster.cpp
+  source/Render/Sprites/TextureHDRemaster.cpp)
+set_target_properties(MuHDCore PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(MuHDCore PUBLIC
+  "${CMAKE_CURRENT_SOURCE_DIR}/source"
+  "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/include")
+target_compile_features(MuHDCore PUBLIC cxx_std_20)
+target_link_libraries(MuHDCore PUBLIC Threads::Threads)
+if(MSVC)
+  target_compile_options(MuHDCore PUBLIC /EHsc)
+endif()
+
 add_library(MuClient STATIC ${MU_CLIENT_SOURCES})
+target_link_libraries(MuClient PUBLIC MuHDCore)
 target_compile_features(MuClient PUBLIC cxx_std_20)
 
 if(MSVC)
@@ -746,7 +765,7 @@ if(ANDROID)
         "MU_ANDROID_TURBOJPEG_LIBRARY does not exist: "
         "${MU_ANDROID_TURBOJPEG_LIBRARY}")
     endif()
-    target_link_libraries(MuClient PUBLIC "${MU_ANDROID_TURBOJPEG_LIBRARY}")
+    target_link_libraries(MuHDCore PUBLIC "${MU_ANDROID_TURBOJPEG_LIBRARY}")
   else()
     message(WARNING
       "Android turbojpeg is not configured. Final libmain.so linkage requires "
@@ -811,7 +830,7 @@ elseif(OHOS)
       message(FATAL_ERROR
         "MU_OHOS_TURBOJPEG_LIBRARY does not exist: ${MU_OHOS_TURBOJPEG_LIBRARY}")
     endif()
-    target_link_libraries(MuClient PUBLIC "${MU_OHOS_TURBOJPEG_LIBRARY}")
+    target_link_libraries(MuHDCore PUBLIC "${MU_OHOS_TURBOJPEG_LIBRARY}")
   else()
     message(WARNING
       "HarmonyOS turbojpeg is not configured. Final libmain.so linkage requires "
@@ -823,6 +842,7 @@ elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(OpenGL REQUIRED)
   find_library(GLEW_LIBRARY NAMES GLEW glew32 REQUIRED)
   find_library(TURBOJPEG_LIBRARY NAMES turbojpeg REQUIRED)
+  target_link_libraries(MuHDCore PUBLIC "${TURBOJPEG_LIBRARY}")
   target_link_libraries(MuClient PUBLIC
     pthread
     dl
@@ -830,7 +850,6 @@ elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     OpenGL::GL
     OpenGL::GLU
     ${GLEW_LIBRARY}
-    ${TURBOJPEG_LIBRARY}
   )
 elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
   set(MU_IOS_TURBOJPEG_LIBRARY "" CACHE FILEPATH
@@ -845,11 +864,11 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
       message(FATAL_ERROR
         "MU_IOS_TURBOJPEG_LIBRARY does not exist: ${MU_IOS_TURBOJPEG_LIBRARY}")
     endif()
-    target_link_libraries(MuClient PUBLIC "${MU_IOS_TURBOJPEG_LIBRARY}")
+    target_link_libraries(MuHDCore PUBLIC "${MU_IOS_TURBOJPEG_LIBRARY}")
   else()
     find_library(IOS_TURBOJPEG_LIBRARY NAMES turbojpeg)
     if(IOS_TURBOJPEG_LIBRARY)
-      target_link_libraries(MuClient PUBLIC "${IOS_TURBOJPEG_LIBRARY}")
+      target_link_libraries(MuHDCore PUBLIC "${IOS_TURBOJPEG_LIBRARY}")
     else()
       message(WARNING
         "iOS turbojpeg is not configured. Final OpenMU-Game linkage requires "
@@ -864,11 +883,11 @@ elseif(APPLE)
   find_package(OpenGL REQUIRED)
   find_package(GLEW REQUIRED)
   find_library(TURBOJPEG_LIBRARY NAMES turbojpeg REQUIRED)
+  target_link_libraries(MuHDCore PUBLIC "${TURBOJPEG_LIBRARY}")
   target_link_libraries(MuClient PUBLIC
     OpenGL::GL
     OpenGL::GLU
     GLEW::GLEW
-    ${TURBOJPEG_LIBRARY}
   )
 endif()
 
@@ -1030,7 +1049,7 @@ if (MSVC)
     set(LIB_ARCH_DIR "x86")
   endif()
 
-  target_link_directories(MuClient PUBLIC
+  target_link_directories(MuHDCore PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lib/${LIB_ARCH_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lib"  # Fallback for arch-independent libs
   )
@@ -1049,8 +1068,8 @@ if (MSVC)
     crypt32
     wininet
     urlmon
-    turbojpeg-static
   )
+  target_link_libraries(MuHDCore PUBLIC turbojpeg-static)
 
   # Preserve DLLs from older distribution bundles when present, but do not require
   # those bundles on a clean checkout. GL dispatch uses SDL_GL_GetProcAddress;
@@ -1410,8 +1429,8 @@ if (MINGW OR CMAKE_CXX_COMPILER MATCHES "mingw32" OR CMAKE_CXX_COMPILER MATCHES 
     uuid
     comdlg32
     advapi32
-    ${MU_TURBOJPEG_STATIC_LIB}
   )
+  target_link_libraries(MuHDCore PUBLIC "${MU_TURBOJPEG_STATIC_LIB}")
 endif()
 
 # Link SDL3 + SDL3_mixer (audio) on all platforms.
@@ -1449,4 +1468,34 @@ endif()
 # only needs to link the imgui target itself.
 if(ENABLE_EDITOR)
   target_link_libraries(MuClient PUBLIC imgui)
+endif()
+
+# Optional production-loader acceptance tool; no copyrighted game Data is
+# needed to build the executable. Use SDL's offscreen driver on Linux.
+option(MU_BUILD_HD_ASSET_PROBE "Build the Linux headless HD asset validator" OFF)
+if(MU_BUILD_HD_ASSET_PROBE)
+  if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "The HD asset probe currently supports Linux only.")
+  endif()
+  add_executable(mu_hd_asset_probe
+    ../tools/HdAssetProbe/main.cpp
+    source/App/Platform/Windows/Winmain.cpp)
+  target_link_libraries(mu_hd_asset_probe PRIVATE MuClient::MuClient)
+  set_target_properties(mu_hd_asset_probe PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
+
+if(NOT ANDROID AND NOT OHOS AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  add_executable(MuHDRemaster ../tools/HdRemaster/main.cpp)
+  target_link_libraries(MuHDRemaster PRIVATE MuHDCore)
+  set_target_properties(MuHDRemaster PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+  if(MINGW)
+    target_link_options(MuHDRemaster PRIVATE -municode -static-libgcc -static-libstdc++)
+    if(EXISTS "${MINGW_MAIN_WINPTHREAD_DLL}")
+      add_custom_command(TARGET MuHDRemaster POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+          "${MINGW_MAIN_WINPTHREAD_DLL}" "$<TARGET_FILE_DIR:MuHDRemaster>")
+    endif()
+  endif()
 endif()

@@ -21,6 +21,8 @@
 [![Localization](https://img.shields.io/badge/Localization-15%20种语言支持%20(全链路%20Unicode)-d69e2e?style=flat-square)](#全链路国际化支持)
 [![Tests](https://img.shields.io/badge/Testing-4--Tier%20自动化回归与对抗性测试通过-success?style=flat-square)](#质量保证与自动化测试体系)
 
+**本地角色高清重制：** 新版客户端默认在本机处理人物、怪物与 NPC，不上传或覆盖原素材。参见[启用、关闭、离线工具与样机实测](tools/hd-remaster/README.zh-CN.md)。
+
 ---
 
 ## 项目背景与开源初衷

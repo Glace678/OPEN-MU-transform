@@ -19,6 +19,9 @@ Locale=zh-CN
 Font=
 FontSize=1
 [Render]
+HDRemaster=1
+HDRemasterTextureScale=4
+HDRemasterPrewarm=1
 FrameRateMode=DisplayMaximum
 FrameRateLimit=60
 FrameRateLimitMilliHz=60000

@@ -61,12 +61,30 @@ jobs:
                 -DTEMPLATE_DIR="${GITHUB_WORKSPACE}/MuMain/src/config" \
                 -P "${GITHUB_WORKSPACE}/MuMain/cmake/PrepareAssets.cmake"
 
+      - name: Install reproducible CPU A/B verification dependencies
+        if: matrix.editor == 'OFF'
+        run: |
+          sudo apt-get install -y python3-venv libxi6 libxrender1 libxxf86vm1 libxfixes3 libxkbcommon0 libsm6 libgomp1
+          python3 -m venv "${RUNNER_TEMP}/hd-venv"
+          "${RUNNER_TEMP}/hd-venv/bin/pip" install --disable-pip-version-check -r tools/hd-remaster/requirements.txt
+          bash tools/hd-remaster/tests/install-blender-ci.sh
+
       - name: Configure CMake
         run: |
-          cmake -S MuMain -B MuMain/build-linux -G Ninja \
+          ab=()
+          if [[ "${{ matrix.editor }}" == OFF ]]; then
+            # The pinned Debian Blender fallback mounts this scratch root, not the whole checkout.
+            mkdir -p "${RUNNER_TEMP}/mu-hd-fixture-tmp"
+            ab=(-DMU_HD_VERIFY_AB=ON -DMU_HD_VERIFY_FULL_HD=ON
+                "-DMU_HD_VERIFY_EVIDENCE_DIR=${RUNNER_TEMP}/mu-hd-fixture-tmp/native-ab-output"
+                "-DMU_HD_VERIFY_PYTHON=${RUNNER_TEMP}/hd-venv/bin/python"
+                "-DMU_HD_VERIFY_BLENDER=${RUNNER_TEMP}/mu-hd-blender/blender")
+          fi
+          cmake -S MuMain -B MuMain/build-linux -G Ninja "${ab[@]}" \
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_EDITOR=${{ matrix.editor }} \
-            -DBUILD_TESTING=ON
+            -DBUILD_TESTING=ON \
+            -DMU_BUILD_HD_ASSET_PROBE=ON
 
       - name: Build wire-size guards
         run: cmake --build MuMain/build-linux --target GenWireSizes
@@ -79,6 +97,12 @@ jobs:
         # editor_leak guard, which fails if any MuEditor source was compiled
         # into the non-editor client (issue #359).
         run: ctest --test-dir MuMain/build-linux --output-on-failure
+
+      - name: Verify production BMD/OZJ/OZT loading with offscreen Mesa
+        env:
+          SDL_VIDEODRIVER: offscreen
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: python3 MuMain/tools/HdAssetProbe/contract_test.py MuMain/build-linux/bin/mu_hd_asset_probe
 
       - name: Verify the client library was built and is loadable
         run: |
@@ -102,6 +126,21 @@ jobs:
         run: |
           MU_CAPTURE_FRAME=120 MU_CAPTURE_PATH=frame.ppm timeout 60 xvfb-run -a ./Main || true
           test -f frame.ppm && echo "rendered a frame" || echo "no frame (no GL on runner)"
+
+      - name: Upload eight Full HD measurement-fixture comparisons (no game assets)
+        if: matrix.editor == 'OFF'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mu-hd-articulated-fixtures-1080p
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/mu-hd-fixture-tmp/native-ab-output/TEST-FIXTURE-A-B-metrics.json
+            ${{ runner.temp }}/mu-hd-fixture-tmp/native-ab-output/TEST-FIXTURE-A-B-comparisons/sample-*.png
+            ${{ runner.temp }}/mu-hd-fixture-tmp/native-ab-output/TEST-FIXTURE-A-B-comparisons/TEST-FIXTURE-A-B-contact-sheet.png
+            ${{ runner.temp }}/mu-hd-fixture-tmp/native-ab-output/TEST-FIXTURE-A-B-comparisons/index.html
+            ${{ runner.temp }}/mu-hd-fixture-tmp/native-ab-output/TEST-FIXTURE-A-B-comparisons/comparison.json
+            ${{ runner.temp }}/mu-hd-fixture-tmp/native-ab-output/TEST-FIXTURE-A-B-comparisons/thresholds.json
 
       - name: Upload client binary
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

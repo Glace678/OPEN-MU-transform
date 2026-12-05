@@ -55,6 +55,9 @@ inline constexpr wchar_t CfgKeyMaxGLVersion[] = L"MaxGLVersion";
 // Groups particle draws by texture so consecutive sprites merge into one IR batch instead
 // of one draw each. Only reorders runs whose result cannot depend on draw order; 0 keeps
 // the historical slot order. Opt-in until it has been visually checked on real effects.
+inline constexpr wchar_t CfgKeyHDRemaster[] = L"HDRemaster";
+inline constexpr wchar_t CfgKeyHDRemasterTextureScale[] = L"HDRemasterTextureScale";
+inline constexpr wchar_t CfgKeyHDRemasterPrewarm[] = L"HDRemasterPrewarm";
 inline constexpr wchar_t CfgKeySortParticleDraws[]     = L"SortParticleDraws";
 inline constexpr wchar_t CfgKeyFrameRateMode[]         = L"FrameRateMode";
 inline constexpr wchar_t CfgKeyFrameRateLimit[]        = L"FrameRateLimit";
@@ -118,6 +121,9 @@ inline constexpr bool CfgDefaultCoreProfile = true;
 inline constexpr wchar_t CfgDefaultMaxGLVersion[] = L"";
 
 // Off until the reordering has been eyeballed against real effects on target hardware.
+inline constexpr bool CfgDefaultHDRemaster = true;
+inline constexpr int CfgDefaultHDRemasterTextureScale = 4;
+inline constexpr bool CfgDefaultHDRemasterPrewarm = true;
 inline constexpr bool CfgDefaultSortParticleDraws = false;
 
 inline constexpr wchar_t CfgDefaultFrameRateMode[]       = L"DisplayMaximum";

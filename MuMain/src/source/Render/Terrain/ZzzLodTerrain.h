@@ -180,7 +180,7 @@ inline int MapFileEncrypt(BYTE* pbyDst, BYTE* pbySrc, int iSize)
     return (iSize);
 }
 
-inline int MapFileDecrypt(BYTE* pbyDst, BYTE* pbySrc, int iSize)
+inline int MapFileDecrypt(BYTE* pbyDst, const BYTE* pbySrc, int iSize)
 {
     if (!pbyDst)
     {

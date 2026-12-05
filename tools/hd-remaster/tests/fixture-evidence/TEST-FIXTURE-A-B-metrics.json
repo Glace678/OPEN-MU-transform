@@ -1,0 +1,359 @@
+{
+  "scope": "TEST FIXTURE A/B only; no original game assets",
+  "environment": {
+    "operating_system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.16",
+    "numpy": "2.3.5",
+    "pillow": "13.0.0",
+    "native_probe": "SDL offscreen, software GL",
+    "blender": "Blender 4.3.2"
+  },
+  "thresholds": {
+    "max_seam_distance": 1e-05,
+    "max_closed_volume_fraction_delta": 0.02,
+    "max_nearest_stock_vertex_ratio": 0.16,
+    "soft_torso_multiplier": [
+      4,
+      9
+    ],
+    "hard_corner_max_angle_drift_deg": 0.01,
+    "dome_max_radial_deviation": 0.01,
+    "shoulder_max_distance_from_plane": 1e-05,
+    "soft_normal_metrics": "p95 adjacent face jump, p95 adjacent vertex shading normal step, and mean analytic radial error must decrease",
+    "glow_matte_max_channel": 0,
+    "glow_matte_min_pure_black_ratio": 1.0,
+    "min_transparent_border_color_fraction": 0.9
+  },
+  "hard_cap_normal_angle_deg": {
+    "samples": 576,
+    "before_range": [
+      90.0,
+      90.0
+    ],
+    "after_range": [
+      90.0,
+      90.0
+    ],
+    "max_delta": 0.0
+  },
+  "b_torso_soft_normal_continuity": {
+    "before": {
+      "triangles": 288,
+      "shared_edges": 384,
+      "adjacent_face_normal_jump_p95_deg": 7.5000262441459205,
+      "adjacent_face_normal_jump_max_deg": 7.500026244145969,
+      "adjacent_vertex_shading_normal_step_p95_deg": 7.500000710322698,
+      "adjacent_vertex_shading_normal_step_max_deg": 7.500000710322698,
+      "geometric_vs_analytic_radial_error_mean_deg": 1.251588817508184
+    },
+    "after": {
+      "triangles": 2592,
+      "shared_edges": 3744,
+      "adjacent_face_normal_jump_p95_deg": 3.2606413240512735,
+      "adjacent_face_normal_jump_max_deg": 3.2641132569671703,
+      "adjacent_vertex_shading_normal_step_p95_deg": 3.216064672401596,
+      "adjacent_vertex_shading_normal_step_max_deg": 3.216067074360085,
+      "geometric_vs_analytic_radial_error_mean_deg": 0.416727786520175
+    }
+  },
+  "rigid_joint_triangles_unchanged": 400,
+  "hard_cap_edges_undivided": 288,
+  "helmet_hemisphere": {
+    "before": {
+      "total_triangles": 640,
+      "spherical_faces_sampled": 544,
+      "adjacent_normal_jump_p95_deg": 10.398547810832241,
+      "normal_vs_analytic_sphere_mean_deg": 1.9558964961702316,
+      "max_radial_deviation": 9.106367659938996e-08
+    },
+    "after": {
+      "total_triangles": 5632,
+      "spherical_faces_sampled": 5056,
+      "adjacent_normal_jump_p95_deg": 6.964963963140338,
+      "normal_vs_analytic_sphere_mean_deg": 1.2407198545859326,
+      "max_radial_deviation": 0.002150689690433083
+    }
+  },
+  "shoulder_plates": {
+    "preserved_hard_edges": 24,
+    "angle_samples": 48,
+    "before_angle_deg": [
+      90.0,
+      90.0
+    ],
+    "after_angle_deg": [
+      90.0,
+      90.0
+    ],
+    "max_angle_change_deg": 0.0,
+    "max_distance_from_plane": 0.0
+  },
+  "a_open_boundary_pre_and_post_edge_checks": 384,
+  "a_two_rings_seam_max": 0.0,
+  "closed_volume_fraction_max": 0.009096109229868254,
+  "posed_nearest_vertex_ratio_max": 0.13866646578612662,
+  "b_torso_whole_triangle_multiplier": 7.666666666666667,
+  "b_torso_soft_strip": {
+    "triangles_before": 288,
+    "triangles_after": 2592,
+    "factor": 9.0
+  },
+  "texture": {
+    "body": {
+      "before": [
+        128,
+        128
+      ],
+      "after": [
+        512,
+        512
+      ],
+      "channels": 3
+    },
+    "eye_black": {
+      "pixels": 122880,
+      "max_channel": 0,
+      "exact_black_fraction": 1.0
+    },
+    "eyes": {
+      "before": [
+        128,
+        128
+      ],
+      "after": [
+        512,
+        512
+      ],
+      "channels": 3
+    },
+    "wing_edge": {
+      "transparent_bleed_pixels": 561,
+      "edge_color_fraction": 1.0,
+      "zero_alpha_hole_pixels": 576
+    },
+    "wing": {
+      "before": [
+        128,
+        128
+      ],
+      "after": [
+        512,
+        512
+      ],
+      "channels": 4
+    }
+  },
+  "native_cache": {
+    "initial_payloads": 13,
+    "checks": {
+      "cold": {
+        "hits": 0,
+        "builds": 13,
+        "writes": 13,
+        "fallbacks": 0,
+        "hd": 1
+      },
+      "warm": {
+        "hits": 3,
+        "builds": 0,
+        "writes": 0,
+        "fallbacks": 0,
+        "hd": 1
+      },
+      "off": {
+        "hits": 0,
+        "builds": 0,
+        "writes": 0,
+        "fallbacks": 0,
+        "hd": 0
+      },
+      "corrupt_rebuild": {
+        "hits": 0,
+        "builds": 1,
+        "writes": 1,
+        "fallbacks": 0,
+        "hd": 1
+      },
+      "changed_source": {
+        "hits": 0,
+        "builds": 1,
+        "writes": 1,
+        "fallbacks": 0,
+        "hd": 1
+      },
+      "changed_player_rig": {
+        "hits": 0,
+        "builds": 3,
+        "writes": 3,
+        "fallbacks": 0,
+        "hd": 1
+      }
+    }
+  },
+  "previews": {
+    "pairs": [
+      {
+        "id": "sample-a-modular-rigid",
+        "kind": "player",
+        "files": [
+          {
+            "file": "sample-a-modular-rigid-rest-textured.png",
+            "view": "rest/textured",
+            "action": 0,
+            "keyframe": 0,
+            "checks": {
+              "coverage": [
+                0.23181,
+                0.23194
+              ],
+              "silhouette_iou": 0.99916,
+              "relative_area_delta": 0.00053,
+              "centroid_delta_ratio": 0.0002,
+              "luma_delta": 0.0016,
+              "chroma_delta_l1": 0.00216
+            }
+          },
+          {
+            "file": "sample-a-modular-rigid-rest-wire.png",
+            "view": "rest/wire",
+            "action": 0,
+            "keyframe": 0,
+            "checks": {
+              "coverage": [
+                0.23181,
+                0.23194
+              ],
+              "silhouette_iou": 0.99916,
+              "relative_area_delta": 0.00053,
+              "centroid_delta_ratio": 0.0002
+            }
+          },
+          {
+            "file": "sample-a-modular-rigid-motion-textured.png",
+            "view": "motion/textured",
+            "action": 0,
+            "keyframe": 2,
+            "checks": {
+              "coverage": [
+                0.19349,
+                0.19367
+              ],
+              "silhouette_iou": 0.99859,
+              "relative_area_delta": 0.0009,
+              "centroid_delta_ratio": 0.00035,
+              "luma_delta": 0.00609,
+              "chroma_delta_l1": 0.00396
+            }
+          },
+          {
+            "file": "sample-a-modular-rigid-motion-wire.png",
+            "view": "motion/wire",
+            "action": 0,
+            "keyframe": 2,
+            "checks": {
+              "coverage": [
+                0.19349,
+                0.19367
+              ],
+              "silhouette_iou": 0.99859,
+              "relative_area_delta": 0.0009,
+              "centroid_delta_ratio": 0.00035
+            }
+          }
+        ],
+        "triangles": [
+          2488,
+          19864
+        ]
+      },
+      {
+        "id": "sample-b-wing-and-eye",
+        "kind": "monster",
+        "files": [
+          {
+            "file": "sample-b-wing-and-eye-rest-textured.png",
+            "view": "rest/textured",
+            "action": 0,
+            "keyframe": 0,
+            "checks": {
+              "coverage": [
+                0.17464,
+                0.17534
+              ],
+              "silhouette_iou": 0.99538,
+              "relative_area_delta": 0.00397,
+              "centroid_delta_ratio": 0.00035,
+              "luma_delta": 0.0002,
+              "chroma_delta_l1": 0.00178
+            }
+          },
+          {
+            "file": "sample-b-wing-and-eye-rest-wire.png",
+            "view": "rest/wire",
+            "action": 0,
+            "keyframe": 0,
+            "checks": {
+              "coverage": [
+                0.21373,
+                0.2138
+              ],
+              "silhouette_iou": 0.99888,
+              "relative_area_delta": 0.00032,
+              "centroid_delta_ratio": 0.0001
+            }
+          },
+          {
+            "file": "sample-b-wing-and-eye-motion-textured.png",
+            "view": "motion/textured",
+            "action": 0,
+            "keyframe": 2,
+            "checks": {
+              "coverage": [
+                0.13815,
+                0.13858
+              ],
+              "silhouette_iou": 0.99576,
+              "relative_area_delta": 0.00315,
+              "centroid_delta_ratio": 0.00037,
+              "luma_delta": 0.00048,
+              "chroma_delta_l1": 0.00203
+            }
+          },
+          {
+            "file": "sample-b-wing-and-eye-motion-wire.png",
+            "view": "motion/wire",
+            "action": 0,
+            "keyframe": 2,
+            "checks": {
+              "coverage": [
+                0.16544,
+                0.16546
+              ],
+              "silhouette_iou": 0.99887,
+              "relative_area_delta": 0.00012,
+              "centroid_delta_ratio": 4e-05
+            }
+          }
+        ],
+        "triangles": [
+          2144,
+          16360
+        ]
+      }
+    ],
+    "thresholds": {
+      "minimum_coverage": 0.0005,
+      "minimum_iou": 0.8,
+      "maximum_relative_area_delta": 0.17,
+      "maximum_centroid_delta_ratio": 0.065,
+      "maximum_luma_delta": 0.095,
+      "maximum_chroma_delta_l1": 0.15
+    },
+    "dimensions_px": [
+      1920,
+      1080
+    ],
+    "contact_sheet": "TEST-FIXTURE-A-B-contact-sheet.png"
+  }
+}
