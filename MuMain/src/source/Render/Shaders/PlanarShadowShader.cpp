@@ -1,3 +1,8 @@
+// 职责：把 CPU 或骨骼 VBO 网格投影成地面阴影。
+// 入口：BeginGL、DrawGL、DrawGPUSkinned。
+// 上游：ZzzBMD 提供世界原点、投影参数和 GPU 位置索引。
+// 下游：BoneUBO、OpenGL、RHI 绘制命令。
+// 不变量：GPU 骨骼绑定与 BMD 材质路径一致；CPU 阴影仍能回退。
 #include "stdafx.h"
 #include "Render/RHI/RHI.h"
 #include "Render/Shaders/PlanarShadowShader.h"
@@ -408,21 +413,15 @@ bool CPlanarShadowShader::BeginGL(const float* bodyOrigin, const float mvp[16], 
         fn_glUniform3fv(m_locBodyOrigin, 1, origin);
         FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
     }
-    if (m_locSx != -1)
-    {
-        fn_glUniform1f(m_locSx, sx);
+    const auto writeScalar = [](GLint location, float value) {
+        if (location == -1)
+            return;
+        fn_glUniform1f(location, value);
         FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
-    }
-    if (m_locSy != -1)
-    {
-        fn_glUniform1f(m_locSy, sy);
-        FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
-    }
-    if (m_locShadowAlpha != -1)
-    {
-        fn_glUniform1f(m_locShadowAlpha, alpha);
-        FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
-    }
+    };
+    writeScalar(m_locSx, sx);
+    writeScalar(m_locSy, sy);
+    writeScalar(m_locShadowAlpha, alpha);
     if (m_locMVP != -1)
     {
         fn_glUniformMatrix4fv(m_locMVP, 1, GL_FALSE, mvp);

@@ -1,3 +1,8 @@
+// 职责：为同一帧的骨骼工作分配常驻线程与参与运算的提交线程。
+// 入口：Dispatch::Run，提交者等待所有工作线程完成。
+// 上游：场景骨骼求值与角色批处理。
+// 下游：作业回调，以固定批次消耗原子工作游标。
+// 不变量：每次只允许一个提交者；禁止在收齐前改动源对象。
 #pragma once
 
 #include <algorithm>
@@ -21,8 +26,10 @@ public:
 
     Dispatch()
     {
-        const auto cpu = std::thread::hardware_concurrency();
-        const std::size_t desired = cpu > 1 ? std::min<std::size_t>(cpu - 1, m_workers.size()) : 0;
+        const auto hardwareThreads = std::thread::hardware_concurrency();
+        if (hardwareThreads <= 1)
+            return;
+        const auto desired = std::min<std::size_t>(hardwareThreads - 1, m_workers.size());
         for (; m_workerCount < desired; ++m_workerCount)
         {
             try

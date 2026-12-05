@@ -1,3 +1,8 @@
+// 职责：驱动 BMD 材质与骨骼着色器的创建、绑定和释放。
+// 入口：CreateGL 与 BindGL。
+// 上游：ZzzBMD 提供缓存几何、骨骼和每次绘制的材质参数。
+// 下游：RHI 负责 BMDFlags，BoneUBO 提供预先上传的骨骼矩阵。
+// 不变量：三个 std140 绑定点和各纹理单元顺序保持不变。
 #include "stdafx.h"
 #include "BMDMeshShader.h"
 #include "ShaderLanguage.h"
@@ -412,6 +417,15 @@ void BMDMeshShader::CreateGL()
     if (!LoadGLShaderFunctions() || !fn_glGetUniformBlockIndex || !fn_glUniformBlockBinding)
         return;
 
+    if (!CompileAndLinkProgram())
+        return;
+    if (!BindUniformBlocks())
+        return;
+    InitializeUniforms();
+}
+
+bool BMDMeshShader::CompileAndLinkProgram()
+{
     // Compile Vertex Shader
     m_VertShader = fn_glCreateShader(GL_VERTEX_SHADER);
     fn_glShaderSource(m_VertShader, 1, &g_szBMDMeshVert, nullptr);
@@ -427,7 +441,7 @@ void BMDMeshShader::CreateGL()
         SDL_Log("[BMDMeshShader] Vertex compilation error: %s", infoLog);
         fn_glDeleteShader(m_VertShader);
         m_VertShader = 0;
-        return;
+        return false;
     }
 
     // Compile Fragment Shader
@@ -445,7 +459,7 @@ void BMDMeshShader::CreateGL()
         fn_glDeleteShader(m_VertShader);
         fn_glDeleteShader(m_FragShader);
         m_VertShader = m_FragShader = 0;
-        return;
+        return false;
     }
 
     // Link Program
@@ -467,9 +481,13 @@ void BMDMeshShader::CreateGL()
         fn_glDeleteShader(m_VertShader);
         fn_glDeleteShader(m_FragShader);
         m_Program = m_VertShader = m_FragShader = 0;
-        return;
+        return false;
     }
+    return true;
+}
 
+bool BMDMeshShader::BindUniformBlocks()
+{
     // Bind GlobalMatrices uniform block to binding point 0, BoneMatrices to binding point 2,
     // and BMDFlags (GLS-09) to binding point 6.
     if (fn_glGetUniformBlockIndex != nullptr && fn_glUniformBlockBinding != nullptr)
@@ -496,10 +514,15 @@ void BMDMeshShader::CreateGL()
         if (!m_BMDFlagsUBO.IsValid())
         {
             DestroyGL();
-            return;
+            return false;
         }
     }
 
+    return true;
+}
+
+void BMDMeshShader::InitializeUniforms()
+{
     // Resolve sampler uniform locations (the only uniforms left outside the BMDFlags UBO —
     // GLSL forbids samplers inside uniform blocks).
     m_LocTex        = fn_glGetUniformLocation(m_Program, "u_Tex");
@@ -629,10 +652,13 @@ void BMDMeshShader::BindGL(int renderMode, float waveOffsetU, float waveOffsetV,
         RHI::UpdateUniformBlock(m_BMDFlagsUBO, &cb, sizeof(cb));
     }
 
-    // Sampler binds -- unchanged, samplers can't live in a UBO. GLP-03: u_Tex/u_ChromeTex1/
-    // u_MetalTex/u_ChromeTex2 are all assigned once, permanently, at CreateGL() time (:494-499)
-    // and SetTexture() no longer rewrites u_Tex per call -- so unlike before, these four calls
-    // can run in any order.
+    BindMaterialTextures(renderMode, texID, chromeTex1ID, metalTexID, chromeTex2ID);
+}
+
+void BMDMeshShader::BindMaterialTextures(int renderMode, GLuint texID, GLuint chromeTex1ID,
+    GLuint metalTexID, GLuint chromeTex2ID)
+{
+    // Texture units are assigned once during initialization; bind only the active material layers.
     if (renderMode == 4 || renderMode == 5 || renderMode == 6 || renderMode == 7)
     {
         SetTexture(chromeTex1ID, 1);

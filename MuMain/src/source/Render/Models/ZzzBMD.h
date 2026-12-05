@@ -10,6 +10,8 @@
 #include "Render/Sprites/TextureScript.h"
 #include "Render/Models/SkeletalIndexRange.h"
 
+struct BITMAP_t;
+
 extern const float (*g_pActiveBoneTransform)[3][4];
 // Bumped by every SetActiveBoneTransform() call — lets BoneUBO detect "the pointer is
 // the same address as last upload, but the content underneath it has changed" (e.g. a
@@ -390,11 +392,41 @@ private:
     BMD(const BMD& b);
     bool OpenPackedModel(const std::wstring& modelPath, std::span<const std::uint8_t> fileData);
 
+    struct MeshDraw
+    {
+        int meshIndex;
+        int meshEnd;
+        int renderFlags;
+        float alpha;
+        int blendMeshIndex;
+        float blendMeshAlpha;
+        float blendMeshTextureCoordU;
+        float blendMeshTextureCoordV;
+        int explicitTextureIndex;
+        int textureIndex;
+        int drawTextureIndex;
+        int finalRenderFlags;
+        float wave;
+        float blendTintAlpha;
+        bool scroll;
+        bool enableLight;
+    };
+
+    void PrepareColorMesh(MeshDraw& draw);
+    bool PrepareChromeMesh(MeshDraw& draw, const Mesh_t& mesh);
+    void PrepareTexturedMesh(MeshDraw& draw, const BITMAP_t& texture);
+    bool PrepareMeshMaterial(MeshDraw& draw, const Mesh_t& mesh, const BITMAP_t& texture);
+    void MaterializeLegacyNormals(const MeshDraw& draw, const Mesh_t& mesh);
+    bool TryDrawShaderMesh(const MeshDraw& draw, int specularMode);
+    void WriteLegacyCorner(const MeshDraw& draw, const Mesh_t& mesh, const Triangle_t& triangle,
+        int corner, int targetCorner, const float* tintedBodyLight);
+    void DrawLegacyMesh(const MeshDraw& draw, const Mesh_t& mesh);
     void RenderMeshRange(int meshIndex, int meshEnd, int renderFlags, float alpha, int blendMeshIndex,
                          float blendMeshAlpha, float blendMeshTextureCoordU, float blendMeshTextureCoordV,
                          int explicitTextureIndex);
     int FindMeshBatchEnd(int meshIndex, int renderFlags, int blendMeshIndex, int hiddenMesh,
                          int explicitTextureIndex) const;
+    void UploadSkinPalette() const;
     bool CanDrawIndexed(int meshIndex) const;
     bool InitPreparedMeshBuffer();
     void DrawPreparedMesh(int meshIndex, int renderFlags, const float* tint, float alpha, bool lightEnabled) const;
