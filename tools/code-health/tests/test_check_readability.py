@@ -1,0 +1,97 @@
+"""Test the repository gate against hand-sized source and documentation fixtures."""
+
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import check_readability as gate
+
+
+class ReadabilityTests(unittest.TestCase):
+    def test_excluded_generated_paths(self) -> None:
+        self.assertFalse(gate.core_path("OpenMU/src/Network/Packets/Client/Test.cs"))
+        self.assertFalse(gate.core_path("OpenMU/src/GameLogic/Attributes/Stats.cs"))
+        self.assertFalse(gate.core_path("OpenMU/src/GameLogic/Some.Designer.cs"))
+        self.assertTrue(gate.core_path("OpenMU/src/Network/PacketHandler.cs"))
+        self.assertTrue(gate.core_path("OpenMU/src/Persistence/Initialization/BalanceV1Initializer.cs"))
+
+    def test_cpp_nested_ternaries_and_lexical_exemptions(self) -> None:
+        source = (
+            'return first ? (second ? left : right) : fallback;\n'
+            'const auto quoted = R"tag( a ? (b ? c : d) : e )tag";\n'
+            '// return first ? (second ? left : right) : fallback;\n'
+            'return enabled ? 7 : 8;\n'
+        )
+        tokens, _ = gate.cpp_tokens(source)
+        self.assertEqual({1}, gate.nested_conditional_sites(tokens))
+
+    def test_python_functions_and_elif_depth(self) -> None:
+        source = (
+            "def sample(value: int) -> int:\n"
+            "    if value > 2:\n"
+            "        return 10\n"
+            "    elif value > 1:\n"
+            "        return (2 if value else 1) if value > 0 else 0\n"
+            "    return 0\n"
+        )
+        functions, ternaries, _ = gate.python_metrics(source)
+        self.assertEqual({5}, ternaries)
+        self.assertEqual([gate.Function(1, 6, 1)], functions)
+
+    def test_csharp_and_cpp_scope_depth(self) -> None:
+        source = (
+            "class Worker {\n"
+            "    static int Test(int count) {\n"
+            "        if (count) {\n"
+            "            for (;;) {\n"
+            "                switch (count) {\n"
+            "                    if (count == 10) { return 0; }\n"
+            "                }\n"
+            "            }\n"
+            "        }\n"
+            "        return 1;\n"
+            "    }\n"
+            "};\n"
+        )
+        tokens, _ = gate.cpp_tokens(source)
+        self.assertEqual([gate.Function(2, 11, 4)], gate.cpp_functions(tokens))
+
+    def test_width_exempts_long_literal_but_not_wide_code(self) -> None:
+        literal = 'const auto payload = "' + "a" * 150 + '";'
+        source = literal + "\n" + "identifier " * 12 + "\n"
+        _, spans = gate.cpp_tokens(source)
+        self.assertEqual([2], gate.wide_lines(source, spans, 120))
+
+    def test_ratchet_distinguishes_growth_from_focus(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = "tools/example.py"
+            (root / "tools").mkdir()
+            (root / path).write_text("pass\n" * 1002, encoding="utf-8")
+            previous = {path: {"lines": 1001, "wide140": 0}}
+            _, _, failures = gate.scan(root, [path], previous, snapshot=False)
+            self.assertEqual([f"{path}: historical file grew from 1001 to 1002 lines"], failures)
+
+    def test_documentation_checks_links_html_and_inline_source(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "docs").mkdir()
+            (root / "app").mkdir()
+            (root / "app/work.py").touch()
+            (root / "docs/a.md").write_text(
+                "[works](../app/work.py#main)\n"
+                "[missing]: ../app/no.py\n"
+                '<a href="../app/work.py">works</a>\n'
+                "Source: \x60app/work.py\x60\n"
+                "\x60\x60\x60\n[example](../not-real.py)\n\x60\x60\x60\n",
+                encoding="utf-8",
+            )
+            checked, broken = gate.documentation(root, ["docs/a.md"])
+            self.assertEqual(4, checked)
+            self.assertEqual(["docs/a.md:2: missing documentation path: ../app/no.py"], broken)
+
+
+if __name__ == "__main__":
+    unittest.main()
