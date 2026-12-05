@@ -1,9 +1,13 @@
-///////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////
+// Purpose: render inventory and item information; dispatch inventory UI actions.
+// Start here: RenderItemInfo, RenderRepairInfo and SendRequestUse.
+// Zen display and repair pricing live in InventoryItemPricing.cpp.
+// Eligibility, trade and disposal rules live in InventoryItemEligibility.cpp.
+// Invariant: item identity, player/server price authority and UI ordering remain unchanged.
 
 #include "Network/Server/SoloBudgetSheet.h"
 #include "Network/Server/SoloItemSheet.h"
 #include "stdafx.h"
+#include "Engine/Object/InventoryItemIdentity.h"
 #include "Core/Platform/GameTextDC.h"
 #include "Core/Platform/BundledFonts.h"
 #include "UI/Items/TooltipRows.h"
@@ -187,13 +191,6 @@ BYTE BuyItem[4];
 static int iStateNum = 4;
 
 // ※
-
-static bool IsDivineArchangelWeaponItem(int itemType)
-{
-    return itemType == ITEM_DIVINE_SWORD_OF_ARCHANGEL || itemType == ITEM_DIVINE_CB_OF_ARCHANGEL ||
-           itemType == ITEM_DIVINE_STAFF_OF_ARCHANGEL || itemType == ITEM_DIVINE_STICK_OF_ARCHANGEL ||
-           itemType == ITEM_DIVINE_SCEPTER_OF_ARCHANGEL;
-}
 
 static bool IsDivineArchangelWeaponModel(int modelType)
 {
@@ -421,7 +418,9 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
         }
         else
         {
-            MuGameTextExtent(g_pRenderText->GetFontDC(), rows[i].text.c_str(), lstrlen(rows[i].text.c_str()), &TextSize);
+            const wchar_t* rowText = rows[i].text.c_str();
+            const int rowLength = lstrlen(rowText);
+            MuGameTextExtent(g_pRenderText->GetFontDC(), rowText, rowLength, &TextSize);
             if (fWidth < TextSize.cx)
                 fWidth = TextSize.cx;
         }
@@ -594,7 +593,9 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
                 }
                 const float available = fWidth - 2.f;
                 const float gaps = (numTableCols - 1) * colGapVirt;
-                const float ratio = std::min(1.f, std::max(1.f, available - gaps) / std::max(1.f, totalTableVirt - gaps));
+                const float availableContentWidth = std::max(1.f, available - gaps);
+                const float unscaledContentWidth = std::max(1.f, totalTableVirt - gaps);
+                const float ratio = std::min(1.f, availableContentWidth / unscaledContentWidth);
                 for (int c = 0; c < numTableCols; ++c) colWidthVirt[c] *= ratio;
                 totalTableVirt = gaps + (totalTableVirt - gaps) * ratio;
                 float colX = fsx + (available - totalTableVirt) * .5f;
@@ -608,7 +609,9 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
                     if (len > 0)
                     {
                         wcsncpy_s(cellBuf, start, std::min<size_t>(len, std::size(cellBuf) - 1));
-                        g_pRenderText->RenderText(colX, fsy, cellBuf, colWidthVirt[colIdx], std::max(1.f, lineHeights[i]), RT3_SORT_CENTER_FIT, &TextSize);
+                        const float cellHeight = std::max(1.f, lineHeights[i]);
+                        g_pRenderText->RenderText(colX, fsy, cellBuf, colWidthVirt[colIdx], cellHeight,
+                                                  RT3_SORT_CENTER_FIT, &TextSize);
                     }
                     colX += colWidthVirt[colIdx] + colGapVirt;
                     ++colIdx;
@@ -619,8 +622,9 @@ void RenderTipTextList(const int sx, const int sy, int TextNum, int Tab, int iSo
             }
             else
             {
-                const int align = verticalFit >= 1.f ? iSort :
-                    (iSort == RT3_SORT_LEFT ? RT3_SORT_LEFT_FIT : RT3_SORT_CENTER_FIT);
+                int align = iSort;
+                if (!(verticalFit >= 1.f))
+                    align = iSort == RT3_SORT_LEFT ? RT3_SORT_LEFT_FIT : RT3_SORT_CENTER_FIT;
                 g_pRenderText->RenderText(fsx, fsy, rows[i].text.c_str(), fWidth - 2,
                                           std::max(1.f, lineHeights[i]), align, &TextSize);
             }
@@ -1339,442 +1343,6 @@ void ComputeItemInfo(int iHelpItem)
     }
 }
 
-unsigned int getGoldColor(DWORD Gold)
-{
-    if (Gold >= 10000000)
-    {
-        return (255 << 24) + (0 << 16) + (0 << 8) + (255);
-    }
-    else if (Gold >= 1000000)
-    {
-        return (255 << 24) + (0 << 16) + (150 << 8) + (255);
-    }
-    else if (Gold >= 100000)
-    {
-        return (255 << 24) + (24 << 16) + (201 << 8) + (0);
-    }
-
-    return (255 << 24) + (150 << 16) + (220 << 8) + (255);
-}
-
-void ConvertGold(double dGold, wchar_t* szText, int iDecimals /*= 0*/)
-{
-    wchar_t szTemp[256];
-    int     iCipherCnt  = 0;
-    auto    dwValueTemp = (DWORD)dGold;
-
-    while (dwValueTemp / 1000 > 0)
-    {
-        iCipherCnt  = iCipherCnt + 3;
-        dwValueTemp = dwValueTemp / 1000;
-    }
-
-    mu_swprintf(szText, L"%d", dwValueTemp);
-
-    while (iCipherCnt > 0)
-    {
-        dwValueTemp = (DWORD)dGold;
-        dwValueTemp = (dwValueTemp % (int)pow(10.f, (float)iCipherCnt)) / (int)pow(10.f, (float)(iCipherCnt - 3));
-        mu_swprintf(szTemp, L",%03d", dwValueTemp);
-        wcscat(szText, szTemp);
-        iCipherCnt = iCipherCnt - 3;
-    }
-
-    if (iDecimals > 0)
-    {
-        dwValueTemp = (int)(dGold * pow(10.f, (float)iDecimals)) % (int)pow(10.f, (float)iDecimals);
-        mu_swprintf(szTemp, L".%d", dwValueTemp);
-        wcscat(szText, szTemp);
-    }
-}
-
-void ConvertGold64(__int64 Gold, wchar_t* Text)
-{
-    int Gold1 = Gold % 1000;
-    int Gold2 = Gold % 1000000 / 1000;
-    int Gold3 = Gold % 1000000000 / 1000000;
-    int Gold4 = Gold % 1000000000000 / 1000000000;
-    int Gold5 = Gold % 1000000000000000 / 1000000000000;
-    int Gold6 = Gold / 1000000000000000;
-    if (Gold >= 1000000000000000)
-        mu_swprintf(Text, L"%d,%03d,%03d,%03d,%03d,%03d", Gold6, Gold5, Gold4, Gold3, Gold2, Gold1);
-    else if (Gold >= 1000000000000)
-        mu_swprintf(Text, L"%d,%03d,%03d,%03d,%03d", Gold5, Gold4, Gold3, Gold2, Gold1);
-    else if (Gold >= 1000000000)
-        mu_swprintf(Text, L"%d,%03d,%03d,%03d", Gold4, Gold3, Gold2, Gold1);
-    else if (Gold >= 1000000)
-        mu_swprintf(Text, L"%d,%03d,%03d", Gold3, Gold2, Gold1);
-    else if (Gold >= 1000)
-        mu_swprintf(Text, L"%d,%03d", Gold2, Gold1);
-    else
-        mu_swprintf(Text, L"%d", Gold1);
-}
-
-void ConvertTaxGold(DWORD Gold, wchar_t* Text)
-{
-    Gold += ((LONGLONG)Gold * g_pNPCShop->GetTaxRate()) / 100;
-
-    int Gold1 = Gold % 1000;
-    int Gold2 = Gold % 1000000 / 1000;
-    int Gold3 = Gold % 1000000000 / 1000000;
-    int Gold4 = Gold / 1000000000;
-    if (Gold >= 1000000000)
-        mu_swprintf(Text, L"%d,%03d,%03d,%03d", Gold4, Gold3, Gold2, Gold1);
-    else if (Gold >= 1000000)
-        mu_swprintf(Text, L"%d,%03d,%03d", Gold3, Gold2, Gold1);
-    else if (Gold >= 1000)
-        mu_swprintf(Text, L"%d,%03d", Gold2, Gold1);
-    else
-        mu_swprintf(Text, L"%d", Gold1);
-}
-
-void ConvertChaosTaxGold(DWORD Gold, wchar_t* Text)
-{
-    Gold += ((LONGLONG)Gold * g_nChaosTaxRate) / 100;
-
-    int Gold1 = Gold % 1000;
-    int Gold2 = Gold % 1000000 / 1000;
-    int Gold3 = Gold % 1000000000 / 1000000;
-    int Gold4 = Gold / 1000000000;
-    if (Gold >= 1000000000)
-        mu_swprintf(Text, L"%d,%03d,%03d,%03d", Gold4, Gold3, Gold2, Gold1);
-    else if (Gold >= 1000000)
-        mu_swprintf(Text, L"%d,%03d,%03d", Gold3, Gold2, Gold1);
-    else if (Gold >= 1000)
-        mu_swprintf(Text, L"%d,%03d", Gold2, Gold1);
-    else
-        mu_swprintf(Text, L"%d", Gold1);
-}
-
-int64_t CalcRepairCost(int64_t ItemValue, int Durability, int MaxDurability, short Type, bool SelfRepair)
-{
-    if (MaxDurability <= 0 || Durability >= MaxDurability || ItemValue < 0)
-        return 0;
-    // Cap ItemValue at 400M
-    int64_t repairGold = std::min<int64_t>(ItemValue, 400000000LL);
-
-    // Calculate percentage of durability lost
-    float percent = 1.f - static_cast<float>(Durability) / MaxDurability;
-    if (percent > 0.f)
-    {
-        // Repair cost calculation
-        double       fRoot             = sqrt(static_cast<double>(repairGold));
-        double       fRootRoot         = sqrt(fRoot);
-        const double repairCoefficient = GameConfig::GetInstance().IsSoloBalanceEnabled() ? 3.0 : 3.5;
-        repairGold                     = static_cast<int64_t>(repairCoefficient * fRoot * fRootRoot * percent) + 1;
-
-        // Adjust for 0 durability
-        if (Durability <= 0)
-        {
-            if (Type == ITEM_DARK_HORSE_ITEM || Type == ITEM_DARK_RAVEN_ITEM)
-            {
-                repairGold *= 2;
-            }
-            else
-            {
-                repairGold = static_cast<int64_t>(repairGold * 1.4);
-            }
-        }
-    }
-    else
-    {
-        repairGold = 0;  // No cost if no durability loss
-    }
-
-    if (SelfRepair)
-    {
-        // +150% adjustment for self-repair (vs doing it in shop)
-        repairGold = static_cast<int64_t>(repairGold * 2.5);
-    }
-
-    // Round cost to the nearest 100 or 10
-    if (repairGold >= 1000)
-    {
-        repairGold = (repairGold / 100) * 100;
-    }
-    else if (repairGold >= 100)
-    {
-        repairGold = (repairGold / 10) * 10;
-    }
-
-    return GameConfig::GetInstance().ScaleSoloPrice(repairGold);
-}
-
-int64_t CalcSelfRepairCost(int64_t ItemValue, int Durability, int MaxDurability, short Type)
-{
-    return CalcRepairCost(ItemValue, Durability, MaxDurability, Type, true);
-}
-
-int64_t ConvertRepairGold(int64_t Gold, int Durability, int MaxDurability, short Type, wchar_t* Text)
-{
-    int64_t repairGold = 0;
-
-    if (g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_NPCSHOP) && g_pNPCShop->IsRepairShop())
-    {
-        repairGold = CalcRepairCost(Gold, Durability, MaxDurability, Type, false);
-    }
-    else if (g_pMyInventory->IsVisible() && !g_pNPCShop->IsVisible())
-    {
-        repairGold = CalcRepairCost(Gold, Durability, MaxDurability, Type, true);
-    }
-
-    ConvertGold(repairGold, Text);
-
-    return repairGold;
-}
-
-void RepairAllGold(void)
-{
-    wchar_t text[100];
-
-    AllRepairGold = 0;
-
-    for (int i = 0; CharacterMachine != nullptr && i < MAX_EQUIPMENT; ++i)
-    {
-        if (CharacterMachine->Equipment[i].Type >= 0 && CharacterMachine->Equipment[i].Type < MAX_ITEM)
-        {
-            ITEM*           ip = &CharacterMachine->Equipment[i];
-            ITEM_ATTRIBUTE* p  = &ItemAttribute[ip->Type];
-
-            int Level         = ip->Level;
-            int maxDurability = CalcMaxDurability(ip, p, Level);
-
-            if (IsRepairBan(ip) == true)
-            {
-                continue;
-            }
-
-            //. check durability
-            if (ip->Durability < maxDurability)
-            {
-                int gold = ConvertRepairGold(ItemValue(ip, 2), ip->Durability, maxDurability, ip->Type, text);
-
-                if (Check_LuckyItem(ip->Type))
-                    gold = 0;
-                AllRepairGold += gold;
-            }
-        }
-    }
-
-    ITEM*                          pItem   = NULL;
-    SEASON3B::CNewUIInventoryCtrl* pInvCtl = (g_pMyInventory != nullptr) ? g_pMyInventory->GetInventoryCtrl() : nullptr;
-    for (int i = 0; pInvCtl != nullptr && i < (int)(pInvCtl->GetNumberOfItems()); ++i)
-    {
-        pItem = pInvCtl->GetItem(i);
-
-        if (pItem && pItem->Type >= 0 && pItem->Type < MAX_ITEM)
-        {
-            ITEM_ATTRIBUTE* p = &ItemAttribute[pItem->Type];
-
-            int Level         = pItem->Level;
-            int maxDurability = CalcMaxDurability(pItem, p, Level);
-
-            if (pItem->Type >= ITEM_POTION + 55 && pItem->Type <= ITEM_POTION + 57)
-            {
-                continue;
-            }
-            //. item filtering
-            if ((pItem->Type >= ITEM_HELPER && pItem->Type <= ITEM_DARK_RAVEN_ITEM) ||
-                pItem->Type == ITEM_TRANSFORMATION_RING || pItem->Type == ITEM_SPIRIT)
-                continue;
-            if (pItem->Type == ITEM_BOLT || pItem->Type == ITEM_ARROWS || pItem->Type >= ITEM_POTION)
-                continue;
-            if (pItem->Type >= ITEM_ORB_OF_TWISTING_SLASH && pItem->Type <= ITEM_ORB_OF_DEATH_STAB)
-                continue;
-            if ((pItem->Type >= ITEM_LOCHS_FEATHER && pItem->Type <= ITEM_WEAPON_OF_ARCHANGEL) ||
-                pItem->Type == ITEM_POTION + 21)
-                continue;
-            if (pItem->Type == ITEM_WIZARDS_RING)
-                continue;
-            if (pItem->Type == ITEM_MOONSTONE_PENDANT)
-                continue;
-
-            if (pItem->Type >= ITEM_HELPER + 46 && pItem->Type <= ITEM_HELPER + 48)
-            {
-                continue;
-            }
-            if (pItem->Type >= ITEM_HELPER + 125 && pItem->Type <= ITEM_HELPER + 127)
-            {
-                continue;
-            }
-            if (pItem->Type >= ITEM_POTION + 145 && pItem->Type <= ITEM_POTION + 150)
-            {
-                continue;
-            }
-            if (pItem->Type >= ITEM_POTION + 58 && pItem->Type <= ITEM_POTION + 62)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_POTION + 53)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_HELPER + 43 || pItem->Type == ITEM_HELPER + 44 || pItem->Type == ITEM_HELPER + 45)
-            {
-                continue;
-            }
-            if (pItem->Type >= ITEM_POTION + 70 && pItem->Type <= ITEM_POTION + 71)
-            {
-                continue;
-            }
-            if (pItem->Type >= ITEM_POTION + 72 && pItem->Type <= ITEM_POTION + 77)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_HELPER + 59)
-            {
-                continue;
-            }
-            if (pItem->Type >= ITEM_HELPER + 54 && pItem->Type <= ITEM_HELPER + 58)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_HELPER + 60)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_HELPER + 61)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_POTION + 91)
-            {
-                continue;
-            }
-            if (pItem->Type >= ITEM_POTION + 92 && pItem->Type <= ITEM_POTION + 93)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_POTION + 95)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_POTION + 95)
-            {
-                continue;
-            }
-            if (pItem->Type >= ITEM_HELPER + 62 && pItem->Type <= ITEM_HELPER + 63)
-            {
-                continue;
-            }
-            if (pItem->Type >= ITEM_POTION + 97 && pItem->Type <= ITEM_POTION + 98)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_POTION + 140)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_POTION + 96)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_DEMON || pItem->Type == ITEM_SPIRIT_OF_GUARDIAN)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_PET_RUDOLF)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_PET_PANDA)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_PET_UNICORN)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_PET_SKELETON)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_SNOWMAN_TRANSFORMATION_RING)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_PANDA_TRANSFORMATION_RING)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_SKELETON_TRANSFORMATION_RING)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_HELPER + 69)
-                continue;
-            if (pItem->Type == ITEM_HELPER + 70)
-                continue;
-
-            if (pItem->Type == ITEM_HORN_OF_FENRIR)
-                continue;
-
-            if (pItem->Type == ITEM_HELPER + 66)
-                continue;
-
-            if (pItem->Type == ITEM_HELPER + 71 || pItem->Type == ITEM_HELPER + 72 || pItem->Type == ITEM_HELPER + 73 ||
-                pItem->Type == ITEM_HELPER + 74 || pItem->Type == ITEM_HELPER + 75)
-                continue;
-
-            if (pItem->Type == ITEM_HELPER + 81)
-                continue;
-            if (pItem->Type == ITEM_HELPER + 82)
-                continue;
-            if (pItem->Type == ITEM_HELPER + 93)
-                continue;
-            if (pItem->Type == ITEM_HELPER + 94)
-                continue;
-
-            if (pItem->Type >= ITEM_TYPE_CHARM_MIXWING + EWS_BEGIN && pItem->Type <= ITEM_TYPE_CHARM_MIXWING + EWS_END)
-            {
-                continue;
-            }
-            if (pItem->Type == ITEM_HELPER + 97 || pItem->Type == ITEM_HELPER + 98 || pItem->Type == ITEM_POTION + 91)
-                continue;
-
-            if (pItem->Type == ITEM_HELPER + 121)
-                continue;
-
-#ifdef LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-            if (g_pMyInventory->IsInvenItem(pItem->Type))
-                continue;
-
-#endif  //LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-
-            if (pItem->Type >= ITEM_WING + 130 && pItem->Type <= ITEM_WING + 134)
-                continue;
-            if (pItem->Type == ITEM_HELPER + 109)
-                continue;
-            if (pItem->Type == ITEM_HELPER + 110)
-                continue;
-            if (pItem->Type == ITEM_HELPER + 111)
-                continue;
-            if (pItem->Type == ITEM_HELPER + 112)
-                continue;
-            if (pItem->Type == ITEM_HELPER + 113)
-                continue;
-            if (pItem->Type == ITEM_HELPER + 114)
-                continue;
-            if (pItem->Type == ITEM_HELPER + 115)
-                continue;
-            if (pItem->Type == ITEM_HELPER + 107)
-                continue;
-
-            if (Check_ItemAction(pItem, eITEM_REPAIR))
-                continue;
-
-            //. check durability
-            if (pItem->Durability < maxDurability)
-            {
-                int gold = ConvertRepairGold(ItemValue(pItem, 2), pItem->Durability, maxDurability, pItem->Type, text);
-                if (Check_LuckyItem(pItem->Type))
-                    gold = 0;
-                AllRepairGold += gold;
-            }
-        }
-    }
-}
-
 int InventoryStartX;
 int InventoryStartY;
 int ShopInventoryStartX;
@@ -1790,7 +1358,8 @@ int GuildListStartY;
 int SommonTable[] = {2, 7, 14, 8, 9, 41};
 
 wchar_t ChaosEventName[][100] = {
-    L"히돼?고향 여행권", L"펜티엄4 컴퓨터",      L"디지탈카메라",     L"로지텍 무선 마우스+키보드 세트",
+    L"히돼?고향 여행권", L"펜티엄4 컴퓨터", L"디지탈카메라",
+    L"로지텍 무선 마우스+키보드 세트",
     L"256M 램",          L"6개?잡지 구독권",     L"문화상품권(만원)", L"뮤 머그컵",
     L"뮤 T셔츠",         L"뮤 10시간 무료이용권"};
 
@@ -2926,7 +2495,8 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
     }
     else if (ip->Type == ITEM_SPIRIT)
     {
-        const wchar_t* spiritFormat = (std::strcmp(I18N::GetCurrentLocale(), "zh-CN") == 0) ? L"%ls·%ls" : L"%ls of %ls";
+        const bool usesChineseSpiritName = std::strcmp(I18N::GetCurrentLocale(), "zh-CN") == 0;
+        const wchar_t* spiritFormat = usesChineseSpiritName ? L"%ls·%ls" : L"%ls of %ls";
         switch (Level)
         {
             case 0:
@@ -5483,7 +5053,9 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
             TextListColor[TextNum] = TEXT_COLOR_RED;
             TextBold[TextNum]      = false;
             TextNum++;
-            mu_swprintf(TextList[TextNum], I18N::Game::LackingD, ip->RequireLevel - Network::SoloSheet::HeroStats().Resolve(0, CharacterAttribute->Level));
+            const int heroLevel = Network::SoloSheet::HeroStats().Resolve(0, CharacterAttribute->Level);
+            const int missingLevels = ip->RequireLevel - heroLevel;
+            mu_swprintf(TextList[TextNum], I18N::Game::LackingD, missingLevels);
             TextListColor[TextNum] = TEXT_COLOR_RED;
             TextBold[TextNum]      = false;
             TextNum++;
@@ -5537,7 +5109,8 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
         mu_swprintf(TextList[TextNum], I18N::Game::StrengthRequirementD, ip->RequireStrength - si_iNeedStrength);
 
         WORD Strength;
-        Strength = Network::SoloSheet::HeroStats().Resolve(1, CharacterAttribute->Strength + CharacterAttribute->AddStrength);
+        const int localStrength = CharacterAttribute->Strength + CharacterAttribute->AddStrength;
+        Strength = Network::SoloSheet::HeroStats().Resolve(1, localStrength);
         if (Strength < ip->RequireStrength - si_iNeedStrength)
         {
             TextListColor[TextNum] = TEXT_COLOR_RED;
@@ -5567,7 +5140,8 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
     {
         mu_swprintf(TextList[TextNum], I18N::Game::AgilityRequirementD, ip->RequireDexterity - si_iNeedDex);
         WORD Dexterity;
-        Dexterity = Network::SoloSheet::HeroStats().Resolve(2, CharacterAttribute->Dexterity + CharacterAttribute->AddDexterity);
+        const int localDexterity = CharacterAttribute->Dexterity + CharacterAttribute->AddDexterity;
+        Dexterity = Network::SoloSheet::HeroStats().Resolve(2, localDexterity);
         if (Dexterity < (ip->RequireDexterity - si_iNeedDex))
         {
             TextListColor[TextNum] = TEXT_COLOR_RED;
@@ -5599,7 +5173,8 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
         mu_swprintf(TextList[TextNum], I18N::Game::StaminaRequirementD, ip->RequireVitality);
 
         WORD Vitality;
-        Vitality = Network::SoloSheet::HeroStats().Resolve(3, CharacterAttribute->Vitality + CharacterAttribute->AddVitality);
+        const int localVitality = CharacterAttribute->Vitality + CharacterAttribute->AddVitality;
+        Vitality = Network::SoloSheet::HeroStats().Resolve(3, localVitality);
         if (Vitality < ip->RequireVitality)
         {
             TextListColor[TextNum] = TEXT_COLOR_RED;
@@ -5648,7 +5223,8 @@ void RenderItemInfo(int sx, int sy, ITEM* ip, bool Sell, int Inventype, bool bIt
         mu_swprintf(TextList[TextNum], I18N::Game::CharismaRequirementD, ip->RequireCharisma);
 
         WORD Charisma;
-        Charisma = Network::SoloSheet::HeroStats().Resolve(5, CharacterAttribute->Charisma + CharacterAttribute->AddCharisma);
+        const int localCharisma = CharacterAttribute->Charisma + CharacterAttribute->AddCharisma;
+        Charisma = Network::SoloSheet::HeroStats().Resolve(5, localCharisma);
         if (Charisma < ip->RequireCharisma)
         {
             TextListColor[TextNum] = TEXT_COLOR_RED;
@@ -7056,8 +6632,9 @@ struct GroundItemLabelCacheKey
 
     bool operator==(const GroundItemLabelCacheKey& other) const
     {
-        return FontRevision == other.FontRevision && this->Type == other.Type && this->Level == other.Level && this->ExcellentFlags == other.ExcellentFlags &&
-               this->AncientDiscriminator == other.AncientDiscriminator && this->FeatureFlags == other.FeatureFlags;
+        return FontRevision == other.FontRevision && Type == other.Type && Level == other.Level &&
+               ExcellentFlags == other.ExcellentFlags && AncientDiscriminator == other.AncientDiscriminator &&
+               FeatureFlags == other.FeatureFlags;
     }
 };
 
@@ -8106,571 +7683,6 @@ int CompareItem(ITEM item1, ITEM item2)
 
 bool       EquipmentItem = false;
 extern int BuyCost;
-
-bool IsPartChargeItem(ITEM* pItem)
-{
-    if ((pItem->Type >= ITEM_HELPER + 46 && pItem->Type <= ITEM_HELPER + 48) || (pItem->Type == ITEM_POTION + 54) ||
-        (pItem->Type >= ITEM_POTION + 58 && pItem->Type <= ITEM_POTION + 62) ||
-        (pItem->Type >= ITEM_POTION + 145 && pItem->Type <= ITEM_POTION + 150) ||
-        (pItem->Type >= ITEM_HELPER + 125 && pItem->Type <= ITEM_HELPER + 127) || pItem->Type == ITEM_POTION + 53 ||
-        (pItem->Type >= ITEM_HELPER + 43 && pItem->Type <= ITEM_HELPER + 45) ||
-        (pItem->Type >= ITEM_POTION + 70 && pItem->Type <= ITEM_POTION + 71) ||
-        (pItem->Type >= ITEM_POTION + 72 && pItem->Type <= ITEM_POTION + 77) || (pItem->Type == ITEM_HELPER + 59) ||
-        (pItem->Type >= ITEM_HELPER + 54 && pItem->Type <= ITEM_HELPER + 58) ||
-        (pItem->Type >= ITEM_POTION + 78 && pItem->Type <= ITEM_POTION + 82) || (pItem->Type == ITEM_HELPER + 60) ||
-        (pItem->Type == ITEM_HELPER + 61) || (pItem->Type == ITEM_POTION + 91) ||
-        (pItem->Type >= ITEM_POTION + 92 && pItem->Type <= ITEM_POTION + 93) || (pItem->Type == ITEM_POTION + 95) ||
-        (pItem->Type == ITEM_POTION + 94) || (pItem->Type >= ITEM_HELPER + 62 && pItem->Type <= ITEM_HELPER + 63) ||
-        (pItem->Type >= ITEM_POTION + 97 && pItem->Type <= ITEM_POTION + 98) || (pItem->Type == ITEM_POTION + 96) ||
-        (pItem->Type == ITEM_DEMON || pItem->Type == ITEM_SPIRIT_OF_GUARDIAN) || (pItem->Type == ITEM_HELPER + 69) ||
-        (pItem->Type == ITEM_HELPER + 70) || pItem->Type == ITEM_HELPER + 81 || pItem->Type == ITEM_HELPER + 82 ||
-        pItem->Type == ITEM_HELPER + 93 || pItem->Type == ITEM_HELPER + 94 || pItem->Type == ITEM_HELPER + 107 ||
-        pItem->Type == ITEM_HELPER + 104 || pItem->Type == ITEM_HELPER + 105 || pItem->Type == ITEM_HELPER + 103 ||
-        pItem->Type == ITEM_POTION + 133 || pItem->Type == ITEM_HELPER + 109 || pItem->Type == ITEM_HELPER + 110 ||
-        pItem->Type == ITEM_HELPER + 111 || pItem->Type == ITEM_HELPER + 112 || pItem->Type == ITEM_HELPER + 113 ||
-        pItem->Type == ITEM_HELPER + 114 || pItem->Type == ITEM_HELPER + 115 || pItem->Type == ITEM_POTION + 112 ||
-        pItem->Type == ITEM_POTION + 113 || pItem->Type == ITEM_POTION + 120 || pItem->Type == ITEM_POTION + 123 ||
-        pItem->Type == ITEM_POTION + 124 || pItem->Type == ITEM_POTION + 134 || pItem->Type == ITEM_POTION + 135 ||
-        pItem->Type == ITEM_POTION + 136 || pItem->Type == ITEM_POTION + 137 || pItem->Type == ITEM_POTION + 138 ||
-        pItem->Type == ITEM_POTION + 139 || pItem->Type == ITEM_WING + 130 || pItem->Type == ITEM_WING + 131 ||
-        pItem->Type == ITEM_WING + 132 || pItem->Type == ITEM_WING + 133 || pItem->Type == ITEM_WING + 134 ||
-        pItem->Type == ITEM_WING + 135 || pItem->Type == ITEM_HELPER + 116 || pItem->Type == ITEM_PET_UNICORN ||
-        pItem->Type == ITEM_HELPER + 124 || pItem->Type == ITEM_POTION + 114 || pItem->Type == ITEM_POTION + 115 ||
-        pItem->Type == ITEM_POTION + 116 || pItem->Type == ITEM_POTION + 117 || pItem->Type == ITEM_POTION + 118 ||
-        pItem->Type == ITEM_POTION + 119 || pItem->Type == ITEM_POTION + 126 || pItem->Type == ITEM_POTION + 127 ||
-        pItem->Type == ITEM_POTION + 128 || pItem->Type == ITEM_POTION + 129 || pItem->Type == ITEM_POTION + 130 ||
-        pItem->Type == ITEM_POTION + 131 || pItem->Type == ITEM_POTION + 132 || pItem->Type == ITEM_HELPER + 121 ||
-        pItem->Type == ITEM_POTION + 140)
-    {
-        return true;
-    }
-
-    return false;
-}
-
-bool IsHighValueItem(ITEM* pItem)
-{
-    int iLevel = pItem->Level;
-
-    if (pItem->Type == ITEM_HORN_OF_DINORANT || pItem->Type == ITEM_JEWEL_OF_BLESS ||
-        pItem->Type == ITEM_JEWEL_OF_SOUL || pItem->Type == ITEM_JEWEL_OF_LIFE ||
-        pItem->Type == ITEM_JEWEL_OF_CREATION || pItem->Type == ITEM_JEWEL_OF_CHAOS ||
-        pItem->Type == ITEM_JEWEL_OF_GUARDIAN || pItem->Type == ITEM_PACKED_JEWEL_OF_BLESS ||
-        pItem->Type == ITEM_PACKED_JEWEL_OF_SOUL ||
-        (pItem->Type >= ITEM_WING && pItem->Type <= ITEM_WINGS_OF_DARKNESS) || pItem->Type == ITEM_DARK_HORSE_ITEM ||
-        pItem->Type == ITEM_DARK_RAVEN_ITEM || pItem->Type == ITEM_CAPE_OF_LORD ||
-        (pItem->Type >= ITEM_WING_OF_STORM && pItem->Type <= ITEM_WING_OF_DIMENSION) ||
-        pItem->AncientDiscriminator > 0 || IsDivineArchangelWeaponItem(pItem->Type) ||
-        pItem->Type == ITEM_LOCHS_FEATHER || pItem->Type == ITEM_FRUITS || pItem->Type == ITEM_WEAPON_OF_ARCHANGEL ||
-        pItem->Type == ITEM_SPIRIT || (pItem->Type >= ITEM_GEMSTONE && pItem->Type <= ITEM_HIGHER_REFINE_STONE) ||
-        (iLevel > 6 && pItem->Type < ITEM_WING) || pItem->ExcellentFlags > 0 ||
-        (pItem->Type >= ITEM_CLAW_OF_BEAST && pItem->Type <= ITEM_HORN_OF_FENRIR) ||
-        pItem->Type == ITEM_FLAME_OF_CONDOR || pItem->Type == ITEM_FEATHER_OF_CONDOR ||
-        pItem->Type == ITEM_POTION + 121 || pItem->Type == ITEM_POTION + 122 || pItem->Type == ITEM_WING + 130 ||
-        pItem->Type == ITEM_WING + 131 || pItem->Type == ITEM_WING + 132 || pItem->Type == ITEM_WING + 133 ||
-        pItem->Type == ITEM_WING + 134 || pItem->Type == ITEM_WING + 135 || pItem->Type == ITEM_PET_PANDA ||
-        pItem->Type == ITEM_PANDA_TRANSFORMATION_RING || pItem->Type == ITEM_SKELETON_TRANSFORMATION_RING ||
-        pItem->Type == ITEM_PET_SKELETON || pItem->Type == ITEM_DEMON || pItem->Type == ITEM_SPIRIT_OF_GUARDIAN ||
-        pItem->Type == ITEM_HELPER + 109 || pItem->Type == ITEM_HELPER + 110 || pItem->Type == ITEM_HELPER + 111 ||
-        pItem->Type == ITEM_HELPER + 112 || pItem->Type == ITEM_HELPER + 113 || pItem->Type == ITEM_HELPER + 114 ||
-        pItem->Type == ITEM_HELPER + 115 || pItem->Type == ITEM_POTION + 112 || pItem->Type == ITEM_POTION + 113 ||
-        (pItem->Type == ITEM_WIZARDS_RING && iLevel == 0)
-#ifdef LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-        || (g_pMyInventory->IsInvenItem(pItem->Type) && pItem->Durability == 255)
-#endif  //LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-        || (pItem->Type >= ITEM_CAPE_OF_FIGHTER && pItem->Type <= ITEM_CAPE_OF_OVERRULE)
-#ifdef KJH_FIX_SELL_LUCKYITEM
-        || (Check_ItemAction(pItem, eITEM_SELL) && pItem->Durability > 0)
-#endif  // KJH_FIX_SELL_LUCKYITEM
-        || (COMGEM::isCompiledGem(pItem)))
-    {
-        if (true == pItem->bPeriodItem && false == pItem->bExpiredPeriod)
-        {
-            return false;
-        }
-        else if (pItem->Type == ITEM_PET_PANDA || pItem->Type == ITEM_PANDA_TRANSFORMATION_RING ||
-                 pItem->Type == ITEM_DEMON || pItem->Type == ITEM_SPIRIT_OF_GUARDIAN ||
-                 pItem->Type == ITEM_SKELETON_TRANSFORMATION_RING || pItem->Type == ITEM_PET_SKELETON)
-        {
-            if (true == pItem->bPeriodItem && true == pItem->bExpiredPeriod)
-            {
-                return true;
-            }
-            else
-                return false;
-        }
-        return true;
-    }
-
-    return false;
-}
-
-bool IsPersonalShopBan(ITEM* pItem)
-{
-    if (pItem == NULL)
-    {
-        return false;
-    }
-
-#if defined(KJH_FIX_PERSONALSHOP_BAN_CASHITEM) || defined(KJH_ADD_PERIOD_ITEM_SYSTEM)
-    if (pItem->bPeriodItem)
-    {
-        return true;
-    }
-#endif  // KJH_FIX_PERSONALSHOP_BAN_CASHITEM
-
-    if (!pItem->bPeriodItem && (pItem->Type == ITEM_DEMON || pItem->Type == ITEM_SPIRIT_OF_GUARDIAN ||
-                                pItem->Type == ITEM_PET_PANDA || pItem->Type == ITEM_PANDA_TRANSFORMATION_RING ||
-                                pItem->Type == ITEM_SKELETON_TRANSFORMATION_RING || pItem->Type == ITEM_PET_SKELETON
-#ifdef LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-                                || (g_pMyInventory != nullptr && g_pMyInventory->IsInvenItem(pItem->Type) &&
-                                    pItem->Durability == 255)
-#endif  //LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-                                || (pItem->Type == ITEM_WIZARDS_RING && pItem->Level == 0)))
-    {
-        return false;
-    }
-
-    if (pItem->Type == ITEM_MOONSTONE_PENDANT
-        || pItem->Type == ITEM_ELITE_TRANSFER_SKELETON_RING
-        || (pItem->Type == ITEM_POTION + 21 && pItem->Level != 3)
-        || (pItem->Type >= ITEM_SCROLL_OF_EMPEROR_RING_OF_HONOR && pItem->Type <= ITEM_SOUL_SHARD_OF_WIZARD)
-        || pItem->Type == ITEM_WEAPON_OF_ARCHANGEL
-        || (pItem->Type == ITEM_BOX_OF_LUCK && pItem->Level == 13)
-        || (pItem->Type >= ITEM_HELPER + 43 && pItem->Type <= ITEM_HELPER + 45)
-        || (pItem->Type == ITEM_WIZARDS_RING && pItem->Level != 0)
-        || pItem->Type == ITEM_FLAME_OF_DEATH_BEAM_KNIGHT
-        || pItem->Type == ITEM_HORN_OF_HELL_MAINE
-        || pItem->Type == ITEM_FEATHER_OF_DARK_PHOENIX
-        || pItem->Type == ITEM_EYE_OF_ABYSSAL
-        || IsPartChargeItem(pItem)
-        || pItem->Type == ITEM_HELPER + 97
-        || pItem->Type == ITEM_HELPER + 98
-        || pItem->Type == ITEM_POTION + 91
-        || pItem->Type == ITEM_HELPER + 99
-        || pItem->Type == ITEM_PET_PANDA
-        || pItem->Type == ITEM_PANDA_TRANSFORMATION_RING
-        || pItem->Type == ITEM_SKELETON_TRANSFORMATION_RING
-        || pItem->Type == ITEM_PET_SKELETON
-        || (pItem->Type == ITEM_POTION + 96)
-        || pItem->Type == ITEM_HELPER + 109
-        || pItem->Type == ITEM_HELPER + 110
-        || pItem->Type == ITEM_HELPER + 111
-        || pItem->Type == ITEM_HELPER + 112
-        || pItem->Type == ITEM_HELPER + 113
-        || pItem->Type == ITEM_HELPER + 114
-        || pItem->Type == ITEM_HELPER + 115
-#ifdef LDK_MOD_INGAMESHOP_WIZARD_RING_PERSONALSHOPBAN
-        || (pItem->Type == ITEM_WIZARDS_RING && (pItem->Level == 0))
-#endif  //LDK_MOD_INGAMESHOP_WIZARD_RING_PERSONALSHOPBAN
-#ifdef ASG_ADD_TIME_LIMIT_QUEST_ITEM
-        || (pItem->Type >= ITEM_POTION + 151 && pItem->Type <= ITEM_POTION + 156)
-#endif  // ASG_ADD_TIME_LIMIT_QUEST_ITEM
-#ifdef LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-        || (g_pMyInventory != nullptr && g_pMyInventory->IsInvenItem(pItem->Type))
-#endif  //LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-        )
-    {
-        return true;
-    }
-    if (Check_ItemAction(pItem, eITEM_PERSONALSHOP))	return true;
-
-    return false;
-}
-
-bool IsTradeBan(ITEM* pItem)
-{
-    if (pItem->Type == ITEM_MOONSTONE_PENDANT || pItem->Type == ITEM_ELITE_TRANSFER_SKELETON_RING ||
-        (pItem->Type == ITEM_POTION + 21 && pItem->Level != 3) ||
-        (pItem->Type >= ITEM_SCROLL_OF_EMPEROR_RING_OF_HONOR && pItem->Type <= ITEM_SOUL_SHARD_OF_WIZARD) ||
-        pItem->Type == ITEM_WEAPON_OF_ARCHANGEL || (pItem->Type == ITEM_BOX_OF_LUCK && pItem->Level == 13) ||
-        (pItem->Type >= ITEM_HELPER + 43 && pItem->Type <= ITEM_HELPER + 45) ||
-        (pItem->Type == ITEM_WIZARDS_RING && pItem->Level != 0) || pItem->Type == ITEM_POTION + 64 ||
-        pItem->Type == ITEM_FLAME_OF_DEATH_BEAM_KNIGHT || pItem->Type == ITEM_HORN_OF_HELL_MAINE ||
-        pItem->Type == ITEM_FEATHER_OF_DARK_PHOENIX || pItem->Type == ITEM_EYE_OF_ABYSSAL || IsPartChargeItem(pItem) ||
-        pItem->Type == ITEM_HELPER + 97 || pItem->Type == ITEM_HELPER + 98 || pItem->Type == ITEM_POTION + 91 ||
-        pItem->Type == ITEM_HELPER + 99 || pItem->Type == ITEM_PET_PANDA ||
-        pItem->Type == ITEM_PANDA_TRANSFORMATION_RING || pItem->Type == ITEM_SKELETON_TRANSFORMATION_RING ||
-        pItem->Type == ITEM_PET_SKELETON
-#ifdef ASG_ADD_TIME_LIMIT_QUEST_ITEM
-        || (pItem->Type >= ITEM_POTION + 151 && pItem->Type <= ITEM_POTION + 156)
-#endif  // ASG_ADD_TIME_LIMIT_QUEST_ITEM
-#ifdef LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-        || g_pMyInventory->IsInvenItem(pItem->Type)
-#endif  //LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-    )
-    {
-        return true;
-    }
-
-    if (pItem->Type == ITEM_GM_GIFT)
-    {
-        if (g_isCharacterBuff((&Hero->Object), eBuff_GMEffect) || (Hero->CtlCode == CTLCODE_20OPERATOR) ||
-            (Hero->CtlCode == CTLCODE_08OPERATOR))
-            return false;
-        else
-            return true;
-    }
-    if (Check_ItemAction(pItem, eITEM_TRADE))
-        return true;
-
-    return false;
-}
-
-bool IsStoreBan(ITEM* pItem)
-{
-    if ((pItem->Type >= ITEM_SCROLL_OF_EMPEROR_RING_OF_HONOR && pItem->Type <= ITEM_SOUL_SHARD_OF_WIZARD) ||
-        (pItem->Type == ITEM_POTION + 21 && pItem->Level != 3) || pItem->Type == ITEM_WEAPON_OF_ARCHANGEL ||
-        (pItem->Type == ITEM_BOX_OF_LUCK && pItem->Level == 13) ||
-        (pItem->Type >= ITEM_HELPER + 43 && pItem->Type <= ITEM_HELPER + 45) || pItem->Type == ITEM_HELPER + 93 ||
-        pItem->Type == ITEM_HELPER + 94 || (pItem->Type == ITEM_WIZARDS_RING && pItem->Level != 0) ||
-        pItem->Type == ITEM_FLAME_OF_DEATH_BEAM_KNIGHT || pItem->Type == ITEM_HORN_OF_HELL_MAINE ||
-        pItem->Type == ITEM_FEATHER_OF_DARK_PHOENIX || pItem->Type == ITEM_EYE_OF_ABYSSAL ||
-        (pItem->Type == ITEM_HELPER + 70 && pItem->Durability == 1)
-#ifdef ASG_ADD_TIME_LIMIT_QUEST_ITEM
-        || (pItem->Type >= ITEM_POTION + 151 && pItem->Type <= ITEM_POTION + 156)
-#endif  // ASG_ADD_TIME_LIMIT_QUEST_ITEM
-#ifdef KJH_ADD_PERIOD_ITEM_SYSTEM
-        || (pItem->bPeriodItem == true)
-#endif  // KJH_ADD_PERIOD_ITEM_SYSTEM
-#ifdef LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-        || (g_pMyInventory->IsInvenItem(pItem->Type) && pItem->Durability == 254)
-#endif  //LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-    )
-    {
-        return true;
-    }
-
-    if (Check_ItemAction(pItem, eITEM_STORE))
-        return true;
-
-    return false;
-}
-
-sItemAct Set_ItemActOption(int _nIndex, int _nOption)
-{
-    sItemAct sItem = {};
-    // eITEM_PERSONALSHOP = 개인상점, eITEM_STORE = 창고, eITEM_TRADE = 거래, eITEM_DROP = 버리기, eITEM_SELL = 판매, eITEM_REPAIR = 수리
-    constexpr int nItemOption[2][eITEM_END] = {
-        {0, 1, 1, 0, 0, 0},
-        {0, 0, 0, 0, 1, 0},
-    };
-
-    sItem.s_nItemIndex = _nIndex;
-    if (_nOption < 0 || _nOption >= static_cast<int>(std::size(nItemOption)))
-    {
-        return sItem;
-    }
-
-    for (int i = 0; i < eITEM_END; i++)
-    {
-        sItem.s_bType[i] = (nItemOption[_nOption][i] != 0);
-    }
-    return sItem;
-}
-
-bool Check_ItemAction(ITEM* _pItem, ITEMSETOPTION _eAction, bool _bType)
-{
-    std::vector<sItemAct>           sItem;
-    std::vector<sItemAct>::iterator li;
-    int                             i = 0;
-
-    // Restricted ITEM_HELPER special items starting at local index 135.
-    for (i = 0; i < RESTRICTED_SPECIAL_MISC_COUNT; i++)
-    {
-        sItem.push_back(
-            Set_ItemActOption(ITEM_HELPER + RESTRICTED_SPECIAL_MISC_START_INDEX + i, ITEM_ACTION_BLOCK_STORAGE_TRADE));
-    }
-    // Restricted ITEM_POTION special jewels starting at local index 160.
-    for (i = 0; i < RESTRICTED_SPECIAL_JEWEL_COUNT; i++)
-    {
-        sItem.push_back(
-            Set_ItemActOption(ITEM_POTION + RESTRICTED_SPECIAL_JEWEL_START_INDEX + i, ITEM_ACTION_BLOCK_STORAGE_TRADE));
-    }
-    for (i = 0; i < LUCKY_SET_ARMOR_COUNT; i++)
-    {
-        sItem.push_back(Set_ItemActOption(ITEM_ARMOR + LUCKY_SET_ARMOR_START_INDEX + i, ITEM_ACTION_BLOCK_SELL_ONLY));
-        sItem.push_back(Set_ItemActOption(ITEM_HELM + LUCKY_SET_ARMOR_START_INDEX + i, ITEM_ACTION_BLOCK_SELL_ONLY));
-        sItem.push_back(Set_ItemActOption(ITEM_BOOTS + LUCKY_SET_ARMOR_START_INDEX + i, ITEM_ACTION_BLOCK_SELL_ONLY));
-        sItem.push_back(Set_ItemActOption(ITEM_GLOVES + LUCKY_SET_ARMOR_START_INDEX + i, ITEM_ACTION_BLOCK_SELL_ONLY));
-        sItem.push_back(Set_ItemActOption(ITEM_PANTS + LUCKY_SET_ARMOR_START_INDEX + i, ITEM_ACTION_BLOCK_SELL_ONLY));
-    }
-
-    for (li = sItem.begin(); li != sItem.end(); li++)
-    {
-        if (li->s_nItemIndex == _pItem->Type)
-        {
-            _bType = (li->s_bType[_eAction]) ^ (!_bType);
-            return _bType;
-        }
-    }
-
-    // 등록되지 않은 아이템은 무시.
-    return false;
-}
-
-bool Check_LuckyItem(int _nIndex, int _nType)
-{
-    int nItemTabIndex = (_nIndex + _nType) % MAX_ITEM_INDEX;
-
-    if (_nIndex < ITEM_HELM || _nIndex > ITEM_WING)
-        return false;
-    if (nItemTabIndex >= LUCKY_SET_ARMOR_START_INDEX &&
-        nItemTabIndex < LUCKY_SET_ARMOR_START_INDEX + LUCKY_SET_ARMOR_COUNT)
-        return true;
-
-    return false;
-}
-
-bool IsLuckySetItem(int iType)
-{
-    int iItemIndex = iType % MAX_ITEM_INDEX;
-
-#ifdef LEM_FIX_SELL_LUCKYITEM_BOOTS_POPUP
-    if ((iType >= ITEM_HELM && iType <= ITEM_WING)
-#else   // LEM_FIX_SELL_LUCKYITEM_BOOTS_POPUP
-    if ((iType >= ITEM_HELM && iType <= ITEM_BOOTS)
-#endif  // LEM_FIX_SELL_LUCKYITEM_BOOTS_POPUP
-        &&
-        (iItemIndex >= LUCKY_SET_ARMOR_START_INDEX && iItemIndex < LUCKY_SET_ARMOR_START_INDEX + LUCKY_SET_ARMOR_COUNT))
-    {
-        return true;
-    }
-
-    return false;
-}
-
-bool IsDropBan(ITEM* pItem)
-{
-    if ((!pItem->bPeriodItem) &&
-        (pItem->Type == ITEM_POTION + 96 || pItem->Type == ITEM_POTION + 54 || pItem->Type == ITEM_DEMON ||
-         pItem->Type == ITEM_SPIRIT_OF_GUARDIAN || pItem->Type == ITEM_PET_PANDA ||
-         pItem->Type == ITEM_PANDA_TRANSFORMATION_RING || pItem->Type == ITEM_SKELETON_TRANSFORMATION_RING ||
-         pItem->Type == ITEM_PET_SKELETON || (pItem->Type == ITEM_WIZARDS_RING && pItem->Level == 0)))
-    {
-        return false;
-    }
-
-    if (true == false || pItem->Type == ITEM_POTION + 123 || pItem->Type == ITEM_POTION + 124)
-    {
-        return false;
-    }
-
-    if ((pItem->Type >= ITEM_SCROLL_OF_EMPEROR_RING_OF_HONOR && pItem->Type <= ITEM_SOUL_SHARD_OF_WIZARD) ||
-        (pItem->Type >= ITEM_FLAME_OF_DEATH_BEAM_KNIGHT && pItem->Type <= ITEM_EYE_OF_ABYSSAL) ||
-        IsPartChargeItem(pItem) ||
-        ((pItem->Type >= ITEM_TYPE_CHARM_MIXWING + EWS_BEGIN) && (pItem->Type <= ITEM_TYPE_CHARM_MIXWING + EWS_END)) ||
-        pItem->Type == ITEM_HELPER + 97 || pItem->Type == ITEM_HELPER + 98 || pItem->Type == ITEM_POTION + 91 ||
-        pItem->Type == ITEM_HELPER + 99 || pItem->Type == ITEM_PET_PANDA ||
-        pItem->Type == ITEM_PANDA_TRANSFORMATION_RING || pItem->Type == ITEM_SKELETON_TRANSFORMATION_RING ||
-        pItem->Type == ITEM_PET_SKELETON || pItem->Type == ITEM_POTION + 121 || pItem->Type == ITEM_POTION + 122
-#ifdef LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-        || g_pMyInventory->IsInvenItem(pItem->Type)
-#endif  //LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-    )
-    {
-        return true;
-    }
-
-    if (Check_ItemAction(pItem, eITEM_DROP))
-        return true;
-
-    return false;
-}
-
-bool IsSellingBan(ITEM* pItem)
-{
-    int Level = pItem->Level;
-
-    if (true == false || pItem->Type == ITEM_POTION + 112 || pItem->Type == ITEM_POTION + 113 ||
-        pItem->Type == ITEM_POTION + 121 || pItem->Type == ITEM_POTION + 122 || pItem->Type == ITEM_POTION + 123 ||
-        pItem->Type == ITEM_POTION + 124 || pItem->Type == ITEM_WING + 130 || pItem->Type == ITEM_WING + 131 ||
-        pItem->Type == ITEM_WING + 132 || pItem->Type == ITEM_WING + 133 || pItem->Type == ITEM_WING + 134 ||
-        pItem->Type == ITEM_WING + 135 || pItem->Type == ITEM_PET_PANDA ||
-        pItem->Type == ITEM_PANDA_TRANSFORMATION_RING || pItem->Type == ITEM_SKELETON_TRANSFORMATION_RING ||
-        pItem->Type == ITEM_PET_SKELETON || pItem->Type == ITEM_DEMON || pItem->Type == ITEM_SPIRIT_OF_GUARDIAN ||
-        pItem->Type == ITEM_HELPER + 109 || pItem->Type == ITEM_HELPER + 110 || pItem->Type == ITEM_HELPER + 111 ||
-        pItem->Type == ITEM_HELPER + 112 || pItem->Type == ITEM_HELPER + 113 || pItem->Type == ITEM_HELPER + 114 ||
-        pItem->Type == ITEM_HELPER + 115
-#ifdef LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-        || (g_pMyInventory->IsInvenItem(pItem->Type) && pItem->Durability != 254)
-#endif  //LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-        || ((pItem->Type == ITEM_WIZARDS_RING) && (Level == 0)) || (pItem->Type == ITEM_PET_UNICORN) ||
-        (pItem->Type == ITEM_HELPER + 107))
-    {
-        if (true == pItem->bPeriodItem && true == pItem->bExpiredPeriod)
-        {
-            return false;
-        }
-        return true;
-    }
-
-    if (pItem->Type == ITEM_BOX_OF_LUCK || (pItem->Type == ITEM_POTION + 21 && Level == 1) ||
-        ((pItem->bPeriodItem == true) && (pItem->bExpiredPeriod == false) && (pItem->Type == ITEM_WIZARDS_RING) &&
-         (Level == 0)) ||
-        (pItem->Type == ITEM_WIZARDS_RING && (Level == 1 || Level == 2)) || pItem->Type == ITEM_WEAPON_OF_ARCHANGEL ||
-        (pItem->Type == ITEM_POTION + 20 && Level >= 1 && Level <= 5) || IsPartChargeItem(pItem) ||
-        ((pItem->Type >= ITEM_TYPE_CHARM_MIXWING + EWS_BEGIN) && (pItem->Type <= ITEM_TYPE_CHARM_MIXWING + EWS_END)) ||
-        pItem->Type == ITEM_PET_PANDA || pItem->Type == ITEM_PANDA_TRANSFORMATION_RING ||
-        pItem->Type == ITEM_SKELETON_TRANSFORMATION_RING || pItem->Type == ITEM_PET_SKELETON
-#ifdef LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-        || (g_pMyInventory->IsInvenItem(pItem->Type))
-#endif  //LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-        || (pItem->Type == ITEM_PET_UNICORN) || (pItem->Type == ITEM_HELPER + 107)
-#ifdef KJH_FIX_SELL_LUCKYITEM
-        || ((IsLuckySetItem(pItem->Type) == true) && (pItem->Durability > 0))
-#endif  // KJH_FIX_SELL_LUCKYITEM
-    )
-    {
-        return true;
-    }
-
-    if (Check_ItemAction(pItem, eITEM_SELL))
-        return true;
-
-    return false;
-}
-
-bool IsRepairBan(ITEM* pItem)
-{
-    if (g_ChangeRingMgr->CheckRepair(pItem->Type) == true)
-    {
-        return true;
-    }
-    if (IsPartChargeItem(pItem) == true ||
-        ((pItem->Type >= ITEM_TYPE_CHARM_MIXWING + EWS_BEGIN) && (pItem->Type <= ITEM_TYPE_CHARM_MIXWING + EWS_END)))
-    {
-        return true;
-    }
-
-    if ((pItem->Type >= ITEM_POTION + 55 && pItem->Type <= ITEM_POTION + 57) || pItem->Type == ITEM_HELPER + 43 ||
-        pItem->Type == ITEM_HELPER + 44 || pItem->Type == ITEM_HELPER + 45 ||
-        (pItem->Type >= ITEM_HELPER && pItem->Type <= ITEM_HORN_OF_DINORANT) || pItem->Type == ITEM_BOLT ||
-        pItem->Type == ITEM_ARROWS || pItem->Type >= ITEM_POTION ||
-        (pItem->Type >= ITEM_ORB_OF_TWISTING_SLASH && pItem->Type <= ITEM_ORB_OF_DEATH_STAB) ||
-        (pItem->Type >= ITEM_LOCHS_FEATHER && pItem->Type <= ITEM_WEAPON_OF_ARCHANGEL) ||
-        pItem->Type == ITEM_POTION + 21 || pItem->Type == ITEM_DARK_HORSE_ITEM || pItem->Type == ITEM_DARK_RAVEN_ITEM ||
-        pItem->Type == ITEM_MOONSTONE_PENDANT || pItem->Type == ITEM_PET_RUDOLF || pItem->Type == ITEM_PET_PANDA ||
-        pItem->Type == ITEM_PANDA_TRANSFORMATION_RING || pItem->Type == ITEM_SKELETON_TRANSFORMATION_RING ||
-        pItem->Type == ITEM_PET_SKELETON || pItem->Type == ITEM_PET_UNICORN ||
-        pItem->Type == ITEM_CHERRY_BLOSSOM_PLAYBOX || pItem->Type == ITEM_CHERRY_BLOSSOM_WINE ||
-        pItem->Type == ITEM_CHERRY_BLOSSOM_RICE_CAKE || pItem->Type == ITEM_CHERRY_BLOSSOM_FLOWER_PETAL ||
-        pItem->Type == ITEM_POTION + 88 || pItem->Type == ITEM_POTION + 89 ||
-        pItem->Type == ITEM_GOLDEN_CHERRY_BLOSSOM_BRANCH
-#ifdef LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-        || g_pMyInventory->IsInvenItem(pItem->Type)
-#endif  //LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-        || pItem->Type == ITEM_HELPER + 7 || pItem->Type == ITEM_TRANSFORMATION_RING ||
-        pItem->Type == ITEM_LIFE_STONE_ITEM || pItem->Type == ITEM_WIZARDS_RING ||
-        pItem->Type == ITEM_ARMOR_OF_GUARDSMAN || pItem->Type == ITEM_SPLINTER_OF_ARMOR ||
-        pItem->Type == ITEM_BLESS_OF_GUARDIAN || pItem->Type == ITEM_CLAW_OF_BEAST ||
-        pItem->Type == ITEM_FRAGMENT_OF_HORN || pItem->Type == ITEM_BROKEN_HORN || pItem->Type == ITEM_HORN_OF_FENRIR ||
-        pItem->Type == ITEM_OLD_SCROLL || pItem->Type == ITEM_ILLUSION_SORCERER_COVENANT ||
-        pItem->Type == ITEM_SCROLL_OF_BLOOD || pItem->Type == ITEM_HELPER + 66 || pItem->Type == ITEM_HELPER + 71 ||
-        pItem->Type == ITEM_HELPER + 72 || pItem->Type == ITEM_HELPER + 73 || pItem->Type == ITEM_HELPER + 74 ||
-        pItem->Type == ITEM_HELPER + 75)
-    {
-        return true;
-    }
-
-    if (Check_ItemAction(pItem, eITEM_REPAIR))
-        return true;
-
-    return false;
-}
-
-bool IsWingItem(ITEM* pItem)
-{
-    switch (pItem->Type)
-    {
-        case ITEM_WING:
-        case ITEM_WINGS_OF_HEAVEN:
-        case ITEM_WINGS_OF_SATAN:
-        case ITEM_WINGS_OF_SPIRITS:
-        case ITEM_WINGS_OF_SOUL:
-        case ITEM_WINGS_OF_DRAGON:
-        case ITEM_WINGS_OF_DARKNESS:
-        case ITEM_CAPE_OF_LORD:
-        case ITEM_WING_OF_STORM:
-        case ITEM_WING_OF_ETERNAL:
-        case ITEM_WING_OF_ILLUSION:
-        case ITEM_WING_OF_RUIN:
-        case ITEM_CAPE_OF_EMPEROR:
-        case ITEM_WING_OF_CURSE:
-        case ITEM_WINGS_OF_DESPAIR:
-        case ITEM_WING_OF_DIMENSION:
-        case ITEM_WING + 130:
-        case ITEM_WING + 131:
-        case ITEM_WING + 132:
-        case ITEM_WING + 133:
-        case ITEM_WING + 134:
-        case ITEM_CAPE_OF_FIGHTER:
-        case ITEM_CAPE_OF_OVERRULE:
-        case ITEM_WING + 135:
-            return true;
-    }
-
-    return false;
-}
-
-bool IsJewelItem(ITEM* pItem)
-{
-    if (pItem->Type == ITEM_JEWEL_OF_BLESS || pItem->Type == ITEM_JEWEL_OF_SOUL || pItem->Type == ITEM_JEWEL_OF_LIFE ||
-        pItem->Type == ITEM_JEWEL_OF_CHAOS || pItem->Type == ITEM_JEWEL_OF_CREATION ||
-        pItem->Type == ITEM_JEWEL_OF_GUARDIAN)
-    {
-        return true;
-    }
-
-    return false;
-}
-
-bool IsExcellentItem(ITEM* pItem)
-{
-    return pItem->ExcellentFlags;
-}
-
-bool IsAncientItem(ITEM* pItem)
-{
-    return pItem->AncientDiscriminator;
-}
-
-bool IsMoneyItem(ITEM* pItem)
-{
-    return pItem->Type == ITEM_ZEN;
-}
-
-std::wstring GetItemDisplayName(ITEM* pItem)
-{
-    // NOTE:
-    // There may be already another function for this (the one being used for displaying dropped items).
-    // This version currently only applies to ascii names of items
-
-    ITEM_ATTRIBUTE* pAttr = &ItemAttribute[pItem->Type];
-
-    auto         nNameLen = wcsnlen(pAttr->Name, MAX_ITEM_NAME);
-    std::wstring strDisplayName(pAttr->Name, nNameLen);
-    std::wstring strOptions;
-
-    if (pItem->Level)
-    {
-        strOptions += L"+" + std::to_wstring(pItem->Level);
-    }
-    if (pItem->HasSkill)
-    {
-        strOptions += L"+Skill";  // TODO: Use I18N::Game::Skill
-    }
-    if (pItem->OptionLevel)
-    {
-        strOptions += L"+Option";  // TODO: Use I18N::Game::Option
-    }
-    if (pItem->HasLuck)
-    {
-        strOptions += L"+Luck";  // TODO: Use I18N::Game::Luck
-    }
-
-    return strDisplayName + (strOptions.empty() ? L"" : L" " + strOptions);
-}
 
 OBJECT ObjectSelect;
 
