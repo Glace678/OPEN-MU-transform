@@ -5,7 +5,6 @@
 namespace MUnique.OpenMU.GameLogic.NPC;
 
 using MUnique.OpenMU.GameLogic.Views.World;
-using Nito.AsyncEx;
 
 /// <summary>
 /// An AI which attacks all targets in an area, when it's triggered by one target.
@@ -24,26 +23,33 @@ public class AttackAreaWhenPressedTrapIntelligence : TrapIntelligenceBase
     /// <inheritdoc />
     protected override async ValueTask TickAsync()
     {
-        if (this.Trap.Observers.Count == 0)
+        var observers = await this.Trap.GetObserversAsync().ConfigureAwait(false);
+        IAttackable? trigger = null;
+        foreach (var observer in observers)
+        {
+            if (observer is IAttackable target && this.CanHit(target) && target.Position == this.Trap.Position)
+            {
+                trigger = target;
+                break;
+            }
+        }
+
+        if (trigger is null)
         {
             return;
         }
 
-        var isTrapActivated = this.PossibleTargets.Any(player => player.Position == this.Trap.Position);
-        if (!isTrapActivated)
+        if (this.Trap.Definition.AttackSkill is { } skill)
         {
-            return;
+            await this.Trap.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(this.Trap, trigger, skill, true), true).ConfigureAwait(false);
         }
 
-        var targetsInRange = this.PossibleTargets
-            .Where(target => this.Trap.IsInRange(target.Position, this.Trap.Definition.AttackRange))
-            .Where(target => !this.Map.Terrain.SafezoneMap[target.Position.X, target.Position.Y]);
-
-        if (this.Trap.Definition.AttackSkill is { } attackSkill)
+        foreach (var observer in observers)
         {
-            await this.Trap.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(this.Trap, targetsInRange.FirstOrDefault(), attackSkill, true), true).ConfigureAwait(false);
+            if (observer is IAttackable target && this.CanHit(target) && target.IsInRange(this.Trap.Position, this.Trap.Definition.AttackRange))
+            {
+                await this.Trap.AttackAsync(target).ConfigureAwait(false);
+            }
         }
-
-        await targetsInRange.Select(this.Trap.AttackAsync).WhenAll().ConfigureAwait(false);
     }
 }

@@ -1,4 +1,4 @@
-﻿// <copyright file="Bucket{T}.cs" company="MUnique">
+// <copyright file="Bucket{T}.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -6,137 +6,110 @@ namespace MUnique.OpenMU.GameLogic;
 
 using System.Collections;
 using MUnique.OpenMU.PlugIns;
-using Nito.AsyncEx;
 
-/// <summary>
-/// A bucket, which can be observed for added and removed items.
-/// </summary>
-/// <typeparam name="T">The type which should be hold by this bucket.</typeparam>
+/// <summary>A spatial bucket with stable read snapshots; enumeration never retains a lock.</summary>
 public sealed class Bucket<T> : IEnumerable<T>
 {
-    private readonly List<T> _innerList;
+    private readonly HashSet<T> _items;
+    private T[]? _snapshot = [];
 
-    private readonly AsyncReaderWriterLock _locker = new();
+    /// <summary>Initializes a bucket with a pre-sized member list.</summary>
+    public Bucket(int capacity) => this._items = new(capacity);
 
-    /// <summary>
-    /// Initializes a new instance of the <see cref="Bucket{T}"/> class.
-    /// </summary>
-    /// <param name="capacity">The initial capacity.</param>
-    public Bucket(int capacity)
-    {
-        this._innerList = new List<T>(capacity);
-    }
-
-    /// <summary>
-    /// Occurs when an item has been added.
-    /// </summary>
+    /// <summary>Occurs when a member enters.</summary>
     public event AsyncEventHandler<T>? ItemAdded;
 
-    /// <summary>
-    /// Occurs when an item has been removed.
-    /// </summary>
+    /// <summary>Occurs when a member leaves.</summary>
     public event AsyncEventHandler<T>? ItemRemoved;
 
-    /// <summary>
-    /// Gets the count.
-    /// </summary>
-    public int Count => this._innerList.Count;
-
-    /// <summary>
-    /// Adds the specified item.
-    /// </summary>
-    /// <param name="item">The item.</param>
-    public async ValueTask AddAsync(T item)
+    /// <summary>Gets the current count.</summary>
+    public int Count
     {
-        using (await this._locker.WriterLockAsync())
+        get
         {
-            this._innerList.Add(item);
-        }
-
-        if (this.ItemAdded is { } eventHandler)
-        {
-            await eventHandler(item).ConfigureAwait(false);
+            lock (this._items)
+            {
+                return this._items.Count;
+            }
         }
     }
 
-    /// <summary>
-    /// Removes the specified item.
-    /// </summary>
-    /// <param name="item">The item.</param>
-    /// <returns>The success.</returns>
+    /// <summary>Adds one member, then waits for each independent subscriber.</summary>
+    public ValueTask AddAsync(T item) => this.Insert(item) ? this.NotifyAsync(item, true) : ValueTask.CompletedTask;
+
+    /// <summary>Removes one member, then waits for each independent subscriber.</summary>
     public async ValueTask<bool> RemoveAsync(T item)
     {
-        bool result;
-        using (await this._locker.WriterLockAsync())
+        if (!this.Erase(item))
         {
-            result = this._innerList.Remove(item);
+            return false;
         }
 
-        if (result && this.ItemRemoved is { } eventHandler)
-        {
-            await eventHandler(item).ConfigureAwait(false);
-        }
-
-        return result;
+        await this.NotifyAsync(item, false).ConfigureAwait(false);
+        return true;
     }
 
     /// <inheritdoc/>
-    public IEnumerator<T> GetEnumerator()
-    {
-        return new LockingEnumerator<T>(this._locker, this._innerList);
-    }
+    public IEnumerator<T> GetEnumerator() => ((IEnumerable<T>)this.Snapshot()).GetEnumerator();
 
     /// <inheritdoc/>
-    IEnumerator IEnumerable.GetEnumerator()
+    IEnumerator IEnumerable.GetEnumerator() => this.GetEnumerator();
+
+    internal T[] Snapshot()
     {
-        return this.GetEnumerator();
+        lock (this._items)
+        {
+            return this._snapshot ??= [.. this._items];
+        }
     }
 
-    private sealed class LockingEnumerator<TEnumerated> : IEnumerator<TEnumerated>
+    internal bool Insert(T item)
     {
-        private readonly AsyncReaderWriterLock _locker;
-        private readonly IEnumerable<TEnumerated> _enumerable;
-        private IEnumerator<TEnumerated>? _enumerator;
-        private IDisposable? _lockRelease;
-
-        public LockingEnumerator(AsyncReaderWriterLock locker, IEnumerable<TEnumerated> enumerable)
+        lock (this._items)
         {
-            this._locker = locker;
-            this._enumerable = enumerable;
-        }
-
-        public TEnumerated Current => this.Enumerator.Current;
-
-        object IEnumerator.Current => this.Enumerator.Current!;
-
-        private IEnumerator<TEnumerated> Enumerator
-        {
-            get
+            if (!this._items.Add(item))
             {
-                if (this._enumerator is { })
-                {
-                    return this._enumerator;
-                }
+                return false;
+            }
 
-                this._lockRelease = this._locker.ReaderLock();
-                return this._enumerator ??= this._enumerable.GetEnumerator();
+            this._snapshot = null;
+            return true;
+        }
+    }
+
+    internal bool Erase(T item)
+    {
+        lock (this._items)
+        {
+            if (!this._items.Remove(item))
+            {
+                return false;
+            }
+
+            this._snapshot = null;
+            return true;
+        }
+    }
+
+    internal async ValueTask NotifyAsync(T item, bool added)
+    {
+        var handlers = added ? this.ItemAdded : this.ItemRemoved;
+        List<Exception>? faults = null;
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+        {
+            try
+            {
+                await handler(item).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                (faults ??= []).Add(ex);
             }
         }
 
-        public bool MoveNext()
+        if (faults is not null)
         {
-            return this.Enumerator.MoveNext();
-        }
-
-        public void Reset()
-        {
-            this.Enumerator.Reset();
-        }
-
-        public void Dispose()
-        {
-            this._enumerator?.Dispose();
-            this._lockRelease?.Dispose();
+            throw new AggregateException(faults);
         }
     }
 }

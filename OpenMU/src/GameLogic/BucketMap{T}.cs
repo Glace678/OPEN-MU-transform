@@ -117,6 +117,39 @@ internal class BucketMap<T>
         }
     }
 
+    internal TTarget? FindNearest<TTarget>(Point p, int range, Predicate<TTarget> eligible)
+        where TTarget : class, ILocateable
+    {
+        TTarget? best = null;
+        int bestDistance = int.MaxValue;
+        var minX = Math.Max(0, p.X - range) / this.BucketSideLength;
+        var minY = Math.Max(0, p.Y - range) / this.BucketSideLength;
+        var maxX = Math.Min(this.SideLength - 1, (p.X + range) / this.BucketSideLength);
+        var maxY = Math.Min(this.SideLength - 1, (p.Y + range) / this.BucketSideLength);
+        for (int y = minY; y <= maxY; y++)
+        {
+            for (int x = minX; x <= maxX; x++)
+            {
+                foreach (var obj in this._list[x + (y * this.SideLength)].Snapshot())
+                {
+                    if (obj is TTarget t)
+                    {
+                        var at = t.Position;
+                        int dx = at.X - p.X, dy = at.Y - p.Y;
+                        int dist = (dx * dx) + (dy * dy);
+                        if (Math.Abs(dx) <= range && Math.Abs(dy) <= range && dist < bestDistance && eligible(t))
+                        {
+                            bestDistance = dist;
+                            best = t;
+                        }
+                    }
+                }
+            }
+        }
+
+        return best;
+    }
+
     private int GetListIndex(Point point) => (point.X / this.BucketSideLength) + ((point.Y / this.BucketSideLength) * this.SideLength);
 
     private void InitList(int listCapacity)

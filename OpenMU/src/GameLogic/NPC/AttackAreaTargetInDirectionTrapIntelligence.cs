@@ -23,25 +23,20 @@ public class AttackAreaTargetInDirectionTrapIntelligence : TrapIntelligenceBase
     /// <inheritdoc />
     protected override async ValueTask TickAsync()
     {
-        if (this.Trap.Observers.Count == 0)
+        bool attacked = false;
+        foreach (var observer in await this.Trap.GetObserversAsync().ConfigureAwait(false))
         {
-            return;
+            if (observer is IAttackable target && this.CanHit(target) && this.Trap.GetDirectionTo(target) == this.Trap.Rotation
+                && target.IsInRange(this.Trap.Position, this.Trap.Definition.AttackRange))
+            {
+                await this.Trap.AttackAsync(target).ConfigureAwait(false);
+                attacked = true;
+            }
         }
 
-        var targetsInRange = this.PossibleTargets.Where(target => this.Trap.GetDirectionTo(target) == this.Trap.Rotation)
-            .Where(target => this.Trap.IsInRange(target.Position, this.Trap.Definition.AttackRange))
-            .Where(target => !this.Map.Terrain.SafezoneMap[target.Position.X, target.Position.Y]);
-
-        bool hasAttacked = false;
-        foreach (var target in targetsInRange)
+        if (attacked && !this.TickCancellation.IsCancellationRequested && this.Trap.Definition.AttackSkill is { } skill)
         {
-            await this.Trap.AttackAsync(target).ConfigureAwait(false);
-            hasAttacked = true;
-        }
-
-        if (hasAttacked && this.Trap.Definition.AttackSkill is { } attackSkill)
-        {
-            await this.Trap.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(this.Trap, null, attackSkill, true), true).ConfigureAwait(false);
+            await this.Trap.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(this.Trap, null, skill, true), true).ConfigureAwait(false);
         }
     }
 }

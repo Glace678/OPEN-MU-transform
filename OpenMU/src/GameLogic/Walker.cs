@@ -115,7 +115,7 @@ public sealed class Walker : IDisposable
             return;
         }
 
-        if (walkToken != this._currentWalkToken)
+        if (walkToken == Guid.Empty || walkToken != this._currentWalkToken)
         {
             // Another walk request was initialized in the meantime.
             return;
@@ -236,10 +236,20 @@ public sealed class Walker : IDisposable
             await this._walkCts.CancelAsync().ConfigureAwait(false);
             this._walkCts.Dispose();
             this._walkCts = null;
-            this._nextSteps.Clear();
-            this._currentWalkStepCount = 0;
-            this._currentWalkToken = Guid.Empty;
-            this.CurrentTarget = default;
+        }
+
+        this._nextSteps.Clear();
+        this._currentWalkStepCount = 0;
+        this._currentWalkToken = Guid.Empty;
+        this.CurrentTarget = default;
+    }
+
+    internal async ValueTask AbortPendingAsync(Guid token)
+    {
+        using var writeLock = await this._walkLock.WriterLockAsync();
+        if (token == this._currentWalkToken)
+        {
+            await this.StopCurrentWalkAsync().ConfigureAwait(false);
         }
     }
 

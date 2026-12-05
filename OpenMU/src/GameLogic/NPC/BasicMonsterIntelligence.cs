@@ -4,7 +4,6 @@
 
 namespace MUnique.OpenMU.GameLogic.NPC;
 
-using System.Diagnostics;
 using System.Threading;
 using MUnique.OpenMU.GameLogic.Attributes;
 using MUnique.OpenMU.Pathfinding;
@@ -14,17 +13,21 @@ using MUnique.OpenMU.Pathfinding;
 /// </summary>
 public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
 {
-    private Timer? _aiTimer;
+    private readonly AiScheduleBinding _schedule;
     private Monster? _monster;
-    private int _isTicking;
+    private IAttackable? _target;
+    private IAttackable? _blockedTarget;
+    private Point _blockedAt;
+    private long _retryAt;
 
-    /// <summary>
-    /// Finalizes an instance of the <see cref="BasicMonsterIntelligence"/> class.
-    /// </summary>
-    ~BasicMonsterIntelligence()
+    /// <summary>Initializes the AI without allocating any timer.</summary>
+    public BasicMonsterIntelligence()
     {
-        this.Dispose();
+        this._schedule = new(this.TickAsync);
     }
+
+    /// <summary>Gets the currently executing observation epoch.</summary>
+    protected CancellationToken TickCancellation { get; private set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether this instance can walk on safezone.
@@ -50,21 +53,20 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
     /// <summary>
     /// Gets the current target.
     /// </summary>
-    protected IAttackable? CurrentTarget { get; private set; }
+    protected IAttackable? CurrentTarget => Volatile.Read(ref this._target);
 
     /// <inheritdoc/>
     public void Start()
     {
-        var startDelay = this.Npc.Definition.AttackDelay + TimeSpan.FromMilliseconds(Rand.NextInt(0, 100));
         this.OnStart();
-        this._aiTimer ??= new Timer(_ => this.SafeTick(), null, startDelay, this.Npc.Definition.AttackDelay);
+        this._schedule.Start(this.Npc);
     }
 
     /// <inheritdoc/>
     public void Pause()
     {
-        this._aiTimer?.Dispose();
-        this._aiTimer = null;
+        this._schedule.Stop();
+        Volatile.Write(ref this._target, null);
     }
 
     /// <inheritdoc/>
@@ -79,14 +81,15 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
     {
         if (this.CurrentTarget is null && attacker is IAttackable attackable)
         {
-            this.CurrentTarget = attackable;
+            Interlocked.CompareExchange(ref this._target, attackable, null);
         }
     }
 
     /// <inheritdoc/>
     public virtual bool CanWalkOn(Point target)
     {
-        return this.Monster.CurrentMap.Terrain.AIgrid[target.X, target.Y] == 1;
+        var cell = this.Monster.CurrentMap.Terrain.AIgrid[target.X, target.Y];
+        return (cell & 127) != 0 && (this.CanWalkOnSafezone || (cell & 128) == 0);
     }
 
     /// <summary>
@@ -110,8 +113,8 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
     /// <param name="managed"><c>true</c> to release both managed and unmanaged resources; <c>false</c> to release only unmanaged resources.</param>
     protected virtual void Dispose(bool managed)
     {
-        this._aiTimer?.Dispose();
-        this._aiTimer = null;
+        this._schedule.Stop(permanently: true);
+        Volatile.Write(ref this._target, null);
     }
 
     /// <summary>
@@ -120,33 +123,35 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
     /// <returns>The next target.</returns>
     protected virtual async ValueTask<IAttackable?> SearchNextTargetAsync()
     {
-        List<IWorldObserver> tempObservers;
-        using (await this.Npc.ObserverLock.ReaderLockAsync())
+        var observers = await this.Npc.GetObserversAsync().ConfigureAwait(false);
+        IAttackable? best = null;
+        int bestDistance = int.MaxValue;
+        foreach (var observer in observers)
         {
-            if (this.Npc.Observers.Count == 0)
+            if (observer is IAttackable target && this.IsEligible(target))
             {
-                return null;
+                Consider(target);
+                if (observer is Player { Summon: { } summon } && this.IsEligible(summon.Item1))
+                {
+                    Consider(summon.Item1);
+                }
             }
-
-            tempObservers = new List<IWorldObserver>(this.Npc.Observers);
         }
 
-        var possibleTargets = tempObservers.OfType<IAttackable>()
-            .Where(a => a.IsActive() && !a.IsAtSafezone() && a is not Player { IsInvisible: true })
-            .ToList();
+        return best;
 
-        // Also consider summoned monsters belonging to players in range.
-        var summons = possibleTargets.OfType<Player>()
-            .Select(p => p.Summon?.Item1)
-            .Where(s => s is not null)
-            .Cast<IAttackable>()
-            .WhereActive()
-            .ToList();
-
-        possibleTargets.AddRange(summons);
-
-        // todo: check the walk distance
-        return possibleTargets.MinBy(a => a.GetDistanceTo(this.Npc));
+        void Consider(IAttackable target)
+        {
+            var p = target.Position;
+            var from = this.Monster.Position;
+            int x = p.X - from.X, y = p.Y - from.Y;
+            int d = (x * x) + (y * y);
+            if (d < bestDistance)
+            {
+                best = target;
+                bestDistance = d;
+            }
+        }
     }
 
     /// <summary>
@@ -164,9 +169,9 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
             return;
         }
 
-        if (await this.IsObservedByAttackerAsync().ConfigureAwait(false))
+        if (await this.IsObservedByAttackerAsync().ConfigureAwait(false) && !this.TickCancellation.IsCancellationRequested)
         {
-            await this.Monster.RandomMoveAsync().ConfigureAwait(false);
+            await this.Monster.RandomMoveAsync(this.TickCancellation).ConfigureAwait(false);
         }
     }
 
@@ -175,80 +180,67 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
     /// </summary>
     protected async ValueTask<bool> IsObservedByAttackerAsync()
     {
-        using var readerLock = await this.Monster.ObserverLock.ReaderLockAsync();
-        return this.Monster.Observers.OfType<IAttacker>().Any();
+        foreach (var observer in await this.Monster.GetObserversAsync().ConfigureAwait(false))
+        {
+            if (observer is IAttacker)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
-    private async ValueTask<bool> IsTargetInObserversAsync(IAttackable target)
+    /// <summary>Checks liveness, range and map, including a short per-position unreachable backoff.</summary>
+    protected bool IsEligible(IAttackable target)
     {
-        using (await this.Npc.ObserverLock.ReaderLockAsync())
-        {
-            return target is IWorldObserver worldObserver && this.Npc.Observers.Contains(worldObserver);
-        }
+        return target.IsAlive && !target.IsTeleporting && target is not Player { IsInvisible: true }
+            && ReferenceEquals(target.CurrentMap, this.Monster.CurrentMap) && !target.IsAtSafezone()
+            && target.IsInRange(this.Monster.Position, this.Monster.Definition.ViewRange)
+            && !(ReferenceEquals(target, this._blockedTarget) && target.Position == this._blockedAt && Environment.TickCount64 < this._retryAt);
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
-    private async void SafeTick()
+    private async ValueTask TickAsync(CancellationToken token)
     {
-        if (this._aiTimer is null || Interlocked.CompareExchange(ref this._isTicking, 1, 0) != 0)
+        this.TickCancellation = token;
+        if (this.Monster.NewBucket is null || !this.Monster.IsAlive || this.Monster.IsDisposed || this.Monster.IsDisposing || this.Monster.IsWalking
+            || this.Monster.Attributes[Stats.IsStunned] > 0 || this.Monster.Attributes[Stats.IsAsleep] > 0
+            || !await this.CanAttackAsync().ConfigureAwait(false) || token.IsCancellationRequested)
         {
             return;
         }
 
-        try
+        var previous = this.CurrentTarget;
+        var target = previous;
+        if (target is null || !this.IsEligible(target) || !await this.StillObservedAsync(target).ConfigureAwait(false))
         {
-            await this.TickAsync().ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // expected during shutdown.
-        }
-        catch (Exception ex)
-        {
-            Debug.Fail(ex.Message, ex.StackTrace);
-        }
-        finally
-        {
-            Interlocked.Exchange(ref this._isTicking, 0);
-        }
-    }
-
-    private async ValueTask TickAsync()
-    {
-        if (!this.Monster.IsAlive)
-        {
-            this.CurrentTarget = null;
-            return;
+            target = await this.SearchNextTargetAsync().ConfigureAwait(false);
         }
 
-        if (this.Monster.IsWalking)
+        if (token.IsCancellationRequested || !this.Monster.IsAlive || this.Monster.NewBucket is null)
         {
             return;
         }
 
-        if (this.Monster.Attributes[Stats.IsStunned] > 0 || this.Monster.Attributes[Stats.IsAsleep] > 0)
+        // A concurrent hit may have established aggro while the observer snapshot was acquired.
+        if (!ReferenceEquals(Interlocked.CompareExchange(ref this._target, target, previous), previous))
         {
             return;
         }
 
-        if (!await this.CanAttackAsync().ConfigureAwait(false))
-        {
-            return;
-        }
-
-        this.CurrentTarget = await this.ResolveTargetAsync().ConfigureAwait(false);
-
-        if (this.CurrentTarget is null)
+        if (target is null || !this.IsEligible(target))
         {
             await this.TickWithoutTargetAsync().ConfigureAwait(false);
             return;
         }
 
-        // Target in attack range — attack.
-        if (this.CurrentTarget.IsInRange(this.Monster.Position, this.Monster.Definition.AttackRange)
-            && !this.Monster.IsAtSafezone())
+        if (target.IsInRange(this.Monster.Position, this.Monster.Definition.AttackRange) && !this.Monster.IsAtSafezone())
         {
-            await this.Monster.AttackAsync(this.CurrentTarget).ConfigureAwait(false);
+            if (!token.IsCancellationRequested)
+            {
+                await this.Monster.AttackAsync(target, token).ConfigureAwait(false);
+            }
+
             return;
         }
 
@@ -257,51 +249,30 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
             return;
         }
 
-        // Target visible but outside attack range, walk toward it.
-        if (this.CurrentTarget.IsInRange(this.Monster.Position, this.Monster.Definition.ViewRange + 1))
+        var at = target.Position;
+        var pathGoal = this.Monster.CurrentMap.Terrain.GetRandomCoordinate(at, this.Monster.Definition.AttackRange);
+        if (await this.Monster.WalkToAsync(pathGoal, token).ConfigureAwait(false) || token.IsCancellationRequested)
         {
-            var walkTarget = this.Monster.CurrentMap!.Terrain.GetRandomCoordinate(this.CurrentTarget.Position, this.Monster.Definition.AttackRange);
-            if (await this.Monster.WalkToAsync(walkTarget).ConfigureAwait(false))
-            {
-                return;
-            }
+            return;
         }
 
-        // Nothing else to do, wander randomly.
-        await this.Monster.RandomMoveAsync().ConfigureAwait(false);
+        // A blocked random approach is not permanent evidence that the target is unreachable.
+        // Release aggro briefly; a moved target is immediately eligible again.
+        this._blockedTarget = target;
+        this._blockedAt = at;
+        this._retryAt = Environment.TickCount64 + 1500;
+        Interlocked.CompareExchange(ref this._target, null, target);
+        await this.Monster.RandomMoveAsync(token).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Returns the current target if still valid, otherwise searches for a new one.
-    /// </summary>
-    private async ValueTask<IAttackable?> ResolveTargetAsync()
+    private async ValueTask<bool> StillObservedAsync(IAttackable target)
     {
-        if (this.CurrentTarget is not null && this.IsCurrentTargetValid())
+        IWorldObserver? observer = target as IWorldObserver ?? (target as Monster)?.SummonedBy;
+        if (observer is null)
         {
-            // Double-check the target is still within the observer list (needed for
-            // players who have moved out of view range server-side).
-            if (!await this.IsTargetInObserversAsync(this.CurrentTarget).ConfigureAwait(false)
-                && this.CurrentTarget is IWorldObserver)
-            {
-                return await this.SearchNextTargetAsync().ConfigureAwait(false);
-            }
-
-            return this.CurrentTarget;
+            return true; // A guard or summon may target a non-observing monster on this map.
         }
 
-        return await this.SearchNextTargetAsync().ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Returns <c>true</c> if the current target is still a valid attack candidate.
-    /// </summary>
-    private bool IsCurrentTargetValid()
-    {
-        return this.CurrentTarget is not null
-               && this.CurrentTarget.IsAlive
-               && this.CurrentTarget is not Player { IsInvisible: true }
-               && !this.CurrentTarget.IsTeleporting
-               && !this.CurrentTarget.IsAtSafezone()
-               && this.CurrentTarget.IsInRange(this.Monster.Position, this.Npc.Definition.ViewRange);
+        return Array.IndexOf(await this.Npc.GetObserversAsync().ConfigureAwait(false), observer) >= 0;
     }
 }
