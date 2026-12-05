@@ -1,8 +1,16 @@
+// Account registration panel lifecycle and input methods.
+// The login scene can reopen this panel after cancellation or validation errors.
+// Pass the registration response code through the original UX mapping.
+// The controls must not retain raw password text after a successful submission.
+// Transport ownership and policy remain outside the UI class.
+
 //*****************************************************************************
 // File: RegisterWin.h
 // Self-service account registration dialog (name + password twice -> POST).
 //*****************************************************************************
 #pragma once
+
+#include <string>
 
 #include "UI/Widgets/Win.h"
 #include "UI/Widgets/Button.h"
@@ -67,6 +75,8 @@ protected:
 
 private:
     void Close();
+    bool ValidateRegistration(const wchar_t* name, const wchar_t* pass, const wchar_t* confirm);
+    void ShowRegistrationFailure(const std::string& code);
     void SubmitRegistration();
     void SetStatus(const wchar_t* text, BYTE red, BYTE green, BYTE blue);
 };

@@ -1,3 +1,9 @@
+// Server group and server-row UI bindings.
+// Group placement is limited by column capacity and server load indicators.
+// Connection results are not inferred from a delayed/empty list.
+// The cursor targets reference-art slots through the same canvas as the labels.
+// Rebuild selection after refreshing the connection-server data.
+
 //*****************************************************************************
 // File: ServerSelWin.h
 //*****************************************************************************
@@ -54,6 +60,8 @@ public:
     void Create();
     void SetPosition(int nXCoord, int nYCoord);
     void SetPositionArt(float fXCoord, float fYCoord);
+    void UpdateServerGroupButtons();
+    void UpdateSelectedGroupServers();
     void UpdateDisplay();
     void Show(bool bShow);
     bool CursorInWin(int nArea);

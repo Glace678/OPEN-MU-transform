@@ -1,6 +1,8 @@
-//*****************************************************************************
-// File: CharMakeWin.cpp
-//*****************************************************************************
+// Character creation owns the class preview, name input, and confirmation controls.
+// RenderControls draws the 3D preview before text and the legacy bitmap controls.
+// Panel coordinates and font metrics are independent of the active display mode.
+// Localized descriptions are refreshed when the font/layout revision changes.
+// The server still validates class availability and the requested name.
 
 #include "stdafx.h"
 #include "Core/Platform/BundledFonts.h"
@@ -330,7 +332,8 @@ void CCharMakeWin::RefreshDescription()
     const int descriptionTextId = ResolveDescriptionTextId(m_nSelJob);
     g_pRenderText->SetFont(g_hFont);
     const auto& panel = m_asprBack[CMW_SPR_DESC];
-    const int innerWidth = static_cast<int>(panel.GetPanelCanvas().W(panel.GetArtWidth() - 2 * kDescriptionTextOffsetX) *
+    const int innerWidth = static_cast<int>(
+        panel.GetPanelCanvas().W(panel.GetArtWidth() - 2 * kDescriptionTextOffsetX) *
                                             CSprite::ResolutionScaleX());
     m_descriptionRevision = mu::pixel::Revision();
     m_nDescLine =
@@ -431,6 +434,24 @@ void CCharMakeWin::RenderControls()
     const auto canvas = m_winBack.GetPanelCanvas();
     if (m_descriptionRevision != mu::pixel::Revision())
         RefreshDescription();
+    RenderClassStats();
+    RenderClassDescription();
+
+    g_pRenderText->SetFont(g_hFont);
+
+    if (g_iChatInputType == 1)
+        g_pSingleTextInputBox->Render();
+    else if (g_iChatInputType == 0)
+    {
+        const float rateY = CSprite::ResolutionScaleY();
+        ::RenderInputText(canvas.TextX(m_asprBack[CMW_SPR_INPUT].GetArtXPos() + kInputTextOffsetX),
+                          m_asprBack[CMW_SPR_INPUT].GetYPos() / rateY + 21, 0);
+    }
+}
+
+void CCharMakeWin::RenderClassStats()
+{
+    const auto canvas = m_winBack.GetPanelCanvas();
     const float rateY     = CSprite::ResolutionScaleY();
     const auto& stats     = kClassStatTable[static_cast<std::size_t>(m_nSelJob)];
     const float statBaseX = m_asprBack[CMW_SPR_STAT].GetArtXPos() + kStatTextOffsetX;
@@ -453,31 +474,27 @@ void CCharMakeWin::RenderControls()
         const int leadershipY = m_asprBack[CMW_SPR_STAT].GetYPos() / rateY + kStatYOffset + 4 * kStatLineSpacing;
 
         g_pRenderText->SetTextColor(CLRDW_ORANGE);
-        g_pRenderText->RenderText(canvas.TextX(statBaseX + kStatValueOffset), leadershipY, kDarkLordLeadershipStatValue);
+        g_pRenderText->RenderText(canvas.TextX(statBaseX + kStatValueOffset), leadershipY,
+                                  kDarkLordLeadershipStatValue);
         g_pRenderText->SetTextColor(CLRDW_WHITE);
         g_pRenderText->RenderText(canvas.TextX(statBaseX), leadershipY, I18N::Game::Lookup(kDarkLordLeadershipTextId),
                                   canvas.TextWidth(kStatValueOffset - 4), kStatLineSpacing, RT3_SORT_LEFT_FIT);
     }
+}
 
+void CCharMakeWin::RenderClassDescription()
+{
+    const auto canvas = m_winBack.GetPanelCanvas();
+    const float rateY = CSprite::ResolutionScaleY();
+    const float descriptionInnerWidth = m_asprBack[CMW_SPR_DESC].GetArtWidth() - 2 * kDescriptionTextOffsetX;
     for (int lineIndex = 0; lineIndex < m_nDescLine; ++lineIndex)
     {
         g_pRenderText->RenderText(canvas.TextX(m_asprBack[CMW_SPR_DESC].GetArtXPos() + kDescriptionTextOffsetX),
                                   m_asprBack[CMW_SPR_DESC].GetYPos() / rateY + kDescriptionTextOffsetY +
                                       lineIndex * kDescriptionLineSpacing,
                                   m_aszJobDesc[lineIndex],
-                                  canvas.TextWidth(m_asprBack[CMW_SPR_DESC].GetArtWidth() - 2 * kDescriptionTextOffsetX),
+                                  canvas.TextWidth(descriptionInnerWidth),
                                   kDescriptionLineSpacing, RT3_SORT_LEFT_FIT);
-    }
-
-    g_pRenderText->SetFont(g_hFont);
-
-    if (g_iChatInputType == 1)
-        g_pSingleTextInputBox->Render();
-    else if (g_iChatInputType == 0)
-    {
-        const float rateY = CSprite::ResolutionScaleY();
-        ::RenderInputText(canvas.TextX(m_asprBack[CMW_SPR_INPUT].GetArtXPos() + kInputTextOffsetX),
-                          m_asprBack[CMW_SPR_INPUT].GetYPos() / rateY + 21, 0);
     }
 }
 

@@ -1,6 +1,8 @@
-//*****************************************************************************
-// Desc: implementation of the CServerSelWin class.
-//*****************************************************************************
+// Server selection maps connection-server groups into the fixed panel slots.
+// UpdateDisplay rebuilds group buttons before resolving the selected group.
+// Serialized group and server identifiers are owned by ServerListManager.
+// A group remains selectable only if it was bound to an available button.
+// Each server row keeps its name, population gauge, and connection choice aligned.
 
 #include "stdafx.h"
 #include "ServerSelWin.h"
@@ -231,22 +233,31 @@ void CServerSelWin::UpdateDisplay()
     m_icntRightServerGroup = 0;
     m_bTestServerBtn       = false;
 
-    DWORD adwServerGBtnClr[BTN_IMG_MAX] = {CLRDW_BR_GRAY, CLRDW_BR_GRAY, CLRDW_WHITE, 0,
-                                           CLRDW_BR_GRAY, CLRDW_BR_GRAY, CLRDW_WHITE, 0};
-
-    DWORD adwServerBtnClr[4][4] = {
-        {CLRDW_BR_GRAY, CLRDW_BR_GRAY, CLRDW_WHITE, 0},
-        {CLRDW_YELLOW, CLRDW_YELLOW, CLRDW_BR_YELLOW, 0},
-        {CLRDW_ORANGE, CLRDW_ORANGE, CLRDW_BR_ORANGE, 0},
-        {CLRDW_ORANGE, CLRDW_ORANGE, CLRDW_BR_ORANGE, 0},
-    };
-
     m_icntServerGroup = g_ServerListManager->GetServerGroupSize();
 
     if (m_icntServerGroup < 1)
     {
         return;
     }
+
+    UpdateServerGroupButtons();
+    ShowServerGBtns();
+    ShowDecoSprite();
+
+    memset(m_szDescription, 0, sizeof(m_szDescription));
+
+    if (m_iSelectServerBtnIndex != -1)
+    {
+        m_pSelectServerGroup = g_ServerListManager->GetServerGroupByBtnPos(m_iSelectServerBtnIndex);
+    }
+
+    UpdateSelectedGroupServers();
+}
+
+void CServerSelWin::UpdateServerGroupButtons()
+{
+    DWORD groupButtonTextColors[BTN_IMG_MAX] = {CLRDW_BR_GRAY, CLRDW_BR_GRAY, CLRDW_WHITE, 0,
+                                           CLRDW_BR_GRAY, CLRDW_BR_GRAY, CLRDW_WHITE, 0};
 
     CServerGroup* pServerGroup = NULL;
 
@@ -259,7 +270,7 @@ void CServerSelWin::UpdateDisplay()
             if (m_bTestServerBtn == true)
                 continue;
 
-            m_aServerGroupBtn[0].SetText(pServerGroup->m_szName, adwServerGBtnClr);
+            m_aServerGroupBtn[0].SetText(pServerGroup->m_szName, groupButtonTextColors);
             pServerGroup->m_iBtnPos = 0;
             m_bTestServerBtn        = true;
         }
@@ -268,7 +279,7 @@ void CServerSelWin::UpdateDisplay()
             if (m_icntLeftServerGroup >= SSW_LEFT_SERVER_G_MAX)
                 continue;
 
-            m_aServerGroupBtn[m_icntLeftServerGroup + 1].SetText(pServerGroup->m_szName, adwServerGBtnClr);
+            m_aServerGroupBtn[m_icntLeftServerGroup + 1].SetText(pServerGroup->m_szName, groupButtonTextColors);
             pServerGroup->m_iBtnPos = m_icntLeftServerGroup + 1;
 
             m_icntLeftServerGroup++;
@@ -278,23 +289,23 @@ void CServerSelWin::UpdateDisplay()
             if (m_icntRightServerGroup >= SSW_RIGHT_SERVER_G_MAX)
                 continue;
 
-            m_aServerGroupBtn[SSW_LEFT_SERVER_G_MAX + m_icntRightServerGroup + 1].SetText(pServerGroup->m_szName,
-                                                                                          adwServerGBtnClr);
-            pServerGroup->m_iBtnPos = SSW_LEFT_SERVER_G_MAX + m_icntRightServerGroup + 1;
+            const int rightButtonIndex = SSW_LEFT_SERVER_G_MAX + m_icntRightServerGroup + 1;
+            m_aServerGroupBtn[rightButtonIndex].SetText(pServerGroup->m_szName, groupButtonTextColors);
+            pServerGroup->m_iBtnPos = rightButtonIndex;
 
             m_icntRightServerGroup++;
         }
     }
+}
 
-    ShowServerGBtns();
-    ShowDecoSprite();
-
-    memset(m_szDescription, 0, sizeof(m_szDescription));
-
-    if (m_iSelectServerBtnIndex != -1)
-    {
-        m_pSelectServerGroup = g_ServerListManager->GetServerGroupByBtnPos(m_iSelectServerBtnIndex);
-    }
+void CServerSelWin::UpdateSelectedGroupServers()
+{
+    DWORD serverButtonTextColors[4][4] = {
+        {CLRDW_BR_GRAY, CLRDW_BR_GRAY, CLRDW_WHITE, 0},
+        {CLRDW_YELLOW, CLRDW_YELLOW, CLRDW_BR_YELLOW, 0},
+        {CLRDW_ORANGE, CLRDW_ORANGE, CLRDW_BR_ORANGE, 0},
+        {CLRDW_ORANGE, CLRDW_ORANGE, CLRDW_BR_ORANGE, 0},
+    };
 
     if (m_pSelectServerGroup == NULL)
     {
@@ -316,7 +327,7 @@ void CServerSelWin::UpdateDisplay()
         if (pServerInfo == NULL)
             continue;
         const int clrIdx = (pServerInfo->m_byNonPvP < 4) ? pServerInfo->m_byNonPvP : 0;
-        m_aServerBtn[icntServer].SetText(pServerInfo->m_bName, adwServerBtnClr[clrIdx]);
+        m_aServerBtn[icntServer].SetText(pServerInfo->m_bName, serverButtonTextColors[clrIdx]);
         m_aServerGauge[icntServer].SetValue(pServerInfo->m_iPercent, 100);
         icntServer++;
     }
@@ -544,7 +555,8 @@ void CServerSelWin::RenderControls()
             g_pRenderText->SetTextColor(ARGB(255, 255, 255, 255));
             g_pRenderText->RenderText(GetPanelCanvas().TextX(90), 164 - 60, I18N::Game::SinceHelheimServer);
             g_pRenderText->RenderText(GetPanelCanvas().TextX(90), 164 - 45, I18N::Game::TendsToBeCrowded);
-            g_pRenderText->RenderText(GetPanelCanvas().TextX(90), 164 - 30, I18N::Game::WeRecommendThatYouUseOtherServers);
+            g_pRenderText->RenderText(GetPanelCanvas().TextX(90), 164 - 30,
+                                      I18N::Game::WeRecommendThatYouUseOtherServers);
         }
     }
 }

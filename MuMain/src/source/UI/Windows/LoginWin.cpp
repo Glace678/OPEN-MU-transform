@@ -1,6 +1,8 @@
-//*****************************************************************************
-// File: LoginWin.cpp
-//*****************************************************************************
+// Login owns the native connect panel and its keyboard/tab focus.
+// Create initializes consent widgets before priming the credential fields.
+// RequestLogin and the auto-login path retain the existing connection states.
+// GameConfig owns remembered credentials; the form retains only what it displays.
+// Text fields use panel-art coordinates and separate screen metrics.
 
 #include "stdafx.h"
 #include "UI/Windows/LoginWin.h"
@@ -77,20 +79,29 @@ CLoginWin::~CLoginWin()
 
 void CLoginWin::Create()
 {
+    LoadRememberedCredentials();
+    CreatePanelControls();
+    CreateCredentialFields();
+    this->FirstLoad = 1;
+}
+
+void CLoginWin::LoadRememberedCredentials()
+{
     m_RememberMe = GameConfig::GetInstance().GetRememberMe();
     if (m_RememberMe)
     {
-        // Use the helper we built to fill m_Username[11] and m_Password[21]
         GameConfig::GetInstance().DecryptCredentials(m_Username, m_Password, _countof(m_Username),
                                                      _countof(m_Password));
     }
     else
     {
-        // Ensure they are empty if RememberMe is off
         m_Username[0] = L'\0';
         m_Password[0] = L'\0';
     }
+}
 
+void CLoginWin::CreatePanelControls()
+{
     // The login background is fixed artwork and does not scale with the window
     // size, so keep the original height. The credential-consent controls fit on
     // the panel and the trust warning is drawn just below it (issue #462).
@@ -116,7 +127,10 @@ void CLoginWin::Create()
     CWin::RegisterButton(&m_aBtnSavePassword);
 
     CreateAccountPortalButtons();
+}
 
+void CLoginWin::CreateCredentialFields()
+{
     SafeDelete(m_pUsernameInputBox);
 
     m_pUsernameInputBox = new CUITextInputBox;
@@ -157,8 +171,6 @@ void CLoginWin::Create()
     // boxes here is not mistaken for the player editing them.
     m_pUsernameInputBox->GetText(m_prevUsername, _countof(m_prevUsername));
     m_pPasswordInputBox->GetText(m_prevPassword, _countof(m_prevPassword));
-
-    this->FirstLoad = 1;
 }
 
 void CLoginWin::PreRelease()
@@ -501,15 +513,18 @@ void CLoginWin::RenderControls()
                               RT3_SORT_LEFT_FIT);
 
     g_pRenderText->SetFont(g_hFixFont);
-    g_pRenderText->RenderText(canvas.TextX(baseX + 130), baseY + 155, I18N::Game::LoginRememberUsername, canvas.TextWidth(182), 18,
+    g_pRenderText->RenderText(canvas.TextX(baseX + 130), baseY + 155, I18N::Game::LoginRememberUsername,
+                              canvas.TextWidth(182), 18,
                               RT3_SORT_LEFT_FIT);
-    g_pRenderText->RenderText(canvas.TextX(baseX + 130), baseY + 175, I18N::Game::LoginRememberPassword, canvas.TextWidth(182), 18,
+    g_pRenderText->RenderText(canvas.TextX(baseX + 130), baseY + 175, I18N::Game::LoginRememberPassword,
+                              canvas.TextWidth(182), 18,
                               RT3_SORT_LEFT_FIT);
 
     // Trust warning rendered just below the login panel (the panel artwork is a
     // fixed size, so there is no room for this long line inside it).
     g_pRenderText->SetTextColor(255, 210, 60, 255);
-    g_pRenderText->RenderText(canvas.TextX(baseX + 18), baseY + 246, I18N::Game::LoginTrustWarning, canvas.TextWidth(293), 18,
+    g_pRenderText->RenderText(canvas.TextX(baseX + 18), baseY + 246, I18N::Game::LoginTrustWarning,
+                              canvas.TextWidth(293), 18,
                               RT3_SORT_LEFT_FIT);
     g_pRenderText->SetTextColor(CLRDW_WHITE);
 }

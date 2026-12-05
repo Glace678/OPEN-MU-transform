@@ -1,3 +1,9 @@
+// Character creation panel interface and preview state.
+// Coordinate the class selector, model preview and input control for the name.
+// Layout metrics are expressed in panel-art pixels before high-DPI scaling.
+// The font revision invalidates cached localized descriptions.
+// Do not widen the protocol name or reinterpret class IDs in this layer.
+
 //*****************************************************************************
 // File: CharMakeWin.h
 //*****************************************************************************
@@ -46,6 +52,8 @@ public:
 protected:
     void PreRelease();
     void UpdateWhileActive(double dDeltaTick);
+    void RenderClassStats();
+    void RenderClassDescription();
     void RenderControls();
 
     void RefreshDescription();

@@ -1,3 +1,9 @@
+// Login form state and entry points.
+// The form coordinates SDL input, remembered choices and the connection scene.
+// Do not remove the distinction between remembered username and password trust.
+// Preview and restore state on resize without submitting a login request.
+// Layout remains in native panel-art units until drawn.
+
 //*****************************************************************************
 // File: LoginWin.h
 //*****************************************************************************
@@ -65,6 +71,9 @@ public:
 
 private:
     int  FirstLoad = 0;
+    void LoadRememberedCredentials();
+    void CreatePanelControls();
+    void CreateCredentialFields();
     void CreateAccountPortalButtons();
     bool UpdateAccountPortalButtons();
 
