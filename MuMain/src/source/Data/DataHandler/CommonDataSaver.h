@@ -1,3 +1,8 @@
+// 职责：声明编辑器存盘入口、备份协议及不依赖记录类型的读取接口。
+// 入口：CommonDataSaver::SaveData 与 CreateBackup。
+// 上游：各编辑器数据处理器填充 SaveConfig。
+// 下游：CommonDataSaver.cpp 和模板专用 CommonDataSaver.inl。
+// 不变量：保留原有新旧定长记录识别和最多十份备份策略。
 #pragma once
 
 #ifdef _EDITOR
@@ -5,6 +10,19 @@
 #include <string>
 #include <memory>
 #include <functional>
+
+namespace Data::EditorSave
+{
+struct OriginalRecords
+{
+    std::unique_ptr<BYTE[]> bytes;
+    std::size_t recordSize;
+    bool legacy;
+};
+
+OriginalRecords ReadOriginalRecords(const wchar_t* fileName, std::size_t recordSize,
+    std::size_t itemCount, std::size_t legacyRecordSize);
+}
 
 // Generic Data Saving Operations
 class CommonDataSaver

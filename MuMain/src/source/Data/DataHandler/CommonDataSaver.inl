@@ -1,3 +1,8 @@
+// 职责：提供编辑器存盘的运行时记录到文件记录转换模板。
+// 入口：CommonDataSaver::SaveData。
+// 上游：由各数据处理器提供记录转换与加解密回调。
+// 下游：CommonDataSaver.cpp 执行不依赖记录类型的文件定位和比较读取。
+// 不变量：保留逐记录加密、可选整包加密及校验和顺序。
 #pragma once
 
 #ifdef _EDITOR
@@ -5,8 +10,6 @@
 #include <sstream>
 #include <vector>
 
-// Helper: Load original file data for change comparison
-// Supports auto-detection of legacy format if convertFromFileLegacy is provided
 template <typename TRuntime, typename TFile>
 std::unique_ptr<TRuntime[]>
 LoadOriginalDataForComparison(const typename CommonDataSaver::SaveConfig<TRuntime, TFile>& config,
@@ -15,85 +18,20 @@ LoadOriginalDataForComparison(const typename CommonDataSaver::SaveConfig<TRuntim
     auto originalData = std::make_unique<TRuntime[]>(itemCount);
     memset(originalData.get(), 0, sizeof(TRuntime) * itemCount);
 
-    FILE* fpOrig = _wfopen(config.fileName, L"rb");
-    if (!fpOrig)
-    {
-#ifdef _DEBUG
-        OutputDebugStringW(L"[LoadOriginalData] File not found: ");
-        OutputDebugStringW(config.fileName);
-        OutputDebugStringW(L"\n");
-#endif
+    const auto legacyRecordSize = config.convertFromFileLegacy ? config.legacyFileStructSize : 0;
+    const auto source = Data::EditorSave::ReadOriginalRecords(
+        config.fileName, fileStructSize, itemCount, legacyRecordSize);
+    if (!source.bytes)
         return originalData;
-    }
+    const auto actualStructSize = source.recordSize;
 
-#ifdef _DEBUG
-    OutputDebugStringW(L"[LoadOriginalData] Successfully opened: ");
-    OutputDebugStringW(config.fileName);
-    OutputDebugStringW(L"\n");
-#endif
-
-    // Get file size
-    fseek(fpOrig, 0, SEEK_END);
-    long fileSize = ftell(fpOrig);
-    fseek(fpOrig, 0, SEEK_SET);
-
-    // Calculate expected size for new format
-    long expectedSizeNoChecksum   = (long)(fileStructSize * itemCount);
-    long expectedSizeWithChecksum = expectedSizeNoChecksum + sizeof(DWORD);
-
-    // Check if legacy format handler is available and file size matches legacy
-    bool   isLegacyFormat   = false;
-    size_t actualStructSize = fileStructSize;
-
-    if (config.legacyFileStructSize > 0 && config.convertFromFileLegacy)
-    {
-        long expectedLegacySizeNoChecksum   = (long)(config.legacyFileStructSize * itemCount);
-        long expectedLegacySizeWithChecksum = expectedLegacySizeNoChecksum + sizeof(DWORD);
-
-        if (fileSize == expectedLegacySizeNoChecksum || fileSize == expectedLegacySizeWithChecksum)
-        {
-            isLegacyFormat   = true;
-            actualStructSize = config.legacyFileStructSize;
-#ifdef _DEBUG
-            OutputDebugStringW(L"[LoadOriginalData] Legacy format detected\n");
-#endif
-        }
-    }
-
-#ifdef _DEBUG
-    wchar_t debugMsg[256];
-    swprintf_s(debugMsg, L"[LoadOriginalData] FileSize=%ld, NewFormat=%ld/%ld, Legacy=%s, ActualStructSize=%zu\n",
-               fileSize, expectedSizeNoChecksum, expectedSizeWithChecksum, isLegacyFormat ? L"YES" : L"NO",
-               actualStructSize);
-    OutputDebugStringW(debugMsg);
-#endif
-
-    // Check if file size matches either format
-    long expectedNoChecksum   = (long)(actualStructSize * itemCount);
-    long expectedWithChecksum = expectedNoChecksum + sizeof(DWORD);
-
-    if (fileSize != expectedNoChecksum && fileSize != expectedWithChecksum)
-    {
-#ifdef _DEBUG
-        OutputDebugStringW(L"[LoadOriginalData] File size mismatch - unknown format, skipping comparison\n");
-#endif
-        fclose(fpOrig);
-        return originalData;
-    }
-
-    // Read buffer using detected struct size
-    auto origBuffer = std::make_unique<BYTE[]>(actualStructSize * itemCount);
-    fread(origBuffer.get(), actualStructSize * itemCount, 1, fpOrig);
-    fclose(fpOrig);
-
-    // Decrypt entire buffer if needed
     if (config.decryptBuffer)
     {
-        config.decryptBuffer(origBuffer.get(), actualStructSize * itemCount);
+        config.decryptBuffer(source.bytes.get(), actualStructSize * itemCount);
     }
 
     // Decrypt and convert per-record
-    BYTE* pSeek = origBuffer.get();
+    BYTE* pSeek = source.bytes.get();
     for (size_t i = 0; i < itemCount; i++)
     {
         if (config.decryptRecord)
@@ -101,15 +39,12 @@ LoadOriginalDataForComparison(const typename CommonDataSaver::SaveConfig<TRuntim
             config.decryptRecord(pSeek, actualStructSize);
         }
 
-        // Convert file format to runtime format
-        if (isLegacyFormat)
+        if (source.legacy)
         {
-            // Use legacy conversion
             config.convertFromFileLegacy(originalData[i], pSeek, actualStructSize);
         }
         else
         {
-            // Use standard conversion
             TFile fileStruct;
             memset(&fileStruct, 0, fileStructSize);
             memcpy(&fileStruct, pSeek, actualStructSize);
