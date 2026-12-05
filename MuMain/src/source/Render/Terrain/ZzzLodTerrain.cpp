@@ -245,7 +245,10 @@ bool SaveTerrainAttribute(wchar_t* FileName, int iMap)
     {
         wchar_t Text[256];
         mu_swprintf_s(Text, std::size(Text), L"%ls file not found.", FileName);
-        ReportTerrainHeightFailure(Text);
+        g_ErrorReport.Write(Text);
+        g_ErrorReport.Write(L"\r\n");
+        MessageBox(g_hWnd, Text, NULL, MB_OK);
+        SendMessage(g_hWnd, WM_DESTROY, 0, 0);
         return false;
     }
     // Write the same layout, width and encoding which OpenTerrainAttribute parses: a four byte
