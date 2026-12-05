@@ -112,8 +112,9 @@ std::size_t IncomingPacketQueue::DrainTo(Processor process, std::size_t limit, s
             current->bytes -= bytes;
             current->draining = false;
         }
-        m_space.notify_one(); // One ordered receive loop per game connection.
+        m_space.notify_all();
     };
+    const bool sampleEveryPacket = budget < std::chrono::microseconds(250);
     const auto deadline = std::chrono::steady_clock::now() + budget;
     try
     {
@@ -123,7 +124,7 @@ std::size_t IncomingPacketQueue::DrainTo(Processor process, std::size_t limit, s
             ++used;
             bytes += static_cast<std::size_t>(slot.size);
             process(slot.Data(), slot.size);
-            if (std::chrono::steady_clock::now() >= deadline)
+            if ((sampleEveryPacket || (used & 7u) == 0u) && std::chrono::steady_clock::now() >= deadline)
                 break;
         }
     }
