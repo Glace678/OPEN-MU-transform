@@ -4,208 +4,255 @@
 
 namespace MUnique.OpenMU.GameLogic;
 
+using System.Threading;
+using MUnique.OpenMU.GameLogic.NPC;
 using MUnique.OpenMU.GameLogic.Views.World;
 using MUnique.OpenMU.Pathfinding;
 using Nito.AsyncEx;
 
-/// <summary>
-/// A area of interest manager which works with a bucket map.
-/// </summary>
-internal class BucketAreaOfInterestManager : IAreaOfInterestManager
+/// <summary>Atomic spatial transitions with immutable, ordered notifications outside the topology lock.</summary>
+internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 {
-    /// <summary>
-    /// Initializes a new instance of the <see cref="BucketAreaOfInterestManager" /> class.
-    /// </summary>
-    /// <param name="chunkSize">Size of the chunk.</param>
-    public BucketAreaOfInterestManager(int chunkSize)
-    {
-        this.Map = new BucketMap<ILocateable>(0x100, true, chunkSize / 2, chunkSize);
-    }
+    private readonly BucketMap<ILocateable> _map;
+    private readonly Dictionary<ILocateable, Bucket<ILocateable>> _members = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Bucket<ILocateable>, HashSet<IBucketMapObserver>> _watchers = new();
 
-    /// <summary>
-    /// Gets the underlying bucket map.
-    /// </summary>
-    protected BucketMap<ILocateable> Map { get; }
+    internal BucketAreaOfInterestManager(int chunkSize) =>
+        this._map = new(0x100, true, chunkSize / 2, chunkSize);
+
+    internal object Gate { get; } = new();
 
     /// <inheritdoc/>
-    public async ValueTask AddObjectAsync(ILocateable obj)
-    {
-        var newBucket = this.Map[obj.Position];
-        if (obj is IHasBucketInformation bucketInfo)
-        {
-            bucketInfo.OldBucket = null;
-            bucketInfo.NewBucket = newBucket;
-        }
-
-        await newBucket.AddAsync(obj).ConfigureAwait(false);
-
-        if (obj is IBucketMapObserver observingPlayer)
-        {
-            await this.UpdateObservingBucketsAsync(obj.Position, observingPlayer).ConfigureAwait(false);
-        }
-    }
+    public ValueTask AddObjectAsync(ILocateable obj) => this.Apply(obj, obj.Position, null, remove: false);
 
     /// <inheritdoc/>
-    /// <remarks>
-    /// This needs to take into account, that the <see cref="Walker"/> might change the <see cref="ILocateable.Position"/>,
-    /// but not updating the buckets. So accessing the bucket of the current coordinates might not be the current bucket!.
-    /// </remarks>
-    public async ValueTask RemoveObjectAsync(ILocateable obj)
-    {
-        if (obj is IHasBucketInformation bucketInfo)
-        {
-            // we remove the object from all known buckets and set old/new bucket to null
-            var oldBucket = bucketInfo.OldBucket;
-            var newBucket = bucketInfo.NewBucket;
-
-            bucketInfo.OldBucket = newBucket;
-            bucketInfo.NewBucket = null;
-            if (newBucket is not null)
-            {
-                await newBucket.RemoveAsync(obj).ConfigureAwait(false);
-            }
-
-            bucketInfo.OldBucket = newBucket;
-            if (oldBucket is not null)
-            {
-                await oldBucket.RemoveAsync(obj).ConfigureAwait(false);
-            }
-
-            bucketInfo.OldBucket = null;
-        }
-        else
-        {
-            await this.Map[obj.Position].RemoveAsync(obj).ConfigureAwait(false);
-        }
-
-        if (obj is IBucketMapObserver observingPlayer)
-        {
-            foreach (var bucket in observingPlayer.ObservingBuckets)
-            {
-                bucket.ItemAdded -= observingPlayer.LocateableAddedAsync;
-                bucket.ItemRemoved -= observingPlayer.LocateableRemovedAsync;
-            }
-
-            if (observingPlayer.ObservingBuckets.Any(b => b.Count > 0))
-            {
-                await observingPlayer.LocateablesOutOfScopeAsync(observingPlayer.ObservingBuckets.SelectMany(o => o)).ConfigureAwait(false);
-            }
-
-            observingPlayer.ObservingBuckets.Clear();
-        }
-    }
+    public ValueTask RemoveObjectAsync(ILocateable obj) => this.Apply(obj, default, null, remove: true);
 
     /// <inheritdoc/>
-    public async ValueTask MoveObjectAsync(ILocateable obj, Point target, AsyncLock moveLock, MoveType moveType)
-    {
-        var differentBucket = await this.MoveObjectOnMapAsync(obj, target, moveLock, moveType).ConfigureAwait(false);
+    public ValueTask MoveObjectAsync(ILocateable obj, Point target, AsyncLock moveLock, MoveType moveType) =>
+        this.MoveIfCurrentAsync(obj, target, moveLock, moveType, default, null);
 
-        if (obj is IObservable observable)
+    internal async ValueTask MoveIfCurrentAsync(ILocateable obj, Point target, AsyncLock moveLock, MoveType moveType, CancellationToken token, int? expectedEpoch)
+    {
+        Change change;
+        using (await moveLock.LockAsync().ConfigureAwait(false))
+        {
+            lock (this.Gate)
+            {
+                if (token.IsCancellationRequested || (obj is Monster m && (!m.IsAlive || m.IsDisposed || m.IsDisposing
+                    || (expectedEpoch is { } epoch && m.MovementEpoch != epoch))))
+                {
+                    return;
+                }
+
+                change = this.Commit(obj, target, moveType, false);
+            }
+        }
+
+        await change.PublishAsync(obj).ConfigureAwait(false);
+        if (change.Present && obj is IObservable observable)
         {
             await observable.ForEachWorldObserverAsync<IObjectMovedPlugIn>(p => p.ObjectMovedAsync(obj, moveType), true).ConfigureAwait(false);
-        }
-
-        var observingPlayer = obj as IBucketMapObserver;
-        if (differentBucket && observingPlayer != null)
-        {
-            await this.UpdateObservingBucketsAsync(target, observingPlayer).ConfigureAwait(false);
         }
     }
 
     /// <inheritdoc/>
     public IEnumerable<ILocateable> GetInRange(Point point, int range)
     {
-        return this.Map.GetInRange(point, range);
-    }
-
-    /// <summary>
-    /// Updates the observing buckets, and notifies the <paramref name="player"/> about new objects which are in scope, and old objects which are out of scope.
-    /// </summary>
-    /// <param name="newPoint">The new coordinates on the map.</param>
-    /// <param name="player">The player.</param>
-    protected async ValueTask UpdateObservingBucketsAsync(Point newPoint, IBucketMapObserver player)
-    {
-        var curbuckets = this.Map.GetBucketsInRange(newPoint, player.InfoRange).ToList(); // All buckets in range
-        var oldbuckets = player.ObservingBuckets.Where(i => !curbuckets.Contains(i)).ToList(); // Buckets which are not meant to be observed anymore
-        var newbuckets = curbuckets.Where(i => !player.ObservingBuckets.Contains(i)).ToList(); // New buckets for observation
-
-        oldbuckets.ForEach(i =>
+        lock (this.Gate)
         {
-            i.ItemAdded -= player.LocateableAddedAsync;
-            i.ItemRemoved -= player.LocateableRemovedAsync;
-        });
-        newbuckets.ForEach(i =>
-        {
-            i.ItemAdded += player.LocateableAddedAsync;
-            i.ItemRemoved += player.LocateableRemovedAsync;
-        });
-
-        oldbuckets.ForEach(b => player.ObservingBuckets.Remove(b));
-        newbuckets.ForEach(player.ObservingBuckets.Add);
-        if (oldbuckets.Any(b => b.Count > 0))
-        {
-            await player.LocateablesOutOfScopeAsync(oldbuckets.SelectMany(o => o)).ConfigureAwait(false);
-        }
-
-        if (newbuckets.Any(b => b.Count > 0))
-        {
-            await player.NewLocateablesInScopeAsync(newbuckets.SelectMany(o => o)).ConfigureAwait(false);
+            return this._map.GetInRange(point, range);
         }
     }
 
-    private async ValueTask<bool> MoveObjectOnMapAsync(ILocateable obj, Point target, AsyncLock moveLock, MoveType moveType)
+    internal T? FindNearest<T>(Point p, int range, Predicate<T> eligible)
+        where T : class, ILocateable
     {
-        if (moveType == MoveType.Walk)
+        // Advisory only: membership and eligibility are checked again at action time.
+        // Each bucket snapshot is immutable and no map-wide lock spans candidate scanning.
+        return this._map.FindNearest(p, range, eligible);
+    }
+
+    // Called with Gate held; GameMap commits id membership in the same transaction.
+    internal Change Commit(ILocateable obj, Point target, MoveType? move, bool remove)
+    {
+        this._members.TryGetValue(obj, out var previous);
+        if (previous is null && (remove || move.HasValue))
         {
-            if (obj is ISupportWalk supportWalk)
+            return default; // a delayed walker cannot reinsert an already removed NPC
+        }
+
+        if (move == MoveType.Walk && obj is ISupportWalk walking && walking.WalkTarget != target)
+        {
+            return default; // a newer walk or teleport superseded this request while waiting
+        }
+
+        var next = remove ? null : this._map[target];
+        bool notifyPosition = false;
+        if (move.HasValue && move != MoveType.Walk)
+        {
+            switch (obj)
             {
-                target = supportWalk.WalkTarget;
+                case Player player: notifyPosition = player.SetMapPosition(target); break;
+                case AttackableNpcBase npc: notifyPosition = npc.SetMapPosition(target); break;
+                default: obj.Position = target; break;
             }
         }
 
-        var differentBucket = obj.Position.X / this.Map.BucketSideLength != target.X / this.Map.BucketSideLength
-                              || obj.Position.Y / this.Map.BucketSideLength != target.Y / this.Map.BucketSideLength;
-
-        if (!differentBucket)
+        if (ReferenceEquals(previous, next))
         {
-            if (moveType != MoveType.Walk)
-            {
-                obj.Position = target;
-            }
-
-            return false;
+            return new(null, null, null, next is not null, notifyPosition);
         }
 
-        using (await moveLock.LockAsync())
+        if (obj is IHasBucketInformation info)
         {
-            var oldPosition = obj.Position;
-            Bucket<ILocateable>? oldBucket;
-            Bucket<ILocateable> newBucket = this.Map[target];
-            if (obj is IHasBucketInformation bucketInfo)
-            {
-                oldBucket = bucketInfo.NewBucket;
-                bucketInfo.NewBucket = newBucket;
-                bucketInfo.OldBucket = oldBucket;
-            }
-            else
-            {
-                oldBucket = this.Map[oldPosition];
-            }
-
-            // only set x and y of the object if it's not walking - the Walker sets these coordinates!
-            if (moveType != MoveType.Walk)
-            {
-                obj.Position = target;
-            }
-
-            if (oldBucket is not null)
-            {
-                await oldBucket.RemoveAsync(obj).ConfigureAwait(false);
-            }
-
-            await newBucket.AddAsync(obj).ConfigureAwait(false);
+            info.OldBucket = previous;
+            info.NewBucket = next;
         }
 
-        return true;
+        previous?.Erase(obj);
+        next?.Insert(obj);
+        if (next is null)
+        {
+            this._members.Remove(obj);
+        }
+        else
+        {
+            this._members[obj] = next;
+        }
+
+        AoiDelivery? batch = null;
+        var oldViews = previous is null ? null : this._watchers.GetValueOrDefault(previous);
+        var newViews = next is null ? null : this._watchers.GetValueOrDefault(next);
+        if (oldViews is not null)
+        {
+            foreach (var view in oldViews)
+            {
+                if (!(newViews?.Contains(view) ?? false))
+                {
+                    (batch ??= new()).Post(view, AoiDelivery.Kind.Removed, obj);
+                }
+            }
+        }
+
+        if (newViews is not null)
+        {
+            foreach (var view in newViews)
+            {
+                if (!(oldViews?.Contains(view) ?? false))
+                {
+                    (batch ??= new()).Post(view, AoiDelivery.Kind.Added, obj);
+                }
+            }
+        }
+
+        if (obj is IBucketMapObserver viewer)
+        {
+            this.UpdateSubscriptions(viewer, remove ? [] : this._map.GetBucketsInRange(target, viewer.InfoRange).ToArray(), previous is null, ref batch);
+        }
+
+        return new(batch, previous, next, next is not null, notifyPosition);
+    }
+
+    private ValueTask Apply(ILocateable obj, Point target, MoveType? move, bool remove)
+    {
+        Change change;
+        lock (this.Gate)
+        {
+            change = this.Commit(obj, target, move, remove);
+        }
+
+        return change.PublishAsync(obj);
+    }
+
+    private void UpdateSubscriptions(IBucketMapObserver viewer, Bucket<ILocateable>[] next, bool initial, ref AoiDelivery? batch)
+    {
+        var watching = viewer.ObservingBuckets;
+        List<ILocateable>? left = null, entered = null;
+        lock (watching)
+        {
+            for (int i = watching.Count - 1; i >= 0; i--)
+            {
+                var bucket = watching[i];
+                if (Array.IndexOf(next, bucket) >= 0)
+                {
+                    continue;
+                }
+
+                watching.RemoveAt(i);
+                if (this._watchers.TryGetValue(bucket, out var observers) && observers.Remove(viewer) && observers.Count == 0)
+                {
+                    this._watchers.Remove(bucket);
+                }
+
+                if (bucket.Count != 0)
+                {
+                    (left ??= []).AddRange(bucket.Snapshot());
+                }
+            }
+
+            foreach (var bucket in next)
+            {
+                if (watching.Contains(bucket))
+                {
+                    continue;
+                }
+
+                watching.Add(bucket);
+                if (!this._watchers.TryGetValue(bucket, out var observers))
+                {
+                    this._watchers.Add(bucket, observers = new(ReferenceEqualityComparer.Instance));
+                }
+
+                observers.Add(viewer);
+                if (bucket.Count != 0)
+                {
+                    (entered ??= []).AddRange(bucket.Snapshot());
+                }
+            }
+        }
+
+        if (viewer is ILocateable self && !initial)
+        {
+            left?.Remove(self);
+            entered?.Remove(self);
+        }
+
+        if (left is { Count: > 0 })
+        {
+            (batch ??= new()).Post(viewer, AoiDelivery.Kind.Left, group: [.. left]);
+        }
+
+        if (entered is { Count: > 0 })
+        {
+            (batch ??= new()).Post(viewer, AoiDelivery.Kind.Entered, group: [.. entered]);
+        }
+    }
+
+    internal readonly record struct Change(AoiDelivery? Batch, Bucket<ILocateable>? Old, Bucket<ILocateable>? Next, bool Present, bool NotifyPosition)
+    {
+        internal async ValueTask PublishAsync(ILocateable obj)
+        {
+            if (this.Batch is not null)
+            {
+                await this.Batch.FlushAsync().ConfigureAwait(false);
+            }
+
+            if (this.NotifyPosition)
+            {
+                if (obj is Player player) { player.NotifyMapPosition(); }
+                else if (obj is AttackableNpcBase npc) { npc.NotifyMapPosition(); }
+            }
+
+            if (this.Old is not null)
+            {
+                await this.Old.NotifyAsync(obj, false).ConfigureAwait(false);
+            }
+
+            if (this.Next is not null)
+            {
+                await this.Next.NotifyAsync(obj, true).ConfigureAwait(false);
+            }
+        }
     }
 }

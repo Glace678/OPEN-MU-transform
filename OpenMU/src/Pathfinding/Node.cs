@@ -30,6 +30,8 @@ public enum NodeStatus : byte
 /// </summary>
 public class Node
 {
+    internal uint Generation { get; set; }
+
     /// <summary>
     /// Gets or sets the predicted total cost (F) to reach the destination.
     /// </summary>

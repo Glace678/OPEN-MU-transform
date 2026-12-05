@@ -21,17 +21,12 @@ public class AttackSingleWhenPressedTrapIntelligence : TrapIntelligenceBase
     /// <inheritdoc />
     protected override async ValueTask TickAsync()
     {
-        if (this.Trap.Observers.Count == 0)
+        foreach (var observer in await this.Trap.GetObserversAsync().ConfigureAwait(false))
         {
-            return;
-        }
-
-        IEnumerable<IAttackable> playersInRange = this.PossibleTargets;
-        var playersOnTrap = playersInRange.Where(player => player.Position == this.Trap.Position);
-
-        foreach (var player in playersOnTrap)
-        {
-            await this.Trap.AttackAsync(player).ConfigureAwait(false);
+            if (observer is IAttackable target && this.CanHit(target) && target.Position == this.Trap.Position)
+            {
+                await this.Trap.AttackAsync(target).ConfigureAwait(false);
+            }
         }
     }
 }

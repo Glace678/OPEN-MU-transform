@@ -11,7 +11,8 @@ namespace MUnique.OpenMU.Pathfinding;
 /// </summary>
 public class FullGridNetwork : BaseGridNetwork
 {
-    private readonly Node[] _nodes;
+    private readonly Node?[] _nodes;
+    private uint _generation = 1;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="FullGridNetwork"/> class.
@@ -27,24 +28,13 @@ public class FullGridNetwork : BaseGridNetwork
     public override Node GetNodeAt(Point position)
     {
         var nodeIndex = this.GetIndexOfPoint(position);
-        var node = this._nodes[nodeIndex];
-        if (node is null)
-        {
-            node = new Node { Position = position };
-            this._nodes[nodeIndex] = node;
-        }
-
-        return node;
+        return Touch(ref this._nodes[nodeIndex], position, this._generation);
     }
 
     /// <inheritdoc/>
     public override bool Prepare(Point start, Point end, byte[,] grid, bool includeSafezone)
     {
-        foreach (var node in this._nodes.Where(n => n != null))
-        {
-            node.Status = NodeStatus.Undefined;
-        }
-
+        this._generation = NextGeneration(this._generation, this._nodes);
         return base.Prepare(start, end, grid, includeSafezone);
     }
 

@@ -10,6 +10,8 @@ namespace MUnique.OpenMU.GameLogic.NPC;
 /// </summary>
 public sealed class SummonedMonsterIntelligence : BasicMonsterIntelligence
 {
+    private readonly Predicate<Monster> _eligible;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="SummonedMonsterIntelligence"/> class.
     /// </summary>
@@ -17,6 +19,7 @@ public sealed class SummonedMonsterIntelligence : BasicMonsterIntelligence
     public SummonedMonsterIntelligence(Player owner)
     {
         this.Owner = owner;
+        this._eligible = m => m.SummonedBy is null && this.IsEligible(m);
 
         // Summons should be allowed to walk within safezones to follow their owner.
         this.CanWalkOnSafezone = true;
@@ -48,12 +51,8 @@ public sealed class SummonedMonsterIntelligence : BasicMonsterIntelligence
     {
         var currentMap = this.Owner.CurrentMap;
 
-        var nextTarget = currentMap?.GetAttackablesInRange(this.Owner.Position, 8)
-            .Where(o => o is Monster { SummonedBy: null, IsAlive: true })
-            .OfType<NonPlayerCharacter>()
-            .OrderBy(o => o.GetDistanceTo(this.Owner))
-            .FirstOrDefault() as IAttackable;
-
+        IAttackable? nextTarget = currentMap?.FindNearest<Monster>(this.Owner.Position, 8,
+            this._eligible);
         return ValueTask.FromResult(nextTarget);
     }
 
@@ -62,17 +61,28 @@ public sealed class SummonedMonsterIntelligence : BasicMonsterIntelligence
     {
         var maxDistance = this.CurrentTarget is null ? 2 : 5;
         var distanceToOwner = this.Owner.GetDistanceTo(this.Npc);
+        if (!ReferenceEquals(this.Owner.CurrentMap, this.Monster.CurrentMap) || this.Owner.IsTeleporting || this.TickCancellation.IsCancellationRequested)
+        {
+            return false;
+        }
+
         if (distanceToOwner > maxDistance && this.Owner.IsAlive)
         {
             // follow the player
             var target = this.Monster.CurrentMap!.Terrain.GetRandomCoordinate(this.Owner.Position, 2);
-            if (this.Monster.Observers.Contains(this.Owner))
+            var observers = await this.Monster.GetObserversAsync().ConfigureAwait(false);
+            if (this.TickCancellation.IsCancellationRequested || !ReferenceEquals(this.Owner.CurrentMap, this.Monster.CurrentMap))
             {
-                await this.Monster.WalkToAsync(target).ConfigureAwait(false);
+                return false;
+            }
+
+            if (Array.IndexOf(observers, this.Owner) >= 0)
+            {
+                await this.Monster.WalkToAsync(target, this.TickCancellation).ConfigureAwait(false);
             }
             else
             {
-                await this.Monster.MoveAsync(target).ConfigureAwait(false);
+                await this.Monster.MoveNowAsync(target, Views.World.MoveType.Instant, this.TickCancellation).ConfigureAwait(false);
             }
 
             return false;

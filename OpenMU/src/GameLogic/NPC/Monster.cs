@@ -6,6 +6,7 @@ namespace MUnique.OpenMU.GameLogic.NPC;
 
 using System.Buffers;
 using System.Diagnostics;
+using System.Threading;
 using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.GameLogic.Attributes;
@@ -36,9 +37,10 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
 
     private readonly IObjectPool<PathFinder> _pathFinderPool;
 
-    private bool _isCalculatingPath;
+    private int _isCalculatingPath;
+    private int _walkGeneration;
 
-    private bool _isReadyToWalk;
+    private volatile bool _isReadyToWalk;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Monster" /> class.
@@ -145,12 +147,25 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
     /// Attacks the specified target.
     /// </summary>
     /// <param name="target">The target.</param>
-    public async ValueTask AttackAsync(IAttackable target)
+    public ValueTask AttackAsync(IAttackable target) => this.AttackAsync(target, CancellationToken.None);
+
+    internal async ValueTask AttackAsync(IAttackable target, CancellationToken cancellation)
     {
+        if (cancellation.IsCancellationRequested || !this.IsAlive || this.IsDisposing || this.IsDisposed || !target.IsActive() || !ReferenceEquals(this.CurrentMap, target.CurrentMap)
+            || target is Player { IsInvisible: true } || target.IsAtSafezone())
+        {
+            return;
+        }
+
         var hitInfo = await target.AttackByAsync(this, null, false).ConfigureAwait(false);
 
+        if (cancellation.IsCancellationRequested || !this.IsAlive)
+        {
+            return;
+        }
+
         await this.ForEachWorldObserverAsync<IShowAnimationPlugIn>(p => p.ShowMonsterAttackAnimationAsync(this, target, this.GetDirectionTo(target)), true).ConfigureAwait(false);
-        if (this.Definition.AttackSkill is { } attackSkill)
+        if (!cancellation.IsCancellationRequested && this.IsAlive && target.IsActive() && this.Definition.AttackSkill is { } attackSkill)
         {
             await target.TryApplyElementalEffectsAsync(this, attackSkill, this._skillPowerUps, this._skillPowerUpDuration, hitInfo).ConfigureAwait(false);
 
@@ -169,58 +184,65 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
     /// Walks to the target coordinates.
     /// </summary>
     /// <param name="target">The target object.</param>
-    public async ValueTask<bool> WalkToAsync(Point target)
+    public ValueTask<bool> WalkToAsync(Point target) => this.WalkToAsync(target, CancellationToken.None);
+
+    internal async ValueTask<bool> WalkToAsync(Point target, CancellationToken token)
     {
-        if (this._isCalculatingPath || this.IsWalking || !this._isReadyToWalk)
+        int epoch = Volatile.Read(ref this._walkGeneration);
+        if (!this.CanMove(epoch, token) || this.IsWalking || Interlocked.CompareExchange(ref this._isCalculatingPath, 1, 0) != 0)
         {
             return false;
         }
 
-        IList<PathResultNode>? calculatedPath;
-        this._isCalculatingPath = true;
-        PathFinder? pathFinder = null;
+        WalkingStep[]? steps = null;
         try
         {
-            pathFinder = await this._pathFinderPool.GetAsync().ConfigureAwait(false);
-            pathFinder.ResetPathFinder();
-            calculatedPath = pathFinder.FindPath(this.Position, target, this.CurrentMap.Terrain.AIgrid, this.CanWalkOnSafezone);
-            if (calculatedPath is null)
+            var finder = await this._pathFinderPool.GetAsync(token).ConfigureAwait(false);
+            var start = this.Position;
+            int count;
+            try
+            {
+                steps = ArrayPool<WalkingStep>.Shared.Rent(16);
+                count = this.BuildSteps(finder, start, target, steps, token);
+            }
+            finally
+            {
+                this._pathFinderPool.Return(finder);
+            }
+
+            if (count == 0 || !this.CanMove(epoch, token) || start != this.Position)
             {
                 return false;
             }
+
+            return await this.StartWalkAsync(steps[count - 1].To, steps.AsMemory(0, count), epoch, token).ConfigureAwait(false);
         }
         finally
         {
-            this._isCalculatingPath = false;
-            if (pathFinder is not null)
+            if (steps is not null)
             {
-                this._pathFinderPool.Return(pathFinder);
+                ArrayPool<WalkingStep>.Shared.Return(steps);
             }
-        }
 
-        if (calculatedPath.Count == 0)
+            Volatile.Write(ref this._isCalculatingPath, 0);
+        }
+    }
+
+    internal int MovementEpoch => Volatile.Read(ref this._walkGeneration);
+
+    private bool CanMove(int epoch, CancellationToken token) =>
+        !token.IsCancellationRequested && epoch == Volatile.Read(ref this._walkGeneration) && this._isReadyToWalk && this.IsAlive && !this.IsDisposing && !this.IsDisposed;
+
+    private int BuildSteps(PathFinder finder, Point start, Point target, WalkingStep[] steps, CancellationToken token)
+    {
+        Span<PathResultNode> nodes = stackalloc PathResultNode[16];
+        int count = Math.Clamp(finder.FindPathPrefix(start, target, this.CurrentMap.Terrain.AIgrid, this.CanWalkOnSafezone, nodes, token), 0, nodes.Length);
+        for (int i = 0; i < count; i++)
         {
-            return false;
+            steps[i] = GetStep(nodes[i]);
         }
 
-        // The walker just supports maximum 16 steps.
-        while (calculatedPath.Count > 16)
-        {
-            calculatedPath.RemoveAt(calculatedPath.Count - 1);
-        }
-
-        var targetNode = calculatedPath.Last(); // that's one step before the target coordinates actually are reached.
-        using var stepsRent = MemoryPool<WalkingStep>.Shared.Rent(calculatedPath.Count);
-        var steps = stepsRent.Memory.Slice(0, calculatedPath.Count);
-        var i = 0;
-        foreach (var step in calculatedPath.Select(GetStep))
-        {
-            steps.Span[i] = step;
-            i++;
-        }
-
-        await this.WalkToAsync(new Point(targetNode.X, targetNode.Y), steps).ConfigureAwait(false);
-        return true;
+        return count;
     }
 
     /// <summary>
@@ -236,6 +258,16 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
     /// <param name="steps">The steps.</param>
     public async ValueTask WalkToAsync(Point target, Memory<WalkingStep> steps)
     {
+        await this.StartWalkAsync(target, steps, Volatile.Read(ref this._walkGeneration), default).ConfigureAwait(false);
+    }
+
+    private async ValueTask<bool> StartWalkAsync(Point target, Memory<WalkingStep> steps, int epoch, CancellationToken cancellation)
+    {
+        if (!this.CanMove(epoch, cancellation))
+        {
+            return false;
+        }
+
         if (Debugger.IsAttached)
         {
             this.ValidatePath(steps);
@@ -243,8 +275,21 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
 
         await this._walker.StopAsync().ConfigureAwait(false);
         var token = await this._walker.InitializeWalkToAsync(target, steps).ConfigureAwait(false);
-        await this.MoveAsync(target, MoveType.Walk).ConfigureAwait(false);
+        if (!this.CanMove(epoch, cancellation) || token == Guid.Empty)
+        {
+            await this._walker.AbortPendingAsync(token).ConfigureAwait(false);
+            return false;
+        }
+
+        await this.CurrentMap.MoveIfCurrentAsync(this, target, this._moveLock, MoveType.Walk, cancellation, epoch).ConfigureAwait(false);
+        if (!this.CanMove(epoch, cancellation))
+        {
+            await this._walker.AbortPendingAsync(token).ConfigureAwait(false);
+            return false;
+        }
+
         await this._walker.StartWalkAsync(token).ConfigureAwait(false);
+        return true;
     }
 
     /// <inheritdoc/>
@@ -286,7 +331,7 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
     /// <summary>
     /// Moves this instance randomly.
     /// </summary>
-    internal async ValueTask RandomMoveAsync()
+    internal async ValueTask RandomMoveAsync(CancellationToken token = default)
     {
         if (!this._isReadyToWalk)
         {
@@ -304,21 +349,24 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
         var target = new Point(randx, randy);
         if (this._intelligence.CanWalkOn(target))
         {
-            await this.WalkToAsync(target).ConfigureAwait(false);
+            await this.WalkToAsync(target, token).ConfigureAwait(false);
         }
     }
 
     /// <inheritdoc/>
-    protected override void OnFirstObserverAdded()
+    protected override void OnFirstCombatObserverAdded()
     {
-        base.OnFirstObserverAdded();
-        this._intelligence.Start();
+        base.OnFirstCombatObserverAdded();
+        if (this.IsAlive)
+        {
+            this._intelligence.Start();
+        }
     }
 
     /// <inheritdoc/>
-    protected override void OnLastObserverRemoved()
+    protected override void OnLastCombatObserverRemoved()
     {
-        base.OnLastObserverRemoved();
+        base.OnLastCombatObserverRemoved();
         this._intelligence.Pause();
     }
 
@@ -335,14 +383,19 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
     }
 
     /// <inheritdoc />
-    protected override async ValueTask MoveAsync(Point target, MoveType type)
+    protected override ValueTask MoveAsync(Point target, MoveType type) => this.MoveNowAsync(target, type, default);
+
+    internal async ValueTask MoveNowAsync(Point target, MoveType type, CancellationToken cancellation)
     {
-        if (type == MoveType.Instant || type == MoveType.Teleport)
+        if (cancellation.IsCancellationRequested) { return; }
+        int epoch = this.MovementEpoch;
+        if (type is MoveType.Instant or MoveType.Teleport)
         {
+            epoch = Interlocked.Increment(ref this._walkGeneration);
             await this._walker.StopAsync().ConfigureAwait(false);
         }
 
-        await this.CurrentMap.MoveAsync(this, target, this._moveLock, type).ConfigureAwait(false);
+        await this.CurrentMap.MoveIfCurrentAsync(this, target, this._moveLock, type, cancellation, epoch).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -372,6 +425,9 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
     /// <inheritdoc />
     protected override async ValueTask OnDeathAsync(IAttacker attacker)
     {
+        this._isReadyToWalk = false;
+        Interlocked.Increment(ref this._walkGeneration);
+        this._intelligence.Pause();
         await this._walker.StopAsync().ConfigureAwait(false);
         await base.OnDeathAsync(attacker).ConfigureAwait(false);
     }

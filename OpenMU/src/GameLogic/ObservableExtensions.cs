@@ -4,6 +4,7 @@
 
 namespace MUnique.OpenMU.GameLogic;
 
+using MUnique.OpenMU.GameLogic.NPC;
 using MUnique.OpenMU.GameLogic.Views;
 
 /// <summary>
@@ -85,25 +86,27 @@ public static class ObservableExtensions
     public static async ValueTask ForEachObservingAsync<T>(this IObservable observable, Func<T, ValueTask> action, bool includeThis)
         where T : class, IWorldObserver
     {
-        List<T> snapshot;
+        IWorldObserver[] snapshot;
         try
         {
-            using var readerLock = await observable.ObserverLock.ReaderLockAsync().ConfigureAwait(false);
-            if (observable.Observers.Count == 0)
+            if (observable is NonPlayerCharacter npc)
             {
-                return;
+                snapshot = await npc.GetObserversAsync().ConfigureAwait(false);
             }
-
-            snapshot = observable.Observers.OfType<T>().ToList();
+            else
+            {
+                using var readerLock = await observable.ObserverLock.ReaderLockAsync().ConfigureAwait(false);
+                snapshot = observable.Observers.Count == 0 ? [] : [.. observable.Observers];
+            }
         }
         catch (ObjectDisposedException)
         {
             return;
         }
 
-        foreach (var obs in snapshot)
+        foreach (var observer in snapshot)
         {
-            if (!includeThis && obs.Equals(observable))
+            if (observer is not T obs || (!includeThis && obs.Equals(observable)))
             {
                 continue;
             }

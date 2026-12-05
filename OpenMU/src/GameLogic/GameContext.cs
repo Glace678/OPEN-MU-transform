@@ -403,6 +403,7 @@ public class GameContext : AsyncDisposable, IGameContext
 
         if (removed)
         {
+            await miniGameContext.Map.AiScheduler.StopAsync().ConfigureAwait(false);
             MiniGameCounter.Add(-1);
             this.GameMapRemoved?.Invoke(this, miniGameContext.Map);
         }
@@ -581,6 +582,11 @@ public class GameContext : AsyncDisposable, IGameContext
         this._configChangeHandlerRegistration.Dispose();
         await this._recoverTimer.DisposeAsync().ConfigureAwait(false);
         await this._tasksTimer.DisposeAsync().ConfigureAwait(false);
+
+        foreach (var map in await this.GetMapsAsync().ConfigureAwait(false))
+        {
+            await map.AiScheduler.StopAsync().ConfigureAwait(false);
+        }
 
         // Note: the periodic plug-in instances are owned by the shared PlugInManager singleton,
         // which passes the same instances to every game context. They must not be disposed here,

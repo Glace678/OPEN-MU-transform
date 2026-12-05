@@ -4,6 +4,7 @@
 
 namespace MUnique.OpenMU.GameLogic.NPC;
 
+using System.Threading;
 using MUnique.OpenMU.GameLogic.Views.World;
 using MUnique.OpenMU.Pathfinding;
 using Nito.AsyncEx;
@@ -13,6 +14,23 @@ using Nito.AsyncEx;
 /// </summary>
 public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILocateable, IHasBucketInformation
 {
+    // Invalidated under the writer lock. Readers cache one immutable snapshot per membership revision.
+    private int _combatObservers;
+    private IWorldObserver[]? _snapshot = [];
+
+    internal async ValueTask<IWorldObserver[]> GetObserversAsync()
+    {
+        if (Volatile.Read(ref this._snapshot) is { } cached)
+        {
+            return cached;
+        }
+
+        using var read = await this.ObserverLock.ReaderLockAsync().ConfigureAwait(false);
+        var snapshot = this._snapshot ?? this.Observers.ToArray();
+        Volatile.Write(ref this._snapshot, snapshot);
+        return snapshot;
+    }
+
     /// <summary>
     /// Initializes a new instance of the <see cref="NonPlayerCharacter"/> class.
     /// </summary>
@@ -112,10 +130,20 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
     public async ValueTask AddObserverAsync(IWorldObserver observer)
     {
         using var writerLock = await this.ObserverLock.WriterLockAsync();
-        this.Observers.Add(observer);
+        if (this.IsDisposed || this.IsDisposing || !this.Observers.Add(observer))
+        {
+            return;
+        }
+
+        Volatile.Write(ref this._snapshot, null);
         if (this.Observers.Count == 1)
         {
             this.OnFirstObserverAdded();
+        }
+
+        if (observer is IAttacker or IAttackable && ++this._combatObservers == 1)
+        {
+            this.OnFirstCombatObserverAdded();
         }
 
         this.OnObserverAdded();
@@ -125,10 +153,20 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
     public async ValueTask RemoveObserverAsync(IWorldObserver observer)
     {
         using var writerLock = await this.ObserverLock.WriterLockAsync();
-        this.Observers.Remove(observer);
+        if (!this.Observers.Remove(observer))
+        {
+            return;
+        }
+
+        Volatile.Write(ref this._snapshot, this.Observers.Count == 0 ? Array.Empty<IWorldObserver>() : null);
         if (this.Observers.Count == 0)
         {
             this.OnLastObserverRemoved();
+        }
+
+        if (observer is IAttacker or IAttackable && --this._combatObservers == 0)
+        {
+            this.OnLastCombatObserverRemoved();
         }
 
         this.OnObserverRemoved();
@@ -139,6 +177,12 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
     {
         return $"{this.Definition.Designation} - Id: {this.Id} - Position: {this.Position}";
     }
+
+    /// <summary>Called when the first combat-capable observer enters. A passive map viewer never wakes AI.</summary>
+    protected virtual void OnFirstCombatObserverAdded() { }
+
+    /// <summary>Called when the last combat-capable observer leaves.</summary>
+    protected virtual void OnLastCombatObserverRemoved() { }
 
     /// <summary>
     /// Called when an observer has been added.

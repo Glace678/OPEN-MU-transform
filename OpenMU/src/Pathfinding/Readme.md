@@ -1,43 +1,13 @@
-﻿# Pathfinding
+# Pathfinding
 
-This projects includes an a-star pathfinding algorithm, specifically for maps
-which have a maximum size of 256 x 256. This limitation arises by using byte
-fields for the coordinates, which saves some memory.
-There are a few heuristics available but by default the PathFinder uses NoHeuristic
-which is basically equal to using the Dijkstra algorithm.
+OpenMU uses up to 256 × 256 cells. The low seven bits of a tile are its **entry cost** (zero is blocked); bit seven marks a safe zone. Diagonal and orthogonal entry into the same tile cost the same, and diagonal corner passage retains the original game rules.
 
-## Priority Queue
+The default lower bound is Chebyshev distance on an eight-direction grid, Manhattan on a four-direction grid, with multiplier one. Octile distance with a √2 diagonal cost would overestimate this game's diagonals. A custom non-grid network keeps the zero heuristic by default. Explicit weighted/custom heuristics are supported but need not be admissible.
 
-There are two implementations of a priority queue of the Open-List: BinaryMinHeap
-and IndexedLinkedList.
-I suggest using the BinaryMinHeap because it's commonly used and it's hard to get
-IndexedLinkedList working faster under real circumstances.
-The reason is, that it's pretty hard to get the index fast under all conditions,
-because the expected open list lengths and estimated costs are always different.
+A monotone route of unit-cost cells proves the lower bound, so only one representative of symmetric open-ground paths is needed. If a step is blocked or weighted, ordinary weighted A* takes over. This is not general JPS: pruning weighted safe-zone terrain using uniform-cost JPS can lose optimal paths. Default queue priorities are immutable, ties prefer greater progress, and search state is reset lazily by generation (one full clear on wrap). Scoped searches still operate inside their configured segment and honour the search budget and maximum-distance ellipse.
 
-## Scoped
+`FindPath` keeps the original independently owned, mutable list contract, excluding start and including end; null indicates failure. `FindPathPrefix` instead writes into caller-owned storage, returning the **full** path length (possibly larger than the buffer), zero for start=end, or -1 on failure/cancellation. A monster provides space for the first 16 walking steps; no rented/result buffer survives its lease. Initialized fixed-shape queries can use the span entry point without managed heap allocations. First visits, frontier growth, arbitrary custom networks/queues, or retaining a list are not covered by that claim.
 
-The implementation can be used in a scoped way, which means that the pathfinder
-is only used for a scoped area of the map. This is useful if you want to calculate
-paths very quickly and you know that the path is only needed in a small area.
-You can read about that on my blog post: [Optimized Pathfinding](https://munique.net/optimizing-pathfinding/).
+A shared network serializes searches; independent networks in the game pool still run concurrently. Configure a finder before leasing it; do not mutate externally supplied terrain/heuristics/queues while they're in use. `PreCalculation/` is the separate optional precomputed-path format.
 
-## Safezones
-
-Safezones are areas on the map where usually no path should be calculated, except
-for special NPCs like guards. By default, the pathfinder will not calculate paths
-on the safezone tiles. You can change this behavior by passing the parameter
-`includeSafezone`. The safezones are encoded into the grid cost values as the
-highest bit.
-
-## Pre-Calculation
-
-In the sub-folder PreCalculation includes a pathfinder which makes use of
-pre-calculated paths. It's not used yet by OpenMU and needs some further testing.
-
-For more information, visit <http://www.gamedev.net/page/resources/_/technical/artificial-intelligence/precalculated-pathfinding-revisited-r1939>.
-
-## Further optimizations
-
-If we find out that the current implementation is too slow, we could implement
-[Jump Point Search](http://www.gdcvault.com/play/1022094/JPS-Over-100x-Faster-than).
+The reproducible dense-map comparison and fixtures live under `OpenMU/tests/SpatialPerformance/`.
