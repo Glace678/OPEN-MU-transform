@@ -2,6 +2,9 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "EffectPools.h"
+#include "EffectStep.h"
+#include "OwnerLease.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Render/Models/ZzzBMD.h"
 #include "Engine/Object/ZzzInfomation.h"
@@ -34,6 +37,75 @@ JOINT Joints[MAX_JOINTS];
 BYTE g_byUpperBoneLocation[7] = {25, 26, 27, 20, 34, 35, 36};
 
 OBJECT Effects[MAX_EFFECTS];
+
+namespace
+{
+std::array<std::uint64_t, MAX_SKILL_EFFECTS> s_SkillGeneration{};
+std::array<double, MAX_SKILL_EFFECTS> s_SkillBirth{};
+std::array<Render::Effects::OwnerLease, MAX_EFFECTS> s_EffectOwner;
+std::array<Render::Effects::OwnerLease, MAX_SKILL_EFFECTS> s_SkillOwner;
+
+// Do not subtract unrelated C++ pointers or cast a JOINT to OBJECT to read it.
+int SlotAt(const void* ptr, const void* base, std::size_t stride, int count)
+{
+    const auto address = reinterpret_cast<std::uintptr_t>(ptr);
+    const auto start = reinterpret_cast<std::uintptr_t>(base);
+    if (address < start || address - start >= stride * static_cast<std::size_t>(count) || (address - start) % stride) return -1;
+    return static_cast<int>((address - start) / stride);
+}
+
+}
+
+Render::Effects::OwnerLease Render::Effects::OwnerLease::Capture(OBJECT* owner)
+{
+    OwnerLease lease;
+    lease.atBirth = owner;
+    if (!owner) return lease;
+    auto set = [&](const bool& live, const std::uint64_t& gen) {
+        lease.live = &live; lease.requireLive = live; lease.generation = &gen; lease.saved = gen;
+    };
+    if (const int i = SlotAt(owner, ::Effects, sizeof(OBJECT), MAX_EFFECTS); i >= 0)
+        set(::Effects[i].Live, Pools::effects.Generation(i));
+    else if (const int i = SlotAt(owner, Joints, sizeof(JOINT), MAX_JOINTS); i >= 0)
+        set(Joints[i].Live, Pools::joints.Generation(i));
+    else if (const int i = SlotAt(owner, Sprites, sizeof(OBJECT), MAX_SPRITES); i >= 0)
+        set(Sprites[i].Live, Pools::sprites.Generation(i));
+    else if (const int i = SlotAt(owner, g_SkillEffects.GetEffect(0), sizeof(OBJECT), MAX_SKILL_EFFECTS); i >= 0)
+        set(g_SkillEffects.GetEffect(i)->Live, s_SkillGeneration[i]);
+    else if (CharactersClient)
+    {
+        const int i = SlotAt(owner, &CharactersClient[0].Object, sizeof(CHARACTER), MAX_CHARACTERS_CLIENT);
+        if (i >= 0)
+        {
+            lease.roster = CharactersClient; lease.index = i; lease.key = CharactersClient[i].Key;
+            lease.requireLive = owner->Live;
+        }
+    }
+    return lease;
+}
+
+bool Render::Effects::OwnerLease::Matches(OBJECT* current) const
+{
+    if (!current || current != atBirth) return true; // intentionally retargeted by a behavior
+    if (generation) return *generation == saved && (!requireLive || *live);
+    if (roster) return roster == CharactersClient && roster[index].Key == key &&
+                       (!requireLive || roster[index].Object.Live);
+    return true;
+}
+
+void Render::Effects::Step::Replay(const Command& c)
+{
+    vec3_t pos = {c.position[0], c.position[1], c.position[2]};
+    vec3_t light = {c.color[0], c.color[1], c.color[2]};
+    switch (c.kind)
+    {
+        // The sprite renderer uses position, not the source owner's lifetime.
+        case Kind::Sprite: CreateSprite(c.typeOrRange, pos, c.scale, light, nullptr, c.rotation, c.subtype); break;
+        case Kind::AddLight: AddTerrainLight(pos[0], pos[1], light, c.typeOrRange, PrimaryTerrainLight); break;
+        case Kind::SetLight: SetTerrainLight(pos[0], pos[1], light, c.typeOrRange, PrimaryTerrainLight); break;
+        case Kind::ClipLight: AddTerrainLightClip(pos[0], pos[1], light, c.typeOrRange, PrimaryTerrainLight); break;
+    }
+}
 
 bool CheckCharacterRange(OBJECT* so, float Range, short PKKey, BYTE Kind = 0)
 {
@@ -132,7 +204,7 @@ void TerminateOwnerEffectObject(int iOwnerObjectType)
         return;
     }
 
-    for (int i = 0; i < MAX_EFFECTS; i++)
+    for (int i : Render::Effects::Pools::effects.Visit(Effects))
     {
         OBJECT* o = &Effects[i];
 
@@ -146,7 +218,7 @@ void TerminateOwnerEffectObject(int iOwnerObjectType)
 bool DeleteEffect(int Type, OBJECT* Owner, int iSubType)
 {
     bool bDelete = false;
-    for (int i = 0; i < MAX_EFFECTS; i++)
+    for (int i : Render::Effects::Pools::effects.Visit(Effects))
     {
         OBJECT* o = &Effects[i];
         if (o->Live && o->Type == Type)
@@ -172,7 +244,7 @@ bool DeleteEffect(int Type, OBJECT* Owner, int iSubType)
 
 void DeleteEffect(int efftype)
 {
-    for (int i = 0; i < MAX_EFFECTS; i++)
+    for (int i : Render::Effects::Pools::effects.Visit(Effects))
     {
         OBJECT* o = &Effects[i];
         if (o->Live && o->Type == efftype)
@@ -191,7 +263,7 @@ bool DeleteParticle(int iType)
         return false;
     }
 
-    for (int i = 0; i < MAX_PARTICLES; ++i)
+    for (int i : Render::Effects::Pools::particles.Visit(Particles))
     {
         PARTICLE* o = &Particles[i];
         if (o->Live && o->Type == iType)
@@ -207,7 +279,7 @@ bool DeleteParticle(int iType)
 
 bool SearchEffect(int iType, OBJECT* pOwner, int iSubType)
 {
-    for (int i = 0; i < MAX_EFFECTS; ++i)
+    for (int i : Render::Effects::Pools::effects.Visit(Effects))
     {
         OBJECT* o = &Effects[i];
         if (o->Live && o->Type == iType && o->Owner == pOwner)
@@ -225,7 +297,7 @@ bool SearchEffect(int iType, OBJECT* pOwner, int iSubType)
 
 BOOL FindSameEffectOfSameOwner(int iType, OBJECT* pOwner)
 {
-    for (int i = 0; i < MAX_EFFECTS; i++)
+    for (int i : Render::Effects::Pools::effects.Visit(Effects))
     {
         OBJECT* o = &Effects[i];
         if (o->Live)
@@ -385,18 +457,41 @@ bool RequiresOwnerForLegacyCreation(int type, int subtype)
 void CreateEffect(int Type, vec3_t Position, vec3_t Angle, vec3_t Light, int SubType, OBJECT* Owner, short PKKey,
                   WORD SkillIndex, WORD Skill, WORD SkillSerialNum, float Scale, short int sTargetIndex)
 {
-    for (int icntEffect = 0; icntEffect < MAX_EFFECTS; icntEffect++)
     {
-        OBJECT* o = &Effects[icntEffect];
-
-        if (g_SkillEffects.IsSkillEffect(Type, Position, Angle, Light, SubType, Owner, PKKey, SkillIndex, Skill,
-                                         SkillSerialNum, Scale, sTargetIndex))
+        OBJECT* o = nullptr;
+        Render::Effects::OwnerLease* lease = nullptr;
+        if (Hero && g_SkillEffects.IsSkillEffect(Type, Position, Angle, Light, SubType, Owner, PKKey, SkillIndex, Skill,
+                                                SkillSerialNum, Scale, sTargetIndex))
         {
-            o = g_SkillEffects.CreateEffect();
+            // The separate skill pool's legacy allocator asserts and returns an occupied
+            // slot when full. A dropped visual must not overwrite another live effect.
+            for (int i = 0; i < g_SkillEffects.GetSize(); ++i)
+                if (!g_SkillEffects.GetEffect(i)->Live)
+                {
+                    o = g_SkillEffects.GetEffect(i);
+                    lease = &s_SkillOwner[i];
+                    ++s_SkillGeneration[i];
+                    s_SkillBirth[i] = WorldTime;
+                    break;
+                }
         }
+        else if (const int id = Render::Effects::Pools::effects.Acquire(Effects, WorldTime); id >= 0)
+        {
+            o = &Effects[id];
+            lease = &s_EffectOwner[id];
+        }
+        if (!o) return;
+        *lease = Render::Effects::OwnerLease::Capture(Owner);
 
         if (!o->Live)
         {
+            Render::Effects::Step::ReferenceTime reference(FPS_ANIMATION_FACTOR, WorldTime, WorldTime);
+            // Values read by generic movement/rendering before any subtype-specific assignment.
+            o->Visible = true; o->m_bRenderAfterCharacter = false;
+            o->LifeTime = 0.f; o->Gravity = 0.f; o->Distance = 0.f; o->Velocity = 0.f;
+            o->AnimationFrame = o->PriorAnimationFrame = 0.f;
+            o->BlendMesh = -1; o->BlendMeshTexCoordU = o->BlendMeshTexCoordV = 0.f;
+            VectorCopy(Position, o->StartPosition);
             o->Live                = true;
             o->Type                = Type;
             o->SubType             = SubType;
@@ -6682,6 +6777,18 @@ void MoveCharacter(CHARACTER* c, OBJECT* o);
 
 void MoveEffect(OBJECT* o, int iIndex)
 {
+    auto& pool = Render::Effects::Pools::effects;
+    const bool ordinary = iIndex >= 0 && iIndex < MAX_EFFECTS && o == &Effects[iIndex];
+    const bool skill = !ordinary && iIndex >= 0 && iIndex < MAX_SKILL_EFFECTS && o == g_SkillEffects.GetEffect(iIndex);
+    if ((ordinary && pool.Born(iIndex) > WorldTime + 1e-5) || (skill && s_SkillBirth[iIndex] > WorldTime + 1e-5)) return;
+    if ((ordinary && !s_EffectOwner[iIndex].Matches(o->Owner)) || (skill && !s_SkillOwner[iIndex].Matches(o->Owner)))
+    {
+        EffectDestructor(o);
+        return;
+    }
+    const auto* generation = ordinary ? &pool.Generation(iIndex) : (skill ? &s_SkillGeneration[iIndex] : nullptr);
+    Render::Effects::Step::Source source(generation ? Render::Effects::Step::Identity{&o->Live, generation, *generation}
+                                                    : Render::Effects::Step::Identity{});
     vec3_t Light;
     vec3_t Angle;
     int    Index;
@@ -8692,15 +8799,12 @@ void MoveEffects()
         g_pCatapultWindow->SetCameraPos();
     }
 
-    for (int i = 0; i < MAX_EFFECTS; i++)
-    {
-        OBJECT* o = &Effects[i];
-        if (o->Live)
-        {
-            MoveEffect(o, i);
-        }
-    }
-    g_SkillEffects.MoveEffects();
+    using namespace Render::Effects::Step;
+    Run(effects, FPS_ANIMATION_FACTOR, WorldTime, gMapManager.WorldActive, static_cast<int>(SceneFlag), [] {
+        for (int i : Render::Effects::Pools::effects.Visit(Effects))
+            MoveEffect(&Effects[i], i);
+        g_SkillEffects.MoveEffects();
+    });
 }
 
 void RenderWheelWeapon(OBJECT* o)
@@ -8801,9 +8905,7 @@ void RenderSkillSpear(OBJECT* o)
 
 void RenderEffects(bool bRenderBlendMesh)
 {
-    int iEffectSize = MAX_EFFECTS + g_SkillEffects.GetSize();
-
-    for (int i = 0; i < iEffectSize; ++i)
+    for (int i : Render::Effects::Pools::effects.Visit(Effects, g_SkillEffects.GetSize()))
     {
         OBJECT* o;
         if (i < MAX_EFFECTS)
@@ -8819,6 +8921,8 @@ void RenderEffects(bool bRenderBlendMesh)
             o = g_SkillEffects.GetEffect(i - MAX_EFFECTS);
         }
 
+        const auto& lease = i < MAX_EFFECTS ? s_EffectOwner[i] : s_SkillOwner[i-MAX_EFFECTS];
+        if (!lease.Matches(o->Owner)) continue;
         if (o->Live)
         {
             o->Visible = TestFrustrum(o->Position, 400.f);
@@ -9844,8 +9948,7 @@ void RenderAfterEffects(bool bRenderBlendMesh)
     if (!g_Direction.m_CKanturu.IsMayaScene())
         return;
 
-    int iEffectSize = MAX_EFFECTS + g_SkillEffects.GetSize();
-    for (int i = 0; i < iEffectSize; ++i)
+    for (int i : Render::Effects::Pools::effects.Visit(Effects, g_SkillEffects.GetSize()))
     {
         OBJECT* o;
         if (i < MAX_EFFECTS)
@@ -9856,6 +9959,8 @@ void RenderAfterEffects(bool bRenderBlendMesh)
         {
             o = g_SkillEffects.GetEffect(i - MAX_EFFECTS);
         }
+        const auto& lease = i < MAX_EFFECTS ? s_EffectOwner[i] : s_SkillOwner[i-MAX_EFFECTS];
+        if (!lease.Matches(o->Owner)) continue;
         if (o->Live && o->m_bRenderAfterCharacter)
         {
             o->Visible = TestFrustrum(o->Position, 400.f);
@@ -9896,8 +10001,7 @@ void RenderEffectShadows()
         return;
     }
 
-    int iEffectSize = MAX_EFFECTS + g_SkillEffects.GetSize();
-    for (int i = 0; i < iEffectSize; ++i)
+    for (int i : Render::Effects::Pools::effects.Visit(Effects, g_SkillEffects.GetSize()))
     {
         OBJECT* o;
         if (i < MAX_EFFECTS)
@@ -9908,6 +10012,8 @@ void RenderEffectShadows()
         {
             o = g_SkillEffects.GetEffect(i - MAX_EFFECTS);
         }
+        const auto& lease = i < MAX_EFFECTS ? s_EffectOwner[i] : s_SkillOwner[i-MAX_EFFECTS];
+        if (!lease.Matches(o->Owner)) continue;
         if (o->Live)
         {
             if (o->Visible)

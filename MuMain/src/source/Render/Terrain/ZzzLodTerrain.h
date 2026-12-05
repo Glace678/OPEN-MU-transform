@@ -86,6 +86,8 @@ void CreateLodBuffer();
 void          CreateTerrainVBO();
 void          DestroyTerrainVBO();
 void          UploadTerrainLightVBO();
+// Chunk coordinates in [0, 15]; includes any visible terrain sharing its vertices.
+bool          TerrainLightChunkMayDraw(int chunkX, int chunkY);
 extern GLuint g_VBO_TerrainPosition;
 extern GLuint g_EBO_Terrain;
 extern GLuint g_VAO_Terrain;
