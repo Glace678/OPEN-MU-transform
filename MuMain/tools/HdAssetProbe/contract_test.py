@@ -106,10 +106,10 @@ def runtime_test(probe: Path, work: Path) -> None:
     for state, path in (("cold", player_tex), ("warm", player_alias)):
         output = check(probe, 0, "--assert-cache", state, "--files", path, npc_tex, ui_tex, ui_rgb, model,
                        config=missing_config)
-        assert "width=64 height=64 mip=32 trilinear=1" in output, output
-        assert "width=128 height=64 mip=64 trilinear=1" in output, output
-        assert "width=16 height=16 mip=0 trilinear=0" in output, output
-        assert "width=8 height=16 mip=0 trilinear=0" in output, output
+        assert "width=64 height=64 mip=32 trilinear=1 logical=16x16" in output, output
+        assert "width=128 height=64 mip=64 trilinear=1 logical=32x16" in output, output
+        assert "width=16 height=16 mip=0 trilinear=0 logical=16x16" in output, output
+        assert "width=8 height=16 mip=0 trilinear=0 logical=8x16" in output, output
         assert "hd=1" in output, output
         match = re.search(r"meshes=1 triangles=(\d+)", output)
         assert match and int(match.group(1)) > 1, output
@@ -124,7 +124,7 @@ def runtime_test(probe: Path, work: Path) -> None:
     scaled = work / "scale.ini"
     scaled.write_text("[Render]\nHDRemasterTextureScale=2\n")
     output = check(probe, 0, "--assert-cache", "cold", "--files", player_tex, config=scaled)
-    assert "width=32 height=32 mip=16 trilinear=1" in output, output
+    assert "width=32 height=32 mip=16 trilinear=1 logical=16x16" in output, output
 
     cache_dir = data / "HDCache"
     shutil.rmtree(cache_dir)
