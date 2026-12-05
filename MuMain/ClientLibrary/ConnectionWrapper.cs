@@ -18,6 +18,7 @@ using Nito.AsyncEx.Synchronous;
 /// </summary>
 public sealed class ConnectionWrapper : IDisposable
 {
+    private int _receiveStarted;
     private readonly int _handle;
     private readonly Connection _connection;
 
@@ -68,6 +69,11 @@ public sealed class ConnectionWrapper : IDisposable
     /// </summary>
     public void BeginReceive()
     {
+        if (Interlocked.Exchange(ref this._receiveStarted, 1) != 0 || Volatile.Read(ref this._disposed) != 0)
+        {
+            return;
+        }
+
         // we never want it on the main thread, so we do a Task.Run.
         // The receive loop must not be fire-and-forget: if it faults (socket reset,
         // corrupt pipe) the exception would otherwise land in an unobserved task and
@@ -83,7 +89,7 @@ public sealed class ConnectionWrapper : IDisposable
                 Debug.WriteLine($"Receive loop failed on handle {this._handle}: {ex.Message}");
                 try
                 {
-                    this._connection.DisconnectAsync().AsTask().WaitAndUnwrapException();
+                    await this._connection.DisconnectAsync().ConfigureAwait(false);
                 }
                 catch (Exception innerEx)
                 {
@@ -153,7 +159,7 @@ public sealed class ConnectionWrapper : IDisposable
         bytes.CopyTo(targetSpan);
         targetSpan.SetPacketSize();
         this._connection.Output.Advance(bytes.Length);
-        this._connection.Output.FlushAsync().AsTask().WaitAndUnwrapException();
+        this.FlushOutput();
     }
 
     /// <summary>
@@ -165,83 +171,82 @@ public sealed class ConnectionWrapper : IDisposable
         using var l = this._connection.OutputLock.Lock();
         var length = packetFactory(this._connection.Output);
         this._connection.Output.Advance(length);
-        this._connection.Output.FlushAsync().AsTask().WaitAndUnwrapException();
+        this.FlushOutput();
+    }
+
+    private void FlushOutput()
+    {
+        var flush = this._connection.Output.FlushAsync();
+        if (flush.IsCompletedSuccessfully)
+        {
+            _ = flush.Result;
+        }
+        else
+        {
+            // The synchronous native send contract must preserve ordering/backpressure.
+            _ = flush.AsTask().WaitAndUnwrapException();
+        }
     }
 
     private unsafe ValueTask OnPacketReceivedAsync(ReadOnlySequence<byte> args)
     {
-        if (Volatile.Read(ref this._disposed) != 0)
-        {
-            return ValueTask.CompletedTask;
-        }
-
-        // PROTO-4: a callback buffer may contain multiple concatenated frames (or,
-        // for a corrupted pipe, trailing bytes). Hand the native side exactly the
-        // frames declared by their headers -- never a multi-packet blob, and never
-        // past a declared boundary. Each frame is copied to a pinned buffer so the
-        // native pointer stays valid for the synchronous callback only; it must
-        // not be retained by the callee (the pooled owner is disposed right after).
-        // Hoisted out of the loop (CA2014): overwritten in full on every iteration.
         Span<byte> header = stackalloc byte[3];
-        var remaining = args;
-        while (remaining.Length >= 2)
+        while (args.Length >= 2 && Volatile.Read(ref this._disposed) == 0)
         {
-            if (Volatile.Read(ref this._disposed) != 0)
+            // The pipeline owns this memory through the synchronous native callback.
+            // A split header or payload is legal, including an empty first segment.
+            var first = args.FirstSpan;
+            int available = (int)Math.Min(3L, args.Length);
+            scoped ReadOnlySpan<byte> prefix = first;
+            if (first.Length < available)
             {
-                return ValueTask.CompletedTask;
+                args.Slice(0, available).CopyTo(header);
+                prefix = header[..available];
             }
 
-            // C1/C3 headers are only 2 bytes (type + size); C2/C4 are 3 bytes.
-            // Peek the type byte first, then pull exactly the number of bytes the
-            // header needs -- otherwise a 2-byte short control frame left at the
-            // tail of a segment would never be consumed and would be dropped as
-            // "trailing bytes", stalling the protocol state machine.
-            remaining.Slice(0, 1).CopyTo(header);
-            int need = header[0] is 0xC2 or 0xC4 ? 3 : 2;
-            if (remaining.Length < need)
+            int need = prefix[0] is 0xC2 or 0xC4 ? 3 : 2;
+            if (prefix.Length < need || prefix[0] is not (0xC1 or 0xC2 or 0xC3 or 0xC4))
             {
                 break;
             }
 
-            remaining.Slice(0, need).CopyTo(header);
-            var declaredSize = header.GetPacketSize();
-
-            // Minimum valid frame: type + size (+ high size byte for C2/C4).
-            var minSize = need;
-            if (declaredSize < minSize || declaredSize > remaining.Length)
+            int size = need == 2 ? prefix[1] : (prefix[1] << 8) | prefix[2];
+            if (size < need || size > args.Length)
             {
-                Debug.WriteLine(
-                    "Handle {0}: malformed frame header (type 0x{1:X2}, declared size {2}, {3} bytes buffered); dropping rest of the buffer.",
-                    this._handle, header[0], declaredSize, remaining.Length);
                 break;
             }
 
-            var frameSequence = remaining.Slice(0, declaredSize);
-            using var memoryOwner = MemoryPool<byte>.Shared.Rent(declaredSize);
-            var packet = memoryOwner.Memory.Slice(0, declaredSize);
-            frameSequence.CopyTo(packet.Span);
-
-            fixed (byte* packetPtr = packet.Span)
+            if (first.Length >= size)
             {
+                this.Dispatch(first[..size]);
+            }
+            else
+            {
+                var rented = ArrayPool<byte>.Shared.Rent(size);
                 try
                 {
-                    this._onPacketReceived(this._handle, packet.Length, packetPtr);
+                    var frame = rented.AsSpan(0, size);
+                    args.Slice(0, size).CopyTo(frame);
+                    this.Dispatch(frame);
                 }
-                catch (Exception ex)
+                finally
                 {
-                    Debug.WriteLine(ex);
+                    ArrayPool<byte>.Shared.Return(rented);
                 }
             }
 
-            remaining = remaining.Slice(declaredSize);
-        }
-
-        if (remaining.Length > 0)
-        {
-            Debug.WriteLine("Handle {0}: {1} trailing byte(s) after frame splitting discarded.", this._handle, remaining.Length);
+            args = args.Slice(size);
         }
 
         return ValueTask.CompletedTask;
+    }
+
+    private unsafe void Dispatch(ReadOnlySpan<byte> packet)
+    {
+        fixed (byte* pointer = packet)
+        {
+            this._onPacketReceived(this._handle, packet.Length, pointer);
+        }
     }
 
     private unsafe ValueTask OnDisconnectedAsync()

@@ -48,6 +48,8 @@ if(MSVC)
     # CMake 4 no longer supplies /EHsc for this generator. doctest requires
     # C++ exception support for its normal assertion and test-runner paths.
     target_compile_options(mu_test_main PUBLIC /utf-8 /EHsc)
+    # Keep Windows SDK min/max macros out of shared C++20 test headers.
+    target_compile_definitions(mu_test_main PUBLIC NOMINMAX)
 endif()
 
 # Helper for module CMakeLists. Usage:
@@ -105,6 +107,7 @@ add_subdirectory(terrain)
 
 add_subdirectory(editor)
 add_subdirectory(core)
+add_subdirectory(network)
 add_subdirectory(ui)
 add_subdirectory(gamelogic)
 add_subdirectory(render)

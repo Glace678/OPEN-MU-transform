@@ -4,6 +4,7 @@
 #include <mutex>
 
 #include "Connection.h"
+#include "Network/IncomingPacketQueue.h"
 
 #include "PacketBindings_ChatServer.h"
 #include "PacketBindings_ConnectServer.h"
@@ -71,17 +72,20 @@ Send dotnet_send = LoadManagedSymbol<Send>("ConnectionManager_Send");
 
 void CORECLR_DELEGATE_CALLTYPE Connection::OnPacketReceivedS(const int32_t handle, const int32_t size, BYTE* data)
 {
-    std::lock_guard<std::recursive_mutex> lock(g_connectionsMutex);
-    const auto                            it = connections.find(handle);
-    if (it == connections.end())
     {
-        return;
+        std::lock_guard lock(g_connectionsMutex);
+        const auto it = connections.find(handle);
+        if (it == connections.end() || !it->second)
+            return;
+        if (it->second->_inboxHandle != handle)
+        {
+            it->second->OnPacketReceived(data, size);
+            return;
+        }
     }
-
-    if (Connection* connection = it->second)
-    {
-        connection->OnPacketReceived(data, size);
-    }
+    // No raw Connection* leaves the registry. Close can wake a backpressured
+    // producer even while the main thread is switching to a different server.
+    Network::IncomingPacketQueue::Instance().Push(handle, data, size);
 }
 
 void CORECLR_DELEGATE_CALLTYPE Connection::OnDisconnectedS(const int32_t handle)
@@ -100,7 +104,7 @@ void CORECLR_DELEGATE_CALLTYPE Connection::OnDisconnectedS(const int32_t handle)
 }
 
 Connection::Connection(const wchar_t* host, int32_t port, bool isEncrypted,
-                       void (*packetHandler)(int32_t, const BYTE*, int32_t))
+                       PacketHandler packetHandler, bool gameInbox)
 {
     this->_packetHandler = packetHandler;
     if (!dotnet_connect)
@@ -115,6 +119,11 @@ Connection::Connection(const wchar_t* host, int32_t port, bool isEncrypted,
 
     if (newHandle > 0)
     {
+        if (gameInbox)
+        {
+            _inboxHandle = newHandle;
+            Network::IncomingPacketQueue::Instance().Open(newHandle);
+        }
         _chatServer    = new PacketFunctions_ChatServer();
         _connectServer = new PacketFunctions_ConnectServer();
         _gameServer    = new PacketFunctions_ClientToServer();
@@ -168,6 +177,8 @@ void Connection::Send(const BYTE* data, const int32_t size)
 
 void Connection::Close()
 {
+    if (_inboxHandle != 0)
+        Network::IncomingPacketQueue::Instance().Close(_inboxHandle);
     int32_t handle = 0;
     {
         std::lock_guard<std::recursive_mutex> lock(g_connectionsMutex);
@@ -211,6 +222,5 @@ void Connection::OnPacketReceived(const BYTE* data, const int32_t size)
         return;
     }
 
-    wprintf(L"Received packet, size %d", size);
     this->_packetHandler(this->_handle.load(std::memory_order_acquire), data, size);
 }

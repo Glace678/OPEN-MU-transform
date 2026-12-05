@@ -16,13 +16,11 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <cwchar>
 #include <memory>
 #include <mutex>
-#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -410,22 +408,10 @@ HRESULT DirectSoundManager::RestoreBuffers(int bufferId, int channel)
         return S_OK;
     }
 
-    // A lost device may not become available until the window is active again.
-    // Bound the wait so PlayBuffer can release the audio mutex and retry later.
-    constexpr int kMaxRestoreAttempts = 3;
-    for (int attempt = 0; attempt < kMaxRestoreAttempts; ++attempt)
-    {
-        hr = buffer->Restore();
-        if (hr != DSERR_BUFFERLOST)
-        {
-            break;
-        }
-
-        if (attempt + 1 < kMaxRestoreAttempts)
-        {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-    }
+    // A device may remain unavailable for many frames after losing focus.
+    // Never sleep inside PlayBuffer's mutex. A later play request can retry;
+    // successful restoration still copies the cached PCM (no file I/O).
+    hr = buffer->Restore();
 
     if (SUCCEEDED(hr))
     {

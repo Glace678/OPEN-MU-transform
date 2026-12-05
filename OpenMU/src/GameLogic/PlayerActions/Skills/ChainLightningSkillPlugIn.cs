@@ -77,9 +77,12 @@ public class ChainLightningSkillPlugIn : IAreaSkillPlugIn
             return;
         }
 
+        var expectedMap = target.CurrentMap;
+        var secondLife = new SkillHitLifetime(secondTarget);
+        var thirdLife = new SkillHitLifetime(thirdTarget);
+        var attackerLife = attacker is IAttackable actor ? new SkillHitLifetime(actor) : default;
         await observable.ForEachWorldObserverAsync<IShowChainLightningPlugIn>(o => o.ShowLightningChainAnimationAsync(attacker, skill, [target, secondTarget, thirdTarget]), true).ConfigureAwait(false);
 
-        var expectedMap = target.CurrentMap;
         static bool CanHitDeferredTarget(IAttacker currentAttacker, IAttackable deferredTarget, GameMap? map)
         {
             if (map is null || deferredTarget.CurrentMap != map || !deferredTarget.IsAlive || !deferredTarget.IsActive() || deferredTarget.IsAtSafezone())
@@ -95,26 +98,32 @@ public class ChainLightningSkillPlugIn : IAreaSkillPlugIn
             return currentAttacker is not IAttackable attackableAttacker || (attackableAttacker.IsAlive && attackableAttacker.IsActive() && attackableAttacker.CurrentMap == map);
         }
 
-        _ = Task.Run(async () =>
+        DeferredAction.Start(async () =>
         {
             try
             {
                 await Task.Delay(300).ConfigureAwait(false);
 
                 // first attack 70 %
-                if (CanHitDeferredTarget(attacker, secondTarget, expectedMap))
+                if (secondLife.IsCurrent(secondTarget) && (attacker is not IAttackable a || attackerLife.IsCurrent(a)) && CanHitDeferredTarget(attacker, secondTarget, expectedMap))
                 {
                     var hit2Info = await secondTarget.AttackByAsync(attacker, skillEntry, false, 0.7).ConfigureAwait(false);
-                    await secondTarget.TryApplyElementalEffectsAsync(attacker, skillEntry, hit2Info).ConfigureAwait(false);
+                    if (secondLife.IsCurrent(secondTarget))
+                    {
+                        await secondTarget.TryApplyElementalEffectsAsync(attacker, skillEntry, hit2Info).ConfigureAwait(false);
+                    }
                 }
 
                 await Task.Delay(300).ConfigureAwait(false);
 
                 // second attack 50%
-                if (CanHitDeferredTarget(attacker, thirdTarget, expectedMap))
+                if (thirdLife.IsCurrent(thirdTarget) && (attacker is not IAttackable b || attackerLife.IsCurrent(b)) && CanHitDeferredTarget(attacker, thirdTarget, expectedMap))
                 {
                     var hit3Info = await thirdTarget.AttackByAsync(attacker, skillEntry, false, 0.5).ConfigureAwait(false);
-                    await thirdTarget.TryApplyElementalEffectsAsync(attacker, skillEntry, hit3Info).ConfigureAwait(false);
+                    if (thirdLife.IsCurrent(thirdTarget))
+                    {
+                        await thirdTarget.TryApplyElementalEffectsAsync(attacker, skillEntry, hit3Info).ConfigureAwait(false);
+                    }
                 }
             }
             catch (Exception ex)
