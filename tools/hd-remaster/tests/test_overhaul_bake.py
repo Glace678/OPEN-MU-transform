@@ -135,6 +135,44 @@ class ArtContracts(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"already too large"):
                 bake._scale_for((300,400),4,512)
 
+    def test_square_reference_projection_requires_explicit_provenance(self):
+        source = Image.new("RGB", (60, 20))
+        raw = Image.new("RGB", (254, 254))
+        projected = bake._project_guide(source, raw, "source-squeezed-square")
+        self.assertEqual(projected.size, (252, 84))
+        self.assertEqual(raw.size, (254, 254))
+        self.assertIs(bake._project_guide(source, raw, "source-aspect"), raw)
+        with self.assertRaisesRegex(ValueError, "square canvas"):
+            bake._project_guide(source, projected, "source-squeezed-square")
+        with self.assertRaisesRegex(ValueError, "smaller"):
+            bake._project_guide(source, Image.new("RGB", (32, 32)), "source-squeezed-square")
+
+    def test_source_texel_reconstruction_keeps_ui_colors(self):
+        src = np.empty((32, 32, 3), dtype=np.uint8)
+        src[:, ::2] = (36, 80, 176)
+        src[:, 1::2] = (189, 150, 50)
+        image = Image.fromarray(src)
+        base = image.resize((128, 128), Image.Resampling.BILINEAR)
+        corrected = bake._anchor_texel_averages(image, base, 4)
+        self.assertEqual(corrected.size, base.size)
+        def error(im):
+            u = np.asarray(im, dtype=np.float32).reshape(32, 4, 32, 4, 3).mean((1, 3))
+            return abs(u - src).mean()
+        self.assertLess(error(corrected), .2 * error(base))
+        self.assertTrue(np.array_equal(np.asarray(image), src))
+
+    def test_source_anchor_preserves_alpha_and_translucent_samples(self):
+        original = np.tile(np.array([40, 130, 160, 255], dtype=np.uint8), (4, 4, 1))
+        original[0, 0, 3] = 128
+        native = Image.fromarray(original)
+        baseline = np.tile(np.array([190, 115, 55, 255], dtype=np.uint8), (16, 16, 1))
+        baseline[8, 8, 3] = 254
+        actual = np.asarray(bake._anchor_texel_averages(native, Image.fromarray(baseline), 4))
+        self.assertTrue(np.array_equal(actual[:,:,3], baseline[:,:,3]))
+        self.assertTrue(np.array_equal(actual[:4,:4], baseline[:4,:4]))
+        self.assertTrue(np.array_equal(actual[8:12,8:12], baseline[8:12,8:12]))
+        self.assertFalse(np.array_equal(actual[12:,12:], baseline[12:,12:]))
+
 
 if __name__=="__main__":
     unittest.main()

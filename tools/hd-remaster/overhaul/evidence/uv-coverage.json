@@ -1,575 +1,2399 @@
 {
-  "statistics": {
-    "models_seen": 1457,
-    "models_unparsed": 3
-  },
-  "priority_matrix": [
-    {
-      "reference_key": "npc-w_merchant_a",
-      "path": "NPC/w_merchant_a.OZJ",
-      "role": "npc-closeup",
-      "visual_priority": 5,
-      "native_size_priority": 2,
-      "known_bmd_users": 4,
-      "reuse_priority": 4,
-      "queue_score": 56
+  "finished-art-release29": {
+    "statistics": {
+      "models_seen": 1457,
+      "models_unparsed": 3
     },
-    {
-      "reference_key": "npc-head_02",
-      "path": "NPC/head_02.OZJ",
-      "role": "npc-closeup",
-      "visual_priority": 5,
-      "native_size_priority": 3,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 55
-    },
-    {
-      "reference_key": "player-skinclass306head_n",
-      "path": "Player/SkinClass306head_N.OZJ",
-      "role": "face-or-interface",
-      "visual_priority": 5,
-      "native_size_priority": 3,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 55
-    },
-    {
-      "reference_key": "player-skinclass506head_n",
-      "path": "Player/SkinClass506head_N.OZJ",
-      "role": "face-or-interface",
-      "visual_priority": 5,
-      "native_size_priority": 3,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 55
-    },
-    {
-      "reference_key": "player-skinclass606head_n",
-      "path": "Player/SkinClass606head_N.OZJ",
-      "role": "face-or-interface",
-      "visual_priority": 5,
-      "native_size_priority": 3,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 55
-    },
-    {
-      "reference_key": "npc-duprian_head",
-      "path": "NPC/duprian_head.OZJ",
-      "role": "npc-closeup",
-      "visual_priority": 5,
-      "native_size_priority": 2,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 54
-    },
-    {
-      "reference_key": "npc-skin_special_01",
-      "path": "NPC/skin_special_01.OZJ",
-      "role": "npc-closeup",
-      "visual_priority": 5,
-      "native_size_priority": 1,
-      "known_bmd_users": 0,
-      "reuse_priority": 0,
-      "queue_score": 51
-    },
-    {
-      "reference_key": "item-bow01",
-      "path": "Item/bow01.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 3,
-      "known_bmd_users": 9,
-      "reuse_priority": 6,
-      "queue_score": 49
-    },
-    {
-      "reference_key": "monster-cundunskin",
-      "path": "Monster/cundunskin.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 3,
-      "known_bmd_users": 5,
-      "reuse_priority": 5,
-      "queue_score": 48
-    },
-    {
-      "reference_key": "item-elfin_wing",
-      "path": "Item/elfin_wing.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 3,
-      "known_bmd_users": 2,
-      "reuse_priority": 3,
-      "queue_score": 46
-    },
-    {
-      "reference_key": "monster-cundunhead",
-      "path": "Monster/cundunHead.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 2,
-      "known_bmd_users": 3,
-      "reuse_priority": 4,
-      "queue_score": 46
-    },
-    {
-      "reference_key": "item-axes06",
-      "path": "Item/Axes06.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 3,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 45
-    },
-    {
-      "reference_key": "item-item762_sword",
-      "path": "Item/Item762_Sword.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 1,
-      "known_bmd_users": 3,
-      "reuse_priority": 4,
-      "queue_score": 45
-    },
-    {
-      "reference_key": "player-item761_armor",
-      "path": "Player/Item761_Armor.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 1,
-      "known_bmd_users": 3,
-      "reuse_priority": 4,
-      "queue_score": 45
-    },
-    {
-      "reference_key": "item-gamble_bow",
-      "path": "Item/gamble_bow.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 1,
-      "known_bmd_users": 2,
-      "reuse_priority": 3,
-      "queue_score": 44
-    },
-    {
-      "reference_key": "item-gdshield_a",
-      "path": "Item/GDshield_a.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 2,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 44
-    },
-    {
-      "reference_key": "item-msword01",
-      "path": "Item/msword01.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 2,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 44
-    },
-    {
-      "reference_key": "monster-medusa01_wing",
-      "path": "Monster/medusa01_wing.OZT",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 2,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 44
-    },
-    {
-      "reference_key": "player-devil_wing",
-      "path": "Player/devil_wing.ozt",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 2,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 44
-    },
-    {
-      "reference_key": "player-item6001_armor",
-      "path": "Player/Item6001_Armor.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 2,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 44
-    },
-    {
-      "reference_key": "player-skinclass106_upper",
-      "path": "Player/SkinClass106_upper.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 2,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 44
-    },
-    {
-      "reference_key": "player-skinclass306_upper",
-      "path": "Player/SkinClass306_upper.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 2,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 44
-    },
-    {
-      "reference_key": "player-skinclass606_upper",
-      "path": "Player/SkinClass606_upper.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 2,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 44
-    },
-    {
-      "reference_key": "item-archangelusweapon",
-      "path": "Item/ArchangelusWeapon.OZT",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 1,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 43
-    },
-    {
-      "reference_key": "monster-bladehunter",
-      "path": "Monster/BladeHunter.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 1,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 43
-    },
-    {
-      "reference_key": "monster-bones",
-      "path": "Monster/BoneS.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 1,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 43
-    },
-    {
-      "reference_key": "monster-bulldug",
-      "path": "Monster/bulldug.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 1,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 43
-    },
-    {
-      "reference_key": "monster-gallia_dragon_wing",
-      "path": "Monster/gallia_dragon_wing.OZT",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 1,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 43
-    },
-    {
-      "reference_key": "player-armor_upper",
-      "path": "Player/armor_upper.OZJ",
-      "role": "equipment-or-creature",
-      "visual_priority": 4,
-      "native_size_priority": 1,
-      "known_bmd_users": 1,
-      "reuse_priority": 2,
-      "queue_score": 43
+    "priority_matrix": [
+      {
+        "reference_key": "npc-w_merchant_a",
+        "path": "NPC/w_merchant_a.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 4,
+        "reuse_priority": 4,
+        "queue_score": 56
+      },
+      {
+        "reference_key": "npc-head_02",
+        "path": "NPC/head_02.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 3,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 55
+      },
+      {
+        "reference_key": "player-skinclass306head_n",
+        "path": "Player/SkinClass306head_N.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 3,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 55
+      },
+      {
+        "reference_key": "player-skinclass506head_n",
+        "path": "Player/SkinClass506head_N.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 3,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 55
+      },
+      {
+        "reference_key": "player-skinclass606head_n",
+        "path": "Player/SkinClass606head_N.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 3,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 55
+      },
+      {
+        "reference_key": "npc-duprian_head",
+        "path": "NPC/duprian_head.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "npc-skin_special_01",
+        "path": "NPC/skin_special_01.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 51
+      },
+      {
+        "reference_key": "item-bow01",
+        "path": "Item/bow01.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 3,
+        "known_bmd_users": 9,
+        "reuse_priority": 6,
+        "queue_score": 49
+      },
+      {
+        "reference_key": "monster-cundunskin",
+        "path": "Monster/cundunskin.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 3,
+        "known_bmd_users": 5,
+        "reuse_priority": 5,
+        "queue_score": 48
+      },
+      {
+        "reference_key": "item-elfin_wing",
+        "path": "Item/elfin_wing.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 3,
+        "known_bmd_users": 2,
+        "reuse_priority": 3,
+        "queue_score": 46
+      },
+      {
+        "reference_key": "monster-cundunhead",
+        "path": "Monster/cundunHead.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 2,
+        "known_bmd_users": 3,
+        "reuse_priority": 4,
+        "queue_score": 46
+      },
+      {
+        "reference_key": "item-axes06",
+        "path": "Item/Axes06.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 3,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 45
+      },
+      {
+        "reference_key": "item-item762_sword",
+        "path": "Item/Item762_Sword.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 1,
+        "known_bmd_users": 3,
+        "reuse_priority": 4,
+        "queue_score": 45
+      },
+      {
+        "reference_key": "player-item761_armor",
+        "path": "Player/Item761_Armor.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 1,
+        "known_bmd_users": 3,
+        "reuse_priority": 4,
+        "queue_score": 45
+      },
+      {
+        "reference_key": "item-gamble_bow",
+        "path": "Item/gamble_bow.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 1,
+        "known_bmd_users": 2,
+        "reuse_priority": 3,
+        "queue_score": 44
+      },
+      {
+        "reference_key": "item-gdshield_a",
+        "path": "Item/GDshield_a.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 44
+      },
+      {
+        "reference_key": "item-msword01",
+        "path": "Item/msword01.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 44
+      },
+      {
+        "reference_key": "monster-medusa01_wing",
+        "path": "Monster/medusa01_wing.OZT",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 44
+      },
+      {
+        "reference_key": "player-devil_wing",
+        "path": "Player/devil_wing.ozt",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 44
+      },
+      {
+        "reference_key": "player-item6001_armor",
+        "path": "Player/Item6001_Armor.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 44
+      },
+      {
+        "reference_key": "player-skinclass106_upper",
+        "path": "Player/SkinClass106_upper.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 44
+      },
+      {
+        "reference_key": "player-skinclass306_upper",
+        "path": "Player/SkinClass306_upper.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 44
+      },
+      {
+        "reference_key": "player-skinclass606_upper",
+        "path": "Player/SkinClass606_upper.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 44
+      },
+      {
+        "reference_key": "item-archangelusweapon",
+        "path": "Item/ArchangelusWeapon.OZT",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 1,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 43
+      },
+      {
+        "reference_key": "monster-bladehunter",
+        "path": "Monster/BladeHunter.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 1,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 43
+      },
+      {
+        "reference_key": "monster-bones",
+        "path": "Monster/BoneS.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 1,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 43
+      },
+      {
+        "reference_key": "monster-bulldug",
+        "path": "Monster/bulldug.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 1,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 43
+      },
+      {
+        "reference_key": "monster-gallia_dragon_wing",
+        "path": "Monster/gallia_dragon_wing.OZT",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 1,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 43
+      },
+      {
+        "reference_key": "player-armor_upper",
+        "path": "Player/armor_upper.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 1,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 43
+      }
+    ],
+    "routes": {
+      "item/archangelusweapon.ozt": {
+        "models": [
+          "Item/Archangelus.bmd"
+        ],
+        "polygons": 350,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "item/axes06.ozj": {
+        "models": [
+          "Item/Axe05.bmd"
+        ],
+        "polygons": 36,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "item/bow01.ozj": {
+        "models": [
+          "Item/Bow01.bmd",
+          "Item/Bow02.bmd",
+          "Item/Bow03.bmd",
+          "Item/Bow04.bmd",
+          "Item/Bow05.bmd",
+          "Item/Bow06.bmd",
+          "Item/Bow07.bmd",
+          "Item/Bow18.bmd",
+          "Item/Bow20.bmd"
+        ],
+        "polygons": 55,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "item/elfin_wing.ozj": {
+        "models": [
+          "Item/Ingameshop/elf_wing.bmd",
+          "Item/Wing01.bmd"
+        ],
+        "polygons": 16,
+        "seam_edges": 20,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "item/gamble_bow.ozj": {
+        "models": [
+          "Item/gamble_bowx01.bmd",
+          "Item/gamblebow.bmd"
+        ],
+        "polygons": 440,
+        "seam_edges": 40,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "item/gdshield_a.ozj": {
+        "models": [
+          "Item/Shield_21.bmd"
+        ],
+        "polygons": 245,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "item/item762_sword.ozj": {
+        "models": [
+          "Item/Sword34.bmd",
+          "Item/SwordL34.bmd",
+          "Item/SwordR34.bmd"
+        ],
+        "polygons": 316,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "item/msword01.ozj": {
+        "models": [
+          "Item/wing11.bmd"
+        ],
+        "polygons": 264,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "monster/bladehunter.ozj": {
+        "models": [
+          "Monster/monster111.bmd"
+        ],
+        "polygons": 1308,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "monster/bones.ozj": {
+        "models": [
+          "Monster/Monster211.bmd"
+        ],
+        "polygons": 962,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "monster/bulldug.ozj": {
+        "models": [
+          "Monster/Monster44.bmd"
+        ],
+        "polygons": 481,
+        "seam_edges": 0,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "monster/cundunhead.ozj": {
+        "models": [
+          "Monster/cd71h.bmd",
+          "Monster/cundun_gone.bmd",
+          "Monster/monster65.bmd"
+        ],
+        "polygons": 372,
+        "seam_edges": 0,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "monster/cundunskin.ozj": {
+        "models": [
+          "Monster/cd71c.bmd",
+          "Monster/cd71d.bmd",
+          "Monster/cd71e.bmd",
+          "Monster/cundun_gone.bmd",
+          "Monster/monster65.bmd"
+        ],
+        "polygons": 244,
+        "seam_edges": 24,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "monster/gallia_dragon_wing.ozt": {
+        "models": [
+          "Monster/monster172.bmd"
+        ],
+        "polygons": 650,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "monster/medusa01_wing.ozt": {
+        "models": [
+          "Monster/monster193.bmd"
+        ],
+        "polygons": 168,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "npc/duprian_head.ozj": {
+        "models": [
+          "NPC/duprian.bmd"
+        ],
+        "polygons": 261,
+        "seam_edges": 48,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "npc/head_02.ozj": {
+        "models": [
+          "NPC/Storage01.bmd"
+        ],
+        "polygons": 62,
+        "seam_edges": 8,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "npc/w_merchant_a.ozj": {
+        "models": [
+          "NPC/ManBoots02.bmd",
+          "NPC/ManGloves02.bmd",
+          "NPC/ManHead02.bmd",
+          "NPC/ManUpper02.bmd"
+        ],
+        "polygons": 606,
+        "seam_edges": 298,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "player/armor_upper.ozj": {
+        "models": [
+          "Player/CW_ArmorMale03.bmd"
+        ],
+        "polygons": 224,
+        "seam_edges": 56,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/devil_wing.ozt": {
+        "models": [
+          "Player/Wing03.bmd"
+        ],
+        "polygons": 32,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/item6001_armor.ozj": {
+        "models": [
+          "Player/ArmorMale54.bmd"
+        ],
+        "polygons": 458,
+        "seam_edges": 4,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/item761_armor.ozj": {
+        "models": [
+          "Player/ArmorMale62.bmd",
+          "Player/ArmorMale62_inventory.bmd",
+          "Player/BootMale62.bmd"
+        ],
+        "polygons": 904,
+        "seam_edges": 0,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "player/skinclass106_upper.ozj": {
+        "models": [
+          "Player/ArmorMale40.bmd"
+        ],
+        "polygons": 410,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/skinclass306_upper.ozj": {
+        "models": [
+          "Player/ArmorMale42.bmd"
+        ],
+        "polygons": 551,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/skinclass306head_n.ozj": {
+        "models": [
+          "Player/HelmMale42.bmd"
+        ],
+        "polygons": 318,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/skinclass506head_n.ozj": {
+        "models": [
+          "Player/HelmMale44.bmd"
+        ],
+        "polygons": 348,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/skinclass606_upper.ozj": {
+        "models": [
+          "Player/ArmorMale45.bmd"
+        ],
+        "polygons": 517,
+        "seam_edges": 31,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/skinclass606head_n.ozj": {
+        "models": [
+          "Player/HelmMale45.bmd"
+        ],
+        "polygons": 370,
+        "seam_edges": 12,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      }
     }
-  ],
-  "routes": {
-    "item/archangelusweapon.ozt": {
-      "models": [
-        "Item/Archangelus.bmd"
-      ],
-      "polygons": 350,
-      "seam_edges": 0,
-      "repeat_uv": false,
-      "too_large_repeat": false
+  },
+  "stage-b-parent": {
+    "statistics": {
+      "models_seen": 1113,
+      "models_unparsed": 3
     },
-    "item/axes06.ozj": {
-      "models": [
-        "Item/Axe05.bmd"
-      ],
-      "polygons": 36,
-      "seam_edges": 0,
-      "repeat_uv": false,
-      "too_large_repeat": false
+    "priority_matrix": [
+      {
+        "reference_key": "npc-w_merchant_b",
+        "path": "NPC/w_merchant_b.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 4,
+        "reuse_priority": 4,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "player-skinclass106head_n",
+        "path": "Player/SkinClass106head_N.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 2,
+        "reuse_priority": 3,
+        "queue_score": 53
+      },
+      {
+        "reference_key": "player-skinclass206head_n",
+        "path": "Player/Skinclass206head_N.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 2,
+        "reuse_priority": 3,
+        "queue_score": 53
+      },
+      {
+        "reference_key": "npc-smith",
+        "path": "NPC/smith.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 52
+      },
+      {
+        "reference_key": "npc-wmerchant",
+        "path": "NPC/wmerchant.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 52
+      },
+      {
+        "reference_key": "player-skinclass406head_n",
+        "path": "Player/SkinClass406head_N.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 52
+      },
+      {
+        "reference_key": "item-demonicstick",
+        "path": "Item/demonicstick.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 0,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 42
+      },
+      {
+        "reference_key": "player-item2002_armor",
+        "path": "Player/Item2002_Armor.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 4,
+        "native_size_priority": 0,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 42
+      }
+    ],
+    "routes": {
+      "item/demonicstick.ozj": {
+        "models": [
+          "Item/Staff19.bmd"
+        ],
+        "polygons": 186,
+        "seam_edges": 31,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "npc/smith.ozj": {
+        "models": [
+          "NPC/Smith01.bmd"
+        ],
+        "polygons": 642,
+        "seam_edges": 184,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "npc/w_merchant_b.ozj": {
+        "models": [
+          "NPC/ManBoots01.bmd",
+          "NPC/ManGloves01.bmd",
+          "NPC/ManHead01.bmd",
+          "NPC/ManUpper01.bmd"
+        ],
+        "polygons": 584,
+        "seam_edges": 238,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "npc/wmerchant.ozj": {
+        "models": [
+          "NPC/rhea.bmd"
+        ],
+        "polygons": 1670,
+        "seam_edges": 54,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/item2002_armor.ozj": {
+        "models": [
+          "Player/ArmorMale47.bmd"
+        ],
+        "polygons": 600,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/skinclass106head_n.ozj": {
+        "models": [
+          "Player/HelmMale40.bmd",
+          "Player/LuckyItem/65/new_Helm04.bmd"
+        ],
+        "polygons": 328,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/skinclass206head_n.ozj": {
+        "models": [
+          "Player/HelmMale41.bmd",
+          "Player/LuckyItem/70/new_Helm09.bmd"
+        ],
+        "polygons": 384,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/skinclass406head_n.ozj": {
+        "models": [
+          "Player/HelmMale43.bmd"
+        ],
+        "polygons": 348,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      }
+    }
+  },
+  "production-final40": {
+    "statistics": {
+      "models_seen": 927
     },
-    "item/bow01.ozj": {
-      "models": [
-        "Item/Bow01.bmd",
-        "Item/Bow02.bmd",
-        "Item/Bow03.bmd",
-        "Item/Bow04.bmd",
-        "Item/Bow05.bmd",
-        "Item/Bow06.bmd",
-        "Item/Bow07.bmd",
-        "Item/Bow18.bmd",
-        "Item/Bow20.bmd"
-      ],
-      "polygons": 55,
-      "seam_edges": 0,
-      "repeat_uv": false,
-      "too_large_repeat": false
+    "priority_matrix": [
+      {
+        "reference_key": "player-level_man02",
+        "path": "Player/level_man02.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 18,
+        "reuse_priority": 7,
+        "queue_score": 58
+      },
+      {
+        "reference_key": "player-skin_barbarian_01",
+        "path": "Player/skin_barbarian_01.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 16,
+        "reuse_priority": 7,
+        "queue_score": 58
+      },
+      {
+        "reference_key": "player-skin_warrior_01",
+        "path": "Player/skin_warrior_01.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 21,
+        "reuse_priority": 7,
+        "queue_score": 58
+      },
+      {
+        "reference_key": "monster-cundun1",
+        "path": "Monster/cundun1.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 7,
+        "reuse_priority": 6,
+        "queue_score": 57
+      },
+      {
+        "reference_key": "npc-magic_shop01b",
+        "path": "NPC/magic_shop01b.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 5,
+        "reuse_priority": 5,
+        "queue_score": 57
+      },
+      {
+        "reference_key": "npc-treasure_chest",
+        "path": "NPC/treasure_chest.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 3,
+        "known_bmd_users": 3,
+        "reuse_priority": 4,
+        "queue_score": 57
+      },
+      {
+        "reference_key": "player-levelclass107",
+        "path": "Player/LevelClass107.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 9,
+        "reuse_priority": 6,
+        "queue_score": 57
+      },
+      {
+        "reference_key": "player-skinclass106",
+        "path": "Player/Skinclass106.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 10,
+        "reuse_priority": 6,
+        "queue_score": 57
+      },
+      {
+        "reference_key": "npc-girl_a",
+        "path": "NPC/girl_a.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 4,
+        "reuse_priority": 4,
+        "queue_score": 56
+      },
+      {
+        "reference_key": "npc-girl_b",
+        "path": "NPC/girl_b.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 3,
+        "reuse_priority": 4,
+        "queue_score": 56
+      },
+      {
+        "reference_key": "player-skin_special_01",
+        "path": "Player/skin_special_01.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 6,
+        "reuse_priority": 5,
+        "queue_score": 56
+      },
+      {
+        "reference_key": "player-skin_wizard_01",
+        "path": "Player/skin_wizard_01.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 5,
+        "reuse_priority": 5,
+        "queue_score": 56
+      },
+      {
+        "reference_key": "monster-bbbb02",
+        "path": "Monster/bbbb02.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 3,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 55
+      },
+      {
+        "reference_key": "monster-magic_bb-ozt",
+        "path": "Monster/magic_BB.OZT",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 3,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 55
+      },
+      {
+        "reference_key": "monster-p_d-ozt",
+        "path": "Monster/p_d.OZT",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 3,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 55
+      },
+      {
+        "reference_key": "monster-snow_queen03",
+        "path": "Monster/snow_queen03.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 3,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 55
+      },
+      {
+        "reference_key": "npc-head_12",
+        "path": "NPC/head_12.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 3,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 55
+      },
+      {
+        "reference_key": "npc-ob",
+        "path": "NPC/ob.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 2,
+        "reuse_priority": 3,
+        "queue_score": 55
+      },
+      {
+        "reference_key": "monster-bbb01-ozt",
+        "path": "Monster/bbb01.OZT",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "monster-ktutl",
+        "path": "Monster/Ktutl.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 2,
+        "reuse_priority": 3,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "monster-p_d",
+        "path": "Monster/p_d.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "monster-snow_queen01",
+        "path": "Monster/snow_queen01.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "monster-snowking",
+        "path": "Monster/snowking.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "npc-birdnpc",
+        "path": "NPC/birdnpc.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "npc-dksbody-ozt",
+        "path": "NPC/dksbody.OZT",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "npc-lower_12",
+        "path": "NPC/lower_12.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "npc-man",
+        "path": "NPC/man.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "npc-sebina",
+        "path": "NPC/sebina.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "npc-snow_girl",
+        "path": "NPC/snow_girl.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "npc-snows",
+        "path": "NPC/snows.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "npc-upper_12",
+        "path": "NPC/upper_12.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "player-rfighter_hair-ozt",
+        "path": "Player/RFighter_Hair.OZT",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "monster-bbbb",
+        "path": "Monster/bbbb.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 53
+      },
+      {
+        "reference_key": "monster-bbbb00",
+        "path": "Monster/bbbb00.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 53
+      },
+      {
+        "reference_key": "monster-drr_01",
+        "path": "Monster/drr_01.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 53
+      },
+      {
+        "reference_key": "monster-drr_02",
+        "path": "Monster/drr_02.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 53
+      },
+      {
+        "reference_key": "monster-drr_03",
+        "path": "Monster/drr_03.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 53
+      },
+      {
+        "reference_key": "monster-ho9_11",
+        "path": "Monster/ho9_11.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 53
+      },
+      {
+        "reference_key": "monster-pnix",
+        "path": "Monster/Pnix.OZJ",
+        "role": "equipment-or-creature",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 53
+      },
+      {
+        "reference_key": "npc-goblinmaster",
+        "path": "NPC/goblinmaster.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 53
+      }
+    ],
+    "routes": {
+      "monster/bbb01.ozt": {
+        "models": [
+          "Monster/Monster38.bmd"
+        ],
+        "polygons": 28,
+        "seam_edges": 28,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "monster/bbbb.ozj": {
+        "models": [
+          "Monster/Monster38.bmd"
+        ],
+        "polygons": 1,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "monster/bbbb00.ozj": {
+        "models": [
+          "Monster/Monster38.bmd"
+        ],
+        "polygons": 700,
+        "seam_edges": 1,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "monster/bbbb02.ozj": {
+        "models": [
+          "Monster/Monster38.bmd"
+        ],
+        "polygons": 16,
+        "seam_edges": 30,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "monster/cundun1.ozj": {
+        "models": [
+          "Monster/cd71a.bmd",
+          "Monster/cd71b.bmd",
+          "Monster/cd71d.bmd",
+          "Monster/cd71e.bmd",
+          "Monster/cd71f.bmd",
+          "Monster/cundun_gone.bmd",
+          "Monster/monster65.bmd"
+        ],
+        "polygons": 1244,
+        "seam_edges": 29,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "monster/drr_01.ozj": {
+        "models": [
+          "Monster/Monster32.bmd"
+        ],
+        "polygons": 374,
+        "seam_edges": 46,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "monster/drr_02.ozj": {
+        "models": [
+          "Monster/Monster32.bmd"
+        ],
+        "polygons": 274,
+        "seam_edges": 36,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "monster/drr_03.ozj": {
+        "models": [
+          "Monster/Monster32.bmd"
+        ],
+        "polygons": 330,
+        "seam_edges": 0,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "monster/ho9_11.ozj": {
+        "models": [
+          "Monster/Monster28.bmd"
+        ],
+        "polygons": 1220,
+        "seam_edges": 32,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "monster/ktutl.ozj": {
+        "models": [
+          "Monster/Monster64.bmd",
+          "Monster/weapon64.bmd"
+        ],
+        "polygons": 939,
+        "seam_edges": 30,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "monster/magic_bb.ozt": {
+        "models": [
+          "Monster/Monster57.bmd"
+        ],
+        "polygons": 594,
+        "seam_edges": 188,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "monster/p_d.ozj": {
+        "models": [
+          "Monster/Monster03.bmd"
+        ],
+        "polygons": 315,
+        "seam_edges": 6,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "monster/p_d.ozt": {
+        "models": [
+          "Monster/Monster03.bmd"
+        ],
+        "polygons": 8,
+        "seam_edges": 12,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "monster/pnix.ozj": {
+        "models": [
+          "Monster/Monster56.bmd"
+        ],
+        "polygons": 618,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "monster/snow_queen01.ozj": {
+        "models": [
+          "Monster/Monster19.bmd"
+        ],
+        "polygons": 420,
+        "seam_edges": 136,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "monster/snow_queen03.ozj": {
+        "models": [
+          "Monster/Monster19.bmd"
+        ],
+        "polygons": 46,
+        "seam_edges": 0,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "monster/snowking.ozj": {
+        "models": [
+          "Monster/Monster15.bmd"
+        ],
+        "polygons": 604,
+        "seam_edges": 300,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "npc/birdnpc.ozj": {
+        "models": [
+          "NPC/Breeder.bmd"
+        ],
+        "polygons": 732,
+        "seam_edges": 22,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "npc/dksbody.ozt": {
+        "models": [
+          "NPC/Breeder.bmd"
+        ],
+        "polygons": 288,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "npc/girl_a.ozj": {
+        "models": [
+          "NPC/GirlHead02.bmd",
+          "NPC/GirlLower02.bmd",
+          "NPC/GirlUpper01.bmd",
+          "NPC/GirlUpper02.bmd"
+        ],
+        "polygons": 390,
+        "seam_edges": 144,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "npc/girl_b.ozj": {
+        "models": [
+          "NPC/GirlHead01.bmd",
+          "NPC/GirlLower01.bmd",
+          "NPC/GirlUpper01.bmd"
+        ],
+        "polygons": 490,
+        "seam_edges": 186,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "npc/goblinmaster.ozj": {
+        "models": [
+          "NPC/goblinmaster.bmd"
+        ],
+        "polygons": 1256,
+        "seam_edges": 22,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "npc/head_12.ozj": {
+        "models": [
+          "NPC/Storage01.bmd"
+        ],
+        "polygons": 76,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "npc/lower_12.ozj": {
+        "models": [
+          "NPC/Storage01.bmd"
+        ],
+        "polygons": 80,
+        "seam_edges": 54,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "npc/magic_shop01b.ozj": {
+        "models": [
+          "NPC/FemaleBoots01.bmd",
+          "NPC/FemaleHead01.bmd",
+          "NPC/FemaleLower01.bmd",
+          "NPC/FemaleUpper01.bmd",
+          "NPC/SnowMerchant01.bmd"
+        ],
+        "polygons": 547,
+        "seam_edges": 177,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "npc/man.ozj": {
+        "models": [
+          "NPC/DeviasTrader01.bmd"
+        ],
+        "polygons": 516,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "npc/ob.ozj": {
+        "models": [
+          "NPC/Elf01.bmd",
+          "NPC/ElfMerchant01.bmd"
+        ],
+        "polygons": 322,
+        "seam_edges": 122,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "npc/sebina.ozj": {
+        "models": [
+          "NPC/Sevina01.bmd"
+        ],
+        "polygons": 629,
+        "seam_edges": 211,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "npc/snow_girl.ozj": {
+        "models": [
+          "NPC/SnowSmith01.bmd"
+        ],
+        "polygons": 558,
+        "seam_edges": 197,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "npc/snows.ozj": {
+        "models": [
+          "NPC/SnowWizard01.bmd"
+        ],
+        "polygons": 468,
+        "seam_edges": 126,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "npc/treasure_chest.ozj": {
+        "models": [
+          "NPC/Storage01.bmd",
+          "NPC/box.bmd",
+          "NPC/gambler_moss.bmd"
+        ],
+        "polygons": 66,
+        "seam_edges": 0,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "npc/upper_12.ozj": {
+        "models": [
+          "NPC/Storage01.bmd"
+        ],
+        "polygons": 192,
+        "seam_edges": 126,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/level_man02.ozj": {
+        "models": [
+          "Player/ArmorClass05.bmd",
+          "Player/BootClass05.bmd",
+          "Player/CW_HelmMale05.bmd",
+          "Player/GloveClass05.bmd",
+          "Player/HDK_HelmMale05.bmd",
+          "Player/HelmClass05.bmd",
+          "Player/HelmMale26.bmd",
+          "Player/HelmMale27.bmd",
+          "Player/HelmMale28.bmd",
+          "Player/HelmMale29.bmd",
+          "Player/LuckyItem/62/new_MaskHelmMale00.bmd",
+          "Player/LuckyItem/66/new_Helm05.bmd",
+          "Player/MaskHelmMale01.bmd",
+          "Player/MaskHelmMale06.bmd",
+          "Player/MaskHelmMale07.bmd",
+          "Player/MaskHelmMale09.bmd",
+          "Player/MaskHelmMale10.bmd",
+          "Player/PantClass05.bmd"
+        ],
+        "polygons": 841,
+        "seam_edges": 85,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/levelclass107.ozj": {
+        "models": [
+          "Player/ArmorClass07.bmd",
+          "Player/ArmorMonk01.bmd",
+          "Player/BootClass07.bmd",
+          "Player/GloveClass07.bmd",
+          "Player/HelmClass07.bmd",
+          "Player/HelmMonk01.bmd",
+          "Player/HelmMonk02.bmd",
+          "Player/HelmMonk03.bmd",
+          "Player/PantClass07.bmd"
+        ],
+        "polygons": 946,
+        "seam_edges": 14,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/rfighter_hair.ozt": {
+        "models": [
+          "Player/HelmClass07.bmd"
+        ],
+        "polygons": 86,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/skin_barbarian_01.ozj": {
+        "models": [
+          "Player/ArmorClass01.bmd",
+          "Player/ArmorMale01.bmd",
+          "Player/ArmorMale03.bmd",
+          "Player/ArmorMale06.bmd",
+          "Player/BootClass01.bmd",
+          "Player/GloveClass01.bmd",
+          "Player/HelmClass01.bmd",
+          "Player/HelmMale02.bmd",
+          "Player/HelmMale06.bmd",
+          "Player/HelmMale07.bmd",
+          "Player/HelmMale08.bmd",
+          "Player/HelmMale09.bmd",
+          "Player/LuckyItem/62/new_Helm01.bmd",
+          "Player/LuckyItem/64/new_Helm03.bmd",
+          "Player/LuckyItem/67/new_Helm06.bmd",
+          "Player/PantClass01.bmd"
+        ],
+        "polygons": 930,
+        "seam_edges": 395,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/skin_special_01.ozj": {
+        "models": [
+          "Player/Angel.bmd",
+          "Player/ArmorClass04.bmd",
+          "Player/BootClass04.bmd",
+          "Player/GloveClass04.bmd",
+          "Player/HelmClass04.bmd",
+          "Player/PantClass04.bmd"
+        ],
+        "polygons": 666,
+        "seam_edges": 159,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "player/skin_warrior_01.ozj": {
+        "models": [
+          "Player/ArmorClass03.bmd",
+          "Player/ArmorElf01.bmd",
+          "Player/ArmorElf02.bmd",
+          "Player/ArmorElf03.bmd",
+          "Player/ArmorElf04.bmd",
+          "Player/ArmorElf05.bmd",
+          "Player/BootClass03.bmd",
+          "Player/GloveClass03.bmd",
+          "Player/HelmClass03.bmd",
+          "Player/HelmElf05.bmd",
+          "Player/HelmMale04.bmd",
+          "Player/HelmMale05.bmd",
+          "Player/LuckyItem/63/new_Armor02.bmd",
+          "Player/LuckyItem/63/new_Pant02.bmd",
+          "Player/LuckyItem/68/new_Armor07.bmd",
+          "Player/LuckyItem/68/new_Helm07.bmd",
+          "Player/LuckyItem/69/new_Helm08.bmd",
+          "Player/PantClass03.bmd",
+          "Player/PantElf01.bmd",
+          "Player/PantElf02.bmd",
+          "Player/PantElf03.bmd"
+        ],
+        "polygons": 1132,
+        "seam_edges": 670,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "player/skin_wizard_01.ozj": {
+        "models": [
+          "Player/ArmorClass02.bmd",
+          "Player/BootClass02.bmd",
+          "Player/GloveClass02.bmd",
+          "Player/HelmClass02.bmd",
+          "Player/PantClass02.bmd"
+        ],
+        "polygons": 597,
+        "seam_edges": 192,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "player/skinclass106.ozj": {
+        "models": [
+          "Player/ArmorClass06.bmd",
+          "Player/ArmorElfC01.bmd",
+          "Player/ArmorElfC02.bmd",
+          "Player/BootClass06.bmd",
+          "Player/GloveClass06.bmd",
+          "Player/GloveClass206.bmd",
+          "Player/HelmClass06.bmd",
+          "Player/PantClass06.bmd",
+          "Player/PantElfC01.bmd",
+          "Player/PantElfC02.bmd"
+        ],
+        "polygons": 1540,
+        "seam_edges": 92,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      }
+    }
+  },
+  "lala-separate": {
+    "statistics": {
+      "models_seen": 104
     },
-    "item/elfin_wing.ozj": {
-      "models": [
-        "Item/Ingameshop/elf_wing.bmd",
-        "Item/Wing01.bmd"
-      ],
-      "polygons": 16,
-      "seam_edges": 20,
-      "repeat_uv": false,
-      "too_large_repeat": false
+    "priority_matrix": [
+      {
+        "reference_key": "npc-lplower",
+        "path": "NPC/lplower.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "npc-lptgq",
+        "path": "NPC/lptgq.OZT",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "npc-lpwing",
+        "path": "NPC/lpwing.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 2,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 54
+      },
+      {
+        "reference_key": "npc-hpp",
+        "path": "NPC/hpp.OZJ",
+        "role": "npc-closeup",
+        "visual_priority": 5,
+        "native_size_priority": 1,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 53
+      }
+    ],
+    "routes": {
+      "npc/hpp.ozj": {
+        "models": [
+          "NPC/ElfWizard01.bmd"
+        ],
+        "polygons": 157,
+        "seam_edges": 75,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "npc/lplower.ozj": {
+        "models": [
+          "NPC/ElfWizard01.bmd"
+        ],
+        "polygons": 328,
+        "seam_edges": 96,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "npc/lptgq.ozt": {
+        "models": [
+          "NPC/ElfWizard01.bmd"
+        ],
+        "polygons": 140,
+        "seam_edges": 28,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      },
+      "npc/lpwing.ozj": {
+        "models": [
+          "NPC/ElfWizard01.bmd"
+        ],
+        "polygons": 4,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      }
+    }
+  },
+  "openmu-hd-world": {
+    "statistics": {
+      "models_seen": 278,
+      "models_unparsed": 4
     },
-    "item/gamble_bow.ozj": {
-      "models": [
-        "Item/gamble_bowx01.bmd",
-        "Item/gamblebow.bmd"
-      ],
-      "polygons": 440,
-      "seam_edges": 40,
-      "repeat_uv": false,
-      "too_large_repeat": false
+    "priority_matrix": [
+      {
+        "reference_key": "w1-tilegrass01",
+        "path": "World1/TileGrass01.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "w1-tileground01",
+        "path": "World1/TileGround01.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "w1-tilerock01",
+        "path": "World1/TileRock01.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "w3-tilegrass01",
+        "path": "World3/TileGrass01.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "w3-tileground01",
+        "path": "World3/TileGround01.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "w3-tilerock01",
+        "path": "World3/TileRock01.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "w4-tilegrass01",
+        "path": "World4/TileGrass01.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "w4-tileground01",
+        "path": "World4/TileGround01.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "w4-tilerock01",
+        "path": "World4/TileRock01.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "o1-c_wall04",
+        "path": "Object1/c_wall04.OZJ",
+        "role": "environment-or-effect",
+        "visual_priority": 3,
+        "native_size_priority": 0,
+        "known_bmd_users": 6,
+        "reuse_priority": 5,
+        "queue_score": 35
+      },
+      {
+        "reference_key": "o3-house_stone_out",
+        "path": "Object3/house_stone_out.OZJ",
+        "role": "environment-or-effect",
+        "visual_priority": 3,
+        "native_size_priority": 0,
+        "known_bmd_users": 5,
+        "reuse_priority": 5,
+        "queue_score": 35
+      },
+      {
+        "reference_key": "o1-tile_house01",
+        "path": "Object1/tile_house01.OZJ",
+        "role": "environment-or-effect",
+        "visual_priority": 3,
+        "native_size_priority": 0,
+        "known_bmd_users": 4,
+        "reuse_priority": 4,
+        "queue_score": 34
+      },
+      {
+        "reference_key": "o4-wood02",
+        "path": "Object4/wood02.OZJ",
+        "role": "environment-or-effect",
+        "visual_priority": 3,
+        "native_size_priority": 0,
+        "known_bmd_users": 2,
+        "reuse_priority": 3,
+        "queue_score": 33
+      }
+    ],
+    "routes": {
+      "object1/c_wall04.ozj": {
+        "models": [
+          "Object1/HouseEtc01.bmd",
+          "Object1/HouseEtc02.bmd",
+          "Object1/StoneMuWall01.bmd",
+          "Object1/StoneMuWall02.bmd",
+          "Object1/StoneMuWall03.bmd",
+          "Object1/StoneMuWall04.bmd"
+        ],
+        "polygons": 109,
+        "seam_edges": 58,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "object1/tile_house01.ozj": {
+        "models": [
+          "Object1/House01.bmd",
+          "Object1/House04.bmd",
+          "Object1/HouseEtc02.bmd",
+          "Object1/Tent01.bmd"
+        ],
+        "polygons": 38,
+        "seam_edges": 26,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "object3/house_stone_out.ozj": {
+        "models": [
+          "Object3/Object37.bmd",
+          "Object3/Object77.bmd",
+          "Object3/Object78.bmd",
+          "Object3/Object79.bmd",
+          "Object3/Object97.bmd"
+        ],
+        "polygons": 147,
+        "seam_edges": 101,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "object4/wood02.ozj": {
+        "models": [
+          "Object4/Object10.bmd",
+          "Object4/Object18.bmd"
+        ],
+        "polygons": 88,
+        "seam_edges": 32,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      }
+    }
+  },
+  "production-final34": {
+    "statistics": {
+      "models_seen": 273,
+      "models_unparsed": 2
     },
-    "item/gdshield_a.ozj": {
-      "models": [
-        "Item/Shield_21.bmd"
-      ],
-      "polygons": 245,
-      "seam_edges": 0,
-      "repeat_uv": false,
-      "too_large_repeat": false
+    "priority_matrix": [
+      {
+        "reference_key": "interface-inventorybox2",
+        "path": "Interface/InventoryBox2.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-lo_back_im01",
+        "path": "Interface/lo_back_im01.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-lo_back_im02",
+        "path": "Interface/lo_back_im02.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-lo_back_im03",
+        "path": "Interface/lo_back_im03.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-lo_back_im04",
+        "path": "Interface/lo_back_im04.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-lo_back_im05",
+        "path": "Interface/lo_back_im05.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-lo_back_im06",
+        "path": "Interface/lo_back_im06.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-newui_item_back01",
+        "path": "Interface/newui_item_back01.OZT",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-newui_item_back02-l",
+        "path": "Interface/newui_item_back02-L.OZT",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-newui_item_back02-r",
+        "path": "Interface/newui_item_back02-R.OZT",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-newui_item_back03",
+        "path": "Interface/newui_item_back03.OZT",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-newui_item_back04",
+        "path": "Interface/newui_item_back04.OZT",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-newui_item_boots",
+        "path": "Interface/newui_item_boots.OZT",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-newui_item_cap",
+        "path": "Interface/newui_item_cap.OZT",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-newui_menu01",
+        "path": "Interface/newui_menu01.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-newui_menu02",
+        "path": "Interface/newui_menu02.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-newui_menu_blue",
+        "path": "Interface/newui_menu_blue.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-newui_menu_red",
+        "path": "Interface/newui_menu_red.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-newui_msgbox_back",
+        "path": "Interface/newui_msgbox_back.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-newui_skillbox",
+        "path": "Interface/newui_skillbox.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-newui_skillbox2",
+        "path": "Interface/newui_skillbox2.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "interface-newui_menu03",
+        "path": "Interface/partCharge1/newui_menu03.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "logo-mu-logo",
+        "path": "Logo/MU-logo.OZT",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "logo-mu-logo_g",
+        "path": "Logo/MU-logo_g.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "effect-flare",
+        "path": "Effect/Flare.OZJ",
+        "role": "environment-or-effect",
+        "visual_priority": 3,
+        "native_size_priority": 0,
+        "known_bmd_users": 3,
+        "reuse_priority": 4,
+        "queue_score": 34
+      },
+      {
+        "reference_key": "effect-magic_ground1",
+        "path": "Effect/Magic_Ground1.OZJ",
+        "role": "environment-or-effect",
+        "visual_priority": 3,
+        "native_size_priority": 0,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 32
+      },
+      {
+        "reference_key": "skill-swordeff",
+        "path": "Skill/SwordEff.OZJ",
+        "role": "environment-or-effect",
+        "visual_priority": 3,
+        "native_size_priority": 0,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 32
+      },
+      {
+        "reference_key": "effect-fire02",
+        "path": "Effect/Fire02.OZJ",
+        "role": "environment-or-effect",
+        "visual_priority": 3,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 30
+      },
+      {
+        "reference_key": "effect-lighting_mega01",
+        "path": "Effect/lighting_mega01.OZJ",
+        "role": "environment-or-effect",
+        "visual_priority": 3,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 30
+      },
+      {
+        "reference_key": "effect-magic_b",
+        "path": "Effect/magic_b.OZJ",
+        "role": "environment-or-effect",
+        "visual_priority": 3,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 30
+      },
+      {
+        "reference_key": "effect-magic_ground2",
+        "path": "Effect/Magic_Ground2.OZJ",
+        "role": "environment-or-effect",
+        "visual_priority": 3,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 30
+      },
+      {
+        "reference_key": "skill-gmmzine",
+        "path": "Skill/gmmzine.OZJ",
+        "role": "environment-or-effect",
+        "visual_priority": 3,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 30
+      },
+      {
+        "reference_key": "skill-pinkwave",
+        "path": "Skill/pinkwave.OZJ",
+        "role": "environment-or-effect",
+        "visual_priority": 3,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 30
+      },
+      {
+        "reference_key": "skill-twlighthik01",
+        "path": "Skill/twlighthik01.OZJ",
+        "role": "environment-or-effect",
+        "visual_priority": 3,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 30
+      }
+    ],
+    "routes": {
+      "effect/flare.ozj": {
+        "models": [
+          "Effect/down_left_punch.bmd",
+          "Effect/down_right_punch.bmd",
+          "Effect/wind_spin02.bmd"
+        ],
+        "polygons": 808,
+        "seam_edges": 62,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "effect/magic_ground1.ozj": {
+        "models": [
+          "Effect/magic_powerup.bmd"
+        ],
+        "polygons": 90,
+        "seam_edges": 38,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "skill/swordeff.ozj": {
+        "models": [
+          "Skill/elf_skill.bmd"
+        ],
+        "polygons": 48,
+        "seam_edges": 0,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      }
+    }
+  },
+  "openmu-hd-world-expansion": {
+    "statistics": {
+      "models_seen": 4,
+      "models_unparsed": 4
     },
-    "item/item762_sword.ozj": {
-      "models": [
-        "Item/Sword34.bmd",
-        "Item/SwordL34.bmd",
-        "Item/SwordR34.bmd"
-      ],
-      "polygons": 316,
-      "seam_edges": 0,
-      "repeat_uv": false,
-      "too_large_repeat": false
+    "priority_matrix": [
+      {
+        "reference_key": "w2-tilegrass01",
+        "path": "World2/TileGrass01.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "w2-tilegrass02",
+        "path": "World2/TileGrass02.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "w5-tilerock02",
+        "path": "World5/TileRock02.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "w5-tilewood01",
+        "path": "World5/TileWood01.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "w8-tilegrass01",
+        "path": "World8/TileGrass01.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "w8-tilerock04",
+        "path": "World8/TileRock04.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "w9-tilegrass01",
+        "path": "World9/TileGrass01.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      },
+      {
+        "reference_key": "w9-tilerock01",
+        "path": "World9/TileRock01.OZJ",
+        "role": "scenery-repeat",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 0,
+        "reuse_priority": 0,
+        "queue_score": 50
+      }
+    ],
+    "routes": {}
+  },
+  "creation-final": {
+    "statistics": {
+      "models_seen": 21
     },
-    "item/msword01.ozj": {
-      "models": [
-        "Item/wing11.bmd"
-      ],
-      "polygons": 264,
-      "seam_edges": 0,
-      "repeat_uv": false,
-      "too_large_repeat": false
-    },
-    "monster/bladehunter.ozj": {
-      "models": [
-        "Monster/monster111.bmd"
-      ],
-      "polygons": 1308,
-      "seam_edges": 0,
-      "repeat_uv": false,
-      "too_large_repeat": false
-    },
-    "monster/bones.ozj": {
-      "models": [
-        "Monster/Monster211.bmd"
-      ],
-      "polygons": 962,
-      "seam_edges": 0,
-      "repeat_uv": false,
-      "too_large_repeat": false
-    },
-    "monster/bulldug.ozj": {
-      "models": [
-        "Monster/Monster44.bmd"
-      ],
-      "polygons": 481,
-      "seam_edges": 0,
-      "repeat_uv": true,
-      "too_large_repeat": false
-    },
-    "monster/cundunhead.ozj": {
-      "models": [
-        "Monster/cd71h.bmd",
-        "Monster/cundun_gone.bmd",
-        "Monster/monster65.bmd"
-      ],
-      "polygons": 372,
-      "seam_edges": 0,
-      "repeat_uv": true,
-      "too_large_repeat": false
-    },
-    "monster/cundunskin.ozj": {
-      "models": [
-        "Monster/cd71c.bmd",
-        "Monster/cd71d.bmd",
-        "Monster/cd71e.bmd",
-        "Monster/cundun_gone.bmd",
-        "Monster/monster65.bmd"
-      ],
-      "polygons": 244,
-      "seam_edges": 24,
-      "repeat_uv": true,
-      "too_large_repeat": false
-    },
-    "monster/gallia_dragon_wing.ozt": {
-      "models": [
-        "Monster/monster172.bmd"
-      ],
-      "polygons": 650,
-      "seam_edges": 0,
-      "repeat_uv": false,
-      "too_large_repeat": false
-    },
-    "monster/medusa01_wing.ozt": {
-      "models": [
-        "Monster/monster193.bmd"
-      ],
-      "polygons": 168,
-      "seam_edges": 0,
-      "repeat_uv": false,
-      "too_large_repeat": false
-    },
-    "npc/duprian_head.ozj": {
-      "models": [
-        "NPC/duprian.bmd"
-      ],
-      "polygons": 261,
-      "seam_edges": 48,
-      "repeat_uv": false,
-      "too_large_repeat": false
-    },
-    "npc/head_02.ozj": {
-      "models": [
-        "NPC/Storage01.bmd"
-      ],
-      "polygons": 62,
-      "seam_edges": 8,
-      "repeat_uv": true,
-      "too_large_repeat": false
-    },
-    "npc/w_merchant_a.ozj": {
-      "models": [
-        "NPC/ManBoots02.bmd",
-        "NPC/ManGloves02.bmd",
-        "NPC/ManHead02.bmd",
-        "NPC/ManUpper02.bmd"
-      ],
-      "polygons": 606,
-      "seam_edges": 298,
-      "repeat_uv": true,
-      "too_large_repeat": false
-    },
-    "player/armor_upper.ozj": {
-      "models": [
-        "Player/CW_ArmorMale03.bmd"
-      ],
-      "polygons": 224,
-      "seam_edges": 56,
-      "repeat_uv": false,
-      "too_large_repeat": false
-    },
-    "player/devil_wing.ozt": {
-      "models": [
-        "Player/Wing03.bmd"
-      ],
-      "polygons": 32,
-      "seam_edges": 0,
-      "repeat_uv": false,
-      "too_large_repeat": false
-    },
-    "player/item6001_armor.ozj": {
-      "models": [
-        "Player/ArmorMale54.bmd"
-      ],
-      "polygons": 458,
-      "seam_edges": 4,
-      "repeat_uv": false,
-      "too_large_repeat": false
-    },
-    "player/item761_armor.ozj": {
-      "models": [
-        "Player/ArmorMale62.bmd",
-        "Player/ArmorMale62_inventory.bmd",
-        "Player/BootMale62.bmd"
-      ],
-      "polygons": 904,
-      "seam_edges": 0,
-      "repeat_uv": true,
-      "too_large_repeat": false
-    },
-    "player/skinclass106_upper.ozj": {
-      "models": [
-        "Player/ArmorMale40.bmd"
-      ],
-      "polygons": 410,
-      "seam_edges": 0,
-      "repeat_uv": false,
-      "too_large_repeat": false
-    },
-    "player/skinclass306_upper.ozj": {
-      "models": [
-        "Player/ArmorMale42.bmd"
-      ],
-      "polygons": 551,
-      "seam_edges": 0,
-      "repeat_uv": false,
-      "too_large_repeat": false
-    },
-    "player/skinclass306head_n.ozj": {
-      "models": [
-        "Player/HelmMale42.bmd"
-      ],
-      "polygons": 318,
-      "seam_edges": 0,
-      "repeat_uv": false,
-      "too_large_repeat": false
-    },
-    "player/skinclass506head_n.ozj": {
-      "models": [
-        "Player/HelmMale44.bmd"
-      ],
-      "polygons": 348,
-      "seam_edges": 0,
-      "repeat_uv": false,
-      "too_large_repeat": false
-    },
-    "player/skinclass606_upper.ozj": {
-      "models": [
-        "Player/ArmorMale45.bmd"
-      ],
-      "polygons": 517,
-      "seam_edges": 31,
-      "repeat_uv": false,
-      "too_large_repeat": false
-    },
-    "player/skinclass606head_n.ozj": {
-      "models": [
-        "Player/HelmMale45.bmd"
-      ],
-      "polygons": 370,
-      "seam_edges": 12,
-      "repeat_uv": false,
-      "too_large_repeat": false
+    "priority_matrix": [
+      {
+        "reference_key": "logo-dk_body",
+        "path": "Logo/DK_body.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 52
+      },
+      {
+        "reference_key": "logo-dk_face",
+        "path": "Logo/DK_face.OZJ",
+        "role": "face-or-interface",
+        "visual_priority": 5,
+        "native_size_priority": 0,
+        "known_bmd_users": 1,
+        "reuse_priority": 2,
+        "queue_score": 52
+      }
+    ],
+    "routes": {
+      "logo/dk_body.ozj": {
+        "models": [
+          "Logo/NewFace02.bmd"
+        ],
+        "polygons": 177,
+        "seam_edges": 63,
+        "repeat_uv": true,
+        "too_large_repeat": false
+      },
+      "logo/dk_face.ozj": {
+        "models": [
+          "Logo/NewFace02.bmd"
+        ],
+        "polygons": 496,
+        "seam_edges": 148,
+        "repeat_uv": false,
+        "too_large_repeat": false
+      }
     }
   }
 }

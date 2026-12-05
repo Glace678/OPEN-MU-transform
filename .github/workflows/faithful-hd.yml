@@ -107,6 +107,12 @@ jobs:
               Copy-Item -LiteralPath $dependency -Destination $dest -Recurse
             }
           }
+          $fontNotices = Join-Path $dest 'Licenses/GameFonts'
+          New-Item -Path $fontNotices -ItemType Directory -Force | Out-Null
+          foreach ($name in @('OFL.txt', 'NOTICE.txt', 'OUTLINE-NOTICE.txt', 'NotoSansSC-LICENSE', 'LiberationSans-LICENSE')) {
+            $license = Join-Path 'MuMain/resources/gamefonts/assets/mu-ui' $name
+            Copy-Item -LiteralPath $license -Destination $fontNotices
+          }
           Copy-Item -LiteralPath 'MuMain/src/config/config.ini.template' -Destination (Join-Path $dest 'config.ini.example')
           @(
             "OPEN-MU-transform Windows x64 MSVC client"

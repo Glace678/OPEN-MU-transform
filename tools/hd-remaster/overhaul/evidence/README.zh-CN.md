@@ -1,10 +1,11 @@
 # 高清贴图验证证据
 
-这是精选资产的可复核记录，不是全游戏贴图或全场景验收。原版与生成图的位图、高清成品均不在 Git。
+这是六域精选资产的可复核记录，不是全游戏逐张重绘。Git 只提交证据与原生画面对比，不存原版资源文件、生图参考原件或安装资源。
 
-- `art-references.csv`：29 张内置生图原始 PNG 的 SHA-256；27 张实际入包，2 张未通过。拒收参考也有据可查，不计为已完成重绘。
-- `textures.csv`：27 张受原版 UV 和色彩约束的生图贴图，另有 9 张通过格式检测但非生图的确定性材质。C0/C1 两项均等于 0 的真实 GL_REPEAT 贴图为 4 张；OZJ 加法黑区经 Pillow 和 MuMain libturbojpeg FASTDCT 回读，零峰值为 7 张，含一张生图翅翼。
-- `blender-uv-bake.json`：Blender 4.3.2 Cycles 真烘焙验证四大已收到美术域的 6 个**入包**样本。全部允许写入的源 texel 在各自原 UV 覆盖内，岛外命中为 0。包含非二次幂贴图、带 Alpha 翼膜和加法光翼。
-- `coverage.json`、`uv-coverage.json`：现有源与实际入包覆盖分开统计。后者包括按可见权重、小纹理和可核实 BMD 复用数评分的优先级矩阵。
-- `bake-summary.json`：与私有 PNG 和原版资产绑定的烘焙配方。取 `plan` 对象另存 JSON，按上一级 README 复现；确定性专项样本计划另列。
-- 由于没有 `World*`、`Object*`、`Interface`、`Logo`、`Skill`、`Effect` 原版压缩包，不把通路、类型夹具或其他域材质验证算作这些场景的美术交付。
+- `art-references.csv`：138 张真实内置生图 PNG 的 SHA-256，112 张实际入包、26 张未通过，均能追溯。
+- `textures.csv`：121 张已交付纹理，含 112 张真生图与 9 张明确分列的确定性材质。22 张 GL_REPEAT 在回读后 C0/C1 均为 0；13 张 OZJ 加法黑区经 Pillow 和 MuMain libturbojpeg 实际解码，峰值均为 0。
+- `models.csv`：1,324 个安全细化模型，含 385 个静态场景物件；小地图、动态特效及越界几何保留原版。含七个初始职业的五部件绑定证据。
+- `blender-uv-bake.json`：按批次保存 Blender 4.3.2 Cycles 的独立实际 UV 烘焙验证。只对文件中实际测量的样本作证，不用 Blender 图冒充游戏帧。
+- `source-match.json`、`coverage.json`、`uv-coverage.json`：原版 SHA 比对、可寻址原版的数量、实际入包清单与 UV 复用度分开统计。
+- `bake-summary.json`：各批单独的烘焙配方。选择其 `batch_recipes` 中对应批次的 `plan` 对象，按上一级 README 与对应私有原始 PNG 复现。
+- `native/` 为初版 40 组工作台；`final-model-frames.json` 为本次独立的 48 组工作台；`live-scenes/` 为实际游戏离线渲染，包括 200% 像素细节。只统计真实两个原生分辨率的配对，不把裁图、模型工作台和联网实战混为一谈。

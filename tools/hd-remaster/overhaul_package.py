@@ -36,6 +36,7 @@ EVIDENCE_NAMES = {
     "art-references.csv", "textures.csv", "models.csv", "summary.json", "bake-summary.json",
     "texture-summary.json", "model-summary.json", "coverage.json", "uv-coverage.json", "blender-uv-bake.json",
     "art-plan.json", "imagegen-prompts.json",
+    "seven-base-professions.json", "named-npc-routes.json", "stage-b-provenance.json", "source-match.json",
 }
 TABLE = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 

@@ -1,0 +1,307 @@
+{
+  "class_enumeration_source": "MuMain/src/source/Core/Enums/GlobalEnums_6.h",
+  "client_model_dispatch_source": "MuMain/src/source/Engine/Object/ZzzOpenData.cpp",
+  "rows": [
+    {
+      "class_slot_zero_index": 0,
+      "class_enum": "CLASS_WIZARD",
+      "texture_route": "Player/skin_barbarian_01.OZJ",
+      "texture_sha256": "e00985da32d82e4212145fb7f697ca64cd3fe7866fa5e2f0e6ea89fd1cc37c43",
+      "original_models": [
+        {
+          "path": "Player/HelmClass01.bmd",
+          "sha256": "349a17d1f28c9e99280fc911a5fd7189c265d251d8c0daed817139209d81e61e",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/ArmorClass01.bmd",
+          "sha256": "b66ce9d64731130059045f41aaea453d5959601eaffec8b53820bc2aba23cc7a",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/PantClass01.bmd",
+          "sha256": "4ec3f3f21ec2c9b0d8acd00bc44c310dde1647a2e31e71633606777e0762470e",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/GloveClass01.bmd",
+          "sha256": "d57d083dc860e7de67b49b3a1fb57628f953f9aff8b094d4c4ea0fc848007119",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/BootClass01.bmd",
+          "sha256": "92acd4f0f1e4dfe49d99a5f08c354d26c3b0c055c22508e389aa386e80cdab80",
+          "bound_slots": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "class_slot_zero_index": 1,
+      "class_enum": "CLASS_KNIGHT",
+      "texture_route": "Player/skin_wizard_01.OZJ",
+      "texture_sha256": "5a0705fbf5f6a212ff735902cae471fef268baa74af581f25df712fa7a158eb3",
+      "original_models": [
+        {
+          "path": "Player/HelmClass02.bmd",
+          "sha256": "d79f450dd76b64ca782432ffdba2f80585f68cbccf5fc7ae7801d689953afc1a",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/ArmorClass02.bmd",
+          "sha256": "19c56a837eca39132a77608bcffef30ecfc4ccc39a19883181190f45fcd228dd",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/PantClass02.bmd",
+          "sha256": "1dfa59ce7282812d51c7c04ac04670cfdd9bc71d5993dcf67d1c250921fba2d8",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/GloveClass02.bmd",
+          "sha256": "43ae296b8802266c2e7805ab239de5def85fff11cc8232273daba9c9af3f3c30",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/BootClass02.bmd",
+          "sha256": "5914c5fba6bb50910a8d536ddf6129d12b21f18a478225e3e4d0b4e9ab3c6558",
+          "bound_slots": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "class_slot_zero_index": 2,
+      "class_enum": "CLASS_ELF",
+      "texture_route": "Player/skin_warrior_01.OZJ",
+      "texture_sha256": "f47e28467fe311330febde9dceb619fac4c009ad8cecb24fb2ece9ef3c70c003",
+      "original_models": [
+        {
+          "path": "Player/HelmClass03.bmd",
+          "sha256": "df5e615415d3d0d63e25a2a014a6615ae705e3719c2ace3f03a443a3cf2e1481",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/ArmorClass03.bmd",
+          "sha256": "daa11bc586320ed1480c1a5c7f588d272a53aa90abc7b53a5e9ccf33c430429d",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/PantClass03.bmd",
+          "sha256": "eb6e977521c87ba3e5e520dd6bb6afa73eeeafa7b423c2b1707747ba8ea08881",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/GloveClass03.bmd",
+          "sha256": "dd5eeb3a3c8a8ba8c1c884bda412edb79133ff206b19cb1e33cd6f82cd1a315f",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/BootClass03.bmd",
+          "sha256": "dd7e037db38d1cc663aea1d1f764524ec1d88f74be348a92dd829a98c6bf4f4f",
+          "bound_slots": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "class_slot_zero_index": 3,
+      "class_enum": "CLASS_DARK",
+      "texture_route": "Player/skin_special_01.OZJ",
+      "texture_sha256": "f0755ef14168318b8b47015b7cc1f7dd47dd7b3ef270cb3dcc0c35927d504467",
+      "original_models": [
+        {
+          "path": "Player/HelmClass04.bmd",
+          "sha256": "c4739aa126045f9c3e64119db0391592b010921dad689ff45ea484fba7f6da11",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/ArmorClass04.bmd",
+          "sha256": "18447d8629a8f689382bf43ea65138c204f5ba2ae98ca7abb7784851a667cb44",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/PantClass04.bmd",
+          "sha256": "2de702bacb11cc169b657613b3cac60ae00df306af6d3fce38fdf9c28eb625c9",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/GloveClass04.bmd",
+          "sha256": "e739e4d72e6d95567a5108a04ba036af56e9574293dbc7377d52bfc7e4a1f5c0",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/BootClass04.bmd",
+          "sha256": "288aa6dcfeabad1b40ea8abac72f8ef077e2e4b68d44178de0024be992c6c8a9",
+          "bound_slots": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "class_slot_zero_index": 4,
+      "class_enum": "CLASS_DARK_LORD",
+      "texture_route": "Player/level_man02.OZJ",
+      "texture_sha256": "6bc10d6560cfee1bcb1bba7fa08fbed9abd2bd89090655ff608588b3a95e5e6b",
+      "original_models": [
+        {
+          "path": "Player/HelmClass05.bmd",
+          "sha256": "80d708f931d0e4d34da7995ecaefa8d9f6fc98c4703fbadee0cf1a5bbe84fae9",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/ArmorClass05.bmd",
+          "sha256": "2116751a16871b90a9202c83e805ee62c4934de7c1384933afdae96f86b59037",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/PantClass05.bmd",
+          "sha256": "0f389baa8ff8082149a8fe46991d8ac5a8b7392e5d0a289e0fca70a12ab9e4f5",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/GloveClass05.bmd",
+          "sha256": "aad244608f3aba739e8c9049006c122e6d09e143ea79afd7517cf8ba2cbeb8c1",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/BootClass05.bmd",
+          "sha256": "47ddaa592441ff46f0aabcaa36d8c8f3f697b2c0ee964fbfdadabd6711b2c747",
+          "bound_slots": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "class_slot_zero_index": 5,
+      "class_enum": "CLASS_SUMMONER",
+      "texture_route": "Player/Skinclass106.OZJ",
+      "texture_sha256": "3144eee13eb54aae5f408c371726d198d91b530a66e694f9bb1b0acf487ad367",
+      "original_models": [
+        {
+          "path": "Player/HelmClass06.bmd",
+          "sha256": "c930126b258c4604ed059d473416e50e7c1a6a355862416e9c436661c42de531",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/ArmorClass06.bmd",
+          "sha256": "6f5df095b9247aa6696a69b94be57064189ae4fe81a6b2ee7619718022d12de9",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/PantClass06.bmd",
+          "sha256": "765a417aa47ed35a5ca0c1de4e335445512ee47f926ff2272b504c45ee41f212",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/GloveClass06.bmd",
+          "sha256": "d328a0f68a713c0417f4092382a1ca39393e6762b1846887972ae5f6c337ce50",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/BootClass06.bmd",
+          "sha256": "d7ed67b82d8116e5be0cd3db8335e76dd3998fd307b9c582ac145a04015aa734",
+          "bound_slots": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "class_slot_zero_index": 6,
+      "class_enum": "CLASS_RAGEFIGHTER",
+      "texture_route": "Player/LevelClass107.OZJ",
+      "texture_sha256": "28d10d0dd23b8bc632effed516b9df4d45265358b11f088853c3c609898195a0",
+      "original_models": [
+        {
+          "path": "Player/HelmClass07.bmd",
+          "sha256": "3c4157aa4c0aaacd664a148ab88d6ecce773ec03d95781944297fb4adbde6128",
+          "bound_slots": [
+            1
+          ]
+        },
+        {
+          "path": "Player/ArmorClass07.bmd",
+          "sha256": "02a68c1c79577d547f2d7c5363d3985fcd740737438e40c58557c1a8596dd873",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/PantClass07.bmd",
+          "sha256": "33c62eff88dd61e3b8a0373766fc7ca834d7975df3956e8725e63df3fadec499",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/GloveClass07.bmd",
+          "sha256": "0226fb5b264315c88622dd41d54c862bbeeeaaa3acb01ee3a6a2d20eefc06ec9",
+          "bound_slots": [
+            0
+          ]
+        },
+        {
+          "path": "Player/BootClass07.bmd",
+          "sha256": "28c2edc8fede4c48b82701c9ec12a65199c96b43c8163275eb13615e1cea3bf3",
+          "bound_slots": [
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}

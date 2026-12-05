@@ -1,35 +1,14 @@
 {
+  "textures": 121,
+  "count_by_method": {
+    "imagegen-registered": 112,
+    "deterministic": 9
+  },
   "reference_statuses": {
-    "accepted": 27,
-    "rejected": 2
+    "accepted": 112,
+    "rejected": 26
   },
-  "by_domain": {
-    "Player": {
-      "imagegen-registered": 10,
-      "deterministic": 1
-    },
-    "NPC": {
-      "imagegen-registered": 3,
-      "skipped": 1,
-      "deterministic": 1
-    },
-    "Item": {
-      "imagegen-registered": 8,
-      "deterministic": 2
-    },
-    "Monster": {
-      "imagegen-registered": 6,
-      "skipped": 1,
-      "deterministic": 5
-    }
-  },
-  "uv_scan": {
-    "models_seen": 1457,
-    "models_unparsed": 3
-  },
-  "source_count": 38,
-  "baked_count": 36,
-  "tileable_certified": 4,
-  "additive_certified": 7,
-  "imagegen_baked": 27
+  "models": 1324,
+  "strict_additive_black_zero": 13,
+  "strict_repeat_zero": 22
 }

@@ -1,107 +1,880 @@
 {
-  "blender": "4.3.2",
-  "engine": "Cycles CPU EMIT bake",
-  "uv_source": "unchanged BMD texture loops",
-  "parser": {
-    "models_seen": 1457,
-    "models_unparsed": 3
+  "finished-art-release29": {
+    "blender": "4.3.2",
+    "engine": "Cycles CPU EMIT bake",
+    "uv_source": "unchanged BMD texture loops",
+    "parser": {
+      "models_seen": 1457,
+      "models_unparsed": 3
+    },
+    "rows": [
+      {
+        "path": "Player/Item6001_Armor.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 11533,
+        "guarded_interior_texels": 7124,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/duprian_head.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 10831,
+        "guarded_interior_texels": 7538,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "Item/elfin_wing.OZJ",
+        "source_size": [
+          64,
+          64
+        ],
+        "bake_size": [
+          64,
+          64
+        ],
+        "sampled_uv_texels": 3761,
+        "guarded_interior_texels": 3085,
+        "outside_blender_coverage": 0,
+        "source_users": 2,
+        "contract_pass": true
+      },
+      {
+        "path": "Monster/gallia_dragon_wing.OZT",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 34659,
+        "guarded_interior_texels": 28501,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "Item/Axes06.OZJ",
+        "source_size": [
+          28,
+          28
+        ],
+        "bake_size": [
+          32,
+          32
+        ],
+        "sampled_uv_texels": 726,
+        "guarded_interior_texels": 650,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "Monster/BoneS.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 43084,
+        "guarded_interior_texels": 34158,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      }
+    ]
   },
-  "rows": [
-    {
-      "path": "Player/Item6001_Armor.OZJ",
-      "source_size": [
-        128,
-        128
-      ],
-      "bake_size": [
-        128,
-        128
-      ],
-      "sampled_uv_texels": 11533,
-      "guarded_interior_texels": 7124,
-      "outside_blender_coverage": 0,
-      "source_users": 1,
-      "contract_pass": true
+  "production-final40": {
+    "blender": "4.3.2",
+    "engine": "Cycles CPU EMIT bake",
+    "uv_source": "unchanged BMD texture loops",
+    "parser": {
+      "models_seen": 927
     },
-    {
-      "path": "NPC/duprian_head.OZJ",
-      "source_size": [
-        128,
-        128
-      ],
-      "bake_size": [
-        128,
-        128
-      ],
-      "sampled_uv_texels": 10831,
-      "guarded_interior_texels": 7538,
-      "outside_blender_coverage": 0,
-      "source_users": 1,
-      "contract_pass": true
+    "rows": [
+      {
+        "path": "Player/skin_barbarian_01.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 40056,
+        "guarded_interior_texels": 26791,
+        "outside_blender_coverage": 0,
+        "source_users": 16,
+        "contract_pass": true
+      },
+      {
+        "path": "Player/skin_wizard_01.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 40440,
+        "guarded_interior_texels": 30424,
+        "outside_blender_coverage": 0,
+        "source_users": 5,
+        "contract_pass": true
+      },
+      {
+        "path": "Player/skin_warrior_01.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 40535,
+        "guarded_interior_texels": 22004,
+        "outside_blender_coverage": 0,
+        "source_users": 21,
+        "contract_pass": true
+      },
+      {
+        "path": "Player/skin_special_01.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 36326,
+        "guarded_interior_texels": 26968,
+        "outside_blender_coverage": 0,
+        "source_users": 6,
+        "contract_pass": true
+      },
+      {
+        "path": "Player/level_man02.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 36065,
+        "guarded_interior_texels": 26718,
+        "outside_blender_coverage": 0,
+        "source_users": 18,
+        "contract_pass": true
+      },
+      {
+        "path": "Player/Skinclass106.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 54397,
+        "guarded_interior_texels": 42331,
+        "outside_blender_coverage": 0,
+        "source_users": 10,
+        "contract_pass": true
+      },
+      {
+        "path": "Player/LevelClass107.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 46113,
+        "guarded_interior_texels": 39151,
+        "outside_blender_coverage": 0,
+        "source_users": 9,
+        "contract_pass": true
+      },
+      {
+        "path": "Player/RFighter_Hair.OZT",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 8222,
+        "guarded_interior_texels": 7235,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/man.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 12393,
+        "guarded_interior_texels": 10168,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/ob.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 10054,
+        "guarded_interior_texels": 6993,
+        "outside_blender_coverage": 0,
+        "source_users": 2,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/birdnpc.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 8687,
+        "guarded_interior_texels": 5562,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/upper_12.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 8865,
+        "guarded_interior_texels": 5629,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/lower_12.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 12950,
+        "guarded_interior_texels": 9746,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/head_12.OZJ",
+        "source_size": [
+          64,
+          64
+        ],
+        "bake_size": [
+          64,
+          64
+        ],
+        "sampled_uv_texels": 1832,
+        "guarded_interior_texels": 1351,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/treasure_chest.OZJ",
+        "source_size": [
+          64,
+          64
+        ],
+        "bake_size": [
+          64,
+          64
+        ],
+        "sampled_uv_texels": 3460,
+        "guarded_interior_texels": 2674,
+        "outside_blender_coverage": 0,
+        "source_users": 3,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/magic_shop01b.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 9451,
+        "guarded_interior_texels": 4904,
+        "outside_blender_coverage": 0,
+        "source_users": 5,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/snow_girl.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 9257,
+        "guarded_interior_texels": 4453,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/snows.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 10196,
+        "guarded_interior_texels": 6962,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/sebina.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 10281,
+        "guarded_interior_texels": 5760,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/goblinmaster.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 45956,
+        "guarded_interior_texels": 36319,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/girl_a.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 9555,
+        "guarded_interior_texels": 6318,
+        "outside_blender_coverage": 0,
+        "source_users": 4,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/girl_b.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 9690,
+        "guarded_interior_texels": 6190,
+        "outside_blender_coverage": 0,
+        "source_users": 3,
+        "contract_pass": true
+      },
+      {
+        "path": "Monster/p_d.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 4474,
+        "guarded_interior_texels": 2578,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "Monster/snow_queen01.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 5938,
+        "guarded_interior_texels": 2945,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "Monster/ho9_11.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 33273,
+        "guarded_interior_texels": 24009,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "Monster/drr_01.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 32124,
+        "guarded_interior_texels": 26026,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "Monster/drr_02.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 37796,
+        "guarded_interior_texels": 32833,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "Monster/drr_03.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 32685,
+        "guarded_interior_texels": 28235,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "Monster/bbbb00.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 30892,
+        "guarded_interior_texels": 27160,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "Monster/Pnix.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 11346,
+        "guarded_interior_texels": 7430,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "Monster/cundun1.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 37485,
+        "guarded_interior_texels": 29844,
+        "outside_blender_coverage": 0,
+        "source_users": 7,
+        "contract_pass": true
+      },
+      {
+        "path": "Monster/snowking.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 12320,
+        "guarded_interior_texels": 6816,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "Monster/Ktutl.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 34249,
+        "guarded_interior_texels": 26832,
+        "outside_blender_coverage": 0,
+        "source_users": 2,
+        "contract_pass": true
+      }
+    ]
+  },
+  "lala-separate": {
+    "blender": "4.3.2",
+    "engine": "Cycles CPU EMIT bake",
+    "uv_source": "unchanged BMD texture loops",
+    "parser": {
+      "models_seen": 104
     },
-    {
-      "path": "Item/elfin_wing.OZJ",
-      "source_size": [
-        64,
-        64
-      ],
-      "bake_size": [
-        64,
-        64
-      ],
-      "sampled_uv_texels": 3761,
-      "guarded_interior_texels": 3085,
-      "outside_blender_coverage": 0,
-      "source_users": 2,
-      "contract_pass": true
+    "rows": [
+      {
+        "path": "NPC/hpp.OZJ",
+        "source_size": [
+          128,
+          256
+        ],
+        "bake_size": [
+          128,
+          256
+        ],
+        "sampled_uv_texels": 11914,
+        "guarded_interior_texels": 7737,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/lplower.OZJ",
+        "source_size": [
+          64,
+          128
+        ],
+        "bake_size": [
+          64,
+          128
+        ],
+        "sampled_uv_texels": 3959,
+        "guarded_interior_texels": 2384,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/lpwing.OZJ",
+        "source_size": [
+          64,
+          128
+        ],
+        "bake_size": [
+          64,
+          128
+        ],
+        "sampled_uv_texels": 8192,
+        "guarded_interior_texels": 8192,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "NPC/lptgq.OZT",
+        "source_size": [
+          128,
+          64
+        ],
+        "bake_size": [
+          128,
+          64
+        ],
+        "sampled_uv_texels": 1944,
+        "guarded_interior_texels": 1441,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      }
+    ]
+  },
+  "openmu-hd-world": {
+    "blender": "4.3.2",
+    "engine": "Cycles CPU EMIT bake",
+    "uv_source": "unchanged BMD texture loops",
+    "parser": {
+      "models_seen": 274
     },
-    {
-      "path": "Monster/gallia_dragon_wing.OZT",
-      "source_size": [
-        256,
-        256
-      ],
-      "bake_size": [
-        256,
-        256
-      ],
-      "sampled_uv_texels": 34659,
-      "guarded_interior_texels": 28501,
-      "outside_blender_coverage": 0,
-      "source_users": 1,
-      "contract_pass": true
+    "rows": [
+      {
+        "path": "Object1/tile_house01.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 16128,
+        "guarded_interior_texels": 13474,
+        "outside_blender_coverage": 0,
+        "source_users": 4,
+        "contract_pass": true
+      },
+      {
+        "path": "Object3/house_stone_out.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 15819,
+        "guarded_interior_texels": 6390,
+        "outside_blender_coverage": 0,
+        "source_users": 5,
+        "contract_pass": true
+      },
+      {
+        "path": "Object4/wood02.OZJ",
+        "source_size": [
+          32,
+          32
+        ],
+        "bake_size": [
+          32,
+          32
+        ],
+        "sampled_uv_texels": 858,
+        "guarded_interior_texels": 408,
+        "outside_blender_coverage": 0,
+        "source_users": 2,
+        "contract_pass": true
+      },
+      {
+        "path": "Object1/c_wall04.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 16384,
+        "guarded_interior_texels": 4619,
+        "outside_blender_coverage": 0,
+        "source_users": 6,
+        "contract_pass": true
+      }
+    ]
+  },
+  "creation-final": {
+    "blender": "4.3.2",
+    "engine": "Cycles CPU EMIT bake",
+    "uv_source": "unchanged BMD texture loops",
+    "parser": {
+      "models_seen": 21
     },
-    {
-      "path": "Item/Axes06.OZJ",
-      "source_size": [
-        28,
-        28
-      ],
-      "bake_size": [
-        32,
-        32
-      ],
-      "sampled_uv_texels": 726,
-      "guarded_interior_texels": 650,
-      "outside_blender_coverage": 0,
-      "source_users": 1,
-      "contract_pass": true
+    "rows": [
+      {
+        "path": "Logo/DK_face.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 50031,
+        "guarded_interior_texels": 43347,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "Logo/DK_body.OZJ",
+        "source_size": [
+          256,
+          256
+        ],
+        "bake_size": [
+          256,
+          256
+        ],
+        "sampled_uv_texels": 46595,
+        "guarded_interior_texels": 40346,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      }
+    ]
+  },
+  "ui-effects-independent-cycles": {
+    "blender": "4.3.2",
+    "engine": "Cycles CPU EMIT bake",
+    "uv_source": "unchanged BMD texture loops",
+    "parser": {
+      "models_seen": 252,
+      "models_unparsed": 2
     },
-    {
-      "path": "Monster/BoneS.OZJ",
-      "source_size": [
-        256,
-        256
-      ],
-      "bake_size": [
-        256,
-        256
-      ],
-      "sampled_uv_texels": 43084,
-      "guarded_interior_texels": 34158,
-      "outside_blender_coverage": 0,
-      "source_users": 1,
-      "contract_pass": true
-    }
-  ]
+    "rows": [
+      {
+        "path": "Effect/Magic_Ground1.OZJ",
+        "source_size": [
+          128,
+          128
+        ],
+        "bake_size": [
+          128,
+          128
+        ],
+        "sampled_uv_texels": 16384,
+        "guarded_interior_texels": 15625,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      },
+      {
+        "path": "Skill/SwordEff.OZJ",
+        "source_size": [
+          64,
+          64
+        ],
+        "bake_size": [
+          64,
+          64
+        ],
+        "sampled_uv_texels": 541,
+        "guarded_interior_texels": 227,
+        "outside_blender_coverage": 0,
+        "source_users": 1,
+        "contract_pass": true
+      }
+    ]
+  }
 }

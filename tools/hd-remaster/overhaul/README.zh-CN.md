@@ -2,7 +2,7 @@
 
 这里只提交脚本与验证，**不要提交原版素材、生成参考图或可安装贴图包**。工具不改动原版 `Data`，也不自动请求生图服务或上传文件。
 
-## 初版安装与兼容性
+## 安装六域扩充版与兼容性
 
 必须搭配本分支编译的 **Rebuilt-v2 客户端**和对应原版 `Data`。现有不带 v2 支持的主线及仅支持 Rebuilt-v1 的旧客户端均忽略 `Data/HDCache/Rebuilt-v2`；它们仍可使用原资源，不能显示本次成品。v2 客户端仍可读取旧 v1 格式。可在本 PR 的 Windows x64 MSVC CI 通过后，从同一次运行下载 `mu-client-windows-x64-msvc`，其中只有程序与必要依赖，不含原版游戏数据。把程序文件放到已有对应版本的客户端；保留自己的 `Data` 与 `config.ini`。
 
@@ -14,6 +14,8 @@ python overhaul_package.py install packages.json "已有原版 Data 的客户端
 
 可选参考卷不参与安装，可用完整 `verify packages.json` 检查。程序先校验分卷 SHA-256、逐资产 SHA-256 与本地原文件大小/CRC32，再原子地发布新目录。卸载时关闭客户端、移走 `Data/HDCache/Rebuilt-v2`，不动原版与 v1。手工安装可解压两个卷中各自完整的目录树，安装前仍建议核验。
 
+扩充版是完整的一套替换资源，不需要初版卷，也不要混用两个版本的同名分卷。保留自己的 `config.ini`；若曾关闭高清，在 `[Render]` 段打开 `HDRemaster=1`。
+
 ## 客户端加载契约
 
 - 扩展 `Player`、`NPC`、`Item`、`Monster`、`World1..99`、`Object1..99`、`Interface`、`Logo`、`Skill`、`Effect` 的已知 BMD/OZJ/OZT 路径。优先 v2，同一资源缺 v2 可使用 v1；找到但损坏的替换不降级到另一 HD 版本，直接回退原版。模型匹配共享 Player 骨架；空间包外的资源不被替换。
@@ -22,9 +24,22 @@ python overhaul_package.py install packages.json "已有原版 Data 的客户端
 
 ## 本次覆盖
 
-当前可安装版本含 975 个资产：已提供的 1,457 个 BMD 中，939 个经 Blender 保守细分入包；已提供的 2,122 张贴图中，36 张入包（27 张真实生图 + 9 张确定性）。29 张独立生图 PNG 已登记，2 张未通过、不计入替换。另有一把剑在真实渲染 A/B 中明显变暗，已撤销它的模型替换。四类原素材齐全不等于其贴图已全量重绘。完整统计分别见 [模型清单](evidence/models.csv)、[贴图清单](evidence/textures.csv)、[生图清单](evidence/art-references.csv) 与 [原生帧](evidence/native/README.zh-CN.md)。
+最终扩充版有 **1,445 个覆盖项**：1,324 个 Blender 保形模型，121 张纹理（112 张真实生图通过配准 + 9 张确定性）。138 张独立生图原始 PNG 已登记，26 张未通过而保留原版；另有一把剑在原生 A/B 中明显变暗，撤销了模型替换。选做素材覆盖六大美术域，不等于全游戏逐张重绘。
 
-实际游戏的地表、城镇建筑、登录画面、游戏 HUD 与技能/效果原包未收到，对应实景未验收。40 组实帧来自原生 OpenGL 模型工作台，不是在线游戏镜头。UI 逻辑尺寸、拼缝与加法黑底另有真实 GPU 路线的合成夹具，不能代替正式游戏场景。
+| 美术域 | 真生图入包 | 非生图材质 | Blender 细化模型 |
+|---|---:|---:|---:|
+| Player | 22 | 1 | 435 |
+| NPC | 24 | 1 | 86 |
+| Item | 9 | 2 | 136 |
+| Monster | 17 | 5 | 282 |
+| World / Object | 17 | 0 | 385 |
+| Interface / Logo / Skill / Effect | 23 | 0 | 0 |
+
+对用户已提供的 3,579 个原版按相对路径逐项比对 SHA-256，均与 Mutizens/MuMain `f2ccba9c` 的原版数据完全一致，因此用该完整版本补齐原先未上传的六类目录。完整数据可寻址 12,754 项，包括 49 个 World 与 48 个 Object 目录。来源验证见 [源版比对](evidence/source-match.json)，逐资产文件见 [模型清单](evidence/models.csv)、[贴图清单](evidence/textures.csv)、[生图清单](evidence/art-references.csv)。
+
+- 22 张平铺实物贴图在编码回读后 C0/C1 都为 0；13 张加法贴图在两个解码器的源掩膜区峰值都为 0。具体结果见逐资产清单。
+- [原生模型工作台](evidence/final-model-frames.json)：最新主线集成构建 48 组、每组双分辨率、192 张原帧，核实 39 个不同生图纹理实际上传并渲染。
+- [实际离线游戏场景](evidence/live-scenes/README.zh-CN.md)：实际登录/创角、勇者大陆/仙踪林/冰风谷等地图、背包、冰后与技能光效；保留同机位 1080p、1440p 原帧及 200% 像素细节。使用客户端执行真实离线渲染，不是联网战斗、实体显卡性能验收，不代表每张地图和每个套装均改完。
 
 ## 构建
 
@@ -54,6 +69,8 @@ python overhaul_package.py install packages.json "已有原版 Data 的客户端
 ```
 
 只有能以输入工具调用和原始 PNG 对证的记录才可设置该 `tool_provenance`。未注明来源的有效参考可以烘焙，但统计为 `reference-registered`，不能计为本次生图。艺术资产仍需逐条人工验色与客户端验收，色差和掩膜测试不等价于整游戏主观还原完成。
+
+针对生图工具只接受方图的细长 UI 图集，先把原图整个画布明确缩放到方形，编辑时不得裁边或重新构图，再在计划中登记 `"guide_layout": "source-squeezed-square"`。烘焙器在原图比例下反向映射参考图，按相同留出样点、颜色和 UV 门槛检查；SHA-256 仍取原始生图 PNG 的字节，不取后处理图。不得给一个随意裁切的方图补写此标记。边缘本身很锐利的普通 Interface 贴图可选 `"source_texel_anchor": true`：按原始 texel 平均色做有界修正；OZT 只修正完全不透明的覆盖区域，Alpha 与所有半透明覆盖的原值保留。加法和环形平铺材料不能选用此修正。
 
 ```sh
 python tools/hd-remaster/overhaul/bake.py \

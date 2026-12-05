@@ -9,6 +9,7 @@ import hashlib
 import io
 from functools import lru_cache
 import json
+from math import gcd
 from pathlib import Path, PurePosixPath
 import re
 import sys
@@ -26,14 +27,15 @@ KEY = re.compile(r"^[A-Za-z0-9_.-]+$")
 TEXTURE_COLUMNS = [
     "path", "status", "method", "source_width", "source_height", "output_width", "output_height",
     "source_sha256", "output_sha256", "reference_sha256", "tileable", "additive",
-    "reference_status", "registration_mode", "uv_models", "uv_interior_fraction",
+    "reference_status", "guide_layout", "registration_mode", "uv_models", "uv_interior_fraction",
     "registered_tiles", "max_registration_offset_native", "best_holdout_corr", "lowest_accepted_holdout_corr",
     "native_mean_rgb_error", "native_rgb_p95", "native_max_rgb_bias", "alpha_coverage_drift",
-    "matte_decontaminated_pixels", "effective_generated_pixels", "effective_generated_mae",
+    "matte_decontaminated_pixels", "source_texel_anchor", "effective_generated_pixels", "effective_generated_mae",
     "tile_c0", "tile_c1", "additive_black_peak", "additive_black_pixels", "additive_light_loss", "additive_decode", "reason"
 ]
 REF_COLUMNS = [
-    "key", "path", "status", "sha256", "file_name", "width", "height", "tool_provenance", "baked_output_sha256", "reason"
+    "key", "path", "status", "sha256", "file_name", "width", "height", "tool_provenance", "guide_layout",
+    "baked_output_sha256", "reason"
 ]
 
 
@@ -68,6 +70,47 @@ def _reference(path):
         if min(im.size)<32 or max(im.size)>4096 or getattr(im,"n_frames",1)!=1:
             raise ValueError("reference must be a single 32..4096 pixel RGB(A) image")
         return im.convert("RGB"), _sha(raw)
+
+
+def _project_guide(source, guide, layout):
+    if layout == "source-aspect":
+        return guide
+    if layout != "source-squeezed-square" or max(guide.size) > 1.02 * min(guide.size):
+        raise ValueError("declared square reference layout requires a square canvas")
+    # Explicit inverse of the whole-image affine applied to the source before
+    # generation. Do not infer a crop from candidate shapes, remove padding,
+    # or resize the original UV atlas. The untouched generator PNG remains
+    # the SHA-bound reference and registration still has to pass.
+    sw, sh = source.size
+    common = gcd(sw, sh)
+    unit_w, unit_h = sw // common, sh // common
+    per_unit = min(guide.width // unit_w, guide.height // unit_h)
+    if per_unit < common:
+        raise ValueError("declared guide projection would be smaller than original")
+    return guide.resize((unit_w * per_unit, unit_h * per_unit), Image.Resampling.LANCZOS)
+
+
+def _anchor_texel_averages(source, base, scale):
+    """Correct the reconstruction of sharp UI texels without changing layout."""
+    h, w = source.height, source.width
+    native = np.asarray(source, dtype=np.float32)
+    result = np.array(base, dtype=np.uint8)
+    pixels = result[:,:,:3].astype(np.float32).reshape(h, scale, w, scale, 3)
+    window = np.sin((np.arange(scale, dtype=np.float32) + .5) * (np.pi / scale)) ** 2
+    weight = np.outer(window, window)
+    weight /= weight.mean()
+    weight = weight[None,:,None,:,None]
+    if source.mode == "RGBA":
+        # Leave RGB at/beside all partially transparent texels to alpha
+        # matting, and never touch the original upscaled alpha plane.
+        opaque = (native[:,:,3] == 255) & np.all(
+            result[:,:,3].reshape(h, scale, w, scale) == 255, axis=(1, 3))
+        weight = weight * opaque[:,None,:,None,None]
+    for _ in range(3):
+        delta = native[:,:,:3] - pixels.mean(axis=(1, 3))
+        pixels = np.clip(pixels + delta[:,None,:,None,:] * weight, 0, 255)
+    result[:,:,:3] = np.rint(pixels).astype(np.uint8).reshape(h * scale, w * scale, 3)
+    return Image.fromarray(result)
 
 
 def _scale_for(size, requested, max_side):
@@ -117,6 +160,10 @@ def _plan(data, path, all_textures):
             raise ValueError(f"bad plan record {key!r}")
         path=item.get("path")
         _allowed(data,path)
+        if item.get("guide_layout", "source-aspect") not in ("source-aspect", "source-squeezed-square"):
+            raise ValueError(f"bad declared guide layout for {key!r}")
+        if "source_texel_anchor" in item and not isinstance(item["source_texel_anchor"], bool):
+            raise ValueError(f"source_texel_anchor must be a boolean for {key!r}")
         if path.casefold() in seen:
             raise ValueError(f"duplicate case-insensitive route {path!r}")
         seen.add(path.casefold())
@@ -256,14 +303,22 @@ def bake_one(data, path, item, original, guide, record, args):
     target=tuple(n*scale for n in source.size)
     black=retouch.black_mask(source,scale) if additive else None
     before=_anchored_base(source,target,ext,additive)
+    source_texel_anchor = item.get("source_texel_anchor", False)
+    if source_texel_anchor:
+        if path.split("/", 1)[0].casefold() != "interface" or additive or tile:
+            raise ValueError("source texel anchoring is for non-additive/clamped Interface only")
+        before = _anchor_texel_averages(source, before, scale)
     before, matte_count=retouch.matte(before,source,scale)
     out={"source_width":source.width,"source_height":source.height,"output_width":target[0],
          "output_height":target[1],"additive":additive,"tileable":tile,"matte_decontaminated_pixels":matte_count,
+         "source_texel_anchor":source_texel_anchor,
          "uv_models":len(record.users) if record else 0}
     if args.strict_additive and additive:
         # Runtime receives the very same file format measured by this gate.
         retouch._turbo()
     if guide is not None:
+        out["guide_layout"] = item.get("guide_layout", "source-aspect")
+        guide = _project_guide(source, guide, out["guide_layout"])
         if record and record.faces and not record.uncertain:
             coverage=uv.mask(record,source.size,repeat=tile)
             out["registration_mode"]="source-bmd-island-mask"
@@ -346,6 +401,7 @@ def main(argv=None):
                 try:
                     guide,fingerprint=_reference(ref_path)
                     ref.update(status="pending",sha256=fingerprint,width=guide.width,height=guide.height,
+                               guide_layout=item.get("guide_layout", "source-aspect"),
                                tool_provenance=item.get("tool_provenance","unattested reference input"))
                     row["reference_sha256"]=fingerprint
                 except (OSError,ValueError) as exc:
@@ -391,7 +447,8 @@ def main(argv=None):
         table[key]=table.get(key,0)+1
     _write_csv(args.evidence/"textures.csv",TEXTURE_COLUMNS,rows)
     _write_csv(args.evidence/"art-references.csv",REF_COLUMNS,reference_rows)
-    authored={k:{field:item[field] for field in ("path","source_sha256","scale","additive","tileable","tool_provenance")
+    authored={k:{field:item[field] for field in ("path","source_sha256","scale","additive","tileable","tool_provenance","guide_layout",
+                                               "source_texel_anchor")
                  if field in item} for k,item in plan.items() if not item.get("baseline_only")}
     recipe={"schema":"openmu-hd-v2-bake-1","scale_fallback":args.scale,"max_side":args.max_side,
             "baseline":args.baseline,"all_textures":args.all_textures,"plan":authored}

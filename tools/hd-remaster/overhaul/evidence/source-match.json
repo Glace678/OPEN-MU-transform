@@ -1,0 +1,85 @@
+{
+  "comparison": "Exact asset SHA-256 for every supplied BMD/OZJ/OZT under case-insensitive matching per original relative route",
+  "provided_and_compared": {
+    "Item": {
+      "exact_matches": 1273,
+      "provided": 1273
+    },
+    "Monster": {
+      "exact_matches": 947,
+      "provided": 947
+    },
+    "NPC": {
+      "exact_matches": 335,
+      "provided": 335
+    },
+    "Player": {
+      "exact_matches": 1024,
+      "provided": 1024
+    }
+  },
+  "upstream_commit": "f2ccba9cae136418199cef3fbd04dcccc71fb74a",
+  "upstream_full_stock": {
+    "Effect": {
+      "bmd": 87,
+      "ozj": 221,
+      "ozt": 16,
+      "physical_directories": 1
+    },
+    "Interface": {
+      "bmd": 0,
+      "ozj": 309,
+      "ozt": 571,
+      "physical_directories": 1
+    },
+    "Item": {
+      "bmd": 530,
+      "ozj": 657,
+      "ozt": 86,
+      "physical_directories": 1
+    },
+    "Logo": {
+      "bmd": 21,
+      "ozj": 114,
+      "ozt": 46,
+      "physical_directories": 1
+    },
+    "Monster": {
+      "bmd": 344,
+      "ozj": 491,
+      "ozt": 112,
+      "physical_directories": 1
+    },
+    "NPC": {
+      "bmd": 104,
+      "ozj": 193,
+      "ozt": 38,
+      "physical_directories": 1
+    },
+    "Object*": {
+      "bmd": 3386,
+      "ozj": 2519,
+      "ozt": 509,
+      "physical_directories": 48
+    },
+    "Player": {
+      "bmd": 544,
+      "ozj": 441,
+      "ozt": 118,
+      "physical_directories": 1
+    },
+    "Skill": {
+      "bmd": 165,
+      "ozj": 170,
+      "ozt": 31,
+      "physical_directories": 1
+    },
+    "World*": {
+      "bmd": 22,
+      "ozj": 718,
+      "ozt": 191,
+      "physical_directories": 49
+    }
+  },
+  "upstream_repo": "Mutizens/MuMain"
+}

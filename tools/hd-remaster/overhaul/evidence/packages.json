@@ -1,14 +1,114 @@
 {
   "format": "openmu-rebuilt-v2-packages",
   "max_volume_bytes_exclusive": 140000000,
-  "assets": 975,
+  "assets": 1445,
   "packages": [
     {
       "file": "MU-HD-v2-install-001.zip",
       "kind": "install",
-      "bytes": 139931216,
-      "sha256": "27e95f0e5e49048318ef3916c2dadb928e331b94b2db6b3bd8a496c121e5beac",
+      "bytes": 139894351,
+      "sha256": "7d12a77f16fc6f7a56d725d95dae29beb951a19f22289f78d300a953e4362b4f",
       "entries": [
+        {
+          "path": "Data/HDCache/Rebuilt-v2/effect/lighting_mega01.ozj.mhd",
+          "bytes": 188796,
+          "sha256": "6174aeab1992413aef2ea6d414a0a74b5851dcd51d8a67f85af26458e2bdee68"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/effect/magic_b.ozj.mhd",
+          "bytes": 280282,
+          "sha256": "45f7eac3e567124ed458ed867e03dbc81a99beafb71f1435f7398dc016af7017"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/effect/magic_ground1.ozj.mhd",
+          "bytes": 702775,
+          "sha256": "8646e7944d03907f4a48b665e57afe61c9155c20bcecb270e5fefd1c43bc0c57"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/effect/magic_ground2.ozj.mhd",
+          "bytes": 502684,
+          "sha256": "b611635e6e3d13a58224a408e683ff868c2d7a138267bbb2c2dc071052454798"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/interface/lo_back_im02.ozj.mhd",
+          "bytes": 385991,
+          "sha256": "bef7d8babb8c09f52bfdb159995112f55b069bb3910eeaa61ee60b611040ed10"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/interface/lo_back_im03.ozj.mhd",
+          "bytes": 242162,
+          "sha256": "ad4983533cd260b22669d78b3ac84ededb793671a8fa8e48fcbad43306aa9f2a"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/interface/lo_back_im05.ozj.mhd",
+          "bytes": 164409,
+          "sha256": "02f5cb2679b3bee53cb2d3bba5effb857c91300000c691c8eb45faf5ba02439f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/interface/lo_back_im06.ozj.mhd",
+          "bytes": 211662,
+          "sha256": "34432fcbde38dd887f5a94474e5f418dbd8384bcdd993d46edce9e5fe97a204d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/interface/newui_item_back01.ozt.mhd",
+          "bytes": 3113026,
+          "sha256": "a4c0257a1cfaa78e76f0e727cd9cd51144456c09fe7df3b247d516f130d5bfda"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/interface/newui_item_back03.ozt.mhd",
+          "bytes": 2188866,
+          "sha256": "d0bed877634d15c39e3e5ea026c4dfd7f61de050231fd046ada45226a8940fb8"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/interface/newui_item_back04.ozt.mhd",
+          "bytes": 3113026,
+          "sha256": "186ce73fc75497b95d7f30b6874777f43e6ebae29863e1795d24b57743c8ff2e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/interface/newui_item_boots.ozt.mhd",
+          "bytes": 2166850,
+          "sha256": "05ed2bec589d421c1e36aac23fa00124f17a0db7fd91b1cf134c848297a209c5"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/interface/newui_item_cap.ozt.mhd",
+          "bytes": 2166850,
+          "sha256": "b7bda44050e635b627ce9aa82ccf6a185f34d857156269347f22452f1a70c90f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/interface/newui_menu01.ozj.mhd",
+          "bytes": 121073,
+          "sha256": "5812c0bfe13a53f57099927bfc86b086903a86ecc2b5f8522d090d721feb7c89"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/interface/newui_menu02.ozj.mhd",
+          "bytes": 14810,
+          "sha256": "d0a7a0036d2b97d48c250b3977466dd8402cbd7ac56334e5042ec7c622e38355"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/interface/newui_menu_blue.ozj.mhd",
+          "bytes": 134220,
+          "sha256": "0330f6edfa23763c25878482123f8fc0f7bc587f5a10c6426ec16a5455d093d4"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/interface/newui_menu_red.ozj.mhd",
+          "bytes": 136383,
+          "sha256": "485e26acdc1f21b4a7fd029a6bb50c8187a1609e15fb9af942dbed65e222cb96"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/interface/newui_skillbox.ozj.mhd",
+          "bytes": 58054,
+          "sha256": "8057d893f627fca89cb54dff668b776807eb41c1002a016be1c5f94c5bb2c7c3"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/interface/newui_skillbox2.ozj.mhd",
+          "bytes": 133577,
+          "sha256": "49728f2944378af2321ec9bc49ecd0a9080669942acd29e5670e2c7158bdd75c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/interface/partcharge1/newui_menu03.ozj.mhd",
+          "bytes": 60547,
+          "sha256": "dc358c0cfc8ced97eb8399f1a1d80cd84b09193f3fb18af264a5319d39b1c741"
+        },
         {
           "path": "Data/HDCache/Rebuilt-v2/item/archangelusweapon.ozt.mhd",
           "bytes": 16777282,
@@ -168,6 +268,11 @@
           "path": "Data/HDCache/Rebuilt-v2/item/crossbow20.bmd.mhd",
           "bytes": 59497,
           "sha256": "58705f8d6fbe20e7930fb55617ed7c5aa722ac8214ea6c7a35df2e354a6e0893"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/item/demonicstick.ozj.mhd",
+          "bytes": 264792,
+          "sha256": "8e696f2c0e68402053ca1913d0eaf219f4188e2d8287c2184d47e4e3c7a7aab1"
         },
         {
           "path": "Data/HDCache/Rebuilt-v2/item/elfin_wing.ozj.mhd",
@@ -740,6 +845,16 @@
           "sha256": "50871ae1a9ec95c60228fbf30e790c5492b1b8955e3938731e104dc5cc0618d8"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/logo/dk_body.ozj.mhd",
+          "bytes": 222278,
+          "sha256": "088d31608cb48976443d0642e75df12c976efba64b05b3995f96f7323b8d8d0b"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/logo/mu-logo.ozt.mhd",
+          "bytes": 2097218,
+          "sha256": "101488cc776c2a8464385be616ee60a4c8dd1f793d081b914beac5508d7b1cf6"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/monster/arrowstusk.bmd.mhd",
           "bytes": 6080,
           "sha256": "544726cc0f2edbb0d4783cee3797a28539233c1272a9801e746de10db5f21639"
@@ -753,6 +868,11 @@
           "path": "Data/HDCache/Rebuilt-v2/monster/assassin_dier.bmd.mhd",
           "bytes": 564319,
           "sha256": "2f284faafbd9cf080c9a8e4a8ef53275bfe45356330356e8428735f034aa4a49"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/monster/bbbb00.ozj.mhd",
+          "bytes": 764501,
+          "sha256": "ecf3eda18df02c818ff1be15cf910cb2c123a96d353c20b46bcf01a32a67b936"
         },
         {
           "path": "Data/HDCache/Rebuilt-v2/monster/bladehunter.ozj.mhd",
@@ -900,6 +1020,11 @@
           "sha256": "1fa4a936f4b06a05ffed8ab4efa2478decac7e1a85a5582a23b6daf5b67f318a"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/monster/cundun1.ozj.mhd",
+          "bytes": 1259555,
+          "sha256": "e7c04e6c03a092bacbbc7cdda2e8cbb575cbe6c8e76b131930f5c5c114a7570a"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/monster/cundun_gone.bmd.mhd",
           "bytes": 375440,
           "sha256": "602713fe7f36293e42ebfc083a3bc97a36e85a1f79800a0abb091b0d07c2405f"
@@ -913,6 +1038,21 @@
           "path": "Data/HDCache/Rebuilt-v2/monster/deasther_boomerang.bmd.mhd",
           "bytes": 153170,
           "sha256": "5603b62385b8cd995637088ae892e5971485c22c1593dff70b43cf22788712e8"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/monster/drr_01.ozj.mhd",
+          "bytes": 1381495,
+          "sha256": "b1247bbe9f40100f183b03aa20a4bdfb05938e93693dc64164d07131d8c7a46d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/monster/drr_02.ozj.mhd",
+          "bytes": 1091920,
+          "sha256": "1e3aa3cfc0c3edf531f82e566d543ef0b2994160aa3764a6308717fa48bb43f3"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/monster/drr_03.ozj.mhd",
+          "bytes": 1133806,
+          "sha256": "1f44869b9e829239b3c87bb60c0aa04c4d06eba1e297de86e1e18ffd25e0de33"
         },
         {
           "path": "Data/HDCache/Rebuilt-v2/monster/ex01shadow_master_7_ankle_left.bmd.mhd",
@@ -1030,6 +1170,11 @@
           "sha256": "4d88e9343cf17145b634cade829972d8e615a7dcce8dcfb9d43e6cea4bf2327f"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/monster/ho9_11.ozj.mhd",
+          "bytes": 1376529,
+          "sha256": "b85796450ee7b4ee092d59ce9fa7e1979ad5bab43eb26f34ba0fc1182f162a59"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/monster/icegiantpart_1.bmd.mhd",
           "bytes": 26874,
           "sha256": "5d8c6cd26482b23614975981959e57bc35f0a957ed3b463a41eda2c9e110353a"
@@ -1093,6 +1238,11 @@
           "path": "Data/HDCache/Rebuilt-v2/monster/karanebos.bmd.mhd",
           "bytes": 782613,
           "sha256": "cd408bea5c26fa5d97570780cd9ae2ec29acf1c0571cb1f182d0cb26c094cd51"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/monster/ktutl.ozj.mhd",
+          "bytes": 1370087,
+          "sha256": "6f50958847766a557eeec30f1be0da9003d0ff0de789261aaee75ab9e0e66fd2"
         },
         {
           "path": "Data/HDCache/Rebuilt-v2/monster/medusa01_wing.ozt.mhd",
@@ -1975,6 +2125,11 @@
           "sha256": "907ed5e8bb19a51ba3352603f95bbaaec4b2ff0a94f4d0c835e999aa6d96821f"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/monster/p_d.ozj.mhd",
+          "bytes": 313196,
+          "sha256": "5b2cb9a530d55d3d54035776551941de65471754e172957a8ba61a630297e668"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/monster/pk_manhead_green.bmd.mhd",
           "bytes": 24409,
           "sha256": "5991ade1006f01318de9491cac96ed5170972084f02b8bdc280973c1cf0a4cb8"
@@ -1983,6 +2138,11 @@
           "path": "Data/HDCache/Rebuilt-v2/monster/pk_manhead_red.bmd.mhd",
           "bytes": 24409,
           "sha256": "2d44a0cde559c90258dd5ecb9beb39a57646a05fd80fc99db01f87077bf495e7"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/monster/pnix.ozj.mhd",
+          "bytes": 1670626,
+          "sha256": "88ffbf341b716a20bfbd1502a05a9fc4d3567850777b4eaad30560f5ddee9d7f"
         },
         {
           "path": "Data/HDCache/Rebuilt-v2/monster/shadow_knight_7_ankle_left.bmd.mhd",
@@ -2130,6 +2290,16 @@
           "sha256": "a3ffaf93bd3f1e1f66c202d66a0fa845a40c21ea03ff6f3dd77c6ea3274291f2"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/monster/snow_queen01.ozj.mhd",
+          "bytes": 246192,
+          "sha256": "f59de873bff026583c890e51d1ff598cb0207b724323388210801f55a78dd1be"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/monster/snowking.ozj.mhd",
+          "bytes": 304520,
+          "sha256": "59386401fe5edfd0f4ef46e122eafb6e46fff53896ab405d7ac0ee3e321125d0"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/monster/sulbeksulki.bmd.mhd",
           "bytes": 8862,
           "sha256": "b9d76db7e8f99886e221bac3d9dbc54f14362da4d92e692b976128673d8ed55d"
@@ -2210,6 +2380,11 @@
           "sha256": "ca9ed2a1fa73e45abe864c09b9b4a3a4054ca3709297231bd13ad016a7d0ba79"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/npc/birdnpc.ozj.mhd",
+          "bytes": 368225,
+          "sha256": "2e2a13b8c873b576fde5f93744305ee45ae2ae169c1c3c31e1e80dd701a36aa6"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/npc/bloodcastle01.bmd.mhd",
           "bytes": 152974,
           "sha256": "793d4bb3f564ddf116b77ea3a22dd2a29f311b3294f70a9341ea9f5859d2d385"
@@ -2268,7 +2443,15 @@
           "path": "Data/HDCache/Rebuilt-v2/npc/doppelgangerbox.bmd.mhd",
           "bytes": 89168,
           "sha256": "7f82076dccb77101df31f94e8b8665eebb5b3731ab098ecff50388ec7e70ee3d"
-        },
+        }
+      ]
+    },
+    {
+      "file": "MU-HD-v2-install-002.zip",
+      "kind": "install",
+      "bytes": 81191783,
+      "sha256": "f52355bc6d763100e794b504a2519a6a61a88961f722cd21547efd91c42a9538",
+      "entries": [
         {
           "path": "Data/HDCache/Rebuilt-v2/npc/duprian.bmd.mhd",
           "bytes": 380250,
@@ -2340,6 +2523,16 @@
           "sha256": "2050634aa528f8834e5bd998256f3e30d5a8053aa6a138b182fd0cb2839697ce"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/npc/girl_a.ozj.mhd",
+          "bytes": 370279,
+          "sha256": "1433db83603f7c2bdd5aada21aaafc233403ebbdd09e3c1f11d799400abcd26f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/npc/girl_b.ozj.mhd",
+          "bytes": 412771,
+          "sha256": "f731547acfd7dc159c3985b50ff404a713e608e1ffb0a6f59d071ca826c74ab0"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/npc/girlhead01.bmd.mhd",
           "bytes": 18066,
           "sha256": "97609c6106fa522ec8d197ae0ce02529e8e04ba16b52050aa237b635c123ec57"
@@ -2375,9 +2568,24 @@
           "sha256": "3703a9cd5f3ebb6d4bea42feb8c51957ea32587ac6df8d0cb698c9836a1f6ee1"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/npc/goblinmaster.ozj.mhd",
+          "bytes": 1393362,
+          "sha256": "f2bd114f7a2cf15841125114972a610437d5181bd4be994aa13854358022d9d4"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/npc/head_02.ozj.mhd",
           "bytes": 303300,
           "sha256": "dfe658849345a07c5f7bb8632b4914b69e1cf23c9eac8fda8c78e00220d0af84"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/npc/head_12.ozj.mhd",
+          "bytes": 235989,
+          "sha256": "c75ddb247efaa02833ac082ba40ea78485cf11b336fd3151b698e32d649f7d2c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/npc/hpp.ozj.mhd",
+          "bytes": 563676,
+          "sha256": "364cb075eba20181c92497b1cbf4fff052ded3d697ced65b917c2d13f844cbd1"
         },
         {
           "path": "Data/HDCache/Rebuilt-v2/npc/je.bmd.mhd",
@@ -2385,9 +2593,39 @@
           "sha256": "f9d13467639354ae8d84489dcd220b8ecea3712d815541fb502e72dcdd476164"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/npc/lower_12.ozj.mhd",
+          "bytes": 454416,
+          "sha256": "692fda292b5fd41ec700c9a2a3e0af69f523b1d7e8d22cf7f03c6234cffa30db"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/npc/lplower.ozj.mhd",
+          "bytes": 161010,
+          "sha256": "babe738c3a8edd5a81f1711b69aaf2b4caac1f06beb652d782fba4b53918247c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/npc/lptgq.ozt.mhd",
+          "bytes": 2097218,
+          "sha256": "e6c294c942131fc57786a49c5eabf7ce69679972a6273085b2fa1b5b4d7c2b80"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/npc/lpwing.ozj.mhd",
+          "bytes": 333148,
+          "sha256": "8e496bb1628f4d20f68f4a7e4231cd4d77768f4cfcbc958d751100b5a92d2b59"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/npc/lugard.bmd.mhd",
           "bytes": 382378,
           "sha256": "bf66931c0e3415e909e5b7d62b822d9919319f774603b813fe18711aecd5210c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/npc/magic_shop01b.ozj.mhd",
+          "bytes": 292961,
+          "sha256": "1c1fd225fc098e611cc09f8155ac5e1ffd41dbe5bf0336455cece1b6a7560260"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/npc/man.ozj.mhd",
+          "bytes": 488112,
+          "sha256": "16c8e5f3c63b093268a457e85d006a37d9d4600c26c65c4d107fb2d0fd8e3fd7"
         },
         {
           "path": "Data/HDCache/Rebuilt-v2/npc/manboots01.bmd.mhd",
@@ -2495,6 +2733,11 @@
           "sha256": "62455a8558e6c6edafeeb0c2865c707546bd7cfc184eb8d012964720bb1c2ca3"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/npc/ob.ozj.mhd",
+          "bytes": 276870,
+          "sha256": "895242d9c4d672a4ec797adb20e6651581c1bb1bed6a480c979c7e0c67c514d8"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/npc/obj_flag.bmd.mhd",
           "bytes": 6862,
           "sha256": "d116aa3da426204d09f41871c271e8ee0f9cbaee75e394de38f69933e192ae14"
@@ -2515,6 +2758,11 @@
           "sha256": "c483e85ca0cbcd826434e812fb81972b63165f04931c5f669fa6259b1a3bc493"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/npc/sebina.ozj.mhd",
+          "bytes": 417234,
+          "sha256": "14b3c395262831be8829714b2b9079f28df1ff22abfbcbf0a0fe28ac396edc60"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/npc/seedgoblin.bmd.mhd",
           "bytes": 559194,
           "sha256": "b6757f9b5471f619f09b394d5c32eba63fbf276857e342b53aec6e9465482b62"
@@ -2530,9 +2778,19 @@
           "sha256": "3ad4e84438d5bd7fb4406763815445627c73805b51c2a78f808ef679556ad3c8"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/npc/smith.ozj.mhd",
+          "bytes": 343621,
+          "sha256": "530d79c80c4f33736f6dbd3c012e134166ac35703e966619bcc3562119b12f9b"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/npc/smith01.bmd.mhd",
           "bytes": 178276,
           "sha256": "d6a8a0ff2addedcf325a5b87b026025d00e7a1115faec49bc7bc499b8fea1791"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/npc/snow_girl.ozj.mhd",
+          "bytes": 373432,
+          "sha256": "636f3f425c1e7dc24dac98fd6669e50e404d69fb97bae47441fdf3bd9fb9ec44"
         },
         {
           "path": "Data/HDCache/Rebuilt-v2/npc/snowman.bmd.mhd",
@@ -2543,6 +2801,11 @@
           "path": "Data/HDCache/Rebuilt-v2/npc/snowmerchant01.bmd.mhd",
           "bytes": 142424,
           "sha256": "a4490210929fcf8f762c36888825d3e91c8777760087a04aa828ea1e5b7717cf"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/npc/snows.ozj.mhd",
+          "bytes": 272792,
+          "sha256": "e302319effad57a1bfb49218f8d801137c43f74043cd335caa24afd085d23e42"
         },
         {
           "path": "Data/HDCache/Rebuilt-v2/npc/snowsmith01.bmd.mhd",
@@ -2605,6 +2868,11 @@
           "sha256": "3400ba6f541fffd5781424a925779dbf4979e849025b749c2dcd6eba3701679b"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/npc/treasure_chest.ozj.mhd",
+          "bytes": 411962,
+          "sha256": "4519ef1dfa4e2ee3322d07f6a0f8e1681e7196a67052db8380e1d10580e4925c"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/npc/unitedmarkedplace_raul.bmd.mhd",
           "bytes": 669929,
           "sha256": "12af387250b2100d0aef9d97e0198690ab497badcb09a0dd88bfc0eb89d45fd9"
@@ -2615,6 +2883,11 @@
           "sha256": "f1e12726376a0af3a1361deb02e3b64ea4e3c876aba53b22a9f339f43ee7b81f"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/npc/upper_12.ozj.mhd",
+          "bytes": 336571,
+          "sha256": "22994a7423838a7d37454eda82e1370b840804bb2bcc6cebbc65e0e29a3fd3c8"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/npc/volvo.bmd.mhd",
           "bytes": 273705,
           "sha256": "e69a96b78ce0bdfa328ac2c38fb4cab51e6d39e237010bbb77aa7f820acc7f47"
@@ -2623,6 +2896,11 @@
           "path": "Data/HDCache/Rebuilt-v2/npc/w_merchant_a.ozj.mhd",
           "bytes": 447911,
           "sha256": "b67acc67300e5409bac0dda6dee27fe25fd6f0f5bd5e3c4b0bf7526972d8006f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/npc/w_merchant_b.ozj.mhd",
+          "bytes": 384194,
+          "sha256": "5fb5ed7502d3aa17100a9c4e27c6edbcd4722cd23f6e2bec1223ac49a714ea7a"
         },
         {
           "path": "Data/HDCache/Rebuilt-v2/npc/warp01.bmd.mhd",
@@ -2650,9 +2928,1959 @@
           "sha256": "29ad58803432baf68c6508085d6479cc911d754d8d6de8ea309c003ba716acf9"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/npc/wmerchant.ozj.mhd",
+          "bytes": 475333,
+          "sha256": "a4f34282e4abc2bc43beb5b8ed2eb1c40d2eca7f5757d1461b9fd6a1ee9c6953"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/npc/xmassanta.bmd.mhd",
           "bytes": 151756,
           "sha256": "0b683874c80cbfdaac7c21c5f4ff7565ef8fb00244c6710fd45096c58059728e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/c_wall04.ozj.mhd",
+          "bytes": 278935,
+          "sha256": "50ce47f7eb075b89643af7bbcef3b0b831e1a4bf18aef752e8eb2dfc1e88954d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/fence01.bmd.mhd",
+          "bytes": 6730,
+          "sha256": "5cf4a18ff49eaed03b8be14f885c25d96ac0c81e9d73414363eb607e5f8a4d13"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/fence02.bmd.mhd",
+          "bytes": 3114,
+          "sha256": "7b0bfa466c781d33c8f6bff5926b3eca9dae797720e6b20f99661903d480eeb8"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/fence03.bmd.mhd",
+          "bytes": 2014,
+          "sha256": "8a268d63abf4caa3ecf0624455e3b7f77f078f17ca8a07de9933f1411f811014"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/fence04.bmd.mhd",
+          "bytes": 2014,
+          "sha256": "edd26b2be361b48c58d8e6d56c5be5cde7f6b3a4781d13fd38dbd2e7228bdba5"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/furniture03.bmd.mhd",
+          "bytes": 7614,
+          "sha256": "346bfcbe759660d9ef83b56f6676fa3936534324bfa8e33df61ba3fd421b4ee7"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/furniture04.bmd.mhd",
+          "bytes": 7266,
+          "sha256": "33120e57050cff2fec618784b12e54b5e6b4bbfcead89868430882c5ad2ddb7c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/furniture05.bmd.mhd",
+          "bytes": 6166,
+          "sha256": "f0ab088dd4ef6ccb6f87101817483b415d1265209e7c28782850df6b15a2d4a4"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/furniture06.bmd.mhd",
+          "bytes": 9764,
+          "sha256": "01bb7a00b3e581e8e852e6d5fa5cf6ccd1d83b628784681ccff622e452f15936"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/furniture07.bmd.mhd",
+          "bytes": 8134,
+          "sha256": "d16acbe4abfb4606e06c80b8e529b4e0e291aa5cb327473f75421566e6d6ce32"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/houseetc01.bmd.mhd",
+          "bytes": 6352,
+          "sha256": "af518fdf7893bb2e4760dd2b5a33e02a664021d1a149cc4d611eb9f019aedf23"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/houseetc03.bmd.mhd",
+          "bytes": 3124,
+          "sha256": "b506d528bf3f2cd5f3c6f372f34cb262056db708219f89e8d9b9aa162cdd4052"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/housewall01.bmd.mhd",
+          "bytes": 6830,
+          "sha256": "640d18296d275166edbc17b68532a65ef63400b4e57781a5e3e78e1f05ff13b6"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/housewall03.bmd.mhd",
+          "bytes": 3642,
+          "sha256": "94b2f1bfe7c1a3fcccb8f2ecd8114de61809aa8dac22c02545a3aa7ed61dc851"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/housewall04.bmd.mhd",
+          "bytes": 10666,
+          "sha256": "b496942a50d976a0031aaf72e68bd6f1a227d0a0998f9ad67bafa581155e1f30"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/sign02.bmd.mhd",
+          "bytes": 5450,
+          "sha256": "7cb86e842a939eb978d741b468220d1ff72feb292827c41ca6213ff2cd7b6dbd"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/stair01.bmd.mhd",
+          "bytes": 13394,
+          "sha256": "747a656466a1f75f141e2ff91382948ccf9c346aefac2faa7467c33e33250309"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/steelstatue01.bmd.mhd",
+          "bytes": 11854,
+          "sha256": "5a22db6b9f97c2c86e755aa9a0a4d042844c2b2d92c55b4ebea0b139ad9199ab"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/steelwall01.bmd.mhd",
+          "bytes": 9876,
+          "sha256": "b3cbf3030bb0e5f7079e62510d93d03769b4456d42c81f0e0fae0ba21cb60232"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/steelwall03.bmd.mhd",
+          "bytes": 3560,
+          "sha256": "448f035b8beb42ffd70fce25c023703261fb1499bf8d6e798c7e17dc91bec43c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/stone03.bmd.mhd",
+          "bytes": 14038,
+          "sha256": "b2c5013568ab8bddf967b40db7e4499b5ca05df2beabfa7093819b2d9abb50fe"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/stone04.bmd.mhd",
+          "bytes": 8130,
+          "sha256": "a9398fe6e98f103d737a5997b658d2898ccbda0e8d2f00eaca55bae69231f48e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/stone05.bmd.mhd",
+          "bytes": 21446,
+          "sha256": "4fedc304953d75d537b0fff67acbebea885137d1128e800bc6dea0fce41fb8d1"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/stonemuwall03.bmd.mhd",
+          "bytes": 10156,
+          "sha256": "4481ef6183fbbaf9da5767c857f68e31f8d613f229373fbc6000f06a69f31a19"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/stonestatue01.bmd.mhd",
+          "bytes": 16478,
+          "sha256": "6284012f76fd16dff7deb7ab71f50073a6b41e833baf8af4734234f383c0058d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/stonestatue02.bmd.mhd",
+          "bytes": 18866,
+          "sha256": "284360239a657d2fa6b78a6e2c832cc945acda44e0d5bcc64f9ab3cb7cd32777"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/tile_house01.ozj.mhd",
+          "bytes": 608501,
+          "sha256": "c018186aa017a63f0a4d50644b3bf2bd16322e586c49ffcb554712df367089c0"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/tomb02.bmd.mhd",
+          "bytes": 7286,
+          "sha256": "d70f1ac1ed4dc6539532f4e8dde95b7a5a295752a43aca4ad75c5102c67a14d9"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/tomb03.bmd.mhd",
+          "bytes": 5578,
+          "sha256": "59b97f5424df142cad54e8108f720bcf39e2f588ab3cdd8a15075893448419a5"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object1/well02.bmd.mhd",
+          "bytes": 22226,
+          "sha256": "743fe78fcbb397317a42fd5bdd48ca57b163258f807f03fd9d77df96c4dfb6e6"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object10/object01.bmd.mhd",
+          "bytes": 44254,
+          "sha256": "8eb0a66ea9c06fe4c719b178f8d79ae4cbe4f83c5ec74e6ac0c3ba6ab93fa5c6"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object10/object02.bmd.mhd",
+          "bytes": 19442,
+          "sha256": "44a1f4644eaa7340ba74eeca8b449fd4fda37120deab3b6be5f93e4e86260b73"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object10/object05.bmd.mhd",
+          "bytes": 2342,
+          "sha256": "6a3ee69218acddb26f525ab37414c355c1c5d7ad4c2b5bc5ea67e13ab56e9cfa"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object11/object01.bmd.mhd",
+          "bytes": 2270,
+          "sha256": "0818ce796ae417e9bb39bf109a629c03312209599ca3d94d094c5dbfb4618bc5"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object11/object02.bmd.mhd",
+          "bytes": 2270,
+          "sha256": "4bad83834d23ec5f2ae41dbc76d23a77cbbc0bdb2bec52440e520e60e7deebb2"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object11/object03.bmd.mhd",
+          "bytes": 2270,
+          "sha256": "ad8e87d8a094ba6eff824a1fca24317d14e682d51efbc9adff2a186938a6d745"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object11/object04.bmd.mhd",
+          "bytes": 2270,
+          "sha256": "3daa820a8ba4e2fe5bbe93ef832b6fff8e2a3800306e76f0217816731df14cdc"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object11/object05.bmd.mhd",
+          "bytes": 2270,
+          "sha256": "dfb3c9353c3efafa9cc5b249b552f4ce476f76d2ffa0dd36240866cba8cb4955"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object11/object06.bmd.mhd",
+          "bytes": 2270,
+          "sha256": "1071bbfb0e0e7d16293464fcafe4a41fb26cf9becc997e4aa072b5627d4c07a5"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object11/object07.bmd.mhd",
+          "bytes": 1982,
+          "sha256": "59ec20034627789e5c5b462180dc9e24b2745d3127f2aac00da23c9fd395272c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object11/object13.bmd.mhd",
+          "bytes": 69938,
+          "sha256": "bd053b2c9069a96c37fca57ede4c263cb65681a86fd1ae05697733c51b252920"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object11/object14.bmd.mhd",
+          "bytes": 18278,
+          "sha256": "86f1fc364d5b5c4e56a3f8488d6145ab0612bf004b47e3648c06c27e356ea23a"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object11/object16.bmd.mhd",
+          "bytes": 1982,
+          "sha256": "27f5fabca2720b517113e1fef6b0482770044689ec34450c34830903b0e75236"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object19/object03.bmd.mhd",
+          "bytes": 12917,
+          "sha256": "8e322342c153143c8a64872d685f4e50f63d1d6ebf6c045674a160927ada1297"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object19/object04.bmd.mhd",
+          "bytes": 3645,
+          "sha256": "a4c45734d0c8652db2f2d9bc4d35f46c3d74e40d6de62a0a00904391f1e4960f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object19/object05.bmd.mhd",
+          "bytes": 6122,
+          "sha256": "ce3d1de2a53f68948a1bec21a8c959af68d39feaf2919f0fe0d0830ad864e143"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object19/object06.bmd.mhd",
+          "bytes": 6102,
+          "sha256": "87cc02f2b9b6cbda24fd375339d3e3a4b21cf4491f8764ba353af1f3218dec87"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object19/object07.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "0bd61e8e254d486d9799bdb5d80766238730ad4636e3a2f1921353ad0fa5fbb2"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object19/object08.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "27c1d1a4d7d87846e4d4591fb8b021570b6571bd7951b737851ed2a151f5543b"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object19/object09.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "a08ecac82f4b6df1953c7715362323232873cd780ff0ddfb27658b99114deb36"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object19/object10.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "4185946cfca9e4135d816a9651de430b4b2c6b0dc9d318cc2d672d10414c7385"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object19/object11.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "44bf83d5593a7189df5b11ca92b7520c6733bb8b58766a848e9db6167c339688"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object19/object12.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "9e0aeaf64d48f821656161906eafe236af97e168351745dbbf56b384183d200b"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object19/object13.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "a518740544bc07e1579b6a79324572a23da376ee022cd5135b40ce004cc8bc83"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object19/object18.bmd.mhd",
+          "bytes": 8333,
+          "sha256": "b29440d2ffeec4bc273fd36356b2980dca317bdefe4a55e6bb552572b6ced641"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object02.bmd.mhd",
+          "bytes": 1786,
+          "sha256": "3dd0a046b73c5db281e777b3df73314d20dbd640620f32b73e59607bfe9dd97e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object04.bmd.mhd",
+          "bytes": 16448,
+          "sha256": "32898f406deaabe5b69a85ccac45105e03c4dd5bc50906e2d94cdedb3229b01e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object05.bmd.mhd",
+          "bytes": 9842,
+          "sha256": "c50e2994f8a39f61505853f16ea003f559dde89a4efbfeca703b593ec61a2f2f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object06.bmd.mhd",
+          "bytes": 10122,
+          "sha256": "d79450760f35313f9d6d03dd8fefec32948eff7b7a997a671a13ca10bd513911"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object09.bmd.mhd",
+          "bytes": 14184,
+          "sha256": "56efd88de194e987ef46a84ee9fdb885abc9a76a8e9fbaf0e7377004d3441510"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object10.bmd.mhd",
+          "bytes": 25388,
+          "sha256": "71a8f50fb0dedde0e7ac876b23fb79b5321be8e66bbf5355f01ae5cc5118a667"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object11.bmd.mhd",
+          "bytes": 23874,
+          "sha256": "9d4752c2d33db16f8d144c2f5eb59da88b31b064cfcac191b7115fa7da6891eb"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object15.bmd.mhd",
+          "bytes": 1850,
+          "sha256": "948eb3fb9550f0ac3420c8d07ae4de80aedd6ec92ce55674882a9e565feb1251"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object18.bmd.mhd",
+          "bytes": 1786,
+          "sha256": "a2cf12854cc4c4cdccc06a646c4cb5bfcedc6063ce2b43ddadb9ce39fb448c11"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object20.bmd.mhd",
+          "bytes": 39238,
+          "sha256": "9b7234a3b3832fcbd731b4a27a601236170c86413ea7a08eeb32fcbc62435f2d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object21.bmd.mhd",
+          "bytes": 7394,
+          "sha256": "6618c93fdf125e883ae2b97d9fc635ca373e6bc95efcf99165f53ad588c31294"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object22.bmd.mhd",
+          "bytes": 3910,
+          "sha256": "b5699df4d7ae95c375bd1e70dede52e1327d2be0b1ff3805b96b9f08eb270adc"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object31.bmd.mhd",
+          "bytes": 8728,
+          "sha256": "a1d2b03a0f60ed25423447c93830c0c03f0b09c5de0dfdc469c673a05ceb3875"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object32.bmd.mhd",
+          "bytes": 84430,
+          "sha256": "3deebb4b3bb19b5d29576c5cec0e111dbec59b3a3bca0e9e5131adb02fbdc05e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object33.bmd.mhd",
+          "bytes": 84410,
+          "sha256": "97c8d0b641800bb129699b514ca3c550b808752239f914192411ed0cf1ceb778"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object34.bmd.mhd",
+          "bytes": 2318,
+          "sha256": "5363c1b004a294c760aace987eeadc2116c1a6f2e888cda18268eba3783f2763"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object35.bmd.mhd",
+          "bytes": 13726,
+          "sha256": "68fd9a79bc8bb3d35a4cd6efc47f6ac2f0072dbe357ab766139134c99a6856c9"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object38.bmd.mhd",
+          "bytes": 5856,
+          "sha256": "8c52e10451f067268abf03e52010b09245cb4fd282788c1d7d13c2da06bf5ec4"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object39.bmd.mhd",
+          "bytes": 34738,
+          "sha256": "73d1b4dafc79f3cacd0332bc9bd671860ef1a89f687a4fe9351461016879d28f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object45.bmd.mhd",
+          "bytes": 84430,
+          "sha256": "49519ba6fe7e5b9d7d2738f2d3bd06a148e207a53107b50e4404eaac1b8acc2c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object46.bmd.mhd",
+          "bytes": 84430,
+          "sha256": "afae182409782dd143f021595ac65ae8df5019f96d8ba5a1e3ee01cc8972202e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object47.bmd.mhd",
+          "bytes": 80878,
+          "sha256": "5504d96ed584bc7542984ecdf0787139714494dd255afc932bb05acdc748cf55"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object48.bmd.mhd",
+          "bytes": 49086,
+          "sha256": "9015726332f7895b71b3c921822e047dbce965d2f3e106e60c4332d8a5160d2f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object49.bmd.mhd",
+          "bytes": 69422,
+          "sha256": "de161dfa2bb0cee110795e451ce7100d8f19981ded8739de1536019b93cbf2b1"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object50.bmd.mhd",
+          "bytes": 69422,
+          "sha256": "72d3ff32ff62448bddfbb54edf6fde4d61b7d9a2fd76d2ca6581bde0bb17f92c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object51.bmd.mhd",
+          "bytes": 9950,
+          "sha256": "26a672aea231ced6ecdf0d0e34f1768fee808128b8b9d9c562515d36ae7c65b8"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object55.bmd.mhd",
+          "bytes": 29104,
+          "sha256": "7e84399cd6b7d476bf7d19a12758c19416d6030fc85d97befc23cbf1f35e4dc7"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object57.bmd.mhd",
+          "bytes": 2014,
+          "sha256": "5d44eb6648117fab886f58bffa6c209afb9a07779501cc27ca31d0d1c5d9fe92"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object59.bmd.mhd",
+          "bytes": 2014,
+          "sha256": "e0a9284c566f5111a33b8e25f6bec34c3e6b93edaeb6b11f27fcc34f85290e17"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object2/object60.bmd.mhd",
+          "bytes": 2014,
+          "sha256": "2dc2c57c48d05d9e4210fbd95914de33c3f9aaef1331f53096beba3294b5b686"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object02.bmd.mhd",
+          "bytes": 18872,
+          "sha256": "64a1e478795047ba68d13ec7634b5df4ed04262e6574ff7fd49c7ab79da1aeab"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object03.bmd.mhd",
+          "bytes": 610,
+          "sha256": "52af5a74571f025030889c9aaacf3cc88dc65b501356f33a597a58de9247d742"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object04.bmd.mhd",
+          "bytes": 11862,
+          "sha256": "f2a1ed34684dacc20b95eca4ebef0d4c7e52064f26fd9bee12dd9aba652f8366"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object06.bmd.mhd",
+          "bytes": 14176,
+          "sha256": "490facce8c2c281e068af5628bfe637ec8a34fa1f15933e94a966c0766804452"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object09.bmd.mhd",
+          "bytes": 11830,
+          "sha256": "3de99496de035bb36e859236152a0a1b093ab8df7b4c5c06055eb5dd676c19e4"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object10.bmd.mhd",
+          "bytes": 6422,
+          "sha256": "7aefca40f4851c9132557215cac060593e11328f0a3c61fede3b4f1cd6589a46"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object11.bmd.mhd",
+          "bytes": 11942,
+          "sha256": "6b3993f01c2fe869fda070e8dad7aec8b28626a2aa7e3055696b34b5a60edd41"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object12.bmd.mhd",
+          "bytes": 3272,
+          "sha256": "fd6766e0d1e5a65e04024d6a8d57e9fc575388b8efedc030fe0534dd343f73db"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object15.bmd.mhd",
+          "bytes": 4708,
+          "sha256": "29ecdc896151a7c01410f5299cb0204b76f18b00cf97614b7206ed05986028f2"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object16.bmd.mhd",
+          "bytes": 1058,
+          "sha256": "5ebaa961db997717b90f2ea6a524dcef9364d655c9aad3a27759d55b065c5965"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object19.bmd.mhd",
+          "bytes": 2538,
+          "sha256": "03007749f708b2c7b16b16dd04653007aa3ee6fe0cbcc553200e49ca34ed2507"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object21.bmd.mhd",
+          "bytes": 6426,
+          "sha256": "e389062c96b9b8a386d7b8b51996e10c3ebc2e9df175cf7ed34887d8c48ba7b7"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object22.bmd.mhd",
+          "bytes": 10374,
+          "sha256": "36d1c27cebbc98447c6813ecd5a407c76dc5e5975a30771dd241db4afea649a9"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object23.bmd.mhd",
+          "bytes": 18554,
+          "sha256": "dcb2342e8c0d59c73ac11f97183ffa8c1d18479b7f84c81df13dd37db741733c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object24.bmd.mhd",
+          "bytes": 12046,
+          "sha256": "3a215e2d10ac8cd7e1917600263ec39d7756e7d5243353eec5be0d97a89421d0"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object25.bmd.mhd",
+          "bytes": 9366,
+          "sha256": "94edeba5c1f8c50675ab79783758c39b7caf92e4ef0718e43c51141f5c73a04d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object26.bmd.mhd",
+          "bytes": 16714,
+          "sha256": "7107374318fb6f178edfbcbdd1bd59647749e7311edb0a2c4822e0b977b874ec"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object27.bmd.mhd",
+          "bytes": 16370,
+          "sha256": "9e88274eb1002ccb08d88fe3d919a9702be97107a8324f3a78aa7267cc73a69e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object28.bmd.mhd",
+          "bytes": 2050,
+          "sha256": "11019ae4f18465d05afe01c808fdec3ae6eb7625dec9cbc818cadc59299ebed4"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object29.bmd.mhd",
+          "bytes": 11406,
+          "sha256": "c98732a3e402417eefb069591f1dce4e40d49f5f38adb46082fe4a871826a975"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object30.bmd.mhd",
+          "bytes": 1432,
+          "sha256": "b453f8f1402f39892977a1a944137c1d4ed717a0dd04cc03d61c9c9f0100e99c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object32.bmd.mhd",
+          "bytes": 8370,
+          "sha256": "a433002b2558a37af156d33793e565572a5dc2ab3e5dff93796d91aed4301b9a"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object34.bmd.mhd",
+          "bytes": 14506,
+          "sha256": "5349af3fc7081fe3523960ab13261123175de27476f831d6bc861c1eee052fcd"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object36.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "b8d02520e81f8b8175081c4b253a1c1ce73e82ef312e545fa03db80072d8e8ac"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object37.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "bcab2a712fd1f1ffac6d2cf84a6a3d8c9e49fc54e7687bef40a8d9f243bca1cb"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object38.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "ec5c5f70e408992ddcb737e8ad13a9255316946ea6f268af2aa5887584c13f87"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object39.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "4069b39f3cea53a1af0f4da9a2b997b31910bc429cff9246837f0a78093de86b"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object40.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "cb6e32f99e2dc48a81b8ba2cfc74330480c27b1e20d7391500a6c707aa1f45a4"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object41.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "342ae947d1a822702fe38f261f11458935f35fbe39b977542a0c789aac10fb7f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object43.bmd.mhd",
+          "bytes": 8350,
+          "sha256": "60c81230c1880fd123ce39d3d7443e43924b49d10bb0ea0b095a825b0fd75df6"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object46.bmd.mhd",
+          "bytes": 3736,
+          "sha256": "f6916bc719d7bffc7d51a03b44f1396e028c1516d437a713a4259385d4f5b0b6"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object48.bmd.mhd",
+          "bytes": 4406,
+          "sha256": "10ed325dcff6928509240791758ab84a414a9ad1fe6996e4f226f31f7749f61d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object49.bmd.mhd",
+          "bytes": 2102,
+          "sha256": "e081e79b80f912b0c2b26c4c753421da245020cf3bd4187739317864b1a20725"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object50.bmd.mhd",
+          "bytes": 610,
+          "sha256": "72f71c271384ca8e772ea1978e7cbe2584a8da7712cfc6ff3846776e2085fc05"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object51.bmd.mhd",
+          "bytes": 1074,
+          "sha256": "30f13efb7932f0aad599626da41bbc816649f75495de73022a5beca74ae94e93"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object53.bmd.mhd",
+          "bytes": 610,
+          "sha256": "7972243a8f3ad2b866d5536ddcbdb9d4a8520727db95b279da928b63040340f6"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object54.bmd.mhd",
+          "bytes": 22914,
+          "sha256": "a7c2b72959979bd11dd350fedc56504cece294a4375fd8c66a58ef644ad57599"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object55.bmd.mhd",
+          "bytes": 610,
+          "sha256": "42211f6892f3a7799b7fcf586dbf7c1957283dfaab2e7527517557bddfe3107f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object56.bmd.mhd",
+          "bytes": 610,
+          "sha256": "6d2ba8e0d64a1999b60346ecc13813e6d7117fafbb17808e6e0e9944d82ca83a"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object57.bmd.mhd",
+          "bytes": 16181,
+          "sha256": "c168562225d46086d3a0cedb27e666f5da7b8bb069a8feb6416e2e2271483e73"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object58.bmd.mhd",
+          "bytes": 610,
+          "sha256": "62fdebf89106d8a3787021a2057dce25db3f252d505cd7b92f0d3ecc392e2d45"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object25/object59.bmd.mhd",
+          "bytes": 1378,
+          "sha256": "240d58d464028e6b8054db95c5f5b332e5f58bdb0684a8dddaf665148ed00aa7"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/house_stone_out.ozj.mhd",
+          "bytes": 442031,
+          "sha256": "faecfe4dc94bbab7254299f25ca4769599d3d8ee36af41668aec83185bd1e34c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object03.bmd.mhd",
+          "bytes": 61282,
+          "sha256": "1304dc9b9db59c3f01e3d1b91140b58442d388c7da0ad0081e2e0ac438434df7"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object04.bmd.mhd",
+          "bytes": 10762,
+          "sha256": "5e808680081152a5917e4341be3b3c91f41748c4883dd3813187c9cdc5f66b36"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object05.bmd.mhd",
+          "bytes": 30094,
+          "sha256": "de063da4838eb31da2ae1a8066fc06edb4bb80908fdbae830ccc5e771c369d95"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object06.bmd.mhd",
+          "bytes": 4945,
+          "sha256": "b564c52a5c2f6308c1a02955c5f4051e981dd0e9d66966600f871b739ae58594"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object07.bmd.mhd",
+          "bytes": 3289,
+          "sha256": "78ada6882f78ec7032c648d09b89e9e4d1e87381d280c5b8dab0469f3e6fd6b2"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object08.bmd.mhd",
+          "bytes": 5614,
+          "sha256": "ba4165f75d65fcf7b2d882f403a9655cd328b21be0387445b8ce624da9a71042"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object09.bmd.mhd",
+          "bytes": 3510,
+          "sha256": "cf4b8a72e14ee590aebd481805cfb2ba7cb7fa2868c0510e18be549f323b4e89"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object100.bmd.mhd",
+          "bytes": 14752,
+          "sha256": "cd8e6cec010e49a635ccdcd34b36fb196d19a71e1da917fb33213c0c2347703e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object103.bmd.mhd",
+          "bytes": 12286,
+          "sha256": "472ffa0df664442ef2674af6084e84dd1606ebbf9d83b586d8d95c92b03ce001"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object110.bmd.mhd",
+          "bytes": 4930,
+          "sha256": "c91acfe0b03f17d61c9a3f5c01251723f93e1552838162dffe59258666dac427"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object12.bmd.mhd",
+          "bytes": 30094,
+          "sha256": "451aa55084ebb729e58ca491fbaf729e956432db5d1fa2d72a16fd3154cf1a06"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object14.bmd.mhd",
+          "bytes": 11902,
+          "sha256": "693a4161011666dcc07732da6dcc8557f96d65b027ad76991faa96fcced6c3d7"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object15.bmd.mhd",
+          "bytes": 8982,
+          "sha256": "2b98a86720e4c0a7c182fd0c225effb689447e022cb1e59874cff435fb31e463"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object22.bmd.mhd",
+          "bytes": 12702,
+          "sha256": "71728a3d2d6c4f31e0286ddfe74856ea8044d78249acbb4be3da9775c0f2bc8e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object23.bmd.mhd",
+          "bytes": 16310,
+          "sha256": "8d5e71dab737946cb40dcbec1dde6f735482f9eab729619f6c02035a9d0f23d4"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object24.bmd.mhd",
+          "bytes": 6170,
+          "sha256": "c58dbc96ab6b1518ced2b7339c8f664fcd40323757e3b60d6d5b3271b6301be1"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object26.bmd.mhd",
+          "bytes": 12870,
+          "sha256": "91b1eda51bc75bfbb4ec34df5beafb1385fb5667a7defdf5d963620d73312bca"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object28.bmd.mhd",
+          "bytes": 7062,
+          "sha256": "80b0e49626a9794fbd6a9faf52752f006fd31f6d97cbd060630864aaae6f3a73"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object29.bmd.mhd",
+          "bytes": 12030,
+          "sha256": "97b1debd9049a23f02738c2f1600d8e2ff76f641b90b112b53a0b9fa574eeec3"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object30.bmd.mhd",
+          "bytes": 10802,
+          "sha256": "f1bc89feb30536b8f3e1af5398a3b9e6d0593bea1541c2c4d0e246b6ca3115cd"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object32.bmd.mhd",
+          "bytes": 14086,
+          "sha256": "1441fd575303813fbf6964155d018596f4091728196d4f3dc0e4f70a64f6b683"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object41.bmd.mhd",
+          "bytes": 9784,
+          "sha256": "a1dc2c96ad75e7f981b9afe2d33f76ddad7987505fe0d366470463afcd5c14e4"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object42.bmd.mhd",
+          "bytes": 7618,
+          "sha256": "7651d03b6bcc9e4aedef826c7161a5ccab23f5592649370df4de76191bf3270c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object44.bmd.mhd",
+          "bytes": 6554,
+          "sha256": "26869cbba52118ca6bc9f60972ee07ab75aad56a694d921ed3aa0594bf9624c2"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object45.bmd.mhd",
+          "bytes": 6846,
+          "sha256": "6072fa7038c2ce69bf463cb91d6cb8517387fe5aaca89656da46c3ab8e9818b7"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object46.bmd.mhd",
+          "bytes": 8122,
+          "sha256": "fb3edc21e6f7fc57bb5ad2efa7b62e0634d98796adaf4e34bb8278e64d24c580"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object47.bmd.mhd",
+          "bytes": 7270,
+          "sha256": "330fd4a23874615b0e42c1d490464eefda57f5a07ab4adb523a0e7c775b9e758"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object56.bmd.mhd",
+          "bytes": 9784,
+          "sha256": "035938f6a037bea1a98c5ec55bd5e7b5560b8472afd71147ec20772935b3d073"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object61.bmd.mhd",
+          "bytes": 9818,
+          "sha256": "9bd95741a0e10329343bb9d9b2abd84339c4ec51d7e1ebee95149519b11b14c9"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object62.bmd.mhd",
+          "bytes": 15430,
+          "sha256": "03a0e88fe13ac01e023c526fda17e6fa1e375d303ebf11004ddb0758a814cede"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object65.bmd.mhd",
+          "bytes": 12694,
+          "sha256": "91dd01598ee5f4c71f7906147b087c8566d69a7d34ec67af675bb0ec797d2b2a"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object71.bmd.mhd",
+          "bytes": 14050,
+          "sha256": "10af66550ae229917b43cd9dbb4de46137ebef97831067bca45577bad0f350ab"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object74.bmd.mhd",
+          "bytes": 4886,
+          "sha256": "baf5b9fe2bfe96e4404efa7eaab6f2298530b744aa1a3d5658b85662f9226924"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object75.bmd.mhd",
+          "bytes": 48774,
+          "sha256": "ec12cb56e8e48eed6198e20041a6b7c94c0b50c99e22368cc99de8de1b623e5a"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object77.bmd.mhd",
+          "bytes": 10492,
+          "sha256": "f5bacd1cfd52e78a38fca8a8716982283fe3b31cd5680c66d67035734ed9e931"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object78.bmd.mhd",
+          "bytes": 6732,
+          "sha256": "f202e8e41af9d837f3832e82ffed7001e01c4ed03b2d7e37d4fa2d57e29469a1"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object80.bmd.mhd",
+          "bytes": 3726,
+          "sha256": "a98e7172c78ff400e68cd9d98859881dea7f3240f4f072e2bf232d64f5b9f5a6"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object82.bmd.mhd",
+          "bytes": 5836,
+          "sha256": "2dc4a158f0363dd89dddfb8316116dc20eded06a3e7c2ee3be733a18fc3be567"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object83.bmd.mhd",
+          "bytes": 5444,
+          "sha256": "2aefbbe46b891351dd1973297717d9bbca97d7b6e2e858e96a1a9bdb1c7d67f3"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object87.bmd.mhd",
+          "bytes": 15518,
+          "sha256": "82ffe444e1cbb2d4655a7106c16fa5cc230fb31d5a3788fc628be566ff32c9e9"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object97.bmd.mhd",
+          "bytes": 6082,
+          "sha256": "4038116223d7eeb4783359ce35b981c0add33a608131a017bcfe4715010e8381"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object98.bmd.mhd",
+          "bytes": 3596,
+          "sha256": "8fcc8eb5e8f7ca8591eb3b6c2c359ad605a8432ae0b85a33fea067c28c782daa"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object3/object99.bmd.mhd",
+          "bytes": 14752,
+          "sha256": "9e3d07e3ad818e79164106cb1d6f2922bb5cba6900b1d873d9e391a5282d46d6"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object01.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "f0878f02d2b19fc4fda3c26ea1c1fa292c69e7cae9105b27daaadc0b4046453e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object02.bmd.mhd",
+          "bytes": 15258,
+          "sha256": "eaf40c4d2c6c4f509f9ff63118e7b107bd7572e51b31f0ca4479f7fc5ba553a0"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object03.bmd.mhd",
+          "bytes": 17274,
+          "sha256": "f98ae59cf15a744271e14fc89b5cb35cec2bb88f4babe0533adbf42f02429264"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object04.bmd.mhd",
+          "bytes": 15258,
+          "sha256": "df8fab865e56ae258f2031ba628c0b82de36c8793d8c5b61909e496e1f89ae21"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object06.bmd.mhd",
+          "bytes": 15818,
+          "sha256": "9aaedcb195bd3bb43b85ee5690bd3902b267b844ce7fd4f2c8cc0de35e8a2371"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object07.bmd.mhd",
+          "bytes": 33158,
+          "sha256": "7c1106ccee5fe8468320535ec964e6d4e35c5a55cc70e367a56b1ffe4a4a5e20"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object08.bmd.mhd",
+          "bytes": 94406,
+          "sha256": "436573b258666b66535036f364ffb0c9c933a070f8279eb8b205dde5c2b6e472"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object09.bmd.mhd",
+          "bytes": 7058,
+          "sha256": "4dd6d34112efda1083512f9bd8d7f8f39bde63cd08b13ece9f0ae9f0c9738a18"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object10.bmd.mhd",
+          "bytes": 7058,
+          "sha256": "a77cd110e4b9d8da2f9a886d4e32089d59b2dc89569c30c0b9df887f7dd6b746"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object12.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "e9e0a65d645c7d8e20207da725e78dd4bcd568e2090c57037ce2960c0f70db87"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object15.bmd.mhd",
+          "bytes": 26442,
+          "sha256": "17267363f53f4a58c91746bc8406d55680e975a81b2c91b80feda2c58e9db82a"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object18.bmd.mhd",
+          "bytes": 958,
+          "sha256": "bd4068d70a605b72d94d4693fd66a2b1470cbb002bbad5f22e2e0c1689a5fcf7"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object22.bmd.mhd",
+          "bytes": 4766,
+          "sha256": "f759e3d3ba50c3bf82639e9eb8217d980809c14c513122021e0d19b7cf997332"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object25.bmd.mhd",
+          "bytes": 9038,
+          "sha256": "44a0578199fdd994a51957f9d6c6b86b4fed42ecc99f1f16a249af7044b17662"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object27.bmd.mhd",
+          "bytes": 21858,
+          "sha256": "a80eba34909e0cc4fb29bac6fdd9a1990633aa6d610d741b954d1b045d908076"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object28.bmd.mhd",
+          "bytes": 10594,
+          "sha256": "4b465a2508407f7637b64d162abb6ef8987a6f5f51a5fb4cc7025521329733ec"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object29.bmd.mhd",
+          "bytes": 6086,
+          "sha256": "d1595c6bbda8f9e121376f11c73bfdeac754bd34a64605ccbd8376b1d8f010c3"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object30.bmd.mhd",
+          "bytes": 3870,
+          "sha256": "c3777dbee3caa556bb4b1c0464c5753cc3315a360a3aeaf06bbf04e5098f7a59"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object31.bmd.mhd",
+          "bytes": 16562,
+          "sha256": "a9cd4226c2c761995bb4f967ad466985a900fff9934c190d03943ac9db45b9de"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object33.bmd.mhd",
+          "bytes": 1774,
+          "sha256": "5c1dc5ccb14becc0de90d9de06d7ec1322a523392115a87e5ac20ccdbcc05283"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object37.bmd.mhd",
+          "bytes": 77986,
+          "sha256": "afb423a5df365b00035972b542e703787bd5845abfd61e48a23c0c85f122b306"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object38.bmd.mhd",
+          "bytes": 29054,
+          "sha256": "9a6712e31963cc5a714fd55e5cdeb6ea127d7c36989e92546b9942cd0be43f73"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object39.bmd.mhd",
+          "bytes": 10802,
+          "sha256": "e538364398576aaede9196885a984a8046d3641915c5279e64b3294e270a282e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object41.bmd.mhd",
+          "bytes": 3128,
+          "sha256": "1d52502240766fbb4d4751ef59e2b5343f97b349dc6631b6ecd571f495f53d23"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object43.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "aa4441c1c95fa3033a7dd1cabdac9ee8f43cb48a78f750678768622e5792dedf"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object45.bmd.mhd",
+          "bytes": 15742,
+          "sha256": "9cc458300a2bb2f073385167f74b2706857fc2af6ebe564720fedc0da966375e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object49.bmd.mhd",
+          "bytes": 6882,
+          "sha256": "dcbb72de127f5f972de5e21b40b01f9e16dfc25c91f4d76f7c4391e49f9fea58"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object50.bmd.mhd",
+          "bytes": 7806,
+          "sha256": "08254371e74327c15febf418cba64228b8fa36384f0dec6e81c419beade19495"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object51.bmd.mhd",
+          "bytes": 16162,
+          "sha256": "e5714547402693c161d9c2cd9ad6a87e72a498ba3dcef1e8987f2a2fed5f8383"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object53.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "91c2d6942d2360ac9e956d475dabb6c7b478647c6b07b3893e84234c4f7c136a"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object54.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "1c2f3575a3336ef52d5bc5e069c64f76a10fed8b1e9a9de308cecd3269ce1b23"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object55.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "86c9d1ceda503186fef456b37625efe6943857dd6c03e008fbc11b49a338dd26"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object56.bmd.mhd",
+          "bytes": 9230,
+          "sha256": "39dfb937ab62195628577d7603f611a9389df1f9c76147d1f983d55df99bdd84"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object57.bmd.mhd",
+          "bytes": 11094,
+          "sha256": "6f1ed5487a9549e4c11696dffb37e61252cad36ccc374d3f2b4a9b099ba33f11"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object58.bmd.mhd",
+          "bytes": 17278,
+          "sha256": "8ab307ac0dae24501ff8523d2a51a9d2d64d83e8466a1904bdacf40b40f471c2"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object61.bmd.mhd",
+          "bytes": 68146,
+          "sha256": "71c885889e51dbd5cffc0a58731cae18df9d871e034e53bc654fd396a1ec00bd"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object67.bmd.mhd",
+          "bytes": 25382,
+          "sha256": "f3f26a03d158db52c555c398c0e819d9837424d647063e33f17d3d0ac0934795"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object68.bmd.mhd",
+          "bytes": 6634,
+          "sha256": "fe4a4c202a8fe7526be43c724d0109e9db71b86c1d2d0c09ac7f3c2b7f203414"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object69.bmd.mhd",
+          "bytes": 1738,
+          "sha256": "182285053ab14efcc4832eeaadf8974efe70ef9e78d0659a8316fe1c91f223a3"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object70.bmd.mhd",
+          "bytes": 2094,
+          "sha256": "324fa70a54de522012adc779d2c9bd2729aaa4822f94a0aa89bd4dd7f77d1234"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object72.bmd.mhd",
+          "bytes": 10702,
+          "sha256": "ca0447409aec960dc0a1ab0fe09794bdc8d14a6ce1b2465818ea92985a081f6f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object73.bmd.mhd",
+          "bytes": 9846,
+          "sha256": "1acba527b4ef335bee7759eb3304ebb1cb32ae9eeb458ab79c2a0b7bfcb7bc8a"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object74.bmd.mhd",
+          "bytes": 6294,
+          "sha256": "61583d4fc55fc5b256cfe131518b109c995b5454795afe95cc7fcc90b21acd63"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object75.bmd.mhd",
+          "bytes": 4654,
+          "sha256": "3173cdf3172b3f550e9d36eb294da512217c026b3a3f0a01dbfd56a6f7ccb84e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object78.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "3661f46f1f5de5213250781dca45611f08bb434285ebf2f56fa409b2c8477a64"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object81.bmd.mhd",
+          "bytes": 5454,
+          "sha256": "d8e12662279b9fec957aeb3742a49ab768b06971bfe11631a706f8d66dca7fb9"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object86.bmd.mhd",
+          "bytes": 68146,
+          "sha256": "16fbf45b40db73790111c6f03c3d46b569372a0188b341fc3cdad3ead6486e76"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object87.bmd.mhd",
+          "bytes": 610,
+          "sha256": "409a86b29148834d230f6c4e62aa55c02962f89565c33c06f20234725992a45b"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object88.bmd.mhd",
+          "bytes": 610,
+          "sha256": "b35ea977b613e5f76f6440a803bec1aad58733be2455038e07fab2efe976e160"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object31/object90.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "42d26b36ed48cbd9eae390b3da4f27513839870a2ecc3fdc74132480f566ad17"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object01.bmd.mhd",
+          "bytes": 10270,
+          "sha256": "edccc6a8e492a09a687f17cb961cd239714a7c7b1fc1cdb85805e223714ca384"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object02.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "2a0a98c3b16ab898ae802e2092c4ffbff10639dc563fa15e8e8d5138983991b1"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object04.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "af38dea247e1787f742083d27c9b4f9bac4e49f1d18bedeed550ec8e8f28bab8"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object05.bmd.mhd",
+          "bytes": 4542,
+          "sha256": "e718d98814ff8c9ee32fe2b2aef3bb89745e0206d089082225e21cb327b209a0"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object06.bmd.mhd",
+          "bytes": 610,
+          "sha256": "0eec7caafbfc886880247e872d5210fa3743c31b7f4a5af79fb57519383eaad6"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object07.bmd.mhd",
+          "bytes": 5234,
+          "sha256": "fcbce876f313424484db065181c51fb376921c9916e2ace303e681138a3bc88c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object08.bmd.mhd",
+          "bytes": 4010,
+          "sha256": "3894f484b3644a884f2a35a030fa2b775b856ba5a745e354517a34fcf84cb925"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object09.bmd.mhd",
+          "bytes": 4630,
+          "sha256": "651ddb3162bd20b4d5173b3a01cce0636c43166fd89da7da744f28ad0b0877fb"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object10.bmd.mhd",
+          "bytes": 4550,
+          "sha256": "a455da65e0673f7df33fc623c6f41648349d7a11901d5a48a676fb1c8fe0cbb3"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object11.bmd.mhd",
+          "bytes": 1058,
+          "sha256": "00e12d2271d34e17055d5944b748ca65b9c0963a454936970e0777af4c6a33f5"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object12.bmd.mhd",
+          "bytes": 23206,
+          "sha256": "88f9de85eb082f87128522fec9951e5d0fbd481f9a0e095a5d0de0d728a9ea33"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object13.bmd.mhd",
+          "bytes": 10594,
+          "sha256": "fc60c03e601f0ccd21c7cc2994069ba7cec9ab4af6ee5d748d52f67c46563169"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object15.bmd.mhd",
+          "bytes": 14882,
+          "sha256": "b8d29911bb6551969269830639a07429420d578c5e8b8d61b23bd7e0e6b05cec"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object16.bmd.mhd",
+          "bytes": 10322,
+          "sha256": "c6218f8423179dea7fc1f9c181c64f3f4cd7b46223bffa311d9c313ef62ffde1"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object17.bmd.mhd",
+          "bytes": 15214,
+          "sha256": "c2f4637074b82a7a45c0ee83ce2746f0a0296f3af6f3cad796bca495233055a6"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object18.bmd.mhd",
+          "bytes": 8786,
+          "sha256": "a63fd4dcc266f125fd703b588d146d22628aabf3aa960858f4bea6818e542b27"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object19.bmd.mhd",
+          "bytes": 12602,
+          "sha256": "8260f0edceecbc9baf0a7a85b1a1a858df57aa60c2babaf98189e2893f413a53"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object20.bmd.mhd",
+          "bytes": 7342,
+          "sha256": "2a261cb668004ff2c8657ca5a31cf71f763929da79436f2199b1e29f9be4069a"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object21.bmd.mhd",
+          "bytes": 10950,
+          "sha256": "309365576a28776241e35ade99a07fe453ea35fa7e29545c5404e7e683854332"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object22.bmd.mhd",
+          "bytes": 11794,
+          "sha256": "567250a3e202597bc6449e0856d9878b510c60517419bdbd4d6685a560fc1901"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object23.bmd.mhd",
+          "bytes": 17298,
+          "sha256": "8298cc5e988b343dbcef8fc231ebca3fed1ed120664dfcab5974e9bce9399050"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object24.bmd.mhd",
+          "bytes": 33722,
+          "sha256": "b1bf704c192a02e606932603b2363d05870b861f1cefcdb459a93163422a6e3b"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object25.bmd.mhd",
+          "bytes": 11190,
+          "sha256": "16b46b91044ac8973fa009b7796a28f46b4dbc6c8a356f9f4506527d0f8715c4"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object26.bmd.mhd",
+          "bytes": 2066,
+          "sha256": "f1c2817fd869a43dc52883cffcf7d5fc1b4b21889663289991f49390d85fae9d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object28.bmd.mhd",
+          "bytes": 610,
+          "sha256": "556a7dea6a6a907430d88a0d8fb2a35cb8770f87f35193309da64adf733d53f8"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object29.bmd.mhd",
+          "bytes": 12630,
+          "sha256": "6969e6b918d6a5179c90dfb34bfe1e3eaff3ced96b91b3d176004f61f408af44"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object30.bmd.mhd",
+          "bytes": 17298,
+          "sha256": "7a4fd9c1aaaef593d0309cfcaa035b90cd2f1e49dbcf912a9e0c599d96618473"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object31.bmd.mhd",
+          "bytes": 23206,
+          "sha256": "e8e10b4e6b9c686cb2659042ef7c62b8aab2b91f2e8aa1ca3767b3c47895076a"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object32.bmd.mhd",
+          "bytes": 11794,
+          "sha256": "b3580c8352dd9e03361541d99d51e053eac971aff981cc3d82b3320c563b1620"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object33.bmd.mhd",
+          "bytes": 9966,
+          "sha256": "24fad5f1c7c1e56328e1e6e3a3fc214b48320536997c6c62eba59fce1f76dd4b"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object34.bmd.mhd",
+          "bytes": 9966,
+          "sha256": "573cd1d53236097e130cdd2265cf1b21242795ac75c5b24a37ecc7ae9b2a4a30"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object35.bmd.mhd",
+          "bytes": 6298,
+          "sha256": "b073ae408bdbbd90462fc209df3d44fa1108cea90223fe28f39bc476fd583d2c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object36.bmd.mhd",
+          "bytes": 2110,
+          "sha256": "3430bab36657cbdbc817e18634e86e440766854ea19488631db4f5154192ecc8"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object37.bmd.mhd",
+          "bytes": 3330,
+          "sha256": "a8f6cd3fe4ffc2c9f6da12b9abd83b83fd0cf0704a3e702047569861056b4007"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object38.bmd.mhd",
+          "bytes": 4538,
+          "sha256": "30b56c33139a3e5f54dab0025bd86003c42c3ea8bfd32a669a360e3c42040b98"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object39.bmd.mhd",
+          "bytes": 3810,
+          "sha256": "fdfa566e265ccedd7d10e7a955faa93860da38a972a13600996787646842c5e3"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object40.bmd.mhd",
+          "bytes": 20258,
+          "sha256": "ba10a4c1ef6c749f4620ce1e13f5ddb0d11e30e621513ce5ce1204a5f43ee9d2"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object41.bmd.mhd",
+          "bytes": 5730,
+          "sha256": "a0e5404674812b54d78326aaaa8de6e4ef9a5e65c25308b130681414cb8fc7fd"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object42.bmd.mhd",
+          "bytes": 5730,
+          "sha256": "9ffd87be4b2250d0c85b3caa7548ea9eee751b7a525ac8d02a3dbf5ee28fa745"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object43.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "7f3b38dfeefee416743d1906ba3ed9971f81a9faf54e9502a2562c414e83da36"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object45.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "56fafc33e8877f0e80155166269f8aad678fd90289abeb90f32915a2146e473c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object46.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "623e86d680c234a91a67cec7f770cde333c18afa7711310ad911a062cd55db41"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object48.bmd.mhd",
+          "bytes": 2522,
+          "sha256": "afb099ce18eeb40befb0541e77fe75e58be985a8178afa639eb8ecfd5fa14daf"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object51.bmd.mhd",
+          "bytes": 9278,
+          "sha256": "056b1f81ed72191b3f627e9b4900bf575cc591e939b33e96bb908eac37f5ecb4"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object52.bmd.mhd",
+          "bytes": 13378,
+          "sha256": "732d8e7ab47ffdeae6e8498a7565786ad8a575995f2066a096774e1e83461535"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object53.bmd.mhd",
+          "bytes": 1058,
+          "sha256": "9f3470349937d50827dad6c8a01b3adee390cee9c1fdf776006c8f42ba7dd0e2"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object54.bmd.mhd",
+          "bytes": 2274,
+          "sha256": "df1c904844252e501c231f6dc74dc441364700b19e6adef13cab2ae9fab056b7"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object55.bmd.mhd",
+          "bytes": 610,
+          "sha256": "56288aa8b1984e9008c85796459f090616a452cee30b9373e149a4aa7886b5dd"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object56.bmd.mhd",
+          "bytes": 610,
+          "sha256": "079fa0fe218cfd411d526b4e4c4536cb732978e26cc506cb7602653c40f2af9d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object32/object57.bmd.mhd",
+          "bytes": 13662,
+          "sha256": "22b80cbc14ac1eff58a96a673cf558540e710d5defdbba599de13551219c6ef9"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object4/object08.bmd.mhd",
+          "bytes": 7154,
+          "sha256": "f5dcb9c167a4db8f7f899a2d61fd0a3b9b10b1275e1f7f5d86aca81aaa5982d3"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object4/object09.bmd.mhd",
+          "bytes": 5806,
+          "sha256": "6bde4d7778ee70a705fab8565a81392e514ffa2d62e244a1ed6d43d1acb02eab"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object4/object20.bmd.mhd",
+          "bytes": 21086,
+          "sha256": "33f9c2aa479a65776ff5052556030b8d09754f7d00c12285a5980f60d9a88e0d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object4/object25.bmd.mhd",
+          "bytes": 106294,
+          "sha256": "64cfb0e3bad2a48f463fd7991b6cb9bc17fe93f9d9cda72c8b9c7ec23853dd25"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object4/object26.bmd.mhd",
+          "bytes": 146082,
+          "sha256": "18eaded5cf2f8c75a79164accc5ed718950d5ef192875d0ff9309446bc99f3e6"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object4/object29.bmd.mhd",
+          "bytes": 71458,
+          "sha256": "03a1f8fdf0883e2dd38f035454e5cd599d96330ec9befd8ae933d99f93327a5f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object4/object30.bmd.mhd",
+          "bytes": 37774,
+          "sha256": "158661edc43c91b2d7603a8952226bb614a93a2f0279f1266b2c0e6ecef1b193"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object4/object32.bmd.mhd",
+          "bytes": 14350,
+          "sha256": "fa62c2198073a3823449b49dae915560fad0ca1d1365fce4d225027aa778dffc"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object4/object33.bmd.mhd",
+          "bytes": 14358,
+          "sha256": "ce85204b483317bbd7be24de70dfbdb1cb171ac0818561a696743ce0a9bb0243"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object4/object34.bmd.mhd",
+          "bytes": 3862,
+          "sha256": "e17a22fea2dc3e1bd9d32780d98c617991db70f287b7123277743e1afc1b45ba"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object4/wood02.ozj.mhd",
+          "bytes": 46099,
+          "sha256": "405527f83410911f601ec00ceea2706b7d13c829a4af8540f2ed83e0334ea652"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object01.bmd.mhd",
+          "bytes": 64338,
+          "sha256": "c21005322353b962b964fe7c2543fd5f2487420714ddaed5eeddc2f8a2c66175"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object02.bmd.mhd",
+          "bytes": 37322,
+          "sha256": "f86591e8455749009daf7ff41a1207001c1d204a8a194f1b356c536dcc4ab749"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object04.bmd.mhd",
+          "bytes": 27398,
+          "sha256": "a41be21c68863c074c610571756b01142dfa612186111e6100254db366e95a06"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object05.bmd.mhd",
+          "bytes": 10268,
+          "sha256": "3cc7cff24df5cbc81924a8551241c4d9db7379efb53d72e0943feb873aa6ca28"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object06.bmd.mhd",
+          "bytes": 25562,
+          "sha256": "b01dfb9675826437c9b8d7188d1708587c628a5f61cf3389601a6f31cf8aa971"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object07.bmd.mhd",
+          "bytes": 11390,
+          "sha256": "9a741f2ffc703ea01e268fcb27670b949956c2dd587ec8fba4923f88799fbded"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object08.bmd.mhd",
+          "bytes": 16297,
+          "sha256": "c4e9025a0b62c169605a558d16a9926151ba19b288a2218591931f1afa9b35db"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object10.bmd.mhd",
+          "bytes": 4366,
+          "sha256": "bd05786ecd2cb1f946ed935d6a787063ede8eba169c07d9857d9af4f95c8982a"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object14.bmd.mhd",
+          "bytes": 10134,
+          "sha256": "08d184bdf67c7debf2b595afb9872262cccf0b54987a0e16fbe941630f982ba8"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object15.bmd.mhd",
+          "bytes": 8158,
+          "sha256": "a7587f982099412c833569f7c6ee6c7773ad2f4927f9a23f4c31be1c303a2c26"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object16.bmd.mhd",
+          "bytes": 8514,
+          "sha256": "f171cc84d0f12e7466a20f127a8abb5f472bec790e1e74b6aa17b1bd0dd602e9"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object17.bmd.mhd",
+          "bytes": 80878,
+          "sha256": "7d9372579b1d19147a6d12d8f59a4485baffc028487fe9aff517439bc1e5244c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object18.bmd.mhd",
+          "bytes": 49086,
+          "sha256": "84b6fc8ed464994c6eb6f9d3c6e1b41cd26340a6a5b1fa55c0a4dce2e5394850"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object22.bmd.mhd",
+          "bytes": 12782,
+          "sha256": "65c728eb8170f776072fe817f7be394de9929d899e0b5fa428da3a7b4e3559fd"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object23.bmd.mhd",
+          "bytes": 12782,
+          "sha256": "e66dec72c83ed169d12e39059b3c166fef8aa9073b9034c402a9c73c9e387dd9"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object25.bmd.mhd",
+          "bytes": 2270,
+          "sha256": "315ec50594a430ea078a6c71d9c621192c816a40068f852202593e5a76b3307e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object27.bmd.mhd",
+          "bytes": 127470,
+          "sha256": "a025d1446b8cd834a6609727d4ae233350a431a539ab9795d0f362c2857e0a3f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object28.bmd.mhd",
+          "bytes": 274326,
+          "sha256": "1d144a282f686cadf4f4d160aadf96e0d8a0159958fb51061ecd483df9dceeea"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object29.bmd.mhd",
+          "bytes": 117866,
+          "sha256": "5a0971f018cc0f7bb0b8275f95feda3c4bbd2ed52c334d8e4df6bb36c54300f6"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object30.bmd.mhd",
+          "bytes": 164706,
+          "sha256": "ddc029e42738386aafadf526240c2b9199431a64393cf2571e291a997cbaef9d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object31.bmd.mhd",
+          "bytes": 18854,
+          "sha256": "d96a1af41388d25a60faac7955d1957f95992d657644f3854ea5ae61fddf5459"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object32.bmd.mhd",
+          "bytes": 18854,
+          "sha256": "a595cf966b8a9571784e8b18779df86dff559655bf04def0a758b1be28f6698c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object33.bmd.mhd",
+          "bytes": 25438,
+          "sha256": "c7a760a909331d55933d15ffde980e972e64a555fdff66be8e8b37721af6418b"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object34.bmd.mhd",
+          "bytes": 18682,
+          "sha256": "edd8af1fefd8c70a3e6fef3820435b1e01a62e35ff71430866cd1351946a4e66"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object39.bmd.mhd",
+          "bytes": 14118,
+          "sha256": "f61088169f043c8ef5c98d5ff788334b72814b658e367f6ef9eb3e96374874be"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object5/object40.bmd.mhd",
+          "bytes": 2334,
+          "sha256": "86c1b09293262743955b43787bc7f61ee37c64f4fd32dcfddbb2c180435bb2ca"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object7/object09.bmd.mhd",
+          "bytes": 13021,
+          "sha256": "6e2390e684448506b1e367d4c6f409a41997832f7b128600e9a1376be338f5e1"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object7/object10.bmd.mhd",
+          "bytes": 11047,
+          "sha256": "7fc1d1086e10c898042261e30ca0cfa98d5cc114ecf5ed8fdaa50c229dfb3685"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object7/object11.bmd.mhd",
+          "bytes": 4446,
+          "sha256": "f4295fadd7bccefa137ad4c53228e0a46ab3203416e1cf0a1dac36ba09a24dfe"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object7/object21.bmd.mhd",
+          "bytes": 4844,
+          "sha256": "9362ca31aef91cac4eccbe7d7f9d751fae8b644d274e97b89ff9ebcd38a43a6a"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object7/object38.bmd.mhd",
+          "bytes": 5450,
+          "sha256": "1da53257c1cb249f8e90fc30b4954a2ed16c237e8ed61d65656cd64cdc506dac"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object7/object39.bmd.mhd",
+          "bytes": 1362,
+          "sha256": "c1f21bc6f6a00221e7258c44599a23683cb28edb4e396011dbe04add86eba5b1"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object7/object40.bmd.mhd",
+          "bytes": 26242,
+          "sha256": "ea599c40f53b1903793e4805e50d3e17bb24c268d3ffc2c199b27c5f6c7064c1"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object7/object41.bmd.mhd",
+          "bytes": 26242,
+          "sha256": "dc06fa60385ba005bf45024618504d96f71efc53d214580e3e561471a16989f7"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object01.bmd.mhd",
+          "bytes": 202042,
+          "sha256": "a62c1ebe1a5c9e788d6a90a0aaa7a43150ddb6ac7f3a300ae2f747e93ffdee72"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object02.bmd.mhd",
+          "bytes": 67646,
+          "sha256": "d37444281d1156f1c24e8b76395b535f2ff7343072ef3cb80a3b59ab62d502d0"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object03.bmd.mhd",
+          "bytes": 62374,
+          "sha256": "182838a2970e3ff0f2c6e42b8810d4124ed15bbae0e85de6ed2708e16b26a20b"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object04.bmd.mhd",
+          "bytes": 7030,
+          "sha256": "998aae71af446e0467ba039203a9a3a90b861d45bc6d6df659b70f178161e8a1"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object05.bmd.mhd",
+          "bytes": 20570,
+          "sha256": "2d5a361e10959b4589181970fbe42ece09405fe17d843bdc1b47418ec4a1d102"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object06.bmd.mhd",
+          "bytes": 5946,
+          "sha256": "47a776e3122f3625ce2a2b2b9d56ce6b32901f7eb6c2f24a1ce75a39bd69600c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object07.bmd.mhd",
+          "bytes": 4050,
+          "sha256": "01676983cd9a60f316282f837d5684dfd512e4c975084d838a2296284919ddb1"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object17.bmd.mhd",
+          "bytes": 13066,
+          "sha256": "b2bd3ec5f7d0154fb7f70ed839902d6658c6ff58b0c45146455518fdf6288de9"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object18.bmd.mhd",
+          "bytes": 10310,
+          "sha256": "e18d18a1b25491bcddc204af101c6b1c23fc6c69df9d2e35dc9207545afa6deb"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object21.bmd.mhd",
+          "bytes": 46426,
+          "sha256": "7ee9f087968d851545115f127448379edac2ae1ff954e7ede25156744f97a09c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object22.bmd.mhd",
+          "bytes": 606,
+          "sha256": "49c3a052117aad836f4dd59fbaec3a14ff55c10001d7d73e98a07700f0ef175f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object23.bmd.mhd",
+          "bytes": 2270,
+          "sha256": "8b2623783ca2b4d27d70d52b49bcb1244e348981a61ecadfce6c0c0e69820a5d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object24.bmd.mhd",
+          "bytes": 1998,
+          "sha256": "c7d20981715d0343924d2fbdef3a4ff9d39f1004303193e40ab3061f253c2bc7"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object27.bmd.mhd",
+          "bytes": 15070,
+          "sha256": "0ca2ea5d93a6edf2d196924629fd82ab94ed0a1a8acd513df671e72d0c7195c2"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object30.bmd.mhd",
+          "bytes": 17954,
+          "sha256": "ebfda11e8814bffc3ea83c86d05bef7da552a10b3c41a4f312be8b0a5dce337b"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object31.bmd.mhd",
+          "bytes": 17954,
+          "sha256": "fea2593c6de1fe2e1f00360205660bdad205f48ca735c2d8e21a225ca3903906"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object36.bmd.mhd",
+          "bytes": 49086,
+          "sha256": "296c1460fd239a7e4db1fab9b80ca99b923709032790077f2c7032911a0eb4eb"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object37.bmd.mhd",
+          "bytes": 40342,
+          "sha256": "62339ead53afea6e06c3fb5b7cb6e908cc30e38e4e72cf664213972befbd01bd"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object8/object40.bmd.mhd",
+          "bytes": 1362,
+          "sha256": "c526f8b6231faac9b967184689f675d90e59c7af6591b33a70ae814dddf9d148"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object03.bmd.mhd",
+          "bytes": 13790,
+          "sha256": "cb909d60c73aee6b01017b9205596a8491cfd15299953625242f09c5357a73ae"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object08.bmd.mhd",
+          "bytes": 606,
+          "sha256": "3cabdf702673f62b9bd7253da59f34c205157414c25ec4bcd6f29dfb3084d008"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object10.bmd.mhd",
+          "bytes": 42666,
+          "sha256": "f6823235dfa85ad7bb8989cd7533fe8e689c5a6ccf0b995b596f28e258a8b071"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object11.bmd.mhd",
+          "bytes": 20622,
+          "sha256": "cd58041b8296b3050ab2ef6213faec92d370eb689968ca2d6ddef3a6e5552967"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object12.bmd.mhd",
+          "bytes": 19878,
+          "sha256": "75dd04a0ce1a268f909c7d98a0ef4b112d635cc7d452ba9154e24da6fdd3d78e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object13.bmd.mhd",
+          "bytes": 15184,
+          "sha256": "e493eb01b67aa4a9d2f68ae12b8cd3d568e531209e91f6c185b7c62b7943a58f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object14.bmd.mhd",
+          "bytes": 19878,
+          "sha256": "f42e0101281f19fb7b68790a9ef2ebb1e2ba53b7434f65fefd2bed23013bc274"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object21.bmd.mhd",
+          "bytes": 20214,
+          "sha256": "f07e575a4a7be2b0a133b92d8171b0d39348b0cdb3526a8dcf1edb375b403c08"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object22.bmd.mhd",
+          "bytes": 22338,
+          "sha256": "bc47298ea0187be08b42609df9de1603f0874e9cbb94b5983aaddb8cbe53afb3"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object23.bmd.mhd",
+          "bytes": 9406,
+          "sha256": "f712b384777d66761bf143b382e773e22c0fa0318df22eed3458194ebd4e4ee0"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object24.bmd.mhd",
+          "bytes": 8782,
+          "sha256": "d81f22ccd81a89ea1dff1657598c1777634299956617344776ac22e6ec7c9a53"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object25.bmd.mhd",
+          "bytes": 25594,
+          "sha256": "f81a9310f3d9c03a6ef5cfb21c5f7a685d92f97c2d3527e4baa6db6037b04ac8"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object26.bmd.mhd",
+          "bytes": 18550,
+          "sha256": "3b5e06423c60d71d0155d85320c2f54ccfa361f38b31a7bc940eed13c727027f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object27.bmd.mhd",
+          "bytes": 7162,
+          "sha256": "c3284070bcfe80ebd5f0b48ace9ab0ef2d7066b853cbbff4cb914d194414797c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object28.bmd.mhd",
+          "bytes": 8734,
+          "sha256": "b611a7df32d6565dfab77002dcb606c4073642c6b35bb2d8784fced57852ad9c"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object29.bmd.mhd",
+          "bytes": 7450,
+          "sha256": "c06a8c9861d82ff6dae7ec7ff45e192e9e05a8ff7a85efd08685e0eb51be52c8"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object32.bmd.mhd",
+          "bytes": 31386,
+          "sha256": "1cd00a5c7d5dfa6b2f041a56fc8f8c515e6b664f3fb555641cd303d5cd327604"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object33.bmd.mhd",
+          "bytes": 31386,
+          "sha256": "66a504e1ab21dcbf065ae3102f3077ff7dd46a113e600f1d9f0efc925f47e74a"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object40.bmd.mhd",
+          "bytes": 8142,
+          "sha256": "fe62b23a25844492faddbc23707f32875cb6eefc217165c94c8c343cfd17bdb0"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object41.bmd.mhd",
+          "bytes": 23134,
+          "sha256": "abb0c52657dabdf5fb283ea948296e3332bb35f57d5a7c8fd5631364d992874b"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object42.bmd.mhd",
+          "bytes": 12382,
+          "sha256": "9ca496037daa4324abc2bc52f0ca2e15bd1dc39bfcc5dbe20e74f0ed9a71f011"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object43.bmd.mhd",
+          "bytes": 15330,
+          "sha256": "212c14466d1d9190cfeb247739859add687875a9f457ab002a528c490a2f05a6"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object44.bmd.mhd",
+          "bytes": 9854,
+          "sha256": "b39de5125764721b8fb7544a58310d135cdace412205d6704d6c97d33a11e932"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object45.bmd.mhd",
+          "bytes": 27806,
+          "sha256": "703b4934193092df8ab784d75392de372c2fc5ea05d9c20adb1cc187bdd067cd"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object46.bmd.mhd",
+          "bytes": 15442,
+          "sha256": "02576c3a270764946ab3917ceaa8141dac4600ff2fb9fa065957e14a652c022f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object47.bmd.mhd",
+          "bytes": 28710,
+          "sha256": "4bdf4642d6b3d4f95f65af704123179ad7ede326b051b57ce548dba5d01921b5"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object48.bmd.mhd",
+          "bytes": 15474,
+          "sha256": "dfca33426235945419ff54770b5bf433cac4e4febe8314e8ef151000bb7a781d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object49.bmd.mhd",
+          "bytes": 85990,
+          "sha256": "676bf2a516441fdd682712dcab24bcebb875124158f9f5189868664ce8cb03f5"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object50.bmd.mhd",
+          "bytes": 62378,
+          "sha256": "e0969c4a2452100e78d89995ea96cfed3a9aa15534ba7e379ce7529215c03f0f"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object52.bmd.mhd",
+          "bytes": 38778,
+          "sha256": "00ab4564a50668b4c013f78a6d152eae127536acc489403f752fe37741be3c78"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object53.bmd.mhd",
+          "bytes": 13302,
+          "sha256": "f9d1460755dbe3d1d759254f4afd3a7e5f2c1bc1725a24ca641629d7ad58a0eb"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object54.bmd.mhd",
+          "bytes": 2526,
+          "sha256": "d2782b196fa26f1ccba5847a00003be00f4d33a4c61bd1ab124e212f6aabbb20"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object56.bmd.mhd",
+          "bytes": 7542,
+          "sha256": "196e9f1f1affd9687d2ed743689275b25fbf6c49fcd043d50db305a86bbf30df"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object57.bmd.mhd",
+          "bytes": 22478,
+          "sha256": "6c468c961f9128e383531f4e87dbb895fc31de53a76bddab2ab81753e40fe6de"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object59.bmd.mhd",
+          "bytes": 12046,
+          "sha256": "2e8e59e8b692980a4aa544c894a32c05a9efe496c303bf99e19920da94922c69"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object61.bmd.mhd",
+          "bytes": 2270,
+          "sha256": "9cfcf69e00f05f40261d8b64afe68b2fcf5139ac6b514c43237863478a3dec8e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object63.bmd.mhd",
+          "bytes": 20630,
+          "sha256": "f2d5d145b79dc2c04898976f8c6a393b19456eb96e0e2b0bfc19cd027ca4d99e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object64.bmd.mhd",
+          "bytes": 2388,
+          "sha256": "148bbfb7d8a159f7f87fa91679728e78dadf6b07a56672cf94067d5524e63771"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object69.bmd.mhd",
+          "bytes": 131710,
+          "sha256": "b150a5e115004aff6f3f5aab6648d8b3735563836c35d00c9061156fb44c339d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object70.bmd.mhd",
+          "bytes": 123070,
+          "sha256": "9405a1f474d819742a3dd8582dc89397a9df5131da17b157e76ef6f89163a3c1"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object71.bmd.mhd",
+          "bytes": 2270,
+          "sha256": "955a279cf61946531e6dbfeefb0918191d4bf42aa4f0d99ab9d3ed31839cd450"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object72.bmd.mhd",
+          "bytes": 181062,
+          "sha256": "2a46a49589c8a96381da42319c35efeeb2d57e22c8353948c0dcbb41fd423ad0"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object73.bmd.mhd",
+          "bytes": 19878,
+          "sha256": "a34d08e417fe5a11ae3a798a73d7028866338d9c1ee120c1d529d82371531417"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object74.bmd.mhd",
+          "bytes": 19878,
+          "sha256": "ff6eeae01407e9800295b246b03d5c4777a0df10047e464a11c62fc1f3cd1d74"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object75.bmd.mhd",
+          "bytes": 131710,
+          "sha256": "344b45749fb77e33e85903df373f7f4a7d8b20e98fdb89e05fd109582b46e517"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object76.bmd.mhd",
+          "bytes": 19878,
+          "sha256": "7ed097b06c0159fd8ba295cdd28df0c4269a63c62e2520876d75fd062484a9a9"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object77.bmd.mhd",
+          "bytes": 2270,
+          "sha256": "c250d0ac73563a7e61edaad1a58533fae17acdde341d9e0b9c03bb9ff432a270"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object78.bmd.mhd",
+          "bytes": 2270,
+          "sha256": "c8a3158cb4ebb42fb94c26e2fb9b90551835ace9821230600ab922042487cb3d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object80.bmd.mhd",
+          "bytes": 19878,
+          "sha256": "7c39f965a8f9f60ea9c8428e9962caaf2201e6630f96635f4621abcc8310f497"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object81.bmd.mhd",
+          "bytes": 8838,
+          "sha256": "da8481a473242b850cdad7434b7f80884ebd273379e471c922e3f350d55486b8"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object82.bmd.mhd",
+          "bytes": 5358,
+          "sha256": "e8ac91c20da51205688755b5c99a6f201e64c68ccd2d22679aaf8e382bade7e5"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object84.bmd.mhd",
+          "bytes": 2270,
+          "sha256": "e59ab0f96d3262c3cb79af5b95a013b1ef88345cc034beeed378296575bbe33b"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object87.bmd.mhd",
+          "bytes": 5562,
+          "sha256": "ca100ee1b5bfad15765d1a9bdda4f0f3904331493a9f56942b584f2182e499c6"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/object9/object88.bmd.mhd",
+          "bytes": 8818,
+          "sha256": "01271f841df3e205869ae39591f10fe676b2ac021ecbc5e5e86fa64e6b931fa5"
         },
         {
           "path": "Data/HDCache/Rebuilt-v2/player/angel.bmd.mhd",
@@ -3958,15 +6186,7 @@
           "path": "Data/HDCache/Rebuilt-v2/player/helmclass305.bmd.mhd",
           "bytes": 54950,
           "sha256": "4fccbbe616b36f140445fd92f1460c3d0b5f7f66cd48931b0df73335b3d8592a"
-        }
-      ]
-    },
-    {
-      "file": "MU-HD-v2-install-002.zip",
-      "kind": "install",
-      "bytes": 10874371,
-      "sha256": "47025e4c97b0eb97132a514fd63cca687912c8c4969d75de99dae58791e4284a",
-      "entries": [
+        },
         {
           "path": "Data/HDCache/Rebuilt-v2/player/helmclass306.bmd.mhd",
           "bytes": 90450,
@@ -4213,6 +6433,11 @@
           "sha256": "6eaaff0b396361261636d9946740ea2a234b8e5b27e364ad5e727874058e4db3"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/player/item2002_armor.ozj.mhd",
+          "bytes": 430552,
+          "sha256": "4e75cea0be98e90bb25c5bb57e5d22e9485354cd1fe6819bbe015dd0404cd3e5"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/player/item6001_armor.ozj.mhd",
           "bytes": 340095,
           "sha256": "8e204ea9d5fefd6db7523ff861aa5f2ea42950902b2e2dc676b54a241bd84f05"
@@ -4221,6 +6446,16 @@
           "path": "Data/HDCache/Rebuilt-v2/player/item761_armor.ozj.mhd",
           "bytes": 1356054,
           "sha256": "1a6c5a22d9eb653e36c1447132e3b4bb9fe6812be497e58d7072d73dcbc57baf"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/player/level_man02.ozj.mhd",
+          "bytes": 904918,
+          "sha256": "35e58be8b3ea13d92684889e7cbda87c6d0c1954a7fc8bffa9754d480c62e371"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/player/levelclass107.ozj.mhd",
+          "bytes": 1320105,
+          "sha256": "7e058620d979a5128a7b5bfb22901a7d56a784fbe330a469ded736071656d165"
         },
         {
           "path": "Data/HDCache/Rebuilt-v2/player/luckyitem/62/new_armor01.bmd.mhd",
@@ -4843,9 +7078,49 @@
           "sha256": "da98c63fcdcb14ccefe72ae3553b06696a0cbda7b0dbd6bf890ccf8701b018b8"
         },
         {
+          "path": "Data/HDCache/Rebuilt-v2/player/rfighter_hair.ozt.mhd",
+          "bytes": 4194370,
+          "sha256": "1b9dc2014be36c51b3d8559d5440100b8df9938914b1099be374c46fbe5a2b45"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/player/skin_barbarian_01.ozj.mhd",
+          "bytes": 814689,
+          "sha256": "07ce9a49534e5087a75a928a38ca9f15ca622350dd9e200393312320dd303aba"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/player/skin_special_01.ozj.mhd",
+          "bytes": 1027873,
+          "sha256": "0c602935f18e5b7847e652175139cfd146c48cf2e8bc9f0ee06459852c80e237"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/player/skin_warrior_01.ozj.mhd",
+          "bytes": 1006500,
+          "sha256": "a08b1d10f567b6d760b6daaaa49e31321b49a4e70ed35c69cddf053722fe3bef"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/player/skin_wizard_01.ozj.mhd",
+          "bytes": 996758,
+          "sha256": "e0acabaf0a473bdb7a434efd358e1acec6466d9394f994e482e2a1c9675d019d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/player/skinclass106.ozj.mhd",
+          "bytes": 1266870,
+          "sha256": "659f9dfaa759d2a1ad3aa5f9aaa3c5ac56152ef27453354648bfb718c52417fa"
+        },
+        {
           "path": "Data/HDCache/Rebuilt-v2/player/skinclass106_upper.ozj.mhd",
           "bytes": 440619,
           "sha256": "7e04b7a7cb245105f546419e354484d27bba602e5cb0d0632d44e73f7863b81a"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/player/skinclass106head_n.ozj.mhd",
+          "bytes": 256110,
+          "sha256": "006a5bf801e6f02f492267d23e88d5db8014e0710cf2df846acab6d204cdfa69"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/player/skinclass206head_n.ozj.mhd",
+          "bytes": 300129,
+          "sha256": "ffa918e3be66e725e12ef93abbf54371549d1d016770ac175d1870a7d6a124cf"
         },
         {
           "path": "Data/HDCache/Rebuilt-v2/player/skinclass306_upper.ozj.mhd",
@@ -4856,6 +7131,11 @@
           "path": "Data/HDCache/Rebuilt-v2/player/skinclass306head_n.ozj.mhd",
           "bytes": 226054,
           "sha256": "aa6a305f7d6ae720256aa5aa9421504e3633ce1bab8bf31923fb91aff4b8ee23"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/player/skinclass406head_n.ozj.mhd",
+          "bytes": 237720,
+          "sha256": "0092ff4b64c22be96a5460033024261ba0590a86d038042db9bc1aa06ce42c9b"
         },
         {
           "path": "Data/HDCache/Rebuilt-v2/player/skinclass506head_n.ozj.mhd",
@@ -4891,15 +7171,225 @@
           "path": "Data/HDCache/Rebuilt-v2/player/wing03.bmd.mhd",
           "bytes": 6103,
           "sha256": "fb3ad2f4ef8fb82de89e6b61388222154929eb89a46c8b6dc4f10f92e6e807f8"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/skill/swordeff.ozj.mhd",
+          "bytes": 414323,
+          "sha256": "18d00d9245d0d44f5300902debe954c4b6f325882558cd2a00a331c2511f0ded"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/world1/tileground01.ozj.mhd",
+          "bytes": 675158,
+          "sha256": "9b3e284142d70d334aa1bf2bf4ead7c6e92962cc3a41bf2f4fc0dcbc738a92ec"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/world1/tilerock01.ozj.mhd",
+          "bytes": 733805,
+          "sha256": "377452b9f7473ae66808451dceec597598850e7dd7ebfe427899eee76f58bcc0"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/world2/tilegrass01.ozj.mhd",
+          "bytes": 629861,
+          "sha256": "ccd7efa06e7865a501be4e3319ad30b5521aef385117828649f15a71e7136a41"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/world2/tilegrass02.ozj.mhd",
+          "bytes": 559577,
+          "sha256": "cbb36fc206e4af5f4c5990ee08fedad075c4a4e812525301c793d4c33c3aa6e7"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/world3/tileground01.ozj.mhd",
+          "bytes": 636446,
+          "sha256": "23dd38918747ab68d2149ae4d8b72fdc5d8c6cae0ed9dd0d9567953ad1a9c557"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/world4/tilegrass01.ozj.mhd",
+          "bytes": 658089,
+          "sha256": "7394cdf410ab41353fc21dbb833249d4ef2e6561ca1d888cea713cecb1145e3e"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/world4/tilerock01.ozj.mhd",
+          "bytes": 638075,
+          "sha256": "176654d3b4fe6bc4b8be36d9766c1806364f5acc6461e980f914e93c0ee95eda"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/world5/tilerock02.ozj.mhd",
+          "bytes": 586668,
+          "sha256": "c2088209f9586de753acc695aa4740779ea79227035b5a1ee3b8e562e22e028b"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/world5/tilewood01.ozj.mhd",
+          "bytes": 600401,
+          "sha256": "49e6e5f74cb2178e286f32b7b833069bb43db35a7a0ad3af60730c93cec6ed7d"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/world8/tilegrass01.ozj.mhd",
+          "bytes": 695821,
+          "sha256": "fdc63ded6ce671c7a3ac990a483e269cc1f829767ee80ec092d1b317aa1369ff"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/world8/tilerock04.ozj.mhd",
+          "bytes": 673408,
+          "sha256": "3f62337bcfa8880d8efa6a3e2b26a817dcf9965f431d25a7c29c32f70fb57036"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/world9/tilegrass01.ozj.mhd",
+          "bytes": 736569,
+          "sha256": "0cc3a9b49a6531c854f8cb0285997fd34b31500e0ece4552da61fc532981ffb9"
+        },
+        {
+          "path": "Data/HDCache/Rebuilt-v2/world9/tilerock01.ozj.mhd",
+          "bytes": 749359,
+          "sha256": "5de84e66441b56583c01413bb54d60c9d4fe338ff2ad1314e22d6861a0dcacff"
         }
       ]
     },
     {
       "file": "MU-HD-v2-references-001.zip",
       "kind": "references",
-      "bytes": 70606527,
-      "sha256": "0893bbbda761a6f2c6c7ca7652997cbb2a6c2dee6ee68937c0b6f875311bebdf",
+      "bytes": 137536683,
+      "sha256": "e6ee8e2b99006983c4f31c77ff856c4911316ee35eb198be781a45d80d0c8f5e",
       "entries": [
+        {
+          "path": "references/effect-fire02.png",
+          "bytes": 1238168,
+          "sha256": "f385378c19a60b1db2c79ae653bc8da275adc03251ec48cc93c36854da379e7d"
+        },
+        {
+          "path": "references/effect-flare.png",
+          "bytes": 1196595,
+          "sha256": "daf509e92727ce52a6406da3f5fcf325ee85d336cf535fefe2bb35a35eaab1a1"
+        },
+        {
+          "path": "references/effect-lighting_mega01.png",
+          "bytes": 568642,
+          "sha256": "3338a24f674f0c10a9c9aebc0c9a2f7e5bcc3d69d61572ec7d66cc86b7b4cd76"
+        },
+        {
+          "path": "references/effect-magic_b.png",
+          "bytes": 701699,
+          "sha256": "6f44324c28c434a6b527ebb120b4728efd9d8b9260b05883da1ea832d11cf894"
+        },
+        {
+          "path": "references/effect-magic_ground1.png",
+          "bytes": 1238964,
+          "sha256": "c1d8e2d7927c9e5be7f6b3bd1bdbd7fe2024083a240f0163d99d7bc233203cbf"
+        },
+        {
+          "path": "references/effect-magic_ground2.png",
+          "bytes": 1153659,
+          "sha256": "cd28bd907a30032cd96e4526f1d0d47009298af6e63de7555f939e9da2f10f3f"
+        },
+        {
+          "path": "references/interface-inventorybox2.png",
+          "bytes": 2082155,
+          "sha256": "70637a65e5e603ac916ab28532493c5842891c5520568415257056014f63bb8e"
+        },
+        {
+          "path": "references/interface-lo_back_im01.png",
+          "bytes": 1625559,
+          "sha256": "8296d92b1be1408f38da354af0d1859a368dc58fcb5c0fd5adb43f249abe686a"
+        },
+        {
+          "path": "references/interface-lo_back_im02.png",
+          "bytes": 2673388,
+          "sha256": "c21bb26ce788a96437d8e1895d118dc3947857231040730f65fea53340ce78e4"
+        },
+        {
+          "path": "references/interface-lo_back_im03.png",
+          "bytes": 2517032,
+          "sha256": "4fd55f00cfa5cc7b54693d8604dfcb977b80216acd2a57a38cd99a0c90ed55ac"
+        },
+        {
+          "path": "references/interface-lo_back_im04.png",
+          "bytes": 2225990,
+          "sha256": "7fd888e0691105934651f4b7f8f7c2f20764649dcf6ba2c49cff09ed2f22fd2e"
+        },
+        {
+          "path": "references/interface-lo_back_im05.png",
+          "bytes": 1940533,
+          "sha256": "ed736f3424b724baf8e0f79b233f7ab51f12a1a16e8de0b089f047bc3f35dd7c"
+        },
+        {
+          "path": "references/interface-lo_back_im06.png",
+          "bytes": 1983398,
+          "sha256": "6d59dc65af07cf88d7e4f66254de12f5336f0431a5eaf78da27d05f0671eb26e"
+        },
+        {
+          "path": "references/interface-newui_item_back01.png",
+          "bytes": 1139488,
+          "sha256": "7f0c6fbcbfb13a961a357eaa89d4d564d73b0b45ab91ae8c58d43acddbd7cb2c"
+        },
+        {
+          "path": "references/interface-newui_item_back02-l.png",
+          "bytes": 1197321,
+          "sha256": "187afe7eacf24ea331ab9489ed21cb2b900e4070dbbb4fcccfca48082206a9ef"
+        },
+        {
+          "path": "references/interface-newui_item_back02-r.png",
+          "bytes": 1250692,
+          "sha256": "d47135c24b6204d3c3e422d42400ce79f3ed32b65b39962ff50914fa2d3a33a6"
+        },
+        {
+          "path": "references/interface-newui_item_back03.png",
+          "bytes": 650374,
+          "sha256": "74a5510a463f5f077ffe17397a2ab25a298f33bd219bfb5247a92734b33b9858"
+        },
+        {
+          "path": "references/interface-newui_item_back04.png",
+          "bytes": 2045525,
+          "sha256": "008e6704cc0c9dd6026e265758833106eec8194e0ca6185c93edf90cc309d8e8"
+        },
+        {
+          "path": "references/interface-newui_item_boots.png",
+          "bytes": 2027675,
+          "sha256": "42d0c3d71780f146e0f1dd68a46e2b7a6af206d8e0c4e138c4a5719d43ff5d0c"
+        },
+        {
+          "path": "references/interface-newui_item_cap.png",
+          "bytes": 2042128,
+          "sha256": "a4fb341f4dfded16f2a192baba0a5756af540797031034b63f82095c66bd4e85"
+        },
+        {
+          "path": "references/interface-newui_menu01.png",
+          "bytes": 2496502,
+          "sha256": "e2267e136aefd5a967f75a7a0ad7e3d43a1b0ed64100ee7f53131739bb958ec2"
+        },
+        {
+          "path": "references/interface-newui_menu02.png",
+          "bytes": 2180995,
+          "sha256": "6575c09f3b1a4e6bc3284215316623a14217320c9ca785018ee7b732aac92d80"
+        },
+        {
+          "path": "references/interface-newui_menu03.png",
+          "bytes": 1408764,
+          "sha256": "edf0f5373c6ef40c85afe29554b306dc1624e898e75757a2db8661add531d4dc"
+        },
+        {
+          "path": "references/interface-newui_menu_blue.png",
+          "bytes": 1561758,
+          "sha256": "9992a8d942e77a59f1492b0f12b20a3453e579c863a729306391e037d790de96"
+        },
+        {
+          "path": "references/interface-newui_menu_red.png",
+          "bytes": 1707372,
+          "sha256": "219772ccbaa342390c82884573f65f82829de4616c39111db6f30e84298fbdc9"
+        },
+        {
+          "path": "references/interface-newui_msgbox_back.png",
+          "bytes": 2536682,
+          "sha256": "714ee7f3f8c4966c1f7abe743a40f3b88ea16fbd6c11b05a38e1d8f1896a5fda"
+        },
+        {
+          "path": "references/interface-newui_skillbox.png",
+          "bytes": 1170862,
+          "sha256": "1130614194747596f904d47f3a906287bb1a0a162302f2c9dab1c1bacaa4e9b4"
+        },
+        {
+          "path": "references/interface-newui_skillbox2.png",
+          "bytes": 1301283,
+          "sha256": "e15e363554ff19ea64153dd1514889aaf88115b5352c7b0750455e840538a959"
+        },
         {
           "path": "references/item-archangelusweapon.png",
           "bytes": 2470518,
@@ -4914,6 +7404,11 @@
           "path": "references/item-bow01.png",
           "bytes": 1866151,
           "sha256": "d5b5ebbefbb9e5c031dda12895270451289fa2cffd1506d34f00ada4a74fc9ce"
+        },
+        {
+          "path": "references/item-demonicstick.png",
+          "bytes": 1945776,
+          "sha256": "951db8d7f63f6da83127f5d1bebf925ddc1529b4f60def5729290c04a1d3eec0"
         },
         {
           "path": "references/item-elfin_wing.png",
@@ -4941,6 +7436,46 @@
           "sha256": "75c0293876f8a190253bfcd032dcfb4e0d468ca49bd5258a75cb38bcec938c98"
         },
         {
+          "path": "references/logo-dk_body.png",
+          "bytes": 2211721,
+          "sha256": "9ff6dfd4ba776496ea2ff41ec36812fbed2eae2b88ba315d6b38191df8e9740a"
+        },
+        {
+          "path": "references/logo-dk_face.png",
+          "bytes": 2151663,
+          "sha256": "2de8b1a234a2b73cecc25e42a1c8f957480a1279e8c798901f24bb9e6efc865d"
+        },
+        {
+          "path": "references/logo-mu-logo.png",
+          "bytes": 1021751,
+          "sha256": "fd52e1ca2919d15220b89e3a3a59a1ef7c186a298ad21db27fe7faf77eb457cd"
+        },
+        {
+          "path": "references/logo-mu-logo_g.png",
+          "bytes": 844315,
+          "sha256": "4da0c470229edbb298a21de90110a1acd49a457796acf59b6cbc2a76f673ed2f"
+        },
+        {
+          "path": "references/monster-bbb01-ozt.png",
+          "bytes": 1815729,
+          "sha256": "f67e5579d20c1914894063e78c12979f84215c23f6baefd47039c3e25bbbd7bb"
+        },
+        {
+          "path": "references/monster-bbbb.png",
+          "bytes": 820246,
+          "sha256": "4892763bb39659b9174edbbfed74bdecb3aa51a129f3691833872867f7d92a54"
+        },
+        {
+          "path": "references/monster-bbbb00.png",
+          "bytes": 2228173,
+          "sha256": "5c77d1d77eb086d26c8f586d01854d1e7e2673020bfa5b5d845114716ab21d57"
+        },
+        {
+          "path": "references/monster-bbbb02.png",
+          "bytes": 1372604,
+          "sha256": "a047db35e9706b5827a4f078726159c9accf36e85a637846881dbdcea54a638d"
+        },
+        {
           "path": "references/monster-bladehunter.png",
           "bytes": 2352580,
           "sha256": "bad49c8a18cba9beea3b1d0368bab7bc2d7755621816e8fee6ef9a9774d8c035"
@@ -4956,6 +7491,11 @@
           "sha256": "f93c8dbaf28cf9b8b7054b75fe739f9ea01fb24390930ce71a2ef822ab7afe67"
         },
         {
+          "path": "references/monster-cundun1.png",
+          "bytes": 2957534,
+          "sha256": "0fed08492fe05be4d021a0456d8307e56b1bb7a0f8b440def12da7c6c3f90121"
+        },
+        {
           "path": "references/monster-cundunhead.png",
           "bytes": 2884974,
           "sha256": "79720cf8b9c529607f79eb2bb2addd277d5d74e4e87483bd254817ec38d5d2c5"
@@ -4966,9 +7506,39 @@
           "sha256": "6755f8840e8bb99bc2f4cc4abe08b11cbedccd357e9868f5445ab82c17798f37"
         },
         {
+          "path": "references/monster-drr_01.png",
+          "bytes": 2734664,
+          "sha256": "b438ed08857e9a09d86e723285d4b0af13427b9d1b246d2ff57a937e8f1392a9"
+        },
+        {
+          "path": "references/monster-drr_02.png",
+          "bytes": 2564499,
+          "sha256": "323b387b44a12d361078134b7899c7a3261bfbde8c1b06c210f6613b0f0e0565"
+        },
+        {
+          "path": "references/monster-drr_03.png",
+          "bytes": 2392616,
+          "sha256": "5f6987104f554c6eac0ae2b9623f7df01ab71b3b55370f27795ac9084c37974d"
+        },
+        {
           "path": "references/monster-gallia_dragon_wing.png",
           "bytes": 2236154,
           "sha256": "2e59fbed879cc652ba880b06b49adcd780c5e8f41ab476c0bb55a8fb898e7643"
+        },
+        {
+          "path": "references/monster-ho9_11.png",
+          "bytes": 2645869,
+          "sha256": "ffd6f887dd453ced2a72bbe602762bd8574610722d7888a470d2c109de8d5df5"
+        },
+        {
+          "path": "references/monster-ktutl.png",
+          "bytes": 3170773,
+          "sha256": "3f6abc64cd58fba7f06b3d0d03b687069247c5c84b6adcaf2b4a733e24f77993"
+        },
+        {
+          "path": "references/monster-magic_bb-ozt.png",
+          "bytes": 1519630,
+          "sha256": "7eb9c9a9bb8860514ce5e0a6a8ba57508e0e79d87d0606454031dd3b16615230"
         },
         {
           "path": "references/monster-medusa01_wing.png",
@@ -4976,9 +7546,72 @@
           "sha256": "e292fcb42a5c72c9de59ff45fe8374280d1dc0bf2cfb034556cb41cdb0f2c58c"
         },
         {
+          "path": "references/monster-p_d-ozt.png",
+          "bytes": 2415278,
+          "sha256": "f98a666a600b8e0f0c59922e6da8bd451729988b3d0628bbba634498d9487c61"
+        },
+        {
+          "path": "references/monster-p_d.png",
+          "bytes": 2419155,
+          "sha256": "71dc0af62a3a222feadb0e97a6d92744a5d513f81fa15a4932a8382f8118807d"
+        },
+        {
+          "path": "references/monster-pnix.png",
+          "bytes": 3038501,
+          "sha256": "0c490078a0f2817f89a84aa116813d43ca2dafc69ac0f18b5e9babf70e9d44e6"
+        },
+        {
+          "path": "references/monster-snow_queen01.png",
+          "bytes": 3339592,
+          "sha256": "553965647a64ff9352c8e3d8e6ae604602a9d0e1b7e7b084273a1428fb867d9c"
+        },
+        {
+          "path": "references/monster-snow_queen03.png",
+          "bytes": 2875163,
+          "sha256": "825c48555c19ba18b70dad4d17490f8e9021cad65a804f824c46b7e5f1b2a441"
+        },
+        {
+          "path": "references/monster-snowking.png",
+          "bytes": 3179639,
+          "sha256": "c0461bd5ca063d7fe8466ca8b466f65ec5d956ccf68059b9c00ba9221a3b0fe8"
+        },
+        {
+          "path": "references/npc-birdnpc.png",
+          "bytes": 2760045,
+          "sha256": "09c42899478f31a69c87c2fee4161235e0663d6ed60bcf3597b0166eac8c18cb"
+        },
+        {
+          "path": "references/npc-dksbody-ozt.png",
+          "bytes": 1548725,
+          "sha256": "514fadd423a79ed58844d00062b1cb3f17438b4b8771f71289e3306bc6d0a2e7"
+        },
+        {
           "path": "references/npc-duprian_head.png",
           "bytes": 2388692,
           "sha256": "0a6ba152465d02c95ddec63eb7b90273dbf7c9cd6b20d248617de659d7498bca"
+        }
+      ]
+    },
+    {
+      "file": "MU-HD-v2-references-002.zip",
+      "kind": "references",
+      "bytes": 139960531,
+      "sha256": "3d545997dbfa9fa3dfdb903040aa0afa93f8dec0dae54d551a325dc3caaca24f",
+      "entries": [
+        {
+          "path": "references/npc-girl_a.png",
+          "bytes": 3397555,
+          "sha256": "d3805731c6cf0ccb916fec34a150646aee9fc7f5adea5aca8c1a30580bca701b"
+        },
+        {
+          "path": "references/npc-girl_b.png",
+          "bytes": 3130945,
+          "sha256": "6ea53af8b39845040d649c962093344fb371f507037a845c4af63d81b0de2602"
+        },
+        {
+          "path": "references/npc-goblinmaster.png",
+          "bytes": 3114400,
+          "sha256": "6ac36313846b66e36f1e5e5268479677cd38ecdfb45a39d55725f8c8080ed3ae"
         },
         {
           "path": "references/npc-head_02.png",
@@ -4986,14 +7619,119 @@
           "sha256": "6f955f8424ef70dca693081fb379d95ea75989ec692bcb7fdc7371b92d45a3f0"
         },
         {
+          "path": "references/npc-head_12.png",
+          "bytes": 2251123,
+          "sha256": "5f7851e32994ffdf52acc6cf3f038ae02cfca7ca970909e561bc512d62bca027"
+        },
+        {
+          "path": "references/npc-hpp.png",
+          "bytes": 1827938,
+          "sha256": "75ffc42ccb3fb51b3fb978eec59370de38cef8c6541ba2e261ad01cdd0c814fc"
+        },
+        {
+          "path": "references/npc-lower_12.png",
+          "bytes": 2873053,
+          "sha256": "a55d1114c85ff200316240e2144ed51f192240304c515c932c7f9865c3e05ebc"
+        },
+        {
+          "path": "references/npc-lplower.png",
+          "bytes": 2978122,
+          "sha256": "b0674726b8bde86163e2ae741beba241bd703521d518f29675eabdfc17b35d56"
+        },
+        {
+          "path": "references/npc-lptgq.png",
+          "bytes": 3698549,
+          "sha256": "0c52ddcf166bcc58842da9085e11f8a0b94bfd5b3a987c4f881b7079d07667a7"
+        },
+        {
+          "path": "references/npc-lpwing.png",
+          "bytes": 1584805,
+          "sha256": "080f38faf918146dfd2353c943707c08a209bbb04af6883a5947ff92643f97f2"
+        },
+        {
+          "path": "references/npc-magic_shop01b.png",
+          "bytes": 2511457,
+          "sha256": "d2791173828c57166ad6bf14ca6d1f06f566e44c172d459407d378e7194e5b14"
+        },
+        {
+          "path": "references/npc-man.png",
+          "bytes": 2926831,
+          "sha256": "a0006ee613d269f5addf29d17de12fd68e30c9047652b25313dada37434ac2a2"
+        },
+        {
+          "path": "references/npc-ob.png",
+          "bytes": 2193094,
+          "sha256": "3b7aaa25436487630bfc6788d099370ca1e1874d3053226e3bfd129036da20e8"
+        },
+        {
+          "path": "references/npc-sebina.png",
+          "bytes": 2982471,
+          "sha256": "33f2ec17f451314f07ac5bed173b66756023bbaaf8f54892f06c0c74d4aada8b"
+        },
+        {
           "path": "references/npc-skin_special_01.png",
           "bytes": 2729336,
           "sha256": "30abfc8c2a92fe1971687e4c16f9ac59a7cd83c6ffe674c27f26b769980850b8"
         },
         {
+          "path": "references/npc-smith.png",
+          "bytes": 2757914,
+          "sha256": "6cc939200f289b74b44e84500858257d5ef0be57213b6978f0f601fa46417e13"
+        },
+        {
+          "path": "references/npc-snow_girl.png",
+          "bytes": 2603839,
+          "sha256": "bef82f7b76b792dbbcef19a927728ee2003914a0df5db89dc2ad6d651fae8852"
+        },
+        {
+          "path": "references/npc-snows.png",
+          "bytes": 2407035,
+          "sha256": "ac6ddd2cdccd642dd18c0b5736cbebeacd7689222c4c182626912167340154b7"
+        },
+        {
+          "path": "references/npc-treasure_chest.png",
+          "bytes": 2832214,
+          "sha256": "18a51f8b94f900818e654051daac8eb002a313c9163392c8ed99943008e5aeff"
+        },
+        {
+          "path": "references/npc-upper_12.png",
+          "bytes": 2555214,
+          "sha256": "1874c71580e2bb26f5a5615b424b4c4eb02c4420aecab810051a4afa989063d1"
+        },
+        {
           "path": "references/npc-w_merchant_a.png",
           "bytes": 2938602,
           "sha256": "edbd6209fd3215c90a2550693066eb65422008503bb3368ae41dd80e00beb5f6"
+        },
+        {
+          "path": "references/npc-w_merchant_b.png",
+          "bytes": 2743926,
+          "sha256": "5360085817a240d0ba8a4e8fd776153a9eec2e449d606c6317272414b250229d"
+        },
+        {
+          "path": "references/npc-wmerchant.png",
+          "bytes": 2868583,
+          "sha256": "00aeb0d3dadd94fb52fe9253c93d50d146130d4e63e59e2bee26ed70bda1e87b"
+        },
+        {
+          "path": "references/o1-c_wall04.png",
+          "bytes": 3709956,
+          "sha256": "6bd2f9fd191d365fbb480a9a83fb35e6eb5f484925ca0247ffec5640c648e346"
+        },
+        {
+          "path": "references/o1-tile_house01.png",
+          "bytes": 3949469,
+          "sha256": "3a4893d57d0f768c6546943f2e63f43d98dca027c74d33b5b90da49dfcf45a07"
+        },
+        {
+          "path": "references/o3-house_stone_out.png",
+          "bytes": 3942111,
+          "sha256": "9a673203cad920cd39033dc9cad5f7f7967697f01d8576598c745023f9b8535b"
+        },
+        {
+          "path": "references/o4-wood02.png",
+          "bytes": 1540384,
+          "sha256": "21914410acf7281c15e8827ef6ab9ee3196af2e03db353408ba61f6f5fadae1c"
         },
         {
           "path": "references/player-armor_upper.png",
@@ -5006,6 +7744,11 @@
           "sha256": "33fa1e249646106c4387a6c80eeeaadbd93147b682c2fc881ee8f2f99ffdf6ab"
         },
         {
+          "path": "references/player-item2002_armor.png",
+          "bytes": 2640362,
+          "sha256": "ec8b73a51d04c2c9e85be77aea861bc16ebcf71b9988b1b4a75b1279f2137787"
+        },
+        {
           "path": "references/player-item6001_armor.png",
           "bytes": 2405290,
           "sha256": "a2c0cdea7bf3d9183440069d60d1bf8e342c725c11d5935586bc4423dd606293"
@@ -5016,9 +7759,59 @@
           "sha256": "d9293cbf53ca602cdd55aebde150aa6dc1911b0a3549c5fcdaab1cb362e38b73"
         },
         {
+          "path": "references/player-level_man02.png",
+          "bytes": 2225002,
+          "sha256": "7e6cec414b99d3067605770d6593c57a749807c9958c8959a56ec73a629fa39c"
+        },
+        {
+          "path": "references/player-levelclass107.png",
+          "bytes": 2624826,
+          "sha256": "30050c2083b4ae8d810e670d61824b5cda65deab8c15486ec097eecb731e8391"
+        },
+        {
+          "path": "references/player-rfighter_hair-ozt.png",
+          "bytes": 1606712,
+          "sha256": "84bfdd64ea3425cf512f9a3fb79ba1d0669a485c8bbe07a01e7b2e9f48d0de35"
+        },
+        {
+          "path": "references/player-skin_barbarian_01.png",
+          "bytes": 2133812,
+          "sha256": "0ff07c0e6c8b94efe7d73b62239ff8f2aaef316707597a1e238df38301b58b5b"
+        },
+        {
+          "path": "references/player-skin_special_01.png",
+          "bytes": 2044280,
+          "sha256": "2a916cde1957a3f1aad19a4397a7c6e6f74a48f8a448467c96caeec063b70163"
+        },
+        {
+          "path": "references/player-skin_warrior_01.png",
+          "bytes": 2174889,
+          "sha256": "92d033a8307b474fe101d6dd17563f107eb965278185229bf4402f7b75c49798"
+        },
+        {
+          "path": "references/player-skin_wizard_01.png",
+          "bytes": 2227371,
+          "sha256": "9b143e42975ae5fbcd1076f0eaa21ec874c9638d816e43bb88b6226ca5997ce3"
+        },
+        {
+          "path": "references/player-skinclass106.png",
+          "bytes": 2268111,
+          "sha256": "c5d8215179370abdfa00ca1bf9f19c4bebbde2cb2ef86f8dfa6259d89716aeb2"
+        },
+        {
           "path": "references/player-skinclass106_upper.png",
           "bytes": 2754622,
           "sha256": "0a61d49b24c25479a53cf0df5f3c77368bb7af8e211adc90ddb1a8a2e9124c8b"
+        },
+        {
+          "path": "references/player-skinclass106head_n.png",
+          "bytes": 2800905,
+          "sha256": "fe5305dcfc2c93caf134b91d85909b9e12b5a62acf22829dc4c73861046eaf60"
+        },
+        {
+          "path": "references/player-skinclass206head_n.png",
+          "bytes": 2424869,
+          "sha256": "6db0e965076c1a14b551a1cd24a1ccde077806c060e16ad9d82fec4cc8d9a509"
         },
         {
           "path": "references/player-skinclass306_upper.png",
@@ -5029,6 +7822,11 @@
           "path": "references/player-skinclass306head_n.png",
           "bytes": 2393936,
           "sha256": "e7fbf42127c14d1a0a9c8877b8930fc6b2830718153e8a9672385d651fff32c9"
+        },
+        {
+          "path": "references/player-skinclass406head_n.png",
+          "bytes": 2599886,
+          "sha256": "a1790a2db8dbd92c84b318b85a8eafa439dec40fe13b7b00e6ad48df571845a8"
         },
         {
           "path": "references/player-skinclass506head_n.png",
@@ -5046,54 +7844,192 @@
           "sha256": "389314e55ac1054da3b319ae4baf6b7f768254bce72c69ec509dd7b06d4f1ba0"
         },
         {
+          "path": "references/skill-gmmzine.png",
+          "bytes": 1621304,
+          "sha256": "b6fffdffed8c7a5edad7ea0ef708b9add0f846347f689974e3fc59ffa3c3c605"
+        },
+        {
+          "path": "references/skill-pinkwave.png",
+          "bytes": 1250615,
+          "sha256": "7823e340901843ebd93ac6a04f022f40efb9ef9a421b55c78b7a7295c06a9cc5"
+        },
+        {
+          "path": "references/skill-swordeff.png",
+          "bytes": 1188302,
+          "sha256": "7c989de69176d2af17c309c3a0bfcf921c74d5cfb091a70c15b0330edd168b14"
+        },
+        {
+          "path": "references/skill-twlighthik01.png",
+          "bytes": 887211,
+          "sha256": "3116b321b941001b0024c7c5ed71ba8884fa1aab72e4f63be10adc2e9e6b96e9"
+        },
+        {
+          "path": "references/w1-tilegrass01.png",
+          "bytes": 3225693,
+          "sha256": "f217356d126d935508652bc46ce75aa43a39536e28a6ae40dc0cc1e836540686"
+        },
+        {
+          "path": "references/w1-tileground01.png",
+          "bytes": 4028290,
+          "sha256": "85855306d438b8b0d8e83b1344389acf0c0306ee739131223b0e1ce285d7eb52"
+        }
+      ]
+    },
+    {
+      "file": "MU-HD-v2-references-003.zip",
+      "kind": "references",
+      "bytes": 57949279,
+      "sha256": "169c5fe9f24e20d5790fc4c37337596eb1bb0048696d9d11990468370ec34d89",
+      "entries": [
+        {
+          "path": "references/w1-tilerock01.png",
+          "bytes": 4197494,
+          "sha256": "e2011b69d398b53a7f3d8b9e51b6f37a8e4e8381692c6ec5d376b370efa7d2bd"
+        },
+        {
+          "path": "references/w2-tilegrass01.png",
+          "bytes": 4169940,
+          "sha256": "40f8e9e86d4aebae395d300c392cb6895f9d9fb6a37cf6b67860df2e8788a930"
+        },
+        {
+          "path": "references/w2-tilegrass02.png",
+          "bytes": 3947193,
+          "sha256": "a93f628815cce76be936aee6ae1a8a13434bd773d64394245e9d077760d11f75"
+        },
+        {
+          "path": "references/w3-tilegrass01.png",
+          "bytes": 2564984,
+          "sha256": "169c6a194b9aceb752b664c3d14290fbcd4d3c26b21fcfba0ec51f48cdc107ba"
+        },
+        {
+          "path": "references/w3-tileground01.png",
+          "bytes": 4325167,
+          "sha256": "5a2ebfcb7e0fc1c7dd11eceead9767ab51316bafea746349278f90f1cfc40885"
+        },
+        {
+          "path": "references/w3-tilerock01.png",
+          "bytes": 2546022,
+          "sha256": "5aa1462601eb4f4deaa2c173e2310cd24187fe1ff9aad50fc71c300ca31bc381"
+        },
+        {
+          "path": "references/w4-tilegrass01.png",
+          "bytes": 3703940,
+          "sha256": "5654b563e62f59fd9c6ffd961f17f96ffdfb7e7640c45c8f864c717ca64464df"
+        },
+        {
+          "path": "references/w4-tileground01.png",
+          "bytes": 3567268,
+          "sha256": "22cbe1f7c025a8b145c8f6d588ae8793e3553936e31d15932d00c735aa5373f7"
+        },
+        {
+          "path": "references/w4-tilerock01.png",
+          "bytes": 3914847,
+          "sha256": "5ad851e5e9735b81dd8dc475deda9679a9c97f46bc9f406a9ed2e93a677152aa"
+        },
+        {
+          "path": "references/w5-tilerock02.png",
+          "bytes": 3887025,
+          "sha256": "46ece01230d2a332ebe5361154d8f153b1840b6c8b34f242bdd1c1d51eab8368"
+        },
+        {
+          "path": "references/w5-tilewood01.png",
+          "bytes": 3942297,
+          "sha256": "c757b1ae36cf7ad6b80d9d12fdfd73eac1752d1ccb8006d555eae5aa37cdf84d"
+        },
+        {
+          "path": "references/w8-tilegrass01.png",
+          "bytes": 4203217,
+          "sha256": "962a8e46ad8ffa27eccbbed7d9c7617f8fb4719f82cf05740fce5394ca261ec4"
+        },
+        {
+          "path": "references/w8-tilerock04.png",
+          "bytes": 3755153,
+          "sha256": "df7621023ac6a77bc99fdb96f9ccb334d722b5e5e53dcb26ae6f677f2b1456d7"
+        },
+        {
+          "path": "references/w9-tilegrass01.png",
+          "bytes": 3946560,
+          "sha256": "9d65da0a25d84a4b9b485b1297689c1025a4659b4c1082a5bec575249cedb937"
+        },
+        {
+          "path": "references/w9-tilerock01.png",
+          "bytes": 4198190,
+          "sha256": "0f6fd50c81dd2d2a45bc61c376a4092582408143abd945c144083f92695b792d"
+        },
+        {
           "path": "evidence/art-plan.json",
-          "bytes": 8315,
-          "sha256": "e57414c01ef3b9a76ae6754cc82f21d8c01c2f94c50e87401609a4c935cc2341"
+          "bytes": 16569,
+          "sha256": "1b9f74b67e67fbadf8ab95128336ce071b940924e62c36143768c66b036bf6ec"
         },
         {
           "path": "evidence/art-references.csv",
-          "bytes": 7094,
-          "sha256": "173dfd3281f720a938ca4eab6814ec566ad9479a7989ebedba178de3c4057e57"
+          "bytes": 33501,
+          "sha256": "0f082f51deb50ce46386c8a9e26296605e1072ce1d8d179df7cce73481dae92a"
         },
         {
           "path": "evidence/bake-summary.json",
-          "bytes": 8704,
-          "sha256": "9244443542633c9b47462f884d197c81980d3112ee1fcb23d1eec7d7a67f420e"
+          "bytes": 41614,
+          "sha256": "49af65e21901b25bbfbcdf06c3ee9f08ba3101d600c582c41af28f8ed2573281"
         },
         {
           "path": "evidence/blender-uv-bake.json",
-          "bytes": 2144,
-          "sha256": "2b9d1d6dd87f53b9ec8b9b1fe9559520025cfa24cbef0a62d4639cf2a6b6a805"
+          "bytes": 19479,
+          "sha256": "519b90df60565168e5483eff5fd213e7c46fa7f4350d5a475e67536e5661eb91"
         },
         {
           "path": "evidence/coverage.json",
-          "bytes": 1470,
-          "sha256": "82827d1fd6bced78e9288281ac616c989401db66a30fb2d5c09850fc69093f92"
+          "bytes": 2772,
+          "sha256": "9184778c6fed91b6d4314756dc61b04602668026f634bd43ca10937838378dd5"
+        },
+        {
+          "path": "evidence/imagegen-prompts.json",
+          "bytes": 45679,
+          "sha256": "9b4d1b1c5fc1af78515c31ad4c5fabc17972072f47ec32d2631751e4150c9714"
         },
         {
           "path": "evidence/model-summary.json",
-          "bytes": 739,
-          "sha256": "ebc875ad185e9e84703146da81e80c95f1106e9b94bb718f5623dc21baa44cea"
+          "bytes": 9305,
+          "sha256": "967236e7fffad3996482db3c31a4e910a95b1a855ee4baa8a2e879be9a709c75"
         },
         {
           "path": "evidence/models.csv",
-          "bytes": 254020,
-          "sha256": "518c0e7fbc3d36686b729b690700976057ad8d18a5f73411f8f3522e15d7a29b"
+          "bytes": 746759,
+          "sha256": "0f559755b010e2829422a438de8899c4d03697eab5c7e13d8975c531a9c3b3df"
+        },
+        {
+          "path": "evidence/named-npc-routes.json",
+          "bytes": 2472,
+          "sha256": "52c6d882f2fd561d5e47b6018adb8567ff4a2758a6fe338a8d0e63b3f8e2eadf"
+        },
+        {
+          "path": "evidence/seven-base-professions.json",
+          "bytes": 9237,
+          "sha256": "348d808a7ea859441be9936500715470d71e06b330ee5ae000316dcd2743071a"
+        },
+        {
+          "path": "evidence/source-match.json",
+          "bytes": 1673,
+          "sha256": "9d3d212ec9ea2bb26bf033246bb93198a1593261ff22d523a955539f90f99e6f"
+        },
+        {
+          "path": "evidence/stage-b-provenance.json",
+          "bytes": 26681,
+          "sha256": "1588b966fdad8b19a1e56da7c8405ff014ef106d9d3723a0def96d4eace197bb"
         },
         {
           "path": "evidence/texture-summary.json",
-          "bytes": 641,
-          "sha256": "ef7852e2c62f1271b5458210b9dbc9b18960a9f51dd64ca5c5cdb4515e37054e"
+          "bytes": 258,
+          "sha256": "7a212f0d306b646380205fbfb4ddc2e1f4a57276ef192d950289c247f053040a"
         },
         {
           "path": "evidence/textures.csv",
-          "bytes": 13992,
-          "sha256": "194f6bf4bb37e9716dd417df8a835ee1b3b7d7619759a5d8340240da4b14d0b2"
+          "bytes": 54146,
+          "sha256": "2015db0472b0bcd68a1c3ebcaef59a0680f3282bfdf42655661b0e6878e54de0"
         },
         {
           "path": "evidence/uv-coverage.json",
-          "bytes": 14452,
-          "sha256": "93256561eaa908dc91c809d83424bfcbd7cf12881b25073cfac46798c14c7e54"
+          "bytes": 65873,
+          "sha256": "c18862259880adf08e8b0eb23770a32499490a3b0034189b951bd8cf418aa81d"
         }
       ]
     }
@@ -5106,13 +8042,13 @@
     },
     {
       "file": "overhaul_package.py",
-      "bytes": 32679,
-      "sha256": "cddc8a7047c53976eca2192edfbf312021985bf23f4064a4f3ab9084c4d5b61b"
+      "bytes": 32787,
+      "sha256": "b488e1f11cda87ec9ae56be700c5bd22cbc8f302946b42a1a9c35e579c6be293"
     }
   ],
   "verified_evidence": {
-    "registered_candidates": 29,
-    "accepted_references": 27,
-    "imagegen_baked": 27
+    "registered_candidates": 138,
+    "accepted_references": 112,
+    "imagegen_baked": 112
   }
 }
