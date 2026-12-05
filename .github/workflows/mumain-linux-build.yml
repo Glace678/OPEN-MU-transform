@@ -67,16 +67,13 @@ jobs:
           sudo apt-get install -y python3-venv libxi6 libxrender1 libxxf86vm1 libxfixes3 libxkbcommon0 libsm6 libgomp1
           python3 -m venv "${RUNNER_TEMP}/hd-venv"
           "${RUNNER_TEMP}/hd-venv/bin/pip" install --disable-pip-version-check -r tools/hd-remaster/requirements.txt
-          archive=blender-4.3.2-linux-x64.tar.xz
-          curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error --retry 3 -o "${RUNNER_TEMP}/$archive" "https://download.blender.org/release/Blender4.3/$archive"
-          printf '%s  %s\n' 4da1c956673c0485e63054e563ee69198cc8f80d8157dd7592dffc8a6a5592e6 "${RUNNER_TEMP}/$archive" | sha256sum --check --strict
-          tar -xJf "${RUNNER_TEMP}/$archive" -C "${RUNNER_TEMP}"
+          bash tools/hd-remaster/tests/install-blender-ci.sh
 
       - name: Configure CMake
         run: |
           ab=()
           if [[ "${{ matrix.editor }}" == OFF ]]; then
-            ab=(-DMU_HD_VERIFY_AB=ON "-DMU_HD_VERIFY_PYTHON=${RUNNER_TEMP}/hd-venv/bin/python" "-DMU_HD_VERIFY_BLENDER=${RUNNER_TEMP}/blender-4.3.2-linux-x64/blender")
+            ab=(-DMU_HD_VERIFY_AB=ON "-DMU_HD_VERIFY_PYTHON=${RUNNER_TEMP}/hd-venv/bin/python" "-DMU_HD_VERIFY_BLENDER=${RUNNER_TEMP}/mu-hd-blender/blender")
           fi
           cmake -S MuMain -B MuMain/build-linux -G Ninja "${ab[@]}" \
             -DCMAKE_BUILD_TYPE=Release \
