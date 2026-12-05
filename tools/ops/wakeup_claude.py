@@ -118,7 +118,12 @@ def wait_until(target_time):
         sys.stdout.flush()
 
         # 根据剩余时间调整 sleep 间隔
-        sleep_interval = 1.0 if remaining < 60 else (5.0 if remaining < 3600 else 15.0)
+        if remaining < 60:
+            sleep_interval = 1.0
+        elif remaining < 3600:
+            sleep_interval = 5.0
+        else:
+            sleep_interval = 15.0
         time.sleep(sleep_interval)
 
 
