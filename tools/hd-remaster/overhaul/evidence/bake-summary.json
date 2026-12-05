@@ -1,0 +1,255 @@
+{
+  "schema": "openmu-hd-v2-bake-1",
+  "scale_fallback": 8,
+  "max_side": 2048,
+  "baseline": false,
+  "all_textures": false,
+  "plan": {
+    "player-skinclass606_upper": {
+      "path": "Player/SkinClass606_upper.OZJ",
+      "source_sha256": "dd5f9cb8da05aa8368d10ed803e6406be48c912fda7b10542fc96cf622386066",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "player-skinclass306_upper": {
+      "path": "Player/SkinClass306_upper.OZJ",
+      "source_sha256": "15ccf2f6077f6c72fadd6d23ed69c25ae62ace1e95205f6e1072c32f985cbb5c",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "player-skinclass106_upper": {
+      "path": "Player/SkinClass106_upper.OZJ",
+      "source_sha256": "f1aa92193d365f59da5df5b631aef2c7877e750aa9b1f0fdd2eb5db5ac1bc5d0",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "player-item6001_armor": {
+      "path": "Player/Item6001_Armor.OZJ",
+      "source_sha256": "1819bb20112dd1cfd040c7011d1033e9cd700106aa3689a7744afdf174ea81f5",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "player-armor_upper": {
+      "path": "Player/armor_upper.OZJ",
+      "source_sha256": "38ed2400a1727f5c613391e94c17e67ca0174d6e2d5f3db4177cf33cbc134f37",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "player-item761_armor": {
+      "path": "Player/Item761_Armor.OZJ",
+      "source_sha256": "bf99dcbd023908cdf2675f7c1ff54ca126e3e39b687ded66a5915368360abb5f",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "player-devil_wing": {
+      "path": "Player/devil_wing.ozt",
+      "source_sha256": "0a77a55223e6ac9dbe029db18faf3c1354e7dad7fa1a52b5d2e71fc3702cd22f",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "npc-w_merchant_a": {
+      "path": "NPC/w_merchant_a.OZJ",
+      "source_sha256": "6a072fc9758d7962b426fb49f63b1180dbc65d13ee2c53dc72bb95f340269378",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "npc-duprian_head": {
+      "path": "NPC/duprian_head.OZJ",
+      "source_sha256": "811a6374a9d8a887f113b42136f3aee7208c5f6b40fc5f93354fe87a0e53143d",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "npc-head_02": {
+      "path": "NPC/head_02.OZJ",
+      "source_sha256": "2370acda61267eec6f8da5e42d7f104aff31e5c6c6fda1ff39805c3df5b25ab7",
+      "scale": 16,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "npc-skin_special_01": {
+      "path": "NPC/skin_special_01.OZJ",
+      "source_sha256": "f0755ef14168318b8b47015b7cc1f7dd47dd7b3ef270cb3dcc0c35927d504467",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "item-axes06": {
+      "path": "Item/Axes06.OZJ",
+      "source_sha256": "bf8961efe34b0c5144781b77f84c32d272a0e600d51ccfc8d86548625ec3b4cf",
+      "scale": 16,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "item-bow01": {
+      "path": "Item/bow01.OZJ",
+      "source_sha256": "5307a9c5f646ac8ba88a923462e8e4efc7270b212bac4b56d7fecf4e316d1ba2",
+      "scale": 16,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "item-elfin_wing": {
+      "path": "Item/elfin_wing.OZJ",
+      "source_sha256": "471f83d3b2b7e15d9e6cc4a048e0d2e2bc481772e0b4195587a4e28be4e820cf",
+      "scale": 16,
+      "additive": true,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "monster-cundunhead": {
+      "path": "Monster/cundunHead.OZJ",
+      "source_sha256": "dd6981e6bb05d3c981914550cbd815e5de25d5a8702bfb184e7cdfb9d3563077",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "monster-cundunskin": {
+      "path": "Monster/cundunskin.OZJ",
+      "source_sha256": "f47f4e62a531370ce08995972a096f775c84392592925164a4f477c4920f7e71",
+      "scale": 16,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "monster-bones": {
+      "path": "Monster/BoneS.OZJ",
+      "source_sha256": "1ec95ef193d2ae9987b7e259f884df4e76f06089c0d13819b76e377ebd9377a0",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "monster-bulldug": {
+      "path": "Monster/bulldug.OZJ",
+      "source_sha256": "a8e3373fe384c71f7a303f119ac7c3f15380bb5d94d9d5c2d2b55ef4851e8b98",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "monster-bladehunter": {
+      "path": "Monster/BladeHunter.OZJ",
+      "source_sha256": "0e3a3dd97a5962f098a20e4d3492067249cec76b60669e4a14265bf403d50a21",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "monster-gallia_dragon_wing": {
+      "path": "Monster/gallia_dragon_wing.OZT",
+      "source_sha256": "b71371961b0d46a238280eabf5e3be484e41ed91f147e97d58b449cba2fac8c7",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "monster-medusa01_wing": {
+      "path": "Monster/medusa01_wing.OZT",
+      "source_sha256": "412508f7174ead855107e32df5f1d2ba9f1798819d849636c0f116de7d965541",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "item-archangelusweapon": {
+      "path": "Item/ArchangelusWeapon.OZT",
+      "source_sha256": "a35d54c50e4ab3be8480aae7c0a886920e03a79689f8312787d7692c4ca5bdca",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "item-gdshield_a": {
+      "path": "Item/GDshield_a.OZJ",
+      "source_sha256": "e50c43aa002af63ad0b742855998f65dfe6aa689cdb24839f9e8c8aef58b801d",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "item-item762_sword": {
+      "path": "Item/Item762_Sword.OZJ",
+      "source_sha256": "bfbd282234dab4abda3caa4e8b5ef510e944e45c4b751470f59f15afb174fba7",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "item-gamble_bow": {
+      "path": "Item/gamble_bow.OZJ",
+      "source_sha256": "20250a5918cf8faabc2ea00b8fa8171a152b6af91f78400d41dc1643b435f727",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "item-msword01": {
+      "path": "Item/msword01.OZJ",
+      "source_sha256": "6106a8284f66d7c697ff8e0e1dc624d90d594c4bc089190b10c2837b1a3e68d0",
+      "scale": 8,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "player-skinclass306head_n": {
+      "path": "Player/SkinClass306head_N.OZJ",
+      "source_sha256": "a6f8f86ca3de578dda5c0ad8b3179926a06bb7941d2ad6182ae51b188a9d9347",
+      "scale": 16,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "player-skinclass506head_n": {
+      "path": "Player/SkinClass506head_N.OZJ",
+      "source_sha256": "1c8dcfbc0cfbb6a016156656dc6315bd8bef47b0b8bdc06d8f86764e2179ad81",
+      "scale": 16,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    },
+    "player-skinclass606head_n": {
+      "path": "Player/SkinClass606head_N.OZJ",
+      "source_sha256": "8cb60c34c2779b54d7b0003d88b775c5464a76ae1af54bc84c0895d2f49e9278",
+      "scale": 16,
+      "tool_provenance": "OpenAI built-in ImageGen"
+    }
+  },
+  "deterministic_passes": {
+    "repeat": {
+      "bv01-repeat": {
+        "path": "Monster/bv01_2.OZJ",
+        "tileable": true
+      },
+      "bv02-repeat": {
+        "path": "Monster/bv02_2.OZJ",
+        "tileable": true
+      },
+      "janus-repeat": {
+        "path": "Monster/iui03.OZJ",
+        "tileable": true
+      },
+      "cape-repeat": {
+        "path": "Item/NCcape.OZT",
+        "tileable": true
+      },
+      "bluechrome-repeat": {
+        "path": "Item/nfm03.OZJ",
+        "tileable": true
+      },
+      "phoenix-repeat": {
+        "path": "Item/PhoenixSoul_render.OZJ",
+        "tileable": true,
+        "additive": true
+      },
+      "msword-repeat": {
+        "path": "Item/msword01_r.OZJ",
+        "tileable": true,
+        "additive": true
+      }
+    },
+    "additive": {
+      "bossmap-emission": {
+        "path": "Monster/bossmap1_R.OZJ",
+        "additive": true,
+        "scale": 8
+      },
+      "rider-emission": {
+        "path": "Monster/ironrider_R.OZJ",
+        "additive": true,
+        "scale": 8
+      },
+      "skin-emission": {
+        "path": "Player/SkinClass606_R.OZJ",
+        "additive": true,
+        "scale": 8
+      },
+      "eye-emission": {
+        "path": "Monster/mono3eye.OZJ",
+        "additive": true,
+        "scale": 8
+      },
+      "scroll-emission": {
+        "path": "Item/dkScroll_R.OZJ",
+        "additive": true,
+        "scale": 8
+      },
+      "songko-emission": {
+        "path": "NPC/songko5_R.OZJ",
+        "additive": true,
+        "scale": 8
+      },
+      "sword-emission": {
+        "path": "Item/msword01_r.OZJ",
+        "additive": true,
+        "scale": 8
+      }
+    }
+  }
+}

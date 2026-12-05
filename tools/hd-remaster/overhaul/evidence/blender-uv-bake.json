@@ -1,0 +1,107 @@
+{
+  "blender": "4.3.2",
+  "engine": "Cycles CPU EMIT bake",
+  "uv_source": "unchanged BMD texture loops",
+  "parser": {
+    "models_seen": 1457,
+    "models_unparsed": 3
+  },
+  "rows": [
+    {
+      "path": "Player/Item6001_Armor.OZJ",
+      "source_size": [
+        128,
+        128
+      ],
+      "bake_size": [
+        128,
+        128
+      ],
+      "sampled_uv_texels": 11533,
+      "guarded_interior_texels": 7124,
+      "outside_blender_coverage": 0,
+      "source_users": 1,
+      "contract_pass": true
+    },
+    {
+      "path": "NPC/duprian_head.OZJ",
+      "source_size": [
+        128,
+        128
+      ],
+      "bake_size": [
+        128,
+        128
+      ],
+      "sampled_uv_texels": 10831,
+      "guarded_interior_texels": 7538,
+      "outside_blender_coverage": 0,
+      "source_users": 1,
+      "contract_pass": true
+    },
+    {
+      "path": "Item/elfin_wing.OZJ",
+      "source_size": [
+        64,
+        64
+      ],
+      "bake_size": [
+        64,
+        64
+      ],
+      "sampled_uv_texels": 3761,
+      "guarded_interior_texels": 3085,
+      "outside_blender_coverage": 0,
+      "source_users": 2,
+      "contract_pass": true
+    },
+    {
+      "path": "Monster/gallia_dragon_wing.OZT",
+      "source_size": [
+        256,
+        256
+      ],
+      "bake_size": [
+        256,
+        256
+      ],
+      "sampled_uv_texels": 34659,
+      "guarded_interior_texels": 28501,
+      "outside_blender_coverage": 0,
+      "source_users": 1,
+      "contract_pass": true
+    },
+    {
+      "path": "Item/Axes06.OZJ",
+      "source_size": [
+        28,
+        28
+      ],
+      "bake_size": [
+        32,
+        32
+      ],
+      "sampled_uv_texels": 726,
+      "guarded_interior_texels": 650,
+      "outside_blender_coverage": 0,
+      "source_users": 1,
+      "contract_pass": true
+    },
+    {
+      "path": "Monster/BoneS.OZJ",
+      "source_size": [
+        256,
+        256
+      ],
+      "bake_size": [
+        256,
+        256
+      ],
+      "sampled_uv_texels": 43084,
+      "guarded_interior_texels": 34158,
+      "outside_blender_coverage": 0,
+      "source_users": 1,
+      "contract_pass": true
+    }
+  ]
+}

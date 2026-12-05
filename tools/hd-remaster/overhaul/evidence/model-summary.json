@@ -1,0 +1,34 @@
+{
+  "method": "Blender 4.3.2 conservative source-bound half-edge refinement; not ImageGen",
+  "source_models": 1457,
+  "attempted": 1073,
+  "refined": 939,
+  "by_domain": {
+    "item": {
+      "refined": 136,
+      "preserved": 11,
+      "not-attempted": 383
+    },
+    "monster": {
+      "refined": 282,
+      "preserved": 62,
+      "not-attempted": 0
+    },
+    "npc": {
+      "refined": 86,
+      "preserved": 18,
+      "not-attempted": 0
+    },
+    "player": {
+      "refined": 435,
+      "preserved": 43,
+      "not-attempted": 1
+    }
+  },
+  "visual_gate_exclusions": [
+    {
+      "path": "Item/Sword03.bmd",
+      "reason": "Excluded after native same-scene A/B showed unacceptable color drift; original BMD retained."
+    }
+  ]
+}

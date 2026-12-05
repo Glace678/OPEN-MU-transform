@@ -79,6 +79,22 @@ class GeometryContract(unittest.TestCase):
         self.assertEqual(refined.vertices, mesh.vertices)
         self.assertEqual([f.vertices for f in refined.faces], [(0, 1, 2), (0, 2, 3)])
 
+    def test_opt_in_growth_budget_caps_edges_before_build(self):
+        def track(n):
+            return memoryview(bmd.VEC3.pack(*n))
+        root = bmd.Bone(False, -1, b'root', (bmd.Track(track((0.,0.,0.)), track((0.,0.,0.))),))
+        model = bmd.Model(10, b'growth_budget', [fixture()],
+                          (bmd.Action(1, False, memoryview(b'')),),
+                          (root,), memoryview(b''))
+        unchanged, first = geometry.remaster_model(model, max_triangle_growth_factor=1.5)
+        self.assertEqual(unchanged.meshes, model.meshes)
+        self.assertEqual(first['meshes'][0]['locks']['budget'], 1)
+        _, refined = geometry.remaster_model(model, max_triangle_growth_factor=2)
+        self.assertEqual(refined['triangles_after'], 4)
+        self.assertEqual(refined['meshes'][0]['split_edges'], 1)
+        with self.assertRaises(ValueError):
+            geometry.remaster_model(model, max_triangle_growth_factor=0.5)
+
     def test_reject_source_degenerate(self):
         mesh = fixture()
         mesh.vertices[1] = mesh.vertices[0]

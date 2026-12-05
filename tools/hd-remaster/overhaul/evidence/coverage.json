@@ -1,0 +1,67 @@
+{
+  "supplied": {
+    "Item": {
+      "original_textures": 743,
+      "original_models": 530,
+      "baked_textures": {
+        "imagegen-registered": 8,
+        "deterministic": 2
+      },
+      "model_coverage": {
+        "refined": 136,
+        "preserved": 11,
+        "not-attempted": 383
+      }
+    },
+    "Monster": {
+      "original_textures": 603,
+      "original_models": 344,
+      "baked_textures": {
+        "imagegen-registered": 6,
+        "skipped": 1,
+        "deterministic": 5
+      },
+      "model_coverage": {
+        "refined": 282,
+        "preserved": 62,
+        "not-attempted": 0
+      }
+    },
+    "NPC": {
+      "original_textures": 231,
+      "original_models": 104,
+      "baked_textures": {
+        "imagegen-registered": 3,
+        "skipped": 1,
+        "deterministic": 1
+      },
+      "model_coverage": {
+        "refined": 86,
+        "preserved": 18,
+        "not-attempted": 0
+      }
+    },
+    "Player": {
+      "original_textures": 545,
+      "original_models": 479,
+      "baked_textures": {
+        "imagegen-registered": 10,
+        "deterministic": 1
+      },
+      "model_coverage": {
+        "refined": 435,
+        "preserved": 43,
+        "not-attempted": 1
+      }
+    }
+  },
+  "unavailable_source_archives": [
+    "World*",
+    "Object*",
+    "Interface",
+    "Logo",
+    "Skill",
+    "Effect"
+  ],
+  "statement": "Selected replacements from supplied assets, not complete world/UI/effects or full visual coverage."
+}
