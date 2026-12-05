@@ -8,6 +8,7 @@
 #include <math.h>
 #include <iterator>
 #include <bitset>
+#include <cstring>
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Render/Core/BindState.h"
 #include "Render/Core/GLProcAddress.h"
