@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Capture paired Blender evidence from a licensed original and remastered Data tree."""
 
+from __future__ import annotations
+
 import argparse
+from collections.abc import Sequence
 import html
 import json
 from pathlib import Path, PurePosixPath
@@ -9,48 +12,66 @@ import re
 import subprocess
 
 
-def default_manifest():
+def default_manifest() -> dict[str, list[dict[str, object]]]:
     def player(name, sex, class_index, idle, walk):
         return {
-            "id": name, "kind": "player", "sex": sex, "skeleton": "Player/Player.bmd",
-            "parts": {part.lower(): f"Player/{part}Class{class_index:02}.bmd"
-                      for part in ("Helm", "Armor", "Pant", "Glove", "Boot")},
-            "rest": [idle, 0], "motion_action": walk,
+            "id": name,
+            "kind": "player",
+            "sex": sex,
+            "skeleton": "Player/Player.bmd",
+            "parts": {
+                part.lower(): f"Player/{part}Class{class_index:02}.bmd"
+                for part in ("Helm", "Armor", "Pant", "Glove", "Boot")
+            },
+            "rest": [idle, 0],
+            "motion_action": walk,
         }
 
     def npc(name, filename):
         return {"id": name, "kind": "npc", "model": f"NPC/{filename}.bmd"}
 
     def monster(name, index, boss=False):
-        return {"id": name, "kind": "monster", "model": f"Monster/Monster{index:02}.bmd",
-                "motion_action": 3, "boss": boss}
+        return {
+            "id": name,
+            "kind": "monster",
+            "model": f"Monster/Monster{index:02}.bmd",
+            "motion_action": 3,
+            "boss": boss,
+        }
 
-    return {"samples": [
-        player("dark-wizard", "male", 1, 1, 15),
-        player("dark-knight", "male", 2, 1, 15),
-        player("fairy-elf", "female", 3, 2, 16),
-        player("summoner", "female", 6, 3, 16),
-        npc("smith", "Smith01"), npc("wizard", "Wizard01"), npc("storage", "Storage01"),
-        monster("budge-dragon", 3), monster("lich", 5), monster("spider", 10),
-        monster("ice-queen", 19, True), monster("red-dragon", 32, True),
-    ]}
+    return {
+        "samples": [
+            player("dark-wizard", "male", 1, 1, 15),
+            player("dark-knight", "male", 2, 1, 15),
+            player("fairy-elf", "female", 3, 2, 16),
+            player("summoner", "female", 6, 3, 16),
+            npc("smith", "Smith01"),
+            npc("wizard", "Wizard01"),
+            npc("storage", "Storage01"),
+            monster("budge-dragon", 3),
+            monster("lich", 5),
+            monster("spider", 10),
+            monster("ice-queen", 19, True),
+            monster("red-dragon", 32, True),
+        ]
+    }
 
 
-def relative_path(value, category=None, suffix=None):
+def relative_path(value: object, category: str | None = None, suffix: str | None = None) -> PurePosixPath:
     if not isinstance(value, str) or not value or "\\" in value or ":" in value:
         raise ValueError(f"Expected Data-relative path, got {value!r}")
     raw_parts = value.split("/")
     if any(part in ("", ".", "..") for part in raw_parts):
         raise ValueError(f"Expected Data-relative path, got {value!r}")
-    p = PurePosixPath(value)
-    if suffix and p.suffix.lower() != suffix:
+    path = PurePosixPath(value)
+    if suffix and path.suffix.lower() != suffix:
         raise ValueError(f"Expected {suffix} file, got {value!r}")
     if category and (len(raw_parts) < 2 or raw_parts[0].casefold() != category):
         raise ValueError(f"Expected {category}/… path, got {value!r}")
-    return p
+    return path
 
 
-def validate_manifest(data):
+def validate_manifest(data: object) -> list[dict[str, object]]:
     if not isinstance(data, dict) or not isinstance(data.get("samples"), list):
         raise ValueError("Manifest must contain a samples array")
     ids = set()
@@ -87,9 +108,12 @@ def validate_manifest(data):
         if not isinstance(additive, dict) or not set(additive).issubset(expected_parts):
             raise ValueError(f"{name}: additive_meshes must map explicit parts to zero-based mesh slots")
         for part, slots in additive.items():
-            if (not isinstance(slots, list) or not slots or
-                    any(type(slot) is not int or not 0 <= slot < 50 for slot in slots) or
-                    len(set(slots)) != len(slots)):
+            if (
+                not isinstance(slots, list)
+                or not slots
+                or any(type(slot) is not int or not 0 <= slot < 50 for slot in slots)
+                or len(set(slots)) != len(slots)
+            ):
                 raise ValueError(f"{name}: invalid additive mesh slots for {part}")
         if files in model_keys:
             raise ValueError(f"{name}: duplicate model or set")
@@ -97,8 +121,11 @@ def validate_manifest(data):
         if "texture_dir" in sample:
             relative_path(sample["texture_dir"])
         for key in ("rest", "motion"):
-            if key in sample and (not isinstance(sample[key], list) or len(sample[key]) != 2
-                                  or any(type(i) is not int or i < 0 for i in sample[key])):
+            if key in sample and (
+                not isinstance(sample[key], list)
+                or len(sample[key]) != 2
+                or any(type(i) is not int or i < 0 for i in sample[key])
+            ):
                 raise ValueError(f"{name}: {key} must be [action, keyframe]")
         if "motion_action" in sample and (type(sample["motion_action"]) is not int or sample["motion_action"] < 0):
             raise ValueError(f"{name}: motion_action must be a nonnegative action index")
@@ -109,29 +136,31 @@ def validate_manifest(data):
     return data["samples"]
 
 
-def resolve_path(root, relative):
+def resolve_path(root: Path, relative: str) -> Path:
     """Treat payload path components case-insensitively, never escape Data."""
-    at = root.resolve(strict=True)
-    data = at
+    data_root = root.resolve(strict=True)
+    current_path = data_root
     for part in relative_path(relative).parts:
-        matches = [p for p in at.iterdir() if p.name.casefold() == part.casefold()]
+        requested_name = part.casefold()
+        matches = [entry for entry in current_path.iterdir() if entry.name.casefold() == requested_name]
         if len(matches) > 1:
-            raise ValueError(f"Ambiguous case variants in {at}: {part}")
+            raise ValueError(f"Ambiguous case variants in {current_path}: {part}")
         if not matches:
             raise FileNotFoundError(f"Missing Data file: {relative} ({root})")
-        at = matches[0].resolve(strict=True)
-        if not at.is_relative_to(data):
+        current_path = matches[0].resolve(strict=True)
+        if not current_path.is_relative_to(data_root):
             raise ValueError(f"Data path escapes the root: {relative}")
-    return at
+    return current_path
 
 
-def find_texture(root, directory, raw):
+def find_texture(root: Path, directory: str, raw: bytes) -> Path | None:
     name = raw.split(b"\0", 1)[0].decode("utf-8")
     if name.startswith("hid"):
         return None
     p = relative_path(name.replace("\\", "/"))
-    extension = {".jpg": ".ozj", ".jpeg": ".ozj", ".tga": ".ozt",
-                 ".ozj": ".ozj", ".ozt": ".ozt"}.get(p.suffix.lower())
+    extension = {".jpg": ".ozj", ".jpeg": ".ozj", ".tga": ".ozt", ".ozj": ".ozj", ".ozt": ".ozt"}.get(
+        p.suffix.lower()
+    )
     if extension is None:
         raise ValueError(f"Unsupported BMD texture slot: {name!r}")
     return resolve_path(root, f"{directory}/{p.with_suffix(extension)}")
@@ -139,6 +168,8 @@ def find_texture(root, directory, raw):
 
 # Broad engineering tripwires, not aesthetic acceptance. Channels are normalized
 # and luma uses Rec.709 RGB weights on the decoded display image.
+SILHOUETTE_ALPHA_THRESHOLD = 0.125
+REC709_WEIGHTS = (0.2126, 0.7152, 0.0722)
 PREVIEW_LIMITS = {
     "minimum_coverage": 0.0005,
     "minimum_iou": 0.80,
@@ -149,7 +180,13 @@ PREVIEW_LIMITS = {
 }
 
 
-def inspect_pair(width, height, pixels, *, textured):
+def inspect_pair(
+    width: int,
+    height: int,
+    pixels: Sequence[float],
+    *,
+    textured: bool,
+) -> dict[str, float | list[float] | None]:
     """Inspect equal viewport halves of one float RGBA image (no resampling)."""
     if width < 4 or width % 2 or height < 2 or len(pixels) != 4 * width * height:
         raise ValueError("Comparison requires two equal RGBA viewports")
@@ -163,7 +200,7 @@ def inspect_pair(width, height, pixels, *, textured):
         for x in range(half):
             base = 4 * (y * width + x)
             indices = (base, base + 4 * half)
-            flags = (pixels[indices[0] + 3] >= 0.125, pixels[indices[1] + 3] >= 0.125)
+            flags = tuple(pixels[index + 3] >= SILHOUETTE_ALPHA_THRESHOLD for index in indices)
             if not any(flags):
                 continue
             both += flags[0] and flags[1]
@@ -189,29 +226,42 @@ def inspect_pair(width, height, pixels, *, textured):
         raise ValueError("Rendered silhouette touches the viewport edge (framing/clipping)")
     center_a, center_b = [(c[0] / n, c[1] / n) for c, n in zip(centers, counts)]
     scale = max(max(b[2] - b[0], b[3] - b[1]) for b in bounds)
-    centroid_delta = (((center_a[0] - center_b[0]) ** 2 + (center_a[1] - center_b[1]) ** 2) ** 0.5
-                      / max(1, scale))
-    if (iou < PREVIEW_LIMITS["minimum_iou"] or area_delta > PREVIEW_LIMITS["maximum_relative_area_delta"]
-            or centroid_delta > PREVIEW_LIMITS["maximum_centroid_delta_ratio"]):
-        raise ValueError(f"Silhouette drift (IoU {iou:.3f}, area Δ {area_delta:.3f}, centroid Δ {centroid_delta:.3f})")
-    result = {"coverage": [round(v, 5) for v in coverage], "silhouette_iou": round(iou, 5),
-              "relative_area_delta": round(area_delta, 5), "centroid_delta_ratio": round(centroid_delta, 5)}
+    centroid_delta = ((center_a[0] - center_b[0]) ** 2 + (center_a[1] - center_b[1]) ** 2) ** 0.5 / max(1, scale)
+    if (
+        iou < PREVIEW_LIMITS["minimum_iou"]
+        or area_delta > PREVIEW_LIMITS["maximum_relative_area_delta"]
+        or centroid_delta > PREVIEW_LIMITS["maximum_centroid_delta_ratio"]
+    ):
+        raise ValueError(
+            f"Silhouette drift (IoU {iou:.3f}, area Δ {area_delta:.3f}, centroid Δ {centroid_delta:.3f})"
+        )
+    result = {
+        "coverage": [round(v, 5) for v in coverage],
+        "silhouette_iou": round(iou, 5),
+        "relative_area_delta": round(area_delta, 5),
+        "centroid_delta_ratio": round(centroid_delta, 5),
+    }
     if textured:
-        lumas = [sum(weight * color / n for weight, color in zip((0.2126, 0.7152, 0.0722), channels))
-                 for n, channels in zip(counts, rgb)]
+        lumas = [
+            sum(weight * color / n for weight, color in zip(REC709_WEIGHTS, channels))
+            for n, channels in zip(counts, rgb)
+        ]
         luma_delta = abs(lumas[0] - lumas[1])
         # Chroma ratios on a very dark material are not a useful hue signal.
         chromas = [[color / max(1e-12, sum(channels)) for color in channels] for channels in rgb]
-        chroma_delta = (sum(abs(a - b) for a, b in zip(*chromas)) if min(lumas) >= 0.02 else None)
-        if (luma_delta > PREVIEW_LIMITS["maximum_luma_delta"]
-                or (chroma_delta is not None and chroma_delta > PREVIEW_LIMITS["maximum_chroma_delta_l1"])):
+        chroma_delta = sum(abs(a - b) for a, b in zip(*chromas)) if min(lumas) >= 0.02 else None
+        if luma_delta > PREVIEW_LIMITS["maximum_luma_delta"] or (
+            chroma_delta is not None and chroma_delta > PREVIEW_LIMITS["maximum_chroma_delta_l1"]
+        ):
             raise ValueError(f"Global color drift (luma Δ {luma_delta:.3f}, chroma Δ {chroma_delta})")
-        result.update(luma_delta=round(luma_delta, 5),
-                      chroma_delta_l1=None if chroma_delta is None else round(chroma_delta, 5))
+        result.update(
+            luma_delta=round(luma_delta, 5),
+            chroma_delta_l1=None if chroma_delta is None else round(chroma_delta, 5),
+        )
     return result
 
 
-def write_index(output, records, pilot):
+def write_index(output: Path, records: Sequence[dict[str, object]], pilot: bool) -> None:
     title = "HD asset pilot evidence" if pilot else "Faithful HD asset comparison"
     sections = []
     for sample in records:
@@ -219,13 +269,16 @@ def write_index(output, records, pilot):
         for frame in sample["files"]:
             filename = html.escape(frame["file"])
             view = html.escape(frame["view"])
-            evidence.append(f'<figure><a href="{filename}"><img loading="lazy" src="{filename}" alt="{view}"></a>'
-                            f'<figcaption>{view}. Action {frame["action"]}, key {frame["keyframe"]}. '
-                            f'Silhouette IoU {frame["checks"]["silhouette_iou"]:.2%}.</figcaption>'
-                            '</figure>')
-        sections.append(f'<section><h2>{html.escape(sample["id"])}</h2>'
-                        f'<p>Original {sample["triangles"][0]:,} triangles; HD {sample["triangles"][1]:,} triangles.</p>'
-                        + "\n".join(evidence) + "</section>")
+            evidence.append(
+                f'<figure><a href="{filename}"><img loading="lazy" src="{filename}" alt="{view}"></a>'
+                f'<figcaption>{view}. Action {frame["action"]}, key {frame["keyframe"]}. '
+                f'Silhouette IoU {frame["checks"]["silhouette_iou"]:.2%}.</figcaption>'
+                '</figure>'
+            )
+        original_triangles, remastered_triangles = sample["triangles"]
+        sample_id = html.escape(sample["id"])
+        summary = f"Original {original_triangles:,} triangles; HD {remastered_triangles:,} triangles."
+        sections.append(f"<section><h2>{sample_id}</h2><p>{summary}</p>" + "\n".join(evidence) + "</section>")
     (output / "index.html").write_text(
         f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
         f'<title>{title}</title><style>body{{background:#161a20;color:#eee;font:16px system-ui;margin:2em auto;'
@@ -233,11 +286,12 @@ def write_index(output, records, pilot):
         f'<h1>{title}</h1><p>Left: original. Right: remastered. Shared camera, pose, exposure and lighting. '
         'Blender asset preview, with simulation only for explicitly declared additive mesh slots. '
         'Not a screenshot of game effects, attachments or other native material mixing. '
-        'Automated broad tolerances, not artistic approval.</p>'
-        + "\n".join(sections) + "</html>\n", encoding="utf-8")
+        'Automated broad tolerances, not artistic approval.</p>' + "\n".join(sections) + "</html>\n",
+        encoding="utf-8",
+    )
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--original", type=Path)
     parser.add_argument("--remastered", type=Path)
@@ -264,8 +318,12 @@ def main():
                 raise ValueError(f"Unknown sample: {args.only}")
         original, remastered = args.original.resolve(strict=True), args.remastered.resolve(strict=True)
         output = args.output.resolve()
-        if (original.is_relative_to(remastered) or remastered.is_relative_to(original)
-                or output.is_relative_to(original) or output.is_relative_to(remastered)):
+        if (
+            original.is_relative_to(remastered)
+            or remastered.is_relative_to(original)
+            or output.is_relative_to(original)
+            or output.is_relative_to(remastered)
+        ):
             raise ValueError("Original, remastered and output must be separate directory trees")
         for root in (original, remastered):
             for sample in samples:
@@ -275,12 +333,36 @@ def main():
                         raise ValueError(f"{name}: expected a model file")
         output.mkdir(parents=True, exist_ok=False)
         payload = output / "run.json"
-        payload.write_text(json.dumps({"original": str(original), "remastered": str(remastered),
-                                       "pilot": bool(args.only), "samples": samples}, indent=2) + "\n",
-                           encoding="utf-8")
+        payload.write_text(
+            json.dumps(
+                {
+                    "original": str(original),
+                    "remastered": str(remastered),
+                    "pilot": bool(args.only),
+                    "samples": samples,
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
         worker = Path(__file__).with_name("compare_blender.py").resolve()
-        subprocess.run([args.blender, "--background", "--factory-startup", "--threads", str(args.threads),
-                        "--python-exit-code", "1", "--python", str(worker), "--", str(payload)], check=True)
+        subprocess.run(
+            [
+                args.blender,
+                "--background",
+                "--factory-startup",
+                "--threads",
+                str(args.threads),
+                "--python-exit-code",
+                "1",
+                "--python",
+                str(worker),
+                "--",
+                str(payload),
+            ],
+            check=True,
+        )
         records = json.loads((output / "comparison.json").read_text(encoding="utf-8"))
         if {item["id"] for item in records} != {item["id"] for item in samples}:
             raise ValueError("Blender did not complete every selected sample")

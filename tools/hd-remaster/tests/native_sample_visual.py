@@ -1,4 +1,5 @@
 """Blender CPU wrapper for A/B standard measurement fixtures only."""
+
 import json
 from pathlib import Path
 import sys
@@ -27,5 +28,9 @@ out = payload.parent
 records = json.loads((out / "comparison.json").read_text())
 compare.write_index(out, records, pilot=False)
 index = out / "index.html"
-index.write_text(index.read_text().replace("Faithful HD asset comparison",
-                                           f"TEST FIXTURE A/B: native HD contract comparison ({1920 * percentage // 100}×{1080 * percentage // 100})"))
+index.write_text(
+    index.read_text().replace(
+        "Faithful HD asset comparison",
+        f"TEST FIXTURE A/B: native HD contract comparison ({1920 * percentage // 100}×{1080 * percentage // 100})",
+    )
+)

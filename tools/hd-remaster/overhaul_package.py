@@ -4,6 +4,7 @@ Build requires the original Data directory locally. Verify/install require only
 Python 3.11+; installation also checks the local original files before publishing
 a new overlay. No command modifies an original or an existing installed overlay.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -25,7 +26,7 @@ import zlib
 MAGIC = b"MURMD002"
 HEADER = struct.Struct("<8s9I")
 KINDS = {".bmd": 0, ".ozj": 1, ".ozt": 2}
-LIMITS = (128 << 20, (4096 ** 2 * 4) + (1 << 20), (4096 ** 2 * 4) + (1 << 20))
+LIMITS = (128 << 20, (4096**2 * 4) + (1 << 20), (4096**2 * 4) + (1 << 20))
 MAX_VOLUME = 140_000_000  # exclusive, decimal MB
 MAX_MANIFEST = 32 << 20
 MAX_AUXILIARY = 64 << 20
@@ -33,10 +34,22 @@ MAX_RECORDS = 55_000
 INSTALL_PREFIX = "Data/HDCache/Rebuilt-v2/"
 DOMAINS = {"player", "npc", "item", "monster", "interface", "logo", "skill", "effect"}
 EVIDENCE_NAMES = {
-    "art-references.csv", "textures.csv", "models.csv", "summary.json", "bake-summary.json",
-    "texture-summary.json", "model-summary.json", "coverage.json", "uv-coverage.json", "blender-uv-bake.json",
-    "art-plan.json", "imagegen-prompts.json",
-    "seven-base-professions.json", "named-npc-routes.json", "stage-b-provenance.json", "source-match.json",
+    "art-references.csv",
+    "textures.csv",
+    "models.csv",
+    "summary.json",
+    "bake-summary.json",
+    "texture-summary.json",
+    "model-summary.json",
+    "coverage.json",
+    "uv-coverage.json",
+    "blender-uv-bake.json",
+    "art-plan.json",
+    "imagegen-prompts.json",
+    "seven-base-professions.json",
+    "named-npc-routes.json",
+    "stage-b-provenance.json",
+    "source-match.json",
 }
 TABLE = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 
@@ -46,7 +59,7 @@ def ascii_lower(s: str) -> str:
 
 
 def crc(data) -> int:
-    return zlib.crc32(data) & 0xffffffff
+    return zlib.crc32(data) & 0xFFFFFFFF
 
 
 def is_domain(name: str) -> bool:
@@ -62,11 +75,18 @@ def path_parts(name: str) -> list[str]:
         raise ValueError("empty or overlong relative path")
     parts = name.split("/")
     for p in parts:
-        if (not p or p in (".", "..") or p.endswith((".", " ")) or
-                any(ord(c) < 32 or c in '<>:"\\|?*' for c in p) or
-                len(p.encode("utf-8")) > 240 or p != unicodedata.normalize("NFC", p)):
+        if (
+            not p
+            or p in (".", "..")
+            or p.endswith((".", " "))
+            or any(ord(c) < 32 or c in '<>:"\\|?*' for c in p)
+            or len(p.encode("utf-8")) > 240
+            or p != unicodedata.normalize("NFC", p)
+        ):
             raise ValueError(f"unsafe portable path: {name!r}")
-        if re.fullmatch(r"(?i)(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)", p.split(".")[0].rstrip()):
+        if re.fullmatch(
+            r"(?i)(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)", p.split(".")[0].rstrip()
+        ):
             raise ValueError(f"reserved portable path: {name!r}")
     return parts
 
@@ -132,6 +152,7 @@ def _walk(root: Path, *, assets: bool):
                     yield name, entry
             else:
                 raise ValueError(f"non-regular filesystem object: {entry}")
+
     yield from walk(root)
 
 
@@ -164,9 +185,9 @@ def texture_dimensions(kind: int, raw) -> tuple[int, int]:
         off = 26
         w = h = 0
         while off < min(len(raw), 1 << 20):
-            if raw[off] != 0xff:
+            if raw[off] != 0xFF:
                 raise ValueError("invalid OZJ JPEG marker")
-            while off < len(raw) and raw[off] == 0xff:
+            while off < len(raw) and raw[off] == 0xFF:
                 off += 1
             if off + 2 >= len(raw):
                 break
@@ -175,12 +196,12 @@ def texture_dimensions(kind: int, raw) -> tuple[int, int]:
             span = struct.unpack_from(">H", raw, off)[0]
             if span < 2 or off + span > len(raw):
                 break
-            if marker in (0xc0, 0xc1, 0xc2):
+            if marker in (0xC0, 0xC1, 0xC2):
                 if span < 8 or raw[off + 2] != 8:
                     break
                 h, w = struct.unpack_from(">HH", raw, off + 3)
                 break
-            if marker in (0xda, 0xd9):
+            if marker in (0xDA, 0xD9):
                 break
             off += span
         else:
@@ -238,19 +259,43 @@ def make_record(key: str, original: bytes, payload: bytes, rig: bytes = b"") -> 
         raise ValueError(f"invalid BMD result: {key}")
     if uses_shared_rig(key, kind) != bool(rig):
         raise ValueError(f"missing or unexpected renderer rig: {key}")
-    return HEADER.pack(MAGIC, kind, len(original), crc(original), len(rig), crc(rig),
-                       len(payload), crc(payload), dimension, crc(key.encode("utf-8"))) + payload
+    return (
+        HEADER.pack(
+            MAGIC,
+            kind,
+            len(original),
+            crc(original),
+            len(rig),
+            crc(rig),
+            len(payload),
+            crc(payload),
+            dimension,
+            crc(key.encode("utf-8")),
+        )
+        + payload
+    )
 
 
-def validate_record(key: str, raw: bytes, originals: dict[str, Path] | None = None,
-                    fingerprints: dict[str, tuple[int, int]] | None = None) -> None:
+def validate_record(
+    key: str,
+    raw: bytes,
+    originals: dict[str, Path] | None = None,
+    fingerprints: dict[str, tuple[int, int]] | None = None,
+) -> None:
     kind = check_asset_key(key)
     if len(raw) <= HEADER.size:
         raise ValueError(f"truncated record: {key}")
     magic, ck, olen, ocrc, rlen, rcrc, plen, pcrc, dim, kcrc = HEADER.unpack_from(raw)
-    payload = memoryview(raw)[HEADER.size:]
-    if (magic != MAGIC or ck != kind or plen != len(payload) or not 0 < plen <= LIMITS[kind] or
-            not 0 < olen <= LIMITS[kind] or pcrc != crc(payload) or kcrc != crc(key.encode("utf-8"))):
+    payload = memoryview(raw)[HEADER.size :]
+    if (
+        magic != MAGIC
+        or ck != kind
+        or plen != len(payload)
+        or not 0 < plen <= LIMITS[kind]
+        or not 0 < olen <= LIMITS[kind]
+        or pcrc != crc(payload)
+        or kcrc != crc(key.encode("utf-8"))
+    ):
         raise ValueError(f"overlay payload or original identity invalid: {key}")
     if kind:
         if dim != max(texture_dimensions(kind, payload)):
@@ -263,6 +308,7 @@ def validate_record(key: str, raw: bytes, originals: dict[str, Path] | None = No
     elif rlen or rcrc:
         raise ValueError(f"unexpected shared rig identity: {key}")
     if originals is not None:
+
         def compare(rel: str, size: int, checksum: int) -> bytes | None:
             if rel not in originals:
                 raise ValueError(f"installed original missing: {rel}")
@@ -278,6 +324,7 @@ def validate_record(key: str, raw: bytes, originals: dict[str, Path] | None = No
             if result != (size, checksum):
                 raise ValueError(f"installed original size/CRC mismatch: {rel}")
             return source
+
         source = compare(key, olen, ocrc)
         if kind:
             check_scaling(kind, key, source, payload)
@@ -313,8 +360,15 @@ class Volumes:
             actual = self.path.stat().st_size
             if actual != self.size or actual >= self.cap:
                 raise ValueError(f"archive is not below its declared cap: {self.path.name}")
-            self.archives.append({"file": self.path.name, "kind": self.kind, "bytes": actual,
-                                  "sha256": digest_file(self.path), "entries": self.rows})
+            self.archives.append(
+                {
+                    "file": self.path.name,
+                    "kind": self.kind,
+                    "bytes": actual,
+                    "sha256": digest_file(self.path),
+                    "entries": self.rows,
+                }
+            )
 
     def append(self, kind: str, name: str, raw: bytes):
         path_parts(name)
@@ -399,8 +453,12 @@ class EvidenceGate:
                     continue
                 key = route(row["path"])
                 kind = check_asset_key(key)
-                if (key in self.rows or (kind == 0) != (status == "refined") or
-                        not _sha_shape(row["source_sha256"]) or not _sha_shape(row["output_sha256"])):
+                if (
+                    key in self.rows
+                    or (kind == 0) != (status == "refined")
+                    or not _sha_shape(row["source_sha256"])
+                    or not _sha_shape(row["output_sha256"])
+                ):
                     raise ValueError(f"duplicate/invalid successful evidence row: {key}")
                 self.rows[key] = row
         for ref in items("art-references.csv"):
@@ -416,15 +474,17 @@ class EvidenceGate:
                 if name in images:
                     raise ValueError(f"candidate present but not registered: {name}")
                 continue
-            if (name not in images or not _sha_shape(ref["sha256"]) or
-                    digest_file(images[name]) != ref["sha256"]):
+            if name not in images or not _sha_shape(ref["sha256"]) or digest_file(images[name]) != ref["sha256"]:
                 raise ValueError(f"art reference file is missing, invalid or differs from evidence: {name}")
             self.stats["registered_candidates"] += 1
             if ref["status"] == "accepted":
                 if key in self.accepted or key not in self.rows:
                     raise ValueError(f"no unique baked result for accepted art reference: {key}")
                 row = self.rows[key]
-                if row.get("reference_sha256") != ref["sha256"] or row["output_sha256"] != ref["baked_output_sha256"]:
+                if (
+                    row.get("reference_sha256") != ref["sha256"]
+                    or row["output_sha256"] != ref["baked_output_sha256"]
+                ):
                     raise ValueError(f"baked/reference SHA-256 link changed: {key}")
                 self.accepted[key] = ref
         if images.keys() - self.refs.keys():
@@ -434,8 +494,10 @@ class EvidenceGate:
         if key not in self.rows:
             raise ValueError(f"asset does not have a successful evidence row: {key}")
         row = self.rows[key]
-        if (hashlib.sha256(source).hexdigest() != row["source_sha256"] or
-                hashlib.sha256(payload).hexdigest() != row["output_sha256"]):
+        if (
+            hashlib.sha256(source).hexdigest() != row["source_sha256"]
+            or hashlib.sha256(payload).hexdigest() != row["output_sha256"]
+        ):
             raise ValueError(f"original/baked SHA-256 differs from evidence: {key}")
         self.included.add(key)
         if key in self.accepted:
@@ -452,21 +514,38 @@ class EvidenceGate:
         return self.stats
 
 
-def build(data: Path, baked: Path, out: Path, *, references: Path | None = None,
-          evidence=None, models: Path | None = None, cap: int = MAX_VOLUME, require_evidence: bool = False) -> dict:
+def build(
+    data: Path,
+    baked: Path,
+    out: Path,
+    *,
+    references: Path | None = None,
+    evidence=None,
+    models: Path | None = None,
+    cap: int = MAX_VOLUME,
+    require_evidence: bool = False,
+) -> dict:
     if not 128 < cap <= MAX_VOLUME:
         raise ValueError(f"per-ZIP exclusive cap must be at most {MAX_VOLUME} bytes")
     data = checked_path(data, directory=True)
     baked = checked_path(baked, directory=True)
     out = fresh_directory(out)
     references = checked_path(references, directory=True) if references else None
-    evidence_dirs = tuple(checked_path(p, directory=True) for p in
-                          ((evidence,) if isinstance(evidence, Path) else (evidence or ())))
+    evidence_dirs = tuple(
+        checked_path(p, directory=True) for p in ((evidence,) if isinstance(evidence, Path) else (evidence or ()))
+    )
     models = checked_path(models, directory=True) if models else None
     independent(out, data, baked, *evidence_dirs, *(p for p in (references, models) if p))
     evidence_files = collect_evidence(evidence_dirs)
-    images = {rel: p for rel, p in _walk(references, assets=False)
-              if p.suffix.lower() in (".png", ".webp", ".jpg", ".jpeg")} if references else {}
+    images = (
+        {
+            rel: p
+            for rel, p in _walk(references, assets=False)
+            if p.suffix.lower() in (".png", ".webp", ".jpg", ".jpeg")
+        }
+        if references
+        else {}
+    )
     gate = EvidenceGate(evidence_files, images) if require_evidence else None
     original = asset_index(data)
     overlay = asset_index(baked)
@@ -513,10 +592,17 @@ def build(data: Path, baked: Path, out: Path, *, references: Path | None = None,
         # Include a standalone checksum+install script alongside the archives;
         # build-only deps are intentionally not required by this file.
         shutil.copyfile(Path(__file__), root / "overhaul_package.py")
-        files = [{"file": n, "bytes": (root / n).stat().st_size, "sha256": digest_file(root / n)}
-                 for n in ("安装说明.md", "overhaul_package.py")]
-        manifest = {"format": "openmu-rebuilt-v2-packages", "max_volume_bytes_exclusive": cap,
-                    "assets": valid_count, "packages": volumes.archives, "files": files}
+        files = [
+            {"file": n, "bytes": (root / n).stat().st_size, "sha256": digest_file(root / n)}
+            for n in ("安装说明.md", "overhaul_package.py")
+        ]
+        manifest = {
+            "format": "openmu-rebuilt-v2-packages",
+            "max_volume_bytes_exclusive": cap,
+            "assets": valid_count,
+            "packages": volumes.archives,
+            "files": files,
+        }
         if gate:
             manifest["verified_evidence"] = gate.finish()
         mp = root / "packages.json"
@@ -559,7 +645,9 @@ def _read_manifest(manifest: Path):
     member_names, zip_names = set(), set()
     for pack in packs:
         kind, filename = pack["kind"], pack["file"]
-        if kind not in ("install", "references") or not re.fullmatch(fr"MU-HD-v2-{kind}-[0-9]{{3,6}}\.zip", filename):
+        if kind not in ("install", "references") or not re.fullmatch(
+            fr"MU-HD-v2-{kind}-[0-9]{{3,6}}\.zip", filename
+        ):
             raise ValueError("invalid or unexpected package filename")
         if filename in zip_names or not _is_size(pack["bytes"], cap) or not _sha_shape(pack["sha256"]):
             raise ValueError(f"duplicate volume or invalid hash/size: {filename}")
@@ -576,15 +664,19 @@ def _read_manifest(manifest: Path):
             if kind == "install":
                 if not name.startswith(INSTALL_PREFIX) or not name.endswith(".mhd"):
                     raise ValueError(f"invalid overlay archive path: {name}")
-                fmt = check_asset_key(name[len(INSTALL_PREFIX):-4])
+                fmt = check_asset_key(name[len(INSTALL_PREFIX) : -4])
                 lim = LIMITS[fmt] + HEADER.size
                 records += 1
             else:
                 if name.startswith("evidence/"):
-                    if name[len("evidence/"):] not in EVIDENCE_NAMES:
+                    if name[len("evidence/") :] not in EVIDENCE_NAMES:
                         raise ValueError(f"unexpected evidence file: {name}")
-                elif (not name.startswith("references/") or
-                        Path(name).suffix.lower() not in (".png", ".webp", ".jpg", ".jpeg")):
+                elif not name.startswith("references/") or Path(name).suffix.lower() not in (
+                    ".png",
+                    ".webp",
+                    ".jpg",
+                    ".jpeg",
+                ):
                     raise ValueError(f"unexpected reference file: {name}")
                 lim = MAX_AUXILIARY
             if not _is_size(member["bytes"], lim + 1):
@@ -592,7 +684,9 @@ def _read_manifest(manifest: Path):
     if records != obj["assets"]:
         raise ValueError("manifest record count does not match entries")
     extra = obj.get("files")
-    if not isinstance(extra, list) or sorted(f["file"] for f in extra) != sorted(("安装说明.md", "overhaul_package.py")):
+    if not isinstance(extra, list) or sorted(f["file"] for f in extra) != sorted(
+        ("安装说明.md", "overhaul_package.py")
+    ):
         raise ValueError("unexpected auxiliary files")
     if any(not _is_size(f.get("bytes"), MAX_AUXILIARY + 1) or not _sha_shape(f.get("sha256")) for f in extra):
         raise ValueError("invalid auxiliary hash or length")
@@ -620,17 +714,23 @@ def _visit(manifest: Path, *, install_only: bool, writer=None, original=None) ->
                 for i, member in enumerate(p["entries"]):
                     item = info[i]
                     name = member["path"]
-                    if (item.filename != name or item.orig_filename != name or item.is_dir() or
-                            item.file_size != member["bytes"] or item.compress_size != item.file_size or
-                            item.compress_type != zipfile.ZIP_STORED or item.flag_bits & 1 or
-                            (item.external_attr >> 16) & 0o170000 != stat.S_IFREG):
+                    if (
+                        item.filename != name
+                        or item.orig_filename != name
+                        or item.is_dir()
+                        or item.file_size != member["bytes"]
+                        or item.compress_size != item.file_size
+                        or item.compress_type != zipfile.ZIP_STORED
+                        or item.flag_bits & 1
+                        or (item.external_attr >> 16) & 0o170000 != stat.S_IFREG
+                    ):
                         raise ValueError(f"unexpected ZIP member: {name}")
                     with zip.open(item) as inp:
                         raw = inp.read(item.file_size + 1)
                     if descriptor(raw, name) != member:
                         raise ValueError(f"member SHA-256 mismatch: {name}")
                     if kind == "install":
-                        key = name[len(INSTALL_PREFIX):-4]
+                        key = name[len(INSTALL_PREFIX) : -4]
                         validate_record(key, raw, original, shared)
                         if writer:
                             writer(key, raw)
@@ -662,16 +762,20 @@ def install(manifest: Path, client: Path) -> dict:
         file = lock.open("xb")
         stack.callback(lock.unlink)
         stack.callback(file.close)
+
         def reject_existing():
             if any(ascii_lower(p.name) == ascii_lower(target.name) for p in cache.iterdir()):
                 raise FileExistsError(f"existing overlay will not be overwritten: {target}")
+
         reject_existing()
         staging = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix=".v2-stage-", dir=cache)))
+
         def writer(key, raw):
             p = staging / (key + ".mhd")
             p.parent.mkdir(parents=True, exist_ok=True)
             with p.open("xb") as out:
                 out.write(raw)
+
         result = _visit(manifest, install_only=True, writer=writer, original=asset_index(data))
         reject_existing()
         staging.rename(target)
@@ -698,15 +802,26 @@ def main() -> None:
     try:
         a = parser.parse_args()
         if a.command == "build":
-            obj = build(a.data, a.baked, a.out, references=a.references, evidence=a.evidence, models=a.models, cap=a.max_volume_bytes, require_evidence=a.require_evidence)
+            obj = build(
+                a.data,
+                a.baked,
+                a.out,
+                references=a.references,
+                evidence=a.evidence,
+                models=a.models,
+                cap=a.max_volume_bytes,
+                require_evidence=a.require_evidence,
+            )
         elif a.command == "verify":
             obj = verify(a.manifest, install_only=a.install_only)
         else:
             obj = install(a.manifest, a.client)
     except (OSError, ValueError, KeyError, AttributeError, TypeError, RuntimeError, zipfile.BadZipFile) as exc:
         parser.exit(2, f"Rebuilt-v2: {exc}\n")
-    print(f"{a.command}: {obj['assets']} overlay assets, "
-          f"{sum(x['kind'] == 'install' for x in obj['packages'])} install volumes")
+    print(
+        f"{a.command}: {obj['assets']} overlay assets, "
+        f"{sum(x['kind'] == 'install' for x in obj['packages'])} install volumes"
+    )
 
 
 if __name__ == "__main__":

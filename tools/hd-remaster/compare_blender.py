@@ -33,7 +33,7 @@ def unpack_texture(path):
     # Match OpenTga's raw BGRA interpretation even for nonstandard source headers.
     # Blender's TGA decoder needs a standard image type and alpha descriptor.
     header = struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, width, height, 32, 8)
-    return ".tga", header + content[22:22 + size]
+    return ".tga", header + content[22 : 22 + size]
 
 
 def load_sample(root, sample):
@@ -53,8 +53,7 @@ def load_sample(root, sample):
             raise ValueError(f"{sample['id']}: additive mesh slot outside {name}")
         for slot, mesh in enumerate(model.meshes):
             additive = slot in additive_slots
-            texture = (find_texture(root, folder, model.meshes[mesh.texture].texture_name)
-                       if mesh.faces else None)
+            texture = find_texture(root, folder, model.meshes[mesh.texture].texture_name) if mesh.faces else None
             if additive and (texture is None or texture.suffix.lower() != ".ozj"):
                 raise ValueError(f"{sample['id']}: additive {name} slot {slot} must be a visible RGB/OZJ")
             if texture is not None:  # BITMAP_HIDE convention
@@ -70,8 +69,7 @@ def revalidate_pair(sample, original, remastered):
     if len(original[1]) != len(remastered[1]):
         raise ValueError(f"{sample['id']}: visible mesh count differs")
     for (mesh_a, tex_a, blend_a), (mesh_b, tex_b, blend_b) in zip(original[1], remastered[1]):
-        if (mesh_a.texture != mesh_b.texture or mesh_a.texture_name != mesh_b.texture_name or
-                blend_a != blend_b):
+        if mesh_a.texture != mesh_b.texture or mesh_a.texture_name != mesh_b.texture_name or blend_a != blend_b:
             raise ValueError(f"{sample['id']}: texture metadata differs")
         if tex_a.name.casefold() != tex_b.name.casefold():
             raise ValueError(f"{sample['id']}: resolved texture paths differ")
@@ -118,9 +116,11 @@ def choose_poses(sample, source):
         # vertex) so either kind of root-only motion scores zero.
         n = len(a)
         offsets = sorted({1, max(1, n // 3), max(1, n // 2)})
-        return sum(((a[i] - a[(i + step) % n]).length
-                    - (b[i] - b[(i + step) % n]).length) ** 2
-                   for step in offsets for i in range(n)) / (len(offsets) * n * extent * extent)
+        return sum(
+            ((a[i] - a[(i + step) % n]).length - (b[i] - b[(i + step) % n]).length) ** 2
+            for step in offsets
+            for i in range(n)
+        ) / (len(offsets) * n * extent * extent)
 
     if "motion" in sample:
         motion = tuple(sample["motion"])
@@ -222,7 +222,6 @@ def texture_material(path, unwrap_dir, materials, *, additive=False):
     return material
 
 
-
 def retain_clear_additive_pixels(path):
     """Make camera emission survive PNG's ordinary straight-alpha display.
 
@@ -241,13 +240,13 @@ def retain_clear_additive_pixels(path):
         for j in range(0, len(pixels), 4):
             if pixels[j + 3] != 0.0:
                 continue
-            scale = max(pixels[j], pixels[j+1], pixels[j+2])
+            scale = max(pixels[j], pixels[j + 1], pixels[j + 2])
             if scale <= 2 / 255:  # do not turn JPEG near-black ringing into coverage
                 continue
             pixels[j] /= scale
-            pixels[j+1] /= scale
-            pixels[j+2] /= scale
-            pixels[j+3] = scale
+            pixels[j + 1] /= scale
+            pixels[j + 2] /= scale
+            pixels[j + 3] = scale
             changed = True
         if changed:
             image.pixels.foreach_set(pixels)
@@ -336,13 +335,17 @@ def studio(scene, poses):
     rotation = (-direction).to_track_quat("-Z", "Y")
     right = rotation @ Vector((1, 0, 0))
     up = rotation @ Vector((0, 1, 0))
-    all_bounds = [obj.matrix_world @ Vector(v)
-                  for groups in poses.values() for group in groups for obj in group for v in obj.bound_box]
+    all_bounds = [
+        obj.matrix_world @ Vector(v)
+        for groups in poses.values()
+        for group in groups
+        for obj in group
+        for v in obj.bound_box
+    ]
     components = [tuple(v.dot(axis) for axis in (right, up, direction)) for v in all_bounds]
     lo = [min(p[i] for p in components) for i in range(3)]
     hi = [max(p[i] for p in components) for i in range(3)]
-    center = sum((axis * ((lo[i] + hi[i]) * 0.5)
-                  for i, axis in enumerate((right, up, direction))), Vector())
+    center = sum((axis * ((lo[i] + hi[i]) * 0.5) for i, axis in enumerate((right, up, direction))), Vector())
     size = max(hi[0] - lo[0], (hi[1] - lo[1]) * 1920 / 1080 / 2.1, 1e-3)
     span = max(hi[i] - lo[i] for i in range(3))
     cam_data = bpy.data.cameras.new("Fixed pair view")
@@ -377,8 +380,14 @@ def clear():
         bpy.data.objects.remove(obj, do_unlink=True)
     for collection in list(bpy.data.collections):
         bpy.data.collections.remove(collection, do_unlink=True)
-    for data in (bpy.data.meshes, bpy.data.materials, bpy.data.images,
-                 bpy.data.cameras, bpy.data.lights, bpy.data.worlds):
+    for data in (
+        bpy.data.meshes,
+        bpy.data.materials,
+        bpy.data.images,
+        bpy.data.cameras,
+        bpy.data.lights,
+        bpy.data.worlds,
+    ):
         for entry in list(data):
             if entry.users == 0:
                 data.remove(entry)
@@ -401,8 +410,9 @@ def render_sample(config, sample, out, unpack_dir):
         collection = bpy.data.collections.new(name)
         scene.collection.children.link(collection)
         collections[name] = collection
-        poses[name] = tuple(instantiate(source, key, unpack_dir, collection, materials)
-                            for source in (originals, hd))
+        poses[name] = tuple(
+            instantiate(source, key, unpack_dir, collection, materials) for source in (originals, hd)
+        )
     bpy.context.view_layer.update()
     span = studio(scene, poses)
     wire = wire_material(max(span, 1e-3) * 0.00045)
@@ -425,18 +435,40 @@ def render_sample(config, sample, out, unpack_dir):
                 image.pixels.foreach_get(pixels)
                 checks = inspect_pair(w, h, pixels, textured=style == "textured")
             except ValueError as exc:
-                (out / "comparison-failure.json").write_text(json.dumps(
-                    {"file": filename, "view": f"{name}/{style}", "action": key[0],
-                     "keyframe": key[1], "reason": str(exc)}, indent=2) + "\n", encoding="utf-8")
+                (out / "comparison-failure.json").write_text(
+                    json.dumps(
+                        {
+                            "file": filename,
+                            "view": f"{name}/{style}",
+                            "action": key[0],
+                            "keyframe": key[1],
+                            "reason": str(exc),
+                        },
+                        indent=2,
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
                 raise ValueError(f"{filename}: {exc}") from exc
             finally:
                 bpy.data.images.remove(image)
-            records.append({"file": filename, "view": f"{name}/{style}", "action": key[0],
-                            "keyframe": key[1], "checks": checks})
+            records.append(
+                {
+                    "file": filename,
+                    "view": f"{name}/{style}",
+                    "action": key[0],
+                    "keyframe": key[1],
+                    "checks": checks,
+                }
+            )
     scene.view_layers[0].material_override = None
     scene.world = None
-    return {"id": sample["id"], "kind": sample["kind"], "files": records,
-            "triangles": [sum(len(mesh.faces) for mesh, *_ in side[1]) for side in (originals, hd)]}
+    return {
+        "id": sample["id"],
+        "kind": sample["kind"],
+        "files": records,
+        "triangles": [sum(len(mesh.faces) for mesh, *_ in side[1]) for side in (originals, hd)],
+    }
 
 
 def main():

@@ -1,4 +1,5 @@
 """Hand-packed wire fixtures; none of these are game assets."""
+
 import dataclasses
 import math
 import struct
@@ -17,16 +18,17 @@ def field(value):
 def wire_fixture(*, version=0xA, quad=False, external=False):
     nm, nb, na = 1, (0 if external else 3), (0 if external else 1)
     plain = struct.pack("<32s3h", field(b"abi_fixture.smd"), nm, nb, na)
-    vertices = [(0, (0., 0., 0.)), (0, (1., 0., 0.)), (0, (0., 1., 0.))]
+    vertices = [(0, (0.0, 0.0, 0.0)), (0, (1.0, 0.0, 0.0)), (0, (0.0, 1.0, 0.0))]
     if quad:
-        vertices.insert(2, (0, (1., 1., 0.)))
+        vertices.insert(2, (0, (1.0, 1.0, 0.0)))
     if external:
-        vertices[1] = (2, (1., 0., 0.))
+        vertices[1] = (2, (1.0, 0.0, 0.0))
     count = len(vertices)
     plain += struct.pack("<5h", count, count, count, 1, 0)
     plain += b"".join(struct.pack("<h2s3f", node, b"V!", *p) for node, p in vertices)
-    plain += b"".join(struct.pack("<h2s3fh2s", node, b"N!", 0., 0., 1., n, b"!!")
-                      for n, (node, _) in enumerate(vertices))
+    plain += b"".join(
+        struct.pack("<h2s3fh2s", node, b"N!", 0.0, 0.0, 1.0, n, b"!!") for n, (node, _) in enumerate(vertices)
+    )
     plain += b"".join(struct.pack("<2f", p[0], p[1]) for _, p in vertices)
     slots = tuple(range(count)) if quad else (0, 1, 2, -987)
     plain += bytes((count, 0xFE)) + struct.pack("<12h", *(slots * 3)) + bytes(range(38))
@@ -35,17 +37,33 @@ def wire_fixture(*, version=0xA, quad=False, external=False):
     if not external:
         # Locked root positions; byte 127 is a valid nonzero on-disk flag.
         suffix.extend(struct.pack("<hB6f", 2, 127, *range(6)))
-        suffix.extend(struct.pack("<B32sh6f6f", 0, field(b"root"), -1,
-                                  10., 20., 30., 60., 70., 40.,
-                                  0., 0., 0., 0., 0., math.pi / 2))
-        suffix.extend(struct.pack("<B32sh6f6f", 0, field(b"child"), 0,
-                                  2., 0., 0., 2., 0., 0., *([0.] * 6)))
-        suffix.extend(b"\xEE")  # Dummy slot, with no name/parent/tracks
+        suffix.extend(
+            struct.pack(
+                "<B32sh6f6f",
+                0,
+                field(b"root"),
+                -1,
+                10.0,
+                20.0,
+                30.0,
+                60.0,
+                70.0,
+                40.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                math.pi / 2,
+            )
+        )
+        suffix.extend(struct.pack("<B32sh6f6f", 0, field(b"child"), 0, 2.0, 0.0, 0.0, 2.0, 0.0, 0.0, *([0.0] * 6)))
+        suffix.extend(b"\xee")  # Dummy slot, with no name/parent/tracks
     suffix.extend(b"ignored inner tail\0")
     plain += suffix
     if version == 0xA:
-        return b"BMD\x0A" + plain, bytes(suffix)
-    return b"BMD\x0C" + struct.pack("<i", len(plain)) + bmd._crypt(plain, True) + b"outer tail", bytes(suffix)
+        return b"BMD\x0a" + plain, bytes(suffix)
+    return b"BMD\x0c" + struct.pack("<i", len(plain)) + bmd._crypt(plain, True) + b"outer tail", bytes(suffix)
 
 
 class BMDWireTests(unittest.TestCase):
@@ -68,7 +86,7 @@ class BMDWireTests(unittest.TestCase):
                 mesh.vertices[0] = dataclasses.replace(mesh.vertices[0], position=(0.125, 0, 0))
                 rebuilt = bmd.decode(bmd.encode(model))
                 self.assertEqual(bytes(rebuilt.skeleton_bytes), tail)
-                self.assertEqual(rebuilt.meshes[0].vertices[0].position, (0.125, 0., 0.))
+                self.assertEqual(rebuilt.meshes[0].vertices[0].position, (0.125, 0.0, 0.0))
                 self.assertEqual(rebuilt.meshes[0].faces[0].raw, mesh.faces[0].raw)
                 bmd.validate_output(rebuilt)
 
@@ -98,11 +116,13 @@ class BMDWireTests(unittest.TestCase):
             bmd.validate_output(quad)
 
     def test_invalid_mesh_texture_normal_bind_or_face_uv(self):
-        cases = ((4 + 38 + 8, "<h", 1, "material slot"),
-                 (4 + 38 + 10, "<h", 200, "vertex bone"),
-                 (4 + 38 + 10 + 4, "<f", math.nan, "finite"),
-                 (4 + 38 + 10 + 3 * 16 + 16, "<h", 3, "BindVertex"),
-                 (4 + 38 + 10 + 3 * (16 + 20 + 8) + 18, "<h", 3, "face UV"))
+        cases = (
+            (4 + 38 + 8, "<h", 1, "material slot"),
+            (4 + 38 + 10, "<h", 200, "vertex bone"),
+            (4 + 38 + 10 + 4, "<f", math.nan, "finite"),
+            (4 + 38 + 10 + 3 * 16 + 16, "<h", 3, "BindVertex"),
+            (4 + 38 + 10 + 3 * (16 + 20 + 8) + 18, "<h", 3, "face UV"),
+        )
         for offset, fmt, val, diagnostic in cases:
             bad = bytearray(wire_fixture()[0])
             struct.pack_into(fmt, bad, offset, val)

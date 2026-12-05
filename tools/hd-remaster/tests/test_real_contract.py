@@ -1,4 +1,5 @@
 """Independent contract regression tests using tiny artificial ABI fixtures."""
+
 import dataclasses
 import io
 from pathlib import Path
@@ -38,11 +39,11 @@ class RealContractTests(unittest.TestCase):
         self.assertFalse(self.result("NPC/Fixture.bmd")["ok"])
 
     def test_independent_bmd_accepts_correct_quad_embedding(self):
-        source = bmd.decode(wire_fixture(quad=True,version=0xC)[0])
+        source = bmd.decode(wire_fixture(quad=True, version=0xC)[0])
         mesh = source.meshes[0]
-        mesh.faces[0:1] = [bmd.Face(indices, indices, indices) for indices in ((0,1,2),(0,2,3))]
+        mesh.faces[0:1] = [bmd.Face(indices, indices, indices) for indices in ((0, 1, 2), (0, 2, 3))]
         path = "NPC/Factory.bmd"
-        self.write(self.original, path, wire_fixture(quad=True,version=0xC)[0])
+        self.write(self.original, path, wire_fixture(quad=True, version=0xC)[0])
         self.write(self.converted, path, bmd.encode(source))
         record = self.result(path)["records"][path]
         self.assertEqual(record["status"], "passed", record)
@@ -52,17 +53,17 @@ class RealContractTests(unittest.TestCase):
         model = bmd.decode(wire_fixture(quad=True)[0])
         mesh = model.meshes[0]
         old = bmd.encode(model)
-        mesh.vertices.append(bmd.Vertex(0,(.5,.5,0.)))
-        mesh.normals.append(bmd.Normal(0,(0.,0.,1.),4))
-        mesh.uvs.append((.5,.5))
-        mesh.faces[:] = [bmd.Face(v,v,v) for v in ((2,4,1),(4,0,1),(0,4,3),(4,2,3))]
+        mesh.vertices.append(bmd.Vertex(0, (0.5, 0.5, 0.0)))
+        mesh.normals.append(bmd.Normal(0, (0.0, 0.0, 1.0), 4))
+        mesh.uvs.append((0.5, 0.5))
+        mesh.faces[:] = [bmd.Face(v, v, v) for v in ((2, 4, 1), (4, 0, 1), (0, 4, 3), (4, 2, 3))]
         path = "NPC/Fixture.bmd"
         self.write(self.original, path, old)
         self.write(self.converted, path, bmd.encode(model))
         record = self.result(path)["records"][path]
         self.assertEqual(record["status"], "passed", record)
         self.assertEqual(record["meshes"][0]["split_edges"], 1)
-        mesh.faces[2:] = [bmd.Face((0,2,3),(0,2,3),(0,2,3))]
+        mesh.faces[2:] = [bmd.Face((0, 2, 3), (0, 2, 3), (0, 2, 3))]
         self.write(self.converted, path, bmd.encode(model))
         record = self.result(path)["records"][path]
         self.assertEqual(record["status"], "error", record)
@@ -77,7 +78,7 @@ class RealContractTests(unittest.TestCase):
         self.write(self.converted, path, bmd.encode(changed))
         self.assertIn("bone/action", self.result(path)["records"][path]["error"])
         vertex = source.meshes[0].vertices[0]
-        source.meshes[0].vertices[0] = dataclasses.replace(vertex, position=(.1, .1, .1))
+        source.meshes[0].vertices[0] = dataclasses.replace(vertex, position=(0.1, 0.1, 0.1))
         self.write(self.converted, path, bmd.encode(source))
         self.assertIn("vertex/normal/UV", self.result(path)["records"][path]["error"])
 
@@ -86,11 +87,12 @@ class RealContractTests(unittest.TestCase):
             stream = io.BytesIO()
             Image.new("RGB", size, color).save(stream, "JPEG", quality=q, subsampling=0)
             return b"physical-tiny-fixture!!!" + stream.getvalue()
+
         path = "NPC/Fixture.OZJ"
-        self.write(self.original,path,jpeg((5,7),(0,0,0),85))
-        self.write(self.converted,path,jpeg((10,14),(0,0,0),96))
+        self.write(self.original, path, jpeg((5, 7), (0, 0, 0), 85))
+        self.write(self.converted, path, jpeg((10, 14), (0, 0, 0), 96))
         self.assertTrue(self.result(path)["ok"])
-        self.write(self.converted,path,jpeg((10,14),(0,0,0),90))
+        self.write(self.converted, path, jpeg((10, 14), (0, 0, 0), 90))
         self.assertIn("quality", self.result(path)["records"][path]["error"])
-        self.write(self.converted,path,jpeg((10,14),(5,5,5),96))
+        self.write(self.converted, path, jpeg((10, 14), (5, 5, 5), 96))
         self.assertFalse(self.result(path)["ok"])

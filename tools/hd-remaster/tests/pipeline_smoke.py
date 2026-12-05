@@ -35,17 +35,22 @@ def format_fixture(version, texture, y=0, *, external=False):
     vectors = [(0.15, 0.12, 0.98), (-0.2, 0, 0.98), (-0.15, -0.12, 0.98), (0, -0.2, 0.98), (0, 0, 1)]
     uv = [(0, 0), (1, 0), (1, 1), (0, 1), (0.2, 0.6)]
     face = [(0, 1, 2), (0, 2, 3), (0, 3, 4)]
-    mesh = bmd.Mesh([bmd.Vertex(node, (x, yy + y, z)) for node, (x, yy, z) in zip(nodes, point)],
-                    [bmd.Normal(n, v, i) for i, (n, v) in enumerate(zip(nodes, vectors))],
-                    uv, [bmd.Face(t, t, t) for t in face], 0, field(texture))
+    mesh = bmd.Mesh(
+        [bmd.Vertex(node, (x, yy + y, z)) for node, (x, yy, z) in zip(nodes, point)],
+        [bmd.Normal(n, v, i) for i, (n, v) in enumerate(zip(nodes, vectors))],
+        uv,
+        [bmd.Face(t, t, t) for t in face],
+        0,
+        field(texture),
+    )
     tail = struct.pack('<hB', 2, 0)
     motions = [
-        (b'fixture_root', -1, [0.] * 12),
-        (b'fixture_joint', 0, [0.] * 11 + [0.72]),
+        (b'fixture_root', -1, [0.0] * 12),
+        (b'fixture_joint', 0, [0.0] * 11 + [0.72]),
     ]
     for name, parent, track in motions:
         tail += struct.pack('<B32sh12f', 0, field(name), parent, *track)
-    baked = (b'BMD\x0a' + bmd.MODEL_HEAD.pack(field(b'abi_fixture'), 0, 2, 1) + tail)
+    baked = b'BMD\x0a' + bmd.MODEL_HEAD.pack(field(b'abi_fixture'), 0, 2, 1) + tail
     header = bmd.decode(baked)
     if external:
         header = replace(header, bones=(), actions=(), skeleton_bytes=memoryview(b''))
@@ -80,17 +85,29 @@ def populate(root):
             tex = b'fixture-rgba.tga' if j % 2 else b'fixture-rgb.jpg'
             (root / relative).write_bytes(format_fixture(0xC, tex, j * 2.1, external=True))
             parts[part] = relative
-        manifest['samples'].append({'id': f'fixture-assembly-{i}', 'kind': 'player',
-                                    'sex': 'male' if i < 2 else 'female',
-                                    'skeleton': 'Player/Player.bmd', 'parts': parts,
-                                    'rest': [0, 0], 'motion': [0, 1]})
+        manifest['samples'].append(
+            {
+                'id': f'fixture-assembly-{i}',
+                'kind': 'player',
+                'sex': 'male' if i < 2 else 'female',
+                'skeleton': 'Player/Player.bmd',
+                'parts': parts,
+                'rest': [0, 0],
+                'motion': [0, 1],
+            }
+        )
     for category, length in [('NPC', 3), ('Monster', 5)]:
         for i in range(length):
             relative = f'{category}/fixture-{category.lower()}-{i}.bmd'
             tex = b'fixture-rgba.tga' if i % 2 else b'fixture-rgb.jpg'
             (root / relative).write_bytes(format_fixture(0xA if i % 2 else 0xC, tex))
-            item = {'id': f'fixture-{category.lower()}-{i}', 'kind': category.lower(),
-                    'model': relative, 'rest': [0, 0], 'motion': [0, 1]}
+            item = {
+                'id': f'fixture-{category.lower()}-{i}',
+                'kind': category.lower(),
+                'model': relative,
+                'rest': [0, 0],
+                'motion': [0, 1],
+            }
             if category == 'Monster' and i == length - 1:
                 item['boss'] = True
             manifest['samples'].append(item)
@@ -99,8 +116,11 @@ def populate(root):
 
 
 def hashes(root):
-    return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in root.rglob('*') if p.is_file()}
+    return {
+        p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in root.rglob('*')
+        if p.is_file()
+    }
 
 
 def verify_images(folder, expected):
@@ -108,7 +128,11 @@ def verify_images(folder, expected):
     assert len(records) == expected
     for item in records:
         assert {row['view'] for row in item['files']} == {
-            'rest/textured', 'rest/wire', 'motion/textured', 'motion/wire'}
+            'rest/textured',
+            'rest/wire',
+            'motion/textured',
+            'motion/wire',
+        }
         assert {row['keyframe'] for row in item['files']} == {0, 1}
         assert item['triangles'][1] > item['triangles'][0]
         contents = {}
@@ -128,8 +152,23 @@ def smoke(work, args):
     roster = work / 'abi-fixture-roster.json'
     roster.write_text(json.dumps(manifest))
     before = hashes(source)
-    cmd = [sys.executable, str(HERE / 'remaster.py'), 'run', '--data', str(source), '--out', str(out),
-           '--probe', str(args.probe), '--manifest', str(roster), '--jobs', '2', '--blender', args.blender]
+    cmd = [
+        sys.executable,
+        str(HERE / 'remaster.py'),
+        'run',
+        '--data',
+        str(source),
+        '--out',
+        str(out),
+        '--probe',
+        str(args.probe),
+        '--manifest',
+        str(roster),
+        '--jobs',
+        '2',
+        '--blender',
+        args.blender,
+    ]
     subprocess.run(cmd + (['--pilot-only'] if args.pilot_only else []), check=True)
     assert hashes(source) == before == hashes(out / 'Original')
     assert before == json.loads((out / 'original-sha256.json').read_text())

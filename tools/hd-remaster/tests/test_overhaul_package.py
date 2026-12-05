@@ -1,4 +1,5 @@
 """Synthetic–only package/install contracts; no shipped game art or references."""
+
 from __future__ import annotations
 
 import csv
@@ -52,8 +53,7 @@ class PackageTests(unittest.TestCase):
         write(self.evidence, "art-references.csv", b"path,sha256\nPortrait.png,fixture\n")
 
     def build(self, **kwargs):
-        return p.build(self.data, self.baked, self.out, references=self.refs,
-                       evidence=self.evidence, **kwargs)
+        return p.build(self.data, self.baked, self.out, references=self.refs, evidence=self.evidence, **kwargs)
 
     def manifest(self):
         return self.out / "packages.json"
@@ -75,15 +75,15 @@ class PackageTests(unittest.TestCase):
                     self.assertTrue(all(k.startswith(p.INSTALL_PREFIX) for k in z.namelist()))
                 else:
                     self.assertTrue(all(not k.startswith("Data/") for k in z.namelist()))
-        second = p.build(self.data, self.baked, self.base / "again", references=self.refs,
-                         evidence=self.evidence, cap=450)
+        second = p.build(
+            self.data, self.baked, self.base / "again", references=self.refs, evidence=self.evidence, cap=450
+        )
         self.assertEqual(manifest, second)
         installed = p.install(self.manifest(), self.client)
         self.assertEqual(installed, manifest)
         self.assertEqual(self.stock.read_bytes(), ozt(2, 2, 50))
         file = self.client / p.INSTALL_PREFIX / "world99/a.ozt.mhd"
-        self.assertEqual(file.read_bytes(),
-                         p.make_record("world99/a.ozt", ozt(2, 2, 10), ozt(4, 4, 98)))
+        self.assertEqual(file.read_bytes(), p.make_record("world99/a.ozt", ozt(2, 2, 10), ozt(4, 4, 98)))
         self.assertFalse((self.data / "HDCache/.rebuilt-v2-install.lock").exists())
         with self.assertRaises(FileExistsError):
             p.install(self.manifest(), self.client)
@@ -117,12 +117,13 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing.*rig"):
             p.make_record(key, source, goal)
         r = p.make_record(key, source, goal, rig)
-        identity = {"player/armor.bmd": write(self.data, "Player/Armor.BMD", source),
-                    "player/player.bmd": write(self.data, "Player/Player.bmd", rig)}
+        identity = {
+            "player/armor.bmd": write(self.data, "Player/Armor.BMD", source),
+            "player/player.bmd": write(self.data, "Player/Player.bmd", rig),
+        }
         p.validate_record(key, r, identity)
         parts = p.HEADER.unpack_from(r)
-        self.assertEqual(parts[:9], (b"MURMD002", 0, 5, p.crc(source), 5, p.crc(rig),
-                                    len(goal), p.crc(goal), 0))
+        self.assertEqual(parts[:9], (b"MURMD002", 0, 5, p.crc(source), 5, p.crc(rig), len(goal), p.crc(goal), 0))
         self.assertEqual(parts[-1], p.crc(key.encode("utf-8")))
         identity["player/player.bmd"].write_bytes(b"BMD\x0a\x04")
         with self.assertRaisesRegex(ValueError, "size/CRC mismatch: player/player"):
@@ -161,21 +162,39 @@ class PackageTests(unittest.TestCase):
         for key, child in output.items():
             if "not-processed" in key:
                 continue
-            rows.append({"path": key, "status": "baked", "source_sha256": p.digest_file(original[key]),
-                         "output_sha256": p.digest_file(child),
-                         "method": "imagegen-registered" if key.startswith("interface/") else "deterministic",
-                         "reference_sha256": digest if key.startswith("interface/") else ""})
+            rows.append(
+                {
+                    "path": key,
+                    "status": "baked",
+                    "source_sha256": p.digest_file(original[key]),
+                    "output_sha256": p.digest_file(child),
+                    "method": "imagegen-registered" if key.startswith("interface/") else "deterministic",
+                    "reference_sha256": digest if key.startswith("interface/") else "",
+                }
+            )
         self.evidence_csv("textures.csv", rows)
         image = next(x for x in rows if x["method"] == "imagegen-registered")
-        self.evidence_csv("art-references.csv", [{"path": image["path"], "file_name": self.ref.name,
-            "status": "accepted", "sha256": digest, "baked_output_sha256": image["output_sha256"],
-            "tool_provenance": "OpenAI built-in ImageGen"}])
+        self.evidence_csv(
+            "art-references.csv",
+            [
+                {
+                    "path": image["path"],
+                    "file_name": self.ref.name,
+                    "status": "accepted",
+                    "sha256": digest,
+                    "baked_output_sha256": image["output_sha256"],
+                    "tool_provenance": "OpenAI built-in ImageGen",
+                }
+            ],
+        )
 
     def test_package_cross_checks_actual_generated_and_deterministic_lineage(self):
         self.complete_evidence()
         manifest = self.build(require_evidence=True)
-        self.assertEqual(manifest["verified_evidence"],
-                         {"registered_candidates": 1, "accepted_references": 1, "imagegen_baked": 1})
+        self.assertEqual(
+            manifest["verified_evidence"],
+            {"registered_candidates": 1, "accepted_references": 1, "imagegen_baked": 1},
+        )
 
     def test_package_rejects_stale_candidate_and_changed_baked_bytes(self):
         self.complete_evidence()
@@ -188,17 +207,35 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs from evidence"):
             self.build(require_evidence=True)
 
-
     def test_path_validation_and_route_range(self):
-        for key in ("object1/", "object00/a.ozt", "world100/a.ozt", "npc/../a.ozt",
-                    "player//a.ozt", "logo/a:input.ozt", "skill/aux.ozt", "item/test /a.ozt",
-                    "monster/a.ozi", "effect\\a.ozt"):
+        for key in (
+            "object1/",
+            "object00/a.ozt",
+            "world100/a.ozt",
+            "npc/../a.ozt",
+            "player//a.ozt",
+            "logo/a:input.ozt",
+            "skill/aux.ozt",
+            "item/test /a.ozt",
+            "monster/a.ozi",
+            "effect\\a.ozt",
+        ):
             with self.subTest(key=key):
                 with self.assertRaises(ValueError):
                     p.check_asset_key(key)
-        for key in ("interface/a.ozj", "logo/a.ozt", "player/player.bmd", "npc/store/model.bmd",
-                    "item/a.ozj", "monster/a.ozt", "effect/a.ozj", "skill/a.ozt", "world1/a.ozj",
-                    "world99/a.ozj", "object99/a.bmd"):
+        for key in (
+            "interface/a.ozj",
+            "logo/a.ozt",
+            "player/player.bmd",
+            "npc/store/model.bmd",
+            "item/a.ozj",
+            "monster/a.ozt",
+            "effect/a.ozj",
+            "skill/a.ozt",
+            "world1/a.ozj",
+            "world99/a.ozj",
+            "object99/a.bmd",
+        ):
             self.assertIsInstance(p.check_asset_key(key), int)
 
     def test_limit_and_package_build_rollback(self):

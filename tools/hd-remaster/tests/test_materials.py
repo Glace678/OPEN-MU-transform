@@ -1,4 +1,5 @@
 """Tests use minimal wire fixtures, not original game artwork."""
+
 from pathlib import Path
 import tempfile
 import unittest
@@ -79,9 +80,9 @@ class MaterialsTests(unittest.TestCase):
     def test_loader_discards_byte_31_case_collision_and_symlink(self):
         virtual = b"x" * 27 + b".jpg"
         path = self.model("Npc/model.bmd", virtual + b"!")
-        self.put("Npc/" + "x"*27 + ".OZJ")
+        self.put("Npc/" + "x" * 27 + ".OZJ")
         self.assertTrue(materials.audit(self.data, [path])[0][path])
-        self.put("Npc/" + "x"*27 + ".ozj")
+        self.put("Npc/" + "x" * 27 + ".ozj")
         if len(list((self.data / "Npc").glob("x*"))) > 1:
             with self.assertRaisesRegex(materials.MaterialError, "case collision"):
                 materials.audit(self.data, [path])

@@ -1,4 +1,5 @@
 """Material references resolved from the checked-in MuMain dispatch, not a tree search."""
+
 from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
@@ -12,9 +13,14 @@ SUFFIXES = {".jpg": ".OZJ", ".tga": ".OZT"}
 # before loading Player costume slots. Only known exact basenames qualify
 # for its fallback; arbitrary globally cached references are intentionally not guessed.
 PLAYER_PRELOADED = {
-    "hair_r.jpg": "Player", "robe01.jpg": "Player", "robe02.jpg": "Player",
-    "robe03.tga": "Player", "darklordrobe.tga": "Player",
-    "msword03.tga": "Item", "dl_redwings02.tga": "Item", "dl_redwings03.tga": "Item",
+    "hair_r.jpg": "Player",
+    "robe01.jpg": "Player",
+    "robe02.jpg": "Player",
+    "robe03.tga": "Player",
+    "darklordrobe.tga": "Player",
+    "msword03.tga": "Item",
+    "dl_redwings02.tga": "Item",
+    "dl_redwings03.tga": "Item",
 }
 MULTIMAP = {
     "monster71": ("NPC", "chaos-castle"),
@@ -44,9 +50,13 @@ def _assert(ok, message):
 def _parts(value):
     text = value.replace("\\", "/")
     parts = text.split("/")
-    _assert(all(s and s not in (".", "..") and s == s.rstrip(" .") and
-                not any(ord(c) < 32 or c in ':*?"<>|' for c in s) for s in parts),
-            f"unsafe asset path {value!r}")
+    _assert(
+        all(
+            s and s not in (".", "..") and s == s.rstrip(" .") and not any(ord(c) < 32 or c in ':*?"<>|' for c in s)
+            for s in parts
+        ),
+        f"unsafe asset path {value!r}",
+    )
     return parts
 
 
@@ -74,9 +84,11 @@ class _Resolver:
             current = matches[0]
             _assert(not current.is_symlink(), f"symlink in {requested}: {current.relative_to(self.root)}")
             if current.name != component:
-                _assert(current.name.isascii() and component.isascii(),
-                        f"non-ASCII case alias is not portable: {requested} -> {current.relative_to(self.root)}")
-            if index != len(parts)-1:
+                _assert(
+                    current.name.isascii() and component.isascii(),
+                    f"non-ASCII case alias is not portable: {requested} -> {current.relative_to(self.root)}",
+                )
+            if index != len(parts) - 1:
                 _assert(current.is_dir(), f"non-directory component in {requested}")
         _assert(current.is_file(), f"not a regular file: {requested}")
         return current.relative_to(self.root).as_posix()
@@ -144,9 +156,9 @@ def _model_routes(path):
 def _read_slot(resolver, tex_bytes, context, primary, follow, map_context):
     tex = tex_bytes.decode("utf-8", errors="strict")
     if not tex:
-        return "empty-bitmap-unknown", [{"context":context, "source":"empty OpenTexture slot; BITMAP_UNKNOWN"}]
+        return "empty-bitmap-unknown", [{"context": context, "source": "empty OpenTexture slot; BITMAP_UNKNOWN"}]
     if tex_bytes.startswith(b"hid"):
-        return "hidden-bitmap", [{"context":context, "source":"case-sensitive hid prefix; BITMAP_HIDE"}]
+        return "hidden-bitmap", [{"context": context, "source": "case-sensitive hid prefix; BITMAP_HIDE"}]
     target = _texture_target(primary, tex)
     used = resolver.find(target)
     resolution = "direct"
@@ -155,7 +167,7 @@ def _read_slot(resolver, tex_bytes, context, primary, follow, map_context):
         used = resolver.find(preload)
         if used:
             resolution = "OpenPlayerTextures preload / exact basename cache"
-    rows = [{"context":map_context or context, "requested":target, "resolved":used, "source":resolution}]
+    rows = [{"context": map_context or context, "requested": target, "resolved": used, "source": resolution}]
     if not used:
         rows[-1]["error"] = f"missing required texture {target}"
     if follow is not None:
@@ -166,7 +178,7 @@ def _read_slot(resolver, tex_bytes, context, primary, follow, map_context):
         if next_used is None:
             next_used = _alias_fallback(tex, used)
             source = "earlier guaranteed OpenTexture basename cache"
-        rows.append({"context":dispatch, "requested":later, "resolved":next_used, "source":source})
+        rows.append({"context": dispatch, "requested": later, "resolved": next_used, "source": source})
         if not next_used:
             rows[-1]["error"] = f"missing texture for {dispatch}: {later}"
     if map_context:
@@ -175,12 +187,18 @@ def _read_slot(resolver, tex_bytes, context, primary, follow, map_context):
         # Still include a present fallback file (for a pack with both roots).
         ordinary = _texture_target("Monster", tex)
         other = resolver.find(ordinary)
-        rows.append({"context":"outside-source-map", "requested":ordinary, "resolved":other,
-                     "source":"conditional default branch; not active at known original call sites"})
+        rows.append(
+            {
+                "context": "outside-source-map",
+                "requested": ordinary,
+                "resolved": other,
+                "source": "conditional default branch; not active at known original call sites",
+            }
+        )
     return "file", rows
 
 
-def audit(data: Path, model_paths: list[str]):
+def audit(data: Path, model_paths: list[str]) -> tuple[dict[str, list[dict[str, object]]], list[str]]:
     """Return (per-model slot ledger, sorted out-of-group actual texture paths).
 
     Raises MaterialError with the completed best-effort ledger and diagnostics
@@ -196,8 +214,13 @@ def audit(data: Path, model_paths: list[str]):
     for path in sorted(model_paths):
         try:
             parts = _parts(path)
-            _assert("/".join(parts) == path and len(parts) >= 2 and parts[0].casefold() in GROUPS and
-                    PurePosixPath(path).suffix.casefold() == ".bmd", f"invalid model path {path!r}")
+            _assert(
+                "/".join(parts) == path
+                and len(parts) >= 2
+                and parts[0].casefold() in GROUPS
+                and PurePosixPath(path).suffix.casefold() == ".bmd",
+                f"invalid model path {path!r}",
+            )
             _assert(path.casefold() not in seen, f"duplicate or case-colliding model path {path}")
             seen.add(path.casefold())
             loc = resolver.find(path)
@@ -210,9 +233,13 @@ def audit(data: Path, model_paths: list[str]):
         records = references[path] = []
         for index, slot in enumerate(model.meshes):
             raw = _raw_name(slot.texture_name)
-            record = {"slot":index, "name":raw.decode("utf-8", errors="replace"),
-                      "used_by_meshes":[i for i,m in enumerate(model.meshes) if m.texture == index],
-                      "kind":"unresolved", "routes":[]}
+            record = {
+                "slot": index,
+                "name": raw.decode("utf-8", errors="replace"),
+                "used_by_meshes": [i for i, m in enumerate(model.meshes) if m.texture == index],
+                "kind": "unresolved",
+                "routes": [],
+            }
             records.append(record)
             santa = path.casefold() == "npc/xmassanta.bmd" and index == 0
             variants = _xmassanta_names(slot.texture_name) if santa else (("initial", raw),)
@@ -233,7 +260,7 @@ def audit(data: Path, model_paths: list[str]):
                 except (OSError, ValueError) as exc:
                     message = f"{path} slot {index} ({context}): {exc}"
                     errors.append(message)
-                    record["routes"].append({"context":context, "error":str(exc)})
+                    record["routes"].append({"context": context, "error": str(exc)})
     if errors:
         raise MaterialError(errors, references)
     return references, sorted(external, key=lambda value: (value.casefold(), value))

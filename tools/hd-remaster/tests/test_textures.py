@@ -1,4 +1,5 @@
 """Byte-level contract fixtures only; these are not MU client assets."""
+
 import io
 from pathlib import Path
 import struct
@@ -26,9 +27,11 @@ class TexturesTest(unittest.TestCase):
     @staticmethod
     def ozt(pixels, descriptor=8, kind=2):
         h, w, _ = pixels.shape
-        return (b"ABCD" + struct.pack("<BBBHHBHHHHBB", 0, 0, kind, 0, 0, 0, 0, 0,
-                                     w, h, 32, descriptor)
-                + pixels[::-1, :, [2, 1, 0, 3]].tobytes())
+        return (
+            b"ABCD"
+            + struct.pack("<BBBHHBHHHHBB", 0, 0, kind, 0, 0, 0, 0, 0, w, h, 32, descriptor)
+            + pixels[::-1, :, [2, 1, 0, 3]].tobytes()
+        )
 
     @staticmethod
     def ozj(pixels):
@@ -58,7 +61,7 @@ class TexturesTest(unittest.TestCase):
         self.assertEqual(raw[:4], b"ABCD")
         self.assertEqual(raw[6], 2)
         self.assertEqual(raw[20:22], b"\x20\x08")
-        self.assertEqual(raw[22 + 14*4:26 + 14*4], b"\xdf\x0c\x06\xff")
+        self.assertEqual(raw[22 + 14 * 4 : 26 + 14 * 4], b"\xdf\x0c\x06\xff")
         self.assertEqual(len(raw), 22 + 44 * 28 * 4)
 
     def test_ozj_black_core_and_color_sampling_are_decoded_checks(self):
@@ -104,8 +107,12 @@ class TexturesTest(unittest.TestCase):
 
     def test_invalid_native_containers_do_not_write(self):
         rgba = np.zeros((3, 5, 4), dtype=np.uint8)
-        invalid = (self.ozt(rgba, descriptor=0x28), self.ozt(rgba, kind=10),
-                   self.ozt(rgba)[:-1], self.ozt(rgba) + b"x")
+        invalid = (
+            self.ozt(rgba, descriptor=0x28),
+            self.ozt(rgba, kind=10),
+            self.ozt(rgba)[:-1],
+            self.ozt(rgba) + b"x",
+        )
         for sample in invalid:
             src, dst = self.put(".OZT", sample)
             dst.write_bytes(b"existing")
@@ -117,8 +124,7 @@ class TexturesTest(unittest.TestCase):
             textures.remaster(src, dst)
 
     def test_runtime_budget_doubling_reduction_preserves_uv_padding(self):
-        for old, expected in (((257, 17), (514, 34)), ((1023, 1), (1023, 1)),
-                              ((127, 51), (508, 204))):
+        for old, expected in (((257, 17), (514, 34)), ((1023, 1), (1023, 1)), ((127, 51), (508, 204))):
             with self.subTest(old=old):
                 self.assertEqual(textures._target(old, 4, 1024), expected)
                 for before, after in zip(old, expected):

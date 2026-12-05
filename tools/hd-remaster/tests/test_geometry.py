@@ -3,6 +3,7 @@
 blender --background --factory-startup --threads 1 --python-exit-code 1 \
   --python tools/hd-remaster/tests/test_geometry.py
 """
+
 from dataclasses import replace
 import math
 from pathlib import Path
@@ -18,8 +19,10 @@ from mathutils import Vector
 def fixture(*, joint=False, uv_seam=False, hard=False, quad=False):
     points = ((0, 0, 0), (2, 0, 0), (2, 2, 0.2), (0, 2, 0))
     verts = [bmd.Vertex(int(joint and i == 3), v) for i, v in enumerate(points)]
-    norms = [bmd.Normal(v.node, tuple(Vector((0.08 * (i - 2), -0.1 * (i - 1), 1)).normalized()), i)
-             for i, v in enumerate(verts)]
+    norms = [
+        bmd.Normal(v.node, tuple(Vector((0.08 * (i - 2), -0.1 * (i - 1), 1)).normalized()), i)
+        for i, v in enumerate(verts)
+    ]
     uvs = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
     f1 = bmd.Face((0, 1, 2), (0, 1, 2), (0, 1, 2))
     f2 = bmd.Face((0, 2, 3), (0, 2, 3), (0, 2, 3))
@@ -46,7 +49,7 @@ class GeometryContract(unittest.TestCase):
 
     def test_open_boundary_is_original_and_interior_split_is_shared(self):
         mesh = fixture()
-        mat = ((0., -1., 0., 3.), (1., 0., 0., 4.), (0., 0., 1., 5.))
+        mat = ((0.0, -1.0, 0.0, 3.0), (1.0, 0.0, 0.0, 4.0), (0.0, 0.0, 1.0, 5.0))
         refined, report = geometry.refine_mesh(mesh, [mat], 2)
         self.assertEqual(report['split_edges'], 1)
         self.assertEqual(report['locks']['open_or_nonmanifold'], 4)
@@ -82,10 +85,11 @@ class GeometryContract(unittest.TestCase):
     def test_opt_in_growth_budget_caps_edges_before_build(self):
         def track(n):
             return memoryview(bmd.VEC3.pack(*n))
-        root = bmd.Bone(False, -1, b'root', (bmd.Track(track((0.,0.,0.)), track((0.,0.,0.))),))
-        model = bmd.Model(10, b'growth_budget', [fixture()],
-                          (bmd.Action(1, False, memoryview(b'')),),
-                          (root,), memoryview(b''))
+
+        root = bmd.Bone(False, -1, b'root', (bmd.Track(track((0.0, 0.0, 0.0)), track((0.0, 0.0, 0.0))),))
+        model = bmd.Model(
+            10, b'growth_budget', [fixture()], (bmd.Action(1, False, memoryview(b'')),), (root,), memoryview(b'')
+        )
         unchanged, first = geometry.remaster_model(model, max_triangle_growth_factor=1.5)
         self.assertEqual(unchanged.meshes, model.meshes)
         self.assertEqual(first['meshes'][0]['locks']['budget'], 1)
@@ -104,11 +108,17 @@ class GeometryContract(unittest.TestCase):
     def test_rigid_palette_checks_and_effect_mesh_lock(self):
         def track(points):
             return memoryview(b''.join(bmd.VEC3.pack(*p) for p in points))
-        positions = track([(0., 0., 0.), (5., -2., 1.)])
-        rotations = track([(0., 0., 0.), (0.9, -math.pi / 3, 1.4)])
-        model = bmd.Model(10, b'geometry_math_fixture', [fixture()],
-                          (bmd.Action(2, False, memoryview(b'')),),
-                          (bmd.Bone(False, -1, b'root', (bmd.Track(positions, rotations),)),), memoryview(b''))
+
+        positions = track([(0.0, 0.0, 0.0), (5.0, -2.0, 1.0)])
+        rotations = track([(0.0, 0.0, 0.0), (0.9, -math.pi / 3, 1.4)])
+        model = bmd.Model(
+            10,
+            b'geometry_math_fixture',
+            [fixture()],
+            (bmd.Action(2, False, memoryview(b'')),),
+            (bmd.Bone(False, -1, b'root', (bmd.Track(positions, rotations),)),),
+            memoryview(b''),
+        )
         result, report = geometry.remaster_model(model)
         self.assertEqual(report['animation_keys_verified'], 2)
         self.assertGreater(report['max_world_delta_bound'], 0.0)

@@ -1,4 +1,5 @@
 """Coordinator safety: test filenames/bytes are formats or inert markers, not game assets."""
+
 import os
 from pathlib import Path
 import tempfile
