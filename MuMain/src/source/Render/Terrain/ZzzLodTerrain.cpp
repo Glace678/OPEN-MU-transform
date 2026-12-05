@@ -2628,8 +2628,6 @@ bool TrySpectatorHull()
 float TerrainViewportAspect()
 {
     // Viewport aspect ratio (matching BeginOpengl's calculation)
-    extern unsigned int WindowWidth, WindowHeight;
-    extern EGameScene   SceneFlag;
     int                 refWidth  = SceneFlag == CHARACTER_SCENE ? REFERENCE_WIDTH : GetScreenWidth();
     int                 refHeight = REFERENCE_HEIGHT;
     if (SceneFlag == LOG_IN_SCENE)
