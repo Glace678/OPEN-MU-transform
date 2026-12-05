@@ -1,0 +1,42 @@
+[
+  {
+    "Name": "local-directions",
+    "Api": "openai",
+    "Endpoint": "http://127.0.0.1:8000/v1/chat/completions",
+    "Model": "replace-with-served-model",
+    "Roles": [
+      "genesis",
+      "director",
+      "reflection"
+    ],
+    "Window": 8192,
+    "TimeoutMs": 4500,
+    "Cache": "vllm",
+    "PrefixProfile": "auto"
+  },
+  {
+    "Name": "local-market",
+    "Api": "openai",
+    "Endpoint": "http://127.0.0.1:11434/v1/chat/completions",
+    "Model": "replace-with-installed-model",
+    "Roles": [
+      "actor",
+      "scene"
+    ],
+    "Window": 4096,
+    "TimeoutMs": 1000,
+    "Cache": "implicit",
+    "PrefixProfile": "compact"
+  },
+  {
+    "Name": "local-companion",
+    "Api": "openai",
+    "Endpoint": "http://127.0.0.1:11434/v1/chat/completions",
+    "Model": "replace-with-a-different-companion-model",
+    "Roles": ["companion"],
+    "Window": 4096,
+    "TimeoutMs": 850,
+    "Cache": "implicit",
+    "PrefixProfile": "compact"
+  }
+]

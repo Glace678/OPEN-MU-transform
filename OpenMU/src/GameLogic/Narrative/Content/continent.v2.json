@@ -1,0 +1,929 @@
+{
+  "territories": [
+    [
+      0,
+      [
+        "Lorencia",
+        "勇者大陆",
+        "勇者大陸"
+      ],
+      [
+        "the forked bell tower",
+        "岔路钟楼",
+        "岔路鐘樓"
+      ],
+      [
+        "Crownbound",
+        "戴冠议会",
+        "戴冠議會"
+      ],
+      [
+        "The western roads are missing from the watch roll.",
+        "西路在巡夜簿上凭空失踪。",
+        "西路在巡夜簿上憑空失蹤。"
+      ]
+    ],
+    [
+      1,
+      [
+        "Dungeon",
+        "地下城",
+        "地下城"
+      ],
+      [
+        "the sealed cistern",
+        "封闭的蓄水墓井",
+        "封閉的蓄水墓井"
+      ],
+      [
+        "Keepers of the Dam",
+        "闸门守吏",
+        "閘門守吏"
+      ],
+      [
+        "The lower gate opens only when two wardens disagree.",
+        "只有两名狱吏的证词相左，深闸才会开启。",
+        "只有兩名獄吏的證詞相左，深閘才會開啟。"
+      ]
+    ],
+    [
+      2,
+      [
+        "Devias",
+        "冰风谷",
+        "冰風谷"
+      ],
+      [
+        "the glacier chapel",
+        "冰川礼拜堂",
+        "冰川禮拜堂"
+      ],
+      [
+        "White Vigil",
+        "白雪守望",
+        "白雪守望"
+      ],
+      [
+        "A lost company still answers roll call in the whiteout.",
+        "一支失踪小队仍在白障之中应点。",
+        "一支失蹤小隊仍在白障之中應點。"
+      ]
+    ],
+    [
+      3,
+      [
+        "Noria",
+        "仙踪林",
+        "仙蹤林"
+      ],
+      [
+        "the root arch",
+        "盘根拱门",
+        "盤根拱門"
+      ],
+      [
+        "Briar Envoys",
+        "荆棘使团",
+        "荊棘使團"
+      ],
+      [
+        "The forest remembers the routes the surveyors erased.",
+        "林木记得勘路人擦去的每条小径。",
+        "林木記得勘路人擦去的每條小徑。"
+      ]
+    ],
+    [
+      4,
+      [
+        "Lost Tower",
+        "失落之塔",
+        "失落之塔"
+      ],
+      [
+        "the suspended stair",
+        "悬空阶梯",
+        "懸空階梯"
+      ],
+      [
+        "Silent Archivists",
+        "缄默史官",
+        "緘默史官"
+      ],
+      [
+        "The stairs chant the names of debts, not their owners.",
+        "塔阶低诵债务，但不念欠债人的姓名。",
+        "塔階低誦債務，但不念欠債人的姓名。"
+      ]
+    ],
+    [
+      7,
+      [
+        "Atlans",
+        "亚特兰蒂斯",
+        "亞特蘭蒂斯"
+      ],
+      [
+        "the drowned causeway",
+        "沉水堤道",
+        "沉水堤道"
+      ],
+      [
+        "Drowned Custodians",
+        "沉水守藏人",
+        "沉水守藏人"
+      ],
+      [
+        "The eastern beacon answers from below the flood line.",
+        "东方的引路灯从水线以下回应。",
+        "東方的引路燈從水線以下回應。"
+      ]
+    ],
+    [
+      8,
+      [
+        "Tarkan",
+        "死亡沙漠",
+        "死亡沙漠"
+      ],
+      [
+        "the buried itinerary",
+        "埋没的驿路图",
+        "埋沒的驛路圖"
+      ],
+      [
+        "Ash Caravan",
+        "灰烬商队",
+        "灰燼商隊"
+      ],
+      [
+        "An old convoy returns with an extra shadow at noon.",
+        "一支旧商队在正午归来，脚下却多出一道影子。",
+        "一支舊商隊在正午歸來，腳下卻多出一道影子。"
+      ]
+    ],
+    [
+      10,
+      [
+        "Icarus",
+        "天空之城",
+        "天空之城"
+      ],
+      [
+        "the cloud moorings",
+        "云上系泊架",
+        "雲上繫泊架"
+      ],
+      [
+        "Skyward Ward",
+        "御空卫队",
+        "御空衛隊"
+      ],
+      [
+        "The lowest tether is fraying over an inhabited route.",
+        "最高城的系索正在一条有人居住的道路上方断裂。",
+        "最高城的系索正在一條有人居住的道路上方斷裂。"
+      ]
+    ],
+    [
+      34,
+      [
+        "Crywolf",
+        "狼魂要塞",
+        "狼魂要塞"
+      ],
+      [
+        "the wolf gate",
+        "狼牙关",
+        "狼牙關"
+      ],
+      [
+        "Wolf Standard",
+        "狼旗守军",
+        "狼旗守軍"
+      ],
+      [
+        "The watch relief never came, but the night signal did.",
+        "换岗之人迟迟不来，夜间的信号却响了。",
+        "換崗之人遲遲不來，夜間的訊號卻響了。"
+      ]
+    ],
+    [
+      37,
+      [
+        "Kanturu",
+        "坎特鲁北境",
+        "坎特魯北境"
+      ],
+      [
+        "the fracture engine",
+        "裂核机关",
+        "裂核機關"
+      ],
+      [
+        "Foundry Pact",
+        "炉心契盟",
+        "爐心契盟"
+      ],
+      [
+        "A new pulse has emerged between the engine's old beats.",
+        "旧机轮的两拍之间多出一种脉搏。",
+        "舊機輪的兩拍之間多出一種脈搏。"
+      ]
+    ],
+    [
+      57,
+      [
+        "Raklion",
+        "冰霜之城",
+        "冰霜之城"
+      ],
+      [
+        "the icebound chamber",
+        "冰封穹窟",
+        "冰封穹窟"
+      ],
+      [
+        "Frost Sentinels",
+        "霜卫",
+        "霜衛"
+      ],
+      [
+        "Something below the chamber is warming the bones in the wall.",
+        "穹窟下面有什么东西在温暖墙里的骸骨。",
+        "穹窟下面有什麼東西在溫暖牆裡的骸骨。"
+      ]
+    ]
+  ],
+  "cast": [
+    [
+      229,
+      2,
+      [
+        "Marlon",
+        "马龙",
+        "馬龍"
+      ],
+      "pathfinder",
+      [
+        "oath courier",
+        "誓约信使",
+        "誓約信使"
+      ],
+      [
+        "speaks in bearings and distances",
+        "说话总带方向和路程",
+        "說話總帶方向和路程"
+      ],
+      [
+        "wants to repay Sevina for an unburied patrol",
+        "想报答塞维娜，替未曾下葬的巡队讨个名分",
+        "想報答塞維娜，替未曾下葬的巡隊討個名分"
+      ],
+      [
+        "If a witness gives you a distance without a direction, they want you to get lost.",
+        "只报路程、不指方位的证人，是存心让你迷路。",
+        "只報路程、不指方位的證人，是存心讓你迷路。"
+      ]
+    ],
+    [
+      235,
+      2,
+      [
+        "Sevina",
+        "塞维娜",
+        "塞維娜"
+      ],
+      "keeper",
+      [
+        "keeper of the unlit chapel",
+        "熄灯礼拜堂的守印人",
+        "熄燈禮拜堂的守印人"
+      ],
+      [
+        "uses names only when no one else is listening",
+        "只有无人偷听时才会喊出名字",
+        "只有無人偷聽時才會喊出名字"
+      ],
+      [
+        "keeps a blank place in her register for Marlon's missing patrol",
+        "在簿上给马龙失踪的巡队留了一栏空白",
+        "在簿上給馬龍失蹤的巡隊留了一欄空白"
+      ],
+      [
+        "The chapel has a place for a person who has not been found. Don't mistake that for a grave.",
+        "堂里有个位置给尚未找到的人，不是给死人立的墓。",
+        "堂裡有個位置給尚未找到的人，不是給死人立的墓。"
+      ]
+    ],
+    [
+      242,
+      3,
+      [
+        "Lala",
+        "精灵拉拉",
+        "精靈拉拉"
+      ],
+      "pathfinder",
+      [
+        "root-road courier",
+        "根脉小径的信使",
+        "根脈小徑的信使"
+      ],
+      [
+        "uses images of knots and sap",
+        "说话常提起根结和树汁",
+        "說話常提起根結和樹汁"
+      ],
+      [
+        "protects a second route even from allies",
+        "连盟友也不肯告诉，她另守着一条小径",
+        "連盟友也不肯告訴，她另守著一條小徑"
+      ],
+      [
+        "The roots run to the wolf gate. I would know if Devin had tied the wrong knot.",
+        "根脉通到狼牙关。德文若打错了绳结，我会知道。",
+        "根脈通到狼牙關。德文若打錯了繩結，我會知道。"
+      ]
+    ],
+    [
+      245,
+      2,
+      [
+        "Izabel",
+        "苏菲",
+        "蘇菲"
+      ],
+      "skeptic",
+      [
+        "appraiser of forged seals",
+        "伪印鉴定师",
+        "偽印鑑定師"
+      ],
+      [
+        "does not answer a question without pricing its risk",
+        "不肯白答问题，先问旁人担得起多大的风险",
+        "不肯白答問題，先問旁人擔得起多大的風險"
+      ],
+      [
+        "wants to expose one of Hanzo's apprentice marks without ruining the apprentice",
+        "想揭出汉斯徒弟的伪印，却还想保住这个学徒",
+        "想揭出漢斯徒弟的偽印，卻還想保住這個學徒"
+      ],
+      [
+        "That mark is Hanzo's work, or someone's attempt to frame him. I will tell you which when I see the back.",
+        "那是汉斯的记号，也可能有人在栽赃。翻过来，我才能告诉你是哪一种。",
+        "那是漢斯的記號，也可能有人在栽贓。翻過來，我才能告訴你是哪一種。"
+      ]
+    ],
+    [
+      246,
+      2,
+      [
+        "Zienna",
+        "武器商齐安娜",
+        "武器商齊安娜"
+      ],
+      "skeptic",
+      [
+        "quartermaster of the winter patrol",
+        "冬巡军需官",
+        "冬巡軍需官"
+      ],
+      [
+        "checks the maker's mark before greeting a visitor",
+        "先验铸印，再与客人寒暄",
+        "先驗鑄印，再與客人寒暄"
+      ],
+      [
+        "wants the survivors of a disowned patrol to be named",
+        "想替一支被除名的巡队找回幸存者的姓名",
+        "想替一支被除名的巡隊找回倖存者的姓名"
+      ],
+      [
+        "A maker's stamp is a promise, not a decoration.",
+        "铸印是承诺，不是花纹。",
+        "鑄印是承諾，不是花紋。"
+      ]
+    ],
+    [
+      250,
+      0,
+      [
+        "Harold",
+        "流浪商人哈罗德",
+        "流浪商人哈羅德"
+      ],
+      "pathfinder",
+      [
+        "broker of unwritten roads",
+        "无名道路的掮客",
+        "無名道路的掮客"
+      ],
+      [
+        "quotes prices in favors and distance, not sentiment",
+        "用人情和脚程开价，从不谈义气",
+        "用人情和腳程開價，從不談義氣"
+      ],
+      [
+        "needs a safe route for the people whose cargo he abandoned",
+        "想给曾被他抛下货箱的人找条活路",
+        "想給曾被他拋下貨箱的人找條活路"
+      ],
+      [
+        "I can sell you a road no map admits to, but you'll have to bring back the sign that proves it.",
+        "我能卖给你一条地图不肯认的路，但你得把那条路的信物带回来。",
+        "我能賣給你一條地圖不肯認的路，但你得把那條路的信物帶回來。"
+      ]
+    ],
+    [
+      251,
+      0,
+      [
+        "Hanzo",
+        "铁匠汉斯",
+        "鐵匠漢斯"
+      ],
+      "skeptic",
+      [
+        "maker of disputed seals",
+        "争议封印的铸造者",
+        "爭議封印的鑄造者"
+      ],
+      [
+        "counts hammer blows and keeps sentences short",
+        "话短，总在说话间默数锤击",
+        "話短，總在說話間默數錘擊"
+      ],
+      [
+        "wants to know which apprentice was paid to cast the false seal",
+        "要查清是哪个徒弟收钱铸了假印",
+        "要查清是哪個徒弟收錢鑄了假印"
+      ],
+      [
+        "A seal cracks along the lie in its casting. Bring me the two halves; leave the stories outside.",
+        "封印总沿着铸造时的谎裂开。两半都拿来，闲话留在门外。",
+        "封印總沿著鑄造時的謊裂開。兩半都拿來，閒話留在門外。"
+      ]
+    ],
+    [
+      255,
+      0,
+      [
+        "Lumen",
+        "老板娘莉雅",
+        "老闆娘莉雅"
+      ],
+      "keeper",
+      [
+        "innkeeper of the vacant chair",
+        "空椅酒馆的掌柜",
+        "空椅酒館的掌櫃"
+      ],
+      [
+        "asks after a patron's shoes before their name",
+        "先看泥鞋，再问姓名",
+        "先看泥鞋，再問姓名"
+      ],
+      [
+        "sets one place for a guest nobody else remembers",
+        "每天给一个众人已忘的客人摆一副餐具",
+        "每天給一個眾人已忘的客人擺一副餐具"
+      ],
+      [
+        "Seat yourself where you can see the door. The empty chair is waiting for somebody who hasn't come home.",
+        "挑个看得见门的位置。那把空椅还在等一个没归家的人。",
+        "挑個看得見門的位置。那把空椅還在等一個沒歸家的人。"
+      ]
+    ],
+    [
+      406,
+      34,
+      [
+        "Devin",
+        "使徒德文",
+        "使徒德文"
+      ],
+      "keeper",
+      [
+        "warden of the last watch",
+        "最后一班岗的守望人",
+        "最後一班崗的守望人"
+      ],
+      [
+        "speaks as if reporting to the next watch",
+        "说话像在向下一班岗交接",
+        "說話像在向下一班崗交接"
+      ],
+      [
+        "trusts Lala's root signals more than the public orders",
+        "比起明令，更相信拉拉顺根脉送来的暗号",
+        "比起明令，更相信拉拉順根脈送來的暗號"
+      ],
+      [
+        "I can wait out an army, but I will not leave the gate without hearing Lala's signal.",
+        "我可以在这里熬过一支军队，但听不到拉拉的暗号，我就不离关。",
+        "我可以在這裡熬過一支軍隊，但聽不到拉拉的暗號，我就不離關。"
+      ]
+    ]
+  ],
+  "edges": [
+    [
+      251,
+      245,
+      "rival",
+      -58
+    ],
+    [
+      251,
+      246,
+      "rival",
+      -28
+    ],
+    [
+      235,
+      229,
+      "ally",
+      72
+    ],
+    [
+      242,
+      406,
+      "watch",
+      78
+    ],
+    [
+      255,
+      235,
+      "confidant",
+      61
+    ],
+    [
+      250,
+      242,
+      "pact",
+      30
+    ],
+    [
+      250,
+      229,
+      "truce",
+      8
+    ],
+    [
+      251,
+      255,
+      "kin",
+      36
+    ],
+    [
+      229,
+      406,
+      "mentor",
+      58
+    ],
+    [
+      245,
+      242,
+      "feud",
+      -38
+    ],
+    [
+      246,
+      406,
+      "ally",
+      45
+    ]
+  ],
+  "eras": [
+    [
+      "road",
+      [
+        "bell covenant",
+        "暮钟盟约",
+        "暮鍾盟約"
+      ],
+      [
+        "disputed seal",
+        "争议封印",
+        "爭議封印"
+      ],
+      [
+        "the road that fell out of the ledger",
+        "从簿册上坠落的道路",
+        "從簿冊上墜落的道路"
+      ],
+      [
+        "the silence between two bells",
+        "相邻两记钟声之间的静默",
+        "相鄰兩記鐘聲之間的靜默"
+      ],
+      [
+        "A roadkeeper has cut a settlement out of the common ledger. Two incompatible proofs may both be true.",
+        "掌路人从公簿抹去一处聚落；两份矛盾的证据很可能都是真的。",
+        "掌路人從公簿抹去一處聚落；兩份矛盾的證據很可能都是真的。"
+      ],
+      [
+        [
+          "The lost road",
+          "不见的归途",
+          "不見的歸途"
+        ],
+        [
+          "Proofs beneath the dust",
+          "尘下三证",
+          "塵下三證"
+        ],
+        [
+          "An oath without a witness",
+          "无证之誓",
+          "無證之誓"
+        ],
+        [
+          "The confluence",
+          "归途合流",
+          "歸途合流"
+        ],
+        [
+          "The returning bell",
+          "回响之钟",
+          "迴響之鐘"
+        ]
+      ]
+    ],
+    [
+      "steam",
+      [
+        "Copper Choir",
+        "铜歌同盟",
+        "銅歌同盟"
+      ],
+      [
+        "overwound escapement",
+        "过卷擒纵轮",
+        "過卷擒縱輪"
+      ],
+      [
+        "the rival foundries' race for the last condenser",
+        "两座炉坊争夺最后一座冷凝塔",
+        "兩座爐坊爭奪最後一座冷凝塔"
+      ],
+      [
+        "steam remembering voices never recorded",
+        "蒸汽复述从未录下的声音",
+        "蒸汽複述從未錄下的聲音"
+      ],
+      [
+        "One city can be warmed only by cutting heat to another. A supposedly neutral maker has a third design.",
+        "一城若得暖，另一城就会失火种。那名自称中立的铸匠，手里还有第三张图。",
+        "一城若得暖，另一城就會失火種。那名自稱中立的鑄匠，手裡還有第三張圖。"
+      ],
+      [
+        [
+          "The unlicensed boiler",
+          "无照炉火",
+          "無照爐火"
+        ],
+        [
+          "The three makers' marks",
+          "三匠铸印",
+          "三匠鑄印"
+        ],
+        [
+          "The oath of cold iron",
+          "冷铁之誓",
+          "冷鐵之誓"
+        ],
+        [
+          "The city of two chimneys",
+          "双烟囱之城",
+          "雙煙囪之城"
+        ],
+        [
+          "When the gears answer",
+          "齿轮复诵之夜",
+          "齒輪複誦之夜"
+        ]
+      ]
+    ],
+    [
+      "depth",
+      [
+        "Ninth Tide",
+        "第九潮盟",
+        "第九潮盟"
+      ],
+      [
+        "coral sounding seal",
+        "珊瑚测深印",
+        "珊瑚測深印"
+      ],
+      [
+        "the debt by which drowned streets return to light",
+        "让沉街重见天日的旧债",
+        "讓沉街重見天日的舊債"
+      ],
+      [
+        "a flood that answers spoken names",
+        "会回应人名的洪流",
+        "會回應人名的洪流"
+      ],
+      [
+        "One district's shoreline retreats whenever a neighbouring bell rings. The diver who warned both towns has vanished.",
+        "邻城每敲一次钟，此城的海岸就退一步。向两城报信的潜水人已失踪。",
+        "鄰城每敲一次鍾，此城的海岸就退一步。向兩城報信的潛水人已失蹤。"
+      ],
+      [
+        [
+          "The bell under water",
+          "水下钟声",
+          "水下鐘聲"
+        ],
+        [
+          "The missing fathom",
+          "失落的一寻",
+          "失落的一尋"
+        ],
+        [
+          "The shoreward oath",
+          "回岸之誓",
+          "回岸之誓"
+        ],
+        [
+          "The truce of two shores",
+          "两岸停战",
+          "兩岸停戰"
+        ],
+        [
+          "When the ninth tide climbs",
+          "第九潮登岸",
+          "第九潮登岸"
+        ]
+      ]
+    ],
+    [
+      "astral",
+      [
+        "Broken Meridian",
+        "断裂子午盟",
+        "斷裂子午盟"
+      ],
+      [
+        "glass ephemeris",
+        "琉璃星历",
+        "琉璃星曆"
+      ],
+      [
+        "two clocks predicting different endings for one town",
+        "两只时钟为同一座城预测两种结局",
+        "兩隻時鐘為同一座城預測兩種結局"
+      ],
+      [
+        "a star that rises out of order",
+        "越序升起的群星",
+        "越序升起的群星"
+      ],
+      [
+        "Two star charts share every landmark but place the coming eclipse on different nights. The charts belonged to the same observer.",
+        "两份星图的地标全同，却把将临的星蚀标在两夜。绘图的竟是同一位观星人。",
+        "兩份星圖的地標全同，卻把將臨的星蝕標在兩夜。繪圖的竟是同一位觀星人。"
+      ],
+      [
+        [
+          "The misplaced star",
+          "错位的星辰",
+          "錯位的星辰"
+        ],
+        [
+          "Proofs across a broken meridian",
+          "断子午线上的证词",
+          "斷子午線上的證詞"
+        ],
+        [
+          "The eclipse compact",
+          "星蚀盟契",
+          "星蝕盟契"
+        ],
+        [
+          "One sky, two verdicts",
+          "同天异判",
+          "同天異判"
+        ],
+        [
+          "When the constellations turn",
+          "群星转身之时",
+          "群星轉身之時"
+        ]
+      ]
+    ],
+    [
+      "divine",
+      [
+        "Last Witnesses",
+        "末世见证团",
+        "末世見證團"
+      ],
+      [
+        "ash of the false altar",
+        "假祭坛之灰",
+        "假祭壇之灰"
+      ],
+      [
+        "rival claims to a vacant altar",
+        "两方争认一座空坛的奉印",
+        "兩方爭認一座空壇的奉印"
+      ],
+      [
+        "omens surviving the god that sent them",
+        "送兆者消亡后仍在应验的神谕",
+        "送兆者消亡後仍在應驗的神諭"
+      ],
+      [
+        "The manifest miracle rescued one watch and condemned another. Neither group now admits to having asked for it.",
+        "显灵救了一班守夜人，却判了另一班死罪。如今哪一方也不认是自己祈求过。",
+        "顯靈救了一班守夜人，卻判了另一班死罪。如今哪一方也不認是自己祈求過。"
+      ],
+      [
+        [
+          "The unclaimed shrine",
+          "无主神龛",
+          "無主神龕"
+        ],
+        [
+          "The disputed miracles",
+          "三件异迹",
+          "三件異跡"
+        ],
+        [
+          "An oath on a cold altar",
+          "冷坛血誓",
+          "冷壇血誓"
+        ],
+        [
+          "Pilgrims at the last crossing",
+          "末渡朝圣者",
+          "末渡朝聖者"
+        ],
+        [
+          "The witness that outlived the god",
+          "比神活得更久的见证人",
+          "比神活得更久的見證人"
+        ]
+      ]
+    ],
+    [
+      "night",
+      [
+        "Lantern Custodians",
+        "余灯守藏会",
+        "餘燈守藏會"
+      ],
+      [
+        "last wick",
+        "末灯灯芯",
+        "末燈燈芯"
+      ],
+      [
+        "a watch charter written in two hands",
+        "两人所书的同一张守夜文契",
+        "兩人所書的同一張守夜文契"
+      ],
+      [
+        "night falling in a single street at a time",
+        "只一条街、再一条街落下的黑夜",
+        "只一條街、再一條街落下的黑夜"
+      ],
+      [
+        "Every lost flame removes a memory from the next generation. Some would let the fire go out to forget an oath.",
+        "每熄一盏灯，下一世代便少一段记忆。有人宁可灭灯，也要遗忘一份旧誓。",
+        "每熄一盞燈，下一世代便少一段記憶。有人寧可滅燈，也要遺忘一份舊誓。"
+      ],
+      [
+        [
+          "The vacant lantern",
+          "空灯之夜",
+          "空燈之夜"
+        ],
+        [
+          "Wicks under the old bridge",
+          "旧桥下三盏灯",
+          "舊橋下三盞燈"
+        ],
+        [
+          "The oath of the final watch",
+          "末岗之誓",
+          "末崗之誓"
+        ],
+        [
+          "Dawn held in common",
+          "共守天明",
+          "共守天明"
+        ],
+        [
+          "The first new shadow",
+          "第一道新影",
+          "第一道新影"
+        ]
+      ]
+    ]
+  ]
+}

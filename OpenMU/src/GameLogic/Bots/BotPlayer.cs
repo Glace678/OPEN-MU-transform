@@ -25,6 +25,21 @@ public sealed class BotPlayer : OfflinePlayer
     private const int ConsecutiveFailuresUntilRestart = 20;
 
     private BotNavigator? _navigator;
+    private int _narrativeSignalQueued;
+
+    /// <summary>One coalesced party order. Recheck authority and range on the bot's existing AI tick.</summary>
+    public void TryQueueNarrativeSignal(Player leader, bool escort)
+    {
+        if (Interlocked.Exchange(ref this._narrativeSignalQueued, 1) != 0) return;
+        this.PendingBotActions.Enqueue(() =>
+        {
+            Interlocked.Exchange(ref this._narrativeSignalQueued, 0);
+            if (this.Party is { } party && ReferenceEquals(party.PartyMaster, leader) && this.CurrentMap != null
+                && this.CurrentMap == leader.CurrentMap && this.GetDistanceTo(leader) <= 8)
+                this.HuntingOrigin = escort ? leader.Position : this.Position;
+            return ValueTask.CompletedTask;
+        });
+    }
 
     private int _consecutiveTickFailures;
 

@@ -7,6 +7,8 @@
 
 #include "Audio/DSPlaySound.h"
 #include "UI/NewUI/NewUISystem.h"
+#include "UI/NewUI/Dialogs/NewUIChatCommandWindow.h"
+#include "Network/Server/ChronicleReader.h"
 #include "UI/NewUI/Dialogs/NewUICommonMessageBox.h"
 #include "Engine/Object/ZzzInventory.h"
 #include "Network/Server/MerchantPricePackets.h"
@@ -293,6 +295,20 @@ void SEASON3B::CNewUINPCShop::RenderButton()
         m_BtnRepair.Render();
         m_BtnRepairAll.Render();
     }
+    const int bx = m_Pos.x + (m_bRepairShop ? 138 : 45);
+    const int bw = m_bRepairShop ? 44 : 100;
+    const int by = m_Pos.y + 395;
+    const bool over = CheckMouseIn(bx, by, bw, 20);
+    glColor4ub(over ? 214 : 125, over ? 180 : 98, over ? 117 : 56, 255);
+    RenderColor(float(bx), float(by), float(bw), 20.f);
+    glColor4ub(over ? 58 : 34, over ? 48 : 32, over ? 36 : 38, 248);
+    RenderColor(float(bx + 1), float(by + 1), float(bw - 2), 18.f);
+    EndRenderColor();
+    glColor4f(1.f, 1.f, 1.f, 1.f);
+    g_pRenderText->SetFont(g_hFont);
+    g_pRenderText->SetBgColor(0);
+    g_pRenderText->SetTextColor(253, 211, 136, 255);
+    g_pRenderText->RenderText(bx + 2, by + 3, I18N::Chronicle::Title, bw - 4, 14, RT3_SORT_CENTER);
 }
 
 void SEASON3B::CNewUINPCShop::RenderRepairMoney()
@@ -451,6 +467,17 @@ bool SEASON3B::CNewUINPCShop::BtnProcess()
 
             return true;
         }
+    }
+
+    const int bx = m_Pos.x + (m_bRepairShop ? 138 : 45);
+    const int bw = m_bRepairShop ? 44 : 100;
+    if (CheckMouseIn(bx, m_Pos.y + 395, bw, 20) && SEASON3B::IsRelease(VK_LBUTTON))
+    {
+        PlayBuffer(SOUND_CLICK01);
+        g_pNewUISystem->Show(SEASON3B::INTERFACE_COMMAND_LIST);
+        if (g_pChatCommandWindow)
+            g_pChatCommandWindow->OpenChronicle(Network::Chronicle::Journal().Panel()[0].empty());
+        return true;
     }
 
     return false;

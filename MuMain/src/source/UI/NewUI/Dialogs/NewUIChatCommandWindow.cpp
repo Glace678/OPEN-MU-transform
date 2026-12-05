@@ -7,6 +7,7 @@
 #include "I18N/All.h"
 
 #include "UI/NewUI/Dialogs/NewUIChatCommandWindow.h"
+#include "UI/NewUI/Dialogs/NewUIChronicleWindow.h"
 
 #include "Audio/DSPlaySound.h"
 #include "Core/Text/TextLineWrap.h"
@@ -116,6 +117,7 @@ bool SEASON3B::CNewUIChatCommandWindow::Create(CNewUIManager* pNewUIMng, int x, 
     m_pValueInput->SetFont(g_hFont);
     m_pValueInput->SetState(UISTATE_HIDE);
 
+    m_chronicle = std::make_unique<::UI::Chronicle::Window>(*this);
     SetPos(x, y);
     InitButtons();
     Show(false);
@@ -125,6 +127,7 @@ bool SEASON3B::CNewUIChatCommandWindow::Create(CNewUIManager* pNewUIMng, int x, 
 
 void SEASON3B::CNewUIChatCommandWindow::Release()
 {
+    m_chronicle.reset();
     m_pValueInput.reset();
 
     if (m_pNewUIMng)
@@ -139,6 +142,7 @@ void SEASON3B::CNewUIChatCommandWindow::SetPos(int x, int y)
 {
     m_Pos.x = x;
     m_Pos.y = y;
+    if (m_chronicle) m_chronicle->SetPosition(x + WINDOW_WIDTH, y);
 
     m_BtnExit.ChangeButtonInfo(m_Pos.x + EXIT_BUTTON_X, m_Pos.y + EXIT_BUTTON_Y, EXIT_BUTTON_WIDTH, EXIT_BUTTON_HEIGHT);
     m_BtnLeft.ChangeButtonInfo(m_Pos.x + CONTENT_LEFT, m_Pos.y + BUTTON_ROW_Y, BUTTON_WIDTH, BUTTON_HEIGHT);
@@ -179,6 +183,7 @@ void SEASON3B::CNewUIChatCommandWindow::OpenningProcess()
 
 void SEASON3B::CNewUIChatCommandWindow::ClosingProcess()
 {
+    if (m_chronicle) m_chronicle->Leave();
     StopEditing();
 }
 
@@ -224,12 +229,14 @@ const ChatCommand* SEASON3B::CNewUIChatCommandWindow::GetSelectedCommand() const
 void SEASON3B::CNewUIChatCommandWindow::ShowPage(ePAGE page)
 {
     StopEditing();
+    if (m_page == PAGE_CHRONICLE && m_chronicle) m_chronicle->Leave();
     m_page         = page;
     m_scrollOffset = 0;
 
     switch (page)
     {
         case PAGE_COMMANDS:
+            m_BtnLeft.ChangeText(&I18N::Chronicle::Title);
             m_BtnRight.ChangeText(&I18N::Game::ChatCommandsTemplates);
             break;
 
@@ -242,6 +249,8 @@ void SEASON3B::CNewUIChatCommandWindow::ShowPage(ePAGE page)
         case PAGE_TEMPLATES:
             m_BtnLeft.ChangeText(&I18N::Game::ChatCommandsBack);
             m_templates = GameLogic::Commands::Templates::GetAll();
+            break;
+        case PAGE_CHRONICLE:
             break;
     }
 }
@@ -552,6 +561,15 @@ bool SEASON3B::CNewUIChatCommandWindow::UpdateMouseEvent()
         return false;
     }
 
+    if (m_page == PAGE_CHRONICLE)
+    {
+        using R = ::UI::Chronicle::Window::Result;
+        const auto result = m_chronicle->Mouse();
+        if (result == R::Back) ShowPage(PAGE_COMMANDS);
+        if (result == R::Close) g_pNewUISystem->Hide(SEASON3B::INTERFACE_COMMAND_LIST);
+        return result == R::Outside;
+    }
+
     if (m_BtnExit.UpdateMouseEvent())
     {
         g_pNewUISystem->Hide(SEASON3B::INTERFACE_COMMAND_LIST);
@@ -562,7 +580,8 @@ bool SEASON3B::CNewUIChatCommandWindow::UpdateMouseEvent()
     if (HasLeftButton() && m_BtnLeft.UpdateMouseEvent())
     {
         StopEditing();
-        ShowPage(PAGE_COMMANDS);
+        if (m_page == PAGE_COMMANDS) OpenChronicle(true);
+        else ShowPage(PAGE_COMMANDS);
         PlayBuffer(SOUND_CLICK01);
         return false;
     }
@@ -716,6 +735,14 @@ bool SEASON3B::CNewUIChatCommandWindow::UpdateKeyEvent()
         return true;
     }
 
+    if (m_page == PAGE_CHRONICLE)
+    {
+        using R = ::UI::Chronicle::Window::Result;
+        const auto result = m_chronicle->Keys();
+        if (result == R::Back) ShowPage(PAGE_COMMANDS);
+        return result == R::Outside;
+    }
+
     if (IsPress(VK_ESCAPE))
     {
         // The first escape leaves the field, the next one goes back a page and
@@ -772,6 +799,7 @@ bool SEASON3B::CNewUIChatCommandWindow::Update()
 
 bool SEASON3B::CNewUIChatCommandWindow::Render()
 {
+    if (m_page == PAGE_CHRONICLE) { m_chronicle->Render(); return true; }
     EnableAlphaTest();
     glColor4f(1.f, 1.f, 1.f, 1.f);
 
@@ -793,6 +821,8 @@ bool SEASON3B::CNewUIChatCommandWindow::Render()
 
         case PAGE_TEMPLATES:
             RenderTemplatePage();
+            break;
+        case PAGE_CHRONICLE:
             break;
     }
 
@@ -839,7 +869,11 @@ void SEASON3B::CNewUIChatCommandWindow::RenderBaseWindow()
 void SEASON3B::CNewUIChatCommandWindow::RenderTitle()
 {
     const wchar_t* title = I18N::Game::ChatCommandsTitle;
-    if (m_page == PAGE_TEMPLATES)
+    if (m_page == PAGE_CHRONICLE)
+    {
+        title = I18N::Chronicle::Title;
+    }
+    else if (m_page == PAGE_TEMPLATES)
     {
         title = I18N::Game::ChatCommandsTemplates;
     }
@@ -852,6 +886,12 @@ void SEASON3B::CNewUIChatCommandWindow::RenderTitle()
     UseTextColor(TitleColor);
     RenderLine(m_Pos.x, m_Pos.y + TITLE_Y, title, WINDOW_WIDTH, 0, RT3_SORT_CENTER);
     g_pRenderText->SetFont(g_hFont);
+}
+
+void SEASON3B::CNewUIChatCommandWindow::OpenChronicle(bool world)
+{
+    ShowPage(PAGE_CHRONICLE);
+    m_chronicle->Open(world);
 }
 
 void SEASON3B::CNewUIChatCommandWindow::RenderCommandPage()

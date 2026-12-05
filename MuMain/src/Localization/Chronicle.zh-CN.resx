@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Title" xml:space="preserve"><value>世界编年史</value></data>
+  <data name="Choices" xml:space="preserve"><value>行动</value></data>
+  <data name="Read" xml:space="preserve"><value>阅读</value></data>
+  <data name="WorldTab" xml:space="preserve"><value>创世</value></data>
+  <data name="JournalTab" xml:space="preserve"><value>剧情</value></data>
+  <data name="CompanionTab" xml:space="preserve"><value>同伴</value></data>
+  <data name="ModelsTab" xml:space="preserve"><value>模型</value></data>
+  <data name="BackLabel" xml:space="preserve"><value>返回</value></data>
+  <data name="Scope" xml:space="preserve"><value>世界线归属</value></data>
+  <data name="Family" xml:space="preserve"><value>家族独享</value></data>
+  <data name="Party" xml:space="preserve"><value>队伍共享</value></data>
+  <data name="Realm" xml:space="preserve"><value>全服纪元</value></data>
+  <data name="NewWorld" xml:space="preserve"><value>新建世界线</value></data>
+  <data name="OpenWorld" xml:space="preserve"><value>开启世界线</value></data>
+  <data name="Theme" xml:space="preserve"><value>重写世界观</value></data>
+  <data name="ThemeHint" xml:space="preserve"><value>写下你想见到的大陆…</value></data>
+  <data name="Reshape" xml:space="preserve"><value>重塑世界</value></data>
+  <data name="Genre" xml:space="preserve"><value>游戏类型配比</value></data>
+  <data name="GenreHint" xml:space="preserve"><value>给你的类型起个名字…</value></data>
+  <data name="ApplyGenre" xml:space="preserve"><value>应用类型</value></data>
+  <data name="ActionPreset" xml:space="preserve"><value>热血动作</value></data>
+  <data name="DiscoveryPreset" xml:space="preserve"><value>史诗探索</value></data>
+  <data name="MysteryPreset" xml:space="preserve"><value>悬疑推理</value></data>
+  <data name="SurvivalPreset" xml:space="preserve"><value>绝境求生</value></data>
+  <data name="ActionWeight" xml:space="preserve"><value>动作战斗</value></data>
+  <data name="DiscoveryWeight" xml:space="preserve"><value>遗迹探索</value></data>
+  <data name="MysteryWeight" xml:space="preserve"><value>悬疑推理</value></data>
+  <data name="SurvivalWeight" xml:space="preserve"><value>绝境求生</value></data>
+  <data name="Classic" xml:space="preserve"><value>切回经典模式</value></data>
+  <data name="Witness" xml:space="preserve"><value>见证人</value></data>
+  <data name="Companion" xml:space="preserve"><value>随行同伴</value></data>
+  <data name="Status" xml:space="preserve"><value>查看卷章</value></data>
+  <data name="DialogueHint" xml:space="preserve"><value>你想对身边的人说什么…</value></data>
+  <data name="Speak" xml:space="preserve"><value>交谈</value></data>
+  <data name="Scene" xml:space="preserve"><value>现场双人对戏</value></data>
+  <data name="Memories" xml:space="preserve"><value>整理回忆</value></data>
+  <data name="Ties" xml:space="preserve"><value>人物关系</value></data>
+  <data name="Commission" xml:space="preserve"><value>请领委托</value></data>
+  <data name="Accept" xml:space="preserve"><value>接受委托</value></data>
+  <data name="Chapter" xml:space="preserve"><value>开启下一卷</value></data>
+  <data name="Inspect" xml:space="preserve"><value>实地勘察</value></data>
+  <data name="Listen" xml:space="preserve"><value>倾听线索</value></data>
+  <data name="Record" xml:space="preserve"><value>铭刻归档</value></data>
+  <data name="Pledge" xml:space="preserve"><value>立下誓约</value></data>
+  <data name="Keep" xml:space="preserve"><value>守誓</value></data>
+  <data name="Break" xml:space="preserve"><value>破誓</value></data>
+  <data name="Escort" xml:space="preserve"><value>同伴护卫跟随</value></data>
+  <data name="Hold" xml:space="preserve"><value>同伴原地驻守</value></data>
+  <data name="AudienceOn" xml:space="preserve"><value>开启公开演出</value></data>
+  <data name="AudienceOff" xml:space="preserve"><value>静音公开演出</value></data>
+  <data name="PerformParty" xml:space="preserve"><value>队伍频道演出</value></data>
+  <data name="PerformNearby" xml:space="preserve"><value>附近频道演出</value></data>
+  <data name="PublicStage" xml:space="preserve"><value>公开演出与听众</value></data>
+  <data name="Mode" xml:space="preserve"><value>模型会话模式</value></data>
+  <data name="Online" xml:space="preserve"><value>启用在线模型</value></data>
+  <data name="ConfirmOnline" xml:space="preserve"><value>确认发送给模型</value></data>
+  <data name="Offline" xml:space="preserve"><value>切换本地模板</value></data>
+  <data name="RefreshRoutes" xml:space="preserve"><value>刷新模型路由</value></data>
+  <data name="ReloadRoutes" xml:space="preserve"><value>重新加载配置</value></data>
+  <data name="Metrics" xml:space="preserve"><value>路由用量与缓存</value></data>
+  <data name="Waiting" xml:space="preserve"><value>书记官正在落笔…</value></data>
+  <data name="NeedText" xml:space="preserve"><value>请先填写内容。</value></data>
+  <data name="SendFailed" xml:space="preserve"><value>暂未发送，请检查连接或缩短这段文字。</value></data>
+  <data name="OnlineConsent" xml:space="preserve"><value>在线模式会将你输入的话和选中的相关记忆发送给配置的服务。再次按下确认。</value></data>
+  <data name="OperationsHint" xml:space="preserve"><value>只有管理员或本地房主能热重载。相同前缀的复用次数不是供应商实际命中。</value></data>
+  <data name="Hint" xml:space="preserve"><value>先在「创世」页开启一条世界线，再走近见证人交谈，或留在此处勘察。</value></data>
+</root>

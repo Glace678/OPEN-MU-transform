@@ -10,6 +10,8 @@
 #include "Core/Platform/CrtDbg.h"
 #include "Audio/DSPlaySound.h"
 #include "UI/NewUI/NewUISystem.h"
+#include "UI/NewUI/Dialogs/NewUIChatCommandWindow.h"
+#include "Network/Server/ChronicleReader.h"
 
 using namespace SEASON3B;
 
@@ -124,6 +126,14 @@ bool CNewUINPCDialogue::ProcessBtns()
     // Top-right corner close "X" (shared frame): hides + swallows the click.
     else if (g_pNewUISystem->HandleFrameCornerClose(m_Pos, SEASON3B::INTERFACE_NPC_DIALOGUE))
         return true;
+    else if (CheckMouseIn(m_Pos.x + 45, m_Pos.y + 34, 100, 18) && SEASON3B::IsRelease(VK_LBUTTON))
+    {
+        ::PlayBuffer(SOUND_CLICK01);
+        g_pNewUISystem->Show(SEASON3B::INTERFACE_COMMAND_LIST);
+        if (g_pChatCommandWindow)
+            g_pChatCommandWindow->OpenChronicle(Network::Chronicle::Journal().Panel()[0].empty());
+        return true;
+    }
     else if (m_btnProgressR.UpdateMouseEvent())
     {
         if (m_nSelNPCPage < m_nMaxNPCPage)
@@ -314,6 +324,19 @@ void CNewUINPCDialogue::RenderText()
 
     g_pRenderText->SetTextColor(150, 255, 240, 255);
     g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 12, g_QuestMng.GetNPCName(), ND_WIDTH, 0, RT3_SORT_CENTER);
+
+    const int  bx   = m_Pos.x + 45;
+    const int  by   = m_Pos.y + 34;
+    const bool over = CheckMouseIn(bx, by, 100, 18);
+    ::glColor4ub(over ? 214 : 125, over ? 180 : 98, over ? 117 : 56, 255);
+    ::RenderColor(float(bx), float(by), 100.f, 18.f);
+    ::glColor4ub(over ? 58 : 34, over ? 48 : 32, over ? 36 : 38, 248);
+    ::RenderColor(float(bx + 1), float(by + 1), 98.f, 16.f);
+    ::EndRenderColor();
+    ::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    g_pRenderText->SetFont(g_hFont);
+    g_pRenderText->SetTextColor(253, 211, 136, 255);
+    g_pRenderText->RenderText(bx + 2, by + 2, I18N::Chronicle::Title, 96, 14, RT3_SORT_CENTER);
 
     g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetTextColor(255, 230, 210, 255);

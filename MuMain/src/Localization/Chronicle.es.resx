@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Title" xml:space="preserve"><value>Crónica</value></data>
+  <data name="Choices" xml:space="preserve"><value>Acciones</value></data>
+  <data name="Read" xml:space="preserve"><value>Leer</value></data>
+  <data name="WorldTab" xml:space="preserve"><value>Mundo</value></data>
+  <data name="JournalTab" xml:space="preserve"><value>Diario</value></data>
+  <data name="CompanionTab" xml:space="preserve"><value>Compañía</value></data>
+  <data name="ModelsTab" xml:space="preserve"><value>Modelos</value></data>
+  <data name="BackLabel" xml:space="preserve"><value>Atrás</value></data>
+  <data name="Scope" xml:space="preserve"><value>Ámbito temporal</value></data>
+  <data name="Family" xml:space="preserve"><value>Familia</value></data>
+  <data name="Party" xml:space="preserve"><value>Grupo</value></data>
+  <data name="Realm" xml:space="preserve"><value>Reino</value></data>
+  <data name="NewWorld" xml:space="preserve"><value>Nueva línea</value></data>
+  <data name="OpenWorld" xml:space="preserve"><value>Abrir línea</value></data>
+  <data name="Theme" xml:space="preserve"><value>Reimagina el mundo</value></data>
+  <data name="ThemeHint" xml:space="preserve"><value>Describe una premisa…</value></data>
+  <data name="Reshape" xml:space="preserve"><value>Rehacer mundo</value></data>
+  <data name="Genre" xml:space="preserve"><value>Mezcla de géneros</value></data>
+  <data name="GenreHint" xml:space="preserve"><value>Nombra tu género…</value></data>
+  <data name="ApplyGenre" xml:space="preserve"><value>Aplicar género</value></data>
+  <data name="ActionPreset" xml:space="preserve"><value>Acción</value></data>
+  <data name="DiscoveryPreset" xml:space="preserve"><value>Exploración</value></data>
+  <data name="MysteryPreset" xml:space="preserve"><value>Misterio</value></data>
+  <data name="SurvivalPreset" xml:space="preserve"><value>Supervivencia</value></data>
+  <data name="ActionWeight" xml:space="preserve"><value>Combate</value></data>
+  <data name="DiscoveryWeight" xml:space="preserve"><value>Exploración</value></data>
+  <data name="MysteryWeight" xml:space="preserve"><value>Misterio</value></data>
+  <data name="SurvivalWeight" xml:space="preserve"><value>Supervivencia</value></data>
+  <data name="Classic" xml:space="preserve"><value>Volver al modo clásico</value></data>
+  <data name="Witness" xml:space="preserve"><value>Testigo</value></data>
+  <data name="Companion" xml:space="preserve"><value>Compañero</value></data>
+  <data name="Status" xml:space="preserve"><value>Ver capítulo</value></data>
+  <data name="DialogueHint" xml:space="preserve"><value>¿Qué quieres decir…?</value></data>
+  <data name="Speak" xml:space="preserve"><value>Hablar</value></data>
+  <data name="Scene" xml:space="preserve"><value>Escena a dos</value></data>
+  <data name="Memories" xml:space="preserve"><value>Recuerdos</value></data>
+  <data name="Ties" xml:space="preserve"><value>Relaciones</value></data>
+  <data name="Commission" xml:space="preserve"><value>Pedir encargo</value></data>
+  <data name="Accept" xml:space="preserve"><value>Aceptar encargo</value></data>
+  <data name="Chapter" xml:space="preserve"><value>Siguiente tomo</value></data>
+  <data name="Inspect" xml:space="preserve"><value>Explorar el lugar</value></data>
+  <data name="Listen" xml:space="preserve"><value>Oír pista</value></data>
+  <data name="Record" xml:space="preserve"><value>Registrar prueba</value></data>
+  <data name="Pledge" xml:space="preserve"><value>Prestar juramento</value></data>
+  <data name="Keep" xml:space="preserve"><value>Cumplirlo</value></data>
+  <data name="Break" xml:space="preserve"><value>Romperlo</value></data>
+  <data name="Escort" xml:space="preserve"><value>Escoltar y seguir</value></data>
+  <data name="Hold" xml:space="preserve"><value>Quedarse aquí</value></data>
+  <data name="AudienceOn" xml:space="preserve"><value>Oír actuaciones</value></data>
+  <data name="AudienceOff" xml:space="preserve"><value>Silenciar escenas</value></data>
+  <data name="PerformParty" xml:space="preserve"><value>Actuar para el grupo</value></data>
+  <data name="PerformNearby" xml:space="preserve"><value>Escena cercana</value></data>
+  <data name="PublicStage" xml:space="preserve"><value>Actuaciones públicas</value></data>
+  <data name="Mode" xml:space="preserve"><value>Modo de inferencia</value></data>
+  <data name="Online" xml:space="preserve"><value>Modelos en línea</value></data>
+  <data name="ConfirmOnline" xml:space="preserve"><value>Confirmar en línea</value></data>
+  <data name="Offline" xml:space="preserve"><value>Plantillas locales</value></data>
+  <data name="RefreshRoutes" xml:space="preserve"><value>Actualizar rutas</value></data>
+  <data name="ReloadRoutes" xml:space="preserve"><value>Recargar ajustes</value></data>
+  <data name="Metrics" xml:space="preserve"><value>Uso y caché</value></data>
+  <data name="Waiting" xml:space="preserve"><value>El escriba está escribiendo…</value></data>
+  <data name="NeedText" xml:space="preserve"><value>Escribe algo primero.</value></data>
+  <data name="SendFailed" xml:space="preserve"><value>No se pudo enviar. Revisa la conexión o acorta el texto.</value></data>
+  <data name="OnlineConsent" xml:space="preserve"><value>Al usar modelos en línea, se envían tus palabras y recuerdos seleccionados. Pulsa otra vez para aceptar.</value></data>
+  <data name="OperationsHint" xml:space="preserve"><value>Solo quien administra puede recargar. Repetir el prefijo no confirma un acierto de caché.</value></data>
+  <data name="Hint" xml:space="preserve"><value>Abre una línea en Mundo. Acércate a un testigo o busca pruebas en este lugar.</value></data>
+</root>

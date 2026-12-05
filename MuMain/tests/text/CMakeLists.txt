@@ -18,6 +18,7 @@ mu_add_test(
         ${CMAKE_BINARY_DIR}/Generated/I18N/Dialog.cpp
         ${CMAKE_BINARY_DIR}/Generated/I18N/Editor.cpp
         ${CMAKE_BINARY_DIR}/Generated/I18N/Metadata.cpp
+        ${CMAKE_BINARY_DIR}/Generated/I18N/Chronicle.cpp
 )
 add_dependencies(test_server_notice_localization ResxGen)
 target_include_directories(test_server_notice_localization PRIVATE ${CMAKE_BINARY_DIR}/Generated)

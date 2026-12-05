@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The decoder additionally enforces UTF-8 byte bounds, requested language, unique IDs and exact act indexes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "faction",
+    "acts",
+    "regions",
+    "rumors"
+  ],
+  "properties": {
+    "faction": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 54
+    },
+    "acts": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "index",
+          "title",
+          "conflict"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "conflict": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 132
+          }
+        }
+      }
+    },
+    "regions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "landmark",
+          "faction",
+          "crisis"
+        ],
+        "properties": {
+          "id": {
+            "enum": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              7,
+              8,
+              10,
+              34,
+              37,
+              57
+            ]
+          },
+          "landmark": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "faction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 54
+          },
+          "crisis": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 132
+          }
+        }
+      }
+    },
+    "rumors": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "region",
+          "line"
+        ],
+        "properties": {
+          "region": {
+            "enum": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              7,
+              8,
+              10,
+              34,
+              37,
+              57
+            ]
+          },
+          "line": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 132
+          }
+        }
+      }
+    }
+  }
+}

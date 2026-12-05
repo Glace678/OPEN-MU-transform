@@ -4,6 +4,8 @@
 
 [简体中文](README.zh-CN.md) · [English](README.md)
 
+[世界编年史：模型配置、玩法、线程边界与验证手册](OpenMU/docs/LivingNarrativeWorld.zh-CN.md)。这是可选的叙事模式，未启用的服务器仍运行经典玩法。
+
 面向经典等轴角虚拟世界架构的高性能系统重构、统一输入抽象与六端原生移植：Windows · Android · HarmonyOS · iOS · macOS · Linux。
 
 ![移动端双分区手势 HUD 与背包系统](assets/mobile-client.png)

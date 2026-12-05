@@ -14,6 +14,7 @@
 #include "Camera/CameraMove.h"
 #include "Engine/Object/ZzzCharacter.h"
 #include "Data/GameConfig/GameConfig.h"
+#include "Scenes/SceneCore.h"
 #include "UI/Console/MuEditorConsoleUI.h"
 
 // External C functions

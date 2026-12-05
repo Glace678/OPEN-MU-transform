@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Title" xml:space="preserve"><value>世界年代記</value></data>
+  <data name="Choices" xml:space="preserve"><value>行動</value></data>
+  <data name="Read" xml:space="preserve"><value>読む</value></data>
+  <data name="WorldTab" xml:space="preserve"><value>世界</value></data>
+  <data name="JournalTab" xml:space="preserve"><value>物語</value></data>
+  <data name="CompanionTab" xml:space="preserve"><value>仲間</value></data>
+  <data name="ModelsTab" xml:space="preserve"><value>モデル</value></data>
+  <data name="BackLabel" xml:space="preserve"><value>戻る</value></data>
+  <data name="Scope" xml:space="preserve"><value>世界線の範囲</value></data>
+  <data name="Family" xml:space="preserve"><value>家系専用</value></data>
+  <data name="Party" xml:space="preserve"><value>パーティー</value></data>
+  <data name="Realm" xml:space="preserve"><value>サーバー</value></data>
+  <data name="NewWorld" xml:space="preserve"><value>新規世界線</value></data>
+  <data name="OpenWorld" xml:space="preserve"><value>世界線を開く</value></data>
+  <data name="Theme" xml:space="preserve"><value>世界観を描き直す</value></data>
+  <data name="ThemeHint" xml:space="preserve"><value>世界の設定を書く…</value></data>
+  <data name="Reshape" xml:space="preserve"><value>世界を再構築</value></data>
+  <data name="Genre" xml:space="preserve"><value>ジャンル配分</value></data>
+  <data name="GenreHint" xml:space="preserve"><value>ジャンル名を入力…</value></data>
+  <data name="ApplyGenre" xml:space="preserve"><value>ジャンルを適用</value></data>
+  <data name="ActionPreset" xml:space="preserve"><value>アクション</value></data>
+  <data name="DiscoveryPreset" xml:space="preserve"><value>探索</value></data>
+  <data name="MysteryPreset" xml:space="preserve"><value>推理</value></data>
+  <data name="SurvivalPreset" xml:space="preserve"><value>生存</value></data>
+  <data name="ActionWeight" xml:space="preserve"><value>戦闘</value></data>
+  <data name="DiscoveryWeight" xml:space="preserve"><value>遺跡探索</value></data>
+  <data name="MysteryWeight" xml:space="preserve"><value>謎解き</value></data>
+  <data name="SurvivalWeight" xml:space="preserve"><value>生存</value></data>
+  <data name="Classic" xml:space="preserve"><value>クラシックモードに戻る</value></data>
+  <data name="Witness" xml:space="preserve"><value>証人</value></data>
+  <data name="Companion" xml:space="preserve"><value>同行者</value></data>
+  <data name="Status" xml:space="preserve"><value>章の進行</value></data>
+  <data name="DialogueHint" xml:space="preserve"><value>何を話しますか…</value></data>
+  <data name="Speak" xml:space="preserve"><value>話す</value></data>
+  <data name="Scene" xml:space="preserve"><value>二人芝居</value></data>
+  <data name="Memories" xml:space="preserve"><value>記憶を読む</value></data>
+  <data name="Ties" xml:space="preserve"><value>人物関係</value></data>
+  <data name="Commission" xml:space="preserve"><value>依頼を聞く</value></data>
+  <data name="Accept" xml:space="preserve"><value>依頼を受ける</value></data>
+  <data name="Chapter" xml:space="preserve"><value>次の巻</value></data>
+  <data name="Inspect" xml:space="preserve"><value>現地を調査</value></data>
+  <data name="Listen" xml:space="preserve"><value>手がかりを聞く</value></data>
+  <data name="Record" xml:space="preserve"><value>証拠を記す</value></data>
+  <data name="Pledge" xml:space="preserve"><value>誓いを立てる</value></data>
+  <data name="Keep" xml:space="preserve"><value>誓いを守る</value></data>
+  <data name="Break" xml:space="preserve"><value>誓いを破る</value></data>
+  <data name="Escort" xml:space="preserve"><value>護衛して同行</value></data>
+  <data name="Hold" xml:space="preserve"><value>その場で待機</value></data>
+  <data name="AudienceOn" xml:space="preserve"><value>公開演出を聞く</value></data>
+  <data name="AudienceOff" xml:space="preserve"><value>公開演出を消音</value></data>
+  <data name="PerformParty" xml:space="preserve"><value>パーティー演出</value></data>
+  <data name="PerformNearby" xml:space="preserve"><value>近くで演出</value></data>
+  <data name="PublicStage" xml:space="preserve"><value>公開演出と観客</value></data>
+  <data name="Mode" xml:space="preserve"><value>推論モード</value></data>
+  <data name="Online" xml:space="preserve"><value>オンラインモデル</value></data>
+  <data name="ConfirmOnline" xml:space="preserve"><value>オンラインを確定</value></data>
+  <data name="Offline" xml:space="preserve"><value>ローカル台本</value></data>
+  <data name="RefreshRoutes" xml:space="preserve"><value>ルートを更新</value></data>
+  <data name="ReloadRoutes" xml:space="preserve"><value>設定を再読込</value></data>
+  <data name="Metrics" xml:space="preserve"><value>利用量とキャッシュ</value></data>
+  <data name="Waiting" xml:space="preserve"><value>書記が記録中…</value></data>
+  <data name="NeedText" xml:space="preserve"><value>先に文字を入力してください。</value></data>
+  <data name="SendFailed" xml:space="preserve"><value>送信できません。接続を確認するか、文を短くしてください。</value></data>
+  <data name="OnlineConsent" xml:space="preserve"><value>オンラインでは入力と選ばれた記憶を設定済みのサービスへ送ります。もう一度押して同意します。</value></data>
+  <data name="OperationsHint" xml:space="preserve"><value>管理者のみ再読込できます。前置きの再利用はキャッシュの実測値とは異なります。</value></data>
+  <data name="Hint" xml:space="preserve"><value>世界タブで世界線を開きます。証人に近づくか、この場所で証拠を集めましょう。</value></data>
+</root>

@@ -162,6 +162,7 @@ struct FocusNode
     float          centerX = 0.0f;
     float          centerY = 0.0f;
     bool           enabled = true;
+    bool           horizontalAdjustment = false;
 };
 
 struct GamepadSettings

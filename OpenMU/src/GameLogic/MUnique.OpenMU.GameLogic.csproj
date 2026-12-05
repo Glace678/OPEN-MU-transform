@@ -65,4 +65,9 @@
       <LastGenOutput>PlugInResources.Designer.cs</LastGenOutput>
     </EmbeddedResource>
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Narrative/Prompts/v2.json" LogicalName="OpenMU.Narrative.v2" />
+    <EmbeddedResource Include="Narrative/Content/locale.v2.json" LogicalName="OpenMU.Narrative.Locale.v2" />
+    <EmbeddedResource Include="Narrative/Content/continent.v2.json" LogicalName="OpenMU.Narrative.Continent.v2" />
+  </ItemGroup>
 </Project>

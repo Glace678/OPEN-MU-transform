@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Title" xml:space="preserve"><value>Chronicle</value></data>
+  <data name="Choices" xml:space="preserve"><value>Choices</value></data>
+  <data name="Read" xml:space="preserve"><value>Read</value></data>
+  <data name="WorldTab" xml:space="preserve"><value>World</value></data>
+  <data name="JournalTab" xml:space="preserve"><value>Journal</value></data>
+  <data name="CompanionTab" xml:space="preserve"><value>Company</value></data>
+  <data name="ModelsTab" xml:space="preserve"><value>Models</value></data>
+  <data name="BackLabel" xml:space="preserve"><value>Back</value></data>
+  <data name="Scope" xml:space="preserve"><value>Timeline scope</value></data>
+  <data name="Family" xml:space="preserve"><value>Household</value></data>
+  <data name="Party" xml:space="preserve"><value>Party</value></data>
+  <data name="Realm" xml:space="preserve"><value>Realm</value></data>
+  <data name="NewWorld" xml:space="preserve"><value>New timeline</value></data>
+  <data name="OpenWorld" xml:space="preserve"><value>Open timeline</value></data>
+  <data name="Theme" xml:space="preserve"><value>Reimagine this world</value></data>
+  <data name="ThemeHint" xml:space="preserve"><value>Describe a premise…</value></data>
+  <data name="Reshape" xml:space="preserve"><value>Rewrite world</value></data>
+  <data name="Genre" xml:space="preserve"><value>Genre mix</value></data>
+  <data name="GenreHint" xml:space="preserve"><value>Name your genre…</value></data>
+  <data name="ApplyGenre" xml:space="preserve"><value>Apply genre</value></data>
+  <data name="ActionPreset" xml:space="preserve"><value>Action</value></data>
+  <data name="DiscoveryPreset" xml:space="preserve"><value>Discovery</value></data>
+  <data name="MysteryPreset" xml:space="preserve"><value>Mystery</value></data>
+  <data name="SurvivalPreset" xml:space="preserve"><value>Survival</value></data>
+  <data name="ActionWeight" xml:space="preserve"><value>Combat</value></data>
+  <data name="DiscoveryWeight" xml:space="preserve"><value>Exploration</value></data>
+  <data name="MysteryWeight" xml:space="preserve"><value>Mystery</value></data>
+  <data name="SurvivalWeight" xml:space="preserve"><value>Survival</value></data>
+  <data name="Classic" xml:space="preserve"><value>Return to classic</value></data>
+  <data name="Witness" xml:space="preserve"><value>Witness</value></data>
+  <data name="Companion" xml:space="preserve"><value>Companion</value></data>
+  <data name="Status" xml:space="preserve"><value>Chapter status</value></data>
+  <data name="DialogueHint" xml:space="preserve"><value>What would you say…</value></data>
+  <data name="Speak" xml:space="preserve"><value>Speak</value></data>
+  <data name="Scene" xml:space="preserve"><value>Two-person scene</value></data>
+  <data name="Memories" xml:space="preserve"><value>Memories</value></data>
+  <data name="Ties" xml:space="preserve"><value>Relationships</value></data>
+  <data name="Commission" xml:space="preserve"><value>Ask for commission</value></data>
+  <data name="Accept" xml:space="preserve"><value>Accept commission</value></data>
+  <data name="Chapter" xml:space="preserve"><value>Next volume</value></data>
+  <data name="Inspect" xml:space="preserve"><value>Survey site</value></data>
+  <data name="Listen" xml:space="preserve"><value>Hear clue</value></data>
+  <data name="Record" xml:space="preserve"><value>Record proof</value></data>
+  <data name="Pledge" xml:space="preserve"><value>Swear oath</value></data>
+  <data name="Keep" xml:space="preserve"><value>Keep oath</value></data>
+  <data name="Break" xml:space="preserve"><value>Break oath</value></data>
+  <data name="Escort" xml:space="preserve"><value>Escort / follow</value></data>
+  <data name="Hold" xml:space="preserve"><value>Hold position</value></data>
+  <data name="AudienceOn" xml:space="preserve"><value>Hear performances</value></data>
+  <data name="AudienceOff" xml:space="preserve"><value>Mute performances</value></data>
+  <data name="PerformParty" xml:space="preserve"><value>Party performance</value></data>
+  <data name="PerformNearby" xml:space="preserve"><value>Nearby performance</value></data>
+  <data name="PublicStage" xml:space="preserve"><value>Public performances</value></data>
+  <data name="Mode" xml:space="preserve"><value>Inference mode</value></data>
+  <data name="Online" xml:space="preserve"><value>Online models</value></data>
+  <data name="ConfirmOnline" xml:space="preserve"><value>Confirm online</value></data>
+  <data name="Offline" xml:space="preserve"><value>Local templates</value></data>
+  <data name="RefreshRoutes" xml:space="preserve"><value>Refresh routes</value></data>
+  <data name="ReloadRoutes" xml:space="preserve"><value>Reload registry</value></data>
+  <data name="Metrics" xml:space="preserve"><value>Usage and caching</value></data>
+  <data name="Waiting" xml:space="preserve"><value>The scribe is writing…</value></data>
+  <data name="NeedText" xml:space="preserve"><value>Enter some text first.</value></data>
+  <data name="SendFailed" xml:space="preserve"><value>Unable to send. Check the connection or shorten the text.</value></data>
+  <data name="OnlineConsent" xml:space="preserve"><value>Online sends your words and selected memories to the configured service. Click again to consent.</value></data>
+  <data name="OperationsHint" xml:space="preserve"><value>Reload is for administrators or a local host. Repeated prefixes are not billed cache hits.</value></data>
+  <data name="Hint" xml:space="preserve"><value>Choose a timeline on the World tab. Then approach a witness or gather evidence where you stand.</value></data>
+</root>

@@ -13,6 +13,8 @@
 #include <memory>
 #include <vector>
 
+namespace UI::Chronicle { class Window; }
+
 namespace SEASON3B
 {
 // Offers the chat commands which the server told us about, so that nobody
@@ -81,6 +83,7 @@ class CNewUIChatCommandWindow : public CNewUIObj
         PAGE_COMMANDS,
         PAGE_PARAMETERS,
         PAGE_TEMPLATES,
+        PAGE_CHRONICLE,
     };
 
 public:
@@ -102,6 +105,7 @@ public:
 
     void OpenningProcess();
     void ClosingProcess();
+    void OpenChronicle(bool actions);
 
 private:
     // The commands of the catalog, favourites first. Holds indices, because
@@ -140,7 +144,7 @@ private:
     int  GetVisibleDescriptionLineCount() const;
     int  GetParameterTop() const;
     int  GetActionTop() const;
-    bool HasLeftButton() const { return m_page != PAGE_COMMANDS; }
+    bool HasLeftButton() const { return true; }
     bool HasRightButton() const { return m_page != PAGE_TEMPLATES; }
 
     bool UpdateCommandPageMouseEvent();
@@ -150,6 +154,7 @@ private:
     void RenderBaseWindow();
     void RenderTitle();
     void RenderCommandPage();
+    std::unique_ptr<::UI::Chronicle::Window> m_chronicle;
     void RenderParameterPage();
     void RenderParameter(size_t parameterIndex, int y);
     void RenderTemplatePage();
