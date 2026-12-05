@@ -1,5 +1,8 @@
 """Internal Blender 4.3.2 CPU worker for compare.py."""
 
+from __future__ import annotations
+from collections.abc import Iterable, Sequence
+
 from array import array
 import hashlib
 import json
@@ -18,7 +21,7 @@ from mathutils import Vector
 from compare import PREVIEW_LIMITS, find_texture, inspect_pair, relative_path, resolve_path
 
 
-def unpack_texture(path):
+def unpack_texture(path: Path) -> tuple[str, bytes]:
     content = path.read_bytes()
     if path.suffix.lower() == ".ozj":
         if content[24:26] != b"\xff\xd8":
@@ -36,7 +39,7 @@ def unpack_texture(path):
     return ".tga", header + content[22 : 22 + size]
 
 
-def load_sample(root, sample):
+def load_sample(root: Path, sample: dict) -> tuple[bmd.Model, list[tuple[bmd.Mesh, Path, bool]]]:
     if "model" in sample:
         parts = {"model": bmd.load(resolve_path(root, sample["model"]))}
         skeleton = parts["model"]
@@ -63,7 +66,11 @@ def load_sample(root, sample):
     return skeleton, meshes
 
 
-def revalidate_pair(sample, original, remastered):
+def revalidate_pair(
+    sample: dict,
+    original: tuple[bmd.Model, list[tuple[bmd.Mesh, Path, bool]]],
+    remastered: tuple[bmd.Model, list[tuple[bmd.Mesh, Path, bool]]],
+) -> None:
     if original[0].skeleton_bytes != remastered[0].skeleton_bytes:
         raise ValueError(f"{sample['id']}: source and target skeleton/action bytes differ")
     if len(original[1]) != len(remastered[1]):
@@ -75,7 +82,7 @@ def revalidate_pair(sample, original, remastered):
             raise ValueError(f"{sample['id']}: resolved texture paths differ")
 
 
-def probe_vertices(meshes):
+def probe_vertices(meshes: Iterable[tuple[bmd.Mesh, Path, bool]]) -> list[bmd.Vertex]:
     samples = []
     for mesh, *_ in meshes:
         indices = sorted({index for face in mesh.faces for index in face.vertices})
@@ -84,11 +91,13 @@ def probe_vertices(meshes):
     return samples
 
 
-def key_count(action):
+def key_count(action: bmd.Action) -> int:
     return action.key_count
 
 
-def choose_poses(sample, source):
+def choose_poses(
+    sample: dict, source: tuple[bmd.Model, list[tuple[bmd.Mesh, Path, bool]]]
+) -> dict[str, tuple[int, int]]:
     model, meshes = source
     vertices = probe_vertices(meshes)
     if not model.actions:
@@ -153,7 +162,9 @@ def choose_poses(sample, source):
     return {"rest": rest, "motion": motion}
 
 
-def texture_material(path, unwrap_dir, materials, *, additive=False):
+def texture_material(
+    path: Path, unwrap_dir: Path, materials: dict, *, additive: bool = False
+) -> bpy.types.Material:
     key = (path, additive)
     if key in materials:
         return materials[key]
@@ -222,7 +233,7 @@ def texture_material(path, unwrap_dir, materials, *, additive=False):
     return material
 
 
-def retain_clear_additive_pixels(path):
+def retain_clear_additive_pixels(path: Path) -> None:
     """Make camera emission survive PNG's ordinary straight-alpha display.
 
     Cycles adds RGB exactly while tracing through the material. In pixels
@@ -255,7 +266,7 @@ def retain_clear_additive_pixels(path):
         bpy.data.images.remove(image)
 
 
-def wire_material(size):
+def wire_material(size: float) -> bpy.types.Material:
     material = bpy.data.materials.new("Controlled wire comparison")
     material.use_nodes = True
     n, links = material.node_tree.nodes, material.node_tree.links
@@ -269,7 +280,13 @@ def wire_material(size):
     return material
 
 
-def instantiate(source, key, directory, collection, materials):
+def instantiate(
+    source: tuple[bmd.Model, list[tuple[bmd.Mesh, Path, bool]]],
+    key: tuple[int, int],
+    directory: Path,
+    collection: bpy.types.Collection,
+    materials: dict,
+) -> list[bpy.types.Object]:
     model, meshes = source
     pose = bmd.pose(model, *key)
     objects = []
@@ -305,7 +322,7 @@ def instantiate(source, key, directory, collection, materials):
     return objects
 
 
-def configure(scene):
+def configure(scene: bpy.types.Scene) -> None:
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     scene.cycles.samples = 24
@@ -328,7 +345,7 @@ def configure(scene):
     scene.world = world
 
 
-def studio(scene, poses):
+def studio(scene: bpy.types.Scene, poses: Sequence) -> float:
     # Frame from the combined original+HD bounds of both poses and use the same
     # orthographic view for every image of this sample.
     direction = Vector((0.7, -1.5, 0.8)).normalized()
@@ -375,7 +392,7 @@ def studio(scene, poses):
     return span
 
 
-def clear():
+def clear() -> None:
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj, do_unlink=True)
     for collection in list(bpy.data.collections):
@@ -393,7 +410,7 @@ def clear():
                 data.remove(entry)
 
 
-def render_sample(config, sample, out, unpack_dir):
+def render_sample(config: dict, sample: dict, out: Path, unpack_dir: Path) -> dict:
     originals = load_sample(Path(config["original"]), sample)
     hd = load_sample(Path(config["remastered"]), sample)
     revalidate_pair(sample, originals, hd)
@@ -471,7 +488,7 @@ def render_sample(config, sample, out, unpack_dir):
     }
 
 
-def main():
+def main() -> None:
     payload = Path(sys.argv[sys.argv.index("--") + 1]).resolve(strict=True)
     config = json.loads(payload.read_text(encoding="utf-8"))
     output = payload.parent

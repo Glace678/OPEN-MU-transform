@@ -1,5 +1,7 @@
 """A game-native regression: prefer the artist's Item pack, and refuse wrong versions."""
 
+from __future__ import annotations
+
 import argparse
 import os
 from pathlib import Path
@@ -12,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "remodel"))
 import pack
 
 
-def image(n):
+def image(n: int) -> bytes:
     return (
         b"GAME"
         + struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, n, n, 32, 8)
@@ -20,7 +22,7 @@ def image(n):
     )
 
 
-def main(probe):
+def main(probe: Path) -> None:
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         data = root / "Data"

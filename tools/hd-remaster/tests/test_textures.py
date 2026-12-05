@@ -14,7 +14,7 @@ import textures
 
 
 class TexturesTest(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
@@ -39,7 +39,7 @@ class TexturesTest(unittest.TestCase):
         Image.fromarray(pixels).save(blob, "JPEG", quality=90, subsampling=0)
         return b"1234567890abcdefghijklmn" + blob.getvalue()
 
-    def test_ozt_orientation_channels_and_alpha_bleed(self):
+    def test_ozt_orientation_channels_and_alpha_bleed(self) -> None:
         original = np.zeros((7, 11, 4), dtype=np.uint8)
         original[:, :, :3] = 255
         original[0:3, 2:7] = (201, 4, 22, 255)
@@ -64,7 +64,7 @@ class TexturesTest(unittest.TestCase):
         self.assertEqual(raw[22 + 14 * 4 : 26 + 14 * 4], b"\xdf\x0c\x06\xff")
         self.assertEqual(len(raw), 22 + 44 * 28 * 4)
 
-    def test_ozj_black_core_and_color_sampling_are_decoded_checks(self):
+    def test_ozj_black_core_and_color_sampling_are_decoded_checks(self) -> None:
         original = np.zeros((33, 61, 3), dtype=np.uint8)
         original[11:21, 24:37] = (204, 75, 24)
         data = self.ozj(original)
@@ -85,7 +85,7 @@ class TexturesTest(unittest.TestCase):
         textures.remaster(src, dst)
         self.assertEqual(output, dst.read_bytes())
 
-    def test_deblock_reduces_small_block_blend_keeps_true_edges(self):
+    def test_deblock_reduces_small_block_blend_keeps_true_edges(self) -> None:
         line = np.concatenate([np.full(8, 100), np.full(8, 109), np.full(8, 215)])
         field = np.repeat(line.reshape(1, 24, 1), 3, axis=2).astype(np.uint8)
         got = textures._deblock(field, 2)
@@ -94,7 +94,7 @@ class TexturesTest(unittest.TestCase):
         self.assertEqual(got[0, 16, 0], 215)
         self.assertEqual(field[0, 8, 0], 109)
 
-    def test_ozt_legacy_header_manifests_and_output_guard(self):
+    def test_ozt_legacy_header_manifests_and_output_guard(self) -> None:
         data = self.ozt(np.zeros((3, 5, 4), dtype=np.uint8), descriptor=0, kind=0)
         src, dst = self.put(".OZT", data)
         self.assertEqual(textures.validate(src)["size"], [5, 3])
@@ -105,7 +105,7 @@ class TexturesTest(unittest.TestCase):
         with self.assertRaises(textures.TextureError):
             textures.remaster(src, dst.with_suffix(".OZJ"))
 
-    def test_invalid_native_containers_do_not_write(self):
+    def test_invalid_native_containers_do_not_write(self) -> None:
         rgba = np.zeros((3, 5, 4), dtype=np.uint8)
         invalid = (
             self.ozt(rgba, descriptor=0x28),
@@ -123,7 +123,7 @@ class TexturesTest(unittest.TestCase):
         with self.assertRaises(textures.TextureError):
             textures.remaster(src, dst)
 
-    def test_runtime_budget_doubling_reduction_preserves_uv_padding(self):
+    def test_runtime_budget_doubling_reduction_preserves_uv_padding(self) -> None:
         for old, expected in (((257, 17), (514, 34)), ((1023, 1), (1023, 1)), ((127, 51), (508, 204))):
             with self.subTest(old=old):
                 self.assertEqual(textures._target(old, 4, 1024), expected)

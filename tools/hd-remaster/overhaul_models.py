@@ -6,6 +6,8 @@ models do not opt in merely because the editor can parse their geometry.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -103,8 +105,15 @@ def _worker(plan_path: Path) -> None:
 
 
 def build(
-    data: Path, output: Path, evidence: Path, *, blender: str, jobs: int, overrides=(), limit: int | None = None
-):
+    data: Path,
+    output: Path,
+    evidence: Path,
+    *,
+    blender: str,
+    jobs: int,
+    overrides: Sequence[str] = (),
+    limit: int | None = None,
+) -> dict:
     data = pack.checked_path(data, directory=True)
     output = pack.fresh_directory(output)
     evidence = pack.checked_path(evidence, directory=True)
@@ -210,7 +219,7 @@ def build(
         return summary
 
 
-def main(argv):
+def main(argv: Sequence[str] | None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for opt in ("data", "output", "evidence"):
         parser.add_argument(f"--{opt}", required=True, type=Path)

@@ -1,4 +1,9 @@
-"""Internal Blender worker. The coordinator only feeds verified backup paths."""
+"""Run a verified backup-path geometry plan under Blender.
+Entry: run validates the Blender version and consumes one GeometryPlan.
+geometry.remaster_file owns model validation and writes only new output files.
+A worker reuses at most one original Player skeleton within its plan.
+The result JSON is written only after every listed asset has been processed.
+"""
 
 import json
 from pathlib import Path

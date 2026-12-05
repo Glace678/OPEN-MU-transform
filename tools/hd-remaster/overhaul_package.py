@@ -7,6 +7,8 @@ a new overlay. No command modifies an original or an existing installed overlay.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import argparse
 from contextlib import ExitStack
 import csv
@@ -58,7 +60,7 @@ def ascii_lower(s: str) -> str:
     return s.translate(TABLE)
 
 
-def crc(data) -> int:
+def crc(data: bytes) -> int:
     return zlib.crc32(data) & 0xFFFFFFFF
 
 
@@ -96,7 +98,7 @@ def portable_key(name: str) -> str:
     return name.casefold()
 
 
-def file_status(p: Path, *, missing: bool = False):
+def file_status(p: Path, *, missing: bool = False) -> os.stat_result | None:
     try:
         s = p.lstat()
     except FileNotFoundError:
@@ -108,7 +110,7 @@ def file_status(p: Path, *, missing: bool = False):
     return s
 
 
-def checked_path(p: Path, *, directory=False, missing=False) -> Path:
+def checked_path(p: Path, *, directory: bool = False, missing: bool = False) -> Path:
     p = p.absolute()
     if ".." in p.parts:
         raise ValueError(f"non-canonical local path: {p}")
@@ -172,7 +174,7 @@ def bounded_bytes(p: Path, limit: int) -> bytes:
 
 # Header inspection suffices for install validation; full image decode/render is
 # independently checked at bake time and by the native client.
-def texture_dimensions(kind: int, raw) -> tuple[int, int]:
+def texture_dimensions(kind: int, raw: bytes) -> tuple[int, int]:
     if kind == 2:
         if len(raw) < 22 or raw[20] != 32:
             raise ValueError("invalid 32-bit OZT")
@@ -237,7 +239,7 @@ def uses_shared_rig(key: str, kind: int) -> bool:
     return kind == 0 and key.startswith("player/") and key != "player/player.bmd"
 
 
-def check_scaling(kind: int, key: str, original: bytes, payload) -> int:
+def check_scaling(kind: int, key: str, original: bytes, payload: bytes) -> int:
     sw, sh = source_dimensions(kind, original)
     w, h = texture_dimensions(kind, payload)
     if w % sw or h % sh or w // sw != h // sh:
@@ -344,7 +346,7 @@ def digest_file(p: Path) -> str:
 class Volumes:
     # Stored ZIP entries permit an exact upper bound before writing; there are
     # no timestamps, ACLs, comments, ZIP64, or extra fields in generated volumes.
-    def __init__(self, output: Path, cap: int):
+    def __init__(self, output: Path, cap: int) -> None:
         self.output, self.cap = output, cap
         self.archives = []
         self.archive = None
@@ -353,7 +355,7 @@ class Volumes:
         self.rows = []
         self.path = None
 
-    def close(self):
+    def close(self) -> None:
         if self.archive:
             self.archive.close()
             self.archive = None
@@ -370,7 +372,7 @@ class Volumes:
                 }
             )
 
-    def append(self, kind: str, name: str, raw: bytes):
+    def append(self, kind: str, name: str, raw: bytes) -> None:
         path_parts(name)
         cost = len(raw) + 76 + len(name.encode("utf-8")) * 2
         if cost + 22 >= self.cap:
@@ -415,7 +417,7 @@ INSTALL_TEXT = """# OPEN-MU 高清资源 v2 安装
 """
 
 
-def collect_evidence(paths) -> dict[str, Path]:
+def collect_evidence(paths: Path | Iterable[Path] | None) -> dict[str, Path]:
     if paths is None:
         return {}
     if isinstance(paths, Path):
@@ -520,7 +522,7 @@ def build(
     out: Path,
     *,
     references: Path | None = None,
-    evidence=None,
+    evidence: Path | Iterable[Path] | None = None,
     models: Path | None = None,
     cap: int = MAX_VOLUME,
     require_evidence: bool = False,

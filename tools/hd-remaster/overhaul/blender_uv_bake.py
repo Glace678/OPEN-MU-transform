@@ -8,6 +8,8 @@ Usage: blender -b -t 2 --factory-startup --python-exit-code 1 \
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import argparse
 import json
 from pathlib import Path
@@ -74,7 +76,7 @@ def _blender_mask(faces, size):
     return result
 
 
-def main(argv):
+def main(argv: Sequence[str]) -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--data", type=Path, required=True)
     ap.add_argument("--plan", type=Path, required=True)

@@ -3,6 +3,8 @@ Blender 4.3.2 background entry: --python-exit-code 1 --python THIS -- PLAN.
 Each eye gets the same fixed camera, exposure, lights and source-derived framing.
 """
 
+from __future__ import annotations
+
 import json
 import math
 from pathlib import Path
@@ -17,7 +19,7 @@ import compare_blender as base
 from compare import resolve_path
 
 
-def render(plan, spec, temp):
+def render(plan: dict, spec: dict, temp: Path) -> list[int]:
     base.clear()
     scene = bpy.context.scene
     base.configure(scene)
@@ -104,7 +106,7 @@ def render(plan, spec, temp):
     return counts
 
 
-def main():
+def main() -> None:
     plan = json.loads(Path(sys.argv[sys.argv.index("--") + 1]).read_text())
     if list(plan["roots"])[0] != "original":
         raise ValueError("Frame from original first")

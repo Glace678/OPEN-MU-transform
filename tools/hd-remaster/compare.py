@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Capture paired Blender evidence from a licensed original and remastered Data tree."""
+"""Capture paired Blender evidence from licensed original and remastered Data trees.
+Entry: main stages a validated sample manifest for compare_blender.py.
+resolve_path preserves filesystem spelling without guessing other Data routes.
+inspect_pair measures equal RGBA viewports without resizing their silhouettes.
+Pose, material, and texture settings must match before reporting visual drift.
+"""
 
 from __future__ import annotations
 

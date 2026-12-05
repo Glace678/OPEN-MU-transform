@@ -2,6 +2,9 @@
 Jobs run on independent assets; no arbitrary source animation is rewritten.
 """
 
+from __future__ import annotations
+from collections.abc import Sequence
+
 import json
 import math
 import hashlib
@@ -22,16 +25,16 @@ import geometry as legacy
 from profiles import FACE_UV, landmarks, role, shape
 
 
-def norm(v):
+def norm(v: Vector) -> Vector:
     return v.normalized() if v.length_squared > 1e-17 else Vector((0, 0, 1))
 
 
-def edge(a, b):
+def edge(a: int, b: int) -> tuple[int, int]:
     return (a, b) if a < b else (b, a)
 
 
 @lru_cache(maxsize=64)
-def signal_map(path, guide=None):
+def signal_map(path: Path, guide: Path | None = None) -> tuple[np.ndarray, np.ndarray] | None:
     if not path:
         return None
     from PIL import Image, ImageFilter
@@ -51,7 +54,7 @@ def signal_map(path, guide=None):
     return raw, fine
 
 
-def sample_signal(signal, uv):
+def sample_signal(signal: tuple[np.ndarray, np.ndarray] | None, uv: tuple[float, float]) -> tuple[float, float]:
     if signal is None:
         return 0.5, 0.0
     x = int((uv[0] % 1) * 96) % 96
@@ -59,7 +62,7 @@ def sample_signal(signal, uv):
     return float(signal[0][y, x]), float(signal[1][y, x])
 
 
-def bary_2d(q, v):
+def bary_2d(q: Sequence[float], v: Sequence[Sequence[float]]) -> tuple[float, float, float] | None:
     a, b, c = v
     d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
     if abs(d) < 1.0e-10:
@@ -69,11 +72,18 @@ def bary_2d(q, v):
     return (x, y, 1 - x - y)
 
 
-def interp(v, w):
+def interp(v: Sequence[Sequence[float]], w: Sequence[float]) -> tuple[float, ...]:
     return tuple(sum(row[k] * weight for row, weight in zip(v, w)) for k in range(len(v[0])))
 
 
-def refine(mesh, anim, world, rel, tex, signal):
+def refine(
+    mesh: bmd.Mesh,
+    anim: bmd.Model,
+    world: Sequence[bmd.Matrix],
+    rel: str,
+    tex: str,
+    signal: tuple[np.ndarray, np.ndarray] | None,
+) -> tuple[bmd.Mesh, dict, list]:
     faces = list(legacy.triangles(mesh.faces))
     start = len(mesh.vertices)
     Vs = list(mesh.vertices)
@@ -459,7 +469,7 @@ def refine(mesh, anim, world, rel, tex, signal):
     return new, dict(rec), witnesses
 
 
-def bake(mesh, world, out, sculpt=None):
+def bake(mesh: bmd.Mesh, world: Sequence[bmd.Matrix], out: Path, sculpt: dict = None) -> None:
     """Cast real ambient rays on the posed surface; rasterize AO/curvature into its own UVs."""
     from PIL import Image, ImageDraw
 
@@ -511,7 +521,7 @@ def bake(mesh, world, out, sculpt=None):
     canvas.save(out)
 
 
-def check(src, got, pal, certs):
+def check(src: bmd.Model, got: bmd.Model, pal: Sequence[bmd.Matrix], certs: Sequence) -> float:
     if (
         src.skeleton_bytes != got.skeleton_bytes
         or src.name != got.name
@@ -552,7 +562,7 @@ def check(src, got, pal, certs):
     return worst
 
 
-def run(plan):
+def run(plan: dict) -> None:
     if bpy.app.version != (4, 3, 2):
         raise ValueError("Blender 4.3.2 is required")
     root, out, maps = map(Path, (plan["root"], plan["out"], plan["maps"]))

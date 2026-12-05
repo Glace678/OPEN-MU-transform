@@ -7,6 +7,8 @@ only the engine HD flag changes. Does not copy licensed asset binaries.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import csv
@@ -462,7 +464,15 @@ def _expected(data: Path, slots: list[str]) -> list:
     return values
 
 
-def capture(probe: Path, data: Path, out: Path, subject: Subject, sizes, allow_stock=False, art=None):
+def capture(
+    probe: Path,
+    data: Path,
+    out: Path,
+    subject: Subject,
+    sizes: Sequence[tuple[int, int]],
+    allow_stock: bool = False,
+    art: dict | None = None,
+) -> dict:
     inputs, slots = manifest(data, subject)
     result = {
         "id": subject.key,
@@ -680,7 +690,7 @@ def texture_fixtures(probe: Path, out: Path) -> dict:
     return results
 
 
-def main():
+def main() -> None:
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--probe", required=True, type=Path)
     cli.add_argument("--data", type=Path, help="One private Data tree with original files and installed Rebuilt-v2")

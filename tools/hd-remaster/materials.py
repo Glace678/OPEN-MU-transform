@@ -1,4 +1,9 @@
-"""Material references resolved from the checked-in MuMain dispatch, not a tree search."""
+"""Resolve material references from checked-in MuMain dispatch, not a tree search.
+Entry: audit walks explicit BMD model paths and reports their material routes.
+bmd supplies original mesh and texture slots; the client dispatch defines fallback.
+Match asset spellings and case collisions before loading any model.
+Missing required routes fail while optional inactive variants remain recorded.
+"""
 
 from __future__ import annotations
 

@@ -1,4 +1,9 @@
-"""Read only the four requested game-data domains. Paths match native dispatch."""
+"""Inventory original BMD meshes, material routes and companion tables.
+Entry: scan records source data used later by the Blender and texture workers.
+The BMD header determines the format, not the filename alone.
+Texture resolution follows original routes; unrecognized candidates are recorded.
+Paths and source checksums tie the catalog back to one licensed Data tree.
+"""
 
 from __future__ import annotations
 import hashlib

@@ -4,6 +4,9 @@
 No game models, textures, or licensed asset dependencies. Geometry and pattern
 measurements are intentionally repeatable and survive simple headless builds.
 """
+
+from __future__ import annotations
+from collections.abc import Iterable, Sequence
 import argparse
 import hashlib
 import io
@@ -50,18 +53,18 @@ B_ROSTER = {
 }
 
 
-def require(condition, message):
+def require(condition: bool, message: str) -> None:
     if not condition:
         raise AssertionError(message)
 
 
-def field(s):
+def field(s: str) -> bytes:
     raw = s.encode("ascii")
     require(len(raw) <= 32, s)
     return raw.ljust(32, b"\0")
 
 
-def skeleton():
+def skeleton() -> bmd.Model:
     tail = struct.pack("<hB", 4, 0)
     tracks = (
         ("root", -1, (0, 0, 0), ((0.0, 0.0, 0.0),) * 4),
@@ -82,19 +85,19 @@ def node_at(height: float) -> int:
 
 
 def tube(
-    z_low,
-    z_hi,
-    palette,
-    texture,
+    z_low: float,
+    z_hi: float,
+    palette: Sequence[bmd.Matrix],
+    texture: str,
     *,
-    radius=1.0,
-    y=0,
-    x=0,
-    slot=0,
-    count=HEIGHT_SAMPLES,
-    node=None,
-    caps=(True, True),
-):
+    radius: float = 1.0,
+    y: float = 0,
+    x: float = 0,
+    slot: int = 0,
+    count: int = HEIGHT_SAMPLES,
+    node: int | None = None,
+    caps: tuple[bool, bool] = (True, True),
+) -> bmd.Mesh:
     """Circular casing, with optional true open seams and exact 90° capped edges."""
     verts, norms, uvs, faces = [], [], [], []
 
@@ -144,7 +147,7 @@ def tube(
     return bmd.Mesh(verts, norms, uvs, faces, slot, field(texture))
 
 
-def helmet_dome(palette):
+def helmet_dome(palette: Sequence[bmd.Matrix]) -> bmd.Mesh:
     """A real capped hemisphere with analytic radial shading normals."""
     vertices, normals, uvs, faces = [], [], [], []
     node = 2
@@ -187,7 +190,7 @@ def helmet_dome(palette):
     return bmd.Mesh(vertices, normals, uvs, faces, 1, field("fixture-dome.jpg"))
 
 
-def shoulder_plates(palette):
+def shoulder_plates(palette: Sequence[bmd.Matrix]) -> bmd.Mesh:
     """Two closed steel plates. All measured box edges are exact 90°."""
     vertices, normals, uvs, faces = [], [], [], []
     node = 1
@@ -229,7 +232,7 @@ def shoulder_plates(palette):
     return bmd.Mesh(vertices, normals, uvs, faces, 1, field("fixture-shoulder.jpg"))
 
 
-def wing(palette):
+def wing(palette: Sequence[bmd.Matrix]) -> bmd.Mesh:
     """A detached bilateral test membrane with two cross-bone hinge bands."""
     vertices, normals, uvs, faces = [], [], [], []
     for side in (-1, 1):
@@ -253,7 +256,7 @@ def wing(palette):
     return bmd.Mesh(vertices, normals, uvs, faces, 2, field("fixture-wing.tga"))
 
 
-def write_assets(root):
+def write_assets(root: Path) -> None:
     for category in ("Player", "Monster", "NPC"):
         (root / category).mkdir(parents=True)
     rig = skeleton()
@@ -313,7 +316,7 @@ def write_assets(root):
     (root / "Monster/fixture-wing.OZT").write_bytes(header + img.tobytes("raw", "BGRA", 0, -1))
 
 
-def digest_tree(root):
+def digest_tree(root: Path) -> dict[str, str]:
     return {
         p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
         for p in sorted(root.rglob("*"))
@@ -321,7 +324,7 @@ def digest_tree(root):
     }
 
 
-def volume(mesh, points):
+def volume(mesh: bmd.Mesh, points: Sequence[bmd.Vec3]) -> float:
     return abs(
         sum(
             real_contract.dot(points[a], real_contract.cross(points[b], points[c]))
@@ -331,13 +334,13 @@ def volume(mesh, points):
     )
 
 
-def angular_degrees(a, b):
+def angular_degrees(a: bmd.Vec3, b: bmd.Vec3) -> float:
     return math.degrees(
         math.acos(max(-1.0, min(1.0, real_contract.dot(real_contract.unit(a), real_contract.unit(b)))))
     )
 
 
-def face_edges(mesh):
+def face_edges(mesh: bmd.Mesh) -> dict:
     edges = {}
     for i, face in enumerate(mesh.faces):
         for j, a in enumerate(face.vertices):
@@ -347,7 +350,7 @@ def face_edges(mesh):
     return edges
 
 
-def cap_angles(mesh, palette, rim_edges):
+def cap_angles(mesh: bmd.Mesh, palette: Sequence[bmd.Matrix], rim_edges: Iterable[tuple[int, int]]) -> list[float]:
     """Authored corner normal separation across both sides of unchanged 90° rims."""
     edges = face_edges(mesh)
     angles = []
@@ -364,7 +367,7 @@ def cap_angles(mesh, palette, rim_edges):
     return angles
 
 
-def soft_strip_metrics(mesh, palette, low, high):
+def soft_strip_metrics(mesh: bmd.Mesh, palette: Sequence[bmd.Matrix], low: float, high: float) -> dict:
     """Geometric normal jump across neighboring tessellated faces, not authored shading alone."""
     pos = [bmd.transform_point(palette[v.node], v.position) for v in mesh.vertices]
     faces = {
@@ -403,7 +406,7 @@ def soft_strip_metrics(mesh, palette, low, high):
     }
 
 
-def dome_metrics(mesh, palette):
+def dome_metrics(mesh: bmd.Mesh, palette: Sequence[bmd.Matrix]) -> dict:
     """Measure sampled spherical geometry; exclude the flat base and rim."""
     pos = [bmd.transform_point(palette[v.node], v.position) for v in mesh.vertices]
     faces = {i: f for i, f in enumerate(mesh.faces) if min(pos[v][2] for v in f.vertices) > DOME_CENTER[2] + 0.10}
@@ -430,7 +433,9 @@ def dome_metrics(mesh, palette):
     }
 
 
-def helm_and_shoulder_metrics(before, after, palette0, palette1):
+def helm_and_shoulder_metrics(
+    before: bmd.Model, after: bmd.Model, palette0: Sequence[bmd.Matrix], palette1: Sequence[bmd.Matrix]
+) -> dict:
     dome0 = dome_metrics(before[2].meshes[1], palette0)
     dome1 = dome_metrics(after[2].meshes[1], palette1)
     require(
@@ -480,11 +485,11 @@ def helm_and_shoulder_metrics(before, after, palette0, palette1):
     }
 
 
-def canonical_a_paths(root):
+def canonical_a_paths(root: Path) -> list[Path]:
     return [root / "Player" / f"{name}.bmd" for name in A_PARTS]
 
 
-def independently_measure(original, target):
+def independently_measure(original: Path, target: Path) -> dict:
     result = {}
     rig_in, rig_out = (bmd.load(root / "Player/Player.bmd") for root in (original, target))
     require(rig_in.skeleton_bytes == rig_out.skeleton_bytes, "shared A animation bytes changed")
@@ -632,7 +637,7 @@ def independently_measure(original, target):
     return result
 
 
-def verify_texture(original, target):
+def verify_texture(original: Path, target: Path) -> dict:
     results = {}
     for name, components in (("body", 3), ("eyes", 3), ("wing", 4)):
         path = f"Monster/fixture-{name}.{'OZT' if components == 4 else 'OZJ'}"
@@ -674,7 +679,7 @@ def verify_texture(original, target):
     return results
 
 
-def run_logged(args, directory, label, env=None):
+def run_logged(args: Sequence[str | Path], directory: Path, label: str, env: dict[str, str] | None = None) -> Path:
     args = list(map(str, args))
     log = directory / (label + ".log")
     with log.open("w", encoding="utf-8") as output:
@@ -685,7 +690,7 @@ def run_logged(args, directory, label, env=None):
     return log
 
 
-def cache_snapshot(data):
+def cache_snapshot(data: Path) -> dict[str, tuple[int, str]]:
     cache = data / "HDCache"
     require(cache.is_dir(), f"Native loader did not create {cache}")
     return {
@@ -695,7 +700,7 @@ def cache_snapshot(data):
     }
 
 
-def contact_sheet(preview, destination, source_size):
+def contact_sheet(preview: Path, destination: Path, source_size: tuple[int, int]) -> None:
     tiles = sorted(p for p in preview.glob("sample-*.png"))
     require(len(tiles) == 8, f"Expected eight paired previews; found {len(tiles)}")
     board = Image.new("RGB", (1160, 4 * 345 + 52), (24, 26, 31))
@@ -718,7 +723,7 @@ def contact_sheet(preview, destination, source_size):
     board.save(destination, optimize=True)
 
 
-def acceptance(work, args):
+def acceptance(work: Path, args: argparse.Namespace) -> dict[str, int]:
     import os
 
     source, output = work / "Data", work / "native-export"
@@ -935,7 +940,7 @@ def acceptance(work, args):
     print(json.dumps(measurement, indent=2))
 
 
-def main():
+def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--probe", type=Path, required=True)
     p.add_argument("--cli", type=Path, required=True)

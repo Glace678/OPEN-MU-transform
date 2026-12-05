@@ -1,5 +1,8 @@
 """Produce public data-free metrics, per-asset result logs and the dependency graph."""
 
+from __future__ import annotations
+from collections.abc import Iterable, Sequence
+
 import argparse
 from collections import Counter, defaultdict
 import csv
@@ -10,18 +13,18 @@ import re
 from catalog import weapon_family
 
 
-def dump(file, obj):
+def dump(file: Path, obj: object) -> None:
     file.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf8")
 
 
-def csv_to(file, fields, rows):
+def csv_to(file: Path, fields: Sequence[str], rows: Iterable[Sequence[object]]) -> None:
     with file.open("w", encoding="utf8", newline="") as f:
         w = csv.writer(f)
         w.writerow(fields)
         w.writerows(rows)
 
 
-def detail(rel, kind):
+def detail(rel: str, kind: str) -> str:
     g, stem = rel.split("/")[0], Path(rel).stem.lower()
     if kind == "class-body-head":
         match = re.fullmatch(r"(helm|armor|pant|glove|boot)class(\d+)", stem)
@@ -49,7 +52,7 @@ def detail(rel, kind):
     return kind
 
 
-def run(run, out, refs):
+def run(run: Path, out: Path, refs: Path | None) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     cat = json.loads((run / "source.json").read_text())
     mes = [json.loads(l) for p in run.glob("mesh-*.jsonl") for l in p.read_text().splitlines()]

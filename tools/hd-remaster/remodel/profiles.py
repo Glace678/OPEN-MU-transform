@@ -1,6 +1,8 @@
-"""Authoring profiles. UV landmarks use source BMD (top-left) coordinates.
-The eye row, nose, lips, profile and ear bands are *inside* actual atlas islands.
-No decorations are created on an empty surface.
+"""Select content-aware brush profiles for the offline remodel worker.
+Entry: role identifies a material region and shape computes its displacement.
+sculpt_blender.py uses the returned values within an independently checked envelope.
+UV landmarks use source BMD (top-left) coordinates and stay on authored islands.
+The profile describes surface features, never a new rigid attachment or material.
 """
 
 import math

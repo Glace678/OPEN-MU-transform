@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import overhaul_package as p
 
 
-def ozt(width: int, height: int, v: int, trailer=b"") -> bytes:
+def ozt(width: int, height: int, v: int, trailer: bytes = b"") -> bytes:
     header = bytearray(22)
     header[6] = 2
     struct.pack_into("<HHBB", header, 16, width, height, 32, 8)
@@ -33,7 +33,7 @@ def write(root: Path, rel: str, raw: bytes) -> Path:
 
 
 class PackageTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         d = self.enterContext(tempfile.TemporaryDirectory())
         self.base = Path(d)
         self.client = self.base / "client"
@@ -58,7 +58,7 @@ class PackageTests(unittest.TestCase):
     def manifest(self):
         return self.out / "packages.json"
 
-    def test_reproducible_independently_extractable_parts_and_install(self):
+    def test_reproducible_independently_extractable_parts_and_install(self) -> None:
         manifest = self.build(cap=450)
         self.assertEqual(manifest["assets"], 4)
         packages = manifest["packages"]
@@ -88,7 +88,7 @@ class PackageTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             p.install(self.manifest(), self.client)
 
-    def test_tampered_late_volume_sets_no_install_destination(self):
+    def test_tampered_late_volume_sets_no_install_destination(self) -> None:
         manifest = self.build(cap=450)
         path = self.out / [o["file"] for o in manifest["packages"] if o["kind"] == "install"][-1]
         raw = bytearray(path.read_bytes())
@@ -100,7 +100,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(list((self.data / "HDCache").iterdir()), [])
         self.assertEqual(self.stock.read_bytes(), ozt(2, 2, 50))
 
-    def test_reference_archives_optional_on_delivery(self):
+    def test_reference_archives_optional_on_delivery(self) -> None:
         manifest = self.build()
         for row in manifest["packages"]:
             if row["kind"] == "references":
@@ -110,7 +110,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(p.verify(self.manifest(), install_only=True)["assets"], 4)
         self.assertEqual(p.install(self.manifest(), self.client)["assets"], 4)
 
-    def test_original_size_crc_and_rig_validation(self):
+    def test_original_size_crc_and_rig_validation(self) -> None:
         source, goal = b"BMD\x0a\x01", b"BMD\x0c\x02"
         key = "player/armor.bmd"
         rig = b"BMD\x0a\x03"
@@ -131,14 +131,14 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "identity"):
             p.validate_record("player/wrong.bmd", r)
 
-    def test_source_mismatch_cannot_publish(self):
+    def test_source_mismatch_cannot_publish(self) -> None:
         self.build()
         write(self.data, "World99/A.OZT", ozt(2, 2, 19))
         with self.assertRaisesRegex(ValueError, "installed original size/CRC mismatch: world99"):
             p.install(self.manifest(), self.client)
         self.assertFalse((self.client / p.INSTALL_PREFIX).exists())
 
-    def test_texture_logical_dimension_and_record_actual_size(self):
+    def test_texture_logical_dimension_and_record_actual_size(self) -> None:
         original = ozt(3, 2, 1, b"legacy-footer")
         record = p.make_record("object1/b.ozt", original, ozt(12, 8, 55))
         self.assertEqual(p.HEADER.unpack_from(record)[-2], 12)
@@ -188,7 +188,7 @@ class PackageTests(unittest.TestCase):
             ],
         )
 
-    def test_package_cross_checks_actual_generated_and_deterministic_lineage(self):
+    def test_package_cross_checks_actual_generated_and_deterministic_lineage(self) -> None:
         self.complete_evidence()
         manifest = self.build(require_evidence=True)
         self.assertEqual(
@@ -196,7 +196,7 @@ class PackageTests(unittest.TestCase):
             {"registered_candidates": 1, "accepted_references": 1, "imagegen_baked": 1},
         )
 
-    def test_package_rejects_stale_candidate_and_changed_baked_bytes(self):
+    def test_package_rejects_stale_candidate_and_changed_baked_bytes(self) -> None:
         self.complete_evidence()
         valid = self.ref.read_bytes()
         self.ref.write_bytes(valid + b"x")
@@ -207,7 +207,7 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs from evidence"):
             self.build(require_evidence=True)
 
-    def test_path_validation_and_route_range(self):
+    def test_path_validation_and_route_range(self) -> None:
         for key in (
             "object1/",
             "object00/a.ozt",
@@ -238,13 +238,13 @@ class PackageTests(unittest.TestCase):
         ):
             self.assertIsInstance(p.check_asset_key(key), int)
 
-    def test_limit_and_package_build_rollback(self):
+    def test_limit_and_package_build_rollback(self) -> None:
         with self.assertRaisesRegex(ValueError, "cannot fit in a single volume"):
             self.build(cap=170)
         self.assertFalse(self.out.exists())
         self.assertFalse(list(self.base.glob(".v2-pack-*")))
 
-    def test_manifest_cannot_escape_or_duplicate(self):
+    def test_manifest_cannot_escape_or_duplicate(self) -> None:
         manifest = self.build()
         bad = manifest["packages"][0]["entries"][0].copy()
         bad["path"] = "Data/HDCache/Rebuilt-v2/player/../overwrite.ozt.mhd"
@@ -253,7 +253,7 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unsafe"):
             p.verify(self.manifest())
 
-    def test_zip_symlink_metadata_is_refused_even_with_current_archive_hash(self):
+    def test_zip_symlink_metadata_is_refused_even_with_current_archive_hash(self) -> None:
         manifest = self.build()
         archive = manifest["packages"][0]
         f = self.out / archive["file"]

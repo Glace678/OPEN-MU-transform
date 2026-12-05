@@ -22,7 +22,7 @@ class StagingTest(unittest.TestCase):
         (source / "World1").mkdir()
         return source
 
-    def test_backup_is_separate_and_changed_input_is_rejected(self):
+    def test_backup_is_separate_and_changed_input_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             src = self.fill(root)
@@ -39,7 +39,7 @@ class StagingTest(unittest.TestCase):
                 remaster.require_same_source(src, dirs, files, hashes)
             self.assertEqual((root / "Backup/NPC/notes.txt").read_text(), "unmodified companion")
 
-    def test_will_not_build_into_source_parent_source_subtree_or_existing(self):
+    def test_will_not_build_into_source_parent_source_subtree_or_existing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             parent = Path(tmp)
             src = self.fill(parent)
@@ -56,7 +56,7 @@ class StagingTest(unittest.TestCase):
         return p
 
     @unittest.skipIf(os.name == "nt", "case-sensitive test filesystem required")
-    def test_no_symlink_or_case_collisions(self):
+    def test_no_symlink_or_case_collisions(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             parent = Path(tmp)
             src = self.fill(parent)
@@ -69,7 +69,7 @@ class StagingTest(unittest.TestCase):
             with self.assertRaisesRegex(remaster.BuildError, "Ambiguous"):
                 remaster.inventory(src)
 
-    def test_empty_folders_are_not_passing_asset_coverage(self):
+    def test_empty_folders_are_not_passing_asset_coverage(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)
             for d in remaster.CATEGORIES:

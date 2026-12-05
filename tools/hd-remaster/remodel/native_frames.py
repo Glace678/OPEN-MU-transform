@@ -1,5 +1,7 @@
 """Real BMD::RenderMesh frames, separate from Blender and from the file-open probe."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import math
@@ -30,7 +32,7 @@ CASES = [
 ]
 
 
-def execute(probe, source, install, build, out):
+def execute(probe: Path, source: Path, install: Path, build: Path, out: Path) -> None:
     catalog = json.loads((build / "source.json").read_text())
     out.mkdir(parents=True, exist_ok=False)
     audit = []

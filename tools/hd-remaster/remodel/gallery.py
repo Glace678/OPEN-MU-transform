@@ -1,5 +1,8 @@
 """Render the real 7-class/3-town survey, and make inspectable full-resolution pairs."""
 
+from __future__ import annotations
+from collections.abc import Sequence
+
 import argparse
 import json
 import math
@@ -17,7 +20,7 @@ import bmd
 CLASSES = ["Dark Wizard", "Dark Knight", "Fairy Elf", "Magic Gladiator", "Dark Lord", "Summoner", "Rage Fighter"]
 
 
-def part(n, parts=None, pose=None):
+def part(n: int, parts: Sequence[str] | None = None, pose: tuple[int, int] | None = None) -> dict:
     if pose is None:
         pose = ({3: 2, 6: 3}.get(n % 100, 1), 0)
     return {
@@ -30,7 +33,7 @@ def part(n, parts=None, pose=None):
     }
 
 
-def shots():
+def shots() -> list[dict]:
     s = []
 
     def add(name, title, assemblies, angle=15, elev=5):
@@ -80,7 +83,7 @@ def shots():
     return s
 
 
-def plan(a):
+def plan(a: argparse.Namespace) -> dict:
     specs = shots()
     if a.only:
         specs = [s for s in specs if s["id"] in a.only]
@@ -117,7 +120,7 @@ def plan(a):
     return q
 
 
-def publish(plan, out):
+def publish(plan: dict, out: Path) -> list[dict]:
     raw = Path(plan["output"])
     out.mkdir(parents=True, exist_ok=True)
     records = []

@@ -1,4 +1,9 @@
-"""Material reconstruction, ray-bake compositing and native OZJ/OZT output."""
+"""Rebuild original material surfaces with authored maps and native containers.
+Entry: rebuild consumes source pixels, optional guides, and geometry bake outputs.
+read_source normalizes native OZJ/OZT through the same alpha assumptions as the client.
+Preserve color and alpha outside the validated source and authoring footprint.
+Texture dimensions are in pixels and checked against the requested power-of-two budget.
+"""
 
 from __future__ import annotations
 import hashlib

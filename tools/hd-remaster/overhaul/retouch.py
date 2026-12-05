@@ -1,4 +1,9 @@
-"""Conservative HD compositing for artist-generated diffuse references."""
+"""Modify generated detail without moving authored UV islands or native texels.
+Entry: merge registers a generated guide; encode certifies the packed output.
+bake.py supplies the source pixels and UV mask from the original BMD.
+Use straight-alpha only for storage and preserve premultiplied edge math.
+The native JPEG and Pillow decoders must agree on the additive black matte.
+"""
 
 from __future__ import annotations
 
@@ -40,7 +45,9 @@ def _unit_response(a, b, valid):
     return float((x * y).sum() / np.sqrt(xx * yy))
 
 
-def register(source, guide, evidence):
+def register(
+    source: Image.Image, guide: Image.Image, evidence: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[float]]:
     """Find bounded local X/Y translations; never move source geometry.
 
     Fit against already-present luminance structure, with margins and a holdout
@@ -109,7 +116,9 @@ def _warp(guide, size, sx, sy, confidence, scale):
     ).astype(np.float32)
 
 
-def merge(source, base, guide, coverage, scale):
+def merge(
+    source: Image.Image, base: Image.Image, guide: Image.Image, coverage: np.ndarray, scale: int
+) -> tuple[Image.Image, dict[str, int | float]]:
     """Retain source chroma, native texel averages, UV boundaries, and alpha.
 
     Apply only bounded *generated* high-frequency luminance. A paired
@@ -178,7 +187,7 @@ def merge(source, base, guide, coverage, scale):
     return Image.fromarray(rgba), metrics
 
 
-def matte(image, source, scale):
+def matte(image: Image.Image, source: Image.Image, scale: int) -> tuple[Image.Image, int]:
     """Straight-alpha storage from premul source resampling with edge repair.
 
     Infer a white-matte component only at mixed-alpha pixels near matching
@@ -233,7 +242,7 @@ def _join_axis(a, axis, jpeg):
         b[-1 - i] = edge * (1.0 - k) + b[-1 - i] * k
 
 
-def periodic(image):
+def periodic(image: Image.Image) -> Image.Image:
     if any(n & (n - 1) for n in image.size):
         raise textures.TextureError("GL_REPEAT requires POT atlas; preserving legacy padding")
     a = np.array(image, np.float32)
@@ -247,7 +256,7 @@ def periodic(image):
     return Image.fromarray(a.round().clip(0, 255).astype(np.uint8))
 
 
-def seam_error(pixels):
+def seam_error(pixels: np.ndarray | Image.Image) -> tuple[int, int]:
     a = np.array(pixels, dtype=np.int16)
     c0, c1 = 0, 0
     for axis in (0, 1):
@@ -278,7 +287,7 @@ def _turbo():
     return dll
 
 
-def native_read_jpeg(payload, size):
+def native_read_jpeg(payload: bytes, size: tuple[int, int]) -> np.ndarray:
     w, h = size
     dll = _turbo()
     hnd = dll.tjInitDecompress()
@@ -305,7 +314,7 @@ def _jpeg(image, original, *, keep_zero=False):
     return original[:24] + stream.getvalue()
 
 
-def black_mask(source, scale):
+def black_mask(source: Image.Image, scale: int) -> np.ndarray:
     peaks = np.asarray(source.convert("RGB")).max(axis=2)
     # Entire nearest-neighbor areas belonging to a dark native texel, not a
     # redefined/shrunken padding core. The policy classifies a known additive
@@ -314,7 +323,9 @@ def black_mask(source, scale):
     return np.repeat(np.repeat(near, scale, axis=0), scale, axis=1)
 
 
-def encode(image, original, ext, *, black=None, tile=False):
+def encode(
+    image: Image.Image, original: bytes, ext: str, *, black: np.ndarray | None = None, tile: bool = False
+) -> tuple[bytes, np.ndarray, dict]:
     if black is not None:
         if ext != ".ozj" or not black.any():
             raise textures.TextureError("additive gate has no source-defined black background")

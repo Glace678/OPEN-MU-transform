@@ -7,6 +7,8 @@ comparison. Until every required gate passes, results stay under 'work', not 'Da
 """
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
+
 import argparse
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -31,22 +33,22 @@ class BuildError(ValueError):
     pass
 
 
-def utc():
+def utc() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def save(path, value):
+def save(path: Path, value: object) -> None:
     with path.open("w", encoding="utf8") as f:
         json.dump(value, f, indent=2, ensure_ascii=False, sort_keys=True, allow_nan=False)
         f.write("\n")
 
 
-def digest(path):
+def digest(path: Path) -> str:
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def independent_roots(source, output):
+def independent_roots(source: Path, output: Path) -> None:
     if source.is_relative_to(output) or output.is_relative_to(source):
         raise BuildError("Input and output must be separate trees, neither inside the other")
     if output.exists() or output.is_symlink():
@@ -60,12 +62,12 @@ class Entry:
     size: int
 
     @property
-    def kind(self):
+    def kind(self) -> str:
         ext = Path(self.rel).suffix.lower()
         return ext if ext in TYPES else "other"
 
 
-def inventory(data):
+def inventory(data: Path) -> tuple[dict[str, str], list[str], list[Entry]]:
     """Only walk named asset trees. Refuse symlinks and Windows case collisions."""
     import unicodedata
 
@@ -102,7 +104,9 @@ def inventory(data):
     return found, sorted(folders), sorted(files, key=lambda f: f.rel)
 
 
-def with_linked_files(source, directories, core, external):
+def with_linked_files(
+    source: Path, directories: Iterable[str], core: Sequence[Entry], external: Iterable[str]
+) -> tuple[list[str], list[Entry]]:
     """Copy only directly resolved game textures outside the three owned trees."""
     ds, result = set(directories), list(core)
     folded = {f.rel.casefold() for f in core}
@@ -129,7 +133,7 @@ def with_linked_files(source, directories, core, external):
     return sorted(ds), sorted(result, key=lambda f: f.rel)
 
 
-def counts(files):
+def counts(files: Sequence[Entry]) -> dict[str, dict[str, int]]:
     return {
         section: {
             kind: sum(f.section == section and f.kind == kind for f in files)
@@ -141,13 +145,13 @@ def counts(files):
     }
 
 
-def require_domains(files):
+def require_domains(files: Sequence[Entry]) -> None:
     for section, totals in counts(files).items():
         if section != "Shared" and (not totals[".bmd"] or not totals[".ozj"] + totals[".ozt"]):
             raise BuildError(f"Empty/incomplete Data/{section}: need both BMDs and textures")
 
 
-def check_storage(out, files):
+def check_storage(out: Path, files: Sequence[Entry]) -> None:
     # A conservative minimum before allocating anything large; encoded output sizes
     # are content-dependent. Never delete someone's files if the disk later fills.
     total = sum(f.size for f in files)
@@ -155,7 +159,7 @@ def check_storage(out, files):
         raise BuildError(f"Not enough space for even two original-sized copies ({2 * total:,} bytes)")
 
 
-def backup(source, dst, directories, files):
+def backup(source: Path, dst: Path, directories: Iterable[str], files: Iterable[Entry]) -> dict[str, str]:
     dst.mkdir()
     for dirname in directories:
         (dst / dirname).mkdir(parents=True, exist_ok=True)
@@ -170,7 +174,13 @@ def backup(source, dst, directories, files):
     return hashes
 
 
-def require_same_source(source, old_dirs, files, hashes, external=()):
+def require_same_source(
+    source: Path,
+    old_dirs: Iterable[str],
+    files: Sequence[Entry],
+    hashes: dict[str, str],
+    external: Iterable[str] = (),
+) -> None:
     _, new_dirs, snapshot = inventory(source)
     new_dirs, snapshot = with_linked_files(source, new_dirs, snapshot, external)
     if new_dirs != old_dirs or snapshot != files:
@@ -180,7 +190,7 @@ def require_same_source(source, old_dirs, files, hashes, external=()):
             raise BuildError(f"Source changed after backup: {f.rel}")
 
 
-def command(args, log, **kwargs):
+def command(args: Sequence[str | Path], log: Path, **kwargs) -> None:
     with log.open("w", encoding="utf8") as f:
         proc = subprocess.run([str(a) for a in args], stdout=f, stderr=subprocess.STDOUT, **kwargs)
     if proc.returncode:
@@ -190,14 +200,14 @@ def command(args, log, **kwargs):
         raise BuildError(f"{Path(str(args[0])).name} exited {proc.returncode}; {log}:\n{tail}")
 
 
-def executable(name):
+def executable(name: str | Path) -> str:
     p = shutil.which(str(name))
     if p is None:
         raise BuildError(f"Executable not found: {name}")
     return str(Path(p).resolve())
 
 
-def prepare_probe(args, work):
+def prepare_probe(args: argparse.Namespace, work: Path) -> str:
     if args.probe:
         return executable(args.probe)
     cmake = executable("cmake")
@@ -235,14 +245,14 @@ def prepare_probe(args, work):
     return executable(build / "bin/mu_hd_asset_probe")
 
 
-def native(probe, tree, work, phase, files=None):
+def native(probe: str, tree: Path, work: Path, phase: str, files: Sequence[str] | None = None) -> None:
     args = [probe, "--stock", tree] if files is None else [probe, "--stock", "--files", *(tree / f for f in files)]
     env = dict(os.environ)
     env.setdefault("SDL_VIDEODRIVER", "offscreen")
     command(args, work / f"native-{phase}.log", cwd=work, env=env)
 
 
-def pilot_files(original, sample, files):
+def pilot_files(original: Path, sample: dict, files: Sequence[Entry]) -> list[str]:
     import bmd
     import compare
 
@@ -277,7 +287,7 @@ def pilot_files(original, sample, files):
     return sorted(result)
 
 
-def convert_texture(args):
+def convert_texture(args: tuple[Path, Path, str, int, int]) -> tuple[str, dict]:
     import textures
 
     original, tree, rel, scale, max_size = args
@@ -287,7 +297,16 @@ def convert_texture(args):
         raise BuildError(f"{rel}: {e}") from e
 
 
-def convert(blender, original, tree, work, phase, selected, skeleton, args):
+def convert(
+    blender: str,
+    original: Path,
+    tree: Path,
+    work: Path,
+    phase: str,
+    selected: Sequence[str],
+    skeleton: str | None,
+    args: argparse.Namespace,
+) -> dict:
     results = {}
     models = [f for f in selected if Path(f).suffix.lower() == ".bmd"]
     texture_files = [f for f in selected if Path(f).suffix.lower() in {".ozj", ".ozt"}]
@@ -345,7 +364,7 @@ def convert(blender, original, tree, work, phase, selected, skeleton, args):
     return results
 
 
-def contract(original, tree, work, phase, files, max_size):
+def contract(original: Path, tree: Path, work: Path, phase: str, files: Sequence[str], max_size: int) -> None:
     args = [
         sys.executable,
         HERE / "real_contract.py",
@@ -363,7 +382,9 @@ def contract(original, tree, work, phase, files, max_size):
     command(args, work / f"contract-{phase}.log", cwd=work)
 
 
-def linked_contract(original, tree, work, ext_files, max_size, phase):
+def linked_contract(
+    original: Path, tree: Path, work: Path, ext_files: Sequence[str], max_size: int, phase: str
+) -> None:
     if ext_files:
         from real_contract import texture_contract
 
@@ -373,7 +394,9 @@ def linked_contract(original, tree, work, ext_files, max_size, phase):
         )
 
 
-def visual(blender, original, tree, work, output, manifest, only, jobs):
+def visual(
+    blender: str, original: Path, tree: Path, work: Path, output: Path, manifest: Path, only: str | None, jobs: int
+) -> None:
     args = [
         sys.executable,
         HERE / "compare.py",
@@ -395,7 +418,7 @@ def visual(blender, original, tree, work, output, manifest, only, jobs):
     command(args, work / ("visual-pilot.log" if only else "visual-all.log"), cwd=work)
 
 
-def aggregate(files, records):
+def aggregate(files: Sequence[Entry], records: dict) -> dict:
     report = {}
     for section in (*CATEGORIES, "Shared"):
         group = [f for f in files if f.section == section and f.rel in records]
@@ -423,7 +446,7 @@ def aggregate(files, records):
     return report
 
 
-def run(args):
+def run(args: argparse.Namespace) -> None:
     import compare
     import materials
     import numpy
@@ -575,7 +598,7 @@ def run(args):
         raise
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     commands = ap.add_subparsers(dest="action", required=True)
     scan = commands.add_parser("scan")

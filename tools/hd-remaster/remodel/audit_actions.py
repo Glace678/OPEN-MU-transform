@@ -1,5 +1,7 @@
 """Replay every finite source animation key on each unique rig, including Player's shared palette."""
 
+from __future__ import annotations
+
 import argparse
 from concurrent.futures import ProcessPoolExecutor
 import hashlib
@@ -12,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import bmd
 
 
-def audit(job):
+def audit(job: tuple[Path, str, str]) -> dict:
     data, rel, identity = job
     model = bmd.load(data / rel)
     if hashlib.sha256(model.skeleton_bytes).hexdigest() != identity:
@@ -43,7 +45,7 @@ def audit(job):
     }
 
 
-def run(data, catalog, log, jobs):
+def run(data: Path, catalog: Path, log: Path, jobs: int) -> dict:
     inventory = json.loads(catalog.read_text())
     rigs = {}
     for path, row in inventory.items():

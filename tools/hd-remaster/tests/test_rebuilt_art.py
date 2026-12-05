@@ -14,7 +14,7 @@ import catalog, pack, profiles, surface, textures
 
 
 class RebuiltTests(unittest.TestCase):
-    def test_source_companion_is_not_a_weapon(self):
+    def test_source_companion_is_not_a_weapon(self) -> None:
         self.assertEqual(catalog.classify_header("Item/Itemtest.bmd", bytes.fromhex("39661352")), "item-table")
         with self.assertRaises(ValueError):
             catalog.classify_header("Item/Axe01.bmd", bytes.fromhex("39661352"))
@@ -28,13 +28,13 @@ class RebuiltTests(unittest.TestCase):
             self.assertEqual(catalog.weapon_family(stem), family)
         self.assertIsNone(catalog.weapon_family("gamble_bowx01"))
 
-    def test_facial_landmarks_and_polarity(self):
+    def test_facial_landmarks_and_polarity(self) -> None:
         self.assertGreater(len(profiles.landmarks("skin_wizard_01.jpg")), 30)
         self.assertGreater(profiles.face_height(0, 0.6), profiles.face_height(0.49, 0))
         self.assertEqual(profiles.landmarks("helmet-metal.jpg"), [])
         self.assertEqual(profiles.face_height(3, 3), 0)
 
-    def test_disk_registration_and_original_crc(self):
+    def test_disk_registration_and_original_crc(self) -> None:
         data = pack.record("Item/Magic.OzT", b"source", b"result", dimension=1024)
         magic, kind, slen, scrc, rlen, rcrc, olen, ocrc, dim, pcrc = pack.HEADER.unpack_from(data)
         self.assertEqual((magic, kind, slen, rlen, olen, dim), (b"MURMD001", 2, 6, 0, 6, 1024))
@@ -42,7 +42,7 @@ class RebuiltTests(unittest.TestCase):
             (scrc, ocrc, pcrc), (pack.crc(b"source"), pack.crc(b"result"), pack.crc(b"item/magic.ozt"))
         )
 
-    def test_tga_24_bit_repair_is_opaque_and_bottom_up(self):
+    def test_tga_24_bit_repair_is_opaque_and_bottom_up(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "old.ozt"
             h = struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 24, 0, 0, 1, 2, 24, 0)
@@ -52,7 +52,7 @@ class RebuiltTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "truncated"):
                 surface.read_source(p)
 
-    def test_alpha_holes_and_black_core_survive_round_trip(self):
+    def test_alpha_holes_and_black_core_survive_round_trip(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             a = np.zeros((32, 32, 4), np.uint8)
@@ -69,7 +69,7 @@ class RebuiltTests(unittest.TestCase):
                 else:
                     self.assertEqual(final.getpixel((4, 4))[3], 0)
 
-    def test_source_out_of_bounds_prevented(self):
+    def test_source_out_of_bounds_prevented(self) -> None:
         with self.assertRaises(ValueError):
             catalog.materials._parts("../outside")
         self.assertEqual(surface.target(Image.new("RGB", (173, 39)), 1024), (692, 156))

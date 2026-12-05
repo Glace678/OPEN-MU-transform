@@ -14,13 +14,13 @@ import compare
 
 
 class ComparisonTests(unittest.TestCase):
-    def test_baseline_has_required_representatives(self):
+    def test_baseline_has_required_representatives(self) -> None:
         samples = compare.validate_manifest(compare.default_manifest())
         self.assertEqual(len(samples), 12)
         self.assertIn("Monster/Monster19.bmd", [s.get("model") for s in samples if s.get("boss")])
         self.assertTrue(all(s["skeleton"] == "Player/Player.bmd" for s in samples if s["kind"] == "player"))
 
-    def test_invalid_manifest(self):
+    def test_invalid_manifest(self) -> None:
         original = compare.default_manifest()
         for amend in (
             lambda s: s.pop(0) and s.pop(0),  # no male sets
@@ -38,7 +38,7 @@ class ComparisonTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     compare.validate_manifest(manifest)
 
-    def test_additive_preview_opt_in_uses_part_and_explicit_slot(self):
+    def test_additive_preview_opt_in_uses_part_and_explicit_slot(self) -> None:
         defaults = compare.default_manifest()
         self.assertTrue(all("additive_meshes" not in sample for sample in defaults["samples"]))
         defaults["samples"][0]["additive_meshes"] = {"helm": [0], "boot": [1, 2]}
@@ -59,7 +59,7 @@ class ComparisonTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "additive"):
                     compare.validate_manifest(defaults)
 
-    def test_paths_are_case_insensitive_but_cannot_escape(self):
+    def test_paths_are_case_insensitive_but_cannot_escape(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             outer = Path(td)
             root = outer / "Data"
@@ -80,7 +80,7 @@ class ComparisonTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     compare.resolve_path(root, "NPC/escape")
 
-    def test_default_cli_emits_editable_manifest_without_blender(self):
+    def test_default_cli_emits_editable_manifest_without_blender(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             target = Path(td) / "manifest.json"
             subprocess.run(

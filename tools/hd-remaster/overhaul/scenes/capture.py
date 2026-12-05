@@ -1,4 +1,9 @@
-"""Capture reproducible in-game framebuffer evidence from a prepared overhauled asset tree."""
+"""Capture deterministic in-game framebuffer evidence for existing Data assets.
+Entry: main runs the independently linked scene proof from link_linux.py.
+Each capture uses a private config, software GL, and a read-only Data symlink.
+The paired PNGs must share a binary and renderer; dimensions are physical pixels.
+A stock-repeat run establishes raster variance before comparing the overlay.
+"""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor

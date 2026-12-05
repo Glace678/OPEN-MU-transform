@@ -41,7 +41,7 @@ def _texture_name(raw):
     return path.with_suffix(ext).as_posix() if ext is not None else None
 
 
-def collect(data: Path, targets: set[str]):
+def collect(data: Path, targets: set[str]) -> tuple[dict[str, UvRecord], dict]:
     """Return exact same-domain texture uses and inspect every BMD once."""
     out = defaultdict(UvRecord)
     per_directory = defaultdict(set)
@@ -106,7 +106,7 @@ def collect(data: Path, targets: set[str]):
     return dict(out), dict(diagnostics)
 
 
-def pot(size):
+def pot(size: tuple[int, int]) -> tuple[int, int]:
     return tuple(1 << (n - 1).bit_length() for n in size)
 
 
@@ -120,7 +120,7 @@ def _copies(polygon, repeat):
             yield tuple((u - x, v - y) for u, v in polygon)
 
 
-def mask(record: UvRecord, size, *, repeat=False, margin=2):
+def mask(record: UvRecord, size: tuple[int, int], *, repeat: bool = False, margin: int = 2) -> np.ndarray:
     """A whole source texel guard plus bilinear inset prevents seam bleed."""
     width, height = size
     pw, ph = pot(size)

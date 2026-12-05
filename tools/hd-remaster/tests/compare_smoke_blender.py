@@ -1,5 +1,7 @@
 """Headless camera/UV/PNG smoke using a wire-format triangle, never game evidence."""
 
+from __future__ import annotations
+
 import dataclasses
 from pathlib import Path
 import struct
@@ -15,7 +17,7 @@ import bpy
 import compare_blender as comparison
 
 
-def additive_pixels(root):
+def additive_pixels(root: Path) -> list:
     """Use the production BMD comparison material on a real Cycles canvas."""
     comparison.clear()
     scene = bpy.context.scene
@@ -97,7 +99,7 @@ def additive_pixels(root):
     assert mixed[3][0] > 0.2 and mixed[3][3] > 0.015, ("bright additive pixel was lost on clear background", mixed)
 
 
-def main():
+def main() -> None:
     with tempfile.TemporaryDirectory(prefix="hd-comparison-format-test-") as temporary:
         root = Path(temporary)
         additive_pixels(root)

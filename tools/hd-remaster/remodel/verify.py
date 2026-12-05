@@ -1,5 +1,8 @@
 """Independently decode the final source/output trees. No generation or Blender import."""
 
+from __future__ import annotations
+from collections.abc import Sequence
+
 import argparse
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
@@ -18,7 +21,7 @@ from surface import read_source
 from catalog import sha
 
 
-def matrix_bounds(mesh, pal):
+def matrix_bounds(mesh: bmd.Mesh, pal: Sequence[bmd.Matrix]) -> tuple[np.ndarray, np.ndarray] | None:
     used = sorted({i for f in mesh.faces for i in f.vertices})
     if not used:
         return None
@@ -29,7 +32,7 @@ def matrix_bounds(mesh, pal):
     return (coords.min(0), coords.max(0))
 
 
-def validate_mesh(a, b, pal):
+def validate_mesh(a: bmd.Mesh, b: bmd.Mesh, pal: Sequence[bmd.Matrix]) -> float:
     if a.texture_name != b.texture_name or a.texture != b.texture:
         raise ValueError("material slot transfer")
     if (
@@ -58,13 +61,13 @@ def validate_mesh(a, b, pal):
     return drift
 
 
-def setup(src, out, rig):
+def setup(src: Path, out: Path, rig: Path) -> None:
     global SRC, OUT, PLAYER
     SRC, OUT = Path(src), Path(out)
     PLAYER = bmd.load(SRC / rig)
 
 
-def validate(job):
+def validate(job: tuple) -> dict:
     path, kind, bind, expect = job
     p = SRC / path
     q = OUT / path
@@ -110,7 +113,7 @@ def validate(job):
     return {"kind": kind, "path": path, "before": src.size, "after": im.size, "channels": len(im.getbands())}
 
 
-def run(src, out, log, jobs):
+def run(src: Path, out: Path, log: Path, jobs: int) -> dict:
     cat = json.loads((out / "source.json").read_text())
     models = [json.loads(l) for p in out.glob("mesh-*.jsonl") for l in p.read_text().splitlines()]
     ts = [json.loads(l) for l in (out / "textures.jsonl").read_text().splitlines()]

@@ -10,7 +10,7 @@ import materials
 
 
 class MaterialsTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.data = Path(scratch.name)
@@ -26,7 +26,7 @@ class MaterialsTests(unittest.TestCase):
         self.put(file, bmd.encode(asset))
         return file
 
-    def test_cross_map_and_external_and_nonactive_branch(self):
+    def test_cross_map_and_external_and_nonactive_branch(self) -> None:
         one = self.model("Monster/Monster71.bmd", b"knight.jpg")
         two = self.model("Monster/Monster75.bmd", b"stone.tga")
         self.put("Npc/KNIGHT.ozj")
@@ -38,7 +38,7 @@ class MaterialsTests(unittest.TestCase):
         self.assertIsNone(refs[one][0]["routes"][1]["resolved"])
         self.assertEqual(refs[two][0]["routes"][1]["resolved"], "Monster/stone.OZT")
 
-    def test_missing_primary_does_not_search_default_or_same_name(self):
+    def test_missing_primary_does_not_search_default_or_same_name(self) -> None:
         path = self.model("Monster/Monster75.bmd", b"stone.tga")
         self.put("Monster/stone.OZT")
         self.put("Elsewhere/stone.OZT")
@@ -47,7 +47,7 @@ class MaterialsTests(unittest.TestCase):
         ledger = caught.exception.references[path][0]["routes"]
         self.assertIn("error", ledger[0])
 
-    def test_known_nested_npc_route_and_confirmed_cache_precedence(self):
+    def test_known_nested_npc_route_and_confirmed_cache_precedence(self) -> None:
         path = self.model("Npc/cherryblossom/sakuratree.bmd", b"leaf.tga")
         self.put("Npc/cherryblossom/leaf.ozt")
         refs, _ = materials.audit(self.data, [path])
@@ -58,7 +58,7 @@ class MaterialsTests(unittest.TestCase):
         refs, _ = materials.audit(self.data, [path])
         self.assertEqual(refs[path][0]["routes"][-1]["resolved"], "Npc/leaf.ozt")
 
-    def test_helper_item_and_player_shared_exact_alias(self):
+    def test_helper_item_and_player_shared_exact_alias(self) -> None:
         helper = self.model("Player/Helper04.bmd", b"dragon.jpg")
         self.put("Skill/dragon.OZJ")
         armor = self.model("Player/ArmorMale01.bmd", b"msword03.tga")
@@ -67,7 +67,7 @@ class MaterialsTests(unittest.TestCase):
         self.assertIn("preload", refs[armor][0]["routes"][0]["source"])
         self.assertEqual(added, ["Item/msword03.OZT", "Skill/dragon.OZJ"])
 
-    def test_hide_is_case_sensitive_and_synthetic_empty_is_explicit(self):
+    def test_hide_is_case_sensitive_and_synthetic_empty_is_explicit(self) -> None:
         hid = self.model("Npc/first.bmd", b"hid.png")
         empty = self.model("Npc/second.bmd", b"")
         refs, _ = materials.audit(self.data, [hid, empty])
@@ -77,7 +77,7 @@ class MaterialsTests(unittest.TestCase):
         with self.assertRaisesRegex(materials.MaterialError, "unsupported texture"):
             materials.audit(self.data, [caps])
 
-    def test_loader_discards_byte_31_case_collision_and_symlink(self):
+    def test_loader_discards_byte_31_case_collision_and_symlink(self) -> None:
         virtual = b"x" * 27 + b".jpg"
         path = self.model("Npc/model.bmd", virtual + b"!")
         self.put("Npc/" + "x" * 27 + ".OZJ")
@@ -95,7 +95,7 @@ class MaterialsTests(unittest.TestCase):
             with self.assertRaisesRegex(materials.MaterialError, "symlink"):
                 materials.audit(self.data, [bad])
 
-    def test_traversal_and_unproven_nested_dispatch_are_blocked(self):
+    def test_traversal_and_unproven_nested_dispatch_are_blocked(self) -> None:
         bad = self.model("Npc/bad.bmd", b"..\\Secret\\foo.jpg")
         with self.assertRaisesRegex(materials.MaterialError, "unsafe asset path"):
             materials.audit(self.data, [bad])
@@ -104,7 +104,7 @@ class MaterialsTests(unittest.TestCase):
         with self.assertRaisesRegex(materials.MaterialError, "unknown model dispatch"):
             materials.audit(self.data, [unknown])
 
-    def test_little_santa_all_eight_rewritten_exact_material_names(self):
+    def test_little_santa_all_eight_rewritten_exact_material_names(self) -> None:
         path = self.model("NPC/XMasSanta.bmd", b"ABCDEFGHI.jpg")
         for index in range(1, 9):
             self.put(f"NPC/ABCDEFGHI{index}.OZJ")

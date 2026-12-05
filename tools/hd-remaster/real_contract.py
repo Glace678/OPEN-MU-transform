@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
+
 import argparse
 from collections import defaultdict
 from functools import cache
@@ -34,12 +36,12 @@ CREASE = math.cos(math.radians(57))
 AUTHORED = math.cos(math.radians(35))
 
 
-def assert_that(condition, message):
+def assert_that(condition: bool, message: str) -> None:
     if not condition:
         raise ValueError(message)
 
 
-def inventory(root):
+def inventory(root: Path) -> tuple[dict[str, str], dict[str, str]]:
     assert_that(root.is_dir() and not root.is_symlink(), f"invalid Data root: {root}")
     directories = {}
     found = {}
@@ -62,7 +64,7 @@ def inventory(root):
     return directories, found
 
 
-def name_for_pilot(raw):
+def name_for_pilot(raw: str) -> str:
     rel = PurePosixPath(raw)
     assert_that(
         raw == rel.as_posix()
@@ -76,51 +78,51 @@ def name_for_pilot(raw):
     return rel.as_posix()
 
 
-def edge(a, b):
+def edge(a: int, b: int) -> tuple[int, int]:
     return min(a, b), max(a, b)
 
 
-def vec_sub(a, b):
+def vec_sub(a: bmd.Vec3, b: bmd.Vec3) -> bmd.Vec3:
     return tuple(x - y for x, y in zip(a, b))
 
 
-def dot(a, b):
+def dot(a: bmd.Vec3, b: bmd.Vec3) -> float:
     return sum(x * y for x, y in zip(a, b))
 
 
-def cross(a, b):
+def cross(a: bmd.Vec3, b: bmd.Vec3) -> bmd.Vec3:
     return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
-def unit(a):
+def unit(a: bmd.Vec3) -> bmd.Vec3:
     length = math.hypot(*a)
     return tuple(v / length for v in a) if length else (0.0, 0.0, 0.0)
 
 
-def area(points, face):
+def area(points: Sequence[bmd.Vec3], face: Sequence[int]) -> bmd.Vec3:
     a, b, c = (points[i] for i in face)
     return cross(vec_sub(b, a), vec_sub(c, a))
 
 
-def bounds(points):
+def bounds(points: Sequence[bmd.Vec3]) -> tuple[tuple[float, float], ...]:
     if not points:
         return ()
     return tuple((min(p[i] for p in points), max(p[i] for p in points)) for i in range(3))
 
 
-def box_size(box):
+def box_size(box: Iterable[tuple[float, float]]) -> float:
     return math.hypot(*(hi - lo for lo, hi in box))
 
 
-def f32(value):
+def f32(value: float) -> float:
     return struct.unpack("<f", struct.pack("<f", value))[0]
 
 
-def face_corners(face):
+def face_corners(face: bmd.Face) -> tuple[tuple[int, int, int], ...]:
     return tuple(zip(face.vertices, face.normals, face.uvs))
 
 
-def triangulate(mesh):
+def triangulate(mesh: bmd.Mesh) -> list:
     result = []
     for face in mesh.faces:
         corners = face_corners(face)
@@ -144,7 +146,9 @@ PATTERNS = (
 )
 
 
-def face_match(parent, children, original_count, known_edges, owners):
+def face_match(
+    parent: Sequence, children: Sequence, original_count: int, known_edges: dict, owners: dict
+) -> tuple[int, dict, dict]:
     """Find one subdivision of this parent, sharing the same edge ID globally."""
     for pattern in PATTERNS:
         if len(children) < len(pattern):
@@ -185,7 +189,7 @@ def face_match(parent, children, original_count, known_edges, owners):
     raise ValueError("output does not preserve face winding, corners, UVs, and shared edge topology")
 
 
-def mesh_contract(old, new, palette, locked):
+def mesh_contract(old: bmd.Mesh, new: bmd.Mesh, palette: Sequence[bmd.Matrix], locked: bool) -> dict:
     assert_that(
         (old.texture, old.texture_name) == (new.texture, new.texture_name), "mesh material slot/name changed"
     )
@@ -303,7 +307,9 @@ def mesh_contract(old, new, palette, locked):
     }
 
 
-def bmd_contract(original, converted, external_model, palette_cache, rel):
+def bmd_contract(
+    original: Path, converted: Path, external_model: tuple[bmd.Model, str] | None, palette_cache: dict, rel: str
+) -> dict:
     old, new = bmd.load(original), bmd.load(converted)
     assert_that(
         (old.version, old.name, len(old.meshes), len(old.bones), len(old.actions))
@@ -366,19 +372,19 @@ def bmd_contract(original, converted, external_model, palette_cache, rel):
     }
 
 
-def pot(x):
+def pot(x: int) -> int:
     return 1 << (x - 1).bit_length()
 
 
 @cache
-def jpeg_quality_95_tables():
+def jpeg_quality_95_tables() -> dict[int, list[int]]:
     buffer = io.BytesIO()
     Image.new("RGB", (8, 8)).save(buffer, "JPEG", quality=95, subsampling=0)
     with Image.open(io.BytesIO(buffer.getvalue())) as image:
         return image.quantization
 
 
-def texture_contract(original, converted, max_size):
+def texture_contract(original: Path, converted: Path, max_size: int) -> dict:
     before, after = textures._read(original), textures._read(converted)
     suffix = original.suffix.casefold()
     changed = before != after
@@ -486,7 +492,9 @@ def texture_contract(original, converted, max_size):
     return record
 
 
-def check(original, remastered, files=None, max_size=4096):
+def check(
+    original: str | Path, remastered: str | Path, files: Iterable[str] | None = None, max_size: int = 4096
+) -> dict:
     paths, errors, discovered = {}, [], {}
     report = {
         "schema": 1,
@@ -559,7 +567,7 @@ def check(original, remastered, files=None, max_size=4096):
     return report
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--original", type=Path, required=True)
     parser.add_argument("--remastered", type=Path, required=True)

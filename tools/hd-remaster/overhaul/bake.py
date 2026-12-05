@@ -2,6 +2,8 @@
 """Bake private artist references to verified native MU texture containers."""
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import argparse
 from collections import Counter
 import csv
@@ -350,7 +352,15 @@ def _anchored_base(source, target, ext, additive):
     return Image.fromarray(raw)
 
 
-def bake_one(data, path, item, original, guide, record, args):
+def bake_one(
+    data: Path,
+    path: str,
+    item: dict,
+    original: bytes,
+    guide: Image.Image | None,
+    record: uv.UvRecord | None,
+    args: argparse.Namespace,
+) -> tuple[bytes, dict]:
     ext = Path(path).suffix.casefold()
     source = textures._decode(original, ext)
     additive, tile = _material_policy(item, path, record)
@@ -417,7 +427,7 @@ def bake_one(data, path, item, original, guide, record, args):
     return payload, out
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     for name in ("data", "plan", "references", "output", "evidence"):
         ap.add_argument("--" + name, type=Path, required=True)

@@ -1,4 +1,9 @@
-"""Bind artist assets to the installed original and shared rig. No source binaries in the pack."""
+"""Package rebuilt assets without bundling their original BMD or texture files.
+Entry: package reads verified build journals and writes independent ZIP volumes.
+record binds each payload to the source and optional rig bytes.
+The fixed little-endian header must stay compatible with the Rebuilt-v1 C++ reader.
+CRC uses unsigned 32 bits; the relative path hash folds ASCII uppercase only.
+"""
 
 import argparse
 import binascii

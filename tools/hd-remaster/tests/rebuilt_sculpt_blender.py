@@ -1,5 +1,7 @@
 """Artist brush/crease/rig regression on synthetic fixtures, separate from actual client evidence."""
 
+from __future__ import annotations
+
 from pathlib import Path
 import math
 import sys
@@ -12,7 +14,7 @@ from test_geometry import fixture
 from sculpt_blender import refine, check
 
 
-def exercise():
+def exercise() -> None:
     from dataclasses import replace
 
     original = fixture()
