@@ -155,6 +155,8 @@ public:
     void OpenSocketItemScript(const wchar_t* szFileName);
 
 protected:
+    void AccumulateSeedBonus(int optionId, int bonus);
+    void AccumulateSetBonus(int optionId, int bonus);
     BOOL IsSocketItem(int iItemType);
 
     void CalcSocketOptionValueText(wchar_t* pszOptionValueText, int iOptionType, float fOptionValue);

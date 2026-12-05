@@ -1,4 +1,10 @@
+// 对接服务器权威的 NPC 商店报价和随后到达的库存。
+// Receive 识别报价后即禁止猜价，直到 Reset 开启新会话。
+// Parse 读小端金额，封包总长沿用 C2 大端；整数税率不四舍五入。
+// Bind 核对物品字节、槽位和本地键；整批匹配后才可购买。
+// 缓存仅供主线程使用，不在商店绘制循环发请求。
 #include "MerchantPriceQuoteCache.h"
+#include "PacketFields.h"
 
 #include <algorithm>
 #include <limits>
@@ -14,10 +20,14 @@ constexpr std::uint8_t  MaximumTaxRate   = 3;
 constexpr std::uint32_t UnpayablePrice   = std::numeric_limits<std::uint32_t>::max();
 constexpr std::uint32_t MaximumPrice     = std::numeric_limits<std::int32_t>::max();
 
-std::uint32_t Read32(std::span<const std::uint8_t> data)
+constexpr std::size_t ItemDataOffset = 2;
+constexpr std::size_t PriceBytes = sizeof(std::uint32_t);
+
+std::uint64_t TaxedPrice(std::uint32_t basePrice, std::uint8_t ratePercent)
 {
-    return static_cast<std::uint32_t>(data[0]) | (static_cast<std::uint32_t>(data[1]) << 8) |
-           (static_cast<std::uint32_t>(data[2]) << 16) | (static_cast<std::uint32_t>(data[3]) << 24);
+    constexpr std::uint64_t percentScale = 100;
+    const auto tax = static_cast<std::uint64_t>(basePrice) * ratePercent / percentScale;
+    return basePrice + tax;
 }
 }
 
@@ -40,12 +50,17 @@ bool QuoteCache::Receive(std::span<const std::uint8_t> packet)
 
 bool QuoteCache::Parse(std::span<const std::uint8_t> packet)
 {
-    if (packet.size() < HeaderSize || ((static_cast<std::size_t>(packet[1]) << 8) | packet[2]) != packet.size() ||
-        packet[4] != 0 || packet[5] != WireVersion || packet[6] != AuthoritativePriceContract || packet[7] > MaximumTaxRate ||
-        packet[8] > MaximumItems)
+    if (packet.size() < HeaderSize || !PacketFields::MatchesWideLength(packet))
+        return false;
+    const auto subtype = packet[4];
+    const auto taxRate = packet[7];
+    const auto itemCount = packet[8];
+    if (subtype != 0 || packet[5] != WireVersion || packet[6] != AuthoritativePriceContract)
+        return false;
+    if (taxRate > MaximumTaxRate || itemCount > MaximumItems)
         return false;
 
-    m_count = packet[8];
+    m_count = itemCount;
     std::array<bool, MaximumItems> slots{};
     auto                           offset = HeaderSize;
     for (std::size_t index = 0; index < m_count; ++index)
@@ -62,14 +77,15 @@ bool QuoteCache::Parse(std::span<const std::uint8_t> packet)
         entry        = Entry{};
         entry.slot   = slot;
         entry.length = length;
-        std::copy_n(packet.begin() + offset + 2, length, entry.item.begin());
-        entry.quote.basePrice  = Read32(packet.subspan(offset + 2 + length));
-        entry.quote.totalPrice = Read32(packet.subspan(offset + 6 + length));
-        const auto base        = entry.quote.basePrice;
-        const auto total       = entry.quote.totalPrice;
-        entry.quote.payable    = base != UnpayablePrice || total != UnpayablePrice;
-        if (entry.quote.payable && (base > MaximumPrice || total > MaximumPrice ||
-                                    total != base + (static_cast<std::uint64_t>(base) * packet[7] / 100)))
+        const auto itemOffset = offset + ItemDataOffset;
+        const auto priceOffset = itemOffset + length;
+        std::copy_n(packet.begin() + itemOffset, length, entry.item.begin());
+        const auto base = PacketFields::Little32(packet, priceOffset);
+        const auto total = PacketFields::Little32(packet, priceOffset + PriceBytes);
+        entry.quote.basePrice = base;
+        entry.quote.totalPrice = total;
+        entry.quote.payable = base != UnpayablePrice || total != UnpayablePrice;
+        if (entry.quote.payable && (base > MaximumPrice || total > MaximumPrice || total != TaxedPrice(base, taxRate)))
             return false;
         offset += EntryOverhead + length;
     }
@@ -135,7 +151,7 @@ void QuoteCache::UpdateTaxRate(std::uint8_t rate)
         auto& quote = m_entries[index].quote;
         if (quote.basePrice == UnpayablePrice)
             continue;
-        const auto total = quote.basePrice + static_cast<std::uint64_t>(quote.basePrice) * rate / 100;
+        const auto total = TaxedPrice(quote.basePrice, rate);
         quote.payable    = total <= MaximumPrice;
         quote.totalPrice = quote.payable ? static_cast<std::uint32_t>(total) : UnpayablePrice;
     }

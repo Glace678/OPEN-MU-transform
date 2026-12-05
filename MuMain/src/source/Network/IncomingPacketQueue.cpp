@@ -1,3 +1,8 @@
+// 在 NativeAOT 回调线程与游戏主线程之间转交入站包。
+// Push 受数量与字节上限约束；小包复用槽，大包独占缓冲。
+// DrainTo 预留一批槽，调用处理器期间不持有生产者锁。
+// 槽在消费者完成读取前不可覆盖；异常也要归还保留容量。
+// Open/Close 用会话句柄隔离重连前后的入站队列。
 #include "Network/IncomingPacketQueue.h"
 
 #include <algorithm>
@@ -12,7 +17,8 @@ struct IncomingPacketQueue::Session
 {
     struct Slot
     {
-        std::array<std::uint8_t, 128> small;
+        static constexpr std::size_t InlineBytes = 128;
+        std::array<std::uint8_t, InlineBytes> small;
         std::unique_ptr<std::uint8_t[]> large;
         std::int32_t size = 0;
         const std::uint8_t* Data() const { return large ? large.get() : small.data(); }
@@ -73,14 +79,17 @@ void IncomingPacketQueue::Push(std::int32_t handle, const std::uint8_t* data, st
     });
     if (!m_current || m_current->handle != handle)
         return;
-    auto& s = *m_current;
-    auto& slot = s.slots[(s.head + s.count) % Capacity];
+    auto& session = *m_current;
+    const auto tail = (session.head + session.count) % Capacity;
+    auto& slot = session.slots[tail];
     if (bytes > slot.small.size())
         slot.large = std::make_unique_for_overwrite<std::uint8_t[]>(bytes);
-    std::memcpy(slot.large ? slot.large.get() : slot.small.data(), data, bytes);
+
+    auto* destination = slot.large ? slot.large.get() : slot.small.data();
+    std::memcpy(destination, data, bytes);
     slot.size = size;
-    s.bytes += bytes;
-    ++s.count;
+    session.bytes += bytes;
+    ++session.count;
 }
 
 std::size_t IncomingPacketQueue::DrainTo(Processor process, std::size_t limit, std::chrono::microseconds budget)
@@ -114,7 +123,9 @@ std::size_t IncomingPacketQueue::DrainTo(Processor process, std::size_t limit, s
         }
         m_space.notify_all();
     };
-    const bool sampleEveryPacket = budget < std::chrono::microseconds(250);
+    constexpr auto shortBudget = std::chrono::microseconds(250);
+    constexpr unsigned clockSampleMask = 7u; // Sample every eighth packet for normal budgets.
+    const bool sampleEveryPacket = budget < shortBudget;
     const auto deadline = std::chrono::steady_clock::now() + budget;
     try
     {
@@ -124,7 +135,8 @@ std::size_t IncomingPacketQueue::DrainTo(Processor process, std::size_t limit, s
             ++used;
             bytes += static_cast<std::size_t>(slot.size);
             process(slot.Data(), slot.size);
-            if ((sampleEveryPacket || (used & 7u) == 0u) && std::chrono::steady_clock::now() >= deadline)
+            const bool shouldReadClock = sampleEveryPacket || (used & clockSampleMask) == 0;
+            if (shouldReadClock && std::chrono::steady_clock::now() >= deadline)
                 break;
         }
     }

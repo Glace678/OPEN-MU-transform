@@ -1,3 +1,8 @@
+// 在掉线后按探测、登录、选角、进图的顺序恢复会话。
+// Update 在场景更新阶段推进，窗口输入只设置取消意图。
+// 探测期间可能仍在绘制旧世界，拆除必须发生在帧间。
+// 等待时间来自 WorldTime，统一以毫秒计；倒计时向上取整为秒。
+// 重连步骤仍以实际服务端状态应答为准。
 #include "stdafx.h"
 #include "ReconnectManager.h"
 
@@ -206,22 +211,16 @@ void ReconnectManager::Update()
     if (m_cancelRequested)
     {
         m_cancelRequested = false;
-        if (m_active)
+        if (!m_active)
+            return;
+        if (m_phase != Phase::Probing || SceneFlag != MAIN_SCENE)
         {
-            if (m_phase == Phase::Probing && SceneFlag == MAIN_SCENE)
-            {
-                // The game world is still loaded; its teardown must run between
-                // frames (not mid-render), after which we land on the login
-                // screen. m_beginPending defers it: the main loop calls Begin()
-                // each frame and it fires once the flag is set.
-                m_abortAfterTeardown = true;
-                m_beginPending       = true;
-            }
-            else
-            {
-                Abort();
-            }
+            Abort();
+            return;
         }
+        // The world is still drawn during probing. Let Begin tear it down between frames.
+        m_abortAfterTeardown = true;
+        m_beginPending = true;
         return;
     }
 
@@ -594,5 +593,6 @@ int ReconnectManager::GetCountdownSeconds() const
         return 0;
     }
 
-    return static_cast<int>(std::ceil(remainingMs / 1000.0));
+    constexpr double millisecondsPerSecond = 1000.0;
+    return static_cast<int>(std::ceil(remainingMs / millisecondsPerSecond));
 }
