@@ -12723,318 +12723,321 @@ void ReceiveDarkside(const BYTE* ReceiveBuffer)
     }
 }
 
-static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
+namespace
 {
-    constexpr int MinimumC1PacketSize = 3;
-    constexpr int MinimumC2PacketSize = 4;
-    if (ReceiveBuffer == nullptr || Size < MinimumC1PacketSize)
-    {
-        g_ErrorReport.Write(L"Rejected a packet shorter than the minimum header size (%d bytes).\r\n", Size);
-        return;
-    }
+// Created only after the dispatch gate and minimum-payload check pass.
+struct PacketDispatchContext
+{
+    const BYTE* bytes;
+    std::span<const BYTE> view;
+    int32_t size;
+    BOOL encrypted;
+    BOOL shortHeader;
+    BYTE code;
+};
 
-    auto received_span = std::span<const BYTE>(ReceiveBuffer, Size);
-    BYTE HeadCode      = 0;
-    BOOL bEncrypted    = ReceiveBuffer[0] >= 0xC3;
-    BOOL bIsC1C3       = ReceiveBuffer[0] % 2 == 1;
-    if (bIsC1C3)  // C1 and C3
+static void ApplyLoginReply(BYTE result)
+{
+    switch (result)
     {
-        HeadCode = ReceiveBuffer[2];
+        case 0x20:
+            CurrentProtocolState = RECEIVE_LOG_IN_SUCCESS;
+            LogIn                = 2;
+            CheckHack();
+            break;
+        case 0x00:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_PASSWORD);
+            break;
+        case 0x01:
+            CurrentProtocolState = RECEIVE_LOG_IN_SUCCESS;
+            LogIn                = 2;
+            CheckHack();
+            break;
+        case 0x02:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_ID);
+            break;
+        case 0x03:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_ID_CONNECTED);
+            break;
+        case 0x04:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_SERVER_BUSY);
+            break;
+        case 0x05:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_ID_BLOCK);
+            break;
+        case 0x06:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_VERSION);
+            g_ErrorReport.Write(L"Version dismatch. - Login\r\n");
+            break;
+        case 0x07:
+        default:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_CONNECT);
+            break;
+        case 0x08:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_ERROR);
+            break;
+        case 0x09:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_NO_PAYMENT_INFO);
+            break;
+        case 0x0a:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_USER_TIME1);
+            break;
+        case 0x0b:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_USER_TIME2);
+            break;
+        case 0x0c:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_PC_TIME1);
+            break;
+        case 0x0d:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_PC_TIME2);
+            break;
+        case 0x11:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_ONLY_OVER_15);
+            break;
+        case 0x40:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_CHARGED_CHANNEL);
+            break;
+        case 0xc0:
+        case 0xd0:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_POINT_DATE);
+            break;
+        case 0xc1:
+        case 0xd1:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_POINT_HOUR);
+            break;
+        case 0xc2:
+        case 0xd2:
+            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_INVALID_IP);
+            break;
+    }
+}
+
+static void DispatchAccountReply(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    const auto Size = packet.size;
+    const auto bEncrypted = packet.encrypted;
+    auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
+    switch (Data->SubCode)
+    {
+        case 0x00:  //receive join server
+            ReceiveJoinServer(ReceiveBuffer);
+            break;
+        case 0x01:  //receive log in
+            //AddDebugText(ReceiveBuffer,Size);
+            ApplyLoginReply(Data->Value);
+            break;
+        case 0x02:
+            if (!ReceiveLogOut(ReceiveBuffer, bEncrypted))
+            {
+                //return ( FALSE);
+            }
+            break;
+        case 0x12:  //0x02 receive create account
+            switch (Data->Value)
+            {
+                case 0x00:
+                    CurrentProtocolState = RECEIVE_CREATE_ACCOUNT_FAIL_ID;
+                    break;
+                case 0x01:
+                    CurrentProtocolState = RECEIVE_CREATE_ACCOUNT_SUCCESS;
+                    break;
+                case 0x02:
+                    CurrentProtocolState = RECEIVE_CREATE_ACCOUNT_FAIL_RESIDENT;
+                    break;
+            }
+            break;
+        case 0x03:  //receive confirm password
+            //AddDebugText(ReceiveBuffer,Size);
+            ReceiveConfirmPassword(ReceiveBuffer);
+            break;
+        case 0x04:  //receive confirm password
+            //AddDebugText(ReceiveBuffer,Size);
+            ReceiveConfirmPassword2(received_span);
+            break;
+        case 0x05:  //receive change password
+            ReceiveChangePassword(ReceiveBuffer);
+            break;
+    }
+}
+
+static void DispatchCharacterSelectionAndMap(const PacketDispatchContext& packet, int subcode)
+{
+    switch (subcode)
+    {
+        case 0x00:  //receive characters list
+            ReceiveCharacterListExtended(packet.view);
+            break;
+        case 0x01:  //receive create character
+            ReceiveCreateCharacter(packet.bytes);
+            break;
+        case 0x02:  //receive delete character
+            ReceiveDeleteCharacter(packet.bytes);
+            break;
+        case 0x03:  //receive join map server
+            if (!ReceiveJoinMapServer(packet.view))
+            {
+                // safe_cast logged the size mismatch; reiterate the user-visible
+                // symptom so the cause is obvious in the console.
+                g_ConsoleDebug->Write(
+                    MCD_ERROR,
+                    L"[ReceiveJoinMapServer] dropped -- protocol state stays REQUEST_JOIN_MAP_SERVER, "
+                    L"main render will not be enabled (loading screen will appear frozen).");
+                //return ( FALSE);
+            }
+            break;
+        case 0x04:  //receive revival
+            ReceiveRevival(packet.bytes);
+            break;
+        case 0x10:  //receive inventory
+            ReceiveInventoryExtended(packet.view);
+            break;
+        case 0x05:  //receive level up
+            ReceiveLevelUp(packet.bytes, packet.size);
+            break;
+        case 0x06:  //receive Add Point
+            if (packet.size >= sizeof(PRECEIVE_ADD_POINT_EXTENDED))
+            {
+                ReceiveAddPointExtended(packet.bytes);
+            }
+            else
+            {
+                ReceiveAddPoint(packet.bytes);
+            }
+
+            break;
+    }
+}
+
+static void DispatchCharacterStatsAndEvents(const PacketDispatchContext& packet, int subcode)
+{
+    switch (subcode)
+    {
+        case 0x07:  //receive damage
+            ReceiveDamage(packet.bytes);
+            break;
+        case 0x08:
+            ReceivePK(packet.bytes);
+            break;
+        case 0x11:
+            ReceiveMagicList(packet.view);
+            break;
+        case 0x13:
+            // not really in use in OpenMU
+            ReceiveEquipment(packet.view);
+            break;
+        case 0x14:
+            ReceiveModifyItemExtended(packet.view);
+            break;
+        case 0x20:
+            ReceiveSummonLife(packet.bytes);
+            break;
+        case 0x22:
+            ReceiveWTTimeLeft(packet.bytes);
+            break;
+
+        case 0x24:
+            ReceiveWTMatchResult(packet.bytes);
+            break;
+
+        case 0x25:
+            ReceiveWTBattleSoccerGoalIn(packet.bytes);
+            break;
+        case 0x23:
+            ReceiveSoccerScore(packet.bytes);
+            break;
+    }
+}
+
+static void DispatchMasterProgressAndOptions(const PacketDispatchContext& packet, int subcode)
+{
+    switch (subcode)
+    {
+        case 0x30:
+            ReceiveOption(packet.bytes);
+            break;
+        case 0x32:
+            ReceiveSetPointsExtended(packet.bytes);
+            break;
+        case 0x40:
+            ReceiveServerCommand(packet.bytes);
+            break;
+        case 0x50:
+            Receive_Master_Level_Exp(packet.bytes, packet.size);
+            break;
+        case 0x51:
+            Receive_Master_LevelUp(packet.bytes, packet.size);
+            break;
+        case 0x52:
+            Receive_Master_LevelGetSkill(packet.bytes);
+            break;
+        case 0x53:
+            Receive_Master_SetSkillList(packet.view);
+            break;
+    }
+}
+
+static void DispatchCharacterState(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto bIsC1C3 = packet.shortHeader;
+    int subcode;
+    if (bIsC1C3)
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
+        subcode   = Data->SubCode;
     }
     else
     {
-        if (Size < MinimumC2PacketSize)
-        {
-            g_ErrorReport.Write(L"Rejected a C2 packet shorter than the minimum header size (%d bytes).\r\n", Size);
-            return;
-        }
-
-        HeadCode = ReceiveBuffer[3];
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
+        subcode   = Data->SubCode;
     }
 
-    // Gate check: ensure framing and HeadCode satisfy minimum dispatch bytes
-    if (!PacketDispatchPolicy::PassesDispatchGate(bIsC1C3, HeadCode, Size))
-    {
-        g_ErrorReport.Write(L"Rejected packet with HeadCode 0x%02X: size %d is less than required %d header bytes.\r\n",
-                            HeadCode, Size, PacketDispatchPolicy::MinimumDispatchBytes(bIsC1C3, HeadCode));
-        return;
-    }
+    g_ConsoleDebug->Write(MCD_RECEIVE, L"Recv [0xF3][0x%02x]", subcode);
 
-    // Gate check: validate declared size against expected minimum structure size for opcode/subcode
-    BYTE SubCode = 0;
-    if (PacketDispatchPolicy::IsMultiplexedHeadCode(HeadCode))
-    {
-        SubCode = bIsC1C3 ? ReceiveBuffer[3] : ReceiveBuffer[4];
-    }
+    DispatchCharacterSelectionAndMap(packet, subcode);
+    DispatchCharacterStatsAndEvents(packet, subcode);
+    DispatchMasterProgressAndOptions(packet, subcode);
+}
 
-    const int expectedMinSize = PacketDispatchPolicy::ExpectedPacketMinSize(bIsC1C3, HeadCode, SubCode);
-    if (Size < expectedMinSize)
+static void DispatchMapTransfer(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto Size = packet.size;
+    const auto bIsC1C3 = packet.shortHeader;
+    int subcode;
+    if (bIsC1C3)
     {
-        g_ErrorReport.Write(
-            L"Rejected truncated packet [HeadCode 0x%02X, SubCode 0x%02X]: "
-            L"size %d is less than expected minimum structure size %d.\r\n",
-            HeadCode, SubCode, Size, expectedMinSize);
-        return;
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
+        subcode   = Data->SubCode;
     }
-    switch (HeadCode)
+    else
     {
-        case 0xF1: {
-            auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
-            switch (Data->SubCode)
-            {
-                case 0x00:  //receive join server
-                    ReceiveJoinServer(ReceiveBuffer);
-                    break;
-                case 0x01:  //receive log in
-                    //AddDebugText(ReceiveBuffer,Size);
-                    switch (Data->Value)
-                    {
-                        case 0x20:
-                            CurrentProtocolState = RECEIVE_LOG_IN_SUCCESS;
-                            LogIn                = 2;
-                            CheckHack();
-                            break;
-                        case 0x00:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_PASSWORD);
-                            break;
-                        case 0x01:
-                            CurrentProtocolState = RECEIVE_LOG_IN_SUCCESS;
-                            LogIn                = 2;
-                            CheckHack();
-                            break;
-                        case 0x02:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_ID);
-                            break;
-                        case 0x03:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_ID_CONNECTED);
-                            break;
-                        case 0x04:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_SERVER_BUSY);
-                            break;
-                        case 0x05:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_ID_BLOCK);
-                            break;
-                        case 0x06:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_VERSION);
-                            g_ErrorReport.Write(L"Version dismatch. - Login\r\n");
-                            break;
-                        case 0x07:
-                        default:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_CONNECT);
-                            break;
-                        case 0x08:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_ERROR);
-                            break;
-                        case 0x09:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_NO_PAYMENT_INFO);
-                            break;
-                        case 0x0a:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_USER_TIME1);
-                            break;
-                        case 0x0b:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_USER_TIME2);
-                            break;
-                        case 0x0c:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_PC_TIME1);
-                            break;
-                        case 0x0d:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_PC_TIME2);
-                            break;
-                        case 0x11:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_ONLY_OVER_15);
-                            break;
-                        case 0x40:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_CHARGED_CHANNEL);
-                            break;
-                        case 0xc0:
-                        case 0xd0:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_POINT_DATE);
-                            break;
-                        case 0xc1:
-                        case 0xd1:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_POINT_HOUR);
-                            break;
-                        case 0xc2:
-                        case 0xd2:
-                            CUIMng::Instance().PopUpMsgWin(RECEIVE_LOG_IN_FAIL_INVALID_IP);
-                            break;
-                    }
-                    break;
-                case 0x02:
-                    if (!ReceiveLogOut(ReceiveBuffer, bEncrypted))
-                    {
-                        //return ( FALSE);
-                    }
-                    break;
-                case 0x12:  //0x02 receive create account
-                    switch (Data->Value)
-                    {
-                        case 0x00:
-                            CurrentProtocolState = RECEIVE_CREATE_ACCOUNT_FAIL_ID;
-                            break;
-                        case 0x01:
-                            CurrentProtocolState = RECEIVE_CREATE_ACCOUNT_SUCCESS;
-                            break;
-                        case 0x02:
-                            CurrentProtocolState = RECEIVE_CREATE_ACCOUNT_FAIL_RESIDENT;
-                            break;
-                    }
-                    break;
-                case 0x03:  //receive confirm password
-                    //AddDebugText(ReceiveBuffer,Size);
-                    ReceiveConfirmPassword(ReceiveBuffer);
-                    break;
-                case 0x04:  //receive confirm password
-                    //AddDebugText(ReceiveBuffer,Size);
-                    ReceiveConfirmPassword2(received_span);
-                    break;
-                case 0x05:  //receive change password
-                    ReceiveChangePassword(ReceiveBuffer);
-                    break;
-            }
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
+        subcode   = Data->SubCode;
+    }
+    switch (subcode)
+    {
+        case 0x06:
+            ReceiveServerList(ReceiveBuffer, Size);
             break;
-        }
-        case 0xF3: {
-            int subcode;
-            if (bIsC1C3)
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
-                subcode   = Data->SubCode;
-            }
-            else
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
-                subcode   = Data->SubCode;
-            }
-
-            g_ConsoleDebug->Write(MCD_RECEIVE, L"Recv [0xF3][0x%02x]", subcode);
-
-            switch (subcode)
-            {
-                case 0x00:  //receive characters list
-                    ReceiveCharacterListExtended(received_span);
-                    break;
-                case 0x01:  //receive create character
-                    ReceiveCreateCharacter(ReceiveBuffer);
-                    break;
-                case 0x02:  //receive delete character
-                    ReceiveDeleteCharacter(ReceiveBuffer);
-                    break;
-                case 0x03:  //receive join map server
-                    if (!ReceiveJoinMapServer(received_span))
-                    {
-                        // safe_cast logged the size mismatch; reiterate the user-visible
-                        // symptom so the cause is obvious in the console.
-                        g_ConsoleDebug->Write(
-                            MCD_ERROR,
-                            L"[ReceiveJoinMapServer] dropped -- protocol state stays REQUEST_JOIN_MAP_SERVER, "
-                            L"main render will not be enabled (loading screen will appear frozen).");
-                        //return ( FALSE);
-                    }
-                    break;
-                case 0x04:  //receive revival
-                    ReceiveRevival(ReceiveBuffer);
-                    break;
-                case 0x10:  //receive inventory
-                    ReceiveInventoryExtended(received_span);
-                    break;
-                case 0x05:  //receive level up
-                    ReceiveLevelUp(ReceiveBuffer, Size);
-                    break;
-                case 0x06:  //receive Add Point
-                    if (Size >= sizeof(PRECEIVE_ADD_POINT_EXTENDED))
-                    {
-                        ReceiveAddPointExtended(ReceiveBuffer);
-                    }
-                    else
-                    {
-                        ReceiveAddPoint(ReceiveBuffer);
-                    }
-
-                    break;
-                case 0x07:  //receive damage
-                    ReceiveDamage(ReceiveBuffer);
-                    break;
-                case 0x08:
-                    ReceivePK(ReceiveBuffer);
-                    break;
-                case 0x11:
-                    ReceiveMagicList(received_span);
-                    break;
-                case 0x13:
-                    // not really in use in OpenMU
-                    ReceiveEquipment(received_span);
-                    break;
-                case 0x14:
-                    ReceiveModifyItemExtended(received_span);
-                    break;
-                case 0x20:
-                    ReceiveSummonLife(ReceiveBuffer);
-                    break;
-                case 0x22:
-                    ReceiveWTTimeLeft(ReceiveBuffer);
-                    break;
-
-                case 0x24:
-                    ReceiveWTMatchResult(ReceiveBuffer);
-                    break;
-
-                case 0x25:
-                    ReceiveWTBattleSoccerGoalIn(ReceiveBuffer);
-                    break;
-                case 0x23:
-                    ReceiveSoccerScore(ReceiveBuffer);
-                    break;
-                case 0x30:
-                    ReceiveOption(ReceiveBuffer);
-                    break;
-                case 0x32:
-                    ReceiveSetPointsExtended(ReceiveBuffer);
-                    break;
-                case 0x40:
-                    ReceiveServerCommand(ReceiveBuffer);
-                    break;
-                case 0x50:
-                    Receive_Master_Level_Exp(ReceiveBuffer, Size);
-                    break;
-                case 0x51:
-                    Receive_Master_LevelUp(ReceiveBuffer, Size);
-                    break;
-                case 0x52:
-                    Receive_Master_LevelGetSkill(ReceiveBuffer);
-                    break;
-                case 0x53:
-                    Receive_Master_SetSkillList(received_span);
-                    break;
-            }
+        case 0x03:
+            ReceiveServerConnect(ReceiveBuffer);
             break;
-        }
-        case 0xF4: {
-            int subcode;
-            if (bIsC1C3)
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
-                subcode   = Data->SubCode;
-            }
-            else
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
-                subcode   = Data->SubCode;
-            }
-            switch (subcode)
-            {
-                case 0x06:
-                    ReceiveServerList(ReceiveBuffer, Size);
-                    break;
-                case 0x03:
-                    ReceiveServerConnect(ReceiveBuffer);
-                    break;
-                case 0x05:
-                    ReceiveServerConnectBusy(ReceiveBuffer);
-                    break;
-            }
+        case 0x05:
+            ReceiveServerConnectBusy(ReceiveBuffer);
             break;
-        }
+    }
+}
+
+static void DispatchChatAndAnnouncements(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    const auto Size = packet.size;
+    switch (packet.code)
+    {
         case 0x00:  //chat
             ReceiveChat(received_span);
             break;
@@ -13061,6 +13064,16 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         case 0x0f:
             ReceiveWeather(ReceiveBuffer);
             break;
+    }
+}
+
+static void DispatchViewportMovement(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    const auto Size = packet.size;
+    switch (packet.code)
+    {
         case PACKET_MOVE:  //move character
             ReceiveMoveCharacter(received_span);
             break;
@@ -13087,6 +13100,16 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
             //AddDebugText(ReceiveBuffer,Size);
             ReceiveDeleteCharacterViewport(received_span);
             break;
+    }
+}
+
+static void DispatchItemsAndEquipment(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    const auto Size = packet.size;
+    switch (packet.code)
+    {
         case 0x20:  //create item
             ReceiveCreateItemViewportExtended(received_span);
             break;
@@ -13109,6 +13132,16 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         case 0x25:  //change character
             ReceiveChangePlayer(received_span);
             break;
+    }
+}
+
+static void DispatchCombat(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto Size = packet.size;
+    const auto bEncrypted = packet.encrypted;
+    switch (packet.code)
+    {
         case PACKET_ATTACK:  //attack character
             ReceiveAttackDamageExtended(ReceiveBuffer, Size);
             break;
@@ -13148,6 +13181,17 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         //        //return ( FALSE);
         //    }
         //    break;
+    }
+}
+
+static void DispatchDeathAndCharacterVitals(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    const auto Size = packet.size;
+    const auto bEncrypted = packet.encrypted;
+    switch (packet.code)
+    {
         case 0x16:  //die character(exp)
             if (Size >= sizeof(PRECEIVE_EXP_EXTENDED))
             {
@@ -13187,9 +13231,14 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
                 //return ( FALSE);
             }
             break;
-        case Network::Chronicle::Code:
-            (void)Network::Chronicle::Journal().Receive(received_span);
-            break;
+    }
+}
+
+static void DispatchQuotesAndInventory(const PacketDispatchContext& packet)
+{
+    const auto received_span = packet.view;
+    switch (packet.code)
+    {
         case Network::MerchantPrices::QuoteCache::PacketCode:
             if (received_span.size() > 4 && received_span[4] == 4)
             {
@@ -13208,6 +13257,17 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
             else
                 Network::MerchantPrices::Cache().Receive(received_span);
             break;
+    }
+}
+
+static void DispatchNpcCommerceAndTrade(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    const auto Size = packet.size;
+    const auto bEncrypted = packet.encrypted;
+    switch (packet.code)
+    {
         case 0x31:
             //AddDebugText(ReceiveBuffer,Size);
             ReceiveTradeInventoryExtended(received_span);
@@ -13262,6 +13322,15 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
                 //return ( FALSE);
             }
             break;
+    }
+}
+
+static void DispatchPartyAndDuel(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    switch (packet.code)
+    {
         case 0x40:
             ReceiveParty(ReceiveBuffer);
             break;
@@ -13286,6 +13355,15 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         case 0x48:
             ReceiveDisplayEffectViewport(ReceiveBuffer);
             break;
+    }
+}
+
+static void DispatchGuildMembership(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    switch (packet.code)
+    {
         case 0x50:
             ReceiveGuild(ReceiveBuffer);
             break;
@@ -13316,6 +13394,15 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         case 0x5D:
             ReceiveDeleteGuildViewport(ReceiveBuffer);
             break;
+    }
+}
+
+static void DispatchGuildWarAndAlliances(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    switch (packet.code)
+    {
         case 0x60:
             ReceiveDeclareWarResult(ReceiveBuffer);
             break;
@@ -13356,6 +13443,15 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         case 0xE9:
             ReceiveUnionList(received_span);
             break;
+    }
+}
+
+static void DispatchGemStorageAndMix(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    switch (packet.code)
+    {
         case 0xBC: {
             auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
             switch (Data->SubCode)
@@ -13391,6 +13487,15 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         case 0x87:
             ReceiveMixExit(ReceiveBuffer);
             break;
+    }
+}
+
+static void DispatchEventsAndPet(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    switch (packet.code)
+    {
         case 0x8E: {
             auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
             switch (Data->SubCode)
@@ -13422,6 +13527,14 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         case 0x9B:
             ReceiveMatchGameCommand(ReceiveBuffer);
             break;
+    }
+}
+
+static void DispatchEventStatusAndPetCommands(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    switch (packet.code)
+    {
         case 0x94:
             ReceiveEventChipInfomation(ReceiveBuffer);
             break;
@@ -13458,114 +13571,135 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         case 0xA4:
             ReceiveQuestMonKillInfo(ReceiveBuffer);
             break;
-        case 0xF5: {
-            // The chat commands which are available to this player. It's only sent
-            // by servers which know the request, so an unknown sub code is no error.
-            const auto subcode = bIsC1C3 ? ReceiveBuffer[3] : ReceiveBuffer[4];
-            if (subcode == 0x01)
-            {
-                GameLogic::Commands::Catalog().AddFromPacket(ReceiveBuffer, Size);
-            }
-            else
-            {
-                g_ConsoleDebug->Write(MCD_RECEIVE, L"Recv [0xF5][0x%02x] (unknown)", subcode);
-            }
-        }
-        break;
-        case 0xF6: {
-            BYTE bySubcode;
+    }
+}
 
-            if (bIsC1C3)
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
-                bySubcode = Data->SubCode;
-            }
-            else
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
-                bySubcode = Data->SubCode;
-            }
+static void DispatchMasterAndQuest(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto Size = packet.size;
+    const auto bIsC1C3 = packet.shortHeader;
+    // The chat commands which are available to this player. It's only sent
+    // by servers which know the request, so an unknown sub code is no error.
+    const auto subcode = bIsC1C3 ? ReceiveBuffer[3] : ReceiveBuffer[4];
+    if (subcode == 0x01)
+    {
+        GameLogic::Commands::Catalog().AddFromPacket(ReceiveBuffer, Size);
+    }
+    else
+    {
+        g_ConsoleDebug->Write(MCD_RECEIVE, L"Recv [0xF5][0x%02x] (unknown)", subcode);
+    }
+}
 
-            switch (bySubcode)
-            {
+static void DispatchQuests(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    const auto bIsC1C3 = packet.shortHeader;
+    BYTE bySubcode;
+
+    if (bIsC1C3)
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
+        bySubcode = Data->SubCode;
+    }
+    else
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
+        bySubcode = Data->SubCode;
+    }
+
+    switch (bySubcode)
+    {
 #ifdef ASG_ADD_TIME_LIMIT_QUEST
-                case 0x00:
-                    ReceiveQuestLimitResult(ReceiveBuffer);
-                    break;
+        case 0x00:
+            ReceiveQuestLimitResult(ReceiveBuffer);
+            break;
 #endif  // ASG_ADD_TIME_LIMIT_QUEST
-                case 0x03:
-                    ReceiveQuestByEtcEPList(received_span);
-                    break;
+        case 0x03:
+            ReceiveQuestByEtcEPList(received_span);
+            break;
 #ifdef ASG_ADD_TIME_LIMIT_QUEST
-                case 0x04:
-                    ReceiveQuestByItemUseEP(received_span);
-                    break;
+        case 0x04:
+            ReceiveQuestByItemUseEP(received_span);
+            break;
 #endif  // ASG_ADD_TIME_LIMIT_QUEST
-                case 0x0A:
-                    ReceiveQuestByNPCEPList(received_span);
-                    break;
-                case 0x0B:
-                    ReceiveQuestQSSelSentence(ReceiveBuffer);
-                    break;
-                case 0x0C:
-                    ReceiveQuestQSRequestReward(ReceiveBuffer);
-                    break;
-                case 0x0D:
-                    ReceiveQuestCompleteResult(ReceiveBuffer);
-                    break;
-                case 0x0F:
-                    ReceiveQuestGiveUp(ReceiveBuffer);
-                    break;
-                case 0x1A:
-                    ReceiveProgressQuestList(received_span);
-                    break;
-                case 0x1B:
-                    ReceiveProgressQuestRequestReward(ReceiveBuffer);
-                    break;
-                case 0x20:
-                    ReceiveProgressQuestListReady(ReceiveBuffer);
-                    break;
-            }
-        }
-        break;
+        case 0x0A:
+            ReceiveQuestByNPCEPList(received_span);
+            break;
+        case 0x0B:
+            ReceiveQuestQSSelSentence(ReceiveBuffer);
+            break;
+        case 0x0C:
+            ReceiveQuestQSRequestReward(ReceiveBuffer);
+            break;
+        case 0x0D:
+            ReceiveQuestCompleteResult(ReceiveBuffer);
+            break;
+        case 0x0F:
+            ReceiveQuestGiveUp(ReceiveBuffer);
+            break;
+        case 0x1A:
+            ReceiveProgressQuestList(received_span);
+            break;
+        case 0x1B:
+            ReceiveProgressQuestRequestReward(ReceiveBuffer);
+            break;
+        case 0x20:
+            ReceiveProgressQuestListReady(ReceiveBuffer);
+            break;
+    }
+}
+
 #ifdef ASG_ADD_GENS_SYSTEM
-        case 0xF8: {
-            BYTE bySubcode;
+static void DispatchGensSystem(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    const auto bIsC1C3 = packet.shortHeader;
+    BYTE bySubcode;
 
-            if (bIsC1C3)
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
-                bySubcode = Data->SubCode;
-            }
-            else
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
-                bySubcode = Data->SubCode;
-            }
+    if (bIsC1C3)
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
+        bySubcode = Data->SubCode;
+    }
+    else
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
+        bySubcode = Data->SubCode;
+    }
 
-            switch (bySubcode)
-            {
-                case 0x02:
-                    ReceiveGensJoining(ReceiveBuffer);
-                    break;
-                case 0x04:
-                    ReceiveGensSecession(ReceiveBuffer);
-                    break;
-                case 0x07:
-                    ReceivePlayerGensInfluence(ReceiveBuffer);
-                    break;
-                case 0x05:
-                    ReceiveOtherPlayerGensInfluenceViewport(received_span);
-                    break;
+    switch (bySubcode)
+    {
+        case 0x02:
+            ReceiveGensJoining(ReceiveBuffer);
+            break;
+        case 0x04:
+            ReceiveGensSecession(ReceiveBuffer);
+            break;
+        case 0x07:
+            ReceivePlayerGensInfluence(ReceiveBuffer);
+            break;
+        case 0x05:
+            ReceiveOtherPlayerGensInfluenceViewport(received_span);
+            break;
 #ifdef PBG_ADD_GENSRANKING
-                case 0x0A:
-                    ReceiveReward(ReceiveBuffer);
-                    break;
+        case 0x0A:
+            ReceiveReward(ReceiveBuffer);
+            break;
 #endif  //PBG_ADD_GENSRANKING
-            }
-        }
-        break;
+    }
+}
 #endif  // ASG_ADD_GENS_SYSTEM
+
+static void DispatchGensAndEvents(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto Size = packet.size;
+    switch (packet.code)
+    {
         case 0xF9: {
             auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
             switch (Data->SubCode)
@@ -13586,118 +13720,134 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         case 0xA9:
             ReceivePetInfo(ReceiveBuffer);
             break;
+    }
+}
 
-        case 0xAA: {
-            auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
-            switch (Data->SubCode)
-            {
-                case 0x01:
-                    ReceiveDuelStart(ReceiveBuffer);
-                    break;
-                case 0x02:
-                    ReceiveDuelRequest(ReceiveBuffer);
-                    break;
-                case 0x03:
-                    ReceiveDuelEnd(ReceiveBuffer);
-                    break;
-                case 0x04:
-                    ReceiveDuelScore(ReceiveBuffer);
-                    break;
-                case 0x05:
-                    ReceiveDuelHP(ReceiveBuffer);
-                    break;
-                case 0x06:
-                    ReceiveDuelChannelList(ReceiveBuffer);
-                    break;
-                case 0x07:
-                    ReceiveDuelWatchRequestReply(ReceiveBuffer);
-                    break;
-                case 0x08:
-                    ReceiveDuelWatcherJoin(ReceiveBuffer);
-                    break;
-                case 0x09:
-                    ReceiveDuelWatchEnd(ReceiveBuffer);
-                    break;
-                case 0x0A:
-                    ReceiveDuelWatcherQuit(ReceiveBuffer);
-                    break;
-                case 0x0B:
-                    ReceiveDuelWatcherList(ReceiveBuffer);
-                    break;
-                case 0x0C:
-                    ReceiveDuelResult(ReceiveBuffer);
-                    break;
-                case 0x0D:
-                    ReceiveDuelRound(ReceiveBuffer);
-                    break;
-            }
-        }
-        break;
-        case 0xF7: {
-            auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
-            switch (Data->SubCode)
-            {
-                case 0x02:
-                    ReceiveEnterEmpireGuardianEvent(ReceiveBuffer);
-                    break;
+static void DispatchPlayerShop(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
+    switch (Data->SubCode)
+    {
+        case 0x01:
+            ReceiveDuelStart(ReceiveBuffer);
+            break;
+        case 0x02:
+            ReceiveDuelRequest(ReceiveBuffer);
+            break;
+        case 0x03:
+            ReceiveDuelEnd(ReceiveBuffer);
+            break;
+        case 0x04:
+            ReceiveDuelScore(ReceiveBuffer);
+            break;
+        case 0x05:
+            ReceiveDuelHP(ReceiveBuffer);
+            break;
+        case 0x06:
+            ReceiveDuelChannelList(ReceiveBuffer);
+            break;
+        case 0x07:
+            ReceiveDuelWatchRequestReply(ReceiveBuffer);
+            break;
+        case 0x08:
+            ReceiveDuelWatcherJoin(ReceiveBuffer);
+            break;
+        case 0x09:
+            ReceiveDuelWatchEnd(ReceiveBuffer);
+            break;
+        case 0x0A:
+            ReceiveDuelWatcherQuit(ReceiveBuffer);
+            break;
+        case 0x0B:
+            ReceiveDuelWatcherList(ReceiveBuffer);
+            break;
+        case 0x0C:
+            ReceiveDuelResult(ReceiveBuffer);
+            break;
+        case 0x0D:
+            ReceiveDuelRound(ReceiveBuffer);
+            break;
+    }
+}
 
-                case 0x04:
-                    ReceiveRemainTickEmpireGuardian(ReceiveBuffer);
-                    break;
+static void DispatchEnterEventAndExpansion(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
+    switch (Data->SubCode)
+    {
+        case 0x02:
+            ReceiveEnterEmpireGuardianEvent(ReceiveBuffer);
+            break;
 
-                case 0x06:
-                    ReceiveResultEmpireGuardian(ReceiveBuffer);
-                    break;
-            }
-        }
-        break;
-        case 0x3F: {
-            int subcode;
-            if (bIsC1C3)
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
-                subcode   = Data->SubCode;
-            }
-            else
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
-                subcode   = Data->SubCode;
-            }
-            switch (subcode)
-            {
-                case 0x00:
-                    ReceiveCreateShopTitleViewport(received_span);
-                    break;
-                case 0x01:
-                    ReceiveSetPriceResult(ReceiveBuffer);
-                    break;
-                case 0x02:
-                    ReceiveCreatePersonalShop(ReceiveBuffer);
-                    break;
-                case 0x03:
-                    ReceiveDestroyPersonalShop(ReceiveBuffer);
-                    break;
-                case 0x05:
-                    ReceivePersonalShopItemList(received_span);
-                    break;
-                case 0x06:
-                    ReceivePurchaseItem(received_span);
-                    break;
-                case 0x08:
-                    NotifySoldItem(ReceiveBuffer);
-                    break;
-                case 0x10:
-                    ReceiveShopTitleChange(ReceiveBuffer);
-                    break;
-                case 0x12:
-                    NotifyClosePersonalShop(ReceiveBuffer);
-                    break;
-                case 0x13:
-                    ReceiveRefreshItemList(received_span);
-                    break;
-            }
-        }
-        break;
+        case 0x04:
+            ReceiveRemainTickEmpireGuardian(ReceiveBuffer);
+            break;
+
+        case 0x06:
+            ReceiveResultEmpireGuardian(ReceiveBuffer);
+            break;
+    }
+}
+
+static void DispatchPersonalShop(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    const auto bIsC1C3 = packet.shortHeader;
+    int subcode;
+    if (bIsC1C3)
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
+        subcode   = Data->SubCode;
+    }
+    else
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
+        subcode   = Data->SubCode;
+    }
+    switch (subcode)
+    {
+        case 0x00:
+            ReceiveCreateShopTitleViewport(received_span);
+            break;
+        case 0x01:
+            ReceiveSetPriceResult(ReceiveBuffer);
+            break;
+        case 0x02:
+            ReceiveCreatePersonalShop(ReceiveBuffer);
+            break;
+        case 0x03:
+            ReceiveDestroyPersonalShop(ReceiveBuffer);
+            break;
+        case 0x05:
+            ReceivePersonalShopItemList(received_span);
+            break;
+        case 0x06:
+            ReceivePurchaseItem(received_span);
+            break;
+        case 0x08:
+            NotifySoldItem(ReceiveBuffer);
+            break;
+        case 0x10:
+            ReceiveShopTitleChange(ReceiveBuffer);
+            break;
+        case 0x12:
+            NotifyClosePersonalShop(ReceiveBuffer);
+            break;
+        case 0x13:
+            ReceiveRefreshItemList(received_span);
+            break;
+    }
+}
+
+static void DispatchWorldEventInformation(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto bIsC1C3 = packet.shortHeader;
+    switch (packet.code)
+    {
         case 0xAF: {
             auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
             switch (Data->SubCode)
@@ -13732,115 +13882,146 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
             }
         }
         break;
-        case 0xB2: {
-            int subcode;
-            if (bIsC1C3)
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
-                subcode   = Data->SubCode;
-            }
-            else
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
-                subcode   = Data->SubCode;
-            }
-            switch (subcode)
-            {
-                case 0x00:
-                    ReceiveBCStatus(ReceiveBuffer);
-                    break;
-                case 0x01:
-                    ReceiveBCReg(ReceiveBuffer);
-                    break;
-                case 0x02:
-                    ReceiveBCGiveUp(ReceiveBuffer);
-                    break;
-                case 0x03:
-                    ReceiveBCRegInfo(ReceiveBuffer);
-                    break;
-                case 0x04:
-                    ReceiveBCRegMark(ReceiveBuffer);
-                    break;
-                case 0x05:
-                    ReceiveBCNPCBuy(ReceiveBuffer);
-                    break;
-                case 0x06:
-                    ReceiveBCNPCRepair(ReceiveBuffer);
-                    break;
-                case 0x07:
-                    ReceiveBCNPCUpgrade(ReceiveBuffer);
-                    break;
-                case 0x08:
-                    ReceiveBCGetTaxInfo(ReceiveBuffer);
-                    break;
-                case 0x09:
-                    ReceiveBCChangeTaxRate(ReceiveBuffer);
-                    break;
-                case 0x10:
-                    ReceiveBCWithdraw(ReceiveBuffer);
-                    break;
-                case 0x1A:
-                    ReceiveTaxInfo(ReceiveBuffer);
-                    break;
-                case 0x1F:
-                    ReceiveHuntZoneEnter(ReceiveBuffer);
-                    break;
+    }
+}
 
-                case 0x11:
-                    ReceiveGateState(ReceiveBuffer);
-                    break;
+static void DispatchCastleRegistrationAndTaxes(const PacketDispatchContext& packet, int subcode)
+{
+    switch (subcode)
+    {
+        case 0x00:
+            ReceiveBCStatus(packet.bytes);
+            break;
+        case 0x01:
+            ReceiveBCReg(packet.bytes);
+            break;
+        case 0x02:
+            ReceiveBCGiveUp(packet.bytes);
+            break;
+        case 0x03:
+            ReceiveBCRegInfo(packet.bytes);
+            break;
+        case 0x04:
+            ReceiveBCRegMark(packet.bytes);
+            break;
+        case 0x05:
+            ReceiveBCNPCBuy(packet.bytes);
+            break;
+        case 0x06:
+            ReceiveBCNPCRepair(packet.bytes);
+            break;
+        case 0x07:
+            ReceiveBCNPCUpgrade(packet.bytes);
+            break;
+        case 0x08:
+            ReceiveBCGetTaxInfo(packet.bytes);
+            break;
+        case 0x09:
+            ReceiveBCChangeTaxRate(packet.bytes);
+            break;
+        case 0x10:
+            ReceiveBCWithdraw(packet.bytes);
+            break;
+        case 0x1A:
+            ReceiveTaxInfo(packet.bytes);
+            break;
+        case 0x1F:
+            ReceiveHuntZoneEnter(packet.bytes);
+            break;
+    }
+}
 
-                case 0x12:
-                    ReceiveGateOperator(ReceiveBuffer);
-                    break;
+static void DispatchSiegeGatesAndState(const PacketDispatchContext& packet, int subcode)
+{
+    switch (subcode)
+    {
+        case 0x11:
+            ReceiveGateState(packet.bytes);
+            break;
 
-                case 0x13:
-                    ReceiveGateCurrentState(ReceiveBuffer);
-                    break;
+        case 0x12:
+            ReceiveGateOperator(packet.bytes);
+            break;
 
-                case 0x14:
-                    ReceiveCrownSwitchState(ReceiveBuffer);
-                    break;
+        case 0x13:
+            ReceiveGateCurrentState(packet.bytes);
+            break;
 
-                case 0x15:
-                    ReceiveCrownRegist(ReceiveBuffer);
-                    break;
+        case 0x14:
+            ReceiveCrownSwitchState(packet.bytes);
+            break;
 
-                case 0x16:
-                    ReceiveCrownState(ReceiveBuffer);
-                    break;
+        case 0x15:
+            ReceiveCrownRegist(packet.bytes);
+            break;
 
-                case 0x17:
-                    ReceiveBattleCastleStart(ReceiveBuffer);
-                    break;
+        case 0x16:
+            ReceiveCrownState(packet.bytes);
+            break;
 
-                case 0x18:
-                    ReceiveBattleCastleProcess(ReceiveBuffer);
-                    break;
+        case 0x17:
+            ReceiveBattleCastleStart(packet.bytes);
+            break;
 
-                case 0x19:
-                    ReceiveBattleCastleRegiment(ReceiveBuffer);
-                    break;
+        case 0x18:
+            ReceiveBattleCastleProcess(packet.bytes);
+            break;
+    }
+}
 
-                case 0x20:
-                    ReceiveBattleCasleSwitchInfo(ReceiveBuffer);
-                    break;
+static void DispatchSiegeRegimentsAndTimer(const PacketDispatchContext& packet, int subcode)
+{
+    switch (subcode)
+    {
+        case 0x19:
+            ReceiveBattleCastleRegiment(packet.bytes);
+            break;
 
-                case 0x1B:
-                    ReceiveMapInfoResult(ReceiveBuffer);
-                    break;
+        case 0x20:
+            ReceiveBattleCasleSwitchInfo(packet.bytes);
+            break;
 
-                case 0x1D:
-                    ReceiveGuildCommand(ReceiveBuffer);
-                    break;
+        case 0x1B:
+            ReceiveMapInfoResult(packet.bytes);
+            break;
 
-                case 0x1E:
-                    ReceiveMatchTimer(received_span);
-                    break;
-            }
-        }
-        break;
+        case 0x1D:
+            ReceiveGuildCommand(packet.bytes);
+            break;
 
+        case 0x1E:
+            ReceiveMatchTimer(packet.view);
+            break;
+    }
+}
+
+static void DispatchCastleAdministration(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto bIsC1C3 = packet.shortHeader;
+    int subcode;
+    if (bIsC1C3)
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
+        subcode   = Data->SubCode;
+    }
+    else
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
+        subcode   = Data->SubCode;
+    }
+    DispatchCastleRegistrationAndTaxes(packet, subcode);
+    DispatchSiegeGatesAndState(packet, subcode);
+    DispatchSiegeRegimentsAndTimer(packet, subcode);
+}
+
+static void DispatchCastleListsAndSiege(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    const auto bIsC1C3 = packet.shortHeader;
+    switch (packet.code)
+    {
         case 0xB3:
             ReceiveBCNPCList(received_span);
             break;
@@ -13888,7 +14069,16 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
             }
         }
         break;
+    }
+}
 
+static void DispatchSiegeHuntAndTrial(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto Size = packet.size;
+    const auto bIsC1C3 = packet.shortHeader;
+    switch (packet.code)
+    {
         case 0xB8: {
             int subcode;
             if (bIsC1C3)
@@ -13948,50 +14138,63 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         case 0xBA:
             ReceiveSkillCount(ReceiveBuffer, Size);
             break;
-        case 0xBD: {
-            int subcode;
-            if (bIsC1C3)
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
-                subcode   = Data->SubCode;
-            }
-            else
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
-                subcode   = Data->SubCode;
-            }
-            switch (subcode)
-            {
-                case 0x00:
-                    ReceiveCrywolfInfo(ReceiveBuffer);
-                    break;
-                case 0x02:
-                    ReceiveCrywolStateAltarfInfo(ReceiveBuffer);
-                    break;
-                case 0x03:
-                    ReceiveCrywolfAltarContract(ReceiveBuffer);
-                    break;
-                case 0x04:
-                    ReceiveCrywolfLifeTime(ReceiveBuffer);
-                    break;
-                case 0x0C:
-                    ReceiveCrywolfTankerHit(ReceiveBuffer);
-                    break;
-                case 0x05:
-                    ReceiveCrywolfBossMonsterInfo(ReceiveBuffer);
-                    break;
-                case 0x07:
-                    ReceiveCrywolfPersonalRank(ReceiveBuffer);
-                    break;
-                case 0x09:
-                    ReceiveCrywolfBenefitPlusChaosRate(ReceiveBuffer);
-                    break;
-                case 0x08:
-                    ReceiveCrywolfHeroList(received_span);
-                    break;
-            }
+    }
+}
+
+static void DispatchTrialAndAreaEffects(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    const auto bIsC1C3 = packet.shortHeader;
+    int subcode;
+    if (bIsC1C3)
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
+        subcode   = Data->SubCode;
+    }
+    else
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
+        subcode   = Data->SubCode;
+    }
+    switch (subcode)
+    {
+        case 0x00:
+            ReceiveCrywolfInfo(ReceiveBuffer);
             break;
-        }
+        case 0x02:
+            ReceiveCrywolStateAltarfInfo(ReceiveBuffer);
+            break;
+        case 0x03:
+            ReceiveCrywolfAltarContract(ReceiveBuffer);
+            break;
+        case 0x04:
+            ReceiveCrywolfLifeTime(ReceiveBuffer);
+            break;
+        case 0x0C:
+            ReceiveCrywolfTankerHit(ReceiveBuffer);
+            break;
+        case 0x05:
+            ReceiveCrywolfBossMonsterInfo(ReceiveBuffer);
+            break;
+        case 0x07:
+            ReceiveCrywolfPersonalRank(ReceiveBuffer);
+            break;
+        case 0x09:
+            ReceiveCrywolfBenefitPlusChaosRate(ReceiveBuffer);
+            break;
+        case 0x08:
+            ReceiveCrywolfHeroList(received_span);
+            break;
+    }
+}
+
+static void DispatchFriendAndMail(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    switch (packet.code)
+    {
         case 0xC0:
             ReceiveFriendList(received_span);
             break;
@@ -14028,244 +14231,278 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
         case 0x2D:
             ReceiveBuffState(ReceiveBuffer);
             break;
-        case 0xD1: {
-            int subcode;
-            if (bIsC1C3)
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
-                subcode   = Data->SubCode;
-            }
-            else
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
-                subcode   = Data->SubCode;
-            }
-            switch (subcode)
-            {
-                case 0x00:
-                    ReceiveKanturu3rdStateInfo(ReceiveBuffer);
-                    break;
-                case 0x01:
-                    ReceiveKanturu3rdEnterBossMap(ReceiveBuffer);
-                    break;
-                case 0x02:
-                    ReceiveKanturu3rdCurrentState(ReceiveBuffer);
-                    break;
-                case 0x03:
-                    ReceiveKanturu3rdState(ReceiveBuffer);
-                    break;
-                case 0x04:
-                    ReceiveKanturu3rdResult(ReceiveBuffer);
-                    break;
-                case 0x05:
-                    ReceiveKanturu3rdTimer(ReceiveBuffer);
-                    break;
-                case 0x06:
-                    RecevieKanturu3rdMayaSKill(ReceiveBuffer);
-                    break;
-                case 0x07:
-                    RecevieKanturu3rdLeftUserandMonsterCount(ReceiveBuffer);
-                    break;
-                case 0x10:
-                    ReceiveRaklionStateInfo(ReceiveBuffer);
-                    break;
-                case 0x11:
-                    ReceiveRaklionCurrentState(ReceiveBuffer);
-                    break;
-                case 0x12:
-                    RecevieRaklionStateChange(ReceiveBuffer);
-                    break;
-                case 0x13:
-                    RecevieRaklionBattleResult(ReceiveBuffer);
-                    break;
-                case 0x14:
-                    RecevieRaklionWideAreaAttack(ReceiveBuffer);
-                    break;
-                case 0x15:
-                    RecevieRaklionUserMonsterCount(ReceiveBuffer);
-                    break;
-            }
-            break;
-        }
-        case 0xBF: {
-            int subcode;
-            if (bIsC1C3)
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
-                subcode   = Data->SubCode;
-            }
-            else
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
-                subcode   = Data->SubCode;
-            }
+    }
+}
 
-            switch (subcode)
-            {
-                case 0x00:
-                    ReceiveCursedTempleEnterResult(ReceiveBuffer);
-                    break;
-                case 0x01:
-                    ReceiveCursedTempleInfo(ReceiveBuffer);
-                    break;
-                case 0x02:
-                    ReceiveCursedTempMagicResult(ReceiveBuffer, Size);
-                    break;
-                case 0x03:
-                    ReceiveCursedTempleEnterInfo(ReceiveBuffer);
-                    break;
-                case 0x04:
-                    ReceiveCursedTempleGameResult(ReceiveBuffer);
-                    break;
-                case 0x06:
-                    ReceiveCursedTempSkillPoint(ReceiveBuffer);
-                    break;
-                case 0x07:
-                    ReceiveCursedTempSkillEnd(ReceiveBuffer);
-                    break;
-                case 0x08:
-                    ReceiveCursedTempleHolyItemRelics(ReceiveBuffer);
-                    break;
-                case 0x09:
-                    ReceiveCursedTempleState(ReceiveBuffer);
-                    break;
-                case 0x0a:
-                    ReceiveChainMagic(received_span);
-                    break;
-                case 0x0B:
-                    ReceiveRegistedLuckyCoin(ReceiveBuffer);
-                    break;
-                case 0x0C:
-                    ReceiveRegistLuckyCoin(ReceiveBuffer);
-                    break;
-                case 0x0D:
-                    ReceiveRequestExChangeLuckyCoin(ReceiveBuffer);
-                    break;
-                case 0x0E:
-                    ReceiveEnterDoppelGangerEvent(ReceiveBuffer);
-                    break;
-                case 0x0F:
-                    ReceiveDoppelGangerMonsterPosition(ReceiveBuffer);
-                    break;
-                case 0x10:
-                    ReceiveDoppelGangerState(ReceiveBuffer);
-                    break;
-                case 0x11:
-                    ReceiveDoppelGangerIcewalkerState(ReceiveBuffer);
-                    break;
-                case 0x12:
-                    ReceiveDoppelGangerTimePartyState(received_span);
-                    break;
-                case 0x13:
-                    ReceiveDoppelGangerResult(ReceiveBuffer);
-                    break;
-                case 0x14:
-                    ReceiveDoppelGangerMonsterGoal(ReceiveBuffer);
-                    break;
+static void DispatchKanturuAndRaklion(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto bIsC1C3 = packet.shortHeader;
+    int subcode;
+    if (bIsC1C3)
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
+        subcode   = Data->SubCode;
+    }
+    else
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
+        subcode   = Data->SubCode;
+    }
+    switch (subcode)
+    {
+        case 0x00:
+            ReceiveKanturu3rdStateInfo(ReceiveBuffer);
+            break;
+        case 0x01:
+            ReceiveKanturu3rdEnterBossMap(ReceiveBuffer);
+            break;
+        case 0x02:
+            ReceiveKanturu3rdCurrentState(ReceiveBuffer);
+            break;
+        case 0x03:
+            ReceiveKanturu3rdState(ReceiveBuffer);
+            break;
+        case 0x04:
+            ReceiveKanturu3rdResult(ReceiveBuffer);
+            break;
+        case 0x05:
+            ReceiveKanturu3rdTimer(ReceiveBuffer);
+            break;
+        case 0x06:
+            RecevieKanturu3rdMayaSKill(ReceiveBuffer);
+            break;
+        case 0x07:
+            RecevieKanturu3rdLeftUserandMonsterCount(ReceiveBuffer);
+            break;
+        case 0x10:
+            ReceiveRaklionStateInfo(ReceiveBuffer);
+            break;
+        case 0x11:
+            ReceiveRaklionCurrentState(ReceiveBuffer);
+            break;
+        case 0x12:
+            RecevieRaklionStateChange(ReceiveBuffer);
+            break;
+        case 0x13:
+            RecevieRaklionBattleResult(ReceiveBuffer);
+            break;
+        case 0x14:
+            RecevieRaklionWideAreaAttack(ReceiveBuffer);
+            break;
+        case 0x15:
+            RecevieRaklionUserMonsterCount(ReceiveBuffer);
+            break;
+    }
+}
+
+static void DispatchCursedTempleAndLuckyCoin(const PacketDispatchContext& packet, int subcode)
+{
+    switch (subcode)
+    {
+        case 0x00:
+            ReceiveCursedTempleEnterResult(packet.bytes);
+            break;
+        case 0x01:
+            ReceiveCursedTempleInfo(packet.bytes);
+            break;
+        case 0x02:
+            ReceiveCursedTempMagicResult(packet.bytes, packet.size);
+            break;
+        case 0x03:
+            ReceiveCursedTempleEnterInfo(packet.bytes);
+            break;
+        case 0x04:
+            ReceiveCursedTempleGameResult(packet.bytes);
+            break;
+        case 0x06:
+            ReceiveCursedTempSkillPoint(packet.bytes);
+            break;
+        case 0x07:
+            ReceiveCursedTempSkillEnd(packet.bytes);
+            break;
+        case 0x08:
+            ReceiveCursedTempleHolyItemRelics(packet.bytes);
+            break;
+        case 0x09:
+            ReceiveCursedTempleState(packet.bytes);
+            break;
+        case 0x0a:
+            ReceiveChainMagic(packet.view);
+            break;
+        case 0x0B:
+            ReceiveRegistedLuckyCoin(packet.bytes);
+            break;
+        case 0x0C:
+            ReceiveRegistLuckyCoin(packet.bytes);
+            break;
+        case 0x0D:
+            ReceiveRequestExChangeLuckyCoin(packet.bytes);
+            break;
+    }
+}
+
+static void DispatchDoppelgangerAndHelper(const PacketDispatchContext& packet, int subcode)
+{
+    switch (subcode)
+    {
+        case 0x0E:
+            ReceiveEnterDoppelGangerEvent(packet.bytes);
+            break;
+        case 0x0F:
+            ReceiveDoppelGangerMonsterPosition(packet.bytes);
+            break;
+        case 0x10:
+            ReceiveDoppelGangerState(packet.bytes);
+            break;
+        case 0x11:
+            ReceiveDoppelGangerIcewalkerState(packet.bytes);
+            break;
+        case 0x12:
+            ReceiveDoppelGangerTimePartyState(packet.view);
+            break;
+        case 0x13:
+            ReceiveDoppelGangerResult(packet.bytes);
+            break;
+        case 0x14:
+            ReceiveDoppelGangerMonsterGoal(packet.bytes);
+            break;
 #ifdef PBG_ADD_SECRETBUFF
-                case 0x15:
-                    ReceiveFatigueTime(ReceiveBuffer);
-                    break;
+        case 0x15:
+            ReceiveFatigueTime(packet.bytes);
+            break;
 #endif  //PBG_ADD_SECRETBUFF
 #ifdef LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-                case 0x20:
-                    ReceiveEquippingInventoryItem(ReceiveBuffer);
-                    break;
+        case 0x20:
+            ReceiveEquippingInventoryItem(packet.bytes);
+            break;
 #endif  //LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
-                case 0x51:
-                    ReceiveMuHelperStatusUpdate(received_span);
-                    break;
-            }
-        }
-        break;
-        case 0xDE: {
-            int subcode = 0;
+        case 0x51:
+            ReceiveMuHelperStatusUpdate(packet.view);
+            break;
+    }
+}
 
-            if (bIsC1C3)
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
-                subcode   = Data->SubCode;
-            }
-            else
-            {
-                auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
-                subcode   = Data->SubCode;
-            }
+static void DispatchTempleDoppelgangerAndHelper(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto bIsC1C3 = packet.shortHeader;
+    int subcode;
+    if (bIsC1C3)
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
+        subcode   = Data->SubCode;
+    }
+    else
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
+        subcode   = Data->SubCode;
+    }
 
-            switch (subcode)
-            {
-                case 0x00:
-                    ReceiveCharacterCard_New(ReceiveBuffer);
-                    break;
-            }
-        }
-        break;
+    DispatchCursedTempleAndLuckyCoin(packet, subcode);
+    DispatchDoppelgangerAndHelper(packet, subcode);
+}
+
+static void DispatchCharacterCards(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto bIsC1C3 = packet.shortHeader;
+    int subcode = 0;
+
+    if (bIsC1C3)
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE)ReceiveBuffer;
+        subcode   = Data->SubCode;
+    }
+    else
+    {
+        auto Data = (LPPHEADER_DEFAULT_SUBCODE_WORD)ReceiveBuffer;
+        subcode   = Data->SubCode;
+    }
+
+    switch (subcode)
+    {
+        case 0x00:
+            ReceiveCharacterCard_New(ReceiveBuffer);
+            break;
+    }
+}
 
 #ifdef KJH_PBG_ADD_INGAMESHOP_SYSTEM
-        case 0xD2: {
-            if (Network::SoloCashShop::HandlePacket(received_span))
-                break;
-            auto* Data = (PBMSG_HEADER2*)ReceiveBuffer;
-            switch (Data->m_bySubCode)
-            {
-                case 0x01:
-                    ReceiveIGS_CashPoint(ReceiveBuffer);
-                    break;
-                case 0x02:
-                    ReceiveIGS_ShopOpenResult(ReceiveBuffer);
-                    break;
-                case 0x03:
-                    ReceiveIGS_BuyItem(ReceiveBuffer);
-                    break;
-                case 0x04:
-                    ReceiveIGS_SendItemGift(ReceiveBuffer);
-                    break;
-                case 0x06:
-                    ReceiveIGS_StorageItemListCount(ReceiveBuffer);
-                    break;
-                case 0x07:
-                    ReceiveIGS_SendCashGift(ReceiveBuffer);
-                    break;
-                case 0x08:
-                    ReceiveIGS_PossibleBuy(ReceiveBuffer);
-                    break;
-                case 0x09:
-                    ReceiveIGS_LeftCountItem(ReceiveBuffer);
-                    break;
-                case 0x0B:
-                    ReceiveIGS_UseStorageItem(ReceiveBuffer);
-                    break;
-                case 0x0C:
-                    ReceiveIGS_UpdateScript(ReceiveBuffer);
-                    break;
-                case 0x0D:
-                    ReceiveIGS_StorageItemList(ReceiveBuffer);
-                    break;
-                case 0x0E:
-                    ReceiveIGS_StorageGiftItemList(ReceiveBuffer);
-                    break;
-                case 0x13:
-                    ReceiveIGS_EventItemlistCnt(ReceiveBuffer);
-                    break;
-                case 0x14:
-                    ReceiveIGS_EventItemlist(ReceiveBuffer);
-                    break;
-                case 0x15:
-                    ReceiveIGS_UpdateBanner(ReceiveBuffer);
-                    break;
+static void DispatchCashShop(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    if (Network::SoloCashShop::HandlePacket(received_span))
+        return;
+    auto* Data = (PBMSG_HEADER2*)ReceiveBuffer;
+    switch (Data->m_bySubCode)
+    {
+        case 0x01:
+            ReceiveIGS_CashPoint(ReceiveBuffer);
+            break;
+        case 0x02:
+            ReceiveIGS_ShopOpenResult(ReceiveBuffer);
+            break;
+        case 0x03:
+            ReceiveIGS_BuyItem(ReceiveBuffer);
+            break;
+        case 0x04:
+            ReceiveIGS_SendItemGift(ReceiveBuffer);
+            break;
+        case 0x06:
+            ReceiveIGS_StorageItemListCount(ReceiveBuffer);
+            break;
+        case 0x07:
+            ReceiveIGS_SendCashGift(ReceiveBuffer);
+            break;
+        case 0x08:
+            ReceiveIGS_PossibleBuy(ReceiveBuffer);
+            break;
+        case 0x09:
+            ReceiveIGS_LeftCountItem(ReceiveBuffer);
+            break;
+        case 0x0B:
+            ReceiveIGS_UseStorageItem(ReceiveBuffer);
+            break;
+        case 0x0C:
+            ReceiveIGS_UpdateScript(ReceiveBuffer);
+            break;
+        case 0x0D:
+            ReceiveIGS_StorageItemList(ReceiveBuffer);
+            break;
+        case 0x0E:
+            ReceiveIGS_StorageGiftItemList(ReceiveBuffer);
+            break;
+        case 0x13:
+            ReceiveIGS_EventItemlistCnt(ReceiveBuffer);
+            break;
+        case 0x14:
+            ReceiveIGS_EventItemlist(ReceiveBuffer);
+            break;
+        case 0x15:
+            ReceiveIGS_UpdateBanner(ReceiveBuffer);
+            break;
 #ifdef KJH_ADD_PERIOD_ITEM_SYSTEM
-                case 0x11:
-                    ReceivePeriodItemListCount(ReceiveBuffer);
-                    break;
-                case 0x12:
-                    ReceivePeriodItemList(ReceiveBuffer);
-                    break;
+        case 0x11:
+            ReceivePeriodItemListCount(ReceiveBuffer);
+            break;
+        case 0x12:
+            ReceivePeriodItemList(ReceiveBuffer);
+            break;
 #endif  // KJH_ADD_PERIOD_ITEM_SYSTEM
-            }
-        }
-        break;
-
+    }
+}
 #endif  // KJH_PBG_ADD_INGAMESHOP_SYSTEM
+
+static void DispatchMonkAndHelperConfiguration(const PacketDispatchContext& packet)
+{
+    const auto ReceiveBuffer = packet.bytes;
+    const auto received_span = packet.view;
+    const auto Size = packet.size;
+    const auto bEncrypted = packet.encrypted;
+    switch (packet.code)
+    {
         case 0x4A:
             ReceiveStraightAttack(ReceiveBuffer, Size, bEncrypted);
             break;
@@ -14276,9 +14513,258 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
             // Received mu helper config from server
             ReceiveMuHelperConfigurationData(received_span);
             break;
+    }
+}
+
+using PacketHandler = void (*)(const PacketDispatchContext&);
+struct PacketRoute { BYTE code; PacketHandler handler; };
+
+// One byte indexes the checked opcode directly; empty slots remain no-ops.
+constexpr PacketRoute kPacketRoutes[] = {
+    PacketRoute{0xF1, DispatchAccountReply},
+    PacketRoute{0xF3, DispatchCharacterState},
+    PacketRoute{0xF4, DispatchMapTransfer},
+    PacketRoute{0x00, DispatchChatAndAnnouncements},
+    PacketRoute{0x01, DispatchChatAndAnnouncements},
+    PacketRoute{0x02, DispatchChatAndAnnouncements},
+    PacketRoute{0x03, DispatchChatAndAnnouncements},
+    PacketRoute{0x0B, DispatchChatAndAnnouncements},
+    PacketRoute{0x0C, DispatchChatAndAnnouncements},
+    PacketRoute{0x0D, DispatchChatAndAnnouncements},
+    PacketRoute{0x0f, DispatchChatAndAnnouncements},
+    PacketRoute{PACKET_MOVE, DispatchViewportMovement},
+    PacketRoute{PACKET_POSITION, DispatchViewportMovement},
+    PacketRoute{0x12, DispatchViewportMovement},
+    PacketRoute{0x13, DispatchViewportMovement},
+    PacketRoute{0x1F, DispatchViewportMovement},
+    PacketRoute{0x45, DispatchViewportMovement},
+    PacketRoute{0x14, DispatchViewportMovement},
+    PacketRoute{0x20, DispatchItemsAndEquipment},
+    PacketRoute{0x2F, DispatchItemsAndEquipment},
+    PacketRoute{0x21, DispatchItemsAndEquipment},
+    PacketRoute{0x22, DispatchItemsAndEquipment},
+    PacketRoute{0x23, DispatchItemsAndEquipment},
+    PacketRoute{0x24, DispatchItemsAndEquipment},
+    PacketRoute{0x25, DispatchItemsAndEquipment},
+    PacketRoute{PACKET_ATTACK, DispatchCombat},
+    PacketRoute{0x18, DispatchCombat},
+    PacketRoute{0x19, DispatchCombat},
+    PacketRoute{0x69, DispatchCombat},
+    PacketRoute{0x1A, DispatchCombat},
+    PacketRoute{0x1E, DispatchCombat},
+    PacketRoute{0x1B, DispatchCombat},
+    PacketRoute{0x07, DispatchCombat},
+    PacketRoute{0x16, DispatchDeathAndCharacterVitals},
+    PacketRoute{0x17, DispatchDeathAndCharacterVitals},
+    PacketRoute{0x2A, DispatchDeathAndCharacterVitals},
+    PacketRoute{0x26, DispatchDeathAndCharacterVitals},
+    PacketRoute{0x28, DispatchDeathAndCharacterVitals},
+    PacketRoute{0x29, DispatchDeathAndCharacterVitals},
+    PacketRoute{0x2c, DispatchDeathAndCharacterVitals},
+    PacketRoute{0x30, DispatchDeathAndCharacterVitals},
+    PacketRoute{Network::MerchantPrices::QuoteCache::PacketCode, DispatchQuotesAndInventory},
+    PacketRoute{0x31, DispatchNpcCommerceAndTrade},
+    PacketRoute{0x32, DispatchNpcCommerceAndTrade},
+    PacketRoute{0x33, DispatchNpcCommerceAndTrade},
+    PacketRoute{0x34, DispatchNpcCommerceAndTrade},
+    PacketRoute{0x36, DispatchNpcCommerceAndTrade},
+    PacketRoute{0x37, DispatchNpcCommerceAndTrade},
+    PacketRoute{0x38, DispatchNpcCommerceAndTrade},
+    PacketRoute{0x39, DispatchNpcCommerceAndTrade},
+    PacketRoute{0x3A, DispatchNpcCommerceAndTrade},
+    PacketRoute{0x3B, DispatchNpcCommerceAndTrade},
+    PacketRoute{0x3C, DispatchNpcCommerceAndTrade},
+    PacketRoute{0x3D, DispatchNpcCommerceAndTrade},
+    PacketRoute{0x1C, DispatchNpcCommerceAndTrade},
+    PacketRoute{0x40, DispatchPartyAndDuel},
+    PacketRoute{0x41, DispatchPartyAndDuel},
+    PacketRoute{0x42, DispatchPartyAndDuel},
+    PacketRoute{0x43, DispatchPartyAndDuel},
+    PacketRoute{0x44, DispatchPartyAndDuel},
+    PacketRoute{0x46, DispatchPartyAndDuel},
+    PacketRoute{0x47, DispatchPartyAndDuel},
+    PacketRoute{0x48, DispatchPartyAndDuel},
+    PacketRoute{0x50, DispatchGuildMembership},
+    PacketRoute{0x51, DispatchGuildMembership},
+    PacketRoute{0x52, DispatchGuildMembership},
+    PacketRoute{0x53, DispatchGuildMembership},
+    PacketRoute{0x54, DispatchGuildMembership},
+    PacketRoute{0x55, DispatchGuildMembership},
+    PacketRoute{0x56, DispatchGuildMembership},
+    PacketRoute{0x65, DispatchGuildMembership},
+    PacketRoute{0x66, DispatchGuildMembership},
+    PacketRoute{0x5D, DispatchGuildMembership},
+    PacketRoute{0x60, DispatchGuildWarAndAlliances},
+    PacketRoute{0x61, DispatchGuildWarAndAlliances},
+    PacketRoute{0x62, DispatchGuildWarAndAlliances},
+    PacketRoute{0x63, DispatchGuildWarAndAlliances},
+    PacketRoute{0x64, DispatchGuildWarAndAlliances},
+    PacketRoute{0xE1, DispatchGuildWarAndAlliances},
+    PacketRoute{0xE5, DispatchGuildWarAndAlliances},
+    PacketRoute{0xE6, DispatchGuildWarAndAlliances},
+    PacketRoute{0xEB, DispatchGuildWarAndAlliances},
+    PacketRoute{0x67, DispatchGuildWarAndAlliances},
+    PacketRoute{0xE9, DispatchGuildWarAndAlliances},
+    PacketRoute{0xBC, DispatchGemStorageAndMix},
+    PacketRoute{0x68, DispatchGemStorageAndMix},
+    PacketRoute{0x71, DispatchGemStorageAndMix},
+    PacketRoute{0x81, DispatchGemStorageAndMix},
+    PacketRoute{0x82, DispatchGemStorageAndMix},
+    PacketRoute{0x83, DispatchGemStorageAndMix},
+    PacketRoute{0x86, DispatchGemStorageAndMix},
+    PacketRoute{0x87, DispatchGemStorageAndMix},
+    PacketRoute{0x8E, DispatchEventsAndPet},
+    PacketRoute{0x90, DispatchEventsAndPet},
+    PacketRoute{0x91, DispatchEventsAndPet},
+    PacketRoute{0x92, DispatchEventsAndPet},
+    PacketRoute{0x93, DispatchEventsAndPet},
+    PacketRoute{0x9A, DispatchEventsAndPet},
+    PacketRoute{0x9B, DispatchEventsAndPet},
+    PacketRoute{0x94, DispatchEventStatusAndPetCommands},
+    PacketRoute{0x95, DispatchEventStatusAndPetCommands},
+    PacketRoute{0x96, DispatchEventStatusAndPetCommands},
+    PacketRoute{0x99, DispatchEventStatusAndPetCommands},
+    PacketRoute{0x9D, DispatchEventStatusAndPetCommands},
+    PacketRoute{0x9E, DispatchEventStatusAndPetCommands},
+    PacketRoute{0x9F, DispatchEventStatusAndPetCommands},
+    PacketRoute{0xA0, DispatchEventStatusAndPetCommands},
+    PacketRoute{0xA1, DispatchEventStatusAndPetCommands},
+    PacketRoute{0xA2, DispatchEventStatusAndPetCommands},
+    PacketRoute{0xA3, DispatchEventStatusAndPetCommands},
+    PacketRoute{0xA4, DispatchEventStatusAndPetCommands},
+    PacketRoute{0xF5, DispatchMasterAndQuest},
+    PacketRoute{0xF6, DispatchQuests},
+#ifdef ASG_ADD_GENS_SYSTEM
+    PacketRoute{0xF8, DispatchGensSystem},
+#endif
+    PacketRoute{0xF9, DispatchGensAndEvents},
+    PacketRoute{0xA7, DispatchGensAndEvents},
+    PacketRoute{0xA8, DispatchGensAndEvents},
+    PacketRoute{0xA9, DispatchGensAndEvents},
+    PacketRoute{0xAA, DispatchPlayerShop},
+    PacketRoute{0xF7, DispatchEnterEventAndExpansion},
+    PacketRoute{0x3F, DispatchPersonalShop},
+    PacketRoute{0xAF, DispatchWorldEventInformation},
+    PacketRoute{0xB1, DispatchWorldEventInformation},
+    PacketRoute{0xB2, DispatchCastleAdministration},
+    PacketRoute{0xB3, DispatchCastleListsAndSiege},
+    PacketRoute{0xB4, DispatchCastleListsAndSiege},
+    PacketRoute{0xB5, DispatchCastleListsAndSiege},
+    PacketRoute{0xB6, DispatchCastleListsAndSiege},
+    PacketRoute{0xBB, DispatchCastleListsAndSiege},
+    PacketRoute{0xB7, DispatchCastleListsAndSiege},
+    PacketRoute{0xB8, DispatchSiegeHuntAndTrial},
+    PacketRoute{0xB9, DispatchSiegeHuntAndTrial},
+    PacketRoute{0xBA, DispatchSiegeHuntAndTrial},
+    PacketRoute{0xBD, DispatchTrialAndAreaEffects},
+    PacketRoute{0xC0, DispatchFriendAndMail},
+    PacketRoute{0xC1, DispatchFriendAndMail},
+    PacketRoute{0xC2, DispatchFriendAndMail},
+    PacketRoute{0xC3, DispatchFriendAndMail},
+    PacketRoute{0xC4, DispatchFriendAndMail},
+    PacketRoute{0xC5, DispatchFriendAndMail},
+    PacketRoute{0xC6, DispatchFriendAndMail},
+    PacketRoute{0xC7, DispatchFriendAndMail},
+    PacketRoute{0xC8, DispatchFriendAndMail},
+    PacketRoute{0xCA, DispatchFriendAndMail},
+    PacketRoute{0xCB, DispatchFriendAndMail},
+    PacketRoute{0x2D, DispatchFriendAndMail},
+    PacketRoute{0xD1, DispatchKanturuAndRaklion},
+    PacketRoute{0xBF, DispatchTempleDoppelgangerAndHelper},
+    PacketRoute{0xDE, DispatchCharacterCards},
+#ifdef KJH_PBG_ADD_INGAMESHOP_SYSTEM
+    PacketRoute{0xD2, DispatchCashShop},
+#endif
+    PacketRoute{0x4A, DispatchMonkAndHelperConfiguration},
+    PacketRoute{0x4B, DispatchMonkAndHelperConfiguration},
+    PacketRoute{0xAE, DispatchMonkAndHelperConfiguration},
+};
+
+consteval auto BuildPacketRoutes()
+{
+    std::array<PacketHandler, 256> handlers{};
+    for (const auto& route : kPacketRoutes)
+    {
+        if (handlers[route.code])
+            throw "duplicate game packet opcode";
+
+        handlers[route.code] = route.handler;
+    }
+    return handlers;
+}
+
+constexpr auto kPacketHandlers = BuildPacketRoutes();
+
+void DispatchCheckedPacket(const PacketDispatchContext& packet)
+{
+    const auto received_span = packet.view;
+    switch (packet.code)
+    {
+        case Network::Chronicle::Code:
+            (void)Network::Chronicle::Journal().Receive(received_span);
+            break;
         default:
+            if (const auto handler = kPacketHandlers[packet.code])
+                handler(packet);
             break;
     }
+}
+}
+
+static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
+{
+    constexpr int MinimumC1PacketSize = 3;
+    constexpr int MinimumC2PacketSize = 4;
+    if (ReceiveBuffer == nullptr || Size < MinimumC1PacketSize)
+    {
+        g_ErrorReport.Write(L"Rejected a packet shorter than the minimum header size (%d bytes).\r\n", Size);
+        return;
+    }
+
+    auto received_span = std::span<const BYTE>(ReceiveBuffer, Size);
+    BYTE HeadCode      = 0;
+    BOOL bEncrypted    = ReceiveBuffer[0] >= 0xC3;
+    BOOL bIsC1C3       = ReceiveBuffer[0] % 2 == 1;
+    if (bIsC1C3)  // C1 and C3
+    {
+        HeadCode = ReceiveBuffer[2];
+    }
+    else
+    {
+        if (Size < MinimumC2PacketSize)
+        {
+            g_ErrorReport.Write(L"Rejected a C2 packet shorter than the minimum header size (%d bytes).\r\n", Size);
+            return;
+        }
+
+        HeadCode = ReceiveBuffer[3];
+    }
+
+    // Do not read a multiplexed subcode before the framing gate passes.
+    if (!PacketDispatchPolicy::PassesDispatchGate(bIsC1C3, HeadCode, Size))
+    {
+        g_ErrorReport.Write(L"Rejected packet with HeadCode 0x%02X: size %d is less than required %d header bytes.\r\n",
+                            HeadCode, Size, PacketDispatchPolicy::MinimumDispatchBytes(bIsC1C3, HeadCode));
+        return;
+    }
+
+    BYTE SubCode = 0;
+    if (PacketDispatchPolicy::IsMultiplexedHeadCode(HeadCode))
+    {
+        SubCode = bIsC1C3 ? ReceiveBuffer[3] : ReceiveBuffer[4];
+    }
+
+    const int expectedMinSize = PacketDispatchPolicy::ExpectedPacketMinSize(bIsC1C3, HeadCode, SubCode);
+    if (Size < expectedMinSize)
+    {
+        g_ErrorReport.Write(
+            L"Rejected truncated packet [HeadCode 0x%02X, SubCode 0x%02X]: "
+            L"size %d is less than expected minimum structure size %d.\r\n",
+            HeadCode, SubCode, Size, expectedMinSize);
+        return;
+    }
+    const PacketDispatchContext packet{ReceiveBuffer, received_span, Size, bEncrypted, bIsC1C3, HeadCode};
+    DispatchCheckedPacket(packet);
 }
 
 void ProcessPacketCallback(const BYTE* data, int32_t size)
