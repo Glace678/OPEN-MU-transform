@@ -1,0 +1,95 @@
+"""Read only the four requested game-data domains. Paths match native dispatch."""
+from __future__ import annotations
+import hashlib
+import json
+from pathlib import Path
+import re
+import struct
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
+import bmd, materials
+
+GROUPS={"player","npc","item","monster"}
+DATA_TABLES={"item/item.bmd","item/itemtest.bmd"}
+def sha(raw): return hashlib.sha256(raw).hexdigest()
+
+def _model_kind(rel, meshes):
+    p=Path(rel);s=p.stem.lower();group=p.parts[0].lower()
+    if not meshes: return "skeleton-only"
+    if group=="npc" and re.fullmatch(r"(?:man|female|girl)(?:head|upper|lower|boots|gloves)\d+",s):return "modular-npc"
+    if group=="npc":return "npc"
+    if group=="monster":return "monster"
+    if group=="item":
+        if s.startswith(("wing","cape","cloak")): return "wings-cape"
+        if s.startswith(("sword","spear","staff","wand","axe","mace","bow","crossbow","shield")):return "weapon-shield"
+        return "item-other"
+    if "class" in s or s.startswith(("face","hair")):return "class-body-head"
+    return "wings-cape" if any(x in s for x in ("wing","cape","robe")) else "wearable"
+
+def classify_header(rel, raw):
+    if raw[:3]==b"BMD": return "model"
+    # Same non-model data-table magic as these two named client companions.
+    if rel.lower() in DATA_TABLES and raw[:4]==bytes.fromhex("39661352"):return "item-table"
+    raise ValueError("file is not a BMD model or a recognized companion table")
+
+def model_header(raw):
+    version=raw[3]; payload=raw[4:] if version==10 else None
+    if version==12 and len(raw)>=8:
+        n=struct.unpack_from("<i",raw,4)[0]
+        if n>=38 and n<=len(raw)-8:payload=bmd._crypt(raw[8:8+n],False)
+    if payload is None or len(payload)<38:raise ValueError("unsupported/truncated BMD")
+    return bmd.MODEL_HEAD.unpack_from(payload)
+
+def scan(root):
+    root=Path(root).resolve();resolver=materials._Resolver(root);files={};aliases=set()
+    for group in sorted(root.iterdir()):
+        if group.name.casefold() not in GROUPS:continue
+        if group.is_symlink() or not group.is_dir():raise ValueError("unsafe domain: "+str(group))
+        for f in sorted(group.rglob("*")):
+            if f.is_symlink():raise ValueError("refusing symlink: "+str(f))
+            if not f.is_file():continue
+            rel=f.relative_to(root).as_posix();materials._parts(rel)
+            if rel.casefold() in aliases:raise ValueError("case collision: "+rel)
+            aliases.add(rel.casefold())
+            raw=f.read_bytes(); ext=f.suffix.lower()
+            row=files[rel]={"sha256":sha(raw),"bytes":len(raw),"kind":"companion"}
+            if ext in (".ozj",".ozt"):row["kind"]="texture";continue
+            if ext!=".bmd":continue
+            if classify_header(rel,raw)=="item-table": row["kind"]="item-table";continue
+            try:m=bmd.decode(raw)
+            except bmd.BMDError as exc:
+                name,nm,nb,na=model_header(raw)
+                if nm!=0:raise
+                row.update(kind="skeleton-source-exception",bones=nb,actions=na,reason=str(exc))
+                continue
+            row.update(kind=_model_kind(rel,m.meshes),bones=len(m.bones),actions=len(m.actions),
+                       frames=sum(a.key_count for a in m.actions),skeleton=sha(m.skeleton_bytes),slots=[])
+            if group.name.casefold()=="item" or re.fullmatch(r"player/luckyitem/[0-9]+",f.parent.relative_to(root).as_posix(),re.I):
+                primary,follow,world=f.parent.relative_to(root).as_posix(),None,None
+            else:
+                primary,follow,world=materials._model_routes(rel)
+            # Model and image roots need not agree. These are exact native
+            # calls in ZzzOpenData::OpenItemTextures / MonkSystem::OpenItemTexture.
+            stem=f.stem.lower()
+            if group.name.lower()=="item" and f.parent==group:
+                if re.fullmatch(r"sword[lr]?(33|34|35)",stem): primary="Player"
+                if stem=="eventchaoscastle": primary="NPC"
+                if stem=="lifestoneitem": primary="Monster"
+                if stem in ("darkhorsehorn","spiritbill"): primary,follow="Skill",("Item","item-common-pass")
+            for i,mesh in enumerate(m.meshes):
+                rawname=materials._raw_name(mesh.texture_name)
+                routes=[]
+                variants=materials._xmassanta_names(mesh.texture_name) if rel.lower()=="npc/xmassanta.bmd" and i==0 else (("initial",rawname),)
+                for ctx,name in variants:
+                    try:_,rs=materials._read_slot(resolver,name,ctx,primary,follow,world)
+                    except (ValueError,UnicodeError) as exc:rs=[{"context":ctx,"error":str(exc)}]
+                    # A name-only fallback is conditional on what is already
+                    # registered, not a license to pick an unrelated same-name image.
+                    for rt in rs:
+                        if "error" in rt and rt.get("requested"):
+                            rt["fallback"]="client may reuse an already loaded basename; not proven here"
+                    routes.extend(rs)
+                row["slots"].append({"name":rawname.decode("utf8",errors="replace"),"routes":routes,
+                    "texture_index":mesh.texture,"vertices":len(mesh.vertices),"triangles":sum(len(f.vertices)-2 for f in mesh.faces)})
+    if not files:raise ValueError("no assets under any requested domain")
+    return files
