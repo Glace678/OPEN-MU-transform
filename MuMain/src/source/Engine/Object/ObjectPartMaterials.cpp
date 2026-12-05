@@ -1406,6 +1406,11 @@ bool TryDrawMisteryHelm(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType
         return true;
     }
 
+    return false;
+}
+
+bool TryDrawCharacterServiceCards(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType)
+{
 #ifdef PBG_ADD_CHARACTERCARD
 
     if (MODEL_HELPER + 97 == Type || MODEL_HELPER + 98 == Type || MODEL_POTION + 91 == Type)
@@ -1638,13 +1643,10 @@ void DrawCursedtempleIllusionPlayer(BMD* b, OBJECT* o, int Type, float Alpha, in
     }
 }
 
-void DrawHalloween(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType)
+void EmitHalloweenHeadLight(BMD* b, OBJECT* o, vec3_t vPos, vec3_t vLight)
 {
-    b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-
-    vec3_t vLight;
     Vector(1.f, 1.f, 1.f, vLight);
-    vec3_t vPos, vRelativePos;
+    vec3_t vRelativePos;
     Vector(6.f, 6.f, 0.f, vRelativePos);
     VectorCopy(o->Position, b->BodyOrigin);
     b->TransformPosition(o->BoneTransform[20], vRelativePos, vPos, true);
@@ -1672,110 +1674,63 @@ void DrawHalloween(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType)
         vLight[2] = fLumi;
         CreateParticle(BITMAP_SHINY, vPos, o->Angle, vLight, 4, 0.8f);
     }
+}
 
-    if (o->CurrentAction == PLAYER_JACK_1)
+void AnimateHalloweenPulse(BMD* b, OBJECT* o, vec3_t vPos, vec3_t vLight, int firstPulseFrame, int finalPulseFrame)
+{
+    float fLumi;
+    int iAnimationFrame = (int)o->AnimationFrame;
+
+    if (iAnimationFrame == firstPulseFrame || iAnimationFrame == finalPulseFrame)
     {
-        int iAnimationFrame = (int)o->AnimationFrame;
-
-        if (iAnimationFrame == 2 || iAnimationFrame == 9)
+        Vector(1.f, 1.f, 1.f, vLight);
+        vPos[2] -= 20.f;
+        CreateParticleFpsChecked(BITMAP_SPARK + 2, vPos, o->Angle, vLight, 0, 0.6f);
+        CreateParticleFpsChecked(BITMAP_SPARK + 2, vPos, o->Angle, vLight, 0, 0.6f);
+        for (int i = 0; i < 20; ++i)
         {
-            Vector(1.f, 1.f, 1.f, vLight);
-            vPos[2] -= 20.f;
-            CreateParticleFpsChecked(BITMAP_SPARK + 2, vPos, o->Angle, vLight, 0, 0.6f);
-            CreateParticleFpsChecked(BITMAP_SPARK + 2, vPos, o->Angle, vLight, 0, 0.6f);
-            for (int i = 0; i < 20; ++i)
-            {
-                fLumi     = (float)(rand() % 100) * 0.01f;
-                vLight[0] = fLumi;
-                fLumi     = (float)(rand() % 100) * 0.01f;
-                vLight[1] = fLumi;
-                fLumi     = (float)(rand() % 100) * 0.01f;
-                vLight[2] = fLumi;
-                CreateParticleFpsChecked(BITMAP_SHINY, vPos, o->Angle, vLight, 4, 0.8f);
-            }
-            o->m_iAnimation++;
+            fLumi     = (float)(rand() % 100) * 0.01f;
+            vLight[0] = fLumi;
+            fLumi     = (float)(rand() % 100) * 0.01f;
+            vLight[1] = fLumi;
+            fLumi     = (float)(rand() % 100) * 0.01f;
+            vLight[2] = fLumi;
+            CreateParticleFpsChecked(BITMAP_SHINY, vPos, o->Angle, vLight, 4, 0.8f);
         }
-
-        if (o->m_iAnimation >= 40 && iAnimationFrame == 9)
-        {
-            Vector(1.f, 1.f, 1.f, vLight);
-            CreateEffect(MODEL_HALLOWEEN_EX, vPos, o->Angle, vLight, 0);
-            vPos[2] -= 40.f;
-            CreateParticleFpsChecked(BITMAP_SPARK + 2, vPos, o->Angle, vLight, 1);
-            SetAction(o, PLAYER_SHOCK);
-            SendRequestAction(*o, PLAYER_SHOCK);
-            o->m_iAnimation = 0;
-        }
-
-        float fStageG, fStageB;
-        fStageG = 0.8f - ((o->m_iAnimation / 40.f) * 0.8f);
-        if (fStageG < 0.2f)
-        {
-            fStageG = 0.2f;
-        }
-        fStageB = 0.8f - ((o->m_iAnimation / 40.f) * 0.9f);
-        if (fStageB < 0.1f)
-        {
-            fStageB = 0.1f;
-        }
-        VectorCopy(b->BodyLight, vLight);
-        Vector(1.f, fStageG, fStageB, b->BodyLight);
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        VectorCopy(vLight, b->BodyLight);
-    }
-    else if (o->CurrentAction == PLAYER_JACK_2)
-    {
-        int iAnimationFrame = (int)o->AnimationFrame;
-
-        if (iAnimationFrame == 10 || iAnimationFrame == 19)
-        {
-            Vector(1.f, 1.f, 1.f, vLight);
-            vPos[2] -= 20.f;
-            CreateParticleFpsChecked(BITMAP_SPARK + 2, vPos, o->Angle, vLight, 0, 0.6f);
-            CreateParticleFpsChecked(BITMAP_SPARK + 2, vPos, o->Angle, vLight, 0, 0.6f);
-            for (int i = 0; i < 20; ++i)
-            {
-                fLumi     = (float)(rand() % 100) * 0.01f;
-                vLight[0] = fLumi;
-                fLumi     = (float)(rand() % 100) * 0.01f;
-                vLight[1] = fLumi;
-                fLumi     = (float)(rand() % 100) * 0.01f;
-                vLight[2] = fLumi;
-                CreateParticleFpsChecked(BITMAP_SHINY, vPos, o->Angle, vLight, 4, 0.8f);
-            }
-            o->m_iAnimation++;
-        }
-
-        if (o->m_iAnimation >= 40 && iAnimationFrame == 19)
-        {
-            Vector(1.f, 1.f, 1.f, vLight);
-            CreateEffect(MODEL_HALLOWEEN_EX, vPos, o->Angle, vLight, 0);
-            vPos[2] -= 40.f;
-            CreateParticleFpsChecked(BITMAP_SPARK + 2, vPos, o->Angle, vLight, 1);
-            SetAction(o, PLAYER_SHOCK);
-            SendRequestAction(*o, PLAYER_SHOCK);
-            o->m_iAnimation = 0;
-        }
-
-        float fStageG, fStageB;
-        fStageG = 0.8f - ((o->m_iAnimation / 40.f) * 0.8f);
-        if (fStageG < 0.2f)
-        {
-            fStageG = 0.2f;
-        }
-        fStageB = 0.8f - ((o->m_iAnimation / 40.f) * 0.9f);
-        if (fStageB < 0.1f)
-        {
-            fStageB = 0.1f;
-        }
-        VectorCopy(b->BodyLight, vLight);
-        Vector(1.f, fStageG, fStageB, b->BodyLight);
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        VectorCopy(vLight, b->BodyLight);
+        o->m_iAnimation++;
     }
 
+    if (o->m_iAnimation >= 40 && iAnimationFrame == finalPulseFrame)
+    {
+        Vector(1.f, 1.f, 1.f, vLight);
+        CreateEffect(MODEL_HALLOWEEN_EX, vPos, o->Angle, vLight, 0);
+        vPos[2] -= 40.f;
+        CreateParticleFpsChecked(BITMAP_SPARK + 2, vPos, o->Angle, vLight, 1);
+        SetAction(o, PLAYER_SHOCK);
+        SendRequestAction(*o, PLAYER_SHOCK);
+        o->m_iAnimation = 0;
+    }
+
+    float fStageG, fStageB;
+    fStageG = 0.8f - ((o->m_iAnimation / 40.f) * 0.8f);
+    if (fStageG < 0.2f)
+    {
+        fStageG = 0.2f;
+    }
+    fStageB = 0.8f - ((o->m_iAnimation / 40.f) * 0.9f);
+    if (fStageB < 0.1f)
+    {
+        fStageB = 0.1f;
+    }
+    VectorCopy(b->BodyLight, vLight);
+    Vector(1.f, fStageG, fStageB, b->BodyLight);
+    b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV);
+    VectorCopy(vLight, b->BodyLight);
+}
+
+void UpdateHalloweenCloth(OBJECT* o)
+{
     if (o->m_pCloth == NULL)
     {
         int   iTex   = BITMAP_ROBE + 3;
@@ -1797,6 +1752,25 @@ void DrawHalloween(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType)
             pCloth[0].Render();
         }
     }
+}
+
+void DrawHalloween(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType)
+{
+    b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
+
+    vec3_t headPosition;
+    vec3_t pulseLight;
+    EmitHalloweenHeadLight(b, o, headPosition, pulseLight);
+    switch (o->CurrentAction)
+    {
+        case PLAYER_JACK_1:
+            AnimateHalloweenPulse(b, o, headPosition, pulseLight, 2, 9);
+            break;
+        case PLAYER_JACK_2:
+            AnimateHalloweenPulse(b, o, headPosition, pulseLight, 10, 19);
+            break;
+    }
+    UpdateHalloweenCloth(o);
 }
 
 void DrawXmasEventChangeGirl(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType)
@@ -1895,6 +1869,7 @@ void DrawGmCharacter(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType)
     CreateSprite(BITMAP_LIGHT + 3, vPos, 0.8f, vLight2, o, WorldTime * 0.3f);
 }
 
+#ifdef LJH_ADD_ITEMS_EQUIPPED_FROM_INVENTORY_SYSTEM_PART_2
 void DrawHelper130(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType)
 {
     Vector(1.f, 1.f, 1.f, b->BodyLight);
@@ -1930,6 +1905,7 @@ void DrawHelper130(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType)
             break;
     }
 }
+#endif
 
 void DrawItem(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType)
 {
@@ -3130,6 +3106,8 @@ void RenderPartObjectBody(BMD* b, OBJECT* o, int Type, float Alpha, int RenderTy
         return;
     if (TryDrawMisteryHelm(b, o, Type, Alpha, RenderType))
         return;
+    if (TryDrawCharacterServiceCards(b, o, Type, Alpha, RenderType))
+        return;
     if (TryDrawFaithArmorAndHelms(b, o, Type, Alpha, RenderType))
         return;
     if (TryDrawFaithWeaponsAndQuestMap(b, o, Type, Alpha, RenderType))
@@ -3164,9 +3142,247 @@ void RenderPartObjectBody(BMD* b, OBJECT* o, int Type, float Alpha, int RenderTy
         return;
     if (TryDrawSacredHelm(b, o, Type, Alpha, RenderType))
         return;
-
     b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
 }
+
+namespace
+{
+bool DrawPrimaryTintSpecialWeapons(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType, int Texture)
+{
+    if (Type == MODEL_LEGENDARY_STAFF)
+    {
+        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                      1, Texture);
+        return true;
+    }
+    if (Type == MODEL_KNIGHT_BLADE)
+    {
+        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                      1, Texture);
+        return true;
+    }
+    if (Type == MODEL_DARK_REIGN_BLADE)
+    {
+        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                      0, Texture);
+        return true;
+    }
+    if (Type == MODEL_RUNE_BLADE || Type == MODEL_DRAGON_SPEAR || Type == MODEL_ELEMENTAL_MACE ||
+             Type == MODEL_ELEMENTAL_SHIELD)
+    {
+        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                      o->HiddenMesh, Texture);
+        return true;
+    }
+    if (Type >= MODEL_BATTLE_SCEPTER && Type <= MODEL_DIVINE_SCEPTER_OF_ARCHANGEL)
+    {
+        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                      o->HiddenMesh, Texture);
+        return true;
+    }
+    if (Type == MODEL_FLAMBERGE)
+    {
+        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                      5);
+        return true;
+    }
+    if (Type == MODEL_SWORD_BREAKER)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_IMPERIAL_SWORD)
+    {
+        b->RenderMesh(2, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_DEADLY_STAFF)
+    {
+        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                      -1, Texture);
+        o->BlendMesh = 1;
+        Vector(1.f, 1.f, 1.f, b->BodyLight);
+        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_STAFF + 32)
+    {
+        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    return false;
+}
+
+bool DrawPrimaryTintShieldsAndClassicHelms(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType, int Texture)
+{
+    if (Type == MODEL_FROST_BARRIER)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_GUARDIAN_SHILED)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_SERAPHIM_HELM)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_FAITH_HELM)
+    {
+        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_HELM + 53)
+    {
+        b->RenderMesh(2, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_CROSS_SHIELD)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_BEUROBA)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    return false;
+}
+
+bool DrawPrimaryTintWandsAndMonkEquipment(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType, int Texture)
+{
+    if (Type == MODEL_CHROMATIC_STAFF)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_RAVEN_STICK)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_STRYKER_SCEPTER)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_AIR_LYN_BOW)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type >= MODEL_SACRED_GLOVE && Type <= MODEL_PHOENIX_SOUL_STAR)
+    {
+        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_SACRED_HELM || Type == MODEL_STORM_HARD_HELM)
+    {
+        ::glColor3fv(b->BodyLight);
+        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_PIERCING_HELM)
+    {
+        ::glColor3fv(b->BodyLight);
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    return false;
+}
+
+bool DrawPrimaryTintMonkArmor(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType, int Texture)
+{
+    if (Type == MODEL_SACRED_ARMOR)
+    {
+        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_STORM_HARD_ARMOR)
+    {
+        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_PIERCING_ARMOR)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_PHOENIX_SOUL_HELMET)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_PHOENIX_SOUL_ARMOR)
+    {
+        b->RenderMesh(2, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_ARMORINVEN_74)
+    {
+        if (RenderType & RENDER_METAL)
+        {
+            b->RenderMesh(0, RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                          o->BlendMeshTexCoordV);
+            b->RenderMesh(0, RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                          o->BlendMeshTexCoordV);
+        }
+        b->RenderMesh(0, RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_PHOENIX_SOUL_BOOTS)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    return false;
+}
+
+void DrawPrimaryTintGeometry(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType, int Texture)
+{
+    if (DrawPrimaryTintSpecialWeapons(b, o, Type, Alpha, RenderType, Texture))
+        return;
+    if (DrawPrimaryTintShieldsAndClassicHelms(b, o, Type, Alpha, RenderType, Texture))
+        return;
+    if (DrawPrimaryTintWandsAndMonkEquipment(b, o, Type, Alpha, RenderType, Texture))
+        return;
+    if (DrawPrimaryTintMonkArmor(b, o, Type, Alpha, RenderType, Texture))
+        return;
+
+    b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                  -1, Texture);
+}
+} // namespace
 
 void RenderPartObjectBodyColor(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType, float Bright, int Texture,
                                int iMonsterIndex)
@@ -3223,177 +3439,172 @@ void RenderPartObjectBodyColor(BMD* b, OBJECT* o, int Type, float Alpha, int Ren
         o->HiddenMesh = 2;
     }
 
-    if (Type == MODEL_LEGENDARY_STAFF)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      1, Texture);
-    else if (Type == MODEL_KNIGHT_BLADE)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      1, Texture);
-    else if (Type == MODEL_DARK_REIGN_BLADE)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      0, Texture);
-    else if (Type == MODEL_RUNE_BLADE || Type == MODEL_DRAGON_SPEAR || Type == MODEL_ELEMENTAL_MACE ||
-             Type == MODEL_ELEMENTAL_SHIELD)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      o->HiddenMesh, Texture);
-    else if (Type >= MODEL_BATTLE_SCEPTER && Type <= MODEL_DIVINE_SCEPTER_OF_ARCHANGEL)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      o->HiddenMesh, Texture);
-    else if (Type == MODEL_FLAMBERGE)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      5);
-    }
-    else if (Type == MODEL_SWORD_BREAKER)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_IMPERIAL_SWORD)
-    {
-        b->RenderMesh(2, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_DEADLY_STAFF)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      -1, Texture);
-        o->BlendMesh = 1;
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_STAFF + 32)
-    {
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_FROST_BARRIER)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_GUARDIAN_SHILED)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_SERAPHIM_HELM)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_FAITH_HELM)
-    {
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_HELM + 53)
-    {
-        b->RenderMesh(2, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_CROSS_SHIELD)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_BEUROBA)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_CHROMATIC_STAFF)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_RAVEN_STICK)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_STRYKER_SCEPTER)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_AIR_LYN_BOW)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type >= MODEL_SACRED_GLOVE && Type <= MODEL_PHOENIX_SOUL_STAR)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_SACRED_HELM || Type == MODEL_STORM_HARD_HELM)
-    {
-        ::glColor3fv(b->BodyLight);
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PIERCING_HELM)
-    {
-        ::glColor3fv(b->BodyLight);
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_SACRED_ARMOR)
-    {
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_STORM_HARD_ARMOR)
-    {
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PIERCING_ARMOR)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PHOENIX_SOUL_HELMET)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PHOENIX_SOUL_ARMOR)
-    {
-        b->RenderMesh(2, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_ARMORINVEN_74)
-    {
-        if (RenderType & RENDER_METAL)
-        {
-            b->RenderMesh(0, RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderMesh(0, RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        b->RenderMesh(0, RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PHOENIX_SOUL_BOOTS)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      -1, Texture);
-    }
+    DrawPrimaryTintGeometry(b, o, Type, Alpha, RenderType, Texture);
 
     if (Type == MODEL_ELEMENTAL_MACE)
     {
         o->HiddenMesh = -1;
     }
 }
+
+
+namespace
+{
+bool DrawSecondaryTintSpecialWeapons(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType, int Texture)
+{
+    if (Type == MODEL_LEGENDARY_STAFF)
+    {
+        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                      1, Texture);
+        return true;
+    }
+    if (Type == MODEL_KNIGHT_BLADE)
+    {
+        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                      1, Texture);
+        return true;
+    }
+    if (Type == MODEL_DARK_REIGN_BLADE)
+    {
+        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                      0, Texture);
+        return true;
+    }
+    if (Type == MODEL_GRAND_SOUL_SHIELD || Type == MODEL_ELEMENTAL_SHIELD)
+    {
+        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                      -1, Texture);
+        return true;
+    }
+    if (Type == MODEL_ILLUSION_SORCERER_COVENANT)
+    {
+        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                      1, Texture);
+        return true;
+    }
+    if (Type == MODEL_POTION + 64)
+    {
+        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                      0, Texture);
+        return true;
+    }
+    if (Type == MODEL_FLAMBERGE)
+    {
+        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                      5, Texture);
+        return true;
+    }
+    return false;
+}
+
+bool DrawSecondaryTintShieldsAndClassicHelms(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType, int Texture)
+{
+    if (Type == MODEL_FROST_BARRIER)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_SERAPHIM_HELM)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_FAITH_HELM)
+    {
+        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_HELM + 53)
+    {
+        b->RenderMesh(2, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type >= MODEL_SACRED_GLOVE && Type <= MODEL_PHOENIX_SOUL_STAR)
+    {
+        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_SACRED_HELM || Type == MODEL_STORM_HARD_HELM)
+    {
+        ::glColor3fv(b->BodyLight);
+        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_PIERCING_HELM)
+    {
+        ::glColor3fv(b->BodyLight);
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    return false;
+}
+
+bool DrawSecondaryTintWandsAndMonkEquipment(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType, int Texture)
+{
+    if (Type == MODEL_SACRED_ARMOR)
+    {
+        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_STORM_HARD_ARMOR)
+    {
+        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_PIERCING_ARMOR)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_PHOENIX_SOUL_HELMET)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_PHOENIX_SOUL_ARMOR)
+    {
+        b->RenderMesh(2, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_ARMORINVEN_74)
+    {
+        b->RenderMesh(0, RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    if (Type == MODEL_PHOENIX_SOUL_BOOTS)
+    {
+        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+        return true;
+    }
+    return false;
+}
+
+void DrawSecondaryTintGeometry(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType, int Texture)
+{
+    if (DrawSecondaryTintSpecialWeapons(b, o, Type, Alpha, RenderType, Texture))
+        return;
+    if (DrawSecondaryTintShieldsAndClassicHelms(b, o, Type, Alpha, RenderType, Texture))
+        return;
+    if (DrawSecondaryTintWandsAndMonkEquipment(b, o, Type, Alpha, RenderType, Texture))
+        return;
+
+    b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                  -1, Texture);
+}
+} // namespace
 
 void RenderPartObjectBodyColor2(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType, float Bright, int Texture)
 {
@@ -3412,108 +3623,5 @@ void RenderPartObjectBodyColor2(BMD* b, OBJECT* o, int Type, float Alpha, int Re
     {
         PartObjectColor2(Type, Alpha, Bright, b->BodyLight, (RenderType & RENDER_EXTRA) ? true : false);
     }
-    if (Type == MODEL_LEGENDARY_STAFF)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      1, Texture);
-    else if (Type == MODEL_KNIGHT_BLADE)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      1, Texture);
-    else if (Type == MODEL_DARK_REIGN_BLADE)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      0, Texture);
-    else if (Type == MODEL_GRAND_SOUL_SHIELD || Type == MODEL_ELEMENTAL_SHIELD)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      -1, Texture);
-    else if (Type == MODEL_ILLUSION_SORCERER_COVENANT)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      1, Texture);
-    }
-    else if (Type == MODEL_POTION + 64)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      0, Texture);
-    }
-    else if (Type == MODEL_FLAMBERGE)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      5, Texture);
-    }
-    else if (Type == MODEL_FROST_BARRIER)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_SERAPHIM_HELM)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_FAITH_HELM)
-    {
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_HELM + 53)
-    {
-        b->RenderMesh(2, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type >= MODEL_SACRED_GLOVE && Type <= MODEL_PHOENIX_SOUL_STAR)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_SACRED_HELM || Type == MODEL_STORM_HARD_HELM)
-    {
-        ::glColor3fv(b->BodyLight);
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PIERCING_HELM)
-    {
-        ::glColor3fv(b->BodyLight);
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_SACRED_ARMOR)
-    {
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_STORM_HARD_ARMOR)
-    {
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PIERCING_ARMOR)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PHOENIX_SOUL_HELMET)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PHOENIX_SOUL_ARMOR)
-    {
-        b->RenderMesh(2, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_ARMORINVEN_74)
-    {
-        b->RenderMesh(0, RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PHOENIX_SOUL_BOOTS)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      -1, Texture);
-    }
+    DrawSecondaryTintGeometry(b, o, Type, Alpha, RenderType, Texture);
 }
-
