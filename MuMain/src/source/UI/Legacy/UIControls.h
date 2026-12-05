@@ -311,6 +311,7 @@ public:
 
 protected:
     virtual BOOL DoMouseAction();
+    BOOL DoListMouseAction(bool externalScrollBar);
     virtual void RemoveText();
     virtual void ComputeScrollBar();
     virtual void MoveRenderLine();
@@ -557,6 +558,7 @@ public:
     GUILDLOG_TEXT* GetSelectedText() { return (SLGetSelectLine() == m_TextList.end() ? NULL : &(*SLGetSelectLine())); }
 
 protected:
+    BOOL DoMouseAction() override { return DoListMouseAction(true); }
     virtual void RenderInterface();
     virtual BOOL RenderDataLine(int iLineNumber);
     virtual BOOL DoLineMouseAction(int iLineNumber);
@@ -575,6 +577,7 @@ public:
     GUILDLIST_TEXT* GetSelectedText() { return (SLGetSelectLine() == m_TextList.end() ? NULL : &(*SLGetSelectLine())); }
 
 protected:
+    BOOL DoMouseAction() override { return DoListMouseAction(true); }
     virtual void RenderInterface();
     virtual BOOL RenderDataLine(int iLineNumber);
     virtual BOOL DoLineMouseAction(int iLineNumber);
@@ -601,6 +604,7 @@ public:
     }
 
 protected:
+    BOOL DoMouseAction() override { return DoListMouseAction(true); }
     virtual void RenderInterface();
     virtual BOOL RenderDataLine(int iLineNumber);
     virtual BOOL DoLineMouseAction(int iLineNumber);

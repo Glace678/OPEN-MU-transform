@@ -2,6 +2,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "UI/Widgets/PanelCanvas.h"
 #include <cmath>
 #include "Core/Platform/GameTextDC.h"
 #include "Core/Input/FocusNavigator.h"
@@ -817,6 +818,11 @@ template <class T> BOOL CUITextListBox<T>::HandleMessage()
 
 template <class T> BOOL CUITextListBox<T>::DoMouseAction()
 {
+    return DoListMouseAction(false);
+}
+
+template <class T> BOOL CUITextListBox<T>::DoListMouseAction(bool externalScrollBar)
+{
     BOOL bResult = FALSE;
     if (m_bUseSelectLine == TRUE && g_dwKeyFocusUIID == GetUIID())
     {
@@ -874,7 +880,7 @@ template <class T> BOOL CUITextListBox<T>::DoMouseAction()
 
             int iNewTypePos_x = 0;
 
-            if (m_bUseNewUIScrollBar == TRUE)
+            if (!externalScrollBar && m_bUseNewUIScrollBar == TRUE)
             {
                 if (GetLineNum() < m_iNumRenderLine)
                     ;
@@ -930,7 +936,7 @@ template <class T> BOOL CUITextListBox<T>::DoMouseAction()
                     }
                 }
             }
-            else
+            else if (!externalScrollBar)
             {
                 if (m_bNewTypeScrollBar == TRUE)
                     iNewTypePos_x = 8;
@@ -5147,6 +5153,14 @@ int CUIGuildNoticeListBox::GetRenderLinePos_y(int iLineNumber)
         return (m_iPos_y - m_iHeight + (GetLineNum() - 1) * 13 - iLineNumber * 13 + 3);
 }
 
+namespace
+{
+int GuildColumn(float x)
+{
+    return UI::Layout::PanelCanvas::ForRates(g_fScreenRate_x, g_fScreenRate_y).TextWidth(x);
+}
+}
+
 BOOL CUIGuildNoticeListBox::RenderDataLine(int iLineNumber)
 {
     EnableAlphaTest();
@@ -5154,7 +5168,7 @@ BOOL CUIGuildNoticeListBox::RenderDataLine(int iLineNumber)
     if (SLGetSelectLineNum() == m_iCurrentRenderEndLine + iLineNumber + 1)
     {
         glColor4f(1.0f, 1.0f, 1.0f, 0.5f);
-        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13);
+        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13);
         glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         g_pRenderText->SetTextColor(0, 0, 0, 255);
     }
@@ -5165,10 +5179,10 @@ BOOL CUIGuildNoticeListBox::RenderDataLine(int iLineNumber)
     EnableTexture2D();
     g_pRenderText->SetBgColor(0);
 
-    int iPos_x = m_iPos_x + 4;
+    int iPos_x = m_iPos_x + GuildColumn(4);
     int iPos_y = GetRenderLinePos_y(iLineNumber);
 
-    g_pRenderText->RenderText(iPos_x, iPos_y, m_TextListIter->m_szContent, 0, 0, RT3_SORT_LEFT);
+    g_pRenderText->RenderText(iPos_x, iPos_y, m_TextListIter->m_szContent, m_iWidth - GuildColumn(17), 13, RT3_SORT_LEFT_FIT);
 
     DisableAlphaBlend();
 
@@ -5177,7 +5191,7 @@ BOOL CUIGuildNoticeListBox::RenderDataLine(int iLineNumber)
 
 BOOL CUIGuildNoticeListBox::DoLineMouseAction(int iLineNumber)
 {
-    if (::CheckMouseIn(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13))
+    if (::CheckMouseIn(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13))
     {
         if (MouseLButtonPush)
         {
@@ -5296,7 +5310,7 @@ void CUINewGuildMemberListBox::RenderInterface()
 
         EnableAlphaTest();
         SetLineColor(2);
-        RenderColor((float)m_iPos_x + m_iWidth - m_fScrollBarWidth + 1, m_fScrollBarRange_top, (float)1,
+        RenderColor((float)m_iPos_x + m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, m_fScrollBarRange_top, (float)1,
                     (float)m_fScrollBarRange_bottom - m_fScrollBarRange_top);
         RenderColor((float)m_iPos_x + m_iWidth, m_fScrollBarRange_top, (float)1,
                     (float)m_fScrollBarRange_bottom - m_fScrollBarRange_top);
@@ -5357,26 +5371,26 @@ BOOL CUINewGuildMemberListBox::RenderDataLine(int iLineNumber)
     if (iCharacterLevel == 0)
     {
         glColor4ub(255, 100, 50, 127);
-        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13);
+        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13);
         glColor4f(255, 255, 255, 255);
     }
     else if (iCharacterLevel == 1)
     {
         glColor4ub(255, 150, 80, 127);
-        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13);
+        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13);
         glColor4f(255, 255, 255, 255);
     }
     else if (iCharacterLevel == 2)
     {
         glColor4ub(255, 200, 100, 127);
-        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13);
+        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13);
         glColor4f(255, 255, 255, 255);
     }
 
     if (SLGetSelectLineNum() == m_iCurrentRenderEndLine + iLineNumber + 1)
     {
         glColor4f(1.0f, 1.0f, 1.0f, 0.5f);
-        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13);
+        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13);
         glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         g_pRenderText->SetTextColor(0, 0, 0, 255);
     }
@@ -5387,19 +5401,19 @@ BOOL CUINewGuildMemberListBox::RenderDataLine(int iLineNumber)
     EnableTexture2D();
     g_pRenderText->SetBgColor(0);
 
-    int iPos_x = m_iPos_x + 8;
+    int iPos_x = m_iPos_x + GuildColumn(8);
     int iPos_y = GetRenderLinePos_y(iLineNumber);
 
     wchar_t Text[MAX_TEXT_LENGTH + 1] = {0};
     mu_swprintf(Text, L"%ls", m_TextListIter->m_szID);
-    g_pRenderText->RenderText(iPos_x, iPos_y, Text);
+    g_pRenderText->RenderText(iPos_x, iPos_y, Text, GuildColumn(50), 13, RT3_SORT_LEFT_FIT);
 
     if (iCharacterLevel == 0)
-        g_pRenderText->RenderText(iPos_x + 45, iPos_y, I18N::Game::Master, 70, 0, RT3_SORT_CENTER);
+        g_pRenderText->RenderText(iPos_x + GuildColumn(53), iPos_y, I18N::Game::Master, GuildColumn(49), 13, RT3_SORT_CENTER_FIT);
     else if (iCharacterLevel == 1)
-        g_pRenderText->RenderText(iPos_x + 45, iPos_y, I18N::Game::AssistM, 70, 0, RT3_SORT_CENTER);
+        g_pRenderText->RenderText(iPos_x + GuildColumn(53), iPos_y, I18N::Game::AssistM, GuildColumn(49), 13, RT3_SORT_CENTER_FIT);
     else if (iCharacterLevel == 2)
-        g_pRenderText->RenderText(iPos_x + 45, iPos_y, I18N::Game::BattleM, 70, 0, RT3_SORT_CENTER);
+        g_pRenderText->RenderText(iPos_x + GuildColumn(53), iPos_y, I18N::Game::BattleM, GuildColumn(49), 13, RT3_SORT_CENTER_FIT);
 
     if (m_TextListIter->m_Server != 255 /* && m_TextListIter->m_Number != 0*/)
     {
@@ -5407,7 +5421,7 @@ BOOL CUINewGuildMemberListBox::RenderDataLine(int iLineNumber)
         g_pRenderText->SetTextColor(255, 196, 0, 255);
 
         mu_swprintf(Text, L"%d", m_TextListIter->m_Server + 1);
-        g_pRenderText->RenderText(m_iPos_x + m_iWidth - 30, iPos_y, Text);
+        g_pRenderText->RenderText(m_iPos_x + m_iWidth - GuildColumn(30), iPos_y, Text, GuildColumn(15), 13, RT3_SORT_LEFT_FIT);
     }
 
     DisableAlphaBlend();
@@ -5417,7 +5431,7 @@ BOOL CUINewGuildMemberListBox::RenderDataLine(int iLineNumber)
 
 BOOL CUINewGuildMemberListBox::DoLineMouseAction(int iLineNumber)
 {
-    if (::CheckMouseIn(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13))
+    if (::CheckMouseIn(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13))
     {
         if (MouseLButtonPush)
         {
@@ -5530,7 +5544,7 @@ void CUIUnionGuildListBox::RenderInterface()
 
         EnableAlphaTest();
         SetLineColor(2);
-        RenderColor((float)m_iPos_x + m_iWidth - m_fScrollBarWidth + 1, m_fScrollBarRange_top, (float)1,
+        RenderColor((float)m_iPos_x + m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, m_fScrollBarRange_top, (float)1,
                     (float)m_fScrollBarRange_bottom - m_fScrollBarRange_top);
         RenderColor((float)m_iPos_x + m_iWidth, m_fScrollBarRange_top, (float)1,
                     (float)m_fScrollBarRange_bottom - m_fScrollBarRange_top);
@@ -5580,7 +5594,7 @@ BOOL CUIUnionGuildListBox::RenderDataLine(int iLineNumber)
     if (SLGetSelectLineNum() == m_iCurrentRenderEndLine + iLineNumber + 1)
     {
         glColor4f(1.0f, 1.0f, 1.0f, 0.5f);
-        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13);
+        RenderColor(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13);
         glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
         g_pRenderText->SetTextColor(0, 0, 0, 255);
     }
@@ -5591,12 +5605,12 @@ BOOL CUIUnionGuildListBox::RenderDataLine(int iLineNumber)
     EnableTexture2D();
     g_pRenderText->SetBgColor(0);
 
-    int iPos_x = m_iPos_x + 4;
+    int iPos_x = m_iPos_x + GuildColumn(4);
     int iPos_y = GetRenderLinePos_y(iLineNumber);
 
     memcpy(GuildMark[MARK_EDIT].Mark, m_TextListIter->GuildMark, sizeof(BYTE) * 64);
     CreateGuildMark(MARK_EDIT);
-    RenderBitmap(BITMAP_GUILD, (float)iPos_x, (float)iPos_y, 8, 8);
+    RenderBitmap(BITMAP_GUILD, (float)iPos_x, (float)iPos_y, GuildColumn(8), 8);
     if (Hero->GuildMarkIndex >= 0)
         memcpy(GuildMark[MARK_EDIT].Mark, GuildMark[Hero->GuildMarkIndex].Mark, sizeof(BYTE) * 64);
     else
@@ -5604,10 +5618,10 @@ BOOL CUIUnionGuildListBox::RenderDataLine(int iLineNumber)
 
     wchar_t Text[MAX_TEXT_LENGTH + 1] = {0};
     mu_swprintf(Text, L"%ls", m_TextListIter->szName);
-    g_pRenderText->RenderText(iPos_x + 12, iPos_y, Text);
+    g_pRenderText->RenderText(iPos_x + GuildColumn(12), iPos_y, Text, GuildColumn(100), 13, RT3_SORT_LEFT_FIT);
 
     mu_swprintf(Text, L"%d", m_TextListIter->nMemberCount);
-    g_pRenderText->RenderText(iPos_x + 138, iPos_y, Text, 0, 0, RT3_WRITE_RIGHT_TO_LEFT);
+    g_pRenderText->RenderText(iPos_x + GuildColumn(138), iPos_y, Text, 0, 0, RT3_WRITE_RIGHT_TO_LEFT);
 
     DisableAlphaBlend();
 
@@ -5616,7 +5630,7 @@ BOOL CUIUnionGuildListBox::RenderDataLine(int iLineNumber)
 
 BOOL CUIUnionGuildListBox::DoLineMouseAction(int iLineNumber)
 {
-    if (::CheckMouseIn(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - m_fScrollBarWidth + 1, 13))
+    if (::CheckMouseIn(m_iPos_x, GetRenderLinePos_y(iLineNumber) - 3, m_iWidth - GuildColumn(m_fScrollBarWidth) + 1, 13))
     {
         if (MouseLButtonPush)
         {

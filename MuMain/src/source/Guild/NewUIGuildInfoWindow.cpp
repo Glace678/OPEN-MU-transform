@@ -3,6 +3,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "UI/NewUI/SidePanel.h"
 #include "NewUIGuildInfoWindow.h"
 #include "UI/NewUI/NewUISystem.h"
 #include "UI/NewUI/Dialogs/NewUICommonMessageBox.h"
@@ -27,8 +28,9 @@ extern MARK_t    GuildMark[MAX_MARKS];
 
 using namespace SEASON3B;
 
-void RenderText(wchar_t* text, int x, int y, int sx, int sy, DWORD color, DWORD backcolor, int sort)
+void SEASON3B::CNewUIGuildInfoWindow::RenderPanelText(wchar_t* text, int x, int y, int sx, int sy, DWORD color, DWORD backcolor, int sort)
 {
+    const auto panel = UI::Layout::SidePanel(m_Pos.x + GUILDINFO_WIDTH);
     g_pRenderText->SetFont(g_hFont);
 
     DWORD backuptextcolor     = g_pRenderText->GetTextColor();
@@ -40,7 +42,7 @@ void RenderText(wchar_t* text, int x, int y, int sx, int sy, DWORD color, DWORD 
         sort = RT3_SORT_CENTER_FIT;
     else if (sx > 0 && sort == RT3_SORT_LEFT)
         sort = RT3_SORT_LEFT_FIT;
-    g_pRenderText->RenderText(x, y, text, sx, sy, sort);
+    panel.Text(x, y, text, sx, sy, sort);
 
     g_pRenderText->SetTextColor(backuptextcolor);
     g_pRenderText->SetBgColor(backuptextbackcolor);
@@ -100,16 +102,13 @@ bool SEASON3B::CNewUIGuildInfoWindow::Create(CNewUIManager* pNewUIMng, int x, in
         m_Button[i].ChangeButtonImgState(true, IMAGE_GUILDINFO_BUTTON, true);
         m_Button[i].ChangeButtonInfo(0, 0, 64, 29);
     }
-    m_Button[BUTTON_GET_POSITION].SetPos(m_Pos.x + 3, m_Pos.y + 360);
-    m_Button[BUTTON_FREE_POSITION].SetPos(m_Pos.x + 64, m_Pos.y + 360);
-    m_Button[BUTTON_GET_OUT].SetPos(m_Pos.x + 125, m_Pos.y + 360);
     m_Button[BUTTON_GET_POSITION].ChangeText(&I18N::Game::Position);
     m_Button[BUTTON_FREE_POSITION].ChangeText(&I18N::Game::Dissolve);
     m_Button[BUTTON_GET_OUT].ChangeText(&I18N::Game::Release);
 
     m_BtnExit.ChangeButtonImgState(true, IMAGE_GUILDINFO_EXIT_BTN, false);
-    m_BtnExit.ChangeButtonInfo(m_Pos.x + 13, m_Pos.y + 392, 36, 29);
     m_BtnExit.ChangeToolTipText(&I18N::Game::Close388, true);
+    SetPos(x, y);
 
     Show(false);
 
@@ -145,10 +144,21 @@ void SEASON3B::CNewUIGuildInfoWindow::SetPos(int x, int y)
 {
     m_Pos.x = x;
     m_Pos.y = y;
+    if (!m_Button)
+        return;
+    const auto panel = UI::Layout::SidePanel(x + GUILDINFO_WIDTH);
+    panel.Button(m_Button[BUTTON_GET_POSITION], x + 3, y + 360, 64, 29);
+    panel.Button(m_Button[BUTTON_FREE_POSITION], x + 64, y + 360, 64, 29);
+    panel.Button(m_Button[BUTTON_GET_OUT], x + 125, y + 360, 64, 29);
+    panel.Button(m_Button[BUTTON_GUILD_OUT], x + 100, y + 350, 64, 29);
+    panel.Button(m_Button[BUTTON_UNION_CREATE], x + 30, y + 230, 64, 29);
+    panel.Button(m_Button[BUTTON_UNION_OUT], x + 100, y + 230, 64, 29);
+    panel.Button(m_BtnExit, x + 13, y + 392, 36, 29);
 }
 
 bool SEASON3B::CNewUIGuildInfoWindow::UpdateMouseEvent()
 {
+    const auto panel = UI::Layout::SidePanel(m_Pos.x + GUILDINFO_WIDTH);
     bool ret = true;
 
     if (SEASON3B::IsPress(VK_LBUTTON))
@@ -188,7 +198,7 @@ bool SEASON3B::CNewUIGuildInfoWindow::UpdateMouseEvent()
         m_UnionListBox.DoAction();
     }
 
-    if (CheckMouseIn(m_Pos.x, m_Pos.y, GUILDINFO_WIDTH, GUILDINFO_HEIGHT))
+    if (panel.Hit(m_Pos.x, m_Pos.y, GUILDINFO_WIDTH, GUILDINFO_HEIGHT))
     {
         return false;
     }
@@ -198,6 +208,7 @@ bool SEASON3B::CNewUIGuildInfoWindow::UpdateMouseEvent()
 
 bool SEASON3B::CNewUIGuildInfoWindow::Check_Btn()
 {
+    const auto panel = UI::Layout::SidePanel(m_Pos.x + GUILDINFO_WIDTH);
     if (m_BtnExit.UpdateMouseEvent() == true)
     {
         g_pNewUISystem->Hide(SEASON3B::INTERFACE_GUILDINFO);
@@ -205,7 +216,7 @@ bool SEASON3B::CNewUIGuildInfoWindow::Check_Btn()
         return false;
     }
     // Top-right corner close "X" (shared frame): hides + swallows the click.
-    if (g_pNewUISystem->HandleFrameCornerClose(m_Pos, SEASON3B::INTERFACE_GUILDINFO))
+    if (panel.CloseCorner(*g_pNewUISystem, m_Pos.x, m_Pos.y, INTERFACE_GUILDINFO))
     {
         m_EventState = EVENT_NONE;
         return false;
@@ -348,12 +359,13 @@ bool SEASON3B::CNewUIGuildInfoWindow::Check_Btn()
 
 bool SEASON3B::CNewUIGuildInfoWindow::Check_Mouse(int mx, int my)
 {
-    if (mx > m_Pos.x && mx < (m_Pos.x + GUILDINFO_WIDTH) && my > m_Pos.y && my < (m_Pos.y + GUILDINFO_HEIGHT))
+    const auto panel = UI::Layout::SidePanel(m_Pos.x + GUILDINFO_WIDTH);
+    if (mx >= panel.X(m_Pos.x) && mx < panel.X(m_Pos.x + GUILDINFO_WIDTH) && my > m_Pos.y && my < (m_Pos.y + GUILDINFO_HEIGHT))
     {
         for (int i = 0; i < 3; i++)
         {
             int Tab_Pos = i * 56;
-            if (mx > (m_Pos.x + 12 + Tab_Pos) && mx < (m_Pos.x + 12 + Tab_Pos + 56) && my > m_Pos.y &&
+            if (mx >= panel.X(m_Pos.x + 12 + Tab_Pos) && mx < panel.X(m_Pos.x + 12 + Tab_Pos + 56) && my > m_Pos.y &&
                 my < (m_Pos.y + 90))
             {
                 if (m_nCurrentTab != i)
@@ -387,26 +399,25 @@ bool SEASON3B::CNewUIGuildInfoWindow::Check_Mouse(int mx, int my)
     }
     if (m_nCurrentTab == 0)
     {
-        if (SEASON3B::CheckMouseIn(m_Pos.x + 163, m_Pos.y + 262 + m_Loc, 18, 33 + m_Loc) == true &&
+        if (panel.Hit(m_Pos.x + 163, m_Pos.y + 262 + m_Loc, 15, 30) == true &&
             m_EventState == EVENT_NONE)
         {
             m_EventState = EVENT_SCROLL_BTN_DOWN;
             if (m_BackUp == 0)
             {
-                m_BackUp = (262 + (MouseY - 262));
+                m_BackUp = MouseY - m_Loc;
             }
             return false;
         }
     }
     else if (m_nCurrentTab == 1)
     {
-        if ((MouseX > m_Pos.x + 166 && MouseX < (m_Pos.x + 181) && MouseY > m_Pos.y + 125 + m_Loc &&
-             MouseY < (m_Pos.y + 175 + m_Loc)) &&
+        if (panel.Hit(m_Pos.x + 166, m_Pos.y + 125 + m_Loc, 15, 30) &&
             m_EventState == EVENT_NONE)
         {
             m_EventState = EVENT_SCROLL_BTN_DOWN;
             if (m_BackUp == 0)
-                m_BackUp = (125 + (MouseY - 125));
+                m_BackUp = MouseY - m_Loc;
             return false;
         }
     }
@@ -472,15 +483,17 @@ bool SEASON3B::CNewUIGuildInfoWindow::Render()
 
 void SEASON3B::CNewUIGuildInfoWindow::RenderFrame()
 {
-    RenderImage(IMAGE_GUILDINFO_BACK, m_Pos.x, m_Pos.y, GUILDINFO_WIDTH, GUILDINFO_HEIGHT);
-    RenderImage(IMAGE_GUILDINFO_TOP, m_Pos.x, m_Pos.y, GUILDINFO_WIDTH, 64.f);
-    RenderImage(IMAGE_GUILDINFO_LEFT, m_Pos.x, m_Pos.y + 64, 21.f, 320.f);
-    RenderImage(IMAGE_GUILDINFO_RIGHT, m_Pos.x + GUILDINFO_WIDTH - 21, m_Pos.y + 64, 21.f, 320.f);
-    RenderImage(IMAGE_GUILDINFO_BOTTOM, m_Pos.x, m_Pos.y + GUILDINFO_HEIGHT - 45, GUILDINFO_WIDTH, 45.f);
+    const auto panel = UI::Layout::SidePanel(m_Pos.x + GUILDINFO_WIDTH);
+    panel.Image(IMAGE_GUILDINFO_BACK, m_Pos.x, m_Pos.y, GUILDINFO_WIDTH, GUILDINFO_HEIGHT);
+    panel.Image(IMAGE_GUILDINFO_TOP, m_Pos.x, m_Pos.y, GUILDINFO_WIDTH, 64.f);
+    panel.Image(IMAGE_GUILDINFO_LEFT, m_Pos.x, m_Pos.y + 64, 21.f, 320.f);
+    panel.Image(IMAGE_GUILDINFO_RIGHT, m_Pos.x + GUILDINFO_WIDTH - 21, m_Pos.y + 64, 21.f, 320.f);
+    panel.Image(IMAGE_GUILDINFO_BOTTOM, m_Pos.x, m_Pos.y + GUILDINFO_HEIGHT - 45, GUILDINFO_WIDTH, 45.f);
 }
 
 void SEASON3B::CNewUIGuildInfoWindow::RenderNoneGuild()
 {
+    const auto panel = UI::Layout::SidePanel(m_Pos.x + GUILDINFO_WIDTH);
     POINT ptOrigin = {m_Pos.x + 15, m_Pos.y + 38};
     ptOrigin.x += 10;
     ptOrigin.y += 8;
@@ -490,24 +503,25 @@ void SEASON3B::CNewUIGuildInfoWindow::RenderNoneGuild()
     g_pRenderText->SetTextColor(255, 255, 255, 255);
     g_pRenderText->SetBgColor(0);
     g_pRenderText->SetFont(g_hFontBold);
-    g_pRenderText->RenderText(m_Pos.x, m_Pos.y + 14, Text, 190, 14, RT3_SORT_CENTER_FIT);
+    panel.Text(m_Pos.x, m_Pos.y + 14, Text, 190, 14, RT3_SORT_CENTER_FIT);
 
     g_pRenderText->SetFont(g_hFont);
-    g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::TypeGuildInFrontOf, 160, 13, RT3_SORT_LEFT_FIT);
+    panel.Text(ptOrigin.x, ptOrigin.y, I18N::Game::TypeGuildInFrontOf, 160, 13, RT3_SORT_LEFT_FIT);
     ptOrigin.y += 15;
-    g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::TheGuildMasterYouWantToJoin, 160, 13, RT3_SORT_LEFT_FIT);
+    panel.Text(ptOrigin.x, ptOrigin.y, I18N::Game::TheGuildMasterYouWantToJoin, 160, 13, RT3_SORT_LEFT_FIT);
     ptOrigin.y += 15;
-    g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::AndYouCanJoinTheGuild, 160, 13, RT3_SORT_LEFT_FIT);
+    panel.Text(ptOrigin.x, ptOrigin.y, I18N::Game::AndYouCanJoinTheGuild, 160, 13, RT3_SORT_LEFT_FIT);
 
     m_BtnExit.Render();
 }
 
 void SEASON3B::CNewUIGuildInfoWindow::RenderTabButton()
 {
-    RenderImage(IMAGE_GUILDINFO_TAB_LIST, m_Pos.x + GuildConstants::UILayout::TAB_START_X,
+    const auto panel = UI::Layout::SidePanel(m_Pos.x + GUILDINFO_WIDTH);
+    panel.Image(IMAGE_GUILDINFO_TAB_LIST, m_Pos.x + GuildConstants::UILayout::TAB_START_X,
                 m_Pos.y + GuildConstants::UILayout::TAB_START_Y, 166.f, GuildConstants::UILayout::TAB_HEIGHT);
     int Tab_Pos = m_nCurrentTab * GuildConstants::UILayout::TAB_WIDTH;
-    RenderImage(IMAGE_GUILDINFO_TAB_POINT, m_Pos.x + GuildConstants::UILayout::TAB_START_X + Tab_Pos,
+    panel.Image(IMAGE_GUILDINFO_TAB_POINT, m_Pos.x + GuildConstants::UILayout::TAB_START_X + Tab_Pos,
                 m_Pos.y + GuildConstants::UILayout::TAB_START_Y,
                 static_cast<float>(GuildConstants::UILayout::TAB_WIDTH),
                 static_cast<float>(GuildConstants::UILayout::TAB_HEIGHT));
@@ -515,6 +529,7 @@ void SEASON3B::CNewUIGuildInfoWindow::RenderTabButton()
 
 void SEASON3B::CNewUIGuildInfoWindow::Render_Text()
 {
+    const auto panel = UI::Layout::SidePanel(m_Pos.x + GUILDINFO_WIDTH);
     if (!Hero)
     {
         return;
@@ -525,13 +540,13 @@ void SEASON3B::CNewUIGuildInfoWindow::Render_Text()
     wchar_t Text[300] = {0};
     POINT   ptOrigin;
     StringCchCopy(Text, std::size(Text), I18N::Game::Guild);
-    RenderText(Text, m_Pos.x, m_Pos.y + 12, 190, 0, 0xFFFFFFFF, 0x00000000, RT3_SORT_CENTER);
+    RenderPanelText(Text, m_Pos.x, m_Pos.y + 12, 190, 0, 0xFFFFFFFF, 0x00000000, RT3_SORT_CENTER);
     ptOrigin.x = m_Pos.x + 35;
     ptOrigin.y = m_Pos.y + 48;
 
     g_pRenderText->SetTextColor(200, 255, 100, 255);
     mu_swprintf_trunc(Text, L"%ls ( Score:%d )", guildName, GuildTotalScore);
-    g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, Text, 120, 0, RT3_SORT_CENTER);
+    panel.Text(ptOrigin.x, ptOrigin.y, Text, 120, 0, RT3_SORT_CENTER);
 
     glColor4f(0.6f, 0.6f, 0.6f, 1.f);
 
@@ -540,7 +555,7 @@ void SEASON3B::CNewUIGuildInfoWindow::Render_Text()
         glColor4f(1.f, 1.f, 1.f, 1.f);
     }
     StringCchCopy(Text, std::size(Text), I18N::Game::Guild);
-    RenderText(Text,
+    RenderPanelText(Text,
                m_Pos.x + 13 + (static_cast<int>(GuildConstants::GuildTab::INFO) * GuildConstants::UILayout::TAB_WIDTH),
                m_Pos.y + 76, GuildConstants::UILayout::TAB_WIDTH, 0, 0xFFFFFFFF, 0x00000000, RT3_SORT_CENTER);
     glColor4f(0.6f, 0.6f, 0.6f, 1.f);
@@ -550,7 +565,7 @@ void SEASON3B::CNewUIGuildInfoWindow::Render_Text()
         glColor4f(1.f, 1.f, 1.f, 1.f);
     }
     StringCchCopy(Text, std::size(Text), I18N::Game::Members);
-    RenderText(Text,
+    RenderPanelText(Text,
                m_Pos.x + 13 +
                    (static_cast<int>(GuildConstants::GuildTab::MEMBERS) * GuildConstants::UILayout::TAB_WIDTH),
                m_Pos.y + 76, GuildConstants::UILayout::TAB_WIDTH, 0, 0xFFFFFFFF, 0x00000000, RT3_SORT_CENTER);
@@ -561,14 +576,13 @@ void SEASON3B::CNewUIGuildInfoWindow::Render_Text()
         glColor4f(1.f, 1.f, 1.f, 1.f);
     }
     StringCchCopy(Text, std::size(Text), I18N::Game::Alliance);
-    RenderText(Text,
+    RenderPanelText(Text,
                m_Pos.x + 13 + (static_cast<int>(GuildConstants::GuildTab::UNION) * GuildConstants::UILayout::TAB_WIDTH),
                m_Pos.y + 76, GuildConstants::UILayout::TAB_WIDTH, 0, 0xFFFFFFFF, 0x00000000, RT3_SORT_CENTER);
     glColor4f(0.6f, 0.6f, 0.6f, 1.f);
 
     if (m_nCurrentTab == static_cast<int>(GuildConstants::GuildTab::INFO))
     {
-        m_Button[BUTTON_GUILD_OUT].SetPos(m_Pos.x + 100, m_Pos.y + 350);
         if (Hero->GuildStatus == G_MASTER)
         {
             m_Button[BUTTON_GUILD_OUT].ChangeText(&I18N::Game::Disband);
@@ -579,19 +593,19 @@ void SEASON3B::CNewUIGuildInfoWindow::Render_Text()
         }
 
         StringCchCopy(Text, std::size(Text), I18N::Game::GuildAnnouncement);
-        RenderText(Text, m_Pos.x + 22, m_Pos.y + 249, 40, 0, _ARGB(255, 255, 185, 1), 0x00000000, RT3_SORT_CENTER);
+        RenderPanelText(Text, m_Pos.x + 22, m_Pos.y + 249, 40, 0, _ARGB(255, 255, 185, 1), 0x00000000, RT3_SORT_CENTER);
 
-        m_GuildNotice.SetSize(160, 80);
-        m_GuildNotice.SetPosition(m_Pos.x + 15, m_Pos.y + 264 + m_GuildNotice.GetHeight());
+        m_GuildNotice.SetSize(panel.Width(160), 80);
+        m_GuildNotice.SetPosition(panel.X(m_Pos.x + 15), m_Pos.y + 264 + m_GuildNotice.GetHeight());
         m_GuildNotice.Render();
 
         int Nm_Loc = m_Pos.y + 169;
         mu_swprintf_trunc(Text, L"%ls :", I18N::Game::GuildCreationDate);
-        RenderText(Text, m_Pos.x + 22, Nm_Loc, 40, 0, 0xFFFFFFFF, 0x00000000, RT3_SORT_LEFT);
+        RenderPanelText(Text, m_Pos.x + 22, Nm_Loc, 40, 0, 0xFFFFFFFF, 0x00000000, RT3_SORT_LEFT);
         Nm_Loc += 13;
 
         mu_swprintf_trunc(Text, I18N::Game::GuildScoreD, GuildTotalScore);
-        RenderText(Text, m_Pos.x + 22, Nm_Loc, 80, 0, 0xFFFFFFFF, 0x00000000, RT3_SORT_LEFT);
+        RenderPanelText(Text, m_Pos.x + 22, Nm_Loc, 80, 0, 0xFFFFFFFF, 0x00000000, RT3_SORT_LEFT);
 
         Nm_Loc += 13;
         if (Hero->GuildStatus == G_MASTER)
@@ -615,40 +629,38 @@ void SEASON3B::CNewUIGuildInfoWindow::Render_Text()
         {
             mu_swprintf_trunc(Text, I18N::Game::GuildMemberD, g_nGuildMemberCount);
         }
-        RenderText(Text, m_Pos.x + 22, Nm_Loc, 80, 0, 0xFFFFFFFF, 0x00000000, RT3_SORT_LEFT);
+        RenderPanelText(Text, m_Pos.x + 22, Nm_Loc, 80, 0, 0xFFFFFFFF, 0x00000000, RT3_SORT_LEFT);
 
         Nm_Loc += 13;
         mu_swprintf_trunc(Text, L"%ls : %ls", I18N::Game::HostilityGuild,
                           m_RivalGuildName[0] ? m_RivalGuildName : I18N::Game::None);
-        RenderText(Text, m_Pos.x + 22, Nm_Loc, 0, 0, 0xFFFFFFFF, 0x00000000, RT3_SORT_LEFT);
+        RenderPanelText(Text, m_Pos.x + 22, Nm_Loc, 0, 0, 0xFFFFFFFF, 0x00000000, RT3_SORT_LEFT);
     }
     else if (m_nCurrentTab == static_cast<int>(GuildConstants::GuildTab::MEMBERS))
     {
         glColor4f(1.f, 1.f, 1.f, 1.f);
-        RenderText((wchar_t*)I18N::Game::Name, m_Pos.x + 24, m_Pos.y + 112, 40, 0, 0xFFFFFFFF, 0x00000000,
+        RenderPanelText((wchar_t*)I18N::Game::Name, m_Pos.x + 24, m_Pos.y + 112, 40, 0, 0xFFFFFFFF, 0x00000000,
                    RT3_SORT_LEFT);
-        RenderText((wchar_t*)I18N::Game::Position, m_Pos.x + 89, m_Pos.y + 112, 40, 0, 0xFFFFFFFF, 0x00000000,
+        RenderPanelText((wchar_t*)I18N::Game::Position, m_Pos.x + 89, m_Pos.y + 112, 40, 0, 0xFFFFFFFF, 0x00000000,
                    RT3_SORT_LEFT);
-        RenderText((wchar_t*)I18N::Game::Server, m_Pos.x + 126, m_Pos.y + 112, 40, 0, 0xFFFFFFFF, 0x00000000,
+        RenderPanelText((wchar_t*)I18N::Game::Server, m_Pos.x + 126, m_Pos.y + 112, 40, 0, 0xFFFFFFFF, 0x00000000,
                    RT3_SORT_LEFT);
 
-        m_GuildMember.SetSize(GuildConstants::UILayout::MEMBER_BOX_WIDTH, GuildConstants::UILayout::MEMBER_BOX_HEIGHT);
-        m_GuildMember.SetPosition(m_Pos.x + 13, m_Pos.y + 123 + m_GuildMember.GetHeight());
+        m_GuildMember.SetSize(panel.Width(GuildConstants::UILayout::MEMBER_BOX_WIDTH), GuildConstants::UILayout::MEMBER_BOX_HEIGHT);
+        m_GuildMember.SetPosition(panel.X(m_Pos.x + 13), m_Pos.y + 123 + m_GuildMember.GetHeight());
         m_GuildMember.Render();
     }
     else if (m_nCurrentTab == static_cast<int>(GuildConstants::GuildTab::UNION))
     {
         //BUTTON_UNION_CREATE
         glColor4f(1.f, 1.f, 1.f, 1.f);
-        m_Button[BUTTON_UNION_CREATE].SetPos(m_Pos.x + 30, m_Pos.y + 230);
-        m_Button[BUTTON_UNION_OUT].SetPos(m_Pos.x + 100, m_Pos.y + 230);
         m_Button[BUTTON_UNION_CREATE].ChangeText(&I18N::Game::DisbandAlliance);
         m_Button[BUTTON_UNION_OUT].ChangeText(&I18N::Game::DisbandGuildAlliance);
         if (hasValidMark && GuildMark[Hero->GuildMarkIndex].UnionName[0] != 0)
         {
-            RenderText((wchar_t*)I18N::Game::NAME, m_Pos.x + 34, m_Pos.y + 115, 40, 0, 0xFFFFFFFF, 0x00000000,
+            RenderPanelText((wchar_t*)I18N::Game::NAME, m_Pos.x + 34, m_Pos.y + 115, 40, 0, 0xFFFFFFFF, 0x00000000,
                        RT3_SORT_LEFT);
-            RenderText((wchar_t*)I18N::Game::Members, m_Pos.x + 140, m_Pos.y + 115, 40, 0, 0xFFFFFFFF, 0x00000000,
+            RenderPanelText((wchar_t*)I18N::Game::Members, m_Pos.x + 140, m_Pos.y + 115, 40, 0, 0xFFFFFFFF, 0x00000000,
                        RT3_SORT_LEFT);
         }
     }
@@ -656,76 +668,77 @@ void SEASON3B::CNewUIGuildInfoWindow::Render_Text()
 
 void SEASON3B::CNewUIGuildInfoWindow::Render_Guild_History()
 {
+    const auto panel = UI::Layout::SidePanel(m_Pos.x + GUILDINFO_WIDTH);
     for (int x = m_Pos.x + 73; x < m_Pos.x + 73 + 42; x++)
     {
-        RenderImage(IMAGE_GUILDINFO_TOP_PIXEL, x, m_Pos.y + 104, 1, 14);
-        RenderImage(IMAGE_GUILDINFO_BOTTOM_PIXEL, x, m_Pos.y + 104 + 34, 1, 14);
+        panel.Image(IMAGE_GUILDINFO_TOP_PIXEL, x, m_Pos.y + 104, 1, 14);
+        panel.Image(IMAGE_GUILDINFO_BOTTOM_PIXEL, x, m_Pos.y + 104 + 34, 1, 14);
     }
     for (int y = m_Pos.y + 104; y < m_Pos.y + 104 + 42; y++)
     {
-        RenderImage(IMAGE_GUILDINFO_LEFT_PIXEL, m_Pos.x + 70, y, 14, 1);
-        RenderImage(IMAGE_GUILDINFO_RIGHT_PIXEL, m_Pos.x + 105, y, 14, 1);
+        panel.Image(IMAGE_GUILDINFO_LEFT_PIXEL, m_Pos.x + 70, y, 14, 1);
+        panel.Image(IMAGE_GUILDINFO_RIGHT_PIXEL, m_Pos.x + 105, y, 14, 1);
     }
 
-    RenderImage(IMAGE_GUILDINFO_TOP_LEFT, m_Pos.x + 70, m_Pos.y + 104, 14, 14);
-    RenderImage(IMAGE_GUILDINFO_TOP_RIGHT, m_Pos.x + 105, m_Pos.y + 104, 14, 14);
-    RenderImage(IMAGE_GUILDINFO_BOTTOM_LEFT, m_Pos.x + 70, m_Pos.y + 138, 14, 14);
-    RenderImage(IMAGE_GUILDINFO_BOTTOM_RIGHT, m_Pos.x + 105, m_Pos.y + 138, 14, 14);
+    panel.Image(IMAGE_GUILDINFO_TOP_LEFT, m_Pos.x + 70, m_Pos.y + 104, 14, 14);
+    panel.Image(IMAGE_GUILDINFO_TOP_RIGHT, m_Pos.x + 105, m_Pos.y + 104, 14, 14);
+    panel.Image(IMAGE_GUILDINFO_BOTTOM_LEFT, m_Pos.x + 70, m_Pos.y + 138, 14, 14);
+    panel.Image(IMAGE_GUILDINFO_BOTTOM_RIGHT, m_Pos.x + 105, m_Pos.y + 138, 14, 14);
 
     if (Hero && Hero->GuildMarkIndex >= 0 && Hero->GuildMarkIndex < MAX_MARKS)
     {
         CreateGuildMark(Hero->GuildMarkIndex);
-        RenderBitmap(BITMAP_GUILD, m_Pos.x + 74, m_Pos.y + 106, 39, 39);
+        panel.Bitmap(BITMAP_GUILD, m_Pos.x + 74, m_Pos.y + 106, 39, 39);
     }
 
     for (int x = m_Pos.x + 12; x < m_Pos.x + 12 + 166; x++)
     {
-        RenderImage(IMAGE_GUILDINFO_TOP_PIXEL, x, m_Pos.y + 159, 1, 14);
-        RenderImage(IMAGE_GUILDINFO_BOTTOM_PIXEL, x, m_Pos.y + 159 + 56, 1, 14);
+        panel.Image(IMAGE_GUILDINFO_TOP_PIXEL, x, m_Pos.y + 159, 1, 14);
+        panel.Image(IMAGE_GUILDINFO_BOTTOM_PIXEL, x, m_Pos.y + 159 + 56, 1, 14);
     }
 
     for (int y = m_Pos.y + 159; y < m_Pos.y + 159 + 65; y++)
     {
-        RenderImage(IMAGE_GUILDINFO_LEFT_PIXEL, m_Pos.x + 10, y, 14, 1);
-        RenderImage(IMAGE_GUILDINFO_RIGHT_PIXEL, m_Pos.x + 167, y, 14, 1);
+        panel.Image(IMAGE_GUILDINFO_LEFT_PIXEL, m_Pos.x + 10, y, 14, 1);
+        panel.Image(IMAGE_GUILDINFO_RIGHT_PIXEL, m_Pos.x + 167, y, 14, 1);
     }
 
-    RenderImage(IMAGE_GUILDINFO_TOP_LEFT, m_Pos.x + 10, m_Pos.y + 159, 14, 14);
-    RenderImage(IMAGE_GUILDINFO_TOP_RIGHT, m_Pos.x + 167, m_Pos.y + 159, 14, 14);
-    RenderImage(IMAGE_GUILDINFO_BOTTOM_LEFT, m_Pos.x + 10, m_Pos.y + 215, 14, 14);
-    RenderImage(IMAGE_GUILDINFO_BOTTOM_RIGHT, m_Pos.x + 167, m_Pos.y + 215, 14, 14);
+    panel.Image(IMAGE_GUILDINFO_TOP_LEFT, m_Pos.x + 10, m_Pos.y + 159, 14, 14);
+    panel.Image(IMAGE_GUILDINFO_TOP_RIGHT, m_Pos.x + 167, m_Pos.y + 159, 14, 14);
+    panel.Image(IMAGE_GUILDINFO_BOTTOM_LEFT, m_Pos.x + 10, m_Pos.y + 215, 14, 14);
+    panel.Image(IMAGE_GUILDINFO_BOTTOM_RIGHT, m_Pos.x + 167, m_Pos.y + 215, 14, 14);
 
     glColor4ub(0, 0, 0, 255);
-    RenderColor(m_Pos.x + 11, m_Pos.y + 260, 165, 84);
+    panel.Color(m_Pos.x + 11, m_Pos.y + 260, 165, 84);
     EndRenderColor();
 
     for (int x = m_Pos.x + 12; x < m_Pos.x + 12 + 165; x++)
     {
         if (x > 73)
-            RenderImage(IMAGE_GUILDINFO_TOP_PIXEL, x, m_Pos.y + 260, 1, 14);
-        RenderImage(IMAGE_GUILDINFO_BOTTOM_PIXEL, x, m_Pos.y + 260 + 74, 1, 14);
+            panel.Image(IMAGE_GUILDINFO_TOP_PIXEL, x, m_Pos.y + 260, 1, 14);
+        panel.Image(IMAGE_GUILDINFO_BOTTOM_PIXEL, x, m_Pos.y + 260 + 74, 1, 14);
     }
 
     for (int y = m_Pos.y + 260; y < m_Pos.y + 260 + 82; y++)
     {
-        RenderImage(IMAGE_GUILDINFO_LEFT_PIXEL, m_Pos.x + 10, y, 14, 1);
-        RenderImage(IMAGE_GUILDINFO_RIGHT_PIXEL, m_Pos.x + 167, y, 14, 1);
+        panel.Image(IMAGE_GUILDINFO_LEFT_PIXEL, m_Pos.x + 10, y, 14, 1);
+        panel.Image(IMAGE_GUILDINFO_RIGHT_PIXEL, m_Pos.x + 167, y, 14, 1);
     }
-    RenderImage(IMAGE_GUILDINFO_TOP_RIGHT, m_Pos.x + 167, m_Pos.y + 260, 14, 14);
-    RenderImage(IMAGE_GUILDINFO_BOTTOM_LEFT, m_Pos.x + 10, m_Pos.y + 334, 14, 14);
-    RenderImage(IMAGE_GUILDINFO_BOTTOM_RIGHT, m_Pos.x + 167, m_Pos.y + 334, 14, 14);
-    RenderImage(IMAGE_GUILDINFO_TAB_HEAD, m_Pos.x + 11, m_Pos.y + 237, 63.f, 25.f);
+    panel.Image(IMAGE_GUILDINFO_TOP_RIGHT, m_Pos.x + 167, m_Pos.y + 260, 14, 14);
+    panel.Image(IMAGE_GUILDINFO_BOTTOM_LEFT, m_Pos.x + 10, m_Pos.y + 334, 14, 14);
+    panel.Image(IMAGE_GUILDINFO_BOTTOM_RIGHT, m_Pos.x + 167, m_Pos.y + 334, 14, 14);
+    panel.Image(IMAGE_GUILDINFO_TAB_HEAD, m_Pos.x + 11, m_Pos.y + 237, 63.f, 25.f);
 
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 
-    RenderImage(IMAGE_GUILDINFO_SCROLL_TOP, m_Pos.x + 167, 262, 7, 3);
+    panel.Image(IMAGE_GUILDINFO_SCROLL_TOP, m_Pos.x + 167, m_Pos.y + 262, 7, 3);
 
     for (int i = 0; i < 7; i++)
     {
-        RenderImage(IMAGE_GUILDINFO_SCROLL_MIDDLE, m_Pos.x + 167, 261 + (float)(i * 10 + 4), 7, 15);
+        panel.Image(IMAGE_GUILDINFO_SCROLL_MIDDLE, m_Pos.x + 167, m_Pos.y + 261 + (float)(i * 10 + 4), 7, 15);
     }
 
-    RenderImage(IMAGE_GUILDINFO_SCROLL_BOTTOM, m_Pos.x + 167, 338, 7, 3);
+    panel.Image(IMAGE_GUILDINFO_SCROLL_BOTTOM, m_Pos.x + 167, m_Pos.y + 338, 7, 3);
 
     int Line = 0;
     if (m_EventState == EVENT_SCROLL_BTN_DOWN && m_BackUp > 0)
@@ -750,7 +763,7 @@ void SEASON3B::CNewUIGuildInfoWindow::Render_Guild_History()
     else
         glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 
-    RenderImage(IMAGE_GUILDINFO_SCROLLBAR_ON, m_Pos.x + 163, 262 + m_Loc, 15, 30);
+    panel.Image(IMAGE_GUILDINFO_SCROLLBAR_ON, m_Pos.x + 163, m_Pos.y + 262 + m_Loc, 15, 30);
 
     m_GuildNotice.Scrolling(Line);
 
@@ -759,14 +772,15 @@ void SEASON3B::CNewUIGuildInfoWindow::Render_Guild_History()
 
 void SEASON3B::CNewUIGuildInfoWindow::RenderScrollBar()
 {
+    const auto panel = UI::Layout::SidePanel(m_Pos.x + GUILDINFO_WIDTH);
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 
-    RenderImage(IMAGE_GUILDINFO_SCROLL_TOP, m_Pos.x + 170, 125, 7, 3);
+    panel.Image(IMAGE_GUILDINFO_SCROLL_TOP, m_Pos.x + 170, m_Pos.y + 125, 7, 3);
 
     for (int i = 0; i < 22; i++)
-        RenderImage(IMAGE_GUILDINFO_SCROLL_MIDDLE, m_Pos.x + 170, 124 + (float)(i * 10 + 4), 7, 15);
+        panel.Image(IMAGE_GUILDINFO_SCROLL_MIDDLE, m_Pos.x + 170, m_Pos.y + 124 + (float)(i * 10 + 4), 7, 15);
 
-    RenderImage(IMAGE_GUILDINFO_SCROLL_BOTTOM, m_Pos.x + 170, 352, 7, 3);
+    panel.Image(IMAGE_GUILDINFO_SCROLL_BOTTOM, m_Pos.x + 170, m_Pos.y + 352, 7, 3);
 
     int Line = 0;
 
@@ -791,13 +805,14 @@ void SEASON3B::CNewUIGuildInfoWindow::RenderScrollBar()
         glColor4f(0.7f, 0.7f, 0.7f, 1.0f);
     else
         glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-    RenderImage(IMAGE_GUILDINFO_SCROLLBAR_ON, m_Pos.x + 166, 125 + m_Loc, 15, 30);
+    panel.Image(IMAGE_GUILDINFO_SCROLLBAR_ON, m_Pos.x + 166, m_Pos.y + 125 + m_Loc, 15, 30);
 
     m_GuildMember.Scrolling(Line);
 }
 
 void SEASON3B::CNewUIGuildInfoWindow::Render_Guild_Info()
 {
+    const auto panel = UI::Layout::SidePanel(m_Pos.x + GUILDINFO_WIDTH);
     POINT ptOrigin = {m_Pos.x + 15, m_Pos.y + 98};
 
     if (!Hero || Hero->GuildMarkIndex < 0 || Hero->GuildMarkIndex >= MAX_MARKS ||
@@ -808,60 +823,60 @@ void SEASON3B::CNewUIGuildInfoWindow::Render_Guild_Info()
 
         g_pRenderText->SetTextColor(255, 255, 255, 255);
         g_pRenderText->SetBgColor(0);
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::ToMakeTheAlliance, 160, 13, RT3_SORT_LEFT_FIT);
+        panel.Text(ptOrigin.x, ptOrigin.y, I18N::Game::ToMakeTheAlliance, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 15;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::FaceTheGuildMaster, 160, 13, RT3_SORT_LEFT_FIT);
+        panel.Text(ptOrigin.x, ptOrigin.y, I18N::Game::FaceTheGuildMaster, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 15;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::OfDesiredGuildForGuildAlliance, 160, 13, RT3_SORT_LEFT_FIT);
+        panel.Text(ptOrigin.x, ptOrigin.y, I18N::Game::OfDesiredGuildForGuildAlliance, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 15;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::EnterAllianceOrGuildAlliance, 160, 13, RT3_SORT_LEFT_FIT);
+        panel.Text(ptOrigin.x, ptOrigin.y, I18N::Game::EnterAllianceOrGuildAlliance, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 15;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::ButtonInCommandWindow, 160, 13, RT3_SORT_LEFT_FIT);
+        panel.Text(ptOrigin.x, ptOrigin.y, I18N::Game::ButtonInCommandWindow, 160, 13, RT3_SORT_LEFT_FIT);
 
         ptOrigin.y += 25;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::IfTheOppositeIsNotAGuild, 160, 13, RT3_SORT_LEFT_FIT);
+        panel.Text(ptOrigin.x, ptOrigin.y, I18N::Game::IfTheOppositeIsNotAGuild, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 15;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::AllianceOppositeAllianceShould, 160, 13, RT3_SORT_LEFT_FIT);
+        panel.Text(ptOrigin.x, ptOrigin.y, I18N::Game::AllianceOppositeAllianceShould, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 15;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::BeTheMainAllianceForCreating, 160, 13, RT3_SORT_LEFT_FIT);
+        panel.Text(ptOrigin.x, ptOrigin.y, I18N::Game::BeTheMainAllianceForCreating, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 20;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::GuildAllianceRequestThe, 160, 13, RT3_SORT_LEFT_FIT);
+        panel.Text(ptOrigin.x, ptOrigin.y, I18N::Game::GuildAllianceRequestThe, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 15;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::RegistrationToOppositeAlliance, 160, 13, RT3_SORT_LEFT_FIT);
+        panel.Text(ptOrigin.x, ptOrigin.y, I18N::Game::RegistrationToOppositeAlliance, 160, 13, RT3_SORT_LEFT_FIT);
         ptOrigin.y += 15;
-        g_pRenderText->RenderText(ptOrigin.x, ptOrigin.y, I18N::Game::IfTheOppositeIsGuildAlliance, 160, 13, RT3_SORT_LEFT_FIT);
+        panel.Text(ptOrigin.x, ptOrigin.y, I18N::Game::IfTheOppositeIsGuildAlliance, 160, 13, RT3_SORT_LEFT_FIT);
 
         g_pRenderText->SetTextColor(0xFFFFFFFF);
     }
     else
     {
         glColor4ub(21, 21, 21, 150);
-        RenderColor(m_Pos.x + 12, m_Pos.y + 12 + 113, 165, 85);
+        panel.Color(m_Pos.x + 12, m_Pos.y + 12 + 113, 165, 85);
 
         glColor4ub(59, 59, 59, 150);
-        RenderColor(m_Pos.x + 12, m_Pos.y + 12 + 98, 165, 15);
+        panel.Color(m_Pos.x + 12, m_Pos.y + 12 + 98, 165, 15);
         EndRenderColor();
 
         for (int x = m_Pos.x + 12; x < m_Pos.x + 12 + 166; x++)
         {
-            RenderImage(IMAGE_GUILDINFO_TOP_PIXEL, x, m_Pos.y + 109, 1, 14);
-            RenderImage(IMAGE_GUILDINFO_BOTTOM_PIXEL, x, m_Pos.y + 109 + 92, 1, 14);
+            panel.Image(IMAGE_GUILDINFO_TOP_PIXEL, x, m_Pos.y + 109, 1, 14);
+            panel.Image(IMAGE_GUILDINFO_BOTTOM_PIXEL, x, m_Pos.y + 109 + 92, 1, 14);
         }
         for (int y = m_Pos.y + 109; y < m_Pos.y + 109 + 100; y++)
         {
-            RenderImage(IMAGE_GUILDINFO_LEFT_PIXEL, m_Pos.x + 10, y, 14, 1);
-            RenderImage(IMAGE_GUILDINFO_RIGHT_PIXEL, m_Pos.x + 167, y, 14, 1);
+            panel.Image(IMAGE_GUILDINFO_LEFT_PIXEL, m_Pos.x + 10, y, 14, 1);
+            panel.Image(IMAGE_GUILDINFO_RIGHT_PIXEL, m_Pos.x + 167, y, 14, 1);
         }
 
-        RenderImage(IMAGE_GUILDINFO_TOP_LEFT, m_Pos.x + 10, m_Pos.y + 109, 14, 14);
-        RenderImage(IMAGE_GUILDINFO_TOP_RIGHT, m_Pos.x + 167, m_Pos.y + 109, 14, 14);
-        RenderImage(IMAGE_GUILDINFO_BOTTOM_LEFT, m_Pos.x + 10, m_Pos.y + 201, 14, 14);
-        RenderImage(IMAGE_GUILDINFO_BOTTOM_RIGHT, m_Pos.x + 167, m_Pos.y + 201, 14, 14);
+        panel.Image(IMAGE_GUILDINFO_TOP_LEFT, m_Pos.x + 10, m_Pos.y + 109, 14, 14);
+        panel.Image(IMAGE_GUILDINFO_TOP_RIGHT, m_Pos.x + 167, m_Pos.y + 109, 14, 14);
+        panel.Image(IMAGE_GUILDINFO_BOTTOM_LEFT, m_Pos.x + 10, m_Pos.y + 201, 14, 14);
+        panel.Image(IMAGE_GUILDINFO_BOTTOM_RIGHT, m_Pos.x + 167, m_Pos.y + 201, 14, 14);
 
         EndRenderColor();
 
-        m_UnionListBox.SetSize(160, 80);
-        m_UnionListBox.SetPosition(m_Pos.x + 15, m_Pos.y + 210);
+        m_UnionListBox.SetSize(panel.Width(160), 80);
+        m_UnionListBox.SetPosition(panel.X(m_Pos.x + 15), m_Pos.y + 210);
         m_UnionListBox.Render();
 
         EnableAlphaTest();
@@ -873,27 +888,28 @@ void SEASON3B::CNewUIGuildInfoWindow::Render_Guild_Info()
 
 void SEASON3B::CNewUIGuildInfoWindow::Render_Guild_Enum()
 {
+    const auto panel = UI::Layout::SidePanel(m_Pos.x + GUILDINFO_WIDTH);
     glColor4ub(21, 21, 21, 150);
-    RenderColor(m_Pos.x + 12, m_Pos.y + 12 + 113, 165, 232);
+    panel.Color(m_Pos.x + 12, m_Pos.y + 12 + 113, 165, 232);
     glColor4ub(59, 59, 59, 150);
-    RenderColor(m_Pos.x + 12, m_Pos.y + 12 + 93, 165, 20);
+    panel.Color(m_Pos.x + 12, m_Pos.y + 12 + 93, 165, 20);
     EndRenderColor();
 
     for (int x = m_Pos.x + 12; x < m_Pos.x + 177; x++)
     {
-        RenderImage(IMAGE_GUILDINFO_TOP_PIXEL, x, m_Pos.y + 93 + 12, 1, 14);
-        RenderImage(IMAGE_GUILDINFO_BOTTOM_PIXEL, x, m_Pos.y + 3 + 344, 1, 14);
+        panel.Image(IMAGE_GUILDINFO_TOP_PIXEL, x, m_Pos.y + 93 + 12, 1, 14);
+        panel.Image(IMAGE_GUILDINFO_BOTTOM_PIXEL, x, m_Pos.y + 3 + 344, 1, 14);
     }
     for (int y = m_Pos.y + 12 + 93; y < m_Pos.y + 12 + 344; y++)
     {
-        RenderImage(IMAGE_GUILDINFO_LEFT_PIXEL, m_Pos.x + 8, y, 14, 1);
-        RenderImage(IMAGE_GUILDINFO_RIGHT_PIXEL, m_Pos.x + 168, y, 14, 1);
+        panel.Image(IMAGE_GUILDINFO_LEFT_PIXEL, m_Pos.x + 8, y, 14, 1);
+        panel.Image(IMAGE_GUILDINFO_RIGHT_PIXEL, m_Pos.x + 168, y, 14, 1);
     }
 
-    RenderImage(IMAGE_GUILDINFO_TOP_LEFT, m_Pos.x + 8, m_Pos.y + 105, 14, 14);
-    RenderImage(IMAGE_GUILDINFO_TOP_RIGHT, m_Pos.x + 168, m_Pos.y + 105, 14, 14);
-    RenderImage(IMAGE_GUILDINFO_BOTTOM_LEFT, m_Pos.x + 8, m_Pos.y + 347, 14, 14);
-    RenderImage(IMAGE_GUILDINFO_BOTTOM_RIGHT, m_Pos.x + 168, m_Pos.y + 347, 14, 14);
+    panel.Image(IMAGE_GUILDINFO_TOP_LEFT, m_Pos.x + 8, m_Pos.y + 105, 14, 14);
+    panel.Image(IMAGE_GUILDINFO_TOP_RIGHT, m_Pos.x + 168, m_Pos.y + 105, 14, 14);
+    panel.Image(IMAGE_GUILDINFO_BOTTOM_LEFT, m_Pos.x + 8, m_Pos.y + 347, 14, 14);
+    panel.Image(IMAGE_GUILDINFO_BOTTOM_RIGHT, m_Pos.x + 168, m_Pos.y + 347, 14, 14);
 
     if (Hero->GuildStatus == G_MASTER)
     {

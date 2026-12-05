@@ -119,6 +119,11 @@ int DragPixels(CNewUIInventoryCtrl& source, CNewUIInventoryCtrl& destination, CN
 
 int RunInventoryFramebufferProof()
 {
+    if (std::getenv("MU_GUILD_FRAME_PROOF"))
+    {
+        extern int RunGuildFramebufferProof();
+        return RunGuildFramebufferProof();
+    }
     g_bWndActive = true;
     WebzenScene(g_hDC);
     if (SceneFlag != LOG_IN_SCENE)

@@ -48,6 +48,6 @@ python3 MuMain/tests/ui/typography_framebuffer_measure.py /path/to/Data /path/to
 ```
 
 本次帧使用 Clang 19 Release、SDL offscreen 和 Mesa llvmpipe；候选客户端二进制的
-SHA-256 是 `3b2f720f4fc07c27420f2676eeda202f9c0776ab0201eaac007804bd8943e0a4`。
+SHA-256 是 `b560cf9bd934c3981a8cf9f5c7e55f638ed897f0429bc19d7d47e638ab364ed6`。
 
 其他界面的具体范围、原生库存拖放验证及未覆盖状态见[覆盖矩阵](ui-typography-coverage.zh-CN.md)。

@@ -1444,7 +1444,8 @@ if(ENABLE_FRAMEBUFFER_CAPTURE_TESTS)
   if(BUILD_TESTING AND NOT ANDROID AND NOT OHOS AND NOT IOS)
     target_sources(Main PRIVATE "${CMAKE_SOURCE_DIR}/tests/ui/OptionsRenderProof.cpp"
       "${CMAKE_SOURCE_DIR}/tests/ui/TypographyFrameProof.cpp"
-      "${CMAKE_SOURCE_DIR}/tests/ui/InventoryFramebufferProof.cpp")
+      "${CMAKE_SOURCE_DIR}/tests/ui/InventoryFramebufferProof.cpp"
+      "${CMAKE_SOURCE_DIR}/tests/ui/GuildFramebufferProof.cpp")
     target_compile_definitions(Main PRIVATE MU_OPTIONS_RENDER_PROOF=1 MU_INVENTORY_FRAME_PROOF=1)
   endif()
 endif()
