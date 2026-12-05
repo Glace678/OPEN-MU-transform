@@ -245,10 +245,7 @@ bool SaveTerrainAttribute(wchar_t* FileName, int iMap)
     {
         wchar_t Text[256];
         mu_swprintf_s(Text, std::size(Text), L"%ls file not found.", FileName);
-        g_ErrorReport.Write(Text);
-        g_ErrorReport.Write(L"\r\n");
-        MessageBox(g_hWnd, Text, NULL, MB_OK);
-        SendMessage(g_hWnd, WM_DESTROY, 0, 0);
+        ReportTerrainHeightFailure(Text);
         return false;
     }
     // Write the same layout, width and encoding which OpenTerrainAttribute parses: a four byte
@@ -386,21 +383,6 @@ bool SaveTerrainMapping(wchar_t* FileName, int iMapNumber)
         auto Alpha = (unsigned char)(TerrainMappingAlpha[i] * 255.f);
         fwrite(&Alpha, 1, 1, fp);
     }
-    /*
-#ifndef BATTLE_CASTLE
-    for(i=0;i<MAX_GROUNDS;i++)
-    {
-        GROUND *o = &Grounds[i];
-        if(o->Live)
-        {
-            fwrite(&o->Type ,2,1,fp);
-            fwrite(&o->x    ,1,1,fp);
-            fwrite(&o->y    ,1,1,fp);
-            fwrite(&o->Angle,1,1,fp);
-        }
-    }
-#endif// BATTLE_CASTLE
-*/
     fclose(fp);
 
     {
@@ -625,37 +607,67 @@ bool IsTerrainHeightExtMap(int iWorld)
     return (iWorld == WD_42CHANGEUP3RD_2ND || gMapManager.IsPKField() || iWorld == WD_66DOPPLEGANGER2);
 }
 
+namespace
+{
+constexpr int kPalettedHeaderBytes = 1080;
+
+void BuildHeightFilePath(const wchar_t* filename, wchar_t (&path)[256])
+{
+    wchar_t stem[256]{};
+    const auto maxCopy = std::size(stem) - 1;
+    for (std::size_t i = 0; i < maxCopy && filename[i] != L'\0'; ++i)
+    {
+        stem[i] = filename[i];
+        stem[i + 1] = L'\0';
+        if (filename[i] == L'.')
+            break;
+    }
+    _snwprintf(path, std::size(path) - 1, L"Data\\%lsOZB", stem);
+}
+
+void ReportTerrainHeightFailure(wchar_t* Text)
+{
+    g_ErrorReport.Write(Text);
+    g_ErrorReport.Write(L"\r\n");
+    MessageBox(g_hWnd, Text, NULL, MB_OK);
+    SendMessage(g_hWnd, WM_DESTROY, 0, 0);
+}
+
+void DecodePalettedTerrainHeight(const unsigned char* Buffer)
+{
+    memcpy(BMPHeader, Buffer, kPalettedHeaderBytes);
+
+    for (int i = 0; i < 256; i++)
+    {
+        const unsigned char* src    = &Buffer[kPalettedHeaderBytes + i * 256];
+        float*               dst    = &BackTerrainHeight[i * 256];
+        const float          factor = (gMapManager.WorldActive == WD_55LOGINSCENE) ? 3.0f : 1.5f;
+        for (int j = 0; j < 256; j++)
+        {
+            *dst = (float)(*src) * factor;
+            src++;
+            dst++;
+        }
+    }
+
+}
+} // namespace
+
 bool OpenTerrainHeight(wchar_t* filename)
 {
     if (!filename)
         return false;
 
-    const int Index        = 1080;
-    const int Size         = 256 * 256 + Index;
-    wchar_t   FileName[256]    = {};
-    wchar_t   NewFileName[256] = {};
-
-    const size_t maxCopy = std::size(NewFileName) - 1;
-    for (size_t i = 0; i < maxCopy && filename[i] != L'\0'; i++)
-    {
-        NewFileName[i]     = filename[i];
-        NewFileName[i + 1] = L'\0';
-        if (filename[i] == L'.')
-            break;
-    }
-
-    _snwprintf(FileName, std::size(FileName) - 1, L"Data\\%lsOZB", NewFileName);
-
+    constexpr int Size = TERRAIN_SIZE * TERRAIN_SIZE + kPalettedHeaderBytes;
+    wchar_t FileName[256]{};
+    BuildHeightFilePath(filename, FileName);
     FILE*   fp;
     errno_t err = _wfopen_s(&fp, FileName, L"rb");
     if (err != 0 || fp == NULL)
     {
         wchar_t Text[256];
         mu_swprintf_s(Text, std::size(Text), L"%ls file not found.", FileName);
-        g_ErrorReport.Write(Text);
-        g_ErrorReport.Write(L"\r\n");
-        MessageBox(g_hWnd, Text, NULL, MB_OK);
-        SendMessage(g_hWnd, WM_DESTROY, 0, 0);
+        ReportTerrainHeightFailure(Text);
         return false;
     }
 
@@ -664,10 +676,7 @@ bool OpenTerrainHeight(wchar_t* filename)
         fclose(fp);
         wchar_t Text[256];
         mu_swprintf_s(Text, std::size(Text), L"Failed to seek in %ls.", FileName);
-        g_ErrorReport.Write(Text);
-        g_ErrorReport.Write(L"\r\n");
-        MessageBox(g_hWnd, Text, NULL, MB_OK);
-        SendMessage(g_hWnd, WM_DESTROY, 0, 0);
+        ReportTerrainHeightFailure(Text);
         return false;
     }
 
@@ -679,10 +688,7 @@ bool OpenTerrainHeight(wchar_t* filename)
         wchar_t Text[256];
         mu_swprintf_s(Text, std::size(Text), L"%ls is too small (%ld bytes, needs %ld).", FileName, fileSize,
                       RequiredSize);
-        g_ErrorReport.Write(Text);
-        g_ErrorReport.Write(L"\r\n");
-        MessageBox(g_hWnd, Text, NULL, MB_OK);
-        SendMessage(g_hWnd, WM_DESTROY, 0, 0);
+        ReportTerrainHeightFailure(Text);
         return false;
     }
 
@@ -691,10 +697,7 @@ bool OpenTerrainHeight(wchar_t* filename)
         fclose(fp);
         wchar_t Text[256];
         mu_swprintf_s(Text, std::size(Text), L"Failed to rewind %ls.", FileName);
-        g_ErrorReport.Write(Text);
-        g_ErrorReport.Write(L"\r\n");
-        MessageBox(g_hWnd, Text, NULL, MB_OK);
-        SendMessage(g_hWnd, WM_DESTROY, 0, 0);
+        ReportTerrainHeightFailure(Text);
         return false;
     }
 
@@ -708,28 +711,11 @@ bool OpenTerrainHeight(wchar_t* filename)
         wchar_t Text[256];
         mu_swprintf_s(Text, std::size(Text), L"Failed to read %ls (expected %d bytes, got %zu).", FileName, Size,
                       readBytes);
-        g_ErrorReport.Write(Text);
-        g_ErrorReport.Write(L"\r\n");
-        MessageBox(g_hWnd, Text, NULL, MB_OK);
-        SendMessage(g_hWnd, WM_DESTROY, 0, 0);
+        ReportTerrainHeightFailure(Text);
         return false;
     }
 
-    memcpy(BMPHeader, Buffer, Index);
-
-    for (int i = 0; i < 256; i++)
-    {
-        const unsigned char* src    = &Buffer[Index + i * 256];
-        float*               dst    = &BackTerrainHeight[i * 256];
-        const float          factor = (gMapManager.WorldActive == WD_55LOGINSCENE) ? 3.0f : 1.5f;
-        for (int j = 0; j < 256; j++)
-        {
-            *dst = (float)(*src) * factor;
-            src++;
-            dst++;
-        }
-    }
-
+    DecodePalettedTerrainHeight(Buffer);
     delete[] Buffer;
     Render::Terrain::VisibilityRuntime::InvalidateAll();
     return true;
@@ -778,30 +764,14 @@ bool OpenTerrainHeightNew(const wchar_t* strFilename)
     if (!strFilename)
         return false;
 
-    wchar_t FileName[256]    = {};
-    wchar_t NewFileName[256] = {};
-
-    const size_t maxCopy = std::size(NewFileName) - 1;
-    for (size_t i = 0; i < maxCopy && strFilename[i] != L'\0'; ++i)
-    {
-        NewFileName[i]     = strFilename[i];
-        NewFileName[i + 1] = L'\0';
-
-        if (strFilename[i] == L'.')
-            break;
-    }
-
-    _snwprintf(FileName, std::size(FileName) - 1, L"Data\\%lsOZB", NewFileName);
-
+    wchar_t FileName[256]{};
+    BuildHeightFilePath(strFilename, FileName);
     FILE* fp = _wfopen(FileName, L"rb");
     if (!fp)
     {
         wchar_t Text[256];
         mu_swprintf_s(Text, std::size(Text), L"%ls file not found.", FileName);
-        g_ErrorReport.Write(Text);
-        g_ErrorReport.Write(L"\r\n");
-        MessageBox(g_hWnd, Text, NULL, MB_OK);
-        SendMessage(g_hWnd, WM_DESTROY, 0, 0);
+        ReportTerrainHeightFailure(Text);
         return false;
     }
 
@@ -819,10 +789,7 @@ bool OpenTerrainHeightNew(const wchar_t* strFilename)
         wchar_t Text[256];
         mu_swprintf_s(Text, std::size(Text), L"%ls is too small (%ld bytes, needs %ld).", FileName, fileSize,
                       requiredBytes);
-        g_ErrorReport.Write(Text);
-        g_ErrorReport.Write(L"\r\n");
-        MessageBox(g_hWnd, Text, NULL, MB_OK);
-        SendMessage(g_hWnd, WM_DESTROY, 0, 0);
+        ReportTerrainHeightFailure(Text);
         return false;
     }
 
@@ -936,15 +903,14 @@ void AddTerrainHeight(float xf, float yf, float Height, int Range, float* Buffer
             float xd = xf - sxf;
             float yd = yf - syf;
             float lf = (rf - sqrtf(xd * xd + yd * yd)) / rf;
-            if (lf > 0.f)
+            if (!(lf > 0.f))
+                continue;
+            Buffer[TERRAIN_INDEX_REPEAT(sxi, syi)] += Height * lf;
+            if (Buffer == BackTerrainHeight)
             {
-                Buffer[TERRAIN_INDEX_REPEAT(sxi, syi)] += Height * lf;
-                if (Buffer == BackTerrainHeight)
-                {
-                    const int column = sxi & TERRAIN_SIZE_MASK;
-                    const int row = syi & TERRAIN_SIZE_MASK;
-                    Render::Terrain::VisibilityRuntime::InvalidateVertex(column, row);
-                }
+                const int column = sxi & TERRAIN_SIZE_MASK;
+                const int row = syi & TERRAIN_SIZE_MASK;
+                Render::Terrain::VisibilityRuntime::InvalidateVertex(column, row);
             }
         }
     }
@@ -1067,10 +1033,10 @@ void DestroyTerrainVBO()
     }
 }
 
-void CreateTerrainVBO()
+namespace
 {
-    DestroyTerrainVBO();
-
+std::vector<float> BuildTerrainPositions()
+{
     std::vector<float> positions(TERRAIN_SIZE * TERRAIN_SIZE * 3);
     for (int y = 0; y < TERRAIN_SIZE; ++y)
     {
@@ -1083,6 +1049,11 @@ void CreateTerrainVBO()
         }
     }
 
+    return positions;
+}
+
+std::vector<GLuint> BuildTerrainIndices()
+{
     std::vector<GLuint> indices;
     indices.reserve((TERRAIN_SIZE - 1) * (TERRAIN_SIZE - 1) * 6);
     for (int y = 0; y < TERRAIN_SIZE - 1; ++y)
@@ -1105,6 +1076,17 @@ void CreateTerrainVBO()
             indices.push_back(idx3);
         }
     }
+
+    return indices;
+}
+} // namespace
+
+void CreateTerrainVBO()
+{
+    DestroyTerrainVBO();
+
+    const auto positions = BuildTerrainPositions();
+    const auto indices = BuildTerrainIndices();
 
     if (!LoadTerrainGLFunctions())
         return;
@@ -1169,53 +1151,59 @@ void UploadTerrainLightVBO()
     if (bound) fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
+namespace
+{
+float MeasureLodTileNormals(int x, int y)
+{
+    vec3_t NormalMin, NormalMax;
+    NormalMin[0] = 1.f;
+    NormalMin[1] = 1.f;
+    NormalMin[2] = 1.f;
+    NormalMax[0] = -1.f;
+    NormalMax[1] = -1.f;
+    NormalMax[2] = -1.f;
+    for (int i = 0; i < 4; i++)
+    {
+        for (int j = 0; j < 4; j++)
+        {
+            vec3_t v1, v2, v3;
+            Vector((x + j) * TERRAIN_SCALE, (y + i) * TERRAIN_SCALE,
+                   BackTerrainHeight[TERRAIN_INDEX_REPEAT(x + j, y + i)], v1);
+            Vector((x + j + 1) * TERRAIN_SCALE, (y + i) * TERRAIN_SCALE,
+                   BackTerrainHeight[TERRAIN_INDEX_REPEAT(x + j + 1, y + i)], v2);
+            Vector((x + j + 1) * TERRAIN_SCALE, (y + i + 1) * TERRAIN_SCALE,
+                   BackTerrainHeight[TERRAIN_INDEX_REPEAT(x + j + 1, y + i + 1)], v3);
+
+            int Index = TERRAIN_INDEX(x + j, y + i);
+            FaceNormalize(v1, v2, v3, TerrainNormal[Index]);
+
+            vec3_t* Normal = &TerrainNormal[Index];
+            if (NormalMin[0] > (*Normal)[0])
+                NormalMin[0] = (*Normal)[0];
+            if (NormalMax[0] < (*Normal)[0])
+                NormalMax[0] = (*Normal)[0];
+            if (NormalMin[1] > (*Normal)[1])
+                NormalMin[1] = (*Normal)[1];
+            if (NormalMax[1] < (*Normal)[1])
+                NormalMax[1] = (*Normal)[1];
+            if (NormalMin[2] > (*Normal)[2])
+                NormalMin[2] = (*Normal)[2];
+            if (NormalMax[2] < (*Normal)[2])
+                NormalMax[2] = (*Normal)[2];
+        }
+    }
+    return maxf(maxf(absf(NormalMax[0] - NormalMin[0]), absf(NormalMax[1] - NormalMin[1])),
+                       absf(NormalMax[2] - NormalMin[2]));
+}
+}
+
 void CreateLodBuffer()
 {
     for (int y = 0; y < TERRAIN_SIZE; y += 4)
     {
         for (int x = 0; x < TERRAIN_SIZE; x += 4)
         {
-            vec3_t NormalMin, NormalMax;
-            NormalMin[0] = 1.f;
-            NormalMin[1] = 1.f;
-            NormalMin[2] = 1.f;
-            NormalMax[0] = -1.f;
-            NormalMax[1] = -1.f;
-            NormalMax[2] = -1.f;
-            for (int i = 0; i < 4; i++)
-            {
-                for (int j = 0; j < 4; j++)
-                {
-                    vec3_t v1, v2, v3, v4;
-                    Vector((x + j) * TERRAIN_SCALE, (y + i) * TERRAIN_SCALE,
-                           BackTerrainHeight[TERRAIN_INDEX_REPEAT(x + j, y + i)], v1);
-                    Vector((x + j + 1) * TERRAIN_SCALE, (y + i) * TERRAIN_SCALE,
-                           BackTerrainHeight[TERRAIN_INDEX_REPEAT(x + j + 1, y + i)], v2);
-                    Vector((x + j + 1) * TERRAIN_SCALE, (y + i + 1) * TERRAIN_SCALE,
-                           BackTerrainHeight[TERRAIN_INDEX_REPEAT(x + j + 1, y + i + 1)], v3);
-                    Vector((x + j) * TERRAIN_SCALE, (y + i + 1) * TERRAIN_SCALE,
-                           BackTerrainHeight[TERRAIN_INDEX_REPEAT(x + j, y + i + 1)], v4);
-
-                    int Index = TERRAIN_INDEX(x + j, y + i);
-                    FaceNormalize(v1, v2, v3, TerrainNormal[Index]);
-
-                    vec3_t* Normal = &TerrainNormal[Index];
-                    if (NormalMin[0] > (*Normal)[0])
-                        NormalMin[0] = (*Normal)[0];
-                    if (NormalMax[0] < (*Normal)[0])
-                        NormalMax[0] = (*Normal)[0];
-                    if (NormalMin[1] > (*Normal)[1])
-                        NormalMin[1] = (*Normal)[1];
-                    if (NormalMax[1] < (*Normal)[1])
-                        NormalMax[1] = (*Normal)[1];
-                    if (NormalMin[2] > (*Normal)[2])
-                        NormalMin[2] = (*Normal)[2];
-                    if (NormalMax[2] < (*Normal)[2])
-                        NormalMax[2] = (*Normal)[2];
-                }
-            }
-            float Delta = maxf(maxf(absf(NormalMax[0] - NormalMin[0]), absf(NormalMax[1] - NormalMin[1])),
-                               absf(NormalMax[2] - NormalMin[2]));
+            const float Delta = MeasureLodTileNormals(x, y);
             if (DetailLowEnable == true)
             {
                 LodBuffer[y / 4 * 64 + x / 4] = 4;
@@ -1301,25 +1289,17 @@ void PrefixTerrainHeight()
         {
             int lod = LodBuffer[((y) & 63) * 64 + ((x) & 63)];
             PrefixTerrainHeightEdge(x, y, lod, BackTerrainHeight);
-            if (lod >= 2)
+            if (lod < 2)
+                continue;
+            if (lod >= 4)
             {
-                if (lod >= 4)
-                {
-                    InterpolationHeight(lod, x * 4, y * 4, 2, BackTerrainHeight);
-                    InterpolationWidth(lod, x * 4, y * 4, 2, BackTerrainHeight);
-                }
-                if (lod >= 2)
-                {
-                    InterpolationHeight(lod, x * 4, y * 4, 1, BackTerrainHeight);
-                    InterpolationWidth(lod, x * 4, y * 4, 1, BackTerrainHeight);
-                    InterpolationHeight(lod, x * 4, y * 4, 3, BackTerrainHeight);
-                    InterpolationWidth(lod, x * 4, y * 4, 3, BackTerrainHeight);
-                    /*InterpolationCross(1,x*4+1,y*4+1);
-                    InterpolationCross(1,x*4+1,y*4+3);
-                    InterpolationCross(1,x*4+3,y*4+1);
-                    InterpolationCross(1,x*4+3,y*4+3);*/
-                }
+                InterpolationHeight(lod, x * 4, y * 4, 2, BackTerrainHeight);
+                InterpolationWidth(lod, x * 4, y * 4, 2, BackTerrainHeight);
             }
+            InterpolationHeight(lod, x * 4, y * 4, 1, BackTerrainHeight);
+            InterpolationWidth(lod, x * 4, y * 4, 1, BackTerrainHeight);
+            InterpolationHeight(lod, x * 4, y * 4, 3, BackTerrainHeight);
+            InterpolationWidth(lod, x * 4, y * 4, 3, BackTerrainHeight);
         }
     }
 }
@@ -1892,216 +1872,229 @@ static void FlushTerrainBuckets()
     g_TerrainBucketCount = 0;
 }
 
-void RenderTerrainFace(float xf, float yf, int xi, int yi, float lodf)
+namespace
 {
-    RenderTerrainVisual(xi, yi);
+bool AllTerrainCornersOpaque()
+{
+    return TerrainMappingAlpha[TerrainIndex1] >= 1.f && TerrainMappingAlpha[TerrainIndex2] >= 1.f &&
+           TerrainMappingAlpha[TerrainIndex3] >= 1.f && TerrainMappingAlpha[TerrainIndex4] >= 1.f;
+}
 
-    if (TerrainFlag != TERRAIN_MAP_GRASS)
+bool AnyTerrainCornerHasAlpha()
+{
+    return TerrainMappingAlpha[TerrainIndex1] > 0.f || TerrainMappingAlpha[TerrainIndex2] > 0.f ||
+           TerrainMappingAlpha[TerrainIndex3] > 0.f || TerrainMappingAlpha[TerrainIndex4] > 0.f;
+}
+
+void EmitCrywolfSplash(float xf, float yf, int texture, bool allCornersOpaque)
+{
+    // TASK-30 phase 1: Crywolf-1st base-layer water splash particles (FaceTexture's
+    // WD_34CRYWOLF_1ST && Texture==5 check specifically, not the broader baseIsWater).
+    if (!allCornersOpaque && gMapManager.WorldActive == WD_34CRYWOLF_1ST && texture == 5 &&
+        Hero != nullptr && rand_fps_check(50))
     {
-        if (TerrainShader::Instance().IsCreated())
-        {
-            if (xi >= 0 && xi < TERRAIN_SIZE - 1 && yi >= 0 && yi < TERRAIN_SIZE - 1)
-            {
-                int        tex1         = TerrainMappingLayer1[TerrainIndex1];
-                int        tex2         = TerrainMappingLayer2[TerrainIndex1];
-                const int  originalTex1 = tex1;
-                const int  originalTex2 = tex2;
-                const bool allCornersOpaque =
-                    TerrainMappingAlpha[TerrainIndex1] >= 1.f && TerrainMappingAlpha[TerrainIndex2] >= 1.f &&
-                    TerrainMappingAlpha[TerrainIndex3] >= 1.f && TerrainMappingAlpha[TerrainIndex4] >= 1.f;
+        vec3_t Pos, Light;
+        Vector(0.30f, 0.40f, 0.20f, Light);
+        float sx = xf * TERRAIN_SCALE + (float)((rand() % 100 + 1) * 1.0f);
+        float sy = yf * TERRAIN_SCALE + (float)((rand() % 100 + 1) * 1.0f);
+        Vector(sx, sy, Hero->Object.Position[2] + 10.f, Pos);
+        CreateParticle(BITMAP_SPOT_WATER, Pos, Hero->Object.Angle, Light, 0);
+    }
 
-                // TASK-30 phase 1/2: base-layer "Water" flag, ported from FaceTexture()'s condition —
-                // only meaningful when this tile isn't the "fully Layer2" case (Water is only ever set
-                // on the Layer1/else branch in the legacy code, matches !allCornersOpaque here).
-                const bool baseIsWater =
-                    !allCornersOpaque &&
-                    (originalTex1 == 5 || (originalTex1 == 11 && (gMapManager.IsPKField() || IsDoppelGanger2())));
+}
 
-                // TASK-30 phase 1: Crywolf-1st base-layer water splash particles (FaceTexture's
-                // WD_34CRYWOLF_1ST && Texture==5 check specifically, not the broader baseIsWater).
-                if (!allCornersOpaque && gMapManager.WorldActive == WD_34CRYWOLF_1ST && originalTex1 == 5 &&
-                    Hero != nullptr && rand_fps_check(50))
-                {
-                    vec3_t Pos, Light;
-                    Vector(0.30f, 0.40f, 0.20f, Light);
-                    float sx = xf * TERRAIN_SCALE + (float)((rand() % 100 + 1) * 1.0f);
-                    float sy = yf * TERRAIN_SCALE + (float)((rand() % 100 + 1) * 1.0f);
-                    Vector(sx, sy, Hero->Object.Position[2] + 10.f, Pos);
-                    CreateParticle(BITMAP_SPOT_WATER, Pos, Hero->Object.Angle, Light, 0);
-                }
+void QueueShaderTerrainTile(float xf, float yf, int xi, int yi)
+{
+    if (xi < 0 || xi >= TERRAIN_SIZE - 1 || yi < 0 || yi >= TERRAIN_SIZE - 1)
+        return;
+    int        tex1         = TerrainMappingLayer1[TerrainIndex1];
+    int        tex2         = TerrainMappingLayer2[TerrainIndex1];
+    const int  originalTex1 = tex1;
+    const int  originalTex2 = tex2;
+    const bool allCornersOpaque = AllTerrainCornersOpaque();
 
-                // TASK-30 phase 1: Atlans/Doppelganger3 substitute the overlay with animated water
-                // whenever this tile's Layer2 is water — ported from the legacy overlay-blend special
-                // case (RenderTerrainFace, non-VBO branch). Applied before the alpha collapse below so
-                // both a full-Layer2 tile and a partially-blended tile correctly show animated water.
-                // Legacy passes Water=false explicitly for this case — the animation comes from
-                // WaterTextureNumber cycling which static bitmap is bound, not UV scroll — so
-                // overlayIsWater stays false here (no phase-2 scroll needed on top).
-                bool overlayIsWater;
-                if ((gMapManager.WorldActive == WD_7ATLANSE || IsDoppelGanger3()) && originalTex2 == 5)
-                {
-                    tex2           = BITMAP_WATER - BITMAP_MAPTILE + WaterTextureNumber;
-                    overlayIsWater = false;
-                }
-                else
-                {
-                    // TASK-30 phase 2: generic alpha-blend overlay path. Legacy's Water flag for this
-                    // pass carries over from the base's value and is only cleared if the overlay's own
-                    // texture isn't water (ZzzLodTerrain.cpp ~1794-1798) — i.e. both layers must be
-                    // water for the overlay pass to animate.
-                    overlayIsWater = baseIsWater && (originalTex2 == 5);
-                }
+    // A fully opaque second layer uses no scrolling base texture.
+    const bool baseIsWater =
+        !allCornersOpaque &&
+        (originalTex1 == 5 || (originalTex1 == 11 && (gMapManager.IsPKField() || IsDoppelGanger2())));
 
-                if (allCornersOpaque)
-                {
-                    tex1 = tex2;
-                }
-                else if (TerrainMappingAlpha[TerrainIndex1] <= 0.f && TerrainMappingAlpha[TerrainIndex2] <= 0.f &&
-                         TerrainMappingAlpha[TerrainIndex3] <= 0.f && TerrainMappingAlpha[TerrainIndex4] <= 0.f)
-                {
-                    tex2 = tex1;
-                }
+    EmitCrywolfSplash(xf, yf, originalTex1, allCornersOpaque);
 
-                BITMAP_t* b1 = &Bitmaps[BITMAP_MAPTILE + tex1];
-                BITMAP_t* b2 = &Bitmaps[BITMAP_MAPTILE + tex2];
-
-                // GLP-16: gather into a texture-pair bucket instead of drawing immediately -- the
-                // actual glDrawElements calls happen once per bucket in FlushTerrainBuckets(),
-                // called after RenderTerrainFrustrum's whole tile walk completes. TerrainIndex1-4
-                // are exactly the same 4 corner indices CreateTerrainVBO() baked into the (now
-                // superseded for this pass) static index buffer -- lodi is always 1 in the live
-                // render path (VisitTerrainTiles), so no recomputation needed, just reuse them
-                // in the same two-triangle winding (idx0,idx1,idx2 / idx0,idx2,idx3).
-                TerrainDrawBucket& bucket =
-                    GetTerrainBucket(b1->TextureNumber, b2->TextureNumber, baseIsWater, overlayIsWater);
-                bucket.indices.push_back((GLuint)TerrainIndex1);
-                bucket.indices.push_back((GLuint)TerrainIndex2);
-                bucket.indices.push_back((GLuint)TerrainIndex3);
-                bucket.indices.push_back((GLuint)TerrainIndex1);
-                bucket.indices.push_back((GLuint)TerrainIndex3);
-                bucket.indices.push_back((GLuint)TerrainIndex4);
-
-                // Upstream c6603879, adapted to GLP-16's bucketing. Matches legacy FaceTexture()'s
-                // `Width = 64.f/b->Width` exactly -- terrain tile bitmaps in this tree are not all
-                // the same resolution (64/128/256px observed), so the UV scale must be derived
-                // per-texture, not from a single shared constant. Pre-divided by TERRAIN_SCALE since
-                // a_Pos in the vertex shader is world-space, not grid-index. Recorded on the bucket
-                // and applied once per draw in FlushTerrainBuckets(); upstream applied it per tile,
-                // which this pass no longer has a draw for. Idempotent across tiles sharing a bucket
-                // -- see the note on TerrainDrawBucket for why that holds.
-                bucket.baseUVScale[0]    = (64.f / b1->Width) / TERRAIN_SCALE;
-                bucket.baseUVScale[1]    = (64.f / b1->Height) / TERRAIN_SCALE;
-                bucket.overlayUVScale[0] = (64.f / b2->Width) / TERRAIN_SCALE;
-                bucket.overlayUVScale[1] = (64.f / b2->Height) / TERRAIN_SCALE;
-            }
-            return;
-        }
-
-        int  Texture;
-        bool Alpha;
-        bool Water = false;
-        if (TerrainMappingAlpha[TerrainIndex1] >= 1.f && TerrainMappingAlpha[TerrainIndex2] >= 1.f &&
-            TerrainMappingAlpha[TerrainIndex3] >= 1.f && TerrainMappingAlpha[TerrainIndex4] >= 1.f)
-        {
-            Texture = TerrainMappingLayer2[TerrainIndex1];
-            Alpha   = false;
-        }
-        else
-        {
-            Texture = TerrainMappingLayer1[TerrainIndex1];
-            Alpha   = true;
-            if (Texture == 5)
-            {
-                Water = true;
-            }
-            if (Texture == 11 && (gMapManager.IsPKField() || IsDoppelGanger2()))
-                Water = true;
-        }
-        FaceTexture(Texture, xf, yf, Water, false);
-        RenderFace(Texture, xi, yi);
-
-        if (TerrainMappingAlpha[TerrainIndex1] > 0.f || TerrainMappingAlpha[TerrainIndex2] > 0.f ||
-            TerrainMappingAlpha[TerrainIndex3] > 0.f || TerrainMappingAlpha[TerrainIndex4] > 0.f)
-        {
-            if ((gMapManager.WorldActive == WD_7ATLANSE || IsDoppelGanger3()) &&
-                TerrainMappingLayer2[TerrainIndex1] == 5)
-            {
-                Texture = BITMAP_WATER - BITMAP_MAPTILE + WaterTextureNumber;
-                FaceTexture(Texture, xf, yf, false, true);
-                RenderFaceBlend(Texture, xi, yi);
-            }
-            else if (Alpha)
-            {
-                Texture = TerrainMappingLayer2[TerrainIndex1];
-                if (Texture != 5)
-                    Water = false;
-                if (Texture != 255)
-                {
-                    FaceTexture(Texture, xf, yf, Water, false);
-                    RenderFaceAlpha(Texture, xi, yi);
-                }
-            }
-        }
+    // TASK-30 phase 1: Atlans/Doppelganger3 substitute the overlay with animated water
+    // whenever this tile's Layer2 is water — ported from the legacy overlay-blend special
+    // case (RenderTerrainFace, non-VBO branch). Applied before the alpha collapse below so
+    // both a full-Layer2 tile and a partially-blended tile correctly show animated water.
+    // Legacy passes Water=false explicitly for this case — the animation comes from
+    // WaterTextureNumber cycling which static bitmap is bound, not UV scroll — so
+    // overlayIsWater stays false here (no phase-2 scroll needed on top).
+    bool overlayIsWater;
+    if ((gMapManager.WorldActive == WD_7ATLANSE || IsDoppelGanger3()) && originalTex2 == 5)
+    {
+        tex2           = BITMAP_WATER - BITMAP_MAPTILE + WaterTextureNumber;
+        overlayIsWater = false;
     }
     else
     {
-        if (TerrainMappingAlpha[TerrainIndex1] > 0.f || TerrainMappingAlpha[TerrainIndex2] > 0.f ||
-            TerrainMappingAlpha[TerrainIndex3] > 0.f || TerrainMappingAlpha[TerrainIndex4] > 0.f)
-        {
-            return;
-        }
-        if (CurrentLayer == 0 && (gMapManager.InBloodCastle() == false))
-        {
-            int Texture = BITMAP_MAPGRASS + TerrainMappingLayer1[TerrainIndex1];
-
-            BITMAP_t* pBitmap = Bitmaps.FindTexture(Texture);
-            if (pBitmap)
-            {
-                float Height = pBitmap->Height * 2.f;
-                BindTexture(Texture);
-
-                if (gMapManager.IsPKField() || IsDoppelGanger2())
-                    EnableAlphaBlend();
-
-                float Width = 64.f / 256.f;
-                float su    = xf * Width;
-                su += TerrainGrassTexture[yi & TERRAIN_SIZE_MASK];
-                TEXCOORD(TerrainTextureCoord[0], su, 0.f);
-                TEXCOORD(TerrainTextureCoord[1], su + Width, 0.f);
-                TEXCOORD(TerrainTextureCoord[2], su + Width, 1.f);
-                TEXCOORD(TerrainTextureCoord[3], su, 1.f);
-                VectorCopy(TerrainVertex[0], TerrainVertex[3]);
-                VectorCopy(TerrainVertex[2], TerrainVertex[1]);
-                TerrainVertex[0][2] += Height;
-                TerrainVertex[1][2] += Height;
-                TerrainVertex[0][0] += -50.f;
-                TerrainVertex[1][0] += -50.f;
-                TerrainVertex[0][1] += TerrainWindAtColumn(xi);
-                TerrainVertex[1][1] += TerrainWindAtColumn(xi + 1);
-                // IR::Begin() already binds PassthroughShader with SetUseTexture(true) internally —
-                // this is a hot per-tile call (every visible grass tile, every frame), so avoid the
-                // redundant second glUseProgram/glUniform1i that a duplicate SetUseTexture(true) here
-                // would cost.
-                IR::Begin(GL_QUADS);
-                IR::TexCoord2f(TerrainTextureCoord[0][0], TerrainTextureCoord[0][1]);
-                IR::Color3fv(PrimaryTerrainLight[TerrainIndex1]);
-                IR::Vertex3fv(TerrainVertex[0]);
-                IR::TexCoord2f(TerrainTextureCoord[1][0], TerrainTextureCoord[1][1]);
-                IR::Color3fv(PrimaryTerrainLight[TerrainIndex2]);
-                IR::Vertex3fv(TerrainVertex[1]);
-                IR::TexCoord2f(TerrainTextureCoord[2][0], TerrainTextureCoord[2][1]);
-                IR::Color3fv(PrimaryTerrainLight[TerrainIndex3]);
-                IR::Vertex3fv(TerrainVertex[2]);
-                IR::TexCoord2f(TerrainTextureCoord[3][0], TerrainTextureCoord[3][1]);
-                IR::Color3fv(PrimaryTerrainLight[TerrainIndex4]);
-                IR::Vertex3fv(TerrainVertex[3]);
-                IR::End();
-
-                if (gMapManager.IsPKField() || IsDoppelGanger2())
-                    DisableAlphaBlend();
-            }
-        }
+        // TASK-30 phase 2: generic alpha-blend overlay path. Legacy's Water flag for this
+        // pass carries over from the base's value and is only cleared if the overlay's own
+        // texture isn't water (ZzzLodTerrain.cpp ~1794-1798) — i.e. both layers must be
+        // water for the overlay pass to animate.
+        overlayIsWater = baseIsWater && (originalTex2 == 5);
     }
+
+    if (allCornersOpaque)
+    {
+        tex1 = tex2;
+    }
+    else if (TerrainMappingAlpha[TerrainIndex1] <= 0.f && TerrainMappingAlpha[TerrainIndex2] <= 0.f &&
+             TerrainMappingAlpha[TerrainIndex3] <= 0.f && TerrainMappingAlpha[TerrainIndex4] <= 0.f)
+    {
+        tex2 = tex1;
+    }
+
+    BITMAP_t* b1 = &Bitmaps[BITMAP_MAPTILE + tex1];
+    BITMAP_t* b2 = &Bitmaps[BITMAP_MAPTILE + tex2];
+
+    // Preserve the two static VBO triangles' winding while queuing by texture pair.
+    TerrainDrawBucket& bucket =
+        GetTerrainBucket(b1->TextureNumber, b2->TextureNumber, baseIsWater, overlayIsWater);
+    bucket.indices.push_back((GLuint)TerrainIndex1);
+    bucket.indices.push_back((GLuint)TerrainIndex2);
+    bucket.indices.push_back((GLuint)TerrainIndex3);
+    bucket.indices.push_back((GLuint)TerrainIndex1);
+    bucket.indices.push_back((GLuint)TerrainIndex3);
+    bucket.indices.push_back((GLuint)TerrainIndex4);
+
+    // Upstream c6603879, adapted to GLP-16's bucketing. Matches legacy FaceTexture()'s
+    // `Width = 64.f/b->Width` exactly -- terrain tile bitmaps in this tree are not all
+    // the same resolution (64/128/256px observed), so the UV scale must be derived
+    // per-texture, not from a single shared constant. Pre-divided by TERRAIN_SCALE since
+    // a_Pos in the vertex shader is world-space, not grid-index. Recorded on the bucket
+    // and applied once per draw in FlushTerrainBuckets(); upstream applied it per tile,
+    // which this pass no longer has a draw for. Idempotent across tiles sharing a bucket
+    // -- see the note on TerrainDrawBucket for why that holds.
+    bucket.baseUVScale[0]    = (64.f / b1->Width) / TERRAIN_SCALE;
+    bucket.baseUVScale[1]    = (64.f / b1->Height) / TERRAIN_SCALE;
+    bucket.overlayUVScale[0] = (64.f / b2->Width) / TERRAIN_SCALE;
+    bucket.overlayUVScale[1] = (64.f / b2->Height) / TERRAIN_SCALE;
+}
+
+void DrawLegacyTerrainTile(float xf, float yf, int xi, int yi)
+{
+    int  Texture;
+    bool Alpha;
+    bool Water = false;
+    if (AllTerrainCornersOpaque())
+    {
+        Texture = TerrainMappingLayer2[TerrainIndex1];
+        Alpha   = false;
+    }
+    else
+    {
+        Texture = TerrainMappingLayer1[TerrainIndex1];
+        Alpha   = true;
+        if (Texture == 5)
+        {
+            Water = true;
+        }
+        if (Texture == 11 && (gMapManager.IsPKField() || IsDoppelGanger2()))
+            Water = true;
+    }
+    FaceTexture(Texture, xf, yf, Water, false);
+    RenderFace(Texture, xi, yi);
+
+    if (!AnyTerrainCornerHasAlpha())
+        return;
+    if ((gMapManager.WorldActive == WD_7ATLANSE || IsDoppelGanger3()) &&
+        TerrainMappingLayer2[TerrainIndex1] == 5)
+    {
+        Texture = BITMAP_WATER - BITMAP_MAPTILE + WaterTextureNumber;
+        FaceTexture(Texture, xf, yf, false, true);
+        RenderFaceBlend(Texture, xi, yi);
+        return;
+    }
+
+    if (!Alpha)
+        return;
+    Texture = TerrainMappingLayer2[TerrainIndex1];
+    if (Texture != 5)
+        Water = false;
+    if (Texture != 255)
+    {
+        FaceTexture(Texture, xf, yf, Water, false);
+        RenderFaceAlpha(Texture, xi, yi);
+    }
+}
+
+void DrawTerrainGrass(float xf, int xi, int yi)
+{
+    if (AnyTerrainCornerHasAlpha() || CurrentLayer != 0 || gMapManager.InBloodCastle())
+        return;
+    int Texture = BITMAP_MAPGRASS + TerrainMappingLayer1[TerrainIndex1];
+
+    BITMAP_t* pBitmap = Bitmaps.FindTexture(Texture);
+    if (!pBitmap)
+    return;
+
+    float Height = pBitmap->Height * 2.f;
+    BindTexture(Texture);
+
+    if (gMapManager.IsPKField() || IsDoppelGanger2())
+        EnableAlphaBlend();
+
+    float Width = 64.f / 256.f;
+    float su    = xf * Width;
+    su += TerrainGrassTexture[yi & TERRAIN_SIZE_MASK];
+    TEXCOORD(TerrainTextureCoord[0], su, 0.f);
+    TEXCOORD(TerrainTextureCoord[1], su + Width, 0.f);
+    TEXCOORD(TerrainTextureCoord[2], su + Width, 1.f);
+    TEXCOORD(TerrainTextureCoord[3], su, 1.f);
+    VectorCopy(TerrainVertex[0], TerrainVertex[3]);
+    VectorCopy(TerrainVertex[2], TerrainVertex[1]);
+    TerrainVertex[0][2] += Height;
+    TerrainVertex[1][2] += Height;
+    TerrainVertex[0][0] += -50.f;
+    TerrainVertex[1][0] += -50.f;
+    TerrainVertex[0][1] += TerrainWindAtColumn(xi);
+    TerrainVertex[1][1] += TerrainWindAtColumn(xi + 1);
+    // IR::Begin() already binds PassthroughShader with SetUseTexture(true) internally —
+    // this is a hot per-tile call (every visible grass tile, every frame), so avoid the
+    // redundant second glUseProgram/glUniform1i that a duplicate SetUseTexture(true) here
+    // would cost.
+    IR::Begin(GL_QUADS);
+    IR::TexCoord2f(TerrainTextureCoord[0][0], TerrainTextureCoord[0][1]);
+    IR::Color3fv(PrimaryTerrainLight[TerrainIndex1]);
+    IR::Vertex3fv(TerrainVertex[0]);
+    IR::TexCoord2f(TerrainTextureCoord[1][0], TerrainTextureCoord[1][1]);
+    IR::Color3fv(PrimaryTerrainLight[TerrainIndex2]);
+    IR::Vertex3fv(TerrainVertex[1]);
+    IR::TexCoord2f(TerrainTextureCoord[2][0], TerrainTextureCoord[2][1]);
+    IR::Color3fv(PrimaryTerrainLight[TerrainIndex3]);
+    IR::Vertex3fv(TerrainVertex[2]);
+    IR::TexCoord2f(TerrainTextureCoord[3][0], TerrainTextureCoord[3][1]);
+    IR::Color3fv(PrimaryTerrainLight[TerrainIndex4]);
+    IR::Vertex3fv(TerrainVertex[3]);
+    IR::End();
+
+    if (gMapManager.IsPKField() || IsDoppelGanger2())
+        DisableAlphaBlend();
+}
+} // namespace
+
+void RenderTerrainFace(float xf, float yf, int xi, int yi, float lodf)
+{
+    RenderTerrainVisual(xi, yi);
+    if (TerrainFlag == TERRAIN_MAP_GRASS)
+    {
+        DrawTerrainGrass(xf, xi, yi);
+        return;
+    }
+    if (TerrainShader::Instance().IsCreated())
+    {
+        QueueShaderTerrainTile(xf, yf, xi, yi);
+        return;
+    }
+    DrawLegacyTerrainTile(xf, yf, xi, yi);
 }
 
 void RenderTerrainFace_After(float xf, float yf, int xi, int yi, float lodf)
@@ -2131,6 +2124,100 @@ extern PATH* path;
 
 extern int SelectWall;
 
+namespace
+{
+#ifdef SHOW_PATH_INFO
+void DrawPathDebugTile()
+{
+#ifdef CSK_DEBUG_MAP_PATHFINDING
+    if (g_bShowPath == true)
+#endif  // CSK_DEBUG_MAP_PATHFINDING
+    {
+        if (2 <= path->GetClosedStatus(TerrainIndex1))
+        {
+            EnableAlphaTest();
+            DisableTexture();
+            IR::Begin(GL_TRIANGLE_FAN);
+            PassthroughShader::Instance().SetUseTexture(false);
+            if (4 <= path->GetClosedStatus(TerrainIndex1))
+                IR::Color4f(0.3f, 0.3f, 1.0f, 0.5f);
+            else
+                IR::Color4f(1.0f, 1.0f, 1.0f, 0.3f);
+            for (int i = 0; i < 4; i++)
+                IR::Vertex3fv(TerrainVertex[i]);
+            IR::End();
+            DisableAlphaBlend();
+        }
+    }
+}
+#endif
+
+bool SelectEditorTerrainTile(float xf, float yf)
+{
+#ifdef _DEBUG
+    if (EditFlag != EDIT_LIGHT)
+    {
+        DisableTexture();
+        IR::Begin(GL_LINE_STRIP);
+        PassthroughShader::Instance().SetUseTexture(false);
+        IR::Color3f(0.5f, 0.5f, 0.5f);
+        for (int i = 0; i < 4; i++)
+            IR::Vertex3fv(TerrainVertex[i]);
+        IR::End();
+        DisableAlphaBlend();
+    }
+#endif  // _DEBUG
+
+    vec3_t Normal;
+    FaceNormalize(TerrainVertex[0], TerrainVertex[1], TerrainVertex[2], Normal);
+    bool Success = CollisionDetectLineToFace(MousePosition, MouseTarget, 3, TerrainVertex[0], TerrainVertex[1],
+                                             TerrainVertex[2], TerrainVertex[3], Normal);
+    if (Success == false)
+    {
+        FaceNormalize(TerrainVertex[0], TerrainVertex[2], TerrainVertex[3], Normal);
+        Success = CollisionDetectLineToFace(MousePosition, MouseTarget, 3, TerrainVertex[0], TerrainVertex[2],
+                                            TerrainVertex[3], TerrainVertex[1], Normal);
+    }
+    if (Success == true)
+    {
+        SelectFlag = true;
+        SelectXF   = xf;
+        SelectYF   = yf;
+    }
+#ifdef CSK_DEBUG_MAP_ATTRIBUTE
+    if (EditFlag == EDIT_WALL &&
+        ((SelectWall == 0 && (TerrainWall[TerrainIndex1] & TW_NOMOVE) == TW_NOMOVE) ||
+         (SelectWall == 2 && (TerrainWall[TerrainIndex1] & TW_SAFEZONE) == TW_SAFEZONE) ||
+         (SelectWall == 6 && (TerrainWall[TerrainIndex1] & TW_CAMERA_UP) == TW_CAMERA_UP) ||
+         (SelectWall == 7 && (TerrainWall[TerrainIndex1] & TW_NOATTACKZONE) == TW_NOATTACKZONE) ||
+         (SelectWall == 8 && (TerrainWall[TerrainIndex1] & TW_ATT1) == TW_ATT1) ||
+         (SelectWall == 9 && (TerrainWall[TerrainIndex1] & TW_ATT2) == TW_ATT2) ||
+         (SelectWall == 10 && (TerrainWall[TerrainIndex1] & TW_ATT3) == TW_ATT3) ||
+         (SelectWall == 11 && (TerrainWall[TerrainIndex1] & TW_ATT4) == TW_ATT4) ||
+         (SelectWall == 12 && (TerrainWall[TerrainIndex1] & TW_ATT5) == TW_ATT5) ||
+         (SelectWall == 13 && (TerrainWall[TerrainIndex1] & TW_ATT6) == TW_ATT6) ||
+         (SelectWall == 14 && (TerrainWall[TerrainIndex1] & TW_ATT7) == TW_ATT7)))
+    {
+        DisableDepthTest();
+        EnableAlphaTest();
+        DisableTexture();
+
+        glBegin(GL_TRIANGLE_FAN);
+        glColor4f(1.f, 0.5f, 0.5f, 0.3f);
+        for (int i = 0; i < 4; i++)
+        {
+            glVertex3fv(TerrainVertex[i]);
+        }
+        glEnd();
+
+        DisableAlphaBlend();
+    }
+#endif  // CSK_DEBUG_MAP_ATTRIBUTE
+
+    return Success;
+}
+} // namespace
+
 bool RenderTerrainTile(float xf, float yf, int xi, int yi, float lodf, int lodi, bool Flag)
 {
     TerrainIndex1 = TERRAIN_INDEX(xi, yi);
@@ -2158,96 +2245,13 @@ bool RenderTerrainTile(float xf, float yf, int xi, int yi, float lodf, int lodi,
     if ((TerrainWall[TerrainIndex4] & TW_HEIGHT) == TW_HEIGHT)
         TerrainVertex[3][2] = g_fSpecialHeight;
 
-    if (!Flag)
-    {
-        RenderTerrainFace(xf, yf, xi, yi, lodf);
+    if (Flag)
+        return SelectEditorTerrainTile(xf, yf);
+
+    RenderTerrainFace(xf, yf, xi, yi, lodf);
 #ifdef SHOW_PATH_INFO
-#ifdef CSK_DEBUG_MAP_PATHFINDING
-        if (g_bShowPath == true)
-#endif  // CSK_DEBUG_MAP_PATHFINDING
-        {
-            if (2 <= path->GetClosedStatus(TerrainIndex1))
-            {
-                EnableAlphaTest();
-                DisableTexture();
-                IR::Begin(GL_TRIANGLE_FAN);
-                PassthroughShader::Instance().SetUseTexture(false);
-                if (4 <= path->GetClosedStatus(TerrainIndex1))
-                    IR::Color4f(0.3f, 0.3f, 1.0f, 0.5f);
-                else
-                    IR::Color4f(1.0f, 1.0f, 1.0f, 0.3f);
-                for (int i = 0; i < 4; i++)
-                    IR::Vertex3fv(TerrainVertex[i]);
-                IR::End();
-                DisableAlphaBlend();
-            }
-        }
-#endif  // SHOW_PATH_INFO
-    }
-    else
-    {
-#ifdef _DEBUG
-        if (EditFlag != EDIT_LIGHT)
-        {
-            DisableTexture();
-            IR::Begin(GL_LINE_STRIP);
-            PassthroughShader::Instance().SetUseTexture(false);
-            IR::Color3f(0.5f, 0.5f, 0.5f);
-            for (int i = 0; i < 4; i++)
-                IR::Vertex3fv(TerrainVertex[i]);
-            IR::End();
-            DisableAlphaBlend();
-        }
-#endif  // _DEBUG
-
-        vec3_t Normal;
-        FaceNormalize(TerrainVertex[0], TerrainVertex[1], TerrainVertex[2], Normal);
-        bool Success = CollisionDetectLineToFace(MousePosition, MouseTarget, 3, TerrainVertex[0], TerrainVertex[1],
-                                                 TerrainVertex[2], TerrainVertex[3], Normal);
-        if (Success == false)
-        {
-            FaceNormalize(TerrainVertex[0], TerrainVertex[2], TerrainVertex[3], Normal);
-            Success = CollisionDetectLineToFace(MousePosition, MouseTarget, 3, TerrainVertex[0], TerrainVertex[2],
-                                                TerrainVertex[3], TerrainVertex[1], Normal);
-        }
-        if (Success == true)
-        {
-            SelectFlag = true;
-            SelectXF   = xf;
-            SelectYF   = yf;
-        }
-#ifdef CSK_DEBUG_MAP_ATTRIBUTE
-        if (EditFlag == EDIT_WALL &&
-            ((SelectWall == 0 && (TerrainWall[TerrainIndex1] & TW_NOMOVE) == TW_NOMOVE) ||
-             (SelectWall == 2 && (TerrainWall[TerrainIndex1] & TW_SAFEZONE) == TW_SAFEZONE) ||
-             (SelectWall == 6 && (TerrainWall[TerrainIndex1] & TW_CAMERA_UP) == TW_CAMERA_UP) ||
-             (SelectWall == 7 && (TerrainWall[TerrainIndex1] & TW_NOATTACKZONE) == TW_NOATTACKZONE) ||
-             (SelectWall == 8 && (TerrainWall[TerrainIndex1] & TW_ATT1) == TW_ATT1) ||
-             (SelectWall == 9 && (TerrainWall[TerrainIndex1] & TW_ATT2) == TW_ATT2) ||
-             (SelectWall == 10 && (TerrainWall[TerrainIndex1] & TW_ATT3) == TW_ATT3) ||
-             (SelectWall == 11 && (TerrainWall[TerrainIndex1] & TW_ATT4) == TW_ATT4) ||
-             (SelectWall == 12 && (TerrainWall[TerrainIndex1] & TW_ATT5) == TW_ATT5) ||
-             (SelectWall == 13 && (TerrainWall[TerrainIndex1] & TW_ATT6) == TW_ATT6) ||
-             (SelectWall == 14 && (TerrainWall[TerrainIndex1] & TW_ATT7) == TW_ATT7)))
-        {
-            DisableDepthTest();
-            EnableAlphaTest();
-            DisableTexture();
-
-            glBegin(GL_TRIANGLE_FAN);
-            glColor4f(1.f, 0.5f, 0.5f, 0.3f);
-            for (int i = 0; i < 4; i++)
-            {
-                glVertex3fv(TerrainVertex[i]);
-            }
-            glEnd();
-
-            DisableAlphaBlend();
-        }
-#endif  // CSK_DEBUG_MAP_ATTRIBUTE
-
-        return Success;
-    }
+    DrawPathDebugTile();
+#endif
     return false;
 }
 
@@ -2591,248 +2595,260 @@ static void ExpandHullOutward(float offset)
     ComputeIterationBoundsFromHull();
 }
 
-void CreateFrustrum2D(vec3_t Position)
+namespace
 {
-    CameraMode currentMode = CameraManager::Instance().GetCurrentMode();
-    // Default joins the Orbital natural-hull path so the cull hull is built
-    // from the actual GL modelview / FOV / aspect instead of the legacy
-    // hardcoded trapezoid table (which was tuned for 4:3 and left the upper
-    // screen corners uncovered on widescreen). The DevEditor near/far
-    // trapezoid multipliers still apply, just on view-space halfW/nearHalfW.
-    if (currentMode == CameraMode::Default || currentMode == CameraMode::Orbital
 #ifdef _EDITOR
-        || currentMode == CameraMode::FreeFly
-#endif
-    )
+bool TrySpectatorHull()
+{
+    ICamera*       spectated = CameraManager::Instance().GetSpectatedCamera();
+    const ICamera* cam       = spectated ? spectated : CameraManager::Instance().GetActiveCamera();
+    if (cam)
     {
-#ifdef _EDITOR
-        // FreeFly spectator: use spectated camera's pre-computed Frustum hull
-        if (currentMode == CameraMode::FreeFly)
+        const Frustum& frustum = cam->GetFrustum();
+        FrustrumCount          = frustum.Get2DCount();
+        const float* srcX      = frustum.Get2DX();
+        const float* srcY      = frustum.Get2DY();
+        float        px[12], py[12];
+        for (int i = 0; i < FrustrumCount; i++)
         {
-            ICamera*       spectated = CameraManager::Instance().GetSpectatedCamera();
-            const ICamera* cam       = spectated ? spectated : CameraManager::Instance().GetActiveCamera();
-            if (cam)
-            {
-                const Frustum& frustum = cam->GetFrustum();
-                FrustrumCount          = frustum.Get2DCount();
-                const float* srcX      = frustum.Get2DX();
-                const float* srcY      = frustum.Get2DY();
-                float        px[12], py[12];
-                for (int i = 0; i < FrustrumCount; i++)
-                {
-                    px[i] = srcX[i];
-                    py[i] = srcY[i];
-                }
-                BuildHull2DAndBounds(px, py, FrustrumCount);
-                ExpandHullOutward(1.0f);
-                return;
-            }
+            px[i] = srcX[i];
+            py[i] = srcY[i];
         }
+        BuildHull2DAndBounds(px, py, FrustrumCount);
+        ExpandHullOutward(1.0f);
+        return true;
+    }
+    return false;
+}
 #endif
-        // Orbital mode: build 2D hull from the ACTUAL GL modelview matrix,
-        // then clip against the far-clip plane at ground level (Z=0).
-        //
-        // The hull extends to fogEnd distance (= terrainCullRange) so terrain is only
-        // rendered where it's at least partially visible through fog. The far-clip ground
-        // line clipping is a safety net for steep camera angles where the ground at the
-        // hull boundary could be deeper than the GL far clip.
+
+float TerrainViewportAspect()
+{
+    // Viewport aspect ratio (matching BeginOpengl's calculation)
+    extern unsigned int WindowWidth, WindowHeight;
+    extern EGameScene   SceneFlag;
+    int                 refWidth  = SceneFlag == CHARACTER_SCENE ? REFERENCE_WIDTH : GetScreenWidth();
+    int                 refHeight = REFERENCE_HEIGHT;
+    if (SceneFlag == LOG_IN_SCENE)
+        refHeight = 430;
+    float vpW    = (float)(refWidth * WindowWidth) / (float)REFERENCE_WIDTH;
+    float vpH    = (float)(refHeight * WindowHeight) / (float)REFERENCE_HEIGHT;
+    return vpW / vpH;
+}
+
+#ifdef _EDITOR
+bool TryOrbitalOverride(CameraMode currentMode, float aspect)
+{
+    float ovFarDist = 0, ovFarW = 0, ovNearDist = 0, ovNearW = 0;
+    if (currentMode == CameraMode::Orbital &&
+        DevEditor_GetOrbitalHullTrapezoid(&ovFarDist, &ovFarW, &ovNearDist, &ovNearW))
+    {
+        const float farHalf  = ovFarW * 0.5f;
+        const float nearHalf = ovNearW * 0.5f;
+
+        // 8 view-space corners: 4 near quad + 4 far quad. Y extent (view-up)
+        // tracks X extent via aspect so the projected ground shape reads
+        // as "wider/deeper" intuitively when camera pitches down.
+        const float farHalfH  = farHalf / aspect;
+        const float nearHalfH = nearHalf / aspect;
+
+        vec3_t viewPts[8];
+        Vector(-nearHalf, nearHalfH, -ovNearDist, viewPts[0]);
+        Vector(nearHalf, nearHalfH, -ovNearDist, viewPts[1]);
+        Vector(nearHalf, -nearHalfH, -ovNearDist, viewPts[2]);
+        Vector(-nearHalf, -nearHalfH, -ovNearDist, viewPts[3]);
+        Vector(-farHalf, farHalfH, -ovFarDist, viewPts[4]);
+        Vector(farHalf, farHalfH, -ovFarDist, viewPts[5]);
+        Vector(farHalf, -farHalfH, -ovFarDist, viewPts[6]);
+        Vector(-farHalf, -farHalfH, -ovFarDist, viewPts[7]);
+
+        float opx[8], opy[8];
+        for (int i = 0; i < 8; i++)
         {
-            // Use fog end distance as terrain cull extent (don't render fully-fogged terrain)
-            const ICamera* cam         = CameraManager::Instance().GetActiveCamera();
-            float          terrainDist = g_Camera.ViewFar * RENDER_DISTANCE_MULTIPLIER;  // fallback
-            if (cam)
-                terrainDist = cam->GetConfig().terrainCullRange;
+            vec3_t world;
+            VectorIRotate(viewPts[i], g_Camera.Matrix, world);
+            VectorAdd(world, g_Camera.Position, world);
+            opx[i] = world[0] * 0.01f;
+            opy[i] = world[1] * 0.01f;
+        }
 
-            // Same vFov and viewport aspect that gluPerspective uses in BeginOpengl
-            float vFovHalfRad = g_Camera.FOV * 0.5f * Q_PI / 180.0f;
-            float tanHalf     = tanf(vFovHalfRad);
-
-            // Viewport aspect ratio (matching BeginOpengl's calculation)
-            extern unsigned int WindowWidth, WindowHeight;
-            extern EGameScene   SceneFlag;
-            int                 refWidth  = SceneFlag == CHARACTER_SCENE ? REFERENCE_WIDTH : GetScreenWidth();
-            int                 refHeight = REFERENCE_HEIGHT;
-            if (SceneFlag == LOG_IN_SCENE)
-                refHeight = 430;
-            float vpW    = (float)(refWidth * WindowWidth) / (float)REFERENCE_WIDTH;
-            float vpH    = (float)(refHeight * WindowHeight) / (float)REFERENCE_HEIGHT;
-            float aspect = vpW / vpH;
-
-#ifdef _EDITOR
-            // DevEditor override: replace the view-cone pyramid with a user-defined
-            // view-aligned trapezoid. Corners are in camera-local coordinates
-            // (forward = view -Z, lateral = view X) and transformed by the camera
-            // matrix, so the shape tracks yaw AND pitch — it follows exactly what
-            // the camera is looking at for any angle. Orbital-only — Default
-            // joins this path too but uses its own near/far multipliers.
-            float ovFarDist = 0, ovFarW = 0, ovNearDist = 0, ovNearW = 0;
-            if (currentMode == CameraMode::Orbital &&
-                DevEditor_GetOrbitalHullTrapezoid(&ovFarDist, &ovFarW, &ovNearDist, &ovNearW))
-            {
-                const float farHalf  = ovFarW * 0.5f;
-                const float nearHalf = ovNearW * 0.5f;
-
-                // 8 view-space corners: 4 near quad + 4 far quad. Y extent (view-up)
-                // tracks X extent via aspect so the projected ground shape reads
-                // as "wider/deeper" intuitively when camera pitches down.
-                const float farHalfH  = farHalf / aspect;
-                const float nearHalfH = nearHalf / aspect;
-
-                vec3_t viewPts[8];
-                Vector(-nearHalf, nearHalfH, -ovNearDist, viewPts[0]);
-                Vector(nearHalf, nearHalfH, -ovNearDist, viewPts[1]);
-                Vector(nearHalf, -nearHalfH, -ovNearDist, viewPts[2]);
-                Vector(-nearHalf, -nearHalfH, -ovNearDist, viewPts[3]);
-                Vector(-farHalf, farHalfH, -ovFarDist, viewPts[4]);
-                Vector(farHalf, farHalfH, -ovFarDist, viewPts[5]);
-                Vector(farHalf, -farHalfH, -ovFarDist, viewPts[6]);
-                Vector(-farHalf, -farHalfH, -ovFarDist, viewPts[7]);
-
-                float opx[8], opy[8];
-                for (int i = 0; i < 8; i++)
-                {
-                    vec3_t world;
-                    VectorIRotate(viewPts[i], g_Camera.Matrix, world);
-                    VectorAdd(world, g_Camera.Position, world);
-                    opx[i] = world[0] * 0.01f;
-                    opy[i] = world[1] * 0.01f;
-                }
-
-                BuildHull2DAndBounds(opx, opy, 8);
-                ExpandHullOutward(1.0f);
-                return;  // Skip the default pyramid path + far-clip line clip.
-            }
+        BuildHull2DAndBounds(opx, opy, 8);
+        ExpandHullOutward(1.0f);
+        return true;
+    }
+    return false;
+}
 #endif
 
-            float halfH = tanHalf * terrainDist;
-            float halfW = halfH * aspect;
+void ComputeClippedBounds()
+{
+    // Recompute bounds from clipped hull
+    float minX = FrustrumX[0], minY = FrustrumY[0];
+    float maxX = FrustrumX[0], maxY = FrustrumY[0];
+    for (int i = 1; i < FrustrumCount; i++)
+    {
+        if (FrustrumX[i] < minX)
+            minX = FrustrumX[i];
+        if (FrustrumY[i] < minY)
+            minY = FrustrumY[i];
+        if (FrustrumX[i] > maxX)
+            maxX = FrustrumX[i];
+        if (FrustrumY[i] > maxY)
+            maxY = FrustrumY[i];
+    }
+    int tileWidth     = 4;
+    FrustrumBoundMinX = (int)(minX) / tileWidth * tileWidth - tileWidth;
+    FrustrumBoundMinY = (int)(minY) / tileWidth * tileWidth - tileWidth;
+    FrustrumBoundMaxX = (int)(maxX) / tileWidth * tileWidth + tileWidth;
+    FrustrumBoundMaxY = (int)(maxY) / tileWidth * tileWidth + tileWidth;
+    FrustrumBoundMinX = std::max(FrustrumBoundMinX, 0);
+    FrustrumBoundMinY = std::max(FrustrumBoundMinY, 0);
+    FrustrumBoundMaxX = std::min(FrustrumBoundMaxX, TERRAIN_SIZE_MASK - tileWidth);
+    FrustrumBoundMaxY = std::min(FrustrumBoundMaxY, TERRAIN_SIZE_MASK - tileWidth);
+}
 
-            // Natural Orbital hull: 8 view-space corners (near quad + far quad).
-            // Near quad is centered on the camera (view-Z=0) with a non-zero half-width.
-            // An apex pyramid (near half-width = 0) leaves a gap at the camera footprint
-            // where tile-center-in-polygon tests miss the tiles directly under the camera,
-            // making static 3D objects anchored to those tiles pop in/out of view.
-            // 400 world units (= 800 total width) covers the footprint reliably.
-            constexpr float NATURAL_NEAR_HALF_WIDTH = 400.0f;
-            float           nearHalfW               = NATURAL_NEAR_HALF_WIDTH;
+void ClipTerrainHullOnGround(float terrainDist)
+{
+    // --- Clip hull against the far-clip plane at ground level (Z=0) ---
+    // The GL modelview matrix maps world→view. For a point at ground (z=0):
+    //   viewZ = Matrix[2][0]*x + Matrix[2][1]*y + Matrix[2][3]
+    // The point is within the far clip if viewZ >= -terrainDist.
+    // In tile coords (world = tile * 100):
+    //   A*xt + B*yt + D >= 0  means "visible"
+    float A = g_Camera.Matrix[2][0] * 100.0f;
+    float B = g_Camera.Matrix[2][1] * 100.0f;
+    float D = g_Camera.Matrix[2][3] + terrainDist;
 
-#ifdef _EDITOR
-            // DevEditor's Default-camera trapezoid sliders multiply the near
-            // and far widths. The legacy path applied them at the very end;
-            // do the same here so the sliders still affect Default's hull
-            // after the path migration.
-            if (currentMode == CameraMode::Default)
-            {
-                float nearMul = 1.0f, farMul = 1.0f;
-                DevEditor_GetDefaultTrapezoidMultipliers(&nearMul, &farMul);
-                halfW *= farMul;
-                nearHalfW *= nearMul;
-            }
-#endif
+    // Sutherland-Hodgman: clip polygon against half-plane A*x + B*y + D >= 0.
+    // Single-plane clip can at most double the vertex count temporarily.
+    float clipX[2 * MAX_HULL_VERTICES], clipY[2 * MAX_HULL_VERTICES];
+    int   clipCount = 0;
 
-            const float nearHalfH = nearHalfW / aspect;
+    for (int i = 0; i < FrustrumCount; i++)
+    {
+        int   j  = (i + 1) % FrustrumCount;
+        float di = A * FrustrumX[i] + B * FrustrumY[i] + D;
+        float dj = A * FrustrumX[j] + B * FrustrumY[j] + D;
 
-            vec3_t viewPts[8];
-            Vector(-nearHalfW, nearHalfH, 0.0f, viewPts[0]);
-            Vector(nearHalfW, nearHalfH, 0.0f, viewPts[1]);
-            Vector(nearHalfW, -nearHalfH, 0.0f, viewPts[2]);
-            Vector(-nearHalfW, -nearHalfH, 0.0f, viewPts[3]);
-            Vector(-halfW, halfH, -terrainDist, viewPts[4]);
-            Vector(halfW, halfH, -terrainDist, viewPts[5]);
-            Vector(halfW, -halfH, -terrainDist, viewPts[6]);
-            Vector(-halfW, -halfH, -terrainDist, viewPts[7]);
+        if (di >= 0.f)
+        {
+            clipX[clipCount] = FrustrumX[i];
+            clipY[clipCount] = FrustrumY[i];
+            clipCount++;
+        }
 
-            // Transform to world space using the actual GL modelview matrix
-            // (g_Camera.Matrix was set by CameraProjection::GetOpenGLMatrix in BeginOpengl)
-            float px[8], py[8];
-            for (int i = 0; i < 8; i++)
-            {
-                vec3_t world;
-                VectorIRotate(viewPts[i], g_Camera.Matrix, world);
-                VectorAdd(world, g_Camera.Position, world);
-                px[i] = world[0] * 0.01f;
-                py[i] = world[1] * 0.01f;
-            }
-
-            BuildHull2DAndBounds(px, py, 8);
-
-            // --- Clip hull against the far-clip plane at ground level (Z=0) ---
-            // The GL modelview matrix maps world→view. For a point at ground (z=0):
-            //   viewZ = Matrix[2][0]*x + Matrix[2][1]*y + Matrix[2][3]
-            // The point is within the far clip if viewZ >= -terrainDist.
-            // In tile coords (world = tile * 100):
-            //   A*xt + B*yt + D >= 0  means "visible"
-            float A = g_Camera.Matrix[2][0] * 100.0f;
-            float B = g_Camera.Matrix[2][1] * 100.0f;
-            float D = g_Camera.Matrix[2][3] + terrainDist;
-
-            // Sutherland-Hodgman: clip polygon against half-plane A*x + B*y + D >= 0.
-            // Single-plane clip can at most double the vertex count temporarily.
-            float clipX[2 * MAX_HULL_VERTICES], clipY[2 * MAX_HULL_VERTICES];
-            int   clipCount = 0;
-
-            for (int i = 0; i < FrustrumCount; i++)
-            {
-                int   j  = (i + 1) % FrustrumCount;
-                float di = A * FrustrumX[i] + B * FrustrumY[i] + D;
-                float dj = A * FrustrumX[j] + B * FrustrumY[j] + D;
-
-                if (di >= 0.f)
-                {
-                    clipX[clipCount] = FrustrumX[i];
-                    clipY[clipCount] = FrustrumY[i];
-                    clipCount++;
-                }
-
-                // If edge crosses the line, add intersection
-                if ((di >= 0.f) != (dj >= 0.f))
-                {
-                    float t          = di / (di - dj);
-                    clipX[clipCount] = FrustrumX[i] + t * (FrustrumX[j] - FrustrumX[i]);
-                    clipY[clipCount] = FrustrumY[i] + t * (FrustrumY[j] - FrustrumY[i]);
-                    clipCount++;
-                }
-            }
-
-            if (clipCount >= 3 && clipCount <= MAX_HULL_VERTICES)
-            {
-                FrustrumCount = clipCount;
-                for (int i = 0; i < clipCount; i++)
-                {
-                    FrustrumX[i] = clipX[i];
-                    FrustrumY[i] = clipY[i];
-                }
-
-                // Recompute bounds from clipped hull
-                float minX = FrustrumX[0], minY = FrustrumY[0];
-                float maxX = FrustrumX[0], maxY = FrustrumY[0];
-                for (int i = 1; i < FrustrumCount; i++)
-                {
-                    if (FrustrumX[i] < minX)
-                        minX = FrustrumX[i];
-                    if (FrustrumY[i] < minY)
-                        minY = FrustrumY[i];
-                    if (FrustrumX[i] > maxX)
-                        maxX = FrustrumX[i];
-                    if (FrustrumY[i] > maxY)
-                        maxY = FrustrumY[i];
-                }
-                int tileWidth     = 4;
-                FrustrumBoundMinX = (int)(minX) / tileWidth * tileWidth - tileWidth;
-                FrustrumBoundMinY = (int)(minY) / tileWidth * tileWidth - tileWidth;
-                FrustrumBoundMaxX = (int)(maxX) / tileWidth * tileWidth + tileWidth;
-                FrustrumBoundMaxY = (int)(maxY) / tileWidth * tileWidth + tileWidth;
-                FrustrumBoundMinX = std::max(FrustrumBoundMinX, 0);
-                FrustrumBoundMinY = std::max(FrustrumBoundMinY, 0);
-                FrustrumBoundMaxX = std::min(FrustrumBoundMaxX, TERRAIN_SIZE_MASK - tileWidth);
-                FrustrumBoundMaxY = std::min(FrustrumBoundMaxY, TERRAIN_SIZE_MASK - tileWidth);
-            }
-            // else: keep the unclipped hull (camera looking up or edge case)
-
-            ExpandHullOutward(1.0f);
-            return;
+        // If edge crosses the line, add intersection
+        if ((di >= 0.f) != (dj >= 0.f))
+        {
+            float t          = di / (di - dj);
+            clipX[clipCount] = FrustrumX[i] + t * (FrustrumX[j] - FrustrumX[i]);
+            clipY[clipCount] = FrustrumY[i] + t * (FrustrumY[j] - FrustrumY[i]);
+            clipCount++;
         }
     }
+
+    if (clipCount < 3 || clipCount > MAX_HULL_VERTICES)
+        return; // Keep the unclipped hull when clipping would leave an invalid polygon.
+
+    FrustrumCount = clipCount;
+    for (int i = 0; i < clipCount; i++)
+    {
+        FrustrumX[i] = clipX[i];
+        FrustrumY[i] = clipY[i];
+    }
+
+    ComputeClippedBounds();
+}
+
+void BuildNaturalTerrainHull(CameraMode currentMode, float aspect)
+{
+    // Use fog end distance as terrain cull extent (don't render fully-fogged terrain)
+    const ICamera* cam         = CameraManager::Instance().GetActiveCamera();
+    float          terrainDist = g_Camera.ViewFar * RENDER_DISTANCE_MULTIPLIER;  // fallback
+    if (cam)
+        terrainDist = cam->GetConfig().terrainCullRange;
+
+    // Same vFov and viewport aspect that gluPerspective uses in BeginOpengl
+    float vFovHalfRad = g_Camera.FOV * 0.5f * Q_PI / 180.0f;
+    float tanHalf     = tanf(vFovHalfRad);
+    float halfH = tanHalf * terrainDist;
+    float halfW = halfH * aspect;
+
+    // Natural Orbital hull: 8 view-space corners (near quad + far quad).
+    // Near quad is centered on the camera (view-Z=0) with a non-zero half-width.
+    // An apex pyramid (near half-width = 0) leaves a gap at the camera footprint
+    // where tile-center-in-polygon tests miss the tiles directly under the camera,
+    // making static 3D objects anchored to those tiles pop in/out of view.
+    // 400 world units (= 800 total width) covers the footprint reliably.
+    constexpr float NATURAL_NEAR_HALF_WIDTH = 400.0f;
+    float           nearHalfW               = NATURAL_NEAR_HALF_WIDTH;
+
+#ifdef _EDITOR
+    // DevEditor's Default-camera trapezoid sliders multiply the near
+    // and far widths. The legacy path applied them at the very end;
+    // do the same here so the sliders still affect Default's hull
+    // after the path migration.
+    if (currentMode == CameraMode::Default)
+    {
+        float nearMul = 1.0f, farMul = 1.0f;
+        DevEditor_GetDefaultTrapezoidMultipliers(&nearMul, &farMul);
+        halfW *= farMul;
+        nearHalfW *= nearMul;
+    }
+#endif
+
+    const float nearHalfH = nearHalfW / aspect;
+
+    vec3_t viewPts[8];
+    Vector(-nearHalfW, nearHalfH, 0.0f, viewPts[0]);
+    Vector(nearHalfW, nearHalfH, 0.0f, viewPts[1]);
+    Vector(nearHalfW, -nearHalfH, 0.0f, viewPts[2]);
+    Vector(-nearHalfW, -nearHalfH, 0.0f, viewPts[3]);
+    Vector(-halfW, halfH, -terrainDist, viewPts[4]);
+    Vector(halfW, halfH, -terrainDist, viewPts[5]);
+    Vector(halfW, -halfH, -terrainDist, viewPts[6]);
+    Vector(-halfW, -halfH, -terrainDist, viewPts[7]);
+
+    // Transform to world space using the actual GL modelview matrix
+    // (g_Camera.Matrix was set by CameraProjection::GetOpenGLMatrix in BeginOpengl)
+    float px[8], py[8];
+    for (int i = 0; i < 8; i++)
+    {
+        vec3_t world;
+        VectorIRotate(viewPts[i], g_Camera.Matrix, world);
+        VectorAdd(world, g_Camera.Position, world);
+        px[i] = world[0] * 0.01f;
+        py[i] = world[1] * 0.01f;
+    }
+
+    BuildHull2DAndBounds(px, py, 8);
+    ClipTerrainHullOnGround(terrainDist);
+    ExpandHullOutward(1.0f);
+}
+} // namespace
+
+void CreateFrustrum2D(vec3_t Position)
+{
+    const CameraMode mode = CameraManager::Instance().GetCurrentMode();
+#ifdef _EDITOR
+    if (mode == CameraMode::FreeFly && TrySpectatorHull())
+        return;
+#endif
+    const bool needsNaturalHull = mode == CameraMode::Default || mode == CameraMode::Orbital
+#ifdef _EDITOR
+        || mode == CameraMode::FreeFly
+#endif
+        ;
+    if (!needsNaturalHull)
+        return;
+
+    // Match the actual view frustum rather than the old 4:3 trapezoid.
+    const float aspect = TerrainViewportAspect();
+#ifdef _EDITOR
+    if (TryOrbitalOverride(mode, aspect))
+        return;
+#endif
+    BuildNaturalTerrainHull(mode, aspect);
 }
 
 void CreateFrustrum(float /*xAspect*/, float /*yAspect*/, vec3_t position)
@@ -3352,6 +3368,39 @@ extern void RenderCharactersClient();
 // a single glBegin(GL_LINES) with GL state toggled once. The previous per-tile
 // glDisable(GL_TEXTURE_2D)/glBegin/glEnd/glEnable cost ~9 GL calls + state
 // changes per visible tile and tanked FPS when the toggle was on.
+static void RenderDebugGridTile(float xf, float yf)
+{
+    if (!TestFrustrum2D(xf + 0.5f, yf + 0.5f, 0.f) && !g_Camera.TopViewEnable)
+        return;
+
+    float sx  = xf * TERRAIN_SCALE;
+    float sy  = yf * TERRAIN_SCALE;
+    float z00 = RequestTerrainHeight(sx, sy) + 2.0f;
+    float z10 = RequestTerrainHeight(sx + TERRAIN_SCALE, sy) + 2.0f;
+    float z11 = RequestTerrainHeight(sx + TERRAIN_SCALE, sy + TERRAIN_SCALE) + 2.0f;
+    float z01 = RequestTerrainHeight(sx, sy + TERRAIN_SCALE) + 2.0f;
+
+    // GL_LINE_LOOP expanded to GL_LINES (4 segments × 2 verts = 8 verts/tile)
+    glVertex3f(sx, sy, z00);
+    glVertex3f(sx + TERRAIN_SCALE, sy, z10);
+    glVertex3f(sx + TERRAIN_SCALE, sy, z10);
+    glVertex3f(sx + TERRAIN_SCALE, sy + TERRAIN_SCALE, z11);
+    glVertex3f(sx + TERRAIN_SCALE, sy + TERRAIN_SCALE, z11);
+    glVertex3f(sx, sy + TERRAIN_SCALE, z01);
+    glVertex3f(sx, sy + TERRAIN_SCALE, z01);
+    glVertex3f(sx, sy, z00);
+}
+
+static void RenderDebugGridBlock(float startX, float startY)
+{
+    constexpr int blockSideTiles = 4;
+    for (int row = 0; row < blockSideTiles; ++row)
+    {
+        for (int column = 0; column < blockSideTiles; ++column)
+            RenderDebugGridTile(startX + static_cast<float>(column), startY + static_cast<float>(row));
+    }
+}
+
 static void RenderTileGridDebug()
 {
     // Snapshot/restore GL_TEXTURE_2D + GL_LIGHTING enable state around the pass.
@@ -3375,34 +3424,7 @@ static void RenderTileGridDebug()
             if (!TestFrustrum2D(bxf + 2.f, byf + 2.f, g_fFrustumRange) && !g_Camera.TopViewEnable)
                 continue;
 
-            // 4x4 sub-tile expansion mirroring RenderTerrainBlock
-            for (int i = 0; i < 4; i++)
-            {
-                for (int j = 0; j < 4; j++)
-                {
-                    float xf = bxf + (float)j;
-                    float yf = byf + (float)i;
-                    if (!TestFrustrum2D(xf + 0.5f, yf + 0.5f, 0.f) && !g_Camera.TopViewEnable)
-                        continue;
-
-                    float sx  = xf * TERRAIN_SCALE;
-                    float sy  = yf * TERRAIN_SCALE;
-                    float z00 = RequestTerrainHeight(sx, sy) + 2.0f;
-                    float z10 = RequestTerrainHeight(sx + TERRAIN_SCALE, sy) + 2.0f;
-                    float z11 = RequestTerrainHeight(sx + TERRAIN_SCALE, sy + TERRAIN_SCALE) + 2.0f;
-                    float z01 = RequestTerrainHeight(sx, sy + TERRAIN_SCALE) + 2.0f;
-
-                    // GL_LINE_LOOP expanded to GL_LINES (4 segments × 2 verts = 8 verts/tile)
-                    glVertex3f(sx, sy, z00);
-                    glVertex3f(sx + TERRAIN_SCALE, sy, z10);
-                    glVertex3f(sx + TERRAIN_SCALE, sy, z10);
-                    glVertex3f(sx + TERRAIN_SCALE, sy + TERRAIN_SCALE, z11);
-                    glVertex3f(sx + TERRAIN_SCALE, sy + TERRAIN_SCALE, z11);
-                    glVertex3f(sx, sy + TERRAIN_SCALE, z01);
-                    glVertex3f(sx, sy + TERRAIN_SCALE, z01);
-                    glVertex3f(sx, sy, z00);
-                }
-            }
+            RenderDebugGridBlock(bxf, byf);
         }
     }
 
