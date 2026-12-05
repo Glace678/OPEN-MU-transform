@@ -44,17 +44,19 @@ TARGET_STEMS = {
     "SocketSystem", "WSclient", "ZzzCharacter", "ZzzInventory", "ZzzObject",
 }
 CONTROL = {"if", "for", "foreach", "while", "switch", "catch", "else", "do", "try", "lock", "using"}
-NON_FUNCTION = CONTROL | {"sizeof", "requires", "noexcept", "decltype", "return", "new", "with"}
-PY_CONTROL = (
-    ast.If, ast.For, ast.AsyncFor, ast.While, ast.Match, ast.Try, getattr(ast, "TryStar", ast.Try), ast.With,
-)
+COUNTED_CONTROL = {"if", "for", "foreach", "while", "switch", "else", "do"}
+NON_FUNCTION = CONTROL | {"sizeof", "requires", "noexcept", "decltype", "return", "new", "with", "defined"}
+TYPE_DECLARATIONS = {"class", "record", "struct", "interface", "union", "enum"}
+PY_CONTROL = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Match)
 CODE_TOKEN = re.compile(
     r'(?P<comment>//[^\n]*|/\*[\s\S]*?\*/)'
     r'|(?P<raw>(?:u8|[LuU])?R"(?P<delimiter>[^ ()\\\n]{0,16})\([\s\S]*?\)(?P=delimiter)")'
     r'|(?P<multistring>\$*"{3,}[\s\S]*?"{3,})'
     r'|(?P<verbatim>(?:@\$|\$@|@)"(?:[^"]|"")*")'
     r'|(?P<literal>"(?:\\.|[^"\\\n])*"|(?<![\w])\x27(?:\\.|[^\x27\\\n])*\x27)'
-    r'|(?P<token>::|\?\?=?|\?\.|->|=>|[\w]+|[^\s])'
+    r'|(?P<directive>^[ \t]*#(?:\\\r?\n|\\[^\r\n]|[^\\\r\n])*)'
+    r'|(?P<token>::|\?\?=?|\?\.|->|=>|[\w]+|[^\s])',
+    re.MULTILINE,
 )
 URL_PATTERN = re.compile(r"https?://[^\s<>()]+")
 MARKDOWN_LINK = re.compile(
@@ -115,7 +117,7 @@ def focus_path(name: str) -> bool:
         or stem.startswith("BalanceV1")
         or name == "OpenMU/src/Startup/Program.cs"
         or name.startswith(("tools/hd-remaster/", "OpenMU/src/GameLogic/Narrative/"))
-        or name.startswith("OpenMU/src/GameServer/RemoteView/Story/")
+        or name.startswith(("OpenMU/src/GameServer/RemoteView/Story/", "OpenMU/src/GameServer/Narrative/"))
     )
 
 
@@ -132,6 +134,12 @@ def cpp_tokens(source: str) -> tuple[list[Token], list[tuple[int, int, bool]]]:
         value = match[0]
         if group == "token":
             tokens.append(Token(value, line))
+        elif group == "directive":
+            # Keep literal and comment exemptions for width without producing
+            # structural tokens for the preprocessor or its continued lines.
+            _, directive_spans = cpp_tokens(value.replace("#", " ", 1))
+            start = match.start()
+            spans.extend((start + begin, start + end, comment) for begin, end, comment in directive_spans)
         else:
             spans.append((*match.span(), group == "comment"))
             if group != "comment":
@@ -173,16 +181,21 @@ def nested_conditional_sites(tokens: list[Token]) -> set[int]:
             level.append(len(parent_questions))
             parent_questions.append((token.line, ancestors))
         elif value == ":":
-            for question in reversed(level):
-                if question not in complete:
-                    complete.add(question)
-                    break
+            _close_conditional(level, complete)
         elif value in {";", ","}:
             level.clear()
     return {
         line for question, (line, parents) in enumerate(parent_questions)
         if question in complete and complete.intersection(parents)
     }
+
+
+def _close_conditional(level: list[int], complete: set[int]) -> None:
+    """Match a colon to the nearest still-open question mark in its group."""
+
+    question = next((candidate for candidate in reversed(level) if candidate not in complete), None)
+    if question is not None:
+        complete.add(question)
 
 
 def cpp_functions(tokens: list[Token]) -> list[Function]:
@@ -235,7 +248,8 @@ def classify_open(
     previous = tokens[index - 1].value if index else ""
     first = tokens[index].line
     if previous in CONTROL:
-        return "control", tokens[index - 1].line
+        kind = "control" if previous in COUNTED_CONTROL else "block"
+        return kind, tokens[index - 1].line
     if previous in {"=", "=>", "]", "return", ","}:
         return "block", first
     for closing in range(index - 1, boundary - 1, -1):
@@ -246,10 +260,11 @@ def classify_open(
             continue
         name = tokens[opening - 1]
         if name.value in CONTROL:
-            return "control", name.line
+            kind = "control" if name.value in COUNTED_CONTROL else "block"
+            return kind, name.line
         if name.value in NON_FUNCTION or not name.value.isidentifier():
             continue
-        if tokens[opening - 2].value in {".", "->", "="}:
+        if tokens[opening - 2].value in {".", "->", "="} | TYPE_DECLARATIONS:
             return "block", first
         return "function", name.line
     return "block", first
@@ -341,6 +356,24 @@ def looks_like_path(value: str) -> bool:
     )
 
 
+def _documentation_candidates(root: Path, page: Path, path: str, explicit: bool) -> list[Path]:
+    """Resolve local Markdown links and the checked-in Docusaurus static root."""
+
+    if not path.startswith("/"):
+        local_path = page.parent / path
+        return [local_path] if explicit else [local_path, root / path]
+    relative = path.lstrip("/")
+    candidates = [root / relative]
+    for ancestor in page.parents:
+        if ancestor == root:
+            break
+        # Docusaurus serves its static tree at the website URL root.
+        if (ancestor / "docusaurus.config.js").is_file():
+            candidates.append(ancestor / "static" / relative)
+            break
+    return candidates
+
+
 def documentation(root: Path, files: list[str]) -> tuple[int, list[str]]:
     checked = 0
     broken = []
@@ -352,19 +385,7 @@ def documentation(root: Path, files: list[str]) -> tuple[int, list[str]]:
             if raw.startswith(("#", "//")) or SCHEME.match(raw):
                 continue
             path = unquote(re.split(r"[?#]", raw, maxsplit=1)[0])
-            local = root / name
-            candidates = [local.parent / path.lstrip("/")]
-            if path.startswith("/") or not explicit:
-                candidates.append(root / path.lstrip("/"))
-            if path.startswith("/") and explicit:
-                candidates = candidates[1:]
-                # Docusaurus serves a checked-in static tree at its site URL root.
-                for parent in local.parents:
-                    if parent == root:
-                        break
-                    if (parent / "docusaurus.config.js").is_file():
-                        candidates.append(parent / "static" / path.lstrip("/"))
-                        break
+            candidates = _documentation_candidates(root, root / name, path, explicit)
             checked += 1
             if not any(candidate.exists() and candidate.resolve().is_relative_to(root)
                        for candidate in candidates):

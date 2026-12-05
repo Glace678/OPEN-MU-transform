@@ -59,6 +59,35 @@ class ReadabilityTests(unittest.TestCase):
         tokens, _ = gate.cpp_tokens(source)
         self.assertEqual([gate.Function(2, 11, 4)], gate.cpp_functions(tokens))
 
+    def test_preprocessor_guards_and_continuations_are_not_functions(self) -> None:
+        source = (
+            '#if !defined(WIN_H)\n'
+            '#define LONG_GROUP(a) \\\n'
+            '    if ((a) > 2) { pass(); }\n'
+            'struct Engine {\n'
+            '   int tick() { return 1; }\n'
+            '};\n'
+            '#elif defined(__linux__)\n'
+            'struct Engine { int tick() { return 2; } };\n'
+            '#endif\n'
+        )
+        tokens, _ = gate.cpp_tokens(source)
+        self.assertEqual([gate.Function(5, 5, 0), gate.Function(8, 8, 0)], gate.cpp_functions(tokens))
+
+    def test_csharp_type_primary_constructor_and_resource_scopes(self) -> None:
+        source = (
+            "internal record Route(string name) {\n"
+            "    internal void Run() {\n"
+            "        lock (gate) { using (resource) {\n"
+            "            try { if (name != null) { Start(); } }\n"
+            "            catch (Exception) { Stop(); }\n"
+            "        } }\n"
+            "    }\n"
+            "}\n"
+        )
+        tokens, _ = gate.cpp_tokens(source)
+        self.assertEqual([gate.Function(2, 7, 1)], gate.cpp_functions(tokens))
+
     def test_width_exempts_long_literal_but_not_wide_code(self) -> None:
         literal = 'const auto payload = "' + "a" * 150 + '";'
         source = literal + "\n" + "identifier " * 12 + "\n"
