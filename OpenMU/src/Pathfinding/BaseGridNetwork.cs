@@ -68,56 +68,75 @@ public abstract class BaseGridNetwork : INetwork
     /// </remarks>
     public IEnumerable<Node> GetPossibleNextNodes(Node node)
     {
-        var grid = this._grid ?? throw new InvalidOperationException("Call Prepare before");
-
-        for (int i = 0; i < this._numberOfDirections; i++)
+        for (var i = 0; i < this.DirectionCount; i++)
         {
-            var calculatedX = node.X + DirectionOffsetsX[i];
-            var calculatedY = node.Y + DirectionOffsetsY[i];
-            if ((uint)calculatedX > byte.MaxValue || (uint)calculatedY > byte.MaxValue)
+            if (this.TryRelax(node, i) is { } next)
             {
-                continue;
+                yield return next;
             }
-
-            var newX = (byte)calculatedX;
-            var newY = (byte)calculatedY;
-
-            if (!this.IsWithinBounds(newX, newY))
-            {
-                continue;
-            }
-
-            var gridValue = grid[newX, newY];
-            if (!this._includeSafezone && (gridValue & SafezoneBitFlag) > 0)
-            {
-                continue;
-            }
-
-            var costToNode = gridValue & CostBitMask;
-            if (costToNode == UnreachableGridNodeValue)
-            {
-                continue;
-            }
-
-            var newPoint = new Point(newX, newY);
-            var newNode = this.GetNodeAt(newPoint);
-            if (newNode is null || newNode.Status == NodeStatus.Closed)
-            {
-                continue;
-            }
-
-            var newG = node.CostUntilNow + costToNode;
-
-            if (newNode.Status == NodeStatus.Open && newNode.CostUntilNow <= newG)
-            {
-                // The current node has less cost than the previous? then skip this node
-                continue;
-            }
-
-            newNode.CostUntilNow = newG;
-
-            yield return newNode;
         }
+    }
+
+    internal int DirectionCount => this._numberOfDirections;
+
+    internal bool Contains(Point p) => this.IsWithinBounds(p.X, p.Y);
+
+    internal int CostAt(Point p)
+    {
+        var value = this._grid![p.X, p.Y];
+        return !this._includeSafezone && (value & SafezoneBitFlag) != 0 ? 0 : value & CostBitMask;
+    }
+
+    internal Node? TryRelax(Node node, int direction)
+    {
+        int x = node.X + DirectionOffsetsX[direction], y = node.Y + DirectionOffsetsY[direction];
+        if ((uint)x > byte.MaxValue || (uint)y > byte.MaxValue || !this.IsWithinBounds((byte)x, (byte)y))
+        {
+            return null;
+        }
+
+        var p = new Point((byte)x, (byte)y);
+        int cost = this.CostAt(p);
+        if (cost == UnreachableGridNodeValue || this.GetNodeAt(p) is not { } next || next.Status == NodeStatus.Closed)
+        {
+            return null;
+        }
+
+        int candidate = node.CostUntilNow + cost;
+        if (next.Status == NodeStatus.Open && next.CostUntilNow <= candidate)
+        {
+            return null;
+        }
+
+        next.CostUntilNow = candidate;
+        return next;
+    }
+
+    /// <summary>Advance the lazy reset stamp. A wrap performs a single full reset.</summary>
+    protected static uint NextGeneration(uint current, Node?[] nodes)
+    {
+        if (current == uint.MaxValue)
+        {
+            Array.Clear(nodes);
+            return 1;
+        }
+
+        return current + 1;
+    }
+
+    /// <summary>Reuse the slot at a new generation or segment offset.</summary>
+    protected static Node Touch(ref Node? slot, Point position, uint generation)
+    {
+        var node = slot ??= new Node();
+        if (node.Generation != generation)
+        {
+            node.Generation = generation;
+            node.Position = position;
+            node.Status = NodeStatus.Undefined;
+            node.PreviousNode = null;
+        }
+
+        return node;
     }
 
     /// <inheritdoc />
