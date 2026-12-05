@@ -32,6 +32,14 @@ SoundVolume=0
 """
 
 
+def has_black_map_banner(frame):
+    # The known Lorencia camera looks at textured terrain here. A not-yet-loaded
+    # 166x90 map title must not cover it while the title layer is inactive.
+    w, h = frame.size
+    x, y = w // 2 - 83, round(h * 220 / 480)
+    return frame.crop((x + 2, y + 2, x + 164, y + 88)).convert("RGB").getbbox() is None
+
+
 def capture(exe, data, out, variant, scene, size):
     label = f"{variant}-{scene}-{size[0]}x{size[1]}"
     with tempfile.TemporaryDirectory(prefix="mu-typography-") as temp:
@@ -50,6 +58,8 @@ def capture(exe, data, out, variant, scene, size):
         with Image.open(work / "frame.ppm") as frame:
             if frame.size != size or max(ImageStat.Stat(frame).stddev) < 10:
                 raise AssertionError(f"{label}: empty frame or unexpected framebuffer dimensions")
+            if scene == "town" and has_black_map_banner(frame):
+                raise AssertionError(f"{label}: unloaded map-name overlay obscures the town")
             png = out / f"{label}.png"
             frame.save(png)
             return f"{hashlib.sha256(png.read_bytes()).hexdigest()}  {png.name}"

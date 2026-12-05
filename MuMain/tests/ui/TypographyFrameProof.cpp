@@ -18,6 +18,7 @@
 #include "Scenes/SceneCore.h"
 #include "Scenes/WebzenScene.h"
 #include "UI/Legacy/UIMng.h"
+#include "UI/Legacy/UIMapName.h"
 #include "UI/NewUI/HUD/Notices.h"
 #include "UI/NewUI/NewUISystem.h"
 #include "World/MapInfra/MapManager.h"
@@ -31,6 +32,7 @@
 extern float g_fMULogoAlpha;
 extern wchar_t m_ExeVersion[11];
 extern int LoadingWorld;
+extern CUIMapName* g_pUIMapName;
 
 namespace
 {
@@ -130,6 +132,9 @@ bool DrawTown()
     CharacterAttribute->Mana = 159;
     CharacterAttribute->ManaMax = 200;
     CUIMng::Instance().CreateMainScene();
+    // Initialize the map-name overlay as the production scene entry does.
+    // We intentionally do not call its networked character-select path.
+    g_pUIMapName->Init();
     g_pNewUIMng->ShowInterface(SEASON3B::INTERFACE_MAINFRAME);
     g_pNewUIMng->ShowInterface(SEASON3B::INTERFACE_HERO_POSITION_INFO);
     g_pHeroPositionInfo->SetCurHeroPosition(townX, townY);

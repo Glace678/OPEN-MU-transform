@@ -48,6 +48,8 @@ python3 MuMain/tests/ui/typography_framebuffer_measure.py /path/to/Data /path/to
 ```
 
 本次帧使用 Clang 19 Release、SDL offscreen 和 Mesa llvmpipe；候选客户端二进制的
-SHA-256 是 `c14c021fa3fee4c4be36abc39975fe097458680673ec24c8f749726c563805eb`。
+SHA-256 是 `c9c8bdd30cff28ee0952317f908f0ae58486aecafdc0103f2cc0774fd9b0ccdd`。
 
 其他界面的具体范围、原生库存拖放验证及未覆盖状态见[覆盖矩阵](ui-typography-coverage.zh-CN.md)。
+
+额外回归：主城的离线入口不运行会联网的完整初始化，但显式调用与游戏相同的地图名提示层初始化。该图层也在构造时就默认隐藏。修订前的一次采样出现 166×90 黑块；诊断中在没有纹理时激活提示层，重现的整张 1080p 帧与异常样本 SHA-256 完全相同。探针现在断言固定罗兰西亚视角中的这块地面不会被纯黑覆盖。
