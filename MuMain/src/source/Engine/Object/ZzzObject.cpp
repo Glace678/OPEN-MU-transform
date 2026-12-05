@@ -2,6 +2,7 @@
 // Start here: RenderObjects, RenderObjects_AfterCharacter and MoveObjects.
 // Object placement: WorldObjectPlacement.cpp owns spatial-block operations and file I/O.
 // Item drops and world presentation: GroundItemWorld.cpp; labels remain in inventory UI.
+// Part palettes: ObjectPartPalette.cpp; ordered material passes: ObjectPartMaterials.cpp.
 // Invariant: preserve world pass ordering, animation clocks, and object-list ownership.
 
 #include "stdafx.h"
@@ -95,133 +96,96 @@ void SetActionObject(int iWorld, int iType, int iLifeTime, int iVel)
     g_actionObjectTicks.Reset();
 }
 
-void ActionObject(OBJECT* o)
+namespace
 {
-    if (g_iActionWorld < 0)
+void EmitGateImpactSmoke(OBJECT& object)
+{
+    vec3_t position;
+    VectorCopy(object.Position, position);
+    constexpr int particleCount = 10;
+    for (int i = 0; i < particleCount; ++i)
+    {
+        position[0] = object.Position[0] + (rand() % 300 - 150.f);
+        position[1] = object.Position[1] - (rand() % 20 + 600.f);
+        CreateParticleFpsChecked(BITMAP_SMOKE + 1, position, object.Angle, object.Light);
+    }
+}
+
+bool IntersectsObject(OBJECT* object)
+{
+    if (!object->Live || !object->Visible || !(object->Alpha >= 0.01f))
+        return false;
+    BMD* model = &Models[object->Type];
+    model->BodyScale = object->Scale;
+    model->CurrentAction = object->CurrentAction;
+    VectorCopy(object->Position, model->BodyOrigin);
+    model->Animation(BoneTransform, object->AnimationFrame, object->PriorAnimationFrame,
+        object->PriorAction, object->Angle, object->HeadAngle, false, false);
+    model->Transform(BoneTransform, object->BoundingBoxMin, object->BoundingBoxMax, &object->OBB, true);
+    return CollisionDetectLineToOBB(MousePosition, MouseTarget, object->OBB)
+        && model->CollisionDetectLineToMesh(MousePosition, MouseTarget);
+}
+} // namespace
+
+void ActionObject(OBJECT* object)
+{
+    if (g_iActionWorld < 0 || g_iActionObjectType < 0 || g_iActionTime < 0 ||
+        gMapManager.WorldActive != g_iActionWorld || MoveChaosCastleAllObject(object))
         return;
-    if (g_iActionObjectType < 0)
+
+    if (object->Type == 9 || object->Type == 10)
+    {
+        if (g_iActionTime == 0)
+        {
+            object->HiddenMesh = -1;
+            object->PKKey = 4;
+        }
         return;
+    }
+    if (object->Type != g_iActionObjectType)
+        return;
+
+    if (g_iActionTime == 20)
+    {
+        object->Angle[0] = 35.f;
+        object->HiddenMesh = -1;
+        PlayBuffer(SOUND_DOWN_GATE);
+    }
     if (g_iActionTime < 0)
         return;
 
-    if (gMapManager.WorldActive == g_iActionWorld)
+    object->Angle[0] += g_fActionObjectVelocity;
+    g_fActionObjectVelocity += 1.5f;
+    if (object->Angle[0] >= 90.f)
     {
-        if (MoveChaosCastleAllObject(o))
-            return;
-        {
-            vec3_t Position, Light;
-
-            Vector(1.f, 1.f, 1.f, Light);
-            if (o->Type == g_iActionObjectType || o->Type == 9 || o->Type == 10)
-            {
-                if (o->Type == 9)
-                {
-                    if (g_iActionTime == 0)
-                    {
-                        o->HiddenMesh = -1;
-                        o->PKKey      = 4;
-                    }
-                }
-                else if (o->Type == 10)
-                {
-                    if (g_iActionTime == 0)
-                    {
-                        o->HiddenMesh = -1;
-                        o->PKKey      = 4;
-                    }
-                }
-                else if (o->Type == g_iActionObjectType)
-                {
-                    if (g_iActionTime == 20)
-                    {
-                        o->Angle[0]   = 35.f;
-                        o->HiddenMesh = -1;
-
-                        PlayBuffer(SOUND_DOWN_GATE);
-                    }
-
-                    if (g_iActionTime >= 0)
-                    {
-                        o->Angle[0] += g_fActionObjectVelocity;
-                        g_fActionObjectVelocity += 1.5f;
-
-                        if (o->Angle[0] >= 90.f)
-                        {
-                            o->Angle[0] -= g_iActionTime;
-                            g_fActionObjectVelocity = 2.f;
-
-                            VectorCopy(o->Position, Position);
-
-                            if (o->Angle[0] == 80)
-                            {
-                                for (int i = 0; i < 10; ++i)
-                                {
-                                    Position[0] = o->Position[0] + (rand() % 300 - 150.f);
-                                    Position[1] = o->Position[1] - (rand() % 20 + 600.f);
-                                    CreateParticleFpsChecked(BITMAP_SMOKE + 1, Position, o->Angle, o->Light);
-                                }
-                            }
-                        }
-                        if (g_iActionTime == 0)
-                        {
-                            o->HiddenMesh = -2;
-                            o->Angle[0]   = 90.f;
-                            ClearActionObject();
-
-                            AddTerrainAttributeRange(13, 70, 3, 6, TW_NOGROUND, false);
-                        }
-                    }
-                }
-            }
-        }
+        object->Angle[0] -= g_iActionTime;
+        g_fActionObjectVelocity = 2.f;
+        if (object->Angle[0] == 80.f)
+            EmitGateImpactSmoke(*object);
+    }
+    if (g_iActionTime == 0)
+    {
+        object->HiddenMesh = -2;
+        object->Angle[0] = 90.f;
+        ClearActionObject();
+        AddTerrainAttributeRange(13, 70, 3, 6, TW_NOGROUND, false);
     }
 }
 
 OBJECT* CollisionDetectObjects(OBJECT* PickObject)
 {
-    OBJECT* Object = NULL;
+    OBJECT* lastHit = nullptr;
     InitCollisionDetectLineToFace();
-    for (int i = 0; i < 16; i++)
+    for (auto& block : ObjectBlock)
     {
-        for (int j = 0; j < 16; j++)
+        for (auto* object = block.Head; object; object = object->Next)
         {
-            OBJECT_BLOCK* ob = &ObjectBlock[i * 16 + j];
-            OBJECT*       o  = ob->Head;
-            while (1)
-            {
-                if (o != NULL)
-                {
-                    if (o->Live && o->Visible && o->Alpha >= 0.01f)
-                    {
-                        //if(o != PickObject)
-                        {
-                            BMD* b           = &Models[o->Type];
-                            b->BodyScale     = o->Scale;
-                            b->CurrentAction = o->CurrentAction;
-                            VectorCopy(o->Position, b->BodyOrigin);
-                            b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction,
-                                         o->Angle, o->HeadAngle, false, false);
-                            b->Transform(BoneTransform, o->BoundingBoxMin, o->BoundingBoxMax, &o->OBB, true);
-                            if (CollisionDetectLineToOBB(MousePosition, MouseTarget, o->OBB))
-                            {
-                                if (b->CollisionDetectLineToMesh(MousePosition, MouseTarget))
-                                {
-                                    Object = o;
-                                    //return Object;
-                                }
-                            }
-                        }
-                    }
-                    if (o->Next == NULL)
-                        break;
-                    o = o->Next;
-                }
-                else
-                    break;
-            }
+            // Preserve the legacy last eligible hit in traversal order.
+            if (IntersectsObject(object))
+                lastHit = object;
         }
     }
-    return Object;
+    return lastHit;
 }
 
 void BodyLight(OBJECT* o, BMD* b)
@@ -256,64 +220,10 @@ void BodyLight(OBJECT* o, BMD* b)
 
 extern float BoneScale;
 
-bool Calc_RenderObject(OBJECT* o, bool Translate, int Select, int ExtraMon)
+namespace
 {
-    if (gMapManager.InChaosCastle() == true && Hero->Object.m_bActionStart == true)
-    {
-        o->Alpha -= Core::Time::ScaleLinearStep(0.15f, FPS_ANIMATION_FACTOR);
-    }
-
-    if (o->Alpha < 0.01f)
-    {
-        return false;
-    }
-
-    BMD* b            = &Models[o->Type];
-    b->BodyHeight     = 0.f;
-    b->ContrastEnable = o->ContrastEnable;
-    BodyLight(o, b);
-    b->BodyScale     = o->Scale;
-    b->CurrentAction = o->CurrentAction;
-    VectorCopy(o->Position, b->BodyOrigin);
-
-    if (o->Type == MODEL_CASTLE_GATE)
-    {
-        vec3_t Position;
-        VectorCopy(o->Position, Position);
-
-        Position[1] += 60.f;
-        VectorCopy(Position, b->BodyOrigin);
-    }
-    else if (o->Type == MODEL_STATUE_OF_SAINT)
-    {
-        vec3_t Position;
-        VectorCopy(o->Position, Position);
-
-        Position[1] += 120.f;
-        VectorCopy(Position, b->BodyOrigin);
-    }
-
-    if (o->Owner != NULL)
-    {
-        if (g_isCharacterBuff(o->Owner, eDeBuff_Stun) || g_isCharacterBuff(o->Owner, eDeBuff_Sleep))
-        {
-            o->AnimationFrame = 0.f;
-        }
-    }
-
-    if (o->EnableBoneMatrix)
-    {
-        b->Animation(o->BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                     o->HeadAngle, false, !Translate);
-        SetActiveBoneTransform(o->BoneTransform);
-    }
-    else
-    {
-        b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle, o->HeadAngle,
-                     false, !Translate);
-        SetActiveBoneTransform(BoneTransform);
-    }
-
+void PrepareObjectSelectionScale(OBJECT* o, BMD* b, int Select, bool Translate)
+{
     BoneScale = 1.f;
     if (3 == Select)
     {
@@ -380,14 +290,70 @@ bool Calc_RenderObject(OBJECT* o, bool Translate, int Select, int ExtraMon)
         BodyLight(o, b);
         BoneScale = 1.f;
     }
+}
 
-    // DXP-20 increment 2: NOT converted to TransformCheap() here. RenderMesh()'s CPU dynamic-VBO
-    // fallback path (UploadDynamicBuffers(), used below the GPU-VBO size threshold or for chrome/
-    // metal render flags -- e.g. MODEL_STATUE_OF_SAINT's own RENDER_CHROME/RENDER_METAL branch
-    // right below this) reads VertexTransform/LightTransform directly (ZzzBMD.cpp ~2502-2532),
-    // which only the full Transform() populates. Determining per-object-type whether every mesh a
-    // Draw_RenderObject() branch might draw is GPU-eligible is a much bigger verification task than
-    // this increment covers -- deferred.
+} // namespace
+
+bool Calc_RenderObject(OBJECT* o, bool Translate, int Select, int ExtraMon)
+{
+    if (gMapManager.InChaosCastle() == true && Hero->Object.m_bActionStart == true)
+    {
+        o->Alpha -= Core::Time::ScaleLinearStep(0.15f, FPS_ANIMATION_FACTOR);
+    }
+
+    if (o->Alpha < 0.01f)
+    {
+        return false;
+    }
+
+    BMD* b            = &Models[o->Type];
+    b->BodyHeight     = 0.f;
+    b->ContrastEnable = o->ContrastEnable;
+    BodyLight(o, b);
+    b->BodyScale     = o->Scale;
+    b->CurrentAction = o->CurrentAction;
+    VectorCopy(o->Position, b->BodyOrigin);
+
+    if (o->Type == MODEL_CASTLE_GATE)
+    {
+        vec3_t Position;
+        VectorCopy(o->Position, Position);
+
+        Position[1] += 60.f;
+        VectorCopy(Position, b->BodyOrigin);
+    }
+    else if (o->Type == MODEL_STATUE_OF_SAINT)
+    {
+        vec3_t Position;
+        VectorCopy(o->Position, Position);
+
+        Position[1] += 120.f;
+        VectorCopy(Position, b->BodyOrigin);
+    }
+
+    if (o->Owner != NULL)
+    {
+        if (g_isCharacterBuff(o->Owner, eDeBuff_Stun) || g_isCharacterBuff(o->Owner, eDeBuff_Sleep))
+        {
+            o->AnimationFrame = 0.f;
+        }
+    }
+
+    if (o->EnableBoneMatrix)
+    {
+        b->Animation(o->BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
+                     o->HeadAngle, false, !Translate);
+        SetActiveBoneTransform(o->BoneTransform);
+    }
+    else
+    {
+        b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle, o->HeadAngle,
+                     false, !Translate);
+        SetActiveBoneTransform(BoneTransform);
+    }
+
+    PrepareObjectSelectionScale(o, b, Select, Translate);
+    // CPU fallbacks can still read per-mesh transformed vertices.
     if (o->EnableBoneMatrix)
     {
         b->Transform(o->BoneTransform, o->BoundingBoxMin, o->BoundingBoxMax, &o->OBB, Translate);
@@ -3144,6 +3110,484 @@ void RenderCharacter_AfterImage(CHARACTER* pCha, PART_t* pPart, bool Translate, 
                      pPart->AncientDiscriminator, false, false, Translate, Select);
 }
 
+namespace
+{
+void RenderVisualLorencia(OBJECT* o, BMD* b, vec3_t p, vec3_t Position,
+    vec3_t Light, float& Luminosity, float& Scale)
+{
+    switch (o->Type)
+    {
+        case MODEL_WATERSPOUT:
+            o->BlendMeshLight     = 1.f;
+            o->BlendMeshTexCoordV = -(int)WorldTime % 1000 * 0.001f;
+            if (rand_fps_check(2))
+            {
+                Vector((float)(rand() % 32 - 16), -20.f, (float)(rand() % 32 - 16), p);
+                b->TransformPosition(BoneTransform[1], p, Position);
+                CreateParticle(BITMAP_SMOKE, Position, o->Angle, o->Light);
+                Vector((float)(rand() % 32 - 16), -80.f, (float)(rand() % 32 - 16), p);
+                b->TransformPosition(BoneTransform[4], p, Position);
+                CreateParticle(BITMAP_SMOKE, Position, o->Angle, o->Light);
+            }
+            break;
+        case MODEL_MERCHANT_ANIMAL01:
+            Scale = Luminosity * 5.f;
+            Vector(Luminosity * 0.6f, Luminosity * 0.3f, Luminosity * 0.1f, Light);
+            b->TransformPosition(BoneTransform[48], Position, p);
+            CreateSprite(BITMAP_LIGHT, p, Scale, Light, o);
+            b->TransformPosition(BoneTransform[57], Position, p);
+            CreateSprite(BITMAP_LIGHT, p, Scale, Light, o);
+            /*b->TransformPosition(BoneTransform[51],Position,p);
+    CreateSprite(BITMAP_LIGHT,p,Scale,Light,o);
+    b->TransformPosition(BoneTransform[54],Position,p);
+    CreateSprite(BITMAP_LIGHT,p,Scale,Light,o);*/
+            break;
+    }
+}
+
+void RenderVisualDevias(OBJECT* o, BMD* b, vec3_t p, vec3_t Position,
+    vec3_t Light, float& Luminosity, float& Rotation)
+{
+    switch (o->Type)
+    {
+        case 100:
+            Vector(Luminosity * 1.f, Luminosity * 1.f, Luminosity * 1.f, Light);
+            Rotation = (float)((int)(WorldTime * 0.1f) % 360);
+            Vector(0.f, 0.f, 150.f, p);
+            b->TransformPosition(BoneTransform[0], p, Position);
+            CreateSprite(BITMAP_LIGHTNING + 1, Position, 2.5f, Light, o, Rotation);
+            CreateSprite(BITMAP_LIGHTNING + 1, Position, 2.5f, Light, o, -Rotation);
+            break;
+        case 103:  //. Sleddog
+            if (b->CurrentAnimationFrame == b->Actions[o->CurrentAction].NumAnimationKeys - 1)
+            {
+                if (rand_fps_check(32))
+                    SetAction(o, 1);
+                else
+                    SetAction(o, 0);
+            }
+            break;
+#ifdef DEVIAS_XMAS_EVENT2007
+        case 110: {
+            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                          o->BlendMeshTexCoordV, o->HiddenMesh);
+            Vector(1.f, 1.0f, 1.f, b->BodyLight);
+            b->RenderMesh(0, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
+                          o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
+        }
+        break;
+#endif  // DEVIAS_XMAS_EVENT2007
+#ifdef DEVIAS_XMAS_EVENT
+        case 105: {
+            Vector(1.f, 1.0f, 1.f, b->BodyLight);
+            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                          o->BlendMeshTexCoordV);
+            b->RenderMesh(0, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
+                          o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
+        }
+        break;
+        case 106: {
+            Vector(1.0f, 1.0f, 1.0f, b->BodyLight);
+            b->RenderMesh(3, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
+                          o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, BITMAP_CHROME8);
+        }
+        break;
+#endif  //DEVIAS_XMAS_EVENT
+    }
+}
+
+void RenderVisualNoria(OBJECT* o, BMD* b, vec3_t p, vec3_t Position,
+    vec3_t Light, float& Luminosity, float& Rotation)
+{
+    switch (o->Type)
+    {
+        case 9:
+            Vector(Luminosity * 0.4f, Luminosity * 0.7f, Luminosity * 1.f, Light);
+            b->TransformPosition(BoneTransform[1], p, Position);
+            CreateSprite(BITMAP_LIGHT, Position, 1.5f, Light, o);
+            break;
+        case 35:
+            Vector(Luminosity * 0.4f, Luminosity * 0.7f, Luminosity * 1.f, Light);
+            b->TransformPosition(BoneTransform[3], p, Position);
+            CreateSprite(BITMAP_LIGHT, Position, 1.5f, Light, o);
+            break;
+        case 1:
+            Vector(Luminosity * 0.4f, Luminosity * 0.7f, Luminosity * 1.f, Light);
+            b->TransformPosition(BoneTransform[2], p, Position);
+            CreateSprite(BITMAP_LIGHT, Position, 0.5f, Light, o);
+            b->TransformPosition(BoneTransform[4], p, Position);
+            CreateSprite(BITMAP_LIGHT, Position, 0.5f, Light, o);
+            b->TransformPosition(BoneTransform[6], p, Position);
+            CreateSprite(BITMAP_LIGHT, Position, 0.5f, Light, o);
+            break;
+        case 17:
+            Vector(Luminosity * 0.4f, Luminosity * 0.7f, Luminosity * 1.f, Light);
+            b->TransformPosition(BoneTransform[4], p, Position);
+            CreateSprite(BITMAP_LIGHT, Position, 1.f, Light, o);
+            b->TransformPosition(BoneTransform[7], p, Position);
+            CreateSprite(BITMAP_LIGHT, Position, 1.f, Light, o);
+            b->TransformPosition(BoneTransform[10], p, Position);
+            CreateSprite(BITMAP_LIGHT, Position, 1.f, Light, o);
+            b->TransformPosition(BoneTransform[13], p, Position);
+            CreateSprite(BITMAP_LIGHT, Position, 1.f, Light, o);
+            break;
+        case 39:
+            Vector(Luminosity * 0.4f, Luminosity * 0.8f, Luminosity * 1.f, Light);
+            Rotation = (float)((int)(WorldTime * 0.1f) % 360);
+            b->TransformPosition(BoneTransform[57], p, Position);
+            CreateSprite(BITMAP_LIGHTNING + 1, Position, 1.f, Light, o, Rotation);
+            CreateSprite(BITMAP_LIGHTNING + 1, Position, 1.f, Light, o, -Rotation);
+
+            Vector(1.f, 1.f, 1.f, Light);
+
+            for (int i = 61; i <= 65; i++)
+            {
+                b->TransformPosition(BoneTransform[i], p, Position);
+                CreateSprite(BITMAP_LIGHT, Position, 1.f, Light, o);
+                if (rand_fps_check(32))
+                {
+                    CreateParticle(BITMAP_SHINY, Position, o->Angle, Light);
+                    CreateParticle(BITMAP_SHINY, Position, o->Angle, Light, 1);
+                }
+            }
+            b->TransformPosition(BoneTransform[58], p, Position);
+            if (rand_fps_check(8))
+            {
+                vec3_t Angle;
+
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector((float)(rand() % 60 + 60), 90.f + 50.f, (float)(rand() % 30), Angle);
+                    CreateJoint(BITMAP_JOINT_SPARK, Position, Position, Angle);
+                    CreateParticle(BITMAP_SPARK, Position, Angle, Light);
+                }
+            }
+            break;
+    }
+}
+
+void RenderVisualLostTower(OBJECT* o, BMD* b, vec3_t p, vec3_t Position,
+    vec3_t Light, float& Luminosity, int& Bitmap, float& Rotation)
+{
+    switch (o->Type)
+    {
+        case 19:
+        case 20:
+            if (o->Type == 19)
+            {
+                Bitmap = BITMAP_MAGIC + 1;
+                Vector(Luminosity * 1.f, Luminosity * 0.2f, Luminosity * 0.f, Light);
+            }
+            else
+            {
+                Bitmap = BITMAP_LIGHTNING + 1;
+                Vector(Luminosity * 0.4f, Luminosity * 0.8f, Luminosity * 1.f, Light);
+            }
+            Rotation = (float)((int)(WorldTime * 0.1f) % 360);
+            b->TransformPosition(BoneTransform[15], p, Position);
+            CreateSprite(Bitmap, Position, 0.3f, Light, o, Rotation);
+            CreateSprite(Bitmap, Position, 0.3f, Light, o, -Rotation);
+            b->TransformPosition(BoneTransform[19], p, Position);
+            CreateSprite(Bitmap, Position, 0.3f, Light, o, Rotation);
+            CreateSprite(Bitmap, Position, 0.3f, Light, o, -Rotation);
+            b->TransformPosition(BoneTransform[21], p, Position);
+            CreateSprite(Bitmap, Position, 1.5f, Light, o, Rotation);
+            CreateSprite(Bitmap, Position, 1.5f, Light, o, -Rotation);
+            break;
+        case 40:
+            Vector(Luminosity * 1.f, Luminosity * 1.f, Luminosity * 1.f, Light);
+            Rotation = (float)((int)(WorldTime * 0.1f) % 360);
+            VectorCopy(o->Position, Position);
+            Vector(0.f, 0.f, 260.f, p);
+            VectorAdd(Position, p, Position);
+            CreateSprite(BITMAP_LIGHTNING + 1, Position, 2.5f, Light, o, Rotation);
+            CreateSprite(BITMAP_LIGHTNING + 1, Position, 2.5f, Light, o, -Rotation);
+            /*{
+        //Vector(1.f,1.f,1.f,Light);
+        Vector(0.f,0.f,1.f,Light);
+        for ( int j = 0; j < 2; ++j)
+        {
+            for ( int i = 0; i < 3; ++i)
+            {
+                VectorCopy( o->Position, Position);
+                Position[0] += ( float)( 2 * i - 2) / 2.f * 100.f + ( float)( rand() % 31 - 15);
+                Position[1] += ( float)( 2 * j - 1) / 1.f * 70.f-80.f + ( float)( rand() % 31 - 15);
+                VectorCopy( Position, p);
+                p[2] += 300.f;
+                CreateJoint(BITMAP_JOINT_LASER+1,Position,p,o->Angle,0,o,50.f);
+            }
+        }
+    }*/
+            break;
+    }
+}
+
+void RenderVisualStadium(OBJECT* o, BMD* b, vec3_t p, vec3_t Position,
+    vec3_t Light, float& Luminosity, float& Scale)
+{
+    switch (o->Type)
+    {
+        case 9:
+            Scale = Luminosity * 5.f;
+            Vector(Luminosity * 0.6f, Luminosity * 0.3f, Luminosity * 0.1f, Light);
+            b->TransformPosition(BoneTransform[1], Position, p);
+            CreateSprite(BITMAP_LIGHT, p, Scale, Light, o);
+            break;
+    }
+}
+
+void RenderVisualTarkan(OBJECT* o, BMD* b, vec3_t p, vec3_t Position,
+    vec3_t Light, float& Luminosity, float& Scale)
+{
+    switch (o->Type)
+    {
+        case 60:
+            if (o->HiddenMesh != -2)
+            {
+                for (int i = 0; i < 20; ++i)
+                {
+                    CreateParticleFpsChecked(BITMAP_SMOKE, o->Position, o->Angle, o->Light, 6, o->Scale);
+                }
+            }
+            o->HiddenMesh = -2;
+            break;
+
+        case 63:
+            Luminosity = (float)sinf((WorldTime + (o->Angle[2] * 5)) * 0.002f) * 0.3f + 0.7f;
+
+            Scale = Luminosity * 1.5f;
+            Vector(Luminosity / 1.7f, Luminosity, Luminosity, Light);
+            b->TransformPosition(BoneTransform[2], p, Position);
+            CreateSprite(BITMAP_IMPACT, Position, Scale, Light, o);
+            break;
+
+        case 64:
+            Luminosity = (float)sinf((WorldTime + (o->Angle[2] * 5)) * 0.002f) * 0.3f + 0.7f;
+
+            Scale = Luminosity * 1.5f;
+            Vector(Luminosity, Luminosity * 0.32f, Luminosity * 0.32f, Light);
+            b->TransformPosition(BoneTransform[2], p, Position);
+            CreateSprite(BITMAP_IMPACT, Position, Scale, Light, o);
+            break;
+
+        case 70:
+            o->HiddenMesh = -2;
+            if (rand_fps_check(5))
+                CreateParticle(BITMAP_SMOKE, o->Position, o->Angle, o->Light, 7, o->Scale);
+            break;
+
+        case 76:
+            o->HiddenMesh = -2;
+            {
+                bool Smoke = false;
+
+                if (((int)WorldTime % 5000) > 4500)
+                    Smoke = true;
+                if (Smoke)
+                    CreateParticleFpsChecked(BITMAP_SMOKE, o->Position, o->Angle, o->Light, 4, o->Scale);
+            }
+            break;
+        case 83:
+            o->HiddenMesh = -2;
+            {
+                bool Smoke  = false;
+                int  inter  = (int)o->Angle[2] * 10;
+                int  timing = (int)WorldTime % 10000;
+
+                if (timing > 3500 + inter && timing < 4000 + inter)
+                    Smoke = true;
+                if (Smoke)
+                {
+                    Vector(1.f, 1.f, 1.f, Light);
+
+                    CreateParticleFpsChecked(BITMAP_SMOKE, o->Position, o->Angle, o->Light, 8, o->Scale);
+                    if (rand_fps_check(3))
+                    {
+                        Position[0] = o->Position[0] + (rand() % 128 - 64);
+                        Position[1] = o->Position[1] + (rand() % 128 - 64);
+                        Position[2] = o->Position[2];
+                        CreateParticleFpsChecked(BITMAP_SMOKE, Position, o->Angle, o->Light, 4,
+                                                 o->Scale * 0.5f);
+                        CreateEffectFpsChecked(MODEL_STONE1 + rand() % 2, o->Position, o->Angle, o->Light);
+                    }
+                }
+            }
+            break;
+    }
+}
+
+void RenderVisualDevilSquare(OBJECT* o, BMD* b, vec3_t p, vec3_t Position, vec3_t Light)
+{
+    switch (o->Type)
+    {
+        case 2:
+            Vector(1.f, 1.f, 1.f, Light);
+            Vector(-15.f, 0.f, 0.f, p);
+            if (rand_fps_check(4))
+            {
+                b->TransformPosition(BoneTransform[23], p, Position);
+                CreateParticle(BITMAP_RAIN_CIRCLE + 1, Position, o->Angle, Light);
+            }
+            if (rand_fps_check(4))
+            {
+                b->TransformPosition(BoneTransform[31], p, Position);
+                CreateParticle(BITMAP_RAIN_CIRCLE + 1, Position, o->Angle, Light);
+            }
+            Vector(-15.f, 0.f, 0.f, p);
+            b->TransformPosition(BoneTransform[23], p, Position);
+            CreateParticleFpsChecked(BITMAP_RAIN_CIRCLE + 1, Position, o->Angle, Light);
+            break;
+    }
+}
+
+void RenderVisualIcarus(OBJECT* o, BMD* b, vec3_t p, vec3_t Position, vec3_t Light)
+{
+    if (o->Type >= 0 && o->Type <= 5)
+    {
+        constexpr int fullCloudCount = 20;
+        constexpr int halfCloudCount = 10;
+        if (o->HiddenMesh != -2)
+        {
+            vec3_t darkCloudLight = {0.1f, 0.1f, 0.1f};
+            const int count = o->Type <= 2 ? fullCloudCount : halfCloudCount;
+            for (int i = 0; i < count; ++i)
+                CreateParticleFpsChecked(BITMAP_CLOUD, o->Position, o->Angle, darkCloudLight, o->Type, o->Scale, o);
+        }
+        o->HiddenMesh = -2;
+        return;
+    }
+    switch (o->Type)
+    {
+        case 10: {
+            Vector(0.f, 0.f, 0.f, p);
+            b->TransformPosition(BoneTransform[3], p, Position);
+
+            Vector(1.f, 1.f, 1.f, Light);
+            CreateParticleFpsChecked(BITMAP_LIGHT, Position, o->Angle, Light, 0, 1.f);
+        }
+        case 6:
+        case 7:
+        case 8:
+        case 9:
+        case 11:
+        case 12:
+        case 13:
+        case 14:
+        case 15:
+            //            o->BlendMeshLight = sinf(WorldTime*0.002f)*1.f;
+            //            o->BlendMesh = -2;
+            //            o->HiddenMesh= -99;
+            break;
+    }
+}
+
+void RenderVisualBloodCastle(OBJECT* o, BMD* b, vec3_t p, vec3_t Position, vec3_t Light, float& Luminosity)
+{
+    switch (o->Type)
+    {
+        case 11: {
+            wchar_t indexLight[7] = {1, 2, 4, 6, 9, 10, 11};
+
+            Luminosity = sinf((o->Angle[2] * 20 + WorldTime) * 0.001f) * 0.5f + 0.5f;
+            Vector(Luminosity * 1.f, Luminosity * 0.5f, 0.f, Light);
+
+            for (int i = 0; i < 7; ++i)
+            {
+                Vector(0.f, 0.f, 2.f, p);
+                b->TransformPosition(BoneTransform[indexLight[i]], p, Position);
+                CreateSprite(BITMAP_LIGHT, Position, 0.5f, Light, o);
+            }
+        }
+        break;
+        case 13:
+            Luminosity = sinf(WorldTime * 0.001f) * 0.3f + 0.7f;
+            Vector(Luminosity, Luminosity, Luminosity, Light);
+            Vector(0.f, 0.f, 0.f, p);
+            b->TransformPosition(BoneTransform[3], p, Position);
+            CreateSprite(BITMAP_FLARE, Position, Luminosity + 0.5f, Light, o);
+            break;
+        case 37:
+            Vector(1.f, 1.f, 1.f, Light);
+            if (rand_fps_check(2))
+                if ((int)((o->Timer++) + 2) % 4 == 0)
+                {
+                    CreateParticle(BITMAP_ADV_SMOKE + 1, o->Position, o->Angle, Light);
+                    CreateParticle(BITMAP_ADV_SMOKE, o->Position, o->Angle, Light, 0);
+                }
+            if (rand_fps_check(2))
+                if ((int)(o->Timer++) % 4 == 0)
+                {
+                    CreateParticle(BITMAP_CLOUD, o->Position, o->Angle, Light, 6);
+                    CreateParticle(BITMAP_ADV_SMOKE, o->Position, o->Angle, Light, 1);
+
+                    Vector(1.f, 0.8f, 0.8f, Light);
+                    CreateParticle(BITMAP_FLARE, o->Position, o->Angle, Light, 4, 0.19f, NULL);
+                }
+            break;
+    }
+}
+
+void RenderVisualLoginScene(OBJECT* o, vec3_t Position, vec3_t Light)
+{
+    switch (o->Type)
+    {
+        case 84:
+            if (rand_fps_check(5))
+                CreateParticle(BITMAP_CLOUD, o->Position, o->Angle, Light, 10, o->Scale, o);
+            break;
+        case 90:
+        case 86:
+            break;
+        case 89: {
+            int iTimeCheck = (int)WorldTime % 8000;
+
+            if (iTimeCheck >= 7950)
+            {
+                Vector(o->Position[0] + (rand() % 2048 - 1024) * FPS_ANIMATION_FACTOR,
+                       o->Position[1] + (rand() % 2048 - 1024) * FPS_ANIMATION_FACTOR,
+                       o->Position[2] + (3000 + rand() % 600) * FPS_ANIMATION_FACTOR, Position);
+                CreateEffectFpsChecked(MODEL_FIRE, Position, o->Angle, o->Light, 9);
+            }
+        }
+        break;
+    }
+}
+
+void RenderVisualExpansionMaps(OBJECT* o, BMD* b)
+{
+    if (RenderChaosCastleVisual(o, b))
+        return;
+    if (RenderHellasVisual(o, b))
+        return;
+    if (battleCastle::RenderBattleCastleVisual(o, b))
+        return;
+    if (M31HuntingGround::RenderHuntingGroundObjectVisual(o, b))
+        return;
+    if (M34CryingWolf2nd::RenderCryingWolf2ndObjectVisual(o, b))
+        return;
+    if (M33Aida::RenderAidaObjectVisual(o, b))
+        return;
+    if (M34CryWolf1st::RenderCryWolf1stObjectVisual(o, b))
+        return;
+    if (M37Kanturu1st::RenderKanturu1stObjectVisual(o, b))
+        return;
+    if (M38Kanturu2nd::Render_Kanturu2nd_ObjectVisual(o, b))
+        return;
+    if (M39Kanturu3rd::RenderKanturu3rdObjectVisual(o, b))
+        return;
+    if (SEASON3A::CGM3rdChangeUp::Instance().RenderObjectVisual(o, b))
+        return;
+    if (g_CursedTemple->RenderObjectVisual(o, b))
+        return;
+    if (SEASON3B::GMNewTown::RenderObjectVisual(o, b))
+        return;
+    if (SEASON3C::GMSwampOfQuiet::RenderObjectVisual(o, b))
+        return;
+    if (TheMapProcess().RenderObjectVisual(o, b) == true)
+        return;
+}
+} // namespace
+
 void RenderObjectVisual(OBJECT* o)
 {
     BMD*   b = &Models[o->Type];
@@ -3158,417 +3602,29 @@ void RenderObjectVisual(OBJECT* o)
     switch (gMapManager.WorldActive)
     {
         case WD_0LORENCIA:
-            switch (o->Type)
-            {
-                case MODEL_WATERSPOUT:
-                    o->BlendMeshLight     = 1.f;
-                    o->BlendMeshTexCoordV = -(int)WorldTime % 1000 * 0.001f;
-                    if (rand_fps_check(2))
-                    {
-                        Vector((float)(rand() % 32 - 16), -20.f, (float)(rand() % 32 - 16), p);
-                        b->TransformPosition(BoneTransform[1], p, Position);
-                        CreateParticle(BITMAP_SMOKE, Position, o->Angle, o->Light);
-                        Vector((float)(rand() % 32 - 16), -80.f, (float)(rand() % 32 - 16), p);
-                        b->TransformPosition(BoneTransform[4], p, Position);
-                        CreateParticle(BITMAP_SMOKE, Position, o->Angle, o->Light);
-                    }
-                    break;
-                case MODEL_MERCHANT_ANIMAL01:
-                    Scale = Luminosity * 5.f;
-                    Vector(Luminosity * 0.6f, Luminosity * 0.3f, Luminosity * 0.1f, Light);
-                    b->TransformPosition(BoneTransform[48], Position, p);
-                    CreateSprite(BITMAP_LIGHT, p, Scale, Light, o);
-                    b->TransformPosition(BoneTransform[57], Position, p);
-                    CreateSprite(BITMAP_LIGHT, p, Scale, Light, o);
-                    /*b->TransformPosition(BoneTransform[51],Position,p);
-            CreateSprite(BITMAP_LIGHT,p,Scale,Light,o);
-            b->TransformPosition(BoneTransform[54],Position,p);
-            CreateSprite(BITMAP_LIGHT,p,Scale,Light,o);*/
-                    break;
-            }
-            break;
+            RenderVisualLorencia(o, b, p, Position, Light, Luminosity, Scale);
+            return;
         case WD_2DEVIAS:
-            switch (o->Type)
-            {
-                case 100:
-                    Vector(Luminosity * 1.f, Luminosity * 1.f, Luminosity * 1.f, Light);
-                    Rotation = (float)((int)(WorldTime * 0.1f) % 360);
-                    Vector(0.f, 0.f, 150.f, p);
-                    b->TransformPosition(BoneTransform[0], p, Position);
-                    CreateSprite(BITMAP_LIGHTNING + 1, Position, 2.5f, Light, o, Rotation);
-                    CreateSprite(BITMAP_LIGHTNING + 1, Position, 2.5f, Light, o, -Rotation);
-                    break;
-                case 103:  //. Sleddog
-                    if (b->CurrentAnimationFrame == b->Actions[o->CurrentAction].NumAnimationKeys - 1)
-                    {
-                        if (rand_fps_check(32))
-                            SetAction(o, 1);
-                        else
-                            SetAction(o, 0);
-                    }
-                    break;
-#ifdef DEVIAS_XMAS_EVENT2007
-                case 110: {
-                    b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                                  o->BlendMeshTexCoordV, o->HiddenMesh);
-                    Vector(1.f, 1.0f, 1.f, b->BodyLight);
-                    b->RenderMesh(0, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                                  o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-                }
-                break;
-#endif  // DEVIAS_XMAS_EVENT2007
-#ifdef DEVIAS_XMAS_EVENT
-                case 105: {
-                    Vector(1.f, 1.0f, 1.f, b->BodyLight);
-                    b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                                  o->BlendMeshTexCoordV);
-                    b->RenderMesh(0, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                                  o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-                }
-                break;
-                case 106: {
-                    Vector(1.0f, 1.0f, 1.0f, b->BodyLight);
-                    b->RenderMesh(3, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                                  o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, BITMAP_CHROME8);
-                }
-                break;
-#endif  //DEVIAS_XMAS_EVENT
-            }
-            break;
+            RenderVisualDevias(o, b, p, Position, Light, Luminosity, Rotation);
+            return;
         case WD_3NORIA:
-            switch (o->Type)
-            {
-                case 9:
-                    Vector(Luminosity * 0.4f, Luminosity * 0.7f, Luminosity * 1.f, Light);
-                    b->TransformPosition(BoneTransform[1], p, Position);
-                    CreateSprite(BITMAP_LIGHT, Position, 1.5f, Light, o);
-                    break;
-                case 35:
-                    Vector(Luminosity * 0.4f, Luminosity * 0.7f, Luminosity * 1.f, Light);
-                    b->TransformPosition(BoneTransform[3], p, Position);
-                    CreateSprite(BITMAP_LIGHT, Position, 1.5f, Light, o);
-                    break;
-                case 1:
-                    Vector(Luminosity * 0.4f, Luminosity * 0.7f, Luminosity * 1.f, Light);
-                    b->TransformPosition(BoneTransform[2], p, Position);
-                    CreateSprite(BITMAP_LIGHT, Position, 0.5f, Light, o);
-                    b->TransformPosition(BoneTransform[4], p, Position);
-                    CreateSprite(BITMAP_LIGHT, Position, 0.5f, Light, o);
-                    b->TransformPosition(BoneTransform[6], p, Position);
-                    CreateSprite(BITMAP_LIGHT, Position, 0.5f, Light, o);
-                    break;
-                case 17:
-                    Vector(Luminosity * 0.4f, Luminosity * 0.7f, Luminosity * 1.f, Light);
-                    b->TransformPosition(BoneTransform[4], p, Position);
-                    CreateSprite(BITMAP_LIGHT, Position, 1.f, Light, o);
-                    b->TransformPosition(BoneTransform[7], p, Position);
-                    CreateSprite(BITMAP_LIGHT, Position, 1.f, Light, o);
-                    b->TransformPosition(BoneTransform[10], p, Position);
-                    CreateSprite(BITMAP_LIGHT, Position, 1.f, Light, o);
-                    b->TransformPosition(BoneTransform[13], p, Position);
-                    CreateSprite(BITMAP_LIGHT, Position, 1.f, Light, o);
-                    break;
-                case 39:
-                    Vector(Luminosity * 0.4f, Luminosity * 0.8f, Luminosity * 1.f, Light);
-                    Rotation = (float)((int)(WorldTime * 0.1f) % 360);
-                    b->TransformPosition(BoneTransform[57], p, Position);
-                    CreateSprite(BITMAP_LIGHTNING + 1, Position, 1.f, Light, o, Rotation);
-                    CreateSprite(BITMAP_LIGHTNING + 1, Position, 1.f, Light, o, -Rotation);
-
-                    Vector(1.f, 1.f, 1.f, Light);
-
-                    for (int i = 61; i <= 65; i++)
-                    {
-                        b->TransformPosition(BoneTransform[i], p, Position);
-                        CreateSprite(BITMAP_LIGHT, Position, 1.f, Light, o);
-                        if (rand_fps_check(32))
-                        {
-                            CreateParticle(BITMAP_SHINY, Position, o->Angle, Light);
-                            CreateParticle(BITMAP_SHINY, Position, o->Angle, Light, 1);
-                        }
-                    }
-                    b->TransformPosition(BoneTransform[58], p, Position);
-                    if (rand_fps_check(8))
-                    {
-                        vec3_t Angle;
-
-                        for (int i = 0; i < 8; i++)
-                        {
-                            Vector((float)(rand() % 60 + 60), 90.f + 50.f, (float)(rand() % 30), Angle);
-                            CreateJoint(BITMAP_JOINT_SPARK, Position, Position, Angle);
-                            CreateParticle(BITMAP_SPARK, Position, Angle, Light);
-                        }
-                    }
-                    break;
-            }
-            break;
+            RenderVisualNoria(o, b, p, Position, Light, Luminosity, Rotation);
+            return;
         case WD_4LOSTTOWER:
-            switch (o->Type)
-            {
-                case 19:
-                case 20:
-                    if (o->Type == 19)
-                    {
-                        Bitmap = BITMAP_MAGIC + 1;
-                        Vector(Luminosity * 1.f, Luminosity * 0.2f, Luminosity * 0.f, Light);
-                    }
-                    else
-                    {
-                        Bitmap = BITMAP_LIGHTNING + 1;
-                        Vector(Luminosity * 0.4f, Luminosity * 0.8f, Luminosity * 1.f, Light);
-                    }
-                    Rotation = (float)((int)(WorldTime * 0.1f) % 360);
-                    b->TransformPosition(BoneTransform[15], p, Position);
-                    CreateSprite(Bitmap, Position, 0.3f, Light, o, Rotation);
-                    CreateSprite(Bitmap, Position, 0.3f, Light, o, -Rotation);
-                    b->TransformPosition(BoneTransform[19], p, Position);
-                    CreateSprite(Bitmap, Position, 0.3f, Light, o, Rotation);
-                    CreateSprite(Bitmap, Position, 0.3f, Light, o, -Rotation);
-                    b->TransformPosition(BoneTransform[21], p, Position);
-                    CreateSprite(Bitmap, Position, 1.5f, Light, o, Rotation);
-                    CreateSprite(Bitmap, Position, 1.5f, Light, o, -Rotation);
-                    break;
-                case 40:
-                    Vector(Luminosity * 1.f, Luminosity * 1.f, Luminosity * 1.f, Light);
-                    Rotation = (float)((int)(WorldTime * 0.1f) % 360);
-                    VectorCopy(o->Position, Position);
-                    Vector(0.f, 0.f, 260.f, p);
-                    VectorAdd(Position, p, Position);
-                    CreateSprite(BITMAP_LIGHTNING + 1, Position, 2.5f, Light, o, Rotation);
-                    CreateSprite(BITMAP_LIGHTNING + 1, Position, 2.5f, Light, o, -Rotation);
-                    /*{
-                //Vector(1.f,1.f,1.f,Light);
-                Vector(0.f,0.f,1.f,Light);
-                for ( int j = 0; j < 2; ++j)
-                {
-                    for ( int i = 0; i < 3; ++i)
-                    {
-                        VectorCopy( o->Position, Position);
-                        Position[0] += ( float)( 2 * i - 2) / 2.f * 100.f + ( float)( rand() % 31 - 15);
-                        Position[1] += ( float)( 2 * j - 1) / 1.f * 70.f-80.f + ( float)( rand() % 31 - 15);
-                        VectorCopy( Position, p);
-                        p[2] += 300.f;
-                        CreateJoint(BITMAP_JOINT_LASER+1,Position,p,o->Angle,0,o,50.f);
-                    }
-                }
-            }*/
-                    break;
-            }
-            break;
+            RenderVisualLostTower(o, b, p, Position, Light, Luminosity, Bitmap, Rotation);
+            return;
         case WD_6STADIUM:
-            switch (o->Type)
-            {
-                case 9:
-                    Scale = Luminosity * 5.f;
-                    Vector(Luminosity * 0.6f, Luminosity * 0.3f, Luminosity * 0.1f, Light);
-                    b->TransformPosition(BoneTransform[1], Position, p);
-                    CreateSprite(BITMAP_LIGHT, p, Scale, Light, o);
-                    break;
-            }
-            break;
+            RenderVisualStadium(o, b, p, Position, Light, Luminosity, Scale);
+            return;
         case WD_8TARKAN:
-            switch (o->Type)
-            {
-                case 60:
-                    if (o->HiddenMesh != -2)
-                    {
-                        for (int i = 0; i < 20; ++i)
-                        {
-                            CreateParticleFpsChecked(BITMAP_SMOKE, o->Position, o->Angle, o->Light, 6, o->Scale);
-                        }
-                    }
-                    o->HiddenMesh = -2;
-                    break;
-
-                case 63:
-                    Luminosity = (float)sinf((WorldTime + (o->Angle[2] * 5)) * 0.002f) * 0.3f + 0.7f;
-
-                    Scale = Luminosity * 1.5f;
-                    Vector(Luminosity / 1.7f, Luminosity, Luminosity, Light);
-                    b->TransformPosition(BoneTransform[2], p, Position);
-                    CreateSprite(BITMAP_IMPACT, Position, Scale, Light, o);
-                    break;
-
-                case 64:
-                    Luminosity = (float)sinf((WorldTime + (o->Angle[2] * 5)) * 0.002f) * 0.3f + 0.7f;
-
-                    Scale = Luminosity * 1.5f;
-                    Vector(Luminosity, Luminosity * 0.32f, Luminosity * 0.32f, Light);
-                    b->TransformPosition(BoneTransform[2], p, Position);
-                    CreateSprite(BITMAP_IMPACT, Position, Scale, Light, o);
-                    break;
-
-                case 70:
-                    o->HiddenMesh = -2;
-                    if (rand_fps_check(5))
-                        CreateParticle(BITMAP_SMOKE, o->Position, o->Angle, o->Light, 7, o->Scale);
-                    break;
-
-                case 76:
-                    o->HiddenMesh = -2;
-                    {
-                        bool Smoke = false;
-
-                        if (((int)WorldTime % 5000) > 4500)
-                            Smoke = true;
-                        if (Smoke)
-                            CreateParticleFpsChecked(BITMAP_SMOKE, o->Position, o->Angle, o->Light, 4, o->Scale);
-                    }
-                    break;
-                case 83:
-                    o->HiddenMesh = -2;
-                    {
-                        bool Smoke  = false;
-                        int  inter  = (int)o->Angle[2] * 10;
-                        int  timing = (int)WorldTime % 10000;
-
-                        if (timing > 3500 + inter && timing < 4000 + inter)
-                            Smoke = true;
-                        if (Smoke)
-                        {
-                            Vector(1.f, 1.f, 1.f, Light);
-
-                            CreateParticleFpsChecked(BITMAP_SMOKE, o->Position, o->Angle, o->Light, 8, o->Scale);
-                            if (rand_fps_check(3))
-                            {
-                                Position[0] = o->Position[0] + (rand() % 128 - 64);
-                                Position[1] = o->Position[1] + (rand() % 128 - 64);
-                                Position[2] = o->Position[2];
-                                CreateParticleFpsChecked(BITMAP_SMOKE, Position, o->Angle, o->Light, 4,
-                                                         o->Scale * 0.5f);
-                                CreateEffectFpsChecked(MODEL_STONE1 + rand() % 2, o->Position, o->Angle, o->Light);
-                            }
-                        }
-                    }
-                    break;
-            }
-            break;
+            RenderVisualTarkan(o, b, p, Position, Light, Luminosity, Scale);
+            return;
         case WD_9DEVILSQUARE:
-            switch (o->Type)
-            {
-                case 2:
-                    Vector(1.f, 1.f, 1.f, Light);
-                    Vector(-15.f, 0.f, 0.f, p);
-                    if (rand_fps_check(4))
-                    {
-                        b->TransformPosition(BoneTransform[23], p, Position);
-                        CreateParticle(BITMAP_RAIN_CIRCLE + 1, Position, o->Angle, Light);
-                    }
-                    if (rand_fps_check(4))
-                    {
-                        b->TransformPosition(BoneTransform[31], p, Position);
-                        CreateParticle(BITMAP_RAIN_CIRCLE + 1, Position, o->Angle, Light);
-                    }
-                    Vector(-15.f, 0.f, 0.f, p);
-                    b->TransformPosition(BoneTransform[23], p, Position);
-                    CreateParticleFpsChecked(BITMAP_RAIN_CIRCLE + 1, Position, o->Angle, Light);
-                    break;
-            }
-            break;
+            RenderVisualDevilSquare(o, b, p, Position, Light);
+            return;
         case WD_10HEAVEN:
-            switch (o->Type)
-            {
-                case 0:
-                    if (o->HiddenMesh != -2)
-                    {
-                        vec3_t Light;
-                        Vector(0.1f, 0.1f, 0.1f, Light);
-                        for (int i = 0; i < 20; ++i)
-                        {
-                            CreateParticleFpsChecked(BITMAP_CLOUD, o->Position, o->Angle, Light, 0, o->Scale, o);
-                        }
-                    }
-                    o->HiddenMesh = -2;
-                    break;
-
-                case 1:
-                    if (o->HiddenMesh != -2)
-                    {
-                        vec3_t Light;
-                        Vector(0.1f, 0.1f, 0.1f, Light);
-                        for (int i = 0; i < 20; ++i)
-                        {
-                            CreateParticleFpsChecked(BITMAP_CLOUD, o->Position, o->Angle, Light, 1, o->Scale, o);
-                        }
-                    }
-                    o->HiddenMesh = -2;
-                    break;
-
-                case 2:
-                    if (o->HiddenMesh != -2)
-                    {
-                        vec3_t Light;
-                        Vector(0.1f, 0.1f, 0.1f, Light);
-                        for (int i = 0; i < 20; ++i)
-                        {
-                            CreateParticleFpsChecked(BITMAP_CLOUD, o->Position, o->Angle, Light, 2, o->Scale, o);
-                        }
-                    }
-                    o->HiddenMesh = -2;
-                    break;
-
-                case 3:
-                    if (o->HiddenMesh != -2)
-                    {
-                        vec3_t Light;
-                        Vector(0.1f, 0.1f, 0.1f, Light);
-                        for (int i = 0; i < 10; ++i)
-                        {
-                            CreateParticleFpsChecked(BITMAP_CLOUD, o->Position, o->Angle, Light, 3, o->Scale, o);
-                        }
-                    }
-                    o->HiddenMesh = -2;
-                    break;
-
-                case 4:
-                    if (o->HiddenMesh != -2)
-                    {
-                        vec3_t Light;
-                        Vector(0.1f, 0.1f, 0.1f, Light);
-                        for (int i = 0; i < 10; ++i)
-                        {
-                            CreateParticleFpsChecked(BITMAP_CLOUD, o->Position, o->Angle, Light, 4, o->Scale, o);
-                        }
-                    }
-                    o->HiddenMesh = -2;
-                    break;
-
-                case 5:
-                    if (o->HiddenMesh != -2)
-                    {
-                        vec3_t Light;
-                        Vector(0.1f, 0.1f, 0.1f, Light);
-                        for (int i = 0; i < 10; ++i)
-                        {
-                            CreateParticleFpsChecked(BITMAP_CLOUD, o->Position, o->Angle, Light, 5, o->Scale, o);
-                        }
-                    }
-                    o->HiddenMesh = -2;
-                    break;
-
-                case 10: {
-                    Vector(0.f, 0.f, 0.f, p);
-                    b->TransformPosition(BoneTransform[3], p, Position);
-
-                    Vector(1.f, 1.f, 1.f, Light);
-                    CreateParticleFpsChecked(BITMAP_LIGHT, Position, o->Angle, Light, 0, 1.f);
-                }
-                case 6:
-                case 7:
-                case 8:
-                case 9:
-                case 11:
-                case 12:
-                case 13:
-                case 14:
-                case 15:
-                    //            o->BlendMeshLight = sinf(WorldTime*0.002f)*1.f;
-                    //            o->BlendMesh = -2;
-                    //            o->HiddenMesh= -99;
-                    break;
-            }
-            break;
-
+            RenderVisualIcarus(o, b, p, Position, Light);
+            return;
         case WD_11BLOODCASTLE1:
         case WD_11BLOODCASTLE1 + 1:
         case WD_11BLOODCASTLE1 + 2:
@@ -3577,106 +3633,184 @@ void RenderObjectVisual(OBJECT* o)
         case WD_11BLOODCASTLE1 + 5:
         case WD_11BLOODCASTLE1 + 6:
         case WD_52BLOODCASTLE_MASTER_LEVEL:
-            switch (o->Type)
-            {
-                case 11: {
-                    wchar_t indexLight[7] = {1, 2, 4, 6, 9, 10, 11};
-
-                    Luminosity = sinf((o->Angle[2] * 20 + WorldTime) * 0.001f) * 0.5f + 0.5f;
-                    Vector(Luminosity * 1.f, Luminosity * 0.5f, 0.f, Light);
-
-                    for (int i = 0; i < 7; ++i)
-                    {
-                        Vector(0.f, 0.f, 2.f, p);
-                        b->TransformPosition(BoneTransform[indexLight[i]], p, Position);
-                        CreateSprite(BITMAP_LIGHT, Position, 0.5f, Light, o);
-                    }
-                }
-                break;
-                case 13:
-                    Luminosity = sinf(WorldTime * 0.001f) * 0.3f + 0.7f;
-                    Vector(Luminosity, Luminosity, Luminosity, Light);
-                    Vector(0.f, 0.f, 0.f, p);
-                    b->TransformPosition(BoneTransform[3], p, Position);
-                    CreateSprite(BITMAP_FLARE, Position, Luminosity + 0.5f, Light, o);
-                    break;
-                case 37:
-                    Vector(1.f, 1.f, 1.f, Light);
-                    if (rand_fps_check(2))
-                        if ((int)((o->Timer++) + 2) % 4 == 0)
-                        {
-                            CreateParticle(BITMAP_ADV_SMOKE + 1, o->Position, o->Angle, Light);
-                            CreateParticle(BITMAP_ADV_SMOKE, o->Position, o->Angle, Light, 0);
-                        }
-                    if (rand_fps_check(2))
-                        if ((int)(o->Timer++) % 4 == 0)
-                        {
-                            CreateParticle(BITMAP_CLOUD, o->Position, o->Angle, Light, 6);
-                            CreateParticle(BITMAP_ADV_SMOKE, o->Position, o->Angle, Light, 1);
-
-                            Vector(1.f, 0.8f, 0.8f, Light);
-                            CreateParticle(BITMAP_FLARE, o->Position, o->Angle, Light, 4, 0.19f, NULL);
-                        }
-                    break;
-            }
-            break;
-        case WD_55LOGINSCENE: {
-            switch (o->Type)
-            {
-                case 84:
-                    if (rand_fps_check(5))
-                        CreateParticle(BITMAP_CLOUD, o->Position, o->Angle, Light, 10, o->Scale, o);
-                    break;
-                case 90:
-                case 86:
-                    break;
-                case 89: {
-                    int iTimeCheck = (int)WorldTime % 8000;
-
-                    if (iTimeCheck >= 7950)
-                    {
-                        Vector(o->Position[0] + (rand() % 2048 - 1024) * FPS_ANIMATION_FACTOR,
-                               o->Position[1] + (rand() % 2048 - 1024) * FPS_ANIMATION_FACTOR,
-                               o->Position[2] + (3000 + rand() % 600) * FPS_ANIMATION_FACTOR, Position);
-                        CreateEffectFpsChecked(MODEL_FIRE, Position, o->Angle, o->Light, 9);
-                    }
-                }
-                break;
-            }
-        }
+            RenderVisualBloodCastle(o, b, p, Position, Light, Luminosity);
+            return;
+        case WD_55LOGINSCENE:
+            RenderVisualLoginScene(o, Position, Light);
+            return;
         default:
-            if (RenderChaosCastleVisual(o, b))
-                return;
-            if (RenderHellasVisual(o, b))
-                return;
-            if (battleCastle::RenderBattleCastleVisual(o, b))
-                return;
-            if (M31HuntingGround::RenderHuntingGroundObjectVisual(o, b))
-                return;
-            if (M34CryingWolf2nd::RenderCryingWolf2ndObjectVisual(o, b))
-                return;
-            if (M33Aida::RenderAidaObjectVisual(o, b))
-                return;
-            if (M34CryWolf1st::RenderCryWolf1stObjectVisual(o, b))
-                return;
-            if (M37Kanturu1st::RenderKanturu1stObjectVisual(o, b))
-                return;
-            if (M38Kanturu2nd::Render_Kanturu2nd_ObjectVisual(o, b))
-                return;
-            if (M39Kanturu3rd::RenderKanturu3rdObjectVisual(o, b))
-                return;
-            if (SEASON3A::CGM3rdChangeUp::Instance().RenderObjectVisual(o, b))
-                return;
-            if (g_CursedTemple->RenderObjectVisual(o, b))
-                return;
-            if (SEASON3B::GMNewTown::RenderObjectVisual(o, b))
-                return;
-            if (SEASON3C::GMSwampOfQuiet::RenderObjectVisual(o, b))
-                return;
-            if (TheMapProcess().RenderObjectVisual(o, b) == true)
-                return;
+            RenderVisualExpansionMaps(o, b);
+            return;
     }
 }
+
+
+namespace
+{
+void RenderLoginTerrainObject(OBJECT* o)
+{
+    float fDistance_x = g_Camera.Position[0] - o->Position[0];
+    float fDistance_y = g_Camera.Position[1] - o->Position[1];
+    float fDistance   = sqrtf(fDistance_x * fDistance_x + fDistance_y * fDistance_y);
+#ifdef _EDITOR
+    float fDis = DevEditor_GetLoginObjectDist();
+#else
+    float fDis = LoginSceneCameraDefaults::RENDER_OBJECT_DIST;
+#endif
+
+    if (((o->Type >= 122 && o->Type <= 124) || (o->Type == 159) || (o->Type == 126) ||
+         (o->Type == 129) || (o->Type == 127)) &&
+        TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -500.f) &&
+        fDistance < fDis * 2.0f)
+    {
+        if (o->BlendMeshLight < 1.0f)
+            o->BlendMeshLight += 0.03f * FPS_ANIMATION_FACTOR;
+        else
+            o->BlendMeshLight = 1.0f;
+
+        if (o->AlphaTarget < 1.0f)
+            o->AlphaTarget += 0.03f * FPS_ANIMATION_FACTOR;
+        else
+            o->AlphaTarget = 1.0f;
+
+        RenderObject(o);
+        RenderObjectVisual(o);
+    }
+    else if (TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -500.f) &&
+             fDistance < fDis && o->Type <= MAX_WORLD_OBJECTS)
+    {
+        if (o->AlphaTarget < 1.0f)
+            o->AlphaTarget += 0.03f * FPS_ANIMATION_FACTOR;
+        else
+            o->AlphaTarget = 1.0f;
+
+        RenderObject(o);
+        RenderObjectVisual(o);
+    }
+    else if (o->AlphaTarget != 0 && fDistance > fDis)
+    {
+        o->BlendMeshLight = 0.0f;
+        o->Alpha          = 0.0f;
+        o->AlphaTarget    = 0.0f;
+    }
+}
+
+void RenderObjectSpecialPass(OBJECT* o)
+{
+    if (g_Direction.m_CKanturu.IsMayaScene() && (o->Type == 0 || o->Type == MODEL_STORM2))
+    {
+        RenderObject(o);
+        RenderObjectVisual(o);
+    }
+    else if (gMapManager.WorldActive == WD_73NEW_LOGIN_SCENE)
+    {
+        RenderLoginTerrainObject(o);
+    }
+    else if ((gMapManager.WorldActive == WD_51HOME_6TH_CHAR) &&
+             ((o->Type >= 5 && o->Type <= 14) || (o->Type >= 87 && o->Type <= 88) ||
+              (o->Type == 4 || o->Type == 129)) &&
+             TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -400.f))
+    {
+        RenderObject(o);
+        RenderObjectVisual(o);
+    }
+    else if ((gMapManager.WorldActive == WD_74NEW_CHARACTER_SCENE) &&
+             (o->Type == 129 || o->Type == 98))
+    {
+        RenderObject(o);
+        RenderObjectVisual(o);
+    }
+    else if ((gMapManager.WorldActive == WD_57ICECITY ||
+              gMapManager.WorldActive == WD_58ICECITY_BOSS) &&
+             (o->Type == 30 || o->Type == 31) &&
+             TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -600.f))
+    {
+        RenderObject(o);
+        RenderObjectVisual(o);
+    }
+    else if (gMapManager.IsPKField() && (o->Type == 16 || o->Type == 67 || o->Type == 68) &&
+             TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -600.f))
+    {
+        RenderObject(o);
+        RenderObjectVisual(o);
+    }
+    else if (IsDoppelGanger2() && (o->Type == 16 || o->Type == 67 || o->Type == 68) &&
+             TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -600.f))
+    {
+        RenderObject(o);
+        RenderObjectVisual(o);
+    }
+}
+
+bool UsesSeparateObjectPass(const OBJECT* o)
+{
+    if ((gMapManager.WorldActive == WD_51HOME_6TH_CHAR) &&
+        ((o->Type >= 5 && o->Type <= 14) || (o->Type >= 87 && o->Type <= 88) ||
+         (o->Type == 4 || o->Type == 129)))
+        return true;
+    if ((gMapManager.WorldActive == WD_57ICECITY ||
+              gMapManager.WorldActive == WD_58ICECITY_BOSS) &&
+             (o->Type == 30 || o->Type == 31 || o->Type == 76))
+        return true;
+    if ((gMapManager.IsPKField() || IsDoppelGanger2()) &&
+             (o->Type == 16 || o->Type == 67 || o->Type == 68))
+        return true;
+    if (gMapManager.WorldActive == WD_73NEW_LOGIN_SCENE)
+        return true;
+    if ((gMapManager.WorldActive == WD_74NEW_CHARACTER_SCENE) &&
+             (o->Type == 129 || o->Type == 98))
+        return true;
+    return false;
+}
+
+bool MayRenderDeviasGate(const OBJECT* o, int levelRequirement)
+{
+    if (gMapManager.WorldActive != WD_2DEVIAS || o->Type != 100)
+        return true;
+    if (gCharacterManager.GetBaseClass(Hero->Class) == CLASS_DARK ||
+        gCharacterManager.GetBaseClass(Hero->Class) == CLASS_DARK_LORD ||
+        gCharacterManager.GetBaseClass(Hero->Class) == CLASS_RAGEFIGHTER)
+        levelRequirement = levelRequirement * 2 / 3;
+    return CharacterAttribute->Level >= levelRequirement;
+}
+
+void RenderLiveWorldObject(OBJECT* o, float range)
+{
+    o->Visible = TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f,
+                                o->CollisionRange + range);
+    if (!UsesSeparateObjectPass(o) && (o->Visible || g_Camera.TopViewEnable) && MayRenderDeviasGate(o, 50))
+    {
+        RenderObject(o);
+        RenderObjectVisual(o);
+    }
+#ifdef CSK_DEBUG_RENDER_BOUNDINGBOX
+    if (o->Visible == true && g_bRenderBoundingBox == true)
+    {
+        RenderBoundingBox(o);
+    }
+#endif  // CSK_DEBUG_RENDER_BOUNDINGBOX
+}
+
+void RenderWorldObjectBlock(OBJECT_BLOCK* ob, int i, int j, float range)
+{
+    ob->Visible = TestFrustrum2D((float)(i * 16 + 8), (float)(j * 16 + 8), -180.f);
+    if (g_Direction.m_CKanturu.IsMayaScene() || gMapManager.WorldActive == WD_51HOME_6TH_CHAR ||
+        gMapManager.WorldActive == WD_73NEW_LOGIN_SCENE ||
+        gMapManager.WorldActive == WD_74NEW_CHARACTER_SCENE || IsIceCity() || gMapManager.IsPKField() ||
+        IsDoppelGanger2())
+    {
+        for (auto* object = ob->Head; object; object = object->Next)
+            RenderObjectSpecialPass(object);
+    }
+    if (!ob->Visible && !g_Camera.TopViewEnable)
+        return;
+    for (auto* object = ob->Head; object; object = object->Next)
+    {
+        if (object->Live)
+            RenderLiveWorldObject(object, range);
+    }
+}
+} // namespace
 
 void RenderObjects()
 {
@@ -3694,190 +3828,10 @@ void RenderObjects()
         Time_Effect = 0;
     Time_Effect += FPS_ANIMATION_FACTOR;
 
-    for (int i = 0; i < 16; i++)
+    for (int row = 0; row < 16; ++row)
     {
-        for (int j = 0; j < 16; j++)
-        {
-            OBJECT_BLOCK* ob = &ObjectBlock[i * 16 + j];
-
-            ob->Visible = TestFrustrum2D((float)(i * 16 + 8), (float)(j * 16 + 8), -180.f);
-            if (g_Direction.m_CKanturu.IsMayaScene() || gMapManager.WorldActive == WD_51HOME_6TH_CHAR ||
-                gMapManager.WorldActive == WD_73NEW_LOGIN_SCENE ||
-                gMapManager.WorldActive == WD_74NEW_CHARACTER_SCENE || IsIceCity() || gMapManager.IsPKField() ||
-                IsDoppelGanger2())
-            {
-                OBJECT* o = ob->Head;
-
-                while (1)
-                {
-                    if (o != NULL)
-                    {
-                        if (g_Direction.m_CKanturu.IsMayaScene() && (o->Type == 0 || o->Type == MODEL_STORM2))
-                        {
-                            RenderObject(o);
-                            RenderObjectVisual(o);
-                        }
-                        else if (gMapManager.WorldActive == WD_73NEW_LOGIN_SCENE)
-                        {
-                            float fDistance_x = g_Camera.Position[0] - o->Position[0];
-                            float fDistance_y = g_Camera.Position[1] - o->Position[1];
-                            float fDistance   = sqrtf(fDistance_x * fDistance_x + fDistance_y * fDistance_y);
-#ifdef _EDITOR
-                            float fDis = DevEditor_GetLoginObjectDist();
-#else
-                            float fDis = LoginSceneCameraDefaults::RENDER_OBJECT_DIST;
-#endif
-
-                            if (((o->Type >= 122 && o->Type <= 124) || (o->Type == 159) || (o->Type == 126) ||
-                                 (o->Type == 129) || (o->Type == 127)) &&
-                                TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -500.f) &&
-                                fDistance < fDis * 2.0f)
-                            {
-                                if (o->BlendMeshLight < 1.0f)
-                                    o->BlendMeshLight += 0.03f * FPS_ANIMATION_FACTOR;
-                                else
-                                    o->BlendMeshLight = 1.0f;
-
-                                if (o->AlphaTarget < 1.0f)
-                                    o->AlphaTarget += 0.03f * FPS_ANIMATION_FACTOR;
-                                else
-                                    o->AlphaTarget = 1.0f;
-
-                                RenderObject(o);
-                                RenderObjectVisual(o);
-                            }
-                            else if (TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -500.f) &&
-                                     fDistance < fDis && o->Type <= MAX_WORLD_OBJECTS)
-                            {
-                                if (o->AlphaTarget < 1.0f)
-                                    o->AlphaTarget += 0.03f * FPS_ANIMATION_FACTOR;
-                                else
-                                    o->AlphaTarget = 1.0f;
-
-                                RenderObject(o);
-                                RenderObjectVisual(o);
-                            }
-                            else if (o->AlphaTarget != 0 && fDistance > fDis)
-                            {
-                                o->BlendMeshLight = 0.0f;
-                                o->Alpha          = 0.0f;
-                                o->AlphaTarget    = 0.0f;
-                            }
-                        }
-
-                        else if ((gMapManager.WorldActive == WD_51HOME_6TH_CHAR) &&
-                                 ((o->Type >= 5 && o->Type <= 14) || (o->Type >= 87 && o->Type <= 88) ||
-                                  (o->Type == 4 || o->Type == 129)) &&
-                                 TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -400.f))
-                        {
-                            RenderObject(o);
-                            RenderObjectVisual(o);
-                        }
-                        else if ((gMapManager.WorldActive == WD_74NEW_CHARACTER_SCENE) &&
-                                 (o->Type == 129 || o->Type == 98))
-                        {
-                            RenderObject(o);
-                            RenderObjectVisual(o);
-                        }
-                        else if ((gMapManager.WorldActive == WD_57ICECITY ||
-                                  gMapManager.WorldActive == WD_58ICECITY_BOSS) &&
-                                 (o->Type == 30 || o->Type == 31) &&
-                                 TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -600.f))
-                        {
-                            RenderObject(o);
-                            RenderObjectVisual(o);
-                        }
-                        else if (gMapManager.IsPKField() && (o->Type == 16 || o->Type == 67 || o->Type == 68) &&
-                                 TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -600.f))
-                        {
-                            RenderObject(o);
-                            RenderObjectVisual(o);
-                        }
-                        else if (IsDoppelGanger2() && (o->Type == 16 || o->Type == 67 || o->Type == 68) &&
-                                 TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -600.f))
-                        {
-                            RenderObject(o);
-                            RenderObjectVisual(o);
-                        }
-
-                        if (o->Next == NULL)
-                            break;
-                        else
-                            o = o->Next;
-                    }
-                    else
-                        break;
-                }
-            }
-
-            if (ob->Visible || g_Camera.TopViewEnable)
-            {
-                OBJECT* o = ob->Head;
-                while (1)
-                {
-                    if (o != NULL)
-                    {
-                        if (o->Live)
-                        {
-                            o->Visible = TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f,
-                                                        o->CollisionRange + range);
-                            if ((gMapManager.WorldActive == WD_51HOME_6TH_CHAR) &&
-                                ((o->Type >= 5 && o->Type <= 14) || (o->Type >= 87 && o->Type <= 88) ||
-                                 (o->Type == 4 || o->Type == 129)))
-                                ;
-                            else if ((gMapManager.WorldActive == WD_57ICECITY ||
-                                      gMapManager.WorldActive == WD_58ICECITY_BOSS) &&
-                                     (o->Type == 30 || o->Type == 31 || o->Type == 76))
-                                ;
-                            else if ((gMapManager.IsPKField() || IsDoppelGanger2()) &&
-                                     (o->Type == 16 || o->Type == 67 || o->Type == 68))
-                                ;
-                            else if (gMapManager.WorldActive == WD_73NEW_LOGIN_SCENE)
-                                ;
-                            else if ((gMapManager.WorldActive == WD_74NEW_CHARACTER_SCENE) &&
-                                     (o->Type == 129 || o->Type == 98))
-                                ;
-
-                            else if (o->Visible || g_Camera.TopViewEnable)
-                            {
-                                bool Success = false;
-                                if (gMapManager.WorldActive == WD_2DEVIAS && o->Type == 100)
-                                {
-                                    int Level;
-                                    if (gCharacterManager.GetBaseClass(Hero->Class) == CLASS_DARK ||
-                                        gCharacterManager.GetBaseClass(Hero->Class) == CLASS_DARK_LORD ||
-                                        gCharacterManager.GetBaseClass(Hero->Class) == CLASS_RAGEFIGHTER)
-                                        Level = 50 * 2 / 3;
-                                    else
-                                        Level = 50;
-                                    if (CharacterAttribute->Level >= Level)
-                                        Success = true;
-                                }
-                                else
-                                    Success = true;
-                                if (Success)
-                                {
-                                    RenderObject(o);
-                                    RenderObjectVisual(o);
-                                }
-                            }
-#ifdef CSK_DEBUG_RENDER_BOUNDINGBOX
-                            if (o->Visible == true && g_bRenderBoundingBox == true)
-                            {
-                                RenderBoundingBox(o);
-                            }
-#endif  // CSK_DEBUG_RENDER_BOUNDINGBOX
-                        }
-
-                        if (o->Next == NULL)
-                            break;
-                        o = o->Next;
-                    }
-                    else
-                        break;
-                }
-            }
-        }
+        for (int column = 0; column < 16; ++column)
+            RenderWorldObjectBlock(&ObjectBlock[row * 16 + column], row, column, range);
     }
 }
 
@@ -3908,6 +3862,84 @@ void Draw_RenderObject_AfterCharacter(OBJECT* o, bool Translate, int Select, int
     }
 }
 
+namespace
+{
+void RenderSpecialObjectAfterCharacter(OBJECT* o)
+{
+    if (gMapManager.WorldActive == WD_51HOME_6TH_CHAR && (o->Type == 89) &&
+        TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -400.f))
+    {
+        RenderObject_AfterCharacter(o);
+    }
+    else if ((gMapManager.WorldActive == WD_57ICECITY ||
+              gMapManager.WorldActive == WD_58ICECITY_BOSS) &&
+             o->Type == 76 &&
+             TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -600.f))
+    {
+        RenderObject_AfterCharacter(o);
+    }
+    else if (gMapManager.IsPKField() && (o->Type == 16 || o->Type == 67 || o->Type == 68) &&
+             TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -600.f))
+    {
+        RenderObject_AfterCharacter(o);
+    }
+    else if (IsDoppelGanger2() && (o->Type == 16 || o->Type == 67 || o->Type == 68) &&
+             TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -600.f))
+    {
+        RenderObject_AfterCharacter(o);
+    }
+}
+
+bool UsesSeparateAfterCharacterPass(const OBJECT* o)
+{
+    if ((gMapManager.WorldActive == WD_51HOME_6TH_CHAR) && (o->Type == 89))
+        return true;
+    if (IsIceCity() && o->Type == 76)
+        return true;
+    if (gMapManager.IsPKField() && (o->Type == 16 || o->Type == 67 || o->Type == 68))
+        return true;
+    if (IsDoppelGanger2() && (o->Type == 16 || o->Type == 67 || o->Type == 68))
+        return true;
+    return false;
+}
+
+void RenderLiveObjectAfterCharacter(OBJECT* o, float range)
+{
+    o->Visible = TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f,
+                                o->CollisionRange + range);
+    if (UsesSeparateAfterCharacterPass(o) || (!o->Visible && !g_Camera.TopViewEnable))
+        return;
+    if (MayRenderDeviasGate(o, 80))
+        RenderObject_AfterCharacter(o);
+}
+
+void RenderAfterCharacterBlock(OBJECT_BLOCK* block, int i, int j, float range)
+{
+    block->Visible = TestFrustrum2D(static_cast<float>(i * 16 + 8), static_cast<float>(j * 16 + 8), -180.f);
+    if (g_Direction.m_CKanturu.IsMayaScene())
+    {
+        for (auto* object = block->Head; object; object = object->Next)
+        {
+            if (object->Type == MODEL_STORM3)
+                RenderObject_AfterCharacter(object);
+        }
+    }
+    if (gMapManager.WorldActive == WD_51HOME_6TH_CHAR || IsIceCity() || gMapManager.IsPKField() ||
+        IsDoppelGanger2())
+    {
+        for (auto* object = block->Head; object; object = object->Next)
+            RenderSpecialObjectAfterCharacter(object);
+    }
+    if (!block->Visible && !g_Camera.TopViewEnable)
+        return;
+    for (auto* object = block->Head; object; object = object->Next)
+    {
+        if (object->Live && object->m_bRenderAfterCharacter)
+            RenderLiveObjectAfterCharacter(object, range);
+    }
+}
+} // namespace
+
 void RenderObjects_AfterCharacter()
 {
     if (!(gMapManager.WorldActive == WD_37KANTURU_1ST || gMapManager.WorldActive == WD_38KANTURU_2ND ||
@@ -3934,130 +3966,10 @@ void RenderObjects_AfterCharacter()
         Time_Effect = 0;
     Time_Effect += FPS_ANIMATION_FACTOR;
 
-    for (int i = 0; i < 16; i++)
+    for (int row = 0; row < 16; ++row)
     {
-        for (int j = 0; j < 16; j++)
-        {
-            OBJECT_BLOCK* ob = &ObjectBlock[i * 16 + j];
-
-            ob->Visible = TestFrustrum2D((float)(i * 16 + 8), (float)(j * 16 + 8), -180.f);
-
-            if (g_Direction.m_CKanturu.IsMayaScene())
-            {
-                OBJECT* o = ob->Head;
-
-                while (1)
-                {
-                    if (o != NULL)
-                    {
-                        if (o->Type == MODEL_STORM3)
-                        {
-                            RenderObject_AfterCharacter(o);
-                        }
-
-                        if (o->Next == NULL)
-                            break;
-                        else
-                            o = o->Next;
-                    }
-                    else
-                        break;
-                }
-            }
-
-            if (gMapManager.WorldActive == WD_51HOME_6TH_CHAR || IsIceCity() || gMapManager.IsPKField() ||
-                IsDoppelGanger2())
-            {
-                OBJECT* o = ob->Head;
-
-                while (1)
-                {
-                    if (o != NULL)
-                    {
-                        if (gMapManager.WorldActive == WD_51HOME_6TH_CHAR && (o->Type == 89) &&
-                            TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -400.f))
-                        {
-                            RenderObject_AfterCharacter(o);
-                        }
-                        else if ((gMapManager.WorldActive == WD_57ICECITY ||
-                                  gMapManager.WorldActive == WD_58ICECITY_BOSS) &&
-                                 o->Type == 76 &&
-                                 TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -600.f))
-                        {
-                            RenderObject_AfterCharacter(o);
-                        }
-                        else if (gMapManager.IsPKField() && (o->Type == 16 || o->Type == 67 || o->Type == 68) &&
-                                 TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -600.f))
-                        {
-                            RenderObject_AfterCharacter(o);
-                        }
-                        else if (IsDoppelGanger2() && (o->Type == 16 || o->Type == 67 || o->Type == 68) &&
-                                 TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -600.f))
-                        {
-                            RenderObject_AfterCharacter(o);
-                        }
-                        if (o->Next == NULL)
-                            break;
-                        else
-                            o = o->Next;
-                    }
-                    else
-                        break;
-                }
-            }
-
-            if (ob->Visible || g_Camera.TopViewEnable)
-            {
-                OBJECT* o = ob->Head;
-                while (1)
-                {
-                    if (o != NULL)
-                    {
-                        if (o->Live && o->m_bRenderAfterCharacter == true)
-                        {
-                            o->Visible = TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f,
-                                                        o->CollisionRange + range);
-                            if ((gMapManager.WorldActive == WD_51HOME_6TH_CHAR) && (o->Type == 89))
-                                ;
-                            else if (IsIceCity() && o->Type == 76)
-                                ;
-                            else if (gMapManager.IsPKField() && (o->Type == 16 || o->Type == 67 || o->Type == 68))
-                                ;
-                            else if (IsDoppelGanger2() && (o->Type == 16 || o->Type == 67 || o->Type == 68))
-                                ;
-                            else if (o->Visible || g_Camera.TopViewEnable)
-                            {
-                                bool Success = false;
-                                if (gMapManager.WorldActive == WD_2DEVIAS && o->Type == 100)
-                                {
-                                    int Level;
-
-                                    if (gCharacterManager.GetBaseClass(Hero->Class) == CLASS_DARK ||
-                                        gCharacterManager.GetBaseClass(Hero->Class) == CLASS_DARK_LORD ||
-                                        gCharacterManager.GetBaseClass(Hero->Class) == CLASS_RAGEFIGHTER)
-                                        Level = 80 * 2 / 3;
-                                    else
-                                        Level = 80;
-                                    if (CharacterAttribute->Level >= Level)
-                                        Success = true;
-                                }
-                                else
-                                    Success = true;
-                                if (Success)
-                                {
-                                    RenderObject_AfterCharacter(o);
-                                }
-                            }
-                        }
-                        if (o->Next == NULL)
-                            break;
-                        o = o->Next;
-                    }
-                    else
-                        break;
-                }
-            }
-        }
+        for (int column = 0; column < 16; ++column)
+            RenderAfterCharacterBlock(&ObjectBlock[row * 16 + column], row, column, range);
     }
 }
 
@@ -4065,7 +3977,458 @@ void RenderObjects_AfterCharacter()
 int GetLoginCameraCount();
 int GetLoginCameraWalkCut();
 
-void MoveObject(OBJECT* o)
+namespace
+{
+void MoveVisualLorencia(OBJECT* o, vec3_t p, vec3_t Light, float& Luminosity)
+{
+    switch (o->Type)
+    {
+        case MODEL_HOUSE01 + 3:
+        case MODEL_HOUSE01 + 4:
+            o->BlendMeshTexCoordV = -(int)WorldTime % 1000 * 0.001f;
+            break;
+        case MODEL_HOUSE01 + 2:
+        case MODEL_HOUSE_WALL01 + 1:
+            o->BlendMeshLight = (float)(rand() % 4 + 4) * 0.1f;
+            break;
+        case MODEL_LIGHT01:
+            CreateFire(0, o, 0.f, 0.f, 0.f);
+            o->HiddenMesh = -2;
+            break;
+        case MODEL_LIGHT01 + 1:
+            CreateFire(1, o, 0.f, 0.f, 0.f);
+            o->HiddenMesh = -2;
+            break;
+        case MODEL_LIGHT01 + 2:
+            CreateFire(2, o, 0.f, 0.f, 0.f);
+            o->HiddenMesh = -2;
+            break;
+        case MODEL_BRIDGE:
+            CreateFire(0, o, 90.f, -200.f, 30.f);
+            CreateFire(0, o, 90.f, 200.f, 30.f);
+            break;
+        case MODEL_DUNGEON_GATE:
+            CreateFire(0, o, -150.f, -150.f, 140.f);
+            CreateFire(0, o, 150.f, -150.f, 140.f);
+            break;
+        case MODEL_FIRE_LIGHT01:
+            CreateFire(0, o, 0.f, 0.f, 200.f);
+            break;
+        case MODEL_FIRE_LIGHT01 + 1:
+            CreateFire(0, o, 0.f, -30.f, 60.f);
+            break;
+        case MODEL_STREET_LIGHT:
+            Luminosity = (float)(rand() % 2 + 6) * 0.1f;
+            Vector(Luminosity, Luminosity * 0.8f, Luminosity * 0.6f, Light);
+            AddTerrainLight(o->Position[0], o->Position[1], Light, 3, PrimaryTerrainLight);
+            break;
+        case MODEL_BONFIRE:
+            CreateFire(0, o, 0.f, 0.f, 60.f);
+            o->BlendMeshLight = (float)(rand() % 6 + 4) * 0.1f;
+            //CreateBonfire(o->Position,o->Angle);
+            break;
+            
+        case MODEL_CANDLE:
+            Luminosity = (float)(rand() % 4 + 3) * 0.1f;
+            Vector(Luminosity, Luminosity * 0.6f, Luminosity * 0.2f, Light);
+            AddTerrainLight(o->Position[0], o->Position[1], Light, 3, PrimaryTerrainLight);
+            break;
+            
+        case MODEL_SIGN01 + 1:
+            Vector(50.f, -10.f, 120.f, p);
+
+            break;
+            
+    }
+}
+
+void MoveVisualDungeon(OBJECT* o)
+{
+    switch (o->Type)
+    {
+        case 52:
+            if (rand_fps_check(3))
+                CreateEffect(MODEL_DUNGEON_STONE01, o->Position, o->Angle, o->Light);
+            //CreateEffect(MODEL_STONE1,o->Position,o->Angle,o->Light);
+            o->HiddenMesh = -2;
+            break;
+        case 22:
+        case 23:
+        case 24:
+            Models[o->Type].StreamMesh = 1;
+            o->BlendMeshTexCoordV      = -(float)((int)WorldTime % 1000) * 0.001f;
+            break;
+        case 41:
+            CreateFire(0, o, 0.f, -30.f, 240.f);
+            break;
+        case 42:
+            CreateFire(0, o, 0.f, 0.f, 190.f);
+            break;
+        case 39:
+        case 40:
+        case 51:
+            o->HiddenMesh = -2;
+            break;
+    }
+}
+
+void MoveDeviasDoor(OBJECT* o)
+{
+    if (EditFlag != EDIT_NONE)
+        return;
+    float dx       = Hero->Object.Position[0] - o->HeadTargetAngle[0];
+    float dy       = Hero->Object.Position[1] - o->HeadTargetAngle[1];
+    float Distance = sqrtf(dx * dx + dy * dy);
+    if (!(Distance < 200.f))
+    {
+        o->Angle[2] = TurnAngle2(o->Angle[2], o->HeadAngle[2], 10.f);
+        o->Position[0] += (o->HeadTargetAngle[0] - o->Position[0]) * 0.2f;
+        o->Position[1] += (o->HeadTargetAngle[1] - o->Position[1]) * 0.2f;
+        return;
+    }
+    if (o->Type == 86)
+    {
+        if (o->Angle[2] == 90.f)
+            o->Position[1] = o->HeadTargetAngle[1] + (200.f - Distance) * 2.f;
+        if (o->Angle[2] == 270.f)
+            o->Position[1] = o->HeadTargetAngle[1] - (200.f - Distance) * 2.f;
+        if (o->Angle[2] == 0.f)
+            o->Position[0] = o->HeadTargetAngle[0] + (200.f - Distance) * 2.f;
+        if (o->Angle[2] == 180.f)
+            o->Position[0] = o->HeadTargetAngle[0] - (200.f - Distance) * 2.f;
+        PlayBuffer(SOUND_DOOR02);
+    }
+    else
+    {
+        if (o->HeadAngle[2] == 90.f)
+            o->Angle[2] = 30.f - (200.f - Distance) * 0.5f;
+        if (o->HeadAngle[2] == 270.f)
+            o->Angle[2] = 330.f + (200.f - Distance) * 0.5f;
+        if (o->HeadAngle[2] == 0.f)
+            o->Angle[2] = 300.f - (200.f - Distance) * 0.5f;
+        if (o->HeadAngle[2] == 180.f)
+            o->Angle[2] = 240.f + (200.f - Distance) * 0.5f;
+        PlayBuffer(SOUND_DOOR01);
+    }
+}
+
+void MoveVisualDevias(OBJECT* o)
+{
+    switch (o->Type)
+    {
+        case 78:
+            o->BlendMeshLight = (float)(rand() % 4 + 4) * 0.1f;
+            break;
+        case 30: {
+            vec3_t Position;
+            Position[0] = o->Position[0];
+            Position[1] = o->Position[1];
+            Position[2] = o->Position[2] + 160.f;
+            CreateParticleFpsChecked(BITMAP_TRUE_FIRE, Position, o->Angle, o->Light, 0, o->Scale);
+            CreateParticleFpsChecked(BITMAP_SMOKE, Position, o->Angle, o->Light, 21,
+                                     0.5f + ((rand() % 9) * 0.1f));
+        }
+        break;
+        case 66:
+            CreateFire(0, o, 0.f, 0.f, 50.f);
+            break;
+        case 86:
+        case 20:
+        case 65:
+        case 88:
+            MoveDeviasDoor(o);
+            break;
+    }
+}
+
+void MoveVisualNoria(OBJECT* o, vec3_t Light)
+{
+    switch (o->Type)
+    {
+        case MODEL_WARP:
+            vec3_t Position;
+            Vector(o->Position[0], o->Position[1] - 50.f, o->Position[2] + 350.f, Position);
+            Vector(0.5f, 0.5f, 0.5f, Light);
+            CreateParticleFpsChecked(BITMAP_SPARK + 1, Position, o->Angle, Light, 9, 1.4f);
+            break;
+        case 18:
+            o->BlendMeshTexCoordV = (int)WorldTime % 1000 * 0.001f;
+            break;
+        case 39:
+            o->BlendMesh = 1;
+            break;
+        case 41:
+            o->BlendMesh          = 0;
+            o->BlendMeshTexCoordV = (int)WorldTime % 2000 * 0.0005f;
+            break;
+        case 42:
+            Models[o->Type].StreamMesh = 0;
+            o->BlendMeshTexCoordU      = -(float)((int)WorldTime % 500) * 0.002f;
+            break;
+        case 43:
+            Models[o->Type].StreamMesh = 0;
+            o->BlendMeshTexCoordU      = (float)((int)WorldTime % 500) * 0.002f;
+            break;
+    }
+}
+
+void MoveVisualLostTower(OBJECT* o, BMD* b, vec3_t p, vec3_t Light)
+{
+    switch (o->Type)
+    {
+        case 38:
+        case 39:
+            CheckSkull(o);
+            break;
+        case 3:
+        case 4:
+            o->BlendMeshTexCoordU = -(int)WorldTime % 1000 * 0.001f;
+            break;
+        case 19:
+        case 20:
+            o->BlendMesh          = 4;
+            o->BlendMeshTexCoordU = -(int)WorldTime % 1000 * 0.001f;
+            break;
+        case 18:
+            o->BlendMesh = 1;
+            break;
+        case 23:
+            o->BlendMesh = 1;
+            //b->TransformPosition(BoneTransform[1],p,Position);
+            //CreateSprite(BITMAP_LIGHT,Position,2.f,Light,o);
+            break;
+        case 24:
+            o->HiddenMesh = -2;
+            if (rand_fps_check(64))
+                CreateEffect(BITMAP_FLAME, o->Position, o->Angle, o->Light);
+            //o->BlendMeshTexCoordV = (int)WorldTime%1000 * 0.001f;
+            break;
+        case 25:
+            o->HiddenMesh = -2;
+            break;
+    }
+}
+
+void MoveVisualExile(OBJECT* o)
+{
+    switch (o->Type)
+    {
+        case 2:
+            o->BlendMesh = 0;
+            break;
+        case 3:
+            o->BlendMesh      = 0;
+            o->BlendMeshLight = (float)(rand() % 4 + 6) * 0.1f;
+            break;
+    }
+}
+
+void MoveVisualStadium(OBJECT* o)
+{
+    switch (o->Type)
+    {
+        case 21:
+            o->BlendMesh          = 3;
+            o->BlendMeshTexCoordV = -(int)WorldTime % 1000 * 0.001f;
+            break;
+        case 38:
+            o->HiddenMesh = -2;
+            break;
+    }
+}
+
+void MoveVisualAtlans(OBJECT* o)
+{
+    switch (o->Type)
+    {
+        case 22:
+            o->HiddenMesh = -2;
+            o->Timer += 0.1f * FPS_ANIMATION_FACTOR;
+            if (o->Timer > 10.f)
+                o->Timer = 0.f;
+            if (o->Timer > 5.f)
+                CreateParticleFpsChecked(BITMAP_BUBBLE, o->Position, o->Angle, o->Light);
+            break;
+        case 23:
+            o->BlendMesh = 0;
+            //o->BlendMeshLight = o->Light[1]+1.f;
+            o->BlendMeshLight = sinf(WorldTime * 0.002f) * 0.3f + 0.5f;
+            break;
+        case 32:
+        case 34:
+            o->BlendMesh      = 1;
+            o->BlendMeshLight = sinf(WorldTime * 0.004f) * 0.5f + 0.5f;
+            break;
+        case 38:
+            o->BlendMesh = 0;
+            //o->BlendMeshLight = sinf(WorldTime*0.004f)*0.3f+0.7f;
+            break;
+        case 40:
+            o->BlendMesh      = 0;
+            o->BlendMeshLight = sinf(WorldTime * 0.004f) * 0.3f + 0.5f;
+            o->Velocity       = 0.05f;
+            break;
+    }
+}
+
+void MoveVisualTarkan(OBJECT* o, vec3_t Light, float& Luminosity)
+{
+    switch (o->Type)
+    {
+        case 2:
+            o->BlendMesh          = 0;
+            o->BlendMeshTexCoordU = -(int)WorldTime % 1000 * 0.001f;
+            break;
+
+        case 4: {
+            float sine            = (float)sinf(WorldTime * 0.002f) * 0.35f + 0.65f;
+            o->BlendMesh          = 0;
+            o->BlendMeshLight     = sine;
+            o->BlendMeshTexCoordV = -(int)WorldTime % 10000 * 0.0001f;
+
+            Luminosity = sine;
+            Vector(Luminosity, Luminosity, Luminosity, Light);
+            AddTerrainLight(o->Position[0], o->Position[1], Light, 3, PrimaryTerrainLight);
+        }
+        break;
+
+        case 7: {
+            float sine = (float)sinf((WorldTime + (o->Angle[2] * 100)) * 0.002f) * 0.35f + 0.65f;
+
+            o->BlendMesh      = 0;
+            o->BlendMeshLight = sine;
+
+            Luminosity = sine;
+            Vector(Luminosity, Luminosity * 0.6f, Luminosity * 0.2f, Light);
+            AddTerrainLight(o->Position[0], o->Position[1], Light, 3, PrimaryTerrainLight);
+        }
+        break;
+
+
+        case 11:
+        case 13:
+        case 73:
+        case 75:
+        case 79:
+            o->BlendMeshTexCoordV = -(int)WorldTime % 10000 * 0.0002f;
+            break;
+
+        case 12:
+            o->BlendMeshTexCoordU = -(int)WorldTime % 50000 * 0.00005f;
+            o->BlendMeshTexCoordV = -(int)WorldTime % 50000 * 0.00005f;
+            break;
+
+
+        case 61:
+        case 65:
+        case 66:
+            o->BlendMesh          = 1;
+            o->BlendMeshTexCoordV = -(int)WorldTime % 1000 * 0.001f;
+
+            Luminosity = (float)sinf(WorldTime * 0.002f) * 0.35f + 0.65f;
+            Vector(Luminosity, Luminosity * 0.6f, Luminosity * 0.2f, Light);
+            AddTerrainLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
+            break;
+
+        case 63:
+        case 64:
+            o->HiddenMesh = -2;
+            break;
+
+        case 72:
+            o->BlendMesh          = 0;
+            o->BlendMeshTexCoordV = -(int)WorldTime % 10000 * 0.0002f;
+            break;
+
+
+
+
+        case 82:
+            o->BlendMesh = 0;
+            Vector(1.0f, 1.0f, 1.0f, o->Light);
+            break;
+    }
+}
+
+void MoveVisualBloodCastle(OBJECT* o)
+{
+    switch (o->Type)
+    {
+        case 9:
+        case 10:
+            if (o->PKKey != 4)
+                o->HiddenMesh = -2;
+            break;
+    }
+}
+
+void MoveVisualLoginScene(OBJECT* o)
+{
+    switch (o->Type)
+    {
+        case 84:
+        case 85:
+        case 87:
+        case 89:
+            o->HiddenMesh = -2;
+            break;
+        case 90:
+        case 86:
+            if (o->Type == 90)
+            {
+                o->Alpha = 1.0f;
+                Vector(1.0f, 1.0f, 1.0f, o->Light);
+                o->Angle[2] -= 0.23f;
+            }
+            else
+            {
+                o->Alpha = 0.2f;
+                o->Angle[2] -= 0.6f;
+                Vector(1.0f, 0.0f, 0.0f, o->Light);
+            }
+
+            float fTemp1 = sinf(WorldTime * 0.001f) * 0.2 + 0.6f;
+            o->BlendMesh = -2;
+            break;
+    }
+}
+
+void MoveVisualExpansionMaps(OBJECT* o)
+{
+    if (MoveHellasVisual(o) == true)
+        return;
+    if (battleCastle::MoveBattleCastleVisual(o) == true)
+        return;
+    if (M31HuntingGround::MoveHuntingGroundObject(o))
+        return;
+    if (M34CryingWolf2nd::MoveCryingWolf2ndObject(o))
+        return;
+    if (M33Aida::MoveAidaObject(o))
+        return;
+    if (M34CryWolf1st::MoveCryWolf1stObject(o))
+        return;
+    if (M37Kanturu1st::MoveKanturu1stObject(o))
+        return;
+    if (M38Kanturu2nd::Move_Kanturu2nd_Object(o))
+        return;
+    if (M39Kanturu3rd::MoveKanturu3rdObject(o))
+        return;
+    if (SEASON3A::CGM3rdChangeUp::Instance().MoveObject(o))
+        return;
+    if (g_CursedTemple->MoveObject(o))
+        return;
+    if (SEASON3B::GMNewTown::MoveObject(o))
+        return;
+    if (SEASON3C::GMSwampOfQuiet::MoveObject(o))
+        return;
+    if (TheMapProcess().MoveObject(o))
+        return;
+}
+} // namespace
+
+namespace
+{
+void UpdateMapAmbientAndFades(OBJECT* o)
 {
     if (gMapManager.WorldActive == 9)
     {
@@ -4113,10 +4476,10 @@ void MoveObject(OBJECT* o)
                 o->AlphaTarget = 1.f;
         }
     }
-    Alpha(o);
-    if (o->Alpha < 0.01f || !Models || o->Type < 0 || o->Type >= MAX_MODELS)
-        return;
-    BMD* b           = &Models[o->Type];
+}
+
+void AdvanceWorldObjectAnimation(OBJECT* o, BMD* b)
+{
     b->CurrentAction = o->CurrentAction;
 
     float fSpeed = o->Velocity;
@@ -4149,10 +4512,10 @@ void MoveObject(OBJECT* o)
 
     b->PlayAnimation(&o->AnimationFrame, &o->PriorAnimationFrame, &o->PriorAction, fSpeed, o->Position, o->Angle);
 
-    vec3_t p;
-    vec3_t Light;
-    float  Luminosity;
-    Vector(0.f, 0.f, 0.f, p);
+}
+
+void UpdateLoginObjectMotion(OBJECT* o, float& Luminosity)
+{
     if (SceneFlag == LOG_IN_SCENE || SceneFlag == CHARACTER_SCENE)
     {
         switch (o->Type)
@@ -4169,16 +4532,7 @@ void MoveObject(OBJECT* o)
                 else
                 {
                     Luminosity = 1.5f;
-                    /*if(GetLoginCameraWalkCut()==1 && GetLoginCameraCount()==0)
-                {
-                for(int i=0;i<100;i++)
-                {
-                Vector((float)(rand()%200-100),(float)(rand()%40-20),(float)(rand()%200-100),Position);
-                VectorAdd(Position,o->Position,Position);
-                Vector(1.f,1.f,1.f,Light);
-                CreateParticle(BITMAP_SPARK,Position,o->Angle,Light);
-                }
-            }*/
+                    
                 }
                 Vector(Luminosity * 1.f, Luminosity * 1.f, Luminosity * 1.f, o->Light);
                 o->BlendMeshLight = Luminosity;
@@ -4186,401 +4540,54 @@ void MoveObject(OBJECT* o)
         }
     }
 
+}
+}
+
+void MoveObject(OBJECT* o)
+{
+    UpdateMapAmbientAndFades(o);
+    Alpha(o);
+    if (o->Alpha < 0.01f || !Models || o->Type < 0 || o->Type >= MAX_MODELS)
+        return;
+    BMD* b           = &Models[o->Type];
+    AdvanceWorldObjectAnimation(o, b);
+
+    vec3_t p{};
+    vec3_t Light;
+    float Luminosity;
+    UpdateLoginObjectMotion(o, Luminosity);
+
     switch (gMapManager.WorldActive)
     {
         case WD_0LORENCIA:
-            switch (o->Type)
-            {
-                case MODEL_HOUSE01 + 3:
-                case MODEL_HOUSE01 + 4:
-                    o->BlendMeshTexCoordV = -(int)WorldTime % 1000 * 0.001f;
-                    break;
-                case MODEL_HOUSE01 + 2:
-                case MODEL_HOUSE_WALL01 + 1:
-                    o->BlendMeshLight = (float)(rand() % 4 + 4) * 0.1f;
-                    break;
-                case MODEL_LIGHT01:
-                    CreateFire(0, o, 0.f, 0.f, 0.f);
-                    o->HiddenMesh = -2;
-                    break;
-                case MODEL_LIGHT01 + 1:
-                    CreateFire(1, o, 0.f, 0.f, 0.f);
-                    o->HiddenMesh = -2;
-                    break;
-                case MODEL_LIGHT01 + 2:
-                    CreateFire(2, o, 0.f, 0.f, 0.f);
-                    o->HiddenMesh = -2;
-                    break;
-                case MODEL_BRIDGE:
-                    CreateFire(0, o, 90.f, -200.f, 30.f);
-                    CreateFire(0, o, 90.f, 200.f, 30.f);
-                    break;
-                case MODEL_DUNGEON_GATE:
-                    CreateFire(0, o, -150.f, -150.f, 140.f);
-                    CreateFire(0, o, 150.f, -150.f, 140.f);
-                    break;
-                case MODEL_FIRE_LIGHT01:
-                    CreateFire(0, o, 0.f, 0.f, 200.f);
-                    break;
-                case MODEL_FIRE_LIGHT01 + 1:
-                    CreateFire(0, o, 0.f, -30.f, 60.f);
-                    break;
-                case MODEL_STREET_LIGHT:
-                    Luminosity = (float)(rand() % 2 + 6) * 0.1f;
-                    Vector(Luminosity, Luminosity * 0.8f, Luminosity * 0.6f, Light);
-                    AddTerrainLight(o->Position[0], o->Position[1], Light, 3, PrimaryTerrainLight);
-                    break;
-                case MODEL_BONFIRE:
-                    CreateFire(0, o, 0.f, 0.f, 60.f);
-                    o->BlendMeshLight = (float)(rand() % 6 + 4) * 0.1f;
-                    //CreateBonfire(o->Position,o->Angle);
-                    break;
-                    /*	case MODEL_FIREPLACE01:
-            CreateFire(0,o,0.f,0.f,60.f);
-            //CreateBonfire(o->Position,o->Angle);
-            break;
-            case MODEL_DOOR_WOOD01:
-            case MODEL_DOOR_STEEL01:
-            {
-            vec3_t Range;
-            VectorSubtract(Hero->Object.Position,o->Position,Range);
-            float Distance = Range[0]*Range[0]+Range[1]*Range[1];
-            if(Distance <= 120.f*120.f)
-            {
-            o->Direction[2] = (120.f+(Hero->Object.Position[1]-o->Position[1]))*0.6f;
-            }
-            o->Angle[2] = TurnAngle2(o->Angle[2],o->Direction[2],FarAngle(o->Angle[2],o->Direction[2])*0.1f);
-            if(FarAngle(o->Angle[2],o->Direction[2]) < absf(o->Direction[2])*0.2f)
-            o->Direction[2] = -o->Direction[2] * 0.2f;
-            break;
-        }*/
-                case MODEL_CANDLE:
-                    Luminosity = (float)(rand() % 4 + 3) * 0.1f;
-                    Vector(Luminosity, Luminosity * 0.6f, Luminosity * 0.2f, Light);
-                    AddTerrainLight(o->Position[0], o->Position[1], Light, 3, PrimaryTerrainLight);
-                    break;
-                    /*case MODEL_GOLD01:
-            Vector(0.f,-15.f,25.f,p);
-            CreateShiny(o,p);
-            break;*/
-                case MODEL_SIGN01 + 1:
-                    Vector(50.f, -10.f, 120.f, p);
-                    //CreateShiny(o,p);
-                    break;
-                    /*case MODEL_STONE_WALL01+3:
-            o->Live = false;
-            break;*/
-            }
-            break;
+            MoveVisualLorencia(o, p, Light, Luminosity);
+            return;
         case WD_1DUNGEON:
-            switch (o->Type)
-            {
-                case 52:
-                    if (rand_fps_check(3))
-                        CreateEffect(MODEL_DUNGEON_STONE01, o->Position, o->Angle, o->Light);
-                    //CreateEffect(MODEL_STONE1,o->Position,o->Angle,o->Light);
-                    o->HiddenMesh = -2;
-                    break;
-                case 22:
-                case 23:
-                case 24:
-                    Models[o->Type].StreamMesh = 1;
-                    o->BlendMeshTexCoordV      = -(float)((int)WorldTime % 1000) * 0.001f;
-                    break;
-                case 41:
-                    CreateFire(0, o, 0.f, -30.f, 240.f);
-                    break;
-                case 42:
-                    CreateFire(0, o, 0.f, 0.f, 190.f);
-                    break;
-                case 39:
-                case 40:
-                case 51:
-                    o->HiddenMesh = -2;
-                    break;
-            }
-            break;
+            MoveVisualDungeon(o);
+            return;
         case WD_2DEVIAS:
-            switch (o->Type)
-            {
-                case 78:
-                    o->BlendMeshLight = (float)(rand() % 4 + 4) * 0.1f;
-                    break;
-                case 30: {
-                    vec3_t Position;
-                    Position[0] = o->Position[0];
-                    Position[1] = o->Position[1];
-                    Position[2] = o->Position[2] + 160.f;
-                    CreateParticleFpsChecked(BITMAP_TRUE_FIRE, Position, o->Angle, o->Light, 0, o->Scale);
-                    CreateParticleFpsChecked(BITMAP_SMOKE, Position, o->Angle, o->Light, 21,
-                                             0.5f + ((rand() % 9) * 0.1f));
-                }
-                break;
-                case 66:
-                    CreateFire(0, o, 0.f, 0.f, 50.f);
-                    break;
-                case 86:
-                case 20:
-                case 65:
-                case 88:
-                    if (EditFlag == EDIT_NONE)
-                    {
-                        float dx       = Hero->Object.Position[0] - o->HeadTargetAngle[0];
-                        float dy       = Hero->Object.Position[1] - o->HeadTargetAngle[1];
-                        float Distance = sqrtf(dx * dx + dy * dy);
-                        if (Distance < 200.f)
-                        {
-                            if (o->Type == 86)
-                            {
-                                if (o->Angle[2] == 90.f)
-                                    o->Position[1] = o->HeadTargetAngle[1] + (200.f - Distance) * 2.f;
-                                if (o->Angle[2] == 270.f)
-                                    o->Position[1] = o->HeadTargetAngle[1] - (200.f - Distance) * 2.f;
-                                if (o->Angle[2] == 0.f)
-                                    o->Position[0] = o->HeadTargetAngle[0] + (200.f - Distance) * 2.f;
-                                if (o->Angle[2] == 180.f)
-                                    o->Position[0] = o->HeadTargetAngle[0] - (200.f - Distance) * 2.f;
-                                PlayBuffer(SOUND_DOOR02);
-                            }
-                            else
-                            {
-                                if (o->HeadAngle[2] == 90.f)
-                                    o->Angle[2] = 30.f - (200.f - Distance) * 0.5f;
-                                if (o->HeadAngle[2] == 270.f)
-                                    o->Angle[2] = 330.f + (200.f - Distance) * 0.5f;
-                                if (o->HeadAngle[2] == 0.f)
-                                    o->Angle[2] = 300.f - (200.f - Distance) * 0.5f;
-                                if (o->HeadAngle[2] == 180.f)
-                                    o->Angle[2] = 240.f + (200.f - Distance) * 0.5f;
-                                PlayBuffer(SOUND_DOOR01);
-                            }
-                        }
-                        else
-                        {
-                            o->Angle[2] = TurnAngle2(o->Angle[2], o->HeadAngle[2], 10.f);
-                            o->Position[0] += (o->HeadTargetAngle[0] - o->Position[0]) * 0.2f;
-                            o->Position[1] += (o->HeadTargetAngle[1] - o->Position[1]) * 0.2f;
-                        }
-                    }
-                    break;
-            }
-            break;
+            MoveVisualDevias(o);
+            return;
         case WD_3NORIA:
-            switch (o->Type)
-            {
-                case MODEL_WARP:
-                    vec3_t Position;
-                    Vector(o->Position[0], o->Position[1] - 50.f, o->Position[2] + 350.f, Position);
-                    Vector(0.5f, 0.5f, 0.5f, Light);
-                    CreateParticleFpsChecked(BITMAP_SPARK + 1, Position, o->Angle, Light, 9, 1.4f);
-                    break;
-                case 18:
-                    o->BlendMeshTexCoordV = (int)WorldTime % 1000 * 0.001f;
-                    break;
-                case 39:
-                    o->BlendMesh = 1;
-                    break;
-                case 41:
-                    o->BlendMesh          = 0;
-                    o->BlendMeshTexCoordV = (int)WorldTime % 2000 * 0.0005f;
-                    break;
-                case 42:
-                    Models[o->Type].StreamMesh = 0;
-                    o->BlendMeshTexCoordU      = -(float)((int)WorldTime % 500) * 0.002f;
-                    break;
-                case 43:
-                    Models[o->Type].StreamMesh = 0;
-                    o->BlendMeshTexCoordU      = (float)((int)WorldTime % 500) * 0.002f;
-                    break;
-            }
-            break;
+            MoveVisualNoria(o, Light);
+            return;
         case WD_4LOSTTOWER:
-            switch (o->Type)
-            {
-                case 38:
-                case 39:
-                    CheckSkull(o);
-                    break;
-                case 3:
-                case 4:
-                    o->BlendMeshTexCoordU = -(int)WorldTime % 1000 * 0.001f;
-                    break;
-                case 19:
-                case 20:
-                    o->BlendMesh          = 4;
-                    o->BlendMeshTexCoordU = -(int)WorldTime % 1000 * 0.001f;
-                    break;
-                case 18:
-                    o->BlendMesh = 1;
-                    break;
-                case 23:
-                    o->BlendMesh = 1;
-                    //b->TransformPosition(BoneTransform[1],p,Position);
-                    //CreateSprite(BITMAP_LIGHT,Position,2.f,Light,o);
-                    break;
-                case 24:
-                    o->HiddenMesh = -2;
-                    if (rand_fps_check(64))
-                        CreateEffect(BITMAP_FLAME, o->Position, o->Angle, o->Light);
-                    //o->BlendMeshTexCoordV = (int)WorldTime%1000 * 0.001f;
-                    break;
-                case 25:
-                    o->HiddenMesh = -2;
-                    break;
-            }
-            break;
+            MoveVisualLostTower(o, b, p, Light);
+            return;
         case WD_5UNKNOWN:
-            switch (o->Type)
-            {
-                case 2:
-                    o->BlendMesh = 0;
-                    break;
-                case 3:
-                    o->BlendMesh      = 0;
-                    o->BlendMeshLight = (float)(rand() % 4 + 6) * 0.1f;
-                    break;
-            }
-            break;
+            MoveVisualExile(o);
+            return;
         case WD_6STADIUM:
-            switch (o->Type)
-            {
-                case 21:
-                    o->BlendMesh          = 3;
-                    o->BlendMeshTexCoordV = -(int)WorldTime % 1000 * 0.001f;
-                    break;
-                case 38:
-                    o->HiddenMesh = -2;
-                    break;
-            }
-            break;
+            MoveVisualStadium(o);
+            return;
         case WD_7ATLANSE:
-            switch (o->Type)
-            {
-                case 22:
-                    o->HiddenMesh = -2;
-                    o->Timer += 0.1f * FPS_ANIMATION_FACTOR;
-                    if (o->Timer > 10.f)
-                        o->Timer = 0.f;
-                    if (o->Timer > 5.f)
-                        CreateParticleFpsChecked(BITMAP_BUBBLE, o->Position, o->Angle, o->Light);
-                    break;
-                case 23:
-                    o->BlendMesh = 0;
-                    //o->BlendMeshLight = o->Light[1]+1.f;
-                    o->BlendMeshLight = sinf(WorldTime * 0.002f) * 0.3f + 0.5f;
-                    break;
-                case 32:
-                case 34:
-                    o->BlendMesh      = 1;
-                    o->BlendMeshLight = sinf(WorldTime * 0.004f) * 0.5f + 0.5f;
-                    break;
-                case 38:
-                    o->BlendMesh = 0;
-                    //o->BlendMeshLight = sinf(WorldTime*0.004f)*0.3f+0.7f;
-                    break;
-                case 40:
-                    o->BlendMesh      = 0;
-                    o->BlendMeshLight = sinf(WorldTime * 0.004f) * 0.3f + 0.5f;
-                    o->Velocity       = 0.05f;
-                    break;
-            }
-            break;
+            MoveVisualAtlans(o);
+            return;
         case WD_8TARKAN:
-            switch (o->Type)
-            {
-                case 2:
-                    o->BlendMesh          = 0;
-                    o->BlendMeshTexCoordU = -(int)WorldTime % 1000 * 0.001f;
-                    break;
-
-                case 4: {
-                    float sine            = (float)sinf(WorldTime * 0.002f) * 0.35f + 0.65f;
-                    o->BlendMesh          = 0;
-                    o->BlendMeshLight     = sine;
-                    o->BlendMeshTexCoordV = -(int)WorldTime % 10000 * 0.0001f;
-
-                    Luminosity = sine;
-                    Vector(Luminosity, Luminosity, Luminosity, Light);
-                    AddTerrainLight(o->Position[0], o->Position[1], Light, 3, PrimaryTerrainLight);
-                }
-                break;
-
-                case 7: {
-                    float sine = (float)sinf((WorldTime + (o->Angle[2] * 100)) * 0.002f) * 0.35f + 0.65f;
-
-                    o->BlendMesh      = 0;
-                    o->BlendMeshLight = sine;
-
-                    Luminosity = sine;
-                    Vector(Luminosity, Luminosity * 0.6f, Luminosity * 0.2f, Light);
-                    AddTerrainLight(o->Position[0], o->Position[1], Light, 3, PrimaryTerrainLight);
-                }
-                break;
-
-                case 11:
-                    o->BlendMeshTexCoordV = -(int)WorldTime % 10000 * 0.0002f;
-                    break;
-
-                case 12:
-                    o->BlendMeshTexCoordU = -(int)WorldTime % 50000 * 0.00005f;
-                    o->BlendMeshTexCoordV = -(int)WorldTime % 50000 * 0.00005f;
-                    break;
-
-                case 13:
-                    o->BlendMeshTexCoordV = -(int)WorldTime % 10000 * 0.0002f;
-                    break;
-
-                case 61:
-                    o->BlendMesh          = 1;
-                    o->BlendMeshTexCoordV = -(int)WorldTime % 1000 * 0.001f;
-
-                    Luminosity = (float)sinf(WorldTime * 0.002f) * 0.35f + 0.65f;
-                    Vector(Luminosity, Luminosity * 0.6f, Luminosity * 0.2f, Light);
-                    AddTerrainLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
-                    break;
-
-                case 63:
-                case 64:
-                    o->HiddenMesh = -2;
-                    break;
-
-                case 65:
-                case 66:
-                    o->BlendMesh          = 1;
-                    o->BlendMeshTexCoordV = -(int)WorldTime % 1000 * 0.001f;
-
-                    Luminosity = (float)sinf(WorldTime * 0.002f) * 0.35f + 0.65f;
-                    Vector(Luminosity, Luminosity * 0.6f, Luminosity * 0.2f, Light);
-                    AddTerrainLight(o->Position[0], o->Position[1], Light, 2, PrimaryTerrainLight);
-                    break;
-
-                case 72:
-                    o->BlendMesh          = 0;
-                    o->BlendMeshTexCoordV = -(int)WorldTime % 10000 * 0.0002f;
-                    break;
-
-                case 73:
-                    o->BlendMeshTexCoordV = -(int)WorldTime % 10000 * 0.0002f;
-                    break;
-
-                case 75:
-                    o->BlendMeshTexCoordV = -(int)WorldTime % 10000 * 0.0002f;
-                    break;
-
-                case 79:
-                    o->BlendMeshTexCoordV = -(int)WorldTime % 10000 * 0.0002f;
-                    break;
-
-                case 82:
-                    o->BlendMesh = 0;
-                    Vector(1.0f, 1.0f, 1.0f, o->Light);
-                    break;
-            }
-            break;
-
+            MoveVisualTarkan(o, Light, Luminosity);
+            return;
         case WD_10HEAVEN:
-            break;
-
+            return;
         case WD_11BLOODCASTLE1:
         case WD_11BLOODCASTLE1 + 1:
         case WD_11BLOODCASTLE1 + 2:
@@ -4589,79 +4596,81 @@ void MoveObject(OBJECT* o)
         case WD_11BLOODCASTLE1 + 5:
         case WD_11BLOODCASTLE1 + 6:
         case WD_52BLOODCASTLE_MASTER_LEVEL:
-            switch (o->Type)
-            {
-                case 9:
-                case 10:
-                    if (o->PKKey != 4)
-                        o->HiddenMesh = -2;
-                    break;
-            }
-            break;
-        case WD_55LOGINSCENE: {
-            switch (o->Type)
-            {
-                case 84:
-                case 85:
-                case 87:
-                case 89:
-                    o->HiddenMesh = -2;
-                    break;
-                case 90:
-                case 86:
-                    if (o->Type == 90)
-                    {
-                        o->Alpha = 1.0f;
-                        Vector(1.0f, 1.0f, 1.0f, o->Light);
-                        o->Angle[2] -= 0.23f;
-                    }
-                    else
-                    {
-                        o->Alpha = 0.2f;
-                        o->Angle[2] -= 0.6f;
-                        Vector(1.0f, 0.0f, 0.0f, o->Light);
-                    }
-
-                    float fTemp1 = sinf(WorldTime * 0.001f) * 0.2 + 0.6f;
-                    o->BlendMesh = -2;
-                    break;
-            }
-            break;
-        }
+            MoveVisualBloodCastle(o);
+            return;
+        case WD_55LOGINSCENE:
+            MoveVisualLoginScene(o);
+            return;
         default:
-            if (MoveHellasVisual(o) == true)
-                return;
-            if (battleCastle::MoveBattleCastleVisual(o) == true)
-                return;
-            if (M31HuntingGround::MoveHuntingGroundObject(o))
-                return;
-            if (M34CryingWolf2nd::MoveCryingWolf2ndObject(o))
-                return;
-            if (M33Aida::MoveAidaObject(o))
-                return;
-            if (M34CryWolf1st::MoveCryWolf1stObject(o))
-                return;
-            if (M37Kanturu1st::MoveKanturu1stObject(o))
-                return;
-            if (M38Kanturu2nd::Move_Kanturu2nd_Object(o))
-                return;
-            if (M39Kanturu3rd::MoveKanturu3rdObject(o))
-                return;
-            if (SEASON3A::CGM3rdChangeUp::Instance().MoveObject(o))
-                return;
-            if (g_CursedTemple->MoveObject(o))
-                return;
-            if (SEASON3B::GMNewTown::MoveObject(o))
-                return;
-            if (SEASON3C::GMSwampOfQuiet::MoveObject(o))
-                return;
-            if (TheMapProcess().MoveObject(o))
-                return;
-            break;
+            MoveVisualExpansionMaps(o);
+            return;
     }
 }
 
 static int visibleObject = 0;
+
+namespace
+{
+void EmitHeavenLightning()
+{
+    float  Matrix1[3][4];
+    float  Matrix2[3][4];
+    vec3_t pos, position, position2, angle;
+    vec3_t vTempPos;
+
+    Vector(0.f, 0.f, -45.f, angle);
+    AngleMatrix(angle, Matrix1);
+
+    switch (rand() % 4)
+    {
+        case 0:
+            Vector(-400.f, -1000.f, 0.f, position);
+            VectorCopy(position, vTempPos);
+            VectorRotate(vTempPos, Matrix1, position);
+            VectorAdd(Hero->Object.Position, position, pos);
+            Vector(0.f, 0.f, 240.f, angle);
+            AngleMatrix(angle, Matrix2);
+            Vector(-200.f, -1000.f, 0.f, position);
+            break;
+        case 1:
+            Vector(-300.f, -400.f, 0.f, position);
+            VectorCopy(position, vTempPos);
+            VectorRotate(vTempPos, Matrix1, position);
+            VectorSubtract(Hero->Object.Position, position, pos);
+            Vector(0.f, 0.f, 210.f, angle);
+            AngleMatrix(angle, Matrix2);
+            Vector(-500.f, -1000.f, 0.f, position);
+            break;
+        case 2:
+            Vector(-200.f, -400.f, 0.f, position);
+            VectorCopy(position, vTempPos);
+            VectorRotate(vTempPos, Matrix1, position);
+            VectorAdd(Hero->Object.Position, position, pos);
+            Vector(0.f, 0.f, 235.f, angle);
+            AngleMatrix(angle, Matrix2);
+            Vector(-1000.f, -1500.f, 0.f, position);
+            break;
+        case 3:
+            Vector(-200.f, 400.f, 0.f, position);
+            VectorCopy(position, vTempPos);
+            VectorRotate(vTempPos, Matrix1, position);
+            VectorAdd(Hero->Object.Position, position, pos);
+            Vector(0.f, 0.f, 200.f, angle);
+            AngleMatrix(angle, Matrix2);
+            Vector(-600.f, -1200.f, 0.f, position);
+            break;
+    }
+    VectorCopy(position, vTempPos);
+    VectorRotate(vTempPos, Matrix2, position);
+    VectorSubtract(pos, position, position2);
+    VectorAdd(pos, position, position);
+    position[2] -= 300.f;
+    position2[2] -= 300.f;
+    angle[2] = 0;
+    CreateJoint(BITMAP_JOINT_THUNDER + 1, position, position2, angle, 0, NULL, 40.f + rand() % 10);
+    CreateJoint(BITMAP_JOINT_THUNDER + 1, position, position2, angle, 0, NULL, 40.f + rand() % 10);
+}
+}
 
 int MoveHeavenThunder(void)
 {
@@ -4690,62 +4699,7 @@ int MoveHeavenThunder(void)
 
         if (rand_fps_check(5))
         {
-            float  Matrix1[3][4];
-            float  Matrix2[3][4];
-            vec3_t pos, position, position2, angle;
-            vec3_t vTempPos;
-
-            Vector(0.f, 0.f, -45.f, angle);
-            AngleMatrix(angle, Matrix1);
-
-            switch (rand() % 4)
-            {
-                case 0:
-                    Vector(-400.f, -1000.f, 0.f, position);
-                    VectorCopy(position, vTempPos);
-                    VectorRotate(vTempPos, Matrix1, position);
-                    VectorAdd(Hero->Object.Position, position, pos);
-                    Vector(0.f, 0.f, 240.f, angle);
-                    AngleMatrix(angle, Matrix2);
-                    Vector(-200.f, -1000.f, 0.f, position);
-                    break;
-                case 1:
-                    Vector(-300.f, -400.f, 0.f, position);
-                    VectorCopy(position, vTempPos);
-                    VectorRotate(vTempPos, Matrix1, position);
-                    VectorSubtract(Hero->Object.Position, position, pos);
-                    Vector(0.f, 0.f, 210.f, angle);
-                    AngleMatrix(angle, Matrix2);
-                    Vector(-500.f, -1000.f, 0.f, position);
-                    break;
-                case 2:
-                    Vector(-200.f, -400.f, 0.f, position);
-                    VectorCopy(position, vTempPos);
-                    VectorRotate(vTempPos, Matrix1, position);
-                    VectorAdd(Hero->Object.Position, position, pos);
-                    Vector(0.f, 0.f, 235.f, angle);
-                    AngleMatrix(angle, Matrix2);
-                    Vector(-1000.f, -1500.f, 0.f, position);
-                    break;
-                case 3:
-                    Vector(-200.f, 400.f, 0.f, position);
-                    VectorCopy(position, vTempPos);
-                    VectorRotate(vTempPos, Matrix1, position);
-                    VectorAdd(Hero->Object.Position, position, pos);
-                    Vector(0.f, 0.f, 200.f, angle);
-                    AngleMatrix(angle, Matrix2);
-                    Vector(-600.f, -1200.f, 0.f, position);
-                    break;
-            }
-            VectorCopy(position, vTempPos);
-            VectorRotate(vTempPos, Matrix2, position);
-            VectorSubtract(pos, position, position2);
-            VectorAdd(pos, position, position);
-            position[2] -= 300.f;
-            position2[2] -= 300.f;
-            angle[2] = 0;
-            CreateJoint(BITMAP_JOINT_THUNDER + 1, position, position2, angle, 0, NULL, 40.f + rand() % 10);
-            CreateJoint(BITMAP_JOINT_THUNDER + 1, position, position2, angle, 0, NULL, 40.f + rand() % 10);
+            EmitHeavenLightning();
         }
     }
 
@@ -4829,66 +4783,44 @@ void MoveObjectOnEffect(OBJECT* o, int& objCount, int& visObject)
     }
 }
 
+namespace
+{
+void MoveBlockObjects(OBJECT_BLOCK& block, int& objectCount, bool updateActionObjects)
+{
+    if (block.Visible)
+    {
+        for (auto* object = block.Head; object; object = object->Next)
+        {
+            if (!object->Live || !object->Visible)
+                continue;
+            MoveObject(object);
+            MoveObjectOnEffect(object, objectCount, visibleObject);
+            if (updateActionObjects)
+                ActionObject(object);
+        }
+        return;
+    }
+
+    for (auto* object = block.Head; object; object = object->Next)
+    {
+        if (object->Live && updateActionObjects)
+            ActionObject(object);
+        object->Visible = false;
+    }
+}
+}
+
 void MoveObjects()
 {
-    int        objectCount         = 0;
+    int objectCount = 0;
     const bool updateActionObjects = g_iActionTime >= 0 && g_actionObjectTicks.Advance(FPS_ANIMATION_FACTOR) > 0;
-
     MoveObjectSetting(objectCount);
 
     visibleObject = 0;
-    for (int i = 0; i < 16; i++)
-    {
-        for (int j = 0; j < 16; j++)
-        {
-            OBJECT_BLOCK* ob = &ObjectBlock[i * 16 + j];
-            if (ob->Visible)
-            {
-                OBJECT* o = ob->Head;
-                while (1)
-                {
-                    if (o != NULL)
-                    {
-                        if (o->Live && o->Visible)
-                        {
-                            MoveObject(o);
-                            MoveObjectOnEffect(o, objectCount, visibleObject);
-                            if (updateActionObjects)
-                                ActionObject(o);
-                        }
-                        if (o->Next == NULL)
-                            break;
-                        o = o->Next;
-                    }
-                    else
-                        break;
-                }
-            }
-            else
-            {
-                OBJECT* o = ob->Head;
-                while (1)
-                {
-                    if (o != NULL)
-                    {
-                        if (o->Live)
-                        {
-                            if (updateActionObjects)
-                                ActionObject(o);
-                        }
-                        o->Visible = false;
-                        if (o->Next == NULL)
-                            break;
-                        o = o->Next;
-                    }
-                    else
-                        break;
-                }
-            }
-        }
-    }
+    for (auto& block : ObjectBlock)
+        MoveBlockObjects(block, objectCount, updateActionObjects);
     if (updateActionObjects && g_iActionTime >= 0)
-        g_iActionTime--;
+        --g_iActionTime;
 }
 
 OBJECT g_CloudsLow;
@@ -4964,3590 +4896,6 @@ void   RenderCloudLowLevel(int index, int Type)
                o->Position);
 
         RenderObject(o);
-    }
-}
-
-void PartObjectColor(int Type, float Alpha, float Bright, vec3_t Light, bool ExtraMon)
-{
-    int Color = 0;
-
-    if (ExtraMon && (Type == MODEL_BALROG || Type == MODEL_BILL_OF_BALROG))
-    {
-        Color = 8;
-    }
-    else if (Type == MODEL_BALROG || Type == MODEL_BILL_OF_BALROG)
-    {
-        Color = 1;
-    }
-    else if (Type == MODEL_VALKYRIE || Type == MODEL_SILVER_BOW || Type == MODEL_BLUEWING_CROSSBOW)
-    {
-        Color = 5;
-    }
-    else if (Type == MODEL_LIGHTING_SWORD || Type == MODEL_LEGENDARY_STAFF ||
-             (Type >= MODEL_TEAR_OF_ELF && Type < MODEL_POTION + 27))
-    {
-        Color = 2;
-    }
-    else if (Type == MODEL_CELESTIAL_BOW || Type == MODEL_GREAT_REIGN_CROSSBOW)
-    {
-        Color = 9;
-    }
-    else if (Type == MODEL_ORB_OF_GREATER_FORTITUDE)
-    {
-        Color = 2;
-    }
-    else if (Type == MODEL_DIVINE_CB_OF_ARCHANGEL)
-    {
-        Color = 10;
-    }
-    else if (Type == MODEL_DRAGON_SOUL_STAFF)
-    {
-        Color = 5;
-    }
-    else if (Type == MODEL_RUNE_BLADE)
-    {
-        Color = 10;
-    }
-    else if (Type == MODEL_ELEMENTAL_SHIELD)
-    {
-        Color = 6;
-    }
-    else if (Type == MODEL_DRAGON_SPEAR)
-    {
-        Color = 9;
-    }
-    else if (Type == MODEL_BATTLE_SCEPTER)
-    {
-        Color = 9;
-    }
-    else if (Type == MODEL_MASTER_SCEPTER)
-    {
-        Color = 10;
-    }
-    else if (Type == MODEL_GREAT_SCEPTER)
-    {
-        Color = 12;
-    }
-    else if (Type == MODEL_KNIGHT_BLADE)
-    {
-        Color = 10;
-    }
-    else if (Type == MODEL_DARK_REIGN_BLADE)
-    {
-        Color = 5;
-    }
-    else if (Type == MODEL_ARROW_VIPER_BOW)
-    {
-        Color = 16;
-    }
-    else if (Type == MODEL_STAFF_OF_KUNDUN)
-    {
-        Color = 17;
-    }
-    else if (Type == MODEL_GREAT_LORD_SCEPTER)
-    {
-        Color = 16;
-    }
-    else if (Type == MODEL_BONE_BLADE)
-    {
-        Color = 18;
-    }
-    else if (Type == MODEL_GRAND_VIPER_STAFF)
-    {
-        Color = 19;
-    }
-    else if (Type == MODEL_SYLPH_WIND_BOW)
-    {
-        Color = 20;
-    }
-    else if (Type == MODEL_EXPLOSION_BLADE)
-    {
-        Color = 23;
-    }
-    else if (Type == MODEL_SOLEIL_SCEPTER)
-    {
-        Color = 22;
-    }
-    else if (Type == MODEL_DAYBREAK)
-    {
-        Color = 24;
-    }
-    else if (Type == MODEL_PLATINA_STAFF)
-    {
-        Color = 25;
-    }
-    else if (Type == MODEL_ALBATROSS_BOW)
-    {
-        Color = 26;
-    }
-    else if (Type == MODEL_SHINING_SCEPTER)
-    {
-        Color = 28;
-    }
-    else if (Type == MODEL_SWORD_DANCER)
-    {
-        Color = 27;
-    }
-    else if (Type == MODEL_MISTERY_STICK)
-        Color = 24;
-    else if (Type == MODEL_VIOLENT_WIND_STICK)
-        Color = 15;
-    else if (Type == MODEL_RED_WING_STICK)
-        Color = 1;
-    else if (Type == MODEL_ANCIENT_STICK)
-        Color = 3;
-    else if (Type == MODEL_DEMONIC_STICK)
-        Color = 30;
-    else if (Type == MODEL_STORM_BLITZ_STICK)
-        Color = 21;
-    else if (Type == MODEL_ETERNAL_WING_STICK)
-        Color = 5;
-    else if (Type == MODEL_BOOK_OF_NEIL)
-        Color = 1;
-    else if (Type == MODEL_IMPERIAL_SWORD)
-        Color = 8;
-    else if (Type == MODEL_DEADLY_STAFF)
-        Color = 1;
-    else if (Type == MODEL_IMPERIAL_STAFF)
-        Color = 19;
-    else if (Type == MODEL_ABSOLUTE_SCEPTER)
-        Color = 40;
-    else if (Type == MODEL_FROST_BARRIER)
-        Color = 29;
-    else if (Type == MODEL_STINGER_BOW)
-        Color = 35;
-    else if (Type == MODEL_GUARDIAN_SHILED)
-        Color = 36;
-    else if (Type == MODEL_CROSS_SHIELD)
-        Color = 30;
-    else if (Type == MODEL_BEUROBA)
-        Color = 20;
-    else if (Type == MODEL_CHROMATIC_STAFF)
-        Color = 43;
-    else if (Type == MODEL_RAVEN_STICK)
-        Color = 5;
-    else if (Type == MODEL_STRYKER_SCEPTER)
-        Color = 5;
-    else if (Type == MODEL_AIR_LYN_BOW)
-        Color = 36;
-    else if (g_CMonkSystem.EqualItemModelType(Type) == MODEL_SACRED_GLOVE)
-        Color = 16;
-    else if (g_CMonkSystem.EqualItemModelType(Type) == MODEL_STORM_HARD_GLOVE)
-        Color = 42;
-    else if (g_CMonkSystem.EqualItemModelType(Type) == MODEL_PIERCING_BLADE_GLOVE)
-        Color = 18;
-    else if (g_CMonkSystem.EqualItemModelType(Type) == MODEL_PHOENIX_SOUL_STAR)
-        Color = 45;
-    else if (Type == MODEL_ARMORINVEN_60)
-        Color = 16;
-    else if (Type == MODEL_ARMORINVEN_61)
-        Color = 42;
-    else if (Type == MODEL_ARMORINVEN_62)
-        Color = 18;
-    else if (Type == MODEL_ARMORINVEN_74)
-        Color = 45;
-    else  //  if ( Type<MODEL_WING )
-    {
-        int ItemType = Type - MODEL_ITEM;
-        if (ItemType / MAX_ITEM_INDEX >= 7 && ItemType / MAX_ITEM_INDEX <= 11)
-        {
-            switch (ItemType % MAX_ITEM_INDEX)
-            {
-                case 1:
-                    Color = 1;
-                    break;
-                case 9:
-                    Color = 2;
-                    break;
-                case 12:
-                    Color = 2;
-                    break;
-                case 3:
-                    Color = 3;
-                    break;
-                case 13:
-                    Color = 4;
-                    break;
-                case 4:
-                    Color = 5;
-                    break;
-                case 14:
-                    Color = 5;
-                    break;
-                case 6:
-                    Color = 6;
-                    break;
-                case 15:
-                    Color = 7;
-                    break;
-                case 16:
-                    Color = 10;
-                    break;
-                case 17:
-                    Color = 9;
-                    break;
-                case 18:
-                    Color = 5;
-                    break;
-                case 19:
-                    Color = 9;
-                    break;
-                case 20:
-                    Color = 9;
-                    break;
-                case 21:
-                    Color = 16;
-                    break;
-                case 22:
-                    Color = 17;
-                    break;
-                case 23:
-                    Color = 11;
-                    break;
-                case 24:
-                    Color = 16;
-                    break;
-                case 25:
-                    Color = 11;
-                    break;
-                case 26:
-                    Color = 12;
-                    break;
-                case 27:
-                    Color = 10;
-                    break;
-                case 28:
-                    Color = 15;
-                    break;
-                case 29:
-                    Color = 18;
-                    break;
-                case 30:
-                    Color = 19;
-                    break;
-                case 31:
-                    Color = 20;
-                    break;
-                case 32:
-                    Color = 21;
-                    break;
-                case 33:
-                    Color = 22;
-                    break;
-                case 34:
-                    Color = 24;
-                    break;
-                case 35:
-                    Color = 25;
-                    break;
-                case 36:
-                    Color = 26;
-                    break;
-                case 37:
-                    Color = 27;
-                    break;
-                case 38:
-                    Color = 28;
-                    break;
-                case 39:
-                    Color = 29;
-                    break;
-                case 40:
-                    Color = 30;
-                    break;
-                case 41:
-                    Color = 31;
-                    break;
-                case 42:
-                    Color = 32;
-                    break;
-                case 43:
-                    Color = 33;
-                    break;
-                case 44:
-                    Color = 34;
-                    break;
-                case 45:
-                    Color = 36;
-                    break;
-                case 46:
-                    Color = 42;
-                    break;
-                case 47:
-                    Color = 37;
-                    break;
-                case 48:
-                    Color = 1;
-                    break;
-                case 49:
-                    Color = 35;
-                    break;
-                case 50:
-                    Color = 39;
-                    break;
-                case 51:
-                    Color = 40;
-                    break;
-                case 52:
-                    Color = 36;
-                    break;
-                case 53:
-                    Color = 41;
-                    break;
-                case 59:
-                    Color = 16;
-                    break;
-                case 60:
-                    Color = 42;
-                    break;
-                case 61:
-                    Color = 18;
-                    break;
-                case 73:
-                    Color = 45;
-                    break;
-            }
-        }
-    }
-    Bright *= pow(Alpha, FPS_ANIMATION_FACTOR);
-    switch (Color)
-    {
-        case 0:
-            Vector(Bright * 1.0f, Bright * 0.5f, Bright * 0.0f, Light);
-            break;
-        case 1:
-            Vector(Bright * 1.0f, Bright * 0.2f, Bright * 0.0f, Light);
-            break;
-        case 2:
-            Vector(Bright * 0.0f, Bright * 0.5f, Bright * 1.0f, Light);
-            break;
-        case 3:
-            Vector(Bright * 0.0f, Bright * 0.5f, Bright * 1.0f, Light);
-            break;
-        case 4:
-            Vector(Bright * 0.0f, Bright * 0.8f, Bright * 0.4f, Light);
-            break;
-        case 5:
-            Vector(Bright * 1.0f, Bright * 1.0f, Bright * 1.0f, Light);
-            break;
-        case 6:
-            Vector(Bright * 0.6f, Bright * 0.8f, Bright * 0.4f, Light);
-            break;
-        case 7:
-            Vector(Bright * 0.9f, Bright * 0.8f, Bright * 1.0f, Light);
-            break;
-        case 8:
-            Vector(Bright * 0.8f, Bright * 0.8f, Bright * 1.0f, Light);
-            break;
-        case 9:
-            Vector(Bright * 0.5f, Bright * 0.5f, Bright * 0.8f, Light);
-            break;
-        case 10:
-            Vector(Bright * 0.75f, Bright * 0.65f, Bright * 0.5f, Light);
-            break;
-        case 11:
-            Vector(Bright * 0.35f, Bright * 0.35f, Bright * 0.6f, Light);
-            break;
-        case 12:
-            Vector(Bright * 0.47f, Bright * 0.67f, Bright * 0.6f, Light);
-            break;
-        case 13:
-            Vector(Bright * 0.0f, Bright * 0.3f, Bright * 0.6f, Light);
-            break;
-        case 14:
-            Vector(Bright * 0.65f, Bright * 0.65f, Bright * 0.55f, Light);
-            break;
-        case 15:
-            Vector(Bright * 0.2f, Bright * 0.3f, Bright * 0.6f, Light);
-            break;
-        case 16:
-            Vector(Bright * 0.8f, Bright * 0.46f, Bright * 0.25f, Light);
-            break;
-        case 17:
-            Vector(Bright * 0.65f, Bright * 0.45f, Bright * 0.3f, Light);
-            break;
-        case 18:
-            Vector(Bright * 0.5f, Bright * 0.4f, Bright * 0.3f, Light);
-            break;
-        case 19:
-            Vector(Bright * 0.37f, Bright * 0.37f, Bright * 1.0f, Light);
-            break;
-        case 20:
-            Vector(Bright * 0.3f, Bright * 0.7f, Bright * 0.3f, Light);
-            break;
-        case 21:
-            Vector(Bright * 0.5f, Bright * 0.4f, Bright * 1.0f, Light);
-            break;
-        case 22:
-            Vector(Bright * 0.45f, Bright * 0.45f, Bright * 0.23f, Light);
-            break;
-        case 23:
-            Vector(Bright * 0.3f, Bright * 0.3f, Bright * 0.45f, Light);
-            break;
-        case 24:
-            Vector(Bright * 0.6f, Bright * 0.5f, Bright * 0.2f, Light);
-            break;
-        case 25:
-            Vector(Bright * 0.6f, Bright * 0.6f, Bright * 0.6f, Light);
-            break;
-        case 26:
-            Vector(Bright * 0.3f, Bright * 0.7f, Bright * 0.3f, Light);
-            break;
-        case 27:
-            Vector(Bright * 0.5f, Bright * 0.6f, Bright * 0.7f, Light);
-            break;
-        case 28:
-            Vector(Bright * 0.45f, Bright * 0.45f, Bright * 0.23f, Light);
-            break;
-        case 29:
-            Vector(Bright * 0.2f, Bright * 0.7f, Bright * 0.3f, Light);
-            break;
-        case 30:
-            Vector(Bright * 0.7f, Bright * 0.3f, Bright * 0.3f, Light);
-            break;
-        case 31:
-            Vector(Bright * 0.7f, Bright * 0.5f, Bright * 0.3f, Light);
-            break;
-        case 32:
-            Vector(Bright * 0.5f, Bright * 0.2f, Bright * 0.7f, Light);
-            break;
-        case 33:
-            Vector(Bright * 0.8f, Bright * 0.4f, Bright * 0.6f, Light);
-            break;
-        case 34:
-            Vector(Bright * 0.6f, Bright * 0.4f, Bright * 0.8f, Light);
-            break;
-        case 35:
-            Vector(Bright * 0.7f, Bright * 0.4f, Bright * 0.4f, Light);
-            break;
-        case 36:
-            Vector(Bright * 0.5f, Bright * 0.5f, Bright * 0.7f, Light);
-            break;
-        case 37:
-            Vector(Bright * 0.7f, Bright * 0.5f, Bright * 0.7f, Light);
-            break;
-        case 38:
-            Vector(Bright * 0.2f, Bright * 0.4f, Bright * 0.7f, Light);
-            break;
-        case 39:
-            Vector(Bright * 0.3f, Bright * 0.6f, Bright * 0.4f, Light);
-            break;
-        case 40:
-            Vector(Bright * 0.7f, Bright * 0.2f, Bright * 0.2f, Light);
-            break;
-        case 41:
-            Vector(Bright * 0.7f, Bright * 0.2f, Bright * 0.7f, Light);
-            break;
-        case 42:
-            Vector(Bright * 0.8f, Bright * 0.4f, Bright * 0.0f, Light);
-            break;
-        case 43:
-            Vector(Bright * 0.8f, Bright * 0.6f, Bright * 0.2f, Light);
-            break;
-        case 44:
-            Vector(Bright * 0.8f, Bright * 0.7f, Bright * 0.4f, Light);
-            break;
-        case 45:
-            Vector(Bright * 0.5f, Bright * 0.8f, Bright * 0.9f, Light);
-            break;
-    }
-}
-
-void PartObjectColor2(int Type, float Alpha, float Bright, vec3_t Light, bool ExtraMon)
-{
-    int Color = 0;
-    if (Type == MODEL_SILVER_BOW || Type == MODEL_BLUEWING_CROSSBOW)
-    {
-        Color = 2;
-    }
-    else if (Type == MODEL_LIGHTING_SWORD || Type == MODEL_LEGENDARY_STAFF)
-    {
-        Color = 2;
-    }
-    else if (Type == MODEL_THUNDER_BLADE)
-    {
-        Color = 0;
-    }
-    else if (Type == MODEL_CELESTIAL_BOW)
-    {
-        Color = 0;
-    }
-    else if (Type == MODEL_DRAGON_SOUL_STAFF)
-    {
-        Color = 0;
-    }
-    else if (Type == MODEL_ARMORINVEN_60 || Type == MODEL_ARMORINVEN_61 || Type == MODEL_ARMORINVEN_62)
-    {
-        Color = 0;
-    }
-    else
-    {
-        int ItemType = Type - MODEL_ITEM;
-        if (ItemType / MAX_ITEM_INDEX >= 7 && ItemType / MAX_ITEM_INDEX <= 11)
-        {
-            switch (ItemType % MAX_ITEM_INDEX)
-            {
-                case 0:
-                    Color = 0;
-                    break;
-                case 1:
-                    Color = 0;
-                    break;
-                case 2:
-                    Color = 0;
-                    break;
-                case 3:
-                    Color = 0;
-                    break;
-                case 4:
-                    Color = 1;
-                    break;
-                case 5:
-                    Color = 0;
-                    break;
-                case 6:
-                    Color = 0;
-                    break;
-                case 7:
-                    Color = 0;
-                    break;
-                case 8:
-                    Color = 0;
-                    break;
-                case 9:
-                    Color = 0;
-                    break;
-                case 10:
-                    Color = 0;
-                    break;
-                case 11:
-                    Color = 0;
-                    break;
-                case 12:
-                    Color = 0;
-                    break;
-                case 13:
-                    Color = 0;
-                    break;
-                case 14:
-                    Color = 1;
-                    break;
-                case 15:
-                    Color = 1;
-                    break;
-                case 16:
-                    Color = 0;
-                    break;
-                case 17:
-                    Color = 1;
-                    break;
-                case 18:
-                    Color = 2;
-                    break;
-                case 19:
-                    Color = 0;
-                    break;
-                case 21:
-                    Color = 3;
-                    break;
-                case 39:
-                    Color = 1;
-                    break;
-                case 40:
-                    Color = 1;
-                    break;
-                case 41:
-                    Color = 1;
-                    break;
-                case 42:
-                    Color = 1;
-                    break;
-                case 43:
-                    Color = 2;
-                    break;
-                case 44:
-                    Color = 3;
-                    break;
-                case 45:
-                    Color = 0;
-                    break;
-                case 59:
-                    Color = 0;
-                    break;
-                case 60:
-                    Color = 0;
-                    break;
-                case 61:
-                    Color = 0;
-                    break;
-            }
-        }
-    }
-    Bright *= pow(Alpha, FPS_ANIMATION_FACTOR);
-    switch (Color)
-    {
-        case 0:
-            Vector(Bright * 1.0f * Light[0], Bright * 1.0f * Light[1], Bright * 1.0f * Light[2], Light);
-            break;
-        case 1:
-            Vector(Bright * 1.0f * Light[0], Bright * 0.5f * Light[1], Bright * 0.0f * Light[2], Light);
-            break;
-        case 2:
-            Vector(Bright * 0.0f * Light[0], Bright * 0.5f * Light[1], Bright * 1.0f * Light[2], Light);
-            break;
-        case 3:
-            Vector(1.f, 1.f, 1.f, Light);  //
-    }
-}
-
-void PartObjectColor3(int Type, float Alpha, float Bright, vec3_t Light, bool ExtraMon)
-{
-    int Color    = 0;
-    int ItemType = Type - MODEL_ITEM;
-
-    if (ItemType / MAX_ITEM_INDEX >= 7 && ItemType / MAX_ITEM_INDEX <= 11)
-    {
-        switch (ItemType % MAX_ITEM_INDEX)
-        {
-            case 0:
-                Color = 0;
-                break;
-            case 1:
-                Color = 0;
-                break;
-            case 2:
-                Color = 0;
-                break;
-            case 3:
-                Color = 1;
-                break;
-            case 4:
-                Color = 0;
-                break;
-            case 5:
-                Color = 0;
-                break;
-            case 6:
-                Color = 0;
-                break;
-            case 7:
-                Color = 0;
-                break;
-                //		case 7 :Color=44;break;
-            case 8:
-                Color = 0;
-                break;
-            case 9:
-                Color = 1;
-                break;
-            case 10:
-                Color = 0;
-                break;
-            case 11:
-                Color = 0;
-                break;
-            case 12:
-                Color = 0;
-                break;
-            case 13:
-                Color = 0;
-                break;
-            case 14:
-                Color = 0;
-                break;
-            case 15:
-                Color = 0;
-                break;
-            case 16:
-                Color = 0;
-                break;
-            case 17:
-                Color = 1;
-                break;
-            case 18:
-                Color = 0;
-                break;
-            case 19:
-                Color = 0;
-                break;
-        }
-    }
-    switch (Color)
-    {
-        case 0:
-            Vector(0.1f, 0.6f, 1.0f, Light);
-            break;
-        case 1:
-            Vector(1.f, 0.7f, 0.2f, Light);
-            break;
-    }
-}
-
-void RenderPartObjectBody(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType)
-{
-    int nIndex;
-    int nNum;
-
-    nIndex = int((o->Type + 1 - MODEL_ITEM) / 512.0f);
-    nNum   = (o->Type - MODEL_ITEM) % 512;
-
-    BOOL bIsNotRendered = FALSE;
-
-    if ((Type == MODEL_STORM_CROW_ARMOR || Type == MODEL_STORM_CROW_GLOVES || Type == MODEL_STORM_CROW_PANTS ||
-         Type == MODEL_STORM_CROW_BOOTS))
-    {
-        b->RenderBody(RENDER_TEXTURE | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh, BITMAP_CHROME + 1);
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type == MODEL_THUNDER_HAWK_ARMOR || Type == MODEL_THUNDER_HAWK_GLOVES ||
-             Type == MODEL_THUNDER_HAWK_PANTS || Type == MODEL_THUNDER_HAWK_BOOTS)
-    {
-        vec3_t Light;
-        VectorCopy(b->BodyLight, Light);
-        Vector(0.85f * Light[0], 0.85f * Light[1], 1.2f * Light[2], b->BodyLight);
-        b->RenderBody(RENDER_TEXTURE | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh, BITMAP_CHROME + 1);
-        VectorCopy(Light, b->BodyLight);
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type == MODEL_WINGS_OF_DARKNESS)
-    {
-        Vector(0.8f, 0.6f, 1.f, b->BodyLight);
-        b->RenderBody(RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, 0.5f, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh, BITMAP_CHROME + 1);
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type == MODEL_WING_OF_STORM)
-    {
-        Vector(1.f, 0.7f, 0.5f, b->BodyLight);
-        glColor3fv(b->BodyLight);
-        b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
-
-        static float s_iTexAni = 0;
-        s_iTexAni += FPS_ANIMATION_FACTOR;
-        if (s_iTexAni > 15)
-            s_iTexAni = 0;
-        float fU = ((int)s_iTexAni / 4) * 0.25f;
-        Vector(0.9f, 0.6f, 0.3f, b->BodyLight);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 1, o->BlendMeshLight, fU, o->BlendMeshTexCoordV,
-                      o->HiddenMesh);
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-    }
-    // 	else if( Type==MODEL_WING+37 )	// 시공날개(법사)
-    //     {
-    // 		Vector(1.f,1.f,1.f,b->BodyLight);
-    // 		b->RenderBody(RENDER_TEXTURE,o->Alpha,o->BlendMesh,o->BlendMeshLight,o->BlendMeshTexCoordU,o->BlendMeshTexCoordV,o->HiddenMesh);
-    //     }
-    else if (Type == MODEL_WING_OF_RUIN)
-    {
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-        glColor3fv(b->BodyLight);
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        if (!IsWingExtraLayersDisabledDebug())  // DXP-23 diagnostic
-        {
-            float Luminosity = absf(sinf(WorldTime * 0.001f)) * 0.3f;
-            Vector(0.1f + Luminosity, 0.1f + Luminosity, 0.1f + Luminosity, b->BodyLight);
-            b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            Luminosity = absf(sinf(WorldTime * 0.001f)) * 0.8f;
-            Vector(0.0f + Luminosity, 0.0f + Luminosity, 0.0f + Luminosity, b->BodyLight);
-            b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, BITMAP_3RDWING_LAYER);
-        }
-    }
-    else if (Type == MODEL_CAPE_OF_EMPEROR)
-    {
-        if (b->BodyLight[0] == 1 && b->BodyLight[1] == 1 && b->BodyLight[2] == 1)
-        {
-            Vector(1.f, 1.f, 1.f, b->BodyLight);
-            glColor3fv(b->BodyLight);
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-        }
-        else
-        {
-            Vector(1.f, 1.f, 1.f, b->BodyLight);
-            glColor3fv(b->BodyLight);
-            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-    }
-    else if (Type == MODEL_WINGS_OF_DESPAIR)
-    {
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-        glColor3fv(b->BodyLight);
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT | RENDER_CHROME6, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_WING_OF_DIMENSION)
-    {
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-        glColor3fv(b->BodyLight);
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_DIVINE_SWORD_OF_ARCHANGEL)
-    {
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_METAL, Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_LIGHTMAP | RENDER_TEXTURE, Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      WorldTime * 0.0001f, BITMAP_CHROME);
-        b->RenderMesh(1, RENDER_TEXTURE, Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_DIVINE_STAFF_OF_ARCHANGEL)
-    {
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_METAL, Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_LIGHTMAP | RENDER_TEXTURE, 1.f, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      -WorldTime * 0.0001f, BITMAP_CHROME);
-        b->RenderMesh(1, RENDER_TEXTURE, Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_DIVINE_CB_OF_ARCHANGEL)
-    {
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_METAL, Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_LIGHTMAP | RENDER_TEXTURE, 1.f, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      -WorldTime * 0.0001f, BITMAP_CHROME);
-        b->RenderMesh(1, RENDER_TEXTURE, Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_DIVINE_SCEPTER_OF_ARCHANGEL)
-    {
-        b->RenderMesh(0, RENDER_TEXTURE, Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_LIGHTMAP | RENDER_TEXTURE, Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      -WorldTime * 0.0001f, BITMAP_CHROME);
-    }
-    else if (Type == MODEL_GREAT_REIGN_CROSSBOW)
-    {
-        vec3_t Light;
-        VectorCopy(b->BodyLight, Light);
-        Vector(0.8f * Light[0], 0.f, 0.8f * Light[2], b->BodyLight);
-        b->RenderMesh(0, RENDER_LIGHTMAP | RENDER_TEXTURE, 1.f, 0, o->BlendMeshLight, -WorldTime * 0.0002f,
-                      o->BlendMeshTexCoordV, BITMAP_CHROME);
-        VectorCopy(Light, b->BodyLight);
-        b->RenderMesh(0, RENDER_CHROME | RENDER_BRIGHT, 1.f, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_CHROME + 1);
-        VectorCopy(Light, b->BodyLight);
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type == MODEL_PUMPKIN_OF_LUCK)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_DARK | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight, -WorldTime * 0.0002f,
-                      o->BlendMeshTexCoordV, BITMAP_CHROME);
-
-        vec3_t vPos, vRelativePos;
-        Vector(0.f, 0.f, 0.f, vRelativePos);
-        b->TransformPosition(BoneTransform[8], vRelativePos, vPos, true);
-        float fLumi = (sinf(WorldTime * 0.004f) + 1.0f) * 0.05f;
-        Vector(0.8f + fLumi, 0.8f + fLumi, 0.3f + fLumi, o->Light);
-        CreateSprite(BITMAP_LIGHT, vPos, 1.5f, o->Light, o, 0.5f);
-        b->TransformPosition(BoneTransform[10], vRelativePos, vPos, true);
-        CreateSprite(BITMAP_LIGHT, vPos, 0.5f, o->Light, o, 0.5f);
-        b->TransformPosition(BoneTransform[11], vRelativePos, vPos, true);
-        CreateSprite(BITMAP_LIGHT, vPos, 0.5f, o->Light, o, 0.5f);
-    }
-    else if (o->Type >= MODEL_CHAIN_LIGHTNING_PARCHMENT && o->Type <= MODEL_INNOVATION_PARCHMENT)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.0f) * 0.5f;
-        b->RenderBody(RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      o->HiddenMesh, BITMAP_ROOLOFPAPER_EFFECT_R);
-    }
-    else if (Type == MODEL_RUNE_BLADE && !(RenderType & RENDER_DOPPELGANGER))
-    {
-        vec3_t Light;
-        VectorCopy(b->BodyLight, Light);
-        b->BeginRender(1.f);
-        glColor3f(b->BodyLight[0], b->BodyLight[1], b->BodyLight[2]);
-        b->RenderMesh(3, RENDER_TEXTURE, 1.f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE, 1.f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE, sinf(WorldTime * 0.01f), 1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_CHROME | RENDER_TEXTURE, 1.f, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      WorldTime * 0.001f, BITMAP_CHROME);
-
-        float Luminosity = sinf(WorldTime * 0.001f) * 0.5f + 0.5f;
-        Vector(Light[0] * Luminosity, Light[0] * Luminosity, Light[0] * Luminosity, b->BodyLight);
-        b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT, 1.f, 2, o->BlendMeshLight, WorldTime * 0.0001f,
-                      -WorldTime * 0.0005f);
-        b->EndRender();
-    }
-    else if (Type == MODEL_DRAGON_SPEAR)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      o->HiddenMesh);
-        b->RenderMesh(1, RENDER_TEXTURE, 1.f, 1, o->BlendMeshLight, WorldTime * 0.0001f, WorldTime * 0.0005f);
-    }
-    else if (Type == MODEL_ELEMENTAL_MACE)
-    {
-        vec3_t Light;
-        VectorCopy(b->BodyLight, Light);
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      o->HiddenMesh);
-
-        float time       = WorldTime * 0.001f;
-        float Luminosity = sinf(time) * 0.5f + 0.3f;
-        Vector(Light[0] * Luminosity, Light[0] * Luminosity, Light[0] * Luminosity, b->BodyLight);
-        b->RenderMesh(2, RENDER_TEXTURE, 1.f, 2, o->BlendMeshLight, time, -WorldTime * 0.0005f);
-    }
-    else if (Type == MODEL_DARK_HORSE_ITEM)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        Vector(0.8f, 0.4f, 0.1f, b->BodyLight);
-        b->RenderBody(RENDER_BRIGHT | RENDER_CHROME, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_DARK_RAVEN_ITEM)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        Vector(0.3f, 0.8f, 1.f, b->BodyLight);
-        b->RenderMesh(0, RENDER_BRIGHT | RENDER_CHROME, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_BATTLE_SCEPTER)
-    {
-        o->BlendMeshLight = sinf(WorldTime * 0.001f) * 0.6f + 0.4f;
-        b->BeginRender(1.f);
-        b->RenderBody(RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE, Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      o->HiddenMesh);
-        b->EndRender();
-    }
-    else if (Type == MODEL_MASTER_SCEPTER)
-    {
-        b->RenderBody(RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        Vector(0.1f, 0.3f, 1.f, b->BodyLight);
-        o->BlendMesh      = 0;
-        o->BlendMeshLight = sinf(WorldTime * 0.001f) * 0.6f + 0.4f;
-        b->RenderMesh(0, RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        Vector(0.6f, 0.8f, 1.f, b->BodyLight);
-        o->BlendMesh      = 1;
-        o->BlendMeshLight = 1.f;
-        b->RenderMesh(1, RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      WorldTime * 0.0003f, BITMAP_CHROME);
-    }
-    else if (Type == MODEL_FLAMBERGE)
-    {
-        //b->RenderBody( RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, 5 );
-
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        o->BlendMesh = 1;
-        Vector(1.f, 0.f, 0.2f, b->BodyLight);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(3, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(4, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        float fV;
-        fV = (((int)(WorldTime * 0.05) % 16) / 4) * 0.25f;
-        b->RenderMesh(5, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 5, o->BlendMeshLight, o->BlendMeshTexCoordU, fV);
-    }
-    else if (Type == MODEL_SWORD_BREAKER)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_IMPERIAL_SWORD)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        o->BlendMesh      = 1;
-        o->BlendMeshLight = sinf(WorldTime * 0.001f) * 0.6f + 0.4f;
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_FROST_MACE)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      1);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(3, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_DEADLY_STAFF)
-    {
-        b->RenderBody(RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        o->BlendMesh      = 1;
-        o->BlendMeshLight = 1.f;
-        Vector(1.f, 0.5f, 0.5f, b->BodyLight);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_IMPERIAL_STAFF)
-    {
-        b->RenderBody(RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        o->BlendMesh      = 0;
-        o->BlendMeshLight = fabs(sinf(WorldTime * 0.001f)) + 0.1f;
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_SOCKETSTAFF);
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_SOCKETSTAFF);
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_SOCKETSTAFF);
-    }
-    else if (Type == MODEL_STAFF + 32)
-    {
-        b->RenderBody(RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(3, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(3, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_CRIMSONGLORY)
-    {
-        b->RenderBody(RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_SALAMANDER_SHIELD)
-    {
-        b->RenderBody(RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, 1);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_FROST_BARRIER)
-    {
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        o->BlendMesh      = 2;
-        o->BlendMeshLight = absf((sinf(WorldTime * 0.001f)));
-        b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_GUARDIAN_SHILED)
-    {
-        b->RenderBody(RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_CROSS_SHIELD)
-    {
-        glColor3f(1.f, 1.f, 1.f);
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->StreamMesh = 1;
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, -(int)WorldTime % 2000 * 0.0005f);
-        b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type >= MODEL_POTION + 55 && Type <= MODEL_POTION + 57)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderBody(RENDER_BRIGHT | RENDER_CHROME2, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (o->Type == MODEL_OLD_SCROLL)
-    {
-        float sine = float(sinf(WorldTime * 0.002f) * 0.3f) + 0.7f;
-        b->RenderBody(RenderType, 0.7f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      1);
-        b->RenderBody(RENDER_TEXTURE | RENDER_BRIGHT, 1.0f, 4, sine, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, 0);
-    }
-    else if (o->Type == MODEL_ILLUSION_SORCERER_COVENANT)
-    {
-        float sine = float(sinf(WorldTime * 0.00004f) * 0.15f) + 0.5f;
-        b->RenderBody(RenderType, 1.f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      0);
-        // The third argument is the blend-mesh index (int). This was `0.5f`,
-        // which truncates to mesh 0 -- the same mesh MODEL_SCROLL_OF_BLOOD
-        // uses for the same call shape. The literal was copied from the `+ 0.5f`
-        // on the sine line above; spelling the truncation out keeps the
-        // behaviour identical and stops the float->int narrowing there.
-        b->RenderBody(RenderType, 1.f, 0, sine, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, 1);
-    }
-    else if (o->Type == MODEL_SCROLL_OF_BLOOD)
-    {
-        float sine = float(sinf(WorldTime * 0.002f) * 0.3f) + 0.7f;
-        b->RenderBody(RenderType, 0.7f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      0);
-        b->RenderBody(RENDER_TEXTURE | RENDER_BRIGHT, 1.0f, 0, sine, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, 1);
-    }
-    else if (Type == MODEL_POTION + 64)
-    {
-        float fLumi = (sinf(WorldTime * 0.001f) + 1.5f) * 0.25f;
-
-        float PlaySpeed = 0.f;
-        PlaySpeed       = b->Actions[b->CurrentAction].PlaySpeed;
-
-        b->PlayAnimation(&o->AnimationFrame, &o->PriorAnimationFrame, &o->PriorAction, 2.f / 7.f, o->Position,
-                         o->Angle);
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight * 1.5f, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderBody(RENDER_TEXTURE | RENDER_BRIGHT, Alpha, o->BlendMesh, o->BlendMeshLight / 4.0f, WorldTime * 0.005f,
-                      -WorldTime * 0.005f, 0);
-
-        vec3_t Light;
-        vec3_t vRelativePos, vWorldPos;
-        Vector(0.f, 0.f, 0.f, vRelativePos);
-        Vector(1.f, 0.f, 0.0f, Light);
-
-        b->TransformPosition(BoneTransform[1], vRelativePos, vWorldPos, true);
-        CreateSprite(BITMAP_LIGHT, vWorldPos, 3.f, Light, o, 0.f);
-    }
-    else if (o->Type == MODEL_FLAME_OF_CONDOR)
-    {
-        b->RenderBody(RENDER_TEXTURE, 0.9, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderBody(RENDER_BRIGHT | RENDER_CHROME, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (o->Type == MODEL_FEATHER_OF_CONDOR)
-    {
-        b->RenderBody(RENDER_TEXTURE, 0.9, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (o->Type == MODEL_FLAME_OF_DEATH_BEAM_KNIGHT)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.5f) * 0.4f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_ITEM_EFFECT_DBSTONE_R);
-    }
-    else if (o->Type == MODEL_HORN_OF_HELL_MAINE)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.5f) * 0.4f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_ITEM_EFFECT_HELLHORN_R);
-    }
-    else if (o->Type == MODEL_FEATHER_OF_DARK_PHOENIX)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.5f) * 0.4f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_ITEM_EFFECT_PFEATHER_R);
-    }
-    else if (o->Type == MODEL_EYE_OF_ABYSSAL)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.5f) * 0.4f;
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, Alpha, 1, fLumi, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      BITMAP_ITEM_EFFECT_DEYE_R);
-        b->RenderMesh(1, RENDER_CHROME | RENDER_BRIGHT, 0.2f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type >= MODEL_HELPER + 46 && Type <= MODEL_HELPER + 48)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.2f) * 0.3f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_FREETICKET_R);
-    }
-    else if (Type == MODEL_POTION + 54)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.2f) * 0.4f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderBody(RENDER_TEXTURE | RENDER_BRIGHT, 1.0f, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, 1);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_CHAOSCARD_R);
-    }
-    else if (Type == MODEL_POTION + 58)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.f) * 0.5f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_RAREITEM1_R);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_POTION + 59)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.f) * 0.5f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_RAREITEM2_R);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_POTION + 60)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.f) * 0.5f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_RAREITEM3_R);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_POTION + 61)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.f) * 0.5f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_RAREITEM4_R);
-    }
-    else if (Type == MODEL_POTION + 62)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.f) * 0.5f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_RAREITEM5_R);
-    }
-    else if (o->Type == MODEL_POTION + 53)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.5f) * 0.5f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_LUCKY_CHARM_EFFECT53);
-    }
-    else if (o->Type == MODEL_HELPER + 43 || o->Type == MODEL_HELPER + 93)
-    {
-        float fLumi = (sinf(WorldTime * 0.001f) + 1.5f) * 0.25f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_LUCKY_SEAL_EFFECT43);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (o->Type == MODEL_HELPER + 44 || o->Type == MODEL_HELPER + 94 || o->Type == MODEL_HELPER + 116)
-    {
-        float fLumi = (sinf(WorldTime * 0.001f) + 1.5f) * 0.25f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_LUCKY_SEAL_EFFECT44);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (o->Type == MODEL_HELPER + 45)
-    {
-        float fLumi = (sinf(WorldTime * 0.001f) + 1.5f) * 0.25f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_LUCKY_SEAL_EFFECT45);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (o->Type >= MODEL_POTION + 70 && o->Type <= MODEL_POTION + 71)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_CHROME4, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (o->Type >= MODEL_POTION + 72 && o->Type <= MODEL_POTION + 77)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (o->Type == MODEL_HELPER + 59)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (o->Type >= MODEL_HELPER + 54 && o->Type <= MODEL_HELPER + 58)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (o->Type >= MODEL_POTION + 78 && o->Type <= MODEL_POTION + 82)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (o->Type == MODEL_HELPER + 60)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (o->Type == MODEL_HELPER + 61)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.2f) * 0.3f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_FREETICKET_R);
-    }
-    else if (o->Type == MODEL_POTION + 83)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.f) * 0.5f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_RAREITEM5_R);
-    }
-    else if (o->Type == MODEL_POTION + 145)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.f) * 0.5f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_RAREITEM7);
-    }
-    else if (o->Type == MODEL_POTION + 146)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.f) * 0.5f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_RAREITEM8);
-    }
-    else if (o->Type == MODEL_POTION + 147)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.f) * 0.5f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_RAREITEM9);
-    }
-    else if (o->Type == MODEL_POTION + 148)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.f) * 0.5f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_RAREITEM10);
-    }
-    else if (o->Type == MODEL_POTION + 149)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.f) * 0.5f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_RAREITEM11);
-    }
-    else if (o->Type == MODEL_POTION + 150)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.f) * 0.5f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_RAREITEM12);
-    }
-    else if (Type == MODEL_HELPER + 125)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.2f) * 0.3f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_DOPPLEGANGGER_FREETICKET);
-    }
-    else if (Type == MODEL_HELPER + 126)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.2f) * 0.3f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_BARCA_FREETICKET);
-    }
-    else if (Type == MODEL_HELPER + 127)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.2f) * 0.3f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_BARCA7TH_FREETICKET);
-    }
-    else if (Type == MODEL_POTION + 91)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.2f) * 0.4f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderBody(RENDER_TEXTURE | RENDER_BRIGHT, 1.0f, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, 1);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_CHARACTERCARD_R);
-    }
-    else if (Type == MODEL_POTION + 92)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.2f) * 0.4f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderBody(RENDER_TEXTURE | RENDER_BRIGHT, 1.0f, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, 1);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_NEWCHAOSCARD_GOLD_R);
-    }
-    else if (Type == MODEL_POTION + 93)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.2f) * 0.4f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderBody(RENDER_TEXTURE | RENDER_BRIGHT, 1.0f, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, 1);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_NEWCHAOSCARD_RARE_R);
-    }
-    else if (Type == MODEL_POTION + 95)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.2f) * 0.4f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderBody(RENDER_TEXTURE | RENDER_BRIGHT, 1.0f, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, 1);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_NEWCHAOSCARD_MINI_R);
-    }
-    else if (Type == MODEL_POTION + 94)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_CHERRY_BLOSSOM_PLAYBOX)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_CHERRY_BLOSSOM_WINE)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_CHERRY_BLOSSOM_RICE_CAKE)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_CHERRY_BLOSSOM_FLOWER_PETAL)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_POTION + 88)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_POTION + 89)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_GOLDEN_CHERRY_BLOSSOM_BRANCH)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type >= MODEL_HELPER + 62 && Type <= MODEL_HELPER + 63)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type >= MODEL_POTION + 97 && Type <= MODEL_POTION + 98)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type == MODEL_POTION + 96)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.5f) * 0.5f;
-
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type == MODEL_DEMON)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type == MODEL_SPIRIT_OF_GUARDIAN)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type == MODEL_GREAT_SCEPTER && !(RenderType & RENDER_DOPPELGANGER))
-    {
-        float Luminosity = WorldTime * 0.0005f;
-
-        o->HiddenMesh     = 2;
-        o->BlendMesh      = 2;
-        o->BlendMeshLight = 1.f;
-        b->BeginRender(1.f);
-        b->RenderBody(RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(2, RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, Luminosity, Luminosity);
-        b->EndRender();
-    }
-    else if (Type == MODEL_LORD_SCEPTER)
-    {
-        o->BlendMeshLight     = 1.f;
-        o->BlendMeshTexCoordU = WorldTime * 0.0008f;
-        b->RenderBody(RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        o->BlendMeshLight = sinf(WorldTime * 0.001f) * 0.3f + 0.7f;
-        b->RenderMesh(1, RENDER_BRIGHT | RENDER_CHROME, Alpha, 0, o->BlendMeshLight, 0.f, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_KNIGHT_BLADE)
-    {
-        b->RenderBody(RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-
-        float Luminosity = sinf(WorldTime * 0.0008f) * 0.7f + 0.5f;
-        b->RenderMesh(2, RENDER_TEXTURE, Alpha, 2, Luminosity, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE, Alpha, 1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        //. 날
-        glColor3f(0.43f, 0.14f, 0.6f);
-
-        b->RenderMesh(3, RENDER_BRIGHT | RENDER_CHROME, Alpha, 3, o->BlendMeshLight, WorldTime * 0.0001f,
-                      WorldTime * 0.0005f);
-        glColor3f(1.f, 1.f, 1.f);
-    }
-    else if (Type == MODEL_DARK_REIGN_BLADE)
-    {
-        b->RenderBody(RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE, 1.f, 0, o->BlendMeshLight, WorldTime * 0.0005f, WorldTime * 0.0005f);
-        o->HiddenMesh = 0;
-        b->StreamMesh = 1;
-        b->RenderMesh(1, RENDER_TEXTURE, 1.f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, WorldTime * 0.0005f);
-        b->StreamMesh = -1;
-    }
-    else if (Type == MODEL_HURRICANE_ARMOR || Type == MODEL_HURRICANE_GLOVES || Type == MODEL_HURRICANE_PANTS ||
-             Type == MODEL_HURRICANE_BOOTS)
-    {
-        float  Luminosity = sinf(WorldTime * 0.002f) * 0.3f + 0.5f;
-        vec3_t Light;
-        VectorCopy(b->BodyLight, Light);
-        Vector(Light[0] * 0.3f, Light[1] * 0.8f, Light[1] * 1.f, b->BodyLight);
-        b->RenderBody(RENDER_TEXTURE | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh, BITMAP_CHROME + 1);
-        VectorCopy(Light, b->BodyLight);
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type == MODEL_SYLPH_WIND_BOW || Type == MODEL_GRAND_VIPER_STAFF || Type == MODEL_SOLEIL_SCEPTER ||
-             Type == MODEL_BONE_BLADE)
-    {
-        b->BeginRender(1.0f);
-
-        b->StreamMesh = 0;
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        if (Type == MODEL_BONE_BLADE)
-        {
-            b->BodyLight[0] = 1.0f;
-            b->BodyLight[1] = 0.7f;
-            b->BodyLight[2] = 0.4f;
-            b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                          (int)WorldTime % 4000 * 0.0004f - 0.7f, o->BlendMeshTexCoordV, BITMAP_CHROME7);
-            b->BodyLight[0] = 0.7f;
-            b->BodyLight[1] = 0.7f;
-            b->BodyLight[2] = 0.7f;
-        }
-        else if (Type == MODEL_GRAND_VIPER_STAFF)
-            b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                          (int)WorldTime % 2000 * 0.0002f - 0.3f, (int)WorldTime % 2000 * 0.0002f - 0.3f,
-                          BITMAP_CHROME_ENERGY);
-        else
-            b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                          (int)WorldTime % 4000 * 0.0002f - 0.3f, (int)WorldTime % 4000 * 0.0002f - 0.3f,
-                          BITMAP_CHROME6);
-        b->StreamMesh = -1;
-
-        b->EndRender();
-    }
-    else if (Type == MODEL_EXPLOSION_BLADE)
-    {
-        b->RenderBody(RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordU);
-        float Luminosity = sinf(WorldTime * 0.0015f) * 0.03f + 0.3f;
-        Vector(Luminosity, Luminosity, Luminosity + 0.1f, b->BodyLight);
-        b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, -2, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordU);
-
-        const float fBladeAlpha = 0.5f;
-        Vector(0.4f, 0.4f, 0.8f, b->BodyLight);
-        b->RenderMesh(1, RENDER_TEXTURE, fBladeAlpha, -2, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordU);
-    }
-    else if (Type == MODEL_SYLPHID_RAY_ARMOR)
-    {
-        if (b->HideSkin == true)
-        {
-            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        else
-        {
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-        }
-    }
-    else if (Type == MODEL_SYLPHID_RAY_PANTS)
-    {
-        if (b->HideSkin == true)
-        {
-            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        else
-        {
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-        }
-    }
-    else if (Type == MODEL_SWORD_DANCER)
-    {
-        o->HiddenMesh = 1;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_TEXTURE, 0.5f, 0, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      BITMAP_LAVA);
-        b->RenderMesh(1, RENDER_TEXTURE, 0.7f, 1, o->BlendMeshLight, o->BlendMeshTexCoordU, WorldTime * 0.0009f);
-    }
-    else if (Type == MODEL_SHINING_SCEPTER)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_ALBATROSS_BOW)
-    {
-        o->HiddenMesh = 1;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_TEXTURE, 1.0f, 1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT, 1.0f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT | RENDER_CHROME5, 0.5f, -1, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PLATINA_STAFF)
-    {
-        o->HiddenMesh = 1;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, 1.0f, 1, o->BlendMeshLight, WorldTime * 0.0009f,
-                      WorldTime * 0.0009f);
-    }
-    else if (Type == MODEL_IRIS_ARMOR)
-    {
-        if (b->HideSkin == true)
-        {
-            b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        else
-        {
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-        }
-    }
-    else if (Type == MODEL_IRIS_PANTS)
-    {
-        if (b->HideSkin == true)
-        {
-            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        else
-        {
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-        }
-    }
-    else if (Type == MODEL_IRIS_GLOVES)
-    {
-        if (b->HideSkin == true)
-        {
-            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        else
-        {
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-        }
-    }
-    else if (MODEL_MISTERY_HELM <= Type && MODEL_LILIUM_HELM >= Type && !(RenderType & RENDER_DOPPELGANGER))
-    {
-        if (b->HideSkin)
-        {
-            ::glColor3fv(b->BodyLight);
-            int anMesh[6] = {2, 1, 0, 2, 1, 2};
-            b->RenderMesh(anMesh[Type - (MODEL_MISTERY_HELM)], RENDER_TEXTURE, o->Alpha, o->BlendMesh,
-                          o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        }
-        else
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (MODEL_MISTERY_ARMOR <= Type && MODEL_LILIUM_ARMOR >= Type && !(RenderType & RENDER_DOPPELGANGER))
-    {
-        if (b->HideSkin)
-        {
-            ::glColor3fv(b->BodyLight);
-            int nTexture = Type - (MODEL_MISTERY_ARMOR);
-            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, BITMAP_INVEN_ARMOR + nTexture);
-            for (int i = 1; i < b->NumMeshs; ++i)
-                b->RenderMesh(i, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV);
-        }
-        else
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (MODEL_MISTERY_PANTS <= Type && MODEL_LILIUM_PANTS >= Type && !(RenderType & RENDER_DOPPELGANGER))
-    {
-        if (b->HideSkin)
-        {
-            ::glColor3fv(b->BodyLight);
-            int nTexture = Type - (MODEL_MISTERY_PANTS);
-            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, BITMAP_INVEN_PANTS + nTexture);
-            for (int i = 1; i < b->NumMeshs; ++i)
-                b->RenderMesh(i, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV);
-        }
-        else
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (MODEL_LILIUM_GLOVES == Type)
-    {
-        if (b->HideSkin)
-        {
-            ::glColor3fv(b->BodyLight);
-            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        else
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-#ifdef PBG_ADD_CHARACTERCARD
-    else if (MODEL_HELPER + 97 == Type || MODEL_HELPER + 98 == Type || MODEL_POTION + 91 == Type)
-    {
-        float fLumi   = (sinf(WorldTime * 0.0015f) + 1.2f) * 0.4f;
-        int   _R_Type = 0;
-        switch (Type)
-        {
-            case MODEL_HELPER + 97:
-                _R_Type = BITMAP_CHARACTERCARD_R_MA;
-                break;
-            case MODEL_HELPER + 98:
-                _R_Type = BITMAP_CHARACTERCARD_R_DA;
-                break;
-            case MODEL_POTION + 91:
-                _R_Type = BITMAP_CHARACTERCARD_R;
-                break;
-            default:
-                break;
-        }
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, _R_Type);
-    }
-#endif  //PBG_ADD_CHARACTERCARD
-#ifdef PBG_ADD_CHARACTERSLOT
-    else if (MODEL_HELPER + 99 == Type)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-#endif  //PBG_ADD_CHARACTERSLOT
-    else
-    {
-        bIsNotRendered = TRUE;
-    }
-    if (bIsNotRendered == FALSE)
-        ;
-    else if (Type == MODEL_FAITH_ARMOR || Type == MODEL_FAITH_PANTS || Type == MODEL_ARMOR + 53 ||
-             Type == MODEL_PANTS + 53)
-    {
-        int nTexture = 0;
-        switch (Type)
-        {
-            case MODEL_FAITH_ARMOR:
-                nTexture = BITMAP_SKIN_ARMOR_DEVINE;
-                break;
-            case MODEL_FAITH_PANTS:
-                nTexture = BITMAP_SKIN_PANTS_DEVINE;
-                break;
-            case MODEL_ARMOR + 53:
-                nTexture = BITMAP_SKIN_ARMOR_SUCCUBUS;
-                break;
-            case MODEL_PANTS + 53:
-                nTexture = BITMAP_SKIN_PANTS_SUCCUBUS;
-                break;
-        }
-        if (b->HideSkin)
-        {
-            ::glColor3fv(b->BodyLight);
-            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, nTexture);
-            for (int i = 1; i < b->NumMeshs; ++i)
-            {
-                b->RenderMesh(i, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV);
-            }
-        }
-        else
-        {
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-        }
-    }
-    else if (Type == MODEL_SERAPHIM_HELM)
-    {
-        if (b->HideSkin == true)
-        {
-            ::glColor3fv(b->BodyLight);
-            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        else
-        {
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-        }
-    }
-    else if (Type == MODEL_SERAPHIM_ARMOR)
-    {
-        if (b->HideSkin == true)
-        {
-            ::glColor3fv(b->BodyLight);
-            b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        else
-        {
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-        }
-    }
-    else if (Type == MODEL_FAITH_HELM)
-    {
-        if (b->HideSkin == true)
-        {
-            ::glColor3fv(b->BodyLight);
-            b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        else
-        {
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-        }
-    }
-    else if (Type == MODEL_HELM + 53)
-    {
-        if (b->HideSkin == true)
-        {
-            ::glColor3fv(b->BodyLight);
-            b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        else
-        {
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-        }
-    }
-    else if (Type == MODEL_BEUROBA)
-    {
-        ::glColor3fv(b->BodyLight);
-        b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(3, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(4, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(5, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, 0.4f, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 1, 0.8f, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_STRYKER_SCEPTER)
-    {
-        ::glColor3fv(b->BodyLight);
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(3, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(4, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(5, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(6, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 1, 0.5f, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_ARROW_VIPER_BOW)
-    {
-        float Luminosity = sinf(WorldTime * 0.002f) * 0.3f + 0.5f;
-        b->BeginRender(1.f);
-        glColor3f(b->BodyLight[0], b->BodyLight[1], b->BodyLight[2]);
-        b->RenderMesh(0, RENDER_TEXTURE, 1.f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE, 1.f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(2, RENDER_TEXTURE, 1.f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(6, RENDER_TEXTURE, 1.f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(3, RENDER_TEXTURE, 1.f, 3, Luminosity, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(4, RENDER_TEXTURE, 1.f, 4, Luminosity, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        glColor3f(1.f, 1.f, 1.f);
-        b->RenderMesh(5, RENDER_TEXTURE, 1.f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-
-        b->EndRender();
-    }
-    else if (Type == MODEL_LOST_MAP)
-    {
-        glColor3f(1.f, 1.f, 1.f);
-        Models[o->Type].StreamMesh = 1;
-        b->RenderMesh(1, RENDER_TEXTURE, 1.f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, WorldTime * 0.0005f);
-        Models[o->Type].StreamMesh = -1;
-        b->RenderMesh(0, RENDER_TEXTURE, 1.f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_SYMBOL_OF_KUNDUN)
-    {
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-        b->StreamMesh = 1;
-        b->RenderMesh(1, RENDER_TEXTURE, 1.f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, WorldTime * 0.0005f);
-        b->StreamMesh = -1;
-
-        Vector(1.f, 0.5f, 0.f, b->BodyLight);
-        static float fMeshLight = 0.500f;
-        static float fAdd       = 0.01f;
-        if (fMeshLight > 1.f)
-        {
-            fMeshLight = 1.00f;
-            fAdd       = -0.01f;
-        }
-        if (fMeshLight < 0.01f)
-        {
-            fMeshLight = 0.01f;
-            fAdd       = 0.01f;
-        }
-        b->RenderMesh(2, RENDER_TEXTURE, 1.0f, 2, fMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        fMeshLight += fAdd;
-
-        glColor3f(1.f, 1.f, 1.f);
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-        b->RenderMesh(0, RENDER_TEXTURE, 1.f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_CHROME | RENDER_BRIGHT, 0.3f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_STAFF_OF_KUNDUN)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_CHROME | RENDER_BRIGHT, Alpha, 1, 0.2f, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-
-        glColor3f(1.f, 1.f, 1.f);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, Alpha, 0, sinf(WorldTime * 0.005f), o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_CHROME4 | RENDER_BRIGHT, Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_DEMONIC_STICK)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, Alpha, 1, 1.f, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_STORM_BLITZ_STICK)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        float fLumi = (sinf(WorldTime * 0.002f) + 0.5f) * 0.5f;
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, Alpha, 1, fLumi, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_GREAT_LORD_SCEPTER)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, Alpha, 1, 1.f, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(3, RENDER_TEXTURE | RENDER_BRIGHT, Alpha, 3, 1.f, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_GRAND_SOUL_SHIELD && !(RenderType & RENDER_DOPPELGANGER))
-    {
-        b->BeginRender(1.f);
-
-        vec3_t Light;
-        VectorCopy(b->BodyLight, Light);
-        Vector(Light[0] * 0.3f, Light[1] * 0.3f, Light[2] * 0.3f, b->BodyLight);
-        glColor3f(b->BodyLight[0], b->BodyLight[1], b->BodyLight[2]);
-        b->RenderMesh(2, RENDER_COLOR, 1.f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-
-        VectorCopy(Light, b->BodyLight);
-        glColor3f(b->BodyLight[0], b->BodyLight[1], b->BodyLight[2]);
-        b->RenderMesh(2, RENDER_CHROME | RENDER_BRIGHT, 1.f, 2, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      WorldTime * 0.01f, BITMAP_CHROME);
-        b->RenderMesh(0, RENDER_TEXTURE, 1.f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE, 1.f, 1, o->BlendMeshLight, (float)(rand() % 10) * 0.1f,
-                      (float)(rand() % 10) * 0.1f);
-
-        float Luminosity = sinf(WorldTime * 0.001f) * 0.4f + 0.6f;
-        Vector(Light[0] * Luminosity, Light[0] * Luminosity, Light[0] * Luminosity, b->BodyLight);
-        glColor3f(b->BodyLight[0], b->BodyLight[1], b->BodyLight[2]);
-        b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT, 1.f, 2, o->BlendMeshLight, WorldTime * 0.0001f,
-                      WorldTime * 0.0005f);
-        b->EndRender();
-    }
-    else if (Type == MODEL_ELEMENTAL_SHIELD)
-    {
-        b->BeginRender(1.f);
-        glColor4f(b->BodyLight[0], b->BodyLight[1], b->BodyLight[2], 0.8f);
-        b->RenderMesh(1, RENDER_TEXTURE, 0.8f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        glColor4f(b->BodyLight[0], b->BodyLight[1], b->BodyLight[2], 0.5f);
-        b->RenderMesh(3, RENDER_TEXTURE, 0.5f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-
-        glColor3f(b->BodyLight[0], b->BodyLight[1], b->BodyLight[2]);
-        b->RenderMesh(0, RENDER_TEXTURE, 1.f, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(2, RENDER_TEXTURE, 1.f, 2, o->BlendMeshLight, WorldTime * 0.0005f, o->BlendMeshTexCoordV);
-        b->RenderMesh(3, RENDER_TEXTURE, 1.f, 3, o->BlendMeshLight, (float)(rand() % 10) * 0.1f,
-                      (float)(rand() % 10) * 0.1f);
-        b->EndRender();
-    }
-    else if (Type == MODEL_BATTLE_BOW && (RenderType & RENDER_EXTRA))
-    {
-        RenderType -= RENDER_EXTRA;
-        Vector(0.1f, 0.1f, 0.1f, b->BodyLight);
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_ANGEL && b->NumMeshs)
-    {
-        b->RenderBody(RENDER_TEXTURE, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        if (RenderType & RENDER_CHROME)
-        {
-            Vector(0.75f, 0.55f, 0.5f, b->BodyLight);
-            b->RenderMesh(0, RENDER_CHROME4 | RENDER_BRIGHT, Alpha, o->BlendMesh, o->BlendMeshLight,
-                          o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-            Vector(1.f, 1.f, 1.f, b->BodyLight);
-            b->RenderMesh(0, RENDER_CHROME | RENDER_TEXTURE | RENDER_BRIGHT, Alpha, o->BlendMesh, o->BlendMeshLight,
-                          o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        }
-    }
-    else if (Type == MODEL_SIEGE_POTION)
-    {
-        b->BeginRender(1.f);
-        if (o->HiddenMesh == 1)
-        {
-            glColor3f(1.f, 1.f, 1.f);
-            Vector(1.f, 1.f, 1.f, b->BodyLight);
-            b->RenderMesh(0, RENDER_TEXTURE, 1.f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            Vector(0.1f, 0.5f, 1.f, b->BodyLight);
-            b->RenderMesh(0, RENDER_METAL | RENDER_BRIGHT, 1.f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderMesh(0, RENDER_CHROME | RENDER_BRIGHT, 1.f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        else if (o->HiddenMesh == 0)
-        {
-            glColor3f(1.f, 1.f, 1.f);
-            Vector(1.f, 1.f, 1.f, b->BodyLight);
-            b->RenderMesh(1, RENDER_TEXTURE, 1.f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            Vector(0.1f, 0.5f, 1.f, b->BodyLight);
-            b->RenderMesh(1, RENDER_METAL | RENDER_BRIGHT, 1.f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderMesh(1, RENDER_CHROME | RENDER_BRIGHT, 1.f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        b->EndRender();
-    }
-    else if (Type == MODEL_HELPER + 7)
-    {
-        b->BeginRender(1.f);
-        if (o->HiddenMesh == 1)
-        {
-            glColor3f(1.f, 1.f, 1.f);
-            Vector(1.f, 1.f, 1.f, b->BodyLight);
-            b->RenderMesh(0, RENDER_TEXTURE, 1.f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        else if (o->HiddenMesh == 0)
-        {
-            glColor3f(1.f, 1.f, 1.f);
-            Vector(1.f, 1.f, 1.f, b->BodyLight);
-            b->RenderMesh(1, RENDER_TEXTURE, 1.f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        b->EndRender();
-    }
-    else if (Type == MODEL_LIFE_STONE_ITEM)
-    {
-        b->BeginRender(1.f);
-        glColor3f(1.f, 1.f, 1.f);
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-        b->RenderMesh(0, RENDER_TEXTURE, 1.f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        Vector(0.f, 0.5f, 1.f, b->BodyLight);
-        b->RenderMesh(1, RENDER_CHROME | RENDER_BRIGHT, 1.f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->EndRender();
-    }
-    else if (Type == MODEL_BOLT || Type == MODEL_ARROWS)
-    {
-        if (g_isCharacterBuff(o, eBuff_InfinityArrow))
-        {
-            Vector(1.f, 0.8f, 0.2f, b->BodyLight);
-            b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderBody(RENDER_CHROME | RENDER_BRIGHT, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        else
-        {
-            b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-    }
-    else if (o->m_bpcroom == TRUE &&
-             (Type == MODEL_PLATE_HELM || Type == MODEL_PLATE_ARMOR || Type == MODEL_PLATE_PANTS ||
-              Type == MODEL_PLATE_GLOVES || Type == MODEL_PLATE_BOOTS))
-    {
-        if (Type == MODEL_PLATE_ARMOR)
-        {
-            vec3_t EndRelative, EndPos;
-            Vector(0.f, 0.f, 0.f, EndRelative);
-
-            b->TransformPosition(o->BoneTransform[0], EndRelative, EndPos, true);
-
-            Vector(0.4f, 0.6f, 0.8f, o->Light);
-            CreateSprite(BITMAP_LIGHT, EndPos, 6.0f, o->Light, o, 0.5f);
-
-            float Luminosity;
-            Luminosity = sinf(WorldTime * 0.05f) * 0.4f + 0.9f;
-            Vector(Luminosity * 0.3f, Luminosity * 0.5f, Luminosity * 0.8f, o->Light);
-            CreateSprite(BITMAP_LIGHT, EndPos, 2.0f, o->Light, o);
-        }
-
-        vec3_t Light;
-        VectorCopy(b->BodyLight, Light);
-        Vector(0.9f, 0.7f, 1.0f, b->BodyLight);
-
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, 1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_FENRIR_THUNDER);
-        b->RenderMesh(0, RENDER_BRIGHT | RENDER_METAL, o->Alpha, 1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_FENRIR_THUNDER);
-        VectorCopy(Light, b->BodyLight);
-    }
-    else if (Type == MODEL_JEWEL_OF_HARMONY || Type == MODEL_LOWER_REFINE_STONE || Type == MODEL_HIGHER_REFINE_STONE)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type >= MODEL_SEED_FIRE && Type <= MODEL_SEED_EARTH)
-    {
-        int iCategoryIndex = Type - (MODEL_SEED_FIRE) + 1;
-        switch (iCategoryIndex)
-        {
-            case 1:  // 0~9
-                Vector(0.9f, 0.1f, 0.2f, b->BodyLight);
-                break;
-            case 2:  // 10~15
-                Vector(0.4f, 0.5f, 1.0f, b->BodyLight);
-                break;
-            case 3:  // 16~20
-                Vector(1.0f, 1.0f, 1.0f, b->BodyLight);
-                break;
-            case 4:  // 21~28
-                Vector(0.4f, 1.0f, 0.6f, b->BodyLight);
-                break;
-            case 5:  // 29~33
-                Vector(1.0f, 0.8f, 0.4f, b->BodyLight);
-                break;
-            case 6:  // 34~40
-                Vector(1.0f, 0.4f, 1.0f, b->BodyLight);
-                break;
-        }
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderBody(RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type >= MODEL_SEED_SPHERE_FIRE_1 && Type <= MODEL_SEED_SPHERE_EARTH_5)
-    {
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-
-        int iCategoryIndex = (Type - (MODEL_SEED_SPHERE_FIRE_1)) % 6 + 1;
-        switch (iCategoryIndex)
-        {
-            case 1:  // 0~9
-                Vector(0.9f, 0.1f, 0.2f, b->BodyLight);
-                break;
-            case 2:  // 10~15
-                Vector(0.4f, 0.5f, 1.0f, b->BodyLight);
-                break;
-            case 3:  // 16~20
-                Vector(1.0f, 1.0f, 1.0f, b->BodyLight);
-                break;
-            case 4:  // 21~28
-                Vector(0.4f, 1.0f, 0.6f, b->BodyLight);
-                break;
-            case 5:  // 29~33
-                Vector(1.0f, 0.8f, 0.4f, b->BodyLight);
-                break;
-            case 6:  // 34~40
-                Vector(1.0f, 0.4f, 1.0f, b->BodyLight);
-                break;
-        }
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, 1);
-        b->RenderBody(RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, 1);
-    }
-    else if (Type == MODEL_HELPER + 71 || Type == MODEL_HELPER + 72 || Type == MODEL_HELPER + 73 ||
-             Type == MODEL_HELPER + 74 || Type == MODEL_HELPER + 75)
-    {
-        int   _angle = int(b->BodyAngle[1]) % 360;
-        float _meshLight1;
-        if (0 < _angle && _angle <= 180)
-        {
-            _meshLight1 = 0.2f - (sinf(Q_PI * (_angle) / 180.0f) * 0.2f);
-        }
-        else
-        {
-            _meshLight1 = 0.2f;
-        }
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, 0.35f, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 1, _meshLight1, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, 2, _meshLight1, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (o->Kind == KIND_PLAYER && o->Type == MODEL_PLAYER && o->SubType == MODEL_SKELETON_PCBANG)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        vec3_t Light;
-        VectorCopy(b->BodyLight, Light);
-        Vector(0.9f, 0.8f, 1.0f, b->BodyLight);
-        b->RenderBody(RENDER_BRIGHT | RENDER_CHROME, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_FENRIR_THUNDER);
-        b->RenderBody(RENDER_BRIGHT | RENDER_METAL, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_FENRIR_THUNDER);
-        VectorCopy(Light, b->BodyLight);
-    }
-    else if (o->Kind == KIND_PLAYER && o->Type == MODEL_PLAYER && o->SubType == MODEL_CURSEDTEMPLE_ALLIED_PLAYER)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      1);
-
-        if (g_isCharacterBuff(o, eDeBuff_CursedTempleRestraint) || g_isCharacterBuff(o, eBuff_CursedTempleProdection))
-        {
-            vec3_t vRelativePos, vtaWorldPos, Light;
-            Vector(0.4f, 0.4f, 0.8f, Light);
-            Vector(0.f, 0.f, 0.f, vRelativePos);
-
-            if (g_isCharacterBuff(o, eDeBuff_CursedTempleRestraint))
-            {
-                float Luminosity = sinf(WorldTime * 0.002f) * 0.3f + 0.5f;
-                b->RenderMesh(1, RENDER_TEXTURE, 0.4f + Luminosity, 0, o->BlendMeshLight * Luminosity,
-                              -WorldTime * 0.0005f, WorldTime * 0.0005f);
-            }
-
-            int boneindex[15] = {1, 2, 17, 18, 19, 20, 44, 25, 27, 34, 37, 3, 5, 10, 12};
-
-            for (int j = 0; j < 15; ++j)
-            {
-                b->TransformPosition(o->BoneTransform[boneindex[j]], vRelativePos, vtaWorldPos, true);
-                CreateSprite(BITMAP_LIGHT, vtaWorldPos, 1.3f, Light, o);
-            }
-        }
-
-        if (o->m_pCloth == NULL)
-        {
-            int   iTex   = BITMAP_CURSEDTEMPLE_ALLIED_PHYSICSCLOTH;
-            auto* pCloth = new CPhysicsCloth[1];
-            pCloth[0].Create(o, 19, 0.0f, 8.0f, 0.0f, 10, 10, 140.0f, 140.0f, iTex, iTex,
-                             PCT_CURVED | PCT_SHORT_SHOULDER | PCT_MASK_ALPHA);
-            o->m_pCloth     = (void*)pCloth;
-            o->m_byNumCloth = 1;
-        }
-        auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
-        if (pCloth)
-        {
-            float Flag = 0.005f;
-
-            if (g_isCharacterBuff(o, eDeBuff_Stun) || g_isCharacterBuff(o, eDeBuff_Sleep))
-            {
-                Flag = 0.0f;
-            }
-
-            for (int k = 0; k < o->m_byNumCloth; ++k)
-            {
-                if (pCloth[k].Move2(Flag, 5) == FALSE)
-                {
-                    DeleteCloth(NULL, o);
-                }
-                else
-                {
-                    pCloth[k].Render();
-                }
-            }
-        }
-    }
-    else if (o->Kind == KIND_PLAYER && o->Type == MODEL_PLAYER && o->SubType == MODEL_CURSEDTEMPLE_ILLUSION_PLAYER)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      2);
-
-        if (g_isCharacterBuff(o, eDeBuff_CursedTempleRestraint) || g_isCharacterBuff(o, eBuff_CursedTempleProdection))
-        {
-            vec3_t vRelativePos, vtaWorldPos, Light;
-            Vector(0.4f, 0.4f, 0.8f, Light);
-            Vector(0.f, 0.f, 0.f, vRelativePos);
-
-            if (g_isCharacterBuff(o, eDeBuff_CursedTempleRestraint))
-            {
-                float Luminosity = sinf(WorldTime * 0.002f) * 0.3f + 0.5f;
-                b->RenderMesh(2, RENDER_TEXTURE, 0.4f + Luminosity, 0, o->BlendMeshLight * Luminosity,
-                              -WorldTime * 0.0005f, WorldTime * 0.0005f);
-            }
-
-            int boneindex[15] = {1, 2, 17, 18, 19, 20, 44, 25, 27, 34, 37, 3, 5, 10, 12};
-
-            for (int j = 0; j < 15; ++j)
-            {
-                b->TransformPosition(o->BoneTransform[boneindex[j]], vRelativePos, vtaWorldPos, true);
-                CreateSprite(BITMAP_LIGHT, vtaWorldPos, 1.3f, Light, o);
-            }
-        }
-
-        if (o->m_pCloth == NULL)
-        {
-            int   iTex   = BITMAP_CURSEDTEMPLE_ILLUSION_PHYSICSCLOTH;
-            auto* pCloth = new CPhysicsCloth[2];
-            pCloth[0].Create(o, 20, -4.0f, 5.0f, 0.0f, 10, 20, 17.0f, 100.0f, iTex, iTex,
-                             PCT_SHAPE_HALLOWEEN | PCT_ELASTIC_HALLOWEEN | PCT_MASK_ALPHA);
-            o->m_pCloth     = (void*)pCloth;
-            o->m_byNumCloth = 1;
-        }
-        auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
-        if (pCloth)
-        {
-            float Flag = 0.005f;
-
-            if (g_isCharacterBuff(o, eDeBuff_Stun) || g_isCharacterBuff(o, eDeBuff_Sleep))
-            {
-                Flag = 0.0f;
-            }
-
-            for (int k = 0; k < o->m_byNumCloth; ++k)
-            {
-                if (pCloth[k].Move2(Flag, 5) == FALSE)
-                {
-                    DeleteCloth(NULL, o);
-                }
-                else
-                {
-                    pCloth[k].Render();
-                }
-            }
-        }
-    }
-    else if (o->Kind == KIND_PLAYER && o->Type == MODEL_PLAYER && o->SubType == MODEL_HALLOWEEN)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-
-        vec3_t vLight;
-        Vector(1.f, 1.f, 1.f, vLight);
-        vec3_t vPos, vRelativePos;
-        Vector(6.f, 6.f, 0.f, vRelativePos);
-        VectorCopy(o->Position, b->BodyOrigin);
-        b->TransformPosition(o->BoneTransform[20], vRelativePos, vPos, true);
-        vPos[2] += 36.f;
-        if (rand_fps_check(2))
-        {
-            CreateParticle(BITMAP_TRUE_FIRE, vPos, o->Angle, vLight, 8, 0.5f, o);
-        }
-        CreateParticleFpsChecked(BITMAP_TRUE_FIRE, vPos, o->Angle, vLight, 9, 0.5f, o);
-
-        vPos[2] -= 5.0f;
-        float fLumi;
-        fLumi = (float)(rand() % 5 + 10) * 0.1f;
-        Vector(fLumi + 0.5f, fLumi * 0.3f + 0.1f, 0.f, vLight);
-        CreateSprite(BITMAP_LIGHT, vPos, 1.0f + fLumi * 0.1f, vLight, o);
-
-        if (rand_fps_check(8))
-        {
-            vPos[2] -= 10.0f;
-            fLumi     = (float)(rand() % 100) * 0.01f;
-            vLight[0] = fLumi;
-            fLumi     = (float)(rand() % 100) * 0.01f;
-            vLight[1] = fLumi;
-            fLumi     = (float)(rand() % 100) * 0.01f;
-            vLight[2] = fLumi;
-            CreateParticle(BITMAP_SHINY, vPos, o->Angle, vLight, 4, 0.8f);
-        }
-
-        if (o->CurrentAction == PLAYER_JACK_1)
-        {
-            int iAnimationFrame = (int)o->AnimationFrame;
-
-            if (iAnimationFrame == 2 || iAnimationFrame == 9)
-            {
-                Vector(1.f, 1.f, 1.f, vLight);
-                vPos[2] -= 20.f;
-                CreateParticleFpsChecked(BITMAP_SPARK + 2, vPos, o->Angle, vLight, 0, 0.6f);
-                CreateParticleFpsChecked(BITMAP_SPARK + 2, vPos, o->Angle, vLight, 0, 0.6f);
-                for (int i = 0; i < 20; ++i)
-                {
-                    fLumi     = (float)(rand() % 100) * 0.01f;
-                    vLight[0] = fLumi;
-                    fLumi     = (float)(rand() % 100) * 0.01f;
-                    vLight[1] = fLumi;
-                    fLumi     = (float)(rand() % 100) * 0.01f;
-                    vLight[2] = fLumi;
-                    CreateParticleFpsChecked(BITMAP_SHINY, vPos, o->Angle, vLight, 4, 0.8f);
-                }
-                o->m_iAnimation++;
-            }
-
-            if (o->m_iAnimation >= 40 && iAnimationFrame == 9)
-            {
-                Vector(1.f, 1.f, 1.f, vLight);
-                CreateEffect(MODEL_HALLOWEEN_EX, vPos, o->Angle, vLight, 0);
-                vPos[2] -= 40.f;
-                CreateParticleFpsChecked(BITMAP_SPARK + 2, vPos, o->Angle, vLight, 1);
-                SetAction(o, PLAYER_SHOCK);
-                SendRequestAction(*o, PLAYER_SHOCK);
-                o->m_iAnimation = 0;
-            }
-
-            float fStageG, fStageB;
-            fStageG = 0.8f - ((o->m_iAnimation / 40.f) * 0.8f);
-            if (fStageG < 0.2f)
-            {
-                fStageG = 0.2f;
-            }
-            fStageB = 0.8f - ((o->m_iAnimation / 40.f) * 0.9f);
-            if (fStageB < 0.1f)
-            {
-                fStageB = 0.1f;
-            }
-            VectorCopy(b->BodyLight, vLight);
-            Vector(1.f, fStageG, fStageB, b->BodyLight);
-            b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            VectorCopy(vLight, b->BodyLight);
-        }
-        else if (o->CurrentAction == PLAYER_JACK_2)
-        {
-            int iAnimationFrame = (int)o->AnimationFrame;
-
-            if (iAnimationFrame == 10 || iAnimationFrame == 19)
-            {
-                Vector(1.f, 1.f, 1.f, vLight);
-                vPos[2] -= 20.f;
-                CreateParticleFpsChecked(BITMAP_SPARK + 2, vPos, o->Angle, vLight, 0, 0.6f);
-                CreateParticleFpsChecked(BITMAP_SPARK + 2, vPos, o->Angle, vLight, 0, 0.6f);
-                for (int i = 0; i < 20; ++i)
-                {
-                    fLumi     = (float)(rand() % 100) * 0.01f;
-                    vLight[0] = fLumi;
-                    fLumi     = (float)(rand() % 100) * 0.01f;
-                    vLight[1] = fLumi;
-                    fLumi     = (float)(rand() % 100) * 0.01f;
-                    vLight[2] = fLumi;
-                    CreateParticleFpsChecked(BITMAP_SHINY, vPos, o->Angle, vLight, 4, 0.8f);
-                }
-                o->m_iAnimation++;
-            }
-
-            if (o->m_iAnimation >= 40 && iAnimationFrame == 19)
-            {
-                Vector(1.f, 1.f, 1.f, vLight);
-                CreateEffect(MODEL_HALLOWEEN_EX, vPos, o->Angle, vLight, 0);
-                vPos[2] -= 40.f;
-                CreateParticleFpsChecked(BITMAP_SPARK + 2, vPos, o->Angle, vLight, 1);
-                SetAction(o, PLAYER_SHOCK);
-                SendRequestAction(*o, PLAYER_SHOCK);
-                o->m_iAnimation = 0;
-            }
-
-            float fStageG, fStageB;
-            fStageG = 0.8f - ((o->m_iAnimation / 40.f) * 0.8f);
-            if (fStageG < 0.2f)
-            {
-                fStageG = 0.2f;
-            }
-            fStageB = 0.8f - ((o->m_iAnimation / 40.f) * 0.9f);
-            if (fStageB < 0.1f)
-            {
-                fStageB = 0.1f;
-            }
-            VectorCopy(b->BodyLight, vLight);
-            Vector(1.f, fStageG, fStageB, b->BodyLight);
-            b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            VectorCopy(vLight, b->BodyLight);
-        }
-
-        if (o->m_pCloth == NULL)
-        {
-            int   iTex   = BITMAP_ROBE + 3;
-            auto* pCloth = new CPhysicsCloth[1];
-            pCloth[0].Create(o, 19, 0.0f, 10.0f, 0.0f, 10, 20, 30.0f, 200.0f, iTex, iTex,
-                             PCT_SHAPE_HALLOWEEN | PCT_ELASTIC_HALLOWEEN | PCT_MASK_ALPHA);
-            o->m_pCloth     = (void*)pCloth;
-            o->m_byNumCloth = 1;
-        }
-        auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
-        if (pCloth)
-        {
-            if (pCloth[0].Move2(0.005f, 5) == FALSE)
-            {
-                DeleteCloth(NULL, o);
-            }
-            else
-            {
-                pCloth[0].Render();
-            }
-        }
-    }
-    else if (o->Kind == KIND_PLAYER && o->Type == MODEL_PLAYER && o->SubType == MODEL_PANDA)
-    {
-        vec3_t Light;
-        vec3_t vPos;
-
-        VectorCopy(o->Position, vPos);
-        Vector(1.f, 0.6f, 0.2f, Light);
-        if (rand_fps_check(100))
-        {
-            CreateEffect(MODEL_ARROWSRE06, vPos, o->Angle, Light, 2, o, 0, 0, 0, 0, 1.f);
-            CreateEffect(MODEL_ARROWSRE06, vPos, o->Angle, Light, 2, o, 1, 0, 0, 0, 1.f);
-        }
-
-        float fLumi = (sinf(WorldTime * 0.002f) + 1.f) * 0.5f;
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 1, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_PANDABODY_R);
-        b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(3, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-
-        int        iAnimationFrame      = (int)o->AnimationFrame;
-        static int iPriorAnimationFrame = 0;
-        iPriorAnimationFrame            = iAnimationFrame;
-    }
-    else if (o->Kind == KIND_PLAYER && o->Type == MODEL_PLAYER && o->SubType == MODEL_XMAS_EVENT_CHANGE_GIRL)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-
-        int        iAnimationFrame      = (int)o->AnimationFrame;
-        static int iPriorAnimationFrame = 0;
-
-        if (o->CurrentAction == PLAYER_SANTA_1)
-        {
-            if (iAnimationFrame == 4 || iAnimationFrame == 8 || iAnimationFrame == 12)
-            {
-                int    iEffectType = rand() % 4 + MODEL_XMAS_EVENT_BOX;
-                vec3_t vPos;
-                vec3_t vLight;
-                Vector(1.f, 1.f, 1.f, vLight);
-                VectorCopy(o->Position, vPos);
-                vPos[2] += 230.f;
-                for (int i = 0; i < 2; ++i)
-                {
-                    CreateEffectFpsChecked(iEffectType, vPos, o->Angle, o->Light);
-                    CreateParticleFpsChecked(BITMAP_SPARK + 1, vPos, o->Angle, o->Light, 20, 1.f);
-                }
-                for (int i = 0; i < 5; ++i)
-                {
-                    CreateParticleFpsChecked(BITMAP_SPARK + 1, vPos, o->Angle, vLight, 20, 1.f);
-                }
-            }
-            if (iAnimationFrame >= 19 && iPriorAnimationFrame != iAnimationFrame)
-            {
-                o->m_iAnimation++;
-            }
-        }
-        else if (o->CurrentAction == PLAYER_SANTA_2)
-        {
-            vec3_t vPos, vLight;
-            VectorCopy(o->Position, vPos);
-            vPos[2] += 230;
-            Vector(1.f, 1.f, 1.f, vLight);
-            CreateParticleFpsChecked(BITMAP_SPARK + 1, vPos, o->Angle, vLight, 20, 1.f);
-            CreateParticleFpsChecked(BITMAP_SMOKE, vPos, o->Angle, vLight, 4, 2.0f);
-            if (rand_fps_check(6))
-            {
-                CreateParticle(BITMAP_SNOW_EFFECT_1, vPos, o->Angle, vLight, 0, 0.3f);
-            }
-            if (rand_fps_check(3))
-            {
-                CreateParticle(BITMAP_SNOW_EFFECT_2, vPos, o->Angle, vLight, 0, 0.5f);
-            }
-
-            if (iAnimationFrame >= 14 && iPriorAnimationFrame != iAnimationFrame)
-            {
-                o->m_iAnimation++;
-                DeleteEffect(MODEL_XMAS_EVENT_ICEHEART, NULL);
-                DeleteParticle(BITMAP_DS_EFFECT);
-                DeleteParticle(BITMAP_LIGHT);
-            }
-        }
-
-        iPriorAnimationFrame = iAnimationFrame;
-    }
-    else if (o->SubType == MODEL_XMAS_EVENT_CHA_DEER)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        float fLumi = (sinf(WorldTime * 0.002f) + 1.f) * 0.5f;
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, 1, fLumi, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      BITMAP_BLOOD + 1);
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, 1, fLumi, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      BITMAP_BLOOD + 1);
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, 1, fLumi, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      BITMAP_BLOOD + 1);
-    }
-    else if (o->Kind == KIND_PLAYER && o->Type == MODEL_PLAYER && o->SubType == MODEL_GM_CHARACTER)
-    {
-        o->HiddenMesh = 2;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-
-        vec3_t vRelativePos, vPos, vLight, vLight2;
-        float  fLight;
-        fLight = sinf(WorldTime * 0.08f) * 0.2f + 0.2f;
-
-        Vector(0.f, 0.3f, 1.2f, vLight);
-        Vector(0.3f + fLight, 0.f + fLight, 0.1f + fLight, vLight2);
-
-        Vector(0.f, 0.f, -7.5f, vRelativePos);
-        b->TransformPosition(o->BoneTransform[26], vRelativePos, vPos, true);
-        CreateSprite(BITMAP_SHINY + 1, vPos, 0.9f, vLight, o, -WorldTime * 0.08f);
-        CreateSprite(BITMAP_LIGHT + 3, vPos, 0.8f, vLight2, o, WorldTime * 0.3f);
-
-        Vector(0.f, 0.f, 7.5f, vRelativePos);
-        b->TransformPosition(o->BoneTransform[35], vRelativePos, vPos, true);
-        CreateSprite(BITMAP_SHINY + 1, vPos, 0.9f, vLight, o, WorldTime * 0.08f);
-        CreateSprite(BITMAP_LIGHT + 3, vPos, 0.8f, vLight2, o, -WorldTime * 0.3f);
-
-        Vector(-5.f, 2.5f, 0.f, vRelativePos);
-        b->TransformPosition(o->BoneTransform[5], vRelativePos, vPos, true);
-        CreateSprite(BITMAP_SHINY + 1, vPos, 0.9f, vLight, o, -WorldTime * 0.08f);
-        CreateSprite(BITMAP_LIGHT + 3, vPos, 0.8f, vLight2, o, WorldTime * 0.3f);
-
-        b->TransformPosition(o->BoneTransform[12], vRelativePos, vPos, true);
-        CreateSprite(BITMAP_SHINY + 1, vPos, 0.9f, vLight, o, -WorldTime * 0.08f);
-        CreateSprite(BITMAP_LIGHT + 3, vPos, 0.8f, vLight2, o, WorldTime * 0.3f);
-    }
-    else if (Type == MODEL_HELPER + 69)
-    {
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        float Luminosity = (sinf(WorldTime * 0.003f) + 1) * 0.3f + 0.3f;
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, Luminosity, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type == MODEL_HELPER + 70)
-    {
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type == MODEL_HELPER + 81)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_HELPER + 82)
-    {
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type == MODEL_HELPER + 66)
-    {
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_BRIGHT | RENDER_CHROME4, o->Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-
-        float Luminosity = (sinf(WorldTime * 0.003f) + 1) * 0.3f + 0.6f;
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 1, Luminosity, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_POTION + 100)
-    {
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (o->Type >= static_cast<int>(MODEL_TYPE_CHARM_MIXWING) + EWS_BEGIN &&
-             o->Type <= static_cast<int>(MODEL_TYPE_CHARM_MIXWING) + EWS_END)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type == MODEL_HELPER + 107)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_HELPER + 104)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_BRIGHT | RENDER_CHROME, 0.2f, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_HELPER + 105)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_BRIGHT | RENDER_CHROME, 0.2f, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (o->Type >= MODEL_HELPER + 109 &&
-             o->Type <= MODEL_HELPER + 112)  // Cash-shop rings
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (o->Type >= MODEL_HELPER + 113 &&
-             o->Type <= MODEL_HELPER + 115)  // Cash-shop pendants
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (o->Type >= MODEL_POTION + 112 && o->Type <= MODEL_POTION + 113)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (o->Type == MODEL_POTION + 120)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (o->Type == MODEL_POTION + 121 || o->Type == MODEL_POTION + 122)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, 1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (o->Type == MODEL_POTION + 123 || o->Type == MODEL_POTION + 124)
-    {
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, 1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (o->Type == MODEL_WING + 130)
-    {
-        if (b->BodyLight[0] == 1 && b->BodyLight[1] == 1 && b->BodyLight[2] == 1)
-        {
-            Vector(1.f, 1.f, 1.f, b->BodyLight);
-            glColor3fv(b->BodyLight);
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-        }
-    }
-    else if (o->Type == MODEL_POTION + 134)
-    {
-        //b->RenderBody(RENDER_TEXTURE,o->Alpha,o->BlendMesh,o->BlendMeshLight, o->BlendMeshTexCoordU,o->BlendMeshTexCoordV,o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      BITMAP_PACKAGEBOX_RED);
-    }
-    else if (o->Type == MODEL_POTION + 135)
-    {
-        //b->RenderBody(RENDER_TEXTURE,o->Alpha,o->BlendMesh,o->BlendMeshLight, o->BlendMeshTexCoordU,o->BlendMeshTexCoordV,o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      BITMAP_PACKAGEBOX_BLUE);
-    }
-    else if (o->Type == MODEL_POTION + 136)
-    {
-        //b->RenderBody(RENDER_TEXTURE,o->Alpha,o->BlendMesh,o->BlendMeshLight, o->BlendMeshTexCoordU,o->BlendMeshTexCoordV,o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      BITMAP_PACKAGEBOX_GOLD);
-    }
-    else if (o->Type == MODEL_POTION + 137)
-    {
-        //b->RenderBody(RENDER_TEXTURE,o->Alpha,o->BlendMesh,o->BlendMeshLight, o->BlendMeshTexCoordU,o->BlendMeshTexCoordV,o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      BITMAP_PACKAGEBOX_GREEN);
-    }
-    else if (o->Type == MODEL_POTION + 138)
-    {
-        //b->RenderBody(RENDER_TEXTURE,o->Alpha,o->BlendMesh,o->BlendMeshLight, o->BlendMeshTexCoordU,o->BlendMeshTexCoordV,o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      BITMAP_PACKAGEBOX_PUPLE);
-    }
-    else if (o->Type == MODEL_POTION + 139)
-    {
-        //b->RenderBody(RENDER_TEXTURE,o->Alpha,o->BlendMesh,o->BlendMeshLight, o->BlendMeshTexCoordU,o->BlendMeshTexCoordV,o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      BITMAP_PACKAGEBOX_SKY);
-    }
-    else if (o->Type >= MODEL_POTION + 114 && o->Type <= MODEL_POTION + 119)
-    {
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      BITMAP_INGAMESHOP_PRIMIUM6);
-    }
-    else if (o->Type >= MODEL_POTION + 126 && o->Type <= MODEL_POTION + 129)
-    {
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      BITMAP_INGAMESHOP_COMMUTERTICKET4);
-    }
-    else if (o->Type >= MODEL_POTION + 130 && o->Type <= MODEL_POTION + 132)
-    {
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      BITMAP_INGAMESHOP_SIZECOMMUTERTICKET3);
-    }
-    else if (o->Type == MODEL_HELPER + 121)
-    {
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.2f) * 0.3f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_FREETICKET_R);
-    }
-    else if (Type >= MODEL_POTION + 141 && Type <= MODEL_POTION + 144)
-    {
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_SKELETON_TRANSFORMATION_RING)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderBody(RENDER_BRIGHT | RENDER_CHROME, 0.5f, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (o->Type == MODEL_15GRADE_ARMOR_OBJ_ARMLEFT || o->Type == MODEL_15GRADE_ARMOR_OBJ_ARMRIGHT ||
-             o->Type == MODEL_15GRADE_ARMOR_OBJ_BODYLEFT || o->Type == MODEL_15GRADE_ARMOR_OBJ_BODYRIGHT ||
-             o->Type == MODEL_15GRADE_ARMOR_OBJ_BOOTLEFT || o->Type == MODEL_15GRADE_ARMOR_OBJ_BOOTRIGHT ||
-             o->Type == MODEL_15GRADE_ARMOR_OBJ_HEAD || o->Type == MODEL_15GRADE_ARMOR_OBJ_PANTLEFT ||
-             o->Type == MODEL_15GRADE_ARMOR_OBJ_PANTRIGHT)
-    {
-        float fLight, texCoordU;
-
-        fLight = 0.8f - absf(sinf(WorldTime * 0.0018f) * 0.5f);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLight - 0.1f, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        texCoordU = absf(sinf(WorldTime * 0.0005f));
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLight - 0.3f, texCoordU, o->BlendMeshTexCoordV,
-                      BITMAP_RGB_MIX);
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_CHROME4, o->Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-
-#ifdef LJH_ADD_ITEMS_EQUIPPED_FROM_INVENTORY_SYSTEM
-    else if (Type == MODEL_HELPER + 128 || Type == MODEL_HELPER + 129)
-    {
-        float fEyeBlinkingTime = sinf(WorldTime * 0.005f) + 1;
-
-        b->RenderBody(RENDER_TEXTURE, 1.0f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(0, RENDER_BRIGHT | RENDER_CHROME, 0.3f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 1, fEyeBlinkingTime, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-#endif  //LJH_ADD_ITEMS_EQUIPPED_FROM_INVENTORY_SYSTEM
-#ifdef LJH_ADD_ITEMS_EQUIPPED_FROM_INVENTORY_SYSTEM_PART_2
-    else if (Type >= MODEL_HELPER + 130 && Type <= MODEL_HELPER + 133)
-    {
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-        glColor3fv(b->BodyLight);
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        float Luminosity = absf(sinf(WorldTime * 0.001f)) * 0.3f;
-        Vector(0.1f + Luminosity, 0.1f + Luminosity, 0.1f + Luminosity, b->BodyLight);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        Luminosity = absf(sinf(WorldTime * 0.001f)) * 0.8f;
-        Vector(0.0f + Luminosity, 0.0f + Luminosity, 0.0f + Luminosity, b->BodyLight);
-
-        switch (Type)
-        {
-            case MODEL_HELPER + 130:
-                b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV, BITMAP_ORK_CHAM_LAYER_R);
-                break;
-            case MODEL_HELPER + 131:
-                b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV, BITMAP_MAPLE_CHAM_LAYER_R);
-                break;
-            case MODEL_HELPER + 132:
-                b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV, BITMAP_GOLDEN_ORK_CHAM_LAYER_R);
-                break;
-            case MODEL_HELPER + 133:
-                b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV, BITMAP_GOLDEN_MAPLE_CHAM_LAYER_R);
-                break;
-            default:
-                break;
-        }
-    }
-#endif  //LJH_ADD_ITEMS_EQUIPPED_FROM_INVENTORY_SYSTEM_PART_2
-
-    else if (g_CMonkSystem.EqualItemModelType(Type) == MODEL_PHOENIX_SOUL_STAR)  //ok
-    {
-        float fLumi = (sinf(WorldTime * 0.003) + 1.f) * 0.3f + 0.4f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_BRIGHT, o->Alpha * fLumi, 0, o->BlendMeshLight * fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_PHOENIXSOULWING);
-
-        Vector(.15f, 1.f, .25f, b->BodyLight);
-        glColor3fv(b->BodyLight);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-        b->RenderMesh(1, RENDER_BRIGHT | RENDER_CHROME3, o->Alpha, 1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-    }
-    else if (Type == MODEL_SWORD_35_WING)
-    {
-        float fLumi = (sinf(WorldTime * 0.003) + 1.f) * 0.3f + 0.4f;
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_BRIGHT, o->Alpha * fLumi, 0, o->BlendMeshLight * fLumi, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_PHOENIXSOULWING);
-
-        Vector(.15f, 1.f, .25f, b->BodyLight);
-        glColor3fv(b->BodyLight);
-        b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-        b->RenderMesh(1, RENDER_CHROME3 | RENDER_BRIGHT, o->Alpha, 1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-    }
-    else if (Type == MODEL_PHOENIX_SOUL_HELMET)
-    {
-        float fLumi = (sinf(WorldTime * 0.003) + 1.f) * 0.3f + 0.4f;
-        if (b->HideSkin == true)
-        {
-            glColor3fv(b->BodyLight);
-            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, -1);
-            b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, -1);
-            b->RenderMesh(2, RENDER_CHROME | RENDER_BRIGHT, o->Alpha * fLumi, 2, o->BlendMeshLight * fLumi,
-                          (double)(-int(WorldTime) % 1000) * 0.00009f, o->BlendMeshTexCoordV, -1);
-        }
-        else
-        {
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderMesh(2, RENDER_CHROME | RENDER_BRIGHT, o->Alpha * fLumi, 2, o->BlendMeshLight * fLumi,
-                          (double)(-int(WorldTime) % 1000) * 0.00009f, o->BlendMeshTexCoordV, -1);
-        }
-    }
-    else if (Type == MODEL_PHOENIX_SOUL_ARMOR)
-    {
-        float fLumi = (sinf(WorldTime * 0.003) + 1.f) * 0.3f + 0.4f;
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, -1);
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      (double)(-int(WorldTime) % 1000) * 0.00009f, -1);
-        b->RenderMesh(1, RENDER_CHROME | RENDER_BRIGHT, o->Alpha * fLumi, 1, o->BlendMeshLight * fLumi,
-                      (double)(-int(WorldTime) % 1000) * 0.00009f, o->BlendMeshTexCoordV, -1);
-        b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, -1);
-    }
-    else if (Type == MODEL_ARMORINVEN_74)
-    {
-        vec3_t Light;
-        VectorCopy(b->BodyLight, Light);
-        glColor3fv(b->BodyLight);
-        float fLumi = (sinf(WorldTime * 0.003) + 1.f) * 0.3f + 0.4f;
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, -1);
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      (double)(-int(WorldTime) % 1000) * 0.00009f, o->BlendMeshTexCoordV, -1);
-        b->RenderMesh(1, RENDER_CHROME | RENDER_BRIGHT, o->Alpha * fLumi, o->BlendMesh, o->BlendMeshLight * fLumi,
-                      (double)(-int(WorldTime) % 1000) * 0.00009f, o->BlendMeshTexCoordV, -1);
-        VectorCopy(Light, b->BodyLight);
-    }
-    else if (Type == MODEL_PHOENIX_SOUL_BOOTS)
-    {
-        glColor3fv(b->BodyLight);
-        float fLumi = (sinf(WorldTime * 0.003) + 1.f) * 0.3f + 0.4f;
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, -1);
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      (double)(-int(WorldTime) % 1000) * 0.00009f, o->BlendMeshTexCoordV, -1);
-        b->RenderMesh(1, RENDER_CHROME | RENDER_BRIGHT, o->Alpha * fLumi, 1, o->BlendMeshLight * fLumi,
-                      (double)(-int(WorldTime) % 1000) * 0.00009f, o->BlendMeshTexCoordV, -1);
-    }
-    else if (Type == MODEL_CAPE_OF_FIGHTER || Type == MODEL_WING + 135)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_CAPE_OF_OVERRULE)
-    {
-        if (b->BodyLight[0] == 1 && b->BodyLight[1] == 1 && b->BodyLight[2] == 1)
-        {
-            Vector(1.f, 1.f, 1.f, b->BodyLight);
-            glColor3fv(b->BodyLight);
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-        }
-        else
-        {
-            Vector(1.f, 1.f, 1.f, b->BodyLight);
-            glColor3fv(b->BodyLight);
-            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-    }
-    else if (Type == MODEL_SACRED_HELM || Type == MODEL_STORM_HARD_HELM)
-    {
-        if (b->HideSkin)
-        {
-            ::glColor3fv(b->BodyLight);
-            b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        else
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type == MODEL_PIERCING_HELM)
-    {
-        if (b->HideSkin)
-        {
-            ::glColor3fv(b->BodyLight);
-            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        else
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if ((g_CMonkSystem.EqualItemModelType(Type) == MODEL_SACRED_GLOVE) ||
-             (g_CMonkSystem.EqualItemModelType(Type) == MODEL_STORM_HARD_GLOVE) ||
-             (g_CMonkSystem.EqualItemModelType(Type) == MODEL_PIERCING_BLADE_GLOVE) ||
-             (g_CMonkSystem.EqualItemModelType(Type) == MODEL_PHOENIX_SOUL_STAR))
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-    }
-    else if (Type >= MODEL_CHAIN_DRIVE_PARCHMENT && Type <= MODEL_INCREASE_BLOCK_PARCHMENT)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        float fLumi = (sinf(WorldTime * 0.0015f) + 1.0f) * 0.5f;
-        b->RenderBody(RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      o->HiddenMesh, BITMAP_ROOLOFPAPER_EFFECT_R);
-    }
-    /*
-    else if (Type == MODEL_BODY_ARMOR + (MAX_CLASS * 2) + CLASS_RAGEFIGHTER ||
-             Type == MODEL_BODY_PANTS + (MAX_CLASS * 2) + CLASS_RAGEFIGHTER ||
-             Type == MODEL_BODY_GLOVES + (MAX_CLASS * 2) + CLASS_RAGEFIGHTER ||
-             Type == MODEL_BODY_BOOTS + (MAX_CLASS * 2) + CLASS_RAGEFIGHTER)
-    {
-        const char* pSkinTextureName = "LevelClass207_1";
-        int nLen = strlen(pSkinTextureName);
-        for (int i = 0; i < b->NumMeshs; ++i)
-        {
-            Texture_t* pTexture = &b->Textures[i];
-            int SkinTexture = (!strnicmp(pTexture->FileName, pSkinTextureName, nLen)) ? BITMAP_SKIN + 14 : -1;
-            if (SkinTexture != -1)
-            {
-                b->RenderMesh(i, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                              o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, SkinTexture);
-            }
-        }
-    }*/
-
-    else if (Check_LuckyItem(Type, -MODEL_ITEM))
-    {
-        bool bHide  = false;
-        int  nIndex = 0;
-        if (Type == MODEL_HELM + 65)
-            nIndex = 2;
-        else if (Type == MODEL_HELM + 70)
-            nIndex = 1;
-        if (nIndex > 0)
-            bHide = true;
-
-        if (bHide)
-        {
-            b->RenderMesh(nIndex, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        else if (b->HideSkin)
-        {
-            if (Type == MODEL_ARMOR + 65)
-                nIndex = BITMAP_INVEN_ARMOR + 6;
-            else if (Type == MODEL_ARMOR + 70)
-                nIndex = BITMAP_INVEN_ARMOR + 7;
-            else if (Type == MODEL_PANTS + 65)
-                nIndex = BITMAP_INVEN_PANTS + 6;
-            else if (Type == MODEL_PANTS + 70)
-                nIndex = BITMAP_INVEN_PANTS + 7;
-
-            if (nIndex > 0)
-            {
-                b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV, nIndex);
-                for (int i = 1; i < b->NumMeshs; ++i)
-                    b->RenderMesh(i, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                                  o->BlendMeshTexCoordV);
-            }
-            else
-                b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV, o->HiddenMesh);
-        }
-        else
-        {
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-        }
-    }
-    else
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-}
-
-void RenderPartObjectBodyColor(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType, float Bright, int Texture,
-                               int iMonsterIndex)
-{
-    if (Type >= MODEL_HELM_MONK && Type <= MODEL_BOOTS_MONK + MODEL_ITEM_COMMONCNT_RAGEFIGHTER)
-        Type = g_CMonkSystem.OrginalTypeCommonItemMonk(Type);
-    if ((RenderType & RENDER_LIGHTMAP) == RENDER_LIGHTMAP)
-    {
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-    }
-    else if (Type == MODEL_DRAKAN)
-    {
-        if (RenderType & RENDER_EXTRA)
-        {
-            RenderType -= RENDER_EXTRA;
-            Vector(1.f, 0.1f, 0.1f, b->BodyLight);
-        }
-        else
-        {
-            Vector(0.2f, 0.2f, 0.8f, b->BodyLight);
-            //Vector(1.0f,0.5f,0.0f,b->BodyLight);
-        }
-    }
-    else if (iMonsterIndex >= 493 && iMonsterIndex <= 502)
-    {
-        if (iMonsterIndex == 495)
-        {
-            Vector(1.0f, 0.8f, 0.0f, b->BodyLight);
-        }
-        else if (iMonsterIndex == 496)
-        {
-            Vector(1.0f, 0.6f, 0.0f, b->BodyLight);
-        }
-        else if (iMonsterIndex == 499)
-        {
-            Vector(1.0f, 0.5f, 0.0f, b->BodyLight);
-        }
-        else if (iMonsterIndex == 501)
-        {
-            Vector(1.0f, 0.5f, 0.0f, b->BodyLight);
-        }
-        else
-        {
-            Vector(1.f, 0.6f, 0.1f, b->BodyLight);
-        }
-    }
-    else
-    {
-        PartObjectColor(Type, Alpha, Bright, b->BodyLight, (RenderType & RENDER_EXTRA) ? true : false);
-    }
-
-    if (Type == MODEL_ELEMENTAL_MACE)
-    {
-        o->HiddenMesh = 2;
-    }
-
-    if (Type == MODEL_LEGENDARY_STAFF)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      1, Texture);
-    else if (Type == MODEL_KNIGHT_BLADE)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      1, Texture);
-    else if (Type == MODEL_DARK_REIGN_BLADE)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      0, Texture);
-    else if (Type == MODEL_RUNE_BLADE || Type == MODEL_DRAGON_SPEAR || Type == MODEL_ELEMENTAL_MACE ||
-             Type == MODEL_ELEMENTAL_SHIELD)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      o->HiddenMesh, Texture);
-    else if (Type >= MODEL_BATTLE_SCEPTER && Type <= MODEL_DIVINE_SCEPTER_OF_ARCHANGEL)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      o->HiddenMesh, Texture);
-    else if (Type == MODEL_FLAMBERGE)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      5);
-    }
-    else if (Type == MODEL_SWORD_BREAKER)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_IMPERIAL_SWORD)
-    {
-        b->RenderMesh(2, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_DEADLY_STAFF)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      -1, Texture);
-        o->BlendMesh = 1;
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_STAFF + 32)
-    {
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_FROST_BARRIER)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_GUARDIAN_SHILED)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_SERAPHIM_HELM)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_FAITH_HELM)
-    {
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_HELM + 53)
-    {
-        b->RenderMesh(2, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_CROSS_SHIELD)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_BEUROBA)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_CHROMATIC_STAFF)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_RAVEN_STICK)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_STRYKER_SCEPTER)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_AIR_LYN_BOW)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type >= MODEL_SACRED_GLOVE && Type <= MODEL_PHOENIX_SOUL_STAR)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_SACRED_HELM || Type == MODEL_STORM_HARD_HELM)
-    {
-        ::glColor3fv(b->BodyLight);
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PIERCING_HELM)
-    {
-        ::glColor3fv(b->BodyLight);
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_SACRED_ARMOR)
-    {
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_STORM_HARD_ARMOR)
-    {
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PIERCING_ARMOR)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PHOENIX_SOUL_HELMET)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PHOENIX_SOUL_ARMOR)
-    {
-        b->RenderMesh(2, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_ARMORINVEN_74)
-    {
-        if (RenderType & RENDER_METAL)
-        {
-            b->RenderMesh(0, RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderMesh(0, RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-        }
-        b->RenderMesh(0, RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PHOENIX_SOUL_BOOTS)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      -1, Texture);
-    }
-
-    if (Type == MODEL_ELEMENTAL_MACE)
-    {
-        o->HiddenMesh = -1;
-    }
-}
-
-void RenderPartObjectBodyColor2(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType, float Bright, int Texture)
-{
-    if (Type >= MODEL_HELM_MONK && Type <= MODEL_BOOTS_MONK + MODEL_ITEM_COMMONCNT_RAGEFIGHTER)
-        Type = g_CMonkSystem.OrginalTypeCommonItemMonk(Type);
-
-    if ((RenderType & RENDER_LIGHTMAP) == RENDER_LIGHTMAP)
-    {
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-    }
-    else if ((RenderType & RENDER_CHROME3) == RENDER_CHROME3)
-    {
-        PartObjectColor3(Type, Alpha, Bright, b->BodyLight, (RenderType & RENDER_EXTRA) ? true : false);
-    }
-    else
-    {
-        PartObjectColor2(Type, Alpha, Bright, b->BodyLight, (RenderType & RENDER_EXTRA) ? true : false);
-    }
-    if (Type == MODEL_LEGENDARY_STAFF)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      1, Texture);
-    else if (Type == MODEL_KNIGHT_BLADE)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      1, Texture);
-    else if (Type == MODEL_DARK_REIGN_BLADE)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      0, Texture);
-    else if (Type == MODEL_GRAND_SOUL_SHIELD || Type == MODEL_ELEMENTAL_SHIELD)
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      -1, Texture);
-    else if (Type == MODEL_ILLUSION_SORCERER_COVENANT)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      1, Texture);
-    }
-    else if (Type == MODEL_POTION + 64)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      0, Texture);
-    }
-    else if (Type == MODEL_FLAMBERGE)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      5, Texture);
-    }
-    else if (Type == MODEL_FROST_BARRIER)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_SERAPHIM_HELM)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_FAITH_HELM)
-    {
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_HELM + 53)
-    {
-        b->RenderMesh(2, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type >= MODEL_SACRED_GLOVE && Type <= MODEL_PHOENIX_SOUL_STAR)
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_SACRED_HELM || Type == MODEL_STORM_HARD_HELM)
-    {
-        ::glColor3fv(b->BodyLight);
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PIERCING_HELM)
-    {
-        ::glColor3fv(b->BodyLight);
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_SACRED_ARMOR)
-    {
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_STORM_HARD_ARMOR)
-    {
-        b->RenderMesh(1, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PIERCING_ARMOR)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PHOENIX_SOUL_HELMET)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PHOENIX_SOUL_ARMOR)
-    {
-        b->RenderMesh(2, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_ARMORINVEN_74)
-    {
-        b->RenderMesh(0, RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else if (Type == MODEL_PHOENIX_SOUL_BOOTS)
-    {
-        b->RenderMesh(0, RenderType, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-    }
-    else
-    {
-        b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      -1, Texture);
     }
 }
 
@@ -10312,28 +6660,14 @@ void ShadowAngle(OBJECT* Owner)
 
 void CreateShadowAngle()
 {
-    for (int i = 0; i < 16; i++)
+    for (auto& block : ObjectBlock)
     {
-        for (int j = 0; j < 16; j++)
+        for (auto* object = block.Head; object; object = object->Next)
         {
-            OBJECT_BLOCK* ob = &ObjectBlock[i * 16 + j];
-            OBJECT*       o  = ob->Head;
-            while (1)
-            {
-                if (o != NULL)
-                {
-                    if (o->Live)
-                    {
-                        o->Visible = true;
-                        ShadowAngle(o);
-                    }
-                    if (o->Next == NULL)
-                        break;
-                    o = o->Next;
-                }
-                else
-                    break;
-            }
+            if (!object->Live)
+                continue;
+            object->Visible = true;
+            ShadowAngle(object);
         }
     }
 }
@@ -10379,65 +6713,34 @@ void RenderBoundingBox(OBJECT* pObj)
 
     IR::Begin(GL_LINES);
     PassthroughShader::Instance().SetUseTexture(false);
-    IR::Color3f(0.2f, 0.2f, 0.2f);
-    IR::TexCoord2f(1.0F, 1.0F);
-    IR::Vertex3fv(TransformVertices[7]);
-    IR::TexCoord2f(1.0F, 0.0F);
-    IR::Vertex3fv(TransformVertices[6]);
-    IR::TexCoord2f(0.0F, 0.0F);
-    IR::Vertex3fv(TransformVertices[4]);
-    IR::TexCoord2f(0.0F, 1.0F);
-    IR::Vertex3fv(TransformVertices[5]);
-
-    IR::Color3f(0.2f, 0.2f, 0.2f);
-    IR::TexCoord2f(0.0F, 1.0F);
-    IR::Vertex3fv(TransformVertices[0]);
-    IR::TexCoord2f(1.0F, 1.0F);
-    IR::Vertex3fv(TransformVertices[2]);
-    IR::TexCoord2f(1.0F, 0.0F);
-    IR::Vertex3fv(TransformVertices[3]);
-    IR::TexCoord2f(0.0F, 0.0F);
-    IR::Vertex3fv(TransformVertices[1]);
-
-    IR::Color3f(0.6f, 0.6f, 0.6f);
-    IR::TexCoord2f(1.0F, 1.0F);
-    IR::Vertex3fv(TransformVertices[7]);
-    IR::TexCoord2f(1.0F, 0.0F);
-    IR::Vertex3fv(TransformVertices[3]);
-    IR::TexCoord2f(0.0F, 0.0F);
-    IR::Vertex3fv(TransformVertices[2]);
-    IR::TexCoord2f(0.0F, 1.0F);
-    IR::Vertex3fv(TransformVertices[6]);
-
-    IR::Color3f(0.6f, 0.6f, 0.6f);
-    IR::TexCoord2f(0.0F, 1.0F);
-    IR::Vertex3fv(TransformVertices[0]);
-    IR::TexCoord2f(1.0F, 1.0F);
-    IR::Vertex3fv(TransformVertices[1]);
-    IR::TexCoord2f(1.0F, 0.0F);
-    IR::Vertex3fv(TransformVertices[5]);
-    IR::TexCoord2f(0.0F, 0.0F);
-    IR::Vertex3fv(TransformVertices[4]);
-
-    IR::Color3f(0.4f, 0.4f, 0.4f);
-    IR::TexCoord2f(1.0F, 1.0F);
-    IR::Vertex3fv(TransformVertices[7]);
-    IR::TexCoord2f(1.0F, 0.0F);
-    IR::Vertex3fv(TransformVertices[5]);
-    IR::TexCoord2f(0.0F, 0.0F);
-    IR::Vertex3fv(TransformVertices[1]);
-    IR::TexCoord2f(0.0F, 1.0F);
-    IR::Vertex3fv(TransformVertices[3]);
-
-    IR::Color3f(0.4f, 0.4f, 0.4f);
-    IR::TexCoord2f(0.0F, 1.0F);
-    IR::Vertex3fv(TransformVertices[0]);
-    IR::TexCoord2f(1.0F, 1.0F);
-    IR::Vertex3fv(TransformVertices[4]);
-    IR::TexCoord2f(1.0F, 0.0F);
-    IR::Vertex3fv(TransformVertices[6]);
-    IR::TexCoord2f(0.0F, 0.0F);
-    IR::Vertex3fv(TransformVertices[2]);
+    struct DebugCorner
+    {
+        float u;
+        float v;
+        int vertex;
+    };
+    struct DebugFace
+    {
+        float gray;
+        DebugCorner corners[4];
+    };
+    constexpr DebugFace faces[] = {
+        {0.2f, {{1.0F, 1.0F, 7}, {1.0F, 0.0F, 6}, {0.0F, 0.0F, 4}, {0.0F, 1.0F, 5}}},
+        {0.2f, {{0.0F, 1.0F, 0}, {1.0F, 1.0F, 2}, {1.0F, 0.0F, 3}, {0.0F, 0.0F, 1}}},
+        {0.6f, {{1.0F, 1.0F, 7}, {1.0F, 0.0F, 3}, {0.0F, 0.0F, 2}, {0.0F, 1.0F, 6}}},
+        {0.6f, {{0.0F, 1.0F, 0}, {1.0F, 1.0F, 1}, {1.0F, 0.0F, 5}, {0.0F, 0.0F, 4}}},
+        {0.4f, {{1.0F, 1.0F, 7}, {1.0F, 0.0F, 5}, {0.0F, 0.0F, 1}, {0.0F, 1.0F, 3}}},
+        {0.4f, {{0.0F, 1.0F, 0}, {1.0F, 1.0F, 4}, {1.0F, 0.0F, 6}, {0.0F, 0.0F, 2}}},
+    };
+    for (const auto& face : faces)
+    {
+        IR::Color3f(face.gray, face.gray, face.gray);
+        for (const auto& corner : face.corners)
+        {
+            IR::TexCoord2f(corner.u, corner.v);
+            IR::Vertex3fv(TransformVertices[corner.vertex]);
+        }
+    }
     IR::End();
 }
 #endif  // CSK_DEBUG_RENDER_BOUNDINGBOX
