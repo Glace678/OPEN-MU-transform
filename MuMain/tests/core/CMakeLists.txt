@@ -10,6 +10,8 @@ mu_add_test(
 )
 target_include_directories(core_ui_font_tests PRIVATE "${MU_FONT_GEN}")
 if(WIN32)
+    # This isolated test includes windows.h without the main client precompiled header.
+    target_compile_definitions(core_ui_font_tests PRIVATE NOMINMAX)
     target_link_libraries(core_ui_font_tests PRIVATE gdi32)
 endif()
 if(HOST_PYTHON_EXECUTABLE)
