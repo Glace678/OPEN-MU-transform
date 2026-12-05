@@ -12707,7 +12707,31 @@ void RenderCharacterBackAndHandEquipment(AvatarRenderScratch& scratch)
     }
 }
 
-void RenderCharacterModelBuffs(AvatarRenderScratch& scratch)
+bool RenderFlashPartyLinks(CHARACTER* caster, OBJECT* object, vec3_t position)
+{
+    if (PartyNumber <= 0)
+        return true;
+    if (!g_pPartyManager->IsPartyMemberChar(caster))
+        return false;
+
+    for (int i = 0; i < PartyNumber; ++i)
+    {
+        const int targetIndex = Party[i].index;
+        if (targetIndex < 0 || targetIndex >= MAX_CHARACTERS_CLIENT)
+            continue;
+        CHARACTER* target = &CharactersClient[targetIndex];
+        if (target == caster)
+            continue;
+
+        VectorCopy(target->Object.Position, position);
+        position[2] += 150.f;
+        CreateJoint(BITMAP_JOINT_ENERGY, position, position, object->Angle, 12, object, 20.f);
+        CreateJoint(BITMAP_JOINT_ENERGY, position, position, object->Angle, 13, object, 20.f);
+    }
+    return true;
+}
+
+bool RenderFlashCastAura(AvatarRenderScratch& scratch)
 {
     auto* c = scratch.character;
     auto* o = scratch.object;
@@ -12715,725 +12739,798 @@ void RenderCharacterModelBuffs(AvatarRenderScratch& scratch)
     auto& p = scratch.relative;
     auto& Position = scratch.position;
     auto& Light = scratch.light;
-    auto& fullset = scratch.fullset;
+    if (gCharacterManager.GetBaseClass(c->Class) == CLASS_DARK_LORD ||
+        o->CurrentAction == PLAYER_ATTACK_RIDE_ATTACK_FLASH ||
+        o->CurrentAction == PLAYER_FENRIR_ATTACK_DARKLORD_FLASH)
+    {
+        if (o->AnimationFrame >= 1.2f && o->AnimationFrame < 1.6f)
+        {
+            vec3_t Angle;
+            Vector(1.f, 0.f, 0.f, Angle);
+            CreateEffect(BITMAP_GATHERING, o->Position, o->Angle, o->Light, 2, o);
+
+            PlayBuffer(SOUND_ELEC_STRIKE_READY);
+        }
+
+        if (o->AnimationFrame < 2.f && !RenderFlashPartyLinks(c, o, Position))
+            return false;
+
+        if (o->AnimationFrame >= 7 && o->AnimationFrame < 8)
+        {
+            vec3_t Angle, Light;
+
+            if (c->Weapon[0].LinkBone >= 0 && c->Weapon[0].LinkBone < b->NumBones)
+                b->TransformPosition(o->BoneTransform[c->Weapon[0].LinkBone], p, Position, true);
+            else
+                VectorCopy(o->Position, Position);
+
+            Vector(0.8f, 0.5f, 1.f, Light);
+            Vector(180.f, 45.f, 0.f, Angle);
+            CreateEffect(MODEL_DARKLORD_SKILL, Position, Angle, Light, 2);
+
+            Vector(0.f, 0.f, o->Angle[2], Angle);
+            CreateEffect(MODEL_DARKLORD_SKILL, Position, Angle, Light, 2);
+        }
+    }
+    else
+    {
+        if (g_isCharacterBuff(o, eBuff_Cloaking) &&
+            c->Weapon[0].LinkBone >= 0 && c->Weapon[0].LinkBone < b->NumBones)
+        {
+            b->TransformPosition(o->BoneTransform[c->Weapon[0].LinkBone], p, Position, true);
+            Vector(0.1f, 0.1f, 1.f, Light);
+            float Scale = o->AnimationFrame * 0.1f;
+            CreateSprite(BITMAP_LIGHTNING + 1, Position, Scale * 0.3f, Light, o);
+            CreateSprite(BITMAP_LIGHTNING + 1, Position, Scale * 1.f, o->Light, o, -(int)WorldTime * 0.1f);
+            CreateSprite(BITMAP_LIGHTNING + 1, Position, Scale * 2.5f, o->Light, o, (int)WorldTime * 0.1f);
+        }
+    }
+    return true;
+}
+
+void RenderLightningOrbCastAura(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    vec3_t vLight, vRelativePos, vWorldPos;
+    Vector(1.0f, 1.0f, 1.0f, vLight);
+    Vector(0.f, 0.f, 0.f, vRelativePos);
+    Vector(0.f, 0.f, 0.f, vWorldPos);
+    // 27 "Bip01 R Forearm"
+    b->TransformPosition(o->BoneTransform[27], vRelativePos, vWorldPos, true);
+
+    Vector(0.2f, 0.2f, 1.0f, vLight);
+    CreateEffect(MODEL_FENRIR_THUNDER, vWorldPos, o->Angle, vLight, 2, o);
+    CreateEffect(MODEL_FENRIR_THUNDER, vWorldPos, o->Angle, vLight, 2, o);
+}
+
+struct SummonerCastColors
+{
+    int skill;
+    vec3_t shiny;
+    vec3_t pin;
+    vec3_t particles;
+    bool blind = false;
+};
+
+constexpr SummonerCastColors kSummonerCastColors[] = {
+    {AT_SKILL_ALICE_SLEEP, {0.5f, 0.2f, 0.8f}, {0.7f, 0.0f, 0.8f}, {0.6f, 0.1f, 0.8f}},
+    {AT_SKILL_ALICE_SLEEP_STR, {0.5f, 0.2f, 0.8f}, {0.7f, 0.0f, 0.8f}, {0.6f, 0.1f, 0.8f}},
+    {AT_SKILL_ALICE_BLIND, {1.f, 1.f, 1.f}, {1.f, 1.f, 1.f}, {1.f, 1.f, 1.f}, true},
+    {AT_SKILL_ALICE_THORNS, {0.8f, 0.5f, 0.2f}, {0.8f, 0.5f, 0.2f}, {0.8f, 0.5f, 0.2f}},
+    {AT_SKILL_ALICE_BERSERKER, {1.f, 0.1f, 0.2f}, {1.f, 0.1f, 0.2f}, {1.f, 0.1f, 0.2f}},
+    {AT_SKILL_ALICE_BERSERKER_STR, {1.f, 0.1f, 0.2f}, {1.f, 0.1f, 0.2f}, {1.f, 0.1f, 0.2f}},
+    {AT_SKILL_ALICE_WEAKNESS, {0.8f, 0.1f, 0.1f}, {0.8f, 0.1f, 0.1f}, {0.8f, 0.1f, 0.1f}},
+    {AT_SKILL_ALICE_ENERVATION, {0.25f, 1.f, 0.7f}, {0.25f, 1.f, 0.7f}, {0.25f, 1.f, 0.7f}},
+};
+
+void RenderSummonerCastAura(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto iSkillType = CharacterAttribute->Skill[Hero->CurrentSkill];
+
+    vec3_t vLight, vRelativePos, vWorldPos;
+    Vector(1.0f, 1.0f, 1.0f, vLight);
+    Vector(0.f, 0.f, 0.f, vRelativePos);
+    Vector(0.f, 0.f, 0.f, vWorldPos);
+    b->TransformPosition(o->BoneTransform[37], vRelativePos, vWorldPos, true);  // "Bip01 L Hand"
+
+    float fRot = (WorldTime * 0.0006f) * 360.0f;
+
+
+    const auto* colors = std::ranges::find(kSummonerCastColors, iSkillType, &SummonerCastColors::skill);
+    if (colors != std::end(kSummonerCastColors))
+    {
+        const int spriteKind = colors->blind ? 1 : 0;
+        VectorCopy(colors->shiny, vLight);
+        CreateSprite(BITMAP_SHINY + 5, vWorldPos, 1.0f, vLight, o, fRot, spriteKind);
+        CreateSprite(BITMAP_SHINY + 5, vWorldPos, 0.7f, vLight, o, -fRot, spriteKind);
+        VectorCopy(colors->pin, vLight);
+        CreateSprite(BITMAP_PIN_LIGHT, vWorldPos, 1.7f, vLight, o, (float)(rand() % 360), spriteKind);
+        CreateSprite(BITMAP_PIN_LIGHT, vWorldPos, 1.5f, vLight, o, (float)(rand() % 360), spriteKind);
+    }
+    // The original also samples the FPS gate for unknown skills.
+    if (rand_fps_check(1) && colors != std::end(kSummonerCastColors))
+    {
+        VectorCopy(colors->particles, vLight);
+        CreateParticle(BITMAP_LIGHT + 2, vWorldPos, o->Angle, vLight, colors->blind ? 4 : 0, 1.0f);
+        CreateParticle(BITMAP_CLUD64, vWorldPos, o->Angle, vLight, colors->blind ? 5 : 3, 0.5f);
+    }
+}
+
+void RenderChainLightningCastAura(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    vec3_t vRelativePos, vWorldPos, vLight;
+    Vector(0.f, 0.f, 0.f, vRelativePos);
+    Vector(0.4f, 0.4f, 0.8f, vLight);
+
+    b->TransformPosition(o->BoneTransform[37], vRelativePos, vWorldPos, true);  // "Bip01 L Hand"
+
+    if (rand_fps_check(1))
+    {
+        CreateEffect(MODEL_FENRIR_THUNDER, vWorldPos, o->Angle, vLight, 2, o);
+        CreateEffect(MODEL_FENRIR_THUNDER, vWorldPos, o->Angle, vLight, 2, o);
+    }
+
+    CreateSprite(BITMAP_LIGHT, vWorldPos, 1.5f, vLight, o, 0.f);
+
+    b->TransformPosition(o->BoneTransform[28], vRelativePos, vWorldPos, true);  // "Bip01 R Hand"
+    if (rand_fps_check(1))
+    {
+        CreateEffect(MODEL_FENRIR_THUNDER, vWorldPos, o->Angle, vLight, 2, o);
+        CreateEffect(MODEL_FENRIR_THUNDER, vWorldPos, o->Angle, vLight, 2, o);
+    }
+
+    CreateSprite(BITMAP_LIGHT, vWorldPos, 1.5f, vLight, o, 0.f);
+}
+
+void RenderCombatPowerBuffs(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
     auto& Luminosity = scratch.luminosity;
+    const bool hasAttackBuff = g_isCharacterBuff(o, eBuff_Attack) || g_isCharacterBuff(o, eBuff_HelpNpc);
+    if ((!hasAttackBuff && !g_isCharacterBuff(o, eBuff_Defense)) || g_isCharacterBuff(o, eBuff_Cloaking))
+        return;
+
+    if (hasAttackBuff)
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            if (c->Weapon[i].Type == -1 || c->Weapon[i].LinkBone < 7 ||
+                c->Weapon[i].LinkBone >= b->NumBones)
+                continue;
+            Luminosity = (float)(rand() % 30 + 70) * 0.01f;
+            Vector(Luminosity * 1.f, Luminosity * 0.3f, Luminosity * 0.2f, Light);
+            b->TransformPosition(o->BoneTransform[c->Weapon[i].LinkBone], p, Position, true);
+            CreateSprite(BITMAP_SHINY + 1, Position, 1.5f, Light, o);
+            b->TransformPosition(o->BoneTransform[c->Weapon[i].LinkBone - 6], p, Position, true);
+            CreateSprite(BITMAP_SHINY + 1, Position, 1.5f, Light, o);
+            b->TransformPosition(o->BoneTransform[c->Weapon[i].LinkBone - 7], p, Position, true);
+            CreateSprite(BITMAP_SHINY + 1, Position, 1.5f, Light, o);
+        }
+    }
+    if (SearchJoint(MODEL_SPEARSKILL, o, 4) || SearchJoint(MODEL_SPEARSKILL, o, 9))
+        return;
+    for (int i = 0; i < 5; ++i)
+    {
+        CreateJoint(MODEL_SPEARSKILL, o->Position, o->Position, o->Angle, 4, o, 20.0f, -1, 0, 0,
+                    c->TargetCharacter);
+    }
+}
+
+void RenderSealAndStaffBuffs(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    if (g_isCharacterBuff((&c->Object), eBuff_PcRoomSeal1) ||
+        g_isCharacterBuff((&c->Object), eBuff_PcRoomSeal2) ||
+        g_isCharacterBuff((&c->Object), eBuff_PcRoomSeal3) || g_isCharacterBuff((&c->Object), eBuff_Seal1) ||
+        g_isCharacterBuff((&c->Object), eBuff_Seal2) || g_isCharacterBuff((&c->Object), eBuff_Seal3) ||
+        g_isCharacterBuff((&c->Object), eBuff_Seal4))
+    {
+        if (SearchJoint(MODEL_SPEARSKILL, o, 10) == false && SearchJoint(MODEL_SPEARSKILL, o, 11) == false)
+        {
+            for (int i = 0; i < 3; ++i)
+            {
+                CreateJoint(MODEL_SPEARSKILL, o->Position, o->Position, o->Angle, 10, o, 12.0f, -1, 0, 0,
+                            c->Key);
+            }
+        }
+    }
+    else
+    {
+        DeleteJoint(MODEL_SPEARSKILL, o, 10);
+        DeleteJoint(MODEL_SPEARSKILL, o, 11);
+    }
+    if (g_isCharacterBuff((&c->Object), eBuff_Thorns))
+    {
+        if (SearchJoint(BITMAP_FLARE, o, 43) == false)
+        {
+            vec3_t vLight;
+            Vector(0.9f, 0.6f, 0.1f, vLight);
+            CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 43, o, 50.f, 0, 0, 0, 0, vLight);
+        }
+    }
+    else
+    {
+        DeleteJoint(BITMAP_FLARE, o, 43);
+    }
+
+    if (g_isCharacterBuff((&c->Object), eBuff_Berserker))
+    {
+        if (!SearchEffect(BITMAP_ORORA, o, 0))
+        {
+            vec3_t vLight[2];
+            Vector(0.9f, 0.0f, 0.1f, vLight[0]);
+            Vector(1.0f, 1.0f, 1.0f, vLight[1]);
+            for (int i = 0; i < 4; ++i)
+            {
+                CreateEffect(BITMAP_ORORA, o->Position, o->Angle, vLight[0], i, o);
+                if (i == 2 || i == 3)
+                    CreateEffect(BITMAP_SPARK + 2, o->Position, o->Angle, vLight[1], i, o);
+            }
+            CreateEffect(BITMAP_LIGHT_MARKS, o->Position, o->Angle, vLight[0], 0, o);
+        }
+    }
+    else
+    {
+        for (int i = 0; i < 4; ++i)
+        {
+            DeleteEffect(BITMAP_ORORA, o, i);
+            if (i == 2 || i == 3)
+                DeleteEffect(BITMAP_SPARK + 2, o, i);
+        }
+        DeleteEffect(BITMAP_LIGHT_MARKS, o);
+    }
+}
+
+void RenderSummonerControlDebuffs(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    if (g_isCharacterBuff((&c->Object), eDeBuff_Blind))
+    {
+        if (SearchEffect(MODEL_ALICE_BUFFSKILL_EFFECT, o, 3) == false)
+        {
+            vec3_t vLight;
+            Vector(1.0f, 1.f, 1.f, vLight);
+            CreateEffect(MODEL_ALICE_BUFFSKILL_EFFECT, o->Position, o->Angle, vLight, 3, o);
+        }
+    }
+    else
+    {
+        DeleteEffect(MODEL_ALICE_BUFFSKILL_EFFECT, o, 3);
+    }
+
+    if (g_isCharacterBuff((&c->Object), eDeBuff_Sleep))
+    {
+        if (SearchEffect(MODEL_ALICE_BUFFSKILL_EFFECT, o, 4) == false)
+        {
+            vec3_t vLight;
+            Vector(0.8f, 0.3f, 0.9f, vLight);
+            CreateEffect(MODEL_ALICE_BUFFSKILL_EFFECT, o->Position, o->Angle, vLight, 4, o);
+        }
+    }
+    else
+    {
+        DeleteEffect(MODEL_ALICE_BUFFSKILL_EFFECT, o, 4);
+    }
+
+    if (g_isCharacterBuff((&c->Object), eDeBuff_AttackDown))
+    {
+        if (!SearchEffect(BITMAP_SHINY + 6, o, 1))
+        {
+            vec3_t vLight;
+            Vector(1.4f, 0.2f, 0.2f, vLight);
+            CreateEffect(BITMAP_SHINY + 6, o->Position, o->Angle, vLight, 1, o, -1, 0, 0, 0, 0.5f);
+            CreateEffect(BITMAP_PIN_LIGHT, o->Position, o->Angle, vLight, 1, o, -1, 0, 0, 0, 1.f);
+        }
+    }
+    else
+    {
+        DeleteEffect(BITMAP_SHINY + 6, o, 1);
+        DeleteEffect(BITMAP_PIN_LIGHT, o, 1);
+    }
+
+    if (g_isCharacterBuff((&c->Object), eDeBuff_DefenseDown))
+    {
+        if (!SearchEffect(BITMAP_SHINY + 6, o, 2))
+        {
+            vec3_t vLight;
+            Vector(0.25f, 1.0f, 0.7f, vLight);
+            CreateEffect(BITMAP_SHINY + 6, o->Position, o->Angle, vLight, 2, o, -1, 0, 0, 0, 0.5f);
+            CreateEffect(BITMAP_PIN_LIGHT, o->Position, o->Angle, vLight, 2, o, -1, 0, 0, 0, 1.f);
+        }
+    }
+    else
+    {
+        DeleteEffect(BITMAP_SHINY + 6, o, 2);
+        DeleteEffect(BITMAP_PIN_LIGHT, o, 2);
+    }
+}
+
+void RenderSummonedDamageAndMagicBuff(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    if (g_isCharacterBuff((&c->Object), eDeBuff_SahamuttDOT))
+    {
+        g_SummonSystem.CreateDamageOfTimeEffect(AT_SKILL_SUMMON_EXPLOSION, &c->Object);
+    }
+    else
+    {
+        g_SummonSystem.RemoveDamageOfTimeEffect(AT_SKILL_SUMMON_EXPLOSION, &c->Object);
+    }
+
+    if (g_isCharacterBuff((&c->Object), eDeBuff_NeilDOT))
+    {
+        g_SummonSystem.CreateDamageOfTimeEffect(AT_SKILL_SUMMON_REQUIEM, &c->Object);
+    }
+    else
+    {
+        g_SummonSystem.RemoveDamageOfTimeEffect(AT_SKILL_SUMMON_REQUIEM, &c->Object);
+    }
+
+    if (g_isCharacterBuff((&c->Object), eBuff_SwellOfMagicPower))
+    {
+        if (!g_isCharacterBuff((&c->Object), eBuff_Cloaking))
+        {
+            if (!SearchEffect(MODEL_SWELL_OF_MAGICPOWER_BUFF_EFF, o, 0))
+            {
+                vec3_t vLight;
+                Vector(0.7f, 0.2f, 0.9f, vLight);
+                CreateEffect(MODEL_SWELL_OF_MAGICPOWER_BUFF_EFF, o->Position, o->Angle, vLight, 0, o);
+            }
+        }
+    }
+    else
+    {
+        DeleteEffect(MODEL_SWELL_OF_MAGICPOWER_BUFF_EFF, o, 0);
+    }
+}
+
+void RenderExtendedStateSparkle(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    auto& Light = scratch.light;
+    if (c->ExtendState)
+    {
+        if ((o->CurrentAction < PLAYER_WALK_MALE || o->CurrentAction == PLAYER_DARKLORD_STAND ||
+             o->CurrentAction == PLAYER_STOP_RIDE_HORSE ||
+             o->CurrentAction == PLAYER_STOP_TWO_HAND_SWORD_TWO) &&
+            c->ExtendStateTime >= 100)
+        {
+            Vector(0.2f, 0.7f, 0.9f, Light);
+            CreateEffect(BITMAP_LIGHT, o->Position, o->Angle, Light, 3, o);
+
+            c->ExtendStateTime = 0;
+        }
+        // Reference-frame timer (threshold 100 = 4.0s at 25fps); accumulate
+        // the frame factor so the idle sparkle cadence is fps-independent.
+        c->ExtendStateTime += FPS_ANIMATION_FACTOR;
+    }
+}
+
+void RenderFullSetBoneGlows(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    if (!g_isCharacterBuff(o, eBuff_Cloaking))
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            if (c->Weapon[i].Type == -1 || c->Weapon[i].LinkBone < 7 ||
+                c->Weapon[i].LinkBone >= b->NumBones)
+                continue;
+            b->TransformPosition(o->BoneTransform[c->Weapon[i].LinkBone], p, Position, true);
+            CreateSprite(BITMAP_LIGHT, Position, 1.3f, Light, o);
+            b->TransformPosition(o->BoneTransform[c->Weapon[i].LinkBone - 6], p, Position, true);
+            CreateSprite(BITMAP_LIGHT, Position, 1.3f, Light, o);
+            b->TransformPosition(o->BoneTransform[c->Weapon[i].LinkBone - 7], p, Position, true);
+            CreateSprite(BITMAP_LIGHT, Position, 1.3f, Light, o);
+        }
+    }
+}
+
+void RenderFullSetBootAura(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    const auto boots = c->BodyPart[BODYPART_BOOTS].Type;
+    if (EquipmentLevelSet <= 9 ||
+        !((boots >= MODEL_DRAGON_KNIGHT_BOOTS && boots <= MODEL_SUNLIGHT_BOOTS) || boots == MODEL_AURA_BOOTS))
+        return;
+
+    VectorCopy(o->Light, Light);
+    switch (boots)
+    {
+        case MODEL_DRAGON_KNIGHT_BOOTS: Vector(0.65f, 0.3f, 0.1f, o->Light); break;
+        case MODEL_VENOM_MIST_BOOTS: Vector(0.1f, 0.1f, 0.9f, o->Light); break;
+        case MODEL_SYLPHID_RAY_BOOTS: Vector(0.0f, 0.32f, 0.24f, o->Light); break;
+        case MODEL_VOLCANO_BOOTS: Vector(0.5f, 0.24f, 0.8f, o->Light); break;
+        case MODEL_SUNLIGHT_BOOTS: Vector(0.6f, 0.4f, 0.0f, o->Light); break;
+        case MODEL_AURA_BOOTS: Vector(0.6f, 0.3f, 0.4f, o->Light); break;
+    }
+    if (EquipmentLevelSet <= 15)
+    {
+        const int cadence = EquipmentLevelSet < 13 ? 14 - EquipmentLevelSet : 1;
+        if (rand_fps_check(cadence))
+        {
+            const float offset = EquipmentLevelSet < 13 ? 18.f : 20.f;
+            for (float y : {-offset, 0.f, offset})
+            {
+                Vector(0.f, y, y == 0.f ? 70.f : 50.f, p);
+                b->TransformPosition(o->BoneTransform[0], p, Position, true);
+                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
+            }
+        }
+    }
+    VectorCopy(Light, o->Light);
+}
+
+void RenderFullSetFlares(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    auto& Light = scratch.light;
+    constexpr int kEquipmentSparkleReferenceFrames = 20;
+    if (!rand_fps_check(kEquipmentSparkleReferenceFrames))
+        return;
+    VectorCopy(o->Light, Light);
+    Vector(1.f, 1.f, 1.f, o->Light);
+
+    if (EquipmentLevelSet == 10)
+    {
+        CreateParticle(BITMAP_FLARE, o->Position, o->Angle, o->Light, 0, 0.19f, o);
+    }
+    else if (EquipmentLevelSet == 11)
+    {
+        if (rand_fps_check(8))
+        {
+            CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 0, o);
+        }
+        else
+        {
+            CreateParticle(BITMAP_FLARE, o->Position, o->Angle, o->Light, 0, 0.19f, o);
+        }
+    }
+    else if (EquipmentLevelSet == 12)
+    {
+        if (rand_fps_check(6))
+        {
+            CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 18, o, 20, -1, 0);
+            CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 18, o, 20, -1, 1);
+        }
+        else if (rand_fps_check(3))
+        {
+            CreateParticle(BITMAP_FLARE, o->Position, o->Angle, o->Light, 0, 0.19f, o);
+        }
+    }
+    else if (EquipmentLevelSet >= 13 && EquipmentLevelSet <= 15)
+    {
+        if (rand_fps_check(6))
+        {
+            CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 18, o, 20, -1, 0);
+            CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 18, o, 20, -1, 1);
+        }
+
+        if (rand_fps_check(4))
+        {
+            CreateParticle(BITMAP_FLARE, o->Position, o->Angle, o->Light, 0, 0.19f, o);
+            CreateJoint(BITMAP_FLARE + 1, o->Position, o->Position, o->Angle, 7, o, 20, 40, 1);
+        }
+    }
+    VectorCopy(Light, o->Light);
+}
+
+void RenderFullSetEyeGlow(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    if (EquipmentLevelSet == 15 && g_pOption->GetRenderLevel() >= 4 && rand_fps_check(1))
+    {
+        //left
+        vec3_t vColor;
+        Vector(13.0f, 10.0f, 3.0f, p);
+        b->TransformPosition(o->BoneTransform[20], p, Position, true);
+        VectorCopy(Position, o->EyeLeft);
+
+        Vector(0.09f, 0.09f, 0.8f, vColor);
+        CreateJoint(BITMAP_JOINT_ENERGY, Position, o->Position, o->Angle, 55, o, 6.0f, -1, 0, 0, -1,
+                    vColor);
+        auto fRad = (float)sinf((WorldTime) * 0.002f);
+        Vector(0.2f, 0.4f, 0.8f, vColor);
+        CreateSprite(BITMAP_SHINY + 6, Position, 0.5f * fRad, vColor, o);
+
+        Vector(0.1f, 0.15f, 1.0f, vColor);
+        CreateSprite(BITMAP_PIN_LIGHT, Position, 1.3f * fRad + 0.5f, vColor, o, 100.0f);
+
+        // right
+        Vector(13.0f, 10.0f, -3.0f, p);
+        b->TransformPosition(o->BoneTransform[20], p, Position, true);
+        VectorCopy(Position, o->EyeRight);
+
+        Vector(0.09f, 0.09f, 0.8f, vColor);
+        CreateJoint(BITMAP_JOINT_ENERGY, Position, o->Position, o->Angle, 56, o, 6.0f, -1, 0, 0, -1,
+                    vColor);
+
+        Vector(0.2f, 0.4f, 0.8f, vColor);
+        CreateSprite(BITMAP_SHINY + 6, Position, 0.5f * fRad, vColor, o);
+
+        Vector(0.1f, 0.15f, 1.0f, vColor);
+        CreateSprite(BITMAP_PIN_LIGHT, Position, 1.3f * fRad + 0.5f, vColor, o, 80.0f);
+    }
+}
+
+void RenderPlayerModelAuras(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    const bool fullset = scratch.fullset;
+    Vector(0.f, 0.f, 0.f, p);
+
+    if (c->Class == CLASS_SOULMASTER)
+    {
+        if (!g_isCharacterBuff(o, eBuff_Cloaking))
+        {
+            Vector(-4.f, 11.f, 0.f, p);
+            Vector(1.f, 1.f, 1.f, Light);
+            b->TransformPosition(o->BoneTransform[19], p, Position, true);
+            //CreateSprite(BITMAP_SPARK+1,Position,0.6f,Light,NULL); //Effect Point Armor SM
+
+            float scale = sinf(WorldTime * 0.001f) * 0.4f;
+            //CreateSprite(BITMAP_SHINY+1,Position,scale,Light,NULL); //Effect Point Armor SM
+        }
+    }
+    if (o->CurrentAction == PLAYER_SKILL_FLASH || o->CurrentAction == PLAYER_ATTACK_RIDE_ATTACK_FLASH ||
+        o->CurrentAction == PLAYER_FENRIR_ATTACK_DARKLORD_FLASH)
+    {
+        // A non-party Flash caster skips the remaining player-model auras in this frame.
+        if (!RenderFlashCastAura(scratch))
+            return;
+    }
+    else if (o->CurrentAction == PLAYER_SKILL_LIGHTNING_ORB ||
+             o->CurrentAction == PLAYER_SKILL_LIGHTNING_ORB_UNI ||
+             o->CurrentAction == PLAYER_SKILL_LIGHTNING_ORB_DINO ||
+             o->CurrentAction == PLAYER_SKILL_LIGHTNING_ORB_FENRIR)
+    {
+        RenderLightningOrbCastAura(scratch);
+    }
+    else if (o->CurrentAction >= PLAYER_SKILL_SLEEP && o->CurrentAction <= PLAYER_SKILL_SLEEP_FENRIR)
+    {
+        RenderSummonerCastAura(scratch);
+    }
+    else if (o->CurrentAction == PLAYER_SKILL_CHAIN_LIGHTNING)
+    {
+        RenderChainLightningCastAura(scratch);
+    }
+
+    RenderCombatPowerBuffs(scratch);
+    RenderSealAndStaffBuffs(scratch);
+    RenderSummonerControlDebuffs(scratch);
+    RenderSummonedDamageAndMagicBuff(scratch);
+    if (gMapManager.InChaosCastle())
+        return;
+
+    RenderExtendedStateSparkle(scratch);
+    if (!fullset || g_pOption->GetRenderLevel() < 2)
+        return;
+
+    PartObjectColor(c->BodyPart[5].Type, o->Alpha, 0.5f, Light);
+    RenderFullSetBoneGlows(scratch);
+    RenderFullSetBootAura(scratch);
+    if (EquipmentLevelSet > 9)
+    {
+        RenderFullSetFlares(scratch);
+        RenderFullSetEyeGlow(scratch);
+    }
+}
+
+void RenderDevilSquareNpcGlow(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    Luminosity = (float)sinf((WorldTime) * 0.002f) * 0.35f + 0.65f;
+
+    float Scale = 0.3f;
+    Vector(Luminosity, Luminosity, Luminosity, Light);
+
+    Vector(3.5f, -12.f, 10.f, p);
+    b->TransformPosition(o->BoneTransform[20], p, Position, 1);
+    CreateSprite(BITMAP_LIGHTNING + 1, Position, Scale, Light, o, (WorldTime / 50.0f));
+    CreateSprite(BITMAP_LIGHTNING + 1, Position, Scale, Light, o, ((-WorldTime) / 50.0f));
+
+    if (rand_fps_check(30))
+    {
+        p[0] = Position[0] + rand() % 100 - 50;
+        p[1] = Position[1] + rand() % 100 - 50;
+        p[2] = Position[2] + rand() % 100 - 50;
+
+        CreateJoint(BITMAP_JOINT_ENERGY, p, Position, o->Angle, 6, NULL, 20.f);
+    }
+}
+
+void RenderCastleGateNpcGlow(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& Light = scratch.light;
+    vec3_t vPos, vRelative;
+    float  fLumi, fScale;
+
+    fLumi = (sinf(WorldTime * 0.002f) + 2.0f) * 0.5f;
+    Vector(fLumi * 1.0f, fLumi * 0.5f, fLumi * 0.3f, Light);
+    fScale = fLumi / 2.0f;
+
+    Vector(4.0f, 3.0f, -4.0f, vRelative);
+    b->TransformPosition(o->BoneTransform[2], vRelative, vPos, true);
+
+    CreateSprite(BITMAP_LIGHT, vPos, fScale, Light, o);
+    CreateSprite(BITMAP_KANTURU_2ND_EFFECT1, vPos, fScale, Light, o);
+
+    Vector(5.0f, 3.0f, 2.0f, vRelative);
+    b->TransformPosition(o->BoneTransform[4], vRelative, vPos, true);
+
+    CreateSprite(BITMAP_LIGHT, vPos, fScale, Light, o);
+    CreateSprite(BITMAP_KANTURU_2ND_EFFECT1, vPos, fScale, Light, o);
+
+    if (rand_fps_check(4))
+    {
+        Vector(-20.0f, 10.0f, 0.0f, vRelative);
+        b->TransformPosition(o->BoneTransform[3], vRelative, vPos, true);
+
+        vec3_t Angle;
+        VectorCopy(o->Angle, Angle);
+        Angle[0] += 120.0f;
+        Angle[2] -= 60.0f;
+
+        Vector(1.0f, 1.0f, 1.0f, Light);
+
+        CreateParticle(BITMAP_FLAME, vPos, Angle, Light, 10, o->Scale / 2);
+    }
+}
+
+void RenderShadowModelGlow(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& p = scratch.relative;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    auto& Luminosity = scratch.luminosity;
+    Vector(0.f, 0.f, 0.f, p);
+    Luminosity = 1.f;
+    if (c->Level == 0)
+    {
+        Vector(Luminosity * 1.f, Luminosity * 1.f, Luminosity * 1.f, Light);
+    }
+    else
+    {
+        Vector(Luminosity * 1.f, Luminosity * 0.4f, Luminosity * 0.f, Light);
+        Vector(Luminosity * 0.2f, Luminosity * 0.7f, Luminosity * 0.1f, Light);
+    }
+
+    for (int i = 0; i < b->NumBones; i++)
+    {
+        if (b->Bones[i].Dummy || (i >= 15 && i <= 20) || (i >= 27 && i <= 32))
+            continue;
+
+        b->TransformPosition(o->BoneTransform[i], p, Position, true);
+        if (c->Level == 0)
+            CreateSprite(BITMAP_SHINY + 1, Position, 2.5f, Light, o, 0.f, 1);
+        else
+            CreateSprite(BITMAP_MAGIC + 1, Position, 0.8f, Light, o, 0.f);
+        if (rand_fps_check(4) && o->CurrentAction >= MONSTER01_ATTACK1 &&
+            o->CurrentAction <= MONSTER01_ATTACK2)
+        {
+            CreateParticle(BITMAP_ENERGY, Position, o->Angle, Light);
+        }
+    }
+}
+
+void RenderSeedMasterFlare(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    float fLumi, fScale;
+    fScale = 2.0f;
+    b->TransformByObjectBone(Position, o, 39);
+
+    fLumi = (sinf(WorldTime * 0.001f) + 1.0f) * 0.3f + 0.4f;
+    Vector(fLumi * 0.5f, fLumi * 0.5f, fLumi * 0.5f, Light);
+    CreateSprite(BITMAP_FLARE, Position, fScale, Light, o);
+}
+
+void RenderSeedInvestigatorFlare(AvatarRenderScratch& scratch)
+{
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    auto& Position = scratch.position;
+    auto& Light = scratch.light;
+    float fLumi, fScale;
+    fScale = 1.0f;
+    for (int i = 69; i <= 70; ++i)
+    {
+        b->TransformByObjectBone(Position, o, i);
+
+        fLumi = (sinf(WorldTime * 0.001f) + 1.0f) * 0.3f + 0.4f;
+        Vector(fLumi * 0.5f, fLumi * 0.5f, fLumi * 0.5f, Light);
+        CreateSprite(BITMAP_FLARE_BLUE, Position, fScale, Light, o);
+    }
+}
+
+void TryRenderMapMonsterAura(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
+    auto* b = scratch.model;
+    if (RenderHellasMonsterVisual(c, o, b))
+        return;
+    if (battleCastle::RenderBattleCastleMonsterVisual(c, o, b))
+        return;
+    if (M31HuntingGround::RenderHuntingGroundMonsterVisual(c, o, b))
+        return;
+    if (M34CryingWolf2nd::RenderCryingWolf2ndMonsterVisual(c, o, b))
+        return;
+    if (M34CryWolf1st::RenderCryWolf1stMonsterVisual(c, o, b))
+        return;
+    if (M33Aida::RenderAidaMonsterVisual(c, o, b))
+        return;
+    if (M37Kanturu1st::RenderKanturu1stMonsterVisual(c, o, b))
+        return;
+    if (M38Kanturu2nd::Render_Kanturu2nd_MonsterVisual(c, o, b))
+        return;
+    if (M39Kanturu3rd::RenderKanturu3rdMonsterVisual(c, o, b))
+        return;
+    if (SEASON3A::CGM3rdChangeUp::Instance().RenderBalgasBarrackMonsterVisual(c, o, b))
+        return;
+    if (g_CursedTemple->RenderMonsterVisual(c, o, b))
+        return;
+    if (SEASON3B::GMNewTown::RenderMonsterVisual(c, o, b))
+        return;
+    if (SEASON3C::GMSwampOfQuiet::RenderMonsterVisual(c, o, b))
+        return;
+    if (TheMapProcess().RenderMonsterVisual(c, o, b) == true)
+        return;
+}
+
+void RenderCharacterModelBuffs(AvatarRenderScratch& scratch)
+{
+    auto* c = scratch.character;
+    auto* o = scratch.object;
     switch (o->Type)
     {
         case MODEL_PLAYER:
-            Vector(0.f, 0.f, 0.f, p);
-
-            if (c->Class == CLASS_SOULMASTER)
-            {
-                if (!g_isCharacterBuff(o, eBuff_Cloaking))
-                {
-                    Vector(-4.f, 11.f, 0.f, p);
-                    Vector(1.f, 1.f, 1.f, Light);
-                    b->TransformPosition(o->BoneTransform[19], p, Position, true);
-                    //CreateSprite(BITMAP_SPARK+1,Position,0.6f,Light,NULL); //Effect Point Armor SM
-
-                    float scale = sinf(WorldTime * 0.001f) * 0.4f;
-                    //CreateSprite(BITMAP_SHINY+1,Position,scale,Light,NULL); //Effect Point Armor SM
-                }
-            }
-            if (o->CurrentAction == PLAYER_SKILL_FLASH || o->CurrentAction == PLAYER_ATTACK_RIDE_ATTACK_FLASH ||
-                o->CurrentAction == PLAYER_FENRIR_ATTACK_DARKLORD_FLASH)
-            {
-                if (gCharacterManager.GetBaseClass(c->Class) == CLASS_DARK_LORD ||
-                    o->CurrentAction == PLAYER_ATTACK_RIDE_ATTACK_FLASH ||
-                    o->CurrentAction == PLAYER_FENRIR_ATTACK_DARKLORD_FLASH)
-                {
-                    if (o->AnimationFrame >= 1.2f && o->AnimationFrame < 1.6f)
-                    {
-                        vec3_t Angle;
-                        Vector(1.f, 0.f, 0.f, Angle);
-                        CreateEffect(BITMAP_GATHERING, o->Position, o->Angle, o->Light, 2, o);
-
-                        PlayBuffer(SOUND_ELEC_STRIKE_READY);
-                    }
-
-                    if (o->AnimationFrame < 2.f)
-                    {
-                        if (PartyNumber > 0 /*&& rand_fps_check(2)*/)
-                        {
-                            if (g_pPartyManager->IsPartyMemberChar(c) == false)
-                                break;
-
-                            for (int i = 0; i < PartyNumber; ++i)
-                            {
-                                PARTY_t* p = &Party[i];
-                                if (p->index < 0 || p->index >= MAX_CHARACTERS_CLIENT)
-                                    continue;
-
-                                CHARACTER* tc = &CharactersClient[p->index];
-                                if (tc != c)
-                                {
-                                    VectorCopy(tc->Object.Position, Position);
-                                    Position[2] += 150.f;
-                                    CreateJoint(BITMAP_JOINT_ENERGY, Position, Position, o->Angle, 12, o, 20.f);
-                                    CreateJoint(BITMAP_JOINT_ENERGY, Position, Position, o->Angle, 13, o, 20.f);
-                                }
-                            }
-                        }
-                    }
-
-                    if (o->AnimationFrame >= 7 && o->AnimationFrame < 8)
-                    {
-                        vec3_t Angle, Light;
-
-                        if (c->Weapon[0].LinkBone >= 0 && c->Weapon[0].LinkBone < b->NumBones)
-                            b->TransformPosition(o->BoneTransform[c->Weapon[0].LinkBone], p, Position, true);
-                        else
-                            VectorCopy(o->Position, Position);
-
-                        Vector(0.8f, 0.5f, 1.f, Light);
-                        Vector(180.f, 45.f, 0.f, Angle);
-                        CreateEffect(MODEL_DARKLORD_SKILL, Position, Angle, Light, 2);
-
-                        Vector(0.f, 0.f, o->Angle[2], Angle);
-                        CreateEffect(MODEL_DARKLORD_SKILL, Position, Angle, Light, 2);
-                    }
-                }
-                else
-                {
-                    if (g_isCharacterBuff(o, eBuff_Cloaking) &&
-                        c->Weapon[0].LinkBone >= 0 && c->Weapon[0].LinkBone < b->NumBones)
-                    {
-                        b->TransformPosition(o->BoneTransform[c->Weapon[0].LinkBone], p, Position, true);
-                        Vector(0.1f, 0.1f, 1.f, Light);
-                        float Scale = o->AnimationFrame * 0.1f;
-                        CreateSprite(BITMAP_LIGHTNING + 1, Position, Scale * 0.3f, Light, o);
-                        CreateSprite(BITMAP_LIGHTNING + 1, Position, Scale * 1.f, o->Light, o, -(int)WorldTime * 0.1f);
-                        CreateSprite(BITMAP_LIGHTNING + 1, Position, Scale * 2.5f, o->Light, o, (int)WorldTime * 0.1f);
-                    }
-                }
-            }
-            else if (o->CurrentAction == PLAYER_SKILL_LIGHTNING_ORB ||
-                     o->CurrentAction == PLAYER_SKILL_LIGHTNING_ORB_UNI ||
-                     o->CurrentAction == PLAYER_SKILL_LIGHTNING_ORB_DINO ||
-                     o->CurrentAction == PLAYER_SKILL_LIGHTNING_ORB_FENRIR)
-            {
-                vec3_t vLight, vRelativePos, vWorldPos;
-                Vector(1.0f, 1.0f, 1.0f, vLight);
-                Vector(0.f, 0.f, 0.f, vRelativePos);
-                Vector(0.f, 0.f, 0.f, vWorldPos);
-                // 27 "Bip01 R Forearm"
-                b->TransformPosition(o->BoneTransform[27], vRelativePos, vWorldPos, true);
-
-                Vector(0.2f, 0.2f, 1.0f, vLight);
-                CreateEffect(MODEL_FENRIR_THUNDER, vWorldPos, o->Angle, vLight, 2, o);
-                CreateEffect(MODEL_FENRIR_THUNDER, vWorldPos, o->Angle, vLight, 2, o);
-            }
-            else if (o->CurrentAction >= PLAYER_SKILL_SLEEP && o->CurrentAction <= PLAYER_SKILL_SLEEP_FENRIR)
-            {
-                auto iSkillType = CharacterAttribute->Skill[Hero->CurrentSkill];
-
-                vec3_t vLight, vRelativePos, vWorldPos;
-                Vector(1.0f, 1.0f, 1.0f, vLight);
-                Vector(0.f, 0.f, 0.f, vRelativePos);
-                Vector(0.f, 0.f, 0.f, vWorldPos);
-                b->TransformPosition(o->BoneTransform[37], vRelativePos, vWorldPos, true);  // "Bip01 L Hand"
-
-                float fRot = (WorldTime * 0.0006f) * 360.0f;
-
-                // shiny
-                if (iSkillType == AT_SKILL_ALICE_SLEEP || iSkillType == AT_SKILL_ALICE_SLEEP_STR)
-                {
-                    Vector(0.5f, 0.2f, 0.8f, vLight);
-                }
-                else if (iSkillType == AT_SKILL_ALICE_BLIND)
-                {
-                    Vector(1.0f, 1.0f, 1.0f, vLight);
-                }
-                else if (iSkillType == AT_SKILL_ALICE_THORNS)
-                {
-                    Vector(0.8f, 0.5f, 0.2f, vLight);
-                }
-                else if (iSkillType == AT_SKILL_ALICE_BERSERKER || iSkillType == AT_SKILL_ALICE_BERSERKER_STR)
-                {
-                    Vector(1.0f, 0.1f, 0.2f, vLight);
-                }
-                else if (iSkillType == AT_SKILL_ALICE_WEAKNESS)
-                {
-                    Vector(0.8f, 0.1f, 0.1f, vLight);
-                }
-                else if (iSkillType == AT_SKILL_ALICE_ENERVATION)
-                {
-                    Vector(0.25f, 1.0f, 0.7f, vLight);
-                }
-
-                if (iSkillType == AT_SKILL_ALICE_SLEEP || iSkillType == AT_SKILL_ALICE_SLEEP_STR ||
-                    iSkillType == AT_SKILL_ALICE_THORNS || iSkillType == AT_SKILL_ALICE_BERSERKER ||
-                    iSkillType == AT_SKILL_ALICE_BERSERKER_STR || iSkillType == AT_SKILL_ALICE_WEAKNESS ||
-                    iSkillType == AT_SKILL_ALICE_ENERVATION)
-                {
-                    CreateSprite(BITMAP_SHINY + 5, vWorldPos, 1.0f, vLight, o, fRot);
-                    CreateSprite(BITMAP_SHINY + 5, vWorldPos, 0.7f, vLight, o, -fRot);
-                }
-                else if (iSkillType == AT_SKILL_ALICE_BLIND)
-                {
-                    CreateSprite(BITMAP_SHINY + 5, vWorldPos, 1.0f, vLight, o, fRot, 1);
-                    CreateSprite(BITMAP_SHINY + 5, vWorldPos, 0.7f, vLight, o, -fRot, 1);
-                }
-
-                // pin_light
-                if (iSkillType == AT_SKILL_ALICE_SLEEP || iSkillType == AT_SKILL_ALICE_SLEEP_STR)
-                {
-                    Vector(0.7f, 0.0f, 0.8f, vLight);
-                }
-                else if (iSkillType == AT_SKILL_ALICE_BLIND)
-                {
-                    Vector(1.0f, 1.0f, 1.0f, vLight);
-                }
-                else if (iSkillType == AT_SKILL_ALICE_THORNS)
-                {
-                    Vector(0.8f, 0.5f, 0.2f, vLight);
-                }
-                else if (iSkillType == AT_SKILL_ALICE_BERSERKER || iSkillType == AT_SKILL_ALICE_BERSERKER_STR)
-                {
-                    Vector(1.0f, 0.1f, 0.2f, vLight);
-                }
-                else if (iSkillType == AT_SKILL_ALICE_WEAKNESS)
-                {
-                    Vector(0.8f, 0.1f, 0.1f, vLight);
-                }
-                else if (iSkillType == AT_SKILL_ALICE_ENERVATION)
-                {
-                    Vector(0.25f, 1.f, 0.7f, vLight);
-                }
-
-                if (iSkillType == AT_SKILL_ALICE_SLEEP || iSkillType == AT_SKILL_ALICE_SLEEP_STR ||
-                    iSkillType == AT_SKILL_ALICE_THORNS || iSkillType == AT_SKILL_ALICE_BERSERKER ||
-                    iSkillType == AT_SKILL_ALICE_BERSERKER_STR || iSkillType == AT_SKILL_ALICE_WEAKNESS ||
-                    iSkillType == AT_SKILL_ALICE_ENERVATION)
-                {
-                    CreateSprite(BITMAP_PIN_LIGHT, vWorldPos, 1.7f, vLight, o, (float)(rand() % 360));
-                    CreateSprite(BITMAP_PIN_LIGHT, vWorldPos, 1.5f, vLight, o, (float)(rand() % 360));
-                }
-                else if (iSkillType == AT_SKILL_ALICE_BLIND)
-                {
-                    CreateSprite(BITMAP_PIN_LIGHT, vWorldPos, 1.7f, vLight, o, (float)(rand() % 360), 1);
-                    CreateSprite(BITMAP_PIN_LIGHT, vWorldPos, 1.5f, vLight, o, (float)(rand() % 360), 1);
-                }
-
-                // cra04, clud64
-                if (iSkillType == AT_SKILL_ALICE_SLEEP || iSkillType == AT_SKILL_ALICE_SLEEP_STR)
-                {
-                    Vector(0.6f, 0.1f, 0.8f, vLight);
-                }
-                else if (iSkillType == AT_SKILL_ALICE_BLIND)
-                {
-                    Vector(1.0f, 1.0f, 1.0f, vLight);
-                }
-                else if (iSkillType == AT_SKILL_ALICE_THORNS)
-                {
-                    Vector(0.8f, 0.5f, 0.2f, vLight);
-                }
-                else if (iSkillType == AT_SKILL_ALICE_BERSERKER || iSkillType == AT_SKILL_ALICE_BERSERKER_STR)
-                {
-                    Vector(1.0f, 0.1f, 0.2f, vLight);
-                }
-                else if (iSkillType == AT_SKILL_ALICE_WEAKNESS)
-                {
-                    Vector(0.8f, 0.1f, 0.1f, vLight);
-                }
-                else if (iSkillType == AT_SKILL_ALICE_ENERVATION)
-                {
-                    Vector(0.25f, 1.f, 0.7f, vLight);
-                }
-                if (rand_fps_check(1))
-                {
-                    if (iSkillType == AT_SKILL_ALICE_SLEEP || iSkillType == AT_SKILL_ALICE_SLEEP_STR ||
-                        iSkillType == AT_SKILL_ALICE_THORNS || iSkillType == AT_SKILL_ALICE_BERSERKER ||
-                        iSkillType == AT_SKILL_ALICE_BERSERKER_STR || iSkillType == AT_SKILL_ALICE_WEAKNESS ||
-                        iSkillType == AT_SKILL_ALICE_ENERVATION)
-                    {
-                        CreateParticle(BITMAP_LIGHT + 2, vWorldPos, o->Angle, vLight, 0, 1.0f);
-                        CreateParticle(BITMAP_CLUD64, vWorldPos, o->Angle, vLight, 3, 0.5f);
-                    }
-                    else if (iSkillType == AT_SKILL_ALICE_BLIND)
-                    {
-                        CreateParticle(BITMAP_LIGHT + 2, vWorldPos, o->Angle, vLight, 4, 1.0f);
-                        CreateParticle(BITMAP_CLUD64, vWorldPos, o->Angle, vLight, 5, 0.5f);
-                    }
-                }
-            }
-            // ChainLighting
-            else if (o->CurrentAction == PLAYER_SKILL_CHAIN_LIGHTNING)
-            {
-                vec3_t vRelativePos, vWorldPos, vLight;
-                Vector(0.f, 0.f, 0.f, vRelativePos);
-                Vector(0.4f, 0.4f, 0.8f, vLight);
-
-                b->TransformPosition(o->BoneTransform[37], vRelativePos, vWorldPos, true);  // "Bip01 L Hand"
-
-                if (rand_fps_check(1))
-                {
-                    CreateEffect(MODEL_FENRIR_THUNDER, vWorldPos, o->Angle, vLight, 2, o);
-                    CreateEffect(MODEL_FENRIR_THUNDER, vWorldPos, o->Angle, vLight, 2, o);
-                }
-
-                CreateSprite(BITMAP_LIGHT, vWorldPos, 1.5f, vLight, o, 0.f);
-
-                b->TransformPosition(o->BoneTransform[28], vRelativePos, vWorldPos, true);  // "Bip01 R Hand"
-                if (rand_fps_check(1))
-                {
-                    CreateEffect(MODEL_FENRIR_THUNDER, vWorldPos, o->Angle, vLight, 2, o);
-                    CreateEffect(MODEL_FENRIR_THUNDER, vWorldPos, o->Angle, vLight, 2, o);
-                }
-
-                CreateSprite(BITMAP_LIGHT, vWorldPos, 1.5f, vLight, o, 0.f);
-            }
-
-            if (g_isCharacterBuff(o, eBuff_Attack) || g_isCharacterBuff(o, eBuff_HelpNpc))
-            {
-                if (!g_isCharacterBuff(o, eBuff_Cloaking))
-                {
-                    for (int i = 0; i < 2; i++)
-                    {
-                        if (c->Weapon[i].Type == -1 || c->Weapon[i].LinkBone < 7 ||
-                            c->Weapon[i].LinkBone >= b->NumBones)
-                            continue;
-                        Luminosity = (float)(rand() % 30 + 70) * 0.01f;
-                        Vector(Luminosity * 1.f, Luminosity * 0.3f, Luminosity * 0.2f, Light);
-                        b->TransformPosition(o->BoneTransform[c->Weapon[i].LinkBone], p, Position, true);
-                        CreateSprite(BITMAP_SHINY + 1, Position, 1.5f, Light, o);
-                        b->TransformPosition(o->BoneTransform[c->Weapon[i].LinkBone - 6], p, Position, true);
-                        CreateSprite(BITMAP_SHINY + 1, Position, 1.5f, Light, o);
-                        b->TransformPosition(o->BoneTransform[c->Weapon[i].LinkBone - 7], p, Position, true);
-                        CreateSprite(BITMAP_SHINY + 1, Position, 1.5f, Light, o);
-                    }
-                    if (!SearchJoint(MODEL_SPEARSKILL, o, 4) && !SearchJoint(MODEL_SPEARSKILL, o, 9))
-                    {
-                        for (int i = 0; i < 5; i++)
-                        {
-                            CreateJoint(MODEL_SPEARSKILL, o->Position, o->Position, o->Angle, 4, o, 20.0f, -1, 0, 0,
-                                        c->TargetCharacter);
-                        }
-                    }
-                }
-            }
-            else if (g_isCharacterBuff(o, eBuff_Defense))
-            {
-                if (!g_isCharacterBuff(o, eBuff_Cloaking))
-                {
-                    if (SearchJoint(MODEL_SPEARSKILL, o, 4) == false && SearchJoint(MODEL_SPEARSKILL, o, 9) == false)
-                    {
-                        for (int i = 0; i < 5; ++i)
-                        {
-                            CreateJoint(MODEL_SPEARSKILL, o->Position, o->Position, o->Angle, 4, o, 20.0f, -1, 0, 0,
-                                        c->TargetCharacter);
-                        }
-                    }
-                }
-            }
-
-            if (g_isCharacterBuff((&c->Object), eBuff_PcRoomSeal1) ||
-                g_isCharacterBuff((&c->Object), eBuff_PcRoomSeal2) ||
-                g_isCharacterBuff((&c->Object), eBuff_PcRoomSeal3) || g_isCharacterBuff((&c->Object), eBuff_Seal1) ||
-                g_isCharacterBuff((&c->Object), eBuff_Seal2) || g_isCharacterBuff((&c->Object), eBuff_Seal3) ||
-                g_isCharacterBuff((&c->Object), eBuff_Seal4))
-            {
-                if (SearchJoint(MODEL_SPEARSKILL, o, 10) == false && SearchJoint(MODEL_SPEARSKILL, o, 11) == false)
-                {
-                    for (int i = 0; i < 3; ++i)
-                    {
-                        CreateJoint(MODEL_SPEARSKILL, o->Position, o->Position, o->Angle, 10, o, 12.0f, -1, 0, 0,
-                                    c->Key);
-                    }
-                }
-            }
-            else
-            {
-                DeleteJoint(MODEL_SPEARSKILL, o, 10);
-                DeleteJoint(MODEL_SPEARSKILL, o, 11);
-            }
-            if (g_isCharacterBuff((&c->Object), eBuff_Thorns))
-            {
-                if (SearchJoint(BITMAP_FLARE, o, 43) == false)
-                {
-                    vec3_t vLight;
-                    Vector(0.9f, 0.6f, 0.1f, vLight);
-                    CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 43, o, 50.f, 0, 0, 0, 0, vLight);
-                }
-            }
-            else
-            {
-                DeleteJoint(BITMAP_FLARE, o, 43);
-            }
-
-            if (g_isCharacterBuff((&c->Object), eBuff_Berserker))
-            {
-                if (!SearchEffect(BITMAP_ORORA, o, 0))
-                {
-                    vec3_t vLight[2];
-                    Vector(0.9f, 0.0f, 0.1f, vLight[0]);
-                    Vector(1.0f, 1.0f, 1.0f, vLight[1]);
-                    for (int i = 0; i < 4; ++i)
-                    {
-                        CreateEffect(BITMAP_ORORA, o->Position, o->Angle, vLight[0], i, o);
-                        if (i == 2 || i == 3)
-                            CreateEffect(BITMAP_SPARK + 2, o->Position, o->Angle, vLight[1], i, o);
-                    }
-                    CreateEffect(BITMAP_LIGHT_MARKS, o->Position, o->Angle, vLight[0], 0, o);
-                }
-            }
-            else
-            {
-                for (int i = 0; i < 4; ++i)
-                {
-                    DeleteEffect(BITMAP_ORORA, o, i);
-                    if (i == 2 || i == 3)
-                        DeleteEffect(BITMAP_SPARK + 2, o, i);
-                }
-                DeleteEffect(BITMAP_LIGHT_MARKS, o);
-            }
-
-            if (g_isCharacterBuff((&c->Object), eDeBuff_Blind))
-            {
-                if (SearchEffect(MODEL_ALICE_BUFFSKILL_EFFECT, o, 3) == false)
-                {
-                    vec3_t vLight;
-                    Vector(1.0f, 1.f, 1.f, vLight);
-                    CreateEffect(MODEL_ALICE_BUFFSKILL_EFFECT, o->Position, o->Angle, vLight, 3, o);
-                }
-            }
-            else
-            {
-                DeleteEffect(MODEL_ALICE_BUFFSKILL_EFFECT, o, 3);
-            }
-
-            if (g_isCharacterBuff((&c->Object), eDeBuff_Sleep))
-            {
-                if (SearchEffect(MODEL_ALICE_BUFFSKILL_EFFECT, o, 4) == false)
-                {
-                    vec3_t vLight;
-                    Vector(0.8f, 0.3f, 0.9f, vLight);
-                    CreateEffect(MODEL_ALICE_BUFFSKILL_EFFECT, o->Position, o->Angle, vLight, 4, o);
-                }
-            }
-            else
-            {
-                DeleteEffect(MODEL_ALICE_BUFFSKILL_EFFECT, o, 4);
-            }
-
-            if (g_isCharacterBuff((&c->Object), eDeBuff_AttackDown))
-            {
-                if (!SearchEffect(BITMAP_SHINY + 6, o, 1))
-                {
-                    vec3_t vLight;
-                    Vector(1.4f, 0.2f, 0.2f, vLight);
-                    CreateEffect(BITMAP_SHINY + 6, o->Position, o->Angle, vLight, 1, o, -1, 0, 0, 0, 0.5f);
-                    CreateEffect(BITMAP_PIN_LIGHT, o->Position, o->Angle, vLight, 1, o, -1, 0, 0, 0, 1.f);
-                }
-            }
-            else
-            {
-                DeleteEffect(BITMAP_SHINY + 6, o, 1);
-                DeleteEffect(BITMAP_PIN_LIGHT, o, 1);
-            }
-
-            if (g_isCharacterBuff((&c->Object), eDeBuff_DefenseDown))
-            {
-                if (!SearchEffect(BITMAP_SHINY + 6, o, 2))
-                {
-                    vec3_t vLight;
-                    Vector(0.25f, 1.0f, 0.7f, vLight);
-                    CreateEffect(BITMAP_SHINY + 6, o->Position, o->Angle, vLight, 2, o, -1, 0, 0, 0, 0.5f);
-                    CreateEffect(BITMAP_PIN_LIGHT, o->Position, o->Angle, vLight, 2, o, -1, 0, 0, 0, 1.f);
-                }
-            }
-            else
-            {
-                DeleteEffect(BITMAP_SHINY + 6, o, 2);
-                DeleteEffect(BITMAP_PIN_LIGHT, o, 2);
-            }
-
-            if (g_isCharacterBuff((&c->Object), eDeBuff_SahamuttDOT))
-            {
-                g_SummonSystem.CreateDamageOfTimeEffect(AT_SKILL_SUMMON_EXPLOSION, &c->Object);
-            }
-            else
-            {
-                g_SummonSystem.RemoveDamageOfTimeEffect(AT_SKILL_SUMMON_EXPLOSION, &c->Object);
-            }
-
-            if (g_isCharacterBuff((&c->Object), eDeBuff_NeilDOT))
-            {
-                g_SummonSystem.CreateDamageOfTimeEffect(AT_SKILL_SUMMON_REQUIEM, &c->Object);
-            }
-            else
-            {
-                g_SummonSystem.RemoveDamageOfTimeEffect(AT_SKILL_SUMMON_REQUIEM, &c->Object);
-            }
-
-            if (g_isCharacterBuff((&c->Object), eBuff_SwellOfMagicPower))
-            {
-                if (!g_isCharacterBuff((&c->Object), eBuff_Cloaking))
-                {
-                    if (!SearchEffect(MODEL_SWELL_OF_MAGICPOWER_BUFF_EFF, o, 0))
-                    {
-                        vec3_t vLight;
-                        Vector(0.7f, 0.2f, 0.9f, vLight);
-                        CreateEffect(MODEL_SWELL_OF_MAGICPOWER_BUFF_EFF, o->Position, o->Angle, vLight, 0, o);
-                    }
-                }
-            }
-            else
-            {
-                DeleteEffect(MODEL_SWELL_OF_MAGICPOWER_BUFF_EFF, o, 0);
-            }
-
-            if (gMapManager.InChaosCastle() == false)
-            {
-                if (c->ExtendState)
-                {
-                    if ((o->CurrentAction < PLAYER_WALK_MALE || o->CurrentAction == PLAYER_DARKLORD_STAND ||
-                         o->CurrentAction == PLAYER_STOP_RIDE_HORSE ||
-                         o->CurrentAction == PLAYER_STOP_TWO_HAND_SWORD_TWO) &&
-                        c->ExtendStateTime >= 100)
-                    {
-                        Vector(0.2f, 0.7f, 0.9f, Light);
-                        CreateEffect(BITMAP_LIGHT, o->Position, o->Angle, Light, 3, o);
-
-                        c->ExtendStateTime = 0;
-                    }
-                    // Reference-frame timer (threshold 100 = 4.0s at 25fps); accumulate
-                    // the frame factor so the idle sparkle cadence is fps-independent.
-                    c->ExtendStateTime += FPS_ANIMATION_FACTOR;
-                }
-
-                if (fullset && g_pOption->GetRenderLevel() >= 2)
-                {
-                    PartObjectColor(c->BodyPart[5].Type, o->Alpha, 0.5f, Light);
-
-                    if (!g_isCharacterBuff(o, eBuff_Cloaking))
-                    {
-                        for (int i = 0; i < 2; i++)
-                        {
-                            if (c->Weapon[i].Type == -1 || c->Weapon[i].LinkBone < 7 ||
-                                c->Weapon[i].LinkBone >= b->NumBones)
-                                continue;
-                            b->TransformPosition(o->BoneTransform[c->Weapon[i].LinkBone], p, Position, true);
-                            CreateSprite(BITMAP_LIGHT, Position, 1.3f, Light, o);
-                            b->TransformPosition(o->BoneTransform[c->Weapon[i].LinkBone - 6], p, Position, true);
-                            CreateSprite(BITMAP_LIGHT, Position, 1.3f, Light, o);
-                            b->TransformPosition(o->BoneTransform[c->Weapon[i].LinkBone - 7], p, Position, true);
-                            CreateSprite(BITMAP_LIGHT, Position, 1.3f, Light, o);
-                        }
-                    }
-                    if ((c->BodyPart[BODYPART_BOOTS].Type >= MODEL_DRAGON_KNIGHT_BOOTS &&
-                         c->BodyPart[BODYPART_BOOTS].Type <= MODEL_SUNLIGHT_BOOTS) ||
-                        c->BodyPart[BODYPART_BOOTS].Type == MODEL_AURA_BOOTS)
-                    {
-                        if (EquipmentLevelSet > 9)
-                        {
-                            VectorCopy(o->Light, Light);
-
-                            if (c->BodyPart[BODYPART_BOOTS].Type == MODEL_DRAGON_KNIGHT_BOOTS)
-                                Vector(0.65f, 0.3f, 0.1f, o->Light);
-                            if (c->BodyPart[BODYPART_BOOTS].Type == MODEL_VENOM_MIST_BOOTS)
-                                Vector(0.1f, 0.1f, 0.9f, o->Light);
-                            if (c->BodyPart[BODYPART_BOOTS].Type == MODEL_SYLPHID_RAY_BOOTS)
-                                Vector(0.0f, 0.32f, 0.24f, o->Light);
-                            if (c->BodyPart[BODYPART_BOOTS].Type == MODEL_VOLCANO_BOOTS)
-                                Vector(0.5f, 0.24f, 0.8f, o->Light);
-                            if (c->BodyPart[BODYPART_BOOTS].Type == MODEL_SUNLIGHT_BOOTS)
-                                Vector(0.6f, 0.4f, 0.0f, o->Light);
-                            if (c->BodyPart[BODYPART_BOOTS].Type == MODEL_AURA_BOOTS)
-                                Vector(0.6f, 0.3f, 0.4f, o->Light);
-                            if (EquipmentLevelSet == 10 && rand_fps_check(4))
-                            {
-                                Vector(0.0f, -18.0f, 50.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                                Vector(0.0f, 0.0f, 70.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                                Vector(0.0f, 18.0f, 50.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                            }
-                            else if (EquipmentLevelSet == 11 && rand_fps_check(3))
-                            {
-                                Vector(0.0f, -18.0f, 50.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                                Vector(0.0f, 0.0f, 70.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                                Vector(0.0f, 18.0f, 50.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                            }
-                            else if (EquipmentLevelSet == 12 && rand_fps_check(2))
-                            {
-                                Vector(0.0f, -18.0f, 50.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                                Vector(0.0f, 0.0f, 70.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                                Vector(0.0f, 18.0f, 50.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                            }
-                            else if (EquipmentLevelSet == 13 && rand_fps_check(1))
-                            {
-                                Vector(0.0f, -20.0f, 50.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                                Vector(0.0f, 0.0f, 70.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                                Vector(0.0f, 20.0f, 50.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                            }
-                            else if (EquipmentLevelSet == 14 && rand_fps_check(1))
-                            {
-                                Vector(0.0f, -20.0f, 50.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                                Vector(0.0f, 0.0f, 70.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                                Vector(0.0f, 20.0f, 50.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                            }
-                            else if (EquipmentLevelSet == 15 && rand_fps_check(1))
-                            {
-                                Vector(0.0f, -20.0f, 50.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                                Vector(0.0f, 0.0f, 70.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                                Vector(0.0f, 20.0f, 50.0f, p);
-                                b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                                CreateParticle(BITMAP_WATERFALL_2, Position, o->Angle, o->Light, 3);
-                            }
-
-                            VectorCopy(Light, o->Light);
-                        }
-                    }
-
-                    if (EquipmentLevelSet > 9)
-                    {
-                        constexpr int kEquipmentSparkleReferenceFrames = 20;
-                        if (rand_fps_check(kEquipmentSparkleReferenceFrames))
-                        {
-                            VectorCopy(o->Light, Light);
-                            Vector(1.f, 1.f, 1.f, o->Light);
-
-                            if (EquipmentLevelSet == 10)
-                            {
-                                CreateParticle(BITMAP_FLARE, o->Position, o->Angle, o->Light, 0, 0.19f, o);
-                            }
-                            else if (EquipmentLevelSet == 11)
-                            {
-                                if (rand_fps_check(8))
-                                {
-                                    CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 0, o);
-                                }
-                                else
-                                {
-                                    CreateParticle(BITMAP_FLARE, o->Position, o->Angle, o->Light, 0, 0.19f, o);
-                                }
-                            }
-                            else if (EquipmentLevelSet == 12)
-                            {
-                                if (rand_fps_check(6))
-                                {
-                                    CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 18, o, 20, -1, 0);
-                                    CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 18, o, 20, -1, 1);
-                                }
-                                else if (rand_fps_check(3))
-                                {
-                                    CreateParticle(BITMAP_FLARE, o->Position, o->Angle, o->Light, 0, 0.19f, o);
-                                }
-                            }
-                            else if (EquipmentLevelSet == 13)
-                            {
-                                if (rand_fps_check(6))
-                                {
-                                    CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 18, o, 20, -1, 0);
-                                    CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 18, o, 20, -1, 1);
-                                }
-
-                                if (rand_fps_check(4))
-                                {
-                                    CreateParticle(BITMAP_FLARE, o->Position, o->Angle, o->Light, 0, 0.19f, o);
-                                    CreateJoint(BITMAP_FLARE + 1, o->Position, o->Position, o->Angle, 7, o, 20, 40, 1);
-                                }
-                            }
-                            else if (EquipmentLevelSet == 14)
-                            {
-                                if (rand_fps_check(6))
-                                {
-                                    CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 18, o, 20, -1, 0);
-                                    CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 18, o, 20, -1, 1);
-                                }
-
-                                if (rand_fps_check(4))
-                                {
-                                    CreateParticle(BITMAP_FLARE, o->Position, o->Angle, o->Light, 0, 0.19f, o);
-                                    CreateJoint(BITMAP_FLARE + 1, o->Position, o->Position, o->Angle, 7, o, 20, 40, 1);
-                                }
-                            }
-                            else if (EquipmentLevelSet == 15)
-                            {
-                                if (rand_fps_check(6))
-                                {
-                                    CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 18, o, 20, -1, 0);
-                                    CreateJoint(BITMAP_FLARE, o->Position, o->Position, o->Angle, 18, o, 20, -1, 1);
-                                }
-
-                                if (rand_fps_check(4))
-                                {
-                                    CreateParticle(BITMAP_FLARE, o->Position, o->Angle, o->Light, 0, 0.19f, o);
-                                    CreateJoint(BITMAP_FLARE + 1, o->Position, o->Position, o->Angle, 7, o, 20, 40, 1);
-                                }
-                            }
-                            VectorCopy(Light, o->Light);
-                        }
-
-                        if (EquipmentLevelSet == 15 && g_pOption->GetRenderLevel() >= 4 && rand_fps_check(1))
-                        {
-                            //left
-                            vec3_t vColor;
-                            Vector(13.0f, 10.0f, 3.0f, p);
-                            b->TransformPosition(o->BoneTransform[20], p, Position, true);
-                            VectorCopy(Position, o->EyeLeft);
-
-                            Vector(0.09f, 0.09f, 0.8f, vColor);
-                            CreateJoint(BITMAP_JOINT_ENERGY, Position, o->Position, o->Angle, 55, o, 6.0f, -1, 0, 0, -1,
-                                        vColor);
-                            auto fRad = (float)sinf((WorldTime) * 0.002f);
-                            Vector(0.2f, 0.4f, 0.8f, vColor);
-                            CreateSprite(BITMAP_SHINY + 6, Position, 0.5f * fRad, vColor, o);
-
-                            Vector(0.1f, 0.15f, 1.0f, vColor);
-                            CreateSprite(BITMAP_PIN_LIGHT, Position, 1.3f * fRad + 0.5f, vColor, o, 100.0f);
-
-                            // right
-                            Vector(13.0f, 10.0f, -3.0f, p);
-                            b->TransformPosition(o->BoneTransform[20], p, Position, true);
-                            VectorCopy(Position, o->EyeRight);
-
-                            Vector(0.09f, 0.09f, 0.8f, vColor);
-                            CreateJoint(BITMAP_JOINT_ENERGY, Position, o->Position, o->Angle, 56, o, 6.0f, -1, 0, 0, -1,
-                                        vColor);
-
-                            Vector(0.2f, 0.4f, 0.8f, vColor);
-                            CreateSprite(BITMAP_SHINY + 6, Position, 0.5f * fRad, vColor, o);
-
-                            Vector(0.1f, 0.15f, 1.0f, vColor);
-                            CreateSprite(BITMAP_PIN_LIGHT, Position, 1.3f * fRad + 0.5f, vColor, o, 80.0f);
-                        }
-                    }
-                }
-            }
+            RenderPlayerModelAuras(scratch);
             break;
         case MODEL_BULL_FIGHTER:
         case MODEL_DEATH_COW:
@@ -13476,153 +13573,24 @@ void RenderCharacterModelBuffs(AvatarRenderScratch& scratch)
         case MODEL_NPC_SEVINA:
             RenderLight(o, BITMAP_LIGHT, 2.5f, 6, 0.f, 0.f, 0.f);
             break;
-        case MODEL_NPC_DEVILSQUARE: {
-            Luminosity = (float)sinf((WorldTime) * 0.002f) * 0.35f + 0.65f;
-
-            float Scale = 0.3f;
-            Vector(Luminosity, Luminosity, Luminosity, Light);
-
-            Vector(3.5f, -12.f, 10.f, p);
-            b->TransformPosition(o->BoneTransform[20], p, Position, 1);
-            CreateSprite(BITMAP_LIGHTNING + 1, Position, Scale, Light, o, (WorldTime / 50.0f));
-            CreateSprite(BITMAP_LIGHTNING + 1, Position, Scale, Light, o, ((-WorldTime) / 50.0f));
-
-            if (rand_fps_check(30))
-            {
-                p[0] = Position[0] + rand() % 100 - 50;
-                p[1] = Position[1] + rand() % 100 - 50;
-                p[2] = Position[2] + rand() % 100 - 50;
-
-                CreateJoint(BITMAP_JOINT_ENERGY, p, Position, o->Angle, 6, NULL, 20.f);
-            }
-        }
-        break;
-        case MODEL_NPC_CASTEL_GATE: {
-            vec3_t vPos, vRelative;
-            float  fLumi, fScale;
-
-            fLumi = (sinf(WorldTime * 0.002f) + 2.0f) * 0.5f;
-            Vector(fLumi * 1.0f, fLumi * 0.5f, fLumi * 0.3f, Light);
-            fScale = fLumi / 2.0f;
-
-            Vector(4.0f, 3.0f, -4.0f, vRelative);
-            b->TransformPosition(o->BoneTransform[2], vRelative, vPos, true);
-
-            CreateSprite(BITMAP_LIGHT, vPos, fScale, Light, o);
-            CreateSprite(BITMAP_KANTURU_2ND_EFFECT1, vPos, fScale, Light, o);
-
-            Vector(5.0f, 3.0f, 2.0f, vRelative);
-            b->TransformPosition(o->BoneTransform[4], vRelative, vPos, true);
-
-            CreateSprite(BITMAP_LIGHT, vPos, fScale, Light, o);
-            CreateSprite(BITMAP_KANTURU_2ND_EFFECT1, vPos, fScale, Light, o);
-
-            if (rand_fps_check(4))
-            {
-                Vector(-20.0f, 10.0f, 0.0f, vRelative);
-                b->TransformPosition(o->BoneTransform[3], vRelative, vPos, true);
-
-                vec3_t Angle;
-                VectorCopy(o->Angle, Angle);
-                Angle[0] += 120.0f;
-                Angle[2] -= 60.0f;
-
-                Vector(1.0f, 1.0f, 1.0f, Light);
-
-                CreateParticle(BITMAP_FLAME, vPos, Angle, Light, 10, o->Scale / 2);
-            }
-        }
-        break;
-        case MODEL_SHADOW:
-            Vector(0.f, 0.f, 0.f, p);
-            Luminosity = 1.f;
-            if (c->Level == 0)
-            {
-                Vector(Luminosity * 1.f, Luminosity * 1.f, Luminosity * 1.f, Light);
-            }
-            else
-            {
-                Vector(Luminosity * 1.f, Luminosity * 0.4f, Luminosity * 0.f, Light);
-                Vector(Luminosity * 0.2f, Luminosity * 0.7f, Luminosity * 0.1f, Light);
-            }
-
-            for (int i = 0; i < b->NumBones; i++)
-            {
-                if (!b->Bones[i].Dummy)
-                {
-                    if ((i >= 15 && i <= 20) || (i >= 27 && i <= 32))
-                    {
-                    }
-                    else
-                    {
-                        b->TransformPosition(o->BoneTransform[i], p, Position, true);
-                        if (c->Level == 0)
-                            CreateSprite(BITMAP_SHINY + 1, Position, 2.5f, Light, o, 0.f, 1);
-                        else
-                            CreateSprite(BITMAP_MAGIC + 1, Position, 0.8f, Light, o, 0.f);
-                        if (rand_fps_check(4) && o->CurrentAction >= MONSTER01_ATTACK1 &&
-                            o->CurrentAction <= MONSTER01_ATTACK2)
-                        {
-                            CreateParticle(BITMAP_ENERGY, Position, o->Angle, Light);
-                        }
-                        //CreateParticle(BITMAP_SMOKE,Position,o->Angle,Light,1);
-                    }
-                }
-            }
+        case MODEL_NPC_DEVILSQUARE:
+            RenderDevilSquareNpcGlow(scratch);
             break;
-        case MODEL_SEED_MASTER: {
-            float fLumi, fScale;
-            fScale = 2.0f;
-            b->TransformByObjectBone(Position, o, 39);
-
-            fLumi = (sinf(WorldTime * 0.001f) + 1.0f) * 0.3f + 0.4f;
-            Vector(fLumi * 0.5f, fLumi * 0.5f, fLumi * 0.5f, Light);
-            CreateSprite(BITMAP_FLARE, Position, fScale, Light, o);
-        }
-        break;
-        case MODEL_SEED_INVESTIGATOR: {
-            float fLumi, fScale;
-            fScale = 1.0f;
-            for (int i = 69; i <= 70; ++i)
-            {
-                b->TransformByObjectBone(Position, o, i);
-
-                fLumi = (sinf(WorldTime * 0.001f) + 1.0f) * 0.3f + 0.4f;
-                Vector(fLumi * 0.5f, fLumi * 0.5f, fLumi * 0.5f, Light);
-                CreateSprite(BITMAP_FLARE_BLUE, Position, fScale, Light, o);
-            }
-        }
-        break;
-        default: {
-            if (RenderHellasMonsterVisual(c, o, b))
-                break;
-            if (battleCastle::RenderBattleCastleMonsterVisual(c, o, b))
-                break;
-            if (M31HuntingGround::RenderHuntingGroundMonsterVisual(c, o, b))
-                break;
-            if (M34CryingWolf2nd::RenderCryingWolf2ndMonsterVisual(c, o, b))
-                break;
-            if (M34CryWolf1st::RenderCryWolf1stMonsterVisual(c, o, b))
-                break;
-            if (M33Aida::RenderAidaMonsterVisual(c, o, b))
-                break;
-            if (M37Kanturu1st::RenderKanturu1stMonsterVisual(c, o, b))
-                break;
-            if (M38Kanturu2nd::Render_Kanturu2nd_MonsterVisual(c, o, b))
-                break;
-            if (M39Kanturu3rd::RenderKanturu3rdMonsterVisual(c, o, b))
-                break;
-            if (SEASON3A::CGM3rdChangeUp::Instance().RenderBalgasBarrackMonsterVisual(c, o, b))
-                break;
-            if (g_CursedTemple->RenderMonsterVisual(c, o, b))
-                break;
-            if (SEASON3B::GMNewTown::RenderMonsterVisual(c, o, b))
-                break;
-            if (SEASON3C::GMSwampOfQuiet::RenderMonsterVisual(c, o, b))
-                break;
-            if (TheMapProcess().RenderMonsterVisual(c, o, b) == true)
-                break;
-        }
+        case MODEL_NPC_CASTEL_GATE:
+            RenderCastleGateNpcGlow(scratch);
+            break;
+        case MODEL_SHADOW:
+            RenderShadowModelGlow(scratch);
+            break;
+        case MODEL_SEED_MASTER:
+            RenderSeedMasterFlare(scratch);
+            break;
+        case MODEL_SEED_INVESTIGATOR:
+            RenderSeedInvestigatorFlare(scratch);
+            break;
+        default:
+            TryRenderMapMonsterAura(scratch);
+            break;
     }
 }
 
