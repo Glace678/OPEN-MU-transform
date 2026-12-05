@@ -1,3 +1,8 @@
+// 解析显示策略并以截止时间驱动客户端帧率。
+// ResolveFramePolicy 分清设置、显示器上限、后台和垂直同步。
+// FrameClock 存储毫秒，但用户指定的帧率单位为 Hz。
+// 正常迟到时保持相位；跨过整帧后重定时而不是连续追帧。
+// 垂直同步已经限速的帧不再进行第二次等待。
 #include "Core/Time/FrameClock.h"
 
 #include <algorithm>
@@ -25,17 +30,17 @@ EffectiveFramePolicy ResolveFramePolicy(const FrameTimingSettings& settings, Dis
     EffectiveFramePolicy policy;
     policy.displayRefreshRate  = displayRefreshRate;
     policy.verticalSyncEngaged = settings.verticalSync && verticalSyncEngaged;
-    policy.requestedFrameRate  = settings.mode == FrameRateMode::FollowDisplay
-                                     ? displayRefreshRate.hertz
-                                     : std::max(settings.fixedFrameRate, MinimumFrameRate);
-    if (settings.mode == FrameRateMode::DisplayMaximum)
-    {
-        policy.requestedFrameRate = maximumDisplayRefreshRate.detected ? SanitizedRefreshRate(maximumDisplayRefreshRate)
-                                                                       : displayRefreshRate.hertz;
-    }
+    policy.maximumRefreshRate = displayRefreshRate.hertz;
+    if (maximumDisplayRefreshRate.detected)
+        policy.maximumRefreshRate = SanitizedRefreshRate(maximumDisplayRefreshRate);
 
-    policy.maximumRefreshRate =
-        maximumDisplayRefreshRate.detected ? SanitizedRefreshRate(maximumDisplayRefreshRate) : displayRefreshRate.hertz;
+    if (settings.mode == FrameRateMode::FollowDisplay)
+        policy.requestedFrameRate = displayRefreshRate.hertz;
+    else if (settings.mode == FrameRateMode::DisplayMaximum)
+        policy.requestedFrameRate = policy.maximumRefreshRate;
+    else
+        policy.requestedFrameRate = std::max(settings.fixedFrameRate, MinimumFrameRate);
+
     if (!isForeground)
     {
         policy.effectiveFrameRate =
@@ -67,7 +72,9 @@ bool HasUnevenVSyncCadence(const EffectiveFramePolicy& policy)
     }
 
     const double displayIntervalsPerFrame = policy.displayRefreshRate.hertz / policy.effectiveFrameRate;
-    return std::abs(displayIntervalsPerFrame - std::round(displayIntervalsPerFrame)) > 0.01;
+    constexpr double cadenceToleranceIntervals = 0.01;
+    const auto nearestInterval = std::round(displayIntervalsPerFrame);
+    return std::abs(displayIntervalsPerFrame - nearestInterval) > cadenceToleranceIntervals;
 }
 
 std::string_view ToString(FrameLimitReason reason)

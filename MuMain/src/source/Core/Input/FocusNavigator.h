@@ -70,7 +70,10 @@ public:
         return m_registry.Register(owner, id, x, y, width, height, enabled, horizontalAdjustment);
     }
 
-    int TakeHorizontalAdjustment(const void* owner, std::uint32_t slider) { return m_registry.TakeHorizontalAdjustment(owner, slider); }
+    int TakeHorizontalAdjustment(const void* owner, std::uint32_t slider)
+    {
+        return m_registry.TakeHorizontalAdjustment(owner, slider);
+    }
 
     bool Move(FocusDirection direction) { return m_registry.Move(direction); }
     bool SetCurrent(const void* owner, std::uint32_t id) { return m_registry.SetCurrent(owner, id); }
