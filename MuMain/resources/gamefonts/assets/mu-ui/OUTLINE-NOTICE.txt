@@ -1,0 +1,10 @@
+Noto Sans CJK v2.004, Regular and Bold OpenType Collections.
+Copyright 2014-2021 Adobe. SIL Open Font License 1.1; see NotoSansSC-LICENSE.
+https://github.com/notofonts/noto-cjk/releases/tag/Sans2.004
+Liberation Sans v2.1.5, Regular and Bold.
+Copyright 2010-2021 Google Corporation and Red Hat, Inc.; SIL Open Font License
+1.1. See LiberationSans-LICENSE for attribution, reserved names and terms.
+https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5
+Each .ufp group is an unmodified original font divided into ordered 512 KiB
+binary chunks for portable resource compilers and source distribution. Exact
+original sizes, SHA-256 digests, and file names are listed in outlines.txt.
