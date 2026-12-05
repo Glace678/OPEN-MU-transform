@@ -15,6 +15,7 @@
 #include <bit>
 #include <chrono>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -366,11 +367,25 @@ struct WarmWorker
 {
     std::atomic<bool> stop{false};
     std::thread thread;
-    ~WarmWorker() { stop.store(true); if (thread.joinable()) thread.join(); }
-};
-WarmWorker warmWorker;
+    void stopAndJoin()
+    {
+        stop.store(true);
+        if (thread.joinable())
+            thread.join();
+    }
 
-void warm(fs::path data, Options options)
+    ~WarmWorker() { stopAndJoin(); }
+};
+
+WarmWorker& warmWorker()
+{
+    // Started only from the running client, after the caches in both translation
+    // units have been initialized. Join before either cache tears down at exit.
+    static WarmWorker worker;
+    return worker;
+}
+
+void warm(WarmWorker& worker, fs::path data, Options options)
 {
 #ifdef _WIN32
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
@@ -396,7 +411,7 @@ void warm(fs::path data, Options options)
             const fs::recursive_directory_iterator filesEnd;
             for (; !scanError && it != filesEnd; it.increment(scanError))
             {
-                if (warmWorker.stop.load(std::memory_order_relaxed)) return;
+                if (worker.stop.load(std::memory_order_relaxed)) return;
                 const auto s = it->symlink_status(scanError);
                 if (!scanError && fs::is_regular_file(s) && kindFor(it->path())) paths.push_back(it->path());
             }
@@ -404,7 +419,7 @@ void warm(fs::path data, Options options)
         std::sort(paths.begin(), paths.end());
         for (const auto& path : paths)
         {
-            if (warmWorker.stop.load(std::memory_order_relaxed)) return;
+            if (worker.stop.load(std::memory_order_relaxed)) return;
             const auto kind = *kindFor(path);
             const auto limit = kind == AssetKind::Bmd ? MaxModel : MaxTexture;
             if (installed)
@@ -461,8 +476,9 @@ void StartBackgroundWarmup(const fs::path& dataRoot, Options options)
         auto normal = dataRoot.lexically_normal();
         if (normal.filename().empty()) normal = normal.parent_path();
         if (asciiLower(utf8(normal.filename())) != "data" || !fs::is_directory(normal)) return;
-        warmWorker.stop.store(false);
-        warmWorker.thread = std::thread(warm, fs::absolute(normal), options);
+        auto& worker = warmWorker();
+        worker.stop.store(false);
+        worker.thread = std::thread(warm, std::ref(worker), fs::absolute(normal), options);
         warmStarted = true;
         warmActive.store(true);
     }
@@ -471,8 +487,7 @@ void StartBackgroundWarmup(const fs::path& dataRoot, Options options)
 void StopBackgroundWarmup()
 {
     std::lock_guard guard(warmMutex);
-    warmWorker.stop.store(true);
-    if (warmWorker.thread.joinable()) warmWorker.thread.join();
+    warmWorker().stopAndJoin();
     warmStarted = false;
     warmActive.store(false);
     std::lock_guard artGuard(artMutex);
