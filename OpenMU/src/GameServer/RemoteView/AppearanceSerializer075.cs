@@ -16,7 +16,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("D20EEBFA-12C1-4A86-B202-63121EB2A95B")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.AppearanceSerializer075_Name), Description = nameof(PlugInResources.AppearanceSerializer075_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.AppearanceSerializer075_Name),
+    Description = nameof(PlugInResources.AppearanceSerializer075_Description), ResourceType = typeof(PlugInResources))]
 [MinimumClient(0, 75, ClientLanguage.Invariant)]
 public class AppearanceSerializer075 : IAppearanceSerializer
 {
@@ -39,7 +40,8 @@ public class AppearanceSerializer075 : IAppearanceSerializer
     {
         if (target.Length < this.NeededSpace)
         {
-            throw new ArgumentException($"Target span too small. Actual size: {target.Length}; Required: {this.NeededSpace}.", nameof(target));
+            throw new ArgumentException(
+                $"Target span too small. Actual size: {target.Length}; Required: {this.NeededSpace}.", nameof(target));
         }
 
         if (useCache && Cache.TryGetValue(appearance, out var cached))
@@ -65,7 +67,9 @@ public class AppearanceSerializer075 : IAppearanceSerializer
         appearance.AppearanceChanged -= OnAppearanceOfAppearanceChanged;
     }
 
-    private static void OnAppearanceOfAppearanceChanged(object? sender, EventArgs args) => InvalidateCacheStatic(sender as IAppearanceData ?? throw new ArgumentException($"sender must be of type {nameof(IAppearanceData)}"));
+    private static void OnAppearanceOfAppearanceChanged(object? sender,
+        EventArgs args) => InvalidateCacheStatic(sender as IAppearanceData
+        ?? throw new ArgumentException($"sender must be of type {nameof(IAppearanceData)}"));
 
     private void WritePreviewCharSet(Span<byte> target, IAppearanceData appearanceData)
     {
@@ -94,8 +98,10 @@ public class AppearanceSerializer075 : IAppearanceSerializer
         this.SetArmorPiece(target, itemArray[InventoryConstants.GlovesSlot], 4, false);
 
         this.SetArmorPiece(target, itemArray[InventoryConstants.BootsSlot], 5, true);
-        var wing = appearanceData.EquippedItems.FirstOrDefault(item => item.ItemSlot == InventoryConstants.WingsSlot && item.Definition?.Number < 3);
-        var pet = appearanceData.EquippedItems.FirstOrDefault(item => item.ItemSlot == InventoryConstants.PetSlot && item.Definition?.Number < 3);
+        var wing = appearanceData.EquippedItems.FirstOrDefault(item => item.ItemSlot == InventoryConstants.WingsSlot
+            && item.Definition?.Number < 3);
+        var pet = appearanceData.EquippedItems.FirstOrDefault(item => item.ItemSlot == InventoryConstants.PetSlot
+            && item.Definition?.Number < 3);
         target[5] |= (byte)((wing?.Definition?.Number & 0x03) << 2 ?? 0b1100);
         target[5] |= (byte)(pet?.Definition?.Number & 0x03 ?? 0b0011);
 

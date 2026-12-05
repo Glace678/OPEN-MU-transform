@@ -16,7 +16,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IShowLetterPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowLetterExtendedPlugIn_Name), Description = nameof(PlugInResources.ShowLetterExtendedPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShowLetterExtendedPlugIn_Name),
+    Description = nameof(PlugInResources.ShowLetterExtendedPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("9FC6D771-FCCE-4780-B68E-5FBFF3FE1EB0")]
 [MinimumClient(106, 3, ClientLanguage.Invariant)]
 public class ShowLetterExtendedPlugIn : IShowLetterPlugIn

@@ -53,7 +53,8 @@ public class PublicIpResolver : IIpAddressResolver
                 }
                 catch (Exception ex) when (this._publicIPv4 is not null)
                 {
-                    this._logger.LogWarning(ex, "Refreshing public IP failed; keeping previously cached address {cachedIp}.", this._publicIPv4);
+                    this._logger.LogWarning(ex,
+                        "Refreshing public IP failed; keeping previously cached address {cachedIp}.", this._publicIPv4);
                 }
             }
 

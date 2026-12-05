@@ -33,7 +33,8 @@ internal class ConfigurationTypeRepository<T> : IRepository<T>, IConfigurationTy
     /// There is one cache for each <see cref="GameConfiguration"/>, because it could be possible that more than one
     /// <see cref="GameConfiguration"/> could be hosted by one server.
     /// </summary>
-    private readonly IDictionary<GameConfiguration, IDictionary<Guid, T>> _cache = new ConcurrentDictionary<GameConfiguration, IDictionary<Guid, T>>();
+    private readonly IDictionary<GameConfiguration, IDictionary<Guid,
+        T>> _cache = new ConcurrentDictionary<GameConfiguration, IDictionary<Guid, T>>();
 
     private readonly object _cacheLock = new();
 
@@ -174,14 +175,16 @@ internal class ConfigurationTypeRepository<T> : IRepository<T>, IConfigurationTy
             {
                 // This configuration doesn't cache the instance; continue with the others
                 // instead of aborting the whole invalidation.
-                this._logger.LogDebug("An instance with id {Id} wasn't found in a cached configuration; continuing.", changedInstance.GetId());
+                this._logger.LogDebug("An instance with id {Id} wasn't found in a cached configuration; continuing.",
+                    changedInstance.GetId());
                 continue;
             }
 
             if (cachedInstance is not IAssignable<T> assignable)
             {
                 // todo: implement this for all types
-                this._logger.LogWarning("Cached instance '{cachedInstance}' couldn't be updated because it doesn't implement {IAssignable}.", cachedInstance, typeof(IAssignable<T>));
+                this._logger.LogWarning(
+                    "Cached instance '{cachedInstance}' couldn't be updated because it doesn't implement {IAssignable}.", cachedInstance, typeof(IAssignable<T>));
                 continue;
             }
 
@@ -192,7 +195,8 @@ internal class ConfigurationTypeRepository<T> : IRepository<T>, IConfigurationTy
 
     private GameConfiguration GetCurrentGameConfiguration()
     {
-        var context = (this._repositoryProvider.ContextStack.GetCurrentContext() as CachingEntityFrameworkContext)?.Context as EntityDataContext;
+        var context = (this._repositoryProvider.ContextStack.GetCurrentContext(
+            ) as CachingEntityFrameworkContext)?.Context as EntityDataContext;
         if (context is null)
         {
             throw new InvalidOperationException("This repository can only be used within an account context.");

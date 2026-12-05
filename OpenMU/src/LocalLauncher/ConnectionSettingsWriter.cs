@@ -25,10 +25,13 @@ public sealed class ConnectionSettingsWriter
         Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
         var connections = new[]
         {
-            CreateConnection("MUnique.OpenMU.Persistence.EntityFramework.EntityDataContext", "postgres", secrets.DatabaseAdminPassword, port),
-            CreateConnection("MUnique.OpenMU.Persistence.EntityFramework.AdminAuth.AdminPanelContext", "postgres", secrets.DatabaseAdminPassword, port),
+            CreateConnection("MUnique.OpenMU.Persistence.EntityFramework.EntityDataContext", "postgres",
+                secrets.DatabaseAdminPassword, port),
+            CreateConnection("MUnique.OpenMU.Persistence.EntityFramework.AdminAuth.AdminPanelContext", "postgres",
+                secrets.DatabaseAdminPassword, port),
             CreateConnection("MUnique.OpenMU.Persistence.EntityFramework.TypedContext", "postgres", secrets.DatabaseAdminPassword, port),
-            CreateConnection("MUnique.OpenMU.Persistence.EntityFramework.ConfigurationContext", "config", secrets.ConfigurationPassword, port),
+            CreateConnection("MUnique.OpenMU.Persistence.EntityFramework.ConfigurationContext", "config",
+                secrets.ConfigurationPassword, port),
             CreateConnection("MUnique.OpenMU.Persistence.EntityFramework.AccountContext", "account", secrets.AccountPassword, port),
             CreateConnection("MUnique.OpenMU.Persistence.EntityFramework.TradeContext", "account", secrets.AccountPassword, port),
             CreateConnection("MUnique.OpenMU.Persistence.EntityFramework.FriendContext", "friend", secrets.FriendPassword, port),

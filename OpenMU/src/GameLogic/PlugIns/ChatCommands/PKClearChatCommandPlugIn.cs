@@ -15,9 +15,11 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("EB97A8F6-F6BD-460A-BCBE-253BF679361A")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.PkClearChatCommandPlugIn_Name), Description = nameof(PlugInResources.PkClearChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.PkClearChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.PkClearChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(PkClearChatCommandArgs), CharacterStatus.Normal)]
-public class PkClearChatCommandPlugIn : ChatCommandPlugInBase<PkClearChatCommandArgs>, ISupportCustomConfiguration<PkClearChatCommandPlugIn.PKClearConfiguration>, ISupportDefaultCustomConfiguration
+public class PkClearChatCommandPlugIn : ChatCommandPlugInBase<PkClearChatCommandArgs>,
+    ISupportCustomConfiguration<PkClearChatCommandPlugIn.PKClearConfiguration>, ISupportDefaultCustomConfiguration
 {
     private const string Command = "/pkclear";
 
@@ -64,7 +66,8 @@ public class PkClearChatCommandPlugIn : ChatCommandPlugInBase<PkClearChatCommand
                 return;
             }
 
-            if (!string.IsNullOrEmpty(arguments.CharacterName) && !arguments.CharacterName.Equals(player.Name, StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrEmpty(arguments.CharacterName) && !arguments.CharacterName.Equals(player.Name,
+                StringComparison.OrdinalIgnoreCase))
             {
                 await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.PkClearOnlyClearOwnPk)).ConfigureAwait(false);
                 return;
@@ -83,7 +86,8 @@ public class PkClearChatCommandPlugIn : ChatCommandPlugInBase<PkClearChatCommand
         {
             if (isGameMaster)
             {
-                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.PkClearTargetNotPlayerKiller), targetCharacter.Name).ConfigureAwait(false);
+                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.PkClearTargetNotPlayerKiller),
+                    targetCharacter.Name).ConfigureAwait(false);
             }
             else
             {
@@ -111,14 +115,16 @@ public class PkClearChatCommandPlugIn : ChatCommandPlugInBase<PkClearChatCommand
         targetCharacter.State = HeroState.Normal;
         targetCharacter.StateRemainingSeconds = 0;
         targetCharacter.PlayerKillCount = 0;
-        await targetPlayer.ForEachWorldObserverAsync<IUpdateCharacterHeroStatePlugIn>(p => p.UpdateCharacterHeroStateAsync(targetPlayer), true).ConfigureAwait(false);
+        await targetPlayer.ForEachWorldObserverAsync<IUpdateCharacterHeroStatePlugIn>(
+            p => p.UpdateCharacterHeroStateAsync(targetPlayer), true).ConfigureAwait(false);
 
         if (!targetPlayer.Name.Equals(player.Name))
         {
             await targetPlayer.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.PkStatusClearedByGameMaster)).ConfigureAwait(false);
         }
 
-        await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.PkClearedResult), this.Key, targetPlayer.Name).ConfigureAwait(false);
+        await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.PkClearedResult), this.Key, targetPlayer.Name)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -135,7 +141,8 @@ public class PkClearChatCommandPlugIn : ChatCommandPlugInBase<PkClearChatCommand
         /// <summary>
         /// Gets or sets a value indicating whether regular players are allowed to clear their PK status.
         /// </summary>
-        [Display(Name = "Allow Regular Players", Description = "Allows regular players to use this command to clear their own PK status for Zen.")]
+        [Display(Name = "Allow Regular Players",
+            Description = "Allows regular players to use this command to clear their own PK status for Zen.")]
         public bool AllowRegularPlayers { get; set; } = true;
     }
 }

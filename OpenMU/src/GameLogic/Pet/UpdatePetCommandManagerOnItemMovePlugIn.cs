@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("E25CBAE0-CFD2-4BAF-9178-4FBD90F26E4B")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.UpdatePetCommandManagerOnItemMovePlugIn_Name), Description = nameof(PlugInResources.UpdatePetCommandManagerOnItemMovePlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.UpdatePetCommandManagerOnItemMovePlugIn_Name),
+    Description = nameof(PlugInResources.UpdatePetCommandManagerOnItemMovePlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 public class UpdatePetCommandManagerOnItemMovePlugIn : IItemMovedPlugIn
 {
     /// <inheritdoc />

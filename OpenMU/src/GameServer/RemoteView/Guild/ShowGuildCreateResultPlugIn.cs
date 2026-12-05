@@ -13,7 +13,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IShowGuildCreateResultPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowGuildCreateResultPlugIn_Name), Description = nameof(PlugInResources.ShowGuildCreateResultPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShowGuildCreateResultPlugIn_Name),
+    Description = nameof(PlugInResources.ShowGuildCreateResultPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("ff6c5a06-4699-461b-9004-756269393c40")]
 public class ShowGuildCreateResultPlugIn : IShowGuildCreateResultPlugIn
 {
@@ -28,6 +30,7 @@ public class ShowGuildCreateResultPlugIn : IShowGuildCreateResultPlugIn
     /// <inheritdoc/>
     public async ValueTask ShowGuildCreateResultAsync(GuildCreateErrorDetail errorDetail)
     {
-        await this._player.Connection.SendGuildCreationResultAsync(errorDetail == GuildCreateErrorDetail.None, errorDetail.Convert()).ConfigureAwait(false);
+        await this._player.Connection.SendGuildCreationResultAsync(errorDetail == GuildCreateErrorDetail.None,
+            errorDetail.Convert()).ConfigureAwait(false);
     }
 }

@@ -14,7 +14,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("ED2523C1-F66D-4B53-814E-D2FC0C1F46C0")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.PostChatCommandPlugIn_Name), Description = nameof(PlugInResources.PostChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.PostChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.PostChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(CommandKey, CharacterStatus.Normal)]
 public class PostChatCommandPlugIn : IChatCommandPlugIn
 {

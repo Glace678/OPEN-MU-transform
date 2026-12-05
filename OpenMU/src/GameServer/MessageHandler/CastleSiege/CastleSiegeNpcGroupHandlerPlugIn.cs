@@ -12,7 +12,9 @@ using MUnique.OpenMU.PlugIns;
 /// Packet handler for Castle Siege NPC-list packets with the 0xB3 identifier.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeNpcGroupHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeNpcGroupHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeNpcGroupHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeNpcGroupHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("F40FD671-43DE-46B4-9527-F17B9A8A5A0D")]
 internal sealed class CastleSiegeNpcGroupHandlerPlugIn : GroupPacketHandlerPlugIn
 {

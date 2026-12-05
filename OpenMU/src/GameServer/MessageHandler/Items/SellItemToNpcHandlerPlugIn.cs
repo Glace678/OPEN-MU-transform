@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for item sale to npc packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.SellItemToNpcHandlerPlugIn_Name), Description = nameof(PlugInResources.SellItemToNpcHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.SellItemToNpcHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.SellItemToNpcHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("8bbf8737-8731-4975-baa8-e14f77451b85")]
 internal class SellItemToNpcHandlerPlugIn : IPacketHandlerPlugIn
 {

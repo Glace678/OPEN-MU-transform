@@ -55,9 +55,9 @@ can be searched and navigated.
 
 Several projects document their implementation next to their code:
 
-* [Network](../src/Network/Readme.md) and its
+* [Network](../src/Network/README.md) and its
   [analyzer](../src/Network/Analyzer/Readme.md)
-* [Persistence](../src/Persistence/Readme.md), its
+* [Persistence](../src/Persistence/README.md), its
   [EntityFramework implementation](../src/Persistence/EntityFramework/Readme.md)
   with the [migrations cheatsheet](../src/Persistence/EntityFramework/Migrations/Cheatsheet.md),
   and the [data initialization](../src/Persistence/Initialization/Readme.md)

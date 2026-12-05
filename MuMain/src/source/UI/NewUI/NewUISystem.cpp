@@ -1,3 +1,9 @@
+// NewUISystem owns the main-scene window lifecycle and registration order.
+// Show and Hide apply each window's hooks before the common visibility update.
+// A closing hook can veto a transition after doing its original partial work.
+// Layout helpers place windows in the original 640-unit reference canvas.
+// Main-scene load failures release the exact same owned windows as normal unload.
+
 #include "stdafx.h"
 #include "UI/NewUI/NewUISystem.h"
 #include "UI/NewUI/Dialogs/NewUIMessageBox.h"
@@ -8,129 +14,7 @@
 
 using namespace SEASON3B;
 
-namespace
-{
-constexpr int kLayoutBaseX      = 640;
-constexpr int kLayoutPanelWidth = 190;
-
-constexpr int PanelColumnX(int columns)
-{
-    return kLayoutBaseX - (kLayoutPanelWidth * columns);
-}
-
-bool IsHeroPositionLayoutInterface(DWORD dwKey)
-{
-    switch (dwKey)
-    {
-        case INTERFACE_INVENTORY:
-        case INTERFACE_INVENTORY_EXT:
-        case INTERFACE_STORAGE:
-        case INTERFACE_STORAGE_EXT:
-        case INTERFACE_CHARACTER:
-        case INTERFACE_NPCSHOP:
-        case INTERFACE_MIXINVENTORY:
-        case INTERFACE_TRADE:
-        case INTERFACE_MYSHOP_INVENTORY:
-        case INTERFACE_PURCHASESHOP_INVENTORY:
-            return true;
-        default:
-            return false;
-    }
-}
-}
-
-CNewUISystem::CNewUISystem()
-{
-    m_pNewUIMng                    = nullptr;
-    m_pNewUI3DRenderMng            = nullptr;
-    m_pNewUIHotKey                 = nullptr;
-    m_pNewChatLogWindow            = nullptr;
-    m_pNewSystemLogWindow          = nullptr;
-    m_pNewSlideWindow              = nullptr;
-    m_pNewGuildMakeWindow          = nullptr;
-    m_pNewFriendWindow             = nullptr;
-    m_pNewMainFrameWindow          = nullptr;
-    m_pNewSkillList                = nullptr;
-    m_pNewChatInputBox             = nullptr;
-    m_pNewItemMng                  = nullptr;
-    m_pNewMyInventory              = nullptr;
-    m_pNewMyInventoryExt           = nullptr;
-    m_pNewNPCShop                  = nullptr;
-    m_pNewPetInfoWindow            = nullptr;
-    m_pNewMixInventory             = nullptr;
-    m_pNewCastleWindow             = nullptr;
-    m_pNewGuardWindow              = nullptr;
-    m_pNewGatemanWindow            = nullptr;
-    m_pNewGateSwitchWindow         = nullptr;
-    m_pNewStorageInventory         = nullptr;
-    m_pNewStorageInventoryExt      = nullptr;
-    m_pNewGuildInfoWindow          = nullptr;
-    m_pNewMyShopInventory          = nullptr;
-    m_pNewPurchaseShopInventory    = nullptr;
-    m_pNewCharacterInfoWindow      = nullptr;
-    m_pNewMyQuestInfoWindow        = nullptr;
-    m_pNewPartyInfoWindow          = nullptr;
-    m_pNewPartyListWindow          = nullptr;
-    m_pNewNPCQuest                 = nullptr;
-    m_pNewEnterBloodCastle         = nullptr;
-    m_pNewEnterDevilSquare         = nullptr;
-    m_pNewBloodCastle              = nullptr;
-    m_pNewTrade                    = nullptr;
-    m_pNewKanturu2ndEnterNpc       = nullptr;
-    m_pNewKanturuInfoWindow        = nullptr;
-    m_pNewCatapultWindow           = nullptr;
-    m_pNewChaosCastleTime          = nullptr;
-    m_pNewBattleSoccerScore        = nullptr;
-    m_pNewCommandWindow            = nullptr;
-    m_pNewWindowMenu               = nullptr;
-    m_pNewOptionWindow             = nullptr;
-    m_pNewHeroPositionInfo         = nullptr;
-    m_pNewHelpWindow               = nullptr;
-    m_pNewChatCommandWindow        = nullptr;
-    m_pNewItemExplanationWindow    = nullptr;
-    m_pNewSetItemExplanation       = nullptr;
-    m_pNewQuickCommandWindow       = nullptr;
-    m_pNewMoveCommandWindow        = nullptr;
-    m_pNewDuelWindow               = nullptr;
-    m_pNewNameWindow               = nullptr;
-    m_pNewSiegeWarfare             = nullptr;
-    m_pNewItemEnduranceInfo        = nullptr;
-    m_pNewBuffWindow               = nullptr;
-    m_pNewCryWolfInterface         = nullptr;
-    m_pNewMaster_Level_Interface   = nullptr;
-    m_pNewCursedTempleResultWindow = nullptr;
-    m_pNewCursedTempleWindow       = nullptr;
-    m_pNewCursedTempleEnterWindow  = nullptr;
-    m_pNewGoldBowman               = nullptr;
-    m_pNewGoldBowmanLena           = nullptr;
-    m_pNewLuckyCoinRegistration    = nullptr;
-    m_pNewExchangeLuckyCoinWindow  = nullptr;
-    m_pNewDuelWatchWindow          = nullptr;
-    m_pNewDuelWatchMainFrameWindow = nullptr;
-    m_pNewDuelWatchUserListWindow  = nullptr;
-#ifdef PBG_ADD_INGAMESHOP_UI_MAINFRAME
-    m_pNewInGameShop = nullptr;
-#endif  //PBG_ADD_INGAMESHOP_UI_MAINFRAME
-    m_pNewDoppelGangerWindow  = nullptr;
-    m_pNewDoppelGangerFrame   = nullptr;
-    m_pNewNPCDialogue         = nullptr;
-    m_pNewQuestProgress       = nullptr;
-    m_pNewQuestProgressByEtc  = nullptr;
-    m_pNewEmpireGuardianNPC   = nullptr;
-    m_pNewEmpireGuardianTimer = nullptr;
-    m_pNewMiniMap             = nullptr;
-#ifdef PBG_MOD_STAMINA_UI
-    m_pNewUIStamina = nullptr;
-#endif  //PBG_MOD_STAMINA_UI
-#ifdef PBG_ADD_GENSRANKING
-    m_pNewGensRanking = nullptr;
-#endif  //PBG_ADD_GENSRANKING
-    m_pNewUnitedMarketPlaceWindow = nullptr;
-    m_pNewUILuckyItemWnd          = nullptr;
-    m_pNewUIMuHelper              = nullptr;
-    m_pNewUIMuHelperExt           = nullptr;
-    m_pNewUIMuHelperSkillList     = nullptr;
-}
+CNewUISystem::CNewUISystem() = default;
 
 CNewUISystem::~CNewUISystem()
 {
@@ -214,6 +98,41 @@ bool CNewUISystem::LoadMainSceneInterface()
         return false;
     };
 
+    if (!LoadChatAndHudWindows())
+        return failLoad();
+
+    if (!LoadInventoryAndCastleWindows())
+        return failLoad();
+
+    if (!LoadStorageGuildAndShopWindows())
+        return failLoad();
+
+    if (!LoadQuestPartyAndTradeWindows())
+        return failLoad();
+
+    if (!LoadCombatAndMenuWindows())
+        return failLoad();
+
+    if (!LoadHelpAndTooltipWindows())
+        return failLoad();
+
+    if (!LoadOverlayAndTempleWindows())
+        return failLoad();
+
+    if (!LoadRewardAndSpectatorWindows())
+        return failLoad();
+
+    if (!LoadScenarioAndOptionalWindows())
+        return failLoad();
+
+    if (!LoadMarketAndHelperWindows())
+        return failLoad();
+
+    return true;
+}
+
+bool CNewUISystem::LoadChatAndHudWindows()
+{
     g_MessageBox->Show(true);
     m_pNewChatLogWindow->Show(true);
     m_pNewSystemLogWindow->Show(true);
@@ -225,351 +144,396 @@ bool CNewUISystem::LoadMainSceneInterface()
 
     if (false == m_pNewChatInputBox->Create(m_pNewUIMng, m_pNewChatLogWindow, m_pNewSystemLogWindow, 0, 480 - 51 - 47))
     {
-        return failLoad();
+        return false;
     }
 
     SetFocus(g_hWnd);
 
     m_pNewUIHotKey = new CNewUIHotKey;
     if (false == m_pNewUIHotKey->Create(m_pNewUIMng))
-        return failLoad();
+        return false;
 
     m_pNewMainFrameWindow = new CNewUIMainFrameWindow;
     if (m_pNewMainFrameWindow->Create(m_pNewUIMng, m_pNewUI3DRenderMng) == false)
-        return failLoad();
+        return false;
 
     m_pNewSkillList = new CNewUISkillList;
     if (m_pNewSkillList->Create(m_pNewUIMng, m_pNewUI3DRenderMng) == false)
-        return failLoad();
+        return false;
 
     m_pNewFriendWindow = new CNewUIFriendWindow;
     if (m_pNewFriendWindow->Create(m_pNewUIMng) == false)
-        return failLoad();
+        return false;
 
+    return true;
+}
+
+bool CNewUISystem::LoadInventoryAndCastleWindows()
+{
     m_pNewMyInventory = new CNewUIMyInventory;
     if (false == m_pNewMyInventory->Create(m_pNewUIMng, m_pNewUI3DRenderMng, PanelColumnX(1), 0))
-        return failLoad();
+        return false;
 
     m_pNewMyInventoryExt = new CNewUIInventoryExtension;
     if (false == m_pNewMyInventoryExt->Create(m_pNewUIMng, PanelColumnX(2), 0))
-        return failLoad();
+        return false;
 
     m_pNewNPCShop = new CNewUINPCShop;
     if (false == m_pNewNPCShop->Create(m_pNewUIMng, CNewUINPCShop::NPCSHOP_POS_X, CNewUINPCShop::NPCSHOP_POS_Y))
-        return failLoad();
+        return false;
 
     m_pNewPetInfoWindow = new CNewUIPetInfoWindow;
     if (false == m_pNewPetInfoWindow->Create(m_pNewUIMng, PanelColumnX(2), 0))
-        return failLoad();
+        return false;
 
     m_pNewMixInventory = new CNewUIMixInventory;
     if (m_pNewMixInventory->Create(m_pNewUIMng, 260, 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewCastleWindow = new CNewUICastleWindow;
     if (m_pNewCastleWindow->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewGuardWindow = new CNewUIGuardWindow;
     if (m_pNewGuardWindow->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewGatemanWindow = new CNewUIGatemanWindow;
     if (m_pNewGatemanWindow->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewGateSwitchWindow = new CNewUIGateSwitchWindow;
     if (m_pNewGateSwitchWindow->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
+    return true;
+}
+
+bool CNewUISystem::LoadStorageGuildAndShopWindows()
+{
     m_pNewStorageInventory = new CNewUIStorageInventory;
     if (m_pNewStorageInventory->Create(m_pNewUIMng, 260, 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewStorageInventoryExt = new CNewUIStorageInventoryExt;
     if (m_pNewStorageInventoryExt->Create(m_pNewUIMng, 260 - 190, 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewGuildInfoWindow = new CNewUIGuildInfoWindow;
     if (m_pNewGuildInfoWindow->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewGuildMakeWindow = new CNewUIGuildMakeWindow;
     if (m_pNewGuildMakeWindow->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     CreatePersonalItemTable();
 
     m_pNewMyShopInventory = new CNewUIMyShopInventory;
     if (m_pNewMyShopInventory->Create(m_pNewUIMng, PanelColumnX(2), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewPurchaseShopInventory = new CNewUIPurchaseShopInventory;
     if (m_pNewPurchaseShopInventory->Create(m_pNewUIMng, PanelColumnX(2), 0) == false)
-        return failLoad();
+        return false;
 
+    return true;
+}
+
+bool CNewUISystem::LoadQuestPartyAndTradeWindows()
+{
     m_pNewCharacterInfoWindow = new CNewUICharacterInfoWindow;
     if (m_pNewCharacterInfoWindow->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewMyQuestInfoWindow = new CNewUIMyQuestInfoWindow;
     if (m_pNewMyQuestInfoWindow->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewPartyInfoWindow = new CNewUIPartyInfoWindow;
     if (m_pNewPartyInfoWindow->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewPartyListWindow = new CNewUIPartyListWindow;
     if (m_pNewPartyListWindow->Create(m_pNewUIMng, 640 - 79, 14) == false)
-        return failLoad();
+        return false;
 
     m_pNewNPCQuest = new CNewUINPCQuest;
     if (m_pNewNPCQuest->Create(m_pNewUIMng, m_pNewUI3DRenderMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewEnterBloodCastle = new CNewUIEnterBloodCastle;
     if (m_pNewEnterBloodCastle->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewEnterDevilSquare = new CNewUIEnterDevilSquare;
     if (m_pNewEnterDevilSquare->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewBloodCastle = new CNewUIBloodCastle;
     if (m_pNewBloodCastle->Create(m_pNewUIMng, 640 - 127, 480 - 132) == false)
-        return failLoad();
+        return false;
 
     m_pNewTrade = new CNewUITrade;
     if (m_pNewTrade->Create(m_pNewUIMng, 260, 0) == false)
-        return failLoad();
+        return false;
 
+    return true;
+}
+
+bool CNewUISystem::LoadCombatAndMenuWindows()
+{
     m_pNewKanturu2ndEnterNpc = new CNewUIKanturu2ndEnterNpc;
     if (m_pNewKanturu2ndEnterNpc->Create(m_pNewUIMng, (640 / 2) - (230 / 2), 20) == false)
     {
-        return failLoad();
+        return false;
     }
 
     m_pNewKanturuInfoWindow = new CNewUIKanturuInfoWindow;
     if (m_pNewKanturuInfoWindow->Create(m_pNewUIMng, 541, 351) == false)
     {
-        return failLoad();
+        return false;
     }
 
     m_pNewChaosCastleTime = new CNewUIChaosCastleTime;
     if (m_pNewChaosCastleTime->Create(m_pNewUIMng, 640 - 127, 480 - 132) == false)
-        return failLoad();
+        return false;
 
     m_pNewBattleSoccerScore = new CNewUIBattleSoccerScore;
     if (m_pNewBattleSoccerScore->Create(m_pNewUIMng, 509, 359) == false)
-        return failLoad();
+        return false;
 
     m_pNewCommandWindow = new CNewUICommandWindow;
     if (m_pNewCommandWindow->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewCatapultWindow = new CNewUICatapultWindow;
     if (m_pNewCatapultWindow->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
     {
-        return failLoad();
+        return false;
     }
 
     m_pNewWindowMenu = new CNewUIWindowMenu;
     if (m_pNewWindowMenu->Create(m_pNewUIMng, 640 - 112, 480 - 171) == false)
     {
-        return failLoad();
+        return false;
     }
 
     m_pNewHeroPositionInfo = new CNewUIHeroPositionInfo;
     if (m_pNewHeroPositionInfo->Create(m_pNewUIMng, 0, 0) == false)
     {
-        return failLoad();
+        return false;
     }
 
+    return true;
+}
+
+bool CNewUISystem::LoadHelpAndTooltipWindows()
+{
     m_pNewChatCommandWindow = new CNewUIChatCommandWindow;
     if (m_pNewChatCommandWindow->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
     {
-        return failLoad();
+        return false;
     }
 
     m_pNewHelpWindow = new CNewUIHelpWindow;
     if (m_pNewHelpWindow->Create(m_pNewUIMng, 0, 0) == false)
     {
-        return failLoad();
+        return false;
     }
 
     m_pNewItemExplanationWindow = new CNewUIItemExplanationWindow;
     if (m_pNewItemExplanationWindow->Create(m_pNewUIMng, 0, 0) == false)
     {
-        return failLoad();
+        return false;
     }
 
     m_pNewSetItemExplanation = new CNewUISetItemExplanation;
     if (m_pNewSetItemExplanation->Create(m_pNewUIMng, 0, 0) == false)
     {
-        return failLoad();
+        return false;
     }
 
     m_pNewQuickCommandWindow = new CNewUIQuickCommandWindow;
     if (m_pNewQuickCommandWindow->Create(m_pNewUIMng, 0, 0) == false)
     {
-        return failLoad();
+        return false;
     }
 
+    return true;
+}
+
+bool CNewUISystem::LoadOverlayAndTempleWindows()
+{
     m_pNewMoveCommandWindow = new CNewUIMoveCommandWindow;
 
     if (m_pNewMoveCommandWindow->Create(m_pNewUIMng, 1, 1) == false)
-        return failLoad();
+        return false;
 
     m_pNewDuelWindow = new CNewUIDuelWindow;
     if (m_pNewDuelWindow->Create(m_pNewUIMng, 509, 359) == false)
     {
-        return failLoad();
+        return false;
     }
 
     m_pNewNameWindow = new CNewUINameWindow;
     if (m_pNewNameWindow->Create(m_pNewUIMng, 0, 0) == false)
     {
-        return failLoad();
+        return false;
     }
 
     m_pNewSiegeWarfare = new CNewUISiegeWarfare;
     if (m_pNewSiegeWarfare->Create(m_pNewUIMng, 486, 234) == false)
-        return failLoad();
+        return false;
 
     m_pNewItemEnduranceInfo = new CNewUIItemEnduranceInfo;
     if (m_pNewItemEnduranceInfo->Create(m_pNewUIMng, 2, 26) == false)
     {
-        return failLoad();
+        return false;
     }
 
     m_pNewBuffWindow = new CNewUIBuffWindow;
     if (m_pNewBuffWindow->Create(m_pNewUIMng, 220, 15) == false)
     {
-        return failLoad();
+        return false;
     }
 
     m_pNewCursedTempleEnterWindow = new CNewUICursedTempleEnter;
     if (m_pNewCursedTempleEnterWindow->Create(m_pNewUIMng, 640 / 2 - 230 / 2, 80) == false)
     {
-        return failLoad();
+        return false;
     }
     m_pNewCursedTempleWindow = new CNewUICursedTempleSystem;
     if (m_pNewCursedTempleWindow->Create(m_pNewUIMng, 0, 0) == false)
     {
-        return failLoad();
+        return false;
     }
     m_pNewCursedTempleResultWindow = new CNewUICursedTempleResult;
     if (m_pNewCursedTempleResultWindow->Create(m_pNewUIMng, 640 / 2 - 230 / 2, 120) == false)
     {
-        return failLoad();
+        return false;
     }
 
+    return true;
+}
+
+bool CNewUISystem::LoadRewardAndSpectatorWindows()
+{
     m_pNewCryWolfInterface = new CNewUICryWolf;
     if (m_pNewCryWolfInterface->Create(m_pNewUIMng, 0, 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewMaster_Level_Interface = new CNewUIMasterLevel;
     if (m_pNewMaster_Level_Interface->Create(m_pNewUIMng) == false)
-        return failLoad();
+        return false;
 
     m_pNewMiniMap = new CNewUIMiniMap;
     if (m_pNewMiniMap->Create(m_pNewUIMng, 0, 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewGoldBowman = new CNewUIGoldBowmanWindow;
     if (m_pNewGoldBowman->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewGoldBowmanLena = new CNewUIGoldBowmanLena;
     if (m_pNewGoldBowmanLena->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewLuckyCoinRegistration = new CNewUIRegistrationLuckyCoin;
     if (m_pNewLuckyCoinRegistration->Create(m_pNewUIMng, PanelColumnX(2), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewExchangeLuckyCoinWindow = new CNewUIExchangeLuckyCoin;
     if (m_pNewExchangeLuckyCoinWindow->Create(m_pNewUIMng, PanelColumnX(2), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewDuelWatchWindow = new CNewUIDuelWatchWindow;
     if (m_pNewDuelWatchWindow->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewDuelWatchMainFrameWindow = new CNewUIDuelWatchMainFrameWindow;
     if (m_pNewDuelWatchMainFrameWindow->Create(m_pNewUIMng, m_pNewUI3DRenderMng) == false)
-        return failLoad();
+        return false;
 
     m_pNewDuelWatchUserListWindow = new CNewUIDuelWatchUserListWindow;
     if (m_pNewDuelWatchUserListWindow->Create(m_pNewUIMng, 640 - 57, 480 - 51) == false)
-        return failLoad();
+        return false;
 
+    return true;
+}
+
+bool CNewUISystem::LoadScenarioAndOptionalWindows()
+{
 #ifdef PBG_ADD_INGAMESHOP_UI_MAINFRAME
     m_pNewInGameShop = new CNewUIInGameShop;
     if (m_pNewInGameShop->Create(m_pNewUIMng, 0, 0) == false)
-        return failLoad();
+        return false;
 #endif  //PBG_ADD_INGAMESHOP_UI_MAINFRAME
 
     m_pNewDoppelGangerWindow = new CNewUIDoppelGangerWindow;
     if (m_pNewDoppelGangerWindow->Create(m_pNewUIMng, m_pNewUI3DRenderMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewDoppelGangerFrame = new CNewUIDoppelGangerFrame;
     if (m_pNewDoppelGangerFrame->Create(m_pNewUIMng, 640 - 227, 480 - 51 - 87) == false)
-        return failLoad();
+        return false;
 
     m_pNewNPCDialogue = new CNewUINPCDialogue;
     if (m_pNewNPCDialogue->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewQuestProgress = new CNewUIQuestProgress;
     if (m_pNewQuestProgress->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewQuestProgressByEtc = new CNewUIQuestProgressByEtc;
     if (m_pNewQuestProgressByEtc->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewEmpireGuardianNPC = new CNewUIEmpireGuardianNPC;
     if (m_pNewEmpireGuardianNPC->Create(m_pNewUIMng, m_pNewUI3DRenderMng, 450, 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewEmpireGuardianTimer = new CNewUIEmpireGuardianTimer;
     if (m_pNewEmpireGuardianTimer->Create(m_pNewUIMng, 507, 342) == false)
-        return failLoad();
+        return false;
 
 #ifdef PBG_MOD_STAMINA_UI
     m_pNewUIStamina = new CNewUIStamina;
     if (m_pNewUIStamina->Create(m_pNewUIMng, 640, 480) == false)
-        return failLoad();
+        return false;
 #endif  //PBG_MOD_STAMINA_UI
 
 #ifdef PBG_ADD_GENSRANKING
     m_pNewGensRanking = new CNewUIGensRanking;
     if (m_pNewGensRanking->Create(m_pNewUIMng, 640, 480) == false)
-        return failLoad();
+        return false;
 #endif  //PBG_ADD_GENSRANKING
 
+    return true;
+}
+
+bool CNewUISystem::LoadMarketAndHelperWindows()
+{
     m_pNewUnitedMarketPlaceWindow = new CNewUIUnitedMarketPlaceWindow;
     if (m_pNewUnitedMarketPlaceWindow->Create(m_pNewUIMng, m_pNewUI3DRenderMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewUILuckyItemWnd = new CNewUILuckyItemWnd;
     if (m_pNewUILuckyItemWnd->Create(m_pNewUIMng, 260, 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewUIMuHelper = new CNewUIMuHelper;
     if (m_pNewUIMuHelper->Create(m_pNewUIMng, PanelColumnX(1), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewUIMuHelperExt = new CNewUIMuHelperExt;
     if (m_pNewUIMuHelperExt->Create(m_pNewUIMng, PanelColumnX(2), 0) == false)
-        return failLoad();
+        return false;
 
     m_pNewUIMuHelperSkillList = new CNewUIMuHelperSkillList;
     if (m_pNewUIMuHelperSkillList->Create(m_pNewUIMng, m_pNewUI3DRenderMng) == false)
-        return failLoad();
+        return false;
 
     return true;
 }
@@ -628,6 +592,11 @@ void CNewUISystem::UnloadMainSceneInterface()
     SafeDelete(m_pNewSiegeWarfare);
     SafeDelete(m_pNewItemEnduranceInfo);
     SafeDelete(m_pNewBuffWindow);
+    UnloadActivityWindows();
+}
+
+void CNewUISystem::UnloadActivityWindows()
+{
     SafeDelete(m_pNewCursedTempleResultWindow);
     SafeDelete(m_pNewCursedTempleWindow);
     SafeDelete(m_pNewCursedTempleEnterWindow);
@@ -693,1172 +662,6 @@ bool CNewUISystem::HasVisibleGamepadInterface()
             return true;
 
     return false;
-}
-
-//bool SortUiObj(const INewUIBase& lhs, const INewUIBase& rhs)
-//{
-//	return lhs.GetDisplayOrder() > rhs.GetDisplayOrder();
-//}
-
-void CNewUISystem::Show(DWORD dwKey)
-{
-#ifdef PBG_ADD_INGAMESHOP_UI_ITEMSHOP
-    if (g_pInGameShop->IsInGameShop())
-        return;
-#endif  //PBG_ADD_INGAMESHOP_UI_ITEMSHOP
-    if (!m_pNewUIMng)
-    {
-        return;
-    }
-
-    /*
-    std::list<INewUIBase*> visiblePages = {};
-
-    for (int i = INTERFACE_LIST::INTERFACE_BEGIN; i < INTERFACE_LIST::INTERFACE_END; i++)
-    {
-        auto const uiObj = m_pNewUIMng->FindUIObj(i);
-        if (uiObj->IsVisible() && uiObj->IsRightSideMenu())
-        {
-            visiblePages.push_back(uiObj);
-        }
-    }
-
-    visiblePages.sort(SortUiObj);
-    // TODO: Close all above the margin.
-    */
-    // TODO: Refactor this whole method. How would be a fixed priority order
-    // for each window. And a maximum of open windows, depending on resolution
-
-    if (dwKey == INTERFACE_FRIEND)
-    {
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_FRIEND, true);
-
-        m_pNewFriendWindow->OpenMainWnd(640 - 250, 432 - 173);
-    }
-    else if (dwKey == INTERFACE_INVENTORY)
-    {
-        HideGroupBeforeOpenInterface();
-
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_MYINVEN, true);
-
-        if (IsVisible(INTERFACE_CHARACTER))
-        {
-            g_pMyInventory->SetPos(PanelColumnX(2), 0);
-        }
-        if (IsVisible(INTERFACE_MYQUEST))
-        {
-            Hide(INTERFACE_MYQUEST);
-        }
-        g_pMyInventory->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_INVENTORY_EXT)
-    {
-        if (IsVisible(INTERFACE_STORAGE_EXT))
-        {
-            Hide(INTERFACE_STORAGE_EXT);
-        }
-
-        if (IsVisible(INTERFACE_STORAGE))
-        {
-            g_pStorageInventory->SetPos(PanelColumnX(3), 0);
-            Hide(INTERFACE_HERO_POSITION_INFO);
-        }
-
-        if (IsVisible(INTERFACE_MYSHOP_INVENTORY))
-        {
-            g_pMyShopInventory->SetPos(PanelColumnX(3), 0);
-            Hide(INTERFACE_HERO_POSITION_INFO);
-            if (IsVisible(INTERFACE_MYQUEST))
-            {
-                Hide(INTERFACE_MYQUEST);
-            }
-
-            if (IsVisible(INTERFACE_CHARACTER))
-            {
-                Hide(INTERFACE_CHARACTER);
-            }
-        }
-        if (IsVisible(INTERFACE_MYQUEST))
-        {
-            Hide(INTERFACE_MYQUEST);
-        }
-        if (IsVisible(INTERFACE_CHARACTER))
-        {
-            Hide(INTERFACE_CHARACTER);
-        }
-        if (IsVisible(INTERFACE_NPCSHOP))
-        {
-            g_pNPCShop->SetPos(PanelColumnX(3), 0);
-            Hide(INTERFACE_HERO_POSITION_INFO);
-        }
-        if (IsVisible(INTERFACE_MIXINVENTORY))
-        {
-            g_pMixInventory->SetPos(PanelColumnX(3), 0);
-            Hide(INTERFACE_HERO_POSITION_INFO);
-        }
-        if (IsVisible(INTERFACE_TRADE))
-        {
-            g_pTrade->SetPos(PanelColumnX(3), 0);
-            Hide(INTERFACE_HERO_POSITION_INFO);
-        }
-    }
-    else if (dwKey == INTERFACE_CHARACTER)
-    {
-        HideGroupBeforeOpenInterface();
-
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_CHAINFO, true);
-
-        if (IsVisible(INTERFACE_INVENTORY))
-        {
-            g_pMyInventory->SetPos(PanelColumnX(2), 0);
-            if (IsVisible(INTERFACE_INVENTORY_EXT))
-            {
-                g_pMyInventory->SetPos(PanelColumnX(3), 0);
-                Hide(INTERFACE_HERO_POSITION_INFO);
-            }
-        }
-        else if (IsVisible(INTERFACE_MYQUEST))
-        {
-            g_pMyQuestInfoWindow->SetPos(PanelColumnX(2), 0);
-        }
-        g_pCharacterInfoWindow->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_PET)
-    {
-        if (IsVisible(INTERFACE_INVENTORY))
-        {
-            Hide(INTERFACE_INVENTORY);
-        }
-        if (IsVisible(INTERFACE_MYQUEST))
-        {
-            Hide(INTERFACE_MYQUEST);
-        }
-
-        HideGroupBeforeOpenInterface();
-
-        m_pNewUIMng->ShowInterface(INTERFACE_CHARACTER);
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_CHAINFO, true);
-        m_pNewPetInfoWindow->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_MYQUEST)
-    {
-        HideGroupBeforeOpenInterface();
-
-        if (IsVisible(INTERFACE_CHARACTER))
-        {
-            g_pMyQuestInfoWindow->SetPos(PanelColumnX(2), 0);
-        }
-        if (IsVisible(INTERFACE_INVENTORY))
-        {
-            Hide(INTERFACE_INVENTORY);
-        }
-        if (IsVisible(INTERFACE_PET))
-        {
-            Hide(INTERFACE_PET);
-        }
-        g_pMyQuestInfoWindow->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_MIXINVENTORY)
-    {
-        HideAllGroupA();
-        g_pMixInventory->OpeningProcess();
-        m_pNewUIMng->ShowInterface(INTERFACE_INVENTORY);
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_MYINVEN, true);
-    }
-    else if (dwKey == INTERFACE_NPCSHOP)
-    {
-        HideAllGroupA();
-        g_pNPCShop->OpenningProcess();
-        m_pNewUIMng->ShowInterface(INTERFACE_INVENTORY);
-        g_pNPCShop->SetPos(PanelColumnX(2), 0);
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_MYINVEN, true);
-    }
-    else if (dwKey == INTERFACE_STORAGE)
-    {
-        const bool isExtendedInventoryOpen = IsVisible(INTERFACE_INVENTORY_EXT);
-        HideAllGroupA();
-        m_pNewUIMng->ShowInterface(INTERFACE_INVENTORY);
-        if (isExtendedInventoryOpen)
-        {
-            Show(INTERFACE_INVENTORY_EXT);
-            g_pStorageInventory->SetPos(PanelColumnX(3), 0);
-            Hide(INTERFACE_HERO_POSITION_INFO);
-        }
-        else
-        {
-            g_pStorageInventory->SetPos(PanelColumnX(2), 0);
-            Show(INTERFACE_HERO_POSITION_INFO);
-        }
-
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_MYINVEN, true);
-    }
-    else if (dwKey == INTERFACE_STORAGE_EXT)
-    {
-        if (IsVisible(INTERFACE_INVENTORY_EXT))
-        {
-            m_pNewUIMng->ShowInterface(INTERFACE_INVENTORY_EXT, false);
-        }
-
-        Hide(INTERFACE_HERO_POSITION_INFO);
-        g_pStorageInventory->SetPos(PanelColumnX(2), 0);
-        g_pStorageInventoryExt->SetPos(PanelColumnX(3), 0);
-
-        m_pNewUIMng->ShowInterface(INTERFACE_STORAGE_EXT);
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_MYINVEN, true);
-    }
-    else if (dwKey == INTERFACE_MYSHOP_INVENTORY)
-    {
-        const bool isExtendedInventoryOpen = IsVisible(INTERFACE_INVENTORY_EXT);
-        HideAllGroupA();
-        m_pNewUIMng->ShowInterface(INTERFACE_INVENTORY);
-        if (isExtendedInventoryOpen)
-        {
-            Show(INTERFACE_INVENTORY_EXT);
-            g_pMyShopInventory->SetPos(PanelColumnX(3), 0);
-            Hide(INTERFACE_HERO_POSITION_INFO);
-        }
-        else
-        {
-            g_pMyShopInventory->SetPos(PanelColumnX(2), 0);
-            Show(INTERFACE_HERO_POSITION_INFO);
-        }
-
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_MYINVEN, true);
-        if (gMapManager.IsCursedTemple() == true)
-        {
-            g_pMyShopInventory->OpenButtonLock();
-        }
-        else if (!g_pMyShopInventory->IsEnablePersonalShop())
-        {
-            g_pMyShopInventory->OpenButtonUnLock();
-        }
-    }
-    else if (dwKey == INTERFACE_PURCHASESHOP_INVENTORY)
-    {
-        HideAllGroupA();
-    }
-    else if (dwKey == INTERFACE_PARTY)
-    {
-        HideAllGroupA();
-        m_pNewPartyInfoWindow->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_NPCQUEST)
-    {
-        HideAllGroupA();
-        g_pNPCQuest->ProcessOpening();
-    }
-    else if (dwKey == INTERFACE_TRADE)
-    {
-        HideAllGroupA();
-        m_pNewUIMng->ShowInterface(INTERFACE_INVENTORY);
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_MYINVEN, true);
-    }
-    else if (dwKey == INTERFACE_BLOODCASTLE)
-    {
-        HideAllGroupA();
-        g_pEnterBloodCastle->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_DEVILSQUARE)
-    {
-        HideAllGroupA();
-        g_pEnterDevilSquare->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_CATAPULT)
-    {
-        HideAllGroupA();
-        g_pCatapultWindow->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_COMMAND)
-    {
-        HideAllGroupA();
-        m_pNewCommandWindow->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_COMMAND_LIST)
-    {
-        HideAllGroupA();
-        m_pNewChatCommandWindow->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_GUILDINFO)
-    {
-        HideAllGroupA();
-        g_pGuildInfoWindow->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_WINDOW_MENU)
-    {
-        g_pWindowMenu->OpenningProcess();
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_WINDOW, true);
-    }
-    else if (dwKey == INTERFACE_SENATUS)
-    {
-        HideAllGroupA();
-        g_pCastleWindow->OpeningProcess();
-    }
-    else if (dwKey == INTERFACE_GUARDSMAN)
-    {
-        HideAllGroupA();
-        g_pGuardWindow->OpeningProcess();
-    }
-    else if (dwKey == INTERFACE_GATEKEEPER)
-    {
-        HideAllGroupA();
-        g_pGatemanWindow->OpeningProcess();
-    }
-    else if (dwKey == INTERFACE_GATESWITCH)
-    {
-        HideAllGroupA();
-        g_pGateSwitchWindow->OpeningProcess();
-    }
-    else if (dwKey == INTERFACE_NPCGUILDMASTER)
-    {
-        HideAllGroupA();
-    }
-    else if (dwKey == INTERFACE_MASTER_LEVEL)
-    {
-        HideAllGroupA();
-    }
-    else if (dwKey == INTERFACE_KANTURU2ND_ENTERNPC)
-    {
-        HideAllGroupB();
-    }
-    else if (dwKey == INTERFACE_HERO_POSITION_INFO)
-    {
-        m_pNewHeroPositionInfo->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_CHAOSCASTLE_TIME)
-    {
-        if (IsVisible(INTERFACE_CHATINPUTBOX))
-        {
-            Hide(INTERFACE_CHATINPUTBOX);
-        }
-        m_pNewChaosCastleTime->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_BLOODCASTLE_TIME)
-    {
-        g_pBloodCastle->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_OPTION)
-    {
-        g_pOption->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_HELP)
-    {
-        Hide(INTERFACE_MOVEMAP);
-        Hide(INTERFACE_ITEM_EXPLANATION);
-        Hide(INTERFACE_SETITEM_EXPLANATION);
-        g_pHelp->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_ITEM_EXPLANATION)
-    {
-        Hide(INTERFACE_MOVEMAP);
-        Hide(INTERFACE_HELP);
-        Hide(INTERFACE_SETITEM_EXPLANATION);
-        g_pItemExplanation->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_SETITEM_EXPLANATION)
-    {
-        Hide(INTERFACE_MOVEMAP);
-        Hide(INTERFACE_HELP);
-        Hide(INTERFACE_ITEM_EXPLANATION);
-        g_pSetItemExplanation->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_QUICK_COMMAND)
-    {
-        g_pQuickCommand->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_MOVEMAP)
-    {
-        Hide(INTERFACE_HELP);
-        Hide(INTERFACE_ITEM_EXPLANATION);
-        Hide(INTERFACE_SETITEM_EXPLANATION);
-        m_pNewMoveCommandWindow->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_CHATINPUTBOX)
-    {
-        m_pNewChatInputBox->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_SIEGEWARFARE)
-    {
-        m_pNewSiegeWarfare->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_ITEM_ENDURANCE_INFO)
-    {
-        m_pNewItemEnduranceInfo->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_BUFF_WINDOW)
-    {
-        m_pNewBuffWindow->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_CRYWOLF)
-    {
-        m_pNewCryWolfInterface->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_GOLD_BOWMAN)
-    {
-        m_pNewGoldBowman->OpeningProcess();
-    }
-    else if (dwKey == INTERFACE_GOLD_BOWMAN_LENA)
-    {
-        m_pNewGoldBowmanLena->OpeningProcess();
-    }
-    else if (dwKey == INTERFACE_LUCKYCOIN_REGISTRATION)
-    {
-        HideAllGroupA();
-        g_pLuckyCoinRegistration->OpeningProcess();
-        m_pNewUIMng->ShowInterface(INTERFACE_INVENTORY);
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_MYINVEN, true);
-    }
-    else if (dwKey == INTERFACE_EXCHANGE_LUCKYCOIN)
-    {
-        HideAllGroupA();
-        g_pExchangeLuckyCoinWindow->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_DUELWATCH)
-    {
-        m_pNewDuelWatchWindow->OpeningProcess();
-    }
-    else if (dwKey == INTERFACE_DUELWATCH_MAINFRAME)
-    {
-        m_pNewDuelWatchMainFrameWindow->OpeningProcess();
-    }
-    else if (dwKey == INTERFACE_DUELWATCH_USERLIST)
-    {
-        m_pNewDuelWatchUserListWindow->OpeningProcess();
-    }
-#ifdef PBG_ADD_INGAMESHOP_UI_MAINFRAME
-    else if (dwKey == INTERFACE_INGAMESHOP)
-    {
-        g_ConsoleDebug->Write(MCD_NORMAL, L"InGameShopStatue.Txt CallStack - CNewUISystem.Show()\r\n");
-        HideAll();
-        g_pInGameShop->OpeningProcess();
-#ifndef KJH_MOD_SHOP_SCRIPT_DOWNLOAD
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_PARTCHARGE, true);
-#endif  // KJH_MOD_SHOP_SCRIPT_DOWNLOAD
-    }
-#endif  //PBG_ADD_INGAMESHOP_UI_MAINFRAME
-    else if (dwKey == INTERFACE_DOPPELGANGER_NPC)
-    {
-        m_pNewDoppelGangerWindow->OpeningProcess();
-    }
-    else if (dwKey == INTERFACE_DOPPELGANGER_FRAME)
-    {
-        m_pNewDoppelGangerFrame->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_NPC_DIALOGUE)
-    {
-        HideAllGroupA();
-        g_pNPCDialogue->ProcessOpening();
-    }
-    else if (dwKey == INTERFACE_QUEST_PROGRESS)
-    {
-        HideAllGroupA();
-        g_pQuestProgress->ProcessOpening();
-    }
-    else if (dwKey == INTERFACE_QUEST_PROGRESS_ETC)
-    {
-        if (IsVisible(INTERFACE_INVENTORY))
-            Hide(INTERFACE_INVENTORY);
-        if (IsVisible(INTERFACE_MYQUEST))
-        {
-            Hide(INTERFACE_MYQUEST);
-            g_pQuestProgressByEtc->SetPos(PanelColumnX(1), 0);
-        }
-        if (IsVisible(INTERFACE_CHARACTER))
-            g_pQuestProgressByEtc->SetPos(PanelColumnX(2), 0);
-        g_pQuestProgressByEtc->ProcessOpening();
-    }
-    else if (dwKey == INTERFACE_EMPIREGUARDIAN_NPC)
-    {
-        m_pNewEmpireGuardianNPC->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_EMPIREGUARDIAN_TIMER)
-    {
-        m_pNewEmpireGuardianTimer->OpenningProcess();
-    }
-    else if (dwKey == INTERFACE_MINI_MAP)
-    {
-        m_pNewMiniMap->OpenningProcess();
-    }
-#ifdef PBG_ADD_GENSRANKING
-    else if (dwKey == INTERFACE_GENSRANKING)
-    {
-        HideAllGroupA();
-        if (g_pNewUIGensRanking)
-        {
-            g_pNewUIGensRanking->OpenningProcess();
-            g_pNewUIGensRanking->SetPos(PanelColumnX(1), 0);
-        }
-    }
-#endif  //PBG_ADD_GENSRANKING
-    else if (dwKey == INTERFACE_UNITEDMARKETPLACE_NPC_JULIA)
-    {
-        m_pNewUnitedMarketPlaceWindow->OpeningProcess();
-    }
-    else if (dwKey == SEASON3B::INTERFACE_LUCKYITEMWND)
-    {
-        HideAllGroupA();
-        g_pLuckyItemWnd->OpeningProcess();
-        m_pNewUIMng->ShowInterface(SEASON3B::INTERFACE_INVENTORY);
-    }
-    else if (dwKey == INTERFACE_MUHELPER)
-    {
-        HideAllGroupA();
-    }
-
-    m_pNewUIMng->ShowInterface(dwKey);
-
-    UpdateHeroPositionInfoVisibilityForLayoutChange(dwKey);
-
-    int iScreenWidth = GetScreenWidth();
-    if (m_pNewItemEnduranceInfo)
-        m_pNewItemEnduranceInfo->SetPos(iScreenWidth);
-    if (m_pNewBuffWindow)
-        m_pNewBuffWindow->SetPos(iScreenWidth);
-    if (m_pNewPartyListWindow)
-        m_pNewPartyListWindow->SetPos(iScreenWidth);
-}
-
-void CNewUISystem::Hide(DWORD dwKey)
-{
-    if (!m_pNewUIMng)
-    {
-        return;
-    }
-
-    if (dwKey == INTERFACE_FRIEND)
-    {
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_FRIEND, false);
-        m_pNewFriendWindow->HideAllWindow(TRUE, TRUE);
-    }
-    else if (dwKey == INTERFACE_CHARACTER)
-    {
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_CHAINFO, false);
-        if (IsVisible(INTERFACE_MYQUEST))
-        {
-            g_pMyQuestInfoWindow->SetPos(PanelColumnX(1), 0);
-        }
-        if (IsVisible((INTERFACE_INVENTORY)))
-        {
-            g_pMyInventory->SetPos(PanelColumnX(1), 0);
-        }
-        if (IsVisible((INTERFACE_PET)))
-        {
-            Hide(INTERFACE_PET);
-        }
-        if (IsVisible((INTERFACE_QUEST_PROGRESS_ETC)))
-        {
-            g_pQuestProgressByEtc->SetPos(PanelColumnX(1), 0);
-        }
-    }
-    else if (dwKey == INTERFACE_INVENTORY_EXT)
-    {
-        constexpr auto secondColumnX = PanelColumnX(2);
-        if (IsVisible(INTERFACE_MYSHOP_INVENTORY))
-        {
-            g_pMyShopInventory->SetPos(secondColumnX, 0);
-        }
-
-        if (IsVisible(INTERFACE_TRADE))
-        {
-            g_pTrade->SetPos(secondColumnX, 0);
-        }
-
-        if (IsVisible(INTERFACE_STORAGE))
-        {
-            g_pStorageInventory->SetPos(secondColumnX, 0);
-        }
-
-        if (IsVisible(INTERFACE_NPCSHOP))
-        {
-            g_pNPCShop->SetPos(secondColumnX, 0);
-        }
-
-        if (IsVisible(INTERFACE_MIXINVENTORY))
-        {
-            g_pMixInventory->SetPos(secondColumnX, 0);
-        }
-
-        Show(INTERFACE_HERO_POSITION_INFO);
-    }
-    else if (dwKey == INTERFACE_INVENTORY)
-    {
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_MYINVEN, false);
-
-        if (IsVisible(INTERFACE_INVENTORY_EXT))
-        {
-            Hide(INTERFACE_INVENTORY_EXT);
-        }
-
-        if (IsVisible(INTERFACE_MIXINVENTORY))
-        {
-            if (g_pMixInventory->ClosingProcess() == false)
-                return;
-            m_pNewUIMng->ShowInterface(INTERFACE_MIXINVENTORY, false);
-        }
-        if (IsVisible(SEASON3B::INTERFACE_LUCKYITEMWND))
-        {
-            if (g_pLuckyItemWnd->ClosingProcess() == false)
-                return;
-            m_pNewUIMng->ShowInterface(SEASON3B::INTERFACE_LUCKYITEMWND, false);
-        }
-        if (IsVisible(INTERFACE_NPCSHOP))
-        {
-            g_pNPCShop->ClosingProcess();
-            m_pNewUIMng->ShowInterface(INTERFACE_NPCSHOP, false);
-        }
-        if (IsVisible(INTERFACE_MYSHOP_INVENTORY))
-        {
-            m_pNewUIMng->ShowInterface(INTERFACE_MYSHOP_INVENTORY, false);
-        }
-        if (IsVisible(INTERFACE_PURCHASESHOP_INVENTORY))
-        {
-            g_pPurchaseShopInventory->ClosingProcess();
-            m_pNewUIMng->ShowInterface(INTERFACE_PURCHASESHOP_INVENTORY, false);
-        }
-        if (IsVisible(INTERFACE_STORAGE))
-        {
-            g_pStorageInventoryExt->ProcessClosing();
-            if (!g_pStorageInventory->ProcessClosing())
-                return;
-
-            m_pNewUIMng->ShowInterface(INTERFACE_STORAGE_EXT, false);
-            m_pNewUIMng->ShowInterface(INTERFACE_STORAGE, false);
-        }
-        if (IsVisible(INTERFACE_TRADE))
-        {
-            g_pTrade->ProcessCloseBtn();
-            m_pNewUIMng->ShowInterface(INTERFACE_TRADE, false);
-        }
-
-        if (IsVisible(INTERFACE_LUCKYCOIN_REGISTRATION))
-        {
-            m_pNewLuckyCoinRegistration->ClosingProcess();
-            m_pNewUIMng->ShowInterface(INTERFACE_LUCKYCOIN_REGISTRATION, false);
-        }
-        if (IsVisible(INTERFACE_EXCHANGE_LUCKYCOIN))
-        {
-            m_pNewExchangeLuckyCoinWindow->ClosingProcess();
-            m_pNewUIMng->ShowInterface(INTERFACE_EXCHANGE_LUCKYCOIN, false);
-        }
-
-        if (IsVisible(SEASON3B::INTERFACE_LUCKYITEMWND))
-        {
-            m_pNewUILuckyItemWnd->ClosingProcess();
-            m_pNewUIMng->ShowInterface(SEASON3B::INTERFACE_LUCKYITEMWND, false);
-        }
-
-        g_pMyInventory->SetPos(PanelColumnX(1), 0);
-        g_pMyInventory->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_MIXINVENTORY)
-    {
-        if (g_pMixInventory->ClosingProcess() == false)
-        {
-            return;
-        }
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_MYINVEN, false);
-        m_pNewUIMng->ShowInterface(INTERFACE_INVENTORY, false);
-        Show(INTERFACE_HERO_POSITION_INFO);
-    }
-    else if (dwKey == INTERFACE_NPCSHOP)
-    {
-        if (IsVisible(INTERFACE_INVENTORY_EXT))
-        {
-            Hide(INTERFACE_INVENTORY_EXT);
-        }
-        g_pNPCShop->ClosingProcess();
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_MYINVEN, false);
-        m_pNewUIMng->ShowInterface(INTERFACE_INVENTORY, false);
-    }
-    else if (dwKey == INTERFACE_MYSHOP_INVENTORY || dwKey == INTERFACE_PURCHASESHOP_INVENTORY)
-    {
-        if (dwKey == INTERFACE_MYSHOP_INVENTORY)
-        {
-            g_pMyShopInventory->ClosingProcess();
-        }
-        else if (dwKey == INTERFACE_PURCHASESHOP_INVENTORY)
-        {
-            g_pPurchaseShopInventory->ClosingProcess();
-        }
-        g_pMyInventory->SetPos(PanelColumnX(1), 0);
-        Show(INTERFACE_HERO_POSITION_INFO);
-    }
-    else if (dwKey == INTERFACE_STORAGE)
-    {
-        g_pStorageInventoryExt->ProcessClosing();
-        if (!g_pStorageInventory->ProcessClosing())
-            return;
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_MYINVEN, false);
-        if (IsVisible(INTERFACE_INVENTORY_EXT))
-        {
-            Hide(INTERFACE_INVENTORY_EXT);
-        }
-        m_pNewUIMng->ShowInterface(INTERFACE_INVENTORY, false);
-        Show(INTERFACE_HERO_POSITION_INFO);
-    }
-    else if (dwKey == INTERFACE_STORAGE_EXT)
-    {
-        Show(INTERFACE_HERO_POSITION_INFO);
-    }
-    else if (dwKey == INTERFACE_PET)
-    {
-        m_pNewPetInfoWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_PARTY)
-    {
-        m_pNewPartyInfoWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_MYQUEST)
-    {
-        m_pNewMyQuestInfoWindow->ClosingProcess();
-
-        m_pNewMyQuestInfoWindow->SetPos(PanelColumnX(1), 0);
-    }
-    else if (dwKey == INTERFACE_SENATUS)
-    {
-        m_pNewCastleWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_GUARDSMAN)
-    {
-        m_pNewGuardWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_GATEKEEPER)
-    {
-        m_pNewGatemanWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_GATESWITCH)
-    {
-        m_pNewGateSwitchWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_NPCQUEST)
-    {
-        m_pNewNPCQuest->ProcessClosing();
-    }
-    else if (dwKey == INTERFACE_BLOODCASTLE)
-    {
-        g_pEnterBloodCastle->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_DEVILSQUARE)
-    {
-        g_pEnterDevilSquare->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_BLOODCASTLE_TIME)
-    {
-        g_pBloodCastle->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_TRADE)
-    {
-        if (IsVisible(INTERFACE_INVENTORY_EXT))
-        {
-            Hide(INTERFACE_INVENTORY_EXT);
-        }
-        g_pTrade->ProcessClosing();
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_MYINVEN, false);
-        m_pNewUIMng->ShowInterface(INTERFACE_INVENTORY, false);
-        Show(INTERFACE_HERO_POSITION_INFO);
-    }
-    else if (dwKey == INTERFACE_CATAPULT)
-    {
-        g_pCatapultWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_CHAOSCASTLE_TIME)
-    {
-        m_pNewChaosCastleTime->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_COMMAND)
-    {
-        m_pNewCommandWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_COMMAND_LIST)
-    {
-        m_pNewChatCommandWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_WINDOW_MENU)
-    {
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_WINDOW, false);
-    }
-    else if (dwKey == INTERFACE_OPTION)
-    {
-        g_pOption->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_HERO_POSITION_INFO)
-    {
-        m_pNewHeroPositionInfo->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_HELP)
-    {
-        g_pHelp->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_ITEM_EXPLANATION)
-    {
-        g_pItemExplanation->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_SETITEM_EXPLANATION)
-    {
-        g_pSetItemExplanation->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_QUICK_COMMAND)
-    {
-        g_pQuickCommand->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_MOVEMAP)
-    {
-        if (m_pNewMoveCommandWindow)
-            m_pNewMoveCommandWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_CHATINPUTBOX)
-    {
-        m_pNewChatInputBox->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_GUILDINFO)
-    {
-        m_pNewGuildInfoWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_NPCGUILDMASTER)
-    {
-        m_pNewGuildMakeWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_SIEGEWARFARE)
-    {
-        m_pNewSiegeWarfare->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_ITEM_ENDURANCE_INFO)
-    {
-        m_pNewItemEnduranceInfo->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_BUFF_WINDOW)
-    {
-        m_pNewBuffWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_CURSEDTEMPLE_RESULT)
-    {
-        m_pNewCursedTempleResultWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_CRYWOLF)
-    {
-        m_pNewCryWolfInterface->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_GOLD_BOWMAN)
-    {
-        m_pNewGoldBowman->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_GOLD_BOWMAN_LENA)
-    {
-        m_pNewGoldBowmanLena->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_LUCKYCOIN_REGISTRATION)
-    {
-        m_pNewLuckyCoinRegistration->ClosingProcess();
-
-        if (IsVisible(INTERFACE_INVENTORY))
-        {
-            m_pNewMyInventory->ClosingProcess();
-            m_pNewUIMng->ShowInterface(INTERFACE_INVENTORY, false);
-        }
-    }
-    else if (dwKey == INTERFACE_EXCHANGE_LUCKYCOIN)
-    {
-        m_pNewExchangeLuckyCoinWindow->ClosingProcess();
-
-        if (IsVisible(INTERFACE_INVENTORY))
-        {
-            m_pNewMyInventory->ClosingProcess();
-            m_pNewUIMng->ShowInterface(INTERFACE_INVENTORY, false);
-        }
-    }
-    else if (dwKey == INTERFACE_DUELWATCH)
-    {
-        m_pNewDuelWatchWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_DUELWATCH_MAINFRAME)
-    {
-        m_pNewDuelWatchMainFrameWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_DUELWATCH_USERLIST)
-    {
-        m_pNewDuelWatchUserListWindow->ClosingProcess();
-    }
-#ifdef PBG_ADD_INGAMESHOP_UI_MAINFRAME
-    else if (dwKey == INTERFACE_INGAMESHOP)
-    {
-        g_pInGameShop->ClosingProcess();
-        g_pMainFrame->SetBtnState(MAINFRAME_BTN_PARTCHARGE, false);
-    }
-#endif  //PBG_ADD_INGAMESHOP_UI_MAINFRAME
-    else if (dwKey == INTERFACE_DOPPELGANGER_NPC)
-    {
-        m_pNewDoppelGangerWindow->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_DOPPELGANGER_FRAME)
-    {
-        m_pNewDoppelGangerFrame->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_NPC_DIALOGUE)
-    {
-        m_pNewNPCDialogue->ProcessClosing();
-    }
-    else if (dwKey == INTERFACE_QUEST_PROGRESS)
-    {
-        m_pNewQuestProgress->ProcessClosing();
-    }
-    else if (dwKey == INTERFACE_QUEST_PROGRESS_ETC)
-    {
-        m_pNewQuestProgressByEtc->ProcessClosing();
-    }
-    else if (dwKey == INTERFACE_EMPIREGUARDIAN_NPC)
-    {
-        m_pNewEmpireGuardianNPC->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_EMPIREGUARDIAN_TIMER)
-    {
-        m_pNewEmpireGuardianTimer->ClosingProcess();
-    }
-    else if (dwKey == INTERFACE_MINI_MAP)
-    {
-        m_pNewMiniMap->ClosingProcess();
-    }
-#ifdef PBG_ADD_GENSRANKING
-    else if (dwKey == INTERFACE_GENSRANKING)
-    {
-        if (g_pNewUIGensRanking)
-            g_pNewUIGensRanking->ClosingProcess();
-    }
-#endif  //PBG_ADD_GENSRANKING
-    else if (dwKey == INTERFACE_UNITEDMARKETPLACE_NPC_JULIA)
-    {
-        m_pNewUnitedMarketPlaceWindow->ClosingProcess();
-    }
-    else if (dwKey == SEASON3B::INTERFACE_LUCKYITEMWND)
-    {
-        if (g_pLuckyItemWnd->ClosingProcess() == false)
-            return;
-        if (IsVisible(SEASON3B::INTERFACE_INVENTORY))
-        {
-            m_pNewMyInventory->ClosingProcess();
-            m_pNewUIMng->ShowInterface(SEASON3B::INTERFACE_INVENTORY, false);
-        }
-    }
-    else if (dwKey == INTERFACE_MUHELPER)
-    {
-        m_pNewUIMng->ShowInterface(SEASON3B::INTERFACE_MUHELPER_SKILL_LIST, false);
-        m_pNewUIMng->ShowInterface(SEASON3B::INTERFACE_MUHELPER_EXT, false);
-    }
-
-    m_pNewUIMng->ShowInterface(dwKey, false);
-
-    UpdateHeroPositionInfoVisibilityForLayoutChange(dwKey);
-
-    int iScreenWidth = GetScreenWidth();
-    if (m_pNewItemEnduranceInfo)
-        m_pNewItemEnduranceInfo->SetPos(iScreenWidth);
-    if (m_pNewBuffWindow)
-        m_pNewBuffWindow->SetPos(iScreenWidth);
-    if (m_pNewPartyListWindow)
-        m_pNewPartyListWindow->SetPos(iScreenWidth);
-}
-
-void CNewUISystem::Toggle(DWORD dwKey)
-{
-    IsVisible(dwKey) ? Hide(dwKey) : Show(dwKey);
-}
-
-void CNewUISystem::HideAll()
-{
-    if (m_pNewUIMng)
-    {
-        for (int i = INTERFACE_BEGIN + 1; i < INTERFACE_END; i++)
-        {
-            if (IsImpossibleHideInterface(i) == false)
-            {
-                if (IsVisible(i) == true)
-                {
-                    Hide(i);
-                }
-            }
-        }
-    }
-}
-
-void CNewUISystem::HideAllGroupA()
-{
-    Hide(INTERFACE_INVENTORY);
-    Hide(INTERFACE_CHARACTER);
-
-    DWORD dwGroupA[] = {
-        //SEASON3B::INTERFACE_INVENTORY,
-        //SEASON3B::INTERFACE_CHARACTER,
-        //SEASON3B::INTERFACE_WINDOW_MENU,
-        INTERFACE_MUHELPER,
-        INTERFACE_MUHELPER_EXT,
-        INTERFACE_MUHELPER_SKILL_LIST,
-        INTERFACE_MIXINVENTORY,
-        INTERFACE_STORAGE,
-        INTERFACE_NPCSHOP,
-        INTERFACE_MYSHOP_INVENTORY,
-        INTERFACE_PURCHASESHOP_INVENTORY,
-        INTERFACE_PET,
-        INTERFACE_MYQUEST,
-        INTERFACE_NPCQUEST,
-        INTERFACE_PARTY,
-        INTERFACE_SENATUS,
-        INTERFACE_GUARDSMAN,
-        INTERFACE_COMMAND,
-        INTERFACE_COMMAND_LIST,
-        INTERFACE_GUILDINFO,
-        INTERFACE_KANTURU2ND_ENTERNPC,
-        INTERFACE_DUELWATCH,
-        INTERFACE_DOPPELGANGER_NPC,
-        //SEASON3B::INTERFACE_HELP,
-        //SEASON3B::INTERFACE_ITEM_EXPLANATION,
-        //SEASON3B::INTERFACE_SETITEM_EXPLANATION,
-        INTERFACE_GOLD_BOWMAN,
-        INTERFACE_GOLD_BOWMAN_LENA,
-        INTERFACE_NPC_DIALOGUE,
-        INTERFACE_QUEST_PROGRESS,
-        INTERFACE_QUEST_PROGRESS_ETC,
-        INTERFACE_EMPIREGUARDIAN_NPC,
-#ifdef PBG_MOD_STAMINA_UI
-        SEASON3B::INTERFACE_STAMINA_GAUGE,
-#endif  //PBG_MOD_STAMINA_UI
-#ifdef PBG_ADD_GENSRANKING
-        INTERFACE_GENSRANKING,
-#endif  //PBG_ADD_GENSRANKING
-        INTERFACE_UNITEDMARKETPLACE_NPC_JULIA,
-
-        SEASON3B::INTERFACE_LUCKYITEMWND,
-
-        0,
-    };
-
-    if (m_pNewUIMng)
-    {
-        for (int i = 0; dwGroupA[i] != 0; i++)
-        {
-            m_pNewUIMng->ShowInterface(dwGroupA[i], false);
-        }
-    }
-}
-
-void CNewUISystem::HideAllGroupB()
-{
-    Hide(INTERFACE_FRIEND);
-    Hide(INTERFACE_INVENTORY);
-    Hide(INTERFACE_CHARACTER);
-
-    DWORD dwGroupB[] = {
-        //SEASON3B::INTERFACE_FRIEND,
-        //SEASON3B::INTERFACE_INVENTORY,
-        //SEASON3B::INTERFACE_CHARACTER,
-        //SEASON3B::INTERFACE_WINDOW_MENU,
-
-        INTERFACE_MIXINVENTORY,
-        INTERFACE_STORAGE,
-        INTERFACE_NPCSHOP,
-        INTERFACE_MYSHOP_INVENTORY,
-        INTERFACE_PURCHASESHOP_INVENTORY,
-        INTERFACE_PET,
-        INTERFACE_MYQUEST,
-        INTERFACE_NPCQUEST,
-        INTERFACE_PARTY,
-        INTERFACE_SENATUS,
-        INTERFACE_GUARDSMAN,
-        INTERFACE_COMMAND,
-        INTERFACE_COMMAND_LIST,
-        INTERFACE_GUILDINFO,
-        INTERFACE_KANTURU2ND_ENTERNPC,
-        INTERFACE_CURSEDTEMPLE_NPC,
-        INTERFACE_DUELWATCH,
-        INTERFACE_DOPPELGANGER_NPC,
-        //SEASON3B::INTERFACE_HELP,
-        //SEASON3B::INTERFACE_ITEM_EXPLANATION,
-        //SEASON3B::INTERFACE_SETITEM_EXPLANATION,
-        INTERFACE_GOLD_BOWMAN,
-        INTERFACE_GOLD_BOWMAN_LENA,
-        INTERFACE_NPC_DIALOGUE,
-        INTERFACE_QUEST_PROGRESS,
-        INTERFACE_QUEST_PROGRESS_ETC,
-        INTERFACE_EMPIREGUARDIAN_NPC,
-#ifdef PBG_MOD_STAMINA_UI
-        SEASON3B::INTERFACE_STAMINA_GAUGE,
-#endif  //PBG_MOD_STAMINA_UI
-#ifdef PBG_ADD_GENSRANKING
-        INTERFACE_GENSRANKING,
-#endif  //PBG_ADD_GENSRANKING
-        INTERFACE_UNITEDMARKETPLACE_NPC_JULIA,
-        SEASON3B::INTERFACE_LUCKYITEMWND,
-
-        0,
-    };
-
-    if (m_pNewUIMng)
-    {
-        for (int i = 0; dwGroupB[i] != 0; i++)
-        {
-            m_pNewUIMng->ShowInterface(dwGroupB[i], false);
-        }
-    }
-}
-void CNewUISystem::HideGroupBeforeOpenInterface()
-{
-    DWORD dwGroupC[] = {
-        INTERFACE_PARTY,
-        INTERFACE_COMMAND,
-        INTERFACE_COMMAND_LIST,
-        INTERFACE_GUILDINFO,
-        INTERFACE_GOLD_BOWMAN,
-        INTERFACE_GOLD_BOWMAN_LENA,
-        INTERFACE_GENSRANKING,
-        INTERFACE_MUHELPER,
-        INTERFACE_MUHELPER_EXT,
-        INTERFACE_MUHELPER_SKILL_LIST,
-        0,
-    };
-
-    if (m_pNewUIMng)
-    {
-        for (int i = 0; dwGroupC[i] != 0; i++)
-        {
-            m_pNewUIMng->ShowInterface(dwGroupC[i], false);
-        }
-    }
-}
-
-void CNewUISystem::UpdateHeroPositionInfoVisibilityForLayoutChange(DWORD dwKey)
-{
-    if (IsHeroPositionLayoutInterface(dwKey))
-    {
-        SyncHeroPositionInfoVisibility();
-    }
-}
-
-void CNewUISystem::SyncHeroPositionInfoVisibility()
-{
-    if (!m_pNewUIMng)
-    {
-        return;
-    }
-
-    m_pNewUIMng->ShowInterface(INTERFACE_HERO_POSITION_INFO, !ShouldHideHeroPositionInfo());
-}
-
-bool CNewUISystem::ShouldHideHeroPositionInfo()
-{
-    if (!m_pNewUIMng)
-    {
-        return false;
-    }
-
-    if (IsVisible(INTERFACE_STORAGE_EXT))
-    {
-        return true;
-    }
-
-    if (!IsVisible(INTERFACE_INVENTORY_EXT))
-    {
-        return false;
-    }
-
-    return IsVisible(INTERFACE_CHARACTER) || IsVisible(INTERFACE_STORAGE) || IsVisible(INTERFACE_MYSHOP_INVENTORY) ||
-           IsVisible(INTERFACE_NPCSHOP) || IsVisible(INTERFACE_MIXINVENTORY) || IsVisible(INTERFACE_TRADE);
 }
 
 void CNewUISystem::Enable(DWORD dwKey)
@@ -2038,93 +841,35 @@ void CNewUISystem::UpdateSendMoveInterface()
         SocketClient->ToGameServer()->SendTradeCancel();
         Hide(INTERFACE_TRADE);
     }
-    if (IsVisible(INTERFACE_STORAGE_EXT))
+    // Earlier closes may affect later visibility checks, so preserve order.
+    static constexpr DWORD windowsToClose[] = {
+        INTERFACE_STORAGE_EXT,
+        INTERFACE_STORAGE,
+        INTERFACE_NPCGUILDMASTER,
+        INTERFACE_MYQUEST,
+        INTERFACE_NPCQUEST,
+        INTERFACE_NPCSHOP,
+        INTERFACE_GUARDSMAN,
+        INTERFACE_GUARDSMAN,
+        INTERFACE_DEVILSQUARE,
+        INTERFACE_BLOODCASTLE,
+        INTERFACE_CURSEDTEMPLE_NPC,
+        INTERFACE_MYSHOP_INVENTORY,
+        INTERFACE_PURCHASESHOP_INVENTORY,
+        INTERFACE_DUELWATCH,
+        INTERFACE_DOPPELGANGER_NPC,
+        INTERFACE_NPC_DIALOGUE,
+        INTERFACE_QUEST_PROGRESS,
+        INTERFACE_QUEST_PROGRESS_ETC,
+        INTERFACE_EMPIREGUARDIAN_NPC,
+        INTERFACE_LUCKYCOIN_REGISTRATION,
+        INTERFACE_EXCHANGE_LUCKYCOIN,
+        INTERFACE_UNITEDMARKETPLACE_NPC_JULIA,
+    };
+    for (const auto windowKey : windowsToClose)
     {
-        Hide(INTERFACE_STORAGE_EXT);
-    }
-    if (IsVisible(INTERFACE_STORAGE))
-    {
-        Hide(INTERFACE_STORAGE);
-    }
-    if (IsVisible(INTERFACE_NPCGUILDMASTER))
-    {
-        Hide(INTERFACE_NPCGUILDMASTER);
-    }
-    if (IsVisible(INTERFACE_MYQUEST))
-    {
-        Hide(INTERFACE_MYQUEST);
-    }
-    if (IsVisible(INTERFACE_NPCQUEST))
-    {
-        Hide(INTERFACE_NPCQUEST);
-    }
-    if (IsVisible(INTERFACE_NPCSHOP))
-    {
-        Hide(INTERFACE_NPCSHOP);
-    }
-    if (IsVisible(INTERFACE_GUARDSMAN))
-    {
-        Hide(INTERFACE_GUARDSMAN);
-    }
-    if (IsVisible(INTERFACE_GUARDSMAN))
-    {
-        Hide(INTERFACE_GUARDSMAN);
-    }
-    if (IsVisible(INTERFACE_DEVILSQUARE))
-    {
-        Hide(INTERFACE_DEVILSQUARE);
-    }
-    if (IsVisible(INTERFACE_BLOODCASTLE))
-    {
-        Hide(INTERFACE_BLOODCASTLE);
-    }
-    if (IsVisible(INTERFACE_CURSEDTEMPLE_NPC))
-    {
-        Hide(INTERFACE_CURSEDTEMPLE_NPC);
-    }
-    if (IsVisible(INTERFACE_MYSHOP_INVENTORY))
-    {
-        Hide(INTERFACE_MYSHOP_INVENTORY);
-    }
-    if (IsVisible(INTERFACE_PURCHASESHOP_INVENTORY))
-    {
-        Hide(INTERFACE_PURCHASESHOP_INVENTORY);
-    }
-    if (IsVisible(INTERFACE_DUELWATCH))
-    {
-        Hide(INTERFACE_DUELWATCH);
-    }
-    if (IsVisible(INTERFACE_DOPPELGANGER_NPC))
-    {
-        Hide(INTERFACE_DOPPELGANGER_NPC);
-    }
-    if (IsVisible(INTERFACE_NPC_DIALOGUE))
-    {
-        Hide(INTERFACE_NPC_DIALOGUE);
-    }
-    if (IsVisible(INTERFACE_QUEST_PROGRESS))
-    {
-        Hide(INTERFACE_QUEST_PROGRESS);
-    }
-    if (IsVisible(INTERFACE_QUEST_PROGRESS_ETC))
-    {
-        Hide(INTERFACE_QUEST_PROGRESS_ETC);
-    }
-    if (IsVisible(INTERFACE_EMPIREGUARDIAN_NPC))
-    {
-        Hide(INTERFACE_EMPIREGUARDIAN_NPC);
-    }
-    if (IsVisible(INTERFACE_LUCKYCOIN_REGISTRATION))
-    {
-        Hide(INTERFACE_LUCKYCOIN_REGISTRATION);
-    }
-    if (IsVisible(INTERFACE_EXCHANGE_LUCKYCOIN))
-    {
-        Hide(INTERFACE_EXCHANGE_LUCKYCOIN);
-    }
-    if (IsVisible(INTERFACE_UNITEDMARKETPLACE_NPC_JULIA))
-    {
-        Hide(INTERFACE_UNITEDMARKETPLACE_NPC_JULIA);
+        if (IsVisible(windowKey))
+            Hide(windowKey);
     }
 }
 

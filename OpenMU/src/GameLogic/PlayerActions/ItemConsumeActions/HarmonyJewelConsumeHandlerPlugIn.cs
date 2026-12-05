@@ -13,7 +13,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("DAC3E5C2-FF0F-4773-AFBF-EBDC0C35336D")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.HarmonyJewelConsumeHandlerPlugIn_Name), Description = nameof(PlugInResources.HarmonyJewelConsumeHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.HarmonyJewelConsumeHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.HarmonyJewelConsumeHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 public class HarmonyJewelConsumeHandlerPlugIn : ItemUpgradeConsumeHandlerPlugIn
 {
     /// <summary>

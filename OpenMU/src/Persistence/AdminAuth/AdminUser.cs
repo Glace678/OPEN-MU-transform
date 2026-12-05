@@ -120,7 +120,8 @@ public class AdminUser
     /// </summary>
     /// <param name="snapshot">The captured snapshot if available.</param>
     /// <returns><c>true</c> if a snapshot was previously captured; otherwise, <c>false</c>.</returns>
-    public bool TryGetConcurrencySnapshot(out (string SecurityStamp, string? RecoveryCodeHashes, long LastAcceptedTotpStep, bool IsDisabled) snapshot)
+    public bool TryGetConcurrencySnapshot(out (string SecurityStamp, string? RecoveryCodeHashes,
+        long LastAcceptedTotpStep, bool IsDisabled) snapshot)
     {
         if (this._concurrencySnapshot is { } captured)
         {

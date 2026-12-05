@@ -28,7 +28,8 @@ public sealed class SoccerBall : NonPlayerCharacter, IAttackable, IMovable
         : base(spawnInfo, stats, map)
     {
         this.MagicEffectList = new MagicEffectsList(this);
-        this.Attributes = new AttributeSystem(Enumerable.Empty<IAttribute>(), Enumerable.Empty<IAttribute>(), Enumerable.Empty<AttributeRelationship>());
+        this.Attributes = new AttributeSystem(Enumerable.Empty<IAttribute>(), Enumerable.Empty<IAttribute>(),
+            Enumerable.Empty<AttributeRelationship>());
     }
 
     /// <summary>
@@ -55,7 +56,8 @@ public sealed class SoccerBall : NonPlayerCharacter, IAttackable, IMovable
     public DeathInformation? LastDeath => null;
 
     /// <inheritdoc />
-    public async ValueTask<HitInfo?> AttackByAsync(IAttacker attacker, SkillEntry? skill, bool isCombo, double damageFactor = 1.0, bool? isFinalStreakHit = null)
+    public async ValueTask<HitInfo?> AttackByAsync(IAttacker attacker, SkillEntry? skill, bool isCombo,
+        double damageFactor = 1.0, bool? isFinalStreakHit = null)
     {
         var direction = attacker.GetDirectionTo(this);
         await this.MoveToDirectionAsync(direction, skill is { }).ConfigureAwait(false);

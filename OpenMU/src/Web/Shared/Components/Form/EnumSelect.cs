@@ -26,7 +26,8 @@ public class EnumSelect<TValue> : NotifyableInputBase<TValue>
         builder.AddAttribute(i++, "class", this.CssClass);
         builder.AddAttribute(i++, "id", this.FieldIdentifier.FieldName);
         builder.AddAttribute(i++, "value", this.CurrentValueAsString);
-        builder.AddAttribute(i++, "onchange", EventCallback.Factory.CreateBinder<string>(this, value => this.CurrentValueAsString = value, this.CurrentValueAsString ?? string.Empty));
+        builder.AddAttribute(i++, "onchange", EventCallback.Factory.CreateBinder<string>(this,
+            value => this.CurrentValueAsString = value, this.CurrentValueAsString ?? string.Empty));
 
         foreach (var enumValue in Enum.GetValues(typeof(TValue)))
         {
@@ -47,7 +48,8 @@ public class EnumSelect<TValue> : NotifyableInputBase<TValue>
     }
 
     /// <inheritdoc />
-    protected override bool TryParseValueFromString(string? value, [MaybeNullWhen(false)] out TValue result, [NotNullWhen(false)] out string? validationErrorMessage)
+    protected override bool TryParseValueFromString(string? value, [MaybeNullWhen(false)] out TValue result,
+        [NotNullWhen(false)] out string? validationErrorMessage)
     {
         if (!typeof(TValue).IsEnum)
         {

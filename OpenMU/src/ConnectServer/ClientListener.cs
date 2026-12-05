@@ -122,7 +122,8 @@ internal class ClientListener
     private async ValueTask OnClientAcceptedAsync(ClientAcceptedEventArgs e)
     {
         var connection = e.AcceptedConnection;
-        var client = new Client(connection, this._connectServerSettings.Timeout, this._packetHandler, this._connectServerSettings.MaximumReceiveSize, this._loggerFactory.CreateLogger<Client>());
+        var client = new Client(connection, this._connectServerSettings.Timeout, this._packetHandler,
+            this._connectServerSettings.MaximumReceiveSize, this._loggerFactory.CreateLogger<Client>());
         var ipEndpoint = connection.EndPoint as IPEndPoint;
         client.Address = ipEndpoint?.Address ?? IPAddress.None;
         client.Port = ipEndpoint?.Port ?? 0;

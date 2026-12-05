@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IUpdateCharacterStatsPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.UpdateCharacterStatsPlugIn075_Name), Description = nameof(PlugInResources.UpdateCharacterStatsPlugIn075_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.UpdateCharacterStatsPlugIn075_Name),
+    Description = nameof(PlugInResources.UpdateCharacterStatsPlugIn075_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("C180561D-E055-41CA-817C-44E7A985937C")]
 [MinimumClient(0, 75, ClientLanguage.Invariant)]
 public class UpdateCharacterStatsPlugIn075 : IUpdateCharacterStatsPlugIn
@@ -33,7 +35,8 @@ public class UpdateCharacterStatsPlugIn075 : IUpdateCharacterStatsPlugIn
     public async ValueTask UpdateCharacterStatsAsync()
     {
         var connection = this._player.Connection;
-        if (connection is null || this._player.Account is null || this._player.Attributes is not { } attributes || this._player.SelectedCharacter is not { } selectedCharacter)
+        if (connection is null || this._player.Account is null || this._player.Attributes is not { } attributes
+            || this._player.SelectedCharacter is not { } selectedCharacter)
         {
             return;
         }

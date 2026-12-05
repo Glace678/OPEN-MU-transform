@@ -68,11 +68,13 @@ public class GuildChangeToGameServerPublisher : IGuildChangePublisher
     }
 
     /// <inheritdoc />
-    public async ValueTask GuildHostilityChangedAsync(uint guildIdA, IReadOnlyList<uint> allianceGuildIdsA, uint guildIdB, IReadOnlyList<uint> allianceGuildIdsB, bool created)
+    public async ValueTask GuildHostilityChangedAsync(uint guildIdA, IReadOnlyList<uint> allianceGuildIdsA,
+        uint guildIdB, IReadOnlyList<uint> allianceGuildIdsB, bool created)
     {
         foreach (var gameServer in this._gameServers.Values)
         {
-            await gameServer.GuildHostilityChangedAsync(guildIdA, allianceGuildIdsA, guildIdB, allianceGuildIdsB, created).ConfigureAwait(false);
+            await gameServer.GuildHostilityChangedAsync(guildIdA, allianceGuildIdsA, guildIdB, allianceGuildIdsB,
+                created).ConfigureAwait(false);
         }
     }
 }

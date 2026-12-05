@@ -92,7 +92,8 @@ public partial class ItemTable<TItem>
     }
 
     /// <inheritdoc />
-    protected override bool TryParseValueFromString(string? value, [MaybeNullWhen(false)] out ICollection<TItem> result, [NotNullWhen(false)] out string? validationErrorMessage)
+    protected override bool TryParseValueFromString(string? value, [MaybeNullWhen(false)] out ICollection<TItem> result,
+        [NotNullWhen(false)] out string? validationErrorMessage)
     {
         throw new NotImplementedException();
     }
@@ -128,7 +129,8 @@ public partial class ItemTable<TItem>
         TItem? item = null;
         if (this._isInlineEditable)
         {
-            item = this.PersistenceContext.IsSupporting(typeof(TItem)) ? this.PersistenceContext.CreateNew<TItem>() : Activator.CreateInstance<TItem>();
+            item = this.PersistenceContext.IsSupporting(typeof(TItem)) ? this.PersistenceContext.CreateNew<TItem>()
+                : Activator.CreateInstance<TItem>();
             this.Value ??= new List<TItem>();
             this.Value.Add(item);
             return;

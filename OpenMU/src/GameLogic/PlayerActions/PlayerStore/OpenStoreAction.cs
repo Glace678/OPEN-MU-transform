@@ -44,13 +44,15 @@ public class OpenStoreAction
 
             if (!shopStorage.Items.Any() || shopStorage.Items.Any(i => !i.StorePrice.HasValue || i.StorePrice.Value < 0))
             {
-                player.Logger.LogWarning("OpenStore request failed: Store is empty or not all store items have a valid price assigned. Player: [{0}], StoreName: [{1}]", character.Name, character.StoreName);
+                player.Logger.LogWarning(
+                    "OpenStore request failed: Store is empty or not all store items have a valid price assigned. Player: [{0}], StoreName: [{1}]", character.Name, character.StoreName);
                 return;
             }
 
             if (shopStorage.Items.Any(i => i.ItemOptions.Any(o => o.ItemOption?.OptionType == ItemOptionTypes.HarmonyOption)))
             {
-                player.Logger.LogWarning("OpenStore request failed: Items with an harmony option can't be traded. Player: [{0}], StoreName: [{1}]", character.Name, character.StoreName);
+                player.Logger.LogWarning(
+                    "OpenStore request failed: Items with an harmony option can't be traded. Player: [{0}], StoreName: [{1}]", character.Name, character.StoreName);
                 return;
             }
 

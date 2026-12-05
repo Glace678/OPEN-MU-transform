@@ -11,7 +11,8 @@ using MUnique.OpenMU.PlugIns;
 /// Handles the phoenix shot weapon skill of the rage fighter class. Additionally to the attacked target, it will hit up to seven additional targets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.PhoenixShotSkillPlugIn_Name), Description = nameof(PlugInResources.PhoenixShotSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.PhoenixShotSkillPlugIn_Name),
+    Description = nameof(PlugInResources.PhoenixShotSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("2C78E3DB-DDC7-4BC6-8539-707F81638ABF")]
 public class PhoenixShotSkillPlugIn : DragonRoarSkillPlugIn
 {

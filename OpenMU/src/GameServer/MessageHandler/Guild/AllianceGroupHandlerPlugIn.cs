@@ -12,7 +12,9 @@ using MUnique.OpenMU.PlugIns;
 /// Packet handler for alliance group packets (0xEB identifier).
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.AllianceGroupHandlerPlugIn_Name), Description = nameof(PlugInResources.AllianceGroupHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.AllianceGroupHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.AllianceGroupHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("C4D5E6F7-A8B9-4C0D-1E2F-3A4B5C6D7E8F")]
 internal class AllianceGroupHandlerPlugIn : GroupPacketHandlerPlugIn
 {

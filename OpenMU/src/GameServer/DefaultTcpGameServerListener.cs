@@ -47,7 +47,9 @@ public class DefaultTcpGameServerListener : IGameServerListener
     /// <param name="stateObserver">The connect server.</param>
     /// <param name="addressResolver">The address resolver which returns the address on which the listener will be bound to.</param>
     /// <param name="loggerFactory">The logger factory.</param>
-    public DefaultTcpGameServerListener(GameServerEndpoint endPoint, ServerInfo gameServerInfo, IGameServerContext gameContext, IGameServerStateObserver stateObserver, IIpAddressResolver addressResolver, ILoggerFactory loggerFactory)
+    public DefaultTcpGameServerListener(GameServerEndpoint endPoint, ServerInfo gameServerInfo,
+        IGameServerContext gameContext, IGameServerStateObserver stateObserver, IIpAddressResolver addressResolver,
+        ILoggerFactory loggerFactory)
     {
         this._endPoint = endPoint;
         this._gameServerInfo = gameServerInfo;
@@ -63,7 +65,8 @@ public class DefaultTcpGameServerListener : IGameServerListener
 
     private INetworkEncryptionFactoryPlugIn? EncryptionFactoryPlugIn { get; set; }
 
-    private ClientVersion ClientVersion => new(this._endPoint.Client!.Season, this._endPoint.Client.Episode, this._endPoint.Client.Language);
+    private ClientVersion ClientVersion => new(this._endPoint.Client!.Season, this._endPoint.Client.Episode,
+        this._endPoint.Client.Language);
 
     /// <inheritdoc/>
     public async ValueTask StartAsync()
@@ -74,11 +77,14 @@ public class DefaultTcpGameServerListener : IGameServerListener
             return;
         }
 
-        this.EncryptionFactoryPlugIn = this._gameContext.PlugInManager.GetStrategy<ClientVersion, INetworkEncryptionFactoryPlugIn>(this.ClientVersion)
-                                       ?? this._gameContext.PlugInManager.GetStrategy<ClientVersion, INetworkEncryptionFactoryPlugIn>(default);
+        this.EncryptionFactoryPlugIn = this._gameContext.PlugInManager.GetStrategy<ClientVersion,
+            INetworkEncryptionFactoryPlugIn>(this.ClientVersion)
+                                       ?? this._gameContext.PlugInManager.GetStrategy<ClientVersion,
+                                           INetworkEncryptionFactoryPlugIn>(default);
         if (this.EncryptionFactoryPlugIn is null)
         {
-            this.Log(l => l.LogWarning("No network encryption plugin for version {clientVersion} available. It falls back to default encryption.", this.ClientVersion));
+            this.Log(l => l.LogWarning(
+                "No network encryption plugin for version {clientVersion} available. It falls back to default encryption.", this.ClientVersion));
         }
 
         var port = this._endPoint.NetworkPort;
@@ -195,7 +201,9 @@ public class DefaultTcpGameServerListener : IGameServerListener
             port = this._endPoint.AlternativePublishedPort;
             if (logAlternativePort)
             {
-                this._logger.LogWarning("GameServer endpoint of port {0} has registered an alternative public port of {1}.", this._endPoint.NetworkPort, port);
+                this._logger.LogWarning(
+                    "GameServer endpoint of port {0} has registered an alternative public port of {1}.",
+                    this._endPoint.NetworkPort, port);
             }
         }
 
@@ -239,7 +247,8 @@ public class DefaultTcpGameServerListener : IGameServerListener
             if (this._listener?.IsBound is not true
                 || this._gameContext.PlayerCount >= this._gameContext.ServerConfiguration.MaximumPlayers)
             {
-                this.Log(l => l.LogDebug($"Rejecting accepted game client {remoteEndPoint} because the listener stopped or the server reached capacity."));
+                this.Log(l => l.LogDebug(
+                    $"Rejecting accepted game client {remoteEndPoint} because the listener stopped or the server reached capacity."));
                 await connection.DisconnectAsync().ConfigureAwait(false);
                 connection.Dispose();
                 return;

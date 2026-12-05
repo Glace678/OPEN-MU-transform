@@ -14,7 +14,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("BF4DA282-8CFE-4110-B1C5-A01D3F224FAB")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CreateMonsterChatCommand_Name), Description = nameof(PlugInResources.CreateMonsterChatCommand_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CreateMonsterChatCommand_Name),
+    Description = nameof(PlugInResources.CreateMonsterChatCommand_Description), ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(CreateMonsterChatCommandArgs), CharacterStatus.GameMaster)]
 internal class CreateMonsterChatCommand : ChatCommandPlugInBase<CreateMonsterChatCommandArgs>
 {
@@ -32,7 +33,8 @@ internal class CreateMonsterChatCommand : ChatCommandPlugInBase<CreateMonsterCha
         var monsterDef = gameMaster.GameContext.Configuration.Monsters.FirstOrDefault(m => m.Number == arguments.MonsterNumber);
         if (monsterDef is null)
         {
-            await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MonsterNotFoundByNumber), arguments.MonsterNumber).ConfigureAwait(false);
+            await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MonsterNotFoundByNumber),
+                arguments.MonsterNumber).ConfigureAwait(false);
             return;
         }
 
@@ -50,13 +52,15 @@ internal class CreateMonsterChatCommand : ChatCommandPlugInBase<CreateMonsterCha
         };
 
         INpcIntelligence intelligence = arguments.IsIntelligent ? new BasicMonsterIntelligence() : new NullMonsterIntelligence();
-        var monster = new Monster(area, monsterDef, gameMap, gameMaster.GameContext.DropGenerator, intelligence, gameMaster.GameContext.PlugInManager, gameMaster.GameContext.PathFinderPool);
+        var monster = new Monster(area, monsterDef, gameMap, gameMaster.GameContext.DropGenerator, intelligence,
+            gameMaster.GameContext.PlugInManager, gameMaster.GameContext.PathFinderPool);
         intelligence.Npc = monster;
 
         monster.Initialize();
         await gameMap.AddAsync(monster).ConfigureAwait(false);
         monster.OnSpawn();
 
-        await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MonsterCreatedByGameMaster), arguments.MonsterNumber, monster.Id).ConfigureAwait(false);
+        await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MonsterCreatedByGameMaster),
+            arguments.MonsterNumber, monster.Id).ConfigureAwait(false);
     }
 }

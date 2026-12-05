@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IMapChangePlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.MapChangePlugIn_Name), Description = nameof(PlugInResources.MapChangePlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.MapChangePlugIn_Name), Description = nameof(
+    PlugInResources.MapChangePlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("234b477d-6fe9-4caa-a03f-78cb25518b39")]
 [MinimumClient(1, 0, ClientLanguage.Invariant)]
 public class MapChangePlugIn : IMapChangePlugIn
@@ -50,6 +51,7 @@ public class MapChangePlugIn : IMapChangePlugIn
         var mapNumber = this._player.SelectedCharacter.CurrentMap.Number.ToUnsigned();
         var position = this._player.IsWalking ? this._player.WalkTarget : this._player.Position;
 
-        await this._player.Connection.SendMapChangedAsync(mapNumber, position.X, position.Y, this._player.Rotation.ToPacketByte(), success).ConfigureAwait(false);
+        await this._player.Connection.SendMapChangedAsync(mapNumber, position.X, position.Y,
+            this._player.Rotation.ToPacketByte(), success).ConfigureAwait(false);
     }
 }

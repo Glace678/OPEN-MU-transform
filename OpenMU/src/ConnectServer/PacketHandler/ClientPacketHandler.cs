@@ -65,18 +65,22 @@ internal class ClientPacketHandler : IPacketHandler<Client>
         {
             if (this._logger.IsEnabled(LogLevel.Debug))
             {
-                this._logger.LogDebug("SocketException occured in Client.ReceivePacket, Client Address: {0}:{1}, Packet: [{2}], Exception: {3}", client.Address, client.Port, packet.ToArray().ToHexString(), ex);
+                this._logger.LogDebug(
+                    "SocketException occured in Client.ReceivePacket, Client Address: {0}:{1}, Packet: [{2}], Exception: {3}", client.Address, client.Port, packet.ToArray().ToHexString(), ex);
             }
         }
         catch (Exception ex)
         {
-            this._logger.LogWarning("Exception occured in Client.ReceivePacket, Client Address: {0}:{1}, Packet: [{2}], Exception: {3}", client.Address, client.Port, packet.ToArray().ToHexString(), ex);
+            this._logger.LogWarning(
+                "Exception occured in Client.ReceivePacket, Client Address: {0}:{1}, Packet: [{2}], Exception: {3}",
+                client.Address, client.Port, packet.ToArray().ToHexString(), ex);
         }
     }
 
     private async ValueTask DisconnectClientUnknownPacketAsync(Client client, Memory<byte> packet)
     {
-        this._logger.LogInformation("Client {0}:{1} will be disconnected because it sent an unknown packet: {2}", client.Address, client.Port, packet.ToArray().ToHexString());
+        this._logger.LogInformation("Client {0}:{1} will be disconnected because it sent an unknown packet: {2}",
+            client.Address, client.Port, packet.ToArray().ToHexString());
         await client.Connection.DisconnectAsync().ConfigureAwait(false);
     }
 }

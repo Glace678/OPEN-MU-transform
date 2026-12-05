@@ -13,7 +13,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IGuildRelationshipChangeResultPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowGuildRelationshipChangeResultPlugIn_Name), Description = nameof(PlugInResources.ShowGuildRelationshipChangeResultPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShowGuildRelationshipChangeResultPlugIn_Name),
+    Description = nameof(PlugInResources.ShowGuildRelationshipChangeResultPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("E6F7A8B9-C0D1-4E2F-3A4B-5C6D7E8F9A0B")]
 public class ShowGuildRelationshipChangeResultPlugIn : IGuildRelationshipChangeResultPlugIn
 {
@@ -34,7 +36,8 @@ public class ShowGuildRelationshipChangeResultPlugIn : IGuildRelationshipChangeR
         GameLogic.Views.Guild.GuildRelationshipType relationshipType = GameLogic.Views.Guild.GuildRelationshipType.Alliance,
         GameLogic.Views.Guild.GuildRelationshipRequestType requestType = GameLogic.Views.Guild.GuildRelationshipRequestType.Leave)
     {
-        await this._player.Connection.SendRemoveAllianceGuildResultAsync(result, requestType.Convert(), relationshipType.Convert()).ConfigureAwait(false);
+        await this._player.Connection.SendRemoveAllianceGuildResultAsync(result, requestType.Convert(),
+            relationshipType.Convert()).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>

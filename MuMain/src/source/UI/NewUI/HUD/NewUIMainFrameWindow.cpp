@@ -1,9 +1,17 @@
+// Main-frame HUD draws player resources, experience, and window shortcuts.
+// CNewUISkillList owns the current skill, mouse capture, and the skill tooltip.
+// Hit tests and rendering always share the same reference-canvas geometry.
+// Cooldown graphics are advisory; the game server still validates casts.
+// The render loop reads tooltip state; only fixed input ticks write it.
+
 //////////////////////////////////////////////////////////////////////
 // NewUIMainFrameWindow.cpp: implementation of the CNewUIMainFrameWindow class.
 //////////////////////////////////////////////////////////////////////
 
 #include "Network/Server/SoloBudgetSheet.h"
 #include "stdafx.h"
+
+#include <optional>
 #include <cmath>
 #include <algorithm>
 #include "I18N/All.h"
@@ -373,98 +381,54 @@ void SEASON3B::CNewUIMainFrameWindow::RenderFrame()
     }
 }
 
+namespace
+{
+constexpr float kOrbWidth = 45.f;
+constexpr float kOrbHeight = 39.f;
+constexpr float kOrbAtlasSize = 64.f;
+constexpr float kOrbYOffset = 48.f;
+constexpr float kOrbNumberYOffset = 18.f;
+constexpr float kHeartbeatFraction = 0.2f;
+
+void DrawResourceOrb(int bitmap, float orbX, float textOffset, DWORD value, DWORD limit, const wchar_t* format)
+{
+    const float orbY = static_cast<float>(REFERENCE_HEIGHT) - kOrbYOffset;
+    float emptyFraction = 0.f;
+    if (limit > 0)
+        emptyFraction = (limit - value) / static_cast<float>(limit);
+
+    const float drawnTop = orbY + emptyFraction * kOrbHeight;
+    const float drawnHeight = kOrbHeight - emptyFraction * kOrbHeight;
+    const float uvTop = emptyFraction * kOrbHeight / kOrbAtlasSize;
+    const float uvHeight = (1.0f - emptyFraction) * kOrbHeight / kOrbAtlasSize;
+    RenderBitmap(bitmap, HudX(orbX), HudY(drawnTop), HudW(kOrbWidth), HudH(drawnHeight), 0.f, uvTop,
+                 kOrbWidth / kOrbAtlasSize, uvHeight);
+    RenderHudNumber(orbX + textOffset, static_cast<float>(REFERENCE_HEIGHT) - kOrbNumberYOffset, value);
+
+    if (!CheckHudMouseIn(orbX, orbY, kOrbWidth, kOrbHeight))
+        return;
+
+    wchar_t tooltip[256];
+    mu_swprintf(tooltip, format, value, limit);
+    RenderTipText(static_cast<int>(HudX(orbX)), static_cast<int>(HudY(418)), tooltip);
+}
+}
+
 void SEASON3B::CNewUIMainFrameWindow::RenderLifeMana()
 {
-    DWORD wLifeMax, wLife, wManaMax, wMana;
+    const bool masterLevel = gCharacterManager.IsMasterLevel(Hero->Class);
+    const DWORD maxLife = masterLevel ? Master_Level_Data.wMaxLife : CharacterAttribute->LifeMax;
+    const DWORD life = std::min<int>(std::max<int>(0, CharacterAttribute->Life), maxLife);
+    const DWORD maxMana = masterLevel ? Master_Level_Data.wMaxMana : CharacterAttribute->ManaMax;
+    const DWORD mana = std::min<int>(std::max<int>(0, CharacterAttribute->Mana), maxMana);
 
-    if (gCharacterManager.IsMasterLevel(Hero->Class) == true)
-    {
-        wLifeMax = Master_Level_Data.wMaxLife;
-        wLife    = std::min<int>(std::max<int>(0, CharacterAttribute->Life), wLifeMax);
-        wManaMax = Master_Level_Data.wMaxMana;
-        wMana    = std::min<int>(std::max<int>(0, CharacterAttribute->Mana), wManaMax);
-    }
-    else
-    {
-        wLifeMax = CharacterAttribute->LifeMax;
-        wLife    = std::min<int>(std::max<int>(0, CharacterAttribute->Life), wLifeMax);
-        wManaMax = CharacterAttribute->ManaMax;
-        wMana    = std::min<int>(std::max<int>(0, CharacterAttribute->Mana), wManaMax);
-    }
+    if (maxLife > 0 && life > 0 && life / static_cast<float>(maxLife) < kHeartbeatFraction)
+        PlayBuffer(SOUND_HEART);
 
-    if (wLifeMax > 0)
-    {
-        if (wLife > 0 && (wLife / (float)wLifeMax) < 0.2f)
-        {
-            PlayBuffer(SOUND_HEART);
-        }
-    }
-
-    float fLife = 0.f;
-    float fMana = 0.f;
-
-    if (wLifeMax > 0)
-    {
-        fLife = (wLifeMax - wLife) / (float)wLifeMax;
-    }
-    if (wManaMax > 0)
-    {
-        fMana = (wManaMax - wMana) / (float)wManaMax;
-    }
-
-    float width, height;
-    float x, y;
-    float fY, fH, fV;
-
-    // life
-    width  = 45.f;
-    x      = 158;
-    height = 39.f;
-    y      = (float)REFERENCE_HEIGHT - 48.f;
-
-    fY = y + (fLife * height);
-    fH = height - (fLife * height);
-    fV = fLife;
-    if (g_isCharacterBuff((&Hero->Object), eDeBuff_Poison))
-    {
-        RenderBitmap(IMAGE_GAUGE_GREEN, HudX(x), HudY(fY), HudW(width), HudH(fH), 0.f, fV * height / 64.f,
-                     width / 64.f, (1.0f - fV) * height / 64.f);
-    }
-    else
-    {
-        RenderBitmap(IMAGE_GAUGE_RED, HudX(x), HudY(fY), HudW(width), HudH(fH), 0.f, fV * height / 64.f, width / 64.f,
-                     (1.0f - fV) * height / 64.f);
-    }
-
-    RenderHudNumber(x + 25.f, static_cast<float>(REFERENCE_HEIGHT) - 18.f, wLife);
-
-    wchar_t strTipText[256];
-    if (CheckHudMouseIn(x, y, width, height) == true)
-    {
-        mu_swprintf(strTipText, I18N::Game::LifeDD, wLife, wLifeMax);
-        RenderTipText((int)HudX(x), (int)HudY(418), strTipText);
-    }
-
-    // mana
-    width  = 45.f;
-    x      = 256.f + 128.f + 53.f;
-    height = 39.f;
-    y      = (float)REFERENCE_HEIGHT - 48.f;
-
-    fY = y + (fMana * height);
-    fH = height - (fMana * height);
-    fV = fMana;
-    RenderBitmap(IMAGE_GAUGE_BLUE, HudX(x), HudY(fY), HudW(width), HudH(fH), 0.f, fV * height / 64.f, width / 64.f,
-                 (1.0f - fV) * height / 64.f);
-
-    RenderHudNumber(x + 30.f, static_cast<float>(REFERENCE_HEIGHT) - 18.f, wMana);
-
-    // mana
-    if (CheckHudMouseIn(x, y, width, height) == true)
-    {
-        mu_swprintf(strTipText, I18N::Game::ManaDD359, wMana, wManaMax);
-        RenderTipText((int)HudX(x), (int)HudY(418), strTipText);
-    }
+    const bool poisoned = g_isCharacterBuff(&Hero->Object, eDeBuff_Poison);
+    const int lifeBitmap = poisoned ? IMAGE_GAUGE_GREEN : IMAGE_GAUGE_RED;
+    DrawResourceOrb(lifeBitmap, 158.f, 25.f, life, maxLife, I18N::Game::LifeDD);
+    DrawResourceOrb(IMAGE_GAUGE_BLUE, 437.f, 30.f, mana, maxMana, I18N::Game::ManaDD359);
 }
 
 void SEASON3B::CNewUIMainFrameWindow::RenderGuageAG()
@@ -559,286 +523,158 @@ void SEASON3B::CNewUIMainFrameWindow::RenderGuageSD()
     }
 }
 
+namespace
+{
+constexpr float kExperienceGaugeStartX = 2.f;
+constexpr float kExperienceGaugeY = 473.f;
+constexpr float kExperienceGaugeWidth = 629.f;
+constexpr float kExperienceGaugeHeight = 4.f;
+constexpr int kClassicMasterStartLevel = 400;
+constexpr int kClassicCurveKneeLevel = 255;
+constexpr __int64 kMasterCurveOffset = 3892250000;
+
+struct ExperienceGauge
+{
+    __int64 lowerBound;
+    __int64 next;
+    __int64 current;
+    __int64 previous;
+    int bitmap;
+    float gainAlpha;
+};
+
+struct ExperienceSegment
+{
+    int digit;
+    double portion;
+};
+
+__int64 ClassicExperienceAtLevel(__int64 level)
+{
+    return (9 + level) * level * level * 10;
+}
+
+__int64 ExperienceOverKnee(__int64 overKnee)
+{
+    return (9 + overKnee) * overKnee * overKnee * 1000;
+}
+
+__int64 StandardExperienceLowerBound(__int64 level)
+{
+    const auto previousLevel = level - 1;
+    if (previousLevel <= 0)
+        return 0;
+
+    auto experience = ClassicExperienceAtLevel(previousLevel);
+    if (previousLevel > kClassicCurveKneeLevel)
+        experience += ExperienceOverKnee(previousLevel - kClassicCurveKneeLevel);
+    return experience;
+}
+
+__int64 MasterExperienceLowerBound(__int64 masterLevel)
+{
+    const auto totalLevel = masterLevel + kClassicMasterStartLevel;
+    const auto overKnee = totalLevel - kClassicCurveKneeLevel;
+    const auto classicExperience = ClassicExperienceAtLevel(totalLevel) + ExperienceOverKnee(overKnee);
+    return (classicExperience - kMasterCurveOffset) / 2;
+}
+
+ExperienceSegment CalculateExperienceSegment(__int64 value, __int64 lowerBound, __int64 next)
+{
+    const auto upperBound = std::max(lowerBound, next);
+    const auto required = static_cast<double>(upperBound - lowerBound);
+    if (required <= 0.0)
+        return {0, 0.0};
+
+    const auto lower = static_cast<double>(lowerBound);
+    const auto gained = std::clamp(static_cast<double>(value), lower, static_cast<double>(upperBound));
+    const auto ratio = std::clamp((gained - lower) / required, 0.0, 1.0);
+    if (ratio >= 1.0)
+        return {9, 1.0};
+
+    const double tenths = ratio * 10.0;
+    const int digit = std::clamp(static_cast<int>(tenths), 0, 9);
+    const auto remainder = tenths - static_cast<double>(static_cast<long long>(tenths));
+    return {digit, std::clamp(remainder, 0.0, 1.0)};
+}
+
+void DrawExperienceSegment(int bitmap, double x, double width)
+{
+    const float drawX = HudX(x);
+    const float drawY = HudY(kExperienceGaugeY);
+    const float drawWidth = HudW(width);
+    const float drawHeight = HudH(kExperienceGaugeHeight);
+    RenderBitmap(bitmap, drawX, drawY, drawWidth, drawHeight, 0.f, 0.f, 6.f / 8.f, 1.f);
+}
+
+void DrawExperienceGain(double x, double width, float alpha)
+{
+    glColor4f(1.f, 1.f, 1.f, alpha);
+    RenderColor(HudX(x), HudY(kExperienceGaugeY), HudW(width), HudH(kExperienceGaugeHeight));
+    EndRenderColor();
+}
+
+void DrawExperienceProgress(const ExperienceGauge& gauge, const ExperienceSegment& progress, bool animateGain)
+{
+    const auto fullWidth = progress.portion * kExperienceGaugeWidth;
+    if (!animateGain)
+    {
+        DrawExperienceSegment(gauge.bitmap, kExperienceGaugeStartX, fullWidth);
+        return;
+    }
+
+    ExperienceSegment previous{0, 0.0};
+    if (gauge.previous >= gauge.lowerBound)
+        previous = CalculateExperienceSegment(gauge.previous, gauge.lowerBound, gauge.next);
+
+    if (gauge.previous < gauge.lowerBound || progress.digit > previous.digit)
+    {
+        DrawExperienceSegment(gauge.bitmap, kExperienceGaugeStartX, fullWidth);
+        DrawExperienceGain(kExperienceGaugeStartX, fullWidth, gauge.gainAlpha);
+        return;
+    }
+
+    const auto previousWidth = previous.portion * kExperienceGaugeWidth;
+    const auto gainWidth = std::clamp(progress.portion - previous.portion, 0.0, 1.0) * kExperienceGaugeWidth;
+    const double gainStart = kExperienceGaugeStartX + previousWidth;
+    DrawExperienceSegment(gauge.bitmap, kExperienceGaugeStartX, previousWidth);
+    DrawExperienceSegment(gauge.bitmap, gainStart, gainWidth);
+    DrawExperienceGain(gainStart, gainWidth, gauge.gainAlpha);
+}
+
+void DrawExperienceTooltip(const ExperienceGauge& gauge)
+{
+    if (!CheckHudMouseIn(kExperienceGaugeStartX, kExperienceGaugeY, kExperienceGaugeWidth, kExperienceGaugeHeight))
+        return;
+
+    wchar_t tooltip[256];
+    mu_swprintf(tooltip, I18N::Game::EXPI64dI64d, static_cast<unsigned long long>(gauge.current),
+                static_cast<unsigned long long>(gauge.next));
+    RenderTipText(static_cast<int>(HudX(280)), static_cast<int>(HudY(418)), tooltip);
+}
+}
+
 void SEASON3B::CNewUIMainFrameWindow::RenderExperience()
 {
-    __int64    wLevel;
-    __int64    dwNexExperience;
-    __int64    dwExperience;
-    double     x, y, width, height;
-    const auto buildExpSegment = [](const double ratio, int& digit, double& fraction) {
-        const double clampedRatio = std::clamp(ratio, 0.0, 1.0);
-        if (clampedRatio >= 1.0)
-        {
-            digit    = 9;
-            fraction = 1.0;
-            return;
-        }
-
-        const double scaled = clampedRatio * 10.0;
-        digit               = std::clamp(static_cast<int>(scaled), 0, 9);
-        fraction            = scaled - static_cast<double>(static_cast<long long>(scaled));
-        fraction            = std::clamp(fraction, 0.0, 1.0);
-    };
-
-    if (gCharacterManager.IsMasterExperienceActive(CharacterAttribute->Class, CharacterAttribute->Level) == true)
+    ExperienceGauge gauge;
+    if (gCharacterManager.IsMasterExperienceActive(CharacterAttribute->Class, CharacterAttribute->Level))
     {
-        wLevel          = (__int64)Master_Level_Data.nMLevel;
-        dwNexExperience = (__int64)Master_Level_Data.lNext_MasterLevel_Experince;
-        dwExperience    = (__int64)Master_Level_Data.lMasterLevel_Experince;
+        gauge = {MasterExperienceLowerBound(Master_Level_Data.nMLevel),
+                 static_cast<__int64>(Master_Level_Data.lNext_MasterLevel_Experince),
+                 static_cast<__int64>(Master_Level_Data.lMasterLevel_Experince), m_loPreExp,
+                 IMAGE_MASTER_GAUGE_BAR, 0.6f};
     }
     else
     {
-        wLevel          = CharacterAttribute->Level;
-        dwNexExperience = CharacterAttribute->NextExperience;
-        dwExperience    = CharacterAttribute->Experience;
+        gauge = {StandardExperienceLowerBound(CharacterAttribute->Level),
+                 static_cast<__int64>(CharacterAttribute->NextExperience),
+                 static_cast<__int64>(CharacterAttribute->Experience), m_dwPreExp, IMAGE_GAUGE_EXBAR, 0.4f};
     }
 
-    if (gCharacterManager.IsMasterExperienceActive(CharacterAttribute->Class, CharacterAttribute->Level) == true)
-    {
-        x      = 0;
-        y      = 470;
-        width  = 6;
-        height = 4;
-
-        __int64 iTotalLevel     = wLevel + 400;
-        __int64 iTOverLevel     = iTotalLevel - 255;
-        __int64 iBaseExperience = 0;
-
-        __int64 iData_Master =  // A
-            (((__int64)9 + (__int64)iTotalLevel) * (__int64)iTotalLevel * (__int64)iTotalLevel * (__int64)10) +
-            (((__int64)9 + (__int64)iTOverLevel) * (__int64)iTOverLevel * (__int64)iTOverLevel * (__int64)1000);
-        iBaseExperience = (iData_Master - (__int64)3892250000) / (__int64)2;  // B
-
-        const __int64 lowerBound = iBaseExperience;
-        __int64       upperBound = dwNexExperience;
-        if (upperBound < lowerBound)
-        {
-            upperBound = lowerBound;
-        }
-
-        const double fNeedExp    = static_cast<double>(upperBound - lowerBound);
-        const double fClampedExp = std::clamp(static_cast<double>(dwExperience), static_cast<double>(lowerBound),
-                                              static_cast<double>(upperBound));
-        const double fRatio =
-            (fNeedExp > 0.0) ? std::clamp((fClampedExp - static_cast<double>(lowerBound)) / fNeedExp, 0.0, 1.0) : 0.0;
-        int    iExp      = 0;
-        double fProgress = 0.0;
-        buildExpSegment(fRatio, iExp, fProgress);
-
-        if (m_bExpEffect == true)
-        {
-            double fPreProgress = 0.f;
-            if (m_loPreExp < lowerBound)
-            {
-                x      = 2.f;
-                y      = 473.f;
-                width  = fProgress * 629.f;
-                height = 4.f;
-                RenderBitmap(IMAGE_MASTER_GAUGE_BAR, HudX(x), HudY(y), HudW(width), HudH(height), 0.f, 0.f, 6.f / 8.f,
-                             4.f / 4.f);
-                glColor4f(1.f, 1.f, 1.f, 0.6f);
-                RenderColor(HudX(x), HudY(y), HudW(width), HudH(height));
-                EndRenderColor();
-            }
-            else
-            {
-                int iPreExpBarNum = 0;
-                if (fNeedExp > 0.f)
-                {
-                    const double fPreClampedExp =
-                        std::clamp(static_cast<double>(m_loPreExp), static_cast<double>(lowerBound),
-                                   static_cast<double>(upperBound));
-                    const double fPreRatio =
-                        std::clamp((fPreClampedExp - static_cast<double>(lowerBound)) / fNeedExp, 0.0, 1.0);
-                    buildExpSegment(fPreRatio, iPreExpBarNum, fPreProgress);
-                }
-
-                if (iExp > iPreExpBarNum)
-                {
-                    x      = 2.f;
-                    y      = 473.f;
-                    width  = fProgress * 629.f;
-                    height = 4.f;
-                    RenderBitmap(IMAGE_MASTER_GAUGE_BAR, HudX(x), HudY(y), HudW(width), HudH(height), 0.f, 0.f,
-                                 6.f / 8.f, 4.f / 4.f);
-                    glColor4f(1.f, 1.f, 1.f, 0.6f);
-                    RenderColor(HudX(x), HudY(y), HudW(width), HudH(height));
-                    EndRenderColor();
-                }
-                else
-                {
-                    double fGapProgress = fProgress - fPreProgress;
-                    fGapProgress        = std::clamp(fGapProgress, 0.0, 1.0);
-                    x                   = 2.f;
-                    y                   = 473.f;
-                    width               = (double)fPreProgress * (double)629.f;
-                    height              = 4.f;
-                    RenderBitmap(IMAGE_MASTER_GAUGE_BAR, HudX(x), HudY(y), HudW(width), HudH(height), 0.f, 0.f,
-                                 6.f / 8.f, 4.f / 4.f);
-
-                    x += width;
-                    width = (double)fGapProgress * (double)629.f;
-                    RenderBitmap(IMAGE_MASTER_GAUGE_BAR, HudX(x), HudY(y), HudW(width), HudH(height), 0.f, 0.f,
-                                 6.f / 8.f, 4.f / 4.f);
-                    glColor4f(1.f, 1.f, 1.f, 0.6f);
-                    RenderColor(HudX(x), HudY(y), HudW(width), HudH(height));
-                    EndRenderColor();
-                }
-            }
-        }
-        else
-        {
-            x      = 2.f;
-            y      = 473.f;
-            width  = fProgress * 629.f;
-            height = 4.f;
-            RenderBitmap(IMAGE_MASTER_GAUGE_BAR, HudX(x), HudY(y), HudW(width), HudH(height), 0.f, 0.f, 6.f / 8.f,
-                         4.f / 4.f);
-        }
-
-        x = 635.f;
-        y = 469.f;
-        RenderHudNumber(static_cast<float>(x), static_cast<float>(y), iExp);
-
-        x      = 2.f;
-        y      = 473.f;
-        width  = 629.f;
-        height = 4.f;
-        if (CheckHudMouseIn(x, y, width, height) == true)
-        {
-            wchar_t strTipText[256];
-
-            mu_swprintf(strTipText, I18N::Game::EXPI64dI64d,
-                        static_cast<unsigned long long>(dwExperience),
-                        static_cast<unsigned long long>(dwNexExperience));
-            RenderTipText((int)HudX(280), (int)HudY(418), strTipText);
-        }
-    }
-    else
-    {
-        x      = 0;
-        y      = 470;
-        width  = 6;
-        height = 4;
-
-        __int64 iPriorLevel      = wLevel - 1;
-        __int64 iPriorExperience = 0;
-
-        if (iPriorLevel > 0)
-        {
-            iPriorExperience = (9 + iPriorLevel) * iPriorLevel * iPriorLevel * 10;
-
-            if (iPriorLevel > 255)
-            {
-                const __int64 iLevelOverN = iPriorLevel - 255;
-                iPriorExperience += (9 + iLevelOverN) * iLevelOverN * iLevelOverN * 1000;
-            }
-        }
-
-        const __int64 lowerBound = iPriorExperience;
-        __int64       upperBound = dwNexExperience;
-        if (upperBound < lowerBound)
-        {
-            upperBound = lowerBound;
-        }
-
-        const double fNeedExp    = static_cast<double>(upperBound - lowerBound);
-        const double fClampedExp = std::clamp(static_cast<double>(dwExperience), static_cast<double>(lowerBound),
-                                              static_cast<double>(upperBound));
-        const double fRatio =
-            (fNeedExp > 0.0) ? std::clamp((fClampedExp - static_cast<double>(lowerBound)) / fNeedExp, 0.0, 1.0) : 0.0;
-        int    iExp      = 0;
-        double fProgress = 0.0;
-        buildExpSegment(fRatio, iExp, fProgress);
-
-        if (m_bExpEffect == true)
-        {
-            double fPreProgress = 0.f;
-            if (m_dwPreExp < lowerBound)
-            {
-                x      = 2.f;
-                y      = 473.f;
-                width  = fProgress * 629.f;
-                height = 4.f;
-                RenderBitmap(IMAGE_GAUGE_EXBAR, HudX(x), HudY(y), HudW(width), HudH(height), 0.f, 0.f, 6.f / 8.f,
-                             4.f / 4.f);
-                glColor4f(1.f, 1.f, 1.f, 0.4f);
-                RenderColor(HudX(x), HudY(y), HudW(width), HudH(height));
-                EndRenderColor();
-            }
-            else
-            {
-                int iPreExpBarNum = 0;
-                if (fNeedExp > 0.f)
-                {
-                    const double fPreClampedExp =
-                        std::clamp(static_cast<double>(m_dwPreExp), static_cast<double>(lowerBound),
-                                   static_cast<double>(upperBound));
-                    const double fPreRatio =
-                        std::clamp((fPreClampedExp - static_cast<double>(lowerBound)) / fNeedExp, 0.0, 1.0);
-                    buildExpSegment(fPreRatio, iPreExpBarNum, fPreProgress);
-                }
-
-                if (iExp > iPreExpBarNum)
-                {
-                    x      = 2.f;
-                    y      = 473.f;
-                    width  = fProgress * 629.f;
-                    height = 4.f;
-                    RenderBitmap(IMAGE_GAUGE_EXBAR, HudX(x), HudY(y), HudW(width), HudH(height), 0.f, 0.f, 6.f / 8.f,
-                                 4.f / 4.f);
-                    glColor4f(1.f, 1.f, 1.f, 0.4f);
-                    RenderColor(HudX(x), HudY(y), HudW(width), HudH(height));
-                    EndRenderColor();
-                }
-                else
-                {
-                    double fGapProgress = fProgress - fPreProgress;
-                    fGapProgress        = std::clamp(fGapProgress, 0.0, 1.0);
-                    x                   = 2.f;
-                    y                   = 473.f;
-                    width               = fPreProgress * 629.f;
-                    height              = 4.f;
-                    RenderBitmap(IMAGE_GAUGE_EXBAR, HudX(x), HudY(y), HudW(width), HudH(height), 0.f, 0.f, 6.f / 8.f,
-                                 4.f / 4.f);
-                    x += width;
-                    width = fGapProgress * 629.f;
-                    RenderBitmap(IMAGE_GAUGE_EXBAR, HudX(x), HudY(y), HudW(width), HudH(height), 0.f, 0.f, 6.f / 8.f,
-                                 4.f / 4.f);
-                    glColor4f(1.f, 1.f, 1.f, 0.4f);
-                    RenderColor(HudX(x), HudY(y), HudW(width), HudH(height));
-                    EndRenderColor();
-                }
-            }
-        }
-        else
-        {
-            x      = 2.f;
-            y      = 473.f;
-            width  = fProgress * 629.f;
-            height = 4.f;
-            RenderBitmap(IMAGE_GAUGE_EXBAR, HudX(x), HudY(y), HudW(width), HudH(height), 0.f, 0.f, 6.f / 8.f,
-                         4.f / 4.f);
-        }
-
-        x = 635.f;
-        y = 469.f;
-        RenderHudNumber(static_cast<float>(x), static_cast<float>(y), iExp);
-
-        x      = 2.f;
-        y      = 473.f;
-        width  = 629.f;
-        height = 4.f;
-        if (CheckHudMouseIn(x, y, width, height) == true)
-        {
-            wchar_t strTipText[256];
-
-            mu_swprintf(strTipText, I18N::Game::EXPI64dI64d,
-                        static_cast<unsigned long long>(dwExperience),
-                        static_cast<unsigned long long>(dwNexExperience));
-            RenderTipText((int)HudX(280), (int)HudY(418), strTipText);
-        }
-    }
+    const auto progress = CalculateExperienceSegment(gauge.current, gauge.lowerBound, gauge.next);
+    DrawExperienceProgress(gauge, progress, m_bExpEffect);
+    RenderHudNumber(635.f, 469.f, progress.digit);
+    DrawExperienceTooltip(gauge);
 }
 
 void SEASON3B::CNewUIMainFrameWindow::RenderHotKeyItemCount()
@@ -951,111 +787,112 @@ bool SEASON3B::CNewUIMainFrameWindow::UpdateMouseEvent()
 
 bool SEASON3B::CNewUIMainFrameWindow::BtnProcess()
 {
-    if (g_pNewUIHotKey->CanUpdateKeyEventRelatedMyInventory() == true)
+    if (g_pNewUIHotKey->CanUpdateKeyEventRelatedMyInventory())
+        return UpdateInventoryButton();
+
+    if (!g_pNewUIHotKey->CanUpdateKeyEvent())
+        return false;
+
+    if (UpdateInventoryButton())
+        return true;
+    if (m_BtnChaInfo.UpdateMouseEvent())
     {
-        if (m_BtnMyInven.UpdateMouseEvent() == true)
-        {
-            g_pNewUISystem->Toggle(SEASON3B::INTERFACE_INVENTORY);
-            PlayBuffer(SOUND_CLICK01);
-            return true;
-        }
+        g_pNewUISystem->Toggle(SEASON3B::INTERFACE_CHARACTER);
+        PlayBuffer(SOUND_CLICK01);
+        if (g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_CHARACTER))
+            g_QuestMng.SendQuestIndexByEtcSelection();
+        return true;
     }
-    else if (g_pNewUIHotKey->CanUpdateKeyEvent() == true)
+    if (m_BtnFriend.UpdateMouseEvent())
     {
-        if (m_BtnMyInven.UpdateMouseEvent() == true)
-        {
-            g_pNewUISystem->Toggle(SEASON3B::INTERFACE_INVENTORY);
-            PlayBuffer(SOUND_CLICK01);
-            return true;
-        }
-        else if (m_BtnChaInfo.UpdateMouseEvent() == true)
-        {
-            g_pNewUISystem->Toggle(SEASON3B::INTERFACE_CHARACTER);
-
-            PlayBuffer(SOUND_CLICK01);
-
-            if (g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_CHARACTER))
-                g_QuestMng.SendQuestIndexByEtcSelection();
-
-            return true;
-        }
-        else if (m_BtnFriend.UpdateMouseEvent() == true)
-        {
-            if (gMapManager.InChaosCastle() == true)
-            {
-                PlayBuffer(SOUND_CLICK01);
-                return true;
-            }
-
-            int iLevel = CharacterAttribute->Level;
-
-            if (iLevel < 6)
-            {
-                if (g_pSystemLogBox->CheckChatRedundancy(I18N::Game::YouMustBeAtLeastLevel6ToUseTheMyFriendFunction) ==
-                    FALSE)
-                {
-                    g_pSystemLogBox->AddText(I18N::Game::YouMustBeAtLeastLevel6ToUseTheMyFriendFunction,
-                                             SEASON3B::TYPE_SYSTEM_MESSAGE);
-                }
-            }
-            else
-            {
-                g_pNewUISystem->Toggle(SEASON3B::INTERFACE_FRIEND);
-            }
-            PlayBuffer(SOUND_CLICK01);
-            return true;
-        }
-        else if (m_BtnWindow.UpdateMouseEvent() == true)
-        {
-            g_pNewUISystem->Toggle(SEASON3B::INTERFACE_WINDOW_MENU);
-            PlayBuffer(SOUND_CLICK01);
-            return true;
-        }
-
+        OpenFriendWindowFromButton();
+        return true;
+    }
+    if (m_BtnWindow.UpdateMouseEvent())
+    {
+        g_pNewUISystem->Toggle(SEASON3B::INTERFACE_WINDOW_MENU);
+        PlayBuffer(SOUND_CLICK01);
+        return true;
+    }
 #ifdef PBG_ADD_INGAMESHOP_UI_MAINFRAME
-        else if (m_BtnCShop.UpdateMouseEvent() == true)
-        {
-            if (g_pInGameShop->IsInGameShopOpen() == false)
-                return false;
-
-#ifdef KJH_MOD_SHOP_SCRIPT_DOWNLOAD
-            if (g_InGameShopSystem->IsScriptDownload() == true)
-            {
-                if (g_InGameShopSystem->ScriptDownload() == false)
-                    return false;
-            }
-
-            if (g_InGameShopSystem->IsBannerDownload() == true)
-            {
-                g_InGameShopSystem->BannerDownload();
-            }
-#endif  // KJH_MOD_SHOP_SCRIPT_DOWNLOAD
-
-            if (g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_INGAMESHOP) == false)
-            {
-                if (g_InGameShopSystem->GetIsRequestShopOpenning() == false)
-                {
-                    SocketClient->ToGameServer()->SendCashShopOpenState(0);
-                    g_InGameShopSystem->SetIsRequestShopOpenning(true);
-
-#ifdef KJH_MOD_SHOP_SCRIPT_DOWNLOAD
-                    g_pMainFrame->SetBtnState(MAINFRAME_BTN_PARTCHARGE, true);
-#endif  // KJH_MOD_SHOP_SCRIPT_DOWNLOAD
-                }
-            }
-            else
-            {
-                SocketClient->ToGameServer()->SendCashShopOpenState(1);
-                g_pNewUISystem->Hide(SEASON3B::INTERFACE_INGAMESHOP);
-            }
-
-            return true;
-        }
-#endif  //PBG_ADD_INGAMESHOP_UI_MAINFRAME
-    }
-
+    if (m_BtnCShop.UpdateMouseEvent())
+        return UpdateCashShopButton();
+#endif
     return false;
 }
+
+bool SEASON3B::CNewUIMainFrameWindow::UpdateInventoryButton()
+{
+    if (!m_BtnMyInven.UpdateMouseEvent())
+        return false;
+
+    g_pNewUISystem->Toggle(SEASON3B::INTERFACE_INVENTORY);
+    PlayBuffer(SOUND_CLICK01);
+    return true;
+}
+
+void SEASON3B::CNewUIMainFrameWindow::OpenFriendWindowFromButton()
+{
+    constexpr int minFriendLevel = 6;
+    if (gMapManager.InChaosCastle())
+    {
+        PlayBuffer(SOUND_CLICK01);
+        return;
+    }
+
+    if (CharacterAttribute->Level >= minFriendLevel)
+    {
+        g_pNewUISystem->Toggle(SEASON3B::INTERFACE_FRIEND);
+    }
+    else
+    {
+        const auto message = I18N::Game::YouMustBeAtLeastLevel6ToUseTheMyFriendFunction;
+        if (g_pSystemLogBox->CheckChatRedundancy(message) == FALSE)
+            g_pSystemLogBox->AddText(message, SEASON3B::TYPE_SYSTEM_MESSAGE);
+    }
+    PlayBuffer(SOUND_CLICK01);
+}
+
+#ifdef PBG_ADD_INGAMESHOP_UI_MAINFRAME
+bool SEASON3B::CNewUIMainFrameWindow::UpdateCashShopButton()
+{
+    if (g_pInGameShop->IsInGameShopOpen() == false)
+        return false;
+
+#ifdef KJH_MOD_SHOP_SCRIPT_DOWNLOAD
+    if (g_InGameShopSystem->IsScriptDownload() == true)
+    {
+        if (g_InGameShopSystem->ScriptDownload() == false)
+            return false;
+    }
+
+    if (g_InGameShopSystem->IsBannerDownload() == true)
+    {
+        g_InGameShopSystem->BannerDownload();
+    }
+#endif  // KJH_MOD_SHOP_SCRIPT_DOWNLOAD
+
+    if (g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_INGAMESHOP) == false)
+    {
+        if (g_InGameShopSystem->GetIsRequestShopOpenning() == false)
+        {
+            SocketClient->ToGameServer()->SendCashShopOpenState(0);
+            g_InGameShopSystem->SetIsRequestShopOpenning(true);
+
+#ifdef KJH_MOD_SHOP_SCRIPT_DOWNLOAD
+            g_pMainFrame->SetBtnState(MAINFRAME_BTN_PARTCHARGE, true);
+#endif  // KJH_MOD_SHOP_SCRIPT_DOWNLOAD
+        }
+    }
+    else
+    {
+        SocketClient->ToGameServer()->SendCashShopOpenState(1);
+        g_pNewUISystem->Hide(SEASON3B::INTERFACE_INGAMESHOP);
+    }
+
+    return true;
+}
+#endif
 
 bool SEASON3B::CNewUIMainFrameWindow::UpdateKeyEvent()
 {
@@ -1170,7 +1007,7 @@ bool SEASON3B::CNewUIItemHotKey::GetSlotIdentity(int slot, int& inventoryIndex, 
 {
     if (slot < 0 || slot >= HOTKEY_COUNT || !g_pMyInventory)
         return false;
-    inventoryIndex = GetHotKeyItemIndex(slot);
+    inventoryIndex = FindHotKeyItem(slot);
     ITEM* item     = inventoryIndex < 0 ? nullptr : g_pMyInventory->FindItem(inventoryIndex);
     if (!item)
         return false;
@@ -1215,150 +1052,82 @@ bool SEASON3B::CNewUIItemHotKey::UseSlot(int slot)
     return false;
 }
 
-int SEASON3B::CNewUIItemHotKey::GetHotKeyItemIndex(int iType, bool bItemCount)
+SEASON3B::CNewUIItemHotKey::ItemTypeRange SEASON3B::CNewUIItemHotKey::GetHotKeyTypeRange(int hotKey)
 {
-    int iStartItemType = 0, iEndItemType = 0;
-    int i, j;
+    if (hotKey != HOTKEY_Q && hotKey != HOTKEY_W && hotKey != HOTKEY_E && hotKey != HOTKEY_R)
+        return {0, 0};
 
-    switch (iType)
+    ItemTypeRange common;
+    if (GetHotKeyCommonItem(hotKey, common.high, common.low))
+        return common;
+
+    const int itemType = m_iHotKeyItemType[hotKey];
+    const bool healing = itemType >= ITEM_APPLE && itemType <= ITEM_LARGE_HEALING_POTION;
+    const bool mana = itemType >= ITEM_SMALL_MANA_POTION && itemType <= ITEM_LARGE_MANA_POTION;
+    if (healing || (hotKey == HOTKEY_Q && !mana))
+        return {ITEM_LARGE_HEALING_POTION, ITEM_APPLE};
+
+    if (mana || hotKey == HOTKEY_W)
+        return {ITEM_LARGE_MANA_POTION, ITEM_SMALL_MANA_POTION};
+
+    if (hotKey == HOTKEY_E)
+        return {ITEM_ANTIDOTE, ITEM_ANTIDOTE};
+
+    return {ITEM_LARGE_SHIELD_POTION, ITEM_SMALL_SHIELD_POTION};
+}
+
+static bool IsHotKeyHealingItem(int itemType)
+{
+    return itemType >= ITEM_APPLE && itemType <= ITEM_LARGE_HEALING_POTION;
+}
+
+int SEASON3B::CNewUIItemHotKey::CountHotKeyItems(ItemTypeRange range, int itemLevel)
+{
+    auto* inventory = g_pMyInventory->GetInventoryCtrl();
+    const int inventorySize = inventory->GetNumberOfItems();
+    int total = 0;
+    for (int itemType = range.high; itemType >= range.low; --itemType)
     {
-        case HOTKEY_Q:
-            if (GetHotKeyCommonItem(iType, iStartItemType, iEndItemType) == false)
-            {
-                if (m_iHotKeyItemType[iType] >= ITEM_SMALL_MANA_POTION &&
-                    m_iHotKeyItemType[iType] <= ITEM_LARGE_MANA_POTION)
-                {
-                    iStartItemType = ITEM_LARGE_MANA_POTION;
-                    iEndItemType   = ITEM_SMALL_MANA_POTION;
-                }
-                else
-                {
-                    iStartItemType = ITEM_LARGE_HEALING_POTION;
-                    iEndItemType   = ITEM_APPLE;
-                }
-            }
-            break;
-        case HOTKEY_W:
-            if (GetHotKeyCommonItem(iType, iStartItemType, iEndItemType) == false)
-            {
-                if (m_iHotKeyItemType[iType] >= ITEM_APPLE && m_iHotKeyItemType[iType] <= ITEM_LARGE_HEALING_POTION)
-                {
-                    iStartItemType = ITEM_LARGE_HEALING_POTION;
-                    iEndItemType   = ITEM_APPLE;
-                }
-                else
-                {
-                    iStartItemType = ITEM_LARGE_MANA_POTION;
-                    iEndItemType   = ITEM_SMALL_MANA_POTION;
-                }
-            }
-            break;
-        case HOTKEY_E:
-            if (GetHotKeyCommonItem(iType, iStartItemType, iEndItemType) == false)
-            {
-                if (m_iHotKeyItemType[iType] >= ITEM_APPLE && m_iHotKeyItemType[iType] <= ITEM_LARGE_HEALING_POTION)
-                {
-                    iStartItemType = ITEM_LARGE_HEALING_POTION;
-                    iEndItemType   = ITEM_APPLE;
-                }
-                else if (m_iHotKeyItemType[iType] >= ITEM_SMALL_MANA_POTION &&
-                         m_iHotKeyItemType[iType] <= ITEM_LARGE_MANA_POTION)
-                {
-                    iStartItemType = ITEM_LARGE_MANA_POTION;
-                    iEndItemType   = ITEM_SMALL_MANA_POTION;
-                }
-                else
-                {
-                    iStartItemType = ITEM_ANTIDOTE;
-                    iEndItemType   = ITEM_ANTIDOTE;
-                }
-            }
-            break;
-        case HOTKEY_R:
-            if (GetHotKeyCommonItem(iType, iStartItemType, iEndItemType) == false)
-            {
-                if (m_iHotKeyItemType[iType] >= ITEM_APPLE && m_iHotKeyItemType[iType] <= ITEM_LARGE_HEALING_POTION)
-                {
-                    iStartItemType = ITEM_LARGE_HEALING_POTION;
-                    iEndItemType   = ITEM_APPLE;
-                }
-                else if (m_iHotKeyItemType[iType] >= ITEM_SMALL_MANA_POTION &&
-                         m_iHotKeyItemType[iType] <= ITEM_LARGE_MANA_POTION)
-                {
-                    iStartItemType = ITEM_LARGE_MANA_POTION;
-                    iEndItemType   = ITEM_SMALL_MANA_POTION;
-                }
-                else
-                {
-                    iStartItemType = ITEM_LARGE_SHIELD_POTION;
-                    iEndItemType   = ITEM_SMALL_SHIELD_POTION;
-                }
-            }
-            break;
-    }
-
-    int   iItemCount = 0;
-    ITEM* pItem      = NULL;
-
-    int iNumberofItems = g_pMyInventory->GetInventoryCtrl()->GetNumberOfItems();
-    for (i = iStartItemType; i >= iEndItemType; --i)
-    {
-        if (bItemCount)
+        for (int slot = 0; slot < inventorySize; ++slot)
         {
-            for (j = 0; j < iNumberofItems; ++j)
-            {
-                pItem = g_pMyInventory->GetInventoryCtrl()->GetItem(j);
-                if (pItem == NULL)
-                {
-                    continue;
-                }
+            const ITEM* item = inventory->GetItem(slot);
+            if (!item || item->Type != itemType)
+                continue;
+            if (item->Level != itemLevel && !IsHotKeyHealingItem(itemType))
+                continue;
 
-                if ((pItem->Type == i && pItem->Level == m_iHotKeyItemLevel[iType]) ||
-                    (pItem->Type == i && (pItem->Type >= ITEM_APPLE && pItem->Type <= ITEM_LARGE_HEALING_POTION)))
-                {
-                    if (pItem->Type == ITEM_ALE || pItem->Type == ITEM_TOWN_PORTAL_SCROLL ||
-                        pItem->Type == ITEM_POTION + 20)
-                    {
-                        iItemCount++;
-                    }
-                    else
-                    {
-                        iItemCount += pItem->Durability;
-                    }
-                }
-            }
-        }
-        else
-        {
-            int iIndex = -1;
-            if (i >= ITEM_APPLE && i <= ITEM_LARGE_HEALING_POTION)
-            {
-                iIndex = g_pMyInventory->FindItemReverseIndex(i);
-            }
+            if (itemType == ITEM_ALE || itemType == ITEM_TOWN_PORTAL_SCROLL || itemType == ITEM_POTION + 20)
+                ++total;
             else
-            {
-                iIndex = g_pMyInventory->FindItemReverseIndex(i, m_iHotKeyItemLevel[iType]);
-            }
-
-            if (-1 != iIndex)
-            {
-                pItem = g_pMyInventory->FindItem(iIndex);
-                if ((pItem->Type != ITEM_SIEGE_POTION && pItem->Type != ITEM_TOWN_PORTAL_SCROLL &&
-                     pItem->Type != ITEM_POTION + 20) ||
-                    pItem->Level == m_iHotKeyItemLevel[iType])
-                {
-                    return iIndex;
-                }
-            }
+                total += item->Durability;
         }
     }
+    return total;
+}
 
-    if (bItemCount == true)
+int SEASON3B::CNewUIItemHotKey::FindHotKeyItem(ItemTypeRange range, int itemLevel)
+{
+    for (int itemType = range.high; itemType >= range.low; --itemType)
     {
-        return iItemCount;
-    }
+        const int index = IsHotKeyHealingItem(itemType)
+            ? g_pMyInventory->FindItemReverseIndex(itemType)
+            : g_pMyInventory->FindItemReverseIndex(itemType, itemLevel);
+        if (index == -1)
+            continue;
 
+        const ITEM* item = g_pMyInventory->FindItem(index);
+        const bool needsLevelMatch = item->Type == ITEM_SIEGE_POTION || item->Type == ITEM_TOWN_PORTAL_SCROLL ||
+                                     item->Type == ITEM_POTION + 20;
+        if (!needsLevelMatch || item->Level == itemLevel)
+            return index;
+    }
     return -1;
+}
+
+int SEASON3B::CNewUIItemHotKey::FindHotKeyItem(int hotKey)
+{
+    const auto range = GetHotKeyTypeRange(hotKey);
+    return FindHotKeyItem(range, m_iHotKeyItemLevel[hotKey]);
 }
 
 bool SEASON3B::CNewUIItemHotKey::GetHotKeyCommonItem(IN int iHotKey, OUT int& iStart, OUT int& iEnd)
@@ -1413,9 +1182,10 @@ bool SEASON3B::CNewUIItemHotKey::GetHotKeyCommonItem(IN int iHotKey, OUT int& iS
     return false;
 }
 
-int SEASON3B::CNewUIItemHotKey::GetHotKeyItemCount(int iType)
+int SEASON3B::CNewUIItemHotKey::GetHotKeyItemCount(int hotKey)
 {
-    return 0;
+    const auto range = GetHotKeyTypeRange(hotKey);
+    return CountHotKeyItems(range, m_iHotKeyItemLevel[hotKey]);
 }
 
 void SEASON3B::CNewUIItemHotKey::SetHotKey(int iHotKey, int iItemType, int iItemLevel)
@@ -1463,7 +1233,7 @@ void SEASON3B::CNewUIItemHotKey::RenderItems()
 
     for (int i = 0; i < HOTKEY_COUNT; ++i)
     {
-        int iIndex = GetHotKeyItemIndex(i);
+        int iIndex = FindHotKeyItem(i);
         if (iIndex != -1)
         {
             ITEM* pItem = g_pMyInventory->FindItem(iIndex);
@@ -1487,7 +1257,7 @@ void SEASON3B::CNewUIItemHotKey::RenderItemCount()
 
     for (int i = 0; i < HOTKEY_COUNT; ++i)
     {
-        int iCount = GetHotKeyItemIndex(i, true);
+        int iCount = GetHotKeyItemCount(i);
         if (iCount > 0)
         {
             x      = 30 + (i * 38);
@@ -1501,26 +1271,20 @@ void SEASON3B::CNewUIItemHotKey::RenderItemCount()
 
 void SEASON3B::CNewUIItemHotKey::UseItemRButton()
 {
-    int x, y, width, height;
+    constexpr float firstSlotX = 10.f;
+    constexpr float slotY = 445.f;
+    constexpr float slotStride = 38.f;
+    constexpr float slotSize = 20.f;
 
-    for (int i = 0; i < HOTKEY_COUNT; ++i)
+    for (int slot = 0; slot < HOTKEY_COUNT; ++slot)
     {
-        x      = 10 + (i * 38);
-        y      = 445;
-        width  = 20;
-        height = 20;
-        if (CheckHudMouseIn(static_cast<float>(x), static_cast<float>(y), static_cast<float>(width),
-                            static_cast<float>(height)) == true)
-        {
-            if (MouseRButtonPush)
-            {
-                MouseRButtonPush = false;
-                if (UseSlot(i))
-                {
-                    break;
-                }
-            }
-        }
+        const float slotX = firstSlotX + slot * slotStride;
+        if (!CheckHudMouseIn(slotX, slotY, slotSize, slotSize) || !MouseRButtonPush)
+            continue;
+
+        MouseRButtonPush = false;
+        if (UseSlot(slot))
+            return;
     }
 }
 
@@ -1616,6 +1380,62 @@ void SEASON3B::CNewUISkillList::UnloadImages()
     DeleteBitmap(IMAGE_NON_SKILL3);
 }
 
+namespace
+{
+constexpr float kCurrentSkillY = 431.f;
+constexpr float kFirstHotKeyX = 222.f;
+constexpr float kHotKeyTooltipOffset = 5.f;
+constexpr int kVisibleHotKeyCount = 5;
+constexpr float kSkillGridCenter = 385.f;
+constexpr float kSkillGridFirstRowY = 390.f;
+constexpr float kSkillCellWidth = 32.f;
+constexpr float kSkillCellHeight = 38.f;
+constexpr float kPetGridStartX = 353.f;
+constexpr float kPetGridY = 352.f;
+constexpr int kFirstRowBilateralSlots = 14;
+constexpr int kFirstRowSkillSlots = 18;
+
+struct SkillGridCell { float x; float y; };
+
+SkillGridCell SkillGridCellAt(int slot)
+{
+    if (slot < kFirstRowBilateralSlots)
+    {
+        const int column = slot / 2;
+        const int offset = slot % 2 == 0 ? column : -(column + 1);
+        return {kSkillGridCenter + offset * kSkillCellWidth, kSkillGridFirstRowY};
+    }
+
+    if (slot < kFirstRowSkillSlots)
+    {
+        const int column = slot - kFirstRowBilateralSlots;
+        return {kSkillGridCenter - 8 * kSkillCellWidth - column * kSkillCellWidth, kSkillGridFirstRowY};
+    }
+
+    const int column = slot - (kFirstRowSkillSlots - 1);
+    const float x = kSkillGridCenter - 12 * kSkillCellWidth + column * kSkillCellWidth;
+    return {x, kSkillGridFirstRowY - kSkillCellHeight};
+}
+
+bool IsVisiblePopupSkill(WORD skillType)
+{
+    if (skillType == 0 || (skillType >= AT_SKILL_STUN && skillType <= AT_SKILL_REMOVAL_BUFF))
+        return false;
+    return SkillAttribute[skillType].SkillUseType != SKILL_USE_TYPE_MASTERLEVEL;
+}
+
+bool CanHoverSkillHotKey(int skillIndex)
+{
+    if (skillIndex >= AT_PET_COMMAND_DEFAULT && skillIndex < AT_PET_COMMAND_END)
+        return Hero->m_pPet != nullptr;
+    if (skillIndex < 0 || skillIndex >= MAX_MAGIC)
+        return false;
+
+    const WORD skillType = CharacterAttribute->Skill[skillIndex];
+    return skillType < MAX_SKILLS && IsVisiblePopupSkill(skillType);
+}
+}
+
 bool SEASON3B::CNewUISkillList::UpdateMouseEvent()
 {
 #ifdef MOD_SKILLLIST_UPDATEMOUSE_BLOCK
@@ -1631,10 +1451,7 @@ bool SEASON3B::CNewUISkillList::UpdateMouseEvent()
         return true;
     }
 
-    BYTE bySkillNumber       = CharacterAttribute->SkillNumber;
-    BYTE bySkillMasterNumber = CharacterAttribute->SkillMasterNumber;
-
-    float x, y, width, height;
+    const BYTE bySkillNumber = CharacterAttribute->SkillNumber;
 
     m_bRenderSkillInfo = false;
 
@@ -1643,41 +1460,54 @@ bool SEASON3B::CNewUISkillList::UpdateMouseEvent()
         return true;
     }
 
-    x      = 385.f;
-    y      = 431.f;
-    width  = 32.f;
-    height = 38.f;
+    const auto fromCurrentSkill = UpdateCurrentSkillMouse();
+    if (fromCurrentSkill != MouseFlow::NextRegion)
+        return fromCurrentSkill == MouseFlow::PassToWorld;
+
+    const auto fromHotKeys = UpdateSkillHotKeyMouse();
+    if (fromHotKeys != MouseFlow::NextRegion)
+        return fromHotKeys == MouseFlow::PassToWorld;
+
+    if (!m_bSkillList)
+        return true;
+
+    return UpdateOpenSkillGrid();
+}
+
+SEASON3B::CNewUISkillList::MouseFlow SEASON3B::CNewUISkillList::UpdateCurrentSkillMouse()
+{
+    constexpr float x = kSkillGridCenter;
+    constexpr float y = kCurrentSkillY;
+    constexpr float width = kSkillCellWidth;
+    constexpr float height = kSkillCellHeight;
     if (m_EventState == EVENT_NONE && MouseLButtonPush == false && CheckHudMouseIn(x, y, width, height) == true)
     {
         m_EventState = EVENT_BTN_HOVER_CURRENTSKILL;
-        return true;
+        return MouseFlow::PassToWorld;
     }
     if (m_EventState == EVENT_BTN_HOVER_CURRENTSKILL && MouseLButtonPush == false &&
         CheckHudMouseIn(x, y, width, height) == false)
     {
         m_EventState = EVENT_NONE;
-        return true;
+        return MouseFlow::PassToWorld;
     }
     if (m_EventState == EVENT_BTN_HOVER_CURRENTSKILL && (MouseLButtonPush == true || MouseLButtonDBClick == true) &&
         CheckHudMouseIn(x, y, width, height) == true)
     {
         m_EventState = EVENT_BTN_DOWN_CURRENTSKILL;
-        return false;
+        return MouseFlow::CaptureInHud;
     }
-    if (m_EventState == EVENT_BTN_DOWN_CURRENTSKILL)
+    if (m_EventState == EVENT_BTN_DOWN_CURRENTSKILL && !MouseLButtonPush && !MouseLButtonDBClick)
     {
-        if (MouseLButtonPush == false && MouseLButtonDBClick == false)
+        if (CheckHudMouseIn(x, y, width, height))
         {
-            if (CheckHudMouseIn(x, y, width, height) == true)
-            {
-                m_bSkillList = !m_bSkillList;
-                PlayBuffer(SOUND_CLICK01);
-                m_EventState = EVENT_NONE;
-                return false;
-            }
+            m_bSkillList = !m_bSkillList;
+            PlayBuffer(SOUND_CLICK01);
             m_EventState = EVENT_NONE;
-            return true;
+            return MouseFlow::CaptureInHud;
         }
+        m_EventState = EVENT_NONE;
+        return MouseFlow::PassToWorld;
     }
 
     if (m_EventState == EVENT_BTN_HOVER_CURRENTSKILL)
@@ -1687,304 +1517,148 @@ bool SEASON3B::CNewUISkillList::UpdateMouseEvent()
         m_iRenderSkillInfoPosX = static_cast<int>(HudX(x - 5.f));
         m_iRenderSkillInfoPosY = static_cast<int>(HudY(y));
 
-        return false;
+        return MouseFlow::CaptureInHud;
     }
     else if (m_EventState == EVENT_BTN_DOWN_CURRENTSKILL)
     {
-        return false;
+        return MouseFlow::CaptureInHud;
     }
 
-    x      = 222.f;
-    y      = 431.f;
-    width  = 32.f * 5.f;
-    height = 38.f;
+    return MouseFlow::NextRegion;
+}
+
+SEASON3B::CNewUISkillList::MouseFlow SEASON3B::CNewUISkillList::UpdateSkillHotKeyMouse()
+{
+    constexpr float x = kFirstHotKeyX;
+    constexpr float y = kCurrentSkillY;
+    constexpr float width = kSkillCellWidth * kVisibleHotKeyCount;
+    constexpr float height = kSkillCellHeight;
     if (m_EventState == EVENT_NONE && MouseLButtonPush == false && CheckHudMouseIn(x, y, width, height) == true)
     {
         m_EventState = EVENT_BTN_HOVER_SKILLHOTKEY;
-        return true;
+        return MouseFlow::PassToWorld;
     }
     if (m_EventState == EVENT_BTN_HOVER_SKILLHOTKEY && MouseLButtonPush == false &&
         CheckHudMouseIn(x, y, width, height) == false)
     {
         m_EventState = EVENT_NONE;
-        return true;
+        return MouseFlow::PassToWorld;
     }
     if (m_EventState == EVENT_BTN_HOVER_SKILLHOTKEY && MouseLButtonPush == true &&
         CheckHudMouseIn(x, y, width, height) == true)
     {
         m_EventState = EVENT_BTN_DOWN_SKILLHOTKEY;
-        return false;
+        return MouseFlow::CaptureInHud;
     }
 
-    x               = 190.f;
-    y               = 431.f;
-    width           = 32.f;
-    height          = 38.f;
-    int iStartIndex = (m_bHotKeySkillListUp == true) ? 6 : 1;
-    for (int i = 0, iIndex = iStartIndex; i < 5; ++i, iIndex++)
-    {
-        x += width;
+    const auto fromHotKeyCell = UpdateHoveredHotKey();
+    if (fromHotKeyCell != MouseFlow::NextRegion)
+        return fromHotKeyCell;
 
-        if (iIndex == 10)
-        {
-            iIndex = 0;
-        }
-        if (CheckHudMouseIn(x, y, width, height) == true)
-        {
-            if (m_iHotKeySkillType[iIndex] == -1)
-            {
-                if (m_EventState == EVENT_BTN_HOVER_SKILLHOTKEY)
-                {
-                    m_bRenderSkillInfo     = false;
-                    m_iRenderSkillInfoType = -1;
-                }
-                if (m_EventState == EVENT_BTN_DOWN_SKILLHOTKEY && MouseLButtonPush == false)
-                {
-                    m_EventState = EVENT_NONE;
-                }
-                continue;
-            }
-
-            const int hotKeySlot = m_iHotKeySkillType[iIndex];
-            const bool isPetCommand =
-                (hotKeySlot >= AT_PET_COMMAND_DEFAULT && hotKeySlot < AT_PET_COMMAND_END);
-            if (isPetCommand)
-            {
-                if (Hero->m_pPet == NULL)
-                    continue;
-            }
-            else
-            {
-                if (hotKeySlot < 0 || hotKeySlot >= MAX_MAGIC)
-                    continue;
-
-                WORD bySkillType = CharacterAttribute->Skill[hotKeySlot];
-
-                if (bySkillType == 0 || bySkillType >= MAX_SKILLS ||
-                    (bySkillType >= AT_SKILL_STUN && bySkillType <= AT_SKILL_REMOVAL_BUFF))
-                    continue;
-
-                BYTE bySkillUseType = SkillAttribute[bySkillType].SkillUseType;
-
-                if (bySkillUseType == SKILL_USE_TYPE_MASTERLEVEL)
-                {
-                    continue;
-                }
-            }
-
-            if (m_EventState == EVENT_BTN_HOVER_SKILLHOTKEY)
-            {
-                m_bRenderSkillInfo     = true;
-                m_iRenderSkillInfoType = hotKeySlot;
-                m_iRenderSkillInfoPosX = static_cast<int>(HudX(x - 5.f));
-                m_iRenderSkillInfoPosY = static_cast<int>(HudY(y));
-                return true;
-            }
-            if (m_EventState == EVENT_BTN_DOWN_SKILLHOTKEY)
-            {
-                if (MouseLButtonPush == false)
-                {
-                    if (m_iRenderSkillInfoType == hotKeySlot)
-                    {
-                        m_EventState = EVENT_NONE;
-                        if (Hero->CurrentSkill >= 0 && Hero->CurrentSkill < MAX_MAGIC)
-                        {
-                            m_wHeroPriorSkill = CharacterAttribute->Skill[Hero->CurrentSkill];
-                        }
-                        Hero->CurrentSkill = hotKeySlot;
-                        PlayBuffer(SOUND_CLICK01);
-                        return false;
-                    }
-                    else
-                    {
-                        m_EventState = EVENT_NONE;
-                    }
-                }
-            }
-        }
-    }
-
-    x      = 222.f;
-    y      = 431.f;
-    width  = 32.f * 5.f;
-    height = 38.f;
     if (m_EventState == EVENT_BTN_DOWN_SKILLHOTKEY)
     {
         if (MouseLButtonPush == false && CheckHudMouseIn(x, y, width, height) == false)
         {
             m_EventState = EVENT_NONE;
-            return true;
+            return MouseFlow::PassToWorld;
         }
-        return false;
+        return MouseFlow::CaptureInHud;
     }
+    return MouseFlow::NextRegion;
+}
 
-    if (m_bSkillList == false)
-        return true;
-
-    WORD bySkillType = 0;
-
-    int  iSkillCount       = 0;
-    bool bMouseOnSkillList = false;
-
-    x            = 385.f;
-    y            = 390;
-    width        = 32;
-    height       = 38;
-    float fOrigX = 385.f;
-
-    EVENT_STATE PrevEventState = m_EventState;
-
-    for (int i = 0; i < MAX_MAGIC; ++i)
+SEASON3B::CNewUISkillList::MouseFlow SEASON3B::CNewUISkillList::UpdateHoveredHotKey()
+{
+    float slotX = kFirstHotKeyX - kSkillCellWidth;
+    const int firstSlot = m_bHotKeySkillListUp ? 6 : 1;
+    for (int visibleSlot = 0; visibleSlot < kVisibleHotKeyCount; ++visibleSlot)
     {
-        bySkillType = CharacterAttribute->Skill[i];
-
-        if (bySkillType == 0 || (bySkillType >= AT_SKILL_STUN && bySkillType <= AT_SKILL_REMOVAL_BUFF))
+        const int hotKeyNumber = (firstSlot + visibleSlot) % SKILLHOTKEY_COUNT;
+        slotX += kSkillCellWidth;
+        if (!CheckHudMouseIn(slotX, kCurrentSkillY, kSkillCellWidth, kSkillCellHeight))
             continue;
 
-        BYTE bySkillUseType = SkillAttribute[bySkillType].SkillUseType;
-
-        if (bySkillUseType == SKILL_USE_TYPE_MASTERLEVEL)
+        const int skillIndex = m_iHotKeySkillType[hotKeyNumber];
+        if (skillIndex == -1)
         {
+            ClearEmptyHotKeyHover();
             continue;
         }
+        if (!CanHoverSkillHotKey(skillIndex))
+            continue;
 
-        if (iSkillCount == 18)
+        if (m_EventState == EVENT_BTN_HOVER_SKILLHOTKEY)
         {
-            y -= height;
+            UpdateHoveredSkillTooltip(skillIndex, slotX - kHotKeyTooltipOffset, kCurrentSkillY);
+            return MouseFlow::PassToWorld;
         }
+        if (m_EventState != EVENT_BTN_DOWN_SKILLHOTKEY || MouseLButtonPush)
+            continue;
 
-        if (iSkillCount < 14)
-        {
-            int iRemainder = iSkillCount % 2;
-            int iQuotient  = iSkillCount / 2;
+        m_EventState = EVENT_NONE;
+        if (m_iRenderSkillInfoType != skillIndex)
+            continue;
 
-            if (iRemainder == 0)
-            {
-                x = fOrigX + iQuotient * width;
-            }
-            else
-            {
-                x = fOrigX - (iQuotient + 1) * width;
-            }
-        }
-        else if (iSkillCount >= 14 && iSkillCount < 18)
-        {
-            x = fOrigX - (8 * width) - ((iSkillCount - 14) * width);
-        }
-        else
-        {
-            x = fOrigX - (12 * width) + ((iSkillCount - 17) * width);
-        }
-
-        iSkillCount++;
-
-        if (CheckHudMouseIn(x, y, width, height) == true)
-        {
-            bMouseOnSkillList = true;
-            if (m_EventState == EVENT_NONE && MouseLButtonPush == false)
-            {
-                m_EventState = EVENT_BTN_HOVER_SKILLLIST;
-                break;
-            }
-        }
-
-        if (m_EventState == EVENT_BTN_HOVER_SKILLLIST && MouseLButtonPush == true &&
-            CheckHudMouseIn(x, y, width, height) == true)
-        {
-            m_EventState = EVENT_BTN_DOWN_SKILLLIST;
-            break;
-        }
-
-        if (m_EventState == EVENT_BTN_HOVER_SKILLLIST && MouseLButtonPush == false &&
-            CheckHudMouseIn(x, y, width, height) == true)
-        {
-            m_bRenderSkillInfo     = true;
-            m_iRenderSkillInfoType = i;
-            m_iRenderSkillInfoPosX = static_cast<int>(HudX(x));
-            m_iRenderSkillInfoPosY = static_cast<int>(HudY(y));
-        }
-
-        if (m_EventState == EVENT_BTN_DOWN_SKILLLIST && MouseLButtonPush == false && m_iRenderSkillInfoType == i &&
-            CheckHudMouseIn(x, y, width, height) == true)
-        {
-            m_EventState = EVENT_NONE;
-
-            if (Hero->CurrentSkill >= 0 && Hero->CurrentSkill < MAX_MAGIC)
-            {
-                m_wHeroPriorSkill = CharacterAttribute->Skill[Hero->CurrentSkill];
-            }
-
-            Hero->CurrentSkill = i;
-            m_bSkillList       = false;
-
-            PlayBuffer(SOUND_CLICK01);
-            return false;
-        }
+        SelectSkillWithClick(skillIndex);
+        return MouseFlow::CaptureInHud;
     }
+    return MouseFlow::NextRegion;
+}
 
-    if (PrevEventState != m_EventState)
+void SEASON3B::CNewUISkillList::ClearEmptyHotKeyHover()
+{
+    if (m_EventState == EVENT_BTN_HOVER_SKILLHOTKEY)
     {
-        if (m_EventState == EVENT_NONE || m_EventState == EVENT_BTN_HOVER_SKILLLIST)
-            return true;
-        return false;
+        m_bRenderSkillInfo = false;
+        m_iRenderSkillInfoType = -1;
     }
+    if (m_EventState == EVENT_BTN_DOWN_SKILLHOTKEY && !MouseLButtonPush)
+        m_EventState = EVENT_NONE;
+}
 
-    if (Hero->m_pPet != NULL)
-    {
-        x      = 353.f;
-        y      = 352;
-        width  = 32;
-        height = 38;
-        for (int i = AT_PET_COMMAND_DEFAULT; i < AT_PET_COMMAND_END; ++i)
-        {
-            if (CheckHudMouseIn(x, y, width, height) == true)
-            {
-                bMouseOnSkillList = true;
+void SEASON3B::CNewUISkillList::UpdateHoveredSkillTooltip(int skillIndex, float x, float y)
+{
+    m_bRenderSkillInfo = true;
+    m_iRenderSkillInfoType = skillIndex;
+    m_iRenderSkillInfoPosX = static_cast<int>(HudX(x));
+    m_iRenderSkillInfoPosY = static_cast<int>(HudY(y));
+}
 
-                if (m_EventState == EVENT_NONE && MouseLButtonPush == false)
-                {
-                    m_EventState = EVENT_BTN_HOVER_SKILLLIST;
-                    return true;
-                }
-                if (m_EventState == EVENT_BTN_HOVER_SKILLLIST && MouseLButtonPush == true)
-                {
-                    m_EventState = EVENT_BTN_DOWN_SKILLLIST;
-                    return false;
-                }
+void SEASON3B::CNewUISkillList::SelectSkillWithClick(int skillIndex)
+{
+    if (Hero->CurrentSkill >= 0 && Hero->CurrentSkill < MAX_MAGIC)
+        m_wHeroPriorSkill = CharacterAttribute->Skill[Hero->CurrentSkill];
+    Hero->CurrentSkill = skillIndex;
+    PlayBuffer(SOUND_CLICK01);
+}
 
-                if (m_EventState == EVENT_BTN_HOVER_SKILLLIST)
-                {
-                    m_bRenderSkillInfo     = true;
-                    m_iRenderSkillInfoType = i;
-                    m_iRenderSkillInfoPosX = static_cast<int>(HudX(x));
-                    m_iRenderSkillInfoPosY = static_cast<int>(HudY(y));
-                }
-                if (m_EventState == EVENT_BTN_DOWN_SKILLLIST && MouseLButtonPush == false &&
-                    m_iRenderSkillInfoType == i)
-                {
-                    m_EventState = EVENT_NONE;
+void SEASON3B::CNewUISkillList::PickPopupSkill(int skillIndex)
+{
+    m_EventState = EVENT_NONE;
+    if (Hero->CurrentSkill >= 0 && Hero->CurrentSkill < MAX_MAGIC)
+        m_wHeroPriorSkill = CharacterAttribute->Skill[Hero->CurrentSkill];
+    Hero->CurrentSkill = skillIndex;
+    m_bSkillList = false;
+    PlayBuffer(SOUND_CLICK01);
+}
 
-                    if (Hero->CurrentSkill >= 0 && Hero->CurrentSkill < MAX_MAGIC)
-                    {
-                        m_wHeroPriorSkill = CharacterAttribute->Skill[Hero->CurrentSkill];
-                    }
+bool SEASON3B::CNewUISkillList::UpdateOpenSkillGrid()
+{
+    bool hitGrid = false;
+    const auto fromCharacterSkill = UpdateCharacterSkillGrid(hitGrid);
+    if (fromCharacterSkill != MouseFlow::NextRegion)
+        return fromCharacterSkill == MouseFlow::PassToWorld;
 
-                    Hero->CurrentSkill = i;
-                    m_bSkillList       = false;
-                    PlayBuffer(SOUND_CLICK01);
-                    return false;
-                }
-            }
-            x += width;
-        }
-    }
+    const auto fromPetSkill = UpdatePetSkillGrid(hitGrid);
+    if (fromPetSkill != MouseFlow::NextRegion)
+        return fromPetSkill == MouseFlow::PassToWorld;
 
-    if (bMouseOnSkillList == false && m_EventState == EVENT_BTN_HOVER_SKILLLIST)
+    if (hitGrid == false && m_EventState == EVENT_BTN_HOVER_SKILLLIST)
     {
         m_EventState = EVENT_NONE;
         return true;
     }
-    if (bMouseOnSkillList == false && MouseLButtonPush == false && m_EventState == EVENT_BTN_DOWN_SKILLLIST)
+    if (hitGrid == false && MouseLButtonPush == false && m_EventState == EVENT_BTN_DOWN_SKILLLIST)
     {
         m_EventState = EVENT_NONE;
         return false;
@@ -2002,6 +1676,85 @@ bool SEASON3B::CNewUISkillList::UpdateMouseEvent()
     return true;
 }
 
+SEASON3B::CNewUISkillList::MouseFlow SEASON3B::CNewUISkillList::UpdateCharacterSkillGrid(bool& hitGrid)
+{
+    const auto previousEvent = m_EventState;
+    int visibleSlot = 0;
+    for (int skillIndex = 0; skillIndex < MAX_MAGIC; ++skillIndex)
+    {
+        const WORD skillType = CharacterAttribute->Skill[skillIndex];
+        if (!IsVisiblePopupSkill(skillType))
+            continue;
+
+        const auto cell = SkillGridCellAt(visibleSlot++);
+        if (!CheckHudMouseIn(cell.x, cell.y, kSkillCellWidth, kSkillCellHeight))
+            continue;
+
+        hitGrid = true;
+        if (m_EventState == EVENT_NONE && !MouseLButtonPush)
+        {
+            m_EventState = EVENT_BTN_HOVER_SKILLLIST;
+            break;
+        }
+        if (m_EventState == EVENT_BTN_HOVER_SKILLLIST && MouseLButtonPush)
+        {
+            m_EventState = EVENT_BTN_DOWN_SKILLLIST;
+            break;
+        }
+        if (m_EventState == EVENT_BTN_HOVER_SKILLLIST)
+            UpdateHoveredSkillTooltip(skillIndex, cell.x, cell.y);
+
+        if (m_EventState == EVENT_BTN_DOWN_SKILLLIST && !MouseLButtonPush &&
+            m_iRenderSkillInfoType == skillIndex)
+        {
+            PickPopupSkill(skillIndex);
+            return MouseFlow::CaptureInHud;
+        }
+    }
+
+    if (previousEvent == m_EventState)
+        return MouseFlow::NextRegion;
+    if (m_EventState == EVENT_NONE || m_EventState == EVENT_BTN_HOVER_SKILLLIST)
+        return MouseFlow::PassToWorld;
+    return MouseFlow::CaptureInHud;
+}
+
+SEASON3B::CNewUISkillList::MouseFlow SEASON3B::CNewUISkillList::UpdatePetSkillGrid(bool& hitGrid)
+{
+    if (!Hero->m_pPet)
+        return MouseFlow::NextRegion;
+
+    for (int petCommand = AT_PET_COMMAND_DEFAULT; petCommand < AT_PET_COMMAND_END; ++petCommand)
+    {
+        const int slot = petCommand - AT_PET_COMMAND_DEFAULT;
+        const float x = kPetGridStartX + slot * kSkillCellWidth;
+        if (!CheckHudMouseIn(x, kPetGridY, kSkillCellWidth, kSkillCellHeight))
+            continue;
+
+        hitGrid = true;
+        if (m_EventState == EVENT_NONE && !MouseLButtonPush)
+        {
+            m_EventState = EVENT_BTN_HOVER_SKILLLIST;
+            return MouseFlow::PassToWorld;
+        }
+        if (m_EventState == EVENT_BTN_HOVER_SKILLLIST && MouseLButtonPush)
+        {
+            m_EventState = EVENT_BTN_DOWN_SKILLLIST;
+            return MouseFlow::CaptureInHud;
+        }
+        if (m_EventState == EVENT_BTN_HOVER_SKILLLIST)
+            UpdateHoveredSkillTooltip(petCommand, x, kPetGridY);
+
+        if (m_EventState == EVENT_BTN_DOWN_SKILLLIST && !MouseLButtonPush &&
+            m_iRenderSkillInfoType == petCommand)
+        {
+            PickPopupSkill(petCommand);
+            return MouseFlow::CaptureInHud;
+        }
+    }
+    return MouseFlow::NextRegion;
+}
+
 bool SEASON3B::CNewUISkillList::UpdateKeyEvent()
 {
     for (int i = 0; i < 9; ++i)
@@ -2017,26 +1770,21 @@ bool SEASON3B::CNewUISkillList::UpdateKeyEvent()
         UseHotKey(0);
     }
 
-    if (m_EventState == EVENT_BTN_HOVER_SKILLLIST)
+    if (m_EventState == EVENT_BTN_HOVER_SKILLLIST && SEASON3B::IsRepeat(VK_CONTROL))
     {
-        if (SEASON3B::IsRepeat(VK_CONTROL))
+        for (int slot = 1; slot < SKILLHOTKEY_COUNT; ++slot)
         {
-            for (int i = 0; i < 9; ++i)
-            {
-                if (SEASON3B::IsPress('1' + i))
-                {
-                    SetHotKey(i + 1, m_iRenderSkillInfoType);
+            if (!SEASON3B::IsPress('0' + slot))
+                continue;
 
-                    return false;
-                }
-            }
+            SetHotKey(slot, m_iRenderSkillInfoType);
+            return false;
+        }
 
-            if (SEASON3B::IsPress('0'))
-            {
-                SetHotKey(0, m_iRenderSkillInfoType);
-
-                return false;
-            }
+        if (SEASON3B::IsPress('0'))
+        {
+            SetHotKey(0, m_iRenderSkillInfoType);
+            return false;
         }
     }
 
@@ -2261,155 +2009,62 @@ bool SEASON3B::CNewUISkillList::Update()
 
 void SEASON3B::CNewUISkillList::RenderCurrentSkillAndHotSkillList()
 {
-    int   i;
-    float x, y, width, height;
+    if (CharacterAttribute->SkillNumber == 0)
+        return;
 
-    BYTE bySkillNumber = CharacterAttribute->SkillNumber;
-
-    if (bySkillNumber > 0)
+    const int firstSlot = m_bHotKeySkillListUp ? 6 : 1;
+    for (int visibleSlot = 0; visibleSlot < kVisibleHotKeyCount; ++visibleSlot)
     {
-        int iStartSkillIndex = 1;
-        if (m_bHotKeySkillListUp)
-        {
-            iStartSkillIndex = 6;
-        }
+        const int hotKeyNumber = (firstSlot + visibleSlot) % SKILLHOTKEY_COUNT;
+        const int skillIndex = m_iHotKeySkillType[hotKeyNumber];
+        if (skillIndex == -1)
+            continue;
 
-        x      = 190;
-        y      = 431;
-        width  = 32;
-        height = 38;
-        for (i = 0; i < 5; ++i)
-        {
-            x += width;
+        const bool petCommand = skillIndex >= AT_PET_COMMAND_DEFAULT && skillIndex < AT_PET_COMMAND_END;
+        if (petCommand && !Hero->m_pPet)
+            continue;
 
-            int iIndex = iStartSkillIndex + i;
-            if (iIndex == 10)
-            {
-                iIndex = 0;
-            }
+        const float x = kFirstHotKeyX + visibleSlot * kSkillCellWidth;
+        if (Hero->CurrentSkill == skillIndex)
+            RenderHudImage(IMAGE_SKILLBOX_USE, x, kCurrentSkillY, kSkillCellWidth, kSkillCellHeight);
 
-            if (m_iHotKeySkillType[iIndex] == -1)
-            {
-                continue;
-            }
-
-            if (m_iHotKeySkillType[iIndex] >= AT_PET_COMMAND_DEFAULT && m_iHotKeySkillType[iIndex] < AT_PET_COMMAND_END)
-            {
-                if (Hero->m_pPet == NULL)
-                {
-                    continue;
-                }
-            }
-
-            if (Hero->CurrentSkill == m_iHotKeySkillType[iIndex])
-            {
-                RenderHudImage(IMAGE_SKILLBOX_USE, x, y, width, height);
-            }
-            RenderSkillIcon(m_iHotKeySkillType[iIndex], x + 6, y + 6, 20, 28);
-        }
-
-        x      = 392;
-        y      = 437;
-        width  = 20;
-        height = 28;
-        RenderSkillIcon(Hero->CurrentSkill, x, y, width, height);
+        RenderSkillIcon(skillIndex, x + 6, kCurrentSkillY + 6, 20, 28);
     }
+
+    RenderSkillIcon(Hero->CurrentSkill, 392, 437, 20, 28);
 }
 
 bool SEASON3B::CNewUISkillList::Render()
 {
-    int   i;
-    float x, y, width, height;
+    if (CharacterAttribute->SkillNumber > 0 && m_bSkillList)
+        RenderOpenSkillGrid();
 
-    BYTE bySkillNumber = CharacterAttribute->SkillNumber;
-
-    if (bySkillNumber > 0)
-    {
-        if (m_bSkillList == true)
-        {
-            x                 = 385;
-            y                 = 390;
-            width             = 32;
-            height            = 38;
-            float fOrigX      = 385.f;
-            int   iSkillType  = 0;
-            int   iSkillCount = 0;
-
-            for (i = 0; i < MAX_MAGIC; ++i)
-            {
-                iSkillType = CharacterAttribute->Skill[i];
-
-                if (iSkillType != 0 && (iSkillType < AT_SKILL_STUN || iSkillType > AT_SKILL_REMOVAL_BUFF))
-                {
-                    BYTE bySkillUseType = SkillAttribute[iSkillType].SkillUseType;
-
-                    if (bySkillUseType == SKILL_USE_TYPE_MASTERLEVEL)
-                    {
-                        continue;
-                    }
-
-                    if (iSkillCount == 18)
-                    {
-                        y -= height;
-                    }
-
-                    if (iSkillCount < 14)
-                    {
-                        int iRemainder = iSkillCount % 2;
-                        int iQuotient  = iSkillCount / 2;
-
-                        if (iRemainder == 0)
-                        {
-                            x = fOrigX + iQuotient * width;
-                        }
-                        else
-                        {
-                            x = fOrigX - (iQuotient + 1) * width;
-                        }
-                    }
-                    else if (iSkillCount >= 14 && iSkillCount < 18)
-                    {
-                        x = fOrigX - (8 * width) - ((iSkillCount - 14) * width);
-                    }
-                    else
-                    {
-                        x = fOrigX - (12 * width) + ((iSkillCount - 17) * width);
-                    }
-
-                    iSkillCount++;
-
-                    if (i == Hero->CurrentSkill)
-                    {
-                        RenderHudImage(IMAGE_SKILLBOX_USE, x, y, width, height);
-                    }
-                    else
-                    {
-                        RenderHudImage(IMAGE_SKILLBOX, x, y, width, height);
-                    }
-
-                    RenderSkillIcon(i, x + 6, y + 6, 20, 28);
-                }
-            }
-            RenderPetSkill();
-        }
-    }
-
-    // Do NOT reset m_bRenderSkillInfo here. UpdateMouseEvent() runs once per fixed 50Hz tick and is
-    // the sole authority on hover state (it re-derives true/false fresh every tick), but Render()
-    // runs at full render rate (~120fps+, decoupled from the tick since the fixed-timestep refactor
-    // -- see SceneManager.cpp's UpdateSceneState()). Clearing the flag here was a one-shot
-    // consume-and-reset that only rendered the tooltip on the first render frame after each tick,
-    // then skipped it for the remaining ~1-2 render frames until the next tick fired -- a rapid
-    // strobe, reported as the tooltip "rapidly blinking" while hovering. Safe to just read it every
-    // frame instead: CNewUI3DCamera::Render() already drains m_deque2DEffects fully every single
-    // call (NewUI3DRenderMng.cpp), so re-queuing every render frame while still hovering does not
-    // accumulate or leak.
+    // UpdateMouseEvent owns hover state; render may run multiple times per input tick.
+    // Keep drawing until the next input tick clears hover. The renderer drains the effect queue every frame.
     if (m_bRenderSkillInfo == true && m_pNewUI3DRenderMng)
     {
         m_pNewUI3DRenderMng->RenderUI2DEffect(INVENTORY_CAMERA_Z_ORDER, UI2DEffectCallback, this, 0, 0);
     }
 
     return true;
+}
+
+
+void SEASON3B::CNewUISkillList::RenderOpenSkillGrid()
+{
+    int visibleSlot = 0;
+    for (int skillIndex = 0; skillIndex < MAX_MAGIC; ++skillIndex)
+    {
+        const WORD skillType = CharacterAttribute->Skill[skillIndex];
+        if (!IsVisiblePopupSkill(skillType))
+            continue;
+
+        const auto cell = SkillGridCellAt(visibleSlot++);
+        const int background = skillIndex == Hero->CurrentSkill ? IMAGE_SKILLBOX_USE : IMAGE_SKILLBOX;
+        RenderHudImage(background, cell.x, cell.y, kSkillCellWidth, kSkillCellHeight);
+        RenderSkillIcon(skillIndex, cell.x + 6, cell.y + 6, 20, 28);
+    }
+    RenderPetSkill();
 }
 
 void SEASON3B::CNewUISkillList::RenderSkillInfo()
@@ -2461,95 +2116,84 @@ void SEASON3B::CNewUISkillList::RenderPetSkill()
     }
 }
 
-void SEASON3B::CNewUISkillList::RenderSkillIcon(int iIndex, float x, float y, float width, float height)
+namespace
 {
-    ActionSkillType bySkillType = AT_SKILL_UNDEFINED;
-    if (iIndex >= AT_PET_COMMAND_DEFAULT && iIndex < AT_PET_COMMAND_END)
-    {
-        bySkillType = static_cast<ActionSkillType>(iIndex);
-    }
-    else if (iIndex >= 0 && iIndex < MAX_MAGIC)
-    {
-        bySkillType = CharacterAttribute->Skill[iIndex];
-    }
+constexpr float kSkillAtlasSize = 256.f;
+struct SkillAtlasCell { float u; float v; int kind; };
 
-    if (bySkillType <= 0 || bySkillType >= MAX_SKILLS)
+void CheckSkillAttributeAndMountRestrictions(ActionSkillType skillType, BYTE skillUseType, bool& unavailable)
+{
+    if (!gSkillManager.AreSkillAttributeRequirementsMet(skillType))
     {
-        return;
+        unavailable = true;
     }
 
-    bool bCantSkill = false;
-
-    BYTE bySkillUseType = SkillAttribute[bySkillType].SkillUseType;
-    int  Skill_Icon     = SkillAttribute[bySkillType].Magic_Icon;
-
-    if (!gSkillManager.AreSkillAttributeRequirementsMet(bySkillType))
+    if (IsCanBCSkill(skillType) == false)
     {
-        bCantSkill = true;
+        unavailable = true;
     }
-
-    if (IsCanBCSkill(bySkillType) == false)
+    if (g_isCharacterBuff((&Hero->Object), eBuff_AddSkill) && skillUseType == SKILL_USE_TYPE_BRAND)
     {
-        bCantSkill = true;
-    }
-    if (g_isCharacterBuff((&Hero->Object), eBuff_AddSkill) && bySkillUseType == SKILL_USE_TYPE_BRAND)
-    {
-        bCantSkill = true;
+        unavailable = true;
     }
     auto isSittingOnPet = (Hero->Helper.Type == MODEL_HORN_OF_UNIRIA || Hero->Helper.Type == MODEL_HORN_OF_DINORANT ||
                            Hero->Helper.Type == MODEL_HORN_OF_FENRIR);
-    if (bySkillType == AT_SKILL_IMPALE && !isSittingOnPet)
+    if (skillType == AT_SKILL_IMPALE && !isSittingOnPet)
     {
-        bCantSkill = true;
+        unavailable = true;
     }
 
-    if (bySkillType == AT_SKILL_IMPALE && isSittingOnPet)
+    if (skillType == AT_SKILL_IMPALE && isSittingOnPet)
     {
-        int iTypeL = CharacterMachine->Equipment[EQUIPMENT_WEAPON_LEFT].Type;
-        int iTypeR = CharacterMachine->Equipment[EQUIPMENT_WEAPON_RIGHT].Type;
-        if ((iTypeL < ITEM_SPEAR || iTypeL >= ITEM_BOW) && (iTypeR < ITEM_SPEAR || iTypeR >= ITEM_BOW))
+        int leftWeaponType = CharacterMachine->Equipment[EQUIPMENT_WEAPON_LEFT].Type;
+        int rightWeaponType = CharacterMachine->Equipment[EQUIPMENT_WEAPON_RIGHT].Type;
+        if ((leftWeaponType < ITEM_SPEAR || leftWeaponType >= ITEM_BOW) &&
+            (rightWeaponType < ITEM_SPEAR || rightWeaponType >= ITEM_BOW))
         {
-            bCantSkill = true;
+            unavailable = true;
         }
     }
 
-    if (isSittingOnPet && ((bySkillType >= AT_SKILL_BLOCKING && bySkillType <= AT_SKILL_SLASH) ||
-                           bySkillType == AT_SKILL_FALLING_SLASH_STR || bySkillType == AT_SKILL_LUNGE_STR ||
-                           bySkillType == AT_SKILL_CYCLONE_STR || bySkillType == AT_SKILL_CYCLONE_STR_MG ||
-                           bySkillType == AT_SKILL_SLASH_STR))
+    if (isSittingOnPet && ((skillType >= AT_SKILL_BLOCKING && skillType <= AT_SKILL_SLASH) ||
+                           skillType == AT_SKILL_FALLING_SLASH_STR || skillType == AT_SKILL_LUNGE_STR ||
+                           skillType == AT_SKILL_CYCLONE_STR || skillType == AT_SKILL_CYCLONE_STR_MG ||
+                           skillType == AT_SKILL_SLASH_STR))
     {
-        bCantSkill = true;
+        unavailable = true;
     }
 
-    if ((bySkillType == AT_SKILL_POWER_SLASH || bySkillType == AT_SKILL_POWER_SLASH_STR) && isSittingOnPet)
+    if ((skillType == AT_SKILL_POWER_SLASH || skillType == AT_SKILL_POWER_SLASH_STR) && isSittingOnPet)
     {
-        bCantSkill = true;
+        unavailable = true;
+    }
+}
+
+void CheckPartyAndPetRestrictions(ActionSkillType skillType, bool& unavailable)
+{
+    if (skillType == AT_SKILL_PARTY_TELEPORT && PartyNumber <= 0)
+    {
+        unavailable = true;
     }
 
-    if (bySkillType == AT_SKILL_PARTY_TELEPORT && PartyNumber <= 0)
-    {
-        bCantSkill = true;
-    }
-
-    if (bySkillType == AT_SKILL_PARTY_TELEPORT &&
+    if (skillType == AT_SKILL_PARTY_TELEPORT &&
         (IsDoppelGanger1() || IsDoppelGanger2() || IsDoppelGanger3() || IsDoppelGanger4()))
     {
-        bCantSkill = true;
+        unavailable = true;
     }
 
-    if (bySkillType == AT_SKILL_EARTHSHAKE || bySkillType == AT_SKILL_EARTHSHAKE_STR ||
-        bySkillType == AT_SKILL_EARTHSHAKE_MASTERY)
+    if (skillType == AT_SKILL_EARTHSHAKE || skillType == AT_SKILL_EARTHSHAKE_STR ||
+        skillType == AT_SKILL_EARTHSHAKE_MASTERY)
     {
         BYTE byDarkHorseLife = 0;
         byDarkHorseLife      = CharacterMachine->Equipment[EQUIPMENT_HELPER].Durability;
         if (byDarkHorseLife == 0 || Hero->Helper.Type != MODEL_DARK_HORSE_ITEM)
         {
-            bCantSkill = true;
+            unavailable = true;
         }
     }
 #ifdef PJH_FIX_SPRIT
     /*박종훈*/
-    if (bySkillType >= AT_PET_COMMAND_DEFAULT && bySkillType < AT_PET_COMMAND_END)
+    if (skillType >= AT_PET_COMMAND_DEFAULT && skillType < AT_PET_COMMAND_END)
     {
         int      iCharisma = CharacterAttribute->Charisma + CharacterAttribute->AddCharisma;
         PET_INFO PetInfo;
@@ -2557,43 +2201,47 @@ void SEASON3B::CNewUISkillList::RenderSkillIcon(int iIndex, float x, float y, fl
         int RequireCharisma = (185 + (PetInfo.m_wLevel * 15));
         if (RequireCharisma > iCharisma)
         {
-            bCantSkill = true;
+            unavailable = true;
         }
     }
 #endif  //PJH_FIX_SPRIT
-    if ((bySkillType == AT_SKILL_INFINITY_ARROW) || (bySkillType == AT_SKILL_INFINITY_ARROW_STR) ||
-        (bySkillType == AT_SKILL_EXPANSION_OF_WIZARDRY) || (bySkillType == AT_SKILL_EXPANSION_OF_WIZARDRY_STR) ||
-        (bySkillType == AT_SKILL_EXPANSION_OF_WIZARDRY_MASTERY))
+    if ((skillType == AT_SKILL_INFINITY_ARROW) || (skillType == AT_SKILL_INFINITY_ARROW_STR) ||
+        (skillType == AT_SKILL_EXPANSION_OF_WIZARDRY) || (skillType == AT_SKILL_EXPANSION_OF_WIZARDRY_STR) ||
+        (skillType == AT_SKILL_EXPANSION_OF_WIZARDRY_MASTERY))
     {
         if ((g_isCharacterBuff((&Hero->Object), eBuff_InfinityArrow)) ||
             (g_isCharacterBuff((&Hero->Object), eBuff_SwellOfMagicPower)))
         {
-            bCantSkill = true;
+            unavailable = true;
         }
     }
+}
 
-    if (bySkillType == AT_SKILL_FIRE_SLASH || bySkillType == AT_SKILL_FIRE_SLASH_STR)
+void CheckWeaponAndAttributeRestrictions(ActionSkillType skillType, bool& unavailable)
+{
+    if (skillType == AT_SKILL_FIRE_SLASH || skillType == AT_SKILL_FIRE_SLASH_STR)
     {
         WORD       Strength;
         const WORD wRequireStrength = 596;
         Strength                    = CharacterAttribute->Strength + CharacterAttribute->AddStrength;
         if (Strength < wRequireStrength)
         {
-            bCantSkill = true;
+            unavailable = true;
         }
-        int iTypeL = CharacterMachine->Equipment[EQUIPMENT_WEAPON_LEFT].Type;
-        int iTypeR = CharacterMachine->Equipment[EQUIPMENT_WEAPON_RIGHT].Type;
+        int leftWeaponType = CharacterMachine->Equipment[EQUIPMENT_WEAPON_LEFT].Type;
+        int rightWeaponType = CharacterMachine->Equipment[EQUIPMENT_WEAPON_RIGHT].Type;
 
-        if (!(iTypeR != -1 && (iTypeR < ITEM_STAFF || iTypeR >= ITEM_STAFF + MAX_ITEM_INDEX) &&
-              (iTypeL < ITEM_STAFF || iTypeL >= ITEM_STAFF + MAX_ITEM_INDEX)))
+        const bool rightIsStaff = rightWeaponType >= ITEM_STAFF && rightWeaponType < ITEM_STAFF + MAX_ITEM_INDEX;
+        const bool leftIsStaff = leftWeaponType >= ITEM_STAFF && leftWeaponType < ITEM_STAFF + MAX_ITEM_INDEX;
+        if (rightWeaponType == -1 || rightIsStaff || leftIsStaff)
         {
-            bCantSkill = true;
+            unavailable = true;
         }
     }
 
-    switch (bySkillType)
+    switch (skillType)
     {
-            //case AT_SKILL_PIERCING:
+
         case AT_SKILL_ICE_ARROW:
         case AT_SKILL_ICE_ARROW_STR: {
             WORD       Dexterity;
@@ -2601,59 +2249,66 @@ void SEASON3B::CNewUISkillList::RenderSkillIcon(int iIndex, float x, float y, fl
             Dexterity                    = CharacterAttribute->Dexterity + CharacterAttribute->AddDexterity;
             if (Dexterity < wRequireDexterity)
             {
-                bCantSkill = true;
+                unavailable = true;
             }
         }
         break;
     }
 
-    if (bySkillType == AT_SKILL_TWISTING_SLASH || bySkillType == AT_SKILL_TWISTING_SLASH_STR ||
-        bySkillType == AT_SKILL_TWISTING_SLASH_STR_MG || bySkillType == AT_SKILL_TWISTING_SLASH_MASTERY ||
-        bySkillType == AT_SKILL_RAGEFUL_BLOW || bySkillType == AT_SKILL_RAGEFUL_BLOW_STR ||
-        bySkillType == AT_SKILL_RAGEFUL_BLOW_MASTERY || bySkillType == AT_SKILL_DEATHSTAB ||
-        bySkillType == AT_SKILL_DEATHSTAB_STR)
+    if (skillType == AT_SKILL_TWISTING_SLASH || skillType == AT_SKILL_TWISTING_SLASH_STR ||
+        skillType == AT_SKILL_TWISTING_SLASH_STR_MG || skillType == AT_SKILL_TWISTING_SLASH_MASTERY ||
+        skillType == AT_SKILL_RAGEFUL_BLOW || skillType == AT_SKILL_RAGEFUL_BLOW_STR ||
+        skillType == AT_SKILL_RAGEFUL_BLOW_MASTERY || skillType == AT_SKILL_DEATHSTAB ||
+        skillType == AT_SKILL_DEATHSTAB_STR)
     {
-        int iTypeL = CharacterMachine->Equipment[EQUIPMENT_WEAPON_LEFT].Type;
-        int iTypeR = CharacterMachine->Equipment[EQUIPMENT_WEAPON_RIGHT].Type;
+        int leftWeaponType = CharacterMachine->Equipment[EQUIPMENT_WEAPON_LEFT].Type;
+        int rightWeaponType = CharacterMachine->Equipment[EQUIPMENT_WEAPON_RIGHT].Type;
 
-        if (!(iTypeR != -1 && (iTypeR < ITEM_STAFF || iTypeR >= ITEM_STAFF + MAX_ITEM_INDEX) &&
-              (iTypeL < ITEM_STAFF || iTypeL >= ITEM_STAFF + MAX_ITEM_INDEX)))
+        const bool rightIsStaff = rightWeaponType >= ITEM_STAFF && rightWeaponType < ITEM_STAFF + MAX_ITEM_INDEX;
+        const bool leftIsStaff = leftWeaponType >= ITEM_STAFF && leftWeaponType < ITEM_STAFF + MAX_ITEM_INDEX;
+        if (rightWeaponType == -1 || rightIsStaff || leftIsStaff)
         {
-            bCantSkill = true;
+            unavailable = true;
         }
     }
+}
 
+void CheckCastleRestrictions(ActionSkillType skillType, bool& unavailable)
+{
     if (gMapManager.InChaosCastle() == true)
     {
-        if (bySkillType == AT_SKILL_EARTHSHAKE || bySkillType == AT_SKILL_EARTHSHAKE_STR ||
-            bySkillType == AT_SKILL_EARTHSHAKE_MASTERY || bySkillType == AT_SKILL_RIDER ||
-            (static_cast<int>(bySkillType) >= static_cast<int>(AT_PET_COMMAND_DEFAULT) &&
-             static_cast<int>(bySkillType) <= static_cast<int>(AT_PET_COMMAND_TARGET)))
+        if (skillType == AT_SKILL_EARTHSHAKE || skillType == AT_SKILL_EARTHSHAKE_STR ||
+            skillType == AT_SKILL_EARTHSHAKE_MASTERY || skillType == AT_SKILL_RIDER ||
+            (static_cast<int>(skillType) >= static_cast<int>(AT_PET_COMMAND_DEFAULT) &&
+             static_cast<int>(skillType) <= static_cast<int>(AT_PET_COMMAND_TARGET)))
         {
-            bCantSkill = true;
+            unavailable = true;
         }
     }
     else
     {
-        if (bySkillType == AT_SKILL_EARTHSHAKE || bySkillType == AT_SKILL_EARTHSHAKE_STR ||
-            bySkillType == AT_SKILL_EARTHSHAKE_MASTERY)
+        if (skillType == AT_SKILL_EARTHSHAKE || skillType == AT_SKILL_EARTHSHAKE_STR ||
+            skillType == AT_SKILL_EARTHSHAKE_MASTERY)
         {
             BYTE byDarkHorseLife = 0;
             byDarkHorseLife      = CharacterMachine->Equipment[EQUIPMENT_HELPER].Durability;
             if (byDarkHorseLife == 0)
             {
-                bCantSkill = true;
+                unavailable = true;
             }
         }
     }
+}
 
-    if (!g_CMonkSystem.IsSwordformGlovesUseSkill(bySkillType))
+void CheckRageFighterRestrictions(ActionSkillType skillType, bool& unavailable)
+{
+    if (!g_CMonkSystem.IsSwordformGlovesUseSkill(skillType))
     {
-        bCantSkill = true;
+        unavailable = true;
     }
-    if (g_CMonkSystem.IsRideNotUseSkill(bySkillType, Hero->Helper.Type))
+    if (g_CMonkSystem.IsRideNotUseSkill(skillType, Hero->Helper.Type))
     {
-        bCantSkill = true;
+        unavailable = true;
     }
 
     ITEM* pLeftRing  = &CharacterMachine->Equipment[EQUIPMENT_RING_LEFT];
@@ -2662,169 +2317,176 @@ void SEASON3B::CNewUISkillList::RenderSkillIcon(int iIndex, float x, float y, fl
     if (g_CMonkSystem.IsChangeringNotUseSkill(pLeftRing->Type, pRightRing->Type, pLeftRing->Level, pRightRing->Level) &&
         (gCharacterManager.GetBaseClass(Hero->Class) == CLASS_RAGEFIGHTER))
     {
-        bCantSkill = true;
+        unavailable = true;
     }
+}
 
-    float fU, fV;
-    int   iKindofSkill = 0;
+std::optional<SkillAtlasCell> FindCreatureSkillCell(ActionSkillType skillType, float width, float height)
+{
+    if (static_cast<int>(skillType) >= static_cast<int>(AT_PET_COMMAND_DEFAULT) &&
+        static_cast<int>(skillType) <= static_cast<int>(AT_PET_COMMAND_END))
+    {
+        return SkillAtlasCell{((static_cast<int>(skillType) - AT_PET_COMMAND_DEFAULT) % 8) * width / kSkillAtlasSize,
+                ((static_cast<int>(skillType) - AT_PET_COMMAND_DEFAULT) / 8) * height / kSkillAtlasSize,
+                              SEASON3B::KOS_COMMAND};
+    }
+    if (skillType == AT_SKILL_PLASMA_STORM_FENRIR)
+    {
+        return SkillAtlasCell{4 * width / kSkillAtlasSize,
+                0.f, SEASON3B::KOS_COMMAND};
+    }
+    if ((skillType >= AT_SKILL_ALICE_DRAINLIFE && skillType <= AT_SKILL_ALICE_THORNS))
+    {
+        return SkillAtlasCell{((skillType - AT_SKILL_ALICE_DRAINLIFE) % 8) * width / kSkillAtlasSize,
+                3 * height / kSkillAtlasSize, SEASON3B::KOS_SKILL2};
+    }
+    if (skillType >= AT_SKILL_ALICE_SLEEP && skillType <= AT_SKILL_ALICE_BLIND)
+    {
+        return SkillAtlasCell{((skillType - AT_SKILL_ALICE_SLEEP + 4) % 8) * width / kSkillAtlasSize,
+                3 * height / kSkillAtlasSize, SEASON3B::KOS_SKILL2};
+    }
+    if (skillType == AT_SKILL_ALICE_BERSERKER)
+    {
+        return SkillAtlasCell{10 * width / kSkillAtlasSize,
+                3 * height / kSkillAtlasSize, SEASON3B::KOS_SKILL2};
+    }
+    if (skillType >= AT_SKILL_ALICE_WEAKNESS && skillType <= AT_SKILL_ALICE_ENERVATION)
+    {
+        return SkillAtlasCell{(skillType - AT_SKILL_ALICE_WEAKNESS + 8) * width / kSkillAtlasSize,
+                3 * height / kSkillAtlasSize, SEASON3B::KOS_SKILL2};
+    }
+    if (skillType >= AT_SKILL_SUMMON_EXPLOSION && skillType <= AT_SKILL_SUMMON_REQUIEM)
+    {
+        return SkillAtlasCell{((skillType - AT_SKILL_SUMMON_EXPLOSION + 6) % 8) * width / kSkillAtlasSize,
+                3 * height / kSkillAtlasSize, SEASON3B::KOS_SKILL2};
+    }
+    if (skillType == AT_SKILL_SUMMON_POLLUTION)
+    {
+        return SkillAtlasCell{11 * width / kSkillAtlasSize,
+                3 * height / kSkillAtlasSize, SEASON3B::KOS_SKILL2};
+    }
+    return std::nullopt;
+}
 
-    if (!g_csItemOption.IsNonWeaponSkillOrIsSkillEquipped(bySkillType))
+std::optional<SkillAtlasCell> FindSpecialClassSkillCell(
+    ActionSkillType skillType, float width, float height, bool& unavailable)
+{
+    if (skillType == AT_SKILL_STRIKE_OF_DESTRUCTION)
     {
-        bCantSkill = true;
+        return SkillAtlasCell{7 * width / kSkillAtlasSize,
+                2 * height / kSkillAtlasSize, SEASON3B::KOS_SKILL2};
     }
-
-    if (static_cast<int>(bySkillType) >= static_cast<int>(AT_PET_COMMAND_DEFAULT) &&
-        static_cast<int>(bySkillType) <= static_cast<int>(AT_PET_COMMAND_END))
+    if (skillType == AT_SKILL_CHAOTIC_DISEIER)
     {
-        fU           = ((static_cast<int>(bySkillType) - AT_PET_COMMAND_DEFAULT) % 8) * width / 256.f;
-        fV           = ((static_cast<int>(bySkillType) - AT_PET_COMMAND_DEFAULT) / 8) * height / 256.f;
-        iKindofSkill = KOS_COMMAND;
+        return SkillAtlasCell{3 * width / kSkillAtlasSize,
+                8 * height / kSkillAtlasSize, SEASON3B::KOS_SKILL2};
     }
-    else if (bySkillType == AT_SKILL_PLASMA_STORM_FENRIR)
+    if (skillType == AT_SKILL_RECOVER)
     {
-        fU           = 4 * width / 256.f;
-        fV           = 0.f;
-        iKindofSkill = KOS_COMMAND;
+        return SkillAtlasCell{9 * width / kSkillAtlasSize,
+                2 * height / kSkillAtlasSize, SEASON3B::KOS_SKILL2};
     }
-    else if ((bySkillType >= AT_SKILL_ALICE_DRAINLIFE && bySkillType <= AT_SKILL_ALICE_THORNS))
-    {
-        fU           = ((bySkillType - AT_SKILL_ALICE_DRAINLIFE) % 8) * width / 256.f;
-        fV           = 3 * height / 256.f;
-        iKindofSkill = KOS_SKILL2;
-    }
-    else if (bySkillType >= AT_SKILL_ALICE_SLEEP && bySkillType <= AT_SKILL_ALICE_BLIND)
-    {
-        fU           = ((bySkillType - AT_SKILL_ALICE_SLEEP + 4) % 8) * width / 256.f;
-        fV           = 3 * height / 256.f;
-        iKindofSkill = KOS_SKILL2;
-    }
-    else if (bySkillType == AT_SKILL_ALICE_BERSERKER)
-    {
-        fU           = 10 * width / 256.f;
-        fV           = 3 * height / 256.f;
-        iKindofSkill = KOS_SKILL2;
-    }
-    else if (bySkillType >= AT_SKILL_ALICE_WEAKNESS && bySkillType <= AT_SKILL_ALICE_ENERVATION)
-    {
-        fU           = (bySkillType - AT_SKILL_ALICE_WEAKNESS + 8) * width / 256.f;
-        fV           = 3 * height / 256.f;
-        iKindofSkill = KOS_SKILL2;
-    }
-    else if (bySkillType >= AT_SKILL_SUMMON_EXPLOSION && bySkillType <= AT_SKILL_SUMMON_REQUIEM)
-    {
-        fU           = ((bySkillType - AT_SKILL_SUMMON_EXPLOSION + 6) % 8) * width / 256.f;
-        fV           = 3 * height / 256.f;
-        iKindofSkill = KOS_SKILL2;
-    }
-    else if (bySkillType == AT_SKILL_SUMMON_POLLUTION)
-    {
-        fU           = 11 * width / 256.f;
-        fV           = 3 * height / 256.f;
-        iKindofSkill = KOS_SKILL2;
-    }
-    else if (bySkillType == AT_SKILL_STRIKE_OF_DESTRUCTION)
-    {
-        fU           = 7 * width / 256.f;
-        fV           = 2 * height / 256.f;
-        iKindofSkill = KOS_SKILL2;
-    }
-    else if (bySkillType == AT_SKILL_CHAOTIC_DISEIER)
-    {
-        fU           = 3 * width / 256.f;
-        fV           = 8 * height / 256.f;
-        iKindofSkill = KOS_SKILL2;
-    }
-    else if (bySkillType == AT_SKILL_RECOVER)
-    {
-        fU           = 9 * width / 256.f;
-        fV           = 2 * height / 256.f;
-        iKindofSkill = KOS_SKILL2;
-    }
-    else if (bySkillType == AT_SKILL_MULTI_SHOT)
+    if (skillType == AT_SKILL_MULTI_SHOT)
     {
         if (gCharacterManager.GetEquipedBowType_Skill() == BOWTYPE_NONE)
         {
-            bCantSkill = true;
+            unavailable = true;
         }
 
-        fU           = 0 * width / 256.f;
-        fV           = 8 * height / 256.f;
-        iKindofSkill = KOS_SKILL2;
+        return SkillAtlasCell{0 * width / kSkillAtlasSize,
+                8 * height / kSkillAtlasSize, SEASON3B::KOS_SKILL2};
     }
-    else if (bySkillType == AT_SKILL_FLAME_STRIKE)
+    if (skillType == AT_SKILL_FLAME_STRIKE)
     {
-        int iTypeL = CharacterMachine->Equipment[EQUIPMENT_WEAPON_LEFT].Type;
-        int iTypeR = CharacterMachine->Equipment[EQUIPMENT_WEAPON_RIGHT].Type;
+        int leftWeaponType = CharacterMachine->Equipment[EQUIPMENT_WEAPON_LEFT].Type;
+        int rightWeaponType = CharacterMachine->Equipment[EQUIPMENT_WEAPON_RIGHT].Type;
 
-        if (!(iTypeR != -1 && (iTypeR < ITEM_STAFF || iTypeR >= ITEM_STAFF + MAX_ITEM_INDEX) &&
-              (iTypeL < ITEM_STAFF || iTypeL >= ITEM_STAFF + MAX_ITEM_INDEX)))
+        const bool rightIsStaff = rightWeaponType >= ITEM_STAFF && rightWeaponType < ITEM_STAFF + MAX_ITEM_INDEX;
+        const bool leftIsStaff = leftWeaponType >= ITEM_STAFF && leftWeaponType < ITEM_STAFF + MAX_ITEM_INDEX;
+        if (rightWeaponType == -1 || rightIsStaff || leftIsStaff)
         {
-            bCantSkill = true;
+            unavailable = true;
         }
 
-        fU           = 1 * width / 256.f;
-        fV           = 8 * height / 256.f;
-        iKindofSkill = KOS_SKILL2;
+        return SkillAtlasCell{1 * width / kSkillAtlasSize,
+                8 * height / kSkillAtlasSize, SEASON3B::KOS_SKILL2};
     }
-    else if (bySkillType == AT_SKILL_GIGANTIC_STORM)
+    if (skillType == AT_SKILL_GIGANTIC_STORM)
     {
-        fU           = 2 * width / 256.f;
-        fV           = 8 * height / 256.f;
-        iKindofSkill = KOS_SKILL2;
+        return SkillAtlasCell{2 * width / kSkillAtlasSize,
+                8 * height / kSkillAtlasSize, SEASON3B::KOS_SKILL2};
     }
-    else if (bySkillType == AT_SKILL_LIGHTNING_SHOCK)
+    if (skillType == AT_SKILL_LIGHTNING_SHOCK)
     {
-        fU           = 2 * width / 256.f;
-        fV           = 3 * height / 256.f;
-        iKindofSkill = KOS_SKILL2;
+        return SkillAtlasCell{2 * width / kSkillAtlasSize,
+                3 * height / kSkillAtlasSize, SEASON3B::KOS_SKILL2};
     }
-    else if (bySkillType == AT_SKILL_EXPANSION_OF_WIZARDRY)
+    if (skillType == AT_SKILL_EXPANSION_OF_WIZARDRY)
     {
-        fU           = 8 * width / 256.f;
-        fV           = 2 * height / 256.f;
-        iKindofSkill = KOS_SKILL2;
+        return SkillAtlasCell{8 * width / kSkillAtlasSize,
+                2 * height / kSkillAtlasSize, SEASON3B::KOS_SKILL2};
     }
-    else if (bySkillUseType == 4)
+    return std::nullopt;
+}
+
+SkillAtlasCell FindStandardSkillCell(
+    ActionSkillType skillType, BYTE skillUseType, int iconIndex, float width, float height)
+{
+    if (skillUseType == 4)
     {
-        fU           = (width / 256.f) * (Skill_Icon % 12);
-        fV           = (height / 256.f) * ((Skill_Icon / 12) + 4);
-        iKindofSkill = KOS_SKILL2;
+        return {(width / kSkillAtlasSize) * (iconIndex % 12),
+                (height / kSkillAtlasSize) * ((iconIndex / 12) + 4), SEASON3B::KOS_SKILL2};
     }
-    else if (bySkillType >= AT_SKILL_KILLING_BLOW)
+    if (skillType >= AT_SKILL_KILLING_BLOW)
     {
-        fU           = ((bySkillType - AT_SKILL_KILLING_BLOW) % 12) * width / 256.f;
-        fV           = ((bySkillType - AT_SKILL_KILLING_BLOW) / 12) * height / 256.f;
-        iKindofSkill = KOS_SKILL3;
+        return {((skillType - AT_SKILL_KILLING_BLOW) % 12) * width / kSkillAtlasSize,
+                ((skillType - AT_SKILL_KILLING_BLOW) / 12) * height / kSkillAtlasSize, SEASON3B::KOS_SKILL3};
     }
-    else if (bySkillType >= AT_SKILL_SPIRAL_SLASH)
+    if (skillType >= AT_SKILL_SPIRAL_SLASH)
     {
-        fU           = ((bySkillType - AT_SKILL_SPIRAL_SLASH) % 8) * width / 256.f;
-        fV           = ((bySkillType - AT_SKILL_SPIRAL_SLASH) / 8) * height / 256.f;
-        iKindofSkill = KOS_SKILL2;
+        return {((skillType - AT_SKILL_SPIRAL_SLASH) % 8) * width / kSkillAtlasSize,
+                ((skillType - AT_SKILL_SPIRAL_SLASH) / 8) * height / kSkillAtlasSize, SEASON3B::KOS_SKILL2};
     }
-    else
-    {
-        fU           = ((bySkillType - 1) % 8) * width / 256.f;
-        fV           = ((bySkillType - 1) / 8) * height / 256.f;
-        iKindofSkill = KOS_SKILL1;
-    }
-    int iSkillIndex = 0;
-    switch (iKindofSkill)
+    const auto cell = skillType - 1;
+    return {(cell % 8) * width / kSkillAtlasSize, (cell / 8) * height / kSkillAtlasSize, SEASON3B::KOS_SKILL1};
+}
+
+SkillAtlasCell ResolveSkillAtlasCell(
+    ActionSkillType skillType, BYTE skillUseType, int iconIndex, float width, float height, bool& unavailable)
+{
+    if (!g_csItemOption.IsNonWeaponSkillOrIsSkillEquipped(skillType))
+        unavailable = true;
+
+    if (const auto creature = FindCreatureSkillCell(skillType, width, height))
+        return *creature;
+    if (const auto special = FindSpecialClassSkillCell(skillType, width, height, unavailable))
+        return *special;
+    return FindStandardSkillCell(skillType, skillUseType, iconIndex, width, height);
+}
+}
+
+void SEASON3B::CNewUISkillList::DrawSkillAtlasIcon(
+    ActionSkillType skillType, int iconIndex, int atlasKind, float u, float v, float x, float y,
+    float width, float height, bool unavailable)
+{
+    const SkillAtlasCell atlas{u, v, atlasKind};
+    int texture = 0;
+    switch (atlas.kind)
     {
         case KOS_COMMAND: {
-            iSkillIndex = IMAGE_COMMAND;
+            texture = IMAGE_COMMAND;
         }
         break;
         case KOS_SKILL1: {
-            iSkillIndex = IMAGE_SKILL1;
+            texture = IMAGE_SKILL1;
         }
         break;
         case KOS_SKILL2: {
-            iSkillIndex = IMAGE_SKILL2;
+            texture = IMAGE_SKILL2;
         }
         break;
         case KOS_SKILL3: {
-            iSkillIndex = IMAGE_SKILL3;
+            texture = IMAGE_SKILL3;
         }
         break;
     }
@@ -2834,60 +2496,95 @@ void SEASON3B::CNewUISkillList::RenderSkillIcon(int iIndex, float x, float y, fl
     const float drawW = HudW(width);
     const float drawH = HudH(height);
 
-    if (bySkillType >= AT_SKILL_MASTER_BEGIN)
+    if (skillType >= AT_SKILL_MASTER_BEGIN)
     {
-        if (bCantSkill)
-        {
-            RenderImage(BITMAP_INTERFACE_MASTER_BEGIN + 3, drawX, drawY, drawW, drawH, (20.f / 512.f) * (Skill_Icon % 25),
-                        ((28.f / 512.f) * ((Skill_Icon / 25))), 20.f / 512.f, 28.f / 512.f);
-        }
-        else
-        {
-            RenderImage(BITMAP_INTERFACE_MASTER_BEGIN + 2, drawX, drawY, drawW, drawH, (20.f / 512.f) * (Skill_Icon % 25),
-                        ((28.f / 512.f) * ((Skill_Icon / 25))), 20.f / 512.f, 28.f / 512.f);
-        }
-    }
-    else
-    {
-        if (bCantSkill == true)
-        {
-            iSkillIndex += 6;
-        }
-
-        if (iSkillIndex != 0)
-        {
-            RenderBitmap(iSkillIndex, drawX, drawY, drawW, drawH, fU, fV, width / 256.f, height / 256.f);
-        }
+        constexpr float atlasSize = 512.f;
+        constexpr float iconWidth = 20.f / atlasSize;
+        constexpr float iconHeight = 28.f / atlasSize;
+        constexpr int iconsPerRow = 25;
+        const int masterTexture = BITMAP_INTERFACE_MASTER_BEGIN + (unavailable ? 3 : 2);
+        const float iconU = iconWidth * (iconIndex % iconsPerRow);
+        const float iconV = iconHeight * (iconIndex / iconsPerRow);
+        RenderImage(masterTexture, drawX, drawY, drawW, drawH, iconU, iconV, iconWidth, iconHeight);
+        return;
     }
 
-    int iHotKey = -1;
+    if (unavailable == true)
+    {
+        texture += 6;
+    }
+
+    if (texture != 0)
+        RenderBitmap(texture, drawX, drawY, drawW, drawH, atlas.u, atlas.v,
+                     width / kSkillAtlasSize, height / kSkillAtlasSize);
+}
+
+void SEASON3B::CNewUISkillList::DrawSkillHotKeyLabel(int skillIndex, float x, float y)
+{
+    int hotKeyNumber = -1;
     for (int i = 0; i < SKILLHOTKEY_COUNT; ++i)
     {
-        if (m_iHotKeySkillType[i] == iIndex)
+        if (m_iHotKeySkillType[i] == skillIndex)
         {
-            iHotKey = i;
+            hotKeyNumber = i;
             break;
         }
     }
 
-    if (iHotKey != -1)
+    if (hotKeyNumber != -1)
     {
         glColor3f(1.f, 0.9f, 0.8f);
-        RenderHudNumber(x + 20.f, y + 20.f, iHotKey);
+        RenderHudNumber(x + 20.f, y + 20.f, hotKeyNumber);
         glColor3f(1.f, 1.f, 1.f);
     }
+}
 
-    if ((bySkillType == AT_SKILL_CHAIN_DRIVE || bySkillType == AT_SKILL_CHAIN_DRIVE_STR ||
-         bySkillType == AT_SKILL_DRAGON_KICK || bySkillType == AT_SKILL_DRAGON_ROAR ||
-         bySkillType == AT_SKILL_DRAGON_ROAR_STR) &&
-        (bCantSkill))
+
+void SEASON3B::CNewUISkillList::RenderSkillIcon(int skillIndex, float x, float y, float width, float height)
+{
+    ActionSkillType skillType = AT_SKILL_UNDEFINED;
+    if (skillIndex >= AT_PET_COMMAND_DEFAULT && skillIndex < AT_PET_COMMAND_END)
+    {
+        skillType = static_cast<ActionSkillType>(skillIndex);
+    }
+    else if (skillIndex >= 0 && skillIndex < MAX_MAGIC)
+    {
+        skillType = CharacterAttribute->Skill[skillIndex];
+    }
+
+    if (skillType <= 0 || skillType >= MAX_SKILLS)
+    {
+        return;
+    }
+
+    const BYTE skillUseType = SkillAttribute[skillType].SkillUseType;
+    const int iconIndex = SkillAttribute[skillType].Magic_Icon;
+    bool unavailable = false;
+    CheckSkillAttributeAndMountRestrictions(skillType, skillUseType, unavailable);
+    CheckPartyAndPetRestrictions(skillType, unavailable);
+    CheckWeaponAndAttributeRestrictions(skillType, unavailable);
+    CheckCastleRestrictions(skillType, unavailable);
+    CheckRageFighterRestrictions(skillType, unavailable);
+
+    const auto atlas = ResolveSkillAtlasCell(skillType, skillUseType, iconIndex, width, height, unavailable);
+    DrawSkillAtlasIcon(skillType, iconIndex, atlas.kind, atlas.u, atlas.v, x, y, width, height, unavailable);
+    DrawSkillHotKeyLabel(skillIndex, x, y);
+
+    if ((skillType == AT_SKILL_CHAIN_DRIVE || skillType == AT_SKILL_CHAIN_DRIVE_STR ||
+         skillType == AT_SKILL_DRAGON_KICK || skillType == AT_SKILL_DRAGON_ROAR ||
+         skillType == AT_SKILL_DRAGON_ROAR_STR) &&
+        (unavailable))
         return;
 
-    if ((bySkillType != AT_SKILL_INFINITY_ARROW) && (bySkillType != AT_SKILL_INFINITY_ARROW_STR) &&
-        (bySkillType != AT_SKILL_EXPANSION_OF_WIZARDRY) && (bySkillType != AT_SKILL_EXPANSION_OF_WIZARDRY_STR) &&
-        (bySkillType != AT_SKILL_EXPANSION_OF_WIZARDRY_MASTERY))
+    if ((skillType != AT_SKILL_INFINITY_ARROW) && (skillType != AT_SKILL_INFINITY_ARROW_STR) &&
+        (skillType != AT_SKILL_EXPANSION_OF_WIZARDRY) && (skillType != AT_SKILL_EXPANSION_OF_WIZARDRY_STR) &&
+        (skillType != AT_SKILL_EXPANSION_OF_WIZARDRY_MASTERY))
     {
-        RenderSkillDelay(iIndex, drawX, drawY, drawW, drawH);
+        const float drawX = HudX(x);
+        const float drawY = HudY(y);
+        const float drawW = HudW(width);
+        const float drawH = HudH(height);
+        RenderSkillDelay(skillIndex, drawX, drawY, drawW, drawH);
     }
 }
 
@@ -2976,106 +2673,44 @@ void SEASON3B::CNewUIMainFrameWindow::SetGetExp(__int64 dwGetExp)
     }
 }
 
-void SEASON3B::CNewUIMainFrameWindow::SetBtnState(int iBtnType, bool bStateDown)
+namespace
 {
-    switch (iBtnType)
+enum class HudButtonSelection { Closed, Open };
+
+void RegisterMenuButtonFrames(SEASON3B::CNewUIButton& button, int texture, HudButtonSelection selection)
+{
+    const int upFrame = selection == HudButtonSelection::Open ? 2 : 0;
+    const int hoverFrame = upFrame + 1;
+    constexpr int pressedFrame = 2;
+    button.UnRegisterButtonState();
+    button.RegisterButtonState(SEASON3B::BUTTON_STATE_UP, texture, upFrame);
+    button.RegisterButtonState(SEASON3B::BUTTON_STATE_OVER, texture, hoverFrame);
+    button.RegisterButtonState(SEASON3B::BUTTON_STATE_DOWN, texture, pressedFrame);
+    button.ChangeImgIndex(texture, upFrame);
+}
+}
+
+void SEASON3B::CNewUIMainFrameWindow::SetBtnState(int button, bool stateDown)
+{
+    const auto selection = stateDown ? HudButtonSelection::Open : HudButtonSelection::Closed;
+    switch (button)
     {
 #ifdef PBG_ADD_INGAMESHOP_UI_MAINFRAME
-        case MAINFRAME_BTN_PARTCHARGE: {
-            if (bStateDown)
-            {
-                m_BtnCShop.UnRegisterButtonState();
-                m_BtnCShop.RegisterButtonState(BUTTON_STATE_UP, IMAGE_MENU_BTN_CSHOP, 2);
-                m_BtnCShop.RegisterButtonState(BUTTON_STATE_OVER, IMAGE_MENU_BTN_CSHOP, 3);
-                m_BtnCShop.RegisterButtonState(BUTTON_STATE_DOWN, IMAGE_MENU_BTN_CSHOP, 2);
-                m_BtnCShop.ChangeImgIndex(IMAGE_MENU_BTN_CSHOP, 2);
-            }
-            else
-            {
-                m_BtnCShop.UnRegisterButtonState();
-                m_BtnCShop.RegisterButtonState(BUTTON_STATE_UP, IMAGE_MENU_BTN_CSHOP, 0);
-                m_BtnCShop.RegisterButtonState(BUTTON_STATE_OVER, IMAGE_MENU_BTN_CSHOP, 1);
-                m_BtnCShop.RegisterButtonState(BUTTON_STATE_DOWN, IMAGE_MENU_BTN_CSHOP, 2);
-                m_BtnCShop.ChangeImgIndex(IMAGE_MENU_BTN_CSHOP, 0);
-            }
-        }
-        break;
-#endif  //defined defined PBG_ADD_INGAMESHOP_UI_MAINFRAME
-        case MAINFRAME_BTN_CHAINFO: {
-            if (bStateDown)
-            {
-                m_BtnChaInfo.UnRegisterButtonState();
-                m_BtnChaInfo.RegisterButtonState(BUTTON_STATE_UP, IMAGE_MENU_BTN_CHAINFO, 2);
-                m_BtnChaInfo.RegisterButtonState(BUTTON_STATE_OVER, IMAGE_MENU_BTN_CHAINFO, 3);
-                m_BtnChaInfo.RegisterButtonState(BUTTON_STATE_DOWN, IMAGE_MENU_BTN_CHAINFO, 2);
-                m_BtnChaInfo.ChangeImgIndex(IMAGE_MENU_BTN_CHAINFO, 2);
-            }
-            else
-            {
-                m_BtnChaInfo.UnRegisterButtonState();
-                m_BtnChaInfo.RegisterButtonState(BUTTON_STATE_UP, IMAGE_MENU_BTN_CHAINFO, 0);
-                m_BtnChaInfo.RegisterButtonState(BUTTON_STATE_OVER, IMAGE_MENU_BTN_CHAINFO, 1);
-                m_BtnChaInfo.RegisterButtonState(BUTTON_STATE_DOWN, IMAGE_MENU_BTN_CHAINFO, 2);
-                m_BtnChaInfo.ChangeImgIndex(IMAGE_MENU_BTN_CHAINFO, 0);
-            }
-        }
-        break;
-        case MAINFRAME_BTN_MYINVEN: {
-            if (bStateDown)
-            {
-                m_BtnMyInven.UnRegisterButtonState();
-                m_BtnMyInven.RegisterButtonState(BUTTON_STATE_UP, IMAGE_MENU_BTN_MYINVEN, 2);
-                m_BtnMyInven.RegisterButtonState(BUTTON_STATE_OVER, IMAGE_MENU_BTN_MYINVEN, 3);
-                m_BtnMyInven.RegisterButtonState(BUTTON_STATE_DOWN, IMAGE_MENU_BTN_MYINVEN, 2);
-                m_BtnMyInven.ChangeImgIndex(IMAGE_MENU_BTN_MYINVEN, 2);
-            }
-            else
-            {
-                m_BtnMyInven.UnRegisterButtonState();
-                m_BtnMyInven.RegisterButtonState(BUTTON_STATE_UP, IMAGE_MENU_BTN_MYINVEN, 0);
-                m_BtnMyInven.RegisterButtonState(BUTTON_STATE_OVER, IMAGE_MENU_BTN_MYINVEN, 1);
-                m_BtnMyInven.RegisterButtonState(BUTTON_STATE_DOWN, IMAGE_MENU_BTN_MYINVEN, 2);
-                m_BtnMyInven.ChangeImgIndex(IMAGE_MENU_BTN_MYINVEN, 0);
-            }
-        }
-        break;
-        case MAINFRAME_BTN_FRIEND: {
-            if (bStateDown)
-            {
-                m_BtnFriend.UnRegisterButtonState();
-                m_BtnFriend.RegisterButtonState(BUTTON_STATE_UP, IMAGE_MENU_BTN_FRIEND, 2);
-                m_BtnFriend.RegisterButtonState(BUTTON_STATE_OVER, IMAGE_MENU_BTN_FRIEND, 3);
-                m_BtnFriend.RegisterButtonState(BUTTON_STATE_DOWN, IMAGE_MENU_BTN_FRIEND, 2);
-                m_BtnFriend.ChangeImgIndex(IMAGE_MENU_BTN_FRIEND, 2);
-            }
-            else
-            {
-                m_BtnFriend.UnRegisterButtonState();
-                m_BtnFriend.RegisterButtonState(BUTTON_STATE_UP, IMAGE_MENU_BTN_FRIEND, 0);
-                m_BtnFriend.RegisterButtonState(BUTTON_STATE_OVER, IMAGE_MENU_BTN_FRIEND, 1);
-                m_BtnFriend.RegisterButtonState(BUTTON_STATE_DOWN, IMAGE_MENU_BTN_FRIEND, 2);
-                m_BtnFriend.ChangeImgIndex(IMAGE_MENU_BTN_FRIEND, 0);
-            }
-        }
-        break;
-        case MAINFRAME_BTN_WINDOW: {
-            if (bStateDown)
-            {
-                m_BtnWindow.UnRegisterButtonState();
-                m_BtnWindow.RegisterButtonState(BUTTON_STATE_UP, IMAGE_MENU_BTN_WINDOW, 2);
-                m_BtnWindow.RegisterButtonState(BUTTON_STATE_OVER, IMAGE_MENU_BTN_WINDOW, 3);
-                m_BtnWindow.RegisterButtonState(BUTTON_STATE_DOWN, IMAGE_MENU_BTN_WINDOW, 2);
-                m_BtnWindow.ChangeImgIndex(IMAGE_MENU_BTN_WINDOW, 2);
-            }
-            else
-            {
-                m_BtnWindow.UnRegisterButtonState();
-                m_BtnWindow.RegisterButtonState(BUTTON_STATE_UP, IMAGE_MENU_BTN_WINDOW, 0);
-                m_BtnWindow.RegisterButtonState(BUTTON_STATE_OVER, IMAGE_MENU_BTN_WINDOW, 1);
-                m_BtnWindow.RegisterButtonState(BUTTON_STATE_DOWN, IMAGE_MENU_BTN_WINDOW, 2);
-                m_BtnWindow.ChangeImgIndex(IMAGE_MENU_BTN_WINDOW, 0);
-            }
-        }
-        break;
+        case MAINFRAME_BTN_PARTCHARGE:
+            RegisterMenuButtonFrames(m_BtnCShop, IMAGE_MENU_BTN_CSHOP, selection);
+            break;
+#endif
+        case MAINFRAME_BTN_CHAINFO:
+            RegisterMenuButtonFrames(m_BtnChaInfo, IMAGE_MENU_BTN_CHAINFO, selection);
+            break;
+        case MAINFRAME_BTN_MYINVEN:
+            RegisterMenuButtonFrames(m_BtnMyInven, IMAGE_MENU_BTN_MYINVEN, selection);
+            break;
+        case MAINFRAME_BTN_FRIEND:
+            RegisterMenuButtonFrames(m_BtnFriend, IMAGE_MENU_BTN_FRIEND, selection);
+            break;
+        case MAINFRAME_BTN_WINDOW:
+            RegisterMenuButtonFrames(m_BtnWindow, IMAGE_MENU_BTN_WINDOW, selection);
+            break;
     }
 }

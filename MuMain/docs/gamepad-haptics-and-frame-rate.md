@@ -3,7 +3,7 @@
 The client routes controller input through a semantic action mapper. Legacy
 mouse-driven windows remain reachable through the shared logical pointer, and
 text fields use the controller keyboard. The complete static workflow inventory
-is generated in `docs/controller-coverage.md`; runtime rows intentionally stay
+is generated in `controller-coverage.md`; runtime rows intentionally stay
 pending until replayed against a running client and server.
 
 NewUI and legacy buttons, radio controls, and text fields register their
@@ -155,7 +155,7 @@ Sequence=12
 each output change, including a final zero when feedback stops, and lets a test
 distinguish a repeated pulse from stale state.
 
-Use `tools/ControllerAcceptance/Invoke-VirtualGamepad.ps1` to initialize the
+Use `../tools/ControllerAcceptance/Invoke-VirtualGamepad.ps1` to initialize the
 file, set axes, tap buttons, simulate disconnects, and capture every rumble
 sequence change observed during a button action. The script requires an
 absolute state-file path and is useful only with the Debug acceptance build.

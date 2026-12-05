@@ -155,7 +155,8 @@ public class ObservableGameServerAdapter : Disposable, IObservableGameServer
         this.RaisePropertyChanged(nameof(this.Maps));
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Catching all Exceptions.")]
     private async void OnGameMapCreated(object? sender, GameMap gameMap)
     {
         GameMapInfoAdapter? map = null;

@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Packet handler for quest completion request packets (0xF6, 0x0D identifier).
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.QuestCompletionRequestHandlerPlugIn_Name), Description = nameof(PlugInResources.QuestCompletionRequestHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.QuestCompletionRequestHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.QuestCompletionRequestHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("CB8A33FA-0060-43E2-92F7-BE4BC23FE0B8")]
 [BelongsToGroup(QuestGroupHandlerPlugIn.GroupKey)]
 public class QuestCompletionRequestHandlerPlugIn : ISubPacketHandlerPlugIn
@@ -31,6 +33,7 @@ public class QuestCompletionRequestHandlerPlugIn : ISubPacketHandlerPlugIn
     public async ValueTask HandlePacketAsync(Player player, Memory<byte> packet)
     {
         QuestCompletionRequest request = packet;
-        await this._questCompletionAction.CompleteQuestAsync(player, (short)request.QuestGroup, (short)request.QuestNumber).ConfigureAwait(false);
+        await this._questCompletionAction.CompleteQuestAsync(player, (short)request.QuestGroup,
+            (short)request.QuestNumber).ConfigureAwait(false);
     }
 }

@@ -82,7 +82,8 @@ internal class PlayerContext : CachingEntityFrameworkContext, IPlayerContext, IA
     }
 
     /// <inheritdoc/>
-    public async ValueTask<DataModel.Entities.LetterBody?> GetLetterBodyByHeaderIdAsync(Guid headerId, CancellationToken cancellationToken = default)
+    public async ValueTask<DataModel.Entities.LetterBody?> GetLetterBodyByHeaderIdAsync(Guid headerId,
+        CancellationToken cancellationToken = default)
     {
         using var l = await this.Lock.LockAsync(cancellationToken).ConfigureAwait(false);
         using var context = this.RepositoryProvider.ContextStack.UseContext(this);
@@ -103,12 +104,14 @@ internal class PlayerContext : CachingEntityFrameworkContext, IPlayerContext, IA
         }
 
         using var l = await this.Lock.LockAsync(cancellationToken).ConfigureAwait(false);
-        persistentHeader.Receiver = await this.Context.Set<Character>().FirstOrDefaultAsync(c => c.Name == letterHeader.ReceiverName, cancellationToken).ConfigureAwait(false);
+        persistentHeader.Receiver = await this.Context.Set<Character>()
+            .FirstOrDefaultAsync(c => c.Name == letterHeader.ReceiverName, cancellationToken).ConfigureAwait(false);
         return persistentHeader.Receiver != null;
     }
 
     /// <inheritdoc />
-    public async ValueTask<DataModel.Entities.AccountState?> AuthenticateAsync(string loginName, string password, CancellationToken cancellationToken = default)
+    public async ValueTask<DataModel.Entities.AccountState?> AuthenticateAsync(string loginName, string password,
+        CancellationToken cancellationToken = default)
     {
         using var l = await this.Lock.LockAsync(cancellationToken).ConfigureAwait(false);
         using (this.RepositoryProvider.ContextStack.UseContext(this))
@@ -123,7 +126,8 @@ internal class PlayerContext : CachingEntityFrameworkContext, IPlayerContext, IA
     }
 
     /// <inheritdoc />
-    public async ValueTask<DataModel.Entities.Account?> GetAccountByLoginNameAsync(string loginName, string password, CancellationToken cancellationToken = default)
+    public async ValueTask<DataModel.Entities.Account?> GetAccountByLoginNameAsync(string loginName, string password,
+        CancellationToken cancellationToken = default)
     {
         using var l = await this.Lock.LockAsync(cancellationToken).ConfigureAwait(false);
         using (this.RepositoryProvider.ContextStack.UseContext(this))
@@ -138,7 +142,8 @@ internal class PlayerContext : CachingEntityFrameworkContext, IPlayerContext, IA
     }
 
     /// <inheritdoc />
-    public async ValueTask<DataModel.Entities.Account?> GetAccountByLoginNameAsync(string loginName, CancellationToken cancellationToken = default)
+    public async ValueTask<DataModel.Entities.Account?> GetAccountByLoginNameAsync(string loginName,
+        CancellationToken cancellationToken = default)
     {
         using var l = await this.Lock.LockAsync(cancellationToken).ConfigureAwait(false);
         using (this.RepositoryProvider.ContextStack.UseContext(this))
@@ -153,17 +158,20 @@ internal class PlayerContext : CachingEntityFrameworkContext, IPlayerContext, IA
     }
 
     /// <inheritdoc />
-    public async ValueTask<IEnumerable<DataModel.Entities.Account>> GetAccountsOrderedByLoginNameAsync(int skip, int count, CancellationToken cancellationToken = default)
+    public async ValueTask<IEnumerable<DataModel.Entities.Account>> GetAccountsOrderedByLoginNameAsync(int skip,
+        int count, CancellationToken cancellationToken = default)
     {
         using var l = await this.Lock.LockAsync(cancellationToken).ConfigureAwait(false);
         using (this.RepositoryProvider.ContextStack.UseContext(this))
         {
-            return await this.Context.Set<Account>().AsNoTracking().OrderBy(a => a.LoginName).Skip(skip).Take(count).ToListAsync(cancellationToken).ConfigureAwait(false);
+            return await this.Context.Set<Account>().AsNoTracking().OrderBy(a => a.LoginName).Skip(skip).Take(count)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
     /// <inheritdoc />
-    public async ValueTask<IEnumerable<DataModel.Entities.Account>> SearchAccountsAsync(string searchTerm, int skip, int count, CancellationToken cancellationToken = default)
+    public async ValueTask<IEnumerable<DataModel.Entities.Account>> SearchAccountsAsync(string searchTerm, int skip,
+        int count, CancellationToken cancellationToken = default)
     {
         using var l = await this.Lock.LockAsync(cancellationToken).ConfigureAwait(false);
         using (this.RepositoryProvider.ContextStack.UseContext(this))
@@ -184,7 +192,8 @@ internal class PlayerContext : CachingEntityFrameworkContext, IPlayerContext, IA
     }
 
     /// <inheritdoc />
-    public async ValueTask<DataModel.Entities.Account?> GetAccountByCharacterNameAsync(string characterName, CancellationToken cancellationToken = default)
+    public async ValueTask<DataModel.Entities.Account?> GetAccountByCharacterNameAsync(string characterName,
+        CancellationToken cancellationToken = default)
     {
         using var l = await this.Lock.LockAsync(cancellationToken).ConfigureAwait(false);
         using (this.RepositoryProvider.ContextStack.UseContext(this))

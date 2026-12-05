@@ -3,6 +3,7 @@
 RGB is interpolated in legacy sRGB space; the game uploads non-sRGB RGBA8.
 No model inference, texture synthesis, recoloring, or changes to UVs.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -59,13 +60,21 @@ def _decode(data: bytes, ext: str, *, canonical=False) -> Image.Image:
         raise TextureError(f"unsupported texture suffix {ext!r}")
     if len(data) < 22:
         raise TextureError("truncated OZT header")
-    ident, color_map, kind, cmap_first, cmap_len, cmap_bits, ox, oy, width, height, bit, desc = (
-        struct.unpack_from("<BBBHHBHHHHBB", data, 4)
+    ident, color_map, kind, cmap_first, cmap_len, cmap_bits, ox, oy, width, height, bit, desc = struct.unpack_from(
+        "<BBBHHBHHHHBB", data, 4
     )
     _size(width, height)
     end = 22 + width * height * 4
-    if (ident or color_map or cmap_first or cmap_len or cmap_bits or kind not in (0, 2)
-            or bit != 32 or desc not in (0, 8)):
+    if (
+        ident
+        or color_map
+        or cmap_first
+        or cmap_len
+        or cmap_bits
+        or kind not in (0, 2)
+        or bit != 32
+        or desc not in (0, 8)
+    ):
         raise TextureError("OZT must be raw bottom-left 32-bit BGRA without ID or color map")
     # The client also accepts legacy zero-filled type headers, and ignores standard
     # TGA v2 extension/footer data. Never write the legacy header or any trailer.
@@ -86,9 +95,12 @@ def validate(path: Path | str) -> dict:
     path = Path(path)
     data = _read(path)
     image = _decode(data, path.suffix.lower())
-    return {"size": list(image.size), "components": len(image.getbands()),
-            "gpu_size": [_pot(side) for side in image.size],
-            "sha256": hashlib.sha256(data).hexdigest()}
+    return {
+        "size": list(image.size),
+        "components": len(image.getbands()),
+        "gpu_size": [_pot(side) for side in image.size],
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
 
 
 def _pot(value: int) -> int:
@@ -121,11 +133,10 @@ def _deblock(rgb: np.ndarray, amount: int) -> np.ndarray:
         view = np.swapaxes(result, 0, axis)
         base = np.swapaxes(rgb, 0, axis)
         for boundary in range(8, len(view) - 1, 8):
-            a, b, c, d = base[boundary - 2:boundary + 2].astype(np.int16)
+            a, b, c, d = base[boundary - 2 : boundary + 2].astype(np.int16)
             gap = c - b
             magnitude = np.max(np.abs(gap), axis=1)
-            roughness = np.maximum(np.max(np.abs(b - a), axis=1),
-                                   np.max(np.abs(d - c), axis=1))
+            roughness = np.maximum(np.max(np.abs(b - a), axis=1), np.max(np.abs(d - c), axis=1))
             allowed = (magnitude >= 2) & (magnitude <= 12) & (roughness <= 3)
             # Don't drag dark-background pixels above the black threshold.
             allowed &= (np.max(b, axis=1) > 6) & (np.max(c, axis=1) > 6)
@@ -145,11 +156,11 @@ def _bounded_plane(plane: np.ndarray, target: tuple[int, int], sharpen: float) -
     result = np.empty_like(linear)
     width, height = target
     rows, cols = plane.shape
-    x = np.floor((np.arange(width) + .5) * cols / width - .5).astype(np.intp)
+    x = np.floor((np.arange(width) + 0.5) * cols / width - 0.5).astype(np.intp)
     x0, x1 = x.clip(0, cols - 1), (x + 1).clip(0, cols - 1)
     for begin in range(0, height, 64):
         end = min(begin + 64, height)
-        y = np.floor((np.arange(begin, end) + .5) * rows / height - .5).astype(np.intp)
+        y = np.floor((np.arange(begin, end) + 0.5) * rows / height - 0.5).astype(np.intp)
         y0, y1 = y.clip(0, rows - 1), (y + 1).clip(0, rows - 1)
         a = plane[y0[:, None], x0]
         b = plane[y0[:, None], x1]
@@ -175,8 +186,7 @@ def _bleed(rgba: np.ndarray, radius: int) -> None:
     h, w = filled.shape
     for _ in range(radius):
         previous = filled.copy()
-        for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0),
-                       (1, 1), (1, -1), (-1, 1), (-1, -1)):
+        for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
             dst_y, src_y = slice(max(0, dy), min(h, h + dy)), slice(max(0, -dy), min(h, h - dy))
             dst_x, src_x = slice(max(0, dx), min(w, w + dx)), slice(max(0, -dx), min(w, w - dx))
             mask = ~filled[dst_y, dst_x] & previous[src_y, src_x]
@@ -194,7 +204,7 @@ def _rgb_image(rgb: np.ndarray, target: tuple[int, int], refine: bool) -> Image.
     base = _deblock(rgb, 2) if refine else rgb
     result = np.empty((height, width, 3), dtype=np.uint8)
     for k in range(3):
-        scaled = _bounded_plane(base[:, :, k], target, .30 if refine else 0)
+        scaled = _bounded_plane(base[:, :, k], target, 0.30 if refine else 0)
         result[:, :, k] = np.rint(scaled).clip(0, 255).astype(np.uint8)
     # All four contributing native samples must be nearly black. Clamp only
     # there so a dark-but-legitimate edge does not get expanded or flattened.
@@ -219,11 +229,11 @@ def _rgba_image(pixels: np.ndarray, target: tuple[int, int]) -> Image.Image:
     for k in range(3):
         premul = _bounded_plane(pixels[:, :, k] * (alpha0 / 255.0), target, 0)
         for y in range(0, height, 64):
-            band = premul[y:y + 64]
-            a = alpha[y:y + 64]
+            band = premul[y : y + 64]
+            a = alpha[y : y + 64]
             np.divide(band, a, out=band, where=a > 0)
             band[a == 0] = 0
-            result[y:y + 64, :, k] = np.rint(band * 255).clip(0, 255).astype(np.uint8)
+            result[y : y + 64, :, k] = np.rint(band * 255).clip(0, 255).astype(np.uint8)
     _bleed(result, min(4, width // pixels.shape[1]))
     return Image.fromarray(result)
 
@@ -232,8 +242,7 @@ def _encode(image: Image.Image, original: bytes, ext: str) -> bytes:
     width, height = image.size
     if ext == ".ozj":
         stream = io.BytesIO()
-        image.save(stream, "JPEG", quality=JPEG_QUALITY, subsampling=0,
-                   optimize=False, progressive=False)
+        image.save(stream, "JPEG", quality=JPEG_QUALITY, subsampling=0, optimize=False, progressive=False)
         return original[:24] + stream.getvalue()
     origin = original[12:16]
     header = struct.pack("<BBBHHB", 0, 0, 2, 0, 0, 0) + origin
@@ -254,8 +263,7 @@ def _quality(source: Image.Image, result: Image.Image) -> dict:
     mass = max(1.0, float(weight.sum(dtype=np.float64)))
     bias = (diff.sum(axis=(0, 1), dtype=np.float64) / mass).tolist()
     mae = float(np.abs(diff).sum(dtype=np.float64) / (3 * mass))
-    metric = {"native_rgb_mae": round(mae, 4),
-              "native_rgb_bias": [round(x, 4) for x in bias]}
+    metric = {"native_rgb_mae": round(mae, 4), "native_rgb_bias": [round(x, 4) for x in bias]}
     # Compare RGB distribution of the actual emitted texels. For OZT, only
     # premultiplied color totals have spatially meaningful conservation: when
     # subpixels gain coverage via resampling, a straight RGB comparison would
@@ -271,7 +279,7 @@ def _quality(source: Image.Image, result: Image.Image) -> dict:
         p = np.pad(dark, 2, mode="edge")
         for y in range(5):
             for x in range(5):
-                core &= p[y:y + dh, x:x + dw]
+                core &= p[y : y + dh, x : x + dw]
         if core.any() and ref.max(axis=2).min() <= 1:
             scale = result.width // source.width
             # Contract compares decompressed pixels, not precompression colors.
@@ -290,7 +298,7 @@ def _quality(source: Image.Image, result: Image.Image) -> dict:
         source_ink = (ref[:, :, :3] * weight[:, :, None]).mean(axis=(0, 1), dtype=np.float64)
         sums = np.zeros(3, dtype=np.float64)
         for y in range(0, len(hd), 64):
-            band = hd[y:y + 64]
+            band = hd[y : y + 64]
             alpha = band[:, :, 3, None].astype(np.float32) / 255.0
             sums += (band[:, :, :3] * alpha).sum(axis=(0, 1), dtype=np.float64)
         alpha_bias = sums / (result.width * result.height) - source_ink
@@ -324,28 +332,19 @@ def remaster(src: Path | str, dst: Path | str, *, scale: int = 4, max_size: int 
     data = _read(src)
     original = _decode(data, ext)
     target = _target(original.size, scale, max_size)
-    record = {"old_size": list(original.size), "new_size": list(target),
-              "components": len(original.getbands()),
-              "gpu_size": [_pot(side) for side in target],
-              "changed": target != original.size, "old_sha256": hashlib.sha256(data).hexdigest()}
+    record = {
+        "old_size": list(original.size),
+        "new_size": list(target),
+        "components": len(original.getbands()),
+        "gpu_size": [_pot(side) for side in target],
+        "changed": target != original.size,
+        "old_sha256": hashlib.sha256(data).hexdigest(),
+    }
     payload = data
     if record["changed"]:
         source = np.asarray(original)
         if ext == ".ozj":
-            for refine in (True, False):
-                enhanced = _rgb_image(source, target, refine)
-                payload = _encode(enhanced, data, ext)
-                del enhanced
-                observed = _decode(payload, ext, canonical=True)
-                try:
-                    record.update(_quality(original, observed))
-                except TextureError:
-                    if not refine:
-                        raise
-                    del observed
-                    continue
-                record["filter"] = "deblock+bounded-bicubic" if refine else "bilinear"
-                break
+            payload, observed = _remaster_rgb(source, target, data, ext, original, record)
         else:
             payload = _encode(_rgba_image(source, target), data, ext)
             observed = _decode(payload, ext, canonical=True)
@@ -358,6 +357,31 @@ def remaster(src: Path | str, dst: Path | str, *, scale: int = 4, max_size: int 
     record["new_sha256"] = hashlib.sha256(payload).hexdigest()
     _atomic_write(dst, payload)
     return record
+
+
+def _remaster_rgb(
+    source: np.ndarray,
+    target: tuple[int, int],
+    data: bytes,
+    ext: str,
+    original: Image.Image,
+    record: dict,
+) -> tuple[bytes, Image.Image]:
+    for refine in (True, False):
+        enhanced = _rgb_image(source, target, refine)
+        payload = _encode(enhanced, data, ext)
+        del enhanced
+        observed = _decode(payload, ext, canonical=True)
+        try:
+            record.update(_quality(original, observed))
+        except TextureError:
+            if not refine:
+                raise
+            del observed
+            continue
+        record["filter"] = "deblock+bounded-bicubic" if refine else "bilinear"
+        break
+    return payload, observed
 
 
 if __name__ == "__main__":

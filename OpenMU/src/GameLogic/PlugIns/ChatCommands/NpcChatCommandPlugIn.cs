@@ -18,9 +18,12 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("D8AC2F15-AB30-4432-A042-A41ACA1B274D")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.NpcChatCommandPlugIn_Name), Description = nameof(PlugInResources.NpcChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.NpcChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.NpcChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, "Opens the NPC store.", typeof(Arguments))]
-public class NpcChatCommandPlugIn : ChatCommandPlugInBase<NpcChatCommandPlugIn.Arguments>, ISupportCustomConfiguration<NpcChatCommandPlugIn.NpcChatCommandConfiguration>, ISupportDefaultCustomConfiguration, IDisabledByDefault
+public class NpcChatCommandPlugIn : ChatCommandPlugInBase<NpcChatCommandPlugIn.Arguments>,
+    ISupportCustomConfiguration<NpcChatCommandPlugIn.NpcChatCommandConfiguration>, ISupportDefaultCustomConfiguration,
+    IDisabledByDefault
 {
     private const string Command = "/npc";
     private const CharacterStatus MinimumStatus = CharacterStatus.Normal;
@@ -54,7 +57,8 @@ public class NpcChatCommandPlugIn : ChatCommandPlugInBase<NpcChatCommandPlugIn.A
 
         if (player.SelectedCharacter?.CharacterStatus >= CharacterStatus.GameMaster && arguments?.NpcId is { } npcIdStr)
         {
-            if (int.TryParse(npcIdStr, out var npcId) && player.GameContext.Configuration.Monsters.FirstOrDefault(m => m.Number == npcId) is { } definition)
+            if (int.TryParse(npcIdStr, out var npcId) && player.GameContext.Configuration.Monsters.FirstOrDefault(
+                m => m.Number == npcId) is { } definition)
             {
                 npcDefinition = definition;
             }
@@ -125,19 +129,25 @@ public class NpcChatCommandPlugIn : ChatCommandPlugInBase<NpcChatCommandPlugIn.A
         /// Gets or sets the NPC ID of the NPC to open the merchant store.
         /// </summary>
         // TODO: Change to a list of possible NPCs merchants
-        [Display(ResourceType = typeof(PlugInResources), Name = nameof(PlugInResources.NpcChatCommandConfiguration_OpenMerchantNpc_Name), Description = nameof(PlugInResources.NpcChatCommandConfiguration_OpenMerchantNpc_Description))]
+        [Display(ResourceType = typeof(PlugInResources), Name = nameof(
+            PlugInResources.NpcChatCommandConfiguration_OpenMerchantNpc_Name),
+            Description = nameof(PlugInResources.NpcChatCommandConfiguration_OpenMerchantNpc_Description))]
         public MonsterDefinition? OpenMerchantNpc { get; set; }
 
         /// <summary>
         /// Gets or sets the minimum VIP level to use the command.
         /// </summary>
-        [Display(ResourceType = typeof(PlugInResources), Name = nameof(PlugInResources.NpcChatCommandConfiguration_MinimumVipLevel_Name), Description = nameof(PlugInResources.NpcChatCommandConfiguration_MinimumVipLevel_Description))]
+        [Display(ResourceType = typeof(PlugInResources), Name = nameof(
+            PlugInResources.NpcChatCommandConfiguration_MinimumVipLevel_Name),
+            Description = nameof(PlugInResources.NpcChatCommandConfiguration_MinimumVipLevel_Description))]
         public int MinimumVipLevel { get; set; }
 
         /// <summary>
         /// Gets or sets the message to show when the player does not have the required VIP level for this command (excluding GM).
         /// </summary>
-        [Display(ResourceType = typeof(PlugInResources), Name = nameof(PlugInResources.NpcChatCommandConfiguration_InsufficientVipLevelMessage_Name), Description = nameof(PlugInResources.NpcChatCommandConfiguration_InsufficientVipLevelMessage_Description))]
+        [Display(ResourceType = typeof(PlugInResources), Name = nameof(
+            PlugInResources.NpcChatCommandConfiguration_InsufficientVipLevelMessage_Name),
+            Description = nameof(PlugInResources.NpcChatCommandConfiguration_InsufficientVipLevelMessage_Description))]
         public LocalizedString InsufficientVipLevelMessage { get; set; } = "Insufficient VIP level to use this command";
     }
 }

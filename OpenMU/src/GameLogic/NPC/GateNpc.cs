@@ -28,7 +28,8 @@ public class GateNpc : NonPlayerCharacter, ISummonable
     /// <param name="summonedBy">The summoned by.</param>
     /// <param name="targetGate">The target gate.</param>
     /// <param name="lifespan">The lifespan.</param>
-    public GateNpc(MonsterSpawnArea spawnInfo, MonsterDefinition stats, GameMap map, Player summonedBy, ExitGate targetGate, TimeSpan lifespan)
+    public GateNpc(MonsterSpawnArea spawnInfo, MonsterDefinition stats, GameMap map, Player summonedBy,
+        ExitGate targetGate, TimeSpan lifespan)
         : base(spawnInfo, stats, map)
     {
         this.SummonedBy = summonedBy;

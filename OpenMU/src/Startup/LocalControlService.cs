@@ -98,11 +98,13 @@ internal sealed class LocalControlService : BackgroundService
         {
             if (command == "status")
             {
-                await writer.WriteLineAsync(JsonSerializer.Serialize(new { state = "running", processId = Environment.ProcessId })).ConfigureAwait(false);
+                await writer.WriteLineAsync(JsonSerializer.Serialize(new { state = "running",
+                    processId = Environment.ProcessId })).ConfigureAwait(false);
             }
             else
             {
-                await writer.WriteLineAsync(JsonSerializer.Serialize(new { state = "error", error = "unauthorized" })).ConfigureAwait(false);
+                await writer.WriteLineAsync(JsonSerializer.Serialize(new { state = "error", error = "unauthorized" }))
+                    .ConfigureAwait(false);
             }
 
             return;
@@ -111,14 +113,17 @@ internal sealed class LocalControlService : BackgroundService
         switch (command)
         {
             case "status":
-                await writer.WriteLineAsync(JsonSerializer.Serialize(new { state = "running", processId = Environment.ProcessId })).ConfigureAwait(false);
+                await writer.WriteLineAsync(JsonSerializer.Serialize(new { state = "running",
+                    processId = Environment.ProcessId })).ConfigureAwait(false);
                 break;
             case "shutdown":
-                await writer.WriteLineAsync(JsonSerializer.Serialize(new { state = "stopping", processId = Environment.ProcessId })).ConfigureAwait(false);
+                await writer.WriteLineAsync(JsonSerializer.Serialize(new { state = "stopping",
+                    processId = Environment.ProcessId })).ConfigureAwait(false);
                 this._lifetime.StopApplication();
                 break;
             default:
-                await writer.WriteLineAsync(JsonSerializer.Serialize(new { state = "error", error = "unknown-command" })).ConfigureAwait(false);
+                await writer.WriteLineAsync(JsonSerializer.Serialize(new { state = "error",
+                    error = "unknown-command" })).ConfigureAwait(false);
                 break;
         }
     }

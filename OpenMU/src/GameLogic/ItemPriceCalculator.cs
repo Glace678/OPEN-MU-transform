@@ -2,6 +2,12 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 模块导读
+// 计算旧版物品基础价格以及新规则的估价入口。
+// ItemPriceCalculator 的买卖价入口
+// 接收物品定义和词条；返回 Zen 给交易逻辑。
+// 整数运算、乘除及取整顺序影响最终价格。
+
 namespace MUnique.OpenMU.GameLogic;
 
 using MUnique.OpenMU.DataModel.Configuration.Items;
@@ -25,7 +31,8 @@ public class ItemPriceCalculator
     private const float DestroyedPetPenalty = 2.0f;
     private const float DestroyedItemPenalty = 1.4f;
 
-    private static readonly List<short> WorthlessSkills = [ForceWaveSkillId, ExplosionSkillId, RequiemSkillId, PollutionSkillId];
+    private static readonly List<short> WorthlessSkills = [ForceWaveSkillId, ExplosionSkillId, RequiemSkillId,
+        PollutionSkillId];
 
     private static readonly Dictionary<byte, int> DropLevelIncreaseByLevel = new()
     {
@@ -51,7 +58,8 @@ public class ItemPriceCalculator
         { (int)SpecialItems.Creation, 450_000 },
     };
 
-    private static readonly IDictionary<int, Func<Item, long>> SpecialItemDictionary = new Dictionary<int, Func<Item, long>>
+    private static readonly IDictionary<int, Func<Item, long>> SpecialItemDictionary = new Dictionary<int, Func<Item,
+        long>>
     {
         {
             (int)SpecialItems.Arrow, item =>
@@ -117,7 +125,7 @@ public class ItemPriceCalculator
         { (int)SpecialItems.LochFeather, item => item.Level == 1 ? 7500000 : 180000 },
         { (int)SpecialItems.SiegePotion, item => item.Durability() * (item.Level == 0 ? 900000 : 450000) },
         { (int)SpecialItems.OrderGuardianLifeStone, item => item.Level == 1 ? 2400000 : 1000000 },
-        { (int)SpecialItems.ContractSummon, item => item.Level == 0 ? 1500000 : item.Level == 1 ? 1200000 : 0 },
+        { (int)SpecialItems.ContractSummon, item => item.Level switch { 0 => 1_500_000, 1 => 1_200_000, _ => 0 } },
         { (int)SpecialItems.SplinterOfArmor, item => item.Durability() * 150 },
         { (int)SpecialItems.BlessOfGuardian, item => item.Durability() * 300 },
         { (int)SpecialItems.ClawOfBeast, item => item.Durability() * 3000 },
@@ -140,47 +148,69 @@ public class ItemPriceCalculator
             }
         },
         {
-            (int)SpecialItems.DevilEye, item => item.Level == 1 ? 10000 :
-                item.Level == 2 ? 50000 :
-                item.Level == 3 ? 100000 :
-                item.Level == 4 ? 300000 :
-                item.Level == 5 ? 500000 :
-                item.Level == 6 ? 800000 :
-                item.Level == 7 ? 1000000 : 10000
+            (int)SpecialItems.DevilEye, item => item.Level switch
+            {
+                1 => 10_000,
+                2 => 50_000,
+                3 => 100_000,
+                4 => 300_000,
+                5 => 500_000,
+                6 => 800_000,
+                7 => 1_000_000,
+                _ => 10_000,
+            }
         },
         {
-            (int)SpecialItems.DevilKey, item => item.Level == 1 ? 15000 :
-                item.Level == 2 ? 75000 :
-                item.Level == 3 ? 150000 :
-                item.Level == 4 ? 450000 :
-                item.Level == 5 ? 750000 :
-                item.Level == 6 ? 1200000 :
-                item.Level == 7 ? 1500000 : 15000
+            (int)SpecialItems.DevilKey, item => item.Level switch
+            {
+                1 => 15_000,
+                2 => 75_000,
+                3 => 150_000,
+                4 => 450_000,
+                5 => 750_000,
+                6 => 1_200_000,
+                7 => 1_500_000,
+                _ => 15_000,
+            }
         },
-        { (int)SpecialItems.DevilInvitation, item => item.Level is 1 ? 60000 : item.Level == 2 ? 84000 : (item.Level - 1) * 60000 },    // +7 sell price on S6E3 client is 60k (same as +4). Bug?
+        { (int)SpecialItems.DevilInvitation, item => item.Level switch
+            {
+                1 => 60_000,
+                2 => 84_000,
+                _ => (item.Level - 1) * 60_000,
+            }
+        },
         { (int)SpecialItems.RemedyOfLove, _ => 900 },
         { (int)SpecialItems.Rena, item => item.Level == 3 ? item.Durability() * 3900 : 9000 },
         { (int)SpecialItems.Ale, _ => 750 },
         { (int)SpecialItems.InvisibleCloak, item => item.Level == 1 ? 150000 : 600000 + ((item.Level - 1) * 60000) },
         {
-            (int)SpecialItems.ScrollOfArchangel, item => item.Level == 1 ? 10000 :
-                item.Level == 2 ? 50000 :
-                item.Level == 3 ? 100000 :
-                item.Level == 4 ? 300000 :
-                item.Level == 5 ? 500000 :
-                item.Level == 6 ? 800000 :
-                item.Level == 7 ? 1000000 :
-                item.Level == 8 ? 1200000 : 10000
+            (int)SpecialItems.ScrollOfArchangel, item => item.Level switch
+            {
+                1 => 10_000,
+                2 => 50_000,
+                3 => 100_000,
+                4 => 300_000,
+                5 => 500_000,
+                6 => 800_000,
+                7 => 1_000_000,
+                8 => 1_200_000,
+                _ => 10_000,
+            }
         },
         {
-            (int)SpecialItems.BloodBone, item => item.Level == 1 ? 10000 :
-                item.Level == 2 ? 50000 :
-                item.Level == 3 ? 100000 :
-                item.Level == 4 ? 300000 :
-                item.Level == 5 ? 500000 :
-                item.Level == 6 ? 800000 :
-                item.Level == 7 ? 1000000 :
-                item.Level == 8 ? 1200000 : 10000
+            (int)SpecialItems.BloodBone, item => item.Level switch
+            {
+                1 => 10_000,
+                2 => 50_000,
+                3 => 100_000,
+                4 => 300_000,
+                5 => 500_000,
+                6 => 800_000,
+                7 => 1_000_000,
+                8 => 1_200_000,
+                _ => 10_000,
+            }
         },
         { (int)SpecialItems.OldScroll, item => item.Level == 1 ? 500000 : (item.Level + 1) * 200000 },
         { (int)SpecialItems.IllusionSorcererCovenant, item => item.Level == 1 ? 500000 : (item.Level + 1) * 200000 },
@@ -189,7 +219,7 @@ public class ItemPriceCalculator
         { (int)SpecialItems.FeatherOfCondor, _ => 3000000 },
         { (int)SpecialItems.ArmorGuardman, _ => 5000 },
         { (int)SpecialItems.WizardsRing, item => item.Level == 0 ? 30000 : 0 },
-        { (int)SpecialItems.SpiritPet, item => item.Level == 0 ? 30000000 : item.Level == 1 ? 15000000 : 0 },
+        { (int)SpecialItems.SpiritPet, item => item.Level switch { 0 => 30_000_000, 1 => 15_000_000, _ => 0 } },
         { (int)SpecialItems.LostMap, _ => 600000 },
         { (int)SpecialItems.SymbolKundun, item => 30000 * item.Durability() },
         { (int)SpecialItems.Halloween1, item => 150 * item.Durability() },
@@ -308,7 +338,8 @@ public class ItemPriceCalculator
     /// </summary>
     /// <param name="item">The item.</param>
     /// <returns>The selling price.</returns>
-    public long CalculateSellingPrice(Item item) => this.CalculateSellingPrice(item, item.GetMaximumDurabilityOfOnePiece());
+    public long CalculateSellingPrice(Item item) => this.CalculateSellingPrice(item,
+        item.GetMaximumDurabilityOfOnePiece());
 
     /// <summary>Calculates a profile-aware resale valuation.</summary>
     /// <param name="item">The item.</param>
@@ -338,7 +369,8 @@ public class ItemPriceCalculator
         item.ThrowNotInitializedProperty(item.Definition is null, nameof(item.Definition));
 
         var sellingPrice = CalculateBuyingPrice(item) / 3;
-        if (item.Definition.Group == ItemConstants.SiegePotion.Group && item.Definition.Number == ItemConstants.SiegePotion.Number)
+        if (item.Definition.Group == ItemConstants.SiegePotion.Group
+            && item.Definition.Number == ItemConstants.SiegePotion.Number)
         {
             // A default mix produces ten potions. Keep the stack resale below its crafting fee.
             const int blessPotionResale = 5000;
@@ -389,7 +421,8 @@ public class ItemPriceCalculator
 
         const long maximumBasePrice = 400_000_000;
         var isPet = item.IsTrainablePet();
-        var buyingPrice = configuration is null ? this.CalculateFinalBuyingPrice(item) : this.CalculateFinalBuyingPrice(item, configuration);
+        var buyingPrice = configuration is null ? this.CalculateFinalBuyingPrice(item) : this.CalculateFinalBuyingPrice(
+            item, configuration);
         var basePrice = Math.Min(buyingPrice / (isPet ? 1 : 3), maximumBasePrice);
         basePrice = RoundPrice(basePrice);
 
@@ -478,7 +511,8 @@ public class ItemPriceCalculator
     /// <returns>The "old" buying price.</returns>
     public long CalculateFinalOldBuyingPrice(Item item)
     {
-        if (SpecialItemOldValueDictionary.TryGetValue(GetId(item.Definition!.Group, item.Definition.Number), out var oldValue))
+        if (SpecialItemOldValueDictionary.TryGetValue(GetId(item.Definition!.Group, item.Definition.Number),
+            out var oldValue))
         {
             return RoundPrice(oldValue);
         }
@@ -525,7 +559,8 @@ public class ItemPriceCalculator
             dropLevel += 25;
         }
 
-        if (SpecialItemDictionary.TryGetValue(GetId(item.Definition.Group, item.Definition.Number), out var specialItemPriceFunction))
+        if (SpecialItemDictionary.TryGetValue(GetId(item.Definition.Group, item.Definition.Number),
+            out var specialItemPriceFunction))
         {
             price = specialItemPriceFunction(item);
         }
@@ -545,87 +580,13 @@ public class ItemPriceCalculator
                 return price;
             }
         }
-        else if ((item.Definition.Group == 12
-                && ((item.Definition.Number > 6 && item.Definition.Number < 36)
-                    || (item.Definition.Number > 43 && item.Definition.Number != 50)))
-            || item.Definition.Group == 13
-            || item.Definition.Group == 15)
+        else if (UsesAccessoryBuyingPrice(item))
         {
-            // Cape of Lord and Cape of Fighter go here
-            price = (dropLevel * dropLevel * dropLevel) + 100;
-
-            if (item.ItemOptions.FirstOrDefault(o => o.ItemOption?.OptionType == ItemOptionTypes.Option) is { } opt
-                && opt.ItemOption?.PowerUpDefinition?.TargetAttribute == Stats.HealthRecoveryMultiplier)
-            {
-                // Rings, pendants, and capes. Capes with physical damage option have no extra value (possibly a source bug).
-                price += price * opt.Level;
-            }
+            price = CalculateAccessoryBuyingPrice(item, dropLevel);
         }
         else
         {
-            if (DropLevelIncreaseByLevel.TryGetValue(item.Level, out var dropLevelIncrease))
-            {
-                dropLevel += dropLevelIncrease;
-            }
-
-            // Wings
-            if (item.IsWing())
-            {
-                // maybe we have to exclude small wings here
-                price = ((dropLevel + 40) * dropLevel * dropLevel * 11) + 40000000;
-            }
-            else
-            {
-                price = ((dropLevel + 40) * dropLevel * dropLevel / 8) + 100;
-            }
-
-            var isOneHandedWeapon = item.Definition.Group < 6 && definition.Width < 2;
-            var isShield = item.Definition.Group == 6;
-            if (isOneHandedWeapon || isShield)
-            {
-                price = price * 80 / 100;
-            }
-
-            if (item.HasSkill && !WorthlessSkills.Contains(definition.Skill?.Number ?? 0))
-            {
-                price += (long)(price * 1.5);
-            }
-
-            // add 25% for luck
-            if (item.ItemOptions.Any(o => o.ItemOption?.OptionType == ItemOptionTypes.Luck))
-            {
-                price += price * 25 / 100;
-            }
-
-            var opt = item.ItemOptions.FirstOrDefault(o => o.ItemOption?.OptionType == ItemOptionTypes.Option);
-            var optionLevel = opt?.Level ?? 0;
-
-            // Item Options (1 to 4, or 4 to 16)
-            switch (optionLevel)
-            {
-                case 0:
-                    break;
-                case 1:
-                    price += (long)(price * 0.6);
-                    break;
-                default:
-                    price += (long)(price * 0.7 * Math.Pow(2, optionLevel - 1));
-                    break;
-            }
-
-            // For each wing option, add 25%
-            var wingOptionCount = item.ItemOptions.Count(o => o.ItemOption?.OptionType == ItemOptionTypes.Wing);
-            for (int i = 0; i < wingOptionCount; i++)
-            {
-                price += (long)(price * 0.25);
-            }
-
-            // For each excellent option double the value
-            var excCount = item.ItemOptions.Count(o => o.ItemOption?.OptionType == ItemOptionTypes.Excellent);
-            for (int i = 0; i < excCount; i++)
-            {
-                price += price;
-            }
+            price = CalculateEquipmentBuyingPrice(item, definition, dropLevel);
         }
 
         if (item.ItemOptions.Any(o => o.ItemOption?.OptionType == ItemOptionTypes.GuardianOption))
@@ -638,6 +599,97 @@ public class ItemPriceCalculator
             price = MaximumPrice;
         }
 
+        return price;
+    }
+
+    private static long CalculateEquipmentBuyingPrice(Item item, ItemDefinition definition, long dropLevel)
+    {
+        long price;
+        if (DropLevelIncreaseByLevel.TryGetValue(item.Level, out var dropLevelIncrease))
+        {
+            dropLevel += dropLevelIncrease;
+        }
+
+        // Wings
+        if (item.IsWing())
+        {
+            // maybe we have to exclude small wings here
+            price = ((dropLevel + 40) * dropLevel * dropLevel * 11) + 40000000;
+        }
+        else
+        {
+            price = ((dropLevel + 40) * dropLevel * dropLevel / 8) + 100;
+        }
+
+        var isOneHandedWeapon = item.Definition!.Group < 6 && definition.Width < 2;
+        var isShield = item.Definition.Group == 6;
+        if (isOneHandedWeapon || isShield)
+        {
+            price = price * 80 / 100;
+        }
+
+        if (item.HasSkill && !WorthlessSkills.Contains(definition.Skill?.Number ?? 0))
+        {
+            price += (long)(price * 1.5);
+        }
+
+        // add 25% for luck
+        if (item.ItemOptions.Any(o => o.ItemOption?.OptionType == ItemOptionTypes.Luck))
+        {
+            price += price * 25 / 100;
+        }
+
+        var extraOption = item.ItemOptions.FirstOrDefault(o => o.ItemOption?.OptionType == ItemOptionTypes.Option);
+        var optionLevel = extraOption?.Level ?? 0;
+
+        // Item Options (1 to 4, or 4 to 16)
+        switch (optionLevel)
+        {
+            case 0:
+                break;
+            case 1:
+                price += (long)(price * 0.6);
+                break;
+            default:
+                price += (long)(price * 0.7 * Math.Pow(2, optionLevel - 1));
+                break;
+        }
+
+        // For each wing option, add 25%
+        var wingOptionCount = item.ItemOptions.Count(o => o.ItemOption?.OptionType == ItemOptionTypes.Wing);
+        for (int i = 0; i < wingOptionCount; i++)
+        {
+            price += (long)(price * 0.25);
+        }
+
+        // For each excellent option double the value
+        var excellentOptionCount = item.ItemOptions.Count(o => o.ItemOption?.OptionType == ItemOptionTypes.Excellent);
+        for (int i = 0; i < excellentOptionCount; i++)
+        {
+            price += price;
+        }
+
+        return price;
+    }
+
+    private static bool UsesAccessoryBuyingPrice(Item item) =>
+        (item.Definition!.Group == 12
+            && ((item.Definition.Number > 6 && item.Definition.Number < 36)
+                || (item.Definition.Number > 43 && item.Definition.Number != 50)))
+        || item.Definition.Group == 13
+        || item.Definition.Group == 15;
+
+    private static long CalculateAccessoryBuyingPrice(Item item, long dropLevel)
+    {
+        // Cape of Lord and Cape of Fighter go here
+        var price = (dropLevel * dropLevel * dropLevel) + 100;
+
+        if (item.ItemOptions.FirstOrDefault(o => o.ItemOption?.OptionType == ItemOptionTypes.Option) is { } opt
+            && opt.ItemOption?.PowerUpDefinition?.TargetAttribute == Stats.HealthRecoveryMultiplier)
+        {
+            // Rings, pendants, and capes. Capes with physical damage option have no extra value (possibly a source bug).
+            price += price * opt.Level;
+        }
         return price;
     }
 }

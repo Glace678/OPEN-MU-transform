@@ -17,7 +17,8 @@ using MUnique.OpenMU.PlugIns;
 /// player gained for a kill, and levels them up.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PetExperiencePlugIn), Description = "Gives the trainable pets of a player a share of the experience which the player gained for a kill.")]
+[Display(Name = nameof(PetExperiencePlugIn),
+    Description = "Gives the trainable pets of a player a share of the experience which the player gained for a kill.")]
 [Guid("6B9A0A0E-5C6A-4E8F-A4E1-3C7B8B9A2D51")]
 public class PetExperiencePlugIn : IPlayerGainedExperiencePlugIn
 {
@@ -94,7 +95,8 @@ public class PetExperiencePlugIn : IPlayerGainedExperiencePlugIn
                     pet.IsDarkRaven() ? Stats.RavenLevel : Stats.HorseLevel,
                     player.Attributes)).ToList();
 
-            await player.InvokeViewPlugInAsync<IPetInfoViewPlugIn>(p => p.ShowPetInfoAsync(pet, pet.ItemSlot, PetStorageLocation.InventoryPetSlot)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IPetInfoViewPlugIn>(p => p.ShowPetInfoAsync(pet, pet.ItemSlot,
+                PetStorageLocation.InventoryPetSlot)).ConfigureAwait(false);
         }
     }
 }

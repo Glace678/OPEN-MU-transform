@@ -18,7 +18,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IAppearanceChangedPlugIn"/> which is forwarding appearance changes of other players to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.AppearanceChangedPlugIn_Name), Description = nameof(PlugInResources.AppearanceChangedPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.AppearanceChangedPlugIn_Name),
+    Description = nameof(PlugInResources.AppearanceChangedPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("1d097399-d5af-40de-a97d-a812f13c2f20")]
 public class AppearanceChangedPlugIn : IAppearanceChangedPlugIn
 {

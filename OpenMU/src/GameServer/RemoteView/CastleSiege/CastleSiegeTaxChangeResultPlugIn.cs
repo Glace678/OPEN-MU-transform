@@ -16,7 +16,9 @@ using TaxType = MUnique.OpenMU.GameLogic.CastleSiege.CastleSiegeTaxType;
 /// which forwards tax-change results to the game client.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeTaxChangeResultPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeTaxChangeResultPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeTaxChangeResultPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeTaxChangeResultPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("CAC60298-A993-4F29-A936-B7D1BEFF2A4E")]
 public class CastleSiegeTaxChangeResultPlugIn : ICastleSiegeTaxChangeResultPlugIn
 {

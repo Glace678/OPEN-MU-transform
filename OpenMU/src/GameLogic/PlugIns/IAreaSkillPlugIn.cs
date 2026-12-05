@@ -24,5 +24,6 @@ public interface IAreaSkillPlugIn : IStrategyPlugIn<short>
     /// <param name="skillEntry">The skill entry.</param>
     /// <param name="targetAreaCenter">The target area center.</param>
     /// <param name="hitInfo">Hit info produced by the skill.</param>
-    ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry, Point targetAreaCenter, HitInfo? hitInfo);
+    ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry,
+        Point targetAreaCenter, HitInfo? hitInfo);
 }

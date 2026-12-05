@@ -1,10 +1,10 @@
 # GPU Skeletal Skinning Architecture
 
-This document provides a comprehensive technical specification of the **GPU Skeletal Skinning Engine** implemented in the MU Online client (`Render/Models/ZzzBMD.cpp`, `Render/Core/BoneUBO.h`, and `Render/Shaders/BMDMeshShader.cpp`).
+This document provides a comprehensive technical specification of the **GPU Skeletal Skinning Engine** implemented in the MU Online client (`../../src/source/Render/Models/ZzzBMD.cpp`, `../../src/source/Render/Core/BoneUBO.h`, and `../../src/source/Render/Shaders/BMDMeshShader.cpp`).
 
 > [!CAUTION]
 > **The authoritative vertex shader is the embedded `g_szBMDMeshVert` string in
-> `Render/Shaders/BMDMeshShader.cpp` — not `Render/Shaders/glsl/bmd_mesh.vert`.**
+> `../../src/source/Render/Shaders/BMDMeshShader.cpp` — not `Render/Shaders/glsl/bmd_mesh.vert`.**
 > Nothing in the tree loads the `.glsl` file at runtime (grep confirms no loader references
 > `bmd_mesh.vert`); it is a rough historical snapshot and is already stale against the real shader
 > in several ways — it has no `BMDFlags` block and no normal/chrome-UV skinning at all. Reading it

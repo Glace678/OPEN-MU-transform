@@ -35,7 +35,8 @@ internal readonly record struct SoloTidesWorldBudget(
         }
 
         var legacyLevel = monster.Attributes.FirstOrDefault(a => a.AttributeDefinition?.Id == Attributes.Stats.Level.Id)?.Value ?? 0;
-        var legacyHealth = monster.Attributes.FirstOrDefault(a => a.AttributeDefinition?.Id == Attributes.Stats.MaximumHealth.Id)?.Value ?? 0;
+        var legacyHealth = monster.Attributes.FirstOrDefault(
+            a => a.AttributeDefinition?.Id == Attributes.Stats.MaximumHealth.Id)?.Value ?? 0;
         if (!float.IsFinite(legacyLevel) || legacyLevel <= 0 || !float.IsFinite(legacyHealth) || legacyHealth < 1)
         {
             return null;

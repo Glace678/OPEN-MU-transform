@@ -124,7 +124,8 @@ public class ConfigFileDatabaseConnectionStringProvider : IDatabaseConnectionSet
                         this.ApplyEnvironmentVariables(setting);
                         result.Add(contextType, setting);
                     }
-                    else if (setting.ContextTypeName.EndsWith($".{nameof(TypedContext)}") || setting.ContextTypeName.EndsWith($".{nameof(TypedContext)}^1"))
+                    else if (setting.ContextTypeName.EndsWith($".{nameof(TypedContext)}")
+                        || setting.ContextTypeName.EndsWith($".{nameof(TypedContext)}^1"))
                     {
                         this.ApplyEnvironmentVariables(setting);
                         result.Add(typeof(TypedContext), setting);
@@ -192,7 +193,8 @@ public class ConfigFileDatabaseConnectionStringProvider : IDatabaseConnectionSet
         {
             csb.Password = resolvedPassword;
         }
-        else if (Environment.GetEnvironmentVariable(ConnectionSettingsFileVariableName) is not { Length: > 0 } || string.IsNullOrEmpty(csb.Password) || csb.Password == "__SET_BY_ENV__")
+        else if (Environment.GetEnvironmentVariable(ConnectionSettingsFileVariableName) is not { Length: > 0 }
+            || string.IsNullOrEmpty(csb.Password) || csb.Password == "__SET_BY_ENV__")
         {
             var triedVariables = role == DbRole.Admin
                 ? $"{passwordVariableName} (or legacy {DbAdminPasswordVariableName})"

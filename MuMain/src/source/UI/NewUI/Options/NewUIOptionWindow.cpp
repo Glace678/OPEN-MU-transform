@@ -1,10 +1,12 @@
-// NewUIOptionWindow.cpp: implementation of the CNewUIOptionWindow class.
-//
-//////////////////////////////////////////////////////////////////////
-
+// 管理选项面板的输入、预览和确认流程。
+// RegisterFocusNodes 标记手柄焦点，控件命中与绘制共用参考布局。
+// 拖动优先预览；提交、恢复和确认超时必须保留原语义。
+// 显示器、窗口和后台实际状态与用户设置不等同。
+// OptionLabels 提供当前语言，OptionsSkin 只负责颜色和描画。
 #include "stdafx.h"
 #include "Core/Platform/BundledFonts.h"
 #include "UI/NewUI/Options/OptionsSkin.h"
+#include "UI/NewUI/Options/OptionLabels.h"
 #include "Core/Time/DisplayFrameRates.h"
 #include "Core/Platform/PlatformDetect.h"
 #include "UI/NewUI/Options/NewUIOptionWindow.h"
@@ -202,77 +204,6 @@ bool           OnTab(const Item& item, Tab current)
 {
     return item.tab == current && !(Touch && item.id >= Control::Pad && item.id <= Control::Invert);
 }
-const wchar_t* Caption(Control id)
-{
-    using namespace I18N::Game;
-    switch (id)
-    {
-        case Control::Resolution:
-            return I18N::Game::Resolution;
-        case Control::FrameLimit:
-            return I18N::Game::FrameRate;
-        case Control::VSync:
-            return I18N::Game::VerticalSync;
-        case Control::Windowed:
-            return I18N::Game::WindowedMode;
-        case Control::Effects:
-            return I18N::Game::EffectLimitation;
-        case Control::AllEffects:
-            return I18N::Game::RenderFullEffects;
-        case Control::Language:
-            return I18N::Game::Language;
-        case Control::Font:
-            return I18N::Game::OptionsFontSize;
-        case Control::Sound:
-            return I18N::Game::SoundVolume;
-        case Control::Music:
-            return I18N::Game::MusicVolume;
-        case Control::AutoAttack:
-            return I18N::Game::AutomaticAttack;
-        case Control::Whisper:
-            return I18N::Game::BeepSoundForWhispering;
-        case Control::SlideHelp:
-            return I18N::Game::SlideHelp;
-        case Control::Pad:
-            return I18N::Game::GamepadEnabled;
-        case Control::Stick:
-            return I18N::Game::StickDeadZone;
-        case Control::Trigger:
-            return I18N::Game::TriggerDeadZone;
-        case Control::Speed:
-            return I18N::Game::PointerSpeed;
-        case Control::Invert:
-            return I18N::Game::InvertPointerY;
-        case Control::Haptic:
-            return I18N::Game::Haptics;
-        case Control::Intensity:
-            return I18N::Game::HapticIntensity;
-        case Control::Combat:
-            return I18N::Game::CombatHaptics;
-        case Control::UIHaptic:
-            return I18N::Game::UIHaptics;
-        case Control::Trade:
-            return I18N::Game::TransactionHaptics;
-        case Control::ShortTest:
-            return I18N::Game::ShortRumbleTest;
-        case Control::LongTest:
-            return I18N::Game::LongRumbleTest;
-        case Control::Reset:
-            return I18N::Game::RestoreDefaultMapping;
-        case Control::Close:
-            return I18N::Game::Close388;
-        case Control::Keep:
-            return I18N::Game::KeepDisplaySettings;
-        case Control::Revert:
-            return I18N::Game::RevertDisplaySettings;
-        case Control::Restart:
-            return I18N::Game::Yes;
-        case Control::Later:
-            return I18N::Game::No;
-        default:
-            return L"";
-    }
-}
 const wchar_t* TabCaption(int i)
 {
     const wchar_t* names[] = {I18N::Game::OptionsDisplay, I18N::Game::OptionsInterface,
@@ -290,12 +221,14 @@ const wchar_t* Badge(GamepadControl c)
                                        L"L1", L"R1", L"↑", L"↓", L"←",     L"→",       L"L2", L"R2"};
     constexpr const wchar_t* nin[]  = {L"B", L"A", L"Y", L"X", L"−", L"+", L"LS", L"RS",
                                        L"L", L"R", L"↑", L"↓", L"←", L"→", L"ZL", L"ZR"};
-    const wchar_t* generic[]        = {GamepadCtrlShortSouth,         GamepadCtrlShortEast,       GamepadCtrlShortWest,
-                                       GamepadCtrlShortNorth,         GamepadCtrlShortBack,       GamepadCtrlShortStart,
-                                       GamepadCtrlShortLeftStick,     GamepadCtrlShortRightStick, GamepadCtrlShortLeftShoulder,
-                                       GamepadCtrlShortRightShoulder, GamepadCtrlShortDpadUp,     GamepadCtrlShortDpadDown,
-                                       GamepadCtrlShortDpadLeft,      GamepadCtrlShortDpadRight,  GamepadCtrlShortLeftTrigger,
-                                       GamepadCtrlShortRightTrigger};
+    const wchar_t* generic[] = {
+        GamepadCtrlShortSouth, GamepadCtrlShortEast, GamepadCtrlShortWest,
+        GamepadCtrlShortNorth, GamepadCtrlShortBack, GamepadCtrlShortStart,
+        GamepadCtrlShortLeftStick, GamepadCtrlShortRightStick, GamepadCtrlShortLeftShoulder,
+        GamepadCtrlShortRightShoulder, GamepadCtrlShortDpadUp, GamepadCtrlShortDpadDown,
+        GamepadCtrlShortDpadLeft, GamepadCtrlShortDpadRight, GamepadCtrlShortLeftTrigger,
+        GamepadCtrlShortRightTrigger,
+    };
     static_assert(std::size(xbox) == static_cast<size_t>(GamepadControl::Count));
     const size_t i = static_cast<size_t>(c);
     if (i >= std::size(xbox))
@@ -1114,29 +1047,32 @@ void CNewUIOptionWindow::RegisterFocusNodes()
             RegisterNode(BindingBase + m_list.first + i, binding(i));
         RegisterNode(Select(Control::Reset), controlButton(Control::Reset));
     }
-    for (auto& item : OptionItems)
-        if (OnTab(item, m_tab))
+    for (const auto& item : OptionItems)
+    {
+        if (!OnTab(item, m_tab))
+            continue;
+        const auto line = row(item.index);
+        if (item.kind != Kind::Combo)
         {
-            if (item.kind == Kind::Combo)
-            {
-                auto* combo = Combo(item.id);
-                combo->RegisterFocusNodes();
-                if (m_focusNext == Select(item.id))
-                {
-                    const auto r = at(value(row(item.index)));
-                    FocusNavigator::Instance().SetCurrent(combo, ComboBoxNavigation::FieldFocusId);
-                    if (GamepadService::Instance().IsConnected())
-                    {
-                        MouseX = r.x + r.w / 2;
-                        MouseY = r.y + r.h / 2;
-                        GamepadService::Instance().SetPointerPosition(MouseX, MouseY);
-                    }
-                    m_focusNext = -1;
-                }
-            }
-            else
-                RegisterNode(Select(item.id), item.kind == Kind::Slider ? track(row(item.index)) : row(item.index));
+            const auto target = item.kind == Kind::Slider ? track(line) : line;
+            RegisterNode(Select(item.id), target);
+            continue;
         }
+
+        auto* combo = Combo(item.id);
+        combo->RegisterFocusNodes();
+        if (m_focusNext != Select(item.id))
+            continue;
+        const auto field = at(value(line));
+        FocusNavigator::Instance().SetCurrent(combo, ComboBoxNavigation::FieldFocusId);
+        if (GamepadService::Instance().IsConnected())
+        {
+            MouseX = field.x + field.w / 2;
+            MouseY = field.y + field.h / 2;
+            GamepadService::Instance().SetPointerPosition(MouseX, MouseY);
+        }
+        m_focusNext = -1;
+    }
     if (m_tab == Tab::Controller)
         for (auto c : {Control::ShortTest, Control::LongTest})
             RegisterNode(Select(c), controlButton(c));
@@ -1496,18 +1432,21 @@ void CNewUIOptionWindow::DrawBindings()
     const auto& map     = GameConfig::GetInstance().GetGamepadSettings().bindings;
     const auto* actions = GetGamepadActionLabels();
     const bool  swapped = SDL_GetTicks() < m_swapUntil;
-    Skin::text(at({Margin + 4, 58, Width - 2 * Margin, 19}),
-               m_list.capture >= 0 ? I18N::Game::OptionsCapture
-               : swapped           ? I18N::Game::OptionsSwapped
-                                   : I18N::Game::CurrentMapping,
-               Skin::Gold);
+    const wchar_t* bindingStatus = I18N::Game::CurrentMapping;
+    if (m_list.capture >= 0)
+        bindingStatus = I18N::Game::OptionsCapture;
+    else if (swapped)
+        bindingStatus = I18N::Game::OptionsSwapped;
+    Skin::text(at({Margin + 4, 58, Width - 2 * Margin, 19}), bindingStatus, Skin::Gold);
     for (int i = 0; i < VisibleBindings; ++i)
     {
         const int  index    = m_list.first + i;
         const auto r        = binding(i);
         const bool selected = index == m_list.capture || (swapped && index == m_swappedRow);
-        Skin::box(at(r), selected ? Skin::Gold : Skin::Row,
-                  hit(r) ? Skin::Hot : (i % 2 ? Skin::Panel : Skin::Row));
+        const auto alternatingFill = i % 2 ? Skin::Panel : Skin::Row;
+        const auto rowFill = hit(r) ? Skin::Hot : alternatingFill;
+        const auto rowEdge = selected ? Skin::Gold : Skin::Row;
+        Skin::box(at(r), rowEdge, rowFill);
         Skin::text(at({r.x + 8, r.y + 2, r.w - 115, r.h - 4}), actions[index], selected ? Skin::Gold : Skin::Ivory);
         Rect badge{r.x + r.w - 97, r.y + 3, 90, r.h - 6};
         Skin::box(at(badge), Skin::Edge, Skin::Dark);
@@ -1516,11 +1455,15 @@ void CNewUIOptionWindow::DrawBindings()
     Skin::button(at(scrollButton(false)), L"\u25B2");
     Skin::button(at(scrollButton(true)), L"\u25BC");
     const bool trackActive = m_draggingBindingScroll || hit(scrollTrack());
-    Skin::fill(at({Width - Margin - 10, 105, 4, 197}), trackActive ? Skin::Hot : Skin::Row);
-    const int extent = 197 * VisibleBindings / BindingCount;
-    Skin::fill(
-        at({Width - Margin - 10, 105 + m_list.first * (197 - extent) / (BindingCount - VisibleBindings), 4, extent}),
-        Skin::Gold);
+    constexpr int trackTopPx = 105;
+    constexpr int trackHeightPx = 197;
+    constexpr int trackWidthPx = 4;
+    const int trackX = Width - Margin - 10;
+    const int extentPx = trackHeightPx * VisibleBindings / BindingCount;
+    const int travelPx = trackHeightPx - extentPx;
+    const int thumbTopPx = trackTopPx + m_list.first * travelPx / (BindingCount - VisibleBindings);
+    Skin::fill(at({trackX, trackTopPx, trackWidthPx, trackHeightPx}), trackActive ? Skin::Hot : Skin::Row);
+    Skin::fill(at({trackX, thumbTopPx, trackWidthPx, extentPx}), Skin::Gold);
     Skin::button(at(controlButton(Control::Reset)), Caption(Control::Reset));
     if (m_offlineChoice)
     {

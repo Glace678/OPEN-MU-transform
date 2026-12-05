@@ -62,8 +62,11 @@ public sealed class PacketCaptureService : IPacketCaptureService
     {
         var connections = await this.GetConnectionsAsync().ConfigureAwait(false);
         return connections.FirstOrDefault(connection => connection.ServerId == serverId
-                                                        && (string.Equals(connection.CharacterName, accountOrCharacterName, StringComparison.OrdinalIgnoreCase)
-                                                            || string.Equals(connection.AccountName, accountOrCharacterName, StringComparison.OrdinalIgnoreCase)));
+                                                        && (string.Equals(connection.CharacterName,
+                                                            accountOrCharacterName, StringComparison.OrdinalIgnoreCase)
+                                                            || string.Equals(connection.AccountName,
+                                                                accountOrCharacterName,
+                                                                StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <inheritdoc />

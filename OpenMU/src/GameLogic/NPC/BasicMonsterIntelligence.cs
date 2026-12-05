@@ -197,13 +197,15 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
         return target.IsAlive && !target.IsTeleporting && target is not Player { IsInvisible: true }
             && ReferenceEquals(target.CurrentMap, this.Monster.CurrentMap) && !target.IsAtSafezone()
             && target.IsInRange(this.Monster.Position, this.Monster.Definition.ViewRange)
-            && !(ReferenceEquals(target, this._blockedTarget) && target.Position == this._blockedAt && Environment.TickCount64 < this._retryAt);
+            && !(ReferenceEquals(target, this._blockedTarget) && target.Position == this._blockedAt
+                && Environment.TickCount64 < this._retryAt);
     }
 
     private async ValueTask TickAsync(CancellationToken token)
     {
         this.TickCancellation = token;
-        if (this.Monster.NewBucket is null || !this.Monster.IsAlive || this.Monster.IsDisposed || this.Monster.IsDisposing || this.Monster.IsWalking
+        if (this.Monster.NewBucket is null || !this.Monster.IsAlive || this.Monster.IsDisposed
+            || this.Monster.IsDisposing || this.Monster.IsWalking
             || this.Monster.Attributes[Stats.IsStunned] > 0 || this.Monster.Attributes[Stats.IsAsleep] > 0
             || !await this.CanAttackAsync().ConfigureAwait(false) || token.IsCancellationRequested)
         {

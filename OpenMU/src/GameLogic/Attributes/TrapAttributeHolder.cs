@@ -21,7 +21,8 @@ public class TrapAttributeHolder : IAttributeSystem
             { Stats.ShieldBypassChance, _ => 1.0f },
         };
 
-    private static readonly ConcurrentDictionary<MonsterDefinition, IDictionary<AttributeDefinition, float>> MonsterStatAttributesCache = new();
+    private static readonly ConcurrentDictionary<MonsterDefinition, IDictionary<AttributeDefinition,
+        float>> MonsterStatAttributesCache = new();
 
     private readonly Trap _trap;
 
@@ -77,7 +78,8 @@ public class TrapAttributeHolder : IAttributeSystem
     }
 
     /// <inheritdoc/>
-    public void AddAttributeRelationship(AttributeRelationship combination, IAttributeSystem sourceAttributeHolder, AggregateType aggregateType)
+    public void AddAttributeRelationship(AttributeRelationship combination, IAttributeSystem sourceAttributeHolder,
+        AggregateType aggregateType)
     {
         throw new NotImplementedException();
     }

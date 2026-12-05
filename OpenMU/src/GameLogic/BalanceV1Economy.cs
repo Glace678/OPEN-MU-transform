@@ -2,6 +2,12 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 模块导读
+// 审核过的物品价格、维修和商店售卖规则。
+// TryGetBuyingPrice、TryGetSellingPrice
+// 由物品估价和服务端商店调用。
+// 金额单位为 Zen；保持旧配置的回退。
+
 namespace MUnique.OpenMU.GameLogic;
 
 using MUnique.OpenMU.DataModel.Configuration;
@@ -18,7 +24,8 @@ public static class BalanceV1Economy
     public static bool TryGetBuyingPrice(Item item, GameConfiguration configuration, out long price)
     {
         price = 0;
-        if (!BalanceV1.IsEnabled(configuration) || SoloBalance.IsEnabled(configuration) || item.Definition is not { } definition)
+        if (!BalanceV1.IsEnabled(configuration) || SoloBalance.IsEnabled(configuration)
+            || item.Definition is not { } definition)
         {
             return false;
         }
@@ -58,9 +65,21 @@ public static class BalanceV1Economy
         // Valuations of enhanced/optioned descendants use the same bounded family scale,
         // including crafting contributions and repairs, not the old network-game valuation.
         var enhancement = 1 + (0.2 * Math.Min(15, (int)item.Level));
-        var options = item.ItemOptions.Sum(option => option.ItemOption?.OptionType == ItemOptionTypes.Luck ? .25
-            : option.ItemOption?.OptionType == ItemOptionTypes.Option ? .25 * Math.Clamp((int)option.Level, 0, 4)
-            : option.ItemOption?.OptionType == ItemOptionTypes.Excellent ? 1 : 0);
+        var options = item.ItemOptions.Sum(option =>
+        {
+            var optionType = option.ItemOption?.OptionType;
+            if (optionType == ItemOptionTypes.Luck)
+            {
+                return .25;
+            }
+
+            if (optionType == ItemOptionTypes.Option)
+            {
+                return .25 * Math.Clamp((int)option.Level, 0, 4);
+            }
+
+            return optionType == ItemOptionTypes.Excellent ? 1 : 0;
+        });
         price = Math.Max(1, (long)Math.Ceiling(weaponBase * enhancement * enhancement * (1 + options)));
         return true;
     }

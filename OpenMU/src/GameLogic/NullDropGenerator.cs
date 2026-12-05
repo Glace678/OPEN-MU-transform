@@ -24,7 +24,8 @@ public class NullDropGenerator : IDropGenerator
     public static IDropGenerator Instance => _instance ??= new NullDropGenerator();
 
     /// <inheritdoc />
-    public ValueTask<(IEnumerable<Item> Items, uint? Money)> GenerateItemDropsAsync(MonsterDefinition monster, int gainedExperience, Player player)
+    public ValueTask<(IEnumerable<Item> Items, uint? Money)> GenerateItemDropsAsync(MonsterDefinition monster,
+        int gainedExperience, Player player)
     {
         return ValueTask.FromResult((Enumerable.Empty<Item>(), default(uint?)));
     }

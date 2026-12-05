@@ -41,14 +41,16 @@ public static class PlugInConfigurationExtensions
     /// <returns>
     /// The custom configuration as the given specified type.
     /// </returns>
-    public static object? GetConfiguration(this PlugInConfiguration configuration, Type configurationType, ReferenceHandler? referenceHandler)
+    public static object? GetConfiguration(this PlugInConfiguration configuration, Type configurationType,
+        ReferenceHandler? referenceHandler)
     {
         if (string.IsNullOrWhiteSpace(configuration.CustomConfiguration))
         {
             return default;
         }
 
-        return JsonSerializer.Deserialize(configuration.CustomConfiguration, configurationType, CreateSerializerOptions(referenceHandler, false));
+        return JsonSerializer.Deserialize(configuration.CustomConfiguration, configurationType,
+            CreateSerializerOptions(referenceHandler, false));
     }
 
     /// <summary>
@@ -58,7 +60,8 @@ public static class PlugInConfigurationExtensions
     /// <param name="plugInConfiguration">The plug in configuration.</param>
     /// <param name="configuration">The configuration.</param>
     /// <param name="referenceHandler">The reference handler.</param>
-    public static void SetConfiguration<T>(this PlugInConfiguration plugInConfiguration, T configuration, ReferenceHandler? referenceHandler)
+    public static void SetConfiguration<T>(this PlugInConfiguration plugInConfiguration, T configuration,
+        ReferenceHandler? referenceHandler)
     {
         plugInConfiguration.CustomConfiguration = JsonSerializer.Serialize(configuration, CreateSerializerOptions(referenceHandler, true));
     }
@@ -69,7 +72,8 @@ public static class PlugInConfigurationExtensions
     /// <param name="plugInConfiguration">The plug in configuration.</param>
     /// <param name="configuration">The configuration.</param>
     /// <param name="referenceHandler">The reference handler.</param>
-    public static void SetConfiguration(this PlugInConfiguration plugInConfiguration, object configuration, ReferenceHandler? referenceHandler)
+    public static void SetConfiguration(this PlugInConfiguration plugInConfiguration, object configuration,
+        ReferenceHandler? referenceHandler)
     {
         plugInConfiguration.CustomConfiguration = JsonSerializer.Serialize(
             configuration,

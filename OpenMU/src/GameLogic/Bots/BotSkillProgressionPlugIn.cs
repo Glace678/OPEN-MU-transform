@@ -22,7 +22,9 @@ using MUnique.OpenMU.PlugIns;
 /// game enforces for human players, so a grown bot matches a freshly generated one of the same level.
 /// </summary>
 [PlugIn]
-[Display(Name = "Bot skill progression", Description = "Invests level-up stat points and teaches server-side bots new class- and level-appropriate skills as they level up.")]
+[Display(Name = "Bot skill progression",
+    Description =
+    "Invests level-up stat points and teaches server-side bots new class- and level-appropriate skills as they level up.")]
 [Guid("D1F4A7C2-6B3E-4A59-8E71-9C0D2F5B6A84")]
 public class BotSkillProgressionPlugIn : ICharacterLevelUpPlugIn
 {

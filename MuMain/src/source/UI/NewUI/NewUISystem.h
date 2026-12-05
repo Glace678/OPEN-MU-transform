@@ -1,3 +1,9 @@
+// NewUI lifecycle and visibility interface.
+// LoadMainSceneInterface acquires owned windows; unload tolerates partial construction.
+// Visibility transitions preserve game-facing hooks, including blocked closes.
+// Create the dependency windows before main-scene windows that use them.
+// Member pointers are null until the owning scene initializes them.
+
 #ifndef _NEWUISYSTEM_H_
 #define _NEWUISYSTEM_H_
 
@@ -92,9 +98,9 @@ class CNewUIStamina;
 
 class CNewUISystem
 {
-    CNewUIManager*     m_pNewUIMng;
-    CNewUI3DRenderMng* m_pNewUI3DRenderMng;
-    CNewUIHotKey*      m_pNewUIHotKey;
+    CNewUIManager*     m_pNewUIMng = nullptr;
+    CNewUI3DRenderMng* m_pNewUI3DRenderMng = nullptr;
+    CNewUIHotKey*      m_pNewUIHotKey = nullptr;
 
 public:
     ~CNewUISystem();
@@ -153,92 +159,141 @@ protected:
 
     /* Interface classes */
 private:
-    CNewUIChatInputBox*             m_pNewChatInputBox;
-    CNewUIChatLogWindow*            m_pNewChatLogWindow;
-    CNewUISystemLogWindow*          m_pNewSystemLogWindow;
-    CNewUISlideWindow*              m_pNewSlideWindow;
-    CNewUIFriendWindow*             m_pNewFriendWindow;
-    CNewUIMainFrameWindow*          m_pNewMainFrameWindow;
-    CNewUISkillList*                m_pNewSkillList;
-    CNewUIItemMng*                  m_pNewItemMng;
-    CNewUIMyInventory*              m_pNewMyInventory;
-    CNewUIInventoryExtension*       m_pNewMyInventoryExt;
-    CNewUINPCShop*                  m_pNewNPCShop;
-    CNewUIPetInfoWindow*            m_pNewPetInfoWindow;
-    CNewUIMixInventory*             m_pNewMixInventory;
-    CNewUICastleWindow*             m_pNewCastleWindow;
-    CNewUIGuardWindow*              m_pNewGuardWindow;
-    CNewUIGatemanWindow*            m_pNewGatemanWindow;
-    CNewUIGateSwitchWindow*         m_pNewGateSwitchWindow;
-    CNewUIStorageInventory*         m_pNewStorageInventory;
-    CNewUIStorageInventoryExt*      m_pNewStorageInventoryExt;
-    CNewUIGuildMakeWindow*          m_pNewGuildMakeWindow;
-    CNewUIGuildInfoWindow*          m_pNewGuildInfoWindow;
-    CNewUIMyShopInventory*          m_pNewMyShopInventory;
-    CNewUIPurchaseShopInventory*    m_pNewPurchaseShopInventory;
-    CNewUICharacterInfoWindow*      m_pNewCharacterInfoWindow;
-    CNewUIMyQuestInfoWindow*        m_pNewMyQuestInfoWindow;
-    CNewUIPartyInfoWindow*          m_pNewPartyInfoWindow;
-    CNewUIPartyListWindow*          m_pNewPartyListWindow;
-    CNewUINPCQuest*                 m_pNewNPCQuest;
-    CNewUIEnterBloodCastle*         m_pNewEnterBloodCastle;
-    CNewUIEnterDevilSquare*         m_pNewEnterDevilSquare;
-    CNewUIBloodCastle*              m_pNewBloodCastle;
-    CNewUITrade*                    m_pNewTrade;
-    CNewUIKanturu2ndEnterNpc*       m_pNewKanturu2ndEnterNpc;
-    CNewUIKanturuInfoWindow*        m_pNewKanturuInfoWindow;
-    CNewUICatapultWindow*           m_pNewCatapultWindow;
-    CNewUIChaosCastleTime*          m_pNewChaosCastleTime;
-    CNewUIBattleSoccerScore*        m_pNewBattleSoccerScore;
-    CNewUICommandWindow*            m_pNewCommandWindow;
-    CNewUIHeroPositionInfo*         m_pNewHeroPositionInfo;
-    CNewUIWindowMenu*               m_pNewWindowMenu;
-    CNewUIOptionWindow*             m_pNewOptionWindow;
-    CNewUIHelpWindow*               m_pNewHelpWindow;
-    CNewUIChatCommandWindow*        m_pNewChatCommandWindow;
-    CNewUIItemExplanationWindow*    m_pNewItemExplanationWindow;
-    CNewUISetItemExplanation*       m_pNewSetItemExplanation;
-    CNewUIQuickCommandWindow*       m_pNewQuickCommandWindow;
-    CNewUIMoveCommandWindow*        m_pNewMoveCommandWindow;
-    CNewUIDuelWindow*               m_pNewDuelWindow;
-    CNewUINameWindow*               m_pNewNameWindow;
-    CNewUISiegeWarfare*             m_pNewSiegeWarfare;
-    CNewUIItemEnduranceInfo*        m_pNewItemEnduranceInfo;
-    CNewUIBuffWindow*               m_pNewBuffWindow;
-    CNewUICursedTempleEnter*        m_pNewCursedTempleEnterWindow;
-    CNewUICursedTempleSystem*       m_pNewCursedTempleWindow;
-    CNewUICursedTempleResult*       m_pNewCursedTempleResultWindow;
-    CNewUICryWolf*                  m_pNewCryWolfInterface;
-    CNewUIMasterLevel*              m_pNewMaster_Level_Interface;
-    CNewUIGoldBowmanWindow*         m_pNewGoldBowman;
-    CNewUIGoldBowmanLena*           m_pNewGoldBowmanLena;
-    CNewUIRegistrationLuckyCoin*    m_pNewLuckyCoinRegistration;
-    CNewUIExchangeLuckyCoin*        m_pNewExchangeLuckyCoinWindow;
-    CNewUIDuelWatchWindow*          m_pNewDuelWatchWindow;
-    CNewUIDuelWatchMainFrameWindow* m_pNewDuelWatchMainFrameWindow;
-    CNewUIDuelWatchUserListWindow*  m_pNewDuelWatchUserListWindow;
+    static constexpr int PanelColumnX(int columns)
+    {
+        constexpr int panelRightX = 640;
+        constexpr int panelWidth = 190;
+        return panelRightX - panelWidth * columns;
+    }
+
+    bool LoadChatAndHudWindows();
+    bool LoadInventoryAndCastleWindows();
+    bool LoadStorageGuildAndShopWindows();
+    bool LoadQuestPartyAndTradeWindows();
+    bool LoadCombatAndMenuWindows();
+    bool LoadHelpAndTooltipWindows();
+    bool LoadOverlayAndTempleWindows();
+    bool LoadRewardAndSpectatorWindows();
+    bool LoadScenarioAndOptionalWindows();
+    bool LoadMarketAndHelperWindows();
+    void UnloadActivityWindows();
+    enum class WindowHookResult { Unhandled, Ready, Blocked };
+    WindowHookResult PrepareWindowShow(DWORD windowKey);
+    WindowHookResult ShowFriendAndInventoryWindows(DWORD windowKey);
+    WindowHookResult ShowInventoryExtensionWindows(DWORD windowKey);
+    WindowHookResult ShowCharacterPetAndQuestWindows(DWORD windowKey);
+    WindowHookResult ShowStorageAndMixWindows(DWORD windowKey);
+    WindowHookResult ShowShopAndPartyWindows(DWORD windowKey);
+    WindowHookResult ShowEventsAndCommandsWindows(DWORD windowKey);
+    WindowHookResult ShowCastleAndMasterWindows(DWORD windowKey);
+    WindowHookResult ShowHelpAndMapWindows(DWORD windowKey);
+    WindowHookResult ShowStatusAndRewardsWindows(DWORD windowKey);
+    WindowHookResult ShowSpectatorAndShopWindows(DWORD windowKey);
+    WindowHookResult ShowQuestAndScenariosWindows(DWORD windowKey);
+    WindowHookResult ShowRankingAndHelperWindows(DWORD windowKey);
+    WindowHookResult PrepareWindowHide(DWORD windowKey);
+    WindowHookResult HideFriendAndCharacterWindows(DWORD windowKey);
+    WindowHookResult HideInventoryExtensionWindows(DWORD windowKey);
+    void HideInventoryRewardWindows();
+    WindowHookResult HideInventoryWindows(DWORD windowKey);
+    WindowHookResult HideShopAndStorageWindows(DWORD windowKey);
+    WindowHookResult HidePetPartyAndQuestWindows(DWORD windowKey);
+    WindowHookResult HideCastleAndEventsWindows(DWORD windowKey);
+    WindowHookResult HideTradeAndCommandsWindows(DWORD windowKey);
+    WindowHookResult HideHelpAndMapWindows(DWORD windowKey);
+    WindowHookResult HideChatGuildAndStatusWindows(DWORD windowKey);
+    WindowHookResult HideActivitiesAndRewardsWindows(DWORD windowKey);
+    WindowHookResult HideSpectatorAndShopWindows(DWORD windowKey);
+    WindowHookResult HideQuestAndScenariosWindows(DWORD windowKey);
+    WindowHookResult HideRankingAndHelperWindows(DWORD windowKey);
+    void RepositionStatusWindows();
+
+    CNewUIChatInputBox*             m_pNewChatInputBox = nullptr;
+    CNewUIChatLogWindow*            m_pNewChatLogWindow = nullptr;
+    CNewUISystemLogWindow*          m_pNewSystemLogWindow = nullptr;
+    CNewUISlideWindow*              m_pNewSlideWindow = nullptr;
+    CNewUIFriendWindow*             m_pNewFriendWindow = nullptr;
+    CNewUIMainFrameWindow*          m_pNewMainFrameWindow = nullptr;
+    CNewUISkillList*                m_pNewSkillList = nullptr;
+    CNewUIItemMng*                  m_pNewItemMng = nullptr;
+    CNewUIMyInventory*              m_pNewMyInventory = nullptr;
+    CNewUIInventoryExtension*       m_pNewMyInventoryExt = nullptr;
+    CNewUINPCShop*                  m_pNewNPCShop = nullptr;
+    CNewUIPetInfoWindow*            m_pNewPetInfoWindow = nullptr;
+    CNewUIMixInventory*             m_pNewMixInventory = nullptr;
+    CNewUICastleWindow*             m_pNewCastleWindow = nullptr;
+    CNewUIGuardWindow*              m_pNewGuardWindow = nullptr;
+    CNewUIGatemanWindow*            m_pNewGatemanWindow = nullptr;
+    CNewUIGateSwitchWindow*         m_pNewGateSwitchWindow = nullptr;
+    CNewUIStorageInventory*         m_pNewStorageInventory = nullptr;
+    CNewUIStorageInventoryExt*      m_pNewStorageInventoryExt = nullptr;
+    CNewUIGuildMakeWindow*          m_pNewGuildMakeWindow = nullptr;
+    CNewUIGuildInfoWindow*          m_pNewGuildInfoWindow = nullptr;
+    CNewUIMyShopInventory*          m_pNewMyShopInventory = nullptr;
+    CNewUIPurchaseShopInventory*    m_pNewPurchaseShopInventory = nullptr;
+    CNewUICharacterInfoWindow*      m_pNewCharacterInfoWindow = nullptr;
+    CNewUIMyQuestInfoWindow*        m_pNewMyQuestInfoWindow = nullptr;
+    CNewUIPartyInfoWindow*          m_pNewPartyInfoWindow = nullptr;
+    CNewUIPartyListWindow*          m_pNewPartyListWindow = nullptr;
+    CNewUINPCQuest*                 m_pNewNPCQuest = nullptr;
+    CNewUIEnterBloodCastle*         m_pNewEnterBloodCastle = nullptr;
+    CNewUIEnterDevilSquare*         m_pNewEnterDevilSquare = nullptr;
+    CNewUIBloodCastle*              m_pNewBloodCastle = nullptr;
+    CNewUITrade*                    m_pNewTrade = nullptr;
+    CNewUIKanturu2ndEnterNpc*       m_pNewKanturu2ndEnterNpc = nullptr;
+    CNewUIKanturuInfoWindow*        m_pNewKanturuInfoWindow = nullptr;
+    CNewUICatapultWindow*           m_pNewCatapultWindow = nullptr;
+    CNewUIChaosCastleTime*          m_pNewChaosCastleTime = nullptr;
+    CNewUIBattleSoccerScore*        m_pNewBattleSoccerScore = nullptr;
+    CNewUICommandWindow*            m_pNewCommandWindow = nullptr;
+    CNewUIHeroPositionInfo*         m_pNewHeroPositionInfo = nullptr;
+    CNewUIWindowMenu*               m_pNewWindowMenu = nullptr;
+    CNewUIOptionWindow*             m_pNewOptionWindow = nullptr;
+    CNewUIHelpWindow*               m_pNewHelpWindow = nullptr;
+    CNewUIChatCommandWindow*        m_pNewChatCommandWindow = nullptr;
+    CNewUIItemExplanationWindow*    m_pNewItemExplanationWindow = nullptr;
+    CNewUISetItemExplanation*       m_pNewSetItemExplanation = nullptr;
+    CNewUIQuickCommandWindow*       m_pNewQuickCommandWindow = nullptr;
+    CNewUIMoveCommandWindow*        m_pNewMoveCommandWindow = nullptr;
+    CNewUIDuelWindow*               m_pNewDuelWindow = nullptr;
+    CNewUINameWindow*               m_pNewNameWindow = nullptr;
+    CNewUISiegeWarfare*             m_pNewSiegeWarfare = nullptr;
+    CNewUIItemEnduranceInfo*        m_pNewItemEnduranceInfo = nullptr;
+    CNewUIBuffWindow*               m_pNewBuffWindow = nullptr;
+    CNewUICursedTempleEnter*        m_pNewCursedTempleEnterWindow = nullptr;
+    CNewUICursedTempleSystem*       m_pNewCursedTempleWindow = nullptr;
+    CNewUICursedTempleResult*       m_pNewCursedTempleResultWindow = nullptr;
+    CNewUICryWolf*                  m_pNewCryWolfInterface = nullptr;
+    CNewUIMasterLevel*              m_pNewMaster_Level_Interface = nullptr;
+    CNewUIGoldBowmanWindow*         m_pNewGoldBowman = nullptr;
+    CNewUIGoldBowmanLena*           m_pNewGoldBowmanLena = nullptr;
+    CNewUIRegistrationLuckyCoin*    m_pNewLuckyCoinRegistration = nullptr;
+    CNewUIExchangeLuckyCoin*        m_pNewExchangeLuckyCoinWindow = nullptr;
+    CNewUIDuelWatchWindow*          m_pNewDuelWatchWindow = nullptr;
+    CNewUIDuelWatchMainFrameWindow* m_pNewDuelWatchMainFrameWindow = nullptr;
+    CNewUIDuelWatchUserListWindow*  m_pNewDuelWatchUserListWindow = nullptr;
 #ifdef PBG_ADD_INGAMESHOP_UI_MAINFRAME
-    CNewUIInGameShop* m_pNewInGameShop;
+    CNewUIInGameShop* m_pNewInGameShop = nullptr;
 #endif  //PBG_ADD_INGAMESHOP_UI_MAINFRAME
-    CNewUIDoppelGangerWindow*      m_pNewDoppelGangerWindow;
-    CNewUIDoppelGangerFrame*       m_pNewDoppelGangerFrame;
-    CNewUINPCDialogue*             m_pNewNPCDialogue;
-    CNewUIQuestProgress*           m_pNewQuestProgress;
-    CNewUIQuestProgressByEtc*      m_pNewQuestProgressByEtc;
-    CNewUIEmpireGuardianNPC*       m_pNewEmpireGuardianNPC;
-    CNewUIEmpireGuardianTimer*     m_pNewEmpireGuardianTimer;
-    CNewUIMiniMap*                 m_pNewMiniMap;
+    CNewUIDoppelGangerWindow*      m_pNewDoppelGangerWindow = nullptr;
+    CNewUIDoppelGangerFrame*       m_pNewDoppelGangerFrame = nullptr;
+    CNewUINPCDialogue*             m_pNewNPCDialogue = nullptr;
+    CNewUIQuestProgress*           m_pNewQuestProgress = nullptr;
+    CNewUIQuestProgressByEtc*      m_pNewQuestProgressByEtc = nullptr;
+    CNewUIEmpireGuardianNPC*       m_pNewEmpireGuardianNPC = nullptr;
+    CNewUIEmpireGuardianTimer*     m_pNewEmpireGuardianTimer = nullptr;
+    CNewUIMiniMap*                 m_pNewMiniMap = nullptr;
 #ifdef PBG_MOD_STAMINA_UI
-    CNewUIStamina* m_pNewUIStamina;
+    CNewUIStamina* m_pNewUIStamina = nullptr;
 #endif  //PBG_MOD_STAMINA_UI
 #ifdef PBG_ADD_GENSRANKING
-    CNewUIGensRanking* m_pNewGensRanking;
+    CNewUIGensRanking* m_pNewGensRanking = nullptr;
 #endif  //PBG_ADD_GENSRANKING
-    CNewUIUnitedMarketPlaceWindow* m_pNewUnitedMarketPlaceWindow;
-    CNewUILuckyItemWnd*            m_pNewUILuckyItemWnd;
-    CNewUIMuHelper*                m_pNewUIMuHelper;
-    CNewUIMuHelperExt*             m_pNewUIMuHelperExt;
-    CNewUIMuHelperSkillList*       m_pNewUIMuHelperSkillList;
+    CNewUIUnitedMarketPlaceWindow* m_pNewUnitedMarketPlaceWindow = nullptr;
+    CNewUILuckyItemWnd*            m_pNewUILuckyItemWnd = nullptr;
+    CNewUIMuHelper*                m_pNewUIMuHelper = nullptr;
+    CNewUIMuHelperExt*             m_pNewUIMuHelperExt = nullptr;
+    CNewUIMuHelperSkillList*       m_pNewUIMuHelperSkillList = nullptr;
 
 public:
     CNewUIChatInputBox*             GetUI_NewChatInputBox() const;

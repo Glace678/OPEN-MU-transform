@@ -21,7 +21,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="ILegacyQuestRewardPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.LegacyQuestRewardPlugIn_Name), Description = nameof(PlugInResources.LegacyQuestRewardPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.LegacyQuestRewardPlugIn_Name),
+    Description = nameof(PlugInResources.LegacyQuestRewardPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("53BEDA2A-9FE6-406D-AE6D-8E4DDDA3D73D")]
 public class LegacyQuestRewardPlugIn : ILegacyQuestRewardPlugIn
 {
@@ -48,27 +49,35 @@ public class LegacyQuestRewardPlugIn : ILegacyQuestRewardPlugIn
         switch (reward)
         {
             case QuestRewardType.LevelUpPoints:
-                await connection.SendLegacyQuestRewardAsync(receiverId, LegacyQuestReward.QuestRewardType.LevelUpPoints, (byte)value).ConfigureAwait(false);
+                await connection.SendLegacyQuestRewardAsync(receiverId, LegacyQuestReward.QuestRewardType.LevelUpPoints,
+                    (byte)value).ConfigureAwait(false);
                 break;
             case QuestRewardType.CharacterEvolutionFirstToSecond:
                 // The notification describes the receiver (the character which evolved), not the
                 // observer whose connection sends the packet.
-                await connection.SendLegacyQuestRewardAsync(receiverId, LegacyQuestReward.QuestRewardType.CharacterEvolutionFirstToSecond, (byte)((receiver.SelectedCharacter?.CharacterClass?.Number ?? 0) << 3)).ConfigureAwait(false);
+                await connection.SendLegacyQuestRewardAsync(receiverId,
+                    LegacyQuestReward.QuestRewardType.CharacterEvolutionFirstToSecond,
+                    (byte)((receiver.SelectedCharacter?.CharacterClass?.Number ?? 0) << 3)).ConfigureAwait(false);
                 break;
             case QuestRewardType.CharacterEvolutionSecondToThird:
-                await connection.SendLegacyQuestRewardAsync(receiverId, LegacyQuestReward.QuestRewardType.CharacterEvolutionSecondToThird, (byte)((receiver.SelectedCharacter?.CharacterClass?.Number ?? 0) << 3)).ConfigureAwait(false);
+                await connection.SendLegacyQuestRewardAsync(receiverId,
+                    LegacyQuestReward.QuestRewardType.CharacterEvolutionSecondToThird,
+                    (byte)((receiver.SelectedCharacter?.CharacterClass?.Number ?? 0) << 3)).ConfigureAwait(false);
                 break;
             case QuestRewardType.Attribute:
                 if (attributeReward == Stats.IsSkillComboAvailable)
                 {
-                    await connection.SendLegacyQuestRewardAsync(receiverId, LegacyQuestReward.QuestRewardType.ComboSkill, 0).ConfigureAwait(false);
+                    await connection.SendLegacyQuestRewardAsync(receiverId,
+                        LegacyQuestReward.QuestRewardType.ComboSkill, 0).ConfigureAwait(false);
                 }
 
                 if (attributeReward == Stats.PointsPerLevelUp)
                 {
                     var questLevel = this._player.GetQuestState(QuestConstants.LegacyQuestGroup)?.ActiveQuest?.MinimumCharacterLevel ?? 220;
                     var points = (this._player.Level - questLevel) * value;
-                    await connection.SendLegacyQuestRewardAsync(receiverId, LegacyQuestReward.QuestRewardType.LevelUpPointsPerLevelIncrease, (byte)points).ConfigureAwait(false);
+                    await connection.SendLegacyQuestRewardAsync(receiverId,
+                        LegacyQuestReward.QuestRewardType.LevelUpPointsPerLevelIncrease, (byte)points)
+                        .ConfigureAwait(false);
                 }
 
                 break;

@@ -17,7 +17,8 @@ using MUnique.OpenMU.PlugIns;
 /// Base class for invasion plugins.
 /// </summary>
 /// <typeparam name="TConfiguration">The concrete configuration type.</typeparam>
-public abstract class BaseInvasionPlugIn<TConfiguration> : PeriodicTaskBasePlugIn<TConfiguration, InvasionGameServerState>, IPeriodicTaskPlugIn, IObjectAddedToMapPlugIn, ISupportCustomConfiguration<TConfiguration>
+public abstract class BaseInvasionPlugIn<TConfiguration> : PeriodicTaskBasePlugIn<TConfiguration,
+    InvasionGameServerState>, IPeriodicTaskPlugIn, IObjectAddedToMapPlugIn, ISupportCustomConfiguration<TConfiguration>
     where TConfiguration : PeriodicInvasionConfiguration
 {
     /// <summary>
@@ -96,7 +97,9 @@ public abstract class BaseInvasionPlugIn<TConfiguration> : PeriodicTaskBasePlugI
     /// <param name="announceDeath">If set, a death-broadcast handler is attached to each spawned monster.</param>
     /// <param name="x">The optional fixed X coordinate.</param>
     /// <param name="y">The optional fixed Y coordinate.</param>
-    protected async ValueTask CreateMonstersAsync(IGameContext gameContext, ILogger logger, GameMap gameMap, MonsterDefinition monsterDefinition, ushort quantity, bool announceDeath = false, byte? x = null, byte? y = null)
+    protected async ValueTask CreateMonstersAsync(IGameContext gameContext, ILogger logger, GameMap gameMap,
+        MonsterDefinition monsterDefinition, ushort quantity, bool announceDeath = false, byte? x = null,
+        byte? y = null)
     {
         for (var i = 0; i < quantity; i++)
         {
@@ -106,7 +109,8 @@ public abstract class BaseInvasionPlugIn<TConfiguration> : PeriodicTaskBasePlugI
 
             if (spawnPoint is null)
             {
-                logger.LogDebug("Skipping one {Monster} on {Map}: no walkable cell found.", monsterDefinition.Designation, gameMap.Definition.Name);
+                logger.LogDebug("Skipping one {Monster} on {Map}: no walkable cell found.",
+                    monsterDefinition.Designation, gameMap.Definition.Name);
                 continue;
             }
 
@@ -167,7 +171,8 @@ public abstract class BaseInvasionPlugIn<TConfiguration> : PeriodicTaskBasePlugI
         {
             if (gameContext.Configuration.Monsters.FirstOrDefault(m => m.Number == spawn.MonsterId) is { } monsterDefinition)
             {
-                await this.CreateMonstersAsync(gameContext, logger, gameMap, monsterDefinition, spawn.Count, spawn.AnnounceDeath, spawn.X, spawn.Y).ConfigureAwait(false);
+                await this.CreateMonstersAsync(gameContext, logger, gameMap, monsterDefinition, spawn.Count,
+                    spawn.AnnounceDeath, spawn.X, spawn.Y).ConfigureAwait(false);
             }
             else
             {
@@ -222,7 +227,8 @@ public abstract class BaseInvasionPlugIn<TConfiguration> : PeriodicTaskBasePlugI
 
         try
         {
-            await player.InvokeViewPlugInAsync<IShowMessagePlugIn>(p => p.ShowMessageAsync(message, MessageType.GoldenCenter)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowMessagePlugIn>(p => p.ShowMessageAsync(message,
+                MessageType.GoldenCenter)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -257,7 +263,8 @@ public abstract class BaseInvasionPlugIn<TConfiguration> : PeriodicTaskBasePlugI
 
         try
         {
-            await player.InvokeViewPlugInAsync<IShowMessagePlugIn>(p => p.ShowMessageAsync(message, MessageType.GoldenCenter)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowMessagePlugIn>(p => p.ShowMessageAsync(message,
+                MessageType.GoldenCenter)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -346,7 +353,8 @@ public abstract class BaseInvasionPlugIn<TConfiguration> : PeriodicTaskBasePlugI
         return string.Join(", ", names);
     }
 
-    private static async Task BroadcastMonsterDeathAsync(Monster monster, GameMapDefinition? mapDefinition, DeathInformation e, IGameContext gameContext)
+    private static async Task BroadcastMonsterDeathAsync(Monster monster, GameMapDefinition? mapDefinition,
+        DeathInformation e, IGameContext gameContext)
     {
         if (mapDefinition is null)
         {
@@ -363,7 +371,8 @@ public abstract class BaseInvasionPlugIn<TConfiguration> : PeriodicTaskBasePlugI
 
                 try
                 {
-                    await player.ShowLocalizedGoldenMessageAsync(nameof(PlayerMessage.InvasionMonsterDefeated), e.KillerName, translatedMapName, monsterName).ConfigureAwait(false);
+                    await player.ShowLocalizedGoldenMessageAsync(nameof(PlayerMessage.InvasionMonsterDefeated),
+                        e.KillerName, translatedMapName, monsterName).ConfigureAwait(false);
                 }
                 catch
                 {
@@ -373,7 +382,8 @@ public abstract class BaseInvasionPlugIn<TConfiguration> : PeriodicTaskBasePlugI
         }
         catch (Exception ex)
         {
-            gameContext.LoggerFactory.CreateLogger(typeof(BaseInvasionPlugIn<TConfiguration>)).LogError(ex, "Error during invasion monster death broadcast.");
+            gameContext.LoggerFactory.CreateLogger(typeof(BaseInvasionPlugIn<TConfiguration>))
+                .LogError(ex, "Error during invasion monster death broadcast.");
         }
     }
 
@@ -528,7 +538,8 @@ public abstract class BaseInvasionPlugIn<TConfiguration> : PeriodicTaskBasePlugI
         try
         {
             var enabled = state.State != PeriodicTaskState.NotStarted;
-            await player.InvokeViewPlugInAsync<IMapEventStateUpdatePlugIn>(p => p.UpdateStateAsync(enabled, this.EventType.Value)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IMapEventStateUpdatePlugIn>(p => p.UpdateStateAsync(enabled,
+                this.EventType.Value)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

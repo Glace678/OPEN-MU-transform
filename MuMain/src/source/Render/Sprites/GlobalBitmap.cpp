@@ -1,3 +1,8 @@
+// 职责：解码、登记与回收旧式位图和 HD 替代纹理。
+// 入口：OpenJpeg、DecodeJpeg、RegisterTexture。
+// 上游：素材路径解析与 HD 层提供编码字节。
+// 下游：TurboJPEG 解码，RHI 上传 RGBA8。
+// 不变量：JPEG 上传四通道但仍标记 Components=3，保留加色混合分支。
 // GlobalBitmap.cpp: implementation of the CGlobalBitmap class.
 //
 //////////////////////////////////////////////////////////////////////
@@ -161,9 +166,11 @@ HDTextureClass HDClass(const std::wstring& filename)
         if (c >= L'A' && c <= L'Z')
             c += L'a' - L'A';
     const auto data = path.rfind(L"/data/");
-    const std::wstring_view relative = data != std::wstring::npos
-        ? std::wstring_view(path).substr(data + 6)
-        : (path.starts_with(L"data/") ? std::wstring_view(path).substr(5) : std::wstring_view(path));
+    std::wstring_view relative(path);
+    if (data != std::wstring::npos)
+        relative.remove_prefix(data + std::wstring_view(L"/data/").size());
+    else if (path.starts_with(L"data/"))
+        relative.remove_prefix(std::wstring_view(L"data/").size());
     const auto separator = relative.find(L'/');
     if (separator == std::wstring_view::npos)
         return HDTextureClass::Sprite;
@@ -748,6 +755,33 @@ bool CGlobalBitmap::OpenPackedTexture(GLuint index, const std::wstring& filename
     return decode(original, false);
 }
 
+namespace
+{
+// RHI expects RGBA8; keep the separate Components=3 marker so additive
+// JPEG effects do not become alpha-blended just because of the upload format.
+void FillJpegTextureStorage(BITMAP_t& bitmap, const std::vector<unsigned char>& rgb,
+    TextureDimensions jpeg, TextureDimensions texture)
+{
+    const auto textureBufferSize =
+        static_cast<std::size_t>(texture.width) * static_cast<std::size_t>(texture.height) * 4u;
+    bitmap.BufferStorage.resize(textureBufferSize);
+    bitmap.Buffer = bitmap.BufferStorage.data();
+    // Check the padded dimensions before decoding; untouched padding remains zero.
+    for (int row = 0; row < jpeg.height; ++row)
+    {
+        const unsigned char* srcRow = &rgb[static_cast<std::size_t>(row) * jpeg.width * 3u];
+        unsigned char*       dstRow = &bitmap.Buffer[static_cast<std::size_t>(row) * texture.width * 4u];
+        for (int col = 0; col < jpeg.width; ++col)
+        {
+            dstRow[col * 4 + 0] = srcRow[col * 3 + 0];
+            dstRow[col * 4 + 1] = srcRow[col * 3 + 1];
+            dstRow[col * 4 + 2] = srcRow[col * 3 + 2];
+            dstRow[col * 4 + 3] = 255;
+        }
+    }
+}
+}
+
 bool CGlobalBitmap::DecodeJpeg(GLuint uiBitmapIndex, const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode,
                               std::span<const std::uint8_t> jpegBuf, std::span<const std::uint8_t> original,
                               bool hd)
@@ -801,44 +835,9 @@ bool CGlobalBitmap::DecodeJpeg(GLuint uiBitmapIndex, const std::wstring& filenam
     pNewBitmap->Height     = static_cast<float>(logical.height);
     pNewBitmap->m_hdWidth  = hd ? textureWidth : 0;
     pNewBitmap->m_hdHeight = hd ? textureHeight : 0;
-    // DXP-12: RHI's texture format contract is RGBA8 always (DXGI has no 24-bit RGB format), so
-    // the RGB->RGBA expansion (alpha=255) that used to happen implicitly on the GL side (upload
-    // format=GL_RGB into an internalformat=GL_RGBA8 texture) now happens explicitly here, in the
-    // loader, so both backends receive identical RGBA8 payloads.
-    //
-    // Components stays 3, NOT 4, despite the buffer now being 4 bytes/pixel. Found the hard way
-    // (2026-08-03 runtime regression -- torch/particle effects went from additive-transparent to
-    // solid black squares): Components isn't just a byte count, it's a semantic "does this bitmap
-    // have a real per-pixel alpha channel" flag that ~8 render call sites branch on to pick blend
-    // mode / vertex color (ZzzEffectParticle.cpp:8939 EnableAlphaBlend vs EnableAlphaTest,
-    // ZzzOpenglUtil.cpp:1098, ZzzEffectPointer.cpp:96, ZzzBMD.cpp:1535/1551/1572,
-    // SideHair.cpp:55/72, EditObjects.cpp:274). JPEG source data has no alpha channel (every pixel
-    // would come out alpha=255 either way, implicit-fill or explicit) -- setting Components=4
-    // wrongly told all of those "this texture has real alpha," routing black background pixels
-    // through alpha-blend instead of additive. Components==3 for "no real alpha" / ==4 for "real
-    // alpha" is the existing tree-wide contract; RHI's buffer format is an internal upload detail
-    // that must NOT change it. (Memory accounting below no longer reads Components for this
-    // reason -- see UnloadImage's BufferStorage.size()-based fix.)
     pNewBitmap->Components = 3;
-    pNewBitmap->Ref        = 1;
-
-    const auto textureBufferSize =
-        static_cast<std::size_t>(textureWidth) * static_cast<std::size_t>(textureHeight) * 4u;
-    pNewBitmap->BufferStorage.resize(textureBufferSize);
-    pNewBitmap->Buffer = pNewBitmap->BufferStorage.data();
-    // Check the padded dimensions before decoding; untouched padding remains zero.
-    for (int row = 0; row < jpegHeight; ++row)
-    {
-        const unsigned char* srcRow = &decompressedBuffer[static_cast<std::size_t>(row) * jpegWidth * 3u];
-        unsigned char*       dstRow = &pNewBitmap->Buffer[static_cast<std::size_t>(row) * textureWidth * 4u];
-        for (int col = 0; col < jpegWidth; ++col)
-        {
-            dstRow[col * 4 + 0] = srcRow[col * 3 + 0];
-            dstRow[col * 4 + 1] = srcRow[col * 3 + 1];
-            dstRow[col * 4 + 2] = srcRow[col * 3 + 2];
-            dstRow[col * 4 + 3] = 255;
-        }
-    }
+    pNewBitmap->Ref = 1;
+    FillJpegTextureStorage(*pNewBitmap, decompressedBuffer, decoded, physical);
 
     return RegisterTexture(uiBitmapIndex, std::move(pNewBitmap), uiFilter, uiWrapMode,
                            textureClass != HDTextureClass::Sprite);

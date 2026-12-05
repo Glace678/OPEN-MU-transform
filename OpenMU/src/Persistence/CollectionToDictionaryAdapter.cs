@@ -148,7 +148,8 @@ public class CollectionToDictionaryAdapter<TKey, TClass, TPersistent, TJoin> : I
     /// <inheritdoc/>
     public bool Remove(KeyValuePair<TKey, TClass> item)
     {
-        if (this._rawCollection.FirstOrDefault(join => object.Equals(join.Key, item.Key) && EqualityComparer<TClass>.Default.Equals(join.Value, item.Value)) is { } joinItem)
+        if (this._rawCollection.FirstOrDefault(join => object.Equals(join.Key, item.Key)
+            && EqualityComparer<TClass>.Default.Equals(join.Value, item.Value)) is { } joinItem)
         {
             return this._rawCollection.Remove(joinItem);
         }

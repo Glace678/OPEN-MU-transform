@@ -1,6 +1,8 @@
-//*****************************************************************************
-// File: RegisterWin.cpp
-//*****************************************************************************
+// Registration owns the classic account-creation dialog and displays the attempted request status.
+// SubmitRegistration reads form values, validates them, and sends one request.
+// AccountRegistration owns transport and determines whether a server accepted the account.
+// The legacy client name and password limits are also validated locally; do not expand them here.
+// On success the returned account fields remain available to the initiating dialog.
 
 #include "stdafx.h"
 #include "UI/Windows/RegisterWin.h"
@@ -67,7 +69,9 @@ void CRegisterWin::Create()
 
         SafeDelete(m_pBox[i]);
         m_pBox[i] = new CUITextInputBox;
-        m_pBox[i]->Init(g_hWnd, GetPanelCanvas().TextWidth(kFieldWidth - 12), 14, (i == FIELD_NAME) ? kNameLimit : kPasswordLimit,
+        const int fieldLimit = i == FIELD_NAME ? kNameLimit : kPasswordLimit;
+        const int fieldWidth = GetPanelCanvas().TextWidth(kFieldWidth - 12);
+        m_pBox[i]->Init(g_hWnd, fieldWidth, 14, fieldLimit,
                         (i != FIELD_NAME) ? TRUE : FALSE);
         m_pBox[i]->SetBackColor(0, 0, 0, 25);
         m_pBox[i]->SetTextColor(255, 255, 230, 210);
@@ -237,61 +241,8 @@ void CRegisterWin::SubmitRegistration()
     };
     trim(name);
 
-    const int nameLength = static_cast<int>(wcslen(name));
-    const int passLength = static_cast<int>(wcslen(pass));
-
-    if (nameLength == 0)
-    {
-        SetStatus(L"\u8BF7\u8F93\u5165\u8D26\u53F7\u3002", kStatusRed[0], kStatusRed[1], kStatusRed[2]);
+    if (!ValidateRegistration(name, pass, confirm))
         return;
-    }
-
-    for (int i = 0; i < nameLength; ++i)
-    {
-        if (!IsAsciiAlphaDigit(name[i]))
-        {
-            SetStatus(L"\u8D26\u53F7\u9700\u4E3A 3-10 \u4F4D\u5B57\u6BCD\u6216\u6570\u5B57\u3002", kStatusRed[0],
-                      kStatusRed[1], kStatusRed[2]);
-            return;
-        }
-    }
-
-    if (nameLength < 3 || nameLength > kNameLimit)
-    {
-        SetStatus(L"\u8D26\u53F7\u9700\u4E3A 3-10 \u4F4D\u5B57\u6BCD\u6216\u6570\u5B57\u3002", kStatusRed[0],
-                  kStatusRed[1], kStatusRed[2]);
-        return;
-    }
-
-    if (passLength == 0)
-    {
-        SetStatus(L"\u8BF7\u8F93\u5165\u5BC6\u7801\u3002", kStatusRed[0], kStatusRed[1], kStatusRed[2]);
-        return;
-    }
-
-    if (passLength < 8 || passLength > kPasswordLimit)
-    {
-        SetStatus(L"\u5BC6\u7801\u9700\u4E3A 8-20 \u4F4D\uFF0C\u4E14\u4E0D\u80FD\u542B\u7A7A\u683C\u3002",
-                  kStatusRed[0], kStatusRed[1], kStatusRed[2]);
-        return;
-    }
-
-    for (int i = 0; i < passLength; ++i)
-    {
-        if (pass[i] < 0x21 || pass[i] > 0x7e)
-        {
-            SetStatus(L"\u5BC6\u7801\u9700\u4E3A 8-20 \u4F4D\uFF0C\u4E14\u4E0D\u80FD\u542B\u7A7A\u683C\u3002",
-                      kStatusRed[0], kStatusRed[1], kStatusRed[2]);
-            return;
-        }
-    }
-
-    if (wcscmp(pass, confirm) != 0)
-    {
-        SetStatus(L"\u4E24\u6B21\u8F93\u5165\u7684\u5BC6\u7801\u4E0D\u4E00\u81F4\u3002", kStatusRed[0], kStatusRed[1],
-                  kStatusRed[2]);
-        return;
-    }
 
     const auto result = Network::Login::PostAccountRegistration(szServerIpAddress, name, pass);
 
@@ -315,19 +266,76 @@ void CRegisterWin::SubmitRegistration()
         return;
     }
 
-    if (result.code == "duplicate")
-        SetStatus(L"\u8BE5\u8D26\u53F7\u540D\u5DF2\u5B58\u5728\uFF0C\u8BF7\u6362\u4E00\u4E2A\u3002", kStatusRed[0],
-                  kStatusRed[1], kStatusRed[2]);
-    else if (result.code == "invalid_name")
+    ShowRegistrationFailure(result.code);
+}
+
+bool CRegisterWin::ValidateRegistration(const wchar_t* name, const wchar_t* pass, const wchar_t* confirm)
+{
+    const int nameLength = static_cast<int>(wcslen(name));
+    const int passLength = static_cast<int>(wcslen(pass));
+
+    if (nameLength == 0)
+    {
+        SetStatus(L"\u8BF7\u8F93\u5165\u8D26\u53F7\u3002", kStatusRed[0], kStatusRed[1], kStatusRed[2]);
+        return false;
+    }
+
+    const bool hasValidNameLength = nameLength >= 3 && nameLength <= kNameLimit;
+    const bool hasValidNameCharacters = std::all_of(name, name + nameLength, IsAsciiAlphaDigit);
+    if (!hasValidNameLength || !hasValidNameCharacters)
+    {
         SetStatus(L"\u8D26\u53F7\u9700\u4E3A 3-10 \u4F4D\u5B57\u6BCD\u6216\u6570\u5B57\u3002", kStatusRed[0],
                   kStatusRed[1], kStatusRed[2]);
-    else if (result.code == "invalid_password")
+        return false;
+    }
+
+    if (passLength == 0)
+    {
+        SetStatus(L"\u8BF7\u8F93\u5165\u5BC6\u7801\u3002", kStatusRed[0], kStatusRed[1], kStatusRed[2]);
+        return false;
+    }
+
+    if (passLength < 8 || passLength > kPasswordLimit)
+    {
         SetStatus(L"\u5BC6\u7801\u9700\u4E3A 8-20 \u4F4D\uFF0C\u4E14\u4E0D\u80FD\u542B\u7A7A\u683C\u3002",
                   kStatusRed[0], kStatusRed[1], kStatusRed[2]);
-    else if (result.code == "password_mismatch")
+        return false;
+    }
+
+    for (int i = 0; i < passLength; ++i)
+    {
+        if (pass[i] < 0x21 || pass[i] > 0x7e)
+        {
+            SetStatus(L"\u5BC6\u7801\u9700\u4E3A 8-20 \u4F4D\uFF0C\u4E14\u4E0D\u80FD\u542B\u7A7A\u683C\u3002",
+                      kStatusRed[0], kStatusRed[1], kStatusRed[2]);
+            return false;
+        }
+    }
+
+    if (wcscmp(pass, confirm) != 0)
+    {
         SetStatus(L"\u4E24\u6B21\u8F93\u5165\u7684\u5BC6\u7801\u4E0D\u4E00\u81F4\u3002", kStatusRed[0], kStatusRed[1],
                   kStatusRed[2]);
-    else if (result.code == "error")
+        return false;
+    }
+    return true;
+}
+
+void CRegisterWin::ShowRegistrationFailure(const std::string& code)
+{
+    if (code == "duplicate")
+        SetStatus(L"\u8BE5\u8D26\u53F7\u540D\u5DF2\u5B58\u5728\uFF0C\u8BF7\u6362\u4E00\u4E2A\u3002", kStatusRed[0],
+                  kStatusRed[1], kStatusRed[2]);
+    else if (code == "invalid_name")
+        SetStatus(L"\u8D26\u53F7\u9700\u4E3A 3-10 \u4F4D\u5B57\u6BCD\u6216\u6570\u5B57\u3002", kStatusRed[0],
+                  kStatusRed[1], kStatusRed[2]);
+    else if (code == "invalid_password")
+        SetStatus(L"\u5BC6\u7801\u9700\u4E3A 8-20 \u4F4D\uFF0C\u4E14\u4E0D\u80FD\u542B\u7A7A\u683C\u3002",
+                  kStatusRed[0], kStatusRed[1], kStatusRed[2]);
+    else if (code == "password_mismatch")
+        SetStatus(L"\u4E24\u6B21\u8F93\u5165\u7684\u5BC6\u7801\u4E0D\u4E00\u81F4\u3002", kStatusRed[0], kStatusRed[1],
+                  kStatusRed[2]);
+    else if (code == "error")
         SetStatus(L"\u670D\u52A1\u5668\u6B63\u5FD9\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002", kStatusYellow[0],
                   kStatusYellow[1], kStatusYellow[2]);
     else
@@ -360,23 +368,28 @@ void CRegisterWin::RenderControls()
     g_pRenderText->SetTextColor(CLRDW_WHITE);
 
     // Row labels (right-aligned in the left column).
-    g_pRenderText->RenderText(canvas.TextX(baseX + kLabelX), baseY + kRowY[0] + 7, L"\u8D26\u53F7", canvas.TextWidth(kLabelWidth), 14, RT3_SORT_RIGHT);
-    g_pRenderText->RenderText(canvas.TextX(baseX + kLabelX), baseY + kRowY[1] + 7, L"\u5BC6\u7801", canvas.TextWidth(kLabelWidth), 14, RT3_SORT_RIGHT);
-    g_pRenderText->RenderText(canvas.TextX(baseX + kLabelX), baseY + kRowY[2] + 7, L"\u786E\u8BA4\u5BC6\u7801", canvas.TextWidth(kLabelWidth), 14,
+    g_pRenderText->RenderText(canvas.TextX(baseX + kLabelX), baseY + kRowY[0] + 7, L"\u8D26\u53F7",
+                              canvas.TextWidth(kLabelWidth), 14, RT3_SORT_RIGHT);
+    g_pRenderText->RenderText(canvas.TextX(baseX + kLabelX), baseY + kRowY[1] + 7, L"\u5BC6\u7801",
+                              canvas.TextWidth(kLabelWidth), 14, RT3_SORT_RIGHT);
+    g_pRenderText->RenderText(canvas.TextX(baseX + kLabelX), baseY + kRowY[2] + 7, L"\u786E\u8BA4\u5BC6\u7801",
+                              canvas.TextWidth(kLabelWidth), 14,
                               RT3_SORT_RIGHT);
 
     // Rules hint.
     g_pRenderText->SetTextColor(200, 200, 200, 200);
     g_pRenderText->RenderText(
         canvas.TextX(baseX + 24), baseY + kHintY,
-        L"\u8D26\u53F7 3-10 \u4F4D\u5B57\u6BCD\u6216\u6570\u5B57\uFF1B\u5BC6\u7801 8-20 \u4F4D\u4E14\u4E0D\u542B\u7A7A\u683C",
+        L"\u8D26\u53F7 3-10 \u4F4D\u5B57\u6BCD\u6216\u6570\u5B57\uFF1B"
+        L"\u5BC6\u7801 8-20 \u4F4D\u4E14\u4E0D\u542B\u7A7A\u683C",
         canvas.TextWidth(285), 26, RT3_SORT_LEFT_FIT);
 
     // Status line.
     if (m_status[0] != L'\0')
     {
         g_pRenderText->SetTextColor(255, m_statusColorRgb[0], m_statusColorRgb[1], m_statusColorRgb[2]);
-        g_pRenderText->RenderText(canvas.TextX(baseX + 14), baseY + kStatusY, m_status, canvas.TextWidth(301), 15, RT3_SORT_LEFT_FIT);
+        g_pRenderText->RenderText(canvas.TextX(baseX + 14), baseY + kStatusY, m_status,
+                                  canvas.TextWidth(301), 15, RT3_SORT_LEFT_FIT);
     }
 
     g_pRenderText->SetTextColor(CLRDW_WHITE);

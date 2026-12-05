@@ -40,7 +40,7 @@ class TestS07ReleaseDeploymentAndCredentialSanitization(unittest.TestCase):
         self.assertTrue(audit_ps["is_ps51_compatible"])
 
         # 2. Audit sidecar credentials cleanup in start_client.ps1
-        start_client = os.path.join(self.REPO_ROOT, "start_client.ps1")
+        start_client = os.path.join(self.REPO_ROOT, "tools", "ops", "start_client.ps1")
         audit_sidecar = SecurityScanner.audit_sidecar_credentials_lifecycle(start_client)
         self.assertTrue(audit_sidecar["exists"])
         self.assertTrue(audit_sidecar["has_finally_cleanup"])

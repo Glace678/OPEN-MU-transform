@@ -124,7 +124,8 @@ public partial class {className} : {fullName}, IIdentifiable, IConvertibleTo<{cl
 
         var collectionProperties = virtualNavigationProperties
             .Where(p => p.PropertyType.IsGenericType
-                        && (p.PropertyType.GetGenericTypeDefinition() == typeof(ICollection<>) || p.PropertyType.GetGenericTypeDefinition() == typeof(IList<>))
+                        && (p.PropertyType.GetGenericTypeDefinition() == typeof(ICollection<>)
+                            || p.PropertyType.GetGenericTypeDefinition() == typeof(IList<>))
                         && !p.PropertyType.GenericTypeArguments[0].IsPrimitive);
 
         foreach (var property in collectionProperties)

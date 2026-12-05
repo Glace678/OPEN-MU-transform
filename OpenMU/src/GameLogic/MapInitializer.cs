@@ -30,7 +30,8 @@ public class MapInitializer : IMapInitializer
     /// <param name="logger">The logger.</param>
     /// <param name="dropGenerator">The drop generator.</param>
     /// <param name="configurationChangeMediator">The configuration change mediator.</param>
-    public MapInitializer(GameConfiguration configuration, ILogger<MapInitializer> logger, IDropGenerator dropGenerator, IConfigurationChangeMediator? configurationChangeMediator)
+    public MapInitializer(GameConfiguration configuration, ILogger<MapInitializer> logger, IDropGenerator dropGenerator,
+        IConfigurationChangeMediator? configurationChangeMediator)
     {
         this._dropGenerator = dropGenerator;
         this._configurationChangeMediator = configurationChangeMediator;
@@ -196,12 +197,15 @@ public class MapInitializer : IMapInitializer
         if (monsterDef.ObjectKind == NpcObjectKind.Monster)
         {
             this._logger.LogDebug("Creating monster {spawn}", spawnArea);
-            npc = new Monster(spawnArea, monsterDef, createdMap, dropGenerator ?? this._dropGenerator, intelligence ?? new BasicMonsterIntelligence(), this.PlugInManager, this.PathFinderPool, eventStateProvider, this._configuration);
+            npc = new Monster(spawnArea, monsterDef, createdMap, dropGenerator ?? this._dropGenerator, intelligence
+                ?? new BasicMonsterIntelligence(), this.PlugInManager, this.PathFinderPool, eventStateProvider,
+                this._configuration);
         }
         else if (monsterDef.ObjectKind == NpcObjectKind.Guard)
         {
             this._logger.LogDebug("Creating guard {spawn}", spawnArea);
-            npc = new Monster(spawnArea, monsterDef, createdMap, NullDropGenerator.Instance, intelligence ?? new GuardIntelligence(), this.PlugInManager, this.PathFinderPool, eventStateProvider);
+            npc = new Monster(spawnArea, monsterDef, createdMap, NullDropGenerator.Instance, intelligence
+                ?? new GuardIntelligence(), this.PlugInManager, this.PathFinderPool, eventStateProvider);
         }
         else if (monsterDef.ObjectKind == NpcObjectKind.Trap)
         {
@@ -216,7 +220,8 @@ public class MapInitializer : IMapInitializer
         else if (monsterDef.ObjectKind == NpcObjectKind.Destructible)
         {
             this._logger.LogDebug("Creating destructible {spawn}", spawnArea);
-            npc = new Destructible(spawnArea, monsterDef, createdMap, eventStateProvider, dropGenerator ?? this._dropGenerator, this.PlugInManager!);
+            npc = new Destructible(spawnArea, monsterDef, createdMap, eventStateProvider, dropGenerator
+                ?? this._dropGenerator, this.PlugInManager!);
         }
         else if (monsterDef.MerchantStore is not null)
         {
@@ -405,7 +410,8 @@ public class MapInitializer : IMapInitializer
         }
         catch (Exception ex)
         {
-            this._logger.LogError(ex, $"Could not create npc intelligence for monster {monsterDefinition.Designation}, type name {monsterDefinition.IntelligenceTypeName}");
+            this._logger.LogError(ex,
+                $"Could not create npc intelligence for monster {monsterDefinition.Designation}, type name {monsterDefinition.IntelligenceTypeName}");
         }
 
         return null;

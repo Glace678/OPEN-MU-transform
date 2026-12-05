@@ -16,7 +16,8 @@ using MUnique.OpenMU.PlugIns;
 /// Drives the weekly Castle Siege state cycle.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegePlugIn_Name), Description = nameof(PlugInResources.CastleSiegePlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegePlugIn_Name), Description = nameof(
+    PlugInResources.CastleSiegePlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("B7F62FA9-59E6-49E9-B499-0358A14957CF")]
 public class CastleSiegePlugIn : IPeriodicTaskPlugIn, IObjectAddedToMapPlugIn, IObjectRemovedFromMapPlugIn, IPlayerStateChangedPlugIn
 {
@@ -475,7 +476,8 @@ public class CastleSiegePlugIn : IPeriodicTaskPlugIn, IObjectAddedToMapPlugIn, I
 
         if (context.SentReadyCountdownMinutes.Add(remainingMinutes))
         {
-            await context.GameContext.ShowGlobalLocalizedMessageAsync(MessageType.GoldenCenter, "CastleSiegeStartsInFormat", remainingMinutes).ConfigureAwait(false);
+            await context.GameContext.ShowGlobalLocalizedMessageAsync(MessageType.GoldenCenter,
+                "CastleSiegeStartsInFormat", remainingMinutes).ConfigureAwait(false);
         }
     }
 

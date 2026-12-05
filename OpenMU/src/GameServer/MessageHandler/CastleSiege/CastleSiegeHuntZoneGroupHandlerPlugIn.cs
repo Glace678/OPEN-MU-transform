@@ -12,7 +12,9 @@ using MUnique.OpenMU.PlugIns;
 /// Packet handler for Castle Siege hunting-zone packets with the 0xB9 identifier.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeHuntZoneGroupHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeHuntZoneGroupHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeHuntZoneGroupHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeHuntZoneGroupHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("87916020-23B1-494A-AC41-58AF2BB19DE1")]
 internal sealed class CastleSiegeHuntZoneGroupHandlerPlugIn : GroupPacketHandlerPlugIn
 {

@@ -23,23 +23,29 @@ public class ItemConsumeAction
     /// <param name="inventoryTargetSlot">The inventory target slot.</param>
     /// <param name="fruitUsage">The fruit usage.</param>
     public ValueTask HandleConsumeRequestAsync(Player player, byte inventorySlot, byte inventoryTargetSlot, FruitUsage fruitUsage)
-        => player.RunPersistenceExclusiveAsync(() => this.HandleConsumeRequestCoreAsync(player, inventorySlot, inventoryTargetSlot, fruitUsage));
+        => player.RunPersistenceExclusiveAsync(() => this.HandleConsumeRequestCoreAsync(player, inventorySlot,
+            inventoryTargetSlot, fruitUsage));
 
-    private async ValueTask HandleConsumeRequestCoreAsync(Player player, byte inventorySlot, byte inventoryTargetSlot, FruitUsage fruitUsage)
+    private async ValueTask HandleConsumeRequestCoreAsync(Player player, byte inventorySlot, byte inventoryTargetSlot,
+        FruitUsage fruitUsage)
     {
         var item = player.Inventory?.GetItem(inventorySlot);
         if (item?.Definition is null)
         {
-            await player.InvokeViewPlugInAsync<IRequestedItemConsumptionFailedPlugIn>(p => p.RequestedItemConsumptionFailedAsync()).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IRequestedItemConsumptionFailedPlugIn>(
+                p => p.RequestedItemConsumptionFailedAsync()).ConfigureAwait(false);
             return;
         }
 
-        var consumeHandler = player.GameContext.PlugInManager.GetStrategy<ItemIdentifier, IItemConsumeHandlerPlugIn>(new ItemIdentifier(item.Definition.Number, item.Definition.Group))
-                      ?? player.GameContext.PlugInManager.GetStrategy<ItemIdentifier, IItemConsumeHandlerPlugIn>(new ItemIdentifier(null, item.Definition.Group));
+        var consumeHandler = player.GameContext.PlugInManager.GetStrategy<ItemIdentifier,
+            IItemConsumeHandlerPlugIn>(new ItemIdentifier(item.Definition.Number, item.Definition.Group))
+                      ?? player.GameContext.PlugInManager.GetStrategy<ItemIdentifier,
+                          IItemConsumeHandlerPlugIn>(new ItemIdentifier(null, item.Definition.Group));
 
         if (consumeHandler is null && item.Definition.Skill is { } && !item.IsWearable())
         {
-            consumeHandler = player.GameContext.PlugInManager.GetStrategy<ItemIdentifier, IItemConsumeHandlerPlugIn>(ItemConstants.AllScrolls);
+            consumeHandler = player.GameContext.PlugInManager.GetStrategy<ItemIdentifier,
+                IItemConsumeHandlerPlugIn>(ItemConstants.AllScrolls);
         }
 
         if (consumeHandler is null && item.Definition.ConsumeEffect is { })
@@ -49,7 +55,8 @@ public class ItemConsumeAction
 
         if (consumeHandler is null)
         {
-            await player.InvokeViewPlugInAsync<IRequestedItemConsumptionFailedPlugIn>(p => p.RequestedItemConsumptionFailedAsync()).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IRequestedItemConsumptionFailedPlugIn>(
+                p => p.RequestedItemConsumptionFailedAsync()).ConfigureAwait(false);
             await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.UsingThisItemNotImplemented)).ConfigureAwait(false);
             return;
         }
@@ -68,7 +75,8 @@ public class ItemConsumeAction
 
         if (!await consumeHandler.ConsumeItemAsync(player, item, targetItem, fruitUsage).ConfigureAwait(false))
         {
-            await player.InvokeViewPlugInAsync<IRequestedItemConsumptionFailedPlugIn>(p => p.RequestedItemConsumptionFailedAsync()).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IRequestedItemConsumptionFailedPlugIn>(
+                p => p.RequestedItemConsumptionFailedAsync()).ConfigureAwait(false);
             return;
         }
 
@@ -78,7 +86,8 @@ public class ItemConsumeAction
         }
         else
         {
-            await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(item, true)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(item,
+                true)).ConfigureAwait(false);
         }
 
         player.GameContext.PlugInManager.GetPlugInPoint<IItemConsumedPlugIn>()?.ItemConsumed(player, item, targetItem);

@@ -15,7 +15,8 @@ using MUnique.OpenMU.Web.Shared.Services;
 public class ValueListFieldBuilder : BaseComponentBuilder, IComponentBuilder
 {
     /// <inheritdoc/>
-    public int BuildComponent(object model, PropertyInfo propertyInfo, RenderTreeBuilder builder, int currentIndex, IChangeNotificationService notificationService)
+    public int BuildComponent(object model, PropertyInfo propertyInfo, RenderTreeBuilder builder, int currentIndex,
+        IChangeNotificationService notificationService)
         => this.BuiltItemTableField(model, builder, propertyInfo, currentIndex, notificationService);
 
     /// <inheritdoc/>
@@ -27,12 +28,14 @@ public class ValueListFieldBuilder : BaseComponentBuilder, IComponentBuilder
         && propertyInfo.PropertyType.GenericTypeArguments[0] is { IsValueType: true, } valueType
         && valueType.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IParsable<>));
 
-    private int BuiltItemTableField(object model, RenderTreeBuilder builder, PropertyInfo propertyInfo, int i, IChangeNotificationService notificationService)
+    private int BuiltItemTableField(object model, RenderTreeBuilder builder, PropertyInfo propertyInfo, int i,
+        IChangeNotificationService notificationService)
     {
         var method = this.GetType().GetMethods(BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.FlattenHierarchy)
             .Where(m => m.Name == nameof(this.BuildField))
             .First(m => m.ContainsGenericParameters && m.GetGenericArguments().Length == 2)
-            .MakeGenericMethod(propertyInfo.PropertyType, typeof(ValueTable<>).MakeGenericType(propertyInfo.PropertyType.GenericTypeArguments[0]));
+            .MakeGenericMethod(propertyInfo.PropertyType, typeof(ValueTable<>).MakeGenericType(
+                propertyInfo.PropertyType.GenericTypeArguments[0]));
         var parameters = new[] { model, propertyInfo, builder, i, notificationService };
         return (int)method.Invoke(this, parameters)!;
     }

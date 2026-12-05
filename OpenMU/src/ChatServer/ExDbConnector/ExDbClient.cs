@@ -172,7 +172,8 @@ public class ExDbClient
         }
         catch (Exception exception)
         {
-            this._logger.LogError(exception, $"An error occurred while processing an incoming packet from ExDB: {this._packetBuffer.AsString()}");
+            this._logger.LogError(exception,
+                $"An error occurred while processing an incoming packet from ExDB: {this._packetBuffer.AsString()}");
         }
     }
 
@@ -210,7 +211,8 @@ public class ExDbClient
         }
 
         Extract(packet.Span);
-        this._logger.LogDebug($"Received request to invite {clientName} to chat room {roomId}, Client-ID: {clientPlayerId}, Server-ID: {clientServerId}");
+        this._logger.LogDebug(
+            $"Received request to invite {clientName} to chat room {roomId}, Client-ID: {clientPlayerId}, Server-ID: {clientServerId}");
         if (await this._chatServer.RegisterClientAsync(roomId, clientName).ConfigureAwait(false) is { } authentication)
         {
             await this.SendAuthenticationAsync(authentication, null, clientPlayerId, clientServerId, type).ConfigureAwait(false);
@@ -262,12 +264,14 @@ public class ExDbClient
         var friendAuthentication = await this._chatServer.RegisterClientAsync(roomId, friendName).ConfigureAwait(false);
         if (requesterAuthentication is not null)
         {
-            await this.SendAuthenticationAsync(requesterAuthentication, friendAuthentication, clientPlayerId, clientServerId, requesterAuthentication.Index).ConfigureAwait(false);
+            await this.SendAuthenticationAsync(requesterAuthentication, friendAuthentication, clientPlayerId,
+                clientServerId, requesterAuthentication.Index).ConfigureAwait(false);
         }
 
         if (friendAuthentication is not null)
         {
-            await this.SendAuthenticationAsync(friendAuthentication, requesterAuthentication, friendPlayerId, friendServerId, friendAuthentication.Index).ConfigureAwait(false);
+            await this.SendAuthenticationAsync(friendAuthentication, requesterAuthentication, friendPlayerId,
+                friendServerId, friendAuthentication.Index).ConfigureAwait(false);
         }
     }
 
@@ -279,9 +283,11 @@ public class ExDbClient
     /// <param name="clientId">The client identifier on the server where the client plays on.</param>
     /// <param name="serverId">The server identifier where the client plays on.</param>
     /// <param name="type">The type. Usually 0 for the player who requested the chat and 1 for the other player.</param>
-    private async ValueTask SendAuthenticationAsync(ChatServerAuthenticationInfo authenticationInfo, ChatServerAuthenticationInfo? friendAuthenticationInfo, ushort clientId, ushort serverId, byte type)
+    private async ValueTask SendAuthenticationAsync(ChatServerAuthenticationInfo authenticationInfo,
+        ChatServerAuthenticationInfo? friendAuthenticationInfo, ushort clientId, ushort serverId, byte type)
     {
-        this._logger.LogDebug("Registered client {ClientName} with index {Index}.", authenticationInfo.ClientName, authenticationInfo.Index);
+        this._logger.LogDebug("Registered client {ClientName} with index {Index}.", authenticationInfo.ClientName,
+            authenticationInfo.Index);
         var token = uint.Parse(authenticationInfo.AuthenticationToken);
         uint friendToken = 0;
         if (friendAuthenticationInfo != null)

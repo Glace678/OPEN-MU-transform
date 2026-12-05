@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// Packet handler for extended item move packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ItemMoveExtendedHandlerPlugIn_Name), Description = nameof(PlugInResources.ItemMoveExtendedHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ItemMoveExtendedHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.ItemMoveExtendedHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("F68AFB2B-CEE0-420E-89F2-30694045ED46")]
 [MinimumClient(106, 3, ClientLanguage.Invariant)]
 internal class ItemMoveExtendedHandlerPlugIn : IPacketHandlerPlugIn
@@ -40,6 +42,7 @@ internal class ItemMoveExtendedHandlerPlugIn : IPacketHandlerPlugIn
         ItemMoveRequestExtended message = packet;
 
         // we don't transmit the item binary data anymore in this extended message.
-        await this._moveAction.MoveItemAsync(player, message.FromSlot, message.FromStorage.Convert(), message.ToSlot, message.ToStorage.Convert()).ConfigureAwait(false);
+        await this._moveAction.MoveItemAsync(player, message.FromSlot, message.FromStorage.Convert(), message.ToSlot,
+            message.ToStorage.Convert()).ConfigureAwait(false);
     }
 }

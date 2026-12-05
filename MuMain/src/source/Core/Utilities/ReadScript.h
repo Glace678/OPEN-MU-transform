@@ -1,3 +1,12 @@
+// 职责：为历史 SMD/配置加载器读取数字、名称和标点。
+// 入口：GetToken；SMDFile 由调用者打开和关闭。
+// 上游：模型导入、物品脚本和地图配置。
+// 下游：ReadScript.cpp 实现字符扫描。
+// 不变量：历史调用点的缓冲和读取游标互不共享，保留原截断及推回行为。
+#pragma once
+
+#include <cstdio>
+
 enum SMDToken
 {
     NAME,
@@ -11,126 +20,18 @@ enum SMDToken
     SMD_ERROR
 };
 
-static FILE*    SMDFile;
-static float    TokenNumber;
-static char     TokenString[256];
-static SMDToken CurrentToken;
-
-static SMDToken GetToken()
+namespace Core::Script
 {
-    int ch;
-    TokenString[0] = '\0';
-    do
-    {
-        if ((ch = fgetc(SMDFile)) == EOF)
-            return END;
-        if (ch == '/')
-        {
-            const int next = fgetc(SMDFile);
-            if (next != '/')
-            {
-                if (next != EOF)
-                    ungetc(next, SMDFile);
-                break;
-            }
+SMDToken ReadToken(std::FILE* file, float& number, char (&text)[256], SMDToken& token);
+}
 
-            while ((ch = fgetc(SMDFile)) != '\n' && ch != EOF)
-            {
-                // Skip the rest of the comment.
-            }
-            if (ch == EOF)
-            {
-                return END;
-            }
-        }
-    } while (isspace(ch));
+// Keep independent state for each translation unit that uses the legacy interface.
+[[maybe_unused]] static std::FILE* SMDFile;
+[[maybe_unused]] static float TokenNumber;
+[[maybe_unused]] static char TokenString[256];
+[[maybe_unused]] static SMDToken CurrentToken;
 
-    char *p, TempString[100];
-    switch (ch)
-    {
-        case '#':
-            return CurrentToken = COMMAND;
-        case ';':
-            return CurrentToken = SEMICOLON;
-        case ',':
-            return CurrentToken = COMMA;
-        case '{':
-            return CurrentToken = LBRACKET;
-        case '}':
-            return CurrentToken = RBRACKET;
-        case '0':
-        case '1':
-        case '2':
-        case '3':
-        case '4':
-        case '5':
-        case '6':
-        case '7':
-        case '8':
-        case '9':
-        case '.':
-        case '-': {
-            ungetc(ch, SMDFile);
-            p                         = TempString;
-            char* const tempStringEnd = TempString + sizeof(TempString) - 1;
-            while (p < tempStringEnd && ((ch = getc(SMDFile)) != EOF) && (ch == '.' || isdigit(ch) || ch == '-'))
-            {
-                *p++ = ch;
-            }
-            *p = 0;
-            if (p == tempStringEnd)
-            {
-                while (((ch = getc(SMDFile)) != EOF) && (ch == '.' || isdigit(ch) || ch == '-'))
-                {
-                    // discard the remaining digits of an over-long number
-                }
-            }
-
-            TokenNumber = (float)atof(TempString);
-            //			sscanf(TempString," %f ",&TokenNumber);
-            return CurrentToken = NUMBER;
-        }
-        case '"':
-            p = TokenString;
-            {
-                char* const tokenEnd = TokenString + sizeof(TokenString) - 1;
-                while (p < tokenEnd && ((ch = getc(SMDFile)) != EOF) && ch != '"')
-                {
-                    *p++ = ch;
-                }
-                if (p == tokenEnd && ch != '"')
-                {
-                    while (((ch = getc(SMDFile)) != EOF) && ch != '"')
-                    {
-                        // discard over-long quoted input
-                    }
-                }
-            }
-            if (ch != '"')
-                ungetc(ch, SMDFile);
-            *p                  = 0;
-            return CurrentToken = NAME;
-        default:
-            if (isalpha(ch))
-            {
-                p                    = TokenString;
-                char* const tokenEnd = TokenString + sizeof(TokenString) - 1;
-                *p++                 = ch;
-                while (p < tokenEnd && ((ch = getc(SMDFile)) != EOF) && (ch == '.' || ch == '_' || isalnum(ch)))
-                {
-                    *p++ = ch;
-                }
-                if (p == tokenEnd)
-                {
-                    while (((ch = getc(SMDFile)) != EOF) && (ch == '.' || ch == '_' || isalnum(ch)))
-                    {
-                        // discard over-long identifier
-                    }
-                }
-                ungetc(ch, SMDFile);
-                *p                  = 0;
-                return CurrentToken = NAME;
-            }
-            return CurrentToken = SMD_ERROR;
-    }
+[[maybe_unused]] static SMDToken GetToken()
+{
+    return Core::Script::ReadToken(SMDFile, TokenNumber, TokenString, CurrentToken);
 }

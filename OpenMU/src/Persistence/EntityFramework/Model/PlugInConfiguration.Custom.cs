@@ -9,7 +9,8 @@ using MUnique.OpenMU.DataModel;
 /// <summary>
 /// Custom additions to the generated <see cref="PlugInConfiguration"/>.
 /// </summary>
-internal partial class PlugInConfiguration : IAssignable, IAssignable<MUnique.OpenMU.PlugIns.PlugInConfiguration>, ICloneable<MUnique.OpenMU.PlugIns.PlugInConfiguration>
+internal partial class PlugInConfiguration : IAssignable, IAssignable<MUnique.OpenMU.PlugIns.PlugInConfiguration>,
+    ICloneable<MUnique.OpenMU.PlugIns.PlugInConfiguration>
 {
     /// <inheritdoc />
     public virtual MUnique.OpenMU.PlugIns.PlugInConfiguration Clone(DataModel.Configuration.GameConfiguration gameConfiguration)
@@ -29,7 +30,8 @@ internal partial class PlugInConfiguration : IAssignable, IAssignable<MUnique.Op
     }
 
     /// <inheritdoc />
-    public virtual void AssignValuesOf(MUnique.OpenMU.PlugIns.PlugInConfiguration other, MUnique.OpenMU.DataModel.Configuration.GameConfiguration gameConfiguration)
+    public virtual void AssignValuesOf(MUnique.OpenMU.PlugIns.PlugInConfiguration other,
+        MUnique.OpenMU.DataModel.Configuration.GameConfiguration gameConfiguration)
     {
         this.TypeId = other.TypeId;
         this.IsActive = other.IsActive;

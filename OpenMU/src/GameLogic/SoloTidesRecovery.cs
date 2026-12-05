@@ -32,7 +32,8 @@ internal static class SoloTidesRecovery
                 2 => (0.31, 290),
                 _ => (0.41, 480),
             };
-            rule = new Rule((fraction + (level * 0.012)) * (complex ? 0.78 : 1), limit, complex ? 2.25 : 1.5, complex ? BalanceV1.PotionGroup.Complex : BalanceV1.PotionGroup.Health);
+            rule = new Rule((fraction + (level * 0.012)) * (complex ? 0.78 : 1), limit, complex ? 2.25 : 1.5,
+                complex ? BalanceV1.PotionGroup.Complex : BalanceV1.PotionGroup.Health);
             return true;
         }
 

@@ -335,7 +335,9 @@ public sealed class BuffHandler
         }
         catch (InvalidOperationException ex)
         {
-            this._player.Logger.LogDebug(ex, "Bot '{Name}' encountered a concurrent modification while inspecting active effects on target.", this._player.Name);
+            this._player.Logger.LogDebug(ex,
+                "Bot '{Name}' encountered a concurrent modification while inspecting active effects on target.",
+                this._player.Name);
             return true;
         }
     }

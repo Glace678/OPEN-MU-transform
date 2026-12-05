@@ -1,3 +1,8 @@
+// 职责：用有界插值与结构张量沿边重制 OZJ/OZT 纹理。
+// 入口：RemasterTexture、RestoreAdditiveBlackFromSource。
+// 上游：HDAssetCache 与离线烘焙器。
+// 下游：TurboJPEG 和原格式编码；不会创建 GL 纹理。
+// 不变量：RGB 邻域边界、透明边缘与加色纹理黑色均保留原规则。
 #include "TextureHDRemaster.h"
 
 #include "turbojpeg.h"
@@ -244,42 +249,79 @@ std::vector<Axis> Coordinates(int source, int scale)
 // Compute a coarse oriented structure tensor on the source grid. The signed
 // integer key chooses a diagonal along the structure's tangent; its magnitude
 // controls how much bounded piecewise-linear interpolation replaces bilinear.
-std::vector<std::int8_t> Diagonals(const Image& im)
+struct SignalGradient
 {
-    const int w = im.width, h = im.height;
-    Bytes luminance(static_cast<std::size_t>(w) * h);
-    for (std::size_t i = 0; i < luminance.size(); ++i)
+    int x;
+    int y;
+};
+
+SignalGradient Gradient(const Bytes& signal, int x, int y, int width, int height, int stride, int channel)
+{
+    const auto right = Offset(std::min(x + 1, width - 1), y, width, stride);
+    const auto left = Offset(std::max(x - 1, 0), y, width, stride);
+    const auto below = Offset(x, std::min(y + 1, height - 1), width, stride);
+    const auto above = Offset(x, std::max(y - 1, 0), width, stride);
+    return {signal[right + channel] - signal[left + channel],
+            signal[below + channel] - signal[above + channel]};
+}
+
+template <bool rgba>
+std::int8_t TensorDiagonal(const Image& im, const Bytes& luminance, int x, int y)
+{
+    constexpr int minEdgeEnergy = 256;
+    constexpr int maxDiagonalInfluence = 7;
+    constexpr int directionalScale = 16;
+    constexpr int alphaChannel = 3;
+    int xx = 0;
+    int yy = 0;
+    int xy = 0;
+    for (int dy = 0; dy < 2; ++dy)
     {
-        const Byte* rgb = im.pixels.data() + i * 3;
-        luminance[i] = static_cast<Byte>((77 * rgb[0] + 150 * rgb[1] + 29 * rgb[2] + 128) >> 8);
-    }
-    std::vector<std::int8_t> result(luminance.size(), 0);
-    for (int y = 0; y + 1 < h; ++y)
-    {
-        for (int x = 0; x + 1 < w; ++x)
+        for (int dx = 0; dx < 2; ++dx)
         {
-            int xx = 0, yy = 0, xy = 0;
-            for (int dy = 0; dy < 2; ++dy)
-            {
-                for (int dx = 0; dx < 2; ++dx)
-                {
-                    const int px = x + dx, py = y + dy;
-                    const int gx = luminance[Offset(std::min(px + 1, w - 1), py, w, 1)]
-                                 - luminance[Offset(std::max(px - 1, 0), py, w, 1)];
-                    const int gy = luminance[Offset(px, std::min(py + 1, h - 1), w, 1)]
-                                 - luminance[Offset(px, std::max(py - 1, 0), w, 1)];
-                    xx += gx * gx; yy += gy * gy; xy += gx * gy;
-                }
-            }
-            const int energy = xx + yy;
-            if (energy >= 256)
-            {
-                const int influence = std::min(7, 16 * std::abs(xy) / energy);
-                result[Offset(x, y, w, 1)] = static_cast<std::int8_t>(xy > 0 ? -influence : influence);
-            }
+            const auto signal = Gradient(luminance, x + dx, y + dy, im.width, im.height, 1, 0);
+            SignalGradient alpha{};
+            if constexpr (rgba)
+                alpha = Gradient(im.pixels, x + dx, y + dy, im.width, im.height, 4, alphaChannel);
+            xx += signal.x * signal.x + alpha.x * alpha.x;
+            yy += signal.y * signal.y + alpha.y * alpha.y;
+            xy += signal.x * signal.y + alpha.x * alpha.y;
         }
     }
-    return result;
+    const int energy = xx + yy;
+    if (energy < minEdgeEnergy)
+        return 0;
+    const int influence = std::min(maxDiagonalInfluence, directionalScale * std::abs(xy) / energy);
+    return static_cast<std::int8_t>(xy > 0 ? -influence : influence);
+}
+
+enum class SignalChannels { Rgb, Rgba };
+
+template <SignalChannels mode>
+std::vector<std::int8_t> Diagonals(const Image& im)
+{
+    constexpr int redLumaWeight = 77;
+    constexpr int greenLumaWeight = 150;
+    constexpr int blueLumaWeight = 29;
+    constexpr int lumaRounding = 128;
+    constexpr int channelMax = 255;
+    constexpr bool rgba = mode == SignalChannels::Rgba;
+    const int pixelStride = rgba ? 4 : 3;
+
+    Bytes signal(static_cast<std::size_t>(im.width) * im.height);
+    for (std::size_t i = 0; i < signal.size(); ++i)
+    {
+        const auto* pixel = im.pixels.data() + i * pixelStride;
+        const int weighted = redLumaWeight * pixel[0] + greenLumaWeight * pixel[1] + blueLumaWeight * pixel[2];
+        const int luma = (weighted + lumaRounding) >> 8;
+        signal[i] = static_cast<Byte>(rgba ? (luma * pixel[3] + channelMax / 2) / channelMax : luma);
+    }
+
+    std::vector<std::int8_t> diagonals(signal.size(), 0);
+    for (int y = 0; y + 1 < im.height; ++y)
+        for (int x = 0; x + 1 < im.width; ++x)
+            diagonals[Offset(x, y, im.width, 1)] = TensorDiagonal<rgba>(im, signal, x, y);
+    return diagonals;
 }
 
 std::array<int, 4> InterpolationWeights(int rawX, int rawY, int den, int diagonal, bool steepen = true)
@@ -337,84 +379,95 @@ void SharpenBounded(const Bytes& base, const Bytes& minBound, const Bytes& maxBo
                 const int center = base[dst + c];
                 const int detail = 25 * center - sum25;
                 const int sharpened = center + (detail * 3 + (detail >= 0 ? 32 : -32)) / 64;
-                out[dst + c] = static_cast<Byte>(
-                    std::clamp(sharpened, static_cast<int>(minBound[idx * 3 + c]), static_cast<int>(maxBound[idx * 3 + c])));
+                const int minimum = minBound[idx * 3 + c];
+                const int maximum = maxBound[idx * 3 + c];
+                out[dst + c] = static_cast<Byte>(std::clamp(sharpened, minimum, maximum));
             }
         }
     }
 }
 
-std::vector<std::int8_t> DiagonalsRgba(const Image& im)
+struct RgbBounds
 {
-    const int w = im.width, h = im.height;
-    Bytes signal(static_cast<std::size_t>(w) * h);
-    for (std::size_t i = 0; i < signal.size(); ++i)
+    Bytes low;
+    Bytes high;
+};
+
+void MeasureRgbPixel(const Image& im, std::span<const Byte> original, int x, int y, RgbBounds& bounds)
+{
+    constexpr int channels = 3;
+    constexpr Byte maxIntensity = 255;
+    const auto pixel = Offset(x, y, im.width, channels);
+    for (int channel = 0; channel < channels; ++channel)
+        bounds.low[pixel + channel] = maxIntensity;
+
+    const int left = std::max(0, x - 1);
+    const int right = std::min(im.width - 1, x + 1);
+    const int top = std::max(0, y - 1);
+    const int bottom = std::min(im.height - 1, y + 1);
+    for (int sampleY = top; sampleY <= bottom; ++sampleY)
     {
-        const Byte* p = im.pixels.data() + i * 4;
-        const int luma = (77 * p[0] + 150 * p[1] + 29 * p[2] + 128) >> 8;
-        signal[i] = static_cast<Byte>((luma * p[3] + 127) / 255);
-    }
-    std::vector<std::int8_t> result(signal.size(), 0);
-    for (int y = 0; y + 1 < h; ++y)
-    {
-        for (int x = 0; x + 1 < w; ++x)
+        for (int sampleX = left; sampleX <= right; ++sampleX)
         {
-            int xx = 0, yy = 0, xy = 0;
-            for (int dy = 0; dy < 2; ++dy)
+            const auto sampleOffset = Offset(sampleX, sampleY, im.width, channels);
+            for (int channel = 0; channel < channels; ++channel)
             {
-                for (int dx = 0; dx < 2; ++dx)
-                {
-                    const int px = x + dx, py = y + dy;
-                    const int gx = signal[Offset(std::min(px + 1, w - 1), py, w, 1)]
-                                 - signal[Offset(std::max(px - 1, 0), py, w, 1)];
-                    const int gy = signal[Offset(px, std::min(py + 1, h - 1), w, 1)]
-                                 - signal[Offset(px, std::max(py - 1, 0), w, 1)];
-                    const int gax = im.pixels[Offset(std::min(px + 1, w - 1), py, w, 4) + 3]
-                                  - im.pixels[Offset(std::max(px - 1, 0), py, w, 4) + 3];
-                    const int gay = im.pixels[Offset(px, std::min(py + 1, h - 1), w, 4) + 3]
-                                  - im.pixels[Offset(px, std::max(py - 1, 0), w, 4) + 3];
-                    xx += gx * gx + gax * gax;
-                    yy += gy * gy + gay * gay;
-                    xy += gx * gy + gax * gay;
-                }
-            }
-            const int energy = xx + yy;
-            if (energy >= 256)
-            {
-                const int influence = std::min(7, 16 * std::abs(xy) / energy);
-                result[Offset(x, y, w, 1)] = static_cast<std::int8_t>(xy > 0 ? -influence : influence);
+                const auto sample = original[sampleOffset + channel];
+                bounds.low[pixel + channel] = std::min(bounds.low[pixel + channel], sample);
+                bounds.high[pixel + channel] = std::max(bounds.high[pixel + channel], sample);
             }
         }
     }
-    return result;
+}
+
+RgbBounds MeasureRgbNeighborhood(const Image& im, std::span<const Byte> original)
+{
+    RgbBounds bounds{Bytes(im.pixels.size()), Bytes(im.pixels.size())};
+    for (int y = 0; y < im.height; ++y)
+        for (int x = 0; x < im.width; ++x)
+            MeasureRgbPixel(im, original, x, y, bounds);
+    return bounds;
+}
+
+struct RgbaSample
+{
+    std::int64_t alpha = 0;
+    std::array<std::int64_t, 3> premultiplied{};
+    bool allOpaque = true;
+};
+
+RgbaSample BlendRgba(const Image& image, const std::array<std::size_t, 4>& taps,
+    const std::array<int, 4>& weights, Byte* minimum, Byte* maximum)
+{
+    constexpr int alphaChannel = 3;
+    constexpr Byte opaque = 255;
+    RgbaSample output;
+    for (std::size_t tap = 0; tap < taps.size(); ++tap)
+    {
+        const auto* pixel = image.pixels.data() + taps[tap];
+        const Byte sourceAlpha = pixel[alphaChannel];
+        output.allOpaque = output.allOpaque && (sourceAlpha == opaque);
+        const auto alpha = static_cast<std::int64_t>(sourceAlpha) * weights[tap];
+        output.alpha += alpha;
+        for (int channel = 0; channel < alphaChannel; ++channel)
+        {
+            output.premultiplied[channel] += static_cast<std::int64_t>(pixel[channel]) * alpha;
+            if (sourceAlpha)
+            {
+                minimum[channel] = std::min(minimum[channel], pixel[channel]);
+                maximum[channel] = std::max(maximum[channel], pixel[channel]);
+            }
+        }
+    }
+    return output;
 }
 
 void UpscaleRgb(const Image& im, std::span<const Byte> original, Image& out, int scale)
 {
     const auto x = Coordinates(im.width, scale), y = Coordinates(im.height, scale);
-    const auto slopes = Diagonals(im);
+    const auto slopes = Diagonals<SignalChannels::Rgb>(im);
     const int den = 2 * scale, divisor = 16 * den * den;
-    Bytes lo(im.pixels.size()), hi(im.pixels.size());
-    for (int iy = 0; iy < im.height; ++iy)
-    {
-        for (int ix = 0; ix < im.width; ++ix)
-        {
-            const auto p = Offset(ix, iy, im.width, 3);
-            for (int c = 0; c < 3; ++c)
-            {
-                lo[p + c] = 255;
-                for (int yy = std::max(0, iy - 1); yy <= std::min(im.height - 1, iy + 1); ++yy)
-                {
-                    for (int xx = std::max(0, ix - 1); xx <= std::min(im.width - 1, ix + 1); ++xx)
-                    {
-                        const auto sample = original[Offset(xx, yy, im.width, 3) + c];
-                        lo[p + c] = std::min(lo[p + c], sample);
-                        hi[p + c] = std::max(hi[p + c], sample);
-                    }
-                }
-            }
-        }
-    }
+    const auto bounds = MeasureRgbNeighborhood(im, original);
     Bytes base(out.pixels.size());
     Bytes minBound(out.pixels.size()), maxBound(out.pixels.size());
     for (int oy = 0; oy < out.height; ++oy)
@@ -436,11 +489,10 @@ void UpscaleRgb(const Image& im, std::span<const Byte> original, Image& out, int
                 int sum = 0;
                 for (std::size_t k = 0; k < p.size(); ++k)
                     sum += im.pixels[p[k] + c] * weights[k];
-                minBound[dst + c] = allBlack ? 0 : lo[p[0] + c];
-                maxBound[dst + c] = allBlack ? 0 : hi[p[0] + c];
+                minBound[dst + c] = allBlack ? 0 : bounds.low[p[0] + c];
+                maxBound[dst + c] = allBlack ? 0 : bounds.high[p[0] + c];
                 base[dst + c] = static_cast<Byte>(std::clamp((sum + divisor / 2) / divisor,
-                                                             static_cast<int>(minBound[dst + c]),
-                                                             static_cast<int>(maxBound[dst + c])));
+                    static_cast<int>(minBound[dst + c]), static_cast<int>(maxBound[dst + c])));
             }
         }
     }
@@ -451,7 +503,7 @@ void UpscaleRgb(const Image& im, std::span<const Byte> original, Image& out, int
 void UpscaleRgba(const Image& im, Image& out, int scale)
 {
     const auto x = Coordinates(im.width, scale), y = Coordinates(im.height, scale);
-    const auto slopes = DiagonalsRgba(im);
+    const auto slopes = Diagonals<SignalChannels::Rgba>(im);
     const int den = 2 * scale, divisor = 16 * den * den;
     const std::size_t totalPixels = static_cast<std::size_t>(out.width) * out.height;
     Bytes minBound(totalPixels * 3, 255), maxBound(totalPixels * 3, 0), opaqueMask(totalPixels, 0);
@@ -467,32 +519,15 @@ void UpscaleRgba(const Image& im, Image& out, int scale)
             const auto w = InterpolationWeights(fx, fy, den, diag);
             const std::size_t pixIdx = static_cast<std::size_t>(oy) * out.width + ox;
             const auto dst = pixIdx * 4;
-            std::int64_t alpha = 0;
-            std::array<std::int64_t, 3> premul{};
-            bool allOpaque = true;
-            for (std::size_t k = 0; k < p.size(); ++k)
-            {
-                const Byte srcA = im.pixels[p[k] + 3];
-                allOpaque = allOpaque && (srcA == 255);
-                const std::int64_t a = static_cast<std::int64_t>(srcA) * w[k];
-                alpha += a;
-                for (int c = 0; c < 3; ++c)
-                {
-                    premul[c] += static_cast<std::int64_t>(im.pixels[p[k] + c]) * a;
-                    if (srcA)
-                    {
-                        minBound[pixIdx * 3 + c] = std::min(minBound[pixIdx * 3 + c], im.pixels[p[k] + c]);
-                        maxBound[pixIdx * 3 + c] = std::max(maxBound[pixIdx * 3 + c], im.pixels[p[k] + c]);
-                    }
-                }
-            }
+            const auto bound = pixIdx * 3;
+            const auto sample = BlendRgba(im, p, w, minBound.data() + bound, maxBound.data() + bound);
+            const auto alpha = sample.alpha;
             out.pixels[dst + 3] = static_cast<Byte>((alpha + divisor / 2) / divisor);
-            if (alpha && out.pixels[dst + 3])
-            {
-                for (int c = 0; c < 3; ++c)
-                    out.pixels[dst + c] = static_cast<Byte>((premul[c] + alpha / 2) / alpha);
-                opaqueMask[pixIdx] = allOpaque ? 1 : 0;
-            }
+            if (!alpha || !out.pixels[dst + 3])
+                continue;
+            for (int c = 0; c < 3; ++c)
+                out.pixels[dst + c] = static_cast<Byte>((sample.premultiplied[c] + alpha / 2) / alpha);
+            opaqueMask[pixIdx] = sample.allOpaque ? 1 : 0;
         }
     }
     const Bytes base = out.pixels;
@@ -580,6 +615,26 @@ void EncodeTga(const Image& hd, std::span<const Byte> original, Bytes& bytes)
         }
     }
 }
+
+void ApplyBlackMask(const Bytes& black, const Image& native, int scale, std::span<Byte> hdRgb,
+    int width, int height)
+{
+    const auto x = Coordinates(native.width, scale), y = Coordinates(native.height, scale);
+    for (int oy = 0; oy < height; ++oy)
+    {
+        const auto top = Offset(0, y[oy].a, native.width, 1);
+        const auto bottom = Offset(0, y[oy].b, native.width, 1);
+        for (int ox = 0; ox < width; ++ox)
+        {
+            const auto a = x[ox].a, b = x[ox].b;
+            if (black[top + a] && black[top + b] && black[bottom + a] && black[bottom + b])
+            {
+                const auto i = Offset(ox, oy, width, 3);
+                hdRgb[i] = hdRgb[i + 1] = hdRgb[i + 2] = 0;
+            }
+        }
+    }
+}
 }
 
 bool RestoreAdditiveBlackFromSource(std::span<const Byte> source, std::span<Byte> hdRgb,
@@ -602,21 +657,7 @@ bool RestoreAdditiveBlackFromSource(std::span<const Byte> source, std::span<Byte
         }
         if (!hasBlack)
             return true;
-        const auto x = Coordinates(native.width, scale), y = Coordinates(native.height, scale);
-        for (int oy = 0; oy < height; ++oy)
-        {
-            const auto top = Offset(0, y[oy].a, native.width, 1);
-            const auto bottom = Offset(0, y[oy].b, native.width, 1);
-            for (int ox = 0; ox < width; ++ox)
-            {
-                const auto a = x[ox].a, b = x[ox].b;
-                if (black[top + a] && black[top + b] && black[bottom + a] && black[bottom + b])
-                {
-                    const auto i = Offset(ox, oy, width, 3);
-                    hdRgb[i] = hdRgb[i + 1] = hdRgb[i + 2] = 0;
-                }
-            }
-        }
+        ApplyBlackMask(black, native, scale, hdRgb, width, height);
         return true;
     }
     catch (const std::exception&)

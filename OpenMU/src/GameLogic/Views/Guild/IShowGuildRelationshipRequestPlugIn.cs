@@ -15,5 +15,6 @@ public interface IShowGuildRelationshipRequestPlugIn : IViewPlugIn
     /// <param name="requestingGuildMaster">The guild master which is requesting the relationship change.</param>
     /// <param name="relationshipType">The type of relationship being requested.</param>
     /// <param name="requestType">The type of request (join/leave).</param>
-    ValueTask ShowRequestAsync(Player requestingGuildMaster, GuildRelationshipType relationshipType, GuildRelationshipRequestType requestType);
+    ValueTask ShowRequestAsync(Player requestingGuildMaster, GuildRelationshipType relationshipType,
+        GuildRelationshipRequestType requestType);
 }

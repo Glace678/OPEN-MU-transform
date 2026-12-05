@@ -104,24 +104,28 @@ public sealed class BloodCastleContext : MiniGameContext
     {
         if (this._winner is not null)
         {
-            await player.InvokeViewPlugInAsync<IShowDialogPlugIn>(p => p.ShowDialogAsync(DialogCategoryMain, (byte)DialogNumber.EventFinished)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowDialogPlugIn>(p => p.ShowDialogAsync(DialogCategoryMain,
+                (byte)DialogNumber.EventFinished)).ConfigureAwait(false);
             return;
         }
 
         if (!this.IsEventRunning)
         {
-            await player.InvokeViewPlugInAsync<IShowDialogPlugIn>(p => p.ShowDialogAsync(DialogCategoryMain, (byte)DialogNumber.EventNotRunning)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowDialogPlugIn>(p => p.ShowDialogAsync(DialogCategoryMain,
+                (byte)DialogNumber.EventNotRunning)).ConfigureAwait(false);
             return;
         }
 
         if (!await this.TryRemoveQuestItemFromPlayerAsync(player).ConfigureAwait(false))
         {
-            await player.InvokeViewPlugInAsync<IShowDialogPlugIn>(p => p.ShowDialogAsync(DialogCategoryMain, (byte)DialogNumber.EventQuestItemMissing)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowDialogPlugIn>(p => p.ShowDialogAsync(DialogCategoryMain,
+                (byte)DialogNumber.EventQuestItemMissing)).ConfigureAwait(false);
             return;
         }
 
         this._winner = player;
-        await player.InvokeViewPlugInAsync<IShowDialogPlugIn>(p => p.ShowDialogAsync(DialogCategoryMain, (byte)DialogNumber.EventWinner)).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<IShowDialogPlugIn>(p => p.ShowDialogAsync(DialogCategoryMain,
+            (byte)DialogNumber.EventWinner)).ConfigureAwait(false);
         this.FinishEvent();
     }
 
@@ -147,7 +151,8 @@ public sealed class BloodCastleContext : MiniGameContext
     }
 
     /// <inheritdoc />
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Catching all Exceptions.")]
     protected override async void OnDestructibleDied(object? sender, DeathInformation e)
     {
         try
@@ -161,7 +166,8 @@ public sealed class BloodCastleContext : MiniGameContext
 
             if (destructible.Definition.Number == StatueOfSaintNumber)
             {
-                await this.ShowGoldenMessageAsync(nameof(PlayerMessage.BloodCastleCrystalStatusDestroyed), e.KillerName ?? string.Empty).ConfigureAwait(false);
+                await this.ShowGoldenMessageAsync(nameof(PlayerMessage.BloodCastleCrystalStatusDestroyed), e.KillerName
+                    ?? string.Empty).ConfigureAwait(false);
             }
             else if (destructible.Definition.Number == CastleGateNumber)
             {
@@ -229,7 +235,8 @@ public sealed class BloodCastleContext : MiniGameContext
             scoreList.Add((
                 state.Player.Name,
                 state.Score,
-                this.Definition.Rewards.FirstOrDefault(r => r.RewardType == MiniGameRewardType.Experience && (r.Rank is null || r.Rank == rank))?.RewardAmount ?? 0,
+                this.Definition.Rewards.FirstOrDefault(r => r.RewardType == MiniGameRewardType.Experience
+                    && (r.Rank is null || r.Rank == rank))?.RewardAmount ?? 0,
                 givenMoney));
 
             await this.TryRemoveQuestItemFromPlayerAsync(state.Player).ConfigureAwait(false);
@@ -237,7 +244,8 @@ public sealed class BloodCastleContext : MiniGameContext
 
         this._highScoreTable = scoreList.AsReadOnly();
 
-        await this.SaveRankingAsync(sortedFinishers.Select(state => (state.Rank, state.Player.SelectedCharacter!, state.Score))).ConfigureAwait(false);
+        await this.SaveRankingAsync(sortedFinishers.Select(state => (state.Rank, state.Player.SelectedCharacter!,
+            state.Score))).ConfigureAwait(false);
         await base.GameEndedAsync(finishers).ConfigureAwait(false);
     }
 
@@ -248,7 +256,8 @@ public sealed class BloodCastleContext : MiniGameContext
         {
             var isSuccessful = this._winner is not null;
             var score = table.First(t => t.Name == player.Name);
-            await player.InvokeViewPlugInAsync<IBloodCastleScoreTableViewPlugin>(p => p.ShowScoreTableAsync(isSuccessful, score.Name, score.Score, score.BonusExp, score.BonusMoney)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IBloodCastleScoreTableViewPlugin>(p => p.ShowScoreTableAsync(
+                isSuccessful, score.Name, score.Score, score.BonusExp, score.BonusMoney)).ConfigureAwait(false);
         }
     }
 

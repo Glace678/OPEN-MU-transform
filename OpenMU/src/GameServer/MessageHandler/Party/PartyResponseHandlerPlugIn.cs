@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for party response packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.PartyResponseHandlerPlugIn_Name), Description = nameof(PlugInResources.PartyResponseHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.PartyResponseHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.PartyResponseHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("bd1e7c33-a80e-439f-b8e2-b2c22a68126b")]
 internal class PartyResponseHandlerPlugIn : IPacketHandlerPlugIn
 {

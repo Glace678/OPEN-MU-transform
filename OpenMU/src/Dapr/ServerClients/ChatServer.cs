@@ -102,7 +102,8 @@ public class ChatServer : IChatServer
     {
         try
         {
-            return await this._daprClient.InvokeMethodAsync<ushort>(this._targetAppId, nameof(IChatServer.CreateChatRoomAsync)).ConfigureAwait(false);
+            return await this._daprClient.InvokeMethodAsync<ushort>(this._targetAppId,
+                nameof(IChatServer.CreateChatRoomAsync)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

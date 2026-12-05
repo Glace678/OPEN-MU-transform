@@ -69,7 +69,7 @@ Useful when placing fixed camera shots or noting positions for screenshots.
 
 #### Login Scene
 Tunes the login scene only. Defaults come from `LoginSceneCameraDefaults`
-in `src/source/CameraMove.h`.
+in `../src/source/Camera/CameraMove.h`.
 
 | Control | What it changes | When you'd use it |
 |---------|-----------------|-------------------|
@@ -139,7 +139,7 @@ radius - see [Camera System §3](camera-system.md#what-persists).
 
 If you want to keep a tuned set of values, copy them out of the DevEditor
 and feed them into the relevant `CameraConfig::For…` factory in
-`src/source/Camera/CameraConfig.h`.
+`../src/source/Camera/CameraConfig.h`.
 
 ---
 

@@ -1,4 +1,10 @@
 // Licensed under the MIT License. See LICENSE in the project root.
+// 模块导读
+// 维护在线玩家叙事状态与有界战斗记录。
+// Battle、Sample
+// 由事件插件写入并由 StoryCapture 获取快照。
+// 锁内更新击杀计数、游标和接触窗口。
+
 namespace MUnique.OpenMU.GameServer.Narrative;
 
 using System.Runtime.CompilerServices;
@@ -52,11 +58,13 @@ internal sealed class StorySession
         {
             this._active?.Cancel();
             this._active = null;
-            if (leave) { this._audience = false; this.Enabled = false; this.Online = false; this.ClearBattle(); this._hero = default; this.Language=null; this.NativePanel=false; }
+            if (leave) { this._audience = false; this.Enabled = false; this.Online = false; this.ClearBattle(
+                ); this._hero = default; this.Language=null; this.NativePanel=false; }
         }
     }
 
-    internal bool Hears(Guid hero) { lock (this._sync) return this.Enabled && this._audience && hero == this._hero && this.Scope != "family"; }
+    internal bool Hears(Guid hero) { lock (this._sync) return this.Enabled && this._audience && hero == this._hero
+        && this.Scope != "family"; }
     internal void SetAudience(bool on) { lock (this._sync) this._audience = on; }
     internal bool TryStage(Guid hero, bool receive)
     {
@@ -88,8 +96,7 @@ internal sealed class StorySession
             if (i == this._contacts.Length) { i=this._contactHead++ & 7; this._contacts[i]=(id,0,false); }
             var c = this._contacts[i];
             var count = c.Count >= 180 ? 1 : c.Count + 1;
-            CombatMarkKind? mark = !won ? CombatMarkKind.Defeat :
-                strong || c.Hostile ? CombatMarkKind.Victory : count % 6 == 0 ? CombatMarkKind.HostileClash : null;
+            var mark = GetCombatMark(won, strong, c.Hostile, count);
             this._contacts[i] = (id,count,mark is CombatMarkKind.Defeat or CombatMarkKind.HostileClash);
             if (mark is { } m)
             {
@@ -99,7 +106,8 @@ internal sealed class StorySession
             }
 
             this._lastHit = Environment.TickCount64;
-            if (this._armed || this._lastHit-this._lastCue < 30000 || (mark == null && this._kills%3 != 0)) return false;
+            if (this._armed || this._lastHit-this._lastCue < 30000 || (mark == null
+                && this._kills%3 != 0)) return false;
             return this._armed = true;
         }
     }
@@ -161,5 +169,20 @@ internal sealed class StorySession
             if (ReferenceEquals(this._active, request)) this._active = null;
             request.Dispose();
         }
+    }
+
+    private static CombatMarkKind? GetCombatMark(bool won, bool strong, bool hostile, int contacts)
+    {
+        if (!won)
+        {
+            return CombatMarkKind.Defeat;
+        }
+
+        if (strong || hostile)
+        {
+            return CombatMarkKind.Victory;
+        }
+
+        return contacts % 6 == 0 ? CombatMarkKind.HostileClash : null;
     }
 }

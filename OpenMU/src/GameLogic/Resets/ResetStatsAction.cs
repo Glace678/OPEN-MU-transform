@@ -69,7 +69,8 @@ public class ResetStatsAction
 
             if (this._player.Level < configuration.RequiredLevel)
             {
-                await this.ShowMessageAsync(nameof(PlayerMessage.RequiredLevelForStatReset), configuration.RequiredLevel).ConfigureAwait(false);
+                await this.ShowMessageAsync(nameof(PlayerMessage.RequiredLevelForStatReset),
+                    configuration.RequiredLevel).ConfigureAwait(false);
                 return;
             }
 
@@ -127,7 +128,8 @@ public class ResetStatsAction
     {
         if (this._player.Money < configuration.RequiredMoney)
         {
-            await this.ShowMessageAsync(nameof(PlayerMessage.NotEnoughMoneyForStatReset), configuration.RequiredMoney).ConfigureAwait(false);
+            await this.ShowMessageAsync(nameof(PlayerMessage.NotEnoughMoneyForStatReset), configuration.RequiredMoney)
+                .ConfigureAwait(false);
             return false;
         }
 
@@ -147,14 +149,16 @@ public class ResetStatsAction
 
             if (requiredItem is null)
             {
-                await this.ShowMessageAsync(nameof(PlayerMessage.NotEnoughItemsForStatReset), 1, requiredDefinition.Name).ConfigureAwait(false);
+                await this.ShowMessageAsync(nameof(PlayerMessage.NotEnoughItemsForStatReset), 1,
+                    requiredDefinition.Name).ConfigureAwait(false);
                 return false;
             }
         }
 
         if (configuration.RequiredMoney > 0 && !this._player.TryRemoveMoney(configuration.RequiredMoney))
         {
-            await this.ShowMessageAsync(nameof(PlayerMessage.NotEnoughMoneyForStatReset), configuration.RequiredMoney).ConfigureAwait(false);
+            await this.ShowMessageAsync(nameof(PlayerMessage.NotEnoughMoneyForStatReset), configuration.RequiredMoney)
+                .ConfigureAwait(false);
             return false;
         }
 
@@ -165,7 +169,8 @@ public class ResetStatsAction
                 if (requiredItem.IsStackable() && requiredItem.Durability > 1)
                 {
                     requiredItem.Durability -= 1;
-                    await this._player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(requiredItem, false)).ConfigureAwait(false);
+                    await this._player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(
+                        p => p.ItemDurabilityChangedAsync(requiredItem, false)).ConfigureAwait(false);
                 }
                 else
                 {
@@ -190,7 +195,8 @@ public class ResetStatsAction
     {
         var homeMapDef = this._player.SelectedCharacter!.CharacterClass!.HomeMap;
         if (homeMapDef is { }
-            && await this._player.GameContext.GetMapAsync((ushort)homeMapDef.Number).ConfigureAwait(false) is { SafeZoneSpawnGate: { } spawnGate })
+            && await this._player.GameContext.GetMapAsync((ushort)homeMapDef.Number)
+                .ConfigureAwait(false) is { SafeZoneSpawnGate: { } spawnGate })
         {
             await this._player.WarpToAsync(spawnGate).ConfigureAwait(false);
         }
@@ -198,7 +204,8 @@ public class ResetStatsAction
 
     private async ValueTask UpdateClientStatsAsync()
     {
-        await this._player.InvokeViewPlugInAsync<IUpdateCharacterBaseStatsPlugIn>(p => p.UpdateCharacterBaseStatsAsync()).ConfigureAwait(false);
+        await this._player.InvokeViewPlugInAsync<IUpdateCharacterBaseStatsPlugIn>(p => p.UpdateCharacterBaseStatsAsync(
+            )).ConfigureAwait(false);
         await this._player.InvokeViewPlugInAsync<IUpdateCharacterStatsPlugIn>(p => p.UpdateCharacterStatsAsync()).ConfigureAwait(false);
     }
 

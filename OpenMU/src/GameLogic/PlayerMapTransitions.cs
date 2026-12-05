@@ -78,7 +78,8 @@ internal sealed class PlayerMapTransitions
             var previous = player.Position;
             player.Position = target;
 
-            await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(player, player, teleportSkill, true), true).ConfigureAwait(false);
+            await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(player,
+                player, teleportSkill, true), true).ConfigureAwait(false);
 
             await Task.Delay(300).ConfigureAwait(false);
 
@@ -87,11 +88,13 @@ internal sealed class PlayerMapTransitions
                 return;
             }
 
-            await player.ForEachWorldObserverAsync<IObjectsOutOfScopePlugIn>(p => p.ObjectsOutOfScopeAsync(player.GetAsEnumerable()), false).ConfigureAwait(false);
+            await player.ForEachWorldObserverAsync<IObjectsOutOfScopePlugIn>(p => p.ObjectsOutOfScopeAsync(
+                player.GetAsEnumerable()), false).ConfigureAwait(false);
 
             await Task.Delay(1500).ConfigureAwait(false);
 
-            if (Volatile.Read(ref this._teleportGeneration) == generation && player.IsAlive && player.CurrentMap == originMap && originMap is not null)
+            if (Volatile.Read(ref this._teleportGeneration) == generation && player.IsAlive
+                && player.CurrentMap == originMap && originMap is not null)
             {
                 await player.InvokeViewPlugInAsync<ITeleportPlugIn>(p => p.ShowTeleportedAsync()).ConfigureAwait(false);
 
@@ -142,7 +145,8 @@ internal sealed class PlayerMapTransitions
 
             await this._movement.StopWalkingAsync().ConfigureAwait(false);
 
-            await player.ForEachWorldObserverAsync<IObjectsOutOfScopePlugIn>(p => p.ObjectsOutOfScopeAsync(player.GetAsEnumerable()), false).ConfigureAwait(false);
+            await player.ForEachWorldObserverAsync<IObjectsOutOfScopePlugIn>(p => p.ObjectsOutOfScopeAsync(
+                player.GetAsEnumerable()), false).ConfigureAwait(false);
 
             if (Volatile.Read(ref this._teleportGeneration) == generation && player.IsAlive)
             {
@@ -248,7 +252,8 @@ internal sealed class PlayerMapTransitions
         }
 
         player.ThrowNotInitializedProperty(player.SelectedCharacter is null, nameof(player.SelectedCharacter));
-        player.SelectedCharacter.ThrowNotInitializedProperty(player.SelectedCharacter.CurrentMap is null, nameof(player.SelectedCharacter.CurrentMap));
+        player.SelectedCharacter.ThrowNotInitializedProperty(player.SelectedCharacter.CurrentMap is null,
+            nameof(player.SelectedCharacter.CurrentMap));
         await this.PlaceAtGateAsync(gate).ConfigureAwait(false);
         player.ClearRespawnAfterDeathToken();
 
@@ -256,7 +261,9 @@ internal sealed class PlayerMapTransitions
         {
             // Older clients use a separate packet for the respawn, while newer don't.
             // It requires a slightly different logic.
-            player.CurrentMap = await player.GameContext.GetMapAsync(player.SelectedCharacter!.CurrentMap!.Number.ToUnsigned()).ConfigureAwait(false) ?? throw new InvalidOperationException("Current map not found.");
+            player.CurrentMap = await player.GameContext.GetMapAsync(
+                player.SelectedCharacter!.CurrentMap!.Number.ToUnsigned()).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("Current map not found.");
             await respawnPlugIn.RespawnAsync().ConfigureAwait(false);
             await player.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.EnteredWorld).ConfigureAwait(false);
             player.IsAlive = true;
@@ -282,7 +289,8 @@ internal sealed class PlayerMapTransitions
     {
         var player = this._player;
         player.ThrowNotInitializedProperty(player.SelectedCharacter is null, nameof(player.SelectedCharacter));
-        player.SelectedCharacter.ThrowNotInitializedProperty(player.SelectedCharacter.CurrentMap is null, nameof(player.SelectedCharacter.CurrentMap));
+        player.SelectedCharacter.ThrowNotInitializedProperty(player.SelectedCharacter.CurrentMap is null,
+            nameof(player.SelectedCharacter.CurrentMap));
 
         if (player.CurrentMap is not null)
         {
@@ -303,7 +311,8 @@ internal sealed class PlayerMapTransitions
         }
         else
         {
-            player.CurrentMap = await player.GameContext.GetMapAsync(player.SelectedCharacter!.CurrentMap.Number.ToUnsigned()).ConfigureAwait(false);
+            player.CurrentMap = await player.GameContext.GetMapAsync(
+                player.SelectedCharacter!.CurrentMap.Number.ToUnsigned()).ConfigureAwait(false);
         }
 
         await player.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.EnteredWorld).ConfigureAwait(false);
@@ -481,7 +490,9 @@ internal sealed class PlayerMapTransitions
             return false;
         }
 
-        player.Logger.LogWarning("Spawn gate of map {0} is blocked - placing player {1} at {2} instead of warping again.", map, player, point);
+        player.Logger.LogWarning(
+            "Spawn gate of map {0} is blocked - placing player {1} at {2} instead of warping again.", map, player,
+            point);
         await player.MoveAsync(point).ConfigureAwait(false);
         return false;
     }

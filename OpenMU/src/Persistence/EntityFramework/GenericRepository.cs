@@ -24,7 +24,8 @@ internal class GenericRepository<T> : GenericRepositoryBase<T>
     /// <param name="repositoryProvider">The repository provider.</param>
     /// <param name="loggerFactory">The logger factory.</param>
     /// <param name="changeListener">The change publisher.</param>
-    public GenericRepository(IContextAwareRepositoryProvider repositoryProvider, ILoggerFactory loggerFactory, IConfigurationChangeListener? changeListener)
+    public GenericRepository(IContextAwareRepositoryProvider repositoryProvider, ILoggerFactory loggerFactory,
+        IConfigurationChangeListener? changeListener)
         : base(repositoryProvider, loggerFactory.CreateLogger(MethodBase.GetCurrentMethod()?.DeclaringType ?? typeof(GenericRepository<T>)))
     {
         this._loggerFactory = loggerFactory;
@@ -38,6 +39,7 @@ internal class GenericRepository<T> : GenericRepositoryBase<T>
     protected override EntityFrameworkContextBase GetContext()
     {
         var context = this.RepositoryProvider.ContextStack.GetCurrentContext() as EntityFrameworkContextBase;
-        return new EntityFrameworkContext(context?.Context ?? new TypedContext(typeof(T)), this._loggerFactory, this.RepositoryProvider, context is null, this._changeListener);
+        return new EntityFrameworkContext(context?.Context ?? new TypedContext(typeof(T)), this._loggerFactory,
+            this.RepositoryProvider, context is null, this._changeListener);
     }
 }

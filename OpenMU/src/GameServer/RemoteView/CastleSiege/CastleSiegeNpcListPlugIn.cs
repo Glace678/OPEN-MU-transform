@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// which forwards defense-structure information to the game client.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeNpcListPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeNpcListPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeNpcListPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeNpcListPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("FF326700-AB94-44BB-AF03-A3068C28004B")]
 public class CastleSiegeNpcListPlugIn : ICastleSiegeNpcListPlugIn
 {

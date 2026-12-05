@@ -12,7 +12,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("207F5872-33AB-4764-B67F-95AB7C6313E3")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.GetMoneyChatCommandPlugIn_Name), Description = nameof(PlugInResources.GetMoneyChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.GetMoneyChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.GetMoneyChatCommandPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(Arguments), MinimumStatus)]
 public class GetMoneyChatCommandPlugIn : ChatCommandPlugInBase<GetMoneyChatCommandPlugIn.Arguments>, IDisabledByDefault
 {
@@ -45,7 +47,8 @@ public class GetMoneyChatCommandPlugIn : ChatCommandPlugInBase<GetMoneyChatComma
             return;
         }
 
-        await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MoneyInfo), targetPlayer.SelectedCharacter.Name, targetPlayer.Money).ConfigureAwait(false);
+        await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MoneyInfo), targetPlayer.SelectedCharacter.Name,
+            targetPlayer.Money).ConfigureAwait(false);
     }
 
     /// <summary>

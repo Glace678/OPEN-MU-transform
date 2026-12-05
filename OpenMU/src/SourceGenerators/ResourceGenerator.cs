@@ -101,7 +101,8 @@ public class ResourceGenerator : IIncrementalGenerator
         return sb;
     }
 
-    private static void AppendResourceStrings(StringBuilder sb, BaseTypeDeclarationSyntax annotatedClass, INamedTypeSymbol declaredClassSymbol)
+    private static void AppendResourceStrings(StringBuilder sb, BaseTypeDeclarationSyntax annotatedClass,
+        INamedTypeSymbol declaredClassSymbol)
     {
         switch (annotatedClass)
         {

@@ -28,7 +28,8 @@ internal sealed class PostgreSqlExecutionPaths
     private readonly IReadOnlyDictionary<string, string> _junctionTargets;
     private readonly LocalPaths? _nativePaths;
 
-    private PostgreSqlExecutionPaths(string rootDirectory, IReadOnlyDictionary<string, string> junctionTargets, LocalPaths? nativePaths = null)
+    private PostgreSqlExecutionPaths(string rootDirectory, IReadOnlyDictionary<string, string> junctionTargets,
+        LocalPaths? nativePaths = null)
     {
         this.RootDirectory = rootDirectory;
         this._junctionTargets = junctionTargets;
@@ -148,7 +149,8 @@ internal sealed class PostgreSqlExecutionPaths
     {
         if (this._nativePaths is not null)
         {
-            foreach (var path in new[] { this.RootDirectory, this.DataDirectory, this.KeysDirectory, this.LogsDirectory, this.BackupsDirectory })
+            foreach (var path in new[] { this.RootDirectory, this.DataDirectory, this.KeysDirectory, this.LogsDirectory,
+                this.BackupsDirectory })
             {
                 LocalPlatform.RejectLink(path);
             }
@@ -272,7 +274,8 @@ internal sealed class PostgreSqlExecutionPaths
         var fullPath = Path.GetFullPath(path);
         var root = Path.GetPathRoot(fullPath) ?? throw new InvalidDataException($"路径缺少文件系统根目录：{fullPath}");
         var current = Path.TrimEndingDirectorySeparator(root);
-        foreach (var segment in Path.GetRelativePath(root, fullPath).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        foreach (var segment in Path.GetRelativePath(root, fullPath)
+            .Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
         {
             current = Path.Combine(current, segment);
             if (Directory.Exists(current) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)

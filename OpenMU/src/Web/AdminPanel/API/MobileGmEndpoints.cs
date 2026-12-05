@@ -74,14 +74,17 @@ public static class MobileGmEndpoints
                 var password = request.Password ?? string.Empty;
                 if (loginName.Length == 0 || password.Length == 0)
                 {
-                    return Results.Json(new { success = false, error = "missing-credentials" }, statusCode: StatusCodes.Status400BadRequest);
+                    return Results.Json(new { success = false, error = "missing-credentials" },
+                        statusCode: StatusCodes.Status400BadRequest);
                 }
 
                 var user = await userManager.FindByNameAsync(loginName).ConfigureAwait(false);
                 if (user is null || user.IsDisabled)
                 {
-                    _ = await Task.Run(() => BCrypt.Net.BCrypt.Verify(password, PublicRegistrationEndpoints.DummyBcryptHash)).ConfigureAwait(false);
-                    return Results.Json(new { success = false, error = "invalid-credentials" }, statusCode: StatusCodes.Status401Unauthorized);
+                    _ = await Task.Run(() => BCrypt.Net.BCrypt.Verify(password,
+                        PublicRegistrationEndpoints.DummyBcryptHash)).ConfigureAwait(false);
+                    return Results.Json(new { success = false, error = "invalid-credentials" },
+                        statusCode: StatusCodes.Status401Unauthorized);
                 }
 
                 if (await userManager.IsLockedOutAsync(user).ConfigureAwait(false))
@@ -92,7 +95,8 @@ public static class MobileGmEndpoints
                 if (!await userManager.CheckPasswordAsync(user, password).ConfigureAwait(false))
                 {
                     await userManager.AccessFailedAsync(user).ConfigureAwait(false);
-                    return Results.Json(new { success = false, error = "invalid-credentials" }, statusCode: StatusCodes.Status401Unauthorized);
+                    return Results.Json(new { success = false, error = "invalid-credentials" },
+                        statusCode: StatusCodes.Status401Unauthorized);
                 }
 
                 if (user.IsTwoFactorEnabled)
@@ -104,7 +108,8 @@ public static class MobileGmEndpoints
                         return Results.Json(new { success = false, twoFactorRequired = true });
                     }
 
-                    var valid = await AdminLoginService.VerifySecondFactorOrRecoveryCodeAsync(userManager, user, code).ConfigureAwait(false);
+                    var valid = await AdminLoginService.VerifySecondFactorOrRecoveryCodeAsync(userManager, user, code)
+                        .ConfigureAwait(false);
                     if (!valid)
                     {
                         await userManager.AccessFailedAsync(user).ConfigureAwait(false);
@@ -120,7 +125,8 @@ public static class MobileGmEndpoints
                 {
                     // The mobile GM write API requires an administrator; a viewer/operator
                     // must not be able to obtain a grant session even with valid credentials.
-                    return Results.Json(new { success = false, error = "requires-administrator" }, statusCode: StatusCodes.Status403Forbidden);
+                    return Results.Json(new { success = false, error = "requires-administrator" },
+                        statusCode: StatusCodes.Status403Forbidden);
                 }
 
                 await AdminLoginService.RecordSuccessfulLoginAsync(userManager, user).ConfigureAwait(false);

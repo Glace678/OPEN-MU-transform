@@ -13,7 +13,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="ITeleportPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.TeleportPlugIn075_Name), Description = nameof(PlugInResources.TeleportPlugIn075_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.TeleportPlugIn075_Name), Description = nameof(
+    PlugInResources.TeleportPlugIn075_Description), ResourceType = typeof(PlugInResources))]
 [Guid("490DB5E5-9DB6-4068-9708-E7D69F82BF3B")]
 public class TeleportPlugIn075 : ITeleportPlugIn
 {
@@ -35,6 +36,7 @@ public class TeleportPlugIn075 : ITeleportPlugIn
 
         var mapNumber = (byte)this._player.SelectedCharacter.CurrentMap.Number;
         var position = this._player.Position;
-        await this._player.Connection.SendMapChanged075Async(mapNumber, position.X, position.Y, this._player.Rotation.ToPacketByte(), isMapChange: false).ConfigureAwait(false);
+        await this._player.Connection.SendMapChanged075Async(mapNumber, position.X, position.Y,
+            this._player.Rotation.ToPacketByte(), isMapChange: false).ConfigureAwait(false);
     }
 }

@@ -92,7 +92,8 @@ internal static class DaprEndpointSecurity
     /// <returns><c>true</c> if loopback callers are allowed without a configured token.</returns>
     public static bool AllowLoopbackWithoutToken()
     {
-        return string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Development", StringComparison.OrdinalIgnoreCase)
+        return string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Development",
+            StringComparison.OrdinalIgnoreCase)
             || string.Equals(Environment.GetEnvironmentVariable("OPENMU_DAPR_ALLOW_NO_TOKEN"), "1", StringComparison.Ordinal);
     }
 

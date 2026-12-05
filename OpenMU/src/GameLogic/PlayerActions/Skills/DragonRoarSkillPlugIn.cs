@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// Handles the dragon roar skill of the rage fighter class. Additionally to the attacked target, it will hit up to seven additional targets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.DragonRoarSkillPlugIn_Name), Description = nameof(PlugInResources.DragonRoarSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.DragonRoarSkillPlugIn_Name),
+    Description = nameof(PlugInResources.DragonRoarSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("A797A6AD-AC92-4731-A0FB-D46D4C1DD0DF")]
 public class DragonRoarSkillPlugIn : IAreaSkillPlugIn
 {
@@ -28,7 +29,8 @@ public class DragonRoarSkillPlugIn : IAreaSkillPlugIn
     protected virtual short Range => 3;
 
     /// <inheritdoc />
-    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry, Point targetAreaCenter, HitInfo? hitInfo)
+    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry,
+        Point targetAreaCenter, HitInfo? hitInfo)
     {
         bool FilterTarget(IAttackable attackable)
         {
@@ -80,12 +82,14 @@ public class DragonRoarSkillPlugIn : IAreaSkillPlugIn
             if ((i <= 3 || Rand.NextRandomBool()) && extraTarget.IsAlive && extraTarget.IsActive() && !extraTarget.IsAtSafezone())
             {
                 // first three 100% chance, others 50% chance
-                var extraHitInfo = await extraTarget.AttackByAsync(attacker, skillEntry, false, hitWeight, skill.NumberOfHitsPerAttack > 1 ? false : null).ConfigureAwait(false);
+                var extraHitInfo = await extraTarget.AttackByAsync(attacker, skillEntry, false, hitWeight,
+                    skill.NumberOfHitsPerAttack > 1 ? false : null).ConfigureAwait(false);
                 await extraTarget.TryApplyElementalEffectsAsync(attacker, skillEntry, extraHitInfo).ConfigureAwait(false);
 
                 for (int hit = 2; hit <= skill.NumberOfHitsPerAttack; hit++)
                 {
-                    await extraTarget.AttackByAsync(attacker, skillEntry, false, hitWeight, hit == skill.NumberOfHitsPerAttack).ConfigureAwait(false);
+                    await extraTarget.AttackByAsync(attacker, skillEntry, false, hitWeight,
+                        hit == skill.NumberOfHitsPerAttack).ConfigureAwait(false);
                 }
             }
 

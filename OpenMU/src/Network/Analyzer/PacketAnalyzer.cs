@@ -79,7 +79,8 @@ public sealed class PacketAnalyzer : IDisposable
         foreach (var field in definition.Fields ?? Enumerable.Empty<Field>())
         {
             stringBuilder.Append(Environment.NewLine)
-                .Append(field.Name).Append(": ").Append(this.ExtractFieldValueOrGetError(packet.Data.AsSpan(), field, definition, definitions, clientVersionValue));
+                .Append(field.Name).Append(": ").Append(this.ExtractFieldValueOrGetError(packet.Data.AsSpan(), field,
+                    definition, definitions, clientVersionValue));
         }
 
         return stringBuilder.ToString();
@@ -185,7 +186,8 @@ public sealed class PacketAnalyzer : IDisposable
             .SelectMany(definitions => (definitions!.Packets ?? Enumerable.Empty<PacketDefinition>())
                 .Select(p => (Definition: p, Owner: definitions)))
             .Where(pair => pair.Definition.Direction == direction || pair.Definition.Direction == Direction.Bidirectional)
-            .Where(pair => (byte)pair.Definition.Type == packet.Type && pair.Definition.Code == packet.Code && (!pair.Definition.SubCodeSpecified || pair.Definition.SubCode == packet.SubCode))
+            .Where(pair => (byte)pair.Definition.Type == packet.Type && pair.Definition.Code == packet.Code
+                && (!pair.Definition.SubCodeSpecified || pair.Definition.SubCode == packet.SubCode))
             .Select(pair => (Version: GetVersion(pair.Definition.Name ?? string.Empty), pair.Definition, pair.Owner))
             .OrderBy(pair => pair.Version)
             .ToList();
@@ -213,7 +215,8 @@ public sealed class PacketAnalyzer : IDisposable
                 return (sameLengthMatch.Definition, sameLengthMatch.Owner);
             }
 
-            var filteredByDefaults = this.GetPacketDefinitionsFilteredByDefaultValues(packet, sameLengthPackets, clientVersionValue).ToList();
+            var filteredByDefaults = this.GetPacketDefinitionsFilteredByDefaultValues(packet, sameLengthPackets,
+                clientVersionValue).ToList();
             if (filteredByDefaults.Count == 1)
             {
                 return (filteredByDefaults[0].Definition, filteredByDefaults[0].Owner);
@@ -239,7 +242,9 @@ public sealed class PacketAnalyzer : IDisposable
         return (current.Definition, current.Owner);
     }
 
-    private IEnumerable<(int Version, PacketDefinition Definition, PacketDefinitions Owner)> GetPacketDefinitionsFilteredByDefaultValues(Packet packet, IEnumerable<(int Version, PacketDefinition Definition, PacketDefinitions Owner)> definitions, int clientVersionValue)
+    private IEnumerable<(int Version, PacketDefinition Definition,
+        PacketDefinitions Owner)> GetPacketDefinitionsFilteredByDefaultValues(Packet packet, IEnumerable<(int Version,
+        PacketDefinition Definition, PacketDefinitions Owner)> definitions, int clientVersionValue)
     {
         foreach (var candidate in definitions)
         {
@@ -250,8 +255,11 @@ public sealed class PacketAnalyzer : IDisposable
                 break;
             }
 
-            if (defaultFields.TrueForAll(field => int.TryParse(this.ExtractFieldValueOrGetError(packet.Data, field, def, candidate.Owner, clientVersionValue), out var actual)
-                                                  && (int.TryParse(field.DefaultValue, out var target) || int.TryParse(field.DefaultValue!.Replace("0x", string.Empty), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out target))
+            if (defaultFields.TrueForAll(field => int.TryParse(this.ExtractFieldValueOrGetError(packet.Data, field, def,
+                candidate.Owner, clientVersionValue), out var actual)
+                                                  && (int.TryParse(field.DefaultValue, out var target)
+                                                      || int.TryParse(field.DefaultValue!.Replace("0x", string.Empty),
+                                                      NumberStyles.HexNumber, CultureInfo.InvariantCulture, out target))
                                                   && actual == target))
             {
                 yield return candidate;
@@ -313,7 +321,8 @@ public sealed class PacketAnalyzer : IDisposable
     /// <returns>
     /// The value of the field or the error message.
     /// </returns>
-    private string ExtractFieldValueOrGetError(Span<byte> data, Field field, PacketDefinition packet, PacketDefinitions definitions, int clientVersionValue)
+    private string ExtractFieldValueOrGetError(Span<byte> data, Field field, PacketDefinition packet,
+        PacketDefinitions definitions, int clientVersionValue)
     {
         try
         {
@@ -336,7 +345,8 @@ public sealed class PacketAnalyzer : IDisposable
     /// <returns>
     /// The value of the field.
     /// </returns>
-    private string ExtractFieldValue(Span<byte> data, Field field, PacketDefinition packet, PacketDefinitions definitions, int clientVersionValue)
+    private string ExtractFieldValue(Span<byte> data, Field field, PacketDefinition packet,
+        PacketDefinitions definitions, int clientVersionValue)
     {
         if (field.Index < 0 || field.Index >= data.Length)
         {
@@ -381,7 +391,8 @@ public sealed class PacketAnalyzer : IDisposable
         };
     }
 
-    private string ExtractStructureArrayValues(Span<byte> data, Field arrayField, PacketDefinition packet, PacketDefinitions definitions, int clientVersionValue)
+    private string ExtractStructureArrayValues(Span<byte> data, Field arrayField, PacketDefinition packet,
+        PacketDefinitions definitions, int clientVersionValue)
     {
         if (arrayField.Index < 0 || arrayField.Index >= data.Length)
         {
@@ -397,22 +408,26 @@ public sealed class PacketAnalyzer : IDisposable
         }
 
         var countField = packet.Fields?.FirstOrDefault(f => f.Name == arrayField.ItemCountField)
-                         ?? packet.Structures?.SelectMany(s => s.Fields ?? Enumerable.Empty<Field>()).FirstOrDefault(f => f.Name == arrayField.ItemCountField);
+                         ?? packet.Structures?.SelectMany(s => s.Fields ?? Enumerable.Empty<Field>())
+                             .FirstOrDefault(f => f.Name == arrayField.ItemCountField);
         if (countField is null
-            || !int.TryParse(this.ExtractFieldValue(data, countField, packet, definitions, clientVersionValue), NumberStyles.Integer, CultureInfo.InvariantCulture, out var count)
+            || !int.TryParse(this.ExtractFieldValue(data, countField, packet, definitions, clientVersionValue),
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out var count)
             || count <= 0)
         {
             return string.Empty;
         }
 
-        var typeLength = elementType.Length > 0 ? elementType.Length : this.DetermineFixedStructLength(data, arrayField, elementType, count);
+        var typeLength = elementType.Length > 0 ? elementType.Length : this.DetermineFixedStructLength(data, arrayField,
+            elementType, count);
         var fixedLengthByCount = this.CalcFixStructLengthBySizeAndCount(data, arrayField, elementType, count);
         var stringBuilder = new StringBuilder();
         var restData = data[arrayField.Index..];
 
         for (int i = 0; i < count; i++)
         {
-            var currentLength = typeLength ?? this.DetermineDynamicStructLength(restData, elementType, packet, clientVersionValue) ?? fixedLengthByCount;
+            var currentLength = typeLength ?? this.DetermineDynamicStructLength(restData, elementType, packet,
+                clientVersionValue) ?? fixedLengthByCount;
             if (currentLength is not > 0 || currentLength.Value > restData.Length)
             {
                 break;
@@ -428,7 +443,9 @@ public sealed class PacketAnalyzer : IDisposable
             foreach (var structField in elementType.Fields ?? Enumerable.Empty<Field>())
             {
                 stringBuilder.Append(Environment.NewLine)
-                    .Append("  ").Append(structField.Name).Append(": ").Append(this.ExtractFieldValue(elementData, structField, packet, definitions, clientVersionValue));
+                    .Append("  ").Append(structField.Name).Append(": ")
+                        .Append(this.ExtractFieldValue(elementData, structField, packet, definitions,
+                        clientVersionValue));
             }
         }
 

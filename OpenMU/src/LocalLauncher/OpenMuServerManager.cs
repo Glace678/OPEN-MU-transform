@@ -100,7 +100,8 @@ public sealed class OpenMuServerManager
         var gameplayProfile = GetGameplayProfileArgument(this._settings.GameplayProfile);
         var process = this._processRunner.Start(
             this._paths.ServerExecutable,
-            new[] { "-autostart", $"-resolveIP:{advertisedAddress}", "-version:season6", "-gameservers:1", "-testaccounts:false", gameplayProfile },
+            new[] { "-autostart", $"-resolveIP:{advertisedAddress}", "-version:season6", "-gameservers:1",
+                "-testaccounts:false", gameplayProfile },
             this._paths.ServerDirectory,
             this.CreateServerEnvironment(secrets));
         this._process = process;
@@ -115,8 +116,10 @@ public sealed class OpenMuServerManager
                 55902,
                 55980,
             };
-            await Task.WhenAll(requiredPorts.Distinct().Select(port => this.WaitForEndpointAsync(port, cancellationToken))).ConfigureAwait(false);
-            var response = await this._controlClient.SendAsync("status", this.ResolveControlToken(), TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+            await Task.WhenAll(requiredPorts.Distinct().Select(port => this.WaitForEndpointAsync(port,
+                cancellationToken))).ConfigureAwait(false);
+            var response = await this._controlClient.SendAsync("status", this.ResolveControlToken(),
+                TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
             var processId = EnsureControlResponse(response, "running");
             if (processId != process.Id)
             {
@@ -139,7 +142,8 @@ public sealed class OpenMuServerManager
     {
         try
         {
-            var response = await this._controlClient.SendAsync("shutdown", this.ResolveControlToken(), TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+            var response = await this._controlClient.SendAsync("shutdown", this.ResolveControlToken(),
+                TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
             this._attachedProcessId = EnsureControlResponse(response, "stopping");
             if (this._process is { } ownedProcess && this._attachedProcessId != ownedProcess.Id)
             {
@@ -227,7 +231,8 @@ public sealed class OpenMuServerManager
     {
         try
         {
-            var response = await this._controlClient.SendAsync("status", this.ResolveControlToken(), TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
+            var response = await this._controlClient.SendAsync("status", this.ResolveControlToken(),
+                TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
             var processId = EnsureControlResponse(response, "running");
             this.EnsurePackagedServerProcess(processId);
             this._attachedProcessId = processId;
@@ -512,7 +517,8 @@ public sealed class OpenMuServerManager
         }
 
         if (string.IsNullOrWhiteSpace(actualPath)
-            || !string.Equals(LocalPlatform.ResolveExecutablePath(actualPath), LocalPlatform.ResolveExecutablePath(this._paths.ServerExecutable), LocalPlatform.PathComparison))
+            || !string.Equals(LocalPlatform.ResolveExecutablePath(actualPath),
+                LocalPlatform.ResolveExecutablePath(this._paths.ServerExecutable), LocalPlatform.PathComparison))
         {
             throw new InvalidDataException($"OpenMU 控制通道所属进程不是程序包中的 OpenMU 服务器。实际路径：{actualPath}；预期路径：{this._paths.ServerExecutable}");
         }
@@ -624,7 +630,8 @@ public sealed class OpenMuServerManager
 
         try
         {
-            var response = await this._controlClient.SendAsync("shutdown", this.ResolveControlToken(), TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(false);
+            var response = await this._controlClient.SendAsync("shutdown", this.ResolveControlToken(),
+                TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(false);
             _ = EnsureControlResponse(response, "stopping");
             using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);

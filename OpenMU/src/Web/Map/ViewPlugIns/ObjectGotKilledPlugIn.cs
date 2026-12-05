@@ -20,7 +20,8 @@ public class ObjectGotKilledPlugIn : JsViewPlugInBase, IObjectGotKilledPlugIn
     /// <param name="loggerFactory">The logger factory.</param>
     /// <param name="worldAccessor">The world accessor.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    public ObjectGotKilledPlugIn(IJSRuntime jsRuntime, ILoggerFactory loggerFactory, string worldAccessor, CancellationToken cancellationToken)
+    public ObjectGotKilledPlugIn(IJSRuntime jsRuntime, ILoggerFactory loggerFactory, string worldAccessor,
+        CancellationToken cancellationToken)
         : base(jsRuntime, loggerFactory, $"{worldAccessor}.killObject", cancellationToken)
     {
     }

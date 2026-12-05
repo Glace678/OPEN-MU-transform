@@ -1,4 +1,10 @@
 // Licensed under the MIT License. See LICENSE in the project root.
+// 模块导读
+// 保存世界版本与角色当前卷章进度。
+// EnsureBlueprint 与角色进度记录
+// ChronicleStore 序列化，StoryDirector 管理状态变化。
+// 保留既有持久字段和有界集合的含义。
+
 namespace MUnique.OpenMU.GameLogic.Narrative;
 
 /// <summary>An independent, bounded timeline projection. It never references a live character or base configuration row.</summary>
@@ -18,7 +24,8 @@ public sealed class WorldChronicle
     public List<string> Archives { get; set; } = [];
     public int Confluences { get; set; }
 
-    public sealed record Nemesis(int Monster, string Region, int Rebuffs, int Clashes, bool Avenged, DateTimeOffset Last);
+    public sealed record Nemesis(int Monster, string Region, int Rebuffs, int Clashes, bool Avenged,
+        DateTimeOffset Last);
 
     public sealed class HeroArc
     {

@@ -35,7 +35,8 @@ internal class GuildContainer
         foreach (var member in this.Guild.Members)
         {
             // The player names are loaded separately, if required.
-            this.Members.Add(member.Id, new GuildListEntry { PlayerName = null, ServerId = GuildServer.OfflineServerId, PlayerPosition = member.Status });
+            this.Members.Add(member.Id, new GuildListEntry { PlayerName = null, ServerId = GuildServer.OfflineServerId,
+                PlayerPosition = member.Status });
         }
     }
 

@@ -62,7 +62,8 @@ public partial class PacketSenderForm : Form
         }
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Catching all Exceptions.")]
     private async void SendButtonClick(object? sender, EventArgs e)
     {
         try
@@ -71,7 +72,8 @@ public partial class PacketSenderForm : Form
             {
                 if (!CapturedConnectionExtensions.TryParseArray(line.Trim(), out var data))
                 {
-                    MessageBox.Show("Wrong format. Please enter the packet in hex format with a space between each byte. \n Example: C1 03 30", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(
+                        "Wrong format. Please enter the packet in hex format with a space between each byte. \n Example: C1 03 30", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return;
                 }
 

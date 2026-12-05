@@ -147,7 +147,8 @@ public class ReferenceResolvingConverter<T> : JsonConverter<T>
                     item ??= ResolveObjectReference(options, referenceId);
                 }
                 else if (PropertyHandlers.TryGetValue(propertyName, out var handler)
-                         && !this._ignoredTypes.Contains(handler.PropertyType) && !this._ignoredTypes.Contains(handler.PropertyType!.BaseType))
+                         && !this._ignoredTypes.Contains(handler.PropertyType)
+                             && !this._ignoredTypes.Contains(handler.PropertyType!.BaseType))
                 {
                     ReadProperty(ref reader, options, item, handler);
                 }
@@ -161,7 +162,8 @@ public class ReferenceResolvingConverter<T> : JsonConverter<T>
         return item!;
     }
 
-    private static void ReadProperty(ref Utf8JsonReader reader, JsonSerializerOptions options, T? item, (Type PropertyType, Action<T, object>? Setter, Action<T, object>? Adder) handler)
+    private static void ReadProperty(ref Utf8JsonReader reader, JsonSerializerOptions options, T? item,
+        (Type PropertyType, Action<T, object>? Setter, Action<T, object>? Adder) handler)
     {
         _ = item ?? throw new InvalidOperationException("Item must be set here already. Is $id missing?");
 

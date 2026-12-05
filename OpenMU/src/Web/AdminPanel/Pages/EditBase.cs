@@ -409,7 +409,8 @@ public abstract class EditBase : ComponentBase, IAsyncDisposable
                 else
                 {
                     this._model = this.Id == default
-                        ? (await this._persistenceContext.GetAsync(this.Type, cancellationToken).ConfigureAwait(true)).OfType<object>().FirstOrDefault()
+                        ? (await this._persistenceContext.GetAsync(this.Type, cancellationToken)
+                            .ConfigureAwait(true)).OfType<object>().FirstOrDefault()
                         : await this._persistenceContext.GetByIdAsync(this.Id, this.Type, cancellationToken).ConfigureAwait(true);
                 }
 
@@ -425,8 +426,10 @@ public abstract class EditBase : ComponentBase, IAsyncDisposable
             catch (Exception ex)
             {
                 this._loadingState = DataLoadingState.Error;
-                this.Logger?.LogError(ex, $"Could not load {this.Type.FullName} with {this.Id}: {ex.Message}{Environment.NewLine}{ex.StackTrace}");
-                await this.InvokeAsync(() => this.ModalService.ShowMessageAsync(Resources.Error, Resources.LoadingErrorCheckLog)).ConfigureAwait(false);
+                this.Logger?.LogError(ex,
+                    $"Could not load {this.Type.FullName} with {this.Id}: {ex.Message}{Environment.NewLine}{ex.StackTrace}");
+                await this.InvokeAsync(() => this.ModalService.ShowMessageAsync(Resources.Error,
+                    Resources.LoadingErrorCheckLog)).ConfigureAwait(false);
             }
 
             cancellationToken.ThrowIfCancellationRequested();

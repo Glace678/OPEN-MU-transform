@@ -154,7 +154,8 @@ public class InMemoryPersistenceContextProvider : IMigratableDatabaseContextProv
         }
     }
 
-    private async ValueTask PublishConfigurationChangesAsync(InMemoryContext context, IConfigurationChangePublisher changePublisher, Type editType)
+    private async ValueTask PublishConfigurationChangesAsync(InMemoryContext context,
+        IConfigurationChangePublisher changePublisher, Type editType)
     {
         try
         {

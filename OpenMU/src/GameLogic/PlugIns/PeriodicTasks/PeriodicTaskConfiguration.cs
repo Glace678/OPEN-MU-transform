@@ -14,7 +14,8 @@ public class PeriodicTaskConfiguration
     /// <summary>
     /// Gets or sets a time delay.
     /// </summary>
-    [Display(ResourceType = typeof(PlugInResources), Name = nameof(PlugInResources.PeriodicTaskConfiguration_PreStartMessageDelay_Name), Order = 1)]
+    [Display(ResourceType = typeof(PlugInResources), Name = nameof(
+        PlugInResources.PeriodicTaskConfiguration_PreStartMessageDelay_Name), Order = 1)]
     public TimeSpan PreStartMessageDelay { get; set; } = TimeSpan.FromSeconds(3);
 
     /// <summary>

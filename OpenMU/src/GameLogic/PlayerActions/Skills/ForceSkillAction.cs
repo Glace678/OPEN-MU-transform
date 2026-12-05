@@ -12,7 +12,8 @@ using MUnique.OpenMU.PlugIns;
 /// The Force skill action.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ForceSkillAction_Name), Description = nameof(PlugInResources.ForceSkillAction_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ForceSkillAction_Name), Description = nameof(
+    PlugInResources.ForceSkillAction_Description), ResourceType = typeof(PlugInResources))]
 [Guid("552e4e3d-8215-44f4-bee3-b006da049eb2")]
 public class ForceSkillAction : TargetedSkillDefaultPlugin
 {
@@ -63,7 +64,8 @@ public class ForceSkillAction : TargetedSkillDefaultPlugin
         {
             var filter = FrustumFilters.GetOrAdd(
                 areaSkillSettings,
-                static s => new FrustumBasedTargetFilter(s.FrustumStartWidth, s.FrustumEndWidth, s.FrustumDistance, s.ProjectileCount > 0 ? s.ProjectileCount : 1));
+                static s => new FrustumBasedTargetFilter(s.FrustumStartWidth, s.FrustumEndWidth, s.FrustumDistance,
+                    s.ProjectileCount > 0 ? s.ProjectileCount : 1));
 
             var rotationToTarget = (byte)((player.Position.GetAngleDegreeTo(targetedTarget.Position) / 360.0) * 256.0);
             targetsInRange = targetsInRange.Where(a => filter.IsTargetWithinBounds(player, a, rotationToTarget)).ToList();

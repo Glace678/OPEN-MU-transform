@@ -19,7 +19,9 @@ using MUnique.OpenMU.PlugIns;
 /// </remarks>
 [Guid("825C3110-75F1-4157-A189-15B365B4791E")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.TownPortalScrollConsumeHandlerPlugIn_Name), Description = nameof(PlugInResources.TownPortalScrollConsumeHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.TownPortalScrollConsumeHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.TownPortalScrollConsumeHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 public class TownPortalScrollConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn
 {
     /// <inheritdoc />
@@ -37,7 +39,8 @@ public class TownPortalScrollConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn
 
         var targetMapDef = currentMap.Definition.SafezoneMap ?? player.SelectedCharacter?.CharacterClass?.HomeMap;
         if (targetMapDef is null
-            || await player.GameContext.GetMapAsync((ushort)targetMapDef.Number).ConfigureAwait(false) is not { SafeZoneSpawnGate: { } spawnGate })
+            || await player.GameContext.GetMapAsync((ushort)targetMapDef.Number)
+                .ConfigureAwait(false) is not { SafeZoneSpawnGate: { } spawnGate })
         {
             return false;
         }

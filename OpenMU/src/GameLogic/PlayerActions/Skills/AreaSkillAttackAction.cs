@@ -40,7 +40,8 @@ public class AreaSkillAttackAction
     /// <param name="targetAreaCenter">The coordinates of the center of the target area.</param>
     /// <param name="rotation">The rotation in which the player is looking. It's not really relevant for the hitted objects yet, but for some directed skills in the future it might be.</param>
     /// <param name="hitImplicitlyForExplicitSkill">If set to <c>true</c>, hit implicitly for <see cref="SkillType.AreaSkillExplicitHits"/>.</param>
-    public async ValueTask AttackAsync(Player player, ushort extraTargetId, ushort skillId, Point targetAreaCenter, byte rotation, bool hitImplicitlyForExplicitSkill = false)
+    public async ValueTask AttackAsync(Player player, ushort extraTargetId, ushort skillId, Point targetAreaCenter,
+        byte rotation, bool hitImplicitlyForExplicitSkill = false)
     {
         // A dead player must not keep attacking/casting after death (DPS, kill score, state changes).
         if (!player.IsAlive)
@@ -76,10 +77,12 @@ public class AreaSkillAttackAction
             || (skill.SkillType is SkillType.AreaSkillExplicitHits && hitImplicitlyForExplicitSkill))
         {
             // todo: delayed automatic hits, like evil spirit, flame, triple shot... when hitImplicitlyForExplicitSkill = true.
-            await this.PerformAutomaticHitsAsync(player, extraTargetId, targetAreaCenter, skillEntry!, skill, rotation).ConfigureAwait(false);
+            await this.PerformAutomaticHitsAsync(player, extraTargetId, targetAreaCenter, skillEntry!, skill, rotation)
+                .ConfigureAwait(false);
         }
 
-        await player.ForEachWorldObserverAsync<IShowAreaSkillAnimationPlugIn>(p => p.ShowAreaSkillAnimationAsync(player, skill, targetAreaCenter, rotation), true).ConfigureAwait(false);
+        await player.ForEachWorldObserverAsync<IShowAreaSkillAnimationPlugIn>(p => p.ShowAreaSkillAnimationAsync(player,
+            skill, targetAreaCenter, rotation), true).ConfigureAwait(false);
     }
 
     private static bool AreaSkillSettingsAreDefault([NotNullWhen(true)] AreaSkillSettings? settings)
@@ -98,13 +101,15 @@ public class AreaSkillAttackAction
                && Math.Abs(settings.HitChancePerDistanceMultiplier - 1.0) <= 0.00001f;
     }
 
-    private static IEnumerable<IAttackable> GetTargets(Player player, Point targetAreaCenter, Skill skill, byte rotation, ushort extraTargetId)
+    private static IEnumerable<IAttackable> GetTargets(Player player, Point targetAreaCenter, Skill skill,
+        byte rotation, ushort extraTargetId)
     {
         var isExtraTargetDefined = extraTargetId != UndefinedTarget;
         var extraTarget = isExtraTargetDefined ? player.GetObject(extraTargetId) as IAttackable : null;
 
         player.Logger.LogDebug(
-            "GetTargets: skill={Skill}, extraTargetId={ExtraTargetId}, extraTarget={ExtraTarget}", skill.Name, extraTargetId, extraTarget?.ToString() ?? "null");
+            "GetTargets: skill={Skill}, extraTargetId={ExtraTargetId}, extraTarget={ExtraTarget}", skill.Name,
+                extraTargetId, extraTarget?.ToString() ?? "null");
 
         if (skill.SkillType == SkillType.AreaSkillExplicitTarget)
         {
@@ -158,13 +163,16 @@ public class AreaSkillAttackAction
 
         if (skill.AreaSkillSettings is { UseFrustumFilter: true } areaSkillSettings)
         {
-            var filter = FrustumFilters.GetOrAdd(areaSkillSettings, static s => new FrustumBasedTargetFilter(s.FrustumStartWidth, s.FrustumEndWidth, s.FrustumDistance, s.ProjectileCount > 0 ? s.ProjectileCount : 1));
+            var filter = FrustumFilters.GetOrAdd(areaSkillSettings,
+                static s => new FrustumBasedTargetFilter(s.FrustumStartWidth, s.FrustumEndWidth, s.FrustumDistance,
+                s.ProjectileCount > 0 ? s.ProjectileCount : 1));
             targetsInRange = targetsInRange.Where(a => filter.IsTargetWithinBounds(player, a, rotation));
         }
 
         if (skill.AreaSkillSettings is { UseTargetAreaFilter: true })
         {
-            targetsInRange = targetsInRange.Where(a => a.GetDistanceTo(targetAreaCenter) < skill.AreaSkillSettings.TargetAreaDiameter * 0.5f);
+            targetsInRange = targetsInRange.Where(a => a.GetDistanceTo(
+                targetAreaCenter) < skill.AreaSkillSettings.TargetAreaDiameter * 0.5f);
         }
 
         if (!player.GameContext.Configuration.AreaSkillHitsPlayer)
@@ -180,7 +188,8 @@ public class AreaSkillAttackAction
         return targetsInRange;
     }
 
-    private async ValueTask PerformAutomaticHitsAsync(Player player, ushort extraTargetId, Point targetAreaCenter, SkillEntry skillEntry, Skill skill, byte rotation)
+    private async ValueTask PerformAutomaticHitsAsync(Player player, ushort extraTargetId, Point targetAreaCenter,
+        SkillEntry skillEntry, Skill skill, byte rotation)
     {
         if (player.Attributes is not { } attributes)
         {
@@ -240,20 +249,25 @@ public class AreaSkillAttackAction
         }
         else
         {
-            extraTarget = await this.AttackTargetsAsync(player, extraTargetId, targetAreaCenter, skillEntry, areaSkillSettings, targets, rotation, isCombo).ConfigureAwait(false);
+            extraTarget = await this.AttackTargetsAsync(player, extraTargetId, targetAreaCenter, skillEntry,
+                areaSkillSettings, targets, rotation, isCombo).ConfigureAwait(false);
         }
 
         if (isCombo)
         {
-            await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowComboAnimationAsync(player, extraTarget), true).ConfigureAwait(false);
+            await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowComboAnimationAsync(player,
+                extraTarget), true).ConfigureAwait(false);
         }
     }
 
-    private async Task<IAttackable?> AttackTargetsAsync(Player player, ushort extraTargetId, Point targetAreaCenter, SkillEntry skillEntry, AreaSkillSettings areaSkillSettings, IEnumerable<IAttackable> targets, byte rotation, bool isCombo)
+    private async Task<IAttackable?> AttackTargetsAsync(Player player, ushort extraTargetId, Point targetAreaCenter,
+        SkillEntry skillEntry, AreaSkillSettings areaSkillSettings, IEnumerable<IAttackable> targets, byte rotation,
+        bool isCombo)
     {
         IAttackable? extraTarget = null;
         var attackCount = 0;
-        var maxAttacks = areaSkillSettings.MaximumNumberOfHitsPerAttack == 0 ? int.MaxValue : areaSkillSettings.MaximumNumberOfHitsPerAttack;
+        var maxAttacks = areaSkillSettings.MaximumNumberOfHitsPerAttack == 0 ? int.MaxValue
+            : areaSkillSettings.MaximumNumberOfHitsPerAttack;
         var minAttacks = areaSkillSettings.MinimumNumberOfHitsPerAttack == 0 ? maxAttacks : areaSkillSettings.MinimumNumberOfHitsPerAttack;
         var currentDelay = TimeSpan.Zero;
 
@@ -271,7 +285,8 @@ public class AreaSkillAttackAction
         {
             // Order targets by distance to process nearest targets first
             orderedTargets.Sort((a, b) => player.GetDistanceTo(a).CompareTo(player.GetDistanceTo(b)));
-            filter = FrustumFilters.GetOrAdd(areaSkillSettings, static s => new FrustumBasedTargetFilter(s.FrustumStartWidth, s.FrustumEndWidth, s.FrustumDistance, s.ProjectileCount));
+            filter = FrustumFilters.GetOrAdd(areaSkillSettings, static s => new FrustumBasedTargetFilter(
+                s.FrustumStartWidth, s.FrustumEndWidth, s.FrustumDistance, s.ProjectileCount));
             extraProjectiles += (int)player.Attributes![Stats.ExtraProjectiles];
             projectileCount = areaSkillSettings.ProjectileCount + extraProjectiles;
             attackRounds = 1; // One attack round per projectile
@@ -447,7 +462,8 @@ public class AreaSkillAttackAction
         }
 
         var hitWeight = skill.NumberOfHitsPerAttack > 1 ? (1.0 / skill.NumberOfHitsPerAttack) : 1.0;
-        var hitInfo = await target.AttackByAsync(player, skillEntry, isCombo, hitWeight, skill.NumberOfHitsPerAttack > 1 ? false : null).ConfigureAwait(false);
+        var hitInfo = await target.AttackByAsync(player, skillEntry, isCombo, hitWeight,
+            skill.NumberOfHitsPerAttack > 1 ? false : null).ConfigureAwait(false);
         if (victimLife.IsCurrent(target) && attackerLife.IsCurrent(player))
         {
             await target.TryApplyElementalEffectsAsync(player, skillEntry, hitInfo).ConfigureAwait(false);
@@ -467,7 +483,8 @@ public class AreaSkillAttackAction
         var baseSkill = skillEntry.GetBaseSkill();
         if (player.GameContext.PlugInManager.GetStrategy<short, IAreaSkillPlugIn>(baseSkill.Number) is { } baseSkillStrategy)
         {
-            await baseSkillStrategy.AfterTargetGotAttackedAsync(player, target, skillEntry, targetAreaCenter, hitInfo).ConfigureAwait(false);
+            await baseSkillStrategy.AfterTargetGotAttackedAsync(player, target, skillEntry, targetAreaCenter, hitInfo)
+                .ConfigureAwait(false);
         }
     }
 }

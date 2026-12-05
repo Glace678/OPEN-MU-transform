@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="ILegacyQuestStateDialogPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.LegacyQuestStateDialogPlugIn_Name), Description = nameof(PlugInResources.LegacyQuestStateDialogPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.LegacyQuestStateDialogPlugIn_Name),
+    Description = nameof(PlugInResources.LegacyQuestStateDialogPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("F43DA7A9-1ACC-4FBB-9E15-8BE977F4CAF9")]
 public class LegacyQuestStateDialogPlugIn : ILegacyQuestStateDialogPlugIn
 {
@@ -40,7 +42,8 @@ public class LegacyQuestStateDialogPlugIn : ILegacyQuestStateDialogPlugIn
 
         var questState = this._player.SelectedCharacter.QuestStates.FirstOrDefault(s => s.Group == QuestConstants.LegacyQuestGroup);
         var quest = questState?.ActiveQuest ?? this._player.GetNextLegacyQuest();
-        await connection.SendLegacyQuestStateDialogAsync((byte)(quest?.Number ?? 0), this._player.GetLegacyQuestStateByte()).ConfigureAwait(false);
+        await connection.SendLegacyQuestStateDialogAsync((byte)(quest?.Number
+            ?? 0), this._player.GetLegacyQuestStateByte()).ConfigureAwait(false);
 
         if (quest?.RequiredMonsterKills.Any() ?? false)
         {
@@ -55,7 +58,8 @@ public class LegacyQuestStateDialogPlugIn : ILegacyQuestStateDialogPlugIn
                 {
                     var monsterState = packet[i];
                     monsterState.MonsterNumber = (uint)requirement.Monster!.Number;
-                    monsterState.KillCount = (uint)(questState?.RequirementStates.FirstOrDefault(r => r.Requirement == requirement)?.KillCount ?? 0);
+                    monsterState.KillCount = (uint)(questState?.RequirementStates.FirstOrDefault(
+                        r => r.Requirement == requirement)?.KillCount ?? 0);
                     i++;
                 }
 

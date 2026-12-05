@@ -17,7 +17,9 @@ using ViewGuildRelationshipType = MUnique.OpenMU.GameLogic.Views.Guild.GuildRela
 /// Handler for guild relationship change request packets (C1 E5).
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.GuildRelationshipChangeHandlerPlugIn_Name), Description = nameof(PlugInResources.GuildRelationshipChangeHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.GuildRelationshipChangeHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.GuildRelationshipChangeHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("F1C3E1D2-7A4B-4E5C-9F6D-2A8B3C4D5E6F")]
 internal class GuildRelationshipChangeHandlerPlugIn : IPacketHandlerPlugIn
 {
@@ -35,7 +37,8 @@ internal class GuildRelationshipChangeHandlerPlugIn : IPacketHandlerPlugIn
         GuildRelationshipChangeRequest request = packet;
 
         var targetPlayer = player.GetObject(request.TargetPlayerId);
-        if (player == targetPlayer && request.RelationshipType == GuildRelationshipType.Alliance && request.RequestType == GuildRequestType.Leave)
+        if (player == targetPlayer && request.RelationshipType == GuildRelationshipType.Alliance
+            && request.RequestType == GuildRequestType.Leave)
         {
             await this._action.RequestLeaveAllianceAsync(player).ConfigureAwait(false);
         }

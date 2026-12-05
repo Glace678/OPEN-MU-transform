@@ -12,7 +12,8 @@ using MUnique.OpenMU.GameLogic.Attributes;
 /// <summary>
 /// The consume handler for a potion that recovers health.
 /// </summary>
-public abstract class HealthPotionConsumeHandlerPlugIn : RecoverConsumeHandlerPlugIn.ManaHealthConsumeHandlerPlugIn, IItemConsumeHandlerPlugIn
+public abstract class HealthPotionConsumeHandlerPlugIn : RecoverConsumeHandlerPlugIn.ManaHealthConsumeHandlerPlugIn,
+    IItemConsumeHandlerPlugIn
 {
     /// <inheritdoc/>
     protected override AttributeDefinition MaximumAttribute => Stats.MaximumHealth;

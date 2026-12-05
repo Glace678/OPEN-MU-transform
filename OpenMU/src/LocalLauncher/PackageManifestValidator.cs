@@ -74,7 +74,8 @@ public sealed class PackageManifestValidator
         ManifestSignatureVerifier.EnsureVerified(paths.ManifestFile, manifestBytes);
 
         await using var manifestStream = new MemoryStream(manifestBytes);
-        var manifest = await JsonSerializer.DeserializeAsync<PackageManifest>(manifestStream, SerializerOptions, cancellationToken).ConfigureAwait(false)
+        var manifest = await JsonSerializer.DeserializeAsync<PackageManifest>(manifestStream, SerializerOptions,
+            cancellationToken).ConfigureAwait(false)
                        ?? throw new InvalidDataException("便携程序包清单为空。");
         if (manifest.FormatVersion != 1
             || !PackageVersion.TryParse(manifest.Version, out _)

@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// which forwards Land of Trials request results to the game client.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeHuntZoneResultPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeHuntZoneResultPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeHuntZoneResultPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeHuntZoneResultPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("ACD57B49-E816-45D9-8C70-39FB4EC0F2AF")]
 public class CastleSiegeHuntZoneResultPlugIn : ICastleSiegeHuntZoneResultPlugIn
 {

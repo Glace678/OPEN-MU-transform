@@ -2,6 +2,12 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 模块导读
+// 用分片调度器推进同图 NPC 的 AI 更新。
+// MapAiScheduler 的注册及调度接口
+// 与地图生命周期和 NPC 智能实现协作。
+// 维持分片所有权、取消和到期顺序。
+
 namespace MUnique.OpenMU.GameLogic.NPC;
 
 using System.Diagnostics;
@@ -161,7 +167,8 @@ internal sealed class MapAiScheduler
                 return;
             }
 
-            this._timer ??= new Timer(static state => ((Shard)state!).Drain(), this, Timeout.Infinite, Timeout.Infinite);
+            this._timer ??= new Timer(static state => ((Shard)state!).Drain(), this, Timeout.Infinite,
+                Timeout.Infinite);
             this._armedFor = due;
             this._timer.Change(Math.Max(1, due - Environment.TickCount64), Timeout.Infinite);
         }

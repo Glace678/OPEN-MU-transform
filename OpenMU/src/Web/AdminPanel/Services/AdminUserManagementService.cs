@@ -77,7 +77,8 @@ public class AdminUserManagementService
         var input = new UserCreationParameters();
         var parameters = new ModalParameters();
         parameters.Add(nameof(ModalCreateNew<UserCreationParameters>.Item), input);
-        var modal = this._modalService.Show<ModalCreateNew<UserCreationParameters>>(Resources.CreateUser, parameters, new ModalOptions { DisableBackgroundCancel = true });
+        var modal = this._modalService.Show<ModalCreateNew<UserCreationParameters>>(Resources.CreateUser, parameters,
+            new ModalOptions { DisableBackgroundCancel = true });
         var result = await modal.Result.ConfigureAwait(false);
         if (result.Cancelled)
         {
@@ -117,7 +118,8 @@ public class AdminUserManagementService
         var input = new PasswordChangeParameters();
         var parameters = new ModalParameters();
         parameters.Add(nameof(ModalCreateNew<PasswordChangeParameters>.Item), input);
-        var modal = this._modalService.Show<ModalCreateNew<PasswordChangeParameters>>(Resources.ChangePassword, parameters, new ModalOptions { DisableBackgroundCancel = true });
+        var modal = this._modalService.Show<ModalCreateNew<PasswordChangeParameters>>(Resources.ChangePassword,
+            parameters, new ModalOptions { DisableBackgroundCancel = true });
         var result = await modal.Result.ConfigureAwait(false);
         if (result.Cancelled)
         {
@@ -278,13 +280,15 @@ public class AdminUserManagementService
     [SuppressMessage("ReSharper", "UnusedAutoPropertyAccessor.Local", Justification = "Used by data binding.")]
     private class UserCreationParameters
     {
-        [Display(ResourceType = typeof(Web.Shared.Properties.Resources), Name = nameof(Web.Shared.Properties.Resources.UserCreationParameters_LoginName_Name))]
+        [Display(ResourceType = typeof(Web.Shared.Properties.Resources),
+            Name = nameof(Web.Shared.Properties.Resources.UserCreationParameters_LoginName_Name))]
         [MaxLength(100)]
         [MinLength(3)]
         [Required]
         public string LoginName { get; set; } = string.Empty;
 
-        [Display(ResourceType = typeof(Web.Shared.Properties.Resources), Name = nameof(Web.Shared.Properties.Resources.UserCreationParameters_Password_Name))]
+        [Display(ResourceType = typeof(Web.Shared.Properties.Resources),
+            Name = nameof(Web.Shared.Properties.Resources.UserCreationParameters_Password_Name))]
         [MaxLength(100)]
         [MinLength(12)]
         [Required]
@@ -302,7 +306,8 @@ public class AdminUserManagementService
     [SuppressMessage("ReSharper", "UnusedAutoPropertyAccessor.Local", Justification = "Used by data binding.")]
     private class PasswordChangeParameters
     {
-        [Display(ResourceType = typeof(Web.Shared.Properties.Resources), Name = nameof(Web.Shared.Properties.Resources.UserCreationParameters_Password_Name))]
+        [Display(ResourceType = typeof(Web.Shared.Properties.Resources),
+            Name = nameof(Web.Shared.Properties.Resources.UserCreationParameters_Password_Name))]
         [MaxLength(100)]
         [MinLength(12)]
         [Required]

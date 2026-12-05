@@ -279,7 +279,7 @@ Automatic login makes one attempt per client launch and accepts only the literal
 `127.0.0.1` connect and game-server addresses. Missing credentials, unavailable
 servers, or login failures retain the normal manual recovery flow; they do not
 retry passwords indefinitely. A working server handshake is still required.
-Set `AutomaticGameLogin` to `false` in `Data/Keys/local-settings.json` and restart
+Set `AutomaticGameLogin` to `false` in the generated local-settings.json under Data/Keys and restart
 the launcher and local service to restore manual login. The launcher passes `MU_LOCAL_AUTO_LOGIN=1`
 only to the game process; clients started normally keep their existing behavior.
 

@@ -78,7 +78,8 @@ internal static partial class SoloTidesBudgetSheet
                         .Select(r => r.MinimumValue).DefaultIfEmpty().Max());
                 }
 
-                BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(cursor), (uint)Math.Clamp(1000L * skill.CooldownSeconds, 0L, int.MaxValue));
+                BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(cursor),
+                    (uint)Math.Clamp(1000L * skill.CooldownSeconds, 0L, int.MaxValue));
                 cursor += 4;
             }
 

@@ -37,7 +37,8 @@ internal class EntityFrameworkContextBase : IContext
     /// <param name="isOwner">If set to <c>true</c>, this instance owns the <see cref="Context" />. That means it will be disposed when this instance will be disposed.</param>
     /// <param name="changeListener">The change listener.</param>
     /// <param name="logger">The logger.</param>
-    protected EntityFrameworkContextBase(DbContext context, IContextAwareRepositoryProvider repositoryProvider, bool isOwner, IConfigurationChangeListener? changeListener, ILogger logger)
+    protected EntityFrameworkContextBase(DbContext context, IContextAwareRepositoryProvider repositoryProvider,
+        bool isOwner, IConfigurationChangeListener? changeListener, ILogger logger)
     {
         this.Context = context;
         this.RepositoryProvider = repositoryProvider;
@@ -102,7 +103,8 @@ internal class EntityFrameworkContextBase : IContext
             }
             catch (DbUpdateConcurrencyException ex) when (attempt < maxAttempts)
             {
-                this._logger.LogWarning(ex, "Optimistic concurrency conflict while saving (attempt {Attempt}/{MaxAttempts}); merging and retrying.", attempt, maxAttempts);
+                this._logger.LogWarning(ex,
+                    "Optimistic concurrency conflict while saving (attempt {Attempt}/{MaxAttempts}); merging and retrying.", attempt, maxAttempts);
 
                 // Only the rows EF identified are stale. Do not DetectChanges or
                 // snapshot every attribute, navigation and bag item in the session.
@@ -147,7 +149,8 @@ internal class EntityFrameworkContextBase : IContext
                 // while enumerating a tracked collection. Nothing is stale or conflicting here, so
                 // the correct handling is a plain retry on a stable moment. We must NOT Reload:
                 // that would discard the caller's pending changes and silently lose the save.
-                this._logger.LogWarning(ex, "Concurrent collection change while saving (attempt {Attempt}/{MaxAttempts}); retrying without reloading.", attempt, maxAttempts);
+                this._logger.LogWarning(ex,
+                    "Concurrent collection change while saving (attempt {Attempt}/{MaxAttempts}); retrying without reloading.", attempt, maxAttempts);
                 await Task.Delay(attempt * 10, cancellationToken).ConfigureAwait(false);
             }
         }
@@ -511,7 +514,8 @@ internal class EntityFrameworkContextBase : IContext
         }
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Catching all Exceptions.")]
     private async ValueTask OnSavedChangesAsync(object? sender, SavedChangesEventArgs e)
     {
         try
@@ -539,13 +543,16 @@ internal class EntityFrameworkContextBase : IContext
                 switch (entry.State)
                 {
                     case EntityState.Added:
-                        await this._changeListener.ConfigurationAddedAsync(entry.Metadata.ClrType, entry.Entity.GetId(), entry.Entity, parent, parentCollectionNavigation).ConfigureAwait(false);
+                        await this._changeListener.ConfigurationAddedAsync(entry.Metadata.ClrType, entry.Entity.GetId(),
+                            entry.Entity, parent, parentCollectionNavigation).ConfigureAwait(false);
                         break;
                     case EntityState.Deleted:
-                        await this._changeListener.ConfigurationRemovedAsync(entry.Metadata.ClrType, entry.Entity.GetId(), parent, parentCollectionNavigation).ConfigureAwait(false);
+                        await this._changeListener.ConfigurationRemovedAsync(entry.Metadata.ClrType,
+                            entry.Entity.GetId(), parent, parentCollectionNavigation).ConfigureAwait(false);
                         break;
                     case EntityState.Modified:
-                        await this._changeListener.ConfigurationChangedAsync(entry.Metadata.ClrType, entry.Entity.GetId(), entry.Entity, parent).ConfigureAwait(false);
+                        await this._changeListener.ConfigurationChangedAsync(entry.Metadata.ClrType,
+                            entry.Entity.GetId(), entry.Entity, parent).ConfigureAwait(false);
                         break;
                     default:
                         // no change publishing required.
@@ -554,7 +561,8 @@ internal class EntityFrameworkContextBase : IContext
 
                 if (parent is not null && parent is not Model.GameConfiguration && parent is not Guid)
                 {
-                    await this._changeListener.ConfigurationChangedAsync(parent.GetType(), parent.GetId(), parent, null).ConfigureAwait(false);
+                    await this._changeListener.ConfigurationChangedAsync(parent.GetType(), parent.GetId(), parent, null)
+                        .ConfigureAwait(false);
                 }
             }
         }
@@ -579,7 +587,9 @@ internal class EntityFrameworkContextBase : IContext
     {
         var propertyToParent = entry.Properties
             .FirstOrDefault(p => p.Metadata.IsForeignKey()
-                                 && (p.Metadata.IsShadowProperty() || p.Metadata.PropertyInfo?.GetCustomAttribute<IsLinkToParentAttribute>() is not null));
+                                 && (p.Metadata.IsShadowProperty()
+                                     || p.Metadata.PropertyInfo?.GetCustomAttribute<IsLinkToParentAttribute>(
+                                     ) is not null));
 
         var parentId = (Guid?)(propertyToParent?.CurrentValue ?? propertyToParent?.OriginalValue);
         if (parentId is null)

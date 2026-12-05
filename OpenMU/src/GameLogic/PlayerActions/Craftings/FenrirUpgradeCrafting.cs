@@ -18,7 +18,8 @@ public class FenrirUpgradeCrafting : BaseItemCraftingHandler
     private readonly ItemPriceCalculator _priceCalculator = new();
 
     /// <inheritdoc/>
-    public override CraftingResult? TryGetRequiredItems(Player player, out IList<CraftingRequiredItemLink> items, out byte successRateByItems)
+    public override CraftingResult? TryGetRequiredItems(Player player, out IList<CraftingRequiredItemLink> items,
+        out byte successRateByItems)
     {
         successRateByItems = 0;
         items = new List<CraftingRequiredItemLink>(4);
@@ -84,18 +85,28 @@ public class FenrirUpgradeCrafting : BaseItemCraftingHandler
             return CraftingResult.TooManyItems;
         }
 
-        items.Add(new CraftingRequiredItemLink(hornOfFenrir.GetAsEnumerable(), new TransientItemCraftingRequiredItem { PossibleItems = { hornOfFenrir.Definition! }, MinimumAmount = 1, MaximumAmount = 1, Reference = 1, SuccessResult = MixResult.StaysAsIs }));
-        items.Add(new CraftingRequiredItemLink(chaosItems, new TransientItemCraftingRequiredItem { PossibleItems = { chaosItems.First().Definition! }, MinimumAmount = 1, MaximumAmount = 1 }));
-        items.Add(new CraftingRequiredItemLink(jewelsOfLife, new TransientItemCraftingRequiredItem { PossibleItems = { jewelsOfLife.First().Definition! }, MinimumAmount = 5, MaximumAmount = 5 }));
+        items.Add(new CraftingRequiredItemLink(hornOfFenrir.GetAsEnumerable(),
+            new TransientItemCraftingRequiredItem { PossibleItems = { hornOfFenrir.Definition! }, MinimumAmount = 1,
+            MaximumAmount = 1, Reference = 1, SuccessResult = MixResult.StaysAsIs }));
+        items.Add(new CraftingRequiredItemLink(chaosItems, new TransientItemCraftingRequiredItem { PossibleItems =
+            { chaosItems.First().Definition! }, MinimumAmount = 1, MaximumAmount = 1 }));
+        items.Add(new CraftingRequiredItemLink(jewelsOfLife, new TransientItemCraftingRequiredItem { PossibleItems =
+            { jewelsOfLife.First().Definition! }, MinimumAmount = 5, MaximumAmount = 5 }));
         if (randomWeapons.Any())
         {
-            items.Add(new CraftingRequiredItemLink(randomWeapons, new TransientItemCraftingRequiredItem { MinimumAmount = 1, MaximumAmount = 1, Reference = 2 }));
-            successRateByItems = (byte)Math.Min(79, randomWeapons.Sum(item => this._priceCalculator.CalculateSellingPrice(item, player.GameContext.Configuration)) * 100 / 1_000_000);
+            items.Add(new CraftingRequiredItemLink(randomWeapons,
+                new TransientItemCraftingRequiredItem { MinimumAmount = 1, MaximumAmount = 1, Reference = 2 }));
+            successRateByItems = (byte)Math.Min(79, randomWeapons.Sum(
+                item => this._priceCalculator.CalculateSellingPrice(item,
+                player.GameContext.Configuration)) * 100 / 1_000_000);
         }
         else
         {
-            items.Add(new CraftingRequiredItemLink(randomArmors, new TransientItemCraftingRequiredItem { MinimumAmount = 1, MaximumAmount = 1, Reference = 3 }));
-            successRateByItems = (byte)Math.Min(79, randomArmors.Sum(item => this._priceCalculator.CalculateSellingPrice(item, player.GameContext.Configuration)) * 100 / 1_000_000);
+            items.Add(new CraftingRequiredItemLink(randomArmors, new TransientItemCraftingRequiredItem { MinimumAmount =
+                1, MaximumAmount = 1, Reference = 3 }));
+            successRateByItems = (byte)Math.Min(79, randomArmors.Sum(
+                item => this._priceCalculator.CalculateSellingPrice(item,
+                player.GameContext.Configuration)) * 100 / 1_000_000);
         }
 
         return null;
@@ -108,7 +119,8 @@ public class FenrirUpgradeCrafting : BaseItemCraftingHandler
     }
 
     /// <inheritdoc/>
-    protected override async ValueTask<List<Item>> CreateOrModifyResultItemsAsync(IList<CraftingRequiredItemLink> requiredItems, Player player, byte socketIndex, byte successRate)
+    protected override async ValueTask<List<Item>> CreateOrModifyResultItemsAsync(
+        IList<CraftingRequiredItemLink> requiredItems, Player player, byte socketIndex, byte successRate)
     {
         var fenrir = requiredItems.First(i => i.ItemRequirement.Reference == 1).Items.First();
         fenrir.Durability = 255;

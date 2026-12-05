@@ -51,7 +51,8 @@ public sealed partial class ItemEdit : IDisposable
     [Parameter]
     public EventCallback ItemChanged { get; set; }
 
-    private Func<IncreasableItemOption, string> CaptionFactory => obj => $"{(obj.PowerUpDefinition ?? obj.LevelDependentOptions.FirstOrDefault()?.PowerUpDefinition)?.TargetAttribute} ({obj.Number})";
+    private Func<IncreasableItemOption, string> CaptionFactory => obj
+        => $"{(obj.PowerUpDefinition ?? obj.LevelDependentOptions.FirstOrDefault()?.PowerUpDefinition)?.TargetAttribute} ({obj.Number})";
 
     /// <inheritdoc />
     public void Dispose()

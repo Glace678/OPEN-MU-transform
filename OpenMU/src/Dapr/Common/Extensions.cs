@@ -75,7 +75,8 @@ public static class Extensions
     /// <param name="services">The service collection.</param>
     /// <param name="plugInConfigurations">The plug in configurations.</param>
     /// <returns>The modified service collection.</returns>
-    public static IServiceCollection AddPlugInManager(this IServiceCollection services, ICollection<PlugInConfiguration> plugInConfigurations)
+    public static IServiceCollection AddPlugInManager(this IServiceCollection services,
+        ICollection<PlugInConfiguration> plugInConfigurations)
     {
         return services
             .AddSingleton(plugInConfigurations)
@@ -113,7 +114,8 @@ public static class Extensions
     /// </summary>
     /// <param name="serviceProvider">The service provider.</param>
     /// <param name="plugInConfigurations">The list of plug in configurations, where the loaded configurations will be added.</param>
-    public static async ValueTask TryLoadPlugInConfigurationsAsync(this IServiceProvider serviceProvider, List<PlugInConfiguration> plugInConfigurations)
+    public static async ValueTask TryLoadPlugInConfigurationsAsync(this IServiceProvider serviceProvider,
+        List<PlugInConfiguration> plugInConfigurations)
     {
         if (serviceProvider.GetService<IMigratableDatabaseContextProvider>() is not { } persistenceContextProvider)
         {
@@ -160,7 +162,8 @@ public static class Extensions
     /// <param name="services">The service collection.</param>
     /// <param name="predicate">The predicate to select the actual object.</param>
     /// <returns>The modified service collection.</returns>
-    public static IServiceCollection AddPersistentSingleton<TTarget, TActual>(this IServiceCollection services, Func<TActual, bool>? predicate = null)
+    public static IServiceCollection AddPersistentSingleton<TTarget, TActual>(this IServiceCollection services,
+        Func<TActual, bool>? predicate = null)
         where TActual : class, TTarget
         where TTarget : class
     {
@@ -263,7 +266,8 @@ public static class Extensions
     /// <param name="builder">The builder.</param>
     /// <param name="addBlazor">If set to <c>true</c>, it configures the application to provide a blazor server app.</param>
     /// <returns>The built and configured web application.</returns>
-    public static WebApplication BuildAndConfigure(this WebApplicationBuilder builder, bool addBlazor = false, bool internalTokenGate = true, IReadOnlyCollection<string>? internalTokenPaths = null)
+    public static WebApplication BuildAndConfigure(this WebApplicationBuilder builder, bool addBlazor = false,
+        bool internalTokenGate = true, IReadOnlyCollection<string>? internalTokenPaths = null)
     {
         var pathBase = Environment.GetEnvironmentVariable("PATH_BASE");
         var useReverseProxy = !string.IsNullOrWhiteSpace(pathBase);
@@ -282,7 +286,8 @@ public static class Extensions
                 if (!string.IsNullOrWhiteSpace(trustedProxiesRaw))
                 {
                     options.ForwardedHeaders |= Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor;
-                    foreach (var token in trustedProxiesRaw.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    foreach (var token in trustedProxiesRaw.Split([',', ';'],
+                        StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     {
                         var slashIndex = token.IndexOf('/', StringComparison.Ordinal);
                         if (slashIndex > 0
@@ -300,8 +305,10 @@ public static class Extensions
                 else
                 {
                     options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(System.Net.IPAddress.Parse("10.0.0.0"), 8));
-                    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(System.Net.IPAddress.Parse("172.16.0.0"), 12));
-                    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(System.Net.IPAddress.Parse("192.168.0.0"), 16));
+                    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(
+                        System.Net.IPAddress.Parse("172.16.0.0"), 12));
+                    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(
+                        System.Net.IPAddress.Parse("192.168.0.0"), 16));
                 }
             });
         }
@@ -336,7 +343,8 @@ public static class Extensions
     /// <param name="app">The application.</param>
     /// <param name="addBlazor">If set to <c>true</c>, it configures the application to provide a blazor server app.</param>
     /// <returns>The configured web application.</returns>
-    public static WebApplication ConfigureDaprService(this WebApplication app, bool addBlazor = false, bool internalTokenGate = true, IReadOnlyCollection<string>? internalTokenPaths = null)
+    public static WebApplication ConfigureDaprService(this WebApplication app, bool addBlazor = false,
+        bool internalTokenGate = true, IReadOnlyCollection<string>? internalTokenPaths = null)
     {
         if (app.Environment.IsDevelopment())
         {
@@ -440,7 +448,8 @@ public static class Extensions
     /// </summary>
     /// <param name="serviceProvider">The service provider.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    public static async Task WaitForDatabaseInitializationAsync(this IServiceProvider serviceProvider, CancellationToken cancellationToken = default)
+    public static async Task WaitForDatabaseInitializationAsync(this IServiceProvider serviceProvider,
+        CancellationToken cancellationToken = default)
     {
         var dbConnectionProvider = serviceProvider.GetRequiredService<IDatabaseConnectionSettingProvider>();
         var initTask = dbConnectionProvider.Initialization ?? dbConnectionProvider.InitializeAsync(cancellationToken);
@@ -465,7 +474,8 @@ public static class Extensions
             (IpResolverType IpResolver, string? IpResolverParameter)? settings = default;
             try
             {
-                var persistenceContextProvider = serviceProvider.GetService<IPersistenceContextProvider>() ?? throw new Exception($"{nameof(IPersistenceContextProvider)} not registered.");
+                var persistenceContextProvider = serviceProvider.GetService<IPersistenceContextProvider>()
+                    ?? throw new Exception($"{nameof(IPersistenceContextProvider)} not registered.");
                 using var context = persistenceContextProvider.CreateNewTypedContext(typeof(SystemConfiguration), false);
 
                 // TODO: this may lead to a deadlock?
@@ -477,7 +487,8 @@ public static class Extensions
             }
             catch (Exception ex)
             {
-                serviceProvider.GetService<ILogger<IIpAddressResolver>>()?.LogError(ex, "Unexpected error when trying to load the system configuration during ip resolver creation.");
+                serviceProvider.GetService<ILogger<IIpAddressResolver>>()?.LogError(ex,
+                    "Unexpected error when trying to load the system configuration during ip resolver creation.");
             }
 
             return IpAddressResolverFactory.CreateIpResolver(args, settings, serviceProvider.GetService<ILoggerFactory>()!);

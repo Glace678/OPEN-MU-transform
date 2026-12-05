@@ -62,7 +62,8 @@ public sealed partial class Install
     [Inject]
     public IServerProvider ServerProvider { get; set; } = null!;
 
-    private int CurrentConnections => this.ServerProvider.Servers.Where(s => s.ServerState != ServerState.Timeout).Sum(s => s.CurrentConnections);
+    private int CurrentConnections => this.ServerProvider.Servers.Where(s => s.ServerState != ServerState.Timeout)
+        .Sum(s => s.CurrentConnections);
 
     /// <inheritdoc />
     protected override void OnParametersSet()
@@ -81,7 +82,8 @@ public sealed partial class Install
         await this.InvokeAsync(this.StateHasChanged).ConfigureAwait(false);
         try
         {
-            await this.SetupService.CreateDatabaseAsync(() => this.SelectedVersion!.CreateInitialDataAsync((byte)this.GameServerCount, this.CreateTestAccounts)).ConfigureAwait(false);
+            await this.SetupService.CreateDatabaseAsync(() => this.SelectedVersion!.CreateInitialDataAsync(
+                (byte)this.GameServerCount, this.CreateTestAccounts)).ConfigureAwait(false);
             this.IsInstalled = true;
         }
         catch (Exception ex)

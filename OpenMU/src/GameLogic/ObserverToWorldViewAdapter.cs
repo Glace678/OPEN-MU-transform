@@ -82,19 +82,23 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
 
         if (item is Player { IsInvisible: false } player)
         {
-            await this._adaptee.InvokeViewPlugInAsync<INewPlayersInScopePlugIn>(p => p.NewPlayersInScopeAsync(player.GetAsEnumerable())).ConfigureAwait(false);
+            await this._adaptee.InvokeViewPlugInAsync<INewPlayersInScopePlugIn>(p => p.NewPlayersInScopeAsync(
+                player.GetAsEnumerable())).ConfigureAwait(false);
         }
         else if (item is NonPlayerCharacter npc)
         {
-            await this._adaptee.InvokeViewPlugInAsync<INewNpcsInScopePlugIn>(p => p.NewNpcsInScopeAsync(npc.GetAsEnumerable())).ConfigureAwait(false);
+            await this._adaptee.InvokeViewPlugInAsync<INewNpcsInScopePlugIn>(p => p.NewNpcsInScopeAsync(
+                npc.GetAsEnumerable())).ConfigureAwait(false);
         }
         else if (item is DroppedItem droppedItem)
         {
-            await this._adaptee.InvokeViewPlugInAsync<IShowDroppedItemsPlugIn>(p => p.ShowDroppedItemsAsync(droppedItem.GetAsEnumerable(), true)).ConfigureAwait(false);
+            await this._adaptee.InvokeViewPlugInAsync<IShowDroppedItemsPlugIn>(p => p.ShowDroppedItemsAsync(
+                droppedItem.GetAsEnumerable(), true)).ConfigureAwait(false);
         }
         else if (item is DroppedMoney droppedMoney)
         {
-            await this._adaptee.InvokeViewPlugInAsync<IShowMoneyDropPlugIn>(p => p.ShowMoneyAsync(droppedMoney.Id, true, droppedMoney.Amount, droppedMoney.Position)).ConfigureAwait(false);
+            await this._adaptee.InvokeViewPlugInAsync<IShowMoneyDropPlugIn>(p => p.ShowMoneyAsync(droppedMoney.Id, true,
+                droppedMoney.Amount, droppedMoney.Position)).ConfigureAwait(false);
         }
         else
         {
@@ -137,11 +141,13 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
 
         if (item is DroppedItem || item is DroppedMoney)
         {
-            await this._adaptee.InvokeViewPlugInAsync<IDroppedItemsDisappearedPlugIn>(p => p.DroppedItemsDisappearedAsync(item.GetAsEnumerable().Select(i => i.Id))).ConfigureAwait(false);
+            await this._adaptee.InvokeViewPlugInAsync<IDroppedItemsDisappearedPlugIn>(
+                p => p.DroppedItemsDisappearedAsync(item.GetAsEnumerable().Select(i => i.Id))).ConfigureAwait(false);
         }
         else if (item.IsActive())
         {
-            await this._adaptee.InvokeViewPlugInAsync<IObjectsOutOfScopePlugIn>(p => p.ObjectsOutOfScopeAsync(item.GetAsEnumerable())).ConfigureAwait(false);
+            await this._adaptee.InvokeViewPlugInAsync<IObjectsOutOfScopePlugIn>(p => p.ObjectsOutOfScopeAsync(
+                item.GetAsEnumerable())).ConfigureAwait(false);
         }
     }
 
@@ -182,12 +188,14 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
             var nonItems = oldItems.Except(droppedItems).WhereActive().ToList();
             if (nonItems.Count > 0)
             {
-                await this._adaptee.InvokeViewPlugInAsync<IObjectsOutOfScopePlugIn>(p => p.ObjectsOutOfScopeAsync(nonItems)).ConfigureAwait(false);
+                await this._adaptee.InvokeViewPlugInAsync<IObjectsOutOfScopePlugIn>(p => p.ObjectsOutOfScopeAsync(
+                    nonItems)).ConfigureAwait(false);
             }
 
             if (droppedItems.Count > 0)
             {
-                await this._adaptee.InvokeViewPlugInAsync<IDroppedItemsDisappearedPlugIn>(p => p.DroppedItemsDisappearedAsync(droppedItems.Select(item => item.Id))).ConfigureAwait(false);
+                await this._adaptee.InvokeViewPlugInAsync<IDroppedItemsDisappearedPlugIn>(
+                    p => p.DroppedItemsDisappearedAsync(droppedItems.Select(item => item.Id))).ConfigureAwait(false);
             }
         }
     }
@@ -204,7 +212,8 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
         using (await this._observingLock.WriterLockAsync())
         {
             if (this.IsDisposed || this.IsDisposing) { return; }
-            newItems = newObjects.Where(item => item.IsActive() && item is not Player { IsInvisible: true }).OfType<IObservable>().Where(item => !this._observingObjects.Contains(item)).ToList();
+            newItems = newObjects.Where(item => item.IsActive() && item is not Player { IsInvisible: true })
+                .OfType<IObservable>().Where(item => !this._observingObjects.Contains(item)).ToList();
             newItems.ForEach(item => this._observingObjects.Add(item));
         }
 
@@ -213,7 +222,8 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
         var players = newItems.OfType<Player>().WhereActive().WhereNotInvisible();
         if (players.Any())
         {
-            await this._adaptee.InvokeViewPlugInAsync<INewPlayersInScopePlugIn>(p => p.NewPlayersInScopeAsync(players, false)).ConfigureAwait(false);
+            await this._adaptee.InvokeViewPlugInAsync<INewPlayersInScopePlugIn>(p => p.NewPlayersInScopeAsync(players,
+                false)).ConfigureAwait(false);
         }
 
         var npcs = newItems.OfType<NonPlayerCharacter>().WhereActive();
@@ -226,13 +236,15 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
         var droppedItems = newObjects.OfType<DroppedItem>();
         if (droppedItems.Any())
         {
-            await this._adaptee.InvokeViewPlugInAsync<IShowDroppedItemsPlugIn>(p => p.ShowDroppedItemsAsync(droppedItems, false)).ConfigureAwait(false);
+            await this._adaptee.InvokeViewPlugInAsync<IShowDroppedItemsPlugIn>(p => p.ShowDroppedItemsAsync(
+                droppedItems, false)).ConfigureAwait(false);
         }
 
         var droppedMoney = newObjects.OfType<DroppedMoney>();
         foreach (var money in droppedMoney)
         {
-            await this._adaptee.InvokeViewPlugInAsync<IShowMoneyDropPlugIn>(p => p.ShowMoneyAsync(money.Id, false, money.Amount, money.Position)).ConfigureAwait(false);
+            await this._adaptee.InvokeViewPlugInAsync<IShowMoneyDropPlugIn>(p => p.ShowMoneyAsync(money.Id, false,
+                money.Amount, money.Position)).ConfigureAwait(false);
         }
 
 

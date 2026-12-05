@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IShowAllianceListPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowAllianceListPlugIn_Name), Description = nameof(PlugInResources.ShowAllianceListPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShowAllianceListPlugIn_Name),
+    Description = nameof(PlugInResources.ShowAllianceListPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("A8B9C0D1-E2F3-4A4B-5C6D-7E8F9A0B1C2D")]
 public class ShowAllianceListPlugIn : IShowAllianceListPlugIn
 {

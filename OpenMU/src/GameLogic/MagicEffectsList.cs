@@ -94,12 +94,14 @@ public class MagicEffectsList : AsyncDisposable
             effect.EffectTimeOut += this.OnEffectTimeOutAsync;
             if (effect.Id < InvisibleEffectStartIndex && this._owner is IWorldObserver observer)
             {
-                await observer.InvokeViewPlugInAsync<IActivateMagicEffectPlugIn>(p => p.ActivateMagicEffectAsync(effect, this._owner)).ConfigureAwait(false);
+                await observer.InvokeViewPlugInAsync<IActivateMagicEffectPlugIn>(p => p.ActivateMagicEffectAsync(effect,
+                    this._owner)).ConfigureAwait(false);
             }
 
             if (effect.Id < InvisibleEffectStartIndex && effect.Definition.InformObservers && this._owner is IObservable observable)
             {
-                await observable.ForEachWorldObserverAsync<IActivateMagicEffectPlugIn>(p => p.ActivateMagicEffectAsync(effect, this._owner), false).ConfigureAwait(false);
+                await observable.ForEachWorldObserverAsync<IActivateMagicEffectPlugIn>(p => p.ActivateMagicEffectAsync(
+                    effect, this._owner), false).ConfigureAwait(false);
             }
         }
         else
@@ -206,12 +208,14 @@ public class MagicEffectsList : AsyncDisposable
 
         if (this._owner is IWorldObserver observer)
         {
-            await observer.InvokeViewPlugInAsync<IDeactivateMagicEffectPlugIn>(p => p.DeactivateMagicEffectAsync(effect, this._owner)).ConfigureAwait(false);
+            await observer.InvokeViewPlugInAsync<IDeactivateMagicEffectPlugIn>(p => p.DeactivateMagicEffectAsync(effect,
+                this._owner)).ConfigureAwait(false);
         }
 
         if (effect.Definition.InformObservers && this._owner.IsAlive && this._owner is IObservable observable)
         {
-            await observable.ForEachWorldObserverAsync<IDeactivateMagicEffectPlugIn>(p => p.DeactivateMagicEffectAsync(effect, this._owner), false).ConfigureAwait(false);
+            await observable.ForEachWorldObserverAsync<IDeactivateMagicEffectPlugIn>(p => p.DeactivateMagicEffectAsync(
+                effect, this._owner), false).ConfigureAwait(false);
         }
     }
 

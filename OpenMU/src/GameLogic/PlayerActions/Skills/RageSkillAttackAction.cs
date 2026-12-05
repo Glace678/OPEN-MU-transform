@@ -94,10 +94,12 @@ public class RageSkillAttackAction
         }
 
         var skillId = (ushort)definition.Number;
-        await player.InvokeViewPlugInAsync<IShowRageAttackRangePlugIn>(p => p.ShowRageAttackRangeAsync(skillId, targets)).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<IShowRageAttackRangePlugIn>(p => p.ShowRageAttackRangeAsync(skillId,
+            targets)).ConfigureAwait(false);
         if (explicitTarget is null)
         {
-            await player.ForEachWorldObserverAsync<IShowRageAttackPlugIn>(p => p.ShowAttackAsync(player, targets.First(), skillId), true).ConfigureAwait(false);
+            await player.ForEachWorldObserverAsync<IShowRageAttackPlugIn>(p => p.ShowAttackAsync(player,
+                targets.First(), skillId), true).ConfigureAwait(false);
         }
 
         bool isCombo = false;
@@ -106,7 +108,8 @@ public class RageSkillAttackAction
             isCombo = await comboState.RegisterSkillAsync(definition).ConfigureAwait(false);
             if (isCombo)
             {
-                await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowComboAnimationAsync(player, explicitTarget), true).ConfigureAwait(false);
+                await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowComboAnimationAsync(player,
+                    explicitTarget), true).ConfigureAwait(false);
             }
         }
 
@@ -114,7 +117,8 @@ public class RageSkillAttackAction
         return true;
     }
 
-    private async ValueTask RunAttacksAsync(Player player, GameMap map, SkillEntry skill, Skill definition, List<IAttackable> targets, bool isCombo)
+    private async ValueTask RunAttacksAsync(Player player, GameMap map, SkillEntry skill, Skill definition,
+        List<IAttackable> targets, bool isCombo)
     {
         try
         {
@@ -131,7 +135,8 @@ public class RageSkillAttackAction
                     if (target.IsAlive && target.CurrentMap == map && target.IsInRange(player.Position, definition.Range)
                         && target.CheckSkillTargetRestrictions(player, definition))
                     {
-                        await target.AttackByAsync(player, skill, isCombo, 1.0 / HitsPerTarget, i == HitsPerTarget - 1).ConfigureAwait(false);
+                        await target.AttackByAsync(player, skill, isCombo, 1.0 / HitsPerTarget, i == HitsPerTarget - 1)
+                            .ConfigureAwait(false);
                     }
                 }
             }

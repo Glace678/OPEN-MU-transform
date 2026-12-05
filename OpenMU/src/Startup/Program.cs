@@ -2,6 +2,12 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 模块导读
+// 启动服务器宿主、注册服务及解析运行参数。
+// Main、CreateHostAsync
+// 组装账户、公会、地图、持久化与管理面板服务。
+// 注册顺序决定默认实现；主机启动前完成数据库连接配置。
+
 namespace MUnique.OpenMU.Startup;
 
 using System;
@@ -76,7 +82,7 @@ internal sealed class Program : IDisposable
         var configuration = new ConfigurationBuilder()
             .SetBasePath(Directory.GetCurrentDirectory())
             .AddJsonFile("appsettings.json", false, true)
-            .AddJsonFile($"appsettings.{Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production"}.json", true, true)
+            .AddJsonFile(GetEnvironmentConfigurationFile(), true, true)
             .AddEnvironmentVariables()
             .Build();
 
@@ -196,7 +202,20 @@ internal sealed class Program : IDisposable
         this._serverHost?.Dispose();
     }
 
-    private bool IsStopping => this._serverHost?.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.IsCancellationRequested is true;
+    private bool IsStopping
+    {
+        get
+        {
+            var lifetime = this._serverHost?.Services.GetRequiredService<IHostApplicationLifetime>();
+            return lifetime?.ApplicationStopping.IsCancellationRequested is true;
+        }
+    }
+
+    private static string GetEnvironmentConfigurationFile()
+    {
+        var environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production";
+        return $"appsettings.{environment}.json";
+    }
 
     private static void DisplayCommands()
     {
@@ -247,7 +266,8 @@ internal sealed class Program : IDisposable
     {
         if (e.IsTerminating)
         {
-            this._logger.Fatal(e.ExceptionObject as Exception, "Unhandled exception leading to terminating application: {0}", e.ExceptionObject);
+            this._logger.Fatal(e.ExceptionObject as Exception,
+                "Unhandled exception leading to terminating application: {0}", e.ExceptionObject);
         }
         else
         {
@@ -276,61 +296,7 @@ internal sealed class Program : IDisposable
             builder.AddAdminPanel(includeMapApp: true);
         }
 
-        builder.Services.AddSingleton(this._servers)
-            .AddSingleton<IConfigurationChangePublisher, ConfigurationChangeHandler>()
-            .AddSingleton<IConfigurationChangeListener, ConfigurationChangeListener>()
-            .AddSingleton<ConfigurationChangeMediator>()
-            .AddSingleton<IConfigurationChangeMediator>(s => s.GetRequiredService<ConfigurationChangeMediator>())
-            .AddSingleton<IConfigurationChangeMediatorListener>(s => s.GetRequiredService<ConfigurationChangeMediator>())
-            .AddSingleton(s => this.CreateIpResolver(s, args))
-            .AddSingleton(this._gameServers)
-            .AddSingleton(this._gameServers.Values)
-            .AddSingleton(s =>
-                this.DeterminePersistenceContextProviderAsync(
-                    args,
-                    s.GetService<ILoggerFactory>() ?? throw new InvalidOperationException($"{nameof(ILoggerFactory)} not registered."),
-                    s.GetService<IConfigurationChangeListener>() ?? throw new InvalidOperationException($"{nameof(IConfigurationChangeListener)} not registered."),
-                    s.GetService<IConfigurationChangePublisher>() ?? throw new InvalidOperationException($"{nameof(IConfigurationChangePublisher)} not registered."))
-                    .WaitAndUnwrapException())
-            .AddSingleton<IPersistenceContextProvider>(s => s.GetService<IMigratableDatabaseContextProvider>()!)
-            .AddSingleton<Lazy<IPersistenceContextProvider>>(s => new(() => s.GetService<IMigratableDatabaseContextProvider>()!))
-            .AddSingleton<ILoginServer, LoginServer>()
-            .AddSingleton<IGuildServer, GuildServer>()
-            .AddSingleton<IFriendServer, FriendServer>()
-            .AddSingleton<ChatServer>()
-            .AddSingleton<IChatServer>(s => s.GetService<ChatServer>()!)
-            .AddSingleton<ConnectServerFactory>()
-            .AddSingleton<ConnectServerContainer>()
-            .AddSingleton<IConnectServerInstanceManager>(provider => provider.GetService<ConnectServerContainer>()!)
-            .AddSingleton<GameServerContainer>()
-            .AddSingleton<IGameServerInstanceManager>(provider => provider.GetService<GameServerContainer>()!)
-            .AddScoped<IMapFactory, JavascriptMapFactory>()
-            .AddSingleton<SetupService>()
-            .AddSingleton<IEnumerable<IConnectServer>>(provider => provider.GetService<ConnectServerContainer>() ?? throw new Exception($"{nameof(ConnectServerContainer)} not registered."))
-            .AddSingleton<IGuildChangePublisher, GuildChangeToGameServerPublisher>()
-            .AddSingleton<IFriendNotifier, FriendNotifierToGameServer>()
-            .AddSingleton<PlugInManager>()
-            .AddSingleton<IServerProvider, LocalServerProvider>()
-            .AddSingleton<IPacketCaptureService, PacketCaptureService>()
-            .AddHostedService<LocalControlService>()
-            .AddSingleton<ICollection<PlugInConfiguration>>(this.PlugInConfigurationsFactory)
-            .AddTransient<ReferenceHandler, ByDataSourceReferenceHandler>(provider =>
-            {
-                var persistenceContextProvider = provider.GetService<IPersistenceContextProvider>();
-                var dataSource = new GameConfigurationDataSource(
-                    provider.GetService<ILogger<GameConfigurationDataSource>>()!,
-                    persistenceContextProvider!);
-                using var configContext = persistenceContextProvider!.CreateNewConfigurationContext();
-                var configId = configContext.GetDefaultGameConfigurationIdAsync(default).AsTask().WaitAndUnwrapException();
-                dataSource.GetOwnerAsync(configId!.Value).AsTask().WaitAndUnwrapException();
-                var referenceHandler = new ByDataSourceReferenceHandler(dataSource);
-                return referenceHandler;
-            })
-            .AddSingleton<IDataSource<GameConfiguration>, GameConfigurationDataSource>()
-            .AddHostedService<ChatServerContainer>()
-            .AddHostedService<GameServerContainer>()
-            .AddHostedService(provider => provider.GetService<ConnectServerContainer>()!)
-            .AddControllers().AddApplicationPart(typeof(ServerController).Assembly);
+        this.RegisterHostServices(builder.Services, args);
 
         var host = builder.Build();
 
@@ -366,40 +332,49 @@ internal sealed class Program : IDisposable
 
     private ICollection<PlugInConfiguration> PlugInConfigurationsFactory(IServiceProvider serviceProvider)
     {
-        var persistenceContextProvider = serviceProvider.GetService<IPersistenceContextProvider>() ?? throw new Exception($"{nameof(IPersistenceContextProvider)} not registered.");
+        var persistenceContextProvider = serviceProvider.GetService<IPersistenceContextProvider>()
+            ?? throw new Exception($"{nameof(IPersistenceContextProvider)} not registered.");
         using var context = persistenceContextProvider.CreateNewTypedContext(typeof(PlugInConfiguration), false);
 
         var configs = context.GetAsync<PlugInConfiguration>().AsTask().WaitAndUnwrapException().ToList();
 
         var referenceHandler = new ByDataSourceReferenceHandler(
-            new GameConfigurationDataSource(serviceProvider.GetService<ILogger<GameConfigurationDataSource>>()!, persistenceContextProvider));
+            new GameConfigurationDataSource(serviceProvider.GetService<ILogger<GameConfigurationDataSource>>()!,
+                persistenceContextProvider));
 
         // We check if we miss any plugin configurations in the database. If we do, we try to add them.
-        var pluginManager = new PlugInManager(null, serviceProvider.GetService<ILoggerFactory>()!, serviceProvider, referenceHandler);
+        var pluginManager = new PlugInManager(null, serviceProvider.GetService<ILoggerFactory>()!, serviceProvider,
+            referenceHandler);
         pluginManager.DiscoverAndRegisterPlugIns();
 
-        var typesWithCustomConfig = pluginManager.KnownPlugInTypes.Where(t => t.GetInterfaces().Contains(typeof(ISupportDefaultCustomConfiguration))).ToDictionary(t => t.GUID, t => t);
+        var typesWithCustomConfig = pluginManager.KnownPlugInTypes.Where(t => t.GetInterfaces().Contains(
+            typeof(ISupportDefaultCustomConfiguration))).ToDictionary(t => t.GUID, t => t);
 
         using var notificationSuspension = context.SuspendChangeNotifications();
-        var typesWithMissingCustomConfigs = configs.Where(c => string.IsNullOrWhiteSpace(c.CustomConfiguration) && typesWithCustomConfig.ContainsKey(c.TypeId)).ToList();
+        var typesWithMissingCustomConfigs = configs.Where(c => string.IsNullOrWhiteSpace(c.CustomConfiguration)
+            && typesWithCustomConfig.ContainsKey(c.TypeId)).ToList();
         if (typesWithMissingCustomConfigs.Any())
         {
-            typesWithMissingCustomConfigs.ForEach(c => this.CreateDefaultPlugInConfiguration(typesWithCustomConfig[c.TypeId]!, c, referenceHandler));
+            typesWithMissingCustomConfigs.ForEach(c => this.CreateDefaultPlugInConfiguration(
+                typesWithCustomConfig[c.TypeId]!, c, referenceHandler));
             _ = context.SaveChangesAsync().AsTask().WaitAndUnwrapException();
         }
 
-        var typesWithMissingConfigs = pluginManager.KnownPlugInTypes.Where(t => configs.All(c => c.TypeId != t.GUID)).ToList();
+        var typesWithMissingConfigs = pluginManager.KnownPlugInTypes.Where(t => configs.All(c => c.TypeId != t.GUID))
+            .ToList();
         if (!typesWithMissingConfigs.Any())
         {
             return configs;
         }
 
-        configs.AddRange(this.CreateMissingPlugInConfigurations(typesWithMissingConfigs, persistenceContextProvider, referenceHandler));
+        configs.AddRange(this.CreateMissingPlugInConfigurations(typesWithMissingConfigs, persistenceContextProvider,
+            referenceHandler));
         _ = context.SaveChangesAsync().AsTask().WaitAndUnwrapException();
         return configs;
     }
 
-    private IEnumerable<PlugInConfiguration> CreateMissingPlugInConfigurations(IEnumerable<Type> plugInTypes, IPersistenceContextProvider persistenceContextProvider, ReferenceHandler referenceHandler)
+    private IEnumerable<PlugInConfiguration> CreateMissingPlugInConfigurations(IEnumerable<Type> plugInTypes,
+        IPersistenceContextProvider persistenceContextProvider, ReferenceHandler referenceHandler)
     {
         GameConfiguration gameConfiguration;
 
@@ -428,7 +403,8 @@ internal sealed class Program : IDisposable
         _ = saveContext.SaveChangesAsync().AsTask().WaitAndUnwrapException();
     }
 
-    private void CreateDefaultPlugInConfiguration(Type plugInType, PlugInConfiguration plugInConfiguration, ReferenceHandler referenceHandler)
+    private void CreateDefaultPlugInConfiguration(Type plugInType, PlugInConfiguration plugInConfiguration,
+        ReferenceHandler referenceHandler)
     {
         try
         {
@@ -438,13 +414,15 @@ internal sealed class Program : IDisposable
         }
         catch (Exception ex)
         {
-            this._logger.Warning(ex, "Could not create custom default configuration for plugin type {plugInType}", plugInType);
+            this._logger.Warning(ex, "Could not create custom default configuration for plugin type {plugInType}",
+                plugInType);
         }
     }
 
     private ushort DetermineUshort(string parameterName, string[] args, ushort defaultValue)
     {
-        var parameter = args.FirstOrDefault(a => a.StartsWith($"-{parameterName}:", StringComparison.InvariantCultureIgnoreCase));
+        var parameter = args.FirstOrDefault(a => a.StartsWith($"-{parameterName}:",
+            StringComparison.InvariantCultureIgnoreCase));
         if (parameter is null)
         {
             return defaultValue;
@@ -452,25 +430,29 @@ internal sealed class Program : IDisposable
 
         return ushort.TryParse(parameter.Substring(parameter.IndexOf(':') + 1), out var value)
             ? value
-            : throw new ArgumentException($"Parameter -{parameterName} must be an unsigned 16-bit integer.", nameof(args));
+            : throw new ArgumentException($"Parameter -{parameterName} must be an unsigned 16-bit integer.", nameof(
+                args));
     }
 
     private bool IsAdminPanelEnabled(string[] args) => this.IsFeatureEnabled("adminpanel", args);
 
     private bool IsFeatureEnabled(string featureName, string[] args)
     {
-        var parameter = args.FirstOrDefault(a => a.StartsWith($"-{featureName}:", StringComparison.InvariantCultureIgnoreCase));
+        var parameter = args.FirstOrDefault(a => a.StartsWith($"-{featureName}:",
+            StringComparison.InvariantCultureIgnoreCase));
         if (parameter is null)
         {
             return true;
         }
 
-        return parameter.Substring(parameter.IndexOf(':') + 1).StartsWith("enabled", StringComparison.InvariantCultureIgnoreCase);
+        return parameter.Substring(parameter.IndexOf(':') + 1).StartsWith("enabled",
+            StringComparison.InvariantCultureIgnoreCase);
     }
 
     private string GetVersionParameter(string[] args)
     {
-        var parameter = args.FirstOrDefault(a => a.StartsWith("-version:", StringComparison.InvariantCultureIgnoreCase));
+        var parameter = args.FirstOrDefault(a => a.StartsWith("-version:",
+            StringComparison.InvariantCultureIgnoreCase));
         if (parameter is null)
         {
             return "season6"; // default
@@ -479,7 +461,9 @@ internal sealed class Program : IDisposable
         return parameter.Substring(parameter.IndexOf(':') + 1);
     }
 
-    private async Task<IMigratableDatabaseContextProvider> DeterminePersistenceContextProviderAsync(string[] args, ILoggerFactory loggerFactory, IConfigurationChangeListener changeListener, IConfigurationChangePublisher changePublisher)
+    private async Task<IMigratableDatabaseContextProvider> DeterminePersistenceContextProviderAsync(string[] args,
+        ILoggerFactory loggerFactory, IConfigurationChangeListener changeListener,
+        IConfigurationChangePublisher changePublisher)
     {
         var version = this.GetVersionParameter(args);
         var balanceV1Profile = BalanceV1.GetRequestedProfile(args);
@@ -499,7 +483,8 @@ internal sealed class Program : IDisposable
         }
         else
         {
-            contextProvider = await this.PrepareRepositoryProviderAsync(args.Contains("-reinit"), version, args, loggerFactory, changeListener).ConfigureAwait(false);
+            contextProvider = await this.PrepareRepositoryProviderAsync(args.Contains("-reinit"), version, args,
+                loggerFactory, changeListener).ConfigureAwait(false);
         }
 
         // Fail before automatic account creation or mandatory data updates, including when starting without -solo.
@@ -603,7 +588,8 @@ internal sealed class Program : IDisposable
             if (SoloBalance.IsEnabled(configuration))
             {
                 throw new InvalidOperationException(
-                    "Cannot install balance-v1 because this configuration already uses the mutually exclusive Solo profile.");
+                    "Cannot install balance-v1 because this configuration already uses"
+                    + " the mutually exclusive Solo profile.");
             }
 
             if (BalanceV1.IsEnabled(configuration))
@@ -650,7 +636,8 @@ internal sealed class Program : IDisposable
     /// old, never-dropped database in lockstep with a fresh initialization without manual admin-panel
     /// action. Mandatory updates already installed are skipped; optional updates are left to the admin.
     /// </summary>
-    private async Task ApplyMandatoryUpdatesOnStartupAsync(IPersistenceContextProvider contextProvider, ILoggerFactory loggerFactory)
+    private async Task ApplyMandatoryUpdatesOnStartupAsync(IPersistenceContextProvider contextProvider,
+        ILoggerFactory loggerFactory)
     {
         try
         {
@@ -659,7 +646,8 @@ internal sealed class Program : IDisposable
             serviceContainer.AddService(typeof(IPersistenceContextProvider), contextProvider);
 
             var referenceHandler = new ByDataSourceReferenceHandler(
-                new GameConfigurationDataSource(serviceContainer.GetService<ILogger<GameConfigurationDataSource>>()!, contextProvider));
+                new GameConfigurationDataSource(serviceContainer.GetService<ILogger<GameConfigurationDataSource>>()!,
+                    contextProvider));
 
             var plugInManager = new PlugInManager(null, loggerFactory, serviceContainer, referenceHandler);
             plugInManager.DiscoverAndRegisterPlugInsOf<IConfigurationUpdatePlugIn>();
@@ -670,7 +658,8 @@ internal sealed class Program : IDisposable
             {
                 if (args.IsCompleted)
                 {
-                    this._logger.Information("Mandatory configuration update {Version} has been applied.", args.CurrentUpdatingVersion);
+                    this._logger.Information("Mandatory configuration update {Version} has been applied.",
+                        args.CurrentUpdatingVersion);
                 }
             };
 
@@ -684,7 +673,8 @@ internal sealed class Program : IDisposable
             throw;
         }
     }
-    private async Task<IMigratableDatabaseContextProvider> PrepareRepositoryProviderAsync(bool reinit, string version, string[] args, ILoggerFactory loggerFactory, IConfigurationChangeListener changeListener)
+    private async Task<IMigratableDatabaseContextProvider> PrepareRepositoryProviderAsync(bool reinit, string version,
+        string[] args, ILoggerFactory loggerFactory, IConfigurationChangeListener changeListener)
     {
         var contextProvider = new PersistenceContextProvider(loggerFactory, changeListener);
         if (reinit || !await contextProvider.DatabaseExistsAsync().ConfigureAwait(false))
@@ -701,21 +691,25 @@ internal sealed class Program : IDisposable
             this._logger.Information(assumeExternallyProvisioned
                 ? "Building the schema on the externally-provisioned database (no drop/create)..."
                 : "The database is getting (re-)initialized...");
-            using var update = await contextProvider.ReCreateDatabaseAsync(dropExistingDatabase: !assumeExternallyProvisioned).ConfigureAwait(false);
+            using var update = await contextProvider.ReCreateDatabaseAsync(
+                dropExistingDatabase: !assumeExternallyProvisioned).ConfigureAwait(false);
             await this.InitializeDataAsync(version, loggerFactory, contextProvider, args).ConfigureAwait(false);
             this._logger.Information("...initialization finished.");
         }
         else if (!await contextProvider.IsDatabaseUpToDateAsync().ConfigureAwait(false))
         {
-            if (_systemConfiguration?.AutoUpdateSchema is true || await contextProvider.ShouldDoAutoSchemaUpdateAsync().ConfigureAwait(false))
+            if (_systemConfiguration?.AutoUpdateSchema is true || await contextProvider.ShouldDoAutoSchemaUpdateAsync()
+                .ConfigureAwait(false))
             {
-                Console.WriteLine("The database schema needs to be updated before the server can be started. Updating...");
+                Console.WriteLine(
+                    "The database schema needs to be updated before the server can be started. Updating...");
                 await contextProvider.ApplyAllPendingUpdatesAsync().ConfigureAwait(false);
                 Console.WriteLine("The database schema has been successfully updated.");
             }
             else
             {
-                Console.WriteLine("The database schema needs to be updated before the server can be started. Apply update? (y/n)");
+                Console.WriteLine(
+                    "The database schema needs to be updated before the server can be started. Apply update? (y/n)");
                 var key = Console.ReadLine()?.ToLowerInvariant();
                 if (key == "y")
                 {
@@ -725,7 +719,9 @@ internal sealed class Program : IDisposable
                 else
                 {
                     Console.WriteLine("Cancelled the schema update process, can't start the server.");
-                    throw new InvalidOperationException("The database schema is not up to date and the required schema update was declined, so the server cannot be started.");
+                    throw new InvalidOperationException(
+                        "The database schema is not up to date and the required schema update was declined,"
+                        + " so the server cannot be started.");
                 }
             }
         }
@@ -740,7 +736,8 @@ internal sealed class Program : IDisposable
             // first authentication request. A failure is loud (and aborts startup) instead of the
             // repository silently staying un-migrated and falling back to the bootstrap user.
             this._logger.Information("Ensuring admin panel schema...");
-            await using var adminContext = new global::MUnique.OpenMU.Persistence.EntityFramework.AdminAuth.AdminPanelContext();
+            await using var adminContext =
+                new global::MUnique.OpenMU.Persistence.EntityFramework.AdminAuth.AdminPanelContext();
             await adminContext.Database.MigrateAsync().ConfigureAwait(false);
             this._logger.Information("Admin panel schema is up to date.");
         }
@@ -774,27 +771,32 @@ internal sealed class Program : IDisposable
         }
         catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
         {
-            this._logger.Warning(ex, "Could not resolve configured server time zone '{TimeZoneId}'. Falling back to UTC.", timeZoneId);
+            this._logger.Warning(ex,
+                "Could not resolve configured server time zone '{TimeZoneId}'. Falling back to UTC.", timeZoneId);
             return TimeZoneInfo.Utc;
         }
     }
 
-    private async Task InitializeDataAsync(string version, ILoggerFactory loggerFactory, IPersistenceContextProvider contextProvider, string[]? args = null)
+    private async Task InitializeDataAsync(string version, ILoggerFactory loggerFactory,
+        IPersistenceContextProvider contextProvider, string[]? args = null)
     {
         var serviceContainer = new ServiceContainer();
         serviceContainer.AddService(typeof(ILoggerFactory), loggerFactory);
         serviceContainer.AddService(typeof(IPersistenceContextProvider), contextProvider);
 
         var referenceHandler = new ByDataSourceReferenceHandler(
-            new GameConfigurationDataSource(serviceContainer.GetService<ILogger<GameConfigurationDataSource>>()!, contextProvider));
+            new GameConfigurationDataSource(serviceContainer.GetService<ILogger<GameConfigurationDataSource>>()!,
+                contextProvider));
 
         var plugInManager = new PlugInManager(null, loggerFactory, serviceContainer, referenceHandler);
         plugInManager.DiscoverAndRegisterPlugInsOf<IDataInitializationPlugIn>();
-        var initialization = plugInManager.GetStrategy<IDataInitializationPlugIn>(version) ?? throw new Exception("Data initialization plugin not found");
+        var initialization = plugInManager.GetStrategy<IDataInitializationPlugIn>(version) ?? throw new Exception(
+            "Data initialization plugin not found");
         var gameServerCount = this.DetermineUshort("gameservers", args ?? Array.Empty<string>(), 3);
         if (gameServerCount is 0 or > byte.MaxValue)
         {
-            throw new ArgumentOutOfRangeException(nameof(args), gameServerCount, "The game server count must be between 1 and 255.");
+            throw new ArgumentOutOfRangeException(nameof(args), gameServerCount,
+                "The game server count must be between 1 and 255.");
         }
 
         // Test accounts include GameMaster accounts whose password equals the login name
@@ -814,11 +816,89 @@ internal sealed class Program : IDisposable
 
     private bool DetermineBoolean(string parameterName, string[] args, bool defaultValue)
     {
-        var parameter = args.FirstOrDefault(a => a.StartsWith($"-{parameterName}:", StringComparison.InvariantCultureIgnoreCase));
-        return parameter is null
-            ? defaultValue
-            : bool.TryParse(parameter.Substring(parameter.IndexOf(':') + 1), out var value)
-                ? value
-                : throw new ArgumentException($"Parameter -{parameterName} must be 'true' or 'false'.", nameof(args));
+        var parameter = args.FirstOrDefault(a => a.StartsWith($"-{parameterName}:",
+            StringComparison.InvariantCultureIgnoreCase));
+        if (parameter is null)
+        {
+            return defaultValue;
+        }
+
+        var valueStart = parameter.IndexOf(':') + 1;
+        if (bool.TryParse(parameter.AsSpan(valueStart), out var value))
+        {
+            return value;
+        }
+
+        throw new ArgumentException($"Parameter -{parameterName} must be 'true' or 'false'.", nameof(args));
+    }
+
+    private void RegisterHostServices(IServiceCollection services, string[] args)
+    {
+        services.AddSingleton(this._servers)
+            .AddSingleton<IConfigurationChangePublisher, ConfigurationChangeHandler>()
+            .AddSingleton<IConfigurationChangeListener, ConfigurationChangeListener>()
+            .AddSingleton<ConfigurationChangeMediator>()
+            .AddSingleton<IConfigurationChangeMediator>(s => s.GetRequiredService<ConfigurationChangeMediator>())
+            .AddSingleton<IConfigurationChangeMediatorListener>(s => s.GetRequiredService<ConfigurationChangeMediator>(
+                ))
+            .AddSingleton(s => this.CreateIpResolver(s, args))
+            .AddSingleton(this._gameServers)
+            .AddSingleton(this._gameServers.Values)
+            .AddSingleton(s =>
+                this.CreateHostPersistenceProvider(s, args))
+            .AddSingleton<IPersistenceContextProvider>(s => s.GetService<IMigratableDatabaseContextProvider>()!)
+            .AddSingleton<Lazy<IPersistenceContextProvider>>(s => new(()
+                => s.GetService<IMigratableDatabaseContextProvider>()!))
+            .AddSingleton<ILoginServer, LoginServer>()
+            .AddSingleton<IGuildServer, GuildServer>()
+            .AddSingleton<IFriendServer, FriendServer>()
+            .AddSingleton<ChatServer>()
+            .AddSingleton<IChatServer>(s => s.GetService<ChatServer>()!)
+            .AddSingleton<ConnectServerFactory>()
+            .AddSingleton<ConnectServerContainer>()
+            .AddSingleton<IConnectServerInstanceManager>(provider => provider.GetService<ConnectServerContainer>()!)
+            .AddSingleton<GameServerContainer>()
+            .AddSingleton<IGameServerInstanceManager>(provider => provider.GetService<GameServerContainer>()!)
+            .AddScoped<IMapFactory, JavascriptMapFactory>()
+            .AddSingleton<SetupService>()
+            .AddSingleton<IEnumerable<IConnectServer>>(provider => provider.GetService<ConnectServerContainer>()
+                ?? throw new Exception($"{nameof(ConnectServerContainer)} not registered."))
+            .AddSingleton<IGuildChangePublisher, GuildChangeToGameServerPublisher>()
+            .AddSingleton<IFriendNotifier, FriendNotifierToGameServer>()
+            .AddSingleton<PlugInManager>()
+            .AddSingleton<IServerProvider, LocalServerProvider>()
+            .AddSingleton<IPacketCaptureService, PacketCaptureService>()
+            .AddHostedService<LocalControlService>()
+            .AddSingleton<ICollection<PlugInConfiguration>>(this.PlugInConfigurationsFactory)
+            .AddTransient<ReferenceHandler, ByDataSourceReferenceHandler>(provider =>
+            {
+                var persistenceContextProvider = provider.GetService<IPersistenceContextProvider>();
+                var dataSource = new GameConfigurationDataSource(
+                    provider.GetService<ILogger<GameConfigurationDataSource>>()!,
+                    persistenceContextProvider!);
+                using var configContext = persistenceContextProvider!.CreateNewConfigurationContext();
+                var configId = configContext.GetDefaultGameConfigurationIdAsync(default).AsTask()
+                    .WaitAndUnwrapException();
+                dataSource.GetOwnerAsync(configId!.Value).AsTask().WaitAndUnwrapException();
+                var referenceHandler = new ByDataSourceReferenceHandler(dataSource);
+                return referenceHandler;
+            })
+            .AddSingleton<IDataSource<GameConfiguration>, GameConfigurationDataSource>()
+            .AddHostedService<ChatServerContainer>()
+            .AddHostedService<GameServerContainer>()
+            .AddHostedService(provider => provider.GetService<ConnectServerContainer>()!)
+            .AddControllers().AddApplicationPart(typeof(ServerController).Assembly);
+    }
+
+    private IMigratableDatabaseContextProvider CreateHostPersistenceProvider(IServiceProvider services, string[] args)
+    {
+        var loggerFactory = services.GetService<ILoggerFactory>()
+            ?? throw new InvalidOperationException($"{nameof(ILoggerFactory)} not registered.");
+        var listener = services.GetService<IConfigurationChangeListener>()
+            ?? throw new InvalidOperationException($"{nameof(IConfigurationChangeListener)} not registered.");
+        var publisher = services.GetService<IConfigurationChangePublisher>()
+            ?? throw new InvalidOperationException($"{nameof(IConfigurationChangePublisher)} not registered.");
+        var persistence = this.DeterminePersistenceContextProviderAsync(args, loggerFactory, listener, publisher);
+        return persistence.WaitAndUnwrapException();
     }
 }

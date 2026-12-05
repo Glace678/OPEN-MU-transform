@@ -47,7 +47,9 @@ internal sealed class RepairHandler
             if (!this._loggedDisabled)
             {
                 this._loggedDisabled = true;
-                this._player.Logger.LogDebug("Auto-repair is disabled by MU Helper configuration for character {CharacterName}.", this._player.Name);
+                this._player.Logger.LogDebug(
+                    "Auto-repair is disabled by MU Helper configuration for character {CharacterName}.",
+                    this._player.Name);
             }
 
             return;

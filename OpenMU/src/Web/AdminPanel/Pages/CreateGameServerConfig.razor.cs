@@ -126,7 +126,8 @@ public partial class CreateGameServerConfig : ComponentBase, IAsyncDisposable
 
             var serverConfigs = await persistenceContext.GetAsync<GameServerConfiguration>(cancellationToken).ConfigureAwait(false);
             var clients = await persistenceContext.GetAsync<GameClientDefinition>(cancellationToken).ConfigureAwait(false);
-            var existingServerDefinitions = (await persistenceContext.GetAsync<GameServerDefinition>(cancellationToken).ConfigureAwait(false)).ToList();
+            var existingServerDefinitions = (await persistenceContext.GetAsync<GameServerDefinition>(cancellationToken)
+                .ConfigureAwait(false)).ToList();
 
             var nextServerId = -1;
             var networkPort = 55901;
@@ -202,7 +203,8 @@ public partial class CreateGameServerConfig : ComponentBase, IAsyncDisposable
         {
             this._isProcessing = true;
             var gameConfiguration = await this.DataSource.GetOwnerAsync().ConfigureAwait(true);
-            using var saveContext = this.ContextProvider.CreateNewTypedContext(typeof(DataModel.Configuration.GameServerDefinition), true, gameConfiguration);
+            using var saveContext = this.ContextProvider.CreateNewTypedContext(
+                typeof(DataModel.Configuration.GameServerDefinition), true, gameConfiguration);
 
             var existingServerDefinitions = (await saveContext.GetAsync<GameServerDefinition>().ConfigureAwait(true)).ToList();
             if (existingServerDefinitions.Any(def => def.ServerID == this._viewModel?.ServerId))

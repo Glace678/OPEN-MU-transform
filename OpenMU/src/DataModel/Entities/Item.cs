@@ -142,7 +142,8 @@ public partial class Item
                      .Where(o => o.ItemOption?.OptionType != ItemOptionTypes.Luck)
                      .OrderBy(o => o.ItemOption?.OptionType == ItemOptionTypes.Option))
         {
-            var levelOption = option.ItemOption?.LevelDependentOptions.FirstOrDefault(o => o.Level == (option.ItemOption.LevelType == LevelType.ItemLevel ? this.Level : option.Level));
+            var levelOption = option.ItemOption?.LevelDependentOptions.FirstOrDefault(
+                o => o.Level == (option.ItemOption.LevelType == LevelType.ItemLevel ? this.Level : option.Level));
             var powerUpDefinition = levelOption?.PowerUpDefinition ?? option.ItemOption?.PowerUpDefinition;
             if (powerUpDefinition is not null)
             {
@@ -202,7 +203,8 @@ public partial class Item
                      .Where(o => o.ItemOption?.OptionType != ItemOptionTypes.Luck)
                      .OrderBy(o => o.ItemOption?.OptionType == ItemOptionTypes.Option))
         {
-            var levelOption = option.ItemOption?.LevelDependentOptions.FirstOrDefault(o => o.Level == (option.ItemOption.LevelType == LevelType.ItemLevel ? this.Level : option.Level));
+            var levelOption = option.ItemOption?.LevelDependentOptions.FirstOrDefault(
+                o => o.Level == (option.ItemOption.LevelType == LevelType.ItemLevel ? this.Level : option.Level));
             var powerUpDefinition = levelOption?.PowerUpDefinition ?? option.ItemOption?.PowerUpDefinition;
             if (powerUpDefinition is not null)
             {

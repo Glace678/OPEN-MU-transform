@@ -30,7 +30,8 @@ public class LoginAction
 
         if (player.Account is not null || player.SelectedCharacter is not null)
         {
-            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(LoginResult.ConnectionError)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
+                LoginResult.ConnectionError)).ConfigureAwait(false);
             return;
         }
 
@@ -60,7 +61,8 @@ public class LoginAction
                     await gameServerContext.LoginServer.LogOffAsync(username, gameServerContext.Id).ConfigureAwait(false);
                 }
 
-                await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(LoginResult.ConnectionError)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
+                    LoginResult.ConnectionError)).ConfigureAwait(false);
             }
         }
     }
@@ -79,8 +81,11 @@ public class LoginAction
                 ipKey = $"login-ip:{ipAddress}";
                 if (LoginThrottle.IsLockedOut(accountIpKey, now) || LoginThrottle.IsLockedOut(ipKey, now))
                 {
-                    player.Logger.LogWarning("Rejected throttled login attempt for username [{Username}] from {IpAddress}.", username, ipAddress);
-                    await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(LoginResult.InvalidPassword)).ConfigureAwait(false);
+                    player.Logger.LogWarning(
+                        "Rejected throttled login attempt for username [{Username}] from {IpAddress}.", username,
+                        ipAddress);
+                    await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
+                        LoginResult.InvalidPassword)).ConfigureAwait(false);
                     return null;
                 }
             }
@@ -96,7 +101,8 @@ public class LoginAction
                 }
 
                 player.Logger.LogInformation("Account not found or invalid password, username: [{Username}].", username);
-                await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(LoginResult.InvalidPassword)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
+                    LoginResult.InvalidPassword)).ConfigureAwait(false);
             }
             else if (accountIpKey is not null)
             {
@@ -108,7 +114,8 @@ public class LoginAction
         catch (Exception ex)
         {
             player.Logger.LogError(ex, "Login Failed.");
-            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(LoginResult.ConnectionError)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
+                LoginResult.ConnectionError)).ConfigureAwait(false);
             return null;
         }
     }
@@ -117,13 +124,15 @@ public class LoginAction
     {
         if (state == AccountState.Banned)
         {
-            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(LoginResult.AccountBlocked)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
+                LoginResult.AccountBlocked)).ConfigureAwait(false);
             return false;
         }
 
         if (state == AccountState.TemporarilyBanned)
         {
-            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(LoginResult.TemporaryBlocked)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
+                LoginResult.TemporaryBlocked)).ConfigureAwait(false);
             return false;
         }
 
@@ -150,10 +159,12 @@ public class LoginAction
             if (player.GameContext.OfflinePlayerManager.TryGetPlayer(username, out var offlinePlayer))
             {
                 var isTemplateOffline = offlinePlayer!.IsTemplatePlayer;
-                if (!isTemplateOffline && !await gameServerContext.LoginServer.TryLoginAsync(username, gameServerContext.Id).ConfigureAwait(false))
+                if (!isTemplateOffline && !await gameServerContext.LoginServer.TryLoginAsync(username,
+                    gameServerContext.Id).ConfigureAwait(false))
                 {
                     context.Allowed = false;
-                    await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(LoginResult.AccountAlreadyConnected)).ConfigureAwait(false);
+                    await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
+                        LoginResult.AccountAlreadyConnected)).ConfigureAwait(false);
                     await gameServerContext.EventPublisher.PlayerAlreadyLoggedInAsync(gameServerContext.Id, username).ConfigureAwait(false);
                     return (false, null);
                 }
@@ -177,15 +188,18 @@ public class LoginAction
             if (loadedAccount is null)
             {
                 player.Logger.LogError("Failed to load account {Username} after authentication.", username);
-                await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(LoginResult.ConnectionError)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
+                    LoginResult.ConnectionError)).ConfigureAwait(false);
                 context.Allowed = false;
                 return (false, null);
             }
 
-            if (!loadedAccount.IsTemplate && !await gameServerContext.LoginServer.TryLoginAsync(username, gameServerContext.Id).ConfigureAwait(false))
+            if (!loadedAccount.IsTemplate && !await gameServerContext.LoginServer.TryLoginAsync(username,
+                gameServerContext.Id).ConfigureAwait(false))
             {
                 context.Allowed = false;
-                await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(LoginResult.AccountAlreadyConnected)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
+                    LoginResult.AccountAlreadyConnected)).ConfigureAwait(false);
                 await gameServerContext.EventPublisher.PlayerAlreadyLoggedInAsync(gameServerContext.Id, username).ConfigureAwait(false);
                 return (false, null);
             }
@@ -195,7 +209,8 @@ public class LoginAction
         catch (Exception ex)
         {
             player.Logger.LogError(ex, "Unexpected error during login through login server.");
-            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(LoginResult.ConnectionError)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
+                LoginResult.ConnectionError)).ConfigureAwait(false);
             return (false, null);
         }
     }
@@ -211,7 +226,8 @@ public class LoginAction
             if (account is null)
             {
                 player.Logger.LogError("Failed to reload account {Username} after stopping offline session.", username);
-                await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(LoginResult.ConnectionError)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
+                    LoginResult.ConnectionError)).ConfigureAwait(false);
             }
 
             return account;
@@ -219,7 +235,8 @@ public class LoginAction
         catch (Exception ex)
         {
             player.Logger.LogError(ex, "Failed to reload account {Username} after stopping offline session.", username);
-            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(LoginResult.ConnectionError)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
+                LoginResult.ConnectionError)).ConfigureAwait(false);
             return null;
         }
     }

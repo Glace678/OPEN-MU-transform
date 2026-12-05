@@ -161,7 +161,8 @@ public sealed class LocalStackManager : IDisposable
         }
         catch (Exception ex)
         {
-            var cleanupError = await this.RollBackFailedStartAsync(originalClient, serverStartedHere, databaseStartedHere).ConfigureAwait(false);
+            var cleanupError = await this.RollBackFailedStartAsync(originalClient, serverStartedHere,
+                databaseStartedHere).ConfigureAwait(false);
             var message = cleanupError is null ? ex.Message : $"{ex.Message} 清理失败：{cleanupError.Message}";
             await this.SetStatusAsync(LocalStackState.Faulted, message, CancellationToken.None).ConfigureAwait(false);
             throw;
@@ -517,9 +518,11 @@ public sealed class LocalStackManager : IDisposable
 
     private async Task SetStatusAsync(LocalStackState state, string? message, CancellationToken cancellationToken)
     {
-        this.Status = new LocalStackStatus(state, DateTimeOffset.Now, this._database.ProcessId, this._server.ProcessId, this._client is { HasExited: false } client ? client.Id : null, message);
+        this.Status = new LocalStackStatus(state, DateTimeOffset.Now, this._database.ProcessId, this._server.ProcessId,
+            this._client is { HasExited: false } client ? client.Id : null, message);
         var temporaryPath = this._paths.StatusFile + ".tmp";
-        await File.WriteAllBytesAsync(temporaryPath, JsonSerializer.SerializeToUtf8Bytes(this.Status), cancellationToken).ConfigureAwait(false);
+        await File.WriteAllBytesAsync(temporaryPath, JsonSerializer.SerializeToUtf8Bytes(this.Status),
+            cancellationToken).ConfigureAwait(false);
         File.Move(temporaryPath, this._paths.StatusFile, overwrite: true);
         this.StatusChanged?.Invoke(this.Status);
     }

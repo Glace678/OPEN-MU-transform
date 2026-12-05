@@ -141,7 +141,8 @@ public abstract class ChatCommandPlugInBase<T> : IChatCommandPlugIn
         var warpList = player.GameContext.Configuration.WarpList;
         return ushort.TryParse(map, out var mapId)
             ? warpList.FirstOrDefault(info => info.Gate?.Map?.Number == mapId)
-            : warpList.FirstOrDefault(info => map.Equals(info.Name.GetTranslationAsSpan(player.Culture), StringComparison.CurrentCultureIgnoreCase));
+            : warpList.FirstOrDefault(info => map.Equals(info.Name.GetTranslationAsSpan(player.Culture),
+                StringComparison.CurrentCultureIgnoreCase));
     }
 
     /// <summary>
@@ -159,7 +160,8 @@ public abstract class ChatCommandPlugInBase<T> : IChatCommandPlugIn
             return false;
         }
 
-        return await this.ChangeAccountStateAsync(gameMaster, context => context.GetAccountByCharacterNameAsync(name), accountState).ConfigureAwait(false);
+        return await this.ChangeAccountStateAsync(gameMaster, context => context.GetAccountByCharacterNameAsync(name),
+            accountState).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -176,7 +178,8 @@ public abstract class ChatCommandPlugInBase<T> : IChatCommandPlugIn
             return false;
         }
 
-        return await this.ChangeAccountStateAsync(gameMaster, context => context.GetAccountByLoginNameAsync(loginName), accountState).ConfigureAwait(false);
+        return await this.ChangeAccountStateAsync(gameMaster, context => context.GetAccountByLoginNameAsync(loginName),
+            accountState).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -234,7 +237,8 @@ public abstract class ChatCommandPlugInBase<T> : IChatCommandPlugIn
         return attribute;
     }
 
-    private async ValueTask<bool> ChangeAccountStateAsync(Player gameMaster, Func<MUnique.OpenMU.Persistence.IPlayerContext, ValueTask<Account?>> accountSelector, AccountState accountState)
+    private async ValueTask<bool> ChangeAccountStateAsync(Player gameMaster,
+        Func<MUnique.OpenMU.Persistence.IPlayerContext, ValueTask<Account?>> accountSelector, AccountState accountState)
     {
         using var context = gameMaster.GameContext.PersistenceContextProvider.CreateNewPlayerContext(gameMaster.GameContext.Configuration);
         var account = await accountSelector(context).ConfigureAwait(false);

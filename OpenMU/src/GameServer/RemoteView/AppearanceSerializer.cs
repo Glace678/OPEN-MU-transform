@@ -17,7 +17,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("54847CAF-7827-48FB-BF53-AF458A694FAF")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.AppearanceSerializer_Name), Description = nameof(PlugInResources.AppearanceSerializer_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.AppearanceSerializer_Name),
+    Description = nameof(PlugInResources.AppearanceSerializer_Description), ResourceType = typeof(PlugInResources))]
 [MinimumClient(5, 0, ClientLanguage.Invariant)]
 public class AppearanceSerializer : IAppearanceSerializer
 {
@@ -85,7 +86,8 @@ public class AppearanceSerializer : IAppearanceSerializer
     {
         if (target.Length < this.NeededSpace)
         {
-            throw new ArgumentException($"Target span too small. Actual size: {target.Length}; Required: {this.NeededSpace}.", nameof(target));
+            throw new ArgumentException(
+                $"Target span too small. Actual size: {target.Length}; Required: {this.NeededSpace}.", nameof(target));
         }
 
         if (useCache && Cache.TryGetValue(appearance, out var cached))
@@ -111,7 +113,9 @@ public class AppearanceSerializer : IAppearanceSerializer
         appearance.AppearanceChanged -= OnAppearanceOfAppearanceChanged;
     }
 
-    private static void OnAppearanceOfAppearanceChanged(object? sender, EventArgs args) => InvalidateCacheStatic(sender as IAppearanceData ?? throw new ArgumentException($"sender must be of type {nameof(IAppearanceData)}"));
+    private static void OnAppearanceOfAppearanceChanged(object? sender,
+        EventArgs args) => InvalidateCacheStatic(sender as IAppearanceData
+        ?? throw new ArgumentException($"sender must be of type {nameof(IAppearanceData)}"));
 
     private void WritePreviewCharSet(Span<byte> target, IAppearanceData appearanceData)
     {
@@ -177,7 +181,8 @@ public class AppearanceSerializer : IAppearanceSerializer
         return (byte)(value & 0x0F);
     }
 
-    private void SetEmptyArmor(Span<byte> preview, int firstIndex, bool firstIndexHigh, byte secondIndexMask, int thirdIndex, bool thirdIndexHigh)
+    private void SetEmptyArmor(Span<byte> preview, int firstIndex, bool firstIndexHigh, byte secondIndexMask,
+        int thirdIndex, bool thirdIndexHigh)
     {
         // if the item is not equipped every index bit is set to 1
         preview[firstIndex] |= firstIndexHigh ? this.GetOrMaskForHighNibble(0x0F) : this.GetOrMaskForLowNibble(0x0F);
@@ -185,9 +190,11 @@ public class AppearanceSerializer : IAppearanceSerializer
         preview[thirdIndex] |= thirdIndexHigh ? this.GetOrMaskForHighNibble(0x0F) : this.GetOrMaskForLowNibble(0x0F);
     }
 
-    private void SetArmorItemIndex(Span<byte> preview, ItemAppearance item, int firstIndex, bool firstIndexHigh, byte secondIndexMask, int thirdIndex, bool thirdIndexHigh)
+    private void SetArmorItemIndex(Span<byte> preview, ItemAppearance item, int firstIndex, bool firstIndexHigh,
+        byte secondIndexMask, int thirdIndex, bool thirdIndexHigh)
     {
-        preview[firstIndex] |= firstIndexHigh ? this.GetOrMaskForHighNibble(item.Definition!.Number) : this.GetOrMaskForLowNibble(item.Definition!.Number);
+        preview[firstIndex] |= firstIndexHigh ? this.GetOrMaskForHighNibble(item.Definition!.Number)
+            : this.GetOrMaskForLowNibble(item.Definition!.Number);
         byte multi = (byte)(item.Definition.Number / 16);
         if (multi > 0)
         {
@@ -205,7 +212,8 @@ public class AppearanceSerializer : IAppearanceSerializer
         }
     }
 
-    private void SetArmorPiece(Span<byte> preview, ItemAppearance? item, int firstIndex, bool firstIndexHigh, byte secondIndexMask, int thirdIndex, bool thirdIndexHigh)
+    private void SetArmorPiece(Span<byte> preview, ItemAppearance? item, int firstIndex, bool firstIndexHigh,
+        byte secondIndexMask, int thirdIndex, bool thirdIndexHigh)
     {
         if (item?.Definition is null)
         {

@@ -14,7 +14,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("30B7EFF0-33EE-4136-BEB0-BE503B748DC6")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.PkChatCommandPlugIn_Name), Description = nameof(PlugInResources.PkChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.PkChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.PkChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(PkChatCommandArgs), CharacterStatus.GameMaster)]
 public class PkChatCommandPlugIn : ChatCommandPlugInBase<PkChatCommandArgs>
 {
@@ -33,7 +34,8 @@ public class PkChatCommandPlugIn : ChatCommandPlugInBase<PkChatCommandArgs>
     {
         if (arguments.Level < MinPkLevel || arguments.Level > MaxPkLevel)
         {
-            await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.PlayerKillLevelRangeError), MinPkLevel, MaxPkLevel).ConfigureAwait(false);
+            await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.PlayerKillLevelRangeError), MinPkLevel,
+                MaxPkLevel).ConfigureAwait(false);
             return;
         }
 
@@ -43,7 +45,8 @@ public class PkChatCommandPlugIn : ChatCommandPlugInBase<PkChatCommandArgs>
             return;
         }
 
-        var targetPlayer = await this.GetPlayerByCharacterNameAsync(gameMaster, arguments.CharacterName ?? string.Empty).ConfigureAwait(false);
+        var targetPlayer = await this.GetPlayerByCharacterNameAsync(gameMaster, arguments.CharacterName ?? string.Empty)
+            .ConfigureAwait(false);
         var character = targetPlayer?.SelectedCharacter;
         if (character is null)
         {
@@ -54,7 +57,8 @@ public class PkChatCommandPlugIn : ChatCommandPlugInBase<PkChatCommandArgs>
         character.State = HeroState.Normal + arguments.Level;
         character.StateRemainingSeconds = (int)TimeSpan.FromHours(arguments.Count).TotalSeconds;
         character.PlayerKillCount = arguments.Count;
-        await targetPlayer!.ForEachWorldObserverAsync<IUpdateCharacterHeroStatePlugIn>(p => p.UpdateCharacterHeroStateAsync(targetPlayer!), true).ConfigureAwait(false);
+        await targetPlayer!.ForEachWorldObserverAsync<IUpdateCharacterHeroStatePlugIn>(
+            p => p.UpdateCharacterHeroStateAsync(targetPlayer!), true).ConfigureAwait(false);
 
         await gameMaster.ShowLocalizedBlueMessageAsync(
             nameof(PlayerMessage.PlayerKillStateChangeResult),

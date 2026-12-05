@@ -213,7 +213,8 @@ public class PersistenceContextProvider : IMigratableDatabaseContextProvider
     /// <inheritdoc />
     public IContext CreateNewContext()
     {
-        var repositoryProvider = new NonCachingRepositoryProvider(this._loggerFactory, null, this._changeListener, this.RepositoryProvider.ContextStack);
+        var repositoryProvider = new NonCachingRepositoryProvider(this._loggerFactory, null, this._changeListener,
+            this.RepositoryProvider.ContextStack);
         return new EntityFrameworkContext(new EntityDataContext(), this._loggerFactory, repositoryProvider, true, this._changeListener);
     }
 
@@ -230,7 +231,9 @@ public class PersistenceContextProvider : IMigratableDatabaseContextProvider
     /// <inheritdoc />
     public IPlayerContext CreateNewPlayerContext(DataModel.Configuration.GameConfiguration gameConfiguration)
     {
-        return new PlayerContext(new AccountContext { CurrentGameConfiguration = gameConfiguration as GameConfiguration }, this.RepositoryProvider, this._loggerFactory.CreateLogger<PlayerContext>());
+        return new PlayerContext(new AccountContext { CurrentGameConfiguration =
+            gameConfiguration as GameConfiguration }, this.RepositoryProvider,
+            this._loggerFactory.CreateLogger<PlayerContext>());
     }
 
     /// <inheritdoc />
@@ -242,13 +245,15 @@ public class PersistenceContextProvider : IMigratableDatabaseContextProvider
     /// <inheritdoc />
     public IContext CreateNewTradeContext()
     {
-        return new CachingEntityFrameworkContext(new TradeContext(), this.RepositoryProvider, null, this._loggerFactory.CreateLogger<CachingEntityFrameworkContext>());
+        return new CachingEntityFrameworkContext(new TradeContext(), this.RepositoryProvider, null,
+            this._loggerFactory.CreateLogger<CachingEntityFrameworkContext>());
     }
 
     /// <inheritdoc />
     public IFriendServerContext CreateNewFriendServerContext()
     {
-        return new FriendServerContext(new FriendContext(), this.RepositoryProvider, this._loggerFactory.CreateLogger<FriendServerContext>());
+        return new FriendServerContext(new FriendContext(), this.RepositoryProvider,
+            this._loggerFactory.CreateLogger<FriendServerContext>());
     }
 
     /// <inheritdoc/>
@@ -267,16 +272,19 @@ public class PersistenceContextProvider : IMigratableDatabaseContextProvider
 
         if (useCache && gameConfiguration is null)
         {
-            throw new ArgumentNullException(nameof(gameConfiguration), "When cache should be used, the game configuration must be provided.");
+            throw new ArgumentNullException(nameof(gameConfiguration),
+                "When cache should be used, the game configuration must be provided.");
         }
 
         var dbContext = new TypedContext(editType) { CurrentGameConfiguration = gameConfiguration as GameConfiguration };
         if (useCache)
         {
-            return new CachingEntityFrameworkContext(dbContext, this.RepositoryProvider, this._changeListener, this._loggerFactory.CreateLogger<CachingEntityFrameworkContext>());
+            return new CachingEntityFrameworkContext(dbContext, this.RepositoryProvider, this._changeListener,
+                this._loggerFactory.CreateLogger<CachingEntityFrameworkContext>());
         }
 
-        var repositoryProvider = new NonCachingRepositoryProvider(this._loggerFactory, null, this._changeListener, this.RepositoryProvider.ContextStack);
+        var repositoryProvider = new NonCachingRepositoryProvider(this._loggerFactory, null, this._changeListener,
+            this.RepositoryProvider.ContextStack);
         return new EntityFrameworkContext(dbContext, this._loggerFactory, repositoryProvider, true, this._changeListener);
     }
 }

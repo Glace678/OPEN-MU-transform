@@ -31,7 +31,8 @@ public class ItemCraftAction
         var crafting = npcStats?.ItemCraftings.FirstOrDefault(c => c.Number == mixTypeId);
         if (crafting is null)
         {
-            await player.InvokeViewPlugInAsync<IShowItemCraftingResultPlugIn>(p => p.ShowResultAsync(CraftingResult.IncorrectMixItems, null)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowItemCraftingResultPlugIn>(p => p.ShowResultAsync(
+                CraftingResult.IncorrectMixItems, null)).ConfigureAwait(false);
             return;
         }
 
@@ -55,11 +56,13 @@ public class ItemCraftAction
         }
 
         var itemList = player.TemporaryStorage?.Items.ToList() ?? new List<Item>();
-        await player.InvokeViewPlugInAsync<IShowItemCraftingResultPlugIn>(p => p.ShowResultAsync(result.Item1, itemList.Count > 1 ? null : result.Item2)).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<IShowItemCraftingResultPlugIn>(p => p.ShowResultAsync(result.Item1,
+            itemList.Count > 1 ? null : result.Item2)).ConfigureAwait(false);
         await player.InvokeViewPlugInAsync<IShowMerchantStoreItemListPlugIn>(
             p => p.ShowMerchantStoreItemListAsync(
                 itemList,
-                npcStats!.NpcWindow == NpcWindow.PetTrainer && result.Item1 != CraftingResult.Success ? StoreKind.ResurrectionFailed : StoreKind.ChaosMachine))
+                npcStats!.NpcWindow == NpcWindow.PetTrainer && result.Item1 != CraftingResult.Success
+                    ? StoreKind.ResurrectionFailed : StoreKind.ChaosMachine))
             .ConfigureAwait(false);
     }
 

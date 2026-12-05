@@ -27,7 +27,8 @@ public static class MagicEffectPowerUpExtensions
 
         if (skill.MagicEffectDef?.PowerUpDefinitions.Any(d => d.Boost is null) ?? true)
         {
-            throw new InvalidOperationException($"Skill {skill.Name} ({skill.Number}) has no magic effect definition or is without a PowerUpDefinition.");
+            throw new InvalidOperationException(
+                $"Skill {skill.Name} ({skill.Number}) has no magic effect definition or is without a PowerUpDefinition.");
         }
 
         if (skill.MagicEffectDef.Duration is null)
@@ -38,9 +39,12 @@ public static class MagicEffectPowerUpExtensions
         var result = new (AttributeDefinition Target, IElement BuffPowerUp)[skill.MagicEffectDef.PowerUpDefinitions.Count];
         var resultPvp = new (AttributeDefinition Target, IElement BuffPowerUp)[skill.MagicEffectDef.PowerUpDefinitionsPvp.Count];
         var durationElement = player.Attributes!.CreateDurationElement(skill.MagicEffectDef.Duration);
-        var durationElementPvp = skill.MagicEffectDef.DurationPvp is { } durationPvp ? player.Attributes!.CreateDurationElement(durationPvp) : durationElement;
-        var chanceElement = skill.MagicEffectDef.Chance is { } chance ? player.Attributes!.CreateChanceElement(chance) : new ConstantElement(1.0f);
-        var chanceElementPvp = skill.MagicEffectDef.ChancePvp is { } chancePvp ? player.Attributes!.CreateChanceElement(chancePvp) : chanceElement;
+        var durationElementPvp = skill.MagicEffectDef.DurationPvp is { } durationPvp
+            ? player.Attributes!.CreateDurationElement(durationPvp) : durationElement;
+        var chanceElement = skill.MagicEffectDef.Chance is { } chance ? player.Attributes!.CreateChanceElement(chance)
+            : new ConstantElement(1.0f);
+        var chanceElementPvp = skill.MagicEffectDef.ChancePvp is { } chancePvp ? player.Attributes!.CreateChanceElement(
+            chancePvp) : chanceElement;
         AddSkillPowersToResult(skill.MagicEffectDef.PowerUpDefinitions, ref result);
         AddSkillPowersToResult(skill.MagicEffectDef.PowerUpDefinitionsPvp, ref resultPvp);
         skillEntry.PowerUpDuration = durationElement;
@@ -58,7 +62,8 @@ public static class MagicEffectPowerUpExtensions
             skillEntry.PowerUpChancePvp = new CombinedElement(skillEntry.PowerUpChancePvp, new ConstantElement(bonusChance));
         }
 
-        void AddSkillPowersToResult(ICollection<PowerUpDefinition> powerUps, ref (AttributeDefinition Target, IElement BuffPowerUp)[] result)
+        void AddSkillPowersToResult(ICollection<PowerUpDefinition> powerUps, ref (AttributeDefinition Target,
+            IElement BuffPowerUp)[] result)
         {
             if (powerUps.Count() == 0)
             {
@@ -133,18 +138,22 @@ public static class MagicEffectPowerUpExtensions
     /// <param name="player">The player.</param>
     /// <param name="magicEffectDefinition">The definition for a magic effect.</param>
     /// <returns>A tuple containing the duration element and the power-up elements.</returns>
-    public static (IElement DurationInSeconds, (AttributeDefinition Target, IElement BuffPowerUp)[] PowerUps) CreateMagicEffectPowerUp(this Player player, MagicEffectDefinition magicEffectDefinition)
+    public static (IElement DurationInSeconds, (AttributeDefinition Target,
+        IElement BuffPowerUp)[] PowerUps) CreateMagicEffectPowerUp(this Player player,
+        MagicEffectDefinition magicEffectDefinition)
     {
         ArgumentNullException.ThrowIfNull(magicEffectDefinition);
 
         if (magicEffectDefinition.PowerUpDefinitions.Any(d => d.Boost is null))
         {
-            throw new InvalidOperationException($"Magic effect definition {magicEffectDefinition.Name} ({magicEffectDefinition.Number}) is without a PowerUpDefinition.");
+            throw new InvalidOperationException(
+                $"Magic effect definition {magicEffectDefinition.Name} ({magicEffectDefinition.Number}) is without a PowerUpDefinition.");
         }
 
         if (magicEffectDefinition.Duration is null)
         {
-            throw new InvalidOperationException($"Magic effect definition {magicEffectDefinition.Name} ({magicEffectDefinition.Number}) has no duration.");
+            throw new InvalidOperationException(
+                $"Magic effect definition {magicEffectDefinition.Name} ({magicEffectDefinition.Number}) has no duration.");
         }
 
         int i = 0;

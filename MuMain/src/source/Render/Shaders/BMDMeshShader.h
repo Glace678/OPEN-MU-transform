@@ -35,6 +35,11 @@ private:
     BMDMeshShader& operator=(const BMDMeshShader&) = delete;
 
     void CreateGL();
+    bool CompileAndLinkProgram();
+    bool BindUniformBlocks();
+    void InitializeUniforms();
+    void BindMaterialTextures(int renderMode, GLuint texID, GLuint chromeTex1ID,
+        GLuint metalTexID, GLuint chromeTex2ID);
     void DestroyGL();
     void BindGL(int renderMode, float waveOffsetU, float waveOffsetV, GLuint texID, const float mvp[16], int useGPUSkin,
                 const float bodyOrigin[3], float bodyScale, float chromeWave, GLuint chromeTex1ID,

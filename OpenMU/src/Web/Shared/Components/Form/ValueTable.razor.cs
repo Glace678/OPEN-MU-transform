@@ -46,7 +46,8 @@ public partial class ValueTable<TValue>
     }
 
     /// <inheritdoc />
-    protected override bool TryParseValueFromString(string? value, [MaybeNullWhen(false)] out IList<TValue> result, [NotNullWhen(false)] out string? validationErrorMessage)
+    protected override bool TryParseValueFromString(string? value, [MaybeNullWhen(false)] out IList<TValue> result,
+        [NotNullWhen(false)] out string? validationErrorMessage)
     {
         throw new NotImplementedException();
     }

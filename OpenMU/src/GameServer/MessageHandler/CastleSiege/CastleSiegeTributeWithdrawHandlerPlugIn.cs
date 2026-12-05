@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handles Castle Siege treasury withdrawal requests.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeTributeWithdrawHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeTributeWithdrawHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeTributeWithdrawHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeTributeWithdrawHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("79B23122-5450-4CEB-AA6F-9FD879BCCB0C")]
 [BelongsToGroup(CastleSiegeGroupHandlerPlugIn.GroupKey)]
 internal sealed class CastleSiegeTributeWithdrawHandlerPlugIn : ISubPacketHandlerPlugIn

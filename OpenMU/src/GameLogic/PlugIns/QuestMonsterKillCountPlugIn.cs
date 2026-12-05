@@ -13,9 +13,12 @@ using MUnique.OpenMU.PlugIns;
 /// This plugin increases the monster kill count of the quest state of active quests.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.QuestMonsterKillCountPlugIn_Name), Description = nameof(PlugInResources.QuestMonsterKillCountPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.QuestMonsterKillCountPlugIn_Name),
+    Description = nameof(PlugInResources.QuestMonsterKillCountPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("416C2231-D7FE-414A-9321-26622E262EF5")]
-public class QuestMonsterKillCountPlugIn : IAttackableGotKilledPlugIn, ISupportCustomConfiguration<QuestMonsterKillCountPlugInConfiguration>, ISupportDefaultCustomConfiguration
+public class QuestMonsterKillCountPlugIn : IAttackableGotKilledPlugIn,
+    ISupportCustomConfiguration<QuestMonsterKillCountPlugInConfiguration>, ISupportDefaultCustomConfiguration
 {
     /// <inheritdoc/>
     public QuestMonsterKillCountPlugInConfiguration? Configuration { get; set; }
@@ -42,7 +45,8 @@ public class QuestMonsterKillCountPlugIn : IAttackableGotKilledPlugIn, ISupportC
                 continue;
             }
 
-            foreach (var killRequirement in questState.ActiveQuest.RequiredMonsterKills.Where(r => object.Equals(r.Monster, monster.Definition)))
+            foreach (var killRequirement in questState.ActiveQuest.RequiredMonsterKills.Where(r => object.Equals(
+                r.Monster, monster.Definition)))
             {
                 if (questState.RequirementStates.FirstOrDefault(s => object.Equals(s.Requirement, killRequirement))
                     is not { } requirementState)

@@ -46,7 +46,8 @@ public class ComposableAttribute : BaseAttribute, IComposableAttribute
     /// <param name="definition">The definition.</param>
     /// <param name="aggregateType">Type of the aggregate.</param>
     /// <param name="maximumValue">The inner maximum value.</param>
-    public ComposableAttribute(AttributeDefinition definition, AggregateType aggregateType = AggregateType.AddRaw, float? maximumValue = null)
+    public ComposableAttribute(AttributeDefinition definition, AggregateType aggregateType = AggregateType.AddRaw,
+        float? maximumValue = null)
         : base(definition, aggregateType)
     {
         this._maximumValue = maximumValue;

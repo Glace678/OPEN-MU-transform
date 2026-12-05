@@ -1,3 +1,8 @@
+// 轮廓字体的字符选择、度量、栅格与混合。
+// 按区域选择 CJK 字形，缺字才回退；度量阶段不栅格化。
+// Measure 与 Paint 共享同一套推进和基线，字宽使用 1/64 像素。
+// 每线程的有界缓存只留字形，不留玩家文字。
+// 字体集来自 OutlinePackage；布局层最终使用设备像素。
 #include "Core/Text/OutlineText.h"
 #include "Core/Text/UnicodeScalar.h"
 #include "Core/Platform/BundledFonts.h"
@@ -93,11 +98,13 @@ Selection select(char32_t cp, bool bold, Region region)
         Selection glyph{};
     };
     static thread_local std::array<Entry, 512> cache;
-    auto&                                      e =
-        cache[(static_cast<unsigned>(cp) * 31u + static_cast<unsigned>(region) * 7u + unsigned(bold)) % cache.size()];
-    if (e.scalar != cp || e.bold != bold || e.region != region)
-        e = {cp, bold, region, lookup(cp, bold, region)};
-    return e.glyph;
+    const auto regionHash = static_cast<unsigned>(region) * 7u;
+    const auto scalarHash = static_cast<unsigned>(cp) * 31u;
+    const auto bucket = (scalarHash + regionHash + unsigned(bold)) % cache.size();
+    auto& entry = cache[bucket];
+    if (entry.scalar != cp || entry.bold != bold || entry.region != region)
+        entry = {cp, bold, region, lookup(cp, bold, region)};
+    return entry.glyph;
 }
 bool noOutlines(bool bold, Region region)
 {
@@ -130,11 +137,13 @@ Cell& cell(Selection glyph, int height)
     c.height             = height;
     c.rasterized         = false;
     const auto* f        = &glyph.face->info;
-    const int   baseline = std::clamp(int(std::lround(height * .79f)), 1, height);
+    constexpr float baselineRatio = .79f;
+    constexpr float emHeightRatio = .84f;
+    const int baseline = std::clamp(int(std::lround(height * baselineRatio)), 1, height);
     int         x0{}, y0{}, x1{}, y1{}, advance{}, bearing{};
     stbtt_GetGlyphBox(f, glyph.id, &x0, &y0, &x1, &y1);
     // Same baseline for both families; retain tall accents/descenders inside the line box.
-    c.scale = stbtt_ScaleForMappingEmToPixels(f, height * .84f);
+    c.scale = stbtt_ScaleForMappingEmToPixels(f, height * emHeightRatio);
     if (y1 > 0)
         c.scale = std::min(c.scale, float(baseline) / y1);
     if (y0 < 0 && height > 1)

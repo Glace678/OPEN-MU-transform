@@ -28,7 +28,9 @@ public class BotConfiguration
     /// When set, the feature purges every bot account on the next startup before generating fresh
     /// ones, and then automatically clears this flag again. Use it to reset the bot population.
     /// </summary>
-    [Display(Name = "Reset bots", Description = "Deletes all bot accounts and characters on the next start, then regenerates them. Clears itself afterwards.")]
+    [Display(Name = "Reset bots",
+        Description =
+        "Deletes all bot accounts and characters on the next start, then regenerates them. Clears itself afterwards.")]
     public bool ResetBots { get; set; }
 
     /// <summary>
@@ -37,7 +39,9 @@ public class BotConfiguration
     /// off - otherwise the very same pass would generate the population again - so it is the single
     /// switch for "I do not want bots on this server anymore". Clears itself afterwards.
     /// </summary>
-    [Display(Name = "Purge bots", Description = "Deletes all bot accounts and characters and turns the bot feature off, without generating new ones. Clears itself afterwards.")]
+    [Display(Name = "Purge bots",
+        Description =
+        "Deletes all bot accounts and characters and turns the bot feature off, without generating new ones. Clears itself afterwards.")]
     public bool PurgeBots { get; set; }
 
     /// <summary>
@@ -55,14 +59,18 @@ public class BotConfiguration
     /// fewer bots are online at night, most in the evening, with bots smoothly logging in and out -
     /// like a real player base, instead of the same characters being online 24/7.
     /// </summary>
-    [Display(Name = "Presence rotation", Description = "Bots log in and out over the day (fewest at night, most in the evening) instead of all being online 24/7.")]
+    [Display(Name = "Presence rotation",
+        Description =
+        "Bots log in and out over the day (fewest at night, most in the evening) instead of all being online 24/7.")]
     public bool PresenceRotation { get; set; } = true;
 
     /// <summary>
     /// Gets or sets the share (in percent) of bots which stays online at the quietest time of day.
     /// 100 effectively disables the rotation effect.
     /// </summary>
-    [Display(Name = "Min. online share %", Description = "Percentage of the bot population which stays online at the quietest hour (100 = no rotation effect).")]
+    [Display(Name = "Min. online share %",
+        Description =
+        "Percentage of the bot population which stays online at the quietest hour (100 = no rotation effect).")]
     public int MinOnlineSharePercent { get; set; } = 60;
 
     /// <summary>
@@ -89,7 +97,9 @@ public class BotConfiguration
     /// <see cref="BotServerPartition"/>); accounts which do not fit stay offline until the servers offer
     /// the room for them.
     /// </summary>
-    [Display(Name = "Bot capacity %", Description = "Share of a game server's maximum player count which its bots may occupy; the rest stays reserved for real players.")]
+    [Display(Name = "Bot capacity %",
+        Description =
+        "Share of a game server's maximum player count which its bots may occupy; the rest stays reserved for real players.")]
     [Range(1, 100)]
     public int BotCapacityPercent { get; set; } = 60;
 
@@ -99,7 +109,9 @@ public class BotConfiguration
     /// bots don't take part in the player economy the costs are balanced for, so charging them only
     /// stalls their progression (a bot can't farm zen for a billion-zen reset the way players trade).
     /// </summary>
-    [Display(Name = "Bots pay reset costs", Description = "If enabled, bots consume the configured zen/item costs for their resets like human players (default: free bot resets).")]
+    [Display(Name = "Bots pay reset costs",
+        Description =
+        "If enabled, bots consume the configured zen/item costs for their resets like human players (default: free bot resets).")]
     public bool BotsPayResetCosts { get; set; }
 
     /// <summary>
@@ -109,7 +121,9 @@ public class BotConfiguration
     /// merchant visit. The sensible value depends entirely on the server's drop rates - on a high rate
     /// server a bot refills a big stock within hours, so a low limit keeps its backpack usable.
     /// </summary>
-    [Display(Name = "Jewel stock per kind", Description = "How many Jewels of Bless/Soul/Life a bot keeps of each kind; above this it stops picking them up and sells the surplus.")]
+    [Display(Name = "Jewel stock per kind",
+        Description =
+        "How many Jewels of Bless/Soul/Life a bot keeps of each kind; above this it stops picking them up and sells the surplus.")]
     [Range(0, 100)]
     public int JewelStockPerKind { get; set; } = 10;
 
@@ -129,7 +143,9 @@ public class BotConfiguration
     /// These accounts are animated as-is and are not part of the partitioned, capacity-limited
     /// population, so leave it empty unless you specifically want to drive existing accounts.
     /// </summary>
-    [Display(Name = "Extra accounts to animate", Description = "Comma separated login names of existing accounts to animate as bots, in addition to the generated population.")]
+    [Display(Name = "Extra accounts to animate",
+        Description =
+        "Comma separated login names of existing accounts to animate as bots, in addition to the generated population.")]
     public string ProofOfConceptAccounts { get; set; } = string.Empty;
 
     /// <summary>

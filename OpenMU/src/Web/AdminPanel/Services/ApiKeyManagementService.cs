@@ -57,7 +57,8 @@ public class ApiKeyManagementService
         var input = new ApiKeyCreationParameters();
         var parameters = new ModalParameters();
         parameters.Add(nameof(ModalCreateNew<ApiKeyCreationParameters>.Item), input);
-        var modal = this._modalService.Show<ModalCreateNew<ApiKeyCreationParameters>>(Resources.CreateApiKey, parameters, new ModalOptions { DisableBackgroundCancel = true });
+        var modal = this._modalService.Show<ModalCreateNew<ApiKeyCreationParameters>>(Resources.CreateApiKey,
+            parameters, new ModalOptions { DisableBackgroundCancel = true });
         var result = await modal.Result.ConfigureAwait(false);
         if (result.Cancelled)
         {

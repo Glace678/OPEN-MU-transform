@@ -21,7 +21,8 @@ internal class NonCachingRepositoryProvider : RepositoryProvider
     /// <param name="parent">The parent.</param>
     /// <param name="changeListener">The change publisher.</param>
     /// <param name="contextStack">The context stack.</param>
-    public NonCachingRepositoryProvider(ILoggerFactory loggerFactory, IContextAwareRepositoryProvider? parent, IConfigurationChangeListener? changeListener, IContextStack contextStack)
+    public NonCachingRepositoryProvider(ILoggerFactory loggerFactory, IContextAwareRepositoryProvider? parent,
+        IConfigurationChangeListener? changeListener, IContextStack contextStack)
         : base(loggerFactory, changeListener, contextStack)
     {
         this._parent = parent;

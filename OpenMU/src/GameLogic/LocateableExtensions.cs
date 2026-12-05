@@ -148,7 +148,8 @@ public static class LocateableExtensions
     /// <remarks>
     ///       The returned values differ a bit, so we first have to analyze which function is correct.
     /// </remarks>
-    public static Direction GetDirectionTo(this ILocateable objectFrom, ILocateable objectTo) => objectFrom.Position.GetDirectionTo(objectTo.Position);
+    public static Direction GetDirectionTo(this ILocateable objectFrom,
+        ILocateable objectTo) => objectFrom.Position.GetDirectionTo(objectTo.Position);
 
     /// <summary>
     /// Determines whether the object is at the safezone of his current map.

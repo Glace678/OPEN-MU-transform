@@ -33,7 +33,8 @@ internal class CacheAwareRepositoryProvider : ICacheAwareRepositoryProvider, ICo
     {
         this._loggerFactory = loggerFactory;
         this._cachingRepositoryProvider = new CachingRepositoryProvider(loggerFactory, this);
-        this._nonCachingRepositoryProvider = new NonCachingRepositoryProvider(loggerFactory, this, configurationChangeListener, this.ContextStack);
+        this._nonCachingRepositoryProvider = new NonCachingRepositoryProvider(loggerFactory, this,
+            configurationChangeListener, this.ContextStack);
     }
 
     /// <inheritdoc />
@@ -96,7 +97,8 @@ internal class CacheAwareRepositoryProvider : ICacheAwareRepositoryProvider, ICo
     /// <inheritdoc />
     public async ValueTask UpdateCachedInstanceAsync(object changedInstance)
     {
-        if (this._cachingRepositoryProvider.GetRepository(changedInstance.GetType().BaseType ?? changedInstance.GetType()) is IConfigurationTypeRepository repository)
+        if (this._cachingRepositoryProvider.GetRepository(changedInstance.GetType().BaseType
+            ?? changedInstance.GetType()) is IConfigurationTypeRepository repository)
         {
             repository.UpdateCachedInstances(changedInstance);
         }

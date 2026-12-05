@@ -17,7 +17,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IQuestStartedPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.QuestStartedPlugIn_Name), Description = nameof(PlugInResources.QuestStartedPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.QuestStartedPlugIn_Name), Description = nameof(
+    PlugInResources.QuestStartedPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("2D813203-8266-4BB7-A267-E476AD11AC4B")]
 public class QuestStartedPlugIn : IQuestStartedPlugIn
 {
@@ -42,7 +43,8 @@ public class QuestStartedPlugIn : IQuestStartedPlugIn
 
         if (quest.Group == QuestConstants.LegacyQuestGroup)
         {
-            await this._player.Connection.SendLegacySetQuestStateResponseAsync((byte)quest.Number, 0, this._player.GetLegacyQuestStateByte()).ConfigureAwait(false);
+            await this._player.Connection.SendLegacySetQuestStateResponseAsync((byte)quest.Number, 0,
+                this._player.GetLegacyQuestStateByte()).ConfigureAwait(false);
         }
         else
         {
@@ -50,7 +52,8 @@ public class QuestStartedPlugIn : IQuestStartedPlugIn
             if (state?.ActiveQuest == quest)
             {
                 await this._player.Connection.SendQuestStepInfoAsync((ushort)quest.Number, (ushort)quest.Group).ConfigureAwait(false);
-                await this._player.InvokeViewPlugInAsync<IQuestProgressPlugIn>(p => p.ShowQuestProgressAsync(quest, true)).ConfigureAwait(false);
+                await this._player.InvokeViewPlugInAsync<IQuestProgressPlugIn>(p => p.ShowQuestProgressAsync(quest,
+                    true)).ConfigureAwait(false);
             }
         }
     }

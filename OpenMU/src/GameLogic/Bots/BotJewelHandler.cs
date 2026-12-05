@@ -153,7 +153,8 @@ internal static class BotJewelHandler
             }
             catch (Exception ex)
             {
-                player.Logger.LogWarning(ex, "Couldn't save bot '{Name}' right after using jewels; the periodic save will retry.", player.Name);
+                player.Logger.LogWarning(ex,
+                    "Couldn't save bot '{Name}' right after using jewels; the periodic save will retry.", player.Name);
             }
         }
     }

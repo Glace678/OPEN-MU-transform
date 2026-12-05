@@ -19,7 +19,8 @@ public static class ItemExtensions
 
     private static readonly byte[] AdditionalDurabilityPerLevel = { 0, 1, 2, 3, 4, 6, 8, 10, 12, 14, 17, 21, 26, 32, 39, 47 };
 
-    private static readonly IDictionary<AttributeDefinition, AttributeDefinition> RequirementAttributeMapping = new Dictionary<AttributeDefinition, AttributeDefinition>
+    private static readonly IDictionary<AttributeDefinition, AttributeDefinition> RequirementAttributeMapping =
+        new Dictionary<AttributeDefinition, AttributeDefinition>
     {
         { Stats.TotalStrengthRequirementValue, Stats.TotalStrength },
         { Stats.TotalAgilityRequirementValue, Stats.TotalAgility },
@@ -28,7 +29,8 @@ public static class ItemExtensions
         { Stats.TotalLeadershipRequirementValue, Stats.TotalLeadership },
     };
 
-    private static readonly IDictionary<AttributeDefinition, AttributeDefinition> RequirementReductionAttributeMapping = new Dictionary<AttributeDefinition, AttributeDefinition>
+    private static readonly IDictionary<AttributeDefinition, AttributeDefinition> RequirementReductionAttributeMapping =
+        new Dictionary<AttributeDefinition, AttributeDefinition>
     {
         { Stats.TotalStrengthRequirementValue, Stats.RequiredStrengthReduction },
         { Stats.TotalAgilityRequirementValue, Stats.RequiredAgilityReduction },
@@ -157,7 +159,8 @@ public static class ItemExtensions
         }
 
         static bool IsOneHandedOrShield(ItemDefinition definition) =>
-            (definition.ItemSlot!.ItemSlots.Contains(InventoryConstants.RightHandSlot) && definition.ItemSlot.ItemSlots.Contains(InventoryConstants.LeftHandSlot))
+            (definition.ItemSlot!.ItemSlots.Contains(InventoryConstants.RightHandSlot)
+                && definition.ItemSlot.ItemSlots.Contains(InventoryConstants.LeftHandSlot))
             || definition.Group == ShieldItemGroup;
 
         var rightHandItemDefinition = inventory.GetItem(InventoryConstants.RightHandSlot)?.Definition;
@@ -205,7 +208,8 @@ public static class ItemExtensions
     /// </returns>
     public static bool IsPhysicalWeapon(this Item item, [NotNullWhen(true)] out float? minimumDmg)
     {
-        minimumDmg = item.Definition?.BasePowerUpAttributes.FirstOrDefault(a => a.TargetAttribute == Stats.MinimumPhysBaseDmgByWeapon)?.BaseValue;
+        minimumDmg = item.Definition?.BasePowerUpAttributes.FirstOrDefault(
+            a => a.TargetAttribute == Stats.MinimumPhysBaseDmgByWeapon)?.BaseValue;
         return minimumDmg is not null;
     }
 
@@ -366,7 +370,8 @@ public static class ItemExtensions
             if (RequirementReductionAttributeMapping.TryGetValue(requirement.Attribute, out var reductionAttribute)
                 && item.ItemOptions.FirstOrDefault(o =>
                         o.ItemOption?.PowerUpDefinition?.TargetAttribute == reductionAttribute
-                        || (o.ItemOption?.LevelDependentOptions.Any(l => l.PowerUpDefinition?.TargetAttribute == reductionAttribute) ?? false))
+                        || (o.ItemOption?.LevelDependentOptions.Any(
+                            l => l.PowerUpDefinition?.TargetAttribute == reductionAttribute) ?? false))
                     is { } reductionOption)
             {
                 var optionOfLevelPowerUp = reductionOption.ItemOption!.LevelDependentOptions
@@ -420,13 +425,15 @@ public static class ItemExtensions
     /// <param name="persistenceContext">The persistence context where the object should be added.</param>
     /// <param name="gameConfiguration">The game configuration.</param>
     /// <returns>A persistent instance of the given <see cref="ItemAppearance"/>.</returns>
-    public static ItemAppearance MakePersistent(this ItemAppearance itemAppearance, IContext persistenceContext, GameConfiguration gameConfiguration)
+    public static ItemAppearance MakePersistent(this ItemAppearance itemAppearance, IContext persistenceContext,
+        GameConfiguration gameConfiguration)
     {
         var persistent = persistenceContext.CreateNew<ItemAppearance>();
         persistent.ItemSlot = itemAppearance.ItemSlot;
         persistent.Definition = itemAppearance.Definition;
         persistent.Level = itemAppearance.Level;
-        itemAppearance.VisibleOptions.Distinct().ForEach(o => persistent.VisibleOptions.Add(gameConfiguration.ItemOptionTypes.First(iot => iot.Equals(o))));
+        itemAppearance.VisibleOptions.Distinct().ForEach(o => persistent.VisibleOptions.Add(
+            gameConfiguration.ItemOptionTypes.First(iot => iot.Equals(o))));
         return persistent;
     }
 

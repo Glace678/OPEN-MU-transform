@@ -163,7 +163,8 @@ public sealed class OnlineFriend : IObservable<OnlineFriend>, IObserver<OnlineFr
     {
         // Send update to this player
         this._gameServer
-            .FriendOnlineStateChangedAsync(this.ServerId, this.PlayerName, value.PlayerName, value.ServerId == FriendServer.InvisibleServerId ? FriendServer.OfflineServerId : value.ServerId)
+            .FriendOnlineStateChangedAsync(this.ServerId, this.PlayerName, value.PlayerName,
+                value.ServerId == FriendServer.InvisibleServerId ? FriendServer.OfflineServerId : value.ServerId)
             .AsTask()
             .WaitWithoutException();
     }
@@ -235,7 +236,10 @@ public sealed class OnlineFriend : IObservable<OnlineFriend>, IObserver<OnlineFr
     }
 
     /// <inheritdoc/>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA2213:DisposableFieldsShouldBeDisposed", MessageId = "_readerWriterLock", Justification = "The lock is intentionally not disposed: a concurrent subscriber/unsubscriber may be blocked on EnterRead/WriteLock when this player is removed, and disposing it then throws ObjectDisposedException. The lock holds no unmanaged resource and is reclaimed by GC once this object is unreachable.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA2213:DisposableFieldsShouldBeDisposed",
+        MessageId = "_readerWriterLock",
+        Justification =
+        "The lock is intentionally not disposed: a concurrent subscriber/unsubscriber may be blocked on EnterRead/WriteLock when this player is removed, and disposing it then throws ObjectDisposedException. The lock holds no unmanaged resource and is reclaimed by GC once this object is unreachable.")]
     public void Dispose()
     {
         if (Interlocked.Exchange(ref this._isDisposed, 1) != 0)

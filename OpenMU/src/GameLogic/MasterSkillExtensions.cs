@@ -21,14 +21,16 @@ public static class MasterSkillExtensions
     /// </summary>
     /// <param name="skillEntry">The skill entry of the master skill.</param>
     /// <returns>The value of the specified skill, depending on its formula and level.</returns>
-    public static float CalculateValue(this SkillEntry skillEntry) => skillEntry.Skill?.MasterDefinition?.CalculateValue(skillEntry.Level) ?? 0;
+    public static float CalculateValue(this SkillEntry skillEntry)
+        => skillEntry.Skill?.MasterDefinition?.CalculateValue(skillEntry.Level) ?? 0;
 
     /// <summary>
     /// Calculates the display value of the specified skill, depending on its formula and level.
     /// </summary>
     /// <param name="skillEntry">The skill entry of the master skill.</param>
     /// <returns>The value of the specified skill, depending on its formula and level.</returns>
-    public static float CalculateDisplayValue(this SkillEntry skillEntry) => skillEntry.Skill?.MasterDefinition?.CalculateDisplayValue(skillEntry.Level) ?? 0;
+    public static float CalculateDisplayValue(this SkillEntry skillEntry)
+        => skillEntry.Skill?.MasterDefinition?.CalculateDisplayValue(skillEntry.Level) ?? 0;
 
     /// <summary>
     /// Calculates the next display value of the specified skill, depending on its formula and level.
@@ -95,9 +97,11 @@ public static class MasterSkillExtensions
     /// <returns>The value which to multiply the skill's base mana value by.</returns>
     public static float CalculateManaRateValue(int level) => FormulaManaRateIncrease.GetValue(level, 20) / 100;
 
-    private static float CalculateValue(this MasterSkillDefinition? skillDefinition, int level) => skillDefinition?.ValueFormula.GetValue(level, skillDefinition.MaximumLevel) ?? 0;
+    private static float CalculateValue(this MasterSkillDefinition? skillDefinition,
+        int level) => skillDefinition?.ValueFormula.GetValue(level, skillDefinition.MaximumLevel) ?? 0;
 
-    private static float CalculateDisplayValue(this MasterSkillDefinition? skillDefinition, int level) => skillDefinition?.DisplayValueFormula.GetValue(level, skillDefinition.MaximumLevel) ?? 0;
+    private static float CalculateDisplayValue(this MasterSkillDefinition? skillDefinition,
+        int level) => skillDefinition?.DisplayValueFormula.GetValue(level, skillDefinition.MaximumLevel) ?? 0;
 
     private static float GetValue(this string formula, int level, int maximumLevel)
     {

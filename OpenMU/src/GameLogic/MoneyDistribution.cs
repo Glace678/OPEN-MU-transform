@@ -2,6 +2,12 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 模块导读
+// 在有资格的角色间按权重分配 Zen。
+// TryPayShares、TryPayExactShares
+// 连接掉落/组队与 Player 的加钱接口。
+// 拒收份额重新分配，总量和整数舍入不变。
+
 namespace MUnique.OpenMU.GameLogic;
 
 using MUnique.OpenMU.GameLogic.Attributes;
@@ -158,22 +164,7 @@ internal static class MoneyDistribution
                 break;
             }
 
-            var remainingIndices = new List<int>(eligible.Count - rejectedIndices.Count);
-            var remainingWeights = new List<long>(eligible.Count - rejectedIndices.Count);
-            for (int i = 0; i < eligible.Count; i++)
-            {
-                if (!rejectedIndices.Contains(i))
-                {
-                    remainingIndices.Add(i);
-                    remainingWeights.Add(eligible[i].Amount);
-                }
-            }
-
-            var redistributed = SplitByWeight(newlyForfeited, remainingWeights);
-            for (int j = 0; j < remainingIndices.Count; j++)
-            {
-                unpaidAmounts[remainingIndices[j]] += redistributed[j];
-            }
+            RedistributeForfeitedZen(eligible, rejectedIndices, newlyForfeited, unpaidAmounts);
         }
 
         return received;
@@ -281,5 +272,26 @@ internal static class MoneyDistribution
         }
 
         return result;
+    }
+
+    private static void RedistributeForfeitedZen(
+        List<MoneyShare> eligible, HashSet<int> rejectedIndices, uint newlyForfeited, uint[] unpaidAmounts)
+    {
+        var remainingIndices = new List<int>(eligible.Count - rejectedIndices.Count);
+        var remainingWeights = new List<long>(eligible.Count - rejectedIndices.Count);
+        for (int i = 0; i < eligible.Count; i++)
+        {
+            if (!rejectedIndices.Contains(i))
+            {
+                remainingIndices.Add(i);
+                remainingWeights.Add(eligible[i].Amount);
+            }
+        }
+
+        var redistributed = SplitByWeight(newlyForfeited, remainingWeights);
+        for (int j = 0; j < remainingIndices.Count; j++)
+        {
+            unpaidAmounts[remainingIndices[j]] += redistributed[j];
+        }
     }
 }

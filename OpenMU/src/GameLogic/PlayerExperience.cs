@@ -84,7 +84,8 @@ internal sealed class PlayerExperience
             ? BalanceV1.GetCombatRank(attributes[Stats.Level], attributes[Stats.MasterLevel])
             : attributes[Stats.TotalLevel];
         var usesCampaignReward = isMasterExperience
-            ? SoloTidesStarterExperience.TryGetMasterReward(killedObject, attributes[Stats.MasterLevel], this._player.GameContext, out var campaignReward)
+            ? SoloTidesStarterExperience.TryGetMasterReward(killedObject, attributes[Stats.MasterLevel],
+                this._player.GameContext, out var campaignReward)
             : SoloTidesStarterExperience.TryGetBaseReward(killedObject, killerRank, this._player.GameContext, out campaignReward);
         var experience = usesCampaignReward ? campaignReward : killedObject.CalculateBaseExperience(killerRank, configuration);
         experience *= gameRate;
@@ -164,9 +165,11 @@ internal sealed class PlayerExperience
     private async ValueTask AddMasterExperienceCoreAsync(int experience, IAttackable? killedObject)
     {
         var player = this._player;
-        if (killedObject is not null && killedObject.Attributes[Stats.Level] < player.GameContext.Configuration.MinimumMonsterLevelForMasterExperience)
+        if (killedObject is not null
+            && killedObject.Attributes[Stats.Level] < player.GameContext.Configuration.MinimumMonsterLevelForMasterExperience)
         {
-            await player.InvokeViewPlugInAsync<IAddExperiencePlugIn>(p => p.AddExperienceAsync(0, killedObject, ExperienceType.MonsterLevelTooLowForMasterExperience)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IAddExperiencePlugIn>(p => p.AddExperienceAsync(0, killedObject,
+                ExperienceType.MonsterLevelTooLowForMasterExperience)).ConfigureAwait(false);
             return;
         }
 
@@ -175,7 +178,8 @@ internal sealed class PlayerExperience
         {
             if (player.Attributes![Stats.MasterLevel] >= player.GameContext.Configuration.MaximumMasterLevel)
             {
-                await player.InvokeViewPlugInAsync<IAddExperiencePlugIn>(p => p.AddExperienceAsync(0, killedObject, ExperienceType.MaxMasterLevelReached)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IAddExperiencePlugIn>(p => p.AddExperienceAsync(0, killedObject,
+                    ExperienceType.MaxMasterLevelReached)).ConfigureAwait(false);
                 return;
             }
 
@@ -197,7 +201,8 @@ internal sealed class PlayerExperience
             player.Attributes[Stats.MasterLevel]++;
             player.SelectedCharacter.MasterLevelUpPoints += (int)player.Attributes[Stats.MasterPointsPerLevelUp];
             player.SetReclaimableAttributesToMaximum();
-            player.Logger.LogDebug("Character {0} leveled up to master level {1}", player.SelectedCharacter.Name, player.Attributes[Stats.MasterLevel]);
+            player.Logger.LogDebug("Character {0} leveled up to master level {1}", player.SelectedCharacter.Name,
+                player.Attributes[Stats.MasterLevel]);
 
             if (player.GameContext.PlugInManager.GetPlugInPoint<ICharacterMasterLevelUpPlugIn>() is { } plugInPoint)
             {
@@ -205,7 +210,8 @@ internal sealed class PlayerExperience
             }
 
             await player.InvokeViewPlugInAsync<IUpdateLevelPlugIn>(p => p.UpdateMasterLevelAsync()).ConfigureAwait(false);
-            await player.ForEachWorldObserverAsync<IShowEffectPlugIn>(p => p.ShowEffectAsync(player, IShowEffectPlugIn.EffectType.LevelUp), true).ConfigureAwait(false);
+            await player.ForEachWorldObserverAsync<IShowEffectPlugIn>(p => p.ShowEffectAsync(player,
+                IShowEffectPlugIn.EffectType.LevelUp), true).ConfigureAwait(false);
 
             remainingExperience -= gainedExperience;
             if (remainingExperience <= 0
@@ -225,7 +231,8 @@ internal sealed class PlayerExperience
         {
             if (player.Attributes![Stats.Level] >= player.GameContext.Configuration.MaximumLevel)
             {
-                await player.InvokeViewPlugInAsync<IAddExperiencePlugIn>(p => p.AddExperienceAsync(0, killedObject, ExperienceType.MaxLevelReached)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IAddExperiencePlugIn>(p => p.AddExperienceAsync(0, killedObject,
+                    ExperienceType.MaxLevelReached)).ConfigureAwait(false);
                 return;
             }
 
@@ -241,7 +248,8 @@ internal sealed class PlayerExperience
 
             player.SelectedCharacter.Experience += gainedExperience;
 
-            await player.InvokeViewPlugInAsync<IAddExperiencePlugIn>(p => p.AddExperienceAsync((int)gainedExperience, killedObject, ExperienceType.Normal)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IAddExperiencePlugIn>(p => p.AddExperienceAsync((int)gainedExperience,
+                killedObject, ExperienceType.Normal)).ConfigureAwait(false);
 
             if (!isLevelUp)
             {
@@ -258,7 +266,8 @@ internal sealed class PlayerExperience
             player.GameContext.PlugInManager.GetPlugInPoint<ICharacterLevelUpPlugIn>()?.CharacterLeveledUp(player);
 
             await player.InvokeViewPlugInAsync<IUpdateLevelPlugIn>(p => p.UpdateLevelAsync()).ConfigureAwait(false);
-            await player.ForEachWorldObserverAsync<IShowEffectPlugIn>(p => p.ShowEffectAsync(player, IShowEffectPlugIn.EffectType.LevelUp), true).ConfigureAwait(false);
+            await player.ForEachWorldObserverAsync<IShowEffectPlugIn>(p => p.ShowEffectAsync(player,
+                IShowEffectPlugIn.EffectType.LevelUp), true).ConfigureAwait(false);
 
             remainingExperience -= (int)gainedExperience;
             if (remainingExperience <= 0

@@ -1,3 +1,8 @@
+// 收集当前帧可聚焦节点，并按方向选择最近的合格目标。
+// BeginFrame/EndFrame 夹住注册；身份是窗口 owner 加控件 id。
+// 主方向/横向距离均源于控件中心，同分时沿用候选顺序。
+// 水平滑块优先消费左右键，因此改变数值时不移动焦点。
+// 未找到上一帧身份，才按上一中心或指针位置恢复焦点。
 #include "Core/Input/FocusNavigator.h"
 
 #include <algorithm>
@@ -9,6 +14,30 @@ namespace Core::Input
 namespace
 {
 constexpr std::size_t NoIndex = std::numeric_limits<std::size_t>::max();
+
+struct DirectionDistance
+{
+    float primary;
+    float perpendicular;
+    bool forward;
+};
+
+DirectionDistance ProjectDirection(FocusDirection direction, float dx, float dy)
+{
+    switch (direction)
+    {
+        case FocusDirection::Up:
+            return {-dy, std::abs(dx), !(dy >= 0.0f)};
+        case FocusDirection::Down:
+            return {dy, std::abs(dx), !(dy <= 0.0f)};
+        case FocusDirection::Left:
+            return {-dx, std::abs(dy), !(dx >= 0.0f)};
+        case FocusDirection::Right:
+            return {dx, std::abs(dy), !(dx <= 0.0f)};
+    }
+    // Preserve the legacy switch's zero-distance fallback for an unrecognized enum.
+    return {0.0f, 0.0f, true};
+}
 
 bool IsFiniteRect(float x, float y, float width, float height)
 {
@@ -146,35 +175,11 @@ bool FocusRegistry::Move(FocusDirection direction)
         const float      dx        = candidate.centerX - source.centerX;
         const float      dy        = candidate.centerY - source.centerY;
 
-        float primary       = 0.0f;
-        float perpendicular = 0.0f;
-        switch (direction)
-        {
-            case FocusDirection::Up:
-                if (dy >= 0.0f)
-                    continue;
-                primary       = -dy;
-                perpendicular = std::abs(dx);
-                break;
-            case FocusDirection::Down:
-                if (dy <= 0.0f)
-                    continue;
-                primary       = dy;
-                perpendicular = std::abs(dx);
-                break;
-            case FocusDirection::Left:
-                if (dx >= 0.0f)
-                    continue;
-                primary       = -dx;
-                perpendicular = std::abs(dy);
-                break;
-            case FocusDirection::Right:
-                if (dx <= 0.0f)
-                    continue;
-                primary       = dx;
-                perpendicular = std::abs(dy);
-                break;
-        }
+        const auto distance = ProjectDirection(direction, dx, dy);
+        if (!distance.forward)
+            continue;
+        const float primary = distance.primary;
+        const float perpendicular = distance.perpendicular;
 
         // Perpendicular displacement is weighted so a visually aligned
         // control wins over an equally distant diagonal control.

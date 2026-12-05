@@ -50,7 +50,8 @@ public class ChatRequestAction
         if (friendServer is { })
         {
             var result = await friendServer.InviteFriendToChatRoomAsync(character.Name, friendName, roomId).ConfigureAwait(false);
-            await player.InvokeViewPlugInAsync<IShowFriendInvitationResultPlugIn>(p => p.ShowFriendInvitationResultAsync(result, requestId)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowFriendInvitationResultPlugIn>(
+                p => p.ShowFriendInvitationResultAsync(result, requestId)).ConfigureAwait(false);
         }
     }
 }

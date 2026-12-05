@@ -15,7 +15,8 @@ using MUnique.OpenMU.Web.Shared.Services;
 public class FlagsEnumFieldBuilder : BaseComponentBuilder, IComponentBuilder
 {
     /// <inheritdoc/>
-    public int BuildComponent(object model, PropertyInfo propertyInfo, RenderTreeBuilder builder, int currentIndex, IChangeNotificationService notificationService)
+    public int BuildComponent(object model, PropertyInfo propertyInfo, RenderTreeBuilder builder, int currentIndex,
+        IChangeNotificationService notificationService)
     {
         return this.BuildGenericField(model, typeof(FlagsEnumField<>), builder, propertyInfo, currentIndex, notificationService);
     }

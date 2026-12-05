@@ -93,7 +93,8 @@ public class MemoryRepository<TValue> : IRepository<TValue>, IMemoryRepository
             foreach (var (_, currentId, obj) in pendingMigrations)
             {
                 if (!reservedNewIds.Add(currentId)
-                    || (this._values.TryGetValue(currentId, out var existing) && !migratingOldIds.Contains(currentId) && !ReferenceEquals(existing, obj)))
+                    || (this._values.TryGetValue(currentId, out var existing) && !migratingOldIds.Contains(currentId)
+                        && !ReferenceEquals(existing, obj)))
                 {
                     this._values.TryGetValue(currentId, out var conflict);
                     throw new InvalidOperationException($"Duplicate ID {currentId}. Existing: {conflict}, Wanted to add: {obj}");

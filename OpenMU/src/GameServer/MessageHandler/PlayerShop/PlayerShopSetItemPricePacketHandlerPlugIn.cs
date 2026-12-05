@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// Packet handler which sets prices for an item in the player shop (3F 01).
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.PlayerShopSetItemPricePacketHandlerPlugIn_Name), Description = nameof(PlugInResources.PlayerShopSetItemPricePacketHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.PlayerShopSetItemPricePacketHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.PlayerShopSetItemPricePacketHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("0E78ADBD-4B3D-4D3E-B5B1-34FA66BFC854")]
 [BelongsToGroup(StoreHandlerGroupPlugIn.GroupKey)]
 internal class PlayerShopSetItemPricePacketHandlerPlugIn : ISubPacketHandlerPlugIn
@@ -34,12 +36,14 @@ internal class PlayerShopSetItemPricePacketHandlerPlugIn : ISubPacketHandlerPlug
         PlayerShopSetItemPrice message = packet;
         if (message.Price > int.MaxValue)
         {
-            player.Logger.LogWarning("Player [{0}] attempted to set invalid item price {1} on slot {2}", player.SelectedCharacter?.Name, message.Price, message.ItemSlot);
+            player.Logger.LogWarning("Player [{0}] attempted to set invalid item price {1} on slot {2}",
+                player.SelectedCharacter?.Name, message.Price, message.ItemSlot);
             await this._setPriceAction.SetPriceAsync(player, message.ItemSlot, -1).ConfigureAwait(false);
             return;
         }
 
-        player.Logger.LogDebug("Player [{0}] sets price of slot {1} to {2}", player.SelectedCharacter?.Name, message.ItemSlot, message.Price);
+        player.Logger.LogDebug("Player [{0}] sets price of slot {1} to {2}", player.SelectedCharacter?.Name,
+            message.ItemSlot, message.Price);
         await this._setPriceAction.SetPriceAsync(player, message.ItemSlot, (int)message.Price).ConfigureAwait(false);
     }
 }

@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("D074E8AB-9D6E-49A4-956F-1F4818188AF1")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.SetStatChatCommandPlugIn_Name), Description = nameof(PlugInResources.SetStatChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.SetStatChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.SetStatChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(Arguments), MinimumStatus)]
 public class SetStatChatCommandPlugIn : ChatCommandPlugInBase<SetStatChatCommandPlugIn.Arguments>, IDisabledByDefault
 {
@@ -58,13 +59,16 @@ public class SetStatChatCommandPlugIn : ChatCommandPlugInBase<SetStatChatCommand
 
         if (attribute.MaximumValue < 0 || arguments.Amount > attribute.MaximumValue)
         {
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.InvalidStatValueRange), arguments.StatType, attribute.MaximumValue).ConfigureAwait(false);
+            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.InvalidStatValueRange), arguments.StatType,
+                attribute.MaximumValue).ConfigureAwait(false);
             return;
         }
 
         targetPlayer.Attributes![attribute] = arguments.Amount;
-        await targetPlayer.InvokeViewPlugInAsync<IUpdateCharacterBaseStatsPlugIn>(p => p.UpdateCharacterBaseStatsAsync()).ConfigureAwait(false);
-        await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.SetStatResult), arguments.StatType, arguments.Amount, targetPlayer.SelectedCharacter?.Name).ConfigureAwait(false);
+        await targetPlayer.InvokeViewPlugInAsync<IUpdateCharacterBaseStatsPlugIn>(p => p.UpdateCharacterBaseStatsAsync(
+            )).ConfigureAwait(false);
+        await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.SetStatResult), arguments.StatType,
+            arguments.Amount, targetPlayer.SelectedCharacter?.Name).ConfigureAwait(false);
     }
 
     /// <summary>

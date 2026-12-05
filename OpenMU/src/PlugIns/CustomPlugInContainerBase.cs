@@ -29,7 +29,8 @@ public abstract class CustomPlugInContainerBase<TPlugIn> : PlugInContainerBase<T
     {
         if (typeof(TPlugIn).GetCustomAttribute<CustomPlugInContainerAttribute>() is null)
         {
-            throw new ArgumentException($"The specified type argument {typeof(TPlugIn)} isn't marked with the {typeof(CustomPlugInContainerAttribute)}.");
+            throw new ArgumentException(
+                $"The specified type argument {typeof(TPlugIn)} isn't marked with the {typeof(CustomPlugInContainerAttribute)}.");
         }
     }
 
@@ -133,5 +134,6 @@ public abstract class CustomPlugInContainerBase<TPlugIn> : PlugInContainerBase<T
         }
     }
 
-    private static IEnumerable<Type> GetInterfaceTypes(TPlugIn plugIn) => plugIn.GetType().GetInterfaces().Where(i => i.GetInterfaces().Contains(typeof(TPlugIn)));
+    private static IEnumerable<Type> GetInterfaceTypes(TPlugIn plugIn) => plugIn.GetType().GetInterfaces()
+        .Where(i => i.GetInterfaces().Contains(typeof(TPlugIn)));
 }

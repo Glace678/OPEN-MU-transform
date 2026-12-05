@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// A plugin which provides network encryptors and decryptors for the english open source game clients of season 6 episode 3, version 2.04d.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.OpenSourceClientNetworkEncryptionFactoryPlugIn_Name), Description = nameof(PlugInResources.OpenSourceClientNetworkEncryptionFactoryPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.OpenSourceClientNetworkEncryptionFactoryPlugIn_Name),
+    Description = nameof(PlugInResources.OpenSourceClientNetworkEncryptionFactoryPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("AB9EBD28-7A45-4FBA-A282-E2120E70FF17")]
 public class OpenSourceClientNetworkEncryptionFactoryPlugIn : INetworkEncryptionFactoryPlugIn
 {
@@ -31,7 +33,8 @@ public class OpenSourceClientNetworkEncryptionFactoryPlugIn : INetworkEncryption
             return new PipelinedEncryptor(target);
         }
 
-        return new PipelinedXor32Encryptor(new PipelinedSimpleModulusEncryptor(target, PipelinedSimpleModulusEncryptor.DefaultClientKey).Writer);
+        return new PipelinedXor32Encryptor(new PipelinedSimpleModulusEncryptor(target,
+            PipelinedSimpleModulusEncryptor.DefaultClientKey).Writer);
     }
 
     /// <inheritdoc />

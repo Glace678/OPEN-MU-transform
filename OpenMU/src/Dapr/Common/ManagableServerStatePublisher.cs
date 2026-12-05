@@ -47,7 +47,8 @@ public sealed class ManagableServerStatePublisher : IHostedLifecycleService, IDi
     /// <param name="daprClient">The dapr client.</param>
     /// <param name="serviceProvider">The service provider used to lazily resolve <see cref="IManageableServer"/>.</param>
     /// <param name="logger">The logger.</param>
-    public ManagableServerStatePublisher(DaprClient daprClient, IServiceProvider serviceProvider, ILogger<ManagableServerStatePublisher> logger)
+    public ManagableServerStatePublisher(DaprClient daprClient, IServiceProvider serviceProvider,
+        ILogger<ManagableServerStatePublisher> logger)
     {
         this._daprClient = daprClient;
         this._serviceProvider = serviceProvider;
@@ -174,7 +175,8 @@ public sealed class ManagableServerStatePublisher : IHostedLifecycleService, IDi
         }
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Exceptions are catched.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Exceptions are catched.")]
     private async void OnPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         try

@@ -1,3 +1,8 @@
+// 把逻辑字符串折成旧 UI 行缓冲或按字形测量的现代段落。
+// SeparateTextIntoLines 使用固定容量；每行预留结尾 NUL。
+// WrapTextToWidth 接受像素度量回调，用 Unicode 簇边界决定换行。
+// 单个超宽字也必须消耗输入，避免固定缓冲区无进展。
+// 传统等宽槽位与新排版的实测像素不是同一种单位。
 #include "TextLineWrap.h"
 #include "Core/Text/UnicodeScalar.h"
 
@@ -25,6 +30,26 @@ bool IsFullWidthCharacter(wchar_t c)
            || (c >= 0xFF00 && c <= 0xFF60)   // full-width Latin / punctuation
            || (c >= 0xFFE0 && c <= 0xFFE6);  // full-width signs
 }
+void FinishClippedRow(const wchar_t*& source, wchar_t*& destination, int usedWidth, int rowCapacity,
+                      const wchar_t* lastSpace, wchar_t* destinationAtSpace)
+{
+    if (lastSpace && *source != L' ')
+    {
+        *destinationAtSpace = L'\0';
+        source = lastSpace + 1;
+        return;
+    }
+
+    // Even a full-width character in a one-column buffer must advance the input.
+    if (usedWidth == 0)
+    {
+        if (rowCapacity > 1)
+            *destination++ = *source;
+        ++source;
+    }
+    *destination = L'\0';
+}
+
 }
 
 int SeparateTextIntoLines(const wchar_t* lpszText, wchar_t* lpszSeparated, int iMaxLine, int iLineSize)
@@ -53,34 +78,7 @@ int SeparateTextIntoLines(const wchar_t* lpszText, wchar_t* lpszSeparated, int i
 
         if (iCurrentWidth + iCharWidth > iVisualLimit)
         {
-            // Wrap at the preceding space whenever one was seen on this line.
-            // Works for the overflow being half-width or full-width — important
-            // for mixed strings like "Hello 你好" where the CJK char triggers
-            // the overflow but breaking at the space gives cleaner output.
-            if (lpLastSpaceInSource && *lpSeek != L' ')
-            {
-                *lpDstInCurrentRow = L'\0';
-                lpSeek             = lpLastSpaceInSource + 1;
-            }
-            else
-            {
-                // Forward-progress guard: at the start of a line with no space
-                // to wrap at, a character whose width exceeds the visual limit
-                // would otherwise loop forever (iLine increments, lpSeek does
-                // not). Place the character on its own row anyway — when there
-                // is room for any payload — and advance past it so the loop
-                // makes progress.
-                if (iCurrentWidth == 0)
-                {
-                    if (iLineSize > 1)
-                    {
-                        *lpWrite++ = *lpSeek;
-                    }
-                    ++lpSeek;
-                }
-                *lpWrite = L'\0';
-            }
-
+            FinishClippedRow(lpSeek, lpWrite, iCurrentWidth, iLineSize, lpLastSpaceInSource, lpDstInCurrentRow);
             iLine++;
             if (iLine >= iMaxLine)
                 break;
@@ -118,6 +116,29 @@ void TrimTrailingSpaces(std::wstring& line)
     {
         line.pop_back();
     }
+}
+}
+
+namespace
+{
+std::size_t FindPunctuationBreak(const std::wstring& line, std::size_t split, int maxWidth,
+                                 const MeasureTextWidth& measureWidth)
+{
+    // Keep closing CJK punctuation with a preceding glyph. Likewise do
+    // not leave an opening bracket at the end of an otherwise full row.
+    constexpr std::wstring_view noStart = L"。，、；：？！）》】」』〉〕”’";
+    constexpr std::wstring_view noEnd   = L"（《【「『〈〔“‘";
+    while (split > 1 &&
+           (noStart.find(line[split]) != noStart.npos || noEnd.find(line[split - 1]) != noEnd.npos) &&
+           measureWidth(line.data() + split - 1, line.size() - split + 1) <= maxWidth)
+    {
+        std::size_t previous = 0;
+        for (std::size_t i = 0; i < split; i = Core::Text::ClusterEnd(line, i)) previous = i;
+        if (previous == 0 || measureWidth(line.data() + previous, line.size() - previous) > maxWidth)
+            break;
+        split = previous;
+    }
+    return split;
 }
 }
 
@@ -183,21 +204,7 @@ std::vector<std::wstring> WrapTextToWidth(const std::wstring& text, int maxWidth
         {
             // A single word which is wider than a whole line. It has to be
             // broken somewhere, otherwise it would never fit.
-            size_t split = clusterStart;
-            // Keep closing CJK punctuation with a preceding glyph. Likewise do
-            // not leave an opening bracket at the end of an otherwise full row.
-            constexpr std::wstring_view noStart = L"。，、；：？！）》】」』〉〕”’";
-            constexpr std::wstring_view noEnd   = L"（《【「『〈〔“‘";
-            while (split > 1 &&
-                   (noStart.find(line[split]) != noStart.npos || noEnd.find(line[split - 1]) != noEnd.npos) &&
-                   measureWidth(line.data() + split - 1, line.size() - split + 1) <= maxWidth)
-            {
-                std::size_t previous = 0;
-                for (std::size_t i = 0; i < split; i = Core::Text::ClusterEnd(line, i)) previous = i;
-                if (previous == 0 || measureWidth(line.data() + previous, line.size() - previous) > maxWidth)
-                    break;
-                split = previous;
-            }
+            const auto split = FindPunctuationBreak(line, clusterStart, maxWidth, measureWidth);
             lines.push_back(line.substr(0, split));
             line.erase(0, split);
         }

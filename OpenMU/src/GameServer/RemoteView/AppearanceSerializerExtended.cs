@@ -17,7 +17,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("A17EDFF7-236B-4EC9-899A-A6FC8BBA840C")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.AppearanceSerializerExtended_Name), Description = nameof(PlugInResources.AppearanceSerializerExtended_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.AppearanceSerializerExtended_Name),
+    Description = nameof(PlugInResources.AppearanceSerializerExtended_Description),
+    ResourceType = typeof(PlugInResources))]
 [MinimumClient(106, 3, ClientLanguage.Invariant)]
 public class AppearanceSerializerExtended : IAppearanceSerializer
 {
@@ -40,7 +42,8 @@ public class AppearanceSerializerExtended : IAppearanceSerializer
     {
         if (target.Length < this.NeededSpace)
         {
-            throw new ArgumentException($"Target span too small. Actual size: {target.Length}; Required: {this.NeededSpace}.", nameof(target));
+            throw new ArgumentException(
+                $"Target span too small. Actual size: {target.Length}; Required: {this.NeededSpace}.", nameof(target));
         }
 
         if (useCache && Cache.TryGetValue(appearance, out var cached))
@@ -68,7 +71,8 @@ public class AppearanceSerializerExtended : IAppearanceSerializer
 
     private static void OnAppearanceOfAppearanceChanged(object? sender, EventArgs args)
     {
-        InvalidateCacheStatic(sender as IAppearanceData ?? throw new ArgumentException($"sender must be of type {nameof(IAppearanceData)}"));
+        InvalidateCacheStatic(sender as IAppearanceData ?? throw new ArgumentException(
+            $"sender must be of type {nameof(IAppearanceData)}"));
     }
 
     private void WritePreviewCharSet(Span<byte> target, IAppearanceData appearanceData)

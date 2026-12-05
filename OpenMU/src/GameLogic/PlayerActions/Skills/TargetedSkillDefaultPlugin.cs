@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// Action to perform a skill which is explicitly aimed to a target.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.TargetedSkillDefaultPlugin_Name), Description = nameof(PlugInResources.TargetedSkillDefaultPlugin_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.TargetedSkillDefaultPlugin_Name),
+    Description = nameof(PlugInResources.TargetedSkillDefaultPlugin_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("eb2949fb-5ed2-407e-a4e8-e3015ed5692b")]
 public class TargetedSkillDefaultPlugin : TargetedSkillPluginBase
 {
@@ -112,7 +114,8 @@ public class TargetedSkillDefaultPlugin : TargetedSkillPluginBase
             // target position might be out of sync so we send the current coordinates to the client again.
             if (!(target is ISupportWalk { IsWalking: true }))
             {
-                await player.InvokeViewPlugInAsync<IObjectMovedPlugIn>(p => p.ObjectMovedAsync(target, MoveType.Instant)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IObjectMovedPlugIn>(p => p.ObjectMovedAsync(target,
+                    MoveType.Instant)).ConfigureAwait(false);
             }
 
             return;
@@ -154,7 +157,8 @@ public class TargetedSkillDefaultPlugin : TargetedSkillPluginBase
             effectApplied = await this.ApplySkillAsync(player, target, skillEntry!).ConfigureAwait(false);
         }
 
-        await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(player, target, skill, effectApplied), true).ConfigureAwait(false);
+        await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(player, target,
+            skill, effectApplied), true).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -211,7 +215,8 @@ public class TargetedSkillDefaultPlugin : TargetedSkillPluginBase
             }
             else if (skill.ImplicitTargetRange > 0)
             {
-                var targetsOfTarget = targetedTarget.CurrentMap?.GetAttackablesInRange(targetedTarget.Position, skill.ImplicitTargetRange) ?? Enumerable.Empty<IAttackable>();
+                var targetsOfTarget = targetedTarget.CurrentMap?.GetAttackablesInRange(targetedTarget.Position,
+                    skill.ImplicitTargetRange) ?? Enumerable.Empty<IAttackable>();
                 if (!player.GameContext.Configuration.AreaSkillHitsPlayer && targetedTarget is Monster)
                 {
                     return targetsOfTarget.OfType<Monster>();
@@ -227,7 +232,8 @@ public class TargetedSkillDefaultPlugin : TargetedSkillPluginBase
             return targetedTarget.GetAsEnumerable();
         }
 
-        var targets = player.CurrentMap?.GetAttackablesInRange(player.Position, skill.ImplicitTargetRange) ?? Enumerable.Empty<IAttackable>();
+        var targets = player.CurrentMap?.GetAttackablesInRange(player.Position, skill.ImplicitTargetRange)
+            ?? Enumerable.Empty<IAttackable>();
 
         if (skill.Target == SkillTarget.ImplicitAllInRange)
         {
@@ -276,13 +282,15 @@ public class TargetedSkillDefaultPlugin : TargetedSkillPluginBase
                 if (!target.IsAtSafezone() && !player.IsAtSafezone() && target != player)
                 {
                     var hitWeight = skill.NumberOfHitsPerAttack > 1 ? (1.0 / skill.NumberOfHitsPerAttack) : 1.0;
-                    var hitInfo = await target.AttackByAsync(player, skillEntry, isCombo, hitWeight, skill.NumberOfHitsPerAttack > 1 ? false : null).ConfigureAwait(false);
+                    var hitInfo = await target.AttackByAsync(player, skillEntry, isCombo, hitWeight,
+                        skill.NumberOfHitsPerAttack > 1 ? false : null).ConfigureAwait(false);
                     player.LastAttackedTarget.SetTarget(target);
                     success = await target.TryApplyElementalEffectsAsync(player, skillEntry, hitInfo).ConfigureAwait(false) || success;
 
                     for (int hit = 2; hit <= skill.NumberOfHitsPerAttack; hit++)
                     {
-                        await target.AttackByAsync(player, skillEntry, isCombo, hitWeight, hit == skill.NumberOfHitsPerAttack).ConfigureAwait(false);
+                        await target.AttackByAsync(player, skillEntry, isCombo, hitWeight,
+                            hit == skill.NumberOfHitsPerAttack).ConfigureAwait(false);
                     }
                 }
             }
@@ -292,7 +300,8 @@ public class TargetedSkillDefaultPlugin : TargetedSkillPluginBase
                 var canDoBuff = !player.IsAtSafezone() || player.CurrentMiniGame is { };
                 if (!canDoBuff)
                 {
-                    player.Logger.LogWarning("Can't apply magic effect when being in the safe-zone. skill: {SkillName} ({SkillNumber}), skillType: {SkillType}.", skill.Name, skill.Number, skill.SkillType);
+                    player.Logger.LogWarning(
+                        "Can't apply magic effect when being in the safe-zone. skill: {SkillName} ({SkillNumber}), skillType: {SkillType}.", skill.Name, skill.Number, skill.SkillType);
                     break;
                 }
 
@@ -308,18 +317,22 @@ public class TargetedSkillDefaultPlugin : TargetedSkillPluginBase
                 }
                 else
                 {
-                    player.Logger.LogWarning("Skill.MagicEffectDef isn't null, but it's not a buff or regeneration skill. skill: {SkillName} ({SkillNumber}), skillType: {SkillType}.", skill.Name, skill.Number, skill.SkillType);
+                    player.Logger.LogWarning(
+                        "Skill.MagicEffectDef isn't null, but it's not a buff or regeneration skill. skill: {SkillName} ({SkillNumber}), skillType: {SkillType}.", skill.Name, skill.Number, skill.SkillType);
                 }
             }
             else
             {
-                player.Logger.LogWarning("Skill.MagicEffectDef is null, skill: {SkillName} ({SkillNumber}), skillType: {SkillType}.", skill.Name, skill.Number, skill.SkillType);
+                player.Logger.LogWarning(
+                    "Skill.MagicEffectDef is null, skill: {SkillName} ({SkillNumber}), skillType: {SkillType}.",
+                    skill.Name, skill.Number, skill.SkillType);
             }
         }
 
         if (isCombo)
         {
-            await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowComboAnimationAsync(player, targetedTarget), true).ConfigureAwait(false);
+            await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowComboAnimationAsync(player,
+                targetedTarget), true).ConfigureAwait(false);
         }
 
         return success;

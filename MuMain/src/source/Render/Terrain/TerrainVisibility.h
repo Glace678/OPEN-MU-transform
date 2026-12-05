@@ -1,3 +1,8 @@
+// 职责：以连续地形块和瓦片的高度包络缩减绘制范围。
+// 入口：InvalidateVertex、TestChunk 和 Visit。
+// 上游：TerrainVisibilityRuntime 将 CPU/GPU 高度作为采样器传入。
+// 下游：ClipFrustum 细化块与瓦片的平面集合。
+// 不变量：共享边界影响两侧块；保留透明层所需的 4x4 顺序。
 #pragma once
 
 #include "Camera/ClipFrustum.h"
@@ -88,54 +93,86 @@ public:
     void Visit(const Camera::ClipFrustum& frustum, float tileSize, float specialHeight,
                const Padding& pad, const Sample& sample, const Draw& draw)
     {
-        struct ChunkTest
+        for (int chunkY = 0; chunkY < ChunksPerSide; ++chunkY)
         {
-            Camera::ClipFrustum::Mask planes;
-            bool visible;
-        };
-        std::array<ChunkTest, ChunksPerSide> row{};
-        for (int cy = 0; cy < ChunksPerSide; ++cy)
-        {
-            const int y0 = cy * ChunkSide;
-            const int y1 = std::min(y0 + ChunkSide, TileSide);
-            for (int cx = 0; cx < ChunksPerSide; ++cx)
-            {
-                auto mask = Camera::ClipFrustum::AllPlanes;
-                const bool visible = TestChunk(frustum, cx, cy, tileSize, specialHeight, pad, sample, mask);
-                row[cx] = {mask, visible};
-            }
+            const int yStart = chunkY * ChunkSide;
+            const int yEnd = std::min(yStart + ChunkSide, TileSide);
+            const auto row = TestChunkRow(frustum, chunkY, tileSize, specialHeight, pad, sample);
 
-            // Retain the old 4x4 block-major draw order across chunks:
-            // needed by the transparent after-pass and render-time emitters.
-            for (int by = y0; by < y1; by += DrawBlock)
-                for (int cx = 0; cx < ChunksPerSide; ++cx)
+            // Keep the 4x4 block-major order across chunks for transparent draws and emitters.
+            for (int blockY = yStart; blockY < yEnd; blockY += DrawBlock)
+            {
+                const int blockYEnd = std::min(blockY + DrawBlock, yEnd);
+                for (int chunkX = 0; chunkX < ChunksPerSide; ++chunkX)
                 {
-                    if (!row[cx].visible)
+                    if (!row[chunkX].visible)
                         continue;
-                    const int x0 = cx * ChunkSide;
-                    const int x1 = std::min(x0 + ChunkSide, TileSide);
-                    for (int bx = x0; bx < x1; bx += DrawBlock)
-                        for (int y = by; y < std::min(by + DrawBlock, y1); ++y)
-                            for (int x = bx; x < std::min(bx + DrawBlock, x1); ++x)
-                            {
-                                auto mask = row[cx].planes;
-                                if (mask)
-                                {
-                                    Heights tile = sample(x, y);
-                                    tile.Include(sample(x + 1, y));
-                                    tile.Include(sample(x, y + 1));
-                                    tile.Include(sample(x + 1, y + 1));
-                                    if (!frustum.Refine(Box(x, y, x + 1, y + 1, tileSize, specialHeight, pad, tile),
-                                                        mask))
-                                        continue;
-                                }
-                                draw(x, y);
-                            }
+                    VisitChunkRow(frustum, chunkX, blockY, blockYEnd, tileSize, specialHeight,
+                                  pad, row[chunkX].planes, sample, draw);
                 }
+            }
         }
     }
 
 private:
+    struct ChunkTest
+    {
+        Camera::ClipFrustum::Mask planes;
+        bool visible;
+    };
+
+    template<class Sample>
+    std::array<ChunkTest, ChunksPerSide> TestChunkRow(const Camera::ClipFrustum& frustum,
+        int chunkY, float tileSize, float specialHeight, const Padding& pad, const Sample& sample)
+    {
+        std::array<ChunkTest, ChunksPerSide> row{};
+        for (int chunkX = 0; chunkX < ChunksPerSide; ++chunkX)
+        {
+            auto planes = Camera::ClipFrustum::AllPlanes;
+            const bool visible = TestChunk(frustum, chunkX, chunkY, tileSize, specialHeight, pad, sample, planes);
+            row[chunkX] = {planes, visible};
+        }
+        return row;
+    }
+
+    template<class Sample>
+    static bool TileMayDraw(const Camera::ClipFrustum& frustum,
+        int x, int y, float tileSize, float specialHeight, const Padding& pad,
+        Camera::ClipFrustum::Mask planes, const Sample& sample)
+    {
+        if (!planes)
+            return true;
+
+        Heights tile = sample(x, y);
+        tile.Include(sample(x + 1, y));
+        tile.Include(sample(x, y + 1));
+        tile.Include(sample(x + 1, y + 1));
+        const auto bounds = Box(x, y, x + 1, y + 1, tileSize, specialHeight, pad, tile);
+        return frustum.Refine(bounds, planes);
+    }
+
+    template<class Sample, class Draw>
+    static void VisitChunkRow(const Camera::ClipFrustum& frustum, int chunkX, int blockY, int blockYEnd,
+        float tileSize, float specialHeight, const Padding& pad, Camera::ClipFrustum::Mask planes,
+        const Sample& sample, const Draw& draw)
+    {
+        const int xStart = chunkX * ChunkSide;
+        const int xEnd = std::min(xStart + ChunkSide, TileSide);
+        for (int blockX = xStart; blockX < xEnd; blockX += DrawBlock)
+        {
+            const int blockXEnd = std::min(blockX + DrawBlock, xEnd);
+            for (int y = blockY; y < blockYEnd; ++y)
+            {
+                for (int x = blockX; x < blockXEnd; ++x)
+                {
+                    if (!TileMayDraw(frustum, x, y, tileSize, specialHeight, pad, planes, sample))
+                        continue;
+                    draw(x, y);
+                }
+            }
+        }
+    }
+
     std::array<Heights, ChunksPerSide * ChunksPerSide> envelopes_{};
     std::array<bool, ChunksPerSide * ChunksPerSide> dirty_ = [] {
         std::array<bool, ChunksPerSide * ChunksPerSide> dirty{};

@@ -2,6 +2,12 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 模块导读
+// 单人数值曲线、等级与掉落预算规则。
+// CalculateKillExperience、CalculateZen
+// 由角色经验与掉落调用；常量同时约束 BalanceLab。
+// 不要改变舍入位置和等级边界。
+
 namespace MUnique.OpenMU.GameLogic;
 
 using MUnique.OpenMU.DataModel.Configuration;
@@ -188,7 +194,8 @@ public static class BalanceV1
         if (IsEnabled(configuration) && SoloBalance.IsEnabled(configuration))
         {
             throw new InvalidOperationException(
-                "The configuration contains both Solo and balance-v1 profile markers. These profiles are mutually exclusive.");
+                "The configuration contains both Solo and balance-v1 profile markers."
+                + " These profiles are mutually exclusive.");
         }
     }
 
@@ -328,10 +335,18 @@ public static class BalanceV1
         var levelMultiplier = excess <= 0
             ? Math.Min(UnderlevelExperienceCap, 1 + (Math.Max(0, contentRank - safePlayerRank) / 200))
             : Math.Max(OverlevelExperienceFloor, Math.Exp(-excess / OverlevelDecayRanks));
-        var tierMultiplier = BossMonsterNumbers.Contains(monsterNumber)
-            ? 40
-            : EliteMonsterNumbers.Contains(monsterNumber) ? 5 : 1;
+        var tierMultiplier = GetEnemyTierMultiplier(monsterNumber, 40, 5);
         return BaseExperience(contentRank) * tierMultiplier * levelMultiplier;
+    }
+
+    private static int GetEnemyTierMultiplier(short monsterNumber, int bossMultiplier, int eliteMultiplier)
+    {
+        if (BossMonsterNumbers.Contains(monsterNumber))
+        {
+            return bossMultiplier;
+        }
+
+        return EliteMonsterNumbers.Contains(monsterNumber) ? eliteMultiplier : 1;
     }
 
     /// <summary>Creates the exact cumulative normal or master experience table.</summary>
@@ -396,9 +411,7 @@ public static class BalanceV1
     public static uint CalculateZen(double contentRank, short monsterNumber)
     {
         var rank = Math.Max(1, contentRank);
-        var rankMultiplier = BossMonsterNumbers.Contains(monsterNumber)
-            ? 50
-            : EliteMonsterNumbers.Contains(monsterNumber) ? 6 : 1;
+        var rankMultiplier = GetEnemyTierMultiplier(monsterNumber, 50, 6);
         var amount = Math.Round((8 + (1.6 * rank) + (0.006 * rank * rank)) * rankMultiplier);
         return (uint)Math.Clamp(amount, 1, uint.MaxValue);
     }
@@ -430,7 +443,8 @@ public static class BalanceV1
     {
         if (targetLevel < 1 || targetLevel > UpgradeSteps.Length)
         {
-            throw new ArgumentOutOfRangeException(nameof(targetLevel), targetLevel, "The target item level must be between 1 and 15.");
+            throw new ArgumentOutOfRangeException(nameof(targetLevel), targetLevel,
+                "The target item level must be between 1 and 15.");
         }
 
         return UpgradeSteps[targetLevel - 1];
@@ -465,7 +479,8 @@ public static class BalanceV1
     {
         if (!double.IsFinite(roll) || roll < 0 || roll >= 1)
         {
-            throw new ArgumentOutOfRangeException(parameterName, roll, "A loot roll must be finite and in the range [0, 1).");
+            throw new ArgumentOutOfRangeException(parameterName, roll,
+                "A loot roll must be finite and in the range [0, 1).");
         }
     }
 }

@@ -171,7 +171,8 @@ public partial class Merchants : ComponentBase, IAsyncDisposable
     private async Task OnMerchantEditClickAsync(MerchantStorageViewModel context)
     {
         this._selectedMerchant = context;
-        await this.InvokeAsync(async () => await this._itemPagination.SetCurrentPageIndexAsync(0).ConfigureAwait(true)).ConfigureAwait(true);
+        await this.InvokeAsync(async () => await this._itemPagination.SetCurrentPageIndexAsync(0).ConfigureAwait(true))
+            .ConfigureAwait(true);
     }
 
     private async Task OnSaveButtonClickAsync()

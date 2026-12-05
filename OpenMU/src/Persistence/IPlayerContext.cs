@@ -89,7 +89,8 @@ public interface IPlayerContext : IContext
     /// <returns>
     /// The account objects, without dependent data.
     /// </returns>
-    ValueTask<IEnumerable<Account>> SearchAccountsAsync(string searchTerm, int skip, int count, CancellationToken cancellationToken = default);
+    ValueTask<IEnumerable<Account>> SearchAccountsAsync(string searchTerm, int skip, int count,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets the account by character name.

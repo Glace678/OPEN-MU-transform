@@ -14,7 +14,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("498D0205-388F-410A-A7C7-49069A64D3A9")]
 [PlugIn]
-[Display(ResourceType = typeof(PlugInResources), Name = "ShowNpcIdsChatCommand_ShowNpcIdsChatCommand_Name", Description = "ShowNpcIdsChatCommand_ShowNpcIdsChatCommand_Description")]
+[Display(ResourceType = typeof(PlugInResources), Name = "ShowNpcIdsChatCommand_ShowNpcIdsChatCommand_Name",
+    Description = "ShowNpcIdsChatCommand_ShowNpcIdsChatCommand_Description")]
 [ChatCommandHelp(Command, CharacterStatus.GameMaster)]
 internal sealed class ShowNpcIdsChatCommand : IChatCommandPlugIn
 {
@@ -32,7 +33,8 @@ internal sealed class ShowNpcIdsChatCommand : IChatCommandPlugIn
         var monsters = player.ObservingBuckets.SelectMany(b => b).OfType<NonPlayerCharacter>().ToList();
         foreach (var monster in monsters)
         {
-            await player.InvokeViewPlugInAsync<IShowMessageOfObjectPlugIn>(p => p.ShowMessageOfObjectAsync($"{monster.Id}", monster)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowMessageOfObjectPlugIn>(p => p.ShowMessageOfObjectAsync(
+                $"{monster.Id}", monster)).ConfigureAwait(false);
         }
     }
 }

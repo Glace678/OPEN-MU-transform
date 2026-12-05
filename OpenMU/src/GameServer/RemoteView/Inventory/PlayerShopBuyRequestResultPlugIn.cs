@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IPlayerShopBuyRequestResultPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.PlayerShopBuyRequestResultPlugIn_Name), Description = nameof(PlugInResources.PlayerShopBuyRequestResultPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.PlayerShopBuyRequestResultPlugIn_Name),
+    Description = nameof(PlugInResources.PlayerShopBuyRequestResultPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("3b2498f2-3ae8-4700-8a61-1ffe49822caf")]
 public class PlayerShopBuyRequestResultPlugIn : IPlayerShopBuyRequestResultPlugIn
 {
@@ -42,11 +44,13 @@ public class PlayerShopBuyRequestResultPlugIn : IPlayerShopBuyRequestResultPlugI
             var itemSerializer = this._player.ItemSerializer;
             var array = new byte[itemSerializer.NeededSpace];
             itemSerializer.SerializeItem(array, item);
-            await connection.SendPlayerShopBuyResultAsync(Convert(result), seller?.GetId(this._player) ?? ushort.MaxValue, array, item.ItemSlot).ConfigureAwait(false);
+            await connection.SendPlayerShopBuyResultAsync(Convert(result), seller?.GetId(this._player)
+                ?? ushort.MaxValue, array, item.ItemSlot).ConfigureAwait(false);
             return;
         }
 
-        await connection.SendPlayerShopBuyResultAsync(Convert(result), seller?.GetId(this._player) ?? ushort.MaxValue, Array.Empty<byte>(), 0).ConfigureAwait(false);
+        await connection.SendPlayerShopBuyResultAsync(Convert(result), seller?.GetId(this._player)
+            ?? ushort.MaxValue, Array.Empty<byte>(), 0).ConfigureAwait(false);
     }
 
     private static PlayerShopBuyResult.ResultKind Convert(ItemBuyResult result)

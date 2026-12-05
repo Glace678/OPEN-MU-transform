@@ -24,7 +24,8 @@ public partial class ExitGateField : NotifyableInputBase<ExitGate>
     public string? Label { get; set; }
 
     /// <inheritdoc />
-    protected override bool TryParseValueFromString(string? value, [MaybeNullWhen(false)] out ExitGate result, [NotNullWhen(false)] out string? validationErrorMessage)
+    protected override bool TryParseValueFromString(string? value, [MaybeNullWhen(false)] out ExitGate result,
+        [NotNullWhen(false)] out string? validationErrorMessage)
     {
         throw new NotImplementedException();
     }

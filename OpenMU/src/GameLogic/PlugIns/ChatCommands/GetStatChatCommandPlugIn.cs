@@ -12,7 +12,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("F8CACA47-D486-45AE-814F-C6218AD87652")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.GetStatChatCommandPlugIn_Name), Description = nameof(PlugInResources.GetStatChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.GetStatChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.GetStatChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(Arguments), MinimumStatus)]
 public class GetStatChatCommandPlugIn : ChatCommandPlugInBase<GetStatChatCommandPlugIn.Arguments>, IDisabledByDefault
 {
@@ -45,7 +46,8 @@ public class GetStatChatCommandPlugIn : ChatCommandPlugInBase<GetStatChatCommand
             return;
         }
 
-        await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.StatPointInfo), targetPlayer.SelectedCharacter?.Name, targetPlayer.Attributes![attribute]).ConfigureAwait(false);
+        await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.StatPointInfo),
+            targetPlayer.SelectedCharacter?.Name, targetPlayer.Attributes![attribute]).ConfigureAwait(false);
     }
 
     /// <summary>

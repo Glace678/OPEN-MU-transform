@@ -24,6 +24,7 @@ public static class StreamExtensions
             throw new EndOfStreamException($"Length: {stream.Length}; Position: {stream.Position}");
         }
 
-        return NumberConversionExtensions.MakeDword((byte)stream.ReadByte(), (byte)stream.ReadByte(), (byte)stream.ReadByte(), (byte)stream.ReadByte());
+        return NumberConversionExtensions.MakeDword((byte)stream.ReadByte(), (byte)stream.ReadByte(),
+            (byte)stream.ReadByte(), (byte)stream.ReadByte());
     }
 }

@@ -14,7 +14,9 @@ using RemoveAllianceGuildRequest = MUnique.OpenMU.Network.Packets.ClientToServer
 /// Handler for remove alliance guild request packets (C1 EB 01).
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.RemoveAllianceGuildHandlerPlugIn_Name), Description = nameof(PlugInResources.RemoveAllianceGuildHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.RemoveAllianceGuildHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.RemoveAllianceGuildHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("D5E6F7A8-B9C0-4D1E-2F3A-4B5C6D7E8F9A")]
 [BelongsToGroup(AllianceGroupHandlerPlugIn.GroupKey)]
 internal class RemoveAllianceGuildHandlerPlugIn : ISubPacketHandlerPlugIn

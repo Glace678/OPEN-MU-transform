@@ -147,7 +147,8 @@ internal partial class {className} : {fullName}, IIdentifiable
     {
         if (propertyInfo?.Name.StartsWith("Raw") ?? false)
         {
-            propertyInfo = propertyInfo.DeclaringType?.GetProperty(propertyInfo.Name.Substring(3), BindingFlags.Instance | BindingFlags.Public);
+            propertyInfo = propertyInfo.DeclaringType?.GetProperty(propertyInfo.Name.Substring(3),
+                BindingFlags.Instance | BindingFlags.Public);
         }
 
         return propertyInfo?.GetCustomAttribute<MemberOfAggregateAttribute>() is { };
@@ -283,7 +284,8 @@ public static class MapsterConfigurator
         }
 
         var deleteCascades = new StringBuilder();
-        deleteCascades.AppendLine("        // All members which are marked with the MemberOfAggregateAttribute, should be defined with ON DELETE CASCADE.");
+        deleteCascades.AppendLine(
+            "        // All members which are marked with the MemberOfAggregateAttribute, should be defined with ON DELETE CASCADE.");
         foreach (var type in ModelGeneratorHelper.CustomTypes)
         {
             foreach (var propertyInfo in type.GetProperties()
@@ -294,11 +296,13 @@ public static class MapsterConfigurator
                 var isCollection = propertyType.IsGenericType;
                 if (isCollection)
                 {
-                    deleteCascades.AppendLine($"        modelBuilder.Entity<{type.Name}>().HasMany(entity => entity.Raw{propertyInfo.Name}).WithOne().OnDelete(DeleteBehavior.Cascade);");
+                    deleteCascades.AppendLine(
+                        $"        modelBuilder.Entity<{type.Name}>().HasMany(entity => entity.Raw{propertyInfo.Name}).WithOne().OnDelete(DeleteBehavior.Cascade);");
                 }
                 else
                 {
-                    deleteCascades.AppendLine($"        modelBuilder.Entity<{type.Name}>().HasOne(entity => entity.Raw{propertyInfo.Name}).WithOne().OnDelete(DeleteBehavior.Cascade);");
+                    deleteCascades.AppendLine(
+                        $"        modelBuilder.Entity<{type.Name}>().HasOne(entity => entity.Raw{propertyInfo.Name}).WithOne().OnDelete(DeleteBehavior.Cascade);");
                 }
             }
         }

@@ -234,7 +234,8 @@ public class AdminLoginService
             return false;
         }
 
-        if (await userManager.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, normalizedCode).ConfigureAwait(false))
+        if (await userManager.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, normalizedCode)
+            .ConfigureAwait(false))
         {
             return await TryConsumeTimeStepAsync(userManager, user, logger).ConfigureAwait(false);
         }

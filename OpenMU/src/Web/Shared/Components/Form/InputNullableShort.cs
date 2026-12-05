@@ -14,7 +14,8 @@ using Microsoft.AspNetCore.Components;
 public class InputNullableShort : InputShortBase<short?>
 {
     /// <inheritdoc />
-    protected override bool TryParseValueFromString(string? value, out short? result, [NotNullWhen(false)] out string? validationErrorMessage)
+    protected override bool TryParseValueFromString(string? value, out short? result,
+        [NotNullWhen(false)] out string? validationErrorMessage)
     {
         if (string.IsNullOrEmpty(value))
         {

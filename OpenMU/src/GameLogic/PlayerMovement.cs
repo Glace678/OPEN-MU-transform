@@ -223,7 +223,8 @@ internal sealed class PlayerMovement : IDisposable
             return true;
         }
 
-        this._player.Logger.LogWarning("WalkToAsync: Player requested to walk from {0}, but it's currently at {1} (offset {2} > {3}). Resynchronizing client.", startPoint, currentPosition, startOffset, maxAllowedWalkStartOffset);
+        this._player.Logger.LogWarning(
+            "WalkToAsync: Player requested to walk from {0}, but it's currently at {1} (offset {2} > {3}). Resynchronizing client.", startPoint, currentPosition, startOffset, maxAllowedWalkStartOffset);
         if (speedCheck is { })
         {
             await speedCheck.ResetMovementStateAsync(this._player).ConfigureAwait(false);

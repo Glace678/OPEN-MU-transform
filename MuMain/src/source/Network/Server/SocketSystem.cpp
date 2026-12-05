@@ -1,4 +1,9 @@
-﻿#include "stdafx.h"
+﻿// 把镶嵌种子与宝石等级映射为库存提示和本地装备加成。
+// GetSeedShpereSeedID 是原有调用入口，保留其原名和空值。
+// 种子类别从 1 开始；等级、槽和表索引在读取前检查。
+// CalcSocketStatusBonus 按装备和槽的原顺序累加，含浮点乘法。
+// 加成仅用于显示/本地状态，不改协议或服务端战斗公式。
+#include "stdafx.h"
 #include "SocketSystem.h"
 #include "I18N/All.h"
 
@@ -10,6 +15,35 @@
 #include "Character/CharacterManager.h"
 
 using namespace SEASON4A;
+
+extern int SkipNum;
+
+namespace
+{
+constexpr int ElementCount = 6;
+constexpr int FirstElementTextId = 2640;
+
+int SeedOptionIndex(int category, int level)
+{
+    // Item definitions assign disjoint ranges to fire, water, ice, wind, lightning and earth.
+    constexpr int firstSeed[] = {0, 10, 16, 21, 29, 34};
+    if (category <= 0 || category > ElementCount)
+        return SOCKET_EMPTY;
+    return firstSeed[category - 1] + level;
+}
+
+void AppendElementHeading(int category, int& textRow)
+{
+    const auto* name = I18N::Game::Lookup(FirstElementTextId + category - 1);
+    mu_swprintf_trunc(TextList[textRow], I18N::Game::ElementS, name ? name : L"");
+    TextListColor[textRow] = TEXT_COLOR_WHITE;
+    TextBold[textRow] = false;
+    ++textRow;
+    mu_swprintf(TextList[textRow], L"\n");
+    ++textRow;
+    ++SkipNum;
+}
+}
 
 CSocketItemMgr g_SocketItemMgr;
 
@@ -119,35 +153,10 @@ int CSocketItemMgr::GetSeedShpereSeedID(const ITEM* pItem)
     if (pItem == NULL)
         return SOCKET_EMPTY;
 
-    int iSocketSeedID = SOCKET_EMPTY;
-
-    if (pItem->Type >= ITEM_SEED_SPHERE_FIRE_1 && pItem->Type <= ITEM_SEED_SPHERE_EARTH_5)
-    {
-        int iCategoryIndex = (pItem->Type - (ITEM_SEED_SPHERE_FIRE_1)) % 6 + 1;
-        int iLevel         = pItem->Level;
-        switch (iCategoryIndex)
-        {
-            case 1:  // 0~9
-                iSocketSeedID = 0 + iLevel;
-                break;
-            case 2:  // 10~15
-                iSocketSeedID = 10 + iLevel;
-                break;
-            case 3:  // 16~20
-                iSocketSeedID = 16 + iLevel;
-                break;
-            case 4:  // 21~28
-                iSocketSeedID = 21 + iLevel;
-                break;
-            case 5:  // 29~33
-                iSocketSeedID = 29 + iLevel;
-                break;
-            case 6:  // 34~40
-                iSocketSeedID = 34 + iLevel;
-                break;
-        }
-    }
-
+    if (pItem->Type < ITEM_SEED_SPHERE_FIRE_1 || pItem->Type > ITEM_SEED_SPHERE_EARTH_5)
+        return SOCKET_EMPTY;
+    const int category = (pItem->Type - ITEM_SEED_SPHERE_FIRE_1) % ElementCount + 1;
+    const int iSocketSeedID = SeedOptionIndex(category, pItem->Level);
     if (iSocketSeedID < 0 || iSocketSeedID >= MAX_SOCKET_OPTION)
         return SOCKET_EMPTY;
 
@@ -293,7 +302,6 @@ void CSocketItemMgr::CreateSocketOptionText(wchar_t* pszOptionText, int iSeedID,
     mu_swprintf_trunc(pszOptionText, MAX_SOCKET_OPTION_NAME_LENGTH, L"%ls", szTemp);
 }
 
-extern int SkipNum;
 
 int CSocketItemMgr::AttachToolTipForSocketItem(const ITEM* pItem, int iTextNum)
 {
@@ -381,39 +389,8 @@ int CSocketItemMgr::AttachToolTipForSeedSphereItem(const ITEM* pItem, int iTextN
     if (pItem->Type >= ITEM_SEED_FIRE && pItem->Type <= ITEM_SEED_EARTH)
     {
         int            iCategoryIndex = pItem->Type - (ITEM_SEED_FIRE) + 1;
-        const wchar_t* elementName    = I18N::Game::Lookup(2640 + iCategoryIndex - 1);
-        mu_swprintf_trunc(TextList[iTextNum], I18N::Game::ElementS, elementName ? elementName : L"");
-        TextListColor[iTextNum] = TEXT_COLOR_WHITE;
-        TextBold[iTextNum]      = false;
-        ++iTextNum;
-
-        mu_swprintf(TextList[iTextNum], L"\n");
-        ++iTextNum;
-        ++SkipNum;
-
-        int iSocketSeedID = SOCKET_EMPTY;
-        int iLevel        = pItem->Level;
-        switch (iCategoryIndex)
-        {
-            case 1:  // 0~9
-                iSocketSeedID = 0 + iLevel;
-                break;
-            case 2:  // 10~15
-                iSocketSeedID = 10 + iLevel;
-                break;
-            case 3:  // 16~20
-                iSocketSeedID = 16 + iLevel;
-                break;
-            case 4:  // 21~28
-                iSocketSeedID = 21 + iLevel;
-                break;
-            case 5:  // 29~33
-                iSocketSeedID = 29 + iLevel;
-                break;
-            case 6:  // 34~40
-                iSocketSeedID = 34 + iLevel;
-                break;
-        }
+        AppendElementHeading(iCategoryIndex, iTextNum);
+        const int iSocketSeedID = SeedOptionIndex(iCategoryIndex, pItem->Level);
         if (iSocketSeedID < 0 || iSocketSeedID >= MAX_SOCKET_OPTION)
             return iTextNum;
 
@@ -433,40 +410,9 @@ int CSocketItemMgr::AttachToolTipForSeedSphereItem(const ITEM* pItem, int iTextN
     }
     else if (pItem->Type >= ITEM_SEED_SPHERE_FIRE_1 && pItem->Type <= ITEM_SEED_SPHERE_EARTH_5)
     {
-        int            iCategoryIndex = (pItem->Type - (ITEM_SEED_SPHERE_FIRE_1)) % 6 + 1;
-        const wchar_t* elementName    = I18N::Game::Lookup(2640 + iCategoryIndex - 1);
-        mu_swprintf_trunc(TextList[iTextNum], I18N::Game::ElementS, elementName ? elementName : L"");
-        TextListColor[iTextNum] = TEXT_COLOR_WHITE;
-        TextBold[iTextNum]      = false;
-        ++iTextNum;
-
-        mu_swprintf(TextList[iTextNum], L"\n");
-        ++iTextNum;
-        ++SkipNum;
-
-        int iSocketSeedID = SOCKET_EMPTY;
-        int iLevel        = pItem->Level;
-        switch (iCategoryIndex)
-        {
-            case 1:  // 0~9
-                iSocketSeedID = 0 + iLevel;
-                break;
-            case 2:  // 10~15
-                iSocketSeedID = 10 + iLevel;
-                break;
-            case 3:  // 16~20
-                iSocketSeedID = 16 + iLevel;
-                break;
-            case 4:  // 21~28
-                iSocketSeedID = 21 + iLevel;
-                break;
-            case 5:  // 29~33
-                iSocketSeedID = 29 + iLevel;
-                break;
-            case 6:  // 34~40
-                iSocketSeedID = 34 + iLevel;
-                break;
-        }
+        int            iCategoryIndex = (pItem->Type - (ITEM_SEED_SPHERE_FIRE_1)) % ElementCount + 1;
+        AppendElementHeading(iCategoryIndex, iTextNum);
+        const int iSocketSeedID = SeedOptionIndex(iCategoryIndex, pItem->Level);
         if (iSocketSeedID < 0 || iSocketSeedID >= MAX_SOCKET_OPTION)
             return iTextNum;
 
@@ -476,7 +422,8 @@ int CSocketItemMgr::AttachToolTipForSeedSphereItem(const ITEM* pItem, int iTextN
             0,
         };
 
-        const int sphereIndex = std::clamp<int>((pItem->Type - (ITEM_SEED_SPHERE_FIRE_1)) / 6, 0, MAX_SPHERE_LEVEL - 1);
+        const int tier = (pItem->Type - ITEM_SEED_SPHERE_FIRE_1) / ElementCount;
+        const int sphereIndex = std::clamp(tier, 0, MAX_SPHERE_LEVEL - 1);
         auto      fOptionValue = (float)pInfo->m_iOptionValue[sphereIndex];
         CalcSocketOptionValueText(szOptionValueText, pInfo->m_bOptionType, fOptionValue);
 
@@ -620,110 +567,110 @@ int CSocketItemMgr::GetSocketOptionValue(const ITEM* pItem, int iSocketIndex)
     return 0;
 }
 
+void CSocketItemMgr::AccumulateSeedBonus(int optionId, int bonus)
+{
+    switch (optionId)
+    {
+        case SOPT_ATTACK_N_MAGIC_DAMAGE_BONUS_BY_LEVEL:
+        case SOPT_ATTACK_N_MAGIC_DAMAGE_BONUS:
+            m_StatusBonus.m_iAttackDamageMinBonus += bonus;
+            m_StatusBonus.m_iAttackDamageMaxBonus += bonus;
+            break;
+        case SOPT_ATTACK_SPEED_BONUS:
+            m_StatusBonus.m_iAttackSpeedBonus += bonus;
+            break;
+        case SOPT_ATTACT_N_MAGIC_DAMAGE_MAX_BONUS:
+            m_StatusBonus.m_iAttackDamageMaxBonus += bonus;
+            break;
+        case SOPT_ATTACK_N_MAGIC_DAMAGE_MIN_BONUS:
+            m_StatusBonus.m_iAttackDamageMinBonus += bonus;
+            break;
+        case SOPT_DEFENCE_RATE_BONUS:
+            m_StatusBonus.m_fDefenceRateBonus *= 1.0f + bonus * 0.01f;
+            break;
+        case SOPT_DEFENCE_BONUS:
+            m_StatusBonus.m_iDefenceBonus += bonus;
+            break;
+        case SOPT_SHIELD_DEFENCE_BONUS:
+            m_StatusBonus.m_iShieldDefenceBonus += bonus;
+            break;
+        case SOPT_SKILL_DAMAGE_BONUS:
+            m_StatusBonus.m_iSkillAttackDamageBonus += bonus;
+            break;
+        case SOPT_ATTACK_RATE_BONUS:
+            m_StatusBonus.m_iAttackRateBonus += bonus;
+            break;
+        case SOPT_STRENGTH_BONUS:
+            m_StatusBonus.m_iStrengthBonus += bonus;
+            break;
+        case SOPT_DEXTERITY_BONUS:
+            m_StatusBonus.m_iDexterityBonus += bonus;
+            break;
+        case SOPT_VITALITY_BONUS:
+            m_StatusBonus.m_iVitalityBonus += bonus;
+            break;
+        case SOPT_ENERGY_BONUS:
+            m_StatusBonus.m_iEnergyBonus += bonus;
+            break;
+    }
+}
+
+void CSocketItemMgr::AccumulateSetBonus(int optionId, int bonus)
+{
+    switch (optionId)
+    {
+        case SBOPT_ATTACK_DAMAGE_BONUS:
+            m_StatusBonus.m_iAttackDamageMinBonus += bonus;
+            m_StatusBonus.m_iAttackDamageMaxBonus += bonus;
+            break;
+        case SBOPT_SKILL_DAMAGE_BONUS:
+        case SBOPT_SKILL_DAMAGE_BONUS_2:
+            m_StatusBonus.m_iSkillAttackDamageBonus += bonus;
+            break;
+        case SBOPT_MAGIC_POWER_BONUS:
+            m_StatusBonus.m_iAttackDamageMinBonus += bonus;
+#ifdef YDG_FIX_SOCKET_MISSING_MAGIC_POWER_BONUS
+            m_StatusBonus.m_iMagicPowerMinBonus += bonus;
+            m_StatusBonus.m_iMagicPowerMaxBonus += bonus;
+#else
+            m_StatusBonus.m_iMagicPowerBonus += bonus;
+#endif
+            break;
+        case SBOPT_DEFENCE_BONUS:
+            m_StatusBonus.m_iDefenceBonus += bonus;
+            break;
+    }
+}
+
 void CSocketItemMgr::CalcSocketStatusBonus()
 {
     memset(&m_StatusBonus, 0, sizeof(SOCKET_OPTION_STATUS_BONUS));
     m_StatusBonus.m_fDefenceRateBonus = 1.0f;
-    if (CharacterMachine == NULL)
+    if (!CharacterMachine)
         return;
-
-    ITEM*               pItem = NULL;
-    SOCKET_OPTION_INFO* pInfo = NULL;
-
-    for (int i = 0; i < MAX_EQUIPMENT; ++i)
+    for (int slot = 0; slot < MAX_EQUIPMENT; ++slot)
     {
-        pItem = &CharacterMachine->Equipment[i];
-
-        if (!IsSocketItem(pItem))
+        const auto& item = CharacterMachine->Equipment[slot];
+        if (!IsSocketItem(&item))
             continue;
-
-        const int socketCount = std::clamp<int>(pItem->SocketCount, 0, MAX_SOCKETS);
-        for (int j = 0; j < socketCount; ++j)
+        const int socketCount = std::clamp<int>(item.SocketCount, 0, MAX_SOCKETS);
+        for (int socket = 0; socket < socketCount; ++socket)
         {
-            const BYTE seedId   = pItem->SocketSeedID[j];
-            const BYTE sphereLv = pItem->SocketSphereLv[j];
-            if (seedId != SOCKET_EMPTY && seedId < MAX_SOCKET_OPTION && sphereLv >= 1 && sphereLv <= MAX_SPHERE_LEVEL)
-            {
-                pInfo             = &m_SocketOptionInfo[SOT_SOCKET_ITEM_OPTIONS][seedId];
-                auto fOptionValue = (float)pInfo->m_iOptionValue[sphereLv - 1];
-                int  iBonus       = CalcSocketOptionValue(pInfo->m_bOptionType, fOptionValue);
-
-                switch (pInfo->m_iOptionID)
-                {
-                    case SOPT_ATTACK_N_MAGIC_DAMAGE_BONUS_BY_LEVEL:
-                    case SOPT_ATTACK_N_MAGIC_DAMAGE_BONUS:
-                        m_StatusBonus.m_iAttackDamageMinBonus += iBonus;
-                        m_StatusBonus.m_iAttackDamageMaxBonus += iBonus;
-                        break;
-                    case SOPT_ATTACK_SPEED_BONUS:
-                        m_StatusBonus.m_iAttackSpeedBonus += iBonus;
-                        break;
-                    case SOPT_ATTACT_N_MAGIC_DAMAGE_MAX_BONUS:
-                        m_StatusBonus.m_iAttackDamageMaxBonus += iBonus;
-                        break;
-                    case SOPT_ATTACK_N_MAGIC_DAMAGE_MIN_BONUS:
-                        m_StatusBonus.m_iAttackDamageMinBonus += iBonus;
-                        break;
-                    case SOPT_DEFENCE_RATE_BONUS:
-                        m_StatusBonus.m_fDefenceRateBonus *= 1.0f + iBonus * 0.01f;
-                        break;
-                    case SOPT_DEFENCE_BONUS:
-                        m_StatusBonus.m_iDefenceBonus += iBonus;
-                        break;
-                    case SOPT_SHIELD_DEFENCE_BONUS:
-                        m_StatusBonus.m_iShieldDefenceBonus += iBonus;
-                        break;
-                    case SOPT_SKILL_DAMAGE_BONUS:
-                        m_StatusBonus.m_iSkillAttackDamageBonus += iBonus;
-                        break;
-                    case SOPT_ATTACK_RATE_BONUS:
-                        m_StatusBonus.m_iAttackRateBonus += iBonus;
-                        break;
-                    case SOPT_STRENGTH_BONUS:
-                        m_StatusBonus.m_iStrengthBonus += iBonus;
-                        break;
-                    case SOPT_DEXTERITY_BONUS:
-                        m_StatusBonus.m_iDexterityBonus += iBonus;
-                        break;
-                    case SOPT_VITALITY_BONUS:
-                        m_StatusBonus.m_iVitalityBonus += iBonus;
-                        break;
-                    case SOPT_ENERGY_BONUS:
-                        m_StatusBonus.m_iEnergyBonus += iBonus;
-                        break;
-                }
-            }
+            const BYTE seedId = item.SocketSeedID[socket];
+            const BYTE level = item.SocketSphereLv[socket];
+            if (seedId == SOCKET_EMPTY || seedId >= MAX_SOCKET_OPTION || level < 1 || level > MAX_SPHERE_LEVEL)
+                continue;
+            const auto& option = m_SocketOptionInfo[SOT_SOCKET_ITEM_OPTIONS][seedId];
+            const float value = static_cast<float>(option.m_iOptionValue[level - 1]);
+            AccumulateSeedBonus(option.m_iOptionID, CalcSocketOptionValue(option.m_bOptionType, value));
         }
 
-        if (pItem->SocketSeedSetOption != SOCKET_EMPTY && pItem->SocketSeedSetOption < MAX_SOCKET_OPTION)
-        {
-            pInfo      = &m_SocketOptionInfo[SOT_MIX_SET_BONUS_OPTIONS][pItem->SocketSeedSetOption];
-            int iBonus = CalcSocketOptionValue(pInfo->m_bOptionType, (float)pInfo->m_iOptionValue[0]);
-
-            switch (pInfo->m_iOptionID)
-            {
-                case SBOPT_ATTACK_DAMAGE_BONUS:
-                    m_StatusBonus.m_iAttackDamageMinBonus += iBonus;
-                    m_StatusBonus.m_iAttackDamageMaxBonus += iBonus;
-                    break;
-                case SBOPT_SKILL_DAMAGE_BONUS:
-                case SBOPT_SKILL_DAMAGE_BONUS_2:
-                    m_StatusBonus.m_iSkillAttackDamageBonus += iBonus;
-                    break;
-                case SBOPT_MAGIC_POWER_BONUS:
-                    m_StatusBonus.m_iAttackDamageMinBonus += iBonus;
-#ifdef YDG_FIX_SOCKET_MISSING_MAGIC_POWER_BONUS
-                    m_StatusBonus.m_iMagicPowerMinBonus += iBonus;
-                    m_StatusBonus.m_iMagicPowerMaxBonus += iBonus;
-#else
-                    m_StatusBonus.m_iMagicPowerBonus += iBonus;
-#endif
-                    break;
-                case SBOPT_DEFENCE_BONUS:
-                    m_StatusBonus.m_iDefenceBonus += iBonus;
-                    break;
-            }
-        }
+        const BYTE setId = item.SocketSeedSetOption;
+        if (setId == SOCKET_EMPTY || setId >= MAX_SOCKET_OPTION)
+            continue;
+        const auto& setOption = m_SocketOptionInfo[SOT_MIX_SET_BONUS_OPTIONS][setId];
+        const float setValue = static_cast<float>(setOption.m_iOptionValue[0]);
+        AccumulateSetBonus(setOption.m_iOptionID, CalcSocketOptionValue(setOption.m_bOptionType, setValue));
     }
 }
 

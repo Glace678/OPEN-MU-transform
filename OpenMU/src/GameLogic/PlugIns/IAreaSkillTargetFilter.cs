@@ -14,7 +14,8 @@ using MUnique.OpenMU.PlugIns;
 /// The key is the <see cref="Skill.Number"/>.
 /// </summary>
 [Guid("CD813E47-A926-48E1-A63F-9A80121CDBE9")]
-[PlugInPoint("Area skill target filter", "Plugins which will be executed when an area skill is about to hit its targets. It allows to filter out targets which are out of range.")]
+[PlugInPoint("Area skill target filter",
+    "Plugins which will be executed when an area skill is about to hit its targets. It allows to filter out targets which are out of range.")]
 public interface IAreaSkillTargetFilter : IStrategyPlugIn<short>
 {
     /// <summary>

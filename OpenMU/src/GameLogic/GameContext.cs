@@ -35,7 +35,8 @@ public class GameContext : AsyncDisposable, IGameContext
 
     private static readonly Counter<int> MiniGameCounter = Meter.CreateCounter<int>("MiniGameCount");
 
-    private static readonly IObjectPool<PathFinder> PathFinderPoolInstance = new LimitedObjectPool<PathFinder>(new PathFinderPoolingPolicy());
+    private static readonly IObjectPool<PathFinder> PathFinderPoolInstance = new LimitedObjectPool<PathFinder>(
+        new PathFinderPoolingPolicy());
 
     private readonly Dictionary<ushort, GameMap> _mapList = new();
 
@@ -72,7 +73,9 @@ public class GameContext : AsyncDisposable, IGameContext
     /// <param name="plugInManager">The plug in manager.</param>
     /// <param name="dropGenerator">The drop generator.</param>
     /// <param name="changeMediator">The cange mediator.</param>
-    public GameContext(GameConfiguration configuration, IPersistenceContextProvider persistenceContextProvider, IMapInitializer mapInitializer, ILoggerFactory loggerFactory, PlugInManager plugInManager, IDropGenerator dropGenerator, IConfigurationChangeMediator changeMediator)
+    public GameContext(GameConfiguration configuration, IPersistenceContextProvider persistenceContextProvider,
+        IMapInitializer mapInitializer, ILoggerFactory loggerFactory, PlugInManager plugInManager,
+        IDropGenerator dropGenerator, IConfigurationChangeMediator changeMediator)
     {
         try
         {
@@ -98,9 +101,12 @@ public class GameContext : AsyncDisposable, IGameContext
                 : CreateExpTable(this.Configuration.ExperienceFormula ?? DefaultExperienceFormula, this.Configuration.MaximumLevel);
             this.MasterExperienceTable = BalanceV1.IsEnabled(this.Configuration)
                 ? BalanceV1.CreateExperienceTable(true)
-                : CreateExpTable(this.Configuration.MasterExperienceFormula ?? DefaultMasterExperienceFormula, this.Configuration.MaximumMasterLevel);
-            this._configChangeHandlerRegistration = this.ConfigurationChangeMediator.RegisterObject(this.Configuration, this, this.OnGameConfigurationChangeAsync);
-            this._recoverTimer = new Timer(this.RecoverTimerElapsed, null, this.Configuration.RecoveryInterval, this.Configuration.RecoveryInterval);
+                : CreateExpTable(this.Configuration.MasterExperienceFormula
+                    ?? DefaultMasterExperienceFormula, this.Configuration.MaximumMasterLevel);
+            this._configChangeHandlerRegistration = this.ConfigurationChangeMediator.RegisterObject(this.Configuration,
+                this, this.OnGameConfigurationChangeAsync);
+            this._recoverTimer = new Timer(this.RecoverTimerElapsed, null, this.Configuration.RecoveryInterval,
+                this.Configuration.RecoveryInterval);
             this._tasksTimer = new Timer(this.ExecutePeriodicTasks, null, 1000, 1000);
         }
         catch (Exception ex)
@@ -172,7 +178,8 @@ public class GameContext : AsyncDisposable, IGameContext
     /// <summary>
     /// Gets the players by character name dictionary.
     /// </summary>
-    public ConcurrentDictionary<string, Player> PlayersByCharacterName { get; } = new ConcurrentDictionary<string, Player>(StringComparer.OrdinalIgnoreCase);
+    public ConcurrentDictionary<string, Player> PlayersByCharacterName { get; } = new ConcurrentDictionary<string,
+        Player>(StringComparer.OrdinalIgnoreCase);
 
     /// <inheritdoc />
     public DuelRoomManager DuelRoomManager { get; set; }
@@ -326,7 +333,8 @@ public class GameContext : AsyncDisposable, IGameContext
     {
         var miniGameKey = MiniGameMapKey.Create(miniGameDefinition, requester);
 
-        if (this._miniGames.TryGetValue(miniGameKey, out var miniGameContext) && miniGameContext is { IsDisposed: false, IsDisposing: false })
+        if (this._miniGames.TryGetValue(miniGameKey, out var miniGameContext)
+            && miniGameContext is { IsDisposed: false, IsDisposing: false })
         {
             return miniGameContext;
         }
@@ -464,7 +472,8 @@ public class GameContext : AsyncDisposable, IGameContext
         PlayerCounter.Add(-1);
         if (player.SelectedCharacter?.Name is { } characterName)
         {
-            ((ICollection<KeyValuePair<string, Player>>)this.PlayersByCharacterName).Remove(new KeyValuePair<string, Player>(characterName, player));
+            ((ICollection<KeyValuePair<string, Player>>)this.PlayersByCharacterName).Remove(new KeyValuePair<string,
+                Player>(characterName, player));
         }
 
         if (player.CurrentMap is { } currentMap)
@@ -517,7 +526,8 @@ public class GameContext : AsyncDisposable, IGameContext
     /// <param name="stateFactory">The state factory which creates a state for each culture group.</param>
     /// <param name="action">The action to execute for each player and culture state.</param>
     /// <typeparam name="TCultureState">The type of the culture state.</typeparam>
-    public async ValueTask ForEachPlayerGroupedByCultureAsync<TCultureState>(Func<CultureInfo, TCultureState> stateFactory, Func<Player, TCultureState, Task> action)
+    public async ValueTask ForEachPlayerGroupedByCultureAsync<TCultureState>(Func<CultureInfo,
+        TCultureState> stateFactory, Func<Player, TCultureState, Task> action)
     {
         if (this._playerList.Count == 0)
         {
@@ -555,13 +565,15 @@ public class GameContext : AsyncDisposable, IGameContext
     /// <inheritdoc/>
     public async ValueTask SendGlobalMessageAsync(string message, MessageType messageType)
     {
-        await this.ForEachPlayerAsync(player => player.InvokeViewPlugInAsync<IShowMessagePlugIn>(p => p.ShowMessageAsync(message, messageType)).AsTask()).ConfigureAwait(false);
+        await this.ForEachPlayerAsync(player => player.InvokeViewPlugInAsync<IShowMessagePlugIn>(
+            p => p.ShowMessageAsync(message, messageType)).AsTask()).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public async ValueTask SendGlobalChatMessageAsync(string sender, string message, ChatMessageType messageType)
     {
-        await this.ForEachPlayerAsync(player => player.InvokeViewPlugInAsync<IChatViewPlugIn>(p => p.ChatMessageAsync(message, sender, messageType)).AsTask()).ConfigureAwait(false);
+        await this.ForEachPlayerAsync(player => player.InvokeViewPlugInAsync<IChatViewPlugIn>(p => p.ChatMessageAsync(
+            message, sender, messageType)).AsTask()).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -612,7 +624,8 @@ public class GameContext : AsyncDisposable, IGameContext
     }
 
 #pragma warning disable CS1998
-    private async ValueTask OnGameConfigurationChangeAsync(Action unregisterAction, GameConfiguration gameConfiguration, GameContext context)
+    private async ValueTask OnGameConfigurationChangeAsync(Action unregisterAction, GameConfiguration gameConfiguration,
+        GameContext context)
 #pragma warning restore CS1998
     {
         BalanceV1.ValidateProfileMarkers(gameConfiguration);
@@ -621,13 +634,15 @@ public class GameContext : AsyncDisposable, IGameContext
             : CreateExpTable(gameConfiguration.ExperienceFormula ?? DefaultExperienceFormula, gameConfiguration.MaximumLevel);
         var masterExperienceTable = BalanceV1.IsEnabled(gameConfiguration)
             ? BalanceV1.CreateExperienceTable(true)
-            : CreateExpTable(gameConfiguration.MasterExperienceFormula ?? DefaultMasterExperienceFormula, gameConfiguration.MaximumMasterLevel);
+            : CreateExpTable(gameConfiguration.MasterExperienceFormula
+                ?? DefaultMasterExperienceFormula, gameConfiguration.MaximumMasterLevel);
         this.ExperienceTable = experienceTable;
         this.MasterExperienceTable = masterExperienceTable;
         this._recoverTimer.Change(gameConfiguration.RecoveryInterval, gameConfiguration.RecoveryInterval);
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Catching all Exceptions.")]
     private async void ExecutePeriodicTasks(object? state)
     {
         if (!this.ShouldExecutePeriodicTasks)
@@ -649,7 +664,8 @@ public class GameContext : AsyncDisposable, IGameContext
         }
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Catching all Exceptions.")]
     private async void RecoverTimerElapsed(object? state)
     {
         try

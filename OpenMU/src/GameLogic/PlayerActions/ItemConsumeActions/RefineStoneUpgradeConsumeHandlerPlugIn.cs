@@ -31,9 +31,12 @@ public abstract class RefineStoneUpgradeConsumeHandlerPlugIn : ItemUpgradeConsum
 
         if (levelOptions?.FirstOrDefault()?.PowerUpDefinition?.TargetAttribute == Stats.MinimumPhysBaseDmg)
         { // The difference betwen the max and min dmg of a weapon must be at least 1
-            var weaponMinDmg = item.Definition!.BasePowerUpAttributes.First(bpu => bpu.TargetAttribute == Stats.MinimumPhysBaseDmgByWeapon).BaseValue;
-            var weaponMaxDmg = item.Definition!.BasePowerUpAttributes.First(bpu => bpu.TargetAttribute == Stats.MaximumPhysBaseDmgByWeapon).BaseValue;
-            var nextMinDmgBoost = levelOptions.FirstOrDefault(o => o.Level == harmonyOption.Level + 1)?.PowerUpDefinition?.Boost?.ConstantValue.Value;
+            var weaponMinDmg = item.Definition!.BasePowerUpAttributes.First(
+                bpu => bpu.TargetAttribute == Stats.MinimumPhysBaseDmgByWeapon).BaseValue;
+            var weaponMaxDmg = item.Definition!.BasePowerUpAttributes.First(
+                bpu => bpu.TargetAttribute == Stats.MaximumPhysBaseDmgByWeapon).BaseValue;
+            var nextMinDmgBoost = levelOptions.FirstOrDefault(o => o.Level == harmonyOption.Level
+                + 1)?.PowerUpDefinition?.Boost?.ConstantValue.Value;
             if (nextMinDmgBoost is float boost && weaponMaxDmg - (weaponMinDmg + boost) < 1)
             {
                 return false;

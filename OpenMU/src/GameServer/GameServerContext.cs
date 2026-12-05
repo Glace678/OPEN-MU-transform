@@ -59,7 +59,8 @@ public class GameServerContext : GameContext, IGameServerContext
         IDropGenerator dropGenerator,
         IConfigurationChangeMediator changeMediator)
         : base(
-            gameServerDefinition.GameConfiguration ?? throw new InvalidOperationException("GameServerDefinition requires a GameConfiguration"),
+            gameServerDefinition.GameConfiguration ?? throw new InvalidOperationException(
+                "GameServerDefinition requires a GameConfiguration"),
             persistenceContextProvider,
             mapInitializer,
             loggerFactory,
@@ -73,7 +74,8 @@ public class GameServerContext : GameContext, IGameServerContext
         this.EventPublisher = eventPublisher;
         this.LoginServer = loginServer;
         this.FriendServer = friendServer;
-        this.ServerConfiguration = gameServerDefinition.ServerConfiguration ?? throw new InvalidOperationException("GameServerDefinition requires a ServerConfiguration");
+        this.ServerConfiguration = gameServerDefinition.ServerConfiguration
+            ?? throw new InvalidOperationException("GameServerDefinition requires a ServerConfiguration");
     }
 
     /// <summary>
@@ -211,7 +213,8 @@ public class GameServerContext : GameContext, IGameServerContext
     }
 
     /// <inheritdoc />
-    public void UpdateGuildHostility(uint guildIdA, IReadOnlyList<uint> allianceGuildIdsA, uint guildIdB, IReadOnlyList<uint> allianceGuildIdsB, bool created)
+    public void UpdateGuildHostility(uint guildIdA, IReadOnlyList<uint> allianceGuildIdsA, uint guildIdB,
+        IReadOnlyList<uint> allianceGuildIdsB, bool created)
     {
         // Expand to all cross-alliance pairs
         foreach (var idA in allianceGuildIdsA)
@@ -317,7 +320,8 @@ public class GameServerContext : GameContext, IGameServerContext
 
         try
         {
-            await this.EventPublisher.PlayerLeftGameAsync(this.Id, selectedCharacter.Id, selectedCharacter.Name, player.GuildStatus?.GuildId ?? 0).ConfigureAwait(false);
+            await this.EventPublisher.PlayerLeftGameAsync(this.Id, selectedCharacter.Id, selectedCharacter.Name,
+                player.GuildStatus?.GuildId ?? 0).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

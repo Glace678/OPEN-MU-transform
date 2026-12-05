@@ -48,7 +48,9 @@ public class IncreaseStatsAction
                 amount = (ushort)Math.Clamp(Math.Floor(maximumValue - current), 0, amount);
                 if (amount == 0)
                 {
-                    await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MaximumAttributeValueReachedFormat), attributeDef.Attribute?.MaximumValue, new LocalizedString(attributeDef.Attribute?.Designation).GetTranslation(player.Culture)).ConfigureAwait(false);
+                    await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MaximumAttributeValueReachedFormat),
+                        attributeDef.Attribute?.MaximumValue, new LocalizedString(
+                        attributeDef.Attribute?.Designation).GetTranslation(player.Culture)).ConfigureAwait(false);
                     return;
                 }
             }
@@ -56,7 +58,8 @@ public class IncreaseStatsAction
             player.Attributes![attributeDef.Attribute] += amount;
             selectedCharacter.LevelUpPoints -= Math.Min(selectedCharacter.LevelUpPoints, amount);
 
-            await player.InvokeViewPlugInAsync<IStatIncreaseResultPlugIn>(p => p.StatIncreaseResultAsync(targetAttribute, amount)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IStatIncreaseResultPlugIn>(p => p.StatIncreaseResultAsync(
+                targetAttribute, amount)).ConfigureAwait(false);
         }
         else
         {

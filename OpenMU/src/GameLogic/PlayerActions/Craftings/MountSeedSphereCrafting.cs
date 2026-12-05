@@ -87,7 +87,8 @@ public class MountSeedSphereCrafting : SimpleItemCraftingHandler
     }
 
     /// <inheritdoc />
-    protected override async ValueTask<List<Item>> CreateOrModifyResultItemsAsync(IList<CraftingRequiredItemLink> requiredItems, Player player, byte socketSlot, byte successRate)
+    protected override async ValueTask<List<Item>> CreateOrModifyResultItemsAsync(
+        IList<CraftingRequiredItemLink> requiredItems, Player player, byte socketSlot, byte successRate)
     {
         var seedSphere = requiredItems.Single(i => i.ItemRequirement.Reference == SeedSphereReference).Items.Single();
         var socketItem = requiredItems.Single(i => i.ItemRequirement.Reference == SocketItemReference).Items.Single();
@@ -113,7 +114,8 @@ public class MountSeedSphereCrafting : SimpleItemCraftingHandler
         sphereOption.Index = socketSlot;
         socketItem.ItemOptions.Add(sphereOption);
 
-        var currentSocketOptionCount = socketItem.ItemOptions.Count(optionLink => optionLink.ItemOption?.OptionType == ItemOptionTypes.SocketOption);
+        var currentSocketOptionCount = socketItem.ItemOptions.Count(
+            optionLink => optionLink.ItemOption?.OptionType == ItemOptionTypes.SocketOption);
         if (currentSocketOptionCount == 3
             && Rand.NextRandomBool(30)
             && this.GetPossibleBonusOption(socketItem) is { } bonusOption)

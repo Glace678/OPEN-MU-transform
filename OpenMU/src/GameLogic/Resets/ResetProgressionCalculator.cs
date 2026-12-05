@@ -65,7 +65,8 @@ public static class ResetProgressionCalculator
         return Math.Max(0, tier.RequiredItemAmount);
     }
 
-    private static int GetTotalPointsAfterReset(ResetConfiguration configuration, int pointsPerResetOverride, int nextResetCount, int pointsForReset)
+    private static int GetTotalPointsAfterReset(ResetConfiguration configuration, int pointsPerResetOverride,
+        int nextResetCount, int pointsForReset)
     {
         if (configuration.PointsTiers.Count == 0)
         {

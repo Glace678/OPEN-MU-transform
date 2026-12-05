@@ -98,7 +98,8 @@ public abstract class EnterQuestMapAction
         if (price > 0 && !player.TryRemoveMoney(price))
         {
             player.Logger.LogError($"Not enough money to enter the map.");
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.NotEnoughMoneyToEnter), targetMap.Name.GetTranslation(player.Culture)).ConfigureAwait(false);
+            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.NotEnoughMoneyToEnter),
+                targetMap.Name.GetTranslation(player.Culture)).ConfigureAwait(false);
             return;
         }
 

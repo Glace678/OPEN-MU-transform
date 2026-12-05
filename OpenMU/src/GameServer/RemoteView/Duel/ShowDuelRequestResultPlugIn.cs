@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IShowDuelRequestResultPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowDuelRequestResultPlugIn_Name), Description = nameof(PlugInResources.ShowDuelRequestResultPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShowDuelRequestResultPlugIn_Name),
+    Description = nameof(PlugInResources.ShowDuelRequestResultPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("3A389377-71BC-4EEB-922E-00B343DF1893")]
 public class ShowDuelRequestResultPlugIn : IShowDuelRequestResultPlugIn
 {
@@ -30,7 +32,8 @@ public class ShowDuelRequestResultPlugIn : IShowDuelRequestResultPlugIn
     /// <inheritdoc/>
     public async ValueTask ShowDuelRequestResultAsync(GameLogic.Views.Duel.DuelStartResult result, Player opponent)
     {
-        await this._player.Connection.SendDuelStartResultAsync(Convert(result), opponent.GetId(this._player), opponent.Name).ConfigureAwait(false);
+        await this._player.Connection.SendDuelStartResultAsync(Convert(result), opponent.GetId(this._player),
+            opponent.Name).ConfigureAwait(false);
     }
 
     private static Network.Packets.ServerToClient.DuelStartResult.DuelStartResultType Convert(GameLogic.Views.Duel.DuelStartResult result)
@@ -39,10 +42,14 @@ public class ShowDuelRequestResultPlugIn : IShowDuelRequestResultPlugIn
         {
             GameLogic.Views.Duel.DuelStartResult.Success => Network.Packets.ServerToClient.DuelStartResult.DuelStartResultType.Success,
             GameLogic.Views.Duel.DuelStartResult.Refused => Network.Packets.ServerToClient.DuelStartResult.DuelStartResultType.Refused,
-            GameLogic.Views.Duel.DuelStartResult.FailedByError => Network.Packets.ServerToClient.DuelStartResult.DuelStartResultType.FailedByError,
-            GameLogic.Views.Duel.DuelStartResult.FailedByNoFreeRoom => Network.Packets.ServerToClient.DuelStartResult.DuelStartResultType.FailedByNoFreeRoom,
-            GameLogic.Views.Duel.DuelStartResult.FailedByNotEnoughMoney => Network.Packets.ServerToClient.DuelStartResult.DuelStartResultType.FailedByNotEnoughMoney,
-            GameLogic.Views.Duel.DuelStartResult.FailedByTooLowLevel => Network.Packets.ServerToClient.DuelStartResult.DuelStartResultType.FailedByTooLowLevel,
+            GameLogic.Views.Duel.DuelStartResult.FailedByError
+                => Network.Packets.ServerToClient.DuelStartResult.DuelStartResultType.FailedByError,
+            GameLogic.Views.Duel.DuelStartResult.FailedByNoFreeRoom
+                => Network.Packets.ServerToClient.DuelStartResult.DuelStartResultType.FailedByNoFreeRoom,
+            GameLogic.Views.Duel.DuelStartResult.FailedByNotEnoughMoney
+                => Network.Packets.ServerToClient.DuelStartResult.DuelStartResultType.FailedByNotEnoughMoney,
+            GameLogic.Views.Duel.DuelStartResult.FailedByTooLowLevel
+                => Network.Packets.ServerToClient.DuelStartResult.DuelStartResultType.FailedByTooLowLevel,
             _ => throw new ArgumentOutOfRangeException(nameof(result)),
         };
     }

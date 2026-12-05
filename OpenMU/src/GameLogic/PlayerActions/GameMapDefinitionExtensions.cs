@@ -18,7 +18,8 @@ public static class GameMapDefinitionExtensions
     /// <param name="player">The player.</param>
     /// <param name="errorMessage">The error message, which is available when this method returns <c>true</c>.</param>
     /// <returns><c>False</c>, if the requirements are fulfilled; Otherwise, <c>true</c>.</returns>
-    public static bool TryGetRequirementError(this GameMapDefinition gameMapDefinition, Player player, [MaybeNullWhen(false)] out string errorMessage)
+    public static bool TryGetRequirementError(this GameMapDefinition gameMapDefinition, Player player,
+        [MaybeNullWhen(false)] out string errorMessage)
     {
         errorMessage = null;
 

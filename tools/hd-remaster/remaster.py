@@ -7,6 +7,8 @@ comparison. Until every required gate passes, results stay under 'work', not 'Da
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable, Sequence
+
 import argparse
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -31,22 +33,22 @@ class BuildError(ValueError):
     pass
 
 
-def utc():
+def utc() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def save(path, value):
+def save(path: Path, value: object) -> None:
     with path.open("w", encoding="utf8") as f:
         json.dump(value, f, indent=2, ensure_ascii=False, sort_keys=True, allow_nan=False)
         f.write("\n")
 
 
-def digest(path):
+def digest(path: Path) -> str:
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def independent_roots(source, output):
+def independent_roots(source: Path, output: Path) -> None:
     if source.is_relative_to(output) or output.is_relative_to(source):
         raise BuildError("Input and output must be separate trees, neither inside the other")
     if output.exists() or output.is_symlink():
@@ -60,14 +62,15 @@ class Entry:
     size: int
 
     @property
-    def kind(self):
+    def kind(self) -> str:
         ext = Path(self.rel).suffix.lower()
         return ext if ext in TYPES else "other"
 
 
-def inventory(data):
+def inventory(data: Path) -> tuple[dict[str, str], list[str], list[Entry]]:
     """Only walk named asset trees. Refuse symlinks and Windows case collisions."""
     import unicodedata
+
     key = lambda name: unicodedata.normalize("NFC", name).casefold()
     if not data.is_dir():
         raise BuildError(f"No Data directory: {data}")
@@ -79,6 +82,7 @@ def inventory(data):
             raise BuildError(f"Need one real Data/{section}/ directory (no aliases or symlinks)")
         start = matches[0]
         found[section] = start.name
+
         def walk(directory):
             folders.append(directory.relative_to(data).as_posix())
             seen = set()
@@ -95,18 +99,26 @@ def inventory(data):
                     files.append(Entry(rel, section, st.st_size))
                 else:
                     raise BuildError(f"Symbolic link or special file in input: {rel}")
+
         walk(start)
     return found, sorted(folders), sorted(files, key=lambda f: f.rel)
 
 
-def with_linked_files(source, directories, core, external):
+def with_linked_files(
+    source: Path, directories: Iterable[str], core: Sequence[Entry], external: Iterable[str]
+) -> tuple[list[str], list[Entry]]:
     """Copy only directly resolved game textures outside the three owned trees."""
     ds, result = set(directories), list(core)
     folded = {f.rel.casefold() for f in core}
     for rel in external:
         path = Path(rel)
-        if (len(path.parts) < 2 or path.is_absolute() or ".." in path.parts
-                or path.suffix.lower() not in {".ozj", ".ozt"} or rel.casefold() in folded):
+        if (
+            len(path.parts) < 2
+            or path.is_absolute()
+            or ".." in path.parts
+            or path.suffix.lower() not in {".ozj", ".ozt"}
+            or rel.casefold() in folded
+        ):
             raise BuildError(f"Invalid/colliding external texture path: {rel}")
         resolved = source / path
         if not resolved.resolve(strict=True).is_relative_to(source) or not resolved.is_file():
@@ -121,20 +133,25 @@ def with_linked_files(source, directories, core, external):
     return sorted(ds), sorted(result, key=lambda f: f.rel)
 
 
-def counts(files):
-    return {section: {kind: sum(f.section == section and f.kind == kind for f in files)
-                      for kind in (".bmd", ".ozj", ".ozt", "other")} |
-                     {"source_bytes": sum(f.size for f in files if f.section == section)}
-            for section in (*CATEGORIES, "Shared") if section != "Shared" or any(f.section == section for f in files)}
+def counts(files: Sequence[Entry]) -> dict[str, dict[str, int]]:
+    return {
+        section: {
+            kind: sum(f.section == section and f.kind == kind for f in files)
+            for kind in (".bmd", ".ozj", ".ozt", "other")
+        }
+        | {"source_bytes": sum(f.size for f in files if f.section == section)}
+        for section in (*CATEGORIES, "Shared")
+        if section != "Shared" or any(f.section == section for f in files)
+    }
 
 
-def require_domains(files):
+def require_domains(files: Sequence[Entry]) -> None:
     for section, totals in counts(files).items():
         if section != "Shared" and (not totals[".bmd"] or not totals[".ozj"] + totals[".ozt"]):
             raise BuildError(f"Empty/incomplete Data/{section}: need both BMDs and textures")
 
 
-def check_storage(out, files):
+def check_storage(out: Path, files: Sequence[Entry]) -> None:
     # A conservative minimum before allocating anything large; encoded output sizes
     # are content-dependent. Never delete someone's files if the disk later fills.
     total = sum(f.size for f in files)
@@ -142,7 +159,7 @@ def check_storage(out, files):
         raise BuildError(f"Not enough space for even two original-sized copies ({2 * total:,} bytes)")
 
 
-def backup(source, dst, directories, files):
+def backup(source: Path, dst: Path, directories: Iterable[str], files: Iterable[Entry]) -> dict[str, str]:
     dst.mkdir()
     for dirname in directories:
         (dst / dirname).mkdir(parents=True, exist_ok=True)
@@ -157,7 +174,13 @@ def backup(source, dst, directories, files):
     return hashes
 
 
-def require_same_source(source, old_dirs, files, hashes, external=()):
+def require_same_source(
+    source: Path,
+    old_dirs: Iterable[str],
+    files: Sequence[Entry],
+    hashes: dict[str, str],
+    external: Iterable[str] = (),
+) -> None:
     _, new_dirs, snapshot = inventory(source)
     new_dirs, snapshot = with_linked_files(source, new_dirs, snapshot, external)
     if new_dirs != old_dirs or snapshot != files:
@@ -167,7 +190,7 @@ def require_same_source(source, old_dirs, files, hashes, external=()):
             raise BuildError(f"Source changed after backup: {f.rel}")
 
 
-def command(args, log, **kwargs):
+def command(args: Sequence[str | Path], log: Path, **kwargs) -> None:
     with log.open("w", encoding="utf8") as f:
         proc = subprocess.run([str(a) for a in args], stdout=f, stderr=subprocess.STDOUT, **kwargs)
     if proc.returncode:
@@ -177,40 +200,62 @@ def command(args, log, **kwargs):
         raise BuildError(f"{Path(str(args[0])).name} exited {proc.returncode}; {log}:\n{tail}")
 
 
-def executable(name):
+def executable(name: str | Path) -> str:
     p = shutil.which(str(name))
     if p is None:
         raise BuildError(f"Executable not found: {name}")
     return str(Path(p).resolve())
 
 
-def prepare_probe(args, work):
+def prepare_probe(args: argparse.Namespace, work: Path) -> str:
     if args.probe:
         return executable(args.probe)
     cmake = executable("cmake")
     build = work / "native-build"
-    command([cmake, f"-DASSETS_DIR={ROOT}/MuMain/src/bin", f"-DTEMPLATE_DIR={ROOT}/MuMain/src/config",
-             "-P", ROOT / "MuMain/cmake/PrepareAssets.cmake"], work / "prepare.log")
-    command([cmake, "-S", ROOT / "MuMain", "-B", build, "-DCMAKE_BUILD_TYPE=Release",
-             "-DENABLE_EDITOR=OFF", "-DBUILD_TESTING=OFF", "-DMU_BUILD_HD_ASSET_PROBE=ON"],
-            work / "configure.log")
+    command(
+        [
+            cmake,
+            f"-DASSETS_DIR={ROOT}/MuMain/src/bin",
+            f"-DTEMPLATE_DIR={ROOT}/MuMain/src/config",
+            "-P",
+            ROOT / "MuMain/cmake/PrepareAssets.cmake",
+        ],
+        work / "prepare.log",
+    )
+    command(
+        [
+            cmake,
+            "-S",
+            ROOT / "MuMain",
+            "-B",
+            build,
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DENABLE_EDITOR=OFF",
+            "-DBUILD_TESTING=OFF",
+            "-DMU_BUILD_HD_ASSET_PROBE=ON",
+        ],
+        work / "configure.log",
+    )
     # Production packet headers are generated by this separate target.
     command([cmake, "--build", build, "--target", "GenWireSizes"], work / "wire.log")
-    command([cmake, "--build", build, "--target", "mu_hd_asset_probe", "--parallel", str(args.jobs)],
-            work / "compile.log")
+    command(
+        [cmake, "--build", build, "--target", "mu_hd_asset_probe", "--parallel", str(args.jobs)],
+        work / "compile.log",
+    )
     return executable(build / "bin/mu_hd_asset_probe")
 
 
-def native(probe, tree, work, phase, files=None):
+def native(probe: str, tree: Path, work: Path, phase: str, files: Sequence[str] | None = None) -> None:
     args = [probe, "--stock", tree] if files is None else [probe, "--stock", "--files", *(tree / f for f in files)]
     env = dict(os.environ)
     env.setdefault("SDL_VIDEODRIVER", "offscreen")
     command(args, work / f"native-{phase}.log", cwd=work, env=env)
 
 
-def pilot_files(original, sample, files):
+def pilot_files(original: Path, sample: dict, files: Sequence[Entry]) -> list[str]:
     import bmd
     import compare
+
     if "model" in sample:
         names = [sample["model"]]
         folder = sample.get("texture_dir", str(Path(names[0]).parent))
@@ -242,8 +287,9 @@ def pilot_files(original, sample, files):
     return sorted(result)
 
 
-def convert_texture(args):
+def convert_texture(args: tuple[Path, Path, str, int, int]) -> tuple[str, dict]:
     import textures
+
     original, tree, rel, scale, max_size = args
     try:
         return rel, textures.remaster(original / rel, tree / rel, scale=scale, max_size=max_size)
@@ -251,26 +297,59 @@ def convert_texture(args):
         raise BuildError(f"{rel}: {e}") from e
 
 
-def convert(blender, original, tree, work, phase, selected, skeleton, args):
+def convert(
+    blender: str,
+    original: Path,
+    tree: Path,
+    work: Path,
+    phase: str,
+    selected: Sequence[str],
+    skeleton: str | None,
+    args: argparse.Namespace,
+) -> dict:
     results = {}
     models = [f for f in selected if Path(f).suffix.lower() == ".bmd"]
     texture_files = [f for f in selected if Path(f).suffix.lower() in {".ozj", ".ozt"}]
     # Long-lived Blender processes, one cached skeleton per worker. Texture and
     # mesh workers never compete for RAM in the same phase.
     n = min(args.jobs, len(models))
+
     def batch(i):
         routes = models[i::n]
         job = work / f"{phase}-geometry-{i}.json"
         done = work / f"{phase}-geometry-result-{i}.json"
-        save(job, {"original": str(original), "output": str(tree), "skeleton": skeleton,
-                   "files": routes, "result": str(done)})
-        command([blender, "--background", "--factory-startup", "--threads", "1",
-                 "--python-exit-code", "1", "--python", HERE / "geometry_batch.py", "--", job],
-                work / f"{phase}-geometry-{i}.log", cwd=work)
+        save(
+            job,
+            {
+                "original": str(original),
+                "output": str(tree),
+                "skeleton": skeleton,
+                "files": routes,
+                "result": str(done),
+            },
+        )
+        command(
+            [
+                blender,
+                "--background",
+                "--factory-startup",
+                "--threads",
+                "1",
+                "--python-exit-code",
+                "1",
+                "--python",
+                HERE / "geometry_batch.py",
+                "--",
+                job,
+            ],
+            work / f"{phase}-geometry-{i}.log",
+            cwd=work,
+        )
         out = json.loads(done.read_text(encoding="utf8"))
         if set(routes) != set(out):
             raise BuildError("Incomplete Blender work batch")
         return out
+
     if n:
         with ThreadPoolExecutor(max_workers=n) as pool:
             for rec in pool.map(batch, range(n)):
@@ -285,24 +364,55 @@ def convert(blender, original, tree, work, phase, selected, skeleton, args):
     return results
 
 
-def contract(original, tree, work, phase, files, max_size):
-    args = [sys.executable, HERE / "real_contract.py", "--original", original, "--remastered", tree,
-            "--report", work / f"contract-{phase}.json", "--max-size", str(max_size)]
+def contract(
+    original: Path, tree: Path, work: Path, phase: str, files: Sequence[str] | None, max_size: int
+) -> None:
+    args = [
+        sys.executable,
+        HERE / "real_contract.py",
+        "--original",
+        original,
+        "--remastered",
+        tree,
+        "--report",
+        work / f"contract-{phase}.json",
+        "--max-size",
+        str(max_size),
+    ]
     if files is not None:
         args += ["--files", *files]
     command(args, work / f"contract-{phase}.log", cwd=work)
 
 
-def linked_contract(original, tree, work, ext_files, max_size, phase):
+def linked_contract(
+    original: Path, tree: Path, work: Path, ext_files: Sequence[str], max_size: int, phase: str
+) -> None:
     if ext_files:
         from real_contract import texture_contract
-        save(work / f"contract-{phase}-shared.json",
-             {rel: texture_contract(original / rel, tree / rel, max_size) for rel in ext_files})
+
+        save(
+            work / f"contract-{phase}-shared.json",
+            {rel: texture_contract(original / rel, tree / rel, max_size) for rel in ext_files},
+        )
 
 
-def visual(blender, original, tree, work, output, manifest, only, jobs):
-    args = [sys.executable, HERE / "compare.py", "--original", original, "--remastered", tree, "--output", output,
-            "--blender", blender, "--threads", str(jobs)]
+def visual(
+    blender: str, original: Path, tree: Path, work: Path, output: Path, manifest: Path, only: str | None, jobs: int
+) -> None:
+    args = [
+        sys.executable,
+        HERE / "compare.py",
+        "--original",
+        original,
+        "--remastered",
+        tree,
+        "--output",
+        output,
+        "--blender",
+        blender,
+        "--threads",
+        str(jobs),
+    ]
     if manifest:
         args += ["--manifest", manifest]
     if only:
@@ -310,7 +420,7 @@ def visual(blender, original, tree, work, output, manifest, only, jobs):
     command(args, work / ("visual-pilot.log" if only else "visual-all.log"), cwd=work)
 
 
-def aggregate(files, records):
+def aggregate(files: Sequence[Entry], records: dict) -> dict:
     report = {}
     for section in (*CATEGORIES, "Shared"):
         group = [f for f in files if f.section == section and f.rel in records]
@@ -318,24 +428,46 @@ def aggregate(files, records):
             continue
         models = [records[f.rel] for f in group if f.kind == ".bmd"]
         tx = [records[f.rel] for f in group if f.kind in {".ozj", ".ozt"}]
-        sizes = Counter(f"{r['old_size'][0]}x{r['old_size'][1]} -> {r['new_size'][0]}x{r['new_size'][1]}"
-                        for r in tx)
+        sizes = Counter(
+            f"{r['old_size'][0]}x{r['old_size'][1]} -> {r['new_size'][0]}x{r['new_size'][1]}" for r in tx
+        )
         old = sum(r["triangle_equivalents_before"] for r in models)
         new = sum(r["triangles_after"] for r in models)
-        report[section] = {"models": len(models), "old_triangles": old, "new_triangles": new,
-                           "mean_old_triangles": old / len(models) if models else None,
-                           "mean_new_triangles": new / len(models) if models else None,
-                           "triangles_ratio": new / old if old else None, "textures": len(tx),
-                           "changed_textures": sum(r["changed"] for r in tx), "texture_sizes": dict(sizes),
-                           "rgba8_base_level_bytes": sum(r["gpu_size"][0] * r["gpu_size"][1] * 4 for r in tx)}
+        report[section] = {
+            "models": len(models),
+            "old_triangles": old,
+            "new_triangles": new,
+            "mean_old_triangles": old / len(models) if models else None,
+            "mean_new_triangles": new / len(models) if models else None,
+            "triangles_ratio": new / old if old else None,
+            "textures": len(tx),
+            "changed_textures": sum(r["changed"] for r in tx),
+            "texture_sizes": dict(sizes),
+            "rgba8_base_level_bytes": sum(r["gpu_size"][0] * r["gpu_size"][1] * 4 for r in tx),
+        }
     return report
 
 
-def run(args):
+@dataclass(frozen=True)
+class _RemasterInputs:
+    original_source: Path
+    out: Path
+    blender: str
+    blender_version: str
+    player_directory: str
+    models: list[str]
+    dirs: list[str]
+    files: list[Entry]
+    references: dict
+    external: list[str]
+    manifest: Path | None
+    selected_sample: dict
+
+
+def _inspect_remaster_inputs(args: argparse.Namespace) -> _RemasterInputs:
     import compare
     import materials
-    import numpy
-    import PIL
+
     original_source, out = args.data.resolve(strict=True), args.out.resolve()
     if args.out.is_symlink():
         raise BuildError("Output may not be a symlink")
@@ -352,106 +484,216 @@ def run(args):
     if version.split()[:2] != ["Blender", "4.3.2"]:
         raise BuildError(f"Need Blender 4.3.2; found {version}")
     manifest = args.manifest.resolve(strict=True) if args.manifest else None
-    samples = compare.validate_manifest(json.loads(manifest.read_text(encoding="utf8"))
-                                        if manifest else compare.default_manifest())
-    selected_sample = (next((s for s in samples if s["id"] == args.pilot), None) if args.pilot
-                       else next(s for s in samples if s["kind"] == "npc"))
+    samples = compare.validate_manifest(
+        json.loads(manifest.read_text(encoding="utf8")) if manifest else compare.default_manifest()
+    )
+    selected_sample = (
+        next((s for s in samples if s["id"] == args.pilot), None)
+        if args.pilot
+        else next(s for s in samples if s["kind"] == "npc")
+    )
     if selected_sample is None:
         raise BuildError(f"No such pilot: {args.pilot}")
+    return _RemasterInputs(
+        original_source,
+        out,
+        blender,
+        version,
+        found["Player"],
+        models,
+        dirs,
+        files,
+        references,
+        external,
+        manifest,
+        selected_sample,
+    )
+
+
+def run(args: argparse.Namespace) -> None:
+    import numpy
+    import PIL
+
+    inputs = _inspect_remaster_inputs(args)
+    out = inputs.out
     out.mkdir(mode=0o700)
     # Even when a user chooses a directory inside another Git checkout, make all
     # licensed originals, derivatives, previews and per-asset logs ignored.
     (out / ".gitignore").write_text("*\n", encoding="ascii")
     work = out / "work"
     work.mkdir()
-    state = {"status": "running", "phase": "preflight", "issued": utc(), "source": str(original_source),
-             "blender": version, "numpy": numpy.__version__, "pillow": PIL.__version__, "counts": counts(files),
-             "human_art_review": "not performed by this program", "linked_textures_outside_categories": external,
-             "crowd_frame_times": "not measured", "jobs": args.jobs, "max_size": args.max_size, "scale": args.scale, "pilot": selected_sample["id"]}
-    def phase(name):
+    state = {
+        "status": "running",
+        "phase": "preflight",
+        "issued": utc(),
+        "source": str(inputs.original_source),
+        "blender": inputs.blender_version,
+        "numpy": numpy.__version__,
+        "pillow": PIL.__version__,
+        "counts": counts(inputs.files),
+        "human_art_review": "not performed by this program",
+        "linked_textures_outside_categories": inputs.external,
+        "crowd_frame_times": "not measured",
+        "jobs": args.jobs,
+        "max_size": args.max_size,
+        "scale": args.scale,
+        "pilot": inputs.selected_sample["id"],
+    }
+
+    def phase(name: str) -> None:
         state.update(phase=name)
         save(out / "status.json", state)
         print(name, flush=True)
+
     try:
-        phase("prepare-native-loader")
-        probe = prepare_probe(args, work)
-        original, tree = out / "Original", work / "Data"
-        phase("verified-private-backup")
-        hashes = backup(original_source, original, dirs, files)
-        save(out / "original-sha256.json", hashes)
-        if materials.audit(original, models) != (references, external):
-            raise BuildError("Material links changed while backing up")
-        save(out / "material-links.json", references)
-        phase("load-all-original-assets")
-        native(probe, original, work, "original")
-        for i in range(0, len(external), 64):
-            native(probe, original, work, f"original-shared-{i}", external[i:i + 64])
-        tree.mkdir()
-        for directory in dirs:
-            (tree / directory).mkdir(parents=True, exist_ok=True)
-        all_assets = [f.rel for f in files if f.kind != "other"]
-        players = [f.rel for f in files if f.rel.casefold() == f"{found['Player']}/Player.bmd".casefold()]
-        skeleton = players[0] if players else None
-        phase("convert-representative-pilot")
-        subset = pilot_files(original, selected_sample, files)
-        records = convert(blender, original, tree, work, "pilot", subset, skeleton, args)
-        contract(original, tree, work, "pilot", [p for p in subset if p not in external], args.max_size)
-        linked_contract(original, tree, work, [p for p in subset if p in external], args.max_size, "pilot")
-        native(probe, tree, work, "pilot", subset)
-        visual(blender, original, tree, work, out / "pilot-review", manifest, selected_sample["id"], args.jobs)
-        save(out / "pilot.json", {"status": "verified-pilot-only", "files": sorted(records),
-                                  "summary": aggregate(files, records)})
-        if args.pilot_only:
-            phase("verify-original-still-identical")
-            require_same_source(original_source, dirs, files, hashes, external)
-            state.update(status="verified-pilot-only", completed=utc())
-            phase("done")
-            return
-        phase("convert-all-remaining-assets")
-        records.update(convert(blender, original, tree, work, "remaining",
-                               [r for r in all_assets if r not in records], skeleton, args))
-        for f in files:
-            if f.kind == "other":
-                shutil.copy2(original / f.rel, tree / f.rel)
-                if digest(tree / f.rel) != hashes[f.rel]:
-                    raise BuildError(f"Companion copy differs: {f.rel}")
-        if sorted(r for r in records) != sorted(all_assets):
-            raise BuildError("Coverage failed: incomplete model/texture inventory")
-        phase("independent-binary-contract")
-        contract(original, tree, work, "full", None, args.max_size)
-        linked_contract(original, tree, work, external, args.max_size, "full")
-        if materials.audit(tree, models) != (references, external):
-            raise BuildError("Output materials do not resolve to the same paths as the originals")
-        phase("load-all-produced-assets")
-        native(probe, tree, work, "all")
-        for i in range(0, len(external), 64):
-            native(probe, tree, work, f"output-shared-{i}", external[i:i + 64])
-        phase("render-comparison-atlas")
-        visual(blender, original, tree, work, out / "comparisons", manifest, None, args.jobs)
-        phase("verify-original-still-identical")
-        require_same_source(original_source, dirs, files, hashes, external)
-        _, verified_dirs, output_files = inventory(tree)
-        verified_dirs, output_files = with_linked_files(tree, verified_dirs, output_files, external)
-        if verified_dirs != dirs or [f.rel for f in files] != [f.rel for f in output_files]:
-            raise BuildError("Output tree differs in filenames, directories or case")
-        for f in output_files:
-            if f.rel in records:
-                rec = records[f.rel]
-                rec["original_sha256"], rec["result_sha256"] = hashes[f.rel], digest(tree / f.rel)
-        totals = aggregate(files, records)
-        save(out / "assets.json", {"format_version": 1, "summaries": totals, "assets": records})
-        save(out / "output-sha256.json", {f.rel: digest(tree / f.rel) for f in output_files})
-        # Publish only covered assets and directly resolved texture dependencies.
-        tree.rename(out / "Data")
-        state.update(status="verified", completed=utc(), summaries=totals)
-        phase("done")
+        _verify_pilot_and_publish(args, inputs, work, state, phase)
     except BaseException as exc:
         state.update(status="failed", error=f"{type(exc).__name__}: {exc}", stopped=utc())
         save(out / "status.json", state)
         raise
 
 
-def main():
+def _verify_pilot_and_publish(
+    args: argparse.Namespace,
+    inputs: _RemasterInputs,
+    work: Path,
+    state: dict,
+    phase: Callable[[str], None],
+) -> None:
+    import materials
+
+    out = inputs.out
+    external = inputs.external
+    phase("prepare-native-loader")
+    probe = prepare_probe(args, work)
+    original, tree = out / "Original", work / "Data"
+    phase("verified-private-backup")
+    hashes = backup(inputs.original_source, original, inputs.dirs, inputs.files)
+    save(out / "original-sha256.json", hashes)
+    if materials.audit(original, inputs.models) != (inputs.references, inputs.external):
+        raise BuildError("Material links changed while backing up")
+    save(out / "material-links.json", inputs.references)
+    phase("load-all-original-assets")
+    native(probe, original, work, "original")
+    for i in range(0, len(external), 64):
+        native(probe, original, work, f"original-shared-{i}", external[i : i + 64])
+    tree.mkdir()
+    for directory in inputs.dirs:
+        (tree / directory).mkdir(parents=True, exist_ok=True)
+    all_assets = [f.rel for f in inputs.files if f.kind != "other"]
+    players = [
+        f.rel for f in inputs.files if f.rel.casefold() == f"{inputs.player_directory}/Player.bmd".casefold()
+    ]
+    skeleton = players[0] if players else None
+    phase("convert-representative-pilot")
+    subset = pilot_files(original, inputs.selected_sample, inputs.files)
+    records = convert(inputs.blender, original, tree, work, "pilot", subset, skeleton, args)
+    contract(original, tree, work, "pilot", [p for p in subset if p not in external], args.max_size)
+    linked_contract(original, tree, work, [p for p in subset if p in external], args.max_size, "pilot")
+    native(probe, tree, work, "pilot", subset)
+    visual(
+        inputs.blender,
+        original,
+        tree,
+        work,
+        out / "pilot-review",
+        inputs.manifest,
+        inputs.selected_sample["id"],
+        args.jobs,
+    )
+    save(
+        out / "pilot.json",
+        {"status": "verified-pilot-only", "files": sorted(records), "summary": aggregate(inputs.files, records)},
+    )
+    if args.pilot_only:
+        phase("verify-original-still-identical")
+        require_same_source(inputs.original_source, inputs.dirs, inputs.files, hashes, external)
+        state.update(status="verified-pilot-only", completed=utc())
+        phase("done")
+        return
+    pilot = _VerifiedPilot(work, probe, original, tree, skeleton, all_assets, records, hashes)
+    _publish_complete_tree(args, inputs, pilot, state, phase)
+
+
+@dataclass(frozen=True)
+class _VerifiedPilot:
+    """Data and validated outputs carried from the pilot to full publication."""
+
+    work: Path
+    probe: str
+    original: Path
+    tree: Path
+    skeleton: str | None
+    asset_paths: list[str]
+    records: dict
+    original_hashes: dict[str, str]
+
+
+def _publish_complete_tree(
+    args: argparse.Namespace,
+    inputs: _RemasterInputs,
+    pilot: _VerifiedPilot,
+    state: dict,
+    phase: Callable[[str], None],
+) -> None:
+    import materials
+
+    out = inputs.out
+    external = inputs.external
+    original, tree, work = pilot.original, pilot.tree, pilot.work
+    all_assets, records, hashes = pilot.asset_paths, pilot.records, pilot.original_hashes
+    probe, skeleton = pilot.probe, pilot.skeleton
+    phase("convert-all-remaining-assets")
+    records.update(
+        convert(
+            inputs.blender,
+            original,
+            tree,
+            work,
+            "remaining",
+            [r for r in all_assets if r not in records],
+            skeleton,
+            args,
+        )
+    )
+    for f in inputs.files:
+        if f.kind == "other":
+            shutil.copy2(original / f.rel, tree / f.rel)
+            if digest(tree / f.rel) != hashes[f.rel]:
+                raise BuildError(f"Companion copy differs: {f.rel}")
+    if sorted(r for r in records) != sorted(all_assets):
+        raise BuildError("Coverage failed: incomplete model/texture inventory")
+    phase("independent-binary-contract")
+    contract(original, tree, work, "full", None, args.max_size)
+    linked_contract(original, tree, work, external, args.max_size, "full")
+    if materials.audit(tree, inputs.models) != (inputs.references, inputs.external):
+        raise BuildError("Output materials do not resolve to the same paths as the originals")
+    phase("load-all-produced-assets")
+    native(probe, tree, work, "all")
+    for i in range(0, len(external), 64):
+        native(probe, tree, work, f"output-shared-{i}", external[i : i + 64])
+    phase("render-comparison-atlas")
+    visual(inputs.blender, original, tree, work, out / "comparisons", inputs.manifest, None, args.jobs)
+    phase("verify-original-still-identical")
+    require_same_source(inputs.original_source, inputs.dirs, inputs.files, hashes, external)
+    _, verified_dirs, output_files = inventory(tree)
+    verified_dirs, output_files = with_linked_files(tree, verified_dirs, output_files, external)
+    if verified_dirs != inputs.dirs or [f.rel for f in inputs.files] != [f.rel for f in output_files]:
+        raise BuildError("Output tree differs in filenames, directories or case")
+    for f in output_files:
+        if f.rel in records:
+            rec = records[f.rel]
+            rec["original_sha256"], rec["result_sha256"] = hashes[f.rel], digest(tree / f.rel)
+    totals = aggregate(inputs.files, records)
+    save(out / "assets.json", {"format_version": 1, "summaries": totals, "assets": records})
+    save(out / "output-sha256.json", {f.rel: digest(tree / f.rel) for f in output_files})
+    # Publish only covered assets and directly resolved texture dependencies.
+    tree.rename(out / "Data")
+    state.update(status="verified", completed=utc(), summaries=totals)
+    phase("done")
+
+
+def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     commands = ap.add_subparsers(dest="action", required=True)
     scan = commands.add_parser("scan")

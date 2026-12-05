@@ -19,12 +19,15 @@ using MUnique.OpenMU.PlugIns;
 [PlugIn]
 [Display(Name = "Maximum Connections Per IP", Description = "Limits the maximum number of parallel connections from the same IP address.")]
 [Guid("2C779F5E-379E-4CE0-BFCC-CA6455D757B3")]
-public class MaximumConnectionsPerIpPlugIn : IPlayerStateChangingPlugIn, IPlayerStateChangedPlugIn, ISupportCustomConfiguration<MaximumConnectionsPerIpPlugInConfiguration>, ISupportDefaultCustomConfiguration, IDisabledByDefault
+public class MaximumConnectionsPerIpPlugIn : IPlayerStateChangingPlugIn, IPlayerStateChangedPlugIn,
+    ISupportCustomConfiguration<MaximumConnectionsPerIpPlugInConfiguration>, ISupportDefaultCustomConfiguration,
+    IDisabledByDefault
 {
     private static readonly TimeSpan ReservationTimeout = TimeSpan.FromSeconds(15);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly List<(WeakReference<Player> PlayerRef, IGameContext Context, string IpAddress, DateTime ReservedAtUtc)> _pendingAdmissions = [];
+    private readonly List<(WeakReference<Player> PlayerRef, IGameContext Context, string IpAddress,
+        DateTime ReservedAtUtc)> _pendingAdmissions = [];
 
     /// <inheritdoc />
     public MaximumConnectionsPerIpPlugInConfiguration? Configuration { get; set; }
@@ -65,7 +68,8 @@ public class MaximumConnectionsPerIpPlugIn : IPlayerStateChangingPlugIn, IPlayer
                 && entry.PlayerRef.TryGetTarget(out var pendingPlayer)
                 && !ReferenceEquals(pendingPlayer, player)
                 && pendingPlayer.PlayerState.CurrentState == PlayerState.LoginScreen
-                && players.All(active => !ReferenceEquals(active, pendingPlayer) || active.PlayerState.CurrentState == PlayerState.LoginScreen));
+                && players.All(active => !ReferenceEquals(active, pendingPlayer)
+                    || active.PlayerState.CurrentState == PlayerState.LoginScreen));
 
             if (activeSameIpCount + pendingSameIpCount >= config.MaximumConnectionsPerIp)
             {
@@ -89,7 +93,8 @@ public class MaximumConnectionsPerIpPlugIn : IPlayerStateChangingPlugIn, IPlayer
     /// <inheritdoc />
     public async ValueTask PlayerStateChangedAsync(Player player, State previousState, State currentState)
     {
-        if (currentState != PlayerState.Authenticated && !currentState.IsDisconnectedOrFinished() && currentState != PlayerState.LoginScreen)
+        if (currentState != PlayerState.Authenticated && !currentState.IsDisconnectedOrFinished()
+            && currentState != PlayerState.LoginScreen)
         {
             return;
         }

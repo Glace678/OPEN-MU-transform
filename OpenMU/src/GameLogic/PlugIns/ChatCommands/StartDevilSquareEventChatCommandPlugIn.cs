@@ -13,7 +13,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("3684DC79-D81E-4033-AB2C-537334CF0BB6")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.StartDevilSquareEventChatCommandPlugIn_Name), Description = nameof(PlugInResources.StartDevilSquareEventChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.StartDevilSquareEventChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.StartDevilSquareEventChatCommandPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, CharacterStatus.GameMaster)]
 public class StartDevilSquareEventChatCommandPlugIn : IChatCommandPlugIn
 {
@@ -28,7 +30,8 @@ public class StartDevilSquareEventChatCommandPlugIn : IChatCommandPlugIn
     /// <inheritdoc />
     public async ValueTask HandleCommandAsync(Player player, string command)
     {
-        var devilSquare = player.GameContext.PlugInManager.GetStrategy<MiniGameType, IPeriodicMiniGameStartPlugIn>(MiniGameType.DevilSquare);
+        var devilSquare = player.GameContext.PlugInManager.GetStrategy<MiniGameType,
+            IPeriodicMiniGameStartPlugIn>(MiniGameType.DevilSquare);
         if (devilSquare is IContextScopedPeriodicTaskPlugIn scoped)
         {
             scoped.ForceStart(player.GameContext);

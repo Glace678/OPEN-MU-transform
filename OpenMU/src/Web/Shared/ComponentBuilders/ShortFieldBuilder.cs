@@ -15,7 +15,8 @@ using MUnique.OpenMU.Web.Shared.Services;
 public class ShortFieldBuilder : BaseComponentBuilder, IComponentBuilder
 {
     /// <inheritdoc/>
-    public int BuildComponent(object model, PropertyInfo propertyInfo, RenderTreeBuilder builder, int currentIndex, IChangeNotificationService notificationService)
+    public int BuildComponent(object model, PropertyInfo propertyInfo, RenderTreeBuilder builder, int currentIndex,
+        IChangeNotificationService notificationService)
     {
         if (propertyInfo.PropertyType == typeof(short))
         {
@@ -26,5 +27,6 @@ public class ShortFieldBuilder : BaseComponentBuilder, IComponentBuilder
     }
 
     /// <inheritdoc/>
-    public bool CanBuildComponent(PropertyInfo propertyInfo) => propertyInfo.PropertyType == typeof(short) || propertyInfo.PropertyType == typeof(short?);
+    public bool CanBuildComponent(PropertyInfo propertyInfo) => propertyInfo.PropertyType == typeof(short)
+        || propertyInfo.PropertyType == typeof(short?);
 }

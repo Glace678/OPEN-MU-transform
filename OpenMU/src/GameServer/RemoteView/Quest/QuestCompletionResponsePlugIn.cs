@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <seealso cref="IQuestCompletionResponsePlugIn" /> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.QuestCompletionResponsePlugIn_Name), Description = nameof(PlugInResources.QuestCompletionResponsePlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.QuestCompletionResponsePlugIn_Name),
+    Description = nameof(PlugInResources.QuestCompletionResponsePlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("4BCA9C67-A695-4244-9F5A-3B7CAC049DB4")]
 public class QuestCompletionResponsePlugIn : IQuestCompletionResponsePlugIn
 {
@@ -35,11 +37,13 @@ public class QuestCompletionResponsePlugIn : IQuestCompletionResponsePlugIn
     {
         if (quest.Group == QuestConstants.LegacyQuestGroup)
         {
-            await this._player.Connection.SendLegacySetQuestStateResponseAsync((byte)quest.Number, 0, this._player.GetLegacyQuestStateByte()).ConfigureAwait(false);
+            await this._player.Connection.SendLegacySetQuestStateResponseAsync((byte)quest.Number, 0,
+                this._player.GetLegacyQuestStateByte()).ConfigureAwait(false);
         }
         else
         {
-            await this._player.Connection.SendQuestCompletionResponseAsync((ushort)quest.Number, (ushort)quest.Group, true).ConfigureAwait(false);
+            await this._player.Connection.SendQuestCompletionResponseAsync((ushort)quest.Number, (ushort)quest.Group,
+                true).ConfigureAwait(false);
         }
     }
 }

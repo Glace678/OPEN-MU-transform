@@ -237,7 +237,8 @@ public partial class Typeahead<TItem, TValue> : ComponentBase, IDisposable
         this._isOpen = false;
         if (!this.IsMultiple)
         {
-            this._searchText = EqualityComparer<TValue>.Default.Equals(this.Value!, default!) ? string.Empty : this.GetItemText(this.GetItemFromValue(this.Value!));
+            this._searchText = EqualityComparer<TValue>.Default.Equals(this.Value!,
+                default!) ? string.Empty : this.GetItemText(this.GetItemFromValue(this.Value!));
         }
         else
         {
@@ -274,7 +275,8 @@ public partial class Typeahead<TItem, TValue> : ComponentBase, IDisposable
                 IEnumerable<TItem> filteredResults = results ?? Enumerable.Empty<TItem>();
                 if (this.IsMultiple && this.Values != null)
                 {
-                    filteredResults = filteredResults.Where(s => !this.Values.Contains(this.ValueSelector != null ? this.ValueSelector(s!) : (TValue)(object)s!));
+                    filteredResults = filteredResults.Where(s => !this.Values.Contains(this.ValueSelector != null
+                        ? this.ValueSelector(s!) : (TValue)(object)s!));
                 }
 
                 this._suggestions = filteredResults.Take(this.MaximumSuggestions).ToList();

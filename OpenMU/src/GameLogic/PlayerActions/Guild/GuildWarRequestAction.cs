@@ -37,34 +37,40 @@ public class GuildWarRequestAction
     {
         if (player.GuildStatus is not { } guildStatus
             || player.GameContext is not IGameServerContext serverContext
-            || await serverContext.GuildServer.GetGuildAsync(player.GuildStatus.GuildId).ConfigureAwait(false) is not { Name: not null } guild)
+            || await serverContext.GuildServer.GetGuildAsync(player.GuildStatus.GuildId)
+                .ConfigureAwait(false) is not { Name: not null } guild)
         {
-            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(GuildWarRequestResult.NotInGuild)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(
+                GuildWarRequestResult.NotInGuild)).ConfigureAwait(false);
             return;
         }
 
         if (guildStatus.Position != GuildPosition.GuildMaster)
         {
-            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(GuildWarRequestResult.NotTheGuildMaster)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(
+                GuildWarRequestResult.NotTheGuildMaster)).ConfigureAwait(false);
             return;
         }
 
         if (!await serverContext.GuildServer.GuildExistsAsync(targetGuildName).ConfigureAwait(false))
         {
-            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(GuildWarRequestResult.GuildNotFound)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(
+                GuildWarRequestResult.GuildNotFound)).ConfigureAwait(false);
             return;
         }
 
         var targetGuildId = await serverContext.GuildServer.GetGuildIdByNameAsync(targetGuildName).ConfigureAwait(false);
         if (targetGuildId == 0)
         {
-            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(GuildWarRequestResult.GuildNotFound)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(
+                GuildWarRequestResult.GuildNotFound)).ConfigureAwait(false);
             return;
         }
 
         if (targetGuildId == guildStatus.GuildId)
         {
-            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(GuildWarRequestResult.Failed)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(
+                GuildWarRequestResult.Failed)).ConfigureAwait(false);
             return;
         }
 
@@ -76,13 +82,15 @@ public class GuildWarRequestAction
         }).ConfigureAwait(false);
         if (targetGuildMaster is null)
         {
-            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(GuildWarRequestResult.GuildMasterOffline)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(
+                GuildWarRequestResult.GuildMasterOffline)).ConfigureAwait(false);
             return;
         }
 
         if (ReferenceEquals(targetGuildMaster, player))
         {
-            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(GuildWarRequestResult.Failed)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(
+                GuildWarRequestResult.Failed)).ConfigureAwait(false);
             return;
         }
 
@@ -108,11 +116,14 @@ public class GuildWarRequestAction
 
         if (!reserved)
         {
-            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(GuildWarRequestResult.AlreadyInWar)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(
+                GuildWarRequestResult.AlreadyInWar)).ConfigureAwait(false);
             return;
         }
 
-        await targetGuildMaster.InvokeViewPlugInAsync<IShowGuildWarRequestPlugIn>(p => p.ShowRequestAsync(guild.Name!, guildWarType)).ConfigureAwait(false);
-        await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(GuildWarRequestResult.RequestSentToGuildMaster)).ConfigureAwait(false);
+        await targetGuildMaster.InvokeViewPlugInAsync<IShowGuildWarRequestPlugIn>(p => p.ShowRequestAsync(guild.Name!,
+            guildWarType)).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(
+            GuildWarRequestResult.RequestSentToGuildMaster)).ConfigureAwait(false);
     }
 }

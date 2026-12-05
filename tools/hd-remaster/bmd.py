@@ -5,6 +5,7 @@ Normal_t=20, TexCoord_t=8, and Triangle_t2=64 even though Open2 copies only
 sizeof(Triangle_t) from each triangle. Original unused slots/padding survive
 round trips. Actions and bones are parsed read-only and written as raw bytes.
 """
+
 from __future__ import annotations
 
 import math
@@ -31,7 +32,7 @@ MODEL_HEAD = struct.Struct("<32s3h")
 MAP_KEY = bytes.fromhex("d17352f6d29acb273eaf593137b3e7a2")
 Vec3 = tuple[float, float, float]
 Matrix = tuple[tuple[float, float, float, float], ...]
-IDENTITY: Matrix = ((1., 0., 0., 0.), (0., 1., 0., 0.), (0., 0., 1., 0.))
+IDENTITY: Matrix = ((1.0, 0.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.0, 0.0, 1.0, 0.0))
 
 
 class BMDError(ValueError):
@@ -169,8 +170,12 @@ def _floats(values: tuple, n: int, tag: str) -> None:
 def _mesh_contract(mesh: Mesh, i: int, mesh_count: int) -> None:
     nv, nn, nu, nf = (len(values) for values in (mesh.vertices, mesh.normals, mesh.uvs, mesh.faces))
     tag = f"mesh {i}"
-    for value, limit, name in ((nv, MAX_VERTICES, "vertices"), (nn, MAX_NORMALS, "normals"),
-                                (nu, MAX_UVS, "UVs"), (nf, MAX_FACES, "faces")):
+    for value, limit, name in (
+        (nv, MAX_VERTICES, "vertices"),
+        (nn, MAX_NORMALS, "normals"),
+        (nu, MAX_UVS, "UVs"),
+        (nf, MAX_FACES, "faces"),
+    ):
         _count(value, limit, f"{tag} {name}")
     _index(mesh.texture, mesh_count, f"{tag} material slot")
     if len(mesh.texture_name) != 32:
@@ -194,8 +199,11 @@ def _mesh_contract(mesh: Mesh, i: int, mesh_count: int) -> None:
             raise BMDError(f"{tag}: unsupported polygon or inconsistent corner arrays")
         if face.raw and len(face.raw) != FACE_SIZE:
             raise BMDError(f"{tag}: invalid original face record size")
-        for indexes, count, name in ((face.vertices, nv, "vertex"), (face.normals, nn, "normal"),
-                                      (face.uvs, nu, "UV")):
+        for indexes, count, name in (
+            (face.vertices, nv, "vertex"),
+            (face.normals, nn, "normal"),
+            (face.uvs, nu, "UV"),
+        ):
             for value in indexes:
                 _index(value, count, f"{tag} face {name}")
 
@@ -204,7 +212,7 @@ def _decode_face(raw: bytes) -> Face:
     n, *indices = FACE_HEAD.unpack_from(raw)
     if n not in (3, 4):
         raise BMDError(f"unsupported polygon {n}")
-    return Face(tuple(indices[:n]), tuple(indices[4:4 + n]), tuple(indices[8:8 + n]), raw)
+    return Face(tuple(indices[:n]), tuple(indices[4 : 4 + n]), tuple(indices[8 : 8 + n]), raw)
 
 
 def decode(data: bytes) -> Model:
@@ -217,11 +225,11 @@ def decode(data: bytes) -> Model:
     elif version == 0x0C:
         if len(data) < 8:
             raise BMDError("truncated fixed int32 encrypted length")
-        size, = struct.unpack_from("<i", data, 4)
+        (size,) = struct.unpack_from("<i", data, 4)
         if not 0 < size <= len(data) - 8:
             raise BMDError("invalid fixed int32 encrypted length")
-        reader = _Reader(_crypt(memoryview(data)[8:8 + size], encrypt=False))
-        trailer = data[8 + size:]
+        reader = _Reader(_crypt(memoryview(data)[8 : 8 + size], encrypt=False))
+        trailer = data[8 + size :]
     else:
         raise BMDError(f"unsupported BMD version 0x{version:02X}")
 
@@ -232,13 +240,20 @@ def decode(data: bytes) -> Model:
     meshes = []
     for i in range(nm):
         nv, nn, nu, nf, material = reader.unpack(MESH_HEAD)
-        for value, limit, label in ((nv, MAX_VERTICES, "vertices"), (nn, MAX_NORMALS, "normals"),
-                                      (nu, MAX_UVS, "UVs"), (nf, MAX_FACES, "faces")):
+        for value, limit, label in (
+            (nv, MAX_VERTICES, "vertices"),
+            (nn, MAX_NORMALS, "normals"),
+            (nu, MAX_UVS, "UVs"),
+            (nf, MAX_FACES, "faces"),
+        ):
             _count(value, limit, f"mesh {i} {label}")
-        vertices = [Vertex(node, (x, y, z), pad)
-                    for node, pad, x, y, z in VERTEX.iter_unpack(reader.take(nv * VERTEX.size))]
-        normals = [Normal(node, (x, y, z), bind, pad1, pad2)
-                   for node, pad1, x, y, z, bind, pad2 in NORMAL.iter_unpack(reader.take(nn * NORMAL.size))]
+        vertices = [
+            Vertex(node, (x, y, z), pad) for node, pad, x, y, z in VERTEX.iter_unpack(reader.take(nv * VERTEX.size))
+        ]
+        normals = [
+            Normal(node, (x, y, z), bind, pad1, pad2)
+            for node, pad1, x, y, z, bind, pad2 in NORMAL.iter_unpack(reader.take(nn * NORMAL.size))
+        ]
         uvs = list(UV.iter_unpack(reader.take(nu * UV.size)))
         faces = [_decode_face(bytes(reader.take(FACE_SIZE))) for _ in range(nf)]
         mesh = Mesh(vertices, normals, uvs, faces, material, bytes(reader.take(32)))
@@ -262,8 +277,10 @@ def decode(data: bytes) -> Model:
         bone_name, parent = reader.unpack(struct.Struct("<32sh"))
         # Open2 treats malformed forward/self parents as roots, never as recursive links.
         tracks = tuple(
-            Track(reader.checked_vecs(action.key_count, f"bone {i} action {j} positions"),
-                  reader.checked_vecs(action.key_count, f"bone {i} action {j} rotations"))
+            Track(
+                reader.checked_vecs(action.key_count, f"bone {i} action {j} positions"),
+                reader.checked_vecs(action.key_count, f"bone {i} action {j} rotations"),
+            )
             for j, action in enumerate(actions)
         )
         bones.append(Bone(False, parent, bone_name, tracks))
@@ -298,7 +315,9 @@ def encode(model: Model) -> bytes:
     payload = bytearray(MODEL_HEAD.pack(model.name, len(model.meshes), len(model.bones), len(model.actions)))
     for i, mesh in enumerate(model.meshes):
         _mesh_contract(mesh, i, len(model.meshes))
-        payload.extend(MESH_HEAD.pack(len(mesh.vertices), len(mesh.normals), len(mesh.uvs), len(mesh.faces), mesh.texture))
+        payload.extend(
+            MESH_HEAD.pack(len(mesh.vertices), len(mesh.normals), len(mesh.uvs), len(mesh.faces), mesh.texture)
+        )
         for v in mesh.vertices:
             payload.extend(VERTEX.pack(v.node, v.padding, *v.position))
         for n in mesh.normals:
@@ -341,17 +360,18 @@ def inverse_point(matrix: Matrix, vector: Vec3) -> Vec3:
 
 def _concat(a: Matrix, b: Matrix) -> Matrix:
     t = transform_point(a, tuple(row[3] for row in b))
-    return tuple(tuple(sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)) + (t[i],)
-                 for i in range(3))
+    return tuple(tuple(sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)) + (t[i],) for i in range(3))
 
 
 def _euler_matrix(radians: Vec3, p: Vec3) -> Matrix:
     # ZzzMathLib::AngleMatrix / AngleQuaternion: rotation is (Z × Y) × X.
     x, y, z = radians
     sr, cr, sp, cp, sy, cy = math.sin(x), math.cos(x), math.sin(y), math.cos(y), math.sin(z), math.cos(z)
-    return ((cp * cy, sr * sp * cy - cr * sy, cr * sp * cy + sr * sy, p[0]),
-            (cp * sy, sr * sp * sy + cr * cy, cr * sp * sy - sr * cy, p[1]),
-            (-sp, sr * cp, cr * cp, p[2]))
+    return (
+        (cp * cy, sr * sp * cy - cr * sy, cr * sp * cy + sr * sy, p[0]),
+        (cp * sy, sr * sp * sy + cr * cy, cr * sp * sy - sr * cy, p[1]),
+        (-sp, sr * cp, cr * cp, p[2]),
+    )
 
 
 def pose(model: Model, action: int = 0, frame: int = 0, *, skeleton: Model | None = None) -> list[Matrix]:
@@ -388,8 +408,9 @@ def pose(model: Model, action: int = 0, frame: int = 0, *, skeleton: Model | Non
     return matrices
 
 
-def validate_output(model: Model, *, skeleton: Model | None = None,
-                    poses: tuple[tuple[int, int], ...] = ((0, 0),)) -> None:
+def validate_output(
+    model: Model, *, skeleton: Model | None = None, poses: tuple[tuple[int, int], ...] = ((0, 0),)
+) -> None:
     """Validate serialized output independently from the remesher."""
     for i, mesh in enumerate(model.meshes):
         _mesh_contract(mesh, i, len(model.meshes))
@@ -398,13 +419,17 @@ def validate_output(model: Model, *, skeleton: Model | None = None,
     for action, frame in poses:
         palette = pose(model, action, frame, skeleton=skeleton)
         for i, mesh in enumerate(model.meshes):
-            points = [transform_point(palette[v.node], v.position) for v in mesh.vertices]
-            for point in points:
-                _floats(point, 3, f"mesh {i} posed vertex")
-            for j, face in enumerate(mesh.faces):
-                a, b, c = (points[k] for k in face.vertices)
-                u = tuple(b[k] - a[k] for k in range(3))
-                v = tuple(c[k] - a[k] for k in range(3))
-                cross = tuple(u[k - 2] * v[k - 1] - u[k - 1] * v[k - 2] for k in range(3))
-                if not any(cross):
-                    raise BMDError(f"mesh {i} face {j}: zero area at action {action} frame {frame}")
+            _verify_posed_mesh(mesh, palette, i, action, frame)
+
+
+def _verify_posed_mesh(mesh: Mesh, palette: list[Matrix], mesh_index: int, action: int, frame: int) -> None:
+    points = [transform_point(palette[v.node], v.position) for v in mesh.vertices]
+    for point in points:
+        _floats(point, 3, f"mesh {mesh_index} posed vertex")
+    for j, face in enumerate(mesh.faces):
+        a, b, c = (points[k] for k in face.vertices)
+        u = tuple(b[k] - a[k] for k in range(3))
+        v = tuple(c[k] - a[k] for k in range(3))
+        cross = tuple(u[k - 2] * v[k - 1] - u[k - 1] * v[k - 2] for k in range(3))
+        if not any(cross):
+            raise BMDError(f"mesh {mesh_index} face {j}: zero area at action {action} frame {frame}")

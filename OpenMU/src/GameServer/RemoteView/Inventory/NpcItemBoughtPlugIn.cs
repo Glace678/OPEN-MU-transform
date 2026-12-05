@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="INpcItemBoughtPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.NpcItemBoughtPlugIn_Name), Description = nameof(PlugInResources.NpcItemBoughtPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.NpcItemBoughtPlugIn_Name),
+    Description = nameof(PlugInResources.NpcItemBoughtPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("cf45b5e2-158a-4998-bc73-fed4d4d31c0c")]
 public class NpcItemBoughtPlugIn : INpcItemBoughtPlugIn
 {
@@ -38,7 +39,8 @@ public class NpcItemBoughtPlugIn : INpcItemBoughtPlugIn
 
         var itemSerializer = this._player.ItemSerializer;
 
-        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player, [newItem]).ConfigureAwait(false);
+        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player,
+            [newItem]).ConfigureAwait(false);
 
         int Write()
         {

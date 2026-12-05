@@ -73,13 +73,15 @@ public sealed class DevilSquareContext : MiniGameContext
             scoreList.Add((
                 state.Player.Name,
                 state.Score,
-                this.Definition.Rewards.FirstOrDefault(r => r.RewardType == MiniGameRewardType.Experience && (r.Rank is null || r.Rank == rank))?.RewardAmount ?? 0,
+                this.Definition.Rewards.FirstOrDefault(r => r.RewardType == MiniGameRewardType.Experience
+                    && (r.Rank is null || r.Rank == rank))?.RewardAmount ?? 0,
                 givenMoney));
         }
 
         this._highScoreTable = scoreList.AsReadOnly();
 
-        await this.SaveRankingAsync(sortedFinishers.Select(state => (state.Rank, state.Player.SelectedCharacter!, state.Score))).ConfigureAwait(false);
+        await this.SaveRankingAsync(sortedFinishers.Select(state => (state.Rank, state.Player.SelectedCharacter!,
+            state.Score))).ConfigureAwait(false);
         await base.GameEndedAsync(finishers).ConfigureAwait(false);
     }
 
@@ -89,7 +91,8 @@ public sealed class DevilSquareContext : MiniGameContext
         if (this._highScoreTable is { } table
             && this._gameStates.TryGetValue(player.Name, out var state))
         {
-            await player.InvokeViewPlugInAsync<IMiniGameScoreTableViewPlugin>(p => p.ShowScoreTableAsync((byte)state.Rank, table)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IMiniGameScoreTableViewPlugin>(p => p.ShowScoreTableAsync(
+                (byte)state.Rank, table)).ConfigureAwait(false);
         }
     }
 

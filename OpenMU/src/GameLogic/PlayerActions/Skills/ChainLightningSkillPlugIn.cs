@@ -17,7 +17,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handles the chain lightning skill of the summoner class. Additionally to the attacked target, it will hit up to two additional targets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ChainLightningSkillPlugIn_Name), Description = nameof(PlugInResources.ChainLightningSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ChainLightningSkillPlugIn_Name),
+    Description = nameof(PlugInResources.ChainLightningSkillPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("298C5FF8-03A2-476B-B064-A59E73DFCEB9")]
 public class ChainLightningSkillPlugIn : IAreaSkillPlugIn
 {
@@ -25,7 +27,8 @@ public class ChainLightningSkillPlugIn : IAreaSkillPlugIn
     public short Key => 215;
 
     /// <inheritdoc />
-    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry, Point targetAreaCenter, HitInfo? hitInfo)
+    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry,
+        Point targetAreaCenter, HitInfo? hitInfo)
     {
         bool FilterTarget(IAttackable attackable)
         {
@@ -68,8 +71,10 @@ public class ChainLightningSkillPlugIn : IAreaSkillPlugIn
             return;
         }
 
-        var secondTarget = target.CurrentMap?.GetAttackablesInRange(target.Position, 2).Where(FilterTarget).FirstOrDefault(t => t != target) ?? target;
-        var thirdTarget = secondTarget.CurrentMap?.GetAttackablesInRange(secondTarget.Position, 2).Where(FilterTarget).FirstOrDefault(t => t != secondTarget && t != target) ?? secondTarget;
+        var secondTarget = target.CurrentMap?.GetAttackablesInRange(target.Position, 2).Where(FilterTarget)
+            .FirstOrDefault(t => t != target) ?? target;
+        var thirdTarget = secondTarget.CurrentMap?.GetAttackablesInRange(secondTarget.Position, 2).Where(FilterTarget)
+            .FirstOrDefault(t => t != secondTarget && t != target) ?? secondTarget;
 
         var observable = attacker as IObservable;
         if (observable is null)
@@ -81,21 +86,25 @@ public class ChainLightningSkillPlugIn : IAreaSkillPlugIn
         var secondLife = new SkillHitLifetime(secondTarget);
         var thirdLife = new SkillHitLifetime(thirdTarget);
         var attackerLife = attacker is IAttackable actor ? new SkillHitLifetime(actor) : default;
-        await observable.ForEachWorldObserverAsync<IShowChainLightningPlugIn>(o => o.ShowLightningChainAnimationAsync(attacker, skill, [target, secondTarget, thirdTarget]), true).ConfigureAwait(false);
+        await observable.ForEachWorldObserverAsync<IShowChainLightningPlugIn>(o => o.ShowLightningChainAnimationAsync(
+            attacker, skill, [target, secondTarget, thirdTarget]), true).ConfigureAwait(false);
 
         static bool CanHitDeferredTarget(IAttacker currentAttacker, IAttackable deferredTarget, GameMap? map)
         {
-            if (map is null || deferredTarget.CurrentMap != map || !deferredTarget.IsAlive || !deferredTarget.IsActive() || deferredTarget.IsAtSafezone())
+            if (map is null || deferredTarget.CurrentMap != map || !deferredTarget.IsAlive || !deferredTarget.IsActive()
+                || deferredTarget.IsAtSafezone())
             {
                 return false;
             }
 
             if (currentAttacker is Player attackerPlayer)
             {
-                return attackerPlayer.IsAlive && attackerPlayer.IsActive() && !attackerPlayer.IsAtSafezone() && attackerPlayer.CurrentMap == map;
+                return attackerPlayer.IsAlive && attackerPlayer.IsActive() && !attackerPlayer.IsAtSafezone()
+                    && attackerPlayer.CurrentMap == map;
             }
 
-            return currentAttacker is not IAttackable attackableAttacker || (attackableAttacker.IsAlive && attackableAttacker.IsActive() && attackableAttacker.CurrentMap == map);
+            return currentAttacker is not IAttackable attackableAttacker || (attackableAttacker.IsAlive
+                && attackableAttacker.IsActive() && attackableAttacker.CurrentMap == map);
         }
 
         DeferredAction.Start(async () =>
@@ -105,7 +114,8 @@ public class ChainLightningSkillPlugIn : IAreaSkillPlugIn
                 await Task.Delay(300).ConfigureAwait(false);
 
                 // first attack 70 %
-                if (secondLife.IsCurrent(secondTarget) && (attacker is not IAttackable a || attackerLife.IsCurrent(a)) && CanHitDeferredTarget(attacker, secondTarget, expectedMap))
+                if (secondLife.IsCurrent(secondTarget) && (attacker is not IAttackable a || attackerLife.IsCurrent(a))
+                    && CanHitDeferredTarget(attacker, secondTarget, expectedMap))
                 {
                     var hit2Info = await secondTarget.AttackByAsync(attacker, skillEntry, false, 0.7).ConfigureAwait(false);
                     if (secondLife.IsCurrent(secondTarget))
@@ -117,7 +127,8 @@ public class ChainLightningSkillPlugIn : IAreaSkillPlugIn
                 await Task.Delay(300).ConfigureAwait(false);
 
                 // second attack 50%
-                if (thirdLife.IsCurrent(thirdTarget) && (attacker is not IAttackable b || attackerLife.IsCurrent(b)) && CanHitDeferredTarget(attacker, thirdTarget, expectedMap))
+                if (thirdLife.IsCurrent(thirdTarget) && (attacker is not IAttackable b || attackerLife.IsCurrent(b))
+                    && CanHitDeferredTarget(attacker, thirdTarget, expectedMap))
                 {
                     var hit3Info = await thirdTarget.AttackByAsync(attacker, skillEntry, false, 0.5).ConfigureAwait(false);
                     if (thirdLife.IsCurrent(thirdTarget))

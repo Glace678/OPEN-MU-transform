@@ -44,7 +44,8 @@ public class RavenCommandManager : Disposable, IPetCommandManager
         this._petAttackerSurrogate = new AttackerSurrogate(owner, new RavenAttributeSystem(owner));
     }
 
-    private TimeSpan AttackDelay => TimeSpan.FromMilliseconds(Math.Max(100, 1500 - (this._petAttackerSurrogate.Attributes[Stats.AttackSpeed] * 10)));
+    private TimeSpan AttackDelay => TimeSpan.FromMilliseconds(Math.Max(100,
+        1500 - (this._petAttackerSurrogate.Attributes[Stats.AttackSpeed] * 10)));
 
     /// <summary>
     /// Sets the behaviour.
@@ -83,7 +84,8 @@ public class RavenCommandManager : Disposable, IPetCommandManager
             generation = Interlocked.Increment(ref this._behaviourGeneration);
             this._currentBehaviour = newBehaviour;
 
-            await this._owner.InvokeViewPlugInAsync<IPetBehaviourChangedViewPlugIn>(p => p.PetBehaviourChangedAsync(this._pet, this._currentBehaviour, target)).ConfigureAwait(false);
+            await this._owner.InvokeViewPlugInAsync<IPetBehaviourChangedViewPlugIn>(p => p.PetBehaviourChangedAsync(
+                this._pet, this._currentBehaviour, target)).ConfigureAwait(false);
             if (newBehaviour == PetBehaviour.Idle)
             {
                 return;
@@ -219,7 +221,8 @@ public class RavenCommandManager : Disposable, IPetCommandManager
                 if (!this.IsDisposed && Interlocked.Read(ref this._behaviourGeneration) == generation)
                 {
                     this._currentBehaviour = PetBehaviour.Idle;
-                    await this._owner.InvokeViewPlugInAsync<IPetBehaviourChangedViewPlugIn>(p => p.PetBehaviourChangedAsync(this._pet, this._currentBehaviour, null)).ConfigureAwait(false);
+                    await this._owner.InvokeViewPlugInAsync<IPetBehaviourChangedViewPlugIn>(
+                        p => p.PetBehaviourChangedAsync(this._pet, this._currentBehaviour, null)).ConfigureAwait(false);
                 }
             }
         }

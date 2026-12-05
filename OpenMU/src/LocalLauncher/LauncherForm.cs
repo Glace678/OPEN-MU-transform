@@ -232,7 +232,8 @@ public sealed class LauncherForm : Form
             return;
         }
 
-        if (MessageBox.Show(this, "还原会先创建保护性备份，并暂时停止游戏服务器。确定继续吗？", "确认还原", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+        if (MessageBox.Show(this, "还原会先创建保护性备份，并暂时停止游戏服务器。确定继续吗？", "确认还原", MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning) != DialogResult.Yes)
         {
             return;
         }
@@ -244,11 +245,13 @@ public sealed class LauncherForm : Form
     {
         try
         {
-            await this.RunOperationAsync(() => this._manager.StopAsync(force: false, CancellationToken.None), showErrors: false).ConfigureAwait(true);
+            await this.RunOperationAsync(() => this._manager.StopAsync(force: false, CancellationToken.None),
+                showErrors: false).ConfigureAwait(true);
         }
         catch (TimeoutException ex)
         {
-            if (MessageBox.Show(this, $"{ex.Message}\n\n强制停止可能丢失尚未保存的数据。确定强制停止吗？", "正常停止超时", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+            if (MessageBox.Show(this, $"{ex.Message}\n\n强制停止可能丢失尚未保存的数据。确定强制停止吗？", "正常停止超时", MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning) == DialogResult.Yes)
             {
                 await this.RunOperationAsync(() => this._manager.StopAsync(force: true, CancellationToken.None)).ConfigureAwait(true);
             }

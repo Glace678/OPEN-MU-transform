@@ -31,7 +31,8 @@ public class BaseComponentBuilder
     /// <param name="currentIndex">The current index in the render tree.</param>
     /// <param name="notificationService">The notification service.</param>
     /// <returns>The updated index in the render tree.</returns>
-    protected int BuildGenericField(object model, Type genericBaseComponentType, RenderTreeBuilder builder, PropertyInfo propertyInfo, int currentIndex, IChangeNotificationService notificationService)
+    protected int BuildGenericField(object model, Type genericBaseComponentType, RenderTreeBuilder builder,
+        PropertyInfo propertyInfo, int currentIndex, IChangeNotificationService notificationService)
     {
         var method = this.GetType().GetMethods(BindingFlags.NonPublic | BindingFlags.Instance)
             .Where(m => m.Name == nameof(this.BuildField))
@@ -53,7 +54,8 @@ public class BaseComponentBuilder
     /// <param name="currentIndex">The current index in the render tree.</param>
     /// <param name="notificationService">The notification service.</param>
     /// <returns>The updated index in the render tree.</returns>
-    protected int BuildField<TValue, TComponent>(object model, PropertyInfo propertyInfo, RenderTreeBuilder builder, int currentIndex, IChangeNotificationService notificationService)
+    protected int BuildField<TValue, TComponent>(object model, PropertyInfo propertyInfo, RenderTreeBuilder builder,
+        int currentIndex, IChangeNotificationService notificationService)
     {
         return this.BuildField<TValue>(model, typeof(TComponent), propertyInfo, builder, currentIndex, notificationService);
     }
@@ -69,7 +71,8 @@ public class BaseComponentBuilder
     /// <param name="currentIndex">The current index in the render tree.</param>
     /// <param name="notificationService">The notification service.</param>
     /// <returns>The updated index in the render tree.</returns>
-    protected int BuildField<TValue>(object model, Type componentType, PropertyInfo propertyInfo, RenderTreeBuilder builder, int currentIndex, IChangeNotificationService notificationService)
+    protected int BuildField<TValue>(object model, Type componentType, PropertyInfo propertyInfo,
+        RenderTreeBuilder builder, int currentIndex, IChangeNotificationService notificationService)
     {
         builder.OpenComponent(currentIndex++, componentType);
         try

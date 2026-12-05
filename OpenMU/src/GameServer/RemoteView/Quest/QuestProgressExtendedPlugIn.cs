@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// The extended implementation of the <see cref="IQuestProgressPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.QuestProgressExtendedPlugIn_Name), Description = nameof(PlugInResources.QuestProgressExtendedPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.QuestProgressExtendedPlugIn_Name),
+    Description = nameof(PlugInResources.QuestProgressExtendedPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("30446944-29C6-48EE-A62E-3B724E7E444D")]
 [MinimumClient(106, 3, ClientLanguage.Invariant)]
 public class QuestProgressExtendedPlugIn : IQuestProgressPlugIn

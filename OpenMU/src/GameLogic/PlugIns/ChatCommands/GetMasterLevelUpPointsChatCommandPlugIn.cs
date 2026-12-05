@@ -12,9 +12,12 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("8ACCF267-F5F3-4003-B4C3-536ACCB5181D")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.GetMasterLevelUpPointsChatCommandPlugIn_Name), Description = nameof(PlugInResources.GetMasterLevelUpPointsChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.GetMasterLevelUpPointsChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.GetMasterLevelUpPointsChatCommandPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(Arguments), MinimumStatus)]
-public class GetMasterLevelUpPointsChatCommandPlugIn : ChatCommandPlugInBase<GetMasterLevelUpPointsChatCommandPlugIn.Arguments>, IDisabledByDefault
+public class GetMasterLevelUpPointsChatCommandPlugIn
+    : ChatCommandPlugInBase<GetMasterLevelUpPointsChatCommandPlugIn.Arguments>, IDisabledByDefault
 {
     private const string Command = "/getmasterleveluppoints";
     private const CharacterStatus MinimumStatus = CharacterStatus.GameMaster;
@@ -45,7 +48,9 @@ public class GetMasterLevelUpPointsChatCommandPlugIn : ChatCommandPlugInBase<Get
             return;
         }
 
-        await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MasterLevelUpPointsInfo), targetPlayer.SelectedCharacter.Name, targetPlayer.SelectedCharacter.MasterLevelUpPoints).ConfigureAwait(false);
+        await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MasterLevelUpPointsInfo),
+            targetPlayer.SelectedCharacter.Name, targetPlayer.SelectedCharacter.MasterLevelUpPoints)
+            .ConfigureAwait(false);
     }
 
     /// <summary>

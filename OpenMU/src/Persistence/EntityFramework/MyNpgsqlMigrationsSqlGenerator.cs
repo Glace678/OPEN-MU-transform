@@ -59,7 +59,8 @@ internal class MyNpgsqlMigrationsSqlGenerator : NpgsqlMigrationsSqlGenerator
     /// </summary>
     /// <param name="dependencies">The dependencies of the generator.</param>
     /// <param name="npgsqlOptions">The options.</param>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "EF1001:Internal EF Core API usage.", Justification = "We are extending internals of the NpgsqlMigrationsSqlGenerator.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "EF1001:Internal EF Core API usage.",
+        Justification = "We are extending internals of the NpgsqlMigrationsSqlGenerator.")]
     public MyNpgsqlMigrationsSqlGenerator(MigrationsSqlGeneratorDependencies dependencies, INpgsqlSingletonOptions npgsqlOptions)
         : base(dependencies, npgsqlOptions)
     {
@@ -152,7 +153,8 @@ internal class MyNpgsqlMigrationsSqlGenerator : NpgsqlMigrationsSqlGenerator
     /// <param name="model"> The target model which may be <see langword="null" /> if the operations exist without a model. </param>
     /// <param name="builder"> The command builder to use to build the commands. </param>
     /// <param name="terminate"> Indicates whether or not to terminate the command after generating SQL for the operation. </param>
-    protected override void Generate(CreateTableOperation operation, IModel? model, MigrationCommandListBuilder builder, bool terminate = true)
+    protected override void Generate(CreateTableOperation operation, IModel? model, MigrationCommandListBuilder builder,
+        bool terminate = true)
     {
         base.Generate(operation, model, builder, terminate);
         if (operation.Schema != "data")

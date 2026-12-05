@@ -16,7 +16,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("4735CC2C-9E5D-457A-92CB-9D765F74FDFB")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.SkinChatCommandPlugIn_Name), Description = nameof(PlugInResources.SkinChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.SkinChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.SkinChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(SkinChatCommandArgs), CharacterStatus.GameMaster)]
 public class SkinChatCommandPlugIn : ChatCommandPlugInBase<SkinChatCommandArgs>
 {
@@ -35,7 +36,8 @@ public class SkinChatCommandPlugIn : ChatCommandPlugInBase<SkinChatCommandArgs>
             && attributes.GetComposableAttribute(Stats.TransformationSkin) is { } attribute)
         {
             attribute.Elements.ToList().ForEach(attribute.RemoveElement);
-            attribute.AddElement(attributes.CreateElement(new PowerUpDefinitionValue { AggregateType = AggregateType.AddRaw, Value = arguments.SkinNumber }, Stats.TransformationSkin));
+            attribute.AddElement(attributes.CreateElement(new PowerUpDefinitionValue { AggregateType =
+                AggregateType.AddRaw, Value = arguments.SkinNumber }, Stats.TransformationSkin));
 
             attributes[Stats.TransformationSkin] = arguments.SkinNumber;
         }

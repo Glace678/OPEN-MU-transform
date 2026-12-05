@@ -5,7 +5,7 @@ Android ARM64 NativeAOT version of `MUnique.Client.Library`.
 
 The final library is copied to:
 
-`../native/arm64-v8a/libMUnique.Client.Library.so`
+`libMUnique.Client.Library.so（构建产物，位于相邻 native 下的 arm64-v8a 目录）`
 
 From PowerShell:
 

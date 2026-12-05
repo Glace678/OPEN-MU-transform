@@ -61,7 +61,8 @@ public class SocketViewModel
     /// <summary>
     /// Gets the option link for this socket.
     /// </summary>
-    public ItemOptionLink? OptionLink => this._item.ItemOptions.FirstOrDefault(o => o.ItemOption?.OptionType == ItemOptionTypes.SocketOption && o.Index == this.SocketIndex);
+    public ItemOptionLink? OptionLink => this._item.ItemOptions.FirstOrDefault(
+        o => o.ItemOption?.OptionType == ItemOptionTypes.SocketOption && o.Index == this.SocketIndex);
 
     /// <summary>
     /// Gets the field caption for the socket.

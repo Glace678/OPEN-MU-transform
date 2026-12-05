@@ -1,4 +1,7 @@
 """Blender CPU wrapper for A/B standard measurement fixtures only."""
+
+from __future__ import annotations
+
 import json
 from pathlib import Path
 import sys
@@ -6,6 +9,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import compare_blender
 import compare
+import bpy
 
 # Render all production lighting, camera spacing, materials, masks and gates.
 # Monitoring-sized output keeps CTest fast without bypassing the capture path.
@@ -16,7 +20,7 @@ if percentage not in (50, 100):
 configure = compare_blender.configure
 
 
-def smaller(scene):
+def smaller(scene: bpy.types.Scene) -> None:
     configure(scene)
     scene.render.resolution_percentage = percentage
 
@@ -27,5 +31,9 @@ out = payload.parent
 records = json.loads((out / "comparison.json").read_text())
 compare.write_index(out, records, pilot=False)
 index = out / "index.html"
-index.write_text(index.read_text().replace("Faithful HD asset comparison",
-                                           f"TEST FIXTURE A/B: native HD contract comparison ({1920 * percentage // 100}×{1080 * percentage // 100})"))
+index.write_text(
+    index.read_text().replace(
+        "Faithful HD asset comparison",
+        f"TEST FIXTURE A/B: native HD contract comparison ({1920 * percentage // 100}×{1080 * percentage // 100})",
+    )
+)

@@ -13,7 +13,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 /// <typeparam name="TConfiguration">Implementation of the mini game configuration class.</typeparam>
 /// <typeparam name="TGameState">Implementation of the mini game state class.</typeparam>
-public abstract class MiniGameStartBasePlugIn<TConfiguration, TGameState> : PeriodicTaskBasePlugIn<TConfiguration, TGameState>, ISupportDefaultCustomConfiguration, IPeriodicMiniGameStartPlugIn
+public abstract class MiniGameStartBasePlugIn<TConfiguration, TGameState> : PeriodicTaskBasePlugIn<TConfiguration,
+    TGameState>, ISupportDefaultCustomConfiguration, IPeriodicMiniGameStartPlugIn
     where TConfiguration : MiniGameStartConfiguration
     where TGameState : PeriodicTaskGameServerState
 {
@@ -114,7 +115,8 @@ public abstract class MiniGameStartBasePlugIn<TConfiguration, TGameState> : Peri
             {
                 if (this.Configuration?.EntranceOpenedMessage is { })
                 {
-                    await state.Context.ShowGlobalLocalizedMessageAsync(MessageType.GoldenCenter, "MiniGameEntranceOpenMinutesFormat", remainingMinutes).ConfigureAwait(false);
+                    await state.Context.ShowGlobalLocalizedMessageAsync(MessageType.GoldenCenter,
+                        "MiniGameEntranceOpenMinutesFormat", remainingMinutes).ConfigureAwait(false);
                 }
 
                 await Task.Delay(TimeSpan.FromMinutes(1)).ConfigureAwait(false);
@@ -128,12 +130,14 @@ public abstract class MiniGameStartBasePlugIn<TConfiguration, TGameState> : Peri
 
             if (this.Configuration?.EntranceClosedMessage is { })
             {
-                await state.Context.ShowGlobalLocalizedMessageAsync(MessageType.GoldenCenter, "MiniGameEntranceClosed").ConfigureAwait(false);
+                await state.Context.ShowGlobalLocalizedMessageAsync(MessageType.GoldenCenter, "MiniGameEntranceClosed")
+                    .ConfigureAwait(false);
             }
         }
         catch (Exception ex)
         {
-            state.Context.LoggerFactory.CreateLogger<MiniGameStartBasePlugIn<TConfiguration, TGameState>>().LogError(ex, "Error when sending the notifications");
+            state.Context.LoggerFactory.CreateLogger<MiniGameStartBasePlugIn<TConfiguration, TGameState>>()
+                .LogError(ex, "Error when sending the notifications");
         }
     }
 }

@@ -16,7 +16,8 @@ using MUnique.OpenMU.PlugIns;
 /// The summon skill action for Dark Lord.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.SummonPartySkillPlugin_Name), Description = nameof(PlugInResources.SummonPartySkillPlugin_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.SummonPartySkillPlugin_Name),
+    Description = nameof(PlugInResources.SummonPartySkillPlugin_Description), ResourceType = typeof(PlugInResources))]
 [Guid("44e34497-c9e1-4c15-9388-589dfa3fa820")]
 public class SummonPartySkillPlugin : TargetedSkillPluginBase
 {
@@ -49,7 +50,8 @@ public class SummonPartySkillPlugin : TargetedSkillPluginBase
                 return;
             }
 
-            await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(player, player, skill.Number, true), true).ConfigureAwait(false);
+            await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(player,
+                player, skill.Number, true), true).ConfigureAwait(false);
         }
         catch
         {
@@ -218,7 +220,8 @@ public class SummonPartySkillPlugin : TargetedSkillPluginBase
             return false;
         }
 
-        var warpInfo = player.GameContext.Configuration.WarpList.Where(w => w.Gate?.Map == player.CurrentMap?.Definition).OrderBy(w => w.LevelRequirement).FirstOrDefault();
+        var warpInfo = player.GameContext.Configuration.WarpList.Where(
+            w => w.Gate?.Map == player.CurrentMap?.Definition).OrderBy(w => w.LevelRequirement).FirstOrDefault();
         if (warpInfo is null)
         {
             return true;

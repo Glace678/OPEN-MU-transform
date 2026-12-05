@@ -68,7 +68,8 @@ public class AdminAuthenticationStateProvider : RevalidatingServerAuthentication
     }
 
     /// <inheritdoc />
-    protected override async Task<bool> ValidateAuthenticationStateAsync(AuthenticationState authenticationState, CancellationToken cancellationToken)
+    protected override async Task<bool> ValidateAuthenticationStateAsync(AuthenticationState authenticationState,
+        CancellationToken cancellationToken)
     {
         var principal = authenticationState.User;
         if (principal.Identity?.IsAuthenticated is not true)

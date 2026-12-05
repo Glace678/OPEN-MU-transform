@@ -18,7 +18,9 @@ public class ShopStorage : Storage, IShopStorage
     /// </summary>
     /// <param name="character">The character.</param>
     public ShopStorage(Character character)
-        : base(InventoryConstants.StoreSize, 0, InventoryConstants.FirstStoreItemSlotIndex, new ItemStorageAdapter(character.Inventory ?? throw Error.NotInitializedProperty(character, nameof(Character.Inventory)), InventoryConstants.FirstStoreItemSlotIndex, InventoryConstants.StoreSize))
+        : base(InventoryConstants.StoreSize, 0, InventoryConstants.FirstStoreItemSlotIndex,
+            new ItemStorageAdapter(character.Inventory ?? throw Error.NotInitializedProperty(character,
+            nameof(Character.Inventory)), InventoryConstants.FirstStoreItemSlotIndex, InventoryConstants.StoreSize))
     {
         this.StoreLock = new AsyncLock();
         this._character = character;

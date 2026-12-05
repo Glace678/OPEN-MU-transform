@@ -14,7 +14,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IPlayerShopOpenedPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.PlayerShopOpenedPlugIn_Name), Description = nameof(PlugInResources.PlayerShopOpenedPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.PlayerShopOpenedPlugIn_Name),
+    Description = nameof(PlugInResources.PlayerShopOpenedPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("c61e9a96-57d0-4bf1-9667-62b0c2104314")]
 public class PlayerShopOpenedPlugIn : IPlayerShopOpenedPlugIn
 {
@@ -29,7 +30,8 @@ public class PlayerShopOpenedPlugIn : IPlayerShopOpenedPlugIn
     /// <inheritdoc/>
     public async ValueTask PlayerShopOpenedAsync(Player playerWithShop)
     {
-        await this._player.InvokeViewPlugInAsync<IShowShopsOfPlayersPlugIn>(p => p.ShowShopsOfPlayersAsync(new List<Player>(1) { playerWithShop })).ConfigureAwait(false);
+        await this._player.InvokeViewPlugInAsync<IShowShopsOfPlayersPlugIn>(p => p.ShowShopsOfPlayersAsync(
+            new List<Player>(1) { playerWithShop })).ConfigureAwait(false);
         if (this._player == playerWithShop && this._player.Connection is { } connection)
         {
             // Success of opening the own shop

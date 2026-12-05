@@ -13,7 +13,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("ABFE2440-E765-4F17-A588-BD9AE3799886")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.TeleportChatCommandPlugIn_Name), Description = nameof(PlugInResources.TeleportChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.TeleportChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.TeleportChatCommandPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(CoordinatesCommandArgs), CharacterStatus.GameMaster)]
 public class TeleportChatCommandPlugIn : ChatCommandPlugInBase<CoordinatesCommandArgs>
 {

@@ -26,7 +26,8 @@ public class RemoveVaultPinAction
         }
         else
         {
-            await player.InvokeViewPlugInAsync<IShowVaultLockChangeResponse>(p => p.ShowResponseAsync(VaultLockChangeResult.RemovePinFailedByWrongPassword)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowVaultLockChangeResponse>(p => p.ShowResponseAsync(
+                VaultLockChangeResult.RemovePinFailedByWrongPassword)).ConfigureAwait(false);
         }
     }
 }

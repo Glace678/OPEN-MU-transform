@@ -12,7 +12,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("EFE9399A-9A14-4B94-BBC1-20718584C4C2")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.HelpCommand_Name), Description = nameof(PlugInResources.HelpCommand_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.HelpCommand_Name), Description = nameof(PlugInResources.HelpCommand_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, "Shows information about the requested command.", typeof(Arguments))]
 public class HelpCommand : IChatCommandPlugIn
 {
@@ -39,7 +40,8 @@ public class HelpCommand : IChatCommandPlugIn
                 .FirstOrDefault(x => x.Command.Equals("/" + commandName, StringComparison.InvariantCultureIgnoreCase));
             if (commandPluginAttribute is null)
             {
-                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.CommandDoesNotExist), commandName ?? string.Empty).ConfigureAwait(false);
+                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.CommandDoesNotExist), commandName
+                    ?? string.Empty).ConfigureAwait(false);
                 return;
             }
 

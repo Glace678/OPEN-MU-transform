@@ -66,7 +66,8 @@ public abstract class TrapIntelligenceBase : INpcIntelligence, IDisposable
     }
 
     internal bool CanHit(IAttackable target) =>
-        !this.TickCancellation.IsCancellationRequested && this.Trap.NewBucket is not null && target.IsActive() && target is not Player { IsInvisible: true }
+        !this.TickCancellation.IsCancellationRequested && this.Trap.NewBucket is not null && target.IsActive()
+            && target is not Player { IsInvisible: true }
         && ReferenceEquals(target.CurrentMap, this.Map) && !target.IsAtSafezone();
 
     internal CancellationToken TickCancellation { get; private set; }

@@ -47,7 +47,8 @@ public sealed class ControlPipeClient
 
     private async Task<string> SendLineAsync(string line, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        await using var pipe = new NamedPipeClientStream(".", this._pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        await using var pipe = new NamedPipeClientStream(".", this._pipeName, PipeDirection.InOut,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(timeout);
         await pipe.ConnectAsync(timeoutCts.Token).ConfigureAwait(false);

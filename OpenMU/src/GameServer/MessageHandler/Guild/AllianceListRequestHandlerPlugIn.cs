@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for alliance list request packets (C1 E9).
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.AllianceListRequestHandlerPlugIn_Name), Description = nameof(PlugInResources.AllianceListRequestHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.AllianceListRequestHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.AllianceListRequestHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("B3C4D5E6-F7A8-4B9C-0D1E-2F3A4B5C6D7E")]
 internal class AllianceListRequestHandlerPlugIn : IPacketHandlerPlugIn
 {

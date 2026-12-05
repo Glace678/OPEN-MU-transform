@@ -32,10 +32,12 @@ public partial class AttributeRelationship :
     }
 
     /// <inheritdoc />
-    public virtual void AssignValuesOf(AttributeSystem.AttributeRelationship other, DataModel.Configuration.GameConfiguration gameConfiguration)
+    public virtual void AssignValuesOf(AttributeSystem.AttributeRelationship other,
+        DataModel.Configuration.GameConfiguration gameConfiguration)
     {
         this.InputAttribute = gameConfiguration.Attributes.FirstOrDefault(a => a.Id == other.InputAttribute?.Id) ?? other.InputAttribute;
-        this.OperandAttribute = gameConfiguration.Attributes.FirstOrDefault(a => a.Id == other.OperandAttribute?.Id) ?? other.OperandAttribute;
+        this.OperandAttribute = gameConfiguration.Attributes.FirstOrDefault(a => a.Id == other.OperandAttribute?.Id)
+            ?? other.OperandAttribute;
         this.TargetAttribute = gameConfiguration.Attributes.FirstOrDefault(a => a.Id == other.TargetAttribute?.Id) ?? other.TargetAttribute;
         this.InputOperand = other.InputOperand;
         this.InputOperator = other.InputOperator;

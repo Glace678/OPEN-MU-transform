@@ -796,7 +796,8 @@ public sealed class MobileGmService
             }
 
             if (definition.StorageLimitPerCharacter > 0
-                && player.Inventory!.Items.Count(item => item.Definition == definition) + request.Quantity > definition.StorageLimitPerCharacter)
+                && player.Inventory!.Items.Count(item => item.Definition == definition)
+                    + request.Quantity > definition.StorageLimitPerCharacter)
             {
                 return new MobileGmGrantResponse(false, $"该物品每个角色最多持有 {definition.StorageLimitPerCharacter} 件。");
             }

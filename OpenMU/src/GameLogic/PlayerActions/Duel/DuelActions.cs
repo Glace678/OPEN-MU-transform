@@ -44,7 +44,8 @@ public class DuelActions
 
         if (await player.GameContext.DuelRoomManager.GetFreeDuelRoomAsync(player, target).ConfigureAwait(false) is not { } duelRoom)
         {
-            await player.InvokeViewPlugInAsync<IShowDuelRequestResultPlugIn>(p => p.ShowDuelRequestResultAsync(DuelStartResult.FailedByNoFreeRoom, target)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowDuelRequestResultPlugIn>(p => p.ShowDuelRequestResultAsync(
+                DuelStartResult.FailedByNoFreeRoom, target)).ConfigureAwait(false);
             return;
         }
 
@@ -187,7 +188,8 @@ public class DuelActions
 
         if (player.GameContext.DuelRoomManager.GetRoomByIndex(requestedDuelIndex) is not { } duelRoom)
         {
-            player.Logger.LogWarning($"Player {player.Name} tried to join duel channel with index {requestedDuelIndex}, but it doesn't exist.");
+            player.Logger.LogWarning(
+                $"Player {player.Name} tried to join duel channel with index {requestedDuelIndex}, but it doesn't exist.");
             return;
         }
 
@@ -333,13 +335,15 @@ public class DuelActions
         var duelConfig = player.GameContext.Configuration.DuelConfiguration;
         if (player.Level < duelConfig?.MinimumCharacterLevel || target.Level < duelConfig?.MinimumCharacterLevel)
         {
-            await player.InvokeViewPlugInAsync<IShowDuelRequestResultPlugIn>(p => p.ShowDuelRequestResultAsync(DuelStartResult.FailedByTooLowLevel, target)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowDuelRequestResultPlugIn>(p => p.ShowDuelRequestResultAsync(
+                DuelStartResult.FailedByTooLowLevel, target)).ConfigureAwait(false);
             return false;
         }
 
         if (player.Money < duelConfig?.EntranceFee || target.Money < duelConfig?.EntranceFee)
         {
-            await player.InvokeViewPlugInAsync<IShowDuelRequestResultPlugIn>(p => p.ShowDuelRequestResultAsync(DuelStartResult.FailedByNotEnoughMoney, target)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowDuelRequestResultPlugIn>(p => p.ShowDuelRequestResultAsync(
+                DuelStartResult.FailedByNotEnoughMoney, target)).ConfigureAwait(false);
             return false;
         }
 

@@ -160,7 +160,7 @@ The project uses **CMake** as its build system. The `.NET Client Library` is aut
    - Press `F5` to debug or `Ctrl+F5` to run
    - Working directory is automatically set to `src/bin`
 
-**Note:** The working directory is pre-configured in `.vs/launch.vs.json`. If it's not working, ensure you opened the root `MuMain` folder, not a subfolder.
+**Note:** If Visual Studio does not select the correct working directory, set it in the local launch.vs.json under .vs. If it's not working, ensure you opened the root `MuMain` folder, not a subfolder.
 
 #### Option 2: CLion
 
@@ -192,7 +192,7 @@ Rider doesn't have full CMake support for C++ projects, so you need to generate 
 
 2. **Open in Rider:**
    - File → Open
-   - Select `build/MuMain.sln`
+   - Select the generated MuMain.sln in the build directory
 
 3. **Build and Run:**
    - Build → Build Solution
@@ -298,7 +298,7 @@ The client reads options from `config.ini` in the executable directory:
 - [Options window and config](docs/options-window.md) - runtime
   resolution / windowed toggle, slider rounding, and what the options
   window stores in `config.ini`.
-- [Build guide](docs/build/README.md) - platform-specific build notes.
+- [Build guide](../CONTRIBUTING.md) - platform-specific build notes.
 - [Translation system](docs/translation-system.md) - how the .resx ->
   generated C++ accessors pipeline works, how to add a string or a locale,
   runtime locale switching, and observer hooks for cached UI strings.

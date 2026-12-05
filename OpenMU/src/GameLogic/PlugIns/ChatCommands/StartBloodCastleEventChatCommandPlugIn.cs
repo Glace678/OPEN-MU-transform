@@ -13,7 +13,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("7177533A-F147-407E-97B0-C4D8E1AC1AF4")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.StartBloodCastleEventChatCommandPlugIn_Name), Description = nameof(PlugInResources.StartBloodCastleEventChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.StartBloodCastleEventChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.StartBloodCastleEventChatCommandPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, CharacterStatus.GameMaster)]
 public class StartBloodCastleEventChatCommandPlugIn : IChatCommandPlugIn
 {
@@ -28,7 +30,8 @@ public class StartBloodCastleEventChatCommandPlugIn : IChatCommandPlugIn
     /// <inheritdoc />
     public async ValueTask HandleCommandAsync(Player player, string command)
     {
-        var bloodCastle = player.GameContext.PlugInManager.GetStrategy<MiniGameType, IPeriodicMiniGameStartPlugIn>(MiniGameType.BloodCastle);
+        var bloodCastle = player.GameContext.PlugInManager.GetStrategy<MiniGameType,
+            IPeriodicMiniGameStartPlugIn>(MiniGameType.BloodCastle);
         if (bloodCastle is IContextScopedPeriodicTaskPlugIn scoped)
         {
             scoped.ForceStart(player.GameContext);

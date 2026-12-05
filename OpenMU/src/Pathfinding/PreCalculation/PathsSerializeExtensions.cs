@@ -37,7 +37,8 @@ public static class PathsSerializeExtensions
     /// <param name="format">The format.</param>
     public static void SerializeToStream(this IEnumerable<PathInfo> pathInfos, Stream target, PathInfoFormat format)
     {
-        IPathsSerializer serializer = format == PathInfoFormat.Compact ? new CompactPathsSerializer() as IPathsSerializer : new NormalPathsSerializer();
+        IPathsSerializer serializer = format == PathInfoFormat.Compact ? new CompactPathsSerializer(
+            ) as IPathsSerializer : new NormalPathsSerializer();
         target.WriteByte((byte)format);
         serializer.Serialize(pathInfos, target);
     }
@@ -50,7 +51,8 @@ public static class PathsSerializeExtensions
     public static IEnumerable<PathInfo> DeserializeFromStream(this Stream source)
     {
         var format = (PathInfoFormat)source.ReadByte();
-        IPathsSerializer serializer = format == PathInfoFormat.Compact ? new CompactPathsSerializer() as IPathsSerializer : new NormalPathsSerializer();
+        IPathsSerializer serializer = format == PathInfoFormat.Compact ? new CompactPathsSerializer(
+            ) as IPathsSerializer : new NormalPathsSerializer();
         return serializer.Deserialize(source);
     }
 }

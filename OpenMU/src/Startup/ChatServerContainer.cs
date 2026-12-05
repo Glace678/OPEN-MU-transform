@@ -27,7 +27,8 @@ public class ChatServerContainer : ServerContainerBase
     /// <param name="persistenceContextProvider">The persistence context provider.</param>
     /// <param name="setupService">The setup service.</param>
     /// <param name="logger">The logger.</param>
-    public ChatServerContainer(ChatServer.ChatServer chatServer, IPersistenceContextProvider persistenceContextProvider, SetupService setupService, ILogger<ChatServerContainer> logger)
+    public ChatServerContainer(ChatServer.ChatServer chatServer, IPersistenceContextProvider persistenceContextProvider,
+        SetupService setupService, ILogger<ChatServerContainer> logger)
         : base(setupService, logger)
     {
         this._chatServer = chatServer;
@@ -38,7 +39,8 @@ public class ChatServerContainer : ServerContainerBase
     /// <inheritdoc />
     protected override async Task StartInnerAsync(CancellationToken cancellationToken)
     {
-        var definitions = await this._persistenceContextProvider.CreateNewConfigurationContext().GetAsync<ChatServerDefinition>().ConfigureAwait(false);
+        var definitions = await this._persistenceContextProvider.CreateNewConfigurationContext()
+            .GetAsync<ChatServerDefinition>().ConfigureAwait(false);
         if (definitions.FirstOrDefault() is { } definition)
         {
             definition.ConvertToSettings();

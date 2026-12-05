@@ -18,7 +18,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IStatIncreaseResultPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.StatIncreaseResultPlugIn_Name), Description = nameof(PlugInResources.StatIncreaseResultPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.StatIncreaseResultPlugIn_Name),
+    Description = nameof(PlugInResources.StatIncreaseResultPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("ce603b3c-cf25-426f-9cb9-5cc367843de8")]
 public class StatIncreaseResultPlugIn : IStatIncreaseResultPlugIn
 {
@@ -60,7 +61,8 @@ public class StatIncreaseResultPlugIn : IStatIncreaseResultPlugIn
         var player = this._player;
         var map = player.CurrentMap!;
 
-        await player.InvokeViewPlugInAsync<IObjectsOutOfScopePlugIn>(p => p.ObjectsOutOfScopeAsync(player.GetAsEnumerable())).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<IObjectsOutOfScopePlugIn>(p => p.ObjectsOutOfScopeAsync(
+            player.GetAsEnumerable())).ConfigureAwait(false);
         await player.InvokeViewPlugInAsync<IUpdateCharacterStatsPlugIn>(p => p.UpdateCharacterStatsAsync()).ConfigureAwait(false);
         await player.InvokeViewPlugInAsync<IUpdateInventoryListPlugIn>(p => p.UpdateInventoryListAsync()).ConfigureAwait(false);
         var currentGate = new Persistence.BasicModel.ExitGate

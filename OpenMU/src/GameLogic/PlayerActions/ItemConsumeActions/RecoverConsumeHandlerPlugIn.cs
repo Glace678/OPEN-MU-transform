@@ -12,7 +12,8 @@ using MUnique.OpenMU.PlugIns;
 /// <summary>
 /// Consume handler which can recover attributes.
 /// </summary>
-public abstract class RecoverConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn, ISupportCustomConfiguration<RecoverConsumeHandlerConfiguration>, ISupportDefaultCustomConfiguration
+public abstract class RecoverConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn,
+    ISupportCustomConfiguration<RecoverConsumeHandlerConfiguration>, ISupportDefaultCustomConfiguration
 {
     /// <summary>
     /// Gets or sets the configuration.
@@ -107,7 +108,8 @@ public abstract class RecoverConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn, IS
         var delayReduction = configuration.RecoverDelayReductionByPotionLevel * item.Level;
         if (configuration.RecoverSteps.Count == 0 || delayReduction >= 1)
         {
-            player.Attributes[this.CurrentAttribute] = (uint)Math.Min(player.Attributes[this.MaximumAttribute], player.Attributes[this.CurrentAttribute] + totalRecoverAmount);
+            player.Attributes[this.CurrentAttribute] = (uint)Math.Min(player.Attributes[this.MaximumAttribute],
+                player.Attributes[this.CurrentAttribute] + totalRecoverAmount);
             await this.OnAfterRecoverAsync(player).ConfigureAwait(false);
         }
         else
@@ -118,7 +120,8 @@ public abstract class RecoverConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn, IS
             {
                 try
                 {
-                    await this.RecoverByStepsAsync(player, character, life, delayReduction, configuration, totalRecoverAmount).ConfigureAwait(false);
+                    await this.RecoverByStepsAsync(player, character, life, delayReduction, configuration,
+                        totalRecoverAmount).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -188,7 +191,9 @@ public abstract class RecoverConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn, IS
         throw new InvalidOperationException($"Unsupported balance-v1 recovery attribute {this.CurrentAttribute}.");
     }
 
-    internal async Task RecoverByStepsAsync(Player player, DataModel.Entities.Character? character, SkillHitLifetime life, double delayReduction, RecoverConsumeHandlerConfiguration configuration, double totalRecoverAmount)
+    internal async Task RecoverByStepsAsync(Player player, DataModel.Entities.Character? character,
+        SkillHitLifetime life, double delayReduction, RecoverConsumeHandlerConfiguration configuration,
+        double totalRecoverAmount)
     {
         foreach (var step in configuration.RecoverSteps)
         {
@@ -202,13 +207,15 @@ public abstract class RecoverConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn, IS
             // character changes and map transitions can all replace its owner.
             var applied = await player.RunPersistenceExclusiveAsync(async () =>
             {
-                if (!life.IsCurrent(player) || !ReferenceEquals(character, player.SelectedCharacter) || player.Attributes is not { } attributes)
+                if (!life.IsCurrent(player) || !ReferenceEquals(character, player.SelectedCharacter)
+                    || player.Attributes is not { } attributes)
                 {
                     return false;
                 }
 
                 var amount = totalRecoverAmount * (step.RecoverPercentage / 100.0);
-                attributes[this.CurrentAttribute] = (uint)Math.Min(attributes[this.MaximumAttribute], attributes[this.CurrentAttribute] + amount);
+                attributes[this.CurrentAttribute] = (uint)Math.Min(attributes[this.MaximumAttribute],
+                    attributes[this.CurrentAttribute] + amount);
                 await this.OnAfterRecoverAsync(player).ConfigureAwait(false);
                 return true;
             }).ConfigureAwait(false);

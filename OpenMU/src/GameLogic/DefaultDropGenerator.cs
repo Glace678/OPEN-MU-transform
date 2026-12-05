@@ -2,6 +2,12 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 模块导读
+// 普通怪物与事件的实际掉落生成入口。
+// DefaultDropGenerator 的掉落生成接口
+// 使用角色、地图、随机源和 BalanceV1。
+// 保持随机采样次数及顺序。
+
 namespace MUnique.OpenMU.GameLogic;
 
 using MUnique.OpenMU.DataModel.Configuration.Items;
@@ -26,8 +32,10 @@ public class DefaultDropGenerator : IDropGenerator
     private readonly IRandomizer _randomizer;
     private readonly IList<ItemDefinition> _ancientItems;
     private readonly IList<ItemDefinition> _droppableItems;
-    private readonly IList<ItemDefinition>?[] _droppableItemsPerMonsterLevel = new IList<ItemDefinition>?[byte.MaxValue + 1];
-    private readonly IList<ItemDefinition>?[] _droppableSocketItemsPerMonsterLevel = new IList<ItemDefinition>?[byte.MaxValue + 1];
+    private readonly IList<ItemDefinition>?[] _droppableItemsPerMonsterLevel =
+        new IList<ItemDefinition>?[byte.MaxValue + 1];
+    private readonly IList<ItemDefinition>?[] _droppableSocketItemsPerMonsterLevel =
+        new IList<ItemDefinition>?[byte.MaxValue + 1];
 
     private readonly byte _maxItemOptionLevelDrop;
     private readonly byte _excellentItemDropLevelDelta;
@@ -56,7 +64,8 @@ public class DefaultDropGenerator : IDropGenerator
     }
 
     /// <inheritdoc/>
-    public async ValueTask<(IEnumerable<Item> Items, uint? Money)> GenerateItemDropsAsync(MonsterDefinition monster, int gainedExperience, Player player)
+    public async ValueTask<(IEnumerable<Item> Items, uint? Money)> GenerateItemDropsAsync(MonsterDefinition monster,
+        int gainedExperience, Player player)
     {
         var character = player.SelectedCharacter;
         var map = player.CurrentMap?.Definition;
@@ -86,10 +95,12 @@ public class DefaultDropGenerator : IDropGenerator
             this.PartitionDropGroups(guaranteedDropGroups, chanceDropGroups, monster.DropItemGroups ?? []);
             this.PartitionDropGroups(guaranteedDropGroups, chanceDropGroups, character.DropItemGroups ?? [], monster);
             this.PartitionDropGroups(guaranteedDropGroups, chanceDropGroups, map.DropItemGroups ?? [], monster);
-            this.PartitionDropGroups(guaranteedDropGroups, chanceDropGroups, await GetQuestItemGroupsAsync(player).ConfigureAwait(false) ?? [], monster);
+            this.PartitionDropGroups(guaranteedDropGroups, chanceDropGroups, await GetQuestItemGroupsAsync(player)
+                .ConfigureAwait(false) ?? [], monster);
         }
 
-        var (droppedItems, money) = this.GenerateDrops(monster, gainedExperience, guaranteedDropGroups, chanceDropGroups);
+        var (droppedItems, money) = this.GenerateDrops(monster, gainedExperience, guaranteedDropGroups,
+            chanceDropGroups);
         return (droppedItems ?? Enumerable.Empty<Item>(), money > 0 ? money : null);
     }
 
@@ -333,7 +344,8 @@ public class DefaultDropGenerator : IDropGenerator
     {
         var itemTier = originalDropLevel - this._excellentItemDropLevelDelta;
         var possible = this.GetPossibleList(itemTier)?.Where(definition => definition.PossibleItemOptions.Any(
-            option => option.PossibleOptions.Any(value => object.Equals(value.OptionType, ItemOptionTypes.Excellent)))).ToList();
+            option => option.PossibleOptions.Any(value => object.Equals(value.OptionType, ItemOptionTypes.Excellent))))
+                .ToList();
         return possible is { Count: > 0 }
             ? this.GenerateRandomExcellentItem(originalDropLevel, possible)
             : null;
@@ -485,7 +497,8 @@ public class DefaultDropGenerator : IDropGenerator
 
         if (selectedGroup is ItemDropItemGroup itemDropItemGroup)
         {
-            item.Level = (byte)this._randomizer.NextInt(itemDropItemGroup.MinimumLevel, itemDropItemGroup.MaximumLevel + 1);
+            item.Level = (byte)this._randomizer.NextInt(itemDropItemGroup.MinimumLevel,
+                itemDropItemGroup.MaximumLevel + 1);
         }
         else if (selectedGroup.ItemLevel is { } itemLevel)
         {
@@ -507,7 +520,8 @@ public class DefaultDropGenerator : IDropGenerator
         {
             if (this._randomizer.NextRandomBool(option.AddChance))
             {
-                var remainingOptions = option.PossibleOptions.Where(possibleOption => item.ItemOptions.All(link => link.ItemOption != possibleOption));
+                var remainingOptions = option.PossibleOptions.Where(possibleOption => item.ItemOptions.All(link
+                    => link.ItemOption != possibleOption));
                 var newOption = remainingOptions.SelectRandom(this._randomizer);
                 if (newOption is null)
                 {
@@ -519,7 +533,8 @@ public class DefaultDropGenerator : IDropGenerator
                     ItemOption = newOption,
                     Level = newOption.LevelDependentOptions
                         .Select(ldo => ldo.Level)
-                        .Concat(newOption.LevelDependentOptions.Count > 0 ? [1] : []) // For base def/dmg opts level 1 is not an ItemOptionOfLevel entry
+                        .Concat(newOption.LevelDependentOptions.Count > 0 ? [1]
+                            : []) // For base def/dmg opts level 1 is not an ItemOptionOfLevel entry
                         .Distinct()
                         .Where(l => l <= this._maxItemOptionLevelDrop)
                         .DefaultIfEmpty(0)
@@ -550,7 +565,8 @@ public class DefaultDropGenerator : IDropGenerator
     private void ApplyRandomAncientOption(Item item)
     {
         var ancientSet = item.Definition?.PossibleItemSetGroups
-            .Where(g => g!.Options?.PossibleOptions.Any(o => object.Equals(o.OptionType, ItemOptionTypes.AncientOption)) ?? false)
+            .Where(g => g!.Options?.PossibleOptions.Any(o => object.Equals(o.OptionType, ItemOptionTypes.AncientOption))
+                ?? false)
             .SelectRandom(this._randomizer);
         if (ancientSet is null)
         {
@@ -570,7 +586,8 @@ public class DefaultDropGenerator : IDropGenerator
         {
             var bonusOptionLink = new ItemOptionLink();
             bonusOptionLink.ItemOption = bonusOption;
-            bonusOptionLink.Level = bonusOption.LevelDependentOptions.Select(o => o.Level).DefaultIfEmpty(0).SelectRandom(this._randomizer);
+            bonusOptionLink.Level = bonusOption.LevelDependentOptions.Select(o => o.Level).DefaultIfEmpty(0)
+                .SelectRandom(this._randomizer);
             item.ItemOptions.Add(bonusOptionLink);
         }
     }
@@ -585,7 +602,8 @@ public class DefaultDropGenerator : IDropGenerator
             return;
         }
 
-        var existingOptionCount = item.ItemOptions.Count(o => object.Equals(o.ItemOption?.OptionType, ItemOptionTypes.Excellent));
+        var existingOptionCount = item.ItemOptions.Count(o => object.Equals(o.ItemOption?.OptionType,
+            ItemOptionTypes.Excellent));
 
         for (int i = existingOptionCount; i < excellentOptions.MaximumOptionsPerItem; i++)
         {
@@ -620,7 +638,8 @@ public class DefaultDropGenerator : IDropGenerator
         }
     }
 
-    private Item? GenerateItemDropOrMoney(MonsterDefinition monster, DropItemGroup selectedGroup, int gainedExperience, out uint? droppedMoney)
+    private Item? GenerateItemDropOrMoney(MonsterDefinition monster, DropItemGroup selectedGroup, int gainedExperience,
+        out uint? droppedMoney)
     {
         droppedMoney = null;
 

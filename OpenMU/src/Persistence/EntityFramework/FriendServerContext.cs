@@ -21,7 +21,8 @@ internal class FriendServerContext : CachingEntityFrameworkContext, IFriendServe
     /// <param name="context">The context.</param>
     /// <param name="repositoryProvider">The repositoryManager.</param>
     /// <param name="logger">The logger.</param>
-    public FriendServerContext(FriendContext context, IContextAwareRepositoryProvider repositoryProvider, ILogger<FriendServerContext> logger)
+    public FriendServerContext(FriendContext context, IContextAwareRepositoryProvider repositoryProvider,
+        ILogger<FriendServerContext> logger)
         : base(context, repositoryProvider, null, logger)
     {
     }
@@ -95,5 +96,7 @@ internal class FriendServerContext : CachingEntityFrameworkContext, IFriendServe
                select friend;
     }
 
-    private async ValueTask<Guid?> GetCharacterIdByNameAsync(string name) => await this.Context.Set<CharacterName>().Where(character => character.Name == name).Select(character => character.Id).FirstOrDefaultAsync().ConfigureAwait(false);
+    private async ValueTask<Guid?> GetCharacterIdByNameAsync(string name) => await this.Context.Set<CharacterName>()
+        .Where(character => character.Name == name).Select(character => character.Id).FirstOrDefaultAsync()
+        .ConfigureAwait(false);
 }

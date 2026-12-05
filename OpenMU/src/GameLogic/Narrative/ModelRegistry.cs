@@ -1,4 +1,10 @@
 // Licensed under the MIT License. See LICENSE in the project root.
+// 模块导读
+// 加载模型配置并发布可替换路由快照。
+// Check
+// StoryHost 读取 Current；ModelCluster 执行有界调用。
+// 错误配置不替代最后一次有效快照。
+
 namespace MUnique.OpenMU.GameLogic.Narrative;
 
 using System.IO;
@@ -36,7 +42,8 @@ public sealed class ModelRegistry(HttpClient client,TimeProvider? time = null)
                 this._stamp = stamp;
                 return this._lastOk = true;
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException
+                or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             { return this._lastOk = false; }
         }
     }

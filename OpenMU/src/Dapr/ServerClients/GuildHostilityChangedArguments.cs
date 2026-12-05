@@ -7,4 +7,5 @@ namespace MUnique.OpenMU.ServerClients;
 /// <summary>
 /// Arguments for a guild hostility change event.
 /// </summary>
-public record GuildHostilityChangedArguments(uint GuildIdA, uint[] AllianceGuildIdsA, uint GuildIdB, uint[] AllianceGuildIdsB, bool Created);
+public record GuildHostilityChangedArguments(uint GuildIdA, uint[] AllianceGuildIdsA, uint GuildIdB,
+    uint[] AllianceGuildIdsB, bool Created);

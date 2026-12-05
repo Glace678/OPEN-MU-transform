@@ -11,7 +11,8 @@ using MUnique.OpenMU.PlugIns;
 /// A plugin interface which is called when an item got destroyed,
 /// e.g. because it has been consumed, destroyed by the chaos machine or disappeared as item drop.
 /// </summary>
-[PlugInPoint("Item destroyed", "Is called when an item got destroyed, e.g. because it has been consumed or destroyed by the chaos machine or disappeared as item drop.")]
+[PlugInPoint("Item destroyed",
+    "Is called when an item got destroyed, e.g. because it has been consumed or destroyed by the chaos machine or disappeared as item drop.")]
 [Guid("C001640F-4630-45E2-9EA3-C574B62E7738")]
 public interface IItemDestroyedPlugIn
 {

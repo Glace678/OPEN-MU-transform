@@ -48,7 +48,7 @@ Last static pass: 2026-09-05.
 
 ## Residual review queue
 
-Run `tools/FrameRateAudit/scan-frame-dependent-code.ps1` after animation or
+Run `../tools/FrameRateAudit/scan-frame-dependent-code.ps1` after animation or
 effects changes. Its CSV is evidence for review, not proof that each match is a
 bug: many random conditions execute once per action, and many numeric increments
 are setup operations rather than per-frame updates.

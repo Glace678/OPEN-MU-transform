@@ -58,5 +58,6 @@ public sealed class PartyManager : IPartyManager
 
     /// <inheritdoc />
     void IPartyManager.UntrackMembership(string characterName, Party party)
-        => ((ICollection<KeyValuePair<string, Party>>)this._partyByCharacterName).Remove(new KeyValuePair<string, Party>(characterName, party));
+        => ((ICollection<KeyValuePair<string, Party>>)this._partyByCharacterName).Remove(new KeyValuePair<string,
+            Party>(characterName, party));
 }

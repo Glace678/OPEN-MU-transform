@@ -18,7 +18,9 @@ using MUnique.OpenMU.PlugIns;
 /// one message per available chat command to the game client.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ChatCommandListViewPlugIn_Name), Description = nameof(PlugInResources.ChatCommandListViewPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ChatCommandListViewPlugIn_Name),
+    Description = nameof(PlugInResources.ChatCommandListViewPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("6E9E4C1E-9C2A-4C7E-9F5B-0B0A2E2E51D7")]
 [MinimumClient(106, 3, ClientLanguage.Invariant)]
 public class ChatCommandListViewPlugIn : IChatCommandListViewPlugIn

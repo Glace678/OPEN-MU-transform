@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("9D50CE95-5354-43A7-8DD5-9D6953700DFA")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.SiegePotionConsumeHandlerPlugIn_Name), Description = nameof(PlugInResources.SiegePotionConsumeHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.SiegePotionConsumeHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.SiegePotionConsumeHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 public class SiegePotionConsumeHandlerPlugIn : ApplyMagicEffectConsumeHandlerPlugIn
 {
     /// <inheritdoc />
@@ -36,7 +38,8 @@ public class SiegePotionConsumeHandlerPlugIn : ApplyMagicEffectConsumeHandlerPlu
         {
             if (await base.ConsumeItemCoreAsync(player, item, targetItem, fruitUsage, effectDefinition).ConfigureAwait(false))
             {
-                await player.InvokeViewPlugInAsync<IConsumeSpecialItemPlugIn>(p => p.ConsumeSpecialItemAsync(item, (ushort)(effectDefinition.Duration?.ConstantValue.Value ?? 0))).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IConsumeSpecialItemPlugIn>(p => p.ConsumeSpecialItemAsync(item,
+                    (ushort)(effectDefinition.Duration?.ConstantValue.Value ?? 0))).ConfigureAwait(false);
                 return true;
             }
         }

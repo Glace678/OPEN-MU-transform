@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// The Soul Barrier Strengthener skill action.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.SoulBarrierStrengSkillAction_Name), Description = nameof(PlugInResources.SoulBarrierStrengSkillAction_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.SoulBarrierStrengSkillAction_Name),
+    Description = nameof(PlugInResources.SoulBarrierStrengSkillAction_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("05fdea2a-ac92-4b2c-8305-001e97ec26a8")]
 public class SoulBarrierStrengSkillAction : TargetedSkillDefaultPlugin
 {
@@ -74,7 +76,8 @@ public class SoulBarrierStrengSkillAction : TargetedSkillDefaultPlugin
             // target position might be out of sync so we send the current coordinates to the client again.
             if (!(target is ISupportWalk { IsWalking: true }))
             {
-                await player.InvokeViewPlugInAsync<IObjectMovedPlugIn>(p => p.ObjectMovedAsync(target, MoveType.Instant)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IObjectMovedPlugIn>(p => p.ObjectMovedAsync(target,
+                    MoveType.Instant)).ConfigureAwait(false);
             }
 
             return;
@@ -106,6 +109,7 @@ public class SoulBarrierStrengSkillAction : TargetedSkillDefaultPlugin
         }
 
         await AttackableExtensions.ApplyMagicEffectAsync(target, player, skillEntry).ConfigureAwait(false);
-        await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(player, target, skill, true), true).ConfigureAwait(false);
+        await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(player, target,
+            skill, true), true).ConfigureAwait(false);
     }
 }

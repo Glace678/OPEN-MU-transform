@@ -163,7 +163,8 @@ public static class CastleSiegeGuildSelector
             .GetGuildIdAsync(persistentGuildId)
             .ConfigureAwait(false);
         if (runtimeGuildId == 0
-            || await gameServerContext.GuildServer.GetGuildAsync(runtimeGuildId).ConfigureAwait(false) is not { Name: { Length: > 0 } guildName })
+            || await gameServerContext.GuildServer.GetGuildAsync(runtimeGuildId)
+                .ConfigureAwait(false) is not { Name: { Length: > 0 } guildName })
         {
             return;
         }

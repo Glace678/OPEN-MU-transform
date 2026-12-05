@@ -170,7 +170,8 @@ internal class ChatClient : IChatClient
     }
 
     /// <inheritdoc/>
-    public async ValueTask SendChatRoomClientUpdateAsync(byte updatedClientId, string updatedClientName, ChatRoomClientUpdateType updateType)
+    public async ValueTask SendChatRoomClientUpdateAsync(byte updatedClientId, string updatedClientName,
+        ChatRoomClientUpdateType updateType)
     {
         if (this._connection is not { Connected: true } connection)
         {

@@ -1,6 +1,6 @@
 # ImmediateRenderer (IR::) Architecture & Task Documentation
 
-This document provides a technical specification of the **ImmediateRenderer (`IR::`) Subsystem** (`Render/Core/ImmediateRenderer.h` and `Render/Core/ImmediateRenderer.cpp`), detailing its primitive decomposition math, dynamic vertex ring-buffer architecture, RHI integration, and complete task milestone history.
+This document provides a technical specification of the **ImmediateRenderer (`IR::`) Subsystem** (`../../src/source/Render/Core/ImmediateRenderer.h` and `../../src/source/Render/Core/ImmediateRenderer.cpp`), detailing its primitive decomposition math, dynamic vertex ring-buffer architecture, RHI integration, and complete task milestone history.
 
 ---
 
@@ -151,7 +151,7 @@ The `ImmediateRenderer` handles all dynamic 2D and un-instanced 3D dynamic geome
 
 | Category | Primary Source Files | Usage |
 |---|---|---|
-| **2D UI & Textures** | `Render/Textures/ZzzOpenglUtil.cpp`<br>`Sprites/Sprite.cpp` | `RenderBitmap`, `RenderColor`, `RenderQuad`, button states, window frames. |
-| **Physics & Cloth** | `Engine/Physics/PhysicsManager.cpp` | `CPhysicsCloth::RenderFace` (character capes, flags, banners). |
-| **Particles & Effects** | `Effects/ZzzEffectJoint.cpp`<br>`Effects/ZzzEffectBlurSpark.cpp` | Weapon trail blurs, magic skill sparks, aura rings. |
-| **Shadows & Terrain** | `Models/ShadowVolume.cpp`<br>`Terrain/CSWaterTerrain.cpp` | Planar shadow polygons and water surface quad meshes. |
+| **2D UI & Textures** | `../../src/source/Render/Textures/ZzzOpenglUtil.cpp`<br>`../../src/source/Render/Sprites/Sprite.cpp` | `RenderBitmap`, `RenderColor`, `RenderQuad`, button states, window frames. |
+| **Physics & Cloth** | `../../src/source/Engine/Physics/PhysicsManager.cpp` | `CPhysicsCloth::RenderFace` (character capes, flags, banners). |
+| **Particles & Effects** | `../../src/source/Render/Effects/ZzzEffectJoint.cpp`<br>`../../src/source/Render/Effects/ZzzEffectBlurSpark.cpp` | Weapon trail blurs, magic skill sparks, aura rings. |
+| **Shadows & Terrain** | `../../src/source/Render/Models/ShadowVolume.cpp`<br>`../../src/source/Render/Terrain/CSWaterTerrain.cpp` | Planar shadow polygons and water surface quad meshes. |

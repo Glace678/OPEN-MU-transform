@@ -26,8 +26,10 @@ public class TradeButtonAction : BaseTradeAction
             return;
         }
 
-        var success = (tradeButtonState == TradeButtonState.Checked && await trader.PlayerState.TryAdvanceToAsync(PlayerState.TradeButtonPressed).ConfigureAwait(false))
-                      || (tradeButtonState == TradeButtonState.Unchecked && await trader.PlayerState.TryAdvanceToAsync(PlayerState.TradeOpened).ConfigureAwait(false));
+        var success = (tradeButtonState == TradeButtonState.Checked
+            && await trader.PlayerState.TryAdvanceToAsync(PlayerState.TradeButtonPressed).ConfigureAwait(false))
+                      || (tradeButtonState == TradeButtonState.Unchecked
+                          && await trader.PlayerState.TryAdvanceToAsync(PlayerState.TradeOpened).ConfigureAwait(false));
         if (!success)
         {
             return;
@@ -50,7 +52,8 @@ public class TradeButtonAction : BaseTradeAction
 
                 await this.CancelTradeAsync(tradingPartner, false).ConfigureAwait(false);
                 await this.CancelTradeAsync(trader, false).ConfigureAwait(false);
-                (trader as Player)?.Logger.LogDebug($"Cancelled the trade because of unfinished state. trader: {trader.Name}, partner:{tradingPartner.Name}");
+                (trader as Player)?.Logger.LogDebug(
+                    $"Cancelled the trade because of unfinished state. trader: {trader.Name}, partner:{tradingPartner.Name}");
             }
 
             await trader.InvokeViewPlugInAsync<ITradeFinishedPlugIn>(p => p.TradeFinishedAsync(result)).ConfigureAwait(false);
@@ -58,7 +61,8 @@ public class TradeButtonAction : BaseTradeAction
         }
         else if (tradingPartner is not null)
         {
-            await tradingPartner.InvokeViewPlugInAsync<IChangeTradeButtonStatePlugIn>(p => p.ChangeTradeButtonStateAsync(tradeButtonState)).ConfigureAwait(false);
+            await tradingPartner.InvokeViewPlugInAsync<IChangeTradeButtonStatePlugIn>(
+                p => p.ChangeTradeButtonStateAsync(tradeButtonState)).ConfigureAwait(false);
         }
         else
         {
@@ -126,7 +130,8 @@ public class TradeButtonAction : BaseTradeAction
         {
             context.Allowed = false;
             partnerContext.Allowed = false;
-            (trader as Player)?.Logger.LogDebug($"Unexpected player states. {trader.Name}:{trader.PlayerState}, {tradingPartner.Name}:{tradingPartner.PlayerState}");
+            (trader as Player)?.Logger.LogDebug(
+                $"Unexpected player states. {trader.Name}:{trader.PlayerState}, {tradingPartner.Name}:{tradingPartner.PlayerState}");
             return TradeResult.Cancelled;
         }
 
@@ -136,7 +141,8 @@ public class TradeButtonAction : BaseTradeAction
         this.AttachItemsToPersistenceContext(traderItems, itemContext);
         this.AttachItemsToPersistenceContext(tradePartnerItems, itemContext);
 
-        if (!await TryAddItemsOfTradingPartnerAsync(trader).ConfigureAwait(false) || !await TryAddItemsOfTradingPartnerAsync(tradingPartner).ConfigureAwait(false))
+        if (!await TryAddItemsOfTradingPartnerAsync(trader).ConfigureAwait(false)
+            || !await TryAddItemsOfTradingPartnerAsync(tradingPartner).ConfigureAwait(false))
         {
             // TODO: Maybe notify which player has the full inventory.
             await this.SendMessageAsync(trader, nameof(PlayerMessage.InventoryFull)).ConfigureAwait(false);
@@ -178,7 +184,9 @@ public class TradeButtonAction : BaseTradeAction
                 await this.SendMessageAsync(tradingPartner, nameof(PlayerMessage.UnexpectedErrorDuringClosingTrade)).ConfigureAwait(false);
                 context.Allowed = false;
                 partnerContext.Allowed = false;
-                (trader as Player)?.Logger.LogError("Trade commit SaveChangesAsync returned false for {Trader} and {Partner}.", trader.Name, tradingPartner.Name);
+                (trader as Player)?.Logger.LogError(
+                    "Trade commit SaveChangesAsync returned false for {Trader} and {Partner}.", trader.Name,
+                    tradingPartner.Name);
                 return TradeResult.Cancelled;
             }
 
@@ -196,7 +204,8 @@ public class TradeButtonAction : BaseTradeAction
             this.AttachItemsToPersistenceContext(traderItems, tradingPartner.PersistenceContext);
             this.AttachItemsToPersistenceContext(tradePartnerItems, trader.PersistenceContext);
 
-            await tradingPartner.InvokeViewPlugInAsync<IChangeTradeButtonStatePlugIn>(p => p.ChangeTradeButtonStateAsync(TradeButtonState.Checked)).ConfigureAwait(false);
+            await tradingPartner.InvokeViewPlugInAsync<IChangeTradeButtonStatePlugIn>(
+                p => p.ChangeTradeButtonStateAsync(TradeButtonState.Checked)).ConfigureAwait(false);
             this.ResetTradeState(tradingPartner);
             this.ResetTradeState(trader);
             this.CallPlugIn(traderItems, trader, tradingPartner);
@@ -233,7 +242,8 @@ public class TradeButtonAction : BaseTradeAction
             await this.SendMessageAsync(tradingPartner, nameof(PlayerMessage.UnexpectedErrorDuringClosingTrade)).ConfigureAwait(false);
             context.Allowed = false;
             partnerContext.Allowed = false;
-            (trader as Player)?.Logger.LogError(exception, $"An unexpected error occured during closing the trade. trader: {trader.Name}, partner:{tradingPartner.Name}");
+            (trader as Player)?.Logger.LogError(exception,
+                $"An unexpected error occured during closing the trade. trader: {trader.Name}, partner:{tradingPartner.Name}");
             return TradeResult.Cancelled;
         }
     }

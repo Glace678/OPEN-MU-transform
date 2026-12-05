@@ -13,9 +13,12 @@ using MUnique.OpenMU.PlugIns;
 /// Saves the progress of players periodically when their status is 'EnteredWorld'.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.PeriodicSaveProgressPlugIn_Name), Description = nameof(PlugInResources.PeriodicSaveProgressPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.PeriodicSaveProgressPlugIn_Name),
+    Description = nameof(PlugInResources.PeriodicSaveProgressPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("CEBBD5BD-B0DF-4768-816D-AF8DF78888B2")]
-public class PeriodicSaveProgressPlugIn : IPeriodicTaskPlugIn, ISupportCustomConfiguration<PeriodicSaveProgressPlugInConfiguration>, ISupportDefaultCustomConfiguration
+public class PeriodicSaveProgressPlugIn : IPeriodicTaskPlugIn,
+    ISupportCustomConfiguration<PeriodicSaveProgressPlugInConfiguration>, ISupportDefaultCustomConfiguration
 {
     private readonly ConditionalWeakTable<GameContext, ContextSaveState> _contextStates = new();
     private long _forceStartGeneration;
@@ -54,7 +57,8 @@ public class PeriodicSaveProgressPlugIn : IPeriodicTaskPlugIn, ISupportCustomCon
                     }
                     else
                     {
-                        player.Logger.LogDebug("Skipping saving the progress periodically for player '{player}' because the state is {state}", player, player.PlayerState.CurrentState);
+                        player.Logger.LogDebug(
+                            "Skipping saving the progress periodically for player '{player}' because the state is {state}", player, player.PlayerState.CurrentState);
                     }
                 }
                 catch (Exception ex)

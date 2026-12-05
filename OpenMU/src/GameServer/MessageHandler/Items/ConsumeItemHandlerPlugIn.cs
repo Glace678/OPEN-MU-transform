@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for item consume packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ConsumeItemHandlerPlugIn_Name), Description = nameof(PlugInResources.ConsumeItemHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ConsumeItemHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.ConsumeItemHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("53992288-0d11-49df-98a3-2912b7616558")]
 [MinimumClient(5, 0, ClientLanguage.Invariant)]
 internal class ConsumeItemHandlerPlugIn : IPacketHandlerPlugIn
@@ -32,7 +33,8 @@ internal class ConsumeItemHandlerPlugIn : IPacketHandlerPlugIn
     public async ValueTask HandlePacketAsync(Player player, Memory<byte> packet)
     {
         ConsumeItemRequest message = packet;
-        await this._consumeAction.HandleConsumeRequestAsync(player, message.ItemSlot, message.TargetSlot, Convert(message.FruitConsumption)).ConfigureAwait(false);
+        await this._consumeAction.HandleConsumeRequestAsync(player, message.ItemSlot, message.TargetSlot,
+            Convert(message.FruitConsumption)).ConfigureAwait(false);
     }
 
     private static FruitUsage Convert(ConsumeItemRequest.FruitUsage fruitConsumption)

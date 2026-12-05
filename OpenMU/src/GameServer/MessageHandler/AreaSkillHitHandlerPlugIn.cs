@@ -17,7 +17,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for area skill hit packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.AreaSkillHitHandlerPlugIn_Name), Description = nameof(PlugInResources.AreaSkillHitHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.AreaSkillHitHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.AreaSkillHitHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("2f5848fd-a1bd-488b-84b3-fd88bdef5ac8")]
 [MinimumClient(1, 0, ClientLanguage.Invariant)]
 internal class AreaSkillHitHandlerPlugIn : IPacketHandlerPlugIn
@@ -65,7 +67,8 @@ internal class AreaSkillHitHandlerPlugIn : IPacketHandlerPlugIn
             for (int i = 0; i < targetCount; i++)
             {
                 var targetInfo = message[i];
-                var (isHitValid, increaseCounter) = player.SkillHitValidator.IsHitValid(skillId, targetInfo.AnimationCounter, message.HitCounter);
+                var (isHitValid, increaseCounter) = player.SkillHitValidator.IsHitValid(skillId,
+                    targetInfo.AnimationCounter, message.HitCounter);
                 increaseCounterAfterLoop |= increaseCounter;
                 if (!isHitValid)
                 {
@@ -85,7 +88,8 @@ internal class AreaSkillHitHandlerPlugIn : IPacketHandlerPlugIn
                     {
                         // Client may be out of sync (or it's an hacker attempt),
                         // so we tell him the object is out of scope - this should prevent further attempts to attack it.
-                        await player.InvokeViewPlugInAsync<IObjectsOutOfScopePlugIn>(p => p.ObjectsOutOfScopeAsync(target.GetAsEnumerable())).ConfigureAwait(false);
+                        await player.InvokeViewPlugInAsync<IObjectsOutOfScopePlugIn>(p => p.ObjectsOutOfScopeAsync(
+                            target.GetAsEnumerable())).ConfigureAwait(false);
                     }
                 }
             }

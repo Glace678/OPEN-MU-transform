@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Packet handler for the messages about chat commands (0xF5 identifier).
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ChatCommandGroupHandlerPlugIn_Name), Description = nameof(PlugInResources.ChatCommandGroupHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ChatCommandGroupHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.ChatCommandGroupHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("2F1B5B26-2E22-4E7D-9C8B-1C6E5B7A9D40")]
 [MinimumClient(106, 3, ClientLanguage.Invariant)]
 internal class ChatCommandGroupHandlerPlugIn : GroupPacketHandlerPlugIn

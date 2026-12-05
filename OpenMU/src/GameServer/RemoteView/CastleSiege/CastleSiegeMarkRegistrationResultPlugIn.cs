@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// which forwards mark registration results to the game client.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeMarkRegistrationResultPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeMarkRegistrationResultPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeMarkRegistrationResultPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeMarkRegistrationResultPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("12ED701D-B865-4D2B-B044-445E662BFE0E")]
 public class CastleSiegeMarkRegistrationResultPlugIn : ICastleSiegeMarkRegistrationResultPlugIn
 {

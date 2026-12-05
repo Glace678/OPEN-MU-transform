@@ -13,7 +13,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("2BFC9464-4B76-4D76-8CE1-69B712B65E6C")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.NoticeChatCommandPlugIn_Name), Description = nameof(PlugInResources.NoticeChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.NoticeChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.NoticeChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(CommandKey, CharacterStatus.GameMaster)]
 public class NoticeChatCommandPlugIn : IChatCommandPlugIn
 {

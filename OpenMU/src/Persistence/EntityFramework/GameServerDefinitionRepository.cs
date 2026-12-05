@@ -36,7 +36,8 @@ internal class GameServerDefinitionRepository : CachingGenericRepository<GameSer
             var entityEntry = currentContext.Entry(obj);
             foreach (var collection in entityEntry.Collections.Where(c => !c.IsLoaded && c.Metadata is INavigation))
             {
-                await this.LoadCollectionAsync(entityEntry, (INavigation)collection.Metadata, currentContext, cancellationToken).ConfigureAwait(false);
+                await this.LoadCollectionAsync(entityEntry, (INavigation)collection.Metadata, currentContext,
+                    cancellationToken).ConfigureAwait(false);
                 collection.IsLoaded = true;
             }
 

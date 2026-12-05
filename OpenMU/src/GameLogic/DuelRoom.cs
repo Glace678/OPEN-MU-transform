@@ -249,12 +249,15 @@ public sealed class DuelRoom : AsyncDisposable
             for (int i = 5; i > 0; i--)
             {
                 var seconds = i;
-                await this.AllPlayers.ForEachAsync(p => p.ShowLocalizedGoldenMessageAsync(nameof(PlayerMessage.DuelBattleBeginsInSecondsFormat), seconds)).ConfigureAwait(false);
+                await this.AllPlayers.ForEachAsync(p => p.ShowLocalizedGoldenMessageAsync(nameof(
+                    PlayerMessage.DuelBattleBeginsInSecondsFormat), seconds)).ConfigureAwait(false);
                 await Task.Delay(1000, cancellationToken).ConfigureAwait(false);
             }
 
-            await this.Requester.InvokeViewPlugInAsync<IShowDuelRequestResultPlugIn>(p => p.ShowDuelRequestResultAsync(DuelStartResult.Success, this.Opponent)).ConfigureAwait(false);
-            await this.Opponent.InvokeViewPlugInAsync<IShowDuelRequestResultPlugIn>(p => p.ShowDuelRequestResultAsync(DuelStartResult.Success, this.Requester)).ConfigureAwait(false);
+            await this.Requester.InvokeViewPlugInAsync<IShowDuelRequestResultPlugIn>(p => p.ShowDuelRequestResultAsync(
+                DuelStartResult.Success, this.Opponent)).ConfigureAwait(false);
+            await this.Opponent.InvokeViewPlugInAsync<IShowDuelRequestResultPlugIn>(p => p.ShowDuelRequestResultAsync(
+                DuelStartResult.Success, this.Requester)).ConfigureAwait(false);
 
             await this.Requester.InvokeViewPlugInAsync<IShowDuelScoreUpdatePlugIn>(p => p.UpdateScoreAsync(this)).ConfigureAwait(false);
             await this.Opponent.InvokeViewPlugInAsync<IShowDuelScoreUpdatePlugIn>(p => p.UpdateScoreAsync(this)).ConfigureAwait(false);
@@ -369,7 +372,8 @@ public sealed class DuelRoom : AsyncDisposable
         await player.InvokeViewPlugInAsync<IShowDuelScoreUpdatePlugIn>(p => p.UpdateScoreAsync(this)).ConfigureAwait(false);
 
         // send spectator list to this player
-        await player.InvokeViewPlugInAsync<IDuelSpectatorListUpdatePlugIn>(p => p.UpdateSpectatorListAsync(spectators)).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<IDuelSpectatorListUpdatePlugIn>(p => p.UpdateSpectatorListAsync(spectators))
+            .ConfigureAwait(false);
 
         // send spectator added to all spectators of the same room
         for (int i = spectators.Length - 1; i >= 0; i--)
@@ -396,7 +400,8 @@ public sealed class DuelRoom : AsyncDisposable
         if (startResult == DuelStartResult.Refused)
         {
             this.State = DuelState.DuelRefused;
-            await this.Requester.InvokeViewPlugInAsync<IShowDuelRequestResultPlugIn>(p => p.ShowDuelRequestResultAsync(startResult, this.Opponent)).ConfigureAwait(false);
+            await this.Requester.InvokeViewPlugInAsync<IShowDuelRequestResultPlugIn>(p => p.ShowDuelRequestResultAsync(
+                startResult, this.Opponent)).ConfigureAwait(false);
         }
         else if (startResult != DuelStartResult.Undefined)
         {
@@ -404,8 +409,10 @@ public sealed class DuelRoom : AsyncDisposable
             await this.Requester.InvokeViewPlugInAsync<IDuelEndedPlugIn>(p => p.DuelEndedAsync()).ConfigureAwait(false);
             await this.Opponent.InvokeViewPlugInAsync<IDuelEndedPlugIn>(p => p.DuelEndedAsync()).ConfigureAwait(false);
 
-            await this.Requester.InvokeViewPlugInAsync<IShowDuelRequestResultPlugIn>(p => p.ShowDuelRequestResultAsync(startResult, this.Opponent)).ConfigureAwait(false);
-            await this.Opponent.InvokeViewPlugInAsync<IShowDuelRequestResultPlugIn>(p => p.ShowDuelRequestResultAsync(startResult, this.Requester)).ConfigureAwait(false);
+            await this.Requester.InvokeViewPlugInAsync<IShowDuelRequestResultPlugIn>(p => p.ShowDuelRequestResultAsync(
+                startResult, this.Opponent)).ConfigureAwait(false);
+            await this.Opponent.InvokeViewPlugInAsync<IShowDuelRequestResultPlugIn>(p => p.ShowDuelRequestResultAsync(
+                startResult, this.Requester)).ConfigureAwait(false);
         }
         else
         {
@@ -472,12 +479,14 @@ public sealed class DuelRoom : AsyncDisposable
     {
         var winner = this.ScoreRequester > this.ScoreOpponent ? this.Requester : this.Opponent;
         var loser = this.Requester == winner ? this.Opponent : this.Requester;
-        await this.AllPlayers.ForEachAsync(player => player.InvokeViewPlugInAsync<IDuelFinishedPlugIn>(p => p.DuelFinishedAsync(winner, loser))).ConfigureAwait(false);
+        await this.AllPlayers.ForEachAsync(player => player.InvokeViewPlugInAsync<IDuelFinishedPlugIn>(
+            p => p.DuelFinishedAsync(winner, loser))).ConfigureAwait(false);
     }
 
     private async ValueTask SendCurrentStateToAllPlayersAsync()
     {
-        await this.AllPlayers.ForEachAsync(p => p.InvokeViewPlugInAsync<IShowDuelScoreUpdatePlugIn>(p => p.UpdateScoreAsync(this))).ConfigureAwait(false);
+        await this.AllPlayers.ForEachAsync(p => p.InvokeViewPlugInAsync<IShowDuelScoreUpdatePlugIn>(
+            p => p.UpdateScoreAsync(this))).ConfigureAwait(false);
 
         for (var index = this.Spectators.Count - 1; index >= 0; index--)
         {
@@ -492,7 +501,8 @@ public sealed class DuelRoom : AsyncDisposable
         await this.Requester.ResetPetBehaviorAsync().ConfigureAwait(false);
 
         await this.ResetAndDisposeAsync(DuelStartResult.Undefined).ConfigureAwait(false);
-        await this.AllPlayers.ForEachAsync(player => player.InvokeViewPlugInAsync<IDuelEndedPlugIn>(p => p.DuelEndedAsync())).ConfigureAwait(false);
+        await this.AllPlayers.ForEachAsync(player => player.InvokeViewPlugInAsync<IDuelEndedPlugIn>(
+            p => p.DuelEndedAsync())).ConfigureAwait(false);
     }
 
     private async ValueTask FinishDuelAsync()

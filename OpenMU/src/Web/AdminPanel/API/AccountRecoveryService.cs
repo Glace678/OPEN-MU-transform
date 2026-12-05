@@ -56,7 +56,8 @@ public static class AccountRecoveryService
     /// <param name="recoveryCode">The owned recovery credential.</param>
     /// <param name="newPassword">The validated new password.</param>
     /// <returns>The replacement recovery code only after a successful atomic update, otherwise null.</returns>
-    public static async Task<string?> ResetAsync(IAccountCredentialContext context, string loginName, string recoveryCode, string newPassword)
+    public static async Task<string?> ResetAsync(IAccountCredentialContext context, string loginName,
+        string recoveryCode, string newPassword)
     {
         if (!TryHashCode(recoveryCode, out var suppliedHash))
         {

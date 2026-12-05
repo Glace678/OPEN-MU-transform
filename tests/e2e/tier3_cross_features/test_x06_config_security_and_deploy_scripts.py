@@ -29,7 +29,7 @@ class TestX06ConfigSecurityAndDeployScripts(unittest.TestCase):
         self.assertTrue(audit["is_ps51_compatible"])
 
     def test_sidecar_script_and_config_cleanup_chain(self):
-        client_script = os.path.join(self.REPO_ROOT, "start_client.ps1")
+        client_script = os.path.join(self.REPO_ROOT, "tools", "ops", "start_client.ps1")
         audit = SecurityScanner.audit_sidecar_credentials_lifecycle(client_script)
         self.assertTrue(audit["exists"])
         self.assertTrue(audit["has_finally_cleanup"])

@@ -1,3 +1,8 @@
+// 职责：25 Hz 固定步长效果模拟和帧间重放。
+// 入口：Run、Clock::Advance、Record。
+// 上游：主场景更新与同步特效派发。
+// 下游：仅重放可见的光照和广告板命令。
+// 不变量：地图世代和发射器身份有效才重放；随机逻辑不重跑。
 #pragma once
 
 #include <algorithm>
@@ -26,14 +31,18 @@ public:
             return 0;
         }
         previous = now;
-        if (now - last >= Period * 6.) last = (std::floor(now / Period) - 5.) * Period;
-        int n = static_cast<int>(std::floor((now - last + 1.e-6) / Period));
-        for (int i = 0; i < n; ++i)
+        constexpr int maxCatchUpSteps = 5;
+        constexpr double tickRoundingMs = 1.e-6;
+        if (now - last >= Period * (maxCatchUpSteps + 1))
+            last = (std::floor(now / Period) - maxCatchUpSteps) * Period;
+
+        const int stepCount = static_cast<int>(std::floor((now - last + tickRoundingMs) / Period));
+        for (int i = 0; i < stepCount; ++i)
         {
             last += Period;
-            step(last, i + 1 == n);
+            step(last, i + 1 == stepCount);
         }
-        return n;
+        return stepCount;
     }
     float Blend(double now) const { return static_cast<float>(std::clamp((now - last) / Period, 0., 1.)); }
 private:

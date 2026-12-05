@@ -17,7 +17,9 @@ using MUnique.OpenMU.PlugIns;
 /// The extended implementation of the <see cref="IUpdateCharacterStatsPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.UpdateCharacterStatsExtendedPlugIn_Name), Description = nameof(PlugInResources.UpdateCharacterStatsExtendedPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.UpdateCharacterStatsExtendedPlugIn_Name),
+    Description = nameof(PlugInResources.UpdateCharacterStatsExtendedPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("851C4579-FB3D-454C-A238-217542E8E6B8")]
 [MinimumClient(106, 3, ClientLanguage.Invariant)]
 public class UpdateCharacterStatsExtendedPlugIn : IUpdateCharacterStatsPlugIn
@@ -34,7 +36,8 @@ public class UpdateCharacterStatsExtendedPlugIn : IUpdateCharacterStatsPlugIn
     public async ValueTask UpdateCharacterStatsAsync()
     {
         var connection = this._player.Connection;
-        if (connection is null || this._player.Account is null || this._player.Attributes is not { } attributes || this._player.SelectedCharacter is not { } selectedCharacter)
+        if (connection is null || this._player.Account is null || this._player.Attributes is not { } attributes
+            || this._player.SelectedCharacter is not { } selectedCharacter)
         {
             return;
         }
@@ -43,7 +46,8 @@ public class UpdateCharacterStatsExtendedPlugIn : IUpdateCharacterStatsPlugIn
         var nextLevelExp = expTable.Length > 0
             ? (ulong)expTable[Math.Clamp((int)attributes[Stats.Level] + 1, 0, expTable.Length - 1)]
             : 0UL;
-        var maxAttackSpeed = this._player.GameContext.Configuration.Attributes.FirstOrDefault(a => a == Stats.AttackSpeed)?.MaximumValue ?? 200;
+        var maxAttackSpeed = this._player.GameContext.Configuration.Attributes.FirstOrDefault(
+            a => a == Stats.AttackSpeed)?.MaximumValue ?? 200;
         await connection.SendCharacterInformationExtendedAsync(
                 this._player.Position.X,
                 this._player.Position.Y,

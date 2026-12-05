@@ -14,7 +14,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("B3DE58F3-B604-4F59-9122-E686AD90BE7B")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.MoveMonsterChatCommand_Name), Description = nameof(PlugInResources.MoveMonsterChatCommand_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.MoveMonsterChatCommand_Name),
+    Description = nameof(PlugInResources.MoveMonsterChatCommand_Description), ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(MoveMonsterCommandArgs), CharacterStatus.GameMaster)]
 internal class MoveMonsterChatCommand : ChatCommandPlugInBase<MoveMonsterCommandArgs>
 {

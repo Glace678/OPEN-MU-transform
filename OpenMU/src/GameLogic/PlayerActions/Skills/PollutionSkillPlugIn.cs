@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// Handles the pollution skill (book of lagle) of the summoner class. Based on a chance, it may push the targets 2 squares away from the attacker.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.PollutionSkillPlugIn_Name), Description = nameof(PlugInResources.PollutionSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.PollutionSkillPlugIn_Name),
+    Description = nameof(PlugInResources.PollutionSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("97BE0BFD-C55C-4E68-9B2D-12156825481A")]
 public class PollutionSkillPlugIn : IAreaSkillPlugIn
 {
@@ -23,7 +24,8 @@ public class PollutionSkillPlugIn : IAreaSkillPlugIn
     public short Key => 225;
 
     /// <inheritdoc />
-    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry, Point targetAreaCenter, HitInfo? hitInfo)
+    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry,
+        Point targetAreaCenter, HitInfo? hitInfo)
     {
         if (!target.IsAlive
             || target is not IMovable movableTarget

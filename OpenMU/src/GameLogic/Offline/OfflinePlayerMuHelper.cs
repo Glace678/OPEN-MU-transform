@@ -59,11 +59,15 @@ public sealed class OfflinePlayerMuHelper : AsyncDisposable
 
         if (config is null)
         {
-            this._player.Logger.LogDebug("Offline player started for {CharacterName} without a valid MU Helper configuration.", this._player.Name);
+            this._player.Logger.LogDebug(
+                "Offline player started for {CharacterName} without a valid MU Helper configuration.",
+                this._player.Name);
         }
         else
         {
-            this._player.Logger.LogDebug("Offline player configuration for {CharacterName}: MuHelperSettings={Settings}.", this._player.Name, config);
+            this._player.Logger.LogDebug(
+                "Offline player configuration for {CharacterName}: MuHelperSettings={Settings}.", this._player.Name,
+                config);
         }
 
         this._deathHandler = (_, e) => this.OnPlayerDied(e);
@@ -102,7 +106,8 @@ public sealed class OfflinePlayerMuHelper : AsyncDisposable
             }
             catch (Exception ex)
             {
-                this._player.Logger.LogError(ex, "Error in offline player helper loop task for {AccountLoginName}.", this._player.AccountLoginName);
+                this._player.Logger.LogError(ex, "Error in offline player helper loop task for {AccountLoginName}.",
+                    this._player.AccountLoginName);
             }
         }
 

@@ -56,13 +56,13 @@ In legacy client code, camera, world, and projection matrices were maintained on
 ### Unified Projection Matrix Construction
 
 > [!NOTE]
-> All 3D cameras (world view, 3D UI item preview panels, photo viewers) construct perspective matrices via `BuildPerspectiveProjection()` (`Render/Core/RenderConfig.cpp`), ensuring consistent clip-space depth calculations across all rendering passes.
+> All 3D cameras (world view, 3D UI item preview panels, photo viewers) construct perspective matrices via `BuildPerspectiveProjection()` (`../../src/source/Render/Core/RenderConfig.cpp`), ensuring consistent clip-space depth calculations across all rendering passes.
 
 ---
 
 ## 3. Immediate Renderer (`IR::`) & Primitive Decomposition
 
-For UI controls, health bars, 2D sprites, particles, and dynamic lines, the engine provides the `ImmediateRenderer` (`IR::`) subsystem ([`Render/Core/ImmediateRenderer.cpp`](../../src/source/Render/Core/ImmediateRenderer.cpp)).
+For UI controls, health bars, 2D sprites, particles, and dynamic lines, the engine provides the `ImmediateRenderer` (`IR::`) subsystem ([`../../src/source/Render/Core/ImmediateRenderer.cpp`](../../src/source/../../src/source/Render/Core/ImmediateRenderer.cpp)).
 
 ### Primitive Topology Decomposition
 
@@ -115,7 +115,7 @@ To prevent technical debt and ensure cross-platform driver compatibility, the cl
 
 ### Automated Build-Time Verification Guard
 
-The build system executes [`CLIENT/Tools/check_gl_wrapper_monopoly.py`](../../Tools/check_gl_wrapper_monopoly.py) as an automatic custom target before compiling `MuClient`.
+The build system executes [`../../tools/check_gl_wrapper_monopoly.py`](../../tools/check_gl_wrapper_monopoly.py) as an automatic custom target before compiling `MuClient`.
 
 ```mermaid
 flowchart TD
@@ -136,4 +136,4 @@ All texture operations are encapsulated behind the RHI layer:
 - **Dynamic Streaming**: UI fonts, dynamic minimaps, and reconnect dialogs update sub-regions of textures using `RHI::UpdateTexture`.
 - **Pixel Readback**: Two separate readback functions exist behind the RHI:
   - `RHI::ReadColorFramebuffer` — used by screenshot export and the reconnect-dialog background blur. Returns top-down row order regardless of backend.
-  - `RHI::ReadDepthPixel` — called by `CameraProjection::TestDepthBuffer`, which is **dead code**. Its only caller is `RenderSun()` (`Render/Terrain/ZzzLodTerrain.cpp`), which has zero call sites anywhere in the tree and whose own sprite draw is commented out. A single-pixel `glReadPixels` is a full CPU-blocks-until-GPU-drains sync and would be a serious stall if it ran — it does not. Re-verified 2026-08-12 while hunting a frame-time spike; see [glperf §Corrections](glperf/README.md#corrections-to-the-source-analysis). Note: `RHI::ReadPixels` does **not** exist as a function.
+  - `RHI::ReadDepthPixel` — called by `CameraProjection::TestDepthBuffer`, which is **dead code**. Its only caller is `RenderSun()` (`../../src/source/Render/Terrain/ZzzLodTerrain.cpp`), which has zero call sites anywhere in the tree and whose own sprite draw is commented out. A single-pixel `glReadPixels` is a full CPU-blocks-until-GPU-drains sync and would be a serious stall if it ran — it does not. Re-verified 2026-08-12 while hunting a frame-time spike; see [glperf §Corrections](glperf/README.md#corrections-to-the-source-analysis). Note: `RHI::ReadPixels` does **not** exist as a function.

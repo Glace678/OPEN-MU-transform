@@ -14,7 +14,8 @@ using MUnique.OpenMU.PlugIns;
 /// Packet handler for vault pin set packets (0x83, 0x01 identifier).
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.SetVaultPinPlugIn_Name), Description = nameof(PlugInResources.SetVaultPinPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.SetVaultPinPlugIn_Name), Description = nameof(
+    PlugInResources.SetVaultPinPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("A4C4CD69-6E28-4088-B533-CD63589D3CCA")]
 [BelongsToGroup(VaultLockGroupPlugIn.GroupKey)]
 internal class SetVaultPinPlugIn : ISubPacketHandlerPlugIn
@@ -36,6 +37,7 @@ internal class SetVaultPinPlugIn : ISubPacketHandlerPlugIn
         }
 
         SetVaultPin message = packet;
-        await this._setVaultPinAction.SetPinAsync(player, message.Pin.ToString(System.Globalization.CultureInfo.InvariantCulture), message.Password).ConfigureAwait(false);
+        await this._setVaultPinAction.SetPinAsync(player, message.Pin.ToString(
+            System.Globalization.CultureInfo.InvariantCulture), message.Password).ConfigureAwait(false);
     }
 }

@@ -56,6 +56,8 @@ public class NpcItemRegistrationRule
     /// <summary>
     /// Gets or sets the <see cref="DropItemGroup"/> used to generate the item reward drop.
     /// </summary>
-    [Display(Name = "Reward Drop Item Group", Description = "The DropItemGroup used to generate the item reward drop. If empty, no item drops (Zen reward only).")]
+    [Display(Name = "Reward Drop Item Group",
+        Description =
+        "The DropItemGroup used to generate the item reward drop. If empty, no item drops (Zen reward only).")]
     public virtual DropItemGroup? RewardDropItemGroup { get; set; }
 }

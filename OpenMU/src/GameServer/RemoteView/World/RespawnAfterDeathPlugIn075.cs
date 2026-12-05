@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IRespawnAfterDeathPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.RespawnAfterDeathPlugIn075_Name), Description = nameof(PlugInResources.RespawnAfterDeathPlugIn075_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.RespawnAfterDeathPlugIn075_Name),
+    Description = nameof(PlugInResources.RespawnAfterDeathPlugIn075_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("FE2D99D4-CA19-4E94-BDF1-B51B463AD28A")]
 [MaximumClient(0, 89, ClientLanguage.Invariant)]
 public class RespawnAfterDeathPlugIn075 : IRespawnAfterDeathPlugIn

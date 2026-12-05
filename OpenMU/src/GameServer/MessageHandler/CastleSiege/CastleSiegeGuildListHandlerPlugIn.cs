@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handles requests for the selected Castle Siege guild list.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeGuildListHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeGuildListHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeGuildListHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeGuildListHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("34BBD48A-1992-4F24-8A9E-6742D18E8C24")]
 internal class CastleSiegeGuildListHandlerPlugIn : IPacketHandlerPlugIn
 {

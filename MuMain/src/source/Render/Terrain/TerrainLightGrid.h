@@ -1,3 +1,8 @@
+// 职责：按行和瓦片组记录精确的脏顶点，支持合并提交范围。
+// 入口：Mark、MarkAll、Consume 与 Paint。
+// 上游：地图光照、特效及两个交替使用的顶点缓冲。
+// 下游：TerrainLighting 与地形 GL 上传。
+// 不变量：未提交的离屏修改不得清除；坐标在 256 见方网格周期回绕。
 #pragma once
 
 #include <algorithm>
@@ -58,44 +63,59 @@ public:
             end = start + n;
         };
         for (int band = 0; band < Groups; ++band)
-        {
-            unsigned dirtyRows = rows[band];
-            unsigned checked = 0, allowed = 0;
-            while (dirtyRows)
-            {
-                const int r = std::countr_zero(dirtyRows);
-                dirtyRows &= dirtyRows - 1;
-                const int y = band * Chunk + r;
-                for (unsigned todo = groups[y] & ~checked; todo; todo &= todo - 1)
-                {
-                    const int g = std::countr_zero(todo);
-                    checked |= 1u << g;
-                    if (visible(g, band)) allowed |= 1u << g;
-                }
-                unsigned process = groups[y] & allowed;
-                groups[y] &= static_cast<std::uint16_t>(~process);
-                while (process)
-                {
-                    const int g = std::countr_zero(process);
-                    process &= process - 1;
-                    auto& mask = bits[y * Groups + g];
-                    unsigned v = mask;
-                    mask = 0;
-                    while (v)
-                    {
-                        const int x = std::countr_zero(v);
-                        const int n = std::countr_one(v >> x);
-                        append(y * Side + g * Chunk + x, n);
-                        v &= ~(((1u << n) - 1u) << x);
-                    }
-                }
-                if (!groups[y]) rows[band] &= static_cast<std::uint16_t>(~(1u << r));
-            }
-        }
-        if (first >= 0) emit(first, end - first);
+            ConsumeBand(band, visible, append);
+        if (first >= 0)
+            emit(first, end - first);
     }
 
 private:
+    template<class Visible, class Append>
+    void ConsumeBand(int band, Visible& visible, Append& append)
+    {
+        unsigned dirtyRows = rows[band];
+        unsigned checked = 0;
+        unsigned allowed = 0;
+        while (dirtyRows)
+        {
+            const int rowInBand = std::countr_zero(dirtyRows);
+            dirtyRows &= dirtyRows - 1;
+            const int y = band * Chunk + rowInBand;
+            for (unsigned todo = groups[y] & ~checked; todo; todo &= todo - 1)
+            {
+                const int group = std::countr_zero(todo);
+                checked |= 1u << group;
+                if (visible(group, band))
+                    allowed |= 1u << group;
+            }
+            ConsumeRow(y, allowed, append);
+            if (!groups[y])
+                rows[band] &= static_cast<std::uint16_t>(~(1u << rowInBand));
+        }
+    }
+
+    template<class Append>
+    void ConsumeRow(int y, unsigned allowed, Append& append)
+    {
+        unsigned pendingGroups = groups[y] & allowed;
+        groups[y] &= static_cast<std::uint16_t>(~pendingGroups);
+        while (pendingGroups)
+        {
+            const int group = std::countr_zero(pendingGroups);
+            pendingGroups &= pendingGroups - 1;
+            auto& mask = bits[y * Groups + group];
+            unsigned pendingVertices = mask;
+            mask = 0;
+            while (pendingVertices)
+            {
+                const int firstColumn = std::countr_zero(pendingVertices);
+                const int count = std::countr_one(pendingVertices >> firstColumn);
+                const int start = y * Side + group * Chunk + firstColumn;
+                append(start, count);
+                pendingVertices &= ~(((1u << count) - 1u) << firstColumn);
+            }
+        }
+    }
+
     std::array<std::uint16_t, Groups> rows{};
     std::array<std::uint16_t, Side> groups{};
     std::array<std::uint16_t, Side * Groups> bits{};

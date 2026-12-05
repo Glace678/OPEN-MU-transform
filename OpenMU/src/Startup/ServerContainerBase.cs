@@ -39,7 +39,9 @@ public abstract class ServerContainerBase : IHostedService
         }
         catch (Exception ex)
         {
-            this._logger.LogError(ex, "Failed to start server container {ContainerType}; rolling back initialized instances.", this.GetType().Name);
+            this._logger.LogError(ex,
+                "Failed to start server container {ContainerType}; rolling back initialized instances.", this.GetType()
+                .Name);
             try
             {
                 await this.StopInnerAsync(default).ConfigureAwait(false);

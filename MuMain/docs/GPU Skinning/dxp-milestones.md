@@ -80,31 +80,31 @@ The milestones below are organized **chronologically in the exact order of imple
 - **Purpose**: Eliminated fixed-function `glAlphaFunc` calls across all 2D and 3D pipelines by passing `u_AlphaRef` uniform to shaders and executing explicit `if (texColor.a < u_AlphaRef) discard;` in fragment shaders.
 
 #### DXP-02 — GPU Acceleration for Item Specular Tiers
-- **Scope**: `Render/Shaders/ItemSpecularShader.cpp` & `ZzzBMD.cpp`.
+- **Scope**: `../../src/source/Render/Shaders/ItemSpecularShader.cpp` & `ZzzBMD.cpp`.
 - **Purpose**: Accelerated all 4 item-specular shine tiers (+7 through +15 equipment) directly on the GPU via `BMDMeshShader` render modes 4–7 (`itemSpecularGpuEligible`). Retired legacy fixed-function shader shims.
 
 #### DXP-03 — Cloth & Cape ImmediateRenderer Port
-- **Scope**: `Engine/Physics/PhysicsManager.cpp`.
+- **Scope**: `../../src/source/Engine/Physics/PhysicsManager.cpp`.
 - **Purpose**: Converted `CPhysicsCloth::RenderFace` from legacy `glBegin(GL_QUADS)` to `ImmediateRenderer` (`IR::`), enabling cape and cloth rendering under modern shader pipelines.
 
 #### DXP-04 — Event Fog SceneUBO Integration
-- **Scope**: `World/GameMaps/GMBattleCastle.cpp`.
+- **Scope**: `../../src/source/World/GameMaps/GMBattleCastle.cpp`.
 - **Purpose**: Integrated map event fog parameters (Battle Castle 2000–2700 range) into `SceneUBO`, restoring event fog visibility for modern shader-rendered geometry.
 
 #### DXP-05 — Kanturu Terrain Pass VBO Migration
-- **Scope**: `World/GameMaps/GM_Kanturu_3rd.cpp` & `ZzzLodTerrain.cpp`.
+- **Scope**: `../../src/source/World/GameMaps/GM_Kanturu_3rd.cpp` & `ZzzLodTerrain.cpp`.
 - **Purpose**: Ported Kanturu-3rd map multi-pass terrain overlay rendering off legacy immediate mode onto modern terrain VBO shader paths.
 
 #### DXP-06 — Planar Shadow Shader Core Profile Rewrite
-- **Scope**: `Render/Shaders/PlanarShadowShader.cpp`.
+- **Scope**: `../../src/source/Render/Shaders/PlanarShadowShader.cpp`.
 - **Purpose**: Rewrote `CPlanarShadowShader` to GLSL 330 core. Replaced fixed-function vertex attributes (`gl_Vertex`, `gl_ModelViewProjectionMatrix`) with modern vertex layout attributes and UBO matrices.
 
 #### DXP-07a — CPU Ortho Matrix Calculation
-- **Scope**: `Render/Textures/ZzzOpenglUtil.cpp`.
+- **Scope**: `../../src/source/Render/Textures/ZzzOpenglUtil.cpp`.
 - **Purpose**: Replaced `glMatrixMode(GL_PROJECTION)` / `glLoadIdentity()` / `glOrtho()` in `BeginBitmap()` with CPU-side orthographic matrix construction uploaded directly to `GlobalUBO`.
 
 #### DXP-07b — CPU Camera Matrix Calculation
-- **Scope**: `Render/Textures/ZzzOpenglUtil.cpp`.
+- **Scope**: `../../src/source/Render/Textures/ZzzOpenglUtil.cpp`.
 - **Purpose**: Replaced `glMatrixMode(GL_MODELVIEW)` / `gluLookAt()` in `BeginOpengl()` with CPU-side view and projection matrix math uploaded directly to `GlobalUBO`.
 
 #### DXP-07c — Decoupled Picking & Mouse Matrix Chain
@@ -112,11 +112,11 @@ The milestones below are organized **chronologically in the exact order of imple
 - **Purpose**: Removed `glGetFloatv(GL_MODELVIEW_MATRIX)` and `glGetFloatv(GL_PROJECTION_MATRIX)` from 3D ray picking (`UpdateMousePosition`) and replaced them with CPU matrix cache reads.
 
 #### DXP-07d — Item-Preview Panel CPU Camera Validation
-- **Scope**: `UI/NewUI/NewUI3DRenderMng.cpp`, `UI/NewUI/Events/NewUIRegistrationLuckyCoin.cpp`, `UI/NewUI/Events/NewUIGoldBowmanLena.cpp`, `UI/Legacy/UIWindows.cpp`, `Scenes/SceneCommon.cpp`, `GameShop/NewUIInGameShop.cpp`, `Render/Shaders/BMDMeshShader.cpp`.
+- **Scope**: `../../src/source/UI/NewUI/NewUI3DRenderMng.cpp`, `../../src/source/UI/NewUI/Events/NewUIRegistrationLuckyCoin.cpp`, `../../src/source/UI/NewUI/Events/NewUIGoldBowmanLena.cpp`, `../../src/source/UI/Legacy/UIWindows.cpp`, `../../src/source/Scenes/SceneCommon.cpp`, `../../src/source/GameShop/NewUIInGameShop.cpp`, `../../src/source/Render/Shaders/BMDMeshShader.cpp`.
 - **Purpose**: Six-increment shadow-compare diagnostic series that validated each 3D item-preview panel's CPU-computed projection and view matrices against the legacy GL matrix stack, confirming bit-for-bit accuracy before the FFP matrix-stack calls were deleted in DXP-08a. Tag string present in source code comments (17 occurrences across 9 files); Phase A squash did not strip these.
 
 #### DXP-09 — Pipeline Hygiene & IR Topology Decomposition
-- **Scope**: `Render/Core/ImmediateRenderer.cpp` & `ZzzOpenglUtil.cpp`.
+- **Scope**: `../../src/source/Render/Core/ImmediateRenderer.cpp` & `ZzzOpenglUtil.cpp`.
 - **Purpose**: Decomposed immediate-mode `GL_QUADS` and `GL_TRIANGLE_FAN` primitives into indexing-compatible triangle lists (`GL_TRIANGLES`) for hardware abstraction compatibility.
 
 #### DXP-08a — Core Profile Soak & Illegal FFP Sweep
@@ -128,7 +128,7 @@ The milestones below are organized **chronologically in the exact order of imple
 - **Purpose**: Flipped default context creation to OpenGL 3.3 Core Profile (`g_CoreProfile = true`). Retired legacy fixed-function fallback branches across core render loops.
 
 #### DXP-10 — State Wrapper Monopoly & Guard Script
-- **Scope**: [`Tools/check_gl_wrapper_monopoly.py`](../../Tools/check_gl_wrapper_monopoly.py).
+- **Scope**: [`../../tools/check_gl_wrapper_monopoly.py`](../../tools/check_gl_wrapper_monopoly.py).
 - **Purpose**: Established the state-wrapper monopoly invariant: no raw graphics API calls permitted outside `Render/`. Added an automated build-time Python verification guard.
 
 ---
@@ -136,43 +136,43 @@ The milestones below are organized **chronologically in the exact order of imple
 ### Phase B: GPU Skeletal Skinning & Performance Engine
 
 #### DXP-11 — RHI Interface Extraction
-- **Scope**: [`Render/RHI/RHI.h`](../../src/source/Render/RHI/RHI.h) & [`Render/Core/ImmediateRenderer.cpp`](../../src/source/Render/Core/ImmediateRenderer.cpp).
+- **Scope**: [`../../src/source/Render/RHI/RHI.h`](../../src/source/../../src/source/Render/RHI/RHI.h) & [`../../src/source/Render/Core/ImmediateRenderer.cpp`](../../src/source/../../src/source/Render/Core/ImmediateRenderer.cpp).
 - **Purpose**: Designed and extracted the `RHI` (Render Hardware Interface) abstract base, converting `ImmediateRenderer` to use abstract buffer uploads and pipeline state binds.
 
 #### DXP-20 — Zero-CPU GPU Skeletal Skinning
-- **Scope**: [`Render/Models/ZzzBMD.cpp`](../../src/source/Render/Models/ZzzBMD.cpp), [`Render/Core/BoneUBO.h`](../../src/source/Render/Core/BoneUBO.h), `bmd_mesh.vert`.
+- **Scope**: [`../../src/source/Render/Models/ZzzBMD.cpp`](../../src/source/../../src/source/Render/Models/ZzzBMD.cpp), [`../../src/source/Render/Core/BoneUBO.h`](../../src/source/../../src/source/Render/Core/BoneUBO.h), `bmd_mesh.vert`.
 - **Purpose**: Offloaded character, armor, weapon, wing, and mount skeletal transformations to GPU vertex shaders. Introduced `BoneUBO` (Slot 1) uploading up to `MAX_BONES=200` matrices per batch.
 
 #### DXP-20-inc4 — Lazy Materialization Pattern
-- **Scope**: [`Render/Models/ZzzBMD.cpp`](../../src/source/Render/Models/ZzzBMD.cpp).
+- **Scope**: [`../../src/source/Render/Models/ZzzBMD.cpp`](../../src/source/../../src/source/Render/Models/ZzzBMD.cpp).
 - **Purpose**: Replaced eager per-frame CPU vertex matrix transformations with `BMD::TransformCheap()` lazy materialization, eliminating unnecessary CPU calculations when only GPU skinning is required.
 
 #### DXP-20-inc5 — Chrome Render Mode Aliasing Fix
-- **Scope**: [`Render/Models/ZzzBMD.cpp`](../../src/source/Render/Models/ZzzBMD.cpp).
+- **Scope**: [`../../src/source/Render/Models/ZzzBMD.cpp`](../../src/source/../../src/source/Render/Models/ZzzBMD.cpp).
 - **Purpose**: Resolved enum aliasing where CHROME2/3/5/6/7 and METAL shared `RENDER_CHROME` flag checks, ensuring accurate GPU shader variant dispatch for specialized reflection effects.
 
 #### DXP-22 — Bind State Monopoly & Cache Invalidation
-- **Scope**: [`Render/Core/BindState.h`](../../src/source/Render/Core/BindState.h), [`Render/Core/BindState.cpp`](../../src/source/Render/Core/BindState.cpp), [`Render/Core/ImmediateRenderer.cpp`](../../src/source/Render/Core/ImmediateRenderer.cpp), [`Render/Models/ZzzBMD.cpp`](../../src/source/Render/Models/ZzzBMD.cpp), `Render/Terrain/ZzzLodTerrain.cpp`.
+- **Scope**: [`../../src/source/Render/Core/BindState.h`](../../src/source/../../src/source/Render/Core/BindState.h), [`../../src/source/Render/Core/BindState.cpp`](../../src/source/../../src/source/Render/Core/BindState.cpp), [`../../src/source/Render/Core/ImmediateRenderer.cpp`](../../src/source/../../src/source/Render/Core/ImmediateRenderer.cpp), [`../../src/source/Render/Models/ZzzBMD.cpp`](../../src/source/../../src/source/Render/Models/ZzzBMD.cpp), `../../src/source/Render/Terrain/ZzzLodTerrain.cpp`.
 - **Purpose**: Implemented robust bind cache invalidation upon resource deletion (`glDeleteVertexArrays`, `glDeleteTextures`) to prevent false hit state corruption.
 
 #### DXP-23 — Uniform Upload Profiling & GPU Diagnostics
-- **Scope**: `Core/Utilities/FrameProfiler.h`, `Scenes/MainScene.cpp`, `Scenes/MainScene.h`, `Scenes/SceneManager.cpp`, `Core/Utilities/Log/muConsoleDebug.cpp`, `Render/Effects/ZzzEffectParticle.cpp`, `Render/Effects/ZzzEffectJoint.cpp`.
+- **Scope**: `../../src/source/Core/Utilities/FrameProfiler.h`, `../../src/source/Scenes/MainScene.cpp`, `../../src/source/Scenes/MainScene.h`, `../../src/source/Scenes/SceneManager.cpp`, `../../src/source/Core/Utilities/Log/muConsoleDebug.cpp`, `../../src/source/Render/Effects/ZzzEffectParticle.cpp`, `../../src/source/Render/Effects/ZzzEffectJoint.cpp`.
 - **Purpose**: Profiled per-draw uniform upload costs and established diagnostic criteria to distinguish CPU-bound driver stalls from GPU queue-wait latency in the `FrameProfiler` HUD. Added console debug toggles to isolate effect rendering subsystems (`$effects off`, wing/joint/boid diagnostics).
 
 #### DXP-24 — Shadow Bone Matrix Corruption & Dummy Bones
-- **Scope**: [`Render/Models/ZzzBMD.cpp`](../../src/source/Render/Models/ZzzBMD.cpp) & `Render/Shaders/PlanarShadowShader.cpp`.
+- **Scope**: [`../../src/source/Render/Models/ZzzBMD.cpp`](../../src/source/../../src/source/Render/Models/ZzzBMD.cpp) & `../../src/source/Render/Shaders/PlanarShadowShader.cpp`.
 - **Purpose**: Fixed shadow division explosions caused by uninitialized Dummy bone matrices by ensuring complete palette zeroing and bounds validation before shadow projection.
 
 #### DXP-25 — Logic-Render Decoupling for UI Flags
-- **Scope**: `Scenes/MainScene.cpp` & UI Window controls.
+- **Scope**: `../../src/source/Scenes/MainScene.cpp` & UI Window controls.
 - **Purpose**: Decoupled one-shot UI interaction flags (`m_bRenderSkillInfo`) from rendering execution to prevent visual flickering when rendering uncapped above logic tick rates.
 
 #### DXP-26 — ImmediateRenderer Ring-Buffer & Bind Cache Fix
-- **Scope**: [`Render/Core/ImmediateRenderer.cpp`](../../src/source/Render/Core/ImmediateRenderer.cpp).
+- **Scope**: [`../../src/source/Render/Core/ImmediateRenderer.cpp`](../../src/source/../../src/source/Render/Core/ImmediateRenderer.cpp).
 - **Purpose**: Implemented a streaming vertex ring-buffer with orphan-on-wrap semantics and removed redundant per-draw shader program unbinding, boosting immediate rendering performance.
 
 #### DXP-27 — Animation Rate Decoupling from Render FPS
-- **Scope**: `ZzzCharacter.cpp`, `PhysicsManager.cpp`, `Scenes/MainScene.cpp`.
+- **Scope**: `ZzzCharacter.cpp`, `PhysicsManager.cpp`, `../../src/source/Scenes/MainScene.cpp`.
 - **Purpose**: Added high-resolution timer throttling (`std::chrono::steady_clock`) to render-frequency animation calls to prevent cloth oscillation, wing-flaps, and camera tours from speeding up at high FPS.
 
 ---
@@ -188,22 +188,22 @@ The milestones below are organized **chronologically in the exact order of imple
 - **Purpose**: Encapsulated device creation, swapchain management, context lifecycle, and window resize events into the RHI subsystem layer.
 
 #### DXP-14 — RHI Shader Pipeline & Constant Buffer Layout Matching
-- **Scope**: `Render/Core/GlobalUBO.h`, `Render/Core/SceneUBO.h`, `Render/Core/BoneUBO.h`.
+- **Scope**: `../../src/source/Render/Core/GlobalUBO.h`, `../../src/source/Render/Core/SceneUBO.h`, `../../src/source/Render/Core/BoneUBO.h`.
 - **Purpose**: Enforced byte-exact layout alignment between shader uniform blocks (`GlobalUBO`, `BoneUBO`, `SceneUBO`) and hardware constant buffer slots across graphic backends.
 
 #### DXP-15 — RHI Immediate Renderer & 2D Pipeline
-- **Scope**: [`Render/Core/ImmediateRenderer.cpp`](../../src/source/Render/Core/ImmediateRenderer.cpp).
+- **Scope**: [`../../src/source/Render/Core/ImmediateRenderer.cpp`](../../src/source/../../src/source/Render/Core/ImmediateRenderer.cpp).
 - **Purpose**: Integrated 2D sprite, UI box, and font rendering through the abstract RHI pipeline state objects and dynamic vertex stream buffers.
 
 #### DXP-16 — RHI World Pipelines & Blend Encapsulation
-- **Scope**: `Scenes/CharacterScene.cpp`, `Scenes/SceneManager.cpp`, `UI/Legacy/UIControls.cpp`.
+- **Scope**: `../../src/source/Scenes/CharacterScene.cpp`, `../../src/source/Scenes/SceneManager.cpp`, `../../src/source/UI/Legacy/UIControls.cpp`.
 - **Purpose**: Fully converted terrain rendering, BMD mesh skinning, planar shadow projection, and RHI blend mode state objects to unified backend execution.
 
 #### DXP-17 — Depth & Projection Matrix Clip Space Alignment
-- **Scope**: `Render/Core/RenderConfig.h/.cpp` & `UI/NewUI/NewUI3DRenderMng.cpp`.
+- **Scope**: `Render/Core/RenderConfig.h/.cpp` & `../../src/source/UI/NewUI/NewUI3DRenderMng.cpp`.
 - **Purpose**: Unified 3D perspective projection construction (`BuildPerspectiveProjection`) across world and 3D UI item preview cameras to handle backend clip-space depth conventions cleanly. 
 - **Status Note (Partially Completed)**: Item 1 (projection builders) is complete and fixed the underwater geometry bleed bug. Items 2/3/5/6 (fog formulas, depth readback, gamma, viewport depth range) were explicitly closed by owner decision as accepted low-priority risk. These remain unaudited because they are harmless under OpenGL's `[-1, 1]` matrix. They will be reopened as micro-tasks during Phase C only if a concrete visual symptom (like fog-distance mismatch) appears when the D3D11 `[0, 1]` matrix is active.
 
 #### DXP-21 — Cloth Mesh Compute Decoupling
-- **Scope**: `Engine/Physics/PhysicsManager.cpp`.
+- **Scope**: `../../src/source/Engine/Physics/PhysicsManager.cpp`.
 - **Purpose**: Planned decoupling of dynamic CPU cloth simulation from static GPU mesh skinning pathways. **Status: Deferred by owner decision (2026-08-02)** — waiting for D3D11 compute backend before implementing. No code change landed.

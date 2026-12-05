@@ -1,4 +1,9 @@
-﻿#include "Core/Input/GamepadService.h"
+﻿// 把 SDL 设备快照交给映射器，并为有效输入和连接变化反馈。
+// Update 每帧读取一次，传给映射器的增量用秒，触觉调度用毫秒。
+// 设备切换、失焦和关闭必须停振并清掉旧映射状态。
+// 移动构建只运行触觉，不产生模拟指针或按键。
+// 重映射的触发器需要主动半压，避免空闲抖动录入。
+#include "Core/Input/GamepadService.h"
 #include "Core/Platform/PlatformDetect.h"
 #if MU_PLATFORM_DESKTOP
 #include "Core/Haptics/CombatFeedback.h"
@@ -37,8 +42,10 @@ std::array<bool, static_cast<std::size_t>(GamepadControl::Count)> SnapshotContro
     set(GamepadControl::DpadRight, snapshot.buttons[static_cast<std::size_t>(GamepadButton::DpadRight)]);
     // Require a deliberate half-pull of an analog trigger rather than
     // the tiny dead-zone threshold used while playing.
-    set(GamepadControl::LeftTrigger, snapshot.leftTrigger > (std::max)(0.5f, settings.triggerDeadZone));
-    set(GamepadControl::RightTrigger, snapshot.rightTrigger > (std::max)(0.5f, settings.triggerDeadZone));
+    constexpr float deliberateTriggerPull = 0.5f;
+    const float captureThreshold = (std::max)(deliberateTriggerPull, settings.triggerDeadZone);
+    set(GamepadControl::LeftTrigger, snapshot.leftTrigger > captureThreshold);
+    set(GamepadControl::RightTrigger, snapshot.rightTrigger > captureThreshold);
     return active;
 }
 }
@@ -125,8 +132,14 @@ const GamepadFrameState& GamepadService::Update(InputContext context, double now
     m_haptics.Update(nowMs);
     return m_frame;
 #else
-    const double deltaSeconds =
-        m_previousUpdateMs > 0.0 ? std::clamp((nowMs - m_previousUpdateMs) / 1000.0, 0.0, 0.1) : 0.0;
+    constexpr double millisecondsPerSecond = 1000.0;
+    constexpr double maximumFrameSeconds = 0.1;
+    double deltaSeconds = 0.0;
+    if (m_previousUpdateMs > 0.0)
+    {
+        const double elapsedSeconds = (nowMs - m_previousUpdateMs) / millisecondsPerSecond;
+        deltaSeconds = std::clamp(elapsedSeconds, 0.0, maximumFrameSeconds);
+    }
     m_previousUpdateMs = nowMs;
 
     const GamepadSnapshot snapshot = m_initialized ? m_backend.Poll() : GamepadSnapshot{};

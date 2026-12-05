@@ -61,7 +61,8 @@ public sealed class SummonedMonsterIntelligence : BasicMonsterIntelligence
     {
         var maxDistance = this.CurrentTarget is null ? 2 : 5;
         var distanceToOwner = this.Owner.GetDistanceTo(this.Npc);
-        if (!ReferenceEquals(this.Owner.CurrentMap, this.Monster.CurrentMap) || this.Owner.IsTeleporting || this.TickCancellation.IsCancellationRequested)
+        if (!ReferenceEquals(this.Owner.CurrentMap, this.Monster.CurrentMap) || this.Owner.IsTeleporting
+            || this.TickCancellation.IsCancellationRequested)
         {
             return false;
         }

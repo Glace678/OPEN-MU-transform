@@ -48,7 +48,8 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
     /// <param name="eventStateProvider">The event state provider.</param>
     /// <param name="dropGenerator">The drop generator.</param>
     /// <param name="plugInManager">The plug in manager.</param>
-    protected AttackableNpcBase(MonsterSpawnArea spawnInfo, MonsterDefinition stats, GameMap map, IEventStateProvider? eventStateProvider, IDropGenerator dropGenerator, PlugInManager plugInManager)
+    protected AttackableNpcBase(MonsterSpawnArea spawnInfo, MonsterDefinition stats, GameMap map,
+        IEventStateProvider? eventStateProvider, IDropGenerator dropGenerator, PlugInManager plugInManager)
         : base(spawnInfo, stats, map)
     {
         this._eventStateProvider = eventStateProvider;
@@ -128,11 +129,15 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
         ? monster.CampaignZen : 0;
 
     private bool ShouldRespawn => this.SpawnArea.SpawnTrigger == SpawnTrigger.Automatic
-                                  || (this.SpawnArea.SpawnTrigger == SpawnTrigger.AutomaticDuringEvent && (this._eventStateProvider?.IsEventRunning ?? false))
-                                  || (this.SpawnArea.SpawnTrigger == SpawnTrigger.AutomaticDuringWave && (this._eventStateProvider?.IsSpawnWaveActive(this.SpawnArea.WaveNumber) ?? false));
+                                  || (this.SpawnArea.SpawnTrigger == SpawnTrigger.AutomaticDuringEvent
+                                      && (this._eventStateProvider?.IsEventRunning ?? false))
+                                  || (this.SpawnArea.SpawnTrigger == SpawnTrigger.AutomaticDuringWave
+                                      && (this._eventStateProvider?.IsSpawnWaveActive(this.SpawnArea.WaveNumber)
+                                      ?? false));
 
     /// <inheritdoc />
-    public async ValueTask<HitInfo?> AttackByAsync(IAttacker attacker, SkillEntry? skill, bool isCombo, double damageFactor = 1.0, bool? isFinalStreakHit = null)
+    public async ValueTask<HitInfo?> AttackByAsync(IAttacker attacker, SkillEntry? skill, bool isCombo,
+        double damageFactor = 1.0, bool? isFinalStreakHit = null)
     {
         if (this.Definition.ObjectKind == NpcObjectKind.Guard
             || this.IsAttackBlockedBySafezone(attacker)
@@ -369,7 +374,8 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
     /// <param name="attacker">The attacker which killed this instance.</param>
     protected virtual async ValueTask OnDeathAsync(IAttacker attacker)
     {
-        await this.ForEachWorldObserverAsync<IObjectGotKilledPlugIn>(p => p.ObjectGotKilledAsync(this, attacker), true).ConfigureAwait(false);
+        await this.ForEachWorldObserverAsync<IObjectGotKilledPlugIn>(p => p.ObjectGotKilledAsync(this, attacker), true)
+            .ConfigureAwait(false);
 
         var player = this.GetHitNotificationTarget(attacker);
         if (player is { })
@@ -448,7 +454,8 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
         try
         {
             await Task.Delay(delay, token).ConfigureAwait(false);
-            if (token.IsCancellationRequested || this.IsDisposing || this.IsDisposed || !ReferenceEquals(this.CurrentMap.GetObject(this.Id), this))
+            if (token.IsCancellationRequested || this.IsDisposing || this.IsDisposed
+                || !ReferenceEquals(this.CurrentMap.GetObject(this.Id), this))
             {
                 return;
             }
@@ -460,7 +467,8 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
             }
 
             await this.CurrentMap.RespawnIfPresentAsync(this, this.Initialize, token).ConfigureAwait(false);
-            if (!token.IsCancellationRequested && this.IsAlive && !this.IsDisposing && !this.IsDisposed && ReferenceEquals(this.CurrentMap.GetObject(this.Id), this))
+            if (!token.IsCancellationRequested && this.IsAlive && !this.IsDisposing && !this.IsDisposed
+                && ReferenceEquals(this.CurrentMap.GetObject(this.Id), this))
             {
                 this.OnSpawn();
             }
@@ -546,7 +554,8 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
             exp += share.Experience;
         }
 
-        var (generatedItems, droppedMoney) = await this._dropGenerator.GenerateItemDropsAsync(this.Definition, exp, killer).ConfigureAwait(false);
+        var (generatedItems, droppedMoney) = await this._dropGenerator.GenerateItemDropsAsync(this.Definition, exp,
+            killer).ConfigureAwait(false);
         if (this.CampaignZen > 0)
         {
             // The kill already paid the stable Zen pool. Preserve all item and quest rolls.

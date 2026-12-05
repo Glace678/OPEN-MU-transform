@@ -61,7 +61,8 @@ public sealed class OfflinePlayerManager
 
             if (!await sentinel.InitializeAsync(loginName, characterName).ConfigureAwait(false))
             {
-                await RefundInitialZenCostAsync(realPlayer, loginName, characterName, initialCost, disconnectedRealPlayer).ConfigureAwait(false);
+                await RefundInitialZenCostAsync(realPlayer, loginName, characterName, initialCost,
+                    disconnectedRealPlayer).ConfigureAwait(false);
                 await this.RemoveAndDisposeAsync(loginName, sentinel).ConfigureAwait(false);
                 return false;
             }
@@ -70,7 +71,8 @@ public sealed class OfflinePlayerManager
         }
         catch
         {
-            await RefundInitialZenCostAsync(realPlayer, loginName, characterName, initialCost, disconnectedRealPlayer).ConfigureAwait(false);
+            await RefundInitialZenCostAsync(realPlayer, loginName, characterName, initialCost, disconnectedRealPlayer)
+                .ConfigureAwait(false);
             await this.RemoveAndDisposeAsync(loginName, sentinel).ConfigureAwait(false);
             throw;
         }
@@ -130,7 +132,8 @@ public sealed class OfflinePlayerManager
         await realPlayer.DisconnectAsync().ConfigureAwait(false);
     }
 
-    private static async ValueTask RefundInitialZenCostAsync(Player realPlayer, string loginName, string characterName, int initialCost, bool disconnectedRealPlayer)
+    private static async ValueTask RefundInitialZenCostAsync(Player realPlayer, string loginName, string characterName,
+        int initialCost, bool disconnectedRealPlayer)
     {
         if (initialCost <= 0)
         {
@@ -144,7 +147,8 @@ public sealed class OfflinePlayerManager
 
         try
         {
-            using var context = realPlayer.GameContext.PersistenceContextProvider.CreateNewPlayerContext(realPlayer.GameContext.Configuration);
+            using var context = realPlayer.GameContext.PersistenceContextProvider.CreateNewPlayerContext(
+                realPlayer.GameContext.Configuration);
             var account = await context.GetAccountByLoginNameAsync(loginName).ConfigureAwait(false);
             var character = account?.Characters.FirstOrDefault(c => c.Name == characterName);
             if (character?.Inventory is { } inventory)
@@ -156,7 +160,8 @@ public sealed class OfflinePlayerManager
         }
         catch (Exception ex)
         {
-            realPlayer.Logger.LogError(ex, "Failed to refund offline initial Zen cost ({Cost}) for account '{LoginName}', character '{CharacterName}'.", initialCost, loginName, characterName);
+            realPlayer.Logger.LogError(ex,
+                "Failed to refund offline initial Zen cost ({Cost}) for account '{LoginName}', character '{CharacterName}'.", initialCost, loginName, characterName);
         }
     }
 

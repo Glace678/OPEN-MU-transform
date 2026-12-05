@@ -1,3 +1,8 @@
+// 解码 MUF1 位图字体，供无轮廓字体时与数字条使用。
+// Atlas::open 校验目录边界，find 选择语区或替代字形。
+// Measure 与 Paint 共用布局循环，不能让测量和显示的宽度分叉。
+// 输入可以是 UTF-16 或 UTF-32；组合标记不推进基线。
+// 只缓存栅格后的单字，降采样保留细笔画的覆盖率。
 #include "Core/Text/GamePixelFont.h"
 
 #include <algorithm>
@@ -11,7 +16,9 @@ namespace
 {
 std::uint32_t u32(const std::uint8_t* p)
 {
-    return std::uint32_t(p[0]) | (std::uint32_t(p[1]) << 8) | (std::uint32_t(p[2]) << 16) | (std::uint32_t(p[3]) << 24);
+    const auto low = std::uint32_t(p[0]) | (std::uint32_t(p[1]) << 8);
+    const auto high = std::uint32_t(p[2]) | (std::uint32_t(p[3]) << 8);
+    return low | (high << 16);
 }
 bool invisible(std::uint32_t c)
 {
@@ -95,7 +102,9 @@ const Cell& raster(Glyph g, int w, int h, bool bold)
     // Direct-mapped, per rendering thread. Bound both number and maximum cell size;
     // never retain a composited sentence, dynamic player text or server strings.
     static thread_local std::array<Cell, 128> cache;
-    auto  key = (reinterpret_cast<std::uintptr_t>(g.rows) >> 4) ^ (w * 31u + h * 97u + unsigned(bold) * 17u);
+    const auto glyphBucket = reinterpret_cast<std::uintptr_t>(g.rows) >> 4;
+    const auto styleHash = w * 31u + h * 97u + unsigned(bold) * 17u;
+    const auto key = glyphBucket ^ styleHash;
     auto& out = cache[key % cache.size()];
     if (out.glyph == g.rows && out.w == w && out.h == h && out.bold == bold)
         return out;
@@ -108,8 +117,10 @@ const Cell& raster(Glyph g, int w, int h, bool bold)
         {
             int a = sample(g, x, y, w, h);
             // A light one-pixel shoulder, not a second entire glyph (dense CJK counters stay open).
-            int b = bold ? (std::max)(a, preceding * (g.width == 16 ? 105 : 155) / 255) : a;
-            out.alpha[static_cast<std::size_t>(y) * w + x] = static_cast<std::uint8_t>(b);
+            const int shoulderWeight = g.width == 16 ? 105 : 155;
+            const int shoulderAlpha = preceding * shoulderWeight / 255;
+            const int outputAlpha = bold ? (std::max)(a, shoulderAlpha) : a;
+            out.alpha[static_cast<std::size_t>(y) * w + x] = static_cast<std::uint8_t>(outputAlpha);
             preceding                                      = a;
         }
     }
@@ -176,7 +187,10 @@ bool Atlas::contains(std::uint32_t c, Region r) const
 {
     if (!valid())
         return false;
-    return ((r == Region::Traditional || r == Region::Japanese) && lookup(c, static_cast<unsigned>(r)).rows) || lookup(c, 0).rows;
+    const bool hasRegionalDirectory = r == Region::Traditional || r == Region::Japanese;
+    if (hasRegionalDirectory && lookup(c, static_cast<unsigned>(r)).rows)
+        return true;
+    return lookup(c, 0).rows != nullptr;
 }
 Glyph Atlas::find(std::uint32_t c, Region r) const
 {

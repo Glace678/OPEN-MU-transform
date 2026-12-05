@@ -1,4 +1,10 @@
+// 校验传送报价的等级、Zen 花费及严格递增的传送索引。
+// Receive 先填充有界临时表，任何失败均保留旧快照。
+// 封包长度为大端，条目为小端；Zen 不可超出本地 int 上限。
+// Resolve 用二分查找已排序的索引，缺失时返回旧传送要求。
+// Reset 仅使条目失效；不改变服务端收费规则。
 #include "TravelQuoteCache.h"
+#include "PacketFields.h"
 
 #include <algorithm>
 #include <limits>
@@ -7,26 +13,20 @@ namespace Network::TravelQuotes
 {
 namespace
 {
-std::uint16_t Read16(std::span<const std::uint8_t> packet, std::size_t offset)
-{
-    return static_cast<std::uint16_t>(packet[offset] | (static_cast<std::uint16_t>(packet[offset + 1]) << 8));
-}
-
-std::uint32_t Read32(std::span<const std::uint8_t> packet, std::size_t offset)
-{
-    return static_cast<std::uint32_t>(Read16(packet, offset)) |
-           (static_cast<std::uint32_t>(Read16(packet, offset + 2)) << 16);
-}
+constexpr std::uint8_t Wide = 0xC2;
+constexpr std::size_t CountOffset = 6;
+constexpr std::size_t LevelOffset = 2;
+constexpr std::size_t ZenOffset = 4;
 }
 
 bool QuoteCache::Receive(std::span<const std::uint8_t> packet)
 {
-    if (packet.size() < HeaderSize || packet[0] != 0xC2 || packet[3] != PacketCode
+    if (packet.size() < HeaderSize || packet[0] != Wide || packet[3] != PacketCode
         || packet[4] != Subtype || packet[5] != Version
-        || ((static_cast<std::size_t>(packet[1]) << 8) | packet[2]) != packet.size())
+        || !PacketFields::MatchesWideLength(packet))
         return false;
 
-    const std::size_t count = Read16(packet, 6);
+    const std::size_t count = PacketFields::Little16(packet, CountOffset);
     if (count > MaximumEntries || packet.size() != HeaderSize + (count * EntrySize))
         return false;
 
@@ -34,10 +34,11 @@ bool QuoteCache::Receive(std::span<const std::uint8_t> packet)
     for (std::size_t i = 0; i < count; ++i)
     {
         const auto offset = HeaderSize + i * EntrySize;
-        const auto index = Read16(packet, offset);
-        const auto level = Read16(packet, offset + 2);
-        const auto zen = Read32(packet, offset + 4);
-        if ((i > 0 && index <= newEntries[i - 1].index) || zen > (std::numeric_limits<int>::max)())
+        const auto index = PacketFields::Little16(packet, offset);
+        const auto level = PacketFields::Little16(packet, offset + LevelOffset);
+        const auto zen = PacketFields::Little32(packet, offset + ZenOffset);
+        const bool outOfOrder = i > 0 && index <= newEntries[i - 1].index;
+        if (outOfOrder || zen > (std::numeric_limits<int>::max)())
             return false;
         newEntries[i] = {index, {level, static_cast<int>(zen)}};
     }

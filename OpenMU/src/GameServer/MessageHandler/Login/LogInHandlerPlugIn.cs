@@ -20,7 +20,8 @@ using MUnique.OpenMU.PlugIns;
 /// Packet handler for login packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.LogInHandlerPlugIn_Name), Description = nameof(PlugInResources.LogInHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.LogInHandlerPlugIn_Name), Description = nameof(
+    PlugInResources.LogInHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("4A816FE5-809B-4D42-AF9F-1929FABD3295")]
 [BelongsToGroup(LogInOutGroup.GroupKey)]
 public class LogInHandlerPlugIn : ISubPacketHandlerPlugIn
@@ -48,19 +49,22 @@ public class LogInHandlerPlugIn : ISubPacketHandlerPlugIn
             if (packet.Length >= 33)
             {
                 LoginShortPassword message = packet;
-                await this.HandleLoginAsync(player, this.Decrypt(message.Username), this.Decrypt(message.Password), message.TickCount, ClientVersionResolver.Resolve(message.ClientVersion)).ConfigureAwait(false);
+                await this.HandleLoginAsync(player, this.Decrypt(message.Username), this.Decrypt(message.Password),
+                    message.TickCount, ClientVersionResolver.Resolve(message.ClientVersion)).ConfigureAwait(false);
             }
             else
             {
                 // we have some version like 0.75 which just uses three bytes as version identifier
                 Login075 message = packet;
-                await this.HandleLoginAsync(player, this.Decrypt(message.Username), this.Decrypt(message.Password), message.TickCount, ClientVersionResolver.Resolve(message.ClientVersion)).ConfigureAwait(false);
+                await this.HandleLoginAsync(player, this.Decrypt(message.Username), this.Decrypt(message.Password),
+                    message.TickCount, ClientVersionResolver.Resolve(message.ClientVersion)).ConfigureAwait(false);
             }
         }
         else
         {
             LoginLongPassword message = packet;
-            await this.HandleLoginAsync(player, this.Decrypt(message.Username), this.Decrypt(message.Password), message.TickCount, ClientVersionResolver.Resolve(message.ClientVersion)).ConfigureAwait(false);
+            await this.HandleLoginAsync(player, this.Decrypt(message.Username), this.Decrypt(message.Password),
+                message.TickCount, ClientVersionResolver.Resolve(message.ClientVersion)).ConfigureAwait(false);
         }
     }
 

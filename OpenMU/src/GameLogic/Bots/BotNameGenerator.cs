@@ -48,7 +48,8 @@ internal sealed class BotNameGenerator
     /// <param name="reserved">The set of names already handed out in this run; the returned name is added to it.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A unique, valid character name.</returns>
-    public async ValueTask<string> GenerateUniqueAsync(IPlayerContext context, ISet<string> reserved, CancellationToken cancellationToken = default)
+    public async ValueTask<string> GenerateUniqueAsync(IPlayerContext context, ISet<string> reserved,
+        CancellationToken cancellationToken = default)
     {
         for (var attempt = 0; attempt < 500; attempt++)
         {

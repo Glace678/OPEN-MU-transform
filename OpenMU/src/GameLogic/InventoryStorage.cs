@@ -29,10 +29,13 @@ public class InventoryStorage : Storage, IInventoryStorage
             GetInventorySize(0),
             EquippableSlotsCount,
             0,
-            new ItemStorageAdapter(player.SelectedCharacter?.Inventory ?? throw Error.NotInitializedProperty(player, "SelectedCharacter.Inventory"), FirstEquippableItemSlotIndex, player.InventorySize))
+            new ItemStorageAdapter(player.SelectedCharacter?.Inventory
+                ?? throw Error.NotInitializedProperty(player, "SelectedCharacter.Inventory"),
+                FirstEquippableItemSlotIndex, player.InventorySize))
     {
         this._player = player;
-        this.EquippedItemsChanged += async eventArgs => await this.UpdateItemsOnChangeAsync(eventArgs.Item, eventArgs.IsEquipped).ConfigureAwait(false);
+        this.EquippedItemsChanged += async eventArgs => await this.UpdateItemsOnChangeAsync(eventArgs.Item,
+            eventArgs.IsEquipped).ConfigureAwait(false);
         this._gameContext = context;
         this.MaximumMoney = context.Configuration?.MaximumInventoryMoney;
 
@@ -213,6 +216,7 @@ public class InventoryStorage : Storage, IInventoryStorage
         }
 
         var factory = this._gameContext.ItemPowerUpFactory;
-        this._player.Attributes.ItemSetPowerUps = factory.GetSetPowerUps(this.EquippedItems, this._player.Attributes, this._player.GameContext.Configuration).ToList();
+        this._player.Attributes.ItemSetPowerUps = factory.GetSetPowerUps(this.EquippedItems, this._player.Attributes,
+            this._player.GameContext.Configuration).ToList();
     }
 }

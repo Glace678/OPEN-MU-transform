@@ -32,7 +32,8 @@ internal partial class AttributeDefinition :
     }
 
     /// <inheritdoc />
-    public virtual void AssignValuesOf(AttributeSystem.AttributeDefinition other, DataModel.Configuration.GameConfiguration gameConfiguration)
+    public virtual void AssignValuesOf(AttributeSystem.AttributeDefinition other,
+        DataModel.Configuration.GameConfiguration gameConfiguration)
     {
         this.Id = other.Id;
         this.Designation = other.Designation;

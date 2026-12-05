@@ -41,7 +41,8 @@ internal class TypedContext : EntityDataContext, ITypedContext
     }
 
     /// <inheritdoc/>
-    public IEntityType RootType => this._rootType ??= this.Model.GetEntityTypes().First(t => t.ClrType == this.EditType || t.ClrType.BaseType == this.EditType);
+    public IEntityType RootType => this._rootType ??= this.Model.GetEntityTypes().First(t => t.ClrType == this.EditType
+        || t.ClrType.BaseType == this.EditType);
 
     /// <summary>
     /// Gets the type which is edited with this context.
@@ -80,7 +81,8 @@ internal class TypedContext : EntityDataContext, ITypedContext
         var mainType = editTypes.FirstOrDefault().EntityType;
 
         var gameConfigType = modelTypes.FirstOrDefault(mt => mt.ClrType == typeof(EntityFramework.Model.GameConfiguration));
-        var gameConfigNav = gameConfigType?.GetNavigations().FirstOrDefault(nav => nav.IsCollection && nav.TargetEntityType.ClrType == mainType);
+        var gameConfigNav = gameConfigType?.GetNavigations().FirstOrDefault(nav => nav.IsCollection
+            && nav.TargetEntityType.ClrType == mainType);
 
         var additionalTypes = editTypes
             .Select(et => (et, entityType: modelTypes.FirstOrDefault(mt => mt.ClrType == et.EntityType)))
@@ -122,7 +124,8 @@ internal class TypedContext : EntityDataContext, ITypedContext
                 gameConfigNav?.Name));
     }
 
-    private static IEnumerable<(Type EntityType, bool IsReadOnly, bool IsBackReference)> DetermineAdditionalTypes(IEnumerable<Type> modelTypes, IMutableEntityType type)
+    private static IEnumerable<(Type EntityType, bool IsReadOnly,
+        bool IsBackReference)> DetermineAdditionalTypes(IEnumerable<Type> modelTypes, IMutableEntityType type)
     {
         if (!AdditionalTypes.TryGetValue(type.ClrType, out var additionalTypes)
             && !AdditionalTypes.TryGetValue(type.ClrType.BaseType!, out additionalTypes))
@@ -142,7 +145,8 @@ internal class TypedContext : EntityDataContext, ITypedContext
         }
     }
 
-    private static IEnumerable<(Type EntityType, bool IsReadOnly, bool IsBackReference)> DetermineNavigationTypes(IMutableEntityType parentType)
+    private static IEnumerable<(Type EntityType, bool IsReadOnly,
+        bool IsBackReference)> DetermineNavigationTypes(IMutableEntityType parentType)
     {
         var navigations = parentType
             .GetNavigations()
@@ -249,5 +253,6 @@ internal class TypedContext : EntityDataContext, ITypedContext
         }
     }
 
-    private record ContextInfo(IReadOnlySet<Type> EditTypes, IReadOnlySet<Type> BackReferenceTypes, IReadOnlySet<Type> ReadOnlyTypes, string? GameConfigNavigationName);
+    private record ContextInfo(IReadOnlySet<Type> EditTypes, IReadOnlySet<Type> BackReferenceTypes,
+        IReadOnlySet<Type> ReadOnlyTypes, string? GameConfigNavigationName);
 }

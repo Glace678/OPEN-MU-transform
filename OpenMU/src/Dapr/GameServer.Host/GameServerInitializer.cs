@@ -32,7 +32,9 @@ public class GameServerInitializer
     /// <param name="loggerFactory">The logger factory.</param>
     /// <param name="stateObserver">The state observer.</param>
     /// <param name="contextProvider">The context provider.</param>
-    public GameServerInitializer(GameServer gameServer, GameServerDefinition definition, IIpAddressResolver ipResolver, ILoggerFactory loggerFactory, IGameServerStateObserver stateObserver, IPersistenceContextProvider contextProvider)
+    public GameServerInitializer(GameServer gameServer, GameServerDefinition definition, IIpAddressResolver ipResolver,
+        ILoggerFactory loggerFactory, IGameServerStateObserver stateObserver,
+        IPersistenceContextProvider contextProvider)
     {
         this._gameServer = gameServer;
         this._definition = definition;

@@ -1,3 +1,8 @@
+// 职责：创建地形程序并更新纹理合成、水面与 UV 规则。
+// 入口：CreateGL、BindGL、SetUVScale 与 SetWaterFlags。
+// 上游：ZzzLodTerrain 在材质桶或逐瓦片路径提交状态。
+// 下游：OpenGL uniform 与 GlobalMatrices。
+// 不变量：初始哨兵值必须允许首次绘制覆盖启动默认值。
 #include "stdafx.h"
 #include "TerrainShader.h"
 #include "ShaderLanguage.h"
@@ -198,6 +203,14 @@ void TerrainShader::CreateGL()
     if (!LoadGLShaderFunctions())
         return;
 
+    if (!CompileAndLinkProgram())
+        return;
+    BindUniformBlocks();
+    InitializeUniforms();
+}
+
+bool TerrainShader::CompileAndLinkProgram()
+{
     GLint success = 0;
     char  infoLog[512];
 
@@ -212,7 +225,7 @@ void TerrainShader::CreateGL()
         SDL_Log("[TerrainShader] Vert compile error: %s", infoLog);
         fn_glDeleteShader(m_VertShader);
         m_VertShader = 0;
-        return;
+        return false;
     }
 
     m_FragShader = fn_glCreateShader(GL_FRAGMENT_SHADER);
@@ -227,7 +240,7 @@ void TerrainShader::CreateGL()
         fn_glDeleteShader(m_VertShader);
         fn_glDeleteShader(m_FragShader);
         m_VertShader = m_FragShader = 0;
-        return;
+        return false;
     }
 
     m_Program = fn_glCreateProgram();
@@ -245,9 +258,13 @@ void TerrainShader::CreateGL()
         fn_glDeleteShader(m_VertShader);
         fn_glDeleteShader(m_FragShader);
         m_Program = m_VertShader = m_FragShader = 0;
-        return;
+        return false;
     }
+    return true;
+}
 
+void TerrainShader::BindUniformBlocks()
+{
     // Bind GlobalMatrices uniform block to binding point 0
     if (fn_glGetUniformBlockIndex != nullptr && fn_glUniformBlockBinding != nullptr)
     {
@@ -257,7 +274,10 @@ void TerrainShader::CreateGL()
             fn_glUniformBlockBinding(m_Program, blockIdx, 0);
         }
     }
+}
 
+void TerrainShader::InitializeUniforms()
+{
     // Resolve uniform locations
     m_LocBaseTex        = fn_glGetUniformLocation(m_Program, "u_BaseTex");
     m_LocOverlayTex     = fn_glGetUniformLocation(m_Program, "u_OverlayTex");

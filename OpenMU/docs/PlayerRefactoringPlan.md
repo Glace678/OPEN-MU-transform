@@ -1,7 +1,7 @@
 # Refactoring plan: breaking up the `Player` class
 
 **Status:** in progress — phases 0b, 1, 2, 3 and 4 are done, see §6
-**Subject:** `src/GameLogic/Player.cs` (3,098 lines and ~150 members when this
+**Subject:** `../src/GameLogic/Player.cs` (3,098 lines and ~150 members when this
 plan was written; 2,614 after phase 1)
 
 ## 1. Diagnosis
@@ -56,8 +56,8 @@ Concrete smells worth calling out, because they drive the design below:
 
 ## 2. Constraints and invariants (what must not break)
 
-1. **Two subclasses exist**: `RemotePlayer` (`src/GameServer/RemoteView/RemotePlayer.cs`)
-   and `OfflinePlayer` (`src/GameLogic/Offline/OfflinePlayer.cs`). They override
+1. **Two subclasses exist**: `RemotePlayer` (`../src/GameServer/RemoteView/RemotePlayer.cs`)
+   and `OfflinePlayer` (`../src/GameLogic/Offline/OfflinePlayer.cs`). They override
    `InternalDisconnectAsync`, `DisposeAsyncCore`, `CreateViewPlugInContainer` and
    `IsPlayerStoreOpeningAfterEnterSupported`. These four extension points stay.
    (`TryAddMoney` and `RespawnAtAsync` are `virtual` but nobody overrides them —
@@ -65,7 +65,7 @@ Concrete smells worth calling out, because they drive the design below:
 2. **Source compatibility is a convenience here, not a hard rule.** Breaking
    changes are acceptable at this stage of the project (§8.3), so this is only
    about avoiding pointless churn. OpenMU compiles custom plugins from source at
-   server start (see `PlugIns/Readme.md`); keeping every extension class in the
+   server start (see `../src/PlugIns/Readme.md`); keeping every extension class in the
    **same namespace** (`MUnique.OpenMU.GameLogic`) means `player.Foo()` call
    sites — inside the repository and in third-party plugin sources — keep
    compiling without a new `using`. That is free, and it is why extension methods
@@ -73,7 +73,7 @@ Concrete smells worth calling out, because they drive the design below:
    call sites).
 3. **The persistence lock contract** documented at `Player.cs:1885-1910` must
    survive verbatim: re-entrancy per async flow, and no cross-player lock
-   acquisition ordering cycles. `tests/MUnique.OpenMU.Tests/PersistenceLockTest.cs`
+   acquisition ordering cycles. `../tests/MUnique.OpenMU.Tests/PersistenceLockTest.cs`
    guards this.
 4. **Plugin point method signatures may only return `void`, `Task` or `ValueTask`.**
    `PlugInProxyTypeGenerator` (lines 132-138) only generates aggregation code for
@@ -357,7 +357,7 @@ Existing tests to lean on (and to extend *before* each phase touches its area):
 * `CharacterMoveTest.cs`, `SpeedHackAntiCheatTests.cs` — phases 2 and 4.
 * `PersistenceLockTest.cs` — phase 2.
 * `SelfDefensePlugInTest.cs`, `PKClearChatCommandPlugInTest.cs` — phase 5.
-* `Offline/CombatHandlerTests.cs`, `Offline/PetHandlerTests.cs`,
+* `../tests/MUnique.OpenMU.Tests/Offline/CombatHandlerTests.cs`, `../tests/MUnique.OpenMU.Tests/Offline/PetHandlerTests.cs`,
   `BotSelfHealingTest.cs` — phases 3 and 5 (the offline bots exercise `Player`
   end to end and are the most sensitive consumers).
 * `ObserverToWorldAdapterTest.cs`, `MoveItemActionTests.cs`, `ItemConsumptionTest.cs`.

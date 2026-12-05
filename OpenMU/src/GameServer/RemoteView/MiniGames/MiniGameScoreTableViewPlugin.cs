@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IMiniGameScoreTableViewPlugin"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.MiniGameScoreTableViewPlugin_Name), Description = nameof(PlugInResources.MiniGameScoreTableViewPlugin_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.MiniGameScoreTableViewPlugin_Name),
+    Description = nameof(PlugInResources.MiniGameScoreTableViewPlugin_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("A4AC1264-7410-4578-A318-E57F3B450DC5")]
 public class MiniGameScoreTableViewPlugin : IMiniGameScoreTableViewPlugin
 {
@@ -27,7 +29,8 @@ public class MiniGameScoreTableViewPlugin : IMiniGameScoreTableViewPlugin
     public MiniGameScoreTableViewPlugin(RemotePlayer player) => this._player = player;
 
     /// <inheritdoc />
-    public async ValueTask ShowScoreTableAsync(byte playerRank, IReadOnlyCollection<(string Player, int Score, int BonusExp, int BonusMoney)> scores)
+    public async ValueTask ShowScoreTableAsync(byte playerRank, IReadOnlyCollection<(string Player, int Score,
+        int BonusExp, int BonusMoney)> scores)
     {
         if (this._player.Connection is not { } connection)
         {

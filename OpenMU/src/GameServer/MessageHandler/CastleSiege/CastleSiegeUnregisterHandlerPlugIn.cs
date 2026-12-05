@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handles Castle Siege guild unregistration requests.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeUnregisterHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeUnregisterHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeUnregisterHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeUnregisterHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("F8DFF1B0-1DDA-4988-AAC4-65004A7FF087")]
 [BelongsToGroup(CastleSiegeGroupHandlerPlugIn.GroupKey)]
 internal class CastleSiegeUnregisterHandlerPlugIn : ISubPacketHandlerPlugIn

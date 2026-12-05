@@ -34,7 +34,8 @@ internal sealed class Client : IDisposable
     /// <param name="packetHandler">The packet handler.</param>
     /// <param name="maxPacketSize">Maximum size of the packet. This value is also used to initialize the receive buffer.</param>
     /// <param name="logger">The logger.</param>
-    public Client(IConnection connection, TimeSpan timeout, IPacketHandler<Client> packetHandler, byte maxPacketSize, ILogger<Client> logger)
+    public Client(IConnection connection, TimeSpan timeout, IPacketHandler<Client> packetHandler, byte maxPacketSize,
+        ILogger<Client> logger)
     {
         this.Connection = connection;
         this.Connection.PacketReceived += this.OnPacketReceivedAsync;
@@ -104,14 +105,16 @@ internal sealed class Client : IDisposable
         return this.Connection.SendHelloAsync();
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Timer callback. Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Timer callback. Catching all Exceptions.")]
     private async void OnOnlineTimerElapsed(object? state)
     {
         try
         {
             if (this.Connection.Connected && DateTime.UtcNow.Subtract(this._lastReceive) > this.Timeout)
             {
-                this._logger.LogDebug("Connection Timeout ({0}): Address {1}:{2} will be disconnected.", this.Timeout, this.Address, this.Port);
+                this._logger.LogDebug("Connection Timeout ({0}): Address {1}:{2} will be disconnected.", this.Timeout,
+                    this.Address, this.Port);
                 await this.Connection.DisconnectAsync().ConfigureAwait(false);
             }
         }
@@ -126,7 +129,8 @@ internal sealed class Client : IDisposable
         this._lastReceive = DateTime.UtcNow;
         if (sequence.Length > this._receiveBuffer.Length)
         {
-            this._logger.LogInformation($"Client {this.Address}:{this.Port} will be disconnected because it sent a packet which was too big (size of {sequence.Length}");
+            this._logger.LogInformation(
+                $"Client {this.Address}:{this.Port} will be disconnected because it sent a packet which was too big (size of {sequence.Length}");
             await this.Connection.DisconnectAsync().ConfigureAwait(false);
             return;
         }

@@ -69,7 +69,8 @@ public static class ItemSerializerHelper
     public static byte GetExcellentByte(Item item)
     {
         byte result = 0;
-        var excellentOptions = item.ItemOptions.Where(o => o.ItemOption?.OptionType == ItemOptionTypes.Excellent || o.ItemOption?.OptionType == ItemOptionTypes.Wing);
+        var excellentOptions = item.ItemOptions.Where(o => o.ItemOption?.OptionType == ItemOptionTypes.Excellent
+            || o.ItemOption?.OptionType == ItemOptionTypes.Wing);
 
         foreach (var option in excellentOptions)
         {
@@ -132,7 +133,8 @@ public static class ItemSerializerHelper
 
         byte GetSocketByte(int socketSlot)
         {
-            var optionLink = item.ItemOptions.FirstOrDefault(o => o.ItemOption?.OptionType == ItemOptionTypes.SocketOption && o.Index == socketSlot);
+            var optionLink = item.ItemOptions.FirstOrDefault(
+                o => o.ItemOption?.OptionType == ItemOptionTypes.SocketOption && o.Index == socketSlot);
             if (optionLink is null)
             {
                 return EmptySocket;
@@ -389,7 +391,8 @@ public static class ItemSerializerHelper
             return;
         }
 
-        var option = item.Definition?.PossibleItemOptions.SelectMany(o => o.PossibleOptions.Where(i => i.OptionType == ItemOptionTypes.Option && i.Number == optionNumber))
+        var option = item.Definition?.PossibleItemOptions.SelectMany(o => o.PossibleOptions.Where(
+            i => i.OptionType == ItemOptionTypes.Option && i.Number == optionNumber))
                          .FirstOrDefault()
                      ?? throw new ArgumentException($"The option with level {optionLevel} and number {optionNumber} is not defined as possible option in the item definition ({item.Definition?.Number}, {item.Definition?.Group}).");
         var optionLink = persistenceContext.CreateNew<ItemOptionLink>();
@@ -418,7 +421,8 @@ public static class ItemSerializerHelper
         }
 
         var itemOfSet = ancientSets.FirstOrDefault()
-                        ?? throw new ArgumentException($"Couldn't find ancient set (discriminator {setDiscriminator}) for item ({item.Definition.Number}, {item.Definition.Group}).");
+                        ?? throw new ArgumentException(
+                            $"Couldn't find ancient set (discriminator {setDiscriminator}) for item ({item.Definition.Number}, {item.Definition.Group}).");
         item.ItemSetGroups.Add(itemOfSet);
         if (bonusLevel > 0)
         {
@@ -429,7 +433,8 @@ public static class ItemSerializerHelper
         }
     }
 
-    private static void AddFenrirOptionIfFlagSet(byte fenrirByte, byte fenrirFlag, ItemOptionType fenrirOptionType, IContext persistenceContext, Item item)
+    private static void AddFenrirOptionIfFlagSet(byte fenrirByte, byte fenrirFlag, ItemOptionType fenrirOptionType,
+        IContext persistenceContext, Item item)
     {
         var isFlagSet = (fenrirByte & fenrirFlag) == fenrirFlag;
         if (!isFlagSet)
@@ -437,7 +442,8 @@ public static class ItemSerializerHelper
             return;
         }
 
-        var blackOption = item.Definition!.PossibleItemOptions.FirstOrDefault(o => o.PossibleOptions.Any(p => p.OptionType == fenrirOptionType))
+        var blackOption = item.Definition!.PossibleItemOptions.FirstOrDefault(o => o.PossibleOptions.Any(
+            p => p.OptionType == fenrirOptionType))
                           ?? throw new ArgumentException($"The fenrir flag {fenrirFlag} in {fenrirByte} was set, but the option is not defined as possible option in the item definition ({item.Definition.Number}, {item.Definition.Group}).");
         var optionLink = persistenceContext.CreateNew<ItemOptionLink>();
         optionLink.ItemOption = blackOption.PossibleOptions.First(p => p.OptionType == fenrirOptionType);

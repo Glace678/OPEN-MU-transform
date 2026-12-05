@@ -13,7 +13,9 @@ using MUnique.OpenMU.PlugIns;
 /// For example, these activate or increase shield, ability, health and mana recoveries.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.UpdateIsInSafezoneAfterPlayerMoved_Name), Description = nameof(PlugInResources.UpdateIsInSafezoneAfterPlayerMoved_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.UpdateIsInSafezoneAfterPlayerMoved_Name),
+    Description = nameof(PlugInResources.UpdateIsInSafezoneAfterPlayerMoved_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("396617CA-954A-45A1-A6DB-1AA65309A03D")]
 public class UpdateIsInSafezoneAfterPlayerMoved : IAttackableMovedPlugIn
 {

@@ -55,7 +55,8 @@ public partial class EditAccount : EditBase
         {
             builder.OpenComponent(++currentSequence, typeof(ItemEdit));
             builder.AddAttribute(++currentSequence, nameof(ItemEdit.Item), this.Model);
-            builder.AddAttribute(++currentSequence, nameof(ItemEdit.OnValidSubmit), EventCallback.Factory.Create(this, this.SaveChangesAsync));
+            builder.AddAttribute(++currentSequence, nameof(ItemEdit.OnValidSubmit), EventCallback.Factory.Create(this,
+                this.SaveChangesAsync));
             builder.CloseComponent();
         }
         else
@@ -63,8 +64,10 @@ public partial class EditAccount : EditBase
             // TODO: Instead of AutoForm, create more specialized components
             builder.OpenComponent(++currentSequence, typeof(AutoForm<>).MakeGenericType(this.Type!));
             builder.AddAttribute(++currentSequence, nameof(AutoForm<object>.Model), this.Model);
-            builder.AddAttribute(++currentSequence, nameof(AutoForm<object>.OnValidSubmit), EventCallback.Factory.Create(this, this.SaveChangesAsync));
-            builder.AddAttribute(++currentSequence, nameof(AutoForm<object>.OnRefresh), EventCallback.Factory.Create(this, this.RefreshAsync));
+            builder.AddAttribute(++currentSequence, nameof(AutoForm<object>.OnValidSubmit),
+                EventCallback.Factory.Create(this, this.SaveChangesAsync));
+            builder.AddAttribute(++currentSequence, nameof(AutoForm<object>.OnRefresh),
+                EventCallback.Factory.Create(this, this.RefreshAsync));
             builder.CloseComponent();
         }
     }

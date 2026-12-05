@@ -1,3 +1,8 @@
+// 职责：实现 RHI 的 OpenGL 缓冲、纹理和几何提交。
+// 入口：RHI.cpp 转发的 AppendBuffer、CreateTexture、DrawIndexed 等。
+// 上游：渲染模块通过跨后端的 RHI 资源句柄调用。
+// 下游：OpenGL 及 FrameProfiler 计数。
+// 不变量：环形流数据不得覆盖仍在使用的区间；孤立存储计数保留原时序。
 // RHI_GL: the OpenGL backend for Render/RHI/RHI.h. This file's functions sit in
 // `RHI_GL_Impl`, forwarded to by `RHI.cpp`'s `namespace RHI` dispatch layer -- the only
 // backend implementation today.
@@ -403,13 +408,42 @@ void UpdateBuffer(BufferHandle handle, const void* data, size_t sizeBytes)
     fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
+namespace
+{
+void OrphanArrayBuffer(GLsizeiptr capacity)
+{
+    fn_glBufferData(GL_ARRAY_BUFFER, capacity, nullptr, GL_STREAM_DRAW);
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
+    FrameProfiler::TagBufferOrphan();
+}
+
+void MakeWritableAppendRange(BufferHandle handle, GLsizeiptr bytes,
+    GLsizeiptr& capacity, GLsizeiptr& writeOffset)
+{
+    if (bytes > capacity)
+    {
+        // A single append may exceed the cap used for adaptive wrap growth.
+        capacity = bytes * 2;
+        OrphanArrayBuffer(capacity);
+        writeOffset = 0;
+        return;
+    }
+    if (writeOffset + bytes <= capacity)
+        return;
+
+    // Extend once per frame at the wrap threshold, without touching in-use storage.
+    auto& wraps = g_BufferWrapCount[handle.id];
+    ++wraps;
+    if (wraps == kWrapsBeforeGrow && capacity < kMaxWrapGrowthCapacity)
+        capacity = std::min(capacity * 2, kMaxWrapGrowthCapacity);
+    OrphanArrayBuffer(capacity);
+    writeOffset = 0;
+}
+}
+
 size_t AppendBuffer(BufferHandle handle, const void* data, size_t sizeBytes)
 {
-    // Ring-buffer append (DXP-26 pattern, moved here from ImmediateRenderer.cpp verbatim):
-    // write at the current offset instead of always offset 0, so consecutive appends don't
-    // overwrite data the GPU may still be reading from a previous draw. Grow (doesn't fit even
-    // in an empty buffer) or wrap (fits, but not from the current write position -- a same-size
-    // respecify hands back a fresh backing allocation) and restart at 0 when needed.
+    // Never reset a ring while the current backing allocation is still in flight.
     if (!handle.IsValid() || !LoadBufferGLFunctions())
         return 0;
     if (IsUboReservation(handle))
@@ -421,60 +455,10 @@ size_t AppendBuffer(BufferHandle handle, const void* data, size_t sizeBytes)
 
     fn_glBindBuffer(GL_ARRAY_BUFFER, handle.id);
 
-    if (neededSize > capacity)
-    {
-        // Doesn't fit even in an empty buffer. Uncapped by design -- the append has to fit.
-        capacity = neededSize * 2;
-        fn_glBufferData(GL_ARRAY_BUFFER, capacity, nullptr, GL_STREAM_DRAW);
-        FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
-        FrameProfiler::TagBufferOrphan();
-        writeOffset = 0;
-    }
-    else if (writeOffset + neededSize > capacity)
-    {
-        // GLP-25: this branch used to respecify at the SAME capacity, so a buffer that wrapped
-        // every frame could never grow out of it -- capacity was set only by the largest single
-        // append and never by how much a frame actually streams. Those are different quantities:
-        // writeOffset is deliberately never reset per frame (that is what keeps an append from
-        // overwriting data an in-flight draw may still be reading), so capacity has to cover a
-        // whole frame's appends. On Intel HD 530 the IR VBO wrapped ~23 times in a single
-        // skill-cast frame at its 144 KB startup size.
-        uint32_t& wraps = g_BufferWrapCount[handle.id];
-        wraps++;
-        // `==`, not `>=`: grow at most once per frame. With `>=`, a single pathological frame (the
-        // HD 530 capture wrapped 23 times) would double on every wrap after the first and slam
-        // straight into the cap. Growing once per frame still converges in a handful of frames and
-        // settles at a size the workload actually justifies.
-        if (wraps == kWrapsBeforeGrow && capacity < kMaxWrapGrowthCapacity)
-        {
-            const GLsizeiptr grown = capacity * 2;
-            capacity               = (grown > kMaxWrapGrowthCapacity) ? kMaxWrapGrowthCapacity : grown;
-        }
-        // The orphaning respecify stays either way -- it is what lets the driver hand back fresh
-        // storage instead of stalling until in-flight draws finish reading the old range. Growing
-        // reduces how OFTEN this happens; it must never remove the call.
-        fn_glBufferData(GL_ARRAY_BUFFER, capacity, nullptr, GL_STREAM_DRAW);
-        FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
-        FrameProfiler::TagBufferOrphan();
-        writeOffset = 0;
-    }
+    MakeWritableAppendRange(handle, neededSize, capacity, writeOffset);
 
-    // Write the append with an UNSYNCHRONIZED mapped range rather than glBufferSubData.
-    //
-    // The ring bookkeeping above already guarantees this byte range is not one the GPU can
-    // still be reading: writeOffset only ever moves forward, and the wrap/grow branches
-    // orphan the whole buffer before restarting at 0. glBufferSubData cannot be told that,
-    // so a driver is free to synchronise defensively -- and Apple's GL driver does exactly
-    // that, taking every append through GLDContextRec::flushResource -> flushContext and
-    // blocking on a semaphore until the GPU drains. Profiling the macOS client put ~53% of
-    // all main-thread samples inside that one call (RenderParticles -> EnableAlphaBlend ->
-    // IR::Flush -> AppendBuffer), which is what made the frame rate collapse as scene
-    // complexity rose. Desktop NVIDIA/AMD drivers hide the same hazard with implicit
-    // buffer renaming, which is why this only ever showed up on macOS.
-    //
-    // GL_MAP_UNSYNCHRONIZED_BIT states the no-overlap invariant explicitly, so the driver
-    // skips the wait. Core since GL 3.0 and therefore always present at GLP-08's GL >= 3.3
-    // floor; the glBufferSubData path is kept as a fallback for a driver that fails the map.
+    // The ring moves forward or orphans on wrap, allowing the map to skip waiting
+    // for previous draws. Fallback uploads remain available if the driver rejects mapping.
     RHI::Detail::WriteMutableBufferRange(
         data, sizeBytes,
         [&]() -> void* {

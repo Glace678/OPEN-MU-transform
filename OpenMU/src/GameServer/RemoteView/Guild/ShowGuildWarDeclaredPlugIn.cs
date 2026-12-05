@@ -13,7 +13,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IShowGuildWarDeclaredPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowGuildWarDeclaredPlugIn_Name), Description = nameof(PlugInResources.ShowGuildWarDeclaredPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShowGuildWarDeclaredPlugIn_Name),
+    Description = nameof(PlugInResources.ShowGuildWarDeclaredPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("50393D5D-01F2-43F8-B5D7-243D91B905BC")]
 public class ShowGuildWarDeclaredPlugIn : IShowGuildWarDeclaredPlugIn
 {
@@ -30,7 +32,8 @@ public class ShowGuildWarDeclaredPlugIn : IShowGuildWarDeclaredPlugIn
     {
         if (this._player.GuildWarContext is { } guildWarContext)
         {
-            await this._player.Connection.SendGuildWarDeclaredAsync(guildWarContext.EnemyTeamName, guildWarContext.WarType.Convert(), (byte)guildWarContext.Team).ConfigureAwait(false);
+            await this._player.Connection.SendGuildWarDeclaredAsync(guildWarContext.EnemyTeamName,
+                guildWarContext.WarType.Convert(), (byte)guildWarContext.Team).ConfigureAwait(false);
         }
     }
 }

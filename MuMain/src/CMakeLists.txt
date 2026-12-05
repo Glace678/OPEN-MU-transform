@@ -221,10 +221,12 @@ endif()
 # links MuClient inherit them automatically.
 # The in-client remaster and the standalone baker share exactly one native
 # implementation. Do not also sweep these translation units into MuClient.
-list(FILTER MU_CLIENT_SOURCES EXCLUDE REGEX "/(HDAssetCache|BMDHDRemaster|TextureHDRemaster)[.]cpp$")
+list(FILTER MU_CLIENT_SOURCES EXCLUDE REGEX "/(AssetPaths|HDAssetCache|RebuiltAsset|BMDHDRemaster|TextureHDRemaster)[.]cpp$")
 find_package(Threads REQUIRED)
 add_library(MuHDCore STATIC
+  source/Render/HD/AssetPaths.cpp
   source/Render/HD/HDAssetCache.cpp
+  source/Render/HD/RebuiltAsset.cpp
   source/Render/Models/BMDHDRemaster.cpp
   source/Render/Sprites/TextureHDRemaster.cpp)
 set_target_properties(MuHDCore PROPERTIES POSITION_INDEPENDENT_CODE ON)

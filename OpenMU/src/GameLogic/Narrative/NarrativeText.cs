@@ -1,4 +1,10 @@
 // Licensed under the MIT License. See LICENSE in the project root.
+// 模块导读
+// 限制叙事文本并派生不透明的摘要标识。
+// Limit、Digest
+// 模型提示、持久化键及线上命令都用这些约束。
+// 保持 UTF-8 边界与摘要字节一致。
+
 namespace MUnique.OpenMU.GameLogic.Narrative;
 
 using System.Security.Cryptography;

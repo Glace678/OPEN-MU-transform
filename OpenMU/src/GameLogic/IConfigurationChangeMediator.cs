@@ -19,7 +19,8 @@ public interface IConfigurationChangeMediator
     /// <param name="onChange">The on-change callback.</param>
     /// <param name="onDelete">The on-delete callback.</param>
     /// <returns>An <see cref="IDisposable"/> which is used to dispose the registration.</returns>
-    IDisposable RegisterObject<TConfig, T>(TConfig config, T obj, Func<Action, TConfig, T, ValueTask>? onChange = null, Func<TConfig, T, ValueTask>? onDelete = null)
+    IDisposable RegisterObject<TConfig, T>(TConfig config, T obj, Func<Action, TConfig, T, ValueTask>? onChange = null,
+        Func<TConfig, T, ValueTask>? onDelete = null)
         where T : class
         where TConfig : class;
 

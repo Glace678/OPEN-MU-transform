@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Updates and resets the shield recovery hiatus attribute.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShieldRecoveryHiatusPlugIn_Name), Description = nameof(PlugInResources.ShieldRecoveryHiatusPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShieldRecoveryHiatusPlugIn_Name),
+    Description = nameof(PlugInResources.ShieldRecoveryHiatusPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("7B4A9E2D-C1F5-48E3-A6B2-1E7D4C8F3A5B")]
 public class ShieldRecoveryHiatusPlugIn : IPeriodicTaskPlugIn, IAttackableMovedPlugIn, IAttackableGotHitPlugIn
 {

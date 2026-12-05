@@ -1,0 +1,5 @@
+# Run on edited ranges, not on legacy files wholesale.
+BasedOnStyle: Microsoft
+ColumnLimit: 120
+IndentWidth: 4
+SortIncludes: Never

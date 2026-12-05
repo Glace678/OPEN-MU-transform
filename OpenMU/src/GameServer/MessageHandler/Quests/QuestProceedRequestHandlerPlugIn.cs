@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// Packet handler for quest start proceed packets (0xF6, 0x0B identifier).
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.QuestProceedRequestHandlerPlugIn_Name), Description = nameof(PlugInResources.QuestProceedRequestHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.QuestProceedRequestHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.QuestProceedRequestHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("D3773016-F156-4481-B080-A8C087444B78")]
 [BelongsToGroup(QuestGroupHandlerPlugIn.GroupKey)]
 public class QuestProceedRequestHandlerPlugIn : ISubPacketHandlerPlugIn
@@ -41,11 +43,13 @@ public class QuestProceedRequestHandlerPlugIn : ISubPacketHandlerPlugIn
             if (questState?.ActiveQuest != null)
             {
                 // keep it running and confirm that it started
-                await player.InvokeViewPlugInAsync<IQuestStartedPlugIn>(p => p.QuestStartedAsync(questState.ActiveQuest)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IQuestStartedPlugIn>(p => p.QuestStartedAsync(
+                    questState.ActiveQuest)).ConfigureAwait(false);
             }
             else
             {
-                await this._questStartAction.StartQuestAsync(player, (short)request.QuestGroup, (short)request.QuestNumber).ConfigureAwait(false);
+                await this._questStartAction.StartQuestAsync(player, (short)request.QuestGroup,
+                    (short)request.QuestNumber).ConfigureAwait(false);
             }
         }
         else
@@ -55,7 +59,8 @@ public class QuestProceedRequestHandlerPlugIn : ISubPacketHandlerPlugIn
                     .FirstOrDefault(q => q.Group == questGroup && q.StartingNumber == questNumber)
                 is { } quest)
             {
-                await player.InvokeViewPlugInAsync<IQuestStepInfoPlugIn>(p => p.ShowQuestStepInfoAsync(quest.Group, quest.RefuseNumber)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IQuestStepInfoPlugIn>(p => p.ShowQuestStepInfoAsync(quest.Group,
+                    quest.RefuseNumber)).ConfigureAwait(false);
             }
         }
     }

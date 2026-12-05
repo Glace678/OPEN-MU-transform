@@ -61,7 +61,8 @@ public class ChatMessageAction
 
         if (messageType != ChatMessageType.Whisper && playerName != sender.SelectedCharacter?.Name)
         {
-            sender.Logger.LogWarning("Maybe Hacker, Charname in chat packet != charname\t [{0}] <> [{1}]", sender.SelectedCharacter?.Name, playerName);
+            sender.Logger.LogWarning("Maybe Hacker, Charname in chat packet != charname\t [{0}] <> [{1}]",
+                sender.SelectedCharacter?.Name, playerName);
         }
 
         if (!this._chatProcessMessages.ContainsKey(messageType))

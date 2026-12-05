@@ -43,6 +43,9 @@ private:
     TerrainShader& operator=(const TerrainShader&) = delete;
 
     void CreateGL();
+    bool CompileAndLinkProgram();
+    void BindUniformBlocks();
+    void InitializeUniforms();
     void DestroyGL();
     void BindGL();
 

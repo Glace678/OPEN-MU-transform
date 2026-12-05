@@ -15,7 +15,9 @@ using SwitchInfo = MUnique.OpenMU.GameLogic.Views.CastleSiege.CastleSiegeSwitchI
 /// which forwards Crown-switch occupancy to the game client.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeSwitchInfoPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeSwitchInfoPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeSwitchInfoPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeSwitchInfoPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("28A5C92F-D3CF-42D6-B0D6-77C1CDB0913F")]
 public class CastleSiegeSwitchInfoPlugIn : ICastleSiegeSwitchInfoPlugIn
 {

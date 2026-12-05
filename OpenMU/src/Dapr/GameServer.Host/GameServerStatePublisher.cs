@@ -122,7 +122,8 @@ public sealed class GameServerStatePublisher : IGameServerStateObserver, IDispos
 
             try
             {
-                this._daprClient.PublishEventAsync(PubSubName, "GameServerHeartbeat", arguments, cancellationToken).WaitAndUnwrapException(cancellationToken);
+                this._daprClient.PublishEventAsync(PubSubName, "GameServerHeartbeat", arguments, cancellationToken)
+                    .WaitAndUnwrapException(cancellationToken);
             }
             catch (Exception ex)
             {

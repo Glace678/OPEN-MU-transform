@@ -1,3 +1,8 @@
+// 职责：按原材质、动画和骨骼约束细分旧 BMD 模型。
+// 入口：RemasterBmd 与解析/三角网格阶段。
+// 上游：MuHDCore 的缓存和离线烘焙器。
+// 下游：写出兼容原格式的 BMD 网格；不调用渲染代码。
+// 不变量：固定宽度小端字段、未重制的原始记录和动画轨道保持原字节。
 #include "BMDHDRemaster.h"
 
 #include <algorithm>
@@ -39,8 +44,18 @@ bool HasKnownBoneOverride(int index)
 struct V
 {
     double x{}, y{}, z{};
-    double operator[](int i) const { return i == 0 ? x : (i == 1 ? y : z); }
-    double& operator[](int i) { return i == 0 ? x : (i == 1 ? y : z); }
+    double operator[](int axis) const
+    {
+        if (axis == 0) return x;
+        if (axis == 1) return y;
+        return z;
+    }
+    double& operator[](int axis)
+    {
+        if (axis == 0) return x;
+        if (axis == 1) return y;
+        return z;
+    }
     V operator+(V b) const { return {x + b.x, y + b.y, z + b.z}; }
     V operator-(V b) const { return {x - b.x, y - b.y, z - b.z}; }
     V operator*(double s) const { return {x * s, y * s, z * s}; }
@@ -178,11 +193,11 @@ struct Model
     std::array<bool,maxBones> dummy{};
     std::array<int,maxBones> equivalent{};
 };
-Model Parse(View input)
+View UnpackPayload(View input, Model& result)
 {
     Require(input.size() >= 4 && input.size() <= maxBytes && input[0]=='B' && input[1]=='M' && input[2]=='D',
             "invalid BMD header or size");
-    Model result; result.version=input[3];
+    result.version = input[3];
     View payload;
     if (result.version==0x0a)
         payload=input.subspan(4);
@@ -197,85 +212,129 @@ Model Parse(View input)
     }
     else
         Fail("unsupported BMD version");
-    Reader r{payload};
-    r.Take(32);
-    const auto nm=Check(r.S16(),50,"BMD mesh count exceeds engine limit");
-    const auto nb=Check(r.S16(),maxBones,"BMD bone count exceeds engine limit");
-    const auto na=Check(r.S16(),4096,"BMD action count exceeds engine limit");
-    result.countBones=nb;
-    result.header=payload.first(r.at);
-    for(int i=0;i<nm;++i)
+    return payload;
+}
+
+Mesh ReadMesh(Reader& r, int meshCount)
+{
+    Mesh m;
+    const auto nv=Check(r.S16(),15000,"invalid BMD vertex count");
+    const auto nn=Check(r.S16(),15000,"invalid BMD normal count");
+    const auto nu=Check(r.S16(),32767,"invalid BMD UV count");
+    const auto nf=Check(r.S16(),32767,"invalid BMD face count");
+    m.texture=Index(r.S16(),meshCount,"invalid BMD material slot");
+    m.baseVertices=r.Take(std::size_t(nv)*16);
+    Reader vr{m.baseVertices};
+    for(int j=0;j<nv;++j)
     {
-        auto& m=result.meshes.emplace_back();
-        const auto nv=Check(r.S16(),15000,"invalid BMD vertex count");
-        const auto nn=Check(r.S16(),15000,"invalid BMD normal count");
-        const auto nu=Check(r.S16(),32767,"invalid BMD UV count");
-        const auto nf=Check(r.S16(),32767,"invalid BMD face count");
-        m.texture=Index(r.S16(),nm,"invalid BMD material slot");
-        m.baseVertices=r.Take(std::size_t(nv)*16);
-        Reader vr{m.baseVertices};
-        for(int j=0;j<nv;++j)
-        {
-            const auto bone=Index(vr.S16(),maxBones,"invalid BMD vertex bone");
-            vr.Take(2);
-            m.vertices.push_back({bone,vr.Vec()});
-        }
-        m.baseNormals=r.Take(std::size_t(nn)*20);
-        Reader nr{m.baseNormals};
-        for(int j=0;j<nn;++j)
-        {
-            const auto bone=Index(nr.S16(),maxBones,"invalid BMD normal bone");
-            nr.Take(2);
-            const auto n=nr.Vec();
-            const auto bind=Index(nr.S16(),nv,"invalid BMD normal BindVertex");
-            nr.Take(2);
-            m.normals.push_back({bone,n,bind});
-        }
-        m.baseUVs=r.Take(std::size_t(nu)*8);
-        Reader ur{m.baseUVs};
-        for(int j=0;j<nu;++j)
-            m.uv.push_back({ur.F32(),ur.F32()});
-        for(int j=0;j<nf;++j)
-        {
-            Face f; f.raw=r.Take(64);
-            Reader fr{f.raw};
-            f.size=fr.U8();
-            Require(f.size==3 || f.size==4,"invalid BMD polygon size");
-            fr.U8();
-            for(int k=0;k<4;++k)
-            {
-                const auto id=fr.S16();
-                if(k<f.size) f.corn[k].v=Index(id,nv,"invalid BMD face vertex");
-            }
-            for(int k=0;k<4;++k)
-            {
-                const auto id=fr.S16();
-                if(k<f.size) f.corn[k].n=Index(id,nn,"invalid BMD face normal");
-            }
-            for(int k=0;k<4;++k)
-            {
-                const auto id=fr.S16();
-                if(k<f.size) f.corn[k].u=Index(id,nu,"invalid BMD face UV");
-            }
-            m.faces.push_back(f);
-        }
-        m.textureName=r.Take(32);
+        const auto bone=Index(vr.S16(),maxBones,"invalid BMD vertex bone");
+        vr.Take(2);
+        m.vertices.push_back({bone,vr.Vec()});
     }
-    result.tail=payload.subspan(r.at);
+    m.baseNormals=r.Take(std::size_t(nn)*20);
+    Reader nr{m.baseNormals};
+    for(int j=0;j<nn;++j)
+    {
+        const auto bone=Index(nr.S16(),maxBones,"invalid BMD normal bone");
+        nr.Take(2);
+        const auto n=nr.Vec();
+        const auto bind=Index(nr.S16(),nv,"invalid BMD normal BindVertex");
+        nr.Take(2);
+        m.normals.push_back({bone,n,bind});
+    }
+    m.baseUVs=r.Take(std::size_t(nu)*8);
+    Reader ur{m.baseUVs};
+    for(int j=0;j<nu;++j)
+        m.uv.push_back({ur.F32(),ur.F32()});
+    for(int j=0;j<nf;++j)
+    {
+        Face f; f.raw=r.Take(64);
+        Reader fr{f.raw};
+        f.size=fr.U8();
+        Require(f.size==3 || f.size==4,"invalid BMD polygon size");
+        fr.U8();
+        for(int k=0;k<4;++k)
+        {
+            const auto id=fr.S16();
+            if(k<f.size) f.corn[k].v=Index(id,nv,"invalid BMD face vertex");
+        }
+        for(int k=0;k<4;++k)
+        {
+            const auto id=fr.S16();
+            if(k<f.size) f.corn[k].n=Index(id,nn,"invalid BMD face normal");
+        }
+        for(int k=0;k<4;++k)
+        {
+            const auto id=fr.S16();
+            if(k<f.size) f.corn[k].u=Index(id,nu,"invalid BMD face UV");
+        }
+        m.faces.push_back(f);
+    }
+    m.textureName=r.Take(32);
+    return m;
+}
+
+std::vector<int> ReadActionKeyCounts(Reader& r, int actionCount)
+{
     std::vector<int> actions;
-    for(int i=0;i<na;++i)
+    for(int i=0;i<actionCount;++i)
     {
         const auto keys=Check(r.S16(),16'384,"invalid BMD animation key count");
         actions.push_back(keys);
         if(r.U8())
             for(int k=0;k<keys;++k) r.Vec();
     }
+    return actions;
+}
+
+Matrix ReadRestTrack(Reader& r, int keys)
+{
+    V position{};
+    V euler{};
+    for (int key = 0; key < keys; ++key)
+    {
+        const auto value = r.Vec();
+        if (key == 0) position = value;
+    }
+    for (int key = 0; key < keys; ++key)
+    {
+        const auto value = r.Vec();
+        if (key == 0) euler = value;
+    }
+    return FromEuler(euler, position);
+}
+
+void ReadRestPose(Reader& reader, Model& model, int bone, int parent,
+    const std::vector<int>& actionKeys)
+{
+    for (std::size_t action = 0; action < actionKeys.size(); ++action)
+    {
+        const int keys = actionKeys[action];
+        if (action != 0)
+        {
+            for (int i = 0; i < keys; ++i)
+                (void)reader.Vec();
+            for (int i = 0; i < keys; ++i)
+                (void)reader.Vec();
+            continue;
+        }
+        if (keys <= 0)
+            continue;
+        auto rest = ReadRestTrack(reader, keys);
+        if (parent >= 0 && parent < bone)
+            rest = Concat(model.rest[parent], rest);
+        model.rest[bone] = rest;
+    }
+}
+
+void ReadSkeleton(Reader& r, Model& result, const std::vector<int>& actions)
+{
     const bool completeTracks=!actions.empty() &&
         std::all_of(actions.begin(),actions.end(),[](int keys){return keys>0;}) &&
         std::any_of(actions.begin(),actions.end(),[](int keys){return keys>=2;});
     std::array<View,maxBones> encodedTracks{};
     std::array<int,maxBones> parents{};
-    for(int i=0;i<nb;++i)
+    for(int i=0;i<result.countBones;++i)
     {
         result.equivalent[i]=i;
         result.dummy[i]=r.U8()!=0;
@@ -284,28 +343,8 @@ Model Parse(View input)
         const auto parent=r.S16();
         parents[i]=parent>=0 && parent<i ? parent : -1;
         const auto trackStart=r.at;
-        for(int j=0;j<na;++j)
-        {
-            V position{}, euler{};
-            const auto keys=actions[j];
-            for(int k=0;k<keys;++k)
-            {
-                const auto value=r.Vec();
-                if(k==0) position=value;
-            }
-            for(int k=0;k<keys;++k)
-            {
-                const auto value=r.Vec();
-                if(k==0) euler=value;
-            }
-            if(j==0 && keys>0)
-            {
-                result.rest[i]=FromEuler(euler,position);
-                if(parent>=0 && parent<i)
-                    result.rest[i]=Concat(result.rest[parent],result.rest[i]);
-            }
-        }
-        encodedTracks[i]=payload.subspan(trackStart,r.at-trackStart);
+        ReadRestPose(r, result, i, parent, actions);
+        encodedTracks[i]=r.data.subspan(trackStart,r.at-trackStart);
         if(completeTracks && !HasKnownBoneOverride(i))
         {
             // Equal local tracks at every stored key plus the same direct
@@ -321,11 +360,42 @@ Model Parse(View input)
                 }
         }
     }
-    return result;
 }
 
-using Edge = std::pair<int,int>;
-Edge EdgeKey(int a,int b) { return std::minmax(a,b); }
+Model Parse(View input)
+{
+    Model model;
+    const auto payload = UnpackPayload(input, model);
+    Reader reader{payload};
+    constexpr auto modelNameSizeBytes = 32;
+    reader.Take(modelNameSizeBytes);
+    const auto meshCount = Check(reader.S16(), 50, "BMD mesh count exceeds engine limit");
+    model.countBones = Check(reader.S16(), maxBones, "BMD bone count exceeds engine limit");
+    const auto actionCount = Check(reader.S16(), 4096, "BMD action count exceeds engine limit");
+    model.header = payload.first(reader.at);
+    for (int mesh = 0; mesh < meshCount; ++mesh)
+        model.meshes.push_back(ReadMesh(reader, meshCount));
+    model.tail = payload.subspan(reader.at);
+    const auto actionKeys = ReadActionKeyCounts(reader, actionCount);
+    ReadSkeleton(reader, model, actionKeys);
+    return model;
+}
+
+struct Edge
+{
+    int start;
+    int end;
+    bool operator<(const Edge& other) const
+    {
+        if (start != other.start)
+            return start < other.start;
+        return end < other.end;
+    }
+};
+Edge EdgeKey(int a, int b)
+{
+    return {std::min(a, b), std::max(a, b)};
+}
 
 struct Box
 {
@@ -391,7 +461,8 @@ struct Triangle
     V area{};
     bool eligible{};
 };
-std::vector<Triangle> Triangulate(const Mesh& m, const std::vector<V>& pos, const Model& palette, bool allowAliases, bool lock, bool& usable)
+std::vector<Triangle> Triangulate(const Mesh& m, const std::vector<V>& pos, const Model& palette,
+    bool allowAliases, bool lock, bool& usable)
 {
     std::vector<Triangle> result;
     for(const auto& f:m.faces)
@@ -496,30 +567,10 @@ int NormalCount(const OutputMesh& m) { return static_cast<int>(m.original->norma
 int UVCount(const OutputMesh& m) { return static_cast<int>(m.original->uv.size()+m.uv.size()); }
 int FaceCount(const OutputMesh& m) { return static_cast<int>(m.faces.size()); }
 
-std::optional<OutputMesh> MakeMesh(const Mesh& m,const Model& skeleton,bool allowAliases,bool lock,int degree,int triLimit)
+std::map<Edge, Shared> FindSmoothEdges(const Mesh& m, const Model& skeleton,
+    const std::vector<Triangle>& triangles, const std::vector<V>& position, const std::vector<V>& normals,
+    const std::vector<int>& welded, bool allowAliases)
 {
-    std::vector<V> position;
-    std::vector<V> normals;
-    std::array<Box,maxBones> localBounds{};
-    Box restBounds;
-    for(const auto& v:m.vertices)
-    {
-        const auto moved=skeleton.rest[v.bone].Point(v.p);
-        position.push_back(moved);
-        localBounds[v.bone].Add(v.p);
-        restBounds.Add(moved);
-    }
-    for(const auto& n:m.normals) normals.push_back(Unit(skeleton.rest[n.bone].Normal(n.n)));
-    OutputMesh out; out.original=&m;
-    bool usable=true;
-    const auto triangles=Triangulate(m,position,skeleton,allowAliases,lock,usable);
-    if(!usable || static_cast<int>(triangles.size())>triLimit) return std::nullopt;
-    if(triangles.empty() || lock || degree==1)
-    {
-        out.faces=triangles;
-        return out;
-    }
-    const auto welded=Topology(position);
     std::map<Edge,std::vector<Incident>> topology;
     for(int face=0;face<static_cast<int>(triangles.size());++face)
         for(int j=0;j<3;++j)
@@ -531,7 +582,7 @@ std::optional<OutputMesh> MakeMesh(const Mesh& m,const Model& skeleton,bool allo
     std::map<Edge,Shared> shared;
     for(const auto& [edge,pair]:topology)
     {
-        if(edge.first==edge.second || pair.size()!=2) continue;
+        if(edge.start==edge.end || pair.size()!=2) continue;
         const auto [fi,i,j]=pair[0];
         const auto [fj,k,l]=pair[1];
         const auto& t=triangles[fi]; const auto& u=triangles[fj];
@@ -562,146 +613,286 @@ std::optional<OutputMesh> MakeMesh(const Mesh& m,const Model& skeleton,bool allo
         }
         shared.emplace(edge,e);
     }
-    const auto globalEnvelope=Length(restBounds.hi-restBounds.lo)*.014;
-    for(const auto& tri:triangles)
+    return shared;
+}
+
+using SubTriangles = std::vector<std::array<Corner, 3>>;
+
+struct PatchSource
+{
+    const Mesh& mesh;
+    const Model& skeleton;
+    const std::vector<V>& positions;
+    const std::vector<V>& normals;
+    const std::array<Box, maxBones>& localBounds;
+    const std::vector<int>& welded;
+    double globalEnvelope;
+};
+
+struct TriangleSubdivision
+{
+    const PatchSource& source;
+    const Triangle& triangle;
+    OutputMesh& output;
+    int degree;
+    Patch patch;
+    std::array<Shared*, 3> edges{};
+    bool sampleUnsafe = false;
+
+    int LoadEdges(std::map<Edge, Shared>& shared)
     {
-        if(!tri.eligible) { out.faces.push_back(tri); continue; }
-        Patch p;
-        std::array<Shared*,3> edges{};
-        for(int i=0;i<3;++i)
+        for (int corner = 0; corner < 3; ++corner)
         {
-            const auto c=tri.c[i]; const auto nc=tri.c[(i+1)%3];
-            p.p[i]=position[c.v];
-            p.normal[i]=normals[c.n];
-            if(const auto it=shared.find(EdgeKey(welded[c.v],welded[nc.v]));it!=shared.end())
-            {
-                auto& e=it->second;
-                p.rounded[i]=true; edges[i]=&e;
-                const auto fw=welded[c.v]==e.start;
-                p.edgeN0[i]=fw?e.n0:e.n1;
-                p.edgeN1[i]=fw?e.n1:e.n0;
-            }
+            const auto current = triangle.c[corner];
+            const auto next = triangle.c[(corner + 1) % 3];
+            patch.p[corner] = source.positions[current.v];
+            patch.normal[corner] = source.normals[current.n];
+            const auto key = EdgeKey(source.welded[current.v], source.welded[next.v]);
+            const auto entry = shared.find(key);
+            if (entry == shared.end())
+                continue;
+            auto& edge = entry->second;
+            patch.rounded[corner] = true;
+            edges[corner] = &edge;
+            const bool forward = source.welded[current.v] == edge.start;
+            patch.edgeN0[corner] = forward ? edge.n0 : edge.n1;
+            patch.edgeN1[corner] = forward ? edge.n1 : edge.n0;
         }
-        const auto edgeCount=static_cast<int>(std::count(p.rounded.begin(),p.rounded.end(),true));
-        if(degree==2 && edgeCount==0) { out.faces.push_back(tri); continue; }
-        p.Prepare();
-        bool sampleUnsafe=false;
-        auto textureAt=[&](Bary bary)
-        {
-            UV uv{};
-            for(int i=0;i<3;++i) for(int j=0;j<2;++j) uv[j]+=m.uv[tri.c[i].u][j]*bary[i];
-            return uv;
-        };
-        auto add=[&](Bary bary,V point,V base,V normal,double span,std::optional<int> forcedBone=std::nullopt)->Corner
-        {
-            const auto bone=forcedBone?*forcedBone:DominantBone(m,tri,bary);
-            const auto& transform=skeleton.rest[bone];
-            auto delta=point-base;
-            const auto limit=std::min(globalEnvelope,span*.060);
-            const auto length=Length(delta);
-            if(length>limit) delta=delta*(limit/length);
-            // Compare original-local box extents exactly after float32
-            // emission; rigid motion can only rotate the remaining offset.
-            const auto baseLocal=transform.InversePoint(base);
-            const auto local=ToF32(localBounds[bone].Clamp(transform.InversePoint(base+delta)));
-            if(Length(local-baseLocal)>limit+std::max(1.,Length(baseLocal))*1.e-6)
-                sampleUnsafe=true;
-            const auto localNormal=ToF32(Unit(transform.InverseNormal(normal)));
-            Require(Length(localNormal)>.99,"invalid PN normal");
-            Corner c{VertexCount(out),NormalCount(out),UVCount(out)};
-            out.vertices.push_back({bone,local});
-            out.normals.push_back({bone,localNormal,c.v});
-            out.uv.push_back(textureAt(bary));
-            return c;
-        };
-        auto edgeSample=[&](int i,int step)->Corner
-        {
-            const auto j=(i+1)%3;
-            auto& e=*edges[i];
-            const auto fw=welded[tri.c[i].v]==e.start;
-            const auto index=fw?step:degree-step;
-            Bary b{}; b[j]=double(step)/degree; b[i]=1.-b[j];
-            if(!e.points[index])
-            {
-                const auto n=Unit(p.edgeN0[i]*(b[i]*b[i])+p.edgeN1[i]*(b[j]*b[j])+p.quadratic[i]*(b[i]*b[j]));
-                const auto t=double(index)/degree;
-                const auto node=std::abs(1.-2.*t)<1.e-5?std::min(e.startBone,e.endBone):(t<.5?e.startBone:e.endBone);
-                e.points[index]=add(b,p.Position(b),p.Linear(b),n,Length(p.p[j]-p.p[i]),node);
-                return *e.points[index];
-            }
-            auto c=*e.points[index];
-            if(e.splitUV)
-            {
-                c.u=UVCount(out);
-                out.uv.push_back(textureAt(b));
-            }
-            return c;
-        };
-        std::vector<std::array<Corner,3>> parts;
-        if(degree==3)
-        {
-            std::vector<Corner> boundary;
-            for(int i=0;i<3;++i)
-            {
-                boundary.push_back(tri.c[i]);
-                if(edges[i]) { boundary.push_back(edgeSample(i,1)); boundary.push_back(edgeSample(i,2)); }
-            }
-            constexpr Bary center{1./3.,1./3.,1./3.};
-            auto localSpan=std::min({Length(p.p[0]-p.p[1]),Length(p.p[1]-p.p[2]),Length(p.p[2]-p.p[0])});
-            const auto centerCorner=add(center,p.Position(center),p.Linear(center),p.NormalAt(center),localSpan);
-            if(edgeCount==3)
-            {
-                // Uniform order-three triangular barycentric lattice. If an
-                // edge is locked, the fan below retains just its exact original
-                // segment while sharing every enabled boundary knot.
-                const auto& b=boundary;
-                const auto x=centerCorner;
-                parts={{b[0],b[1],b[8]},{b[1],b[2],x},{b[1],x,b[8]},
-                       {b[2],b[3],b[4]},{b[2],b[4],x},{x,b[4],b[5]},
-                       {x,b[5],b[7]},{x,b[7],b[8]},{b[5],b[6],b[7]}};
-            }
-            else
-                for(std::size_t i=0;i<boundary.size();++i)
-                    parts.push_back({boundary[i],boundary[(i+1)%boundary.size()],centerCorner});
-        }
-        else
-        {
-            std::array<Corner,3> mid{};
-            for(int i=0;i<3;++i) if(edges[i]) mid[i]=edgeSample(i,1);
-            const auto& c=tri.c;
-            if(edgeCount==3)
-                parts={{c[0],mid[0],mid[2]},{mid[0],c[1],mid[1]},{mid[2],mid[1],c[2]},{mid[0],mid[1],mid[2]}};
-            else if(edgeCount==1)
-            {
-                const auto i=static_cast<int>(std::find(p.rounded.begin(),p.rounded.end(),true)-p.rounded.begin());
-                parts={{c[i],mid[i],c[(i+2)%3]},{mid[i],c[(i+1)%3],c[(i+2)%3]}};
-            }
-            else
-            {
-                const auto a=static_cast<int>(std::find(p.rounded.begin(),p.rounded.end(),false)-p.rounded.begin());
-                const auto b=(a+1)%3,cj=(a+2)%3;
-                parts={{c[a],c[b],mid[cj]},{c[b],mid[b],mid[cj]},{mid[cj],mid[b],c[cj]}};
-            }
-        }
-        if(sampleUnsafe) return std::nullopt;
-        auto get=[&](int index)
-        {
-            if(index<static_cast<int>(position.size())) return position[index];
-            const auto& v=out.vertices[index-position.size()];
-            return skeleton.rest[v.bone].Point(v.p);
-        };
-        for(const auto& c:parts)
-        {
-            auto a=get(c[0].v), b=get(c[1].v), d=get(c[2].v);
-            if(Dot(tri.area,Cross(b-a,d-a))<=.015*Dot(tri.area,tri.area)) return std::nullopt;
-            out.faces.push_back({{c[0],c[1],c[2]},{}});
-        }
-        if(VertexCount(out)>vertexBudget || NormalCount(out)>normalBudget || UVCount(out)>uvBudget ||
-           FaceCount(out)>triLimit) return std::nullopt;
+        return static_cast<int>(std::count(patch.rounded.begin(), patch.rounded.end(), true));
     }
-    // Also recheck after the final unchanged/mixed triangle was appended.
-    if(FaceCount(out)>triLimit) return std::nullopt;
-    return out;
+
+    UV TextureAt(Bary bary) const
+    {
+        UV uv{};
+        for (int corner = 0; corner < 3; ++corner)
+        {
+            const auto& sourceUv = source.mesh.uv[triangle.c[corner].u];
+            for (int axis = 0; axis < 2; ++axis)
+                uv[axis] += sourceUv[axis] * bary[corner];
+        }
+        return uv;
+    }
+
+    Corner AddSample(Bary bary, V point, V base, V normal, double span,
+        std::optional<int> forcedBone = std::nullopt)
+    {
+        constexpr double maxLocalDisplacementRatio = .060;
+        constexpr double roundTripFloatTolerance = 1.e-6;
+        constexpr double minimumUnitNormalLength = .99;
+        const auto bone = forcedBone ? *forcedBone : DominantBone(source.mesh, triangle, bary);
+        const auto& transform = source.skeleton.rest[bone];
+        auto delta = point - base;
+        const auto limit = std::min(source.globalEnvelope, span * maxLocalDisplacementRatio);
+        const auto displacement = Length(delta);
+        if (displacement > limit)
+            delta = delta * (limit / displacement);
+
+        // Rigid motion preserves this displacement bound. Compare the exact
+        // rounded coordinates that will be stored in the emitted BMD.
+        const auto baseLocal = transform.InversePoint(base);
+        const auto movedLocal = transform.InversePoint(base + delta);
+        const auto local = ToF32(source.localBounds[bone].Clamp(movedLocal));
+        const auto roundingTolerance = std::max(1., Length(baseLocal)) * roundTripFloatTolerance;
+        if (Length(local - baseLocal) > limit + roundingTolerance)
+            sampleUnsafe = true;
+
+        const auto localNormal = ToF32(Unit(transform.InverseNormal(normal)));
+        Require(Length(localNormal) > minimumUnitNormalLength, "invalid PN normal");
+        Corner corner{VertexCount(output), NormalCount(output), UVCount(output)};
+        output.vertices.push_back({bone, local});
+        output.normals.push_back({bone, localNormal, corner.v});
+        output.uv.push_back(TextureAt(bary));
+        return corner;
+    }
+
+    Corner SampleEdge(int corner, int step)
+    {
+        constexpr double midpointTolerance = 1.e-5;
+        const auto next = (corner + 1) % 3;
+        auto& edge = *edges[corner];
+        const bool forward = source.welded[triangle.c[corner].v] == edge.start;
+        const auto index = forward ? step : degree - step;
+        Bary bary{};
+        bary[next] = static_cast<double>(step) / degree;
+        bary[corner] = 1. - bary[next];
+
+        auto& existingPoint = edge.points[index];
+        if (!existingPoint)
+        {
+            const auto startWeight = bary[corner];
+            const auto endWeight = bary[next];
+            const auto normal = Unit(patch.edgeN0[corner] * (startWeight * startWeight)
+                + patch.edgeN1[corner] * (endWeight * endWeight)
+                + patch.quadratic[corner] * (startWeight * endWeight));
+            const auto t = static_cast<double>(index) / degree;
+            int bone = t < .5 ? edge.startBone : edge.endBone;
+            if (std::abs(1. - 2. * t) < midpointTolerance)
+                bone = std::min(edge.startBone, edge.endBone);
+
+            const auto curved = patch.Position(bary);
+            const auto linear = patch.Linear(bary);
+            const auto span = Length(patch.p[next] - patch.p[corner]);
+            existingPoint = AddSample(bary, curved, linear, normal, span, bone);
+            return *existingPoint;
+        }
+        auto result = *existingPoint;
+        if (edge.splitUV)
+        {
+            result.u = UVCount(output);
+            output.uv.push_back(TextureAt(bary));
+        }
+        return result;
+    }
+
+    SubTriangles CubicParts(int edgeCount)
+    {
+        std::vector<Corner> boundary;
+        for (int corner = 0; corner < 3; ++corner)
+        {
+            boundary.push_back(triangle.c[corner]);
+            if (!edges[corner])
+                continue;
+            boundary.push_back(SampleEdge(corner, 1));
+            boundary.push_back(SampleEdge(corner, 2));
+        }
+
+        constexpr Bary center{1. / 3., 1. / 3., 1. / 3.};
+        const auto span = std::min({Length(patch.p[0] - patch.p[1]), Length(patch.p[1] - patch.p[2]),
+                                    Length(patch.p[2] - patch.p[0])});
+        const auto curved = patch.Position(center);
+        const auto linear = patch.Linear(center);
+        const auto normal = patch.NormalAt(center);
+        const auto x = AddSample(center, curved, linear, normal, span);
+        if (edgeCount == 3)
+        {
+            // Uniform order-three barycentric lattice, with every boundary edge split.
+            const auto& b = boundary;
+            return {{b[0], b[1], b[8]}, {b[1], b[2], x}, {b[1], x, b[8]},
+                    {b[2], b[3], b[4]}, {b[2], b[4], x}, {x, b[4], b[5]},
+                    {x, b[5], b[7]}, {x, b[7], b[8]}, {b[5], b[6], b[7]}};
+        }
+
+        // A fan leaves each locked edge as one exact original segment.
+        SubTriangles parts;
+        for (std::size_t i = 0; i < boundary.size(); ++i)
+            parts.push_back({boundary[i], boundary[(i + 1) % boundary.size()], x});
+        return parts;
+    }
+
+    SubTriangles QuadraticParts(int edgeCount)
+    {
+        std::array<Corner, 3> mid{};
+        for (int corner = 0; corner < 3; ++corner)
+        {
+            if (edges[corner])
+                mid[corner] = SampleEdge(corner, 1);
+        }
+        const auto& c = triangle.c;
+        if (edgeCount == 3)
+            return {{c[0], mid[0], mid[2]}, {mid[0], c[1], mid[1]}, {mid[2], mid[1], c[2]},
+                    {mid[0], mid[1], mid[2]}};
+        if (edgeCount == 1)
+        {
+            const auto rounded = std::find(patch.rounded.begin(), patch.rounded.end(), true);
+            const auto i = static_cast<int>(rounded - patch.rounded.begin());
+            return {{c[i], mid[i], c[(i + 2) % 3]}, {mid[i], c[(i + 1) % 3], c[(i + 2) % 3]}};
+        }
+
+        const auto locked = std::find(patch.rounded.begin(), patch.rounded.end(), false);
+        const auto lockedEdge = static_cast<int>(locked - patch.rounded.begin());
+        const auto next = (lockedEdge + 1) % 3;
+        const auto last = (lockedEdge + 2) % 3;
+        return {{c[lockedEdge], c[next], mid[last]}, {c[next], mid[next], mid[last]},
+                {mid[last], mid[next], c[last]}};
+    }
+
+    V RestPosition(int index) const
+    {
+        if (index < static_cast<int>(source.positions.size()))
+            return source.positions[index];
+        const auto& vertex = output.vertices[index - source.positions.size()];
+        return source.skeleton.rest[vertex.bone].Point(vertex.p);
+    }
+
+    bool Append(int edgeCount)
+    {
+        patch.Prepare();
+        const auto parts = degree == 3 ? CubicParts(edgeCount) : QuadraticParts(edgeCount);
+        if (sampleUnsafe)
+            return false;
+
+        constexpr double minSignedAreaRatio = .015;
+        for (const auto& part : parts)
+        {
+            const auto start = RestPosition(part[0].v);
+            const auto second = RestPosition(part[1].v);
+            const auto third = RestPosition(part[2].v);
+            const auto area = Cross(second - start, third - start);
+            if (Dot(triangle.area, area) <= minSignedAreaRatio * Dot(triangle.area, triangle.area))
+                return false;
+            output.faces.push_back({{part[0], part[1], part[2]}, {}});
+        }
+        return true;
+    }
+};
+
+std::optional<OutputMesh> MakeMesh(const Mesh& mesh, const Model& skeleton,
+    bool allowAliases, bool lock, int degree, int triangleLimit)
+{
+    std::vector<V> positions;
+    std::vector<V> normals;
+    std::array<Box, maxBones> localBounds{};
+    Box restBounds;
+    for (const auto& vertex : mesh.vertices)
+    {
+        const auto moved = skeleton.rest[vertex.bone].Point(vertex.p);
+        positions.push_back(moved);
+        localBounds[vertex.bone].Add(vertex.p);
+        restBounds.Add(moved);
+    }
+    for (const auto& normal : mesh.normals)
+        normals.push_back(Unit(skeleton.rest[normal.bone].Normal(normal.n)));
+
+    OutputMesh output;
+    output.original = &mesh;
+    bool usable = true;
+    const auto triangles = Triangulate(mesh, positions, skeleton, allowAliases, lock, usable);
+    if (!usable || static_cast<int>(triangles.size()) > triangleLimit)
+        return std::nullopt;
+    if (triangles.empty() || lock || degree == 1)
+    {
+        output.faces = triangles;
+        return output;
+    }
+    const auto welded = Topology(positions);
+    auto shared = FindSmoothEdges(mesh, skeleton, triangles, positions, normals, welded, allowAliases);
+    constexpr double globalDisplacementRatio = .014;
+    const auto globalEnvelope = Length(restBounds.hi - restBounds.lo) * globalDisplacementRatio;
+    const PatchSource source{mesh, skeleton, positions, normals, localBounds, welded, globalEnvelope};
+
+    for (const auto& triangle : triangles)
+    {
+        if (!triangle.eligible)
+        {
+            output.faces.push_back(triangle);
+            continue;
+        }
+
+        TriangleSubdivision subdivision{source, triangle, output, degree, {}};
+        const int edgeCount = subdivision.LoadEdges(shared);
+        if (degree == 2 && edgeCount == 0)
+        {
+            output.faces.push_back(triangle);
+            continue;
+        }
+        if (!subdivision.Append(edgeCount) || VertexCount(output) > vertexBudget ||
+            NormalCount(output) > normalBudget || UVCount(output) > uvBudget || FaceCount(output) > triangleLimit)
+            return std::nullopt;
+    }
+    // Unchanged triangles are not checked mid-iteration.
+    if (FaceCount(output) > triangleLimit)
+        return std::nullopt;
+    return output;
 }
 
 void EncodeMesh(Bytes& payload,const OutputMesh& out)
@@ -724,7 +915,15 @@ void EncodeMesh(Bytes& payload,const OutputMesh& out)
         payload.push_back(3); payload.push_back(0);
         for(int i=0;i<3;++i)
         {
-            for(const auto& c:f.c) U16(payload,i==0?c.v:(i==1?c.n:c.u));
+            for (const auto& corner : f.c)
+            {
+                int index = corner.u;
+                if (i == 0)
+                    index = corner.v;
+                else if (i == 1)
+                    index = corner.n;
+                U16(payload, index);
+            }
             U16(payload,0);
         }
         payload.insert(payload.end(),38,0);
@@ -749,7 +948,13 @@ std::pair<std::string,std::string> CategoryAndStem(std::string_view path)
 }
 bool IsArmor(std::string_view stem)
 {
-    for(const auto pre:{"cw_","hdk_","t_"}) if(stem.starts_with(pre)) { stem.remove_prefix(std::string_view(pre).size()); break; }
+    for (std::string_view prefix : {"cw_", "hdk_", "t_"})
+    {
+        if (!stem.starts_with(prefix))
+            continue;
+        stem.remove_prefix(prefix.size());
+        break;
+    }
     for(const auto p:{"helm","armor","pant","glove","boot","maskhelmmale","hair","face","robe"})
         if(stem.starts_with(p)) return true;
     return false;
@@ -801,8 +1006,16 @@ Bytes Transform(View source,std::string_view relative,View requestedSkeleton)
     std::vector<int> meshBefore;
     for(const auto& m:model.meshes)
     {
-        for(const auto& v:m.vertices) Require(v.bone<palette.countBones&&!palette.dummy[v.bone],"invalid active BMD vertex bone");
-        for(const auto& n:m.normals) Require(n.bone<palette.countBones&&!palette.dummy[n.bone],"invalid active BMD normal bone");
+        for (const auto& vertex : m.vertices)
+        {
+            const bool active = vertex.bone < palette.countBones && !palette.dummy[vertex.bone];
+            Require(active, "invalid active BMD vertex bone");
+        }
+        for (const auto& normal : m.normals)
+        {
+            const bool active = normal.bone < palette.countBones && !palette.dummy[normal.bone];
+            Require(active, "invalid active BMD normal bone");
+        }
         int count=0;
         for(const auto& f:m.faces) count+=f.size-2;
         before+=count; meshBefore.push_back(count);

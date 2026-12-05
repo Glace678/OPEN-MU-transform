@@ -14,7 +14,8 @@ using Microsoft.AspNetCore.Components;
 public class InputByte : InputByteBase<byte>
 {
     /// <inheritdoc />
-    protected override bool TryParseValueFromString(string? value, [MaybeNullWhen(false)] out byte result, [NotNullWhen(false)] out string? validationErrorMessage)
+    protected override bool TryParseValueFromString(string? value, [MaybeNullWhen(false)] out byte result,
+        [NotNullWhen(false)] out string? validationErrorMessage)
     {
         if (byte.TryParse(value, out result))
         {

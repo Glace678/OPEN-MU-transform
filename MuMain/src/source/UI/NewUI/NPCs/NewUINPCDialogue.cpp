@@ -1,10 +1,12 @@
-//*****************************************************************************
-// File: NewUINPCDialogue.cpp
-//*****************************************************************************
-
+// 展示 NPC 对话和可选回复，按页处理输入。
+// ProcessBtns 区分关闭、翻页、提交以及可选的编年史入口。
+// Panel 负责参考坐标到侧栏的换算，不能重复缩放。
+// 对话和任务列表由原服务端包驱动，不在本文件生成剧情。
+// 文字按行容量分页，已选择的回复保留原索引。
 #include "stdafx.h"
 #include "Core/Platform/BundledFonts.h"
 #include "UI/NewUI/SidePanel.h"
+#include "UI/NewUI/Dialogs/ChronicleLaunchButton.h"
 #include "UI/NewUI/NPCs/NewUINPCDialogue.h"
 #include "Network/Server/PacketBoundsGuards.h"
 #include "I18N/All.h"
@@ -127,6 +129,7 @@ bool CNewUINPCDialogue::UpdateMouseEvent()
 
 bool CNewUINPCDialogue::ProcessBtns()
 {
+    const auto storyButton = UI::Chronicle::LaunchButton::ForDialogue(m_Pos.x, m_Pos.y);
     if (m_btnClose.UpdateMouseEvent())
     {
         g_pNewUISystem->Hide(SEASON3B::INTERFACE_NPC_DIALOGUE);
@@ -135,7 +138,7 @@ bool CNewUINPCDialogue::ProcessBtns()
     // Top-right corner close "X" (shared frame): hides + swallows the click.
     else if (Panel().CloseCorner(*g_pNewUISystem, m_Pos.x, m_Pos.y, SEASON3B::INTERFACE_NPC_DIALOGUE))
         return true;
-    else if (Panel().Hit(m_Pos.x + 45, m_Pos.y + 34, 100, 18) && SEASON3B::IsRelease(VK_LBUTTON))
+    else if (storyButton.Hit(Panel()) && SEASON3B::IsRelease(VK_LBUTTON))
     {
         ::PlayBuffer(SOUND_CLICK01);
         g_pNewUISystem->Show(SEASON3B::INTERFACE_COMMAND_LIST);
@@ -336,18 +339,12 @@ void CNewUINPCDialogue::RenderText()
     g_pRenderText->SetTextColor(150, 255, 240, 255);
     Panel().Text(m_Pos.x, m_Pos.y + 12, g_QuestMng.GetNPCName(), ND_WIDTH, 0, RT3_SORT_CENTER);
 
-    const int  bx   = m_Pos.x + 45;
-    const int  by   = m_Pos.y + 34;
-    const bool over = Panel().Hit(bx, by, 100, 18);
-    ::glColor4ub(over ? 214 : 125, over ? 180 : 98, over ? 117 : 56, 255);
-    Panel().Color(float(bx), float(by), 100.f, 18.f);
-    ::glColor4ub(over ? 58 : 34, over ? 48 : 32, over ? 36 : 38, 248);
-    Panel().Color(float(bx + 1), float(by + 1), 98.f, 16.f);
-    ::EndRenderColor();
-    ::glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    const auto storyButton = UI::Chronicle::LaunchButton::ForDialogue(m_Pos.x, m_Pos.y);
+    storyButton.DrawFrame(Panel());
     g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetTextColor(253, 211, 136, 255);
-    Panel().Text(bx + 2, by + 2, I18N::Chronicle::Title, 96, 14, RT3_SORT_CENTER);
+    Panel().Text(storyButton.leftPx + 2, storyButton.topPx + 2, I18N::Chronicle::Title,
+                 storyButton.widthPx - 4, 14, RT3_SORT_CENTER);
 
     g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetTextColor(255, 230, 210, 255);
@@ -629,8 +626,10 @@ void CNewUINPCDialogue::SetQuestListText(DWORD* adwSrcQuestIndex, int nIndexCoun
         wcsncat_s(szSelText, _countof(szSelText), pszSelText, _TRUNCATE);
 
         const int nMaxRows = (ND_SEL_TEXT_LINE_MAX - nSelTextRow >= 2) ? 2 : 1;
+        const int textWidthPx = Panel().Width(160);
         m_anSelTextLine[i] =
-            ::DivideStringByPixel(&m_aszSelTexts[nSelTextRow][0], nMaxRows, ND_WORDS_ROW_MAX, szSelText, Panel().Width(160), false);
+            ::DivideStringByPixel(&m_aszSelTexts[nSelTextRow][0], nMaxRows, ND_WORDS_ROW_MAX, szSelText, textWidthPx,
+                                  false);
 
         nSelTextRow += m_anSelTextLine[i];
 

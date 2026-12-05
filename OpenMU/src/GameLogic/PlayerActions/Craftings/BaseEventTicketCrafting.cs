@@ -42,8 +42,10 @@ public abstract class BaseEventTicketCrafting : BaseItemCraftingHandler
         successRate = 0;
         itemLinks = new List<CraftingRequiredItemLink>(3);
 
-        var item1 = player.TemporaryStorage!.Items.FirstOrDefault(item => item.Definition?.Name.ValueInNeutralLanguage == this._requiredEventItemName1);
-        var item2 = player.TemporaryStorage.Items.FirstOrDefault(item => item.Definition?.Name.ValueInNeutralLanguage == this._requiredEventItemName2);
+        var item1 = player.TemporaryStorage!.Items.FirstOrDefault(
+            item => item.Definition?.Name.ValueInNeutralLanguage == this._requiredEventItemName1);
+        var item2 = player.TemporaryStorage.Items.FirstOrDefault(
+            item => item.Definition?.Name.ValueInNeutralLanguage == this._requiredEventItemName2);
         var chaos = player.TemporaryStorage.Items.FirstOrDefault(item => item.Definition?.Name.ValueInNeutralLanguage == "Jewel of Chaos");
         if (item1 is null || item2 is null || item1.Level != item2.Level || chaos is null)
         {
@@ -100,7 +102,8 @@ public abstract class BaseEventTicketCrafting : BaseItemCraftingHandler
     protected abstract byte GetSuccessRate(int eventLevel);
 
     /// <inheritdoc />
-    protected override async ValueTask<List<Item>> CreateOrModifyResultItemsAsync(IList<CraftingRequiredItemLink> requiredItems, Player player, byte socketIndex, byte successRate)
+    protected override async ValueTask<List<Item>> CreateOrModifyResultItemsAsync(
+        IList<CraftingRequiredItemLink> requiredItems, Player player, byte socketIndex, byte successRate)
     {
         var item = player.PersistenceContext.CreateNew<Item>();
         item.Definition = player.GameContext.Configuration.Items.First(i => i.Name.ValueInNeutralLanguage == this._resultItemName);

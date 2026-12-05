@@ -14,7 +14,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("1B7BCA14-3124-4550-94B4-3FFCEE1FD55A")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.GatekeeperNpcPlugin_Name), Description = nameof(PlugInResources.GatekeeperNpcPlugin_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.GatekeeperNpcPlugin_Name),
+    Description = nameof(PlugInResources.GatekeeperNpcPlugin_Description), ResourceType = typeof(PlugInResources))]
 public class GatekeeperNpcPlugin : IPlayerTalkToNpcPlugIn
 {
     /// <summary>

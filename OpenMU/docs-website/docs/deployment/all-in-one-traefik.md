@@ -89,7 +89,7 @@ panel URL:
 cp .env.example .env
 ```
 
-Copy `data-traefik/acme.example.json` to `data-traefik/acme.json` and give it
+Copy `../../../deploy/all-in-one-traefik/data-traefik/acme.example.json` to a local acme.json in the data-traefik directory and give it
 permission 600:
 
 ```bash

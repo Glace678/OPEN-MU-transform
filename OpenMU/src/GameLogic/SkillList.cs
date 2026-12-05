@@ -62,7 +62,8 @@ public sealed class SkillList : ISkillList, IDisposable
         this._player = player;
         this._inventory = player.Inventory;
         this._learnedSkills = this._player.SelectedCharacter.LearnedSkills ?? new List<SkillEntry>();
-        this._learnedSkills.Where(entry => entry.Skill is null).ForEach(entry => throw Error.NotInitializedProperty(entry, nameof(entry.Skill)));
+        this._learnedSkills.Where(entry => entry.Skill is null).ForEach(entry => throw Error.NotInitializedProperty(
+            entry, nameof(entry.Skill)));
 
         this._availableSkills = this._learnedSkills.ToDictionary(skillEntry => skillEntry.Skill!.Number.ToUnsigned());
         this._itemSkills = new List<SkillEntry>();
@@ -137,7 +138,8 @@ public sealed class SkillList : ISkillList, IDisposable
             {
                 if (this._availableSkills.TryGetValue(skillId, out var availableEntry))
                 {
-                    await this._player.InvokeViewPlugInAsync<ISkillListViewPlugIn>(p => p.RemoveSkillAsync(availableEntry.Skill!)).ConfigureAwait(false);
+                    await this._player.InvokeViewPlugInAsync<ISkillListViewPlugIn>(p => p.RemoveSkillAsync(
+                        availableEntry.Skill!)).ConfigureAwait(false);
                     this._availableSkills.Remove(skillId);
                 }
             }
@@ -223,7 +225,8 @@ public sealed class SkillList : ISkillList, IDisposable
         {
             var durabilityReductionFactorBoost = new PassiveSkillBoostPowerUp(skillEntry, true);
             this.PassivePowerUps.Add(durabilityReductionFactorBoost);
-            this.PassivePowerUps.Add(new PowerUpWrapper(durabilityReductionFactorBoost, Stats.DurabilityReductionFactor, this._player.Attributes!));
+            this.PassivePowerUps.Add(new PowerUpWrapper(durabilityReductionFactorBoost, Stats.DurabilityReductionFactor,
+                this._player.Attributes!));
         }
     }
 

@@ -2,6 +2,12 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 模块导读
+// 原子更新地图桶成员并收集观察者变更。
+// Commit、Apply
+// GameMap 持拓扑锁；AoiDelivery 在锁外发送。
+// 陈旧行走不能恢复已移除对象或覆盖新的目的地。
+
 namespace MUnique.OpenMU.GameLogic;
 
 using System.Threading;
@@ -32,7 +38,8 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
     public ValueTask MoveObjectAsync(ILocateable obj, Point target, AsyncLock moveLock, MoveType moveType) =>
         this.MoveIfCurrentAsync(obj, target, moveLock, moveType, default, null);
 
-    internal async ValueTask MoveIfCurrentAsync(ILocateable obj, Point target, AsyncLock moveLock, MoveType moveType, CancellationToken token, int? expectedEpoch)
+    internal async ValueTask MoveIfCurrentAsync(ILocateable obj, Point target, AsyncLock moveLock, MoveType moveType,
+        CancellationToken token, int? expectedEpoch)
     {
         Change change;
         using (await moveLock.LockAsync().ConfigureAwait(false))
@@ -52,7 +59,8 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         await change.PublishAsync(obj).ConfigureAwait(false);
         if (change.Present && obj is IObservable observable)
         {
-            await observable.ForEachWorldObserverAsync<IObjectMovedPlugIn>(p => p.ObjectMovedAsync(obj, moveType), true).ConfigureAwait(false);
+            await observable.ForEachWorldObserverAsync<IObjectMovedPlugIn>(p => p.ObjectMovedAsync(obj, moveType), true)
+                .ConfigureAwait(false);
         }
     }
 
@@ -121,34 +129,12 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             this._members[obj] = next;
         }
 
-        AoiDelivery? batch = null;
-        var oldViews = previous is null ? null : this._watchers.GetValueOrDefault(previous);
-        var newViews = next is null ? null : this._watchers.GetValueOrDefault(next);
-        if (oldViews is not null)
-        {
-            foreach (var view in oldViews)
-            {
-                if (!(newViews?.Contains(view) ?? false))
-                {
-                    (batch ??= new()).Post(view, AoiDelivery.Kind.Removed, obj);
-                }
-            }
-        }
-
-        if (newViews is not null)
-        {
-            foreach (var view in newViews)
-            {
-                if (!(oldViews?.Contains(view) ?? false))
-                {
-                    (batch ??= new()).Post(view, AoiDelivery.Kind.Added, obj);
-                }
-            }
-        }
+        var batch = this.BuildVisibilityChanges(obj, previous, next);
 
         if (obj is IBucketMapObserver viewer)
         {
-            this.UpdateSubscriptions(viewer, remove ? [] : this._map.GetBucketsInRange(target, viewer.InfoRange).ToArray(), previous is null, ref batch);
+            this.UpdateSubscriptions(viewer, remove ? [] : this._map.GetBucketsInRange(target, viewer.InfoRange)
+                .ToArray(), previous is null, ref batch);
         }
 
         return new(batch, previous, next, next is not null, notifyPosition);
@@ -165,7 +151,8 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         return change.PublishAsync(obj);
     }
 
-    private void UpdateSubscriptions(IBucketMapObserver viewer, Bucket<ILocateable>[] next, bool initial, ref AoiDelivery? batch)
+    private void UpdateSubscriptions(IBucketMapObserver viewer, Bucket<ILocateable>[] next, bool initial,
+        ref AoiDelivery? batch)
     {
         var watching = viewer.ObservingBuckets;
         List<ILocateable>? left = null, entered = null;
@@ -180,7 +167,8 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
                 }
 
                 watching.RemoveAt(i);
-                if (this._watchers.TryGetValue(bucket, out var observers) && observers.Remove(viewer) && observers.Count == 0)
+                if (this._watchers.TryGetValue(bucket, out var observers) && observers.Remove(viewer)
+                    && observers.Count == 0)
                 {
                     this._watchers.Remove(bucket);
                 }
@@ -229,7 +217,8 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         }
     }
 
-    internal readonly record struct Change(AoiDelivery? Batch, Bucket<ILocateable>? Old, Bucket<ILocateable>? Next, bool Present, bool NotifyPosition)
+    internal readonly record struct Change(AoiDelivery? Batch, Bucket<ILocateable>? Old, Bucket<ILocateable>? Next,
+        bool Present, bool NotifyPosition)
     {
         internal async ValueTask PublishAsync(ILocateable obj)
         {
@@ -254,5 +243,36 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
                 await this.Next.NotifyAsync(obj, true).ConfigureAwait(false);
             }
         }
+    }
+
+    private AoiDelivery? BuildVisibilityChanges(
+        ILocateable obj, Bucket<ILocateable>? previous, Bucket<ILocateable>? next)
+    {
+        AoiDelivery? batch = null;
+        var oldViews = previous is null ? null : this._watchers.GetValueOrDefault(previous);
+        var newViews = next is null ? null : this._watchers.GetValueOrDefault(next);
+        if (oldViews is not null)
+        {
+            foreach (var view in oldViews)
+            {
+                if (!(newViews?.Contains(view) ?? false))
+                {
+                    (batch ??= new()).Post(view, AoiDelivery.Kind.Removed, obj);
+                }
+            }
+        }
+
+        if (newViews is not null)
+        {
+            foreach (var view in newViews)
+            {
+                if (!(oldViews?.Contains(view) ?? false))
+                {
+                    (batch ??= new()).Post(view, AoiDelivery.Kind.Added, obj);
+                }
+            }
+        }
+
+        return batch;
     }
 }

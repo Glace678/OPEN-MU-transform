@@ -57,7 +57,8 @@ internal static class BotMiniGameHandler
     /// <param name="bots">The snapshot taken by <see cref="SnapshotPartyBots"/> before the entry.</param>
     /// <param name="definition">The definition of the entered mini game.</param>
     /// <param name="miniGame">The mini game instance the leader entered.</param>
-    internal static void BringPartyBotsAlong(Player leader, IReadOnlyList<OfflinePlayer> bots, MiniGameDefinition definition, MiniGameContext miniGame)
+    internal static void BringPartyBotsAlong(Player leader, IReadOnlyList<OfflinePlayer> bots,
+        MiniGameDefinition definition, MiniGameContext miniGame)
     {
         foreach (var bot in bots)
         {

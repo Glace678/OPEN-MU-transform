@@ -111,7 +111,8 @@ public class AutoFields : ComponentBase
             }
             catch (Exception ex)
             {
-                this.Logger.LogError(ex, "Error during determining properties of type {ModelType}: {Message}", this.Context.Model.GetType(), ex.Message);
+                this.Logger.LogError(ex, "Error during determining properties of type {ModelType}: {Message}",
+                    this.Context.Model.GetType(), ex.Message);
             }
 
             return Enumerable.Empty<PropertyInfo>();

@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handles the twisting slash mastery skill of the dark knight class. Based on a chance, it may push the targets 2 squares away from the attacker.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.TwistingSlashMasterySkillPlugIn_Name), Description = nameof(PlugInResources.TwistingSlashMasterySkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.TwistingSlashMasterySkillPlugIn_Name),
+    Description = nameof(PlugInResources.TwistingSlashMasterySkillPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("9F4B2C1D-E7A6-4B3C-8D9E-0FAB12C3D4E5")]
 public class TwistingSlashMasterySkillPlugIn : IAreaSkillPlugIn
 {
@@ -23,7 +25,8 @@ public class TwistingSlashMasterySkillPlugIn : IAreaSkillPlugIn
     public short Key => 332;
 
     /// <inheritdoc />
-    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry, Point targetAreaCenter, HitInfo? hitInfo)
+    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry,
+        Point targetAreaCenter, HitInfo? hitInfo)
     {
         if (!target.IsAlive
             || target is not IMovable movableTarget

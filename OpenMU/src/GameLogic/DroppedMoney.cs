@@ -166,7 +166,8 @@ public sealed class DroppedMoney : AsyncDisposable, ILocateable
         return received;
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Catching all Exceptions.")]
     private async void OnTimerTimeout(object? state)
     {
         try

@@ -446,7 +446,8 @@ public sealed class Party : AsyncDisposable
         if (isAtMaxLevel && isMasterClass)
         {
             int exp;
-            if (SoloTidesStarterExperience.TryGetMasterReward(killed, attributes[Stats.MasterLevel], player.GameContext, out var baseReward))
+            if (SoloTidesStarterExperience.TryGetMasterReward(killed, attributes[Stats.MasterLevel], player.GameContext,
+                out var baseReward))
             {
                 var map = killed.CurrentMap;
                 var tide = map is not null && player.GameContext is GameContext context ? context.GetSoloTidesLocalTide(map.Id) : 0;
@@ -547,7 +548,8 @@ public sealed class Party : AsyncDisposable
         }
     }
 
-    private async ValueTask<IReadOnlyList<ExperienceShare>> InternalDistributeExperienceAfterKillAsync(IAttackable killedObject, IObservable killer)
+    private async ValueTask<IReadOnlyList<ExperienceShare>> InternalDistributeExperienceAfterKillAsync(
+        IAttackable killedObject, IObservable killer)
     {
         if (killedObject.IsSummonedMonster)
         {

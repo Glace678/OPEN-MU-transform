@@ -103,7 +103,8 @@ public interface IGameServerContext : IGameContext
     /// <param name="guildIdB">The second guild identifier.</param>
     /// <param name="allianceGuildIdsB">All guild IDs in guild B's alliance.</param>
     /// <param name="created"><c>true</c> if the hostility was created; <c>false</c> if it was removed.</param>
-    void UpdateGuildHostility(uint guildIdA, IReadOnlyList<uint> allianceGuildIdsA, uint guildIdB, IReadOnlyList<uint> allianceGuildIdsB, bool created);
+    void UpdateGuildHostility(uint guildIdA, IReadOnlyList<uint> allianceGuildIdsA, uint guildIdB,
+        IReadOnlyList<uint> allianceGuildIdsB, bool created);
 
     /// <summary>
     /// Determines whether two guilds are rivals (hostile to each other).

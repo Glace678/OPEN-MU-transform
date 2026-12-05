@@ -13,7 +13,9 @@ using MUnique.OpenMU.PlugIns;
 /// Initialized the MU Helper settings when the player enters the world.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.MuHelperSettingsInitializationPlugIn_Name), Description = nameof(PlugInResources.MuHelperSettingsInitializationPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.MuHelperSettingsInitializationPlugIn_Name),
+    Description = nameof(PlugInResources.MuHelperSettingsInitializationPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("E2306042-8484-4082-9421-7D2DC03F7D51")]
 public class MuHelperSettingsInitializationPlugIn : IPlayerStateChangedPlugIn
 {

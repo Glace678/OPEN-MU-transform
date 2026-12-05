@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handles Castle Siege guild registration requests.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeRegistrationHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeRegistrationHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeRegistrationHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeRegistrationHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("7315C1FD-EE79-490E-B9ED-E0ECC6E87F37")]
 [BelongsToGroup(CastleSiegeGroupHandlerPlugIn.GroupKey)]
 internal class CastleSiegeRegistrationHandlerPlugIn : ISubPacketHandlerPlugIn

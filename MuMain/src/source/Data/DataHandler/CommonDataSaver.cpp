@@ -1,3 +1,8 @@
+// 职责：提供编辑器的备份、定长记录探测及原始比较文件读取。
+// 入口：CreateBackup 与 Data::EditorSave::ReadOriginalRecords。
+// 上游：CommonDataSaver 的运行时记录转换模板。
+// 下游：兼容平台文件接口与编辑器控制台。
+// 不变量：旧记录优先判断；仅支持原行长或附加 DWORD 校验和。
 #include "stdafx.h"
 
 #ifdef _EDITOR
@@ -8,6 +13,81 @@
 
 #include "UI/Console/MuEditorConsoleUI.h"
 #include "Core/Utilities/StringUtils.h"
+
+Data::EditorSave::OriginalRecords Data::EditorSave::ReadOriginalRecords(const wchar_t* fileName,
+    std::size_t fileStructSize, std::size_t itemCount, std::size_t legacyRecordSize)
+{
+    FILE* fpOrig = _wfopen(fileName, L"rb");
+    if (!fpOrig)
+    {
+#ifdef _DEBUG
+        OutputDebugStringW(L"[LoadOriginalData] File not found: ");
+        OutputDebugStringW(fileName);
+        OutputDebugStringW(L"\n");
+#endif
+        return {};
+    }
+
+#ifdef _DEBUG
+    OutputDebugStringW(L"[LoadOriginalData] Successfully opened: ");
+    OutputDebugStringW(fileName);
+    OutputDebugStringW(L"\n");
+#endif
+
+    fseek(fpOrig, 0, SEEK_END);
+    long fileSize = ftell(fpOrig);
+    fseek(fpOrig, 0, SEEK_SET);
+
+    // Calculate expected size for new format
+    long expectedSizeNoChecksum   = (long)(fileStructSize * itemCount);
+    long expectedSizeWithChecksum = expectedSizeNoChecksum + sizeof(DWORD);
+
+    // Check if legacy format handler is available and file size matches legacy
+    bool   isLegacyFormat   = false;
+    size_t actualStructSize = fileStructSize;
+
+    if (legacyRecordSize > 0)
+    {
+        long expectedLegacySizeNoChecksum   = (long)(legacyRecordSize * itemCount);
+        long expectedLegacySizeWithChecksum = expectedLegacySizeNoChecksum + sizeof(DWORD);
+
+        if (fileSize == expectedLegacySizeNoChecksum || fileSize == expectedLegacySizeWithChecksum)
+        {
+            isLegacyFormat   = true;
+            actualStructSize = legacyRecordSize;
+#ifdef _DEBUG
+            OutputDebugStringW(L"[LoadOriginalData] Legacy format detected\n");
+#endif
+        }
+    }
+
+#ifdef _DEBUG
+    wchar_t debugMsg[256];
+    swprintf_s(debugMsg, L"[LoadOriginalData] FileSize=%ld, NewFormat=%ld/%ld, Legacy=%s, ActualStructSize=%zu\n",
+               fileSize, expectedSizeNoChecksum, expectedSizeWithChecksum, isLegacyFormat ? L"YES" : L"NO",
+               actualStructSize);
+    OutputDebugStringW(debugMsg);
+#endif
+
+    // Check if file size matches either format
+    long expectedNoChecksum   = (long)(actualStructSize * itemCount);
+    long expectedWithChecksum = expectedNoChecksum + sizeof(DWORD);
+
+    if (fileSize != expectedNoChecksum && fileSize != expectedWithChecksum)
+    {
+#ifdef _DEBUG
+        OutputDebugStringW(L"[LoadOriginalData] File size mismatch - unknown format, skipping comparison\n");
+#endif
+        fclose(fpOrig);
+        return {};
+    }
+
+    auto records = std::make_unique<BYTE[]>(actualStructSize * itemCount);
+    fread(records.get(), actualStructSize * itemCount, 1, fpOrig);
+    fclose(fpOrig);
+
+    return {std::move(records), actualStructSize, isLegacyFormat};
+}
 
 void CommonDataSaver::SplitPath(const wchar_t* fileName, std::wstring& outDir, std::wstring& outBaseName)
 {

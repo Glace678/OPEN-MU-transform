@@ -146,5 +146,6 @@ public static class EnumerableExtensions
     /// <param name="enumerable">The enumerable.</param>
     /// <param name="weights">The weights associated with <paramref name="enumerable" />, respectively.</param>
     /// <returns>The randomly selected weighted element.</returns>
-    public static T? SelectWeightedRandom<T>(this IEnumerable<T> enumerable, IEnumerable<int> weights) => SelectWeightedRandom(enumerable, weights, Rand.GetRandomizer());
+    public static T? SelectWeightedRandom<T>(this IEnumerable<T> enumerable,
+        IEnumerable<int> weights) => SelectWeightedRandom(enumerable, weights, Rand.GetRandomizer());
 }

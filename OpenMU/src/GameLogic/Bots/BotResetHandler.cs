@@ -169,7 +169,8 @@ internal static class BotResetHandler
     /// player: the required zen and the required amount of the configured reset item. Only used when
     /// <see cref="BotConfiguration.BotsPayResetCosts"/> is enabled.
     /// </summary>
-    private static async ValueTask<bool> TryConsumeCostsAsync(OfflinePlayer player, ResetConfiguration configuration, ResetProgression resetProgression)
+    private static async ValueTask<bool> TryConsumeCostsAsync(OfflinePlayer player, ResetConfiguration configuration,
+        ResetProgression resetProgression)
     {
         IList<Item> matchingItems = [];
         if (resetProgression.RequiredItemAmount > 0)
@@ -215,7 +216,8 @@ internal static class BotResetHandler
             {
                 item.Durability -= remaining;
                 remaining = 0;
-                await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(item, false)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(item,
+                    false)).ConfigureAwait(false);
             }
         }
 

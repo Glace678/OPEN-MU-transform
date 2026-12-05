@@ -13,7 +13,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IFriendDeletedPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.FriendDeletedPlugIn_Name), Description = nameof(PlugInResources.FriendDeletedPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.FriendDeletedPlugIn_Name),
+    Description = nameof(PlugInResources.FriendDeletedPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("3f6f86ec-ffe8-4fa7-82c3-4a743fab7157")]
 public class FriendDeletedPlugIn : IFriendDeletedPlugIn
 {

@@ -39,7 +39,8 @@ internal static class SoloCashShopPackets
             packet[11] = offer.Category;
             BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(12), offer.Price);
             BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(16), 1);
-            var name = offer.Level == 0 ? offer.Definition.Name.ToString() ?? $"Item {offer.ItemCode}" : $"{offer.Definition.Name} +{offer.Level}";
+            var name = offer.Level == 0 ? offer.Definition.Name.ToString()
+                ?? $"Item {offer.ItemCode}" : $"{offer.Definition.Name} +{offer.Level}";
             WriteText(packet.AsSpan(18, CatalogNameBytes), name);
             await SendAsync(player, packet).ConfigureAwait(false);
         }

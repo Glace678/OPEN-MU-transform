@@ -12,7 +12,8 @@ using MUnique.OpenMU.PlugIns;
 /// Packet handler for chat messages.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ChatMessageHandlerPlugIn_Name), Description = nameof(PlugInResources.ChatMessageHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ChatMessageHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.ChatMessageHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("EDECCEC6-9DC7-499F-8658-EAF94498BDEE")]
 internal class ChatMessageHandlerPlugIn : ChatMessageBaseHandlerPlugIn
 {

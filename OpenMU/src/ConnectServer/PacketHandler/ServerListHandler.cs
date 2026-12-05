@@ -43,7 +43,8 @@ internal class ServerListHandler : IPacketHandler<Client>
         }
         else if (this._connectServerSettings.DisconnectOnUnknownPacket)
         {
-            this._logger.LogInformation("Client {0}:{1} will be disconnected because it sent an unknown packet: {2}", client.Address, client.Port, packet.ToArray().ToHexString());
+            this._logger.LogInformation("Client {0}:{1} will be disconnected because it sent an unknown packet: {2}",
+                client.Address, client.Port, packet.ToArray().ToHexString());
             await client.Connection.DisconnectAsync().ConfigureAwait(false);
         }
         else

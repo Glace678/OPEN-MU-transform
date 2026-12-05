@@ -272,7 +272,8 @@ public class GameMap
         return this._areaOfInterestManager.MoveObjectAsync(locatable, target, moveLock, moveType);
     }
 
-    internal ValueTask MoveIfCurrentAsync(Monster npc, Point target, AsyncLock moveLock, MoveType type, CancellationToken token, int epoch) =>
+    internal ValueTask MoveIfCurrentAsync(Monster npc, Point target, AsyncLock moveLock, MoveType type,
+        CancellationToken token, int epoch) =>
         this._areaOfInterestManager.MoveIfCurrentAsync(npc, target, moveLock, type, token, epoch);
 
     /// <summary>
@@ -295,7 +296,8 @@ public class GameMap
         BucketAreaOfInterestManager.Change leave, enter;
         lock (this._areaOfInterestManager.Gate)
         {
-            if (token.IsCancellationRequested || !this._objectsInMap.TryGetValue(locateable.Id, out var current) || !ReferenceEquals(current, locateable)
+            if (token.IsCancellationRequested || !this._objectsInMap.TryGetValue(locateable.Id, out var current)
+                || !ReferenceEquals(current, locateable)
                 || locateable is NonPlayerCharacter { IsDisposed: true } or NonPlayerCharacter { IsDisposing: true })
             {
                 return;

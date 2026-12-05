@@ -36,7 +36,8 @@ public class AttackAreaTargetInDirectionTrapIntelligence : TrapIntelligenceBase
 
         if (attacked && !this.TickCancellation.IsCancellationRequested && this.Trap.Definition.AttackSkill is { } skill)
         {
-            await this.Trap.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(this.Trap, null, skill, true), true).ConfigureAwait(false);
+            await this.Trap.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(
+                this.Trap, null, skill, true), true).ConfigureAwait(false);
         }
     }
 }

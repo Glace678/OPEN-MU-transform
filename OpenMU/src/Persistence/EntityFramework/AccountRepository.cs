@@ -88,7 +88,8 @@ internal class AccountRepository : CachingGenericRepository<Account>
     /// <returns>
     /// The account; otherwise, null.
     /// </returns>
-    internal async ValueTask<DataModel.Entities.Account?> GetAccountByCharacterNameAsync(string characterName, CancellationToken cancellationToken = default)
+    internal async ValueTask<DataModel.Entities.Account?> GetAccountByCharacterNameAsync(string characterName,
+        CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -115,7 +116,8 @@ internal class AccountRepository : CachingGenericRepository<Account>
     /// <returns>
     /// The account, if the password is correct. Otherwise, null.
     /// </returns>
-    internal async ValueTask<DataModel.Entities.Account?> GetAccountByLoginNameAsync(string loginName, string password, CancellationToken cancellationToken = default)
+    internal async ValueTask<DataModel.Entities.Account?> GetAccountByLoginNameAsync(string loginName, string password,
+        CancellationToken cancellationToken = default)
     {
         using var context = this.GetContext();
         return await this.LoadAccountByLoginNameByJsonQueryAsync(loginName, password, context, cancellationToken).ConfigureAwait(false);
@@ -128,7 +130,8 @@ internal class AccountRepository : CachingGenericRepository<Account>
     /// <param name="password">The password.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The <see cref="DataModel.Entities.AccountState"/> if credentials are valid; otherwise, null.</returns>
-    internal async ValueTask<DataModel.Entities.AccountState?> AuthenticateAsync(string loginName, string password, CancellationToken cancellationToken = default)
+    internal async ValueTask<DataModel.Entities.AccountState?> AuthenticateAsync(string loginName, string password,
+        CancellationToken cancellationToken = default)
     {
         using var context = this.GetContext();
         cancellationToken.ThrowIfCancellationRequested();
@@ -162,7 +165,8 @@ internal class AccountRepository : CachingGenericRepository<Account>
     /// <returns>
     /// The account, if exists. Otherwise, null.
     /// </returns>
-    internal async ValueTask<DataModel.Entities.Account?> GetAccountByLoginNameAsync(string loginName, CancellationToken cancellationToken = default)
+    internal async ValueTask<DataModel.Entities.Account?> GetAccountByLoginNameAsync(string loginName,
+        CancellationToken cancellationToken = default)
     {
         using var context = this.GetContext();
 
@@ -180,7 +184,8 @@ internal class AccountRepository : CachingGenericRepository<Account>
         return null;
     }
 
-    private async ValueTask<Account?> LoadAccountByLoginNameByJsonQueryAsync(string loginName, string password, EntityFrameworkContextBase context, CancellationToken cancellationToken)
+    private async ValueTask<Account?> LoadAccountByLoginNameByJsonQueryAsync(string loginName, string password,
+        EntityFrameworkContextBase context, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 

@@ -898,7 +898,8 @@ public partial class MapEditor : IAsyncDisposable
             using var reader = new StreamReader(memoryStream);
             var json = await reader.ReadToEndAsync().ConfigureAwait(true);
 
-            var result = await this._exportImportService.ApplyImportAsync(this._selectedMap, json, this.PersistenceContext).ConfigureAwait(true);
+            var result = await this._exportImportService.ApplyImportAsync(this._selectedMap, json,
+                this.PersistenceContext).ConfigureAwait(true);
 
             if (result.Success)
             {

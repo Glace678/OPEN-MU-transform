@@ -67,7 +67,8 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
     /// <param name="decryptionPipe">The decryption pipe.</param>
     /// <param name="encryptionPipe">The encryption pipe.</param>
     /// <param name="logger">The logger.</param>
-    public Connection(IDuplexPipe duplexPipe, IPipelinedDecryptor? decryptionPipe, IPipelinedEncryptor? encryptionPipe, ILogger<Connection> logger)
+    public Connection(IDuplexPipe duplexPipe, IPipelinedDecryptor? decryptionPipe, IPipelinedEncryptor? encryptionPipe,
+        ILogger<Connection> logger)
     {
         this._duplexPipe = duplexPipe;
         this._encryptionPipe = encryptionPipe;
@@ -88,7 +89,8 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
     public Guid Id { get; } = Guid.NewGuid();
 
     /// <inheritdoc />
-    public bool Connected => this.SocketConnection != null ? this.SocketConnection.ShutdownKind == PipeShutdownKind.None && !this._disconnected : !this._disconnected;
+    public bool Connected => this.SocketConnection != null ? this.SocketConnection.ShutdownKind == PipeShutdownKind.None
+        && !this._disconnected : !this._disconnected;
 
     /// <inheritdoc />
     public EndPoint? EndPoint => this._remoteEndPoint;
@@ -217,7 +219,8 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
     /// <inheritdoc />
     public void AddCaptureSink(IPacketCaptureSink sink)
     {
-        ImmutableInterlocked.Update(ref this._captureSinks, static (sinks, added) => sinks.Contains(added) ? sinks : sinks.Add(added), sink);
+        ImmutableInterlocked.Update(ref this._captureSinks, static (sinks,
+            added) => sinks.Contains(added) ? sinks : sinks.Add(added), sink);
         this.StartCapturingOutgoingData();
     }
 

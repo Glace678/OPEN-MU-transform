@@ -65,7 +65,8 @@ public abstract class ItemUpgradeConsumeHandlerPlugIn : ItemModifyConsumeHandler
 
     /// <inheritdoc/>
     protected override bool ModifyItem(Item item, IContext persistenceContext) =>
-        this.ModifyItem(item, persistenceContext, this.GetBoostedSuccessChance(item, this.Configuration.SuccessChance), preserveOnFailure: false);
+        this.ModifyItem(item, persistenceContext, this.GetBoostedSuccessChance(item, this.Configuration.SuccessChance),
+            preserveOnFailure: false);
 
     /// <summary>
     /// Adds the configured success chance boost if the target item has an option of the configured
@@ -108,7 +109,8 @@ public abstract class ItemUpgradeConsumeHandlerPlugIn : ItemModifyConsumeHandler
     /// <returns>Flag indicating whether the item can have the option.</returns>
     protected virtual bool ItemCanHaveOption(Item item)
     {
-        return item.Definition?.PossibleItemOptions.Any(o => o.PossibleOptions.Any(p => p.OptionType == this.Configuration.OptionType)) ?? false;
+        return item.Definition?.PossibleItemOptions.Any(o => o.PossibleOptions.Any(
+            p => p.OptionType == this.Configuration.OptionType)) ?? false;
     }
 
     /// <summary>
@@ -127,7 +129,8 @@ public abstract class ItemUpgradeConsumeHandlerPlugIn : ItemModifyConsumeHandler
 
         var itemOption = item.ItemOptions.First(o => o.ItemOption?.OptionType == this.Configuration.OptionType);
         var increasableOption = itemOption.ItemOption;
-        var higherOptionPossible = increasableOption?.LevelDependentOptions.Any(o => o.Level > itemOption.Level && o.RequiredItemLevel <= item.Level) ?? false;
+        var higherOptionPossible = increasableOption?.LevelDependentOptions.Any(o => o.Level > itemOption.Level
+            && o.RequiredItemLevel <= item.Level) ?? false;
         if (!higherOptionPossible)
         {
             return false;
@@ -173,7 +176,8 @@ public abstract class ItemUpgradeConsumeHandlerPlugIn : ItemModifyConsumeHandler
             var possibleOptions = item.Definition.PossibleItemOptions.
                 SelectMany(o => o.PossibleOptions).
                 Where(o => o.OptionType == this.Configuration.OptionType
-                           && (!o.LevelDependentOptions.Any() || o.LevelDependentOptions.Any(ldo => ldo.RequiredItemLevel <= item.Level))).ToList();
+                           && (!o.LevelDependentOptions.Any() || o.LevelDependentOptions.Any(
+                               ldo => ldo.RequiredItemLevel <= item.Level))).ToList();
             if (!possibleOptions.Any())
             {
                 return false;
@@ -231,7 +235,8 @@ public abstract class ItemUpgradeConsumeHandlerPlugIn : ItemModifyConsumeHandler
         /// <param name="increasesOption">if set to <c>true</c> [increases option].</param>
         /// <param name="successChance">The success chance.</param>
         /// <param name="failResult">The fail result.</param>
-        public ItemUpgradeConfiguration(ItemOptionType optionType, bool addsOption, bool increasesOption, double successChance, ItemFailResult failResult)
+        public ItemUpgradeConfiguration(ItemOptionType optionType, bool addsOption, bool increasesOption,
+            double successChance, ItemFailResult failResult)
         {
             this.OptionType = optionType;
             this.AddsOption = addsOption;

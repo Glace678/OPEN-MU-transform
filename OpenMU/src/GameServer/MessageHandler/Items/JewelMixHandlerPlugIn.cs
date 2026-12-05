@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for jewel mix packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.JewelMixHandlerPlugIn_Name), Description = nameof(PlugInResources.JewelMixHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.JewelMixHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.JewelMixHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("d6067475-a910-488d-8450-9310ae394c47")]
 internal class JewelMixHandlerPlugIn : IPacketHandlerPlugIn
 {
