@@ -14,13 +14,11 @@ HERE=Path(__file__).resolve().parent
 sys.path[:0]=[str(HERE),str(HERE.parent)]
 import bpy
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 import bmd
 import geometry as legacy
 from profiles import FACE_UV,landmarks,role,shape
-from surface import read_source
 
 def norm(v):
     return v.normalized() if v.length_squared>1e-17 else Vector((0,0,1))
@@ -30,6 +28,8 @@ def edge(a,b): return (a,b) if a<b else (b,a)
 @lru_cache(maxsize=64)
 def signal_map(path,guide=None):
     if not path:return None
+    from PIL import Image, ImageFilter
+    from surface import read_source
     a=read_source(Path(path)).convert("L").resize((96,96),Image.Resampling.BILINEAR)
     raw=np.asarray(a).astype(np.float32)/255
     fine=(raw-np.asarray(a.filter(ImageFilter.GaussianBlur(1.4))).astype(np.float32)/255)*3
@@ -303,6 +303,7 @@ def refine(mesh, anim, world, rel, tex, signal):
 
 def bake(mesh,world,out,sculpt=None):
     """Cast real ambient rays on the posed surface; rasterize AO/curvature into its own UVs."""
+    from PIL import Image, ImageDraw
     faces=list(legacy.triangles(mesh.faces))
     if not faces:return
     pos=[Vector(bmd.transform_point(world[v.node],v.position)) for v in mesh.vertices]

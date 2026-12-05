@@ -58,7 +58,7 @@
 
 ## 从自己的素材复现
 
-环境：Blender **4.3.2**，Python 3.11+，NumPy、Pillow，Linux Mesa/SDL 原生探针。使用空输出目录；原始目录不可位于输出中。
+环境：Blender **4.3.2**，Python 3.11+，NumPy、Pillow，Linux Mesa/SDL 原生探针。美术烘焙需在 Blender 解释器内也能导入 Pillow（可先运行 `blender -b --python-exit-code 1 --python-expr "import PIL, numpy; print(PIL.__version__)"`）；如果使用官方独立发行包，把 Pillow 安装到该版本自带的 Python 环境。纯几何回归不依赖 Pillow。使用空输出目录；原始目录不可位于输出中。
 
 ```sh
 P=tools/hd-remaster/remodel
