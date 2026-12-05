@@ -1,0 +1,62 @@
+[
+  {
+    "file": "MU-Remodel-Item-01.zip",
+    "assets": 613,
+    "bytes": 152546413,
+    "sha256": "8e2f17bb957e1b17d3e5191c12c649f2bd9c05bdc00302514305a16b3c6a5efa"
+  },
+  {
+    "file": "MU-Remodel-Item-02.zip",
+    "assets": 642,
+    "bytes": 154908310,
+    "sha256": "e3bc630c822bbb7b5056639c4fc5706b4a0a7653611ce23ed8da872f38f158b0"
+  },
+  {
+    "file": "MU-Remodel-Item-03.zip",
+    "assets": 15,
+    "bytes": 3934648,
+    "sha256": "3444846f9d97226da4e890f5eb1aecd17c1bbe03373964622cbc345a23376079"
+  },
+  {
+    "file": "MU-Remodel-Monster-01.zip",
+    "assets": 343,
+    "bytes": 155009119,
+    "sha256": "f71db8d9c467c1e64bc8c0f46945eae1fdde9965dc655fdde772162d82ff4f6e"
+  },
+  {
+    "file": "MU-Remodel-Monster-02.zip",
+    "assets": 368,
+    "bytes": 151053781,
+    "sha256": "4d1224c06a3640b923bc6814fc12b9025667003fe3ee8716548160a01f10fb61"
+  },
+  {
+    "file": "MU-Remodel-Monster-03.zip",
+    "assets": 233,
+    "bytes": 117604694,
+    "sha256": "e56795158f15e72958e083f99e7401bfbdf0ed30f2beec1a0ce3e0253a25c02e"
+  },
+  {
+    "file": "MU-Remodel-NPC-01.zip",
+    "assets": 330,
+    "bytes": 146207546,
+    "sha256": "841c55ad3561d57a94a12e663b5404f41a3a8ed4e36015a6882356628defd759"
+  },
+  {
+    "file": "MU-Remodel-Player-01.zip",
+    "assets": 557,
+    "bytes": 154739355,
+    "sha256": "de9cca562c2218acf8aceefb96dc332a5dc0d9a5d5012098bfe1416f6b033226"
+  },
+  {
+    "file": "MU-Remodel-Player-02.zip",
+    "assets": 344,
+    "bytes": 154656026,
+    "sha256": "63772274ff256b452030b9b784e09fe9eb85b1343f26d558771883e0e8a17cdd"
+  },
+  {
+    "file": "MU-Remodel-Player-03.zip",
+    "assets": 121,
+    "bytes": 76508314,
+    "sha256": "95cbfaa90c4fd1b20d86e677ff4d86bdfc3cfe9c72222775d10d503ccf55751a"
+  }
+]

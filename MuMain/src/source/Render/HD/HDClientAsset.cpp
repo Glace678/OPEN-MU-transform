@@ -70,6 +70,8 @@ std::optional<std::vector<std::uint8_t>> TryRemaster(mu::hd::AssetKind kind,
 
     try
     {
+        if (auto rebuilt = mu::hd::TryRebuiltAsset(kind, source, original, options.maxTextureDimension))
+            return rebuilt;
         if (mu::hd::IsTargetPath(source, kind))
             return mu::hd::ResolveAsset(kind, source, original, options);
         return std::nullopt;

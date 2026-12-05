@@ -1,0 +1,1096 @@
+[
+  {
+    "id": "class-01",
+    "title": "Dark Wizard / starting outfit",
+    "file": "class-01.webp",
+    "triangles": [
+      640,
+      2846
+    ],
+    "silhouette_iou": 0.994486,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 15,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "tier3-01",
+    "title": "Dark Wizard / third-stage outfit",
+    "file": "tier3-01.webp",
+    "triangles": [
+      665,
+      3024
+    ],
+    "silhouette_iou": 0.996284,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 30,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "class-02",
+    "title": "Dark Knight / starting outfit",
+    "file": "class-02.webp",
+    "triangles": [
+      597,
+      2944
+    ],
+    "silhouette_iou": 0.996487,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 15,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "tier3-02",
+    "title": "Dark Knight / third-stage outfit",
+    "file": "tier3-02.webp",
+    "triangles": [
+      791,
+      4536
+    ],
+    "silhouette_iou": 0.996103,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 30,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "class-03",
+    "title": "Fairy Elf / starting outfit",
+    "file": "class-03.webp",
+    "triangles": [
+      598,
+      2716
+    ],
+    "silhouette_iou": 0.995483,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 15,
+    "elevation": 5,
+    "actions": [
+      [
+        2,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "tier3-03",
+    "title": "Fairy Elf / third-stage outfit",
+    "file": "tier3-03.webp",
+    "triangles": [
+      638,
+      2696
+    ],
+    "silhouette_iou": 0.998324,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 30,
+    "elevation": 5,
+    "actions": [
+      [
+        2,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "class-04",
+    "title": "Magic Gladiator / starting outfit",
+    "file": "class-04.webp",
+    "triangles": [
+      666,
+      2972
+    ],
+    "silhouette_iou": 0.995543,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 15,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "tier3-04",
+    "title": "Magic Gladiator / third-stage outfit",
+    "file": "tier3-04.webp",
+    "triangles": [
+      949,
+      4622
+    ],
+    "silhouette_iou": 0.996188,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 30,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "class-05",
+    "title": "Dark Lord / starting outfit",
+    "file": "class-05.webp",
+    "triangles": [
+      913,
+      4774
+    ],
+    "silhouette_iou": 0.995416,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 15,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "tier3-05",
+    "title": "Dark Lord / third-stage outfit",
+    "file": "tier3-05.webp",
+    "triangles": [
+      1184,
+      6764
+    ],
+    "silhouette_iou": 0.993386,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 30,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "class-06",
+    "title": "Summoner / starting outfit",
+    "file": "class-06.webp",
+    "triangles": [
+      1860,
+      9782
+    ],
+    "silhouette_iou": 0.992476,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 15,
+    "elevation": 5,
+    "actions": [
+      [
+        3,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "tier3-06",
+    "title": "Summoner / third-stage outfit",
+    "file": "tier3-06.webp",
+    "triangles": [
+      1870,
+      9972
+    ],
+    "silhouette_iou": 0.990497,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 30,
+    "elevation": 5,
+    "actions": [
+      [
+        3,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "class-07",
+    "title": "Rage Fighter / starting outfit",
+    "file": "class-07.webp",
+    "triangles": [
+      1012,
+      5358
+    ],
+    "silhouette_iou": 0.995852,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 15,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "tier3-07",
+    "title": "Rage Fighter / third-stage outfit",
+    "file": "tier3-07.webp",
+    "triangles": [
+      1826,
+      10078
+    ],
+    "silhouette_iou": 0.997517,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 30,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "knight-head-front",
+    "title": "Dark Knight / head / front",
+    "file": "knight-head-front.webp",
+    "triangles": [
+      119,
+      988
+    ],
+    "silhouette_iou": 0.992806,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 0,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "knight-axe-front",
+    "title": "Starter character with hand axe / front",
+    "file": "knight-axe-front.webp",
+    "triangles": [
+      645,
+      3420
+    ],
+    "silhouette_iou": 0.996779,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 0,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "knight-head-three-quarter",
+    "title": "Dark Knight / head / three-quarter",
+    "file": "knight-head-three-quarter.webp",
+    "triangles": [
+      119,
+      988
+    ],
+    "silhouette_iou": 0.994017,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 45,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "knight-axe-three-quarter",
+    "title": "Starter character with hand axe / three-quarter",
+    "file": "knight-axe-three-quarter.webp",
+    "triangles": [
+      645,
+      3420
+    ],
+    "silhouette_iou": 0.997526,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 45,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "knight-head-profile",
+    "title": "Dark Knight / head / profile",
+    "file": "knight-head-profile.webp",
+    "triangles": [
+      119,
+      988
+    ],
+    "silhouette_iou": 0.982643,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 90,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "knight-axe-profile",
+    "title": "Starter character with hand axe / profile",
+    "file": "knight-axe-profile.webp",
+    "triangles": [
+      645,
+      3420
+    ],
+    "silhouette_iou": 0.996586,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 90,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "knight-torso",
+    "title": "Lion tabard and belt / chest detail",
+    "file": "knight-torso.webp",
+    "triangles": [
+      120,
+      456
+    ],
+    "silhouette_iou": 0.999534,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 0,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "starter-axe",
+    "title": "Starter axe / isolated detail",
+    "file": "starter-axe.webp",
+    "triangles": [
+      48,
+      476
+    ],
+    "silhouette_iou": 0.956413,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 45,
+    "elevation": 33,
+    "actions": [
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "knight-walk",
+    "title": "Locomotion / shared rig A15 F3",
+    "file": "knight-walk.webp",
+    "triangles": [
+      645,
+      3420
+    ],
+    "silhouette_iou": 0.997162,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 45,
+    "elevation": 5,
+    "actions": [
+      [
+        15,
+        3
+      ],
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "knight-attack",
+    "title": "One-handed strike / shared rig A39 F2",
+    "file": "knight-attack.webp",
+    "triangles": [
+      645,
+      3420
+    ],
+    "silhouette_iou": 0.996594,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 45,
+    "elevation": 5,
+    "actions": [
+      [
+        39,
+        2
+      ],
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "knight-run",
+    "title": "Run / shared rig A26 F3",
+    "file": "knight-run.webp",
+    "triangles": [
+      645,
+      3420
+    ],
+    "silhouette_iou": 0.997758,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 25,
+    "elevation": 5,
+    "actions": [
+      [
+        26,
+        3
+      ],
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "knight-ride",
+    "title": "Riding pose (mount excluded) / shared rig A14 F2",
+    "file": "knight-ride.webp",
+    "triangles": [
+      645,
+      3420
+    ],
+    "silhouette_iou": 0.995107,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 60,
+    "elevation": 5,
+    "actions": [
+      [
+        14,
+        2
+      ],
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "wizard-spell",
+    "title": "Dark Wizard / casting / shared rig A148 F3",
+    "file": "wizard-spell.webp",
+    "triangles": [
+      640,
+      2846
+    ],
+    "silhouette_iou": 0.996095,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": -35,
+    "elevation": 5,
+    "actions": [
+      [
+        148,
+        3
+      ]
+    ]
+  },
+  {
+    "id": "head-clay-front",
+    "title": "Dark Knight / untextured facial structure",
+    "file": "head-clay-front.webp",
+    "triangles": [
+      119,
+      988
+    ],
+    "silhouette_iou": 0.992806,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 0,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "head-clay-profile",
+    "title": "Dark Knight / untextured profile",
+    "file": "head-clay-profile.webp",
+    "triangles": [
+      119,
+      988
+    ],
+    "silhouette_iou": 0.982643,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 90,
+    "elevation": 5,
+    "actions": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "axe-clay",
+    "title": "Axe / untextured bevel structure",
+    "file": "axe-clay.webp",
+    "triangles": [
+      48,
+      476
+    ],
+    "silhouette_iou": 0.994309,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 47,
+    "elevation": 5,
+    "actions": [
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "lorencia-smith-front",
+    "title": "Lorencia / blacksmith / front",
+    "file": "lorencia-smith-front.webp",
+    "triangles": [
+      730,
+      3489
+    ],
+    "silhouette_iou": 0.997998,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 0,
+    "elevation": 5,
+    "actions": [
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "lorencia-smith-three-quarter",
+    "title": "Lorencia / blacksmith / three-quarter",
+    "file": "lorencia-smith-three-quarter.webp",
+    "triangles": [
+      730,
+      3489
+    ],
+    "silhouette_iou": 0.99806,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 45,
+    "elevation": 5,
+    "actions": [
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "lorencia-smith-profile",
+    "title": "Lorencia / blacksmith / profile",
+    "file": "lorencia-smith-profile.webp",
+    "triangles": [
+      730,
+      3489
+    ],
+    "silhouette_iou": 0.998952,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 90,
+    "elevation": 5,
+    "actions": [
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "noria-merchant-front",
+    "title": "Noria / merchant / front",
+    "file": "noria-merchant-front.webp",
+    "triangles": [
+      322,
+      1334
+    ],
+    "silhouette_iou": 0.99742,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 0,
+    "elevation": 5,
+    "actions": [
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "noria-merchant-three-quarter",
+    "title": "Noria / merchant / three-quarter",
+    "file": "noria-merchant-three-quarter.webp",
+    "triangles": [
+      322,
+      1334
+    ],
+    "silhouette_iou": 0.993552,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 45,
+    "elevation": 5,
+    "actions": [
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "noria-merchant-profile",
+    "title": "Noria / merchant / profile",
+    "file": "noria-merchant-profile.webp",
+    "triangles": [
+      322,
+      1334
+    ],
+    "silhouette_iou": 0.993958,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 90,
+    "elevation": 5,
+    "actions": [
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "devias-merchant-front",
+    "title": "Devias / merchant / front",
+    "file": "devias-merchant-front.webp",
+    "triangles": [
+      576,
+      2504
+    ],
+    "silhouette_iou": 0.998424,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 0,
+    "elevation": 5,
+    "actions": [
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "devias-merchant-three-quarter",
+    "title": "Devias / merchant / three-quarter",
+    "file": "devias-merchant-three-quarter.webp",
+    "triangles": [
+      576,
+      2504
+    ],
+    "silhouette_iou": 0.998711,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 45,
+    "elevation": 5,
+    "actions": [
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "devias-merchant-profile",
+    "title": "Devias / merchant / profile",
+    "file": "devias-merchant-profile.webp",
+    "triangles": [
+      576,
+      2504
+    ],
+    "silhouette_iou": 0.996259,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 90,
+    "elevation": 5,
+    "actions": [
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "ice-queen",
+    "title": "Ice Queen / monster",
+    "file": "ice-queen.webp",
+    "triangles": [
+      730,
+      3119
+    ],
+    "silhouette_iou": 0.999898,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 30,
+    "elevation": 5,
+    "actions": [
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  {
+    "id": "red-dragon",
+    "title": "Red Dragon / monster",
+    "file": "red-dragon.webp",
+    "triangles": [
+      1100,
+      5056
+    ],
+    "silhouette_iou": 0.997568,
+    "source_frame": [
+      1920,
+      1080
+    ],
+    "result_frame": [
+      1920,
+      1080
+    ],
+    "azimuth": 30,
+    "elevation": 5,
+    "actions": [
+      [
+        0,
+        0
+      ]
+    ]
+  }
+]
