@@ -775,19 +775,18 @@ void PlayCharacterMovementSound(CHARACTER* c, OBJECT* o)
     }
     else if ((c == Hero && rand_fps_check(64)) || (c != Hero && rand_fps_check(16)))
     {
-        if (o->Type != MODEL_PLAYER || (o->SubType >= MODEL_SKELETON1 && o->SubType <= MODEL_SKELETON3))
+        if (!(o->Type != MODEL_PLAYER || (o->SubType >= MODEL_SKELETON1 && o->SubType <= MODEL_SKELETON3)))
+            return;
+        if (o->SubType >= MODEL_SKELETON1 && o->SubType <= MODEL_SKELETON3)
+            PlayBuffer(SOUND_BONE1, o);
+        if (Models[o->Type].Sounds[0] != -1)
         {
-            if (o->SubType >= MODEL_SKELETON1 && o->SubType <= MODEL_SKELETON3)
-                PlayBuffer(SOUND_BONE1, o);
-            if (Models[o->Type].Sounds[0] != -1)
+            int offset = 0;
+            if (o->SubType == 9)
             {
-                int offset = 0;
-                if (o->SubType == 9)
-                {
-                    offset = 5;
-                }
-                PlayBuffer(static_cast<ESound>(SOUND_MONSTER + offset + Models[o->Type].Sounds[rand() % 2]), o);
+                offset = 5;
             }
+            PlayBuffer(static_cast<ESound>(SOUND_MONSTER + offset + Models[o->Type].Sounds[rand() % 2]), o);
         }
     }
 }
@@ -1936,36 +1935,7 @@ void RenderDeathBeamKnightMonsterAttack(AttackVisualScratch& scratch)
     auto& Angle = scratch.angle;
     auto& Light = scratch.light;
     auto& Position = scratch.position;
-    if (c->MonsterIndex == MONSTER_DEATH_BEAM_KNIGHT)
-    {
-        if (c->CheckAttackTime(1))
-        {
-            CreateInferno(o->Position);
-            CreateEffect(MODEL_SKILL_INFERNO, o->Position, o->Angle, o->Light);
-            c->SetLastAttackEffectTime();
-        }
-        if ((c->Skill) == AT_SKILL_BOSS)
-        {
-            if (c->MonsterIndex == MONSTER_DEATH_BEAM_KNIGHT && rand_fps_check(1))
-            {
-                Vector(o->Position[0] + rand() % 800 - 400, o->Position[1] + rand() % 800 - 400, o->Position[2],
-                       Position);
-                CreateEffect(MODEL_SKILL_BLAST, Position, o->Angle, o->Light);
-            }
-
-            if (c->CheckAttackTime(14))
-            {
-                for (int i = 0; i < 18; i++)
-                {
-                    VectorCopy(o->Angle, Angle);
-                    Angle[2] += i * 20.f;
-                    CreateEffect(MODEL_STAFF_OF_DESTRUCTION, o->Position, Angle, o->Light);
-                }
-                c->SetLastAttackEffectTime();
-            }
-        }
-    }
-    else
+    if (c->MonsterIndex != MONSTER_DEATH_BEAM_KNIGHT)
     {
         if (c->CheckAttackTime(1))
         {
@@ -1973,6 +1943,35 @@ void RenderDeathBeamKnightMonsterAttack(AttackVisualScratch& scratch)
             CreateEffect(MODEL_SKILL_INFERNO, o->Position, o->Angle, o->Light);
             c->SetLastAttackEffectTime();
         }
+
+        return;
+    }
+    if (c->CheckAttackTime(1))
+    {
+        CreateInferno(o->Position);
+        CreateEffect(MODEL_SKILL_INFERNO, o->Position, o->Angle, o->Light);
+        c->SetLastAttackEffectTime();
+    }
+
+    if (c->Skill != AT_SKILL_BOSS)
+        return;
+
+    if (c->MonsterIndex == MONSTER_DEATH_BEAM_KNIGHT && rand_fps_check(1))
+    {
+        Vector(o->Position[0] + rand() % 800 - 400, o->Position[1] + rand() % 800 - 400, o->Position[2],
+               Position);
+        CreateEffect(MODEL_SKILL_BLAST, Position, o->Angle, o->Light);
+    }
+
+    if (c->CheckAttackTime(14))
+    {
+        for (int i = 0; i < 18; i++)
+        {
+            VectorCopy(o->Angle, Angle);
+            Angle[2] += i * 20.f;
+            CreateEffect(MODEL_STAFF_OF_DESTRUCTION, o->Position, Angle, o->Light);
+        }
+        c->SetLastAttackEffectTime();
     }
 }
 
@@ -2034,23 +2033,18 @@ void RenderGoldenTitanMonsterAttack(AttackVisualScratch& scratch)
         CreateInferno(o->Position);
         c->SetLastAttackEffectTime();
     }
-    if (c->CheckAttackTime(14))
+    if (!c->CheckAttackTime(14))
+        return;
+    if (c->MonsterIndex == MONSTER_ZAIKAN && c->Skill == AT_SKILL_BOSS)
     {
-        if (c->MonsterIndex == MONSTER_ZAIKAN)
+        for (i = 0; i < 18; i++)
         {
-            if ((c->Skill) == AT_SKILL_BOSS)
-            {
-                for (i = 0; i < 18; i++)
-                {
-                    VectorCopy(o->Angle, Angle);
-                    Angle[2] += i * 20.f;
-                    CreateEffect(MODEL_STAFF_OF_DESTRUCTION, o->Position, Angle, o->Light);
-                }
-            }
+            VectorCopy(o->Angle, Angle);
+            Angle[2] += i * 20.f;
+            CreateEffect(MODEL_STAFF_OF_DESTRUCTION, o->Position, Angle, o->Light);
         }
-
-        c->SetLastAttackEffectTime();
     }
+    c->SetLastAttackEffectTime();
 }
 
 void RenderHydraMonsterAttack(AttackVisualScratch& scratch)
@@ -3145,6 +3139,38 @@ bool IsAttackImpactFrame(const OBJECT* o)
 
 namespace
 {
+void EmitDeathStabSpearCone(CHARACTER* c, OBJECT* o, BMD* b, int hand)
+{
+    if (rand_fps_check(2))
+    {
+        vec3_t Position;
+
+        //memcpy( Position, o->Position, sizeof ( vec3_t));
+        vec3_t Position2 = {0.0f, 0.0f, 0.0f};
+
+        b->TransformPosition(o->BoneTransform[c->Weapon[hand].LinkBone], Position2, Position, true);
+
+        float fDistance = 100.0f + (float)(c->AttackTime - 8) * 10.0f;
+        Position[0] += fDistance * sinf(o->Angle[2] * Q_PI / 180.0f);
+        Position[1] += -fDistance * cosf(o->Angle[2] * Q_PI / 180.0f);
+        //Position[2] += 110.0f;
+        vec3_t Light = {1.0f, 1.0f, 1.0f};
+        CreateEffect(MODEL_SPEAR, Position, o->Angle, Light, 1, o);
+        CreateEffect(MODEL_SPEAR, Position, o->Angle, Light, 1, o);
+    }
+
+    if (c->TargetCharacter >= 0 && c->TargetCharacter < MAX_CHARACTERS_CLIENT)
+    {
+        CHARACTER* tc = &CharactersClient[c->TargetCharacter];
+        OBJECT*    to = &tc->Object;
+        if (10 <= c->AttackTime && to->Live)
+        {
+            //PlayBuffer( SOUND_THUNDER01);
+            to->m_byHurtByDeathstab = 35;
+        }
+    }
+}
+
 void ApplyDeathStabStage(CHARACTER* c, OBJECT* o, int Hand, int)
 {
     if (o->Type < 0 || o->Type >= MAX_MODELS)
@@ -3192,36 +3218,7 @@ void ApplyDeathStabStage(CHARACTER* c, OBJECT* o, int Hand, int)
     }
 
     if (6 <= c->AttackTime && c->AttackTime <= 12)
-    {  // 꼬깔 만들기
-        if (rand_fps_check(2))
-        {
-            vec3_t Position;
-
-            //memcpy( Position, o->Position, sizeof ( vec3_t));
-            vec3_t Position2 = {0.0f, 0.0f, 0.0f};
-
-            b->TransformPosition(o->BoneTransform[c->Weapon[Hand].LinkBone], Position2, Position, true);
-
-            float fDistance = 100.0f + (float)(c->AttackTime - 8) * 10.0f;
-            Position[0] += fDistance * sinf(o->Angle[2] * Q_PI / 180.0f);
-            Position[1] += -fDistance * cosf(o->Angle[2] * Q_PI / 180.0f);
-            //Position[2] += 110.0f;
-            vec3_t Light = {1.0f, 1.0f, 1.0f};
-            CreateEffect(MODEL_SPEAR, Position, o->Angle, Light, 1, o);
-            CreateEffect(MODEL_SPEAR, Position, o->Angle, Light, 1, o);
-        }
-
-        if (c->TargetCharacter >= 0 && c->TargetCharacter < MAX_CHARACTERS_CLIENT)
-        {
-            CHARACTER* tc = &CharactersClient[c->TargetCharacter];
-            OBJECT*    to = &tc->Object;
-            if (10 <= c->AttackTime && to->Live)
-            {
-                //PlayBuffer( SOUND_THUNDER01);
-                to->m_byHurtByDeathstab = 35;
-            }
-        }
-    }
+        EmitDeathStabSpearCone(c, o, b, Hand);
     if (c->AttackTime >= 12)
     {
         c->AttackTime = g_iLimitAttackTime;
@@ -3318,72 +3315,80 @@ void ApplyArrowPenetrationStage(CHARACTER* c, OBJECT* o, int, int iSkill)
     }
 }
 
+void RenderFireSlashImpact(CHARACTER* c, OBJECT* o, int iSkill)
+{
+    if (o->Type != MODEL_PLAYER)
+        return;
+    SetAction(o, PLAYER_ATTACK_SKILL_WHEEL);
+
+    if (c->CheckAttackTime(1) || c->CheckAttackTime(2))
+    {
+        vec3_t Angle;
+        Vector(1.f, 0.f, 0.f, Angle);
+        CreateEffect(BITMAP_GATHERING, o->Position, o->Angle, o->Light, 1, o);
+        c->SetLastAttackEffectTime();
+    }
+
+    if (o->AnimationFrame >= 3.f && rand_fps_check(1))
+    {
+        o->PKKey = getTargetCharacterKey(c, SelectedCharacter);
+
+        PlayBuffer(SOUND_SKILL_SWORD3);
+
+        if (iSkill == AT_SKILL_FIRE_SLASH_STR)
+        {
+            CreateEffect(BITMAP_SWORD_FORCE, o->Position, o->Angle, o->Light, 1, o, o->PKKey,
+                         FindHotKey(iSkill));
+        }
+        else
+        {
+            CreateEffect(BITMAP_SWORD_FORCE, o->Position, o->Angle, o->Light, 0, o, o->PKKey,
+                         FindHotKey(iSkill));
+        }
+
+        float AttackSpeed1 = CharacterAttribute->AttackSpeed * 0.004f;  //
+        Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_SKILL_WHEEL].PlaySpeed = 0.54f + AttackSpeed1;
+        c->AttackTime                                                     = 15;
+    }
+}
+
+void RenderPowerSlashImpact(CHARACTER* c, OBJECT* o)
+{
+    if (!(o->Type == MODEL_PLAYER && o->CurrentAction == PLAYER_ATTACK_TWO_HAND_SWORD_TWO && rand_fps_check(1)))
+        return;
+    vec3_t Angle;
+
+    VectorCopy(o->Angle, Angle);
+
+    Angle[2] -= 40.f;
+    CreateEffect(MODEL_MAGIC2, o->Position, Angle, o->Light, 2, o);
+    Angle[2] += 20.f;
+    CreateEffect(MODEL_MAGIC2, o->Position, Angle, o->Light, 2, o);
+    Angle[2] += 20.f;
+    CreateEffect(MODEL_MAGIC2, o->Position, Angle, o->Light, 2, o);
+    Angle[2] += 20.f;
+    CreateEffect(MODEL_MAGIC2, o->Position, Angle, o->Light, 2, o);
+    Angle[2] += 20.f;
+    CreateEffect(MODEL_MAGIC2, o->Position, Angle, o->Light, 2, o);
+
+    PlayBuffer(SOUND_SKILL_SWORD3);
+
+    c->AttackTime = 15;
+}
+
 void ApplyElementalSlashStage(CHARACTER* c, OBJECT* o, int, int iSkill)
 {
     switch (iSkill)
     {
         case AT_SKILL_FIRE_SLASH:
         case AT_SKILL_FIRE_SLASH_STR:
-            if (o->Type == MODEL_PLAYER)
-            {
-                SetAction(o, PLAYER_ATTACK_SKILL_WHEEL);
-
-                if (c->CheckAttackTime(1) || c->CheckAttackTime(2))
-                {
-                    vec3_t Angle;
-                    Vector(1.f, 0.f, 0.f, Angle);
-                    CreateEffect(BITMAP_GATHERING, o->Position, o->Angle, o->Light, 1, o);
-                    c->SetLastAttackEffectTime();
-                }
-
-                if (o->AnimationFrame >= 3.f && rand_fps_check(1))
-                {
-                    o->PKKey = getTargetCharacterKey(c, SelectedCharacter);
-
-                    PlayBuffer(SOUND_SKILL_SWORD3);
-
-                    if (iSkill == AT_SKILL_FIRE_SLASH_STR)
-                    {
-                        CreateEffect(BITMAP_SWORD_FORCE, o->Position, o->Angle, o->Light, 1, o, o->PKKey,
-                                     FindHotKey(iSkill));
-                    }
-                    else
-                    {
-                        CreateEffect(BITMAP_SWORD_FORCE, o->Position, o->Angle, o->Light, 0, o, o->PKKey,
-                                     FindHotKey(iSkill));
-                    }
-
-                    float AttackSpeed1 = CharacterAttribute->AttackSpeed * 0.004f;  //
-                    Models[MODEL_PLAYER].Actions[PLAYER_ATTACK_SKILL_WHEEL].PlaySpeed = 0.54f + AttackSpeed1;
-                    c->AttackTime                                                     = 15;
-                }
-            }
+            RenderFireSlashImpact(c, o, iSkill);
             g_iLimitAttackTime = 15;
             break;
 
         case AT_SKILL_POWER_SLASH:
         case AT_SKILL_POWER_SLASH_STR:
-            if (o->Type == MODEL_PLAYER && o->CurrentAction == PLAYER_ATTACK_TWO_HAND_SWORD_TWO && rand_fps_check(1))
-            {
-                vec3_t Angle;
-
-                VectorCopy(o->Angle, Angle);
-
-                Angle[2] -= 40.f;
-                CreateEffect(MODEL_MAGIC2, o->Position, Angle, o->Light, 2, o);
-                Angle[2] += 20.f;
-                CreateEffect(MODEL_MAGIC2, o->Position, Angle, o->Light, 2, o);
-                Angle[2] += 20.f;
-                CreateEffect(MODEL_MAGIC2, o->Position, Angle, o->Light, 2, o);
-                Angle[2] += 20.f;
-                CreateEffect(MODEL_MAGIC2, o->Position, Angle, o->Light, 2, o);
-                Angle[2] += 20.f;
-                CreateEffect(MODEL_MAGIC2, o->Position, Angle, o->Light, 2, o);
-
-                PlayBuffer(SOUND_SKILL_SWORD3);
-
-                c->AttackTime = 15;
-            }
+            RenderPowerSlashImpact(c, o);
             g_iLimitAttackTime = 15;
             break;
     }
@@ -5415,94 +5420,67 @@ void FinishEvilSpiritLocalSkill(FinishedAttackScratch& scratch)
     PlayBuffer(SOUND_EVIL);
 }
 
+bool IsPlasmaStormSecondaryTarget(CHARACTER* target)
+{
+    if (target->Object.Live != TRUE)
+        return false;
+    if (target->Object.Kind == KIND_MONSTER)
+        return target->Object.CurrentAction != MONSTER01_DIE;
+    return target->Object.Kind == KIND_PLAYER && target->Object.CurrentAction != PLAYER_DIE1 &&
+           CheckAttack_Fenrir(target) == true && CInput::Instance().IsKeyDown(VK_LCONTROL);
+}
+
+void EmitPlasmaStormTargetJoints(OBJECT* caster, OBJECT* target, vec3_t position, int fenrirType, int accent)
+{
+    vec3_t angle;
+    for (int i = 0; i < 2; ++i)
+    {
+        CalcAddPosition(caster, 0.f, -140.f, 130.f, position);
+        Vector((float)(rand() % 360), 0.0f, (float)(rand() % 360), angle);
+        CreateJoint(MODEL_FENRIR_SKILL_THUNDER, position, target->Position, angle, fenrirType, target, 100.f);
+        CreateJoint(MODEL_FENRIR_SKILL_THUNDER, position, target->Position, angle, accent + fenrirType, target, 80.f);
+    }
+}
+
 void FinishPlasmaStormFenrirLocalSkill(FinishedAttackScratch& scratch)
 {
     auto* c = scratch.character;
     auto* o = scratch.object;
     auto& Position = scratch.position;
+    PlayBuffer(SOUND_FENRIR_SKILL);
+    OBJECT* targets[MAX_FENRIR_SKILL_MONSTER_NUM];
+    int targetCount = 0;
+    for (int i = 0; i < MAX_CHARACTERS_CLIENT; ++i)
     {
-        PlayBuffer(SOUND_FENRIR_SKILL);
-        CHARACTER* p_temp_c;
-        OBJECT*    p_o[MAX_FENRIR_SKILL_MONSTER_NUM];
-        int        iMonsterNum = 0;
+        auto* target = &CharactersClient[i];
+        if (!IsPlasmaStormSecondaryTarget(target))
+            continue;
+        const float dx = c->Object.Position[0] - target->Object.Position[0];
+        const float dy = c->Object.Position[1] - target->Object.Position[1];
+        const float distance = sqrtf(dx * dx + dy * dy) / TERRAIN_SCALE;
+        if (!(distance <= gSkillManager.GetSkillDistance(AT_SKILL_PLASMA_STORM_FENRIR)))
+            continue;
+        targets[targetCount++] = &target->Object;
+        if (targetCount >= 10)
+            break;
+    }
 
-        for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
-        {
-            p_temp_c = &CharactersClient[i];
+    // Historical frame sequence consumes this sample even without a selected target.
+    (void)(rand() % 360);
+    if (!(c->m_iFenrirSkillTarget != -1 && c->m_iFenrirSkillTarget < MAX_CHARACTERS_CLIENT))
+        return;
 
-            if (p_temp_c->Object.Live == TRUE && p_temp_c->Object.Kind == KIND_MONSTER &&
-                p_temp_c->Object.CurrentAction != MONSTER01_DIE)
-            {
-                float dx        = c->Object.Position[0] - p_temp_c->Object.Position[0];
-                float dy        = c->Object.Position[1] - p_temp_c->Object.Position[1];
-                float fDistance = sqrtf(dx * dx + dy * dy) / TERRAIN_SCALE;
-                if (fDistance <= gSkillManager.GetSkillDistance(AT_SKILL_PLASMA_STORM_FENRIR))
-                {
-                    p_o[iMonsterNum] = &p_temp_c->Object;
-                    iMonsterNum++;
-                }
-            }
-            else if (p_temp_c->Object.Live == TRUE && p_temp_c->Object.Kind == KIND_PLAYER &&
-                     p_temp_c->Object.CurrentAction != PLAYER_DIE1)
-            {
-                if (CheckAttack_Fenrir(p_temp_c) == true && CInput::Instance().IsKeyDown(VK_LCONTROL))
-                {
-                    float dx        = c->Object.Position[0] - p_temp_c->Object.Position[0];
-                    float dy        = c->Object.Position[1] - p_temp_c->Object.Position[1];
-                    float fDistance = sqrtf(dx * dx + dy * dy) / TERRAIN_SCALE;
-                    if (fDistance <= gSkillManager.GetSkillDistance(AT_SKILL_PLASMA_STORM_FENRIR))
-                    {
-                        p_o[iMonsterNum] = &p_temp_c->Object;
-                        iMonsterNum++;
-                    }
-                }
-            }
+    const auto fenrirType = GetFenrirType(c);
+    EmitPlasmaStormTargetJoints(o, &CharactersClient[c->m_iFenrirSkillTarget].Object, Position, fenrirType, 3);
+    for (int i = 0; i < targetCount; ++i)
+        EmitPlasmaStormTargetJoints(o, targets[i], Position, fenrirType, 4);
 
-            if (iMonsterNum >= 10)
-                break;
-        }
-
-        vec3_t vAngle;
-        int    iAngle = rand() % 360;
-
-        if (c->m_iFenrirSkillTarget != -1 && c->m_iFenrirSkillTarget < MAX_CHARACTERS_CLIENT)
-        {
-            CHARACTER* p_tc       = &CharactersClient[c->m_iFenrirSkillTarget];
-            OBJECT*    p_to       = &p_tc->Object;
-            auto       fenrirType = GetFenrirType(c);
-
-            for (int j = 0; j < 2; j++)
-            {
-                CalcAddPosition(o, 0.f, -140.f, 130.f, Position);
-                Vector((float)(rand() % 360), 0.0f, (float)(rand() % 360), vAngle);
-
-                CreateJoint(MODEL_FENRIR_SKILL_THUNDER, Position, p_to->Position, vAngle, 0 + fenrirType, p_to,
-                            100.f);
-                CreateJoint(MODEL_FENRIR_SKILL_THUNDER, Position, p_to->Position, vAngle, 3 + fenrirType, p_to,
-                            80.f);
-            }
-
-            for (int i = 0; i < iMonsterNum; i++)
-            {
-                for (int j = 0; j < 2; j++)
-                {
-                    CalcAddPosition(o, 0.f, -140.f, 130.f, Position);
-                    Vector((float)(rand() % 360), 0.0f, (float)(rand() % 360), vAngle);
-
-                    CreateJoint(MODEL_FENRIR_SKILL_THUNDER, Position, p_o[i]->Position, vAngle, 0 + fenrirType,
-                                p_o[i], 100.f);
-                    CreateJoint(MODEL_FENRIR_SKILL_THUNDER, Position, p_o[i]->Position, vAngle, 4 + fenrirType,
-                                p_o[i], 80.f);
-                }
-            }
-
-            for (int k = 0; k < 6; k++)
-            {
-                CalcAddPosition(o, 0.f, 10.f + (rand() % 40 - 20), 130.f, Position);
-                Vector((float)(rand() % 360), 0.0f, (float)(rand() % 360), vAngle);
-                CreateJoint(BITMAP_FLARE_FORCE, Position, Position, vAngle, 11 + fenrirType, NULL, 60.f);
-            }
-        }
+    vec3_t vAngle;
+    for (int k = 0; k < 6; k++)
+    {
+        CalcAddPosition(o, 0.f, 10.f + (rand() % 40 - 20), 130.f, Position);
+        Vector((float)(rand() % 360), 0.0f, (float)(rand() % 360), vAngle);
+        CreateJoint(BITMAP_FLARE_FORCE, Position, Position, vAngle, 11 + fenrirType, NULL, 60.f);
     }
 }
 
@@ -6306,18 +6284,17 @@ void RenderDeathstabBones(OBJECT* o, BMD* b, vec3_t p)
         Vector(0.f, 0.f, 0.f, p);
         for (int i = 0; i < b->NumBones; ++i)
         {
-            if (!b->Bones[i].Dummy)
+            if (b->Bones[i].Dummy)
+                continue;
+            int iParent = b->Bones[i].Parent;
+            if (iParent > -1 && iParent < b->NumBones)
             {
-                int iParent = b->Bones[i].Parent;
-                if (iParent > -1 && iParent < b->NumBones)
-                {
-                    b->TransformPosition(o->BoneTransform[i], p, pos1, true);
-                    b->TransformPosition(o->BoneTransform[iParent], p, pos2, true);
+                b->TransformPosition(o->BoneTransform[i], p, pos1, true);
+                b->TransformPosition(o->BoneTransform[iParent], p, pos2, true);
 
-                    GetNearRandomPos(pos1, 20, pos1);
-                    GetNearRandomPos(pos2, 20, pos2);
-                    CreateJoint(BITMAP_JOINT_THUNDER, pos1, pos2, o->Angle, 7, NULL, 20.f);
-                }
+                GetNearRandomPos(pos1, 20, pos1);
+                GetNearRandomPos(pos2, 20, pos2);
+                CreateJoint(BITMAP_JOINT_THUNDER, pos1, pos2, o->Angle, 7, NULL, 20.f);
             }
         }
     }
@@ -6361,6 +6338,36 @@ void ReleaseUntargetedArrows(CHARACTER* c, OBJECT* o)
     }
 }
 
+void RenderTargetContactParticles(OBJECT* o, OBJECT* to, vec3_t Position, vec3_t Light)
+{
+    if (to->Type != MODEL_GHOST)
+    {
+        for (int i = 0; i < 10; i++)
+        {
+            Vector(to->Position[0] + (float)(rand() % 64 - 32), to->Position[1] + (float)(rand() % 64 - 32),
+                   to->Position[2] + (float)(rand() % 64 + 90), Position);
+            CreateParticle(BITMAP_BLOOD + 1, Position, o->Angle, Light);
+        }
+    }
+
+    if (to->Type == MODEL_STATUE_OF_SAINT)
+    {
+        for (int i = 0; i < 5; i++)
+        {
+            if (rand_fps_check(2))
+            {
+                Position[0] = to->Position[0];
+                Position[1] = to->Position[1];
+                Position[2] = to->Position[2] + 50 + rand() % 30;
+
+                CreateEffect(MODEL_STONE_COFFIN + 1, Position, o->Angle, o->Light);
+            }
+        }
+        PlayBuffer(SOUND_HIT_CRISTAL);
+    }
+    battleCastle::RenderMonsterHitEffect(to);
+}
+
 void PlayTargetAttackContact(CHARACTER* c, OBJECT* o, CHARACTER* tc, OBJECT* to,
                              vec3_t Position, vec3_t Light, vec3_t Angle)
 {
@@ -6382,34 +6389,7 @@ void PlayTargetAttackContact(CHARACTER* c, OBJECT* o, CHARACTER* tc, OBJECT* to,
     }
 
     if (tc->Hit >= 1)
-    {
-        if (to->Type != MODEL_GHOST)
-        {
-            for (int i = 0; i < 10; i++)
-            {
-                Vector(to->Position[0] + (float)(rand() % 64 - 32), to->Position[1] + (float)(rand() % 64 - 32),
-                       to->Position[2] + (float)(rand() % 64 + 90), Position);
-                CreateParticle(BITMAP_BLOOD + 1, Position, o->Angle, Light);
-            }
-        }
-
-        if (to->Type == MODEL_STATUE_OF_SAINT)
-        {
-            for (int i = 0; i < 5; i++)
-            {
-                if (rand_fps_check(2))
-                {
-                    Position[0] = to->Position[0];
-                    Position[1] = to->Position[1];
-                    Position[2] = to->Position[2] + 50 + rand() % 30;
-
-                    CreateEffect(MODEL_STONE_COFFIN + 1, Position, o->Angle, o->Light);
-                }
-            }
-            PlayBuffer(SOUND_HIT_CRISTAL);
-        }
-        battleCastle::RenderMonsterHitEffect(to);
-    }
+        RenderTargetContactParticles(o, to, Position, Light);
     if (o->CurrentAction >= PLAYER_ATTACK_SKILL_SWORD1 && o->CurrentAction <= PLAYER_ATTACK_SKILL_SWORD5)
     {
         CreateSpark(0, tc, to->Position, o->Angle);
@@ -6827,6 +6807,27 @@ void IgnoreSpecificMovementVisual(MoveVisualScratch&)
 {
 }
 
+void RenderHellCastFlare(OBJECT* o, BMD* b, vec3_t p, vec3_t Position, vec3_t Light)
+{
+    if (!o->BoneTransform)
+        return;
+    Vector(0.3f, 0.3f, 1.f, Light);
+
+    for (int i = 0; i < 40; i += 2)
+    {
+        if (i < b->NumBones && !b->Bones[i].Dummy)
+        {
+            b->TransformPosition(o->BoneTransform[i], p, Position, true);
+
+            for (int j = 0; j < o->m_bySkillCount + 1; ++j)
+            {
+                CreateParticle(BITMAP_LIGHT, Position, o->Angle, Light, 6,
+                               1.3f + (o->m_bySkillCount * 0.08f));
+            }
+        }
+    }
+}
+
 void MovePlayerVisual(MoveVisualScratch& scratch)
 {
     auto* c = scratch.character;
@@ -6861,24 +6862,7 @@ void MovePlayerVisual(MoveVisualScratch& scratch)
     if ((o->CurrentAction == PLAYER_SKILL_HELL_BEGIN || o->CurrentAction == PLAYER_SKILL_HELL_START) &&
         rand_fps_check(1))
     {
-        if (o->BoneTransform != NULL)
-        {
-            Vector(0.3f, 0.3f, 1.f, Light);
-
-            for (int i = 0; i < 40; i += 2)
-            {
-                if (i < b->NumBones && !b->Bones[i].Dummy)
-                {
-                    b->TransformPosition(o->BoneTransform[i], p, Position, true);
-
-                    for (int j = 0; j < o->m_bySkillCount + 1; ++j)
-                    {
-                        CreateParticle(BITMAP_LIGHT, Position, o->Angle, Light, 6,
-                                       1.3f + (o->m_bySkillCount * 0.08f));
-                    }
-                }
-            }
-        }
+        RenderHellCastFlare(o, b, p, Position, Light);
         VectorCopy(o->Position, Position);
         CreateForce(o, Position);
     }
@@ -6991,6 +6975,81 @@ void MoveRedSkeletonKnight1Visual(MoveVisualScratch& scratch)
     //MonsterDieSandSmoke(o);
 }
 
+void MoveDeathBeamKnightFlames(OBJECT* o, BMD* b, vec3_t Light)
+{
+    wchar_t body[2] = {30, 0};
+    char    head    = 1;
+    vec3_t  vec[35];
+    vec3_t  angle;
+    vec3_t  dist;
+    vec3_t  p;
+
+    Vector(0.f, 0.f, 0.f, angle);
+    Vector(0.f, 0.f, 0.f, p);
+
+    for (int i = 0; i < 35; ++i)
+    {
+        b->TransformPosition(o->BoneTransform[vec_list[i]], p, vec[i], true);
+    }
+
+    char  start, end;
+    float scale = 1.0f;
+
+    for (int i = 0; i < 15; ++i)
+    {
+        if (i >= 11)
+        {
+            scale = 0.5f;
+        }
+
+        start = wingLeft[i][0];
+        end   = wingLeft[i][1];
+
+        dist[0] = MoveHumming(vec[end], angle, vec[start], 360.0f);
+        if (rand_fps_check(1))
+        {
+            CreateParticle(BITMAP_FLAME, vec[start], angle, dist, 2, scale);
+        }
+
+        start = wingRight[i][0];
+        end   = wingRight[i][1];
+
+        dist[0] = MoveHumming(vec[end], angle, vec[start], 360.0f);
+        if (rand_fps_check(1))
+        {
+            CreateParticle(BITMAP_FLAME, vec[start], angle, dist, 2, scale);
+        }
+    }
+
+    for (int i = 0; i < 4; ++i)
+    {
+        for (const auto* limb : {arm_leg_Left[i], arm_leg_Right[i]})
+        {
+            start = limb[0];
+            end = limb[1];
+            dist[0] = MoveHumming(vec[end], angle, vec[start], 360.0f);
+            if (rand_fps_check(1))
+                CreateParticle(BITMAP_FLAME, vec[start], angle, dist, 2, 0.6f);
+        }
+    }
+
+    if ((int)WorldTime % 2 == 0)
+    {
+        start = body[0];
+        end   = body[1];
+
+        dist[0] = MoveHumming(vec[end], angle, vec[start], 360.0f);
+        if (rand_fps_check(1))
+        {
+            CreateParticle(BITMAP_FLAME, vec[start], angle, dist, 2, 1.3f);
+            CreateParticle(BITMAP_FLAME, vec[head], angle, dist, 3, 0.5f);
+        }
+    }
+
+    Vector(-1.3f, -1.3f, -1.3f, Light);
+    AddTerrainLight(o->Position[0], o->Position[1], Light, 3, PrimaryTerrainLight);
+}
+
 void MoveBeamKnightVisual(MoveVisualScratch& scratch)
 {
     auto* c = scratch.character;
@@ -7003,115 +7062,35 @@ void MoveBeamKnightVisual(MoveVisualScratch& scratch)
     MoveEye(o, b, 8, 9);
     if (c->MonsterIndex == MONSTER_DEATH_BEAM_KNIGHT)
     {
-        wchar_t body[2] = {30, 0};
-        char    head    = 1;
-        vec3_t  vec[35];
-        vec3_t  angle;
-        vec3_t  dist;
-        vec3_t  p;
-
-        Vector(0.f, 0.f, 0.f, angle);
-        Vector(0.f, 0.f, 0.f, p);
-
-        for (int i = 0; i < 35; ++i)
-        {
-            b->TransformPosition(o->BoneTransform[vec_list[i]], p, vec[i], true);
-        }
-
-        char  start, end;
-        float scale = 1.0f;
-
-        for (int i = 0; i < 15; ++i)
-        {
-            if (i >= 11)
-            {
-                scale = 0.5f;
-            }
-
-            start = wingLeft[i][0];
-            end   = wingLeft[i][1];
-
-            dist[0] = MoveHumming(vec[end], angle, vec[start], 360.0f);
-            if (rand_fps_check(1))
-            {
-                CreateParticle(BITMAP_FLAME, vec[start], angle, dist, 2, scale);
-            }
-
-            start = wingRight[i][0];
-            end   = wingRight[i][1];
-
-            dist[0] = MoveHumming(vec[end], angle, vec[start], 360.0f);
-            if (rand_fps_check(1))
-            {
-                CreateParticle(BITMAP_FLAME, vec[start], angle, dist, 2, scale);
-            }
-        }
-
-        for (int i = 0; i < 4; ++i)
-        {
-            start = arm_leg_Left[i][0];
-            end   = arm_leg_Left[i][1];
-
-            dist[0] = MoveHumming(vec[end], angle, vec[start], 360.0f);
-            if (rand_fps_check(1))
-            {
-                CreateParticle(BITMAP_FLAME, vec[start], angle, dist, 2, 0.6f);
-            }
-
-            start = arm_leg_Right[i][0];
-            end   = arm_leg_Right[i][1];
-
-            dist[0] = MoveHumming(vec[end], angle, vec[start], 360.0f);
-            if (rand_fps_check(1))
-            {
-                CreateParticle(BITMAP_FLAME, vec[start], angle, dist, 2, 0.6f);
-            }
-        }
-
-        if ((int)WorldTime % 2 == 0)
-        {
-            start = body[0];
-            end   = body[1];
-
-            dist[0] = MoveHumming(vec[end], angle, vec[start], 360.0f);
-            if (rand_fps_check(1))
-            {
-                CreateParticle(BITMAP_FLAME, vec[start], angle, dist, 2, 1.3f);
-                CreateParticle(BITMAP_FLAME, vec[head], angle, dist, 3, 0.5f);
-            }
-        }
-
-        Vector(-1.3f, -1.3f, -1.3f, Light);
-        AddTerrainLight(o->Position[0], o->Position[1], Light, 3, PrimaryTerrainLight);
+        MoveDeathBeamKnightFlames(o, b, Light);
+        return;
     }
-    else
+
+    vec3_t pos, angle;
+    Vector(0.f, 0.f, 0.f, angle);
+
+    Luminosity = (float)sinf(WorldTime * 0.002f) * 0.3f + 0.7f;
+
+    Vector(Luminosity, Luminosity * 0.5f, Luminosity * 0.5f, Light);
+
+    b->TransformPosition(o->BoneTransform[55], p, pos, true);
+    b->TransformPosition(o->BoneTransform[62], p, Position, true);
+    MoveHumming(pos, angle, Position, 360.0f);
+    if (rand_fps_check(1))
     {
-        vec3_t pos, angle;
-        Vector(0.f, 0.f, 0.f, angle);
-
-        Luminosity = (float)sinf(WorldTime * 0.002f) * 0.3f + 0.7f;
-
-        Vector(Luminosity, Luminosity * 0.5f, Luminosity * 0.5f, Light);
-
-        b->TransformPosition(o->BoneTransform[55], p, pos, true);
-        b->TransformPosition(o->BoneTransform[62], p, Position, true);
-        MoveHumming(pos, angle, Position, 360.0f);
-        if (rand_fps_check(1))
-        {
-            CreateParticle(BITMAP_FLAME, Position, angle, Light, 1, 0.2f);
-        }
-
-        b->TransformPosition(o->BoneTransform[70], p, pos, true);
-        b->TransformPosition(o->BoneTransform[77], p, Position, true);
-        MoveHumming(pos, angle, Position, 360.0f);
-        if (rand_fps_check(1))
-        {
-            CreateParticle(BITMAP_FLAME, Position, angle, Light, 1, 0.2f);
-        }
-
-        MonsterMoveSandSmoke(o);
-        MonsterDieSandSmoke(o);
+        CreateParticle(BITMAP_FLAME, Position, angle, Light, 1, 0.2f);
     }
+
+    b->TransformPosition(o->BoneTransform[70], p, pos, true);
+    b->TransformPosition(o->BoneTransform[77], p, Position, true);
+    MoveHumming(pos, angle, Position, 360.0f);
+    if (rand_fps_check(1))
+    {
+        CreateParticle(BITMAP_FLAME, Position, angle, Light, 1, 0.2f);
+    }
+
+    MonsterMoveSandSmoke(o);
+    MonsterDieSandSmoke(o);
 }
 
 void MoveBloodyWolfVisual(MoveVisualScratch& scratch)
@@ -7684,30 +7663,29 @@ void AddEquipmentTerrainLight(CHARACTER* c, OBJECT* o, vec3_t Light, float Lumin
 
 void RenderFrozenCharacterParticles(CHARACTER* c, OBJECT* o, BMD* b, vec3_t Position, vec3_t p)
 {
-    if (c->Freeze > 0.f)
+    if (!(c->Freeze > 0.f))
+        return;
+    if (c->FreezeType == BITMAP_ICE && rand_fps_check(4))
     {
-        if (c->FreezeType == BITMAP_ICE && rand_fps_check(4))
+        Vector(o->Position[0] + (float)(rand() % 100 - 50), o->Position[1] + (float)(rand() % 100 - 50),
+               o->Position[2] + (float)(rand() % 180), Position);
+        //CreateParticle(BITMAP_SHINY,Position,o->Angle,o->Light);
+        //CreateParticle(BITMAP_SHINY,Position,o->Angle,o->Light,1);
+    }
+    if (c->FreezeType == BITMAP_BURN)
+    {
+        Vector(0.f, 0.f, -20.f, Position);
+        for (int i = 1; i < b->NumBones;)
         {
-            Vector(o->Position[0] + (float)(rand() % 100 - 50), o->Position[1] + (float)(rand() % 100 - 50),
-                   o->Position[2] + (float)(rand() % 180), Position);
-            //CreateParticle(BITMAP_SHINY,Position,o->Angle,o->Light);
-            //CreateParticle(BITMAP_SHINY,Position,o->Angle,o->Light,1);
-        }
-        if (c->FreezeType == BITMAP_BURN)
-        {
-            Vector(0.f, 0.f, -20.f, Position);
-            for (int i = 1; i < b->NumBones;)
+            if (!b->Bones[i].Dummy)
             {
-                if (!b->Bones[i].Dummy)
-                {
-                    b->TransformPosition(o->BoneTransform[i], Position, p);
-                    //CreateParticle(BITMAP_FIRE+1,p,o->Angle,o->Light,rand()%4);
-                }
-                int d = (int)(4.f / c->Freeze);
-                if (d < 1)
-                    d = 1;
-                i += d;
+                b->TransformPosition(o->BoneTransform[i], Position, p);
+                //CreateParticle(BITMAP_FIRE+1,p,o->Angle,o->Light,rand()%4);
             }
+            int d = (int)(4.f / c->Freeze);
+            if (d < 1)
+                d = 1;
+            i += d;
         }
     }
 }
@@ -9277,42 +9255,17 @@ void RenderFrostMaceAura(LinkedWeaponEffectScratch& scratch)
         CreateEffect(MODEL_STAR_SHINE, vDPos, o->Angle, Light, 0, Object, -1, 0, 0, 0, 0.22f);
     }
 
-    // Zx06
-    b->TransformByObjectBone(Position, Object, 12);
-    CreateSprite(BITMAP_LIGHT, Position, 0.2f, Light, o);
-    // Zx07
-    b->TransformByObjectBone(Position, Object, 13);
-    CreateSprite(BITMAP_LIGHT, Position, 0.2f, Light, o);
-    // Zx08
-    b->TransformByObjectBone(Position, Object, 14);
-    CreateSprite(BITMAP_LIGHT, Position, 0.2f, Light, o);
-    // Zx09
-    b->TransformByObjectBone(Position, Object, 15);
-    CreateSprite(BITMAP_LIGHT, Position, 0.2f, Light, o);
-    // Zx10
-    b->TransformByObjectBone(Position, Object, 16);
-    CreateSprite(BITMAP_LIGHT, Position, 0.3f, Light, o);
-    // Zx11
-    b->TransformByObjectBone(Position, Object, 17);
-    CreateSprite(BITMAP_LIGHT, Position, 0.3f, Light, o);
-    // Zx12
-    b->TransformByObjectBone(Position, Object, 18);
-    CreateSprite(BITMAP_LIGHT, Position, 0.3f, Light, o);
-    // Zx13
-    b->TransformByObjectBone(Position, Object, 19);
-    CreateSprite(BITMAP_LIGHT, Position, 0.3f, Light, o);
-    // Zx14
-    b->TransformByObjectBone(Position, Object, 20);
-    CreateSprite(BITMAP_LIGHT, Position, 0.3f, Light, o);
-    // Zx15
-    b->TransformByObjectBone(Position, Object, 21);
-    CreateSprite(BITMAP_LIGHT, Position, 0.4f, Light, o);
-    // Zx16
-    b->TransformByObjectBone(Position, Object, 22);
-    CreateSprite(BITMAP_LIGHT, Position, 0.4f, Light, o);
-    // Zx17
-    b->TransformByObjectBone(Position, Object, 23);
-    CreateSprite(BITMAP_LIGHT, Position, 0.4f, Light, o);
+    // Zx06 through Zx17, in ascending bone order.
+    for (int bone = 12; bone <= 23; ++bone)
+    {
+        float scale = 0.3f;
+        if (bone <= 15)
+            scale = 0.2f;
+        else if (bone >= 21)
+            scale = 0.4f;
+        b->TransformByObjectBone(Position, Object, bone);
+        CreateSprite(BITMAP_LIGHT, Position, scale, Light, o);
+    }
 }
 
 void RenderAbsoluteScepterAura(LinkedWeaponEffectScratch& scratch)
@@ -10762,81 +10715,81 @@ void RenderMonsterAttachments(CHARACTER* c, OBJECT* o, bool Translate)
 
 void RenderCherryBlossomVisuals(OBJECT* o, vec3_t Light)
 {
-    if (o->Type == MODEL_NPC_CHERRYBLOSSOM)
+    if (o->Type != MODEL_NPC_CHERRYBLOSSOM)
+        return;
+
+    vec3_t vRelativePos, vtaWorldPos, vLight, vLight1, vLight2;
+    BMD*   b = &Models[MODEL_NPC_CHERRYBLOSSOM];
+
+    Vector(0.f, 0.f, 0.f, vRelativePos);
+    Vector(1.f, 0.6f, 0.8f, vLight);
+    Vector(0.3f, 0.3f, 0.3f, vLight1);
+    Vector(1.f, 1.f, 1.f, vLight2);
+
+    float Scale      = absf(sinf(WorldTime * 0.002f)) * 0.2f;
+    float Luminosity = absf(sinf(WorldTime * 0.002f)) * 0.4f;
+    Vector(0.5f + Luminosity, 0.0f + Luminosity, 0.0f + Luminosity, Light);
+
+    if (rand_fps_check(2))
     {
-        vec3_t vRelativePos, vtaWorldPos, vLight, vLight1, vLight2;
-        BMD*   b = &Models[MODEL_NPC_CHERRYBLOSSOM];
-
-        Vector(0.f, 0.f, 0.f, vRelativePos);
-        Vector(1.f, 0.6f, 0.8f, vLight);
-        Vector(0.3f, 0.3f, 0.3f, vLight1);
-        Vector(1.f, 1.f, 1.f, vLight2);
-
-        float Scale      = absf(sinf(WorldTime * 0.002f)) * 0.2f;
-        float Luminosity = absf(sinf(WorldTime * 0.002f)) * 0.4f;
-        Vector(0.5f + Luminosity, 0.0f + Luminosity, 0.0f + Luminosity, Light);
-
-        if (rand_fps_check(2))
-        {
-            VectorCopy(o->Position, b->BodyOrigin);
-            b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                         o->HeadAngle);
-            b->TransformPosition(BoneTransform[43], vRelativePos, vtaWorldPos, false);
-            vtaWorldPos[2] += 20.f;
-
-            CreateParticle(BITMAP_CHERRYBLOSSOM_EVENT_PETAL, vtaWorldPos, o->Angle,
-                           rand_fps_check(3) ? vLight : vLight1, 1, 0.3f);
-        }
-
         VectorCopy(o->Position, b->BodyOrigin);
-        b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle, o->HeadAngle);
+        b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
+                     o->HeadAngle);
         b->TransformPosition(BoneTransform[43], vRelativePos, vtaWorldPos, false);
         vtaWorldPos[2] += 20.f;
 
-        if (rand_fps_check(1))
-        {
-            CreateParticle(BITMAP_SPARK + 1, vtaWorldPos, o->Angle, rand_fps_check(3) ? vLight2 : vLight1, 25,
-                           Scale + 0.2f);
-            CreateParticle(BITMAP_SPARK + 1, vtaWorldPos, o->Angle, rand_fps_check(2) ? vLight2 : vLight1, 25,
-                           Scale + 0.3f);
-        }
+        CreateParticle(BITMAP_CHERRYBLOSSOM_EVENT_PETAL, vtaWorldPos, o->Angle,
+                       rand_fps_check(3) ? vLight : vLight1, 1, 0.3f);
+    }
 
-        Vector(0.7f, 0.5f, 0.2f, vLight);
-        CreateSprite(BITMAP_LIGHT, vtaWorldPos, 2.f, vLight, o, 0.f);
+    VectorCopy(o->Position, b->BodyOrigin);
+    b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle, o->HeadAngle);
+    b->TransformPosition(BoneTransform[43], vRelativePos, vtaWorldPos, false);
+    vtaWorldPos[2] += 20.f;
 
-        Vector(0.7f, 0.2f, 0.6f, vLight);
+    if (rand_fps_check(1))
+    {
+        CreateParticle(BITMAP_SPARK + 1, vtaWorldPos, o->Angle, rand_fps_check(3) ? vLight2 : vLight1, 25,
+                       Scale + 0.2f);
+        CreateParticle(BITMAP_SPARK + 1, vtaWorldPos, o->Angle, rand_fps_check(2) ? vLight2 : vLight1, 25,
+                       Scale + 0.3f);
+    }
+
+    Vector(0.7f, 0.5f, 0.2f, vLight);
+    CreateSprite(BITMAP_LIGHT, vtaWorldPos, 2.f, vLight, o, 0.f);
+
+    Vector(0.7f, 0.2f, 0.6f, vLight);
+    VectorCopy(o->Position, b->BodyOrigin);
+    b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle, o->HeadAngle);
+    b->TransformPosition(BoneTransform[3], vRelativePos, vtaWorldPos, false);
+    CreateSprite(BITMAP_LIGHT, vtaWorldPos, 5.f, vLight, o, 0.f);
+
+    int iRedFlarePos[] = {53, 56, 59, 62};
+    for (int i = 0; i < 4; ++i)
+    {
+        Vector(0.9f, 0.4f, 0.8f, vLight);
         VectorCopy(o->Position, b->BodyOrigin);
-        b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle, o->HeadAngle);
-        b->TransformPosition(BoneTransform[3], vRelativePos, vtaWorldPos, false);
-        CreateSprite(BITMAP_LIGHT, vtaWorldPos, 5.f, vLight, o, 0.f);
+        b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
+                     o->HeadAngle);
+        b->TransformPosition(BoneTransform[iRedFlarePos[i]], vRelativePos, vtaWorldPos, false);
 
-        int iRedFlarePos[] = {53, 56, 59, 62};
-        for (int i = 0; i < 4; ++i)
+        CreateSprite(BITMAP_LIGHT, vtaWorldPos, 1.5f, vLight, o, 0.f);
+
+        if (rand_fps_check(3))
         {
-            Vector(0.9f, 0.4f, 0.8f, vLight);
-            VectorCopy(o->Position, b->BodyOrigin);
-            b->Animation(BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                         o->HeadAngle);
-            b->TransformPosition(BoneTransform[iRedFlarePos[i]], vRelativePos, vtaWorldPos, false);
+            auto randpos = (float)(rand() % 30 + 5);
 
-            CreateSprite(BITMAP_LIGHT, vtaWorldPos, 1.5f, vLight, o, 0.f);
-
-            if (rand_fps_check(3))
+            if (rand_fps_check(2))
             {
-                auto randpos = (float)(rand() % 30 + 5);
-
-                if (rand_fps_check(2))
-                {
-                    vtaWorldPos[0] += randpos;
-                }
-                else
-                {
-                    vtaWorldPos[0] -= randpos;
-                }
-
-                Vector(1.f, 0.8f, 0.4f, vLight);
-                CreateParticle(BITMAP_SPARK + 1, vtaWorldPos, o->Angle, vLight, 15, Scale + 0.4f);
+                vtaWorldPos[0] += randpos;
             }
+            else
+            {
+                vtaWorldPos[0] -= randpos;
+            }
+
+            Vector(1.f, 0.8f, 0.4f, vLight);
+            CreateParticle(BITMAP_SPARK + 1, vtaWorldPos, o->Angle, vLight, 15, Scale + 0.4f);
         }
     }
 }
@@ -11747,76 +11700,76 @@ void RenderAdministratorDisguise(AvatarRenderScratch& scratch)
     const bool Translate = scratch.translate;
     RenderPartObject(&c->Object, o->SubType, NULL, c->Light, o->Alpha, 0, 0, 0, false, false, Translate, Select);
 
-    if (!g_isCharacterBuff(o, eBuff_Cloaking))
+    if (g_isCharacterBuff(o, eBuff_Cloaking))
+        return;
+
+    vec3_t vLight, vPos;
+    Vector(0.4f, 0.6f, 0.8f, vLight);
+    VectorCopy(o->Position, vPos);
+    vPos[2] += 100.f;
+    CreateSprite(BITMAP_LIGHT, vPos, 6.0f, vLight, o, 0.5f);
+
+    float fLumi;
+    fLumi = sinf(WorldTime * 0.05f) * 0.4f + 0.9f;
+    Vector(fLumi * 0.3f, fLumi * 0.5f, fLumi * 0.8f, vLight);
+    CreateSprite(BITMAP_LIGHT, vPos, 2.0f, vLight, o);
+
+    Vector(0.3f, 0.2f, 1.f, vLight);
+    RenderAurora(BITMAP_MAGIC + 1, RENDER_BRIGHT, o->Position[0], o->Position[1], 2.5f, 2.5f, vLight);
+
+    Vector(1.0f, 1.0f, 1.f, vLight);
+    fLumi = sinf(WorldTime * 0.0015f) * 0.3f + 0.5f;
+    EnableAlphaBlend();
+    Vector(fLumi * vLight[0], fLumi * vLight[1], fLumi * vLight[2], vLight);
+    RenderTerrainAlphaBitmap(BITMAP_GM_AURORA, o->Position[0], o->Position[1], 1.5f, 1.5f, vLight,
+                             WorldTime * 0.01f);
+    RenderTerrainAlphaBitmap(BITMAP_GM_AURORA, o->Position[0], o->Position[1], 1.f, 1.f, vLight,
+                             -WorldTime * 0.01f);
+    //RenderAurora ( BITMAP_GM_AURORA, RENDER_BRIGHT, o->Position[0], o->Position[1], 1.5f, 1.5f, vLight );
+
+    if (c->Object.m_pCloth == NULL)
     {
-        vec3_t vLight, vPos;
-        Vector(0.4f, 0.6f, 0.8f, vLight);
-        VectorCopy(o->Position, vPos);
-        vPos[2] += 100.f;
-        CreateSprite(BITMAP_LIGHT, vPos, 6.0f, vLight, o, 0.5f);
+        int iNumCloth = 2;
 
-        float fLumi;
-        fLumi = sinf(WorldTime * 0.05f) * 0.4f + 0.9f;
-        Vector(fLumi * 0.3f, fLumi * 0.5f, fLumi * 0.8f, vLight);
-        CreateSprite(BITMAP_LIGHT, vPos, 2.0f, vLight, o);
+        auto* pCloth = new CPhysicsCloth[iNumCloth];
 
-        Vector(0.3f, 0.2f, 1.f, vLight);
-        RenderAurora(BITMAP_MAGIC + 1, RENDER_BRIGHT, o->Position[0], o->Position[1], 2.5f, 2.5f, vLight);
+        pCloth[0].Create(o, 20, 0.0f, 5.0f, 10.0f, 6, 5, 30.0f, 70.0f, BITMAP_GM_HAIR_1, BITMAP_GM_HAIR_1,
+                         PCT_COTTON | PCT_SHORT_SHOULDER | PCT_MASK_ALPHA);
+        pCloth[0].SetWindMinMax(10, 20);
+        pCloth[0].AddCollisionSphere(-10.f, 20.0f, 20.0f, 27.0f, 17);
+        pCloth[0].AddCollisionSphere(10.f, 20.0f, 20.0f, 27.0f, 17);
 
-        Vector(1.0f, 1.0f, 1.f, vLight);
-        fLumi = sinf(WorldTime * 0.0015f) * 0.3f + 0.5f;
-        EnableAlphaBlend();
-        Vector(fLumi * vLight[0], fLumi * vLight[1], fLumi * vLight[2], vLight);
-        RenderTerrainAlphaBitmap(BITMAP_GM_AURORA, o->Position[0], o->Position[1], 1.5f, 1.5f, vLight,
-                                 WorldTime * 0.01f);
-        RenderTerrainAlphaBitmap(BITMAP_GM_AURORA, o->Position[0], o->Position[1], 1.f, 1.f, vLight,
-                                 -WorldTime * 0.01f);
-        //RenderAurora ( BITMAP_GM_AURORA, RENDER_BRIGHT, o->Position[0], o->Position[1], 1.5f, 1.5f, vLight );
+        pCloth[1].Create(o, 20, 0.0f, 5.0f, 25.0f, 4, 4, 30.0f, 40.0f, BITMAP_GM_HAIR_3, BITMAP_GM_HAIR_3,
+                         PCT_COTTON | PCT_SHORT_SHOULDER | PCT_MASK_ALPHA);
+        pCloth[1].SetWindMinMax(8, 15);
+        pCloth[1].AddCollisionSphere(-10.f, 20.0f, 20.0f, 27.0f, 17);
+        pCloth[1].AddCollisionSphere(10.f, 20.0f, 20.0f, 27.0f, 17);
 
-        if (c->Object.m_pCloth == NULL)
+        o->m_pCloth     = (void*)pCloth;
+        o->m_byNumCloth = iNumCloth;
+    }
+
+    auto* pCloth = (CPhysicsCloth*)c->Object.m_pCloth;
+
+    if (pCloth != nullptr)
+    {
+        for (int i = 0; i < o->m_byNumCloth; ++i)
         {
-            int iNumCloth = 2;
-
-            auto* pCloth = new CPhysicsCloth[iNumCloth];
-
-            pCloth[0].Create(o, 20, 0.0f, 5.0f, 10.0f, 6, 5, 30.0f, 70.0f, BITMAP_GM_HAIR_1, BITMAP_GM_HAIR_1,
-                             PCT_COTTON | PCT_SHORT_SHOULDER | PCT_MASK_ALPHA);
-            pCloth[0].SetWindMinMax(10, 20);
-            pCloth[0].AddCollisionSphere(-10.f, 20.0f, 20.0f, 27.0f, 17);
-            pCloth[0].AddCollisionSphere(10.f, 20.0f, 20.0f, 27.0f, 17);
-
-            pCloth[1].Create(o, 20, 0.0f, 5.0f, 25.0f, 4, 4, 30.0f, 40.0f, BITMAP_GM_HAIR_3, BITMAP_GM_HAIR_3,
-                             PCT_COTTON | PCT_SHORT_SHOULDER | PCT_MASK_ALPHA);
-            pCloth[1].SetWindMinMax(8, 15);
-            pCloth[1].AddCollisionSphere(-10.f, 20.0f, 20.0f, 27.0f, 17);
-            pCloth[1].AddCollisionSphere(10.f, 20.0f, 20.0f, 27.0f, 17);
-
-            o->m_pCloth     = (void*)pCloth;
-            o->m_byNumCloth = iNumCloth;
-        }
-
-        auto* pCloth = (CPhysicsCloth*)c->Object.m_pCloth;
-
-        if (pCloth != nullptr)
-        {
-            for (int i = 0; i < o->m_byNumCloth; ++i)
+            if (pCloth[i].Move2(0.005f, 5) == false)
             {
-                if (pCloth[i].Move2(0.005f, 5) == false)
-                {
-                    DeleteCloth(c, o);
-                    break;
-                }
-                else
-                {
-                    vec3_t vLight;
-                    Vector(1.f, 1.f, 1.f, vLight);
-                    pCloth[i].Render(&vLight);
-                }
+                DeleteCloth(c, o);
+                break;
+            }
+            else
+            {
+                vec3_t vLight;
+                Vector(1.f, 1.f, 1.f, vLight);
+                pCloth[i].Render(&vLight);
             }
         }
-
-        DisableAlphaBlend();
     }
+
+    DisableAlphaBlend();
 }
 
 void RenderChristmasCreatureDisguise(AvatarRenderScratch& scratch)
@@ -12122,87 +12075,39 @@ void RefreshDarkLordHairCloth(AvatarRenderScratch& scratch)
 {
     auto* c = scratch.character;
     auto* o = scratch.object;
-    if ((c->BodyPart[BODYPART_ARMOR].Type != static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_DARK_LORD &&
-         c->BodyPart[BODYPART_ARMOR].Type != static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_LORDEMPEROR) &&
-        o->m_byNumCloth == 4)
-    {
-        if (o && o->m_pCloth)
-        {
-            auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
-            pCloth[3].Destroy();
+    if (!o || !o->m_pCloth)
+        return;
 
+    const int armorType = c->BodyPart[BODYPART_ARMOR].Type;
+    int skirtBitmap = 0;
+    if (armorType == static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_DARK_LORD)
+        skirtBitmap = BITMAP_DARK_LOAD_SKIRT;
+    else if (armorType == static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_LORDEMPEROR)
+        skirtBitmap = BITMAP_DARKLOAD_SKIRT_3RD;
+
+    auto* cloth = (CPhysicsCloth*)o->m_pCloth;
+    if (skirtBitmap == 0)
+    {
+        if (o->m_byNumCloth == 4)
+        {
+            cloth[3].Destroy();
             o->m_byNumCloth = 3;
         }
-    }
-    else if (c->BodyPart[BODYPART_ARMOR].Type == static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_DARK_LORD &&
-             o->m_byNumCloth == 3)
-    {
-        if (o && o->m_pCloth)
+        else if (o->m_byNumCloth == 6 && cloth[3].GetOwner() != nullptr)
         {
-            auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
+            cloth[3].Destroy();
+        }
+        return;
+    }
 
-            pCloth[3].Create(o, 18, 0.0f, 8.0f, -5.0f, 5, 5, 50.0f, 90.0f, BITMAP_DARK_LOAD_SKIRT,
-                             BITMAP_DARK_LOAD_SKIRT,
-                             PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_CURVED | PCT_SHORT_SHOULDER);
-            pCloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
-            o->m_byNumCloth = 4;
-        }
-    }
-    else if (c->BodyPart[BODYPART_ARMOR].Type == static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_LORDEMPEROR &&
-             o->m_byNumCloth == 3)
-    {
-        if (o && o->m_pCloth)
-        {
-            auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
-
-            pCloth[3].Create(o, 18, 0.0f, 8.0f, -5.0f, 5, 5, 50.0f, 90.0f, BITMAP_DARKLOAD_SKIRT_3RD,
-                             BITMAP_DARKLOAD_SKIRT_3RD,
-                             PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_CURVED | PCT_SHORT_SHOULDER);
-            pCloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
-            o->m_byNumCloth = 4;
-        }
-    }
-    else if (c->BodyPart[BODYPART_ARMOR].Type != static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_DARK_LORD &&
-             c->BodyPart[BODYPART_ARMOR].Type != static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_LORDEMPEROR &&
-             o->m_byNumCloth == 6)
-    {
-        if (o && o->m_pCloth)
-        {
-            auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
-            if (pCloth[3].GetOwner() != NULL)
-                pCloth[3].Destroy();
-        }
-    }
-    else if (c->BodyPart[BODYPART_ARMOR].Type == static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_DARK_LORD &&
-             o->m_byNumCloth == 6)
-    {
-        if (o && o->m_pCloth)
-        {
-            auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
-            if (pCloth[3].GetOwner() == NULL)
-            {
-                pCloth[3].Create(o, 18, 0.0f, 8.0f, -5.0f, 5, 5, 50.0f, 90.0f, BITMAP_DARK_LOAD_SKIRT,
-                                 BITMAP_DARK_LOAD_SKIRT,
-                                 PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_CURVED | PCT_SHORT_SHOULDER);
-                pCloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
-            }
-        }
-    }
-    else if (c->BodyPart[BODYPART_ARMOR].Type == static_cast<int>(MODEL_BODY_ARMOR) + SKIN_CLASS_LORDEMPEROR &&
-             o->m_byNumCloth == 6)
-    {
-        if (o && o->m_pCloth)
-        {
-            auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
-            if (pCloth[3].GetOwner() == NULL)
-            {
-                pCloth[3].Create(o, 18, 0.0f, 8.0f, -5.0f, 5, 5, 50.0f, 90.0f, BITMAP_DARKLOAD_SKIRT_3RD,
-                                 BITMAP_DARKLOAD_SKIRT_3RD,
-                                 PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_CURVED | PCT_SHORT_SHOULDER);
-                pCloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
-            }
-        }
-    }
+    const bool addFourthSegment = o->m_byNumCloth == 3;
+    if (!addFourthSegment && !(o->m_byNumCloth == 6 && cloth[3].GetOwner() == nullptr))
+        return;
+    cloth[3].Create(o, 18, 0.0f, 8.0f, -5.0f, 5, 5, 50.0f, 90.0f, skirtBitmap, skirtBitmap,
+                    PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_CURVED | PCT_SHORT_SHOULDER);
+    cloth[3].AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
+    if (addFourthSegment)
+        o->m_byNumCloth = 4;
 }
 
 bool ShouldRenderClothSegment(AvatarRenderScratch& scratch, int i)
@@ -12451,25 +12356,12 @@ void UpdateEquippedWeaponAnimation(AvatarRenderScratch& scratch, PART_t* w)
             w->AnimationFrame = 2.f;
         }
     }
-    else if (w->Type >= MODEL_SWORD && w->Type < MODEL_SWORD + MAX_ITEM_INDEX)
+    else if ((w->Type >= MODEL_SWORD && w->Type < MODEL_SWORD + MAX_ITEM_INDEX) ||
+             w->Type == MODEL_STINGER_BOW || w->Type == MODEL_FROST_MACE ||
+             w->Type == MODEL_ABSOLUTE_SCEPTER || w->Type == MODEL_RAVEN_STICK)
     {
         w->CurrentAction = 0;
-        w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed;
-    }
-    else if (w->Type == MODEL_STINGER_BOW)
-    {
-        w->CurrentAction = 0;
-        w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed;
-    }
-    else if ((w->Type == MODEL_FROST_MACE) || (w->Type == MODEL_ABSOLUTE_SCEPTER))
-    {
-        w->CurrentAction = 0;
-        w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed;
-    }
-    else if (w->Type == MODEL_RAVEN_STICK)
-    {
-        w->CurrentAction = 0;
-        w->PlaySpeed     = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed;
+        w->PlaySpeed = Models[MODEL_PLAYER].Actions[PLAYER_STOP_MALE].PlaySpeed;
     }
     else
     {
