@@ -162,7 +162,50 @@ class ReadabilityTests(unittest.TestCase):
             )
             checked, broken = gate.documentation(root, ["docs/a.md"])
             self.assertEqual(4, checked)
-            self.assertEqual(["docs/a.md:2: missing documentation path: ../app/no.py"], broken)
+            self.assertEqual(["docs/a.md:2: missing documentation link: ../app/no.py"], broken)
+
+
+    def test_vendor_implicit_paths_and_explicit_links_are_distinct(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            vendor = root / "client/ThirdParty/SDL"
+            docs = vendor / "docs"
+            docs.mkdir(parents=True)
+            (docs / "README-linux.md").touch()
+            (root / "unrelated.md").touch()
+            page = docs / "rules.md"
+            page.write_text(
+                "Example: `docs/README-linux.md` or `./docs/README-linux.md`.\n"
+                "[Valid relative](README-linux.md) and [Valid root](/docs/README-linux.md).\n"
+                "[Bad relative](docs/README-linux.md) and [Wrong root](/unrelated.md).\n"
+                "No file: `docs/missing.md`. ![Missing image](./missing.png)\n",
+                encoding="utf-8",
+            )
+            name = page.relative_to(root).as_posix()
+            checked, unresolved = gate.documentation(root, [name])
+            self.assertEqual(8, checked)
+            self.assertCountEqual([
+                f"{name}:3: missing documentation link: docs/README-linux.md",
+                f"{name}:3: missing documentation link: /unrelated.md",
+                f"{name}:4: missing documentation link: ./missing.png",
+                f"{name}:4: unresolved inline documentation path: docs/missing.md",
+            ], unresolved)
+
+    def test_nested_vendor_is_not_resolved_against_its_parent(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            vendor = root / "src/third_party/host"
+            module = vendor / "external/copy"
+            (vendor / "include").mkdir(parents=True)
+            (vendor / "include/common.h").touch()
+            (module / "docs").mkdir(parents=True)
+            (module / "include").mkdir()
+            (module / "include/own.h").touch()
+            page = module / "docs/setup.md"
+            page.write_text("`include/own.h` or `include/common.h`\n", encoding="utf-8")
+            name = page.relative_to(root).as_posix()
+            self.assertEqual((2, [f"{name}:1: unresolved inline documentation path: include/common.h"]),
+                             gate.documentation(root, [name]))
 
 
 if __name__ == "__main__":

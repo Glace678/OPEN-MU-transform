@@ -357,20 +357,35 @@ def looks_like_path(value: str) -> bool:
     )
 
 
-def _documentation_candidates(root: Path, page: Path, path: str, explicit: bool) -> list[Path]:
-    """Resolve local Markdown links and the checked-in Docusaurus static root."""
+def _documentation_component_root(root: Path, page: Path) -> Path:
+    """Locate a vendored component by its enclosing source boundary."""
 
+    dirs = page.parent.relative_to(root).parts
+    owner = root
+    for index, segment in enumerate(dirs[:-1]):
+        boundary = segment.casefold()
+        if boundary in {"thirdparty", "third_party"} or (owner != root and boundary == "external"):
+            owner = root.joinpath(*dirs[:index + 2])
+    return owner
+
+
+def _documentation_candidates(root: Path, page: Path, path: str, explicit: bool) -> list[Path]:
+    """Resolve written links and inline paths with their actual ownership rules."""
+
+    if not path.startswith("/") and (explicit or path.startswith("../")):
+        return [page.parent / path]
+    owner = _documentation_component_root(root, page)
     if not path.startswith("/"):
-        local_path = page.parent / path
-        return [local_path] if explicit else [local_path, root / path]
+        return [page.parent / path, owner / path]
+
     relative = path.lstrip("/")
-    candidates = [root / relative]
+    candidates = [owner / relative]
     for ancestor in page.parents:
-        if ancestor == root:
-            break
         # Docusaurus serves its static tree at the website URL root.
         if (ancestor / "docusaurus.config.js").is_file():
             candidates.append(ancestor / "static" / relative)
+            break
+        if ancestor == owner:
             break
     return candidates
 
@@ -390,7 +405,8 @@ def documentation(root: Path, files: list[str]) -> tuple[int, list[str]]:
             checked += 1
             if not any(candidate.exists() and candidate.resolve().is_relative_to(root)
                        for candidate in candidates):
-                broken.append(f"{name}:{line}: missing documentation path: {raw}")
+                issue = "missing documentation link" if explicit else "unresolved inline documentation path"
+                broken.append(f"{name}:{line}: {issue}: {raw}")
     return checked, broken
 
 
@@ -480,7 +496,10 @@ def main() -> int:
     print(f'Focus/new: {summary["focus_files"]} files; >120-width lines: {summary["focus_wide120"]}; '
           f'conditional sites (lines): {summary["focus_nested_conditional_lines"]}; '
           f'{count} measured functions, mean {summary["focus_function_lines"] / max(count, 1):.1f} lines')
-    print(f'Documentation: {checked} relative references inspected, {len(broken)} missing')
+    missing_links = sum(": missing documentation link: " in issue for issue in broken)
+    missing_inline = len(broken) - missing_links
+    print(f'Documentation: {checked} local references inspected; '
+          f'{missing_links} missing links, {missing_inline} unresolved inline paths')
     violations = diagnostics + broken
     for diagnostic in violations[:max(parsed.limit, 0)]:
         print(diagnostic)
