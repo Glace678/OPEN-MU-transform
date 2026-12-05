@@ -21,18 +21,18 @@
 #pragma pack(push, 1)
 struct BITMAP_t
 {
-    GLuint                    BitmapIndex;
-    wchar_t                   FileName[MAX_BITMAP_FILE_NAME];
+    GLuint                    BitmapIndex   = 0;
+    wchar_t                   FileName[MAX_BITMAP_FILE_NAME]{};
     // Legacy logical art space: size of the original padded texture, also
     // the denominator used for atlas UVs. Never scale these for installed HD.
-    float                     Width;
-    float                     Height;
-    char                      Components;
-    GLuint                    TextureNumber;
-    std::uint8_t              Ref;
-    bool                      IsSkin;
-    bool                      IsHair;
-    BYTE*                     Buffer;
+    float                     Width         = 0.0f;
+    float                     Height        = 0.0f;
+    char                      Components    = 0;
+    GLuint                    TextureNumber = 0;
+    std::uint8_t              Ref           = 0;
+    bool                      IsSkin        = false;
+    bool                      IsHair        = false;
+    BYTE*                     Buffer        = nullptr;
     std::vector<std::uint8_t> BufferStorage;
 
     // Real backing size; an unscaled texture (including runtime-mutated
@@ -42,10 +42,10 @@ struct BITMAP_t
 
 private:
     friend class CGlobalBitmap;
-    int m_hdWidth;
-    int m_hdHeight;
+    int m_hdWidth  = 0;
+    int m_hdHeight = 0;
     friend class CBitmapCache;
-    std::uint32_t dwCallCount;
+    std::uint32_t dwCallCount = 0;
 };
 #pragma pack(pop)
 
