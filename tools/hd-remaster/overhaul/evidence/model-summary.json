@@ -1,0 +1,413 @@
+{
+  "source_models": 4865,
+  "refined": 1324,
+  "by_domain": {
+    "Item": 136,
+    "Monster": 282,
+    "NPC": 86,
+    "Player": 435,
+    "Object1": 28,
+    "Object10": 3,
+    "Object11": 10,
+    "Object19": 12,
+    "Object2": 30,
+    "Object25": 42,
+    "Object3": 43,
+    "Object31": 50,
+    "Object32": 50,
+    "Object4": 10,
+    "Object5": 26,
+    "Object7": 8,
+    "Object8": 19,
+    "Object9": 54
+  },
+  "batches": {
+    "player_npc_item_monster": {
+      "method": "Blender 4.3.2 conservative source-bound half-edge refinement; not ImageGen",
+      "source_models": 1457,
+      "attempted": 1073,
+      "refined": 939,
+      "by_domain": {
+        "item": {
+          "refined": 136,
+          "preserved": 11,
+          "not-attempted": 383
+        },
+        "monster": {
+          "refined": 282,
+          "preserved": 62,
+          "not-attempted": 0
+        },
+        "npc": {
+          "refined": 86,
+          "preserved": 18,
+          "not-attempted": 0
+        },
+        "player": {
+          "refined": 435,
+          "preserved": 43,
+          "not-attempted": 1
+        }
+      },
+      "visual_gate_exclusions": [
+        {
+          "path": "Item/Sword03.bmd",
+          "reason": "Excluded after native same-scene A/B showed unacceptable color drift; original BMD retained."
+        }
+      ]
+    },
+    "scene": {
+      "method": "Blender 4.3.2 conservative static half-edge refinement; not ImageGen",
+      "source_models": 3408,
+      "attempted": 530,
+      "refined": 385,
+      "by_domain": {
+        "object1": {
+          "refined": 28,
+          "preserved": 11,
+          "not-attempted": 76
+        },
+        "object10": {
+          "refined": 3,
+          "preserved": 2,
+          "not-attempted": 2
+        },
+        "object11": {
+          "refined": 10,
+          "preserved": 0,
+          "not-attempted": 6
+        },
+        "object12": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 43
+        },
+        "object19": {
+          "refined": 12,
+          "preserved": 24,
+          "not-attempted": 0
+        },
+        "object2": {
+          "refined": 30,
+          "preserved": 20,
+          "not-attempted": 13
+        },
+        "object25": {
+          "refined": 42,
+          "preserved": 11,
+          "not-attempted": 6
+        },
+        "object3": {
+          "refined": 43,
+          "preserved": 29,
+          "not-attempted": 44
+        },
+        "object31": {
+          "refined": 50,
+          "preserved": 13,
+          "not-attempted": 26
+        },
+        "object32": {
+          "refined": 50,
+          "preserved": 2,
+          "not-attempted": 5
+        },
+        "object34": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 83
+        },
+        "object35": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 84
+        },
+        "object38": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 111
+        },
+        "object39": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 64
+        },
+        "object4": {
+          "refined": 10,
+          "preserved": 5,
+          "not-attempted": 28
+        },
+        "object40": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 81
+        },
+        "object41": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 39
+        },
+        "object42": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 82
+        },
+        "object43": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 84
+        },
+        "object47": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 83
+        },
+        "object5": {
+          "refined": 26,
+          "preserved": 2,
+          "not-attempted": 13
+        },
+        "object52": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 165
+        },
+        "object55": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 78
+        },
+        "object56": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 83
+        },
+        "object57": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 91
+        },
+        "object58": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 83
+        },
+        "object59": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 21
+        },
+        "object63": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 44
+        },
+        "object64": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 61
+        },
+        "object65": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 30
+        },
+        "object66": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 32
+        },
+        "object67": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 31
+        },
+        "object68": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 40
+        },
+        "object69": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 61
+        },
+        "object7": {
+          "refined": 8,
+          "preserved": 7,
+          "not-attempted": 27
+        },
+        "object70": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 127
+        },
+        "object71": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 127
+        },
+        "object72": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 127
+        },
+        "object73": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 97
+        },
+        "object74": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 105
+        },
+        "object75": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 18
+        },
+        "object78": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 82
+        },
+        "object79": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 22
+        },
+        "object8": {
+          "refined": 19,
+          "preserved": 9,
+          "not-attempted": 21
+        },
+        "object80": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 54
+        },
+        "object81": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 120
+        },
+        "object82": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 119
+        },
+        "object9": {
+          "refined": 54,
+          "preserved": 10,
+          "not-attempted": 17
+        },
+        "world1": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 2
+        },
+        "world11": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world2": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world3": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world32": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world34": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world35": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world38": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world39": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world4": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world42": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world5": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world52": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world57": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world58": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world64": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world7": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world8": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world81": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world82": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        },
+        "world9": {
+          "refined": 0,
+          "preserved": 0,
+          "not-attempted": 1
+        }
+      }
+    }
+  }
+}

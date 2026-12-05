@@ -1,0 +1,769 @@
+{
+  "requested_in_this_chunk": 40,
+  "received_unique_raw_png": 40,
+  "accepted_overlay": 33,
+  "rejected_no_fallback": 7,
+  "missing": [],
+  "rows": [
+    {
+      "key": "player-skin_barbarian_01",
+      "route": "Player/skin_barbarian_01.OZJ",
+      "bind_bmd": "Player/HelmClass01.bmd",
+      "bind_model_sha256": "349a17d1f28c9e99280fc911a5fd7189c265d251d8c0daed817139209d81e61e",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "CLASS_WIZARD",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "0ff07c0e6c8b94efe7d73b62239ff8f2aaef316707597a1e238df38301b58b5b",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "94a7c1d35bbd8aea186829b9717c6eef0563842970ce3e98374e8f0517044b12",
+      "reason": ""
+    },
+    {
+      "key": "player-skin_wizard_01",
+      "route": "Player/skin_wizard_01.OZJ",
+      "bind_bmd": "Player/HelmClass02.bmd",
+      "bind_model_sha256": "d79f450dd76b64ca782432ffdba2f80585f68cbccf5fc7ae7801d689953afc1a",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "CLASS_KNIGHT",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "9b143e42975ae5fbcd1076f0eaa21ec874c9638d816e43bb88b6226ca5997ce3",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "b3585ecaf99e0d0648c9730122bfd300ad81dbfc630695423821880a9baf4858",
+      "reason": ""
+    },
+    {
+      "key": "player-skin_warrior_01",
+      "route": "Player/skin_warrior_01.OZJ",
+      "bind_bmd": "Player/HelmClass03.bmd",
+      "bind_model_sha256": "df5e615415d3d0d63e25a2a014a6615ae705e3719c2ace3f03a443a3cf2e1481",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "CLASS_ELF",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "92d033a8307b474fe101d6dd17563f107eb965278185229bf4402f7b75c49798",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "2dbec867b52ad81d22b8f5223c1e57ebb3179e5ae74d22652561c4d97b43bc57",
+      "reason": ""
+    },
+    {
+      "key": "player-skin_special_01",
+      "route": "Player/skin_special_01.OZJ",
+      "bind_bmd": "Player/HelmClass04.bmd",
+      "bind_model_sha256": "c4739aa126045f9c3e64119db0391592b010921dad689ff45ea484fba7f6da11",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "CLASS_DARK",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "2a916cde1957a3f1aad19a4397a7c6e6f74a48f8a448467c96caeec063b70163",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "14fb543a9e88ef54c46d51678146aa32a7c70eed6d093336578691f2338171a8",
+      "reason": ""
+    },
+    {
+      "key": "player-level_man02",
+      "route": "Player/level_man02.OZJ",
+      "bind_bmd": "Player/HelmClass05.bmd",
+      "bind_model_sha256": "80d708f931d0e4d34da7995ecaefa8d9f6fc98c4703fbadee0cf1a5bbe84fae9",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "CLASS_DARK_LORD",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "7e6cec414b99d3067605770d6593c57a749807c9958c8959a56ec73a629fa39c",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "0218cd0985e029bef9742a294dd8cc1e72e00720ab6623640c43cb35fcbba0ed",
+      "reason": ""
+    },
+    {
+      "key": "player-skinclass106",
+      "route": "Player/Skinclass106.OZJ",
+      "bind_bmd": "Player/HelmClass06.bmd",
+      "bind_model_sha256": "c930126b258c4604ed059d473416e50e7c1a6a355862416e9c436661c42de531",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "CLASS_SUMMONER",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "c5d8215179370abdfa00ca1bf9f19c4bebbde2cb2ef86f8dfa6259d89716aeb2",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "1cfb88ab811920a75c8926bbd73b18970c68f675f212f4b885c6d2570a118650",
+      "reason": ""
+    },
+    {
+      "key": "player-levelclass107",
+      "route": "Player/LevelClass107.OZJ",
+      "bind_bmd": "Player/HelmClass07.bmd",
+      "bind_model_sha256": "3c4157aa4c0aaacd664a148ab88d6ecce773ec03d95781944297fb4adbde6128",
+      "verified_mesh_slots": [
+        1
+      ],
+      "engine_role": "CLASS_RAGEFIGHTER",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "30050c2083b4ae8d810e670d61824b5cda65deab8c15486ec097eecb731e8391",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "a61b1d60b56726d053d82ffc867f36603f931e77394e056f4b097fc3411be251",
+      "reason": ""
+    },
+    {
+      "key": "player-rfighter_hair-ozt",
+      "route": "Player/RFighter_Hair.OZT",
+      "bind_bmd": "Player/HelmClass07.bmd",
+      "bind_model_sha256": "3c4157aa4c0aaacd664a148ab88d6ecce773ec03d95781944297fb4adbde6128",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "CLASS_RAGEFIGHTER",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "84bfdd64ea3425cf512f9a3fb79ba1d0669a485c8bbe07a01e7b2e9f48d0de35",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "c1252ee5b69d3bc578671da626e3ad5a44f9a4b46e1eb86e5fdcbe16e15a13a5",
+      "reason": ""
+    },
+    {
+      "key": "npc-man",
+      "route": "NPC/man.OZJ",
+      "bind_bmd": "NPC/DeviasTrader01.bmd",
+      "bind_model_sha256": "6c231845ffb990ee7089450b7e7d035804cdd4b5f9120ab0e54f8ec7e8f1acb4",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MODEL_DEVIAS_TRADER",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "a0006ee613d269f5addf29d17de12fd68e30c9047652b25313dada37434ac2a2",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "8581fd488e71207cdbc477d66ccd39640741880ec00bf524549ac784ae119a9e",
+      "reason": ""
+    },
+    {
+      "key": "npc-ob",
+      "route": "NPC/ob.OZJ",
+      "bind_bmd": "NPC/ElfMerchant01.bmd",
+      "bind_model_sha256": "e59e39e34e88afdf9af91f75a7cc917f4fba91d855065af879d2e256f8fe0b23",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MODEL_ELF_MERCHANT",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "3b7aaa25436487630bfc6788d099370ca1e1874d3053226e3bfd129036da20e8",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "2e7786624bf1d3b7fa5ec369b73fd852f566fa22ea1b069ddc9c1e20f5ca6a17",
+      "reason": ""
+    },
+    {
+      "key": "npc-birdnpc",
+      "route": "NPC/birdnpc.OZJ",
+      "bind_bmd": "NPC/Breeder.bmd",
+      "bind_model_sha256": "f0122a95e4763467112f90d2c5690702059d855a9952aa5e358c5af84aa6bbdb",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MODEL_NPC_BREEDER",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "09c42899478f31a69c87c2fee4161235e0663d6ed60bcf3597b0166eac8c18cb",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "308ed17ce02f1e68d75ff8197d5e5beda71cec7ba82bb687e18d60b7091aa78c",
+      "reason": ""
+    },
+    {
+      "key": "npc-dksbody-ozt",
+      "route": "NPC/dksbody.OZT",
+      "bind_bmd": "NPC/Breeder.bmd",
+      "bind_model_sha256": "f0122a95e4763467112f90d2c5690702059d855a9952aa5e358c5af84aa6bbdb",
+      "verified_mesh_slots": [
+        1
+      ],
+      "engine_role": "MODEL_NPC_BREEDER",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "514fadd423a79ed58844d00062b1cb3f17438b4b8771f71289e3306bc6d0a2e7",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "rejected",
+      "output_sha256": "",
+      "reason": "no locally registerable UV structure"
+    },
+    {
+      "key": "npc-upper_12",
+      "route": "NPC/upper_12.OZJ",
+      "bind_bmd": "NPC/Storage01.bmd",
+      "bind_model_sha256": "beb1bf9e31339bd97f5764b0ce83b159d12e551e08807300d6b88908e26b9922",
+      "verified_mesh_slots": [
+        1
+      ],
+      "engine_role": "MODEL_STORAGE",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "1874c71580e2bb26f5a5615b424b4c4eb02c4420aecab810051a4afa989063d1",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "d14c706ce5869de1a143c2a0bacca042acf5d346a43d1baa7345e042ea545214",
+      "reason": ""
+    },
+    {
+      "key": "npc-lower_12",
+      "route": "NPC/lower_12.OZJ",
+      "bind_bmd": "NPC/Storage01.bmd",
+      "bind_model_sha256": "beb1bf9e31339bd97f5764b0ce83b159d12e551e08807300d6b88908e26b9922",
+      "verified_mesh_slots": [
+        3
+      ],
+      "engine_role": "MODEL_STORAGE",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "a55d1114c85ff200316240e2144ed51f192240304c515c932c7f9865c3e05ebc",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "f4c685b3d88afb3ffe3bacb323f13521d7c84e020a1e9200506dc1ff493719ac",
+      "reason": ""
+    },
+    {
+      "key": "npc-head_12",
+      "route": "NPC/head_12.OZJ",
+      "bind_bmd": "NPC/Storage01.bmd",
+      "bind_model_sha256": "beb1bf9e31339bd97f5764b0ce83b159d12e551e08807300d6b88908e26b9922",
+      "verified_mesh_slots": [
+        5
+      ],
+      "engine_role": "MODEL_STORAGE",
+      "source_size": [
+        64,
+        64
+      ],
+      "reference_sha256": "5f7851e32994ffdf52acc6cf3f038ae02cfca7ca970909e561bc512d62bca027",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "3236c205f075718f747e35b6cb578b58f2cde5d10858d1f017cf3fb6fa9786cd",
+      "reason": ""
+    },
+    {
+      "key": "npc-treasure_chest",
+      "route": "NPC/treasure_chest.OZJ",
+      "bind_bmd": "NPC/Storage01.bmd",
+      "bind_model_sha256": "beb1bf9e31339bd97f5764b0ce83b159d12e551e08807300d6b88908e26b9922",
+      "verified_mesh_slots": [
+        6
+      ],
+      "engine_role": "MODEL_STORAGE",
+      "source_size": [
+        64,
+        64
+      ],
+      "reference_sha256": "18a51f8b94f900818e654051daac8eb002a313c9163392c8ed99943008e5aeff",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "af03e7969c36a25fc138230fc4eb2255ea190d3089adc1037e5af98be7a5d5c4",
+      "reason": ""
+    },
+    {
+      "key": "npc-magic_shop01b",
+      "route": "NPC/magic_shop01b.OZJ",
+      "bind_bmd": "NPC/SnowMerchant01.bmd",
+      "bind_model_sha256": "fca7c8cfebc907d4a34fbb0daab51784e13a0318b409f4a4d761f2a1506d7f70",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MODEL_SNOW_MERCHANT",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "d2791173828c57166ad6bf14ca6d1f06f566e44c172d459407d378e7194e5b14",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "8245dca8f4f0c8f187e94b2e060913304f83a5887e1f594d249a64a446273625",
+      "reason": ""
+    },
+    {
+      "key": "npc-snow_girl",
+      "route": "NPC/snow_girl.OZJ",
+      "bind_bmd": "NPC/SnowSmith01.bmd",
+      "bind_model_sha256": "5ca21ce51f2b67250a625aae374ef73ff6bbef51a8155a87f61a4c05dd662307",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MODEL_SNOW_SMITH",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "bef82f7b76b792dbbcef19a927728ee2003914a0df5db89dc2ad6d651fae8852",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "b06513d442b1dbafb83e843a8e3208f07c68efce307c249bb84b47bf277d19a8",
+      "reason": ""
+    },
+    {
+      "key": "npc-snows",
+      "route": "NPC/snows.OZJ",
+      "bind_bmd": "NPC/SnowWizard01.bmd",
+      "bind_model_sha256": "e7c7e735809cb091096b44f1ada0fa7da6296275fbf645c97ec67f4754b41b2e",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MODEL_SNOW_WIZARD",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "ac6ddd2cdccd642dd18c0b5736cbebeacd7689222c4c182626912167340154b7",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "9aca6f43f02247f8ed36de5cf80d5a6c702131121ec258a7727a66cd80f67f1f",
+      "reason": ""
+    },
+    {
+      "key": "npc-sebina",
+      "route": "NPC/sebina.OZJ",
+      "bind_bmd": "NPC/Sevina01.bmd",
+      "bind_model_sha256": "001da32cd86341bf73b07cce4db24a77ff4747d0dd3952a8893f36ea5a276b4f",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MODEL_NPC_SEVINA",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "33f2ec17f451314f07ac5bed173b66756023bbaaf8f54892f06c0c74d4aada8b",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "0eab6feeaaea4c5912e57f95c8fe8de76d10cc03e2856f6fe60f0ceca9cf29b5",
+      "reason": ""
+    },
+    {
+      "key": "npc-goblinmaster",
+      "route": "NPC/goblinmaster.OZJ",
+      "bind_bmd": "NPC/goblinmaster.bmd",
+      "bind_model_sha256": "e080aee4a287653c35fdae91bd64a5cd321d3e222177e768e80caa0b6d6bb490",
+      "verified_mesh_slots": [
+        1
+      ],
+      "engine_role": "goblinmaster",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "6ac36313846b66e36f1e5e5268479677cd38ecdfb45a39d55725f8c8080ed3ae",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "7304cb6c594f844a9c70acf5db06db5118e211018bd8288474ff2611f2a21335",
+      "reason": ""
+    },
+    {
+      "key": "npc-girl_a",
+      "route": "NPC/girl_a.OZJ",
+      "bind_bmd": "NPC/GirlHead02.bmd",
+      "bind_model_sha256": "bb0c15e4f6c251bdf4f88dca510e1927ce9a4f227a0eaa1595e33e6134f80f3a",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MODEL_MERCHANT_GIRL_HEAD+1",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "d3805731c6cf0ccb916fec34a150646aee9fc7f5adea5aca8c1a30580bca701b",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "2c04037de4710d35753dc2da618e3918dea8dc4791eb7020f2c5f88a8fd2c8ac",
+      "reason": ""
+    },
+    {
+      "key": "npc-girl_b",
+      "route": "NPC/girl_b.OZJ",
+      "bind_bmd": "NPC/GirlHead01.bmd",
+      "bind_model_sha256": "090e36e76a1b5513cd0223def065836c4598caf29d65f21bfba46667a33c1657",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MODEL_MERCHANT_GIRL_HEAD",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "6ea53af8b39845040d649c962093344fb371f507037a845c4af63d81b0de2602",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "c8f224c9baa2fb1b6cf156d9f8b895a44a02aa00c2649c3854a55267a3f56784",
+      "reason": ""
+    },
+    {
+      "key": "monster-p_d",
+      "route": "Monster/p_d.OZJ",
+      "bind_bmd": "Monster/Monster03.bmd",
+      "bind_model_sha256": "9758900d276f4db86f237a31c0617fa00ee04469d964865e71bdda01e20ae474",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MONSTER_MODEL_BUDGE_DRAGON",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "71dc0af62a3a222feadb0e97a6d92744a5d513f81fa15a4932a8382f8118807d",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "41af5ab0ffd8dce99261a55b8a5cfb7c6f9fe6cd7f4b1935e02df6028972626b",
+      "reason": ""
+    },
+    {
+      "key": "monster-p_d-ozt",
+      "route": "Monster/p_d.OZT",
+      "bind_bmd": "Monster/Monster03.bmd",
+      "bind_model_sha256": "9758900d276f4db86f237a31c0617fa00ee04469d964865e71bdda01e20ae474",
+      "verified_mesh_slots": [
+        1
+      ],
+      "engine_role": "MONSTER_MODEL_BUDGE_DRAGON",
+      "source_size": [
+        64,
+        64
+      ],
+      "reference_sha256": "f98a666a600b8e0f0c59922e6da8bd451729988b3d0628bbba634498d9487c61",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "rejected",
+      "output_sha256": "",
+      "reason": "decoded native-resolution color anchoring drifted"
+    },
+    {
+      "key": "monster-snow_queen01",
+      "route": "Monster/snow_queen01.OZJ",
+      "bind_bmd": "Monster/Monster19.bmd",
+      "bind_model_sha256": "af282b94e1f2a986bb101bd3b4e9757b4aa236928961710839682eb2db696a52",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MONSTER_MODEL_ICE_QUEEN",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "553965647a64ff9352c8e3d8e6ae604602a9d0e1b7e7b084273a1428fb867d9c",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "392fe8b1d67b5297a7d6a9e211d40cc0f0205bed53787146f4116f02c0d6e49b",
+      "reason": ""
+    },
+    {
+      "key": "monster-snow_queen03",
+      "route": "Monster/snow_queen03.OZJ",
+      "bind_bmd": "Monster/Monster19.bmd",
+      "bind_model_sha256": "af282b94e1f2a986bb101bd3b4e9757b4aa236928961710839682eb2db696a52",
+      "verified_mesh_slots": [
+        1
+      ],
+      "engine_role": "MONSTER_MODEL_ICE_QUEEN",
+      "source_size": [
+        32,
+        32
+      ],
+      "reference_sha256": "825c48555c19ba18b70dad4d17490f8e9021cad65a804f824c46b7e5f1b2a441",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "rejected",
+      "output_sha256": "",
+      "reason": "decoded native-resolution color anchoring drifted"
+    },
+    {
+      "key": "monster-ho9_11",
+      "route": "Monster/ho9_11.OZJ",
+      "bind_bmd": "Monster/Monster28.bmd",
+      "bind_model_sha256": "e5abfb5771cdc2f7ceac75f547cc2c24e16e2c3df0e35b16d57294ecb85ba82d",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MONSTER_MODEL_BALROG",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "ffd6f887dd453ced2a72bbe602762bd8574610722d7888a470d2c109de8d5df5",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "96ae9d438a8ecbd7fecd68ce81fd67d175ffde1c8942bdca292c39a12f0eb032",
+      "reason": ""
+    },
+    {
+      "key": "monster-drr_01",
+      "route": "Monster/drr_01.OZJ",
+      "bind_bmd": "Monster/Monster32.bmd",
+      "bind_model_sha256": "e3b5c16c8f999a5720b017f39c9d182209c0844442e0454a48d1eed6598ad46e",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MONSTER_MODEL_DRAGON",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "b438ed08857e9a09d86e723285d4b0af13427b9d1b246d2ff57a937e8f1392a9",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "251dfd4d67252eee00dbaf94613529bc2a1090c6d25d5eea9fb21d643be9cecc",
+      "reason": ""
+    },
+    {
+      "key": "monster-drr_02",
+      "route": "Monster/drr_02.OZJ",
+      "bind_bmd": "Monster/Monster32.bmd",
+      "bind_model_sha256": "e3b5c16c8f999a5720b017f39c9d182209c0844442e0454a48d1eed6598ad46e",
+      "verified_mesh_slots": [
+        1
+      ],
+      "engine_role": "MONSTER_MODEL_DRAGON",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "323b387b44a12d361078134b7899c7a3261bfbde8c1b06c210f6613b0f0e0565",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "88c5807385f961e1d825c3bc6782e9d2c8aa5e9ab64256db6cd2511b2cb50107",
+      "reason": ""
+    },
+    {
+      "key": "monster-drr_03",
+      "route": "Monster/drr_03.OZJ",
+      "bind_bmd": "Monster/Monster32.bmd",
+      "bind_model_sha256": "e3b5c16c8f999a5720b017f39c9d182209c0844442e0454a48d1eed6598ad46e",
+      "verified_mesh_slots": [
+        2
+      ],
+      "engine_role": "MONSTER_MODEL_DRAGON",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "5f6987104f554c6eac0ae2b9623f7df01ab71b3b55370f27795ac9084c37974d",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "c9d10526e5e03fc9bb7aaa83e437c9c3fe382e490639a18dcac1169a85fea2b1",
+      "reason": ""
+    },
+    {
+      "key": "monster-bbbb00",
+      "route": "Monster/bbbb00.OZJ",
+      "bind_bmd": "Monster/Monster38.bmd",
+      "bind_model_sha256": "51c032cc9dbf7744a7844ba7a54693ba3582d2ee0263b875d660b55387ed9952",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MONSTER_MODEL_HYDRA",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "5c77d1d77eb086d26c8f586d01854d1e7e2673020bfa5b5d845114716ab21d57",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "a3ec993b79a239609c2944bc7524b65a1f2daa353cb54adae7597984fbc27a65",
+      "reason": ""
+    },
+    {
+      "key": "monster-bbb01-ozt",
+      "route": "Monster/bbb01.OZT",
+      "bind_bmd": "Monster/Monster38.bmd",
+      "bind_model_sha256": "51c032cc9dbf7744a7844ba7a54693ba3582d2ee0263b875d660b55387ed9952",
+      "verified_mesh_slots": [
+        1
+      ],
+      "engine_role": "MONSTER_MODEL_HYDRA",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "f67e5579d20c1914894063e78c12979f84215c23f6baefd47039c3e25bbbd7bb",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "rejected",
+      "output_sha256": "",
+      "reason": "no locally registerable UV structure"
+    },
+    {
+      "key": "monster-bbbb02",
+      "route": "Monster/bbbb02.OZJ",
+      "bind_bmd": "Monster/Monster38.bmd",
+      "bind_model_sha256": "51c032cc9dbf7744a7844ba7a54693ba3582d2ee0263b875d660b55387ed9952",
+      "verified_mesh_slots": [
+        3
+      ],
+      "engine_role": "MONSTER_MODEL_HYDRA",
+      "source_size": [
+        32,
+        32
+      ],
+      "reference_sha256": "a047db35e9706b5827a4f078726159c9accf36e85a637846881dbdcea54a638d",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "rejected",
+      "output_sha256": "",
+      "reason": "no locally registerable UV structure"
+    },
+    {
+      "key": "monster-bbbb",
+      "route": "Monster/bbbb.OZJ",
+      "bind_bmd": "Monster/Monster38.bmd",
+      "bind_model_sha256": "51c032cc9dbf7744a7844ba7a54693ba3582d2ee0263b875d660b55387ed9952",
+      "verified_mesh_slots": [
+        6
+      ],
+      "engine_role": "MONSTER_MODEL_HYDRA",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "4892763bb39659b9174edbbfed74bdecb3aa51a129f3691833872867f7d92a54",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "rejected",
+      "output_sha256": "",
+      "reason": "insufficient verified UV-island interior"
+    },
+    {
+      "key": "monster-pnix",
+      "route": "Monster/Pnix.OZJ",
+      "bind_bmd": "Monster/Monster56.bmd",
+      "bind_model_sha256": "ad34dcc72746f7c26b267d0563a074cfa89917ba87dcdc7fce6dae32f9bae903",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MONSTER_MODEL_DARK_PHOENIX_SHIELD",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "0c490078a0f2817f89a84aa116813d43ca2dafc69ac0f18b5e9babf70e9d44e6",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "7f6e6d9fa5996d4d9c398d19274788d26253df2440033d245bf2a2a423caea4e",
+      "reason": ""
+    },
+    {
+      "key": "monster-magic_bb-ozt",
+      "route": "Monster/magic_BB.OZT",
+      "bind_bmd": "Monster/Monster57.bmd",
+      "bind_model_sha256": "a103fe4644ca623b4c9ad52f6cd2bb9b455044c7b9f9d2c695a231068a82a0cb",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MONSTER_MODEL_DARK_PHOENIX",
+      "source_size": [
+        64,
+        64
+      ],
+      "reference_sha256": "7eb9c9a9bb8860514ce5e0a6a8ba57508e0e79d87d0606454031dd3b16615230",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "rejected",
+      "output_sha256": "",
+      "reason": "no locally registerable UV structure"
+    },
+    {
+      "key": "monster-cundun1",
+      "route": "Monster/cundun1.OZJ",
+      "bind_bmd": "Monster/monster65.bmd",
+      "bind_model_sha256": "3e1c42bf0e4780b8df8866f72929917e943a866752db906f7bc2f83a398f7a10",
+      "verified_mesh_slots": [
+        2
+      ],
+      "engine_role": "MONSTER_MODEL_ILLUSION_OF_KUNDUN",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "0fed08492fe05be4d021a0456d8307e56b1bb7a0f8b440def12da7c6c3f90121",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "017a78ad535fa5dbf44daa299af59dd26a7466379aa3647ff3ad29b716c1a65f",
+      "reason": ""
+    },
+    {
+      "key": "monster-snowking",
+      "route": "Monster/snowking.OZJ",
+      "bind_bmd": "Monster/Monster15.bmd",
+      "bind_model_sha256": "c000fc7c1eab68518c4b81b8fb9a89902099d28ea6163a75d7e546ff5e2e7038",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MONSTER_MODEL_ASSASSIN",
+      "source_size": [
+        128,
+        128
+      ],
+      "reference_sha256": "c0461bd5ca063d7fe8466ca8b466f65ec5d956ccf68059b9c00ba9221a3b0fe8",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "ceb608ac8fc0f36824eec87d95719fcedead51c83a8f337e9f93464a9a30c72f",
+      "reason": ""
+    },
+    {
+      "key": "monster-ktutl",
+      "route": "Monster/Ktutl.OZJ",
+      "bind_bmd": "Monster/Monster64.bmd",
+      "bind_model_sha256": "d549d8ad0031aa9400441ad1e9d821fbbe285ca0b9f0ae79e2399a7cf05942b6",
+      "verified_mesh_slots": [
+        0
+      ],
+      "engine_role": "MONSTER_MODEL_DEATH_ANGEL",
+      "source_size": [
+        256,
+        256
+      ],
+      "reference_sha256": "3f6abc64cd58fba7f06b3d0d03b687069247c5c84b6adcaf2b4a733e24f77993",
+      "method": "OpenAI built-in ImageGen first-party response",
+      "status": "accepted",
+      "output_sha256": "870ef3079f9a078e69d7b88948386508bfd9c390dbff1c2864a1c9c04c032571",
+      "reason": ""
+    }
+  ]
+}

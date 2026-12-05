@@ -225,20 +225,29 @@ bool ProbeTexture(fs::path path, const std::string& extension, bool details)
         return false;
 
     const BITMAP_t* texture = Bitmaps.FindTexture(kProbeBitmapIndex);
-    const bool valid = texture && texture->TextureNumber != 0 && texture->Components == (rgb ? 3 : 4) &&
-                       texture->Width > 0.0f && texture->Height > 0.0f &&
-                       static_cast<std::uint64_t>(texture->Width) * static_cast<std::uint64_t>(texture->Height) * 4 ==
-                           texture->BufferStorage.size() &&
-                       Bitmaps.GetUsedTextureMemory() == texture->BufferStorage.size();
-    if (valid && details)
+    const auto gpuWidth = texture ? texture->GpuPixelWidth() : 0;
+    const auto gpuHeight = texture ? texture->GpuPixelHeight() : 0;
+    bool valid = texture && texture->TextureNumber != 0 && texture->Components == (rgb ? 3 : 4) &&
+                 texture->Width > 0.0f && texture->Height > 0.0f &&
+                 gpuWidth >= texture->Width && gpuHeight >= texture->Height &&
+                 static_cast<std::uint64_t>(gpuWidth) * gpuHeight * 4 == texture->BufferStorage.size() &&
+                 Bitmaps.GetUsedTextureMemory() == texture->BufferStorage.size();
+    if (valid)
     {
-        GLint filter = 0;
-        GLint mipWidth = 0;
+        GLint realWidth = 0, realHeight = 0;
         RHI::BindTexture(RHI::TextureHandle{texture->TextureNumber}, 0);
-        glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &filter);
-        glGetTexLevelParameteriv(GL_TEXTURE_2D, 1, GL_TEXTURE_WIDTH, &mipWidth);
-        ProbeOutput() << "width=" << texture->Width << " height=" << texture->Height
-                  << " mip=" << mipWidth << " trilinear=" << (filter == GL_LINEAR_MIPMAP_LINEAR) << ' ';
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &realWidth);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &realHeight);
+        valid = (realWidth == gpuWidth && realHeight == gpuHeight);
+        if (valid && details)
+        {
+            GLint filter = 0, mipWidth = 0;
+            glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &filter);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 1, GL_TEXTURE_WIDTH, &mipWidth);
+            ProbeOutput() << "width=" << realWidth << " height=" << realHeight
+                          << " mip=" << mipWidth << " trilinear=" << (filter == GL_LINEAR_MIPMAP_LINEAR)
+                          << " logical=" << texture->Width << 'x' << texture->Height << ' ';
+        }
     }
     Bitmaps.UnloadImage(kProbeBitmapIndex, true);
     return valid && Bitmaps.GetUsedTextureMemory() == 0 && Bitmaps.GetNumberOfTexture() == 0;

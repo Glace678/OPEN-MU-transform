@@ -15,7 +15,22 @@ struct Options
 {
     int textureScale = 4;
     int maxTextureDimension = 4096;
+    // The live client disables conversion while the low-priority warmer is active.
+    // Offline tools and explicit non-prewarmed mode retain the legacy behavior.
+    bool buildOnMiss = true;
 };
+
+struct RebuiltAsset
+{
+    // A mounted art pack is authoritative: an absent/rejected replacement
+    // never triggers implicit processing of the stock asset.
+    bool packMounted = false;
+    std::optional<std::vector<std::uint8_t>> bytes;
+};
+
+bool IsRebuiltAssetPath(const std::filesystem::path& source, AssetKind kind);
+RebuiltAsset LoadRebuiltAsset(AssetKind kind, const std::filesystem::path& source,
+    std::span<const std::uint8_t> original, int deviceLimit);
 
 struct CacheInfo
 {
@@ -43,4 +58,5 @@ CacheStats GetCacheStats();
 // lifecycle, not from a rendering API or the offline CLI. No file overwrites.
 void StartBackgroundWarmup(const std::filesystem::path& dataRoot, Options options);
 void StopBackgroundWarmup();
+bool BackgroundWarmupActive();
 } // namespace mu::hd

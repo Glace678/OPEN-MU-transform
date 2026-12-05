@@ -1,0 +1,14 @@
+{
+  "textures": 121,
+  "count_by_method": {
+    "imagegen-registered": 112,
+    "deterministic": 9
+  },
+  "reference_statuses": {
+    "accepted": 112,
+    "rejected": 26
+  },
+  "models": 1324,
+  "strict_additive_black_zero": 13,
+  "strict_repeat_zero": 22
+}

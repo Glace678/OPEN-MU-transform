@@ -344,7 +344,8 @@ def _pose_check(anim, model, deformation_bound):
     return checked, deformation_bound * norm_limit
 
 
-def remaster_model(model, skeleton=None, *, preserve_meshes=(), require_skeleton=False):
+def remaster_model(model, skeleton=None, *, preserve_meshes=(), require_skeleton=False,
+                   max_triangle_growth_factor=None):
     nodes = {v.node for mesh in model.meshes for v in (*mesh.vertices, *mesh.normals)}
     external = any(b >= len(model.bones) for b in nodes)
     if (external or require_skeleton) and skeleton is None:
@@ -361,6 +362,12 @@ def remaster_model(model, skeleton=None, *, preserve_meshes=(), require_skeleton
     if face_count > MAX_TRIANGLES and old_polygons != face_count:
         raise ValueError('quad conversion exceeds global fallback shadow budget')
     remaining = max(0, MAX_TRIANGLES - face_count)
+    # Apply a caller's size budget before edge selection; rejecting a gap-free
+    # split after building it would unnecessarily discard safe geometry.
+    if max_triangle_growth_factor is not None:
+        if not 1 <= max_triangle_growth_factor <= 4:
+            raise ValueError('max_triangle_growth_factor must be between 1 and 4')
+        remaining = min(remaining, int(face_count * (max_triangle_growth_factor - 1)))
     meshes, reports = [], []
     for index, m in enumerate(model.meshes):
         locked = index in preserve_meshes
@@ -382,7 +389,7 @@ def remaster_model(model, skeleton=None, *, preserve_meshes=(), require_skeleton
     }
 
 
-def remaster_file(src, dst, *, skeleton=None):
+def remaster_file(src, dst, *, skeleton=None, max_triangle_growth_factor=None):
     src, dst = Path(src), Path(dst)
     if src.resolve() == dst.resolve() or dst.exists():
         raise ValueError(f'original or existing file will not be overwritten: {dst}')
@@ -399,7 +406,8 @@ def remaster_file(src, dst, *, skeleton=None):
         preserve = PLAYER_CLOTH_MESHES.get(stem, ())
     result, report = remaster_model(
         model, skeleton_data, preserve_meshes=preserve,
-        require_skeleton=(parent == 'player' and bool(PLAYER_PART.fullmatch(stem))))
+        require_skeleton=(parent == 'player' and bool(PLAYER_PART.fullmatch(stem))),
+        max_triangle_growth_factor=max_triangle_growth_factor)
 
     output = bmd.encode(result)
     reread = bmd.decode(output)

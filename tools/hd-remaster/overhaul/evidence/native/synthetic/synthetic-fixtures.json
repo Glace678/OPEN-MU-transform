@@ -1,0 +1,117 @@
+{
+  "ui": {
+    "renderer": "llvmpipe (LLVM 19.1.7, 256 bits)",
+    "stock": {
+      "id": 1,
+      "logical": [
+        16.0,
+        16.0
+      ],
+      "gpu": [
+        16,
+        16
+      ],
+      "mip_level_1_width": 0,
+      "wrap_s": 33071,
+      "components": 4
+    },
+    "overlay": {
+      "id": 1,
+      "logical": [
+        16.0,
+        16.0
+      ],
+      "gpu": [
+        64,
+        64
+      ],
+      "mip_level_1_width": 0,
+      "wrap_s": 33071,
+      "components": 4
+    },
+    "native_widget_bounds": [
+      [
+        24,
+        16,
+        56,
+        48
+      ],
+      [
+        24,
+        16,
+        56,
+        48
+      ]
+    ]
+  },
+  "tile": {
+    "renderer": "llvmpipe (LLVM 19.1.7, 256 bits)",
+    "stock": {
+      "id": 1,
+      "logical": [
+        16.0,
+        16.0
+      ],
+      "gpu": [
+        16,
+        16
+      ],
+      "mip_level_1_width": 0,
+      "wrap_s": 10497,
+      "components": 4
+    },
+    "overlay": {
+      "id": 1,
+      "logical": [
+        16.0,
+        16.0
+      ],
+      "gpu": [
+        64,
+        64
+      ],
+      "mip_level_1_width": 32,
+      "wrap_s": 10497,
+      "components": 4
+    },
+    "repeat_pixel_error_max_rgb": [
+      1,
+      1
+    ]
+  },
+  "additive": {
+    "renderer": "llvmpipe (LLVM 19.1.7, 256 bits)",
+    "stock": {
+      "id": 1,
+      "logical": [
+        32.0,
+        32.0
+      ],
+      "gpu": [
+        32,
+        32
+      ],
+      "mip_level_1_width": 0,
+      "wrap_s": 33071,
+      "components": 3
+    },
+    "overlay": {
+      "id": 1,
+      "logical": [
+        32.0,
+        32.0
+      ],
+      "gpu": [
+        128,
+        128
+      ],
+      "mip_level_1_width": 0,
+      "wrap_s": 33071,
+      "components": 3
+    },
+    "framebuffer_black_background_delta": [
+      0,
+      0
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "scope": "Source-level NPC dispatch and material links, not evidence that the town map itself has been remastered or rendered.",
+  "sources": ["MuMain/src/source/Engine/Object/ZzzCharacter.cpp", "MuMain/src/source/Engine/Object/ZzzOpenData.cpp", "OpenMU/src/Persistence/Initialization/Version075/NpcInitialization.cs", "OpenMU/src/Persistence/Initialization/Version095d/NpcInitialization.cs"],
+  "rows": [
+    {"npc": "Baz The Vault Keeper", "entity": "MONSTER_BAZ_THE_VAULT_KEEPER", "dispatch": "MODEL_STORAGE", "bmd": "NPC/Storage01.bmd", "planned_textures": ["NPC/upper_12.OZJ", "NPC/lower_12.OZJ", "NPC/head_12.OZJ", "NPC/treasure_chest.OZJ"]},
+    {"npc": "Potion Girl Amy", "entity": "MONSTER_POTION_GIRL_AMY", "dispatch": "MODEL_MERCHANT_GIRL_HEAD and MODEL_MERCHANT_GIRL_UPPER + 0", "bmd": "NPC/GirlHead01.bmd", "planned_textures": ["NPC/girl_b.OZJ", "NPC/girl_a.OZJ used by GirlUpper01 secondary slot"]},
+    {"npc": "Pet Trainer", "entity": "MONSTER_PET_TRAINER", "dispatch": "MODEL_NPC_BREEDER", "bmd": "NPC/Breeder.bmd", "planned_textures": ["NPC/birdnpc.OZJ", "NPC/dksbody.OZT"]},
+    {"npc": "Eo the Craftsman", "entity": "MONSTER_EO_THE_CRAFTSMAN", "dispatch": "MODEL_ELF_MERCHANT", "bmd": "NPC/ElfMerchant01.bmd", "planned_textures": ["NPC/ob.OZJ"]},
+    {"npc": "Caren the Barmaid", "entity": "MONSTER_CAREN_THE_BARMAID", "dispatch": "MODEL_SNOW_MERCHANT", "bmd": "NPC/SnowMerchant01.bmd", "planned_textures": ["NPC/magic_shop01b.OZJ"]},
+    {"npc": "Izabel The Wizard", "entity": "MONSTER_IZABEL_THE_WIZARD", "dispatch": "MODEL_SNOW_WIZARD", "bmd": "NPC/SnowWizard01.bmd", "planned_textures": ["NPC/snows.OZJ"]},
+    {"npc": "Zienna The Weapons Merchant", "entity": "MONSTER_ZIENNA_THE_WEAPONS_MERCHANT", "dispatch": "MODEL_SNOW_SMITH", "bmd": "NPC/SnowSmith01.bmd", "planned_textures": ["NPC/snow_girl.OZJ"]},
+    {"npc": "Sevina the Priestess", "entity": "MONSTER_SEVINA_THE_PRIESTESS", "dispatch": "MODEL_NPC_SEVINA", "bmd": "NPC/Sevina01.bmd", "planned_textures": ["NPC/sebina.OZJ"]},
+    {"npc": "Thompson the Merchant", "entity": "MONSTER_THOMPSON_THE_MERCHANT", "dispatch": "MODEL_DEVIAS_TRADER", "bmd": "NPC/DeviasTrader01.bmd", "planned_textures": ["NPC/man.OZJ"]},
+    {"npc": "Elf Lala", "entity": "MONSTER_ELF_LALA", "dispatch": "MODEL_ELF_WIZARD", "bmd": "NPC/ElfWizard01.bmd", "planned_textures": [], "note": "Lala is not Eo or the ob.OZJ route. The rectangular ElfWizard texture set was not counted in this square-atlas batch."}
+  ]
+}
