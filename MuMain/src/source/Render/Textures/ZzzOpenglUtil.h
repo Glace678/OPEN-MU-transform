@@ -107,7 +107,7 @@ int                            GetFPSLimit();
 Core::Time::DisplayRefreshRate GetDisplayRefreshRate();
 
 // Present the current GL frame via SDL (replaces the Win32 ::SwapBuffers, #442).
-void PlatformSwapBuffers();
+void PlatformSwapBuffers(bool completeScene = false);
 
 void        UpdateMousePositionn();
 inline void TEXCOORD(float* c, float u, float v)

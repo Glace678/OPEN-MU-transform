@@ -34,4 +34,355 @@
   <data name="SkillCooldownSeconds" xml:space="preserve">
     <value>Thời gian hồi chiêu: %.1f giây</value>
   </data>
+  <data name="OptionsDisplay" xml:space="preserve">
+    <value>Hiển thị</value>
+  </data>
+  <data name="OptionsInterface" xml:space="preserve">
+    <value>Âm thanh và giao diện</value>
+  </data>
+  <data name="OptionsController" xml:space="preserve">
+    <value>Tay cầm</value>
+  </data>
+  <data name="OptionsBindings" xml:space="preserve">
+    <value>Gán nút</value>
+  </data>
+  <data name="OptionsFontSize" xml:space="preserve">
+    <value>Cỡ chữ</value>
+  </data>
+  <data name="OptionsCompact" xml:space="preserve">
+    <value>Nhỏ gọn</value>
+  </data>
+  <data name="OptionsStandard" xml:space="preserve">
+    <value>Chuẩn</value>
+  </data>
+  <data name="OptionsLarge" xml:space="preserve">
+    <value>Lớn</value>
+  </data>
+  <data name="OptionsCapture" xml:space="preserve">
+    <value>Nhấn nút trên tay cầm hoặc Esc để hủy.</value>
+  </data>
+  <data name="OptionsSwapped" xml:space="preserve">
+    <value>Đã hoán đổi nút</value>
+  </data>
+  <data name="ActualFrameRate" xml:space="preserve">
+    <value>FPS thực tế</value>
+  </data>
+  <data name="Automatic Attack" xml:space="preserve">
+    <value>Tự động tấn công</value>
+  </data>
+  <data name="AverageFrameRate" xml:space="preserve">
+    <value>FPS trung bình</value>
+  </data>
+  <data name="Beep sound for whispering" xml:space="preserve">
+    <value>Âm báo khi nhận tin nhắn riêng</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>Hủy</value>
+  </data>
+  <data name="Close388" xml:space="preserve">
+    <value>Đóng</value>
+  </data>
+  <data name="CombatHaptics" xml:space="preserve">
+    <value>Rung khi chiến đấu</value>
+  </data>
+  <data name="Confirm" xml:space="preserve">
+    <value>Xác nhận</value>
+  </data>
+  <data name="CurrentMapping" xml:space="preserve">
+    <value>Thiết lập nút hiện tại</value>
+  </data>
+  <data name="DisplayNativeMaximum" xml:space="preserve">
+    <value>Mức tối đa của màn hình</value>
+  </data>
+  <data name="DisplayRefreshRate" xml:space="preserve">
+    <value>Tần số quét màn hình</value>
+  </data>
+  <data name="DisplaySettingsConfirmation" xml:space="preserve">
+    <value>Giữ cài đặt màn hình này? Sẽ hoàn nguyên sau %d giây.</value>
+  </data>
+  <data name="+Effect limitation" xml:space="preserve">
+    <value>Giới hạn hiệu ứng</value>
+  </data>
+  <data name="EffectiveFrameRate" xml:space="preserve">
+    <value>Giới hạn FPS có hiệu lực</value>
+  </data>
+  <data name="FollowDisplay" xml:space="preserve">
+    <value>Theo tần số màn hình</value>
+  </data>
+  <data name="FrameLimitBackground" xml:space="preserve">
+    <value>Giới hạn khi chạy nền</value>
+  </data>
+  <data name="FrameLimitDisplayFallback" xml:space="preserve">
+    <value>Không đọc được tần số: dùng 60 Hz</value>
+  </data>
+  <data name="FrameLimitFrameLimiter" xml:space="preserve">
+    <value>Bộ giới hạn FPS</value>
+  </data>
+  <data name="FrameLimitPerformanceOrExternal" xml:space="preserve">
+    <value>Hiệu năng hoặc giới hạn bên ngoài</value>
+  </data>
+  <data name="FrameLimitUnevenVSync" xml:space="preserve">
+    <value>Nhịp đồng bộ dọc không đều</value>
+  </data>
+  <data name="FrameLimitVerticalSync" xml:space="preserve">
+    <value>Đồng bộ dọc</value>
+  </data>
+  <data name="FrameRate" xml:space="preserve">
+    <value>Tốc độ khung hình</value>
+  </data>
+  <data name="GamepadActionCancel" xml:space="preserve">
+    <value>Hủy / quay lại</value>
+  </data>
+  <data name="GamepadActionConfirm" xml:space="preserve">
+    <value>Xác nhận / tương tác</value>
+  </data>
+  <data name="GamepadActionContext" xml:space="preserve">
+    <value>Thao tác theo ngữ cảnh</value>
+  </data>
+  <data name="GamepadActionHelper" xml:space="preserve">
+    <value>Trợ lý MU</value>
+  </data>
+  <data name="GamepadActionLockTarget" xml:space="preserve">
+    <value>Khóa mục tiêu</value>
+  </data>
+  <data name="GamepadActionMap" xml:space="preserve">
+    <value>Bản đồ</value>
+  </data>
+  <data name="GamepadActionMenu" xml:space="preserve">
+    <value>Menu hệ thống</value>
+  </data>
+  <data name="GamepadActionNextSkill" xml:space="preserve">
+    <value>Kỹ năng kế tiếp</value>
+  </data>
+  <data name="GamepadActionNextTarget" xml:space="preserve">
+    <value>Mục tiêu kế tiếp</value>
+  </data>
+  <data name="GamepadActionPreviousSkill" xml:space="preserve">
+    <value>Kỹ năng trước</value>
+  </data>
+  <data name="GamepadActionPrimaryAttack" xml:space="preserve">
+    <value>Đánh thường</value>
+  </data>
+  <data name="GamepadActionUseSkill" xml:space="preserve">
+    <value>Dùng kỹ năng hiện tại</value>
+  </data>
+  <data name="GamepadEnabled" xml:space="preserve">
+    <value>Bật tay cầm</value>
+  </data>
+  <data name="HapticIntensity" xml:space="preserve">
+    <value>Cường độ rung</value>
+  </data>
+  <data name="Haptics" xml:space="preserve">
+    <value>Rung</value>
+  </data>
+  <data name="InvertPointerY" xml:space="preserve">
+    <value>Đảo trục Y của con trỏ</value>
+  </data>
+  <data name="KeepDisplaySettings" xml:space="preserve">
+    <value>Giữ (A / Enter)</value>
+  </data>
+  <data name="Language" xml:space="preserve">
+    <value>Ngôn ngữ</value>
+  </data>
+  <data name="LimitReason" xml:space="preserve">
+    <value>Lý do giới hạn</value>
+  </data>
+  <data name="LongRumbleTest" xml:space="preserve">
+    <value>Thử rung dài</value>
+  </data>
+  <data name="Music volume" xml:space="preserve">
+    <value>Âm lượng nhạc</value>
+  </data>
+  <data name="No" xml:space="preserve">
+    <value>Không</value>
+  </data>
+  <data name="OnePercentLow" xml:space="preserve">
+    <value>FPS thấp nhất 1%</value>
+  </data>
+  <data name="Option385" xml:space="preserve">
+    <value>Cài đặt</value>
+  </data>
+  <data name="PhysicalControl" xml:space="preserve">
+    <value>Nút trên tay cầm</value>
+  </data>
+  <data name="PointerSpeed" xml:space="preserve">
+    <value>Tốc độ con trỏ</value>
+  </data>
+  <data name="Render full effects" xml:space="preserve">
+    <value>Hiển thị đầy đủ hiệu ứng</value>
+  </data>
+  <data name="RequestedFrameRate" xml:space="preserve">
+    <value>Giới hạn FPS đã chọn</value>
+  </data>
+  <data name="Resolution" xml:space="preserve">
+    <value>Độ phân giải</value>
+  </data>
+  <data name="RestartLanguageMessage" xml:space="preserve">
+    <value>Ngôn ngữ của NPC, nhiệm vụ, vật phẩm và kỹ năng sẽ đổi sau khi khởi động lại. Khởi động lại ngay?</value>
+  </data>
+  <data name="RestartRequiredTitle" xml:space="preserve">
+    <value>Đã đổi ngôn ngữ</value>
+  </data>
+  <data name="RestoreDefaultMapping" xml:space="preserve">
+    <value>Khôi phục nút mặc định</value>
+  </data>
+  <data name="RevertDisplaySettings" xml:space="preserve">
+    <value>Hoàn nguyên (B / Esc)</value>
+  </data>
+  <data name="RumbleUnsupported" xml:space="preserve">
+    <value>Tay cầm này không hỗ trợ rung</value>
+  </data>
+  <data name="ShortRumbleTest" xml:space="preserve">
+    <value>Thử rung ngắn</value>
+  </data>
+  <data name="Slide Help" xml:space="preserve">
+    <value>Hiện hướng dẫn</value>
+  </data>
+  <data name="Sound volume" xml:space="preserve">
+    <value>Âm lượng hiệu ứng</value>
+  </data>
+  <data name="StickDeadZone" xml:space="preserve">
+    <value>Vùng chết cần analog</value>
+  </data>
+  <data name="TransactionHaptics" xml:space="preserve">
+    <value>Rung khi giao dịch</value>
+  </data>
+  <data name="TriggerDeadZone" xml:space="preserve">
+    <value>Vùng chết cò</value>
+  </data>
+  <data name="UIHaptics" xml:space="preserve">
+    <value>Rung trong giao diện</value>
+  </data>
+  <data name="VerticalSync" xml:space="preserve">
+    <value>Đồng bộ dọc</value>
+  </data>
+  <data name="Windowed mode" xml:space="preserve">
+    <value>Chế độ cửa sổ</value>
+  </data>
+  <data name="Yes" xml:space="preserve">
+    <value>Có</value>
+  </data>
+  <data name="Key Function" xml:space="preserve">
+    <value>Phím tắt</value>
+  </data>
+  <data name="Chatting Instructions" xml:space="preserve">
+    <value>Lệnh trò chuyện</value>
+  </data>
+  <data name="TutorialTitle" xml:space="preserve">
+    <value>Hướng dẫn bắt đầu</value>
+  </data>
+  <data name="F8 - Toggle Monster HP Bar" xml:space="preserve">
+    <value>F8: Bật/tắt thanh máu quái</value>
+  </data>
+  <data name="F9 - Toggle 3D Camera" xml:space="preserve">
+    <value>F9: Bật/tắt camera 3D</value>
+  </data>
+  <data name="F10 - Lock / Unlock Camera Zoom" xml:space="preserve">
+    <value>F10: Khóa/mở thu phóng</value>
+  </data>
+  <data name="F11 - Reset Camera View" xml:space="preserve">
+    <value>F11: Đặt lại góc nhìn</value>
+  </data>
+  <data name="Home - Toggle MU Helper" xml:space="preserve">
+    <value>Home: Bật/tắt Trợ lý MU</value>
+  </data>
+  <data name="JToggleChatCommands" xml:space="preserve">
+    <value>J: Hiện/ẩn lệnh trò chuyện</value>
+  </data>
+  <data name="GamepadActionQuickItem1" xml:space="preserve">
+    <value>Vật phẩm nhanh 1</value>
+  </data>
+  <data name="GamepadActionQuickItem2" xml:space="preserve">
+    <value>Vật phẩm nhanh 2</value>
+  </data>
+  <data name="GamepadActionQuickItem3" xml:space="preserve">
+    <value>Vật phẩm nhanh 3</value>
+  </data>
+  <data name="GamepadActionQuickItem4" xml:space="preserve">
+    <value>Vật phẩm nhanh 4</value>
+  </data>
+  <data name="F1 : Help On/Off" xml:space="preserve">
+    <value>F1: Bật/tắt trợ giúp</value>
+  </data>
+  <data name="F2 : Chat window on/off" xml:space="preserve">
+    <value>F2: Bật/tắt trò chuyện</value>
+  </data>
+  <data name="F3 : Whisper Mode window on/off" xml:space="preserve">
+    <value>F3: Bật/tắt tin nhắn riêng</value>
+  </data>
+  <data name="F4 : Adjust Chat Window size" xml:space="preserve">
+    <value>F4: Đổi kích cỡ cửa sổ chat</value>
+  </data>
+  <data name="Enter: Chatting Mode" xml:space="preserve">
+    <value>Enter: Trò chuyện</value>
+  </data>
+  <data name="C : Character Info" xml:space="preserve">
+    <value>C: Thông tin nhân vật</value>
+  </data>
+  <data name="I,V : Inventory" xml:space="preserve">
+    <value>I / V: Túi đồ</value>
+  </data>
+  <data name="P : Party Window" xml:space="preserve">
+    <value>P: Tổ đội</value>
+  </data>
+  <data name="G : Guild Window" xml:space="preserve">
+    <value>G: Bang hội</value>
+  </data>
+  <data name="Q : Use Healing Potion" xml:space="preserve">
+    <value>Q: Dùng bình máu</value>
+  </data>
+  <data name="W : Use Mana Potion" xml:space="preserve">
+    <value>W: Dùng bình năng lượng</value>
+  </data>
+  <data name="E : Use Antidote" xml:space="preserve">
+    <value>E: Dùng thuốc giải độc</value>
+  </data>
+  <data name="Shift: Character lockup key" xml:space="preserve">
+    <value>Shift: Khóa nhân vật</value>
+  </data>
+  <data name="Ctrl+Num: Set hot keys for skills" xml:space="preserve">
+    <value>Ctrl+Num: Gán phím tắt</value>
+  </data>
+  <data name="Num: Use skill hot keys" xml:space="preserve">
+    <value>Num: Dùng kỹ năng</value>
+  </data>
+  <data name="Alt: Show dropped items" xml:space="preserve">
+    <value>Alt: Hiện vật phẩm rơi</value>
+  </data>
+  <data name="Alt+items: Select items in primary order" xml:space="preserve">
+    <value>Alt+Item: Ưu tiên chọn vật phẩm</value>
+  </data>
+  <data name="Ctrl+Click: PvP mode, attack other players" xml:space="preserve">
+    <value>Ctrl+Click: Tấn công người chơi</value>
+  </data>
+  <data name="Print Screen: Save screenshots" xml:space="preserve">
+    <value>Print Screen: Lưu ảnh chụp</value>
+  </data>
+  <data name="TutorialDesktopControls" xml:space="preserve">
+    <value>Chuột: nhấp trái để di chuyển hoặc tương tác; nhấp phải để dùng kỹ năng và vật phẩm.</value>
+  </data>
+  <data name="TutorialKeyboardControls" xml:space="preserve">
+    <value>Bàn phím: Q/W/E dùng bình; 1–0 chọn kỹ năng; Ctrl+số gán kỹ năng.</value>
+  </data>
+  <data name="TutorialTouchControls" xml:space="preserve">
+    <value>Cảm ứng: chạm hoặc nhấn giữ rồi kéo để thao tác; chạm hai lần vào vùng hành động để nhấp phải.</value>
+  </data>
+  <data name="TutorialTouchGestures" xml:space="preserve">
+    <value>Vuốt ngang bằng hai ngón để đổi kỹ năng, chụm/mở để thu phóng. Vuốt ba ngón để mở bản đồ hoặc cài đặt.</value>
+  </data>
+  <data name="TutorialGamepadControls" xml:space="preserve">
+    <value>Tay cầm: cần trái để di chuyển; A xác nhận, B hủy, LB/RB đổi kỹ năng và phím hướng dùng vật phẩm nhanh.</value>
+  </data>
+  <data name="TutorialGamepadSettings" xml:space="preserve">
+    <value>Trong cài đặt, bạn có thể đổi nút, chỉnh vùng chết, tốc độ con trỏ và độ rung.</value>
+  </data>
+  <data name="TutorialPaging" xml:space="preserve">
+    <value>F1 hoặc A để tiếp tục; PageUp/PageDown hoặc LB/RB để chuyển trang; Esc hoặc B để đóng.</value>
+  </data>
+  <data name="TutorialWelcome" xml:space="preserve">
+    <value>Chào mừng đến với thế giới MU! Hãy cùng làm quen các thao tác cơ bản. Nhấn Esc để bỏ qua; bạn có thể mở lại từ menu.</value>
+  </data>
+  <data name="TutorialFinish" xml:space="preserve">
+    <value>Bạn đã sẵn sàng! Hãy trò chuyện với NPC để nhận nhiệm vụ và ra ngoài thành đánh quái. Chúc bạn phiêu lưu vui vẻ!</value>
+  </data>
 </root>

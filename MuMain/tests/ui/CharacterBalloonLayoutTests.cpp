@@ -6,10 +6,10 @@ using UI::CharacterSelection::LayoutBalloon;
 TEST_CASE("character balloons fit content rather than a 118-art-pixel minimum")
 {
     const auto layout = LayoutBalloon(2400, 1080, 3.75f, 2.25f, 1200, 550, 85, 22, 245);
-    CHECK(layout.width == 165);
+    CHECK(layout.width == 120);
     CHECK(layout.width < 245);
     CHECK(layout.lineHeight == 27);
-    CHECK(layout.height == 109);
+    CHECK(layout.height == 95);
 }
 
 TEST_CASE("long translated character labels cannot overlap adjacent panels")

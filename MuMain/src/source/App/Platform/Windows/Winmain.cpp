@@ -1,6 +1,8 @@
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
 #include "stdafx.h"
+#include "Core/Text/UIFontMetrics.h"
+#include "Render/Core/FramePresentation.h"
 #include "Core/Platform/PlatformDetect.h"
 #include "Core/Input/FocusNavigator.h"
 #include "Core/Input/Input.h"
@@ -325,7 +327,7 @@ static void MaybeCaptureFrame()
 // SDL_GL_SwapWindow instead of the Win32 ::SwapBuffers (issue #442). This is the one place all
 // of this file's/LoadingScene.cpp's/SceneManager.cpp's/UIMng.cpp's present call sites funnel
 // through, so branching here (rather than at each call site) covers all of them uniformly.
-void PlatformSwapBuffers()
+void PlatformSwapBuffers(bool completeScene)
 {
     if (g_sdlWindow)
     {
@@ -333,11 +335,21 @@ void PlatformSwapBuffers()
         // the frame's last batch would otherwise sit unsubmitted until some later frame. Every
         // swap path in the tree funnels through here (SceneManager, LoadingScene, UIMng), which
         // makes this the one place that cannot be missed.
-        IR::Flush();
+        Render::Presentation::Submit(
+            completeScene, [] { IR::Flush(); },
+            [] {
+                if (!GrabEnable)
+                    return;
+                int width = 0, height = 0;
+                SDL_GetWindowSizeInPixels(g_sdlWindow, &width, &height);
+                CapturePendingScreenshot(width, height);
+            },
+            [] {
 #if defined(MU_ENABLE_FRAMEBUFFER_CAPTURE_TESTS)
-        MaybeCaptureFrame();
+                MaybeCaptureFrame();
 #endif
-        SDL_GL_SwapWindow(g_sdlWindow);
+                SDL_GL_SwapWindow(g_sdlWindow);
+            });
     }
 }
 
@@ -373,7 +385,7 @@ Core::Time::DisplayRefreshRate GetDisplayRefreshRate()
     return result;
 }
 
-static Core::Time::DisplayRefreshRate GetMaximumRefreshForResolution(int windowWidth, int windowHeight)
+Core::Time::DisplayRefreshRate GetMaximumDisplayRefreshRate()
 {
     Core::Time::DisplayRefreshRate result = GetDisplayRefreshRate();
     if (!g_sdlWindow)
@@ -390,11 +402,12 @@ static Core::Time::DisplayRefreshRate GetMaximumRefreshForResolution(int windowW
     if (!modes)
         return result;
 
-    double maximumHertz = 0.0;
+    double maximumHertz = result.detected ? result.hertz : 0.0;
     for (int i = 0; i < modeCount; ++i)
     {
         const SDL_DisplayMode* mode = modes[i];
-        if (!mode || mode->w != windowWidth || mode->h != windowHeight)
+        // A dual-mode panel can advertise its peak at a lower resolution. Window size is not a monitor mode.
+        if (!mode)
             continue;
 
         const double hertz = mode->refresh_rate_denominator > 0
@@ -408,28 +421,6 @@ static Core::Time::DisplayRefreshRate GetMaximumRefreshForResolution(int windowW
         return {maximumHertz, true};
 
     return result;
-}
-
-Core::Time::DisplayRefreshRate GetMaximumDisplayRefreshRate()
-{
-    if (!g_sdlWindow)
-        return GetDisplayRefreshRate();
-
-    int width  = 0;
-    int height = 0;
-    SDL_GetWindowSize(g_sdlWindow, &width, &height);
-    if ((SDL_GetWindowFlags(g_sdlWindow) & SDL_WINDOW_FULLSCREEN) == 0)
-    {
-        const SDL_DisplayID display = SDL_GetDisplayForWindow(g_sdlWindow);
-        // Window client dimensions are not monitor modes.
-        if (const SDL_DisplayMode* desktop =
-                SDL_GetDesktopDisplayMode(display != 0 ? display : SDL_GetPrimaryDisplay()))
-        {
-            width  = desktop->w;
-            height = desktop->h;
-        }
-    }
-    return GetMaximumRefreshForResolution(width, height);
 }
 
 int GetFPSLimit()
@@ -1387,11 +1378,12 @@ void UpdateGamepadInput()
 #endif
     static FocusNavigationRepeater focusRepeater;
     const Uint32                   physicalButtons = SDL_GetMouseState(nullptr, nullptr);
+    const bool                     recording       = g_pOption && g_pOption->IsRecordingMapping();
     const bool                     shortcutCaptured =
-        UI::Controller::ControllerShortcuts::Instance().Update(frame, context, nowMs, inputAvailable);
-    const bool keyboardCaptured =
-        shortcutCaptured || UI::Controller::ControllerKeyboard::Instance().Update(
-                                frame, CUITextInputBox::GetFocusedPortable(), nowMs, gamepad, inputAvailable);
+        !recording && UI::Controller::ControllerShortcuts::Instance().Update(frame, context, nowMs, inputAvailable);
+    const bool keyboardCaptured = recording || shortcutCaptured ||
+                                  UI::Controller::ControllerKeyboard::Instance().Update(
+                                      frame, CUITextInputBox::GetFocusedPortable(), nowMs, gamepad, inputAvailable);
     if (inputOwnershipChanged)
     {
         g_pNewKeyInput->ResetKeyStates();
@@ -1536,7 +1528,9 @@ void UpdateGamepadInput()
     auto&      focusNavigator      = Core::Input::FocusNavigator::Instance();
     const bool focusNavigationHeld = uiContext && FocusNavigationRepeater::IsHeld(frame);
     const auto focusDirection      = focusRepeater.Update(frame, nowMs, uiContext);
-    const bool focusMoved          = focusDirection.has_value() && focusNavigator.Move(*focusDirection);
+    const bool handledByOption = focusDirection && g_pOption && g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_OPTION) &&
+                                 g_pOption->NavigateList(*focusDirection);
+    const bool focusMoved = focusDirection && !handledByOption && focusNavigator.Move(*focusDirection);
     if (focusMoved || focusNavigationHeld)
     {
         if (const auto focused = focusNavigator.Current())
@@ -1573,11 +1567,6 @@ void UpdateGamepadInput()
     Core::Input::SetVirtualKeyDown(VK_RBUTTON, desiredRight);
     Core::Input::SetVirtualKeyDown(VK_ESCAPE, Action(frame, Core::Input::InputAction::Cancel).down ||
                                                   Action(frame, Core::Input::InputAction::Menu).down);
-    const bool confirmDisplayChange = g_pOption != nullptr && g_pOption->IsDisplayChangePending() &&
-                                      Action(frame, Core::Input::InputAction::Confirm).down;
-    Core::Input::SetVirtualKeyDown(VK_RETURN, confirmDisplayChange);
-    if (confirmDisplayChange)
-        SetEnterPressed(true);
     Core::Input::SetVirtualKeyDown(VK_TAB, Action(frame, Core::Input::InputAction::Map).down);
     Core::Input::SetVirtualKeyDown(VK_HOME, Action(frame, Core::Input::InputAction::AutoMove).down);
 
@@ -2106,6 +2095,7 @@ void HandleWindowResize(int width, int height)
     if (sizeChanged && g_hFont != nullptr)
     {
         ReinitializeFonts();
+        CInput::Instance().Create(g_hWnd, WindowWidth, WindowHeight);
         // Refresh sprites that persist across scenes (world item labels,
         // balloons, in-world effects) before scene owners reposition/recreate.
         CSprite::RefreshAllResolutionScales();
@@ -2189,7 +2179,11 @@ void ToggleFullscreenMode()
 void HandleFocusChange(bool active)
 {
     if (!active)
+    {
         g_MessageBox->CancelPointerInput();
+        if (g_pOption && g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_OPTION))
+            g_pOption->OnFocusLost();
+    }
     if (!active)
         Core::Input::ClearKeyboardPresses();
     Core::Input::GamepadService::Instance().OnFocusChanged(active);
@@ -2619,6 +2613,8 @@ MSG MainLoop()
                 case SDL_EVENT_WINDOW_EXPOSED:
                     SyncWindowSizeFromSDL();
                     break;
+                case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
+                case SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED:
                 case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
                     ApplyFrameTimingConfiguration(g_bWndActive);
                     SyncWindowSizeFromSDL();
@@ -2738,38 +2734,18 @@ MSG MainLoop()
 
 namespace
 {
-// The whole interface is authored in a 640x480 reference space and stretched
-// by g_fScreenRate; the text buffer is full-window-resolution. A glyph that is
-// N px tall in the reference must therefore be N*rate px to keep its on-screen
-// proportion -- this is what makes text grow when the window is enlarged and
-// shrink when it is dragged smaller, and keeps every label centered/aligned
-// with its UI art at any size. (The old fixed 1px-per-200px slope left text at
-// ~6 reference px on large windows: tiny copyright/options text that looked
-// offset from its row.)
-constexpr int BASE_FONT_HEIGHT     = 12;  // reference UI font (480px-tall space)
-constexpr int BASE_FIX_FONT_HEIGHT = 14;  // reference fixed-width/label font
-constexpr int MIN_FONT_HEIGHT      = 9;   // floor for unusually small windows
-
 struct FontSizes
 {
     int uiFontSize;
     int fixFontSize;
 };
 
-int ScaleReferenceFontHeight(int referenceHeight)
-{
-    const float verticalScale = (g_fScreenRate_y > 0.0f) ? g_fScreenRate_y : 1.0f;
-    int         scaled        = static_cast<int>(std::lround(referenceHeight * verticalScale));
-    if (scaled < MIN_FONT_HEIGHT)
-        scaled = MIN_FONT_HEIGHT;
-    return scaled;
-}
-
 FontSizes CalculateFontSizes()
 {
-    FontHeight              = ScaleReferenceFontHeight(BASE_FONT_HEIGHT);
-    const int fixFontHeight = ScaleReferenceFontHeight(BASE_FIX_FONT_HEIGHT);
-    return {FontHeight - 1, fixFontHeight - 1};
+    const int preset  = GameConfig::GetInstance().GetUIFontSize();
+    const int regular = Core::Text::UIPixelHeight(preset, g_fScreenRate_y);
+    FontHeight        = regular + 1;  // legacy text buffer/line advance includes a 1 px gutter
+    return {regular, Core::Text::UIPixelHeight(preset, g_fScreenRate_y, true)};
 }
 
 void CreateNewFonts(FontSizes sizes)
@@ -2825,7 +2801,6 @@ void ReinitializeFonts()
     if (hOldFixFont)
         DeleteObject(hOldFixFont);
 
-    CInput::Instance().Create(g_hWnd, WindowWidth, WindowHeight);
     RefreshInventoryEquipmentSlots();
     // Text fields render through g_pRenderText and resolve their font by kind
     // each frame, so they need no per-control rebuild after a resolution change.
@@ -3847,6 +3822,13 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     }
     CreateNewFonts(CalculateFontSizes());
 
+#if defined(MU_OPTIONS_RENDER_PROOF)
+    if (std::getenv("MU_OPTIONS_RENDER_PROOF"))
+    {
+        extern int RunOptionsRenderProof();
+        return RunOptionsRenderProof();
+    }
+#endif
     // The diagnostics clearly distinguish packaged pixel glyphs from host UI.
     g_ErrorReport.AddSeparator();
     g_ErrorReport.WriteFontInfo();

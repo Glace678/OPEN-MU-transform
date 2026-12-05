@@ -499,26 +499,26 @@
     <comment>legacy_id=123</comment>
   </data>
   <data name="F4 : Adjust Chat Window size" xml:space="preserve">
-    <value>F4 : 調整聊天視窗大小</value>
+    <value>F4：調整聊天視窗大小</value>
     <comment>legacy_id=124</comment>
   </data>
   <data name="F8 - Toggle Monster HP Bar" xml:space="preserve">
-    <value>F8 - 開啟/關閉怪物血條</value>
+    <value>F8：開啟/關閉怪物血條</value>
   </data>
   <data name="F9 - Toggle 3D Camera" xml:space="preserve">
-    <value>F9 - 切換 3D 攝影機</value>
+    <value>F9：切換 3D 攝影機</value>
   </data>
   <data name="F10 - Lock / Unlock Camera Zoom" xml:space="preserve">
-    <value>F10 - 鎖定 / 解鎖攝影機縮放</value>
+    <value>F10：鎖定 / 解鎖攝影機縮放</value>
   </data>
   <data name="F11 - Reset Camera View" xml:space="preserve">
-    <value>F11 - 重置攝影機視角</value>
+    <value>F11：重置攝影機視角</value>
   </data>
   <data name="Home - Toggle MU Helper" xml:space="preserve">
-    <value>Home - 切換 MU Helper</value>
+    <value>Home：切換 MU Helper</value>
   </data>
   <data name="Enter: Chatting Mode" xml:space="preserve">
-    <value>進入：聊天模式</value>
+    <value>Enter：聊天模式</value>
     <comment>legacy_id=125</comment>
   </data>
   <data name="C : Character Info" xml:space="preserve">
@@ -530,7 +530,7 @@
     <comment>legacy_id=127</comment>
   </data>
   <data name="P : Party Window" xml:space="preserve">
-    <value>P : 派對窗口</value>
+    <value>P：派對窗口</value>
     <comment>legacy_id=128</comment>
   </data>
   <data name="G : Guild Window" xml:space="preserve">
@@ -13377,5 +13377,35 @@
   </data>
   <data name="SkillCooldownSeconds" xml:space="preserve">
     <value>冷卻時間：%.1f 秒</value>
+  </data>
+  <data name="OptionsDisplay" xml:space="preserve">
+    <value>顯示與畫面</value>
+  </data>
+  <data name="OptionsInterface" xml:space="preserve">
+    <value>音效與介面</value>
+  </data>
+  <data name="OptionsController" xml:space="preserve">
+    <value>手把與震動</value>
+  </data>
+  <data name="OptionsBindings" xml:space="preserve">
+    <value>按鍵對應</value>
+  </data>
+  <data name="OptionsFontSize" xml:space="preserve">
+    <value>介面字級</value>
+  </data>
+  <data name="OptionsCompact" xml:space="preserve">
+    <value>精簡</value>
+  </data>
+  <data name="OptionsStandard" xml:space="preserve">
+    <value>標準</value>
+  </data>
+  <data name="OptionsLarge" xml:space="preserve">
+    <value>較大</value>
+  </data>
+  <data name="OptionsCapture" xml:space="preserve">
+    <value>請按下要綁定的手把按鍵，或按 Esc 取消。</value>
+  </data>
+  <data name="OptionsSwapped" xml:space="preserve">
+    <value>已互換按鍵</value>
   </data>
 </root>

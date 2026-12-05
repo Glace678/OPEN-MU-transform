@@ -12,7 +12,13 @@
 #include "UI/NewUI/Widgets/NewUIComboBox.h"
 #include "Core/Input/GamepadTypes.h"
 
+#include "UI/NewUI/Options/OptionsLayout.h"
+#include "Core/Input/FocusNavigator.h"
+#include "Core/Time/FrameClock.h"
 #include <cstdint>
+#include <string>
+#include <vector>
+#include <array>
 
 namespace SEASON3B
 {
@@ -73,140 +79,83 @@ public:
     bool GetRenderAllEffects();
     bool IsDisplayChangePending() const { return m_bDisplayChangePending; }
 
-private:
-    void LoadImages();
-    void UnloadImages();
-
-    void SetButtonInfo();
-
-    void RenderFrame();
-    void RenderContents();
-    void RenderButtons();
-
-    // UpdateMouseEvent helpers
-    bool            ProcessMouseEvent();
-    void            RegisterFocusNodes();
-    void            RegisterStandardFocusNodes();
-    void            RegisterDisplayConfirmationFocusNodes();
-    void            RegisterRestartPromptFocusNodes();
-    void            HandleFocusedAdjustment();
-    void            RememberCurrentFocus();
-    void            FocusOptionControl(std::uint32_t focusId);
-    void            UpdateMappingCapture();
-    void            ApplyCapturedMapping(int row, Core::Input::GamepadControl control);
-    void            UpdateRestartPromptMouseEvent();
-    void            AcceptRestartForLanguage();
-    void            RenderRestartPrompt();
-    void            RenderFocusHighlight();
-    CNewUIComboBox* FindOpenCombo();
-    void            HandleCheckboxInputs();
-    bool            HandleVolumeSlider(int& level, int yOffset);
-    bool HandleIntegerSlider(int& value, int minimum, int maximum, int xLocal, int yLocal, int width, int wheelStep);
-    void HandleAdvancedInputs();
-    void OnSoundVolumeChanged();
-    void OnMusicVolumeChanged();
-    void HandleRenderLevelSlider();
-    void ApplyGamepadSettings();
-    void ApplyHapticSettings();
-    void PublishSettingHaptic();
-    void BeginDisplayChange(unsigned int width, unsigned int height, bool windowed);
-    void AcceptDisplayChange();
-    void RevertDisplayChange();
-    void UpdateDisplayChange();
-    void UpdateDisplayChangeMouseEvent();
-    void RenderDisplayChangeConfirmation();
-    void PersistCurrentDisplaySettings();
+    void OnFocusLost();
+    bool NavigateList(Core::Input::FocusDirection direction);
+    bool IsRecordingMapping() const { return m_list.capture >= 0 && !m_offlineChoice; }
 
 private:
-    CNewUIManager* m_pNewUIMng;
-    POINT          m_Pos;
-
-    CNewUIButton m_BtnClose;
-
-    bool          m_bAutoAttack;
-    bool          m_bWhisperSound;
-    bool          m_bSlideHelp;
-    int           m_iVolumeLevel;  // Sound volume (0=off, 10=max)
-    int           m_iMusicLevel;   // Music volume (0=off, 10=max)
-    int           m_iRenderLevel;
-    bool          m_bRenderAllEffects;
-    int           m_iResolutionIndex;
-    bool          m_bWindowedMode;
-    int           m_iLanguageIndex;
-    int           m_iFontIndex;
-    int           m_iFrameRateIndex;
-    int           m_iFrameRateFps;     // mobile frame-rate slider: selected FPS (min..m_iFrameRateMaxFps)
-    int           m_iFrameRateMaxFps;  // mobile frame-rate slider: detected device ceiling
-    bool          m_bVSync;
-    bool          m_bGamepadEnabled;
-    int           m_iStickDeadZonePercent;
-    int           m_iTriggerDeadZonePercent;
-    int           m_iPointerSpeed;
-    bool          m_bInvertPointerY;
-    int           m_iGamepadActionIndex;
-    int           m_iGamepadControlIndex;
-    bool          m_bHapticsEnabled;
-    int           m_iHapticIntensity;
-    bool          m_bCombatHaptics;
-    bool          m_bUIHaptics;
-    bool          m_bTransactionHaptics;
-    bool          m_bDisplayChangePending    = false;
-    bool          m_bPreviousWindowedMode    = true;
-    unsigned int  m_uPreviousWindowWidth     = 0;
-    unsigned int  m_uPreviousWindowHeight    = 0;
-    std::uint64_t m_uDisplayChangeDeadlineMs = 0;
-
-    // Controller-driven Yes/No prompt for the post-language-switch restart.
-    bool m_bRestartPromptPending = false;
-    // >= 0 while waiting for a physical control to bind to this mapping row.
-    int m_iMappingCaptureRow = -1;
-
-    // Set when a combo consumes a click; swallows the rest of that mouse-hold
-    // so the release can't fall through to the Close button (see UpdateMouseEvent).
-    bool           m_bSwallowClickHold        = false;
-    std::uintptr_t m_uPreviousFocusOwner      = 0;
-    std::uint32_t  m_uPreviousFocusId         = 0;
-    std::uint32_t  m_uActiveAdjustmentFocusId = 0;
-    int            m_iHeldAdjustmentDirection = 0;
-    std::uint64_t  m_uNextAdjustmentRepeatMs  = 0;
-
-    CNewUIComboBox m_ResolutionCombo;
-    CNewUIComboBox m_LanguageCombo;
-    CNewUIComboBox m_FontCombo;
-    CNewUIComboBox m_FrameRateCombo;
-    CNewUIComboBox m_GamepadActionCombo;
-    CNewUIComboBox m_GamepadControlCombo;
-
-    void ApplyResolution();
-    int  FindCurrentResolutionIndex();
-    void InitResolutionCombo();
-    void SyncResolutionComboToWindow();
-    void ApplyWindowModeToggle();
-
-    void ApplyLanguage();
-    int  FindCurrentLanguageIndex();
-    void InitLanguageCombo();
-
-    void ApplyFont();
-    int  FindCurrentFontIndex();
-    void InitFontCombo();
-
-    void ApplyFrameRate();
-    int  FindCurrentFrameRateIndex();
-    void InitFrameRateCombo();
-
-    // Mobile (Android / HarmonyOS) frame-rate slider: 30 FPS .. device max.
-    int  DetectMaximumFrameRate() const;
-    void InitFrameRateSlider();
-    bool HandleFrameRateSlider();
-    void ApplyFrameRateSlider();
-    void RenderFrameRateSlider();
-
-    void InitGamepadMappingCombos();
-    void ApplyGamepadActionSelection();
-    void ApplyGamepadControlSelection();
-    void ResetGamepadBindings();
+    using Control              = UI::Options::Control;
+    using Tab                  = UI::Options::Tab;
+    using Rect                 = UI::Options::Rect;
+    CNewUIManager* m_pNewUIMng = nullptr;
+    POINT          m_Pos{};
+    bool           m_bAutoAttack = true, m_bWhisperSound = false, m_bSlideHelp = true;
+    bool           m_bRenderAllEffects = true, m_bWindowedMode = true, m_bDisplayChangePending = false;
+    bool           m_bPreviousWindowedMode = true, m_bRestartPromptPending = false, m_offlineChoice = false;
+    unsigned int   m_uPreviousWindowWidth = 0, m_uPreviousWindowHeight = 0;
+    std::uint64_t  m_uDisplayChangeDeadlineMs = 0, m_nextFeedback = 0, m_swapUntil = 0;
+    int m_iVolumeLevel = 0, m_iMusicLevel = 0, m_iRenderLevel = 0, m_iResolutionIndex = 0, m_iLanguageIndex = 0,
+        m_iFontIndex                           = 1;
+    int                      m_iFrameRateIndex = 0, m_maxFps = 0, m_sliderFps = 60, m_focusNext = -1, m_swappedRow = -1;
+    int                      m_focusBeforeModal = -1;
+    Tab                      m_tab                   = Tab::Display;
+    Control                  m_drag                  = Control::Count;
+    bool                     m_draggingBindingScroll = false;
+    UI::Options::BindingList m_list;
+    UI::Options::SettingsCommit   m_commit;
+    CNewUIComboBox                m_ResolutionCombo, m_LanguageCombo, m_FontCombo, m_FrameRateCombo;
+    std::vector<int>              m_rates;
+    std::vector<std::wstring>     m_rateText;
+    std::vector<const wchar_t*>   m_rateLabels;
+    std::array<const wchar_t*, 3> m_fontLabels{};
+    Rect                          at(Rect r) const { return r.offset(m_Pos.x, m_Pos.y); }
+    bool                          hit(Rect r) const;
+    void                          RegisterNode(int id, Rect r);
+    void                          RegisterFocusNodes();
+    bool                          UpdateDialog();
+    void                          DrawDialog();
+    bool                          UpdateBindings();
+    void                          DrawBindings();
+    void                          BeginBinding(int row);
+    void                          CancelBinding();
+    void                          ApplyCapturedMapping(int row, Core::Input::GamepadControl control);
+    void                          ResetGamepadBindings();
+    void                          ChooseTab(Tab tab);
+    void                          FinishEdit();
+    void                          InitCombos();
+    void                          RefreshRates(bool force = false);
+    void                          ApplyChoice(Control id);
+    CNewUIComboBox*               Combo(Control id);
+    CNewUIComboBox*               FindOpenCombo();
+    bool                          UpdateCombos();
+    bool                          UpdateRows();
+    bool                          Checked(Control id) const;
+    void                          Toggle(Control id);
+    struct Range
+    {
+        int value, min, max, step;
+    };
+    Range GetRange(Control id) const;
+    void  SetValue(Control id, int value);
+    void  DrawRows();
+    void  DrawDiagnostics();
+    void  SubmitFrameRate(Core::Time::FrameRateMode mode, int fixed);
+    void  UpdateFocus();
+    void  PublishSettingHaptic();
+    void  LoadImages();
+    void  UnloadImages();
+    void  ApplyResolution();
+    int   FindCurrentResolutionIndex();
+    void  SyncResolutionComboToWindow();
+    void  ApplyWindowModeToggle();
+    int   FindCurrentLanguageIndex();
+    void  ApplyLanguage();
+    void  BeginDisplayChange(unsigned int width, unsigned int height, bool windowed);
+    void  PersistCurrentDisplaySettings();
+    void  AcceptDisplayChange();
+    void  RevertDisplayChange();
+    void  UpdateDisplayChange();
+    void  AcceptRestartForLanguage();
 };
 }
-
-#endif  // !defined(AFX_NEWUIOPTIONWINDOW_H__1469FA1D_7C15_4AFE_AD6E_59C303E72BC0__INCLUDED_)
+#endif

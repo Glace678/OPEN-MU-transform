@@ -363,16 +363,19 @@ void RenderBoolean(int x, int y, CHAT* c)
     if (c->LifeTime[1] > 0)
     {
         g_pRenderText->SetTextColor(dwTextColor[1]);
-        g_pRenderText->RenderText(RenderPos.x, RenderPos.y, c->Text[1], RenderBoxSize.cx, iLineHeight, RT3_SORT_LEFT);
+        g_pRenderText->RenderText(RenderPos.x + 2, RenderPos.y, c->Text[1], std::max<LONG>(1, RenderBoxSize.cx - 4),
+                                  iLineHeight, RT3_SORT_LEFT_FIT);
         RenderPos.y += iLineHeight;
 
         g_pRenderText->SetTextColor(dwTextColor[0]);
-        g_pRenderText->RenderText(RenderPos.x, RenderPos.y, c->Text[0], RenderBoxSize.cx, iLineHeight);
+        g_pRenderText->RenderText(RenderPos.x + 2, RenderPos.y, c->Text[0], std::max<LONG>(1, RenderBoxSize.cx - 4),
+                                  iLineHeight, RT3_SORT_LEFT_FIT);
     }
     else if (c->LifeTime[0] > 0)
     {
         g_pRenderText->SetTextColor(dwTextColor[0]);
-        g_pRenderText->RenderText(RenderPos.x, RenderPos.y, c->Text[0], RenderBoxSize.cx, iLineHeight);
+        g_pRenderText->RenderText(RenderPos.x + 2, RenderPos.y, c->Text[0], std::max<LONG>(1, RenderBoxSize.cx - 4),
+                                  iLineHeight, RT3_SORT_LEFT_FIT);
     }
 
     if (KIND_PLAYER == c->Owner->Object.Kind && MODEL_PLAYER == c->Owner->Object.Type)

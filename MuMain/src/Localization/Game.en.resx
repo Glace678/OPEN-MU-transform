@@ -13376,4 +13376,34 @@ Can only be used from the MU Online website.</value>
   <data name="SkillCooldownSeconds" xml:space="preserve">
     <value>Cooldown: %.1f sec</value>
   </data>
+  <data name="OptionsDisplay" xml:space="preserve">
+    <value>Display</value>
+  </data>
+  <data name="OptionsInterface" xml:space="preserve">
+    <value>Audio &amp; UI</value>
+  </data>
+  <data name="OptionsController" xml:space="preserve">
+    <value>Controller</value>
+  </data>
+  <data name="OptionsBindings" xml:space="preserve">
+    <value>Bindings</value>
+  </data>
+  <data name="OptionsFontSize" xml:space="preserve">
+    <value>UI text size</value>
+  </data>
+  <data name="OptionsCompact" xml:space="preserve">
+    <value>Compact</value>
+  </data>
+  <data name="OptionsStandard" xml:space="preserve">
+    <value>Standard</value>
+  </data>
+  <data name="OptionsLarge" xml:space="preserve">
+    <value>Large</value>
+  </data>
+  <data name="OptionsCapture" xml:space="preserve">
+    <value>Press a controller button, or Esc to cancel.</value>
+  </data>
+  <data name="OptionsSwapped" xml:space="preserve">
+    <value>Bindings swapped</value>
+  </data>
 </root>

@@ -209,6 +209,8 @@ void DrawIndexed(
         0);  // GLP-16: implemented. firstIndex is an element offset, not bytes; requires a prior BindIndexBuffer call, same two-call shape as BindVertexBuffer+Draw
 
 // ---- Readback (DXP-12) ----
+// The presented window back buffer, irrespective of any previously selected read target.
+bool ReadWindowBackbuffer(int width, int height, void* outRGB);
 bool ReadDepthPixel(int x, int y, float* outDepth);  // CameraProjection::TestDepthBuffer, until DXP-16
 // outRGB: 3 bytes/pixel (matches Winmain.cpp/SceneManager.cpp's existing PPM writer -- no RGBA
 // readback caller exists). Row order is TOP-DOWN by contract (matches D3D and image-file

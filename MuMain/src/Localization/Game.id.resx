@@ -13378,4 +13378,34 @@ Hanya dapat digunakan dari website MU Online.</value>
   <data name="SkillCooldownSeconds" xml:space="preserve">
     <value>Cooldown: %.1f detik</value>
   </data>
+  <data name="OptionsDisplay" xml:space="preserve">
+    <value>Tampilan</value>
+  </data>
+  <data name="OptionsInterface" xml:space="preserve">
+    <value>Audio &amp; antarmuka</value>
+  </data>
+  <data name="OptionsController" xml:space="preserve">
+    <value>Pengontrol</value>
+  </data>
+  <data name="OptionsBindings" xml:space="preserve">
+    <value>Pemetaan</value>
+  </data>
+  <data name="OptionsFontSize" xml:space="preserve">
+    <value>Ukuran teks</value>
+  </data>
+  <data name="OptionsCompact" xml:space="preserve">
+    <value>Ringkas</value>
+  </data>
+  <data name="OptionsStandard" xml:space="preserve">
+    <value>Standar</value>
+  </data>
+  <data name="OptionsLarge" xml:space="preserve">
+    <value>Besar</value>
+  </data>
+  <data name="OptionsCapture" xml:space="preserve">
+    <value>Tekan tombol pengontrol atau Esc untuk batal.</value>
+  </data>
+  <data name="OptionsSwapped" xml:space="preserve">
+    <value>Tombol ditukar</value>
+  </data>
 </root>

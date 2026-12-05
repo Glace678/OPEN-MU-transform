@@ -14,6 +14,7 @@
 #include "Render/Core/GLProcAddress.h"
 #include "Render/Core/ImmediateRenderer.h"  // GLP-19 -- IR::Flush() before texture content changes          // BindVAO() / InvalidateVAOCache()
 #include "Core/Utilities/FrameProfiler.h"
+#include "Core/Platform/PlatformDetect.h"
 #include "Core/Utilities/Log/ErrorReport.h"
 #include <SDL3/SDL.h>
 #include <unordered_map>
@@ -457,23 +458,17 @@ size_t AppendBuffer(BufferHandle handle, const void* data, size_t sizeBytes)
     // GL_MAP_UNSYNCHRONIZED_BIT states the no-overlap invariant explicitly, so the driver
     // skips the wait. Core since GL 3.0 and therefore always present at GLP-08's GL >= 3.3
     // floor; the glBufferSubData path is kept as a fallback for a driver that fails the map.
-    bool wrote = false;
-    if (fn_glMapBufferRange && fn_glUnmapBuffer)
-    {
-        void* dst = fn_glMapBufferRange(GL_ARRAY_BUFFER, writeOffset, neededSize,
-                                        GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
-        if (dst)
-        {
-            memcpy(dst, data, sizeBytes);
-            wrote = (fn_glUnmapBuffer(GL_ARRAY_BUFFER) != GL_FALSE);
-            // A false unmap means the driver discarded the store (a GPU reset or memory
-            // event); fall through and respecify so the draw does not read stale bytes.
-        }
-    }
-    if (!wrote)
-    {
-        fn_glBufferSubData(GL_ARRAY_BUFFER, writeOffset, neededSize, data);
-    }
+    RHI::Detail::WriteMutableBufferRange(
+        data, sizeBytes,
+        [&]() -> void* {
+            return fn_glMapBufferRange && fn_glUnmapBuffer
+                       ? fn_glMapBufferRange(GL_ARRAY_BUFFER, writeOffset, neededSize,
+                                             GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT)
+                       : nullptr;
+        },
+        [] { return fn_glUnmapBuffer(GL_ARRAY_BUFFER) != GL_FALSE; },
+        [&] { fn_glBufferData(GL_ARRAY_BUFFER, capacity, nullptr, GL_STREAM_DRAW); },
+        [&] { fn_glBufferSubData(GL_ARRAY_BUFFER, writeOffset, neededSize, data); });
     FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
     fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
 
@@ -914,12 +909,17 @@ void UpdateUniformBlock(BufferHandle handle, const void* data, size_t sizeBytes)
     else
     {
         fn_glesBindBuffer(GL_UNIFORM_BUFFER, ring.bufferId);
-        RHI::Detail::WriteMutableUniformRange(
+        RHI::Detail::WriteMutableBufferRange(
             data, sizeBytes,
-            [&] { return fn_glesMapBufferRange(GL_UNIFORM_BUFFER, writeOffset, (GLsizeiptr)sizeBytes,
-                                               GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT); },
+            [&] {
+                return fn_glesMapBufferRange(GL_UNIFORM_BUFFER, writeOffset, (GLsizeiptr)sizeBytes,
+                                             GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT |
+                                                 GL_MAP_INVALIDATE_RANGE_BIT);
+            },
             [] { return fn_glesUnmapBuffer(GL_UNIFORM_BUFFER) != GL_FALSE; },
-            [&] { fn_glesBufferData(GL_UNIFORM_BUFFER, ring.segmentSize * kUboRingSegments, nullptr, GL_DYNAMIC_DRAW); },
+            [&] {
+                fn_glesBufferData(GL_UNIFORM_BUFFER, ring.segmentSize * kUboRingSegments, nullptr, GL_DYNAMIC_DRAW);
+            },
             [&] { fn_glesBufferSubData(GL_UNIFORM_BUFFER, writeOffset, (GLsizeiptr)sizeBytes, data); });
         fn_glesBindBuffer(GL_UNIFORM_BUFFER, 0);
         FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
@@ -1309,7 +1309,14 @@ bool ReadColorFramebuffer(int x, int y, int w, int h, void* outRGB)
     {
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
     }
+#if MU_PLATFORM_MOBILE
+    std::vector<unsigned char> rgba(static_cast<size_t>(w) * h * 4);
+    glReadPixels(x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    for (size_t i = 0; i < rgba.size() / 4; ++i)
+        memcpy(rows + 3 * i, rgba.data() + 4 * i, 3);
+#else
     glReadPixels(x, y, w, h, GL_RGB, GL_UNSIGNED_BYTE, rows);
+#endif
     if (prevAlignment != 1)
     {
         glPixelStorei(GL_PACK_ALIGNMENT, prevAlignment);
@@ -1326,6 +1333,33 @@ bool ReadColorFramebuffer(int x, int y, int w, int h, void* outRGB)
         memcpy(rowBottom, temp.data(), rowBytes);
     }
     return true;
+}
+
+bool ReadWindowBackbuffer(int width, int height, void* rgb)
+{
+#if MU_PLATFORM_MOBILE
+    // gl4es presents its logical default surface; don't mix its object names with native GLES.
+    return ReadColorFramebuffer(0, 0, width, height, rgb);
+#else
+    using BindFramebuffer = void(APIENTRY*)(GLenum, GLuint);
+    auto bind             = reinterpret_cast<BindFramebuffer>(MuGL::GetProcAddress("glBindFramebuffer"));
+    if (!bind)
+        return false;
+    constexpr GLenum ReadFramebuffer = 0x8CA8, ReadFramebufferBinding = 0x8CAA;
+    GLint            previous = 0, source = 0;
+    glGetIntegerv(ReadFramebufferBinding, &previous);
+    if (previous)
+        bind(ReadFramebuffer, 0);
+    glGetIntegerv(GL_READ_BUFFER, &source);
+    if (source != GL_BACK)
+        glReadBuffer(GL_BACK);
+    const bool ok = ReadColorFramebuffer(0, 0, width, height, rgb);
+    if (source != GL_BACK)
+        glReadBuffer(static_cast<GLenum>(source));
+    if (previous)
+        bind(ReadFramebuffer, static_cast<GLuint>(previous));
+    return ok;
+#endif
 }
 
 }  // namespace RHI_GL_Impl

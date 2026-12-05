@@ -7,6 +7,7 @@
 //*****************************************************************************
 
 #include "stdafx.h"
+#include <cmath>
 #include "Core/Platform/GameTextDC.h"
 #include "Core/Utilities/UsefulDef.h"
 #include "Core/Text/TextLineWrap.h"

@@ -13378,4 +13378,34 @@ Maaari lang gamitin mula sa MU Online website.</value>
   <data name="SkillCooldownSeconds" xml:space="preserve">
     <value>Cooldown: %.1f segundo</value>
   </data>
+  <data name="OptionsDisplay" xml:space="preserve">
+    <value>Display</value>
+  </data>
+  <data name="OptionsInterface" xml:space="preserve">
+    <value>Tunog at UI</value>
+  </data>
+  <data name="OptionsController" xml:space="preserve">
+    <value>Controller</value>
+  </data>
+  <data name="OptionsBindings" xml:space="preserve">
+    <value>Mga pindutan</value>
+  </data>
+  <data name="OptionsFontSize" xml:space="preserve">
+    <value>Laki ng teksto</value>
+  </data>
+  <data name="OptionsCompact" xml:space="preserve">
+    <value>Maliit</value>
+  </data>
+  <data name="OptionsStandard" xml:space="preserve">
+    <value>Karaniwan</value>
+  </data>
+  <data name="OptionsLarge" xml:space="preserve">
+    <value>Malaki</value>
+  </data>
+  <data name="OptionsCapture" xml:space="preserve">
+    <value>Pindutin ang button ng controller o Esc para kanselahin.</value>
+  </data>
+  <data name="OptionsSwapped" xml:space="preserve">
+    <value>Nagpalitan ang mga button</value>
+  </data>
 </root>

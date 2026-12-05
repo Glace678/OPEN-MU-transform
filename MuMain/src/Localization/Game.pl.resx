@@ -13378,4 +13378,34 @@ Można używać wyłącznie na stronie internetowej MU Online.</value>
   <data name="SkillCooldownSeconds" xml:space="preserve">
     <value>Czas odnowienia: %.1f s</value>
   </data>
+  <data name="OptionsDisplay" xml:space="preserve">
+    <value>Obraz</value>
+  </data>
+  <data name="OptionsInterface" xml:space="preserve">
+    <value>Dźwięk i interfejs</value>
+  </data>
+  <data name="OptionsController" xml:space="preserve">
+    <value>Kontroler</value>
+  </data>
+  <data name="OptionsBindings" xml:space="preserve">
+    <value>Przypisania</value>
+  </data>
+  <data name="OptionsFontSize" xml:space="preserve">
+    <value>Rozmiar tekstu</value>
+  </data>
+  <data name="OptionsCompact" xml:space="preserve">
+    <value>Mały</value>
+  </data>
+  <data name="OptionsStandard" xml:space="preserve">
+    <value>Standardowy</value>
+  </data>
+  <data name="OptionsLarge" xml:space="preserve">
+    <value>Duży</value>
+  </data>
+  <data name="OptionsCapture" xml:space="preserve">
+    <value>Naciśnij przycisk kontrolera lub Esc, aby anulować.</value>
+  </data>
+  <data name="OptionsSwapped" xml:space="preserve">
+    <value>Zamieniono przypisania</value>
+  </data>
 </root>

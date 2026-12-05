@@ -39,6 +39,7 @@ inline constexpr wchar_t CfgKeyAccountPortalUrl[] = L"AccountPortalUrl";
 
 // UI
 inline constexpr wchar_t CfgKeyUILocale[] = L"Locale";
+inline constexpr wchar_t CfgKeyUIFontSize[] = L"FontSize";
 inline constexpr wchar_t CfgKeyFont[]     = L"Font";
 
 // Camera

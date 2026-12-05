@@ -49,3 +49,7 @@ add_test(NAME message_box_pointer_bridge_contract
 add_test(NAME mobile_item_touch_contract
     COMMAND "${CMAKE_COMMAND}" -P
         "${CMAKE_SOURCE_DIR}/cmake/tests/MobileItemTouchTests.cmake")
+
+mu_add_test(NAME options_interaction_tests SOURCES OptionsInteractionTests.cpp
+    ${CMAKE_SOURCE_DIR}/src/source/Core/Time/FrameClock.cpp
+    ${CMAKE_SOURCE_DIR}/src/source/Core/Input/GamepadBindings.cpp)

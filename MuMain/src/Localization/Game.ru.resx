@@ -13378,4 +13378,34 @@
   <data name="SkillCooldownSeconds" xml:space="preserve">
     <value>Перезарядка: %.1f сек.</value>
   </data>
+  <data name="OptionsDisplay" xml:space="preserve">
+    <value>Экран</value>
+  </data>
+  <data name="OptionsInterface" xml:space="preserve">
+    <value>Звук и интерфейс</value>
+  </data>
+  <data name="OptionsController" xml:space="preserve">
+    <value>Геймпад</value>
+  </data>
+  <data name="OptionsBindings" xml:space="preserve">
+    <value>Назначения</value>
+  </data>
+  <data name="OptionsFontSize" xml:space="preserve">
+    <value>Размер текста</value>
+  </data>
+  <data name="OptionsCompact" xml:space="preserve">
+    <value>Мелкий</value>
+  </data>
+  <data name="OptionsStandard" xml:space="preserve">
+    <value>Обычный</value>
+  </data>
+  <data name="OptionsLarge" xml:space="preserve">
+    <value>Крупный</value>
+  </data>
+  <data name="OptionsCapture" xml:space="preserve">
+    <value>Нажмите кнопку геймпада или Esc для отмены.</value>
+  </data>
+  <data name="OptionsSwapped" xml:space="preserve">
+    <value>Кнопки поменяны местами</value>
+  </data>
 </root>

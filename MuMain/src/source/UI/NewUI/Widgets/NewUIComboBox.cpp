@@ -431,6 +431,7 @@ void CNewUIComboBox::Render()
         return;
 
     // --- Closed field ---
+    DrawSolidRect(m_X - 1, m_Y - 1, m_Width + 2, m_ItemHeight + 2, 0.40f);
     const bool  hoverClosed = CheckMouseIn(m_X, m_Y, m_Width, m_ItemHeight);
     const float closedBrightness =
         m_bOpen ? BG_BRIGHTNESS_OPEN : (hoverClosed ? BG_BRIGHTNESS_HOVER : BG_BRIGHTNESS_IDLE);
@@ -439,11 +440,12 @@ void CNewUIComboBox::Render()
     g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetBgColor(0);
     g_pRenderText->SetTextColor(255, 255, 255, 255);
-    g_pRenderText->RenderText(m_X + TEXT_PAD_X, m_Y + TEXT_PAD_Y, m_Labels[m_SelectedIndex]);
-
-    // Dropdown arrow glyph (plain text -- no asset needed)
-    g_pRenderText->SetTextColor(255, 230, 200, 255);
-    g_pRenderText->RenderText(m_X + m_Width - ARROW_WIDTH, m_Y + TEXT_PAD_Y, m_bOpen ? L"^" : L"v");
+    g_pRenderText->RenderText(m_X + TEXT_PAD_X, m_Y, m_Labels[m_SelectedIndex], m_Width - ARROW_WIDTH - 2 * TEXT_PAD_X,
+                              m_ItemHeight, RT3_SORT_LEFT_FIT);
+    // Three solid spans form a crisp 7x4 chevron even when the locale lacks symbols.
+    for (int i = 0; i < 4; ++i)
+        DrawSolidRect(m_X + m_Width - ARROW_WIDTH + i, m_Y + m_ItemHeight / 2 - 2 + (m_bOpen ? 3 - i : i), 7 - 2 * i, 1,
+                      0.82f);
 
     // --- Expanded list (drawn on top of anything below) ---
     if (!m_bOpen)
@@ -456,6 +458,7 @@ void CNewUIComboBox::Render()
 
     g_pRenderText->SetTextColor(255, 255, 255, 255);
 
+    DrawSolidRect(m_X - 1, listY - 1, m_Width + 2, GetListHeight() + 2, 0.40f);
     for (int row = 0; row < visible; row++)
     {
         const int  absIdx     = m_ScrollOffset + row;
@@ -470,7 +473,8 @@ void CNewUIComboBox::Render()
             bright = BG_BRIGHTNESS_OPEN;
 
         DrawSolidRect(m_X, itemY, rowWidth, m_ItemHeight, bright);
-        g_pRenderText->RenderText(m_X + TEXT_PAD_X, itemY + TEXT_PAD_Y, m_Labels[absIdx]);
+        g_pRenderText->RenderText(m_X + TEXT_PAD_X, itemY, m_Labels[absIdx], rowWidth - 2 * TEXT_PAD_X, m_ItemHeight,
+                                  RT3_SORT_LEFT_FIT);
     }
 
     // --- Scrollbar (track + proportional thumb) ---

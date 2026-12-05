@@ -34,4 +34,355 @@
   <data name="SkillCooldownSeconds" xml:space="preserve">
     <value>재사용 대기시간: %.1f초</value>
   </data>
+  <data name="OptionsDisplay" xml:space="preserve">
+    <value>화면</value>
+  </data>
+  <data name="OptionsInterface" xml:space="preserve">
+    <value>사운드 및 UI</value>
+  </data>
+  <data name="OptionsController" xml:space="preserve">
+    <value>컨트롤러</value>
+  </data>
+  <data name="OptionsBindings" xml:space="preserve">
+    <value>버튼 설정</value>
+  </data>
+  <data name="OptionsFontSize" xml:space="preserve">
+    <value>글자 크기</value>
+  </data>
+  <data name="OptionsCompact" xml:space="preserve">
+    <value>작게</value>
+  </data>
+  <data name="OptionsStandard" xml:space="preserve">
+    <value>기본</value>
+  </data>
+  <data name="OptionsLarge" xml:space="preserve">
+    <value>크게</value>
+  </data>
+  <data name="OptionsCapture" xml:space="preserve">
+    <value>지정할 버튼을 누르세요. Esc로 취소합니다.</value>
+  </data>
+  <data name="OptionsSwapped" xml:space="preserve">
+    <value>버튼 배치를 바꿨습니다</value>
+  </data>
+  <data name="ActualFrameRate" xml:space="preserve">
+    <value>실제 프레임률</value>
+  </data>
+  <data name="Automatic Attack" xml:space="preserve">
+    <value>자동 공격</value>
+  </data>
+  <data name="AverageFrameRate" xml:space="preserve">
+    <value>평균 프레임률</value>
+  </data>
+  <data name="Beep sound for whispering" xml:space="preserve">
+    <value>귓속말 알림음</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>취소</value>
+  </data>
+  <data name="Close388" xml:space="preserve">
+    <value>닫기</value>
+  </data>
+  <data name="CombatHaptics" xml:space="preserve">
+    <value>전투 진동</value>
+  </data>
+  <data name="Confirm" xml:space="preserve">
+    <value>확인</value>
+  </data>
+  <data name="CurrentMapping" xml:space="preserve">
+    <value>현재 버튼 설정</value>
+  </data>
+  <data name="DisplayNativeMaximum" xml:space="preserve">
+    <value>디스플레이 최대값</value>
+  </data>
+  <data name="DisplayRefreshRate" xml:space="preserve">
+    <value>화면 주사율</value>
+  </data>
+  <data name="DisplaySettingsConfirmation" xml:space="preserve">
+    <value>이 설정을 유지할까요? %d초 후 복원됩니다.</value>
+  </data>
+  <data name="+Effect limitation" xml:space="preserve">
+    <value>효과 제한</value>
+  </data>
+  <data name="EffectiveFrameRate" xml:space="preserve">
+    <value>적용된 프레임 제한</value>
+  </data>
+  <data name="FollowDisplay" xml:space="preserve">
+    <value>현재 주사율 따르기</value>
+  </data>
+  <data name="FrameLimitBackground" xml:space="preserve">
+    <value>백그라운드 프레임 제한</value>
+  </data>
+  <data name="FrameLimitDisplayFallback" xml:space="preserve">
+    <value>주사율 확인 불가: 60 Hz 사용</value>
+  </data>
+  <data name="FrameLimitFrameLimiter" xml:space="preserve">
+    <value>프레임 제한기</value>
+  </data>
+  <data name="FrameLimitPerformanceOrExternal" xml:space="preserve">
+    <value>성능 또는 외부 제한</value>
+  </data>
+  <data name="FrameLimitUnevenVSync" xml:space="preserve">
+    <value>수직 동기 간격 불균일</value>
+  </data>
+  <data name="FrameLimitVerticalSync" xml:space="preserve">
+    <value>수직 동기화</value>
+  </data>
+  <data name="FrameRate" xml:space="preserve">
+    <value>프레임률</value>
+  </data>
+  <data name="GamepadActionCancel" xml:space="preserve">
+    <value>취소 / 뒤로</value>
+  </data>
+  <data name="GamepadActionConfirm" xml:space="preserve">
+    <value>확인 / 상호작용</value>
+  </data>
+  <data name="GamepadActionContext" xml:space="preserve">
+    <value>상황별 동작</value>
+  </data>
+  <data name="GamepadActionHelper" xml:space="preserve">
+    <value>뮤 도우미</value>
+  </data>
+  <data name="GamepadActionLockTarget" xml:space="preserve">
+    <value>대상 고정</value>
+  </data>
+  <data name="GamepadActionMap" xml:space="preserve">
+    <value>지도</value>
+  </data>
+  <data name="GamepadActionMenu" xml:space="preserve">
+    <value>시스템 메뉴</value>
+  </data>
+  <data name="GamepadActionNextSkill" xml:space="preserve">
+    <value>다음 스킬</value>
+  </data>
+  <data name="GamepadActionNextTarget" xml:space="preserve">
+    <value>다음 대상</value>
+  </data>
+  <data name="GamepadActionPreviousSkill" xml:space="preserve">
+    <value>이전 스킬</value>
+  </data>
+  <data name="GamepadActionPrimaryAttack" xml:space="preserve">
+    <value>기본 공격</value>
+  </data>
+  <data name="GamepadActionUseSkill" xml:space="preserve">
+    <value>현재 스킬 사용</value>
+  </data>
+  <data name="GamepadEnabled" xml:space="preserve">
+    <value>컨트롤러 사용</value>
+  </data>
+  <data name="HapticIntensity" xml:space="preserve">
+    <value>진동 세기</value>
+  </data>
+  <data name="Haptics" xml:space="preserve">
+    <value>진동</value>
+  </data>
+  <data name="InvertPointerY" xml:space="preserve">
+    <value>포인터 Y축 반전</value>
+  </data>
+  <data name="KeepDisplaySettings" xml:space="preserve">
+    <value>유지 (A / Enter)</value>
+  </data>
+  <data name="Language" xml:space="preserve">
+    <value>언어</value>
+  </data>
+  <data name="LimitReason" xml:space="preserve">
+    <value>제한 사유</value>
+  </data>
+  <data name="LongRumbleTest" xml:space="preserve">
+    <value>긴 진동 시험</value>
+  </data>
+  <data name="Music volume" xml:space="preserve">
+    <value>음악 음량</value>
+  </data>
+  <data name="No" xml:space="preserve">
+    <value>아니요</value>
+  </data>
+  <data name="OnePercentLow" xml:space="preserve">
+    <value>하위 1% 프레임률</value>
+  </data>
+  <data name="Option385" xml:space="preserve">
+    <value>설정</value>
+  </data>
+  <data name="PhysicalControl" xml:space="preserve">
+    <value>컨트롤러 버튼</value>
+  </data>
+  <data name="PointerSpeed" xml:space="preserve">
+    <value>포인터 속도</value>
+  </data>
+  <data name="Render full effects" xml:space="preserve">
+    <value>모든 효과 표시</value>
+  </data>
+  <data name="RequestedFrameRate" xml:space="preserve">
+    <value>요청한 프레임 제한</value>
+  </data>
+  <data name="Resolution" xml:space="preserve">
+    <value>해상도</value>
+  </data>
+  <data name="RestartLanguageMessage" xml:space="preserve">
+    <value>NPC, 퀘스트, 아이템, 스킬 언어는 게임을 다시 시작하면 바뀝니다. 지금 다시 시작할까요?</value>
+  </data>
+  <data name="RestartRequiredTitle" xml:space="preserve">
+    <value>언어 변경</value>
+  </data>
+  <data name="RestoreDefaultMapping" xml:space="preserve">
+    <value>기본 버튼 설정 복원</value>
+  </data>
+  <data name="RevertDisplaySettings" xml:space="preserve">
+    <value>복원 (B / Esc)</value>
+  </data>
+  <data name="RumbleUnsupported" xml:space="preserve">
+    <value>이 컨트롤러는 진동을 지원하지 않습니다</value>
+  </data>
+  <data name="ShortRumbleTest" xml:space="preserve">
+    <value>짧은 진동 시험</value>
+  </data>
+  <data name="Slide Help" xml:space="preserve">
+    <value>도움말 표시</value>
+  </data>
+  <data name="Sound volume" xml:space="preserve">
+    <value>효과음 음량</value>
+  </data>
+  <data name="StickDeadZone" xml:space="preserve">
+    <value>스틱 데드존</value>
+  </data>
+  <data name="TransactionHaptics" xml:space="preserve">
+    <value>거래 진동</value>
+  </data>
+  <data name="TriggerDeadZone" xml:space="preserve">
+    <value>트리거 데드존</value>
+  </data>
+  <data name="UIHaptics" xml:space="preserve">
+    <value>메뉴 진동</value>
+  </data>
+  <data name="VerticalSync" xml:space="preserve">
+    <value>수직 동기화</value>
+  </data>
+  <data name="Windowed mode" xml:space="preserve">
+    <value>창 모드</value>
+  </data>
+  <data name="Yes" xml:space="preserve">
+    <value>예</value>
+  </data>
+  <data name="Key Function" xml:space="preserve">
+    <value>단축키</value>
+  </data>
+  <data name="Chatting Instructions" xml:space="preserve">
+    <value>채팅 명령어</value>
+  </data>
+  <data name="TutorialTitle" xml:space="preserve">
+    <value>시작 안내</value>
+  </data>
+  <data name="F8 - Toggle Monster HP Bar" xml:space="preserve">
+    <value>F8: 몬스터 체력 표시 전환</value>
+  </data>
+  <data name="F9 - Toggle 3D Camera" xml:space="preserve">
+    <value>F9: 3D 카메라 전환</value>
+  </data>
+  <data name="F10 - Lock / Unlock Camera Zoom" xml:space="preserve">
+    <value>F10: 카메라 줌 잠금 전환</value>
+  </data>
+  <data name="F11 - Reset Camera View" xml:space="preserve">
+    <value>F11: 카메라 초기화</value>
+  </data>
+  <data name="Home - Toggle MU Helper" xml:space="preserve">
+    <value>Home: 뮤 도우미 전환</value>
+  </data>
+  <data name="JToggleChatCommands" xml:space="preserve">
+    <value>J: 채팅 명령어 표시</value>
+  </data>
+  <data name="GamepadActionQuickItem1" xml:space="preserve">
+    <value>빠른 아이템 1</value>
+  </data>
+  <data name="GamepadActionQuickItem2" xml:space="preserve">
+    <value>빠른 아이템 2</value>
+  </data>
+  <data name="GamepadActionQuickItem3" xml:space="preserve">
+    <value>빠른 아이템 3</value>
+  </data>
+  <data name="GamepadActionQuickItem4" xml:space="preserve">
+    <value>빠른 아이템 4</value>
+  </data>
+  <data name="F1 : Help On/Off" xml:space="preserve">
+    <value>F1: 도움말 전환</value>
+  </data>
+  <data name="F2 : Chat window on/off" xml:space="preserve">
+    <value>F2: 채팅 표시 전환</value>
+  </data>
+  <data name="F3 : Whisper Mode window on/off" xml:space="preserve">
+    <value>F3: 귓속말 전환</value>
+  </data>
+  <data name="F4 : Adjust Chat Window size" xml:space="preserve">
+    <value>F4: 채팅 창 크기 조절</value>
+  </data>
+  <data name="Enter: Chatting Mode" xml:space="preserve">
+    <value>Enter: 채팅 모드</value>
+  </data>
+  <data name="C : Character Info" xml:space="preserve">
+    <value>C: 캐릭터 정보</value>
+  </data>
+  <data name="I,V : Inventory" xml:space="preserve">
+    <value>I / V: 인벤토리</value>
+  </data>
+  <data name="P : Party Window" xml:space="preserve">
+    <value>P: 파티 창</value>
+  </data>
+  <data name="G : Guild Window" xml:space="preserve">
+    <value>G: 길드 창</value>
+  </data>
+  <data name="Q : Use Healing Potion" xml:space="preserve">
+    <value>Q: 생명 물약 사용</value>
+  </data>
+  <data name="W : Use Mana Potion" xml:space="preserve">
+    <value>W: 마나 물약 사용</value>
+  </data>
+  <data name="E : Use Antidote" xml:space="preserve">
+    <value>E: 해독제 사용</value>
+  </data>
+  <data name="Shift: Character lockup key" xml:space="preserve">
+    <value>Shift: 캐릭터 고정</value>
+  </data>
+  <data name="Ctrl+Num: Set hot keys for skills" xml:space="preserve">
+    <value>Ctrl+Num: 스킬 단축키 지정</value>
+  </data>
+  <data name="Num: Use skill hot keys" xml:space="preserve">
+    <value>Num: 스킬 단축키 사용</value>
+  </data>
+  <data name="Alt: Show dropped items" xml:space="preserve">
+    <value>Alt: 바닥 아이템 표시</value>
+  </data>
+  <data name="Alt+items: Select items in primary order" xml:space="preserve">
+    <value>Alt+Item: 아이템 우선 선택</value>
+  </data>
+  <data name="Ctrl+Click: PvP mode, attack other players" xml:space="preserve">
+    <value>Ctrl+Click: 다른 플레이어 공격</value>
+  </data>
+  <data name="Print Screen: Save screenshots" xml:space="preserve">
+    <value>Print Screen: 스크린샷 저장</value>
+  </data>
+  <data name="TutorialDesktopControls" xml:space="preserve">
+    <value>마우스: 왼쪽 클릭으로 이동하거나 상호작용하고, 오른쪽 클릭으로 스킬이나 아이템을 사용합니다.</value>
+  </data>
+  <data name="TutorialKeyboardControls" xml:space="preserve">
+    <value>키보드: Q/W/E로 물약을 사용하고, 1~0으로 스킬을 선택합니다. Ctrl+숫자로 스킬을 지정합니다.</value>
+  </data>
+  <data name="TutorialTouchControls" xml:space="preserve">
+    <value>터치: 탭하거나 길게 누른 채 끕니다. 행동 영역을 두 번 탭하면 오른쪽 클릭입니다.</value>
+  </data>
+  <data name="TutorialTouchGestures" xml:space="preserve">
+    <value>두 손가락으로 좌우로 밀어 스킬을 바꾸고 오므리거나 벌려 줌을 조절합니다. 세 손가락으로 밀면 지도나 설정이 열립니다.</value>
+  </data>
+  <data name="TutorialGamepadControls" xml:space="preserve">
+    <value>컨트롤러: 왼쪽 스틱으로 이동하고 A로 확인, B로 취소합니다. LB/RB로 스킬을 바꾸고 방향 패드로 빠른 아이템을 사용합니다.</value>
+  </data>
+  <data name="TutorialGamepadSettings" xml:space="preserve">
+    <value>설정에서 버튼 배치, 데드존, 포인터 속도와 진동을 조절할 수 있습니다.</value>
+  </data>
+  <data name="TutorialPaging" xml:space="preserve">
+    <value>F1 또는 A로 계속합니다. PageUp/PageDown 또는 LB/RB로 페이지를 바꾸고 Esc 또는 B로 닫습니다.</value>
+  </data>
+  <data name="TutorialWelcome" xml:space="preserve">
+    <value>뮤의 세계에 오신 것을 환영합니다! 기본 조작을 살펴보세요. Esc로 건너뛸 수 있고 메뉴에서 다시 열 수 있습니다.</value>
+  </data>
+  <data name="TutorialFinish" xml:space="preserve">
+    <value>준비가 끝났습니다! NPC에게 퀘스트를 받고 마을 밖에서 몬스터와 싸워 보세요. 즐거운 모험 되세요!</value>
+  </data>
 </root>

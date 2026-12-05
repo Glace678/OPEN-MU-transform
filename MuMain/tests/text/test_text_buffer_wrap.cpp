@@ -95,3 +95,15 @@ TEST_CASE("a name occupying the first line leaves the message for the next line"
     CHECK(output[0][0] == L'\0');
     CHECK(std::wstring(output[1]) == L"hello");
 }
+
+TEST_CASE("a full-width closing stop or an opening quote does not get stranded at a forced CJK break")
+{
+    const auto measure = [](const wchar_t*, size_t n) { return static_cast<int>(n); };
+    const auto stop    = WrapTextToWidth(L"甲乙丙。", 3, measure);
+    REQUIRE(stop.size() == 2);
+    CHECK(stop[0] == L"甲乙");
+    CHECK(stop[1] == L"丙。");
+    const auto start = WrapTextToWidth(L"甲乙「丙丁」", 3, measure);
+    REQUIRE(start.size() >= 2);
+    CHECK(start[0] == L"甲乙");
+}

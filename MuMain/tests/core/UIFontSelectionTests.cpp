@@ -131,3 +131,20 @@ TEST_CASE("combat and HUD digits use the same font without changing the adjacent
     CHECK(sheet[4 * (16 * 256)] == 17);
     CHECK(sheet[4 * 170] == 17);
 }
+
+#include "Core/Text/UIFontMetrics.h"
+TEST_CASE("font presets change actual baked glyph metrics without replacing the atlas")
+{
+    REQUIRE(InitializePack());
+    for (int h : {600, 720, 768, 1080, 1440, 2160})
+    {
+        const float scale  = h / 480.f;
+        const int   normal = Core::Text::UIPixelHeight(1, scale);
+        CHECK(normal < static_cast<int>(std::lround(12 * scale)));
+        CHECK(Core::Text::UIPixelHeight(0, scale) < normal);
+        CHECK(Core::Text::UIPixelHeight(2, scale) > normal);
+        CHECK(Measure(GameAtlas(), Region::Common, L"骑士", normal) == 2 * normal);
+    }
+    CHECK(Core::Text::UIPixelHeight(1, 3.f) == 27);
+    CHECK(Core::Text::UIPixelHeight(1, 3.f, true) == 30);
+}

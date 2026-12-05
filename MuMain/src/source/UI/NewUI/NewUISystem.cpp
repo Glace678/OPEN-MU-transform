@@ -163,7 +163,8 @@ bool CNewUISystem::Create()
     }
 
     m_pNewOptionWindow = new CNewUIOptionWindow;
-    if (m_pNewOptionWindow->Create(m_pNewUIMng, (640 / 2) - (570 / 2), 5) == false)
+    if (m_pNewOptionWindow->Create(m_pNewUIMng, (640 - UI::Options::Width) / 2, (430 - UI::Options::Height) / 2) ==
+        false)
     {
         Release();
         return false;
@@ -1477,6 +1478,7 @@ void CNewUISystem::Hide(DWORD dwKey)
     }
     else if (dwKey == INTERFACE_OPTION)
     {
+        g_pOption->ClosingProcess();
     }
     else if (dwKey == INTERFACE_HERO_POSITION_INFO)
     {

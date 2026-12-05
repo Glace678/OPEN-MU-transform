@@ -14,6 +14,11 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <cwchar>
+#include "Core/Text/TextLineWrap.h"
+#include "Core/Platform/GameTextDC.h"
+#include "UI/NewUI/Options/OptionsSkin.h"
+#include "UI/NewUI/Dialogs/HelpPanelLayout.h"
 
 using namespace SEASON3B;
 
@@ -80,12 +85,33 @@ void SEASON3B::CNewUIHelpWindow::SetPos(int x, int y)
 
 bool SEASON3B::CNewUIHelpWindow::UpdateMouseEvent()
 {
-    return true;
+    using namespace UI::Help;
+    const int         width  = m_iIndex < TutorialWelcomePage ? Width : TutorialWidth;
+    const int         height = m_iIndex < TutorialWelcomePage ? referenceHeight(entriesOnCard(m_iIndex, m_card))
+                                                              : 42 + static_cast<int>(m_tutorialLines.size()) * RowPitch;
+    UI::Options::Rect frame{(640 - width) / 2, Top, width, height};
+    if (!IsVisible() || !frame.contains(MouseX, MouseY))
+        return true;
+    if (MouseWheel)
+    {
+        const int wheel = MouseWheel;
+        MouseWheel      = 0;
+        wheel > 0 ? PreviousPage() : NextPage();
+        return false;
+    }
+    if (IsPress(VK_LBUTTON))
+    {
+        if (arrow(false, width).contains(MouseX, MouseY))
+            PreviousPage();
+        else if (arrow(true, width).contains(MouseX, MouseY))
+            NextPage();
+    }
+    return false;
 }
 
 bool SEASON3B::CNewUIHelpWindow::UpdateKeyEvent()
 {
-    if (!g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_HELP))
+    if (!IsVisible())
         return true;
 
     if (HandleGamepadInput())
@@ -122,152 +148,10 @@ bool SEASON3B::CNewUIHelpWindow::Render()
     EnableAlphaTest();
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 
-    // Reference-bind to the global arrays in ZzzInventory.cpp. A naive
-    // `extern wchar_t TextList[50][100];` here would resolve to
-    // SEASON3B::TextList (the reference defined in UIManager.cpp) because
-    // this function is in the SEASON3B namespace -- and the linker stores
-    // that reference as a 4-byte read-only pointer, so writing to it crashes.
-    wchar_t(&TextList)[50][100] = ::TextList;
-    int (&TextListColor)[50]    = ::TextListColor;
-    int (&TextBold)[50]         = ::TextBold;
-
     if (m_iIndex >= TutorialWelcomePage)
-    {
         RenderTutorialPage();
-    }
-    else if (m_iIndex == 0)
-    {
-        int iTextNum = 0;
-
-        wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), I18N::Game::KeyFunction, _TRUNCATE);
-        TextListColor[iTextNum] = TEXT_COLOR_BLUE;
-        TextBold[iTextNum]      = true;
-        iTextNum++;
-
-        wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), L"\n", _TRUNCATE);
-        iTextNum++;
-
-        // Render F1-F4 entries (I18N::Game::Lookup(121..124)) first.
-        for (int i = 0; i < 4; ++i)
-        {
-            wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), I18N::Game::Lookup(121 + i), _TRUNCATE);
-            TextListColor[iTextNum] = TEXT_COLOR_WHITE;
-            TextBold[iTextNum]      = false;
-            iTextNum++;
-        }
-
-        // Insert engine-added camera and MU Helper hotkey entries between F4
-        // and the rest of the shipped entries.
-        const wchar_t* const extraHelpLines[] = {
-            I18N::Game::F8ToggleMonsterHPBar, I18N::Game::F9Toggle3DCamera,   I18N::Game::F10LockUnlockCameraZoom,
-            I18N::Game::F11ResetCameraView,   I18N::Game::HomeToggleMUHelper, I18N::Game::JToggleChatCommands,
-        };
-        for (const wchar_t* line : extraHelpLines)
-        {
-            wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), line, _TRUNCATE);
-            TextListColor[iTextNum] = TEXT_COLOR_WHITE;
-            TextBold[iTextNum]      = false;
-            iTextNum++;
-        }
-
-        // Render the remaining shipped entries (I18N::Game::Lookup(125..139)).
-        for (int i = 4; i < 19; ++i)
-        {
-            wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), I18N::Game::Lookup(121 + i), _TRUNCATE);
-            TextListColor[iTextNum] = TEXT_COLOR_WHITE;
-            TextBold[iTextNum]      = false;
-            iTextNum++;
-        }
-
-        RenderTipTextList(1, 26, iTextNum, 0, RT3_SORT_CENTER);
-    }
-    else if (m_iIndex == 1)
-    {
-        int iTextNum = 0;
-
-        wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), L"\n", _TRUNCATE);
-        iTextNum++;
-
-        wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), I18N::Game::ChattingInstructions, _TRUNCATE);
-        TextListColor[iTextNum] = TEXT_COLOR_BLUE;
-        TextBold[iTextNum]      = true;
-        iTextNum++;
-
-        wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), L"\n", _TRUNCATE);
-        iTextNum++;
-
-        for (int i = 0; i < 16; ++i)
-        {
-            wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), I18N::Game::Lookup(141 + i), _TRUNCATE);
-            TextListColor[iTextNum] = TEXT_COLOR_WHITE;
-            TextBold[iTextNum]      = false;
-            iTextNum++;
-        }
-
-        wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), L"\n", _TRUNCATE);
-        iTextNum++;
-
-        RenderTipTextList(1, 26, iTextNum, 0, RT3_SORT_CENTER);
-    }
-    else if (m_iIndex == 2)
-    {
-        int iTextNum = 0;
-
-        wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), L"\n", _TRUNCATE);
-        iTextNum++;
-
-        wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), I18N::Game::AMPM, _TRUNCATE);
-        TextListColor[iTextNum] = TEXT_COLOR_BLUE;
-        TextBold[iTextNum]      = true;
-        iTextNum++;
-
-        for (int i = 0; i < 24; ++i)
-        {
-            wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), I18N::Game::Lookup(2422 + i), _TRUNCATE);
-            TextListColor[iTextNum] = TEXT_COLOR_WHITE;
-            TextBold[iTextNum]      = false;
-            iTextNum++;
-        }
-
-        wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), L"\n", _TRUNCATE);
-        iTextNum++;
-
-        RenderTipTextList(1, 26, iTextNum, 0, RT3_SORT_LEFT);
-    }
-    else if (m_iIndex == 3)
-    {
-        int iTextNum = 0;
-
-        wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), L"\n", _TRUNCATE);
-        iTextNum++;
-
-        wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), I18N::Game::ChaosCastleDevilSSquare, _TRUNCATE);
-        TextListColor[iTextNum] = TEXT_COLOR_BLUE;
-        TextBold[iTextNum]      = true;
-        iTextNum++;
-
-        for (int i = 0; i < 18; ++i)
-        {
-            wcsncpy_s(TextList[iTextNum], _countof(TextList[iTextNum]), I18N::Game::Lookup(2447 + i), _TRUNCATE);
-            if (i == 0 || i == 8 || i == 9)
-            {
-                TextListColor[iTextNum] = TEXT_COLOR_BLUE;
-                TextBold[iTextNum]      = true;
-                iTextNum++;
-            }
-            else
-            {
-                TextListColor[iTextNum] = TEXT_COLOR_WHITE;
-                TextBold[iTextNum]      = false;
-                iTextNum++;
-            }
-        }
-
-        mu_swprintf(TextList[iTextNum], L"\n");
-        iTextNum++;
-
-        RenderTipTextList(1, 26, iTextNum, 0, RT3_SORT_LEFT);
-    }
+    else
+        RenderReferencePage();
 
     DisableAlphaBlend();
     return true;
@@ -287,6 +171,7 @@ void SEASON3B::CNewUIHelpWindow::OpenningProcess()
 {
     // Manual Help always opens at the reference index and never marks onboarding.
     m_isOnboarding = false;
+    m_card         = 0;
     m_iIndex       = 0;
 }
 
@@ -295,6 +180,7 @@ void SEASON3B::CNewUIHelpWindow::ClosingProcess() {}
 void SEASON3B::CNewUIHelpWindow::StartTutorial()
 {
     m_isOnboarding = true;
+    m_card         = 0;
     m_iIndex       = TutorialWelcomePage;
 }
 
@@ -305,7 +191,7 @@ void SEASON3B::CNewUIHelpWindow::AutoUpdateIndex()
 
 void SEASON3B::CNewUIHelpWindow::NextPage()
 {
-    if (!g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_HELP))
+    if (!IsVisible())
         return;
 
     if (m_iIndex >= LastHelpPage)
@@ -314,20 +200,31 @@ void SEASON3B::CNewUIHelpWindow::NextPage()
         return;
     }
 
-    ++m_iIndex;
+    if (m_iIndex < TutorialWelcomePage && m_card + 1 < UI::Help::cardCount(m_iIndex))
+        ++m_card;
+    else
+    {
+        ++m_iIndex;
+        m_card = 0;
+    }
     PlayBuffer(SOUND_CLICK01);
     PublishHelpHaptic(Core::Haptics::HapticEvent::FocusMoved);
 }
 
 void SEASON3B::CNewUIHelpWindow::PreviousPage()
 {
-    if (!g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_HELP))
+    if (!IsVisible())
         return;
 
-    if (m_iIndex <= FirstHelpPage)
-        return;
-
-    --m_iIndex;
+    if (m_card > 0)
+        --m_card;
+    else
+    {
+        if (m_iIndex <= FirstHelpPage)
+            return;
+        --m_iIndex;
+        m_card = m_iIndex < TutorialWelcomePage ? UI::Help::cardCount(m_iIndex) - 1 : 0;
+    }
     PlayBuffer(SOUND_CLICK01);
     PublishHelpHaptic(Core::Haptics::HapticEvent::FocusMoved);
 }
@@ -376,64 +273,150 @@ bool SEASON3B::CNewUIHelpWindow::HandleGamepadInput()
     return false;
 }
 
+namespace
+{
+using UI::Options::Rect;
+namespace Skin = UI::Options::Skin;
+using namespace UI::Help;
+constexpr int HelpTop = Top;
+void          HelpFrame(int width, int height, const wchar_t* title, int card, int pages)
+{
+    const int left = (640 - width) / 2;
+    Skin::frame({left, Top, width, height});
+    Skin::text({left + 10, Top + 5, width - 104, 22}, title, Skin::Gold, false, true);
+    wchar_t num[24]{};
+    std::swprintf(num, std::size(num), L"%d / %d", card + 1, pages);
+    Skin::text({left + width - 66, Top + 5, 39, 20}, num, Skin::Muted, true);
+    Skin::button(arrow(false, width), L"\u2039");
+    Skin::button(arrow(true, width), L"\u203A");
+    Skin::fill({left + 10, Top + 29, width - 20, 1}, Skin::Edge);
+}
+const wchar_t* HotkeyLine(int index)
+{
+    if (index < 4)
+        return I18N::Game::Lookup(121 + index);
+    const wchar_t* extra[] = {I18N::Game::F8ToggleMonsterHPBar,    I18N::Game::F9Toggle3DCamera,
+                              I18N::Game::F10LockUnlockCameraZoom, I18N::Game::F11ResetCameraView,
+                              I18N::Game::HomeToggleMUHelper,      I18N::Game::JToggleChatCommands};
+    if (index < 10)
+        return extra[index - 4];
+    return I18N::Game::Lookup(125 + index - 10);
+}
+const wchar_t* FunctionPart(const wchar_t* line)
+{
+    const wchar_t* split = std::wcspbrk(line, L":：");
+    if (!split)
+        split = std::wcsstr(line, L" - ");
+    if (!split)
+        return line;
+    do
+    {
+        ++split;
+    } while (*split == L' ' || *split == L'-');
+    return split;
+}
+std::wstring KeyPart(int item, const wchar_t* line, const wchar_t* fallback)
+{
+    if (item != 19 && item != 22 && item != 23)
+        return fallback;
+    const wchar_t* split = std::wcspbrk(line, L":：");
+    if (!split)
+        split = std::wcsstr(line, L" - ");
+    if (!split || split == line)
+        return fallback;
+    const wchar_t* end = split;
+    while (end > line && (end[-1] == L' ' || end[-1] == L'\t'))
+        --end;
+    return end > line ? std::wstring(line, end) : std::wstring(fallback);
+}
+}
+void SEASON3B::CNewUIHelpWindow::RenderReferencePage()
+{
+    const wchar_t* titles[] = {I18N::Game::KeyFunction, I18N::Game::ChattingInstructions, I18N::Game::AMPM,
+                               I18N::Game::ChaosCastleDevilSSquare};
+
+    constexpr std::array first{121, 141, 2422, 2447};
+    const int            count = entriesOnCard(m_iIndex, m_card), rows = (count + 1) / 2;
+    HelpFrame(Width, referenceHeight(count), titles[m_iIndex], m_card, cardCount(m_iIndex));
+    constexpr const wchar_t* keys[] = {
+        L"F1",    L"F2",       L"F3",  L"F4",    L"F8",       L"F9",         L"F10",         L"F11", L"Home",
+        L"J",     L"Enter",    L"C",   L"I / V", L"P",        L"G",          L"Q",           L"W",   L"E",
+        L"Shift", L"Ctrl+Num", L"Num", L"Alt",   L"Alt+Item", L"Ctrl+Click", L"Print Screen"};
+    for (int i = 0; i < count; ++i)
+    {
+        const int item = m_card * EntriesPerCard + i;
+        Rect      r    = entry(i, count);
+        if (i % rows % 2 == 0)
+            Skin::fill(r, Skin::Row);
+        if (m_iIndex == 0)
+        {
+            const wchar_t* line = HotkeyLine(item);
+            const auto     key  = KeyPart(item, line, keys[item]);
+            Skin::text({r.x + 2, r.y, 44, r.h}, key.c_str(), Skin::Gold);
+            Skin::text({r.x + 48, r.y, r.w - 50, r.h}, FunctionPart(line));
+        }
+        else
+        {
+            Skin::text(r.inset(1), I18N::Game::Lookup(first[m_iIndex] + item));
+        }
+    }
+}
 void SEASON3B::CNewUIHelpWindow::RenderTutorialPage()
 {
-    wchar_t(&textList)[50][100] = ::TextList;
-    int (&textListColor)[50]    = ::TextListColor;
-    int (&textBold)[50]         = ::TextBold;
-
-    constexpr int HeadingColor = TEXT_COLOR_BLUE;
-    constexpr int BodyColor    = TEXT_COLOR_WHITE;
-    int           textNumber   = 0;
-
-    auto blank = [&]() {
-        mu_swprintf(textList[textNumber], L"\n");
-        ++textNumber;
-    };
-    auto heading = [&](const wchar_t* text) {
-        wcscpy(textList[textNumber], text);
-        textListColor[textNumber] = HeadingColor;
-        textBold[textNumber]      = true;
-        ++textNumber;
-    };
-    auto body = [&](const wchar_t* text) {
-        wcsncpy_s(textList[textNumber], text, 99);
-        textListColor[textNumber] = BodyColor;
-        textBold[textNumber]      = false;
-        ++textNumber;
-    };
-
-    blank();
-    heading(I18N::Game::TutorialTitle);
-    blank();
-
+    // Re-wrap the actual localized strings when the page, font metrics or locale changes.
+    // Unlike the old global 100-code-unit scratch rows, this never truncates tutorial prose.
+    const wchar_t* body = nullptr;
+    const wchar_t* more = nullptr;
     switch (m_iIndex)
     {
         case TutorialWelcomePage:
-            body(I18N::Game::TutorialWelcome);
+            body = I18N::Game::TutorialWelcome;
             break;
         case TutorialDesktopPage:
-            body(I18N::Game::TutorialDesktopControls);
-            blank();
-            body(I18N::Game::TutorialKeyboardControls);
+            body = I18N::Game::TutorialDesktopControls;
+            more = I18N::Game::TutorialKeyboardControls;
             break;
         case TutorialTouchPage:
-            body(I18N::Game::TutorialTouchControls);
-            blank();
-            body(I18N::Game::TutorialTouchGestures);
+            body = I18N::Game::TutorialTouchControls;
+            more = I18N::Game::TutorialTouchGestures;
             break;
         case TutorialGamepadPage:
-            body(I18N::Game::TutorialGamepadControls);
-            blank();
-            body(I18N::Game::TutorialGamepadSettings);
+            body = I18N::Game::TutorialGamepadControls;
+            more = I18N::Game::TutorialGamepadSettings;
             break;
-        case TutorialFinishPage:
-            body(I18N::Game::TutorialFinish);
+        default:
+            body = I18N::Game::TutorialFinish;
             break;
     }
-
-    blank();
-    body(I18N::Game::TutorialPaging);
-
-    RenderTipTextList(1, 1, textNumber, 0, RT3_SORT_CENTER);
+    g_pRenderText->SetFont(g_hFont);
+    constexpr int HelpWidth    = TutorialWidth;
+    constexpr int tutorialLeft = (640 - HelpWidth) / 2;
+    const int     widthPixels  = static_cast<int>((HelpWidth - 28) * g_fScreenRate_x);
+    if (m_cachedBody != body || m_cachedFont != g_hFont || m_cachedWidth != widthPixels)
+    {
+        std::wstring content = body;
+        if (more)
+        {
+            content += L"\n";
+            content += more;
+        }
+        content += L"\n";
+        content += I18N::Game::TutorialPaging;
+        m_tutorialLines = WrapTextToWidth(content, widthPixels, [](const wchar_t* text, size_t n) {
+            SIZE extent{};
+            MuGameTextExtent(g_pRenderText->GetFontDC(), text, static_cast<int>(n), &extent);
+            return static_cast<int>(extent.cx);
+        });
+        m_cachedBody    = body;
+        m_cachedFont    = g_hFont;
+        m_cachedWidth   = widthPixels;
+    }
+    HelpFrame(HelpWidth, 42 + static_cast<int>(m_tutorialLines.size()) * RowPitch, I18N::Game::TutorialTitle, m_iIndex,
+              LastHelpPage + 1);
+    int y = HelpTop + 34;
+    for (const auto& line : m_tutorialLines)
+    {
+        Skin::text({tutorialLeft + 14, y, HelpWidth - 28, RowPitch - 1}, line.c_str());
+        y += RowPitch;
+    }
 }

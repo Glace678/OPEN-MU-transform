@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include <cmath>
 #include "Core/Platform/GameTextDC.h"
 #include "I18N/All.h"
 
@@ -10,6 +11,17 @@
 #include "Engine/Object/ZzzInterface.h"
 
 using namespace SEASON3B;
+namespace
+{
+// Keep the backing tint tight to short messages, and fit an overlong name or screenshot URL inside the chat rail.
+void DrawChatRow(int x, int y, const wchar_t* message, int available, int height)
+{
+    SIZE ink{};
+    MuGameTextExtent(g_pRenderText->GetFontDC(), message, lstrlen(message), &ink);
+    const int width = std::min(available, std::max(1, static_cast<int>(std::ceil(ink.cx / g_fScreenRate_x))));
+    g_pRenderText->RenderText(x, y, message, width, height, RT3_SORT_LEFT_FIT);
+}
+}
 
 SEASON3B::CNewUIChatLogWindow::CNewUIChatLogWindow()
 {
@@ -185,11 +197,13 @@ bool SEASON3B::CNewUIChatLogWindow::RenderMessages()
                 }
 
                 type_string strLine = std::wstring(pMsgText->GetID()) + L" : " + pMsgText->GetText();
-                g_pRenderText->RenderText(ptRenderPos.x, ptRenderPos.y, strLine.c_str());
+                DrawChatRow(ptRenderPos.x, ptRenderPos.y, strLine.c_str(), CLIENT_WIDTH,
+                            SCROLL_MIDDLE_PART_HEIGHT - FONT_LEADING);
             }
             else
             {
-                g_pRenderText->RenderText(ptRenderPos.x, ptRenderPos.y, pMsgText->GetText().c_str());
+                DrawChatRow(ptRenderPos.x, ptRenderPos.y, pMsgText->GetText().c_str(), CLIENT_WIDTH,
+                            SCROLL_MIDDLE_PART_HEIGHT - FONT_LEADING);
             }
         }
     }
@@ -1195,7 +1209,8 @@ bool SEASON3B::CNewUISystemLogWindow::RenderMessages()
             g_pRenderText->SetTextColor(255, 30, 0, 255);
         }
 
-        g_pRenderText->RenderText(fRenderPosX, fRenderPosY + rowHeight * i, message->GetText().c_str());
+        DrawChatRow(fRenderPosX, fRenderPosY + rowHeight * (i - iRenderStartLine), message->GetText().c_str(),
+                    CLIENT_WIDTH, rowHeight);
     }
 
     DisableAlphaBlend();

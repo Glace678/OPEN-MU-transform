@@ -3,6 +3,7 @@
 //*****************************************************************************
 
 #include "stdafx.h"
+#include "UI/NewUI/NewUISystem.h"
 #include "UIMng.h"
 #include "Core/Input/Input.h"
 #include "Audio/DSPlaySound.h"
@@ -344,7 +345,6 @@ void CUIMng::RepositionSceneUI()
     {
         const bool wasShown_MsgWin             = m_MsgWin.IsShow();
         const bool wasShown_SysMenuWin         = m_SysMenuWin.IsShow();
-        const bool wasShown_OptionWin          = m_OptionWin.IsShow();
         const bool wasShown_LoginMainWin       = m_LoginMainWin.IsShow();
         const bool wasShown_ServerSelWin       = m_ServerSelWin.IsShow();
         const bool wasShown_LoginWin           = m_LoginWin.IsShow();
@@ -365,8 +365,6 @@ void CUIMng::RepositionSceneUI()
             ShowWin(&m_MsgWin);
         if (wasShown_SysMenuWin)
             ShowWin(&m_SysMenuWin);
-        if (wasShown_OptionWin)
-            ShowWin(&m_OptionWin);
         if (wasShown_LoginMainWin)
             ShowWin(&m_LoginMainWin);
         if (wasShown_ServerSelWin)
@@ -696,8 +694,8 @@ void CUIMng::Update(double dDeltaTick)
             {
                 HideWin(&m_SysMenuWin);
             }
-            else if (!m_MsgWin.IsShow() && !m_OptionWin.IsShow() && !m_LoginWin.IsShow() && !m_CreditWin.IsShow() &&
-                     !m_CharMakeWin.IsShow())
+            else if (!m_MsgWin.IsShow() && !g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_OPTION) &&
+                     !m_LoginWin.IsShow() && !m_CreditWin.IsShow() && !m_CharMakeWin.IsShow())
             {
                 ::PlayBuffer(SOUND_CLICK01);
                 ShowWin(&m_SysMenuWin);

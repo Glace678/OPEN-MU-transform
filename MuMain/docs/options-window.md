@@ -22,6 +22,63 @@ identifiers and script-version diagnostics.
 
 ---
 
+## Pixel-font settings, bindings and frame capture
+
+The single 440 × 398 reference-pixel panel has four tabs: Display, Audio & interface,
+Controller & haptics, and Button mapping. The last one is hidden on touch-only
+targets. Sliders have separate readouts; changes preview immediately but one
+continuous drag commits once on release, focus loss or closing the window.
+
+The bundled face stays the same in all languages. **UI font size** selects compact,
+standard (default), or large: 8, 9 or 10.5 reference pixels. At 1440p, the
+standard regular/bold / title / fixed atlas heights are 27 / 54 / 30 px; previously
+they were 35 / 70 / 41 px. Long labels fit their own boxes instead of overpainting
+adjacent controls. The default two-column F1 card is 264 × 119 reference pixels. Its three groups
+cover all 25 shortcuts without covering the chat log. The arrows, wheel,
+PageUp/PageDown and shoulder buttons change cards. Keys and actions are separate.
+At 1440p in simplified Chinese the first card occupies about 52% of the classic
+single column's area (computed from the original row layout and the bundled
+glyph advances, not estimated from an unavailable field screenshot).
+
+FPS presets are built from all SDL display modes of the monitor containing the window,
+including dual-mode panels; the current refresh and hardware maximum need not be identical.
+A 143.98 Hz device lists 144, not 165/180; a 240 Hz device lists both 180 and 240.
+Moving monitors updates the choices and effective rate even with vsync off.
+A temporarily unavailable fixed preference is retained for the return move.
+
+In Button mapping, navigate with the D-pad or left stick, then confirm (or click)
+a row and release the opening button. The next control is captured; a conflict
+swaps the two actions. Escape, the Guide button, or a right click cancels.
+Without a controller a badge picker lets you configure all 16 actions in advance.
+
+Print Screen queues a request. Only a fully drawn login, character or game frame
+consumes it, after immediate work has been submitted and before the SDL swap.
+The log is written after the JPEG succeeds, so it is not part of its own screenshot.
+
+Native 2560 × 1440 framebuffer examples on the plain acceptance background:
+[display settings](images/options-display-1440p.png),
+[button mapping](images/options-bindings-1440p.png),
+and the [shortcut card](images/shortcut-card-1440p.png).
+
+### Repeat the real-framebuffer checks
+
+Build the native client with `-DENABLE_FRAMEBUFFER_CAPTURE_TESTS=ON`. On a Linux
+host with Mesa EGL and Pillow, run from the checkout (substitute the client path):
+
+```sh
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 \
+  python3 MuMain/tests/ui/options_framebuffer_probe.py /path/to/build/src/Main --full
+```
+
+This launches the actual client for all 15 bundled locales at six resolutions
+from 800 × 600 to 3840 × 2160, operates settings with pointer input and checks
+each of ten rendered states against the client's JPEG, including every F1 shortcut
+card. At zh-CN 1440p it also holds the pointer-speed and vibration sliders for
+96 frames each, checking that stable label pixels and the configuration file
+stay unchanged throughout a drag while the live value changes. It uses a plain clear color in place
+of licensed scene models/textures. It is not a hardware-controller, window-manager
+multi-monitor or full live-game test.
+
 ## What changed
 
 The options window is now **the same window in every scene** (login,
@@ -58,9 +115,9 @@ display mode or trigger monitor brightness/picture-mode changes.
 The options window writes to these sections:
 
 - `[Window]` - width, height, windowed flag.
-- `[Graphics]` - render levels, vsync, fps limit.
+- `[Graphics]` - render levels. `[Render]` stores the frame-rate policy and vsync.
 - `[Audio]` - volumes.
-- `[UI]` - UI language (`Locale`).
+- `[UI]` - UI language (`Locale`) and pixel font size (`FontSize`: 0/1/2).
 - `[Login]` - the remembered-credential keys (`RememberMe`,
   `SavePassword`, `EncryptedUsername`, `EncryptedPassword`); see
   "Remembering login credentials" below.

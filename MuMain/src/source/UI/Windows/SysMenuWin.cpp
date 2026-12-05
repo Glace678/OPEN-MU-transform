@@ -47,6 +47,7 @@ void CSysMenuWin::Create()
     for (int i = 0; i < SMW_BTN_MAX; ++i)
     {
         m_aBtn[i].Create(108, 30, BITMAP_TEXT_BTN, 4, 2, 1);
+        m_aBtn[i].SetSizeArt(92, 25);
         m_aBtn[i].SetText(apszBtnText[i], adwBtnClr);
         CWin::RegisterButton(&m_aBtn[i]);
     }
@@ -55,11 +56,11 @@ void CSysMenuWin::Create()
     {
         case LOG_IN_SCENE:
             m_aBtn[SMW_BTN_SERVER_SEL].SetEnable(false);
-            m_winBack.SetLine(6);
+            m_winBack.SetLine(4);
             break;
         case CHARACTER_SCENE:
             m_aBtn[SMW_BTN_SERVER_SEL].SetEnable(true);
-            m_winBack.SetLine(10);
+            m_winBack.SetLine(8);
             break;
     }
 

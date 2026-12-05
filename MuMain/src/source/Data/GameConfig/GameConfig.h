@@ -85,6 +85,8 @@ public:
     void         SetUILocale(const std::wstring& locale);
 
     // UI font family name (GDI face name). Empty = platform default.
+    int          GetUIFontSize() const { return m_uiFontSize; }
+    void         SetUIFontSize(int size);
     std::wstring GetFontSelection() const { return m_fontSelection; }
     void         SetFontSelection(const std::wstring& font);
 
@@ -149,6 +151,7 @@ private:
 
     std::wstring m_uiLocale;
     std::wstring m_fontSelection;
+    int          m_uiFontSize = 1;
 
     int m_zoom;
 

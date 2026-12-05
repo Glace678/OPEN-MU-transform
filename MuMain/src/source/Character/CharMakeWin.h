@@ -16,7 +16,7 @@
 #define CMW_SPR_MAX   3
 
 #define CMW_DESC_LINE_MAX 2
-#define CMW_DESC_ROW_MAX  75
+#define CMW_DESC_ROW_MAX  256
 
 class CCharMakeWin : public CWin
 {
