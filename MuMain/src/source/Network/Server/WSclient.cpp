@@ -3573,6 +3573,7 @@ struct AttackHit
     int shieldDamage;
     int damageType;
     bool success;
+    bool hasDamage;
     bool repeatedly;
     bool endRepeatedly;
     bool doubleHit;
@@ -3832,7 +3833,7 @@ static void PublishDesktopHitFeedback(CHARACTER* target, OBJECT* object, const A
     if (!state)
         return;
 
-    const bool actualDamage = hit.damage > 0 || hit.shieldDamage > 0;
+    const bool actualDamage = hit.hasDamage;
     const bool localVictim = hit.key == HeroKey;
     const auto cue = Network::Server::HitFeedback(
         localVictim, outgoing, actualDamage, hit.damageType, hit.doubleHit || hit.comboHit);
@@ -3870,7 +3871,7 @@ static void PublishDesktopHitFeedback(CHARACTER* target, OBJECT* object, const A
 static void PublishMobileHitFeedback(const AttackHit& hit)
 {
     // Touch-only builds retain their previous handset feedback profile.
-    if (hit.damage == 0 && hit.shieldDamage == 0)
+    if (!hit.hasDamage)
         return;
 
     if (hit.key == HeroKey)
@@ -3946,8 +3947,11 @@ void ReceiveAttackDamageExtended(const BYTE* ReceiveBuffer, int Size)
         c->ShieldStatus = static_cast<float>(Data->ShieldStatus) / 250.f;
     }
 
-    const AttackHit hit{Key, Damage, ShieldDamage, DamageType, Success != 0, bRepeatedly,
-                        bEndRepeatedly, bDoubleEnable, bComboEnable};
+    // Feedback observes the unsigned wire magnitude. The legacy drawing routines consume signed values.
+    const bool hasDamage = Damage != 0 || ShieldDamage != 0;
+    const AttackHit hit{Key, static_cast<int>(Damage), static_cast<int>(ShieldDamage),
+                        DamageType, Success != 0, hasDamage, bRepeatedly, bEndRepeatedly,
+                        bDoubleEnable, bComboEnable};
     if (gMapManager.InChaosCastle())
         ReceiveAttackDamageCastle(c, o, hit);
     else
@@ -11432,7 +11436,6 @@ static void ApplyFruitStatGain(BYTE fruit, WORD point)
 
 static void ApplyFruitStatLoss(BYTE fruit, WORD point)
 {
-    wchar_t strText[MAX_GLOBAL_TEXT_STRING];
     if (fruit >= 0 && fruit <= 4)
     {
         int index = 0;
@@ -11476,7 +11479,6 @@ static void ApplyFruitStatLoss(BYTE fruit, WORD point)
 
 static void ApplyFruitBonusIncrease(BYTE fruit, WORD point)
 {
-    wchar_t strText[MAX_GLOBAL_TEXT_STRING];
     if (fruit >= 0 && fruit <= 4)
     {
         wchar_t Text[MAX_GLOBAL_TEXT_STRING];
