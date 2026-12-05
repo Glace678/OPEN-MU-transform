@@ -26,7 +26,8 @@ public class UpdateMuHelperConfigurationAction
         try
         {
             character.MuHelperConfiguration = data.ToArray();
-            await player.InvokeViewPlugInAsync<IMuHelperConfigurationUpdatePlugIn>(p => p.UpdateMuHelperConfigurationAsync(character.MuHelperConfiguration)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IMuHelperConfigurationUpdatePlugIn>(
+                p => p.UpdateMuHelperConfigurationAsync(character.MuHelperConfiguration)).ConfigureAwait(false);
         }
         catch (Exception e)
         {

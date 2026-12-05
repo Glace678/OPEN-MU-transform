@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for duel start response packets (new duel system).
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.DuelStartResponseHandlerPlugIn_Name), Description = nameof(PlugInResources.DuelStartResponseHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.DuelStartResponseHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.DuelStartResponseHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("C2A7FD08-3F93-467E-AE8B-13F97B7F7888")]
 [MinimumClient(4, 0, ClientLanguage.Invariant)]
 [BelongsToGroup(DuelGroupHandlerPlugIn.GroupKey)]
@@ -47,13 +49,15 @@ internal class DuelStartResponseHandlerPlugIn : ISubPacketHandlerPlugIn
 
         if (target is null)
         {
-            player.Logger.LogWarning($"Player {player.Name} sent response for duel player with id {targetId}, but the player was not found.");
+            player.Logger.LogWarning(
+                $"Player {player.Name} sent response for duel player with id {targetId}, but the player was not found.");
             return;
         }
 
         if (target.Name != targetName)
         {
-            player.Logger.LogWarning($"Player {player.Name} sent duel response for player {target.Name} with id {targetId}, but the names didn't match.");
+            player.Logger.LogWarning(
+                $"Player {player.Name} sent duel response for player {target.Name} with id {targetId}, but the names didn't match.");
             return;
         }
 

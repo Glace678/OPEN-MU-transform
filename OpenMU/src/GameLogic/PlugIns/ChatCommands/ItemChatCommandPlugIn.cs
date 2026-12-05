@@ -16,7 +16,8 @@ using MUnique.OpenMU.PlugIns;
 /// <seealso cref="MUnique.OpenMU.GameLogic.PlugIns.ChatCommands.IChatCommandPlugIn" />
 [Guid("ABFE2440-E765-4F17-A588-BD9AE3799887")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ItemChatCommandPlugIn_Name), Description = nameof(PlugInResources.ItemChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ItemChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.ItemChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(ItemChatCommandArgs), CharacterStatus.GameMaster)]
 public class ItemChatCommandPlugIn : ChatCommandPlugInBase<ItemChatCommandArgs>
 {
@@ -47,19 +48,22 @@ public class ItemChatCommandPlugIn : ChatCommandPlugInBase<ItemChatCommandArgs>
         }
     }
 
-    private static async ValueTask<(bool Success, ItemDefinition? Definition)> TryParseArgumentsAsync(Player gameMaster, ItemChatCommandArgs arguments)
+    private static async ValueTask<(bool Success, ItemDefinition? Definition)> TryParseArgumentsAsync(Player gameMaster,
+        ItemChatCommandArgs arguments)
     {
         var itemDefinition = gameMaster.GameContext.Configuration.Items
             .FirstOrDefault(def => def.Group == arguments.Group && def.Number == arguments.Number);
         if (itemDefinition is null)
         {
-            await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.ItemGroupNumberNotExists), arguments.Group, arguments.Number).ConfigureAwait(false);
+            await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.ItemGroupNumberNotExists),
+                arguments.Group, arguments.Number).ConfigureAwait(false);
             return (false, null);
         }
 
         if (arguments.Level > itemDefinition.MaximumItemLevel)
         {
-            await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.ItemLevelExceeded), itemDefinition.MaximumItemLevel).ConfigureAwait(false);
+            await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.ItemLevelExceeded),
+                itemDefinition.MaximumItemLevel).ConfigureAwait(false);
             return (false, null);
         }
 
@@ -167,7 +171,9 @@ public class ItemChatCommandPlugIn : ChatCommandPlugInBase<ItemChatCommandArgs>
     private static void AddAncientBonusOption(TemporaryItem item, ItemChatCommandArgs arguments)
     {
         if (item.Definition != null && arguments.Ancient > 0
-                                    && item.Definition.PossibleItemSetGroups.FirstOrDefault(g => g.Items.Any(i => i.ItemDefinition == item.Definition && i.AncientSetDiscriminator == arguments.Ancient)) is { } ancientSet
+                                    && item.Definition.PossibleItemSetGroups.FirstOrDefault(g => g.Items.Any(
+                                        i => i.ItemDefinition == item.Definition
+                                        && i.AncientSetDiscriminator == arguments.Ancient)) is { } ancientSet
                                     && ancientSet.Items.FirstOrDefault(i => i.ItemDefinition == item.Definition) is { } itemOfItemSet)
         {
             var optionLink = new ItemOptionLink { ItemOption = itemOfItemSet.BonusOption, Level = arguments.AncientBonusLevel };

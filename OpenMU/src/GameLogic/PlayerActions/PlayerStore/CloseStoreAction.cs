@@ -27,6 +27,7 @@ public class CloseStoreAction
             player.ShopStorage.StoreOpen = false;
         }
 
-        await player.ForEachWorldObserverAsync<IPlayerShopClosedPlugIn>(plugin => plugin.PlayerShopClosedAsync(player), true).ConfigureAwait(false);
+        await player.ForEachWorldObserverAsync<IPlayerShopClosedPlugIn>(plugin => plugin.PlayerShopClosedAsync(player),
+            true).ConfigureAwait(false);
     }
 }

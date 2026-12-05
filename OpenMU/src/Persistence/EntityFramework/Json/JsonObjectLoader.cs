@@ -68,11 +68,13 @@ public class JsonObjectLoader
         cancellationToken.ThrowIfCancellationRequested();
 
         var result = new List<T>();
-        var type = context.Model.FindEntityType(typeof(T)) ?? throw new ArgumentException($"{typeof(T)} is not included in the model of the context.");
+        var type = context.Model.FindEntityType(typeof(T)) ?? throw new ArgumentException(
+            $"{typeof(T)} is not included in the model of the context.");
         var queryString = this.GetQuery(type, false);
         await using var command = context.Database.GetDbConnection().CreateCommand();
         command.CommandText = queryString;
-        await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken).ConfigureAwait(false);
+        await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken)
+            .ConfigureAwait(false);
         if (reader.HasRows)
         {
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -106,7 +108,8 @@ public class JsonObjectLoader
         IEntityType type;
         await using (var completeContext = new EntityDataContext())
         {
-            type = completeContext.Model.FindEntityType(typeof(T)) ?? throw new ArgumentException($"{typeof(T)} is not included in the model of the context.");
+            type = completeContext.Model.FindEntityType(typeof(T))
+                ?? throw new ArgumentException($"{typeof(T)} is not included in the model of the context.");
         }
 
         var queryString = this.GetQuery(type, true);
@@ -118,7 +121,8 @@ public class JsonObjectLoader
         idParameter.Value = id;
 
         command.Parameters.Add(idParameter);
-        await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess | CommandBehavior.SingleResult, cancellationToken).ConfigureAwait(false);
+        await using var reader = await command.ExecuteReaderAsync(
+            CommandBehavior.SequentialAccess | CommandBehavior.SingleResult, cancellationToken).ConfigureAwait(false);
         if (reader.HasRows && await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             await using var textReader = reader.GetStream(2);

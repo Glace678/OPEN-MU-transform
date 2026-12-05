@@ -61,7 +61,8 @@ public class BootstrapAdminUserProvider
         this.User.PasswordHash = passwordHasher.HashPassword(this.User, configured.Password);
         if (!string.IsNullOrWhiteSpace(configured.AuthenticatorKey))
         {
-            this.User.ProtectedAuthenticatorKey = secretProtector.Protect(configured.AuthenticatorKey.Replace(" ", string.Empty).ToUpperInvariant());
+            this.User.ProtectedAuthenticatorKey = secretProtector.Protect(configured.AuthenticatorKey.Replace(" ",
+                string.Empty).ToUpperInvariant());
             this.User.IsTwoFactorEnabled = true;
         }
 

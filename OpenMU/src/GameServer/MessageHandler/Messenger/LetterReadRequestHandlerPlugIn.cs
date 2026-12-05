@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for letter read request packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.LetterReadRequestHandlerPlugIn_Name), Description = nameof(PlugInResources.LetterReadRequestHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.LetterReadRequestHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.LetterReadRequestHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("056ffd3b-567b-4787-9d07-2c9d8a5a7175")]
 internal class LetterReadRequestHandlerPlugIn : IPacketHandlerPlugIn
 {

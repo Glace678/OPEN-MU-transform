@@ -18,7 +18,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for area skill attack packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.AreaSkillAttackHandlerPlugIn_Name), Description = nameof(PlugInResources.AreaSkillAttackHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.AreaSkillAttackHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.AreaSkillAttackHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("9681bed4-70e8-4017-b27c-5eee164dd7b0")]
 [MinimumClient(1, 0, ClientLanguage.Invariant)]
 internal class AreaSkillAttackHandlerPlugIn : IPacketHandlerPlugIn
@@ -49,7 +51,8 @@ internal class AreaSkillAttackHandlerPlugIn : IPacketHandlerPlugIn
             player.SkillHitValidator.TryRegisterAnimation(message.SkillId, message.AnimationCounter);
         }
 
-        await this._attackAction.AttackAsync(player, message.ExtraTargetId, message.SkillId, new Point(message.TargetX, message.TargetY), message.Rotation).ConfigureAwait(false);
+        await this._attackAction.AttackAsync(player, message.ExtraTargetId, message.SkillId, new Point(message.TargetX,
+            message.TargetY), message.Rotation).ConfigureAwait(false);
 
         if (message.SkillId == PollutionSkillId)
         {
@@ -64,7 +67,8 @@ internal class AreaSkillAttackHandlerPlugIn : IPacketHandlerPlugIn
                     for (int i = 1; i <= 5; i++)
                     {
                         await Task.Delay(1000).ConfigureAwait(false);
-                        await this._attackAction.AttackAsync(player, extraTargetId, PollutionSkillId, point, rotation).ConfigureAwait(false);
+                        await this._attackAction.AttackAsync(player, extraTargetId, PollutionSkillId, point, rotation)
+                            .ConfigureAwait(false);
                     }
                 }
                 catch (Exception ex)

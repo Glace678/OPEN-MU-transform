@@ -43,7 +43,8 @@ internal static class BotWingHandler
     private static readonly (byte Group, short Number)[] SecondTierIds = { (12, 3), (12, 4), (12, 5), (12, 6), (12, 42) };
 
     /// <summary>Third tier wing numbers (group 12): Wing of Storm, Eternal, Illusion, Ruin, Dimension and the Capes of Emperor/Overrule.</summary>
-    private static readonly (byte Group, short Number)[] ThirdTierIds = { (12, 36), (12, 37), (12, 38), (12, 39), (12, 40), (12, 43), (12, 50) };
+    private static readonly (byte Group, short Number)[] ThirdTierIds = { (12, 36), (12, 37), (12, 38), (12, 39), (12,
+        40), (12, 43), (12, 50) };
 
     /// <summary>
     /// The Cape of Lord (13, 30, Dark Lord) and Cape of Fighter (12, 49, Rage Fighter): the only
@@ -97,7 +98,8 @@ internal static class BotWingHandler
         }
         catch (Exception ex)
         {
-            player.Logger.LogWarning(ex, "Couldn't save bot '{Name}' right after granting wings; the periodic save will retry.", player.Name);
+            player.Logger.LogWarning(ex,
+                "Couldn't save bot '{Name}' right after granting wings; the periodic save will retry.", player.Name);
         }
     }
 

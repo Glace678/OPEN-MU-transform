@@ -19,7 +19,8 @@ internal class GuildServerContext : CachingEntityFrameworkContext, IGuildServerC
     /// <param name="guildContext">The guild context.</param>
     /// <param name="repositoryProvider">The repository provider.</param>
     /// <param name="logger">The logger.</param>
-    public GuildServerContext(GuildContext guildContext, IContextAwareRepositoryProvider repositoryProvider, ILogger<GuildServerContext> logger)
+    public GuildServerContext(GuildContext guildContext, IContextAwareRepositoryProvider repositoryProvider,
+        ILogger<GuildServerContext> logger)
         : base(guildContext, repositoryProvider, null, logger)
     {
     }

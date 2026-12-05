@@ -47,7 +47,8 @@ public static class CharacterStatTypeExtensions
     /// <param name="statType">Type of the stat.</param>
     /// <param name="attributeDefinition">The corresponding <see cref="AttributeDefinition"/>, if defined.</param>
     /// <returns><c>True</c>, if the stat type is valid; otherwise, <c>false</c>.</returns>
-    public static bool TryGetAttributeDefinition(this CharacterStatAttribute statType, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out AttributeDefinition? attributeDefinition)
+    public static bool TryGetAttributeDefinition(this CharacterStatAttribute statType,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out AttributeDefinition? attributeDefinition)
     {
         return StatTypesToAttributes.TryGetValue(statType, out attributeDefinition);
     }

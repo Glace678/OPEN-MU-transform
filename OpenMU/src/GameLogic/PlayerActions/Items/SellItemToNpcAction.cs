@@ -41,7 +41,8 @@ public class SellItemToNpcAction
 
         if (player.OpenedNpc?.Definition.MerchantStore is null)
         {
-            player.Logger.LogWarning("Player {0} requested to sell item at slot {1} to an npc, but no npc merchant store is currently opened.", player, slot);
+            player.Logger.LogWarning(
+                "Player {0} requested to sell item at slot {1} to an npc, but no npc merchant store is currently opened.", player, slot);
             await player.InvokeViewPlugInAsync<IItemSoldToNpcPlugIn>(p => p.ItemSoldToNpcAsync(false)).ConfigureAwait(false);
             return false;
         }

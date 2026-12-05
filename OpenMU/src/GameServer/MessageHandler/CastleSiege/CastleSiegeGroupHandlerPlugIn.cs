@@ -12,7 +12,9 @@ using MUnique.OpenMU.PlugIns;
 /// Packet handler for Castle Siege packets with the 0xB2 identifier.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeGroupHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeGroupHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeGroupHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeGroupHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("2438FBA6-4962-4BC7-8784-69F89AB53D8F")]
 internal class CastleSiegeGroupHandlerPlugIn : GroupPacketHandlerPlugIn
 {

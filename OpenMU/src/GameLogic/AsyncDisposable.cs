@@ -33,7 +33,8 @@ public class AsyncDisposable : Disposable, IAsyncDisposable
     /// Performs application-defined tasks associated with freeing, releasing, or
     /// resetting unmanaged resources asynchronously.
     /// </summary>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "VSTHRD200:Use \"Async\" suffix for async methods", Justification = "This naming is suggested by microsoft itself.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "VSTHRD200:Use \"Async\" suffix for async methods",
+        Justification = "This naming is suggested by microsoft itself.")]
     protected virtual ValueTask DisposeAsyncCore()
     {
         return ValueTask.CompletedTask;

@@ -31,7 +31,8 @@ public class LiveConnectionListener : Listener
     /// <param name="plugInManager">The plug in manager.</param>
     /// <param name="loggerFactory">The logger factory.</param>
     /// <param name="invokeAction">The invoke action to run an action on the UI thread.</param>
-    public LiveConnectionListener(int port, string targetHost, int targetPort, PlugInManager plugInManager, ILoggerFactory loggerFactory, Action<Delegate> invokeAction)
+    public LiveConnectionListener(int port, string targetHost, int targetPort, PlugInManager plugInManager,
+        ILoggerFactory loggerFactory, Action<Delegate> invokeAction)
         : base(port, null, null, loggerFactory)
     {
         this.TargetHost = targetHost;
@@ -80,9 +81,11 @@ public class LiveConnectionListener : Listener
         return this.GetEncryptor(writer, DataDirection.ServerToClient);
     }
 
-    private IPipelinedEncryptor? GetEncryptor(PipeWriter pipeWriter, DataDirection direction) => this.NetworkEncryptionPlugIn?.CreateEncryptor(pipeWriter, direction);
+    private IPipelinedEncryptor? GetEncryptor(PipeWriter pipeWriter,
+        DataDirection direction) => this.NetworkEncryptionPlugIn?.CreateEncryptor(pipeWriter, direction);
 
-    private IPipelinedDecryptor? GetDecryptor(PipeReader pipeReader, DataDirection direction) => this.NetworkEncryptionPlugIn?.CreateDecryptor(pipeReader, direction);
+    private IPipelinedDecryptor? GetDecryptor(PipeReader pipeReader,
+        DataDirection direction) => this.NetworkEncryptionPlugIn?.CreateDecryptor(pipeReader, direction);
 
     private async ValueTask OnClientAcceptedAsync(ClientAcceptedEventArgs e)
     {
@@ -97,7 +100,8 @@ public class LiveConnectionListener : Listener
 
             var decryptor = this.GetDecryptor(((SocketConnection)socketConnection).Input, DataDirection.ServerToClient);
             var encryptor = this.GetEncryptor(((SocketConnection)socketConnection).Output, DataDirection.ClientToServer);
-            var serverConnection = new Connection((SocketConnection)socketConnection, decryptor, encryptor, this._loggerFactory.CreateLogger<Connection>());
+            var serverConnection = new Connection((SocketConnection)socketConnection, decryptor, encryptor,
+                this._loggerFactory.CreateLogger<Connection>());
             var proxy = new LiveConnection(clientConnection, serverConnection, this._invokeAction, this._loggerFactory);
 
             this.ClientConnected?.Invoke(this, new ClientConnectedEventArgs(proxy));

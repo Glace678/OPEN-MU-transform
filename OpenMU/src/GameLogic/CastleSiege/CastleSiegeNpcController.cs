@@ -465,7 +465,8 @@ public sealed class CastleSiegeNpcController
         }
 
         var mapNumber = this._context.Configuration.CastleSiegeMapDefinition?.Number
-                        ?? throw Error.NotInitializedProperty(this._context.Configuration, nameof(this._context.Configuration.CastleSiegeMapDefinition));
+                        ?? throw Error.NotInitializedProperty(this._context.Configuration,
+                            nameof(this._context.Configuration.CastleSiegeMapDefinition));
         var map = await this._context.GameContext.GetMapAsync(checked((ushort)mapNumber)).ConfigureAwait(false)
                   ?? throw new InvalidOperationException($"Castle Siege map {mapNumber} is not hosted by this game context.");
         var definition = runtime.Definition;

@@ -15,7 +15,9 @@ using CrownAccessState = MUnique.OpenMU.GameLogic.Views.CastleSiege.CastleSiegeC
 /// which forwards Crown capture progress to the game client.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeCrownAccessStatePlugIn_Name), Description = nameof(PlugInResources.CastleSiegeCrownAccessStatePlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeCrownAccessStatePlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeCrownAccessStatePlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("9F13B1D3-70F6-47A1-AE2A-A3F1BCC35A6A")]
 public class CastleSiegeCrownAccessStatePlugIn : ICastleSiegeCrownAccessStatePlugIn
 {

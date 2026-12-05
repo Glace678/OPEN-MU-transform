@@ -20,13 +20,15 @@ internal static class StorageViewModelFactory
     /// <param name="extensions">The storage extensions.</param>
     /// <param name="extensionIndex">The storage extension index.</param>
     /// <returns>The created view model.</returns>
-    internal static StorageViewModel CreateViewModel(this ItemStorage storage, StorageType storageType, byte extensions = 0, byte extensionIndex = 0)
+    internal static StorageViewModel CreateViewModel(this ItemStorage storage, StorageType storageType,
+        byte extensions = 0, byte extensionIndex = 0)
     {
         switch (storageType)
         {
             case StorageType.Inventory:
                 {
-                    var emptyRowsToPersonalStore = (byte)((InventoryConstants.MaximumNumberOfExtensions - extensions) * InventoryConstants.RowsOfOneExtension);
+                    var emptyRowsToPersonalStore =
+                        (byte)((InventoryConstants.MaximumNumberOfExtensions - extensions) * InventoryConstants.RowsOfOneExtension);
                     var emptyRowsToNextStorage = extensions == 0 ? emptyRowsToPersonalStore : (byte)0;
                     return new StorageViewModel(
                     storage,
@@ -39,9 +41,11 @@ internal static class StorageViewModelFactory
 
             case StorageType.InventoryExtension:
                 {
-                    var emptyRowsToPersonalStore = (byte)((InventoryConstants.MaximumNumberOfExtensions - extensions) * InventoryConstants.RowsOfOneExtension);
+                    var emptyRowsToPersonalStore =
+                        (byte)((InventoryConstants.MaximumNumberOfExtensions - extensions) * InventoryConstants.RowsOfOneExtension);
                     var emptyRowsToNextStorage = extensions > (extensionIndex + 1) ? (byte)0 : emptyRowsToPersonalStore;
-                    var startIndex = InventoryConstants.FirstExtensionItemSlotIndex + (extensionIndex * InventoryConstants.RowsOfOneExtension * InventoryConstants.RowSize);
+                    var startIndex = InventoryConstants.FirstExtensionItemSlotIndex
+                        + (extensionIndex * InventoryConstants.RowsOfOneExtension * InventoryConstants.RowSize);
                     return new StorageViewModel(
                         storage,
                         storageType,
@@ -52,7 +56,8 @@ internal static class StorageViewModelFactory
                 }
 
             case StorageType.PersonalStore:
-                var emptyRowsToInventory = (byte)((InventoryConstants.MaximumNumberOfExtensions - extensions) * InventoryConstants.RowsOfOneExtension);
+                var emptyRowsToInventory =
+                    (byte)((InventoryConstants.MaximumNumberOfExtensions - extensions) * InventoryConstants.RowsOfOneExtension);
                 return new StorageViewModel(
                     storage,
                     storageType,

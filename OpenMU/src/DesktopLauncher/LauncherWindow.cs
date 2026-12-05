@@ -38,7 +38,8 @@ public sealed class LauncherWindow : Window
         this.MinHeight = 440;
         this.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         this.Content = this.CreateContent();
-        this._manager.StatusChanged += status => Dispatcher.UIThread.Post(() => this._status.Text = status.Message ?? StateText(status.State));
+        this._manager.StatusChanged += status => Dispatcher.UIThread.Post(() => this._status.Text = status.Message
+            ?? StateText(status.State));
         this.Closing += (_, args) => args.Cancel = this._busy;
         this.Closed += (_, _) => this._manager.Dispose();
     }
@@ -78,7 +79,8 @@ public sealed class LauncherWindow : Window
         content.Children.Add(this._progress);
         this._status.Text = this._manager.RequiresProvisioning ? "等待首次设置" : "尚未连接本地服务";
         content.Children.Add(this._status);
-        return new ScrollViewer { Content = content, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        return new ScrollViewer { Content = content, HorizontalScrollBarVisibility =
+            Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
     }
 
     private void AddAction(string label, Func<Task> action)

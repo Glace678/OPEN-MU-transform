@@ -29,7 +29,8 @@ public class FriendServer : IFriendServer
     /// <param name="chatServer">The chat server.</param>
     /// <param name="persistenceContextProvider">The persistence context provider.</param>
     /// <param name="logger">The logger.</param>
-    public FriendServer(IFriendNotifier friendNotifier, IChatServer chatServer, IPersistenceContextProvider persistenceContextProvider, ILogger<FriendServer> logger)
+    public FriendServer(IFriendNotifier friendNotifier, IChatServer chatServer,
+        IPersistenceContextProvider persistenceContextProvider, ILogger<FriendServer> logger)
     {
         this._friendNotifier = friendNotifier;
         this._chatServer = chatServer;
@@ -135,7 +136,8 @@ public class FriendServer : IFriendServer
 
         if (accepted)
         {
-            var responder = await context.GetFriendByNamesAsync(characterName, friendName).ConfigureAwait(false) ?? await context.CreateNewFriendAsync(characterName, friendName).ConfigureAwait(false);
+            var responder = await context.GetFriendByNamesAsync(characterName, friendName).ConfigureAwait(false)
+                ?? await context.CreateNewFriendAsync(characterName, friendName).ConfigureAwait(false);
             responder.RequestOpen = false;
             responder.Accepted = true;
             await context.SaveChangesAsync().ConfigureAwait(false);
@@ -250,7 +252,8 @@ public class FriendServer : IFriendServer
         }
         catch (Exception ex)
         {
-            this._logger.LogError(ex, "Unexpected error when changing the online state. Server id {serverId}, CharacterId {characterId}, CharacterName '{characterName}'.", serverId, characterId, characterName);
+            this._logger.LogError(ex,
+                "Unexpected error when changing the online state. Server id {serverId}, CharacterId {characterId}, CharacterName '{characterName}'.", serverId, characterId, characterName);
         }
     }
 

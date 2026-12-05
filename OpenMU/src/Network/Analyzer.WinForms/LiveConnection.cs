@@ -46,7 +46,8 @@ public class LiveConnection : INotifyPropertyChanged, ICapturedConnection
     /// <param name="serverConnection">The server connection.</param>
     /// <param name="invokeAction">The invoke action to run an action on the UI thread.</param>
     /// <param name="loggerFactory">The logger factory.</param>
-    public LiveConnection(IConnection clientConnection, IConnection serverConnection, Action<Delegate> invokeAction, ILoggerFactory loggerFactory)
+    public LiveConnection(IConnection clientConnection, IConnection serverConnection, Action<Delegate> invokeAction,
+        ILoggerFactory loggerFactory)
     {
         this._clientConnection = clientConnection;
         this._serverConnection = serverConnection;

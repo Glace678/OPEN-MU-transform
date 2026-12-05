@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handles requests to re-purchase destroyed Castle Siege defense structures.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeDefenseBuyHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeDefenseBuyHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeDefenseBuyHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeDefenseBuyHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("1FCBF012-63CA-4B76-971F-F5848D2281CF")]
 [BelongsToGroup(CastleSiegeGroupHandlerPlugIn.GroupKey)]
 internal sealed class CastleSiegeDefenseBuyHandlerPlugIn : ISubPacketHandlerPlugIn

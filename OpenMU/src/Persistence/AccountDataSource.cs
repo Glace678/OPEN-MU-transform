@@ -16,12 +16,14 @@ using MUnique.OpenMU.Interfaces;
 /// </summary>
 public sealed class AccountDataSource : DataSourceBase<Account>
 {
-    private static readonly IReadOnlyDictionary<Type, Func<Account, IEnumerable>> Enumerables = new Dictionary<Type, Func<Account, IEnumerable>>
+    private static readonly IReadOnlyDictionary<Type, Func<Account, IEnumerable>> Enumerables = new Dictionary<Type,
+        Func<Account, IEnumerable>>
     {
         { typeof(Account), a => Enumerable.Repeat(a, 1) },
         { typeof(Character), a => a.Characters },
         { typeof(ItemStorage), a => a.Characters.Select(c => c.Inventory).Concat(Enumerable.Repeat(a.Vault, 1)).Where(i => i is not null) },
-        { typeof(Item), a => a.Characters.SelectMany(c => c.Inventory?.Items ?? Enumerable.Empty<Item>()).Concat(a.Vault?.Items ?? Enumerable.Empty<Item>()) },
+        { typeof(Item), a => a.Characters.SelectMany(c => c.Inventory?.Items ?? Enumerable.Empty<Item>())
+            .Concat(a.Vault?.Items ?? Enumerable.Empty<Item>()) },
         { typeof(StatAttribute), a => a.Characters.SelectMany(c => c.Attributes) },
         { typeof(LetterHeader), a => a.Characters.SelectMany(c => c.Letters) },
         { typeof(SkillEntry), a => a.Characters.SelectMany(c => c.LearnedSkills) },

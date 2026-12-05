@@ -14,7 +14,8 @@ using MUnique.OpenMU.PlugIns;
 /// Packet handler for vault pin remove packets (0x83, 0x02 identifier).
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.RemoveVaultPinPlugIn_Name), Description = nameof(PlugInResources.RemoveVaultPinPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.RemoveVaultPinPlugIn_Name),
+    Description = nameof(PlugInResources.RemoveVaultPinPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("55ED4BC4-516F-490E-A065-B0150F2BD939")]
 [BelongsToGroup(VaultLockGroupPlugIn.GroupKey)]
 internal class RemoveVaultPinPlugIn : ISubPacketHandlerPlugIn

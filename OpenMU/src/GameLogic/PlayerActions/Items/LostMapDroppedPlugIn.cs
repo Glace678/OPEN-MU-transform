@@ -17,7 +17,8 @@ using MonsterSpawnArea = MUnique.OpenMU.Persistence.BasicModel.MonsterSpawnArea;
 /// todo: implement plugin configuration to resolve magic numbers.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(LostMapDroppedPlugIn), Description = "This plugin handles the drop of the lost map item. It creates the gate to the kalima map.")]
+[Display(Name = nameof(LostMapDroppedPlugIn),
+    Description = "This plugin handles the drop of the lost map item. It creates the gate to the kalima map.")]
 [Guid("F6DB10E0-AE7F-4BC6-914F-B858763C5CF7")]
 public sealed class LostMapDroppedPlugIn : IItemDropPlugIn
 {
@@ -79,7 +80,8 @@ public sealed class LostMapDroppedPlugIn : IItemDropPlugIn
             Y2 = target.Y,
         };
 
-        var targetGate = player.GameContext.Configuration.Maps.FirstOrDefault(g => g.Number == KalimaMapNumbers[item.Level - 1])?.ExitGates.FirstOrDefault();
+        var targetGate = player.GameContext.Configuration.Maps.FirstOrDefault(
+            g => g.Number == KalimaMapNumbers[item.Level - 1])?.ExitGates.FirstOrDefault();
         if (targetGate is null)
         {
             await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.KalimaEntranceNotFound)).ConfigureAwait(false);

@@ -21,7 +21,8 @@ public sealed class PostgreSqlManager
     /// <param name="executionPaths">The verified ASCII PostgreSQL execution paths.</param>
     /// <param name="settings">The local settings.</param>
     /// <param name="processRunner">The process runner.</param>
-    internal PostgreSqlManager(LocalPaths paths, PostgreSqlExecutionPaths executionPaths, LocalStackSettings settings, ProcessRunner processRunner)
+    internal PostgreSqlManager(LocalPaths paths, PostgreSqlExecutionPaths executionPaths, LocalStackSettings settings,
+        ProcessRunner processRunner)
     {
         this._paths = paths;
         this._executionPaths = executionPaths;
@@ -223,7 +224,8 @@ public sealed class PostgreSqlManager
             this._executionPaths.Validate();
             var result = await this._processRunner.RunAsync(
                 this._executionPaths.PgIsReadyExecutable,
-                new[] { "--host", "127.0.0.1", "--port", this._settings.DatabasePort.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+                new[] { "--host", "127.0.0.1", "--port", this._settings.DatabasePort.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture) },
                 this._executionPaths.RuntimeDirectory,
                 null,
                 cancellationToken).ConfigureAwait(false);
@@ -242,7 +244,8 @@ public sealed class PostgreSqlManager
     private void ValidateRuntime()
     {
         this._executionPaths.Validate();
-        foreach (var executable in new[] { this._executionPaths.InitDbExecutable, this._executionPaths.PgCtlExecutable, this._executionPaths.PgIsReadyExecutable })
+        foreach (var executable in new[] { this._executionPaths.InitDbExecutable, this._executionPaths.PgCtlExecutable,
+            this._executionPaths.PgIsReadyExecutable })
         {
             if (!File.Exists(executable))
             {
@@ -266,7 +269,8 @@ public sealed class PostgreSqlManager
         }
 
         if (lines.Length < 6
-            || !int.TryParse(lines[3], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port)
+            || !int.TryParse(lines[3], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var port)
             || port != this._settings.DatabasePort
             || !string.Equals(lines[5].Trim(), "127.0.0.1", StringComparison.Ordinal))
         {

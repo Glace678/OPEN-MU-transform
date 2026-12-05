@@ -27,7 +27,8 @@ public static class ModelExtensions
         var propertyInfo = navigation.PropertyInfo;
         if (propertyInfo?.Name.StartsWith("Raw") ?? false)
         {
-            propertyInfo = propertyInfo.DeclaringType?.GetProperty(propertyInfo.Name.Substring(3), BindingFlags.Instance | BindingFlags.Public);
+            propertyInfo = propertyInfo.DeclaringType?.GetProperty(propertyInfo.Name.Substring(3),
+                BindingFlags.Instance | BindingFlags.Public);
         }
 
         return propertyInfo?.GetCustomAttribute<MemberOfAggregateAttribute>() is { };
@@ -161,7 +162,8 @@ public static class ModelExtensions
     {
         if (StoreObjectIdentifier.Create(property.DeclaringEntityType, StoreObjectType.Table) is not { } keyIdentifier)
         {
-            throw new InvalidOperationException($"Couldn't create a {nameof(StoreObjectIdentifier)} for declaring entity type {property.DeclaringEntityType} of property {property}.");
+            throw new InvalidOperationException(
+                $"Couldn't create a {nameof(StoreObjectIdentifier)} for declaring entity type {property.DeclaringEntityType} of property {property}.");
         }
 
         if (property.GetDefaultColumnName(keyIdentifier) is not { } columnName)

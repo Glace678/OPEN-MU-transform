@@ -24,7 +24,8 @@ internal class EnterMarketPlaceHandlerPlugIn : ISubPacketHandlerPlugIn
 {
     private const string PlugInName = "Enter Market Place Handler";
 
-    private const string PlugInDescription = "Handler which warps a player between Lorencia and the Loren Market when using the 'Warp' button of Market Union Member Julia.";
+    private const string PlugInDescription =
+        "Handler which warps a player between Lorencia and the Loren Market when using the 'Warp' button of Market Union Member Julia.";
 
     private readonly EnterMarketPlaceAction _enterMarketPlaceAction = new();
 

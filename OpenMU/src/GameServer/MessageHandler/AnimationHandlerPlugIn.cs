@@ -16,7 +16,8 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for animation packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.AnimationHandlerPlugIn_Name), Description = nameof(PlugInResources.AnimationHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.AnimationHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.AnimationHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("5cf7fa95-5ca2-4e14-bb08-4b64250a8ee8")]
 internal class AnimationHandlerPlugIn : IPacketHandlerPlugIn
 {
@@ -50,6 +51,7 @@ internal class AnimationHandlerPlugIn : IPacketHandlerPlugIn
 
         player.Attributes?.SetStatAttribute(Stats.IsResting, player.Pose > CharacterPose.Standing ? 1.0f : 0.0f);
 
-        await player.ForEachWorldObserverAsync<IShowAnimationPlugIn>(p => p.ShowAnimationAsync(player, animation, null, rotation), false).ConfigureAwait(false);
+        await player.ForEachWorldObserverAsync<IShowAnimationPlugIn>(p => p.ShowAnimationAsync(player, animation, null,
+            rotation), false).ConfigureAwait(false);
     }
 }

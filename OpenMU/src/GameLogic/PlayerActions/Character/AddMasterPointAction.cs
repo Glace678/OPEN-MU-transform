@@ -83,15 +83,18 @@ public class AddMasterPointAction
     {
         learnedSkill.ThrowNotInitializedProperty(learnedSkill.Skill is null, nameof(learnedSkill.Skill));
         var requiredPoints = learnedSkill.Level == 0 ? learnedSkill.Skill.MasterDefinition!.MinimumLevel : 1;
-        if (player.SelectedCharacter!.MasterLevelUpPoints >= requiredPoints && learnedSkill.Level < learnedSkill.Skill.MasterDefinition!.MaximumLevel)
+        if (player.SelectedCharacter!.MasterLevelUpPoints >= requiredPoints
+            && learnedSkill.Level < learnedSkill.Skill.MasterDefinition!.MaximumLevel)
         {
-            player.Logger.LogDebug("Adding {0} points to skill, skillId: {1}, player {2}", requiredPoints, learnedSkill.Skill.Number, player);
+            player.Logger.LogDebug("Adding {0} points to skill, skillId: {1}, player {2}", requiredPoints,
+                learnedSkill.Skill.Number, player);
             learnedSkill.Level += requiredPoints;
             learnedSkill.PowerUpDuration = null;
             learnedSkill.PowerUps = null;
 
             var currentSkill = learnedSkill;
-            while (player.SkillList!.Skills.FirstOrDefault(s => s.Skill?.MasterDefinition?.ReplacedSkill == currentSkill.Skill) is { } childSkill)
+            while (player.SkillList!.Skills.FirstOrDefault(
+                s => s.Skill?.MasterDefinition?.ReplacedSkill == currentSkill.Skill) is { } childSkill)
             {
                 // Because the learned skill might have been replaced by a child skill (active), we also need to nullify the child's powerups to force an update
                 childSkill.PowerUpDuration = null;
@@ -100,11 +103,14 @@ public class AddMasterPointAction
             }
 
             player.SelectedCharacter.MasterLevelUpPoints -= requiredPoints;
-            await player.InvokeViewPlugInAsync<IMasterSkillLevelChangedPlugIn>(p => p.MasterSkillLevelChangedAsync(learnedSkill)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IMasterSkillLevelChangedPlugIn>(p => p.MasterSkillLevelChangedAsync(
+                learnedSkill)).ConfigureAwait(false);
         }
         else
         {
-            player.Logger.LogDebug("Not enough master level up points to add master points, player {0}, available {1}, required {2}", player, player.SelectedCharacter.MasterLevelUpPoints, requiredPoints);
+            player.Logger.LogDebug(
+                "Not enough master level up points to add master points, player {0}, available {1}, required {2}",
+                player, player.SelectedCharacter.MasterLevelUpPoints, requiredPoints);
         }
     }
 
@@ -112,25 +118,32 @@ public class AddMasterPointAction
     {
         if (player.SelectedCharacter!.MasterLevelUpPoints < skill.MasterDefinition!.MinimumLevel)
         {
-            player.Logger.LogWarning("Not enough master level up points, player {0}, available {1}, required {2}", player, player.SelectedCharacter.MasterLevelUpPoints, skill.MasterDefinition.MinimumLevel);
+            player.Logger.LogWarning("Not enough master level up points, player {0}, available {1}, required {2}",
+                player, player.SelectedCharacter.MasterLevelUpPoints, skill.MasterDefinition.MinimumLevel);
             return false;
         }
 
         if (!skill.QualifiedCharacters.Contains(player.SelectedCharacter.CharacterClass!))
         {
-            player.Logger.LogWarning("Character not in a qualified class to learn the skill, account {0}, character {1}", player.Account!.LoginName, player.SelectedCharacter.Name);
+            player.Logger.LogWarning(
+                "Character not in a qualified class to learn the skill, account {0}, character {1}",
+                player.Account!.LoginName, player.SelectedCharacter.Name);
             return false;
         }
 
         if (!this.CheckRank(skill.MasterDefinition, player.SelectedCharacter))
         {
-            player.Logger.LogWarning("No skill of the previous rank at the required minimum level of {0}, player {1}, skill {2} {3}", MinimumSkillLevelOfRequiredSkill, player, skill.Number, skill.Name);
+            player.Logger.LogWarning(
+                "No skill of the previous rank at the required minimum level of {0}, player {1}, skill {2} {3}",
+                MinimumSkillLevelOfRequiredSkill, player, skill.Number, skill.Name);
             return false;
         }
 
         if (!this.CheckRequiredSkill(skill.MasterDefinition, player))
         {
-            player.Logger.LogWarning("Required skill not available of not at the required minimum level of {0}, player {1}, skill {2} {3}", MinimumSkillLevelOfRequiredSkill, player, skill.Number, skill.Name);
+            player.Logger.LogWarning(
+                "Required skill not available of not at the required minimum level of {0}, player {1}, skill {2} {3}",
+                MinimumSkillLevelOfRequiredSkill, player, skill.Number, skill.Name);
             return false;
         }
 
@@ -157,7 +170,8 @@ public class AddMasterPointAction
         if (definition.RequiredMasterSkills is not null && definition.RequiredMasterSkills.Any())
         {
             result = definition.RequiredMasterSkills.All(s =>
-                player.SelectedCharacter!.LearnedSkills.Any(learned => learned.Skill == s && learned.Level >= MinimumSkillLevelOfRequiredSkill)
+                player.SelectedCharacter!.LearnedSkills.Any(learned => learned.Skill == s
+                    && learned.Level >= MinimumSkillLevelOfRequiredSkill)
                 || (s.MasterDefinition is null && player.SkillList!.ContainsSkill((ushort)s.Number)));
         }
 

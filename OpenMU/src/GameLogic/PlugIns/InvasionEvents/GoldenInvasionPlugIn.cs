@@ -11,7 +11,8 @@ using MUnique.OpenMU.PlugIns;
 /// Enables the Golden Invasion feature.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.GoldenInvasionPlugIn_Name), Description = nameof(PlugInResources.GoldenInvasionPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.GoldenInvasionPlugIn_Name),
+    Description = nameof(PlugInResources.GoldenInvasionPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("06D18A9E-2919-4C17-9DBC-6E4F7756495C")]
 public sealed class GoldenInvasionPlugIn : SimpleInvasionPlugIn
 {

@@ -56,13 +56,15 @@ public class QuestCompletionAction
 
             foreach (var requiredKills in activeQuest.RequiredMonsterKills)
             {
-                var currentKillCount = questState!.RequirementStates.FirstOrDefault(r => object.Equals(r.Requirement, requiredKills))?.KillCount ?? 0;
+                var currentKillCount = questState!.RequirementStates.FirstOrDefault(r => object.Equals(r.Requirement,
+                    requiredKills))?.KillCount ?? 0;
                 if (currentKillCount >= requiredKills.MinimumNumber)
                 {
                     continue;
                 }
 
-                player.Logger.LogDebug("Failed, required kills of monster {0}: {1}/{2};", requiredKills.Monster?.Designation, currentKillCount, requiredKills.MinimumNumber);
+                player.Logger.LogDebug("Failed, required kills of monster {0}: {1}/{2};",
+                    requiredKills.Monster?.Designation, currentKillCount, requiredKills.MinimumNumber);
                 return;
             }
 
@@ -93,7 +95,8 @@ public class QuestCompletionAction
                     {
                         item.Durability -= (byte)remainingToConsume;
                         remainingToConsume = 0;
-                        await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(item, false)).ConfigureAwait(false);
+                        await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(
+                            p => p.ItemDurabilityChangedAsync(item, false)).ConfigureAwait(false);
                         break;
                     }
 
@@ -116,7 +119,8 @@ public class QuestCompletionAction
                 await AddRewardAsync(player, reward, activeQuest).ConfigureAwait(false);
             }
 
-            await player.InvokeViewPlugInAsync<IQuestCompletionResponsePlugIn>(p => p.QuestCompletedAsync(activeQuest)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IQuestCompletionResponsePlugIn>(p => p.QuestCompletedAsync(activeQuest))
+                .ConfigureAwait(false);
         }).ConfigureAwait(false);
     }
 
@@ -132,7 +136,8 @@ public class QuestCompletionAction
                     p => p.ShowAsync(player, QuestRewardType.LevelUpPoints, campaignPoints, null)).ConfigureAwait(false);
                 break;
             case QuestRewardType.Attribute:
-                var attribute = player.SelectedCharacter!.Attributes.FirstOrDefault(a => object.Equals(a.Definition, reward.AttributeReward));
+                var attribute = player.SelectedCharacter!.Attributes.FirstOrDefault(a => object.Equals(a.Definition,
+                    reward.AttributeReward));
                 if (attribute is null)
                 {
                     attribute = player.PersistenceContext.CreateNew<StatAttribute>(reward.AttributeReward, 0);
@@ -148,11 +153,13 @@ public class QuestCompletionAction
                     player.SelectedCharacter.LevelUpPoints += (playerLevel - quest.MinimumCharacterLevel) * reward.Value;
                 }
 
-                await player.InvokeViewPlugInAsync<ILegacyQuestRewardPlugIn>(p => p.ShowAsync(player, QuestRewardType.Attribute, reward.Value, attribute.Definition)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<ILegacyQuestRewardPlugIn>(p => p.ShowAsync(player,
+                    QuestRewardType.Attribute, reward.Value, attribute.Definition)).ConfigureAwait(false);
                 break;
             case QuestRewardType.Item:
                 var item = new TemporaryItem();
-                item.AssignValues(reward.ItemReward ?? throw new InvalidOperationException($"Reward {reward.GetId()} is defined as item reward, but has no item assigned"));
+                item.AssignValues(reward.ItemReward ?? throw new InvalidOperationException(
+                    $"Reward {reward.GetId()} is defined as item reward, but has no item assigned"));
                 var slot = player.Inventory!.CheckInvSpace(item);
                 if (slot >= 0 && await player.Inventory.AddItemAsync((byte)slot, item).ConfigureAwait(false))
                 {
@@ -161,17 +168,20 @@ public class QuestCompletionAction
                 }
                 else if (player.CurrentMap is { } currentMap)
                 {
-                    await currentMap.AddAsync(new DroppedItem(item, player.Position, currentMap, player, player.GetAsEnumerable())).ConfigureAwait(false);
+                    await currentMap.AddAsync(new DroppedItem(item, player.Position, currentMap, player,
+                        player.GetAsEnumerable())).ConfigureAwait(false);
                 }
 
                 break;
             case QuestRewardType.LevelUpPoints:
                 player.SelectedCharacter!.LevelUpPoints += reward.Value;
-                await player.InvokeViewPlugInAsync<ILegacyQuestRewardPlugIn>(p => p.ShowAsync(player, QuestRewardType.LevelUpPoints, reward.Value, null)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<ILegacyQuestRewardPlugIn>(p => p.ShowAsync(player,
+                    QuestRewardType.LevelUpPoints, reward.Value, null)).ConfigureAwait(false);
                 break;
             case QuestRewardType.CharacterEvolutionFirstToSecond:
                 player.SelectedCharacter!.CharacterClass = player.SelectedCharacter.CharacterClass?.NextGenerationClass
-                                                           ?? throw new InvalidOperationException($"Current character class has no next generation");
+                                                           ?? throw new InvalidOperationException(
+                                                               $"Current character class has no next generation");
                 await player.ForEachWorldObserverAsync<ILegacyQuestRewardPlugIn>(
                     p => p.ShowAsync(
                         player,
@@ -182,7 +192,8 @@ public class QuestCompletionAction
                 break;
             case QuestRewardType.CharacterEvolutionSecondToThird:
                 player.SelectedCharacter!.CharacterClass = player.SelectedCharacter.CharacterClass?.NextGenerationClass
-                                                           ?? throw new InvalidOperationException($"Current character class has no next generation");
+                                                           ?? throw new InvalidOperationException(
+                                                               $"Current character class has no next generation");
                 await player.ForEachWorldObserverAsync<ILegacyQuestRewardPlugIn>(
                     p => p.ShowAsync(
                         player,

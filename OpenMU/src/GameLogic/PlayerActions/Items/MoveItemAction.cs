@@ -74,16 +74,19 @@ public class MoveItemAction
             {
                 movement = Movement.None;
             }
-            else if (movement != Movement.None && await partner.PlayerState.TryAdvanceToAsync(PlayerState.TradeOpened).ConfigureAwait(false))
+            else if (movement != Movement.None && await partner.PlayerState.TryAdvanceToAsync(PlayerState.TradeOpened)
+                .ConfigureAwait(false))
             {
-                await partner.InvokeViewPlugInAsync<IChangeTradeButtonStatePlugIn>(p => p.ChangeTradeButtonStateAsync(TradeButtonState.Red)).ConfigureAwait(false);
+                await partner.InvokeViewPlugInAsync<IChangeTradeButtonStatePlugIn>(p => p.ChangeTradeButtonStateAsync(
+                    TradeButtonState.Red)).ConfigureAwait(false);
             }
         }
 
         if (movement != Movement.None)
         {
             var cancelEventArgs = new CancelEventArgs();
-            player.GameContext.PlugInManager.GetPlugInPoint<IItemMovingPlugIn>()?.ItemMoving(player, item, toStorage, toSlot, cancelEventArgs);
+            player.GameContext.PlugInManager.GetPlugInPoint<IItemMovingPlugIn>()?.ItemMoving(player, item, toStorage,
+                toSlot, cancelEventArgs);
             if (cancelEventArgs.Cancel)
             {
                 movement = Movement.None;
@@ -93,7 +96,8 @@ public class MoveItemAction
         switch (movement)
         {
             case Movement.Normal:
-                await this.MoveNormalAsync(player, fromStorage, fromSlot, toStorage, toSlot, fromItemStorage!, item, toItemStorage!).ConfigureAwait(false);
+                await this.MoveNormalAsync(player, fromStorage, fromSlot, toStorage, toSlot, fromItemStorage!, item,
+                    toItemStorage!).ConfigureAwait(false);
                 break;
             case Movement.PartiallyStack when toItemStorage?.GetItem(toSlot) is { } targetItem:
                 await this.PartiallyStackAsync(player, item, targetItem).ConfigureAwait(false);
@@ -126,8 +130,10 @@ public class MoveItemAction
         SoloTidesStarterSupplies.SyncQuiver(player, targetItem);
         await sourceStorage.RemoveItemAsync(sourceItem).ConfigureAwait(false);
         await player.InvokeViewPlugInAsync<IItemMoveFailedPlugIn>(p => p.ItemMoveFailedAsync(sourceItem)).ConfigureAwait(false);
-        await player.InvokeViewPlugInAsync<Views.Inventory.IItemRemovedPlugIn>(p => p.RemoveItemAsync(sourceItem.ItemSlot)).ConfigureAwait(false);
-        await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(targetItem, false)).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<Views.Inventory.IItemRemovedPlugIn>(p => p.RemoveItemAsync(
+            sourceItem.ItemSlot)).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(targetItem,
+            false)).ConfigureAwait(false);
     }
 
     private async ValueTask PartiallyStackAsync(Player player, Item sourceItem, Item targetItem)
@@ -138,11 +144,14 @@ public class MoveItemAction
         SoloTidesStarterSupplies.SyncQuiver(player, sourceItem);
         SoloTidesStarterSupplies.SyncQuiver(player, targetItem);
         await player.InvokeViewPlugInAsync<IItemMoveFailedPlugIn>(p => p.ItemMoveFailedAsync(sourceItem)).ConfigureAwait(false);
-        await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(sourceItem, false)).ConfigureAwait(false);
-        await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(targetItem, false)).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(sourceItem,
+            false)).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(targetItem,
+            false)).ConfigureAwait(false);
     }
 
-    private async ValueTask MoveNormalAsync(Player player, Storages fromStorage, byte fromSlot, Storages toStorage, byte toSlot, IStorage fromItemStorage, Item item, IStorage toItemStorage)
+    private async ValueTask MoveNormalAsync(Player player, Storages fromStorage, byte fromSlot, Storages toStorage,
+        byte toSlot, IStorage fromItemStorage, Item item, IStorage toItemStorage)
     {
         await fromItemStorage.RemoveItemAsync(item).ConfigureAwait(false);
         var addedToTarget = false;
@@ -152,7 +161,9 @@ public class MoveItemAction
         }
         catch (Exception ex)
         {
-            player.Logger.LogError(ex, "Unexpected exception while adding item {Item} to target storage {ToStorage} at slot {ToSlot}.", item, toStorage, toSlot);
+            player.Logger.LogError(ex,
+                "Unexpected exception while adding item {Item} to target storage {ToStorage} at slot {ToSlot}.", item,
+                toStorage, toSlot);
         }
 
         if (!addedToTarget)
@@ -184,7 +195,8 @@ public class MoveItemAction
             return;
         }
 
-        await player.InvokeViewPlugInAsync<Views.Inventory.IItemMovedPlugIn>(p => p.ItemMovedAsync(item, toSlot, toStorage)).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<Views.Inventory.IItemMovedPlugIn>(p => p.ItemMovedAsync(item, toSlot,
+            toStorage)).ConfigureAwait(false);
         var isTradeOngoing = player.PlayerState.CurrentState == PlayerState.TradeOpened
                              || player.PlayerState.CurrentState == PlayerState.TradeButtonPressed;
         var isItemMovedToOrFromTrade = toItemStorage == player.TemporaryStorage || fromItemStorage == player.TemporaryStorage;
@@ -193,12 +205,14 @@ public class MoveItemAction
             // When Trading, send update to Trading-Partner
             if (fromItemStorage == player.TemporaryStorage)
             {
-                await tradingPartner.InvokeViewPlugInAsync<ITradeItemDisappearPlugIn>(p => p.TradeItemDisappearAsync(fromSlot, item)).ConfigureAwait(false);
+                await tradingPartner.InvokeViewPlugInAsync<ITradeItemDisappearPlugIn>(p => p.TradeItemDisappearAsync(
+                    fromSlot, item)).ConfigureAwait(false);
             }
 
             if (toItemStorage == player.TemporaryStorage)
             {
-                await tradingPartner.InvokeViewPlugInAsync<ITradeItemAppearPlugIn>(p => p.TradeItemAppearAsync(toSlot, item)).ConfigureAwait(false);
+                await tradingPartner.InvokeViewPlugInAsync<ITradeItemAppearPlugIn>(p => p.TradeItemAppearAsync(toSlot,
+                    item)).ConfigureAwait(false);
             }
         }
     }
@@ -272,7 +286,8 @@ public class MoveItemAction
     private static bool IsPlainQuiver(Item item) =>
         !item.HasSkill && item.SocketCount == 0 && item.ItemOptions.Count == 0 && item.ItemSetGroups.Count == 0;
 
-    private async ValueTask<Movement> CanMoveAsync(Player player, Item item, byte toSlot, byte fromSlot, StorageInfo? toStorage, StorageInfo? fromStorage)
+    private async ValueTask<Movement> CanMoveAsync(Player player, Item item, byte toSlot, byte fromSlot,
+        StorageInfo? toStorage, StorageInfo? fromStorage)
     {
         if (toStorage is null || fromStorage is null)
         {
@@ -349,7 +364,8 @@ public class MoveItemAction
         return this.ItemFitsAtNewLocation(player, item, toSlot, fromSlot, toStorage, fromStorage);
     }
 
-    private Movement ItemFitsAtNewLocation(Player player, Item item, byte toSlot, byte fromSlot, StorageInfo toStorage, StorageInfo fromStorage)
+    private Movement ItemFitsAtNewLocation(Player player, Item item, byte toSlot, byte fromSlot, StorageInfo toStorage,
+        StorageInfo fromStorage)
     {
         var targetItem = toStorage.Storage.GetItem(toSlot);
         if (targetItem != null)

@@ -13,7 +13,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("287AE9A6-E434-4E52-A791-8AAD267A8E05")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ChatBanCharChatCommandPlugIn_Name), Description = nameof(PlugInResources.ChatBanCharChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ChatBanCharChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.ChatBanCharChatCommandPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(ChatBanCharChatCommandArgs), CharacterStatus.GameMaster)]
 public class ChatBanCharChatCommandPlugIn : ChatCommandPlugInBase<ChatBanCharChatCommandArgs>
 {
@@ -43,7 +45,8 @@ public class ChatBanCharChatCommandPlugIn : ChatCommandPlugInBase<ChatBanCharCha
         var player = gameMaster.GameContext.GetPlayerByCharacterName(arguments.CharacterName);
         if (player == null)
         {
-            await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.CharacterNotFound), arguments.CharacterName).ConfigureAwait(false);
+            await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.CharacterNotFound),
+                arguments.CharacterName).ConfigureAwait(false);
             return;
         }
 
@@ -53,7 +56,8 @@ public class ChatBanCharChatCommandPlugIn : ChatCommandPlugInBase<ChatBanCharCha
         }
 
         // Send ban notice to Game Master
-        await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.AccountChatBannedResult), this.Key, arguments.CharacterName, arguments.DurationMinutes).ConfigureAwait(false);
+        await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.AccountChatBannedResult), this.Key,
+            arguments.CharacterName, arguments.DurationMinutes).ConfigureAwait(false);
 
         // Send ban notice to character
         await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.YouAreChatBanned), arguments.DurationMinutes).ConfigureAwait(false);

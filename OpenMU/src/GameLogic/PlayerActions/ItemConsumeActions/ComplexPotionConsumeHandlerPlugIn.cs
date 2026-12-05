@@ -19,10 +19,13 @@ public abstract class ComplexPotionConsumeHandlerPlugIn : BaseConsumeHandlerPlug
     /// </summary>
     /// <param name="healthPotionConsumeHandlerPlugIn">The health potion consume handler.</param>
     /// <param name="shieldPotionConsumeHandlerPlugIn">The shield potion consume handler.</param>
-    protected ComplexPotionConsumeHandlerPlugIn(HealthPotionConsumeHandlerPlugIn healthPotionConsumeHandlerPlugIn, ShieldPotionConsumeHandlerPlugIn shieldPotionConsumeHandlerPlugIn)
+    protected ComplexPotionConsumeHandlerPlugIn(HealthPotionConsumeHandlerPlugIn healthPotionConsumeHandlerPlugIn,
+        ShieldPotionConsumeHandlerPlugIn shieldPotionConsumeHandlerPlugIn)
     {
-        this._healthPotionConsumeHandlerPlugIn = healthPotionConsumeHandlerPlugIn ?? throw new ArgumentNullException(nameof(healthPotionConsumeHandlerPlugIn));
-        this._shieldPotionConsumeHandlerPlugIn = shieldPotionConsumeHandlerPlugIn ?? throw new ArgumentNullException(nameof(shieldPotionConsumeHandlerPlugIn));
+        this._healthPotionConsumeHandlerPlugIn = healthPotionConsumeHandlerPlugIn
+            ?? throw new ArgumentNullException(nameof(healthPotionConsumeHandlerPlugIn));
+        this._shieldPotionConsumeHandlerPlugIn = shieldPotionConsumeHandlerPlugIn
+            ?? throw new ArgumentNullException(nameof(shieldPotionConsumeHandlerPlugIn));
     }
 
     /// <inheritdoc />

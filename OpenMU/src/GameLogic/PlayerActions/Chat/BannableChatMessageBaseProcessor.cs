@@ -17,11 +17,13 @@ public abstract class BannableChatMessageBaseProcessor : IChatMessageProcessor
         {
             if (remainingChatBan.TotalMinutes >= 1)
             {
-                await sender.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.ChatBanMinutesRemaining), (int)Math.Ceiling(remainingChatBan.TotalMinutes)).ConfigureAwait(false);
+                await sender.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.ChatBanMinutesRemaining),
+                    (int)Math.Ceiling(remainingChatBan.TotalMinutes)).ConfigureAwait(false);
             }
             else
             {
-                await sender.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.ChatBanSecondsRemaining), (int)Math.Ceiling(remainingChatBan.TotalSeconds)).ConfigureAwait(false);
+                await sender.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.ChatBanSecondsRemaining),
+                    (int)Math.Ceiling(remainingChatBan.TotalSeconds)).ConfigureAwait(false);
             }
 
             return;

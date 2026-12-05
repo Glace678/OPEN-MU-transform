@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handles Castle Siege registration-state requests.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeRegistrationStateHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeRegistrationStateHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeRegistrationStateHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeRegistrationStateHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("94E8D09A-7DBC-41B0-8A85-CA31F032B0FF")]
 [BelongsToGroup(CastleSiegeGroupHandlerPlugIn.GroupKey)]
 internal class CastleSiegeRegistrationStateHandlerPlugIn : ISubPacketHandlerPlugIn

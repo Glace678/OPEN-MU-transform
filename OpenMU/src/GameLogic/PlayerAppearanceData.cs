@@ -35,7 +35,8 @@ internal sealed class PlayerAppearanceData : IAppearanceData
     public CharacterPose Pose => this._player.SelectedCharacter?.Pose ?? default;
 
     /// <inheritdoc />
-    public bool FullAncientSetEquipped => (this._fullAncientSetEquipped ??= this._player.SelectedCharacter?.HasFullAncientSetEquipped()) ?? false;
+    public bool FullAncientSetEquipped
+        => (this._fullAncientSetEquipped ??= this._player.SelectedCharacter?.HasFullAncientSetEquipped()) ?? false;
 
     /// <inheritdoc />
     public IEnumerable<ItemAppearance> EquippedItems

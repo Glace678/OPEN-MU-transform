@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// which forwards treasury-withdrawal results to the game client.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeTributeWithdrawResultPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeTributeWithdrawResultPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeTributeWithdrawResultPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeTributeWithdrawResultPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("6B84EE67-9FE7-4C69-BC54-FA72BE7E3D6A")]
 public class CastleSiegeTributeWithdrawResultPlugIn : ICastleSiegeTributeWithdrawResultPlugIn
 {

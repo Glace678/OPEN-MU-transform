@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for magic effect cancel packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.MagicEffectCancelHandlerPlugIn_Name), Description = nameof(PlugInResources.MagicEffectCancelHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.MagicEffectCancelHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.MagicEffectCancelHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("3f25c9a1-4b8d-4e7f-9a2b-1c3d4e5f6a7b")]
 [MinimumClient(1, 0, ClientLanguage.Invariant)]
 internal class MagicEffectCancelHandlerPlugIn : IPacketHandlerPlugIn

@@ -54,7 +54,9 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
     /// <param name="pathFinderPool">The path finder pool.</param>
     /// <param name="eventStateProvider">The event state provider.</param>
     /// <param name="balanceConfiguration">The game configuration for instance-only balance rules.</param>
-    public Monster(MonsterSpawnArea spawnInfo, MonsterDefinition stats, GameMap map, IDropGenerator dropGenerator, INpcIntelligence npcIntelligence, PlugInManager plugInManager, IObjectPool<PathFinder> pathFinderPool, IEventStateProvider? eventStateProvider = null, GameConfiguration? balanceConfiguration = null)
+    public Monster(MonsterSpawnArea spawnInfo, MonsterDefinition stats, GameMap map, IDropGenerator dropGenerator,
+        INpcIntelligence npcIntelligence, PlugInManager plugInManager, IObjectPool<PathFinder> pathFinderPool,
+        IEventStateProvider? eventStateProvider = null, GameConfiguration? balanceConfiguration = null)
         : base(spawnInfo, stats, map, eventStateProvider, dropGenerator, plugInManager)
     {
         this._pathFinderPool = pathFinderPool;
@@ -151,7 +153,8 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
 
     internal async ValueTask AttackAsync(IAttackable target, CancellationToken cancellation)
     {
-        if (cancellation.IsCancellationRequested || !this.IsAlive || this.IsDisposing || this.IsDisposed || !target.IsActive() || !ReferenceEquals(this.CurrentMap, target.CurrentMap)
+        if (cancellation.IsCancellationRequested || !this.IsAlive || this.IsDisposing || this.IsDisposed
+            || !target.IsActive() || !ReferenceEquals(this.CurrentMap, target.CurrentMap)
             || target is Player { IsInvisible: true } || target.IsAtSafezone())
         {
             return;
@@ -164,12 +167,15 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
             return;
         }
 
-        await this.ForEachWorldObserverAsync<IShowAnimationPlugIn>(p => p.ShowMonsterAttackAnimationAsync(this, target, this.GetDirectionTo(target)), true).ConfigureAwait(false);
+        await this.ForEachWorldObserverAsync<IShowAnimationPlugIn>(p => p.ShowMonsterAttackAnimationAsync(this, target,
+            this.GetDirectionTo(target)), true).ConfigureAwait(false);
         if (!cancellation.IsCancellationRequested && this.IsAlive && target.IsActive() && this.Definition.AttackSkill is { } attackSkill)
         {
-            await target.TryApplyElementalEffectsAsync(this, attackSkill, this._skillPowerUps, this._skillPowerUpDuration, hitInfo).ConfigureAwait(false);
+            await target.TryApplyElementalEffectsAsync(this, attackSkill, this._skillPowerUps,
+                this._skillPowerUpDuration, hitInfo).ConfigureAwait(false);
 
-            await this.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(this, target, attackSkill, true), true).ConfigureAwait(false);
+            await this.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(this, target,
+                attackSkill, true), true).ConfigureAwait(false);
         }
     }
 
@@ -231,12 +237,14 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
     internal int MovementEpoch => Volatile.Read(ref this._walkGeneration);
 
     private bool CanMove(int epoch, CancellationToken token) =>
-        !token.IsCancellationRequested && epoch == Volatile.Read(ref this._walkGeneration) && this._isReadyToWalk && this.IsAlive && !this.IsDisposing && !this.IsDisposed;
+        !token.IsCancellationRequested && epoch == Volatile.Read(ref this._walkGeneration) && this._isReadyToWalk
+            && this.IsAlive && !this.IsDisposing && !this.IsDisposed;
 
     private int BuildSteps(PathFinder finder, Point start, Point target, WalkingStep[] steps, CancellationToken token)
     {
         Span<PathResultNode> nodes = stackalloc PathResultNode[16];
-        int count = Math.Clamp(finder.FindPathPrefix(start, target, this.CurrentMap.Terrain.AIgrid, this.CanWalkOnSafezone, nodes, token), 0, nodes.Length);
+        int count = Math.Clamp(finder.FindPathPrefix(start, target, this.CurrentMap.Terrain.AIgrid,
+            this.CanWalkOnSafezone, nodes, token), 0, nodes.Length);
         for (int i = 0; i < count; i++)
         {
             steps[i] = GetStep(nodes[i]);
@@ -472,7 +480,8 @@ public sealed class Monster : AttackableNpcBase, IAttackable, IAttacker, ISuppor
 
         if (magicEffectDefinition.PowerUpDefinitions.Any(p => p.Boost is null || p.TargetAttribute is null))
         {
-            throw new InvalidOperationException($"Skill {skill.Name} ({skill.Number}) has no magic effect definition or is without a PowerUpDefinition.");
+            throw new InvalidOperationException(
+                $"Skill {skill.Name} ({skill.Number}) has no magic effect definition or is without a PowerUpDefinition.");
         }
 
         return (

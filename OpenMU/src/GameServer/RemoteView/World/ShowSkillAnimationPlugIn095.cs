@@ -17,7 +17,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IShowSkillAnimationPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowSkillAnimationPlugIn095_Name), Description = nameof(PlugInResources.ShowSkillAnimationPlugIn095_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShowSkillAnimationPlugIn095_Name),
+    Description = nameof(PlugInResources.ShowSkillAnimationPlugIn095_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("105E727A-A8B5-4050-B6FE-1CC5F5DDC9E4")]
 [MinimumClient(0, 95, ClientLanguage.Invariant)]
 public class ShowSkillAnimationPlugIn095 : IShowSkillAnimationPlugIn
@@ -43,7 +45,8 @@ public class ShowSkillAnimationPlugIn095 : IShowSkillAnimationPlugIn
     {
         var playerId = attacker.GetId(this._player);
         var targetId = target.GetId(this._player);
-        await this._player.Connection.SendSkillAnimation095Async((byte)skillNumber, playerId, targetId, effectApplied).ConfigureAwait(false);
+        await this._player.Connection.SendSkillAnimation095Async((byte)skillNumber, playerId, targetId, effectApplied)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc/>

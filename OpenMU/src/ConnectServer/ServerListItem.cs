@@ -97,7 +97,8 @@ internal class ServerListItem : IGameServerEntry
         set
         {
             this._currentConnections = value;
-            this.ServerLoadPercentage = this.MaximumConnections > 0 ? (byte)(this._currentConnections * 100f / this.MaximumConnections) : (byte)0;
+            this.ServerLoadPercentage = this.MaximumConnections > 0
+                ? (byte)(this._currentConnections * 100f / this.MaximumConnections) : (byte)0;
         }
     }
 

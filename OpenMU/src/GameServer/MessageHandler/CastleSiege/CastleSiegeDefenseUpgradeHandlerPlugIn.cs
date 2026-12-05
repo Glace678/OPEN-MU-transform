@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handles requests to upgrade Castle Siege defense structures.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeDefenseUpgradeHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeDefenseUpgradeHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeDefenseUpgradeHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeDefenseUpgradeHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("6522CF58-6103-47D7-9ECF-B326EF2C9D88")]
 [BelongsToGroup(CastleSiegeGroupHandlerPlugIn.GroupKey)]
 internal sealed class CastleSiegeDefenseUpgradeHandlerPlugIn : ISubPacketHandlerPlugIn

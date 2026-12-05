@@ -42,7 +42,8 @@ public static class DesktopApplication
                     paths.GameExecutable,
                     paths.ServerExecutable,
                     paths.PgCtlExecutable,
-                    payloadPresent = File.Exists(paths.GameExecutable) && File.Exists(paths.ServerExecutable) && File.Exists(paths.PgCtlExecutable),
+                    payloadPresent = File.Exists(paths.GameExecutable) && File.Exists(paths.ServerExecutable)
+                        && File.Exists(paths.PgCtlExecutable),
                 }));
                 return 0;
             }
@@ -150,7 +151,8 @@ public static class DesktopApplication
         {
             if (command != "--setup")
             {
-                throw new InvalidOperationException("First-run setup is required. Run OpenMU-GM --setup in a terminal and choose the local administrator password.");
+                throw new InvalidOperationException(
+                    "First-run setup is required. Run OpenMU-GM --setup in a terminal and choose the local administrator password.");
             }
 
             var password = ReadPassword("Local administrator password (12 or more characters): ");
@@ -177,7 +179,8 @@ public static class DesktopApplication
     {
         if (Console.IsInputRedirected)
         {
-            throw new InvalidOperationException("Administrator setup requires an interactive terminal; passwords are not accepted as command-line arguments.");
+            throw new InvalidOperationException(
+                "Administrator setup requires an interactive terminal; passwords are not accepted as command-line arguments.");
         }
 
         Console.Write(prompt);

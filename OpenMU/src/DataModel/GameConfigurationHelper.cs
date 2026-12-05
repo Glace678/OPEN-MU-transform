@@ -27,7 +27,8 @@ public static class GameConfigurationHelper
     /// A dictionary which offers function for each possible configuration type
     /// included in a <see cref="GameConfiguration"/> composition root.
     /// </summary>
-    public static readonly IReadOnlyDictionary<Type, Func<GameConfiguration, IEnumerable>> Enumerables = new Dictionary<Type, Func<GameConfiguration, IEnumerable>>
+    public static readonly IReadOnlyDictionary<Type, Func<GameConfiguration,
+        IEnumerable>> Enumerables = new Dictionary<Type, Func<GameConfiguration, IEnumerable>>
     {
         { typeof(GameConfiguration), c => Enumerable.Repeat(c, 1) },
         { typeof(ItemDefinition), c => c.Items },
@@ -44,7 +45,8 @@ public static class GameConfigurationHelper
         {
             typeof(PowerUpDefinition), c => c.ItemOptionCombinationBonuses.Select(i => i.Bonus).WhereNotNull()
                 .Concat(c.ItemOptions.SelectMany(o => o.PossibleOptions.Select(p => p.PowerUpDefinition).WhereNotNull()))
-                .Concat(c.ItemOptions.SelectMany(o => o.PossibleOptions.SelectMany(p => p.LevelDependentOptions.Select(l => l.PowerUpDefinition).WhereNotNull())))
+                .Concat(c.ItemOptions.SelectMany(o => o.PossibleOptions.SelectMany(p => p.LevelDependentOptions.Select(
+                    l => l.PowerUpDefinition).WhereNotNull())))
                 .Concat(c.MagicEffects.SelectMany(m => m.PowerUpDefinitions))
                 .Concat(c.MagicEffects.SelectMany(m => m.PowerUpDefinitionsPvp))
         },
@@ -76,7 +78,8 @@ public static class GameConfigurationHelper
                 .Concat(c.MagicEffects.Select(e => e.ChancePvp)).WhereNotNull()
                 .Concat(Enumerables![typeof(PowerUpDefinition)](c).OfType<PowerUpDefinition>().Select(p => p.Boost).WhereNotNull())
         },
-        { typeof(SimpleElement), c => Enumerables![typeof(PowerUpDefinitionValue)](c).OfType<PowerUpDefinitionValue>().Select(v => v.ConstantValue).WhereNotNull() },
+        { typeof(SimpleElement), c => Enumerables![typeof(PowerUpDefinitionValue)](c).OfType<PowerUpDefinitionValue>()
+            .Select(v => v.ConstantValue).WhereNotNull() },
         { typeof(MasterSkillRoot), c => c.MasterSkillRoots },
         { typeof(GameMapDefinition), c => c.Maps },
         { typeof(ExitGate), c => c.Maps.SelectMany(m => m.ExitGates) },

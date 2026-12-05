@@ -42,7 +42,8 @@ public partial class ConnectServerDefinition : IConnectServerSettings
     public virtual GameClientDefinition? Client { get; set; }
 
     /// <inheritdoc/>
-    IGameClientVersion IConnectServerSettings.Client => this.Client ?? throw new InvalidOperationException("ConnectServerDefinition.Client not initialized.");
+    IGameClientVersion IConnectServerSettings.Client => this.Client
+        ?? throw new InvalidOperationException("ConnectServerDefinition.Client not initialized.");
 
     /// <summary>
     /// Gets or sets a value indicating whether the client should get disconnected when a unknown packet is getting received.
@@ -71,7 +72,8 @@ public partial class ConnectServerDefinition : IConnectServerSettings
     public byte[]? CurrentPatchVersion { get; set; }
 
     /// <inheritdoc />
-    byte[] IConnectServerSettings.CurrentPatchVersion => this.CurrentPatchVersion ?? throw new InvalidOperationException("Patch Version is not initialized");
+    byte[] IConnectServerSettings.CurrentPatchVersion => this.CurrentPatchVersion
+        ?? throw new InvalidOperationException("Patch Version is not initialized");
 
     /// <summary>
     /// Gets or sets the patch address.

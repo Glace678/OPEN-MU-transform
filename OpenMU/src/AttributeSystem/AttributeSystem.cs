@@ -30,7 +30,8 @@ public class AttributeSystem : IAttributeSystem, IEnumerable<IAttribute>
     /// <param name="statAttributes">The stat attributes. These attributes are added just as-is and are not wrapped by a <see cref="ComposableAttribute"/>.</param>
     /// <param name="baseAttributes">The initial base attributes. These attributes contain the base values which will be wrapped by a <see cref="ComposableAttribute"/>, so additional elements can contribute to the attributes value. Instead of providing them here, you could also add them to the system by calling <see cref="AddElement"/> later.</param>
     /// <param name="attributeRelationships">The initial attribute relationships. Instead of providing them here, you could also add them to the system by calling <see cref="AddAttributeRelationship(AttributeRelationship, IAttributeSystem, AggregateType)"/> later.</param>
-    public AttributeSystem(IEnumerable<IAttribute> statAttributes, IEnumerable<IAttribute> baseAttributes, IEnumerable<AttributeRelationship> attributeRelationships)
+    public AttributeSystem(IEnumerable<IAttribute> statAttributes, IEnumerable<IAttribute> baseAttributes,
+        IEnumerable<AttributeRelationship> attributeRelationships)
     {
         foreach (var statAttribute in statAttributes)
         {
@@ -57,7 +58,8 @@ public class AttributeSystem : IAttributeSystem, IEnumerable<IAttribute>
     }
 
     /// <inheritdoc/>
-    public void AddAttributeRelationship(AttributeRelationship relationship, IAttributeSystem sourceAttributeHolder, AggregateType aggregateType)
+    public void AddAttributeRelationship(AttributeRelationship relationship, IAttributeSystem sourceAttributeHolder,
+        AggregateType aggregateType)
     {
         if (this.GetOrCreateAttribute(relationship.GetTargetAttribute()) is IComposableAttribute targetAttribute)
         {
@@ -75,10 +77,12 @@ public class AttributeSystem : IAttributeSystem, IEnumerable<IAttribute>
     /// <returns>
     /// The newly created relationship element.
     /// </returns>
-    public IElement CreateRelatedAttribute(AttributeRelationship relationship, IAttributeSystem sourceAttributeHolder, AggregateType aggregateType)
+    public IElement CreateRelatedAttribute(AttributeRelationship relationship, IAttributeSystem sourceAttributeHolder,
+        AggregateType aggregateType)
     {
         var inputElements = new[] { sourceAttributeHolder.GetOrCreateAttribute(relationship.GetInputAttribute()) };
-        return new AttributeRelationshipElement(inputElements, relationship.GetOperandElement(sourceAttributeHolder), relationship.InputOperator)
+        return new AttributeRelationshipElement(inputElements, relationship.GetOperandElement(sourceAttributeHolder),
+            relationship.InputOperator)
         {
             AggregateType = aggregateType,
         };

@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IShowVaultPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowVaultPlugIn_Name), Description = nameof(PlugInResources.ShowVaultPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShowVaultPlugIn_Name), Description = nameof(
+    PlugInResources.ShowVaultPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("aa20c7aa-08ad-4fec-9138-88bcdc690afa")]
 public class ShowVaultPlugIn : IShowVaultPlugIn
 {
@@ -35,8 +36,11 @@ public class ShowVaultPlugIn : IShowVaultPlugIn
             return;
         }
 
-        await this._player.InvokeViewPlugInAsync<IOpenNpcWindowPlugIn>(p => p.OpenNpcWindowAsync(NpcWindow.VaultStorage)).ConfigureAwait(false);
-        await this._player.InvokeViewPlugInAsync<IShowMerchantStoreItemListPlugIn>(p => p.ShowMerchantStoreItemListAsync(this._player.Vault.ItemStorage.Items, StoreKind.Normal)).ConfigureAwait(false);
+        await this._player.InvokeViewPlugInAsync<IOpenNpcWindowPlugIn>(p => p.OpenNpcWindowAsync(
+            NpcWindow.VaultStorage)).ConfigureAwait(false);
+        await this._player.InvokeViewPlugInAsync<IShowMerchantStoreItemListPlugIn>(
+            p => p.ShowMerchantStoreItemListAsync(this._player.Vault.ItemStorage.Items, StoreKind.Normal))
+            .ConfigureAwait(false);
         await this._player.InvokeViewPlugInAsync<IUpdateVaultMoneyPlugIn>(p => p.UpdateVaultMoneyAsync(true)).ConfigureAwait(false);
         await this._player.InvokeViewPlugInAsync<IUpdateVaultStatePlugIn>(p => p.UpdateStateAsync()).ConfigureAwait(false);
     }

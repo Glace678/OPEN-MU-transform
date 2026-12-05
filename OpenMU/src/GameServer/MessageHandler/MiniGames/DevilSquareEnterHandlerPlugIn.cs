@@ -17,7 +17,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for devil square enter request packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.DevilSquareEnterHandlerPlugIn_Name), Description = nameof(PlugInResources.DevilSquareEnterHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.DevilSquareEnterHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.DevilSquareEnterHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("550FFF1B-E31C-44BA-8CC9-100D5649CC87")]
 internal class DevilSquareEnterHandlerPlugIn : IPacketHandlerPlugIn
 {
@@ -44,12 +46,14 @@ internal class DevilSquareEnterHandlerPlugIn : IPacketHandlerPlugIn
         DevilSquareEnterRequest request = packet;
         if (request.TicketItemInventoryIndex < InventoryConstants.EquippableSlotsCount)
         {
-            player.Logger.LogWarning("Player {0} sent invalid devil square ticket item inventory index {1}", player, request.TicketItemInventoryIndex);
+            player.Logger.LogWarning("Player {0} sent invalid devil square ticket item inventory index {1}", player,
+                request.TicketItemInventoryIndex);
             return;
         }
 
         var actualLevel = request.SquareLevel + 1;
         var ticketIndex = request.TicketItemInventoryIndex - InventoryConstants.EquippableSlotsCount;
-        await this._enterAction.TryEnterMiniGameAsync(player, MiniGameType.DevilSquare, actualLevel, (byte)ticketIndex).ConfigureAwait(false);
+        await this._enterAction.TryEnterMiniGameAsync(player, MiniGameType.DevilSquare, actualLevel, (byte)ticketIndex)
+            .ConfigureAwait(false);
     }
 }

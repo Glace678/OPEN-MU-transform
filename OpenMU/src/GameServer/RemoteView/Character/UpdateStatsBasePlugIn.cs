@@ -74,7 +74,8 @@ public abstract class UpdateStatsBasePlugIn : Disposable, IUpdateStatsPlugIn
         base.Dispose(disposing);
     }
 
-    private static FrozenDictionary<UpdateAction, int> GetActionIndexMapping(FrozenDictionary<AttributeDefinition, UpdateAction> changeActions)
+    private static FrozenDictionary<UpdateAction, int> GetActionIndexMapping(FrozenDictionary<AttributeDefinition,
+        UpdateAction> changeActions)
     {
         return ActionIndexMappings.GetOrAdd(changeActions, CreateNewIndexDictionary);
 

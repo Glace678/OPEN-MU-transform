@@ -88,7 +88,8 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
     /// <summary>
     /// Gets a value indicating whether this instance can spawn in a safe zone.
     /// </summary>
-    protected virtual bool CanSpawnInSafezone => this.Definition.ObjectKind != NpcObjectKind.Monster && this.Definition.ObjectKind != NpcObjectKind.Trap;
+    protected virtual bool CanSpawnInSafezone => this.Definition.ObjectKind != NpcObjectKind.Monster
+        && this.Definition.ObjectKind != NpcObjectKind.Trap;
 
     /// <summary>
     /// Initializes this instance.

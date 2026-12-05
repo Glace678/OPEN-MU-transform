@@ -84,11 +84,15 @@ internal sealed class PlayerStorages
             }
 
             var count = temporaryStorage.ItemStorage.Items.Count;
-            this._player.Logger.LogInformation("Returning {count} items from temporary storage to inventory for player {player}", count, this._player.Name);
+            this._player.Logger.LogInformation(
+                "Returning {count} items from temporary storage to inventory for player {player}", count,
+                this._player.Name);
 
             if (await inventory.TryTakeAllAsync(temporaryStorage).ConfigureAwait(false))
             {
-                this._player.Logger.LogInformation("Returned {count} items from temporary storage to inventory for player {player}", count, this._player.Name);
+                this._player.Logger.LogInformation(
+                    "Returned {count} items from temporary storage to inventory for player {player}", count,
+                    this._player.Name);
                 this.TemporaryStorage = null;
                 return;
             }
@@ -109,7 +113,9 @@ internal sealed class PlayerStorages
                 if (!await inventory.AddItemAsync(item).ConfigureAwait(false))
                 {
                     await temporaryStorage.AddItemAsync(originalSlot, item).ConfigureAwait(false);
-                    this._player.Logger.LogError("Failed to return item {item} to inventory. Item retained in temporary storage. id: {itemid}", item, item.GetId());
+                    this._player.Logger.LogError(
+                        "Failed to return item {item} to inventory. Item retained in temporary storage. id: {itemid}",
+                        item, item.GetId());
                 }
             }
 
@@ -135,12 +141,15 @@ internal sealed class PlayerStorages
                 if (!await inventory.AddItemAsync(item.ItemSlot, item).ConfigureAwait(false)
                     && !await inventory.AddItemAsync(item).ConfigureAwait(false))
                 {
-                    this._player.Logger.LogError("Failed to restore item {item} from backup inventory of player {player}.", item, this._player.Name);
+                    this._player.Logger.LogError(
+                        "Failed to restore item {item} from backup inventory of player {player}.", item,
+                        this._player.Name);
                 }
             }
             catch (Exception ex)
             {
-                this._player.Logger.LogError(ex, "Error restoring item {item} from backup inventory of player {player}.", item, this._player.Name);
+                this._player.Logger.LogError(ex,
+                    "Error restoring item {item} from backup inventory of player {player}.", item, this._player.Name);
             }
         }
 

@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IItemUpgradedPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ItemUpgradedPlugIn_Name), Description = nameof(PlugInResources.ItemUpgradedPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ItemUpgradedPlugIn_Name), Description = nameof(
+    PlugInResources.ItemUpgradedPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("ce4ed0a2-ec4e-4cbe-aabe-5573df86a659")]
 public class ItemUpgradedPlugIn : IItemUpgradedPlugIn
 {
@@ -36,7 +37,8 @@ public class ItemUpgradedPlugIn : IItemUpgradedPlugIn
             return;
         }
 
-        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player, [item]).ConfigureAwait(false);
+        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player, [item])
+            .ConfigureAwait(false);
 
         int Write()
         {

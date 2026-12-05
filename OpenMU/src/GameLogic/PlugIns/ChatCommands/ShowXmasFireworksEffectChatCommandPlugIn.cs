@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("0E23E4CE-6E7B-4F29-92D8-04A1335EC722")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowXmasFireworksEffectChatCommandPlugIn_Name), Description = nameof(PlugInResources.ShowXmasFireworksEffectChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShowXmasFireworksEffectChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.ShowXmasFireworksEffectChatCommandPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(CoordinatesCommandArgs), CharacterStatus.GameMaster)]
 public class ShowXmasFireworksEffectChatCommandPlugIn : ChatCommandPlugInBase<CoordinatesCommandArgs>
 {
@@ -31,6 +33,7 @@ public class ShowXmasFireworksEffectChatCommandPlugIn : ChatCommandPlugInBase<Co
     protected override async ValueTask DoHandleCommandAsync(Player gameMaster, CoordinatesCommandArgs arguments)
     {
         var coordinates = arguments.X == 0 ? gameMaster.Position : new Point(arguments.X, arguments.Y);
-        await gameMaster.ForEachWorldObserverAsync<IShowItemDropEffectPlugIn>(p => p.ShowEffectAsync(ItemDropEffect.ChristmasFireworks, coordinates), true).ConfigureAwait(false);
+        await gameMaster.ForEachWorldObserverAsync<IShowItemDropEffectPlugIn>(p => p.ShowEffectAsync(
+            ItemDropEffect.ChristmasFireworks, coordinates), true).ConfigureAwait(false);
     }
 }

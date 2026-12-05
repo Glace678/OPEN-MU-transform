@@ -13,7 +13,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IShowVaultLockChangeResponse"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowVaultLockChangeResponsePlugIn_Name), Description = nameof(PlugInResources.ShowVaultLockChangeResponsePlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShowVaultLockChangeResponsePlugIn_Name),
+    Description = nameof(PlugInResources.ShowVaultLockChangeResponsePlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("3F8A1129-A139-4BD7-9122-EE0D189C5F39")]
 public class ShowVaultLockChangeResponsePlugIn : IShowVaultLockChangeResponse
 {
@@ -35,7 +37,8 @@ public class ShowVaultLockChangeResponsePlugIn : IShowVaultLockChangeResponse
     {
         return result switch
         {
-            VaultLockChangeResult.RemovePinFailedByWrongPassword => VaultProtectionInformation.VaultProtectionState.RemovePinFailedByWrongPassword,
+            VaultLockChangeResult.RemovePinFailedByWrongPassword
+                => VaultProtectionInformation.VaultProtectionState.RemovePinFailedByWrongPassword,
             VaultLockChangeResult.SetPinFailedBecauseLock => VaultProtectionInformation.VaultProtectionState.SetPinFailedBecauseLock,
             VaultLockChangeResult.UnlockFailedByWrongPin => VaultProtectionInformation.VaultProtectionState.UnlockFailedByWrongPin,
             VaultLockChangeResult.Unlocked => VaultProtectionInformation.VaultProtectionState.Unlocked,

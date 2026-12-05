@@ -117,7 +117,8 @@ internal sealed class CashShopHandlerPlugIn : IPacketHandlerPlugIn
                 break;
             case 0x03:
                 CashShopItemBuyRequest buy = packet;
-                var result = await this._service.BuyAsync(player, buy.PackageMainIndex, buy.Category, buy.ProductMainIndex, buy.ItemIndex, buy.CoinIndex, buy.MileageFlag).ConfigureAwait(false);
+                var result = await this._service.BuyAsync(player, buy.PackageMainIndex, buy.Category,
+                    buy.ProductMainIndex, buy.ItemIndex, buy.CoinIndex, buy.MileageFlag).ConfigureAwait(false);
                 await SoloCashShopPackets.SendResultAsync(player, operation, result).ConfigureAwait(false);
                 break;
             case 0x04:
@@ -129,12 +130,14 @@ internal sealed class CashShopHandlerPlugIn : IPacketHandlerPlugIn
                 break;
             case 0x0A:
                 CashShopDeleteStorageItemRequest delete = packet;
-                var deleted = await this._service.DeleteAsync(player, delete.BaseItemCode, delete.MainItemCode, delete.ProductType).ConfigureAwait(false);
+                var deleted = await this._service.DeleteAsync(player, delete.BaseItemCode, delete.MainItemCode,
+                    delete.ProductType).ConfigureAwait(false);
                 await SoloCashShopPackets.SendResultAsync(player, operation, deleted).ConfigureAwait(false);
                 break;
             case 0x0B:
                 CashShopStorageItemConsumeRequest claim = packet;
-                var claimed = await this._service.ClaimAsync(player, claim.BaseItemCode, claim.MainItemCode, claim.ItemIndex, claim.ProductType).ConfigureAwait(false);
+                var claimed = await this._service.ClaimAsync(player, claim.BaseItemCode, claim.MainItemCode,
+                    claim.ItemIndex, claim.ProductType).ConfigureAwait(false);
                 await SoloCashShopPackets.SendResultAsync(player, operation, claimed).ConfigureAwait(false);
                 break;
             case 0x13:

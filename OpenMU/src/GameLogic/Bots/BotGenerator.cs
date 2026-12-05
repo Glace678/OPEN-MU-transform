@@ -93,7 +93,8 @@ internal sealed class BotGenerator
     /// <param name="profile">The startup profile of the generated characters (fresh or veteran).</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The number of accounts that were newly created.</returns>
-    public async ValueTask<int> EnsureBotsAsync(int numberOfAccounts, int charactersPerAccount, BotStartupProfile profile, CancellationToken cancellationToken = default)
+    public async ValueTask<int> EnsureBotsAsync(int numberOfAccounts, int charactersPerAccount,
+        BotStartupProfile profile, CancellationToken cancellationToken = default)
     {
         var creatableClasses = this._gameContext.Configuration.CharacterClasses
             .Where(c => c is { CanGetCreated: true, HomeMap: not null })
@@ -138,7 +139,9 @@ internal sealed class BotGenerator
             {
                 if (!existing.IsBot)
                 {
-                    this._logger.LogWarning("Account '{LoginName}' already exists and is not marked as a bot account; skipping generation.", loginName);
+                    this._logger.LogWarning(
+                        "Account '{LoginName}' already exists and is not marked as a bot account; skipping generation.",
+                        loginName);
                 }
 
                 continue;
@@ -156,7 +159,8 @@ internal sealed class BotGenerator
                 var level = profile.GetStartLevel(minLevel, maxLevel);
                 var seededResets = profile.GetSeededResets(maxSeededResets);
                 var name = await this._nameGenerator.GenerateUniqueAsync(context, reservedNames, cancellationToken).ConfigureAwait(false);
-                this.CreateCharacter(context, account, name, characterClass, level, slot, experienceTable, seededResets, profile.StarterItemLevel, resetConfiguration);
+                this.CreateCharacter(context, account, name, characterClass, level, slot, experienceTable, seededResets,
+                    profile.StarterItemLevel, resetConfiguration);
             }
 
             // Save per account so a single failure does not roll back already generated accounts,
@@ -346,7 +350,8 @@ internal sealed class BotGenerator
     /// finished cycles were invested and wiped again at each reset, so only the current cycle's count;
     /// without it every cycle's investment survived and still counts.
     /// </summary>
-    private static int CalculateLevelUpPoints(CharacterClass characterClass, int level, int seededResets, ResetConfiguration? resetConfiguration, GameConfiguration configuration)
+    private static int CalculateLevelUpPoints(CharacterClass characterClass, int level, int seededResets,
+        ResetConfiguration? resetConfiguration, GameConfiguration configuration)
     {
         var campaign = SoloTides.IsEnabled(configuration);
         var pointsPerLevel = (int)characterClass.StatAttributes.First(a => a.Attribute == Stats.PointsPerLevelUp).BaseValue
@@ -360,7 +365,8 @@ internal sealed class BotGenerator
             return GetCyclePoints(1, level);
         }
 
-        var pointsPerResetOverride = (int)(characterClass.StatAttributes.FirstOrDefault(a => a.Attribute == Stats.PointsPerReset)?.BaseValue ?? 0f);
+        var pointsPerResetOverride = (int)(characterClass.StatAttributes.FirstOrDefault(
+            a => a.Attribute == Stats.PointsPerReset)?.BaseValue ?? 0f);
         var resetPoints = 0;
         for (var reset = 0; reset < seededResets; reset++)
         {
@@ -381,7 +387,9 @@ internal sealed class BotGenerator
         return resetPoints + firstCyclePoints + laterCyclesPoints + currentCyclePoints;
     }
 
-    private void CreateCharacter(IPlayerContext context, Account account, string name, CharacterClass characterClass, int level, byte slot, long[] experienceTable, int seededResets, byte starterItemLevel, ResetConfiguration? resetConfiguration)
+    private void CreateCharacter(IPlayerContext context, Account account, string name, CharacterClass characterClass,
+        int level, byte slot, long[] experienceTable, int seededResets, byte starterItemLevel,
+        ResetConfiguration? resetConfiguration)
     {
         // A character generated beyond the class evolution level was created as its second-generation
         // class right away - like a player who completed the class quest long ago. Everything downstream
@@ -427,7 +435,8 @@ internal sealed class BotGenerator
         }
 
         character.Experience = experienceTable[Math.Min(level, experienceTable.Length - 1)];
-        character.LevelUpPoints = CalculateLevelUpPoints(characterClass, level, seededResets, resetConfiguration, this._gameContext.Configuration);
+        character.LevelUpPoints = CalculateLevelUpPoints(characterClass, level, seededResets, resetConfiguration,
+            this._gameContext.Configuration);
         character.InventoryExtensions = BotInventoryExtensions;
         DistributeStatPoints(character, characterClass, resetConfiguration is not null);
 
@@ -583,7 +592,8 @@ internal sealed class BotGenerator
         inventory.Items.Add(item);
     }
 
-    private void EquipArmorPiece(IPlayerContext context, ItemStorage inventory, CharacterClass characterClass, byte slot, int group, int number, byte starterItemLevel)
+    private void EquipArmorPiece(IPlayerContext context, ItemStorage inventory, CharacterClass characterClass,
+        byte slot, int group, int number, byte starterItemLevel)
     {
         var definition = this._gameContext.Configuration.Items.FirstOrDefault(d => d.Group == group && d.Number == number);
         if (definition is null || !definition.QualifiedCharacters.Contains(characterClass))
@@ -594,7 +604,8 @@ internal sealed class BotGenerator
         this.AddEquippedItem(context, inventory, characterClass, slot, definition, starterItemLevel);
     }
 
-    private void AddEquippedItem(IPlayerContext context, ItemStorage inventory, CharacterClass characterClass, byte slot, ItemDefinition definition, byte starterItemLevel)
+    private void AddEquippedItem(IPlayerContext context, ItemStorage inventory, CharacterClass characterClass,
+        byte slot, ItemDefinition definition, byte starterItemLevel)
     {
         if (!definition.QualifiedCharacters.Contains(characterClass))
         {

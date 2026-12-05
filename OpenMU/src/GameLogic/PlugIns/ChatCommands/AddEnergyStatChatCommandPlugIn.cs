@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("A597B6E7-9395-4CF4-8439-A1D60134B63E")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.AddEnergyStatChatCommandPlugIn_Name), Description = nameof(PlugInResources.AddEnergyStatChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.AddEnergyStatChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.AddEnergyStatChatCommandPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(AddSingleStatChatCommandArgs), MinimumStatus)]
 public class AddEnergyStatChatCommandPlugIn : AddStatChatCommandPlugIn, IDisabledByDefault
 {

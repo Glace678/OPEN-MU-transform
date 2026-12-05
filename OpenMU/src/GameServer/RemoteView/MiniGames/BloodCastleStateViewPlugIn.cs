@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IBloodCastleStateViewPlugin"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.BloodCastleStateViewPlugIn_Name), Description = nameof(PlugInResources.BloodCastleStateViewPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.BloodCastleStateViewPlugIn_Name),
+    Description = nameof(PlugInResources.BloodCastleStateViewPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("75A44740-FEE8-447A-BBA4-081A2410E408")]
 public class BloodCastleStateViewPlugIn : IBloodCastleStateViewPlugin
 {
@@ -29,7 +31,8 @@ public class BloodCastleStateViewPlugIn : IBloodCastleStateViewPlugin
     public BloodCastleStateViewPlugIn(RemotePlayer player) => this._player = player;
 
     /// <inheritdoc />
-    public async ValueTask UpdateStateAsync(BloodCastleStatus status, TimeSpan remainingTime, int maxMonster, int curMonster, IIdentifiable? questItemOwner, Item? questItem)
+    public async ValueTask UpdateStateAsync(BloodCastleStatus status, TimeSpan remainingTime, int maxMonster,
+        int curMonster, IIdentifiable? questItemOwner, Item? questItem)
     {
         await this._player.Connection.SendBloodCastleStateAsync(
             Convert(status),

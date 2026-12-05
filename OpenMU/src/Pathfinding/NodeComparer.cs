@@ -12,6 +12,7 @@ using System.Diagnostics.CodeAnalysis;
 public class NodeComparer : IComparer<Node>
 {
     /// <inheritdoc/>
-    [SuppressMessage("ReSharper", "PossibleNullReferenceException", Justification = "We are sure that these parameters are never null. A check would reduce performance.")]
+    [SuppressMessage("ReSharper", "PossibleNullReferenceException",
+        Justification = "We are sure that these parameters are never null. A check would reduce performance.")]
     public int Compare(Node? a, Node? b) => a!.PredictedTotalCost - b!.PredictedTotalCost;
 }

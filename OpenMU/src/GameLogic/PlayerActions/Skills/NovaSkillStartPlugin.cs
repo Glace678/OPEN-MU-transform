@@ -17,7 +17,8 @@ using MUnique.OpenMU.PlugIns;
 /// The start nova skill action.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.NovaSkillStartPlugin_Name), Description = nameof(PlugInResources.NovaSkillStartPlugin_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.NovaSkillStartPlugin_Name),
+    Description = nameof(PlugInResources.NovaSkillStartPlugin_Description), ResourceType = typeof(PlugInResources))]
 [Guid("e966e7eb-58b8-4356-8725-5da9f43c1fa4")]
 public class NovaSkillStartPlugin : TargetedSkillPluginBase
 {
@@ -79,7 +80,8 @@ public class NovaSkillStartPlugin : TargetedSkillPluginBase
                 attributes[requirement.Attribute] -= player.GetRequiredValue(requirement);
             }
 
-            await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowNovaStartAsync(player), true).ConfigureAwait(false);
+            await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowNovaStartAsync(player), true)
+                .ConfigureAwait(false);
         }
         catch
         {
@@ -120,7 +122,8 @@ public class NovaSkillStartPlugin : TargetedSkillPluginBase
                     completedSteps++;
                     stepDamageElement.Value = NovaDamageTable[completedSteps];
                     var steps = completedSteps;
-                    await player.ForEachWorldObserverAsync<IShowSkillStageUpdatePlugIn>(p => p.UpdateSkillStageAsync(player, this.Key, steps), true).ConfigureAwait(false);
+                    await player.ForEachWorldObserverAsync<IShowSkillStageUpdatePlugIn>(p => p.UpdateSkillStageAsync(
+                        player, this.Key, steps), true).ConfigureAwait(false);
                     await Task.Delay(NovaStepDelay, cancellationToken).ConfigureAwait(false); // Hint: Player could cancel the nova 500 ms before end without damage loss - if he is good
                 }
             }
@@ -153,7 +156,8 @@ public class NovaSkillStartPlugin : TargetedSkillPluginBase
             return;
         }
 
-        await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(player, player, skill.Number, true), true).ConfigureAwait(false);
+        await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(player, player,
+            skill.Number, true), true).ConfigureAwait(false);
         var explicitTargetId = cancellationTokenSource.ExplicitTargetId;
         var targets = this.DetermineTargets(player, skill, explicitTargetId).ToList();
 

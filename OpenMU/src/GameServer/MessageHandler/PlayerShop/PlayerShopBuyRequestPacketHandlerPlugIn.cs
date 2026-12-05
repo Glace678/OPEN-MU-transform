@@ -18,7 +18,9 @@ using MUnique.OpenMU.PlugIns;
 /// Packet handler which handles buy requests to a player shop (3F 06).
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.PlayerShopBuyRequestPacketHandlerPlugIn_Name), Description = nameof(PlugInResources.PlayerShopBuyRequestPacketHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.PlayerShopBuyRequestPacketHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.PlayerShopBuyRequestPacketHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("F5B72F91-9651-433D-AC23-5898B950A09B")]
 [BelongsToGroup(StoreHandlerGroupPlugIn.GroupKey)]
 internal class PlayerShopBuyRequestPacketHandlerPlugIn : ISubPacketHandlerPlugIn
@@ -40,14 +42,16 @@ internal class PlayerShopBuyRequestPacketHandlerPlugIn : ISubPacketHandlerPlugIn
         if (player.CurrentMap?.GetObject(message.PlayerId) is not Player requestedPlayer)
         {
             player.Logger.LogDebug("Player not found: {0}", message.PlayerId);
-            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(null, ItemBuyResult.NotAvailable, null)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(null,
+                ItemBuyResult.NotAvailable, null)).ConfigureAwait(false);
             return;
         }
 
         if (message.PlayerName != requestedPlayer.SelectedCharacter?.Name)
         {
             player.Logger.LogDebug("Player Names don't match: {0} != {1}", message.PlayerName, requestedPlayer.SelectedCharacter?.Name);
-            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(null, ItemBuyResult.NameMismatchOrPriceMissing, null)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(null,
+                ItemBuyResult.NameMismatchOrPriceMissing, null)).ConfigureAwait(false);
             return;
         }
 

@@ -23,7 +23,8 @@ using static ItemSerializerHelper;
 /// </summary>
 [Guid("3607902F-C7A8-40D0-823A-186F3BF630C7")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ItemSerializer_Name), Description = nameof(PlugInResources.ItemSerializer_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ItemSerializer_Name), Description = nameof(
+    PlugInResources.ItemSerializer_Description), ResourceType = typeof(PlugInResources))]
 [MinimumClient(5, 0, ClientLanguage.Invariant)]
 public class ItemSerializer : IItemSerializer
 {
@@ -134,7 +135,8 @@ public class ItemSerializer : IItemSerializer
         var itemNumber = array[0] + ((array[3] & 0x80) << 1);
         var itemGroup = (array[5] & 0xF0) >> 4;
         var definition = gameConfiguration.Items.FirstOrDefault(def => def.Number == itemNumber && def.Group == itemGroup)
-                         ?? throw new ArgumentException($"Couldn't find the item definition for the given byte array. Extracted item number and group: {itemNumber}, {itemGroup}");
+                         ?? throw new ArgumentException(
+                             $"Couldn't find the item definition for the given byte array. Extracted item number and group: {itemNumber}, {itemGroup}");
 
         var item = persistenceContext.CreateNew<Item>();
         item.Definition = definition;
@@ -188,7 +190,8 @@ public class ItemSerializer : IItemSerializer
 
         if (item.Definition!.Skill is null)
         {
-            throw new ArgumentException($"The skill flag was set, but a skill is not defined for the specified item ({item.Definition.Number}, {item.Definition.Group})");
+            throw new ArgumentException(
+                $"The skill flag was set, but a skill is not defined for the specified item ({item.Definition.Number}, {item.Definition.Group})");
         }
 
         item.HasSkill = true;

@@ -41,11 +41,13 @@ internal abstract class HitHandlerPlugInBase : IPacketHandlerPlugIn
 
         if (currentMap.GetObject(message.TargetId) is not IAttackable target)
         {
-            player.Logger.LogWarning($"Object {message.TargetId} of current player map not found alive. Possible hacker action. Character name: {player.Name}");
+            player.Logger.LogWarning(
+                $"Object {message.TargetId} of current player map not found alive. Possible hacker action. Character name: {player.Name}");
         }
         else
         {
-            await this._hitAction.HitAsync(player, target, message.AttackAnimation, message.LookingDirection.ParseAsDirection()).ConfigureAwait(false);
+            await this._hitAction.HitAsync(player, target, message.AttackAnimation,
+                message.LookingDirection.ParseAsDirection()).ConfigureAwait(false);
         }
     }
 }

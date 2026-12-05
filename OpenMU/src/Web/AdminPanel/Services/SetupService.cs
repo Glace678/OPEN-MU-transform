@@ -43,7 +43,8 @@ public class SetupService
     /// Gets the versions.
     /// </summary>
     public ICollection<IDataInitializationPlugIn> Versions => this._availableInitializationPlugIns
-        ??= (this._plugInManager.GetStrategyProvider<string, IDataInitializationPlugIn>() ?? throw new InvalidOperationException("No data initialization plugins were found."))
+        ??= (this._plugInManager.GetStrategyProvider<string, IDataInitializationPlugIn>()
+            ?? throw new InvalidOperationException("No data initialization plugins were found."))
         .AvailableStrategies
         .OrderByDescending(s => s.Caption)
         .ToList();

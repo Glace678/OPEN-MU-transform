@@ -27,7 +27,8 @@ public class NewPlayersInScopePlugIn : JsViewPlugInBase, INewPlayersInScopePlugI
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <param name="players">The objects.</param>
     /// <param name="playersChangedCallback">The players changed callback.</param>
-    public NewPlayersInScopePlugIn(IJSRuntime jsRuntime, ILoggerFactory loggerFactory, string worldAccessor, CancellationToken cancellationToken, ConcurrentDictionary<int, Player> players, Action playersChangedCallback)
+    public NewPlayersInScopePlugIn(IJSRuntime jsRuntime, ILoggerFactory loggerFactory, string worldAccessor,
+        CancellationToken cancellationToken, ConcurrentDictionary<int, Player> players, Action playersChangedCallback)
         : base(jsRuntime, loggerFactory, $"{worldAccessor}.addOrUpdatePlayer", cancellationToken)
     {
         this._players = players;

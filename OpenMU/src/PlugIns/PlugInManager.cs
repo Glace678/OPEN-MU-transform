@@ -35,7 +35,8 @@ public class PlugInManager
     /// <param name="loggerFactory">The logger factory.</param>
     /// <param name="serviceProvider">The service provider.</param>
     /// <param name="customConfigReferenceHandler">The reference handler for references in custom plugin configurations.</param>
-    public PlugInManager(ICollection<PlugInConfiguration>? configurations, ILoggerFactory loggerFactory, IServiceProvider? serviceProvider, ReferenceHandler? customConfigReferenceHandler)
+    public PlugInManager(ICollection<PlugInConfiguration>? configurations, ILoggerFactory loggerFactory,
+        IServiceProvider? serviceProvider, ReferenceHandler? customConfigReferenceHandler)
     {
         _ = typeof(Nito.AsyncEx.AsyncReaderWriterLock); // Ensure Nito.AsyncEx.Coordination is loaded so it will be available in proxy generation.
 
@@ -355,7 +356,8 @@ public class PlugInManager
 
     private static bool IsWithinDirectory(string directory, string candidatePath)
     {
-        var normalizedDirectory = directory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var normalizedDirectory = directory.TrimEnd(Path.DirectorySeparatorChar,
+            Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
 
         // XC-14: paths on Linux are case-sensitive -- OrdinalIgnoreCase there
         // would treat a differently-cased external path as inside the plugins
@@ -433,7 +435,8 @@ public class PlugInManager
         where TPlugInInterface : class
     {
         IPlugInContainer<TPlugInInterface> proxy;
-        var strategyPlugInInterface = typeof(TPlugInInterface).GetInterfaces().FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IStrategyPlugIn<>));
+        var strategyPlugInInterface = typeof(TPlugInInterface).GetInterfaces().FirstOrDefault(i => i.IsGenericType
+            && i.GetGenericTypeDefinition() == typeof(IStrategyPlugIn<>));
         if (strategyPlugInInterface != null)
         {
             var keyType = strategyPlugInInterface.GetGenericArguments()[0];
@@ -471,7 +474,8 @@ public class PlugInManager
             // Fail closed by default: external plugin assemblies run with full server privileges,
             // so an unpinned DLL must not be loaded. Operators who deliberately want to load an
             // unverified plugin may opt in by setting OPENMU_ALLOW_UNPINNED_PLUGINS=true.
-            if (string.Equals(Environment.GetEnvironmentVariable("OPENMU_ALLOW_UNPINNED_PLUGINS"), "true", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(Environment.GetEnvironmentVariable("OPENMU_ALLOW_UNPINNED_PLUGINS"), "true",
+                StringComparison.OrdinalIgnoreCase))
             {
                 this._logger.LogWarning(
                     "Loading external plugin assembly '{Assembly}' without a SHA-256 integrity pin because OPENMU_ALLOW_UNPINNED_PLUGINS=true. Provide a .sha256 sidecar or a plugins/hashes.txt entry.",
@@ -575,7 +579,9 @@ public class PlugInManager
                 }
                 catch (Exception e)
                 {
-                    this._logger.LogError(e, "Error while loading external plugin assembly {ExternalAssemblyName} for plugin {TypeId}.", configuration.ExternalAssemblyName, configuration.TypeId);
+                    this._logger.LogError(e,
+                        "Error while loading external plugin assembly {ExternalAssemblyName} for plugin {TypeId}.",
+                        configuration.ExternalAssemblyName, configuration.TypeId);
                     return;
                 }
             }
@@ -698,10 +704,13 @@ public class PlugInManager
             {
                 // A plugin usually should be small, but it should be possible that one plugin can implement more than one plugin interface.
                 // In this case, we need to register it at every plugin point
-                var plugInInterfaces = plugIn.GetInterfaces().Where(t => t.IsInterface && (t.GetCustomAttribute<PlugInPointAttribute>() != null || t.GetCustomAttribute<CustomPlugInContainerAttribute>() != null));
+                var plugInInterfaces = plugIn.GetInterfaces().Where(t => t.IsInterface
+                    && (t.GetCustomAttribute<PlugInPointAttribute>() != null
+                    || t.GetCustomAttribute<CustomPlugInContainerAttribute>() != null));
                 foreach (var plugInInterface in plugInInterfaces)
                 {
-                    var genericMethod = this.GetType().GetMethods().FirstOrDefault(mi => mi.IsGenericMethod && mi.Name == nameof(this.RegisterPlugIn))?.MakeGenericMethod(plugInInterface, plugIn);
+                    var genericMethod = this.GetType().GetMethods().FirstOrDefault(mi => mi.IsGenericMethod
+                        && mi.Name == nameof(this.RegisterPlugIn))?.MakeGenericMethod(plugInInterface, plugIn);
                     genericMethod?.Invoke(this, []);
                 }
             }

@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IInitializeMessengerPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.InitializeMessengerPlugIn_Name), Description = nameof(PlugInResources.InitializeMessengerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.InitializeMessengerPlugIn_Name),
+    Description = nameof(PlugInResources.InitializeMessengerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("cb079c23-e90c-473d-87ae-317937158924")]
 public class InitializeMessengerPlugIn : IInitializeMessengerPlugIn
 {
@@ -65,13 +67,15 @@ public class InitializeMessengerPlugIn : IInitializeMessengerPlugIn
 
         foreach (var requesterName in data.OpenFriendRequests)
         {
-            await this._player.InvokeViewPlugInAsync<IShowFriendRequestPlugIn>(p => p.ShowFriendRequestAsync(requesterName)).ConfigureAwait(false);
+            await this._player.InvokeViewPlugInAsync<IShowFriendRequestPlugIn>(p => p.ShowFriendRequestAsync(
+                requesterName)).ConfigureAwait(false);
         }
 
         var letters = this._player.SelectedCharacter.Letters;
         for (ushort l = 0; l < letters.Count; l++)
         {
-            await this._player.InvokeViewPlugInAsync<IAddToLetterListPlugIn>(p => p.AddToLetterListAsync(letters[l], l, false)).ConfigureAwait(false);
+            await this._player.InvokeViewPlugInAsync<IAddToLetterListPlugIn>(p => p.AddToLetterListAsync(letters[l], l,
+                false)).ConfigureAwait(false);
         }
     }
 }

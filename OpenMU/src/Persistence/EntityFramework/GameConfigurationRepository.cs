@@ -24,7 +24,8 @@ internal class GameConfigurationRepository : GenericRepository<GameConfiguration
     /// <param name="repositoryProvider">The repository provider.</param>
     /// <param name="loggerFactory">The logger factory.</param>
     /// <param name="changeListener">The change publisher.</param>
-    public GameConfigurationRepository(IContextAwareRepositoryProvider repositoryProvider, ILoggerFactory loggerFactory, IConfigurationChangeListener? changeListener)
+    public GameConfigurationRepository(IContextAwareRepositoryProvider repositoryProvider, ILoggerFactory loggerFactory,
+        IConfigurationChangeListener? changeListener)
         : base(repositoryProvider, loggerFactory, changeListener)
     {
         this._objectLoader = new GameConfigurationJsonObjectLoader();
@@ -43,7 +44,8 @@ internal class GameConfigurationRepository : GenericRepository<GameConfiguration
         await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (await this._objectLoader.LoadObjectAsync<GameConfiguration>(id, currentContext.Context, cancellationToken).ConfigureAwait(false) is { } config)
+            if (await this._objectLoader.LoadObjectAsync<GameConfiguration>(id, currentContext.Context,
+                cancellationToken).ConfigureAwait(false) is { } config)
             {
                 currentContext.Context.Attach(config);
                 return config;
@@ -70,7 +72,8 @@ internal class GameConfigurationRepository : GenericRepository<GameConfiguration
         await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var configs = (await this._objectLoader.LoadAllObjectsAsync<GameConfiguration>(currentContext.Context, cancellationToken).ConfigureAwait(false)).ToList();
+            var configs = (await this._objectLoader.LoadAllObjectsAsync<GameConfiguration>(currentContext.Context,
+                cancellationToken).ConfigureAwait(false)).ToList();
             configs.ForEach(c => currentContext.Context.Attach(c));
             return configs;
         }

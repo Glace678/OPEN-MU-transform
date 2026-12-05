@@ -61,7 +61,8 @@ public interface IAttackable : IIdentifiable, ILocateable
     ///     <c>false</c>, for other hits.
     /// </param>
     /// <returns>Returns information about the damage inflicted.</returns>
-    ValueTask<HitInfo?> AttackByAsync(IAttacker attacker, SkillEntry? skill, bool isCombo, double damageFactor = 1.0, bool? isFinalStreakHit = null);
+    ValueTask<HitInfo?> AttackByAsync(IAttacker attacker, SkillEntry? skill, bool isCombo, double damageFactor = 1.0,
+        bool? isFinalStreakHit = null);
 
     /// <summary>
     /// Reflects the damage which was done previously with <see cref="AttackByAsync" /> or even <see cref="ReflectDamageAsync" /> to the <paramref name="reflector" />.

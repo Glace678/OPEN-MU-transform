@@ -40,26 +40,30 @@ public class SimpleItemCraftingHandler : BaseItemCraftingHandler
             var itemCount = foundItems.Sum(i => i.IsStackable() ? i.Durability : 1);
             if (itemCount < requiredItem.MinimumAmount)
             {
-                player.Logger.LogWarning("LackingMixItems: Suspicious action for player with name: {0}, could be hack attempt. Missing item(s): {1}", player.Name, requiredItem);
+                player.Logger.LogWarning(
+                    "LackingMixItems: Suspicious action for player with name: {0}, could be hack attempt. Missing item(s): {1}", player.Name, requiredItem);
                 return CraftingResult.LackingMixItems;
             }
 
             if (itemCount > requiredItem.MaximumAmount && requiredItem.MaximumAmount > 0)
             {
-                player.Logger.LogWarning("TooManyItems: Suspicious action for player with name: {0}, could be hack attempt. ItemCount: {1}, Required: {2}", player.Name, itemCount, requiredItem);
+                player.Logger.LogWarning(
+                    "TooManyItems: Suspicious action for player with name: {0}, could be hack attempt. ItemCount: {1}, Required: {2}", player.Name, itemCount, requiredItem);
                 return CraftingResult.TooManyItems;
             }
 
             if (this._settings.NpcPriceDivisor > 0)
             {
-                totalCraftingPrice += foundItems.Sum(item => this._priceCalculator.CalculateFinalOldBuyingPrice(item, player.GameContext.Configuration));
+                totalCraftingPrice += foundItems.Sum(item => this._priceCalculator.CalculateFinalOldBuyingPrice(item,
+                    player.GameContext.Configuration));
             }
             else
             {
                 rate += (int)(requiredItem.AddPercentage * (itemCount - requiredItem.MinimumAmount));
                 if (requiredItem.NpcPriceDivisor > 0)
                 {
-                    rate += (int)(foundItems.Sum(item => this._priceCalculator.CalculateFinalBuyingPrice(item, player.GameContext.Configuration))
+                    rate += (int)(foundItems.Sum(item => this._priceCalculator.CalculateFinalBuyingPrice(item,
+                        player.GameContext.Configuration))
                         / requiredItem.NpcPriceDivisor);
                 }
 
@@ -145,7 +149,8 @@ public class SimpleItemCraftingHandler : BaseItemCraftingHandler
     }
 
     /// <inheritdoc />
-    protected override async ValueTask<List<Item>> CreateOrModifyResultItemsAsync(IList<CraftingRequiredItemLink> requiredItems, Player player, byte socketSlot, byte successRate)
+    protected override async ValueTask<List<Item>> CreateOrModifyResultItemsAsync(
+        IList<CraftingRequiredItemLink> requiredItems, Player player, byte socketSlot, byte successRate)
     {
         var resultItems = this._settings.ResultItemSelect == ResultItemSelection.All
             ? this._settings.ResultItems
@@ -171,11 +176,13 @@ public class SimpleItemCraftingHandler : BaseItemCraftingHandler
             if (craftingResultItem.ItemDefinition is null)
             {
                 // Should never happen
-                player.Logger.LogWarning($"CraftingResultItem has no {nameof(ItemCraftingResultItem.Reference)} and no {nameof(ItemCraftingResultItem.ItemDefinition)}. It's ignored.");
+                player.Logger.LogWarning(
+                    $"CraftingResultItem has no {nameof(ItemCraftingResultItem.Reference)} and no {nameof(ItemCraftingResultItem.ItemDefinition)}. It's ignored.");
                 continue;
             }
 
-            resultList.AddRange(await this.CreateResultItemsAsync(player, requiredItems, craftingResultItem, successRate).ConfigureAwait(false));
+            resultList.AddRange(await this.CreateResultItemsAsync(player, requiredItems, craftingResultItem,
+                successRate).ConfigureAwait(false));
         }
 
         return resultList;
@@ -254,7 +261,8 @@ public class SimpleItemCraftingHandler : BaseItemCraftingHandler
         }
     }
 
-    private async ValueTask<List<Item>> CreateResultItemsAsync(Player player, IList<CraftingRequiredItemLink> referencedItems, ItemCraftingResultItem craftingResultItem, byte successRate)
+    private async ValueTask<List<Item>> CreateResultItemsAsync(Player player,
+        IList<CraftingRequiredItemLink> referencedItems, ItemCraftingResultItem craftingResultItem, byte successRate)
     {
         int resultItemCount = this.GetCraftingCount(referencedItems);
 
@@ -263,8 +271,10 @@ public class SimpleItemCraftingHandler : BaseItemCraftingHandler
         {
             // Create new Item
             var resultItem = player.PersistenceContext.CreateNew<Item>();
-            resultItem.Definition = craftingResultItem.ItemDefinition ?? throw Error.NotInitializedProperty(craftingResultItem, nameof(craftingResultItem.ItemDefinition));
-            resultItem.Level = resultItem.Definition.Group == ItemConstants.Fruits.Group && resultItem.Definition.Number == ItemConstants.Fruits.Number
+            resultItem.Definition = craftingResultItem.ItemDefinition
+                ?? throw Error.NotInitializedProperty(craftingResultItem, nameof(craftingResultItem.ItemDefinition));
+            resultItem.Level = resultItem.Definition.Group == ItemConstants.Fruits.Group
+                && resultItem.Definition.Number == ItemConstants.Fruits.Number
                 ? (byte)new List<int> { 0, 1, 2, 3, 4 }.SelectWeightedRandom([30, 25, 20, 20, 5])
                 : (byte)Rand.NextInt(craftingResultItem.RandomMinimumLevel, craftingResultItem.RandomMaximumLevel + 1);
             resultItem.Durability = craftingResultItem.Durability ?? resultItem.GetMaximumDurabilityOfOnePiece();

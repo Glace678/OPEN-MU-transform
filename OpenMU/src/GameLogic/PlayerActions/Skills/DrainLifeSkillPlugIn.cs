@@ -14,7 +14,8 @@ using MUnique.OpenMU.PlugIns;
 /// Handles the drain life skill of the summoner class. Additionally to the attacked target, it regains life for damage dealt.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.DrainLifeSkillPlugIn_Name), Description = nameof(PlugInResources.DrainLifeSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.DrainLifeSkillPlugIn_Name),
+    Description = nameof(PlugInResources.DrainLifeSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("9A5A5671-3A8C-4C01-984F-1A8F8E0E7BDA")]
 public class DrainLifeSkillPlugIn : IAreaSkillPlugIn
 {
@@ -22,7 +23,8 @@ public class DrainLifeSkillPlugIn : IAreaSkillPlugIn
     public short Key => 214;
 
     /// <inheritdoc/>
-    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry, Point targetAreaCenter, HitInfo? hitInfo)
+    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry,
+        Point targetAreaCenter, HitInfo? hitInfo)
     {
         if (attacker is not Player attackerPlayer
             || attackerPlayer.Attributes is not { } playerAttributes

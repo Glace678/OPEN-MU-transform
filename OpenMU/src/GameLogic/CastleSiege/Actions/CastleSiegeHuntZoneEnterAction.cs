@@ -24,7 +24,8 @@ public sealed class CastleSiegeHuntZoneEnterAction
     {
         if (context is not { Configuration.Enabled: true }
             || !player.IsAlive
-            || (player.PlayerState.CurrentState != PlayerState.NpcDialogOpened && player.PlayerState.CurrentState != PlayerState.EnteredWorld)
+            || (player.PlayerState.CurrentState != PlayerState.NpcDialogOpened
+                && player.PlayerState.CurrentState != PlayerState.EnteredWorld)
             || player.OpenedNpc?.Definition.Number != GuardsmanNumber
             || player.CurrentMap?.Definition.Number != context.Configuration.CastleSiegeMapDefinition?.Number
             || context.Configuration.LandOfTrialsMapDefinition is not { } targetMap

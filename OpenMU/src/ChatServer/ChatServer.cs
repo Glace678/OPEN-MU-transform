@@ -128,7 +128,8 @@ public sealed class ChatServer : IChatServer, IDisposable, IConnectionSource
 
         var ipAddress = await this._addressResolver.ResolveIPv4Async().ConfigureAwait(false);
         var index = room.GetNextClientIndex();
-        var authenticationInfo = new ChatServerAuthenticationInfo(index, roomId, clientName, ipAddress.ToString(), this.GetRandomAuthenticationToken(index));
+        var authenticationInfo = new ChatServerAuthenticationInfo(index, roomId, clientName, ipAddress.ToString(),
+            this.GetRandomAuthenticationToken(index));
         room.RegisterClient(authenticationInfo);
         return authenticationInfo;
     }
@@ -351,7 +352,8 @@ public sealed class ChatServer : IChatServer, IDisposable, IConnectionSource
         this.RaisePropertyChanged(nameof(this.CurrentConnections));
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Catching all Exceptions.")]
     private async void ClientCleanupInactiveClients(object? sender, ElapsedEventArgs e)
     {
         if (Interlocked.CompareExchange(ref this._cleaningInactiveClients, 1, 0) != 0)
@@ -371,7 +373,8 @@ public sealed class ChatServer : IChatServer, IDisposable, IConnectionSource
                 }
 
                 this._logger.LogDebug(
-                    "Disconnecting client {Client}, because of activity timeout. LastActivity: {ClientLastActivity}", client, client.LastActivity);
+                    "Disconnecting client {Client}, because of activity timeout. LastActivity: {ClientLastActivity}",
+                        client, client.LastActivity);
 
                 await client.LogOffAsync().ConfigureAwait(false);
             }
@@ -386,7 +389,8 @@ public sealed class ChatServer : IChatServer, IDisposable, IConnectionSource
         }
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Catching all Exceptions.")]
     private async void ClientCleanupUnusedRooms(object? sender, ElapsedEventArgs e)
     {
         if (Interlocked.CompareExchange(ref this._cleaningUnusedRooms, 1, 0) != 0)
@@ -396,7 +400,8 @@ public sealed class ChatServer : IChatServer, IDisposable, IConnectionSource
 
         try
         {
-            var rooms = this._manager.OpenedRooms.Where(room => room.AuthenticationRequiredUntil < DateTime.UtcNow && room.ConnectedClients.Count < 2).ToList();
+            var rooms = this._manager.OpenedRooms.Where(room => room.AuthenticationRequiredUntil < DateTime.UtcNow
+                && room.ConnectedClients.Count < 2).ToList();
             foreach (var room in rooms)
             {
                 this._logger.LogInformation($"Cleaning up room {room.RoomId}");

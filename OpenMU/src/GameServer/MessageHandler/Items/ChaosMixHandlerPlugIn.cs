@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for chaos mix packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ChaosMixHandlerPlugIn_Name), Description = nameof(PlugInResources.ChaosMixHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ChaosMixHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.ChaosMixHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("0693e102-0adc-41e4-b0d4-ce22687b6dbb")]
 internal class ChaosMixHandlerPlugIn : IPacketHandlerPlugIn
 {
@@ -39,7 +40,8 @@ internal class ChaosMixHandlerPlugIn : IPacketHandlerPlugIn
             var crafting = this._mixAction.FindAppropriateCraftingByItems(player);
             if (crafting is null)
             {
-                await player.InvokeViewPlugInAsync<IShowItemCraftingResultPlugIn>(p => p.ShowResultAsync(CraftingResult.IncorrectMixItems, null)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IShowItemCraftingResultPlugIn>(p => p.ShowResultAsync(
+                    CraftingResult.IncorrectMixItems, null)).ConfigureAwait(false);
                 return;
             }
 

@@ -61,7 +61,8 @@ public static class PlayerItemExtensions
 
         foreach (var item in invalidItems)
         {
-            player.Logger.LogWarning("Account {name} has item without definition in vault, Slot: {slot}, ID: {id}", player.Account?.LoginName, item.ItemSlot, item.GetId());
+            player.Logger.LogWarning("Account {name} has item without definition in vault, Slot: {slot}, ID: {id}",
+                player.Account?.LoginName, item.ItemSlot, item.GetId());
         }
     }
 
@@ -79,7 +80,9 @@ public static class PlayerItemExtensions
 
         foreach (var item in invalidItems)
         {
-            player.Logger.LogWarning("Character {name} has item without definition in inventory, Slot: {slot}, ID: {id}", player.SelectedCharacter?.Name, item.ItemSlot, item.GetId());
+            player.Logger.LogWarning(
+                "Character {name} has item without definition in inventory, Slot: {slot}, ID: {id}",
+                player.SelectedCharacter?.Name, item.ItemSlot, item.GetId());
         }
     }
 }

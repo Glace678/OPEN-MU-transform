@@ -28,12 +28,14 @@ public class RemoveSeedSphereCrafting : SimpleItemCraftingHandler
     public static byte SocketItemReference { get; } = 0x88;
 
     /// <inheritdoc />
-    protected override async ValueTask<List<Item>> CreateOrModifyResultItemsAsync(IList<CraftingRequiredItemLink> requiredItems, Player player, byte socketSlot, byte successRate)
+    protected override async ValueTask<List<Item>> CreateOrModifyResultItemsAsync(
+        IList<CraftingRequiredItemLink> requiredItems, Player player, byte socketSlot, byte successRate)
     {
         var socketItem = requiredItems.Single(i => i.ItemRequirement.Reference == SocketItemReference).Items.Single();
 
         var socketOption = socketItem.ItemOptions
-            .FirstOrDefault(optionLink => optionLink.ItemOption?.OptionType == ItemOptionTypes.SocketOption && optionLink.Index == socketSlot);
+            .FirstOrDefault(optionLink => optionLink.ItemOption?.OptionType == ItemOptionTypes.SocketOption
+                && optionLink.Index == socketSlot);
         if (socketOption is null)
         {
             throw new ArgumentException($"No seed sphere is mounted on the socket slot {socketSlot}.");

@@ -193,7 +193,8 @@ public partial class EditConfigGrid : ComponentBase, IAsyncDisposable
     {
         try
         {
-            var dialogResult = await this.ModalService.ShowQuestionAsync("Are you sure?", $"You're about to delete '{viewModel.Name}. Are you sure?").ConfigureAwait(true);
+            var dialogResult = await this.ModalService.ShowQuestionAsync("Are you sure?",
+                $"You're about to delete '{viewModel.Name}. Are you sure?").ConfigureAwait(true);
             if (!dialogResult)
             {
                 return;
@@ -218,7 +219,8 @@ public partial class EditConfigGrid : ComponentBase, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            this.Logger.LogError(ex, "Couldn't delete {viewModelName}, probably because it's referenced by another object.", viewModel.Name);
+            this.Logger.LogError(ex,
+                "Couldn't delete {viewModelName}, probably because it's referenced by another object.", viewModel.Name);
             this.ToastService.ShowError(Resources.DeleteFailedReferenced);
         }
     }
@@ -293,7 +295,8 @@ public partial class EditConfigGrid : ComponentBase, IAsyncDisposable
                     return;
                 }
 
-                var newObject = await this.DuplicateObjectAsync(original, gameConfiguration, context, viewModel, cancellationToken).ConfigureAwait(false);
+                var newObject = await this.DuplicateObjectAsync(original, gameConfiguration, context, viewModel,
+                    cancellationToken).ConfigureAwait(false);
                 if (newObject is null)
                 {
                     context.Dispose();
@@ -335,7 +338,8 @@ public partial class EditConfigGrid : ComponentBase, IAsyncDisposable
         }
     }
 
-    private async Task<object?> DuplicateObjectAsync(object original, GameConfiguration gameConfiguration, IContext context, ViewModel viewModel, CancellationToken cancellationToken)
+    private async Task<object?> DuplicateObjectAsync(object original, GameConfiguration gameConfiguration,
+        IContext context, ViewModel viewModel, CancellationToken cancellationToken)
     {
         var cloned = this.CreateClone(original, gameConfiguration, viewModel);
         if (cloned is null)
@@ -378,7 +382,8 @@ public partial class EditConfigGrid : ComponentBase, IAsyncDisposable
 
         if (cloneMethod is null || !this.Type.IsAssignableFrom(cloneMethod.ReturnType))
         {
-            this.ToastService.ShowError($"Type '{this.Type.Name}' must have a Clone method that takes '{nameof(GameConfiguration)}' and returns '{this.Type.Name}'.");
+            this.ToastService.ShowError(
+                $"Type '{this.Type.Name}' must have a Clone method that takes '{nameof(GameConfiguration)}' and returns '{this.Type.Name}'.");
             return null;
         }
 
@@ -392,7 +397,8 @@ public partial class EditConfigGrid : ComponentBase, IAsyncDisposable
         return cloned;
     }
 
-    private async Task CopyPropertyAsync(PropertyInfo prop, object source, object target, IContext context, CancellationToken cancellationToken)
+    private async Task CopyPropertyAsync(PropertyInfo prop, object source, object target, IContext context,
+        CancellationToken cancellationToken)
     {
         var sourceValue = prop.GetValue(source);
         var targetValue = prop.GetValue(target);
@@ -409,7 +415,8 @@ public partial class EditConfigGrid : ComponentBase, IAsyncDisposable
         }
     }
 
-    private async Task CopyCollectionPropertyAsync(PropertyInfo prop, IEnumerable sourceCollection, object? targetValue, IContext context, CancellationToken cancellationToken)
+    private async Task CopyCollectionPropertyAsync(PropertyInfo prop, IEnumerable sourceCollection, object? targetValue,
+        IContext context, CancellationToken cancellationToken)
     {
         var addMethod = targetValue?.GetType().GetMethod("Add");
         if (addMethod is null)
@@ -440,7 +447,8 @@ public partial class EditConfigGrid : ComponentBase, IAsyncDisposable
         }
     }
 
-    private async Task CopySinglePropertyAsync(PropertyInfo prop, object? sourceValue, object target, IContext context, CancellationToken cancellationToken)
+    private async Task CopySinglePropertyAsync(PropertyInfo prop, object? sourceValue, object target, IContext context,
+        CancellationToken cancellationToken)
     {
         var sourceValueToSet = sourceValue;
         if (sourceValueToSet is IIdentifiable identifiable && identifiable.Id != Guid.Empty)

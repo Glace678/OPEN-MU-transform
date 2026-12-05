@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("EFE421FB-BE79-4656-AF39-D22A105D1455")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.AddCommandStatChatCommandPlugIn_Name), Description = nameof(PlugInResources.AddCommandStatChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.AddCommandStatChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.AddCommandStatChatCommandPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(AddSingleStatChatCommandArgs), MinimumStatus)]
 public class AddCommandStatChatCommandPlugIn : AddStatChatCommandPlugIn, IDisabledByDefault
 {

@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("06870B25-3240-49CF-ADD4-F3060EA1FA7D")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ChangeLanguageChatCommandPlugIn_Name), Description = nameof(PlugInResources.ChangeLanguageChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ChangeLanguageChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.ChangeLanguageChatCommandPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(ChangeLanguageChatCommandArgs), CharacterStatus.Normal)]
 public class ChangeLanguageChatCommandPlugIn : ChatCommandPlugInBase<ChangeLanguageChatCommandArgs>
 {
@@ -41,13 +43,15 @@ public class ChangeLanguageChatCommandPlugIn : ChatCommandPlugInBase<ChangeLangu
                                                               || cu.ThreeLetterISOLanguageName == arguments.IsoLanguageCode);
         if (requestedCulture is null)
         {
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.RequestedLanguageNotFound), arguments.IsoLanguageCode).ConfigureAwait(false);
+            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.RequestedLanguageNotFound),
+                arguments.IsoLanguageCode).ConfigureAwait(false);
             await ShowAvailableLanguagesAsync(player, languages).ConfigureAwait(false);
         }
         else
         {
             player.Culture = requestedCulture;
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.LanguageChanged), requestedCulture.NativeName, requestedCulture.TwoLetterISOLanguageName).ConfigureAwait(false);
+            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.LanguageChanged),
+                requestedCulture.NativeName, requestedCulture.TwoLetterISOLanguageName).ConfigureAwait(false);
         }
     }
 
@@ -56,7 +60,8 @@ public class ChangeLanguageChatCommandPlugIn : ChatCommandPlugInBase<ChangeLangu
         await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.AvailableLanguagesCaption)).ConfigureAwait(false);
         foreach (var lang in languages.OrderBy(l => l.TwoLetterISOLanguageName))
         {
-            await player.ShowBlueMessageAsync($"  {lang.TwoLetterISOLanguageName} - {lang.NativeName} / {lang.EnglishName}").ConfigureAwait(false);
+            await player.ShowBlueMessageAsync(
+                $"  {lang.TwoLetterISOLanguageName} - {lang.NativeName} / {lang.EnglishName}").ConfigureAwait(false);
         }
     }
 }

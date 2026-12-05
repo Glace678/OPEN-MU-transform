@@ -12,7 +12,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [PlugIn]
 [Guid("E3D4C5B6-A789-4012-B345-C67890D1E2F3")]
-public class ItemRegistrationFeaturePlugIn : IFeaturePlugIn, ISupportCustomConfiguration<ItemRegistrationConfiguration>, ISupportDefaultCustomConfiguration
+public class ItemRegistrationFeaturePlugIn : IFeaturePlugIn, ISupportCustomConfiguration<ItemRegistrationConfiguration>,
+    ISupportDefaultCustomConfiguration
 {
     /// <inheritdoc/>
     public ItemRegistrationConfiguration? Configuration { get; set; }

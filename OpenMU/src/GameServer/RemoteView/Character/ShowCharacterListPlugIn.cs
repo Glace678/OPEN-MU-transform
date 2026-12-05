@@ -20,7 +20,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IShowCharacterListPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowCharacterListPlugIn_Name), Description = nameof(PlugInResources.ShowCharacterListPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShowCharacterListPlugIn_Name),
+    Description = nameof(PlugInResources.ShowCharacterListPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("9563dd2c-85cc-4b23-aa95-9d1a18582032")]
 [MinimumClient(5, 0, ClientLanguage.Invariant)]
 public class ShowCharacterListPlugIn : IShowCharacterListPlugIn
@@ -56,7 +57,8 @@ public class ShowCharacterListPlugIn : IShowCharacterListPlugIn
         var guildPositions = new GuildPosition?[characters.Count];
         for (int i = 0; i < characters.Count; i++)
         {
-            guildPositions[i] = await this._player.GameServerContext.GuildServer.GetGuildPositionAsync(characters[i].Id).ConfigureAwait(false);
+            guildPositions[i] = await this._player.GameServerContext.GuildServer.GetGuildPositionAsync(characters[i].Id)
+                .ConfigureAwait(false);
         }
 
         var appearanceSerializer = this._player.AppearanceSerializer;

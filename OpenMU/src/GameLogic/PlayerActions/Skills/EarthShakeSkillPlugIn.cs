@@ -15,14 +15,16 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("5D00F012-B0A3-41D6-B2FD-66D37A81615C")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.EarthShakeSkillPlugIn_Name), Description = nameof(PlugInResources.EarthShakeSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.EarthShakeSkillPlugIn_Name),
+    Description = nameof(PlugInResources.EarthShakeSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
 public class EarthShakeSkillPlugIn : IAreaSkillPlugIn
 {
     /// <inheritdoc />
     public short Key => 62;
 
     /// <inheritdoc />
-    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry, Point targetAreaCenter, HitInfo? hitInfo)
+    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry,
+        Point targetAreaCenter, HitInfo? hitInfo)
     {
         if (!target.IsAlive || target is not IMovable movableTarget || target.CurrentMap is not { } currentMap)
         {

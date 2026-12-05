@@ -70,7 +70,8 @@ public class StrategyPlugInProvider<TKey, TPlugIn> : PlugInContainerBase<TPlugIn
     /// <param name="key">The key.</param>
     /// <param name="plugIn">The plugin.</param>
     /// <returns><c>True</c>, if the plugin has been found and returned; Otherwise, <c>false</c>.</returns>
-    protected bool TryGetPlugIn(TKey key, [MaybeNullWhen(false)] out TPlugIn plugIn) => this._effectiveStrategies.TryGetValue(key, out plugIn);
+    protected bool TryGetPlugIn(TKey key, [MaybeNullWhen(false)] out TPlugIn plugIn)
+        => this._effectiveStrategies.TryGetValue(key, out plugIn);
 
     /// <inheritdoc />
     protected override void ActivatePlugIn(TPlugIn plugIn)
@@ -78,7 +79,8 @@ public class StrategyPlugInProvider<TKey, TPlugIn> : PlugInContainerBase<TPlugIn
         base.ActivatePlugIn(plugIn);
         if (this._effectiveStrategies.TryGetValue(plugIn.Key, out var registeredPlugIn))
         {
-            this.Logger.LogWarning($"Plugin {registeredPlugIn} with key {plugIn.Key} was already registered and is active. Plugin {plugIn} will not be effective.");
+            this.Logger.LogWarning(
+                $"Plugin {registeredPlugIn} with key {plugIn.Key} was already registered and is active. Plugin {plugIn} will not be effective.");
         }
         else
         {

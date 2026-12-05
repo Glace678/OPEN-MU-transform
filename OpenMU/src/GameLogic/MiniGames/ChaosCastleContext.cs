@@ -155,7 +155,8 @@ public sealed class ChaosCastleContext : MiniGameContext
     protected override async ValueTask OnTerrainChangingAsync(MiniGameChangeEvent changeEvent)
     {
         await base.OnTerrainChangingAsync(changeEvent).ConfigureAwait(false);
-        this.Logger.LogDebug("Terrain changing by event index {0}. Event: {1}, game id {2}", changeEvent.Index, this.Definition.Name, (this._gameContext as IGameServerContext)?.Id ?? 0);
+        this.Logger.LogDebug("Terrain changing by event index {0}. Event: {1}, game id {2}", changeEvent.Index,
+            this.Definition.Name, (this._gameContext as IGameServerContext)?.Id ?? 0);
         switch (changeEvent.Index)
         {
             case 1:
@@ -190,7 +191,8 @@ public sealed class ChaosCastleContext : MiniGameContext
     /// <inheritdoc />
     protected override async ValueTask OnGameStartAsync(ICollection<Player> players)
     {
-        this.Logger.LogDebug("Starting the game... Event: {0}, game id {1}", this.Definition.Name, (this._gameContext as IGameServerContext)?.Id ?? 0);
+        this.Logger.LogDebug("Starting the game... Event: {0}, game id {1}", this.Definition.Name,
+            (this._gameContext as IGameServerContext)?.Id ?? 0);
         foreach (var player in players)
         {
             this._gameStates.TryAdd(player.Name, new PlayerGameState(player));
@@ -206,7 +208,8 @@ public sealed class ChaosCastleContext : MiniGameContext
     /// <inheritdoc />
     protected override async ValueTask GameEndedAsync(ICollection<Player> finishers)
     {
-        this.Logger.LogDebug("Game ended... Event: {0}, game id {1}", this.Definition.Name, (this._gameContext as IGameServerContext)?.Id ?? 0);
+        this.Logger.LogDebug("Game ended... Event: {0}, game id {1}", this.Definition.Name,
+            (this._gameContext as IGameServerContext)?.Id ?? 0);
         this._currentCastleStatus = ChaosCastleStatus.Ended;
         await this.UpdateStateForAllAsync().ConfigureAwait(false);
 
@@ -233,13 +236,15 @@ public sealed class ChaosCastleContext : MiniGameContext
             scoreList.Add((
                 state.Player.Name,
                 state.Score,
-                this.Definition.Rewards.FirstOrDefault(r => r.RewardType == MiniGameRewardType.Experience && (r.Rank is null || r.Rank == rank))?.RewardAmount ?? 0,
+                this.Definition.Rewards.FirstOrDefault(r => r.RewardType == MiniGameRewardType.Experience
+                    && (r.Rank is null || r.Rank == rank))?.RewardAmount ?? 0,
                 givenMoney));
         }
 
         this._highScoreTable = scoreList.AsReadOnly();
 
-        await this.SaveRankingAsync(sortedFinishers.Select(state => (state.Rank, state.Player.SelectedCharacter!, state.Score))).ConfigureAwait(false);
+        await this.SaveRankingAsync(sortedFinishers.Select(state => (state.Rank, state.Player.SelectedCharacter!,
+            state.Score))).ConfigureAwait(false);
         await base.GameEndedAsync(finishers).ConfigureAwait(false);
     }
 
@@ -250,7 +255,8 @@ public sealed class ChaosCastleContext : MiniGameContext
         {
             var isSuccessful = this._winner is not null;
             var (name, score, bonusExp, bonusMoney) = table.First(t => t.Name == player.Name);
-            await player.InvokeViewPlugInAsync<IBloodCastleScoreTableViewPlugin>(p => p.ShowScoreTableAsync(isSuccessful, name, score, bonusExp, bonusMoney)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IBloodCastleScoreTableViewPlugin>(p => p.ShowScoreTableAsync(
+                isSuccessful, name, score, bonusExp, bonusMoney)).ConfigureAwait(false);
         }
     }
 
@@ -408,7 +414,8 @@ public sealed class ChaosCastleContext : MiniGameContext
     {
         try
         {
-            this.Logger.LogDebug("Starting event loop... Event: {0}, game id {1}", this.Definition.Name, (this._gameContext as IGameServerContext)?.Id ?? 0);
+            this.Logger.LogDebug("Starting event loop... Event: {0}, game id {1}", this.Definition.Name,
+                (this._gameContext as IGameServerContext)?.Id ?? 0);
             var timerInterval = TimeSpan.FromSeconds(1);
             using var timer = new PeriodicTimer(timerInterval);
             var maximumGameDuration = this.Definition.GameDuration;
@@ -439,7 +446,8 @@ public sealed class ChaosCastleContext : MiniGameContext
         catch (OperationCanceledException ex)
         {
             // Expected exception when the game ends before running into the timeout.
-            this.Logger.LogDebug(ex, "Stopped Event: {0}, game id {1}", this.Definition.Name, (this._gameContext as IGameServerContext)?.Id ?? 0);
+            this.Logger.LogDebug(ex, "Stopped Event: {0}, game id {1}", this.Definition.Name,
+                (this._gameContext as IGameServerContext)?.Id ?? 0);
         }
         catch (Exception ex)
         {
@@ -457,13 +465,15 @@ public sealed class ChaosCastleContext : MiniGameContext
         var playerCount = this.PlayerCount;
         if (playerCount <= 0)
         {
-            this.Logger.LogDebug("Game ended - all players dead. Event: {0}, game id {1}", this.Definition.Name, (this._gameContext as IGameServerContext)?.Id ?? 0);
+            this.Logger.LogDebug("Game ended - all players dead. Event: {0}, game id {1}", this.Definition.Name,
+                (this._gameContext as IGameServerContext)?.Id ?? 0);
             return true;
         }
 
         if (playerCount == 1 && this._aliveMonstersCount == 0)
         {
-            this.Logger.LogDebug("Game ended - last player remaining. Event: {0}, game id {1}", this.Definition.Name, (this._gameContext as IGameServerContext)?.Id ?? 0);
+            this.Logger.LogDebug("Game ended - last player remaining. Event: {0}, game id {1}", this.Definition.Name,
+                (this._gameContext as IGameServerContext)?.Id ?? 0);
             return true;
         }
 
@@ -497,7 +507,8 @@ public sealed class ChaosCastleContext : MiniGameContext
         await this.ForEachPlayerAsync(player => this.UpdateStateAsync(currentStatus, player, objectCount)).ConfigureAwait(false);
         if (currentStatus is ChaosCastleStatus.RunningShrinkingStageOne or ChaosCastleStatus.RunningShrinkingStageTwo or ChaosCastleStatus.RunningShrinkingStageThree)
         {
-            await this.ForEachPlayerAsync(player => this.UpdateStateAsync(ChaosCastleStatus.Running, player, objectCount)).ConfigureAwait(false);
+            await this.ForEachPlayerAsync(player => this.UpdateStateAsync(ChaosCastleStatus.Running, player,
+                objectCount)).ConfigureAwait(false);
         }
     }
 
@@ -525,7 +536,8 @@ public sealed class ChaosCastleContext : MiniGameContext
         {
             var spawnArea = spawnAreas[i];
 
-            if (await this._mapInitializer.InitializeSpawnAsync(i, this.Map, spawnArea, this, this.DropGenerator).ConfigureAwait(false) is Monster monster)
+            if (await this._mapInitializer.InitializeSpawnAsync(i, this.Map, spawnArea, this, this.DropGenerator)
+                .ConfigureAwait(false) is Monster monster)
             {
                 this._monsters.TryAdd(monster, default);
             }

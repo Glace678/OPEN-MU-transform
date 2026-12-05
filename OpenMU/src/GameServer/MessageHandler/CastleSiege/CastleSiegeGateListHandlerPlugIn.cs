@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handles requests for the Castle Siege gate list.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeGateListHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeGateListHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeGateListHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeGateListHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("904BE911-B46C-4C7A-BBC2-C5B845592C65")]
 [BelongsToGroup(CastleSiegeNpcGroupHandlerPlugIn.GroupKey)]
 internal sealed class CastleSiegeGateListHandlerPlugIn : CastleSiegeNpcListHandlerBase

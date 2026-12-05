@@ -14,7 +14,8 @@ using MUnique.OpenMU.PlugIns;
 /// Handles the plasma storm skill of the fenrir pet. It randomly halves the durability of a target's equipped item.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.PlasmaStormSkillPlugIn_Name), Description = nameof(PlugInResources.PlasmaStormSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.PlasmaStormSkillPlugIn_Name),
+    Description = nameof(PlugInResources.PlasmaStormSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("5EF7C564-B32B-4630-9380-0233BECFA663")]
 public class PlasmaStormSkillPlugIn : IAreaSkillPlugIn
 {
@@ -22,14 +23,16 @@ public class PlasmaStormSkillPlugIn : IAreaSkillPlugIn
     public short Key => 76;
 
     /// <inheritdoc />
-    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry, Point targetAreaCenter, HitInfo? hitInfo)
+    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry,
+        Point targetAreaCenter, HitInfo? hitInfo)
     {
         if (target is Player targetPlayer
             && Rand.NextRandomBool(25)
             && targetPlayer.Inventory?.EquippedItems.SelectRandom() is { } randomItem)
         {
             randomItem.Durability /= 2;
-            await targetPlayer.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(randomItem, false)).ConfigureAwait(false);
+            await targetPlayer.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(
+                randomItem, false)).ConfigureAwait(false);
         }
     }
 }

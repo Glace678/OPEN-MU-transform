@@ -25,7 +25,8 @@ public sealed class PowerUpWrapper : IElement, IDisposable
     /// <param name="targetAttribute">The target attribute.</param>
     /// <param name="attributeHolder">The attribute holder.</param>
     /// <param name="aggregateType">The aggregate type that should override the <paramref name="element"/>'s.</param>
-    public PowerUpWrapper(IElement element, AttributeDefinition targetAttribute, AttributeSystem attributeHolder, AggregateType? aggregateType = null)
+    public PowerUpWrapper(IElement element, AttributeDefinition targetAttribute, AttributeSystem attributeHolder,
+        AggregateType? aggregateType = null)
     {
         this._parentAttribute = attributeHolder.GetComposableAttribute(targetAttribute);
         if (this._parentAttribute is null)
@@ -55,7 +56,8 @@ public sealed class PowerUpWrapper : IElement, IDisposable
     /// <param name="attributeHolder">The attribute holder.</param>
     /// <param name="aggregateType">The specific aggregate type. If not specified, the aggregate type of the <paramref name="powerUpDef"/>'s constant value will be used.</param>
     /// <returns>The elements which represent the power-up.</returns>
-    public static IEnumerable<PowerUpWrapper> CreateByPowerUpDefinition(PowerUpDefinition powerUpDef, AttributeSystem attributeHolder, AggregateType? aggregateType = null)
+    public static IEnumerable<PowerUpWrapper> CreateByPowerUpDefinition(PowerUpDefinition powerUpDef,
+        AttributeSystem attributeHolder, AggregateType? aggregateType = null)
     {
         if (powerUpDef.Boost?.ConstantValue != null)
         {

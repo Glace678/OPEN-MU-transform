@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IShowItemCraftingResultPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowItemCraftingResultPlugIn_Name), Description = nameof(PlugInResources.ShowItemCraftingResultPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShowItemCraftingResultPlugIn_Name),
+    Description = nameof(PlugInResources.ShowItemCraftingResultPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("D4339CC0-3E44-4F51-9186-9C3CB02F99F6")]
 public class ShowItemCraftingResultPlugIn : IShowItemCraftingResultPlugIn
 {
@@ -32,7 +34,8 @@ public class ShowItemCraftingResultPlugIn : IShowItemCraftingResultPlugIn
     /// <inheritdoc />
     public async ValueTask ShowResultAsync(CraftingResult result, Item? createdItem)
     {
-        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player, createdItem is null ? [] : [createdItem]).ConfigureAwait(false);
+        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player,
+            createdItem is null ? [] : [createdItem]).ConfigureAwait(false);
 
         var itemData = new byte[this._player.ItemSerializer.NeededSpace];
         if (createdItem is { })

@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handles public Land of Trials access-setting requests.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeHuntZoneToggleHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeHuntZoneToggleHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeHuntZoneToggleHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeHuntZoneToggleHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("A97C3953-BE03-4C03-AB5A-C4FED16A629E")]
 [BelongsToGroup(CastleSiegeGroupHandlerPlugIn.GroupKey)]
 internal sealed class CastleSiegeHuntZoneToggleHandlerPlugIn : ISubPacketHandlerPlugIn

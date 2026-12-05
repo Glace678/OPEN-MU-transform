@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("47A8644C-B6C5-439E-BAB0-C1A7AE72691C")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.SetResetsChatCommandPlugIn_Name), Description = nameof(PlugInResources.SetResetsChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.SetResetsChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.SetResetsChatCommandPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(Arguments), MinimumStatus)]
 public class SetResetsChatCommandPlugIn : ChatCommandPlugInBase<SetResetsChatCommandPlugIn.Arguments>, IDisabledByDefault
 {
@@ -66,7 +68,8 @@ public class SetResetsChatCommandPlugIn : ChatCommandPlugInBase<SetResetsChatCom
         {
             if (arguments is null || arguments.Resets < 0 || arguments.Resets > configuration.ResetLimit)
             {
-                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.InvalidResetsWithLimits), configuration.ResetLimit).ConfigureAwait(false);
+                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.InvalidResetsWithLimits),
+                    configuration.ResetLimit).ConfigureAwait(false);
                 return;
             }
         }

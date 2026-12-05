@@ -20,7 +20,8 @@ public class QuestClientAction
     /// <param name="number">The number.</param>
     public void ClientAction(Player player, short group, short number)
     {
-        var questState = player.SelectedCharacter?.QuestStates.FirstOrDefault(s => s.Group == group && s.ActiveQuest?.Number == number && s.ActiveQuest.RequiresClientAction);
+        var questState = player.SelectedCharacter?.QuestStates.FirstOrDefault(s => s.Group == group
+            && s.ActiveQuest?.Number == number && s.ActiveQuest.RequiresClientAction);
         if (questState is null)
         {
             return;

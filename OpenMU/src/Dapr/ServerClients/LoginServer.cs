@@ -34,7 +34,8 @@ public class LoginServer : ILoginServer
     {
         try
         {
-            return await this._daprClient.InvokeMethodAsync<LoginArguments, bool>(this._targetAppId, nameof(this.TryLoginAsync), new LoginArguments(accountName, serverId)).ConfigureAwait(false);
+            return await this._daprClient.InvokeMethodAsync<LoginArguments, bool>(this._targetAppId,
+                nameof(this.TryLoginAsync), new LoginArguments(accountName, serverId)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -48,7 +49,8 @@ public class LoginServer : ILoginServer
     {
         try
         {
-            await this._daprClient.InvokeMethodAsync(this._targetAppId, nameof(this.LogOffAsync), new LoginArguments(accountName, serverId)).ConfigureAwait(false);
+            await this._daprClient.InvokeMethodAsync(this._targetAppId, nameof(this.LogOffAsync),
+                new LoginArguments(accountName, serverId)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -61,7 +63,8 @@ public class LoginServer : ILoginServer
     {
         try
         {
-            return await this._daprClient.InvokeMethodAsync<Dictionary<string, byte>>(this._targetAppId, nameof(this.GetSnapshotAsync)).ConfigureAwait(false);
+            return await this._daprClient.InvokeMethodAsync<Dictionary<string, byte>>(this._targetAppId,
+                nameof(this.GetSnapshotAsync)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

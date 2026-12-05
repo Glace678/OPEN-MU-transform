@@ -16,7 +16,8 @@ using MUnique.OpenMU.PlugIns;
 /// Handles the fire scream skill of the dark lord class. Based on a chance, it does an additional damage (explosion) to any targets in a radius which origin is the target itself.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.FireScreamSkillPlugIn_Name), Description = nameof(PlugInResources.FireScreamSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.FireScreamSkillPlugIn_Name),
+    Description = nameof(PlugInResources.FireScreamSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("7E2F9B4A-D6C1-4F8E-A3B5-21E8C7F9D541")]
 public class FireScreamSkillPlugIn : IAreaSkillPlugIn
 {
@@ -26,7 +27,8 @@ public class FireScreamSkillPlugIn : IAreaSkillPlugIn
     private short Radius => 2;
 
     /// <inheritdoc />
-    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry, Point targetAreaCenter, HitInfo? hitInfo)
+    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry,
+        Point targetAreaCenter, HitInfo? hitInfo)
     {
         if (hitInfo is not { } hit || !Rand.NextRandomBool(0.3))
         {

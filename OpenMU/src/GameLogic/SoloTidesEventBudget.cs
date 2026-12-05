@@ -40,7 +40,8 @@ internal readonly record struct SoloTidesEventBudget(SoloTidesStarterBudget Stat
         var p = Math.Clamp(level / 150.0, 0, 1);
         var heavy = HeavyMonsters.Contains(monster.Number) || level >= 124;
         var healthCeiling = heavy ? 500 + (4000 * Math.Pow(p, 1.30)) : 64 + (630 * Math.Pow(p, 1.22));
-        var health = (int)Math.Round(Math.Clamp(originalHealth * (heavy ? 0.66 : 0.59), 1, Math.Min(healthCeiling, Math.Max(1, originalHealth))));
+        var health = (int)Math.Round(Math.Clamp(originalHealth * (heavy ? 0.66 : 0.59), 1, Math.Min(healthCeiling,
+            Math.Max(1, originalHealth))));
         var minDamage = BoundStat(Stat(Attributes.Stats.MinimumPhysBaseDmg), 7 + (p * 35) + (heavy ? 12 : 0));
         var maxDamage = BoundStat(Stat(Attributes.Stats.MaximumPhysBaseDmg), 14 + (p * 49) + (heavy ? 20 : 0));
         var armor = BoundStat(Stat(Attributes.Stats.DefenseBase), 8 + (p * 33) + (heavy ? 8 : 0));

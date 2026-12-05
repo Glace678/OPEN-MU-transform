@@ -96,7 +96,8 @@ public static class ChatCommandTypeExtensions
     /// <param name="defaultResolver">The resolver of the attribute itself, which uses the language of the current thread.</param>
     /// <param name="culture">The requested language.</param>
     /// <returns>The value in the requested language, if available.</returns>
-    private static string? GetLocalizedValue(DisplayAttribute? display, string? rawValue, Func<string?> defaultResolver, CultureInfo? culture)
+    private static string? GetLocalizedValue(DisplayAttribute? display, string? rawValue, Func<string?> defaultResolver,
+        CultureInfo? culture)
     {
         if (display is null || string.IsNullOrEmpty(rawValue))
         {
@@ -105,7 +106,8 @@ public static class ChatCommandTypeExtensions
 
         if (culture is { }
             && display.ResourceType is { } resourceType
-            && resourceType.GetProperty(nameof(PlugInResources.ResourceManager), BindingFlags.Public | BindingFlags.Static)?.GetValue(null) is ResourceManager resourceManager
+            && resourceType.GetProperty(nameof(PlugInResources.ResourceManager),
+                BindingFlags.Public | BindingFlags.Static)?.GetValue(null) is ResourceManager resourceManager
             && resourceManager.GetString(rawValue, culture) is { } localizedValue)
         {
             return localizedValue;

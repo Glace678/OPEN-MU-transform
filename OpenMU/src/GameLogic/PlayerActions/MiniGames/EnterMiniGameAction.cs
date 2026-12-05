@@ -40,7 +40,8 @@ public class EnterMiniGameAction
             || player.CurrentMiniGame is not null
             || !player.IsAlive)
         {
-            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType, EnterResult.Failed)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
+                EnterResult.Failed)).ConfigureAwait(false);
             return;
         }
 
@@ -51,48 +52,57 @@ public class EnterMiniGameAction
         var requiresMasterLevel = miniGameDefinition.RequiresMasterClass;
         if (characterLevel < minLevel || (requiresMasterLevel && player.SelectedCharacter?.CharacterClass?.IsMasterClass is not true))
         {
-            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType, EnterResult.CharacterLevelTooLow)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
+                EnterResult.CharacterLevelTooLow)).ConfigureAwait(false);
             return;
         }
 
         if (characterLevel > maxLevel)
         {
-            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType, EnterResult.CharacterLevelTooHigh)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
+                EnterResult.CharacterLevelTooHigh)).ConfigureAwait(false);
             return;
         }
 
         if (!this.CheckTicketItem(miniGameDefinition, player, gameTicketInventoryIndex, out var ticketItem))
         {
-            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType, EnterResult.Failed)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
+                EnterResult.Failed)).ConfigureAwait(false);
             return;
         }
 
         if (!this.CheckEntranceFee(miniGameDefinition, player, out var entranceFee))
         {
-            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType, EnterResult.NotEnoughMoney)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
+                EnterResult.NotEnoughMoney)).ConfigureAwait(false);
             return;
         }
 
         if (!this.CheckPlayerKillState(miniGameDefinition, player))
         {
-            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType, EnterResult.PlayerKillerCantEnter)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
+                EnterResult.PlayerKillerCantEnter)).ConfigureAwait(false);
             return;
         }
 
         if (player.GuildWarContext is { State: GuildWarState.Started or GuildWarState.Requested })
         {
-            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType, EnterResult.Failed)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
+                EnterResult.Failed)).ConfigureAwait(false);
             return;
         }
 
         // TODO: Check Duel state when duels are implemented
         if (miniGameDefinition.MapCreationPolicy == MiniGameMapCreationPolicy.Shared)
         {
-            var miniGameStrategy = player.GameContext.PlugInManager.GetStrategy<MiniGameType, IPeriodicMiniGameStartPlugIn>(miniGameDefinition.Type);
+            var miniGameStrategy = player.GameContext.PlugInManager.GetStrategy<MiniGameType,
+                IPeriodicMiniGameStartPlugIn>(miniGameDefinition.Type);
             if (miniGameStrategy is not null
-                && await miniGameStrategy.GetDurationUntilNextStartAsync(player.GameContext, miniGameDefinition).ConfigureAwait(false) != TimeSpan.Zero)
+                && await miniGameStrategy.GetDurationUntilNextStartAsync(player.GameContext, miniGameDefinition)
+                    .ConfigureAwait(false) != TimeSpan.Zero)
             {
-                await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType, EnterResult.NotOpen)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
+                    EnterResult.NotOpen)).ConfigureAwait(false);
                 return;
             }
         }
@@ -115,7 +125,8 @@ public class EnterMiniGameAction
                         || !(player.Inventory?.Items.Contains(ticketItem!) ?? false)))
                 {
                     await miniGame.CancelEntryAsync(player).ConfigureAwait(false);
-                    await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType, EnterResult.Failed)).ConfigureAwait(false);
+                    await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(
+                        miniGameType, EnterResult.Failed)).ConfigureAwait(false);
                     return;
                 }
 
@@ -124,7 +135,8 @@ public class EnterMiniGameAction
                     if (!player.TryRemoveMoney(entranceFee))
                     {
                         await miniGame.CancelEntryAsync(player).ConfigureAwait(false);
-                        await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType, EnterResult.NotEnoughMoney)).ConfigureAwait(false);
+                        await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(
+                            miniGameType, EnterResult.NotEnoughMoney)).ConfigureAwait(false);
                         return;
                     }
 
@@ -154,7 +166,8 @@ public class EnterMiniGameAction
                     }
 
                     await miniGame.CancelEntryAsync(player).ConfigureAwait(false);
-                    await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType, EnterResult.Failed)).ConfigureAwait(false);
+                    await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(
+                        miniGameType, EnterResult.Failed)).ConfigureAwait(false);
                     return;
                 }
 
@@ -182,7 +195,8 @@ public class EnterMiniGameAction
         }
         else
         {
-            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType, enterResult)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
+                enterResult)).ConfigureAwait(false);
         }
     }
 
@@ -214,7 +228,8 @@ public class EnterMiniGameAction
         }
         else
         {
-            await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(ticketItem, false)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(
+                ticketItem, false)).ConfigureAwait(false);
         }
     }
 

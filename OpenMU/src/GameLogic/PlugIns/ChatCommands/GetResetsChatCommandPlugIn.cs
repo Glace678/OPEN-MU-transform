@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("26ACF6A9-346A-49DF-8583-EA610F6E3AEA")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.GetResetsChatCommandPlugIn_Name), Description = nameof(PlugInResources.GetResetsChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.GetResetsChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.GetResetsChatCommandPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(Arguments), MinimumStatus)]
 public class GetResetsChatCommandPlugIn : ChatCommandPlugInBase<GetResetsChatCommandPlugIn.Arguments>, IDisabledByDefault
 {
@@ -54,7 +56,8 @@ public class GetResetsChatCommandPlugIn : ChatCommandPlugInBase<GetResetsChatCom
             return;
         }
 
-        await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.ResetsInfo), targetPlayer.SelectedCharacter.Name, targetPlayer.Attributes![Stats.Resets]).ConfigureAwait(false);
+        await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.ResetsInfo),
+            targetPlayer.SelectedCharacter.Name, targetPlayer.Attributes![Stats.Resets]).ConfigureAwait(false);
     }
 
     /// <summary>

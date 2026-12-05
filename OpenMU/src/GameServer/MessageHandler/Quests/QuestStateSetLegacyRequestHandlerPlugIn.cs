@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// Packet handler for the quest state set request for the legacy quest system (0xA2 identifier).
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.QuestStateSetLegacyRequestHandlerPlugIn_Name), Description = nameof(PlugInResources.QuestStateSetLegacyRequestHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.QuestStateSetLegacyRequestHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.QuestStateSetLegacyRequestHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("3D8D1510-E92C-4D0E-9282-1A932B1B8195")]
 public class QuestStateSetLegacyRequestHandlerPlugIn : IPacketHandlerPlugIn
 {
@@ -45,19 +47,23 @@ public class QuestStateSetLegacyRequestHandlerPlugIn : IPacketHandlerPlugIn
                 var state = player.GetQuestState(QuestConstants.LegacyQuestGroup, request.QuestNumber);
                 if (state is null)
                 {
-                    await this._questStartAction.StartQuestAsync(player, QuestConstants.LegacyQuestGroup, request.QuestNumber).ConfigureAwait(false);
+                    await this._questStartAction.StartQuestAsync(player, QuestConstants.LegacyQuestGroup,
+                        request.QuestNumber).ConfigureAwait(false);
                 }
                 else
                 {
-                    await this._questCompletionAction.CompleteQuestAsync(player, QuestConstants.LegacyQuestGroup, request.QuestNumber).ConfigureAwait(false);
+                    await this._questCompletionAction.CompleteQuestAsync(player, QuestConstants.LegacyQuestGroup,
+                        request.QuestNumber).ConfigureAwait(false);
                 }
 
                 break;
             case LegacyQuestState.Complete:
-                await this._questCompletionAction.CompleteQuestAsync(player, QuestConstants.LegacyQuestGroup, request.QuestNumber).ConfigureAwait(false);
+                await this._questCompletionAction.CompleteQuestAsync(player, QuestConstants.LegacyQuestGroup,
+                    request.QuestNumber).ConfigureAwait(false);
                 break;
             case LegacyQuestState.Inactive:
-                await this._questCancelAction.CancelQuestAsync(player, QuestConstants.LegacyQuestGroup, request.QuestNumber).ConfigureAwait(false);
+                await this._questCancelAction.CancelQuestAsync(player, QuestConstants.LegacyQuestGroup,
+                    request.QuestNumber).ConfigureAwait(false);
                 break;
             default:
                 player.Logger.LogError($"Invalid state value {request.NewState}, quest number {request.QuestNumber}, player {player}.");

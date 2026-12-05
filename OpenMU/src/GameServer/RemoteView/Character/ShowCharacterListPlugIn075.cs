@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IShowCharacterListPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowCharacterListPlugIn075_Name), Description = nameof(PlugInResources.ShowCharacterListPlugIn075_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShowCharacterListPlugIn075_Name),
+    Description = nameof(PlugInResources.ShowCharacterListPlugIn075_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("650A3478-729E-4995-ADAF-BDEB829A92E5")]
 [MinimumClient(0, 75, ClientLanguage.Invariant)]
 public class ShowCharacterListPlugIn075 : IShowCharacterListPlugIn
@@ -41,7 +43,8 @@ public class ShowCharacterListPlugIn075 : IShowCharacterListPlugIn
         var appearanceSerializer = this._player.AppearanceSerializer;
 
         // 0.75 doesn't support dark lord (number 16) and newer classes yet
-        var supportedCharacters = this._player.Account.Characters.Where(c => c.CharacterClass?.Number < 16).OrderBy(c => c.CharacterSlot).ToList();
+        var supportedCharacters = this._player.Account.Characters.Where(c => c.CharacterClass?.Number < 16)
+            .OrderBy(c => c.CharacterSlot).ToList();
         int Write()
         {
             var size = CharacterList075Ref.GetRequiredSize(supportedCharacters.Count);

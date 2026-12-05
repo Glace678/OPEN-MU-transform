@@ -56,7 +56,9 @@ public partial class InvasionSpawnTable : InputBase<IList<InvasionSpawnConfigura
     }
 
     /// <inheritdoc />
-    protected override bool TryParseValueFromString(string? value, [MaybeNullWhen(false)] out IList<InvasionSpawnConfiguration> result, [NotNullWhen(false)] out string? validationErrorMessage)
+    protected override bool TryParseValueFromString(string? value,
+        [MaybeNullWhen(false)] out IList<InvasionSpawnConfiguration> result,
+        [NotNullWhen(false)] out string? validationErrorMessage)
     {
         if (this._parsing)
         {
@@ -68,7 +70,8 @@ public partial class InvasionSpawnTable : InputBase<IList<InvasionSpawnConfigura
         this._parsing = true;
         try
         {
-            result = JsonSerializer.Deserialize<IList<InvasionSpawnConfiguration>>(value ?? "[]", JsonOptions) ?? new List<InvasionSpawnConfiguration>();
+            result = JsonSerializer.Deserialize<IList<InvasionSpawnConfiguration>>(value ?? "[]", JsonOptions)
+                ?? new List<InvasionSpawnConfiguration>();
             validationErrorMessage = null;
             return true;
         }

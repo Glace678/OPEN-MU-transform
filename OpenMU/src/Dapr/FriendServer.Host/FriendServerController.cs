@@ -64,7 +64,8 @@ public class FriendServerController : ControllerBase
     [HttpPost(nameof(IFriendServer.SetPlayerVisibilityStateAsync))]
     public async Task SetPlayerInvisibilityStateAsync([FromBody] PlayerFriendOnlineStateArguments data)
     {
-        await this._friendServer.SetPlayerVisibilityStateAsync(data.ServerId, data.CharacterId, data.CharacterName, data.IsVisible).ConfigureAwait(false);
+        await this._friendServer.SetPlayerVisibilityStateAsync(data.ServerId, data.CharacterId, data.CharacterName,
+            data.IsVisible).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -127,6 +128,7 @@ public class FriendServerController : ControllerBase
     [HttpPost(nameof(IFriendServer.InviteFriendToChatRoomAsync))]
     public async Task<bool> InviteFriendToChatRoomAsync([FromBody] ChatRoomInvitationArguments data)
     {
-        return await this._friendServer.InviteFriendToChatRoomAsync(data.CharacterName, data.FriendName, data.RoomNumber).ConfigureAwait(false);
+        return await this._friendServer.InviteFriendToChatRoomAsync(data.CharacterName, data.FriendName,
+            data.RoomNumber).ConfigureAwait(false);
     }
 }

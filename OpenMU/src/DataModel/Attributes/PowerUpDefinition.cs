@@ -39,11 +39,13 @@ public partial class PowerUpDefinition
             var relation = this.Boost.RelatedValues.First();
             if (relation.InputOperator == InputOperator.ExponentiateByAttribute)
             {
-                value = relation.InputOperand + relation.InputOperator.AsString() + new LocalizedString(relation.InputAttribute?.Designation).ToString();
+                value = relation.InputOperand + relation.InputOperator.AsString() + new LocalizedString(
+                    relation.InputAttribute?.Designation).ToString();
             }
             else
             {
-                value = new LocalizedString(relation.InputAttribute?.Designation).ToString() + relation.InputOperator.AsString() + relation.InputOperand;
+                value = new LocalizedString(relation.InputAttribute?.Designation).ToString(
+                    ) + relation.InputOperator.AsString() + relation.InputOperand;
             }
         }
         else

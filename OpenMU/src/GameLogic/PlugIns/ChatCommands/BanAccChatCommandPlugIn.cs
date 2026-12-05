@@ -13,7 +13,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("EF869270-847E-48D5-9012-F5D111D9C8EB")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.BanAccChatCommandPlugIn_Name), Description = nameof(PlugInResources.BanAccChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.BanAccChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.BanAccChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(BanAccChatCommandArgs), CharacterStatus.GameMaster)]
 public class BanAccChatCommandPlugIn : ChatCommandPlugInBase<BanAccChatCommandArgs>
 {
@@ -28,11 +29,13 @@ public class BanAccChatCommandPlugIn : ChatCommandPlugInBase<BanAccChatCommandAr
     /// <inheritdoc />
     protected override async ValueTask DoHandleCommandAsync(Player gameMaster, BanAccChatCommandArgs arguments)
     {
-        if (!await this.ChangeAccountStateByLoginNameAsync(gameMaster, arguments.AccountName ?? string.Empty, AccountState.Banned).ConfigureAwait(false))
+        if (!await this.ChangeAccountStateByLoginNameAsync(gameMaster, arguments.AccountName
+            ?? string.Empty, AccountState.Banned).ConfigureAwait(false))
         {
             return;
         }
 
-        await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.AccountHasBeenBanned), this.Key, arguments.AccountName).ConfigureAwait(false);
+        await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.AccountHasBeenBanned), this.Key,
+            arguments.AccountName).ConfigureAwait(false);
     }
 }

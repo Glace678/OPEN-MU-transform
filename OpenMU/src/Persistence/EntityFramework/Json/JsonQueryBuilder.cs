@@ -39,7 +39,8 @@ public class JsonQueryBuilder
     {
         // Debug.WriteLine($"Building the json query for {entityType.Name}.");
         var stringBuilder = new StringBuilder();
-        stringBuilder.Append("select result.\"Id\" \"$id\", result.\"Id\" id, row_to_json(result) as ").AppendLine(entityType.GetTableName())
+        stringBuilder.Append("select result.\"Id\" \"$id\", result.\"Id\" id, row_to_json(result) as ")
+            .AppendLine(entityType.GetTableName())
             .AppendLine("from (");
         this.AddTypeToQuery(entityType, stringBuilder, "a");
         stringBuilder.AppendLine(") result");
@@ -67,7 +68,8 @@ public class JsonQueryBuilder
     {
         stringBuilder.Append("select ").Append(alias).Append(".\"Id\" as \"$id\", ").Append(alias).Append(".*");
         this.AddNavigationsToQuery(entityType, stringBuilder, alias);
-        stringBuilder.Append(" from ").Append(entityType.GetSchema()).Append('.').Append('"').Append(entityType.GetTableName()).Append("\" ").AppendLine(alias);
+        stringBuilder.Append(" from ").Append(entityType.GetSchema()).Append('.').Append('"')
+            .Append(entityType.GetTableName()).Append("\" ").AppendLine(alias);
     }
 
     private void AddNavigationsToQuery(IEntityType entityType, StringBuilder stringBuilder, string parentAlias)
@@ -140,7 +142,9 @@ public class JsonQueryBuilder
         {
             stringBuilder.Append("select row_to_json(").Append(navigationAlias).Append(") from (");
             this.AddTypeToQuery(targetType, stringBuilder, navigationAlias);
-            stringBuilder.Append(") ").Append(navigationAlias).Append(" where ").Append(navigationAlias).Append(".\"").Append(targetType.GetPrimaryKeyColumnName()).Append("\" = ").Append(parentAlias).Append(".\"").Append(foreignKey.Name).AppendLine("\"");
+            stringBuilder.Append(") ").Append(navigationAlias).Append(" where ").Append(navigationAlias).Append(".\"")
+                .Append(targetType.GetPrimaryKeyColumnName()).Append("\" = ").Append(parentAlias).Append(".\"")
+                .Append(foreignKey.Name).AppendLine("\"");
         }
 
         stringBuilder.Append(") as \"").Append(navigation.Name).AppendLine("\"");
@@ -169,7 +173,8 @@ public class JsonQueryBuilder
         stringBuilder.Append(") as \"").Append(navigation.Name.Replace("Joined", string.Empty)).AppendLine("\"");
     }
 
-    private void AddOneToManyCollection(INavigation navigation, IEntityType navigationType, StringBuilder stringBuilder, string parentAlias, IProperty keyProperty)
+    private void AddOneToManyCollection(INavigation navigation, IEntityType navigationType, StringBuilder stringBuilder,
+        string parentAlias, IProperty keyProperty)
     {
         var primaryKeyName = navigationType.GetDeclaredPrimaryKeyColumnName();
 
@@ -182,14 +187,17 @@ public class JsonQueryBuilder
         {
             this.AddTypeToQuery(navigationType, stringBuilder, navigationAlias);
             stringBuilder.Append(") ").AppendLine(navigationAlias)
-                .Append("where ").Append(navigationAlias).Append(".\"").Append(keyProperty.Name).Append("\" = ").Append(parentAlias).Append(".\"").Append(primaryKeyName).AppendLine("\"");
+                .Append("where ").Append(navigationAlias).Append(".\"").Append(keyProperty.Name).Append("\" = ")
+                    .Append(parentAlias).Append(".\"").Append(primaryKeyName).AppendLine("\"");
         }
         else
         {
             var primaryKeyColumnName = navigationType.GetPrimaryKeyColumnName(); // It's always one property, usually called "Id"
             stringBuilder.Append("select \"").Append(primaryKeyColumnName).AppendLine("\" as \"$ref\"");
-            stringBuilder.Append("from ").Append(navigationType.GetSchema()).Append(".\"").Append(navigationType.GetTableName()).AppendLine("\" ")
-                .Append("where \"").Append(keyProperty.Name).Append("\" = ").Append(parentAlias).Append(".\"").Append(primaryKeyName).AppendLine("\"")
+            stringBuilder.Append("from ").Append(navigationType.GetSchema()).Append(".\"")
+                .Append(navigationType.GetTableName()).AppendLine("\" ")
+                .Append("where \"").Append(keyProperty.Name).Append("\" = ").Append(parentAlias).Append(".\"")
+                    .Append(primaryKeyName).AppendLine("\"")
                 .Append(") as ").AppendLine(navigationAlias);
         }
     }
@@ -207,7 +215,8 @@ public class JsonQueryBuilder
     /// <param name="stringBuilder">The string builder which is used to create the query string.</param>
     /// <param name="parentAlias">The parent alias, required to reference the primary key of the <paramref name="entityType"/>.</param>
     /// <param name="keyProperty">The key property.</param>
-    private void AddManyToManyCollection(IEntityType navigationType, IEntityType entityType, StringBuilder stringBuilder, string parentAlias, IProperty keyProperty)
+    private void AddManyToManyCollection(IEntityType navigationType, IEntityType entityType,
+        StringBuilder stringBuilder, string parentAlias, IProperty keyProperty)
     {
         var navigationAlias = this.GetNextAlias(parentAlias);
         var entityTypePrimaryKeyName = entityType.GetPrimaryKeyColumnName(); // usually "Id"
@@ -221,7 +230,8 @@ public class JsonQueryBuilder
 
         stringBuilder.Append("select \"").Append(referenceColumnToOtherEntity).AppendLine("\" as \"$ref\"")
             .Append("from ").Append(navigationType.GetSchema()).Append(".\"").Append(navigationType.GetTableName()).AppendLine("\" ")
-            .Append("where ").Append('"').Append(keyProperty.Name).Append("\" = ").Append(parentAlias).Append(".\"").Append(entityTypePrimaryKeyName).AppendLine("\"")
+            .Append("where ").Append('"').Append(keyProperty.Name).Append("\" = ").Append(parentAlias).Append(".\"")
+                .Append(entityTypePrimaryKeyName).AppendLine("\"")
             .Append(") as ").AppendLine(navigationAlias);
     }
 }

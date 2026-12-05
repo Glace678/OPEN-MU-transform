@@ -13,7 +13,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IUpdateMoneyPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.UpdateMoneyPlugIn_Name), Description = nameof(PlugInResources.UpdateMoneyPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.UpdateMoneyPlugIn_Name), Description = nameof(
+    PlugInResources.UpdateMoneyPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("7a13a613-7098-4407-8ef5-39bae08ce12d")]
 public class UpdateMoneyPlugIn : IUpdateMoneyPlugIn
 {

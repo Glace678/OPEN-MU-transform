@@ -30,7 +30,8 @@ public class ConfigurableIpResolver : IIpAddressResolver
     /// If set to <c>false</c>, calls to <see cref="Configure"/> are ignored after construction.
     /// </param>
     /// <exception cref="System.ArgumentException">When using a custom resolver type, a parameter with an IP or host name is required. - parameter.</exception>
-    public ConfigurableIpResolver(IpResolverType resolverType, string? parameter, ILoggerFactory loggerFactory, bool allowRuntimeReconfiguration = true)
+    public ConfigurableIpResolver(IpResolverType resolverType, string? parameter, ILoggerFactory loggerFactory,
+        bool allowRuntimeReconfiguration = true)
     {
         this._loggerFactory = loggerFactory;
         this._allowRuntimeReconfiguration = allowRuntimeReconfiguration;
@@ -73,7 +74,9 @@ public class ConfigurableIpResolver : IIpAddressResolver
     {
         if (resolverType == IpResolverType.Custom && string.IsNullOrWhiteSpace(parameter))
         {
-            throw new ArgumentException("When using a custom resolver type, a parameter with an IP or host name is required.", nameof(parameter));
+            throw new ArgumentException(
+                "When using a custom resolver type, a parameter with an IP or host name is required.",
+                nameof(parameter));
         }
 
         lock (this._syncRoot)
@@ -97,7 +100,8 @@ public class ConfigurableIpResolver : IIpAddressResolver
                 return new LocalIpResolver();
             case IpResolverType.Loopback:
                 return new LoopbackIpResolver();
-            case IpResolverType.Custom when IPAddress.TryParse(this._parameter, out var ip) && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork:
+            case IpResolverType.Custom when IPAddress.TryParse(this._parameter, out var ip)
+                && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork:
                 return new CustomIpResolver(ip);
             case IpResolverType.Custom:
                 // The resolved address must be an IPv4 (see ResolveIPv4Async). An IPv6 literal is not a valid

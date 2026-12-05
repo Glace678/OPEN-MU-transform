@@ -23,7 +23,8 @@ public class ItemRepairAction
         using var loggerScope = player.Logger.BeginScope(this.GetType());
         if (slot == InventoryConstants.PetSlot && player.OpenedNpc is null)
         {
-            player.Logger.LogWarning("Cheater Warning: Player tried to repair pet slot, without opened NPC. Character: [{0}], Account: [{1}]", player.SelectedCharacter?.Name, player.Account?.LoginName);
+            player.Logger.LogWarning(
+                "Cheater Warning: Player tried to repair pet slot, without opened NPC. Character: [{0}], Account: [{1}]", player.SelectedCharacter?.Name, player.Account?.LoginName);
             return;
         }
 
@@ -44,7 +45,8 @@ public class ItemRepairAction
         if (IsMoneySufficient(player, item))
         {
             item.Durability = item.GetMaximumDurabilityOfOnePiece();
-            await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(item, false)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(item,
+                false)).ConfigureAwait(false);
         }
         else
         {
@@ -64,7 +66,9 @@ public class ItemRepairAction
     {
         if (player.OpenedNpc?.Definition.MerchantStore is null)
         {
-            player.Logger.LogWarning("Player tried to repair all items without an open merchant. Character: [{0}], Account: [{1}]", player.SelectedCharacter?.Name, player.Account?.LoginName);
+            player.Logger.LogWarning(
+                "Player tried to repair all items without an open merchant. Character: [{0}], Account: [{1}]",
+                player.SelectedCharacter?.Name, player.Account?.LoginName);
             return;
         }
 
@@ -92,7 +96,8 @@ public class ItemRepairAction
             if (IsMoneySufficient(player, item))
             {
                 item.Durability = item.GetMaximumDurabilityOfOnePiece();
-                await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(item, false)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(item,
+                    false)).ConfigureAwait(false);
             }
             else
             {

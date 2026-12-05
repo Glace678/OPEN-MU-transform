@@ -77,7 +77,8 @@ internal sealed class BotServerPartition
             // Fail closed on a real game server when server definitions cannot be read: falling back to
             // "animate everything" would make multiple game servers simultaneously generate and drive the
             // same bot accounts.
-            logger.LogWarning("Game server {ServerId} could not determine authoritative bot server partitions; skipping bot startup for now.", serverContext.Id);
+            logger.LogWarning(
+                "Game server {ServerId} could not determine authoritative bot server partitions; skipping bot startup for now.", serverContext.Id);
             return new BotServerPartition(1, 0, false);
         }
 

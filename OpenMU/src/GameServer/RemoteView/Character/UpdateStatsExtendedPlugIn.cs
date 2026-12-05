@@ -17,12 +17,15 @@ using MUnique.OpenMU.PlugIns;
 /// The extended implementation of the <see cref="IUpdateStatsPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.UpdateStatsExtendedPlugIn_Name), Description = nameof(PlugInResources.UpdateStatsExtendedPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.UpdateStatsExtendedPlugIn_Name),
+    Description = nameof(PlugInResources.UpdateStatsExtendedPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("E9A1CCBE-416F-41BA-8E74-74CBEB7042DD")]
 [MinimumClient(106, 3, ClientLanguage.Invariant)]
 public class UpdateStatsExtendedPlugIn : UpdateStatsBasePlugIn
 {
-    private static readonly FrozenDictionary<AttributeDefinition, Func<RemotePlayer, ValueTask>> AttributeChangeActions = new Dictionary<AttributeDefinition, Func<RemotePlayer, ValueTask>>
+    private static readonly FrozenDictionary<AttributeDefinition, Func<RemotePlayer,
+        ValueTask>> AttributeChangeActions = new Dictionary<AttributeDefinition, Func<RemotePlayer, ValueTask>>
     {
         { Stats.Level, SoloTidesBudgetSheet.SendHeroAsync },
         { Stats.TotalStrength, SoloTidesBudgetSheet.SendHeroAsync },

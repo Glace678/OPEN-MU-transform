@@ -153,7 +153,8 @@ internal static class BotPartyHandler
         // and the inviter may have died, left the game or joined another party.
         if (HasHumanCompanion(bot) || !IsRequesterEligible(requester))
         {
-            bot.Logger.LogDebug("Bot '{Name}' dropped the party invitation of '{Requester}' - the situation changed.", bot.Name, requester.Name);
+            bot.Logger.LogDebug("Bot '{Name}' dropped the party invitation of '{Requester}' - the situation changed.",
+                bot.Name, requester.Name);
             return;
         }
 

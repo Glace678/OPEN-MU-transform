@@ -80,12 +80,14 @@ public class RemotePlayer : Player, IClientVersionProvider, IHasIpAddress
     /// <summary>
     /// Gets the currently effective appearance serializer.
     /// </summary>
-    internal IAppearanceSerializer AppearanceSerializer => this.ViewPlugIns.GetPlugIn<IAppearanceSerializer>() ?? throw new Exception("No appearance serializer available.");
+    internal IAppearanceSerializer AppearanceSerializer => this.ViewPlugIns.GetPlugIn<IAppearanceSerializer>()
+        ?? throw new Exception("No appearance serializer available.");
 
     /// <summary>
     /// Gets the currently effective item serializer.
     /// </summary>
-    internal IItemSerializer ItemSerializer => this.ViewPlugIns.GetPlugIn<IItemSerializer>() ?? throw new Exception("No item serializer available.");
+    internal IItemSerializer ItemSerializer => this.ViewPlugIns.GetPlugIn<IItemSerializer>()
+        ?? throw new Exception("No item serializer available.");
 
     /// <summary>
     /// Gets the main packet handler.

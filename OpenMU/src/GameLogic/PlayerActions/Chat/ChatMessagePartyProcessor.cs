@@ -16,7 +16,8 @@ public class ChatMessagePartyProcessor : BannableChatMessageBaseProcessor
     public override async ValueTask SubclassProcessMessageAsync(Player sender, (string Message, string PlayerName) content)
     {
         var eventArgs = new CancelEventArgs();
-        sender.GameContext.PlugInManager.GetPlugInPoint<IChatMessageReceivedPlugIn>()?.ChatMessageReceived(sender, content.Message, eventArgs);
+        sender.GameContext.PlugInManager.GetPlugInPoint<IChatMessageReceivedPlugIn>()?.ChatMessageReceived(sender,
+            content.Message, eventArgs);
         if (eventArgs.Cancel)
         {
             return;

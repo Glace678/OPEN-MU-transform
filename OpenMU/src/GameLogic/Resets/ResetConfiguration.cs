@@ -40,7 +40,8 @@ public class ResetConfiguration
     /// Gets or sets a value indicating whether the required money should
     /// be multiplied with the current reset count.
     /// </summary>
-    [Display(ResourceType = typeof(PlugInResources), Name = nameof(PlugInResources.ResetConfiguration_MultiplyRequiredMoneyByResetCount_Name))]
+    [Display(ResourceType = typeof(PlugInResources), Name = nameof(
+        PlugInResources.ResetConfiguration_MultiplyRequiredMoneyByResetCount_Name))]
     public bool MultiplyRequiredMoneyByResetCount { get; set; } = true;
 
     /// <summary>

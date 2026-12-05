@@ -43,29 +43,37 @@ public class GuildRequestAnswerAction
 
         if (lastGuildRequester.GuildStatus is not null)
         {
-            await lastGuildRequester.InvokeViewPlugInAsync<IGuildJoinResponsePlugIn>(p => p.ShowGuildJoinResponseAsync(GuildRequestAnswerResult.AlreadyHaveGuild)).ConfigureAwait(false);
+            await lastGuildRequester.InvokeViewPlugInAsync<IGuildJoinResponsePlugIn>(p => p.ShowGuildJoinResponseAsync(
+                GuildRequestAnswerResult.AlreadyHaveGuild)).ConfigureAwait(false);
             return;
         }
 
         if (player.GuildStatus?.Position != GuildPosition.GuildMaster)
         {
-            player.Logger.LogWarning("Suspicious request for player with name: {0} (player is not a guild master), could be hack attempt.", player.Name);
-            await lastGuildRequester.InvokeViewPlugInAsync<IGuildJoinResponsePlugIn>(p => p.ShowGuildJoinResponseAsync(GuildRequestAnswerResult.NotTheGuildMaster)).ConfigureAwait(false);
+            player.Logger.LogWarning(
+                "Suspicious request for player with name: {0} (player is not a guild master), could be hack attempt.",
+                player.Name);
+            await lastGuildRequester.InvokeViewPlugInAsync<IGuildJoinResponsePlugIn>(p => p.ShowGuildJoinResponseAsync(
+                GuildRequestAnswerResult.NotTheGuildMaster)).ConfigureAwait(false);
             return;
         }
 
         if (player.PlayerState.CurrentState != PlayerState.EnteredWorld
             || lastGuildRequester.PlayerState.CurrentState != PlayerState.EnteredWorld)
         {
-            await lastGuildRequester.InvokeViewPlugInAsync<IGuildJoinResponsePlugIn>(p => p.ShowGuildJoinResponseAsync(GuildRequestAnswerResult.GuildMasterOrRequesterIsBusy)).ConfigureAwait(false);
+            await lastGuildRequester.InvokeViewPlugInAsync<IGuildJoinResponsePlugIn>(p => p.ShowGuildJoinResponseAsync(
+                GuildRequestAnswerResult.GuildMasterOrRequesterIsBusy)).ConfigureAwait(false);
             return;
         }
 
         if (accept)
         {
-            await guildServer.CreateGuildMemberAsync(player.GuildStatus.GuildId, lastGuildRequester.SelectedCharacter.Id, lastGuildRequester.SelectedCharacter.Name, GuildPosition.NormalMember, ((IGameServerContext)player.GameContext).Id).ConfigureAwait(false);
+            await guildServer.CreateGuildMemberAsync(player.GuildStatus.GuildId,
+                lastGuildRequester.SelectedCharacter.Id, lastGuildRequester.SelectedCharacter.Name,
+                GuildPosition.NormalMember, ((IGameServerContext)player.GameContext).Id).ConfigureAwait(false);
         }
 
-        await lastGuildRequester.InvokeViewPlugInAsync<IGuildJoinResponsePlugIn>(p => p.ShowGuildJoinResponseAsync(accept ? GuildRequestAnswerResult.Accepted : GuildRequestAnswerResult.Refused)).ConfigureAwait(false);
+        await lastGuildRequester.InvokeViewPlugInAsync<IGuildJoinResponsePlugIn>(p => p.ShowGuildJoinResponseAsync(
+            accept ? GuildRequestAnswerResult.Accepted : GuildRequestAnswerResult.Refused)).ConfigureAwait(false);
     }
 }

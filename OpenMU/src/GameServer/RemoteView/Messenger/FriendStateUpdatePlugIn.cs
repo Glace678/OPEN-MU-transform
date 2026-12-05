@@ -13,7 +13,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IFriendStateUpdatePlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.FriendStateUpdatePlugIn_Name), Description = nameof(PlugInResources.FriendStateUpdatePlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.FriendStateUpdatePlugIn_Name),
+    Description = nameof(PlugInResources.FriendStateUpdatePlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("1ed98d6a-7917-4209-bd03-e8a966b99688")]
 public class FriendStateUpdatePlugIn : IFriendStateUpdatePlugIn
 {

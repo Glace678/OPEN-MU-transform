@@ -27,7 +27,8 @@ public class ObjectsOutOfScopePlugIn : JsViewPlugInBase, IObjectsOutOfScopePlugI
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <param name="players">The objects.</param>
     /// <param name="playersChangedCallback">The objects changed callback.</param>
-    public ObjectsOutOfScopePlugIn(IJSRuntime jsRuntime, ILoggerFactory loggerFactory, string worldAccessor, CancellationToken cancellationToken, ConcurrentDictionary<int, Player> players, Action playersChangedCallback)
+    public ObjectsOutOfScopePlugIn(IJSRuntime jsRuntime, ILoggerFactory loggerFactory, string worldAccessor,
+        CancellationToken cancellationToken, ConcurrentDictionary<int, Player> players, Action playersChangedCallback)
         : base(jsRuntime, loggerFactory, $"{worldAccessor}.removeObject", cancellationToken)
     {
         this._players = players;

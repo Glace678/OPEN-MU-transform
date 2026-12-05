@@ -65,7 +65,8 @@ public class ChatServerListener
 
     private IPipelinedDecryptor? CreateDecryptor(PipeReader pipeReader)
     {
-        var encryptionFactoryPlugIn = this._plugInManager.GetStrategy<ClientVersion, INetworkEncryptionFactoryPlugIn>(this._endpoint.ClientVersion)
+        var encryptionFactoryPlugIn = this._plugInManager.GetStrategy<ClientVersion,
+            INetworkEncryptionFactoryPlugIn>(this._endpoint.ClientVersion)
                                       ?? this._plugInManager.GetStrategy<ClientVersion, INetworkEncryptionFactoryPlugIn>(default);
         return encryptionFactoryPlugIn?.CreateDecryptor(pipeReader, DataDirection.ClientToServer);
     }

@@ -49,22 +49,26 @@ public class GuildKickPlayerAction
             // Never log either the provided or the stored security code.
             player.Logger.LogDebug("Wrong security code supplied by Player: {Player}", player.SelectedCharacter?.Name);
 
-            await player.InvokeViewPlugInAsync<IGuildKickResultPlugIn>(p => p.GuildKickResultAsync(GuildKickSuccess.Failed)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IGuildKickResultPlugIn>(p => p.GuildKickResultAsync(
+                GuildKickSuccess.Failed)).ConfigureAwait(false);
             return;
         }
 
         var isKickingHimself = player.SelectedCharacter!.Name == nickname;
         if (!isKickingHimself && player.GuildStatus?.Position != GuildPosition.GuildMaster)
         {
-            player.Logger.LogWarning("Suspicious kick request for player with name: {0} (player is not a guild master) to kick {1}, could be hack attempt.", player.Name, nickname);
-            await player.InvokeViewPlugInAsync<IGuildKickResultPlugIn>(p => p.GuildKickResultAsync(GuildKickSuccess.FailedBecausePlayerIsNotGuildMaster)).ConfigureAwait(false);
+            player.Logger.LogWarning(
+                "Suspicious kick request for player with name: {0} (player is not a guild master) to kick {1}, could be hack attempt.", player.Name, nickname);
+            await player.InvokeViewPlugInAsync<IGuildKickResultPlugIn>(p => p.GuildKickResultAsync(
+                GuildKickSuccess.FailedBecausePlayerIsNotGuildMaster)).ConfigureAwait(false);
             return;
         }
 
         if (isKickingHimself && player.GuildStatus?.Position == GuildPosition.GuildMaster)
         {
             var guildId = player.GuildStatus.GuildId;
-            await player.InvokeViewPlugInAsync<IGuildKickResultPlugIn>(p => p.GuildKickResultAsync(GuildKickSuccess.GuildDisband)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IGuildKickResultPlugIn>(p => p.GuildKickResultAsync(
+                GuildKickSuccess.GuildDisband)).ConfigureAwait(false);
             await guildServer.KickMemberAsync(guildId, nickname).ConfigureAwait(false);
             return;
         }

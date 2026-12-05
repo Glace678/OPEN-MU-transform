@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for the request of the list of available chat commands.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ChatCommandListRequestHandlerPlugIn_Name), Description = nameof(PlugInResources.ChatCommandListRequestHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ChatCommandListRequestHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.ChatCommandListRequestHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("B1E3C0F5-5D6A-4E52-9A73-8C0F1D2B4A66")]
 [MinimumClient(106, 3, ClientLanguage.Invariant)]
 [BelongsToGroup(ChatCommandGroupHandlerPlugIn.GroupKey)]

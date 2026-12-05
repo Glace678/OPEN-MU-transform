@@ -112,7 +112,8 @@ public class CollectionAdapter<TClass, TEfCore> : ICollection<TClass>, INotifyCo
 
         if (array.Length - arrayIndex < this._rawCollection.Count)
         {
-            throw new ArgumentException("The number of elements in the source collection is greater than the available space from arrayIndex to the end of the destination array.", nameof(array));
+            throw new ArgumentException(
+                "The number of elements in the source collection is greater than the available space from arrayIndex to the end of the destination array.", nameof(array));
         }
 
         int i = 0;
@@ -133,7 +134,8 @@ public class CollectionAdapter<TClass, TEfCore> : ICollection<TClass>, INotifyCo
 
         if (this._rawCollection.Remove(efCoreItem))
         {
-            this.OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, new List<TEfCore> { efCoreItem }));
+            this.OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove,
+                new List<TEfCore> { efCoreItem }));
             return true;
         }
 

@@ -22,7 +22,8 @@ public class CombinedElement : IElement
     {
         if (element1.AggregateType != element2.AggregateType)
         {
-            throw new ArgumentException($"The aggregate type of both elements need to match. Element1: {element1.AggregateType}, Element2: {element2.AggregateType}");
+            throw new ArgumentException(
+                $"The aggregate type of both elements need to match. Element1: {element1.AggregateType}, Element2: {element2.AggregateType}");
         }
 
         this._element1 = element1;

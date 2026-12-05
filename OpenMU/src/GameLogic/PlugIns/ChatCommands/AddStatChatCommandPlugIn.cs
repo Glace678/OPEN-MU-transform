@@ -13,7 +13,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("042EC5C6-27C8-4E00-A48B-C5458EDEA0BC")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.AddStatChatCommandPlugIn_Name), Description = nameof(PlugInResources.AddStatChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.AddStatChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.AddStatChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(Arguments), MinimumStatus)]
 public class AddStatChatCommandPlugIn : ChatCommandPlugInBase<AddStatChatCommandPlugIn.Arguments>
 {

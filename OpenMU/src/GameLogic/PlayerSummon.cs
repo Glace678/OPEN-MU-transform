@@ -63,7 +63,8 @@ internal sealed class PlayerSummon
             Y2 = (byte)Math.Min(this._player.Position.Y + 3, byte.MaxValue),
         };
         var intelligence = new SummonedMonsterIntelligence(this._player);
-        var monster = new Monster(area, definition, gameMap, NullDropGenerator.Instance, intelligence, this._player.GameContext.PlugInManager, this._player.GameContext.PathFinderPool);
+        var monster = new Monster(area, definition, gameMap, NullDropGenerator.Instance, intelligence,
+            this._player.GameContext.PlugInManager, this._player.GameContext.PathFinderPool);
         area.MaximumHealthOverride = (int)monster.Attributes[Stats.MaximumHealth];
         area.MaximumHealthOverride += (int)(monster.Attributes[Stats.MaximumHealth] * this._player.Attributes?[Stats.SummonedMonsterHealthIncrease] ?? 0);
         if (SoloTides.IsEnabled(this._player.GameContext.Configuration))

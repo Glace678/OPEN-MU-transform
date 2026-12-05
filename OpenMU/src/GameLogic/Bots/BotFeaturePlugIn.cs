@@ -19,9 +19,12 @@ using MUnique.OpenMU.PlugIns;
 /// Appears in the "Feature Plugins" section of the admin panel next to the MU Helper and reset features.
 /// </summary>
 [PlugIn]
-[Display(Name = "Bots", Description = "Spawns server-side bots which hunt monsters on the maps. Configure the accounts to animate and enable the feature.")]
+[Display(Name = "Bots",
+    Description =
+    "Spawns server-side bots which hunt monsters on the maps. Configure the accounts to animate and enable the feature.")]
 [Guid("6F3A2B91-7C4E-4D88-9A1F-2E5C0B7A4D63")]
-public class BotFeaturePlugIn : IFeaturePlugIn, IPeriodicTaskPlugIn, ISupportCustomConfiguration<BotConfiguration>, ISupportDefaultCustomConfiguration
+public class BotFeaturePlugIn : IFeaturePlugIn, IPeriodicTaskPlugIn, ISupportCustomConfiguration<BotConfiguration>,
+    ISupportDefaultCustomConfiguration
 {
     /// <summary>
     /// Delay before the first spawn attempt, giving the server time to finish starting up
@@ -110,7 +113,8 @@ public class BotFeaturePlugIn : IFeaturePlugIn, IPeriodicTaskPlugIn, ISupportCus
         }
 
         if (DateTime.UtcNow < state.NextRunUtc
-            || Interlocked.CompareExchange(ref state.StartupState, (int)StartupPhase.InProgress, (int)StartupPhase.NotStarted) != (int)StartupPhase.NotStarted)
+            || Interlocked.CompareExchange(ref state.StartupState, (int)StartupPhase.InProgress,
+                (int)StartupPhase.NotStarted) != (int)StartupPhase.NotStarted)
         {
             return;
         }
@@ -164,8 +168,10 @@ public class BotFeaturePlugIn : IFeaturePlugIn, IPeriodicTaskPlugIn, ISupportCus
 
         // Take over the startup state machine, so the bots are not stopped while a startup pass is
         // still spawning them (it would spawn into the emptied manager afterwards).
-        if (Interlocked.CompareExchange(ref state.StartupState, (int)StartupPhase.InProgress, (int)StartupPhase.Done) != (int)StartupPhase.Done
-            && Interlocked.CompareExchange(ref state.StartupState, (int)StartupPhase.InProgress, (int)StartupPhase.NotStarted) != (int)StartupPhase.NotStarted)
+        if (Interlocked.CompareExchange(ref state.StartupState, (int)StartupPhase.InProgress,
+            (int)StartupPhase.Done) != (int)StartupPhase.Done
+            && Interlocked.CompareExchange(ref state.StartupState, (int)StartupPhase.InProgress,
+                (int)StartupPhase.NotStarted) != (int)StartupPhase.NotStarted)
         {
             // A startup pass is running; retried on one of the next ticks.
             return;
@@ -213,7 +219,8 @@ public class BotFeaturePlugIn : IFeaturePlugIn, IPeriodicTaskPlugIn, ISupportCus
         // saving a character whose row is about to be deleted.
         await this.StopBotsAsync(gameContext, state, "the bot population is being purged").ConfigureAwait(false);
         if (state.Manager.BotCount > 0
-            || Interlocked.CompareExchange(ref state.StartupState, (int)StartupPhase.InProgress, (int)StartupPhase.NotStarted) != (int)StartupPhase.NotStarted)
+            || Interlocked.CompareExchange(ref state.StartupState, (int)StartupPhase.InProgress,
+                (int)StartupPhase.NotStarted) != (int)StartupPhase.NotStarted)
         {
             // A startup pass still holds the state machine; retried on one of the next ticks.
             return;
@@ -284,7 +291,9 @@ public class BotFeaturePlugIn : IFeaturePlugIn, IPeriodicTaskPlugIn, ISupportCus
             try
             {
                 var deleted = await generator.DeleteAllBotsAsync().ConfigureAwait(false);
-                logger.LogInformation("Reset requested: deleted {Deleted} bot account(s); {Requested} account(s) are generated again.", deleted, Math.Max(configuration.NumberOfAccounts, 0));
+                logger.LogInformation(
+                    "Reset requested: deleted {Deleted} bot account(s); {Requested} account(s) are generated again.",
+                    deleted, Math.Max(configuration.NumberOfAccounts, 0));
 
                 // Clear the flag (in memory and persisted) so the next restart does not purge again.
                 configuration.ResetBots = false;
@@ -312,7 +321,8 @@ public class BotFeaturePlugIn : IFeaturePlugIn, IPeriodicTaskPlugIn, ISupportCus
                 // server does it - see BotServerPartition.IsGenerator; the others find the accounts once
                 // they exist and retry the spawns of their own share meanwhile.
                 var profile = BotStartupProfile.For(configuration.StartAsFreshCharacters);
-                var created = await generator.EnsureBotsAsync(configuration.NumberOfAccounts, configuration.MaxCharactersPerAccount, profile).ConfigureAwait(false);
+                var created = await generator.EnsureBotsAsync(configuration.NumberOfAccounts,
+                    configuration.MaxCharactersPerAccount, profile).ConfigureAwait(false);
                 if (created > 0)
                 {
                     logger.LogInformation("Generated {Created} new bot account(s).", created);
@@ -623,7 +633,8 @@ public class BotFeaturePlugIn : IFeaturePlugIn, IPeriodicTaskPlugIn, ISupportCus
             if (offline.SelectRandom() is { Login: not null } candidate
                 && await state.Manager.SpawnBotAsync(gameContext, candidate.Login, candidate.Slot).ConfigureAwait(false))
             {
-                logger.LogDebug("Bot presence rotation: +1 (online {Online}/{Target} of {Total}).", online + 1, targetOnline, totalPopulation);
+                logger.LogDebug("Bot presence rotation: +1 (online {Online}/{Target} of {Total}).", online + 1,
+                    targetOnline, totalPopulation);
             }
         }
         else if (online > targetOnline)
@@ -631,7 +642,8 @@ public class BotFeaturePlugIn : IFeaturePlugIn, IPeriodicTaskPlugIn, ISupportCus
             var stopped = await state.Manager.StopRandomBotAsync().ConfigureAwait(false);
             if (stopped is not null)
             {
-                logger.LogDebug("Bot presence rotation: -1 '{Name}' (online {Online}/{Target} of {Total}).", stopped, online - 1, targetOnline, totalPopulation);
+                logger.LogDebug("Bot presence rotation: -1 '{Name}' (online {Online}/{Target} of {Total}).", stopped,
+                    online - 1, targetOnline, totalPopulation);
             }
         }
     }

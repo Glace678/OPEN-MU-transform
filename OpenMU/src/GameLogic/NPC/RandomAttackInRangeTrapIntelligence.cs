@@ -24,13 +24,15 @@ public class RandomAttackInRangeTrapIntelligence : TrapIntelligenceBase
     protected override async ValueTask TickAsync()
     {
         var observers = await this.Trap.GetObserversAsync().ConfigureAwait(false);
-        if (this._currentTarget is not IWorldObserver existing || !this.CanHit(this._currentTarget) || Array.IndexOf(observers, existing) < 0)
+        if (this._currentTarget is not IWorldObserver existing || !this.CanHit(this._currentTarget)
+            || Array.IndexOf(observers, existing) < 0)
         {
             this._currentTarget = null;
             double nearest = 100;
             foreach (var observer in observers)
             {
-                if (observer is IAttackable target && this.CanHit(target) && target.GetDistanceTo(this.Trap) is var distance && distance < nearest)
+                if (observer is IAttackable target && this.CanHit(target)
+                    && target.GetDistanceTo(this.Trap) is var distance && distance < nearest)
                 {
                     nearest = distance;
                     this._currentTarget = target;
@@ -38,7 +40,8 @@ public class RandomAttackInRangeTrapIntelligence : TrapIntelligenceBase
             }
         }
 
-        if (this._currentTarget is { } next && this.Trap.Definition.AttackRange + 1 >= (ushort)next.GetDistanceTo(this.Trap) && this.CanHit(next))
+        if (this._currentTarget is { } next && this.Trap.Definition.AttackRange + 1 >= (ushort)next.GetDistanceTo(
+            this.Trap) && this.CanHit(next))
         {
             await this.Trap.AttackAsync(next).ConfigureAwait(false);
         }

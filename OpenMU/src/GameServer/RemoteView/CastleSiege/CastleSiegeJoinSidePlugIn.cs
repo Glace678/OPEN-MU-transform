@@ -15,7 +15,9 @@ using JoinSide = MUnique.OpenMU.DataModel.Configuration.CastleSiegeJoinSide;
 /// which forwards the assigned side to the game client.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeJoinSidePlugIn_Name), Description = nameof(PlugInResources.CastleSiegeJoinSidePlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeJoinSidePlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeJoinSidePlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("175ECFB8-476A-4371-A416-A1B1C5E19402")]
 public class CastleSiegeJoinSidePlugIn : ICastleSiegeJoinSidePlugIn
 {

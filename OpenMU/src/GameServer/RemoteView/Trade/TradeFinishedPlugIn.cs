@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="ITradeFinishedPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.TradeFinishedPlugIn_Name), Description = nameof(PlugInResources.TradeFinishedPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.TradeFinishedPlugIn_Name),
+    Description = nameof(PlugInResources.TradeFinishedPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("ec11fe95-31c6-4a2e-942d-4d10a84830c1")]
 public class TradeFinishedPlugIn : ITradeFinishedPlugIn
 {
@@ -47,7 +48,8 @@ public class TradeFinishedPlugIn : ITradeFinishedPlugIn
             TradeResult.Success => Network.Packets.ServerToClient.TradeFinished.TradeResult.Success,
             TradeResult.FailedByFullInventory => Network.Packets.ServerToClient.TradeFinished.TradeResult.FailedByFullInventory,
             TradeResult.TimedOut => Network.Packets.ServerToClient.TradeFinished.TradeResult.TimedOut,
-            TradeResult.FailedByItemsNotAllowedToTrade => Network.Packets.ServerToClient.TradeFinished.TradeResult.FailedByItemsNotAllowedToTrade,
+            TradeResult.FailedByItemsNotAllowedToTrade
+                => Network.Packets.ServerToClient.TradeFinished.TradeResult.FailedByItemsNotAllowedToTrade,
             _ => throw new ArgumentException($"TradeResult {tradeResult} not mapped to a byte value."),
         };
     }

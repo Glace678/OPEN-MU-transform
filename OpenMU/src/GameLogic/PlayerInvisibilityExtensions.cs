@@ -17,7 +17,8 @@ public static class PlayerInvisibilityExtensions
     /// <param name="player">The player.</param>
     public static async ValueTask AddInvisibleEffectAsync(this Player player)
     {
-        var invisibleEffect = player.GameContext.Configuration.MagicEffects.FirstOrDefault(e => e.PowerUpDefinitions.Any(e => e.TargetAttribute == Stats.IsInvisible));
+        var invisibleEffect = player.GameContext.Configuration.MagicEffects.FirstOrDefault(
+            e => e.PowerUpDefinitions.Any(e => e.TargetAttribute == Stats.IsInvisible));
         if (invisibleEffect is null)
         {
             player.Logger.LogError("Invisible effect not found!");
@@ -25,7 +26,8 @@ public static class PlayerInvisibilityExtensions
         else
         {
             var (duration, powerUps) = player.CreateMagicEffectPowerUp(invisibleEffect);
-            var magicEffect = new MagicEffect(TimeSpan.FromSeconds(duration.Value), invisibleEffect, powerUps.Select(p => new MagicEffect.ElementWithTarget(p.BuffPowerUp, p.Target)).ToArray());
+            var magicEffect = new MagicEffect(TimeSpan.FromSeconds(duration.Value), invisibleEffect,
+                powerUps.Select(p => new MagicEffect.ElementWithTarget(p.BuffPowerUp, p.Target)).ToArray());
             await player.MagicEffectList.AddEffectAsync(magicEffect).ConfigureAwait(false);
 
             if (player.CurrentMap is { } currentMap)
@@ -41,7 +43,8 @@ public static class PlayerInvisibilityExtensions
     /// <param name="player">The player.</param>
     public static async ValueTask RemoveInvisibleEffectAsync(this Player player)
     {
-        var invisibleEffect = player.GameContext.Configuration.MagicEffects.FirstOrDefault(e => e.PowerUpDefinitions.Any(e => e.TargetAttribute == Stats.IsInvisible));
+        var invisibleEffect = player.GameContext.Configuration.MagicEffects.FirstOrDefault(
+            e => e.PowerUpDefinitions.Any(e => e.TargetAttribute == Stats.IsInvisible));
         if (invisibleEffect is null)
         {
             return;

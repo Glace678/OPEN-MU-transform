@@ -17,7 +17,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IShowAvailableQuestsPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowAvailableQuestsPlugIn_Name), Description = nameof(PlugInResources.ShowAvailableQuestsPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShowAvailableQuestsPlugIn_Name),
+    Description = nameof(PlugInResources.ShowAvailableQuestsPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("63C7B3E2-EF66-49BB-A9F8-EFBD2389588F")]
 public class ShowAvailableQuestsPlugIn : IShowAvailableQuestsPlugIn
 {

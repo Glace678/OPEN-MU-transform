@@ -21,7 +21,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IObjectMovedPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ObjectMovedPlugIn_Name), Description = nameof(PlugInResources.ObjectMovedPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ObjectMovedPlugIn_Name), Description = nameof(
+    PlugInResources.ObjectMovedPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("29ee689f-636c-47e7-a930-b60ce8e8993c")]
 [MinimumClient(1, 0, ClientLanguage.Invariant)]
 public class ObjectMovedPlugIn : IObjectMovedPlugIn
@@ -54,19 +55,24 @@ public class ObjectMovedPlugIn : IObjectMovedPlugIn
         switch (type)
         {
             case MoveType.Instant:
-                await connection.SendObjectMovedAsync(this.GetInstantMoveCode(), objectId, obj.Position.X, obj.Position.Y).ConfigureAwait(false);
+                await connection.SendObjectMovedAsync(this.GetInstantMoveCode(), objectId, obj.Position.X,
+                    obj.Position.Y).ConfigureAwait(false);
                 break;
 
             case MoveType.Teleport when obj is Player movedPlayer && movedPlayer != this._player:
-                await this._player.InvokeViewPlugInAsync<INewPlayersInScopePlugIn>(p => p.NewPlayersInScopeAsync(movedPlayer.GetAsEnumerable(), false)).ConfigureAwait(false);
-                await this._player.InvokeViewPlugInAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(movedPlayer, movedPlayer, TeleportTargetNumber, true)).ConfigureAwait(false);
+                await this._player.InvokeViewPlugInAsync<INewPlayersInScopePlugIn>(p => p.NewPlayersInScopeAsync(
+                    movedPlayer.GetAsEnumerable(), false)).ConfigureAwait(false);
+                await this._player.InvokeViewPlugInAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(
+                    movedPlayer, movedPlayer, TeleportTargetNumber, true)).ConfigureAwait(false);
                 break;
 
             case MoveType.Teleport when obj is NonPlayerCharacter movedNpc:
-                await this._player.InvokeViewPlugInAsync<INewNpcsInScopePlugIn>(p => p.NewNpcsInScopeAsync(movedNpc.GetAsEnumerable(), false)).ConfigureAwait(false);
+                await this._player.InvokeViewPlugInAsync<INewNpcsInScopePlugIn>(p => p.NewNpcsInScopeAsync(
+                    movedNpc.GetAsEnumerable(), false)).ConfigureAwait(false);
                 if (movedNpc is Monster monster)
                 {
-                    await this._player.InvokeViewPlugInAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(monster, monster, TeleportTargetNumber, true)).ConfigureAwait(false);
+                    await this._player.InvokeViewPlugInAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(
+                        monster, monster, TeleportTargetNumber, true)).ConfigureAwait(false);
                 }
 
                 break;
@@ -91,7 +97,8 @@ public class ObjectMovedPlugIn : IObjectMovedPlugIn
     /// <param name="steps">The steps.</param>
     /// <param name="rotation">The rotation.</param>
     /// <param name="stepsLength">Length of the steps.</param>
-    protected virtual async ValueTask SendWalkAsync(IConnection connection, ushort objectId, Point sourcePoint, Point targetPoint, Memory<Direction> steps, Direction rotation, int stepsLength)
+    protected virtual async ValueTask SendWalkAsync(IConnection connection, ushort objectId, Point sourcePoint,
+        Point targetPoint, Memory<Direction> steps, Direction rotation, int stepsLength)
     {
         int Write()
         {

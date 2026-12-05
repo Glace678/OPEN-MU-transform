@@ -75,5 +75,6 @@ public static class SoloCashShopCatalog
     }
 
     /// <summary>A catalog offer, shared by validation, delivery and the client catalog response.</summary>
-    public sealed record Offer(uint Id, ushort ItemCode, byte Category, int Price, byte Level, double Durability, ItemDefinition Definition, bool HasSkill = false);
+    public sealed record Offer(uint Id, ushort ItemCode, byte Category, int Price, byte Level, double Durability,
+        ItemDefinition Definition, bool HasSkill = false);
 }

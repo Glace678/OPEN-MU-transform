@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// Handles the requiem skill (book of neil) of the summoner class. Based on a chance, it may stun the target.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.RequiemSkillPlugIn_Name), Description = nameof(PlugInResources.RequiemSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.RequiemSkillPlugIn_Name), Description = nameof(
+    PlugInResources.RequiemSkillPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("3F1A4C8E-9B72-4D5F-A1B3-C6E7D8F90123")]
 public class RequiemSkillPlugIn : IAreaSkillPlugIn
 {
@@ -25,7 +26,8 @@ public class RequiemSkillPlugIn : IAreaSkillPlugIn
     public short Key => 224;
 
     /// <inheritdoc />
-    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry, Point targetAreaCenter, HitInfo? hitInfo)
+    public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry,
+        Point targetAreaCenter, HitInfo? hitInfo)
     {
         if (attacker is not Player player
             || !target.IsAlive
@@ -42,7 +44,8 @@ public class RequiemSkillPlugIn : IAreaSkillPlugIn
         }
 
         var powerUp = attacker.Attributes.CreateElement(stunPowerUpDefinition);
-        var magicEffect = new MagicEffect(TimeSpan.FromSeconds(3), stunEffectDefinition, [new MagicEffect.ElementWithTarget(powerUp, Stats.IsStunned)]);
+        var magicEffect = new MagicEffect(TimeSpan.FromSeconds(3), stunEffectDefinition,
+            [new MagicEffect.ElementWithTarget(powerUp, Stats.IsStunned)]);
         await target.MagicEffectList.AddEffectAsync(magicEffect).ConfigureAwait(false);
 
         if (target is ISupportWalk walkSupporter && walkSupporter.IsWalking)
@@ -53,7 +56,8 @@ public class RequiemSkillPlugIn : IAreaSkillPlugIn
             // coordinates, we simply update the position on the client side.
             if (walkSupporter is IObservable observable)
             {
-                await observable.ForEachWorldObserverAsync<IObjectMovedPlugIn>(p => p.ObjectMovedAsync(walkSupporter, MoveType.Instant), true).ConfigureAwait(false);
+                await observable.ForEachWorldObserverAsync<IObjectMovedPlugIn>(p => p.ObjectMovedAsync(walkSupporter,
+                    MoveType.Instant), true).ConfigureAwait(false);
             }
         }
     }

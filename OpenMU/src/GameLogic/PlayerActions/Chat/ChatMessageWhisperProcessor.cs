@@ -20,10 +20,12 @@ public class ChatMessageWhisperProcessor : BannableChatMessageBaseProcessor
         if (whisperReceiver != null)
         {
             var eventArgs = new CancelEventArgs();
-            sender.GameContext.PlugInManager.GetPlugInPoint<IWhisperMessageReceivedPlugIn>()?.WhisperMessageReceived(sender, whisperReceiver, content.Message, eventArgs);
+            sender.GameContext.PlugInManager.GetPlugInPoint<IWhisperMessageReceivedPlugIn>()?.WhisperMessageReceived(
+                sender, whisperReceiver, content.Message, eventArgs);
             if (!eventArgs.Cancel)
             {
-                await whisperReceiver.InvokeViewPlugInAsync<IChatViewPlugIn>(p => p.ChatMessageAsync(content.Message, sender.SelectedCharacter!.Name, ChatMessageType.Whisper)).ConfigureAwait(false);
+                await whisperReceiver.InvokeViewPlugInAsync<IChatViewPlugIn>(p => p.ChatMessageAsync(content.Message,
+                    sender.SelectedCharacter!.Name, ChatMessageType.Whisper)).ConfigureAwait(false);
             }
         }
     }

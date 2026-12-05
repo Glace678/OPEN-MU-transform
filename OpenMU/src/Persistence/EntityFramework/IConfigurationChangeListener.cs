@@ -28,7 +28,8 @@ public interface IConfigurationChangeListener
     /// <param name="configuration">The added configuration.</param>
     /// <param name="parent">The parent object, if available.</param>
     /// <param name="parentCollectionNavigation">The parent collection navigation, if available.</param>
-    ValueTask ConfigurationAddedAsync(Type type, Guid id, object configuration, object? parent, INavigationBase? parentCollectionNavigation);
+    ValueTask ConfigurationAddedAsync(Type type, Guid id, object configuration, object? parent,
+        INavigationBase? parentCollectionNavigation);
 
     /// <summary>
     /// A configuration has been removed.

@@ -25,5 +25,6 @@ internal interface IPathFinder
     /// <param name="includeSafezone">If set to <c>true</c>, safezone nodes should be included in the search.</param>
     /// <param name="cancellationToken">The optional cancellation token to cancel the operation.</param>
     /// <returns>The path between start and end, including <paramref name="end"/>, but excluding <paramref name="start"/>.</returns>
-    IList<PathResultNode>? FindPath(Point start, Point end, byte[,] terrain, bool includeSafezone, CancellationToken cancellationToken = default);
+    IList<PathResultNode>? FindPath(Point start, Point end, byte[,] terrain, bool includeSafezone,
+        CancellationToken cancellationToken = default);
 }

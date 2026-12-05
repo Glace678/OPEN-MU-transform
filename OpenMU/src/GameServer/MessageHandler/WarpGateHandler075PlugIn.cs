@@ -17,7 +17,8 @@ using MUnique.OpenMU.PlugIns;
 /// This one is called when a player has entered a gate area, and sends a gate enter request.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.WarpGateHandler075PlugIn_Name), Description = nameof(PlugInResources.WarpGateHandler075PlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.WarpGateHandler075PlugIn_Name),
+    Description = nameof(PlugInResources.WarpGateHandler075PlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("264CFC8C-30D1-4536-97FD-6811A9544997")]
 internal class WarpGateHandler075PlugIn : IPacketHandlerPlugIn
 {
@@ -44,7 +45,8 @@ internal class WarpGateHandler075PlugIn : IPacketHandlerPlugIn
 
         if (gateNumber == 0)
         {
-            await this._teleportAction.TryTeleportWithSkillAsync(player, new Point(request.TeleportTargetX, request.TeleportTargetY)).ConfigureAwait(false);
+            await this._teleportAction.TryTeleportWithSkillAsync(player, new Point(request.TeleportTargetX,
+                request.TeleportTargetY)).ConfigureAwait(false);
             return;
         }
 

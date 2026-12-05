@@ -41,12 +41,14 @@ public class AttackAreaWhenPressedTrapIntelligence : TrapIntelligenceBase
 
         if (this.Trap.Definition.AttackSkill is { } skill)
         {
-            await this.Trap.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(this.Trap, trigger, skill, true), true).ConfigureAwait(false);
+            await this.Trap.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(
+                this.Trap, trigger, skill, true), true).ConfigureAwait(false);
         }
 
         foreach (var observer in observers)
         {
-            if (observer is IAttackable target && this.CanHit(target) && target.IsInRange(this.Trap.Position, this.Trap.Definition.AttackRange))
+            if (observer is IAttackable target && this.CanHit(target)
+                && target.IsInRange(this.Trap.Position, this.Trap.Definition.AttackRange))
             {
                 await this.Trap.AttackAsync(target).ConfigureAwait(false);
             }

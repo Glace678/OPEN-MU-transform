@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("A456F032-CE7D-4EA5-8EB2-96C2B04C70D1")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.GuildBattleSoccerChatCommandPlugIn_Name), Description = nameof(PlugInResources.GuildBattleSoccerChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.GuildBattleSoccerChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.GuildBattleSoccerChatCommandPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(GuildWarChatCommandArgs), CharacterStatus.Normal)]
 public class GuildBattleSoccerChatCommandPlugIn : ChatCommandPlugInBase<GuildWarChatCommandArgs>
 {

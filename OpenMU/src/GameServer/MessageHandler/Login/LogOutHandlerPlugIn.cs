@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for logout packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.LogOutHandlerPlugIn_Name), Description = nameof(PlugInResources.LogOutHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.LogOutHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.LogOutHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("84108668-70A0-42F6-AA80-B43757F12836")]
 [BelongsToGroup(LogInOutGroup.GroupKey)]
 public class LogOutHandlerPlugIn : ISubPacketHandlerPlugIn

@@ -23,7 +23,8 @@ internal sealed class ConfigurationSearchIndexer
 {
     private const int MaximumTraversalDepth = 5;
 
-    private static readonly Type[] SupportedEditableTypes = GameConfigurationHelper.Enumerables.Keys.OrderByDescending(GetInheritanceDepth).ToArray();
+    private static readonly Type[] SupportedEditableTypes = GameConfigurationHelper.Enumerables.Keys.OrderByDescending(
+        GetInheritanceDepth).ToArray();
 
     private static readonly ConcurrentDictionary<Type, Type?> EditableTypeByRuntimeType = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<PropertyInfo>> SearchablePropertiesCache = new();
@@ -79,7 +80,8 @@ internal sealed class ConfigurationSearchIndexer
     /// <param name="gameConfiguration">The game configuration.</param>
     /// <param name="gameConfigurationId">The game configuration identifier.</param>
     /// <returns>The collected search entries.</returns>
-    public static async Task<IReadOnlyList<ConfigurationSearchEntry>> BuildSearchIndexAsync(GameConfiguration gameConfiguration, Guid gameConfigurationId)
+    public static async Task<IReadOnlyList<ConfigurationSearchEntry>> BuildSearchIndexAsync(
+        GameConfiguration gameConfiguration, Guid gameConfigurationId)
     {
         var fullTypeName = typeof(GameConfiguration).FullName;
         if (fullTypeName is null)

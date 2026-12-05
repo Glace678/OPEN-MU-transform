@@ -17,7 +17,8 @@ using PlugInResources = MUnique.OpenMU.GameServer.Properties.PlugInResources;
 /// Handler for letter send packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.LetterSendHandlerPlugIn_Name), Description = nameof(PlugInResources.LetterSendHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.LetterSendHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.LetterSendHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("6d10d34d-bd20-4dcf-99eb-569d38ef1c1b")]
 internal class LetterSendHandlerPlugIn : IPacketHandlerPlugIn
 {
@@ -39,12 +40,14 @@ internal class LetterSendHandlerPlugIn : IPacketHandlerPlugIn
             const int minimumLengthWithLetterId = 8;
             if (packet.Length >= minimumLengthWithLetterId)
             {
-                await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.TryAgain, message.LetterId)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(
+                    LetterSendSuccess.TryAgain, message.LetterId)).ConfigureAwait(false);
             }
 
             return;
         }
 
-        await this._sendAction.SendLetterAsync(player, message.Receiver, message.Message, message.Title, message.Rotation, message.Animation, message.LetterId).ConfigureAwait(false);
+        await this._sendAction.SendLetterAsync(player, message.Receiver, message.Message, message.Title,
+            message.Rotation, message.Animation, message.LetterId).ConfigureAwait(false);
     }
 }

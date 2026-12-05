@@ -23,12 +23,15 @@ public class TradeCancelAction : BaseTradeAction
         {
             await base.CancelTradeAsync(tradingPartner).ConfigureAwait(false);
             await base.CancelTradeAsync(trader).ConfigureAwait(false);
-            await trader.InvokeViewPlugInAsync<ITradeFinishedPlugIn>(p => p.TradeFinishedAsync(TradeResult.Cancelled)).ConfigureAwait(false);
-            await tradingPartner.InvokeViewPlugInAsync<ITradeFinishedPlugIn>(p => p.TradeFinishedAsync(TradeResult.Cancelled)).ConfigureAwait(false);
+            await trader.InvokeViewPlugInAsync<ITradeFinishedPlugIn>(p => p.TradeFinishedAsync(TradeResult.Cancelled))
+                .ConfigureAwait(false);
+            await tradingPartner.InvokeViewPlugInAsync<ITradeFinishedPlugIn>(p => p.TradeFinishedAsync(
+                TradeResult.Cancelled)).ConfigureAwait(false);
         }
         else
         {
-            trader.Logger.LogWarning($"Trader {trader?.Name} invoked CancelTrade, but it probably wasn't in a trade (TradingPartner = null).");
+            trader.Logger.LogWarning(
+                $"Trader {trader?.Name} invoked CancelTrade, but it probably wasn't in a trade (TradingPartner = null).");
         }
     }
 }

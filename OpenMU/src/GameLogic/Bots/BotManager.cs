@@ -61,7 +61,9 @@ public sealed class BotManager
                 : account?.Characters.OrderBy(c => c.CharacterSlot).FirstOrDefault();
             if (account is null || character is null)
             {
-                bot.Logger.LogWarning("Bot account '{LoginName}' (slot {Slot}) could not be loaded or has no character.", loginName, characterSlot);
+                bot.Logger.LogWarning(
+                    "Bot account '{LoginName}' (slot {Slot}) could not be loaded or has no character.", loginName,
+                    characterSlot);
                 await bot.DisposeAsync().ConfigureAwait(false);
                 return false;
             }
@@ -185,7 +187,8 @@ public sealed class BotManager
         var characterSlot = bot.SelectedCharacter?.CharacterSlot;
         if (loginName is null
             || characterSlot is not { } slot
-            || !((ICollection<KeyValuePair<string, BotPlayer>>)this._bots).Remove(new KeyValuePair<string, BotPlayer>(GetKey(loginName, slot), bot)))
+            || !((ICollection<KeyValuePair<string, BotPlayer>>)this._bots).Remove(new KeyValuePair<string,
+                BotPlayer>(GetKey(loginName, slot), bot)))
         {
             return false;
         }
@@ -215,7 +218,8 @@ public sealed class BotManager
             // The old instance may still be (partially) alive - put it back under management and
             // don't spawn a second player driving the same character (two persistence contexts
             // saving one character would be last-write-wins data loss). Retried on a later pass.
-            removed.Logger.LogError(ex, "Error while stopping bot '{Login}/{Slot}' for a restart; keeping the old instance.", loginName, slot);
+            removed.Logger.LogError(ex,
+                "Error while stopping bot '{Login}/{Slot}' for a restart; keeping the old instance.", loginName, slot);
             this._bots.TryAdd(GetKey(loginName, slot), removed);
             return false;
         }

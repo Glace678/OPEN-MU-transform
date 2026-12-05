@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Opens the Land of Trials entry dialog when a player talks to a Castle Siege guardsman.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeGuardsmanTalkPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeGuardsmanTalkPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeGuardsmanTalkPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeGuardsmanTalkPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("3E2AD5FD-E5D0-4464-91EE-70DF686BBB6A")]
 public sealed class CastleSiegeGuardsmanTalkPlugIn : IPlayerTalkToNpcPlugIn
 {

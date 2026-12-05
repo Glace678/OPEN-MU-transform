@@ -29,5 +29,6 @@ public interface IItemPowerUpFactory
     /// <param name="attributeSystem">The attribute system of the player who equipped the items.</param>
     /// <param name="gameConfiguration">The game configuration.</param>
     /// <returns>The created set power ups.</returns>
-    IEnumerable<PowerUpWrapper> GetSetPowerUps(IEnumerable<Item> equippedItems, AttributeSystem attributeSystem, GameConfiguration gameConfiguration);
+    IEnumerable<PowerUpWrapper> GetSetPowerUps(IEnumerable<Item> equippedItems, AttributeSystem attributeSystem,
+        GameConfiguration gameConfiguration);
 }

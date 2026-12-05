@@ -32,7 +32,8 @@ public class PickupItemAction
             case DroppedMoney droppedMoney:
                 if (!await TryPickupMoneyAsync(player, droppedMoney).ConfigureAwait(false))
                 {
-                    await player.InvokeViewPlugInAsync<IItemPickUpFailedPlugIn>(p => p.ItemPickUpFailedAsync(ItemPickFailReason.General)).ConfigureAwait(false);
+                    await player.InvokeViewPlugInAsync<IItemPickUpFailedPlugIn>(p => p.ItemPickUpFailedAsync(
+                        ItemPickFailReason.General)).ConfigureAwait(false);
                 }
 
                 break;
@@ -43,24 +44,29 @@ public class PickupItemAction
                     {
                         if (stackTarget != null)
                         {
-                            await player.InvokeViewPlugInAsync<IItemPickUpFailedPlugIn>(p => p.ItemPickUpFailedAsync(ItemPickFailReason.ItemStacked)).ConfigureAwait(false);
-                            await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(stackTarget, false)).ConfigureAwait(false);
+                            await player.InvokeViewPlugInAsync<IItemPickUpFailedPlugIn>(p => p.ItemPickUpFailedAsync(
+                                ItemPickFailReason.ItemStacked)).ConfigureAwait(false);
+                            await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(
+                                p => p.ItemDurabilityChangedAsync(stackTarget, false)).ConfigureAwait(false);
                         }
                         else
                         {
-                            await player.InvokeViewPlugInAsync<IItemAppearPlugIn>(p => p.ItemAppearAsync(droppedItem.Item)).ConfigureAwait(false);
+                            await player.InvokeViewPlugInAsync<IItemAppearPlugIn>(p => p.ItemAppearAsync(
+                                droppedItem.Item)).ConfigureAwait(false);
                         }
                     }
                     else
                     {
-                        await player.InvokeViewPlugInAsync<IItemPickUpFailedPlugIn>(p => p.ItemPickUpFailedAsync(ItemPickFailReason.General)).ConfigureAwait(false);
+                        await player.InvokeViewPlugInAsync<IItemPickUpFailedPlugIn>(p => p.ItemPickUpFailedAsync(
+                            ItemPickFailReason.General)).ConfigureAwait(false);
                     }
 
                     break;
                 }
 
             default:
-                await player.InvokeViewPlugInAsync<IItemPickUpFailedPlugIn>(p => p.ItemPickUpFailedAsync(ItemPickFailReason.General)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IItemPickUpFailedPlugIn>(p => p.ItemPickUpFailedAsync(
+                    ItemPickFailReason.General)).ConfigureAwait(false);
                 break;
         }
     }

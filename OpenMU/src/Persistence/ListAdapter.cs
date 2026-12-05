@@ -43,7 +43,8 @@ public class ListAdapter<TClass, TEfCore> : CollectionAdapter<TClass, TEfCore>, 
 
             var oldItem = this._rawList[index];
             this._rawList[index] = efCoreItem;
-            this.OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, efCoreItem, oldItem, index));
+            this.OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace,
+                efCoreItem, oldItem, index));
         }
     }
 

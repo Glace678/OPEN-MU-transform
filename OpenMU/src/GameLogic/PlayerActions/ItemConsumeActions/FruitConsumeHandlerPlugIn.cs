@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("151E4292-96FE-4FF5-A51B-060B510D3DF8")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.FruitConsumeHandlerPlugIn_Name), Description = nameof(PlugInResources.FruitConsumeHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.FruitConsumeHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.FruitConsumeHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 public class FruitConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn
 {
     /// <inheritdoc />
@@ -34,7 +36,8 @@ public class FruitConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn
         if (player.Level < 10 || item.Level > 4)
         {
             await player.InvokeViewPlugInAsync<IFruitConsumptionResponsePlugIn>(
-                p => p.ShowResponseAsync(isAdding ? FruitConsumptionResult.PlusPrevented : FruitConsumptionResult.MinusPrevented, 0, statAttribute)).ConfigureAwait(false);
+                p => p.ShowResponseAsync(isAdding ? FruitConsumptionResult.PlusPrevented
+                    : FruitConsumptionResult.MinusPrevented, 0, statAttribute)).ConfigureAwait(false);
             return false;
         }
 
@@ -43,13 +46,15 @@ public class FruitConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn
         if (statAttributeDefinition is null)
         {
             await player.InvokeViewPlugInAsync<IFruitConsumptionResponsePlugIn>(
-                p => p.ShowResponseAsync(isAdding ? FruitConsumptionResult.PlusPrevented : FruitConsumptionResult.MinusPrevented, 0, statAttribute)).ConfigureAwait(false);
+                p => p.ShowResponseAsync(isAdding ? FruitConsumptionResult.PlusPrevented
+                    : FruitConsumptionResult.MinusPrevented, 0, statAttribute)).ConfigureAwait(false);
             return false;
         }
 
         if (player.Inventory!.EquippedItems.Any())
         {
-            await player.InvokeViewPlugInAsync<IFruitConsumptionResponsePlugIn>(p => p.ShowResponseAsync(FruitConsumptionResult.PreventedByEquippedItems, 0, statAttribute)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IFruitConsumptionResponsePlugIn>(p => p.ShowResponseAsync(
+                FruitConsumptionResult.PreventedByEquippedItems, 0, statAttribute)).ConfigureAwait(false);
             return false;
         }
 
@@ -60,13 +65,16 @@ public class FruitConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn
 
         if (maximumRemainingPoints <= 0)
         {
-            await player.InvokeViewPlugInAsync<IFruitConsumptionResponsePlugIn>(p => p.ShowResponseAsync(isAdding ? FruitConsumptionResult.PlusPreventedByMaximum : FruitConsumptionResult.MinusPreventedByMaximum, 0, statAttribute)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IFruitConsumptionResponsePlugIn>(p => p.ShowResponseAsync(isAdding
+                ? FruitConsumptionResult.PlusPreventedByMaximum : FruitConsumptionResult.MinusPreventedByMaximum, 0,
+                statAttribute)).ConfigureAwait(false);
             return false;
         }
 
         if (!isAdding && player.Attributes![statAttribute] <= statAttributeDefinition.BaseValue)
         {
-            await player.InvokeViewPlugInAsync<IFruitConsumptionResponsePlugIn>(p => p.ShowResponseAsync(FruitConsumptionResult.MinusPreventedByDefault, 0, statAttribute)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IFruitConsumptionResponsePlugIn>(p => p.ShowResponseAsync(
+                FruitConsumptionResult.MinusPreventedByDefault, 0, statAttribute)).ConfigureAwait(false);
             return false;
         }
 
@@ -78,7 +86,8 @@ public class FruitConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn
             {
                 player.Attributes![statAttribute] += randomPoints;
                 player.SelectedCharacter.UsedFruitPoints += randomPoints;
-                await player.InvokeViewPlugInAsync<IFruitConsumptionResponsePlugIn>(p => p.ShowResponseAsync(FruitConsumptionResult.PlusSuccess, randomPoints, statAttribute)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IFruitConsumptionResponsePlugIn>(p => p.ShowResponseAsync(
+                    FruitConsumptionResult.PlusSuccess, randomPoints, statAttribute)).ConfigureAwait(false);
             }
             else
             {
@@ -86,12 +95,15 @@ public class FruitConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn
                 randomPoints = (byte)Math.Min(randomPoints, removableFromBase);
                 player.Attributes[statAttribute] -= randomPoints;
                 player.SelectedCharacter.UsedNegFruitPoints += randomPoints;
-                await player.InvokeViewPlugInAsync<IFruitConsumptionResponsePlugIn>(p => p.ShowResponseAsync(FruitConsumptionResult.MinusSuccess, randomPoints, statAttribute)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IFruitConsumptionResponsePlugIn>(p => p.ShowResponseAsync(
+                    FruitConsumptionResult.MinusSuccess, randomPoints, statAttribute)).ConfigureAwait(false);
             }
         }
         else
         {
-            await player.InvokeViewPlugInAsync<IFruitConsumptionResponsePlugIn>(p => p.ShowResponseAsync(isAdding ? FruitConsumptionResult.PlusFailed : FruitConsumptionResult.MinusFailed, 0, statAttribute)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IFruitConsumptionResponsePlugIn>(p => p.ShowResponseAsync(isAdding
+                ? FruitConsumptionResult.PlusFailed : FruitConsumptionResult.MinusFailed, 0, statAttribute))
+                .ConfigureAwait(false);
         }
 
         await this.ConsumeSourceItemAsync(player, item).ConfigureAwait(false);

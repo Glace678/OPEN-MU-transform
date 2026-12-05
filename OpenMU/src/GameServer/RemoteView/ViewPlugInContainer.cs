@@ -68,7 +68,8 @@ internal sealed class ViewPlugInContainer : CustomPlugInContainerBase<IViewPlugI
     /// <remarks>We look if the activated plugin is rated at a higher client version than the current one.</remarks>
     protected override bool IsNewPlugInReplacingOld(IViewPlugIn currentEffectivePlugIn, IViewPlugIn activatedPlugIn)
     {
-        var currentPlugInClient = currentEffectivePlugIn.GetType().GetCustomAttribute<MinimumClientAttribute>(inherit: false)?.Client ?? default;
+        var currentPlugInClient = currentEffectivePlugIn.GetType()
+            .GetCustomAttribute<MinimumClientAttribute>(inherit: false)?.Client ?? default;
         var activatedPluginClient = activatedPlugIn.GetType().GetCustomAttribute<MinimumClientAttribute>(inherit: false)?.Client ?? default;
         return currentPlugInClient.CompareTo(activatedPluginClient) < 0;
     }

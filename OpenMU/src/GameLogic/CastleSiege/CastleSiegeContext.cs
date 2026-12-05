@@ -288,7 +288,8 @@ public class CastleSiegeContext : IEventStateProvider
             return;
         }
 
-        using var context = this._gameContext.PersistenceContextProvider.CreateNewTypedContext(typeof(CastleSiegeData), false, this._gameContext.Configuration);
+        using var context = this._gameContext.PersistenceContextProvider.CreateNewTypedContext(typeof(CastleSiegeData),
+            false, this._gameContext.Configuration);
         var persistentData = await context.GetByIdAsync<CastleSiegeData>(this.SiegeData.Id).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The persistent Castle Siege state no longer exists.");
 
@@ -393,7 +394,8 @@ public class CastleSiegeContext : IEventStateProvider
             .Select(npc => npc.PersistedState!)
             .ToDictionary(GetNpcKey);
 
-        using var context = this._gameContext.PersistenceContextProvider.CreateNewTypedContext(typeof(CastleSiegeData), false, this._gameContext.Configuration);
+        using var context = this._gameContext.PersistenceContextProvider.CreateNewTypedContext(typeof(CastleSiegeData),
+            false, this._gameContext.Configuration);
         var persistentData = await context.GetByIdAsync<CastleSiegeData>(this.SiegeData.Id).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The persistent Castle Siege state no longer exists.");
 
@@ -425,7 +427,8 @@ public class CastleSiegeContext : IEventStateProvider
     /// </summary>
     public async ValueTask ClearRegistrationsAsync()
     {
-        using var context = this._gameContext.PersistenceContextProvider.CreateNewTypedContext(typeof(CastleSiegeGuildRegistration), false, this._gameContext.Configuration);
+        using var context = this._gameContext.PersistenceContextProvider.CreateNewTypedContext(
+            typeof(CastleSiegeGuildRegistration), false, this._gameContext.Configuration);
         foreach (var registration in (await context.GetAsync<CastleSiegeGuildRegistration>().ConfigureAwait(false)).ToList())
         {
             await context.DeleteAsync(registration).ConfigureAwait(false);
@@ -628,7 +631,8 @@ public class CastleSiegeContext : IEventStateProvider
             typeof(CastleSiegeGuildRegistration),
             false,
             this._gameContext.Configuration);
-        if (await context.GetByIdAsync<CastleSiegeGuildRegistration>(registration.Id).ConfigureAwait(false) is not { } persistentRegistration)
+        if (await context.GetByIdAsync<CastleSiegeGuildRegistration>(registration.Id)
+            .ConfigureAwait(false) is not { } persistentRegistration)
         {
             this.RegisteredGuilds.TryRemove(registration.GuildId, out _);
             return null;
@@ -651,7 +655,8 @@ public class CastleSiegeContext : IEventStateProvider
             typeof(CastleSiegeGuildRegistration),
             false,
             this._gameContext.Configuration);
-        if (await context.GetByIdAsync<CastleSiegeGuildRegistration>(registration.Id).ConfigureAwait(false) is not { } persistentRegistration)
+        if (await context.GetByIdAsync<CastleSiegeGuildRegistration>(registration.Id)
+            .ConfigureAwait(false) is not { } persistentRegistration)
         {
             this.RegisteredGuilds.TryRemove(registration.GuildId, out _);
             return null;
@@ -802,13 +807,15 @@ public class CastleSiegeContext : IEventStateProvider
 
     private async ValueTask<CastleSiegeData?> LoadDataAsync()
     {
-        using var context = this._gameContext.PersistenceContextProvider.CreateNewTypedContext(typeof(CastleSiegeData), false, this._gameContext.Configuration);
+        using var context = this._gameContext.PersistenceContextProvider.CreateNewTypedContext(typeof(CastleSiegeData),
+            false, this._gameContext.Configuration);
         return (await context.GetAsync<CastleSiegeData>().ConfigureAwait(false)).FirstOrDefault();
     }
 
     private async ValueTask<CastleSiegeData> CreateDataAsync()
     {
-        using var context = this._gameContext.PersistenceContextProvider.CreateNewTypedContext(typeof(CastleSiegeData), false, this._gameContext.Configuration);
+        using var context = this._gameContext.PersistenceContextProvider.CreateNewTypedContext(typeof(CastleSiegeData),
+            false, this._gameContext.Configuration);
         var data = context.CreateNew<CastleSiegeData>();
         await context.SaveChangesAsync().ConfigureAwait(false);
         return data;
@@ -816,7 +823,8 @@ public class CastleSiegeContext : IEventStateProvider
 
     private async ValueTask LoadRegistrationsAsync()
     {
-        using var context = this._gameContext.PersistenceContextProvider.CreateNewTypedContext(typeof(CastleSiegeGuildRegistration), false, this._gameContext.Configuration);
+        using var context = this._gameContext.PersistenceContextProvider.CreateNewTypedContext(
+            typeof(CastleSiegeGuildRegistration), false, this._gameContext.Configuration);
         var registrations = await context.GetAsync<CastleSiegeGuildRegistration>().ConfigureAwait(false);
         this.RegisteredGuilds.Clear();
         foreach (var registration in registrations)

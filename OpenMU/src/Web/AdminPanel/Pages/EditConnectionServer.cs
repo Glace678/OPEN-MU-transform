@@ -23,7 +23,8 @@ public sealed class EditConnectionServer : EditBase
     {
         builder.OpenComponent<ConnectServerConfiguration>(++currentSequence);
         builder.AddAttribute(++currentSequence, nameof(ConnectServerConfiguration.Model), this.Model);
-        builder.AddAttribute(++currentSequence, nameof(ConnectServerConfiguration.OnValidSubmit), EventCallback.Factory.Create(this, this.SaveChangesAsync));
+        builder.AddAttribute(++currentSequence, nameof(ConnectServerConfiguration.OnValidSubmit),
+            EventCallback.Factory.Create(this, this.SaveChangesAsync));
         builder.CloseComponent();
     }
 }

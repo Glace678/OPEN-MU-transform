@@ -99,7 +99,8 @@ public class SkillHitValidator
 
             if (this._counter.Count != animationCounter)
             {
-                this._logger.LogWarning($"Animation count out of sync - hacker? Expected: {this._counter.Count}, Actual: {animationCounter}.");
+                this._logger.LogWarning(
+                    $"Animation count out of sync - hacker? Expected: {this._counter.Count}, Actual: {animationCounter}.");
                 return false;
             }
 
@@ -182,7 +183,8 @@ public class SkillHitValidator
 
         if (animationEntry.Skill != skillId)
         {
-            this._logger.LogWarning($"Wrong skill in referenced animation - hacker? Expected skill: {animationEntry.Skill}, actual: {skillId}.");
+            this._logger.LogWarning(
+                $"Wrong skill in referenced animation - hacker? Expected skill: {animationEntry.Skill}, actual: {skillId}.");
             return (false, false);
         }
 

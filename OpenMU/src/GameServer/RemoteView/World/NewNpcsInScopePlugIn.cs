@@ -17,7 +17,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="INewNpcsInScopePlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.NewNpcsInScopePlugIn_Name), Description = nameof(PlugInResources.NewNpcsInScopePlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.NewNpcsInScopePlugIn_Name),
+    Description = nameof(PlugInResources.NewNpcsInScopePlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("35449477-0fba-48cb-9371-f337433b0f9d")]
 [MinimumClient(5, 0, ClientLanguage.Invariant)]
 public class NewNpcsInScopePlugIn : INewNpcsInScopePlugIn
@@ -111,7 +112,8 @@ public class NewNpcsInScopePlugIn : INewNpcsInScopePlugIn
                 .Select(s => Math.Min((int)byte.MaxValue, s.MagicEffectList.VisibleEffects.Count))
                 .DefaultIfEmpty(0)
                 .Max();
-            var estimatedSizePerCharacter = AddSummonedMonstersToScopeRef.SummonedMonsterDataRef.GetRequiredSize(Math.Max(defaultEstimatedEffectsPerPlayer, maxEffects));
+            var estimatedSizePerCharacter = AddSummonedMonstersToScopeRef.SummonedMonsterDataRef.GetRequiredSize(
+                Math.Max(defaultEstimatedEffectsPerPlayer, maxEffects));
             var estimatedSize = AddSummonedMonstersToScopeRef.GetRequiredSize(summons.Count, estimatedSizePerCharacter);
             var span = connection.Output.GetSpan(estimatedSize)[..estimatedSize];
             var packet = new AddSummonedMonstersToScopeRef(span)

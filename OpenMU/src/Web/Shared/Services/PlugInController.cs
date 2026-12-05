@@ -230,11 +230,15 @@ public class PlugInController : IDataService<PlugInConfigurationViewItem>, ISupp
     /// <param name="gameConfiguration">The game configuration to which the plugin configuration belongs.</param>
     /// <param name="plugInConfiguration">The plugin configuration.</param>
     /// <returns>The view item of the plugin configuration.</returns>
-    internal static PlugInConfigurationViewItem BuildConfigurationDto(Type plugInType, GameConfiguration gameConfiguration, PlugInConfiguration plugInConfiguration)
+    internal static PlugInConfigurationViewItem BuildConfigurationDto(Type plugInType,
+        GameConfiguration gameConfiguration, PlugInConfiguration plugInConfiguration)
     {
         var plugInAttribute = plugInType.GetCustomAttribute<DisplayAttribute>();
-        var plugInPoint = plugInType.GetInterfaces().FirstOrDefault(i => i.GetCustomAttribute<PlugInPointAttribute>() != null)?.GetCustomAttribute<PlugInPointAttribute>();
-        var customPlugInContainer = plugInType.GetInterfaces().FirstOrDefault(i => i.GetCustomAttribute<CustomPlugInContainerAttribute>() != null)?.GetCustomAttribute<CustomPlugInContainerAttribute>();
+        var plugInPoint = plugInType.GetInterfaces().FirstOrDefault(i => i.GetCustomAttribute<PlugInPointAttribute>(
+            ) != null)?.GetCustomAttribute<PlugInPointAttribute>();
+        var customPlugInContainer = plugInType.GetInterfaces().FirstOrDefault(
+            i => i.GetCustomAttribute<CustomPlugInContainerAttribute>(
+            ) != null)?.GetCustomAttribute<CustomPlugInContainerAttribute>();
 
         var viewItem = new PlugInConfigurationViewItem(plugInConfiguration)
         {
@@ -257,8 +261,10 @@ public class PlugInController : IDataService<PlugInConfigurationViewItem>, ISupp
         }
         else if (customPlugInContainer != null)
         {
-            var customPlugInInterface = plugInType.GetInterfaces().FirstOrDefault(intf => intf.GetInterfaces().Any(i => i.GetCustomAttribute<CustomPlugInContainerAttribute>() != null));
-            viewItem.PlugInPointName = customPlugInInterface is null ? customPlugInContainer.Name : $"{customPlugInContainer.Name} - {customPlugInInterface.Name}";
+            var customPlugInInterface = plugInType.GetInterfaces().FirstOrDefault(intf => intf.GetInterfaces()
+                .Any(i => i.GetCustomAttribute<CustomPlugInContainerAttribute>() != null));
+            viewItem.PlugInPointName = customPlugInInterface is null ? customPlugInContainer.Name
+                : $"{customPlugInContainer.Name} - {customPlugInInterface.Name}";
             viewItem.PlugInPointDescription = customPlugInContainer.Description;
         }
         else
@@ -293,13 +299,16 @@ public class PlugInController : IDataService<PlugInConfigurationViewItem>, ISupp
     private static Type? GetPlugInExtensionPointType(Type plugInType)
     {
         var plugInPoint = plugInType.GetInterfaces().FirstOrDefault(i => i.GetCustomAttribute<PlugInPointAttribute>() != null);
-        var customPlugInContainer = plugInType.GetInterfaces().FirstOrDefault(i => i.GetCustomAttribute<CustomPlugInContainerAttribute>() != null);
+        var customPlugInContainer = plugInType.GetInterfaces().FirstOrDefault(
+            i => i.GetCustomAttribute<CustomPlugInContainerAttribute>() != null);
         return plugInPoint ?? customPlugInContainer;
     }
 
-    private IEnumerable<PlugInConfigurationViewItem> GetPluginsOfConfig(int offset, Dictionary<Guid, Type> allPlugIns, GameConfiguration gameConfig, int rest)
+    private IEnumerable<PlugInConfigurationViewItem> GetPluginsOfConfig(int offset, Dictionary<Guid, Type> allPlugIns,
+        GameConfiguration gameConfig, int rest)
     {
-        IEnumerable<PlugInConfigurationViewItem> GetRange(IEnumerable<PlugInConfiguration> plugInConfigurations, int actualOffset, int count)
+        IEnumerable<PlugInConfigurationViewItem> GetRange(IEnumerable<PlugInConfiguration> plugInConfigurations,
+            int actualOffset, int count)
         {
             foreach (var plugInConfiguration in plugInConfigurations.Skip(actualOffset).Take(count))
             {
@@ -334,12 +343,14 @@ public class PlugInController : IDataService<PlugInConfigurationViewItem>, ISupp
 
     private bool FilterByTypeName(Type plugInType)
     {
-        return string.IsNullOrWhiteSpace(this.TypeFilter) || (plugInType.FullName ?? plugInType.Name).Contains(this.TypeFilter, StringComparison.InvariantCultureIgnoreCase);
+        return string.IsNullOrWhiteSpace(this.TypeFilter) || (plugInType.FullName
+            ?? plugInType.Name).Contains(this.TypeFilter, StringComparison.InvariantCultureIgnoreCase);
     }
 
     private bool FilterByName(Type plugInType)
     {
-        return string.IsNullOrWhiteSpace(this.NameFilter) || GetPlugInName(plugInType).Contains(this.NameFilter, StringComparison.InvariantCultureIgnoreCase);
+        return string.IsNullOrWhiteSpace(this.NameFilter) || GetPlugInName(plugInType)
+            .Contains(this.NameFilter, StringComparison.InvariantCultureIgnoreCase);
     }
 
     private bool FilterByPoint(Type plugInType)

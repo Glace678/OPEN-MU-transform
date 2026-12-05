@@ -21,7 +21,8 @@ public class SetVaultPinAction
     {
         if (player.Account is null || player.IsVaultLocked)
         {
-            await player.InvokeViewPlugInAsync<IShowVaultLockChangeResponse>(p => p.ShowResponseAsync(VaultLockChangeResult.SetPinFailedBecauseLock)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowVaultLockChangeResponse>(p => p.ShowResponseAsync(
+                VaultLockChangeResult.SetPinFailedBecauseLock)).ConfigureAwait(false);
             return;
         }
 
@@ -31,11 +32,13 @@ public class SetVaultPinAction
             // A5-M1: after installing a fresh pin the current session must be locked; the player
             // has to unlock with the new pin instead of leaving the vault accessible right away.
             player.IsVaultLocked = true;
-            await player.InvokeViewPlugInAsync<IShowVaultLockChangeResponse>(p => p.ShowResponseAsync(VaultLockChangeResult.Unlocked)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowVaultLockChangeResponse>(p => p.ShowResponseAsync(
+                VaultLockChangeResult.Unlocked)).ConfigureAwait(false);
         }
         else
         {
-            await player.InvokeViewPlugInAsync<IShowVaultLockChangeResponse>(p => p.ShowResponseAsync(VaultLockChangeResult.SetPinFailedBecauseLock)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowVaultLockChangeResponse>(p => p.ShowResponseAsync(
+                VaultLockChangeResult.SetPinFailedBecauseLock)).ConfigureAwait(false);
         }
     }
 }

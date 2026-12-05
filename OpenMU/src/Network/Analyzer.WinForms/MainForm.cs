@@ -193,7 +193,8 @@ public partial class MainForm : Form
         else
         {
             var filterExpressionString = ConvertFilterStringToExpressionString(filterString);
-            this._filterExpression = DynamicExpressionParser.ParseLambda(ParsingConfig.Default, true, typeof(Packet), typeof(bool), filterExpressionString);
+            this._filterExpression = DynamicExpressionParser.ParseLambda(ParsingConfig.Default, true, typeof(Packet),
+                typeof(bool), filterExpressionString);
             this._filterMethod = this._filterExpression.Compile(false);
         }
     }
@@ -397,7 +398,8 @@ public partial class MainForm : Form
         }
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Catching all Exceptions.")]
     private async void OnDisconnectClientClick(object sender, EventArgs e)
     {
         try
@@ -427,7 +429,8 @@ public partial class MainForm : Form
             var loadedConnection = new SavedConnection(loadFileDialog.FileName);
             if (loadedConnection.PacketList.Count == 0)
             {
-                MessageBox.Show("The file couldn't be loaded. It was either empty or in a wrong format.", this.loadToolStripMenuItem.Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("The file couldn't be loaded. It was either empty or in a wrong format.",
+                    this.loadToolStripMenuItem.Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             else
             {

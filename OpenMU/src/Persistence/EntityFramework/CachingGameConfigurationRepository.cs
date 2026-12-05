@@ -44,7 +44,8 @@ internal class CachingGameConfigurationRepository : CachingGenericRepository<Gam
         await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await this._objectLoader.LoadObjectAsync<GameConfiguration>(id, currentContext.Context, cancellationToken).ConfigureAwait(false);
+            return await this._objectLoader.LoadObjectAsync<GameConfiguration>(id, currentContext.Context,
+                cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -64,7 +65,8 @@ internal class CachingGameConfigurationRepository : CachingGenericRepository<Gam
         await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var configs = (await this._objectLoader.LoadAllObjectsAsync<GameConfiguration>(currentContext.Context, cancellationToken).ConfigureAwait(false)).ToList();
+            var configs = (await this._objectLoader.LoadAllObjectsAsync<GameConfiguration>(currentContext.Context,
+                cancellationToken).ConfigureAwait(false)).ToList();
 
             // Warm the caches without mutating the shared context's CurrentGameConfiguration:
             // another thread could otherwise read a temporarily different configuration.

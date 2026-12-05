@@ -17,7 +17,8 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for item move packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ItemMoveHandlerPlugIn_Name), Description = nameof(PlugInResources.ItemMoveHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ItemMoveHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.ItemMoveHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("c499c596-7711-4971-bc83-7abd9e6b5553")]
 internal class ItemMoveHandlerPlugIn : IPacketHandlerPlugIn
 {
@@ -49,6 +50,7 @@ internal class ItemMoveHandlerPlugIn : IPacketHandlerPlugIn
         var toStorage = (ItemStorageKind)packet.Span[5 + itemSize];
         byte toSlot = packet.Span[6 + itemSize];
 
-        await this._moveAction.MoveItemAsync(player, message.FromSlot, message.FromStorage.Convert(), toSlot, toStorage.Convert()).ConfigureAwait(false);
+        await this._moveAction.MoveItemAsync(player, message.FromSlot, message.FromStorage.Convert(), toSlot,
+            toStorage.Convert()).ConfigureAwait(false);
     }
 }

@@ -37,7 +37,8 @@ public static class IpAddressResolverFactory
     /// <param name="args">The arguments.</param>
     /// <param name="configuration">The configuration.</param>
     /// <returns>The resolver type with its parameter.</returns>
-    public static (IpResolverType Type, string? Parameter) DetermineBestFittingResolver(string[] args, (IpResolverType Type, string? Parameter)? configuration = default)
+    public static (IpResolverType Type, string? Parameter) DetermineBestFittingResolver(string[] args,
+        (IpResolverType Type, string? Parameter)? configuration = default)
     {
         var (resolver, _) = DetermineBestFittingResolverWithSource(args, configuration);
         return resolver;
@@ -55,7 +56,8 @@ public static class IpAddressResolverFactory
         {
             { } when parameter.Equals(LoopbackIpResolve, StringComparison.InvariantCultureIgnoreCase) => (IpResolverType.Loopback, null),
             { } when parameter.Equals(PublicIpResolve, StringComparison.InvariantCultureIgnoreCase) => (IpResolverType.Public, null),
-            { } when parameter.Equals(LocalIpResolve, StringComparison.InvariantCultureIgnoreCase) => ((IpResolverType, string?)?)(IpResolverType.Local, null),
+            { } when parameter.Equals(LocalIpResolve, StringComparison.InvariantCultureIgnoreCase) => ((IpResolverType,
+                string?)?)(IpResolverType.Local, null),
             _ => (IpResolverType.Custom, ExtractIpFromParameter(parameter)),
         };
     }
@@ -92,9 +94,12 @@ public static class IpAddressResolverFactory
 
     private static string ExtractIpFromParameter(string parameter) => parameter.Substring(parameter.IndexOf(':') + 1);
 
-    private static string? GetParameter(string[] args) => args.FirstOrDefault(a => a.StartsWith(ResolveParameterPrefix, StringComparison.InvariantCultureIgnoreCase));
+    private static string? GetParameter(string[] args) => args.FirstOrDefault(a => a.StartsWith(ResolveParameterPrefix,
+        StringComparison.InvariantCultureIgnoreCase));
 
-    private static ((IpResolverType Type, string? Parameter) Resolver, ResolverSource Source) DetermineBestFittingResolverWithSource(string[] args, (IpResolverType Type, string? Parameter)? configuration = default)
+    private static ((IpResolverType Type, string? Parameter) Resolver,
+        ResolverSource Source) DetermineBestFittingResolverWithSource(string[] args, (IpResolverType Type,
+        string? Parameter)? configuration = default)
     {
         if (DetermineIpResolverByParameters(args) is { } byParameters)
         {

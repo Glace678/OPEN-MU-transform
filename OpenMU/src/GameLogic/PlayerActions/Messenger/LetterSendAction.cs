@@ -24,20 +24,23 @@ public class LetterSendAction
     /// <param name="rotation">The rotation.</param>
     /// <param name="animation">The animation.</param>
     /// <param name="letterId">The client side letter id.</param>
-    public async ValueTask SendLetterAsync(Player player, string receiver, string message, string title, byte rotation, byte animation, uint letterId)
+    public async ValueTask SendLetterAsync(Player player, string receiver, string message, string title, byte rotation,
+        byte animation, uint letterId)
     {
         using var loggerScope = player.Logger.BeginScope(this.GetType());
         var sendPrice = player.GameContext.Configuration.LetterSendPrice;
         if (player.Money < sendPrice)
         {
             await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.NotEnoughMoneyToSendLetter)).ConfigureAwait(false);
-            await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.NotEnoughMoney, letterId)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(
+                LetterSendSuccess.NotEnoughMoney, letterId)).ConfigureAwait(false);
             return;
         }
 
         if (player.SelectedCharacter is null)
         {
-            await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.TryAgain, letterId)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(
+                LetterSendSuccess.TryAgain, letterId)).ConfigureAwait(false);
             return;
         }
 
@@ -53,7 +56,8 @@ public class LetterSendAction
                 if (!player.TryRemoveMoney((int)sendPrice))
                 {
                     await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.NotEnoughMoneyToSendLetter)).ConfigureAwait(false);
-                    await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.NotEnoughMoney, letterId)).ConfigureAwait(false);
+                    await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(
+                        LetterSendSuccess.NotEnoughMoney, letterId)).ConfigureAwait(false);
                     return;
                 }
 
@@ -72,7 +76,8 @@ public class LetterSendAction
                         feeCharged = false;
                     }
 
-                    await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.ReceiverNotExists, letterId)).ConfigureAwait(false);
+                    await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(
+                        LetterSendSuccess.ReceiverNotExists, letterId)).ConfigureAwait(false);
                     return;
                 }
 
@@ -84,7 +89,8 @@ public class LetterSendAction
                         feeCharged = false;
                     }
 
-                    await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.TryAgain, letterId)).ConfigureAwait(false);
+                    await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(
+                        LetterSendSuccess.TryAgain, letterId)).ConfigureAwait(false);
                     await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.ErrorDuringSendingLetter)).ConfigureAwait(false);
                     return;
                 }
@@ -92,7 +98,8 @@ public class LetterSendAction
                 letterCommitted = true;
             }
 
-            await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.Success, letterId)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(
+                LetterSendSuccess.Success, letterId)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -105,7 +112,8 @@ public class LetterSendAction
                     player.TryAddMoney((int)sendPrice);
                 }
 
-                await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(LetterSendSuccess.TryAgain, letterId)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<ILetterSendResultPlugIn>(p => p.LetterSendResultAsync(
+                    LetterSendSuccess.TryAgain, letterId)).ConfigureAwait(false);
                 await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.ErrorDuringSendingLetter)).ConfigureAwait(false);
                 return;
             }
@@ -120,7 +128,8 @@ public class LetterSendAction
         }
     }
 
-    private LetterHeader CreateLetter(IContext context, Player player, string receiver, string message, string title, byte rotation, byte animation)
+    private LetterHeader CreateLetter(IContext context, Player player, string receiver, string message, string title,
+        byte rotation, byte animation)
     {
         var letterHeader = context.CreateNew<LetterHeader>();
         letterHeader.LetterDate = DateTime.UtcNow;
@@ -133,7 +142,8 @@ public class LetterSendAction
         letterBody.Message = message;
         letterBody.SenderAppearance = context.CreateNew<AppearanceData>();
         letterBody.SenderAppearance.CharacterClass = player.AppearanceData.CharacterClass;
-        player.AppearanceData.EquippedItems.Select(i => i.MakePersistent(context, player.GameContext.Configuration)).ForEach(letterBody.SenderAppearance.EquippedItems.Add);
+        player.AppearanceData.EquippedItems.Select(i => i.MakePersistent(context, player.GameContext.Configuration))
+            .ForEach(letterBody.SenderAppearance.EquippedItems.Add);
         letterBody.Rotation = rotation;
         letterBody.Animation = animation;
         return letterHeader;

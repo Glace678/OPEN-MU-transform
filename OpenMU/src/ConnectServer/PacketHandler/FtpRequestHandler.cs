@@ -137,7 +137,8 @@ internal class FtpRequestHandler : IPacketHandler<Client>
     /// <param name="actualIndex">The actual index.</param>
     /// <param name="count">The count.</param>
     /// <returns>The compare result.</returns>
-    private static VersionCompareResult VersionCompare(byte[] expectedVersion, int expectedIndex, Span<byte> actualVersion, int actualIndex, int count)
+    private static VersionCompareResult VersionCompare(byte[] expectedVersion, int expectedIndex,
+        Span<byte> actualVersion, int actualIndex, int count)
     {
         for (int i = 0; i < count; ++i)
         {

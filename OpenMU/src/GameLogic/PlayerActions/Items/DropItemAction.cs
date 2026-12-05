@@ -55,7 +55,8 @@ public class DropItemAction
                 }
                 else
                 {
-                    await player.InvokeViewPlugInAsync<IItemDropResultPlugIn>(p => p.ItemDropResultAsync(slot, false)).ConfigureAwait(false);
+                    await player.InvokeViewPlugInAsync<IItemDropResultPlugIn>(p => p.ItemDropResultAsync(slot, false))
+                        .ConfigureAwait(false);
                 }
 
                 return;

@@ -66,7 +66,8 @@ public class ResetCharacterAction
                 return;
             }
 
-            var resetProgression = ResetProgressionCalculator.Calculate(this.GetResetCount(), (int)this._player.Attributes[Stats.PointsPerReset], configuration);
+            var resetProgression = ResetProgressionCalculator.Calculate(this.GetResetCount(),
+                (int)this._player.Attributes[Stats.PointsPerReset], configuration);
 
             if (this._player.Level < configuration.RequiredLevel)
             {
@@ -122,7 +123,8 @@ public class ResetCharacterAction
             return;
         }
 
-        await this._player.InvokeViewPlugInAsync<IShowMessageOfObjectPlugIn>(p => p.ShowMessageOfObjectAsync(message, this._npc)).ConfigureAwait(false);
+        await this._player.InvokeViewPlugInAsync<IShowMessageOfObjectPlugIn>(p => p.ShowMessageOfObjectAsync(message,
+            this._npc)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -149,7 +151,8 @@ public class ResetCharacterAction
 
     private async ValueTask<bool> TryConsumeResetCostsAsync(ResetConfiguration configuration, ResetProgression resetProgression)
     {
-        var requiredItems = await this.GetRequiredItemsToConsumeAsync(configuration, resetProgression.RequiredItemAmount).ConfigureAwait(false);
+        var requiredItems = await this.GetRequiredItemsToConsumeAsync(configuration,
+            resetProgression.RequiredItemAmount).ConfigureAwait(false);
         if (requiredItems is null)
         {
             return false;
@@ -181,7 +184,8 @@ public class ResetCharacterAction
                     consumedItems.Add(new ConsumedResetCost(item, item.Durability, false));
                     item.Durability -= (byte)remainingToConsume;
                     remainingToConsume = 0;
-                    await this._player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(item, false)).ConfigureAwait(false);
+                    await this._player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(
+                        p => p.ItemDurabilityChangedAsync(item, false)).ConfigureAwait(false);
                 }
                 else
                 {
@@ -216,7 +220,8 @@ public class ResetCharacterAction
             if (!cost.WasRemovedWhole)
             {
                 cost.Item.Durability = cost.OriginalDurability;
-                await this._player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(cost.Item, false)).ConfigureAwait(false);
+                await this._player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(
+                    p => p.ItemDurabilityChangedAsync(cost.Item, false)).ConfigureAwait(false);
                 continue;
             }
 
@@ -295,7 +300,8 @@ public class ResetCharacterAction
     {
         var homeMapDef = this._player.SelectedCharacter!.CharacterClass!.HomeMap;
         if (homeMapDef is { }
-            && await this._player.GameContext.GetMapAsync((ushort)homeMapDef.Number).ConfigureAwait(false) is { SafeZoneSpawnGate: { } spawnGate })
+            && await this._player.GameContext.GetMapAsync((ushort)homeMapDef.Number)
+                .ConfigureAwait(false) is { SafeZoneSpawnGate: { } spawnGate })
         {
             if (!configuration.LogOut)
             {
@@ -315,7 +321,8 @@ public class ResetCharacterAction
     {
         if (configuration.ResetStats)
         {
-            await this._player.InvokeViewPlugInAsync<IUpdateCharacterBaseStatsPlugIn>(p => p.UpdateCharacterBaseStatsAsync()).ConfigureAwait(false);
+            await this._player.InvokeViewPlugInAsync<IUpdateCharacterBaseStatsPlugIn>(
+                p => p.UpdateCharacterBaseStatsAsync()).ConfigureAwait(false);
         }
 
         await this._player.InvokeViewPlugInAsync<IUpdateLevelPlugIn>(p => p.UpdateLevelAsync()).ConfigureAwait(false);

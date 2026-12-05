@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handles Castle Siege tax information requests.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeTaxInfoHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeTaxInfoHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeTaxInfoHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeTaxInfoHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("190A4CCF-F15E-483D-886A-7E960E7750D6")]
 [BelongsToGroup(CastleSiegeGroupHandlerPlugIn.GroupKey)]
 internal sealed class CastleSiegeTaxInfoHandlerPlugIn : ISubPacketHandlerPlugIn

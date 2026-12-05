@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handles requests to repair Castle Siege defense structures.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeDefenseRepairHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeDefenseRepairHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeDefenseRepairHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeDefenseRepairHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("2FDCA492-97D6-4972-B094-D94A71871717")]
 [BelongsToGroup(CastleSiegeGroupHandlerPlugIn.GroupKey)]
 internal sealed class CastleSiegeDefenseRepairHandlerPlugIn : ISubPacketHandlerPlugIn

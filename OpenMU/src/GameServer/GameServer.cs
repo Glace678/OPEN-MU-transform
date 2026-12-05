@@ -66,10 +66,15 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
         this._logger = loggerFactory.CreateLogger<GameServer>();
         try
         {
-            var gameConfiguration = gameServerDefinition.GameConfiguration ?? throw Error.NotInitializedProperty(gameServerDefinition, nameof(gameServerDefinition.GameConfiguration));
+            var gameConfiguration = gameServerDefinition.GameConfiguration
+                ?? throw Error.NotInitializedProperty(gameServerDefinition,
+                nameof(gameServerDefinition.GameConfiguration));
             var dropGenerator = new DefaultDropGenerator(gameConfiguration, Rand.GetRandomizer());
-            var mapInitializer = new GameServerMapInitializer(gameServerDefinition, loggerFactory.CreateLogger<GameServerMapInitializer>(), dropGenerator, changeMediator);
-            this._gameContext = new GameServerContext(gameServerDefinition, guildServer, eventPublisher, loginServer, friendServer, persistenceContextProvider, mapInitializer, loggerFactory, plugInManager, dropGenerator, changeMediator);
+            var mapInitializer = new GameServerMapInitializer(gameServerDefinition,
+                loggerFactory.CreateLogger<GameServerMapInitializer>(), dropGenerator, changeMediator);
+            this._gameContext = new GameServerContext(gameServerDefinition, guildServer, eventPublisher, loginServer,
+                friendServer, persistenceContextProvider, mapInitializer, loggerFactory, plugInManager, dropGenerator,
+                changeMediator);
             this._gameContext.GameMapCreated += (_, _) => this.OnPropertyChanged(nameof(this.Context));
             this._gameContext.GameMapRemoved += (_, _) => this.OnPropertyChanged(nameof(this.Context));
             mapInitializer.PlugInManager = this._gameContext.PlugInManager;
@@ -214,7 +219,9 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
             messageSend = "@" + message;
         }
 
-        await this._gameContext.ForEachGuildPlayerAsync(guildId, player => player.InvokeViewPlugInAsync<IChatViewPlugIn>(p => p.ChatMessageAsync(messageSend, sender, ChatMessageType.Guild)).AsTask()).ConfigureAwait(false);
+        await this._gameContext.ForEachGuildPlayerAsync(guildId, player
+            => player.InvokeViewPlugInAsync<IChatViewPlugIn>(p => p.ChatMessageAsync(messageSend, sender,
+            ChatMessageType.Guild)).AsTask()).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -227,7 +234,9 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
             messageSend = "@@" + message;
         }
 
-        await this._gameContext.ForEachAlliancePlayerAsync(guildId, player => player.InvokeViewPlugInAsync<IChatViewPlugIn>(p => p.ChatMessageAsync(messageSend, sender, ChatMessageType.Alliance)).AsTask()).ConfigureAwait(false);
+        await this._gameContext.ForEachAlliancePlayerAsync(guildId,
+            player => player.InvokeViewPlugInAsync<IChatViewPlugIn>(p => p.ChatMessageAsync(messageSend, sender,
+            ChatMessageType.Alliance)).AsTask()).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -285,7 +294,8 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
                 receivingCharacter.Letters.Add(loadedLetter);
             }
 
-            await player.InvokeViewPlugInAsync<IAddToLetterListPlugIn>(p => p.AddToLetterListAsync(letter, (ushort)letterIndex, true)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IAddToLetterListPlugIn>(p => p.AddToLetterListAsync(letter,
+                (ushort)letterIndex, true)).ConfigureAwait(false);
         }).ConfigureAwait(false);
     }
 
@@ -349,7 +359,8 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
         }
 
         player.GuildStatus = guildStatus;
-        await player.ForEachWorldObserverAsync<IAssignPlayersToGuildPlugIn>(p => p.AssignPlayerToGuildAsync(player, true), true).ConfigureAwait(false);
+        await player.ForEachWorldObserverAsync<IAssignPlayersToGuildPlugIn>(p => p.AssignPlayerToGuildAsync(player,
+            true), true).ConfigureAwait(false);
         await this.Context.RegisterGuildMemberAsync(player).ConfigureAwait(false);
     }
 
@@ -385,7 +396,8 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
     {
         if (this._gameContext.GetPlayerByCharacterName(player) is { } observerPlayer)
         {
-            await observerPlayer.InvokeViewPlugInAsync<IFriendStateUpdatePlugIn>(p => p.FriendStateUpdateAsync(friend, serverId)).ConfigureAwait(false);
+            await observerPlayer.InvokeViewPlugInAsync<IFriendStateUpdatePlugIn>(p => p.FriendStateUpdateAsync(friend,
+                serverId)).ConfigureAwait(false);
         }
     }
 
@@ -394,7 +406,8 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
     {
         if (this._gameContext.GetPlayerByCharacterName(initializationData.PlayerName) is { } player)
         {
-            await player.InvokeViewPlugInAsync<IInitializeMessengerPlugIn>(p => p.InitializeMessengerAsync(initializationData, this.Context.Configuration.MaximumLetters)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IInitializeMessengerPlugIn>(p => p.InitializeMessengerAsync(
+                initializationData, this.Context.Configuration.MaximumLetters)).ConfigureAwait(false);
         }
     }
 
@@ -403,14 +416,16 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
     {
         if (this._gameContext.GetPlayerByCharacterName(authenticationInfo.ClientName) is { } player)
         {
-            await player.InvokeViewPlugInAsync<IChatRoomCreatedPlugIn>(p => p.ChatRoomCreatedAsync(authenticationInfo, creatorName, true)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IChatRoomCreatedPlugIn>(p => p.ChatRoomCreatedAsync(authenticationInfo,
+                creatorName, true)).ConfigureAwait(false);
         }
     }
 
     /// <inheritdoc/>
     public async ValueTask GuildDeletedAsync(uint guildId)
     {
-        await this._gameContext.ForEachGuildPlayerAsync(guildId, p => this.RemovePlayerFromGuildAsync(p, false).AsTask()).ConfigureAwait(false);
+        await this._gameContext.ForEachGuildPlayerAsync(guildId, p => this.RemovePlayerFromGuildAsync(p, false)
+            .AsTask()).ConfigureAwait(false);
         await this._gameContext.RemoveGuildAsync(guildId).ConfigureAwait(false);
 
         //// todo: alliance things?
@@ -441,7 +456,8 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
     }
 
     /// <inheritdoc/>
-    public async ValueTask GuildHostilityChangedAsync(uint guildIdA, IReadOnlyList<uint> allianceGuildIdsA, uint guildIdB, IReadOnlyList<uint> allianceGuildIdsB, bool created)
+    public async ValueTask GuildHostilityChangedAsync(uint guildIdA, IReadOnlyList<uint> allianceGuildIdsA,
+        uint guildIdB, IReadOnlyList<uint> allianceGuildIdsB, bool created)
     {
         this._gameContext.UpdateGuildHostility(guildIdA, allianceGuildIdsA, guildIdB, allianceGuildIdsB, created);
     }
@@ -475,7 +491,8 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
     /// <summary>
     /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
     /// </summary>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA2213:DisposableFieldsShouldBeDisposed", MessageId = "gameContext", Justification = "Null-conditional confuses the code analysis.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA2213:DisposableFieldsShouldBeDisposed",
+        MessageId = "gameContext", Justification = "Null-conditional confuses the code analysis.")]
     public void Dispose()
     {
         (this._gameContext as IDisposable)?.Dispose();
@@ -490,7 +507,8 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
 
         await player.ForEachWorldObserverAsync<IPlayerLeftGuildPlugIn>(p => p.PlayerLeftGuildAsync(player), true).ConfigureAwait(false);
         player.GuildStatus = null;
-        await player.InvokeViewPlugInAsync<IGuildKickResultPlugIn>(p => p.GuildKickResultAsync(GuildKickSuccess.KickSucceeded)).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<IGuildKickResultPlugIn>(p => p.GuildKickResultAsync(
+            GuildKickSuccess.KickSucceeded)).ConfigureAwait(false);
     }
 
     private async ValueTask OnPlayerConnectedAsync(PlayerConnectedEventArgs e)

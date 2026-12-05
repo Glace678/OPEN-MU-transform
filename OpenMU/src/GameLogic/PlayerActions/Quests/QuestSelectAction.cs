@@ -32,7 +32,8 @@ public class QuestSelectAction
         if (questState?.ActiveQuest != null)
         {
             player.Logger.LogDebug("There is already an active quest of this group.");
-            await player.InvokeViewPlugInAsync<IQuestProgressPlugIn>(p => p.ShowQuestProgressAsync(questState.ActiveQuest, false)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IQuestProgressPlugIn>(p => p.ShowQuestProgressAsync(
+                questState.ActiveQuest, false)).ConfigureAwait(false);
             return;
         }
 
@@ -44,13 +45,15 @@ public class QuestSelectAction
 
         if (quest.MinimumCharacterLevel > player.Level || (quest.MaximumCharacterLevel > 0 && quest.MaximumCharacterLevel < player.Level))
         {
-            player.Logger.LogDebug("Failed, character level {0} not in allowed range {1} to {2}.", player.Level, quest.MinimumCharacterLevel, quest.MaximumCharacterLevel);
+            player.Logger.LogDebug("Failed, character level {0} not in allowed range {1} to {2}.", player.Level,
+                quest.MinimumCharacterLevel, quest.MaximumCharacterLevel);
             return;
         }
 
         if (quest.StartingNumber == number && quest.Number != number)
         {
-            await player.InvokeViewPlugInAsync<IQuestStepInfoPlugIn>(p => p.ShowQuestStepInfoAsync(quest.Group, quest.StartingNumber)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IQuestStepInfoPlugIn>(p => p.ShowQuestStepInfoAsync(quest.Group,
+                quest.StartingNumber)).ConfigureAwait(false);
         }
     }
 }

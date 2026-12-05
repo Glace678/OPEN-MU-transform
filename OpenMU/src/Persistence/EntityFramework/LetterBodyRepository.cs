@@ -35,7 +35,8 @@ internal class LetterBodyRepository : CachingGenericRepository<LetterBody>
     public async ValueTask<LetterBody?> GetBodyByHeaderIdAsync(Guid headerId, CancellationToken cancellationToken = default)
     {
         using var context = this.GetContext();
-        var letterBody = await context.Context.Set<LetterBody>().FirstOrDefaultAsync(body => body.HeaderId == headerId, cancellationToken).ConfigureAwait(false);
+        var letterBody = await context.Context.Set<LetterBody>().FirstOrDefaultAsync(body => body.HeaderId == headerId,
+            cancellationToken).ConfigureAwait(false);
         if (letterBody is not null)
         {
             await this.LoadDependentDataAsync(letterBody, context.Context, cancellationToken).ConfigureAwait(false);

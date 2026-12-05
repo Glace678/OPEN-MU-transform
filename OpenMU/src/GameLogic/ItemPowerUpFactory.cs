@@ -40,13 +40,15 @@ public class ItemPowerUpFactory : IItemPowerUpFactory
             yield break;
         }
 
-        if (item.ItemSlot < InventoryConstants.FirstEquippableItemSlotIndex || item.ItemSlot > InventoryConstants.LastEquippableItemSlotIndex)
+        if (item.ItemSlot < InventoryConstants.FirstEquippableItemSlotIndex
+            || item.ItemSlot > InventoryConstants.LastEquippableItemSlotIndex)
         {
             yield break;
         }
 
         var isRightWieldWeapon = item.ItemSlot == InventoryConstants.RightHandSlot
-            && item.Definition!.BasePowerUpAttributes.Any(pu => pu.TargetAttribute == Stats.DoubleWieldWeaponCount || pu.TargetAttribute == Stats.IsOneHandedStaffEquipped);
+            && item.Definition!.BasePowerUpAttributes.Any(pu => pu.TargetAttribute == Stats.DoubleWieldWeaponCount
+                || pu.TargetAttribute == Stats.IsOneHandedStaffEquipped);
 
         AttributeDefinition? targetAttribute = null;
         foreach (var attribute in item.Definition.BasePowerUpAttributes)
@@ -158,7 +160,8 @@ public class ItemPowerUpFactory : IItemPowerUpFactory
             yield break;
         }
 
-        var activeItemOptions = activeItems.SelectMany(i => i.ItemOptions.Select(o => o.ItemOption ?? throw Error.NotInitializedProperty(o, nameof(o.ItemOption)))).ToList();
+        var activeItemOptions = activeItems.SelectMany(i => i.ItemOptions.Select(o => o.ItemOption
+            ?? throw Error.NotInitializedProperty(o, nameof(o.ItemOption)))).ToList();
         foreach (var combinationBonus in gameConfiguration.ItemOptionCombinationBonuses.Where(c => c.Bonus is { }))
         {
             var remainingOptions = activeItemOptions.ToList<ItemOption>();
@@ -170,7 +173,9 @@ public class ItemPowerUpFactory : IItemPowerUpFactory
                 }
                 else
                 {
-                    this._logger.LogWarning("Bonus of ItemOptionCombinationBonus '{combinationBonusName}' is not initialized, id: {id}", combinationBonus.Description, combinationBonus.GetId());
+                    this._logger.LogWarning(
+                        "Bonus of ItemOptionCombinationBonus '{combinationBonusName}' is not initialized, id: {id}",
+                        combinationBonus.Description, combinationBonus.GetId());
                 }
 
                 if (!combinationBonus.AppliesMultipleTimes)
@@ -203,7 +208,8 @@ public class ItemPowerUpFactory : IItemPowerUpFactory
         return true;
     }
 
-    private IEnumerable<PowerUpWrapper> GetBasePowerUpWrappers(Item item, AttributeSystem attributeHolder, ItemBasePowerUpDefinition attribute, AttributeDefinition? targetAttribute = null)
+    private IEnumerable<PowerUpWrapper> GetBasePowerUpWrappers(Item item, AttributeSystem attributeHolder,
+        ItemBasePowerUpDefinition attribute, AttributeDefinition? targetAttribute = null)
     {
         attribute.ThrowNotInitializedProperty(attribute.BaseValueElement is null, nameof(attribute.BaseValueElement));
         attribute.ThrowNotInitializedProperty(attribute.TargetAttribute is null, nameof(attribute.TargetAttribute));
@@ -238,7 +244,8 @@ public class ItemPowerUpFactory : IItemPowerUpFactory
             var option = optionLink.ItemOption;
             if (option is null)
             {
-                this._logger.LogWarning("Item {item} (id {itemId}) has ItemOptionLink ({optionLinkId}) without option.", item, item.GetId(), optionLink.GetId());
+                this._logger.LogWarning("Item {item} (id {itemId}) has ItemOptionLink ({optionLinkId}) without option.",
+                    item, item.GetId(), optionLink.GetId());
                 continue;
             }
 
@@ -324,26 +331,31 @@ public class ItemPowerUpFactory : IItemPowerUpFactory
 
         if (InventoryConstants.IsDefenseItemSlot(item.ItemSlot) && !item.IsJewelry())
         {
-            var baseDefense = (int)(item.Definition?.BasePowerUpAttributes.FirstOrDefault(a => a.TargetAttribute == Stats.DefenseBase)?.BaseValue ?? 0);
+            var baseDefense = (int)(item.Definition?.BasePowerUpAttributes.FirstOrDefault(
+                a => a.TargetAttribute == Stats.DefenseBase)?.BaseValue ?? 0);
             var additionalDefense = (baseDefense * 12 / baseDropLevel) + (baseDropLevel / 5) + 4;
             yield return new PowerUpWrapper(new SimpleElement(additionalDefense, AggregateType.AddRaw), Stats.DefenseBase, attributeHolder);
             if (itemIsAncient)
             {
                 var ancientDefenseBonus = 2 + ((baseDefense + additionalDefense) * 3 / ancientDropLevel) + (ancientDropLevel / 30);
-                yield return new PowerUpWrapper(new SimpleElement(ancientDefenseBonus, AggregateType.AddRaw), Stats.DefenseBase, attributeHolder);
+                yield return new PowerUpWrapper(new SimpleElement(ancientDefenseBonus, AggregateType.AddRaw),
+                    Stats.DefenseBase, attributeHolder);
             }
         }
 
         if (item.IsShield())
         {
-            var baseDefenseRate = (int)(item.Definition?.BasePowerUpAttributes.FirstOrDefault(a => a.TargetAttribute == Stats.DefenseRatePvm)?.BaseValue ?? 0);
+            var baseDefenseRate = (int)(item.Definition?.BasePowerUpAttributes.FirstOrDefault(
+                a => a.TargetAttribute == Stats.DefenseRatePvm)?.BaseValue ?? 0);
             var additionalRate = (baseDefenseRate * 25 / baseDropLevel) + 5;
             yield return new PowerUpWrapper(new SimpleElement(additionalRate, AggregateType.AddRaw), Stats.DefenseRatePvm, attributeHolder);
             if (itemIsAncient)
             {
-                var baseDefense = (int)(item.Definition?.BasePowerUpAttributes.FirstOrDefault(a => a.TargetAttribute == Stats.DefenseShield)?.BaseValue ?? 0);
+                var baseDefense = (int)(item.Definition?.BasePowerUpAttributes.FirstOrDefault(
+                    a => a.TargetAttribute == Stats.DefenseShield)?.BaseValue ?? 0);
                 var ancientDefenseBonus = 2 + ((baseDefense + item.Level) * 20 / ancientDropLevel);
-                yield return new PowerUpWrapper(new SimpleElement(ancientDefenseBonus, AggregateType.AddRaw), Stats.DefenseShield, attributeHolder);
+                yield return new PowerUpWrapper(new SimpleElement(ancientDefenseBonus, AggregateType.AddRaw),
+                    Stats.DefenseShield, attributeHolder);
             }
         }
 
@@ -352,7 +364,8 @@ public class ItemPowerUpFactory : IItemPowerUpFactory
             var minDmgAttribute = Stats.MinimumPhysBaseDmgByWeapon;
             var maxDmgAttribute = Stats.MaximumPhysBaseDmgByWeapon;
             if (item.ItemSlot == InventoryConstants.RightHandSlot
-                && item.Definition!.BasePowerUpAttributes.Any(pu => pu.TargetAttribute == Stats.DoubleWieldWeaponCount || pu.TargetAttribute == Stats.IsOneHandedStaffEquipped))
+                && item.Definition!.BasePowerUpAttributes.Any(pu => pu.TargetAttribute == Stats.DoubleWieldWeaponCount
+                    || pu.TargetAttribute == Stats.IsOneHandedStaffEquipped))
             {
                 minDmgAttribute = Stats.MinPhysBaseDmgByRightWeapon;
                 maxDmgAttribute = Stats.MaxPhysBaseDmgByRightWeapon;
@@ -372,7 +385,8 @@ public class ItemPowerUpFactory : IItemPowerUpFactory
                 && item.ItemOptions.Any(io => io.ItemOption?.PowerUpDefinition?.TargetAttribute == Stats.PhysicalBaseDmgIncrease)
                 && item.Definition!.BasePowerUpAttributes.Any(pu => pu.TargetAttribute == Stats.DoubleWieldWeaponCount))
             {
-                yield return new PowerUpWrapper(new SimpleElement(-1, AggregateType.AddRaw), Stats.PhysicalBaseDmgIncrease, attributeHolder);
+                yield return new PowerUpWrapper(new SimpleElement(-1, AggregateType.AddRaw),
+                    Stats.PhysicalBaseDmgIncrease, attributeHolder);
             }
         }
 
@@ -383,7 +397,8 @@ public class ItemPowerUpFactory : IItemPowerUpFactory
             if (itemIsAncient)
             {
                 var ancientRiseBonus = (2 + (ancientDropLevel / 60)) / 2;
-                yield return new PowerUpWrapper(new SimpleElement(ancientRiseBonus, AggregateType.AddRaw), Stats.StaffRise, attributeHolder);
+                yield return new PowerUpWrapper(new SimpleElement(ancientRiseBonus, AggregateType.AddRaw),
+                    Stats.StaffRise, attributeHolder);
             }
         }
 
@@ -394,7 +409,8 @@ public class ItemPowerUpFactory : IItemPowerUpFactory
             if (itemIsAncient)
             {
                 var ancientRiseBonus = (2 + (ancientDropLevel / 60)) / 2;
-                yield return new PowerUpWrapper(new SimpleElement(ancientRiseBonus, AggregateType.AddRaw), Stats.ScepterRise, attributeHolder);
+                yield return new PowerUpWrapper(new SimpleElement(ancientRiseBonus, AggregateType.AddRaw),
+                    Stats.ScepterRise, attributeHolder);
             }
         }
 
@@ -413,9 +429,11 @@ public class ItemPowerUpFactory : IItemPowerUpFactory
         {
             foreach (var baseAttribute in item.Definition!.BasePowerUpAttributes)
             {
-                if (Stats.ElementResistanceToDamageBonus.Keys.FirstOrDefault(resistance => resistance == baseAttribute.TargetAttribute) is { } key)
+                if (Stats.ElementResistanceToDamageBonus.Keys.FirstOrDefault(
+                    resistance => resistance == baseAttribute.TargetAttribute) is { } key)
                 {
-                    yield return new PowerUpWrapper(new SimpleElement(5, AggregateType.AddRaw), Stats.ElementResistanceToDamageBonus[key], attributeHolder);
+                    yield return new PowerUpWrapper(new SimpleElement(5, AggregateType.AddRaw),
+                        Stats.ElementResistanceToDamageBonus[key], attributeHolder);
                 }
             }
         }

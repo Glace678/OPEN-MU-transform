@@ -23,7 +23,8 @@ public class DeleteCharacterAction
     {
         using var loggerScope = player.Logger.BeginScope(this.GetType());
         var result = await this.DeleteCharacterRequestAsync(player, characterName, securityCode).ConfigureAwait(false);
-        await player.InvokeViewPlugInAsync<IShowCharacterDeleteResponsePlugIn>(p => p.ShowCharacterDeleteResponseAsync(result)).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<IShowCharacterDeleteResponsePlugIn>(p => p.ShowCharacterDeleteResponseAsync(
+            result)).ConfigureAwait(false);
     }
 
     private async ValueTask<CharacterDeleteResult> DeleteCharacterRequestAsync(Player player, string characterName, string securityCode)
@@ -56,7 +57,9 @@ public class DeleteCharacterAction
             return CharacterDeleteResult.WrongSecurityCode;
         }
 
-        if (player.GameContext is IGameServerContext gameServerContext && await gameServerContext.GuildServer.GetGuildPositionAsync(character.Id).ConfigureAwait(false) != GuildPosition.Undefined)
+        if (player.GameContext is IGameServerContext gameServerContext
+            && await gameServerContext.GuildServer.GetGuildPositionAsync(character.Id)
+            .ConfigureAwait(false) != GuildPosition.Undefined)
         {
             await player.ShowLocalizedBlueMessageAsync(PlayerMessage.CantDeleteGuildMember).ConfigureAwait(false);
             return CharacterDeleteResult.Unsuccessful;
@@ -83,7 +86,8 @@ public class DeleteCharacterAction
                     player.Account.Characters.Add(character);
                 }
 
-                player.Logger.LogError(ex, "Failed to delete character {CharacterName} of account {LoginName}.", characterName, player.Account.LoginName);
+                player.Logger.LogError(ex, "Failed to delete character {CharacterName} of account {LoginName}.",
+                    characterName, player.Account.LoginName);
                 return CharacterDeleteResult.Unsuccessful;
             }
 

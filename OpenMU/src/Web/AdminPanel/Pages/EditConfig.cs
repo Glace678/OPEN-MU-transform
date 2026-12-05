@@ -42,7 +42,8 @@ public sealed class EditConfig : EditBase
         {
             builder.OpenComponent(++currentSequence, typeof(ItemEdit));
             builder.AddAttribute(++currentSequence, nameof(ItemEdit.Item), this.Model);
-            builder.AddAttribute(++currentSequence, nameof(ItemEdit.OnValidSubmit), EventCallback.Factory.Create(this, this.SaveChangesAsync));
+            builder.AddAttribute(++currentSequence, nameof(ItemEdit.OnValidSubmit), EventCallback.Factory.Create(this,
+                this.SaveChangesAsync));
             builder.CloseComponent();
         }
         else
@@ -51,8 +52,10 @@ public sealed class EditConfig : EditBase
             builder.AddAttribute(++currentSequence, nameof(AutoForm<object>.Model), this.Model);
             builder.AddAttribute(++currentSequence, nameof(AutoForm<object>.HideCollections), hideCollections);
             builder.AddAttribute(++currentSequence, nameof(AutoForm<object>.SearchTerm), this.SearchTerm);
-            builder.AddAttribute(++currentSequence, nameof(AutoForm<object>.OnValidSubmit), EventCallback.Factory.Create(this, this.SaveChangesAsync));
-            builder.AddAttribute(++currentSequence, nameof(AutoForm<object>.OnRefresh), EventCallback.Factory.Create(this, this.RefreshAsync));
+            builder.AddAttribute(++currentSequence, nameof(AutoForm<object>.OnValidSubmit),
+                EventCallback.Factory.Create(this, this.SaveChangesAsync));
+            builder.AddAttribute(++currentSequence, nameof(AutoForm<object>.OnRefresh),
+                EventCallback.Factory.Create(this, this.RefreshAsync));
             builder.CloseComponent();
         }
     }

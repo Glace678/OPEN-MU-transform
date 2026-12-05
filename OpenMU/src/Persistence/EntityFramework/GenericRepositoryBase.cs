@@ -31,7 +31,8 @@ internal abstract class GenericRepositoryBase<T> : IRepository<T>, ILoadByProper
         this._logger = logger;
         this.RepositoryProvider = repositoryProvider;
         using var completeContext = new EntityDataContext();
-        this.FullEntityType = completeContext.Model.FindEntityType(typeof(T)) ?? throw new InvalidOperationException($"{typeof(T)} is not included in the model");
+        this.FullEntityType = completeContext.Model.FindEntityType(typeof(T))
+            ?? throw new InvalidOperationException($"{typeof(T)} is not included in the model");
     }
 
     /// <summary>
@@ -117,10 +118,12 @@ internal abstract class GenericRepositoryBase<T> : IRepository<T>, ILoadByProper
     }
 
     /// <inheritdoc/>
-    public async ValueTask<IEnumerable> LoadByPropertyAsync(IProperty property, object propertyValue, CancellationToken cancellationToken = default)
+    public async ValueTask<IEnumerable> LoadByPropertyAsync(IProperty property, object propertyValue,
+        CancellationToken cancellationToken = default)
     {
         using var context = this.GetContext();
-        var result = (await this.LoadByPropertyInternalAsync(property, propertyValue, context.Context, cancellationToken).ConfigureAwait(false)).OfType<T>().ToList();
+        var result = (await this.LoadByPropertyInternalAsync(property, propertyValue, context.Context,
+            cancellationToken).ConfigureAwait(false)).OfType<T>().ToList();
         await this.LoadDependentDataAsync(result, context.Context, cancellationToken).ConfigureAwait(false);
         return result;
     }
@@ -202,7 +205,8 @@ internal abstract class GenericRepositoryBase<T> : IRepository<T>, ILoadByProper
     /// <param name="loadedObjects">The loaded objects.</param>
     /// <param name="currentContext">The current context with which the objects got loaded. It is necessary to retrieve the foreign key ids.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    protected virtual async ValueTask LoadDependentDataAsync(IEnumerable loadedObjects, DbContext currentContext, CancellationToken cancellationToken)
+    protected virtual async ValueTask LoadDependentDataAsync(IEnumerable loadedObjects, DbContext currentContext,
+        CancellationToken cancellationToken)
     {
         foreach (var obj in loadedObjects)
         {
@@ -217,7 +221,8 @@ internal abstract class GenericRepositoryBase<T> : IRepository<T>, ILoadByProper
     /// <param name="navigation">The navigation.</param>
     /// <param name="context">The context.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    protected virtual async ValueTask LoadCollectionAsync(EntityEntry entityEntry, INavigation navigation, DbContext context, CancellationToken cancellationToken)
+    protected virtual async ValueTask LoadCollectionAsync(EntityEntry entityEntry, INavigation navigation,
+        DbContext context, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -249,7 +254,8 @@ internal abstract class GenericRepositoryBase<T> : IRepository<T>, ILoadByProper
                 var foreignKeyValue = entityEntry.Property(navigation.ForeignKey.PrincipalKey.Properties[0].Name).CurrentValue;
                 if (foreignKeyValue is { })
                 {
-                    var items = await repository.LoadByPropertyAsync(foreignKeyProperty, foreignKeyValue, cancellationToken).ConfigureAwait(false);
+                    var items = await repository.LoadByPropertyAsync(foreignKeyProperty, foreignKeyValue,
+                        cancellationToken).ConfigureAwait(false);
                     foreach (var obj in items)
                     {
                         if (!loadStatusAware.Contains(obj))
@@ -263,7 +269,8 @@ internal abstract class GenericRepositoryBase<T> : IRepository<T>, ILoadByProper
             }
             else
             {
-                this._logger.LogWarning("No repository found which supports loading by foreign key for type {ClrType}.", foreignKeyProperty.DeclaringType.ClrType);
+                this._logger.LogWarning("No repository found which supports loading by foreign key for type {ClrType}.",
+                    foreignKeyProperty.DeclaringType.ClrType);
                 loadStatusAware.LoadingStatus = LoadingStatus.Failed;
             }
         }
@@ -280,7 +287,8 @@ internal abstract class GenericRepositoryBase<T> : IRepository<T>, ILoadByProper
     /// <param name="entityEntry">The entity entry from the context.</param>
     /// <param name="navigation">The navigation property.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    protected virtual async ValueTask LoadNavigationPropertyAsync(EntityEntry entityEntry, IReadOnlyNavigation navigation, CancellationToken cancellationToken)
+    protected virtual async ValueTask LoadNavigationPropertyAsync(EntityEntry entityEntry,
+        IReadOnlyNavigation navigation, CancellationToken cancellationToken)
     {
         if (navigation.ForeignKey.DeclaringEntityType != navigation.DeclaringEntityType)
         {
@@ -313,7 +321,8 @@ internal abstract class GenericRepositoryBase<T> : IRepository<T>, ILoadByProper
 
             if (repository != null)
             {
-                if (!navigation.TrySetClrValue(entityEntry.Entity, await repository.GetByIdAsync(id, cancellationToken).ConfigureAwait(false)))
+                if (!navigation.TrySetClrValue(entityEntry.Entity, await repository.GetByIdAsync(id, cancellationToken)
+                    .ConfigureAwait(false)))
                 {
                     this._logger.LogError("Could not find setter for navigation {Navigation}", navigation);
                 }
@@ -331,16 +340,19 @@ internal abstract class GenericRepositoryBase<T> : IRepository<T>, ILoadByProper
     /// <returns>The context.</returns>
     protected abstract EntityFrameworkContextBase GetContext();
 
-    private async ValueTask<IEnumerable> LoadByPropertyInternalAsync(IProperty property, object propertyValue, DbContext context, CancellationToken cancellationToken)
+    private async ValueTask<IEnumerable> LoadByPropertyInternalAsync(IProperty property, object propertyValue,
+        DbContext context, CancellationToken cancellationToken)
     {
         if (property.ClrType == typeof(Guid))
         {
-            return await context.Set<T>().Where(o => EF.Property<Guid>(o, property.Name) == (Guid)propertyValue).ToListAsync(cancellationToken).ConfigureAwait(false);
+            return await context.Set<T>().Where(o => EF.Property<Guid>(o, property.Name) == (Guid)propertyValue)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
         }
 
         if (property.ClrType == typeof(Guid?))
         {
-            return await context.Set<T>().Where(o => EF.Property<Guid?>(o, property.Name) == (Guid?)propertyValue).ToListAsync(cancellationToken).ConfigureAwait(false);
+            return await context.Set<T>().Where(o => EF.Property<Guid?>(o, property.Name) == (Guid?)propertyValue)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
         }
 
         return Enumerable.Empty<object>();

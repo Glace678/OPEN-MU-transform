@@ -51,10 +51,12 @@ public class GuardianOptionCrafting : SimpleItemCraftingHandler
     }
 
     /// <inheritdoc />
-    protected override async ValueTask<List<Item>> CreateOrModifyResultItemsAsync(IList<CraftingRequiredItemLink> requiredItems, Player player, byte socketSlot, byte successRate)
+    protected override async ValueTask<List<Item>> CreateOrModifyResultItemsAsync(
+        IList<CraftingRequiredItemLink> requiredItems, Player player, byte socketSlot, byte successRate)
     {
         var item = requiredItems.First(i => i.ItemRequirement.Reference == ItemReference && i.Items.Any()).Items.First();
-        foreach (var optionDefinition in item.Definition!.PossibleItemOptions.First(o => o.PossibleOptions.Any(p => p.OptionType == ItemOptionTypes.GuardianOption)).PossibleOptions)
+        foreach (var optionDefinition in item.Definition!.PossibleItemOptions.First(o => o.PossibleOptions.Any(
+            p => p.OptionType == ItemOptionTypes.GuardianOption)).PossibleOptions)
         {
             var optionLink = player.PersistenceContext.CreateNew<ItemOptionLink>();
             optionLink.ItemOption = optionDefinition;

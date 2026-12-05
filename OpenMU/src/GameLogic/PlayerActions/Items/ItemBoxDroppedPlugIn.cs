@@ -64,11 +64,13 @@ public sealed class ItemBoxDroppedPlugIn : IItemDropPlugIn
     {
         if (dropEffect == ItemDropEffect.Swirl)
         {
-            await player.InvokeViewPlugInAsync<IShowEffectPlugIn>(p => p.ShowEffectAsync(player, IShowEffectPlugIn.EffectType.Swirl)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowEffectPlugIn>(p => p.ShowEffectAsync(player,
+                IShowEffectPlugIn.EffectType.Swirl)).ConfigureAwait(false);
         }
         else
         {
-            await player.InvokeViewPlugInAsync<IShowItemDropEffectPlugIn>(p => p.ShowEffectAsync(dropEffect, player.Position)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowItemDropEffectPlugIn>(p => p.ShowEffectAsync(dropEffect,
+                player.Position)).ConfigureAwait(false);
         }
     }
 }

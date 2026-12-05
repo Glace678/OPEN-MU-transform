@@ -32,7 +32,8 @@ public static class ListenerAddressResolver
         if (!IPAddress.TryParse(configuredAddress, out var address)
             || address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
         {
-            throw new InvalidOperationException($"Environment variable {EnvironmentVariableName} must contain an IPv4 address, but was '{configuredAddress}'.");
+            throw new InvalidOperationException(
+                $"Environment variable {EnvironmentVariableName} must contain an IPv4 address, but was '{configuredAddress}'.");
         }
 
         return address;

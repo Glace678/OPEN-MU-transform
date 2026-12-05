@@ -39,7 +39,8 @@ internal class ManyToManyCollectionAdapter<T, TJoin> : ICollection<T>
     /// <param name="rawCollection">The raw collection, which is usually the collection which is mapped by entity framework.</param>
     /// <param name="extractFunction">The function to extract the instance of <typeparamref name="T"/> out of <typeparamref name="TJoin"/>.</param>
     /// <param name="createJoinEntityFunction">The function to create a new join entity.</param>
-    public ManyToManyCollectionAdapter(ICollection<TJoin> rawCollection, Func<TJoin, T> extractFunction, Func<T, TJoin> createJoinEntityFunction)
+    public ManyToManyCollectionAdapter(ICollection<TJoin> rawCollection, Func<TJoin, T> extractFunction, Func<T,
+        TJoin> createJoinEntityFunction)
     {
         this._rawCollection = rawCollection;
         this._createJoinEntityFunction = createJoinEntityFunction;

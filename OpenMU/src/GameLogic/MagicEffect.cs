@@ -28,7 +28,9 @@ public class MagicEffect : AsyncDisposable
             duration,
             definition,
             definition.PowerUpDefinitions
-                .Select(def => new ElementWithTarget(powerUp, def.TargetAttribute ?? throw new InvalidOperationException($"MagicEffectDefinition {definition.GetId()} has no target attribute.")))
+                .Select(def => new ElementWithTarget(powerUp, def.TargetAttribute
+                    ?? throw new InvalidOperationException(
+                    $"MagicEffectDefinition {definition.GetId()} has no target attribute.")))
                 .ToArray())
     {
     }
@@ -111,7 +113,8 @@ public class MagicEffect : AsyncDisposable
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Catching all Exceptions.")]
     private async void OnTimerTimeout(object? state)
     {
         try

@@ -131,7 +131,9 @@ internal sealed class LocalizableString
                 // If the property is not configured properly, then throw a missing member exception
                 if (badlyConfigured)
                 {
-                    var exceptionMessage = string.Format("Localization failed for property '{0}'. '{2}' not found in '{1}'.", this._propertyName, this._resourceType.FullName, this._propertyValue);
+                    var exceptionMessage = string.Format(
+                        "Localization failed for property '{0}'. '{2}' not found in '{1}'.", this._propertyName,
+                        this._resourceType.FullName, this._propertyValue);
                     this._cachedResult = () => throw new InvalidOperationException(exceptionMessage);
                 }
                 else

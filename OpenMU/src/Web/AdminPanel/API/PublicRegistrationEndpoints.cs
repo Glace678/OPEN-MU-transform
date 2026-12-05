@@ -306,7 +306,9 @@ public static class PublicRegistrationEndpoints
 
             if (!guard.IsMaintenanceTokenValid(request?.MaintenanceToken))
             {
-                logger.LogWarning("Rejected a maintenance password reset from {RemoteIp} without a valid maintenance token.", httpContext.Connection.RemoteIpAddress);
+                logger.LogWarning(
+                    "Rejected a maintenance password reset from {RemoteIp} without a valid maintenance token.",
+                    httpContext.Connection.RemoteIpAddress);
                 return Results.Ok(new AccountRegistrationResponse(false, "forbidden", text["ResetForbidden"].Value));
             }
         }
@@ -351,7 +353,8 @@ public static class PublicRegistrationEndpoints
                     return Results.Ok(new AccountRegistrationResponse(false, "recovery_unavailable", text["RecoveryUnavailable"].Value));
                 }
 
-                var replacement = await AccountRecoveryService.ResetAsync(credentials, loginName, recoveryCode, newPassword).ConfigureAwait(false);
+                var replacement = await AccountRecoveryService.ResetAsync(credentials, loginName, recoveryCode,
+                    newPassword).ConfigureAwait(false);
                 if (replacement is null)
                 {
                     guard.RegisterFailedAttempt(loginName, partitionKey);

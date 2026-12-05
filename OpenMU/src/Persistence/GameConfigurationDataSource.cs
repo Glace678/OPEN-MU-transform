@@ -26,5 +26,6 @@ public sealed class GameConfigurationDataSource : DataSourceBase<GameConfigurati
     }
 
     /// <inheritdoc />
-    protected override IReadOnlyDictionary<Type, Func<GameConfiguration, IEnumerable>> TypeToEnumerables => GameConfigurationHelper.Enumerables;
+    protected override IReadOnlyDictionary<Type, Func<GameConfiguration,
+        IEnumerable>> TypeToEnumerables => GameConfigurationHelper.Enumerables;
 }

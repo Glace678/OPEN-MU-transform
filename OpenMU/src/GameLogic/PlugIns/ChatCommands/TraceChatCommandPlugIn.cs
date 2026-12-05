@@ -13,7 +13,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("F22C989B-A2A1-4991-B6C2-658337CC19CE")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.TraceChatCommandPlugIn_Name), Description = nameof(PlugInResources.TraceChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.TraceChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.TraceChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(TraceChatCommandArgs), CharacterStatus.GameMaster)]
 public class TraceChatCommandPlugIn : ChatCommandPlugInBase<TraceChatCommandArgs>
 {

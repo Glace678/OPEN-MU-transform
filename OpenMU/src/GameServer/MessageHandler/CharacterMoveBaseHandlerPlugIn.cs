@@ -63,7 +63,8 @@ internal abstract class CharacterMoveBaseHandlerPlugIn : IPacketHandlerPlugIn
         if (target.X >= currentMap.Terrain.WalkMap.GetLength(0) || target.Y >= currentMap.Terrain.WalkMap.GetLength(1)
             || !currentMap.Terrain.WalkMap[target.X, target.Y])
         {
-            player.Logger.LogWarning("Player {0} attempted to move to unwalkable position {1}. Rubberbanding.", player.SelectedCharacter?.Name, target);
+            player.Logger.LogWarning("Player {0} attempted to move to unwalkable position {1}. Rubberbanding.",
+                player.SelectedCharacter?.Name, target);
             await player.InvokeViewPlugInAsync<IObjectMovedPlugIn>(p => p.ObjectMovedAsync(player, MoveType.Instant)).ConfigureAwait(false);
             return;
         }
@@ -73,7 +74,8 @@ internal abstract class CharacterMoveBaseHandlerPlugIn : IPacketHandlerPlugIn
         var distance = player.Position.EuclideanDistanceTo(target);
         if (distance > maxAllowedStepDistance)
         {
-            player.Logger.LogWarning("Player {0} attempted instant move with delta {1} > {2} to {3}. Rubberbanding.", player.SelectedCharacter?.Name, distance, maxAllowedStepDistance, target);
+            player.Logger.LogWarning("Player {0} attempted instant move with delta {1} > {2} to {3}. Rubberbanding.",
+                player.SelectedCharacter?.Name, distance, maxAllowedStepDistance, target);
             await player.InvokeViewPlugInAsync<IObjectMovedPlugIn>(p => p.ObjectMovedAsync(player, MoveType.Instant)).ConfigureAwait(false);
             return;
         }

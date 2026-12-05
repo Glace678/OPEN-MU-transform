@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for letter delete packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.LetterDeleteHandlerPlugIn_Name), Description = nameof(PlugInResources.LetterDeleteHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.LetterDeleteHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.LetterDeleteHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("3334483b-2de2-47ff-8d74-7407d3ddf15f")]
 internal class LetterDeleteHandlerPlugIn : IPacketHandlerPlugIn
 {
@@ -40,7 +42,8 @@ internal class LetterDeleteHandlerPlugIn : IPacketHandlerPlugIn
 
         if (packet.Span[3] != 0)
         {
-            player.Logger.LogWarning("Player {0} Unknown Letter Delete Request: {1}", player.SelectedCharacter?.Name, packet.Span.AsString());
+            player.Logger.LogWarning("Player {0} Unknown Letter Delete Request: {1}", player.SelectedCharacter?.Name,
+                packet.Span.AsString());
             return;
         }
 

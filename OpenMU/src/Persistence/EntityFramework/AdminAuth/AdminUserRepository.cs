@@ -209,7 +209,8 @@ public class AdminUserRepository : IAdminUserRepository
     }
 
     /// <inheritdoc />
-    public async ValueTask<AdminUser?> GetByNormalizedLoginNameAsync(string normalizedLoginName, CancellationToken cancellationToken = default)
+    public async ValueTask<AdminUser?> GetByNormalizedLoginNameAsync(string normalizedLoginName,
+        CancellationToken cancellationToken = default)
     {
         if (!await this.EnsureStorageAsync(cancellationToken).ConfigureAwait(false))
         {

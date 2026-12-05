@@ -19,7 +19,8 @@ public static class MasterSkillExtensions
     private const short DimensionMaster = 0xB8 >> 3;
     private const short FistMaster = 0xC8 >> 3;
 
-    private static readonly IDictionary<short, IDictionary<short, byte>> SkillNumberToIndex = new SortedDictionary<short, IDictionary<short, byte>>
+    private static readonly IDictionary<short, IDictionary<short,
+        byte>> SkillNumberToIndex = new SortedDictionary<short, IDictionary<short, byte>>
     {
         {
             GrandMasterNumber, new SortedDictionary<short, byte>

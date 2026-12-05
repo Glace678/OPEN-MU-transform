@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IFruitConsumptionResponsePlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.FruitConsumptionResultPlugIn_Name), Description = nameof(PlugInResources.FruitConsumptionResultPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.FruitConsumptionResultPlugIn_Name),
+    Description = nameof(PlugInResources.FruitConsumptionResultPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("0B4D7CA8-181B-4AB5-9522-C826F6311CD8")]
 public class FruitConsumptionResultPlugIn : IFruitConsumptionResponsePlugIn
 {
@@ -30,7 +32,8 @@ public class FruitConsumptionResultPlugIn : IFruitConsumptionResponsePlugIn
     /// <inheritdoc/>
     public async ValueTask ShowResponseAsync(FruitConsumptionResult result, byte statPoints, AttributeDefinition statAttribute)
     {
-        await this._player.Connection.SendFruitConsumptionResponseAsync(Convert(result), statPoints, Convert(statAttribute)).ConfigureAwait(false);
+        await this._player.Connection.SendFruitConsumptionResponseAsync(Convert(result), statPoints,
+            Convert(statAttribute)).ConfigureAwait(false);
     }
 
     private static FruitConsumptionResponse.FruitConsumptionResult Convert(FruitConsumptionResult result)

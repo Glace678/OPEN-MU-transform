@@ -34,7 +34,8 @@ public class GuildChangePublisher : IGuildChangePublisher
     {
         try
         {
-            await this._daprClient.PublishEventAsync("pubsub", nameof(IGameServer.GuildPlayerKickedAsync), playerName).ConfigureAwait(false);
+            await this._daprClient.PublishEventAsync("pubsub", nameof(IGameServer.GuildPlayerKickedAsync), playerName)
+                .ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -60,7 +61,9 @@ public class GuildChangePublisher : IGuildChangePublisher
     {
         try
         {
-            await this._daprClient.InvokeMethodAsync($"gameServer{serverId}", nameof(IGameServer.AssignGuildToPlayerAsync), new GuildMemberAssignArguments(characterName, status)).ConfigureAwait(false);
+            await this._daprClient.InvokeMethodAsync($"gameServer{serverId}",
+                nameof(IGameServer.AssignGuildToPlayerAsync), new GuildMemberAssignArguments(characterName, status))
+                .ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -73,7 +76,8 @@ public class GuildChangePublisher : IGuildChangePublisher
     {
         try
         {
-            await this._daprClient.PublishEventAsync("pubsub", nameof(IGameServer.AllianceCreatedAsync), new AllianceArguments(masterGuildId, memberGuildId)).ConfigureAwait(false);
+            await this._daprClient.PublishEventAsync("pubsub", nameof(IGameServer.AllianceCreatedAsync),
+                new AllianceArguments(masterGuildId, memberGuildId)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -86,7 +90,8 @@ public class GuildChangePublisher : IGuildChangePublisher
     {
         try
         {
-            await this._daprClient.PublishEventAsync("pubsub", nameof(IGameServer.AllianceDisbandedAsync), new AllianceArguments(masterGuildId, memberGuildId)).ConfigureAwait(false);
+            await this._daprClient.PublishEventAsync("pubsub", nameof(IGameServer.AllianceDisbandedAsync),
+                new AllianceArguments(masterGuildId, memberGuildId)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -95,7 +100,8 @@ public class GuildChangePublisher : IGuildChangePublisher
     }
 
     /// <inheritdoc />
-    public async ValueTask GuildHostilityChangedAsync(uint guildIdA, IReadOnlyList<uint> allianceGuildIdsA, uint guildIdB, IReadOnlyList<uint> allianceGuildIdsB, bool created)
+    public async ValueTask GuildHostilityChangedAsync(uint guildIdA, IReadOnlyList<uint> allianceGuildIdsA,
+        uint guildIdB, IReadOnlyList<uint> allianceGuildIdsB, bool created)
     {
         try
         {
@@ -105,7 +111,8 @@ public class GuildChangePublisher : IGuildChangePublisher
                 guildIdB,
                 allianceGuildIdsB.ToArray(),
                 created);
-            await this._daprClient.PublishEventAsync("pubsub", nameof(IGameServer.GuildHostilityChangedAsync), payload).ConfigureAwait(false);
+            await this._daprClient.PublishEventAsync("pubsub", nameof(IGameServer.GuildHostilityChangedAsync), payload)
+                .ConfigureAwait(false);
         }
         catch (Exception ex)
         {

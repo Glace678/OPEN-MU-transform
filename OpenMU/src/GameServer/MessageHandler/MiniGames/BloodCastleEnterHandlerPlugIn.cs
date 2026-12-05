@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for blood castle enter request packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.BloodCastleEnterHandlerPlugIn_Name), Description = nameof(PlugInResources.BloodCastleEnterHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.BloodCastleEnterHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.BloodCastleEnterHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("999D6CC6-7B5C-4D0A-89E5-DFC1A1E482FA")]
 internal class BloodCastleEnterHandlerPlugIn : IPacketHandlerPlugIn
 {
@@ -43,6 +45,7 @@ internal class BloodCastleEnterHandlerPlugIn : IPacketHandlerPlugIn
         BloodCastleEnterRequest request = packet;
         var actualLevel = request.CastleLevel;
         var ticketIndex = request.TicketItemInventoryIndex;
-        await this._enterAction.TryEnterMiniGameAsync(player, MiniGameType.BloodCastle, actualLevel, (byte)ticketIndex).ConfigureAwait(false);
+        await this._enterAction.TryEnterMiniGameAsync(player, MiniGameType.BloodCastle, actualLevel, (byte)ticketIndex)
+            .ConfigureAwait(false);
     }
 }

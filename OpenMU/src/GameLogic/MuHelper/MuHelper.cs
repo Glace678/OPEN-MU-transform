@@ -46,7 +46,8 @@ public class MuHelper : AsyncDisposable
     public MuHelper(Player player)
     {
         this._player = player;
-        this._configuration = this._player.GameContext.FeaturePlugIns.GetPlugIn<MuHelperFeaturePlugIn>()?.Configuration ?? new MuHelperConfiguration();
+        this._configuration = this._player.GameContext.FeaturePlugIns.GetPlugIn<MuHelperFeaturePlugIn>()?.Configuration
+            ?? new MuHelperConfiguration();
     }
 
     /// <summary>
@@ -68,13 +69,15 @@ public class MuHelper : AsyncDisposable
 
         if (this._player.Level < this._configuration.MinLevel)
         {
-            await this._player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MuHelperMinimumLevel), this._configuration.MinLevel).ConfigureAwait(false);
+            await this._player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MuHelperMinimumLevel),
+                this._configuration.MinLevel).ConfigureAwait(false);
             return false;
         }
 
         if (this._player.Level > this._configuration.MaxLevel)
         {
-            await this._player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MuHelperMaximumLevel), this._configuration.MaxLevel).ConfigureAwait(false);
+            await this._player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MuHelperMaximumLevel),
+                this._configuration.MaxLevel).ConfigureAwait(false);
             return false;
         }
 
@@ -83,7 +86,8 @@ public class MuHelper : AsyncDisposable
 
         if (requiredMoney > 0 && !this._player.TryRemoveMoney(requiredMoney))
         {
-            await this._player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MuHelperRequiresMoney), requiredMoney).ConfigureAwait(false);
+            await this._player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MuHelperRequiresMoney), requiredMoney)
+                .ConfigureAwait(false);
             return false;
         }
 
@@ -92,7 +96,8 @@ public class MuHelper : AsyncDisposable
             await this._player.InvokeViewPlugInAsync<IMuHelperStatusUpdatePlugIn>(p => p.StartAsync()).ConfigureAwait(false);
             if (requiredMoney > 0)
             {
-                await this._player.InvokeViewPlugInAsync<IMuHelperStatusUpdatePlugIn>(p => p.ConsumeMoneyAsync((uint)requiredMoney)).ConfigureAwait(false);
+                await this._player.InvokeViewPlugInAsync<IMuHelperStatusUpdatePlugIn>(p => p.ConsumeMoneyAsync(
+                    (uint)requiredMoney)).ConfigureAwait(false);
             }
 
             this._player.Attributes?.AddElement(ActiveElement, Stats.IsMuHelperActive);
@@ -144,7 +149,8 @@ public class MuHelper : AsyncDisposable
         }
         catch (Exception ex)
         {
-            this._player.Logger.LogWarning(ex, "Exception during stopping the mu helper for {CharacterName}: {Error}", this._player.Name, ex.Message);
+            this._player.Logger.LogWarning(ex, "Exception during stopping the mu helper for {CharacterName}: {Error}",
+                this._player.Name, ex.Message);
         }
     }
 
@@ -164,7 +170,8 @@ public class MuHelper : AsyncDisposable
         {
             if (this._configuration.PayInterval <= TimeSpan.Zero)
             {
-                this._player.Logger.LogDebug("MU Helper PayInterval is {PayInterval}. Stopping for {CharacterName}.", this._configuration.PayInterval, this._player.Name);
+                this._player.Logger.LogDebug("MU Helper PayInterval is {PayInterval}. Stopping for {CharacterName}.",
+                    this._configuration.PayInterval, this._player.Name);
                 return;
             }
 
@@ -208,7 +215,8 @@ public class MuHelper : AsyncDisposable
 
         if (this._player.TryRemoveMoney(amount))
         {
-            await this._player.InvokeViewPlugInAsync<IMuHelperStatusUpdatePlugIn>(p => p.ConsumeMoneyAsync((uint)amount)).ConfigureAwait(false);
+            await this._player.InvokeViewPlugInAsync<IMuHelperStatusUpdatePlugIn>(p => p.ConsumeMoneyAsync(
+                (uint)amount)).ConfigureAwait(false);
             return true;
         }
 
@@ -238,7 +246,8 @@ public class MuHelper : AsyncDisposable
         }
         catch (Exception ex)
         {
-            this._player.Logger.LogWarning(ex, "Exception during stopping the mu helper for {CharacterName}: {Error}", this._player.Name, ex.Message);
+            this._player.Logger.LogWarning(ex, "Exception during stopping the mu helper for {CharacterName}: {Error}",
+                this._player.Name, ex.Message);
         }
     }
 }

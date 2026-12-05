@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// which forwards defense-structure operation results to the game client.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeNpcOperationResultPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeNpcOperationResultPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeNpcOperationResultPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeNpcOperationResultPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("5B2289ED-05A9-49C0-90C0-33554E043E5F")]
 public class CastleSiegeNpcOperationResultPlugIn : ICastleSiegeNpcOperationResultPlugIn
 {

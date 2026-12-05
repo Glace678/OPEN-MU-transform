@@ -20,7 +20,9 @@ using MUnique.OpenMU.PlugIns;
 /// The implementation of the <see cref="INewPlayersInScopePlugIn"/> which is forwarding everything to the game client of version 0.75 with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.NewPlayersInScopePlugIn075_Name), Description = nameof(PlugInResources.NewPlayersInScopePlugIn075_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.NewPlayersInScopePlugIn075_Name),
+    Description = nameof(PlugInResources.NewPlayersInScopePlugIn075_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("1B68C660-34DD-4733-834D-DEE8DC1517D3")]
 [MinimumClient(0, 75, ClientLanguage.Invariant)]
 public class NewPlayersInScopePlugIn075 : INewPlayersInScopePlugIn
@@ -68,7 +70,8 @@ public class NewPlayersInScopePlugIn075 : INewPlayersInScopePlugIn
 
         if (guildPlayers != null)
         {
-            await this._player.InvokeViewPlugInAsync<IAssignPlayersToGuildPlugIn>(p => p.AssignPlayersToGuildAsync(guildPlayers, true)).ConfigureAwait(false);
+            await this._player.InvokeViewPlugInAsync<IAssignPlayersToGuildPlugIn>(p => p.AssignPlayersToGuildAsync(
+                guildPlayers, true)).ConfigureAwait(false);
         }
     }
 

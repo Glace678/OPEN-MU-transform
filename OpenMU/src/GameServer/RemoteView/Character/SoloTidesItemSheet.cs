@@ -90,8 +90,10 @@ internal static partial class SoloTidesBudgetSheet
         {
             foreach (var power in Power.GetPowerUps(preview, attrs)) applied.Add(power);
             var common = attrs[Stats.PhysicalBaseDmg];
-            values[0] = (int)(common + attrs[Stats.MinimumPhysBaseDmgByWeapon] + attrs[Stats.MinPhysBaseDmgByRightWeapon] + attrs[Stats.MinimumPhysBaseDmg]);
-            values[1] = (int)(common + attrs[Stats.MaximumPhysBaseDmgByWeapon] + attrs[Stats.MaxPhysBaseDmgByRightWeapon] + attrs[Stats.MaximumPhysBaseDmg]);
+            values[0] = (int)(common + attrs[Stats.MinimumPhysBaseDmgByWeapon]
+                + attrs[Stats.MinPhysBaseDmgByRightWeapon] + attrs[Stats.MinimumPhysBaseDmg]);
+            values[1] = (int)(common + attrs[Stats.MaximumPhysBaseDmgByWeapon]
+                + attrs[Stats.MaxPhysBaseDmgByRightWeapon] + attrs[Stats.MaximumPhysBaseDmg]);
             values[2] = (int)(attrs[Stats.DefenseBase] + attrs[Stats.DefenseShield]);
         }
         finally

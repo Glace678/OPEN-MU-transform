@@ -65,7 +65,8 @@ public class AttributeRelationship
     /// <param name="inputOperand">The multiplier.</param>
     /// <param name="inputAttribute">The input attribute.</param>
     /// <param name="aggregateType">The type of the aggregate on the <paramref name="targetAttribute"/>.</param>
-    public AttributeRelationship(AttributeDefinition targetAttribute, float inputOperand, AttributeDefinition inputAttribute, AggregateType aggregateType = AggregateType.AddRaw)
+    public AttributeRelationship(AttributeDefinition targetAttribute, float inputOperand,
+        AttributeDefinition inputAttribute, AggregateType aggregateType = AggregateType.AddRaw)
         : this(targetAttribute, inputOperand, inputAttribute, InputOperator.Multiply, default, aggregateType)
     {
     }
@@ -77,7 +78,8 @@ public class AttributeRelationship
     /// <param name="inputOperand">The multiplier.</param>
     /// <param name="inputAttribute">The input attribute.</param>
     /// <param name="aggregateType">The type of the aggregate on the <paramref name="targetAttribute"/>.</param>
-    public AttributeRelationship(AttributeDefinition targetAttribute, AttributeDefinition inputOperand, AttributeDefinition inputAttribute, AggregateType aggregateType = AggregateType.AddRaw)
+    public AttributeRelationship(AttributeDefinition targetAttribute, AttributeDefinition inputOperand,
+        AttributeDefinition inputAttribute, AggregateType aggregateType = AggregateType.AddRaw)
         : this(targetAttribute, 1, inputAttribute, InputOperator.Multiply, inputOperand, aggregateType)
     {
     }
@@ -91,7 +93,9 @@ public class AttributeRelationship
     /// <param name="inputOperator">The input operator.</param>
     /// <param name="operandAttribute">The operand attribute.</param>
     /// <param name="aggregateType">The type of the aggregate on the <paramref name="targetAttribute"/>.</param>
-    public AttributeRelationship(AttributeDefinition targetAttribute, float inputOperand, AttributeDefinition inputAttribute, InputOperator inputOperator, AttributeDefinition? operandAttribute = null, AggregateType aggregateType = AggregateType.AddRaw)
+    public AttributeRelationship(AttributeDefinition targetAttribute, float inputOperand,
+        AttributeDefinition inputAttribute, InputOperator inputOperator, AttributeDefinition? operandAttribute = null,
+        AggregateType aggregateType = AggregateType.AddRaw)
     {
         this.InputOperand = inputOperand;
         this.InputOperator = inputOperator;

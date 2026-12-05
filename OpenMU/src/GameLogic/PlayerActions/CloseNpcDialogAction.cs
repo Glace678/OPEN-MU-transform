@@ -28,7 +28,8 @@ public class CloseNpcDialogAction
             && !await inventory.TryTakeAllAsync(craftingStorage).ConfigureAwait(false))
         {
             await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.InventoryFull)).ConfigureAwait(false);
-            await player.InvokeViewPlugInAsync<IOpenNpcWindowPlugIn>(p => p.OpenNpcWindowAsync(npc.Definition.NpcWindow)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IOpenNpcWindowPlugIn>(p => p.OpenNpcWindowAsync(
+                npc.Definition.NpcWindow)).ConfigureAwait(false);
             return;
         }
 

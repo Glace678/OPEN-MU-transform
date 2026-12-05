@@ -41,7 +41,8 @@ public abstract class NotifyableInputBase<TValue> : InputBase<TValue>
         this.NotificationService.PropertyChanged -= this.OnPropertyChanged;
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Catching all Exceptions.")]
     private async void OnPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
         try

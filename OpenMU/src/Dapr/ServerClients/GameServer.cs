@@ -36,7 +36,8 @@ public class GameServer : IGameServer
         {
             try
             {
-                this.ConfigurationId = await this._client.InvokeMethodAsync<Guid>(this._targetAppId, $"get{nameof(this.ConfigurationId)}").ConfigureAwait(false);
+                this.ConfigurationId = await this._client.InvokeMethodAsync<Guid>(this._targetAppId,
+                    $"get{nameof(this.ConfigurationId)}").ConfigureAwait(false);
             }
             catch
             {
@@ -63,7 +64,8 @@ public class GameServer : IGameServer
     public ServerType Type => ServerType.GameServer;
 
     /// <inheritdoc />
-    public ServerState ServerState => this._client.InvokeMethodAsync<ServerState>(this._targetAppId, nameof(this.ServerState)).WaitAndUnwrapException();
+    public ServerState ServerState => this._client.InvokeMethodAsync<ServerState>(this._targetAppId,
+        nameof(this.ServerState)).WaitAndUnwrapException();
 
     /// <inheritdoc />
     public int MaximumConnections { get; } // TODO
@@ -98,13 +100,15 @@ public class GameServer : IGameServer
     /// <inheritdoc />
     public async ValueTask GuildChatMessageAsync(uint guildId, string sender, string message)
     {
-        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.GuildChatMessageAsync), new GuildMessageArguments(guildId, sender, message)).ConfigureAwait(false);
+        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.GuildChatMessageAsync),
+            new GuildMessageArguments(guildId, sender, message)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async ValueTask AllianceChatMessageAsync(uint guildId, string sender, string message)
     {
-        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.AllianceChatMessageAsync), new GuildMessageArguments(guildId, sender, message)).ConfigureAwait(false);
+        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.AllianceChatMessageAsync),
+            new GuildMessageArguments(guildId, sender, message)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -122,13 +126,15 @@ public class GameServer : IGameServer
     /// <inheritdoc />
     public async ValueTask AssignGuildToPlayerAsync(string characterName, GuildMemberStatus guildStatus)
     {
-        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.AssignGuildToPlayerAsync), new GuildMemberAssignArguments(characterName, guildStatus)).ConfigureAwait(false);
+        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.AssignGuildToPlayerAsync),
+            new GuildMemberAssignArguments(characterName, guildStatus)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async ValueTask PlayerAlreadyLoggedInAsync(byte serverId, string loginName)
     {
-        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.PlayerAlreadyLoggedInAsync), new PlayerLoggedInArguments(serverId, loginName)).ConfigureAwait(false);
+        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.PlayerAlreadyLoggedInAsync),
+            new PlayerLoggedInArguments(serverId, loginName)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -140,66 +146,77 @@ public class GameServer : IGameServer
     /// <inheritdoc />
     public async ValueTask InitializeMessengerAsync(MessengerInitializationData initializationData)
     {
-        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.InitializeMessengerAsync), initializationData).ConfigureAwait(false);
+        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.InitializeMessengerAsync),
+            initializationData).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async ValueTask SendGlobalMessageAsync(string message, MessageType messageType)
     {
-        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.SendGlobalMessageAsync), new MessageArguments(message, messageType)).ConfigureAwait(false);
+        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.SendGlobalMessageAsync),
+            new MessageArguments(message, messageType)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async ValueTask FriendRequestAsync(string requester, string receiver)
     {
-        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.FriendRequestAsync), new RequestArguments(requester, receiver)).ConfigureAwait(false);
+        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.FriendRequestAsync),
+            new RequestArguments(requester, receiver)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async ValueTask FriendOnlineStateChangedAsync(string player, string friend, int serverId)
     {
         // TODO: Use PubSub!
-        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.FriendOnlineStateChangedAsync), new FriendOnlineStateChangedArguments(player, friend, serverId)).ConfigureAwait(false);
+        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.FriendOnlineStateChangedAsync),
+            new FriendOnlineStateChangedArguments(player, friend, serverId)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async ValueTask ChatRoomCreatedAsync(ChatServerAuthenticationInfo playerAuthenticationInfo, string friendName)
     {
-        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.ChatRoomCreatedAsync), new ChatRoomCreationArguments(playerAuthenticationInfo, friendName)).ConfigureAwait(false);
+        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.ChatRoomCreatedAsync),
+            new ChatRoomCreationArguments(playerAuthenticationInfo, friendName)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async ValueTask<bool> DisconnectPlayerAsync(string playerName)
     {
-        return await this._client.InvokeMethodAsync<string, bool>(this._targetAppId, nameof(this.DisconnectPlayerAsync), playerName).ConfigureAwait(false);
+        return await this._client.InvokeMethodAsync<string, bool>(this._targetAppId, nameof(this.DisconnectPlayerAsync),
+            playerName).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async ValueTask<bool> DisconnectAccountAsync(string playerName)
     {
-        return await this._client.InvokeMethodAsync<string, bool>(this._targetAppId, nameof(this.DisconnectAccountAsync), playerName).ConfigureAwait(false);
+        return await this._client.InvokeMethodAsync<string, bool>(this._targetAppId,
+            nameof(this.DisconnectAccountAsync), playerName).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async ValueTask<bool> BanPlayerAsync(string playerName)
     {
-        return await this._client.InvokeMethodAsync<string, bool>(this._targetAppId, nameof(this.BanPlayerAsync), playerName).ConfigureAwait(false);
+        return await this._client.InvokeMethodAsync<string, bool>(this._targetAppId, nameof(this.BanPlayerAsync),
+            playerName).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async ValueTask AllianceCreatedAsync(uint masterGuildId, uint memberGuildId)
     {
-        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.AllianceCreatedAsync), new AllianceArguments(masterGuildId, memberGuildId)).ConfigureAwait(false);
+        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.AllianceCreatedAsync),
+            new AllianceArguments(masterGuildId, memberGuildId)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async ValueTask AllianceDisbandedAsync(uint masterGuildId, uint memberGuildId)
     {
-        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.AllianceDisbandedAsync), new AllianceArguments(masterGuildId, memberGuildId)).ConfigureAwait(false);
+        await this._client.InvokeMethodAsync(this._targetAppId, nameof(this.AllianceDisbandedAsync),
+            new AllianceArguments(masterGuildId, memberGuildId)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async ValueTask GuildHostilityChangedAsync(uint guildIdA, IReadOnlyList<uint> allianceGuildIdsA, uint guildIdB, IReadOnlyList<uint> allianceGuildIdsB, bool created)
+    public async ValueTask GuildHostilityChangedAsync(uint guildIdA, IReadOnlyList<uint> allianceGuildIdsA,
+        uint guildIdB, IReadOnlyList<uint> allianceGuildIdsB, bool created)
     {
         var payload = new GuildHostilityChangedArguments(
             guildIdA,

@@ -56,7 +56,8 @@ public static class ConnectionConfigurator
     /// </summary>
     public static bool IsInitialized => Volatile.Read(ref _provider) is not null;
 
-    private static IDatabaseConnectionSettingProvider Provider => Volatile.Read(ref _provider) ?? throw new InvalidOperationException("Call Initialize before.");
+    private static IDatabaseConnectionSettingProvider Provider => Volatile.Read(ref _provider)
+        ?? throw new InvalidOperationException("Call Initialize before.");
 
     /// <summary>
     /// Initializes this instance.

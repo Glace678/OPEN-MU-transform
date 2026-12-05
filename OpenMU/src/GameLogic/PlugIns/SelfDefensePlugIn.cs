@@ -13,9 +13,11 @@ using MUnique.OpenMU.PlugIns;
 /// Updates the state of the active self defenses on every second and every hit.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.SelfDefensePlugIn_Name), Description = nameof(PlugInResources.SelfDefensePlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.SelfDefensePlugIn_Name), Description = nameof(
+    PlugInResources.SelfDefensePlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("BA4753EA-4D2B-488C-BB6B-4A127E28630A")]
-public class SelfDefensePlugIn : IPeriodicTaskPlugIn, IAttackableGotHitPlugIn, ISupportCustomConfiguration<SelfDefensePlugInConfiguration>, ISupportDefaultCustomConfiguration
+public class SelfDefensePlugIn : IPeriodicTaskPlugIn, IAttackableGotHitPlugIn,
+    ISupportCustomConfiguration<SelfDefensePlugInConfiguration>, ISupportDefaultCustomConfiguration
 {
     /// <inheritdoc />
     public SelfDefensePlugInConfiguration? Configuration { get; set; }
@@ -112,13 +114,17 @@ public class SelfDefensePlugIn : IPeriodicTaskPlugIn, IAttackableGotHitPlugIn, I
 
     private async ValueTask BeginSelfDefenseAsync(Player attacker, Player defender)
     {
-        await defender.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.SelfDefenseInitiatedFormat), attacker.Name, defender.Name).ConfigureAwait(false);
-        await attacker.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.SelfDefenseInitiatedFormat), attacker.Name, defender.Name).ConfigureAwait(false);
+        await defender.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.SelfDefenseInitiatedFormat), attacker.Name,
+            defender.Name).ConfigureAwait(false);
+        await attacker.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.SelfDefenseInitiatedFormat), attacker.Name,
+            defender.Name).ConfigureAwait(false);
     }
 
     private async ValueTask EndSelfDefenseAsync(Player attacker, Player defender)
     {
-        await defender.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.SelfDefenseDiminishesFormat), defender.Name, attacker.Name).ConfigureAwait(false);
-        await attacker.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.SelfDefenseDiminishesFormat), defender.Name, attacker.Name).ConfigureAwait(false);
+        await defender.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.SelfDefenseDiminishesFormat), defender.Name,
+            attacker.Name).ConfigureAwait(false);
+        await attacker.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.SelfDefenseDiminishesFormat), defender.Name,
+            attacker.Name).ConfigureAwait(false);
     }
 }

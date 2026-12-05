@@ -32,7 +32,9 @@ public class ConnectServerContainer : ServerContainerBase, IEnumerable<IConnectS
     /// <param name="logger">The logger.</param>
     /// <param name="connectServerFactory">The connect server factory.</param>
     /// <param name="setupService">The setup service.</param>
-    public ConnectServerContainer(IList<IManageableServer> servers, IPersistenceContextProvider persistenceContextProvider, ILogger<ConnectServerContainer> logger, ConnectServerFactory connectServerFactory, SetupService setupService)
+    public ConnectServerContainer(IList<IManageableServer> servers,
+        IPersistenceContextProvider persistenceContextProvider, ILogger<ConnectServerContainer> logger,
+        ConnectServerFactory connectServerFactory, SetupService setupService)
         : base(setupService, logger)
     {
         this._servers = servers;
@@ -48,7 +50,9 @@ public class ConnectServerContainer : ServerContainerBase, IEnumerable<IConnectS
             .GetByIdAsync<ConnectServerDefinition>(connectServerDefinitionId)
             .ConfigureAwait(false);
 
-        var newConnectServer = this.InitializeConnectServer(definition ?? throw new InvalidOperationException($"ConnectServerDefinition with id {connectServerDefinitionId} was not found."));
+        var newConnectServer = this.InitializeConnectServer(definition
+            ?? throw new InvalidOperationException(
+            $"ConnectServerDefinition with id {connectServerDefinitionId} was not found."));
         if (this._observers.TryGetValue(definition.Client!, out var observer))
         {
             observer.PullRegistrations(newConnectServer);
@@ -60,7 +64,8 @@ public class ConnectServerContainer : ServerContainerBase, IEnumerable<IConnectS
     {
         var connectServer = this._connectServers
             .FirstOrDefault(server => server.ConfigurationId == connectServerDefinitionId)
-                            ?? throw new InvalidOperationException($"ConnectServer with Definition with id {connectServerDefinitionId} was not found.");
+                            ?? throw new InvalidOperationException(
+                                $"ConnectServer with Definition with id {connectServerDefinitionId} was not found.");
         await connectServer.StopAsync(default).ConfigureAwait(false);
         foreach (var observer in this._observers.Values)
         {
@@ -114,7 +119,8 @@ public class ConnectServerContainer : ServerContainerBase, IEnumerable<IConnectS
     protected override async Task StartInnerAsync(CancellationToken cancellationToken)
     {
         using var persistenceContext = this._persistenceContextProvider.CreateNewConfigurationContext();
-        foreach (var connectServerDefinition in await persistenceContext.GetAsync<ConnectServerDefinition>(cancellationToken).ConfigureAwait(false))
+        foreach (var connectServerDefinition in await persistenceContext.GetAsync<ConnectServerDefinition>(
+            cancellationToken).ConfigureAwait(false))
         {
             this.InitializeConnectServer(connectServerDefinition);
         }

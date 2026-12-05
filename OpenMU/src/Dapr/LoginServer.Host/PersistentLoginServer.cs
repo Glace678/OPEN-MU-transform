@@ -45,7 +45,8 @@ public sealed class PersistentLoginServer : ILoginServer
         var indexName = $"serverindex-{serverId}";
         for (int attempt = 0; attempt < MaxAttempts; attempt++)
         {
-            var (serverIndex, eTag) = await this._daprClient.GetStateAndETagAsync<HashSet<string>>(StoreName, indexName, ConsistencyMode.Strong).ConfigureAwait(false);
+            var (serverIndex, eTag) = await this._daprClient.GetStateAndETagAsync<HashSet<string>>(StoreName, indexName,
+                ConsistencyMode.Strong).ConfigureAwait(false);
             if (serverIndex is null || serverIndex.Count == 0)
             {
                 return;
@@ -80,7 +81,8 @@ public sealed class PersistentLoginServer : ILoginServer
     {
         try
         {
-            var (currentServerId, eTag) = await this._daprClient.GetStateAndETagAsync<int?>(StoreName, accountName, ConsistencyMode.Strong).ConfigureAwait(false);
+            var (currentServerId, eTag) = await this._daprClient.GetStateAndETagAsync<int?>(StoreName, accountName,
+                ConsistencyMode.Strong).ConfigureAwait(false);
             if (currentServerId is >= 0)
             {
                 return false;
@@ -92,11 +94,14 @@ public sealed class PersistentLoginServer : ILoginServer
                 // We never want to have the same account logged in twice, because that may lead to game mechanic exploits.
                 if (firstWriteAttempt >= MaximumFirstWriteRetries)
                 {
-                    this._logger.LogError("Could not obtain an eTag for first login of account {0} after {1} attempts; aborting to avoid unbounded recursion.", accountName, MaximumFirstWriteRetries);
+                    this._logger.LogError(
+                        "Could not obtain an eTag for first login of account {0} after {1} attempts; aborting to avoid unbounded recursion.", accountName, MaximumFirstWriteRetries);
                     return false;
                 }
 
-                await this._daprClient.SaveStateAsync<int?>(StoreName, accountName, OfflineServerId, new StateOptions { Concurrency = ConcurrencyMode.FirstWrite, Consistency = ConsistencyMode.Strong }).ConfigureAwait(false);
+                await this._daprClient.SaveStateAsync<int?>(StoreName, accountName, OfflineServerId,
+                    new StateOptions { Concurrency = ConcurrencyMode.FirstWrite, Consistency = ConsistencyMode.Strong })
+                    .ConfigureAwait(false);
                 return await this.TryLoginAsync(accountName, serverId, firstWriteAttempt + 1).ConfigureAwait(false);
             }
 
@@ -135,7 +140,8 @@ public sealed class PersistentLoginServer : ILoginServer
     {
         try
         {
-            var (currentServerId, eTag) = await this._daprClient.GetStateAndETagAsync<int?>(StoreName, accountName, ConsistencyMode.Strong).ConfigureAwait(false);
+            var (currentServerId, eTag) = await this._daprClient.GetStateAndETagAsync<int?>(StoreName, accountName,
+                ConsistencyMode.Strong).ConfigureAwait(false);
             if (currentServerId != serverId)
             {
                 this._logger.LogWarning(
@@ -148,7 +154,8 @@ public sealed class PersistentLoginServer : ILoginServer
 
             if (!await this._daprClient.TrySaveStateAsync<int?>(StoreName, accountName, OfflineServerId, eTag).ConfigureAwait(false))
             {
-                this._logger.LogWarning("LogOff CAS failed for account {0} on server {1}; state changed concurrently.", accountName, serverId);
+                this._logger.LogWarning("LogOff CAS failed for account {0} on server {1}; state changed concurrently.",
+                    accountName, serverId);
                 return;
             }
 
@@ -200,7 +207,8 @@ public sealed class PersistentLoginServer : ILoginServer
         for (int attempt = 0; attempt < MaxAttempts; attempt++)
         {
             var indexName = $"serverindex-{serverId}";
-            var (serverIndex, eTag) = await this._daprClient.GetStateAndETagAsync<HashSet<string>>(StoreName, indexName, ConsistencyMode.Strong).ConfigureAwait(false);
+            var (serverIndex, eTag) = await this._daprClient.GetStateAndETagAsync<HashSet<string>>(StoreName, indexName,
+                ConsistencyMode.Strong).ConfigureAwait(false);
             if (serverIndex is null)
             {
                 serverIndex = new HashSet<string> { accountName };
@@ -231,7 +239,8 @@ public sealed class PersistentLoginServer : ILoginServer
         var indexName = $"serverindex-{serverId}";
         for (int attempt = 0; attempt < MaxAttempts; attempt++)
         {
-            var (serverIndex, eTag) = await this._daprClient.GetStateAndETagAsync<HashSet<string>>(StoreName, indexName, ConsistencyMode.Strong).ConfigureAwait(false);
+            var (serverIndex, eTag) = await this._daprClient.GetStateAndETagAsync<HashSet<string>>(StoreName, indexName,
+                ConsistencyMode.Strong).ConfigureAwait(false);
             if (serverIndex is null || !serverIndex.Remove(accountName))
             {
                 return;
@@ -243,7 +252,8 @@ public sealed class PersistentLoginServer : ILoginServer
             }
         }
 
-        this._logger.LogError("Failed to remove account {0} from the index of server {1} after {2} attempts.", accountName, serverId, MaxAttempts);
+        this._logger.LogError("Failed to remove account {0} from the index of server {1} after {2} attempts.",
+            accountName, serverId, MaxAttempts);
     }
 
     private async Task ResetAccountToOfflineAsync(string accountName, byte expectedServerId)
@@ -262,7 +272,8 @@ public sealed class PersistentLoginServer : ILoginServer
                     return;
                 }
 
-                if (await this._daprClient.TrySaveStateAsync<int?>(StoreName, accountName, OfflineServerId, currentETag).ConfigureAwait(false))
+                if (await this._daprClient.TrySaveStateAsync<int?>(StoreName, accountName, OfflineServerId, currentETag)
+                    .ConfigureAwait(false))
                 {
                     return;
                 }
@@ -284,7 +295,8 @@ public sealed class PersistentLoginServer : ILoginServer
         {
             for (int attempt = 0; attempt < MaxAttempts; attempt++)
             {
-                var (currentServerId, eTag) = await this._daprClient.GetStateAndETagAsync<int?>(StoreName, accountName, ConsistencyMode.Strong).ConfigureAwait(false);
+                var (currentServerId, eTag) = await this._daprClient.GetStateAndETagAsync<int?>(StoreName, accountName,
+                    ConsistencyMode.Strong).ConfigureAwait(false);
                 if (currentServerId != expectedServerId)
                 {
                     // Already offline or logged in on another server. Never clear

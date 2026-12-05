@@ -21,7 +21,8 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="INewPlayersInScopePlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.NewPlayersInScopePlugIn_Name), Description = nameof(PlugInResources.NewPlayersInScopePlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.NewPlayersInScopePlugIn_Name),
+    Description = nameof(PlugInResources.NewPlayersInScopePlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("4cd64537-ae5f-4030-bca1-7fa30ebff6c6")]
 [MinimumClient(5, 0, ClientLanguage.Invariant)]
 public class NewPlayersInScopePlugIn : INewPlayersInScopePlugIn
@@ -49,12 +50,14 @@ public class NewPlayersInScopePlugIn : INewPlayersInScopePlugIn
 
         if (shopPlayers != null)
         {
-            await this.Player.InvokeViewPlugInAsync<IShowShopsOfPlayersPlugIn>(p => p.ShowShopsOfPlayersAsync(shopPlayers)).ConfigureAwait(false);
+            await this.Player.InvokeViewPlugInAsync<IShowShopsOfPlayersPlugIn>(p => p.ShowShopsOfPlayersAsync(
+                shopPlayers)).ConfigureAwait(false);
         }
 
         if (guildPlayers != null)
         {
-            await this.Player.InvokeViewPlugInAsync<IAssignPlayersToGuildPlugIn>(p => p.AssignPlayersToGuildAsync(guildPlayers, true)).ConfigureAwait(false);
+            await this.Player.InvokeViewPlugInAsync<IAssignPlayersToGuildPlugIn>(p => p.AssignPlayersToGuildAsync(
+                guildPlayers, true)).ConfigureAwait(false);
         }
     }
 
@@ -83,7 +86,8 @@ public class NewPlayersInScopePlugIn : INewPlayersInScopePlugIn
             var appearanceSerializer = this.Player.AppearanceSerializer;
             var activeEffects = newPlayer.MagicEffectList.VisibleEffects;
             const int estimatedEffectsPerPlayer = 5;
-            var estimatedSizePerCharacter = AddCharactersToScope.CharacterData.GetRequiredSize(Math.Max(estimatedEffectsPerPlayer, activeEffects.Count));
+            var estimatedSizePerCharacter = AddCharactersToScope.CharacterData.GetRequiredSize(Math.Max(
+                estimatedEffectsPerPlayer, activeEffects.Count));
             var estimatedSize = AddCharactersToScope.GetRequiredSize(1, estimatedSizePerCharacter);
 
             var span = connection.Output.GetSpan(estimatedSize)[..estimatedSize];
@@ -135,7 +139,8 @@ public class NewPlayersInScopePlugIn : INewPlayersInScopePlugIn
         await connection.SendAsync(Write).ConfigureAwait(false);
     }
 
-    private async ValueTask<(IList<Player>? ShopPlayers, IList<Player>? GuildPlayers)> SendCharactersAsync(IEnumerable<Player> newPlayers, bool isSpawned)
+    private async ValueTask<(IList<Player>? ShopPlayers, IList<Player>? GuildPlayers)> SendCharactersAsync(
+        IEnumerable<Player> newPlayers, bool isSpawned)
     {
         IList<Player>? shopPlayers = null;
         IList<Player>? guildPlayers = null;

@@ -15,9 +15,13 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("1E895A6F-3056-4A78-BA64-96E24363B8BC")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ClearInventoryChatCommandPlugIn_Name), Description = nameof(PlugInResources.ClearInventoryChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ClearInventoryChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.ClearInventoryChatCommandPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(Arguments), MinimumStatus)]
-public class ClearInventoryChatCommandPlugIn : ChatCommandPlugInBase<ClearInventoryChatCommandPlugIn.Arguments>, ISupportCustomConfiguration<ClearInventoryChatCommandPlugIn.ClearInventoryConfiguration>, ISupportDefaultCustomConfiguration, IDisabledByDefault
+public class ClearInventoryChatCommandPlugIn : ChatCommandPlugInBase<ClearInventoryChatCommandPlugIn.Arguments>,
+    ISupportCustomConfiguration<ClearInventoryChatCommandPlugIn.ClearInventoryConfiguration>,
+    ISupportDefaultCustomConfiguration, IDisabledByDefault
 {
     private const string Command = "/clearinv";
     private const CharacterStatus MinimumStatus = CharacterStatus.Normal;
@@ -59,7 +63,8 @@ public class ClearInventoryChatCommandPlugIn : ChatCommandPlugInBase<ClearInvent
                 if (targetPlayer?.SelectedCharacter is null ||
                     !targetPlayer.SelectedCharacter.Name.Equals(characterName, StringComparison.OrdinalIgnoreCase))
                 {
-                    await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.CharacterNotFound), characterName).ConfigureAwait(false);
+                    await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.CharacterNotFound), characterName)
+                        .ConfigureAwait(false);
                     return;
                 }
             }
@@ -73,7 +78,8 @@ public class ClearInventoryChatCommandPlugIn : ChatCommandPlugInBase<ClearInvent
         if (!isGameMaster && configuration.RequireConfirmation)
         {
             var playerId = selectedCharacter!.Id;
-            if (!this.pendingConfirmations.TryGetValue(playerId, out var confirmationTime) || (DateTime.UtcNow - confirmationTime).TotalSeconds > ConfirmationTimeoutSeconds)
+            if (!this.pendingConfirmations.TryGetValue(playerId, out var confirmationTime)
+                || (DateTime.UtcNow - confirmationTime).TotalSeconds > ConfirmationTimeoutSeconds)
             {
                 this.pendingConfirmations[playerId] = DateTime.UtcNow;
                 if (configuration.ConfirmationMessage.GetTranslation(player.Culture) is { Length: > 0 } message)
@@ -137,31 +143,42 @@ public class ClearInventoryChatCommandPlugIn : ChatCommandPlugInBase<ClearInvent
         /// <summary>
         /// Gets or sets the character name to clear inventory for (GM only).
         /// </summary>
-        [Display(ResourceType = typeof(PlugInResources), Name = nameof(PlugInResources.ClearInventoryConfiguration_MoneyCost_Name), Description = nameof(PlugInResources.ClearInventoryConfiguration_MoneyCost_Description))]
+        [Display(ResourceType = typeof(PlugInResources), Name = nameof(
+            PlugInResources.ClearInventoryConfiguration_MoneyCost_Name),
+            Description = nameof(PlugInResources.ClearInventoryConfiguration_MoneyCost_Description))]
         public int MoneyCost { get; set; }
 
         /// <summary>
         /// Gets or sets a value indicating whether the player needs to run the command again within 10 seconds to confirm the inventory clearing (excluding GM).
         /// </summary>
-        [Display(ResourceType = typeof(PlugInResources), Name = nameof(PlugInResources.ClearInventoryConfiguration_RequireConfirmation_Name), Description = nameof(PlugInResources.ClearInventoryConfiguration_RequireConfirmation_Description))]
+        [Display(ResourceType = typeof(PlugInResources), Name = nameof(
+            PlugInResources.ClearInventoryConfiguration_RequireConfirmation_Name),
+            Description = nameof(PlugInResources.ClearInventoryConfiguration_RequireConfirmation_Description))]
         public bool RequireConfirmation { get; set; } = true;
 
         /// <summary>
         /// Gets or sets the message to show the confirmation message.
         /// </summary>
-        [Display(ResourceType = typeof(PlugInResources), Name = nameof(PlugInResources.ClearInventoryConfiguration_ConfirmationMessage_Name), Description = nameof(PlugInResources.ClearInventoryConfiguration_ConfirmationMessage_Description))]
-        public LocalizedString ConfirmationMessage { get; set; } = "Confirmation: run again within 10 seconds to confirm inventory clearing";
+        [Display(ResourceType = typeof(PlugInResources), Name = nameof(
+            PlugInResources.ClearInventoryConfiguration_ConfirmationMessage_Name),
+            Description = nameof(PlugInResources.ClearInventoryConfiguration_ConfirmationMessage_Description))]
+        public LocalizedString ConfirmationMessage { get; set; } =
+            "Confirmation: run again within 10 seconds to confirm inventory clearing";
 
         /// <summary>
         /// Gets or sets the message to show when the player does not have enough money to run the command.
         /// </summary>
-        [Display(ResourceType = typeof(PlugInResources), Name = nameof(PlugInResources.ClearInventoryConfiguration_NotEnoughMoneyMessage_Name), Description = nameof(PlugInResources.ClearInventoryConfiguration_NotEnoughMoneyMessage_Description))]
+        [Display(ResourceType = typeof(PlugInResources), Name = nameof(
+            PlugInResources.ClearInventoryConfiguration_NotEnoughMoneyMessage_Name),
+            Description = nameof(PlugInResources.ClearInventoryConfiguration_NotEnoughMoneyMessage_Description))]
         public LocalizedString NotEnoughMoneyMessage { get; set; } = "Not enough money to run command";
 
         /// <summary>
         /// Gets or sets the message to show when the inventory is cleared.
         /// </summary>
-        [Display(ResourceType = typeof(PlugInResources), Name = nameof(PlugInResources.ClearInventoryConfiguration_InventoryClearedMessage_Name), Description = nameof(PlugInResources.ClearInventoryConfiguration_InventoryClearedMessage_Description))]
+        [Display(ResourceType = typeof(PlugInResources), Name = nameof(
+            PlugInResources.ClearInventoryConfiguration_InventoryClearedMessage_Name),
+            Description = nameof(PlugInResources.ClearInventoryConfiguration_InventoryClearedMessage_Description))]
         public LocalizedString InventoryClearedMessage { get; set; } = "Inventory cleared";
     }
 }

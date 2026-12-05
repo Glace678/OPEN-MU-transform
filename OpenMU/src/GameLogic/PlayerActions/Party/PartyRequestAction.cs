@@ -72,7 +72,8 @@ public class PartyRequestAction
             try
             {
                 await this.SendPartyRequestAsync(toRequest, player).ConfigureAwait(false);
-                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.RequestedPlayerForParty), toRequest.Name).ConfigureAwait(false);
+                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.RequestedPlayerForParty),
+                    toRequest.Name).ConfigureAwait(false);
             }
             catch
             {

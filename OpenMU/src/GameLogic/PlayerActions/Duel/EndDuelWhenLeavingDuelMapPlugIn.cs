@@ -12,7 +12,9 @@ using MUnique.OpenMU.PlugIns;
 /// Ends the duel when a player leaves the duel map.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.EndDuelWhenLeavingDuelMapPlugIn_Name), Description = nameof(PlugInResources.EndDuelWhenLeavingDuelMapPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.EndDuelWhenLeavingDuelMapPlugIn_Name),
+    Description = nameof(PlugInResources.EndDuelWhenLeavingDuelMapPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("3DF85180-4C51-437A-8072-8F42EEFED983")]
 public class EndDuelWhenLeavingDuelMapPlugIn : IObjectRemovedFromMapPlugIn
 {

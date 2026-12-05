@@ -25,7 +25,8 @@ public class TradeRequestAction
             return false;
         }
 
-        if (player.ViewPlugIns.GetPlugIn<IShowTradeRequestPlugIn>() is null || partner.ViewPlugIns.GetPlugIn<IShowTradeRequestAnswerPlugIn>() is null)
+        if (player.ViewPlugIns.GetPlugIn<IShowTradeRequestPlugIn>() is null
+            || partner.ViewPlugIns.GetPlugIn<IShowTradeRequestAnswerPlugIn>() is null)
         {
             return false;
         }

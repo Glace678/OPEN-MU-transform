@@ -17,7 +17,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("99616318-38BC-4C0A-A818-29D821B78DE2")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.AppearanceSerializer095_Name), Description = nameof(PlugInResources.AppearanceSerializer095_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.AppearanceSerializer095_Name),
+    Description = nameof(PlugInResources.AppearanceSerializer095_Description), ResourceType = typeof(PlugInResources))]
 [MinimumClient(0, 95, ClientLanguage.Invariant)]
 public class AppearanceSerializer095 : IAppearanceSerializer
 {
@@ -56,7 +57,8 @@ public class AppearanceSerializer095 : IAppearanceSerializer
     {
         if (target.Length < this.NeededSpace)
         {
-            throw new ArgumentException($"Target span too small. Actual size: {target.Length}; Required: {this.NeededSpace}.", nameof(target));
+            throw new ArgumentException(
+                $"Target span too small. Actual size: {target.Length}; Required: {this.NeededSpace}.", nameof(target));
         }
 
         if (useCache && Cache.TryGetValue(appearance, out var cached))
@@ -82,7 +84,9 @@ public class AppearanceSerializer095 : IAppearanceSerializer
         appearance.AppearanceChanged -= OnAppearanceOfAppearanceChanged;
     }
 
-    private static void OnAppearanceOfAppearanceChanged(object? sender, EventArgs args) => InvalidateCacheStatic(sender as IAppearanceData ?? throw new ArgumentException($"sender must be of type {nameof(IAppearanceData)}"));
+    private static void OnAppearanceOfAppearanceChanged(object? sender,
+        EventArgs args) => InvalidateCacheStatic(sender as IAppearanceData
+        ?? throw new ArgumentException($"sender must be of type {nameof(IAppearanceData)}"));
 
     /// <summary>
     /// Writes the preview character set.
@@ -202,7 +206,8 @@ public class AppearanceSerializer095 : IAppearanceSerializer
 
     private void SetArmorItemIndex(Span<byte> preview, ItemAppearance item, int firstIndex, bool firstIndexHigh, byte secondIndexMask)
     {
-        preview[firstIndex] |= firstIndexHigh ? this.GetOrMaskForHighNibble(item.Definition!.Number) : this.GetOrMaskForLowNibble(item.Definition!.Number);
+        preview[firstIndex] |= firstIndexHigh ? this.GetOrMaskForHighNibble(item.Definition!.Number)
+            : this.GetOrMaskForLowNibble(item.Definition!.Number);
         byte multi = (byte)(item.Definition.Number / 16);
         if (multi > 0)
         {

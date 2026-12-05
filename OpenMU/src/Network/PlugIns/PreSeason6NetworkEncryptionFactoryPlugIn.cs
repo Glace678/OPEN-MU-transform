@@ -21,7 +21,9 @@ using MUnique.OpenMU.PlugIns;
 /// every weekly maintenance. Needless to say, calculating the new key was a matter of seconds and provided no protection from skilled hackers at all.
 /// </remarks>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.PreSeason6NetworkEncryptionFactoryPlugIn_Name), Description = nameof(PlugInResources.PreSeason6NetworkEncryptionFactoryPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.PreSeason6NetworkEncryptionFactoryPlugIn_Name),
+    Description = nameof(PlugInResources.PreSeason6NetworkEncryptionFactoryPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("E72839BF-5ADE-419D-91C5-278EC2A7CEBF")]
 public class PreSeason6NetworkEncryptionFactoryPlugIn : INetworkEncryptionFactoryPlugIn
 {
@@ -30,7 +32,8 @@ public class PreSeason6NetworkEncryptionFactoryPlugIn : INetworkEncryptionFactor
     /// </summary>
     private static readonly byte[] Xor32Key =
     {
-        0xE7, 0x6D, 0x3A, 0x89, 0xBC, 0xB2, 0x9F, 0x73, 0x23, 0xA8, 0xFE, 0xB6, 0x49, 0x5D, 0x39, 0x5D, 0x8A, 0xCB, 0x63, 0x8D, 0xEA, 0x7D, 0x2B, 0x5F, 0xC3, 0xB1, 0xE9, 0x83, 0x29, 0x51, 0xE8, 0x56,
+        0xE7, 0x6D, 0x3A, 0x89, 0xBC, 0xB2, 0x9F, 0x73, 0x23, 0xA8, 0xFE, 0xB6, 0x49, 0x5D, 0x39, 0x5D, 0x8A, 0xCB,
+            0x63, 0x8D, 0xEA, 0x7D, 0x2B, 0x5F, 0xC3, 0xB1, 0xE9, 0x83, 0x29, 0x51, 0xE8, 0x56,
     };
 
     /// <inheritdoc />
@@ -44,7 +47,8 @@ public class PreSeason6NetworkEncryptionFactoryPlugIn : INetworkEncryptionFactor
             return new PipelinedEncryptor(target);
         }
 
-        return new PipelinedXor32Encryptor(new PipelinedSimpleModulusEncryptor(target, PipelinedSimpleModulusEncryptor.DefaultClientKey).Writer, Xor32Key);
+        return new PipelinedXor32Encryptor(new PipelinedSimpleModulusEncryptor(target,
+            PipelinedSimpleModulusEncryptor.DefaultClientKey).Writer, Xor32Key);
     }
 
     /// <inheritdoc />

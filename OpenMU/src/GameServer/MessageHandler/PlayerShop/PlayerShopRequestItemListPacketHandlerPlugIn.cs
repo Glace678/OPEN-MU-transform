@@ -16,7 +16,9 @@ using PlugInResources = MUnique.OpenMU.GameServer.Properties.PlugInResources;
 /// Packet handler which handles requests for the item list of another player (3F 05).
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.PlayerShopRequestItemListPacketHandlerPlugIn_Name), Description = nameof(PlugInResources.PlayerShopRequestItemListPacketHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.PlayerShopRequestItemListPacketHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.PlayerShopRequestItemListPacketHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("5A87AD36-1778-4CA4-AE08-B7BC12135C1B")]
 [BelongsToGroup(StoreHandlerGroupPlugIn.GroupKey)]
 internal class PlayerShopRequestItemListPacketHandlerPlugIn : ISubPacketHandlerPlugIn
@@ -41,7 +43,8 @@ internal class PlayerShopRequestItemListPacketHandlerPlugIn : ISubPacketHandlerP
 
         if (message.PlayerName != requestedPlayer.SelectedCharacter?.Name)
         {
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.PlayerNamesDontMatch), message.PlayerName, requestedPlayer.SelectedCharacter?.Name).ConfigureAwait(false);
+            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.PlayerNamesDontMatch), message.PlayerName,
+                requestedPlayer.SelectedCharacter?.Name).ConfigureAwait(false);
             return;
         }
 

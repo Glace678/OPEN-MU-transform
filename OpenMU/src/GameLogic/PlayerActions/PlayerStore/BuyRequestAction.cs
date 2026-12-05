@@ -33,27 +33,31 @@ public class BuyRequestAction
         if (ReferenceEquals(player, requestedPlayer))
         {
             player.Logger.LogWarning("Player {Character} tried to buy an item from their own shop.", player.SelectedCharacter?.Name);
-            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(requestedPlayer, ItemBuyResult.NameMismatchOrPriceMissing, null)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
+                requestedPlayer, ItemBuyResult.NameMismatchOrPriceMissing, null)).ConfigureAwait(false);
             return;
         }
 
         if (requestedPlayer.IsTemplatePlayer || player.IsTemplatePlayer)
         {
-            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(requestedPlayer, ItemBuyResult.ItemBlock, null)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
+                requestedPlayer, ItemBuyResult.ItemBlock, null)).ConfigureAwait(false);
             return;
         }
 
         if (!(requestedPlayer.ShopStorage?.StoreOpen ?? false))
         {
             player.Logger.LogDebug("Store not open, Character {0}", requestedPlayer.SelectedCharacter?.Name);
-            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(requestedPlayer, ItemBuyResult.ShopNotOpened, null)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
+                requestedPlayer, ItemBuyResult.ShopNotOpened, null)).ConfigureAwait(false);
             return;
         }
 
         if (slot < InventoryConstants.FirstStoreItemSlotIndex)
         {
             player.Logger.LogWarning("Store Slot too low: {0}, possible hacker", slot);
-            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(requestedPlayer, ItemBuyResult.InvalidShopSlot, null)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
+                requestedPlayer, ItemBuyResult.InvalidShopSlot, null)).ConfigureAwait(false);
             return;
         }
 
@@ -61,7 +65,8 @@ public class BuyRequestAction
         if (item?.StorePrice is null)
         {
             player.Logger.LogDebug("Item unavailable, Slot {0}", slot);
-            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(requestedPlayer, ItemBuyResult.NameMismatchOrPriceMissing, null)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
+                requestedPlayer, ItemBuyResult.NameMismatchOrPriceMissing, null)).ConfigureAwait(false);
             return;
         }
 
@@ -72,7 +77,8 @@ public class BuyRequestAction
         var freeslot = player.Inventory?.CheckInvSpace(item);
         if (freeslot is null)
         {
-            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(requestedPlayer, ItemBuyResult.MoneyOverflowOrNotEnoughSpace, null)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
+                requestedPlayer, ItemBuyResult.MoneyOverflowOrNotEnoughSpace, null)).ConfigureAwait(false);
             await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.InventoryNotEnoughSpace)).ConfigureAwait(false);
             return;
         }
@@ -83,14 +89,16 @@ public class BuyRequestAction
             if (!requestedPlayer.ShopStorage.StoreOpen)
             {
                 player.Logger.LogDebug("Store not open anymore, Character {0}", requestedPlayer.SelectedCharacter?.Name);
-                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(requestedPlayer, ItemBuyResult.ShopNotOpened, null)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
+                    requestedPlayer, ItemBuyResult.ShopNotOpened, null)).ConfigureAwait(false);
                 return;
             }
 
             item = requestedPlayer.ShopStorage.GetItem(slot);
             if (item?.StorePrice is not { } itemPrice)
             {
-                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(requestedPlayer, ItemBuyResult.NameMismatchOrPriceMissing, null)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
+                    requestedPlayer, ItemBuyResult.NameMismatchOrPriceMissing, null)).ConfigureAwait(false);
                 return;
             }
 
@@ -98,7 +106,8 @@ public class BuyRequestAction
             var lockedFreeSlot = player.Inventory?.CheckInvSpace(item);
             if (lockedFreeSlot is null || player.Inventory is null)
             {
-                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(requestedPlayer, ItemBuyResult.MoneyOverflowOrNotEnoughSpace, null)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
+                    requestedPlayer, ItemBuyResult.MoneyOverflowOrNotEnoughSpace, null)).ConfigureAwait(false);
                 await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.InventoryNotEnoughSpace)).ConfigureAwait(false);
                 return;
             }
@@ -106,14 +115,16 @@ public class BuyRequestAction
             // Re-check the money against the price read inside the lock.
             if (player.Money < itemPrice)
             {
-                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(requestedPlayer, ItemBuyResult.LackOfMoney, null)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
+                    requestedPlayer, ItemBuyResult.LackOfMoney, null)).ConfigureAwait(false);
                 return;
             }
 
             player.Logger.LogDebug("BuyRequest, Item Price: {0}", itemPrice);
             if (!player.TryRemoveMoney(itemPrice))
             {
-                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(requestedPlayer, ItemBuyResult.LackOfMoney, null)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
+                    requestedPlayer, ItemBuyResult.LackOfMoney, null)).ConfigureAwait(false);
                 return;
             }
 
@@ -121,7 +132,8 @@ public class BuyRequestAction
             {
                 // Seller cannot receive the zen (cap reached): refund and abort before touching the item.
                 player.TryAddMoney(itemPrice);
-                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(requestedPlayer, ItemBuyResult.MoneyOverflowOrNotEnoughSpace, null)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
+                    requestedPlayer, ItemBuyResult.MoneyOverflowOrNotEnoughSpace, null)).ConfigureAwait(false);
                 await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.SellerInventoryFull)).ConfigureAwait(false);
                 return;
             }
@@ -141,8 +153,10 @@ public class BuyRequestAction
                 addedToBuyer = await player.Inventory.AddItemAsync(item).ConfigureAwait(false);
                 if (!addedToBuyer)
                 {
-                    await RollbackFailedPurchaseAsync(player, requestedPlayer, item, slot, itemPrice, addedToBuyer, detachedFromSeller).ConfigureAwait(false);
-                    await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(requestedPlayer, ItemBuyResult.MoneyOverflowOrNotEnoughSpace, null)).ConfigureAwait(false);
+                    await RollbackFailedPurchaseAsync(player, requestedPlayer, item, slot, itemPrice, addedToBuyer,
+                        detachedFromSeller).ConfigureAwait(false);
+                    await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
+                        requestedPlayer, ItemBuyResult.MoneyOverflowOrNotEnoughSpace, null)).ConfigureAwait(false);
                     await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.InventoryNotEnoughSpace)).ConfigureAwait(false);
                     return;
                 }
@@ -158,16 +172,21 @@ public class BuyRequestAction
                 tradeCommitted = await itemContext.SaveChangesAsync().ConfigureAwait(false);
                 if (!tradeCommitted)
                 {
-                    await RollbackFailedPurchaseAsync(player, requestedPlayer, item, slot, itemPrice, addedToBuyer, detachedFromSeller).ConfigureAwait(false);
-                    await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(requestedPlayer, ItemBuyResult.ItemBlock, null)).ConfigureAwait(false);
+                    await RollbackFailedPurchaseAsync(player, requestedPlayer, item, slot, itemPrice, addedToBuyer,
+                        detachedFromSeller).ConfigureAwait(false);
+                    await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
+                        requestedPlayer, ItemBuyResult.ItemBlock, null)).ConfigureAwait(false);
                     return;
                 }
             }
             catch (Exception ex) when (!tradeCommitted)
             {
-                player.Logger.LogError(ex, "Unexpected error while committing player store purchase of item {Item} from {Seller} to {Buyer}; rolling back.", item, requestedPlayer, player);
-                await RollbackFailedPurchaseAsync(player, requestedPlayer, item, slot, itemPrice, addedToBuyer, detachedFromSeller).ConfigureAwait(false);
-                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(requestedPlayer, ItemBuyResult.ItemBlock, null)).ConfigureAwait(false);
+                player.Logger.LogError(ex,
+                    "Unexpected error while committing player store purchase of item {Item} from {Seller} to {Buyer}; rolling back.", item, requestedPlayer, player);
+                await RollbackFailedPurchaseAsync(player, requestedPlayer, item, slot, itemPrice, addedToBuyer,
+                    detachedFromSeller).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
+                    requestedPlayer, ItemBuyResult.ItemBlock, null)).ConfigureAwait(false);
                 return;
             }
 
@@ -180,9 +199,11 @@ public class BuyRequestAction
             await SavePlayerAfterPurchaseAsync(requestedPlayer).ConfigureAwait(false);
 
             await requestedPlayer.InvokeViewPlugInAsync<IUpdateMoneyPlugIn>(p => p.UpdateMoneyAsync()).ConfigureAwait(false);
-            await requestedPlayer.InvokeViewPlugInAsync<IItemSoldByPlayerShopPlugIn>(p => p.ItemSoldByPlayerShopAsync(slot, player)).ConfigureAwait(false);
+            await requestedPlayer.InvokeViewPlugInAsync<IItemSoldByPlayerShopPlugIn>(p => p.ItemSoldByPlayerShopAsync(
+                slot, player)).ConfigureAwait(false);
             await requestedPlayer.InvokeViewPlugInAsync<IItemRemovedPlugIn>(p => p.RemoveItemAsync(slot)).ConfigureAwait(false);
-            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(requestedPlayer, ItemBuyResult.Success, item)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
+                requestedPlayer, ItemBuyResult.Success, item)).ConfigureAwait(false);
             await player.InvokeViewPlugInAsync<IUpdateMoneyPlugIn>(p => p.UpdateMoneyAsync()).ConfigureAwait(false);
             itemSold = true;
 
@@ -194,7 +215,8 @@ public class BuyRequestAction
             if (requestedPlayer.ShopStorage.Items.Any())
             {
                 // this update may be sent to other players as well which are currently looking at the store
-                await player.InvokeViewPlugInAsync<Views.PlayerShop.IShowShopItemListPlugIn>(p => p.ShowShopItemListAsync(requestedPlayer, true)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<Views.PlayerShop.IShowShopItemListPlugIn>(
+                    p => p.ShowShopItemListAsync(requestedPlayer, true)).ConfigureAwait(false);
             }
             else
             {
@@ -260,7 +282,8 @@ public class BuyRequestAction
 
         if (!seller.TryRemoveMoney(itemPrice))
         {
-            buyer.Logger.LogError("Could not debit back the seller while compensating a failed shop purchase of item {Item}; manual intervention required.", item);
+            buyer.Logger.LogError(
+                "Could not debit back the seller while compensating a failed shop purchase of item {Item}; manual intervention required.", item);
         }
 
         await buyer.InvokeViewPlugInAsync<IUpdateMoneyPlugIn>(p => p.UpdateMoneyAsync()).ConfigureAwait(false);
@@ -288,13 +311,15 @@ public class BuyRequestAction
             if (!await targetPlayer.SaveProgressAsync().ConfigureAwait(false))
             {
                 targetPlayer.IsEconomyPersistencePending = true;
-                targetPlayer.Logger.LogWarning("SaveProgressAsync returned false after committed store purchase for {Player}; marked economy persistence pending.", targetPlayer);
+                targetPlayer.Logger.LogWarning(
+                    "SaveProgressAsync returned false after committed store purchase for {Player}; marked economy persistence pending.", targetPlayer);
             }
         }
         catch (Exception ex)
         {
             targetPlayer.IsEconomyPersistencePending = true;
-            targetPlayer.Logger.LogError(ex, "SaveProgressAsync failed after committed store purchase for {Player}; marked economy persistence pending.", targetPlayer);
+            targetPlayer.Logger.LogError(ex,
+                "SaveProgressAsync failed after committed store purchase for {Player}; marked economy persistence pending.", targetPlayer);
         }
     }
 }

@@ -145,7 +145,8 @@ public sealed class ItemPickupHandler
 
         if (this._config.PickExtraItems && item.Definition is { } definition)
         {
-            return this._config.ExtraItemNames.Any(name => definition.Name.ToString()?.Contains(name, StringComparison.OrdinalIgnoreCase) ?? false);
+            return this._config.ExtraItemNames.Any(name => definition.Name.ToString()?.Contains(name,
+                StringComparison.OrdinalIgnoreCase) ?? false);
         }
 
         return false;

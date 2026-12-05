@@ -31,12 +31,15 @@ public class UnavailableApiKeyRepository : IApiKeyRepository
         => ValueTask.FromResult<ApiKey?>(null);
 
     /// <inheritdoc />
-    public ValueTask AddAsync(ApiKey apiKey, CancellationToken cancellationToken = default) => throw new InvalidOperationException(NotAvailableMessage);
+    public ValueTask AddAsync(ApiKey apiKey, CancellationToken cancellationToken = default)
+        => throw new InvalidOperationException(NotAvailableMessage);
 
     /// <inheritdoc />
-    public ValueTask UpdateAsync(ApiKey apiKey, CancellationToken cancellationToken = default) => throw new InvalidOperationException(NotAvailableMessage);
+    public ValueTask UpdateAsync(ApiKey apiKey, CancellationToken cancellationToken = default)
+        => throw new InvalidOperationException(NotAvailableMessage);
 
     /// <inheritdoc />
     /// <inheritdoc />
-    public ValueTask DeleteAsync(ApiKey apiKey, CancellationToken cancellationToken = default) => throw new InvalidOperationException(NotAvailableMessage);
+    public ValueTask DeleteAsync(ApiKey apiKey, CancellationToken cancellationToken = default)
+        => throw new InvalidOperationException(NotAvailableMessage);
 }

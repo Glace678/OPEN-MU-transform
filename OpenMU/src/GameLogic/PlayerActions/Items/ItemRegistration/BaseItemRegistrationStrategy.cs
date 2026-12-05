@@ -38,7 +38,8 @@ public abstract class BaseItemRegistrationStrategy : IItemRegistrationStrategy
     {
         await player.RunPersistenceExclusiveAsync(async () =>
         {
-            var item = player.Inventory?.Items.FirstOrDefault(i => i.Definition?.Group == rule.AcceptedItemGroup && i.Definition?.Number == rule.AcceptedItemNumber);
+            var item = player.Inventory?.Items.FirstOrDefault(i => i.Definition?.Group == rule.AcceptedItemGroup
+                && i.Definition?.Number == rule.AcceptedItemNumber);
             if (item is null)
             {
                 await player.ShowLocalizedBlueMessageAsync("ItemRegistrationMissingRequiredItem").ConfigureAwait(false);
@@ -161,12 +162,14 @@ public abstract class BaseItemRegistrationStrategy : IItemRegistrationStrategy
                     }
                 }
 
-                await player.ShowLocalizedBlueMessageAsync("ItemRegistrationCompletedWithRewardFormat", requiredItemsCount, requiredItemsCount).ConfigureAwait(false);
+                await player.ShowLocalizedBlueMessageAsync("ItemRegistrationCompletedWithRewardFormat",
+                    requiredItemsCount, requiredItemsCount).ConfigureAwait(false);
                 await player.ShowLocalizedBlueMessageAsync("ItemRegistrationTotalAllTimeFormat", totalRegistered).ConfigureAwait(false);
             }
             else
             {
-                await player.ShowLocalizedBlueMessageAsync("ItemRegistrationProgressFormat", currentRegistered, requiredItemsCount).ConfigureAwait(false);
+                await player.ShowLocalizedBlueMessageAsync("ItemRegistrationProgressFormat", currentRegistered,
+                    requiredItemsCount).ConfigureAwait(false);
             }
 
             await this.OnRegistrationCompletedAsync(player).ConfigureAwait(false);
@@ -200,8 +203,10 @@ public abstract class BaseItemRegistrationStrategy : IItemRegistrationStrategy
             return null;
         }
 
-        var trackedDefinition = player.GameContext.Configuration.Attributes?.FirstOrDefault(a => a.Id == statDefinition.Id) ?? statDefinition;
-        var stat = player.SelectedCharacter.Attributes.FirstOrDefault(a => a.Definition == trackedDefinition || (a.Definition != null && a.Definition.Id == statDefinition.Id));
+        var trackedDefinition = player.GameContext.Configuration.Attributes?.FirstOrDefault(
+            a => a.Id == statDefinition.Id) ?? statDefinition;
+        var stat = player.SelectedCharacter.Attributes.FirstOrDefault(a => a.Definition == trackedDefinition
+            || (a.Definition != null && a.Definition.Id == statDefinition.Id));
 
         if (stat == null)
         {

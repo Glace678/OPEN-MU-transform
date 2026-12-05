@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// where a player invites additional players to an existing chat room.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ChatRoomInvitationRequestPlugIn_Name), Description = nameof(PlugInResources.ChatRoomInvitationRequestPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ChatRoomInvitationRequestPlugIn_Name),
+    Description = nameof(PlugInResources.ChatRoomInvitationRequestPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("fc779867-7d2d-4409-83b4-b6616bb9234e")]
 public class ChatRoomInvitationRequestPlugIn : IPacketHandlerPlugIn
 {
@@ -31,6 +33,7 @@ public class ChatRoomInvitationRequestPlugIn : IPacketHandlerPlugIn
     public async ValueTask HandlePacketAsync(Player player, Memory<byte> packet)
     {
         ChatRoomInvitationRequest message = packet;
-        await this._chatRequestAction.InviteFriendToChatAsync(player, message.FriendName, message.RoomId, message.RequestId).ConfigureAwait(false);
+        await this._chatRequestAction.InviteFriendToChatAsync(player, message.FriendName, message.RoomId,
+            message.RequestId).ConfigureAwait(false);
     }
 }

@@ -44,8 +44,10 @@ public sealed class Trap : NonPlayerCharacter, IAttacker
     /// <param name="player">The player.</param>
     public async Task AttackAsync(IAttackable player)
     {
-        if (this.IsDisposed || this.IsDisposing || this._intelligence is TrapIntelligenceBase { TickCancellation.IsCancellationRequested: true }
-            || !ReferenceEquals(player.CurrentMap, this.CurrentMap) || !player.IsActive() || player is Player { IsInvisible: true } || player.IsAtSafezone())
+        if (this.IsDisposed || this.IsDisposing
+            || this._intelligence is TrapIntelligenceBase { TickCancellation.IsCancellationRequested: true }
+            || !ReferenceEquals(player.CurrentMap, this.CurrentMap) || !player.IsActive()
+                || player is Player { IsInvisible: true } || player.IsAtSafezone())
         {
             return;
         }
@@ -53,7 +55,8 @@ public sealed class Trap : NonPlayerCharacter, IAttacker
         // need to find specific animation
         // Maybe add SpecificAnimation and AttackWhenPlayerOn properties to MonsterDefinition?? or create new TrapDefinition?
         await player.AttackByAsync(this, null, false).ConfigureAwait(false);
-        await this.ForEachWorldObserverAsync<IShowAnimationPlugIn>(p => p.ShowAnimationAsync(this, TrapAttackAnimation, player, this.Rotation), true).ConfigureAwait(false);
+        await this.ForEachWorldObserverAsync<IShowAnimationPlugIn>(p => p.ShowAnimationAsync(this, TrapAttackAnimation,
+            player, this.Rotation), true).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>

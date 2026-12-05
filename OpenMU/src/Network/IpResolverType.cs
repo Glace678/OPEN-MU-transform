@@ -14,14 +14,16 @@ public enum IpResolverType
     /// <summary>
     /// The IP is detected automatically by considering the environment.
     /// </summary>
-    [Display(ResourceType = typeof(Resources), Name = nameof(Resources.IpResolverType_Auto_Name), Description = nameof(Resources.IpResolverType_Auto_Description))]
+    [Display(ResourceType = typeof(Resources), Name = nameof(Resources.IpResolverType_Auto_Name),
+        Description = nameof(Resources.IpResolverType_Auto_Description))]
     Auto,
 
     /// <summary>
     /// The IP is detected by asking an external service. As a result, we resolve
     /// to the public IP.
     /// </summary>
-    [Display(ResourceType = typeof(Resources), Name = nameof(Resources.IpResolverType_Public_Name), Description = nameof(Resources.IpResolverType_Public_Description))]
+    [Display(ResourceType = typeof(Resources), Name = nameof(Resources.IpResolverType_Public_Name),
+        Description = nameof(Resources.IpResolverType_Public_Description))]
     Public,
 
     /// <summary>

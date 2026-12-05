@@ -21,7 +21,8 @@ public sealed class Destructible : AttackableNpcBase, IAttackable
     /// <param name="eventStateProvider">The event state provider.</param>
     /// <param name="dropGenerator">The drop generator.</param>
     /// <param name="plugInManager">The plugin manager.</param>
-    public Destructible(MonsterSpawnArea spawnInfo, MonsterDefinition stats, GameMap map, IEventStateProvider? eventStateProvider, IDropGenerator dropGenerator, PlugInManager plugInManager)
+    public Destructible(MonsterSpawnArea spawnInfo, MonsterDefinition stats, GameMap map,
+        IEventStateProvider? eventStateProvider, IDropGenerator dropGenerator, PlugInManager plugInManager)
         : base(spawnInfo, stats, map, eventStateProvider, dropGenerator, plugInManager)
     {
     }

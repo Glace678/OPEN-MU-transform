@@ -114,7 +114,8 @@ internal static class BotMasterHandler
         catch (Exception ex)
         {
             character.CharacterClass = previousClass;
-            player.Logger.LogWarning(ex, "Couldn't save bot '{Name}' right after its master evolution; rolling back class change to retry later.", player.Name);
+            player.Logger.LogWarning(ex,
+                "Couldn't save bot '{Name}' right after its master evolution; rolling back class change to retry later.", player.Name);
             return false;
         }
 

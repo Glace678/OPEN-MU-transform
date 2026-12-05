@@ -33,5 +33,6 @@ public interface IComponentBuilder
     /// <returns>
     /// The updated index in the render tree.
     /// </returns>
-    int BuildComponent(object model, PropertyInfo propertyInfo, RenderTreeBuilder treeBuilder, int currentIndex, IChangeNotificationService notificationService);
+    int BuildComponent(object model, PropertyInfo propertyInfo, RenderTreeBuilder treeBuilder, int currentIndex,
+        IChangeNotificationService notificationService);
 }

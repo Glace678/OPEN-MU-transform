@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// which forwards Land of Trials guardsman information to the game client.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeHuntZoneGuardInfoPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeHuntZoneGuardInfoPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeHuntZoneGuardInfoPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeHuntZoneGuardInfoPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("66A19818-AE03-4812-B870-1D80AF8C4F1A")]
 public class CastleSiegeHuntZoneGuardInfoPlugIn : ICastleSiegeHuntZoneGuardInfoPlugIn
 {

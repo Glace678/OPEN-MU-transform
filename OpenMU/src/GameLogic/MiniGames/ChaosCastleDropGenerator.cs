@@ -87,7 +87,8 @@ public class ChaosCastleDropGenerator : IDropGenerator
     }
 
     /// <inheritdoc />
-    public async ValueTask<(IEnumerable<Item> Items, uint? Money)> GenerateItemDropsAsync(MonsterDefinition monster, int gainedExperience, Player player)
+    public async ValueTask<(IEnumerable<Item> Items, uint? Money)> GenerateItemDropsAsync(MonsterDefinition monster,
+        int gainedExperience, Player player)
     {
         var killCount = Interlocked.Increment(ref this._killedMonsters);
         if (this._monsterDrops.TryGetValue(killCount, out var drop))

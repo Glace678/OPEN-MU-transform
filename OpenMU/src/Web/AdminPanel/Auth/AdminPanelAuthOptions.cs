@@ -24,7 +24,8 @@ public class AdminPanelAuthOptions
     /// so HTTPS deployments (direct TLS or via <c>X-Forwarded-Proto: https</c>) always emit <c>Secure</c> cookies while
     /// local loopback/LAN HTTP mobile GM sessions remain functional without TLS.
     /// </summary>
-    public Microsoft.AspNetCore.Http.CookieSecurePolicy CookieSecurePolicy { get; set; } = Microsoft.AspNetCore.Http.CookieSecurePolicy.SameAsRequest;
+    public Microsoft.AspNetCore.Http.CookieSecurePolicy CookieSecurePolicy { get; set; } =
+        Microsoft.AspNetCore.Http.CookieSecurePolicy.SameAsRequest;
 
     /// <summary>
     /// Gets or sets the time after which an inactive session expires.

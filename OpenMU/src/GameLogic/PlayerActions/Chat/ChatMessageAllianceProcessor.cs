@@ -16,7 +16,8 @@ public class ChatMessageAllianceProcessor : BannableChatMessageBaseProcessor
     public override async ValueTask SubclassProcessMessageAsync(Player sender, (string Message, string PlayerName) content)
     {
         var eventArgs = new CancelEventArgs();
-        sender.GameContext.PlugInManager.GetPlugInPoint<IChatMessageReceivedPlugIn>()?.ChatMessageReceived(sender, content.Message, eventArgs);
+        sender.GameContext.PlugInManager.GetPlugInPoint<IChatMessageReceivedPlugIn>()?.ChatMessageReceived(sender,
+            content.Message, eventArgs);
         if (eventArgs.Cancel)
         {
             return;
@@ -28,6 +29,7 @@ public class ChatMessageAllianceProcessor : BannableChatMessageBaseProcessor
         }
 
         // TODO: Use DI to get the IEventPublisher
-        await publisher.AllianceMessageAsync(sender.GuildStatus.GuildId, sender.SelectedCharacter!.Name, content.Message).ConfigureAwait(false);
+        await publisher.AllianceMessageAsync(sender.GuildStatus.GuildId, sender.SelectedCharacter!.Name,
+            content.Message).ConfigureAwait(false);
     }
 }

@@ -32,7 +32,8 @@ public static class ProjectedConfiguration
             foreach (var member in node.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
             {
                 if (member.GetIndexParameters().Length != 0 || member.GetMethod is null ||
-                    (member.GetCustomAttribute<MemberOfAggregateAttribute>() is null && !member.Name.StartsWith("Joined", StringComparison.Ordinal))) continue;
+                    (member.GetCustomAttribute<MemberOfAggregateAttribute>() is null
+                        && !member.Name.StartsWith("Joined", StringComparison.Ordinal))) continue;
                 var value = member.GetValue(node);
                 if (value is IEnumerable children && value is not string)
                 {

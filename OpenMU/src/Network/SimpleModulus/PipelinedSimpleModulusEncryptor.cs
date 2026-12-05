@@ -18,12 +18,14 @@ public class PipelinedSimpleModulusEncryptor : PipelinedSimpleModulusBase, IPipe
     /// <summary>
     /// The default server side encryption key. The corresponding encryption key is <see cref="PipelinedSimpleModulusDecryptor.DefaultClientKey"/>.
     /// </summary>
-    public static readonly SimpleModulusKeys DefaultServerKey = SimpleModulusKeys.CreateEncryptionKeys(new uint[] { 73326, 109989, 98843, 171058, 13169, 19036, 35482, 29587, 62004, 64409, 35374, 64599 });
+    public static readonly SimpleModulusKeys DefaultServerKey = SimpleModulusKeys.CreateEncryptionKeys(
+        new uint[] { 73326, 109989, 98843, 171058, 13169, 19036, 35482, 29587, 62004, 64409, 35374, 64599 });
 
     /// <summary>
     /// The default client side decryption key. The corresponding encryption key is <see cref="PipelinedSimpleModulusDecryptor.DefaultServerKey"/>.
     /// </summary>
-    public static readonly SimpleModulusKeys DefaultClientKey = SimpleModulusKeys.CreateEncryptionKeys(new uint[] { 128079, 164742, 70235, 106898, 23489, 11911, 19816, 13647, 48413, 46165, 15171, 37433 });
+    public static readonly SimpleModulusKeys DefaultClientKey = SimpleModulusKeys.CreateEncryptionKeys(
+        new uint[] { 128079, 164742, 70235, 106898, 23489, 11911, 19816, 13647, 48413, 46165, 15171, 37433 });
 
     private readonly PipeWriter _target;
     private readonly byte[] _inputBuffer;
@@ -129,7 +131,8 @@ public class PipelinedSimpleModulusEncryptor : PipelinedSimpleModulusBase, IPipe
     private int GetEncryptedSize(Span<byte> data)
     {
         var contentSize = this.GetContentSize(data, true);
-        return (((contentSize / this.DecryptedBlockSize) + (((contentSize % this.DecryptedBlockSize) > 0) ? 1 : 0)) * this.EncryptedBlockSize) + data.GetPacketHeaderSize();
+        return (((contentSize / this.DecryptedBlockSize) + (((contentSize % this.DecryptedBlockSize) > 0) ? 1
+            : 0)) * this.EncryptedBlockSize) + data.GetPacketHeaderSize();
     }
 
     private void EncryptPacketContent(ReadOnlySequence<byte> input, Span<byte> result)
@@ -213,7 +216,8 @@ public class PipelinedSimpleModulusEncryptor : PipelinedSimpleModulusBase, IPipe
         this.EncryptionResult[0] = ((keys.XorKey[0] ^ input[0]) * keys.EncryptKey[0]) % keys.ModulusKey[0];
         for (int i = 1; i < this.EncryptionResult.Length; i++)
         {
-            this.EncryptionResult[i] = ((keys.XorKey[i] ^ (input[i] ^ (this.EncryptionResult[i - 1] & 0xFFFF))) * keys.EncryptKey[i]) % keys.ModulusKey[i];
+            this.EncryptionResult[i] =
+                ((keys.XorKey[i] ^ (input[i] ^ (this.EncryptionResult[i - 1] & 0xFFFF))) * keys.EncryptKey[i]) % keys.ModulusKey[i];
         }
 
         for (int i = 0; i < this.EncryptionResult.Length - 1; i++)

@@ -19,7 +19,8 @@ public class StorageViewModel
     /// <param name="endIndex">The end index.</param>
     /// <param name="emptyRowsToNextStorage">The empty rows to next storage.</param>
     /// <param name="emptyRowsToPreviousStorage">The empty rows to previous storage.</param>
-    public StorageViewModel(ItemStorage storage, StorageType storageType, int rows, int startIndex, int endIndex, byte? emptyRowsToNextStorage = null, byte? emptyRowsToPreviousStorage = null)
+    public StorageViewModel(ItemStorage storage, StorageType storageType, int rows, int startIndex, int endIndex,
+        byte? emptyRowsToNextStorage = null, byte? emptyRowsToPreviousStorage = null)
     {
         if (rows is not (4 or 8 or 15))
         {

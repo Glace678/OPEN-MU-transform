@@ -13,9 +13,11 @@ using MUnique.OpenMU.PlugIns;
 /// This plugins spawns and moves the wandering merchants.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.WanderingMerchantsPlugIn_Name), Description = nameof(PlugInResources.WanderingMerchantsPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.WanderingMerchantsPlugIn_Name),
+    Description = nameof(PlugInResources.WanderingMerchantsPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("8B2CD316-C4B0-452F-8C7D-CE696356D437")]
-public class WanderingMerchantsPlugIn : PeriodicTaskBasePlugIn<WanderingMerchantsConfiguration, WanderingMerchantsState>, ISupportDefaultCustomConfiguration
+public class WanderingMerchantsPlugIn : PeriodicTaskBasePlugIn<WanderingMerchantsConfiguration,
+    WanderingMerchantsState>, ISupportDefaultCustomConfiguration
 {
     /// <inheritdoc />
     public object CreateDefaultConfig()
@@ -131,7 +133,10 @@ public class WanderingMerchantsPlugIn : PeriodicTaskBasePlugIn<WanderingMerchant
         merchantState.Merchant = newMerchant;
         newMerchant.Initialize();
         await nextMap.AddAsync(newMerchant).ConfigureAwait(false);
-        merchantState.NextWanderingAt = DateTime.UtcNow.AddMinutes(Rand.NextInt((int)this.Configuration!.MinimumSpawnDuration.TotalMinutes, (int)this.Configuration!.MaximumSpawnDuration.TotalMinutes));
-        logger.LogDebug("New merchant {merchant} has been created on {map}. Next wandering at {next}", newMerchant, nextMap.Definition, merchantState.NextWanderingAt);
+        merchantState.NextWanderingAt = DateTime.UtcNow.AddMinutes(Rand.NextInt(
+            (int)this.Configuration!.MinimumSpawnDuration.TotalMinutes,
+            (int)this.Configuration!.MaximumSpawnDuration.TotalMinutes));
+        logger.LogDebug("New merchant {merchant} has been created on {map}. Next wandering at {next}", newMerchant,
+            nextMap.Definition, merchantState.NextWanderingAt);
     }
 }

@@ -14,9 +14,12 @@ using MUnique.OpenMU.PlugIns;
 /// This plugin decreases the experience after the player has been killed by a monster.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.PlayerLosesExperienceAfterDeathPlugIn_Name), Description = nameof(PlugInResources.PlayerLosesExperienceAfterDeathPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.PlayerLosesExperienceAfterDeathPlugIn_Name),
+    Description = nameof(PlugInResources.PlayerLosesExperienceAfterDeathPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("CA9EACAC-1BD4-44BA-9187-C9F2CEF4E254")]
-public class PlayerLosesExperienceAfterDeathPlugIn : IAttackableGotKilledPlugIn, ISupportCustomConfiguration<PlayerLosesExperienceAfterDeathPlugInConfiguration>, ISupportDefaultCustomConfiguration
+public class PlayerLosesExperienceAfterDeathPlugIn : IAttackableGotKilledPlugIn,
+    ISupportCustomConfiguration<PlayerLosesExperienceAfterDeathPlugInConfiguration>, ISupportDefaultCustomConfiguration
 {
     /// <inheritdoc/>
     public PlayerLosesExperienceAfterDeathPlugInConfiguration? Configuration { get; set; }
@@ -51,14 +54,18 @@ public class PlayerLosesExperienceAfterDeathPlugIn : IAttackableGotKilledPlugIn,
         var campaign = SoloTides.IsEnabled(player.GameContext.Configuration) && selectedCharacter.State <= HeroState.Normal;
         if (characterClass.IsMasterClass)
         {
-            if (this.CalculateNewExperience(selectedCharacter, selectedCharacter.MasterExperience, player.GameContext.MasterExperienceTable, attributes, Stats.MasterLevel, player.GameContext.Configuration.MaximumMasterLevel, campaign) is { } newExperience)
+            if (this.CalculateNewExperience(selectedCharacter, selectedCharacter.MasterExperience,
+                player.GameContext.MasterExperienceTable, attributes, Stats.MasterLevel,
+                player.GameContext.Configuration.MaximumMasterLevel, campaign) is { } newExperience)
             {
                 selectedCharacter.MasterExperience = newExperience;
             }
         }
         else
         {
-            if (this.CalculateNewExperience(selectedCharacter, selectedCharacter.Experience, player.GameContext.ExperienceTable, attributes, Stats.Level, player.GameContext.Configuration.MaximumLevel, campaign) is { } newExperience)
+            if (this.CalculateNewExperience(selectedCharacter, selectedCharacter.Experience,
+                player.GameContext.ExperienceTable, attributes, Stats.Level,
+                player.GameContext.Configuration.MaximumLevel, campaign) is { } newExperience)
             {
                 selectedCharacter.Experience = newExperience;
             }
@@ -129,7 +136,8 @@ public class PlayerLosesExperienceAfterDeathPlugIn : IAttackableGotKilledPlugIn,
         };
     }
 
-    private long? CalculateNewExperience(Character character, long currentExperience, long[] expTable, IAttributeSystem attributes, AttributeDefinition levelDefinition, int maximumLevel, bool campaign)
+    private long? CalculateNewExperience(Character character, long currentExperience, long[] expTable,
+        IAttributeSystem attributes, AttributeDefinition levelDefinition, int maximumLevel, bool campaign)
     {
         var level = (int)attributes[levelDefinition];
         if (level >= maximumLevel)

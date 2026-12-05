@@ -62,7 +62,8 @@ public sealed class SoloCashShopService
     /// <param name="recipient">An optional character name on this account who receives the item.</param>
     /// <param name="message">An optional gift message.</param>
     /// <returns>The shop result code.</returns>
-    public ValueTask<byte> BuyAsync(Player player, uint offerId, uint category, uint priceId, ushort itemCode, uint coin, byte mileage, string recipient = "", string message = "") =>
+    public ValueTask<byte> BuyAsync(Player player, uint offerId, uint category, uint priceId, ushort itemCode,
+        uint coin, byte mileage, string recipient = "", string message = "") =>
         player.RunPersistenceExclusiveAsync(async () =>
         {
             if (!CanUse(player))
@@ -90,7 +91,8 @@ public sealed class SoloCashShopService
             }
 
             // Single-player gifts stay within this account; never mutate another live player's context.
-            if (recipient.Length > 0 && !(player.Account!.Characters ?? []).Any(c => string.Equals(c.Name, recipient, StringComparison.Ordinal)))
+            if (recipient.Length > 0 && !(player.Account!.Characters
+                ?? []).Any(c => string.Equals(c.Name, recipient, StringComparison.Ordinal)))
             {
                 return SoloCashShopResult.UnknownRecipient;
             }
@@ -227,7 +229,8 @@ public sealed class SoloCashShopService
             return await CommitAsync(player, state).ConfigureAwait(false);
         });
 
-    private static SoloCashShopState.Entry? FindOwnedEntry(Player player, SoloCashShopState state, uint storageId, uint itemId, byte productType) =>
+    private static SoloCashShopState.Entry? FindOwnedEntry(Player player, SoloCashShopState state, uint storageId,
+        uint itemId, byte productType) =>
         productType != (byte)'P' || storageId != itemId ? null
             : state.Entries.FirstOrDefault(e => e.Id == storageId
                 && (e.Recipient.Length == 0 || e.Recipient == player.SelectedCharacter!.Name));
@@ -272,7 +275,8 @@ public sealed class SoloCashShopService
                 }
                 catch (Exception exception)
                 {
-                    player.Logger.LogWarning(exception, "Failed to send money update to client after successful solo cash shop transaction.");
+                    player.Logger.LogWarning(exception,
+                        "Failed to send money update to client after successful solo cash shop transaction.");
                 }
             }
 

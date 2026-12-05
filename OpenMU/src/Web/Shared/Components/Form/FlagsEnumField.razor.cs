@@ -14,7 +14,8 @@ using Microsoft.AspNetCore.Components;
 public partial class FlagsEnumField<TValue> : NotifyableInputBase<TValue>
     where TValue : struct, Enum
 {
-    private static readonly TValue[] PossibleFlags = Enum.GetValues(typeof(TValue)).OfType<TValue>().Where(v => !default(TValue).HasFlag(v)).OrderBy(v => v.ToString()).ToArray();
+    private static readonly TValue[] PossibleFlags = Enum.GetValues(typeof(TValue)).OfType<TValue>()
+        .Where(v => !default(TValue).HasFlag(v)).OrderBy(v => v.ToString()).ToArray();
 
     private static readonly Dictionary<TValue, string> FlagNames = PossibleFlags.ToDictionary(f => f, f => f.ToString());
 

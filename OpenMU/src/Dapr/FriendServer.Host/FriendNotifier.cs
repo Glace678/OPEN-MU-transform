@@ -44,7 +44,9 @@ public class FriendNotifier : IFriendNotifier
     {
         try
         {
-            if (this._appIds.TryGetValue(serverId, out var appId)) await this._daprClient.InvokeMethodAsync(appId, nameof(IGameServer.FriendRequestAsync), new RequestArguments(requester, receiver)).ConfigureAwait(false);
+            if (this._appIds.TryGetValue(serverId, out var appId)) await this._daprClient.InvokeMethodAsync(appId,
+                nameof(IGameServer.FriendRequestAsync), new RequestArguments(requester, receiver))
+                .ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -74,7 +76,8 @@ public class FriendNotifier : IFriendNotifier
             // todo: find out if this is correct when logging out
             if (this._appIds.TryGetValue(playerServerId, out var gameServer))
             {
-                await this._daprClient.InvokeMethodAsync(gameServer, nameof(IGameServer.FriendOnlineStateChangedAsync), new FriendOnlineStateChangedArguments(player, friend, friendServerId)).ConfigureAwait(false);
+                await this._daprClient.InvokeMethodAsync(gameServer, nameof(IGameServer.FriendOnlineStateChangedAsync),
+                    new FriendOnlineStateChangedArguments(player, friend, friendServerId)).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
@@ -88,7 +91,9 @@ public class FriendNotifier : IFriendNotifier
     {
         try
         {
-            if (this._appIds.TryGetValue(serverId, out var appId)) await this._daprClient.InvokeMethodAsync(appId, nameof(IGameServer.ChatRoomCreatedAsync), new ChatRoomCreationArguments(playerAuthenticationInfo, friendName)).ConfigureAwait(false);
+            if (this._appIds.TryGetValue(serverId, out var appId)) await this._daprClient.InvokeMethodAsync(appId,
+                nameof(IGameServer.ChatRoomCreatedAsync), new ChatRoomCreationArguments(playerAuthenticationInfo,
+                friendName)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -103,7 +108,8 @@ public class FriendNotifier : IFriendNotifier
         {
             if (this._appIds.TryGetValue(serverId, out var gameServer))
             {
-                await this._daprClient.InvokeMethodAsync(gameServer, nameof(IGameServer.InitializeMessengerAsync), initializationData).ConfigureAwait(false);
+                await this._daprClient.InvokeMethodAsync(gameServer, nameof(IGameServer.InitializeMessengerAsync),
+                    initializationData).ConfigureAwait(false);
             }
         }
         catch (Exception ex)

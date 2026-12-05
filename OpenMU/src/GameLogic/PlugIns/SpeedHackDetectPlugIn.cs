@@ -22,7 +22,8 @@ using MUnique.OpenMU.PlugIns;
 [PlugIn]
 [Display(Name = "Speedhack Anti-Cheat", Description = "Detects and prevents player walk and attack speedhacking.")]
 [Guid("A95A8D2F-A0C3-442E-995C-005B5C1B42D2")]
-public class SpeedHackDetectPlugIn : IFeaturePlugIn, ISupportCustomConfiguration<SpeedHackDetectConfiguration>, ISupportDefaultCustomConfiguration, ISpeedHackCheatCheckPlugIn
+public class SpeedHackDetectPlugIn : IFeaturePlugIn, ISupportCustomConfiguration<SpeedHackDetectConfiguration>,
+    ISupportDefaultCustomConfiguration, ISpeedHackCheatCheckPlugIn
 {
     private const int NormalStepDelayMs = 300;
     private readonly ConditionalWeakTable<Player, SpeedHackState> _playerStates = new();
@@ -153,7 +154,8 @@ public class SpeedHackDetectPlugIn : IFeaturePlugIn, ISupportCustomConfiguration
         var attackSpeed = attributes[Stats.AttackSpeed];
         var now = DateTime.UtcNow;
 
-        var minIntervalMs = Math.Max(config.AttackSpeedMinIntervalMs, config.AttackSpeedBaseDelayMs - (attackSpeed * config.AttackSpeedScalingFactor));
+        var minIntervalMs = Math.Max(config.AttackSpeedMinIntervalMs,
+            config.AttackSpeedBaseDelayMs - (attackSpeed * config.AttackSpeedScalingFactor));
         minIntervalMs = Math.Max(minIntervalMs, 1.0); // guard against <=0 (would cause division by zero / infinite regen below)
         var state = this.GetState(player);
         bool shouldRecordViolation = false;
@@ -270,13 +272,16 @@ public class SpeedHackDetectPlugIn : IFeaturePlugIn, ISupportCustomConfiguration
                 state.AlertTimes.Dequeue();
             }
 
-            player.Logger.LogWarning("Speedhack warning issued for player {0}. Total warnings in last hour: {1}", player.Name, state.AlertTimes.Count);
+            player.Logger.LogWarning("Speedhack warning issued for player {0}. Total warnings in last hour: {1}",
+                player.Name, state.AlertTimes.Count);
 
             if (state.AlertTimes.Count > config.MaxWarnings)
             {
                 if (config.AutoBan)
                 {
-                    player.Logger.LogError("Player {0} exceeded speedhack warning limit. Banning account {1} and disconnecting.", player.Name, player.Account?.LoginName);
+                    player.Logger.LogError(
+                        "Player {0} exceeded speedhack warning limit. Banning account {1} and disconnecting.",
+                        player.Name, player.Account?.LoginName);
                     if (player.Account is { } account)
                     {
                         account.State = AccountState.Banned;

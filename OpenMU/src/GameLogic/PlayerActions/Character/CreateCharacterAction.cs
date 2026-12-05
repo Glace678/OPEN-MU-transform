@@ -35,12 +35,14 @@ public class CreateCharacterAction
             var character = await this.CreateCharacterAsync(player, characterName, characterClass).ConfigureAwait(false);
             if (character != null)
             {
-                await player.InvokeViewPlugInAsync<IShowCreatedCharacterPlugIn>(p => p.ShowCreatedCharacterAsync(character)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IShowCreatedCharacterPlugIn>(p => p.ShowCreatedCharacterAsync(
+                    character)).ConfigureAwait(false);
                 return;
             }
         }
 
-        await player.InvokeViewPlugInAsync<IShowCharacterCreationFailedPlugIn>(p => p.ShowCharacterCreationFailedAsync()).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<IShowCharacterCreationFailedPlugIn>(p => p.ShowCharacterCreationFailedAsync(
+            )).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -79,7 +81,8 @@ public class CreateCharacterAction
         }
 
         player.Logger.LogDebug("Enter CreateCharacter: {0} {1} {2}", account.LoginName, name, characterClass);
-        var isValidName = string.IsNullOrWhiteSpace(player.GameContext.Configuration.CharacterNameRegex) || Regex.IsMatch(name, player.GameContext.Configuration.CharacterNameRegex);
+        var isValidName = string.IsNullOrWhiteSpace(player.GameContext.Configuration.CharacterNameRegex)
+            || Regex.IsMatch(name, player.GameContext.Configuration.CharacterNameRegex);
         player.Logger.LogDebug("CreateCharacter: Character Name matches = {0}", isValidName);
         if (!isValidName)
         {
@@ -120,7 +123,8 @@ public class CreateCharacterAction
             character.CharacterSlot = freeSlot.Value;
             character.CreateDate = DateTime.UtcNow;
             character.KeyConfiguration = CreateDefaultKeyConfiguration();
-            var attributes = character.CharacterClass.StatAttributes.Select(a => player.PersistenceContext.CreateNew<StatAttribute>(a.Attribute, a.BaseValue)).ToList();
+            var attributes = character.CharacterClass.StatAttributes.Select(
+                a => player.PersistenceContext.CreateNew<StatAttribute>(a.Attribute, a.BaseValue)).ToList();
             attributes.ForEach(character.Attributes.Add);
             character.CurrentMap = characterClass.HomeMap;
             var randomSpawnGate = character.CurrentMap!.ExitGates.Where(g => g.IsSpawnGate).SelectRandom();

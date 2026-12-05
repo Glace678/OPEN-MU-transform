@@ -24,7 +24,8 @@ public class GuildWarAnswerAction
         if (player.GuildWarContext is not { } guildWarContext
             || guildWarContext.Requester is not { } requester)
         {
-            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(GuildWarRequestResult.GuildNotFound)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(
+                GuildWarRequestResult.GuildNotFound)).ConfigureAwait(false);
             return;
         }
 
@@ -44,7 +45,8 @@ public class GuildWarAnswerAction
         if (guildWarContext.WarType == GuildWarType.Soccer && (soccerMap is null || soccerMap.IsBattleOngoing))
         {
             soccerInitFailed = true;
-            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(GuildWarRequestResult.Failed)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowShowGuildWarRequestResultPlugIn>(p => p.ShowResultAsync(
+                GuildWarRequestResult.Failed)).ConfigureAwait(false);
         }
 
         GuildWarContext? requesterGuildWarContext;
@@ -166,7 +168,8 @@ public class GuildWarAnswerAction
         score.PropertyChanged += OnScorePropertyChanged;
     }
 
-    private static async ValueTask OnScoreChangedAsync(GuildWarScore score, Player player, SoccerGameMap? soccerMap, PropertyChangedEventArgs args)
+    private static async ValueTask OnScoreChangedAsync(GuildWarScore score, Player player, SoccerGameMap? soccerMap,
+        PropertyChangedEventArgs args)
     {
         try
         {
@@ -175,7 +178,9 @@ public class GuildWarAnswerAction
                 if (player.GuildWarContext is { } context)
                 {
                     var isWinner = context.Team == score.Winners;
-                    await player.InvokeViewPlugInAsync<IShowGuildWarResultPlugIn>(p => p.ShowResultAsync(context.EnemyTeamName, isWinner ? GuildWarResult.Won : GuildWarResult.Lost)).ConfigureAwait(false);
+                    await player.InvokeViewPlugInAsync<IShowGuildWarResultPlugIn>(p => p.ShowResultAsync(
+                        context.EnemyTeamName, isWinner ? GuildWarResult.Won : GuildWarResult.Lost))
+                        .ConfigureAwait(false);
                     if (soccerMap is not null)
                     {
                         var spawnGates = soccerMap.Definition.ExitGates.Where(g => g.IsSpawnGate);
@@ -221,10 +226,14 @@ public class GuildWarAnswerAction
 
         var exitGate = new ExitGate
         {
-            X1 = (team == GuildWarTeam.First ? soccerMap.Definition.BattleZone?.LeftTeamSpawnPointX : soccerMap.Definition.BattleZone?.RightTeamSpawnPointX) ?? ground.X1,
-            X2 = (team == GuildWarTeam.First ? soccerMap.Definition.BattleZone?.LeftTeamSpawnPointX : soccerMap.Definition.BattleZone?.RightTeamSpawnPointX) ?? ground.X2,
-            Y1 = (team == GuildWarTeam.First ? soccerMap.Definition.BattleZone?.LeftTeamSpawnPointY : soccerMap.Definition.BattleZone?.RightTeamSpawnPointY) ?? ground.Y1,
-            Y2 = (team == GuildWarTeam.First ? soccerMap.Definition.BattleZone?.LeftTeamSpawnPointY : soccerMap.Definition.BattleZone?.RightTeamSpawnPointY) ?? ground.Y2,
+            X1 = (team == GuildWarTeam.First ? soccerMap.Definition.BattleZone?.LeftTeamSpawnPointX
+                : soccerMap.Definition.BattleZone?.RightTeamSpawnPointX) ?? ground.X1,
+            X2 = (team == GuildWarTeam.First ? soccerMap.Definition.BattleZone?.LeftTeamSpawnPointX
+                : soccerMap.Definition.BattleZone?.RightTeamSpawnPointX) ?? ground.X2,
+            Y1 = (team == GuildWarTeam.First ? soccerMap.Definition.BattleZone?.LeftTeamSpawnPointY
+                : soccerMap.Definition.BattleZone?.RightTeamSpawnPointY) ?? ground.Y1,
+            Y2 = (team == GuildWarTeam.First ? soccerMap.Definition.BattleZone?.LeftTeamSpawnPointY
+                : soccerMap.Definition.BattleZone?.RightTeamSpawnPointY) ?? ground.Y2,
             Map = soccerMap.Definition,
         };
 

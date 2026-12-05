@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 /// <typeparam name="TConfiguration">Configuration type.</typeparam>
 /// <typeparam name="TState">State type.</typeparam>
-public abstract class PeriodicTaskBasePlugIn<TConfiguration, TState> : IPeriodicTaskPlugIn, IContextScopedPeriodicTaskPlugIn, ISupportCustomConfiguration<TConfiguration>, IDisposable
+public abstract class PeriodicTaskBasePlugIn<TConfiguration, TState> : IPeriodicTaskPlugIn,
+    IContextScopedPeriodicTaskPlugIn, ISupportCustomConfiguration<TConfiguration>, IDisposable
     where TConfiguration : PeriodicTaskConfiguration
     where TState : PeriodicTaskGameServerState
 {
@@ -66,7 +67,8 @@ public abstract class PeriodicTaskBasePlugIn<TConfiguration, TState> : IPeriodic
 
         try
         {
-            var isForcedForState = state.IsContextStartForced || Interlocked.Read(ref this._forceStartGeneration) > state.HandledForceStartGeneration;
+            var isForcedForState = state.IsContextStartForced || Interlocked.Read(
+                ref this._forceStartGeneration) > state.HandledForceStartGeneration;
             if (!isForcedForState && state.NextRunUtc > DateTime.UtcNow)
             {
                 return;
@@ -76,13 +78,16 @@ public abstract class PeriodicTaskBasePlugIn<TConfiguration, TState> : IPeriodic
 
             if (configuration is null && this is ISupportDefaultCustomConfiguration defaultConfigSupporter)
             {
-                logger.LogWarning("{description} ({gameContext}):configuration is not set. Using default configuration.", state.Description, gameContext);
+                logger.LogWarning(
+                    "{description} ({gameContext}):configuration is not set. Using default configuration.",
+                    state.Description, gameContext);
                 this.Configuration = configuration = defaultConfigSupporter.CreateDefaultConfig() as TConfiguration;
             }
 
             if (configuration is null)
             {
-                logger.LogError("{description} ({gameContext}):no configuration available; can't execute task plugin.", state.Description, gameContext);
+                logger.LogError("{description} ({gameContext}):no configuration available; can't execute task plugin.",
+                    state.Description, gameContext);
                 return;
             }
 
@@ -205,7 +210,8 @@ public abstract class PeriodicTaskBasePlugIn<TConfiguration, TState> : IPeriodic
     /// <param name="state">The current task state.</param>
     /// <returns><c>true</c> if the previous event duration has not elapsed yet; otherwise <c>false</c>.</returns>
     protected virtual bool IsPreviousEventStillRunning(TState state)
-        => state.LastRunUtc != DateTime.MinValue && state.LastRunUtc.Add(this.Configuration?.TaskDuration ?? TimeSpan.Zero) > DateTime.UtcNow;
+        => state.LastRunUtc != DateTime.MinValue && state.LastRunUtc.Add(this.Configuration?.TaskDuration
+            ?? TimeSpan.Zero) > DateTime.UtcNow;
 
     /// <summary>
     /// Called when the task should be prepared before starting it.

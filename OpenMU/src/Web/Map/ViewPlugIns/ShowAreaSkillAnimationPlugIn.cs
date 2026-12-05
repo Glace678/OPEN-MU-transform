@@ -22,7 +22,8 @@ public class ShowAreaSkillAnimationPlugIn : JsViewPlugInBase, IShowAreaSkillAnim
     /// <param name="loggerFactory">The logger factory.</param>
     /// <param name="worldAccessor">The world accessor.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    public ShowAreaSkillAnimationPlugIn(IJSRuntime jsRuntime, ILoggerFactory loggerFactory, string worldAccessor, CancellationToken cancellationToken)
+    public ShowAreaSkillAnimationPlugIn(IJSRuntime jsRuntime, ILoggerFactory loggerFactory, string worldAccessor,
+        CancellationToken cancellationToken)
         : base(jsRuntime, loggerFactory, $"{worldAccessor}.addAreaSkillAnimation", cancellationToken)
     {
     }

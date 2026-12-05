@@ -181,7 +181,8 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Catching all Exceptions.")]
     private async void DisposeAndDelete(object? state)
     {
         var player = this._dropper;
@@ -273,13 +274,16 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
 
     private async ValueTask<bool> TryStackOnItemAsync(Player player, Item stackTarget)
     {
-        player.Logger.LogDebug("Player {0} tries to pick up {1}, trying to add to an existing item at slot {2}", player, this, stackTarget.ItemSlot);
+        player.Logger.LogDebug("Player {0} tries to pick up {1}, trying to add to an existing item at slot {2}", player,
+            this, stackTarget.ItemSlot);
         Player? dropper;
         using (await this._pickupLock.LockAsync().ConfigureAwait(false))
         {
             if (!this._availableToPick || !stackTarget.CanCompletelyStackOn(this.Item))
             {
-                player.Logger.LogDebug("Picked up by another player or stack target full in the mean time, Player {0}, Item {1}", player, this);
+                player.Logger.LogDebug(
+                    "Picked up by another player or stack target full in the mean time, Player {0}, Item {1}", player,
+                    this);
                 return false;
             }
 
@@ -296,7 +300,9 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
             stackTarget.Durability = (byte)Math.Min((int)stackTarget.Durability + this.Item.Durability, byte.MaxValue);
         }
 
-        player.Logger.LogInformation("Item '{0}' got picked up by player '{1}'. Durability of available stack {2} increased to {3}", this, player, stackTarget, stackTarget.Durability);
+        player.Logger.LogInformation(
+            "Item '{0}' got picked up by player '{1}'. Durability of available stack {2} increased to {3}", this,
+            player, stackTarget, stackTarget.Durability);
         await this.DisposeAsync().ConfigureAwait(false);
         if (player.GameContext.PlugInManager.GetPlugInPoint<PlugIns.IItemStackedPlugIn>() is { } itemStackedPlugIn)
         {

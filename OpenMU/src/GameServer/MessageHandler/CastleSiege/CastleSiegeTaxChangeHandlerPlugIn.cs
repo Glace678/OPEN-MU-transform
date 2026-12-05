@@ -15,7 +15,9 @@ using TaxType = MUnique.OpenMU.GameLogic.CastleSiege.CastleSiegeTaxType;
 /// Handles Castle Siege tax-rate change requests.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeTaxChangeHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeTaxChangeHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeTaxChangeHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeTaxChangeHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("52F0F2F3-643A-433A-9A1A-7F70B827E18D")]
 [BelongsToGroup(CastleSiegeGroupHandlerPlugIn.GroupKey)]
 internal sealed class CastleSiegeTaxChangeHandlerPlugIn : ISubPacketHandlerPlugIn

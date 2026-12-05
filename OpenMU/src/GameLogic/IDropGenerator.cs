@@ -18,7 +18,8 @@ public interface IDropGenerator
     /// <returns>
     /// The item drops and money which are generated when a monster got killed by a player.
     /// </returns>
-    ValueTask<(IEnumerable<Item> Items, uint? Money)> GenerateItemDropsAsync(MonsterDefinition monster, int gainedExperience, Player player);
+    ValueTask<(IEnumerable<Item> Items, uint? Money)> GenerateItemDropsAsync(MonsterDefinition monster,
+        int gainedExperience, Player player);
 
     /// <summary>
     /// Generates an item based on a <see cref="DropItemGroup"/>.

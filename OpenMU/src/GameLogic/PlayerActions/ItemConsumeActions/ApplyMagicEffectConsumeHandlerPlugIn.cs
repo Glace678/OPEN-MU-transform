@@ -39,7 +39,8 @@ public class ApplyMagicEffectConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn
     /// <returns>
     /// The success of the consumption.
     /// </returns>
-    protected async ValueTask<bool> ConsumeItemCoreAsync(Player player, Item item, Item? targetItem, FruitUsage fruitUsage, MagicEffectDefinition effectDefinition)
+    protected async ValueTask<bool> ConsumeItemCoreAsync(Player player, Item item, Item? targetItem,
+        FruitUsage fruitUsage, MagicEffectDefinition effectDefinition)
     {
         if (!this.CheckPreconditions(player, item)
             || player.Attributes is not { } attributes
@@ -69,7 +70,8 @@ public class ApplyMagicEffectConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn
             return false;
         }
 
-        if (await player.MagicEffectList.TryGetActiveEffectOfSubTypeAsync(effectDefinition.SubType).ConfigureAwait(false) is { } existingEffect)
+        if (await player.MagicEffectList.TryGetActiveEffectOfSubTypeAsync(effectDefinition.SubType)
+            .ConfigureAwait(false) is { } existingEffect)
         {
             await existingEffect.DisposeAsync().ConfigureAwait(false);
         }

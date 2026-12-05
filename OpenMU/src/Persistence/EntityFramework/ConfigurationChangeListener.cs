@@ -43,7 +43,8 @@ public class ConfigurationChangeListener : IConfigurationChangeListener
     }
 
     /// <inheritdoc />
-    public async ValueTask ConfigurationAddedAsync(Type type, Guid id, object configuration, object? parent, INavigationBase? parentCollectionNavigation)
+    public async ValueTask ConfigurationAddedAsync(Type type, Guid id, object configuration, object? parent,
+        INavigationBase? parentCollectionNavigation)
     {
         // Without the parent relationship the added child can't be attached to the cached parent.
         // Dropping the cache makes the next access reload the affected configuration set from the
@@ -66,7 +67,8 @@ public class ConfigurationChangeListener : IConfigurationChangeListener
             foreach (var gameConfiguration in gameConfigurations)
             {
                 using var context = this._contextProvider.Value.CreateNewContext(gameConfiguration);
-                var cachedParent = await context.GetByIdAsync(parentId, parentCollectionNavigation.DeclaringEntityType.ClrType).ConfigureAwait(false);
+                var cachedParent = await context.GetByIdAsync(parentId,
+                    parentCollectionNavigation.DeclaringEntityType.ClrType).ConfigureAwait(false);
                 if (cachedParent is null)
                 {
                     continue;
@@ -109,7 +111,8 @@ public class ConfigurationChangeListener : IConfigurationChangeListener
             foreach (var gameConfiguration in gameConfigurations)
             {
                 using var context = this._contextProvider.Value.CreateNewContext(gameConfiguration);
-                if (await context.GetByIdAsync(parentId, parentCollectionNavigation.DeclaringEntityType.ClrType).ConfigureAwait(false) is { } cachedParent
+                if (await context.GetByIdAsync(parentId, parentCollectionNavigation.DeclaringEntityType.ClrType)
+                    .ConfigureAwait(false) is { } cachedParent
                     && await context.GetByIdAsync(id, type).ConfigureAwait(false) is { } cachedEntity)
                 {
                     collectionAccessor.Remove(cachedParent, cachedEntity);

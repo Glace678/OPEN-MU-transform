@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("5035BBF5-A45D-454F-9D15-4DB6F725DCFB")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.LargeHealthPotionConsumeHandlerPlugIn_Name), Description = nameof(PlugInResources.LargeHealthPotionConsumeHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.LargeHealthPotionConsumeHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.LargeHealthPotionConsumeHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 public class LargeHealthPotionConsumeHandlerPlugIn : HealthPotionConsumeHandlerPlugIn
 {
     /// <inheritdoc />

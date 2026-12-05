@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IShowGuildRelationshipRequestPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowGuildRelationshipRequestPlugIn_Name), Description = nameof(PlugInResources.ShowGuildRelationshipRequestPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShowGuildRelationshipRequestPlugIn_Name),
+    Description = nameof(PlugInResources.ShowGuildRelationshipRequestPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("F7A8B9C0-D1E2-4F3A-4B5C-6D7E8F9A0B1C")]
 public class ShowGuildRelationshipRequestPlugIn : IShowGuildRelationshipRequestPlugIn
 {
@@ -28,7 +30,9 @@ public class ShowGuildRelationshipRequestPlugIn : IShowGuildRelationshipRequestP
     public ShowGuildRelationshipRequestPlugIn(RemotePlayer player) => this._player = player;
 
     /// <inheritdoc/>
-    public async ValueTask ShowRequestAsync(Player requestingGuildMaster, GameLogic.Views.Guild.GuildRelationshipType relationshipType, GameLogic.Views.Guild.GuildRelationshipRequestType requestType)
+    public async ValueTask ShowRequestAsync(Player requestingGuildMaster,
+        GameLogic.Views.Guild.GuildRelationshipType relationshipType,
+        GameLogic.Views.Guild.GuildRelationshipRequestType requestType)
     {
         await this._player.Connection.SendGuildRelationshipRequestAsync(
             relationshipType.Convert(),

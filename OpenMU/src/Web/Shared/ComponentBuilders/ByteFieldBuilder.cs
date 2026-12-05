@@ -15,7 +15,8 @@ using MUnique.OpenMU.Web.Shared.Services;
 public class ByteFieldBuilder : BaseComponentBuilder, IComponentBuilder
 {
     /// <inheritdoc/>
-    public int BuildComponent(object model, PropertyInfo propertyInfo, RenderTreeBuilder builder, int currentIndex, IChangeNotificationService notificationService)
+    public int BuildComponent(object model, PropertyInfo propertyInfo, RenderTreeBuilder builder, int currentIndex,
+        IChangeNotificationService notificationService)
     {
         if (propertyInfo.PropertyType == typeof(byte))
         {
@@ -26,5 +27,6 @@ public class ByteFieldBuilder : BaseComponentBuilder, IComponentBuilder
     }
 
     /// <inheritdoc/>
-    public bool CanBuildComponent(PropertyInfo propertyInfo) => propertyInfo.PropertyType == typeof(byte) || propertyInfo.PropertyType == typeof(byte?);
+    public bool CanBuildComponent(PropertyInfo propertyInfo) => propertyInfo.PropertyType == typeof(byte)
+        || propertyInfo.PropertyType == typeof(byte?);
 }

@@ -19,7 +19,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IShowMerchantStoreItemListPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowMerchantStoreItemListPlugIn_Name), Description = nameof(PlugInResources.ShowMerchantStoreItemListPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ShowMerchantStoreItemListPlugIn_Name),
+    Description = nameof(PlugInResources.ShowMerchantStoreItemListPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("53e00ae0-4d5b-4f63-88e0-7d526f8438af")]
 public class ShowMerchantStoreItemListPlugIn : IShowMerchantStoreItemListPlugIn
 {
@@ -40,7 +42,8 @@ public class ShowMerchantStoreItemListPlugIn : IShowMerchantStoreItemListPlugIn
             return;
         }
 
-        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player, storeItems).ConfigureAwait(false);
+        await MUnique.OpenMU.GameServer.RemoteView.Character.SoloTidesBudgetSheet.SendItemsAsync(this._player,
+            storeItems).ConfigureAwait(false);
 
         var configuration = this._player.GameContext.Configuration;
         var sendsAuthoritativePrices = BalanceV1.IsEnabled(configuration)

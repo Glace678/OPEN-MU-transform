@@ -23,23 +23,27 @@ public class PetInfoRequestAction
         var targetStorage = this.DetermineStorage(player, petStorageLocation);
         if (targetStorage is null)
         {
-            player.Logger.LogDebug($"Requested pet info for item at slot {slot}, storage type {petStorageLocation}, but storage is not found.");
+            player.Logger.LogDebug(
+                $"Requested pet info for item at slot {slot}, storage type {petStorageLocation}, but storage is not found.");
             return;
         }
 
         if (targetStorage.GetItem(slot) is not { } pet)
         {
-            player.Logger.LogDebug($"Requested pet info for item at slot {slot}, storage type {petStorageLocation}, but item is not found.");
+            player.Logger.LogDebug(
+                $"Requested pet info for item at slot {slot}, storage type {petStorageLocation}, but item is not found.");
             return;
         }
 
         if (!pet.IsTrainablePet())
         {
-            player.Logger.LogDebug($"Requested pet info for item at slot {slot}, storage type {petStorageLocation}, but item is not a pet. Item: {pet}");
+            player.Logger.LogDebug(
+                $"Requested pet info for item at slot {slot}, storage type {petStorageLocation}, but item is not a pet. Item: {pet}");
             return;
         }
 
-        await player.InvokeViewPlugInAsync<IPetInfoViewPlugIn>(p => p.ShowPetInfoAsync(pet, slot, petStorageLocation)).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<IPetInfoViewPlugIn>(p => p.ShowPetInfoAsync(pet, slot, petStorageLocation))
+            .ConfigureAwait(false);
     }
 
     private IStorage? DetermineStorage(Player player, PetStorageLocation petStorageLocation)

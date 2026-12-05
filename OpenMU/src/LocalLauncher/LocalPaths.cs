@@ -57,7 +57,8 @@ public sealed class LocalPaths
     public string SettingsFile => Path.Combine(this.KeysDirectory, "local-settings.json");
 
     /// <summary>Gets the DPAPI-protected secrets file.</summary>
-    public string SecretsFile => Path.Combine(this.KeysDirectory, OperatingSystem.IsWindows() ? "local-secrets.dpapi" : "local-secrets.json");
+    public string SecretsFile => Path.Combine(this.KeysDirectory,
+        OperatingSystem.IsWindows() ? "local-secrets.dpapi" : "local-secrets.json");
 
     /// <summary>Gets the transient database connection file.</summary>
     public string ConnectionSettingsFile => Path.Combine(this.KeysDirectory, "ConnectionSettings.runtime.xml");
@@ -93,7 +94,8 @@ public sealed class LocalPaths
     public void EnsureDataDirectories()
     {
         LocalPlatform.CreatePrivateDirectory(this.DataDirectory);
-        foreach (var path in new[] { this.PostgreSqlDataDirectory, this.KeysDirectory, this.LogsDirectory, this.BackupsDirectory, this.DataProtectionKeysDirectory })
+        foreach (var path in new[] { this.PostgreSqlDataDirectory, this.KeysDirectory, this.LogsDirectory,
+            this.BackupsDirectory, this.DataProtectionKeysDirectory })
         {
             LocalPlatform.CreatePrivateDirectory(path);
         }

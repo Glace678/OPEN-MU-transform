@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// which forwards the participating guild list to the game client.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeGuildListPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeGuildListPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeGuildListPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeGuildListPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("7AA5CCA9-F6DE-4A5A-93A0-5049C653809D")]
 public class CastleSiegeGuildListPlugIn : ICastleSiegeGuildListPlugIn
 {

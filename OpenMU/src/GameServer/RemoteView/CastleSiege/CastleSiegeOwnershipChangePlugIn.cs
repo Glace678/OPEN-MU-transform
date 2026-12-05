@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// which announces the new castle owner to the game client.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeOwnershipChangePlugIn_Name), Description = nameof(PlugInResources.CastleSiegeOwnershipChangePlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeOwnershipChangePlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeOwnershipChangePlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("11A4F0AF-7EA7-4534-8470-50EEF31BF464")]
 public class CastleSiegeOwnershipChangePlugIn : ICastleSiegeOwnershipChangePlugIn
 {

@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("50EF670A-DF7A-4FEE-8E42-7C7A18A68941")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.SetLevelUpPointsChatCommandPlugIn_Name), Description = nameof(PlugInResources.SetLevelUpPointsChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.SetLevelUpPointsChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.SetLevelUpPointsChatCommandPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(Arguments), MinimumStatus)]
 public class SetLevelUpPointsChatCommandPlugIn : ChatCommandPlugInBase<SetLevelUpPointsChatCommandPlugIn.Arguments>, IDisabledByDefault
 {
@@ -56,7 +58,8 @@ public class SetLevelUpPointsChatCommandPlugIn : ChatCommandPlugInBase<SetLevelU
 
         targetPlayer.SelectedCharacter.LevelUpPoints = checked(arguments.LevelUpPoints);
         await targetPlayer.InvokeViewPlugInAsync<IUpdateLevelPlugIn>(p => p.UpdateLevelAsync()).ConfigureAwait(false);
-        await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.SetLevelUpPointsResult), arguments.LevelUpPoints).ConfigureAwait(false);
+        await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.SetLevelUpPointsResult),
+            arguments.LevelUpPoints).ConfigureAwait(false);
     }
 
     /// <summary>

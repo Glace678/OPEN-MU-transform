@@ -111,7 +111,8 @@ public abstract class BaseItemCraftingHandler : IItemCraftingHandler
     }
 
     /// <inheritdoc/>
-    public abstract CraftingResult? TryGetRequiredItems(Player player, out IList<CraftingRequiredItemLink> items, out byte successRateByItems);
+    public abstract CraftingResult? TryGetRequiredItems(Player player, out IList<CraftingRequiredItemLink> items,
+        out byte successRateByItems);
 
     /// <summary>
     /// Validates socket-specific parameters (e.g. client-supplied socketSlot) BEFORE
@@ -143,7 +144,8 @@ public abstract class BaseItemCraftingHandler : IItemCraftingHandler
     /// <param name="socketSlot">The slot of the socket.</param>
     /// <param name="successRate">The success rate of the combination.</param>
     /// <returns>The created or modified items.</returns>
-    protected abstract ValueTask<List<Item>> CreateOrModifyResultItemsAsync(IList<CraftingRequiredItemLink> requiredItems, Player player, byte socketSlot, byte successRate);
+    protected abstract ValueTask<List<Item>> CreateOrModifyResultItemsAsync(
+        IList<CraftingRequiredItemLink> requiredItems, Player player, byte socketSlot, byte successRate);
 
     /// <summary>
     /// Performs the crafting with the specified items.
@@ -155,7 +157,8 @@ public abstract class BaseItemCraftingHandler : IItemCraftingHandler
     /// <returns>
     /// The created or modified item. If there are multiple, only the last one is returned.
     /// </returns>
-    private async ValueTask<Item?> DoTheMixAsync(IList<CraftingRequiredItemLink> requiredItems, Player player, byte socketSlot, byte successRate)
+    private async ValueTask<Item?> DoTheMixAsync(IList<CraftingRequiredItemLink> requiredItems, Player player,
+        byte socketSlot, byte successRate)
     {
         var inputItemSet = requiredItems.SelectMany(r => r.Items).ToHashSet(ReferenceEqualityComparer.Instance);
 
@@ -259,7 +262,8 @@ public abstract class BaseItemCraftingHandler : IItemCraftingHandler
                     {
                         item.Durability -= (byte)remainingToConsume;
                         remainingToConsume = 0;
-                        await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(item, false)).ConfigureAwait(false);
+                        await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(
+                            p => p.ItemDurabilityChangedAsync(item, false)).ConfigureAwait(false);
                         break;
                     }
 
@@ -286,7 +290,9 @@ public abstract class BaseItemCraftingHandler : IItemCraftingHandler
                         item.HasSkill = false;
                     }
 
-                    if (item.ItemOptions.FirstOrDefault(o => o.ItemOption?.OptionType == ItemOptionTypes.Option) is { } optionLink && Rand.NextRandomBool())
+                    if (item.ItemOptions.FirstOrDefault(
+                        o => o.ItemOption?.OptionType == ItemOptionTypes.Option) is { } optionLink
+                        && Rand.NextRandomBool())
                     {
                         optionLowered = true;
                         if (optionLink.Level > 1)
@@ -322,7 +328,8 @@ public abstract class BaseItemCraftingHandler : IItemCraftingHandler
                     }
 
                     item.Durability = item.GetMaximumDurabilityOfOnePiece();
-                    player.Logger.LogDebug("Item {0} was downgraded from level {1} to {2}. Item option was removed.", item, previousLevel, item.Level);
+                    player.Logger.LogDebug("Item {0} was downgraded from level {1} to {2}. Item option was removed.",
+                        item, previousLevel, item.Level);
                 });
 
                 break;

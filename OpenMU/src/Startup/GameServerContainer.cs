@@ -166,11 +166,15 @@ public sealed class GameServerContainer : ServerContainerBase, IGameServerInstan
     private void InitializeGameServer(GameServerDefinition gameServerDefinition)
     {
         using var loggerScope = this._logger.BeginScope("GameServer: {0}", gameServerDefinition.ServerID);
-        var gameServer = new GameServer(gameServerDefinition, this._guildServer, this._eventPublisher, this._loginServer, this._persistenceContextProvider, this._friendServer, this._loggerFactory, this._plugInManager, this._changeMediator);
+        var gameServer = new GameServer(gameServerDefinition, this._guildServer, this._eventPublisher,
+            this._loginServer, this._persistenceContextProvider, this._friendServer, this._loggerFactory,
+            this._plugInManager, this._changeMediator);
         gameServer.Context.ServerTimeZone = Program.ServerTimeZone;
         foreach (var endpoint in gameServerDefinition.Endpoints)
         {
-            gameServer.AddListener(new DefaultTcpGameServerListener(endpoint, gameServer.CreateServerInfo(), gameServer.Context, this._connectServerContainer.GetObserver(endpoint.Client!), this._ipResolver, this._loggerFactory));
+            gameServer.AddListener(new DefaultTcpGameServerListener(endpoint, gameServer.CreateServerInfo(),
+                gameServer.Context, this._connectServerContainer.GetObserver(endpoint.Client!), this._ipResolver,
+                this._loggerFactory));
         }
 
         this._servers.Add(gameServer);

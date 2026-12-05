@@ -66,6 +66,7 @@ public class SetItemPriceAction
             }
         }
 
-        await player.InvokeViewPlugInAsync<IItemPriceSetResponsePlugIn>(p => p.ItemPriceSetResponseAsync(slot, result)).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<IItemPriceSetResponsePlugIn>(p => p.ItemPriceSetResponseAsync(slot, result))
+            .ConfigureAwait(false);
     }
 }

@@ -23,7 +23,8 @@ using static ItemSerializerHelper;
 /// </summary>
 [Guid("9EBB4761-93D4-49DE-AC53-BD8744315439")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ItemSerializerExtended_Name), Description = nameof(PlugInResources.ItemSerializerExtended_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ItemSerializerExtended_Name),
+    Description = nameof(PlugInResources.ItemSerializerExtended_Description), ResourceType = typeof(PlugInResources))]
 [MinimumClient(106, 3, ClientLanguage.Invariant)]
 public class ItemSerializerExtended : IItemSerializer
 {
@@ -113,7 +114,9 @@ public class ItemSerializerExtended : IItemSerializer
             + (flags.HasFlag(OptionFlags.HasSockets) ? 1 : 0);
         if (array.Length < minRequiredLength)
         {
-            throw new ArgumentException($"Input byte array is too short ({array.Length} < {minRequiredLength}) for option flags {flags}.", nameof(array));
+            throw new ArgumentException(
+                $"Input byte array is too short ({array.Length} < {minRequiredLength}) for option flags {flags}.",
+                nameof(array));
         }
 
         var itemStruct = new ItemStruct(array);
@@ -125,7 +128,8 @@ public class ItemSerializerExtended : IItemSerializer
         var itemGroup = itemStruct.Group;
         var itemNumber = itemStruct.Number;
         var definition = gameConfiguration.Items.FirstOrDefault(def => def.Number == itemNumber && def.Group == itemGroup)
-                         ?? throw new ArgumentException($"Couldn't find the item definition for the given byte array. Extracted item number and group: {itemNumber}, {itemGroup}");
+                         ?? throw new ArgumentException(
+                             $"Couldn't find the item definition for the given byte array. Extracted item number and group: {itemNumber}, {itemGroup}");
 
         var item = persistenceContext.CreateNew<Item>();
         item.Definition = definition;
@@ -419,7 +423,8 @@ public class ItemSerializerExtended : IItemSerializer
 
         private int AdditionalOptionIndex => this.Options.HasFlag(OptionFlags.HasOption) ? 5 : 4;
 
-        private int ExcellentIndex => this.Options.HasFlag(OptionFlags.HasExcellent) ? this.AdditionalOptionIndex + 1 : this.AdditionalOptionIndex;
+        private int ExcellentIndex => this.Options.HasFlag(OptionFlags.HasExcellent) ? this.AdditionalOptionIndex + 1
+            : this.AdditionalOptionIndex;
 
         private int AncientIndex => this.Options.HasFlag(OptionFlags.HasAncient) ? this.ExcellentIndex + 1 : this.ExcellentIndex;
 

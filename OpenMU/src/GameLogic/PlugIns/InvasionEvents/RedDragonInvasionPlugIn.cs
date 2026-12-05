@@ -11,7 +11,8 @@ using MUnique.OpenMU.PlugIns;
 /// Enables the Red Dragon Invasion feature.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.RedDragonInvasionPlugIn_Name), Description = nameof(PlugInResources.RedDragonInvasionPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.RedDragonInvasionPlugIn_Name),
+    Description = nameof(PlugInResources.RedDragonInvasionPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("548A76CC-242C-441C-BC9D-6C22745A2D72")]
 public sealed class RedDragonInvasionPlugIn : SimpleInvasionPlugIn
 {

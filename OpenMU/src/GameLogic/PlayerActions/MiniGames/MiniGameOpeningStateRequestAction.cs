@@ -21,18 +21,22 @@ public class MiniGameOpeningStateRequestAction
     /// <param name="eventLevel">The event level.</param>
     public async ValueTask HandleRequestAsync(Player player, MiniGameType miniGameType, byte eventLevel)
     {
-        if (player.GameContext.PlugInManager.GetStrategy<MiniGameType, IPeriodicMiniGameStartPlugIn>(miniGameType) is { } miniGameStartPlugIn
+        if (player.GameContext.PlugInManager.GetStrategy<MiniGameType,
+            IPeriodicMiniGameStartPlugIn>(miniGameType) is { } miniGameStartPlugIn
               && player.GetSuitableMiniGameDefinition(miniGameType, eventLevel) is { } miniGameDefinition)
         {
-            var timeUntilOpening = await miniGameStartPlugIn.GetDurationUntilNextStartAsync(player.GameContext, miniGameDefinition).ConfigureAwait(false);
+            var timeUntilOpening = await miniGameStartPlugIn.GetDurationUntilNextStartAsync(player.GameContext,
+                miniGameDefinition).ConfigureAwait(false);
             var playerCount = 0;
             if (timeUntilOpening == TimeSpan.Zero
-                && await miniGameStartPlugIn.GetMiniGameContextAsync(player.GameContext, miniGameDefinition).ConfigureAwait(false) is { } miniGameContext)
+                && await miniGameStartPlugIn.GetMiniGameContextAsync(player.GameContext, miniGameDefinition)
+                    .ConfigureAwait(false) is { } miniGameContext)
             {
                 playerCount = miniGameContext.PlayerCount;
             }
 
-            await player.InvokeViewPlugInAsync<IShowMiniGameOpeningStatePlugIn>(p => p.ShowOpeningStateAsync(miniGameType, timeUntilOpening, playerCount)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IShowMiniGameOpeningStatePlugIn>(p => p.ShowOpeningStateAsync(
+                miniGameType, timeUntilOpening, playerCount)).ConfigureAwait(false);
             return;
         }
 
@@ -40,7 +44,8 @@ public class MiniGameOpeningStateRequestAction
         {
             case MiniGameType.BloodCastle:
             case MiniGameType.DevilSquare:
-                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.EventMapCreatedOnEntranceWithoutTimetable)).ConfigureAwait(false);
+                await player.ShowLocalizedBlueMessageAsync(nameof(
+                    PlayerMessage.EventMapCreatedOnEntranceWithoutTimetable)).ConfigureAwait(false);
                 break;
             case MiniGameType.Doppelganger:
             case MiniGameType.IllusionTemple:

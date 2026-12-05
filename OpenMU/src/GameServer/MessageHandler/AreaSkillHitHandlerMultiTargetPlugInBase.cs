@@ -59,7 +59,8 @@ internal class AreaSkillHitHandlerMultiTargetPlugInBase
             {
                 // Client may be out of sync (or it's an hacker attempt),
                 // so we tell him the object is out of scope - this should prevent further attempts to attack it.
-                await player.InvokeViewPlugInAsync<IObjectsOutOfScopePlugIn>(p => p.ObjectsOutOfScopeAsync(target.GetAsEnumerable())).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IObjectsOutOfScopePlugIn>(p => p.ObjectsOutOfScopeAsync(
+                    target.GetAsEnumerable())).ConfigureAwait(false);
             }
         }
     }

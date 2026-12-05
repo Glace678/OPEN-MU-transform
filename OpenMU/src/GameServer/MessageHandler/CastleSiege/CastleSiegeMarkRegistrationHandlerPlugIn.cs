@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handles Sign of Lord registration requests.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeMarkRegistrationHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeMarkRegistrationHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeMarkRegistrationHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeMarkRegistrationHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("676913C3-502D-409D-84FA-6BA283ACF349")]
 [BelongsToGroup(CastleSiegeGroupHandlerPlugIn.GroupKey)]
 internal class CastleSiegeMarkRegistrationHandlerPlugIn : ISubPacketHandlerPlugIn

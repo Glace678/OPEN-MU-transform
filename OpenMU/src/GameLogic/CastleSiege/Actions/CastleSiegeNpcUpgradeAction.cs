@@ -130,7 +130,8 @@ public static class CastleSiegeNpcUpgradeAction
                         reducedStacks.Add((jewel, jewel.Durability));
                         jewel.Durability -= (byte)remainingJewels;
                         remainingJewels = 0;
-                        await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(jewel, false)).ConfigureAwait(false);
+                        await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(
+                            p => p.ItemDurabilityChangedAsync(jewel, false)).ConfigureAwait(false);
                     }
                     else
                     {
@@ -188,7 +189,8 @@ public static class CastleSiegeNpcUpgradeAction
                 foreach (var (stack, durability) in reducedStacks)
                 {
                     stack.Durability = durability;
-                    await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(stack, false)).ConfigureAwait(false);
+                    await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(
+                        stack, false)).ConfigureAwait(false);
                 }
 
                 await RestoreConsumedItemsAsync(player, consumedJewels).ConfigureAwait(false);

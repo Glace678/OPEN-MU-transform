@@ -13,7 +13,9 @@ using MUnique.OpenMU.PlugIns;
 /// Delivers pending Castle Siege participant rewards when a character enters the game.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegePendingRewardPlugIn_Name), Description = nameof(PlugInResources.CastleSiegePendingRewardPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegePendingRewardPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegePendingRewardPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("EA4DB403-84F2-4E31-B4D4-441B3EADFCB6")]
 public class CastleSiegePendingRewardPlugIn : IPlayerStateChangedPlugIn
 {

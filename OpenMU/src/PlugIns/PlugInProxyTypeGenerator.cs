@@ -173,7 +173,8 @@ internal class PlugInProxyTypeGenerator
             .AddModifiers(Token(SyntaxKind.PublicKeyword))
             .AddModifiers(Token(SyntaxKind.AsyncKeyword));
 
-        var methodCallStatement = this.GenerateAsyncMethodCallStatement(method, forEachVariableName, out var cancelEventArgs, ref methodDeclaration);
+        var methodCallStatement = this.GenerateAsyncMethodCallStatement(method, forEachVariableName,
+            out var cancelEventArgs, ref methodDeclaration);
         var methodCall = ParseStatement(methodCallStatement);
         BlockSyntax forEachBody = Block(methodCall);
         if (cancelEventArgs != null)
@@ -202,7 +203,8 @@ internal class PlugInProxyTypeGenerator
         return methodDeclaration;
     }
 
-    private string GenerateAsyncMethodCallStatement(MethodInfo method, string forEachVariableName, out ParameterInfo? cancelEventArgs, ref MethodDeclarationSyntax methodDeclaration)
+    private string GenerateAsyncMethodCallStatement(MethodInfo method, string forEachVariableName,
+        out ParameterInfo? cancelEventArgs, ref MethodDeclarationSyntax methodDeclaration)
     {
         var methodCallStatement = "await " + forEachVariableName + "." + method.Name + "(";
         bool first = true;
@@ -221,7 +223,8 @@ internal class PlugInProxyTypeGenerator
             }
 
             methodCallStatement += parameter.Name;
-            cancelEventArgs ??= parameter.ParameterType == typeof(CancelEventArgs) || parameter.ParameterType.IsSubclassOf(typeof(CancelEventArgs)) ? parameter : null;
+            cancelEventArgs ??= parameter.ParameterType == typeof(CancelEventArgs)
+                || parameter.ParameterType.IsSubclassOf(typeof(CancelEventArgs)) ? parameter : null;
 
             first = false;
         }
@@ -238,7 +241,8 @@ internal class PlugInProxyTypeGenerator
         var methodDeclaration = MethodDeclaration(PredefinedType(Token(SyntaxKind.VoidKeyword)), method.Name)
             .AddModifiers(Token(SyntaxKind.PublicKeyword));
 
-        var methodCallStatement = this.GenerateSyncMethodCallStatement(method, forEachVariableName, out var cancelEventArgs, ref methodDeclaration);
+        var methodCallStatement = this.GenerateSyncMethodCallStatement(method, forEachVariableName,
+            out var cancelEventArgs, ref methodDeclaration);
         var methodCall = ParseStatement(methodCallStatement);
         BlockSyntax forEachBody = Block(methodCall);
         if (cancelEventArgs != null)
@@ -267,7 +271,8 @@ internal class PlugInProxyTypeGenerator
         return methodDeclaration;
     }
 
-    private string GenerateSyncMethodCallStatement(MethodInfo method, string forEachVariableName, out ParameterInfo? cancelEventArgs, ref MethodDeclarationSyntax methodDeclaration)
+    private string GenerateSyncMethodCallStatement(MethodInfo method, string forEachVariableName,
+        out ParameterInfo? cancelEventArgs, ref MethodDeclarationSyntax methodDeclaration)
     {
         var methodCallStatement = forEachVariableName + "." + method.Name + "(";
         bool first = true;
@@ -286,7 +291,8 @@ internal class PlugInProxyTypeGenerator
             }
 
             methodCallStatement += parameter.Name;
-            cancelEventArgs ??= parameter.ParameterType == typeof(CancelEventArgs) || parameter.ParameterType.IsSubclassOf(typeof(CancelEventArgs)) ? parameter : null;
+            cancelEventArgs ??= parameter.ParameterType == typeof(CancelEventArgs)
+                || parameter.ParameterType.IsSubclassOf(typeof(CancelEventArgs)) ? parameter : null;
 
             first = false;
         }

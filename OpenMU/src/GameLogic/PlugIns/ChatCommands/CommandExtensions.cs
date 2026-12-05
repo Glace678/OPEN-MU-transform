@@ -53,7 +53,8 @@ public static class CommandExtensions
         {
             if (player is not null)
             {
-                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.CommandExtensionsInvalidArgumentCount), requiredArgumentCount, arguments.Count).ConfigureAwait(false);
+                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.CommandExtensionsInvalidArgumentCount),
+                    requiredArgumentCount, arguments.Count).ConfigureAwait(false);
             }
 
             return null;
@@ -138,7 +139,8 @@ public static class CommandExtensions
             {
                 validValues = ["0", "1"];
             }
-            else if (property.PropertyType == typeof(byte) || property.PropertyType == typeof(ushort) || property.PropertyType == typeof(uint))
+            else if (property.PropertyType == typeof(byte) || property.PropertyType == typeof(ushort)
+                || property.PropertyType == typeof(uint))
             {
                 // todo: ranges in ParameterAttribute
             }
@@ -156,10 +158,12 @@ public static class CommandExtensions
         }
     }
 
-    private static async ValueTask<bool> ReadNamedArgumentsAsync(object instance, IList<PropertyInfo> properties, IList<string> arguments, Player? player)
+    private static async ValueTask<bool> ReadNamedArgumentsAsync(object instance, IList<PropertyInfo> properties,
+        IList<string> arguments, Player? player)
     {
         var argumentProperties = properties.Where(property => property.GetCustomAttribute<ArgumentAttribute>() is { }).ToList();
-        var requiredProperties = argumentProperties.Where(prop => prop.GetCustomAttribute<ArgumentAttribute>() is { IsRequired: true }).ToList();
+        var requiredProperties = argumentProperties.Where(prop => prop.GetCustomAttribute<ArgumentAttribute>(
+            ) is { IsRequired: true }).ToList();
 
         foreach (var property in argumentProperties)
         {
@@ -195,13 +199,15 @@ public static class CommandExtensions
         // One or many required properties were not used
         foreach (var requiredProperty in requiredProperties)
         {
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.CommandExtensions_RequiredArgumentMissing), requiredProperty.Name).ConfigureAwait(false);
+            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.CommandExtensions_RequiredArgumentMissing),
+                requiredProperty.Name).ConfigureAwait(false);
         }
 
         return false;
     }
 
-    private static async ValueTask<bool> TrySetPropertyValueAsync(object instance, PropertyInfo propertyInfo, string stringValue, Player? player)
+    private static async ValueTask<bool> TrySetPropertyValueAsync(object instance, PropertyInfo propertyInfo,
+        string stringValue, Player? player)
     {
         var targetType = Nullable.GetUnderlyingType(propertyInfo.PropertyType) ?? propertyInfo.PropertyType;
         try
@@ -242,7 +248,8 @@ public static class CommandExtensions
         {
             if (player is not null)
             {
-                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.CommandExtensionsArgumentInvalidType), propertyInfo.Name, targetType.Name).ConfigureAwait(false);
+                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.CommandExtensionsArgumentInvalidType),
+                    propertyInfo.Name, targetType.Name).ConfigureAwait(false);
             }
 
             return false;

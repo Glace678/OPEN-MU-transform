@@ -28,7 +28,8 @@ public class ServerStateData
     /// <exception cref="System.InvalidOperationException">Add the environment variable 'APPID' with the app-id of this dapr app.</exception>
     public ServerStateData(IManageableServer server)
     {
-        this.AppId = Environment.GetEnvironmentVariable("APPID") ?? throw new InvalidOperationException("Add the environment variable 'APPID' with the app-id of this dapr app.");
+        this.AppId = Environment.GetEnvironmentVariable("APPID") ?? throw new InvalidOperationException(
+            "Add the environment variable 'APPID' with the app-id of this dapr app.");
         this.Id = server.Id;
         this.Description = server.Description;
         this.ConfigurationId = server.ConfigurationId;

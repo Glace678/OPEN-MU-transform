@@ -165,7 +165,8 @@ public static class ModelResourceProvider
     {
         cultureInfo ??= CultureInfo.CurrentUICulture;
         var resourceKey = $"{typeof(TEnum).Name}_{enumValue}_Caption";
-        return GetResourceManager(typeof(TEnum))?.GetString(resourceKey, cultureInfo) ?? SeparateWords(enumValue?.ToString() ?? string.Empty);
+        return GetResourceManager(typeof(TEnum))?.GetString(resourceKey, cultureInfo)
+            ?? SeparateWords(enumValue?.ToString() ?? string.Empty);
     }
 
     /// <summary>
@@ -196,7 +197,8 @@ public static class ModelResourceProvider
             assembly,
             a =>
             {
-                var baseName = type.Assembly.GetManifestResourceNames().FirstOrDefault(rn => rn.EndsWith("Properties.ModelResources.resources"))?[..^".resources".Length];
+                var baseName = type.Assembly.GetManifestResourceNames()
+                    .FirstOrDefault(rn => rn.EndsWith("Properties.ModelResources.resources"))?[..^".resources".Length];
                 if (baseName is null)
                 {
                     return null;

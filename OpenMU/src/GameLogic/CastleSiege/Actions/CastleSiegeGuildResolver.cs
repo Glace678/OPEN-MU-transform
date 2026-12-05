@@ -42,7 +42,8 @@ internal static class CastleSiegeGuildResolver
             return (null, CastleSiegeRegistrationResult.InvalidGuild);
         }
 
-        if (await gameServerContext.GuildServer.GetPersistentGuildIdAsync(guildStatus.GuildId).ConfigureAwait(false) is not { } persistentGuildId)
+        if (await gameServerContext.GuildServer.GetPersistentGuildIdAsync(guildStatus.GuildId)
+            .ConfigureAwait(false) is not { } persistentGuildId)
         {
             return (null, CastleSiegeRegistrationResult.InvalidGuild);
         }

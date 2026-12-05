@@ -13,7 +13,9 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 [Guid("B5E0F108-9E55-48F6-A7A8-220BFAEF2F3E")]
 [PlugIn]
-[Display(Name = nameof(PlugInResources.DisconnectChatCommandPlugIn_Name), Description = nameof(PlugInResources.DisconnectChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.DisconnectChatCommandPlugIn_Name),
+    Description = nameof(PlugInResources.DisconnectChatCommandPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(DisconnectChatCommandArgs), CharacterStatus.GameMaster)]
 public class DisconnectChatCommandPlugIn : ChatCommandPlugInBase<DisconnectChatCommandArgs>
 {
@@ -38,7 +40,8 @@ public class DisconnectChatCommandPlugIn : ChatCommandPlugInBase<DisconnectChatC
 
         if (!player.Name.Equals(gameMaster.Name))
         {
-            await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.CommandResultPlayerDisconnected), this.Key, player.Name).ConfigureAwait(false);
+            await gameMaster.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.CommandResultPlayerDisconnected),
+                this.Key, player.Name).ConfigureAwait(false);
         }
     }
 }

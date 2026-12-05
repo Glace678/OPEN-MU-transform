@@ -19,7 +19,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IActivateMagicEffectPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.DeActivateMagicEffectPlugIn_Name), Description = nameof(PlugInResources.DeActivateMagicEffectPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.DeActivateMagicEffectPlugIn_Name),
+    Description = nameof(PlugInResources.DeActivateMagicEffectPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("67642604-8abb-44b9-a668-989cb3b28e89")]
 [MinimumClient(0, 90, ClientLanguage.Invariant)]
 public class DeActivateMagicEffectPlugIn : IActivateMagicEffectPlugIn, IDeactivateMagicEffectPlugIn
@@ -45,7 +47,8 @@ public class DeActivateMagicEffectPlugIn : IActivateMagicEffectPlugIn, IDeactiva
     /// <inheritdoc/>
     public ValueTask ActivateMagicEffectAsync(MagicEffect effect, IAttackable affectedObject)
     {
-        return this.SendMagicEffectStatusAsync(effect, affectedObject, true, effect.Definition.SendDuration ? effect.Duration : TimeSpan.Zero);
+        return this.SendMagicEffectStatusAsync(effect, affectedObject, true,
+            effect.Definition.SendDuration ? effect.Duration : TimeSpan.Zero);
     }
 
     /// <inheritdoc/>
@@ -73,7 +76,8 @@ public class DeActivateMagicEffectPlugIn : IActivateMagicEffectPlugIn, IDeactiva
                 {
                     var origin = EffectItemConsumption.EffectOrigin.HalloweenAndCherryBlossomEvent; // Basically, all normal consumable items which add effects
                     var action = EffectItemConsumption.EffectAction.Add;
-                    await this._player.Connection.SendEffectItemConsumptionAsync(origin, effectType, action, (uint)duration.TotalSeconds, (byte)effect.Definition.Number).ConfigureAwait(false);
+                    await this._player.Connection.SendEffectItemConsumptionAsync(origin, effectType, action,
+                        (uint)duration.TotalSeconds, (byte)effect.Definition.Number).ConfigureAwait(false);
                     effectWasSent = true;
                 }
             }

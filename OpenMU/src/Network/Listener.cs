@@ -32,7 +32,8 @@ public class Listener
     /// <param name="decryptorCreator">The decryptor creator function.</param>
     /// <param name="encryptorCreator">The encryptor creator function.</param>
     /// <param name="loggerFactory">The logger factory.</param>
-    public Listener(int port, Func<PipeReader, IPipelinedDecryptor?>? decryptorCreator, Func<PipeWriter, IPipelinedEncryptor?>? encryptorCreator, ILoggerFactory loggerFactory)
+    public Listener(int port, Func<PipeReader, IPipelinedDecryptor?>? decryptorCreator, Func<PipeWriter,
+        IPipelinedEncryptor?>? encryptorCreator, ILoggerFactory loggerFactory)
     {
         this._port = port;
         this._decryptorCreator = decryptorCreator;
@@ -121,7 +122,8 @@ public class Listener
     private IConnection CreateConnection(Socket clientSocket)
     {
         var socketConnection = SocketConnection.Create(clientSocket);
-        return new Connection(socketConnection, this.CreateDecryptor(socketConnection.Input), this.CreateEncryptor(socketConnection.Output), this._loggerFactory.CreateLogger<Connection>());
+        return new Connection(socketConnection, this.CreateDecryptor(socketConnection.Input),
+            this.CreateEncryptor(socketConnection.Output), this._loggerFactory.CreateLogger<Connection>());
     }
 
     private async Task AcceptClientsAsync(TcpListener listener)

@@ -32,7 +32,8 @@ public class ItemStackAction
 
             if (stackSize is not (10 or 20 or 30))
             {
-                player.Logger.LogWarning("Invalid jewel stack size {stackSize}. Player: [{characterName}]", stackSize, player.SelectedCharacter?.Name);
+                player.Logger.LogWarning("Invalid jewel stack size {stackSize}. Player: [{characterName}]", stackSize,
+                    player.SelectedCharacter?.Name);
                 return;
             }
 
@@ -163,7 +164,8 @@ public class ItemStackAction
             || player.CurrentMap is not { } map
             || (npc.CurrentMap is not null && (npc.CurrentMap != map || !player.IsInRange(npc.Position, Math.Max(8, player.InfoRange)))))
         {
-            player.Logger.LogWarning("Probably Hacker tried to Combine/Dismantle Jewels without talking to Lahap. Dupe Method. Acc: [{accountName}] Character: [{characterName}]", player.Account?.LoginName, player.SelectedCharacter?.Name);
+            player.Logger.LogWarning(
+                "Probably Hacker tried to Combine/Dismantle Jewels without talking to Lahap. Dupe Method. Acc: [{accountName}] Character: [{characterName}]", player.Account?.LoginName, player.SelectedCharacter?.Name);
             return false;
         }
 
@@ -175,7 +177,9 @@ public class ItemStackAction
         var mix = player.GameContext.Configuration.JewelMixes.FirstOrDefault(m => m.Number == mixId);
         if (mix is null)
         {
-            player.Logger.LogWarning("Unknown mix type [{mixType}], Player Name: [{characterName}], Account Name: [{accountName}]", mixId, player.SelectedCharacter?.Name, player.Account?.LoginName);
+            player.Logger.LogWarning(
+                "Unknown mix type [{mixType}], Player Name: [{characterName}], Account Name: [{accountName}]", mixId,
+                player.SelectedCharacter?.Name, player.Account?.LoginName);
         }
 
         return mix;

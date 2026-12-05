@@ -18,7 +18,8 @@ public class MainPacketHandlerPlugInContainer : PacketHandlerPlugInContainer<IPa
     /// <param name="clientVersionProvider">The client version.</param>
     /// <param name="manager">The manager.</param>
     /// <param name="loggerFactory">The logger factory.</param>
-    public MainPacketHandlerPlugInContainer(IClientVersionProvider clientVersionProvider, PlugInManager manager, ILoggerFactory loggerFactory)
+    public MainPacketHandlerPlugInContainer(IClientVersionProvider clientVersionProvider, PlugInManager manager,
+        ILoggerFactory loggerFactory)
         : base(clientVersionProvider, manager, loggerFactory)
     {
     }

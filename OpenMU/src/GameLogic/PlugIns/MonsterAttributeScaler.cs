@@ -15,7 +15,8 @@ using MUnique.OpenMU.PlugIns;
 /// Uses shared multiplicative IElement instances. Configuration changes take effect immediately.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.MonsterAttributeScaler_Name), Description = nameof(PlugInResources.MonsterAttributeScaler_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.MonsterAttributeScaler_Name),
+    Description = nameof(PlugInResources.MonsterAttributeScaler_Description), ResourceType = typeof(PlugInResources))]
 [Guid("59E5B45F-0A3D-4BAF-8B6C-9E1D2F3A4B5C")]
 public class MonsterAttributeScaler : IFeaturePlugIn, IObjectAddedToMapPlugIn, IObjectRemovedFromMapPlugIn,
     ISupportCustomConfiguration<MonsterAttributeScalerConfiguration>,

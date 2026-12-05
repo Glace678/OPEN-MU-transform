@@ -35,7 +35,8 @@ public sealed class SymbolOfKundunStackedPlugIn : IItemStackedPlugIn
             return;
         }
 
-        await player.InvokeViewPlugInAsync<Views.Inventory.IItemRemovedPlugIn>(p => p.RemoveItemAsync(targetItem.ItemSlot)).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<Views.Inventory.IItemRemovedPlugIn>(p => p.RemoveItemAsync(
+            targetItem.ItemSlot)).ConfigureAwait(false);
         targetItem.Definition = lostMap;
         targetItem.Durability = 1;
         await player.InvokeViewPlugInAsync<Views.Inventory.IItemAppearPlugIn>(p => p.ItemAppearAsync(targetItem)).ConfigureAwait(false);

@@ -21,7 +21,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IObjectMovedPlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ObjectMovedPlugInExtended_Name), Description = nameof(PlugInResources.ObjectMovedPlugInExtended_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.ObjectMovedPlugInExtended_Name),
+    Description = nameof(PlugInResources.ObjectMovedPlugInExtended_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("a56b7400-e51d-4fd6-930b-479c14673719")]
 [MinimumClient(106, 3, ClientLanguage.Invariant)]
 public class ObjectMovedPlugInExtended : ObjectMovedPlugIn
@@ -36,7 +38,8 @@ public class ObjectMovedPlugInExtended : ObjectMovedPlugIn
     }
 
     /// <inheritdoc />
-    protected override async ValueTask SendWalkAsync(IConnection connection, ushort objectId, Point sourcePoint, Point targetPoint, Memory<Direction> steps, Direction rotation, int stepsLength)
+    protected override async ValueTask SendWalkAsync(IConnection connection, ushort objectId, Point sourcePoint,
+        Point targetPoint, Memory<Direction> steps, Direction rotation, int stepsLength)
     {
         int Write()
         {

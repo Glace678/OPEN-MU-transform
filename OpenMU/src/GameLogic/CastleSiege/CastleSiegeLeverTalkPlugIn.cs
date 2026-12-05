@@ -15,7 +15,9 @@ using MUnique.OpenMU.PlugIns;
 /// Opens the operation interface of the gate associated with a Castle Siege lever.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeLeverTalkPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeLeverTalkPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeLeverTalkPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeLeverTalkPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("92DC9090-A4B1-4431-BF12-280DCDB8877B")]
 public sealed class CastleSiegeLeverTalkPlugIn : IPlayerTalkToNpcPlugIn
 {

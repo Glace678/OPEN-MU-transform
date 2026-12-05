@@ -13,7 +13,8 @@ using MUnique.OpenMU.Network;
 /// </summary>
 [AggregateRoot]
 [Cloneable]
-[Display(ResourceType = typeof(Resources), Name = nameof(Resources.SystemConfiguration_Name), Description = nameof(Resources.SystemConfiguration_Description))]
+[Display(ResourceType = typeof(Resources), Name = nameof(Resources.SystemConfiguration_Name),
+    Description = nameof(Resources.SystemConfiguration_Description))]
 public partial class SystemConfiguration
 {
     /// <summary>

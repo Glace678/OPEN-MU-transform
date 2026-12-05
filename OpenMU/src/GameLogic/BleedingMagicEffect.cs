@@ -25,7 +25,8 @@ public sealed class BleedingMagicEffect : MagicEffect
     /// <param name="attacker">The attacker.</param>
     /// <param name="owner">The owner.</param>
     /// <param name="damage">The bleeding damage.</param>
-    public BleedingMagicEffect(IElement powerUp, MagicEffectDefinition definition, TimeSpan duration, IAttacker attacker, IAttackable owner, float damage)
+    public BleedingMagicEffect(IElement powerUp, MagicEffectDefinition definition, TimeSpan duration,
+        IAttacker attacker, IAttackable owner, float damage)
         : base(powerUp, definition, duration)
     {
         this.Attacker = attacker;
@@ -54,7 +55,8 @@ public sealed class BleedingMagicEffect : MagicEffect
         this._damageTimer.Dispose();
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods", Justification = "Catching all Exceptions.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Catching all Exceptions.")]
     private async void OnDamageTimerElapsed(object? sender, ElapsedEventArgs e)
     {
         if (System.Threading.Interlocked.CompareExchange(ref this._isApplyingDamage, 1, 0) != 0)

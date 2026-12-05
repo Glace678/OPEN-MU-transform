@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for rage fighter area skill attack packets (beast uppercut, chain drive, dragon slasher, dark side).
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.RageSkillAttackHandlerPlugIn_Name), Description = nameof(PlugInResources.RageSkillAttackHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.RageSkillAttackHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.RageSkillAttackHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("D09ED5FB-DB6F-4707-A740-144CF2BA5D92")]
 [MinimumClient(6, 0, ClientLanguage.Invariant)]
 internal class RageSkillAttackHandlerPlugIn : IPacketHandlerPlugIn
@@ -46,6 +48,7 @@ internal class RageSkillAttackHandlerPlugIn : IPacketHandlerPlugIn
             return;
         }
 
-        await player.ForEachWorldObserverAsync<IShowRageAttackPlugIn>(p => p.ShowAttackAsync(player, target, skillId), true).ConfigureAwait(false);
+        await player.ForEachWorldObserverAsync<IShowRageAttackPlugIn>(p => p.ShowAttackAsync(player, target, skillId),
+            true).ConfigureAwait(false);
     }
 }

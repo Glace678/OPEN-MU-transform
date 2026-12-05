@@ -211,7 +211,8 @@ public class ItemViewModel : INotifyPropertyChanged
                 return;
             }
 
-            foreach (var optionLink in this.Item.ItemOptions.Where(io => io.ItemOption?.OptionType == ItemOptionTypes.GuardianOption).ToList())
+            foreach (var optionLink in this.Item.ItemOptions.Where(
+                io => io.ItemOption?.OptionType == ItemOptionTypes.GuardianOption).ToList())
             {
                 this.Item.ItemOptions.Remove(optionLink);
                 this.DeleteOptionLink(optionLink);
@@ -247,7 +248,8 @@ public class ItemViewModel : INotifyPropertyChanged
     /// <summary>
     /// Gets the normal option link, if available.
     /// </summary>
-    public ItemOptionLink? NormalOptionLink => this.Item.ItemOptions.FirstOrDefault(io => io.ItemOption?.OptionType == ItemOptionTypes.Option);
+    public ItemOptionLink? NormalOptionLink => this.Item.ItemOptions.FirstOrDefault(
+        io => io.ItemOption?.OptionType == ItemOptionTypes.Option);
 
     /// <summary>
     /// Gets or sets the normal option, if assigned.
@@ -287,7 +289,8 @@ public class ItemViewModel : INotifyPropertyChanged
     /// <summary>
     /// Gets the normal option link, if available.
     /// </summary>
-    public ItemOptionLink? HarmonyOptionLink => this.Item.ItemOptions.FirstOrDefault(io => io.ItemOption?.OptionType == ItemOptionTypes.HarmonyOption);
+    public ItemOptionLink? HarmonyOptionLink => this.Item.ItemOptions.FirstOrDefault(
+        io => io.ItemOption?.OptionType == ItemOptionTypes.HarmonyOption);
 
     /// <summary>
     /// Gets or sets the normal option, if assigned.
@@ -620,7 +623,9 @@ public class ItemViewModel : INotifyPropertyChanged
         get
         {
             return this.Definition?.PossibleItemOptions
-                       .Where(iod => iod.PossibleOptions.Any(po => po.OptionType == ItemOptionTypes.BlackFenrir || po.OptionType == ItemOptionTypes.BlueFenrir || po.OptionType == ItemOptionTypes.GoldFenrir))
+                       .Where(iod => iod.PossibleOptions.Any(po => po.OptionType == ItemOptionTypes.BlackFenrir
+                           || po.OptionType == ItemOptionTypes.BlueFenrir
+                           || po.OptionType == ItemOptionTypes.GoldFenrir))
                        .SelectMany(iod => iod.PossibleOptions)
                    ?? Enumerable.Empty<IncreasableItemOption>();
         }
@@ -665,17 +670,22 @@ public class ItemViewModel : INotifyPropertyChanged
     /// <summary>
     /// Gets the fenrir option types.
     /// </summary>
-    internal static ItemOptionType[] FenrirOptions { get; } = { ItemOptionTypes.BlackFenrir, ItemOptionTypes.BlueFenrir, ItemOptionTypes.GoldFenrir };
+    internal static ItemOptionType[] FenrirOptions { get; } = { ItemOptionTypes.BlackFenrir, ItemOptionTypes.BlueFenrir,
+        ItemOptionTypes.GoldFenrir };
 
     /// <summary>
     /// Gets the socket bonus option link, if available.
     /// </summary>
-    private ItemOptionLink? SocketBonusOptionLink => this.Item.ItemOptions.FirstOrDefault(io => io.ItemOption?.OptionType == ItemOptionTypes.SocketBonusOption);
+    private ItemOptionLink? SocketBonusOptionLink => this.Item.ItemOptions.FirstOrDefault(
+        io => io.ItemOption?.OptionType == ItemOptionTypes.SocketBonusOption);
 
     /// <summary>
     /// Gets the socket bonus option link, if available.
     /// </summary>
-    private IEnumerable<ItemOptionLink> FenrirOptionLinks => this.Item.ItemOptions.Where(io => io.ItemOption?.OptionType == ItemOptionTypes.BlackFenrir || io.ItemOption?.OptionType == ItemOptionTypes.BlueFenrir || io.ItemOption?.OptionType == ItemOptionTypes.GoldFenrir);
+    private IEnumerable<ItemOptionLink> FenrirOptionLinks => this.Item.ItemOptions.Where(
+        io => io.ItemOption?.OptionType == ItemOptionTypes.BlackFenrir
+        || io.ItemOption?.OptionType == ItemOptionTypes.BlueFenrir
+        || io.ItemOption?.OptionType == ItemOptionTypes.GoldFenrir);
 
     /// <summary>
     /// Gets the possible ancient set items.

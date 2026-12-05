@@ -54,7 +54,8 @@ public static class QuestStructExtensions
                 message[questState.ActiveQuest.Number] = LegacyQuestState.Active;
             }
 
-            if (player.SelectedCharacter?.CharacterClass?.GetBaseClass(player.GameContext.Configuration).Number != (byte)CharacterClassNumber.DarkKnight)
+            if (player.SelectedCharacter?.CharacterClass?.GetBaseClass(player.GameContext.Configuration)
+                .Number != (byte)CharacterClassNumber.DarkKnight)
             {
                 message.SecretOfDarkStoneState = LegacyQuestState.Undefined;
             }
@@ -199,23 +200,28 @@ public static class QuestStructExtensions
         player.ItemSerializer.SerializeItem(condition.RequiredItemData, temporaryItem);
     }
 
-    private static void AssignTo(this QuestMonsterKillRequirement killRequirement, QuestConditionRef condition, CharacterQuestState questState)
+    private static void AssignTo(this QuestMonsterKillRequirement killRequirement, QuestConditionRef condition,
+        CharacterQuestState questState)
     {
         condition.Type = ConditionType.MonsterKills;
         condition.RequiredCount = (uint)killRequirement.MinimumNumber;
         condition.RequirementId = (ushort)killRequirement.Monster!.Number;
-        condition.CurrentCount = (uint)(questState.RequirementStates.FirstOrDefault(s => s.Requirement != null && s.Requirement.Equals(killRequirement))?.KillCount ?? 0);
+        condition.CurrentCount = (uint)(questState.RequirementStates.FirstOrDefault(s => s.Requirement != null
+            && s.Requirement.Equals(killRequirement))?.KillCount ?? 0);
     }
 
-    private static void AssignTo(this QuestMonsterKillRequirement killRequirement, QuestConditionExtendedRef condition, CharacterQuestState questState)
+    private static void AssignTo(this QuestMonsterKillRequirement killRequirement, QuestConditionExtendedRef condition,
+        CharacterQuestState questState)
     {
         condition.Type = ConditionType.MonsterKills;
         condition.RequiredCount = (uint)killRequirement.MinimumNumber;
         condition.RequirementId = (ushort)killRequirement.Monster!.Number;
-        condition.CurrentCount = (uint)(questState.RequirementStates.FirstOrDefault(s => s.Requirement != null && s.Requirement.Equals(killRequirement))?.KillCount ?? 0);
+        condition.CurrentCount = (uint)(questState.RequirementStates.FirstOrDefault(s => s.Requirement != null
+            && s.Requirement.Equals(killRequirement))?.KillCount ?? 0);
     }
 
-    private static void AssignTo(this QuestReward questReward, Network.Packets.ServerToClient.QuestRewardRef rewardStruct, IItemSerializer itemSerializer)
+    private static void AssignTo(this QuestReward questReward,
+        Network.Packets.ServerToClient.QuestRewardRef rewardStruct, IItemSerializer itemSerializer)
     {
         rewardStruct.Type = questReward.RewardType.Convert();
         rewardStruct.RewardCount = (uint)questReward.Value;
@@ -226,7 +232,8 @@ public static class QuestStructExtensions
         }
     }
 
-    private static void AssignTo(this QuestReward questReward, Network.Packets.ServerToClient.QuestRewardExtendedRef rewardStruct, IItemSerializer itemSerializer)
+    private static void AssignTo(this QuestReward questReward,
+        Network.Packets.ServerToClient.QuestRewardExtendedRef rewardStruct, IItemSerializer itemSerializer)
     {
         rewardStruct.Type = questReward.RewardType.Convert();
         rewardStruct.RewardCount = (uint)questReward.Value;

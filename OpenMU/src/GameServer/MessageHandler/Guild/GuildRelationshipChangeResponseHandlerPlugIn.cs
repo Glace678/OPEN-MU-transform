@@ -16,7 +16,9 @@ using ViewGuildRelationshipType = MUnique.OpenMU.GameLogic.Views.Guild.GuildRela
 /// Handler for guild relationship change response packets (C1 E6) — the target guild master's answer.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.GuildRelationshipChangeResponseHandlerPlugIn_Name), Description = nameof(PlugInResources.GuildRelationshipChangeResponseHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.GuildRelationshipChangeResponseHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.GuildRelationshipChangeResponseHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("A2B3C4D5-E6F7-4A8B-9C0D-1E2F3A4B5C6D")]
 internal class GuildRelationshipChangeResponseHandlerPlugIn : IPacketHandlerPlugIn
 {

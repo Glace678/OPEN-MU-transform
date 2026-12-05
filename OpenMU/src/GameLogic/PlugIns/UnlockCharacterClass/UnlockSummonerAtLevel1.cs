@@ -12,7 +12,8 @@ using MUnique.OpenMU.PlugIns;
 /// TODO: Add configuration for the level and change name; remove the "AtLevel1" suffix.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.UnlockSummonerAtLevel1_Name), Description = nameof(PlugInResources.UnlockSummonerAtLevel1_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.UnlockSummonerAtLevel1_Name),
+    Description = nameof(PlugInResources.UnlockSummonerAtLevel1_Description), ResourceType = typeof(PlugInResources))]
 [Guid("2DFFD751-7651-4FA1-93D1-9890CA0F04F1")]
 public class UnlockSummonerAtLevel1 : UnlockCharacterAtLevelBase
 {

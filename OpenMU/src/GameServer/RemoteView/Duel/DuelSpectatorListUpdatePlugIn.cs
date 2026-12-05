@@ -16,7 +16,9 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="IDuelSpectatorListUpdatePlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.DuelSpectatorListUpdatePlugIn_Name), Description = nameof(PlugInResources.DuelSpectatorListUpdatePlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.DuelSpectatorListUpdatePlugIn_Name),
+    Description = nameof(PlugInResources.DuelSpectatorListUpdatePlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("1A8EC472-6924-4150-9B4C-4352AFF03AC0")]
 [MinimumClient(4, 0, ClientLanguage.Invariant)]
 public class DuelSpectatorListUpdatePlugIn : IDuelSpectatorListUpdatePlugIn

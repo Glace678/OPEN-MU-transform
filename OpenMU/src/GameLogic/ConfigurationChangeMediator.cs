@@ -46,7 +46,8 @@ public class ConfigurationChangeMediator : IConfigurationChangeMediator, IConfig
     }
 
     /// <inheritdoc />
-    public IDisposable RegisterObject<TConfig, T>(TConfig config, T obj, Func<Action, TConfig, T, ValueTask>? onChange = null, Func<TConfig, T, ValueTask>? onDelete = null)
+    public IDisposable RegisterObject<TConfig, T>(TConfig config, T obj, Func<Action, TConfig, T,
+        ValueTask>? onChange = null, Func<TConfig, T, ValueTask>? onDelete = null)
         where T : class
         where TConfig : class
     {

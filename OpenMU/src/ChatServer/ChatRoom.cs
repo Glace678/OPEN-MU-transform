@@ -130,7 +130,10 @@ internal sealed class ChatRoom : IDisposable, IAsyncDisposable
     }
 
     /// <inheritdoc/>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA2213:DisposableFieldsShouldBeDisposed", MessageId = "_lock", Justification = "SemaphoreSlim without AvailableWaitHandle holds no unmanaged OS handle; disposing it while concurrent callers await WaitAsync causes ObjectDisposedException.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA2213:DisposableFieldsShouldBeDisposed",
+        MessageId = "_lock",
+        Justification =
+        "SemaphoreSlim without AvailableWaitHandle holds no unmanaged OS handle; disposing it while concurrent callers await WaitAsync causes ObjectDisposedException.")]
     public async ValueTask DisposeAsync()
     {
         if (this._isClosing)
@@ -170,7 +173,8 @@ internal sealed class ChatRoom : IDisposable, IAsyncDisposable
                 {
                     // One broken connection must not keep the remaining clients connected or
                     // prevent the room closed notification (and the id recycling) below.
-                    this._logger.LogWarning(ex, "Could not log off chat client {ChatClientIndex} of room {RoomId}.", connectedClient.Index, this.RoomId);
+                    this._logger.LogWarning(ex, "Could not log off chat client {ChatClientIndex} of room {RoomId}.",
+                        connectedClient.Index, this.RoomId);
                 }
             }
         }
@@ -215,7 +219,8 @@ internal sealed class ChatRoom : IDisposable, IAsyncDisposable
                 throw new ObjectDisposedException("Chat room is already disposed.");
             }
 
-            var authenticationInformation = this._registeredClients.FirstOrDefault(info => string.Equals(info.AuthenticationToken, chatClient.AuthenticationToken));
+            var authenticationInformation = this._registeredClients.FirstOrDefault(info => string.Equals(
+                info.AuthenticationToken, chatClient.AuthenticationToken));
             if (authenticationInformation != null)
             {
                 if (authenticationInformation.AuthenticationRequiredUntil < DateTime.UtcNow)
@@ -239,7 +244,9 @@ internal sealed class ChatRoom : IDisposable, IAsyncDisposable
             }
             else
             {
-                this._logger.LogInformation("Client {ChatClientIndex} has tried to join the room {RoomId} with an unregistered token.", chatClient.Index, this.RoomId);
+                this._logger.LogInformation(
+                    "Client {ChatClientIndex} has tried to join the room {RoomId} with an unregistered token.",
+                    chatClient.Index, this.RoomId);
             }
         }
         finally
@@ -329,7 +336,8 @@ internal sealed class ChatRoom : IDisposable, IAsyncDisposable
     {
         foreach (var client in this._connectedClients)
         {
-            await client.SendChatRoomClientUpdateAsync(updatedClient.Index, updatedClient.Nickname ?? string.Empty, updateType).ConfigureAwait(false);
+            await client.SendChatRoomClientUpdateAsync(updatedClient.Index, updatedClient.Nickname
+                ?? string.Empty, updateType).ConfigureAwait(false);
         }
     }
 }

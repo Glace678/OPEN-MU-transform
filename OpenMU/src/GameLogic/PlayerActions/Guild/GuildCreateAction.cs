@@ -22,7 +22,8 @@ public class GuildCreateAction
         using var loggerScope = creator.Logger.BeginScope(this.GetType());
         if (creator.PlayerState.CurrentState != PlayerState.EnteredWorld)
         {
-            creator.Logger.LogError($"Account {creator.Account?.LoginName} not in the right state, but {creator.PlayerState.CurrentState}.");
+            creator.Logger.LogError(
+                $"Account {creator.Account?.LoginName} not in the right state, but {creator.PlayerState.CurrentState}.");
             return;
         }
 
@@ -35,18 +36,22 @@ public class GuildCreateAction
 
         if (await guildServer.GuildExistsAsync(guildName).ConfigureAwait(false))
         {
-            await creator.InvokeViewPlugInAsync<IShowGuildCreateResultPlugIn>(p => p.ShowGuildCreateResultAsync(GuildCreateErrorDetail.GuildAlreadyExist)).ConfigureAwait(false);
+            await creator.InvokeViewPlugInAsync<IShowGuildCreateResultPlugIn>(p => p.ShowGuildCreateResultAsync(
+                GuildCreateErrorDetail.GuildAlreadyExist)).ConfigureAwait(false);
             return;
         }
 
-        if (await guildServer.CreateGuildAsync(guildName, creator.SelectedCharacter!.Name, creator.SelectedCharacter.Id, guildEmblem, ((IGameServerContext)creator.GameContext).Id).ConfigureAwait(false))
+        if (await guildServer.CreateGuildAsync(guildName, creator.SelectedCharacter!.Name, creator.SelectedCharacter.Id,
+            guildEmblem, ((IGameServerContext)creator.GameContext).Id).ConfigureAwait(false))
         {
-            await creator.InvokeViewPlugInAsync<IShowGuildCreateResultPlugIn>(p => p.ShowGuildCreateResultAsync(GuildCreateErrorDetail.None)).ConfigureAwait(false);
+            await creator.InvokeViewPlugInAsync<IShowGuildCreateResultPlugIn>(p => p.ShowGuildCreateResultAsync(
+                GuildCreateErrorDetail.None)).ConfigureAwait(false);
             creator.Logger.LogInformation("Guild created: [{0}], Master: [{1}]", guildName, creator.SelectedCharacter.Name);
         }
         else
         {
-            await creator.InvokeViewPlugInAsync<IShowGuildCreateResultPlugIn>(p => p.ShowGuildCreateResultAsync(GuildCreateErrorDetail.GuildAlreadyExist)).ConfigureAwait(false);
+            await creator.InvokeViewPlugInAsync<IShowGuildCreateResultPlugIn>(p => p.ShowGuildCreateResultAsync(
+                GuildCreateErrorDetail.GuildAlreadyExist)).ConfigureAwait(false);
         }
     }
 }

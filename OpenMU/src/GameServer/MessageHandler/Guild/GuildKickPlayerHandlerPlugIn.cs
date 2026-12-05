@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for guild player kick packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.GuildKickPlayerHandlerPlugIn_Name), Description = nameof(PlugInResources.GuildKickPlayerHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.GuildKickPlayerHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.GuildKickPlayerHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("ddc7e221-c3a9-47c3-881e-dc59beecc03e")]
 internal class GuildKickPlayerHandlerPlugIn : IPacketHandlerPlugIn
 {

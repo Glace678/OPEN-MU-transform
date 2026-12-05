@@ -14,7 +14,9 @@ using MUnique.OpenMU.PlugIns;
 /// Handles Castle Siege gate open and close requests.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.CastleSiegeGateOperateHandlerPlugIn_Name), Description = nameof(PlugInResources.CastleSiegeGateOperateHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(Name = nameof(PlugInResources.CastleSiegeGateOperateHandlerPlugIn_Name),
+    Description = nameof(PlugInResources.CastleSiegeGateOperateHandlerPlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("8B4ADE95-4BA9-4425-99AA-B2DBA03ACD88")]
 [BelongsToGroup(CastleSiegeGroupHandlerPlugIn.GroupKey)]
 internal sealed class CastleSiegeGateOperateHandlerPlugIn : ISubPacketHandlerPlugIn

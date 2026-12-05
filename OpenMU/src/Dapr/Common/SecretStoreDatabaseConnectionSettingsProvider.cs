@@ -30,7 +30,8 @@ public class SecretStoreDatabaseConnectionSettingsProvider : IDatabaseConnection
     /// </summary>
     /// <param name="daprClient">The dapr client.</param>
     /// <param name="logger">The logger.</param>
-    public SecretStoreDatabaseConnectionSettingsProvider(DaprClient daprClient, ILogger<SecretStoreDatabaseConnectionSettingsProvider> logger)
+    public SecretStoreDatabaseConnectionSettingsProvider(DaprClient daprClient,
+        ILogger<SecretStoreDatabaseConnectionSettingsProvider> logger)
     {
         this._daprClient = daprClient;
         this._logger = logger;
@@ -55,8 +56,10 @@ public class SecretStoreDatabaseConnectionSettingsProvider : IDatabaseConnection
                 try
                 {
                     Console.WriteLine("trying to get secrets ...");
-                    var secrets = await this._daprClient.GetBulkSecretAsync(SecretStoreName, cancellationToken: cancellationToken).ConfigureAwait(false);
-                    foreach (var secret in secrets.Where(kvp => string.Equals(kvp.Key.Split(':')[0], "connectionStrings", StringComparison.InvariantCultureIgnoreCase)))
+                    var secrets = await this._daprClient.GetBulkSecretAsync(SecretStoreName,
+                        cancellationToken: cancellationToken).ConfigureAwait(false);
+                    foreach (var secret in secrets.Where(kvp => string.Equals(kvp.Key.Split(':')[0],
+                        "connectionStrings", StringComparison.InvariantCultureIgnoreCase)))
                     {
                         if (secret.Value is not { Count: > 0 })
                         {
@@ -85,8 +88,10 @@ public class SecretStoreDatabaseConnectionSettingsProvider : IDatabaseConnection
                 }
                 catch (DaprException ex)
                 {
-                    this._logger.LogWarning(ex, "Error occurred when retrieving the connection strings from the secrets store. Trying again in 3 seconds...");
-                    Console.WriteLine("Error occurred when retrieving the connection strings from the secrets store. Trying again in 3 seconds...");
+                    this._logger.LogWarning(ex,
+                        "Error occurred when retrieving the connection strings from the secrets store. Trying again in 3 seconds...");
+                    Console.WriteLine(
+                        "Error occurred when retrieving the connection strings from the secrets store. Trying again in 3 seconds...");
                     await Task.Delay(3000, cancellationToken).ConfigureAwait(false);
                 }
             }
