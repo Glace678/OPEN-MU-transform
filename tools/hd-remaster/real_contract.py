@@ -423,73 +423,94 @@ def texture_contract(original: Path, converted: Path, max_size: int) -> dict:
     if not changed:
         return record
     if suffix == ".ozj":
-        q95 = jpeg_quality_95_tables()
-        with Image.open(io.BytesIO(after[24:]), formats=("JPEG",)) as observed:
-            assert_that(
-                JpegImagePlugin.get_sampling(observed) == 0
-                and set(observed.quantization) == set(q95)
-                and all(
-                    len(observed.quantization[i]) == len(table)
-                    and all(a <= b for a, b in zip(observed.quantization[i], table))
-                    for i, table in q95.items()
-                ),
-                "RGB JPEG must be 4:4:4 with quality >=95 tables",
-            )
+        _assert_rgb_jpeg_tables(after)
     native = np.asarray(src, dtype=np.float64)
     resized = np.asarray(out.resize(src.size, Image.Resampling.BOX), dtype=np.float64)
     pixels = np.asarray(out)
     if suffix == ".ozj":
-        diff = resized - native
-        bias = diff.mean(axis=(0, 1))
-        mae = float(np.abs(diff).mean())
-        assert_that(
-            np.abs(bias).max() <= 2.0 + 1e-7 and mae <= 20.0,
-            f"native RGB image statistics drifted (bias={bias.tolist()}, mae={mae:.3f})",
-        )
-        near_black = native.max(axis=2) <= 3
-        padded = np.pad(near_black, 2, mode="edge")
-        core = np.logical_and.reduce([padded[y : y + height, x : x + width] for y in range(5) for x in range(5)])
-        peak = None
-        if core.any() and native.max(axis=2).min() <= 1:
-            peak = int(pixels.reshape(height, factor, width, factor, 3).max(axis=(1, 3, 4))[core].max())
-            assert_that(peak <= 4, f"near-black additive cores became visible ({peak}/255)")
-        record.update({"rgb_bias": bias.tolist(), "rgb_native_mae": mae, "black_core_peak": peak})
+        record.update(_rgb_color_invariants(native, resized, pixels, factor))
     else:
-        native_alpha = native[:, :, 3]
-        new_alpha = pixels[:, :, 3]
-        drift = abs(float(new_alpha.mean(dtype=np.float64)) - float(native_alpha.mean()))
-        alpha_mae = float(np.abs(resized[:, :, 3] - native_alpha).mean())
-        assert_that(
-            drift <= 0.6 + 1e-7 and alpha_mae <= 20.0,
-            f"alpha coverage drifted (global={drift:.3f}, local={alpha_mae:.3f})",
-        )
-        ink_before = (native[:, :, :3] * (native_alpha[:, :, None] / 255.0)).mean(axis=(0, 1))
-        # Accumulate in small bands, avoiding a second HD float image.
-        ink_sum = np.zeros(3)
-        for y in range(0, oh, 64):
-            chunk = pixels[y : y + 64]
-            ink_sum += (chunk[:, :, :3] * (chunk[:, :, 3, None] / 255.0)).sum(axis=(0, 1))
-        ink_delta = ink_sum / (ow * oh) - ink_before
-        assert_that(np.abs(ink_delta).max() <= 0.8 + 1e-7, f"premultiplied color drifted ({ink_delta.tolist()})")
-        # Fully transparent remote interiors must not gain positive coverage.
-        invisible = native_alpha == 0
-        padded = np.pad(invisible, 1, mode="edge")
-        core = np.logical_and.reduce([padded[y : y + height, x : x + width] for y in range(3) for x in range(3)])
-        leak = (
-            int(new_alpha.reshape(height, factor, width, factor).max(axis=(1, 3))[core].max())
-            if core.any()
-            else None
-        )
-        assert_that(leak is None or leak == 0, f"alpha leaked into the source transparent interior ({leak}/255)")
-        record.update(
-            {
-                "alpha_coverage_drift": drift,
-                "alpha_native_mae": alpha_mae,
-                "premultiplied_rgb_bias": ink_delta.tolist(),
-                "transparent_core_peak": leak,
-            }
-        )
+        record.update(_rgba_alpha_invariants(native, resized, pixels, factor))
     return record
+
+
+def _assert_rgb_jpeg_tables(after: bytes) -> None:
+    q95 = jpeg_quality_95_tables()
+    with Image.open(io.BytesIO(after[24:]), formats=("JPEG",)) as observed:
+        assert_that(
+            JpegImagePlugin.get_sampling(observed) == 0
+            and set(observed.quantization) == set(q95)
+            and all(
+                len(observed.quantization[i]) == len(table)
+                and all(a <= b for a, b in zip(observed.quantization[i], table))
+                for i, table in q95.items()
+            ),
+            "RGB JPEG must be 4:4:4 with quality >=95 tables",
+        )
+
+
+def _rgb_color_invariants(
+    native: np.ndarray,
+    resized: np.ndarray,
+    pixels: np.ndarray,
+    factor: int,
+) -> dict:
+    height, width = native.shape[:2]
+    diff = resized - native
+    bias = diff.mean(axis=(0, 1))
+    mae = float(np.abs(diff).mean())
+    assert_that(
+        np.abs(bias).max() <= 2.0 + 1e-7 and mae <= 20.0,
+        f"native RGB image statistics drifted (bias={bias.tolist()}, mae={mae:.3f})",
+    )
+    near_black = native.max(axis=2) <= 3
+    padded = np.pad(near_black, 2, mode="edge")
+    core = np.logical_and.reduce([padded[y : y + height, x : x + width] for y in range(5) for x in range(5)])
+    peak = None
+    if core.any() and native.max(axis=2).min() <= 1:
+        peak = int(pixels.reshape(height, factor, width, factor, 3).max(axis=(1, 3, 4))[core].max())
+        assert_that(peak <= 4, f"near-black additive cores became visible ({peak}/255)")
+    return {"rgb_bias": bias.tolist(), "rgb_native_mae": mae, "black_core_peak": peak}
+
+
+def _rgba_alpha_invariants(
+    native: np.ndarray,
+    resized: np.ndarray,
+    pixels: np.ndarray,
+    factor: int,
+) -> dict:
+    height, width = native.shape[:2]
+    oh, ow = pixels.shape[:2]
+    native_alpha = native[:, :, 3]
+    new_alpha = pixels[:, :, 3]
+    drift = abs(float(new_alpha.mean(dtype=np.float64)) - float(native_alpha.mean()))
+    alpha_mae = float(np.abs(resized[:, :, 3] - native_alpha).mean())
+    assert_that(
+        drift <= 0.6 + 1e-7 and alpha_mae <= 20.0,
+        f"alpha coverage drifted (global={drift:.3f}, local={alpha_mae:.3f})",
+    )
+    ink_before = (native[:, :, :3] * (native_alpha[:, :, None] / 255.0)).mean(axis=(0, 1))
+    # Accumulate in small bands, avoiding a second HD float image.
+    ink_sum = np.zeros(3)
+    for y in range(0, oh, 64):
+        chunk = pixels[y : y + 64]
+        ink_sum += (chunk[:, :, :3] * (chunk[:, :, 3, None] / 255.0)).sum(axis=(0, 1))
+    ink_delta = ink_sum / (ow * oh) - ink_before
+    assert_that(np.abs(ink_delta).max() <= 0.8 + 1e-7, f"premultiplied color drifted ({ink_delta.tolist()})")
+    # Fully transparent remote interiors must not gain positive coverage.
+    invisible = native_alpha == 0
+    padded = np.pad(invisible, 1, mode="edge")
+    core = np.logical_and.reduce([padded[y : y + height, x : x + width] for y in range(3) for x in range(3)])
+    leak = (
+        int(new_alpha.reshape(height, factor, width, factor).max(axis=(1, 3))[core].max()) if core.any() else None
+    )
+    assert_that(leak is None or leak == 0, f"alpha leaked into the source transparent interior ({leak}/255)")
+    return {
+        "alpha_coverage_drift": drift,
+        "alpha_native_mae": alpha_mae,
+        "premultiplied_rgb_bias": ink_delta.tolist(),
+        "transparent_core_peak": leak,
+    }
 
 
 def check(

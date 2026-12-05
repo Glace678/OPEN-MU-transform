@@ -558,34 +558,11 @@ def build(
         overlay.update(additions)
     if not overlay or len(overlay) > MAX_RECORDS:
         raise ValueError("missing or oversized set of baked assets")
-    valid_count = 0
-    rig = None
     with tempfile.TemporaryDirectory(prefix=".v2-pack-", dir=out.parent) as staging:
         root = Path(staging) / "publish"
         root.mkdir(mode=0o700)
         with Volumes(root, cap) as volumes:
-            for key, file in sorted(overlay.items()):
-                kind = check_asset_key(key)
-                if key not in original:
-                    raise ValueError(f"baked asset absent in original Data: {key}")
-                source = bounded_bytes(original[key], LIMITS[kind])
-                payload = bounded_bytes(file, LIMITS[kind])
-                if source == payload:
-                    continue  # no stock bytes appear inside an otherwise installable package
-                ext = b""
-                if uses_shared_rig(key, kind):
-                    if rig is None:
-                        if "player/player.bmd" not in original:
-                            raise ValueError("missing shared original Player/Player.bmd")
-                        rig = bounded_bytes(original["player/player.bmd"], LIMITS[0])
-                    ext = rig
-                if gate:
-                    gate.asset(key, source, payload)
-                record = make_record(key, source, payload, ext)
-                volumes.append("install", INSTALL_PREFIX + key + ".mhd", record)
-                valid_count += 1
-            if not valid_count:
-                raise ValueError("there are no transformed assets to package")
+            valid_count = _write_overlay_records(volumes, original, overlay, gate)
             for name, p in sorted(images.items()):
                 volumes.append("references", "references/" + name, bounded_bytes(p, MAX_AUXILIARY))
             for name, p in sorted(evidence_files.items()):
@@ -614,6 +591,44 @@ def build(
             raise FileExistsError(f"output appeared during build: {out}")
         root.rename(out)
     return manifest
+
+
+def _write_overlay_records(
+    volumes: Volumes,
+    original: dict[str, Path],
+    overlay: dict[str, Path],
+    gate: EvidenceGate | None,
+) -> int:
+    valid_count = 0
+    rig = None
+    for key, file in sorted(overlay.items()):
+        kind = check_asset_key(key)
+        if key not in original:
+            raise ValueError(f"baked asset absent in original Data: {key}")
+        source = bounded_bytes(original[key], LIMITS[kind])
+        payload = bounded_bytes(file, LIMITS[kind])
+        if source == payload:
+            continue  # no stock bytes appear inside an otherwise installable package
+        ext = b""
+        if uses_shared_rig(key, kind):
+            if rig is None:
+                rig = _read_shared_rig(original)
+            ext = rig
+        if gate:
+            gate.asset(key, source, payload)
+        record = make_record(key, source, payload, ext)
+        volumes.append("install", INSTALL_PREFIX + key + ".mhd", record)
+        valid_count += 1
+    if not valid_count:
+        raise ValueError("there are no transformed assets to package")
+    return valid_count
+
+
+def _read_shared_rig(original: dict[str, Path]) -> bytes:
+    rig_path = original.get("player/player.bmd")
+    if rig_path is None:
+        raise ValueError("missing shared original Player/Player.bmd")
+    return bounded_bytes(rig_path, LIMITS[0])
 
 
 def _sha_shape(value) -> bool:

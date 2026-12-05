@@ -246,7 +246,7 @@ def _audit_model_slots(
     resolver: _Resolver,
     model: bmd.Model,
     path: str,
-    routes: tuple[str, str | None, str | None],
+    routes: tuple[str, tuple[str, str] | None, str | None],
     records: list[dict],
     errors: list[str],
     external: set[str],
@@ -272,13 +272,24 @@ def _audit_model_slots(
                 else:
                     record["kind"] = "variant-mixed"
                 record["routes"].extend(rows)
-                for row in rows:
-                    if "error" in row:
-                        errors.append(f"{path} slot {index} ({context}): {row['error']}")
-                    target = row.get("resolved")
-                    if target and target.split("/", 1)[0].casefold() not in GROUPS:
-                        external.add(target)
+                _add_route_diagnostics(path, index, context, rows, errors, external)
             except (OSError, ValueError) as exc:
                 message = f"{path} slot {index} ({context}): {exc}"
                 errors.append(message)
                 record["routes"].append({"context": context, "error": str(exc)})
+
+
+def _add_route_diagnostics(
+    path: str,
+    index: int,
+    context: str,
+    rows: list[dict],
+    errors: list[str],
+    external: set[str],
+) -> None:
+    for row in rows:
+        if "error" in row:
+            errors.append(f"{path} slot {index} ({context}): {row['error']}")
+        target = row.get("resolved")
+        if target and target.split("/", 1)[0].casefold() not in GROUPS:
+            external.add(target)

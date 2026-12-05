@@ -7,6 +7,7 @@ A stock-repeat run establishes raster variance before comparing the overlay.
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Sequence
 import hashlib, json, os, subprocess, tempfile
 from pathlib import Path
 from PIL import Image, ImageChops, ImageStat
@@ -48,53 +49,8 @@ def main() -> None:
     if not (a.baseline_repeat or a.repeat_against) and not (data / 'HDCache' / 'Rebuilt-v2').is_dir():
         raise ValueError('missing installed Rebuilt-v2 overlay')
 
-    def capture(item):
-        scene, size, mode = item
-        label = f'{scene}-{size[0]}x{size[1]}-{mode}'
-        with tempfile.TemporaryDirectory(prefix='mu-hd-world-') as td:
-            work = Path(td)
-            (work / 'Data').symlink_to(data, target_is_directory=True)
-            cfg = work / 'config.ini'
-            hd = int(mode == 'overlay')
-            cfg.write_text(
-                f'[Window]\nWidth={size[0]}\nHeight={size[1]}\nWindowed=1\n'
-                '[UI]\nLocale=zh-CN\n'
-                '[Audio]\nMusicVolume=0\nSoundVolume=0\n'
-                f'[Render]\nHDRemaster={hd}\nHDRemasterPrewarm=0\n',
-                encoding='utf-8',
-            )
-            env = dict(
-                os.environ,
-                MU_HD_WORLD_FRAME_PROOF=scene,
-                MU_HD_WORLD_FRAME_MODE='overlay' if hd else 'stock',
-                MU_CONFIG_FILE=str(cfg),
-                SDL_AUDIODRIVER='dummy',
-                SDL_VIDEODRIVER='offscreen',
-                LIBGL_ALWAYS_SOFTWARE='1',
-                LP_NUM_THREADS='2',
-            )
-            q = subprocess.run([str(a.exe)], cwd=work, env=env, capture_output=True, timeout=130)
-            log = q.stdout + b'\n' + q.stderr
-            (a.out / (label + '.log')).write_bytes(log)
-            if q.returncode:
-                raise ValueError(f'{label}: exit {q.returncode}')
-            renderer = next(
-                (
-                    s.removeprefix('HD_SCENE_GL ')
-                    for s in log.decode(errors='replace').splitlines()
-                    if s.startswith('HD_SCENE_GL ')
-                ),
-                None,
-            )
-            with Image.open(work / 'frame.ppm') as im:
-                if im.size != size or max(ImageStat.Stat(im).stddev) < 10:
-                    raise ValueError(f'{label}: empty or wrong size')
-                png = a.out / (label + '.png')
-                im.save(png, 'PNG', compress_level=3)
-                return (label, png, renderer)
-
     errors = []
-    captures = {}
+    captures: dict[_CaptureKey, _Capture] = {}
     scenes = a.scene or SCENES
     planned_modes = modes
     if a.repeat_against:
@@ -107,7 +63,12 @@ def main() -> None:
             captures[(row["id"], (row["width"], row["height"]), "stock")] = (p, row["gl_renderer"])
         planned_modes = ("stock-repeat",)
     with ThreadPoolExecutor(3) as pool:
-        tasks = [((s, z, m), pool.submit(capture, (s, z, m))) for s in scenes for z in SIZES for m in planned_modes]
+        tasks = [
+            ((s, z, m), pool.submit(_capture_frame, a.exe, data, a.out, (s, z, m)))
+            for s in scenes
+            for z in SIZES
+            for m in planned_modes
+        ]
         for item, f in tasks:
             try:
                 name, p, renderer = f.result()
@@ -116,6 +77,80 @@ def main() -> None:
             except Exception as e:
                 errors.append({'case': item, 'error': str(e)})
                 print('FAILED', item, e, flush=True)
+    pairs = _compare_pairs(captures, scenes, modes)
+    assert fingerprint == digest(a.exe)
+    report = dict(
+        scope='actual MuMain local scene renderers; deterministic startup with real map assets, no real multiplayer combat or server session',
+        stock_repeat=bool(a.baseline_repeat or a.repeat_against),
+        binary_sha256=fingerprint,
+        capture_pairs=pairs,
+        errors=errors,
+    )
+    (a.out / 'scene-frames.json').write_text(json.dumps(report, indent=2) + '\n')
+    if errors:
+        raise SystemExit(1)
+
+
+_CaptureKey = tuple[str, tuple[int, int], str]
+_Capture = tuple[Path, str | None]
+
+
+def _capture_frame(
+    executable: Path,
+    data: Path,
+    output: Path,
+    item: _CaptureKey,
+) -> tuple[str, Path, str | None]:
+    scene, size, mode = item
+    label = f'{scene}-{size[0]}x{size[1]}-{mode}'
+    with tempfile.TemporaryDirectory(prefix='mu-hd-world-') as td:
+        work = Path(td)
+        (work / 'Data').symlink_to(data, target_is_directory=True)
+        cfg = work / 'config.ini'
+        hd = int(mode == 'overlay')
+        cfg.write_text(
+            f'[Window]\nWidth={size[0]}\nHeight={size[1]}\nWindowed=1\n'
+            '[UI]\nLocale=zh-CN\n'
+            '[Audio]\nMusicVolume=0\nSoundVolume=0\n'
+            f'[Render]\nHDRemaster={hd}\nHDRemasterPrewarm=0\n',
+            encoding='utf-8',
+        )
+        env = dict(
+            os.environ,
+            MU_HD_WORLD_FRAME_PROOF=scene,
+            MU_HD_WORLD_FRAME_MODE='overlay' if hd else 'stock',
+            MU_CONFIG_FILE=str(cfg),
+            SDL_AUDIODRIVER='dummy',
+            SDL_VIDEODRIVER='offscreen',
+            LIBGL_ALWAYS_SOFTWARE='1',
+            LP_NUM_THREADS='2',
+        )
+        q = subprocess.run([str(executable)], cwd=work, env=env, capture_output=True, timeout=130)
+        log = q.stdout + b'\n' + q.stderr
+        (output / (label + '.log')).write_bytes(log)
+        if q.returncode:
+            raise ValueError(f'{label}: exit {q.returncode}')
+        renderer = next(
+            (
+                s.removeprefix('HD_SCENE_GL ')
+                for s in log.decode(errors='replace').splitlines()
+                if s.startswith('HD_SCENE_GL ')
+            ),
+            None,
+        )
+        with Image.open(work / 'frame.ppm') as im:
+            if im.size != size or max(ImageStat.Stat(im).stddev) < 10:
+                raise ValueError(f'{label}: empty or wrong size')
+            png = output / (label + '.png')
+            im.save(png, 'PNG', compress_level=3)
+            return (label, png, renderer)
+
+
+def _compare_pairs(
+    captures: dict[_CaptureKey, _Capture],
+    scenes: Sequence[str],
+    modes: Sequence[str],
+) -> list[dict]:
     pairs = []
     for s in scenes:
         for z in SIZES:
@@ -144,17 +179,7 @@ def main() -> None:
                     rgb_mae=sum(metrics) / 3,
                 )
             )
-    assert fingerprint == digest(a.exe)
-    report = dict(
-        scope='actual MuMain local scene renderers; deterministic startup with real map assets, no real multiplayer combat or server session',
-        stock_repeat=bool(a.baseline_repeat or a.repeat_against),
-        binary_sha256=fingerprint,
-        capture_pairs=pairs,
-        errors=errors,
-    )
-    (a.out / 'scene-frames.json').write_text(json.dumps(report, indent=2) + '\n')
-    if errors:
-        raise SystemExit(1)
+    return pairs
 
 
 if __name__ == '__main__':

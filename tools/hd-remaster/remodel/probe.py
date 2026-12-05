@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from typing import TextIO
 
 
 def run(probe: Path, run_dir: Path, source: Path, log: Path, overlay: bool = False) -> dict[str, object]:
@@ -41,33 +42,8 @@ def run(probe: Path, run_dir: Path, source: Path, log: Path, overlay: bool = Fal
                 errors="replace",
             )
             lines = p.stdout.splitlines()
-            count = 0
-            for line in lines:
-                m = re.search(r"(PASS|FAIL) (.+)$", line)
-                if not m:
-                    continue
-                path_text = m[2].strip('"')
-                norm = os.path.relpath(path_text, root).replace(os.sep, "/")
-                if norm not in keys:
-                    continue
-                expected = rows[norm]
-                count += 1
-                reason = ""
-                if m[1] != "PASS":
-                    reason = "loader failed"
-                elif expected[0] == "tris":
-                    t = re.search(r"triangles=(\d+)", line)
-                    if not t or int(t[1]) != expected[1]:
-                        reason = "different geometry (possible fallback)"
-                else:
-                    t = re.search(r"width=(\d+) height=(\d+)", line)
-                    if not t or tuple(map(int, t.groups())) != expected[1]:
-                        reason = "different texture (possible fallback)"
-                if reason:
-                    errors.append([norm, reason, expected, line.replace(str(root), "Data")])
-                else:
-                    success += 1
-                f.write(line.replace(str(root), "Data") + "\n")
+            count, matches = _check_probe_lines(lines, keys, rows, root, f, errors)
+            success += matches
             if p.returncode or count != len(keys):
                 errors.append(
                     {
@@ -91,6 +67,49 @@ def run(probe: Path, run_dir: Path, source: Path, log: Path, overlay: bool = Fal
     if errors:
         raise ValueError(f"{len(errors)} native checks failed, see {log.with_suffix('.json')}")
     return result
+
+
+def _check_probe_lines(
+    lines: list[str],
+    keys: list[str],
+    rows: dict,
+    root: Path,
+    log: TextIO,
+    errors: list,
+) -> tuple[int, int]:
+    success = 0
+    count = 0
+    for line in lines:
+        m = re.search(r"(PASS|FAIL) (.+)$", line)
+        if not m:
+            continue
+        path_text = m[2].strip('"')
+        norm = os.path.relpath(path_text, root).replace(os.sep, "/")
+        if norm not in keys:
+            continue
+        expected = rows[norm]
+        count += 1
+        reason = _probe_mismatch(m[1], line, expected)
+        if reason:
+            errors.append([norm, reason, expected, line.replace(str(root), "Data")])
+        else:
+            success += 1
+        log.write(line.replace(str(root), "Data") + "\n")
+    return count, success
+
+
+def _probe_mismatch(status: str, line: str, expected: tuple) -> str:
+    if status != "PASS":
+        return "loader failed"
+    if expected[0] == "tris":
+        triangles = re.search(r"triangles=(\d+)", line)
+        if not triangles or int(triangles[1]) != expected[1]:
+            return "different geometry (possible fallback)"
+    else:
+        dimensions = re.search(r"width=(\d+) height=(\d+)", line)
+        if not dimensions or tuple(map(int, dimensions.groups())) != expected[1]:
+            return "different texture (possible fallback)"
+    return ""
 
 
 if __name__ == "__main__":

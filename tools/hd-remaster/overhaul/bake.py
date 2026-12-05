@@ -450,6 +450,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.data == args.output or args.data in args.output.parents or args.output in args.data.parents:
         ap.error("original Data and baked roots must be distinct and nonnested")
     plan = _plan(args.data, args.plan, args.all_textures)
+    records, diagnostics = _write_uv_inventory(args, plan)
+    if args.inventory_only:
+        return 0
+    rows, reference_rows = [], []
+    for key, item in plan.items():
+        row, ref = _bake_entry(args, key, item, records)
+        rows.append(row)
+        if not item.get("baseline_only"):
+            reference_rows.append(ref)
+        print(f"{row['status']:7s} {row['method']:19s} {row['path']}: {row.get('reason','')}", flush=True)
+    _write_bake_summary(args, plan, diagnostics, rows, reference_rows)
+    return 0
+
+
+def _write_uv_inventory(
+    args: argparse.Namespace,
+    plan: dict[str, dict],
+) -> tuple[dict[str, uv.UvRecord], dict]:
     scan = {
         v["path"].casefold()
         for v in plan.values()
@@ -485,73 +503,84 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
         flush=True,
     )
-    if args.inventory_only:
-        return 0
-    rows, reference_rows = [], []
-    for key, item in plan.items():
-        path = item["path"]
-        src = _allowed(args.data, path)
-        dest = _allowed(args.output, path, create=True)
-        ref_path = _reference_path(args.references, key)
-        ref = {"key": key, "path": path, "status": "missing", "file_name": ref_path.name}
-        row = {"path": path, "status": "skipped", "method": "original", "reference_status": "missing"}
-        try:
-            original = textures._read(src)
-            expected = item.get("source_sha256")
-            row["source_sha256"] = _sha(original)
-            if expected and row["source_sha256"] != expected:
-                raise ValueError("original hash differs from the image reference plan")
-            guide = None
-            if ref_path.exists():
-                try:
-                    guide, fingerprint = _reference(ref_path)
-                    ref.update(
-                        status="pending",
-                        sha256=fingerprint,
-                        width=guide.width,
-                        height=guide.height,
-                        guide_layout=item.get("guide_layout", "source-aspect"),
-                        tool_provenance=item.get("tool_provenance", "unattested reference input"),
-                    )
-                    row["reference_sha256"] = fingerprint
-                except (OSError, ValueError) as exc:
-                    ref.update(status="rejected", reason=str(exc))
-            record = records.get(path.casefold())
-            if guide is not None:
-                try:
-                    payload, m = bake_one(args.data, path, item, original, guide, record, args)
-                    row.update(
-                        m,
-                        method=(
-                            "imagegen-registered"
-                            if ref["tool_provenance"] == "OpenAI built-in ImageGen"
-                            else "reference-registered"
-                        ),
-                    )
-                    ref.update(status="accepted", baked_output_sha256=_sha(payload))
-                except (OSError, ValueError, TypeError) as exc:
-                    ref.update(status="rejected", reason=str(exc))
-                    guide = None
-            if guide is None:
-                if not args.baseline:
-                    raise ValueError(ref.get("reason", "no registered generated reference"))
-                payload, m = bake_one(args.data, path, item, original, None, record, args)
-                row.update(m, method="deterministic")
-            textures._atomic_write(dest, payload)
-            row.update(status="baked", output_sha256=_sha(payload))
-        except (ValueError, OSError, TypeError) as exc:
-            row["reason"] = str(exc)
-            if args.prune and dest.is_file() and not dest.is_symlink():
-                dest.unlink()
-        if ref.get("status") == "pending":
-            ref.update(status="rejected", reason=row.get("reason", "bake pending"))
-        row["reference_status"] = ref["status"]
-        if ref.get("reason") and not row.get("reason"):
-            row["reason"] = ref["reason"]
-        rows.append(row)
-        if not item.get("baseline_only"):
-            reference_rows.append(ref)
-        print(f"{row['status']:7s} {row['method']:19s} {path}: {row.get('reason','')}", flush=True)
+    return records, diagnostics
+
+
+def _bake_entry(
+    args: argparse.Namespace,
+    key: str,
+    item: dict,
+    records: dict[str, uv.UvRecord],
+) -> tuple[dict, dict]:
+    path = item["path"]
+    src = _allowed(args.data, path)
+    dest = _allowed(args.output, path, create=True)
+    ref_path = _reference_path(args.references, key)
+    ref = {"key": key, "path": path, "status": "missing", "file_name": ref_path.name}
+    row = {"path": path, "status": "skipped", "method": "original", "reference_status": "missing"}
+    try:
+        original = textures._read(src)
+        expected = item.get("source_sha256")
+        row["source_sha256"] = _sha(original)
+        if expected and row["source_sha256"] != expected:
+            raise ValueError("original hash differs from the image reference plan")
+        guide = None
+        if ref_path.exists():
+            try:
+                guide, fingerprint = _reference(ref_path)
+                ref.update(
+                    status="pending",
+                    sha256=fingerprint,
+                    width=guide.width,
+                    height=guide.height,
+                    guide_layout=item.get("guide_layout", "source-aspect"),
+                    tool_provenance=item.get("tool_provenance", "unattested reference input"),
+                )
+                row["reference_sha256"] = fingerprint
+            except (OSError, ValueError) as exc:
+                ref.update(status="rejected", reason=str(exc))
+        record = records.get(path.casefold())
+        if guide is not None:
+            try:
+                payload, m = bake_one(args.data, path, item, original, guide, record, args)
+                row.update(
+                    m,
+                    method=(
+                        "imagegen-registered"
+                        if ref["tool_provenance"] == "OpenAI built-in ImageGen"
+                        else "reference-registered"
+                    ),
+                )
+                ref.update(status="accepted", baked_output_sha256=_sha(payload))
+            except (OSError, ValueError, TypeError) as exc:
+                ref.update(status="rejected", reason=str(exc))
+                guide = None
+        if guide is None:
+            if not args.baseline:
+                raise ValueError(ref.get("reason", "no registered generated reference"))
+            payload, m = bake_one(args.data, path, item, original, None, record, args)
+            row.update(m, method="deterministic")
+        textures._atomic_write(dest, payload)
+        row.update(status="baked", output_sha256=_sha(payload))
+    except (ValueError, OSError, TypeError) as exc:
+        row["reason"] = str(exc)
+        if args.prune and dest.is_file() and not dest.is_symlink():
+            dest.unlink()
+    if ref.get("status") == "pending":
+        ref.update(status="rejected", reason=row.get("reason", "bake pending"))
+    row["reference_status"] = ref["status"]
+    if ref.get("reason") and not row.get("reason"):
+        row["reason"] = ref["reason"]
+    return row, ref
+
+
+def _write_bake_summary(
+    args: argparse.Namespace,
+    plan: dict[str, dict],
+    diagnostics: dict,
+    rows: list[dict],
+    reference_rows: list[dict],
+) -> None:
     references = dict(Counter(r["status"] for r in reference_rows))
     result = {
         "reference_statuses": references,
@@ -600,7 +629,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     textures._atomic_write(args.evidence / "texture-summary.json", (json.dumps(result, indent=2) + "\n").encode())
     print(json.dumps(result, ensure_ascii=False), flush=True)
-    return 0
 
 
 if __name__ == "__main__":

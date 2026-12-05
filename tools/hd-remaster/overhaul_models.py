@@ -135,44 +135,7 @@ def build(
         stage = Path(stage_root)
         tree = stage / "tree"
         tree.mkdir()
-        workers = min(jobs, len(selected))
-        plans = []
-        for j in range(workers):
-            plan_file, results = stage / f"plan-{j}.json", stage / f"results-{j}.jsonl"
-            plan = {
-                "data": str(data),
-                "output": str(tree),
-                "rig": models.get(RIG),
-                "result": str(results),
-                "routes": [models[k] for k in selected[j::workers]],
-            }
-            plan_file.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
-            plans.append((plan_file, results))
-
-        def run(plan):
-            plan_file, results = plan
-            cmd = [
-                blender,
-                "--background",
-                "--factory-startup",
-                "--threads",
-                "1",
-                "--python-exit-code",
-                "1",
-                "--python",
-                str(Path(__file__).resolve()),
-                "--",
-                "_worker",
-                str(plan_file),
-            ]
-            with plan_file.with_suffix(".log").open("x", encoding="utf-8") as log:
-                p = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=False)
-            if p.returncode:
-                raise RuntimeError(plan_file.with_suffix(".log").read_text(encoding="utf-8")[-4000:])
-            return [json.loads(line) for line in results.read_text(encoding="utf-8").splitlines()]
-
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            rows = [r for batch in pool.map(run, plans) for r in batch]
+        rows = _run_geometry_workers(blender, jobs, data, stage, tree, models, selected)
         if len(rows) != len(selected) or {pack.route(r["path"]) for r in rows} != set(selected):
             raise ValueError("Blender reports do not match the approved worklist")
         for key in sorted(excluded | set(omitted)):
@@ -184,39 +147,102 @@ def build(
                     "reason": "pilot limit" if key in omitted else "unreviewed or shared rig excluded",
                 }
             )
-        counts = Counter((r["domain"], r["status"]) for r in rows)
-        with (stage / "models.csv").open("x", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, FIELDS)
-            w.writeheader()
-            w.writerows(sorted(rows, key=lambda r: pack.route(r["path"])))
-        summary = {
-            "method": "Blender 4.3.2 conservative source-bound half-edge refinement; not ImageGen",
-            "source_models": len(models),
-            "attempted": len(selected),
-            "refined": sum(r["status"] == "refined" for r in rows),
-            "by_domain": {
-                domain: {status: counts[domain, status] for status in ("refined", "preserved", "not-attempted")}
-                for domain in sorted({r["domain"] for r in rows})
-            },
-        }
-        (stage / "model-summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-        pack.fresh_directory(output)
-        tree.rename(output)
-        for file in ("models.csv", "model-summary.json"):
-            dest = evidence / file
-            old = pack.file_status(dest, missing=True)
-            if old and not dest.is_file():
-                raise ValueError(f"invalid evidence file: {dest}")
-            with tempfile.NamedTemporaryFile(prefix=f".{file}.", dir=evidence, delete=False) as f:
-                tmp = Path(f.name)
-                try:
-                    with (stage / file).open("rb") as src:
-                        shutil.copyfileobj(src, f)
-                    f.close()
-                    os.replace(tmp, dest)
-                finally:
-                    tmp.unlink(missing_ok=True)
+        summary = _write_geometry_report(stage, rows, len(models), len(selected))
+        _publish_geometry_output(stage, tree, output, evidence)
         return summary
+
+
+def _run_geometry_workers(
+    blender: str,
+    jobs: int,
+    data: Path,
+    stage: Path,
+    tree: Path,
+    models: dict[str, str],
+    selected: list[str],
+) -> list[dict]:
+    workers = min(jobs, len(selected))
+    plans = []
+    for j in range(workers):
+        plan_file, results = stage / f"plan-{j}.json", stage / f"results-{j}.jsonl"
+        plan = {
+            "data": str(data),
+            "output": str(tree),
+            "rig": models.get(RIG),
+            "result": str(results),
+            "routes": [models[k] for k in selected[j::workers]],
+        }
+        plan_file.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+        plans.append((plan_file, results))
+
+    def run(plan):
+        plan_file, results = plan
+        cmd = [
+            blender,
+            "--background",
+            "--factory-startup",
+            "--threads",
+            "1",
+            "--python-exit-code",
+            "1",
+            "--python",
+            str(Path(__file__).resolve()),
+            "--",
+            "_worker",
+            str(plan_file),
+        ]
+        with plan_file.with_suffix(".log").open("x", encoding="utf-8") as log:
+            p = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=False)
+        if p.returncode:
+            raise RuntimeError(plan_file.with_suffix(".log").read_text(encoding="utf-8")[-4000:])
+        return [json.loads(line) for line in results.read_text(encoding="utf-8").splitlines()]
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return [r for batch in pool.map(run, plans) for r in batch]
+
+
+def _write_geometry_report(
+    stage: Path,
+    rows: list[dict],
+    source_count: int,
+    attempted_count: int,
+) -> dict:
+    counts = Counter((r["domain"], r["status"]) for r in rows)
+    with (stage / "models.csv").open("x", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, FIELDS)
+        w.writeheader()
+        w.writerows(sorted(rows, key=lambda r: pack.route(r["path"])))
+    summary = {
+        "method": "Blender 4.3.2 conservative source-bound half-edge refinement; not ImageGen",
+        "source_models": source_count,
+        "attempted": attempted_count,
+        "refined": sum(r["status"] == "refined" for r in rows),
+        "by_domain": {
+            domain: {status: counts[domain, status] for status in ("refined", "preserved", "not-attempted")}
+            for domain in sorted({r["domain"] for r in rows})
+        },
+    }
+    (stage / "model-summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    return summary
+
+
+def _publish_geometry_output(stage: Path, tree: Path, output: Path, evidence: Path) -> None:
+    pack.fresh_directory(output)
+    tree.rename(output)
+    for file in ("models.csv", "model-summary.json"):
+        dest = evidence / file
+        old = pack.file_status(dest, missing=True)
+        if old and not dest.is_file():
+            raise ValueError(f"invalid evidence file: {dest}")
+        with tempfile.NamedTemporaryFile(prefix=f".{file}.", dir=evidence, delete=False) as f:
+            tmp = Path(f.name)
+            try:
+                with (stage / file).open("rb") as src:
+                    shutil.copyfileobj(src, f)
+                f.close()
+                os.replace(tmp, dest)
+            finally:
+                tmp.unlink(missing_ok=True)
 
 
 def main(argv: Sequence[str] | None) -> None:

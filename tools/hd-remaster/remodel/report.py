@@ -59,12 +59,31 @@ def run(run: Path, out: Path, refs: Path | None) -> dict:
     tex = list(map(json.loads, (run / "textures.jsonl").read_text().splitlines()))
     mes.sort(key=lambda x: x["path"].casefold())
     tex.sort(key=lambda x: x["path"].casefold())
-    groups = defaultdict(Counter)
-    tot = Counter()
-    base = Counter()
-    target = Counter()
-    graph = []
-    missing = []
+    _write_asset_summaries(out, cat, mes, tex)
+    groups, tot, base, target = _material_and_geometry_totals(mes, tex)
+    graph, missing = _write_route_ledger(out, cat)
+    _write_source_provenance(out, refs, cat, tex)
+    sum_fields = sum(groups.values(), Counter())
+    report = {
+        "groups": groups,
+        "total": sum_fields,
+        "triangles_factor": sum_fields["rebuilt_triangles"] / sum_fields["source_triangles"],
+        "geometry": tot,
+        "original_texture_dimensions": base,
+        "rebuilt_texture_dimensions": target,
+        "dependency_routes": len(graph),
+        "unresolved_route_rows": len(missing),
+        "models_with_unresolved_routes": len({r["model"] for r in missing}),
+        "all_model_binaries_differ": all(cat[r["path"]]["sha256"] != r["output_sha256"] for r in mes),
+        "alpha_textures": sum(r["alpha"] for r in tex),
+        "black_core_measurements": sum(r["black_tile_peak"] is not None for r in tex),
+        "max_measured_black_core": max((r["black_tile_peak"] or 0 for r in tex), default=0),
+    }
+    dump(out / "metrics.json", report)
+    return report
+
+
+def _write_asset_summaries(out: Path, cat: dict, mes: list[dict], tex: list[dict]) -> None:
     csv_to(
         out / "models.csv",
         [
@@ -125,13 +144,22 @@ def run(run: Path, out: Path, refs: Path | None) -> dict:
             for r in tex
         ),
     )
+
+
+def _material_and_geometry_totals(
+    mes: list[dict],
+    tex: list[dict],
+) -> tuple[dict[str, Counter], Counter, Counter, Counter]:
+    groups = defaultdict(Counter)
+    tot = Counter()
+    base = Counter()
+    target = Counter()
     for r in mes:
         g = groups[r["path"].split("/")[0]]
         g.update(models=1, source_triangles=r["source"], rebuilt_triangles=r["result"])
         for slot in r["mesh_audit"]:
-            for k, v in slot.items():
-                if isinstance(v, int) and k != "max_displacement_envelope":
-                    tot[k] += v
+            counters = {k: v for k, v in slot.items() if isinstance(v, int) and k != "max_displacement_envelope"}
+            tot.update(counters)
     for r in tex:
         g = groups[r["path"].split("/")[0]]
         g.update(
@@ -140,6 +168,12 @@ def run(run: Path, out: Path, refs: Path | None) -> dict:
         dims = lambda a: "x".join(map(str, a))
         base[dims(r["source_size"])] += 1
         target[dims(r["result_size"])] += 1
+    return groups, tot, base, target
+
+
+def _write_route_ledger(out: Path, cat: dict) -> tuple[list[tuple], list[dict]]:
+    graph = []
+    missing = []
     for rel, item in cat.items():
         if "slots" not in item:
             continue
@@ -174,6 +208,10 @@ def run(run: Path, out: Path, refs: Path | None) -> dict:
         graph,
     )
     dump(out / "unresolved-routes.json", missing)
+    return graph, missing
+
+
+def _write_source_provenance(out: Path, refs: Path | None, cat: dict, tex: list[dict]) -> None:
     csv_to(
         out / "art-references.csv",
         ["source_texture", "registered_png_sha256"],
@@ -189,24 +227,6 @@ def run(run: Path, out: Path, refs: Path | None) -> dict:
         if v["kind"] in ("skeleton-only", "skeleton-source-exception", "item-table", "companion")
     ]
     dump(out / "unmodified.json", boundaries)
-    sum_fields = sum(groups.values(), Counter())
-    report = {
-        "groups": groups,
-        "total": sum_fields,
-        "triangles_factor": sum_fields["rebuilt_triangles"] / sum_fields["source_triangles"],
-        "geometry": tot,
-        "original_texture_dimensions": base,
-        "rebuilt_texture_dimensions": target,
-        "dependency_routes": len(graph),
-        "unresolved_route_rows": len(missing),
-        "models_with_unresolved_routes": len({r["model"] for r in missing}),
-        "all_model_binaries_differ": all(cat[r["path"]]["sha256"] != r["output_sha256"] for r in mes),
-        "alpha_textures": sum(r["alpha"] for r in tex),
-        "black_core_measurements": sum(r["black_tile_peak"] is not None for r in tex),
-        "max_measured_black_core": max((r["black_tile_peak"] or 0 for r in tex), default=0),
-    }
-    dump(out / "metrics.json", report)
-    return report
 
 
 if __name__ == "__main__":

@@ -56,21 +56,7 @@ def render(plan: dict, spec: dict, temp: Path) -> list[int]:
         root = Path(root).resolve()
         coll = bpy.data.collections.new(side)
         scene.collection.children.link(coll)
-        objs = []
-        for item in spec["assemblies"]:
-            source = base.load_sample(root, item)
-            key = tuple(item.get("pose", [0, 0]))
-            parts = base.instantiate(source, key, temp, coll, {})
-            if "link" in item:
-                link = item["link"]
-                # Standard hero weapon owner palette with configurable native link transform.
-                sk = bmd.load(resolve_path(root, link["skeleton"]))
-                bone = bmd.pose(sk, *link["pose"])[link["bone"]]
-                bone = Matrix([*bone, (0, 0, 0, 1)])
-                local = Matrix(link["matrix"])
-                for ob in parts:
-                    ob.matrix_world = bone @ local @ ob.matrix_world
-            objs.extend(parts)
+        objs = _instantiate_assemblies(root, spec, temp, coll)
         if spec.get("clay", False):
             clay = bpy.data.materials.new("untextured-control")
             clay.use_nodes = True
@@ -104,6 +90,30 @@ def render(plan: dict, spec: dict, temp: Path) -> list[int]:
             raise RuntimeError(out)
         coll.hide_render = True
     return counts
+
+
+def _instantiate_assemblies(
+    root: Path,
+    spec: dict,
+    temp: Path,
+    coll: bpy.types.Collection,
+) -> list[bpy.types.Object]:
+    objs = []
+    for item in spec["assemblies"]:
+        source = base.load_sample(root, item)
+        key = tuple(item.get("pose", [0, 0]))
+        parts = base.instantiate(source, key, temp, coll, {})
+        if "link" in item:
+            link = item["link"]
+            # Standard hero weapon owner palette with configurable native link transform.
+            sk = bmd.load(resolve_path(root, link["skeleton"]))
+            bone = bmd.pose(sk, *link["pose"])[link["bone"]]
+            bone = Matrix([*bone, (0, 0, 0, 1)])
+            local = Matrix(link["matrix"])
+            for ob in parts:
+                ob.matrix_world = bone @ local @ ob.matrix_world
+        objs.extend(parts)
+    return objs
 
 
 def main() -> None:

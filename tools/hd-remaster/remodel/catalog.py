@@ -115,79 +115,113 @@ def scan(root: Path) -> dict[str, dict[str, object]]:
             if rel.casefold() in aliases:
                 raise ValueError("case collision: " + rel)
             aliases.add(rel.casefold())
-            raw = f.read_bytes()
-            ext = f.suffix.lower()
-            row = files[rel] = {"sha256": sha(raw), "bytes": len(raw), "kind": "companion"}
-            if ext in (".ozj", ".ozt"):
-                row["kind"] = "texture"
-                continue
-            if ext != ".bmd":
-                continue
-            if classify_header(rel, raw) == "item-table":
-                row["kind"] = "item-table"
-                continue
-            try:
-                m = bmd.decode(raw)
-            except bmd.BMDError as exc:
-                name, nm, nb, na = model_header(raw)
-                if nm != 0:
-                    raise
-                row.update(kind="skeleton-source-exception", bones=nb, actions=na, reason=str(exc))
-                continue
-            row.update(
-                kind=_model_kind(rel, m.meshes),
-                bones=len(m.bones),
-                actions=len(m.actions),
-                frames=sum(a.key_count for a in m.actions),
-                skeleton=sha(m.skeleton_bytes),
-                slots=[],
-            )
-            if group.name.casefold() == "item" or re.fullmatch(
-                r"player/luckyitem/[0-9]+", f.parent.relative_to(root).as_posix(), re.I
-            ):
-                primary, follow, world = f.parent.relative_to(root).as_posix(), None, None
-            else:
-                primary, follow, world = materials._model_routes(rel)
-            # Model and image roots need not agree. These are exact native
-            # calls in ZzzOpenData::OpenItemTextures / MonkSystem::OpenItemTexture.
-            stem = f.stem.lower()
-            if group.name.lower() == "item" and f.parent == group:
-                if re.fullmatch(r"sword[lr]?(33|34|35)", stem):
-                    primary = "Player"
-                if stem == "eventchaoscastle":
-                    primary = "NPC"
-                if stem == "lifestoneitem":
-                    primary = "Monster"
-                if stem in ("darkhorsehorn", "spiritbill"):
-                    primary, follow = "Skill", ("Item", "item-common-pass")
-            for i, mesh in enumerate(m.meshes):
-                rawname = materials._raw_name(mesh.texture_name)
-                routes = []
-                variants = (
-                    materials._xmassanta_names(mesh.texture_name)
-                    if rel.lower() == "npc/xmassanta.bmd" and i == 0
-                    else (("initial", rawname),)
-                )
-                for ctx, name in variants:
-                    try:
-                        _, rs = materials._read_slot(resolver, name, ctx, primary, follow, world)
-                    except (ValueError, UnicodeError) as exc:
-                        rs = [{"context": ctx, "error": str(exc)}]
-                    # A name-only fallback is conditional on what is already
-                    # registered, not a license to pick an unrelated same-name image.
-                    for rt in rs:
-                        if "error" in rt and rt.get("requested"):
-                            rt["fallback"] = "client may reuse an already loaded basename; not proven here"
-                    routes.extend(rs)
-                row["slots"].append(
-                    {
-                        "name": rawname.decode("utf8", errors="replace"),
-                        "routes": routes,
-                        "texture_index": mesh.texture,
-                        "vertices": len(mesh.vertices),
-                        "triangles": sum(len(f.vertices) - 2 for f in mesh.faces),
-                    }
-                )
+            files[rel] = _catalog_entry(root, group, f, rel, resolver)
     if not files:
         raise ValueError("no assets under any requested domain")
     return files
+
+
+def _catalog_entry(
+    root: Path,
+    group: Path,
+    f: Path,
+    rel: str,
+    resolver: materials._Resolver,
+) -> dict[str, object]:
+    raw = f.read_bytes()
+    ext = f.suffix.lower()
+    row = {"sha256": sha(raw), "bytes": len(raw), "kind": "companion"}
+    if ext in (".ozj", ".ozt"):
+        row["kind"] = "texture"
+        return row
+    if ext != ".bmd":
+        return row
+    if classify_header(rel, raw) == "item-table":
+        row["kind"] = "item-table"
+        return row
+    try:
+        m = bmd.decode(raw)
+    except bmd.BMDError as exc:
+        name, nm, nb, na = model_header(raw)
+        if nm != 0:
+            raise
+        row.update(kind="skeleton-source-exception", bones=nb, actions=na, reason=str(exc))
+        return row
+    row.update(
+        kind=_model_kind(rel, m.meshes),
+        bones=len(m.bones),
+        actions=len(m.actions),
+        frames=sum(a.key_count for a in m.actions),
+        skeleton=sha(m.skeleton_bytes),
+        slots=[],
+    )
+    primary, follow, world = _texture_routes(root, group, f, rel)
+    row["slots"] = _catalog_slots(rel, m, resolver, primary, follow, world)
+    return row
+
+
+def _texture_routes(
+    root: Path,
+    group: Path,
+    f: Path,
+    rel: str,
+) -> tuple[str, tuple[str, str] | None, str | None]:
+    if group.name.casefold() == "item" or re.fullmatch(
+        r"player/luckyitem/[0-9]+", f.parent.relative_to(root).as_posix(), re.I
+    ):
+        primary, follow, world = f.parent.relative_to(root).as_posix(), None, None
+    else:
+        primary, follow, world = materials._model_routes(rel)
+    # Model and image roots need not agree. These are exact native
+    # calls in ZzzOpenData::OpenItemTextures / MonkSystem::OpenItemTexture.
+    stem = f.stem.lower()
+    if group.name.lower() == "item" and f.parent == group:
+        if re.fullmatch(r"sword[lr]?(33|34|35)", stem):
+            primary = "Player"
+        if stem == "eventchaoscastle":
+            primary = "NPC"
+        if stem == "lifestoneitem":
+            primary = "Monster"
+        if stem in ("darkhorsehorn", "spiritbill"):
+            primary, follow = "Skill", ("Item", "item-common-pass")
+    return primary, follow, world
+
+
+def _catalog_slots(
+    rel: str,
+    model: bmd.Model,
+    resolver: materials._Resolver,
+    primary: str,
+    follow: tuple[str, str] | None,
+    world: str | None,
+) -> list[dict]:
+    slots = []
+    for i, mesh in enumerate(model.meshes):
+        rawname = materials._raw_name(mesh.texture_name)
+        routes = []
+        variants = (
+            materials._xmassanta_names(mesh.texture_name)
+            if rel.lower() == "npc/xmassanta.bmd" and i == 0
+            else (("initial", rawname),)
+        )
+        for ctx, name in variants:
+            try:
+                _, rs = materials._read_slot(resolver, name, ctx, primary, follow, world)
+            except (ValueError, UnicodeError) as exc:
+                rs = [{"context": ctx, "error": str(exc)}]
+            # A name-only fallback is conditional on what is already
+            # registered, not a license to pick an unrelated same-name image.
+            for rt in rs:
+                if "error" in rt and rt.get("requested"):
+                    rt["fallback"] = "client may reuse an already loaded basename; not proven here"
+            routes.extend(rs)
+        slots.append(
+            {
+                "name": rawname.decode("utf8", errors="replace"),
+                "routes": routes,
+                "texture_index": mesh.texture,
+                "vertices": len(mesh.vertices),
+                "triangles": sum(len(f.vertices) - 2 for f in mesh.faces),
+            }
+        )
+    return slots
