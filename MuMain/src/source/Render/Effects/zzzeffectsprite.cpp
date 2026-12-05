@@ -2,6 +2,10 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "EffectPools.h"
+#include "EffectStep.h"
+#include "BillboardStream.h"
+#include "JointTrail.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Render/Models/ZzzBMD.h"
 #include "Engine/Object/ZzzInfomation.h"
@@ -46,11 +50,14 @@ int CreateSprite(int Type, vec3_t Position, float Scale, vec3_t Light, OBJECT* O
         return false;
     }
 
-    for (int i = 0; i < MAX_SPRITES; i++)
+    if (Render::Effects::Step::Record(Render::Effects::Step::Kind::Sprite, Type, SubType, Scale, Rotation, Position, Light))
+        return false;
+    if (const int i = Render::Effects::Pools::sprites.Acquire(Sprites, WorldTime); i >= 0)
     {
         OBJECT* o = &Sprites[i];
         if (!o->Live)
         {
+            o->Visible        = true;
             o->Live           = true;
             o->Type           = Type;
             o->SubType        = SubType;
@@ -138,63 +145,57 @@ void RenderSprite(OBJECT* o, OBJECT* Owner)
 
 void RenderSprites(BYTE byRenderOneMore)
 {
-    if (!g_pOption->GetRenderAllEffects())
+    using namespace Render::Effects;
+    const bool suppress = !g_pOption->GetRenderAllEffects() || IsSpritesDisabledDebug();
+    std::array<JointTrail::Draw, MAX_SPRITES> order;
+    int count = 0;
+    auto active = Pools::sprites.Visit(Sprites);
+    for (const int i : active)
     {
-        return;
-    }
-    if (IsSpritesDisabledDebug())  // DXP-23 diagnostic
-    {
-        return;
-    }
-
-    for (int i = 0; i < MAX_SPRITES; i++)
-    {
-        OBJECT* o = &Sprites[i];
-        if (byRenderOneMore == 1)
+        auto& p = Sprites[i];
+        if (byRenderOneMore == 1 && p.Position[2] > 350.f) continue;
+        if (suppress || (byRenderOneMore == 2 && p.Position[2] <= 300.f))
         {
-            if (o->Position[2] > 350.f)
-            {
-                continue;
-            }
+            if (byRenderOneMore != 1) p.Live = false;
+            continue;
         }
-        else if (byRenderOneMore == 2)
+        order[count++] = {i, p.Type, p.Type != BITMAP_FORMATION_MARK && p.SubType == 0};
+    }
+    JointTrail::GroupAdditive(order.data(), count);
+    BillboardStream stream;
+    int texture = -1;
+    const BITMAP_t* bitmap = nullptr;
+    for (int k = 0; k < count; ++k)
+    {
+        auto& p = Sprites[order[k].index];
+        if (order[k].commutative)
         {
-            if (o->Position[2] <= 300.f)
+            if (texture != p.Type || !bitmap)
             {
-                o->Live = false;
-                continue;
-            }
-        }
-
-        if (o->Live)
-        {
-            if (o->Type == BITMAP_FORMATION_MARK)
-            {
-                EnableAlphaTest();
-            }
-            else if (o->SubType == 0)
-            {
+                stream.Close();
+                texture = p.Type;
+                bitmap = Bitmaps.GetTexture(texture);
                 EnableAlphaBlend();
+                if (bitmap) stream.Begin(texture);
             }
-            else if (o->SubType == 1)
+            if (bitmap)
             {
-                EnableAlphaBlendMinus();
-            }
-            else if (o->SubType == 2)
-            {
-                EnableAlphaTest();
-            }
-            else if (o->SubType == 3)
-            {
-                EnableAlphaBlend2();
-            }
-            RenderSprite(o, o->Owner);
-
-            if (byRenderOneMore == 0 || byRenderOneMore == 2)
-            {
-                o->Live = false;
+                p.AnimationFrame = UpdateAnimationFrame(p.AnimationFrame, p.Visible);
+                const float scale = p.AnimationFrame * p.Scale;
+                const float alpha = bitmap->Components == 3 || texture == BITMAP_BLOOD+1 || texture == BITMAP_FONT_HIT
+                                      ? 1.f : p.Light[0];
+                stream.Emit(p.Position, bitmap->Width*scale, bitmap->Height*scale, p.Angle[2], p.Light, alpha);
             }
         }
+        else
+        {
+            stream.Close(); texture = -1;
+            if (p.Type == BITMAP_FORMATION_MARK || p.SubType == 2) EnableAlphaTest();
+            else if (p.SubType == 1) EnableAlphaBlendMinus();
+            else if (p.SubType == 3) EnableAlphaBlend2();
+            RenderSprite(&p, p.Owner);
+        }
+        if (byRenderOneMore == 0 || byRenderOneMore == 2) p.Live = false;
     }
 }
 
@@ -205,7 +206,7 @@ void CheckSprites()
         return;
     }
 
-    for (int i = 0; i < MAX_SPRITES; i++)
+    for (int i : Render::Effects::Pools::sprites.Visit(Sprites))
     {
         OBJECT* o = &Sprites[i];
         if (o->Live)

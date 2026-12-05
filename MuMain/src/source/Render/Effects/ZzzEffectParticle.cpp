@@ -2,6 +2,10 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "EffectPools.h"
+#include "EffectStep.h"
+#include "OwnerLease.h"
+#include "BillboardStream.h"
 #include "Render/Models/BoneManager.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Engine/Object/ZzzInfomation.h"
@@ -20,6 +24,8 @@
 #include "Render/Effects/ParticleDrawOrder.h"
 #include "Render/Core/RenderConfig.h"
 #include "Scenes/MainScene.h"
+
+namespace { std::array<Render::Effects::OwnerLease, MAX_PARTICLES> s_ParticleOwner; }
 
 vec3_t g_vParticleWind     = {0.0f, 0.0f, 0.0f};
 vec3_t g_vParticleWindVelo = {0.0f, 0.0f, 0.0f};
@@ -143,11 +149,17 @@ int CreateParticle(int Type, vec3_t Position, vec3_t Angle, vec3_t Light, int Su
         return false;
     }
 
-    for (int i = 0; i < MAX_PARTICLES; i++)
+    if (const int i = Render::Effects::Pools::particles.Acquire(Particles, WorldTime); i >= 0)
     {
         PARTICLE* o = &Particles[i];
         if (!o->Live)
         {
+            // Input arrays can alias a retired slot: snapshot before clearing old state.
+            vec3_t spawnPos, spawnAngle, spawnLight;
+            VectorCopy(Position, spawnPos); VectorCopy(Angle, spawnAngle); VectorCopy(Light, spawnLight);
+            Position = spawnPos; Angle = spawnAngle; Light = spawnLight;
+            *o = {};
+            Render::Effects::Step::ReferenceTime reference(FPS_ANIMATION_FACTOR, WorldTime, WorldTime);
             o->Live    = true;
             o->Type    = Type;
             o->TexType = Type;
@@ -161,6 +173,7 @@ int CreateParticle(int Type, vec3_t Position, vec3_t Angle, vec3_t Light, int Su
             o->LifeTime    = 2;
             o->Frame       = 0;
             o->Target      = Owner;
+            s_ParticleOwner[i] = Render::Effects::OwnerLease::Capture(Owner);
             o->Rotation    = 0.f;
             o->bEnableMove = true;
             VectorCopy(Angle, o->Angle);
@@ -3874,7 +3887,17 @@ int CreateParticle(int Type, vec3_t Position, vec3_t Angle, vec3_t Light, int Su
     return false;
 }
 
-void MoveParticles()
+namespace {
+struct ParticleSample
+{
+    std::uint64_t generation{};
+    vec3_t position{};
+    float rotation{}, scale{};
+};
+std::array<ParticleSample, MAX_PARTICLES> s_ParticleSamples;
+}
+
+static void MoveParticleTick()
 {
     if (!g_pOption->GetRenderAllEffects())
     {
@@ -3885,25 +3908,28 @@ void MoveParticles()
     {
         g_vParticleWindVelo[i] += (rand() % 2001 - 1000) * (0.001f * 0.6f);
         g_vParticleWindVelo[i] = std::max<float>(-.6f, std::min<float>(g_vParticleWindVelo[i], .6f));
-        g_vParticleWindVelo[i] *= FPS_ANIMATION_FACTOR;
     }
 
     for (int i = 0; i < 2; ++i)
     {
         g_vParticleWind[i] += g_vParticleWindVelo[i];
         g_vParticleWind[i] = std::max<float>(-1.7f, std::min<float>(g_vParticleWind[i], 1.7f));
-        g_vParticleWind[i] *= FPS_ANIMATION_FACTOR;
     }
 
-    int count = 0;
-
-    for (int i = 0; i < MAX_PARTICLES; i++)
+    for (int i : Render::Effects::Pools::particles.Visit(Particles))
     {
         PARTICLE* o = &Particles[i];
 
         if (o->Live)
         {
-            count++;
+            if (!s_ParticleOwner[i].Matches(o->Target)) { o->Live = false; continue; }
+            auto& pool = Render::Effects::Pools::particles;
+            if (pool.Born(i) > WorldTime + 1e-5) continue;
+            Render::Effects::Step::Source source({&o->Live, &pool.Generation(i), pool.Generation(i)});
+            auto& sample = s_ParticleSamples[i];
+            sample.generation = pool.Generation(i);
+            VectorCopy(o->Position, sample.position);
+            sample.rotation = o->Rotation; sample.scale = o->Scale;
             o->LifeTime -= FPS_ANIMATION_FACTOR;
             if (o->LifeTime <= 0)
             {
@@ -9067,14 +9093,45 @@ void MoveParticles()
     }
 }
 
+void MoveParticles()
+{
+    using namespace Render::Effects::Step;
+    if (!g_pOption->GetRenderAllEffects()) { particles.Reset(); return; }
+    Run(particles, FPS_ANIMATION_FACTOR, WorldTime, gMapManager.WorldActive, static_cast<int>(SceneFlag), MoveParticleTick);
+}
+
 namespace
 {
 // Extracted from RenderParticles' loop body. particleIndex is the particle's slot in
 // the Particles array: a couple of cases (BITMAP_FIRECRACKER's tail length,
 // BITMAP_CLOUD's spin direction) deliberately derive their look from it, so it has to
 // travel with the particle rather than being recomputed from a loop counter.
+PARTICLE SampleParticle(const PARTICLE* o, int particleIndex)
+{
+    // Interpolation is presentation-only. Never feed a render pass (including
+    // the second water pass) back into a particle's simulation state.
+    PARTICLE draw = *o;
+    const auto& prev = s_ParticleSamples[particleIndex];
+    if (prev.generation == Render::Effects::Pools::particles.Generation(particleIndex))
+    {
+        const float t = Render::Effects::Step::particles.clock.Blend(WorldTime);
+        const float dx = o->Position[0]-prev.position[0], dy = o->Position[1]-prev.position[1],
+                    dz = o->Position[2]-prev.position[2];
+        if (dx*dx + dy*dy + dz*dz < 800.f*800.f)
+        {
+            for (int axis = 0; axis < 3; ++axis)
+                draw.Position[axis] = prev.position[axis] + (o->Position[axis] - prev.position[axis]) * t;
+            draw.Scale = prev.scale + (o->Scale - prev.scale) * t;
+            draw.Rotation = prev.rotation + std::remainder(o->Rotation-prev.rotation,360.f) * t;
+        }
+    }
+    return draw;
+}
+
 void RenderParticle(PARTICLE* o, int particleIndex)
 {
+    auto draw = SampleParticle(o, particleIndex);
+    o = &draw;
     BITMAP_t* pBitmap = Bitmaps.GetTexture(o->TexType);
     if (pBitmap == nullptr)
     {
@@ -9152,7 +9209,7 @@ void RenderParticle(PARTICLE* o, int particleIndex)
             for (int i = 0; i < 3; ++i)
             {
                 RenderSprite(o->Type, vPos, Width, Height, o->Light, o->Rotation);
-                vPos[2] -= 10.f * FPS_ANIMATION_FACTOR;
+                vPos[2] -= 10.f;
             }
         }
         break;
@@ -9423,7 +9480,7 @@ void RenderParticle(PARTICLE* o, int particleIndex)
         case BITMAP_SWORD_EFFECT_MONO: {
             vec3_t vPos;
             VectorCopy(o->Position, vPos);
-            vPos[2] += (31.0f * o->Scale) * FPS_ANIMATION_FACTOR;
+            vPos[2] += (31.0f * o->Scale);
             RenderSprite(o->TexType, vPos, Width * 0.9f, Height * 1.1f, o->Light, o->Rotation);
         }
         break;
@@ -9440,15 +9497,12 @@ void RenderParticle(PARTICLE* o, int particleIndex)
             break;
     }
 
-    if (o->LifeTime < 0)
-    {
-        o->LifeTime = 0;
-    }
+
 }
 
 bool ShouldRenderInPass(const PARTICLE* o, BYTE byRenderOneMore)
 {
-    if (!o->Live)
+    if (!o->Live || !s_ParticleOwner[o - Particles].Matches(o->Target))
         return false;
     if (byRenderOneMore == 1)
         return o->Position[2] <= 350.f;
@@ -9511,15 +9565,52 @@ bool IsReorderable(const PARTICLE* o)
     return pBitmap != nullptr && pBitmap->Components == 3;
 }
 
+class ParticleBatch
+{
+    Render::Effects::BillboardStream stream;
+    int texture = -1;
+    const BITMAP_t* bitmap = nullptr;
+public:
+    void Submit(int id)
+    {
+        auto* p = &Particles[id];
+        // Whitelist only draws equivalent to the plain full texture quad.
+        // Other cases can change UVs, blend state, depth test or side effects.
+        const bool plain = p->Type == BITMAP_TRUE_FIRE || p->Type == BITMAP_WATERFALL_1 ||
+                           (p->Type == BITMAP_LIGHT && p->SubType != 6);
+        if (!plain)
+        {
+            stream.Close(); texture = -1;
+            RenderParticle(p, id);
+            return;
+        }
+        if (texture != p->TexType || !bitmap)
+        {
+            stream.Close();
+            texture = p->TexType;
+            bitmap = Bitmaps.GetTexture(texture);
+            if (!bitmap) return;
+            if (bitmap->Components == 3) EnableAlphaBlend();
+            else EnableAlphaTest(false);
+            stream.Begin(texture);
+        }
+        const auto draw = SampleParticle(p, id);
+        const bool opaqueAlpha = bitmap->Components == 3 || texture == BITMAP_BLOOD+1 || texture == BITMAP_FONT_HIT;
+        stream.Emit(draw.Position, bitmap->Width*draw.Scale, bitmap->Height*draw.Scale,
+                    draw.Rotation, draw.Light, opaqueAlpha ? 1.f : draw.Light[0]);
+    }
+};
+
 void RenderParticlesInSlotOrder(BYTE byRenderOneMore)
 {
-    for (int i = 0; i < MAX_PARTICLES; i++)
+    ParticleBatch batch;
+    for (int i : Render::Effects::Pools::particles.Visit(Particles))
     {
         PARTICLE* o = &Particles[i];
         if (!ShouldRenderInPass(o, byRenderOneMore))
             continue;
 
-        RenderParticle(o, i);
+        batch.Submit(i);
     }
 }
 
@@ -9530,7 +9621,7 @@ void RenderParticlesGroupedByTexture(BYTE byRenderOneMore)
     static Render::Effects::DrawOrder::Entry s_DrawOrder[MAX_PARTICLES];
 
     size_t count = 0;
-    for (int i = 0; i < MAX_PARTICLES; i++)
+    for (int i : Render::Effects::Pools::particles.Visit(Particles))
     {
         PARTICLE* o = &Particles[i];
         if (!ShouldRenderInPass(o, byRenderOneMore))
@@ -9544,10 +9635,11 @@ void RenderParticlesGroupedByTexture(BYTE byRenderOneMore)
 
     Render::Effects::DrawOrder::GroupByTexture(s_DrawOrder, count);
 
+    ParticleBatch batch;
     for (size_t entry = 0; entry < count; entry++)
     {
         const int particleIndex = s_DrawOrder[entry].particleIndex;
-        RenderParticle(&Particles[particleIndex], particleIndex);
+        batch.Submit(particleIndex);
     }
 }
 }

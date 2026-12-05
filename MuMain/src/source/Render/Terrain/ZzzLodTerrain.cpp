@@ -7,13 +7,18 @@
 #include <GL/glu.h>
 #include <math.h>
 #include <iterator>
+#include <bitset>
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Render/Core/BindState.h"
 #include "Render/Core/GLProcAddress.h"
 #include "Core/Utilities/FrameProfiler.h"
 #include "Render/Models/ZzzBMD.h"
 #include "ZzzLodTerrain.h"
-#include "TerrainLightRows.h"
+#include "TerrainLightGrid.h"
+#include "Render/Effects/EffectStep.h"
+#include "TerrainAnimation.h"
+#include "TerrainVisibility.h"
+#include "Render/Core/GlobalUBO.h"
 #include "Core/IO/BinaryFile.h"
 #include "Data/World/TerrainData.h"
 #include "Engine/Pathing/ZzzPath.h"
@@ -86,12 +91,50 @@ unsigned char TerrainMappingLayer1[TERRAIN_SIZE * TERRAIN_SIZE];
 unsigned char TerrainMappingLayer2[TERRAIN_SIZE * TERRAIN_SIZE];
 float         TerrainMappingAlpha[TERRAIN_SIZE * TERRAIN_SIZE];
 float         TerrainGrassTexture[TERRAIN_SIZE * TERRAIN_SIZE];
-float         TerrainGrassWind[TERRAIN_SIZE * TERRAIN_SIZE];
-#ifdef ASG_ADD_MAP_KARUTAN
-float g_fTerrainGrassWind1[TERRAIN_SIZE * TERRAIN_SIZE];
-#endif  // ASG_ADD_MAP_KARUTAN
 
 WORD TerrainWall[TERRAIN_SIZE * TERRAIN_SIZE];
+extern int EnableEvent;
+
+namespace
+{
+using Render::Terrain::TerrainVisibility;
+static_assert(TerrainVisibility::VertexSide == TERRAIN_SIZE);
+TerrainVisibility s_TerrainVisibility;
+Camera::ClipFrustum s_RenderFrustum;
+std::array<signed char, TerrainVisibility::ChunksPerSide * TerrainVisibility::ChunksPerSide> s_LightChunkVisibility;
+bool s_FilterTerrainLightUploads = false;
+std::array<float, TERRAIN_SIZE * TERRAIN_SIZE> s_UploadedTerrainHeights;
+Render::Terrain::GrassMotion s_GrassMotion{};
+#ifdef ASG_ADD_MAP_KARUTAN
+Render::Terrain::GrassMotion s_KarutanWaterMotion{};
+bool s_IsKarutanTerrain = false;
+#endif
+std::array<float, TERRAIN_SIZE> s_GrassColumns;
+std::bitset<TERRAIN_SIZE> s_GrassEvaluated;
+
+void UpdateRenderFrustum()
+{
+    const auto& matrices = GlobalUBO::Instance();
+    s_RenderFrustum.Build(matrices.GetProj(), matrices.GetView());
+}
+
+float TerrainWindAtColumn(int column, bool forWater = false)
+{
+#ifdef ASG_ADD_MAP_KARUTAN
+    if (forWater && s_IsKarutanTerrain)
+        return s_KarutanWaterMotion.At(WorldTime, column);
+#else
+    static_cast<void>(forWater);
+#endif
+    if (!s_GrassEvaluated[column])
+    {
+        s_GrassColumns[column] = s_GrassMotion.At(WorldTime, column);
+        s_GrassEvaluated.set(column);
+    }
+    return s_GrassColumns[column];
+}
+}
+
 
 float SelectXF;
 float SelectYF;
@@ -119,9 +162,6 @@ void InitTerrainMappingLayer()
         TerrainMappingLayer2[i] = 255;
         TerrainMappingAlpha[i]  = 0.0f;
         TerrainGrassTexture[i]  = static_cast<float>(rand() % 4) / 4.0f;
-#ifdef ASG_ADD_MAP_KARUTAN
-        g_fTerrainGrassWind1[i] = 0.0f;
-#endif
     }
 }
 
@@ -162,6 +202,7 @@ int OpenTerrainAttribute(wchar_t* FileName)
 
     BuxConvert(bytes->data(), static_cast<int>(bytes->size()));
     const int iMap = Data::Terrain::ParseAttributes(*bytes, TerrainWall);
+    s_TerrainVisibility.InvalidateAll();
     if (iMap < 0)
         return -1;
 
@@ -256,6 +297,8 @@ void AddTerrainAttribute(int x, int y, BYTE att)
     if (x < 0 || x >= TERRAIN_SIZE || y < 0 || y >= TERRAIN_SIZE)
         return;
     int iIndex = (x + (y * TERRAIN_SIZE));
+    if ((att & TW_HEIGHT) && !(TerrainWall[iIndex] & TW_HEIGHT))
+        s_TerrainVisibility.InvalidateVertex(x, y);
     TerrainWall[iIndex] |= att;
 }
 
@@ -265,6 +308,8 @@ void SubTerrainAttribute(int x, int y, BYTE att)
         return;
     int iIndex = (x + (y * TERRAIN_SIZE));
 
+    if ((att & TW_HEIGHT) && (TerrainWall[iIndex] & TW_HEIGHT))
+        s_TerrainVisibility.InvalidateVertex(x, y);
     TerrainWall[iIndex] ^= (TerrainWall[iIndex] & att);
 }
 
@@ -295,6 +340,8 @@ void SetTerrainWaterState(std::list<int>& terrainIndex, int state)
         {
             if ((TerrainWall[i] & TW_WATER) == TW_WATER)
             {
+                if (TerrainWall[i] & TW_HEIGHT)
+                    s_TerrainVisibility.InvalidateVertex(i % TERRAIN_SIZE, i / TERRAIN_SIZE);
                 TerrainWall[i] = 0;
                 terrainIndex.push_back(i);
             }
@@ -515,6 +562,33 @@ void CreateTerrainNormal_Part(int xi, int yi)
     }
 }
 
+namespace
+{
+namespace Lighting = Render::Terrain::Lighting;
+static_assert(Lighting::DirtyGrid::Side == TERRAIN_SIZE);
+Lighting::DirtyGrid s_RestoreLight;
+Lighting::DirtyGrid s_PendingLight[2];
+
+void MarkUpload(int y, int x, int n)
+{
+    for (auto& pending : s_PendingLight) pending.Mark(y, x, n);
+}
+
+void MarkDynamicLight(int y, int x, int n)
+{
+    s_RestoreLight.Mark(y, x, n);
+    MarkUpload(y, x, n);
+}
+
+void RebuildBakedLight()
+{
+    ++Render::Effects::Step::mapGeneration;
+    std::memcpy(PrimaryTerrainLight, BackTerrainLight, sizeof(PrimaryTerrainLight));
+    s_RestoreLight = {};
+    for (auto& pending : s_PendingLight) pending.MarkAll();
+}
+}
+
 void CreateTerrainLight()
 {
     vec3_t Light;
@@ -542,6 +616,7 @@ void CreateTerrainLight()
             }
         }
     }
+    RebuildBakedLight();
 }
 
 void CreateTerrainLight_Part(int xi, int yi)
@@ -571,6 +646,7 @@ void CreateTerrainLight_Part(int xi, int yi)
             for (int i = 0; i < 3; i++)
                 BackTerrainLight[Index][i] = TerrainLight[Index][i] * Luminosity;
         }
+        s_RestoreLight.Mark(y, xi - 4, 8);
     }
 }
 
@@ -752,6 +828,7 @@ bool OpenTerrainHeight(wchar_t* filename)
     }
 
     delete[] Buffer;
+    s_TerrainVisibility.InvalidateAll();
     return true;
 }
 
@@ -884,6 +961,7 @@ bool OpenTerrainHeightNew(const wchar_t* strFilename)
     }
 
     delete[] pbyData;
+    s_TerrainVisibility.InvalidateAll();
     return true;
 }
 
@@ -958,136 +1036,45 @@ void AddTerrainHeight(float xf, float yf, float Height, int Range, float* Buffer
             if (lf > 0.f)
             {
                 Buffer[TERRAIN_INDEX_REPEAT(sxi, syi)] += Height * lf;
+                if (Buffer == BackTerrainHeight)
+                    s_TerrainVisibility.InvalidateVertex(sxi & TERRAIN_SIZE_MASK, syi & TERRAIN_SIZE_MASK);
             }
         }
     }
 }
-
-// TerrainLightRows keeps its own grid size so it stays free of the precompiled-header
-// chain; this is the one place both are visible, so it is where they get tied together.
-static_assert(Render::Terrain::LightRows::RowCount == TERRAIN_SIZE,
-              "TerrainLightRows::RowCount must match TERRAIN_SIZE");
 
 namespace
 {
-// The light writers below take the target buffer as a parameter -- the editor's brush
-// writes TerrainLight, effects write PrimaryTerrainLight. Only the latter is what the
-// terrain light VBO mirrors, so only that one dirties rows for the next upload.
-void MarkPrimaryLightRowsDirty(const vec3_t* buffer, int centerRow, int range)
+void PaintTerrainLight(float x, float y, vec3_t light, int range, vec3_t* buffer, Lighting::Clamp mode)
 {
-    if (buffer != PrimaryTerrainLight)
-        return;
-
-    Render::Terrain::LightRows::MarkRange(centerRow - range, centerRow + range);
-}
-}
-
-void SetTerrainLight(float xf, float yf, vec3_t Light, int Range, vec3_t* Buffer)
-{
-    auto rf = (float)Range;
-
-    xf     = (xf / TERRAIN_SCALE);
-    yf     = (yf / TERRAIN_SCALE);
-    int xi = (int)xf;
-    int yi = (int)yf;
-    MarkPrimaryLightRowsDirty(Buffer, yi, Range);
-    int  syi = yi - Range;
-    int  eyi = yi + Range;
-    auto syf = (float)(syi);
-    for (; syi <= eyi; syi++, syf += 1.f)
+    if (buffer == PrimaryTerrainLight && Render::Effects::Step::recording)
     {
-        int  sxi = xi - Range;
-        int  exi = xi + Range;
-        auto sxf = (float)(sxi);
-        for (; sxi <= exi; sxi++, sxf += 1.f)
-        {
-            float xd = xf - sxf;
-            float yd = yf - syf;
-            float lf = (rf - sqrtf(xd * xd + yd * yd)) / rf;
-            if (lf > 0.f)
-            {
-                float* b = &Buffer[TERRAIN_INDEX_REPEAT(sxi, syi)][0];
-                for (int i = 0; i < 3; i++)
-                {
-                    b[i] += Light[i] * lf;
-                }
-            }
-        }
+        using namespace Render::Effects::Step;
+        const float pos[3] = {x, y, 0.f};
+        const Kind kind = mode == Lighting::Clamp::Unit ? Kind::ClipLight :
+                          mode == Lighting::Clamp::Positive ? Kind::AddLight : Kind::SetLight;
+        if (Record(kind, range, 0, 0.f, 0.f, pos, light)) return;
     }
+    auto dirty = [buffer](int row, int start, int count) {
+        if (buffer == PrimaryTerrainLight) MarkDynamicLight(row, start, count);
+    };
+    Lighting::Paint(x / TERRAIN_SCALE, y / TERRAIN_SCALE, light, range, buffer, mode, dirty);
+}
 }
 
-void AddTerrainLight(float xf, float yf, vec3_t Light, int Range, vec3_t* Buffer)
+void SetTerrainLight(float x, float y, vec3_t light, int range, vec3_t* buffer)
 {
-    auto rf = (float)Range;
-
-    xf     = (xf / TERRAIN_SCALE);
-    yf     = (yf / TERRAIN_SCALE);
-    int xi = (int)xf;
-    int yi = (int)yf;
-    MarkPrimaryLightRowsDirty(Buffer, yi, Range);
-    int  syi = yi - Range;
-    int  eyi = yi + Range;
-    auto syf = (float)(syi);
-    for (; syi <= eyi; syi++, syf += 1.f)
-    {
-        int  sxi = xi - Range;
-        int  exi = xi + Range;
-        auto sxf = (float)(sxi);
-        for (; sxi <= exi; sxi++, sxf += 1.f)
-        {
-            float xd = xf - sxf;
-            float yd = yf - syf;
-            float lf = (rf - sqrtf(xd * xd + yd * yd)) / rf;
-            if (lf > 0.f)
-            {
-                float* b = &Buffer[TERRAIN_INDEX_REPEAT(sxi, syi)][0];
-                for (int i = 0; i < 3; i++)
-                {
-                    b[i] += Light[i] * lf;
-                    if (b[i] < 0.f)
-                        b[i] = 0.f;
-                }
-            }
-        }
-    }
+    PaintTerrainLight(x, y, light, range, buffer, Lighting::Clamp::None);
 }
 
-void AddTerrainLightClip(float xf, float yf, vec3_t Light, int Range, vec3_t* Buffer)
+void AddTerrainLight(float x, float y, vec3_t light, int range, vec3_t* buffer)
 {
-    auto rf = (float)Range;
+    PaintTerrainLight(x, y, light, range, buffer, Lighting::Clamp::Positive);
+}
 
-    xf     = (xf / TERRAIN_SCALE);
-    yf     = (yf / TERRAIN_SCALE);
-    int xi = (int)xf;
-    int yi = (int)yf;
-    MarkPrimaryLightRowsDirty(Buffer, yi, Range);
-    int  syi = yi - Range;
-    int  eyi = yi + Range;
-    auto syf = (float)(syi);
-    for (; syi <= eyi; syi++, syf += 1.f)
-    {
-        int  sxi = xi - Range;
-        int  exi = xi + Range;
-        auto sxf = (float)(sxi);
-        for (; sxi <= exi; sxi++, sxf += 1.f)
-        {
-            float xd = xf - sxf;
-            float yd = yf - syf;
-            float lf = (rf - sqrtf(xd * xd + yd * yd)) / rf;
-            if (lf > 0.f)
-            {
-                float* b = &Buffer[TERRAIN_INDEX_REPEAT(sxi, syi)][0];
-                for (int i = 0; i < 3; i++)
-                {
-                    b[i] += Light[i] * lf;
-                    if (b[i] < 0.f)
-                        b[i] = 0.f;
-                    else if (b[i] > 1.f)
-                        b[i] = 1.f;
-                }
-            }
-        }
-    }
+void AddTerrainLightClip(float x, float y, vec3_t light, int range, vec3_t* buffer)
+{
+    PaintTerrainLight(x, y, light, range, buffer, Lighting::Clamp::Unit);
 }
 
 void RequestTerrainLight(float xf, float yf, vec3_t Light)
@@ -1286,6 +1273,11 @@ void CreateTerrainVBO()
     fn_glGenVertexArrays(1, &g_VAO_Terrain);
     BindVAO(g_VAO_Terrain);
 
+    // Preserve the height snapshot used by the shader while CPU-side terrain
+    // marks/deforms heights separately (editor and local skill effects).
+    std::copy_n(BackTerrainHeight, s_UploadedTerrainHeights.size(), s_UploadedTerrainHeights.begin());
+    s_TerrainVisibility.InvalidateAll();
+
     // Attribute 0: Position
     fn_glGenBuffers(1, &g_VBO_TerrainPosition);
     fn_glBindBuffer(GL_ARRAY_BUFFER, g_VBO_TerrainPosition);
@@ -1303,13 +1295,12 @@ void CreateTerrainVBO()
     // Double-buffered Dynamic Light VBO
     fn_glGenBuffers(2, g_VBO_TerrainLight);
     fn_glBindBuffer(GL_ARRAY_BUFFER, g_VBO_TerrainLight[0]);
-    fn_glBufferData(GL_ARRAY_BUFFER, sizeof(PrimaryTerrainLight), nullptr, GL_STREAM_DRAW);
+    fn_glBufferData(GL_ARRAY_BUFFER, sizeof(PrimaryTerrainLight), PrimaryTerrainLight, GL_STREAM_DRAW);
     fn_glBindBuffer(GL_ARRAY_BUFFER, g_VBO_TerrainLight[1]);
-    fn_glBufferData(GL_ARRAY_BUFFER, sizeof(PrimaryTerrainLight), nullptr, GL_STREAM_DRAW);
+    fn_glBufferData(GL_ARRAY_BUFFER, sizeof(PrimaryTerrainLight), PrimaryTerrainLight, GL_STREAM_DRAW);
 
-    // Both light buffers were just allocated with undefined contents, so the next upload
-    // for each has to cover every row rather than only what changed since.
-    Render::Terrain::LightRows::MarkAll();
+    // Seed both stores once, including off-screen heights subsequently exposed by a camera cut.
+    for (auto& pending : s_PendingLight) pending = {};
 
     // Element Index Buffer
     fn_glGenBuffers(1, &g_EBO_Terrain);
@@ -1321,46 +1312,22 @@ void CreateTerrainVBO()
     fn_glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 }
 
-// One terrain grid row of PrimaryTerrainLight is one contiguous byte range in the light
-// VBO, which is what lets a run of dirty rows go up as a single buffer update.
-static constexpr size_t TERRAIN_LIGHT_ROW_BYTES = sizeof(vec3_t) * TERRAIN_SIZE;
-
 void UploadTerrainLightVBO()
 {
-    if (g_VBO_TerrainLight[0] == 0)
-        return;
-    if (!LoadTerrainGLFunctions())
-        return;
-
-    namespace LightRows = Render::Terrain::LightRows;
-
-    // Uploading the whole array every frame moved ~768 KB per frame for what is usually a
-    // few dozen changed rows (InitTerrainLight only refreshes the frustum band, and effect
-    // lights touch a handful of rows each), so only the rows that actually changed since
-    // this buffer was last written go up.
-    const int      bufferIndex = g_TerrainLightBufIdx;
-    LightRows::Run dirtyRuns[LightRows::MaxRuns];
-    const int      runCount = LightRows::CollectRuns(bufferIndex, dirtyRuns, LightRows::MaxRuns);
-
-    // Flip regardless of whether there was anything to upload, so the buffer the renderer
-    // reads this frame (g_TerrainLightBufIdx ^ 1) stays the one this call was responsible
-    // for. Both buffers are kept current by the per-buffer dirty sets, so an idle frame
-    // that skips the upload still draws correct lighting.
+    if (g_VBO_TerrainLight[0] == 0 || !LoadTerrainGLFunctions()) return;
+    const int index = g_TerrainLightBufIdx;
     g_TerrainLightBufIdx ^= 1;
-    if (runCount == 0)
-        return;
-
-    fn_glBindBuffer(GL_ARRAY_BUFFER, g_VBO_TerrainLight[bufferIndex]);
-    for (int i = 0; i < runCount; i++)
-    {
-        const GLintptr   offset = (GLintptr)(dirtyRuns[i].firstRow * TERRAIN_LIGHT_ROW_BYTES);
-        const GLsizeiptr length = (GLsizeiptr)(dirtyRuns[i].rowCount * TERRAIN_LIGHT_ROW_BYTES);
-        fn_glBufferSubData(GL_ARRAY_BUFFER, offset, length,
-                           &PrimaryTerrainLight[TERRAIN_INDEX(0, dirtyRuns[i].firstRow)][0]);
-    }
-    fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-    LightRows::ClearRuns(bufferIndex);
+    bool bound = false;
+    s_PendingLight[index].Consume(TerrainLightChunkMayDraw, [&](int first, int n) {
+        if (!bound)
+        {
+            fn_glBindBuffer(GL_ARRAY_BUFFER, g_VBO_TerrainLight[index]);
+            bound = true;
+        }
+        fn_glBufferSubData(GL_ARRAY_BUFFER, static_cast<GLintptr>(first * sizeof(vec3_t)),
+                           static_cast<GLsizeiptr>(n * sizeof(vec3_t)), PrimaryTerrainLight[first]);
+    }, 8); // Bridge at most 96 bytes rather than issue a second GL call.
+    if (bound) fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
 void CreateLodBuffer()
@@ -1488,6 +1455,7 @@ void PrefixTerrainHeightEdge(int x, int y, int lod, float* TerrainHeight)
 
 void PrefixTerrainHeight()
 {
+    s_TerrainVisibility.InvalidateAll();
     for (int y = 0; y < 64; y++)
     {
         for (int x = 0; x < 64; x++)
@@ -1912,13 +1880,13 @@ void FaceTexture(int Texture, float xf, float yf, bool Water, bool Scale)
 
         if (Scale)
         {
-            Water3 = TerrainGrassWind[TerrainIndex1] * 0.008f;
-            Water4 = TerrainGrassWind[TerrainIndex2] * 0.008f;
+            Water3 = TerrainWindAtColumn(TerrainIndex1 % TERRAIN_SIZE, true) * 0.008f;
+            Water4 = TerrainWindAtColumn(TerrainIndex2 % TERRAIN_SIZE, true) * 0.008f;
         }
         else
         {
-            Water3 = TerrainGrassWind[TerrainIndex1] * 0.002f;
-            Water4 = TerrainGrassWind[TerrainIndex2] * 0.002f;
+            Water3 = TerrainWindAtColumn(TerrainIndex1 % TERRAIN_SIZE, true) * 0.002f;
+            Water4 = TerrainWindAtColumn(TerrainIndex2 % TERRAIN_SIZE, true) * 0.002f;
         }
 
         TEXCOORD(TerrainTextureCoord[0], suf + Water1, svf + Water3);
@@ -2163,7 +2131,7 @@ void RenderTerrainFace(float xf, float yf, int xi, int yi, float lodf)
                 // called after RenderTerrainFrustrum's whole tile walk completes. TerrainIndex1-4
                 // are exactly the same 4 corner indices CreateTerrainVBO() baked into the (now
                 // superseded for this pass) static index buffer -- lodi is always 1 in the live
-                // render path (RenderTerrainBlock), so no recomputation needed, just reuse them
+                // render path (VisitTerrainTiles), so no recomputation needed, just reuse them
                 // in the same two-triangle winding (idx0,idx1,idx2 / idx0,idx2,idx3).
                 TerrainDrawBucket& bucket =
                     GetTerrainBucket(b1->TextureNumber, b2->TextureNumber, baseIsWater, overlayIsWater);
@@ -2269,20 +2237,8 @@ void RenderTerrainFace(float xf, float yf, int xi, int yi, float lodf)
                 TerrainVertex[1][2] += Height;
                 TerrainVertex[0][0] += -50.f;
                 TerrainVertex[1][0] += -50.f;
-#ifdef ASG_ADD_MAP_KARUTAN
-                if (IsKarutanMap())
-                {
-                    TerrainVertex[0][1] += g_fTerrainGrassWind1[TerrainIndex1];
-                    TerrainVertex[1][1] += g_fTerrainGrassWind1[TerrainIndex2];
-                }
-                else
-                {
-#endif  // ASG_ADD_MAP_KARUTAN
-                    TerrainVertex[0][1] += TerrainGrassWind[TerrainIndex1];
-                    TerrainVertex[1][1] += TerrainGrassWind[TerrainIndex2];
-#ifdef ASG_ADD_MAP_KARUTAN
-                }
-#endif  // ASG_ADD_MAP_KARUTAN
+                TerrainVertex[0][1] += TerrainWindAtColumn(xi);
+                TerrainVertex[1][1] += TerrainWindAtColumn(xi + 1);
                 // IR::Begin() already binds PassthroughShader with SetUseTexture(true) internally —
                 // this is a hot per-tile call (every visible grass tile, every frame), so avoid the
                 // redundant second glUseProgram/glUniform1i that a duplicate SetUseTexture(true) here
@@ -2646,10 +2602,6 @@ float                FrustrumX[MAX_HULL_VERTICES];
 float                FrustrumY[MAX_HULL_VERTICES];
 int                  FrustrumCount = 4;
 
-// 3D frustum data (used by TestFrustrum / 3D culling)
-static vec3_t FrustrumVertex[5];
-static vec3_t FrustrumFaceNormal[5];
-static float  FrustrumFaceD[5];
 
 extern int GetScreenWidth();
 
@@ -3044,88 +2996,13 @@ void CreateFrustrum2D(vec3_t Position)
     }
 }
 
-void CreateFrustrum(float xAspect, float yAspect, vec3_t position)
+void CreateFrustrum(float /*xAspect*/, float /*yAspect*/, vec3_t position)
 {
-    const auto fovv     = tanf(g_Camera.FOV * Q_PI / 360.f);
-    float      Distance = g_Camera.ViewFar;
-    float      Width    = fovv * Distance * xAspect + 100.f;
-    float      Height   = fovv * Distance * yAspect + 100.f;
+    UpdateRenderFrustum();
 
-    vec3_t Temp[5];
-    Vector(0.f, 0.f, 0.f, Temp[0]);
-    Vector(-Width, Height, -Distance, Temp[1]);
-    Vector(Width, Height, -Distance, Temp[2]);
-    Vector(Width, -Height, -Distance, Temp[3]);
-    Vector(-Width, -Height, -Distance, Temp[4]);
-
-    float FrustrumMinX = (float)TERRAIN_SIZE * TERRAIN_SCALE;
-    float FrustrumMinY = (float)TERRAIN_SIZE * TERRAIN_SCALE;
-    float FrustrumMaxX = 0.f;
-    float FrustrumMaxY = 0.f;
-    // g_Camera.Matrix is CPU-sourced by BeginOpengl() (DXP-07c) and always fresh here -- every
-    // caller of CreateFrustrum() runs it immediately after BeginOpengl() in the same frame.
-    for (int i = 0; i < 5; i++)
-    {
-        vec3_t t;
-        VectorIRotate(Temp[i], g_Camera.Matrix, t);
-        VectorAdd(t, g_Camera.Position, FrustrumVertex[i]);
-        if (FrustrumMinX > FrustrumVertex[i][0])
-            FrustrumMinX = FrustrumVertex[i][0];
-        if (FrustrumMinY > FrustrumVertex[i][1])
-            FrustrumMinY = FrustrumVertex[i][1];
-        if (FrustrumMaxX < FrustrumVertex[i][0])
-            FrustrumMaxX = FrustrumVertex[i][0];
-        if (FrustrumMaxY < FrustrumVertex[i][1])
-            FrustrumMaxY = FrustrumVertex[i][1];
-    }
-
-    int tileWidth     = 4;
-    FrustrumBoundMinX = (int)(FrustrumMinX / TERRAIN_SCALE) / tileWidth * tileWidth - tileWidth;
-    FrustrumBoundMinY = (int)(FrustrumMinY / TERRAIN_SCALE) / tileWidth * tileWidth - tileWidth;
-    FrustrumBoundMaxX = (int)(FrustrumMaxX / TERRAIN_SCALE) / tileWidth * tileWidth + tileWidth;
-    FrustrumBoundMaxY = (int)(FrustrumMaxY / TERRAIN_SCALE) / tileWidth * tileWidth + tileWidth;
-    FrustrumBoundMinX = FrustrumBoundMinX < 0 ? 0 : FrustrumBoundMinX;
-    FrustrumBoundMinY = FrustrumBoundMinY < 0 ? 0 : FrustrumBoundMinY;
-    FrustrumBoundMaxX =
-        FrustrumBoundMaxX > TERRAIN_SIZE_MASK - tileWidth ? TERRAIN_SIZE_MASK - tileWidth : FrustrumBoundMaxX;
-    FrustrumBoundMaxY =
-        FrustrumBoundMaxY > TERRAIN_SIZE_MASK - tileWidth ? TERRAIN_SIZE_MASK - tileWidth : FrustrumBoundMaxY;
-
-    FaceNormalize(FrustrumVertex[0], FrustrumVertex[1], FrustrumVertex[2], FrustrumFaceNormal[0]);
-    FaceNormalize(FrustrumVertex[0], FrustrumVertex[2], FrustrumVertex[3], FrustrumFaceNormal[1]);
-    FaceNormalize(FrustrumVertex[0], FrustrumVertex[3], FrustrumVertex[4], FrustrumFaceNormal[2]);
-    FaceNormalize(FrustrumVertex[0], FrustrumVertex[4], FrustrumVertex[1], FrustrumFaceNormal[3]);
-    FaceNormalize(FrustrumVertex[3], FrustrumVertex[2], FrustrumVertex[1], FrustrumFaceNormal[4]);
-    FrustrumFaceD[0] = -DotProduct(FrustrumVertex[0], FrustrumFaceNormal[0]);
-    FrustrumFaceD[1] = -DotProduct(FrustrumVertex[0], FrustrumFaceNormal[1]);
-    FrustrumFaceD[2] = -DotProduct(FrustrumVertex[0], FrustrumFaceNormal[2]);
-    FrustrumFaceD[3] = -DotProduct(FrustrumVertex[0], FrustrumFaceNormal[3]);
-    FrustrumFaceD[4] = -DotProduct(FrustrumVertex[1], FrustrumFaceNormal[4]);
-
+    // Non-terrain legacy look-ahead/fog/editor systems still use this 2D hull;
+    // it is not a narrowing prefilter for real 3D geometry.
     CreateFrustrum2D(position);
-
-#ifdef _EDITOR
-    // In FreeFly spectator mode, override 3D frustum planes with spectated camera's
-    // so TestFrustrum() (used by items/effects) culls based on spectated camera
-    if (CameraManager::Instance().GetCurrentMode() == CameraMode::FreeFly)
-    {
-        ICamera* spectated = CameraManager::Instance().GetSpectatedCamera();
-        if (spectated)
-        {
-            const Frustum&        frustum = spectated->GetFrustum();
-            const Frustum::Plane* planes  = frustum.GetPlanes();
-            // Planes [0-3] = 4 side planes (same order as legacy)
-            for (int i = 0; i < 4; i++)
-            {
-                VectorCopy(planes[i].normal, FrustrumFaceNormal[i]);
-                FrustrumFaceD[i] = planes[i].distance;
-            }
-            // Frustum plane [5] = far plane → legacy plane [4]
-            VectorCopy(planes[5].normal, FrustrumFaceNormal[4]);
-            FrustrumFaceD[4] = planes[5].distance;
-        }
-    }
-#endif
 }
 
 void UpdateFrustrumBounds()
@@ -3135,6 +3012,7 @@ void UpdateFrustrumBounds()
 
 void ResetFrustrumBoundsFullTerrain()
 {
+    UpdateRenderFrustum();
     FrustrumBoundMinX = 0;
     FrustrumBoundMinY = 0;
     FrustrumBoundMaxX = TERRAIN_SIZE_MASK - TERRAIN_ITERATION_TILE;
@@ -3285,7 +3163,7 @@ void CacheActiveFrustum()
 #endif
 }
 
-bool TestFrustrum2D(float x, float y, float Range)
+static bool InLegacyGroundHull(float x, float y, float Range)
 {
     extern EGameScene SceneFlag;
     if (SceneFlag == SERVER_LIST_SCENE || SceneFlag == WEBZEN_SCENE || SceneFlag == LOADING_SCENE ||
@@ -3324,20 +3202,21 @@ bool TestFrustrum2D(float x, float y, float Range)
     return true;
 }
 
+bool TestFrustrum2D(float x, float y, float range)
+{
+    if (InLegacyGroundHull(x, y, range)) return true;
+    // This API is also used by object/boid/character callers outside the terrain
+    // renderer. Do not discard their large/tall geometry just because an XY
+    // ground-plane hull excludes its origin. Retain legacy look-ahead as a union.
+    // -180 is the 16x16 object-block-centre call's legacy area margin; the square
+    // root conservatively covers its 8-tile half-width as well as normal margins.
+    const double half = std::max(0.5, std::sqrt(std::abs(static_cast<double>(range))));
+    return s_RenderFrustum.MayIntersectColumn(x * TERRAIN_SCALE, y * TERRAIN_SCALE, half * TERRAIN_SCALE);
+}
+
 bool TestFrustrum(vec3_t Position, float Range)
 {
-    extern EGameScene SceneFlag;
-    if (SceneFlag == LOG_IN_SCENE)
-        return true;
-
-    for (int i = 0; i < 5; i++)
-    {
-        if (DotProduct(Position, FrustrumFaceNormal[i]) + FrustrumFaceD[i] < -Range)
-        {
-            return false;
-        }
-    }
-    return true;
+    return s_RenderFrustum.TestSphere(Position, Range);
 }
 
 #ifdef DYNAMIC_FRUSTRUM
@@ -3449,81 +3328,22 @@ void DeleteAllFrustrum()
 }*/
 
 extern float RainCurrent;
-extern int   EnableEvent;
 
 void InitTerrainLight()
 {
-    int xi, yi;
-
-    // The frustum band is rewritten from BackTerrainLight below, so every row it covers
-    // changes even when the camera stands still (effect lights added last frame get reset
-    // back to the baked lighting here).
-    Render::Terrain::LightRows::MarkRange(FrustrumBoundMinY, FrustrumBoundMaxY + 3);
-
-    yi = FrustrumBoundMinY;
-    for (; yi <= FrustrumBoundMaxY + 3; yi += 1)
-    {
-        xi = FrustrumBoundMinX;
-        for (; xi <= FrustrumBoundMaxX + 3; xi += 1)
+    // Restore last frame's actual footprint, even outside the new camera bounds:
+    // off-screen CPU samplers and later camera cuts must not see old light.
+    s_RestoreLight.Consume(Lighting::AllChunks, [](int first, int n) {
+        std::memcpy(PrimaryTerrainLight[first], BackTerrainLight[first], n * sizeof(vec3_t));
+        while (n)
         {
-            int Index = TERRAIN_INDEX_REPEAT(xi, yi);
-            VectorCopy(BackTerrainLight[Index], PrimaryTerrainLight[Index]);
+            const int x = first % TERRAIN_SIZE;
+            const int span = std::min(n, TERRAIN_SIZE - x);
+            MarkUpload(first / TERRAIN_SIZE, x, span);
+            first += span;
+            n -= span;
         }
-    }
-    float WindScale;
-    float WindSpeed;
-
-    if (EnableEvent == 0)
-    {
-        WindScale = 10.f;
-        WindSpeed = (int)WorldTime % (360000 * 2) * (0.002f);
-    }
-    else
-    {
-        WindScale = 10.f;
-        WindSpeed = (int)WorldTime % 36000 * (0.01f);
-    }
-#ifdef ASG_ADD_MAP_KARUTAN
-    float WindScale1 = 0.f;
-    float WindSpeed1 = 0.f;
-    if (IsKarutanMap())
-    {
-        WindScale1 = 15.f;
-        WindSpeed1 = (int)WorldTime % 36000 * (0.008f);
-    }
-#endif  // ASG_ADD_MAP_KARUTAN
-    yi = FrustrumBoundMinY;
-
-    for (; yi <= std::min<int>(FrustrumBoundMaxY + 3, TERRAIN_SIZE_MASK); yi += 1)
-    {
-        xi      = FrustrumBoundMinX;
-        auto xf = (float)xi;
-        for (; xi <= std::min<int>(FrustrumBoundMaxX + 3, TERRAIN_SIZE_MASK); xi += 1, xf += 1.f)
-        {
-            int Index = TERRAIN_INDEX(xi, yi);
-            if (gMapManager.WorldActive == WD_8TARKAN)
-            {
-                TerrainGrassWind[Index] = sinf(WindSpeed + xf * 50.f) * WindScale;
-            }
-#ifdef ASG_ADD_MAP_KARUTAN
-            else if (IsKarutanMap())
-            {
-                TerrainGrassWind[Index]     = sinf(WindSpeed + xf * 50.f) * WindScale;
-                g_fTerrainGrassWind1[Index] = sinf(WindSpeed1 + xf * 50.f) * WindScale1;
-            }
-#endif  // ASG_ADD_MAP_KARUTAN
-
-            else if (gMapManager.WorldActive == WD_57ICECITY || gMapManager.WorldActive == WD_58ICECITY_BOSS)
-            {
-                WindScale               = 60.f;
-                TerrainGrassWind[Index] = sinf(WindSpeed + xf * 50.f) * WindScale;
-            }
-            else
-            {
-                TerrainGrassWind[Index] = sinf(WindSpeed + xf * 5.f) * WindScale;
-            }
-        }
-    }
+    });
 }
 
 void InitTerrainShadow()
@@ -3605,27 +3425,77 @@ void InitTerrainRay(int HeroX, int HeroY)
     }*/
 }
 
-void RenderTerrainBlock(float xf, float yf, int xi, int yi, bool EditFlag)
+namespace
 {
-    //int x = ((xi/4)&63);
-    //int y = ((yi/4)&63);
-    //int lodi = LodBuffer[y*64+x];
-    int  lodi = 1;
-    auto lodf = (float)lodi;
-    for (int i = 0; i < 4; i += lodi)
-    {
-        float temp = xf;
-        for (int j = 0; j < 4; j += lodi)
+TerrainVisibility::Heights SampleTerrainHeight(int x, int y)
+{
+    const int index = TERRAIN_INDEX(x, y);
+    TerrainVisibility::Heights sample;
+    sample.Add(BackTerrainHeight[index]);
+    if (g_VBO_TerrainPosition != 0)
+        sample.Add(s_UploadedTerrainHeights[index]);
+    sample.special = (TerrainWall[index] & TW_HEIGHT) != 0;
+    return sample;
+}
+
+void PrepareTerrainWind()
+{
+    s_GrassEvaluated.reset();
+    const double speed = EnableEvent == 0 ? 0.002 : 0.01;
+#ifdef ASG_ADD_MAP_KARUTAN
+    s_IsKarutanTerrain = IsKarutanMap();
+    s_KarutanWaterMotion = {10.f, speed, 50.f};
+#endif
+    if (gMapManager.WorldActive == WD_57ICECITY || gMapManager.WorldActive == WD_58ICECITY_BOSS)
+        s_GrassMotion = {60.f, speed, 50.f};
+#ifdef ASG_ADD_MAP_KARUTAN
+    else if (s_IsKarutanTerrain)
+        s_GrassMotion = {15.f, 0.008, 50.f};
+#endif
+    else
+        s_GrassMotion = {10.f, speed, gMapManager.WorldActive == WD_8TARKAN ? 50.f : 5.f};
+}
+
+TerrainVisibility::Padding GrassPadding()
+{
+    float maxHeight = 0.f;
+    // Same byte-sized lookup as rendering; avoid assuming that replacement
+    // textures have the original asset dimensions.
+    for (int layer = 0; layer <= 255; ++layer)
+        if (const BITMAP_t* bitmap = Bitmaps.FindTexture(BITMAP_MAPGRASS + layer))
+            maxHeight = std::max(maxHeight, bitmap->Height * 2.f);
+    return {50.f, s_GrassMotion.amplitude, maxHeight};
+}
+
+template<class Draw>
+void VisitTerrainTiles(const TerrainVisibility::Padding& padding, const Draw& draw)
+{
+    s_TerrainVisibility.Visit(s_RenderFrustum, TERRAIN_SCALE, g_fSpecialHeight, padding, SampleTerrainHeight, draw);
+}
+}
+
+bool TerrainLightChunkMayDraw(int chunkX, int chunkY)
+{
+    if (!s_FilterTerrainLightUploads)
+        return true;
+
+    constexpr int chunks = TerrainVisibility::ChunksPerSide;
+    // A chunk-aligned vertex span includes the first row/column, which is
+    // also used by the preceding terrain tiles. Test all four owners.
+    for (int cy = std::max(0, chunkY - 1); cy <= chunkY; ++cy)
+        for (int cx = std::max(0, chunkX - 1); cx <= chunkX; ++cx)
         {
-            if (TestFrustrum2D(xf + 0.5f, yf + 0.5f, 0.f) || g_Camera.TopViewEnable)
+            auto& cached = s_LightChunkVisibility[cy * chunks + cx];
+            if (cached < 0)
             {
-                RenderTerrainTile(xf, yf, xi + j, yi + i, lodf, lodi, EditFlag);
+                auto mask = Camera::ClipFrustum::AllPlanes;
+                cached = s_TerrainVisibility.TestChunk(s_RenderFrustum, cx, cy, TERRAIN_SCALE, g_fSpecialHeight,
+                                                        {}, SampleTerrainHeight, mask);
             }
-            xf += lodf;
+            if (cached)
+                return true;
         }
-        xf = temp;
-        yf += lodf;
-    }
+    return false;
 }
 
 void RenderTerrainFrustrum(bool EditFlag)
@@ -3657,25 +3527,10 @@ void RenderTerrainFrustrum(bool EditFlag)
         UnbindAllShaders();
     }
 
-    int   xi;
-    int   yi = FrustrumBoundMinY;
-    float xf;
-    auto  yf = (float)yi;
-
-    for (; yi <= FrustrumBoundMaxY; yi += 4, yf += 4.f)
-    {
-        xi = FrustrumBoundMinX;
-        xf = (float)xi;
-        for (; xi <= FrustrumBoundMaxX; xi += 4, xf += 4.f)
-        {
-            if (TestFrustrum2D(xf + 2.f, yf + 2.f, g_fFrustumRange) || g_Camera.TopViewEnable)
-            {
-                // Login scene: terrain distance is controlled by ViewFar (projection clipping)
-                // No per-tile distance cap — effects (flames etc.) are tied to terrain blocks
-                RenderTerrainBlock(xf, yf, xi, yi, EditFlag);
-            }
-        }
-    }
+    const auto padding = TerrainFlag == TERRAIN_MAP_GRASS ? GrassPadding() : TerrainVisibility::Padding{};
+    VisitTerrainTiles(padding, [EditFlag](int x, int y) {
+        RenderTerrainTile(static_cast<float>(x), static_cast<float>(y), x, y, 1.f, 1, EditFlag);
+    });
 
     if (useShader)
     {
@@ -3691,44 +3546,11 @@ void RenderTerrainFrustrum(bool EditFlag)
     }
 }
 
-void RenderTerrainBlock_After(float xf, float yf, int xi, int yi, bool EditFlag)
-{
-    int  lodi = 1;
-    auto lodf = (float)lodi;
-    for (int i = 0; i < 4; i += lodi)
-    {
-        float temp = xf;
-        for (int j = 0; j < 4; j += lodi)
-        {
-            if (TestFrustrum2D(xf + 0.5f, yf + 0.5f, 0.f) || g_Camera.TopViewEnable)
-            {
-                RenderTerrainTile_After(xf, yf, xi + j, yi + i, lodf, lodi, EditFlag);
-            }
-            xf += lodf;
-        }
-        xf = temp;
-        yf += lodf;
-    }
-}
-
 void RenderTerrainFrustrum_After(bool EditFlag)
 {
-    int   xi, yi;
-    float xf, yf;
-    yi = FrustrumBoundMinY;
-    yf = (float)yi;
-    for (; yi <= FrustrumBoundMaxY; yi += 4, yf += 4.f)
-    {
-        xi = FrustrumBoundMinX;
-        xf = (float)xi;
-        for (; xi <= FrustrumBoundMaxX; xi += 4, xf += 4.f)
-        {
-            if (TestFrustrum2D(xf + 2.f, yf + 2.f, -80.f) || g_Camera.TopViewEnable)
-            {
-                RenderTerrainBlock_After(xf, yf, xi, yi, EditFlag);
-            }
-        }
-    }
+    VisitTerrainTiles({}, [EditFlag](int x, int y) {
+        RenderTerrainTile_After(static_cast<float>(x), static_cast<float>(y), x, y, 1.f, 1, EditFlag);
+    });
 }
 
 extern int  SelectMapping;
@@ -3801,24 +3623,16 @@ static void RenderTileGridDebug()
 
 void RenderTerrain(bool EditFlag)
 {
+    s_LightChunkVisibility.fill(-1);
+    s_FilterTerrainLightUploads = !EditFlag;
     UploadTerrainLightVBO();
+    s_FilterTerrainLightUploads = false;
 
     if (!EditFlag)
     {
-        if (gMapManager.WorldActive == WD_8TARKAN)
-        {
-            WaterMove = (float)((int)(WorldTime) % 40000) * 0.000025f;
-        }
-        else if (gMapManager.WorldActive == WD_42CHANGEUP3RD_2ND)
-        {
-            int iWorldTime = (int)WorldTime;
-            int iRemainder = iWorldTime % 50000;
-            WaterMove      = (float)iRemainder * 0.00002f;
-        }
-        else
-        {
-            WaterMove = (float)((int)(WorldTime) % 20000) * 0.00005f;
-        }
+        const double period = gMapManager.WorldActive == WD_8TARKAN ? 40000. :
+                              gMapManager.WorldActive == WD_42CHANGEUP3RD_2ND ? 50000. : 20000.;
+        WaterMove = Render::Terrain::WaterScroll(WorldTime, period);
     }
 
     if (!EditFlag)
@@ -3832,6 +3646,7 @@ void RenderTerrain(bool EditFlag)
     }
 
     TerrainFlag = TERRAIN_MAP_NORMAL;
+    PrepareTerrainWind();
     RenderTerrainFrustrum(EditFlag);
     //
     if (EditFlag && SelectFlag)

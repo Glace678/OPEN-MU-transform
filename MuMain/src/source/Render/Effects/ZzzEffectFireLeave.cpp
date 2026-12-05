@@ -5,6 +5,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "EffectStep.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Render/Models/ZzzBMD.h"
 #include "Engine/Object/ZzzInfomation.h"
@@ -425,7 +426,7 @@ void MoveEtcLeaf(PARTICLE* o)
     }
 }
 
-bool MoveLeaves()
+static bool MoveLeafTick()
 {
     if (!g_pOption->GetRenderAllEffects())
     {
@@ -551,6 +552,14 @@ bool MoveLeaves()
             MoveEtcLeaf(o);
         }
     }
+    return true;
+}
+
+bool MoveLeaves()
+{
+    using namespace Render::Effects::Step;
+    if (!g_pOption->GetRenderAllEffects()) { leaves.Reset(); return false; }
+    Run(leaves, FPS_ANIMATION_FACTOR, WorldTime, gMapManager.WorldActive, static_cast<int>(SceneFlag), MoveLeafTick);
     return true;
 }
 
