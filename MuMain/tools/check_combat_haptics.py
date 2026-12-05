@@ -65,11 +65,47 @@ def basic_attack_writes(source):
     helpers, divider, after = from_start.partition(end)
     check(bool(divider), "Unordered basic-attack scope")
 
-    entrance = after.split("void SetPlayerAttack(CHARACTER* c)", 1)[-1].split("\nvoid ", 1)[0]
-    check("SetAvatarBasicAttackPose(c)" in entrance, "The real combat entry no longer invokes the pose dispatcher")
-    for helper in ("SetFenrirBasicAttackPose", "SetSmallMountBasicAttackPose", "SetGroundBasicAttackPose"):
-        check(f"{helper}(c)" in helpers, f"The pose dispatcher lost {helper}")
-    return set(re.findall(r"SetAction\(&c->Object,\s*(PLAYER_[A-Z_0-9]+)", helpers))
+    # Match definitions, not position-only appearances or commented-out calls.
+    helpers = re.sub(r"/\*.*?\*/|//[^\n]*", "", helpers, flags=re.S)
+    entrance = re.search(r"^void SetPlayerAttack\(CHARACTER\* c\)\n\{(.*?)^}", after, re.S | re.M)
+    check(entrance is not None, "Missing real basic-attack entry")
+    entry_text = re.sub(r"/\*.*?\*/|//[^\n]*", "", entrance[1], flags=re.S)
+    dispatcher = "SetAvatarBasicAttackPose"
+    check(re.search(rf"\b{dispatcher}\s*\(c\)\s*;", entry_text), "The combat entry lost pose dispatch")
+    bodies = dict(re.findall(r"^void (Set\w+)\(CHARACTER\* c\)\n\{(.*?)^}", helpers, re.S | re.M))
+    check(dispatcher in bodies, "Missing basic-attack pose dispatcher")
+    mount_calls = ("SetFenrirBasicAttackPose", "SetSmallMountBasicAttackPose", "SetGroundBasicAttackPose")
+    dispatched = re.findall(r"\b(Set\w+)\s*\(c\)\s*;", bodies[dispatcher])
+    check(tuple(dispatched) == mount_calls, "The mount pose dispatch order changed")
+
+    pending = [dispatcher]
+    reachable = set()
+    while pending:
+        name = pending.pop()
+        if name in reachable:
+            continue
+        reachable.add(name)
+        pending.extend(call for call in re.findall(r"\b(Set\w+)\s*\(c\)\s*;", bodies[name]) if call in bodies)
+    check(reachable == set(bodies), f"Disconnected basic-attack pose helpers: {sorted(set(bodies) - reachable)}")
+    return {
+        pose for name in reachable
+        for pose in re.findall(r"SetAction\(&c->Object,\s*(PLAYER_[A-Z_0-9]+)", bodies[name])
+    }
+
+
+def check_pose_guard_negative_cases(animations):
+    removed_pose = animations.replace("SetAction(&c->Object, PLAYER_FENRIR_ATTACK_DARKLORD_SWORD);", "", 1)
+    check(bool(BASIC_ATTACK_BASELINE - basic_attack_writes(removed_pose)),
+          "Basic attack guard masked the removal of an established pose")
+
+    disconnected = animations.replace("SetGroundSwordAttackPose(c);", "// SetGroundSwordAttackPose(c);", 1)
+    try:
+        basic_attack_writes(disconnected)
+    except SystemExit as error:
+        check(str(error).startswith("Disconnected basic-attack pose helpers:"),
+              "Disconnected pose unexpectedly failed a different check")
+    else:
+        check(False, "Basic attack guard accepted a disconnected pose helper")
 
 
 def main():
@@ -130,10 +166,7 @@ def main():
           f"Normal attack gained an unmapped player animation: {sorted(sent_poses-routed_poses)}")
     check(BASIC_ATTACK_BASELINE <= sent_poses,
           f"Normal attack lost an established player animation: {sorted(BASIC_ATTACK_BASELINE-sent_poses)}")
-    # Exercise the negative check even if other valid action IDs remain.
-    negative = animations.replace("SetAction(&c->Object, PLAYER_FENRIR_ATTACK_DARKLORD_SWORD);", "", 1)
-    check(bool(BASIC_ATTACK_BASELINE - basic_attack_writes(negative)),
-          "Basic attack guard masked the removal of an established pose")
+    check_pose_guard_negative_cases(animations)
     print(f"{len(CLASSES)} roster forms; {len(expected)} configured active IDs; {len(EXTRA_CLIENT_ACTIONS)} client actions; "
           f"{len(direct)} authored roots; {len(rows)-len(direct)} master variations; {len(sent_poses)} used pose branches")
 
