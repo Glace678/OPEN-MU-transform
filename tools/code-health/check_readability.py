@@ -356,6 +356,13 @@ def documentation(root: Path, files: list[str]) -> tuple[int, list[str]]:
                 candidates.append(root / path.lstrip("/"))
             if path.startswith("/") and explicit:
                 candidates = candidates[1:]
+                # Docusaurus serves a checked-in static tree at its site URL root.
+                for parent in local.parents:
+                    if parent == root:
+                        break
+                    if (parent / "docusaurus.config.js").is_file():
+                        candidates.append(parent / "static" / path.lstrip("/"))
+                        break
             checked += 1
             if not any(candidate.exists() and candidate.resolve().is_relative_to(root)
                        for candidate in candidates):
