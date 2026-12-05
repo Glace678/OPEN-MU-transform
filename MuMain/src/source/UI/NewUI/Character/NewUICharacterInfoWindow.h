@@ -8,6 +8,8 @@
 #include "UI/NewUI/Inventory/NewUIMyInventory.h"
 #include "UI/NewUI/Widgets/NewUIButton.h"
 
+namespace UI::Layout { class SidePanel; }
+
 namespace SEASON3B
 {
 class CNewUICharacterInfoWindow : public CNewUIObj
@@ -93,6 +95,8 @@ private:
     void ResetEquipmentLevel();
     void SetButtonInfo();
     bool BtnProcess();
+    UI::Layout::SidePanel Panel() const;
+    void PlacePanelButtons();
     void RenderFrame();
     void RenderTexts();
     void RenderSubjectTexts();

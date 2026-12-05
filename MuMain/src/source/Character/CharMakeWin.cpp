@@ -3,6 +3,7 @@
 //*****************************************************************************
 
 #include "stdafx.h"
+#include "Core/Platform/BundledFonts.h"
 #include "Core/Text/TextLineWrap.h"
 #include "Core/Platform/GameTextDC.h"
 #include "CharMakeWin.h"
@@ -64,8 +65,8 @@ constexpr int kDescSpriteOffsetY      = 355;
 constexpr int kStatSpriteOffsetY      = 24;
 constexpr int kStatPanelBaseXOffset   = 346;
 constexpr int kDescriptionTextOffsetX = 10;
-constexpr int kDescriptionTextOffsetY = 12;
-constexpr int kDescriptionLineSpacing = 19;
+constexpr int kDescriptionTextOffsetY = 7;
+constexpr int kDescriptionLineSpacing = 13;
 
 struct ClassStats
 {
@@ -146,13 +147,17 @@ void CCharMakeWin::Create()
     m_Size.cx = int(REFERENCE_WIDTH * CSprite::ResolutionScaleX());
     m_Size.cy = int(REFERENCE_HEIGHT * CSprite::ResolutionScaleY());
 
-    m_winBack.Create(454, 406, -2);
+    m_winBack.SetCenteredArt(true);
+    m_winBack.Create(454, 417, -2);
 
     m_asprBack[CMW_SPR_INPUT].Create(346, 38, BITMAP_LOG_IN);
 
     m_asprBack[CMW_SPR_STAT].Create(108, 80);
 
-    m_asprBack[CMW_SPR_DESC].Create(454, 51);
+    m_asprBack[CMW_SPR_DESC].Create(454, 62);
+
+    for (auto& sprite : m_asprBack)
+        sprite.SetCenteredArt(true);
 
     for (int spriteIndex = CMW_SPR_STAT; spriteIndex < CMW_SPR_MAX; ++spriteIndex)
     {
@@ -165,6 +170,7 @@ void CCharMakeWin::Create()
     {
         m_abtnJob[classIndex].Create(108, 26, BITMAP_LOG_IN + 1, 4, 2, 1, 0, 3, 3, 3, 0);
         const int textId = kClassButtonTextIds[classIndex];
+        m_abtnJob[classIndex].SetCenteredArt(true);
         m_abtnJob[classIndex].SetSizeArt(94, 22);
         m_abtnJob[classIndex].SetText(I18N::Game::Lookup(textId), jobButtonColors.data());
         CWin::RegisterButton(&m_abtnJob[classIndex]);
@@ -173,6 +179,7 @@ void CCharMakeWin::Create()
     for (int i = 0; i < 2; ++i)
     {
         m_aBtn[i].Create(54, 30, BITMAP_BUTTON + i, 3, 2, 1);
+        m_aBtn[i].SetCenteredArt(true);
         m_aBtn[i].SetSizeArt(47, 25);
         CWin::RegisterButton(&m_aBtn[i]);
     }
@@ -195,12 +202,13 @@ void CCharMakeWin::PreRelease()
 
 void CCharMakeWin::SetPosition(int nXCoord, int nYCoord)
 {
-    SetPositionArt((float)nXCoord / CSprite::ResolutionScaleX(), (float)nYCoord / CSprite::ResolutionScaleY());
+    SetPositionArt(m_winBack.GetPanelCanvas().InverseX((float)nXCoord / CSprite::ResolutionScaleX()),
+                   (float)nYCoord / CSprite::ResolutionScaleY());
 }
 
 void CCharMakeWin::SetPositionArt(float fArtX, float fArtY)
 {
-    const float rateX = CSprite::ResolutionScaleX();
+    const auto canvas = m_winBack.GetPanelCanvas();
     const float rateY = CSprite::ResolutionScaleY();
 
     m_winBack.SetPositionArt(fArtX, fArtY);
@@ -232,9 +240,10 @@ void CCharMakeWin::SetPositionArt(float fArtX, float fArtY)
 
     m_asprBack[CMW_SPR_INPUT].SetPositionArt(fArtX, fArtY + kInputSpriteOffsetY);
 
-    if (g_iChatInputType == 1)
+    if (g_iChatInputType == 1 && g_pSingleTextInputBox)
     {
-        g_pSingleTextInputBox->SetPosition(m_asprBack[CMW_SPR_INPUT].GetXPos() / rateX + kInputTextOffsetX,
+        g_pSingleTextInputBox->SetSize(canvas.TextWidth(200), 20);
+        g_pSingleTextInputBox->SetPosition(canvas.TextX(fArtX + kInputTextOffsetX),
                                            m_asprBack[CMW_SPR_INPUT].GetYPos() / rateY + kInputTextOffsetY);
     }
 
@@ -312,10 +321,18 @@ void CCharMakeWin::UpdateDisplay()
     const bool isDarkLord = (m_nSelJob == CLASS_DARK_LORD);
     m_asprBack[CMW_SPR_STAT].SetSize(0, isDarkLord ? kDarkLordStatHeight : kDefaultStatHeight, Y);
 
+    RefreshDescription();
+    SelectCreateCharacter();
+}
+
+void CCharMakeWin::RefreshDescription()
+{
     const int descriptionTextId = ResolveDescriptionTextId(m_nSelJob);
     g_pRenderText->SetFont(g_hFont);
-    const int innerWidth = m_asprBack[CMW_SPR_DESC].GetWidth() -
-                           static_cast<int>(2 * kDescriptionTextOffsetX * CSprite::ResolutionScaleX());
+    const auto& panel = m_asprBack[CMW_SPR_DESC];
+    const int innerWidth = static_cast<int>(panel.GetPanelCanvas().W(panel.GetArtWidth() - 2 * kDescriptionTextOffsetX) *
+                                            CSprite::ResolutionScaleX());
+    m_descriptionRevision = mu::pixel::Revision();
     m_nDescLine =
         WrapTextToBuffer(I18N::Game::Lookup(descriptionTextId), m_aszJobDesc[0], CMW_DESC_LINE_MAX, CMW_DESC_ROW_MAX,
                          innerWidth, [](const wchar_t* text, size_t length) {
@@ -324,7 +341,6 @@ void CCharMakeWin::UpdateDisplay()
                              return static_cast<int>(extent.cx);
                          });
 
-    SelectCreateCharacter();
 }
 
 void CCharMakeWin::UpdateWhileActive(double dDeltaTick)
@@ -412,21 +428,24 @@ void CCharMakeWin::RenderControls()
     g_pRenderText->SetTextColor(CLRDW_WHITE);
     g_pRenderText->SetBgColor(0);
 
-    const float rateX     = CSprite::ResolutionScaleX();
+    const auto canvas = m_winBack.GetPanelCanvas();
+    if (m_descriptionRevision != mu::pixel::Revision())
+        RefreshDescription();
     const float rateY     = CSprite::ResolutionScaleY();
     const auto& stats     = kClassStatTable[static_cast<std::size_t>(m_nSelJob)];
-    const int   statBaseX = m_asprBack[CMW_SPR_STAT].GetXPos() / rateX + kStatTextOffsetX;
+    const float statBaseX = m_asprBack[CMW_SPR_STAT].GetArtXPos() + kStatTextOffsetX;
     for (std::size_t statIndex = 0; statIndex < stats.values.size(); ++statIndex)
     {
         const int statScreenY =
             m_asprBack[CMW_SPR_STAT].GetYPos() / rateY + kStatYOffset + static_cast<int>(statIndex) * kStatLineSpacing;
 
         g_pRenderText->SetTextColor(CLRDW_ORANGE);
-        g_pRenderText->RenderText(statBaseX + kStatValueOffset, statScreenY, stats.values[statIndex]);
+        g_pRenderText->RenderText(canvas.TextX(statBaseX + kStatValueOffset), statScreenY, stats.values[statIndex]);
 
         g_pRenderText->SetTextColor(CLRDW_WHITE);
-        g_pRenderText->RenderText(statBaseX, statScreenY,
-                                  I18N::Game::Lookup(kStatLabelBaseId + static_cast<int>(statIndex)));
+        g_pRenderText->RenderText(canvas.TextX(statBaseX), statScreenY,
+                                  I18N::Game::Lookup(kStatLabelBaseId + static_cast<int>(statIndex)),
+                                  canvas.TextWidth(kStatValueOffset - 4), kStatLineSpacing, RT3_SORT_LEFT_FIT);
     }
 
     if (m_nSelJob == CLASS_DARK_LORD)
@@ -434,17 +453,20 @@ void CCharMakeWin::RenderControls()
         const int leadershipY = m_asprBack[CMW_SPR_STAT].GetYPos() / rateY + kStatYOffset + 4 * kStatLineSpacing;
 
         g_pRenderText->SetTextColor(CLRDW_ORANGE);
-        g_pRenderText->RenderText(statBaseX + kStatValueOffset, leadershipY, kDarkLordLeadershipStatValue);
+        g_pRenderText->RenderText(canvas.TextX(statBaseX + kStatValueOffset), leadershipY, kDarkLordLeadershipStatValue);
         g_pRenderText->SetTextColor(CLRDW_WHITE);
-        g_pRenderText->RenderText(statBaseX, leadershipY, I18N::Game::Lookup(kDarkLordLeadershipTextId));
+        g_pRenderText->RenderText(canvas.TextX(statBaseX), leadershipY, I18N::Game::Lookup(kDarkLordLeadershipTextId),
+                                  canvas.TextWidth(kStatValueOffset - 4), kStatLineSpacing, RT3_SORT_LEFT_FIT);
     }
 
     for (int lineIndex = 0; lineIndex < m_nDescLine; ++lineIndex)
     {
-        g_pRenderText->RenderText(m_asprBack[CMW_SPR_DESC].GetXPos() / rateX + kDescriptionTextOffsetX,
+        g_pRenderText->RenderText(canvas.TextX(m_asprBack[CMW_SPR_DESC].GetArtXPos() + kDescriptionTextOffsetX),
                                   m_asprBack[CMW_SPR_DESC].GetYPos() / rateY + kDescriptionTextOffsetY +
                                       lineIndex * kDescriptionLineSpacing,
-                                  m_aszJobDesc[lineIndex]);
+                                  m_aszJobDesc[lineIndex],
+                                  canvas.TextWidth(m_asprBack[CMW_SPR_DESC].GetArtWidth() - 2 * kDescriptionTextOffsetX),
+                                  kDescriptionLineSpacing, RT3_SORT_LEFT_FIT);
     }
 
     g_pRenderText->SetFont(g_hFont);
@@ -453,9 +475,8 @@ void CCharMakeWin::RenderControls()
         g_pSingleTextInputBox->Render();
     else if (g_iChatInputType == 0)
     {
-        const float rateX = CSprite::ResolutionScaleX();
         const float rateY = CSprite::ResolutionScaleY();
-        ::RenderInputText(m_asprBack[CMW_SPR_INPUT].GetXPos() / rateX + 78,
+        ::RenderInputText(canvas.TextX(m_asprBack[CMW_SPR_INPUT].GetArtXPos() + kInputTextOffsetX),
                           m_asprBack[CMW_SPR_INPUT].GetYPos() / rateY + 21, 0);
     }
 }
@@ -488,7 +509,8 @@ void CCharMakeWin::RenderCreateCharacter()
     // BeginOpengl takes art coordinates and scales the viewport internally.
     const float rateX = CSprite::ResolutionScaleX();
     const float rateY = CSprite::ResolutionScaleY();
-    BeginOpengl(m_winBack.GetXPos() / rateX, m_winBack.GetYPos() / rateY, 410, 335);
+    BeginOpengl(m_winBack.GetXPos() / rateX, m_winBack.GetYPos() / rateY,
+                m_winBack.GetPanelCanvas().TextWidth(410), 335);
 
     const ClassRenderParameters params = GetRenderParameters(CharacterView.Class);
     if (params.overrideAngle)

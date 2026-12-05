@@ -20,6 +20,7 @@ void CServerMsgWin::Create()
                                      {BITMAP_LOG_IN + 12, 0, 6, 512, 6},
                                      {BITMAP_LOG_IN + 13, 0, 0, 3, 4},
                                      {BITMAP_LOG_IN + 13, 3, 0, 3, 4}};
+    SetCenteredArt(true);
     CWinEx::Create(aiiDescBg, 1, SMW_MSG_LINE_MAX * 5);
 
     ::memset(m_aszMsg, 0, sizeof(m_aszMsg));
@@ -65,11 +66,11 @@ void CServerMsgWin::RenderControls()
     g_pRenderText->SetTextColor(CLRDW_WHITE);
     g_pRenderText->SetBgColor(0);
 
-    const float rateX = CSprite::ResolutionScaleX();
+    const auto canvas = GetPanelCanvas();
     const float rateY = CSprite::ResolutionScaleY();
     int         i;
     for (i = 0; i < m_nMsgLine; ++i)
     {
-        g_pRenderText->RenderText(CWin::GetXPos() / rateX + 11, CWin::GetYPos() / rateY + 12 + i * 20, m_aszMsg[i]);
+        g_pRenderText->RenderText(canvas.TextX(CWin::GetArtXPos() + 11), CWin::GetYPos() / rateY + 12 + i * 20, m_aszMsg[i]);
     }
 }

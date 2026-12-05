@@ -321,7 +321,7 @@ void CErrorReport::WriteOpenGLInfo(void)
 
 void CErrorReport::WriteFontInfo(void)
 {
-    Write(L"<UI font>\r\nSource\t\t: MU Grid 16, bundled bitmap renderer\r\n");
+    Write(L"<UI font>\r\nSource\t\t: bundled Noto Sans CJK / Liberation Sans outlines; MU Grid 16 fallback\r\n");
 }
 
 // ---- Win32 crash-report system info -----------------------------------------

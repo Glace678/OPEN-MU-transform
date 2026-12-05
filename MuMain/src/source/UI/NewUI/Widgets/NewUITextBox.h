@@ -2,6 +2,7 @@
 //	NewUITextBox.h
 //=============================================================================
 #pragma once
+#include <cstdint>
 #include "UI/NewUI/NewUIBase.h"
 
 namespace SEASON3B
@@ -11,7 +12,7 @@ class CNewUITextBox : public CNewUIObj
     typedef std::vector<std::wstring> type_vector_textbase;
     type_vector_textbase              m_vecText;
     type_vector_textbase              m_sourceText;
-    HFONT                             m_layoutFont   = nullptr;
+    std::uint32_t m_fontRevision{};
     float                             m_layoutScaleX = 0.f;
     int                               m_layoutWidth  = 0;
     bool                              m_layoutDirty  = true;

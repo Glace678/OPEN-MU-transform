@@ -181,3 +181,46 @@ TEST_CASE("character footer is anchored, compact and aspect-correct after every 
         CHECK(b[2].x + b[2].width < b[3].x);
     }
 }
+
+TEST_CASE("centered legacy panels keep device-space aspect and half-open pointer bounds")
+{
+    constexpr float left = (640.f - LoginWidth) * 0.5f;
+    constexpr float top = (480.f - LoginHeight) * 0.5f;
+    constexpr std::array sizes{POINT{1280, 720}, POINT{1920, 1080}, POINT{2560, 1440},
+                               POINT{3840, 2160}, POINT{3440, 1440}};
+    for (const auto size : sizes)
+    {
+        CAPTURE(size.x);
+        CAPTURE(size.y);
+        const float sx = size.x / 640.f, sy = size.y / 480.f;
+        ResolutionScope resolution(sx, sy);
+        CWin panel;
+        panel.SetCenteredArt(true);
+        panel.Create(LoginWidth, LoginHeight, NoBackground);
+        panel.SetPositionArt(left, top);
+        panel.Show(true);
+
+        CHECK(std::abs(panel.GetWidth() - LoginWidth * sy) <= 1.f);
+        CHECK(std::abs(panel.GetHeight() - LoginHeight * sy) <= 1.f);
+        CHECK(std::abs(panel.GetXPos() * 2 + panel.GetWidth() - size.x) <= 2);
+        CHECK(std::abs(panel.GetYPos() * 2 + panel.GetHeight() - size.y) <= 2);
+
+        const LONG x = panel.GetXPos(), y = panel.GetYPos();
+        const LONG right = x + panel.GetWidth(), bottom = y + panel.GetHeight();
+        constexpr auto active = WA_ALL;
+        for (const auto edge : std::array{POINT{x, y}, POINT{right - 1, bottom - 1}})
+        {
+            CInput::Instance().SetCursorDevice(edge.x, edge.y);
+            CHECK(panel.CursorInWin(active));
+        }
+        for (const auto edge : std::array{POINT{x - 1, y}, POINT{x, y - 1}, POINT{right, y}, POINT{x, bottom}})
+        {
+            CInput::Instance().SetCursorDevice(edge.x, edge.y);
+            CHECK_FALSE(panel.CursorInWin(active));
+        }
+        const auto canvas = UI::Layout::PanelCanvas::ForRates(sx, sy);
+        CHECK(canvas.TextX(left + 2) * sx > x);
+        CHECK((canvas.TextX(left + 2) + canvas.TextWidth(LoginWidth - 5)) * sx < right);
+        CHECK(canvas.InverseX(canvas.X(left)) == doctest::Approx(left));
+    }
+}

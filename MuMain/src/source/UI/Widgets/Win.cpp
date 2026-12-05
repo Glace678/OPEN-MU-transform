@@ -29,10 +29,14 @@ void CWin::Create(int nWidth, int nHeight, int nTexID, bool bTile)
         }
     }
 
+    if (m_psprBg)
+        m_psprBg->SetCenteredArt(m_centeredArt);
+    m_artX = 0.f;
+    m_artWidth = static_cast<float>(nWidth);
     m_ptPos.x = m_ptPos.y = 0;
     m_ptHeld = m_ptTemp = m_ptPos;
     // Position and hit testing use device pixels, like SetSizeArt and SetSize.
-    m_Size.cx  = int(nWidth * CSprite::ResolutionScaleX());
+    m_Size.cx  = int(GetPanelCanvas().W(nWidth) * CSprite::ResolutionScaleX());
     m_Size.cy  = int(nHeight * CSprite::ResolutionScaleY());
     m_bDocking = m_bActive = m_bShow = false;
     m_nState                         = WS_NORMAL;
@@ -52,10 +56,21 @@ void CWin::Release()
     SafeDelete(m_psprBg);
 }
 
+UI::Layout::PanelCanvas CWin::GetPanelCanvas() const
+{
+    return m_centeredArt ? UI::Layout::PanelCanvas::ForRates(CSprite::ResolutionScaleX(), CSprite::ResolutionScaleY())
+                         : UI::Layout::PanelCanvas{};
+}
+
 void CWin::SetSizeArt(float fWidth, float fHeight, CHANGE_PRAM eChangedPram)
 {
     if (eChangedPram & X)
-        m_Size.cx = int(fWidth * CSprite::ResolutionScaleX());
+    {
+        m_artWidth = fWidth;
+        const auto canvas = GetPanelCanvas();
+        const float rate = CSprite::ResolutionScaleX();
+        m_Size.cx = int(canvas.X(m_artX + fWidth) * rate) - int(canvas.X(m_artX) * rate);
+    }
     if (eChangedPram & Y)
         m_Size.cy = int(fHeight * CSprite::ResolutionScaleY());
 
@@ -65,27 +80,24 @@ void CWin::SetSizeArt(float fWidth, float fHeight, CHANGE_PRAM eChangedPram)
 
 void CWin::SetPosition(int nXCoord, int nYCoord)
 {
-    SetPositionArt((float)nXCoord / CSprite::ResolutionScaleX(), (float)nYCoord / CSprite::ResolutionScaleY());
+    SetPositionArt(GetPanelCanvas().InverseX((float)nXCoord / CSprite::ResolutionScaleX()),
+                   (float)nYCoord / CSprite::ResolutionScaleY());
 }
 
 void CWin::SetPositionArt(float fXCoord, float fYCoord)
 {
-    m_ptPos.x = int(fXCoord * CSprite::ResolutionScaleX());
+    m_artX = fXCoord;
+    m_ptPos.x = int(GetPanelCanvas().X(fXCoord) * CSprite::ResolutionScaleX());
     m_ptPos.y = int(fYCoord * CSprite::ResolutionScaleY());
+    if (m_centeredArt)
+        SetSizeArt(m_artWidth, 0.f, X);
     if (m_psprBg)
         m_psprBg->SetPositionArt(fXCoord, fYCoord);
 }
 
 void CWin::SetSize(int nWidth, int nHeight, CHANGE_PRAM eChangedPram)
 {
-    // Args are art units; hit-test size stays device space.
-    if (eChangedPram & X)
-        m_Size.cx = int(nWidth * CSprite::ResolutionScaleX());
-    if (eChangedPram & Y)
-        m_Size.cy = int(nHeight * CSprite::ResolutionScaleY());
-
-    if (m_psprBg)
-        m_psprBg->SetSize(nWidth, nHeight, eChangedPram);
+    SetSizeArt(static_cast<float>(nWidth), static_cast<float>(nHeight), eChangedPram);
 }
 
 bool CWin::CursorInWin(int nArea)
@@ -207,6 +219,8 @@ void CWin::Render()
 
 void CWin::RegisterButton(CButton* pBtn)
 {
+    if (m_centeredArt)
+        pBtn->SetCenteredArt(true);
     m_BtnList.AddTail(pBtn);
 }
 

@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include "UI/Widgets/Win.h"
 #include "UI/Widgets/Button.h"
 
@@ -15,7 +16,7 @@
 #define CMW_SPR_DESC  2
 #define CMW_SPR_MAX   3
 
-#define CMW_DESC_LINE_MAX 2
+#define CMW_DESC_LINE_MAX 4
 #define CMW_DESC_ROW_MAX  256
 
 class CCharMakeWin : public CWin
@@ -29,6 +30,7 @@ protected:
     CLASS_TYPE m_nSelJob;
     wchar_t    m_aszJobDesc[CMW_DESC_LINE_MAX][CMW_DESC_ROW_MAX];
     int        m_nDescLine;
+    std::uint32_t m_descriptionRevision = 0;
 
 public:
     CCharMakeWin();
@@ -46,6 +48,7 @@ protected:
     void UpdateWhileActive(double dDeltaTick);
     void RenderControls();
 
+    void RefreshDescription();
     void RequestCreateCharacter();
 
     void SelectCreateCharacter();

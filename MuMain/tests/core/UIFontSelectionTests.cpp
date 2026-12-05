@@ -12,10 +12,11 @@ using namespace mu::pixel;
 TEST_CASE("rotating languages changes regional Han shape but not the packaged font")
 {
     REQUIRE(InitializePack());
+    CHECK(SelectRegion(L"ko", L"Eng") == Region::Korean);
     CHECK(SelectRegion(L"ja", L"Chs") == Region::Japanese);
     CHECK(SelectRegion(L"zh-TW", L"Jpn") == Region::Traditional);
     CHECK(SelectRegion(L"zh-CN", L"Cht") == Region::Common);
-    for (auto l : {L"en", L"de", L"es", L"fr", L"id", L"ko", L"pl", L"pt", L"ru", L"tl", L"uk", L"vi"})
+    for (auto l : {L"en", L"de", L"es", L"fr", L"id", L"pl", L"pt", L"ru", L"tl", L"uk", L"vi"})
         CHECK(SelectRegion(l, L"Eng") == Region::Common);
     for (auto r : {Region::Common, Region::Japanese, Region::Traditional})
     {
@@ -75,7 +76,7 @@ TEST_CASE("DIB game path actually measures and paints bundled regular and bold t
     const wchar_t* label = L"A3龍";
     SIZE           z{};
     CHECK(MuGameTextExtent(dc, label, 3, &z));
-    CHECK(z.cx == 32);
+    CHECK(z.cx == Core::Text::MeasureLabel(label, {16, false}));
     CHECK(z.cy == 16);
     constexpr std::size_t bytes = 128u * 32u * 3u;
     // Start dirty, as when a previous loot label used the same surface. The
@@ -84,15 +85,14 @@ TEST_CASE("DIB game path actually measures and paints bundled regular and bold t
     CHECK(MuGameTextOut(dc, 0, 0, label, 3));
     auto                      raw = static_cast<unsigned char*>(data);
     std::vector<std::uint8_t> regular(raw, raw + bytes), reference(bytes, 17);
-    Paint(GameAtlas(), ActiveRegion(), label, 16, false, {reference.data(), 128, 32, 384}, 0, 0, {255, 255, 255},
-          {0, 0, 0});
+    Core::Text::PaintLabel(label, {16, false}, {reference.data(), 128, 32, 384}, 0, 0, {255, 255, 255}, {0, 0, 0});
     CHECK(regular == reference);
     CHECK((regular.front() == 0 && regular.back() == 17));
     SelectObject(dc, bold);
     CHECK(MuGameTextOut(dc, 0, 0, label, 3));
     CHECK(std::memcmp(regular.data(), data, bytes) != 0);
     CHECK(MuGameTextExtent(dc, label, 3, &z));
-    CHECK(z.cx == 32);
+    CHECK(z.cx == Core::Text::MeasureLabel(label, {16, true}));
     // A left-clipped scroll, top clipping and an offscreen draw may never write outside the DIB.
     CHECK(MuGameTextOut(dc, -7, -5, label, 3));
     CHECK(MuGameTextOut(dc, 129, 200, label, 3));
@@ -145,6 +145,6 @@ TEST_CASE("font presets change actual baked glyph metrics without replacing the 
         CHECK(Core::Text::UIPixelHeight(2, scale) > normal);
         CHECK(Measure(GameAtlas(), Region::Common, L"骑士", normal) == 2 * normal);
     }
-    CHECK(Core::Text::UIPixelHeight(1, 3.f) == 27);
-    CHECK(Core::Text::UIPixelHeight(1, 3.f, true) == 30);
+    CHECK(Core::Text::UIPixelHeight(1, 3.f) == 26);
+    CHECK(Core::Text::UIPixelHeight(1, 3.f, Core::Text::FontRole::Auxiliary) == 23);
 }

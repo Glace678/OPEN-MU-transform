@@ -3,6 +3,7 @@
 
 #include "Network/Server/SoloBudgetSheet.h"
 #include "stdafx.h"
+#include "UI/NewUI/SidePanel.h"
 #include "UI/NewUI/Inventory/NewUIMyInventory.h"
 #include "UI/NewUI/NewUISystem.h"
 #include "I18N/All.h"
@@ -429,10 +430,12 @@ void CNewUIMyInventory::SetPos(int x, int y)
     SetEquipmentSlotInfo();
 
     m_pNewInventoryCtrl->SetPos(x + 15, y + 200);
-    m_BtnExit.SetPos(m_Pos.x + 13, m_Pos.y + 391);
-    m_BtnRepair.SetPos(m_Pos.x + 50, m_Pos.y + 391);
-    m_BtnMyShop.SetPos(m_Pos.x + 87, m_Pos.y + 391);
-    m_BtnExpand.SetPos(m_Pos.x + 87 + 37, m_Pos.y + 391);
+    m_pNewInventoryCtrl->SetPanelRightEdge(x + INVENTORY_WIDTH);
+    const auto panel = UI::Layout::SidePanel(x + INVENTORY_WIDTH);
+    panel.Button(m_BtnExit, x + 13, y + 391, 36, 29);
+    panel.Button(m_BtnRepair, x + 50, y + 391, 36, 29);
+    panel.Button(m_BtnMyShop, x + 87, y + 391, 36, 29);
+    panel.Button(m_BtnExpand, x + 124, y + 391, 36, 29);
 }
 
 const POINT& CNewUIMyInventory::GetPos() const
@@ -566,12 +569,12 @@ bool CNewUIMyInventory::UpdateMouseEvent()
 
     g_csItemOption.SetViewOptionList(false);
 
-    if (CheckMouseIn(m_Pos.x, m_Pos.y + 20, INVENTORY_WIDTH * 0.5f, 15) == true)
+    if (UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Hit(m_Pos.x, m_Pos.y + 20, INVENTORY_WIDTH * 0.5f, 15) == true)
     {
         g_csItemOption.SetViewOptionList(true);
     }
 
-    if (CheckMouseIn(m_Pos.x, m_Pos.y, INVENTORY_WIDTH, INVENTORY_HEIGHT))
+    if (UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Hit(m_Pos.x, m_Pos.y, INVENTORY_WIDTH, INVENTORY_HEIGHT))
     {
         if (IsPress(VK_RBUTTON))
         {
@@ -643,7 +646,7 @@ bool CNewUIMyInventory::UpdateKeyEvent()
         return false;
     }
 
-    if (CheckMouseIn(m_Pos.x, m_Pos.y, INVENTORY_WIDTH, INVENTORY_HEIGHT) == false)
+    if (UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Hit(m_Pos.x, m_Pos.y, INVENTORY_WIDTH, INVENTORY_HEIGHT) == false)
     {
         return true;
     }
@@ -697,16 +700,7 @@ bool CNewUIMyInventory::Update()
 
     if (IsVisible())
     {
-        m_iPointedSlot = -1;
-        for (int i = 0; i < MAX_EQUIPMENT_INDEX; i++)
-        {
-            if (CheckMouseIn(m_EquipmentSlots[i].x + 1, m_EquipmentSlots[i].y, m_EquipmentSlots[i].width - 4,
-                             m_EquipmentSlots[i].height - 4))
-            {
-                m_iPointedSlot = i;
-                break;
-            }
-        }
+        m_iPointedSlot = GetEquipmentSlotAt(MouseX, MouseY);
     }
     return true;
 }
@@ -744,7 +738,7 @@ void CNewUIMyInventory::RenderSetOption()
 
     wchar_t strText[128];
     mu_swprintf(strText, L"[%ls]", I18N::Game::SetOption);
-    g_pRenderText->RenderText(m_Pos.x + INVENTORY_WIDTH * 0.2f, m_Pos.y + 25, strText, INVENTORY_WIDTH * 0.3f, 13,
+    UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Text(m_Pos.x + INVENTORY_WIDTH * 0.2f, m_Pos.y + 25, strText, INVENTORY_WIDTH * 0.3f, 13,
                               RT3_SORT_CENTER_FIT);
 
     if (g_csItemOption.IsViewOptionList() == true)
@@ -769,14 +763,34 @@ void CNewUIMyInventory::RenderSocketOption()
 
     wchar_t strText[128];
     mu_swprintf(strText, L"[%ls]", I18N::Game::SocketOption);
-    g_pRenderText->RenderText(m_Pos.x + INVENTORY_WIDTH * 0.5f, m_Pos.y + 25, strText, INVENTORY_WIDTH * 0.3f, 13,
+    UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Text(m_Pos.x + INVENTORY_WIDTH * 0.5f, m_Pos.y + 25, strText, INVENTORY_WIDTH * 0.3f, 13,
                               RT3_SORT_CENTER_FIT);
 
-    if (CheckMouseIn(m_Pos.x + INVENTORY_WIDTH * 0.5f, m_Pos.y + 20, INVENTORY_WIDTH * 0.5f, 15) == true)
+    if (UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Hit(m_Pos.x + INVENTORY_WIDTH * 0.5f, m_Pos.y + 20, INVENTORY_WIDTH * 0.5f, 15) == true)
     {
         m_pNewUI3DRenderMng->RenderUI2DEffect(INVENTORY_CAMERA_Z_ORDER, UI2DEffectCallback, this, -1,
                                               ITEM_SOCKET_SET_OPTION);
     }
+}
+
+RECT CNewUIMyInventory::GetEquipmentSlotRect(int slot) const
+{
+    if (slot < 0 || slot >= MAX_EQUIPMENT_INDEX)
+        return {};
+    const auto& cell = m_EquipmentSlots[slot];
+    const auto panel = UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH);
+    return {panel.X(cell.x + 1), cell.y, panel.X(cell.x + cell.width - 3), cell.y + cell.height - 4};
+}
+
+int CNewUIMyInventory::GetEquipmentSlotAt(int mouseX, int mouseY) const
+{
+    for (int slot = 0; slot < MAX_EQUIPMENT_INDEX; ++slot)
+    {
+        const auto bounds = GetEquipmentSlotRect(slot);
+        if (mouseX >= bounds.left && mouseX < bounds.right && mouseY >= bounds.top && mouseY < bounds.bottom)
+            return slot;
+    }
+    return -1;
 }
 
 void CNewUIMyInventory::Render3D()
@@ -786,18 +800,11 @@ void CNewUIMyInventory::Render3D()
         const ITEM* pEquippedItem = &CharacterMachine->Equipment[i];
         if (pEquippedItem->Type >= 0)
         {
-            float y = 0.f;
-            if (i == EQUIPMENT_ARMOR)
-            {
-                y = m_EquipmentSlots[i].y - 10.f;
-            }
-            else
-            {
-                y = m_EquipmentSlots[i].y;
-            }
+            const auto bounds = GetEquipmentSlotRect(i);
+            const float y = bounds.top - (i == EQUIPMENT_ARMOR ? 10.f : 0.f);
 
             glColor4f(1.f, 1.f, 1.f, 1.f);
-            RenderItem3D(m_EquipmentSlots[i].x + 1, y, m_EquipmentSlots[i].width - 4, m_EquipmentSlots[i].height - 4,
+            RenderItem3D(bounds.left, y, bounds.right - bounds.left, bounds.bottom - bounds.top,
                          pEquippedItem->Type, pEquippedItem->Level, pEquippedItem->ExcellentFlags,
                          pEquippedItem->AncientDiscriminator, false);
         }
@@ -952,11 +959,11 @@ void CNewUIMyInventory::UI2DEffectCallback(LPVOID pClass, DWORD dwParamA, DWORD 
 
         if (dwParamB == ITEM_SET_OPTION)
         {
-            g_csItemOption.RenderSetOptionList(pMyInventory->GetPos().x, pMyInventory->GetPos().y);
+            g_csItemOption.RenderSetOptionList(UI::Layout::SidePanel(pMyInventory->GetPos().x + INVENTORY_WIDTH).X(pMyInventory->GetPos().x), pMyInventory->GetPos().y);
         }
         else if (dwParamB == ITEM_SOCKET_SET_OPTION)
         {
-            g_SocketItemMgr.RenderToolTipForSocketSetOption(pMyInventory->GetPos().x, pMyInventory->GetPos().y);
+            g_SocketItemMgr.RenderToolTipForSocketSetOption(UI::Layout::SidePanel(pMyInventory->GetPos().x + INVENTORY_WIDTH).X(pMyInventory->GetPos().x), pMyInventory->GetPos().y);
         }
         else
         {
@@ -1199,19 +1206,15 @@ void CNewUIMyInventory::SetEquipmentSlotInfo()
 void CNewUIMyInventory::SetButtonInfo()
 {
     m_BtnExit.ChangeButtonImgState(true, IMAGE_INVENTORY_EXIT_BTN, false);
-    m_BtnExit.ChangeButtonInfo(m_Pos.x + 13, m_Pos.y + 391, 36, 29);
     m_BtnExit.ChangeToolTipText(&I18N::Game::CloseIV, true);
 
     m_BtnRepair.ChangeButtonImgState(true, IMAGE_INVENTORY_REPAIR_BTN, false);
-    m_BtnRepair.ChangeButtonInfo(m_Pos.x + 50, m_Pos.y + 391, 36, 29);
     m_BtnRepair.ChangeToolTipText(&I18N::Game::RepairL, true);
 
     m_BtnMyShop.ChangeButtonImgState(true, IMAGE_INVENTORY_MYSHOP_OPEN_BTN, false);
-    m_BtnMyShop.ChangeButtonInfo(m_Pos.x + 87, m_Pos.y + 391, 36, 29);
     m_BtnMyShop.ChangeToolTipText(&I18N::Game::OpenPersonalStoreS, true);
 
     m_BtnExpand.ChangeButtonImgState(true, IMAGE_INVENTORY_EXPAND_BTN, false);
-    m_BtnExpand.ChangeButtonInfo(m_Pos.x + 87 + 37, m_Pos.y + 391, 36, 29);
     m_BtnExpand.ChangeToolTipText(&I18N::Game::OpenExpandedInventoryK, true);
 }
 
@@ -1274,11 +1277,11 @@ void CNewUIMyInventory::RenderFrame() const
     const auto x = static_cast<float>(m_Pos.x);
     const auto y = static_cast<float>(m_Pos.y);
 
-    RenderImage(IMAGE_INVENTORY_BACK, x, y, INVENTORY_WIDTH, INVENTORY_HEIGHT);
-    RenderImage(IMAGE_INVENTORY_BACK_TOP2, x, y, 190.f, 64.f);
-    RenderImage(IMAGE_INVENTORY_BACK_LEFT, x, y + 64, 21.f, 320.f);
-    RenderImage(IMAGE_INVENTORY_BACK_RIGHT, x + INVENTORY_WIDTH - 21, y + 64, 21.f, 320.f);
-    RenderImage(IMAGE_INVENTORY_BACK_BOTTOM, x, y + INVENTORY_HEIGHT - 45, 190.f, 45.f);
+    UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Image(IMAGE_INVENTORY_BACK, x, y, INVENTORY_WIDTH, INVENTORY_HEIGHT);
+    UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Image(IMAGE_INVENTORY_BACK_TOP2, x, y, 190.f, 64.f);
+    UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Image(IMAGE_INVENTORY_BACK_LEFT, x, y + 64, 21.f, 320.f);
+    UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Image(IMAGE_INVENTORY_BACK_RIGHT, x + INVENTORY_WIDTH - 21, y + 64, 21.f, 320.f);
+    UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Image(IMAGE_INVENTORY_BACK_BOTTOM, x, y + INVENTORY_HEIGHT - 45, 190.f, 45.f);
 }
 
 void CNewUIMyInventory::RenderEquippedItem()
@@ -1297,7 +1300,7 @@ void CNewUIMyInventory::RenderEquippedItem()
 
         EnableAlphaTest();
 
-        RenderImage(m_EquipmentSlots[i].dwBgImage, m_EquipmentSlots[i].x, m_EquipmentSlots[i].y,
+        UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Image(m_EquipmentSlots[i].dwBgImage, m_EquipmentSlots[i].x, m_EquipmentSlots[i].y,
                     m_EquipmentSlots[i].width, m_EquipmentSlots[i].height);
         DisableAlphaBlend();
 
@@ -1335,7 +1338,7 @@ void CNewUIMyInventory::RenderEquippedItem()
             }
 
             EnableAlphaTest();
-            RenderColor(m_EquipmentSlots[i].x + 1, m_EquipmentSlots[i].y, m_EquipmentSlots[i].width - 4,
+            UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Color(m_EquipmentSlots[i].x + 1, m_EquipmentSlots[i].y, m_EquipmentSlots[i].width - 4,
                         m_EquipmentSlots[i].height - 4);
             EndRenderColor();
         }
@@ -1351,7 +1354,7 @@ void CNewUIMyInventory::RenderEquippedItem()
         {
             glColor4f(0.9f, 0.1f, 0.1f, 0.4f);
             EnableAlphaTest();
-            RenderColor(m_EquipmentSlots[m_iPointedSlot].x + 1, m_EquipmentSlots[m_iPointedSlot].y,
+            UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Color(m_EquipmentSlots[m_iPointedSlot].x + 1, m_EquipmentSlots[m_iPointedSlot].y,
                         m_EquipmentSlots[m_iPointedSlot].width - 4, m_EquipmentSlots[m_iPointedSlot].height - 4);
             EndRenderColor();
         }
@@ -1396,10 +1399,10 @@ void CNewUIMyInventory::RenderInventoryDetails() const
     g_pRenderText->SetFont(g_hFontBold);
     g_pRenderText->SetBgColor(0);
     g_pRenderText->SetTextColor(255, 255, 255, 255);
-    g_pRenderText->RenderText(m_Pos.x + 6, m_Pos.y + 12, I18N::Game::Inventory, INVENTORY_WIDTH - 12, 12,
+    UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Text(m_Pos.x + 6, m_Pos.y + 12, I18N::Game::Inventory, INVENTORY_WIDTH - 12, 12,
                               RT3_SORT_CENTER_FIT);
 
-    RenderImage(IMAGE_INVENTORY_MONEY, m_Pos.x + 11, m_Pos.y + 364, 170.f, 26.f);
+    UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Image(IMAGE_INVENTORY_MONEY, m_Pos.x + 11, m_Pos.y + 364, 170.f, 26.f);
 
     const DWORD dwZen = CharacterMachine->Gold;
 
@@ -1409,7 +1412,10 @@ void CNewUIMyInventory::RenderInventoryDetails() const
     ConvertGold(dwZen, Text);
 
     g_pRenderText->SetTextColor(getGoldColor(dwZen));
-    g_pRenderText->RenderText((int)m_Pos.x + 50, (int)m_Pos.y + 371, Text);
+    constexpr int kZenLabelInset = 50;
+    constexpr int kZenFieldRight = 175;
+    UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Text(m_Pos.x + kZenLabelInset, m_Pos.y + 369, Text, kZenFieldRight - kZenLabelInset, 15,
+                              RT3_SORT_LEFT_FIT);
 
     g_pRenderText->SetFont(g_hFont);
 
@@ -1584,7 +1590,7 @@ bool CNewUIMyInventory::EquipmentWindowProcess()
 }
 bool CNewUIMyInventory::InventoryProcess() const
 {
-    if (CheckMouseIn(m_Pos.x, m_Pos.y, INVENTORY_WIDTH, INVENTORY_HEIGHT) == false)
+    if (UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).Hit(m_Pos.x, m_Pos.y, INVENTORY_WIDTH, INVENTORY_HEIGHT) == false)
     {
         return false;
     }
@@ -1600,7 +1606,7 @@ bool CNewUIMyInventory::InventoryProcess() const
 bool CNewUIMyInventory::BtnProcess()
 {
     // Top-right corner close "X" (shared frame): hides + swallows the click.
-    if (g_pNewUISystem->HandleFrameCornerClose(m_Pos, INTERFACE_INVENTORY))
+    if (UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH).CloseCorner(*g_pNewUISystem, m_Pos.x, m_Pos.y, INTERFACE_INVENTORY))
         return true;
     if (m_BtnExit.UpdateMouseEvent())
     {
@@ -1660,7 +1666,8 @@ void CNewUIMyInventory::RenderItemToolTip(int iSlotIndex) const
         ITEM* pEquipmentItemSlot = &CharacterMachine->Equipment[iSlotIndex];
         if (pEquipmentItemSlot->Type != -1)
         {
-            const int iTargetX = m_EquipmentSlots[iSlotIndex].x + m_EquipmentSlots[iSlotIndex].width / 2;
+            const int iTargetX = UI::Layout::SidePanel(m_Pos.x + INVENTORY_WIDTH)
+                .X(m_EquipmentSlots[iSlotIndex].x + m_EquipmentSlots[iSlotIndex].width / 2);
             const int iTargetY = m_EquipmentSlots[iSlotIndex].y + m_EquipmentSlots[iSlotIndex].height / 2;
 
             pEquipmentItemSlot->bySelectedSlotIndex = iSlotIndex;

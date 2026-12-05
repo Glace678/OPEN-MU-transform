@@ -2,6 +2,7 @@
 //	NewUITextBox.cpp
 //=============================================================================
 #include "stdafx.h"
+#include "Core/Platform/BundledFonts.h"
 #include "Core/Platform/GameTextDC.h"
 #include "UI/NewUI/Widgets/NewUITextBox.h"
 #include "UI/Legacy/UIControls.h"
@@ -61,7 +62,7 @@ void CNewUITextBox::UpdateTextLayout()
     m_iTextHeight     = static_cast<int>(std::ceil(size.cy / g_fScreenRate_y));
     m_iTextLineHeight = std::max(1, m_iTextHeight + iLINE_INTERVAL);
     m_iLimitLine      = std::max(0, (m_iHeight + iLINE_INTERVAL) / m_iTextLineHeight);
-    if (!m_layoutDirty && m_layoutFont == g_hFont && m_layoutScaleX == g_fScreenRate_x && m_layoutWidth == m_iWidth)
+    if (!m_layoutDirty && m_fontRevision == mu::pixel::Revision() && m_layoutScaleX == g_fScreenRate_x && m_layoutWidth == m_iWidth)
         return;
 
     m_vecText.clear();
@@ -77,7 +78,7 @@ void CNewUITextBox::UpdateTextLayout()
         m_vecText.insert(m_vecText.end(), lines.begin(), lines.end());
     }
     m_iCurLine     = std::clamp(m_iCurLine, 0, GetMoveableLine());
-    m_layoutFont   = g_hFont;
+    m_fontRevision = mu::pixel::Revision();
     m_layoutScaleX = g_fScreenRate_x;
     m_layoutWidth  = m_iWidth;
     m_layoutDirty  = false;

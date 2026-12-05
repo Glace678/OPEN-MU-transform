@@ -118,6 +118,7 @@ public:
     // the world (which would walk the character). Returns true if handled.
     // Replaces the ptExitBtn1 block that was copy-pasted across the windows.
     bool HandleFrameCornerClose(const POINT& winPos, DWORD dwKey);
+    bool HandleFrameCornerClose(int x, int y, int width, int height, DWORD dwKey);
 
     void Enable(DWORD dwKey);
     void Disable(DWORD dwKey);

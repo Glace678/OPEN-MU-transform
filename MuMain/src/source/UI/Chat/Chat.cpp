@@ -2,6 +2,8 @@
 #include "Core/Platform/GameTextDC.h"
 #include "Core/Text/TextLineWrap.h"
 #include "UI/Chat/Chat.h"
+#include "UI/Chat/BalloonLayout.h"
+#include "Core/Platform/BundledFonts.h"
 #include <cmath>
 #include "Character/CharacterManager.h"  // gCharacterManager
 #include "Camera/CameraProjection.h"     // CameraProjection
@@ -62,7 +64,7 @@ typedef struct
     char       Color;
     char       GuildColor;
     float      IDLifeTime;
-    wchar_t    Text[2][256];
+    BalloonLines Text[2];
     float      LifeTime[2];
     CHARACTER* Owner;
     int        x, y;
@@ -88,40 +90,25 @@ int MeasureChatLineHeight()
 void SetBooleanPosition(CHAT* c)
 {
     const int lineHeight = MeasureChatLineHeight();
-    BOOL      bResult[5];
-    SIZE      Size[5];
-    memset(&Size[0], 0, sizeof(SIZE) * 5);
-
-    if (g_isCharacterBuff((&c->Owner->Object), eBuff_GMEffect) || (c->Owner->CtlCode == CTLCODE_20OPERATOR) ||
-        (c->Owner->CtlCode == CTLCODE_08OPERATOR))
-    {
-        g_pRenderText->SetFont(g_hFontBold);
-        bResult[0] = MuGameTextExtent(g_pRenderText->GetFontDC(), c->ID, lstrlen(c->ID), &Size[0]);
-        g_pRenderText->SetFont(g_hFont);
-    }
-    else
-    {
-        bResult[0] = MuGameTextExtent(g_pRenderText->GetFontDC(), c->ID, lstrlen(c->ID), &Size[0]);
-    }
-
-    bResult[1] = MuGameTextExtent(g_pRenderText->GetFontDC(), c->Text[0], lstrlen(c->Text[0]), &Size[1]);
-    bResult[2] = MuGameTextExtent(g_pRenderText->GetFontDC(), c->Text[1], lstrlen(c->Text[1]), &Size[2]);
-    bResult[3] = MuGameTextExtent(g_pRenderText->GetFontDC(), c->Union, lstrlen(c->Union), &Size[3]);
-    bResult[4] = MuGameTextExtent(g_pRenderText->GetFontDC(), c->Guild, lstrlen(c->Guild), &Size[4]);
-
-    Size[0].cx += 3;
-
-    if (c->LifeTime[1] > 0)
-        c->Width = std::max<int>(
-            std::max<int>(std::max<int>(Size[0].cx, Size[1].cx), std::max<int>(Size[2].cx, Size[3].cx)), Size[4].cx);
-
-    else if (c->LifeTime[0] > 0)
-        c->Width = std::max<int>(std::max<int>(Size[0].cx, Size[1].cx), std::max<int>(Size[3].cx, Size[4].cx));
-    else
-        c->Width = std::max<int>(std::max<int>(Size[0].cx, Size[3].cx), Size[4].cx);
-    const int chatLines = c->LifeTime[1] > 0 ? 2 : (c->LifeTime[0] > 0 ? 1 : 0);
-    const int nameLines = (c->IDLifeTime > 0 ? 1 : 0) + (c->Union[0] ? 1 : 0) + (c->Guild[0] ? 1 : 0);
-    c->Height           = lineHeight * (chatLines + nameLines);
+    const auto body = MuSelectedLabelFont(g_pRenderText->GetFontDC());
+    const int budget = std::max(1, int(178 * std::min(g_fScreenRate_x, g_fScreenRate_y)));
+    int chatLines = 0, textWidth = 0;
+    for (int i : {1, 0})
+        if (c->LifeTime[i] > 0)
+        {
+            c->Text[i].Reflow(body, budget, mu::pixel::Revision());
+            chatLines += static_cast<int>(c->Text[i].lines.size());
+            textWidth = std::max(textWidth, c->Text[i].width);
+        }
+    const bool gm = c->Owner && (g_isCharacterBuff(&c->Owner->Object, eBuff_GMEffect) ||
+                    c->Owner->CtlCode == CTLCODE_20OPERATOR || c->Owner->CtlCode == CTLCODE_08OPERATOR);
+    if (gm) g_pRenderText->SetFont(g_hFontBold);
+    const int nameWidth = Core::Text::MeasureLabel(c->ID, MuSelectedLabelFont(g_pRenderText->GetFontDC()));
+    g_pRenderText->SetFont(g_hFont);
+    c->Width = std::max({nameWidth, Core::Text::MeasureLabel(c->Union, body),
+                        Core::Text::MeasureLabel(c->Guild, body), textWidth});
+    const int nameLines = (c->ID[0] ? 1 : 0) + (c->Union[0] ? 1 : 0) + (c->Guild[0] ? 1 : 0);
+    c->Height = lineHeight * (chatLines + nameLines);
 
     if (lstrlen(c->szShopTitle) > 0)
     {
@@ -137,7 +124,7 @@ void SetBooleanPosition(CHAT* c)
         }
         g_pRenderText->SetFont(g_hFont);
     }
-    c->Width = static_cast<int>(std::ceil(c->Width / g_fScreenRate_x));
+    c->Width = static_cast<int>(std::ceil(c->Width / g_fScreenRate_x)) + 4;
 }
 
 void SetPlayerColor(BYTE PK)
@@ -172,8 +159,38 @@ void SetPlayerColor(BYTE PK)
 
 const int ciSystemColor = 240;
 
+void RenderBalloonLines(const CHAT* c, int x, int y, int lineHeight, bool gm)
+{
+    for (int i : {1, 0})
+    {
+        if (c->LifeTime[i] <= 0) continue;
+        const auto a = c->LifeTime[i] < 10 ? 128 : 255;
+        g_pRenderText->SetTextColor(gm ? RGBA(250, 200, 50, a) : RGBA(230, 220, 200, a));
+        for (const auto& line : c->Text[i].lines)
+        {
+            if (y + lineHeight > c->y + c->Height) return;
+            g_pRenderText->RenderText(x + 2, y, line.c_str(), std::max(1, c->Width - 4), lineHeight, RT3_SORT_LEFT_FIT);
+            y += lineHeight;
+        }
+    }
+}
+
 void RenderBoolean(int x, int y, CHAT* c)
 {
+    if (!c->Owner)
+    {
+        // An ambient world-object bubble has a position, not player/guild state.
+        const int height = MeasureChatLineHeight();
+        g_pRenderText->SetBgColor(10, 30, 50, 150);
+        if (c->ID[0])
+        {
+            SetPlayerColor(c->Color);
+            g_pRenderText->RenderText(x, y, c->ID, c->Width, height, RT3_SORT_LEFT_FIT);
+            y += height;
+        }
+        RenderBalloonLines(c, x, y, height, false);
+        return;
+    }
     if (g_isCharacterBuff((&c->Owner->Object), eBuff_CrywolfNPCHide))
     {
         return;
@@ -311,8 +328,7 @@ void RenderBoolean(int x, int y, CHAT* c)
         SetPlayerColor(c->Color);
     }
 
-    if (c->x <= MouseX && MouseX < (int)(c->x + c->Width * REFERENCE_WIDTH / WindowWidth) && c->y <= MouseY &&
-        MouseY < (int)(c->y + c->Height * REFERENCE_HEIGHT / WindowHeight) && InputEnable && Hero->SafeZone &&
+    if (BalloonBounds{c->x, c->y, c->Width, c->Height}.Hit(MouseX, MouseY) && InputEnable && Hero->SafeZone &&
         wcscmp(c->ID, Hero->ID) != 0 && (DWORD)WorldTime % 24 < 12)
     {
         unsigned int Temp = g_pRenderText->GetBgColor();
@@ -320,17 +336,12 @@ void RenderBoolean(int x, int y, CHAT* c)
         g_pRenderText->SetTextColor(Temp);
     }
 
-    if (bGmMode)
+    if (c->ID[0])
     {
-        g_pRenderText->SetFont(g_hFontBold);
-        g_pRenderText->RenderText(RenderPos.x, RenderPos.y, c->ID, RenderBoxSize.cx, iLineHeight, RT3_SORT_LEFT);
+        if (bGmMode) g_pRenderText->SetFont(g_hFontBold);
+        g_pRenderText->RenderText(RenderPos.x, RenderPos.y, c->ID, RenderBoxSize.cx, iLineHeight, RT3_SORT_LEFT_FIT);
         RenderPos.y += iLineHeight;
         g_pRenderText->SetFont(g_hFont);
-    }
-    else
-    {
-        g_pRenderText->RenderText(RenderPos.x, RenderPos.y, c->ID, RenderBoxSize.cx, iLineHeight, RT3_SORT_LEFT);
-        RenderPos.y += iLineHeight;
     }
 
     if (c->GuildColor == 0)
@@ -342,41 +353,7 @@ void RenderBoolean(int x, int y, CHAT* c)
     else
         g_pRenderText->SetBgColor(50, 0, 0, 150);
 
-    DWORD dwTextColor[2];
-    BYTE  byAlpha[2] = {255, 255};
-    if ((c->LifeTime[0] > 0 && c->LifeTime[0] < 10))
-        byAlpha[0] = 128;
-    if ((c->LifeTime[1] > 0 && c->LifeTime[1] < 10))
-        byAlpha[1] = 128;
-
-    if (bGmMode)
-    {
-        dwTextColor[0] = RGBA(250, 200, 50, byAlpha[0]);
-        dwTextColor[1] = RGBA(250, 200, 50, byAlpha[1]);
-    }
-    else
-    {
-        dwTextColor[0] = RGBA(230, 220, 200, byAlpha[0]);
-        dwTextColor[1] = RGBA(230, 220, 200, byAlpha[1]);
-    }
-
-    if (c->LifeTime[1] > 0)
-    {
-        g_pRenderText->SetTextColor(dwTextColor[1]);
-        g_pRenderText->RenderText(RenderPos.x + 2, RenderPos.y, c->Text[1], std::max<LONG>(1, RenderBoxSize.cx - 4),
-                                  iLineHeight, RT3_SORT_LEFT_FIT);
-        RenderPos.y += iLineHeight;
-
-        g_pRenderText->SetTextColor(dwTextColor[0]);
-        g_pRenderText->RenderText(RenderPos.x + 2, RenderPos.y, c->Text[0], std::max<LONG>(1, RenderBoxSize.cx - 4),
-                                  iLineHeight, RT3_SORT_LEFT_FIT);
-    }
-    else if (c->LifeTime[0] > 0)
-    {
-        g_pRenderText->SetTextColor(dwTextColor[0]);
-        g_pRenderText->RenderText(RenderPos.x + 2, RenderPos.y, c->Text[0], std::max<LONG>(1, RenderBoxSize.cx - 4),
-                                  iLineHeight, RT3_SORT_LEFT_FIT);
-    }
+    RenderBalloonLines(c, RenderPos.x, RenderPos.y, iLineHeight, bGmMode);
 
     if (KIND_PLAYER == c->Owner->Object.Kind && MODEL_PLAYER == c->Owner->Object.Type)
     {
@@ -411,26 +388,13 @@ void AddChat(CHAT* c, const wchar_t* chat_text, int flag)
             break;
     }
 
-    if (Length >= 20)
+    // Keep two original messages. Their measured row breaks are resolution/size dependent.
+    if (c->LifeTime[0] > 0 && !c->Text[0].text.empty() && c->Text[0].text != chat_text)
     {
-        CutText(chat_text, c->Text[1], c->Text[0], 256);
-        c->LifeTime[0] = Time;
-        c->LifeTime[1] = Time;
-        return;
-    }
-
-    // Keep the previous line as a one-line history only when it is a
-    // different text. Ambient NPC greetings retrigger while their bubble
-    // is still displayed and network chat can repeat the same line;
-    // pushing the identical old line up rendered the same text twice.
-    if (c->LifeTime[0] > 0 && c->Text[0][0] != L'\0' && wcscmp(c->Text[0], chat_text) != 0)
-    {
-        wcscpy(c->Text[1], c->Text[0]);
+        c->Text[1].Set(c->Text[0].text);
         c->LifeTime[1] = c->LifeTime[0];
     }
-
-    memset(c->Text[0], 0, sizeof(wchar_t) * 256);
-    wcscpy(c->Text[0], chat_text);
+    c->Text[0].Set(chat_text);
     c->LifeTime[0] = Time;
 }
 
@@ -560,7 +524,7 @@ void CreateChat(wchar_t* character_name, const wchar_t* chat_text, CHARACTER* Ow
             c->Color = Color;
             // The slot is considered free only on the name and first line;
             // a stale second line could still have a positive lifetime.
-            c->Text[1][0]  = L'\0';
+            c->Text[1].Set(L"");
             c->LifeTime[1] = 0;
             AddGuildName(c, Owner);
             if (wcslen(chat_text) == 0)
@@ -604,7 +568,7 @@ int CreateChat(wchar_t* character_name, const wchar_t* chat_text, OBJECT* Owner,
             c->Union[0]        = 0;
             c->Guild[0]        = 0;
             c->szShopTitle[0]  = 0;
-            c->Text[1][0]      = L'\0';
+            c->Text[1].Set(L"");
             c->LifeTime[1]     = 0;
             AddChat(c, chat_text, 0);
             c->LifeTime[0] = Flag;
@@ -665,7 +629,7 @@ void MoveChat()
             c->LifeTime[0] = 0;
             c->LifeTime[1] = 0;
         }
-        if (c->LifeTime[0] > 0)
+        if (c->Owner && c->LifeTime[0] > 0)
         {
             DisableShopTitleDraw(c->Owner);
         }
@@ -740,15 +704,11 @@ void RenderBooleans()
         CHAT* ci = &Chat[i];
         if (ci->IDLifeTime > 0 || ci->LifeTime[0] > 0)
         {
-            //. Fit to screen
-            if (ci->x < 0)
-                ci->x = 0;
-            if (ci->x >= (int)WindowWidth - ci->Width)
-                ci->x = WindowWidth - ci->Width;
-            if (ci->y < 0)
-                ci->y = 0;
-            if (ci->y >= (int)WindowHeight - ci->Height)
-                ci->y = WindowHeight - ci->Height;
+            const auto visible = BalloonBounds::Constrain(ci->x, ci->y, ci->Width, ci->Height);
+            ci->x = visible.x;
+            ci->y = visible.y;
+            ci->Width = visible.w;
+            ci->Height = visible.h;
             RenderBoolean(ci->x, ci->y, ci);
         }
     }

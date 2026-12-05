@@ -116,6 +116,8 @@ public:
 
     void         SetPos(int x, int y);
     const POINT& GetPos() const;
+    RECT GetEquipmentSlotRect(int slot) const;
+    int GetEquipmentSlotAt(int mouseX, int mouseY) const;
 
     void SetRepairMode(bool bRepair);
 

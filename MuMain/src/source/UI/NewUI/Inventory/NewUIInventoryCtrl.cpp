@@ -3,6 +3,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "UI/NewUI/SidePanel.h"
 #include "UI/NewUI/Inventory/NewUIInventoryCtrl.h"
 #include "UI/NewUI/Inventory/NewUIItemMng.h"
 #include "UI/NewUI/NewUISystem.h"
@@ -147,11 +148,8 @@ bool SEASON3B::CNewUIPickedItem::GetTargetPos(CNewUIInventoryCtrl* pDest, int& i
 {
     if (pDest != nullptr && m_pPickedItem != nullptr && m_pPickedItem->Type >= 0 && m_pPickedItem->Type < MAX_ITEM)
     {
-        RECT rcInventory;
-        pDest->GetRect(rcInventory);
-
-        const ITEM_ATTRIBUTE* pItemAttr    = &ItemAttribute[m_pPickedItem->Type];
-        const int             iPickedItemX = MouseX - ((pItemAttr->Width - 1) * INVENTORY_SQUARE_WIDTH / 2);
+        const ITEM_ATTRIBUTE* pItemAttr = &ItemAttribute[m_pPickedItem->Type];
+        const int iPickedItemX = pDest->DragAnchorX(MouseX, pItemAttr->Width);
         const int             iPickedItemY = MouseY - ((pItemAttr->Height - 1) * INVENTORY_SQUARE_HEIGHT / 2);
 
         return pDest->GetSquarePosAtPt(iPickedItemX, iPickedItemY, iTargetColumnX, iTargetRowY);
@@ -987,6 +985,16 @@ void SEASON3B::CNewUIInventoryCtrl::Render()
         return;
     }
 
+    const UI::Layout::SidePanel panel(m_panelRightEdge);
+    const auto drawImage = [this, &panel](GLuint texture, float x, float y, float w, float h) {
+        if (m_panelRightEdge < 0)
+            RenderImage(texture, x, y, w, h);
+        else
+            panel.Image(texture, x, y, w, h);
+    };
+    const auto fill = [this](float x, float y, float w, float h) {
+        RenderColor(MapGridX(x), y, MapGridWidth(w), h);
+    };
     int x, y;
     for (y = 0; y < m_nRow; y++)
     {
@@ -1040,33 +1048,33 @@ void SEASON3B::CNewUIInventoryCtrl::Render()
                     glColor4f(0.f, 0.f, 0.f, 0.f);
                 }
 
-                RenderColor(m_Pos.x + (x * INVENTORY_SQUARE_WIDTH), m_Pos.y + (y * INVENTORY_SQUARE_HEIGHT),
+                fill(m_Pos.x + (x * INVENTORY_SQUARE_WIDTH), m_Pos.y + (y * INVENTORY_SQUARE_HEIGHT),
                             INVENTORY_SQUARE_WIDTH, INVENTORY_SQUARE_HEIGHT);
                 EndRenderColor();
             }
 
             EnableAlphaTest();
-            RenderImage(IMAGE_ITEM_SQUARE, m_Pos.x + (x * INVENTORY_SQUARE_WIDTH),
+            drawImage(IMAGE_ITEM_SQUARE, m_Pos.x + (x * INVENTORY_SQUARE_WIDTH),
                         m_Pos.y + (y * INVENTORY_SQUARE_HEIGHT), 21, 21);
         }
     }
 
     EnableAlphaTest();
-    RenderImage(IMAGE_ITEM_TABLE_TOP_LEFT, m_Pos.x - WND_LEFT_EDGE, m_Pos.y - WND_TOP_EDGE, 14, 14);
-    RenderImage(IMAGE_ITEM_TABLE_TOP_RIGHT, m_Pos.x + m_Size.cx - WND_RIGHT_EDGE, m_Pos.y - WND_TOP_EDGE, 14, 14);
-    RenderImage(IMAGE_ITEM_TABLE_BOTTOM_LEFT, m_Pos.x - WND_LEFT_EDGE, m_Pos.y + m_Size.cy - WND_BOTTOM_EDGE, 14, 14);
-    RenderImage(IMAGE_ITEM_TABLE_BOTTOM_RIGHT, m_Pos.x + m_Size.cx - WND_RIGHT_EDGE,
+    drawImage(IMAGE_ITEM_TABLE_TOP_LEFT, m_Pos.x - WND_LEFT_EDGE, m_Pos.y - WND_TOP_EDGE, 14, 14);
+    drawImage(IMAGE_ITEM_TABLE_TOP_RIGHT, m_Pos.x + m_Size.cx - WND_RIGHT_EDGE, m_Pos.y - WND_TOP_EDGE, 14, 14);
+    drawImage(IMAGE_ITEM_TABLE_BOTTOM_LEFT, m_Pos.x - WND_LEFT_EDGE, m_Pos.y + m_Size.cy - WND_BOTTOM_EDGE, 14, 14);
+    drawImage(IMAGE_ITEM_TABLE_BOTTOM_RIGHT, m_Pos.x + m_Size.cx - WND_RIGHT_EDGE,
                 m_Pos.y + m_Size.cy - WND_BOTTOM_EDGE, 14, 14);
 
     for (x = m_Pos.x - WND_LEFT_EDGE + 14; x < m_Pos.x + m_Size.cx - WND_RIGHT_EDGE; x++)
     {
-        RenderImage(IMAGE_ITEM_TABLE_TOP_PIXEL, x, m_Pos.y - WND_TOP_EDGE, 1, 14);
-        RenderImage(IMAGE_ITEM_TABLE_BOTTOM_PIXEL, x, m_Pos.y + m_Size.cy - WND_BOTTOM_EDGE, 1, 14);
+        drawImage(IMAGE_ITEM_TABLE_TOP_PIXEL, x, m_Pos.y - WND_TOP_EDGE, 1, 14);
+        drawImage(IMAGE_ITEM_TABLE_BOTTOM_PIXEL, x, m_Pos.y + m_Size.cy - WND_BOTTOM_EDGE, 1, 14);
     }
     for (y = m_Pos.y - WND_TOP_EDGE + 14; y < m_Pos.y + m_Size.cy - WND_BOTTOM_EDGE; y++)
     {
-        RenderImage(IMAGE_ITEM_TABLE_LEFT_PIXEL, m_Pos.x - WND_LEFT_EDGE, y, 14, 1);
-        RenderImage(IMAGE_ITEM_TABLE_RIGHT_PIXEL, m_Pos.x + m_Size.cx - WND_RIGHT_EDGE, y, 14, 1);
+        drawImage(IMAGE_ITEM_TABLE_LEFT_PIXEL, m_Pos.x - WND_LEFT_EDGE, y, 14, 1);
+        drawImage(IMAGE_ITEM_TABLE_RIGHT_PIXEL, m_Pos.x + m_Size.cx - WND_RIGHT_EDGE, y, 14, 1);
     }
 
     if (ms_pPickedItem)
@@ -1085,24 +1093,16 @@ void SEASON3B::CNewUIInventoryCtrl::Render()
                 if (pPickItem != nullptr && pPickItem->Type >= 0 && pPickItem->Type < MAX_ITEM)
                 {
                     const ITEM_ATTRIBUTE* pItemAttr    = &ItemAttribute[pPickItem->Type];
-                    const int             iPickedItemX = MouseX - ((pItemAttr->Width - 1) * INVENTORY_SQUARE_WIDTH / 2);
+                    const int             iPickedItemX = DragAnchorX(MouseX, pItemAttr->Width);
                     const int             iPickedItemY = MouseY - ((pItemAttr->Height - 1) * INVENTORY_SQUARE_HEIGHT / 2);
 
                     int iColumnX = 0, iRowY = 0;
                     int nItemColumn = pItemAttr->Width, nItemRow = pItemAttr->Height;
                     if (false == GetSquarePosAtPt(iPickedItemX, iPickedItemY, iColumnX, iRowY))
                     {
-                        iColumnX = ((iPickedItemX - rcInventory.left) / INVENTORY_SQUARE_WIDTH);
-
-                        if (iPickedItemX - rcInventory.left < 0)
-                            iColumnX = ((iPickedItemX - rcInventory.left) / INVENTORY_SQUARE_WIDTH) - 1;
-                        else
-                            iColumnX = (iPickedItemX - rcInventory.left) / INVENTORY_SQUARE_WIDTH;
-
-                        if (iPickedItemY - rcInventory.top < 0)
-                            iRowY = ((iPickedItemY - rcInventory.top) / INVENTORY_SQUARE_HEIGHT) - 1;
-                        else
-                            iRowY = (iPickedItemY - rcInventory.top) / INVENTORY_SQUARE_HEIGHT;
+                        iColumnX = ColumnAt(iPickedItemX);
+                        iRowY = static_cast<int>(std::floor((iPickedItemY - rcInventory.top) /
+                                                            static_cast<float>(INVENTORY_SQUARE_HEIGHT)));
                     }
 
                     bool bWarning = false;
@@ -1142,7 +1142,7 @@ void SEASON3B::CNewUIInventoryCtrl::Render()
                     {
                         EnableAlphaTest();
                         glColor4f(1.f, 0.2f, 0.2f, 0.4f);
-                        RenderColor(iDestPosX, iDestPosY, iDestWidth, iDestHeight);
+                        fill(iDestPosX, iDestPosY, iDestWidth, iDestHeight);
                         EndRenderColor();
                     }
                     else
@@ -1245,7 +1245,7 @@ void SEASON3B::CNewUIInventoryCtrl::Render()
                                         glColor4f(m_afColorStateNormal[0], m_afColorStateNormal[1],
                                                   m_afColorStateNormal[2], 0.4f);
                                     }
-                                    RenderColor(m_Pos.x + (iSquarePosX * INVENTORY_SQUARE_WIDTH),
+                                    fill(m_Pos.x + (iSquarePosX * INVENTORY_SQUARE_WIDTH),
                                                 m_Pos.y + (iSquarePosY * INVENTORY_SQUARE_HEIGHT),
                                                 INVENTORY_SQUARE_WIDTH, INVENTORY_SQUARE_HEIGHT);
                                 }
@@ -1296,11 +1296,42 @@ int SEASON3B::CNewUIInventoryCtrl::GetNumberOfRow() const
     return m_nRow;
 }
 
+float SEASON3B::CNewUIInventoryCtrl::MapGridX(float artX) const
+{
+    if (m_panelRightEdge < 0)
+        return artX;
+    return UI::Layout::PanelCanvas::ForRates(g_fScreenRate_x, g_fScreenRate_y).AtRightEdge(m_panelRightEdge).X(artX);
+}
+
+float SEASON3B::CNewUIInventoryCtrl::MapGridWidth(float artWidth) const
+{
+    if (m_panelRightEdge < 0)
+        return artWidth;
+    return UI::Layout::PanelCanvas::ForRates(g_fScreenRate_x, g_fScreenRate_y).W(artWidth);
+}
+
+int SEASON3B::CNewUIInventoryCtrl::DragAnchorX(int screenX, int itemColumns) const
+{
+    return screenX - static_cast<int>(std::lround(MapGridWidth((itemColumns - 1) * INVENTORY_SQUARE_WIDTH * 0.5f)));
+}
+
+int SEASON3B::CNewUIInventoryCtrl::ColumnAt(int screenX) const
+{
+    const float cellWidth = MapGridWidth(INVENTORY_SQUARE_WIDTH);
+    const float left = MapGridX(m_Pos.x);
+    const int guess = static_cast<int>(std::floor((screenX - left) / cellWidth));
+    // Endpoint rounding is shared with GetRect and button interaction.
+    const int high = static_cast<int>(std::lround(MapGridX(m_Pos.x + (guess + 1) * INVENTORY_SQUARE_WIDTH)));
+    if (screenX >= high)
+        return guess + 1;
+    return guess;
+}
+
 void SEASON3B::CNewUIInventoryCtrl::GetRect(RECT& rcBox)
 {
-    rcBox.left   = m_Pos.x;
+    rcBox.left   = static_cast<long>(std::lround(MapGridX(m_Pos.x)));
     rcBox.top    = m_Pos.y;
-    rcBox.right  = rcBox.left + m_Size.cx;
+    rcBox.right  = static_cast<long>(std::lround(MapGridX(m_Pos.x + m_Size.cx)));
     rcBox.bottom = rcBox.top + m_Size.cy;
 }
 
@@ -1364,7 +1395,7 @@ bool SEASON3B::CNewUIInventoryCtrl::GetSquarePosAtPt(int x, int y, int& iColumnX
     if (x < rcBox.left || x >= rcBox.right || y < rcBox.top || y >= rcBox.bottom)
         return false;
 
-    iColumnX = (x - rcBox.left) / INVENTORY_SQUARE_WIDTH;
+    iColumnX = ColumnAt(x);
     iRowY    = (y - rcBox.top) / INVENTORY_SQUARE_HEIGHT;
 
     return true;
@@ -1497,7 +1528,8 @@ void SEASON3B::CNewUIInventoryCtrl::UpdateItemToolTip(ITEM* item)
 
     const auto& attributes = ItemAttribute[m_pToolTipItem->Type];
     const int   targetX =
-        m_Pos.x + m_pToolTipItem->x * INVENTORY_SQUARE_WIDTH + attributes.Width * INVENTORY_SQUARE_WIDTH / 2;
+        static_cast<int>(std::lround(MapGridX(m_Pos.x + m_pToolTipItem->x * INVENTORY_SQUARE_WIDTH +
+                                            attributes.Width * INVENTORY_SQUARE_WIDTH * 0.5f)));
     const int targetY = m_Pos.y + m_pToolTipItem->y * INVENTORY_SQUARE_HEIGHT;
     giPetManager::RequestPetInfo(targetX, targetY, item);
 }
@@ -1545,6 +1577,11 @@ void SEASON3B::CNewUIInventoryCtrl::RenderNumberOfItem()
 {
     EnableAlphaTest();
     glColor3f(1.f, 1.f, 1.f);
+    const bool fitColumn = m_panelRightEdge >= 0;
+    // Three stack digits must fit in a single slot, even on the 21:9 panel.
+    constexpr float legacyInset = 6.f, atlasMinimumScale = 0.3f, compactInkScale = 0.62f;
+    const float stackScale = fitColumn ? atlasMinimumScale + compactInkScale * MapGridWidth(1.f) : 1.f;
+    const float stackInset = fitColumn ? INVENTORY_SQUARE_WIDTH * 0.5f : legacyInset;
     auto li = m_vecItem.begin();
     for (; li != m_vecItem.end(); ++li)
     {
@@ -1553,56 +1590,57 @@ void SEASON3B::CNewUIInventoryCtrl::RenderNumberOfItem()
         const float           x         = m_Pos.x + (pItem->x * INVENTORY_SQUARE_WIDTH);
         const float           y         = m_Pos.y + (pItem->y * INVENTORY_SQUARE_HEIGHT);
         const float           width     = pItemAttr->Width * INVENTORY_SQUARE_WIDTH;
-        float                 height    = pItemAttr->Height * INVENTORY_SQUARE_HEIGHT;
+        const float stackX = MapGridX(x + width - stackInset);
+        const auto drawStack = [=](int quantity) { SEASON3B::RenderNumber(stackX, y + 1, quantity, stackScale); };
 
         if (pItem->Type >= ITEM_POTION && pItem->Type <= ITEM_ANTIDOTE && pItem->Durability > 1)
         {
             glColor3f(1.f, 0.9f, 0.7f);
-            SEASON3B::RenderNumber(x + width - 6, y + 1, pItem->Durability);
+            drawStack(pItem->Durability);
         }
         else if (pItem->Type >= ITEM_JACK_OLANTERN_BLESSINGS && pItem->Type <= ITEM_JACK_OLANTERN_DRINK &&
                  pItem->Durability > 1)
         {
             glColor3f(1.f, 0.9f, 0.7f);
-            SEASON3B::RenderNumber(x + width - 6, y + 1, pItem->Durability);
+            drawStack(pItem->Durability);
         }
         else if (pItem->Type >= ITEM_SMALL_SHIELD_POTION && pItem->Type <= ITEM_LARGE_COMPLEX_POTION &&
                  pItem->Durability > 1)
         {
             glColor3f(1.f, 0.9f, 0.7f);
-            SEASON3B::RenderNumber(x + width - 6, y + 1, pItem->Durability);
+            drawStack(pItem->Durability);
         }
         else if (pItem->Type >= ITEM_POTION + 70 && pItem->Type <= ITEM_POTION + 71 && pItem->Durability > 1)
         {
             glColor3f(1.f, 0.9f, 0.7f);
-            SEASON3B::RenderNumber(x + width - 6, y + 1, pItem->Durability);
+            drawStack(pItem->Durability);
         }
         else if (pItem->Type == ITEM_POTION + 94 && pItem->Durability > 1)
         {
             glColor3f(1.f, 0.9f, 0.7f);
-            SEASON3B::RenderNumber(x + width - 6, y + 1, pItem->Durability);
+            drawStack(pItem->Durability);
         }
         else if (pItem->Type >= ITEM_POTION + 78 && pItem->Type <= ITEM_POTION + 82 && pItem->Durability > 1)
         {
             glColor3f(1.f, 0.9f, 0.7f);
-            SEASON3B::RenderNumber(x + width - 6, y + 1, pItem->Durability);
+            drawStack(pItem->Durability);
         }
         else if (pItem->Type >= ITEM_CHERRY_BLOSSOM_WINE && pItem->Type <= ITEM_GOLDEN_CHERRY_BLOSSOM_BRANCH &&
                  pItem->Durability > 1)
         {
             glColor3f(1.f, 0.9f, 0.7f);
-            SEASON3B::RenderNumber(x + width - 6, y + 1, pItem->Durability);
+            drawStack(pItem->Durability);
         }
         else if (pItem->Type == ITEM_POTION + 133 && pItem->Durability > 1)
         {
             glColor3f(1.f, 0.9f, 0.7f);
-            SEASON3B::RenderNumber(x + width - 6, y + 1, pItem->Durability);
+            drawStack(pItem->Durability);
         }
         else if (COMGEM::isCompiledGem(pItem))
         {
             const int Level = pItem->Level;
             glColor3f(1.f, 0.9f, 0.7f);
-            SEASON3B::RenderNumber(x + width - 6, y + 1, (Level + 1) * COMGEM::FIRST);
+            drawStack((Level + 1) * COMGEM::FIRST);
         }
     }
     glColor3f(1.f, 1.f, 1.f);
@@ -1615,7 +1653,8 @@ void SEASON3B::CNewUIInventoryCtrl::RenderItemToolTip()
     {
         const ITEM_ATTRIBUTE* pItemAttr = &ItemAttribute[m_pToolTipItem->Type];
         const int             iTargetX =
-            m_Pos.x + m_pToolTipItem->x * INVENTORY_SQUARE_WIDTH + pItemAttr->Width * INVENTORY_SQUARE_WIDTH / 2;
+            static_cast<int>(std::lround(MapGridX(m_Pos.x + m_pToolTipItem->x * INVENTORY_SQUARE_WIDTH +
+                                                pItemAttr->Width * INVENTORY_SQUARE_WIDTH * 0.5f)));
         int iTargetY = m_Pos.y + m_pToolTipItem->y * INVENTORY_SQUARE_HEIGHT;
 
         if (pItemAttr->Height == 1)
@@ -1763,7 +1802,7 @@ void SEASON3B::CNewUIInventoryCtrl::Render3D()
         const float height = pItemAttr->Height * INVENTORY_SQUARE_HEIGHT;
         glColor4f(1.f, 1.f, 1.f, 1.f);
 
-        RenderItem3D(x, y, width, height, pItem->Type, pItem->Level, pItem->ExcellentFlags, pItem->AncientDiscriminator,
+        RenderItem3D(MapGridX(x), y, MapGridWidth(width), height, pItem->Type, pItem->Level, pItem->ExcellentFlags, pItem->AncientDiscriminator,
                      false);
     }
 }

@@ -39,9 +39,19 @@ TEST_CASE("physical display presets include the nominal maximum exactly once and
 }
 TEST_CASE("each localized label, value, hitbox and binding lives inside a distinct row")
 {
-    for (const auto [w, h] : {std::pair{800, 600}, {1024, 768}, {1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}})
+    for (const auto [w, h] : {std::pair{800, 600}, {1024, 768}, {1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}, {3440, 1440}})
     {
-        float x = w / 640.f, y = h / 480.f;
+        const float x = w / 640.f, y = h / 480.f;
+        const auto canvas = UI::Layout::PanelCanvas::ForRates(x, y);
+        constexpr auto panelX = (640 - Width) / 2, panelY = (430 - Height) / 2;
+        const auto frame = ScreenRect({0, 0, Width, Height}, panelX, panelY, canvas);
+        CHECK(std::abs(frame.w * x - Width * y) <= x);
+        CHECK(std::abs((frame.x * 2 + frame.w) * x - w) <= x * 2);
+        const auto button = ScreenRect(controlButton(Control::Close), panelX, panelY, canvas);
+        CHECK(button.contains(button.x, button.y));
+        CHECK(button.contains(button.x + button.w - 1, button.y + button.h - 1));
+        CHECK_FALSE(button.contains(button.x + button.w, button.y));
+        CHECK_FALSE(button.contains(button.x, button.y + button.h));
         for (int preset : {0, 1, 2})
         {
             const int ink = Core::Text::UIPixelHeight(preset, y);
@@ -52,8 +62,11 @@ TEST_CASE("each localized label, value, hitbox and binding lives inside a distin
                 auto a = row(i), b = row(i + 1);
                 CHECK(std::lround((b.y - a.y) * y) >= static_cast<int>(std::ceil(ink * 1.45)));
                 CHECK(a.y + a.h <= b.y);
-                CHECK((label(a).x + label(a).w) * x < track(a).x * x);
-                CHECK(track(a).x + track(a).w < readout(a).x);
+                const auto caption = ScreenRect(label(a), panelX, panelY, canvas);
+                const auto slider = ScreenRect(track(a), panelX, panelY, canvas);
+                const auto valueBox = ScreenRect(readout(a), panelX, panelY, canvas);
+                CHECK(caption.x + caption.w < slider.x);
+                CHECK(slider.x + slider.w < valueBox.x);
                 auto u = binding(i), v = binding(i + 1);
                 CHECK(u.y + u.h < v.y);
                 CHECK(u.h * y >= ink);
@@ -135,4 +148,29 @@ TEST_CASE("a drag previews every change and commits once on release, blur, or cl
     edit.finish(false, save);
     edit.finish(false, save);
     CHECK(saves == 2);
+}
+
+TEST_CASE("right-docked side panels stay in their own column with transformed close hotspots")
+{
+    constexpr std::array sizes{std::pair{1280, 720}, std::pair{1920, 1080}, std::pair{2560, 1440},
+                               std::pair{3840, 2160}, std::pair{3440, 1440}};
+    for (const auto [w, h] : sizes)
+    {
+        CAPTURE(w);
+        CAPTURE(h);
+        const float sx = w / 640.f, sy = h / 480.f;
+        for (const int right : {640, 450, 260})
+        {
+            const auto canvas = UI::Layout::PanelCanvas::ForRates(sx, sy).AtRightEdge(right);
+            const auto panel = ScreenRect({right - 190, 0, 190, 429}, 0, 0, canvas);
+            const auto close = ScreenRect({right - 21, 7, 13, 12}, 0, 0, canvas);
+            CHECK(panel.x >= right - 190);
+            CHECK(panel.x + panel.w == right);
+            CHECK(std::abs(panel.w * sx - 190 * sy) <= sx);
+            CHECK(panel.contains(close.x, close.y));
+            CHECK(panel.contains(close.x + close.w - 1, close.y + close.h - 1));
+            CHECK_FALSE(close.contains(close.x + close.w, close.y));
+            CHECK_FALSE(close.contains(close.x - 1, close.y));
+        }
+    }
 }

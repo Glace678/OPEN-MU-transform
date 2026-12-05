@@ -12,7 +12,8 @@ enum class Region
 {
     Common,
     Japanese,
-    Traditional
+    Traditional,
+    Korean
 };
 struct Glyph
 {
