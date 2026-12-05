@@ -6,10 +6,13 @@ namespace MUnique.OpenMU.Persistence.Initialization.Tests;
 
 using System.Data.Common;
 using System.Diagnostics;
+using System.IO.Pipelines;
 using System.Threading;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using MUnique.OpenMU.Network;
+using MUnique.OpenMU.Network.Packets.ServerToClient;
 using MUnique.OpenMU.Persistence.EntityFramework;
 using Npgsql;
 
@@ -158,5 +161,127 @@ public class SaveBurstContractTests
         Assert.ThrowsAsync<DbUpdateConcurrencyException>(async () => await work.SaveChangesAsync());
         Assert.That(await db.Set<Wallet>().Where(w => w.Id == 3).Select(w => w.Balance).SingleAsync(), Is.EqualTo(oldThird));
         Assert.That(db.Entry(rows[1]).State, Is.EqualTo(EntityState.Modified));
+    }
+
+    // One .NET process: a continuous producer emits actual damage packets while
+    // another worker checkpoints the same fixed workload to a real database.
+    // Time is descriptive, never a CI threshold. Both sides must conserve data.
+    [Test]
+    public async Task DamageWavesOverlapPostgresAutosavesAsync()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("OPENMU_FRAME4_TEST_PG");
+        if (string.IsNullOrWhiteSpace(connectionString)) Assert.Ignore("Requires a disposable PostgreSQL connection; uses only TEMP tables.");
+        const int waves = 16384, saves = 192, targets = 32;
+        ulong? referenceDigest = null;
+        for (var round = 0; round < 3; round++)
+        {
+            foreach (var baseline in new[] { round % 2 == 0, round % 2 != 0 })
+            {
+                await using var pg = new NpgsqlConnection(connectionString);
+                await pg.OpenAsync();
+                var commands = new CommandCounts();
+                await using var db = new Rows(new DbContextOptionsBuilder<Rows>().UseNpgsql(pg).AddInterceptors(commands).Options);
+                using var work = Wrap(db);
+                await db.Database.ExecuteSqlRawAsync("""
+                    CREATE TEMP TABLE frame4_wallet ("Id" int primary key, "Balance" int not null, "Revision" int not null);
+                    INSERT INTO frame4_wallet SELECT n, 0, 1 FROM generate_series(1,4096) n;
+                    """);
+                var rows = await db.Set<Wallet>().OrderBy(x => x.Id).ToArrayAsync();
+                ProjectedConfiguration.Freeze(new object());
+                int scans = 0;
+                db.ChangeTracker.DetectingAllChanges += (_, _) => ++scans;
+                var pipe = new DuplexPipe(new PipeOptions(pauseWriterThreshold: 0, resumeWriterThreshold: 0));
+                using var connection = new Connection(pipe, null, null, NullLogger<Connection>.Instance);
+                ulong digest = 14695981039346656037UL;
+                void Wave()
+                {
+                    for (ushort target = 0; target < targets; target++)
+                    {
+                        var write = baseline ? PreviousHit(connection, target) : connection.SendObjectHitAsync(0x11, target, (ushort)(100 + target), DamageKind.CriticalBlue, false, false, true, false, 5);
+                        if (!write.IsCompletedSuccessfully) throw new InvalidOperationException("Unexpected pipe suspension");
+                        write.GetAwaiter().GetResult();
+                    }
+
+                    if (!pipe.SendPipe.Reader.TryRead(out var read) || read.Buffer.Length != targets * ObjectHitRef.Length) throw new InvalidOperationException("Incomplete wave");
+                    foreach (var segment in read.Buffer)
+                        foreach (byte b in segment.Span) digest = unchecked((digest ^ b) * 1099511628211UL);
+                    pipe.SendPipe.Reader.AdvanceTo(read.Buffer.End);
+                }
+
+                async Task SaveAsync(int n)
+                {
+                    for (int j = 0; j < 16; ++j) rows[(n * 16 + j) % rows.Length].Balance++;
+                    if (baseline)
+                    {
+                        if (db.ChangeTracker.Entries().Any(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted && ProjectedConfiguration.IsFrozen(e.Entity))) throw new InvalidOperationException("Unexpected frozen row");
+                        await db.SaveChangesAsync();
+                    }
+                    else
+                    {
+                        await work.SaveChangesAsync();
+                    }
+                }
+
+                for (var i = 0; i < 100; i++) Wave();
+                for (var i = 0; i < 10; i++) await SaveAsync(i);
+                int priorCommands = commands.Count, priorScans = scans;
+                var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var producer = Task.Run(async () =>
+                {
+                    ready.SetResult();
+                    await gate.Task;
+                    var start = Stopwatch.GetTimestamp();
+                    for (var i = 0; i < waves; i++) Wave();
+                    return (Start: start, End: Stopwatch.GetTimestamp());
+                });
+                await ready.Task;
+                var saveTimes = new double[saves];
+                var saveStart = Stopwatch.GetTimestamp();
+                gate.SetResult();
+                for (var i = 0; i < saves; i++)
+                {
+                    var start = Stopwatch.GetTimestamp();
+                    await SaveAsync(i + 10);
+                    saveTimes[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                }
+
+                var saveEnd = Stopwatch.GetTimestamp();
+                var send = await producer;
+                var end = Math.Max(saveEnd, send.End);
+                var overlap = Math.Min(saveEnd, send.End) - Math.Max(saveStart, send.Start);
+                Assert.That(overlap, Is.GreaterThan(0), "The two workers did not actually overlap");
+                Assert.That(commands.Count - priorCommands, Is.EqualTo(saves));
+                Assert.That(scans - priorScans, Is.EqualTo(saves * (baseline ? 2 : 1)));
+                Assert.That(await db.Set<Wallet>().SumAsync(x => x.Balance), Is.EqualTo(16 * (saves + 10)));
+                referenceDigest ??= digest;
+                Assert.That(digest, Is.EqualTo(referenceDigest));
+                Array.Sort(saveTimes);
+                TestContext.Out.WriteLine(FormattableString.Invariant($"mixed round={round + 1} baseline={baseline} packets={waves * targets} saves={saves} total_ms={Stopwatch.GetElapsedTime(saveStart, end).TotalMilliseconds:F3} overlap_ms={overlap * 1000.0 / Stopwatch.Frequency:F3} send_pps={waves * targets / Stopwatch.GetElapsedTime(send.Start, send.End).TotalSeconds:F0} save_p99_ms={saveTimes[(int)Math.Ceiling(saves * 0.99) - 1]:F3} sql={saves} detects={scans - priorScans}"));
+            }
+        }
+    }
+
+    // Exact previous generated encoder for this normal hit notification.
+    private static ValueTask PreviousHit(Connection c, ushort target)
+    {
+        int Write()
+        {
+            var span = c.Output.GetSpan(ObjectHitRef.Length)[..ObjectHitRef.Length];
+            span.Clear();
+            var p = new ObjectHitRef(span);
+            p.HeaderCode = 0x11;
+            p.ObjectId = target;
+            p.HealthDamage = (ushort)(100 + target);
+            p.Kind = DamageKind.CriticalBlue;
+            p.IsRageFighterStreakHit = false;
+            p.IsRageFighterStreakFinalHit = false;
+            p.IsDoubleDamage = true;
+            p.IsTripleDamage = false;
+            p.ShieldDamage = 5;
+            return p.Header.Length;
+        }
+
+        return c.SendAsync(Write);
     }
 }
