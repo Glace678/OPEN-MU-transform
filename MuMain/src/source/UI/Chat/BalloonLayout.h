@@ -47,7 +47,7 @@ struct BalloonLines
         lines    = WrapTextToWidth(
             text, maxWidth, [font](const wchar_t* p, std::size_t n) { return Core::Text::MeasureLabel({p, n}, font); });
         for (const auto& line : lines)
-            width = std::max(width, Core::Text::MeasureLabel(line, font));
+            width = (std::max)(width, Core::Text::MeasureLabel(line, font));
     }
 };
 }

@@ -25,7 +25,7 @@ public:
 
     int X(int x) const { return canvas.TextX(x); }
     int Width(int width) const { return canvas.TextWidth(width); }
-    int Span(int start, int width) const { return std::max(1, X(start + width) - X(start)); }
+    int Span(int start, int width) const { return (std::max)(1, X(start + width) - X(start)); }
 
     bool Hit(int x, int y, int w, int h) const { return SEASON3B::CheckMouseIn(X(x), y, Span(x, w), h); }
 

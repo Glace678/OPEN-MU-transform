@@ -20,7 +20,7 @@ struct PanelCanvas
     {
         const float x = screenX > 0.f ? screenX : 1.f;
         const float y = screenY > 0.f ? screenY : 1.f;
-        const float aspect = std::min(1.f, y / x);
+        const float aspect = (std::min)(1.f, y / x);
         return {aspect, (1.f - aspect) * Width / 2.f};
     }
 
@@ -34,6 +34,6 @@ struct PanelCanvas
     constexpr float InverseX(float x) const { return (x - insetX) / scaleX; }
 
     int TextX(float x) const { return static_cast<int>(std::lround(X(x))); }
-    int TextWidth(float width) const { return std::max(1, static_cast<int>(std::lround(W(width)))); }
+    int TextWidth(float width) const { return (std::max)(1, static_cast<int>(std::lround(W(width)))); }
 };
 }

@@ -60,7 +60,7 @@ inline Rect ScreenRect(Rect r, int panelX, int panelY, UI::Layout::PanelCanvas c
 {
     const int left = canvas.TextX(panelX + r.x);
     const int right = canvas.TextX(panelX + r.x + r.w);
-    return {left, panelY + r.y, std::max(1, right - left), r.h};
+    return {left, panelY + r.y, (std::max)(1, right - left), r.h};
 }
 inline constexpr int  Width = 440, Height = 398, RowHeight = 22, Gap = 3, Margin = 17;
 inline constexpr Rect Footer{Margin, 361, Width - 2 * Margin, 28};
@@ -132,14 +132,14 @@ struct BindingList
     void dragTo(int pointerY, int trackTop, int trackHeight)
     {
         const int extent = trackHeight * VisibleBindings / BindingCount;
-        const int travel = std::max(1, trackHeight - extent);
+        const int travel = (std::max)(1, trackHeight - extent);
         const int pos    = std::clamp(pointerY - trackTop - extent / 2, 0, travel);
         first            = (pos * (BindingCount - VisibleBindings) + travel / 2) / travel;
     }
     void reveal(int row)
     {
         first =
-            std::clamp(first, std::max(0, row - VisibleBindings + 1), std::min(row, BindingCount - VisibleBindings));
+            std::clamp(first, (std::max)(0, row - VisibleBindings + 1), (std::min)(row, BindingCount - VisibleBindings));
     }
     void arm(int row)
     {
