@@ -19,6 +19,8 @@ A clean-room systems engineering initiative modernizing classic isometric virtua
 [![Localization](https://img.shields.io/badge/Localization-15%20Languages%20(Unicode)-d69e2e?style=flat-square)](#localization-pipeline)
 [![Tests](https://img.shields.io/badge/Testing-4--Tier%20E2E%20%26%20Adversarial%20Harness-success?style=flat-square)](#verification--test-infrastructure)
 
+**Local character HD:** The native client can remaster installed character assets locally, with a reversible cache. See the [setup, offline exporter and measured fixtures](tools/hd-remaster/README.zh-CN.md).
+
 ---
 
 ## Why this project exists

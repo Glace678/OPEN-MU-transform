@@ -354,7 +354,8 @@ bool CmuConsoleDebug::CheckCommand(const std::wstring& strCommand)
     else if (strCommand.compare(L"$texture_info") == NULL)
     {
         Write(MCD_NORMAL, L"Texture Number : %d", Bitmaps.GetNumberOfTexture());
-        Write(MCD_NORMAL, L"Texture Memory : %dKB", Bitmaps.GetUsedTextureMemory() / 1024);
+        Write(MCD_NORMAL, L"CPU texture bases : %lluKB",
+              static_cast<unsigned long long>(Bitmaps.GetUsedTextureMemory() / 1024));
         return true;
     }
     else if (strCommand.compare(L"$color_test") == NULL)

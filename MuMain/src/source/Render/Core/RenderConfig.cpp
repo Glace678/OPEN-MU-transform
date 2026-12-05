@@ -6,9 +6,10 @@
 #include "Core/Platform/WinIni.h"
 #include <cwchar>
 #include <filesystem>
+#include <utility>
 #include <SDL3/SDL_stdinc.h>
 
-bool g_CoreProfile = false;
+bool g_CoreProfile = !MU_PLATFORM_MOBILE && CfgDefaults::CfgDefaultCoreProfile;
 
 // See RenderConfig.h -- 0 = no cap.
 int g_MaxGLVersionMajor = 0;
@@ -27,41 +28,59 @@ bool g_VSyncEnabled = true;
 
 // See RenderConfig.h -- opt-in until the reordering has been confirmed by eye.
 bool g_SortParticleDraws = false;
+bool g_HDRemaster = CfgDefaults::CfgDefaultHDRemaster;
+int  g_HDRemasterTextureScale = CfgDefaults::CfgDefaultHDRemasterTextureScale;
+bool g_HDRemasterPrewarm = CfgDefaults::CfgDefaultHDRemasterPrewarm;
+
+namespace
+{
+std::wstring RenderConfigPath()
+{
+    constexpr std::size_t kMaxExecutablePath = 32768;
+    std::wstring executablePath(4096, L'\0');
+    while (executablePath.size() <= kMaxExecutablePath)
+    {
+        const DWORD length = GetModuleFileNameW(nullptr, executablePath.data(), static_cast<DWORD>(executablePath.size()));
+        if (length == 0)
+            return {};
+        if (length < executablePath.size() - 1)
+        {
+            executablePath.resize(length);
+            const auto separator = executablePath.find_last_of(L"\\/");
+            return (separator == std::wstring::npos) ? std::wstring{} :
+                   executablePath.substr(0, separator + 1) + L"config.ini";
+        }
+        executablePath.resize(executablePath.size() * 2);
+    }
+    return {};
+}
+}
 
 void InitRenderConfig()
 {
-    wchar_t     executablePath[MAX_PATH] = {};
-    const DWORD pathLen                  = GetModuleFileNameW(nullptr, executablePath, MAX_PATH);
-    if (pathLen == 0 || pathLen >= MAX_PATH)
-    {
-        executablePath[0] = L'\0';
-    }
-    wchar_t* lastBackslash    = wcsrchr(executablePath, L'\\');
-    wchar_t* lastForwardSlash = wcsrchr(executablePath, L'/');
-    wchar_t* lastSlash        = nullptr;
-    if (lastBackslash && lastForwardSlash)
-        lastSlash = (lastBackslash > lastForwardSlash) ? lastBackslash : lastForwardSlash;
-    else
-        lastSlash = lastBackslash ? lastBackslash : lastForwardSlash;
-
-    if (lastSlash)
-    {
-        *(lastSlash + 1) = L'\0';
-    }
-    else
-    {
-        executablePath[0] = L'\0';
-    }
-
-    std::filesystem::path configPath = executablePath;
-    configPath += L"config.ini";
+    std::wstring configPathWide = RenderConfigPath();
     if (const char* overridePath = SDL_getenv("MU_CONFIG_FILE"))
     {
         const auto candidate = std::filesystem::u8path(overridePath);
         if (candidate.is_absolute())
-            configPath = candidate;
+        {
+            const int length = MultiByteToWideChar(CP_UTF8, 0, overridePath, -1, nullptr, 0);
+            if (length > 0)
+            {
+                std::wstring overrideWide(static_cast<std::size_t>(length), L'\0');
+                if (MultiByteToWideChar(CP_UTF8, 0, overridePath, -1, overrideWide.data(), length) == length)
+                {
+                    overrideWide.pop_back();
+                    configPathWide = std::move(overrideWide);
+                }
+            }
+        }
     }
-    const std::wstring configPathWide = configPath.wstring();
+
+    // Do not accidentally load an unrelated working-directory config when
+    // the platform cannot resolve the executable and no override was given.
+    if (configPathWide.empty())
+        return;
 
     int coreProfile = GetPrivateProfileIntW(CfgSections::CfgSectionRender, CfgKeys::CfgKeyCoreProfile,
                                             CfgDefaults::CfgDefaultCoreProfile ? 1 : 0, configPathWide.c_str());
@@ -76,6 +95,7 @@ void InitRenderConfig()
     GetPrivateProfileStringW(CfgSections::CfgSectionRender, CfgKeys::CfgKeyMaxGLVersion,
                              CfgDefaults::CfgDefaultMaxGLVersion, maxGLVersion,
                              (DWORD)(sizeof(maxGLVersion) / sizeof(maxGLVersion[0])), configPathWide.c_str());
+    g_MaxGLVersionMajor = g_MaxGLVersionMinor = 0;
     int maxMajor = 0, maxMinor = 0;
     if (swscanf(maxGLVersion, L"%d.%d", &maxMajor, &maxMinor) == 2 && maxMajor > 0)
     {
@@ -87,6 +107,17 @@ void InitRenderConfig()
         GetPrivateProfileIntW(CfgSections::CfgSectionRender, CfgKeys::CfgKeySortParticleDraws,
                               CfgDefaults::CfgDefaultSortParticleDraws ? 1 : 0, configPathWide.c_str());
     g_SortParticleDraws = (sortParticleDraws != 0);
+
+    g_HDRemaster = GetPrivateProfileIntW(CfgSections::CfgSectionRender, CfgKeys::CfgKeyHDRemaster,
+                                        CfgDefaults::CfgDefaultHDRemaster ? 1 : 0, configPathWide.c_str()) != 0;
+    const auto textureScale = GetPrivateProfileIntW(CfgSections::CfgSectionRender, CfgKeys::CfgKeyHDRemasterTextureScale,
+                                                     CfgDefaults::CfgDefaultHDRemasterTextureScale, configPathWide.c_str());
+    g_HDRemasterTextureScale = (textureScale == 2 || textureScale == 4)
+                                   ? static_cast<int>(textureScale)
+                                   : CfgDefaults::CfgDefaultHDRemasterTextureScale;
+    g_HDRemasterPrewarm = GetPrivateProfileIntW(CfgSections::CfgSectionRender, CfgKeys::CfgKeyHDRemasterPrewarm,
+                                               CfgDefaults::CfgDefaultHDRemasterPrewarm ? 1 : 0,
+                                               configPathWide.c_str()) != 0;
 }
 
 void BuildPerspectiveProjection(float f, float aspect, float zNear, float zFar, float out[16])

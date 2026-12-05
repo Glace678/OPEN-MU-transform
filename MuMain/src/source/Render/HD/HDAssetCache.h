@@ -1,0 +1,43 @@
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace mu::hd
+{
+enum class AssetKind { Bmd, Ozj, Ozt };
+
+struct Options
+{
+    int textureScale = 4;
+    int maxTextureDimension = 4096;
+};
+
+struct CacheInfo
+{
+    bool hit = false;
+    bool stored = false;
+    std::string error;
+};
+
+struct CacheStats
+{
+    std::uint64_t hits, builds, writes, fallbacks;
+};
+
+// No GL, Blender, or network calls. The caller retains the original buffer;
+// nullopt means use the game's original path/bytes.
+bool IsTargetPath(const std::filesystem::path& source, AssetKind kind);
+std::optional<std::vector<std::uint8_t>> ResolveAsset(AssetKind kind, const std::filesystem::path& actualSource,
+    std::span<const std::uint8_t> original, const Options& options, CacheInfo* info = nullptr);
+CacheStats GetCacheStats();
+
+// One low-priority worker for unvisited originals. Start/stop from the Main
+// lifecycle, not from a rendering API or the offline CLI. No file overwrites.
+void StartBackgroundWarmup(const std::filesystem::path& dataRoot, Options options);
+void StopBackgroundWarmup();
+} // namespace mu::hd

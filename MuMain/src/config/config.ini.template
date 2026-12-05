@@ -18,6 +18,9 @@ AccountPortalUrl=http://127.0.0.1:5080
 Locale=zh-CN
 Font=
 [Render]
+HDRemaster=1
+HDRemasterTextureScale=4
+HDRemasterPrewarm=1
 FrameRateMode=DisplayMaximum
 FrameRateLimit=60
 FrameRateLimitMilliHz=60000

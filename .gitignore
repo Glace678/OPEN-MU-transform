@@ -46,3 +46,6 @@ configure_log.txt
 /_安全审计-2026-10-12/
 # Temporary write probe
 /MuMain/src/source/Network/Server/f4_write_probe.tmp
+
+# Local derived character/model cache. Never commit original or cached game art.
+**/HDCache/

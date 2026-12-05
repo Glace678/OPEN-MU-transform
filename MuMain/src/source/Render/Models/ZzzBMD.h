@@ -3,6 +3,8 @@
 
 #include <vector>
 #include <cstdint>
+#include <span>
+#include <string>
 #include "Render/Sprites/TextureScript.h"
 
 extern const float (*g_pActiveBoneTransform)[3][4];
@@ -397,6 +399,7 @@ public:
     //#endif //USE_SHADOWVOLUME
 private:
     BMD(const BMD& b);
+    bool OpenPackedModel(const std::wstring& modelPath, std::span<const std::uint8_t> fileData);
 
     // DXP-20 increment 4: claims ownership of the shared scratch arrays (VertexTransform etc.)
     // for this BMD if another BMD's TransformCheap()/claim ran since ours -- clears both ready

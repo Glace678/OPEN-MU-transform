@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <span>
 #include <vector>
 #include <setjmp.h>
 #include <cstdint>
@@ -92,12 +93,6 @@ public:
 
 class CGlobalBitmap
 {
-    enum
-    {
-        MAX_WIDTH  = 1024,
-        MAX_HEIGHT = 1024,
-    };
-
     using BitmapPtr       = std::unique_ptr<BITMAP_t>;
     using type_bitmap_map = std::map<GLuint, BitmapPtr>;
     using type_index_list = std::list<GLuint>;
@@ -106,7 +101,7 @@ class CGlobalBitmap
     type_index_list m_listNonamedIndex;
 
     GLuint        m_uiAlternate, m_uiTextureIndexStream;
-    std::uint32_t m_dwUsedTextureMemory;
+    std::uint64_t m_usedTextureMemory;
 
     CBitmapCache m_BitmapCache;
 #ifdef DEBUG_BITMAP_CACHE
@@ -130,7 +125,8 @@ public:
     BITMAP_t* FindTexture(const std::wstring& filename);
     BITMAP_t* FindTextureByName(const std::wstring& name);
 
-    std::uint32_t GetUsedTextureMemory() const;
+    // CPU-resident RGBA base levels; GPU copies/mip chains/driver overhead are not included.
+    std::uint64_t GetUsedTextureMemory() const;
     size_t        GetNumberOfTexture() const;
 
     bool Convert_Format(const std::wstring& filename);
@@ -143,6 +139,12 @@ protected:
     GLuint GenerateTextureIndex();
     GLuint FindAvailableTextureIndex(GLuint uiSeed);
 
+    bool RegisterTexture(GLuint index, std::unique_ptr<BITMAP_t> bitmap, GLuint filter, GLuint wrapMode, bool hd);
+    bool OpenPackedTexture(GLuint index, const std::wstring& filename, GLuint filter, GLuint wrapMode, bool jpeg);
+    bool DecodeJpeg(GLuint index, const std::wstring& filename, GLuint filter, GLuint wrapMode,
+                    std::span<const std::uint8_t> bytes, std::span<const std::uint8_t> original, bool hd);
+    bool DecodeTga(GLuint index, const std::wstring& filename, GLuint filter, GLuint wrapMode,
+                   std::span<const std::uint8_t> bytes, bool hd);
     bool OpenJpegTurbo(GLuint uiBitmapIndex, const std::wstring& filename, GLuint uiFilter = GL_NEAREST,
                        GLuint uiWrapMode = GL_CLAMP_TO_EDGE);
     bool OpenTga(GLuint uiBitmapIndex, const std::wstring& filename, GLuint uiFilter = GL_NEAREST,

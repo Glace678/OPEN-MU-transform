@@ -26,6 +26,7 @@
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Render/Textures/ZzzTexture.h"
 #include "Render/RHI/RHI.h"
+#include "Render/HD/HDClientAsset.h"
 #include "Engine/Object/ZzzOpenData.h"
 #include "Scenes/SceneCore.h"
 #include "Scenes/SceneManager.h"
@@ -3956,6 +3957,20 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
 #if !MU_PLATFORM_MOBILE
     SDL_AddEventWatch(WindowResizeEventWatch, nullptr);
 #endif
+    if (g_HDRemaster && g_HDRemasterPrewarm)
+    {
+        try
+        {
+            const auto options = Render::HD::DeviceOptions();
+            if (options.maxTextureDimension > 0)
+                mu::hd::StartBackgroundWarmup(Render::HD::SourcePath(L"Data"), options);
+        }
+        catch (const std::exception&)
+        {
+            // A cache warmup must not stop the game; use lazy HD loading instead.
+            g_ErrorReport.Write(L"> HD asset warmup unavailable; using lazy loading.\r\n");
+        }
+    }
     std::thread cpuUsageRecorder(RecordCpuUsage);
     const MSG   msg = MainLoop();
 #if !MU_PLATFORM_MOBILE
@@ -3970,6 +3985,8 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
         SystemParametersInfo(SPI_SETSCREENSAVETIMEOUT, g_iScreenSaverOldValue, nullptr, 0);
     }
 #endif  // _WIN32
+
+    mu::hd::StopBackgroundWarmup();
 
     // Teardown that used to run in WM_DESTROY, now after the loop exits (SDL owns
     // the window/GL context, so they must not be destroyed from a message).

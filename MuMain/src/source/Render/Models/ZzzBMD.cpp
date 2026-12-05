@@ -3,6 +3,7 @@
 
 #include "stdafx.h"
 #include "Render/Core/GLProcAddress.h"
+#include "Render/HD/HDClientAsset.h"
 #include <cstdint>
 #include <cmath>
 #include <cassert>
@@ -2195,6 +2196,27 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
     const vec3_t  tintedBodyLight     = {BodyLight[0] * blendTintAlpha, BodyLight[1] * blendTintAlpha,
                                          BodyLight[2] * blendTintAlpha};
 
+    // Keep the fixed per-draw scratch budget without dropping later faces
+    // when a legal loaded mesh has more than MAX_VERTICES triangles.
+    auto flushLegacyCorners = [&] {
+        const int vertexCount = target_vertex_index + 1;
+        if (vertexCount == 0)
+            return;
+
+        IR::Begin(GL_TRIANGLES);
+        for (int i = 0; i < vertexCount; i++)
+        {
+            IR::Color4f(colors[i][0], colors[i][1], colors[i][2], colors[i][3]);
+            IR::TexCoord2f(texCoords[i][0], texCoords[i][1]);
+            IR::Vertex3fv(vertices[i]);
+        }
+        IR::End();
+        target_vertex_index = -1;
+    };
+
+#ifdef _DEBUG
+    int totalCorners = 0;
+#endif
     auto emitLegacyCorner = [&](const Triangle_t* triangle, int k) {
         const int source_vertex_index = triangle->VertexIndex[k];
         target_vertex_index++;
@@ -2279,9 +2301,6 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
             continue;
 
         const int neededCorners = (poly == 4) ? 6 : 3;
-        if (target_vertex_index + neededCorners >= maxArrayVert)
-            break;
-
         bool validFace = true;
         for (int k = 0; k < poly; k++)
         {
@@ -2298,6 +2317,12 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
         if (!validFace)
             continue;
 
+        if (target_vertex_index + neededCorners >= maxArrayVert)
+            flushLegacyCorners();
+
+#ifdef _DEBUG
+        totalCorners += neededCorners;
+#endif
         emitLegacyCorner(triangle, 0);
         emitLegacyCorner(triangle, 1);
         emitLegacyCorner(triangle, 2);
@@ -2309,46 +2334,28 @@ void BMD::RenderMesh(int meshIndex, int renderFlags, float alpha, int blendMeshI
         }
     }
 
-    const int vertexCount = target_vertex_index + 1;
-
 #ifdef _DEBUG
     // DXP-08a Category 4 investigation part 2 (temporary): the port didn't fix visibility on
-    // first soak -- log what's actually about to be submitted, in case vertexCount is 0/bogus
+    // first soak -- log what's actually about to be submitted, in case totalCorners is 0/bogus
     // or alpha is fully transparent, before assuming the IR:: submission itself is broken.
     {
         static std::set<std::pair<void*, int>> s_seenSubmit;
         if (s_seenSubmit.insert({(void*)this, meshIndex}).second)
         {
-            g_ErrorReport.Write(L"[DXP-08a-CAT4-SUBMIT] this=%p meshIndex=%d vertexCount=%d "
+            g_ErrorReport.Write(L"[DXP-08a-CAT4-SUBMIT] this=%p meshIndex=%d totalCorners=%d "
                                 L"NumTriangles=%d alpha=%.3f color0=(%.2f,%.2f,%.2f,%.2f) vertex0=(%.2f,%.2f,%.2f) "
                                 L"finalRenderFlags=0x%X enableColor=%d enableLight=%d\r\n",
-                                (void*)this, meshIndex, vertexCount, m->NumTriangles, alpha,
-                                vertexCount > 0 ? colors[0][0] : -1.f, vertexCount > 0 ? colors[0][1] : -1.f,
-                                vertexCount > 0 ? colors[0][2] : -1.f, vertexCount > 0 ? colors[0][3] : -1.f,
-                                vertexCount > 0 ? vertices[0][0] : 0.f, vertexCount > 0 ? vertices[0][1] : 0.f,
-                                vertexCount > 0 ? vertices[0][2] : 0.f, finalRenderFlags, enableColor ? 1 : 0,
+                                (void*)this, meshIndex, totalCorners, m->NumTriangles, alpha,
+                                target_vertex_index >= 0 ? colors[0][0] : -1.f, target_vertex_index >= 0 ? colors[0][1] : -1.f,
+                                target_vertex_index >= 0 ? colors[0][2] : -1.f, target_vertex_index >= 0 ? colors[0][3] : -1.f,
+                                target_vertex_index >= 0 ? vertices[0][0] : 0.f, target_vertex_index >= 0 ? vertices[0][1] : 0.f,
+                                target_vertex_index >= 0 ? vertices[0][2] : 0.f, finalRenderFlags, enableColor ? 1 : 0,
                                 enableLight ? 1 : 0);
         }
     }
 #endif  // _DEBUG
 
-    // DXP-08a Category 4: legacy client-array submit replaced with IR:: — the per-vertex
-    // computation above (position/color/texcoord, including the CHROME/OIL/WAVE variants)
-    // is unchanged; only how the already-computed vertices reach the GPU changes. This path
-    // is reached when bShaderActive is true but the active CItemSpecularShader variant isn't
-    // one of the GPU-eligible ones (see the m_VAO_Static gate above) — items render with the
-    // plain textured look here rather than their specular effect, matching what the stale
-    // "falls through to the legacy CItemSpecularShader CPU path" comment used to describe
-    // before DXP-02 removed that path; the alternative was rendering nothing at all under
-    // Core Profile, which is what this replaces.
-    IR::Begin(GL_TRIANGLES);
-    for (int i = 0; i < vertexCount; i++)
-    {
-        IR::Color4f(colors[i][0], colors[i][1], colors[i][2], colors[i][3]);
-        IR::TexCoord2f(texCoords[i][0], texCoords[i][1]);
-        IR::Vertex3fv(vertices[i]);
-    }
-    IR::End();
+    flushLegacyCorners();
 }
 
 void BMD::RenderMeshEffect(int i, int iType, int iSubType, vec3_t Angle, VOID* obj)
@@ -2719,6 +2726,29 @@ void BMD::AddMeshShadowTriangles(const int blendMesh, const int hiddenMesh, cons
     constexpr int maxArrayVert        = MAX_VERTICES * 3;
 
     const bool bShaderActive = CPlanarShadowShader::Instance().IsActive();
+    // Flush complete triangles before the fixed scratch buffer fills, including
+    // models whose total across individually valid meshes exceeds the budget.
+    auto flushShadowCorners = [&] {
+        if (target_vertex_index < 0)
+        {
+            return;
+        }
+
+        // DXP-06: see AddClothesShadowTriangles() above for why this branches on shader activity.
+        if (bShaderActive)
+        {
+            CPlanarShadowShader::Instance().Draw(reinterpret_cast<const float*>(vertices), target_vertex_index + 1);
+        }
+        else
+        {
+            glEnableClientState(GL_VERTEX_ARRAY);
+            glVertexPointer(3, GL_FLOAT, 0, vertices);
+            glDrawArrays(GL_TRIANGLES, 0, target_vertex_index + 1);
+            FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
+            glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+        }
+        target_vertex_index = -1;
+    };
 
     // DXP-20 increment 3: a mesh with a ready static GPU VBO (built once by UploadStaticVBOs(),
     // independent of chrome/render-mode eligibility -- shadows are flat silhouettes, so texture
@@ -2786,9 +2816,6 @@ void BMD::AddMeshShadowTriangles(const int blendMesh, const int hiddenMesh, cons
                 continue;
 
             const int neededCorners = (poly == 4) ? 6 : 3;
-            if (target_vertex_index + neededCorners >= maxArrayVert)
-                break;
-
             bool validFace = true;
             for (int k = 0; k < poly; k++)
             {
@@ -2802,6 +2829,9 @@ void BMD::AddMeshShadowTriangles(const int blendMesh, const int hiddenMesh, cons
             if (!validFace)
                 continue;
 
+            if (target_vertex_index + neededCorners >= maxArrayVert)
+                flushShadowCorners();
+
             emitShadowCorner(tp, 0);
             emitShadowCorner(tp, 1);
             emitShadowCorner(tp, 2);
@@ -2814,24 +2844,7 @@ void BMD::AddMeshShadowTriangles(const int blendMesh, const int hiddenMesh, cons
         }
     }
 
-    if (target_vertex_index < 0)
-    {
-        return;
-    }
-
-    // DXP-06: see AddClothesShadowTriangles() above for why this branches on shader activity.
-    if (bShaderActive)
-    {
-        CPlanarShadowShader::Instance().Draw(reinterpret_cast<const float*>(vertices), target_vertex_index + 1);
-    }
-    else
-    {
-        glEnableClientState(GL_VERTEX_ARRAY);
-        glVertexPointer(3, GL_FLOAT, 0, vertices);
-        glDrawArrays(GL_TRIANGLES, 0, target_vertex_index + 1);
-        FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
-        glDisableClientState(GL_TEXTURE_COORD_ARRAY);
-    }
+    flushShadowCorners();
 }
 
 void BMD::RenderBodyShadow(const int blendMesh, const int hiddenMesh, const int startMeshNumber,
@@ -3602,55 +3615,50 @@ bool BMD::Open2(const wchar_t* DirName, const wchar_t* ModelFileName, bool bReAl
         return false;
     }
 
-    wchar_t ModelPath[260] = {};
-    _snwprintf(ModelPath, std::size(ModelPath) - 1, L"%ls%ls", DirName, ModelFileName);
+    std::wstring modelPath(DirName);
+    modelPath += ModelFileName;
 
-    FILE* fp = _wfopen(ModelPath, L"rb");
-    if (!fp)
-    {
-        //// wprintf(L"[Open2] ERROR: Unable to open file: %ls\n", ModelPath);
-        m_bCompletedAlloc = false;
+    const auto sourcePath = Render::HD::SourcePath(modelPath);
+    const auto original = Render::HD::ReadOriginal(sourcePath);
+    if (original.size() < 4)
         return false;
-    }
 
-    if (fseek(fp, 0, SEEK_END) != 0)
+    auto remastered = Render::HD::TryRemaster(mu::hd::AssetKind::Bmd, sourcePath, original);
+    if (remastered)
     {
-        fclose(fp);
-        m_bCompletedAlloc = false;
-        return false;
-    }
-    const long rawSize = ftell(fp);
-    if (rawSize < 4 || rawSize > 128L * 1024L * 1024L || fseek(fp, 0, SEEK_SET) != 0)
-    {
-        fclose(fp);
-        m_bCompletedAlloc = false;
-        return false;
-    }
-    const size_t fileSize = static_cast<size_t>(rawSize);
-
-    std::unique_ptr<unsigned char[]> fileData(new (std::nothrow) unsigned char[fileSize]);
-    if (!fileData)
-    {
-        fclose(fp);
-        m_bCompletedAlloc = false;
-        return false;
+        try
+        {
+            if (OpenPackedModel(modelPath, *remastered))
+                return true;
+        }
+        catch (const std::bad_alloc&)
+        {
+            Release();
+        }
     }
 
-    const size_t bytesRead = fread(fileData.get(), 1, fileSize, fp);
-    fclose(fp);
-    if (bytesRead != fileSize)
-    {
-        m_bCompletedAlloc = false;
+    return OpenPackedModel(modelPath, original);
+}
+
+bool BMD::OpenPackedModel(const std::wstring& modelPath, std::span<const std::uint8_t> fileData)
+{
+    const auto fileSize = fileData.size();
+    if (fileSize < 4)
         return false;
-    }
 
     // *** Check the "BMD" header ***
     if (!(fileData[0] == 'B' && fileData[1] == 'M' && fileData[2] == 'D'))
     {
-        wprintf(L"[Open2] ERROR: Invalid file header (expected 'BMD') in file %.64s\n", ModelPath);
+        wprintf(L"[Open2] ERROR: Invalid file header (expected 'BMD') in file %.64ls\n", modelPath.c_str());
         m_bCompletedAlloc = false;
         return false;
     }
+
+    // The serialized structs are shared with the offline remaster. Refuse to
+    // compile an ABI whose padding or scalar widths would change the format.
+    static_assert(sizeof(short) == 2 && sizeof(float) == 4 && sizeof(bool) == 1);
+    static_assert(sizeof(Vertex_t) == 16 && sizeof(Normal_t) == 20 && sizeof(TexCoord_t) == 8);
+    static_assert(sizeof(Triangle_t2) == 64);
 
     size_t ptr = 3;
     Version    = static_cast<char>(fileData[ptr++]);
@@ -3667,14 +3675,14 @@ bool BMD::Open2(const wchar_t* DirName, const wchar_t* ModelFileName, bool bReAl
         // The on-disk size field is 32-bit; `long` is 8 bytes on LP64 (Linux
         // x64), which would read past the field and produce a garbage size.
         std::int32_t encSize = 0;
-        memcpy(&encSize, fileData.get() + ptr, sizeof(std::int32_t));
+        memcpy(&encSize, fileData.data() + ptr, sizeof(std::int32_t));
         ptr += sizeof(std::int32_t);
         if (encSize <= 0 || static_cast<size_t>(encSize) > (fileSize - ptr))
         {
             m_bCompletedAlloc = false;
             return false;
         }
-        unsigned char* encData = fileData.get() + ptr;
+        const unsigned char* encData = fileData.data() + ptr;
 
         long decSize = MapFileDecrypt(nullptr, encData, encSize);
         if (decSize <= 0 || decSize > 256L * 1024L * 1024L)
@@ -3696,7 +3704,7 @@ bool BMD::Open2(const wchar_t* DirName, const wchar_t* ModelFileName, bool bReAl
     }
     else if (Version == 0xE)
     {
-        wprintf(L"[Open2] Version: %d\n, not yet supported. File: %.64s\n", Version, ModelPath);
+        wprintf(L"[Open2] Version: %d\n, not yet supported. File: %.64ls\n", Version, modelPath.c_str());
         // FIXME FOR NEW MAPS
         // DECRYPT KEY: webzen#@!01webzen#@!01webzen#@!0
         m_bCompletedAlloc = false;
@@ -3709,12 +3717,12 @@ bool BMD::Open2(const wchar_t* DirName, const wchar_t* ModelFileName, bool bReAl
     }
     else
     {
-        wprintf(L"[Open2] Unknown BMD version: %ld\n in %.64s\n", Version, ModelPath);
+        wprintf(L"[Open2] Unknown BMD version: %d\n in %.64ls\n", Version, modelPath.c_str());
         m_bCompletedAlloc = false;
         return false;
     }
 
-    unsigned char* data     = decryptedData ? decryptedData.get() : fileData.get();
+    const unsigned char* data     = decryptedData ? decryptedData.get() : fileData.data();
     auto           hasBytes = [&](size_t need) -> bool { return ptr <= dataLen && need <= (dataLen - ptr); };
 
     if (!hasBytes(32 + 3 * sizeof(short)))
@@ -3731,7 +3739,7 @@ bool BMD::Open2(const wchar_t* DirName, const wchar_t* ModelFileName, bool bReAl
     const char* ext = strrchr(Name, '.');
     if (!ext || (_stricmp(ext, ".smd") != 0))
     {
-        // wprintf(L"[Open2] WARNING: Invalid file extension: %.64hs in %.64s\n", Name, ModelPath);
+        // wprintf(L"[Open2] WARNING: Invalid file extension: %.64hs in %.64s\n", Name, modelPath.c_str());
     }
 
     memcpy(&NumMeshs, data + ptr, sizeof(short));
@@ -3789,9 +3797,10 @@ bool BMD::Open2(const wchar_t* DirName, const wchar_t* ModelFileName, bool bReAl
         ptr += sizeof(short);
         m.NoneBlendMesh = false;
 
+        // The signed 16-bit texture-coordinate and triangle counts already cap
+        // both at 32,767. The render fallback streams bounded batches of faces.
         if (m.NumVertices < 0 || m.NumVertices > MAX_VERTICES || m.NumNormals < 0 || m.NumNormals > MAX_VERTICES ||
-            m.NumTexCoords < 0 || m.NumTexCoords > MAX_VERTICES * 3 || m.NumTriangles < 0 ||
-            m.NumTriangles > MAX_VERTICES * 3)
+            m.NumTexCoords < 0 || m.NumTriangles < 0)
         {
             m.NumVertices = m.NumNormals = m.NumTexCoords = m.NumTriangles = 0;
             Release();
@@ -3924,7 +3933,7 @@ bool BMD::Open2(const wchar_t* DirName, const wchar_t* ModelFileName, bool bReAl
         }
 
         Bone_t& b = Bones[i];
-        b.Dummy   = *(char*)(data + ptr);
+        b.Dummy   = static_cast<char>(data[ptr]);
         ptr += sizeof(char);
 
         if (!b.Dummy)

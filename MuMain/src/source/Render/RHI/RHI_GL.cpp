@@ -16,6 +16,7 @@
 #include "Core/Utilities/FrameProfiler.h"
 #include "Core/Utilities/Log/ErrorReport.h"
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <unordered_map>
 #include <vector>
 #include <cstring>
@@ -40,6 +41,11 @@ Caps g_Caps;
 #define APIENTRY
 #endif
 typedef const GLubyte*(APIENTRY* PFNGLGETSTRINGIPROC)(GLenum name, GLuint index);
+using GenerateMipmapProc = void (APIENTRY*)(GLenum target);
+GenerateMipmapProc g_GenerateMipmap = nullptr;
+constexpr GLenum kTextureMaxAnisotropy = 0x84FE;
+constexpr GLenum kMaxTextureMaxAnisotropy = 0x84FF;
+constexpr float kHDAnisotropy = 4.0f;
 
 bool HasGLExtension(const char* name, PFNGLGETSTRINGIPROC fn_glGetStringi, GLint numExtensions)
 {
@@ -91,7 +97,7 @@ void ProbeCaps()
     g_Caps.glMajor = major;
     g_Caps.glMinor = minor;
 
-    PFNGLGETSTRINGIPROC fn_glGetStringi = (PFNGLGETSTRINGIPROC)SDL_GL_GetProcAddress("glGetStringi");
+    const auto fn_glGetStringi = reinterpret_cast<PFNGLGETSTRINGIPROC>(MuGL::GetProcAddress("glGetStringi"));
     GLint               numExtensions   = 0;
     glGetIntegerv(GL_NUM_EXTENSIONS, &numExtensions);
 
@@ -120,6 +126,15 @@ void ProbeCaps()
     glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &uboAlign);
     if (uboAlign > 0)
         g_Caps.uboOffsetAlignment = uboAlign;
+
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &g_Caps.maxTextureSize);
+    g_GenerateMipmap = reinterpret_cast<GenerateMipmapProc>(MuGL::GetProcAddress("glGenerateMipmap"));
+    if (AtLeastGLVersion(major, minor, 4, 6) ||
+        HasGLExtension("GL_EXT_texture_filter_anisotropic", fn_glGetStringi, numExtensions) ||
+        HasGLExtension("GL_ARB_texture_filter_anisotropic", fn_glGetStringi, numExtensions))
+    {
+        glGetFloatv(kMaxTextureMaxAnisotropy, &g_Caps.maxTextureAnisotropy);
+    }
 
     GLint maxBlockSize = 0;
     glGetIntegerv(GL_MAX_UNIFORM_BLOCK_SIZE, &maxBlockSize);
@@ -177,6 +192,8 @@ void Shutdown()
     // GL context teardown stays in Winmain.cpp (SDL_GL_DeleteContext) until
     // device ownership itself moves behind RHI -- nothing owned here to release.
     g_Initialized = false;
+    g_Caps = Caps{};
+    g_GenerateMipmap = nullptr;
 }
 
 void BeginFrame()
@@ -1234,10 +1251,39 @@ void DrawIndexed(Topology topology, uint32_t indexCount, uint32_t firstIndex)
 // glGenTextures/glDeleteTextures/glTexImage2D/glTexSubImage2D/glTexParameteri are all GL 1.1/1.3
 // core (exported directly by opengl32.dll), same as glBindTexture in BindState.cpp -- no
 // SDL_GL_GetProcAddress loading needed here.
+void EnableMipFiltering(int width, int height)
+{
+    if (!g_GenerateMipmap)
+        return;
+
+    g_GenerateMipmap(GL_TEXTURE_2D);
+#if !MU_PLATFORM_MOBILE
+    if (width > 1 || height > 1)
+    {
+        GLint nextLevelWidth = 0;
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 1, GL_TEXTURE_WIDTH, &nextLevelWidth);
+        if (nextLevelWidth != std::max(1, width / 2))
+            return;  // keep the uploaded base level usable if mip allocation failed
+    }
+#else
+    (void)width;
+    (void)height;
+#endif
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    if (g_Caps.maxTextureAnisotropy > 1.0f)
+        glTexParameterf(GL_TEXTURE_2D, kTextureMaxAnisotropy, std::min(kHDAnisotropy, g_Caps.maxTextureAnisotropy));
+}
+
 TextureHandle CreateTexture(const TextureDesc& desc, const void* initialPixelsRGBA)
 {
+    const int limit = g_Caps.maxTextureSize;
+    if (!g_Initialized || desc.width <= 0 || desc.height <= 0 || desc.width > limit || desc.height > limit)
+        return {};
+
     GLuint id = 0;
     glGenTextures(1, &id);
+    if (id == 0)
+        return {};
     BindTexture2D(0, id);
 
     const GLint filter = (desc.filter == TexFilter::Linear) ? GL_LINEAR : GL_NEAREST;
@@ -1248,6 +1294,23 @@ TextureHandle CreateTexture(const TextureDesc& desc, const void* initialPixelsRG
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
 
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, desc.width, desc.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, initialPixelsRGBA);
+
+#if !MU_PLATFORM_MOBILE
+    // A generated texture name is not proof that its backing storage was
+    // allocated. Check the level itself so unrelated pending errors are not
+    // consumed and a failed upload never returns a live-looking handle.
+    GLint uploadedWidth = 0;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &uploadedWidth);
+    if (uploadedWidth != desc.width)
+    {
+        DestroyTexture(TextureHandle{id});
+        return {};
+    }
+
+#endif
+
+    if (desc.mipmaps)
+        EnableMipFiltering(desc.width, desc.height);
 
     return TextureHandle{id};
 }
