@@ -76,6 +76,47 @@ public sealed class ScopeAppearanceCacheTests
         }
     }
 
+    [Test]
+    public async Task InvalidationCannotLoseARaceWithTheColdEncoderAsync()
+    {
+        foreach (var format in Formats())
+        {
+            var data = new Appearance();
+            data.Add(0, 1, 1);
+            using var readOld = new System.Threading.ManualResetEventSlim();
+            using var changing = new System.Threading.ManualResetEventSlim();
+            using var resume = new System.Threading.ManualResetEventSlim();
+            int first = 0;
+            data.ReadHook = () =>
+            {
+                var snapshot = data.Items.ToArray();
+                if (System.Threading.Interlocked.Exchange(ref first, 1) == 0)
+                {
+                    readOld.Set();
+                    Assert.That(resume.Wait(TimeSpan.FromSeconds(10)), Is.True);
+                }
+
+                return snapshot;
+            };
+
+            var old = new byte[format.NeededSpace];
+            var encoder = Task.Run(() => format.WriteAppearanceData(old, data, true));
+            Assert.That(readOld.Wait(TimeSpan.FromSeconds(10)), Is.True);
+            var change = Task.Run(() =>
+            {
+                data.Items.Clear();
+                data.Add(0, 1, 7);
+                changing.Set();
+                data.Changed();
+            });
+            Assert.That(changing.Wait(TimeSpan.FromSeconds(10)), Is.True);
+            resume.Set();
+            await Task.WhenAll(encoder, change);
+            data.ReadHook = null;
+            Check(format, data);
+        }
+    }
+
     private static IAppearanceSerializer[] Formats()
         => [new AppearanceSerializer(), new AppearanceSerializerExtended(), new AppearanceSerializer075(),
             new AppearanceSerializer095()];
@@ -97,6 +138,8 @@ public sealed class ScopeAppearanceCacheTests
 
         internal int Reads;
 
+        internal Func<IEnumerable<ItemAppearance>>? ReadHook;
+
         public event EventHandler? AppearanceChanged;
 
         public CharacterClass? CharacterClass { get; } = new Basic.CharacterClass { Number = 4 };
@@ -112,7 +155,7 @@ public sealed class ScopeAppearanceCacheTests
             get
             {
                 System.Threading.Interlocked.Increment(ref this.Reads);
-                return this.Items;
+                return this.ReadHook?.Invoke() ?? this.Items;
             }
         }
 

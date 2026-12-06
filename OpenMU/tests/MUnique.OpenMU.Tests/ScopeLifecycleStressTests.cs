@@ -28,13 +28,14 @@ public sealed class ScopeLifecycleStressTests
             monsters[i] = await scene.MonsterAsync(new(24, 40));
         }
 
+        var killer = new SpatialLoadBenchmark.Fighter(scene.Map, new(16, 40), 8);
         var jobs = new List<Task>();
         for (int i = 0; i < players.Length; i++)
         {
             var player = players[i];
             var monster = monsters[i];
             jobs.Add(Task.Run(() => MovePlayerAsync(player, scene.Map, second)));
-            jobs.Add(Task.Run(() => MoveMonsterAsync(monster, scene.Map)));
+            jobs.Add(Task.Run(() => MoveMonsterAsync(monster, scene.Map, killer)));
         }
 
         await Task.WhenAll(jobs).WaitAsync(TimeSpan.FromMinutes(3));
@@ -84,13 +85,16 @@ public sealed class ScopeLifecycleStressTests
         }
     }
 
-    private static async Task MoveMonsterAsync(Monster monster, GameMap map)
+    private static async Task MoveMonsterAsync(Monster monster, GameMap map, IAttacker killer)
     {
         var gate = new AsyncLock();
         for (int step = 0; step < 5000; step++)
         {
             if (step % 17 == 0)
             {
+                await monster.ReflectDamageAsync(killer, 110);
+                Assert.That(monster.IsAlive, Is.False);
+                monster.CancelRespawn();
                 await map.InitRespawnAsync(monster);
                 monster.Initialize();
                 await map.AddAsync(monster);

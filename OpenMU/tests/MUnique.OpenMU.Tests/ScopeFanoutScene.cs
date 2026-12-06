@@ -61,6 +61,7 @@ internal sealed class ScopeFanoutScene
         manager.RegisterPlugIn<IItemSerializer, ItemSerializer>();
         manager.RegisterPlugIn<IObjectMovedPlugIn, ObjectMovedPlugIn>();
         manager.RegisterPlugIn<IShowHitPlugIn, ShowHitPlugIn>();
+        manager.RegisterPlugIn<IObjectGotKilledPlugIn, ObjectGotKilledPlugIn>();
     }
 
     internal async Task<(RemotePlayer Player, SinkConnection Sink)> PlayerAsync(Point position, bool capture = false)
@@ -96,10 +97,14 @@ internal sealed class ScopeFanoutScene
 
     internal async Task<Monster> MonsterAsync(Point point)
     {
-        var definition = new Basic.MonsterDefinition { Number = 73, ObjectKind = NpcObjectKind.Monster };
+        var definition = new Basic.MonsterDefinition
+        {
+            Number = 73, ObjectKind = NpcObjectKind.Monster, RespawnDelay = TimeSpan.FromHours(1),
+        };
         var spawn = new MonsterSpawnArea
         {
             X1 = point.X, X2 = point.X, Y1 = point.Y, Y2 = point.Y, MaximumHealthOverride = 100,
+            SpawnTrigger = SpawnTrigger.Automatic, MonsterDefinition = definition, GameMap = this.Map.Definition,
         };
         var monster = new Monster(spawn, definition, this.Map, NullDropGenerator.Instance,
             new NullMonsterIntelligence(), this.Game.PlugInManager, this.Game.PathFinderPool);

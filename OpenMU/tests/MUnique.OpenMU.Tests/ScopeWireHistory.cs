@@ -13,7 +13,13 @@ internal static class ScopeWireHistory
         int leaves = 0;
         foreach (var frame in ScopeWireContractTests.Split(wire))
         {
-            if (frame[0] == 0xC1 && frame[2] == MapObjectOutOfScopeRef.Code)
+            if (frame[0] == 0xC1 && frame[2] == ObjectGotKilledRef.Code)
+            {
+                var kill = (ObjectGotKilledRef)frame.AsSpan();
+                Assert.That(known.Remove(kill.KilledId), Is.True, $"Death before enter {kill.KilledId}");
+                leaves++;
+            }
+            else if (frame[0] == 0xC1 && frame[2] == MapObjectOutOfScopeRef.Code)
             {
                 var outFrame = (MapObjectOutOfScopeRef)frame.AsSpan();
                 for (int i = 0; i < outFrame.ObjectCount; i++)
