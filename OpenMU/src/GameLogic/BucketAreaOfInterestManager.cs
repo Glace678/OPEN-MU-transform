@@ -206,14 +206,28 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             entered?.Remove(self);
         }
 
+        if (left is not { Count: > 0 } && entered is not { Count: > 0 })
+        {
+            return;
+        }
+
+        batch ??= new();
+        if (ScopeMailbox.TryGet(viewer, out var mailbox))
+        {
+            var map = (viewer as ILocateable)?.CurrentMap;
+            mailbox!.Post(batch, new(left ?? [], entered ?? [], map, Silent: next.Length == 0));
+            return;
+        }
+
+        // Existing observers keep the original API and leave-before-enter callback order.
         if (left is { Count: > 0 })
         {
-            (batch ??= new()).Post(viewer, AoiDelivery.Kind.Left, group: [.. left]);
+            batch.Post(viewer, AoiDelivery.Kind.Left, group: [.. left]);
         }
 
         if (entered is { Count: > 0 })
         {
-            (batch ??= new()).Post(viewer, AoiDelivery.Kind.Entered, group: [.. entered]);
+            batch.Post(viewer, AoiDelivery.Kind.Entered, group: [.. entered]);
         }
     }
 
@@ -257,7 +271,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             {
                 if (!(newViews?.Contains(view) ?? false))
                 {
-                    (batch ??= new()).Post(view, AoiDelivery.Kind.Removed, obj);
+                    PostMovement(ref batch, view, obj, false);
                 }
             }
         }
@@ -268,11 +282,26 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             {
                 if (!(oldViews?.Contains(view) ?? false))
                 {
-                    (batch ??= new()).Post(view, AoiDelivery.Kind.Added, obj);
+                    PostMovement(ref batch, view, obj, true);
                 }
             }
         }
 
         return batch;
+    }
+
+    private static void PostMovement(ref AoiDelivery? batch, IBucketMapObserver viewer, ILocateable obj, bool added)
+    {
+        batch ??= new();
+        if (!ScopeMailbox.TryGet(viewer, out var mailbox))
+        {
+            batch.Post(viewer, added ? AoiDelivery.Kind.Added : AoiDelivery.Kind.Removed, obj);
+            return;
+        }
+
+        var items = ScopeSingleton<ILocateable>.Of(obj);
+        var map = (viewer as ILocateable)?.CurrentMap;
+        var notice = added ? new ScopeNotice([], items, map, Fresh: true) : new ScopeNotice(items, [], map);
+        mailbox!.Post(batch, notice);
     }
 }

@@ -1,32 +1,28 @@
-﻿// <copyright file="ObserverToWorldViewAdapter.cs" company="MUnique">
+// <copyright file="ObserverToWorldViewAdapter.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// Entry: a FIFO applies a complete observer delta, including both directions of each subscription.
+// Clear is a generation barrier. No map/collection lock spans a target callback or packet write.
 namespace MUnique.OpenMU.GameLogic;
 
-using System.Diagnostics;
 using MUnique.OpenMU.GameLogic.NPC;
 using MUnique.OpenMU.GameLogic.Views.World;
-using Nito.AsyncEx;
 
-/// <summary>
-/// Adapts the incoming calls from the <see cref="IBucketMapObserver"/> to the available view plugins.
-/// </summary>
+/// <summary>Adapts atomic map scope changes to the recipient's protocol and observable edges.</summary>
 public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObserver
 {
-    private readonly AsyncReaderWriterLock _observingLock = new();
-    private readonly ISet<IObservable> _observingObjects = new HashSet<IObservable>();
+    private readonly HashSet<ILocateable> _observingObjects = new(ReferenceEqualityComparer.Instance);
     private readonly IWorldObserver _adaptee;
+    private readonly ScopeMailbox _mailbox;
+    private readonly ScopeViewDelta _delta = new();
 
-    /// <summary>
-    /// Initializes a new instance of the <see cref="ObserverToWorldViewAdapter" /> class.
-    /// </summary>
-    /// <param name="adaptee">The adaptee.</param>
-    /// <param name="infoRange">The information range.</param>
+    /// <summary>Initializes the recipient and the distance covered by its observed buckets.</summary>
     public ObserverToWorldViewAdapter(IWorldObserver adaptee, int infoRange)
     {
         this._adaptee = adaptee;
         this.InfoRange = infoRange;
+        this._mailbox = new(this, adaptee);
     }
 
     /// <inheritdoc/>
@@ -36,294 +32,125 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
     public IList<Bucket<ILocateable>> ObservingBuckets { get; } = new ObservedBucketList();
 
     /// <inheritdoc/>
-    public async ValueTask LocateableAddedAsync(ILocateable item)
-    {
-        if (this.IsDisposed || this.IsDisposing)
-        {
-            return;
-        }
-
-        if (!item.IsActive())
-        {
-            return;
-        }
-
-        bool shouldObserve = false;
-        IObservable? observableToSubscribe = null;
-        using (await this._observingLock.WriterLockAsync().ConfigureAwait(false))
-        {
-            if (this.IsDisposed || this.IsDisposing)
-            {
-                return;
-            }
-
-            if (item is IObservable observable and not Player { IsInvisible: true })
-            {
-                if (!this._observingObjects.Add(observable))
-                {
-                    return;
-                }
-
-                observableToSubscribe = observable;
-            }
-
-            shouldObserve = true;
-        }
-
-        if (!shouldObserve)
-        {
-            return;
-        }
-
-        if (observableToSubscribe is not null)
-        {
-            await this.SyncObserverAsync(observableToSubscribe).ConfigureAwait(false);
-        }
-
-        if (item is Player { IsInvisible: false } player)
-        {
-            await this._adaptee.InvokeViewPlugInAsync<INewPlayersInScopePlugIn>(p => p.NewPlayersInScopeAsync(
-                player.GetAsEnumerable())).ConfigureAwait(false);
-        }
-        else if (item is NonPlayerCharacter npc)
-        {
-            await this._adaptee.InvokeViewPlugInAsync<INewNpcsInScopePlugIn>(p => p.NewNpcsInScopeAsync(
-                npc.GetAsEnumerable())).ConfigureAwait(false);
-        }
-        else if (item is DroppedItem droppedItem)
-        {
-            await this._adaptee.InvokeViewPlugInAsync<IShowDroppedItemsPlugIn>(p => p.ShowDroppedItemsAsync(
-                droppedItem.GetAsEnumerable(), true)).ConfigureAwait(false);
-        }
-        else if (item is DroppedMoney droppedMoney)
-        {
-            await this._adaptee.InvokeViewPlugInAsync<IShowMoneyDropPlugIn>(p => p.ShowMoneyAsync(droppedMoney.Id, true,
-                droppedMoney.Amount, droppedMoney.Position)).ConfigureAwait(false);
-        }
-        else
-        {
-            // no action required.
-        }
-
-    }
+    public ValueTask LocateableAddedAsync(ILocateable item)
+        => this._mailbox.Submit(new([], ScopeSingleton<ILocateable>.Of(item), Fresh: true));
 
     /// <inheritdoc/>
-    public async ValueTask LocateableRemovedAsync(ILocateable item)
-    {
-        if (this.IsDisposed || this.IsDisposing)
-        {
-            return;
-        }
-
-        if (Equals(item, this._adaptee))
-        {
-            return; // we are always observing ourselves
-        }
-
-        IObservable? observableToUnsubscribe = null;
-        using (await this._observingLock.WriterLockAsync().ConfigureAwait(false))
-        {
-            if (this.IsDisposed || this.IsDisposing)
-            {
-                return;
-            }
-
-            if (item is IObservable observable && this._observingObjects.Remove(observable))
-            {
-                observableToUnsubscribe = observable;
-            }
-        }
-
-        if (observableToUnsubscribe is not null)
-        {
-            await this.SyncObserverAsync(observableToUnsubscribe).ConfigureAwait(false);
-        }
-
-        if (item is DroppedItem || item is DroppedMoney)
-        {
-            await this._adaptee.InvokeViewPlugInAsync<IDroppedItemsDisappearedPlugIn>(
-                p => p.DroppedItemsDisappearedAsync(item.GetAsEnumerable().Select(i => i.Id))).ConfigureAwait(false);
-        }
-        else if (item.IsActive())
-        {
-            await this._adaptee.InvokeViewPlugInAsync<IObjectsOutOfScopePlugIn>(p => p.ObjectsOutOfScopeAsync(
-                item.GetAsEnumerable())).ConfigureAwait(false);
-        }
-    }
+    public ValueTask LocateableRemovedAsync(ILocateable item)
+        => this._mailbox.Submit(new(ScopeSingleton<ILocateable>.Of(item), []));
 
     /// <inheritdoc/>
-    public async ValueTask LocateablesOutOfScopeAsync(IEnumerable<ILocateable> oldObjects)
-    {
-        if (this.IsDisposed || this.IsDisposing)
-        {
-            return;
-        }
-
-        List<ILocateable> oldItems;
-        using (await this._observingLock.WriterLockAsync().ConfigureAwait(false))
-        {
-            if (this.IsDisposed || this.IsDisposing)
-            {
-                return;
-            }
-
-            oldItems = oldObjects.Where(o => !ReferenceEquals(o, this._adaptee)).ToList();
-            oldItems
-                .OfType<IObservable>()
-                .ForEach(item => this._observingObjects.Remove(item));
-        }
-
-        await oldItems
-            .OfType<IObservable>()
-            .ForEachAsync(this.SyncObserverAsync)
-            .ConfigureAwait(false);
-
-        if (this._adaptee is IHasBucketInformation { NewBucket: null })
-        {
-            // adaptee (player) left the map or disconnected; it's not required to update the view
-        }
-        else
-        {
-            var droppedItems = oldItems.Where(item => item is DroppedItem || item is DroppedMoney).ToList();
-            var nonItems = oldItems.Except(droppedItems).WhereActive().ToList();
-            if (nonItems.Count > 0)
-            {
-                await this._adaptee.InvokeViewPlugInAsync<IObjectsOutOfScopePlugIn>(p => p.ObjectsOutOfScopeAsync(
-                    nonItems)).ConfigureAwait(false);
-            }
-
-            if (droppedItems.Count > 0)
-            {
-                await this._adaptee.InvokeViewPlugInAsync<IDroppedItemsDisappearedPlugIn>(
-                    p => p.DroppedItemsDisappearedAsync(droppedItems.Select(item => item.Id))).ConfigureAwait(false);
-            }
-        }
-    }
+    public ValueTask LocateablesOutOfScopeAsync(IEnumerable<ILocateable> oldObjects)
+        => this._mailbox.Submit(new(Snapshot(oldObjects), []));
 
     /// <inheritdoc/>
-    public async ValueTask NewLocateablesInScopeAsync(IEnumerable<ILocateable> newObjects)
+    public ValueTask NewLocateablesInScopeAsync(IEnumerable<ILocateable> newObjects)
+        => this._mailbox.Submit(new([], Snapshot(newObjects)));
+
+    internal ValueTask ClearObservingObjectsListAsync() => this._mailbox.Submit(new([], [], Clear: true));
+
+    internal async ValueTask DeliverAsync(ScopeNotice notice)
     {
+        if (notice.Clear)
+        {
+            await this.ClearEdgesAsync().ConfigureAwait(false);
+            return;
+        }
+
         if (this.IsDisposed || this.IsDisposing)
         {
             return;
         }
 
-        IEnumerable<IObservable> newItems;
-        using (await this._observingLock.WriterLockAsync())
+        // The mailbox is the sole writer: this non-awaiting section commits both halves together.
+        try
         {
-            if (this.IsDisposed || this.IsDisposing) { return; }
-            newItems = newObjects.Where(item => item.IsActive() && item is not Player { IsInvisible: true })
-                .OfType<IObservable>().Where(item => !this._observingObjects.Contains(item)).ToList();
-            newItems.ForEach(item => this._observingObjects.Add(item));
-        }
-
-        await newItems.ForEachAsync(this.SyncObserverAsync).ConfigureAwait(false);
-
-        var players = newItems.OfType<Player>().WhereActive().WhereNotInvisible();
-        if (players.Any())
-        {
-            await this._adaptee.InvokeViewPlugInAsync<INewPlayersInScopePlugIn>(p => p.NewPlayersInScopeAsync(players,
-                false)).ConfigureAwait(false);
-        }
-
-        var npcs = newItems.OfType<NonPlayerCharacter>().WhereActive();
-
-        if (npcs.Any())
-        {
-            await this._adaptee.InvokeViewPlugInAsync<INewNpcsInScopePlugIn>(p => p.NewNpcsInScopeAsync(npcs, false)).ConfigureAwait(false);
-        }
-
-        var droppedItems = newObjects.OfType<DroppedItem>();
-        if (droppedItems.Any())
-        {
-            await this._adaptee.InvokeViewPlugInAsync<IShowDroppedItemsPlugIn>(p => p.ShowDroppedItemsAsync(
-                droppedItems, false)).ConfigureAwait(false);
-        }
-
-        var droppedMoney = newObjects.OfType<DroppedMoney>();
-        foreach (var money in droppedMoney)
-        {
-            await this._adaptee.InvokeViewPlugInAsync<IShowMoneyDropPlugIn>(p => p.ShowMoneyAsync(money.Id, false,
-                money.Amount, money.Position)).ConfigureAwait(false);
-        }
-
-
-    }
-
-    /// <summary>
-    /// Clears the observing object list.
-    /// </summary>
-    internal async ValueTask ClearObservingObjectsListAsync()
-    {
-        List<IObservable> previousObservables;
-        using (await this._observingLock.WriterLockAsync().ConfigureAwait(false))
-        {
-            if (this._observingObjects.Count == 0)
+            this.CollectDepartures(notice.Left);
+            this.CollectArrivals(notice);
+            await this._delta.SyncEdgesAsync(this._adaptee).ConfigureAwait(false);
+            if (!notice.Silent && this.OnMap(notice.Map))
             {
-                return;
+                await this._delta.PublishAsync(this._adaptee, notice.Fresh).ConfigureAwait(false);
             }
-
-            previousObservables = this._observingObjects.ToList();
-            this._observingObjects.Clear();
         }
-
-        foreach (var observable in previousObservables)
+        finally
         {
-            if (!Equals(observable, this._adaptee))
-            {
-                try
-                {
-                    await this.SyncObserverAsync(observable).ConfigureAwait(false);
-                }
-                catch (ObjectDisposedException)
-                {
-                }
-            }
+            this._delta.Reset();
         }
     }
 
     /// <inheritdoc/>
     protected override async ValueTask DisposeAsyncCore()
     {
-        if (this.ObservingBuckets.Count > 0)
-        {
-            Debug.Fail($"ObservingBuckets not empty when this instance is disposed. Count: {this.ObservingBuckets.Count}. Maybe observer wasn't correctly removed from the game map.");
-            this.ObservingBuckets.Clear();
-        }
-
+        this.ObservingBuckets.Clear();
         await this.ClearObservingObjectsListAsync().ConfigureAwait(false);
-
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
 
-    // Never nest our observer lock with the target's lock. A clear/dispose outside the FIFO
-    // can interleave with an add: repair the reverse edge if its desired state changed.
-    private async ValueTask SyncObserverAsync(IObservable target)
+    private static IReadOnlyList<ILocateable> Snapshot(IEnumerable<ILocateable> source)
+        => source as ILocateable[] ?? source.ToArray();
+
+    private bool OnMap(GameMap? map) => map is null || this._adaptee is not Player p || ReferenceEquals(p.CurrentMap, map);
+
+    private void CollectDepartures(IReadOnlyList<ILocateable> objects)
     {
-        while (true)
+        for (int i = 0; i < objects.Count; i++)
         {
-            bool desired;
-            using (await this._observingLock.ReaderLockAsync().ConfigureAwait(false))
+            var item = objects[i];
+            if (!ReferenceEquals(item, this._adaptee) && this._observingObjects.Remove(item))
             {
-                desired = this._observingObjects.Contains(target);
+                this._delta.Remove(item);
+            }
+        }
+    }
+
+    private void CollectArrivals(ScopeNotice notice)
+    {
+        if (!this.OnMap(notice.Map))
+        {
+            return;
+        }
+
+        for (int i = 0; i < notice.Entered.Count; i++)
+        {
+            var item = notice.Entered[i];
+            bool self = ReferenceEquals(item, this._adaptee);
+            if (!item.IsActive() || (!self && item is Player { IsInvisible: true }))
+            {
+                continue;
             }
 
-            if (desired)
+            if (this._observingObjects.Add(item))
             {
-                await target.AddObserverAsync(this._adaptee).ConfigureAwait(false);
+                this._delta.Add(item);
             }
-            else
+        }
+    }
+
+    private async ValueTask ClearEdgesAsync()
+    {
+        foreach (var item in this._observingObjects)
+        {
+            if (item is not IObservable target || (ReferenceEquals(item, this._adaptee) && !this.IsDisposing))
+            {
+                continue;
+            }
+
+            try
             {
                 await target.RemoveObserverAsync(this._adaptee).ConfigureAwait(false);
             }
-
-            using (await this._observingLock.ReaderLockAsync().ConfigureAwait(false))
+            catch (ObjectDisposedException)
             {
-                if (desired == this._observingObjects.Contains(target))
-                {
-                    return;
-                }
+                // Disposed targets already released their observers.
             }
+        }
+
+        bool keepSelf = !this.IsDisposing && this._adaptee is ILocateable self && this._observingObjects.Contains(self);
+        this._observingObjects.Clear();
+        if (keepSelf)
+        {
+            this._observingObjects.Add((ILocateable)this._adaptee);
         }
     }
 }
