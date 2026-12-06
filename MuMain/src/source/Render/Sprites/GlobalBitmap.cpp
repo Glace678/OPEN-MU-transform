@@ -1,15 +1,15 @@
 // 职责：解码、登记与回收旧式位图和 HD 替代纹理。
-// 入口：OpenJpeg、DecodeJpeg、RegisterTexture。
+// 入口：LoadImage/LoadImages 按序提交，PrepareBitmap 在 CPU 端解码，RegisterTexture 负责上传。
 // 上游：素材路径解析与 HD 层提供编码字节。
 // 下游：TurboJPEG 解码，RHI 上传 RGBA8。
 // 不变量：JPEG 上传四通道但仍标记 Components=3，保留加色混合分支。
-// GlobalBitmap.cpp: implementation of the CGlobalBitmap class.
-//
-//////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
 #include "Core/Platform/BundledFonts.h"
 #include "turbojpeg.h"
+#include "Render/Sprites/OrderedTextureDecode.h"
+#include "Render/Sprites/TextureBatchCost.h"
+#include <set>
 #include "Render/Sprites/GlobalBitmap.h"
 #include "Render/RHI/RHI.h"
 #include "Render/HD/HDClientAsset.h"
@@ -62,16 +62,6 @@ public:
 private:
     tjhandle handle;
 };
-
-void ReportTurboError(const wchar_t* context)
-{
-    const char* message = tjGetErrorStr();
-    if (message == nullptr)
-    {
-        message = "Unknown TurboJPEG error";
-    }
-    g_ErrorReport.Write(L"[TurboJPEG] %ls: %hs", context, message);
-}
 
 int PaddedTextureDimension(int value, int softwareLimit)
 {
@@ -463,7 +453,6 @@ void CGlobalBitmap::Init()
 {
     m_uiAlternate          = 0;
     m_uiTextureIndexStream = BITMAP_NONAMED_TEXTURES_BEGIN;
-    m_usedTextureMemory    = 0;
 }
 
 GLuint CGlobalBitmap::LoadImage(const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode)
@@ -495,52 +484,64 @@ GLuint CGlobalBitmap::LoadImage(const std::wstring& filename, GLuint uiFilter, G
 }
 bool CGlobalBitmap::LoadImage(GLuint uiBitmapIndex, const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode)
 {
-    unsigned int UICLAMP  = GL_CLAMP_TO_EDGE;
-    unsigned int UIREPEAT = GL_REPEAT;
+    BitmapLoadRequest request{uiBitmapIndex, filename, uiFilter, uiWrapMode};
+    if (PrepareSlot(request) == SlotState::Reused)
+        return true;
+    return UploadPrepared(request, PrepareBitmap(request, true));
+}
 
-    if (uiWrapMode != UICLAMP && uiWrapMode != UIREPEAT)
+CGlobalBitmap::SlotState CGlobalBitmap::PrepareSlot(const BitmapLoadRequest& request)
+{
+    const auto slot = m_mapBitmap.find(request.index);
+    if (slot == m_mapBitmap.end() || slot->second->Ref == 0)
+        return SlotState::NeedsPixels;
+
+    auto& bitmap = *slot->second;
+    if (_wcsicmp(bitmap.FileName, request.filename.c_str()) == 0)
     {
-#ifdef _DEBUG
-        static unsigned int uiCnt2 = 0;
-        int                 iBuff;
-        iBuff = 0;
-
-        wchar_t szDebugOutput[256];
-
-        iBuff = iBuff + mu_swprintf(iBuff + szDebugOutput, L"%d. Call No CLAMP & No REPEAT. \n", uiCnt2++);
-        OutputDebugString(szDebugOutput);
-#endif
+        ++bitmap.Ref;
+        return SlotState::Reused;
     }
 
-    auto mi = m_mapBitmap.find(uiBitmapIndex);
-    if (mi != m_mapBitmap.end())
+    g_ErrorReport.Write(L"File not found %ls (%d)->%ls\r\n", bitmap.FileName, request.index, request.filename.c_str());
+    UnloadImage(request.index, true);
+    return SlotState::NeedsPixels;
+}
+
+std::size_t CGlobalBitmap::LoadImages(std::span<const BitmapLoadRequest> requests, unsigned workers)
+{
+    // Shared indexes can replace each other or increment a reference. Do not speculate across them.
+    std::set<GLuint> indexes;
+    bool repeated = false;
+    std::vector<bool> reuse(requests.size());
+    std::size_t coldCount = 0;
+    for (std::size_t i = 0; i < requests.size(); ++i)
     {
-        BITMAP_t* pBitmap = mi->second.get();
-        if (pBitmap->Ref > 0)
+        const auto& request = requests[i];
+        repeated |= !indexes.insert(request.index).second;
+        const auto slot = m_mapBitmap.find(request.index);
+        reuse[i] = slot != m_mapBitmap.end() && slot->second->Ref > 0 &&
+                   _wcsicmp(slot->second->FileName, request.filename.c_str()) == 0;
+        coldCount += !reuse[i];
+    }
+    const auto cold = [&](std::size_t i) { return !reuse[i]; };
+    if (repeated || !Render::Sprites::WorthParallelDecode(requests, cold, coldCount, workers))
+    {
+        for (std::size_t i = 0; i < requests.size(); ++i)
         {
-            if (0 == _wcsicmp(pBitmap->FileName, filename.c_str()))
-            {
-                pBitmap->Ref++;
-                return true;
-            }
-            else
-            {
-                g_ErrorReport.Write(L"File not found %ls (%d)->%ls\r\n", pBitmap->FileName, uiBitmapIndex,
-                                    filename.c_str());
-                UnloadImage(uiBitmapIndex, true);
-            }
+            const auto& r = requests[i];
+            if (!LoadImage(r.index, r.filename, r.filter, r.wrap))
+                return i;
         }
+        return requests.size();
     }
 
-    std::wstring ext;
-    SplitExt(filename, ext, false);
-
-    if (0 == _wcsicmp(ext.c_str(), L"jpg"))
-        return OpenJpegTurbo(uiBitmapIndex, filename, uiFilter, uiWrapMode);
-    else if (0 == _wcsicmp(ext.c_str(), L"tga"))
-        return OpenTga(uiBitmapIndex, filename, uiFilter, uiWrapMode);
-
-    return false;
+    // Device caps and HD configuration stay unchanged until the owner joins all workers.
+    auto decode = [&](std::size_t i) { return reuse[i] ? BitmapPtr{} : PrepareBitmap(requests[i], true); };
+    auto upload = [&](std::size_t i, BitmapPtr pixels) {
+        return PrepareSlot(requests[i]) == SlotState::Reused || UploadPrepared(requests[i], std::move(pixels));
+    };
+    return Render::Sprites::DecodeInOrder<BitmapPtr>(requests.size(), workers, decode, upload);
 }
 void CGlobalBitmap::UnloadImage(GLuint uiBitmapIndex, bool bForce)
 {
@@ -555,13 +556,6 @@ void CGlobalBitmap::UnloadImage(GLuint uiBitmapIndex, bool bForce)
             // DXP-12: RHI::DestroyTexture invalidates BindState's texture cache internally
             // (matches BindState.h's documented contract -- see RHI_GL.cpp's DestroyTexture).
             RHI::DestroyTexture(RHI::TextureHandle{pBitmap->TextureNumber});
-
-            // DXP-12: BufferStorage.size() (actual allocated bytes), not Width*Height*Components --
-            // Components is a blend-mode semantic flag now decoupled from real buffer byte layout
-            // for JPEG-sourced bitmaps (stays 3 even though the RHI-uploaded buffer is 4
-            // bytes/pixel, see OpenJpegTurbo's comment), so it would under-count the decrement here.
-            const auto memoryUsed = static_cast<std::uint64_t>(pBitmap->BufferStorage.size());
-            m_usedTextureMemory -= memoryUsed;
 
             m_mapBitmap.erase(mi);
 
@@ -670,7 +664,11 @@ BITMAP_t* CGlobalBitmap::FindTextureByName(const std::wstring& name)
 
 std::uint64_t CGlobalBitmap::GetUsedTextureMemory() const
 {
-    return m_usedTextureMemory;
+    // The font atlas owner may grow its backing after upload.
+    std::uint64_t bytes = 0;
+    for (const auto& entry : m_mapBitmap)
+        bytes += entry.second->BufferStorage.size();
+    return bytes;
 }
 size_t CGlobalBitmap::GetNumberOfTexture() const
 {
@@ -712,39 +710,35 @@ GLuint CGlobalBitmap::FindAvailableTextureIndex(GLuint uiSeed)
     return uiSeed + 1;
 }
 
-bool CGlobalBitmap::OpenJpegTurbo(GLuint uiBitmapIndex, const std::wstring& filename, GLuint uiFilter,
-                                  GLuint uiWrapMode)
+CGlobalBitmap::BitmapPtr CGlobalBitmap::PrepareBitmap(const BitmapLoadRequest& request, bool allowHd)
 {
-    return OpenPackedTexture(uiBitmapIndex, filename, uiFilter, uiWrapMode, true);
-}
-
-bool CGlobalBitmap::OpenPackedTexture(GLuint index, const std::wstring& filename, GLuint filter,
-                                     GLuint wrapMode, bool jpeg)
-{
+    const auto& filename = request.filename;
     const auto dot = filename.find_last_of(L'.');
     const auto separator = filename.find_last_of(L"/\\");
     if (dot == std::wstring::npos || (separator != std::wstring::npos && dot < separator))
-        return false;
+        return {};
+    const bool jpeg = _wcsicmp(filename.c_str() + dot, L".jpg") == 0;
+    if (!jpeg && _wcsicmp(filename.c_str() + dot, L".tga") != 0)
+        return {};
     const auto containerName = filename.substr(0, dot) + (jpeg ? L".OZJ" : L".OZT");
     const auto source = Render::HD::SourcePath(containerName);
     const auto original = Render::HD::ReadOriginal(source);
     if (original.empty())
-        return false;
+        return {};
 
     const auto kind = jpeg ? mu::hd::AssetKind::Ozj : mu::hd::AssetKind::Ozt;
     auto decode = [&](std::span<const std::uint8_t> bytes, bool remastered) {
-        const auto actualFilter = remastered ? GL_LINEAR : filter;
-        return jpeg ? DecodeJpeg(index, filename, actualFilter, wrapMode, bytes, original, remastered)
-                    : DecodeTga(index, filename, actualFilter, wrapMode, bytes, original, remastered);
+        return jpeg ? DecodeJpeg(request.index, filename, request.wrap, bytes, original, remastered)
+                    : DecodeTga(request.index, filename, request.wrap, bytes, original, remastered);
     };
-    if (!IsMutableBitmap(index))
+    if (allowHd && !IsMutableBitmap(request.index))
     {
         if (const auto hd = Render::HD::TryRemaster(kind, source, original))
         {
             try
             {
-                if (decode(*hd, true))
-                    return true;
+                if (auto pixels = decode(*hd, true))
+                    return pixels;
             }
             catch (const std::bad_alloc&)
             {
@@ -782,15 +776,15 @@ void FillJpegTextureStorage(BITMAP_t& bitmap, const std::vector<unsigned char>& 
 }
 }
 
-bool CGlobalBitmap::DecodeJpeg(GLuint uiBitmapIndex, const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode,
+CGlobalBitmap::BitmapPtr CGlobalBitmap::DecodeJpeg(GLuint uiBitmapIndex, const std::wstring& filename,
+                              GLuint uiWrapMode,
                               std::span<const std::uint8_t> jpegBuf, std::span<const std::uint8_t> original,
                               bool hd)
 {
-    TurboJpegHandle tjHandle;
+    thread_local TurboJpegHandle tjHandle;
     if (!tjHandle.valid())
     {
-        ReportTurboError(L"tjInitDecompress");
-        return false;
+        return {};
     }
 
     const auto originalSize = hd ? JpegDimensions(tjHandle.get(), original) : TextureDimensions{};
@@ -801,29 +795,13 @@ bool CGlobalBitmap::DecodeJpeg(GLuint uiBitmapIndex, const std::wstring& filenam
     const bool fullPeriod = textureClass == HDTextureClass::World && uiWrapMode == GL_REPEAT;
     if (!physical.width || !physical.height ||
         (hd && !PreservesTextureLayout(originalSize, decoded, logical, physical, fullPeriod)))
-        return false;
+        return {};
 
     // Packed OZJ starts with a 24-byte wrapper followed by the JPEG stream.
     const unsigned char* jpegData = jpegBuf.data() + 24;
     const auto jpegSize = static_cast<unsigned long>(jpegBuf.size() - 24);
     const auto [jpegWidth, jpegHeight] = decoded;
     const auto [textureWidth, textureHeight] = physical;
-    std::vector<unsigned char> decompressedBuffer(static_cast<std::size_t>(jpegWidth) *
-                                                  static_cast<std::size_t>(jpegHeight) * 3u);
-    auto decompressResult = tjDecompress2(tjHandle.get(), jpegData, jpegSize, decompressedBuffer.data(), jpegWidth, 0,
-                                          jpegHeight, TJPF_RGB, hd ? TJFLAG_ACCURATEDCT : TJFLAG_FASTDCT);
-    if (decompressResult != 0)
-    {
-        ReportTurboError(L"tjDecompress2");
-        return false;
-    }
-
-    // JPEG may introduce ringing on a faithfully black emissive background.
-    // Only restore source taps that were already exactly black, never a
-    // nonzero dark albedo. This is safe before the draw selects additive mode.
-    if (hd)
-        mu::hd::RestoreAdditiveBlackFromSource(original, decompressedBuffer, jpegWidth, jpegHeight);
-
     auto pNewBitmap = std::make_unique<BITMAP_t>();
 
     pNewBitmap->BitmapIndex = uiBitmapIndex;
@@ -837,10 +815,46 @@ bool CGlobalBitmap::DecodeJpeg(GLuint uiBitmapIndex, const std::wstring& filenam
     pNewBitmap->m_hdHeight = hd ? textureHeight : 0;
     pNewBitmap->Components = 3;
     pNewBitmap->Ref = 1;
-    FillJpegTextureStorage(*pNewBitmap, decompressedBuffer, decoded, physical);
+    const int flags = hd ? TJFLAG_ACCURATEDCT : TJFLAG_FASTDCT;
+    if (hd)
+    {
+        // HD restores only exact black source texels before expanding to RGBA.
+        // Grow once per worker and reuse across the whole batch.
+        thread_local std::vector<unsigned char> rgb;
+        rgb.resize(static_cast<std::size_t>(jpegWidth) * jpegHeight * 3);
+        if (tjDecompress2(tjHandle.get(), jpegData, jpegSize, rgb.data(), jpegWidth, 0, jpegHeight, TJPF_RGB, flags))
+            return {};
+        mu::hd::RestoreAdditiveBlackFromSource(original, rgb, jpegWidth, jpegHeight);
+        FillJpegTextureStorage(*pNewBitmap, rgb, decoded, physical);
+    }
+    else
+    {
+        // TurboJPEG writes opaque alpha directly; the POT border remains zero.
+        pNewBitmap->BufferStorage.resize(static_cast<std::size_t>(textureWidth) * textureHeight * 4);
+        pNewBitmap->Buffer = pNewBitmap->BufferStorage.data();
+        if (tjDecompress2(tjHandle.get(), jpegData, jpegSize, pNewBitmap->Buffer, jpegWidth,
+                          textureWidth * 4, jpegHeight, TJPF_RGBA, flags))
+            return {};
+    }
+    return pNewBitmap;
+}
 
-    return RegisterTexture(uiBitmapIndex, std::move(pNewBitmap), uiFilter, uiWrapMode,
-                           textureClass != HDTextureClass::Sprite);
+bool CGlobalBitmap::UploadPrepared(const BitmapLoadRequest& request, BitmapPtr bitmap)
+{
+    if (!bitmap)
+        return false;
+    const bool hd = bitmap->m_hdWidth != 0;
+    const bool tga = bitmap->Components == 4;
+    const bool mipmaps = hd && HDClass(request.filename) != HDTextureClass::Sprite;
+    const auto filter = hd ? GL_LINEAR : request.filter;
+    if (!RegisterTexture(request.index, std::move(bitmap), filter, request.wrap, mipmaps))
+    {
+        // If the remaster exceeded actual device memory, retry its original once.
+        return hd && UploadPrepared(request, PrepareBitmap(request, false));
+    }
+    if (tga && !g_CoreProfile)
+        glTexEnvf(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    return true;
 }
 
 bool CGlobalBitmap::RegisterTexture(GLuint index, std::unique_ptr<BITMAP_t> bitmap, GLuint filter, GLuint wrapMode,
@@ -865,16 +879,17 @@ bool CGlobalBitmap::RegisterTexture(GLuint index, std::unique_ptr<BITMAP_t> bitm
     }
 
     slot->second->TextureNumber = uploaded.id;
-    m_usedTextureMemory += static_cast<std::uint64_t>(slot->second->BufferStorage.size());
+    // Raw/out-of-enum indexes are used by tools and extensions for CPU readback.
+    if (index > BITMAP_UNKNOWN && index <= BITMAP_NONAMED_TEXTURES_END && !IsMutableBitmap(index))
+    {
+        slot->second->Buffer = nullptr;
+        std::vector<std::uint8_t>().swap(slot->second->BufferStorage);
+    }
     return true;
 }
 
-bool CGlobalBitmap::OpenTga(GLuint uiBitmapIndex, const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode)
-{
-    return OpenPackedTexture(uiBitmapIndex, filename, uiFilter, uiWrapMode, false);
-}
-
-bool CGlobalBitmap::DecodeTga(GLuint uiBitmapIndex, const std::wstring& filename, GLuint uiFilter, GLuint uiWrapMode,
+CGlobalBitmap::BitmapPtr CGlobalBitmap::DecodeTga(GLuint uiBitmapIndex, const std::wstring& filename,
+                             GLuint uiWrapMode,
                              std::span<const std::uint8_t> pakBuffer, std::span<const std::uint8_t> original,
                              bool hd)
 {
@@ -886,7 +901,7 @@ bool CGlobalBitmap::DecodeTga(GLuint uiBitmapIndex, const std::wstring& filename
     const bool fullPeriod = textureClass == HDTextureClass::World && uiWrapMode == GL_REPEAT;
     if (!physical.width || !physical.height ||
         (hd && !PreservesTextureLayout(originalSize, decoded, logical, physical, fullPeriod)))
-        return false;
+        return {};
 
     const auto [nx, ny] = decoded;
     const auto [width, height] = physical;
@@ -930,22 +945,7 @@ bool CGlobalBitmap::DecodeTga(GLuint uiBitmapIndex, const std::wstring& filename
     if (uiBitmapIndex == BITMAP_FONT + 1)
         mu::pixel::ApplyDigitStrip(mu::pixel::GameAtlas(), pNewBitmap->BufferStorage, width, height);
 
-    if (!RegisterTexture(uiBitmapIndex, std::move(pNewBitmap), uiFilter, uiWrapMode,
-                         textureClass != HDTextureClass::Sprite))
-        return false;
-
-    // DXP-08a: GL_TEXTURE_ENV/GL_TEXTURE_ENV_MODE is FFP-only texture-combiner state Core Profile
-    // removes outright (the id=1280 "<target> or <pname> require feature(s) disabled" violation);
-    // the shader path (PassthroughShader/IR::) never reads it, and this resets to GL's own default
-    // (GL_MODULATE) anyway, so it's a no-op on the shader pipeline regardless of profile. Guarded rather
-    // than deleted since this is a rarely-hit texture-load path, not proven dead with the same
-    // exhaustive attribution as the hot-path matrix-stack/color-bridge calls. Stays raw GL --
-    // texture-env is FFP pipeline state, not texture-object state, so it's out of RHI's scope
-    // (RHI.h has no equivalent, deliberately -- see DXP-11 design doc's Q1).
-    if (!g_CoreProfile)
-        glTexEnvf(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-
-    return true;
+    return pNewBitmap;
 }
 
 void CGlobalBitmap::SplitFileName(IN const std::wstring& filepath, OUT std::wstring& filename, bool bIncludeExt)

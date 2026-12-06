@@ -154,4 +154,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     set_tests_properties(ir_indexed_batch_contract PROPERTIES TIMEOUT 90
         WORKING_DIRECTORY "$<TARGET_FILE_DIR:Main>" PASS_REGULAR_EXPRESSION "IR_FRAME_OK"
         ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1;MESA_GL_VERSION_OVERRIDE=3.3")
+
+    add_executable(texture_batch_probe TextureBatchProbe.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(texture_batch_probe PRIVATE MuClient::MuClient)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME texture_batch_residency_and_order
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/TextureBatchContract.py"
+                "$<TARGET_FILE:texture_batch_probe>")
+    set_tests_properties(texture_batch_residency_and_order PROPERTIES TIMEOUT 90
+        ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1;PYTHONDONTWRITEBYTECODE=1")
 endif()

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Data/DataHandler/SceneTextureGroups.h"
 #include "UI/Legacy/UIControls.h"
 #include "Render/Models/ZzzBMD.h"
 #include "Engine/Object/ZzzInfomation.h"
@@ -442,16 +443,10 @@ void OpenPlayers()
     gLoadData.AccessModel(MODEL_GM_CHARACTER, L"Data\\Skill\\", L"youngza");
 }
 
+
 void OpenPlayerTextures()
 {
-    LoadBitmap(L"Player\\hair_r.jpg", BITMAP_HAIR);
-    LoadBitmap(L"Player\\Robe01.jpg", BITMAP_ROBE);
-    LoadBitmap(L"Player\\Robe02.jpg", BITMAP_ROBE + 1);
-    LoadBitmap(L"Player\\Robe03.tga", BITMAP_ROBE + 2);
-    LoadBitmap(L"Player\\DarklordRobe.tga", BITMAP_ROBE + 7);
-    LoadBitmap(L"Item\\msword03.tga", BITMAP_ROBE + 8);
-    LoadBitmap(L"Item\\dl_redwings02.tga", BITMAP_ROBE + 9);
-    LoadBitmap(L"Item\\dl_redwings03.tga", BITMAP_ROBE + 10);
+    SceneTextures::LoadHairGroup();
 
     int nIndex;
 
@@ -1709,12 +1704,7 @@ void OpenItemTextures()
     {
         gLoadData.OpenTexture(MODEL_POTION + 134 + k, L"Item\\InGameShop\\");
     }
-    LoadBitmap(L"Item\\InGameShop\\membership_item_blue.jpg", BITMAP_PACKAGEBOX_BLUE, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Item\\InGameShop\\membership_item_gold.jpg", BITMAP_PACKAGEBOX_GOLD, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Item\\InGameShop\\membership_item_green.jpg", BITMAP_PACKAGEBOX_GREEN, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Item\\InGameShop\\membership_item_pouple.jpg", BITMAP_PACKAGEBOX_PUPLE, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Item\\InGameShop\\membership_item_red.jpg", BITMAP_PACKAGEBOX_RED, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Item\\InGameShop\\membership_item_sky.jpg", BITMAP_PACKAGEBOX_SKY, GL_LINEAR, GL_REPEAT);
+    SceneTextures::LoadPackageboxBlueGroup();
 
     gLoadData.OpenTexture(MODEL_HELPER + 116, L"Item\\");
 
@@ -4308,17 +4298,7 @@ void OpenSkills()
     gLoadData.OpenTexture(MODEL_FEATHER, L"Skill\\");
     gLoadData.AccessModel(MODEL_FEATHER_FOREIGN, L"Data\\Skill\\", L"darkwing_hetachi");
     gLoadData.OpenTexture(MODEL_FEATHER_FOREIGN, L"Skill\\");
-    LoadBitmap(L"Effect\\Bugbear_R.jpg", BITMAP_BUGBEAR_R, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\pk_mon02_fire.jpg", BITMAP_PKMON01, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\pk_mon03_red.jpg", BITMAP_PKMON02, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\pk_mon02_green.jpg", BITMAP_PKMON03, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\pk_mon03_green.jpg", BITMAP_PKMON04, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\lavagiantAa_e.jpg", BITMAP_PKMON05, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\lavagiantBa_e.jpg", BITMAP_PKMON06, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\eff_magma_red.jpg", BITMAP_LAVAGIANT_FOOTPRINT_R, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\eff_magma_violet.jpg", BITMAP_LAVAGIANT_FOOTPRINT_V, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\raymond_sword_R.jpg", BITMAP_RAYMOND_SWORD, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\mist01.jpg", BITMAP_AG_ADDITION_EFFECT, GL_LINEAR, GL_REPEAT);
+    SceneTextures::LoadBugbearRGroup();
     gLoadData.AccessModel(MODEL_ARROW_GAMBLE, L"Data\\Skill\\", L"gamble_arrows01");
     gLoadData.OpenTexture(MODEL_ARROW_GAMBLE, L"Skill\\");
 
@@ -4673,13 +4653,7 @@ void OpenSkills()
     gLoadData.OpenTexture(MODEL_VOLCANO_OF_MONK, L"Effect\\");
     gLoadData.AccessModel(MODEL_VOLCANO_STONE, L"Data\\Effect\\", L"volcano_stone");
     gLoadData.OpenTexture(MODEL_VOLCANO_STONE, L"Effect\\");
-    LoadBitmap(L"Effect\\force_Pillar.jpg", BITMAP_FORCEPILLAR, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\!SwordEff.jpg", BITMAP_SWORDEFF, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\Damage1.jpg", BITMAP_DAMAGE1, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\ground_wind.jpg", BITMAP_GROUND_WIND, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Kwave2.jpg", BITMAP_KWAVE2, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Damage2.jpg", BITMAP_DAMAGE2, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\volcano_core.jpg", BITMAP_VOLCANO_CORE, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    SceneTextures::LoadForcepillarGroup();
     gLoadData.AccessModel(MODEL_SHOCKWAVE03, L"Data\\Effect\\", L"shockwave03");
     gLoadData.OpenTexture(MODEL_SHOCKWAVE03, L"Effect\\");
     LoadBitmap(L"Effect\\ground_smoke.tga", BITMAP_GROUND_SMOKE, GL_LINEAR, GL_CLAMP_TO_EDGE);
@@ -4745,23 +4719,7 @@ void SaveWorld(int World)
 
 void OpenImages()
 {
-    LoadBitmap(L"Interface\\command.jpg", BITMAP_SKILL_INTERFACE + 2);
-    LoadBitmap(L"Interface\\Item_Back01.jpg", BITMAP_INVENTORY);
-    LoadBitmap(L"Interface\\Item_Money.jpg", BITMAP_INVENTORY + 11);
-    LoadBitmap(L"Interface\\Item_box.jpg", BITMAP_INVENTORY + 17);
-    LoadBitmap(L"Interface\\InventoryBox2.jpg", BITMAP_INVENTORY + 18);
-    LoadBitmap(L"Interface\\Trading_line.jpg", BITMAP_INVENTORY + 19);
-    LoadBitmap(L"Interface\\exit_01.jpg", BITMAP_INVENTORY_BUTTON);
-    LoadBitmap(L"Interface\\exit_02.jpg", BITMAP_INVENTORY_BUTTON + 1);
-    LoadBitmap(L"Interface\\accept_box01.jpg", BITMAP_INVENTORY_BUTTON + 10);
-    LoadBitmap(L"Interface\\accept_box02.jpg", BITMAP_INVENTORY_BUTTON + 11);
-    LoadBitmap(L"Interface\\mix_button1.jpg", BITMAP_INVENTORY_BUTTON + 12);
-    LoadBitmap(L"Interface\\mix_button2.jpg", BITMAP_INVENTORY_BUTTON + 13);
-    LoadBitmap(L"Interface\\lock_01.jpg", BITMAP_INVENTORY_BUTTON + 14);
-    LoadBitmap(L"Interface\\lock_02.jpg", BITMAP_INVENTORY_BUTTON + 15);
-    LoadBitmap(L"Interface\\lock_03.jpg", BITMAP_INVENTORY_BUTTON + 16);
-    LoadBitmap(L"Interface\\lock_04.jpg", BITMAP_INVENTORY_BUTTON + 17);
-    LoadBitmap(L"Interface\\guild.tga", BITMAP_GUILD);
+    SceneTextures::LoadSkillInterfaceGroup();
 }
 
 void OpenSounds()
@@ -5113,19 +5071,7 @@ void SaveOptions()
 void OpenLogoSceneData()
 {
     //image
-    ::LoadBitmap(L"Interface\\cha_bt.tga", BITMAP_LOG_IN);
-    ::LoadBitmap(L"Interface\\server_b2_all.tga", BITMAP_LOG_IN + 1);
-    ::LoadBitmap(L"Interface\\server_b2_loding.jpg", BITMAP_LOG_IN + 2);
-    ::LoadBitmap(L"Interface\\server_deco_all.tga", BITMAP_LOG_IN + 3);
-    ::LoadBitmap(L"Interface\\server_menu_b_all.tga", BITMAP_LOG_IN + 4);
-    ::LoadBitmap(L"Interface\\server_credit_b_all.tga", BITMAP_LOG_IN + 5);
-    ::LoadBitmap(L"Interface\\deco.tga", BITMAP_LOG_IN + 6);
-    ::LoadBitmap(L"Interface\\login_back.tga", BITMAP_LOG_IN + 7);
-    ::LoadBitmap(L"Interface\\login_me.tga", BITMAP_LOG_IN + 8);
-    ::LoadBitmap(L"Interface\\server_ex03.tga", BITMAP_LOG_IN + 11, GL_NEAREST, GL_REPEAT);
-    ::LoadBitmap(L"Interface\\server_ex01.tga", BITMAP_LOG_IN + 12);
-    ::LoadBitmap(L"Interface\\server_ex02.jpg", BITMAP_LOG_IN + 13, GL_NEAREST, GL_REPEAT);
-    ::LoadBitmap(L"Interface\\cr_mu_lo.tga", BITMAP_LOG_IN + 14, GL_LINEAR);
+    SceneTextures::LoadLogInGroup();
 }
 
 void ReleaseLogoSceneData()
@@ -5141,19 +5087,7 @@ void ReleaseLogoSceneData()
 
 void OpenCharacterSceneData()
 {
-    LoadBitmap(L"Interface\\cha_id.tga", BITMAP_LOG_IN);
-    LoadBitmap(L"Interface\\cha_bt.tga", BITMAP_LOG_IN + 1);
-    LoadBitmap(L"Interface\\deco.tga", BITMAP_LOG_IN + 2);
-    LoadBitmap(L"Interface\\b_create.tga", BITMAP_LOG_IN + 3);
-    LoadBitmap(L"Interface\\server_menu_b_all.tga", BITMAP_LOG_IN + 4);
-    LoadBitmap(L"Interface\\b_connect.tga", BITMAP_LOG_IN + 5);
-    LoadBitmap(L"Interface\\b_delete.tga", BITMAP_LOG_IN + 6);
-    LoadBitmap(L"Interface\\character_ex.tga", BITMAP_LOG_IN + 7);
-    ::LoadBitmap(L"Interface\\server_ex03.tga", BITMAP_LOG_IN + 11, GL_NEAREST, GL_REPEAT);
-    ::LoadBitmap(L"Interface\\server_ex01.tga", BITMAP_LOG_IN + 12);
-    ::LoadBitmap(L"Interface\\server_ex02.jpg", BITMAP_LOG_IN + 13, GL_NEAREST, GL_REPEAT);
-    LoadBitmap(L"Effect\\Impack03.jpg", BITMAP_EXT_LOG_IN + 2);
-    LoadBitmap(L"Logo\\chasellight.jpg", BITMAP_EFFECT);
+    SceneTextures::LoadLogIn1Group();
 
     int Class = MAX_CLASS;
 
@@ -5199,44 +5133,16 @@ void OpenBasicData(HDC hDC)
 
     rUIMng.RenderTitleSceneUI(hDC, 0, 11);
 
-    LoadBitmap(L"Interface\\Cursor.tga", BITMAP_CURSOR, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\CursorPush.tga", BITMAP_CURSOR + 1, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\CursorAttack.tga", BITMAP_CURSOR + 2, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\CursorGet.tga", BITMAP_CURSOR + 3, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\CursorTalk.tga", BITMAP_CURSOR + 4, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\CursorRepair.tga", BITMAP_CURSOR + 5, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\CursorLeanAgainst.tga", BITMAP_CURSOR + 6, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\CursorSitDown.tga", BITMAP_CURSOR + 7, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\CursorDontMove.tga", BITMAP_CURSOR + 8, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    SceneTextures::LoadCursorGroup();
     //interface
-    LoadBitmap(L"Interface\\ok.jpg", BITMAP_INTERFACE + 11);
-    LoadBitmap(L"Interface\\ok2.jpg", BITMAP_INTERFACE + 12);
-    LoadBitmap(L"Interface\\cancel.jpg", BITMAP_INTERFACE + 13);
-    LoadBitmap(L"Interface\\cancel2.jpg", BITMAP_INTERFACE + 14);
-    LoadBitmap(L"Interface\\win_titlebar.jpg", BITMAP_INTERFACE_EX + 8);
-    LoadBitmap(L"Interface\\win_button.tga", BITMAP_INTERFACE_EX + 9);
-    LoadBitmap(L"Interface\\win_size.jpg", BITMAP_INTERFACE_EX + 10);
-    LoadBitmap(L"Interface\\win_resize.tga", BITMAP_INTERFACE_EX + 11);
-    LoadBitmap(L"Interface\\win_scrollbar.jpg", BITMAP_INTERFACE_EX + 12);
-    LoadBitmap(L"Interface\\win_check.tga", BITMAP_INTERFACE_EX + 13);
-    LoadBitmap(L"Interface\\win_mail.tga", BITMAP_INTERFACE_EX + 14);
-    LoadBitmap(L"Interface\\win_mark.tga", BITMAP_INTERFACE_EX + 15);
-    LoadBitmap(L"Interface\\win_letter.jpg", BITMAP_INTERFACE_EX + 16);
-    LoadBitmap(L"Interface\\win_man.jpg", BITMAP_INTERFACE_EX + 17);
-    LoadBitmap(L"Interface\\win_push.jpg", BITMAP_INTERFACE_EX + 18);
-    LoadBitmap(L"Interface\\win_question.tga", BITMAP_INTERFACE_EX + 20);
-    LoadBitmap(L"Local\\Webzenlogo.jpg", BITMAP_INTERFACE_EX + 22);
+    SceneTextures::LoadInterfaceGroup();
 
 #ifdef DUEL_SYSTEM
     LoadWaveFile(SOUND_OPEN_DUELWINDOW, L"Data\\Sound\\iDuelWindow.wav", 1);
     LoadWaveFile(SOUND_START_DUEL, L"Data\\Sound\\iDuelStart.wav", 1);
 #endif  // DUEL_SYSTEM
 
-    LoadBitmap(L"Interface\\CursorID.tga", BITMAP_INTERFACE_EX + 29);
-    LoadBitmap(L"Interface\\bar.jpg", BITMAP_INTERFACE + 23);
-    LoadBitmap(L"Interface\\back1.jpg", BITMAP_INTERFACE + 24);
-    LoadBitmap(L"Interface\\back2.jpg", BITMAP_INTERFACE + 25);
-    LoadBitmap(L"Interface\\back3.jpg", BITMAP_INTERFACE + 26);
+    SceneTextures::LoadInterfaceExGroup();
 
     LoadBitmap(L"Effect\\Fire01.jpg", BITMAP_FIRE, GL_LINEAR,
                GL_CLAMP_TO_EDGE);  // GM3rdChangeUp, GMCrywolf1st,GMHellas,Kanturu 3rd
@@ -5249,155 +5155,28 @@ void OpenBasicData(HDC hDC)
     LoadBitmap(L"Effect\\fi02.tga", BITMAP_ADV_SMOKE + 1, GL_LINEAR,
                GL_CLAMP_TO_EDGE);                                                      // GM 3rd ChangeUp, CryingWolf2nd
     LoadBitmap(L"Effect\\fantaF.jpg", BITMAP_TRUE_FIRE, GL_LINEAR, GL_CLAMP_TO_EDGE);  // GM Aida, GMBattleCastle, ....
-    LoadBitmap(L"Effect\\fantaB.jpg", BITMAP_TRUE_BLUE, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\JointSpirit02.jpg", BITMAP_JOINT_SPIRIT2, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Piercing.jpg", BITMAP_PIERCING, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Monster\\iui06.jpg", BITMAP_ROBE + 6);
-    LoadBitmap(L"Effect\\Magic_b.jpg", BITMAP_MAGIC_EMBLEM);
-    LoadBitmap(L"Player\\dark3chima3.tga", BITMAP_DARKLOAD_SKIRT_3RD, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Player\\kaa.tga", BITMAP_DARK_LOAD_SKIRT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\ShockWave.jpg", BITMAP_SHOCK_WAVE, GL_LINEAR);
-    LoadBitmap(L"Effect\\Flame01.jpg", BITMAP_FLAME, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\flare01.jpg", BITMAP_LIGHT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Magic_Ground1.jpg", BITMAP_MAGIC, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Magic_Ground2.jpg", BITMAP_MAGIC + 1, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Magic_Circle1.jpg", BITMAP_MAGIC + 2, GL_LINEAR);
+    SceneTextures::LoadTrueBlueGroup();
 #ifdef ASG_ADD_INFLUENCE_GROUND_EFFECT
     LoadBitmap(L"Effect\\guild_ring01.jpg", BITMAP_OUR_INFLUENCE_GROUND, GL_LINEAR, GL_CLAMP_TO_EDGE);
     LoadBitmap(L"Effect\\enemy_ring02.jpg", BITMAP_ENEMY_INFLUENCE_GROUND, GL_LINEAR, GL_CLAMP_TO_EDGE);
 #endif  // ASG_ADD_INFLUENCE_GROUND_EFFECT
-    LoadBitmap(L"Effect\\Spark02.jpg", BITMAP_SPARK, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Spark03.jpg", BITMAP_SPARK + 1, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\smoke01.jpg", BITMAP_SMOKE, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\smoke02.tga", BITMAP_SMOKE + 1, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\smoke05.tga", BITMAP_SMOKE + 4, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\blood01.tga", BITMAP_BLOOD, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\blood.tga", BITMAP_BLOOD + 1, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Explotion01.jpg", BITMAP_EXPLOTION, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Skill\\twlighthik01.jpg", BITMAP_TWLIGHT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Skill\\2line_gost.jpg", BITMAP_2LINE_GHOST, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\damage01mono.jpg", BITMAP_DAMAGE_01_MONO, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\SwordEff_mono.jpg", BITMAP_SWORD_EFFECT_MONO, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\flamestani.jpg", BITMAP_FLAMESTANI, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    SceneTextures::LoadSparkGroup();
 
-    LoadBitmap(L"Effect\\Spark.jpg", BITMAP_SPARK + 2, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\firehik02.jpg", BITMAP_FIRE_CURSEDLICH, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Monster\\totemgolem_leaf.tga", BITMAP_LEAF_TOTEMGOLEM, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\empact01.jpg", BITMAP_SUMMON_IMPACT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\loungexflow.jpg", BITMAP_SUMMON_SAHAMUTT_EXPLOSION, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\gostmark01.jpg", BITMAP_DRAIN_LIFE_GHOST, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\mzine_typer2.jpg", BITMAP_MAGIC_ZIN, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\shiny05.jpg", BITMAP_SHINY + 6, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\hikorora.jpg", BITMAP_ORORA, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\lightmarks.jpg", BITMAP_LIGHT_MARKS, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\cursorpin01.jpg", BITMAP_TARGET_POSITION_EFFECT1, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\cursorpin02.jpg", BITMAP_TARGET_POSITION_EFFECT2, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\smokelines01.jpg", BITMAP_SMOKELINE1, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\smokelines02.jpg", BITMAP_SMOKELINE2, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\smokelines03.jpg", BITMAP_SMOKELINE3, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\lighting_mega01.jpg", BITMAP_LIGHTNING_MEGA1, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\lighting_mega02.jpg", BITMAP_LIGHTNING_MEGA2, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\lighting_mega03.jpg", BITMAP_LIGHTNING_MEGA3, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\firehik01.jpg", BITMAP_FIRE_HIK1, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\firehik03.jpg", BITMAP_FIRE_HIK3, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\firehik_mono01.jpg", BITMAP_FIRE_HIK1_MONO, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\firehik_mono02.jpg", BITMAP_FIRE_HIK2_MONO, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\firehik_mono03.jpg", BITMAP_FIRE_HIK3_MONO, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\clouds3.jpg", BITMAP_RAKLION_CLOUDS, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Monster\\icenightlight.jpg", BITMAP_IRONKNIGHT_BODY_BRIGHT, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    SceneTextures::LoadSpark2Group();
 
     g_XmasEvent->LoadXmasEventEffect();
 
-    LoadBitmap(L"Skill\\younghtest1.tga", BITMAP_GM_HAIR_1);
-    LoadBitmap(L"Skill\\younghtest3.tga", BITMAP_GM_HAIR_3);
-    LoadBitmap(L"Skill\\gmmzine.jpg", BITMAP_GM_AURORA, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\explotion01mono.jpg", BITMAP_EXPLOTION_MONO, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\Success_kantru.tga", BITMAP_KANTURU_SUCCESS, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\Failure_kantru.tga", BITMAP_KANTURU_FAILED, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\MonsterCount.tga", BITMAP_KANTURU_COUNTER, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Clud64.jpg", BITMAP_CLUD64, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\clouds.jpg", BITMAP_CLOUD, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Skill\\SwordEff.jpg", BITMAP_BLUE_BLUR, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Impack03.jpg", BITMAP_IMPACT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\ScolTail.jpg", BITMAP_SCOLPION_TAIL, GL_LINEAR);
-    LoadBitmap(L"Effect\\FireSnuff.jpg", BITMAP_FIRE_SNUFF, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\coll.jpg", BITMAP_SPOT_WATER, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\BowE.jpg", BITMAP_DS_EFFECT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Shockwave.jpg", BITMAP_DS_SHOCK, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\DinoE.jpg", BITMAP_EXPLOTION + 1, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Shiny01.jpg", BITMAP_SHINY, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Shiny02.jpg", BITMAP_SHINY + 1, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Shiny03.jpg", BITMAP_SHINY + 2, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\eye01.jpg", BITMAP_SHINY + 3, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\ring.jpg", BITMAP_SHINY + 4, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\shiny04.jpg", BITMAP_SHINY + 5, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Chrome01.jpg", BITMAP_CHROME, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\blur01.jpg", BITMAP_BLUR, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\bab2.jpg", BITMAP_CHROME + 1, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\motion_blur.jpg", BITMAP_BLUR + 1, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\motion_blur_r.jpg", BITMAP_BLUR + 2, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\motion_mono.jpg", BITMAP_BLUR + 3, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\motion_blur_r3.jpg", BITMAP_BLUR + 6, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\gra.jpg", BITMAP_BLUR + 7, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\spinmark01.jpg", BITMAP_BLUR + 8, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\flamestani.jpg", BITMAP_BLUR + 9, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\sword_blur.jpg", BITMAP_BLUR + 10, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\joint_sword_red.jpg", BITMAP_BLUR + 11, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\motion_blur_r2.jpg", BITMAP_BLUR + 12, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\motion_blur_r3.jpg", BITMAP_BLUR + 13, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\blur02.jpg", BITMAP_BLUR2, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\lightning2.jpg", BITMAP_LIGHTNING + 1, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Thunder01.jpg", BITMAP_ENERGY, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\Spark01.jpg", BITMAP_JOINT_SPARK, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\JointThunder01.jpg", BITMAP_JOINT_THUNDER, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\JointSpirit01.jpg", BITMAP_JOINT_SPIRIT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\JointLaser01.jpg", BITMAP_JOINT_ENERGY, GL_LINEAR);
-    LoadBitmap(L"Effect\\JointEnergy01.jpg", BITMAP_JOINT_HEALING, GL_LINEAR);
-    LoadBitmap(L"Effect\\JointLaser02.jpg", BITMAP_JOINT_LASER + 1, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Monster\\iui03.jpg", BITMAP_JANUSEXT, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Monster\\magic_H.tga", BITMAP_PHO_R_HAIR, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Item\\t_lower_14m.tga", BITMAP_PANTS_G_SOUL, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Skill\\Skull.jpg", BITMAP_SKULL, GL_NEAREST);
-    LoadBitmap(L"Effect\\motion_blur_r2.jpg", BITMAP_JOINT_FORCE, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Effect\\Fire04.jpg", BITMAP_FIRECRACKER, GL_LINEAR);
-    LoadBitmap(L"Effect\\Flare.jpg", BITMAP_FLARE, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    SceneTextures::LoadGmHair1Group();
 
-    LoadBitmap(L"Effect\\Chrome02.jpg", BITMAP_CHROME2, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Chrome03.jpg", BITMAP_CHROME3, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Chrome06.jpg", BITMAP_CHROME6, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Chrome07.jpg", BITMAP_CHROME7, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\energy01.jpg", BITMAP_CHROME_ENERGY, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\energy02.jpg", BITMAP_CHROME_ENERGY2, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    SceneTextures::LoadChrome2Group();
 
-    LoadBitmap(L"Effect\\firecracker0001.jpg", BITMAP_FIRECRACKER0001, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\firecracker0002.jpg", BITMAP_FIRECRACKER0002, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\firecracker0003.jpg", BITMAP_FIRECRACKER0003, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\firecracker0004.jpg", BITMAP_FIRECRACKER0004, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\firecracker0005.jpg", BITMAP_FIRECRACKER0005, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\firecracker0006.jpg", BITMAP_FIRECRACKER0006, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\firecracker0007.jpg", BITMAP_FIRECRACKER0007, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\shiny05.jpg", BITMAP_SHINY + 5, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    SceneTextures::LoadFirecracker0001Group();
 
     LoadBitmap(L"Effect\\partCharge1\\bujuckline.jpg", BITMAP_LUCKY_SEAL_EFFECT, GL_LINEAR, GL_CLAMP_TO_EDGE);
 
-    LoadBitmap(L"Item\\nfm03.jpg", BITMAP_BLUECHROME, GL_NEAREST, GL_REPEAT);
-    LoadBitmap(L"Effect\\flareBlue.jpg", BITMAP_FLARE_BLUE, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\NSkill.jpg", BITMAP_FLARE_FORCE, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Flare02.jpg", BITMAP_FLARE + 1, GL_LINEAR, GL_REPEAT);
-    LoadBitmap(L"Monster\\King11.jpg", BITMAP_WHITE_WIZARD, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Monster\\Kni000.jpg", BITMAP_DEST_ORC_WAR0, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Monster\\Kni011.jpg", BITMAP_DEST_ORC_WAR1, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Monster\\Kni022.jpg", BITMAP_DEST_ORC_WAR2, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Skill\\pinkWave.jpg", BITMAP_PINK_WAVE, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\flareRed.jpg", BITMAP_FLARE_RED, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Fire05.jpg", BITMAP_FIRE + 3, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Hole.jpg", BITMAP_HOLE, GL_LINEAR, GL_REPEAT);
+    SceneTextures::LoadBluechromeGroup();
     //	LoadBitmap( "Monster\\mop011.jpg"        , BITMAP_OTHER_SKIN,    GL_LINEAR, GL_REPEAT );
-    LoadBitmap(L"Effect\\WATERFALL1.jpg", BITMAP_WATERFALL_1, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\WATERFALL2.jpg", BITMAP_WATERFALL_2, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\WATERFALL3.jpg", BITMAP_WATERFALL_3, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\WATERFALL4.jpg", BITMAP_WATERFALL_4, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\WATERFALL5.jpg", BITMAP_WATERFALL_5, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    SceneTextures::LoadWaterfall1Group();
     /*
     LoadBitmap(L"Interface\\in_bar.tga"		, BITMAP_MVP_INTERFACE, GL_LINEAR, GL_CLAMP_TO_EDGE);
     LoadBitmap(L"Interface\\in_bar2.jpg"		, BITMAP_MVP_INTERFACE + 1, GL_LINEAR, GL_CLAMP_TO_EDGE);
@@ -5448,71 +5227,11 @@ void OpenBasicData(HDC hDC)
     */
     //m_main_rank
     //icon_Rank_exp
-    LoadBitmap(L"Interface\\BattleSkill.tga", BITMAP_INTERFACE_EX + 34);
-    LoadBitmap(L"Effect\\Flashing.jpg", BITMAP_FLASH, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\senatusmap.jpg", BITMAP_INTERFACE_EX + 35);
-    LoadBitmap(L"Interface\\gate_button2.jpg", BITMAP_INTERFACE_EX + 36);
-    LoadBitmap(L"Interface\\gate_button1.jpg", BITMAP_INTERFACE_EX + 37);
-    LoadBitmap(L"Interface\\suho_button2.jpg", BITMAP_INTERFACE_EX + 38);
-    LoadBitmap(L"Interface\\suho_button1.jpg", BITMAP_INTERFACE_EX + 39);
-    LoadBitmap(L"Interface\\DoorCL.jpg", BITMAP_INTERFACE_EX + 40);
-    LoadBitmap(L"Interface\\DoorOP.jpg", BITMAP_INTERFACE_EX + 41);
+    SceneTextures::LoadInterfaceEx34Group();
     //OpenJpeg( "Effect\\FireSnuff.jpg"       , BITMAP_FIRE_SNUFF,    GL_LINEAR, GL_CLAMP_TO_EDGE );
-    LoadBitmap(L"Object31\\Flag.tga", BITMAP_INTERFACE_MAP + 0, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\CursorAttack2.tga", BITMAP_CURSOR2);
-    LoadBitmap(L"Effect\\Cratered.tga", BITMAP_CRATER);
-    LoadBitmap(L"Effect\\FormationMark.tga", BITMAP_FORMATION_MARK);
-    LoadBitmap(L"Effect\\Plus.tga", BITMAP_PLUS);
-    LoadBitmap(L"Effect\\eff_lighting.jpg", BITMAP_FENRIR_THUNDER);
-    LoadBitmap(L"Effect\\eff_lightinga01.jpg", BITMAP_FENRIR_FOOT_THUNDER1);
-    LoadBitmap(L"Effect\\eff_lightinga02.jpg", BITMAP_FENRIR_FOOT_THUNDER2);
-    LoadBitmap(L"Effect\\eff_lightinga03.jpg", BITMAP_FENRIR_FOOT_THUNDER3);
-    LoadBitmap(L"Effect\\eff_lightinga04.jpg", BITMAP_FENRIR_FOOT_THUNDER4);
-    LoadBitmap(L"Effect\\eff_lightinga05.jpg", BITMAP_FENRIR_FOOT_THUNDER5);
-    LoadBitmap(L"Interface\\Progress_Back.jpg", BITMAP_INTERFACE_EX + 42);
-    LoadBitmap(L"Interface\\Progress.jpg", BITMAP_INTERFACE_EX + 43);
-    LoadBitmap(L"Effect\\Inferno.jpg", BITMAP_INFERNO, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Lava.jpg", BITMAP_LAVA, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\frame.tga", BITMAP_INTERFACE_MAP + 3);
-    LoadBitmap(L"Interface\\i_attack.tga", BITMAP_INTERFACE_MAP + 4);
-    LoadBitmap(L"Interface\\i_defense.tga", BITMAP_INTERFACE_MAP + 5);
-    LoadBitmap(L"Interface\\i_wait.tga", BITMAP_INTERFACE_MAP + 6);
-    LoadBitmap(L"Interface\\b_command01.jpg", BITMAP_INTERFACE_MAP + 8);
-    LoadBitmap(L"Interface\\b_command02.jpg", BITMAP_INTERFACE_MAP + 9);
-    LoadBitmap(L"Interface\\b_group02.jpg", BITMAP_INTERFACE_MAP + 10);
-    LoadBitmap(L"Interface\\b_zoomout01.jpg", BITMAP_INTERFACE_MAP + 11);
-    LoadBitmap(L"Interface\\hourglass.tga", BITMAP_INTERFACE_MAP + 7);
-    LoadBitmap(L"Interface\\dot.tga", BITMAP_INTERFACE_EX + 44);
-    LoadBitmap(L"Object9\\Impack03.jpg", BITMAP_LIGHT + 1, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Monster\\buserbody_r.jpg", BITMAP_BERSERK_EFFECT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Monster\\busersword_r.jpg", BITMAP_BERSERK_WP_EFFECT, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    SceneTextures::LoadInterfaceMapGroup();
     //	LoadBitmap(L"Monster\\gigantiscorn_R.jpg", BITMAP_GIGANTIS_EFFECT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Monster\\bladeeff2_r.jpg", BITMAP_BLADEHUNTER_EFFECT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Monster\\illumi_R.jpg", BITMAP_TWINTAIL_EFFECT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Monster\\prsona_R.jpg", BITMAP_PRSONA_EFFECT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Monster\\prsonass_R.jpg", BITMAP_PRSONA_EFFECT2, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"effect\\water.jpg", BITMAP_TWINTAIL_WATER, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\cra_04.jpg", BITMAP_LIGHT + 2, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\Impack01.jpg", BITMAP_LIGHT + 3, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Interface\\message_ok_b_all.tga", BITMAP_BUTTON);
-    ::LoadBitmap(L"Interface\\loding_cancel_b_all.tga", BITMAP_BUTTON + 1);
-    ::LoadBitmap(L"Interface\\message_close_b_all.tga", BITMAP_BUTTON + 2);
-    ::LoadBitmap(L"Interface\\message_back.tga", BITMAP_MESSAGE_WIN);
-    ::LoadBitmap(L"Interface\\delete_secret_number.tga", BITMAP_MSG_WIN_INPUT);
-    ::LoadBitmap(L"Interface\\op1_stone.jpg", BITMAP_SYS_WIN, GL_NEAREST, GL_REPEAT);
-    ::LoadBitmap(L"Interface\\op1_back1.tga", BITMAP_SYS_WIN + 1);
-    ::LoadBitmap(L"Interface\\op1_back2.tga", BITMAP_SYS_WIN + 2);
-    ::LoadBitmap(L"Interface\\op1_back3.jpg", BITMAP_SYS_WIN + 3, GL_NEAREST, GL_REPEAT);
-    ::LoadBitmap(L"Interface\\op1_back4.jpg", BITMAP_SYS_WIN + 4, GL_NEAREST, GL_REPEAT);
-    ::LoadBitmap(L"Interface\\op1_b_all.tga", BITMAP_TEXT_BTN);
-    ::LoadBitmap(L"Interface\\op2_back1.tga", BITMAP_OPTION_WIN);
-    ::LoadBitmap(L"Interface\\op2_ch.tga", BITMAP_CHECK_BTN);
-    ::LoadBitmap(L"Interface\\op2_volume3.tga", BITMAP_SLIDER);
-    ::LoadBitmap(L"Interface\\op2_volume2.jpg", BITMAP_SLIDER + 1, GL_NEAREST, GL_REPEAT);
-    ::LoadBitmap(L"Interface\\op2_volume1.tga", BITMAP_SLIDER + 2);
-    ::LoadBitmap(L"Effect\\clouds2.jpg", BITMAP_EVENT_CLOUD, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Effect\\pin_lights.jpg", BITMAP_PIN_LIGHT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Monster\\deasuler_cloth.tga", BITMAP_DEASULER_CLOTH, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    SceneTextures::LoadBladehunterEffectGroup();
 
     LoadBitmap(L"Item\\soketmagic_stape02.jpg", BITMAP_SOCKETSTAFF, GL_LINEAR, GL_CLAMP_TO_EDGE);
     LoadBitmap(L"Effect\\lightmarks.jpg", BITMAP_LIGHTMARKS, GL_LINEAR, GL_CLAMP_TO_EDGE);
@@ -5527,12 +5246,7 @@ void OpenBasicData(HDC hDC)
     ::LoadBitmap(L"Item\\partCharge1\\monmark02a.jpg", BITMAP_LUCKY_SEAL_EFFECT44, GL_LINEAR, GL_CLAMP_TO_EDGE);
     ::LoadBitmap(L"Item\\partCharge1\\monmark03a.jpg", BITMAP_LUCKY_SEAL_EFFECT45, GL_LINEAR, GL_CLAMP_TO_EDGE);
 
-    ::LoadBitmap(L"Item\\partCharge1\\bujuck01alpa.jpg", BITMAP_LUCKY_CHARM_EFFECT53, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Item\\partCharge1\\expensiveitem01_R.jpg", BITMAP_RAREITEM1_R, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Item\\partCharge1\\expensiveitem02a_R.jpg", BITMAP_RAREITEM2_R, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Item\\partCharge1\\expensiveitem02b_R.jpg", BITMAP_RAREITEM3_R, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Item\\partCharge1\\expensiveitem03a_R.jpg", BITMAP_RAREITEM4_R, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Item\\partCharge1\\expensiveitem03b_R.jpg", BITMAP_RAREITEM5_R, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    SceneTextures::LoadLuckyCharmEffect53Group();
 
     ::LoadBitmap(L"Item\\partCharge3\\alicecard_R.tga", BITMAP_CHARACTERCARD_R, GL_LINEAR, GL_CLAMP_TO_EDGE);
 
@@ -5548,20 +5262,9 @@ void OpenBasicData(HDC hDC)
     ::LoadBitmap(L"Effect\\cherryblossom\\sakuras02.jpg", BITMAP_CHERRYBLOSSOM_EVENT_FLOWER, GL_LINEAR,
                  GL_CLAMP_TO_EDGE);
 
-    ::LoadBitmap(L"Object39\\k_effect_01.JPG", BITMAP_KANTURU_2ND_EFFECT1, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Item\\deathbeamstone_R.jpg", BITMAP_ITEM_EFFECT_DBSTONE_R, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Item\\hellhorn_R.jpg", BITMAP_ITEM_EFFECT_HELLHORN_R, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Item\\phoenixfeather_R.tga", BITMAP_ITEM_EFFECT_PFEATHER_R, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Item\\Deye_R.jpg", BITMAP_ITEM_EFFECT_DEYE_R, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Item\\wing3chaking2.jpg", BITMAP_ITEM_NIGHT_3RDWING_R, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    SceneTextures::LoadKanturu2NdEffect1Group();
 
-    LoadBitmap(L"NPC\\lumi.jpg", BITMAP_CURSEDTEMPLE_NPC_MESH_EFFECT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"item\\songko2_R.jpg", BITMAP_CURSEDTEMPLE_HOLYITEM_MESH_EFFECT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"skill\\unitedsoldier_wing.tga", BITMAP_CURSEDTEMPLE_ALLIED_PHYSICSCLOTH);
-    LoadBitmap(L"skill\\illusionistcloth.tga", BITMAP_CURSEDTEMPLE_ILLUSION_PHYSICSCLOTH);
-    LoadBitmap(L"effect\\masker.jpg", BITMAP_CURSEDTEMPLE_EFFECT_MASKER, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"effect\\wind01.jpg", BITMAP_CURSEDTEMPLE_EFFECT_WIND, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Interface\\menu01_new2_SD.jpg", BITMAP_INTERFACE_EX + 46);
+    SceneTextures::LoadCursedtempleNpcMeshEffectGroup();
 
 #ifdef ASG_ADD_GENS_SYSTEM
     std::wstring strFileName = L"Local\\" + g_strSelectedML + L"\\ImgsMapName\\MapNameAddStrife.tga";
@@ -5599,12 +5302,7 @@ void OpenBasicData(HDC hDC)
     LoadBitmap(L"Interface\\InGameShop\\ingame_pack_check.tga", BITMAP_IGS_CHECK_BUTTON, GL_LINEAR);
     LoadBitmap(L"Monster\\AssassinLeader_body_R.jpg", BITMAP_ASSASSIN_EFFECT1, GL_LINEAR, GL_CLAMP_TO_EDGE);
 
-    LoadBitmap(L"Item\\partCharge8\\rareitem_ticket_7_body.jpg", BITMAP_RAREITEM7, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Item\\partCharge8\\rareitem_ticket_8_body.jpg", BITMAP_RAREITEM8, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Item\\partCharge8\\rareitem_ticket_9_body.jpg", BITMAP_RAREITEM9, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Item\\partCharge8\\rareitem_ticket_10_body.jpg", BITMAP_RAREITEM10, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Item\\partCharge8\\rareitem_ticket_11_body.jpg", BITMAP_RAREITEM11, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Item\\partCharge8\\rareitem_ticket_12_body.jpg", BITMAP_RAREITEM12, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    SceneTextures::LoadRareitem7Group();
 
     LoadBitmap(L"Item\\partCharge8\\DoppelCard.jpg", BITMAP_DOPPLEGANGGER_FREETICKET, GL_LINEAR, GL_CLAMP_TO_EDGE);
     LoadBitmap(L"Item\\partCharge8\\BarcaCard.jpg", BITMAP_BARCA_FREETICKET, GL_LINEAR, GL_CLAMP_TO_EDGE);
@@ -5617,13 +5315,7 @@ void OpenBasicData(HDC hDC)
     //LoadBitmap(L"Item\\goldenmaple_cham_R.jpg",	BITMAP_GOLDEN_MAPLE_CHAM_LAYER_R,	GL_LINEAR, GL_CLAMP_TO_EDGE);
 #endif  //LJH_ADD_ITEMS_EQUIPPED_FROM_INVENTORY_SYSTEM_PART_2
 
-    ::LoadBitmap(L"Monster\\BoneSE.jpg", BITMAP_BONE_SCORPION_SKIN_EFFECT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Monster\\KryptaBall2.jpg", BITMAP_KRYPTA_BALL_EFFECT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Monster\\bora_golem_effect.jpg", BITMAP_CONDRA_SKIN_EFFECT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Monster\\bora_golem2_effect.jpg", BITMAP_CONDRA_SKIN_EFFECT2, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Monster\\king_golem01_effect.jpg", BITMAP_NARCONDRA_SKIN_EFFECT, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Monster\\king_golem02_effect.jpg", BITMAP_NARCONDRA_SKIN_EFFECT2, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    ::LoadBitmap(L"Monster\\king_golem03_effect.jpg", BITMAP_NARCONDRA_SKIN_EFFECT3, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    SceneTextures::LoadBoneScorpionSkinEffectGroup();
 
     ::LoadBitmap(L"NPC\\voloE.jpg", BITMAP_VOLO_SKIN_EFFECT, GL_LINEAR, GL_CLAMP_TO_EDGE);
 
