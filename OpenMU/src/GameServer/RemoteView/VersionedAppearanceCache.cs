@@ -3,6 +3,7 @@
 namespace MUnique.OpenMU.GameServer.RemoteView;
 
 using System.Runtime.CompilerServices;
+using System.Threading;
 using MUnique.OpenMU.DataModel.Entities;
 
 internal sealed class VersionedAppearanceCache
@@ -36,35 +37,58 @@ internal sealed class VersionedAppearanceCache
         }
 
         var entry = this._entries.GetValue(appearance, static _ => new());
-        lock (entry)
+        if (!entry.TryCopy(target))
         {
-            entry.Copy(serializer, target, appearance, encode);
+            entry.Fill(serializer, target, appearance, encode);
         }
     }
 
     private sealed class Entry
     {
-        private byte[]? _bytes;
+        private byte[]? _published;
+        private bool _subscribed;
         private long _generation;
-        private long _encoded = -1;
 
-        internal void Copy<T>(T serializer, Span<byte> target, IAppearanceData appearance, Encode<T> encode)
+        internal bool TryCopy(Span<byte> target)
         {
-            if (this._bytes is null)
+            var bytes = Volatile.Read(ref this._published);
+            if (bytes is null)
             {
-                appearance.AppearanceChanged += this.Changed;
-                this._bytes = new byte[target.Length];
+                return false;
             }
 
-            while (this._encoded != this._generation)
-            {
-                long generation = this._generation;
-                this._bytes.AsSpan().Clear();
-                encode(serializer, this._bytes, appearance);
-                this._encoded = generation;
-            }
+            bytes.AsSpan().CopyTo(target);
+            return ReferenceEquals(bytes, Volatile.Read(ref this._published));
+        }
 
-            this._bytes.AsSpan().CopyTo(target);
+        internal void Fill<T>(T serializer, Span<byte> target, IAppearanceData appearance, Encode<T> encode)
+        {
+            lock (this)
+            {
+                if (this.TryCopy(target))
+                {
+                    return;
+                }
+
+                if (!this._subscribed)
+                {
+                    appearance.AppearanceChanged += this.Changed;
+                    this._subscribed = true;
+                }
+
+                var bytes = new byte[target.Length];
+                long generation;
+                do
+                {
+                    generation = this._generation;
+                    bytes.AsSpan().Clear();
+                    encode(serializer, bytes, appearance);
+                }
+                while (generation != this._generation);
+
+                Volatile.Write(ref this._published, bytes);
+                bytes.AsSpan().CopyTo(target);
+            }
         }
 
         internal void Changed(object? sender, EventArgs args)
@@ -72,6 +96,7 @@ internal sealed class VersionedAppearanceCache
             lock (this)
             {
                 this._generation++;
+                Volatile.Write(ref this._published, null);
             }
         }
     }
