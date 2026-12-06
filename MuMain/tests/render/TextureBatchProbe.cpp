@@ -2,9 +2,12 @@
 // 定义 MU_BITMAP_SCALAR_REFERENCE 可用同一驱动链接未修改的基线，比较原始串行入口。
 #include "stdafx.h"
 #include "Render/Core/RenderConfig.h"
+#include "Data/DataHandler/LoadData.h"
+#include "Render/Models/ZzzBMD.h"
 #include "Render/RHI/RHI.h"
 #include "Render/Sprites/GlobalBitmap.h"
 #include <SDL3/SDL.h>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -134,6 +137,66 @@ Results Inspect(const std::vector<Request>& requests, unsigned size)
     return out;
 }
 
+struct ModelFixture
+{
+    std::filesystem::path previousDirectory = std::filesystem::current_path();
+    BMD* previousModels = Models;
+    std::array<Texture_t, 7> names{};
+    std::array<GLuint, 7> ids{};
+    BMD model;
+
+    explicit ModelFixture(const std::filesystem::path& root)
+    {
+        const auto directory = root / "Data" / "Object1";
+        std::filesystem::create_directories(directory);
+        const auto replace = std::filesystem::copy_options::overwrite_existing;
+        std::filesystem::copy_file(root / "tile0.OZJ", directory / "skin_A.OZJ", replace);
+        std::filesystem::copy_file(root / "tile3.OZT", directory / "hairB.OZT", replace);
+        std::filesystem::copy_file(root / "tile0.OZJ", directory / "field.OZJ", replace);
+        constexpr std::array source{
+            "skin_A.jpg", "hairB.tga", "skin_A.jpg", "hid_none.tga", "tile0.jpg", "", "field.jpg"};
+        for (std::size_t i = 0; i < names.size(); ++i)
+            std::snprintf(names[i].FileName, sizeof(names[i].FileName), "%s", source[i]);
+        model.NumMeshs = static_cast<short>(names.size());
+        model.Textures = names.data();
+        model.IndexTexture = ids.data();
+        std::filesystem::current_path(root);
+        Models = &model;
+    }
+
+    ~ModelFixture()
+    {
+        model.Textures = nullptr;
+        model.IndexTexture = nullptr;
+        model.NumMeshs = 0;
+        Models = previousModels;
+        std::filesystem::current_path(previousDirectory);
+    }
+};
+
+void CheckModelBindings(const std::filesystem::path& root)
+{
+    ModelFixture f(root);
+    const GLuint first = BITMAP_NONAMED_TEXTURES_BEGIN + 1;
+    Check(Bitmaps.LoadImage((root / "tile0.jpg").wstring()) == first, "seed basename fallback");
+    gLoadData.OpenTexture(0, L"Object1\\", GL_REPEAT, GL_LINEAR);
+    const std::array<GLuint, 7> expected{
+        first + 1, first + 2, first + 1, BITMAP_HIDE, first, BITMAP_UNKNOWN, first + 4};
+    Check(f.ids == expected, "model dynamic IDs / failed ID consumption / hidden / fallback order");
+    auto* skin = Bitmaps.FindTexture(f.ids[0]);
+    auto* hair = Bitmaps.FindTexture(f.ids[1]);
+    Check(skin && skin->IsSkin && !skin->IsHair && skin->Ref == 2, "model skin / duplicate reference");
+    Check(hair && !hair->IsSkin && hair->IsHair && hair->Ref == 1, "model hair");
+    Check(Bitmaps.FindTexture(first)->Ref == 2, "basename fallback reference");
+    gLoadData.OpenTexture(0, L"Object1\\", GL_REPEAT, GL_LINEAR);
+    Check(f.ids == expected && skin->Ref == 4 && hair->Ref == 2, "warm map reentry");
+    Check(Bitmaps.FindTexture(first)->Ref == 3, "warm missing basename fallback");
+#ifndef MU_BITMAP_SCALAR_REFERENCE
+    Check(!skin->Buffer && !hair->Buffer, "model static CPU pixels still resident");
+#endif
+    Bitmaps.UnloadAllImages();
+}
+
 void CheckOtherMutableSlots(const std::filesystem::path& root)
 {
     std::vector<Request> requests;
@@ -187,6 +250,7 @@ int main(int argc, char** argv)
         Check(Bitmaps.GetUsedTextureMemory() == 0 && Bitmaps.GetNumberOfTexture() == 0, "unload");
         CheckFailedPrefix(root);
         CheckOtherMutableSlots(root);
+        CheckModelBindings(root);
         out << elapsed.count() << ' ' << measured.staticResident << ' ' << measured.mutableResident
             << ' ' << measured.checksum << '\n';
         for (const auto id : measured.uploadOrder) out << id << ' ';
