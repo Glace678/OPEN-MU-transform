@@ -12,7 +12,7 @@ using MUnique.OpenMU.GameLogic.Views.World;
 /// <summary>Adapts atomic map scope changes to the recipient's protocol and observable edges.</summary>
 public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObserver
 {
-    private readonly Dictionary<ILocateable, object?> _observingObjects = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ILocateable, Membership> _observingObjects = new(ReferenceEqualityComparer.Instance);
     private readonly IWorldObserver _adaptee;
     private readonly ScopeMailbox _mailbox;
     private readonly ScopeViewDelta _delta = new();
@@ -102,7 +102,7 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
     {
         if (this._writeFence?.Matches(notice, generation) != true)
         {
-            this._writeFence = new(this._adaptee, this._mailbox, notice.Map, notice.Origin, generation);
+            this._writeFence = new(this._adaptee, this._mailbox, notice.Map, notice.Origin, notice.Binding, generation);
         }
 
         return this._writeFence;
@@ -110,7 +110,7 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
 
     private bool OnMap(ScopeNotice notice)
     {
-        if (notice.Origin is { } origin && !this._mailbox.Owns(origin))
+        if (notice.Origin is { } origin && (!this._mailbox.Owns(origin) || this._mailbox.Binding != notice.Binding))
         {
             return false;
         }
@@ -123,14 +123,13 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
         for (int i = 0; i < notice.Left.Count; i++)
         {
             var item = notice.Left[i];
-            if (ReferenceEquals(item, this._adaptee) || !this._observingObjects.TryGetValue(item, out var knownMap))
+            if (ReferenceEquals(item, this._adaptee) || !this._observingObjects.TryGetValue(item, out var known))
             {
                 continue;
             }
 
             var source = (object?)notice.Origin ?? notice.Map;
-            if ((source is null || knownMap is null || ReferenceEquals(knownMap, source))
-                && this._observingObjects.Remove(item))
+            if (known.IsFrom(source, notice.Binding) && this._observingObjects.Remove(item))
             {
                 this._delta.Remove(item);
             }
@@ -153,7 +152,7 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
                 continue;
             }
 
-            if (this._observingObjects.TryAdd(item, (object?)notice.Origin ?? notice.Map))
+            if (this._observingObjects.TryAdd(item, new((object?)notice.Origin ?? notice.Map, notice.Binding)))
             {
                 this._delta.Add(item);
             }
@@ -185,5 +184,12 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
         {
             await self.RemoveObserverAsync(this._adaptee).ConfigureAwait(false);
         }
+    }
+
+    private readonly record struct Membership(object? Source, long Binding)
+    {
+        internal bool IsFrom(object? source, long binding)
+            => source is null || this.Source is null
+                || (ReferenceEquals(this.Source, source) && this.Binding == binding);
     }
 }

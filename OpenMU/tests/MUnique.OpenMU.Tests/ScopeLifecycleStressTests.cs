@@ -139,6 +139,38 @@ public sealed class ScopeLifecycleStressTests
         Assert.That(fresh.Observers, Is.Empty);
     }
 
+    [Test]
+    public async Task ReturnToSameMapDoesNotReviveAQueuedDepartureAsync()
+    {
+        var scene = new ScopeFanoutScene();
+        var (viewer, sink) = await scene.PlayerAsync(new(16, 40), true);
+        var npc = await scene.MonsterAsync(new(24, 40));
+        sink.Take();
+        var output = await sink.OutputLock.LockAsync();
+        var moving = scene.Map.MoveAsync(viewer, new(15, 40), new AsyncLock(), MoveType.Instant).AsTask();
+        var second = new GameMap(new GameMapDefinition(), TimeSpan.FromHours(1), 8);
+        viewer.SetCurrentMapSilently(second);
+        var enterSecond = second.AddAsync(viewer).AsTask();
+        var leaveFirst = scene.Map.RemoveAsync(viewer).AsTask();
+        viewer.SetCurrentMapSilently(scene.Map);
+        var returnToFirst = scene.Map.AddAsync(viewer).AsTask();
+        try
+        {
+            Assert.That(moving.IsCompleted, Is.False);
+        }
+        finally
+        {
+            output.Dispose();
+        }
+
+        await Task.WhenAll(moving, enterSecond, leaveFirst, returnToFirst).WaitAsync(TimeSpan.FromSeconds(10));
+        var wire = ScopeWireContractTests.Split(sink.Take());
+        Assert.That(wire.Any(f => f[0] == 0xC1 && f[2] == MapObjectOutOfScopeRef.Code), Is.False);
+        Assert.That(npc.Observers.Contains(viewer), Is.False);
+        await second.RemoveAsync(viewer);
+        await scene.Map.RemoveAsync(viewer);
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task StaleOldMapCannotPublishAcrossCompletedClearAsync(bool departing)

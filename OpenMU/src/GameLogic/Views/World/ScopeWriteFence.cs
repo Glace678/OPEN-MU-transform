@@ -5,7 +5,7 @@ namespace MUnique.OpenMU.GameLogic.Views.World;
 using System.Threading;
 
 internal sealed class ScopeWriteFence(IWorldObserver recipient, ScopeMailbox mailbox, GameMap? map,
-    BucketAreaOfInterestManager? origin, long generation)
+    BucketAreaOfInterestManager? origin, long binding, long generation)
 {
     private static readonly AsyncLocal<ScopeWriteFence?> Active = new();
 
@@ -20,11 +20,13 @@ internal sealed class ScopeWriteFence(IWorldObserver recipient, ScopeMailbox mai
 
     private IWorldObserver Recipient => recipient;
 
-    private bool Valid => mailbox.Generation == generation && (origin is null || mailbox.Owns(origin))
+    private bool Valid => mailbox.Generation == generation
+        && (origin is null || (mailbox.Owns(origin) && mailbox.Binding == binding))
         && (map is null || recipient is not Player player || ReferenceEquals(player.CurrentMap, map));
 
     internal bool Matches(ScopeNotice notice, long revision)
-        => generation == revision && ReferenceEquals(notice.Map, map) && ReferenceEquals(notice.Origin, origin);
+        => generation == revision && binding == notice.Binding && ReferenceEquals(notice.Map, map)
+            && ReferenceEquals(notice.Origin, origin);
 
     internal Restore Enter()
     {

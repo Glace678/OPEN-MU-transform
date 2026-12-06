@@ -7,7 +7,7 @@ using System.Runtime.CompilerServices;
 internal readonly record struct ScopeNotice(
     IReadOnlyList<ILocateable> Left, IReadOnlyList<ILocateable> Entered, GameMap? Map = null,
     bool Fresh = false, bool Clear = false, bool Silent = false, bool ResetPrior = false,
-    BucketAreaOfInterestManager? Origin = null);
+    BucketAreaOfInterestManager? Origin = null, long Binding = 0);
 
 internal sealed class ScopeMailbox : IBucketMapObserver
 {
@@ -15,6 +15,7 @@ internal sealed class ScopeMailbox : IBucketMapObserver
     private readonly ObserverToWorldViewAdapter _owner;
     private readonly Queue<(ScopeNotice Notice, long Generation)> _notices = new();
     private long _generation;
+    private long _binding;
     private BucketAreaOfInterestManager? _origin;
 
     internal ScopeMailbox(ObserverToWorldViewAdapter owner, IWorldObserver recipient)
@@ -33,6 +34,8 @@ internal sealed class ScopeMailbox : IBucketMapObserver
     internal static bool TryGet(IBucketMapObserver recipient, out ScopeMailbox? mailbox)
         => Attached.TryGetValue(recipient, out mailbox);
 
+    internal long Binding => System.Threading.Volatile.Read(ref this._binding);
+
     internal long Generation => System.Threading.Volatile.Read(ref this._generation);
 
     internal bool Owns(BucketAreaOfInterestManager origin)
@@ -41,7 +44,13 @@ internal sealed class ScopeMailbox : IBucketMapObserver
     internal bool Bind(BucketAreaOfInterestManager origin)
     {
         var prior = System.Threading.Interlocked.Exchange(ref this._origin, origin);
-        return prior is not null && !ReferenceEquals(prior, origin);
+        if (ReferenceEquals(prior, origin))
+        {
+            return false;
+        }
+
+        System.Threading.Interlocked.Increment(ref this._binding);
+        return prior is not null;
     }
 
     internal void Unbind(BucketAreaOfInterestManager origin)
@@ -63,7 +72,8 @@ internal sealed class ScopeMailbox : IBucketMapObserver
                 System.Threading.Interlocked.Increment(ref this._generation);
             }
 
-            this._notices.Enqueue((notice, this._generation));
+            var stamped = notice.Origin is null ? notice : notice with { Binding = this.Binding };
+            this._notices.Enqueue((stamped, this._generation));
             delivery.Post(this, AoiDelivery.Kind.Entered, group: []);
         }
     }
