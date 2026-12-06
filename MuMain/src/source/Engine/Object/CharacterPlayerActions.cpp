@@ -976,8 +976,9 @@ void SetMapMonsterAttackPose(CHARACTER* c, OBJECT* o)
         c->SwordCount++;
     }
 }
+}
 
-void SetNonPlayerBasicAttack(CHARACTER* c, OBJECT* o)
+void Engine::Characters::Actions::SetNonPlayerBasicAttack(CHARACTER* c, OBJECT* o)
 {
     constexpr int kSawTrapModel = 39;
     constexpr int kIronStickTrapModel = 40;
@@ -1016,7 +1017,7 @@ void SetNonPlayerBasicAttack(CHARACTER* c, OBJECT* o)
     }
 }
 
-void PlayBasicAttackSound(CHARACTER* c, OBJECT* o)
+void Engine::Characters::Actions::PlayBasicAttackSound(CHARACTER* c, OBJECT* o)
 {
     if (gMapManager.WorldActive == WD_73NEW_LOGIN_SCENE || c->Object.AnimationFrame != 0.f)
         return;
@@ -1053,194 +1054,6 @@ void PlayBasicAttackSound(CHARACTER* c, OBJECT* o)
         else if (c->Weapon[0].Type != -1 || c->Weapon[1].Type != -1)
             PlayBuffer(static_cast<ESound>(SOUND_BRANDISH_SWORD01 + rand() % 2), o);
     }
-}
-
-// BEGIN BASIC ATTACK POSES
-void SetFenrirBasicAttackPose(CHARACTER* c)
-{
-    if (c->Weapon[0].Type >= MODEL_SPEAR && c->Weapon[0].Type < MODEL_DOUBLE_POLEAXE)
-        SetAction(&c->Object, PLAYER_FENRIR_ATTACK_SPEAR);
-    else if (gCharacterManager.GetEquipedBowType(c) == BOWTYPE_BOW)
-    {
-        SetAction(&c->Object, PLAYER_FENRIR_ATTACK_BOW);
-    }
-    else if (gCharacterManager.GetEquipedBowType(c) == BOWTYPE_CROSSBOW)
-    {
-        SetAction(&c->Object, PLAYER_FENRIR_ATTACK_CROSSBOW);  //석궁공격
-    }
-    else
-    {
-        if (c->Weapon[0].Type != -1 && c->Weapon[1].Type != -1)
-            SetAction(&c->Object, PLAYER_FENRIR_ATTACK_TWO_SWORD);
-        else if (c->Weapon[0].Type != -1 && c->Weapon[1].Type == -1)
-            SetAction(&c->Object, PLAYER_FENRIR_ATTACK_ONE_SWORD);
-        else if (c->Weapon[0].Type == -1 && c->Weapon[1].Type != -1 &&
-                 (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER))
-            SetAction(&c->Object, PLAYER_RAGE_FENRIR_ATTACK_RIGHT);
-        else if (c->Weapon[0].Type == -1 && c->Weapon[1].Type != -1)
-            SetAction(&c->Object, PLAYER_FENRIR_ATTACK_ONE_SWORD);
-        else
-            SetAction(&c->Object, PLAYER_FENRIR_ATTACK);
-    }
-
-    if (gCharacterManager.GetBaseClass(c->Class) == CLASS_DARK_LORD)
-    {
-        SetAction(&c->Object, PLAYER_FENRIR_ATTACK_DARKLORD_SWORD);
-    }
-}
-
-void SetSmallMountBasicAttackPose(CHARACTER* c)
-{
-    if (c->Weapon[0].Type >= MODEL_SPEAR && c->Weapon[0].Type < MODEL_DOUBLE_POLEAXE)
-        SetAction(&c->Object, PLAYER_ATTACK_RIDE_SPEAR);
-    else if (c->Weapon[0].Type >= MODEL_DOUBLE_POLEAXE && c->Weapon[0].Type < MODEL_SPEAR + MAX_ITEM_INDEX)
-        SetAction(&c->Object, PLAYER_ATTACK_RIDE_SCYTHE);
-    else if (gCharacterManager.GetEquipedBowType(c) == BOWTYPE_BOW)
-    {
-        SetAction(&c->Object, PLAYER_ATTACK_RIDE_BOW);
-    }
-    else if (gCharacterManager.GetEquipedBowType(c) == BOWTYPE_CROSSBOW)
-    {
-        SetAction(&c->Object, PLAYER_ATTACK_RIDE_CROSSBOW);
-    }
-    else
-    {
-        if (c->Weapon[0].Type == -1)
-        {
-            if (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER)
-                SetAction(&c->Object, PLAYER_RAGE_UNI_ATTACK);
-            else
-                SetAction(&c->Object, PLAYER_ATTACK_RIDE_SWORD);
-        }
-        else
-        {
-            if (gCharacterManager.GetBaseClass(c->Class) == CLASS_RAGEFIGHTER)
-            {
-                if (!ItemAttribute[c->Weapon[0].Type - MODEL_ITEM].TwoHand)
-                    SetAction(&c->Object, PLAYER_RAGE_UNI_ATTACK);
-                else
-                    SetAction(&c->Object, PLAYER_RAGE_UNI_ATTACK_ONE_RIGHT);
-            }
-            else
-            {
-                if (!ItemAttribute[c->Weapon[0].Type - MODEL_ITEM].TwoHand)
-                    SetAction(&c->Object, PLAYER_ATTACK_RIDE_SWORD);
-                else
-                    SetAction(&c->Object, PLAYER_ATTACK_RIDE_TWO_HAND_SWORD);
-            }
-        }
-    }
-}
-
-void SetGroundSwordAttackPose(CHARACTER* c)
-{
-    if (!ItemAttribute[c->Weapon[0].Type - MODEL_ITEM].TwoHand)
-    {
-        if (c->Weapon[1].Type >= MODEL_SWORD && c->Weapon[1].Type < MODEL_MACE + MAX_ITEM_INDEX)
-        {
-            switch (c->SwordCount % 4)
-            {
-                case 0:
-                    SetAction(&c->Object, PLAYER_ATTACK_SWORD_RIGHT1);
-                    break;
-                case 1:
-                    SetAction(&c->Object, PLAYER_ATTACK_SWORD_LEFT1);
-                    break;
-                case 2:
-                    SetAction(&c->Object, PLAYER_ATTACK_SWORD_RIGHT1 + 1);
-                    break;
-                case 3:
-                    SetAction(&c->Object, PLAYER_ATTACK_SWORD_LEFT1 + 1);
-                    break;
-            }
-        }
-        else
-            SetAction(&c->Object, PLAYER_ATTACK_SWORD_RIGHT1 + c->SwordCount % 2);
-    }
-    else if (c->Weapon[0].Type == MODEL_DARK_REIGN_BLADE || c->Weapon[0].Type == MODEL_RUNE_BLADE ||
-             c->Weapon[0].Type == MODEL_EXPLOSION_BLADE || c->Weapon[0].Type == MODEL_SWORD_DANCER)
-    {
-        SetAction(&c->Object, PLAYER_ATTACK_TWO_HAND_SWORD_TWO);
-    }
-    else
-    {
-        SetAction(&c->Object, PLAYER_ATTACK_TWO_HAND_SWORD1 + c->SwordCount % 3);
-    }
-}
-
-void SetGroundBasicAttackPose(CHARACTER* c)
-{
-    if (c->Weapon[0].Type == -1 && c->Weapon[1].Type == -1)
-    {
-        SetAction(&c->Object, PLAYER_ATTACK_FIST);
-    }
-    else
-    {
-        if (c->Weapon[0].Type >= MODEL_SWORD && c->Weapon[0].Type < MODEL_MACE + MAX_ITEM_INDEX)
-        {
-            SetGroundSwordAttackPose(c);
-        }
-        else if (c->Weapon[1].Type >= MODEL_SWORD && c->Weapon[1].Type < MODEL_MACE + MAX_ITEM_INDEX)
-        {
-            SetAction(&c->Object, PLAYER_ATTACK_SWORD_LEFT1 + rand() % 2);
-        }
-        else if (c->Weapon[0].Type >= MODEL_STAFF && c->Weapon[0].Type < MODEL_STAFF + MAX_ITEM_INDEX)
-        {
-            if (!ItemAttribute[c->Weapon[0].Type - MODEL_ITEM].TwoHand)
-                SetAction(&c->Object, PLAYER_ATTACK_SWORD_RIGHT1 + rand() % 2);
-            else
-                SetAction(&c->Object, PLAYER_SKILL_WEAPON1 + rand() % 2);
-        }
-        else if (c->Weapon[0].Type == MODEL__SPEAR || c->Weapon[0].Type == MODEL_DRAGON_LANCE)
-            SetAction(&c->Object, PLAYER_ATTACK_SPEAR1);
-        else if (c->Weapon[0].Type >= MODEL_SPEAR && c->Weapon[0].Type < MODEL_SPEAR + MAX_ITEM_INDEX)
-            SetAction(&c->Object, PLAYER_ATTACK_SCYTHE1 + c->SwordCount % 3);
-        else if (gCharacterManager.GetEquipedBowType(c) == BOWTYPE_BOW)
-        {
-            if (c->Wing.Type != -1)
-                SetAction(&c->Object, PLAYER_ATTACK_FLY_BOW);
-            else
-                SetAction(&c->Object, PLAYER_ATTACK_BOW);
-        }
-        else if (gCharacterManager.GetEquipedBowType(c) == BOWTYPE_CROSSBOW)
-        {
-            if (c->Wing.Type != -1)
-                SetAction(&c->Object, PLAYER_ATTACK_FLY_CROSSBOW);
-            else
-                SetAction(&c->Object, PLAYER_ATTACK_CROSSBOW);
-        }
-        else
-            SetAction(&c->Object, PLAYER_ATTACK_FIST);
-    }
-}
-
-void SetAvatarBasicAttackPose(CHARACTER* c)
-{
-    SetAttackSpeed();
-    const int mountType = c->Helper.Type;
-
-    if (mountType == MODEL_HORN_OF_FENRIR && !c->SafeZone)
-        SetFenrirBasicAttackPose(c);
-    else if (mountType == MODEL_DARK_HORSE_ITEM && !c->SafeZone)
-        SetAction(&c->Object, PLAYER_ATTACK_RIDE_HORSE_SWORD);
-    else if ((mountType == MODEL_HORN_OF_UNIRIA || mountType == MODEL_HORN_OF_DINORANT) && !c->SafeZone)
-        SetSmallMountBasicAttackPose(c);
-    else
-        SetGroundBasicAttackPose(c);
-}
-// END BASIC ATTACK POSES
-}
-
-void SetPlayerAttack(CHARACTER* c)
-{
-    auto* object = &c->Object;
-    if (object->Type == MODEL_PLAYER)
-        SetAvatarBasicAttackPose(c);
-    else
-        SetNonPlayerBasicAttack(c, object);
-
-    PlayBasicAttackSound(c, object);
-    ++c->SwordCount;
 }
 
 void SetPlayerMagic(CHARACTER* c)

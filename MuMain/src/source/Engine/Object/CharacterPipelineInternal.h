@@ -26,3 +26,9 @@ void MoveCharacter(CHARACTER* character, OBJECT* object);
 void MoveCharacterVisual(CHARACTER* character, OBJECT* object);
 void RenderBrightEffect(BMD* model, int bitmap, int link, float scale, vec3_t light, OBJECT* object);
 void RenderEye(OBJECT* object, int left, int right, float size = 1.f);
+
+namespace Engine::Characters::Actions
+{
+void SetNonPlayerBasicAttack(CHARACTER* character, OBJECT* object);
+void PlayBasicAttackSound(CHARACTER* character, OBJECT* object);
+}
