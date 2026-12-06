@@ -40,7 +40,7 @@ void SetDepthWriteEnabled(bool enabled);
 void SetFogEnabled(bool enabled);
 void SetPolygonOffset(bool enabled, float factor, float units);
 
-void BindVertexBuffer(RHI::BufferHandle handle, RHI::VertexLayout layout);
+void BindVertexBuffer(RHI::BufferHandle handle, RHI::VertexLayout layout, size_t byteOffset);
 void BindIndexBuffer(RHI::BufferHandle handle);
 
 void Draw(RHI::Topology topology, uint32_t vertexCount, uint32_t firstVertex);
@@ -184,9 +184,9 @@ void SetPolygonOffset(bool enabled, float factor, float units)
     RHI_GL_Impl::SetPolygonOffset(enabled, factor, units);
 }
 
-void BindVertexBuffer(BufferHandle handle, VertexLayout layout)
+void BindVertexBuffer(BufferHandle handle, VertexLayout layout, size_t byteOffset)
 {
-    RHI_GL_Impl::BindVertexBuffer(handle, layout);
+    RHI_GL_Impl::BindVertexBuffer(handle, layout, byteOffset);
 }
 
 void BindIndexBuffer(BufferHandle handle)

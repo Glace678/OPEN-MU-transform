@@ -193,7 +193,8 @@ enum class VertexLayout
     Terrain,     // TerrainShader's mesh vertex format
     PosOnly,     // PlanarShadowShader -- position-only
 };
-void BindVertexBuffer(BufferHandle, VertexLayout);
+// byteOffset changes the attribute origin, including on GLES without base-vertex draws.
+void BindVertexBuffer(BufferHandle, VertexLayout, size_t byteOffset = 0);
 void BindIndexBuffer(
     BufferHandle);  // GL_UNSIGNED_INT only -- GLP-16: implemented, binds GL_ELEMENT_ARRAY_BUFFER (captured into the currently-bound VAO's state)
 

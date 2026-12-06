@@ -7,12 +7,10 @@
 #include "Core/Utilities/FrameProfiler.h"
 #include <vector>
 #include <cstring>
+#include <algorithm>
 
-// DXP-11: IR:: is the first real RHI:: caller. It no longer owns any raw GL -- buffer
-// creation/append, VAO/attrib setup, and the draw call all live in RHI_GL now (Render/RHI/RHI_GL.cpp).
-// This file's job is CPU-side vertex accumulation (Begin/Color/TexCoord/Vertex*/quad-and-fan
-// decomposition) plus handing the finished vertex list to RHI:: in End().
-
+// Stream ordered immediate primitives. Pure quad runs use a device-lifetime triangle index pattern;
+// other runs use direct draws. A flush must never consume the unfinished portion of a Begin/End pair.
 struct IRVertex
 {
     float x, y, z;
@@ -20,15 +18,22 @@ struct IRVertex
     float r, g, b, a;
 };
 
+static_assert(sizeof(IRVertex) == 36);
+constexpr size_t kStreamVertices = 65536;
+constexpr size_t kQuadCorners = 4;
+constexpr size_t kQuadIndices = 6;
 static RHI::BufferHandle g_VBO;
+static RHI::BufferHandle g_QuadIBO;
+static std::vector<IRVertex> g_QuadStream;
+static size_t g_QuadSize = 0;
+static size_t g_Committed = 0;
+static bool g_Indexed = false;
 
 static IRVertex              g_CurrentVertex = {0.f, 0.f, 0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f};
 static GLenum                g_CurrentMode   = 0;
 static std::vector<IRVertex> g_VertexBuffer;
 
-// GLP-29 2a: a fixed array, not a std::vector. This is a 4-element scratch buffer that never grows,
-// yet it was doing a push_back per vertex and a clear per quad -- ~11,900 vector operations a frame
-// at 2,975 particles, each carrying a capacity check (and, in Debug, checked-iterator bookkeeping).
+// Four-corner staging belongs only to the non-indexed fallback.
 static IRVertex g_QuadTemp[4];
 static int      g_QuadCount = 0;
 
@@ -86,83 +91,71 @@ RHI::Topology TopologyFor(GLenum mode)
         return RHI::Topology::LineList;
     if (mode == GL_LINE_STRIP)
         return RHI::Topology::LineStrip;
-    // GL_TRIANGLES, plus GL_QUADS and GL_TRIANGLE_FAN, both decomposed to a triangle list in
-    // Vertex3f() -- which is what makes most consecutive batches mergeable at all.
     return RHI::Topology::TriangleList;
 }
 }
 
-static bool          g_BatchPending = false;
 static IRBatchKey    g_PendingKey;
 static RHI::Topology g_PendingTopology = RHI::Topology::TriangleList;
 
 namespace IR
 {
 
-void Create()
+namespace
+{
+RHI::BufferHandle CreateQuadIndices()
+{
+    const size_t count = kStreamVertices / kQuadCorners;
+    std::vector<uint32_t> indices(count * kQuadIndices);
+    constexpr uint32_t corners[] = {0, 1, 2, 0, 2, 3};
+    for (size_t quad = 0; quad < count; ++quad)
+        for (size_t corner = 0; corner < kQuadIndices; ++corner)
+            indices[quad * kQuadIndices + corner] = static_cast<uint32_t>(quad * kQuadCorners) + corners[corner];
+    return RHI::CreateIndexBuffer(indices.data(), indices.size() * sizeof(uint32_t), RHI::BufferUsage::Static);
+}
+}
+
+void Create(QuadPath path)
 {
     if (g_VBO.IsValid())
         return;
-
-    // GLP-25: 4096 vertices (~144 KB) was far too small for a frame's streaming volume -- one
-    // decomposed quad is 6 vertices, so it held ~680 quads, while an effect-dense frame on Intel
-    // HD 530 submitted ~4,400 IR appends and wrapped the ring ~23 times. RHI::AppendBuffer only
-    // ever grew when a SINGLE append exceeded the whole buffer, so it never grew out of that.
-    // 65536 vertices (~2.25 MB) covers ~10,900 quads per wrap -- comfortably a busy cast frame,
-    // and a rounding error against this client's texture budget.
-    const size_t initialCapacity = 65536 * sizeof(IRVertex);
-    g_VBO                        = RHI::CreateVertexBuffer(nullptr, initialCapacity, RHI::BufferUsage::Dynamic);
-
-    // GLP-29 2b: reserve the CPU-side accumulation buffer once, to the same high-water mark as the
-    // GPU ring above. Flush() clears it every batch, so without this it regrows from nothing and
-    // reallocates repeatedly through a busy frame -- 2,975 particles is ~17,850 vertices.
-    // clear() keeps capacity, so this reserve survives for the process lifetime.
-    g_VertexBuffer.reserve(65536);
-
-    g_ErrorReport.Write(L"[ImmediateRenderer] Created RHI streaming vertex buffer, Initial Capacity %zu bytes\r\n",
-                        initialCapacity);
+    g_VBO = RHI::CreateVertexBuffer(nullptr, kStreamVertices * sizeof(IRVertex), RHI::BufferUsage::Dynamic);
+    if (!g_VBO.IsValid())
+        return;
+    if (path == QuadPath::Indexed)
+        g_QuadIBO = CreateQuadIndices();
+    if (g_QuadIBO.IsValid())
+        g_QuadStream.resize(kStreamVertices);
+    g_VertexBuffer.reserve(kStreamVertices);
 }
 
 void Destroy()
 {
-    if (g_VBO.IsValid())
-    {
-        RHI::DestroyBuffer(g_VBO);
-        g_VBO = {};
-    }
-    // Note: PosUvColor's VAO is owned internally by RHI_GL (one VAO per VertexLayout, not per
-    // buffer -- see RHI_GL.cpp) and isn't torn down by DestroyBuffer. Matches this function's
-    // pre-RHI behavior of having no caller anywhere in the tree (grepped), so not a behavior change.
+    g_Committed = 0;
+    g_QuadSize = 0;
+    g_Indexed = false;
+    g_VertexBuffer.clear();
+    g_QuadStream.clear();
+    RHI::DestroyBuffer(g_QuadIBO);
+    RHI::DestroyBuffer(g_VBO);
+    g_QuadIBO = {};
+    g_VBO = {};
 }
 
 void Begin(GLenum mode)
 {
-    // Bind FIRST, then read the key: it has to describe the state this batch will actually draw
-    // with, not whatever preceded it. Both calls can themselves flush a pending batch via their
-    // own dirty-check hooks (Bind() on a changed u_AlphaRef, SetUseTexture on a changed value) --
-    // which is correct, that batch was submitted under the old value.
-    // Neither call may be removed: DXP-26 step 5 documents 17 sites that override SetUseTexture
-    // right after Begin(), and that pattern is load-bearing.
-    PassthroughShader::Instance().Bind();
+    // SetUseTexture also binds the shader and flushes dirty uniforms. Seventeen legacy sites
+    // override texture use after Begin, so snapshot the final state in End, not here.
     PassthroughShader::Instance().SetUseTexture(true);
 
-    // GLP-29: build the comparison key only when there is actually a pending batch to compare it
-    // against, and only after the cheap topology check has passed. In the particle path a
-    // blend-mode change flushes on nearly every quad, so g_BatchPending is usually false by the
-    // time we get here and the snapshot was pure waste -- two CaptureKey() calls per quad (this
-    // one and End()'s) of which this one is never read.
-    bool mergeable = false;
-    if (g_BatchPending && TopologyFor(mode) == g_PendingTopology)
-        mergeable = (CaptureKey() == g_PendingKey);
-
-    if (!mergeable)
-    {
+    const bool indexed = mode == GL_QUADS && g_QuadIBO.IsValid();
+    const auto topology = TopologyFor(mode);
+    // Strips may not join across End/Begin: that would draw an extra connecting segment.
+    if (g_Committed && (indexed != g_Indexed || topology != g_PendingTopology ||
+                         topology == RHI::Topology::LineStrip || CaptureKey() != g_PendingKey))
         Flush();
-        g_VertexBuffer.clear();
-    }
-    // Mergeable: keep the accumulated vertices and append this batch onto them. Deliberately does
-    // NOT clear g_VertexBuffer -- that is the whole optimisation.
 
+    g_Indexed = indexed;
     g_CurrentMode = mode;
     g_QuadCount   = 0;  // GLP-29 2a
     g_FanCount    = 0;
@@ -216,6 +209,14 @@ void Vertex3f(float x, float y, float z)
     g_CurrentVertex.y = y;
     g_CurrentVertex.z = z;
 
+    if (g_Indexed)
+    {
+        // No temporary quad, no duplicated attributes. Exceptional high-water marks grow only once.
+        if (g_QuadSize == g_QuadStream.size())
+            g_QuadStream.resize(g_QuadStream.size() * 2);
+        g_QuadStream[g_QuadSize++] = g_CurrentVertex;
+        return;
+    }
     if (g_CurrentMode == GL_QUADS)
     {
         g_QuadTemp[g_QuadCount++] = g_CurrentVertex;
@@ -274,22 +275,29 @@ void Vertex2f(float x, float y)
 
 void End()
 {
-    if (!g_VBO.IsValid() || g_VertexBuffer.empty())
+    if (!g_VBO.IsValid())
+    {
+        g_VertexBuffer.clear();
         return;
-
-    // GLP-19: mark pending instead of drawing. The key is captured HERE rather than at Begin() so
-    // it reflects any state the caller set BETWEEN Begin() and End() -- the SetUseTexture(false)
-    // pattern at 17 sites in the tree. The next Begin() compares live state against this snapshot.
-    g_BatchPending    = true;
+    }
     g_PendingTopology = TopologyFor(g_CurrentMode);
-    g_PendingKey      = CaptureKey();
-
-    // DXP-26 step 3: don't force-unbind the program here (mirrors ZzzBMD.cpp's BeginRender/
-    // EndRender reflexive-unbind removal, DXP-22). Begin() re-binds PassthroughShader every call
-    // regardless, so leaving it bound just lets BindProgram's cache skip the glUseProgram
-    // round-trip on consecutive IR draws -- the overwhelming common case. The one fixed-function
-    // fallback that needs a real unbind (RenderTerrainFrustrum's grass-tile glBegin path) already
-    // calls UnbindAllShaders() once per pass.
+    if (g_Indexed)
+    {
+        g_QuadSize -= g_QuadSize % kQuadCorners;
+        g_Committed = g_QuadSize;
+    }
+    else
+    {
+        // Trailing vertices of an incomplete primitive never join the next Begin.
+        const size_t unit = g_PendingTopology == RHI::Topology::LineList ? 2 : 3;
+        if (g_PendingTopology != RHI::Topology::LineStrip)
+            g_VertexBuffer.resize(g_VertexBuffer.size() - g_VertexBuffer.size() % unit);
+        else if (g_VertexBuffer.size() < 2)
+            g_VertexBuffer.clear();
+        g_Committed = g_VertexBuffer.size();
+    }
+    if (g_Committed)
+        g_PendingKey = CaptureKey();
 }
 
 namespace
@@ -318,45 +326,46 @@ FrameProfiler::Counter FlushCauseCounter(FlushCause cause)
 }
 }
 
+namespace
+{
+void Submit(const IRVertex* vertices, size_t count, bool indexed)
+{
+    const size_t byteOffset = RHI::AppendBuffer(g_VBO, vertices, count * sizeof(IRVertex));
+    RHI::BindVertexBuffer(g_VBO, RHI::VertexLayout::PosUvColor, indexed ? byteOffset : 0);
+    if (indexed)
+    {
+        RHI::BindIndexBuffer(g_QuadIBO);
+        RHI::DrawIndexed(RHI::Topology::TriangleList, static_cast<uint32_t>(count / kQuadCorners * kQuadIndices));
+    }
+    else
+    {
+        RHI::Draw(g_PendingTopology, static_cast<uint32_t>(count), static_cast<uint32_t>(byteOffset / sizeof(IRVertex)));
+    }
+    FrameProfiler::CountSkip(FrameProfiler::Counter::IRDraws);
+    FrameProfiler::CountSkip(FrameProfiler::Counter::IRVertices, static_cast<uint32_t>(count));
+}
+}
+
 void Flush(FlushCause cause)
 {
-    if (!g_BatchPending)
+    const size_t count = g_Committed;
+    if (!count)
         return;
-    // Cleared before the draw, not after, so a re-entrant call can never see a batch that is
-    // already being submitted.
-    g_BatchPending = false;
-
-    // Counted here rather than at the call sites: the vast majority of Flush() calls find no
-    // pending batch and cost nothing, and counting those would drown the signal. What matters
-    // is the flushes that actually cut a batch short.
+    g_Committed = 0;  // The RHI calls back into Flush before a draw.
     FrameProfiler::CountSkip(FlushCauseCounter(cause));
-
-    if (g_VBO.IsValid() && !g_VertexBuffer.empty())
+    if (!g_Indexed)
     {
-        // Topology comes from the pending batch, NOT from g_CurrentMode -- by the time a flush
-        // fires (a state hook, or end of frame) g_CurrentMode may belong to a later Begin().
-        const RHI::Topology topology = g_PendingTopology;
-
-        const size_t neededSize = g_VertexBuffer.size() * sizeof(IRVertex);
-
-        // RHI::AppendBuffer owns the DXP-26 ring-buffer logic now (write at a growing offset,
-        // grow/wrap only when it doesn't fit) -- see RHI.h's Buffers section for why this can't
-        // be RHI::UpdateBuffer (discard semantics would reintroduce the GPU stall DXP-26 fixed).
-        const size_t byteOffset = RHI::AppendBuffer(g_VBO, g_VertexBuffer.data(), neededSize);
-
-        // BindVertexBuffer's VAO bind is already dirty-checked (RHI_GL -> BindState.cpp), so
-        // consecutive IR draws skip the real glBindVertexArray call for free, same as the
-        // pre-RHI DXP-26 step 2 behavior this replaces.
-        RHI::BindVertexBuffer(g_VBO, RHI::VertexLayout::PosUvColor);
-        RHI::Draw(topology, (uint32_t)g_VertexBuffer.size(), (uint32_t)(byteOffset / sizeof(IRVertex)));
-
-        // Tags, not GL calls: RHI::Draw already counted itself under DrawCalls. IRVertices
-        // divided by IRDraws is the average batch size.
-        FrameProfiler::CountSkip(FrameProfiler::Counter::IRDraws);
-        FrameProfiler::CountSkip(FrameProfiler::Counter::IRVertices, (uint32_t)g_VertexBuffer.size());
+        Submit(g_VertexBuffer.data(), count, false);
+        g_VertexBuffer.erase(g_VertexBuffer.begin(), g_VertexBuffer.begin() + count);
+        return;
     }
 
-    g_VertexBuffer.clear();
+    // Offsets are relative to this chunk's vertex attributes, not to vertex zero of the ring.
+    for (size_t first = 0; first < count; first += kStreamVertices)
+        Submit(g_QuadStream.data() + first, std::min(count - first, kStreamVertices), true);
+    g_QuadSize -= count;
+    if (g_QuadSize)
+        std::memmove(g_QuadStream.data(), g_QuadStream.data() + count, g_QuadSize * sizeof(IRVertex));
 }
 
 }  // namespace IR
