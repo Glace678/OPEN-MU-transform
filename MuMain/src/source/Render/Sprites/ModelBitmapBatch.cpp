@@ -3,6 +3,7 @@
 #include "stdafx.h"
 #include "Render/Sprites/GlobalBitmap.h"
 #include "Render/Sprites/OrderedTextureDecode.h"
+#include "Render/Sprites/TextureBatchCost.h"
 #include <set>
 #include <string_view>
 
@@ -52,7 +53,8 @@ void CGlobalBitmap::LoadModelImages(std::span<const ModelBitmapRequest> requests
         cold[i] = r.read && firstUse.insert(r.filename).second && !FindTexture(r.filename);
         coldCount += cold[i];
     }
-    if (coldCount < 2)
+    const auto needsPixels = [&](std::size_t i) { return cold[i]; };
+    if (!Render::Sprites::WorthParallelDecode(requests, needsPixels, coldCount, workers))
         return scalar();
 
     // A provisional dynamic ID selects the ordinary model decoder, never font/mutable handling.

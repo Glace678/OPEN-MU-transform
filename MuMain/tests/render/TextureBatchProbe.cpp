@@ -151,7 +151,7 @@ struct ModelFixture
         std::filesystem::create_directories(directory);
         const auto replace = std::filesystem::copy_options::overwrite_existing;
         std::filesystem::copy_file(root / "tile0.OZJ", directory / "skin_A.OZJ", replace);
-        std::filesystem::copy_file(root / "tile3.OZT", directory / "hairB.OZT", replace);
+        std::filesystem::copy_file(root / "modelhair.OZT", directory / "hairB.OZT", replace);
         std::filesystem::copy_file(root / "tile0.OZJ", directory / "field.OZJ", replace);
         constexpr std::array source{
             "skin_A.jpg", "hairB.tga", "skin_A.jpg", "hid_none.tga", "tile0.jpg", "", "field.jpg"};
@@ -186,7 +186,7 @@ void CheckModelBindings(const std::filesystem::path& root)
     auto* skin = Bitmaps.FindTexture(f.ids[0]);
     auto* hair = Bitmaps.FindTexture(f.ids[1]);
     Check(skin && skin->IsSkin && !skin->IsHair && skin->Ref == 2, "model skin / duplicate reference");
-    Check(hair && !hair->IsSkin && hair->IsHair && hair->Ref == 1, "model hair");
+    Check(hair && !hair->IsSkin && hair->IsHair && hair->Ref == 1 && hair->Width == 256, "model hair");
     Check(Bitmaps.FindTexture(first)->Ref == 2, "basename fallback reference");
     gLoadData.OpenTexture(0, L"Object1\\", GL_REPEAT, GL_LINEAR);
     Check(f.ids == expected && skin->Ref == 4 && hair->Ref == 2, "warm map reentry");

@@ -33,6 +33,7 @@ def build_fixture(directory, count, dimension, benchmark):
             filename = f"tile{i}.OZJ"
         (directory / filename).write_bytes(value)
     (directory / "mutable.OZT").write_bytes(formats.ozt(32, 32))
+    (directory / "modelhair.OZT").write_bytes(formats.ozt(256, 256))
 
 
 def run(executable, path, count, dimension, workers):
@@ -58,6 +59,8 @@ def main():
     count, dimension = (64, 1024) if args.benchmark else (8, 64)
     repeats = args.repetitions if args.benchmark else 1
     modes = [("serial", args.candidate.resolve(), 1), ("parallel", args.candidate.resolve(), 4)]
+    if not args.benchmark:
+        modes.append(("auto", args.candidate.resolve(), 0))
     if args.reference:
         modes.insert(0, ("baseline", args.reference.resolve(), 1))
     times = {label: [] for label, _, _ in modes}

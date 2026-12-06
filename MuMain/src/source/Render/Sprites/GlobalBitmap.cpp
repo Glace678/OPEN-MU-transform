@@ -8,6 +8,7 @@
 #include "Core/Platform/BundledFonts.h"
 #include "turbojpeg.h"
 #include "Render/Sprites/OrderedTextureDecode.h"
+#include "Render/Sprites/TextureBatchCost.h"
 #include <set>
 #include "Render/Sprites/GlobalBitmap.h"
 #include "Render/RHI/RHI.h"
@@ -523,7 +524,8 @@ std::size_t CGlobalBitmap::LoadImages(std::span<const BitmapLoadRequest> request
                    _wcsicmp(slot->second->FileName, request.filename.c_str()) == 0;
         coldCount += !reuse[i];
     }
-    if (repeated || workers == 1 || coldCount < 2)
+    const auto cold = [&](std::size_t i) { return !reuse[i]; };
+    if (repeated || !Render::Sprites::WorthParallelDecode(requests, cold, coldCount, workers))
     {
         for (std::size_t i = 0; i < requests.size(); ++i)
         {
