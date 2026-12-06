@@ -101,6 +101,15 @@ public:
     bool Find(GLuint uiBitmapIndex, BITMAP_t** ppBitmap);
 };
 
+// 有名资源沿调用顺序提交。并行阶段不接触缓存或 OpenGL。
+struct BitmapLoadRequest
+{
+    GLuint index;
+    std::wstring filename;
+    GLuint filter = GL_NEAREST;
+    GLuint wrap = GL_CLAMP_TO_EDGE;
+};
+
 class CGlobalBitmap
 {
     using BitmapPtr       = std::unique_ptr<BITMAP_t>;
@@ -111,7 +120,6 @@ class CGlobalBitmap
     type_index_list m_listNonamedIndex;
 
     GLuint        m_uiAlternate, m_uiTextureIndexStream;
-    std::uint64_t m_usedTextureMemory;
 
     CBitmapCache m_BitmapCache;
 #ifdef DEBUG_BITMAP_CACHE
@@ -127,6 +135,8 @@ public:
     GLuint LoadImage(const std::wstring& filename, GLuint uiFilter = GL_NEAREST, GLuint uiWrapMode = GL_CLAMP_TO_EDGE);
     bool   LoadImage(GLuint uiBitmapIndex, const std::wstring& filename, GLuint uiFilter = GL_NEAREST,
                      GLuint uiWrapMode = GL_CLAMP_TO_EDGE);
+    // Returns the first failed position (or requests.size()); every earlier request is committed.
+    std::size_t LoadImages(std::span<const BitmapLoadRequest> requests, unsigned workers = 0);
     void   UnloadImage(GLuint uiBitmapIndex, bool bForce = false);
     void   UnloadAllImages();
 
@@ -150,15 +160,14 @@ protected:
     GLuint FindAvailableTextureIndex(GLuint uiSeed);
 
     bool RegisterTexture(GLuint index, std::unique_ptr<BITMAP_t> bitmap, GLuint filter, GLuint wrapMode, bool mipmaps);
-    bool OpenPackedTexture(GLuint index, const std::wstring& filename, GLuint filter, GLuint wrapMode, bool jpeg);
-    bool DecodeJpeg(GLuint index, const std::wstring& filename, GLuint filter, GLuint wrapMode,
-                    std::span<const std::uint8_t> bytes, std::span<const std::uint8_t> original, bool hd);
-    bool DecodeTga(GLuint index, const std::wstring& filename, GLuint filter, GLuint wrapMode,
-                   std::span<const std::uint8_t> bytes, std::span<const std::uint8_t> original, bool hd);
-    bool OpenJpegTurbo(GLuint uiBitmapIndex, const std::wstring& filename, GLuint uiFilter = GL_NEAREST,
-                       GLuint uiWrapMode = GL_CLAMP_TO_EDGE);
-    bool OpenTga(GLuint uiBitmapIndex, const std::wstring& filename, GLuint uiFilter = GL_NEAREST,
-                 GLuint uiWrapMode = GL_CLAMP_TO_EDGE);
+    enum class SlotState { NeedsPixels, Reused };
+    SlotState PrepareSlot(const BitmapLoadRequest& request);
+    static BitmapPtr PrepareBitmap(const BitmapLoadRequest& request, bool allowHd);
+    static BitmapPtr DecodeJpeg(GLuint index, const std::wstring& filename, GLuint wrap,
+                                std::span<const std::uint8_t> bytes, std::span<const std::uint8_t> original, bool hd);
+    static BitmapPtr DecodeTga(GLuint index, const std::wstring& filename, GLuint wrap,
+                               std::span<const std::uint8_t> bytes, std::span<const std::uint8_t> original, bool hd);
+    bool UploadPrepared(const BitmapLoadRequest& request, BitmapPtr bitmap);
     void SplitFileName(IN const std::wstring& filepath, OUT std::wstring& filename, bool bIncludeExt);
     void SplitExt(IN const std::wstring& filepath, OUT std::wstring& ext, bool bIncludeDot);
     void ExchangeExt(IN const std::wstring& in_filepath, IN const std::wstring& ext, OUT std::wstring& out_filepath);
