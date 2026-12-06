@@ -18,9 +18,9 @@ internal sealed class ScopeMailbox : IBucketMapObserver
     internal ScopeMailbox(ObserverToWorldViewAdapter owner, IWorldObserver recipient)
     {
         this._owner = owner;
-        if (recipient is IBucketMapObserver mapObserver)
+        if (recipient is Player mapObserver)
         {
-            Attached.Add(mapObserver, this);
+            Attached.GetValue(mapObserver, _ => this);
         }
     }
 

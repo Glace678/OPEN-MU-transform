@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// Partition regular and summoned NPCs once; each batch respects its wire count and length.
 namespace MUnique.OpenMU.GameServer.RemoteView.World;
 
 using System.Runtime.InteropServices;
@@ -34,144 +35,108 @@ public class NewNpcsInScopePlugIn : INewNpcsInScopePlugIn
     /// <inheritdoc/>
     public async ValueTask NewNpcsInScopeAsync(IEnumerable<NonPlayerCharacter> newObjects, bool isSpawned = true)
     {
-        var connection = this._player.Connection;
-        if (connection is null || newObjects is null || !newObjects.Any())
+        if (this._player.Connection is not { } connection || newObjects is null)
         {
             return;
         }
 
-        var summons = newObjects.OfType<ISummonable>().Where(m => m.SummonedBy is { }).ToList();
-        var npcs = newObjects.Except(summons.OfType<NonPlayerCharacter>()).ToList();
-
-        if (npcs.Any())
+        using var npcs = ScopeScratch<NonPlayerCharacter>.Rent();
+        using var summons = ScopeScratch<Summon>.Rent();
+        var values = newObjects as IReadOnlyList<NonPlayerCharacter> ?? newObjects.ToArray();
+        for (int i = 0; i < values.Count; i++)
         {
-            await NpcsInScopeAsync(isSpawned, connection, npcs).ConfigureAwait(false);
+            var npc = values[i];
+            if (npc is ISummonable { SummonedBy: not null } summon)
+            {
+                summons.Add(new(summon, (summon as IAttackable)?.MagicEffectList.VisibleEffects));
+            }
+            else
+            {
+                npcs.Add(npc);
+            }
         }
 
-        if (summons.Any())
-        {
-            await SummonedMonstersInScopeAsync(isSpawned, connection, summons).ConfigureAwait(false);
-        }
+        await ScopeFrames.ChunksAsync(connection, npcs, byte.MaxValue, isSpawned, WriteNpcs).ConfigureAwait(false);
+        // Even a summon with the maximum effect count must fit in the two-byte packet length.
+        int header = AddSummonedMonstersToScopeRef.GetRequiredSize(0, 0);
+        int longest = AddSummonedMonstersToScopeRef.SummonedMonsterDataRef.GetRequiredSize(byte.MaxValue);
+        int limit = Math.Min(byte.MaxValue, (ushort.MaxValue - header) / longest);
+        await ScopeFrames.ChunksAsync(connection, summons, limit, isSpawned, WriteSummons).ConfigureAwait(false);
     }
 
-    private static async ValueTask NpcsInScopeAsync(bool isSpawned, IConnection connection, ICollection<NonPlayerCharacter> npcs)
+    private static int WriteNpcs(IConnection connection, IReadOnlyList<NonPlayerCharacter> npcs,
+        int first, int count, bool fresh)
     {
-        int Write()
+        int bytes = AddNpcsToScopeRef.GetRequiredSize(count);
+        var span = connection.Output.GetSpan(bytes)[..bytes];
+        span.Clear();
+        var frame = new AddNpcsToScopeRef(span) { NpcCount = (byte)count };
+        for (int i = 0; i < count; i++)
         {
-            var size = AddNpcsToScopeRef.GetRequiredSize(npcs.Count);
-            var span = connection.Output.GetSpan(size)[..size];
-            var packet = new AddNpcsToScopeRef(span)
-            {
-                NpcCount = (byte)npcs.Count,
-            };
-
-            int i = 0;
-            foreach (var npc in npcs)
-            {
-                var npcBlock = packet[i];
-                npcBlock.Id = npc.Id;
-                if (isSpawned)
-                {
-                    npcBlock.Id |= 0x8000;
-                }
-
-                npcBlock.TypeNumber = (ushort)(npc.Definition?.Number ?? 0);
-                npcBlock.CurrentPositionX = npc.Position.X;
-                npcBlock.CurrentPositionY = npc.Position.Y;
-
-                var supportWalk = npc as ISupportWalk;
-                if (supportWalk?.IsWalking ?? false)
-                {
-                    npcBlock.TargetPositionX = supportWalk.WalkTarget.X;
-                    npcBlock.TargetPositionY = supportWalk.WalkTarget.Y;
-                }
-                else
-                {
-                    npcBlock.TargetPositionX = npc.Position.X;
-                    npcBlock.TargetPositionY = npc.Position.Y;
-                }
-
-                npcBlock.Rotation = npc.Rotation.ToPacketByte();
-
-                i++;
-            }
-
-            return size;
+            var npc = npcs[first + i];
+            var target = npc is ISupportWalk { IsWalking: true } moving ? moving.WalkTarget : npc.Position;
+            var row = frame[i];
+            row.Id = (ushort)(npc.Id | (fresh ? 0x8000 : 0));
+            row.TypeNumber = (ushort)(npc.Definition?.Number ?? 0);
+            row.CurrentPositionX = npc.Position.X;
+            row.CurrentPositionY = npc.Position.Y;
+            row.TargetPositionX = target.X;
+            row.TargetPositionY = target.Y;
+            row.Rotation = npc.Rotation.ToPacketByte();
         }
 
-        await connection.SendAsync(Write).ConfigureAwait(false);
+        return bytes;
     }
 
-    private static async ValueTask SummonedMonstersInScopeAsync(bool isSpawned, IConnection connection, ICollection<ISummonable> summons)
+    private static int WriteSummons(IConnection connection, IReadOnlyList<Summon> values,
+        int first, int count, bool fresh)
     {
-        int Write()
+        int header = AddSummonedMonstersToScopeRef.GetRequiredSize(0, 0);
+        int bytes = header;
+        for (int i = 0; i < count; i++)
         {
-            const int defaultEstimatedEffectsPerPlayer = 5;
-            var maxEffects = summons
-                .OfType<IAttackable>()
-                .Select(s => Math.Min((int)byte.MaxValue, s.MagicEffectList.VisibleEffects.Count))
-                .DefaultIfEmpty(0)
-                .Max();
-            var estimatedSizePerCharacter = AddSummonedMonstersToScopeRef.SummonedMonsterDataRef.GetRequiredSize(
-                Math.Max(defaultEstimatedEffectsPerPlayer, maxEffects));
-            var estimatedSize = AddSummonedMonstersToScopeRef.GetRequiredSize(summons.Count, estimatedSizePerCharacter);
-            var span = connection.Output.GetSpan(estimatedSize)[..estimatedSize];
-            var packet = new AddSummonedMonstersToScopeRef(span)
-            {
-                MonsterCount = (byte)summons.Count,
-            };
-
-            int i = 0;
-            foreach (var summon in summons)
-            {
-                var block = packet[i];
-                block.Id = summon.Id;
-                if (isSpawned)
-                {
-                    block.Id |= 0x8000;
-                }
-
-                block.TypeNumber = (ushort)(summon.Definition?.Number ?? 0);
-                block.CurrentPositionX = summon.Position.X;
-                block.CurrentPositionY = summon.Position.Y;
-
-                if (summon is ISupportWalk walker && walker.IsWalking)
-                {
-                    block.TargetPositionX = walker.WalkTarget.X;
-                    block.TargetPositionY = walker.WalkTarget.Y;
-                }
-                else
-                {
-                    block.TargetPositionX = summon.Position.X;
-                    block.TargetPositionY = summon.Position.Y;
-                }
-
-                block.Rotation = summon.Rotation.ToPacketByte();
-                block.OwnerCharacterName = summon.SummonedBy?.Name ?? string.Empty;
-
-                if (summon is IAttackable attackable)
-                {
-                    var activeEffects = attackable.MagicEffectList.VisibleEffects;
-                    block.EffectCount = (byte)Math.Min(byte.MaxValue, activeEffects.Count);
-                    for (int e = block.EffectCount - 1; e >= 0; e--)
-                    {
-                        var effectBlock = block[e];
-                        effectBlock.Id = (byte)activeEffects[e].Id;
-                    }
-                }
-                else
-                {
-                    block.EffectCount = 0;
-                }
-
-                i++;
-            }
-
-            var finalSize = packet.FinalSize;
-            span.Slice(0, finalSize).SetPacketSize();
-            return finalSize;
+            bytes += values[first + i].Size;
         }
 
-        await connection.SendAsync(Write).ConfigureAwait(false);
+        var span = connection.Output.GetSpan(bytes)[..bytes];
+        span.Clear();
+        _ = new AddSummonedMonstersToScopeRef(span) { MonsterCount = (byte)count };
+        int offset = header;
+        for (int i = 0; i < count; i++)
+        {
+            var value = values[first + i];
+            value.Write(span[offset..], fresh);
+            offset += value.Size;
+        }
+
+        return bytes;
+    }
+
+    private readonly record struct Summon(ISummonable Source, IList<MagicEffect>? Effects)
+    {
+        private int Count => Math.Min(byte.MaxValue, this.Effects?.Count ?? 0);
+
+        internal int Size => AddSummonedMonstersToScopeRef.SummonedMonsterDataRef.GetRequiredSize(this.Count);
+
+        internal void Write(Span<byte> bytes, bool fresh)
+        {
+            var source = this.Source;
+            var target = source is ISupportWalk { IsWalking: true } moving ? moving.WalkTarget : source.Position;
+            var row = new AddSummonedMonstersToScopeRef.SummonedMonsterDataRef(bytes);
+            row.Id = (ushort)(source.Id | (fresh ? 0x8000 : 0));
+            row.TypeNumber = (ushort)(source.Definition?.Number ?? 0);
+            row.CurrentPositionX = source.Position.X;
+            row.CurrentPositionY = source.Position.Y;
+            row.TargetPositionX = target.X;
+            row.TargetPositionY = target.Y;
+            row.Rotation = source.Rotation.ToPacketByte();
+            row.OwnerCharacterName = source.SummonedBy?.Name ?? string.Empty;
+            row.EffectCount = (byte)this.Count;
+            for (int i = 0; i < this.Count; i++)
+            {
+                var effect = row[i];
+                effect.Id = (byte)this.Effects![i].Id;
+            }
+        }
     }
 }

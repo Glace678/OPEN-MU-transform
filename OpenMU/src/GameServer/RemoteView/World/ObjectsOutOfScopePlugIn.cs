@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// C1 has room for 125 two-byte ids, not 255. Emit a valid empty frame for legacy direct callers.
 namespace MUnique.OpenMU.GameServer.RemoteView.World;
 
 using System.Linq;
@@ -31,66 +32,29 @@ public class ObjectsOutOfScopePlugIn : IObjectsOutOfScopePlugIn
     public ObjectsOutOfScopePlugIn(RemotePlayer player) => this._player = player;
 
     /// <inheritdoc/>
-    public async ValueTask ObjectsOutOfScopeAsync(IEnumerable<IIdentifiable> objects)
+    public ValueTask ObjectsOutOfScopeAsync(IEnumerable<IIdentifiable> objects)
     {
-        var connection = this._player.Connection;
-        if (connection is null)
+        if (this._player.Connection is not { } connection)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
-        var objectList = objects.ToList();
-        if (objectList.Count == 0)
+        var header = MapObjectOutOfScopeRef.GetRequiredSize(0);
+        int limit = (byte.MaxValue - header) / MapObjectOutOfScopeRef.ObjectIdRef.Length;
+        return ScopeFrames.ChunksAsync(connection, objects, limit, this._player, Write, emitEmpty: true);
+    }
+
+    private static int Write(IConnection connection, IReadOnlyList<IIdentifiable> values,
+        int first, int count, RemotePlayer viewer)
+    {
+        int bytes = MapObjectOutOfScopeRef.GetRequiredSize(count);
+        var frame = new MapObjectOutOfScopeRef(connection.Output.GetSpan(bytes)[..bytes]) { ObjectCount = (byte)count };
+        for (int i = 0; i < count; i++)
         {
-            await connection.SendAsync(() =>
-            {
-                var size = MapObjectOutOfScopeRef.GetRequiredSize(0);
-                var span = connection.Output.GetSpan(size)[..size];
-                _ = new MapObjectOutOfScopeRef(span) { ObjectCount = 0 };
-                return size;
-            }).ConfigureAwait(false);
-            return;
+            var row = frame[i];
+            row.Id = values[first + i].GetId(viewer);
         }
 
-        // The packet length is a single byte (C1 header). A dense scene can contain more objects
-        // than fit into one packet, so send them in chunks sized by the real encoded length.
-        var maxObjectsPerPacket = GetMaxObjectsPerPacket();
-        foreach (var chunk in objectList.Chunk(maxObjectsPerPacket))
-        {
-            var chunkObjects = chunk.ToList();
-            int Write()
-            {
-                var count = chunkObjects.Count;
-                var size = MapObjectOutOfScopeRef.GetRequiredSize(count);
-                var span = connection.Output.GetSpan(size)[..size];
-                var packet = new MapObjectOutOfScopeRef(span)
-                {
-                    ObjectCount = (byte)count,
-                };
-
-                int i = 0;
-                foreach (var m in chunkObjects)
-                {
-                    var objectId = packet[i];
-                    objectId.Id = m.GetId(this._player);
-                    i++;
-                }
-
-                return size;
-            }
-
-            await connection.SendAsync(Write).ConfigureAwait(false);
-        }
-
-        static int GetMaxObjectsPerPacket()
-        {
-            var max = 0;
-            while (max < byte.MaxValue && MapObjectOutOfScopeRef.GetRequiredSize(max + 1) <= byte.MaxValue)
-            {
-                max++;
-            }
-
-            return Math.Max(1, max);
-        }
+        return bytes;
     }
 }
