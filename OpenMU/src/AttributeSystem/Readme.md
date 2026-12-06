@@ -1,4 +1,4 @@
-﻿# Attribute System
+# Attribute System
 
 This project contains all what's required to create a so-called "Attribute System".
 I'm sure it could be helpful also for other games, even other kind of games,
@@ -54,3 +54,45 @@ project.
 
 This project also includes some unit tests for AttributeSystem, so check it out
 if you want to find out how that works as a whole.
+
+## 同步批量更新
+
+装备或加点的一组同步修改可以共享一个作用域。属性名仅作示例：
+
+```csharp
+using (attributes.BeginUpdate())
+{
+    attributes[strength] = 50;
+    attributes[energy] = 40;
+    attributes.AddElement(bonus, attack);
+}
+
+var finalAttack = attributes[attack];
+```
+
+- 已挂载的常用定义使用整型槽。相同 GUID 的不同定义对象共享槽；只查询陌生 GUID 不会占用新槽。
+  全局最多保留 1024 个标识，多余的自定义项走角色自己的后备表。运行时不改变持久化标识。
+- 求值使用不可变元素序列和带失效版本的原子缓存。每个输入只取样一次，不改变原公式和累加顺序。
+  `Elements` 是不可写的旧快照，不会随着后来挂载或过期的增益而变化。
+- 批次只收集当前线程触及的依赖，包括跨角色光环。外层退出时按最终依赖边从上游到下游失效，再拉取稳定值，
+  最后通知观察者。这样并发读取不会把中间值永久写回末端；受影响的边并发变动时重新排序。未被读取或观察的派生值保持惰性；多个下游共享同一上游缓存。
+- 这是同步通知合并，不是数据库事务或跨线程快照隔离。基础值立即写入；需要稳定派生值时，
+  请在最外层退出后读取。嵌套必须后进先出，不要跨 `await`；异常展开会提交已经做出的更改，不会回滚。
+- 自定义 `IElement` 仍使用原事件接入；其内部自行派发的事件不受引擎控制。依赖关系必须是无环图。
+  不在作用域中操作时，仍同步通知；稳定值的去重只在批次内进行。
+
+## 可复现实验
+
+属性测试包含六输入三层菱形、相消/跨角色回调、边界值和 16 个同时起跑的专用线程。
+另有[原版与候选对拍驱动](../../tests/MUnique.OpenMU.AttributeSystem.Tests/Evidence/run.py)，
+从 Git 直接编译参考实现与当前源码，不用复制一份公式充当旧引擎。需要 .NET 10、Python 3、
+Git，以及提交 `cb65f76a`（浅克隆须先获取这一提交）。
+
+```bash
+python3 OpenMU/tests/MUnique.OpenMU.AttributeSystem.Tests/Evidence/run.py
+```
+
+在 Linux 上驱动固定一个允许使用的 CPU：预热、交替先后顺序测试 11 对各百万次读取，
+输出两边耗时、分配、Gen0、校验和及中位数。随后比较实际末端重算/事件、六种关系运算
+以及固定种子的 50 万组角色状态。机器负载会影响结果；仓库保留了
+[本次的原始计时和计数](../../tests/MUnique.OpenMU.AttributeSystem.Tests/Evidence/results.json)。

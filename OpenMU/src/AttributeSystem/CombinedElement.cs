@@ -2,12 +2,13 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 两个加数共享同一条对外通知路径，便于批量装备变化穿过此组合节点。
 namespace MUnique.OpenMU.AttributeSystem;
 
 /// <summary>
 /// An element which combines two elements into one.
 /// </summary>
-public class CombinedElement : IElement
+public class CombinedElement : IElement, IGraphElement
 {
     private readonly IElement _element1;
     private readonly IElement _element2;
@@ -23,17 +24,26 @@ public class CombinedElement : IElement
         if (element1.AggregateType != element2.AggregateType)
         {
             throw new ArgumentException(
-                $"The aggregate type of both elements need to match. Element1: {element1.AggregateType}, Element2: {element2.AggregateType}");
+                $"The aggregate types must match: {element1.AggregateType} vs {element2.AggregateType}.");
         }
 
         this._element1 = element1;
         this._element2 = element2;
-        this._element1.ValueChanged += (_, _) => this.ValueChanged?.Invoke(this, EventArgs.Empty);
-        this._element2.ValueChanged += (_, _) => this.ValueChanged?.Invoke(this, EventArgs.Empty);
+        this.Changes = new ChangeNode(this);
+        this.Changes.Connect(element1);
+        this.Changes.Connect(element2);
     }
 
     /// <inheritdoc />
-    public event EventHandler? ValueChanged;
+    public event EventHandler? ValueChanged
+    {
+        add => this.Changes.Observe(value);
+        remove => this.Changes.Ignore(value);
+    }
+
+    ChangeNode IGraphElement.Changes => this.Changes;
+
+    private ChangeNode Changes { get; }
 
     /// <inheritdoc />
     public float Value => this._element1.Value + this._element2.Value;

@@ -2,157 +2,159 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 关系只保存必要的输入。单输入不建数组，多输入按旧版 LINQ 规则用 double 顺序累加后回转 float。
 namespace MUnique.OpenMU.AttributeSystem;
 
-/// <summary>
-/// An attribute relationship element which takes several input elements which are summed up and multiplied.
-/// Calculated values are cached for a better performance.
-/// </summary>
-public class AttributeRelationshipElement : SimpleElement
+using System.Threading;
+
+/// <summary>Applies an operator to an ordered input sum and one operand.</summary>
+public class AttributeRelationshipElement : SimpleElement, IAttributeCalculation
 {
-    /// <summary>
-    /// Serializes the <see cref="_version"/> bump with the guarded cache write, so a recalculation that
-    /// races a concurrent input change (e.g. an input attribute whose element is removed when a magic
-    /// effect expires) cannot latch its stale result into <see cref="_cachedValue"/>.
-    /// </summary>
-    private readonly object _cacheLock = new();
+    private readonly FloatCache _cache = new();
+    private readonly IElement? _singleInput;
+    private readonly IElement[]? _manyInputs;
+    private IElement _inputOperand;
+    private volatile InputOperator _inputOperator;
 
-    private long _version;
-
-    private float? _cachedValue;
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="AttributeRelationshipElement" /> class.
-    /// </summary>
-    /// <param name="inputElements">The input elements which are summed up.</param>
-    /// <param name="inputOperand">The operand which is applied to the summed up input elements.</param>
-    /// <param name="inputOperator">The input operator.</param>
-    public AttributeRelationshipElement(IEnumerable<IElement> inputElements, IElement inputOperand, InputOperator inputOperator)
+    /// <summary>Copies the caller's sequence once and subscribes to each input.</summary>
+    /// <param name="inputElements">Inputs in the order used by the original floating-point sum.</param>
+    /// <param name="inputOperand">The right operand, or the base for reversed exponentiation.</param>
+    /// <param name="inputOperator">The relation operation.</param>
+    public AttributeRelationshipElement(
+        IEnumerable<IElement> inputElements,
+        IElement inputOperand,
+        InputOperator inputOperator)
     {
         ArgumentNullException.ThrowIfNull(inputOperand);
-        this.InputElements = inputElements.ToArray();
+        this._manyInputs = inputElements.ToArray();
         this._inputOperand = inputOperand;
         this._inputOperator = inputOperator;
-        foreach (var element in this.InputElements)
+        foreach (var input in this._manyInputs)
         {
-            element.ValueChanged += this.ElementChanged;
+            this.Changes.Connect(input);
         }
 
-        inputOperand.ValueChanged += this.ElementChanged;
-
-        // TODO: Is Dispose required?
+        this.Changes.Connect(inputOperand);
     }
 
-    /// <summary>
-    /// Gets the input elements.
-    /// </summary>
-    public IEnumerable<IElement> InputElements { get; }
+    private AttributeRelationshipElement(
+        IElement input, IElement operand, InputOperator operation, AggregateType aggregate)
+        : base(0, aggregate)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(operand);
+        this._singleInput = input;
+        this._inputOperand = operand;
+        this._inputOperator = operation;
+        this.Changes.Connect(input);
+        this.Changes.Connect(operand);
+    }
 
-    private IElement _inputOperand = null!;
+    /// <summary>Gets the inputs in their original order.</summary>
+    public IEnumerable<IElement> InputElements
+    {
+        get
+        {
+            if (this._singleInput is { } input)
+            {
+                yield return input;
+                yield break;
+            }
 
-    private InputOperator _inputOperator;
+            foreach (var element in this._manyInputs!)
+            {
+                yield return element;
+            }
+        }
+    }
 
-    /// <summary>
-    /// Gets or sets the multiplier with which the sum of all input element values are multiplied.
-    /// </summary>
+    /// <summary>Gets or replaces the operand, detaching the previous dependency.</summary>
     public IElement InputOperand
     {
-        get => this._inputOperand;
+        get => Volatile.Read(ref this._inputOperand);
         set
         {
             ArgumentNullException.ThrowIfNull(value);
-            if (ReferenceEquals(this._inputOperand, value))
+            if (ReferenceEquals(this.InputOperand, value))
             {
                 return;
             }
 
-            this._inputOperand.ValueChanged -= this.ElementChanged;
-            this._inputOperand = value;
-            this._inputOperand.ValueChanged += this.ElementChanged;
-            this.ElementChanged(value, EventArgs.Empty);
+            this.Changes.Prepare();
+            this.Changes.Connect(value);
+            var previous = Interlocked.Exchange(ref this._inputOperand, value);
+            this.Changes.Disconnect(previous);
+            this.RaiseValueChanged();
         }
     }
 
-    /// <summary>
-    /// Gets or sets the input operator.
-    /// </summary>
+    /// <summary>Gets or sets the combination operator.</summary>
     public InputOperator InputOperator
     {
         get => this._inputOperator;
         set
         {
-            if (this._inputOperator == value)
+            if (this._inputOperator != value)
             {
-                return;
-            }
-
-            this._inputOperator = value;
-            this.ElementChanged(null, EventArgs.Empty);
-        }
-    }
-
-    /// <summary>
-    /// Gets the calculated value.
-    /// </summary>
-    public override float Value => this._cachedValue ?? this.GetAndCacheValue();
-
-    private void ElementChanged(object? sender, EventArgs eventArgs)
-    {
-        lock (this._cacheLock)
-        {
-            this._version++;
-            this._cachedValue = null;
-        }
-
-        this.RaiseValueChanged();
-    }
-
-    private float GetAndCacheValue()
-    {
-        // Return the freshly computed value rather than re-reading the field: a concurrent ElementChanged
-        // (e.g. from an input attribute whose element is removed when a magic effect expires) can reset
-        // _cachedValue to null between the assignment and the read, which would make _cachedValue.Value
-        // throw an InvalidOperationException. The version captured before calculating guards the cache
-        // write: if an input changed while CalculateValue was running, the fresh value is still returned
-        // to this caller but not cached, so the lost update cannot latch a stale value.
-        long versionAtStart;
-        lock (this._cacheLock)
-        {
-            versionAtStart = this._version;
-        }
-
-        var value = this.CalculateValue();
-
-        lock (this._cacheLock)
-        {
-            if (this._version == versionAtStart)
-            {
-                this._cachedValue = value;
+                this.Changes.Prepare();
+                this._inputOperator = value;
+                this.RaiseValueChanged();
             }
         }
-
-        return value;
     }
 
-    private float CalculateValue()
+    /// <inheritdoc/>
+    public override float Value => this._cache.Read(this);
+
+    /// <summary>Creates the common one-input relationship without allocating a temporary collection.</summary>
+    /// <param name="input">The source value.</param>
+    /// <param name="operand">The constant or another live attribute.</param>
+    /// <param name="operation">The operator between input and operand.</param>
+    /// <param name="aggregateType">How the result contributes to its target.</param>
+    /// <returns>The connected edge.</returns>
+    public static AttributeRelationshipElement FromSingleInput(
+        IElement input,
+        IElement operand,
+        InputOperator operation,
+        AggregateType aggregateType = AggregateType.AddRaw)
+        => new(input, operand, operation, aggregateType);
+
+    float IAttributeCalculation.Calculate()
     {
-        return this.InputOperator switch
+        var operation = this.InputOperator;
+        if (operation == InputOperator.ExponentiateByAttribute)
         {
-            InputOperator.Multiply => this.InputElements.Sum(a => a.Value) * this.InputOperand.Value,
-            InputOperator.Add => this.InputElements.Sum(a => a.Value) + this.InputOperand.Value,
-            InputOperator.Exponentiate => (float)Math.Pow(
-                this.InputElements.Sum(a => a.Value),
-                this.InputOperand.Value),
-            InputOperator.ExponentiateByAttribute => (float)Math.Pow(
-                this.InputOperand.Value,
-                this.InputElements.Sum(a => a.Value)),
-            InputOperator.Maximum => Math.Max(
-                this.InputElements.Sum(a => a.Value),
-                this.InputOperand.Value),
-            InputOperator.Minimum => Math.Min(
-                this.InputElements.Sum(a => a.Value),
-                this.InputOperand.Value),
-            _ => throw new InvalidOperationException($"Input operator {this.InputOperator} unknown"),
+            return (float)Math.Pow(this.InputOperand.Value, this.SumInputs());
+        }
+
+        var sum = this.SumInputs();
+        var operand = this.InputOperand.Value;
+        return operation switch
+        {
+            InputOperator.Multiply => sum * operand,
+            InputOperator.Add => sum + operand,
+            InputOperator.Exponentiate => (float)Math.Pow(sum, operand),
+            InputOperator.Maximum => Math.Max(sum, operand),
+            InputOperator.Minimum => Math.Min(sum, operand),
+            _ => throw new InvalidOperationException($"Input operator {operation} unknown"),
         };
+    }
+
+    internal override void InvalidateCache() => this._cache.Invalidate();
+
+    private float SumInputs()
+    {
+        if (this._singleInput is { } single)
+        {
+            return (float)(0d + single.Value);
+        }
+
+        double sum = 0;
+        foreach (var input in this._manyInputs!)
+        {
+            sum += input.Value;
+        }
+
+        return (float)sum;
     }
 }

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 道具与光环按原顺序装配关系；整个多关系挂载共享一个同步批次。
 namespace MUnique.OpenMU.GameLogic.Attributes;
 
 using MUnique.OpenMU.AttributeSystem;
@@ -31,7 +32,8 @@ public static class AttributeSystemExtensions
     /// <param name="attributeSystem">The attribute system.</param>
     /// <param name="powerUpDefinition">The power up definition.</param>
     /// <returns>The added element.</returns>
-    public static IElement CreateDurationElement(this IAttributeSystem attributeSystem, PowerUpDefinitionValue powerUpDefinition)
+    public static IElement CreateDurationElement(
+        this IAttributeSystem attributeSystem, PowerUpDefinitionValue powerUpDefinition)
     {
         return attributeSystem.CreateElement(powerUpDefinition, DurationDummy);
     }
@@ -42,7 +44,8 @@ public static class AttributeSystemExtensions
     /// <param name="attributeSystem">The attribute system.</param>
     /// <param name="powerUpDefinition">The power up definition.</param>
     /// <returns>The added element.</returns>
-    public static IElement CreateChanceElement(this IAttributeSystem attributeSystem, PowerUpDefinitionValue powerUpDefinition)
+    public static IElement CreateChanceElement(
+        this IAttributeSystem attributeSystem, PowerUpDefinitionValue powerUpDefinition)
     {
         return attributeSystem.CreateElement(powerUpDefinition, ChanceDummy);
     }
@@ -55,7 +58,8 @@ public static class AttributeSystemExtensions
     /// <returns>The added element.</returns>
     public static IElement CreateElement(this IAttributeSystem attributeSystem, PowerUpDefinition powerUpDefinition)
     {
-        var value = powerUpDefinition.Boost ?? throw Error.NotInitializedProperty(powerUpDefinition, nameof(powerUpDefinition.Boost));
+        var value = powerUpDefinition.Boost
+            ?? throw Error.NotInitializedProperty(powerUpDefinition, nameof(powerUpDefinition.Boost));
         var targetDefinition = powerUpDefinition.TargetAttribute ?? throw Error.NotInitializedProperty(
             powerUpDefinition, nameof(powerUpDefinition.TargetAttribute));
         return attributeSystem.CreateElement(value, targetDefinition);
@@ -76,27 +80,25 @@ public static class AttributeSystemExtensions
         if (relations?.Any() ?? false)
         {
             var aggregateType = result?.AggregateType ?? AggregateType.AddRaw;
-            var elements = relations
-                .Select(r => new AttributeRelationshipElement(
-                    new[] { attributeSystem.GetOrCreateAttribute(r.InputAttribute
-                        ?? throw new InvalidOperationException(
-                        $"InputAttribute value not set for AttributeRelationship {r.GetId()}.")) },
-                    r.GetOperandElement(attributeSystem),
-                    r.InputOperator)
-                {
-                    AggregateType = aggregateType,
-                })
-                .Cast<IElement>();
-
-            if (value.ConstantValue is not null)
+            var composed = new ComposableAttribute(targetDefinition, aggregateType, value.MaximumValue);
+            using var update = attributeSystem.BeginUpdate();
+            foreach (var relation in relations)
             {
-                elements = elements.Concat(value.ConstantValue.GetAsEnumerable());
+                var definition = relation.InputAttribute ?? throw new InvalidOperationException(
+                    $"InputAttribute value not set for AttributeRelationship {relation.GetId()}.");
+                var input = attributeSystem.GetOrCreateAttribute(definition);
+                var operand = relation.GetOperandElement(attributeSystem);
+                var related = AttributeRelationshipElement.FromSingleInput(
+                    input, operand, relation.InputOperator, aggregateType);
+                composed.AddElement(related);
             }
 
-            var composableResult = new ComposableAttribute(targetDefinition, aggregateType, value.MaximumValue);
+            if (result is not null)
+            {
+                composed.AddElement(result);
+            }
 
-            elements.ForEach(element => composableResult.AddElement(element));
-            return composableResult;
+            return composed;
         }
 
         if (result is null)

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 可加点属性的每次读写发布一个完整 float；精度阈值及配置上限仍沿用原规则。
 namespace MUnique.OpenMU.AttributeSystem;
 
 /// <summary>
@@ -9,7 +10,7 @@ namespace MUnique.OpenMU.AttributeSystem;
 /// </summary>
 public class StatAttribute : BaseStatAttribute
 {
-    private float _statValue;
+    private volatile float _statValue;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StatAttribute"/> class.
@@ -44,6 +45,7 @@ public class StatAttribute : BaseStatAttribute
         {
             if (Math.Abs(this._statValue - value) > 1e-6f)
             {
+                this.Changes.Prepare();
                 this._statValue = value;
                 this.RaiseValueChanged();
             }
@@ -55,12 +57,9 @@ public class StatAttribute : BaseStatAttribute
     {
         get
         {
-            if (this.Definition?.MaximumValue is { } maxValue)
-            {
-                return Math.Min(maxValue, this._statValue);
-            }
-
-            return this._statValue;
+            var value = this._statValue;
+            var definition = this.Definition;
+            return definition is null ? value : definition.LimitStat(value);
         }
     }
 }
