@@ -218,7 +218,7 @@ void CPhysicsCloth::ProcessCollision()
     if (m_spheres.empty()) return;
     for (auto& sphere : m_spheres)
         for (auto& vertex : m_pVertices)
-            sphere.ProcessCollision(&vertex);
+            sphere.CPhysicsColSphere::ProcessCollision(&vertex);
     for (auto& vertex : m_pVertices) vertex.DoOneTimeMove();
 }
 
@@ -247,18 +247,13 @@ void CPhysicsCloth::ApplySpring(const St_PhysicsLink& link)
 BOOL CPhysicsCloth::PreventFromStretching()
 {
     ProcessCollision();
-    for (const auto& link : m_pLink)
-    {
-        if (!(link.m_byStyle & PLS_LOOSEDISTANCE)) continue;
-        auto& first = m_pVertices[link.m_nVertices[0]];
-        first.AddOneTimeMoveToKeepLength(&m_pVertices[link.m_nVertices[1]], link.m_fDistance[1]);
-    }
+    SolveLoose();
     // 老式自由网格没有网格行列；旧解算仅在规则格点执行此遍，保持相同约束次序。
     for (int index = 0; index < m_iNumHor * m_iNumVer; ++index) m_pVertices[index].DoOneTimeMove();
-    for (auto& link : m_pLink)
+    for (auto index : m_topology.strict)
     {
+        auto& link = m_pLink[index];
         const int second = link.m_nVertices[1];
-        if (second < m_iNumHor || !(link.m_byStyle & PLS_STRICTDISTANCE)) continue;
         if (!m_pVertices[second].KeepLength(&m_pVertices[link.m_nVertices[0]], link.m_fDistance)) return FALSE;
     }
     return TRUE;
@@ -267,7 +262,7 @@ BOOL CPhysicsCloth::PreventFromStretching()
 void CPhysicsCloth::MoveVertices(float seconds)
 {
     InitForces();
-    for (const auto& link : m_pLink) ApplySpring(link);
+    SolveSprings();
     ApplyPins(m_pinPhase);
     for (auto& vertex : m_pVertices) vertex.Move(seconds);
 }

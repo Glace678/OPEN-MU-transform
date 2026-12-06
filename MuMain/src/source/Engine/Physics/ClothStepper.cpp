@@ -23,6 +23,7 @@ float SquaredOffset(const float* a, const float* b)
 
 void CPhysicsCloth::FinishCreation()
 {
+    BuildTopology();
     m_buildPins = false;
     m_frameMs = WorldTime;
     m_clock.align(WorldTime * 0.001);

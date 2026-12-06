@@ -6,6 +6,7 @@
 #pragma once
 
 #include "FixedStep.h"
+#include "ClothTopology.h"
 #include <array>
 #include <memory>
 #include <vector>
@@ -25,6 +26,7 @@ struct ClothField
 
 class CPhysicsVertex
 {
+    friend class CPhysicsCloth;
 public:
     CPhysicsVertex();
     virtual ~CPhysicsVertex();
@@ -211,6 +213,11 @@ protected:
     void ResetPose();
     void SampleSpheres();
     void SampleWind(mu::physics::FixedStep::Tick tick, float yaw);
+    mu::physics::ClothTopology m_topology;
+    void BuildTopology();
+    void SolveSprings();
+    void SolveLoose();
+    template<bool spring> void SolveBlocks(const std::vector<mu::physics::EdgeBlock>& blocks);
     void ApplySpring(const St_PhysicsLink& link);
     void GridPoint(int column, int row, float* local) const;
     void AddGridLink(int& index, int from, int to, BYTE style);

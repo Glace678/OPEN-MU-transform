@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <time.h>
 
 #ifdef MU_CLOTH_HAS_ARCHIVE
 void* NewLegacyCloth(OBJECT&, DWORD);
@@ -66,17 +67,26 @@ struct Workload
     }
 };
 
-double Measure(bool legacy, int rate, std::size_t& allocations)
+double ThreadMilliseconds()
+{
+    timespec stamp{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &stamp);
+    return stamp.tv_sec * 1000. + stamp.tv_nsec * 1.e-6;
+}
+
+double Measure(bool legacy, int rate, std::size_t& allocations, double& cpu)
 {
     Workload run;
     if (!run.Init(legacy)) return -1.;
     for (int i = 1; i <= 32; ++i)
         if (!run.Frame(i, rate)) return -1.;
     BoidBeginAllocationCount();
+    const double cpuStart = ThreadMilliseconds();
     const auto start = std::chrono::steady_clock::now();
     bool ok = true;
     for (int frame = 33; frame <= 1032 && ok; ++frame) ok = run.Frame(frame, rate);
     const auto stop = std::chrono::steady_clock::now();
+    cpu = ThreadMilliseconds() - cpuStart;
     BoidEndAllocationCount();
     allocations = BoidCountedAllocations();
     return ok ? std::chrono::duration<double, std::milli>(stop-start).count() : -1.;
@@ -107,32 +117,37 @@ int RunClothBenchmark(int rate)
 {
     if (rate < 25 || rate > 1000) return 2;
     constexpr int samples = 5;
-    std::array<double, samples> before{}, after{};
+    std::array<double, samples> before{}, after{}, cpuBefore{}, cpuAfter{};
     std::size_t oldAllocations = 0, newAllocations = 0;
     for (int trial = 0; trial < samples; ++trial)
     {
         std::size_t allocations{};
         if (trial % 2 == 0)
         {
-            before[trial] = Measure(true, rate, allocations);
+            before[trial] = Measure(true, rate, allocations, cpuBefore[trial]);
             oldAllocations += allocations;
         }
-        after[trial] = Measure(false, rate, allocations);
+        after[trial] = Measure(false, rate, allocations, cpuAfter[trial]);
         newAllocations += allocations;
         if (trial % 2 != 0)
         {
-            before[trial] = Measure(true, rate, allocations);
+            before[trial] = Measure(true, rate, allocations, cpuBefore[trial]);
             oldAllocations += allocations;
         }
         if (before[trial] <= 0. || after[trial] <= 0.) return 1;
     }
     std::sort(before.begin(), before.end());
     std::sort(after.begin(), after.end());
+    std::sort(cpuBefore.begin(), cpuBefore.end());
+    std::sort(cpuAfter.begin(), cpuAfter.end());
     const auto oldMs = before[samples / 2];
     const auto newMs = after[samples / 2];
     std::fprintf(stderr, "mixed rate=%d cloaks=40 vertices=2560 boids=200 frames=1000 trials=%d "
                  "old_ms=%.3f new_ms=%.3f ratio=%.3f old_alloc=%zu new_alloc=%zu\n",
                  rate, samples, oldMs, newMs, oldMs / newMs, oldAllocations, newAllocations);
+    const double oldCpu = cpuBefore[samples / 2], newCpu = cpuAfter[samples / 2];
+    std::fprintf(stderr, "thread_cpu rate=%d median_old_ms=%.3f median_new_ms=%.3f ratio=%.3f\n",
+                 rate, oldCpu, newCpu, oldCpu / newCpu);
     return newAllocations == 0 ? 0 : 1;
 }
 
