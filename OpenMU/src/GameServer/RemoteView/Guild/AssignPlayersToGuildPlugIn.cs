@@ -2,12 +2,14 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// Chunk post-scope metadata using a byte-sized record count.
 namespace MUnique.OpenMU.GameServer.RemoteView.Guild;
 
 using System.Runtime.InteropServices;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.Views;
 using MUnique.OpenMU.GameLogic.Views.Guild;
+using MUnique.OpenMU.GameServer.RemoteView.World;
 using MUnique.OpenMU.Network;
 using MUnique.OpenMU.Network.Packets.ServerToClient;
 using MUnique.OpenMU.Network.PlugIns;
@@ -33,39 +35,26 @@ public class AssignPlayersToGuildPlugIn : IAssignPlayersToGuildPlugIn
     public AssignPlayersToGuildPlugIn(RemotePlayer player) => this._player = player;
 
     /// <inheritdoc />
-    public async ValueTask AssignPlayersToGuildAsync(ICollection<Player> guildPlayers, bool appearsNew)
+    public ValueTask AssignPlayersToGuildAsync(ICollection<Player> guildPlayers, bool appearsNew)
     {
-        var connection = this._player.Connection;
-        if (connection is null)
+        return this._player.Connection is { } connection
+            ? ScopeFrames.ChunksAsync(connection, guildPlayers, byte.MaxValue, (this, appearsNew), Write, true)
+            : ValueTask.CompletedTask;
+    }
+
+    private static int Write(IConnection connection, IReadOnlyList<Player> values, int first, int count,
+        (AssignPlayersToGuildPlugIn View, bool New) state)
+    {
+        int bytes = AssignCharacterToGuildRef.GetRequiredSize(count);
+        var span = connection.Output.GetSpan(bytes)[..bytes];
+        span.Clear();
+        var frame = new AssignCharacterToGuildRef(span) { PlayerCount = (byte)count };
+        for (int i = 0; i < count; i++)
         {
-            return;
+            state.View.SetGuildPlayerBlock(frame[i], values[first + i], state.New);
         }
 
-        // C2 00 11
-        // 65
-        // 01
-        // 34 4B 00 00 80 00 00
-        // A4 F2 00 00 00
-        int Write()
-        {
-            var size = AssignCharacterToGuildRef.GetRequiredSize(guildPlayers.Count);
-            var span = connection.Output.GetSpan(size)[..size];
-            var packet = new AssignCharacterToGuildRef(span)
-            {
-                PlayerCount = (byte)guildPlayers.Count,
-            };
-
-            int i = 0;
-            foreach (var guildPlayer in guildPlayers)
-            {
-                this.SetGuildPlayerBlock(packet[i], guildPlayer, appearsNew);
-                i++;
-            }
-
-            return size;
-        }
-
-        await connection.SendAsync(Write).ConfigureAwait(false);
+        return bytes;
     }
 
     /// <inheritdoc />

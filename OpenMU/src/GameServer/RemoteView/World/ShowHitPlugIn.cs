@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// Compute hit decorations once, even when damage needs several 16-bit protocol frames.
 namespace MUnique.OpenMU.GameServer.RemoteView.World;
 
 using System.Runtime.InteropServices;
@@ -53,6 +54,13 @@ public class ShowHitPlugIn : IShowHitPlugIn
             return;
         }
 
+        var kind = this.GetDamageKind(hitInfo.Attributes);
+        var flags = hitInfo.Attributes;
+        var streak = flags.HasFlag(DamageAttributes.RageFighterStreakHit);
+        var final = flags.HasFlag(DamageAttributes.RageFighterStreakFinalHit);
+        var twice = flags.HasFlag(DamageAttributes.Double);
+        var thrice = flags.HasFlag(DamageAttributes.Triple);
+
         // do/while, so that a 'miss' with 0 damage sends a message, too.
         do
         {
@@ -63,11 +71,11 @@ public class ShowHitPlugIn : IShowHitPlugIn
                 this._operation,
                 targetId,
                 healthDamage,
-                this.GetDamageKind(hitInfo.Attributes),
-                hitInfo.Attributes.HasFlag(DamageAttributes.RageFighterStreakHit),
-                hitInfo.Attributes.HasFlag(DamageAttributes.RageFighterStreakFinalHit),
-                hitInfo.Attributes.HasFlag(DamageAttributes.Double),
-                hitInfo.Attributes.HasFlag(DamageAttributes.Triple),
+                kind,
+                streak,
+                final,
+                twice,
+                thrice,
                 shieldDamage).ConfigureAwait(false);
 
             remainingShieldDamage -= shieldDamage;

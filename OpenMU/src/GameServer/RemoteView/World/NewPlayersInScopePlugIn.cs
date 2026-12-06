@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// Collect characters once. Wire-compatible rows precede all shop and guild annotations.
 namespace MUnique.OpenMU.GameServer.RemoteView.World;
 
 using System.Runtime.InteropServices;
@@ -41,214 +42,71 @@ public class NewPlayersInScopePlugIn : INewPlayersInScopePlugIn
     /// <inheritdoc/>
     public async ValueTask NewPlayersInScopeAsync(IEnumerable<Player> newPlayers, bool isSpawned = true)
     {
-        if (newPlayers is null || !newPlayers.Any())
+        if (this.Player.Connection is null || newPlayers is null)
         {
             return;
         }
 
-        var (shopPlayers, guildPlayers) = await this.SendCharactersAsync(newPlayers, isSpawned).ConfigureAwait(false);
-
-        if (shopPlayers != null)
+        using var rows = ScopeScratch<CharacterScopeFrames.Row>.Rent();
+        using var shops = ScopeScratch<Player>.Rent();
+        using var guilds = ScopeScratch<Player>.Rent();
+        var players = newPlayers as IReadOnlyList<Player> ?? newPlayers.ToArray();
+        for (int i = 0; i < players.Count; i++)
         {
-            await this.Player.InvokeViewPlugInAsync<IShowShopsOfPlayersPlugIn>(p => p.ShowShopsOfPlayersAsync(
-                shopPlayers)).ConfigureAwait(false);
+            var player = players[i];
+            if (player.SelectedCharacter is not { } character)
+            {
+                continue;
+            }
+
+            ushort skin = (ushort)(player.Attributes?[Stats.TransformationSkin] ?? 0);
+            if (skin == 0 && this.GetType() != typeof(NewPlayersInScopePlugIn))
+            {
+                // Extended clients and external subclasses override the individual wire format.
+                await CharacterScopeFrames.SendAsync(this.Player, rows, isSpawned).ConfigureAwait(false);
+                rows.Clear();
+                await this.SendCharacterAsync(player, isSpawned).ConfigureAwait(false);
+            }
+            else
+            {
+                rows.Add(new(player, character, skin, player.MagicEffectList.VisibleEffects));
+            }
+
+            if (player.ShopStorage?.StoreOpen == true)
+            {
+                shops.Add(player);
+            }
+
+            if (player.GuildStatus is not null)
+            {
+                guilds.Add(player);
+            }
         }
 
-        if (guildPlayers != null)
+        await CharacterScopeFrames.SendAsync(this.Player, rows, isSpawned).ConfigureAwait(false);
+        if (shops.Count > 0)
         {
-            await this.Player.InvokeViewPlugInAsync<IAssignPlayersToGuildPlugIn>(p => p.AssignPlayersToGuildAsync(
-                guildPlayers, true)).ConfigureAwait(false);
+            await this.Player.InvokeAsync<IShowShopsOfPlayersPlugIn, ICollection<Player>>(
+                shops, static (p, values) => p.ShowShopsOfPlayersAsync(values)).ConfigureAwait(false);
+        }
+
+        if (guilds.Count > 0)
+        {
+            await this.Player.InvokeAsync<IAssignPlayersToGuildPlugIn, ICollection<Player>>(
+                guilds, static (p, values) => p.AssignPlayersToGuildAsync(values, true)).ConfigureAwait(false);
         }
     }
 
-    /// <summary>
-    /// Sends information about a new player which has come into view.
-    /// </summary>
-    /// <param name="newPlayer">The new player.</param>
-    /// <param name="isSpawned">If the player has spawned.</param>
-    /// <returns>A <see cref="ValueTask"/>.</returns>
+    /// <summary>Sends one ordinary character; alternative clients can keep their own wire layout.</summary>
     protected virtual async ValueTask SendCharacterAsync(Player newPlayer, bool isSpawned)
     {
-        var connection = this.Player.Connection;
-        if (connection is null)
+        if (newPlayer.SelectedCharacter is not { } character)
         {
             return;
         }
 
-        var selectedCharacter = newPlayer.SelectedCharacter;
-        if (selectedCharacter is null)
-        {
-            return;
-        }
-
-        int Write()
-        {
-            var appearanceSerializer = this.Player.AppearanceSerializer;
-            var activeEffects = newPlayer.MagicEffectList.VisibleEffects;
-            const int estimatedEffectsPerPlayer = 5;
-            var estimatedSizePerCharacter = AddCharactersToScope.CharacterData.GetRequiredSize(Math.Max(
-                estimatedEffectsPerPlayer, activeEffects.Count));
-            var estimatedSize = AddCharactersToScope.GetRequiredSize(1, estimatedSizePerCharacter);
-
-            var span = connection.Output.GetSpan(estimatedSize)[..estimatedSize];
-            var packet = new AddCharactersToScopeRef(span)
-            {
-                CharacterCount = 1,
-            };
-
-            var playerBlock = packet[0];
-            playerBlock.Id = newPlayer.GetId(this.Player);
-            if (isSpawned)
-            {
-                playerBlock.Id |= 0x8000;
-            }
-
-            playerBlock.CurrentPositionX = newPlayer.Position.X;
-            playerBlock.CurrentPositionY = newPlayer.Position.Y;
-
-            appearanceSerializer.WriteAppearanceData(playerBlock.Appearance, newPlayer.AppearanceData, true); // 4 ... 21
-            playerBlock.Name = selectedCharacter.Name;
-            if (newPlayer.IsWalking)
-            {
-                playerBlock.TargetPositionX = newPlayer.WalkTarget.X;
-                playerBlock.TargetPositionY = newPlayer.WalkTarget.Y;
-            }
-            else
-            {
-                playerBlock.TargetPositionX = newPlayer.Position.X;
-                playerBlock.TargetPositionY = newPlayer.Position.Y;
-            }
-
-            playerBlock.Rotation = newPlayer.Rotation.ToPacketByte();
-            playerBlock.HeroState = selectedCharacter.State.Convert();
-
-            playerBlock.EffectCount = (byte)activeEffects.Count;
-            for (int e = playerBlock.EffectCount - 1; e >= 0; e--)
-            {
-                var effectBlock = playerBlock[e];
-                effectBlock.Id = (byte)activeEffects[e].Id;
-            }
-
-            // The calculation of the final size is not a requirement, but we do it to save some traffic.
-            // The original server also doesn't send more bytes than necessary.
-            var finalSize = packet.FinalSize;
-            span.Slice(0, finalSize).SetPacketSize();
-            return finalSize;
-        }
-
-        await connection.SendAsync(Write).ConfigureAwait(false);
-    }
-
-    private async ValueTask<(IList<Player>? ShopPlayers, IList<Player>? GuildPlayers)> SendCharactersAsync(
-        IEnumerable<Player> newPlayers, bool isSpawned)
-    {
-        IList<Player>? shopPlayers = null;
-        IList<Player>? guildPlayers = null;
-
-        var connection = this.Player.Connection;
-        if (connection is null)
-        {
-            return (shopPlayers, guildPlayers);
-        }
-
-        var newPlayerList = newPlayers.ToList();
-        foreach (var newPlayer in newPlayerList)
-        {
-            var skin = (ushort)(newPlayer.Attributes?[Stats.TransformationSkin] ?? 0);
-            if (skin == 0)
-            {
-                await this.SendCharacterAsync(newPlayer, isSpawned).ConfigureAwait(false);
-            }
-            else
-            {
-                await this.SendTransformedCharacterAsync(newPlayer, isSpawned, skin).ConfigureAwait(false);
-            }
-
-            if (newPlayer.ShopStorage?.StoreOpen ?? false)
-            {
-                (shopPlayers ??= new List<Player>()).Add(newPlayer);
-            }
-
-            if (newPlayer.GuildStatus != null)
-            {
-                (guildPlayers ??= new List<Player>()).Add(newPlayer);
-            }
-        }
-
-        return (shopPlayers, guildPlayers);
-    }
-
-    private async ValueTask SendTransformedCharacterAsync(Player newPlayer, bool isSpawned, ushort skin)
-    {
-        var connection = this.Player.Connection;
-        if (connection is null)
-        {
-            return;
-        }
-
-        var selectedCharacter = newPlayer.SelectedCharacter;
-        if (selectedCharacter is null)
-        {
-            return;
-        }
-
-        int Write()
-        {
-            const int standardAppearanceSize = 18;
-            var appearanceSerializer = this.Player.AppearanceSerializer;
-            var activeEffects = newPlayer.MagicEffectList.VisibleEffects;
-            var effectCount = Math.Min(activeEffects.Count, byte.MaxValue);
-            var appearanceSize = appearanceSerializer.NeededSpace;
-            var characterSize = AddTransformedCharactersToScopeRef.CharacterDataRef.GetRequiredSize(effectCount)
-                                - standardAppearanceSize + appearanceSize;
-            var size = AddTransformedCharactersToScopeRef.GetRequiredSize(1, characterSize);
-            var span = connection.Output.GetSpan(size)[..size];
-            span.Clear();
-            var packet = new AddTransformedCharactersToScopeRef(span)
-            {
-                CharacterCount = 1,
-            };
-
-            var playerBlock = packet[0];
-            playerBlock.Id = newPlayer.GetId(this.Player);
-            if (isSpawned)
-            {
-                playerBlock.Id |= 0x8000;
-            }
-
-            playerBlock.CurrentPositionX = newPlayer.Position.X;
-            playerBlock.CurrentPositionY = newPlayer.Position.Y;
-
-            playerBlock.Name = selectedCharacter.Name;
-            if (newPlayer.IsWalking)
-            {
-                playerBlock.TargetPositionX = newPlayer.WalkTarget.X;
-                playerBlock.TargetPositionY = newPlayer.WalkTarget.Y;
-            }
-            else
-            {
-                playerBlock.TargetPositionX = newPlayer.Position.X;
-                playerBlock.TargetPositionY = newPlayer.Position.Y;
-            }
-
-            playerBlock.Rotation = newPlayer.Rotation.ToPacketByte();
-            playerBlock.HeroState = selectedCharacter.State.Convert();
-
-            playerBlock.Skin = skin;
-
-            // The record prefix is shared. Extended clients read 27 appearance bytes before the effect count.
-            var appearanceAndEffects = span[^(appearanceSize + 1 + effectCount)..];
-            appearanceSerializer.WriteAppearanceData(appearanceAndEffects[..appearanceSize], newPlayer.AppearanceData, true);
-            appearanceAndEffects[appearanceSize] = (byte)effectCount;
-            for (var i = 0; i < effectCount; i++)
-            {
-                appearanceAndEffects[appearanceSize + 1 + i] = (byte)activeEffects[i].Id;
-            }
-
-            span.SetPacketSize();
-            return span.Length;
-        }
-
-        await connection.SendAsync(Write).ConfigureAwait(false);
+        using var row = ScopeScratch<CharacterScopeFrames.Row>.Rent();
+        row.Add(new(newPlayer, character, 0, newPlayer.MagicEffectList.VisibleEffects));
+        await CharacterScopeFrames.SendAsync(this.Player, row, isSpawned).ConfigureAwait(false);
     }
 }

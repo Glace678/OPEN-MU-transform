@@ -1,7 +1,8 @@
-// <copyright file="ShowDroppedItemsPlugIn.cs" company="MUnique">
+﻿// <copyright file="ShowDroppedItemsPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// Split before the byte count or C2 length overflows; derive the transmitted length from actual item data.
 namespace MUnique.OpenMU.GameServer.RemoteView.World;
 
 using System.Runtime.InteropServices;
@@ -29,50 +30,42 @@ public class ShowDroppedItemsPlugIn : IShowDroppedItemsPlugIn
     public ShowDroppedItemsPlugIn(RemotePlayer player) => this._player = player;
 
     /// <inheritdoc/>
-    public async ValueTask ShowDroppedItemsAsync(IEnumerable<DroppedItem> droppedItems, bool freshDrops)
+    public ValueTask ShowDroppedItemsAsync(IEnumerable<DroppedItem> droppedItems, bool freshDrops)
     {
-        var connection = this._player.Connection;
-        if (connection is null)
+        if (this._player.Connection is not { } connection)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
-        var droppedItemList = droppedItems as IReadOnlyList<DroppedItem> ?? droppedItems.ToList();
-        int itemCount = droppedItemList.Count;
-        int Write()
+        var serializer = this._player.ItemSerializer;
+        int header = ItemsDroppedRef.GetRequiredSize(0, 0);
+        int record = ItemsDroppedRef.DroppedItemRef.GetRequiredSize(serializer.NeededSpace);
+        int limit = Math.Min(byte.MaxValue, (ushort.MaxValue - header) / record);
+        return ScopeFrames.ChunksAsync(connection, droppedItems, limit, (serializer, freshDrops), Write, true);
+    }
+
+    private static int Write(IConnection connection, IReadOnlyList<DroppedItem> items, int first, int count,
+        (IItemSerializer Serializer, bool Fresh) state)
+    {
+        int width = ItemsDroppedRef.DroppedItemRef.GetRequiredSize(state.Serializer.NeededSpace);
+        int capacity = ItemsDroppedRef.GetRequiredSize(count, width);
+        var span = connection.Output.GetSpan(capacity)[..capacity];
+        span.Clear();
+        _ = new ItemsDroppedRef(span) { ItemCount = (byte)count };
+        int offset = ItemsDroppedRef.GetRequiredSize(0, 0);
+        for (int i = 0; i < count; i++)
         {
-            var itemSerializer = this._player.ItemSerializer;
-            var droppedItemLength = ItemsDroppedRef.DroppedItemRef.GetRequiredSize(itemSerializer.NeededSpace);
-            var size = ItemsDroppedRef.GetRequiredSize(itemCount, droppedItemLength);
-            var span = connection.Output.GetSpan(size)[..size];
-            var packet = new ItemsDroppedRef(span)
-            {
-                ItemCount = (byte)itemCount,
-            };
-
-            int headerSize = ItemsDroppedRef.GetRequiredSize(0, 0);
-            int actualSize = headerSize;
-            int i = 0;
-            foreach (var item in droppedItemList)
-            {
-                var itemBlock = new ItemsDroppedRef.DroppedItemRef(span[actualSize..]);
-                itemBlock.Id = item.Id;
-                if (freshDrops)
-                {
-                    itemBlock.IsFreshDrop = true;
-                }
-
-                itemBlock.PositionX = item.Position.X;
-                itemBlock.PositionY = item.Position.Y;
-                var itemSize = itemSerializer.SerializeItem(itemBlock.ItemData, item.Item);
-                actualSize += ItemsDroppedRef.DroppedItemRef.GetRequiredSize(itemSize);
-                i++;
-            }
-
-            span.Slice(0, actualSize).SetPacketSize();
-            return actualSize;
+            var item = items[first + i];
+            var row = new ItemsDroppedRef.DroppedItemRef(span[offset..]);
+            row.Id = item.Id;
+            row.IsFreshDrop = state.Fresh;
+            row.PositionX = item.Position.X;
+            row.PositionY = item.Position.Y;
+            int written = state.Serializer.SerializeItem(row.ItemData, item.Item);
+            offset += ItemsDroppedRef.DroppedItemRef.GetRequiredSize(written);
         }
 
-        await connection.SendAsync(Write).ConfigureAwait(false);
+        span[..offset].SetPacketSize();
+        return offset;
     }
 }

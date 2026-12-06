@@ -1,0 +1,120 @@
+// Recipient-owned scratch. Entries stay alive through every awaited plug-in and are cleared before the next delivery.
+namespace MUnique.OpenMU.GameLogic.Views.World;
+
+using MUnique.OpenMU.GameLogic.NPC;
+
+internal sealed class ScopeViewDelta
+{
+    private readonly List<IObservable> _subscribe = [];
+    private readonly List<IObservable> _unsubscribe = [];
+    private readonly List<ILocateable> _left = [];
+    private readonly List<ushort> _dropIds = [];
+    private readonly List<Player> _players = [];
+    private readonly List<NonPlayerCharacter> _npcs = [];
+    private readonly List<DroppedItem> _items = [];
+    private readonly List<DroppedMoney> _money = [];
+
+    internal void Add(ILocateable item)
+    {
+        if (item is IObservable observable)
+        {
+            this._subscribe.Add(observable);
+        }
+
+        switch (item)
+        {
+            case Player { IsInvisible: false } player: this._players.Add(player); break;
+            case NonPlayerCharacter npc: this._npcs.Add(npc); break;
+            case DroppedItem drop: this._items.Add(drop); break;
+            case DroppedMoney money: this._money.Add(money); break;
+        }
+    }
+
+    internal void Remove(ILocateable item)
+    {
+        if (item is IObservable observable)
+        {
+            this._unsubscribe.Add(observable);
+        }
+
+        if (item is DroppedItem or DroppedMoney)
+        {
+            this._dropIds.Add(item.Id);
+        }
+        else if (item.IsActive())
+        {
+            this._left.Add(item);
+        }
+    }
+
+    internal async ValueTask SyncEdgesAsync(IWorldObserver observer)
+    {
+        foreach (var target in this._unsubscribe)
+        {
+            await target.RemoveObserverAsync(observer).ConfigureAwait(false);
+        }
+
+        foreach (var target in this._subscribe)
+        {
+            await target.AddObserverAsync(observer).ConfigureAwait(false);
+        }
+    }
+
+    internal async ValueTask PublishAsync(IWorldObserver observer, bool fresh)
+    {
+        if (this._left.Count > 0)
+        {
+            await observer.InvokeAsync<IObjectsOutOfScopePlugIn, IReadOnlyList<ILocateable>>(
+                Values(this._left), static (p, items) => p.ObjectsOutOfScopeAsync(items)).ConfigureAwait(false);
+        }
+
+        if (this._dropIds.Count > 0)
+        {
+            await observer.InvokeAsync<IDroppedItemsDisappearedPlugIn, List<ushort>>(
+                this._dropIds, static (p, ids) => p.DroppedItemsDisappearedAsync(ids)).ConfigureAwait(false);
+        }
+
+        if (this._players.Count > 0)
+        {
+            await observer.InvokeAsync<INewPlayersInScopePlugIn, (IReadOnlyList<Player>, bool)>(
+                (Values(this._players), fresh), static (p, x) => p.NewPlayersInScopeAsync(x.Item1, x.Item2))
+                .ConfigureAwait(false);
+        }
+
+        if (this._npcs.Count > 0)
+        {
+            await observer.InvokeAsync<INewNpcsInScopePlugIn, (IReadOnlyList<NonPlayerCharacter>, bool)>(
+                (Values(this._npcs), fresh), static (p, x) => p.NewNpcsInScopeAsync(x.Item1, x.Item2))
+                .ConfigureAwait(false);
+        }
+
+        if (this._items.Count > 0)
+        {
+            await observer.InvokeAsync<IShowDroppedItemsPlugIn, (IReadOnlyList<DroppedItem>, bool)>(
+                (Values(this._items), fresh), static (p, x) => p.ShowDroppedItemsAsync(x.Item1, x.Item2))
+                .ConfigureAwait(false);
+        }
+
+        foreach (var drop in this._money)
+        {
+            await observer.InvokeAsync<IShowMoneyDropPlugIn, (DroppedMoney Drop, bool Fresh)>(
+                (drop, fresh), static (p, s) => p.ShowMoneyAsync(s.Drop.Id, s.Fresh, s.Drop.Amount, s.Drop.Position))
+                .ConfigureAwait(false);
+        }
+    }
+
+    internal void Reset()
+    {
+        this._subscribe.Clear();
+        this._unsubscribe.Clear();
+        this._left.Clear();
+        this._dropIds.Clear();
+        this._players.Clear();
+        this._npcs.Clear();
+        this._items.Clear();
+        this._money.Clear();
+    }
+
+    private static IReadOnlyList<T> Values<T>(List<T> values) where T : class
+        => values.Count == 1 ? ScopeSingleton<T>.Of(values[0]) : values;
+}

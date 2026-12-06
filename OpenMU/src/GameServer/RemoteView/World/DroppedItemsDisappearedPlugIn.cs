@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// Use the byte-sized count without re-enumerating or chunk-copying ids.
 namespace MUnique.OpenMU.GameServer.RemoteView.World;
 
 using System.Runtime.InteropServices;
@@ -29,37 +30,23 @@ public class DroppedItemsDisappearedPlugIn : IDroppedItemsDisappearedPlugIn
     public DroppedItemsDisappearedPlugIn(RemotePlayer player) => this._player = player;
 
     /// <inheritdoc/>
-    public async ValueTask DroppedItemsDisappearedAsync(IEnumerable<ushort> disappearedItemIds)
+    public ValueTask DroppedItemsDisappearedAsync(IEnumerable<ushort> disappearedItemIds)
     {
-        var connection = this._player.Connection;
-        if (connection is null)
+        return this._player.Connection is { } connection
+            ? ScopeFrames.ChunksAsync(connection, disappearedItemIds, byte.MaxValue, false, Write, emitEmpty: true)
+            : ValueTask.CompletedTask;
+    }
+
+    private static int Write(IConnection connection, IReadOnlyList<ushort> values, int first, int count, bool unused)
+    {
+        int bytes = ItemDropRemovedRef.GetRequiredSize(count);
+        var frame = new ItemDropRemovedRef(connection.Output.GetSpan(bytes)[..bytes]) { ItemCount = (byte)count };
+        for (int i = 0; i < count; i++)
         {
-            return;
+            var row = frame[i];
+            row.Id = values[first + i];
         }
 
-        ////C2 00 07 21 01 00 0C
-        int count = disappearedItemIds.Count();
-
-        int Write()
-        {
-            var size = ItemDropRemovedRef.GetRequiredSize(count);
-            var span = connection.Output.GetSpan(size)[..size];
-            var message = new ItemDropRemovedRef(span)
-            {
-                ItemCount = (byte)count,
-            };
-
-            int i = 0;
-            foreach (var dropId in disappearedItemIds)
-            {
-                var drop = message[i];
-                drop.Id = dropId;
-                i++;
-            }
-
-            return size;
-        }
-
-        await connection.SendAsync(Write).ConfigureAwait(false);
+        return bytes;
     }
 }
