@@ -516,6 +516,7 @@ std::size_t CGlobalBitmap::LoadImages(std::span<const BitmapLoadRequest> request
     std::set<GLuint> indexes;
     bool repeated = false;
     std::vector<bool> reuse(requests.size());
+    std::size_t coldCount = 0;
     for (std::size_t i = 0; i < requests.size(); ++i)
     {
         const auto& request = requests[i];
@@ -523,8 +524,9 @@ std::size_t CGlobalBitmap::LoadImages(std::span<const BitmapLoadRequest> request
         const auto slot = m_mapBitmap.find(request.index);
         reuse[i] = slot != m_mapBitmap.end() && slot->second->Ref > 0 &&
                    _wcsicmp(slot->second->FileName, request.filename.c_str()) == 0;
+        coldCount += !reuse[i];
     }
-    if (repeated || workers == 1 || requests.size() < 2)
+    if (repeated || workers == 1 || coldCount < 2)
     {
         for (std::size_t i = 0; i < requests.size(); ++i)
         {
