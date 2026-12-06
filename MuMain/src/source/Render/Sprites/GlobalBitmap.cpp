@@ -3,9 +3,6 @@
 // 上游：素材路径解析与 HD 层提供编码字节。
 // 下游：TurboJPEG 解码，RHI 上传 RGBA8。
 // 不变量：JPEG 上传四通道但仍标记 Components=3，保留加色混合分支。
-// GlobalBitmap.cpp: implementation of the CGlobalBitmap class.
-//
-//////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
 #include "Core/Platform/BundledFonts.h"
