@@ -1,3 +1,4 @@
+# 职责：注册客户端原生测试；隔离每一类验收依赖。
 # Test tree. New test modules go in their own subdirectory and call
 # add_subdirectory() below. Keep the entry point here minimal — module
 # CMakeLists.txt files own their own sources, link, and call mu_add_test().
@@ -111,3 +112,5 @@ add_subdirectory(network)
 add_subdirectory(ui)
 add_subdirectory(gamelogic)
 add_subdirectory(render)
+add_subdirectory(boids_step)
+add_subdirectory(cloth_step)
