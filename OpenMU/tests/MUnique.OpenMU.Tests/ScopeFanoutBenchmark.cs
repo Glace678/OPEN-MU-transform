@@ -1,5 +1,5 @@
-// The identical test binary runs with either main's or the PR's GameLogic/GameServer DLLs.
-// Setup and warmup are outside the measured process-wide allocation and elapsed-time interval.
+// Run the identical fixture binary against main/PR assemblies in separate processes.
+// Both layouts drive all 60 players, 300 live monsters, 5,000 steps, hit and appearance broadcasts.
 namespace MUnique.OpenMU.Tests;
 
 using System.Diagnostics;
@@ -7,7 +7,6 @@ using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.NPC;
 using MUnique.OpenMU.GameLogic.Views.World;
 using MUnique.OpenMU.GameServer.RemoteView;
-using MUnique.OpenMU.Pathfinding;
 using Nito.AsyncEx;
 
 [TestFixture]
@@ -21,69 +20,97 @@ public sealed class ScopeFanoutBenchmark
             Assert.Ignore("Run in an otherwise idle testhost with OPENMU_FANOUT_BENCH=1.");
         }
 
-        var scene = new ScopeFanoutScene();
-        var players = new RemotePlayer[60];
-        var monsters = new Monster[300];
-        var locks = new AsyncLock[players.Length];
-        var monsterLocks = new AsyncLock[monsters.Length];
-        for (int i = 0; i < players.Length; i++)
-        {
-            (players[i], _) = await scene.PlayerAsync(new(15, 40));
-            locks[i] = new();
-        }
-
-        for (int i = 0; i < monsters.Length; i++)
-        {
-            byte x = (byte)((i & 1) == 0 ? 24 : 7);
-            monsters[i] = await scene.MonsterAsync(new(x, 40));
-            monsterLocks[i] = new();
-        }
-
-        await Run(120);
+        bool mixed = Environment.GetEnvironmentVariable("OPENMU_FANOUT_LAYOUT") == "mixed";
+        var workload = new Workload(mixed);
+        await workload.InitializeAsync();
+        await workload.RunAsync(120);
         bool instrument = Environment.GetEnvironmentVariable("OPENMU_FANOUT_TRACE") == "1";
         using var trace = instrument ? new ScopeAllocationTrace() : null;
         GC.Collect(2, GCCollectionMode.Forced, true);
         GC.WaitForPendingFinalizers();
         long bytes = GC.GetTotalAllocatedBytes(true);
         long start = Stopwatch.GetTimestamp();
-        await Run(5000);
+        await workload.RunAsync(5000);
         var elapsed = Stopwatch.GetElapsedTime(start);
         bytes = GC.GetTotalAllocatedBytes(true) - bytes;
-        TestContext.Progress.WriteLine($"FANOUT steps=5000 players=60 monsters=300 alloc={bytes} " +
+        TestContext.Progress.WriteLine($"FANOUT mixed={mixed} steps=5000 players=60 monsters=300 alloc={bytes} " +
             $"elapsedMs={elapsed.TotalMilliseconds:F2} opsPerSec={5000 / elapsed.TotalSeconds:F2}");
-
         trace?.Report();
+    }
 
-        Task Run(int total) => Task.WhenAll(Enumerable.Range(0, players.Length).Select(worker =>
-            Task.Run(async () =>
+    private sealed class Workload(bool mixed)
+    {
+        private readonly ScopeFanoutScene _scene = new();
+        private readonly RemotePlayer[] _players = new RemotePlayer[60];
+        private readonly Monster[] _monsters = new Monster[300];
+        private readonly AsyncLock[] _locks = new AsyncLock[60];
+        private readonly AsyncLock[] _monsterLocks = new AsyncLock[300];
+
+        internal async Task InitializeAsync()
+        {
+            for (int i = 0; i < this._players.Length; i++)
             {
-                var player = players[worker];
-                for (int i = worker; i < total; i += players.Length)
+                (this._players[i], _) = await this._scene.PlayerAsync(new(this.PlayerLeft(i), 40));
+                this._locks[i] = new();
+            }
+
+            for (int i = 0; i < this._monsters.Length; i++)
+            {
+                this._monsters[i] = await this._scene.MonsterAsync(new(this.MonsterLeft(i), 40));
+                this._monsterLocks[i] = new();
+            }
+        }
+
+        internal Task RunAsync(int total)
+            => Task.WhenAll(Enumerable.Range(0, this._players.Length).Select(worker =>
+                Task.Run(() => this.WorkerAsync(worker, total))));
+
+        private async Task WorkerAsync(int worker, int total)
+        {
+            var player = this._players[worker];
+            for (int i = worker; i < total; i += this._players.Length)
+            {
+                var x = FlipEdge(player.Position.X, this.PlayerLeft(worker));
+                await this._scene.Map.MoveAsync(player, new(x, 40), this._locks[worker], MoveType.Instant);
+                int index = i % this._monsters.Length;
+                if ((i & 7) == 0)
                 {
-                    byte x = (byte)(player.Position.X == 15 ? 16 : 15);
-                    await scene.Map.MoveAsync(player, new(x, 40), locks[worker], MoveType.Instant);
-                    var index = i % monsters.Length;
-                    if ((i & 7) == 0)
-                    {
-                        var m = monsters[index];
-                        byte next = (byte)(m.Position.X < 16 ? 24 : 7);
-                        await scene.Map.MoveAsync(m, new(next, 40), monsterLocks[index], MoveType.Instant);
-                    }
-
-                    if ((i & 3) == 0)
-                    {
-                        await monsters[index].ForEachWorldObserverAsync<IShowHitPlugIn>(
-                            p => p.ShowHitAsync(monsters[index], new(15, 2, default)), true);
-                    }
-
-                    if ((i & 15) == 0)
-                    {
-                        player.OnAppearanceChanged();
-                        Player[] only = [player];
-                        await player.ForEachWorldObserverAsync<INewPlayersInScopePlugIn>(
-                            p => p.NewPlayersInScopeAsync(only, false), true);
-                    }
+                    var m = this._monsters[index];
+                    byte next = mixed ? FlipEdge(m.Position.X, this.MonsterLeft(index)) : FlipBanks(m.Position.X);
+                    await this._scene.Map.MoveAsync(m, new(next, 40), this._monsterLocks[index], MoveType.Instant);
                 }
-            })));
+
+                if ((i & 3) == 0)
+                {
+                    var target = this._monsters[index];
+                    await target.ForEachWorldObserverAsync<IShowHitPlugIn>(
+                        p => p.ShowHitAsync(target, new(15, 2, default)), true);
+                }
+
+                if ((i & 15) == 0)
+                {
+                    player.OnAppearanceChanged();
+                    Player[] only = [player];
+                    await player.ForEachWorldObserverAsync<INewPlayersInScopePlugIn>(
+                        p => p.NewPlayersInScopeAsync(only, false), true);
+                }
+            }
+        }
+
+        private static byte FlipEdge(byte x, byte left) => (byte)(x == left ? left + 1 : left);
+
+        private static byte FlipBanks(byte x) => (byte)(x < 16 ? 24 : 7);
+
+        private byte PlayerLeft(int worker) => mixed ? (byte)(7 + 8 * (worker % 3)) : (byte)15;
+
+        private byte MonsterLeft(int index)
+        {
+            if (mixed)
+            {
+                return (byte)(7 + 8 * (index % 5));
+            }
+
+            return (byte)((index & 1) == 0 ? 24 : 7);
+        }
     }
 }

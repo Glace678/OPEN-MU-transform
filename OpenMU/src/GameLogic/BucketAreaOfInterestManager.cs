@@ -154,7 +154,8 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         ref AoiDelivery? batch)
     {
         var watching = viewer.ObservingBuckets;
-        List<ILocateable>? left = null, entered = null;
+        ScopeBucketItems departures = default;
+        ScopeBucketItems arrivals = default;
         lock (watching)
         {
             for (int i = watching.Count - 1; i >= 0; i--)
@@ -172,10 +173,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
                     this._watchers.Remove(bucket);
                 }
 
-                if (bucket.Count != 0)
-                {
-                    (left ??= []).AddRange(bucket.Snapshot());
-                }
+                departures.Add(bucket.Snapshot());
             }
 
             foreach (var bucket in next)
@@ -192,20 +190,14 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
                 }
 
                 observers.Add(viewer);
-                if (bucket.Count != 0)
-                {
-                    (entered ??= []).AddRange(bucket.Snapshot());
-                }
+                arrivals.Add(bucket.Snapshot());
             }
         }
 
-        if (viewer is ILocateable self && !initial)
-        {
-            left?.Remove(self);
-            entered?.Remove(self);
-        }
-
-        if (left is not { Count: > 0 } && entered is not { Count: > 0 })
+        var exclude = initial ? null : viewer as ILocateable;
+        var left = departures.Finish(exclude);
+        var entered = arrivals.Finish(exclude);
+        if (left.Count == 0 && entered.Count == 0)
         {
             return;
         }
@@ -214,7 +206,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         if (ScopeMailbox.TryGet(viewer, out var mailbox))
         {
             var map = (viewer as ILocateable)?.CurrentMap;
-            mailbox!.Post(batch, new(left ?? [], entered ?? [], map, Silent: next.Length == 0));
+            mailbox!.Post(batch, new(left, entered, map, Silent: next.Length == 0));
             return;
         }
 
