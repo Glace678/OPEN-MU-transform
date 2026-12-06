@@ -111,6 +111,7 @@ void ResetState()
     RHI::BeginFrame();
 }
 
+template <bool DrawEach = false>
 Pixels Render(int scene, IR::QuadPath path)
 {
     IR::Destroy();
@@ -118,7 +119,7 @@ Pixels Render(int scene, IR::QuadPath path)
     ResetState();
     FrameProfiler::g_CountersEnabled = true;
     FrameProfiler::CounterValue(Counter::BufferOrphans) = 0;
-    IRFixture::Emit(scene);
+    IRFixture::Emit<DrawEach>(scene);
     IR::Flush();
     if (scene == 5)
         Require(FrameProfiler::CounterValue(Counter::BufferOrphans) > 0, "test did not wrap the real ring");
@@ -138,23 +139,28 @@ void CompareScenes()
 {
     constexpr const char* names[] = {"quads", "mixed", "alpha cutout", "additive", "separate strips",
                                     "ring wrap + oversize begin", "unfinished primitives", "flush while open",
-                                     "texture overridden after Begin"};
-    for (int scene = 0; scene < 9; ++scene)
+                                     "texture overridden after Begin", "dirty alpha threshold"};
+    for (int scene = 0; scene < static_cast<int>(std::size(names)); ++scene)
     {
+        const auto oracle = Render<true>(scene, IR::QuadPath::Expanded);
         const auto reference = Render(scene, IR::QuadPath::Expanded);
         const auto actual = Render(scene, IR::QuadPath::Indexed);
-        int different = 0, covered = 0;
+        int different = 0, oracleDifference = 0, covered = 0;
         for (std::size_t i = 0; i < actual.size(); i += 3)
         {
             different += !std::equal(actual.begin() + i, actual.begin() + i + 3, reference.begin() + i);
+            oracleDifference += !std::equal(actual.begin() + i, actual.begin() + i + 3, oracle.begin() + i);
             covered += bool(actual[i] || actual[i + 1] || actual[i + 2]);
         }
-        std::fprintf(stderr, "%s: %d mismatched pixels, %d colored pixels\n", names[scene], different, covered);
-        Require(different == 0 && covered > 15, "pixel contract failed or fixture blank");
+        std::fprintf(stderr, "%s: %d mismatched pixels (%d vs unbatched), %d colored pixels\n",
+                     names[scene], different, oracleDifference, covered);
+        Require(!different && !oracleDifference && covered > 15, "pixel contract failed or fixture blank");
         if (scene == 2)
             Require(Lit(actual, 18, 18) && !Lit(actual, 76, 18), "alpha holes missing");
         if (scene == 4)
             Require(!Lit(actual, 68, 52), "separate strips were connected");
+        if (scene == 9)
+            Require(!Lit(actual, 14, 18) && Lit(actual, 62, 18), "a cached Begin missed the alpha-ref change");
     }
 }
 

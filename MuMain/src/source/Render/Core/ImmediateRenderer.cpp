@@ -357,7 +357,8 @@ void Submit(const IRVertex* vertices, size_t count, bool indexed)
     }
     else
     {
-        RHI::Draw(g_PendingTopology, static_cast<uint32_t>(count), static_cast<uint32_t>(byteOffset / sizeof(IRVertex)));
+        const auto firstVertex = static_cast<uint32_t>(byteOffset / sizeof(IRVertex));
+        RHI::Draw(g_PendingTopology, static_cast<uint32_t>(count), firstVertex);
     }
     FrameProfiler::CountSkip(FrameProfiler::Counter::IRDraws);
     FrameProfiler::CountSkip(FrameProfiler::Counter::IRVertices, static_cast<uint32_t>(count));
