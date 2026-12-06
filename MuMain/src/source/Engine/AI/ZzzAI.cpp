@@ -1,9 +1,5 @@
-///////////////////////////////////////////////////////////////////////////////
-// AI관련 함수
-// 타켓방향으로 방향 틀기, 길찾기, fps구하기 등등
-//
-// *** 함수 레벨: 2
-///////////////////////////////////////////////////////////////////////////////
+// 职责：共享的对象转向、群落相邻规则、行为逻辑和显示帧时钟。
+// 不变量：相邻对象按槽序扫描，400/80 世界单位边界及转向限额不变。
 
 #include "stdafx.h"
 #include "Core/Time/FrameScaling.h"
@@ -197,54 +193,67 @@ void Alpha(OBJECT* o)
         o->BlendMeshLight = o->Alpha;
 }
 
-void MoveBoid(OBJECT* o, int i, OBJECT* Boids, int MAX)
+namespace
 {
-    int   NumBirds = 0;
-    float TargetX  = 0.f;
-    float TargetY  = 0.f;
-    for (int j = 0; j < MAX; j++)
-    {
-        OBJECT* t = &Boids[j];
-        if (t->Live && j != i)
-        {
-            vec3_t Range;
-            VectorSubtract(o->Position, t->Position, Range);
-            const auto distance = VectorLength(Range);
-            if (distance < 400.f)
-            {
-                float xdist = t->Direction[0] - t->Position[0];
-                float ydist = t->Direction[1] - t->Position[1];
-                if (distance < 80.f)
-                {
-                    xdist -= t->Direction[0] - o->Position[0];
-                    ydist -= t->Direction[1] - o->Position[1];
-                }
-                else
-                {
-                    xdist += t->Direction[0] - o->Position[0];
-                    ydist += t->Direction[1] - o->Position[1];
-                }
+bool BoidNeighborVector(const OBJECT& actor, const OBJECT& neighbor, float& towardX, float& towardY)
+{
+    const float dx = actor.Position[0] - neighbor.Position[0];
+    const float dy = actor.Position[1] - neighbor.Position[1];
+    const float dz = actor.Position[2] - neighbor.Position[2];
+    const float distanceSquared = dx * dx + dy * dy + dz * dz;
+    if (!(distanceSquared < 400.f * 400.f))
+        return false;
 
-                xdist *= FPS_ANIMATION_FACTOR;
-                ydist *= FPS_ANIMATION_FACTOR;
-                float pdist = std::sqrt(xdist * xdist + ydist * ydist);
-                if (pdist > 1e-5f)
-                {
-                    TargetX += xdist / pdist;
-                    TargetY += ydist / pdist;
-                    NumBirds++;
-                }
-            }
-        }
-    }
-    if (NumBirds > 0)
+    float xDirection = neighbor.Direction[0] - neighbor.Position[0];
+    float yDirection = neighbor.Direction[1] - neighbor.Position[1];
+    // sqrtf 将 80² 前一浮点值也舍入成 80；保留旧吸引/排斥分界。
+    constexpr float separationInputLimit = 0x1.8ffffep+12f;
+    if (distanceSquared < separationInputLimit)
     {
-        TargetX = o->Position[0] + TargetX / NumBirds;
-        TargetY = o->Position[1] + TargetY / NumBirds;
-
-        o->Angle[2] = (float)TurnAngle((int)o->Angle[2], CalcAngle(o->Position[0], o->Position[1], TargetX, TargetY),
-                                       (int)o->Gravity);
+        xDirection -= neighbor.Direction[0] - actor.Position[0];
+        yDirection -= neighbor.Direction[1] - actor.Position[1];
     }
+    else
+    {
+        xDirection += neighbor.Direction[0] - actor.Position[0];
+        yDirection += neighbor.Direction[1] - actor.Position[1];
+    }
+
+    xDirection *= FPS_ANIMATION_FACTOR;
+    yDirection *= FPS_ANIMATION_FACTOR;
+    const float directionSquared = xDirection * xDirection + yDirection * yDirection;
+    if (!(directionSquared > 0.f))
+        return false;
+
+    const float length = std::sqrt(directionSquared);
+    if (!(length > 1.e-5f))
+        return false;
+
+    towardX += xDirection / length;
+    towardY += yDirection / length;
+    return true;
+}
+}  // namespace
+
+void MoveBoid(OBJECT* object, int slot, OBJECT* pool, int maxSlots)
+{
+    int neighbors = 0;
+    float towardX = 0.f;
+    float towardY = 0.f;
+    for (int neighborSlot = 0; neighborSlot < maxSlots; ++neighborSlot)
+    {
+        const auto& neighbor = pool[neighborSlot];
+        if (neighborSlot != slot && neighbor.Live && BoidNeighborVector(*object, neighbor, towardX, towardY))
+            ++neighbors;
+    }
+    if (!neighbors)
+        return;
+
+    const float targetX = object->Position[0] + towardX / neighbors;
+    const float targetY = object->Position[1] + towardY / neighbors;
+    const int heading = CalcAngle(object->Position[0], object->Position[1], targetX, targetY);
+    object->Angle[2] = static_cast<float>(
+        TurnAngle(static_cast<int>(object->Angle[2]), heading, static_cast<int>(object->Gravity)));
 }
 
 void PushObject(vec3_t PushPosition, vec3_t Position, float Power, vec3_t Angle)
@@ -555,92 +564,94 @@ void Damage(vec3_t soPosition, CHARACTER* tc, float AttackRange, int AttackPoint
 PATH  _path;
 PATH* path = &_path;
 
+namespace
+{
+struct PathSample
+{
+    float x{}, y{};
+};
+
+void UpdatePathTile(CHARACTER* c, const PATH_t& p)
+{
+    if (p.CurrentPathFloat != 0)
+        return;
+
+    const int tile = (std::min)(p.CurrentPath + 1, p.PathNum - 1);
+    c->PositionX = p.PathX[tile];
+    c->PositionY = p.PathY[tile];
+}
+
+PathSample SampleMovementPath(const PATH_t& p)
+{
+    float x[4], y[4];
+    for (int i = 0; i < 4; ++i)
+    {
+        const int tile = (std::clamp)(p.CurrentPath + i - 1, 0, p.PathNum - 1);
+        x[i] = (static_cast<float>(p.PathX[tile]) + 0.5f) * TERRAIN_SCALE;
+        y[i] = (static_cast<float>(p.PathY[tile]) + 0.5f) * TERRAIN_SCALE;
+    }
+    switch (p.CurrentPathFloat)
+    {
+        case 0:
+            return {x[0] * -0.0703125f + x[1] * 0.8671875f + x[2] * 0.2265625f + x[3] * -0.0234375f,
+                    y[0] * -0.0703125f + y[1] * 0.8671875f + y[2] * 0.2265625f + y[3] * -0.0234375f};
+        case 1:
+            return {x[0] * -0.0625f + x[1] * 0.5625f + x[2] * 0.5625f + x[3] * -0.0625f,
+                    y[0] * -0.0625f + y[1] * 0.5625f + y[2] * 0.5625f + y[3] * -0.0625f};
+        case 2:
+            return {x[0] * -0.0234375f + x[1] * 0.2265625f + x[2] * 0.8671875f + x[3] * -0.0703125f,
+                    y[0] * -0.0234375f + y[1] * 0.2265625f + y[2] * 0.8671875f + y[3] * -0.0703125f};
+        case 3:
+            return {x[2], y[2]};
+        default:
+            return {};
+    }
+}
+
+bool ArriveAtPathEnd(CHARACTER* c, PATH_t& p, const PathSample& sample)
+{
+    OBJECT& o = c->Object;
+    const float dx = o.Position[0] - sample.x;
+    const float dy = o.Position[1] - sample.y;
+    if (!(std::sqrt(dx * dx + dy * dy) <= 20.f))
+        return false;
+
+    if (++p.CurrentPathFloat <= 3)
+        return false;
+
+    p.CurrentPathFloat = 0;
+    if (++p.CurrentPath < p.PathNum - 1)
+        return false;
+
+    p.CurrentPath = p.PathNum - 1;
+    c->PositionX = p.PathX[p.CurrentPath];
+    c->PositionY = p.PathY[p.CurrentPath];
+    o.Position[0] = sample.x;
+    o.Position[1] = sample.y;
+    return true;
+}
+
+void TurnAlongPath(OBJECT& o, const PathSample& sample)
+{
+    const float angle = CreateAngle(o.Position[0], o.Position[1], sample.x, sample.y);
+    const float targetAngle = FarAngle(o.Angle[2], angle);
+    o.Angle[2] = targetAngle >= 45.f ? angle : TurnAngle2(o.Angle[2], angle, targetAngle * 0.5f);
+}
+}  // namespace
+
 bool MovePath(CHARACTER* c, bool Turn)
 {
-    bool    Success = false;
-    PATH_t* p       = &c->Path;
+    auto& path = c->Path;
+    std::lock_guard<SpinLock> guard(path.Lock);
+    if (path.CurrentPath >= path.PathNum)
+        return false;
 
-    std::lock_guard<SpinLock> guard(p->Lock);
-
-    if (p->CurrentPath < p->PathNum)
-    {
-        if (p->CurrentPathFloat == 0)
-        {
-            int Path = p->CurrentPath + 1;
-            if (Path > p->PathNum - 1)
-                Path = p->PathNum - 1;
-            c->PositionX = p->PathX[Path];
-            c->PositionY = p->PathY[Path];
-        }
-        float x[4], y[4];
-        for (int i = 0; i < 4; i++)
-        {
-            int Path = p->CurrentPath + i - 1;
-            if (Path < 0)
-                Path = 0;
-            else if (Path > p->PathNum - 1)
-                Path = p->PathNum - 1;
-            x[i] = ((float)p->PathX[Path] + 0.5f) * TERRAIN_SCALE;
-            y[i] = ((float)p->PathY[Path] + 0.5f) * TERRAIN_SCALE;
-        }
-        float cx = 0.0f, cy = 0.0f;
-        switch (p->CurrentPathFloat)
-        {
-            case 0:
-                cx = x[0] * -0.0703125f + x[1] * 0.8671875f + x[2] * 0.2265625f + x[3] * -0.0234375f;
-                cy = y[0] * -0.0703125f + y[1] * 0.8671875f + y[2] * 0.2265625f + y[3] * -0.0234375f;
-                break;
-            case 1:
-                cx = x[0] * -0.0625f + x[1] * 0.5625f + x[2] * 0.5625f + x[3] * -0.0625f;
-                cy = y[0] * -0.0625f + y[1] * 0.5625f + y[2] * 0.5625f + y[3] * -0.0625f;
-                break;
-            case 2:
-                cx = x[0] * -0.0234375f + x[1] * 0.2265625f + x[2] * 0.8671875f + x[3] * -0.0703125f;
-                cy = y[0] * -0.0234375f + y[1] * 0.2265625f + y[2] * 0.8671875f + y[3] * -0.0703125f;
-                break;
-            case 3:
-                cx = x[2];
-                cy = y[2];
-                break;
-        }
-        OBJECT* o        = &c->Object;
-        float   dx       = o->Position[0] - cx;
-        float   dy       = o->Position[1] - cy;
-        float   Distance = std::sqrt(dx * dx + dy * dy);
-        if (Distance <= 20.f)
-        {
-            p->CurrentPathFloat++;
-            if (p->CurrentPathFloat > 3)
-            {
-                p->CurrentPathFloat = 0;
-                p->CurrentPath++;
-                if (p->CurrentPath >= p->PathNum - 1)
-                {
-                    p->CurrentPath = p->PathNum - 1;
-                    c->PositionX   = p->PathX[p->CurrentPath];
-                    c->PositionY   = p->PathY[p->CurrentPath];
-                    o->Position[0] = cx;
-                    o->Position[1] = cy;
-                    Success        = true;
-                }
-            }
-        }
-        if (!Success && Turn)
-        {
-            float Angle       = CreateAngle(o->Position[0], o->Position[1], cx, cy);
-            float TargetAngle = FarAngle(o->Angle[2], Angle);
-            if (TargetAngle >= 45.f)
-            {
-                o->Angle[2] = Angle;
-            }
-            else
-            {
-                o->Angle[2] = TurnAngle2(o->Angle[2], Angle, TargetAngle * 0.5f);
-            }
-        }
-    }
-
-    return Success;
+    UpdatePathTile(c, path);
+    const auto sample = SampleMovementPath(path);
+    const bool arrived = ArriveAtPathEnd(c, path, sample);
+    if (!arrived && Turn)
+        TurnAlongPath(c->Object, sample);
+    return arrived;
 }
 
 void InitPath()
