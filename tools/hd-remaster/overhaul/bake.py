@@ -25,6 +25,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import textures
+import coverage_routes
 import retouch
 import uv
 
@@ -258,6 +259,11 @@ def _explicit_repeat_routes():
 
 
 def _material_policy(item, path, record):
+    route = coverage_routes.exact_route(path, record)
+    if route:
+        return coverage_routes.material_flags(route, item)
+    if path.casefold() in coverage_routes.ROUTES:
+        raise ValueError("new BMD consumer invalidates audited fixed rectangle; review the binding")
     folder = path.split("/", 1)[0].casefold()
     stem = Path(path).stem
     # Explicit declarations override defaults where the same files have both
@@ -369,6 +375,7 @@ def bake_one(
     ext = Path(path).suffix.casefold()
     source = textures._decode(original, ext)
     additive, tile = _material_policy(item, path, record)
+    route = coverage_routes.exact_route(path, record)
     # Eight HD texels per native texel align the native black-mask boundaries
     # with independent RGB JPEG blocks. Fall back to a smaller legal scale
     # only if both decoders and the emissive-energy gate still certify it.
@@ -377,6 +384,8 @@ def bake_one(
         raise ValueError("scale must be 2, 4, 8 or 16")
     scale = _scale_for(source.size, request, args.max_side)
     target = tuple(n * scale for n in source.size)
+    if route:
+        coverage_routes.validate_layout(route, source, target, uv.pot)
     black = retouch.black_mask(source, scale) if additive else None
     before = _anchored_base(source, target, ext, additive)
     source_texel_anchor = item.get("source_texel_anchor", False)
@@ -405,11 +414,11 @@ def bake_one(
         if record and record.faces and not record.uncertain:
             coverage = uv.mask(record, source.size, repeat=tile)
             out["registration_mode"] = "source-bmd-island-mask"
-        elif path.split("/", 1)[0].casefold() in {"interface", "logo", "effect", "skill"} or tile:
+        elif route or path.split("/", 1)[0].casefold() in {"interface", "logo", "effect", "skill"} or tile:
             coverage = np.ones((source.height, source.width), bool)
             coverage[0, :] = coverage[-1, :] = False
             coverage[:, 0] = coverage[:, -1] = False
-            out["registration_mode"] = "fixed-original-image-rectangle"
+            out["registration_mode"] = route.identifier if route else "fixed-original-image-rectangle"
         else:
             raise ValueError("no authoritative original BMD UV islands for generated overlay")
         design, regs = retouch.merge(source, before, guide, coverage, scale)
@@ -448,7 +457,7 @@ def _uv_source_identity(data):
 
     bind(UV_CACHE_SCHEMA)
     bind(str(data))
-    for module in (uv, uv.bmd):
+    for module in (uv, uv.bmd, uv.coverage_bindings):
         bind(Path(module.__file__).read_bytes())
     seen = set()
     for folder in sorted(data.iterdir()):

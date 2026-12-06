@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 
 import bake
+import coverage_routes
 import numpy as np
 import retouch
 import textures
@@ -179,6 +180,8 @@ def registration_possible(source, visible):
 
 
 def legacy_mode(key, record, tile):
+    if coverage_routes.exact_route(key, record):
+        return "certified-fixed-rectangle"
     if record and record.faces and not record.uncertain:
         return "bmd-uv-mask"
     if key.split("/", 1)[0] in FIXED_DOMAINS or tile:
@@ -189,7 +192,7 @@ def legacy_mode(key, record, tile):
 def legacy_coverage(source, mode, record, tile):
     if mode == "bmd-uv-mask":
         return uv.mask(record, source.size, repeat=tile)
-    if mode == "fixed-rectangle-policy":
+    if mode in {"fixed-rectangle-policy", "certified-fixed-rectangle"}:
         coverage = np.zeros((source.height, source.width), dtype=bool)
         coverage[1:-1, 1:-1] = True
         return coverage
@@ -214,7 +217,11 @@ def inspection_row(view, key, file, source_sha):
             prior = "prior-manifest-accepted" if ref else (provenance.get("reference_status") or "deterministic-only")
     exact = file.relative_to(view.data).as_posix()
     candidate = view.models.get(key)
-    additive, tile = bake._material_policy({}, exact, candidate)
+    try:
+        additive, tile = bake._material_policy({}, exact, candidate)
+    except ValueError:
+        additive = tile = False
+    route = coverage_routes.exact_route(key, candidate)
     return dict(
         id=digest(key.encode("ascii")), route=key, path=exact, domain=key.split("/", 1)[0],
         suffix=file.suffix.lower(), bytes_sha256=source_sha, prior_status=prior,
@@ -225,6 +232,7 @@ def inspection_row(view, key, file, source_sha):
         uncertain_uv=bool(candidate and candidate.uncertain),
         literal_loadbitmap=key in view.literals, dynamic_route=dynamic_route(key),
         tileable=tile, additive=additive, legacy_registration_mode=legacy_mode(key, candidate, tile),
+        fixed_rectangle_source_evidence=list(route.load_proof + route.draw_proof) if route else [],
     )
 
 
@@ -244,6 +252,8 @@ def inspect(view, key, file):
                pixels_sha256=digest(f"{source.mode}:{source.width}:{source.height}:".encode() + source.tobytes()))
     record = view.models.get(key)
     tile = row["tileable"]
+    if key in coverage_routes.ROUTES and not row["fixed_rectangle_source_evidence"]:
+        return row | {"gate": "audited-rectangle-consumer-conflict"}
     try:
         bake._scale_for(source.size, 2, view.max_side)
     except ValueError:
@@ -273,6 +283,7 @@ def summarize(rows):
     )
     without_bmd = [r for r in rows if not r["bmd_users"]]
     fixed_layout = [r for r in rows if r.get("legacy_registration_mode") == "fixed-rectangle-policy"]
+    audited_layout = [r for r in rows if r["legacy_registration_mode"] == "certified-fixed-rectangle"]
     missing_layout = [r for r in rows if not r["legacy_registration_mode"]]
     missing_native_draw_evidence = [
         r for r in fixed_layout if not r["literal_loadbitmap"] and not r["dynamic_route"]
@@ -293,6 +304,10 @@ def summarize(rows):
             r["literal_loadbitmap"] or bool(r["dynamic_route"]) for r in missing_layout
         ),
         "fixed_rectangle_policy_paths": len(fixed_layout),
+        "audited_fixed_rectangle_paths": len(audited_layout),
+        "audited_fixed_rectangle_source_candidate": sum(
+            r["gate"] == "source-structure-candidate" for r in audited_layout
+        ),
         "fixed_rectangle_without_indexed_runtime_call": len(missing_native_draw_evidence),
         "dynamic_routes": dict(Counter(r["dynamic_route"] for r in rows if r["dynamic_route"])),
         "gates": dict(gates), "prior_status": dict(prior),

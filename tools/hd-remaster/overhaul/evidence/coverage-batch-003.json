@@ -1,0 +1,67 @@
+{
+  "format": "openmu-hd-coverage-batch-v1",
+  "goal_paths_strictly_over_90_percent": 6796,
+  "frozen_paths": 7551,
+  "new_accepted": 19,
+  "prior_accepted": 136,
+  "accepted_after_install": 155,
+  "remaining_paths_to_goal": 6641,
+  "path_coverage_percent": 2.0527,
+  "unique_source_content_covered": 155,
+  "unique_source_content_total": 5235,
+  "unique_source_content_percent": 2.9608,
+  "new_named_domains": {
+    "object1": 2,
+    "object2": 1,
+    "object4": 1,
+    "object39": 1,
+    "item": 4,
+    "npc": 2,
+    "player": 2,
+    "interface": 4,
+    "logo": 2
+  },
+  "manifest_sha256": "07daa180b1e111c7a72f71a40e77e05cd9c084b3a1a122fa70d516c095a07a12",
+  "artifact": "private user Library",
+  "installed": {
+    "asset_counts": {
+      "before": 1469,
+      "batch": 19,
+      "after": 1488,
+      "updated": 0,
+      "added": 19,
+      "cleanup_pending": null
+    },
+    "native_original_sha256_unchanged": 1489,
+    "v1_untouched": true,
+    "rejected_map_did_not_publish": true,
+    "native_mhd_match": 2,
+    "previous_manifest_sha256es": [
+      "9cc60fd1f6927377fc3b85ca34370129d0ef3948bdcc2f91dd564101c074c5e2",
+      "064861fb5484dc3910cfc738046b5ac10ba1eca9c30055cb8e51922526c0d7b7",
+      "547af43e88a5427eb199280c528735060b25889ec50b7fca2d8babadd968dd18"
+    ],
+    "batch_manifest_sha256": "07daa180b1e111c7a72f71a40e77e05cd9c084b3a1a122fa70d516c095a07a12"
+  },
+  "rejected": 1,
+  "native_kind": "MuMain offscreen sprite texture components, not a map or character model. Two true materials, 4 correct A/B, 4 pixel-identical original repeats.",
+  "native_additive_background_samples": 8712,
+  "native_hd_additive_background_peak": 0,
+  "native_transparent_background_samples": 22688,
+  "native_both_transparent_background_peak": 0,
+  "native_mhd_matches_published_pair": 2,
+  "volumes": [
+    {
+      "file": "MU-HD-v2-install-001.zip",
+      "kind": "install",
+      "bytes": 24398347,
+      "sha256": "de88ff92d0f7684086450a4a712587e013e3853fd031ed9fd0259019241f78a9"
+    },
+    {
+      "file": "MU-HD-v2-references-001.zip",
+      "kind": "references",
+      "bytes": 49224839,
+      "sha256": "14bc6c58c1eff27ae43f3bc8112ef5a9a7b391b002538ffc29c8e6b06d9224d4"
+    }
+  ]
+}
