@@ -1,5 +1,5 @@
 // 职责：解码、登记与回收旧式位图和 HD 替代纹理。
-// 入口：OpenJpeg、DecodeJpeg、RegisterTexture。
+// 入口：LoadImage/LoadImages 按序提交，PrepareBitmap 在 CPU 端解码，RegisterTexture 负责上传。
 // 上游：素材路径解析与 HD 层提供编码字节。
 // 下游：TurboJPEG 解码，RHI 上传 RGBA8。
 // 不变量：JPEG 上传四通道但仍标记 Components=3，保留加色混合分支。

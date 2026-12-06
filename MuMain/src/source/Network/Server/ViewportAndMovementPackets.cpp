@@ -3,85 +3,32 @@
 #include "stdafx.h"
 #include "Network/Server/PacketFeedback.h"
 #include "Network/Server/CastleSiegePackets.h"
-#include "Network/Server/GuildPackets.h"
 #include "Network/Server/PacketText.h"
-#include "UI/Chat/Chat.h"
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
 #include "UI/Legacy/UIManager.h"
-#include "Guild/GuildCache.h"
-#include "Render/Models/ZzzBMD.h"
-#include "Engine/Object/ZzzInfomation.h"
-#include "Engine/Object/ZzzObject.h"
-#include "Engine/Object/ZzzCharacter.h"
 #include "Engine/Object/ZzzInterface.h"
-#include "UI/Chat/Whisper.h"
-#include "Core/Input/ImeInput.h"
-#include "Core/Input/GamepadService.h"
-#include "Core/Haptics/ClientCombatFeedback.h"
-#include "Core/Haptics/CombatFeedback.h"
 #include "Network/Server/WSclient.h"
-#include "UI/NewUI/HUD/Notices.h"
-#include "UI/NewUI/HUD/ServerNoticeLocalization.h"
-#include "Engine/Object/ZzzInventory.h"
-#include "Render/Terrain/ZzzLodTerrain.h"
-#include "Engine/Pathing/ZzzPath.h"
 #include "Engine/AI/ZzzAI.h"
-#include "Render/Textures/ZzzTexture.h"
 #include "Render/Effects/ZzzEffect.h"
-#include "Render/Textures/ZzzOpenglUtil.h"
-#include "Engine/Object/ZzzOpenData.h"
-#include "Scenes/SceneCore.h"
-#include "Network/Reconnect/ReconnectManager.h"
-#include "Network/Login/LocalAutoLogin.h"
-#include "Network/Login/LocalLoginCredentials.h"
-#include "Network/Server/PacketBoundsGuards.h"
 #include "I18N/All.h"
 
 #include "Audio/DSPlaySound.h"
 
 #include "GameLogic/Events/MatchEvent.h"
 #include "Engine/AI/GOBoid.h"
-#include "GameLogic/Quests/CSQuest.h"
 #include "GameLogic/Items/PersonalShopTitleImp.h"
-#include "GameLogic/NPCs/npcBreeder.h"
 #include "GameLogic/Pets/GIPetManager.h"
 #include "GameLogic/Pets/w_PetProcess.h"
-#include "Network/Server/CSMapServer.h"
-#include "Network/Server/ServerResultHapticPolicy.h"
-#include "Network/Server/CombatHapticPolicy.h"
-#include "Network/Server/GameplayCueTypes.h"
 #include "Core/Platform/PlatformDetect.h"
-#include "Network/Server/SoloCashShopPackets.h"
-#include "Network/Server/MerchantPricePackets.h"
-#include "Network/Server/TravelQuoteCache.h"
-#include "Network/Server/SoloBudgetSheet.h"
 #include "Network/Server/ChronicleReader.h"
-#include "Network/Server/SoloItemSheet.h"
-#include "Network/Server/ItemWireLayout.h"
-#include "Network/Server/PacketDispatchPolicy.h"
-#include "Data/GameConfig/GameConfig.h"
-#include "GameLogic/NPCs/npcGateSwitch.h"
-#include "GameLogic/Items/CComGem.h"
 #include "GameLogic/Items/InventoryUtils.h"
 #include "UI/Legacy/UIMapName.h"  // rozy
-#include "GameLogic/Commands/ChatCommandCatalog.h"
 #include "UI/Legacy/UIMng.h"
 #include "GameLogic/Events/Cinematic/CDirection.h"
-#include "Character/CSParts.h"
-#include "Engine/Physics/PhysicsManager.h"
-#include "GameLogic/Events/Event.h"
-#include "GameLogic/Items/MixMgr.h"
-#include "World/MapInfra/MapManager.h"
-#include "UI/Legacy/UIGuardsMan.h"
-#include "UI/NewUI/NewUISystem.h"
-#include "UI/NewUI/Dialogs/NewUICommonMessageBox.h"
 #include "UI/NewUI/Dialogs/NewUICustomMessageBox.h"
-#include "UI/NewUI/Inventory/NewUIInventoryCtrl.h"
-#include "GameLogic/Events/w_CursedTemple.h"
 #include "GameLogic/Skills/SummonSystem.h"
-#include "GameLogic/Skills/SkillManager.h"
 
 #include "Character/CharacterManager.h"
 
@@ -90,14 +37,6 @@
 #include "GameShop/MsgBoxIGSCommon.h"
 #endif  // KJH_ADD_INGAMESHOP_UI_SYSTEM
 
-#include "World/MapInfra/w_MapHeaders.h"
-
-#include "World/MapInfra/PortalMgr.h"
-#include "GameLogic/Combat/DuelMgr.h"
-
-#include "GameLogic/Social/GambleSystem.h"
-#include "GameLogic/Quests/QuestMng.h"
-#include "Scenes/SceneCommon.h"
 #ifdef PBG_ADD_SECRETBUFF
 #include "FatigueTimeSystem.h"
 #endif  //PBG_ADD_SECRETBUFF
@@ -105,12 +44,6 @@
 #include <cwchar>
 #include <limits>
 
-#include "ServerListManager.h"
-#include "GameLogic/Social/MonkSystem.h"
-
-#include "Dotnet/Connection.h"
-
-#include "MUHelper/MuHelper.h"
 #include "PacketDomainHandlers.h"
 
 static void UpdateRemoteCharacterMovement(CHARACTER* c, int Key)
@@ -585,8 +518,6 @@ void ReceiveChangePlayer(std::span<const BYTE> ReceiveBuffer)
     SetCharacterScale(c);
 }
 
-
-
 static void ApplyPlayerViewportPose(CHARACTER* c, BYTE flags)
 {
     auto* o = &c->Object;
@@ -814,7 +745,6 @@ static bool ApplyTransformedViewportEntry(const PCREATE_TRANSFORM_EXTENDED* Data
     c->PK                   = Data2->Path & 0xf;
     o->Kind                 = KIND_PLAYER;
     c->Change               = true;
-
 
     ApplyPlayerViewportBuffs(c, buffSpan);
 
@@ -1064,7 +994,6 @@ static bool ApplyMonsterViewportEntry(const PCREATE_MONSTER* Data2, std::span<co
         MUHelper::g_MuHelper.AddTarget(Key, false);
     }
 
-
     for (size_t j = 0; j < buffSpan.size(); ++j)
     {
         RegisterBuff(static_cast<eBuffState>(buffSpan[j]), o);
@@ -1163,7 +1092,6 @@ static bool ApplySummonedViewportEntry(const PCREATE_SUMMON* Data2, std::span<co
         return false;
 
     OBJECT* o = &c->Object;
-
 
     for (size_t j = 0; j < buffSpan.size(); ++j)
     {

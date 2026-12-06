@@ -7,6 +7,10 @@
 #include "Network/Server/PacketFeedback.h"
 #include "Network/Server/CombatHapticPolicy.h"
 #include "Network/Server/PacketText.h"
+#include "Network/Server/GameplayCueTypes.h"
+
+class CUIMapName;
+class CUITextInputBox;
 
 #define MAX_DEBUG_MAX 10
 
