@@ -1,11 +1,14 @@
-// PhysicsManager.h: interface for the CPhysicsManager class.
-//////////////////////////////////////////////////////////////////////
-
+// 职责：布料创建、固定刻模拟及网格提交的兼容入口。
+// 不变量：模拟与绘制状态分离；点、边与碰撞球各自由连续容器拥有。
 #if !defined(AFX_PHYSICSMANAGER_H__11A9449A_CF75_4963_8F71_C8EB8EA7FE2D__INCLUDED_)
 #define AFX_PHYSICSMANAGER_H__11A9449A_CF75_4963_8F71_C8EB8EA7FE2D__INCLUDED_
 
 #pragma once
 
+#include "FixedStep.h"
+#include <array>
+#include <memory>
+#include <vector>
 #include "Render/Models/ZzzBMD.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "Engine/Object/ZzzObject.h"
@@ -13,6 +16,12 @@
 
 #define PVS_NORMAL   (0x00)
 #define PVS_FIXEDPOS (0x01)
+
+struct ClothField
+{
+    vec3_t wind{};
+    float strength{}, wave{};
+};
 
 class CPhysicsVertex
 {
@@ -29,11 +38,18 @@ protected:
     vec3_t m_vForce;
     vec3_t m_vVel;
     vec3_t m_vPos;
+    vec3_t m_previous{};
     BYTE   m_byState;
 
 public:
     void Init(float fXPos, float fYPos, float fZPos, BOOL bFixed = FALSE);
     void UpdateForce(unsigned int iKey, DWORD dwType = 0, float fWind = 0.f);
+    void UpdateForce(unsigned int key, DWORD type, const ClothField& field);
+    void Snapshot();
+    void Rebase(const float* offset);
+    void ReadInterpolated(float alpha, float* out) const;
+    void ReadVelocity(float* out) const;
+    float SeparationSquared(const CPhysicsVertex& other, float* delta) const;
     void AddToForce(float fXForce, float fYForce, float fZForce);
     void Move(float fTime);
 
@@ -90,12 +106,16 @@ public:
 
 protected:
     float m_fRadius;
+    std::array<float, 3> m_priorSample{}, m_currentSample{};
 
 public:
     virtual int GetType(void) { return (CLT_SPHERE); }
 
     void         Init(float fXPos, float fYPos, float fZPos, float fRadius, int iBone);
     virtual void ProcessCollision(CPhysicsVertex* pVertex);
+    void SampleCenter(const float* world);
+    void UseSample(float phase);
+    void SnapSample();
     float        GetRadius(void) { return (m_fRadius); }
 };
 
@@ -165,9 +185,42 @@ protected:
     float           m_fWidth, m_fHeight;
     int             m_iNumHor, m_iNumVer;
     int             m_iNumVertices;
-    CPhysicsVertex* m_pVertices;
+    std::vector<CPhysicsVertex> m_pVertices;
     int             m_iNumLink;
-    St_PhysicsLink* m_pLink;
+    std::vector<St_PhysicsLink> m_pLink;
+    using Point = std::array<float, 3>;
+    struct Pin { int index; Point previous, current; };
+    std::vector<Pin> m_pins;
+    std::unique_ptr<vec3_t[]> m_renderPositions;
+    std::vector<CPhysicsColSphere> m_spheres;
+    mu::physics::FixedStep m_clock;
+    double m_frameMs{}, m_stepMs{};
+    Point m_lastOwner{};
+    float m_lastYaw{}, m_frameYaw{}, m_pinPhase{1.f};
+    int m_lastMap{-1};
+    unsigned m_random{1};
+    BYTE m_teleport{};
+    bool m_buildPins{false};
+    std::size_t m_pinCursor{};
+    ClothField m_field{};
+    void PrepareStorage(int vertices, int links);
+    void FinishCreation();
+    void CaptureFrame();
+    void RecordPin(int index, const float* position);
+    void ApplyPins(float phase);
+    void ResetPose();
+    void SampleSpheres();
+    void SampleWind(mu::physics::FixedStep::Tick tick, float yaw);
+    void ApplySpring(const St_PhysicsLink& link);
+    void GridPoint(int column, int row, float* local) const;
+    void AddGridLink(int& index, int from, int to, BYTE style);
+    void BuildGridLinks();
+    void SeedGrid(float matrix[3][4]);
+    void SetGridMaterial();
+    void EmitClothLights(vec3_t* renderPos, vec3_t color);
+    virtual void SnapshotNormals() {}
+    virtual void ComputeNormals() {}
+    virtual void SnapNormals() {}
 
     float m_fWind;
     BYTE  m_byWindMax;
@@ -192,7 +245,10 @@ protected:
 public:
     BOOL Move2(float fTime, int iCount);
     BOOL Move(float fTime);
+    // 供阴影和绘制端使用；不得把延迟一个刻的插值写回模拟。
     void GetPosition(int index, vec3_t* pPos);
+    void GetSimulationState(int index, vec3_t& position, vec3_t& velocity);
+    mu::physics::FixedStep::Tick GetSimulationTick() const { return m_clock.tick(); }
     int  GetVerticesCount() const { return m_iNumVertices; }
     int  GetHorizontalCount() const { return m_iNumHor; }
     int  GetVerticalCount() const { return m_iNumVer; }
@@ -208,8 +264,7 @@ public:
 protected:
     void RenderFace(BOOL bFront, int iTexture, vec3_t* pvRenderPos, const float* color);
 
-protected:
-    CList<CPhysicsCollision*> m_lstCollision;
+
 
 public:
     void SetWindMinMax(BYTE Min, BYTE Max)
@@ -232,6 +287,15 @@ protected:
     int m_iMesh;
     int m_iBoneForFixed;
     int m_iBMDType;
+    std::vector<Point> m_previousNormals, m_currentNormals;
+    void SnapshotNormals() override;
+    void ComputeNormals() override;
+    void SnapNormals() override;
+    void AllocateNormals();
+    void WriteNormals();
+    void BuildMeshLinks(Mesh_t& mesh);
+    void AddMeshEdge(Mesh_t& mesh, const Triangle_t& face, int corner, int& count);
+    bool CanMapGrid(const Mesh_t& mesh, int columns, int rows) const;
 
 public:
     virtual BOOL Create(OBJECT* o, int iMesh, int iBone, DWORD dwType = 0, int iBMDType = -1);
@@ -266,8 +330,13 @@ public:
 
 protected:
     CList<CPhysicsCloth*> m_lstCloth;
+    mu::physics::FixedStep m_clock;
+    unsigned m_random{1};
+    int m_world{-1};
+    double m_lastMs{};
 
 public:
+    static float WindAt(mu::physics::FixedStep::Tick tick);
     void Add(CPhysicsCloth* pCloth);
     void Remove(OBJECT* oOwner);
     void RemoveAll(void);
