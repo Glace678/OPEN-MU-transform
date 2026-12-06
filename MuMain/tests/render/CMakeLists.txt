@@ -131,3 +131,16 @@ if(MU_BUILD_HD_OVERHAUL_FRAME)
     set_tests_properties(hd_overhaul_native_texture_contract PROPERTIES
         TIMEOUT 120 ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1;PYTHONDONTWRITEBYTECODE=1")
 endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(character_frame_roster_contract CharacterFrameRosterContract.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(character_frame_roster_contract PRIVATE MuClient::MuClient)
+    add_test(NAME character_frame_roster_contract COMMAND character_frame_roster_contract)
+    add_executable(ir_indexed_batch_contract IRIndexedBatchContract.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(ir_indexed_batch_contract PRIVATE MuClient::MuClient)
+    add_test(NAME ir_indexed_batch_contract COMMAND ir_indexed_batch_contract)
+    set_tests_properties(ir_indexed_batch_contract PROPERTIES TIMEOUT 90
+        ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1;MESA_GL_VERSION_OVERRIDE=3.3")
+endif()

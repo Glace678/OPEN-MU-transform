@@ -1,0 +1,234 @@
+// Native SDL + actual RHI/Passthrough/IR. RGB pixels and profiler counters are read after real submissions.
+#include "stdafx.h"
+#include "IRIndexedScenes.h"
+#include "Core/Utilities/FrameProfiler.h"
+#include "Render/Core/GlobalUBO.h"
+#include "Render/Core/RenderConfig.h"
+#include "Render/Core/SceneUBO.h"
+#include "Render/RHI/RHI.h"
+#include "Render/Shaders/PassthroughShader.h"
+#include <SDL3/SDL.h>
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <new>
+#include <stdexcept>
+
+namespace
+{
+thread_local bool countNew{};
+thread_local std::size_t allocations{};
+}
+
+void* operator new(std::size_t bytes)
+{
+    if (auto* address = std::malloc(bytes ? bytes : 1))
+    {
+        if (countNew)
+            ++allocations;
+        return address;
+    }
+    throw std::bad_alloc();
+}
+void* operator new[](std::size_t bytes) { return ::operator new(bytes); }
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete[](void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
+
+namespace
+{
+using namespace IRFixture;
+using Pixels = std::array<unsigned char, Width * Height * 3>;
+using Clock = std::chrono::steady_clock;
+using FrameProfiler::Counter;
+
+void Require(bool ok, const char* why)
+{
+    if (!ok)
+        throw std::runtime_error(why);
+}
+
+struct Device
+{
+    SDL_Window* window{};
+    SDL_GLContext context{};
+    RHI::TextureHandle texture{};
+
+    void Create()
+    {
+        Require(SDL_Init(SDL_INIT_VIDEO), SDL_GetError());
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 0);
+        window = SDL_CreateWindow("Indexed IR contract", Width, Height, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+        context = window ? SDL_GL_CreateContext(window) : nullptr;
+        Require(context && SDL_GL_MakeCurrent(window, context), SDL_GetError());
+        GLint profile{};
+        glGetIntegerv(GL_CONTEXT_PROFILE_MASK, &profile);
+        Require((profile & GL_CONTEXT_CORE_PROFILE_BIT) != 0, "a real core profile is required");
+        std::printf("GL: %s / %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
+        g_CoreProfile = true;
+        Require(RHI::Init(nullptr, Width, Height), "RHI init");
+        RHI::SetViewport(0, 0, Width, Height);
+        GlobalUBO::Instance().Create();
+        GlobalUBO::Instance().SetOrtho(0.f, Width, 0.f, Height);
+        SceneUBO::Instance().Create();
+        PassthroughShader::Instance().Create();
+        Require(PassthroughShader::Instance().IsCreated(), "passthrough init");
+        constexpr unsigned char checker[] = {255, 255, 255, 255, 255, 0, 0, 0,
+                                              255, 0, 0, 0, 190, 230, 255, 255};
+        texture = RHI::CreateTexture({2, 2}, checker);
+        Require(texture.IsValid(), "checkerboard texture");
+        PassthroughShader::Instance().SetTexture(texture.id);
+    }
+
+    void Close()
+    {
+        IR::Destroy();
+        RHI::DestroyTexture(texture);
+        PassthroughShader::Instance().Destroy();
+        SceneUBO::Instance().Destroy();
+        GlobalUBO::Instance().Destroy();
+        RHI::Shutdown();
+        SDL_GL_DestroyContext(context);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+    }
+};
+
+void ResetState()
+{
+    IR::Flush();
+    DisableAlphaBlend();
+    DisableCullFace();
+    DisableDepthTest();
+    PassthroughShader::Instance().SetUseFog(false);
+    RHI::Clear(true, true, 0, 0, 0, 1);
+    RHI::BeginFrame();
+}
+
+Pixels Render(int scene, IR::QuadPath path)
+{
+    IR::Destroy();
+    IR::Create(path);
+    ResetState();
+    FrameProfiler::g_CountersEnabled = true;
+    FrameProfiler::CounterValue(Counter::BufferOrphans) = 0;
+    IRFixture::Emit(scene);
+    IR::Flush();
+    if (scene == 5)
+        Require(FrameProfiler::CounterValue(Counter::BufferOrphans) > 0, "test did not wrap the real ring");
+    Pixels pixels{};
+    Require(RHI::ReadColorFramebuffer(0, 0, Width, Height, pixels.data()), "readback failed");
+    Require(glGetError() == GL_NO_ERROR, "GL error during render");
+    return pixels;
+}
+
+bool Lit(const Pixels& pixels, int x, int y)
+{
+    const int off = 3 * ((Height - 1 - y) * Width + x);
+    return pixels[off] || pixels[off + 1] || pixels[off + 2];
+}
+
+void CompareScenes()
+{
+    constexpr const char* names[] = {"quads", "mixed", "alpha cutout", "additive", "separate strips",
+                                    "ring wrap + oversize begin", "unfinished primitives", "flush while open"};
+    for (int scene = 0; scene < 8; ++scene)
+    {
+        const auto reference = Render(scene, IR::QuadPath::Expanded);
+        const auto actual = Render(scene, IR::QuadPath::Indexed);
+        int different = 0, covered = 0;
+        for (std::size_t i = 0; i < actual.size(); i += 3)
+        {
+            different += !std::equal(actual.begin() + i, actual.begin() + i + 3, reference.begin() + i);
+            covered += bool(actual[i] || actual[i + 1] || actual[i + 2]);
+        }
+        std::printf("%s: %d mismatched pixels, %d colored pixels\n", names[scene], different, covered);
+        Require(different == 0 && covered > 15, "pixel contract failed or fixture blank");
+        if (scene == 2)
+            Require(Lit(actual, 18, 18) && !Lit(actual, 76, 18), "alpha holes missing");
+        if (scene == 4)
+            Require(!Lit(actual, 68, 52), "separate strips were connected");
+    }
+}
+
+struct Sample
+{
+    double microseconds;
+    unsigned bytes;
+    size_t allocs;
+};
+
+Sample Measure(IR::QuadPath path)
+{
+    IR::Destroy();
+    IR::Create(path);
+    ResetState();
+    glEnable(GL_RASTERIZER_DISCARD); // time submission, not fragment fill; pixel fixtures run separately
+    FrameProfiler::g_CountersEnabled = true;
+    for (int warm = 0; warm < 3; ++warm)
+    {
+        RHI::BeginFrame();
+        Grid(BenchmarkQuads, false);
+        IR::Flush();
+        glFinish();
+    }
+    RHI::BeginFrame();
+    FrameProfiler::CounterValue(Counter::IRVertices) = 0;
+    allocations = 0;
+    countNew = true;
+    const auto start = Clock::now();
+    Grid(BenchmarkQuads, false);
+    IR::Flush();
+    const auto stop = Clock::now();
+    countNew = false;
+    glFinish();
+    glDisable(GL_RASTERIZER_DISCARD);
+    const auto bytes = 36u * FrameProfiler::CounterValue(Counter::IRVertices);
+    return {std::chrono::duration<double, std::micro>(stop - start).count(), bytes, allocations};
+}
+
+void Benchmark()
+{
+    constexpr int runs = 17;
+    std::array<double, runs> before{}, after{};
+    for (int i = 0; i < runs; ++i)
+    {
+        Sample a{}, b{};
+        if (i % 2 == 0) { a = Measure(IR::QuadPath::Expanded); b = Measure(IR::QuadPath::Indexed); }
+        else { b = Measure(IR::QuadPath::Indexed); a = Measure(IR::QuadPath::Expanded); }
+        Require(a.bytes == 2160000 && b.bytes == 1440000, "wrong uploaded vertex count");
+        Require(a.allocs == 0 && b.allocs == 0, "steady-state C++ allocation");
+        before[i] = a.microseconds;
+        after[i] = b.microseconds;
+    }
+    std::sort(before.begin(), before.end());
+    std::sort(after.begin(), after.end());
+    std::printf("%d alternating pairs, %d quads: 2160000 -> 1440000 bytes, 0 C++ allocations; "
+                "median %.2f -> %.2f us, %.3fx\n", runs, BenchmarkQuads, before[runs/2], after[runs/2],
+                before[runs/2] / after[runs/2]);
+}
+}
+
+int main()
+{
+    try
+    {
+        Device device;
+        device.Create();
+        CompareScenes();
+        Benchmark();
+        device.Close();
+    }
+    catch (const std::exception& failure)
+    {
+        std::fprintf(stderr, "ir_indexed_batch_contract: %s\n", failure.what());
+        return 1;
+    }
+    return 0;
+}
