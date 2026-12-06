@@ -9,8 +9,13 @@ internal static class ScopeFrames
     internal delegate int Writer<T, TState>(
         IConnection connection, IReadOnlyList<T> values, int first, int count, TState state);
 
-    internal static async ValueTask SendAsync<T, TState>(
+    internal static ValueTask SendAsync<T, TState>(
         IConnection connection, IReadOnlyList<T> values, int first, int count, TState state, Writer<T, TState> write)
+        => SendAsync(connection, (values, first, count, state, write),
+            static (c, s) => s.write(c, s.values, s.first, s.count, s.state));
+
+    internal static async ValueTask SendAsync<TState>(IConnection connection, TState state,
+        Func<IConnection, TState, int> write)
     {
         if (!connection.Connected)
         {
@@ -23,7 +28,7 @@ internal static class ScopeFrames
             return;
         }
 
-        int bytes = write(connection, values, first, count, state);
+        int bytes = write(connection, state);
         if (bytes > 0)
         {
             connection.Output.Advance(bytes);
@@ -35,6 +40,7 @@ internal static class ScopeFrames
         IConnection connection, IEnumerable<T> source, int limit, TState state, Writer<T, TState> write,
         bool emitEmpty = false)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         var values = source as IReadOnlyList<T> ?? source.ToArray();
         if (emitEmpty && values.Count == 0)
         {

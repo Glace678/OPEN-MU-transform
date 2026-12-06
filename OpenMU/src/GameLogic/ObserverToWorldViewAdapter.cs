@@ -90,7 +90,8 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
     private static IReadOnlyList<ILocateable> Snapshot(IEnumerable<ILocateable> source)
         => source as ILocateable[] ?? source.ToArray();
 
-    private bool OnMap(GameMap? map) => map is null || this._adaptee is not Player p || ReferenceEquals(p.CurrentMap, map);
+    private bool OnMap(GameMap? map)
+        => map is null || this._adaptee is not Player p || ReferenceEquals(p.CurrentMap, map);
 
     private void CollectDepartures(ScopeNotice notice)
     {

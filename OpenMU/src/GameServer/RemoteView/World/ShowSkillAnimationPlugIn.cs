@@ -63,7 +63,7 @@ public class ShowSkillAnimationPlugIn : IShowSkillAnimationPlugIn
             targetId |= 0x8000;
         }
         var skillId = NumberConversionExtensions.ToUnsigned(skillNumber);
-        return this._player.Connection.SendSkillAnimationAsync(skillId, playerId, targetId);
+        return this.SendAsync(skillId, playerId, targetId);
     }
 
     /// <inheritdoc/>
@@ -71,13 +71,26 @@ public class ShowSkillAnimationPlugIn : IShowSkillAnimationPlugIn
     {
         var playerId = attacker.GetId(this._player);
         var targetId = ((IIdentifiable?)target ?? attacker).GetId(this._player);
-        return this._player.Connection.SendSkillAnimationAsync(ComboSkillId, playerId, targetId);
+        return this.SendAsync(ComboSkillId, playerId, targetId);
     }
 
     /// <inheritdoc />
     public ValueTask ShowNovaStartAsync(IAttacker attacker)
     {
         var playerId = attacker.GetId(this._player);
-        return this._player.Connection.SendSkillAnimationAsync(NovaStartSkillId, playerId, 0);
+        return this.SendAsync(NovaStartSkillId, playerId, 0);
+    }
+
+    private ValueTask SendAsync(ushort skill, ushort actor, ushort target)
+        => this._player.Connection is { } connection
+            ? ScopeFrames.SendAsync(connection, (skill, actor, target), Write)
+            : ValueTask.CompletedTask;
+
+    private static int Write(IConnection connection, (ushort Skill, ushort Actor, ushort Target) state)
+    {
+        var span = connection.Output.GetSpan(SkillAnimationRef.Length)[..SkillAnimationRef.Length];
+        span.Clear();
+        _ = new SkillAnimationRef(span) { SkillId = state.Skill, PlayerId = state.Actor, TargetId = state.Target };
+        return span.Length;
     }
 }

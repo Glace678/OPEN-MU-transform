@@ -56,8 +56,8 @@ public class ObjectMovedPlugIn : IObjectMovedPlugIn
         switch (type)
         {
             case MoveType.Instant:
-                await connection.SendObjectMovedAsync(this.GetInstantMoveCode(), objectId, obj.Position.X,
-                    obj.Position.Y).ConfigureAwait(false);
+                await ScopeFrames.SendAsync(connection, (this.GetInstantMoveCode(), objectId, obj.Position),
+                    WriteInstant).ConfigureAwait(false);
                 break;
 
             case MoveType.Teleport when obj is Player movedPlayer && movedPlayer != this._player:
@@ -218,6 +218,20 @@ public class ObjectMovedPlugIn : IObjectMovedPlugIn
             var secondStep = steps.Length > i + 1 ? steps[i + 1].ToPacketByte() : 0;
             walkPacket.StepData[index] = (byte)(firstStep << 4 | secondStep);
         }
+    }
+
+    private static int WriteInstant(IConnection connection, (byte Code, ushort Id, Point Position) state)
+    {
+        var span = connection.Output.GetSpan(ObjectMovedRef.Length)[..ObjectMovedRef.Length];
+        span.Clear();
+        _ = new ObjectMovedRef(span)
+        {
+            HeaderCode = state.Code,
+            ObjectId = state.Id,
+            PositionX = state.Position.X,
+            PositionY = state.Position.Y,
+        };
+        return span.Length;
     }
 
     private byte GetInstantMoveCode()

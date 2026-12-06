@@ -1,6 +1,7 @@
 // Stateful view invocation: static callbacks share error handling without allocating a capture per observer.
 namespace MUnique.OpenMU.GameLogic.Views.World;
 
+/// <summary>World-view dispatch helpers that pass state without per-invocation closures.</summary>
 public static class ScopeViewCalls
 {
     private const string ClosedWriter = "Writing is not allowed after writer was completed";

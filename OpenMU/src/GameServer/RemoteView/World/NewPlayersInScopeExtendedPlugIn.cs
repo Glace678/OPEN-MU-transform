@@ -56,7 +56,8 @@ public class NewPlayersInScopeExtendedPlugIn : NewPlayersInScopePlugIn, INewPlay
             var appearanceSerializer = this.Player.AppearanceSerializer;
             var activeEffects = newPlayer.MagicEffectList.VisibleEffects;
             int count = Math.Min(byte.MaxValue, activeEffects.Count);
-            int requiredSize = AddCharacterToScopeExtendedRef.GetRequiredSize(appearanceSerializer.NeededSpace + count + 1);
+            int payloadSize = appearanceSerializer.NeededSpace + count + 1;
+            int requiredSize = AddCharacterToScopeExtendedRef.GetRequiredSize(payloadSize);
 
             var span = connection.Output.GetSpan(requiredSize)[..requiredSize];
             var packet = new AddCharacterToScopeExtendedRef(span);

@@ -22,7 +22,8 @@ internal static class ScopeWireHistory
                     leaves++;
                 }
             }
-            else if (frame[0] == 0xC2 && (frame[3] == AddCharactersToScopeRef.Code || frame[3] == AddNpcsToScopeRef.Code))
+            else if (frame[0] == 0xC2
+                && (frame[3] == AddCharactersToScopeRef.Code || frame[3] == AddNpcsToScopeRef.Code))
             {
                 var records = frame.AsSpan(5);
                 for (int i = 0; i < frame[4]; i++)

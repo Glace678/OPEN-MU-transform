@@ -38,7 +38,8 @@ internal sealed class ScopeFanoutScene
         var configuration = GameContextTestHelper.CreateGameContext().Configuration;
         configuration.InfoRange = 8;
         var manager = new PlugInManager(null, NullLoggerFactory.Instance, null, null);
-        var init = new MapInitializer(configuration, new NullLogger<MapInitializer>(), NullDropGenerator.Instance, null);
+        var init = new MapInitializer(
+            configuration, new NullLogger<MapInitializer>(), NullDropGenerator.Instance, null);
         var server = new Basic.GameServerDefinition
         {
             GameConfiguration = configuration,

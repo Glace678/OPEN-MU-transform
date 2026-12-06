@@ -64,7 +64,8 @@ public sealed class ScopeWireContractTests
         Assert.That(shop.Length, Is.EqualTo(PlayerShopsRef.GetRequiredSize(1)));
         Assert.That(new AssignCharacterToGuildRef(guild)[0].GuildId, Is.EqualTo(965));
         Assert.That(new PlayerShopsRef(shop)[0].StoreName, Is.EqualTo("scope shop"));
-        TestContext.Progress.WriteLine($"Scope frames: characters={(baseline ? 8 : 1)}, NPCs=1, drops=1, guild=1, shop=1");
+        int characterFrames = baseline ? 8 : 1;
+        TestContext.Progress.WriteLine($"Scope frames: characters={characterFrames}, NPCs=1, drops=1, guild=1, shop=1");
     }
 
     internal static List<byte[]> Split(byte[] bytes)
@@ -72,7 +73,9 @@ public sealed class ScopeWireContractTests
         var frames = new List<byte[]>();
         for (int start = 0; start < bytes.Length;)
         {
-            int size = bytes[start] == 0xC1 ? bytes[start + 1] : BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(start + 1));
+            int size = bytes[start] == 0xC1
+                ? bytes[start + 1]
+                : BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(start + 1));
             Assert.That(size, Is.InRange(3, bytes.Length - start));
             frames.Add(bytes.AsSpan(start, size).ToArray());
             start += size;

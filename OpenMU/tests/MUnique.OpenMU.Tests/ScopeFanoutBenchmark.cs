@@ -40,7 +40,8 @@ public sealed class ScopeFanoutBenchmark
         }
 
         await Run(120);
-        using var trace = Environment.GetEnvironmentVariable("OPENMU_FANOUT_TRACE") == "1" ? new ScopeAllocationTrace() : null;
+        bool instrument = Environment.GetEnvironmentVariable("OPENMU_FANOUT_TRACE") == "1";
+        using var trace = instrument ? new ScopeAllocationTrace() : null;
         GC.Collect(2, GCCollectionMode.Forced, true);
         GC.WaitForPendingFinalizers();
         long bytes = GC.GetTotalAllocatedBytes(true);

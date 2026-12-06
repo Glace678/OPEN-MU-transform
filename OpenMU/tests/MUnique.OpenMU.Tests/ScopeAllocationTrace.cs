@@ -30,7 +30,8 @@ internal sealed class ScopeAllocationTrace : EventListener
             return;
         }
 
-        this._samples.AddOrUpdate(type, Convert.ToInt64(values[amount]), (_, old) => old + Convert.ToInt64(values[amount]));
+        long bytes = Convert.ToInt64(values[amount]);
+        this._samples.AddOrUpdate(type, static (_, n) => n, static (_, old, n) => old + n, bytes);
     }
 
     internal void Report()

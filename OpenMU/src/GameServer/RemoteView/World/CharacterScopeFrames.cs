@@ -51,6 +51,11 @@ internal static class CharacterScopeFrames
                 count++;
             }
 
+            if (count == 0)
+            {
+                throw new InvalidOperationException("A character record exceeds the two-byte frame length.");
+            }
+
             await ScopeFrames.SendAsync(connection, rows, first, count, (viewer, fresh, bytes, transformed), Write)
                 .ConfigureAwait(false);
             first += count;

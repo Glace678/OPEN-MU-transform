@@ -281,13 +281,15 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         {
             foreach (var view in newViews)
             {
-                if (!(oldViews?.Contains(view) ?? false))
+                if (oldViews?.Contains(view) == true)
                 {
-                    PostMovement(ref batch, view, obj, true);
-                    if (move == MoveType.Teleport && view is IWorldObserver observer)
-                    {
-                        (teleportArrivals ??= new(ReferenceEqualityComparer.Instance)).Add(observer);
-                    }
+                    continue;
+                }
+
+                PostMovement(ref batch, view, obj, true);
+                if (move == MoveType.Teleport && view is IWorldObserver observer)
+                {
+                    (teleportArrivals ??= new(ReferenceEqualityComparer.Instance)).Add(observer);
                 }
             }
         }

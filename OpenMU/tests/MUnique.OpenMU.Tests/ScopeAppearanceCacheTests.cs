@@ -23,7 +23,10 @@ public sealed class ScopeAppearanceCacheTests
                     var item = new Basic.ItemAppearance
                     {
                         ItemSlot = slot, Level = level,
-                        Definition = new Basic.ItemDefinition { Group = (byte)(slot % 16), Number = (short)(1 + level) },
+                        Definition = new Basic.ItemDefinition
+                        {
+                            Group = (byte)(slot % 16), Number = (short)(1 + level),
+                        },
                     };
                     data.Items.Add(item);
                     data.Changed();
