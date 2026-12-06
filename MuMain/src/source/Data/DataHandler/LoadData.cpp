@@ -1,4 +1,5 @@
-// LoadData.cpp: implementation of the CLoadData class.
+// 职责：读取模型及按原网格次序绑定贴图。
+// 契约：隐藏、缺失纹理回退、皮肤/头发标记和弹窗只在 GL 所属线程处理。
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
@@ -8,6 +9,7 @@
 #include <cstring>
 #include <locale>
 #include <string>
+#include <string_view>
 #ifdef _WIN32
 #include <shlwapi.h>
 #endif
@@ -58,115 +60,118 @@ void CLoadData::AccessModel(int Type, const wchar_t* Dir, const wchar_t* FileNam
     }
 }
 
+namespace
+{
+struct ModelMaterial
+{
+    std::wstring basename;
+    bool hidden{}, skin{}, hair{};
+};
+
+std::wstring MeshFileName(std::string_view name)
+{
+    if (name.empty())
+        return {};
+    const int bytes = static_cast<int>(name.size());
+    const int chars = MultiByteToWideChar(CP_UTF8, 0, name.data(), bytes, nullptr, 0);
+    if (chars <= 0)
+        return {};
+    std::wstring result(static_cast<std::size_t>(chars), wchar_t{});
+    if (MultiByteToWideChar(CP_UTF8, 0, name.data(), bytes, result.data(), chars) <= 0)
+        return {};
+    return result;
+}
+
+ModelMaterial DescribeMaterial(const Texture_t& texture, const wchar_t* folder, int wrap, int filter,
+                               ModelBitmapRequest& request)
+{
+    const std::string_view raw(texture.FileName, strnlen(texture.FileName, sizeof(texture.FileName)));
+    ModelMaterial material{MeshFileName(raw)};
+    request.read = false;
+    if (material.basename.empty())
+        return material;
+
+    material.hidden = raw.starts_with("hid");
+    material.skin = raw.starts_with("ski") || !wcsnicmp(material.basename.c_str(), L"level", 5);
+    material.hair = raw.starts_with("hair");
+    request.filename = L"Data\\";
+    if (folder)
+        request.filename += folder;
+    request.filename += material.basename;
+    wchar_t ext[_MAX_EXT]{};
+    _wsplitpath(material.basename.c_str(), nullptr, nullptr, nullptr, ext);
+    const auto initial = tolower(ext[1]);
+    request.read = !material.hidden && (initial == 't' || initial == 'j');
+    request.filter = initial == 't' ? static_cast<GLuint>(GL_NEAREST) : static_cast<GLuint>(filter);
+    request.wrap = static_cast<GLuint>(wrap);
+    return material;
+}
+
+void ReportMissingModelImage(const BMD& model, const std::wstring& fullPath)
+{
+    wchar_t message[256]{};
+    swprintf(message, std::size(message), L"OpenTexture Failed: %ls of %.32hs", fullPath.c_str(), model.Name);
+    message[std::size(message) - 1] = wchar_t{};
+#ifdef FOR_WORK
+    PopUpErrorCheckMsgBox(message);
+#else
+    PopUpErrorCheckMsgBox(message, true);
+#endif
+}
+
+void BindMaterial(BMD& model, std::size_t mesh, const ModelMaterial& material,
+                  const ModelBitmapRequest& request, GLuint resolved)
+{
+    auto& index = model.IndexTexture[mesh];
+    index = material.hidden ? static_cast<GLuint>(BITMAP_HIDE) : resolved;
+    if (material.basename.empty())
+        return;
+    if (material.skin || material.hair)
+    {
+        auto* bitmap = index != BITMAP_UNKNOWN ? Bitmaps.FindTexture(index)
+                                               : Bitmaps.FindTextureByName(material.basename);
+        if (bitmap)
+        {
+            bitmap->IsSkin = material.skin;
+            bitmap->IsHair = material.hair;
+        }
+    }
+    if (index != BITMAP_UNKNOWN)
+        return;
+    if (auto* fallback = Bitmaps.FindTextureByName(material.basename))
+    {
+        Bitmaps.LoadImage(fallback->BitmapIndex, fallback->FileName);
+        index = fallback->BitmapIndex;
+        return;
+    }
+    ReportMissingModelImage(model, request.filename);
+}
+}
+
 void CLoadData::OpenTexture(int Model, const wchar_t* SubFolder, int Wrap, int Type, bool Check)
 {
     (void)Check;
     if (!Models || Model < 0 || Model >= MAX_MODELS)
+        return;
+    auto& model = Models[Model];
+    if (model.NumMeshs <= 0 || !model.Textures || !model.IndexTexture)
+        return;
+    if (model.NumMeshs == 1)
     {
+        ModelBitmapRequest request;
+        const auto material = DescribeMaterial(model.Textures[0], SubFolder, Wrap, Type, request);
+        const auto id = request.read ? Bitmaps.LoadImage(request.filename, request.filter, request.wrap)
+                                     : static_cast<GLuint>(BITMAP_UNKNOWN);
+        BindMaterial(model, 0, material, request, id);
         return;
     }
 
-    BMD* pModel = &Models[Model];
-    if (pModel->NumMeshs <= 0 || !pModel->Textures || !pModel->IndexTexture)
-    {
-        return;
-    }
-
-    for (int i = 0; i < pModel->NumMeshs; i++)
-    {
-        Texture_t*   pTexture = &pModel->Textures[i];
-        const size_t rawLen   = strnlen(pTexture->FileName, sizeof(pTexture->FileName));
-        if (rawLen == 0)
-        {
-            pModel->IndexTexture[i] = BITMAP_UNKNOWN;
-            continue;
-        }
-
-        const int wcharsNum =
-            MultiByteToWideChar(CP_UTF8, 0, pTexture->FileName, static_cast<int>(rawLen), NULL, 0);
-        if (wcharsNum <= 0)
-        {
-            pModel->IndexTexture[i] = BITMAP_UNKNOWN;
-            continue;
-        }
-
-        std::wstring textureFileName(static_cast<size_t>(wcharsNum), L'\0');
-        if (MultiByteToWideChar(CP_UTF8, 0, pTexture->FileName, static_cast<int>(rawLen), textureFileName.data(),
-                                wcharsNum) <= 0)
-        {
-            pModel->IndexTexture[i] = BITMAP_UNKNOWN;
-            continue;
-        }
-
-        std::wstring fullPath = L"Data\\";
-        if (SubFolder)
-        {
-            fullPath += SubFolder;
-        }
-        fullPath += textureFileName;
-
-        wchar_t __ext[_MAX_EXT] = {
-            0,
-        };
-        _wsplitpath(textureFileName.c_str(), NULL, NULL, NULL, __ext);
-        if (rawLen >= 3 && pTexture->FileName[0] == 'h' && pTexture->FileName[1] == 'i' && pTexture->FileName[2] == 'd')
-        {
-            pModel->IndexTexture[i] = BITMAP_HIDE;
-        }
-        else if (tolower(__ext[1]) == 't')  // TGA
-        {
-            pModel->IndexTexture[i] = Bitmaps.LoadImage(fullPath.c_str(), GL_NEAREST, Wrap);
-        }
-        else if (tolower(__ext[1]) == 'j')  // JPG
-        {
-            pModel->IndexTexture[i] = Bitmaps.LoadImage(fullPath.c_str(), Type, Wrap);
-        }
-        else
-        {
-            pModel->IndexTexture[i] = BITMAP_UNKNOWN;
-        }
-
-        bool isSkin = (rawLen >= 3 && pTexture->FileName[0] == 's' && pTexture->FileName[1] == 'k' &&
-                       pTexture->FileName[2] == 'i') ||
-                      !wcsnicmp(textureFileName.c_str(), L"level", 5);
-        bool isHair = rawLen >= 4 && pTexture->FileName[0] == 'h' && pTexture->FileName[1] == 'a' &&
-                      pTexture->FileName[2] == 'i' && pTexture->FileName[3] == 'r';
-
-        if (isSkin || isHair)
-        {
-            BITMAP_t* pBitmap = pModel->IndexTexture[i] != BITMAP_UNKNOWN
-                                    ? Bitmaps.FindTexture(pModel->IndexTexture[i])
-                                    : Bitmaps.FindTextureByName(textureFileName.c_str());
-
-            if (pBitmap)
-            {
-                pBitmap->IsSkin = isSkin;
-                pBitmap->IsHair = isHair;
-            }
-        }
-
-        if (pModel->IndexTexture[i] == BITMAP_UNKNOWN)
-        {
-            if (auto pBitmap = Bitmaps.FindTextureByName(textureFileName.c_str()))
-            {
-                // we try to find an already loaded texture based on the file name
-                Bitmaps.LoadImage(pBitmap->BitmapIndex, pBitmap->FileName);
-                pModel->IndexTexture[i] = pBitmap->BitmapIndex;
-            }
-            else
-            {
-                wchar_t szErrorMsg[256] = {
-                    0,
-                };
-                swprintf(szErrorMsg, sizeof(szErrorMsg) / sizeof(szErrorMsg[0]),
-                         L"OpenTexture Failed: %ls of %.32hs", fullPath.c_str(), pModel->Name);
-                szErrorMsg[(sizeof(szErrorMsg) / sizeof(szErrorMsg[0])) - 1] = L'\0';
-#ifdef FOR_WORK
-                PopUpErrorCheckMsgBox(szErrorMsg);
-#else   // FOR_WORK
-                PopUpErrorCheckMsgBox(szErrorMsg, true);
-#endif  // FOR_WORK
-            }
-        }
-    }
+    std::vector<ModelBitmapRequest> requests(model.NumMeshs);
+    std::vector<ModelMaterial> materials;
+    materials.reserve(requests.size());
+    for (std::size_t i = 0; i < requests.size(); ++i)
+        materials.push_back(DescribeMaterial(model.Textures[i], SubFolder, Wrap, Type, requests[i]));
+    Bitmaps.LoadModelImages(requests, [&](std::size_t i, GLuint id) {
+        BindMaterial(model, i, materials[i], requests[i], id);
+    });
 }

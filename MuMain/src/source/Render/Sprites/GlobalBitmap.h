@@ -7,6 +7,7 @@
 
 #include <array>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -110,6 +111,15 @@ struct BitmapLoadRequest
     GLuint wrap = GL_CLAMP_TO_EDGE;
 };
 
+// A false read flag represents a hidden, empty or unsupported mesh slot. It still receives an ordered callback.
+struct ModelBitmapRequest
+{
+    std::wstring filename;
+    GLuint filter = GL_NEAREST;
+    GLuint wrap = GL_REPEAT;
+    bool read = true;
+};
+
 class CGlobalBitmap
 {
     using BitmapPtr       = std::unique_ptr<BITMAP_t>;
@@ -137,6 +147,10 @@ public:
                      GLuint uiWrapMode = GL_CLAMP_TO_EDGE);
     // Returns the first failed position (or requests.size()); every earlier request is committed.
     std::size_t LoadImages(std::span<const BitmapLoadRequest> requests, unsigned workers = 0);
+    // Resolves dynamic IDs in mesh order; the callback and all registry/GL work stay on the owning thread.
+    using ModelBitmapReady = std::function<void(std::size_t, GLuint)>;
+    void LoadModelImages(std::span<const ModelBitmapRequest> requests, const ModelBitmapReady& ready,
+                         unsigned workers = 0);
     void   UnloadImage(GLuint uiBitmapIndex, bool bForce = false);
     void   UnloadAllImages();
 
@@ -162,6 +176,7 @@ protected:
     bool RegisterTexture(GLuint index, std::unique_ptr<BITMAP_t> bitmap, GLuint filter, GLuint wrapMode, bool mipmaps);
     enum class SlotState { NeedsPixels, Reused };
     SlotState PrepareSlot(const BitmapLoadRequest& request);
+    GLuint AdoptModelImage(const ModelBitmapRequest& request, BitmapPtr pixels, bool prepared);
     static BitmapPtr PrepareBitmap(const BitmapLoadRequest& request, bool allowHd);
     static BitmapPtr DecodeJpeg(GLuint index, const std::wstring& filename, GLuint wrap,
                                 std::span<const std::uint8_t> bytes, std::span<const std::uint8_t> original, bool hd);
