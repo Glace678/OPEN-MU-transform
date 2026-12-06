@@ -207,4 +207,3 @@ void CreateMount(int Type, vec3_t Position, OBJECT* Owner, int SubType, int Link
         }
     }
 }
-

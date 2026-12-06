@@ -173,14 +173,3 @@ void CPhysicsClothMesh::NotifyVertexPos(int index, vec3_t local)
     Vector(local[2], -local[1], local[0], vertex.Position);
     vertex.Node = m_iBone;
 }
-
-void CPhysicsClothMesh::InitForces()
-{
-    if (m_dwType & PCT_OPT_MESHPROG)
-    {
-        CPhysicsCloth::InitForces();
-        return;
-    }
-    const auto seed = static_cast<unsigned>((static_cast<std::uint64_t>(m_stepMs / 400.) * 101u) % m_iNumVertices);
-    for (auto& vertex : m_pVertices) vertex.UpdateForce(seed % 10u, m_dwType, m_field);
-}

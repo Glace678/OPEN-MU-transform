@@ -63,6 +63,11 @@ void CPhysicsCloth::ApplyPins(float phase)
 {
     for (auto& pin : m_pins)
     {
+        if (phase == 1.f)
+        {
+            m_pVertices[pin.index].Init(pin.current[0], pin.current[1], pin.current[2], TRUE);
+            continue;
+        }
         vec3_t position;
         for (int axis = 0; axis < 3; ++axis)
             position[axis] = pin.previous[axis] + (pin.current[axis] - pin.previous[axis]) * phase;
@@ -127,13 +132,16 @@ BOOL CPhysicsCloth::Move2(float stepSeconds, int substeps)
             m_pinPhase = static_cast<float>((std::clamp)((m_stepMs - m_frameMs) / delta, 0., 1.));
             for (auto& sphere : m_spheres) sphere.UseSample(m_pinPhase);
             const float yaw = m_lastYaw + std::remainder(m_frameYaw - m_lastYaw, 360.f) * m_pinPhase;
-            m_field.wave = sinf(static_cast<float>(m_stepMs * 0.003f));
+            if ((m_dwType & PCT_MASK_ELASTIC_EXT) == PCT_ELASTIC_HALLOWEEN)
+                m_field.wave = sinf(static_cast<float>(m_stepMs * 0.003f));
+            const bool varyingWind = m_lastMap == 55 || (m_dwType & PCT_MASK_ELASTIC) == PCT_RUBBER2
+                || (m_dwType & PCT_MASK_SHAPE_EXT) == PCT_CYLINDER;
             for (auto& vertex : m_pVertices) vertex.Snapshot();
             SnapshotNormals();
             // 五个 5 ms 子步是客户端 25 Hz 原版参数，并非把 40 ms 等分。
             for (int sub = 0; sub < substeps && valid; ++sub)
             {
-                SampleWind(tick, yaw);
+                if (sub == 0 || varyingWind) SampleWind(tick, yaw);
                 MoveVertices(stepSeconds);
                 valid = PreventFromStretching() != FALSE;
             }
@@ -146,26 +154,6 @@ BOOL CPhysicsCloth::Move2(float stepSeconds, int substeps)
 }
 
 BOOL CPhysicsCloth::Move(float seconds) { return Move2(seconds, 1); }
-
-void CPhysicsCloth::MoveVertices(float seconds)
-{
-    InitForces();
-    for (const auto& link : m_pLink) ApplySpring(link);
-    ApplyPins(m_pinPhase);
-    for (auto& vertex : m_pVertices) vertex.Move(seconds);
-}
-
-void CPhysicsCloth::InitForces()
-{
-    const auto seed = static_cast<int>((static_cast<std::uint64_t>(m_stepMs / 400.) * 101u) % m_iNumVertices);
-    const int row = seed / m_iNumHor;
-    const int column = seed % m_iNumHor;
-    for (int index = 0; index < m_iNumVertices; ++index)
-    {
-        const int distance = std::abs(column - index % m_iNumHor) + std::abs(row - index / m_iNumHor);
-        m_pVertices[index].UpdateForce(distance, m_dwType, m_field);
-    }
-}
 
 void CPhysicsCloth::GetPosition(int index, vec3_t* position)
 {

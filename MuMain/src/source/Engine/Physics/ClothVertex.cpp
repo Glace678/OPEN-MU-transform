@@ -103,95 +103,27 @@ void CPhysicsVertex::ReadVelocity(float* out) const
     VectorCopy(m_vVel, out);
 }
 
-float CPhysicsVertex::SeparationSquared(const CPhysicsVertex& other, float* delta) const
+void CPhysicsCloth::InitForces()
 {
-    VectorSubtract(m_vPos, other.m_vPos, delta);
-    return DotProduct(delta, delta);
-}
-
-void CPhysicsVertex::AddToForce(float fXForce, float fYForce, float fZForce)
-{
-    m_vForce[0] += fXForce;
-    m_vForce[1] += fYForce;
-    m_vForce[2] += fZForce;
-}
-
-void CPhysicsVertex::Move(float fTime)
-{
-    if (PVS_FIXEDPOS & m_byState)
+    const auto seed = static_cast<int>((static_cast<std::uint64_t>(m_stepMs / 400.) * 101u) % m_iNumVertices);
+    const int row = seed / m_iNumHor;
+    const int column = seed % m_iNumHor;
+    int index = 0;
+    for (int y = 0; y < m_iNumVer; ++y)
     {
+        const int rowDistance = std::abs(row - y);
+        for (int x = 0; x < m_iNumHor; ++x)
+            m_pVertices[index++].UpdateForce(rowDistance + std::abs(column - x), m_dwType, m_field);
+    }
+}
+
+void CPhysicsClothMesh::InitForces()
+{
+    if (m_dwType & PCT_OPT_MESHPROG)
+    {
+        CPhysicsCloth::InitForces();
         return;
     }
-
-    for (int i = 0; i < 3; ++i)
-    {
-        m_vVel[i] += m_vForce[i] * s_fInvOfMass * fTime;
-        m_vPos[i] += m_vVel[i] * fTime;
-    }
-}
-
-void CPhysicsVertex::GetPosition(vec3_t* pPos)
-{
-    for (int i = 0; i < 3; ++i)
-    {
-        (*pPos)[i] = m_vPos[i];
-    }
-}
-
-float CPhysicsVertex::GetDistance(CPhysicsVertex* other, vec3_t* delta)
-{
-    return std::sqrt(SeparationSquared(*other, *delta));
-}
-
-BOOL CPhysicsVertex::KeepLength(CPhysicsVertex* other, float* bounds)
-{
-    if (m_byState & PVS_FIXEDPOS) return TRUE;
-    vec3_t delta;
-    const float squared = SeparationSquared(*other, delta);
-    const float safe = bounds[1] * 20.f;
-    if (safe < 0.001f || squared > safe * safe) return FALSE;
-    if (bounds[1] >= 0.001f && squared >= bounds[0] * bounds[0] && squared <= bounds[1] * bounds[1]) return TRUE;
-    const float distance = (std::max)(0.001f, std::sqrt(squared));
-    const float target = (std::clamp)(distance, bounds[0], bounds[1]);
-    VectorScale(delta, (distance - target) / distance, delta);
-    VectorSubtract(m_vPos, delta, m_vPos);
-    return TRUE;
-}
-
-void CPhysicsVertex::AddOneTimeMoveToKeepLength(CPhysicsVertex* pVertex2, float fLength)
-{
-    vec3_t vDistance;
-    float  fDistance = std::max<float>(0.001f, GetDistance(pVertex2, &vDistance));
-    VectorScale(vDistance, (fDistance - fLength) * 0.5f / fDistance, vDistance);
-    VectorSubtract(m_vOneTimeMove, vDistance, m_vOneTimeMove);
-    VectorAdd(pVertex2->m_vOneTimeMove, vDistance, pVertex2->m_vOneTimeMove);
-    m_iCountOneTimeMove++;
-    pVertex2->m_iCountOneTimeMove++;
-}
-
-void CPhysicsVertex::DoOneTimeMove(void)
-{
-    if (PVS_FIXEDPOS & m_byState)
-    {
-        m_iCountOneTimeMove = 0;
-        m_vOneTimeMove[0] = m_vOneTimeMove[1] = m_vOneTimeMove[2] = 0.0f;
-        return;
-    }
-
-    if (m_iCountOneTimeMove > 0)
-    {
-        for (int i = 0; i < 3; ++i)
-        {
-            m_vOneTimeMove[i] /= (float)(m_iCountOneTimeMove);
-        }
-        VectorAdd(m_vPos, m_vOneTimeMove, m_vPos);
-        m_vOneTimeMove[0] = m_vOneTimeMove[1] = m_vOneTimeMove[2] = 0.0f;
-        m_iCountOneTimeMove                                       = 0;
-    }
-}
-
-void CPhysicsVertex::AddOneTimeMove(vec3_t vMove)
-{
-    VectorAdd(m_vOneTimeMove, vMove, m_vOneTimeMove);
-    m_iCountOneTimeMove++;
+    const auto seed = static_cast<unsigned>((static_cast<std::uint64_t>(m_stepMs / 400.) * 101u) % m_iNumVertices);
+    for (auto& vertex : m_pVertices) vertex.UpdateForce(seed % 10u, m_dwType, m_field);
 }
