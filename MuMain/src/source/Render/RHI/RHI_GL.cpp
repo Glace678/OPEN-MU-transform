@@ -440,11 +440,14 @@ void MakeWritableAppendRange(BufferHandle handle, GLsizeiptr bytes,
     if (writeOffset + bytes <= capacity)
         return;
 
-    // Extend once per frame at the wrap threshold, without touching in-use storage.
+    // One large upload per frame can orphan *every* frame yet never reach a second wrap in any
+    // single frame. On the first real wrap, reserve room for a pair of such batches. Small normal
+    // wraps keep the existing threshold; never overwrite live storage or enlarge the growth cap.
     auto& wraps = g_BufferWrapCount[handle.id];
     ++wraps;
-    if (wraps == kWrapsBeforeGrow && capacity < kMaxWrapGrowthCapacity)
-        capacity = std::min(capacity * 2, kMaxWrapGrowthCapacity);
+    const bool pairDoesNotFit = bytes > capacity / 2;
+    if ((pairDoesNotFit || wraps == kWrapsBeforeGrow) && capacity < kMaxWrapGrowthCapacity)
+        capacity = (std::min)(capacity * 2, kMaxWrapGrowthCapacity);
     OrphanArrayBuffer(capacity);
     writeOffset = 0;
 }

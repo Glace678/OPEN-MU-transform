@@ -143,6 +143,23 @@ void CompareScenes()
     }
 }
 
+void CheckLargePerFrameAppends()
+{
+    std::array<unsigned char, 2304> data{};
+    auto buffer = RHI::CreateVertexBuffer(nullptr, 4096, RHI::BufferUsage::Dynamic);
+    Require(buffer.IsValid(), "ring fixture allocation failed");
+    for (int frame = 0; frame < 3; ++frame)
+    {
+        RHI::BeginFrame(); // one append cannot trip the original two-wraps-in-one-frame policy
+        const auto offset = RHI::AppendBuffer(buffer, data.data(), data.size());
+        if (frame == 2)
+            Require(offset == data.size(), "large streaming batches still orphan their backing on every frame");
+        else
+            Require(offset == 0, "a new allocation must start at zero");
+    }
+    RHI::DestroyBuffer(buffer);
+}
+
 void CheckMixedDrawCount()
 {
     for (bool quadFirst : {true, false})
@@ -234,6 +251,7 @@ int main()
         Device device;
         device.Create();
         CompareScenes();
+        CheckLargePerFrameAppends();
         CheckMixedDrawCount();
         Benchmark();
         device.Close();
