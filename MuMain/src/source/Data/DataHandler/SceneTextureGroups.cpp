@@ -24,15 +24,21 @@ void LoadSceneBitmapRun(std::initializer_list<SceneBitmap> assets)
     for (const auto& asset : assets)
         requests.push_back({asset.index, std::wstring(L"Data\\") + asset.relativePath, asset.filter, asset.wrap});
 
-    const auto failed = Bitmaps.LoadImages(requests);
-    if (failed == requests.size())
-        return;
-    const auto message = L"LoadBitmap Failed: " + requests[failed].filename;
+    std::span<const BitmapLoadRequest> pending(requests);
+    while (!pending.empty())
+    {
+        const auto failed = Bitmaps.LoadImages(pending);
+        if (failed == pending.size())
+            return;
+        const auto message = L"LoadBitmap Failed: " + pending[failed].filename;
 #ifdef FOR_WORK
-    PopUpErrorCheckMsgBox(message.c_str());
+        PopUpErrorCheckMsgBox(message.c_str());
 #else
-    PopUpErrorCheckMsgBox(message.c_str(), true);
+        PopUpErrorCheckMsgBox(message.c_str(), true);
 #endif
+        // The developer build can choose to skip a missing file. Resume only after that choice.
+        pending = pending.subspan(failed + 1);
+    }
 }
 }
 
