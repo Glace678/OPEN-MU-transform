@@ -6,22 +6,30 @@
 #include "Core/Utilities/Log/ErrorReport.h"
 #include "Core/Utilities/FrameProfiler.h"
 #include <vector>
+#include <cstddef>
 #include <cstring>
 #include <algorithm>
 
 // Stream ordered immediate primitives. Pure quad runs use a device-lifetime triangle index pattern;
 // other runs use direct draws. A flush must never consume the unfinished portion of a Begin/End pair.
-struct IRVertex
+struct IRAttributes
 {
-    float x, y, z;
     float u, v;
     float r, g, b, a;
 };
 
-static_assert(sizeof(IRVertex) == 36);
+struct IRVertex
+{
+    float x, y, z;
+    IRAttributes attributes;
+};
+
+static_assert(sizeof(IRVertex) == 36 && offsetof(IRVertex, attributes) == 3 * sizeof(float));
 constexpr size_t kStreamVertices = 65536;
 constexpr size_t kQuadCorners = 4;
 constexpr size_t kQuadIndices = 6;
+// On GLES 3 the maximum unsigned-short value is reserved for fixed-index primitive restart.
+constexpr size_t kIndexedChunkVertices = (std::min)(kStreamVertices, size_t(UINT16_MAX) / kQuadCorners * kQuadCorners);
 static RHI::BufferHandle g_VBO;
 static RHI::BufferHandle g_QuadIBO;
 static std::vector<IRVertex> g_QuadStream;
@@ -29,7 +37,7 @@ static size_t g_QuadSize = 0;
 static size_t g_Committed = 0;
 static bool g_Indexed = false;
 
-static IRVertex              g_CurrentVertex = {0.f, 0.f, 0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f};
+static IRVertex              g_CurrentVertex = {0.f, 0.f, 0.f, {0.f, 0.f, 1.f, 1.f, 1.f, 1.f}};
 static GLenum                g_CurrentMode   = 0;
 static std::vector<IRVertex> g_VertexBuffer;
 
@@ -65,11 +73,7 @@ struct IRBatchKey
 
     bool operator==(const IRBatchKey& o) const
     {
-        return gl.alphaBlendType == o.gl.alphaBlendType && gl.alphaTestEnable == o.gl.alphaTestEnable &&
-               gl.alphaRef == o.gl.alphaRef && gl.depthTestEnable == o.gl.depthTestEnable &&
-               gl.depthMaskEnable == o.gl.depthMaskEnable && gl.cullFaceEnable == o.gl.cullFaceEnable &&
-               gl.textureEnable == o.gl.textureEnable && gl.fogEnable == o.gl.fogEnable &&
-               gl.cachTexture == o.gl.cachTexture && ps.useTexture == o.ps.useTexture && ps.useFog == o.ps.useFog &&
+        return gl == o.gl && ps.useTexture == o.ps.useTexture && ps.useFog == o.ps.useFog &&
                ps.texCombineAdd == o.ps.texCombineAdd;
     }
     bool operator!=(const IRBatchKey& o) const { return !(*this == o); }
@@ -105,13 +109,13 @@ namespace
 {
 RHI::BufferHandle CreateQuadIndices()
 {
-    const size_t count = kStreamVertices / kQuadCorners;
-    std::vector<uint32_t> indices(count * kQuadIndices);
-    constexpr uint32_t corners[] = {0, 1, 2, 0, 2, 3};
+    const size_t count = kIndexedChunkVertices / kQuadCorners;
+    std::vector<uint16_t> indices(count * kQuadIndices);
+    constexpr uint16_t corners[] = {0, 1, 2, 0, 2, 3};
     for (size_t quad = 0; quad < count; ++quad)
         for (size_t corner = 0; corner < kQuadIndices; ++corner)
-            indices[quad * kQuadIndices + corner] = static_cast<uint32_t>(quad * kQuadCorners) + corners[corner];
-    return RHI::CreateIndexBuffer(indices.data(), indices.size() * sizeof(uint32_t), RHI::BufferUsage::Static);
+            indices[quad * kQuadIndices + corner] = static_cast<uint16_t>(quad * kQuadCorners + corners[corner]);
+    return RHI::CreateIndexBuffer(indices.data(), indices.size() * sizeof(uint16_t), RHI::BufferUsage::Static);
 }
 }
 
@@ -144,6 +148,16 @@ void Destroy()
 
 void Begin(GLenum mode)
 {
+    // A pending IR run cannot outlive a program/texture/VAO change (BindState flushes first).
+    // If all cached state still matches, neither rebinding nor recapturing the same key in End
+    // changes anything. A uniform override inside Begin flushes the committed prefix normally.
+    if (mode == GL_QUADS && g_Indexed && g_Committed && g_PendingKey.ps.useTexture == 1 &&
+        MatchesRenderState(g_PendingKey.gl))
+    {
+        g_CurrentMode = mode;
+        return;
+    }
+
     // SetUseTexture also binds the shader and flushes dirty uniforms. Seventeen legacy sites
     // override texture use after Begin, so snapshot the final state in End, not here.
     PassthroughShader::Instance().SetUseTexture(true);
@@ -165,58 +179,60 @@ void Begin(GLenum mode)
 
 void Color4f(float r, float g, float b, float a)
 {
-    g_CurrentVertex.r = r;
-    g_CurrentVertex.g = g;
-    g_CurrentVertex.b = b;
-    g_CurrentVertex.a = a;
+    g_CurrentVertex.attributes.r = r;
+    g_CurrentVertex.attributes.g = g;
+    g_CurrentVertex.attributes.b = b;
+    g_CurrentVertex.attributes.a = a;
 }
 
 void Color4ub(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
-    g_CurrentVertex.r = r / 255.0f;
-    g_CurrentVertex.g = g / 255.0f;
-    g_CurrentVertex.b = b / 255.0f;
-    g_CurrentVertex.a = a / 255.0f;
+    g_CurrentVertex.attributes.r = r / 255.0f;
+    g_CurrentVertex.attributes.g = g / 255.0f;
+    g_CurrentVertex.attributes.b = b / 255.0f;
+    g_CurrentVertex.attributes.a = a / 255.0f;
 }
 
 void Color3f(float r, float g, float b)
 {
-    g_CurrentVertex.r = r;
-    g_CurrentVertex.g = g;
-    g_CurrentVertex.b = b;
-    g_CurrentVertex.a = 1.0f;
+    g_CurrentVertex.attributes.r = r;
+    g_CurrentVertex.attributes.g = g;
+    g_CurrentVertex.attributes.b = b;
+    g_CurrentVertex.attributes.a = 1.0f;
 }
 
 void Color3fv(const float* c)
 {
     if (!c)
         return;
-    g_CurrentVertex.r = c[0];
-    g_CurrentVertex.g = c[1];
-    g_CurrentVertex.b = c[2];
-    g_CurrentVertex.a = 1.0f;
+    g_CurrentVertex.attributes.r = c[0];
+    g_CurrentVertex.attributes.g = c[1];
+    g_CurrentVertex.attributes.b = c[2];
+    g_CurrentVertex.attributes.a = 1.0f;
 }
 
 void TexCoord2f(float u, float v)
 {
-    g_CurrentVertex.u = u;
-    g_CurrentVertex.v = v;
+    g_CurrentVertex.attributes.u = u;
+    g_CurrentVertex.attributes.v = v;
 }
 
 void Vertex3f(float x, float y, float z)
 {
+    if (g_Indexed)
+    {
+        if (g_QuadSize == g_QuadStream.size())
+            g_QuadStream.resize(g_QuadStream.size() * 2);
+        auto& vertex = g_QuadStream[g_QuadSize++];
+        vertex.x = x;
+        vertex.y = y;
+        vertex.z = z;
+        vertex.attributes = g_CurrentVertex.attributes;
+        return;
+    }
     g_CurrentVertex.x = x;
     g_CurrentVertex.y = y;
     g_CurrentVertex.z = z;
-
-    if (g_Indexed)
-    {
-        // No temporary quad, no duplicated attributes. Exceptional high-water marks grow only once.
-        if (g_QuadSize == g_QuadStream.size())
-            g_QuadStream.resize(g_QuadStream.size() * 2);
-        g_QuadStream[g_QuadSize++] = g_CurrentVertex;
-        return;
-    }
     if (g_CurrentMode == GL_QUADS)
     {
         g_QuadTemp[g_QuadCount++] = g_CurrentVertex;
@@ -280,6 +296,7 @@ void End()
         g_VertexBuffer.clear();
         return;
     }
+    const bool keepQuadKey = g_Indexed && g_Committed != 0;
     g_PendingTopology = TopologyFor(g_CurrentMode);
     if (g_Indexed)
     {
@@ -296,7 +313,7 @@ void End()
             g_VertexBuffer.clear();
         g_Committed = g_VertexBuffer.size();
     }
-    if (g_Committed)
+    if (g_Committed && !keepQuadKey)
         g_PendingKey = CaptureKey();
 }
 
@@ -335,7 +352,8 @@ void Submit(const IRVertex* vertices, size_t count, bool indexed)
     if (indexed)
     {
         RHI::BindIndexBuffer(g_QuadIBO);
-        RHI::DrawIndexed(RHI::Topology::TriangleList, static_cast<uint32_t>(count / kQuadCorners * kQuadIndices));
+        const auto elements = static_cast<uint32_t>(count / kQuadCorners * kQuadIndices);
+        RHI::DrawIndexed(RHI::Topology::TriangleList, elements, 0, RHI::IndexFormat::UInt16);
     }
     else
     {
@@ -361,8 +379,8 @@ void Flush(FlushCause cause)
     }
 
     // Offsets are relative to this chunk's vertex attributes, not to vertex zero of the ring.
-    for (size_t first = 0; first < count; first += kStreamVertices)
-        Submit(g_QuadStream.data() + first, std::min(count - first, kStreamVertices), true);
+    for (size_t first = 0; first < count; first += kIndexedChunkVertices)
+        Submit(g_QuadStream.data() + first, (std::min)(count - first, kIndexedChunkVertices), true);
     g_QuadSize -= count;
     if (g_QuadSize)
         std::memmove(g_QuadStream.data(), g_QuadStream.data() + count, g_QuadSize * sizeof(IRVertex));

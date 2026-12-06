@@ -44,7 +44,7 @@ void BindVertexBuffer(RHI::BufferHandle handle, RHI::VertexLayout layout, size_t
 void BindIndexBuffer(RHI::BufferHandle handle);
 
 void Draw(RHI::Topology topology, uint32_t vertexCount, uint32_t firstVertex);
-void DrawIndexed(RHI::Topology topology, uint32_t indexCount, uint32_t firstIndex);
+void DrawIndexed(RHI::Topology topology, uint32_t indexCount, uint32_t firstIndex, RHI::IndexFormat format);
 
 bool ReadDepthPixel(int x, int y, float* outDepth);
 bool ReadWindowBackbuffer(int width, int height, void* outRGB);
@@ -199,9 +199,9 @@ void Draw(Topology topology, uint32_t vertexCount, uint32_t firstVertex)
     RHI_GL_Impl::Draw(topology, vertexCount, firstVertex);
 }
 
-void DrawIndexed(Topology topology, uint32_t indexCount, uint32_t firstIndex)
+void DrawIndexed(Topology topology, uint32_t indexCount, uint32_t firstIndex, IndexFormat format)
 {
-    RHI_GL_Impl::DrawIndexed(topology, indexCount, firstIndex);
+    RHI_GL_Impl::DrawIndexed(topology, indexCount, firstIndex, format);
 }
 
 bool ReadDepthPixel(int x, int y, float* outDepth)

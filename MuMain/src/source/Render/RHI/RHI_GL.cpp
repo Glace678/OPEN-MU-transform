@@ -1172,11 +1172,11 @@ void BindVertexBuffer(BufferHandle handle, VertexLayout layout, size_t byteOffse
 
     if (g_LayoutBoundBufferId[idx] != handle.id || g_LayoutByteOffset[idx] != byteOffset)
     {
+        IR::Flush(IR::FlushCause::Draw); // Reconfiguring the current VAO also changes pending draws.
         BindVAO(g_LayoutVAO[idx]);
         ConfigurePosUvColorVAO(handle.id, byteOffset);
         g_LayoutByteOffset[idx] = byteOffset;
         g_LayoutBoundBufferId[idx] = handle.id;
-
     }
 
     BindVAO(g_LayoutVAO[idx]);
@@ -1194,6 +1194,20 @@ void BindIndexBuffer(BufferHandle handle)
 }
 
 // ---- Draw ----
+namespace
+{
+GLenum ToGLPrimitive(Topology topology)
+{
+    switch (topology)
+    {
+        case Topology::TriangleList: return GL_TRIANGLES;
+        case Topology::LineList: return GL_LINES;
+        case Topology::LineStrip: return GL_LINE_STRIP;
+    }
+    return 0; // No point-list topology in this interface.
+}
+}
+
 void Draw(Topology topology, uint32_t vertexCount, uint32_t firstVertex)
 {
     // GLP-19: bound the pending batch's LIFETIME instead of trying to enumerate every piece of
@@ -1205,49 +1219,24 @@ void Draw(Topology topology, uint32_t vertexCount, uint32_t firstVertex)
     // merge, because nothing else draws between them -- which is exactly the hot path.
     IR::Flush(IR::FlushCause::Draw);
 
-    GLenum mode;
-    switch (topology)
-    {
-        case Topology::TriangleList:
-            mode = GL_TRIANGLES;
-            break;
-        case Topology::LineList:
-            mode = GL_LINES;
-            break;
-        case Topology::LineStrip:
-            mode = GL_LINE_STRIP;
-            break;
-        default:
-            return;
-    }
+    const auto mode = ToGLPrimitive(topology);
+    if (!mode)
+        return;
     glDrawArrays(mode, (GLint)firstVertex, (GLsizei)vertexCount);
     FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
 }
 
-void DrawIndexed(Topology topology, uint32_t indexCount, uint32_t firstIndex)
+void DrawIndexed(Topology topology, uint32_t indexCount, uint32_t firstIndex, IndexFormat format)
 {
     IR::Flush(IR::FlushCause::Draw);  // GLP-19 -- see Draw()
 
-    GLenum mode;
-    switch (topology)
-    {
-        case Topology::TriangleList:
-            mode = GL_TRIANGLES;
-            break;
-        case Topology::LineList:
-            mode = GL_LINES;
-            break;
-        case Topology::LineStrip:
-            mode = GL_LINE_STRIP;
-            break;
-        default:
-            return;
-    }
-    // firstIndex is an ELEMENT offset (matches Draw()'s firstVertex convention), converted to
-    // the byte offset glDrawElements wants. Relies on the currently-bound GL_ELEMENT_ARRAY_BUFFER
-    // (set via a prior BindIndexBuffer call), same two-call shape as BindVertexBuffer + Draw.
-    const uintptr_t byteOffset = (uintptr_t)firstIndex * sizeof(GLuint);
-    glDrawElements(mode, (GLsizei)indexCount, GL_UNSIGNED_INT, (const void*)byteOffset);
+    const auto mode = ToGLPrimitive(topology);
+    if (!mode)
+        return;
+    const bool narrow = format == IndexFormat::UInt16;
+    const uintptr_t byteOffset = firstIndex * (narrow ? sizeof(uint16_t) : sizeof(uint32_t));
+    glDrawElements(mode, static_cast<GLsizei>(indexCount), narrow ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT,
+                   reinterpret_cast<const void*>(byteOffset));
     FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
 }
 

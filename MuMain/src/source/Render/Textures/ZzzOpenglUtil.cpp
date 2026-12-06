@@ -182,11 +182,7 @@ bool DepthMaskEnable;
 bool AlphaTestEnable;
 int  AlphaBlendType;
 
-// Sets the fixed-function alpha test threshold and mirrors it to g_AlphaFuncRef (DXP-01) so
-// shader-side `discard` can replicate glAlphaFunc once FFP alpha test is retired. If alpha
-// test is currently enabled, also updates the live g_AlphaRef immediately — callers like
-// GM_Kanturu_1st.cpp/GMDoppelGanger4.cpp change the threshold mid-sequence without toggling
-// AlphaTestEnable, so the shader ref must track the threshold even while enabled continuously.
+// Alpha testing can stay enabled while a map changes its threshold: mirror it to the live shader.
 void SetAlphaFuncRef(float ref)
 {
     if (!g_CoreProfile)
@@ -203,19 +199,20 @@ GLRenderStateSnapshot GetRenderStateSnapshot()
                                  CullFaceEnable, TextureEnable,   FogEnable,  CachTexture};
 }
 
+bool MatchesRenderState(const GLRenderStateSnapshot& cached)
+{
+    return GetRenderStateSnapshot() == cached;
+}
+
 void BindTexture(int tex)
 {
-    if (CachTexture != tex)
-    {
-        // GLP-19: a texture change invalidates any batch IR has accumulated but not yet drawn --
-        // those quads were submitted against the OLD texture. Only fires inside this dirty-check,
-        // so the common case (consecutive same-texture particles) costs nothing and still merges.
-        IR::Flush(IR::FlushCause::Texture);
-        CachTexture = tex;
-        const uint32_t textureID =
-            (tex >= 0) ? static_cast<uint32_t>(Bitmaps[tex].TextureNumber) : static_cast<uint32_t>(-1 * tex);
-        BindTexture2D(0, textureID);
-    }
+    if (CachTexture == tex)
+        return;
+    IR::Flush(IR::FlushCause::Texture); // Deferred vertices belong to the previous texture.
+    CachTexture = tex;
+    const uint32_t textureID =
+        tex >= 0 ? static_cast<uint32_t>(Bitmaps[tex].TextureNumber) : (0u - static_cast<uint32_t>(tex));
+    BindTexture2D(0, textureID);
 }
 
 bool TextureStream = false;
