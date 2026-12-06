@@ -54,6 +54,65 @@ public sealed class ScopeAppearanceCacheTests
     }
 
     [Test]
+    public async Task RealInventoryEquipAndRemoveInvalidateAllWarmedFormatsAsync()
+    {
+        var scene = new ScopeFanoutScene();
+        var (player, _) = await scene.PlayerAsync(new(15, 40));
+        var inventory = player.Inventory!;
+        var formats = Formats();
+        var data = player.AppearanceData;
+        var events = 0;
+        data.AppearanceChanged += (_, _) => events++;
+        for (byte slot = 0; slot < InventoryConstants.EquippableSlotsCount; slot++)
+        {
+            foreach (var format in formats)
+            {
+                Check(format, data);
+            }
+
+            var item = new Basic.Item
+            {
+                Level = 15, Durability = 100,
+                Definition = new Basic.ItemDefinition { Group = 2, Number = 3, Height = 1, Width = 1 },
+            };
+            Assert.That(await inventory.AddItemAsync(slot, item), Is.True);
+            foreach (var format in formats)
+            {
+                Check(format, data);
+            }
+
+            await inventory.RemoveItemAsync(item);
+            foreach (var format in formats)
+            {
+                Check(format, data);
+            }
+        }
+
+        Assert.That(events, Is.GreaterThanOrEqualTo(2 * InventoryConstants.EquippableSlotsCount));
+    }
+
+    [Test]
+    public void BothTransformationRingSlotsKeepFreshForEveryPair()
+    {
+        short[] ids = [10, 39, 40, 41, 42, 68, 76, 122];
+        foreach (var format in Formats())
+        {
+            var data = new Appearance();
+            foreach (short left in ids)
+            {
+                foreach (short right in ids)
+                {
+                    data.Items.Clear();
+                    data.Add(InventoryConstants.Ring1Slot, 13, left);
+                    data.Add(InventoryConstants.Ring2Slot, 13, right);
+                    data.Changed();
+                    Check(format, data);
+                }
+            }
+        }
+    }
+
+    [Test]
     public void FortyConcurrentReadersEncodeOnlyOncePerGeneration()
     {
         foreach (var serializer in Formats())
@@ -121,7 +180,7 @@ public sealed class ScopeAppearanceCacheTests
         => [new AppearanceSerializer(), new AppearanceSerializerExtended(), new AppearanceSerializer075(),
             new AppearanceSerializer095()];
 
-    private static void Check(IAppearanceSerializer serializer, Appearance data)
+    private static void Check(IAppearanceSerializer serializer, IAppearanceData data)
     {
         var expected = new byte[serializer.NeededSpace];
         var result = Enumerable.Repeat((byte)0xA7, expected.Length + 2).ToArray();
