@@ -1,0 +1,28 @@
+{
+  "format": "openmu-hd-coverage-batch-v1",
+  "goal_paths_strictly_over_90_percent": 6796,
+  "frozen_paths": 7551,
+  "new_accepted": 5,
+  "prior_accepted": 202,
+  "accepted_after_install": 207,
+  "remaining_paths_to_goal": 6589,
+  "path_coverage_percent": 2.7414,
+  "unique_source_content_covered": 207,
+  "unique_source_content_total": 5235,
+  "unique_source_content_percent": 3.9542,
+  "new_named_domains": {
+    "world3": 2,
+    "world1": 2,
+    "world5": 1
+  },
+  "real_atlas_responses": 1,
+  "atlas_candidates": 4,
+  "accepted_atlas_paths": 4,
+  "manifest_sha256": "46b75661cdb01775009b8cb9e7fc4bea2c4493c53e69f09eaeb2d3d547e212ac",
+  "imagegen_tool_responses": 2,
+  "standalone_tool_pngs": 1,
+  "tileable_native_zero_c0_c1": 5,
+  "native_records_before": 1535,
+  "native_records_after": 1540,
+  "test_scope": "independent installation of actual matching packages and certified native decoding; not an online scene"
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify private single-texture ImageGen results and make a v2 coverage batch.
+"""Verify private ImageGen results and make a v2 coverage batch.
 
 Each input stage is a finished bake.py run with guide/, output/ and evidence/.
 A candidate can be archived after rejection but does not become a package
@@ -22,6 +22,7 @@ import zipfile
 from PIL import Image
 
 import bake
+import coverage_atlas
 import coverage_inventory as inventory
 import overhaul_package as pack
 import textures
@@ -62,7 +63,7 @@ def _verify_png(path: Path, ref: dict):
     with Image.open(io.BytesIO(raw), formats=("PNG",)) as img:
         if (getattr(img, "n_frames", 1) != 1 or not 32 <= min(img.size) <= max(img.size) <= 4096
                 or img.size != (int(ref["width"]), int(ref["height"]))):
-            raise ValueError(f"not an original singly-framed ImageGen PNG: {path.name}")
+            raise ValueError(f"not a singly-framed ImageGen reference PNG: {path.name}")
         img.verify()
     with Image.open(io.BytesIO(raw), formats=("PNG",)) as img:
         return _pixel_digest(img)
@@ -107,7 +108,7 @@ def _check_routes(row, ref, src, accepted):
         raise ValueError(f"the bake emitted a fallback instead of preserving original: {path}")
 
 
-def _stage(inputs, raw_dir, baked_dir, evidence_dir, baseline):
+def _stage(inputs, raw_dir, baked_dir, evidence_dir, baseline, data):
     prior = {k: row for k, row in baseline.items() if row["prior_status"] == "prior-manifest-accepted"}
     # Historic Stage B only has SHA-256 of exact raw PNG bytes. Data from this
     # release additionally compares decoded pixels to catch metadata-only duplicates.
@@ -118,13 +119,28 @@ def _stage(inputs, raw_dir, baked_dir, evidence_dir, baseline):
                   if r.get("prior_reference_pixels_sha256")}
     content_outputs = {r["prior_output_pixels_sha256"] for r in prior.values()
                        if r.get("prior_output_pixels_sha256")}
-    changed, seen, stage_receipts = {}, {}, {}
+    changed, seen, stage_receipts, atlases = {}, {}, {}, {}
     tex_rows, ref_rows = [], []
     for stage in inputs:
         stage = pack.checked_path(stage, directory=True)
         ev = stage / "evidence"
         tex = _keyed(inventory.read_csv(ev / "textures.csv"), "path", folded=True)
         refs = _keyed(inventory.read_csv(ev / "art-references.csv"), "path", folded=True)
+        certified_ids = set()
+        if pack.file_status(ev / coverage_atlas.EVIDENCE, missing=True):
+            proof, atlas, certified_ids = coverage_atlas.load_stage(stage, data, baseline)
+            name = coverage_atlas.raw_member(proof)
+            if name in atlases:
+                raise ValueError("same raw ImageGen atlas reused across stages")
+            dst = raw_dir / name
+            dst.parent.mkdir(exist_ok=True)
+            dst.write_bytes(atlas)
+            atlases[name] = proof
+        declared_atlas = {
+            r["key"] for r in refs.values() if r.get("reference_origin") == coverage_atlas.ORIGIN
+        }
+        if certified_ids != declared_atlas:
+            raise ValueError(f"atlas crop evidence and reference records differ: {stage.name}")
         if tex.keys() != refs.keys():
             raise ValueError(f"every stage row needs matching generated provenance: {stage.name}")
         for route in sorted(tex):
@@ -170,15 +186,15 @@ def _stage(inputs, raw_dir, baked_dir, evidence_dir, baseline):
                 "reference_sha256": ref["sha256"], "reference_pixels_sha256": pixels,
                 "reference_file": copied_name, "output_sha256": row.get("output_sha256", ""),
                 "output_pixels_sha256": effect_pixels, "result": ref["status"], "reason": row.get("reason", ""),
-                "stage": stage.name,
+                "stage": stage.name, "reference_origin": ref.get("reference_origin") or "direct-tool-png",
             }
             ref_rows.append(dict(ref, key=stable_key, file_name=copied_name))
             tex_rows.append(row)
         for path in (stage / "imagegen-prompts.json", ev / "first-party-receipts.json",
                      ev / "imagegen-prompts.json"):
             if pack.file_status(path, missing=True):
-                data = json.loads(pack.bounded_bytes(pack.checked_path(path), 4 << 20))
-                stage_receipts.setdefault(stage.name, {})[path.name] = data
+                receipt = json.loads(pack.bounded_bytes(pack.checked_path(path), 4 << 20))
+                stage_receipts.setdefault(stage.name, {})[path.name] = receipt
     if not changed:
         raise ValueError("no accepted replacement textures to package")
     installed = prior | changed
@@ -198,9 +214,16 @@ def _stage(inputs, raw_dir, baked_dir, evidence_dir, baseline):
     }
     _save_csv(evidence_dir / "textures.csv", bake.TEXTURE_COLUMNS, tex_rows)
     _save_csv(evidence_dir / "art-references.csv", bake.REF_COLUMNS, ref_rows)
-    _json(evidence_dir / "coverage.json", checkpoint)
     if stage_receipts:
         _json(evidence_dir / "imagegen-prompts.json", stage_receipts)
+    if atlases:
+        _json(evidence_dir / coverage_atlas.EVIDENCE,
+              {"format": "openmu-coverage-atlas-set-v1", "atlases": list(atlases.values())})
+        checkpoint["real_atlas_responses"] = len(atlases)
+        checkpoint["atlas_candidates"] = sum(len(proof["cells"]) for proof in atlases.values())
+        checkpoint["accepted_atlas_paths"] = sum(r["result"] == "accepted" and
+                                                 r["reference_origin"] == coverage_atlas.ORIGIN for r in seen.values())
+    _json(evidence_dir / "coverage.json", checkpoint)
     return checkpoint
 
 
@@ -214,7 +237,7 @@ def release(data: Path, ledger: Path, inputs: list[Path], out: Path):
         refs, baked, evidence = [scratch / n for n in ("references", "baked", "evidence")]
         for p in (refs, baked, evidence):
             p.mkdir(mode=0o700)
-        checkpoint = _stage(inputs, refs, baked, evidence, baseline)
+        checkpoint = _stage(inputs, refs, baked, evidence, baseline, data)
         ready = scratch / "release"
         obj = pack.build(data, baked, ready, references=refs, evidence=evidence, require_evidence=True)
         if obj["assets"] != checkpoint["new_accepted"] or obj["verified_evidence"]["imagegen_baked"] != obj["assets"]:
@@ -250,6 +273,46 @@ def _archived_evidence(manifest, scratch: Path):
     return m
 
 
+def _verify_released_atlases(manifest, data, baseline, evidence):
+    rows = {ref["key"] for row, ref in evidence.values() if ref and ref.get("reference_origin") == coverage_atlas.ORIGIN}
+    with_atlas_paths = {row["path"] for row, ref in evidence.values() if row.get("reference_status") == "rejected"}
+    mp, m = pack._read_manifest(manifest)
+    volumes = {x["path"]: (mp.parent / v["file"], x)
+               for v in m["packages"] if v["kind"] == "references" for x in v["entries"]}
+
+    def raw(name):
+        arc, expected = volumes[name]
+        with zipfile.ZipFile(arc) as z, z.open(name) as f:
+            got = f.read(expected["bytes"] + 1)
+        if pack.descriptor(got, name) != expected:
+            raise ValueError(f"atlas proof member SHA-256 changed: {name}")
+        return got
+
+    metadata = "evidence/" + coverage_atlas.EVIDENCE
+    if metadata not in volumes:
+        if rows:
+            raise ValueError("installed atlas references have no archived original evidence")
+        return
+    proofs = json.loads(raw(metadata))
+    if proofs.get("format") != "openmu-coverage-atlas-set-v1":
+        raise ValueError("released atlas set has wrong format")
+    found = set()
+    accepted = set()
+    for proof in proofs["atlases"]:
+        ids = coverage_atlas.certify(
+            proof, raw("references/" + coverage_atlas.raw_member(proof)), data, baseline,
+            lambda k: raw(f"references/{k}.png"),
+        )
+        if found & ids:
+            raise ValueError("released atlas crop was counted more than once")
+        found |= ids
+        for cell in proof["cells"]:
+            if cell["path"] not in with_atlas_paths:
+                accepted.add(cell["id"])
+    if rows != accepted:
+        raise ValueError("archived atlas evidence differs from accepted ledger rows")
+
+
 def advance(data: Path, ledger: Path, manifest: Path, client: Path, out: Path):
     """Apply the actual tested installation to a frozen inventory without rescanning BMDs."""
     x = json.loads(ledger.read_text(encoding="utf-8"))
@@ -267,6 +330,7 @@ def advance(data: Path, ledger: Path, manifest: Path, client: Path, out: Path):
         work = Path(temp)
         m = _archived_evidence(manifest, work)
         evidence = inventory.read_provenance(work)
+        _verify_released_atlases(manifest, data, baseline, evidence)
         attempts = _keyed(json.loads((work / "coverage.json").read_text())["attempts"], "path", folded=True)
         if set(evidence) != set(attempts):
             raise ValueError("candidate evidence and checkpoint route sets differ")

@@ -80,6 +80,7 @@ REF_COLUMNS = [
     "width",
     "height",
     "tool_provenance",
+    "reference_origin",
     "guide_layout",
     "baked_output_sha256",
     "reason",
@@ -213,6 +214,8 @@ def _plan(data, path, all_textures):
         _allowed(data, path)
         if item.get("guide_layout", "source-aspect") not in ("source-aspect", "source-squeezed-square"):
             raise ValueError(f"bad declared guide layout for {key!r}")
+        if item.get("reference_origin", "") not in ("", "direct-tool-png", "atlas-crop-v1"):
+            raise ValueError(f"bad reference origin for {key!r}")
         if "source_texel_anchor" in item and not isinstance(item["source_texel_anchor"], bool):
             raise ValueError(f"source_texel_anchor must be a boolean for {key!r}")
         if path.casefold() in seen:
@@ -689,6 +692,7 @@ def _bake_entry(
                     height=guide.height,
                     guide_layout=item.get("guide_layout", "source-aspect"),
                     tool_provenance=item.get("tool_provenance", "unattested reference input"),
+                    reference_origin=item.get("reference_origin", ""),
                 )
                 row["reference_sha256"] = fingerprint
             except (OSError, ValueError) as exc:
@@ -762,6 +766,7 @@ def _write_bake_summary(
                 "additive",
                 "tileable",
                 "tool_provenance",
+                "reference_origin",
                 "guide_layout",
                 "source_texel_anchor",
             )

@@ -2,7 +2,8 @@
 """Select independent originals and prepare verified reference PNGs.
 
 Does not request images or launch any workers. Each plan entry is one asset
-that needs a separate legitimate first-party edit of the whole original.
+that needs a legitimate first-party edit of the whole original. The narrow
+certified RGB atlas workflow may group edits without relaxing this requirement.
 """
 from __future__ import annotations
 
@@ -33,7 +34,7 @@ BASE_PROMPT = (
 def select(ledger: dict, domains: set, prior_plans: list[dict], limit: int, *,
            by_content=True, exact: list[str] | None = None):
     if type(limit) is not int or not 1 <= limit <= 100:
-        raise ValueError("a bounded selection of 1..100 needs individual calls")
+        raise ValueError("an auditable queue selects between 1 and 100 original paths")
     rows = ledger["rows"]
     by_route = {r["route"]: r for r in rows}
     prior = {p["path"].casefold() for plan in prior_plans for p in plan.values()}
