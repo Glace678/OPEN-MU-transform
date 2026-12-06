@@ -74,7 +74,7 @@ enum class BufferUsage
 BufferHandle CreateVertexBuffer(const void* initialData, size_t sizeBytes, BufferUsage);
 BufferHandle
      CreateIndexBuffer(const void* initialData, size_t sizeBytes,
-                       BufferUsage);  // GL_UNSIGNED_INT only -- the one indexed site in the tree uses no other type
+                       BufferUsage);
 void UpdateBuffer(BufferHandle, const void* data,
                   size_t sizeBytes);  // Dynamic only; MAY exceed creation size (backends re-allocate)
 // Discard semantics: each call may assume the buffer's previous contents are gone. Correct
@@ -193,12 +193,12 @@ enum class VertexLayout
     Terrain,     // TerrainShader's mesh vertex format
     PosOnly,     // PlanarShadowShader -- position-only
 };
-void BindVertexBuffer(BufferHandle, VertexLayout);
-void BindIndexBuffer(
-    BufferHandle);  // GL_UNSIGNED_INT only -- GLP-16: implemented, binds GL_ELEMENT_ARRAY_BUFFER (captured into the currently-bound VAO's state)
+// byteOffset changes the attribute origin, including on GLES without base-vertex draws.
+void BindVertexBuffer(BufferHandle, VertexLayout, size_t byteOffset = 0);
+void BindIndexBuffer(BufferHandle);
 
-// ---- Draw ----
-// No strips/fans/points anywhere post-DXP-09; no instancing anywhere in the tree.
+// firstIndex is measured in the chosen index type, never bytes.
+enum class IndexFormat { UInt32, UInt16 };
 enum class Topology
 {
     TriangleList,
@@ -206,10 +206,7 @@ enum class Topology
     LineStrip
 };
 void Draw(Topology, uint32_t vertexCount, uint32_t firstVertex = 0);
-void DrawIndexed(
-    Topology, uint32_t indexCount,
-    uint32_t firstIndex =
-        0);  // GLP-16: implemented. firstIndex is an element offset, not bytes; requires a prior BindIndexBuffer call, same two-call shape as BindVertexBuffer+Draw
+void DrawIndexed(Topology, uint32_t indexCount, uint32_t firstIndex = 0, IndexFormat format = IndexFormat::UInt32);
 
 // ---- Readback (DXP-12) ----
 // The presented window back buffer, irrespective of any previously selected read target.

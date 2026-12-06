@@ -131,8 +131,10 @@ struct GLRenderStateSnapshot
     bool  textureEnable;
     bool  fogEnable;
     int   cachTexture;
+    bool operator==(const GLRenderStateSnapshot&) const = default;
 };
 GLRenderStateSnapshot GetRenderStateSnapshot();
+bool MatchesRenderState(const GLRenderStateSnapshot& cached);
 
 void  RenderPlane3D(float Width, float Height, float Matrix[3][4]);
 void  RenderSprite(int Texture, vec3_t Position, float Width, float Height, vec3_t Light, float Angle = 0.f,

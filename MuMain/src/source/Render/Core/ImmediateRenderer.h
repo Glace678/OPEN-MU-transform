@@ -4,10 +4,12 @@
 #include <cstdint>
 
 // ImmediateRenderer (IR) provides a streaming VBO bridge that mirrors the legacy
-// glBegin / glEnd immediate mode API, decomposing GL_QUADS to GL_TRIANGLES.
+// glBegin / glEnd immediate mode API, preserving immediate primitive and submission order.
 namespace IR
 {
-void Create();
+// Expanded also serves as the reference/fallback for devices without an index buffer.
+enum class QuadPath { Indexed, Expanded };
+void Create(QuadPath path = QuadPath::Indexed);
 void Destroy();
 
 void Begin(GLenum mode);

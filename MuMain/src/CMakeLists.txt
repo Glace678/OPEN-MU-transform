@@ -249,6 +249,13 @@ if(MSVC)
   # Keep this list narrow because parts of the legacy client still use other
   # source encodings.
   set(MU_UTF8_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/Engine/Object/CharacterAttackStages.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/Engine/Object/CharacterIdleAndBlur.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/Engine/Object/CharacterLinkedEquipment.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/Engine/Object/CharacterMonsterAttackVisuals.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/Engine/Object/CharacterMotionVisuals.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/Engine/Object/CharacterPlayerActions.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/Engine/Object/CharacterSkillResolution.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/source/Engine/Object/ZzzCharacter.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/source/Render/Effects/ZzzEffectJoint.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/source/UI/Legacy/UIWindows.cpp"

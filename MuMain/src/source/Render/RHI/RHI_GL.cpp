@@ -156,6 +156,7 @@ namespace
 {
 void AdvanceUboRings();
 void DestroyAllUboRings();
+void DestroyLayoutArrays();
 void ResetAppendWrapCounters();  // GLP-25 -- defined next to AppendBuffer's bookkeeping maps
 
 // Ring-path uniform-block handles are slot RESERVATIONS, not GL object names -- but they ride
@@ -194,6 +195,8 @@ bool Init(void* /*nativeWindowHandle*/, int width, int height)
 
 void Shutdown()
 {
+    IR::Destroy();  // Drop deferred draws and release device-owned streaming buffers before the context disappears.
+    DestroyLayoutArrays();
     DestroyAllUboRings();  // GLP-09 -- release the persistent-mapped ring buffers, if any exist.
     // GL context teardown stays in Winmain.cpp (SDL_GL_DeleteContext) until
     // device ownership itself moves behind RHI -- nothing owned here to release.
@@ -371,6 +374,11 @@ BufferHandle CreateBufferImpl(GLenum target, const void* initialData, size_t siz
     FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
     fn_glBindBuffer(target, 0);
     g_BufferCapacity[id] = (GLsizeiptr)sizeBytes;
+    if (usage == BufferUsage::Dynamic)
+    {
+        g_BufferWriteOffset[id] = 0;
+        g_BufferWrapCount[id] = 0;
+    }
     return BufferHandle{id};
 }
 }
@@ -382,7 +390,8 @@ BufferHandle CreateVertexBuffer(const void* initialData, size_t sizeBytes, Buffe
 
 BufferHandle CreateIndexBuffer(const void* initialData, size_t sizeBytes, BufferUsage usage)
 {
-    return CreateBufferImpl(GL_ELEMENT_ARRAY_BUFFER, initialData, sizeBytes, usage);
+    // Buffer storage is target-neutral. Do not edit (or require) the caller's currently bound VAO here.
+    return CreateBufferImpl(GL_ARRAY_BUFFER, initialData, sizeBytes, usage);
 }
 
 void UpdateBuffer(BufferHandle handle, const void* data, size_t sizeBytes)
@@ -431,11 +440,14 @@ void MakeWritableAppendRange(BufferHandle handle, GLsizeiptr bytes,
     if (writeOffset + bytes <= capacity)
         return;
 
-    // Extend once per frame at the wrap threshold, without touching in-use storage.
+    // One large upload per frame can orphan *every* frame yet never reach a second wrap in any
+    // single frame. On the first real wrap, reserve room for a pair of such batches. Small normal
+    // wraps keep the existing threshold; never overwrite live storage or enlarge the growth cap.
     auto& wraps = g_BufferWrapCount[handle.id];
     ++wraps;
-    if (wraps == kWrapsBeforeGrow && capacity < kMaxWrapGrowthCapacity)
-        capacity = std::min(capacity * 2, kMaxWrapGrowthCapacity);
+    const bool pairDoesNotFit = bytes > capacity / 2;
+    if ((pairDoesNotFit || wraps == kWrapsBeforeGrow) && capacity < kMaxWrapGrowthCapacity)
+        capacity = (std::min)(capacity * 2, kMaxWrapGrowthCapacity);
     OrphanArrayBuffer(capacity);
     writeOffset = 0;
 }
@@ -1078,13 +1090,12 @@ bool LoadVertexLayoutGLFunctions()
     return loaded;
 }
 
-// One VAO per VertexLayout value (design doc: "RHI_GL maps each enum value to a prebuilt
-// VAO config"), not per buffer -- attrib pointers are captured into the VAO once, at
-// configure time, so a layout's VAO only needs reconfiguring if the buffer bound to it
-// changes (never happens for IR::'s single persistent streaming VBO).
+// The layout VAO captures both the buffer name and the byte origin of its current vertex slice.
 constexpr int kVertexLayoutCount                        = 4;  // PosUvColor, BMDMesh, Terrain, PosOnly
 GLuint        g_LayoutVAO[kVertexLayoutCount]           = {};
 uint32_t      g_LayoutBoundBufferId[kVertexLayoutCount] = {};
+
+size_t g_LayoutByteOffset[kVertexLayoutCount] = {};
 
 void ForgetVertexLayoutBufferId(GLuint id)
 {
@@ -1097,24 +1108,40 @@ void ForgetVertexLayoutBufferId(GLuint id)
     }
 }
 
-void ConfigurePosUvColorVAO(GLuint vbo)
+void DestroyLayoutArrays()
+{
+    for (int index = 0; index < kVertexLayoutCount; ++index)
+    {
+        if (!g_LayoutVAO[index])
+            continue;
+        fn_glDeleteVertexArrays(1, &g_LayoutVAO[index]);
+        g_LayoutVAO[index] = 0;
+        g_LayoutBoundBufferId[index] = 0;
+        g_LayoutByteOffset[index] = 0;
+    }
+    InvalidateVAOCache();
+}
+
+void ConfigurePosUvColorVAO(GLuint vbo, size_t byteOffset)
 {
     // pos3+uv2+rgba4, 36B stride -- IR::/PassthroughShader's only vertex format
     // (ImmediateRenderer.cpp's IRVertex; mirrored here rather than shared, since RHI
     // doesn't depend on IR::'s internal type).
     const GLsizei stride = sizeof(float) * 9;
     fn_glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    fn_glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
+    fn_glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(byteOffset));
     fn_glEnableVertexAttribArray(0);
-    fn_glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (void*)(sizeof(float) * 3));
+    fn_glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride,
+                             reinterpret_cast<const void*>(byteOffset + 3 * sizeof(float)));
     fn_glEnableVertexAttribArray(1);
-    fn_glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, (void*)(sizeof(float) * 5));
+    fn_glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride,
+                             reinterpret_cast<const void*>(byteOffset + 5 * sizeof(float)));
     fn_glEnableVertexAttribArray(2);
     fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 }
 
-void BindVertexBuffer(BufferHandle handle, VertexLayout layout)
+void BindVertexBuffer(BufferHandle handle, VertexLayout layout, size_t byteOffset)
 {
     if (!handle.IsValid())
         return;
@@ -1146,14 +1173,13 @@ void BindVertexBuffer(BufferHandle handle, VertexLayout layout)
         fn_glGenVertexArrays(1, &g_LayoutVAO[idx]);
     }
 
-    if (g_LayoutBoundBufferId[idx] != handle.id)
+    if (g_LayoutBoundBufferId[idx] != handle.id || g_LayoutByteOffset[idx] != byteOffset)
     {
+        IR::Flush(IR::FlushCause::Draw); // Reconfiguring the current VAO also changes pending draws.
         BindVAO(g_LayoutVAO[idx]);
-        ConfigurePosUvColorVAO(handle.id);
+        ConfigurePosUvColorVAO(handle.id, byteOffset);
+        g_LayoutByteOffset[idx] = byteOffset;
         g_LayoutBoundBufferId[idx] = handle.id;
-        // Falls through to the BindVAO below -- redundant with the one just above (already
-        // dirty-checked cache) but keeps this function's exit path single instead of doubling
-        // the bind call site.
     }
 
     BindVAO(g_LayoutVAO[idx]);
@@ -1163,17 +1189,28 @@ void BindIndexBuffer(BufferHandle handle)
 {
     if (IsUboReservation(handle))
         return;  // #MG-05: reject misrouted uniform-block handle
-    // GL_UNSIGNED_INT only, per the header contract -- the one indexed-draw caller in the tree
-    // (GLP-16's terrain tile bucketing) uses no other type. Binding GL_ELEMENT_ARRAY_BUFFER here
-    // is captured into whichever VAO is currently bound (core-profile VAO state includes the
-    // element buffer binding) -- callers issuing this mid-pass are intentionally repointing that
-    // VAO's index source, not just setting transient state.
+    // Index buffers belong to their bound VAO; flush the previous owner before changing it.
     if (!handle.IsValid() || !LoadBufferGLFunctions())
         return;
+    IR::Flush(IR::FlushCause::Draw);
     fn_glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, handle.id);
 }
 
 // ---- Draw ----
+namespace
+{
+GLenum ToGLPrimitive(Topology topology)
+{
+    switch (topology)
+    {
+        case Topology::TriangleList: return GL_TRIANGLES;
+        case Topology::LineList: return GL_LINES;
+        case Topology::LineStrip: return GL_LINE_STRIP;
+    }
+    return 0; // No point-list topology in this interface.
+}
+}
+
 void Draw(Topology topology, uint32_t vertexCount, uint32_t firstVertex)
 {
     // GLP-19: bound the pending batch's LIFETIME instead of trying to enumerate every piece of
@@ -1185,49 +1222,24 @@ void Draw(Topology topology, uint32_t vertexCount, uint32_t firstVertex)
     // merge, because nothing else draws between them -- which is exactly the hot path.
     IR::Flush(IR::FlushCause::Draw);
 
-    GLenum mode;
-    switch (topology)
-    {
-        case Topology::TriangleList:
-            mode = GL_TRIANGLES;
-            break;
-        case Topology::LineList:
-            mode = GL_LINES;
-            break;
-        case Topology::LineStrip:
-            mode = GL_LINE_STRIP;
-            break;
-        default:
-            return;
-    }
+    const auto mode = ToGLPrimitive(topology);
+    if (!mode)
+        return;
     glDrawArrays(mode, (GLint)firstVertex, (GLsizei)vertexCount);
     FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
 }
 
-void DrawIndexed(Topology topology, uint32_t indexCount, uint32_t firstIndex)
+void DrawIndexed(Topology topology, uint32_t indexCount, uint32_t firstIndex, IndexFormat format)
 {
     IR::Flush(IR::FlushCause::Draw);  // GLP-19 -- see Draw()
 
-    GLenum mode;
-    switch (topology)
-    {
-        case Topology::TriangleList:
-            mode = GL_TRIANGLES;
-            break;
-        case Topology::LineList:
-            mode = GL_LINES;
-            break;
-        case Topology::LineStrip:
-            mode = GL_LINE_STRIP;
-            break;
-        default:
-            return;
-    }
-    // firstIndex is an ELEMENT offset (matches Draw()'s firstVertex convention), converted to
-    // the byte offset glDrawElements wants. Relies on the currently-bound GL_ELEMENT_ARRAY_BUFFER
-    // (set via a prior BindIndexBuffer call), same two-call shape as BindVertexBuffer + Draw.
-    const uintptr_t byteOffset = (uintptr_t)firstIndex * sizeof(GLuint);
-    glDrawElements(mode, (GLsizei)indexCount, GL_UNSIGNED_INT, (const void*)byteOffset);
+    const auto mode = ToGLPrimitive(topology);
+    if (!mode)
+        return;
+    const bool narrow = format == IndexFormat::UInt16;
+    const uintptr_t byteOffset = firstIndex * (narrow ? sizeof(uint16_t) : sizeof(uint32_t));
+    glDrawElements(mode, static_cast<GLsizei>(indexCount), narrow ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT,
+                   reinterpret_cast<const void*>(byteOffset));
     FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
 }
 
