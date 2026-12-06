@@ -46,23 +46,32 @@ void CheckMembership(CHARACTER* pool, int population)
     Roster roster;
     int visits = 0;
     auto capture = [&](FrameEntry& e) { ++visits; return CaptureLiveEntry(e, pool[e.slot].Object, Camera); };
-    std::vector<int> reference, gathered;
+    std::vector<int> expectedLive, expectedVisible, actualLive, actualVisible;
     for (int slot = 0; slot < Slots; ++slot)
-        if (pool[slot].Object.Live && pool[slot].Object.Visible)
-            reference.push_back(slot);
+    {
+        const auto& object = pool[slot].Object;
+        if (!object.Live)
+            continue;
+        expectedLive.push_back(slot);
+        if (object.Visible)
+            expectedVisible.push_back(slot);
+    }
     for (int pass = 0; pass < 5; ++pass)
     {
-        gathered.clear();
+        actualLive.clear();
+        actualVisible.clear();
         roster.ForEach(capture, [&](const FrameEntry& e) {
+            actualLive.push_back(e.slot);
             if (e.visible)
-                gathered.push_back(e.slot);
+                actualVisible.push_back(e.slot);
             const auto& p = pool[e.slot].Object.Position;
             float squared = 0.f;
             for (int axis = 0; axis < 3; ++axis)
                 squared += (p[axis] - Camera[axis]) * (p[axis] - Camera[axis]);
             Require(e.cameraDistanceSquared == squared, "distance semantics differ");
         });
-        Require(reference == gathered, "visibility or slot order differs");
+        Require(expectedLive == actualLive, "active membership or slot order differs");
+        Require(expectedVisible == actualVisible, "visible membership or slot order differs");
     }
     Require(visits == Slots && roster.Entries().size() == static_cast<size_t>(population), "not a single gather");
 }
