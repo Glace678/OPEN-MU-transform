@@ -2,9 +2,9 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// Format-specific character preview: versioned cached copies equal a fresh encode into a cleared slice.
 namespace MUnique.OpenMU.GameServer.RemoteView;
 
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using MUnique.OpenMU.DataModel;
 using MUnique.OpenMU.DataModel.Configuration.Items;
@@ -25,7 +25,7 @@ public class AppearanceSerializer : IAppearanceSerializer
     /// <summary>
     /// A cache which holds the results of the serializer.
     /// </summary>
-    private static readonly ConditionalWeakTable<IAppearanceData, byte[]> Cache = new();
+    private static readonly VersionedAppearanceCache Cache = new();
 
     private enum PetIndex
     {
@@ -76,53 +76,22 @@ public class AppearanceSerializer : IAppearanceSerializer
     public int NeededSpace => 18;
 
     /// <inheritdoc/>
-    public void InvalidateCache(IAppearanceData appearance)
-    {
-        InvalidateCacheStatic(appearance);
-    }
+    public void InvalidateCache(IAppearanceData appearance) => Cache.Invalidate(appearance);
 
     /// <inheritdoc/>
     public void WriteAppearanceData(Span<byte> target, IAppearanceData appearance, bool useCache)
-    {
-        if (target.Length < this.NeededSpace)
-        {
-            throw new ArgumentException(
-                $"Target span too small. Actual size: {target.Length}; Required: {this.NeededSpace}.", nameof(target));
-        }
-
-        if (useCache && Cache.TryGetValue(appearance, out var cached))
-        {
-            cached.CopyTo(target);
-        }
-        else
-        {
-            this.WritePreviewCharSet(target, appearance);
-            if (useCache)
-            {
-                var cacheEntry = target.Slice(0, this.NeededSpace).ToArray();
-                appearance.AppearanceChanged -= OnAppearanceOfAppearanceChanged;
-                appearance.AppearanceChanged += OnAppearanceOfAppearanceChanged;
-                Cache.AddOrUpdate(appearance, cacheEntry);
-            }
-        }
-    }
-
-    private static void InvalidateCacheStatic(IAppearanceData appearance)
-    {
-        Cache.Remove(appearance);
-        appearance.AppearanceChanged -= OnAppearanceOfAppearanceChanged;
-    }
-
-    private static void OnAppearanceOfAppearanceChanged(object? sender,
-        EventArgs args) => InvalidateCacheStatic(sender as IAppearanceData
-        ?? throw new ArgumentException($"sender must be of type {nameof(IAppearanceData)}"));
+        => Cache.Write(this, target, appearance, useCache, this.NeededSpace,
+            static (serializer, bytes, data) => serializer.WritePreviewCharSet(bytes, data));
 
     private void WritePreviewCharSet(Span<byte> target, IAppearanceData appearanceData)
     {
-        ItemAppearance?[] itemArray = new ItemAppearance[InventoryConstants.EquippableSlotsCount];
-        for (byte i = 0; i < itemArray.Length; i++)
+        var itemArray = new ItemAppearance?[InventoryConstants.EquippableSlotsCount];
+        foreach (var item in appearanceData.EquippedItems)
         {
-            itemArray[i] = appearanceData.EquippedItems.FirstOrDefault(item => item.ItemSlot == i);
+            if (item.ItemSlot < itemArray.Length)
+            {
+                itemArray[item.ItemSlot] ??= item;
+            }
         }
 
         if (appearanceData.CharacterClass is not null)
