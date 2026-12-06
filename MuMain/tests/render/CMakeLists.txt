@@ -141,6 +141,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
         "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
     target_link_libraries(ir_indexed_batch_contract PRIVATE MuClient::MuClient)
     add_test(NAME ir_indexed_batch_contract COMMAND ir_indexed_batch_contract)
+    foreach(roster_probe IN ITEMS character_frame_roster_contract ir_indexed_batch_contract)
+        set_target_properties(${roster_probe} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src")
+        add_dependencies(${roster_probe} Main)
+    endforeach()
+    set_tests_properties(character_frame_roster_contract PROPERTIES
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:Main>" PASS_REGULAR_EXPRESSION "ordered membership")
     set_tests_properties(ir_indexed_batch_contract PROPERTIES TIMEOUT 90
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:Main>" PASS_REGULAR_EXPRESSION "IR_FRAME_OK"
         ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1;MESA_GL_VERSION_OVERRIDE=3.3")
 endif()

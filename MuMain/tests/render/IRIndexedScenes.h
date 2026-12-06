@@ -3,6 +3,7 @@
 // Shared scene stream: only the IR quad encoding changes between reference and candidate.
 #include "Render/Core/ImmediateRenderer.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
+#include "Render/Shaders/PassthroughShader.h"
 #include <array>
 
 namespace IRFixture
@@ -143,6 +144,14 @@ inline void Emit(int scene)
             Corner(92, 22, 1, 0);
             Corner(32, 85, 0, 1);
             IR::End();
+            break;
+        case 8:
+            SpriteBlock(4.f);
+            IR::Begin(GL_QUADS);
+            PassthroughShader::Instance().SetUseTexture(false);
+            Quad(23.f, 13.f, 28.f, 41.f);
+            IR::End();
+            SpriteBlock(47.f); // next Begin must restore textured drawing
             break;
     }
 }

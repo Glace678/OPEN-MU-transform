@@ -70,7 +70,7 @@ struct Device
         GLint profile{};
         glGetIntegerv(GL_CONTEXT_PROFILE_MASK, &profile);
         Require((profile & GL_CONTEXT_CORE_PROFILE_BIT) != 0, "a real core profile is required");
-        std::printf("GL: %s / %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
+        std::fprintf(stderr, "GL: %s / %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
         g_CoreProfile = true;
         Require(RHI::Init(nullptr, Width, Height), "RHI init");
         RHI::SetViewport(0, 0, Width, Height);
@@ -137,8 +137,9 @@ bool Lit(const Pixels& pixels, int x, int y)
 void CompareScenes()
 {
     constexpr const char* names[] = {"quads", "mixed", "alpha cutout", "additive", "separate strips",
-                                    "ring wrap + oversize begin", "unfinished primitives", "flush while open"};
-    for (int scene = 0; scene < 8; ++scene)
+                                    "ring wrap + oversize begin", "unfinished primitives", "flush while open",
+                                     "texture overridden after Begin"};
+    for (int scene = 0; scene < 9; ++scene)
     {
         const auto reference = Render(scene, IR::QuadPath::Expanded);
         const auto actual = Render(scene, IR::QuadPath::Indexed);
@@ -148,7 +149,7 @@ void CompareScenes()
             different += !std::equal(actual.begin() + i, actual.begin() + i + 3, reference.begin() + i);
             covered += bool(actual[i] || actual[i + 1] || actual[i + 2]);
         }
-        std::printf("%s: %d mismatched pixels, %d colored pixels\n", names[scene], different, covered);
+        std::fprintf(stderr, "%s: %d mismatched pixels, %d colored pixels\n", names[scene], different, covered);
         Require(different == 0 && covered > 15, "pixel contract failed or fixture blank");
         if (scene == 2)
             Require(Lit(actual, 18, 18) && !Lit(actual, 76, 18), "alpha holes missing");
@@ -160,6 +161,7 @@ void CompareScenes()
 struct Sample
 {
     double microseconds;
+    double accumulateUs;
     unsigned bytes;
     size_t allocs;
 };
@@ -184,19 +186,21 @@ Sample Measure(IR::QuadPath path)
     countNew = true;
     const auto start = Clock::now();
     Grid(BenchmarkQuads, false);
+    const auto accumulated = Clock::now();
     IR::Flush();
     const auto stop = Clock::now();
     countNew = false;
     glFinish();
     glDisable(GL_RASTERIZER_DISCARD);
     const auto bytes = 36u * FrameProfiler::CounterValue(Counter::IRVertices);
-    return {std::chrono::duration<double, std::micro>(stop - start).count(), bytes, allocations};
+    return {std::chrono::duration<double, std::micro>(stop - start).count(),
+            std::chrono::duration<double, std::micro>(accumulated - start).count(), bytes, allocations};
 }
 
 void Benchmark()
 {
     constexpr int runs = 17;
-    std::array<double, runs> before{}, after{};
+    std::array<double, runs> before{}, after{}, beforeCpu{}, afterCpu{};
     for (int i = 0; i < runs; ++i)
     {
         Sample a{}, b{};
@@ -206,10 +210,15 @@ void Benchmark()
         Require(a.allocs == 0 && b.allocs == 0, "steady-state C++ allocation");
         before[i] = a.microseconds;
         after[i] = b.microseconds;
+        beforeCpu[i] = a.accumulateUs;
+        afterCpu[i] = b.accumulateUs;
     }
     std::sort(before.begin(), before.end());
     std::sort(after.begin(), after.end());
-    std::printf("%d alternating pairs, %d quads: 2160000 -> 1440000 bytes, 0 C++ allocations; "
+    std::sort(beforeCpu.begin(), beforeCpu.end());
+    std::sort(afterCpu.begin(), afterCpu.end());
+    std::fprintf(stderr, "accumulation alone: %.2f -> %.2f us\n", beforeCpu[runs/2], afterCpu[runs/2]);
+    std::fprintf(stderr, "%d alternating pairs, %d quads: 2160000 -> 1440000 bytes, 0 C++ allocations; "
                 "median %.2f -> %.2f us, %.3fx\n", runs, BenchmarkQuads, before[runs/2], after[runs/2],
                 before[runs/2] / after[runs/2]);
 }
@@ -224,6 +233,7 @@ int main()
         CompareScenes();
         Benchmark();
         device.Close();
+        std::fputs("IR_FRAME_OK\n", stderr);
     }
     catch (const std::exception& failure)
     {

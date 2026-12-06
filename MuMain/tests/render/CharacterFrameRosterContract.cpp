@@ -124,7 +124,9 @@ unsigned GatherScan(CHARACTER* pool, Roster& roster)
     roster.Invalidate();
     auto capture = [&](FrameEntry& e) { return CaptureLiveEntry(e, pool[e.slot].Object, Camera); };
     for (int pass = 0; pass < Passes; ++pass)
-        roster.ForEach(capture, [&](const FrameEntry& e) { total += Observe(e.slot, e.visible, e.cameraDistanceSquared, pass); });
+        roster.ForEach(capture, [&](const FrameEntry& e) {
+            total += Observe(e.slot, e.visible, e.cameraDistanceSquared, pass);
+        });
     return total;
 }
 
@@ -157,7 +159,7 @@ void Benchmark(CHARACTER* pool, int population)
     }
     std::sort(before.begin(), before.end());
     std::sort(after.begin(), after.end());
-    std::printf("%d/%d, %d view consumers, including gather: %.0f -> %.0f ns/frame (%.2fx)\n",
+    std::fprintf(stderr, "%d/%d, %d view consumers, including gather: %.0f -> %.0f ns/frame (%.2fx)\n",
                 population, Slots, Passes, before[8], after[8], before[8] / after[8]);
 }
 }
@@ -172,7 +174,7 @@ int main()
         CheckReentrantSpawn(pool.get());
         Benchmark(pool.get(), 12);
         Benchmark(pool.get(), 200);
-        std::puts("ordered membership, visibility, movement snapshots, and spawn/reuse: exact");
+        std::fputs("ordered membership, visibility, movement snapshots, and spawn/reuse: exact\n", stderr);
     }
     catch (const std::exception& e) { std::fprintf(stderr, "%s\n", e.what()); return 1; }
     return 0;
