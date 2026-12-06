@@ -10,3 +10,4 @@ using System.Runtime.CompilerServices;
 // associated with an assembly.
 [assembly: AssemblyTitle("MUnique.OpenMU.AttributeSystem")]
 [assembly: InternalsVisibleTo("MUnique.OpenMU.AttributeSystem.Tests")]
+[assembly: InternalsVisibleTo("MUnique.OpenMU.GameLogic")]

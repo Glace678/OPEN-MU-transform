@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 先查实例增益及玩法限额，再读同模板共享的数值快照。无实例增益的普通怪物不碰写锁。
 namespace MUnique.OpenMU.GameLogic.Attributes;
 
 using System.Collections.Concurrent;
@@ -36,20 +37,20 @@ public class MonsterAttributeHolder : IAttributeSystem
             { Stats.CurrentHealth, (m, v) => m.Health = (int)v },
         };
 
-    private static readonly ConcurrentDictionary<MonsterDefinition, IDictionary<AttributeDefinition,
-        float>> MonsterStatAttributesCache = new();
+    private static readonly ConcurrentDictionary<MonsterDefinition, MonsterStatValues> MonsterStatAttributesCache =
+        new();
 
     private readonly AttackableNpcBase _monster;
 
     private readonly object _attributesLock = new();
 
-    private IDictionary<AttributeDefinition, float> _statAttributes;
+    private volatile MonsterStatValues _statAttributes;
 
     /// <summary>
     /// Attribute dictionary of a monster instance.
     /// Most monster instances don't have additional attributes, so we just instantiate one if needed.
     /// </summary>
-    private IDictionary<AttributeDefinition, IComposableAttribute>? _attributes;
+    private volatile IDictionary<AttributeDefinition, IComposableAttribute>? _attributes;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MonsterAttributeHolder"/> class.
@@ -58,7 +59,7 @@ public class MonsterAttributeHolder : IAttributeSystem
     public MonsterAttributeHolder(AttackableNpcBase monster)
     {
         this._monster = monster;
-        this._statAttributes = GetStatAttributeOfMonster(monster.Definition);
+        this._statAttributes = MonsterStatAttributesCache.GetOrAdd(monster.Definition, static def => new(def));
     }
 
     /// <inheritdoc/>
@@ -78,41 +79,39 @@ public class MonsterAttributeHolder : IAttributeSystem
     /// <inheritdoc/>
     public float GetValueOfAttribute(AttributeDefinition attributeDefinition)
     {
-        IComposableAttribute? attribute = null;
-        lock (this._attributesLock)
-        {
-            this._attributes?.TryGetValue(attributeDefinition, out attribute);
-        }
-
-        if (attribute is not null)
+        if (this._attributes is not null && this.FindOverride(attributeDefinition) is { } attribute)
         {
             return attribute.Value;
         }
 
         if (this._monster is Monster monster)
         {
-            if (monster.StarterBudget is { } starter && starter.TryGetAttribute(attributeDefinition, out var starterValue))
+            if (monster.StarterBudget is { } starter
+                && starter.TryGetAttribute(attributeDefinition, out var starterValue))
             {
                 return starterValue;
             }
 
-            if (monster.FinaleBudget is { } finale && finale.TryGetAttribute(attributeDefinition, out var finaleValue))
+            if (monster.FinaleBudget is { } finale
+                && finale.TryGetAttribute(attributeDefinition, out var finaleValue))
             {
                 return finaleValue;
             }
 
-            if (monster.WorldBudget is { } world && world.TryGetAttribute(attributeDefinition, out var worldValue))
+            if (monster.WorldBudget is { } world
+                && world.TryGetAttribute(attributeDefinition, out var worldValue))
             {
                 return worldValue;
             }
 
-            if (monster.EventBudget is { } eventBudget && eventBudget.TryGetAttribute(attributeDefinition, out var eventValue))
+            if (monster.EventBudget is { } eventBudget
+                && eventBudget.TryGetAttribute(attributeDefinition, out var eventValue))
             {
                 return eventValue;
             }
         }
 
-        if (System.Threading.Volatile.Read(ref this._statAttributes).TryGetValue(attributeDefinition, out float value))
+        if (this._statAttributes.TryGet(attributeDefinition, out var value))
         {
             return value;
         }
@@ -199,35 +198,24 @@ public class MonsterAttributeHolder : IAttributeSystem
             return;
         }
 
-        var statAttributes = BuildStatAttributes(this._monster.Definition);
+        var statAttributes = new MonsterStatValues(this._monster.Definition);
         MonsterStatAttributesCache[this._monster.Definition] = statAttributes;
         this._statAttributes = statAttributes;
     }
 
-    private static IDictionary<AttributeDefinition, float> GetStatAttributeOfMonster(MonsterDefinition monsterDefinition)
+    private IComposableAttribute? FindOverride(AttributeDefinition definition)
     {
-        return MonsterStatAttributesCache.GetOrAdd(monsterDefinition, BuildStatAttributes);
-    }
-
-    private static IDictionary<AttributeDefinition, float> BuildStatAttributes(MonsterDefinition monsterDefinition)
-    {
-        return monsterDefinition.Attributes.ToDictionary(
-            m => m.AttributeDefinition ?? throw Error.NotInitializedProperty(m, nameof(m.AttributeDefinition)),
-            m => m.Value);
+        lock (this._attributesLock)
+        {
+            return this._attributes is { } attributes && attributes.TryGetValue(definition, out var attribute)
+                ? attribute
+                : null;
+        }
     }
 
     private IDictionary<AttributeDefinition, IComposableAttribute> GetAttributeDictionary()
     {
-        lock (this._attributesLock)
-        {
-            var attributes = this._attributes;
-            if (attributes is null)
-            {
-                attributes = new Dictionary<AttributeDefinition, IComposableAttribute>();
-                this._attributes = attributes;
-            }
-
-            return attributes;
-        }
+        // Only called by a writer holding _attributesLock.
+        return this._attributes ??= new Dictionary<AttributeDefinition, IComposableAttribute>();
     }
 }
