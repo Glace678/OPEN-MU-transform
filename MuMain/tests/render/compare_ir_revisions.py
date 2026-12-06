@@ -37,6 +37,8 @@ def build_probe(build, scratch):
     flags = re.sub(r"-Wl,--dependency-file(?:=|,)\S+", "", flags)
     binary = scratch / "probe"
     link = [compile_args[0], *shlex.split(values.get("FLAGS", "")), *shlex.split(flags), *objects, "-o", str(binary)]
+    symbols = SOURCE.with_name("IRStreamMeter.symbols").read_text().splitlines()
+    link.extend(f"-Wl,--wrap={symbol}" for symbol in symbols)
     subprocess.run(link + shlex.split(values["LINK_LIBRARIES"]), cwd=build, check=True)
     library = build / "src/MUnique.Client.Library.so"
     if library.is_file():
@@ -66,7 +68,7 @@ def compare(builds, temp_root, pairs):
         for i, label in enumerate(("assembly", "assembly+driver/wall", "assembly+driver/thread CPU")):
             a, b = (statistics.median(row[i] for row in observations) for observations in results)
             print(f"{label}: {a:.2f} -> {b:.2f} us, {a / b:.3f}x ({len(results[0])} frames per revision)")
-        print("dynamic VBO: 2160000 -> 1440000 bytes; C++ new/new[]: zero in every measured frame")
+        print("dynamic VBO: 2160000 -> 1440000 bytes; client C/C++ heap calls: zero in every measured frame")
 
 
 if __name__ == "__main__":

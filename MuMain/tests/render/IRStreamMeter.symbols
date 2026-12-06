@@ -1,0 +1,7 @@
+malloc
+calloc
+realloc
+aligned_alloc
+posix_memalign
+_ZN3RHI12AppendBufferENS_6HandleINS_9BufferTagEEEPKvm
+_ZN3RHI12AppendBufferENS_6HandleINS_9BufferTagEEEPKvj

@@ -1,6 +1,7 @@
 // Native SDL + actual RHI/Passthrough/IR. RGB pixels and profiler counters are read after real submissions.
 #include "stdafx.h"
 #include "IRIndexedScenes.h"
+#include "IRStreamMeter.h"
 #include "Core/Utilities/FrameProfiler.h"
 #include "Render/Core/GlobalUBO.h"
 #include "Render/Core/RenderConfig.h"
@@ -15,28 +16,6 @@
 #include <cstdlib>
 #include <new>
 #include <stdexcept>
-
-namespace
-{
-thread_local bool countNew{};
-thread_local std::size_t allocations{};
-}
-
-void* operator new(std::size_t bytes)
-{
-    if (auto* address = std::malloc(bytes ? bytes : 1))
-    {
-        if (countNew)
-            ++allocations;
-        return address;
-    }
-    throw std::bad_alloc();
-}
-void* operator new[](std::size_t bytes) { return ::operator new(bytes); }
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete[](void* p) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t) noexcept { std::free(p); }
-void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
 
 namespace
 {
@@ -168,7 +147,7 @@ struct Sample
 {
     double microseconds;
     double accumulateUs;
-    unsigned bytes;
+    std::size_t bytes;
     size_t allocs;
 };
 
@@ -178,7 +157,7 @@ Sample Measure(IR::QuadPath path)
     IR::Create(path);
     ResetState();
     glEnable(GL_RASTERIZER_DISCARD); // time submission, not fragment fill; pixel fixtures run separately
-    FrameProfiler::g_CountersEnabled = true;
+    FrameProfiler::g_CountersEnabled = false;
     for (int warm = 0; warm < 3; ++warm)
     {
         RHI::BeginFrame();
@@ -187,20 +166,18 @@ Sample Measure(IR::QuadPath path)
         glFinish();
     }
     RHI::BeginFrame();
-    FrameProfiler::CounterValue(Counter::IRVertices) = 0;
-    allocations = 0;
-    countNew = true;
+    IRMeter::Begin();
     const auto start = Clock::now();
     Grid(BenchmarkQuads, false);
     const auto accumulated = Clock::now();
     IR::Flush();
     const auto stop = Clock::now();
-    countNew = false;
+    IRMeter::End();
     glFinish();
     glDisable(GL_RASTERIZER_DISCARD);
-    const auto bytes = 36u * FrameProfiler::CounterValue(Counter::IRVertices);
+    const auto bytes = IRMeter::uploadedBytes;
     return {std::chrono::duration<double, std::micro>(stop - start).count(),
-            std::chrono::duration<double, std::micro>(accumulated - start).count(), bytes, allocations};
+            std::chrono::duration<double, std::micro>(accumulated - start).count(), bytes, IRMeter::heapCalls};
 }
 
 void Benchmark()
@@ -212,7 +189,7 @@ void Benchmark()
         Sample a{}, b{};
         if (i % 2 == 0) { a = Measure(IR::QuadPath::Expanded); b = Measure(IR::QuadPath::Indexed); }
         else { b = Measure(IR::QuadPath::Indexed); a = Measure(IR::QuadPath::Expanded); }
-        Require(a.bytes == 2160000 && b.bytes == 1440000, "wrong uploaded vertex count");
+        Require(a.bytes == 2160000 && b.bytes == 1440000, "wrong RHI upload byte count");
         Require(a.allocs == 0 && b.allocs == 0, "steady-state C++ allocation");
         before[i] = a.microseconds;
         after[i] = b.microseconds;
@@ -224,7 +201,7 @@ void Benchmark()
     std::sort(beforeCpu.begin(), beforeCpu.end());
     std::sort(afterCpu.begin(), afterCpu.end());
     std::fprintf(stderr, "accumulation alone: %.2f -> %.2f us\n", beforeCpu[runs/2], afterCpu[runs/2]);
-    std::fprintf(stderr, "%d alternating pairs, %d quads: 2160000 -> 1440000 bytes, 0 C++ allocations; "
+    std::fprintf(stderr, "%d alternating pairs, %d quads: 2160000 -> 1440000 bytes, 0 client C/C++ heap calls; "
                 "median %.2f -> %.2f us, %.3fx\n", runs, BenchmarkQuads, before[runs/2], after[runs/2],
                 before[runs/2] / after[runs/2]);
 }
@@ -234,6 +211,7 @@ int main()
 {
     try
     {
+        Require(IRMeter::VerifyAllocationMeter(), "heap allocation probe did not observe its controls");
         Device device;
         device.Create();
         CompareScenes();

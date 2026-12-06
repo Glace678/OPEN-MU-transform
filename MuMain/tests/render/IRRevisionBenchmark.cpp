@@ -2,6 +2,7 @@
 // compare_ir_revisions.py links this identical source to two independently built production libraries.
 #include "stdafx.h"
 #include "IRIndexedScenes.h"
+#include "IRStreamMeter.h"
 #include "Core/Utilities/FrameProfiler.h"
 #include "Render/Core/GlobalUBO.h"
 #include "Render/Core/RenderConfig.h"
@@ -18,30 +19,8 @@
 
 namespace
 {
-thread_local bool countNew{};
-thread_local std::size_t allocations{};
-}
-void* operator new(std::size_t bytes)
-{
-    if (auto* p = std::malloc(bytes ? bytes : 1))
-    {
-        if (countNew)
-            ++allocations;
-        return p;
-    }
-    throw std::bad_alloc();
-}
-void* operator new[](std::size_t bytes) { return ::operator new(bytes); }
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete[](void* p) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t) noexcept { std::free(p); }
-void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
-
-namespace
-{
 using namespace IRFixture;
 using Clock = std::chrono::steady_clock;
-using FrameProfiler::Counter;
 struct Device
 {
     SDL_Window* window{};
@@ -68,7 +47,7 @@ struct Device
         PassthroughShader::Instance().Create();
         IR::Create();
         glEnable(GL_RASTERIZER_DISCARD);
-        FrameProfiler::g_CountersEnabled = true;
+        FrameProfiler::g_CountersEnabled = false; // measure the production hot path, not diagnostic counter updates.
         std::fprintf(stderr, "gl=%s renderer=%s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
         return PassthroughShader::Instance().IsCreated();
     }
@@ -98,9 +77,7 @@ bool Run()
     for (int frame = -5; frame < 17; ++frame)
     {
         RHI::BeginFrame();
-        FrameProfiler::CounterValue(Counter::IRVertices) = 0;
-        allocations = 0;
-        countNew = true;
+        IRMeter::Begin();
         const auto cpuStart = ThreadNanos();
         const auto start = Clock::now();
         Grid(BenchmarkQuads, false);
@@ -108,14 +85,14 @@ bool Run()
         IR::Flush();
         const auto stop = Clock::now();
         const auto cpuStop = ThreadNanos();
-        countNew = false;
+        IRMeter::End();
         glFinish();
         if (glGetError() != GL_NO_ERROR)
             return false;
-        const unsigned bytes = 36u * FrameProfiler::CounterValue(Counter::IRVertices);
+        const auto bytes = IRMeter::uploadedBytes;
         if (frame >= 0)
         {
-            std::fprintf(stderr, "sample %u %zu %.3f %.3f %.3f\n", bytes, allocations,
+            std::fprintf(stderr, "sample %zu %zu %.3f %.3f %.3f\n", bytes, IRMeter::heapCalls,
                 std::chrono::duration<double, std::micro>(staged - start).count(),
                 std::chrono::duration<double, std::micro>(stop - start).count(), (cpuStop - cpuStart) / 1000.0);
         }
@@ -127,7 +104,7 @@ bool Run()
 int main()
 {
     Device device;
-    if (!device.Start() || !Run())
+    if (!IRMeter::VerifyAllocationMeter() || !device.Start() || !Run())
         return 1;
     device.Close();
     return 0;
