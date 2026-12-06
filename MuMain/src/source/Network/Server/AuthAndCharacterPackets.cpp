@@ -1086,8 +1086,9 @@ static void ApplyRevivalExperience(LPPRECEIVE_REVIVAL_EXTENDED Data)
         const auto rawRevivalExperience     = Data->CurrentExperience;
         const auto swappedRevivalExperience = ntoh64(Data->CurrentExperience);
 
-        const bool rawConvertible     = rawRevivalExperience <= static_cast<uint64_t>((std::numeric_limits<int64_t>::max)());
-        const bool swappedConvertible = swappedRevivalExperience <= static_cast<uint64_t>((std::numeric_limits<int64_t>::max)());
+        constexpr auto MaxSignedExperience = static_cast<uint64_t>((std::numeric_limits<int64_t>::max)());
+        const bool rawConvertible     = rawRevivalExperience <= MaxSignedExperience;
+        const bool swappedConvertible = swappedRevivalExperience <= MaxSignedExperience;
         const auto rawCandidate       = rawConvertible ? static_cast<int64_t>(rawRevivalExperience) : currentExperience;
         const auto swappedCandidate =
             swappedConvertible ? static_cast<int64_t>(swappedRevivalExperience) : currentExperience;
