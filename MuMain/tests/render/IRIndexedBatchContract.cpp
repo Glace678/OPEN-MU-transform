@@ -143,6 +143,25 @@ void CompareScenes()
     }
 }
 
+void CheckMixedDrawCount()
+{
+    for (bool quadFirst : {true, false})
+    {
+        IR::Destroy();
+        IR::Create();
+        ResetState();
+        FrameProfiler::g_CountersEnabled = true;
+        FrameProfiler::CounterValue(Counter::IRDraws) = 0;
+        if (quadFirst)
+            IRFixture::SpriteBlock(1.f);
+        IRFixture::Triangle();
+        IRFixture::SpriteBlock(17.f);
+        IRFixture::Fan();
+        IR::Flush();
+        Require(FrameProfiler::CounterValue(Counter::IRDraws) == 1, "compatible mixed primitives broke the batch");
+    }
+}
+
 struct Sample
 {
     double microseconds;
@@ -215,6 +234,7 @@ int main()
         Device device;
         device.Create();
         CompareScenes();
+        CheckMixedDrawCount();
         Benchmark();
         device.Close();
         std::fputs("IR_FRAME_OK\n", stderr);

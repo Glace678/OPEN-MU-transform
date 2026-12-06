@@ -98,7 +98,14 @@ inline void Mixed()
 {
     for (int run = 0; run < 4; ++run)
     {
-        Triangle<DrawEach>(); // puts quads at vertex 3, not at a multiple of four
+        if (run & 1) // Expand a live indexed prefix into the mixed run, not just quads following triangles.
+        {
+            IR::Begin(GL_QUADS);
+            IR::Color4f(.67f, .31f, .79f, .7f);
+            Quad(5.f, 9.f, 24.f, 36.f);
+            Finish<DrawEach>();
+        }
+        Triangle<DrawEach>();
         IR::Begin(GL_QUADS);
         IR::Color4f(.3f, .8f, .55f, .6f);
         Quad(22.f + run, 22.f, 62.f, 31.f);
@@ -145,6 +152,7 @@ inline void Emit(int scene)
         case 4: IsolatedStrips<DrawEach>(); break;
         case 5:
             Triangle<DrawEach>();
+            IR::Flush(); // seed a 3-vertex ring offset, then force a genuinely indexed oversize run
             Grid<DrawEach>(18003, true); // exceeds the static index pattern inside a *single* Begin
             for (int burst = 0; burst < 3; ++burst)
             {

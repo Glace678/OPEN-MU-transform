@@ -146,6 +146,30 @@ void Destroy()
     g_VBO = {};
 }
 
+namespace
+{
+// A compatible triangle/fan must not turn alternating UI primitives into one draw per Begin.
+// Only pay the expansion cost when the previously pure run actually becomes mixed.
+void ExpandPendingQuadPrefix()
+{
+    const size_t quads = g_Committed / kQuadCorners;
+    g_VertexBuffer.resize(quads * kQuadIndices);
+    for (size_t quad = 0; quad < quads; ++quad)
+    {
+        const auto* src = g_QuadStream.data() + quad * kQuadCorners;
+        auto* dst = g_VertexBuffer.data() + quad * kQuadIndices;
+        dst[0] = src[0];
+        dst[1] = src[1];
+        dst[2] = src[2];
+        dst[3] = src[0];
+        dst[4] = src[2];
+        dst[5] = src[3];
+    }
+    g_Committed = g_VertexBuffer.size();
+    g_QuadSize = 0;
+}
+}
+
 void Begin(GLenum mode)
 {
     // A pending IR run cannot outlive a program/texture/VAO change (BindState flushes first).
@@ -162,12 +186,20 @@ void Begin(GLenum mode)
     // override texture use after Begin, so snapshot the final state in End, not here.
     PassthroughShader::Instance().SetUseTexture(true);
 
-    const bool indexed = mode == GL_QUADS && g_QuadIBO.IsValid();
+    bool indexed = mode == GL_QUADS && g_QuadIBO.IsValid();
     const auto topology = TopologyFor(mode);
-    // Strips may not join across End/Begin: that would draw an extra connecting segment.
-    if (g_Committed && (indexed != g_Indexed || topology != g_PendingTopology ||
-                         topology == RHI::Topology::LineStrip || CaptureKey() != g_PendingKey))
-        Flush();
+    if (g_Committed)
+    {
+        // Strips must never acquire an extra connecting segment between separate Begin/End pairs.
+        if (topology != g_PendingTopology || topology == RHI::Topology::LineStrip || CaptureKey() != g_PendingKey)
+            Flush();
+        else if (indexed != g_Indexed)
+        {
+            if (g_Indexed)
+                ExpandPendingQuadPrefix();
+            indexed = false;
+        }
+    }
 
     g_Indexed = indexed;
     g_CurrentMode = mode;
