@@ -540,6 +540,10 @@ void UpdateCharactersAnimationParallel(std::span<CHARACTER> characters)
     PoseBatch batch;
     std::memcpy(batch.callerPlacement, ParentMatrix, sizeof(ParentMatrix));
     const bool gameplayRoster = characters.data() == CharactersClient;
+    // Legacy callers may prepare only a prefix: untouched slots must not reuse poses from a prior call.
+    if (gameplayRoster)
+        for (std::size_t slot = characters.size(); slot < characterPreparedPoses.size(); ++slot)
+            characterPreparedPoses[slot].model = nullptr;
     for (std::size_t index = 0; index < characters.size(); ++index)
     {
         auto* pose = gameplayRoster && index < characterPreparedPoses.size() ? &characterPreparedPoses[index] : nullptr;
