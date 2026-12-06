@@ -144,50 +144,88 @@ bool         g_bAddDefense      = false;
 int          g_iLimitAttackTime = 15;
 
 #include "Engine/Object/CharacterPipelineInternal.h"
+#include "Engine/Object/CharacterFrameRoster.h"
 
 static wchar_t g_chStar[10] = {10, 18, 37, 38, 51, 52, 58, 59, 66, 24};
 
-void MoveCharacterClient(CHARACTER* cc)
+namespace
 {
-    OBJECT* co = &cc->Object;
-    if (co->Live)
+using Engine::Characters::FrameEntry;
+Engine::Characters::FrameRoster<MAX_CHARACTERS_CLIENT> frameRoster;
+CHARACTER* lastRoster = nullptr;
+
+bool CaptureLiveSlot(FrameEntry& entry)
+{
+    return Engine::Characters::CaptureLiveEntry(entry, CharactersClient[entry.slot].Object, g_Camera.Position);
+}
+
+template <class Visitor>
+void VisitLiveCharacters(Visitor&& visitor)
+{
+    if (lastRoster != CharactersClient)
     {
-        co->Visible = TestFrustrum2D(co->Position[0] * 0.01f, co->Position[1] * 0.01f, -20.f);
-
-        MoveMonsterClient(cc, co);
-        MoveCharacter(cc, co);
-        MoveCharacterVisual(cc, co);
-
-        battleCastle::MoveBattleCastleMonster(cc, co);
+        frameRoster.Invalidate();
+        lastRoster = CharactersClient;
     }
+    frameRoster.ForEach(CaptureLiveSlot, [&](FrameEntry& entry) {
+        auto& character = CharactersClient[entry.slot];
+        if (character.Object.Live)
+            visitor(character, entry);
+    });
+}
+
+bool CharacterInGroundFrustum(const OBJECT& object)
+{
+    return TestFrustrum2D(object.Position[0] * 0.01f, object.Position[1] * 0.01f, -20.f);
+}
+
+void MarkOccupancyAndVisibility(CHARACTER& character, FrameEntry& entry)
+{
+    auto& object = character.Object;
+    if (!character.Dead && object.Kind != KIND_TRAP)
+    {
+        const int cell = TERRAIN_INDEX_REPEAT(character.PositionX, character.PositionY);
+        TerrainWall[cell] |= TW_CHARACTER;
+    }
+    entry.visible = CharacterInGroundFrustum(object);
+    entry.sampledFrustum = true;
+    object.Visible = entry.visible;
+}
+
+void AdvanceLiveCharacter(CHARACTER& character, bool visible)
+{
+    auto* object = &character.Object;
+    object->Visible = visible;
+    MoveMonsterClient(&character, object);
+    MoveCharacter(&character, object);
+    MoveCharacterVisual(&character, object);
+    battleCastle::MoveBattleCastleMonster(&character, object);
+}
+
+void UpdateRosterAnimation();
+}
+
+void MoveCharacterClient(CHARACTER* character)
+{
+    if (character->Object.Live)
+        AdvanceLiveCharacter(*character, CharacterInGroundFrustum(character->Object));
 }
 
 void MoveCharactersClient()
 {
-    for (int i = 0; i < TERRAIN_SIZE * TERRAIN_SIZE; i++)
-    {
-        if ((TerrainWall[i] & TW_CHARACTER) == TW_CHARACTER)
-            TerrainWall[i] -= TW_CHARACTER;
-    }
+    for (int cell = 0; cell < TERRAIN_SIZE * TERRAIN_SIZE; ++cell)
+        if (TerrainWall[cell] & TW_CHARACTER)
+            TerrainWall[cell] -= TW_CHARACTER;
 
-    for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
-    {
-        CHARACTER* tc = &CharactersClient[i];
-        OBJECT*    to = &tc->Object;
-        if (to->Live && tc->Dead == 0 && to->Kind != KIND_TRAP)
-        {
-            int Index = TERRAIN_INDEX_REPEAT((tc->PositionX), (tc->PositionY));
-            TerrainWall[Index] |= TW_CHARACTER;
-        }
-
-        to->Visible = TestFrustrum2D(to->Position[0] * 0.01f, to->Position[1] * 0.01f, -20.f);
-    }
-
-    for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
-    {
-        MoveCharacterClient(&CharactersClient[i]);
-    }
-    UpdateCharactersAnimationParallel(std::span<CHARACTER>(CharactersClient, MAX_CHARACTERS_CLIENT));
+    frameRoster.Invalidate();
+    VisitLiveCharacters(MarkOccupancyAndVisibility);
+    VisitLiveCharacters([](CHARACTER& character, FrameEntry& entry) {
+        const auto& object = character.Object;
+        const bool samePosition = entry.x == object.Position[0] && entry.y == object.Position[1];
+        const bool visible = entry.sampledFrustum && samePosition ? entry.visible : CharacterInGroundFrustum(object);
+        AdvanceLiveCharacter(character, visible);
+    });
+    UpdateRosterAnimation();
     MoveBlurs();
 }
 
@@ -249,48 +287,74 @@ void EvaluateCharacterPose(void* context, std::size_t index)
 }
 }
 
-void UpdateCharactersAnimationParallel(std::span<CHARACTER> characters)
+namespace
 {
-    std::array<CharacterPoseJob, MAX_CHARACTERS_CLIENT> active;
-    Render::Skeletal::Pose::Matrix callerPlacement;
-    std::memcpy(callerPlacement, ParentMatrix, sizeof(ParentMatrix));
+struct PoseBatch
+{
+    std::array<CharacterPoseJob, MAX_CHARACTERS_CLIENT> jobs;
     std::size_t count = 0;
-    const auto* camera = CameraManager::Instance().GetActiveCamera();
-    const bool gameplayRoster = characters.data() == CharactersClient;
-    if (gameplayRoster)
-        for (auto& prepared : characterPreparedPoses)
-            prepared.model = nullptr;
+    const ICamera* camera = CameraManager::Instance().GetActiveCamera();
+    Render::Skeletal::Pose::Matrix callerPlacement;
+};
 
-    for (std::size_t i = 0; i < characters.size(); ++i)
-    {
-        auto& object = characters[i].Object;
-        object.EnableBoneMatrix = false;
-        if (!CharacterPoseWorthPrecomputing(object, camera))
-            continue;
+void QueueCharacterPose(PoseBatch& batch, OBJECT& object, PreparedPose* previous)
+{
+    object.EnableBoneMatrix = false;
+    if (previous)
+        previous->model = nullptr;
+    if (!CharacterPoseWorthPrecomputing(object, batch.camera))
+        return;
+    CharacterPoseJob job{&object, previous};
+    if (batch.count < batch.jobs.size())
+        batch.jobs[batch.count++] = job;
+    else
+        EvaluateCharacterPose(&job, 0);
+}
+}
 
-        CharacterPoseJob job{&object, gameplayRoster && i < characterPreparedPoses.size() ? &characterPreparedPoses[i]
-                                                                                         : nullptr};
-        if (count < active.size())
-            active[count++] = job;
-        else
-            EvaluateCharacterPose(&job, 0);
-    }
+extern bool g_bDisableAnimationTaskPool;
 
-    g_LastActiveCharacterCount = count;
+namespace
+{
+void RunCharacterPoses(PoseBatch& batch)
+{
+    g_LastActiveCharacterCount = batch.count;
     g_LastAnimationWasParallel = false;
-    extern bool g_bDisableAnimationTaskPool;
     constexpr std::size_t kParallelAnimationThreshold = 20;
-    if (!g_bDisableAnimationTaskPool && count >= kParallelAnimationThreshold)
+    if (!g_bDisableAnimationTaskPool && batch.count >= kParallelAnimationThreshold)
     {
         static Render::Skeletal::Pose::Dispatch dispatch;
-        g_LastAnimationWasParallel = dispatch.Run(active.data(), count, EvaluateCharacterPose);
+        g_LastAnimationWasParallel = dispatch.Run(batch.jobs.data(), batch.count, EvaluateCharacterPose);
     }
     if (!g_LastAnimationWasParallel)
-        for (std::size_t i = 0; i < count; ++i)
-            EvaluateCharacterPose(active.data(), i);
-    // The submitting render thread also prepares jobs; a job's root
-    // placement must not become the next legacy caller's implicit parent.
-    std::memcpy(ParentMatrix, callerPlacement, sizeof(ParentMatrix));
+        for (std::size_t index = 0; index < batch.count; ++index)
+            EvaluateCharacterPose(batch.jobs.data(), index);
+    std::memcpy(ParentMatrix, batch.callerPlacement, sizeof(ParentMatrix));
+}
+
+void UpdateRosterAnimation()
+{
+    PoseBatch batch;
+    std::memcpy(batch.callerPlacement, ParentMatrix, sizeof(ParentMatrix));
+    VisitLiveCharacters([&](CHARACTER& character, FrameEntry& entry) {
+        QueueCharacterPose(batch, character.Object, &characterPreparedPoses[entry.slot]);
+    });
+    RunCharacterPoses(batch);
+}
+}
+
+void UpdateCharactersAnimationParallel(std::span<CHARACTER> characters)
+{
+    // Standalone animation callers can supply a subspan or a roster larger than the game pool.
+    PoseBatch batch;
+    std::memcpy(batch.callerPlacement, ParentMatrix, sizeof(ParentMatrix));
+    const bool gameplayRoster = characters.data() == CharactersClient;
+    for (std::size_t index = 0; index < characters.size(); ++index)
+    {
+        auto* pose = gameplayRoster && index < characterPreparedPoses.size() ? &characterPreparedPoses[index] : nullptr;
+        QueueCharacterPose(batch, characters[index].Object, pose);
+    }
+    RunCharacterPoses(batch);
 }
 
 void WaitCharactersAnimation()
@@ -3848,33 +3912,51 @@ void RenderVisibleRosterCharacter(CHARACTER* character, int index)
 }
 }
 
+namespace
+{
+constexpr int kInvisibleHeroControlFlag = 0x04;
+
+void DrawRosterSlot(CHARACTER* character, int slot)
+{
+    auto& object = character->Object;
+    if (HideCloakedSiegeOpponent(character))
+        return;
+    if (character == Hero && (Hero->CtlCode & kInvisibleHeroControlFlag) && SceneFlag == MAIN_SCENE)
+    {
+        object.OBB.StartPos[0] = 1000.f;
+        object.OBB.XAxis[0] = object.OBB.YAxis[1] = object.OBB.ZAxis[2] = 1.f;
+        return;
+    }
+    if (object.Live && object.Visible)
+        RenderVisibleRosterCharacter(character, slot);
+}
+
+bool NeedsVacantSlotSideEffects()
+{
+    // The legacy siege pass may clear Hero's cloaked target even on a vacated slot.
+    // Likewise a hidden GM's pick box is written before the Live check.
+    return battleCastle::IsBattleCastleStart() ||
+           (Hero && !Hero->Object.Live && (Hero->CtlCode & kInvisibleHeroControlFlag) && SceneFlag == MAIN_SCENE);
+}
+}
+
 void RenderCharactersClient()
 {
 #ifdef _EDITOR
     s_bShowCharacterPickBoxes = DevEditor_ShouldShowCharacterPickBoxes();
 #endif
-
     WaitCharactersAnimation();
-
-    for (int index = 0; index < MAX_CHARACTERS_CLIENT; ++index)
+    if (NeedsVacantSlotSideEffects())
     {
-        auto* character = &CharactersClient[index];
-        auto* object = &character->Object;
-        if (HideCloakedSiegeOpponent(character))
-            continue;
-
-        constexpr int kInvisibleHeroControlFlag = 0x04;
-        if (character == Hero && (Hero->CtlCode & kInvisibleHeroControlFlag) && SceneFlag == MAIN_SCENE)
-        {
-            object->OBB.StartPos[0] = 1000.0f;
-            object->OBB.XAxis[0] = object->OBB.YAxis[1] = object->OBB.ZAxis[2] = 1.0f;
-            continue;
-        }
-
-        if (object->Live && object->Visible)
-            RenderVisibleRosterCharacter(character, index);
+        for (int slot = 0; slot < MAX_CHARACTERS_CLIENT; ++slot)
+            DrawRosterSlot(&CharactersClient[slot], slot);
     }
-
+    else
+    {
+        VisitLiveCharacters([](CHARACTER& character, FrameEntry& entry) { DrawRosterSlot(&character, entry.slot); });
+    }
+    // Render-only exhibition scenes may not call MoveCharactersClient before the next render.
+    frameRoster.Invalidate();
     if (gMapManager.InBattleCastle() || gMapManager.WorldActive == WD_31HUNTING_GROUND)
         battleCastle::InitEtcSetting();
 }
@@ -4018,6 +4100,7 @@ void SetAllAction(int Action)
 
 void ReleaseCharacters(void)
 {
+    frameRoster.Invalidate();
     for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
     {
         CHARACTER* c = &CharactersClient[i];
@@ -4375,6 +4458,16 @@ void ApplyCharacterWeaponBones(CHARACTER* character, int modelType)
 
 void CreateCharacterPointer(CHARACTER* character, int modelType, unsigned char tileX, unsigned char tileY, float yawDeg)
 {
+    // A later slot can be spawned during movement (or between movement and rendering).
+    // Scene/inventory previews own separate objects and must not invalidate the game pool.
+    const auto before = std::less<const CHARACTER*>{};
+    if (CharactersClient && !before(character, CharactersClient) &&
+        before(character, CharactersClient + MAX_CHARACTERS_CLIENT))
+    {
+        frameRoster.Invalidate();
+        // A reused slot must not present the previous occupant's prepared model on an intervening render.
+        characterPreparedPoses[character - CharactersClient].model = nullptr;
+    }
     auto* object = &character->Object;
     ResetSpawnCharacter(character, modelType, tileX, tileY);
     ResetSpawnAnimation(character, object, modelType);
