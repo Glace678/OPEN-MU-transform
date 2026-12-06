@@ -1,0 +1,708 @@
+ENABLE_EDITOR	test_number	registered_test	result	seconds
+OFF	1	client_library_platform_config	Passed	0.01
+OFF	2	client_library_universal_macos_rejected	Passed	0.01
+OFF	3	windows_startup_borderless_fullscreen	Passed	0.01
+OFF	4	arch_core_includes	Passed	0.05
+OFF	5	gamepad_combat_skill_coverage	Passed	0.03
+OFF	6	item explanation supports resized and high-resolution game windows	Passed	0.00
+OFF	7	item explanation retains the four legacy layouts	Passed	0.00
+OFF	8	Text fitting keeps full labels inside both dimensions at supported window scales	Passed	0.00
+OFF	9	Text fitting leaves small labels at their requested font size	Passed	0.00
+OFF	10	Text fitting rejects empty or invalid boxes	Passed	0.00
+OFF	11	shop notices terminate every row in a previously uninitialized buffer	Passed	0.00
+OFF	12	paragraphs cannot write past the remaining rows	Passed	0.00
+OFF	13	pixel wrapping also respects the capacity of each destination row	Passed	0.00
+OFF	14	paragraph delimiters and measured wrapping coexist	Passed	0.00
+OFF	15	empty notices clear the previous contents	Passed	0.00
+OFF	16	an indented long word does not waste a row on an empty prefix	Passed	0.00
+OFF	17	legacy chat indentation only reduces the first line width	Passed	0.00
+OFF	18	a name occupying the first line leaves the message for the next line	Passed	0.00
+OFF	19	a full-width closing stop or an opening quote does not get stranded at a forced CJK break	Passed	0.00
+OFF	20	guards: null or non-positive args return 0	Passed	0.00
+OFF	21	empty string produces one empty line	Passed	0.00
+OFF	22	english: short text fits on one line	Passed	0.00
+OFF	23	english: wraps at space when line overflows	Passed	0.00
+OFF	24	chinese: hard-breaks at character (no spaces)	Passed	0.00
+OFF	25	russian: cyrillic counts as single-width and fits without wrap	Passed	0.00
+OFF	26	russian: wraps at space at the right column count	Passed	0.00
+OFF	27	greek: counts as single-width	Passed	0.00
+OFF	28	hebrew: counts as single-width	Passed	0.00
+OFF	29	japanese: hiragana hard-breaks (full-width)	Passed	0.00
+OFF	30	korean: hangul syllables hard-break (full-width)	Passed	0.00
+OFF	31	full-width latin: counted as 2 cols, hard-breaks	Passed	0.00
+OFF	32	mixed: latin + cyrillic wraps at space (both single-width)	Passed	0.00
+OFF	33	mixed: cyrillic + cjk wraps at space when the cjk char overflows	Passed	0.00
+OFF	34	mixed: latin then cjk hard-breaks at the cjk overflow	Passed	0.00
+OFF	35	mixed: latin word then cjk wraps at the preceding space	Passed	0.00
+OFF	36	long unbroken word hard-breaks	Passed	0.00
+OFF	37	iMaxLine cap is honoured	Passed	0.00
+OFF	38	forward progress: char wider than the line lands on its own row	Passed	0.00
+OFF	39	wrap to width: guards return no lines	Passed	0.00
+OFF	40	wrap to width: text which fits stays on one line	Passed	0.00
+OFF	41	wrap to width: breaks at spaces and drops them	Passed	0.00
+OFF	42	wrap to width: a word wider than the line is broken inside	Passed	0.00
+OFF	43	wrap to width: an own line break starts a new line	Passed	0.00
+OFF	44	wrap to width: legacy three-argument symbol forwards with no inset	Passed	0.00
+OFF	45	wrap to width: explicit inset only reduces the first line	Passed	0.00
+OFF	46	wrap to width: negative inset preserves legacy width	Passed	0.00
+OFF	47	Simplified Chinese translates scheduled event countdowns	Passed	0.08
+OFF	48	Simplified Chinese translates event closures and happy hour	Passed	0.00
+OFF	49	Simplified Chinese translates bracketed map names in invasion notices	Passed	0.00
+OFF	50	Custom and malformed notices remain verbatim	Passed	0.00
+OFF	51	Changing UI locale does not translate English or Traditional Chinese notices	Passed	0.00
+OFF	52	ResxGen exposes the fifteen UI locales and new locales fall back to English	Passed	0.00
+OFF	53	UTF-16LE shop catalog treats CRLF as one delimiter	Passed	0.00
+OFF	54	UTF-16LE shop catalog keeps a CR before a non-LF code unit	Passed	0.00
+OFF	55	particle draw order: reorderable entries are grouped by texture	Passed	0.00
+OFF	56	particle draw order: grouping is stable within a texture	Passed	0.00
+OFF	57	particle draw order: a pinned entry keeps its exact position	Passed	0.00
+OFF	58	particle draw order: nothing is moved across a barrier	Passed	0.00
+OFF	59	particle draw order: each stretch between barriers is grouped independently	Passed	0.00
+OFF	60	particle draw order: an all-pinned sequence is left untouched	Passed	0.00
+OFF	61	particle draw order: barriers at the ends are handled	Passed	0.00
+OFF	62	particle draw order: adjacent barriers do not swallow the stretch between them	Passed	0.00
+OFF	63	particle draw order: degenerate inputs are safe	Passed	0.00
+OFF	64	particle draw order: every particle is drawn exactly once	Passed	0.00
+OFF	65	terrain light rows: nothing is dirty until something marks it	Passed	0.00
+OFF	66	terrain light rows: a marked range becomes one run	Passed	0.00
+OFF	67	terrain light rows: marks land in every buffer and clear independently	Passed	0.00
+OFF	68	terrain light rows: a range crossing the wrap splits into head and tail runs	Passed	0.00
+OFF	69	terrain light rows: negative rows wrap like TERRAIN_INDEX_REPEAT	Passed	0.00
+OFF	70	terrain light rows: an over-wide range collapses to the whole grid	Passed	0.00
+OFF	71	terrain light rows: an inverted range marks nothing	Passed	0.00
+OFF	72	terrain light rows: worst-case fragmentation fits in MaxRuns	Passed	0.00
+OFF	73	terrain light rows: MarkAll dirties every row of every buffer	Passed	0.00
+OFF	74	terrain light rows: out-of-range buffer indices are rejected	Passed	0.00
+OFF	75	terrain light rows: a null or zero-length destination collects nothing	Passed	0.00
+OFF	76	world object records preserve the legacy little-endian layout	Passed	0.00
+OFF	77	truncated world object files fail before any object is created	Passed	0.00
+OFF	78	world object files reject negative counts and skip invalid model indexes	Passed	0.00
+OFF	79	nonfinite world object coordinates cannot enter the renderer	Passed	0.00
+OFF	80	empty world object maps remain valid	Passed	0.00
+OFF	81	world object saves retain the binary layout and actual record count	Passed	0.00
+OFF	82	world object save cannot wrap the signed record count	Passed	0.00
+OFF	83	pet data layout retains the 32-bit file scalars on 64-bit clients	Passed	0.00
+OFF	84	truncated pet data is rejected before allocating or decoding records	Passed	0.00
+OFF	85	invalid pet counts cannot overflow record or payload sizes	Passed	0.00
+OFF	86	terrain mapping preserves both layers and alpha endpoints	Passed	0.00
+OFF	87	every truncated terrain mapping is rejected before output changes	Passed	0.01
+OFF	88	terrain mapping checks destination capacity and permits legacy padding	Passed	0.00
+OFF	89	terrain attributes support byte and little-endian word formats	Passed	0.00
+OFF	90	terrain attributes reject bad headers and incomplete payloads atomically	Passed	0.00
+OFF	91	editor_leak	Passed	0.01
+OFF	92	actual shipped vector faces preserve regional Han and weight with fractional stroke coverage	Passed	0.34
+OFF	93	native widths, line rows and four role sizes fit five real screens and three presets	Passed	0.00
+OFF	94	coverage is multiplied by opacity	Passed	0.00
+OFF	95	 transparent, fading and full ink are monotone	Passed	0.00
+OFF	96	cached widget handles remain valid when the user changes the preset	Passed	0.00
+OFF	97	wrapping preserves explicit UTF-16 pairs and accent clusters on either wchar_t ABI	Passed	0.00
+OFF	98	projected chat balloons wrap original speech and hit the same visible reference rectangle	Passed	0.00
+OFF	99	rotating languages changes regional Han shape but not the packaged font	Passed	0.00
+OFF	100	width, wrapping, accents, surrogate pairs and replacement are OS independent	Passed	0.00
+OFF	101	DIB game path actually measures and paints bundled regular and bold text	Passed	0.00
+OFF	102	compacted atlas rejects missing/invalid directory and bounds	Passed	0.00
+OFF	103	combat and HUD digits use the same font without changing the adjacent sprite artwork	Passed	0.00
+OFF	104	font presets change actual baked glyph metrics without replacing the atlas	Passed	0.00
+OFF	105	missing complete outline package preserves original pixel fallback metrics and paint	Passed	0.13
+OFF	106	FocusRegistry registers valid nodes once per frame	Passed	0.03
+OFF	107	FocusRegistry navigates by direction and geometric proximity	Passed	0.00
+OFF	108	FocusRegistry preserves identity when registration order changes	Passed	0.00
+OFF	109	FocusRegistry falls back near the vanished node	Passed	0.00
+OFF	110	FocusRegistry can seed focus from the pointer position	Passed	0.00
+OFF	111	Display maximum stays distinct from the active refresh and follows monitor changes	Passed	0.00
+OFF	112	Reference movement, interpolation and integer ticks are frame-rate independent	Passed	0.00
+OFF	113	FrameClock keeps an absolute deadline without cumulative drift	Passed	0.00
+OFF	114	FrameClock preserves phase for an ordinary late frame	Passed	0.00
+OFF	115	FrameClock resynchronizes after a stall instead of catch-up rendering	Passed	0.00
+OFF	116	Frame policy reports display, VSync, and background constraints	Passed	0.00
+OFF	117	FrameClock has no long-term drift at every supported fixed rate	Passed	0.00
+OFF	118	Frame policy preserves fractional refresh and only lets VSync cap at the display	Passed	0.00
+OFF	119	One missed deadline does not cause an immediate catch-up render	Passed	0.00
+OFF	120	Legacy pointer geometry retains Win32 widths on LP64 hosts	Passed	0.00
+OFF	121	GamepadMapper emits complete pointer press hold release lifecycle	Passed	0.00
+OFF	122	GamepadMapper uses time based pointer movement	Passed	0.00
+OFF	123	UI pointer fallback accepts either stick without changing world movement	Passed	0.00
+OFF	124	D-pad moves the UI pointer fallback	Passed	0.00
+OFF	125	GamepadMapper requires neutral after focus returns	Passed	0.00
+OFF	126	Suspended input emits pointer releases once	Passed	0.00
+OFF	127	Ownership reset suppresses stale release and requires neutral input	Passed	0.00
+OFF	128	GamepadMapper exposes UI secondary and details actions	Passed	0.00
+OFF	129	Gamepad action aliases preserve matching press hold release edges	Passed	0.00
+OFF	130	Gamepad dead zone boundary remains neutral	Passed	0.00
+OFF	131	Gamepad rebinding swaps occupied controls without conflicts	Passed	0.00
+OFF	132	GamepadMapper follows remapped confirmation control	Passed	0.00
+OFF	133	Configured trigger dead zone affects digital trigger bindings	Passed	0.00
+OFF	134	Legacy handset: Purchase haptic uses two server-result pulses and the specified gap	Passed	0.00
+OFF	135	Concurrent pulses mix by the stronger value on each motor	Passed	0.00
+OFF	136	High frequency events are rate limited and stop clears the queue	Passed	0.00
+OFF	137	Repeated equal-strength hits extend the hardware rumble deadline	Passed	0.00
+OFF	138	UI test feedback cannot override a higher-priority combat event	Passed	0.00
+OFF	139	Disabling a category immediately clears active feedback	Passed	0.00
+OFF	140	Long test pulse is bounded to 500 milliseconds	Passed	0.00
+OFF	141	Server response haptics preserve protocol-specific result codes	Passed	0.00
+OFF	142	Input acknowledgement does not replace combat or transaction feedback	Passed	0.00
+OFF	143	Test pulses bypass category switches but respect the master switch	Passed	0.00
+OFF	144	Every gamepad score reproduces its amplitudes, onsets and rests on a fake output	Passed	0.00
+OFF	145	Boss signature is reserved for a credited local monster kill, not a bystander or PvP	Passed	0.00
+OFF	146	Gaps belong to a phrase	Passed	0.00
+OFF	147	 death interrupts a boss and suppressed events never replay	Passed	0.01
+OFF	148	Crowded fights have a finite on-time and a landmark reserve	Passed	0.01
+OFF	149	No replay after a frame stall or focus stop	Passed	0.00
+OFF	150	 intensity and unsupported pads are respected	Passed	0.00
+OFF	151	Additional gamepad events do not give a touch-only phone new vibrations	Passed	0.00
+OFF	152	Production game classifications follow the local campaign, skill and failed consumption packets	Passed	0.00
+OFF	153	Every present class and active skill binds to an authored controller score	Passed	0.00
+OFF	154	Basic hand, blade, bow, staff, fist and mount paths keep their own hit envelopes	Passed	0.00
+OFF	155	Spells with a shared class or skill ID differ in motors, note count and spacing	Passed	0.00
+OFF	156	Local result correlation isolates class, exact target and impact versus cast	Passed	0.00
+OFF	157	Charge checkpoints, own teleport, and the Dark Raven do not masquerade as ordinary hits	Passed	0.00
+OFF	158	Custom combat phrases reach the same deadline, motor scaling, settings and landmark priority	Passed	0.00
+OFF	159	Immediate controller results replace speculative taps without a ghost pulse	Passed	0.00
+OFF	160	A nearly missed beat is skipped instead of sending a four-millisecond rumble	Passed	0.00
+OFF	161	Boss plus level replaces its last beat in either order without adding motor-on time	Passed	0.00
+OFF	162	Completed streaks do not mask a new local skill on the same target	Passed	0.00
+OFF	163	quick keyboard taps survive an event pump until a game frame consumes them	Passed	0.00
+OFF	164	keyboard modifiers and keypad enter retain fast presses	Passed	0.00
+OFF	165	clearing keyboard presses preserves independent controller keys	Passed	0.00
+OFF	166	unknown keyboard scancodes cannot access outside the input table	Passed	0.00
+OFF	167	touch taps survive the event pump independently of controller keys	Passed	0.00
+OFF	168	held touch buttons persist across frames and cancel without a stray click	Passed	0.00
+OFF	169	touch reset clears both buttons and ignores invalid virtual keys	Passed	0.00
+OFF	170	First-run launcher credentials fit the normal login protocol	Passed	0.00
+OFF	171	Malformed launcher credentials cannot be truncated or injected into login	Passed	0.00
+OFF	172	Local automatic login requires opt-in, saved credentials and literal loopback	Passed	0.00
+OFF	173	Local automatic login waits for selection and a loopback game server	Passed	0.00
+OFF	174	A remote or unsolicited game server address cannot receive automatic credentials	Passed	0.00
+OFF	175	Mobile automatic login accepts only a pinned private IPv4 game server	Passed	0.00
+OFF	176	Cancellation and repeated server addresses do not restart automatic login	Passed	0.00
+OFF	177	single-finger drag preserves the legacy left mouse contract	Passed	0.00
+OFF	178	gesture action batches remain bounded when a caller appends too many actions	Passed	0.00
+OFF	179	right-half double tap casts with the legacy right mouse button	Passed	0.00
+OFF	180	rapid menu taps remain left clicks and cannot cast a skill	Passed	0.00
+OFF	181	multi-touch in a menu cancels its press without world commands	Passed	0.00
+OFF	182	double-tap recognition includes exact time and distance boundaries	Passed	0.00
+OFF	183	touch coordinates are clamped after contact begins	Passed	0.00
+OFF	184	left-handed mode swaps action zones without mirroring pointer coordinates	Passed	0.00
+OFF	185	two-finger gestures cancel held movement without producing a click	Passed	0.00
+OFF	186	system cancellation clears a held touch without clicking	Passed	0.00
+OFF	187	pinch and vertical two-finger motion control camera zoom	Passed	0.00
+OFF	188	three-finger vertical swipes open map and settings	Passed	0.00
+OFF	189	captured item contact never creates primary or secondary mouse edges	Passed	0.00
+OFF	190	second and third contacts cannot turn an item drag into world gestures	Passed	0.00
+OFF	191	captured contact cancellation clears ownership and double tap history	Passed	0.00
+OFF	192	three stationary fingers at different heights do not open map or settings on staggered lift	Passed	0.00
+OFF	193	a round trip drag, long second tap or accepted UI/chord never casts	Passed	0.00
+OFF	194	menu or bottom bar owns the entire contact sequence until all fingers lift	Passed	0.00
+OFF	195	two parallel finger events advance one skill and do not zoom	Passed	0.00
+OFF	196	tap tolerance uses a circular screen-space distance across aspect ratios and buffer scales	Passed	0.00
+OFF	197	per-finger cancellation suppresses residual contacts while a window reset clears all	Passed	0.00
+OFF	198	SDL backend handles virtual input active-device switching and disconnect	Passed	0.01
+OFF	199	Every mapped button trigger and stick activation has input rumble	Passed	0.01
+OFF	200	Gamepad service reports device ownership changes exactly once	Passed	0.00
+OFF	201	Gamepad service suppresses held input until a fresh post-neutral press	Passed	0.00
+OFF	202	Gamepad setting ownership changes suppress held controls without release edges	Passed	0.01
+OFF	203	Real SDL virtual rumble delivers the boss downbeat and rests	Passed	0.00
+OFF	204	 focus prevents a stale final beat	Passed	0.00
+OFF	205	Rejected SDL rumble disables that device until replaced without affecting the next one	Passed	0.00
+OFF	206	Virtual hardware receives different pulses for the same spell on two classes	Passed	0.00
+OFF	207	account portal uses explicit HTTPS origins and bounded view and culture	Passed	0.00
+OFF	208	account portal rejects unsafe and ambiguous origins before opening a browser	Passed	0.00
+OFF	209	only explicit loopback or paired private HTTP portals can carry credentials	Passed	0.00
+OFF	210	wide configuration text is validated without lossy character conversion	Passed	0.00
+OFF	211	merchant uses actual quoted stack price and exact wallet rather than Solo division	Passed	0.00
+OFF	212	merchant prices require matching complete inventory and every item identity byte	Passed	0.00
+OFF	213	malformed and unsupported merchant quotes fail closed without reusing older prices	Passed	0.00
+OFF	214	duplicate slots and repeated item binding cannot install merchant prices	Passed	0.00
+OFF	215	original and Solo stock preserves legacy behavior and session changes clear quotes	Passed	0.00
+OFF	216	replayed quote and unquoted replacement stock cannot revive stale or legacy prices	Passed	0.00
+OFF	217	different merchant slots cannot impersonate the same allocated item key	Passed	0.00
+OFF	218	merchant tax uses exact integer charge and never overflows into a cheap offer	Passed	0.00
+OFF	219	extended item wire length checks truncated option and socket data	Passed	0.00
+OFF	220	existing server tax updates keep active quoted totals current without affecting legacy stock	Passed	0.00
+OFF	221	production OpenMU merchant bytes drive native display and affordability	Passed	0.00
+OFF	222	travel uses the same reported unlock and exact ordinary wallet payment	Passed	0.00
+OFF	223	travel retains legacy required level and expense without an active quote	Passed	0.00
+OFF	224	travel does not apply truncated, duplicate, unsigned overflow, or foreign packets	Passed	0.00
+OFF	225	production server travel bytes set the native wallet and level gates	Passed	0.00
+OFF	226	core_all_locales_pixel_font_coverage	Passed	0.59
+OFF	227	gamepad_playtest	Passed	0.61
+OFF	228	Budgeted ring preserves FIFO and owned bytes over wraps with producer backpressure	Passed	0.01
+OFF	229	A processor can replace a full session mid-drain without processing its detached tail	Passed	0.07
+OFF	230	Byte cap applies before slot cap and teardown wakes a blocked large producer	Passed	0.01
+OFF	231	packet_route_contract	Passed	0.01
+OFF	232	CWin Create scales its actual device hit region for desktop and mobile	Passed	0.00
+OFF	233	CWin accepts the lower login button center at the Android drawable scale	Passed	0.00
+OFF	234	CWin nonuniform keyboard viewport size keeps scene centering in device pixels	Passed	0.00
+OFF	235	CWin recreation applies the new scale exactly once	Passed	0.00
+OFF	236	CWin Create and art size setters use the same device units	Passed	0.00
+OFF	237	CWin description device height is converted before composing an art size	Passed	0.00
+OFF	238	character footer is anchored, compact and aspect-correct after every resize	Passed	0.00
+OFF	239	centered legacy panels keep device-space aspect and half-open pointer bounds	Passed	0.00
+OFF	240	item touch first contact selects without mouse hover or picking on release	Passed	0.00
+OFF	241	item touch 500ms consumption is once only and suppresses primary release	Passed	0.00
+OFF	242	item touch long release works even when no move event or timer frame was delivered	Passed	0.00
+OFF	243	item touch drag threshold begins a real pick before release and cancels consumption	Passed	0.00
+OFF	244	item touch second finger restores a drag without placing or using	Passed	0.00
+OFF	245	item touch release-only movement starts a drag instead of long-press use	Passed	0.00
+OFF	246	item touch cancelled pending gesture never uses or picks an item	Passed	0.00
+OFF	247	item touch stale item key or slot blocks deferred use	Passed	0.00
+OFF	248	item touch popup or interface switch restores a held drag	Passed	0.00
+OFF	249	item touch system cancellation and failed placement restore once	Passed	0.00
+OFF	250	item touch quick slot taps use exactly once without press-and-hold repeats	Passed	0.00
+OFF	251	item touch quick slot movement cancels rather than dragging or casting	Passed	0.00
+OFF	252	item touch long press is elapsed-time based at 30 60 and 120 frames per second	Passed	0.00
+OFF	253	item touch quick slot geometry has four non-overlapping enlarged targets	Passed	0.00
+OFF	254	inventory touch actual control selects first touch without a preexisting hover frame	Passed	0.00
+OFF	255	inventory touch actual control rejects stale keys indices locks repair and hidden owners	Passed	0.00
+OFF	256	inventory touch actual drag duplicates removes before release and restores once	Passed	0.00
+OFF	257	inventory touch failed picked creation preserves the original and cleans the partial pick	Passed	0.00
+OFF	258	inventory touch cancelled drag cannot overwrite a server replacement in its original slot	Passed	0.00
+OFF	259	inventory touch actual action entry consumes or learns but has no right-click fallback	Passed	0.00
+OFF	260	inventory touch actual placement is restricted to unlocked normal inventory	Passed	0.00
+OFF	261	character balloons fit content rather than a 118-art-pixel minimum	Passed	0.00
+OFF	262	long translated character labels cannot overlap adjacent panels	Passed	0.00
+OFF	263	character balloon bounds clamp safely at all viewport edges	Passed	0.00
+OFF	264	message box first touch activates without a preceding hover frame	Passed	0.00
+OFF	265	message box first secondary press and ordinary mouse hover remain supported	Passed	0.00
+OFF	266	message box focus loss or touch cancellation is not a release confirmation	Passed	0.00
+OFF	267	message box release outside and dragging into a button do not confirm	Passed	0.00
+OFF	268	message box replacements cannot inherit the preceding held press	Passed	0.00
+OFF	269	message box newly opened during a held press waits for a new contact	Passed	0.00
+OFF	270	message box creation while idle accepts the genuine first down without an idle update	Passed	0.00
+OFF	271	message box same pump down and up retain both edges and their own coordinates	Passed	0.00
+OFF	272	message box raw bare release never confirms even after owner creation	Passed	0.00
+OFF	273	message box created by a held opener ignores its up and accepts the next contact	Passed	0.00
+OFF	274	message box an old release on creation cannot suppress a new genuine down	Passed	0.00
+OFF	275	message box replacement discards a pending up rather than cascading confirmation	Passed	0.00
+OFF	276	message box focus loss or multitouch cancel discard pending raw confirmation	Passed	0.00
+OFF	277	message box raw outside contact and release outside cannot confirm	Passed	0.00
+OFF	278	message box mobile held latch cannot replay a recorded quick tap	Passed	0.00
+OFF	279	message box bounded raw edges cannot be overwritten by another pump contact	Passed	0.00
+OFF	280	persistent world HUD and rolling notices do not capture player input	Passed	0.00
+OFF	281	always visible message manager blocks only while an actual message exists	Passed	0.00
+OFF	282	menus shops inventories and editable panels still capture world input	Passed	0.00
+OFF	283	persistent skill and party layers block only while their panels are active	Passed	0.00
+OFF	284	read only 3D render layers preserve every registered camera slot	Passed	0.00
+OFF	285	message box manager delivers a coalesced first tap using captured edge coordinates	Passed	0.00
+OFF	286	message box manager does not transfer pending contact to a replacement	Passed	0.00
+OFF	287	message box manager stale queued events cannot target an allocator reused popup	Passed	0.00
+OFF	288	message box manager focus and touch cancellation discard pending confirmation	Passed	0.00
+OFF	289	message box manager ignores a bare release and a held popup opener	Passed	0.01
+OFF	290	message box manager mobile latch and secondary button do not duplicate recorded edges	Passed	0.00
+OFF	291	message box manager cancellation invalidates already queued pointer callbacks	Passed	0.00
+OFF	292	message box manager idle creation with a stale push accepts a new real down	Passed	0.00
+OFF	293	message box manager callback replacement cannot cascade to the same address	Passed	0.00
+OFF	294	physical display presets include the nominal maximum exactly once and never exceed it	Passed	0.01
+OFF	295	each localized label, value, hitbox and binding lives inside a distinct row	Passed	0.00
+OFF	296	navigate past the scroll edge, capture and swap, cancel then restore defaults	Passed	0.00
+OFF	297	a drag previews every change and commits once on release, blur, or close	Passed	0.00
+OFF	298	right-docked side panels stay in their own column with transformed close hotspots	Passed	0.00
+OFF	299	login_resize_state_contract	Passed	0.02
+OFF	300	message_box_pointer_bridge_contract	Passed	0.01
+OFF	301	mobile_item_touch_contract	Passed	0.19
+OFF	302	valid record counts	Passed	0.00
+OFF	303	zero records or zero struct size rejected	Passed	0.00
+OFF	304	record count above the cap rejected	Passed	0.00
+OFF	305	struct size times count overflow rejected	Passed	0.00
+OFF	306	valid file record counts	Passed	0.00
+OFF	307	invalid file record counts	Passed	0.00
+OFF	308	valid monster indices	Passed	0.00
+OFF	309	invalid monster indices	Passed	0.00
+OFF	310	stored counts readable in place	Passed	0.00
+OFF	311	corrupt stored count rejected	Passed	0.00
+OFF	312	appendable positions	Passed	0.00
+OFF	313	full-table position rejected	Passed	0.00
+OFF	314	magic list indices fit the skill table	Passed	0.00
+OFF	315	character client roster guard rejects the -1 miss sentinel and >= capacity	Passed	0.00
+OFF	316	ability helper guard rejects index beyond the 3-slot AbilityTime array	Passed	0.00
+OFF	317	quest index list clamps the server WORD count into the 20-DWORD buffer	Passed	0.00
+OFF	318	dispatch gate: C2 multiplexed packet of only 4 bytes is dropped	Passed	0.00
+OFF	319	dispatch gate: C1 login packet that reads Value needs 5 bytes	Passed	0.00
+OFF	320	dispatch gate: simple opcodes are not over-constrained	Passed	0.00
+OFF	321	dispatch gate: C1 multiplexed packet passes at header+subcode	Passed	0.00
+OFF	322	dispatch gate: subcode expected min sizes protect against truncation	Passed	0.00
+OFF	323	dispatch gate: multiplexed families require the documented sub packet size	Passed	0.00
+OFF	324	dispatch gate: fixed-layout by-server packets require their documented size	Passed	0.00
+OFF	325	lookup contract: miss returns false and out=-1, never out of range	Passed	0.00
+OFF	326	lookup contract: hit returns true and the live slot	Passed	0.00
+OFF	327	base 5-byte packet with no options parses and has no sockets	Passed	0.00
+OFF	328	86-69: flags claim sockets on a 5-byte packet -> no OOB read, sockets dropped	Passed	0.00
+OFF	329	86-69: SocketCount nibble of 15 is clamped to MAX_SOCKETS, valid payload consumed	Passed	0.00
+OFF	330	86-69: socket payload shorter than claimed count is truncated, not read OOB	Passed	0.00
+OFF	331	86-72: out-of-range built Type is rejected, valid Type is accepted	Passed	0.00
+OFF	332	51st line is dropped instead of writing past TextList[50]	Passed	0.00
+OFF	333	over-long row is truncated to 100 and NUL-terminated	Passed	0.00
+OFF	334	SafeTextRowForAppend guards the index and returns nullptr at capacity	Passed	0.00
+OFF	335	85-02 senatus gate/statue wire index is clamped to the arrays	Passed	0.00
+OFF	336	85-03 siege map team byte cannot overrun the 7-slot buffer	Passed	0.00
+OFF	337	85-07 guild DeleteIndex is bounded by the live member count	Passed	0.00
+OFF	338	85-08 personal shop buy rejects the -1 reset shop character index	Passed	0.00
+OFF	339	85-09 chat parameter page respects the value vector, not just the command	Passed	0.00
+OFF	340	A uniform range is reusable only after a positive GPU completion result	Passed	0.00
+OFF	341	A uniform range contains the requested bytes even after a transient map or unmap failure	Passed	0.00
+OFF	342	skipped or interstitial frames cannot consume a screenshot before the last UI batch	Passed	0.00
+OFF	343	texture_hd_remaster_contract	Passed	0.00
+OFF	344	bmd_hd_remaster_contract	Passed	0.04
+OFF	345	hd_remaster_cache_contract	Passed	0.01
+OFF	346	hd_remaster_native_cli	Passed	0.09
+OFF	347	hd_true_remodel_overlay	Passed	0.51
+OFF	348	hd_remaster_native_runtime	Passed	1.57
+OFF	349	bmd_pose_contract	Passed	0.01
+OFF	350	bmd_instance_readback	Passed	0.17
+OFF	351	bmd_shader_transform_feedback	Passed	0.12
+OFF	352	bmd_native_framebuffer_contract	Passed	0.53
+OFF	353	bmd_indexed_geometry_contract	Passed	0.01
+OFF	354	texture_batch_residency_and_order	Passed	0.42
+ON	1	client_library_platform_config	Passed	0.01
+ON	2	client_library_universal_macos_rejected	Passed	0.00
+ON	3	windows_startup_borderless_fullscreen	Passed	0.01
+ON	4	arch_core_includes	Passed	0.05
+ON	5	gamepad_combat_skill_coverage	Passed	0.03
+ON	6	item explanation supports resized and high-resolution game windows	Passed	0.00
+ON	7	item explanation retains the four legacy layouts	Passed	0.00
+ON	8	Text fitting keeps full labels inside both dimensions at supported window scales	Passed	0.00
+ON	9	Text fitting leaves small labels at their requested font size	Passed	0.00
+ON	10	Text fitting rejects empty or invalid boxes	Passed	0.00
+ON	11	shop notices terminate every row in a previously uninitialized buffer	Passed	0.00
+ON	12	paragraphs cannot write past the remaining rows	Passed	0.00
+ON	13	pixel wrapping also respects the capacity of each destination row	Passed	0.00
+ON	14	paragraph delimiters and measured wrapping coexist	Passed	0.00
+ON	15	empty notices clear the previous contents	Passed	0.00
+ON	16	an indented long word does not waste a row on an empty prefix	Passed	0.00
+ON	17	legacy chat indentation only reduces the first line width	Passed	0.00
+ON	18	a name occupying the first line leaves the message for the next line	Passed	0.00
+ON	19	a full-width closing stop or an opening quote does not get stranded at a forced CJK break	Passed	0.00
+ON	20	guards: null or non-positive args return 0	Passed	0.00
+ON	21	empty string produces one empty line	Passed	0.00
+ON	22	english: short text fits on one line	Passed	0.00
+ON	23	english: wraps at space when line overflows	Passed	0.00
+ON	24	chinese: hard-breaks at character (no spaces)	Passed	0.00
+ON	25	russian: cyrillic counts as single-width and fits without wrap	Passed	0.00
+ON	26	russian: wraps at space at the right column count	Passed	0.00
+ON	27	greek: counts as single-width	Passed	0.00
+ON	28	hebrew: counts as single-width	Passed	0.00
+ON	29	japanese: hiragana hard-breaks (full-width)	Passed	0.00
+ON	30	korean: hangul syllables hard-break (full-width)	Passed	0.00
+ON	31	full-width latin: counted as 2 cols, hard-breaks	Passed	0.00
+ON	32	mixed: latin + cyrillic wraps at space (both single-width)	Passed	0.00
+ON	33	mixed: cyrillic + cjk wraps at space when the cjk char overflows	Passed	0.00
+ON	34	mixed: latin then cjk hard-breaks at the cjk overflow	Passed	0.00
+ON	35	mixed: latin word then cjk wraps at the preceding space	Passed	0.00
+ON	36	long unbroken word hard-breaks	Passed	0.00
+ON	37	iMaxLine cap is honoured	Passed	0.00
+ON	38	forward progress: char wider than the line lands on its own row	Passed	0.00
+ON	39	wrap to width: guards return no lines	Passed	0.00
+ON	40	wrap to width: text which fits stays on one line	Passed	0.00
+ON	41	wrap to width: breaks at spaces and drops them	Passed	0.00
+ON	42	wrap to width: a word wider than the line is broken inside	Passed	0.00
+ON	43	wrap to width: an own line break starts a new line	Passed	0.00
+ON	44	wrap to width: legacy three-argument symbol forwards with no inset	Passed	0.00
+ON	45	wrap to width: explicit inset only reduces the first line	Passed	0.00
+ON	46	wrap to width: negative inset preserves legacy width	Passed	0.00
+ON	47	Simplified Chinese translates scheduled event countdowns	Passed	0.09
+ON	48	Simplified Chinese translates event closures and happy hour	Passed	0.00
+ON	49	Simplified Chinese translates bracketed map names in invasion notices	Passed	0.02
+ON	50	Custom and malformed notices remain verbatim	Passed	0.00
+ON	51	Changing UI locale does not translate English or Traditional Chinese notices	Passed	0.00
+ON	52	ResxGen exposes the fifteen UI locales and new locales fall back to English	Passed	0.00
+ON	53	UTF-16LE shop catalog treats CRLF as one delimiter	Passed	0.00
+ON	54	UTF-16LE shop catalog keeps a CR before a non-LF code unit	Passed	0.00
+ON	55	particle draw order: reorderable entries are grouped by texture	Passed	0.00
+ON	56	particle draw order: grouping is stable within a texture	Passed	0.00
+ON	57	particle draw order: a pinned entry keeps its exact position	Passed	0.00
+ON	58	particle draw order: nothing is moved across a barrier	Passed	0.00
+ON	59	particle draw order: each stretch between barriers is grouped independently	Passed	0.00
+ON	60	particle draw order: an all-pinned sequence is left untouched	Passed	0.00
+ON	61	particle draw order: barriers at the ends are handled	Passed	0.00
+ON	62	particle draw order: adjacent barriers do not swallow the stretch between them	Passed	0.01
+ON	63	particle draw order: degenerate inputs are safe	Passed	0.00
+ON	64	particle draw order: every particle is drawn exactly once	Passed	0.00
+ON	65	terrain light rows: nothing is dirty until something marks it	Passed	0.00
+ON	66	terrain light rows: a marked range becomes one run	Passed	0.00
+ON	67	terrain light rows: marks land in every buffer and clear independently	Passed	0.00
+ON	68	terrain light rows: a range crossing the wrap splits into head and tail runs	Passed	0.00
+ON	69	terrain light rows: negative rows wrap like TERRAIN_INDEX_REPEAT	Passed	0.00
+ON	70	terrain light rows: an over-wide range collapses to the whole grid	Passed	0.00
+ON	71	terrain light rows: an inverted range marks nothing	Passed	0.00
+ON	72	terrain light rows: worst-case fragmentation fits in MaxRuns	Passed	0.00
+ON	73	terrain light rows: MarkAll dirties every row of every buffer	Passed	0.00
+ON	74	terrain light rows: out-of-range buffer indices are rejected	Passed	0.00
+ON	75	terrain light rows: a null or zero-length destination collects nothing	Passed	0.00
+ON	76	world object records preserve the legacy little-endian layout	Passed	0.00
+ON	77	truncated world object files fail before any object is created	Passed	0.00
+ON	78	world object files reject negative counts and skip invalid model indexes	Passed	0.00
+ON	79	nonfinite world object coordinates cannot enter the renderer	Passed	0.00
+ON	80	empty world object maps remain valid	Passed	0.00
+ON	81	world object saves retain the binary layout and actual record count	Passed	0.00
+ON	82	world object save cannot wrap the signed record count	Passed	0.00
+ON	83	pet data layout retains the 32-bit file scalars on 64-bit clients	Passed	0.00
+ON	84	truncated pet data is rejected before allocating or decoding records	Passed	0.00
+ON	85	invalid pet counts cannot overflow record or payload sizes	Passed	0.00
+ON	86	terrain mapping preserves both layers and alpha endpoints	Passed	0.00
+ON	87	every truncated terrain mapping is rejected before output changes	Passed	0.01
+ON	88	terrain mapping checks destination capacity and permits legacy padding	Passed	0.00
+ON	89	terrain attributes support byte and little-endian word formats	Passed	0.00
+ON	90	terrain attributes reject bad headers and incomplete payloads atomically	Passed	0.00
+ON	91	actual shipped vector faces preserve regional Han and weight with fractional stroke coverage	Passed	0.00
+ON	92	native widths, line rows and four role sizes fit five real screens and three presets	Passed	0.00
+ON	93	coverage is multiplied by opacity	Passed	0.00
+ON	94	 transparent, fading and full ink are monotone	Passed	0.00
+ON	95	cached widget handles remain valid when the user changes the preset	Passed	0.00
+ON	96	wrapping preserves explicit UTF-16 pairs and accent clusters on either wchar_t ABI	Passed	0.00
+ON	97	projected chat balloons wrap original speech and hit the same visible reference rectangle	Passed	0.00
+ON	98	rotating languages changes regional Han shape but not the packaged font	Passed	0.00
+ON	99	width, wrapping, accents, surrogate pairs and replacement are OS independent	Passed	0.00
+ON	100	DIB game path actually measures and paints bundled regular and bold text	Passed	0.00
+ON	101	compacted atlas rejects missing/invalid directory and bounds	Passed	0.00
+ON	102	combat and HUD digits use the same font without changing the adjacent sprite artwork	Passed	0.00
+ON	103	font presets change actual baked glyph metrics without replacing the atlas	Passed	0.00
+ON	104	missing complete outline package preserves original pixel fallback metrics and paint	Passed	0.00
+ON	105	FocusRegistry registers valid nodes once per frame	Passed	0.07
+ON	106	FocusRegistry navigates by direction and geometric proximity	Passed	0.00
+ON	107	FocusRegistry preserves identity when registration order changes	Passed	0.00
+ON	108	FocusRegistry falls back near the vanished node	Passed	0.00
+ON	109	FocusRegistry can seed focus from the pointer position	Passed	0.00
+ON	110	Display maximum stays distinct from the active refresh and follows monitor changes	Passed	0.00
+ON	111	Reference movement, interpolation and integer ticks are frame-rate independent	Passed	0.00
+ON	112	FrameClock keeps an absolute deadline without cumulative drift	Passed	0.00
+ON	113	FrameClock preserves phase for an ordinary late frame	Passed	0.00
+ON	114	FrameClock resynchronizes after a stall instead of catch-up rendering	Passed	0.00
+ON	115	Frame policy reports display, VSync, and background constraints	Passed	0.00
+ON	116	FrameClock has no long-term drift at every supported fixed rate	Passed	0.00
+ON	117	Frame policy preserves fractional refresh and only lets VSync cap at the display	Passed	0.00
+ON	118	One missed deadline does not cause an immediate catch-up render	Passed	0.00
+ON	119	Legacy pointer geometry retains Win32 widths on LP64 hosts	Passed	0.00
+ON	120	GamepadMapper emits complete pointer press hold release lifecycle	Passed	0.00
+ON	121	GamepadMapper uses time based pointer movement	Passed	0.00
+ON	122	UI pointer fallback accepts either stick without changing world movement	Passed	0.00
+ON	123	D-pad moves the UI pointer fallback	Passed	0.00
+ON	124	GamepadMapper requires neutral after focus returns	Passed	0.00
+ON	125	Suspended input emits pointer releases once	Passed	0.00
+ON	126	Ownership reset suppresses stale release and requires neutral input	Passed	0.00
+ON	127	GamepadMapper exposes UI secondary and details actions	Passed	0.00
+ON	128	Gamepad action aliases preserve matching press hold release edges	Passed	0.00
+ON	129	Gamepad dead zone boundary remains neutral	Passed	0.00
+ON	130	Gamepad rebinding swaps occupied controls without conflicts	Passed	0.00
+ON	131	GamepadMapper follows remapped confirmation control	Passed	0.00
+ON	132	Configured trigger dead zone affects digital trigger bindings	Passed	0.00
+ON	133	Legacy handset: Purchase haptic uses two server-result pulses and the specified gap	Passed	0.00
+ON	134	Concurrent pulses mix by the stronger value on each motor	Passed	0.00
+ON	135	High frequency events are rate limited and stop clears the queue	Passed	0.00
+ON	136	Repeated equal-strength hits extend the hardware rumble deadline	Passed	0.00
+ON	137	UI test feedback cannot override a higher-priority combat event	Passed	0.00
+ON	138	Disabling a category immediately clears active feedback	Passed	0.00
+ON	139	Long test pulse is bounded to 500 milliseconds	Passed	0.00
+ON	140	Server response haptics preserve protocol-specific result codes	Passed	0.00
+ON	141	Input acknowledgement does not replace combat or transaction feedback	Passed	0.00
+ON	142	Test pulses bypass category switches but respect the master switch	Passed	0.00
+ON	143	Every gamepad score reproduces its amplitudes, onsets and rests on a fake output	Passed	0.00
+ON	144	Boss signature is reserved for a credited local monster kill, not a bystander or PvP	Passed	0.00
+ON	145	Gaps belong to a phrase	Passed	0.00
+ON	146	 death interrupts a boss and suppressed events never replay	Passed	0.00
+ON	147	Crowded fights have a finite on-time and a landmark reserve	Passed	0.00
+ON	148	No replay after a frame stall or focus stop	Passed	0.00
+ON	149	 intensity and unsupported pads are respected	Passed	0.00
+ON	150	Additional gamepad events do not give a touch-only phone new vibrations	Passed	0.00
+ON	151	Production game classifications follow the local campaign, skill and failed consumption packets	Passed	0.00
+ON	152	Every present class and active skill binds to an authored controller score	Passed	0.00
+ON	153	Basic hand, blade, bow, staff, fist and mount paths keep their own hit envelopes	Passed	0.00
+ON	154	Spells with a shared class or skill ID differ in motors, note count and spacing	Passed	0.00
+ON	155	Local result correlation isolates class, exact target and impact versus cast	Passed	0.00
+ON	156	Charge checkpoints, own teleport, and the Dark Raven do not masquerade as ordinary hits	Passed	0.00
+ON	157	Custom combat phrases reach the same deadline, motor scaling, settings and landmark priority	Passed	0.00
+ON	158	Immediate controller results replace speculative taps without a ghost pulse	Passed	0.00
+ON	159	A nearly missed beat is skipped instead of sending a four-millisecond rumble	Passed	0.00
+ON	160	Boss plus level replaces its last beat in either order without adding motor-on time	Passed	0.00
+ON	161	Completed streaks do not mask a new local skill on the same target	Passed	0.00
+ON	162	quick keyboard taps survive an event pump until a game frame consumes them	Passed	0.00
+ON	163	keyboard modifiers and keypad enter retain fast presses	Passed	0.00
+ON	164	clearing keyboard presses preserves independent controller keys	Passed	0.00
+ON	165	unknown keyboard scancodes cannot access outside the input table	Passed	0.00
+ON	166	touch taps survive the event pump independently of controller keys	Passed	0.00
+ON	167	held touch buttons persist across frames and cancel without a stray click	Passed	0.00
+ON	168	touch reset clears both buttons and ignores invalid virtual keys	Passed	0.00
+ON	169	First-run launcher credentials fit the normal login protocol	Passed	0.00
+ON	170	Malformed launcher credentials cannot be truncated or injected into login	Passed	0.00
+ON	171	Local automatic login requires opt-in, saved credentials and literal loopback	Passed	0.00
+ON	172	Local automatic login waits for selection and a loopback game server	Passed	0.00
+ON	173	A remote or unsolicited game server address cannot receive automatic credentials	Passed	0.00
+ON	174	Mobile automatic login accepts only a pinned private IPv4 game server	Passed	0.00
+ON	175	Cancellation and repeated server addresses do not restart automatic login	Passed	0.00
+ON	176	single-finger drag preserves the legacy left mouse contract	Passed	0.00
+ON	177	gesture action batches remain bounded when a caller appends too many actions	Passed	0.00
+ON	178	right-half double tap casts with the legacy right mouse button	Passed	0.00
+ON	179	rapid menu taps remain left clicks and cannot cast a skill	Passed	0.00
+ON	180	multi-touch in a menu cancels its press without world commands	Passed	0.00
+ON	181	double-tap recognition includes exact time and distance boundaries	Passed	0.00
+ON	182	touch coordinates are clamped after contact begins	Passed	0.00
+ON	183	left-handed mode swaps action zones without mirroring pointer coordinates	Passed	0.00
+ON	184	two-finger gestures cancel held movement without producing a click	Passed	0.00
+ON	185	system cancellation clears a held touch without clicking	Passed	0.00
+ON	186	pinch and vertical two-finger motion control camera zoom	Passed	0.00
+ON	187	three-finger vertical swipes open map and settings	Passed	0.00
+ON	188	captured item contact never creates primary or secondary mouse edges	Passed	0.00
+ON	189	second and third contacts cannot turn an item drag into world gestures	Passed	0.00
+ON	190	captured contact cancellation clears ownership and double tap history	Passed	0.00
+ON	191	three stationary fingers at different heights do not open map or settings on staggered lift	Passed	0.00
+ON	192	a round trip drag, long second tap or accepted UI/chord never casts	Passed	0.00
+ON	193	menu or bottom bar owns the entire contact sequence until all fingers lift	Passed	0.00
+ON	194	two parallel finger events advance one skill and do not zoom	Passed	0.00
+ON	195	tap tolerance uses a circular screen-space distance across aspect ratios and buffer scales	Passed	0.00
+ON	196	per-finger cancellation suppresses residual contacts while a window reset clears all	Passed	0.00
+ON	197	SDL backend handles virtual input active-device switching and disconnect	Passed	0.00
+ON	198	Every mapped button trigger and stick activation has input rumble	Passed	0.02
+ON	199	Gamepad service reports device ownership changes exactly once	Passed	0.00
+ON	200	Gamepad service suppresses held input until a fresh post-neutral press	Passed	0.00
+ON	201	Gamepad setting ownership changes suppress held controls without release edges	Passed	0.00
+ON	202	Real SDL virtual rumble delivers the boss downbeat and rests	Passed	0.00
+ON	203	 focus prevents a stale final beat	Passed	0.00
+ON	204	Rejected SDL rumble disables that device until replaced without affecting the next one	Passed	0.00
+ON	205	Virtual hardware receives different pulses for the same spell on two classes	Passed	0.00
+ON	206	account portal uses explicit HTTPS origins and bounded view and culture	Passed	0.00
+ON	207	account portal rejects unsafe and ambiguous origins before opening a browser	Passed	0.00
+ON	208	only explicit loopback or paired private HTTP portals can carry credentials	Passed	0.00
+ON	209	wide configuration text is validated without lossy character conversion	Passed	0.00
+ON	210	merchant uses actual quoted stack price and exact wallet rather than Solo division	Passed	0.00
+ON	211	merchant prices require matching complete inventory and every item identity byte	Passed	0.00
+ON	212	malformed and unsupported merchant quotes fail closed without reusing older prices	Passed	0.00
+ON	213	duplicate slots and repeated item binding cannot install merchant prices	Passed	0.00
+ON	214	original and Solo stock preserves legacy behavior and session changes clear quotes	Passed	0.00
+ON	215	replayed quote and unquoted replacement stock cannot revive stale or legacy prices	Passed	0.00
+ON	216	different merchant slots cannot impersonate the same allocated item key	Passed	0.00
+ON	217	merchant tax uses exact integer charge and never overflows into a cheap offer	Passed	0.00
+ON	218	extended item wire length checks truncated option and socket data	Passed	0.00
+ON	219	existing server tax updates keep active quoted totals current without affecting legacy stock	Passed	0.00
+ON	220	production OpenMU merchant bytes drive native display and affordability	Passed	0.00
+ON	221	travel uses the same reported unlock and exact ordinary wallet payment	Passed	0.00
+ON	222	travel retains legacy required level and expense without an active quote	Passed	0.00
+ON	223	travel does not apply truncated, duplicate, unsigned overflow, or foreign packets	Passed	0.00
+ON	224	production server travel bytes set the native wallet and level gates	Passed	0.00
+ON	225	core_all_locales_pixel_font_coverage	Passed	0.65
+ON	226	gamepad_playtest	Passed	0.37
+ON	227	Budgeted ring preserves FIFO and owned bytes over wraps with producer backpressure	Passed	0.01
+ON	228	A processor can replace a full session mid-drain without processing its detached tail	Passed	0.06
+ON	229	Byte cap applies before slot cap and teardown wakes a blocked large producer	Passed	0.01
+ON	230	packet_route_contract	Passed	0.00
+ON	231	CWin Create scales its actual device hit region for desktop and mobile	Passed	0.00
+ON	232	CWin accepts the lower login button center at the Android drawable scale	Passed	0.00
+ON	233	CWin nonuniform keyboard viewport size keeps scene centering in device pixels	Passed	0.00
+ON	234	CWin recreation applies the new scale exactly once	Passed	0.00
+ON	235	CWin Create and art size setters use the same device units	Passed	0.00
+ON	236	CWin description device height is converted before composing an art size	Passed	0.00
+ON	237	character footer is anchored, compact and aspect-correct after every resize	Passed	0.00
+ON	238	centered legacy panels keep device-space aspect and half-open pointer bounds	Passed	0.00
+ON	239	item touch first contact selects without mouse hover or picking on release	Passed	0.00
+ON	240	item touch 500ms consumption is once only and suppresses primary release	Passed	0.00
+ON	241	item touch long release works even when no move event or timer frame was delivered	Passed	0.00
+ON	242	item touch drag threshold begins a real pick before release and cancels consumption	Passed	0.00
+ON	243	item touch second finger restores a drag without placing or using	Passed	0.00
+ON	244	item touch release-only movement starts a drag instead of long-press use	Passed	0.00
+ON	245	item touch cancelled pending gesture never uses or picks an item	Passed	0.00
+ON	246	item touch stale item key or slot blocks deferred use	Passed	0.00
+ON	247	item touch popup or interface switch restores a held drag	Passed	0.00
+ON	248	item touch system cancellation and failed placement restore once	Passed	0.00
+ON	249	item touch quick slot taps use exactly once without press-and-hold repeats	Passed	0.00
+ON	250	item touch quick slot movement cancels rather than dragging or casting	Passed	0.00
+ON	251	item touch long press is elapsed-time based at 30 60 and 120 frames per second	Passed	0.00
+ON	252	item touch quick slot geometry has four non-overlapping enlarged targets	Passed	0.00
+ON	253	inventory touch actual control selects first touch without a preexisting hover frame	Passed	0.00
+ON	254	inventory touch actual control rejects stale keys indices locks repair and hidden owners	Passed	0.00
+ON	255	inventory touch actual drag duplicates removes before release and restores once	Passed	0.00
+ON	256	inventory touch failed picked creation preserves the original and cleans the partial pick	Passed	0.00
+ON	257	inventory touch cancelled drag cannot overwrite a server replacement in its original slot	Passed	0.00
+ON	258	inventory touch actual action entry consumes or learns but has no right-click fallback	Passed	0.00
+ON	259	inventory touch actual placement is restricted to unlocked normal inventory	Passed	0.00
+ON	260	character balloons fit content rather than a 118-art-pixel minimum	Passed	0.00
+ON	261	long translated character labels cannot overlap adjacent panels	Passed	0.00
+ON	262	character balloon bounds clamp safely at all viewport edges	Passed	0.00
+ON	263	message box first touch activates without a preceding hover frame	Passed	0.00
+ON	264	message box first secondary press and ordinary mouse hover remain supported	Passed	0.00
+ON	265	message box focus loss or touch cancellation is not a release confirmation	Passed	0.00
+ON	266	message box release outside and dragging into a button do not confirm	Passed	0.00
+ON	267	message box replacements cannot inherit the preceding held press	Passed	0.00
+ON	268	message box newly opened during a held press waits for a new contact	Passed	0.00
+ON	269	message box creation while idle accepts the genuine first down without an idle update	Passed	0.00
+ON	270	message box same pump down and up retain both edges and their own coordinates	Passed	0.00
+ON	271	message box raw bare release never confirms even after owner creation	Passed	0.00
+ON	272	message box created by a held opener ignores its up and accepts the next contact	Passed	0.00
+ON	273	message box an old release on creation cannot suppress a new genuine down	Passed	0.00
+ON	274	message box replacement discards a pending up rather than cascading confirmation	Passed	0.00
+ON	275	message box focus loss or multitouch cancel discard pending raw confirmation	Passed	0.00
+ON	276	message box raw outside contact and release outside cannot confirm	Passed	0.00
+ON	277	message box mobile held latch cannot replay a recorded quick tap	Passed	0.00
+ON	278	message box bounded raw edges cannot be overwritten by another pump contact	Passed	0.00
+ON	279	persistent world HUD and rolling notices do not capture player input	Passed	0.00
+ON	280	always visible message manager blocks only while an actual message exists	Passed	0.00
+ON	281	menus shops inventories and editable panels still capture world input	Passed	0.00
+ON	282	persistent skill and party layers block only while their panels are active	Passed	0.00
+ON	283	read only 3D render layers preserve every registered camera slot	Passed	0.00
+ON	284	message box manager delivers a coalesced first tap using captured edge coordinates	Passed	0.00
+ON	285	message box manager does not transfer pending contact to a replacement	Passed	0.00
+ON	286	message box manager stale queued events cannot target an allocator reused popup	Passed	0.00
+ON	287	message box manager focus and touch cancellation discard pending confirmation	Passed	0.00
+ON	288	message box manager ignores a bare release and a held popup opener	Passed	0.00
+ON	289	message box manager mobile latch and secondary button do not duplicate recorded edges	Passed	0.00
+ON	290	message box manager cancellation invalidates already queued pointer callbacks	Passed	0.00
+ON	291	message box manager idle creation with a stale push accepts a new real down	Passed	0.00
+ON	292	message box manager callback replacement cannot cascade to the same address	Passed	0.00
+ON	293	physical display presets include the nominal maximum exactly once and never exceed it	Passed	0.00
+ON	294	each localized label, value, hitbox and binding lives inside a distinct row	Passed	0.00
+ON	295	navigate past the scroll edge, capture and swap, cancel then restore defaults	Passed	0.00
+ON	296	a drag previews every change and commits once on release, blur, or close	Passed	0.00
+ON	297	right-docked side panels stay in their own column with transformed close hotspots	Passed	0.00
+ON	298	login_resize_state_contract	Passed	0.02
+ON	299	message_box_pointer_bridge_contract	Passed	0.01
+ON	300	mobile_item_touch_contract	Passed	0.17
+ON	301	valid record counts	Passed	0.00
+ON	302	zero records or zero struct size rejected	Passed	0.00
+ON	303	record count above the cap rejected	Passed	0.00
+ON	304	struct size times count overflow rejected	Passed	0.00
+ON	305	valid file record counts	Passed	0.00
+ON	306	invalid file record counts	Passed	0.00
+ON	307	valid monster indices	Passed	0.00
+ON	308	invalid monster indices	Passed	0.00
+ON	309	stored counts readable in place	Passed	0.00
+ON	310	corrupt stored count rejected	Passed	0.00
+ON	311	appendable positions	Passed	0.00
+ON	312	full-table position rejected	Passed	0.00
+ON	313	magic list indices fit the skill table	Passed	0.00
+ON	314	character client roster guard rejects the -1 miss sentinel and >= capacity	Passed	0.00
+ON	315	ability helper guard rejects index beyond the 3-slot AbilityTime array	Passed	0.00
+ON	316	quest index list clamps the server WORD count into the 20-DWORD buffer	Passed	0.00
+ON	317	dispatch gate: C2 multiplexed packet of only 4 bytes is dropped	Passed	0.00
+ON	318	dispatch gate: C1 login packet that reads Value needs 5 bytes	Passed	0.00
+ON	319	dispatch gate: simple opcodes are not over-constrained	Passed	0.00
+ON	320	dispatch gate: C1 multiplexed packet passes at header+subcode	Passed	0.00
+ON	321	dispatch gate: subcode expected min sizes protect against truncation	Passed	0.00
+ON	322	dispatch gate: multiplexed families require the documented sub packet size	Passed	0.00
+ON	323	dispatch gate: fixed-layout by-server packets require their documented size	Passed	0.00
+ON	324	lookup contract: miss returns false and out=-1, never out of range	Passed	0.00
+ON	325	lookup contract: hit returns true and the live slot	Passed	0.00
+ON	326	base 5-byte packet with no options parses and has no sockets	Passed	0.00
+ON	327	86-69: flags claim sockets on a 5-byte packet -> no OOB read, sockets dropped	Passed	0.00
+ON	328	86-69: SocketCount nibble of 15 is clamped to MAX_SOCKETS, valid payload consumed	Passed	0.00
+ON	329	86-69: socket payload shorter than claimed count is truncated, not read OOB	Passed	0.00
+ON	330	86-72: out-of-range built Type is rejected, valid Type is accepted	Passed	0.00
+ON	331	51st line is dropped instead of writing past TextList[50]	Passed	0.00
+ON	332	over-long row is truncated to 100 and NUL-terminated	Passed	0.00
+ON	333	SafeTextRowForAppend guards the index and returns nullptr at capacity	Passed	0.00
+ON	334	85-02 senatus gate/statue wire index is clamped to the arrays	Passed	0.00
+ON	335	85-03 siege map team byte cannot overrun the 7-slot buffer	Passed	0.00
+ON	336	85-07 guild DeleteIndex is bounded by the live member count	Passed	0.00
+ON	337	85-08 personal shop buy rejects the -1 reset shop character index	Passed	0.00
+ON	338	85-09 chat parameter page respects the value vector, not just the command	Passed	0.00
+ON	339	A uniform range is reusable only after a positive GPU completion result	Passed	0.00
+ON	340	A uniform range contains the requested bytes even after a transient map or unmap failure	Passed	0.00
+ON	341	skipped or interstitial frames cannot consume a screenshot before the last UI batch	Passed	0.00
+ON	342	texture_hd_remaster_contract	Passed	0.00
+ON	343	bmd_hd_remaster_contract	Passed	0.03
+ON	344	hd_remaster_cache_contract	Passed	0.01
+ON	345	hd_remaster_native_cli	Passed	0.26
+ON	346	hd_true_remodel_overlay	Passed	0.51
+ON	347	hd_remaster_native_runtime	Passed	1.21
+ON	348	bmd_pose_contract	Passed	0.01
+ON	349	bmd_instance_readback	Passed	0.17
+ON	350	bmd_shader_transform_feedback	Passed	0.18
+ON	351	bmd_native_framebuffer_contract	Passed	0.49
+ON	352	bmd_indexed_geometry_contract	Passed	0.01
+ON	353	texture_batch_residency_and_order	Passed	0.22
