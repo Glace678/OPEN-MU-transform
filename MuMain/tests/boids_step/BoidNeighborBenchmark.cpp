@@ -75,6 +75,8 @@ void LegacyMoveBoid(OBJECT* o, int slot, OBJECT* neighbors, int count)
         TurnAngle(static_cast<int>(o->Angle[2]), desiredHeading, static_cast<int>(o->Gravity)));
 }
 
+BoidTurn referenceTurn = LegacyMoveBoid;
+
 void InitActors(Actors& actors)
 {
     for (auto& school : actors)
@@ -121,6 +123,11 @@ double Time(Actors& actors, void (*turn)(OBJECT*, int, OBJECT*, int))
 }
 }
 
+void SetBoidBenchmarkReference(BoidTurn turn)
+{
+    referenceTurn = turn;
+}
+
 void* CreateBoidBenchmarkFixture()
 {
     auto* fixture = new Actors;
@@ -137,7 +144,7 @@ void StepBoidBenchmarkFixture(void* fixture, bool legacy, float frameScale)
 {
     const float saved = FPS_ANIMATION_FACTOR;
     FPS_ANIMATION_FACTOR = legacy ? frameScale : 1.f;
-    MoveActors(*static_cast<Actors*>(fixture), legacy ? LegacyMoveBoid : MoveBoid);
+    MoveActors(*static_cast<Actors*>(fixture), legacy ? referenceTurn : MoveBoid);
     FPS_ANIMATION_FACTOR = saved;
 }
 

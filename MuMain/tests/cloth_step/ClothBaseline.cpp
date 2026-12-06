@@ -13,6 +13,7 @@
 #include <time.h>
 
 #ifdef MU_CLOTH_HAS_ARCHIVE
+void ArchivedMoveBoid(OBJECT*, int, OBJECT*, int);
 void* NewLegacyCloth(OBJECT&, DWORD);
 void DeleteLegacyCloth(void*);
 bool StepLegacyCloth(void*);
@@ -116,6 +117,7 @@ float Compare(CPhysicsCloth& current, void* old)
 int RunClothBenchmark(int rate)
 {
     if (rate < 25 || rate > 1000) return 2;
+    SetBoidBenchmarkReference(ArchivedMoveBoid);
     constexpr int samples = 5;
     std::array<double, samples> before{}, after{}, cpuBefore{}, cpuAfter{};
     std::size_t oldAllocations = 0, newAllocations = 0;

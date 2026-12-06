@@ -16,7 +16,8 @@ add_executable(cloth_fixed_step_native ClothFixedStep.cpp ClothBaseline.cpp Clot
 target_link_libraries(cloth_fixed_step_native PRIVATE MuClient::MuClient)
 add_test(NAME cloth_fixed_step_native COMMAND cloth_fixed_step_native)
 if(MU_CLOTH_REFERENCE_DIR)
-    add_library(cloth_reference OBJECT "${MU_CLOTH_REFERENCE_DIR}/PhysicsManager.cpp" LegacyAdapter.cpp)
+    add_library(cloth_reference OBJECT
+        "${MU_CLOTH_REFERENCE_DIR}/PhysicsManager.cpp" "${MU_CLOTH_REFERENCE_DIR}/ArchivedBoid.cpp" LegacyAdapter.cpp)
     target_include_directories(cloth_reference BEFORE PRIVATE "${MU_CLOTH_REFERENCE_DIR}")
     target_link_libraries(cloth_reference PRIVATE MuClient)
     foreach(type IN ITEMS CPhysicsVertex CPhysicsCollision CPhysicsColSphere CPhysicsCloth CPhysicsClothMesh
