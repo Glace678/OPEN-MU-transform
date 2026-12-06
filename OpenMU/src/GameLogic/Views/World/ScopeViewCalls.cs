@@ -3,6 +3,11 @@ namespace MUnique.OpenMU.GameLogic.Views.World;
 
 public static class ScopeViewCalls
 {
+    private const string ClosedWriter = "Writing is not allowed after writer was completed";
+
+    /// <summary>Returns a stable one-entity input for async fan-out to multiple views.</summary>
+    public static IReadOnlyList<T> One<T>(T value) where T : class => ScopeSingleton<T>.Of(value);
+
     /// <summary>Invokes an installed view with explicit state and the normal disconnect/error policy.</summary>
     public static async ValueTask InvokeAsync<TView, TState>(
         this IWorldObserver observer, TState state, Func<TView, TState, ValueTask> invoke)
@@ -17,7 +22,7 @@ public static class ScopeViewCalls
         {
             await invoke(view, state).ConfigureAwait(false);
         }
-        catch (InvalidOperationException ex) when (ex.Message.StartsWith("Writing is not allowed after writer was completed"))
+        catch (InvalidOperationException ex) when (ex.Message.StartsWith(ClosedWriter, StringComparison.Ordinal))
         {
             // The receiving connection has already been closed.
         }

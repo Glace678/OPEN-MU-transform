@@ -2,12 +2,14 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// Chunk post-scope metadata using a byte-sized record count.
 namespace MUnique.OpenMU.GameServer.RemoteView.PlayerShop;
 
 using System.Runtime.InteropServices;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.Views;
 using MUnique.OpenMU.GameLogic.Views.PlayerShop;
+using MUnique.OpenMU.GameServer.RemoteView.World;
 using MUnique.OpenMU.Network;
 using MUnique.OpenMU.Network.Packets.ServerToClient;
 using MUnique.OpenMU.PlugIns;
@@ -30,40 +32,33 @@ public class ShowShopsOfPlayersPlugIn : IShowShopsOfPlayersPlugIn
     public ShowShopsOfPlayersPlugIn(RemotePlayer player) => this._player = player;
 
     /// <inheritdoc />
-    public async ValueTask ShowShopsOfPlayersAsync(ICollection<Player> playersWithShop)
+    public ValueTask ShowShopsOfPlayersAsync(ICollection<Player> playersWithShop)
     {
-        var connection = this._player.Connection;
-        if (connection is null)
+        return this._player.Connection is { } connection
+            ? ScopeFrames.ChunksAsync(connection, playersWithShop, byte.MaxValue, this._player, Write, true)
+            : ValueTask.CompletedTask;
+    }
+
+    private static int Write(IConnection connection, IReadOnlyList<Player> values, int first, int count,
+        RemotePlayer viewer)
+    {
+        int bytes = PlayerShopsRef.GetRequiredSize(count);
+        var span = connection.Output.GetSpan(bytes)[..bytes];
+        span.Clear();
+        var frame = new PlayerShopsRef(span) { ShopCount = (byte)count };
+        for (int i = 0; i < count; i++)
         {
-            return;
-        }
-
-        int Write()
-        {
-            var size = PlayerShopsRef.GetRequiredSize(playersWithShop.Count);
-            var span = connection.Output.GetSpan(size)[..size];
-            var packet = new PlayerShopsRef(span)
+            var player = values[first + i];
+            if (player.SelectedCharacter?.StoreName is not { } name || player.ShopStorage is null)
             {
-                ShopCount = (byte)playersWithShop.Count,
-            };
-
-            int i = 0;
-            foreach (var shopPlayer in playersWithShop)
-            {
-                var shopBlock = packet[i];
-                if (shopPlayer.ShopStorage is not null
-                    && shopPlayer.SelectedCharacter?.StoreName is { } storeName)
-                {
-                    shopBlock.PlayerId = shopPlayer.GetId(this._player);
-                    shopBlock.StoreName = storeName;
-                }
-
-                i++;
+                continue;
             }
 
-            return size;
+            var row = frame[i];
+            row.PlayerId = player.GetId(viewer);
+            row.StoreName = name;
         }
 
-        await connection.SendAsync(Write).ConfigureAwait(false);
+        return bytes;
     }
 }

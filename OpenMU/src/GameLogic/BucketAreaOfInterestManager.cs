@@ -59,8 +59,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         await change.PublishAsync(obj).ConfigureAwait(false);
         if (change.Present && obj is IObservable observable)
         {
-            await observable.ForEachWorldObserverAsync<IObjectMovedPlugIn>(p => p.ObjectMovedAsync(obj, moveType), true)
-                .ConfigureAwait(false);
+            await ScopeMovement.SendAsync(observable, obj, moveType, change.TeleportArrivals).ConfigureAwait(false);
         }
     }
 
@@ -129,7 +128,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             this._members[obj] = next;
         }
 
-        var batch = this.BuildVisibilityChanges(obj, previous, next);
+        var batch = this.BuildVisibilityChanges(obj, previous, next, move, out var teleportArrivals);
 
         if (obj is IBucketMapObserver viewer)
         {
@@ -137,7 +136,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
                 .ToArray(), previous is null, ref batch);
         }
 
-        return new(batch, previous, next, next is not null, notifyPosition);
+        return new(batch, previous, next, next is not null, notifyPosition, teleportArrivals);
     }
 
     private ValueTask Apply(ILocateable obj, Point target, MoveType? move, bool remove)
@@ -232,7 +231,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
     }
 
     internal readonly record struct Change(AoiDelivery? Batch, Bucket<ILocateable>? Old, Bucket<ILocateable>? Next,
-        bool Present, bool NotifyPosition)
+        bool Present, bool NotifyPosition, HashSet<IWorldObserver>? TeleportArrivals = null)
     {
         internal async ValueTask PublishAsync(ILocateable obj)
         {
@@ -260,8 +259,10 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
     }
 
     private AoiDelivery? BuildVisibilityChanges(
-        ILocateable obj, Bucket<ILocateable>? previous, Bucket<ILocateable>? next)
+        ILocateable obj, Bucket<ILocateable>? previous, Bucket<ILocateable>? next, MoveType? move,
+        out HashSet<IWorldObserver>? teleportArrivals)
     {
+        teleportArrivals = null;
         AoiDelivery? batch = null;
         var oldViews = previous is null ? null : this._watchers.GetValueOrDefault(previous);
         var newViews = next is null ? null : this._watchers.GetValueOrDefault(next);
@@ -283,6 +284,10 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
                 if (!(oldViews?.Contains(view) ?? false))
                 {
                     PostMovement(ref batch, view, obj, true);
+                    if (move == MoveType.Teleport && view is IWorldObserver observer)
+                    {
+                        (teleportArrivals ??= new(ReferenceEqualityComparer.Instance)).Add(observer);
+                    }
                 }
             }
         }

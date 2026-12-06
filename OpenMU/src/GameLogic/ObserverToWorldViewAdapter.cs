@@ -12,7 +12,7 @@ using MUnique.OpenMU.GameLogic.Views.World;
 /// <summary>Adapts atomic map scope changes to the recipient's protocol and observable edges.</summary>
 public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObserver
 {
-    private readonly HashSet<ILocateable> _observingObjects = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ILocateable, GameMap?> _observingObjects = new(ReferenceEqualityComparer.Instance);
     private readonly IWorldObserver _adaptee;
     private readonly ScopeMailbox _mailbox;
     private readonly ScopeViewDelta _delta = new();
@@ -65,7 +65,7 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
         // The mailbox is the sole writer: this non-awaiting section commits both halves together.
         try
         {
-            this.CollectDepartures(notice.Left);
+            this.CollectDepartures(notice);
             this.CollectArrivals(notice);
             await this._delta.SyncEdgesAsync(this._adaptee).ConfigureAwait(false);
             if (!notice.Silent && this.OnMap(notice.Map))
@@ -92,12 +92,17 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
 
     private bool OnMap(GameMap? map) => map is null || this._adaptee is not Player p || ReferenceEquals(p.CurrentMap, map);
 
-    private void CollectDepartures(IReadOnlyList<ILocateable> objects)
+    private void CollectDepartures(ScopeNotice notice)
     {
-        for (int i = 0; i < objects.Count; i++)
+        for (int i = 0; i < notice.Left.Count; i++)
         {
-            var item = objects[i];
-            if (!ReferenceEquals(item, this._adaptee) && this._observingObjects.Remove(item))
+            var item = notice.Left[i];
+            if (ReferenceEquals(item, this._adaptee) || !this._observingObjects.TryGetValue(item, out var knownMap))
+            {
+                continue;
+            }
+
+            if ((notice.Map is null || knownMap == notice.Map) && this._observingObjects.Remove(item))
             {
                 this._delta.Remove(item);
             }
@@ -120,7 +125,7 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
                 continue;
             }
 
-            if (this._observingObjects.Add(item))
+            if (this._observingObjects.TryAdd(item, notice.Map))
             {
                 this._delta.Add(item);
             }
@@ -129,9 +134,9 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
 
     private async ValueTask ClearEdgesAsync()
     {
-        foreach (var item in this._observingObjects)
+        foreach (var item in this._observingObjects.Keys)
         {
-            if (item is not IObservable target || (ReferenceEquals(item, this._adaptee) && !this.IsDisposing))
+            if (item is not IObservable target || ReferenceEquals(item, this._adaptee))
             {
                 continue;
             }
@@ -146,11 +151,11 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
             }
         }
 
-        bool keepSelf = !this.IsDisposing && this._adaptee is ILocateable self && this._observingObjects.Contains(self);
+        // The self reverse edge spans map changes; the client still needs a fresh self row on re-entry.
         this._observingObjects.Clear();
-        if (keepSelf)
+        if (this.IsDisposing && this._adaptee is IObservable self)
         {
-            this._observingObjects.Add((ILocateable)this._adaptee);
+            await self.RemoveObserverAsync(this._adaptee).ConfigureAwait(false);
         }
     }
 }

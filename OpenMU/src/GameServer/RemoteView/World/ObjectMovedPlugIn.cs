@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// Dispatch normal movement and legacy teleport refreshes without per-recipient capture closures.
 namespace MUnique.OpenMU.GameServer.RemoteView.World;
 
 using System.Buffers;
@@ -60,19 +61,17 @@ public class ObjectMovedPlugIn : IObjectMovedPlugIn
                 break;
 
             case MoveType.Teleport when obj is Player movedPlayer && movedPlayer != this._player:
-                await this._player.InvokeViewPlugInAsync<INewPlayersInScopePlugIn>(p => p.NewPlayersInScopeAsync(
-                    movedPlayer.GetAsEnumerable(), false)).ConfigureAwait(false);
-                await this._player.InvokeViewPlugInAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(
-                    movedPlayer, movedPlayer, TeleportTargetNumber, true)).ConfigureAwait(false);
+                await this._player.InvokeAsync<INewPlayersInScopePlugIn, Player>(movedPlayer,
+                    static (p, v) => p.NewPlayersInScopeAsync(ScopeViewCalls.One(v), false)).ConfigureAwait(false);
+                await this.TeleportEffectAsync(movedPlayer).ConfigureAwait(false);
                 break;
 
             case MoveType.Teleport when obj is NonPlayerCharacter movedNpc:
-                await this._player.InvokeViewPlugInAsync<INewNpcsInScopePlugIn>(p => p.NewNpcsInScopeAsync(
-                    movedNpc.GetAsEnumerable(), false)).ConfigureAwait(false);
+                await this._player.InvokeAsync<INewNpcsInScopePlugIn, NonPlayerCharacter>(movedNpc,
+                    static (p, v) => p.NewNpcsInScopeAsync(ScopeViewCalls.One(v), false)).ConfigureAwait(false);
                 if (movedNpc is Monster monster)
                 {
-                    await this._player.InvokeViewPlugInAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(
-                        monster, monster, TeleportTargetNumber, true)).ConfigureAwait(false);
+                    await this.TeleportEffectAsync(monster).ConfigureAwait(false);
                 }
 
                 break;
@@ -86,6 +85,16 @@ public class ObjectMovedPlugIn : IObjectMovedPlugIn
                 break;
         }
     }
+
+    /// <inheritdoc/>
+    public ValueTask EnteredByTeleportAsync(ILocateable entity)
+        => entity is IAttacker attacker && entity is IAttackable
+            ? this.TeleportEffectAsync(attacker)
+            : ValueTask.CompletedTask;
+
+    private ValueTask TeleportEffectAsync(IAttacker attacker)
+        => this._player.InvokeAsync<IShowSkillAnimationPlugIn, IAttacker>(attacker,
+            static (p, a) => p.ShowSkillAnimationAsync(a, a as IAttackable, TeleportTargetNumber, true));
 
     /// <summary>
     /// Sends the network message.

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// Extended clients accept individual character frames with a 27-byte appearance and one effect-count byte.
 namespace MUnique.OpenMU.GameServer.RemoteView.World;
 
 using System.Runtime.InteropServices;
@@ -53,13 +54,9 @@ public class NewPlayersInScopeExtendedPlugIn : NewPlayersInScopePlugIn, INewPlay
         int Write()
         {
             var appearanceSerializer = this.Player.AppearanceSerializer;
-            Span<byte> activeEffects = stackalloc byte[newPlayer.MagicEffectList.VisibleEffects.Count];
-            for (int i = 0; i < activeEffects.Length && i < newPlayer.MagicEffectList.VisibleEffects.Count; i++)
-            {
-                activeEffects[i] = (byte)newPlayer.MagicEffectList.VisibleEffects[i].Id;
-            }
-
-            var requiredSize = AddCharacterToScopeExtendedRef.GetRequiredSize(appearanceSerializer.NeededSpace + activeEffects.Length + 1);
+            var activeEffects = newPlayer.MagicEffectList.VisibleEffects;
+            int count = Math.Min(byte.MaxValue, activeEffects.Count);
+            int requiredSize = AddCharacterToScopeExtendedRef.GetRequiredSize(appearanceSerializer.NeededSpace + count + 1);
 
             var span = connection.Output.GetSpan(requiredSize)[..requiredSize];
             var packet = new AddCharacterToScopeExtendedRef(span);
@@ -93,10 +90,10 @@ public class NewPlayersInScopeExtendedPlugIn : NewPlayersInScopePlugIn, INewPlay
             appearanceSerializer.WriteAppearanceData(packet.AppearanceAndEffects, newPlayer.AppearanceData, true);
 
             var effectsStartIndex = appearanceSerializer.NeededSpace;
-            packet.AppearanceAndEffects[effectsStartIndex] = (byte)activeEffects.Length;
-            for (int e = 0; e < activeEffects.Length; ++e)
+            packet.AppearanceAndEffects[effectsStartIndex] = (byte)count;
+            for (int e = 0; e < count; ++e)
             {
-                packet.AppearanceAndEffects[effectsStartIndex + 1 + e] = activeEffects[e];
+                packet.AppearanceAndEffects[effectsStartIndex + 1 + e] = (byte)activeEffects[e].Id;
             }
 
             return span.Length;

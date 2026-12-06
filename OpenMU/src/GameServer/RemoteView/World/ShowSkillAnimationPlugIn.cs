@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// Skill effects keep the target high bit only for applied effects.
 namespace MUnique.OpenMU.GameServer.RemoteView.World;
 
 using System.Runtime.InteropServices;
@@ -48,7 +49,7 @@ public class ShowSkillAnimationPlugIn : IShowSkillAnimationPlugIn
     }
 
     /// <inheritdoc/>
-    public async ValueTask ShowSkillAnimationAsync(IAttacker attacker, IAttackable? target, short skillNumber, bool effectApplied)
+    public ValueTask ShowSkillAnimationAsync(IAttacker attacker, IAttackable? target, short skillNumber, bool effectApplied)
     {
         if (skillNumber == ForceWaveSkillId)
         {
@@ -56,23 +57,27 @@ public class ShowSkillAnimationPlugIn : IShowSkillAnimationPlugIn
         }
 
         var playerId = attacker.GetId(this._player);
-        var targetId = target is { } t ? (effectApplied ? (ushort)(t.GetId(this._player) | 0x8000) : t.GetId(this._player)) : (ushort)0;
+        var targetId = target.GetId(this._player);
+        if (target is not null && effectApplied)
+        {
+            targetId |= 0x8000;
+        }
         var skillId = NumberConversionExtensions.ToUnsigned(skillNumber);
-        await this._player.Connection.SendSkillAnimationAsync(skillId, playerId, targetId).ConfigureAwait(false);
+        return this._player.Connection.SendSkillAnimationAsync(skillId, playerId, targetId);
     }
 
     /// <inheritdoc/>
-    public async ValueTask ShowComboAnimationAsync(IAttacker attacker, IAttackable? target)
+    public ValueTask ShowComboAnimationAsync(IAttacker attacker, IAttackable? target)
     {
         var playerId = attacker.GetId(this._player);
         var targetId = ((IIdentifiable?)target ?? attacker).GetId(this._player);
-        await this._player.Connection.SendSkillAnimationAsync(ComboSkillId, playerId, targetId).ConfigureAwait(false);
+        return this._player.Connection.SendSkillAnimationAsync(ComboSkillId, playerId, targetId);
     }
 
     /// <inheritdoc />
-    public async ValueTask ShowNovaStartAsync(IAttacker attacker)
+    public ValueTask ShowNovaStartAsync(IAttacker attacker)
     {
         var playerId = attacker.GetId(this._player);
-        await this._player.Connection.SendSkillAnimationAsync(NovaStartSkillId, playerId, 0).ConfigureAwait(false);
+        return this._player.Connection.SendSkillAnimationAsync(NovaStartSkillId, playerId, 0);
     }
 }
