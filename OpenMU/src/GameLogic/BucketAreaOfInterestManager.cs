@@ -23,6 +23,9 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
     private readonly Dictionary<ILocateable, Bucket<ILocateable>> _members = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Bucket<ILocateable>, HashSet<IBucketMapObserver>> _watchers = new();
 
+    private readonly Dictionary<IBucketMapObserver, Bucket<ILocateable>[]> _watched = new(
+        ReferenceEqualityComparer.Instance);
+
     internal BucketAreaOfInterestManager(int chunkSize) =>
         this._map = new(0x100, true, chunkSize / 2, chunkSize);
 
@@ -94,6 +97,12 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             return default; // a newer walk or teleport superseded this request while waiting
         }
 
+        if (move.HasValue && obj is IBucketMapObserver moving && ScopeMailbox.TryGet(moving, out var owner)
+            && !owner!.Owns(this))
+        {
+            return default;
+        }
+
         var next = remove ? null : this._map[target];
         bool notifyPosition = false;
         if (move.HasValue && move != MoveType.Walk)
@@ -111,12 +120,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             return new(null, null, null, next is not null, notifyPosition);
         }
 
-        if (obj is IHasBucketInformation info)
-        {
-            info.OldBucket = previous;
-            info.NewBucket = next;
-        }
-
+        bool resetPrior = this.RecordBucket(obj, previous, next);
         previous?.Erase(obj);
         next?.Insert(obj);
         if (next is null)
@@ -133,10 +137,43 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         if (obj is IBucketMapObserver viewer)
         {
             this.UpdateSubscriptions(viewer, remove ? [] : this._map.GetBucketsInRange(target, viewer.InfoRange)
-                .ToArray(), previous is null, ref batch);
+                .ToArray(), previous is null, resetPrior, ref batch);
         }
 
         return new(batch, previous, next, next is not null, notifyPosition, teleportArrivals);
+    }
+
+    private bool RecordBucket(ILocateable obj, Bucket<ILocateable>? previous, Bucket<ILocateable>? next)
+    {
+        if (obj is not IHasBucketInformation info)
+        {
+            return false;
+        }
+
+        if (obj is not IBucketMapObserver viewer || !ScopeMailbox.TryGet(viewer, out var mailbox))
+        {
+            info.OldBucket = previous;
+            info.NewBucket = next;
+            return false;
+        }
+
+        lock (viewer.ObservingBuckets)
+        {
+            bool resetPrior = previous is null && mailbox!.Bind(this);
+            if (!mailbox!.Owns(this))
+            {
+                return false;
+            }
+
+            info.OldBucket = previous;
+            info.NewBucket = next;
+            if (next is null)
+            {
+                mailbox.Unbind(this);
+            }
+
+            return resetPrior;
+        }
     }
 
     private ValueTask Apply(ILocateable obj, Point target, MoveType? move, bool remove)
@@ -151,53 +188,37 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
     }
 
     private void UpdateSubscriptions(IBucketMapObserver viewer, Bucket<ILocateable>[] next, bool initial,
-        ref AoiDelivery? batch)
+        bool resetPrior, ref AoiDelivery? batch)
     {
+        var prior = this._watched.GetValueOrDefault(viewer) ?? [];
         var watching = viewer.ObservingBuckets;
         ScopeBucketItems departures = default;
         ScopeBucketItems arrivals = default;
         lock (watching)
         {
-            for (int i = watching.Count - 1; i >= 0; i--)
+            bool current = !ScopeMailbox.TryGet(viewer, out var binding) || binding!.Owns(this);
+            if (initial && current)
             {
-                var bucket = watching[i];
-                if (Array.IndexOf(next, bucket) >= 0)
-                {
-                    continue;
-                }
-
-                watching.RemoveAt(i);
-                if (this._watchers.TryGetValue(bucket, out var observers) && observers.Remove(viewer)
-                    && observers.Count == 0)
-                {
-                    this._watchers.Remove(bucket);
-                }
-
-                departures.Add(bucket.Snapshot());
+                watching.Clear();
             }
 
-            foreach (var bucket in next)
-            {
-                if (watching.Contains(bucket))
-                {
-                    continue;
-                }
+            this.LeaveBuckets(viewer, prior, next, ref departures);
+            this.EnterBuckets(viewer, prior, next, current, ref arrivals);
+        }
 
-                watching.Add(bucket);
-                if (!this._watchers.TryGetValue(bucket, out var observers))
-                {
-                    this._watchers.Add(bucket, observers = new(ReferenceEqualityComparer.Instance));
-                }
-
-                observers.Add(viewer);
-                arrivals.Add(bucket.Snapshot());
-            }
+        if (next.Length == 0)
+        {
+            this._watched.Remove(viewer);
+        }
+        else
+        {
+            this._watched[viewer] = next;
         }
 
         var exclude = initial ? null : viewer as ILocateable;
         var left = departures.Finish(exclude);
         var entered = arrivals.Finish(exclude);
-        if (left.Count == 0 && entered.Count == 0)
+        if (!resetPrior && left.Count == 0 && entered.Count == 0)
         {
             return;
         }
@@ -206,7 +227,9 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         if (ScopeMailbox.TryGet(viewer, out var mailbox))
         {
             var map = (viewer as ILocateable)?.CurrentMap;
-            mailbox!.Post(batch, new(left, entered, map, Silent: next.Length == 0));
+            var notice = new ScopeNotice(left, entered, map, Silent: next.Length == 0,
+                ResetPrior: resetPrior, Origin: this);
+            mailbox!.Post(batch, notice);
             return;
         }
 
@@ -219,6 +242,52 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         if (entered is { Count: > 0 })
         {
             batch.Post(viewer, AoiDelivery.Kind.Entered, group: [.. entered]);
+        }
+    }
+
+    private void LeaveBuckets(IBucketMapObserver viewer, Bucket<ILocateable>[] prior, Bucket<ILocateable>[] next,
+        ref ScopeBucketItems departures)
+    {
+        for (int i = prior.Length - 1; i >= 0; i--)
+        {
+            var bucket = prior[i];
+            if (Array.IndexOf(next, bucket) >= 0)
+            {
+                continue;
+            }
+
+            viewer.ObservingBuckets.Remove(bucket);
+            if (this._watchers.TryGetValue(bucket, out var watchers) && watchers.Remove(viewer) && watchers.Count == 0)
+            {
+                this._watchers.Remove(bucket);
+            }
+
+            departures.Add(bucket.Snapshot());
+        }
+    }
+
+    private void EnterBuckets(IBucketMapObserver viewer, Bucket<ILocateable>[] prior, Bucket<ILocateable>[] next,
+        bool current, ref ScopeBucketItems arrivals)
+    {
+        foreach (var bucket in next)
+        {
+            if (Array.IndexOf(prior, bucket) >= 0)
+            {
+                continue;
+            }
+
+            if (current)
+            {
+                viewer.ObservingBuckets.Add(bucket);
+            }
+
+            if (!this._watchers.TryGetValue(bucket, out var watchers))
+            {
+                this._watchers.Add(bucket, watchers = new(ReferenceEqualityComparer.Instance));
+            }
+
+            watchers.Add(viewer);
+            arrivals.Add(bucket.Snapshot());
         }
     }
 
@@ -264,7 +333,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             {
                 if (!(newViews?.Contains(view) ?? false))
                 {
-                    PostMovement(ref batch, view, obj, false);
+                    this.PostMovement(ref batch, view, obj, false);
                 }
             }
         }
@@ -278,7 +347,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
                     continue;
                 }
 
-                PostMovement(ref batch, view, obj, true);
+                this.PostMovement(ref batch, view, obj, true);
                 if (move == MoveType.Teleport && view is IWorldObserver observer)
                 {
                     (teleportArrivals ??= new(ReferenceEqualityComparer.Instance)).Add(observer);
@@ -289,7 +358,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         return batch;
     }
 
-    private static void PostMovement(ref AoiDelivery? batch, IBucketMapObserver viewer, ILocateable obj, bool added)
+    private void PostMovement(ref AoiDelivery? batch, IBucketMapObserver viewer, ILocateable obj, bool added)
     {
         batch ??= new();
         if (!ScopeMailbox.TryGet(viewer, out var mailbox))
@@ -300,7 +369,9 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 
         var items = ScopeSingleton<ILocateable>.Of(obj);
         var map = (viewer as ILocateable)?.CurrentMap;
-        var notice = added ? new ScopeNotice([], items, map, Fresh: true) : new ScopeNotice(items, [], map);
+        var notice = added
+            ? new ScopeNotice([], items, map, Fresh: true, Origin: this)
+            : new ScopeNotice(items, [], map, Origin: this);
         mailbox!.Post(batch, notice);
     }
 }

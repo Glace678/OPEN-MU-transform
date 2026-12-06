@@ -1,12 +1,14 @@
 // Force interleaving of clear, real map re-entry, activity/visibility changes, and competing bucket movement.
 namespace MUnique.OpenMU.Tests;
 
+using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.Attributes;
 using MUnique.OpenMU.GameLogic.NPC;
 using MUnique.OpenMU.GameLogic.Views.World;
 using MUnique.OpenMU.GameServer.RemoteView;
+using MUnique.OpenMU.Network.Packets.ServerToClient;
 using MUnique.OpenMU.Pathfinding;
 using Nito.AsyncEx;
 
@@ -62,6 +64,8 @@ public sealed class ScopeLifecycleStressTests
     private static async Task MovePlayerAsync(RemotePlayer player, GameMap first, GameMap second)
     {
         var gate = new AsyncLock();
+        var visibility = new SimpleElement(0, AggregateType.AddRaw);
+        player.Attributes!.AddElement(visibility, Stats.IsInvisible);
         for (int step = 0; step < 5000; step++)
         {
             var map = player.CurrentMap!;
@@ -75,7 +79,9 @@ public sealed class ScopeLifecycleStressTests
             }
             else if (step % 11 == 0)
             {
-                player.Attributes![Stats.IsInvisible] = player.IsInvisible ? 0 : 1;
+                bool previous = player.IsInvisible;
+                visibility.Value = previous ? 0 : 1;
+                Assert.That(player.IsInvisible, Is.Not.EqualTo(previous));
                 await map.RespawnAsync(player);
             }
             else
@@ -108,19 +114,51 @@ public sealed class ScopeLifecycleStressTests
     }
 
     [Test]
-    public async Task StaleOldMapCannotPublishAcrossCompletedClearAsync()
+    public async Task DelayedOldMapRemovalCannotDetachNewBucketsOrPublishOldIdsAsync()
     {
         var scene = new ScopeFanoutScene();
         var (viewer, sink) = await scene.PlayerAsync(new(15, 40), true);
+        var oldNpc = await scene.MonsterAsync(new(15, 40));
+        Assert.That(oldNpc.Observers.Contains(viewer), Is.True);
+        var next = new GameMap(new GameMapDefinition(), TimeSpan.FromHours(1), 8);
+        viewer.SetCurrentMapSilently(next);
+        await next.AddAsync(viewer);
+        var fresh = new NonPlayerCharacter(new(), new(), next) { Position = new(15, 40) };
+        await next.AddAsync(fresh);
+        Assert.That(oldNpc.Observers.Contains(viewer), Is.False, "The new binding already cleaned old reverse edges.");
+        var buckets = viewer.ObservingBuckets.ToArray();
+        sink.Take();
+        var oldDropIn = await scene.MonsterAsync(new(15, 40));
+        await scene.Map.RemoveAsync(viewer);
+        Assert.That(sink.Take(), Is.Empty, "Old map sent a stale enter/leave after the new binding.");
+        Assert.That(oldDropIn.Observers.Contains(viewer), Is.False);
+        Assert.That(fresh.Observers.Contains(viewer), Is.True);
+        Assert.That(viewer.ObservingBuckets.ToArray(), Is.EquivalentTo(buckets));
+        Assert.That(viewer.NewBucket, Is.Not.Null);
+        await next.RemoveAsync(viewer);
+        Assert.That(fresh.Observers, Is.Empty);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task StaleOldMapCannotPublishAcrossCompletedClearAsync(bool departing)
+    {
+        var scene = new ScopeFanoutScene();
+        var (viewer, sink) = await scene.PlayerAsync(new((byte)(departing ? 16 : 15), 40), true);
         var npc = await scene.MonsterAsync(new(24, 40));
         sink.Take();
         var output = await sink.OutputLock.LockAsync();
-        var move = scene.Map.MoveAsync(viewer, new(16, 40), new AsyncLock(), MoveType.Instant).AsTask();
+        var target = new Point((byte)(departing ? 15 : 16), 40);
+        var move = scene.Map.MoveAsync(viewer, target, new AsyncLock(), MoveType.Instant).AsTask();
         var clear = viewer.ClearObservingObjectsListAsync().AsTask();
         Assert.That(clear.IsCompleted, Is.False);
         output.Dispose();
         await Task.WhenAll(move, clear).WaitAsync(TimeSpan.FromSeconds(10));
-        sink.Take();
+        var raced = ScopeWireContractTests.Split(sink.Take());
+        Assert.That(raced.Any(f => f[0] == 0xC2 && f[3] == AddNpcsToScopeRef.Code), Is.False,
+            "The queued old NPC frame must be rejected after acquiring the writer lock.");
+        Assert.That(raced.Any(f => f[0] == 0xC1 && f[2] == MapObjectOutOfScopeRef.Code), Is.False,
+            "The old-map departure must not enter a remapped connection.");
         await viewer.LocateableRemovedAsync(npc);
         Assert.That(sink.Take(), Is.Empty, "Duplicate old-map leave after the generation barrier.");
         Assert.That(npc.Observers.Contains(viewer), Is.False);

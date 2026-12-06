@@ -12,10 +12,11 @@ using MUnique.OpenMU.GameLogic.Views.World;
 /// <summary>Adapts atomic map scope changes to the recipient's protocol and observable edges.</summary>
 public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObserver
 {
-    private readonly Dictionary<ILocateable, GameMap?> _observingObjects = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ILocateable, object?> _observingObjects = new(ReferenceEqualityComparer.Instance);
     private readonly IWorldObserver _adaptee;
     private readonly ScopeMailbox _mailbox;
     private readonly ScopeViewDelta _delta = new();
+    private ScopeWriteFence? _writeFence;
 
     /// <summary>Initializes the recipient and the distance covered by its observed buckets.</summary>
     public ObserverToWorldViewAdapter(IWorldObserver adaptee, int infoRange)
@@ -49,10 +50,11 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
 
     internal ValueTask ClearObservingObjectsListAsync() => this._mailbox.Submit(new([], [], Clear: true));
 
-    internal async ValueTask DeliverAsync(ScopeNotice notice)
+    internal async ValueTask DeliverAsync(ScopeNotice notice, long generation)
     {
         if (notice.Clear)
         {
+            this._writeFence = null;
             await this.ClearEdgesAsync().ConfigureAwait(false);
             return;
         }
@@ -65,11 +67,17 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
         // The mailbox is the sole writer: this non-awaiting section commits both halves together.
         try
         {
+            if (notice.ResetPrior && this.OnMap(notice))
+            {
+                await this.ClearEdgesAsync().ConfigureAwait(false);
+            }
+
             this.CollectDepartures(notice);
             this.CollectArrivals(notice);
             await this._delta.SyncEdgesAsync(this._adaptee).ConfigureAwait(false);
-            if (!notice.Silent && this.OnMap(notice.Map))
+            if (!notice.Silent && this.OnMap(notice))
             {
+                using var fence = this.WriteFence(notice, generation).Enter();
                 await this._delta.PublishAsync(this._adaptee, notice.Fresh).ConfigureAwait(false);
             }
         }
@@ -90,8 +98,25 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
     private static IReadOnlyList<ILocateable> Snapshot(IEnumerable<ILocateable> source)
         => source as ILocateable[] ?? source.ToArray();
 
-    private bool OnMap(GameMap? map)
-        => map is null || this._adaptee is not Player p || ReferenceEquals(p.CurrentMap, map);
+    private ScopeWriteFence WriteFence(ScopeNotice notice, long generation)
+    {
+        if (this._writeFence?.Matches(notice, generation) != true)
+        {
+            this._writeFence = new(this._adaptee, this._mailbox, notice.Map, notice.Origin, generation);
+        }
+
+        return this._writeFence;
+    }
+
+    private bool OnMap(ScopeNotice notice)
+    {
+        if (notice.Origin is { } origin && !this._mailbox.Owns(origin))
+        {
+            return false;
+        }
+
+        return notice.Map is null || this._adaptee is not Player p || ReferenceEquals(p.CurrentMap, notice.Map);
+    }
 
     private void CollectDepartures(ScopeNotice notice)
     {
@@ -103,7 +128,9 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
                 continue;
             }
 
-            if ((notice.Map is null || knownMap == notice.Map) && this._observingObjects.Remove(item))
+            var source = (object?)notice.Origin ?? notice.Map;
+            if ((source is null || knownMap is null || ReferenceEquals(knownMap, source))
+                && this._observingObjects.Remove(item))
             {
                 this._delta.Remove(item);
             }
@@ -112,7 +139,7 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
 
     private void CollectArrivals(ScopeNotice notice)
     {
-        if (!this.OnMap(notice.Map))
+        if (!this.OnMap(notice))
         {
             return;
         }
@@ -126,7 +153,7 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
                 continue;
             }
 
-            if (this._observingObjects.TryAdd(item, notice.Map))
+            if (this._observingObjects.TryAdd(item, (object?)notice.Origin ?? notice.Map))
             {
                 this._delta.Add(item);
             }

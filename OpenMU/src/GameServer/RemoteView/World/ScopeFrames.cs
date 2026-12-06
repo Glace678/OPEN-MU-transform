@@ -2,6 +2,7 @@
 // A static builder receives its state explicitly; all output obeys the normal connection writer lock.
 namespace MUnique.OpenMU.GameServer.RemoteView.World;
 
+using MUnique.OpenMU.GameLogic.Views.World;
 using MUnique.OpenMU.Network;
 
 internal static class ScopeFrames
@@ -23,7 +24,8 @@ internal static class ScopeFrames
         }
 
         using var guard = await connection.OutputLock.LockAsync().ConfigureAwait(false);
-        if (!connection.Connected)
+        if (!connection.Connected || (ScopeViewCalls.StaleRecipient is RemotePlayer stale
+            && ReferenceEquals(stale.Connection, connection)))
         {
             return;
         }
@@ -61,19 +63,33 @@ internal sealed class ScopeScratch<T> : List<T>, IDisposable
     [ThreadStatic]
     private static ScopeScratch<T>? _available;
 
+    [ThreadStatic]
+    private static int _availableCount;
+
+    private ScopeScratch<T>? _next;
+
     internal static ScopeScratch<T> Rent()
     {
         var list = _available;
-        _available = null;
-        return list ?? new();
+        if (list is null)
+        {
+            return new();
+        }
+
+        _available = list._next;
+        list._next = null;
+        _availableCount--;
+        return list;
     }
 
     public void Dispose()
     {
         this.Clear();
-        if (this.Capacity <= 1024)
+        if (this.Capacity <= 1024 && _availableCount < 4)
         {
+            this._next = _available;
             _available = this;
+            _availableCount++;
         }
     }
 }

@@ -6,7 +6,8 @@ using System.Runtime.CompilerServices;
 
 internal readonly record struct ScopeNotice(
     IReadOnlyList<ILocateable> Left, IReadOnlyList<ILocateable> Entered, GameMap? Map = null,
-    bool Fresh = false, bool Clear = false, bool Silent = false);
+    bool Fresh = false, bool Clear = false, bool Silent = false, bool ResetPrior = false,
+    BucketAreaOfInterestManager? Origin = null);
 
 internal sealed class ScopeMailbox : IBucketMapObserver
 {
@@ -14,6 +15,7 @@ internal sealed class ScopeMailbox : IBucketMapObserver
     private readonly ObserverToWorldViewAdapter _owner;
     private readonly Queue<(ScopeNotice Notice, long Generation)> _notices = new();
     private long _generation;
+    private BucketAreaOfInterestManager? _origin;
 
     internal ScopeMailbox(ObserverToWorldViewAdapter owner, IWorldObserver recipient)
     {
@@ -31,6 +33,20 @@ internal sealed class ScopeMailbox : IBucketMapObserver
     internal static bool TryGet(IBucketMapObserver recipient, out ScopeMailbox? mailbox)
         => Attached.TryGetValue(recipient, out mailbox);
 
+    internal long Generation => System.Threading.Volatile.Read(ref this._generation);
+
+    internal bool Owns(BucketAreaOfInterestManager origin)
+        => ReferenceEquals(System.Threading.Volatile.Read(ref this._origin), origin);
+
+    internal bool Bind(BucketAreaOfInterestManager origin)
+    {
+        var prior = System.Threading.Interlocked.Exchange(ref this._origin, origin);
+        return prior is not null && !ReferenceEquals(prior, origin);
+    }
+
+    internal void Unbind(BucketAreaOfInterestManager origin)
+        => System.Threading.Interlocked.CompareExchange(ref this._origin, null, origin);
+
     internal ValueTask Submit(ScopeNotice notice)
     {
         var delivery = new AoiDelivery();
@@ -44,7 +60,7 @@ internal sealed class ScopeMailbox : IBucketMapObserver
         {
             if (notice.Clear)
             {
-                this._generation++;
+                System.Threading.Interlocked.Increment(ref this._generation);
             }
 
             this._notices.Enqueue((notice, this._generation));
@@ -57,6 +73,7 @@ internal sealed class ScopeMailbox : IBucketMapObserver
     public ValueTask NewLocateablesInScopeAsync(IEnumerable<ILocateable> unused)
     {
         ScopeNotice notice;
+        long generation;
         lock (this._notices)
         {
             var pending = this._notices.Dequeue();
@@ -66,9 +83,10 @@ internal sealed class ScopeMailbox : IBucketMapObserver
             }
 
             notice = pending.Notice;
+            generation = pending.Generation;
         }
 
-        return this._owner.DeliverAsync(notice);
+        return this._owner.DeliverAsync(notice, generation);
     }
 
     public ValueTask LocateableAddedAsync(ILocateable item) => this._owner.LocateableAddedAsync(item);

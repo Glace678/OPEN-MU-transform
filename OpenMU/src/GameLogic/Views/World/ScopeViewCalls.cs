@@ -6,6 +6,9 @@ public static class ScopeViewCalls
 {
     private const string ClosedWriter = "Writing is not allowed after writer was completed";
 
+    /// <summary>Gets the obsolete scope recipient in this callback, if it crossed a map/clear barrier.</summary>
+    public static IWorldObserver? StaleRecipient => ScopeWriteFence.StaleRecipient;
+
     /// <summary>Returns a stable one-entity input for async fan-out to multiple views.</summary>
     public static IReadOnlyList<T> One<T>(T value) where T : class => ScopeSingleton<T>.Of(value);
 
@@ -14,7 +17,7 @@ public static class ScopeViewCalls
         this IWorldObserver observer, TState state, Func<TView, TState, ValueTask> invoke)
         where TView : class, IViewPlugIn
     {
-        if (observer.ViewPlugIns.GetPlugIn<TView>() is not { } view)
+        if (ReferenceEquals(StaleRecipient, observer) || observer.ViewPlugIns.GetPlugIn<TView>() is not { } view)
         {
             return;
         }
