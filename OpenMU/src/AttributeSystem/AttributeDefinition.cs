@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 标识与运行时槽提示成对发布。配置层可以替换 Id；已挂载属性仍以挂载时的 GUID 定位。
 namespace MUnique.OpenMU.AttributeSystem;
 
 /// <summary>
@@ -10,6 +11,10 @@ namespace MUnique.OpenMU.AttributeSystem;
 /// </summary>
 public class AttributeDefinition : IEquatable<AttributeDefinition>
 {
+    private static readonly AttributeIdentity EmptyIdentity = new(Guid.Empty);
+    private volatile AttributeIdentity _identity = EmptyIdentity;
+    private long _maximumBits = -1;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="AttributeDefinition"/> class.
     /// </summary>
@@ -33,7 +38,11 @@ public class AttributeDefinition : IEquatable<AttributeDefinition>
     /// <summary>
     /// Gets or sets the identifier.
     /// </summary>
-    public Guid Id { get; set; }
+    public Guid Id
+    {
+        get => this._identity.Id;
+        set => this._identity = value == Guid.Empty ? EmptyIdentity : new AttributeIdentity(value);
+    }
 
     /// <summary>
     /// Gets or sets the designation.
@@ -48,7 +57,40 @@ public class AttributeDefinition : IEquatable<AttributeDefinition>
     /// <summary>
     /// Gets or sets the maximum value of this attribute, if the value should be capped.
     /// </summary>
-    public float? MaximumValue { get; set; }
+    public float? MaximumValue
+    {
+        get
+        {
+            var bits = System.Threading.Volatile.Read(ref this._maximumBits);
+            return bits < 0 ? null : BitConverter.UInt32BitsToSingle((uint)bits);
+        }
+
+        set
+        {
+            long bits = value is { } limit ? BitConverter.SingleToUInt32Bits(limit) : -1L;
+            System.Threading.Volatile.Write(ref this._maximumBits, bits);
+        }
+    }
+
+    internal AttributeIdentity Identity => this._identity;
+
+    internal float LimitLookup(float value)
+    {
+        var bits = System.Threading.Volatile.Read(ref this._maximumBits);
+        if (bits < 0)
+        {
+            return value;
+        }
+
+        var limit = BitConverter.UInt32BitsToSingle((uint)bits);
+        return value > limit ? limit : value;
+    }
+
+    internal float LimitStat(float value)
+    {
+        var bits = System.Threading.Volatile.Read(ref this._maximumBits);
+        return bits < 0 ? value : Math.Min(BitConverter.UInt32BitsToSingle((uint)bits), value);
+    }
 
     /// <summary>
     /// Implements the operator ==.

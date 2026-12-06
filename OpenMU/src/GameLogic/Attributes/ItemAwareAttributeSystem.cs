@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 新加入的可组合属性由基类挂接，构造尾部只补挂原始属性，避免同一事件订阅两次。
 namespace MUnique.OpenMU.GameLogic.Attributes;
 
 using MUnique.OpenMU.AttributeSystem;
@@ -21,11 +22,12 @@ public sealed class ItemAwareAttributeSystem : AttributeSystem, IDisposable
     public ItemAwareAttributeSystem(Account account, Character character, GameConfiguration gameConfiguration)
         : base(
             character.Attributes.Concat(account.Attributes),
-            character.CharacterClass!.BaseAttributeValues.Concat(SoloBalance.GetComposableBaseAttributes(gameConfiguration)),
+            character.CharacterClass!.BaseAttributeValues.Concat(
+                SoloBalance.GetComposableBaseAttributes(gameConfiguration)),
             character.CharacterClass.AttributeCombinations.Concat(gameConfiguration.GlobalAttributeCombinations))
     {
         this.ItemPowerUps = new Dictionary<Item, IReadOnlyList<PowerUpWrapper>>();
-        foreach (var attribute in this)
+        foreach (var attribute in character.Attributes.Concat(account.Attributes))
         {
             this.OnAttributeAdded(attribute);
         }

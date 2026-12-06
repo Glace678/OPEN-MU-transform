@@ -2,15 +2,17 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 装备包装器把真实依赖接到统一变化图；释放时先从角色卸载，再断开输入。
 namespace MUnique.OpenMU.GameLogic.Attributes;
 
+using System.Threading;
 using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.DataModel.Attributes;
 
 /// <summary>
 /// A wrapper class which adapts power ups to <see cref="IElement"/> instances.
 /// </summary>
-public sealed class PowerUpWrapper : IElement, IDisposable
+public sealed class PowerUpWrapper : IElement, IDisposable, IGraphElement
 {
     private readonly IElement _element;
 
@@ -31,17 +33,27 @@ public sealed class PowerUpWrapper : IElement, IDisposable
         this._parentAttribute = attributeHolder.GetComposableAttribute(targetAttribute);
         if (this._parentAttribute is null)
         {
-            throw new ArgumentException($"Target attribute [{targetAttribute}] is not composable", nameof(targetAttribute));
+            throw new ArgumentException(
+                $"Target attribute [{targetAttribute}] is not composable", nameof(targetAttribute));
         }
 
         this._element = element;
         this._aggregateType = aggregateType;
+        this.Changes = new ChangeNode(this, forwardedInput: element);
+        this.Changes.Connect(element);
         this._parentAttribute.AddElement(this);
-        this._element.ValueChanged += this.OnValueChanged;
     }
 
     /// <inheritdoc/>
-    public event EventHandler? ValueChanged;
+    public event EventHandler? ValueChanged
+    {
+        add => this.Changes.Observe(value);
+        remove => this.Changes.Ignore(value);
+    }
+
+    ChangeNode IGraphElement.Changes => this.Changes;
+
+    private ChangeNode Changes { get; }
 
     /// <inheritdoc/>
     public float Value => this._element.Value;
@@ -54,7 +66,7 @@ public sealed class PowerUpWrapper : IElement, IDisposable
     /// </summary>
     /// <param name="powerUpDef">The power up definition.</param>
     /// <param name="attributeHolder">The attribute holder.</param>
-    /// <param name="aggregateType">The specific aggregate type. If not specified, the aggregate type of the <paramref name="powerUpDef"/>'s constant value will be used.</param>
+    /// <param name="aggregateType">Optional override of the power-up definition's aggregate type.</param>
     /// <returns>The elements which represent the power-up.</returns>
     public static IEnumerable<PowerUpWrapper> CreateByPowerUpDefinition(PowerUpDefinition powerUpDef,
         AttributeSystem attributeHolder, AggregateType? aggregateType = null)
@@ -63,7 +75,7 @@ public sealed class PowerUpWrapper : IElement, IDisposable
         {
             yield return new PowerUpWrapper(
                 powerUpDef.Boost.ConstantValue,
-                powerUpDef.TargetAttribute ?? throw Error.NotInitializedProperty(powerUpDef, nameof(PowerUpDefinition.TargetAttribute)),
+                GetTarget(powerUpDef),
                 attributeHolder,
                 aggregateType);
         }
@@ -75,7 +87,7 @@ public sealed class PowerUpWrapper : IElement, IDisposable
                 var aggregType = powerUpDef.Boost?.ConstantValue?.AggregateType ?? AggregateType.AddRaw;
                 yield return new PowerUpWrapper(
                     attributeHolder.CreateRelatedAttribute(relationship, attributeHolder, aggregType),
-                    powerUpDef.TargetAttribute ?? throw Error.NotInitializedProperty(powerUpDef, nameof(PowerUpDefinition.TargetAttribute)),
+                    GetTarget(powerUpDef),
                     attributeHolder,
                     aggregateType);
             }
@@ -85,23 +97,25 @@ public sealed class PowerUpWrapper : IElement, IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
-        if (this._parentAttribute != null)
+        var parent = Interlocked.Exchange(ref this._parentAttribute, null);
+        if (parent is null)
         {
-            this._parentAttribute.RemoveElement(this);
-            this.ValueChanged = null;
-            this._parentAttribute = null;
-            this._element.ValueChanged -= this.OnValueChanged;
+            return;
         }
+
+        parent.RemoveElement(this);
+        this.Changes.ClearObservers();
+        this.Changes.Disconnect(this._element);
     }
 
     /// <inheritdoc/>
     public override string? ToString()
     {
-        return $"{this._parentAttribute?.Definition.Designation}: {this._element}{(this._aggregateType is { } aggreg ? $"->({aggreg})" : string.Empty)}";
+        var suffix = this._aggregateType is { } aggregate ? $"->({aggregate})" : string.Empty;
+        return $"{this._parentAttribute?.Definition.Designation}: {this._element}{suffix}";
     }
 
-    private void OnValueChanged(object? sender, EventArgs eventArgs)
-    {
-        this.ValueChanged?.Invoke(sender, eventArgs);
-    }
+    private static AttributeDefinition GetTarget(PowerUpDefinition definition)
+        => definition.TargetAttribute ?? throw Error.NotInitializedProperty(
+            definition, nameof(definition.TargetAttribute));
 }

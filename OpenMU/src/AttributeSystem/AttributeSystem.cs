@@ -2,42 +2,34 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 战斗读路径只读取槽位与已发布值。结构写与回调分开；批量装配先收集变化，再向观察者派发。
 namespace MUnique.OpenMU.AttributeSystem;
 
 using System.Collections;
+using System.Runtime.CompilerServices;
 
 /// <summary>
 /// The attribute system which holds all attributes of a character.
 /// </summary>
 public class AttributeSystem : IAttributeSystem, IEnumerable<IAttribute>
 {
-    private readonly IDictionary<AttributeDefinition, IAttribute> _attributes = new Dictionary<AttributeDefinition, IAttribute>();
-
-    /// <summary>
-    /// Synchronizes every access to <see cref="_attributes"/>. The dictionary is read on the game logic
-    /// thread (damage calculations, stat lookups) while an attribute can be removed from a thread pool
-    /// thread when a magic effect expires on its timer (see <see cref="RemoveElement"/>). Concurrent
-    /// mutation of a plain <see cref="Dictionary{TKey,TValue}"/> during reads is undefined - wrong
-    /// results, exceptions, or an infinite spin inside a resizing lookup. Only the dictionary operations
-    /// are guarded; element aggregation and value-changed dispatch run outside this lock, so it never
-    /// nests into another attribute system's lock and cannot deadlock.
-    /// </summary>
-    private readonly object _attributesLock = new();
+    private readonly AttributeTable _table = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AttributeSystem" /> class.
     /// </summary>
-    /// <param name="statAttributes">The stat attributes. These attributes are added just as-is and are not wrapped by a <see cref="ComposableAttribute"/>.</param>
-    /// <param name="baseAttributes">The initial base attributes. These attributes contain the base values which will be wrapped by a <see cref="ComposableAttribute"/>, so additional elements can contribute to the attributes value. Instead of providing them here, you could also add them to the system by calling <see cref="AddElement"/> later.</param>
-    /// <param name="attributeRelationships">The initial attribute relationships. Instead of providing them here, you could also add them to the system by calling <see cref="AddAttributeRelationship(AttributeRelationship, IAttributeSystem, AggregateType)"/> later.</param>
+    /// <param name="statAttributes">Writable stats stored without wrapping.</param>
+    /// <param name="baseAttributes">Starting values for composable attributes.</param>
+    /// <param name="attributeRelationships">Directed relationships between attributes.</param>
     public AttributeSystem(IEnumerable<IAttribute> statAttributes, IEnumerable<IAttribute> baseAttributes,
         IEnumerable<AttributeRelationship> attributeRelationships)
     {
         foreach (var statAttribute in statAttributes)
         {
-            this._attributes.Add(statAttribute.Definition, statAttribute);
+            this._table.Add(statAttribute);
         }
 
+        using var update = this.BeginUpdate();
         foreach (var baseAttribute in baseAttributes)
         {
             this.AddElement(baseAttribute, baseAttribute.Definition);
@@ -58,6 +50,9 @@ public class AttributeSystem : IAttributeSystem, IEnumerable<IAttribute>
     }
 
     /// <inheritdoc/>
+    public IDisposable BeginUpdate() => AttributeUpdate.Open();
+
+    /// <inheritdoc/>
     public void AddAttributeRelationship(AttributeRelationship relationship, IAttributeSystem sourceAttributeHolder,
         AggregateType aggregateType)
     {
@@ -72,7 +67,7 @@ public class AttributeSystem : IAttributeSystem, IEnumerable<IAttribute>
     /// Creates the related attribute.
     /// </summary>
     /// <param name="relationship">The relationship.</param>
-    /// <param name="sourceAttributeHolder">The source attribute holder. This may be the attribute system of another player.</param>
+    /// <param name="sourceAttributeHolder">The source system, possibly another character.</param>
     /// <param name="aggregateType">Type of the aggregate.</param>
     /// <returns>
     /// The newly created relationship element.
@@ -80,12 +75,9 @@ public class AttributeSystem : IAttributeSystem, IEnumerable<IAttribute>
     public IElement CreateRelatedAttribute(AttributeRelationship relationship, IAttributeSystem sourceAttributeHolder,
         AggregateType aggregateType)
     {
-        var inputElements = new[] { sourceAttributeHolder.GetOrCreateAttribute(relationship.GetInputAttribute()) };
-        return new AttributeRelationshipElement(inputElements, relationship.GetOperandElement(sourceAttributeHolder),
-            relationship.InputOperator)
-        {
-            AggregateType = aggregateType,
-        };
+        var input = sourceAttributeHolder.GetOrCreateAttribute(relationship.GetInputAttribute());
+        var operand = relationship.GetOperandElement(sourceAttributeHolder);
+        return AttributeRelationshipElement.FromSingleInput(input, operand, relationship.InputOperator, aggregateType);
     }
 
     /// <summary>
@@ -96,18 +88,7 @@ public class AttributeSystem : IAttributeSystem, IEnumerable<IAttribute>
     /// <returns>The success.</returns>
     public bool SetStatAttribute(AttributeDefinition? attributeDefinition, float newValue)
     {
-        if (attributeDefinition is null)
-        {
-            return false;
-        }
-
-        IAttribute? attribute;
-        lock (this._attributesLock)
-        {
-            this._attributes.TryGetValue(attributeDefinition, out attribute);
-        }
-
-        if (attribute is StatAttribute statAttribute)
+        if (this._table.Find(attributeDefinition) is StatAttribute statAttribute)
         {
             statAttribute.Value = newValue;
 
@@ -128,78 +109,41 @@ public class AttributeSystem : IAttributeSystem, IEnumerable<IAttribute>
     }
 
     /// <inheritdoc/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float GetValueOfAttribute(AttributeDefinition? attributeDefinition)
     {
-        var element = this.GetAttribute(attributeDefinition);
-        if (element != null)
+        var attribute = this._table.Find(attributeDefinition);
+        if (attribute is null)
         {
-            var actualDefinition = (element as BaseAttribute)?.Definition ?? attributeDefinition;
-            if (actualDefinition?.MaximumValue is { } maximumValue && element.Value > maximumValue)
-            {
-                return maximumValue;
-            }
-
-            return element.Value;
+            return 0;
         }
 
-        return 0;
+        var value = attribute.Value;
+        var definition = (attribute as BaseAttribute)?.Definition ?? attributeDefinition;
+        return definition!.LimitLookup(value);
     }
 
     /// <inheritdoc/>
     public void AddElement(IElement element, AttributeDefinition targetAttribute)
     {
-        // The get-or-create is atomic under the lock so two threads racing the first add of the same
-        // attribute cannot both create it (which would make the second Dictionary.Add throw). The
-        // element is then added - and its ValueChanged dispatched - outside the lock, so the lock is
-        // never held across a call that could reach another attribute system's lock.
-        IComposableAttribute composableAttribute;
-        ComposableAttribute? created = null;
-        lock (this._attributesLock)
-        {
-            if (this._attributes.TryGetValue(targetAttribute, out var attribute))
-            {
-                composableAttribute = attribute as IComposableAttribute
-                    ?? throw new ArgumentException($"Attribute {targetAttribute} is not a composable attribute.");
-            }
-            else
-            {
-                var composable = new ComposableAttribute(targetAttribute);
-                this._attributes.Add(targetAttribute, composable);
-                composableAttribute = composable;
-                created = composable;
-            }
-        }
-
-        if (created is not null)
-        {
-            this.OnAttributeAdded(created);
-        }
-
-        composableAttribute.AddElement(element);
+        var target = this.GetOrCreateAttribute(targetAttribute);
+        AsComposable(target, targetAttribute).AddElement(element);
     }
 
     /// <inheritdoc/>
     public void RemoveElement(IElement element, AttributeDefinition targetAttribute)
     {
-        IComposableAttribute composableAttribute;
-        lock (this._attributesLock)
+        ArgumentNullException.ThrowIfNull(targetAttribute);
+        if (this._table.Find(targetAttribute) is { } target)
         {
-            if (!this._attributes.TryGetValue(targetAttribute, out var attribute))
-            {
-                return;
-            }
-
-            composableAttribute = attribute as IComposableAttribute
-                ?? throw new ArgumentException($"Attribute {targetAttribute} is not a composable attribute.");
+            AsComposable(target, targetAttribute).RemoveElement(element);
         }
-
-        composableAttribute.RemoveElement(element);
     }
 
     /// <inheritdoc/>
     public override string ToString()
     {
-        var snapshot = this.GetAttributeSnapshot();
+        var snapshot = this._table.Snapshot();
         var stringBuilder = new StringBuilder();
         stringBuilder.AppendLine("Stat Attributes:");
         foreach (var statAttribute in snapshot.OfType<StatAttribute>())
@@ -219,7 +163,7 @@ public class AttributeSystem : IAttributeSystem, IEnumerable<IAttribute>
     /// <inheritdoc />
     public IEnumerator<IAttribute> GetEnumerator()
     {
-        return ((IEnumerable<IAttribute>)this.GetAttributeSnapshot()).GetEnumerator();
+        return ((IEnumerable<IAttribute>)this._table.Snapshot()).GetEnumerator();
     }
 
     /// <inheritdoc />
@@ -235,29 +179,13 @@ public class AttributeSystem : IAttributeSystem, IEnumerable<IAttribute>
     /// <returns>The element of the attribute.</returns>
     public IElement GetOrCreateAttribute(AttributeDefinition attributeDefinition)
     {
-        IElement element;
-        ComposableAttribute? created = null;
-        lock (this._attributesLock)
+        var target = this._table.GetOrCreate(attributeDefinition, out var created);
+        if (created)
         {
-            if (this._attributes.TryGetValue(attributeDefinition, out var existing))
-            {
-                element = existing;
-            }
-            else
-            {
-                var composableAttribute = new ComposableAttribute(attributeDefinition);
-                this._attributes.Add(attributeDefinition, composableAttribute);
-                element = composableAttribute;
-                created = composableAttribute;
-            }
+            this.OnAttributeAdded(target);
         }
 
-        if (created is not null)
-        {
-            this.OnAttributeAdded(created);
-        }
-
-        return element;
+        return target;
     }
 
     /// <summary>
@@ -287,24 +215,9 @@ public class AttributeSystem : IAttributeSystem, IEnumerable<IAttribute>
         this.AddAttributeRelationship(combination, this, combination.AggregateType);
     }
 
-    private IElement? GetAttribute(AttributeDefinition? attributeDefinition)
+    private static IComposableAttribute AsComposable(IElement target, AttributeDefinition definition)
     {
-        if (attributeDefinition is null)
-        {
-            return null;
-        }
-
-        lock (this._attributesLock)
-        {
-            return this._attributes.TryGetValue(attributeDefinition, out var attribute) ? attribute : null;
-        }
-    }
-
-    private IAttribute[] GetAttributeSnapshot()
-    {
-        lock (this._attributesLock)
-        {
-            return this._attributes.Values.ToArray();
-        }
+        return target as IComposableAttribute
+            ?? throw new ArgumentException($"Attribute {definition} is not a composable attribute.");
     }
 }
