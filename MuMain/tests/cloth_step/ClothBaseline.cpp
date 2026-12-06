@@ -93,6 +93,8 @@ float Compare(CPhysicsCloth& current, void* old)
         current.GetSimulationState(i, pos, vel);
         for (int axis = 0; axis < 3; ++axis)
         {
+            if (!std::isfinite(pos[axis]) || !std::isfinite(vel[axis])) return INFINITY;
+            if (!std::isfinite(reference[axis]) || !std::isfinite(reference[axis+3])) return INFINITY;
             error = (std::max)(error, std::abs(pos[axis] - reference[axis]));
             error = (std::max)(error, std::abs(vel[axis] - reference[axis+3]));
         }
@@ -104,22 +106,42 @@ float Compare(CPhysicsCloth& current, void* old)
 int RunClothBenchmark(int rate)
 {
     if (rate < 25 || rate > 1000) return 2;
-    std::size_t before{}, after{};
-    const double oldMs = Measure(true, rate, before);
-    const double newMs = Measure(false, rate, after);
-    std::printf("mixed rate=%d cloaks=40 vertices=2560 boids=200 frames=1000 "
-                "old_ms=%.3f new_ms=%.3f ratio=%.3f old_alloc=%zu new_alloc=%zu\n",
-                rate, oldMs, newMs, oldMs / newMs, before, after);
-    return oldMs > 0 && newMs > 0 && !after ? 0 : 1;
+    constexpr int samples = 5;
+    std::array<double, samples> before{}, after{};
+    std::size_t oldAllocations = 0, newAllocations = 0;
+    for (int trial = 0; trial < samples; ++trial)
+    {
+        std::size_t allocations{};
+        if (trial % 2 == 0)
+        {
+            before[trial] = Measure(true, rate, allocations);
+            oldAllocations += allocations;
+        }
+        after[trial] = Measure(false, rate, allocations);
+        newAllocations += allocations;
+        if (trial % 2 != 0)
+        {
+            before[trial] = Measure(true, rate, allocations);
+            oldAllocations += allocations;
+        }
+        if (before[trial] <= 0. || after[trial] <= 0.) return 1;
+    }
+    std::sort(before.begin(), before.end());
+    std::sort(after.begin(), after.end());
+    const auto oldMs = before[samples / 2];
+    const auto newMs = after[samples / 2];
+    std::fprintf(stderr, "mixed rate=%d cloaks=40 vertices=2560 boids=200 frames=1000 trials=%d "
+                 "old_ms=%.3f new_ms=%.3f ratio=%.3f old_alloc=%zu new_alloc=%zu\n",
+                 rate, samples, oldMs, newMs, oldMs / newMs, oldAllocations, newAllocations);
+    return newAllocations == 0 ? 0 : 1;
 }
 
-int RunClothRegression()
+static int CheckMaterial(DWORD style)
 {
     using namespace ClothFixture;
     Scene scene;
     CPhysicsCloth current;
     CPhysicsManager::s_fWind = 0.45f;
-    const auto style = PCT_ELASTIC_HALLOWEEN | PCT_HEAVY;
     if (!Attach(current, scene.owner, style)) return 1;
     std::unique_ptr<void, void(*)(void*)> old(NewLegacyCloth(scene.owner, style), DeleteLegacyCloth);
     if (!old) return 1;
@@ -129,9 +151,20 @@ int RunClothRegression()
         WorldTime = tick * periodMs;
         if (!StepLegacyCloth(old.get()) || !current.Move2(timeStep, substeps)) return 1;
         error = (std::max)(error, Compare(current, old.get()));
-        if (tick == 1 || tick == 25 || tick == 250) std::printf("archived_25hz tick=%d max_error=%.9g\n", tick, error);
+        if (tick == 1 || tick == 25 || tick == 250)
+            std::fprintf(stderr, "archived_25hz material=%u tick=%d max_error=%.9g\n",
+                         static_cast<unsigned>(style), tick, error);
     }
     return error <= 1.e-5f ? 0 : 1;
+}
+
+int RunClothRegression()
+{
+    const DWORD materials[]{PCT_COTTON, PCT_ELASTIC_HALLOWEEN | PCT_HEAVY,
+                            PCT_RUBBER | PCT_CURVED, PCT_RUBBER2 | PCT_ELASTIC_RAGE_L};
+    for (DWORD type : materials)
+        if (CheckMaterial(type)) return 1;
+    return 0;
 }
 #else
 int RunClothRegression() { std::fputs("configure MU_CLOTH_REFERENCE_DIR first\n", stderr); return 2; }

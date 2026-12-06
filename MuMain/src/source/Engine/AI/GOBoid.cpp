@@ -28,10 +28,13 @@ public:
     int Next()
     {
         // 独立于画面粒子等随机调用；32 位整数环绕固定，不依赖 C 库的 rand() 算法。
+        ++draws_;
         state_ = state_ * 1664525u + 1013904223u;
         return static_cast<int>(state_ >> 1);
     }
+    std::uint64_t Draws() const { return draws_; }
 private:
+    std::uint64_t draws_{};
     std::uint32_t state_ = 0xb01d3345u;
 };
 
@@ -275,6 +278,11 @@ void InterpolatePose(OBJECT& object, const Pose& previous, const Pose& current, 
         object.AnimationFrame = std::lerp(previous.animation, current.animation, alpha);
 }
 }  // namespace
+
+std::array<std::uint64_t, 3> RandomDrawCounts()
+{
+    return {flockTime.random.Draws(), fishTime.random.Draws(), mountTime.random.Draws()};
+}
 
 int SimRandom()
 {

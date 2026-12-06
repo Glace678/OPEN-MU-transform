@@ -3,6 +3,8 @@
 #pragma once
 
 #include "GOBoid.h"
+#include <array>
+#include <cstdint>
 
 extern int EnableEvent;
 
@@ -12,6 +14,7 @@ enum class Population { Flock, Fish, Mounts, Preview };
 enum class DustSource { Fenrir, Horse, Pegasus };
 
 int SimRandom();
+std::array<std::uint64_t, 3> RandomDrawCounts();
 bool SimChance(int interval);
 
 void TickFlock();

@@ -114,9 +114,34 @@ bool Rates()
                 }
             }
         }
-        std::printf("cloth rate=%d, ticks=%d, max_position=%.9g, max_velocity=%.9g\n",
+        std::fprintf(stderr, "cloth rate=%d, ticks=%d, max_position=%.9g, max_velocity=%.9g\n",
                     rate, ticks, positionError, speedError);
         if (positionError > tolerance || speedError > tolerance) return false;
+    }
+    return true;
+}
+
+bool MovingPins()
+{
+    for (int rate : {25, 60, 144, 240})
+    {
+        Scene scene;
+        Probe cloth;
+        if (!Attach(cloth, scene.owner, PCT_COTTON)) return false;
+        const double origin = -26.;
+        for (int frame = 1; frame <= rate * 10; ++frame)
+        {
+            WorldTime = frame * 1000. / rate;
+            scene.bone[0][0][3] = static_cast<float>(WorldTime / 512.);
+            scene.owner.Position[0] = scene.bone[0][0][3];
+            if (!cloth.Move2(timeStep, substeps)) return false;
+            const auto tick = cloth.GetSimulationTick();
+            if (!tick) continue;
+            vec3_t pos, vel;
+            cloth.GetSimulationState(0, pos, vel);
+            const double expected = origin + tick * periodMs / 512.;
+            if (std::abs(pos[0] - expected) > tolerance) return false;
+        }
     }
     return true;
 }
@@ -135,7 +160,7 @@ bool StallAndWarp()
     Pose after{};
     if (!cloth.Move2(timeStep, substeps) || !Read(cloth, after)) return false;
     const float stretch = cloth.MaxStretch();
-    std::printf("cloth stall=2500ms max_link_ratio=%.6f envelope=1.50\n", stretch);
+    std::fprintf(stderr, "cloth stall=2500ms max_link_ratio=%.6f envelope=1.50\n", stretch);
     if (stretch > 1.5f) return false;
     scene.owner.Position[0] += 1600.f;
     scene.bone[0][0][3] += 1600.f;
@@ -162,5 +187,5 @@ int main(int argc, char** argv)
         return RunClothBenchmark(std::atoi(argv[2]));
     if (argc == 2 && std::string_view(argv[1]) == "--regress")
         return RunClothRegression();
-    return Rates() && StallAndWarp() && CheckMeshInterpolation() ? EXIT_SUCCESS : EXIT_FAILURE;
+    return Rates() && MovingPins() && StallAndWarp() && CheckMeshInterpolation() ? EXIT_SUCCESS : EXIT_FAILURE;
 }

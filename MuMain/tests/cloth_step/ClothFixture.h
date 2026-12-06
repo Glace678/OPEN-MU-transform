@@ -40,6 +40,8 @@ template<class Cloth>
 bool Attach(Cloth& cloth, OBJECT& owner, DWORD type)
 {
     if (!cloth.Create(&owner, 0, 0.f, 20.f, 0.f, columns, rows, 52.f, 84.f, 1, 1, type)) return false;
+    // 橡胶二型保留原随机分支，但范围为一，给新旧端完全相同的风输入。
+    cloth.SetWindMinMax(45, 1);
     cloth.AddCollisionSphere(0.f, 20.f, -30.f, 14.f, 0);
     cloth.AddCollisionSphere(-6.f, 20.f, -56.f, 12.f, 0);
     return true;

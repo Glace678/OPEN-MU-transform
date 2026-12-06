@@ -153,11 +153,14 @@ bool TraceDisplay(OBJECT& o, const Recording& trace, double elapsedMs, int tick,
     return before == State(o) && WorldTime == startMs + elapsedMs;
 }
 
-bool Capture(Recording& trace, int rate, int world)
+using RandomTrace = std::array<std::array<std::uint64_t, 3>, matchTicks + 1>;
+
+bool Capture(Recording& trace, RandomTrace& draws, int rate, int world)
 {
     Reset(world);
     MoveSceneActors(0.0, 40.0);
     trace[0] = Snapshot();
+    draws[0] = mu::boid::RandomDrawCounts();
 
     double previous = 0.0;
     int lastTick = 0;
@@ -172,6 +175,7 @@ bool Capture(Recording& trace, int rate, int world)
         if (tick != lastTick)
         {
             trace[tick] = Snapshot();
+            draws[tick] = mu::boid::RandomDrawCounts();
             lastTick = tick;
         }
         previous = elapsed;
@@ -204,7 +208,8 @@ bool VerifyRates(int world)
 {
     auto trace25 = std::make_unique<Recording>();
     auto current = std::make_unique<Recording>();
-    if (!Capture(*trace25, 25, world))
+    RandomTrace expected{}, actual{};
+    if (!Capture(*trace25, expected, 25, world))
         return false;
 
     unsigned liveSamples = 0;
@@ -214,9 +219,9 @@ bool VerifyRates(int world)
     if (liveSamples <= matchTicks * 2)
         return false;
 
-    for (int rate : {60, 144, 240})
+    for (int rate : {25, 30, 60, 144, 240})
     {
-        if (!Capture(*current, rate, world))
+        if (!Capture(*current, actual, rate, world) || actual != expected)
             return false;
 
         float maximum = 0.f;
@@ -224,6 +229,10 @@ bool VerifyRates(int world)
             maximum = std::max(maximum, MaxDelta((*trace25)[tick], (*current)[tick]));
         std::fprintf(stderr, "BOID_LOCKSTEP,world=%d,rate=%d,ticks=%d,max_delta=%.9g,live_samples=%u\n",
                     world, rate, matchTicks, maximum, liveSamples);
+        std::fprintf(stderr, "boid draws[flying/fish/mount]=%llu/%llu/%llu\n",
+                     static_cast<unsigned long long>(actual.back()[0]),
+                     static_cast<unsigned long long>(actual.back()[1]),
+                     static_cast<unsigned long long>(actual.back()[2]));
         if (maximum > comparisonTolerance)
             return false;
     }
