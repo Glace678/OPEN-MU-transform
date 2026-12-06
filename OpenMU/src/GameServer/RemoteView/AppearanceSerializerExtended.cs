@@ -41,14 +41,7 @@ public class AppearanceSerializerExtended : IAppearanceSerializer
 
     private void WritePreviewCharSet(Span<byte> target, IAppearanceData appearanceData)
     {
-        var itemArray = new ItemAppearance?[InventoryConstants.EquippableSlotsCount];
-        foreach (var item in appearanceData.EquippedItems)
-        {
-            if (item.ItemSlot < itemArray.Length)
-            {
-                itemArray[item.ItemSlot] ??= item;
-            }
-        }
+        var itemArray = AppearanceEquipment.Collect(appearanceData);
 
         if (appearanceData.CharacterClass is not null)
         {

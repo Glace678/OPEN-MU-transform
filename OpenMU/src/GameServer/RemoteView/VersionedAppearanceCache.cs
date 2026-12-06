@@ -76,3 +76,26 @@ internal sealed class VersionedAppearanceCache
         }
     }
 }
+
+
+// The twelve playable equipment slots are scanned once per cache miss, in managed stack slots (no temporary array).
+[InlineArray(Count)]
+internal struct AppearanceEquipment
+{
+    private const int Count = 12;
+    private ItemAppearance? _first;
+
+    internal static AppearanceEquipment Collect(IAppearanceData appearance)
+    {
+        AppearanceEquipment result = default;
+        foreach (var item in appearance.EquippedItems)
+        {
+            if (item.ItemSlot < Count)
+            {
+                result[item.ItemSlot] ??= item;
+            }
+        }
+
+        return result;
+    }
+}

@@ -37,69 +37,46 @@ public class NewPlayersInScopeExtendedPlugIn : NewPlayersInScopePlugIn, INewPlay
     }
 
     /// <inheritdoc />
-    protected override async ValueTask SendCharacterAsync(Player newPlayer, bool isSpawned)
+    protected override ValueTask SendCharacterAsync(Player newPlayer, bool isSpawned)
     {
-        var connection = this.Player.Connection;
-        if (connection is null)
+        if (this.Player.Connection is not { } connection || newPlayer.SelectedCharacter is not { } character)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
-        var selectedCharacter = newPlayer.SelectedCharacter;
-        if (selectedCharacter is null)
+        return ScopeFrames.SendAsync(connection, (this.Player, newPlayer, character, isSpawned), Write);
+    }
+
+    private static int Write(IConnection connection,
+        (RemotePlayer Viewer, Player Source, DataModel.Entities.Character Character, bool Fresh) state)
+    {
+        var player = state.Source;
+        var serializer = state.Viewer.AppearanceSerializer;
+        var effects = player.MagicEffectList.VisibleEffects;
+        int count = Math.Min(byte.MaxValue, effects.Count);
+        int size = AddCharacterToScopeExtendedRef.GetRequiredSize(serializer.NeededSpace + count + 1);
+        var span = connection.Output.GetSpan(size)[..size];
+        span.Clear();
+        var packet = new AddCharacterToScopeExtendedRef(span);
+        var target = player.IsWalking ? player.WalkTarget : player.Position;
+        packet.Id = (ushort)(player.GetId(state.Viewer) | (state.Fresh ? 0x8000 : 0));
+        packet.CurrentPositionX = player.Position.X;
+        packet.CurrentPositionY = player.Position.Y;
+        packet.Name = state.Character.Name;
+        packet.TargetPositionX = target.X;
+        packet.TargetPositionY = target.Y;
+        packet.Rotation = player.Rotation.ToPacketByte();
+        packet.HeroState = state.Character.State.Convert();
+        packet.AttackSpeed = (ushort)(player.Attributes?[Stats.AttackSpeed] ?? 0);
+        packet.MagicSpeed = (ushort)(player.Attributes?[Stats.MagicSpeed] ?? 0);
+        var tail = packet.AppearanceAndEffects;
+        serializer.WriteAppearanceData(tail, player.AppearanceData, true);
+        tail[serializer.NeededSpace] = (byte)count;
+        for (int i = 0; i < count; i++)
         {
-            return;
+            tail[serializer.NeededSpace + 1 + i] = (byte)effects[i].Id;
         }
 
-        int Write()
-        {
-            var appearanceSerializer = this.Player.AppearanceSerializer;
-            var activeEffects = newPlayer.MagicEffectList.VisibleEffects;
-            int count = Math.Min(byte.MaxValue, activeEffects.Count);
-            int payloadSize = appearanceSerializer.NeededSpace + count + 1;
-            int requiredSize = AddCharacterToScopeExtendedRef.GetRequiredSize(payloadSize);
-
-            var span = connection.Output.GetSpan(requiredSize)[..requiredSize];
-            var packet = new AddCharacterToScopeExtendedRef(span);
-
-            packet.Id = newPlayer.GetId(this.Player);
-            if (isSpawned)
-            {
-                packet.Id |= 0x8000;
-            }
-
-            packet.CurrentPositionX = newPlayer.Position.X;
-            packet.CurrentPositionY = newPlayer.Position.Y;
-
-            packet.Name = selectedCharacter.Name;
-            if (newPlayer.IsWalking)
-            {
-                packet.TargetPositionX = newPlayer.WalkTarget.X;
-                packet.TargetPositionY = newPlayer.WalkTarget.Y;
-            }
-            else
-            {
-                packet.TargetPositionX = newPlayer.Position.X;
-                packet.TargetPositionY = newPlayer.Position.Y;
-            }
-
-            packet.Rotation = newPlayer.Rotation.ToPacketByte();
-            packet.HeroState = selectedCharacter.State.Convert();
-            packet.AttackSpeed = (ushort)(newPlayer.Attributes?[Stats.AttackSpeed] ?? 0);
-            packet.MagicSpeed = (ushort)(newPlayer.Attributes?[Stats.MagicSpeed] ?? 0);
-
-            appearanceSerializer.WriteAppearanceData(packet.AppearanceAndEffects, newPlayer.AppearanceData, true);
-
-            var effectsStartIndex = appearanceSerializer.NeededSpace;
-            packet.AppearanceAndEffects[effectsStartIndex] = (byte)count;
-            for (int e = 0; e < count; ++e)
-            {
-                packet.AppearanceAndEffects[effectsStartIndex + 1 + e] = (byte)activeEffects[e].Id;
-            }
-
-            return span.Length;
-        }
-
-        await connection.SendAsync(Write).ConfigureAwait(false);
+        return size;
     }
 }

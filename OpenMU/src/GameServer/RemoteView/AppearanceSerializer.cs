@@ -85,14 +85,7 @@ public class AppearanceSerializer : IAppearanceSerializer
 
     private void WritePreviewCharSet(Span<byte> target, IAppearanceData appearanceData)
     {
-        var itemArray = new ItemAppearance?[InventoryConstants.EquippableSlotsCount];
-        foreach (var item in appearanceData.EquippedItems)
-        {
-            if (item.ItemSlot < itemArray.Length)
-            {
-                itemArray[item.ItemSlot] ??= item;
-            }
-        }
+        var itemArray = AppearanceEquipment.Collect(appearanceData);
 
         if (appearanceData.CharacterClass is not null)
         {
@@ -207,7 +200,7 @@ public class AppearanceSerializer : IAppearanceSerializer
         }
     }
 
-    private void SetItemLevels(Span<byte> preview, ItemAppearance?[] itemArray)
+    private void SetItemLevels(Span<byte> preview, ReadOnlySpan<ItemAppearance?> itemArray)
     {
         int levelIndex = 0;
         for (int i = 0; i < 7; i++)

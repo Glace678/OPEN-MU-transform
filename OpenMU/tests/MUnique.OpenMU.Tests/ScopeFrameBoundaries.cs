@@ -1,8 +1,11 @@
 // Exercise one-pass inputs and the exact C1/C2 count transitions using a real Season 6 memory connection.
 namespace MUnique.OpenMU.Tests;
 
+using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.GameLogic;
+using MUnique.OpenMU.GameLogic.Attributes;
 using MUnique.OpenMU.GameLogic.Views.World;
+using MUnique.OpenMU.GameServer.RemoteView;
 using MUnique.OpenMU.GameServer.RemoteView.World;
 using MUnique.OpenMU.Network.Packets.ServerToClient;
 using Nito.AsyncEx;
@@ -41,6 +44,42 @@ public sealed class ScopeFrameBoundaries
         var people = ScopeWireContractTests.Split(sink.Take());
         Assert.That(people.Select(x => (int)x[4]), Is.EqualTo(new[] { 255, 1 }));
         Assert.That(people.All(x => x.Length == 5 + 36 * x[4]), Is.True);
+    }
+
+    [TestCase((byte)6, 18, 2)]
+    [TestCase((byte)106, 27, 1)]
+    public async Task TransformedRowsRespectProtocolWidthAsync(byte major, int previewBytes, int expectedPerFrame)
+    {
+        var scene = new ScopeFanoutScene();
+        var (viewer, sink) = await scene.PlayerAsync(new(15, 40), true, major);
+        var (subject, _) = await scene.PlayerAsync(new(16, 40));
+        var serializer = viewer.ViewPlugIns.GetPlugIn<IAppearanceSerializer>()!;
+        Assert.That(serializer.NeededSpace, Is.EqualTo(previewBytes));
+        subject.Attributes!.AddElement(new SimpleElement(42, AggregateType.AddRaw), Stats.TransformationSkin);
+        Assert.That(subject.Attributes[Stats.TransformationSkin], Is.EqualTo(42));
+        sink.Take();
+        var view = viewer.ViewPlugIns.GetPlugIn<INewPlayersInScopePlugIn>()!;
+        await view.NewPlayersInScopeAsync([subject, subject]);
+        var frames = ScopeWireContractTests.Split(sink.Take());
+        Assert.That(frames.Count, Is.EqualTo(2 / expectedPerFrame));
+        byte[] expectedAppearance = new byte[previewBytes];
+        serializer.WriteAppearanceData(expectedAppearance, subject.AppearanceData, false);
+        int width = AddTransformedCharactersToScopeRef.CharacterDataRef.GetRequiredSize(0) + previewBytes - 18;
+        foreach (var bytes in frames)
+        {
+            Assert.That(bytes[3], Is.EqualTo(AddTransformedCharactersToScopeRef.Code));
+            Assert.That(bytes[4], Is.EqualTo(expectedPerFrame));
+            Assert.That(bytes.Length, Is.EqualTo(5 + expectedPerFrame * width));
+            for (int i = 0; i < expectedPerFrame; i++)
+            {
+                var record = bytes.AsSpan(5 + i * width, width);
+                var row = new AddTransformedCharactersToScopeRef.CharacterDataRef(record);
+                Assert.That(row.Skin, Is.EqualTo(42));
+                var actual = record.Slice(width - previewBytes - 1, previewBytes);
+                Assert.That(actual.ToArray(), Is.EqualTo(expectedAppearance));
+                Assert.That(record[^1], Is.Zero);
+            }
+        }
     }
 
     [Test]

@@ -38,7 +38,9 @@ internal static class CharacterScopeFrames
             int count = 0;
             int bytes = HeaderBytes;
             bool transformed = rows[first].Skin != 0;
-            while (count < byte.MaxValue && first + count < rows.Count)
+            // The extended transformed opcode only defines one custom-width record for legacy clients.
+            int limit = transformed && appearanceSize != StandardAppearanceBytes ? 1 : byte.MaxValue;
+            while (count < limit && first + count < rows.Count)
             {
                 var row = rows[first + count];
                 int size = row.Size(appearanceSize);

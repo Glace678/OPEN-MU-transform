@@ -72,9 +72,9 @@ public sealed class ScopeFanoutBenchmark
             {
                 var x = FlipEdge(player.Position.X, this.PlayerLeft(worker));
                 await this._scene.Map.MoveAsync(player, new(x, 40), this._locks[worker], MoveType.Instant);
-                int index = i % this._monsters.Length;
                 if ((i & 7) == 0)
                 {
+                    int index = i / 8 % this._monsters.Length;
                     var m = this._monsters[index];
                     byte next = mixed ? FlipEdge(m.Position.X, this.MonsterLeft(index)) : FlipBanks(m.Position.X);
                     await this._scene.Map.MoveAsync(m, new(next, 40), this._monsterLocks[index], MoveType.Instant);
@@ -82,16 +82,17 @@ public sealed class ScopeFanoutBenchmark
 
                 if ((i & 3) == 0)
                 {
-                    var target = this._monsters[index];
+                    var target = this._monsters[i / 4 % this._monsters.Length];
                     await target.ForEachWorldObserverAsync<IShowHitPlugIn>(
                         p => p.ShowHitAsync(target, new(15, 2, default)), true);
                 }
 
                 if ((i & 15) == 0)
                 {
-                    player.OnAppearanceChanged();
-                    Player[] only = [player];
-                    await player.ForEachWorldObserverAsync<INewPlayersInScopePlugIn>(
+                    var actor = this._players[i / 16 % this._players.Length];
+                    actor.OnAppearanceChanged();
+                    Player[] only = [actor];
+                    await actor.ForEachWorldObserverAsync<INewPlayersInScopePlugIn>(
                         p => p.NewPlayersInScopeAsync(only, false), true);
                 }
             }

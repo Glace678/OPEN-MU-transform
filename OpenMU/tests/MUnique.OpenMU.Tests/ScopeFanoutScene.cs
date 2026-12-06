@@ -51,6 +51,7 @@ internal sealed class ScopeFanoutScene
         init.PlugInManager = manager;
         init.PathFinderPool = this.Game.PathFinderPool;
         manager.RegisterPlugIn<INewPlayersInScopePlugIn, NewPlayersInScopePlugIn>();
+        manager.RegisterPlugIn<INewPlayersInScopePlugIn, NewPlayersInScopeExtendedPlugIn>();
         manager.RegisterPlugIn<INewNpcsInScopePlugIn, NewNpcsInScopePlugIn>();
         manager.RegisterPlugIn<IShowDroppedItemsPlugIn, ShowDroppedItemsPlugIn>();
         manager.RegisterPlugIn<IObjectsOutOfScopePlugIn, ObjectsOutOfScopePlugIn>();
@@ -58,13 +59,15 @@ internal sealed class ScopeFanoutScene
         manager.RegisterPlugIn<IAssignPlayersToGuildPlugIn, AssignPlayersToGuildPlugIn>();
         manager.RegisterPlugIn<IShowShopsOfPlayersPlugIn, ShowShopsOfPlayersPlugIn>();
         manager.RegisterPlugIn<IAppearanceSerializer, AppearanceSerializer>();
+        manager.RegisterPlugIn<IAppearanceSerializer, AppearanceSerializerExtended>();
         manager.RegisterPlugIn<IItemSerializer, ItemSerializer>();
         manager.RegisterPlugIn<IObjectMovedPlugIn, ObjectMovedPlugIn>();
         manager.RegisterPlugIn<IShowHitPlugIn, ShowHitPlugIn>();
         manager.RegisterPlugIn<IObjectGotKilledPlugIn, ObjectGotKilledPlugIn>();
     }
 
-    internal async Task<(RemotePlayer Player, SinkConnection Sink)> PlayerAsync(Point position, bool capture = false)
+    internal async Task<(RemotePlayer Player, SinkConnection Sink)> PlayerAsync(Point position, bool capture = false,
+        byte majorVersion = 6)
     {
         var sink = new SinkConnection(capture);
         var character = new Basic.Character
@@ -74,7 +77,7 @@ internal sealed class ScopeFanoutScene
             CharacterClass = new Basic.CharacterClass(),
             Inventory = new Basic.ItemStorage(),
         };
-        var player = new RemotePlayer(this.Game, sink, new(6, 3, ClientLanguage.English))
+        var player = new RemotePlayer(this.Game, sink, new(majorVersion, 3, ClientLanguage.English))
         {
             Account = new Basic.Account(),
             IsAlive = true,
