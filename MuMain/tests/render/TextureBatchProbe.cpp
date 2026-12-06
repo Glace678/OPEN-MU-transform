@@ -134,6 +134,24 @@ Results Inspect(const std::vector<Request>& requests, unsigned size)
     return out;
 }
 
+void CheckOtherMutableSlots(const std::filesystem::path& root)
+{
+    std::vector<Request> requests;
+    for (const GLuint index : {static_cast<GLuint>(BITMAP_FONT + 1), static_cast<GLuint>(BITMAP_INTERFACE_MAP)})
+        requests.push_back({index, (root / "mutable.tga").wstring(), GL_NEAREST, GL_CLAMP_TO_EDGE});
+    Check(Load(requests, 4) == requests.size(), "optional mutable slots");
+    for (const auto& request : requests)
+    {
+        auto* b = Bitmaps.FindTexture(request.index);
+        Check(b && b->Buffer && b->BufferStorage.size() == 32 * 32 * 4, "digit-strip or castle-mark backup dropped");
+        const auto old = b->Buffer[0];
+        b->Buffer[0] ^= 0xff;
+        Check(b->BufferStorage.front() != old, "unwritable digit-strip or castle-mark backup");
+        b->Buffer[0] = old;
+    }
+    Bitmaps.UnloadAllImages();
+}
+
 void CheckFailedPrefix(const std::filesystem::path& root)
 {
     auto requests = BuildRequests(root, 4);
@@ -168,6 +186,7 @@ int main(int argc, char** argv)
         Bitmaps.UnloadAllImages();
         Check(Bitmaps.GetUsedTextureMemory() == 0 && Bitmaps.GetNumberOfTexture() == 0, "unload");
         CheckFailedPrefix(root);
+        CheckOtherMutableSlots(root);
         out << elapsed.count() << ' ' << measured.staticResident << ' ' << measured.mutableResident
             << ' ' << measured.checksum << '\n';
         for (const auto id : measured.uploadOrder) out << id << ' ';
