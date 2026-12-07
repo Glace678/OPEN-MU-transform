@@ -5,6 +5,7 @@
 // 不变量：过期对象不再影响手部位置。
 #include "stdafx.h"
 #include "Engine/Object/ZzzCharacter.h"
+#include "Engine/Object/ZzzObject.h"
 #include "GameLogic/Skills/SkillEffectMgr.h"
 #include "Render/Effects/EffectPools.h"
 #include "Render/Effects/EffectStep.h"
@@ -169,6 +170,26 @@ void DetachedWorld()
     Require(!particle.Live);
     FX::SetHandAnchor(0, nullptr);
 }
+void WorldPoolsAndDeathAnimation()
+{
+    Items[2].Object.Live        = true;
+    Items[2].Object.Position[0] = 55.f;
+    Boids[1].Live               = true;
+    Boids[1].Position[0]        = 66.f;
+    auto itemLease              = FX::OwnerLease::Capture(&Items[2].Object);
+    auto boidLease              = FX::OwnerLease::Capture(&Boids[1]);
+    Require(itemLease.Matches(&Items[2].Object) && boidLease.Matches(&Boids[1]));
+    Items[2].Object.Live = false;
+    Require(!itemLease.SyncAndValidate(&Items[2].Object));
+
+    auto& dying       = CharactersClient[5];
+    dying.Object.Live = true;
+    dying.Dead        = 12;
+    auto dyingLease   = FX::OwnerLease::Capture(&dying.Object);
+    Require(dyingLease.Matches(&dying.Object));
+    dying.Object.Live = false;
+    Require(!dyingLease.SyncAndValidate(&dying.Object));
+}
 }
 int main()
 {
@@ -184,6 +205,7 @@ int main()
     for (int i = 0; i < 3; ++i)
         bones[i][0][3] = 100.f + i;
     DetachedFactoryOwner();
+    WorldPoolsAndDeathAnimation();
     Particles[0].Type = BITMAP_SHINY + 2;
     for (int i = 0; i < 100000; ++i)
     {

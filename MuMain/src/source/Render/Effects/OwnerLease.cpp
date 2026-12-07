@@ -9,6 +9,7 @@
 #include "EffectPools.h"
 #include "ZzzEffect.h"
 #include "Engine/Object/ZzzCharacter.h"
+#include "Engine/Object/ZzzObject.h"
 #include "GameLogic/Skills/SkillEffectMgr.h"
 namespace Render::Effects
 {
@@ -39,6 +40,16 @@ bool PoolStamp(OBJECT* owner, Slot* slots, int count, Pool& pool, AttachmentKind
     return true;
 }
 
+template <class Slot>
+bool FixedWorldPoolStamp(OBJECT* owner, Slot* first, const OBJECT* firstObject, int count, OwnerStamp& out)
+{
+    const int index = SlotIndex(owner, firstObject, sizeof(Slot), count);
+    if (index < 0)
+        return false;
+    out = {first, Step::mapGeneration, AttachmentKind::WorldPool, owner->Live};
+    return true;
+}
+
 OwnerStamp Identify(OBJECT* owner)
 {
     if (!owner)
@@ -47,14 +58,18 @@ OwnerStamp Identify(OBJECT* owner)
     if (PoolStamp(owner, ::Effects, MAX_EFFECTS, Pools::effects, AttachmentKind::Effect, result) ||
         PoolStamp(owner, Joints, MAX_JOINTS, Pools::joints, AttachmentKind::Joint, result) ||
         PoolStamp(owner, Particles, MAX_PARTICLES, Pools::particles, AttachmentKind::Particle, result) ||
-        PoolStamp(owner, Sprites, MAX_SPRITES, Pools::sprites, AttachmentKind::Sprite, result))
+        PoolStamp(owner, Sprites, MAX_SPRITES, Pools::sprites, AttachmentKind::Sprite, result) ||
+        FixedWorldPoolStamp(owner, Items, &Items[0].Object, MAX_ITEMS, result) ||
+        FixedWorldPoolStamp(owner, Boids, Boids, MAX_BOIDS, result) ||
+        FixedWorldPoolStamp(owner, Mounts, Mounts, MAX_MOUNTS, result) ||
+        FixedWorldPoolStamp(owner, Fishs, Fishs, MAX_FISHS, result))
         return result;
     auto*     skills = g_SkillEffects.GetEffect(0);
     const int skill  = SlotIndex(owner, skills, sizeof(OBJECT), MAX_SKILL_EFFECTS);
     if (skill >= 0)
         return {skills, SkillSlotGeneration(skill), AttachmentKind::Skill, skills[skill].Live};
     if (const auto* c = OwnerLease::CharacterFor(owner))
-        return {c, static_cast<std::uint64_t>(c->Key), AttachmentKind::Character, c->Object.Live && !c->Dead};
+        return {c, static_cast<std::uint64_t>(c->Key), AttachmentKind::Character, c->Object.Live};
     return {nullptr, 0, AttachmentKind::External, false};
 }
 }

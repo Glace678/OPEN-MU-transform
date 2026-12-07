@@ -552,6 +552,14 @@ void CreateEffect(int Type, vec3_t Position, vec3_t Angle, vec3_t Light, int Sub
         if (!o)
             return;
         *lease = Render::Effects::OwnerLease::Capture(Owner);
+        const bool safePositionOnly =
+            Type == MODEL_STAR_SHINE || Type == MODEL_SKILL_BLAST ||
+            (Type == MODEL_FENRIR_THUNDER && SubType == 1) || (Type == BITMAP_SKULL && SubType == 5);
+        if (Owner && lease->stamp.kind == Render::Effects::AttachmentKind::External && safePositionOnly)
+        {
+            Owner  = nullptr;
+            *lease = Render::Effects::OwnerLease::Capture(nullptr);
+        }
 
         if (Owner && !lease->stamp.live)
             return;

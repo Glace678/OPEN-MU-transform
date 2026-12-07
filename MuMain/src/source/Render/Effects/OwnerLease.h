@@ -31,6 +31,7 @@ enum class AttachmentKind
 {
     None,
     Character,
+    WorldPool,
     Effect,
     Skill,
     Sprite,

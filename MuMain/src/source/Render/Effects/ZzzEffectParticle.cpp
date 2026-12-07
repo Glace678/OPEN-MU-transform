@@ -120,10 +120,13 @@ int CreateParticle(int Type, vec3_t Position, vec3_t Angle, vec3_t Light, int Su
     auto       lease          = Render::Effects::OwnerLease::Capture(Owner);
     const bool safeHandFamily = Type == BITMAP_FLARE_RED || Type == BITMAP_SHINY + 2 ||
                                 (Type == BITMAP_SHINY + 1 && SubType != 5 && SubType != 99);
-    const bool detached = Owner && safeHandFamily && lease.stamp.kind == Render::Effects::AttachmentKind::External;
-    if (detached)
+    const bool safePositionOnly = Type == BITMAP_SHINY || Type == BITMAP_TRUE_FIRE || Type == BITMAP_TORCH_FIRE ||
+                                  Type == BITMAP_SMOKE || (Type == BITMAP_WATERFALL_4 && SubType == 12);
+    const bool isExternal = Owner && lease.stamp.kind == Render::Effects::AttachmentKind::External;
+    const bool detached   = isExternal && safeHandFamily;
+    if (detached || (isExternal && safePositionOnly))
     {
-        // Heap world props expose no lifetime token. Retain the caller's value, never their raw pointer.
+        // Heap/stack world or weapon-link props expose no lifetime token. Retain position only, never a raw pointer.
         Owner = nullptr;
         lease = Render::Effects::OwnerLease::Capture(nullptr);
     }
