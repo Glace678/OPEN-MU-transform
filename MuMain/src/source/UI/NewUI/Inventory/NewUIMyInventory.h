@@ -13,6 +13,7 @@
 #include "UI/NewUI/Widgets/NewUIButton.h"
 #include "UI/NewUI/Inventory/NewUIInventoryActionController.h"
 #include "GameLogic/Items/IInventoryActionContext.h"
+#include <optional>
 #include <span>
 #include "Core/Globals/_enum.h"
 
@@ -189,11 +190,23 @@ private:
     void RenderFrame() const;
     void RenderSetOption();
     void RenderSocketOption();
+    void DrawEquippedSlot(int slot, int baseClass);
+    void DrawPickedEquipmentWarning(int baseClass);
+    bool ApplyEquipmentConditionTint(int slot, ITEM& item) const;
     void RenderEquippedItem();
     void RenderButtons();
     void RenderInventoryDetails() const;
 
     bool EquipmentWindowProcess();
+    bool TryDropPickedItem();
+    bool RejectWorldDrop(ITEM* item);
+    bool HandleItemHotkeyRegistration();
+    void CreateEquippedCompanionEffect(ITEM* item, OBJECT* owner);
+    std::optional<bool> TryEquipPickedItem(CNewUIPickedItem& picked);
+    void RequestPointedEquipmentRepair();
+    void PickUpPointedEquipment();
+    bool CanPickUpPointedEquipment() const;
+    bool TryRightClickUnequip();
     bool InventoryProcess() const;
     bool BtnProcess();
 

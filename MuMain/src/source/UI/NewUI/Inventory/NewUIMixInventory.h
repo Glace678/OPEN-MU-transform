@@ -86,6 +86,24 @@ private:
     void UnloadImages();
 
     void RenderFrame();
+    void RenderMixTitle(wchar_t (&text)[256], float x, float y, float& line);
+    void RenderMixHeading(wchar_t (&text)[256], float x, float y, float& line);
+    void RenderMixRecipeName(wchar_t (&text)[256], float x, float y, float& line);
+    void RenderMixSuccessRate(wchar_t (&text)[256], float x, float y, float& line);
+    void RenderMixCost(wchar_t (&text)[256], float x, float y, float& line);
+    void RenderMixRecipeDetails(wchar_t (&text)[256], float x, float y);
+    void RenderMixRecipeAdvice(wchar_t (&text)[256], float x, float y, float line, int textRow);
+    void RenderMixButton();
+    bool RenderMixCraftDescription(wchar_t (&text)[256], float x, float y);
+    void RenderMixEventDescription(wchar_t (&text)[256], float x, float y);
+    void UpdateSocketChooser();
+    void AddSocketChooserRow(int index);
+    bool CheckMixRequirements();
+    bool PrepareMixSocket();
+    bool PrepareSocketAttachment();
+    bool PrepareSocketRemoval();
+    bool MovePickedToMixSlot(CNewUIPickedItem& picked, STORAGE_TYPE source, STORAGE_TYPE dest,
+                             bool requireAcceptedRequest);
     bool InventoryProcess();
     bool BtnProcess();
 

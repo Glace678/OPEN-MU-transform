@@ -4,6 +4,7 @@
 #pragma once
 
 #include "UI/NewUI/NewUIBase.h"
+#include "UI/NewUI/HUD/ChatRowLayoutCache.h"
 #include "Render/Textures/ZzzTexture.h"
 #include "UI/NewUI/Widgets/NewUIChatInputBox.h"
 
@@ -87,7 +88,6 @@ public:
 
 private:
     static constexpr int   MAX_CHAT_BUFFER_SIZE          = 60;
-    static constexpr int   MAX_NUMBER_OF_LINES           = 200;
     static constexpr float WND_WIDTH                     = CNewUIChatInputBox::CHATBOX_WIDTH;
     static constexpr float FONT_LEADING                  = 4.0f;
     static constexpr float WND_TOP_BOTTOM_EDGE           = 2.0f;
@@ -99,7 +99,6 @@ private:
     static constexpr float SCROLL_MIDDLE_PART_HEIGHT     = 15.0f;
     static constexpr float SCROLL_BTN_WIDTH              = 15.0f;
     static constexpr float SCROLL_BTN_HEIGHT             = 30.0f;
-    static constexpr float CLIENT_WIDTH = WND_WIDTH - SCROLL_BAR_WIDTH * 2.0f - (WND_LEFT_RIGHT_EDGE * 2.0f);
     enum EVENT_STATE
     {
         EVENT_NONE = 0,
@@ -111,28 +110,23 @@ private:
     };
 
     typedef std::wstring               type_string;
-    typedef std::vector<CMessageText*> type_vector_msgs;
+    using ChatRows = UI::Chat::ChatRowLayoutCache::RowList;
     typedef std::vector<type_string>   type_vector_filters;
 
-    struct ChatSource { type_string id, text; MESSAGE_TYPE style; };
-    std::array<std::deque<ChatSource>, NUMBER_OF_TYPES> m_sources;
-    std::uint32_t m_fontRevision{};
-    int m_layoutWidth{};
-    void LayoutMessage(const ChatSource& source, type_vector_msgs& out) const;
+    std::vector<UI::Chat::ChatRow> LayoutMessage(const UI::Chat::ChatSource& source,
+                                                UI::Chat::ChatRowLayoutKey key) const;
     void RefreshMessageLayout();
+    void UpdatePointedMessage();
+    bool UpdateScrollDrag();
+    bool UpdateResizeDrag();
+    bool ApplyResizeGesture(int gripY);
+    UI::Chat::ChatViewport ChatViewport() const;
+    UI::Chat::ChatScrollRail ScrollRail() const;
+    bool SetRowStyle(const UI::Chat::ChatRow& row, bool pointed) const;
 
     CNewUIManager* m_pNewUIMng;
 
-    type_vector_msgs    m_vecAllMsgs;
-    type_vector_msgs    m_VecChatMsgs;
-    type_vector_msgs    m_vecWhisperMsgs;
-    type_vector_msgs    m_vecPartyMsgs;
-    type_vector_msgs    m_vecGuildMsgs;
-    type_vector_msgs    m_vecUnionMsgs;
-    type_vector_msgs    m_vecGensMsgs;
-    type_vector_msgs    m_VecSystemMsgs;
-    type_vector_msgs    m_vecErrorMsgs;
-    type_vector_msgs    m_vecGMMsgs;
+    std::array<UI::Chat::ChatRowLayoutCache, NUMBER_OF_TYPES> m_rows;
     type_vector_filters m_vecFilters;
 
     POINT m_WndPos, m_ScrollBtnPos;
@@ -169,7 +163,6 @@ public:
     void SetPosition(int x, int y);
     void AddText(const type_string& strID, const type_string& strText, MESSAGE_TYPE MsgType,
                  MESSAGE_TYPE ErrMsgType = TYPE_ALL_MESSAGE);
-    void RemoveFrontLine(MESSAGE_TYPE MsgType);
     void Clear(MESSAGE_TYPE MsgType);
     void ClearAll();
 
@@ -210,7 +203,7 @@ public:
     void UpdateScrollPos();
 
 protected:
-    type_vector_msgs* GetMsgs(MESSAGE_TYPE MsgType);
+    const ChatRows* GetMsgs(MESSAGE_TYPE MsgType) const;
     void              ProcessAddText(const type_string& strID, const type_string& strText, MESSAGE_TYPE MsgType,
                                      MESSAGE_TYPE ErrMsgType);
 

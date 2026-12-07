@@ -79,3 +79,10 @@ if(ENABLE_FRAMEBUFFER_CAPTURE_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME ui_modal_legacy_mesa_framebuffer
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/modal_framebuffer_probe.py" "$<TARGET_FILE:Main>")
 endif()
+
+mu_add_test(NAME indexed_inventory_grid_tests SOURCES IndexedInventoryGridTests.cpp)
+mu_add_test(NAME newui_cached_geometry_tests SOURCES
+    NewUiCachedGeometryTests.cpp
+    ${CMAKE_SOURCE_DIR}/src/source/UI/NewUI/HUD/ChatRowLayoutCache.cpp
+    ${CMAKE_SOURCE_DIR}/src/source/Core/Text/TextLineWrap.cpp
+)

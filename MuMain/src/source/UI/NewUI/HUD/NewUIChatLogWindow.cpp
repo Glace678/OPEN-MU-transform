@@ -6,6 +6,7 @@
 #include "Core/Platform/GameTextDC.h"
 #include "I18N/All.h"
 
+#include "UI/NewUI/HUD/ChatGlyphPainter.h"
 #include "UI/NewUI/HUD/NewUIChatLogWindow.h"
 #include "UI/NewUI/NewUIManager.h"
 #include "UI/NewUI/NewUISystem.h"
@@ -14,18 +15,6 @@
 #include "Engine/Object/ZzzInterface.h"
 
 using namespace SEASON3B;
-namespace
-{
-// Keep the backing tint tight to short messages, and fit an overlong name or screenshot URL inside the chat rail.
-void DrawChatRow(int x, int y, const wchar_t* message, int available, int height)
-{
-    SIZE ink{};
-    MuGameTextExtent(g_pRenderText->GetFontDC(), message, lstrlen(message), &ink);
-    const int width = std::min(available, std::max(1, static_cast<int>(std::ceil(ink.cx / g_fScreenRate_x))));
-    g_pRenderText->RenderText(x, y, message, width, height, RT3_SORT_LEFT_FIT);
-}
-}
-
 SEASON3B::CNewUIChatLogWindow::CNewUIChatLogWindow()
 {
     Init();
@@ -95,123 +84,52 @@ bool SEASON3B::CNewUIChatLogWindow::RenderBackground()
 
 bool SEASON3B::CNewUIChatLogWindow::RenderMessages()
 {
-    float fRenderPosX = m_WndPos.x, fRenderPosY = m_WndPos.y - m_WndSize.cy + SCROLL_TOP_BOTTOM_PART_HEIGHT;
-
-    type_vector_msgs* pvecMsgs = GetMsgs(GetCurrentMsgType());
-
-    if (pvecMsgs == nullptr)
-    {
-        assert(!"empty chat!");
+    RefreshMessageLayout();
+    const auto* rows = GetMsgs(GetCurrentMsgType());
+    if (!rows)
         return false;
-    }
 
-    int iRenderStartLine = 0;
-    if (GetCurrentRenderEndLine() >= m_nShowingLines)
-    {
-        iRenderStartLine = GetCurrentRenderEndLine() - m_nShowingLines + 1;
-    }
-    else
-    {
-        fRenderPosY = fRenderPosY + FONT_LEADING +
-                      (SCROLL_MIDDLE_PART_HEIGHT * (m_nShowingLines - GetCurrentRenderEndLine() - 1));
-    }
-
-    BYTE byAlpha = 150;
-    if (m_bShowFrame)
-        byAlpha = 100;
-
+    const auto viewport = ChatViewport();
     EnableAlphaTest();
-    for (int i = iRenderStartLine, s = 0; i <= GetCurrentRenderEndLine(); i++, s++)
+    for (int i = viewport.FirstRow(); i <= viewport.lastRow && i < static_cast<int>(rows->size()); ++i)
     {
-        if (i < 0)
+        const auto& row = (*rows)[i];
+        const bool pointed = m_bPointedMessage && m_iPointedMessageIndex == i && !row.sender.empty();
+        if (row.displayText.empty() || !SetRowStyle(row, pointed))
             continue;
-        if (i >= static_cast<int>(pvecMsgs->size()))
-            break;
-
-        bool bRenderMessage = true;
-        g_pRenderText->SetFont(g_hFont);
-
-        auto const pMsgText = (*pvecMsgs)[i];
-        if (pMsgText == nullptr)
-            continue;
-
-        if (pMsgText->GetType() == TYPE_WHISPER_MESSAGE)
-        {
-            g_pRenderText->SetBgColor(255, 200, 50, 150);
-            g_pRenderText->SetTextColor(0, 0, 0, 255);
-        }
-        else if (pMsgText->GetType() == TYPE_SYSTEM_MESSAGE)
-        {
-            g_pRenderText->SetBgColor(0, 0, 0, 150);
-            g_pRenderText->SetTextColor(100, 150, 255, 255);
-        }
-        else if (pMsgText->GetType() == TYPE_ERROR_MESSAGE)
-        {
-            g_pRenderText->SetBgColor(0, 0, 0, 150);
-            g_pRenderText->SetTextColor(255, 30, 0, 255);
-        }
-        else if (pMsgText->GetType() == TYPE_CHAT_MESSAGE)
-        {
-            g_pRenderText->SetBgColor(0, 0, 0, byAlpha);
-            g_pRenderText->SetTextColor(205, 220, 239, 255);
-        }
-        else if (pMsgText->GetType() == TYPE_PARTY_MESSAGE)
-        {
-            g_pRenderText->SetBgColor(0, 200, 255, 150);
-            g_pRenderText->SetTextColor(0, 0, 0, 255);
-        }
-        else if (pMsgText->GetType() == TYPE_GUILD_MESSAGE)
-        {
-            g_pRenderText->SetBgColor(0, 255, 150, 200);
-            g_pRenderText->SetTextColor(0, 0, 0, 255);
-        }
-        else if (pMsgText->GetType() == TYPE_UNION_MESSAGE)
-        {
-            g_pRenderText->SetBgColor(200, 200, 0, 200);
-            g_pRenderText->SetTextColor(0, 0, 0, 255);
-        }
-        else if (pMsgText->GetType() == TYPE_GENS_MESSAGE)
-        {
-            g_pRenderText->SetBgColor(150, 200, 100, 200);
-            g_pRenderText->SetTextColor(0, 0, 0, 255);
-        }
-        else if (pMsgText->GetType() == TYPE_GM_MESSAGE)
-        {
-            g_pRenderText->SetBgColor(30, 30, 30, 200);
-            g_pRenderText->SetTextColor(250, 200, 50, 255);
-            g_pRenderText->SetFont(g_hFontBold);
-        }
-        else
-        {
-            bRenderMessage = false;
-        }
-
-        if (bRenderMessage && (!pMsgText->GetText().empty() || !pMsgText->GetID().empty()))
-        {
-            POINT ptRenderPos = Core::Platform::MakePoint((long)fRenderPosX + (long)WND_LEFT_RIGHT_EDGE,
-                                                          (long)fRenderPosY + (long)FONT_LEADING +
-                                                              ((long)SCROLL_MIDDLE_PART_HEIGHT * (long)s));
-            if (!pMsgText->GetID().empty())
-            {
-                if (m_bPointedMessage == true && m_iPointedMessageIndex == i)
-                {
-                    g_pRenderText->SetBgColor(30, 30, 30, 180);
-                    g_pRenderText->SetTextColor(255, 128, 255, 255);
-                }
-
-                type_string strLine = std::wstring(pMsgText->GetID()) + L" : " + pMsgText->GetText();
-                DrawChatRow(ptRenderPos.x, ptRenderPos.y, strLine.c_str(), CLIENT_WIDTH,
-                            SCROLL_MIDDLE_PART_HEIGHT - FONT_LEADING);
-            }
-            else
-            {
-                DrawChatRow(ptRenderPos.x, ptRenderPos.y, pMsgText->GetText().c_str(), CLIENT_WIDTH,
-                            SCROLL_MIDDLE_PART_HEIGHT - FONT_LEADING);
-            }
-        }
+        const auto bounds = viewport.RowRect(i, row.width);
+        UI::Chat::DrawCachedChatRow(row, bounds);
     }
     DisableAlphaBlend();
+    return true;
+}
 
+bool SEASON3B::CNewUIChatLogWindow::SetRowStyle(const UI::Chat::ChatRow& row, bool pointed) const
+{
+    struct ChatColor { BYTE r, g, b, a; };
+    struct ChatStyle { ChatColor background, foreground; };
+    const BYTE alpha = m_bShowFrame ? 100 : 150;
+    const ChatStyle defaultChat{{0, 0, 0, alpha}, {205, 220, 239, 255}};
+    const std::array<ChatStyle, NUMBER_OF_TYPES> styles{{
+        {},
+        defaultChat,
+        {{255, 200, 50, 150}, {0, 0, 0, 255}},
+        {{0, 0, 0, 150}, {100, 150, 255, 255}},
+        {{0, 0, 0, 150}, {255, 30, 0, 255}},
+        {{0, 200, 255, 150}, {0, 0, 0, 255}},
+        {{0, 255, 150, 200}, {0, 0, 0, 255}},
+        {{200, 200, 0, 200}, {0, 0, 0, 255}},
+        {{150, 200, 100, 200}, {0, 0, 0, 255}},
+        {{30, 30, 30, 200}, {250, 200, 50, 255}},
+    }};
+    if (row.style <= TYPE_ALL_MESSAGE || row.style >= NUMBER_OF_TYPES)
+        return false;
+
+    constexpr ChatStyle Highlight{{30, 30, 30, 180}, {255, 128, 255, 255}};
+    const auto& [back, fore] = pointed ? Highlight : styles[row.style];
+    g_pRenderText->SetFont(row.style == TYPE_GM_MESSAGE ? g_hFontBold : g_hFont);
+    g_pRenderText->SetBgColor(back.r, back.g, back.b, back.a);
+    g_pRenderText->SetTextColor(fore.r, fore.g, fore.b, fore.a);
     return true;
 }
 
@@ -338,113 +256,76 @@ void SEASON3B::CNewUIChatLogWindow::AddText(const type_string& strID, const type
 void SEASON3B::CNewUIChatLogWindow::ProcessAddText(const type_string& strID, const type_string& strText,
                                                    MESSAGE_TYPE MsgType, MESSAGE_TYPE ErrMsgType)
 {
-    if (MsgType >= NUMBER_OF_TYPES) return;
+    if (MsgType >= NUMBER_OF_TYPES)
+        return;
     RefreshMessageLayout();
     const bool atEnd = !m_bShowFrame ||
-        int(GetNumberOfLines(GetCurrentMsgType())) - 1 - m_iCurrentRenderEndLine < 3;
+        static_cast<int>(GetNumberOfLines(GetCurrentMsgType())) - 1 - m_iCurrentRenderEndLine < 3;
+    const UI::Chat::ChatSource source{strID, strText, static_cast<int>(MsgType)};
+    const auto rows = LayoutMessage(source, m_rows.front().LayoutKey());
     const auto append = [&](MESSAGE_TYPE channel) {
-        auto& history = m_sources[channel];
-        if (history.size() == MAX_NUMBER_OF_LINES) history.pop_front();
-        const auto& source = history.emplace_back(ChatSource{strID, strText, MsgType});
-        LayoutMessage(source, *GetMsgs(channel));
+        const int removed = m_rows[channel].Append(source, rows);
+        if (channel == GetCurrentMsgType() && !atEnd)
+            Scrolling(m_iCurrentRenderEndLine - removed);
     };
     append(MsgType);
-    if (MsgType != TYPE_ALL_MESSAGE) append(TYPE_ALL_MESSAGE);
+    if (MsgType != TYPE_ALL_MESSAGE)
+        append(TYPE_ALL_MESSAGE);
     if (MsgType == TYPE_ERROR_MESSAGE && ErrMsgType < NUMBER_OF_TYPES &&
         ErrMsgType != TYPE_ERROR_MESSAGE && ErrMsgType != TYPE_ALL_MESSAGE)
         append(ErrMsgType);
-    if (atEnd) m_iCurrentRenderEndLine = int(GetNumberOfLines(GetCurrentMsgType())) - 1;
+    if (atEnd)
+        m_iCurrentRenderEndLine = static_cast<int>(GetNumberOfLines(GetCurrentMsgType())) - 1;
 }
 
-void SEASON3B::CNewUIChatLogWindow::LayoutMessage(const ChatSource& source, type_vector_msgs& out) const
+std::vector<UI::Chat::ChatRow> SEASON3B::CNewUIChatLogWindow::LayoutMessage(const UI::Chat::ChatSource& source,
+                                                                          UI::Chat::ChatRowLayoutKey key) const
 {
-    g_pRenderText->SetFont(source.style == TYPE_GM_MESSAGE ? g_hFontBold : g_hFont);
-    const auto font = MuSelectedLabelFont(g_pRenderText->GetFontDC());
-    const int inset = source.id.empty() ? 0 : Core::Text::MeasureLabel(source.id + L" : ", font);
-    auto lines = WrapTextToWidth(source.text, m_layoutWidth,
-        [font](const wchar_t* text, std::size_t n) { return Core::Text::MeasureLabel({text, n}, font); }, inset);
-    if (lines.empty()) lines.emplace_back();
-    bool first = true;
-    for (const auto& line : lines)
-    {
-        auto row = std::make_unique<CMessageText>();
-        if (row->Create(first ? source.id : L"", line, source.style))
-        {
-            out.push_back(row.get());
-            row.release(); // legacy view owns and clears its row objects
-        }
-        first = false;
-    }
-    if (out.size() <= MAX_NUMBER_OF_LINES) return;
-    const auto cut = out.end() - MAX_NUMBER_OF_LINES;
-    for (auto it = out.begin(); it != cut; ++it) delete *it;
-    out.erase(out.begin(), cut);
+    const bool bold = source.style == TYPE_GM_MESSAGE;
+    const Core::Text::LabelFont font{bold ? key.boldHeight : key.regularHeight, bold};
+    const auto measure = [font](const wchar_t* text, std::size_t size) {
+        return Core::Text::MeasureLabel({text, size}, font);
+    };
+    auto rows = UI::Chat::ChatRowLayoutCache::Prepare(source.sender, source.text, source.style, key, measure);
+    const int pixelHeight = static_cast<int>((SCROLL_MIDDLE_PART_HEIGHT - FONT_LEADING) * key.scaleY);
+    for (auto& row : rows)
+        row.glyphs = UI::Chat::BuildChatGlyphRun(row.displayText, font, row.inkPixels,
+                                               static_cast<int>(row.width * key.scaleX), pixelHeight);
+    return rows;
 }
 
 void SEASON3B::CNewUIChatLogWindow::RefreshMessageLayout()
 {
-    const int width = std::max(1, int(CLIENT_WIDTH * g_fScreenRate_x));
-    if (m_fontRevision == mu::pixel::Revision() && m_layoutWidth == width) return;
-    m_fontRevision = mu::pixel::Revision();
-    m_layoutWidth = width;
-    const int fromEnd = std::max(0, int(GetNumberOfLines(GetCurrentMsgType())) - 1 - m_iCurrentRenderEndLine);
-    for (int i = 0; i < NUMBER_OF_TYPES; ++i)
-    {
-        auto& view = *GetMsgs(static_cast<MESSAGE_TYPE>(i));
-        for (auto* row : view) delete row;
-        view.clear();
-        for (const auto& source : m_sources[i]) LayoutMessage(source, view);
-    }
-    Scrolling(int(GetNumberOfLines(GetCurrentMsgType())) - 1 - fromEnd);
-}
-
-void SEASON3B::CNewUIChatLogWindow::RemoveFrontLine(MESSAGE_TYPE MsgType)
-{
-    type_vector_msgs* pvecMsgs = GetMsgs(MsgType);
-
-    if (pvecMsgs == nullptr)
-    {
-        assert(!"Empty Message RemoveFrontLine");
+    const int width = std::max(1, static_cast<int>(m_WndSize.cx - 2 * (SCROLL_BAR_WIDTH + WND_LEFT_RIGHT_EDGE)));
+    const auto regular = MuResolveFontRole(g_hFont, {16, false});
+    const auto bold = MuResolveFontRole(g_hFontBold, {16, true});
+    const UI::Chat::ChatRowLayoutKey key{mu::pixel::Revision(), g_fScreenRate_x, width, g_fScreenRate_y,
+                                        regular.height, bold.height};
+    if (m_rows.front().LayoutKey() == key)
         return;
-    }
 
-    auto vi = pvecMsgs->begin();
-    if (vi != pvecMsgs->end())
-    {
-        delete (*vi);
-        vi = pvecMsgs->erase(vi);
-    }
-
-    if (MsgType == GetCurrentMsgType())
-    {
-        Scrolling(GetCurrentRenderEndLine());
-    }
+    const int fromEnd = std::max(0, static_cast<int>(GetNumberOfLines(GetCurrentMsgType())) - 1
+                                     - m_iCurrentRenderEndLine);
+    const auto layout = [this](const UI::Chat::ChatSource& source, UI::Chat::ChatRowLayoutKey epoch) {
+        return LayoutMessage(source, epoch);
+    };
+    for (auto& channel : m_rows)
+        channel.RefreshLayout(key, layout);
+    Scrolling(static_cast<int>(GetNumberOfLines(GetCurrentMsgType())) - 1 - fromEnd);
 }
 
 void SEASON3B::CNewUIChatLogWindow::Clear(MESSAGE_TYPE MsgType)
 {
-    type_vector_msgs* pvecMsgs = GetMsgs(MsgType);
-    if (pvecMsgs == nullptr)
-    {
-        assert(!"Empty Message CNewUIChatLogWindow");
+    if (MsgType >= NUMBER_OF_TYPES)
         return;
-    }
-
-    m_sources[MsgType].clear();
-    auto vi_msg = pvecMsgs->begin();
-    for (; vi_msg != pvecMsgs->end(); vi_msg++)
-        delete (*vi_msg);
-    pvecMsgs->clear();
-
+    m_rows[MsgType].Clear();
     if (MsgType == GetCurrentMsgType())
-    {
         m_iCurrentRenderEndLine = -1;
-    }
 }
 
 size_t SEASON3B::CNewUIChatLogWindow::GetNumberOfLines(MESSAGE_TYPE MsgType)
 {
-    type_vector_msgs* pvecMsgs = GetMsgs(MsgType);
+    auto* pvecMsgs = GetMsgs(MsgType);
     if (pvecMsgs == nullptr)
     {
         return 0;
@@ -460,7 +341,7 @@ int SEASON3B::CNewUIChatLogWindow::GetCurrentRenderEndLine() const
 
 void SEASON3B::CNewUIChatLogWindow::Scrolling(int nRenderEndLine)
 {
-    type_vector_msgs* pvecMsgs = GetMsgs(m_CurrentRenderMsgType);
+    auto* pvecMsgs = GetMsgs(m_CurrentRenderMsgType);
     if (pvecMsgs == nullptr)
     {
         assert(!"Empty message Scrolling");
@@ -469,7 +350,7 @@ void SEASON3B::CNewUIChatLogWindow::Scrolling(int nRenderEndLine)
 
     if ((int)pvecMsgs->size() <= m_nShowingLines)
     {
-        m_iCurrentRenderEndLine = pvecMsgs->size() - 1;
+        m_iCurrentRenderEndLine = static_cast<int>(pvecMsgs->size()) - 1;
     }
     else
     {
@@ -477,7 +358,7 @@ void SEASON3B::CNewUIChatLogWindow::Scrolling(int nRenderEndLine)
             m_iCurrentRenderEndLine = m_nShowingLines - 1;
 
         else if (nRenderEndLine >= (int)pvecMsgs->size())
-            m_iCurrentRenderEndLine = pvecMsgs->size() - 1;
+            m_iCurrentRenderEndLine = static_cast<int>(pvecMsgs->size()) - 1;
         else
             m_iCurrentRenderEndLine = nRenderEndLine;
     }
@@ -600,206 +481,6 @@ bool SEASON3B::CNewUIChatLogWindow::IsShowFrame()
     return m_bShowFrame;
 }
 
-bool SEASON3B::CNewUIChatLogWindow::UpdateMouseEvent()
-{
-
-    if (m_EventState == EVENT_NONE && false == MouseLButtonPush &&
-        SEASON3B::CheckMouseIn(m_WndPos.x, m_WndPos.y - m_WndSize.cy, m_WndSize.cx, m_WndSize.cy))
-    {
-        m_EventState = EVENT_CLIENT_WND_HOVER;
-        return false;
-    }
-    if (false == MouseLButtonPush && m_EventState == EVENT_CLIENT_WND_HOVER &&
-        false == SEASON3B::CheckMouseIn(m_WndPos.x, m_WndPos.y - m_WndSize.cy, m_WndSize.cx, m_WndSize.cy))
-    {
-        m_EventState = EVENT_NONE;
-        return true;
-    }
-
-    if (m_EventState == EVENT_CLIENT_WND_HOVER)
-    {
-        if (MouseWheel > 0)
-            Scrolling(GetCurrentRenderEndLine() - 1);
-        if (MouseWheel < 0)
-            Scrolling(GetCurrentRenderEndLine() + 1);
-        if (MouseWheel != 0)
-            MouseWheel = 0;
-    }
-
-    m_bPointedMessage = false;
-    if (SEASON3B::CheckMouseIn(m_WndPos.x, m_WndPos.y - m_WndSize.cy, m_WndSize.cx, m_WndSize.cy))
-    {
-        int iRenderStartLine = 0;
-        if (GetCurrentRenderEndLine() >= m_nShowingLines)
-            iRenderStartLine = GetCurrentRenderEndLine() - m_nShowingLines + 1;
-
-        type_vector_msgs* pvecMsgs = GetMsgs(GetCurrentMsgType());
-        if (pvecMsgs == nullptr)
-        {
-            return false;
-        }
-
-        for (int i = iRenderStartLine, s = 0; i <= GetCurrentRenderEndLine(); i++, s++)
-        {
-            if (i < 0)
-                continue;
-            if (i >= static_cast<int>(pvecMsgs->size()))
-                break;
-
-            CMessageText* pMsgText = (*pvecMsgs)[i];
-            if (pMsgText == nullptr)
-                continue;
-
-            if (pMsgText->GetType() == TYPE_WHISPER_MESSAGE || pMsgText->GetType() == TYPE_CHAT_MESSAGE ||
-                pMsgText->GetType() == TYPE_PARTY_MESSAGE || pMsgText->GetType() == TYPE_GUILD_MESSAGE ||
-                pMsgText->GetType() == TYPE_UNION_MESSAGE || pMsgText->GetType() == TYPE_GENS_MESSAGE ||
-                pMsgText->GetType() == TYPE_GM_MESSAGE)
-            {
-                float fRenderPosX = m_WndPos.x;
-                float fRenderPosY = m_WndPos.y - m_WndSize.cy + SCROLL_TOP_BOTTOM_PART_HEIGHT;
-                if (GetCurrentRenderEndLine() < m_nShowingLines)
-                {
-                    fRenderPosY = fRenderPosY + FONT_LEADING +
-                                  (SCROLL_MIDDLE_PART_HEIGHT * (m_nShowingLines - GetCurrentRenderEndLine() - 1));
-                }
-
-                POINT ptRenderPos;
-                ptRenderPos.x = fRenderPosX + WND_LEFT_RIGHT_EDGE;
-                ptRenderPos.y = fRenderPosY + FONT_LEADING + (SCROLL_MIDDLE_PART_HEIGHT * s);
-
-                if (SEASON3B::CheckMouseIn(ptRenderPos.x, ptRenderPos.y, WND_WIDTH, SCROLL_MIDDLE_PART_HEIGHT))
-                {
-                    m_bPointedMessage      = true;
-                    m_iPointedMessageIndex = i;
-
-                    std::wstring strID = pMsgText->GetID();
-                    if (SEASON3B::IsPress(VK_RBUTTON) && strID.empty() == false)
-                    {
-                        g_pChatInputBox->SetWhsprID(strID.c_str());
-                    }
-                }
-            }
-        }
-    }
-
-    if (m_bShowFrame)
-    {
-        if (m_EventState == EVENT_CLIENT_WND_HOVER && MouseLButtonPush &&
-            SEASON3B::CheckMouseIn(m_ScrollBtnPos.x, m_ScrollBtnPos.y, SCROLL_BTN_WIDTH, SCROLL_BTN_HEIGHT))
-        {
-            extern int MouseY;
-
-            m_EventState        = EVENT_SCROLL_BTN_DOWN;
-            m_iGrapRelativePosY = MouseY - m_ScrollBtnPos.y;
-            return false;
-        }
-        if (m_EventState == EVENT_SCROLL_BTN_DOWN)
-        {
-            if (SEASON3B::IsRepeat(VK_LBUTTON))
-            {
-                if (GetNumberOfLines(GetCurrentMsgType()) > GetNumberOfShowingLines())
-                {
-                    extern int MouseY;
-                    if (MouseY - m_iGrapRelativePosY < m_WndPos.y - m_WndSize.cy + WND_TOP_BOTTOM_EDGE)
-                    {
-                        Scrolling(GetNumberOfShowingLines() - 1);
-                        m_ScrollBtnPos.y = m_WndPos.y - m_WndSize.cy + WND_TOP_BOTTOM_EDGE;
-                    }
-                    else if (MouseY - m_iGrapRelativePosY > m_WndPos.y - SCROLL_BTN_HEIGHT - WND_TOP_BOTTOM_EDGE)
-                    {
-                        Scrolling(GetNumberOfLines(GetCurrentMsgType()) - 1);
-                        m_ScrollBtnPos.y = m_WndPos.y - SCROLL_BTN_HEIGHT - WND_TOP_BOTTOM_EDGE;
-                    }
-                    else
-                    {
-                        float fScrollRate = (float)((MouseY - m_iGrapRelativePosY) -
-                                                    (m_WndPos.y - m_WndSize.cy + WND_TOP_BOTTOM_EDGE)) /
-                                            (float)(m_WndSize.cy - WND_TOP_BOTTOM_EDGE * 2 - SCROLL_BTN_HEIGHT);
-                        Scrolling(GetNumberOfShowingLines() +
-                                  (float)(GetNumberOfLines(GetCurrentMsgType()) - GetNumberOfShowingLines()) *
-                                      fScrollRate);
-
-                        m_ScrollBtnPos.y = MouseY - m_iGrapRelativePosY;
-                    }
-                }
-                return false;
-            }
-            if (SEASON3B::IsRelease(VK_LBUTTON))
-            {
-                m_EventState = EVENT_NONE;
-                return true;
-            }
-        }
-
-        POINT ptResizingBtn = {m_WndPos.x, (LONG)(m_WndPos.y - m_WndSize.cy - RESIZING_BTN_HEIGHT)};
-        if (m_EventState == EVENT_NONE && false == MouseLButtonPush &&
-            SEASON3B::CheckMouseIn(ptResizingBtn.x, ptResizingBtn.y, RESIZING_BTN_WIDTH, RESIZING_BTN_HEIGHT))
-        {
-            m_EventState = EVENT_RESIZING_BTN_HOVER;
-            return false;
-        }
-        if (false == MouseLButtonPush && m_EventState == EVENT_RESIZING_BTN_HOVER &&
-            false == SEASON3B::CheckMouseIn(ptResizingBtn.x, ptResizingBtn.y, RESIZING_BTN_WIDTH, RESIZING_BTN_HEIGHT))
-        {
-            m_EventState = EVENT_NONE;
-            return true;
-        }
-        if (m_EventState == EVENT_RESIZING_BTN_HOVER && MouseLButtonPush &&
-            SEASON3B::CheckMouseIn(ptResizingBtn.x, ptResizingBtn.y, RESIZING_BTN_WIDTH, RESIZING_BTN_HEIGHT))
-        {
-            m_EventState = EVENT_RESIZING_BTN_DOWN;
-            return false;
-        }
-        if (m_EventState == EVENT_RESIZING_BTN_DOWN)
-        {
-            if (MouseLButtonPush)
-            {
-                int nTopSections    = (15 - GetNumberOfShowingLines()) / 3;
-                int nBottomSections = (GetNumberOfShowingLines() - 3) / 3;
-                for (int i = 0; i < nTopSections; i++)
-                {
-                    if (SEASON3B::CheckMouseIn(
-                            0, ptResizingBtn.y - RESIZING_BTN_HEIGHT - ((i + 1) * SCROLL_MIDDLE_PART_HEIGHT * 3 * 2),
-                            REFERENCE_WIDTH, SCROLL_MIDDLE_PART_HEIGHT * 3 + RESIZING_BTN_HEIGHT))
-                    {
-                        SetNumberOfShowingLines(GetNumberOfShowingLines() + (i + 1) * 3);
-                        return false;
-                    }
-                }
-                for (int i = 0; i < nBottomSections; i++)
-                {
-                    if (SEASON3B::CheckMouseIn(
-                            0, ptResizingBtn.y + RESIZING_BTN_HEIGHT + ((i + 1) * SCROLL_MIDDLE_PART_HEIGHT * 3),
-                            REFERENCE_WIDTH, RESIZING_BTN_HEIGHT + SCROLL_MIDDLE_PART_HEIGHT * 3))
-                    {
-                        SetNumberOfShowingLines(GetNumberOfShowingLines() - (i + 1) * 3);
-                        return false;
-                    }
-                }
-                if (SEASON3B::CheckMouseIn(0, 0, REFERENCE_WIDTH,
-                                           m_WndPos.y - (SCROLL_MIDDLE_PART_HEIGHT * 15 + RESIZING_BTN_HEIGHT +
-                                                         SCROLL_TOP_BOTTOM_PART_HEIGHT * 2)))
-                {
-                    SetNumberOfShowingLines(15);
-                }
-                if (SEASON3B::CheckMouseIn(
-                        0, m_WndPos.y - (SCROLL_MIDDLE_PART_HEIGHT * 3 + SCROLL_TOP_BOTTOM_PART_HEIGHT * 2),
-                        REFERENCE_WIDTH, SCROLL_MIDDLE_PART_HEIGHT * 3 + SCROLL_TOP_BOTTOM_PART_HEIGHT * 2))
-                {
-                    SetNumberOfShowingLines(3);
-                }
-                return false;
-            }
-            if (false == MouseLButtonPush || true == MouseLButtonPop)
-            {
-                m_EventState = EVENT_NONE;
-                return true;
-            }
-        }
-    }
-    return true;
-}
-
 bool SEASON3B::CNewUIChatLogWindow::UpdateKeyEvent()
 {
     return true;
@@ -868,26 +549,27 @@ void SEASON3B::CNewUIChatLogWindow::UpdateWndSize()
 
 void SEASON3B::CNewUIChatLogWindow::UpdateScrollPos()
 {
-    float fPosRate = 1.f;
+    if (m_EventState == EVENT_SCROLL_BTN_DOWN)
+        return;
+    m_ScrollBtnPos.x = m_WndPos.x + m_WndSize.cx - SCROLL_BAR_WIDTH - 2 * WND_LEFT_RIGHT_EDGE;
+    m_ScrollBtnPos.y = ScrollRail().ThumbTop(GetCurrentRenderEndLine());
+}
 
-    if (GetNumberOfLines(GetCurrentMsgType()) > GetNumberOfShowingLines())
-    {
-        if ((int)GetNumberOfShowingLines() > GetCurrentRenderEndLine())
-        {
-            fPosRate = 0.f;
-        }
-        else
-        {
-            fPosRate = (float)(GetCurrentRenderEndLine() + 1 - GetNumberOfShowingLines()) /
-                       (float)(GetNumberOfLines(GetCurrentMsgType()) - GetNumberOfShowingLines());
-        }
-    }
-    if (m_EventState != EVENT_SCROLL_BTN_DOWN)
-    {
-        m_ScrollBtnPos.x = m_WndPos.x + m_WndSize.cx - SCROLL_BAR_WIDTH - WND_LEFT_RIGHT_EDGE - 4;
-        m_ScrollBtnPos.y = m_WndPos.y - m_WndSize.cy + WND_TOP_BOTTOM_EDGE +
-                           ((float)(m_WndSize.cy - SCROLL_BTN_HEIGHT - WND_TOP_BOTTOM_EDGE * 2) * fPosRate);
-    }
+UI::Chat::ChatViewport SEASON3B::CNewUIChatLogWindow::ChatViewport() const
+{
+    return {static_cast<int>(m_WndPos.x), static_cast<int>(m_WndPos.y), static_cast<int>(m_WndSize.cy),
+            static_cast<int>(WND_LEFT_RIGHT_EDGE), static_cast<int>(FONT_LEADING),
+            static_cast<int>(SCROLL_MIDDLE_PART_HEIGHT), static_cast<int>(SCROLL_TOP_BOTTOM_PART_HEIGHT),
+            m_nShowingLines, GetCurrentRenderEndLine()};
+}
+
+UI::Chat::ChatScrollRail SEASON3B::CNewUIChatLogWindow::ScrollRail() const
+{
+    const int top = m_WndPos.y - m_WndSize.cy + WND_TOP_BOTTOM_EDGE;
+    const int bottom = m_WndPos.y - SCROLL_BTN_HEIGHT - WND_TOP_BOTTOM_EDGE;
+    const auto channel = GetCurrentMsgType();
+    const int count = channel < NUMBER_OF_TYPES ? static_cast<int>(m_rows[channel].Rows().size()) : 0;
+    return {top, bottom, m_nShowingLines, count};
 }
 
 void SEASON3B::CNewUIChatLogWindow::AddFilterWord(const type_string& strWord)
@@ -917,46 +599,22 @@ void SEASON3B::CNewUIChatLogWindow::ClearAll()
     m_iCurrentRenderEndLine = -1;
 }
 
-SEASON3B::CNewUIChatLogWindow::type_vector_msgs* SEASON3B::CNewUIChatLogWindow::GetMsgs(MESSAGE_TYPE MsgType)
+const SEASON3B::CNewUIChatLogWindow::ChatRows* SEASON3B::CNewUIChatLogWindow::GetMsgs(MESSAGE_TYPE MsgType) const
 {
-    switch (MsgType)
-    {
-        case TYPE_ALL_MESSAGE:
-            return &m_vecAllMsgs;
-        case TYPE_CHAT_MESSAGE:
-            return &m_VecChatMsgs;
-        case TYPE_WHISPER_MESSAGE:
-            return &m_vecWhisperMsgs;
-        case TYPE_SYSTEM_MESSAGE:
-            return &m_VecSystemMsgs;
-        case TYPE_ERROR_MESSAGE:
-            return &m_vecErrorMsgs;
-        case TYPE_PARTY_MESSAGE:
-            return &m_vecPartyMsgs;
-        case TYPE_GUILD_MESSAGE:
-            return &m_vecGuildMsgs;
-        case TYPE_UNION_MESSAGE:
-            return &m_vecUnionMsgs;
-        case TYPE_GENS_MESSAGE:
-            return &m_vecGensMsgs;
-        case TYPE_GM_MESSAGE:
-            return &m_vecGMMsgs;
-    }
-
-    return nullptr;
+    return MsgType < NUMBER_OF_TYPES ? &m_rows[MsgType].Rows() : nullptr;
 }
 
 void SEASON3B::CNewUIChatLogWindow::ChangeMessage(MESSAGE_TYPE MsgType)
 {
     m_CurrentRenderMsgType = MsgType;
 
-    type_vector_msgs* pvecMsgs = GetMsgs(GetCurrentMsgType());
+    auto* pvecMsgs = GetMsgs(GetCurrentMsgType());
     if (pvecMsgs == nullptr)
     {
         return;
     }
 
-    m_iCurrentRenderEndLine = pvecMsgs->size() - 1;
+    m_iCurrentRenderEndLine = static_cast<int>(pvecMsgs->size()) - 1;
 }
 
 SEASON3B::MESSAGE_TYPE SEASON3B::CNewUIChatLogWindow::GetCurrentMsgType() const
@@ -968,227 +626,16 @@ void SEASON3B::CNewUIChatLogWindow::ShowChatLog()
 {
     m_bShowChatLog = true;
 
-    type_vector_msgs* pvecMsgs = GetMsgs(GetCurrentMsgType());
+    auto* pvecMsgs = GetMsgs(GetCurrentMsgType());
     if (pvecMsgs == nullptr)
     {
         return;
     }
 
-    m_iCurrentRenderEndLine = pvecMsgs->size() - 1;
+    m_iCurrentRenderEndLine = static_cast<int>(pvecMsgs->size()) - 1;
 }
 
 void SEASON3B::CNewUIChatLogWindow::HideChatLog()
 {
     m_bShowChatLog = false;
-}
-
-SEASON3B::CNewUISystemLogWindow::CNewUISystemLogWindow()
-{
-    Init();
-}
-
-SEASON3B::CNewUISystemLogWindow::~CNewUISystemLogWindow()
-{
-    Release();
-}
-
-void SEASON3B::CNewUISystemLogWindow::Init()
-{
-    m_pNewUIMng = nullptr;
-    m_WndPos.x = m_WndPos.y = 0;
-    m_WndSize.cx            = WND_WIDTH;
-    m_WndSize.cy            = 0;
-    m_nShowingLines         = 6;
-    m_iCurrentRenderEndLine = -1;
-    m_fBackAlpha            = 0.6f;
-    m_bShowMessages         = true;
-}
-
-bool SEASON3B::CNewUISystemLogWindow::RenderMessages()
-{
-    if (!m_bShowMessages)
-    {
-        return true;
-    }
-
-    int fRenderPosX = m_WndPos.x + FONT_LEADING;
-    int fRenderPosY = m_WndPos.y - m_WndSize.cy;
-
-    if (m_vecAllMsgs.empty())
-    {
-        return true;
-    }
-
-    int iRenderStartLine = 0;
-    if (GetCurrentRenderEndLine() >= m_nShowingLines)
-    {
-        iRenderStartLine = GetCurrentRenderEndLine() - m_nShowingLines + 1;
-    }
-    else
-    {
-        fRenderPosY += FONT_LEADING;
-    }
-
-    const auto rowHeight = static_cast<int>(FontHeight * 1.2 / g_fScreenRate_y);
-
-    EnableAlphaTest();
-    for (int i = iRenderStartLine; i <= GetCurrentRenderEndLine(); i++)
-    {
-        if (i < 0)
-            continue;
-        if (i >= static_cast<int>(m_vecAllMsgs.size()))
-            break;
-
-        g_pRenderText->SetFont(g_hFont);
-
-        auto const message = m_vecAllMsgs[i];
-        if (message == nullptr)
-            continue;
-        if (message->GetType() == TYPE_SYSTEM_MESSAGE)
-        {
-            g_pRenderText->SetBgColor(0, 0, 0, 100);
-            g_pRenderText->SetTextColor(100, 150, 255, 255);
-        }
-        else
-        {
-            g_pRenderText->SetBgColor(0, 0, 0, 100);
-            g_pRenderText->SetTextColor(255, 30, 0, 255);
-        }
-
-        DrawChatRow(fRenderPosX, fRenderPosY + rowHeight * (i - iRenderStartLine), message->GetText().c_str(),
-                    CLIENT_WIDTH, rowHeight);
-    }
-
-    DisableAlphaBlend();
-
-    return true;
-}
-
-bool SEASON3B::CNewUISystemLogWindow::Create(CNewUIManager* pNewUIMng, int x, int y)
-{
-    Release();
-
-    if (nullptr == pNewUIMng)
-        return false;
-
-    m_pNewUIMng = pNewUIMng;
-    m_pNewUIMng->AddUIObj(SEASON3B::INTERFACE_SYSTEMLOGWINDOW, this);
-    m_WndPos.x = x;
-    m_WndPos.y = y;
-    return true;
-}
-
-void SEASON3B::CNewUISystemLogWindow::Release()
-{
-    ClearAll();
-
-    if (m_pNewUIMng)
-    {
-        m_pNewUIMng->RemoveUIObj(this);
-        m_pNewUIMng = nullptr;
-    }
-
-    Init();
-}
-
-void SEASON3B::CNewUISystemLogWindow::SetPosition(int x, int y)
-{
-    m_WndPos.x = x;
-    m_WndPos.y = y;
-}
-
-void SEASON3B::CNewUISystemLogWindow::AddText(const type_string& strText, MESSAGE_TYPE MsgType)
-{
-    if (strText.empty())
-    {
-        return;
-    }
-
-    type_vector_msgs* pvecMsgs = &m_vecAllMsgs;
-    if (pvecMsgs == nullptr)
-    {
-        assert(!"Empty Message");
-        return;
-    }
-
-    auto pMsgText = new CMessageText;
-    if (!pMsgText->Create(L"", strText, MsgType))
-    {
-        delete pMsgText;
-        return;
-    }
-
-    if (pvecMsgs->size() >= MAX_NUMBER_OF_LINES)
-    {
-        RemoveFrontLine();
-    }
-
-    pvecMsgs->push_back(pMsgText);
-
-    m_iCurrentRenderEndLine = pvecMsgs->size() - 1;
-}
-
-void SEASON3B::CNewUISystemLogWindow::RemoveFrontLine()
-{
-    auto vi = m_vecAllMsgs.begin();
-    if (vi != m_vecAllMsgs.end())
-    {
-        delete (*vi);
-        vi = m_vecAllMsgs.erase(vi);
-    }
-}
-
-int SEASON3B::CNewUISystemLogWindow::GetCurrentRenderEndLine() const
-{
-    return m_iCurrentRenderEndLine;
-}
-
-bool SEASON3B::CNewUISystemLogWindow::UpdateMouseEvent()
-{
-    return true;
-}
-
-bool SEASON3B::CNewUISystemLogWindow::UpdateKeyEvent()
-{
-    return true;
-}
-
-bool SEASON3B::CNewUISystemLogWindow::Update()
-{
-    return true;
-}
-bool SEASON3B::CNewUISystemLogWindow::Render()
-{
-    return RenderMessages();
-}
-
-float SEASON3B::CNewUISystemLogWindow::GetLayerDepth()
-{
-    return 6.05f;
-}
-
-float SEASON3B::CNewUISystemLogWindow::GetKeyEventOrder()
-{
-    return 8.0f;
-}
-
-void SEASON3B::CNewUISystemLogWindow::ClearAll()
-{
-    auto vi_msg = m_vecAllMsgs.begin();
-    for (; vi_msg != m_vecAllMsgs.end(); vi_msg++)
-        delete (*vi_msg);
-    m_vecAllMsgs.clear();
-
-    m_iCurrentRenderEndLine = -1;
-}
-
-bool SEASON3B::CNewUISystemLogWindow::CheckChatRedundancy(const type_string& strText, int iSearchLine /* = 1*/)
-{
-    if (m_vecAllMsgs.empty())
-        return false;
-    auto vri_msgs = m_vecAllMsgs.rbegin();
-    for (int i = 0; (i < iSearchLine) && (vri_msgs != m_vecAllMsgs.rend()); vri_msgs++, i++)
-        if (0 == (*vri_msgs)->GetText().compare(strText))
-            return true;
-    return false;
 }

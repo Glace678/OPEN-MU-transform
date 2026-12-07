@@ -2,6 +2,8 @@
 //////////////////////////////////////////////////////////////////////
 #pragma once
 
+#include "UI/NewUI/Character/CharacterPanelLayout.h"
+#include "UI/NewUI/Character/CharacterStatPresentation.h"
 #include "UI/NewUI/NewUIBase.h"
 #include "UI/NewUI/NewUIManager.h"
 #include "UI/NewUI/Dialogs/NewUIMessageBox.h"
@@ -51,14 +53,14 @@ public:
 
     enum
     {
-        CHAINFO_WINDOW_WIDTH  = 190,
+        CHAINFO_WINDOW_WIDTH  = UI::CharacterInfo::CharacterPanelLayout::Width,
         CHAINFO_WINDOW_HEIGHT = 429,
-        HEIGHT_STRENGTH       = 120,
-        HEIGHT_DEXTERITY      = 175,
-        HEIGHT_VITALITY       = 240,
-        HEIGHT_ENERGY         = 295,
-        HEIGHT_CHARISMA       = 350,
-        BTN_STAT_COUNT        = 5,
+        HEIGHT_STRENGTH       = UI::CharacterInfo::CharacterPanelLayout::StatY[0],
+        HEIGHT_DEXTERITY      = UI::CharacterInfo::CharacterPanelLayout::StatY[1],
+        HEIGHT_VITALITY       = UI::CharacterInfo::CharacterPanelLayout::StatY[2],
+        HEIGHT_ENERGY         = UI::CharacterInfo::CharacterPanelLayout::StatY[3],
+        HEIGHT_CHARISMA       = UI::CharacterInfo::CharacterPanelLayout::StatY[4],
+        BTN_STAT_COUNT        = UI::CharacterInfo::CharacterPanelLayout::StatCount,
         STAT_STRENGTH         = 0,
         STAT_DEXTERITY,
         STAT_VITALITY,
@@ -102,6 +104,13 @@ private:
     void RenderSubjectTexts();
     void RenderTableTexts();
     void RenderAttribute();
+    void RenderPrimaryStat(int row, const wchar_t* label, int value, bool secretPotion, bool bonus);
+    void RenderAttackStats(const UI::CharacterInfo::AttackStats& attack, int pvpBonus);
+    void RenderDefenseStats(const UI::CharacterInfo::DefenseStats& defense, int baseClass,
+                            const UI::CharacterInfo::EquipmentModifiers& equipment);
+    void RenderVitalityStats(int baseClass);
+    void RenderEnergyStats(int baseClass, int dexterity, const UI::CharacterInfo::EquipmentModifiers& equipment);
+    void RenderSpellDamage(int y, const UI::CharacterInfo::SpellDamage& spell, bool curse);
     void RenderButtons();
 };
 }
