@@ -43,6 +43,7 @@ public partial class CastleSiegePlugIn : IPeriodicTaskPlugIn, IObjectAddedToMapP
     /// Initializes a new instance of the <see cref="CastleSiegePlugIn"/> class.
     /// </summary>
     /// <param name="timeProvider">The time provider.</param>
+    [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public CastleSiegePlugIn(TimeProvider? timeProvider = null)
     {
         this._timeProvider = timeProvider ?? TimeProvider.System;
