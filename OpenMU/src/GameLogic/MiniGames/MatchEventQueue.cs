@@ -5,16 +5,20 @@
 
 namespace MUnique.OpenMU.GameLogic.MiniGames;
 
+using System.Threading;
 using System.Threading.Channels;
 
 internal sealed class MatchEventQueue
 {
+    private readonly AsyncLocal<bool> _isRunningOnQueue = new();
     private readonly Channel<Entry> _channel = Channel.CreateUnbounded<Entry>(
         new UnboundedChannelOptions { SingleReader = true, AllowSynchronousContinuations = false });
 
     internal MatchEventQueue(ILogger logger) => this.Drained = this.ReadAsync(logger);
 
     internal Task Drained { get; }
+
+    internal bool IsRunningOnQueue => this._isRunningOnQueue.Value;
 
     internal void Post(Func<ValueTask> action) => this._channel.Writer.TryWrite(new Entry(action, null));
 
@@ -30,18 +34,26 @@ internal sealed class MatchEventQueue
 
     private async Task ReadAsync(ILogger logger)
     {
-        await foreach (var entry in this._channel.Reader.ReadAllAsync().ConfigureAwait(false))
+        this._isRunningOnQueue.Value = true;
+        try
         {
-            try
+            await foreach (var entry in this._channel.Reader.ReadAllAsync().ConfigureAwait(false))
             {
-                await entry.Action().ConfigureAwait(false);
-                entry.Promise?.TrySetResult();
+                try
+                {
+                    await entry.Action().ConfigureAwait(false);
+                    entry.Promise?.TrySetResult();
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Mini game event callback failed.");
+                    entry.Promise?.TrySetException(ex);
+                }
             }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Mini game event callback failed.");
-                entry.Promise?.TrySetException(ex);
-            }
+        }
+        finally
+        {
+            this._isRunningOnQueue.Value = false;
         }
     }
 

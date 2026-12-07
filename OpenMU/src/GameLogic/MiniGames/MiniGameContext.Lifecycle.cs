@@ -96,7 +96,16 @@ public partial class MiniGameContext
     {
         if (disposing && Volatile.Read(ref this._cleanupStarted) == 0)
         {
-            this.CleanUpAsync().AsTask().GetAwaiter().GetResult();
+            if (this._events.IsRunningOnQueue)
+            {
+                _ = Task.Run(() => this.CleanUpAsync().AsTask());
+            }
+            else
+            {
+#pragma warning disable VSTHRD002
+                Task.Run(() => this.CleanUpAsync().AsTask()).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
+            }
         }
 
         base.Dispose(disposing);
@@ -123,7 +132,10 @@ public partial class MiniGameContext
     {
         await this._timer.DisposeAsync().ConfigureAwait(false);
         this._events.Complete();
-        await this._events.Drained.ConfigureAwait(false);
+        if (!this._events.IsRunningOnQueue)
+        {
+            await this._events.Drained.ConfigureAwait(false);
+        }
         using (await this._enterLock.WriterLockAsync().ConfigureAwait(false))
         {
             this.State = MiniGameState.Disposed;

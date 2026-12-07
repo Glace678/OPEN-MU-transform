@@ -207,4 +207,28 @@ public class MiniGamesVirtualClockLifecycleTests
         await r.CloseAsync();
         return output.ToArray();
     }
+
+    /// <summary>Verifies that disposing a match from inside its serialized event queue cannot self-deadlock.</summary>
+    [Test]
+    public async Task ReEntrantQueueDisposalDoesNotDeadlockAsync()
+    {
+        var r = new VirtualMatchRealm(MiniGameType.ChaosCastle);
+        _ = await r.EnterAsync("Alice");
+        await r.StartAsync();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+        var queue = new MatchEventQueue(logger);
+        var completed = false;
+        await queue.InvokeAsync(() =>
+        {
+            Assert.That(queue.IsRunningOnQueue, Is.True);
+            queue.Complete();
+            completed = true;
+            return ValueTask.CompletedTask;
+        }).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        await queue.Drained.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(completed, Is.True);
+        await r.Match.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(r.Match.State, Is.EqualTo(MiniGameState.Disposed));
+        Assert.That(r.Clock.ActiveTimers, Is.Zero);
+    }
 }
