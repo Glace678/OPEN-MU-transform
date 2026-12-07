@@ -145,6 +145,18 @@ private:
     void RenderText() const;
     void RenderIcon();
     void RenderToolTip();
+    struct TooltipValue
+    {
+        BYTE level;
+        float current;
+        float next;
+    };
+    int FormatTooltip(const _MASTER_SKILLTREE_DATA& node, const SKILL_ATTRIBUTE& skill,
+                      const _MASTER_SKILL_TOOLTIP& info);
+    int AppendNextLevelTip(const _MASTER_SKILLTREE_DATA& node, const _MASTER_SKILL_TOOLTIP& info,
+                           TooltipValue value, int lines);
+    int AppendRequirementsTip(const _MASTER_SKILLTREE_DATA& node, const SKILL_ATTRIBUTE& skill,
+                              const _MASTER_SKILL_TOOLTIP& info, TooltipValue value, int lines);
     bool CheckMouse(int posx, int posy);
     bool CheckBtn();
 };

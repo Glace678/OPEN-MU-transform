@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "UI/NewUI/NewUI3DRenderMng.h"
+#include "UI/NewUI/Inventory/InventoryGridModel.h"
 #include <span>
 #include "Render/Textures/ZzzTexture.h"
 
@@ -135,7 +136,10 @@ private:
          * For example, the box of an inventory starts at 12.
          */
     int         m_nIndexOffset;
-    DWORD*      m_pdwItemCheckBox;
+    UI::Inventory::InventoryGridModel<ITEM> m_grid;
+    mutable UI::Inventory::RefreshDebounce m_refreshDebounce;
+    using RefreshClock = std::uint32_t (*)();
+    RefreshClock m_refreshClock{};
     EVENT_STATE m_EventState;
     int         m_iPointedSquareIndex;  // has m_nIndexOffset included
     bool        m_bShow, m_bLock;
@@ -159,10 +163,21 @@ private:
     bool CanChangeItemColorState(ITEM* pItem);
 
     void UpdateProcess();
+    void DrawGridImage(std::uint32_t texture, float x, float y, float width, float height) const;
+    void FillGridRect(UI::Inventory::GridRect rect) const;
+    void DrawGridCells();
+    void DrawGridCell(int x, int y);
+    void ApplyItemTint(ITEM& item);
+    void DrawGridBorder() const;
+    void DrawDragPreview();
+    void DrawDragPreviewCells(ITEM& item, UI::Inventory::GridRect rect);
+    void DrawDragPreviewCell(ITEM& item, int column, int row);
+    bool CanApplyDraggedItem(ITEM& item, ITEM* target);
+    static void RestorePickedEquipment(ITEM& item);
     void UpdateItemToolTip(ITEM* item);
 
     ITEM* FindItemFromSlotIndex(int slotIndex, bool recoverIfMissing);
-    void  ClearSlotKey(DWORD key);
+    bool PlaceManagedItem(int column, int row, ITEM* item);
     void  RequestInventoryRefresh() const;
 
     int ColumnAt(int screenX) const;
@@ -177,6 +192,7 @@ public:
     bool Create(STORAGE_TYPE storageType, CNewUI3DRenderMng* pNew3DRenderMng, CNewUIItemMng* pNewItemMng,
                 CNewUIObj* pOwner, int x, int y, int nColumn, int nRow, int nIndexOffset = 0);
     void Release();
+    void SetRefreshClock(std::uint32_t (*clock)()) { m_refreshClock = clock; }
 
     bool AddItem(int iLinealPos, std::span<const BYTE> pbyItemPacket);
     bool AddItem(int iColumnX, int iRowY, std::span<const BYTE> pbyItemPacket);
