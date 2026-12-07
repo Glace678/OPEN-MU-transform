@@ -96,7 +96,7 @@ bool TryDrawExplosionBlade(BMD* b, OBJECT* o, int Type, float Alpha, int RenderT
 
     if (Type == MODEL_SYLPHID_RAY_ARMOR)
     {
-        if (b->HideSkin == true)
+        if (b->HideSkin != 0)
         {
             b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
                           o->BlendMeshTexCoordV);
@@ -113,7 +113,7 @@ bool TryDrawExplosionBlade(BMD* b, OBJECT* o, int Type, float Alpha, int RenderT
 
     if (Type == MODEL_SYLPHID_RAY_PANTS)
     {
-        if (b->HideSkin == true)
+        if (b->HideSkin != 0)
         {
             b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
                           o->BlendMeshTexCoordV);
@@ -175,7 +175,7 @@ bool TryDrawAlbatrossBow(BMD* b, OBJECT* o, int Type, float Alpha, int RenderTyp
 
     if (Type == MODEL_IRIS_ARMOR)
     {
-        if (b->HideSkin == true)
+        if (b->HideSkin != 0)
         {
             b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
                           o->BlendMeshTexCoordV);
@@ -190,7 +190,7 @@ bool TryDrawAlbatrossBow(BMD* b, OBJECT* o, int Type, float Alpha, int RenderTyp
 
     if (Type == MODEL_IRIS_PANTS)
     {
-        if (b->HideSkin == true)
+        if (b->HideSkin != 0)
         {
             b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
                           o->BlendMeshTexCoordV);
@@ -205,7 +205,7 @@ bool TryDrawAlbatrossBow(BMD* b, OBJECT* o, int Type, float Alpha, int RenderTyp
 
     if (Type == MODEL_IRIS_GLOVES)
     {
-        if (b->HideSkin == true)
+        if (b->HideSkin != 0)
         {
             b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
                           o->BlendMeshTexCoordV);

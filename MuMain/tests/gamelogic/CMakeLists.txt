@@ -74,6 +74,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     add_executable(world_object_native_bounds_tests WorldObjectNativeBounds.cpp
         "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
     target_link_libraries(world_object_native_bounds_tests PRIVATE MuClient::MuClient)
+    set_target_properties(world_object_native_bounds_tests PROPERTIES BUILD_RPATH "$<TARGET_FILE_DIR:Main>")
     add_test(NAME world_object_native_bounds_contract COMMAND world_object_native_bounds_tests)
-    set_tests_properties(world_object_native_bounds_contract PROPERTIES WORKING_DIRECTORY "$<TARGET_FILE_DIR:Main>")
+    set_tests_properties(world_object_native_bounds_contract PROPERTIES
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:Main>"
+        ENVIRONMENT_MODIFICATION "LD_LIBRARY_PATH=path_list_prepend:$<TARGET_FILE_DIR:Main>")
 endif()

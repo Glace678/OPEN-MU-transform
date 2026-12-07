@@ -341,7 +341,7 @@ bool TryDrawPhoenixSoulStar(BMD* b, OBJECT* o, int Type, float Alpha, int Render
     if (Type == MODEL_PHOENIX_SOUL_HELMET)
     {
         float fLumi = (sinf(WorldTime * 0.003) + 1.f) * 0.3f + 0.4f;
-        if (b->HideSkin == true)
+        if (b->HideSkin != 0)
         {
             glColor3fv(b->BodyLight);
             b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,

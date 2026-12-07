@@ -20,7 +20,7 @@ bool TryDrawFaithArmorAndHelms(BMD* b, OBJECT* o, int Type, float Alpha, int Ren
 
     if (Type == MODEL_SERAPHIM_HELM)
     {
-        if (b->HideSkin == true)
+        if (b->HideSkin != 0)
         {
             ::glColor3fv(b->BodyLight);
             b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
@@ -36,7 +36,7 @@ bool TryDrawFaithArmorAndHelms(BMD* b, OBJECT* o, int Type, float Alpha, int Ren
 
     if (Type == MODEL_SERAPHIM_ARMOR)
     {
-        if (b->HideSkin == true)
+        if (b->HideSkin != 0)
         {
             ::glColor3fv(b->BodyLight);
             b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
@@ -52,7 +52,7 @@ bool TryDrawFaithArmorAndHelms(BMD* b, OBJECT* o, int Type, float Alpha, int Ren
 
     if (Type == MODEL_FAITH_HELM)
     {
-        if (b->HideSkin == true)
+        if (b->HideSkin != 0)
         {
             ::glColor3fv(b->BodyLight);
             b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
@@ -72,7 +72,7 @@ bool TryDrawFaithWeaponsAndQuestMap(BMD* b, OBJECT* o, int Type, float Alpha, in
 {
     if (Type == MODEL_HELM + 53)
     {
-        if (b->HideSkin == true)
+        if (b->HideSkin != 0)
         {
             ::glColor3fv(b->BodyLight);
             b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,

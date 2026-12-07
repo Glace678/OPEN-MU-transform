@@ -675,6 +675,7 @@ void DrawWorldAmbientMesh(OBJECT* o)
     }
     if (gMapManager.WorldActive != WD_2DEVIAS)
         return;
+#if defined(DEVIAS_XMAS_EVENT2007) || defined(DEVIAS_XMAS_EVENT)
     switch (o->Type)
     {
 #ifdef DEVIAS_XMAS_EVENT2007
@@ -706,4 +707,7 @@ void DrawWorldAmbientMesh(OBJECT* o)
 
         default: break;
     }
+#else
+    (void)b;
+#endif
 }
