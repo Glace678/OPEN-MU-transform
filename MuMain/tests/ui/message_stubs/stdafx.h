@@ -44,3 +44,20 @@ extern HWND g_hWnd;
 extern int  MouseX, MouseY;
 extern bool MouseLButton, MouseLButtonPush, MouseLButtonPop;
 extern bool MouseRButton, MouseRButtonPush, MouseRButtonPop;
+
+struct DialogTestFont
+{
+    HDC GetFontDC() { return {}; }
+    void SetFont(HFONT) {}
+    void SetTextColor(int, int, int, int) {}
+    void SetBgColor(int) {}
+    void RenderText(int, int, const wchar_t*) {}
+};
+inline DialogTestFont dialogTestFont;
+inline DialogTestFont* g_pRenderText = &dialogTestFont;
+inline HFONT g_hFont{};
+inline float g_fScreenRate_x = 1.f;
+inline unsigned WindowWidth = 640, WindowHeight = 480;
+struct TestBitmap { int Width = 128, Height = 128; };
+using BITMAP_t = TestBitmap;
+inline TestBitmap Bitmaps[1024]{};

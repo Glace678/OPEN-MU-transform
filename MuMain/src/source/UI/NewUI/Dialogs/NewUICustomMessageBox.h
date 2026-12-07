@@ -30,22 +30,8 @@ static constexpr int   INPUTBOX_TEXTLIMIT = 8;
 
 class CNewUITextInputMsgBox : public CNewUIMessageBoxBase
 {
-    static constexpr float INPUTBOX_TOP_BLANK = 10.0f;
-
-    typedef struct _MSGBOX_TEXTDATA
-    {
-        std::wstring strMsg;
-        DWORD        dwColor;
-        BYTE         byFontType;
-
-        _MSGBOX_TEXTDATA()
-        {
-            strMsg     = L"";
-            dwColor    = 0xffffffff;
-            byFontType = MSGBOX_FONT_NORMAL;
-        }
-    } MSGBOX_TEXTDATA;
-
+    UI::Dialogs::DialogRect InputBounds() const;
+    bool CanFocusField() const;
     typedef std::vector<MSGBOX_TEXTDATA*> type_vector_msgdata;
     typedef std::wstring                  type_string;
 
@@ -113,20 +99,6 @@ class CNewUIKeyPadMsgBox : public CNewUIMessageBoxBase
     static constexpr int   KEYPAD_INPUT_NUM        = 2;
     static constexpr float KEYPAD_WIDTH            = 32.0f;
     static constexpr float KEYPAD_HEIGHT           = 32.0f;
-
-    typedef struct _MSGBOX_TEXTDATA
-    {
-        std::wstring strMsg;
-        DWORD        dwColor;
-        BYTE         byFontType;
-
-        _MSGBOX_TEXTDATA()
-        {
-            strMsg     = L"";
-            dwColor    = 0xffffffff;
-            byFontType = MSGBOX_FONT_NORMAL;
-        }
-    } MSGBOX_TEXTDATA;
 
     typedef std::vector<MSGBOX_TEXTDATA*> type_vector_msgdata;
     typedef std::wstring                  type_string;

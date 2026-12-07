@@ -8,6 +8,7 @@
 #include "Render/Textures/ZzzTexture.h"
 #include "UI/Widgets/UIBaseDef.h"
 #include "UI/Dialogs/MessageBoxPointer.h"
+#include "UI/NewUI/Dialogs/ModalActionFocus.h"
 
 #pragma warning(disable : 4786)
 #include <string>
@@ -113,6 +114,7 @@ class CNewUIMessageBoxBase
     friend class CNewUIMessageBoxMng;
     typedef std::map<DWORD, EVENT_CALLBACK> type_map_callback;
 
+    bool           m_centered{};
     POINT          m_Pos;
     SIZE           m_Size;
     float          m_fPriority;
@@ -129,6 +131,9 @@ public:
     virtual ~CNewUIMessageBoxBase();
 
     virtual bool Create(int x, int y, int width, int height, float fPriority = 3.f);
+    void ResizeCentered(int width, int height);
+    bool CreateCentered(int width, int height, float priority = 3.f);
+    UI::Dialogs::DialogRect FrameRect() const;
     virtual void Release();
 
     virtual void SetPos(int x, int y);
@@ -294,6 +299,7 @@ class CNewUIMessageBoxMng : public CNewUIObj
     type_vector_msgbox             m_vecMsgBoxes;
     type_queue_event               m_queueEvents;
     UI::Dialogs::MessageBoxPointer m_pointer;
+    UI::Dialogs::ModalActionFocus   m_actions;
     std::uintptr_t                 m_nextInputInstance{};
     std::uintptr_t                 m_pointerEpoch{};
 
@@ -325,6 +331,12 @@ public:
     void Release();
 
     bool UpdateMouseEvent();
+    void RegisterDrawnControl(UI::Dialogs::DialogRect rect, bool enabled, bool cancel = false)
+    {
+        m_actions.Add(rect, enabled, cancel);
+    }
+    void DrawControllerFocus(const CNewUIMessageBoxBase* owner) const;
+    void RecordControllerContact(CNewUIMessageBoxBase* owner);
     void RecordPointerButton(bool left, bool down, int x, int y);
     void CancelPointerInput();
     bool UpdateKeyEvent();

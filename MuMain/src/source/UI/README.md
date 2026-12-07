@@ -20,6 +20,27 @@
 - [InterfaceConstants.h](InterfaceConstants.h)：共享界面常量。
 - [UiConstants.h](UiConstants.h)：界面布局共用定义。
 
+## Modal geometry, helper pages and text measurement
+
+- [MessageBoxLayoutSpec](NewUI/Dialogs/MessageBoxLayoutSpec.h) lays out a frame, text, input and action strip in the same reference coordinates as the renderer. Odd frame heights retain a half-unit center; buttons snap once before painting or integer hit-testing. Stacked custom actions can use the same centered alignment without turning their purpose-specific callbacks into a generic close.
+- The top dialog publishes only visible, enabled [button rectangles](NewUI/Dialogs/MessageBoxButton.h). [ModalActionFocus](NewUI/Dialogs/ModalActionFocus.h) routes controller confirmation through the same pointer-release callback as a click. Cancel honors the dialog's own Escape/cancel binding or a visible cancel button. Popping or releasing a dialog clears its focus registry; the portable text editor does not retain a destroyed input.
+- [MuHelperLayout](NewUI/MuHelperLayout.h) places tab radios and extension controls. The same class/tab predicate selects buttons, checkboxes, slot backgrounds and their focus nodes. A hidden potion slider or party control cannot be navigated from another page.
+- [WrappedTextCache](Legacy/WrappedTextCache.h) is a per-thread LRU with at most 48 entries and 65,536 text-plus-output code units. Exact source text and output shape form the key. Selected font/metrics, font pack revision and resolution scale changes clear the generation. Oversized requests use the canonical wrapper directly.
+
+Native regression targets are `ui_dialog_and_muhelper_layout_contract_tests` and `ui_text_wrap_cache_tests`. The latter measured 10,320 uncached extent calls versus 43 in a 240-frame repeated-label test. This is an extent-call count, not an FPS claim. To run the real Mesa skin/readback and focus teardown test, enable `ENABLE_FRAMEBUFFER_CAPTURE_TESTS`, build the native client and run `ctest -R ui_modal_legacy_mesa_framebuffer --output-on-failure`. The fixture generates disposable diagnostic textures; no original game assets are required.
+
+### Source size at the pinned baseline
+
+| Entry compilation unit | Baseline lines | Now |
+| --- | ---: | ---: |
+| [UIControls.cpp](Legacy/UIControls.cpp) | 7,359 | 1,101 |
+| [UIWindows.cpp](Legacy/UIWindows.cpp) | 6,197 | 1,411 |
+| [NewUICustomMessageBox.cpp](NewUI/Dialogs/NewUICustomMessageBox.cpp) | 8,216 | 808 |
+| [NewUICommonMessageBox.cpp](NewUI/Dialogs/NewUICommonMessageBox.cpp) | 3,966 | 343 |
+| [NewUIMuHelper.cpp](NewUI/NewUIMuHelper.cpp) | 3,514 | 434 |
+
+The five original units total 29,252 lines at the pinned revision; the common-dialog file there is 3,966 lines. The table reports actual files, not an estimate of deleted functionality.
+
 ## 动手顺序
 
 1. 查窗口何时创建和销毁，确认所属场景。

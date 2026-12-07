@@ -38,6 +38,7 @@ mu_add_test(NAME interface_input_policy_tests SOURCES InterfaceInputPolicyTests.
     ${CMAKE_SOURCE_DIR}/src/source/UI/Input/InterfaceInputPolicy.cpp)
 mu_add_test(NAME message_box_manager_tests
     SOURCES MessageBoxManagerTests.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Core/Input/FocusNavigator.cpp
         ${CMAKE_SOURCE_DIR}/src/source/UI/NewUI/Dialogs/NewUIMessageBox.cpp
         ${CMAKE_SOURCE_DIR}/src/source/ExternalObject/Leaf/xstreambuf.cpp
     LINK_LIBS SDL3::SDL3)
@@ -54,3 +55,27 @@ add_test(NAME mobile_item_touch_contract
 mu_add_test(NAME options_interaction_tests SOURCES OptionsInteractionTests.cpp
     ${CMAKE_SOURCE_DIR}/src/source/Core/Time/FrameClock.cpp
     ${CMAKE_SOURCE_DIR}/src/source/Core/Input/GamepadBindings.cpp)
+
+mu_add_test(NAME ui_text_wrap_cache_tests
+    SOURCES TextWrapCacheTests.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/UI/Legacy/LegacyTextWrap.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Core/Text/TextLineWrap.cpp)
+target_include_directories(ui_text_wrap_cache_tests BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/wrap_stubs")
+
+mu_add_test(NAME ui_dialog_and_muhelper_layout_contract_tests
+    SOURCES DialogLayoutContractTests.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/UI/NewUI/Dialogs/MessageBoxButton.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/UI/NewUI/Dialogs/NewUIMessageBox.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Core/Input/FocusNavigator.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/ExternalObject/Leaf/xstreambuf.cpp
+    LINK_LIBS SDL3::SDL3)
+target_include_directories(ui_dialog_and_muhelper_layout_contract_tests BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/message_stubs")
+
+if(ENABLE_FRAMEBUFFER_CAPTURE_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(Main PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/ModalFramebufferProof.cpp")
+    target_compile_definitions(Main PRIVATE MU_MODAL_FRAME_PROOF=1)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME ui_modal_legacy_mesa_framebuffer
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/modal_framebuffer_probe.py" "$<TARGET_FILE:Main>")
+endif()
