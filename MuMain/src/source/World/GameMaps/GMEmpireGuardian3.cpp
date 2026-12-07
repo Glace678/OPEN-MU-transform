@@ -16,7 +16,6 @@
 GMEmpireGuardian3Ptr GMEmpireGuardian3::Make()
 {
     GMEmpireGuardian3Ptr empire(new GMEmpireGuardian3);
-    empire->Init();
     return empire;
 }
 
@@ -30,7 +29,10 @@ GMEmpireGuardian3::~GMEmpireGuardian3()
     Destroy();
 }
 
-void GMEmpireGuardian3::Init() {}
+void GMEmpireGuardian3::ResetMapRuntimeState()
+{
+    m_runtime = {};
+}
 
 void GMEmpireGuardian3::Destroy() {}
 
@@ -76,7 +78,7 @@ CHARACTER* GMEmpireGuardian3::CreateMonster(int iType, int PosX, int PosY, int K
                 return nullptr;
             pCharacter->Object.Scale = 1.35f;
 
-            m_bCurrentIsRage_Kato = false;
+            m_runtime.rageKato = false;
         }
         break;
         case MONSTER_BANSHEE: {
@@ -139,12 +141,10 @@ bool GMEmpireGuardian3::MoveObject(OBJECT* o)
     switch (o->Type)
     {
         case 20: {
-            static float fAniFrame = 0;
-
-            if (fAniFrame - o->AnimationFrame > 10 || fAniFrame < o->AnimationFrame)
-                fAniFrame = o->AnimationFrame;
+            if (m_runtime.animationFrame - o->AnimationFrame > 10 || m_runtime.animationFrame < o->AnimationFrame)
+                m_runtime.animationFrame = o->AnimationFrame;
             else
-                o->AnimationFrame = fAniFrame;
+                o->AnimationFrame = m_runtime.animationFrame;
         }
             return true;
         case 64: {
@@ -214,14 +214,14 @@ bool GMEmpireGuardian3::MoveMonsterVisual(CHARACTER* c, OBJECT* o, BMD* b)
                 case MONSTER01_APEAR: {
                     vec3_t Light;
 
-                    if (m_bCurrentIsRage_Kato == true)
+                    if (m_runtime.rageKato == true)
                     {
                         Vector(1.0f, 1.0f, 1.0f, Light);
                         CreateInferno(o->Position);
 
                         CreateEffect(MODEL_CIRCLE, o->Position, o->Angle, Light, 4, o);
                         CreateEffect(MODEL_CIRCLE, o->Position, o->Angle, Light, 4, o);
-                        m_bCurrentIsRage_Kato = false;
+                        m_runtime.rageKato = false;
                     }
                 }
                 break;
@@ -1130,7 +1130,7 @@ bool GMEmpireGuardian3::SetCurrentActionMonster(CHARACTER* c, OBJECT* o)
     switch (c->MonsterIndex)
     {
         case MONSTER_DUAL_BERSERKER: {
-            if (m_bCurrentIsRage_Kato == true)
+            if (m_runtime.rageKato == true)
             {
                 SetAction(o, MONSTER01_APEAR);
                 c->MonsterSkill = -1;
@@ -1153,7 +1153,7 @@ bool GMEmpireGuardian3::SetCurrentActionMonster(CHARACTER* c, OBJECT* o)
                     SetAction(o, MONSTER01_APEAR);
                     c->MonsterSkill = -1;
 
-                    m_bCurrentIsRage_Kato = true;
+                    m_runtime.rageKato = true;
                 }
                 break;
                 default: {

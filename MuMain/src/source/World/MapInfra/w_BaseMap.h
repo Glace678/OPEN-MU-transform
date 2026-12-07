@@ -3,6 +3,8 @@
 //////////////////////////////////////////////////////////////////////
 #pragma once
 
+#include <span>
+
 #include "Render/Models/ZzzBMD.h"
 #include "World/MapInfra/MapManager.h"
 
@@ -14,6 +16,7 @@ public:
 
 public:
     virtual bool LoadMapData() { return false; }
+    virtual void ResetMapRuntimeState() {}
 
 public:  // Object
     virtual bool CreateObject(OBJECT* o) { return false; }
@@ -57,6 +60,8 @@ public:
         }
         return false;
     }
+
+    std::span<const ENUM_WORLD> WorldIndices() const noexcept { return m_MapTypes; }
 
     ENUM_WORLD FindMapIndex(int index = 0)
     {

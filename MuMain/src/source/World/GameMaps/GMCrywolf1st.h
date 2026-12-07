@@ -27,6 +27,7 @@ void RenderBaseSmoke(void);
 void ChangeBackGroundMusic(int World);
 void RenderNoticesCryWolf();
 void CryWolfMVPInit();
+void ResetRuntimeState();
 int  IsCryWolf1stMVPStart();
 bool IsCryWolf1stMVPStatePeace();
 void CheckCryWolf1stMVPAltarfInfo(int StatueHP, BYTE AltarState1, BYTE AltarState2, BYTE AltarState3, BYTE AltarState4,

@@ -38,7 +38,7 @@ public:  // Sound
     void         PlayBGM();
 
 public:
-    void Init();
+    void ResetMapRuntimeState() override;
     void Destroy();
 
 public:  //Weather
@@ -52,17 +52,24 @@ public:  //Weather
 
     bool CreateRain(PARTICLE* o);
 
-    void SetWeather(int weather) { m_iWeather = weather; }
-    int  GetWeather() { return m_iWeather; }
+    void SetWeather(int weather) { m_runtime.weather = weather; }
+    int  GetWeather() { return m_runtime.weather; }
 
 private:
-    int m_iWeather;
+
 
 private:
-    bool m_bCurrentIsRage_Raymond;
-    bool m_bCurrentIsRage_Ercanne;
-    bool m_bCurrentIsRage_Daesuler;
-    bool m_bCurrentIsRage_Gallia;
+
+    struct Runtime
+    {
+        float animationFrame = 0.0f;
+        int weather = WEATHER_SUN;
+        bool rageRaymond = false;
+        bool rageErcanne = false;
+        bool rageDaesuler = false;
+        bool rageGallia = false;
+    };
+    Runtime m_runtime;
 
 protected:
     GMEmpireGuardian1();
