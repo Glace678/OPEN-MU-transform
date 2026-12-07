@@ -14,7 +14,7 @@ using Nito.AsyncEx;
 /// <summary>
 /// The friend server which manages the friend list with chat and letter system.
 /// </summary>
-public class FriendServer : IFriendServer
+public partial class FriendServer : IFriendServer
 {
     private readonly IPersistenceContextProvider _persistenceContextProvider;
     private readonly ILogger<FriendServer> _logger;
@@ -63,6 +63,7 @@ public class FriendServer : IFriendServer
     /// <inheritdoc/>
     public async ValueTask<bool> FriendRequestAsync(string playerName, string friendName)
     {
+        using var pair = await this.LockFriendPairAsync(playerName, friendName).ConfigureAwait(false);
         var saveSuccess = true;
         bool friendIsNew;
         bool shouldNotify;
@@ -74,6 +75,12 @@ public class FriendServer : IFriendServer
             {
                 friend = await context.CreateNewFriendAsync(playerName, friendName).ConfigureAwait(false);
                 friend.Accepted = false;
+                friend.RequestOpen = true;
+                saveSuccess = await context.SaveChangesAsync().ConfigureAwait(false);
+            }
+
+            if (friend is { Accepted: false, RequestOpen: false })
+            {
                 friend.RequestOpen = true;
                 saveSuccess = await context.SaveChangesAsync().ConfigureAwait(false);
             }
@@ -93,6 +100,7 @@ public class FriendServer : IFriendServer
     /// <inheritdoc/>
     public async ValueTask<bool> IsFriendAsync(string characterName, string friendName)
     {
+        using var pair = await this.LockFriendPairAsync(characterName, friendName).ConfigureAwait(false);
         if (this.OnlineFriends.TryGetValue(characterName, out var player)
             && this.OnlineFriends.TryGetValue(friendName, out var friend))
         {
@@ -107,26 +115,28 @@ public class FriendServer : IFriendServer
     /// <inheritdoc/>
     public async ValueTask DeleteFriendAsync(string playerName, string friendName)
     {
-        if (this.OnlineFriends.TryGetValue(playerName, out var player) && this.OnlineFriends.TryGetValue(friendName, out var friend))
+        using var pair = await this.LockFriendPairAsync(playerName, friendName).ConfigureAwait(false);
+        using var context = this._persistenceContextProvider.CreateNewFriendServerContext();
+        await context.DeleteAsync(playerName, friendName).ConfigureAwait(false);
+        await context.DeleteAsync(friendName, playerName).ConfigureAwait(false);
+        if (await context.SaveChangesAsync().ConfigureAwait(false)
+            && this.OnlineFriends.TryGetValue(playerName, out var player)
+            && this.OnlineFriends.TryGetValue(friendName, out var friend))
         {
             player.RemoveSubscriber(friend);
             friend.RemoveSubscriber(player);
         }
-
-        using var context = this._persistenceContextProvider.CreateNewFriendServerContext();
-        await context.DeleteAsync(playerName, friendName).ConfigureAwait(false);
-        await context.DeleteAsync(friendName, playerName).ConfigureAwait(false);
-        await context.SaveChangesAsync().ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public async ValueTask FriendResponseAsync(string characterName, string friendName, bool accepted)
     {
+        using var pair = await this.LockFriendPairAsync(characterName, friendName).ConfigureAwait(false);
         using var context = this._persistenceContextProvider.CreateNewFriendServerContext();
 #pragma warning disable S2234 // The parameters are passed correctly
         var requester = await context.GetFriendByNamesAsync(friendName, characterName).ConfigureAwait(false);
 #pragma warning restore S2234
-        if (requester is null)
+        if (requester is not { RequestOpen: true })
         {
             return;
         }
@@ -140,12 +150,11 @@ public class FriendServer : IFriendServer
                 ?? await context.CreateNewFriendAsync(characterName, friendName).ConfigureAwait(false);
             responder.RequestOpen = false;
             responder.Accepted = true;
-            await context.SaveChangesAsync().ConfigureAwait(false);
-            this.AddSubscriptions(friendName, characterName);
         }
-        else
+
+        if (await context.SaveChangesAsync().ConfigureAwait(false) && accepted)
         {
-            await context.SaveChangesAsync().ConfigureAwait(false);
+            this.ConnectOnlineFriends(characterName, friendName);
         }
     }
 
@@ -222,138 +231,5 @@ public class FriendServer : IFriendServer
         }
 
         return false;
-    }
-
-    /// <remarks>Note, that the ServerId is not filled by this implementation. The player will receive it separately when the subscription is created.</remarks>
-    /// <inheritdoc/>
-    public async ValueTask PlayerEnteredGameAsync(byte serverId, Guid characterId, string characterName)
-    {
-        using var stateLock = await this.GetPlayerStateLock(characterName).LockAsync().ConfigureAwait(false);
-        using var context = this._persistenceContextProvider.CreateNewFriendServerContext();
-        var friends = await context.GetFriendNamesAsync(characterId).ConfigureAwait(false);
-        var requesters = await context.GetOpenFriendRequesterNamesAsync(characterId).ConfigureAwait(false);
-        var initializationData = new MessengerInitializationData(
-            characterName,
-            friends.ToImmutableList(),
-            requesters.ToImmutableList());
-
-        try
-        {
-            await this._friendNotifier.InitializeMessengerAsync(serverId, initializationData).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            this._logger.LogError(ex, "Unexpected error when notifying about messenger initialization. Server id {serverId}, CharacterId {characterId}, CharacterName '{characterName}'.", serverId, characterId, characterName);
-        }
-
-        try
-        {
-            await this.SetOnlineStateAsync(characterId, characterName, serverId, context).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            this._logger.LogError(ex,
-                "Unexpected error when changing the online state. Server id {serverId}, CharacterId {characterId}, CharacterName '{characterName}'.", serverId, characterId, characterName);
-        }
-    }
-
-    /// <inheritdoc/>
-    public async ValueTask PlayerLeftGameAsync(Guid characterId, string characterName)
-    {
-        using var stateLock = await this.GetPlayerStateLock(characterName).LockAsync().ConfigureAwait(false);
-        await this.SetOnlineStateAsync(characterId, characterName, OfflineServerId, null).ConfigureAwait(false);
-    }
-
-    /// <inheritdoc/>
-    public async ValueTask SetPlayerVisibilityStateAsync(byte serverId, Guid characterId, string characterName, bool isVisible)
-    {
-        using var stateLock = await this.GetPlayerStateLock(characterName).LockAsync().ConfigureAwait(false);
-        await this.SetOnlineStateAsync(characterId, characterName, isVisible ? serverId : InvisibleServerId, null).ConfigureAwait(false);
-    }
-
-    private AsyncLock GetPlayerStateLock(string characterName)
-    {
-        var index = (StringComparer.Ordinal.GetHashCode(characterName) & 0x7FFFFFFF) % this._playerStateLocks.Length;
-        return this._playerStateLocks[index];
-    }
-
-    private async ValueTask SetOnlineStateAsync(Guid characterId, string characterName, int serverId, IFriendServerContext? usedContext)
-    {
-        if (!this.OnlineFriends.TryGetValue(characterName, out var observer))
-        {
-            if (serverId == InvisibleServerId || serverId == OfflineServerId)
-            {
-                return;
-            }
-
-            var newObserver = new OnlineFriend(this._friendNotifier, characterName)
-            {
-                ServerId = serverId,
-            };
-
-            observer = this.OnlineFriends.GetOrAdd(characterName, newObserver);
-            if (ReferenceEquals(observer, newObserver))
-            {
-                IFriendServerContext? newContext = null;
-                var context = usedContext ?? (newContext = this._persistenceContextProvider.CreateNewFriendServerContext());
-
-                try
-                {
-                    var friends = await context.GetFriendsAsync(characterId).ConfigureAwait(false);
-                    this.AddSubscriptions(friends);
-                }
-                finally
-                {
-                    newContext?.Dispose();
-                }
-            }
-        }
-
-        observer.ChangeServer(serverId == InvisibleServerId ? OfflineServerId : serverId);
-
-        if (serverId == OfflineServerId)
-        {
-            this.OnlineFriends.TryRemove(observer.PlayerName, out _);
-            observer.OnCompleted();
-        }
-    }
-
-    private void AddSubscriptions(IEnumerable<FriendViewItem> friends)
-    {
-        foreach (var friendConnection in friends)
-        {
-            if (!friendConnection.Accepted || friendConnection.RequestOpen)
-            {
-                continue;
-            }
-
-            if (this.OnlineFriends.TryGetValue(friendConnection.FriendName, out var onlineFriend)
-                && this.OnlineFriends.TryGetValue(friendConnection.CharacterName, out var characterFriend))
-            {
-                characterFriend.AddSubscription(onlineFriend.Subscribe(characterFriend));
-                characterFriend.OnNext(onlineFriend);
-
-                onlineFriend.AddSubscription(characterFriend.Subscribe(onlineFriend));
-                onlineFriend.OnNext(characterFriend);
-            }
-        }
-    }
-
-    private void AddSubscriptions(string requester, string responder)
-    {
-        if (!this.OnlineFriends.TryGetValue(responder, out var responderFriend))
-        {
-            return;
-        }
-
-        if (this.OnlineFriends.TryGetValue(requester, out var requesterFriend))
-        {
-            responderFriend.AddSubscription(requesterFriend.Subscribe(responderFriend));
-            requesterFriend.AddSubscription(responderFriend.Subscribe(requesterFriend));
-
-            // inform both about their online server ids:
-            responderFriend.OnNext(requesterFriend);
-            requesterFriend.OnNext(responderFriend);
-        }
     }
 }

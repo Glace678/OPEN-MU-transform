@@ -66,86 +66,35 @@ public class DuelActions
     {
         if (player.DuelRoom is not { } duelRoom)
         {
-            player.Logger.LogWarning($"Player {player.Name} sent duel response, but has no context.");
+            player.Logger.LogWarning("Player {Player} sent a duel response without a room.", player.Name);
             return;
         }
 
-        DuelStartResult? failureResult = null;
-        ExitGate? firstGate = null;
-        ExitGate? secondGate = null;
-        using (await duelRoom.Lock.LockAsync().ConfigureAwait(false))
+        var admission = await ResolveAdmissionAsync(duelRoom, player, target, accepted).ConfigureAwait(false);
+        if (admission is null)
         {
-            if (player.DuelRoom != duelRoom || target.DuelRoom != duelRoom || duelRoom.Requester != target)
-            {
-                player.Logger.LogWarning($"Player {player.Name} sent duel response, but the duel contexts didn't match.");
-                return;
-            }
-
-            if (duelRoom.State is not DuelState.DuelRequested)
-            {
-                // A repeated response packet (e.g. duplicate "accept") must not deduct the entrance
-                // fee again or start a second duel loop.
-                player.Logger.LogWarning($"Player {player.Name} sent duel response in an invalid state {duelRoom.State}.");
-                return;
-            }
-
-            if (!accepted)
-            {
-                duelRoom.State = DuelState.DuelRefused;
-                failureResult = DuelStartResult.Refused;
-            }
-            else if (!await CheckIfDuelCanBeStartedAsync(player, target).ConfigureAwait(false))
-            {
-                duelRoom.State = DuelState.DuelStartFailed;
-                failureResult = DuelStartResult.FailedByError;
-            }
-            else if (player.GameContext.Configuration.DuelConfiguration is not { } duelConfig)
-            {
-                player.Logger.LogError("Duel configuration is not set.");
-                duelRoom.State = DuelState.DuelStartFailed;
-                failureResult = DuelStartResult.FailedByError;
-            }
-            else if (duelConfig.DuelAreas.FirstOrDefault(area => area.Index == duelRoom.Index) is not { } duelArea)
-            {
-                player.Logger.LogError("Duel area with index {index} was not found.", duelRoom.Index);
-                duelRoom.State = DuelState.DuelStartFailed;
-                failureResult = DuelStartResult.FailedByError;
-            }
-            else if (duelArea.FirstPlayerGate is null || duelArea.SecondPlayerGate is null)
-            {
-                player.Logger.LogError("Duel area with index {index} has missing exit gates.", duelRoom.Index);
-                duelRoom.State = DuelState.DuelStartFailed;
-                failureResult = DuelStartResult.FailedByError;
-            }
-            else if (duelConfig.EntranceFee > 0 && !player.TryRemoveMoney(duelConfig.EntranceFee))
-            {
-                duelRoom.State = DuelState.DuelStartFailed;
-                failureResult = DuelStartResult.FailedByNotEnoughMoney;
-            }
-            else if (duelConfig.EntranceFee > 0 && !target.TryRemoveMoney(duelConfig.EntranceFee))
-            {
-                player.TryAddMoney(duelConfig.EntranceFee);
-                duelRoom.State = DuelState.DuelStartFailed;
-                failureResult = DuelStartResult.FailedByNotEnoughMoney;
-            }
-            else
-            {
-                duelRoom.State = DuelState.DuelAccepted;
-                firstGate = duelArea.FirstPlayerGate;
-                secondGate = duelArea.SecondPlayerGate;
-            }
-        }
-
-        if (failureResult is { } fail)
-        {
-            await duelRoom.ResetAndDisposeAsync(fail).ConfigureAwait(false);
             return;
         }
 
-        await duelRoom.Requester.WarpToAsync(firstGate!).ConfigureAwait(false);
-        await duelRoom.Opponent.WarpToAsync(secondGate!).ConfigureAwait(false);
+        if (admission.Failure is { } failure)
+        {
+            await duelRoom.ResetAndDisposeAsync(failure).ConfigureAwait(false);
+            return;
+        }
 
-        _ = Task.Run(duelRoom.RunDuelAsync);
+        try
+        {
+            await duelRoom.Requester.WarpToAsync(admission.FirstGate!).ConfigureAwait(false);
+            await duelRoom.Opponent.WarpToAsync(admission.SecondGate!).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            player.Logger.LogWarning(ex, "Could not move both participants to duel {Index}.", duelRoom.Index);
+            await duelRoom.ResetAndDisposeAsync(DuelStartResult.FailedByError).ConfigureAwait(false);
+            return;
+        }
+
+        _ = ObserveDuelAsync(duelRoom);
     }
 
     /// <summary>
@@ -260,6 +209,87 @@ public class DuelActions
         await duelRoom.RemoveSpectatorAsync(player).ConfigureAwait(false);
     }
 
+    private static async ValueTask<DuelAdmission?> ResolveAdmissionAsync(
+        DuelRoom room, Player opponent, Player requester, bool accepted)
+    {
+        using var state = await room.Lock.LockAsync().ConfigureAwait(false);
+        if (opponent.DuelRoom != room || requester.DuelRoom != room || room.Requester != requester
+            || room.State != DuelState.DuelRequested)
+        {
+            opponent.Logger.LogWarning(
+                "Player {Player} sent an out-of-state duel response: {State}.",
+                opponent.Name,
+                room.State);
+            return null;
+        }
+
+        if (!accepted)
+        {
+            room.State = DuelState.DuelRefused;
+            return new(DuelStartResult.Refused, null, null);
+        }
+
+        var admission = await PrepareDuelAsync(room, opponent, requester).ConfigureAwait(false);
+        room.State = admission.Failure is null ? DuelState.DuelAccepted : DuelState.DuelStartFailed;
+        return admission;
+    }
+
+    private static async ValueTask<DuelAdmission> PrepareDuelAsync(DuelRoom room, Player opponent, Player requester)
+    {
+        if (!await CheckIfDuelCanBeStartedAsync(opponent, requester).ConfigureAwait(false))
+        {
+            return new(DuelStartResult.FailedByError, null, null);
+        }
+
+        var config = opponent.GameContext.Configuration.DuelConfiguration;
+        var arena = config?.DuelAreas.FirstOrDefault(area => area.Index == room.Index);
+        if (config is null || arena?.FirstPlayerGate is not { } first || arena.SecondPlayerGate is not { } second)
+        {
+            opponent.Logger.LogError("Duel {Index} is missing its configuration or entry gates.", room.Index);
+            return new(DuelStartResult.FailedByError, null, null);
+        }
+
+        if (!TryChargeEntranceFee(opponent, requester, config.EntranceFee))
+        {
+            return new(DuelStartResult.FailedByNotEnoughMoney, null, null);
+        }
+
+        return new(null, first, second);
+    }
+
+    private static bool TryChargeEntranceFee(Player opponent, Player requester, int fee)
+    {
+        if (fee <= 0)
+        {
+            return true;
+        }
+
+        if (!opponent.TryRemoveMoney(fee))
+        {
+            return false;
+        }
+
+        if (requester.TryRemoveMoney(fee))
+        {
+            return true;
+        }
+
+        opponent.TryAddMoney(fee);
+        return false;
+    }
+
+    private static async Task ObserveDuelAsync(DuelRoom room)
+    {
+        try
+        {
+            await room.RunDuelAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            room.Requester.Logger.LogError(ex, "Duel {Index} stopped during terminal cleanup.", room.Index);
+        }
+    }
+
     private static async ValueTask<bool> CheckIfDuelCanBeStartedAsync(Player player, Player target)
     {
         if (player == target)
@@ -349,4 +379,6 @@ public class DuelActions
 
         return true;
     }
+
+    private sealed record DuelAdmission(DuelStartResult? Failure, ExitGate? FirstGate, ExitGate? SecondGate);
 }

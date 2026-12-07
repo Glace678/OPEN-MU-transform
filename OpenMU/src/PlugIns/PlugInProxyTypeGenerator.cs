@@ -46,9 +46,7 @@ internal class PlugInProxyTypeGenerator
         var namespaceSyntax = NamespaceDeclaration(ParseName(this.GetType().Namespace + ".Proxies"))
             .AddUsings(
                 UsingDirective(ParseName("System")),
-                UsingDirective(ParseName("System.Collections.Generic")),
                 UsingDirective(ParseName("System.Threading.Tasks")),
-                UsingDirective(ParseName("Nito.AsyncEx")),
                 UsingDirective(ParseName(typeof(TPlugIn).Namespace!)));
         var referencedNamespaces = this.GetReferencedNamespaces(type).Select(ns => UsingDirective(ParseName(ns)));
         namespaceSyntax = namespaceSyntax.AddUsings(referencedNamespaces.ToArray());
@@ -60,6 +58,49 @@ internal class PlugInProxyTypeGenerator
         var proxyType = proxyAssembly.GetType(namespaceSyntax.Name + "." + typeSyntax.Identifier.Text)!;
         return (IPlugInContainer<TPlugIn>)Activator.CreateInstance(proxyType, manager)!;
     }
+
+    private static string BuildFastPath(ProxyMethod signature, string failure)
+    {
+        return $$"""
+            try
+            {
+                for (var index = 0; index < snapshot.Length; index++)
+                {
+                    {{signature.BreakIfCancelled}}
+                    var operation = snapshot.Span[index].{{signature.Invocation}};
+                    if (!operation.IsCompletedSuccessfully)
+                    {
+                        return ResumeAsync(operation, snapshot, index + 1{{signature.ForwardedArguments}});
+                    }
+
+                    operation.GetAwaiter().GetResult();
+                }
+            }
+            catch (Exception error)
+            {
+                return {{failure}};
+            }
+            """;
+    }
+
+    private static string BuildSlowPath(ProxyMethod signature, string resultType, string typeName)
+    {
+        return $$"""
+            static async {{resultType}} ResumeAsync(
+                {{resultType}} pending, ReadOnlyMemory<{{typeName}}> snapshot, int index{{signature.MoreParameters}})
+            {
+                await pending.ConfigureAwait(false);
+                for (; index < snapshot.Length; index++)
+                {
+                    {{signature.BreakIfCancelled}}
+                    await snapshot.Span[index].{{signature.Invocation}}.ConfigureAwait(false);
+                }
+            }
+            """;
+    }
+
+    private static string PrefixComma(List<string> values)
+        => values.Count > 0 ? ", " + string.Join(", ", values) : string.Empty;
 
     private IEnumerable<string> GetReferencedNamespaces(Type type)
     {
@@ -108,6 +149,7 @@ internal class PlugInProxyTypeGenerator
             {
                 return this.GetTypeName(type.DeclaringType) + "." + baseName + "<" + genericArguments + ">";
             }
+
             return baseName + "<" + genericArguments + ">";
         }
 
@@ -131,7 +173,7 @@ internal class PlugInProxyTypeGenerator
         typeSyntax = typeSyntax.AddMembers(this.ImplementConstructor(proxyTypeName));
         foreach (var method in type.GetMethods().Where(m => m.ReturnType == typeof(void)))
         {
-            MethodDeclarationSyntax methodDeclaration = this.ImplementMethod(type, method);
+            MethodDeclarationSyntax methodDeclaration = this.ImplementMethod(method);
             typeSyntax = typeSyntax.AddMembers(methodDeclaration);
         }
 
@@ -166,138 +208,67 @@ internal class PlugInProxyTypeGenerator
 
     private MethodDeclarationSyntax ImplementAsyncMethod(Type type, MethodInfo method)
     {
-        const string forEachVariableName = "plugIn";
+        var signature = this.DescribeMethod(method);
+        var resultType = method.ReturnType.Name;
+        var failure = resultType == nameof(ValueTask)
+            ? "new ValueTask(PreserveAsyncFailureAsync(error))"
+            : "PreserveAsyncFailureAsync(error)";
         var typeName = this.GetTypeName(type);
-
-        var methodDeclaration = MethodDeclaration(IdentifierName(method.ReturnType.Name), method.Name)
-            .AddModifiers(Token(SyntaxKind.PublicKeyword))
-            .AddModifiers(Token(SyntaxKind.AsyncKeyword));
-
-        var methodCallStatement = this.GenerateAsyncMethodCallStatement(method, forEachVariableName,
-            out var cancelEventArgs, ref methodDeclaration);
-        var methodCall = ParseStatement(methodCallStatement);
-        BlockSyntax forEachBody = Block(methodCall);
-        if (cancelEventArgs != null)
-        {
-            forEachBody = Block(IfStatement(ParseExpression("!" + cancelEventArgs.Name + ".Cancel"), forEachBody));
-        }
-
-        BlockSyntax snapshotBlock = Block(
-            ParseStatement("using var l = await this.Lock.ReaderLockAsync().ConfigureAwait(false);"),
-            ParseStatement("if (this.ActivePlugIns.Count == 0) { return; }"),
-            ParseStatement($"snapshot = new List<{typeName}>(this.ActivePlugIns);"));
-
-        BlockSyntax forEachBlock = Block(
-            ForEachStatement(
-                ParseTypeName(typeName),
-                forEachVariableName,
-                ParseExpression("snapshot"),
-                forEachBody));
-
-        BlockSyntax methodBody = Block(
-            ParseStatement($"List<{typeName}> snapshot;"),
-            snapshotBlock,
-            forEachBlock);
-
-        methodDeclaration = methodDeclaration.WithBody(methodBody);
-        return methodDeclaration;
+        return signature.Declaration.WithBody(Block(
+            ParseStatement("var snapshot = this.ActivePlugInSnapshot;"),
+            ParseStatement(BuildFastPath(signature, failure)),
+            ParseStatement($"return {resultType}.CompletedTask;"),
+            ParseStatement(BuildSlowPath(signature, resultType, typeName))));
     }
 
-    private string GenerateAsyncMethodCallStatement(MethodInfo method, string forEachVariableName,
-        out ParameterInfo? cancelEventArgs, ref MethodDeclarationSyntax methodDeclaration)
+    private MethodDeclarationSyntax ImplementMethod(MethodInfo method)
     {
-        var methodCallStatement = "await " + forEachVariableName + "." + method.Name + "(";
-        bool first = true;
-        cancelEventArgs = null;
-        foreach (var parameter in method.GetParameters().Where(p => !string.IsNullOrWhiteSpace(p.Name)))
+        var signature = this.DescribeMethod(method);
+        return signature.Declaration.WithBody(Block(
+            ParseStatement($$"""
+                foreach (var plugIn in this.ActivePlugInSnapshot.Span)
+                {
+                    {{signature.BreakIfCancelled}}
+                    plugIn.{{signature.Invocation}};
+                }
+                """)));
+    }
+
+    private ProxyMethod DescribeMethod(MethodInfo method)
+    {
+        var returnType = method.ReturnType == typeof(void)
+            ? (TypeSyntax)PredefinedType(Token(SyntaxKind.VoidKeyword))
+            : ParseTypeName(method.ReturnType.Name);
+        var declaration = MethodDeclaration(returnType, method.Name).AddModifiers(Token(SyntaxKind.PublicKeyword));
+        var arguments = new List<string>();
+        var parameters = new List<string>();
+        string? cancellation = null;
+        foreach (var parameter in method.GetParameters())
         {
-            methodDeclaration = methodDeclaration.AddParameterListParameters(Parameter(
-                List<AttributeListSyntax>(),
-                TokenList(),
-                ParseTypeName(this.GetTypeName(parameter.ParameterType)),
-                ParseToken(parameter.Name!),
-                null));
-            if (!first)
+            var name = $"argument{parameter.Position}";
+            var parameterType = this.GetTypeName(parameter.ParameterType);
+            declaration = declaration.AddParameterListParameters(
+                Parameter(Identifier(name)).WithType(ParseTypeName(parameterType)));
+            arguments.Add(name);
+            parameters.Add($"{parameterType} {name}");
+            if (typeof(CancelEventArgs).IsAssignableFrom(parameter.ParameterType))
             {
-                methodCallStatement += ", ";
+                cancellation ??= $"if ({name}.Cancel) {{ break; }}";
             }
-
-            methodCallStatement += parameter.Name;
-            cancelEventArgs ??= parameter.ParameterType == typeof(CancelEventArgs)
-                || parameter.ParameterType.IsSubclassOf(typeof(CancelEventArgs)) ? parameter : null;
-
-            first = false;
         }
 
-        methodCallStatement += ");";
-        return methodCallStatement;
+        return new ProxyMethod(
+            declaration,
+            $"{method.Name}({string.Join(", ", arguments)})",
+            PrefixComma(arguments),
+            PrefixComma(parameters),
+            cancellation ?? string.Empty);
     }
 
-    private MethodDeclarationSyntax ImplementMethod(Type type, MethodInfo method)
-    {
-        const string forEachVariableName = "plugIn";
-        var typeName = this.GetTypeName(type);
-
-        var methodDeclaration = MethodDeclaration(PredefinedType(Token(SyntaxKind.VoidKeyword)), method.Name)
-            .AddModifiers(Token(SyntaxKind.PublicKeyword));
-
-        var methodCallStatement = this.GenerateSyncMethodCallStatement(method, forEachVariableName,
-            out var cancelEventArgs, ref methodDeclaration);
-        var methodCall = ParseStatement(methodCallStatement);
-        BlockSyntax forEachBody = Block(methodCall);
-        if (cancelEventArgs != null)
-        {
-            forEachBody = Block(IfStatement(ParseExpression("!" + cancelEventArgs.Name + ".Cancel"), forEachBody));
-        }
-
-        BlockSyntax snapshotBlock = Block(
-            ParseStatement("using var l = this.Lock.ReaderLock();"),
-            ParseStatement("if (this.ActivePlugIns.Count == 0) { return; }"),
-            ParseStatement($"snapshot = new List<{typeName}>(this.ActivePlugIns);"));
-
-        BlockSyntax forEachBlock = Block(
-            ForEachStatement(
-                ParseTypeName(typeName),
-                forEachVariableName,
-                ParseExpression("snapshot"),
-                forEachBody));
-
-        BlockSyntax methodBody = Block(
-            ParseStatement($"List<{typeName}> snapshot;"),
-            snapshotBlock,
-            forEachBlock);
-
-        methodDeclaration = methodDeclaration.WithBody(methodBody);
-        return methodDeclaration;
-    }
-
-    private string GenerateSyncMethodCallStatement(MethodInfo method, string forEachVariableName,
-        out ParameterInfo? cancelEventArgs, ref MethodDeclarationSyntax methodDeclaration)
-    {
-        var methodCallStatement = forEachVariableName + "." + method.Name + "(";
-        bool first = true;
-        cancelEventArgs = null;
-        foreach (var parameter in method.GetParameters().Where(p => !string.IsNullOrWhiteSpace(p.Name)))
-        {
-            methodDeclaration = methodDeclaration.AddParameterListParameters(Parameter(
-                List<AttributeListSyntax>(),
-                TokenList(),
-                ParseTypeName(this.GetTypeName(parameter.ParameterType)),
-                ParseToken(parameter.Name!),
-                null));
-            if (!first)
-            {
-                methodCallStatement += ", ";
-            }
-
-            methodCallStatement += parameter.Name;
-            cancelEventArgs ??= parameter.ParameterType == typeof(CancelEventArgs)
-                || parameter.ParameterType.IsSubclassOf(typeof(CancelEventArgs)) ? parameter : null;
-
-            first = false;
-        }
-
-        methodCallStatement += ");";
-        return methodCallStatement;
-    }
+    private sealed record ProxyMethod(
+        MethodDeclarationSyntax Declaration,
+        string Invocation,
+        string ForwardedArguments,
+        string MoreParameters,
+        string BreakIfCancelled);
 }

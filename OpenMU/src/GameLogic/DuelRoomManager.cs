@@ -14,6 +14,7 @@ using Nito.AsyncEx;
 public class DuelRoomManager
 {
     private readonly DuelConfiguration _configuration;
+    private readonly TimeProvider _timeProvider;
     private readonly AsyncLock _lock = new AsyncLock();
     private readonly DuelRoom?[] _duelRooms;
 
@@ -22,7 +23,18 @@ public class DuelRoomManager
     /// </summary>
     /// <param name="configuration">The configuration.</param>
     public DuelRoomManager(DuelConfiguration configuration)
+        : this(configuration, TimeProvider.System)
     {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="DuelRoomManager"/> class with a specified clock.
+    /// </summary>
+    /// <param name="configuration">Duel configuration.</param>
+    /// <param name="timeProvider">The request, countdown and timeout clock.</param>
+    public DuelRoomManager(DuelConfiguration configuration, TimeProvider timeProvider)
+    {
+        this._timeProvider = timeProvider;
         this._configuration = configuration;
         this._duelRooms = new DuelRoom?[this.MaxRoomCount];
     }
@@ -44,44 +56,34 @@ public class DuelRoomManager
     /// <param name="player2">The second player.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The value task with a free <see cref="DuelRoom"/>.</returns>
-    public async ValueTask<DuelRoom?> GetFreeDuelRoomAsync(Player player1, Player player2, CancellationToken cancellationToken = default)
+    public async ValueTask<DuelRoom?> GetFreeDuelRoomAsync(
+        Player player1, Player player2, CancellationToken cancellationToken = default)
     {
-        DuelRoom? timedOutRoom = null;
-        var l = await this._lock.LockAsync(cancellationToken);
-        try
+        while (true)
         {
-            for (int i = 0; i < this._duelRooms.Length; i++)
+            DuelRoom? expired;
+            var now = this._timeProvider.GetUtcNow().UtcDateTime;
+            using (await this._lock.LockAsync(cancellationToken).ConfigureAwait(false))
             {
-                var room = this._duelRooms[i];
-                if (room is null)
+                var freeSlot = Array.IndexOf(this._duelRooms, null);
+                if (freeSlot >= 0)
                 {
-                    var area = this._configuration.DuelAreas.First(a => a.Index == i);
-
-                    return this._duelRooms[i] = new DuelRoom(area, player1, player2);
+                    var area = this._configuration.DuelAreas.First(a => a.Index == freeSlot);
+                    return this._duelRooms[freeSlot] = new DuelRoom(area, player1, player2, this._timeProvider);
                 }
 
-                if (timedOutRoom is null
-                    && room.State is DuelState.DuelRequested
-                    && DateTime.UtcNow - room.CreatedAt > RequestTimeout)
-                {
-                    // Free the slot now; the room is disposed after the lock is released below.
-                    timedOutRoom = room;
-                    this._duelRooms[i] = null;
-                }
+                expired = this._duelRooms.FirstOrDefault(room => room is { State: DuelState.DuelRequested }
+                    && now - room.CreatedAt > RequestTimeout);
             }
-        }
-        finally
-        {
-            l.Dispose();
-        }
 
-        if (timedOutRoom is null)
-        {
-            return null;
-        }
+            if (expired is null)
+            {
+                return null;
+            }
 
-        await timedOutRoom.ResetAndDisposeAsync(DuelStartResult.Refused).ConfigureAwait(false);
-        return await this.GetFreeDuelRoomAsync(player1, player2, cancellationToken).ConfigureAwait(false);
+            // Admission also takes the room lock; never recycle a slot while an accept is committing.
+            await expired.TryExpireRequestAsync(now).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -92,7 +94,7 @@ public class DuelRoomManager
     public async ValueTask GiveBackDuelRoomAsync(DuelRoom duelRoom)
     {
         using var l = await this._lock.LockAsync();
-        if (this._duelRooms[duelRoom.Index] == duelRoom)
+        if ((uint)duelRoom.Index < (uint)this._duelRooms.Length && this._duelRooms[duelRoom.Index] == duelRoom)
         {
             // Only clear the slot if it still holds this room. A timed-out room may already
             // have been removed and its slot could be reused by a newer room.

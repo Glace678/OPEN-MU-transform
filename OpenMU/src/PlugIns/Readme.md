@@ -243,3 +243,26 @@ by custom ones. Currently, there are two ways to load custom plugins:
 From a compatibility point of view, the last option is to prefer, because the
 source is always referencing the currently loaded assemblies. Compile errors
 would come up on the start of the server and could be fixed in a short time.
+
+## Dispatch and social lifecycle invariants
+
+- A generated proxy reads one immutable active set at call entry. Activation can
+  publish a new set while an older invocation is awaiting a handler; it never
+  mutates or re-reads that invocation's array. The synchronous path and the
+  completed-awaitable path do not take a lock or allocate a list.
+- Guild relationship writers take the alliance lock before taking guild
+  container locks in ascending runtime ID. The guild name index uses
+  case-insensitive keys, and the alliance index publishes both directions
+  together after the save. A cold alliance lookup completes the index before
+  later queries use it; enumerating the matching alliance necessarily visits
+  its members, not all live guilds.
+- Friendship writers and online reconciliation take both physical lock stripes
+  in numerical order. Alphabetically ordered character names alone cannot
+  establish a lock order for unrelated names that hash into the same stripes.
+  Reconciliation re-reads the persisted pair after acquiring both locks.
+- Chat room registration reserves a byte index and stores its local expiry in
+  one critical section. Active and unexpired reservations survive wrapping.
+  Tests advance a synthetic clock; they do not contact a chat service.
+- Party removals resolve and publish the removed slot under the writer lock.
+  Duel completion is claimed once, with score/cancellation and spectator
+  membership coordinated separately from asynchronous view notifications.

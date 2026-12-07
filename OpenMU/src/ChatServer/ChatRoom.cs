@@ -1,4 +1,4 @@
-// <copyright file="ChatRoom.cs" company="MUnique">
+﻿// <copyright file="ChatRoom.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -8,21 +8,24 @@ using System.Collections.Immutable;
 using System.Threading;
 using Microsoft.Extensions.Logging;
 using MUnique.OpenMU.Interfaces;
-using Nito.AsyncEx.Synchronous;
 
 /// <summary>
 /// This class represents a Chat Room.
 /// </summary>
 internal sealed class ChatRoom : IDisposable, IAsyncDisposable
 {
+    private static readonly TimeSpan RegistrationLifetime = TimeSpan.FromSeconds(30);
     private readonly ILogger<ChatRoom> _logger;
+    private readonly TimeProvider _timeProvider;
+    private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>
     /// Nicknames of the registered Clients.
     /// </summary>
-    private readonly IList<ChatServerAuthenticationInfo> _registeredClients;
+    private readonly List<RoomRegistration> _registeredClients = new(2);
 
     private readonly SemaphoreSlim _lock = new(1, 1);
+    private long _authenticationDeadlineTicks;
 
     /// <summary>
     /// Gets the <see cref="IChatClient"/>s which are currently connected to the ChatRoom.
@@ -39,18 +42,29 @@ internal sealed class ChatRoom : IDisposable, IAsyncDisposable
     /// <param name="roomId">The room identifier.</param>
     /// <param name="logger">The logger.</param>
     public ChatRoom(ushort roomId, ILogger<ChatRoom> logger)
+        : this(roomId, logger, TimeProvider.System)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ChatRoom"/> class with a specified clock.
+    /// </summary>
+    /// <param name="roomId">The room identifier.</param>
+    /// <param name="logger">The logger.</param>
+    /// <param name="timeProvider">The room expiration clock.</param>
+    internal ChatRoom(ushort roomId, ILogger<ChatRoom> logger, TimeProvider timeProvider)
     {
         this._logger = logger;
+        this._timeProvider = timeProvider;
         this._logger.LogDebug("Creating room {RoomId}", roomId);
-        this._registeredClients = new List<ChatServerAuthenticationInfo>(2);
         this.RoomId = roomId;
-        this.AuthenticationRequiredUntil = DateTime.UtcNow.AddSeconds(10);
+        this._authenticationDeadlineTicks = timeProvider.GetUtcNow().AddSeconds(10).UtcTicks;
     }
 
     /// <summary>
     /// Gets the currently connected clients.
     /// </summary>
-    public IReadOnlyCollection<IChatClient> ConnectedClients => this._connectedClients;
+    public IReadOnlyCollection<IChatClient> ConnectedClients => Volatile.Read(ref this._connectedClients);
 
     /// <summary>
     /// Gets the id of the Chat Room.
@@ -60,7 +74,8 @@ internal sealed class ChatRoom : IDisposable, IAsyncDisposable
     /// <summary>
     /// Gets a datetime indicating until a authentication is required.
     /// </summary>
-    public DateTime AuthenticationRequiredUntil { get; private set; }
+    public DateTime AuthenticationRequiredUntil
+        => new(Interlocked.Read(ref this._authenticationDeadlineTicks), DateTimeKind.Utc);
 
     /// <summary>
     /// Gets or sets the room closed event handler.
@@ -75,27 +90,17 @@ internal sealed class ChatRoom : IDisposable, IAsyncDisposable
     /// <param name="authenticationInfo">Authentication information of the participant.</param>
     public void RegisterClient(ChatServerAuthenticationInfo authenticationInfo)
     {
-        if (this._isClosing)
-        {
-            throw new ObjectDisposedException("Chat room is already disposed.");
-        }
-
         if (authenticationInfo.RoomId != this.RoomId)
         {
-            throw new ArgumentException(
-                $"The RoomId of the authentication info ({authenticationInfo.RoomId}) does not match with this RoomId ({this.RoomId}).");
+            throw new ArgumentException("Registration belongs to another chat room.", nameof(authenticationInfo));
         }
 
         this._lock.Wait();
         try
         {
-            if (this._isClosing)
-            {
-                throw new ObjectDisposedException("Chat room is already disposed.");
-            }
-
-            this.AuthenticationRequiredUntil = authenticationInfo.AuthenticationRequiredUntil;
-            this._registeredClients.Add(authenticationInfo);
+            this.ThrowIfClosing();
+            this.RemoveExpiredRegistrations();
+            this.AddRegistration(authenticationInfo);
         }
         finally
         {
@@ -104,13 +109,22 @@ internal sealed class ChatRoom : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
-    /// Gets the index of the next client.
+    /// Gets the next free index. Production callers reserve it atomically with registration.
     /// </summary>
     /// <returns>The index of the next client.</returns>
     public byte GetNextClientIndex()
     {
-        var clientIndex = Interlocked.Increment(ref this._lastUsedClientIndex);
-        return (byte)clientIndex;
+        this._lock.Wait();
+        try
+        {
+            this.ThrowIfClosing();
+            this.RemoveExpiredRegistrations();
+            return this.FindFreeIndex();
+        }
+        finally
+        {
+            this._lock.Release();
+        }
     }
 
     /// <summary>
@@ -126,69 +140,101 @@ internal sealed class ChatRoom : IDisposable, IAsyncDisposable
     /// </summary>
     public void Dispose()
     {
-        Task.Run(() => this.DisposeAsync().AsTask()).WaitAndUnwrapException();
+        // Sync callers initiate teardown without occupying a worker needed by a connection callback.
+        var pending = this.DisposeAsync();
+        if (!pending.IsCompletedSuccessfully)
+        {
+            _ = this.ObserveClosingAsync(pending);
+        }
     }
 
     /// <inheritdoc/>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA2213:DisposableFieldsShouldBeDisposed",
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Microsoft.Usage",
+        "CA2213:DisposableFieldsShouldBeDisposed",
         MessageId = "_lock",
-        Justification =
-        "SemaphoreSlim without AvailableWaitHandle holds no unmanaged OS handle; disposing it while concurrent callers await WaitAsync causes ObjectDisposedException.")]
+        Justification = "Concurrent disposal callers may still be waiting on the semaphore.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Usage",
+        "VSTHRD003:Avoid awaiting foreign Tasks",
+        Justification = "A completion signal awaited without holding the room semaphore.")]
     public async ValueTask DisposeAsync()
     {
-        if (this._isClosing)
-        {
-            return;
-        }
-
+        ImmutableList<IChatClient>? closingClients = null;
         await this._lock.WaitAsync().ConfigureAwait(false);
-        ImmutableList<IChatClient> connectedClients;
         try
         {
-            if (this._isClosing)
+            if (!this._isClosing)
             {
-                return;
+                closingClients = this.BeginClosing();
             }
-
-            this._isClosing = true;
-            this._logger.LogDebug("Disposing room {RoomId}...", this.RoomId);
-            this._registeredClients.Clear();
-            connectedClients = this._connectedClients;
-            this._connectedClients = ImmutableList<IChatClient>.Empty;
         }
         finally
         {
             this._lock.Release();
         }
 
+        if (closingClients is not null)
+        {
+            await this.FinishClosingAsync(closingClients).ConfigureAwait(false);
+        }
+
+        await this._closed.Task.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reserves a free index and registers a client using the same critical section.
+    /// </summary>
+    /// <param name="clientName">The name of the participant.</param>
+    /// <param name="hostAddress">The chat server address.</param>
+    /// <param name="createToken">Creates the room token for the reserved index.</param>
+    /// <returns>The registration to send to the participant.</returns>
+    internal ChatServerAuthenticationInfo RegisterClient(
+        string clientName,
+        string hostAddress,
+        Func<byte, string> createToken)
+    {
+        this._lock.Wait();
         try
         {
-            foreach (var connectedClient in connectedClients)
+            this.ThrowIfClosing();
+            this.RemoveExpiredRegistrations();
+            var index = this.FindFreeIndex();
+            var registration = new ChatServerAuthenticationInfo(
+                index, this.RoomId, clientName, hostAddress, createToken(index));
+            this.AddRegistration(registration);
+            return registration;
+        }
+        finally
+        {
+            this._lock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Closes the room if its deadline has expired and fewer than two participants are connected.
+    /// </summary>
+    /// <returns>The close operation, if expired.</returns>
+    internal async ValueTask CloseIfInactiveAsync()
+    {
+        ImmutableList<IChatClient>? closingClients = null;
+        await this._lock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!this._isClosing && this._connectedClients.Count < 2
+                && this.AuthenticationRequiredUntil <= this._timeProvider.GetUtcNow().UtcDateTime)
             {
-                try
-                {
-                    await connectedClient.LogOffAsync().ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    // One broken connection must not keep the remaining clients connected or
-                    // prevent the room closed notification (and the id recycling) below.
-                    this._logger.LogWarning(ex, "Could not log off chat client {ChatClientIndex} of room {RoomId}.",
-                        connectedClient.Index, this.RoomId);
-                }
+                closingClients = this.BeginClosing();
             }
         }
         finally
         {
-            try
-            {
-                this.RoomClosed?.Invoke(this, new ChatRoomClosedEventArgs(this));
-            }
-            finally
-            {
-                this.RoomClosed = null;
-                this._logger.LogDebug("Room {RoomId} disposed.", this.RoomId);
-            }
+            this._lock.Release();
+        }
+
+        if (closingClients is not null)
+        {
+            await this.FinishClosingAsync(closingClients).ConfigureAwait(false);
         }
     }
 
@@ -199,92 +245,62 @@ internal sealed class ChatRoom : IDisposable, IAsyncDisposable
     /// <returns>True, if the <paramref name="chatClient"/> provides the correct registered id with it's token.</returns>
     internal async ValueTask<bool> TryJoinAsync(IChatClient chatClient)
     {
-        if (chatClient is null)
-        {
-            throw new ArgumentNullException(nameof(chatClient));
-        }
-
-        if (this._isClosing)
-        {
-            throw new ObjectDisposedException("Chat room is already disposed.");
-        }
-
-        this._logger.LogDebug("Client {ChatClientIndex} is trying to join the room {RoomId}.", chatClient.Index, this.RoomId);
-
+        ArgumentNullException.ThrowIfNull(chatClient);
+        ImmutableList<IChatClient> before;
+        ImmutableList<IChatClient> after;
         await this._lock.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (this._isClosing)
+            this.ThrowIfClosing();
+            this.RemoveExpiredRegistrations();
+            var registration = this._registeredClients.Find(candidate => string.Equals(
+                candidate.Info.AuthenticationToken,
+                chatClient.AuthenticationToken,
+                StringComparison.Ordinal));
+            if (registration is null)
             {
-                throw new ObjectDisposedException("Chat room is already disposed.");
+                return false;
             }
 
-            var authenticationInformation = this._registeredClients.FirstOrDefault(info => string.Equals(
-                info.AuthenticationToken, chatClient.AuthenticationToken));
-            if (authenticationInformation != null)
-            {
-                if (authenticationInformation.AuthenticationRequiredUntil < DateTime.UtcNow)
-                {
-                    this._logger.LogInformation(
-                        "Client {ChatClientIndex} has tried to join the room {RoomId} with an expired token (valid until {AuthenticationRequiredUntil}).",
-                        chatClient.Index,
-                        this.RoomId,
-                        authenticationInformation.AuthenticationRequiredUntil);
-                }
-                else
-                {
-                    chatClient.Nickname = authenticationInformation.ClientName;
-                    chatClient.Index = authenticationInformation.Index;
-                    this._registeredClients.Remove(authenticationInformation);
-                    await this.SendChatRoomClientUpdateAsync(chatClient, ChatRoomClientUpdateType.Joined).ConfigureAwait(false);
-                    this._connectedClients = this._connectedClients.Add(chatClient);
-                    await chatClient.SendChatRoomClientListAsync(this._connectedClients).ConfigureAwait(false);
-                    return true;
-                }
-            }
-            else
-            {
-                this._logger.LogInformation(
-                    "Client {ChatClientIndex} has tried to join the room {RoomId} with an unregistered token.",
-                    chatClient.Index, this.RoomId);
-            }
+            chatClient.Nickname = registration.Info.ClientName;
+            chatClient.Index = registration.Info.Index;
+            this._registeredClients.Remove(registration);
+            before = this._connectedClients;
+            after = before.Add(chatClient);
+            Volatile.Write(ref this._connectedClients, after);
         }
         finally
         {
             this._lock.Release();
         }
 
-        return false;
+        await SendChatRoomClientUpdateAsync(before, chatClient, ChatRoomClientUpdateType.Joined).ConfigureAwait(false);
+        await chatClient.SendChatRoomClientListAsync(after).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>
-    /// The specified client will leave the chatroom.
-    /// If the chatroom is empty then, it will be removed from the manager.
+    /// Removes a connected client and closes the room when no clients or valid registrations remain.
     /// </summary>
     /// <param name="chatClient">The chat client.</param>
     internal async ValueTask LeaveAsync(IChatClient chatClient)
     {
-        if (this._isClosing)
-        {
-            return;
-        }
-
-        this._logger.LogDebug($"Chat client ({chatClient}) is leaving.");
-
-        bool roomIsEmpty;
+        ImmutableList<IChatClient> remaining;
+        ImmutableList<IChatClient>? closingClients = null;
         await this._lock.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (this._isClosing)
+            if (this._isClosing || !this._connectedClients.Contains(chatClient))
             {
                 return;
             }
 
-            this._connectedClients = this._connectedClients.Remove(chatClient);
-            roomIsEmpty = this._connectedClients.Count < 1;
-            if (!roomIsEmpty)
+            remaining = this._connectedClients.Remove(chatClient);
+            Volatile.Write(ref this._connectedClients, remaining);
+            this.RemoveExpiredRegistrations();
+            if (remaining.IsEmpty && this._registeredClients.Count == 0)
             {
-                await this.SendChatRoomClientUpdateAsync(chatClient, ChatRoomClientUpdateType.Left).ConfigureAwait(false);
+                closingClients = this.BeginClosing();
             }
         }
         finally
@@ -292,10 +308,13 @@ internal sealed class ChatRoom : IDisposable, IAsyncDisposable
             this._lock.Release();
         }
 
-        if (roomIsEmpty)
+        if (closingClients is not null)
         {
-            await this.DisposeAsync().ConfigureAwait(false);
+            await this.FinishClosingAsync(closingClients).ConfigureAwait(false);
+            return;
         }
+
+        await SendChatRoomClientUpdateAsync(remaining, chatClient, ChatRoomClientUpdateType.Left).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -332,12 +351,115 @@ internal sealed class ChatRoom : IDisposable, IAsyncDisposable
         }
     }
 
-    private async ValueTask SendChatRoomClientUpdateAsync(IChatClient updatedClient, ChatRoomClientUpdateType updateType)
+    private static async ValueTask SendChatRoomClientUpdateAsync(
+        ImmutableList<IChatClient> clients,
+        IChatClient updatedClient,
+        ChatRoomClientUpdateType updateType)
     {
-        foreach (var client in this._connectedClients)
+        foreach (var client in clients)
         {
-            await client.SendChatRoomClientUpdateAsync(updatedClient.Index, updatedClient.Nickname
-                ?? string.Empty, updateType).ConfigureAwait(false);
+            var name = updatedClient.Nickname ?? string.Empty;
+            await client.SendChatRoomClientUpdateAsync(updatedClient.Index, name, updateType).ConfigureAwait(false);
         }
     }
+
+    private void ThrowIfClosing()
+    {
+        ObjectDisposedException.ThrowIf(this._isClosing, this);
+    }
+
+    private void AddRegistration(ChatServerAuthenticationInfo info)
+    {
+        if (this.IsIndexInUse(info.Index))
+        {
+            throw new ArgumentException("Chat client index is already registered.", nameof(info));
+        }
+
+        // The transport DTO still has its original wall-clock constructor; room authority uses this clock.
+        var deadline = this._timeProvider.GetUtcNow().Add(RegistrationLifetime);
+        Interlocked.Exchange(ref this._authenticationDeadlineTicks, deadline.UtcTicks);
+        this._registeredClients.Add(new(info, deadline));
+    }
+
+    private void RemoveExpiredRegistrations()
+    {
+        var now = this._timeProvider.GetUtcNow();
+        this._registeredClients.RemoveAll(registration => registration.Deadline <= now);
+    }
+
+    private byte FindFreeIndex()
+    {
+        for (var attempt = 0; attempt <= byte.MaxValue; attempt++)
+        {
+            var index = unchecked((byte)(this._lastUsedClientIndex + 1));
+            this._lastUsedClientIndex = index;
+            if (!this.IsIndexInUse(index))
+            {
+                return index;
+            }
+        }
+
+        throw new InvalidOperationException("No chat client index is available in this room.");
+    }
+
+    private bool IsIndexInUse(byte index)
+        => this._connectedClients.Exists(c => c.Index == index)
+            || this._registeredClients.Exists(c => c.Info.Index == index);
+
+    private ImmutableList<IChatClient> BeginClosing()
+    {
+        this._isClosing = true;
+        this._registeredClients.Clear();
+        var clients = this._connectedClients;
+        Volatile.Write(ref this._connectedClients, ImmutableList<IChatClient>.Empty);
+        return clients;
+    }
+
+    private async Task ObserveClosingAsync(ValueTask pending)
+    {
+        try
+        {
+            await pending.ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            this._logger.LogWarning(ex, "Could not close chat room {RoomId}.", this.RoomId);
+        }
+    }
+
+    private async ValueTask FinishClosingAsync(ImmutableList<IChatClient> clients)
+    {
+        try
+        {
+            foreach (var client in clients)
+            {
+                await this.LogOffClientAsync(client).ConfigureAwait(false);
+            }
+
+            this.RoomClosed?.Invoke(this, new ChatRoomClosedEventArgs(this));
+        }
+        finally
+        {
+            this.RoomClosed = null;
+            this._closed.TrySetResult();
+        }
+    }
+
+    private async ValueTask LogOffClientAsync(IChatClient client)
+    {
+        try
+        {
+            await client.LogOffAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            this._logger.LogWarning(
+                ex,
+                "Could not log off client {Index} in chat room {RoomId}.",
+                client.Index,
+                this.RoomId);
+        }
+    }
+
+    private sealed record RoomRegistration(ChatServerAuthenticationInfo Info, DateTimeOffset Deadline);
 }

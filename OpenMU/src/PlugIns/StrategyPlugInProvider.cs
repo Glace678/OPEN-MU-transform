@@ -4,7 +4,9 @@
 
 namespace MUnique.OpenMU.PlugIns;
 
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using System.Threading;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
@@ -18,7 +20,7 @@ public class StrategyPlugInProvider<TKey, TPlugIn> : PlugInContainerBase<TPlugIn
     where TPlugIn : class, IStrategyPlugIn<TKey>
     where TKey : notnull
 {
-    private readonly IDictionary<TKey, TPlugIn> _effectiveStrategies = new Dictionary<TKey, TPlugIn>();
+    private ImmutableDictionary<TKey, TPlugIn> _effectiveStrategies = ImmutableDictionary<TKey, TPlugIn>.Empty;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StrategyPlugInProvider{TKey, TPlugIn}" /> class.
@@ -32,14 +34,7 @@ public class StrategyPlugInProvider<TKey, TPlugIn> : PlugInContainerBase<TPlugIn
     }
 
     /// <inheritdoc />
-    public IEnumerable<TPlugIn> AvailableStrategies
-    {
-        get
-        {
-            using var l = this.Lock.ReaderLock();
-            return this._effectiveStrategies.Values.ToList();
-        }
-    }
+    public IEnumerable<TPlugIn> AvailableStrategies => Volatile.Read(ref this._effectiveStrategies).Values;
 
     /// <summary>
     /// Gets the logger.
@@ -50,19 +45,7 @@ public class StrategyPlugInProvider<TKey, TPlugIn> : PlugInContainerBase<TPlugIn
     protected ILogger Logger { get; }
 
     /// <inheritdoc />
-    public TPlugIn? this[TKey key]
-    {
-        get
-        {
-            using var l = this.Lock.ReaderLock();
-            if (this.TryGetPlugIn(key, out var plugIn))
-            {
-                return plugIn;
-            }
-
-            return default;
-        }
-    }
+    public TPlugIn? this[TKey key] => this.TryGetPlugIn(key, out var plugIn) ? plugIn : null;
 
     /// <summary>
     /// Tries the get the plug in with the specified key.
@@ -71,13 +54,13 @@ public class StrategyPlugInProvider<TKey, TPlugIn> : PlugInContainerBase<TPlugIn
     /// <param name="plugIn">The plugin.</param>
     /// <returns><c>True</c>, if the plugin has been found and returned; Otherwise, <c>false</c>.</returns>
     protected bool TryGetPlugIn(TKey key, [MaybeNullWhen(false)] out TPlugIn plugIn)
-        => this._effectiveStrategies.TryGetValue(key, out plugIn);
+        => Volatile.Read(ref this._effectiveStrategies).TryGetValue(key, out plugIn);
 
     /// <inheritdoc />
     protected override void ActivatePlugIn(TPlugIn plugIn)
     {
         base.ActivatePlugIn(plugIn);
-        if (this._effectiveStrategies.TryGetValue(plugIn.Key, out var registeredPlugIn))
+        if (this.TryGetPlugIn(plugIn.Key, out var registeredPlugIn))
         {
             this.Logger.LogWarning(
                 $"Plugin {registeredPlugIn} with key {plugIn.Key} was already registered and is active. Plugin {plugIn} will not be effective.");
@@ -92,10 +75,13 @@ public class StrategyPlugInProvider<TKey, TPlugIn> : PlugInContainerBase<TPlugIn
     protected override void DeactivatePlugIn(TPlugIn plugIn)
     {
         base.DeactivatePlugIn(plugIn);
-        if (this._effectiveStrategies.TryGetValue(plugIn.Key, out var effective) && effective == plugIn)
-        {
-            this._effectiveStrategies.Remove(plugIn.Key);
-        }
+        ImmutableInterlocked.Update(
+            ref this._effectiveStrategies,
+            static (snapshot, removed) =>
+                snapshot.TryGetValue(removed.Key, out var effective) && ReferenceEquals(effective, removed)
+                    ? snapshot.Remove(removed.Key)
+                    : snapshot,
+            plugIn);
     }
 
     /// <summary>
@@ -104,7 +90,7 @@ public class StrategyPlugInProvider<TKey, TPlugIn> : PlugInContainerBase<TPlugIn
     /// <param name="plugIn">The plugin.</param>
     protected void SetEffectivePlugin(TPlugIn plugIn)
     {
-        this._effectiveStrategies.Remove(plugIn.Key);
-        this._effectiveStrategies.Add(plugIn.Key, plugIn);
+        ImmutableInterlocked.Update(
+            ref this._effectiveStrategies, static (snapshot, added) => snapshot.SetItem(added.Key, added), plugIn);
     }
 }

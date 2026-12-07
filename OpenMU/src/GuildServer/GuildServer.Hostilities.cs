@@ -100,66 +100,38 @@ public partial class GuildServer
     }
 
     /// <inheritdoc />
-    public ValueTask<GuildRelationship> GetGuildRelationshipAsync(uint guild1Id, uint guild2Id)
+    public async ValueTask<GuildRelationship> GetGuildRelationshipAsync(uint guild1Id, uint guild2Id)
     {
-        if (!this._guildDictionary.TryGetValue(guild1Id, out var guild1Container)
-            || !this._guildDictionary.TryGetValue(guild2Id, out var guild2Container))
+        using var alliance = await this._allianceLock.LockAsync().ConfigureAwait(false);
+        if (!this._guildDictionary.TryGetValue(guild1Id, out var first)
+            || !this._guildDictionary.TryGetValue(guild2Id, out var second))
         {
-            return ValueTask.FromResult(GuildRelationship.None);
+            return GuildRelationship.None;
         }
 
-        var guild1 = guild1Container.Guild;
-        var guild2 = guild2Container.Guild;
-
-        // Check if both guilds are in the same alliance
-        if (guild1.AllianceGuild is not null && guild2.AllianceGuild is not null)
+        var firstMaster = this._alliances.GetMaster(first.Id);
+        var secondMaster = this._alliances.GetMaster(second.Id);
+        if (firstMaster != Guid.Empty && firstMaster == secondMaster)
         {
-            var master1Guid = GetAllianceMasterGuid(guild1);
-            var master2Guid = GetAllianceMasterGuid(guild2);
-            if (master1Guid != Guid.Empty && master1Guid == master2Guid)
-            {
-                return ValueTask.FromResult(GuildRelationship.Union);
-            }
+            return GuildRelationship.Union;
         }
 
-        // Check hostility (transitively through alliances)
-        if (this.HasHostility(guild1, guild2) || this.HasHostility(guild2, guild1))
-        {
-            return ValueTask.FromResult(GuildRelationship.Rival);
-        }
-
-        return ValueTask.FromResult(GuildRelationship.None);
+        return this.HasHostility(first.Guild, second.Guild.Id, secondMaster)
+            || this.HasHostility(second.Guild, first.Guild.Id, firstMaster)
+            ? GuildRelationship.Rival
+            : GuildRelationship.None;
     }
 
-    private bool HasHostility(Guild aggressor, Guild target)
+    private bool HasHostility(Guild aggressor, Guid targetId, Guid targetMaster)
     {
-        if (aggressor.Hostility is null)
+        if (aggressor.Hostility is not Guild hostile)
         {
             return false;
         }
 
-        // Direct hostility
-        if (aggressor.Hostility is Guild hostileGuild && hostileGuild.Id == target.Id)
-        {
-            return true;
-        }
-
-        // Transitive: if target is in an alliance, check if aggressor is hostile to any of the target's alliance members
-        var targetMasterGuid = GetAllianceMasterGuid(target);
-        if (targetMasterGuid == Guid.Empty)
-        {
-            return false;
-        }
-
-        if (aggressor.Hostility is not Guild hostileGuild2)
-        {
-            return false;
-        }
-
-        // Check if aggressor's hostility target is in the same alliance as target
-        return this._guildDictionary.Values
-            .Any(g => GetAllianceMasterGuid(g.Guild) == targetMasterGuid
-                      && g.Guild.Id == hostileGuild2.Id);
+        return hostile.Id == targetId || (targetMaster != Guid.Empty
+            && this._guildIdMapping.TryGetValue(hostile.Id, out var hostileRuntime)
+            && this._alliances.GetMaster(hostileRuntime) == targetMaster);
     }
 
     /// <summary>

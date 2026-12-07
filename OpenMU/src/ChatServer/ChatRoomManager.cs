@@ -26,8 +26,19 @@ internal class ChatRoomManager
     /// </summary>
     /// <param name="loggerFactory">The logger factory.</param>
     public ChatRoomManager(ILoggerFactory loggerFactory)
+        : this(loggerFactory, TimeProvider.System)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ChatRoomManager"/> class with a specified clock.
+    /// </summary>
+    /// <param name="loggerFactory">The logger factory.</param>
+    /// <param name="timeProvider">The clock shared by clients and rooms.</param>
+    internal ChatRoomManager(ILoggerFactory loggerFactory, TimeProvider timeProvider)
     {
         this._loggerFactory = loggerFactory;
+        this.TimeProvider = timeProvider;
         for (ushort i = 0; i < ushort.MaxValue; ++i)
         {
             this._freeRoomIds.Add(i);
@@ -38,6 +49,9 @@ internal class ChatRoomManager
     /// Gets the opened rooms.
     /// </summary>
     public ICollection<ChatRoom> OpenedRooms => this._rooms.Values;
+
+    /// <summary>Gets the clock for chat activity and registration deadlines.</summary>
+    internal TimeProvider TimeProvider { get; }
 
     /// <summary>
     /// Creates a new ChatRoom and returns its Room-ID.
@@ -50,7 +64,7 @@ internal class ChatRoomManager
             throw new InvalidOperationException("There is no free room id, so the chat room couldn't be created.");
         }
 
-        var room = new ChatRoom(roomId, this._loggerFactory.CreateLogger<ChatRoom>());
+        var room = new ChatRoom(roomId, this._loggerFactory.CreateLogger<ChatRoom>(), this.TimeProvider);
         room.RoomClosed += this.OnChatRoomClosed;
         this._rooms.Add(roomId, room);
         return roomId;
@@ -73,6 +87,5 @@ internal class ChatRoomManager
         var room = eventArgs.ChatRoom;
         this._rooms.Remove(room.RoomId);
         this._freeRoomIds.Add(room.RoomId);
-        room.Dispose();
     }
 }

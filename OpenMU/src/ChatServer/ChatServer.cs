@@ -11,13 +11,11 @@ using System.Net;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Threading;
-using System.Timers;
 using Microsoft.Extensions.Logging;
 using MUnique.OpenMU.Interfaces;
 using MUnique.OpenMU.Network;
 using MUnique.OpenMU.Network.Analyzer;
 using MUnique.OpenMU.PlugIns;
-using Timer = System.Timers.Timer;
 
 /// <summary>
 /// Chat Server Listener that accepts incoming connections.
@@ -29,6 +27,7 @@ public sealed class ChatServer : IChatServer, IDisposable, IConnectionSource
     private readonly IIpAddressResolver _addressResolver;
     private readonly ILoggerFactory _loggerFactory;
     private readonly PlugInManager _plugInManager;
+    private readonly TimeProvider _timeProvider;
 
     private readonly RandomNumberGenerator _randomNumberGenerator;
 
@@ -36,8 +35,8 @@ public sealed class ChatServer : IChatServer, IDisposable, IConnectionSource
 
     private readonly IList<ChatServerListener> _listeners = new List<ChatServerListener>();
 
-    private Timer? _clientCleanupTimer;
-    private Timer? _roomCleanupTimer;
+    private ITimer? _clientCleanupTimer;
+    private ITimer? _roomCleanupTimer;
 
     private ChatServerSettings? _settings;
 
@@ -55,12 +54,29 @@ public sealed class ChatServer : IChatServer, IDisposable, IConnectionSource
     /// <param name="loggerFactory">The logger factory.</param>
     /// <param name="plugInManager">The plug in manager.</param>
     public ChatServer(IIpAddressResolver addressResolver, ILoggerFactory loggerFactory, PlugInManager plugInManager)
+        : this(addressResolver, loggerFactory, plugInManager, TimeProvider.System)
     {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ChatServer"/> class with a specified clock.
+    /// </summary>
+    /// <param name="addressResolver">The listener address resolver.</param>
+    /// <param name="loggerFactory">The logger factory.</param>
+    /// <param name="plugInManager">The plugin manager.</param>
+    /// <param name="timeProvider">The clock for registration and cleanup.</param>
+    public ChatServer(
+        IIpAddressResolver addressResolver,
+        ILoggerFactory loggerFactory,
+        PlugInManager plugInManager,
+        TimeProvider timeProvider)
+    {
+        this._timeProvider = timeProvider;
         this._addressResolver = addressResolver;
         this._loggerFactory = loggerFactory;
         this._plugInManager = plugInManager;
         this._logger = loggerFactory.CreateLogger<ChatServer>();
-        this._manager = new ChatRoomManager(loggerFactory);
+        this._manager = new ChatRoomManager(loggerFactory, timeProvider);
         this._randomNumberGenerator = RandomNumberGenerator.Create();
     }
 
@@ -127,11 +143,7 @@ public sealed class ChatServer : IChatServer, IDisposable, IConnectionSource
         }
 
         var ipAddress = await this._addressResolver.ResolveIPv4Async().ConfigureAwait(false);
-        var index = room.GetNextClientIndex();
-        var authenticationInfo = new ChatServerAuthenticationInfo(index, roomId, clientName, ipAddress.ToString(),
-            this.GetRandomAuthenticationToken(index));
-        room.RegisterClient(authenticationInfo);
-        return authenticationInfo;
+        return room.RegisterClient(clientName, ipAddress.ToString(), this.GetRandomAuthenticationToken);
     }
 
     /// <inheritdoc/>
@@ -265,24 +277,21 @@ public sealed class ChatServer : IChatServer, IDisposable, IConnectionSource
 
     private void CreateCleanupTimers()
     {
-        this._clientCleanupTimer = new Timer(this.Settings.ClientCleanUpInterval.TotalMilliseconds);
-        this._clientCleanupTimer.Elapsed += this.ClientCleanupInactiveClients;
-        this._clientCleanupTimer.Start();
-        this._roomCleanupTimer = new Timer(this.Settings.RoomCleanUpInterval.TotalMilliseconds);
-        this._roomCleanupTimer.Elapsed += this.ClientCleanupUnusedRooms;
-        this._roomCleanupTimer.Start();
+        this._clientCleanupTimer = this._timeProvider.CreateTimer(
+            this.OnClientCleanup, null, this.Settings.ClientCleanUpInterval, this.Settings.ClientCleanUpInterval);
+        this._roomCleanupTimer = this._timeProvider.CreateTimer(
+            this.OnRoomCleanup, null, this.Settings.RoomCleanUpInterval, this.Settings.RoomCleanUpInterval);
     }
 
     private void RemoveCleanupTimers()
     {
-        this._clientCleanupTimer?.Stop();
-        this._clientCleanupTimer?.Dispose();
-        this._clientCleanupTimer = null;
-
-        this._roomCleanupTimer?.Stop();
-        this._roomCleanupTimer?.Dispose();
-        this._roomCleanupTimer = null;
+        Interlocked.Exchange(ref this._clientCleanupTimer, null)?.Dispose();
+        Interlocked.Exchange(ref this._roomCleanupTimer, null)?.Dispose();
     }
+
+    private void OnClientCleanup(object? state) => _ = this.CleanupInactiveClientsAsync();
+
+    private void OnRoomCleanup(object? state) => _ = this.CleanupUnusedRoomsAsync();
 
     private void CreateListeners()
     {
@@ -352,9 +361,7 @@ public sealed class ChatServer : IChatServer, IDisposable, IConnectionSource
         this.RaisePropertyChanged(nameof(this.CurrentConnections));
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
-        Justification = "Catching all Exceptions.")]
-    private async void ClientCleanupInactiveClients(object? sender, ElapsedEventArgs e)
+    private async Task CleanupInactiveClientsAsync()
     {
         if (Interlocked.CompareExchange(ref this._cleaningInactiveClients, 1, 0) != 0)
         {
@@ -363,7 +370,7 @@ public sealed class ChatServer : IChatServer, IDisposable, IConnectionSource
 
         try
         {
-            var bottomDateTimeMargin = DateTime.UtcNow.Subtract(this.Settings.ClientTimeout);
+            var bottomDateTimeMargin = this._timeProvider.GetUtcNow().UtcDateTime.Subtract(this.Settings.ClientTimeout);
 
             foreach (var client in this._connectedClients.Keys)
             {
@@ -374,7 +381,8 @@ public sealed class ChatServer : IChatServer, IDisposable, IConnectionSource
 
                 this._logger.LogDebug(
                     "Disconnecting client {Client}, because of activity timeout. LastActivity: {ClientLastActivity}",
-                        client, client.LastActivity);
+                    client,
+                    client.LastActivity);
 
                 await client.LogOffAsync().ConfigureAwait(false);
             }
@@ -389,9 +397,7 @@ public sealed class ChatServer : IChatServer, IDisposable, IConnectionSource
         }
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
-        Justification = "Catching all Exceptions.")]
-    private async void ClientCleanupUnusedRooms(object? sender, ElapsedEventArgs e)
+    private async Task CleanupUnusedRoomsAsync()
     {
         if (Interlocked.CompareExchange(ref this._cleaningUnusedRooms, 1, 0) != 0)
         {
@@ -400,12 +406,9 @@ public sealed class ChatServer : IChatServer, IDisposable, IConnectionSource
 
         try
         {
-            var rooms = this._manager.OpenedRooms.Where(room => room.AuthenticationRequiredUntil < DateTime.UtcNow
-                && room.ConnectedClients.Count < 2).ToList();
-            foreach (var room in rooms)
+            foreach (var room in this._manager.OpenedRooms)
             {
-                this._logger.LogInformation($"Cleaning up room {room.RoomId}");
-                await room.DisposeAsync().ConfigureAwait(false);
+                await room.CloseIfInactiveAsync().ConfigureAwait(false);
             }
         }
         catch (Exception ex)

@@ -22,7 +22,7 @@ public class UpdateDuelScorePlugIn : IAttackableGotKilledPlugIn
     /// </summary>
     /// <param name="killed">The killed <see cref="IAttackable" />.</param>
     /// <param name="killer">The killer.</param>
-    public async ValueTask AttackableGotKilledAsync(IAttackable killed, IAttacker? killer)
+    public ValueTask AttackableGotKilledAsync(IAttackable killed, IAttacker? killer)
     {
         var killerPlayer = killer as Player ?? (killer as IPlayerSurrogate)?.Owner;
         if (killerPlayer is { DuelRoom: { } duelRoom }
@@ -32,20 +32,9 @@ public class UpdateDuelScorePlugIn : IAttackableGotKilledPlugIn
             && duelRoom.IsDuelist(killerPlayer)
             && duelRoom.IsDuelist(killedPlayer))
         {
-            using var l = await duelRoom.Lock.LockAsync();
-            if (duelRoom.State is not DuelState.DuelStarted)
-            {
-                return;
-            }
-
-            if (duelRoom.Requester == killerPlayer)
-            {
-                duelRoom.ScoreRequester++;
-            }
-            else if (duelRoom.Opponent == killerPlayer)
-            {
-                duelRoom.ScoreOpponent++;
-            }
+            duelRoom.RecordWin(killerPlayer);
         }
+
+        return ValueTask.CompletedTask;
     }
 }
