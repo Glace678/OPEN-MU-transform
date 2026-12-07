@@ -30,7 +30,7 @@ public partial class MiniGameContext
     /// Shows the achieved score to the player.
     /// </summary>
     /// <param name="player">The player to which it should be shown.</param>
-    protected virtual ValueTask ShowScoreAsync(Player player)
+    protected internal virtual ValueTask ShowScoreAsync(Player player)
     {
         // can be overwritten
         return ValueTask.CompletedTask;
@@ -42,17 +42,18 @@ public partial class MiniGameContext
     /// <param name="scoreEntries">The entries of the ranking.</param>
     protected async ValueTask SaveRankingAsync(IEnumerable<(int Rank, Character Character, int Score)> scoreEntries)
     {
-        if (!this.Definition.SaveRankingStatistics)
+        if (!this.Definition.SaveRankingStatistics || this._rankingWritten)
         {
             return;
         }
 
         try
         {
+            this._rankingWritten = true;
             using var context = this._gameContext.PersistenceContextProvider.CreateNewTypedContext(
                 typeof(MiniGameRankingEntry), false, this._gameContext.Configuration);
             var instanceId = GuidV7.NewGuid();
-            var timestamp = DateTime.UtcNow;
+            var timestamp = this.Clock.GetUtcNow().UtcDateTime;
             foreach (var score in scoreEntries)
             {
                 var entry = context.CreateNew<MiniGameRankingEntry>();
@@ -63,7 +64,7 @@ public partial class MiniGameContext
                 entry.MiniGame = this.Definition;
                 entry.Timestamp = timestamp;
 
-                // todo: Consider "winning", too. E.g. in Chaos Castle a player which died last, might not be the winner, but is saved with rank 1.
+                // Rank alone does not imply victory; a dead Chaos Castle finisher may still rank first.
             }
 
             if (!await context.SaveChangesAsync().ConfigureAwait(false))

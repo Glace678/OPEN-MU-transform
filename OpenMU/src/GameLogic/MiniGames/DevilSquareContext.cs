@@ -24,15 +24,23 @@ public sealed class DevilSquareContext : MiniGameContext
     /// <param name="definition">The definition of the mini game.</param>
     /// <param name="gameContext">The game context, to which this game belongs.</param>
     /// <param name="mapInitializer">The map initializer, which is used when the event starts.</param>
-    public DevilSquareContext(MiniGameMapKey key, MiniGameDefinition definition, IGameContext gameContext, IMapInitializer mapInitializer)
-        : base(key, definition, gameContext, mapInitializer)
+    public DevilSquareContext(MiniGameMapKey key, MiniGameDefinition definition,
+        IGameContext gameContext, IMapInitializer mapInitializer)
+        : this(key, definition, gameContext, mapInitializer, TimeProvider.System)
+    {
+    }
+
+    /// <summary>Creates a DevilSquareContext with a realm-owned clock.</summary>
+    public DevilSquareContext(MiniGameMapKey key, MiniGameDefinition definition,
+        IGameContext gameContext, IMapInitializer mapInitializer, TimeProvider? timeProvider = null)
+        : base(key, definition, gameContext, mapInitializer, timeProvider)
     {
     }
 
     /// <inheritdoc />
-    protected override void OnMonsterDied(object? sender, DeathInformation e)
+    protected override async ValueTask OnMonsterDiedAsync(object? sender, DeathInformation e)
     {
-        base.OnMonsterDied(sender, e);
+        await base.OnMonsterDiedAsync(sender, e).ConfigureAwait(false);
 
         if (e.KillerName is not null && this._gameStates.TryGetValue(e.KillerName, out var state))
         {
@@ -60,6 +68,7 @@ public sealed class DevilSquareContext : MiniGameContext
             .Select(f => this._gameStates.GetValueOrDefault(f.Name))
             .WhereNotNull()
             .OrderByDescending(state => state.Score)
+            .ThenBy(state => state.Player.Name, StringComparer.Ordinal)
             .ToList();
 
         var scoreList = new List<(string Name, int Score, int BonusExp, int BonusMoney)>();
@@ -86,7 +95,7 @@ public sealed class DevilSquareContext : MiniGameContext
     }
 
     /// <inheritdoc />
-    protected override async ValueTask ShowScoreAsync(Player player)
+    protected internal override async ValueTask ShowScoreAsync(Player player)
     {
         if (this._highScoreTable is { } table
             && this._gameStates.TryGetValue(player.Name, out var state))

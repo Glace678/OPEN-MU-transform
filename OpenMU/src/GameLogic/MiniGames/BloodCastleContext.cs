@@ -74,8 +74,16 @@ public sealed class BloodCastleContext : MiniGameContext
     /// <param name="definition">The definition of the mini game.</param>
     /// <param name="gameContext">The game context, to which this game belongs.</param>
     /// <param name="mapInitializer">The map initializer, which is used when the event starts.</param>
-    public BloodCastleContext(MiniGameMapKey key, MiniGameDefinition definition, IGameContext gameContext, IMapInitializer mapInitializer)
-        : base(key, definition, gameContext, mapInitializer)
+    public BloodCastleContext(MiniGameMapKey key, MiniGameDefinition definition,
+        IGameContext gameContext, IMapInitializer mapInitializer)
+        : this(key, definition, gameContext, mapInitializer, TimeProvider.System)
+    {
+    }
+
+    /// <summary>Creates a BloodCastleContext with a realm-owned clock.</summary>
+    public BloodCastleContext(MiniGameMapKey key, MiniGameDefinition definition,
+        IGameContext gameContext, IMapInitializer mapInitializer, TimeProvider? timeProvider = null)
+        : base(key, definition, gameContext, mapInitializer, timeProvider)
     {
     }
 
@@ -100,7 +108,10 @@ public sealed class BloodCastleContext : MiniGameContext
     /// Player interact with Archangel.
     /// </summary>
     /// <param name="player">The player who talks to Archangel.</param>
-    public async ValueTask TalkToNpcArchangelAsync(Player player)
+    public ValueTask TalkToNpcArchangelAsync(Player player) =>
+        this.RunOnEventLoopAsync(() => this.TalkToArchangelCoreAsync(player));
+
+    private async ValueTask TalkToArchangelCoreAsync(Player player)
     {
         if (this._winner is not null)
         {
@@ -151,13 +162,11 @@ public sealed class BloodCastleContext : MiniGameContext
     }
 
     /// <inheritdoc />
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
-        Justification = "Catching all Exceptions.")]
-    protected override async void OnDestructibleDied(object? sender, DeathInformation e)
+    protected override async ValueTask OnDestructibleDiedAsync(object? sender, DeathInformation e)
     {
         try
         {
-            base.OnDestructibleDied(sender, e);
+            await base.OnDestructibleDiedAsync(sender, e).ConfigureAwait(false);
             var destructible = sender as Destructible;
             if (destructible is null)
             {
@@ -185,8 +194,16 @@ public sealed class BloodCastleContext : MiniGameContext
     }
 
     /// <inheritdoc/>
-    protected override async ValueTask OnPlayerPickedUpItemAsync((Player Picker, ILocateable DroppedItem) args)
+    protected override ValueTask OnPlayerPickedUpItemAsync((Player Picker, ILocateable DroppedItem) args) =>
+        this.RunOnEventLoopAsync(() => this.PickUpQuestItemAsync(args));
+
+    private async ValueTask PickUpQuestItemAsync((Player Picker, ILocateable DroppedItem) args)
     {
+        if (!this.IsEventRunning)
+        {
+            return;
+        }
+
         await base.OnPlayerPickedUpItemAsync(args).ConfigureAwait(false);
         if (args.DroppedItem is DroppedItem { Item.Definition: { } definition } && definition.IsArchangelQuestItem())
         {
@@ -208,7 +225,8 @@ public sealed class BloodCastleContext : MiniGameContext
             this._gameStates.TryAdd(player.Name, new PlayerGameState(player));
         }
 
-        _ = Task.Run(async () => await this.ShowRemainingTimeLoopAsync(this.GameEndedToken).ConfigureAwait(false), this.GameEndedToken);
+        this._remainingTime = this.Definition.GameDuration;
+        await this.UpdateStateForAllAsync(BloodCastleStatus.Started).ConfigureAwait(false);
         await base.OnGameStartAsync(players).ConfigureAwait(false);
     }
 
@@ -221,6 +239,7 @@ public sealed class BloodCastleContext : MiniGameContext
             .Select(f => this._gameStates.GetValueOrDefault(f.Name))
             .WhereNotNull()
             .OrderByDescending(state => state.Score)
+            .ThenBy(state => state.Player.Name, StringComparer.Ordinal)
             .ToList();
 
         var scoreList = new List<(string Name, int Score, int BonusExp, int BonusMoney)>();
@@ -250,12 +269,17 @@ public sealed class BloodCastleContext : MiniGameContext
     }
 
     /// <inheritdoc />
-    protected override async ValueTask ShowScoreAsync(Player player)
+    protected internal override async ValueTask ShowScoreAsync(Player player)
     {
         if (this._highScoreTable is { } table)
         {
             var isSuccessful = this._winner is not null;
-            var score = table.First(t => t.Name == player.Name);
+            var score = table.FirstOrDefault(t => t.Name == player.Name);
+            if (score.Name is null)
+            {
+                return;
+            }
+
             await player.InvokeViewPlugInAsync<IBloodCastleScoreTableViewPlugin>(p => p.ShowScoreTableAsync(
                 isSuccessful, score.Name, score.Score, score.BonusExp, score.BonusMoney)).ConfigureAwait(false);
         }
@@ -267,45 +291,20 @@ public sealed class BloodCastleContext : MiniGameContext
         base.OnItemDroppedOnMap(item);
         if (item.Item.Definition.IsArchangelQuestItem())
         {
-            this._questItem = item.Item;
+            this.PostMatchEvent(() =>
+            {
+                this._questItem = item.Item;
+                return ValueTask.CompletedTask;
+            });
         }
     }
 
-    private async ValueTask ShowRemainingTimeLoopAsync(CancellationToken cancellationToken)
+    /// <inheritdoc />
+    protected override ValueTask UpdateMatchAsync(TimeSpan elapsed, TimeSpan remaining)
     {
-        try
-        {
-            var timerInterval = TimeSpan.FromSeconds(1);
-            using var timer = new PeriodicTimer(timerInterval);
-            var maximumGameDuration = this.Definition.GameDuration;
-            this._remainingTime = maximumGameDuration;
-
-            await this.UpdateStateForAllAsync(BloodCastleStatus.Started).ConfigureAwait(false);
-            while (!cancellationToken.IsCancellationRequested
-                   && this._remainingTime >= TimeSpan.Zero
-                   && await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
-            {
-                if (this._remainingTime < maximumGameDuration && !this._gateDestroyed)
-                {
-                    await this.UpdateStateForAllAsync(BloodCastleStatus.GateNotDestroyed).ConfigureAwait(false);
-                }
-
-                if (this._remainingTime < maximumGameDuration && this._gateDestroyed)
-                {
-                    await this.UpdateStateForAllAsync(BloodCastleStatus.GateDestroyed).ConfigureAwait(false);
-                }
-
-                this._remainingTime = this._remainingTime.Subtract(timerInterval);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Expected exception when the game ends before running into the timeout.
-        }
-        catch (Exception ex)
-        {
-            this.Logger.LogError(ex, "Unexpected error during update blood castle status: {0}", ex.Message);
-        }
+        this._remainingTime = remaining;
+        var state = this._gateDestroyed ? BloodCastleStatus.GateDestroyed : BloodCastleStatus.GateNotDestroyed;
+        return this.UpdateStateForAllAsync(state);
     }
 
     private ValueTask UpdateStateForAllAsync(BloodCastleStatus status)
