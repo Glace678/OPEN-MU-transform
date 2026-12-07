@@ -26,6 +26,23 @@ using Nito.AsyncEx;
 
 public partial class MiniGameContext
 {
+    /// <summary>Routes the unmodified world death notification through the match single writer.</summary>
+    internal void OnWorldDeath(object? sender, DeathInformation death)
+    {
+        switch (sender)
+        {
+            case Monster:
+                this.OnMonsterDied(sender, death);
+                break;
+            case Destructible:
+                this.OnDestructibleDied(sender, death);
+                break;
+            case Player:
+                this.OnPlayerDied(sender, death);
+                break;
+        }
+    }
+
     /// <inheritdoc />
     public bool IsSpawnWaveActive(byte waveNumber)
     {
@@ -37,12 +54,16 @@ public partial class MiniGameContext
     /// </summary>
     /// <param name="sender">The sender (monster) of the event.</param>
     /// <param name="e">The event parameters.</param>
-    protected virtual void OnMonsterDied(object? sender, DeathInformation e)
+    protected virtual void OnMonsterDied(object? sender, DeathInformation e) =>
+        this.PostMatchEvent(() => this.OnMonsterDiedAsync(sender, e));
+
+    /// <summary>Applies an admitted monster death on the single match writer.</summary>
+    protected virtual async ValueTask OnMonsterDiedAsync(object? sender, DeathInformation e)
     {
         if (sender is AttackableNpcBase npc)
         {
             this._rewardRelatedKills.TryUpdate(npc.Definition, true, false);
-            this.CheckKillForEventChanges(npc);
+            await this.CheckKillForEventChangesAsync(npc).ConfigureAwait(false);
         }
     }
 
@@ -51,11 +72,15 @@ public partial class MiniGameContext
     /// </summary>
     /// <param name="sender">The sender (player) of the event.</param>
     /// <param name="e">The event parameters.</param>
-    protected virtual void OnPlayerDied(object? sender, DeathInformation e)
+    protected virtual void OnPlayerDied(object? sender, DeathInformation e) =>
+        this.PostMatchEvent(() => this.OnPlayerDiedAsync(sender, e));
+
+    /// <summary>Applies an admitted player death on the single match writer.</summary>
+    protected virtual async ValueTask OnPlayerDiedAsync(object? sender, DeathInformation e)
     {
         if (sender is Player player)
         {
-            this.CheckKillForEventChanges(player);
+            await this.CheckKillForEventChangesAsync(player).ConfigureAwait(false);
         }
     }
 
@@ -64,12 +89,16 @@ public partial class MiniGameContext
     /// </summary>
     /// <param name="sender">The sender (destructible) of the event.</param>
     /// <param name="e">The event parameters.</param>
-    protected virtual void OnDestructibleDied(object? sender, DeathInformation e)
+    protected virtual void OnDestructibleDied(object? sender, DeathInformation e) =>
+        this.PostMatchEvent(() => this.OnDestructibleDiedAsync(sender, e));
+
+    /// <summary>Applies an admitted destructible death on the single match writer.</summary>
+    protected virtual async ValueTask OnDestructibleDiedAsync(object? sender, DeathInformation e)
     {
         if (sender is AttackableNpcBase npc)
         {
             this._rewardRelatedKills.TryUpdate(npc.Definition, true, false);
-            this.CheckKillForEventChanges(npc);
+            await this.CheckKillForEventChangesAsync(npc).ConfigureAwait(false);
         }
     }
 
@@ -105,17 +134,17 @@ public partial class MiniGameContext
 
         if (args.Object is Monster monster)
         {
-            monster.Died += this.OnMonsterDied;
+            monster.Died += this.OnWorldDeath;
         }
 
         if (args.Object is Destructible destructible)
         {
-            destructible.Died += this.OnDestructibleDied;
+            destructible.Died += this.OnWorldDeath;
         }
 
         if (args.Object is Player player)
         {
-            player.Died += this.OnPlayerDied;
+            player.Died += this.OnWorldDeath;
         }
 
         if (args.Object is DroppedItem item)
@@ -138,15 +167,15 @@ public partial class MiniGameContext
             }
 
             // Defense in depth: also unsubscribe the Died handlers which were subscribed in OnObjectAddedToMapAsync.
-            // Previously only the Player path unsubscribed, leaving dangling references when a monster/destructible was despawned.
+            // Unsubscribe every actor type: a despawned NPC must not retain the match.
             if (args.Object is Monster monster)
             {
-                monster.Died -= this.OnMonsterDied;
+                monster.Died -= this.OnWorldDeath;
             }
 
             if (args.Object is Destructible destructible)
             {
-                destructible.Died -= this.OnDestructibleDied;
+                destructible.Died -= this.OnWorldDeath;
             }
 
             if (args.Object is not Player player)
@@ -159,18 +188,18 @@ public partial class MiniGameContext
             bool cantGameProceed;
             using (await this._enterLock.WriterLockAsync().ConfigureAwait(false))
             {
-                player.Died -= this.OnPlayerDied;
+                player.Died -= this.OnWorldDeath;
                 this._enteredPlayers.Remove(player);
                 cantGameProceed = this._enteredPlayers.Count == 0 && this.State != MiniGameState.Open;
             }
 
             if (cantGameProceed)
             {
-                await this._gameEndedCts.CancelAsync().ConfigureAwait(false);
+                this.PostMatchEvent(() => { this.FinishEvent(); return ValueTask.CompletedTask; });
             }
             else if (player.IsAlive)
             {
-                this.CheckKillForEventChanges(player);
+                this.PostMatchEvent(() => this.CheckKillForEventChangesAsync(player));
             }
             else
             {
@@ -199,78 +228,6 @@ public partial class MiniGameContext
     protected virtual ValueTask OnTerrainChangingAsync(MiniGameChangeEvent changeEvent)
     {
         return ValueTask.CompletedTask;
-    }
-
-    private async Task RunSpawnWavesAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            // We already need to start all tasks, because they may overlap.
-            // So it's not okay to run them one after another.
-            var waveTasks = this.Definition.SpawnWaves
-                .OrderBy(wave => wave.WaveNumber)
-                .Select(wave => this.RunSpawnWaveAsync(wave, cancellationToken))
-                .ToList();
-            await Task.WhenAll(waveTasks).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // game ended.
-        }
-        catch (Exception ex)
-        {
-            this.Logger.LogError(ex, "Unexpected error during spawn waves: {0}", ex.Message);
-        }
-    }
-
-    private async Task RunSpawnWaveAsync(MiniGameSpawnWave spawnWave, CancellationToken cancellationToken)
-    {
-        try
-        {
-            while (spawnWave.StartTime > this._elapsedTimeSinceStart?.Elapsed)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                // Wait at least a second (or half of the remaining time) to the next check
-                var timeUntilNextCheck = (spawnWave.StartTime - this._elapsedTimeSinceStart!.Elapsed) / 2;
-                var requiredDelay = timeUntilNextCheck > TimeSpan.FromSeconds(1)
-                    ? timeUntilNextCheck
-                    : TimeSpan.FromSeconds(1);
-                await Task.Delay(requiredDelay, cancellationToken).ConfigureAwait(false);
-            }
-
-            this.Logger.LogDebug("{context}: Starting next wave: {wave}", this, spawnWave.Description);
-            if (spawnWave.Message is { } message)
-            {
-                await this.ShowGoldenMessageAsync(message).ConfigureAwait(false);
-            }
-
-            if (!this._currentSpawnWaves.TryAdd(spawnWave.WaveNumber, spawnWave))
-            {
-                this.Logger.LogWarning(
-                    "{context}: Duplicate spawn wave number in event: {wave}."
-                + " Check your configuration, every spawn wave needs a distinct number.",
-                this, spawnWave.Description);
-            }
-
-            await this._mapInitializer.InitializeNpcsOnWaveStartAsync(this.Map, this, spawnWave.WaveNumber)
-                .ConfigureAwait(false);
-            await Task.Delay(spawnWave.EndTime - spawnWave.StartTime, cancellationToken).ConfigureAwait(false);
-            this.Logger.LogDebug("{context}: Wave ended: {wave}", this, spawnWave.Description);
-        }
-        catch (OperationCanceledException)
-        {
-            // do nothing, as it's expected when game ends ...
-            throw;
-        }
-        catch (Exception ex)
-        {
-            this.Logger.LogError(ex, "Unexpected error during spawn wave {0}: {1}", spawnWave.WaveNumber, ex.Message);
-        }
-        finally
-        {
-            this._currentSpawnWaves.Remove(spawnWave.WaveNumber, out _);
-        }
     }
 
     private GameMap CreateMap()
@@ -329,12 +286,12 @@ public partial class MiniGameContext
             var isSafezone = change.TerrainAttribute is TerrainAttributeType.Safezone;
             var map = isSafezone ? this.Map.Terrain.SafezoneMap : this.Map.Terrain.WalkMap;
             var targetValue = isSafezone ? change.SetTerrainAttribute : !change.SetTerrainAttribute;
-            for (var x = change.StartX; x <= change.EndX; x++)
+            for (int x = change.StartX; x <= change.EndX; x++)
             {
-                for (var y = change.StartY; y <= change.EndY; y++)
+                for (int y = change.StartY; y <= change.EndY; y++)
                 {
                     map[x, y] = targetValue;
-                    this.Map.Terrain.UpdateAiGridValue(x, y);
+                    this.Map.Terrain.UpdateAiGridValue((byte)x, (byte)y);
                 }
             }
         }
@@ -360,7 +317,7 @@ public partial class MiniGameContext
         }).ConfigureAwait(false);
     }
 
-    private void CheckKillForEventChanges(IAttackable killedObject)
+    private async ValueTask CheckKillForEventChangesAsync(IAttackable killedObject)
     {
         if (this.NextEvent is not { } nextEvent)
         {
@@ -371,7 +328,8 @@ public partial class MiniGameContext
         {
             this._remainingEvents.Remove(nextEvent);
             this.UpdateNextEvent();
-            _ = Task.Run(() => this.ApplyChangeEventAsync(nextEvent.Definition, killedObject.LastDeath?.KillerName));
+            await this.ApplyChangeEventAsync(nextEvent.Definition, killedObject.LastDeath?.KillerName)
+                .ConfigureAwait(false);
         }
     }
 

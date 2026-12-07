@@ -15,8 +15,7 @@ public sealed class CastleSiegeCrownIntelligence : CastleSiegeNpcIntelligenceBas
 {
     private static readonly TimeSpan TrackingInterval = TimeSpan.FromSeconds(1);
     private readonly CastleSiegeContext _context;
-    private Timer? _timer;
-    private int _isTicking;
+    private ITimer? _timer;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CastleSiegeCrownIntelligence"/> class.
@@ -30,8 +29,8 @@ public sealed class CastleSiegeCrownIntelligence : CastleSiegeNpcIntelligenceBas
     /// <inheritdoc />
     public override void Start()
     {
-        this._timer ??= new Timer(
-            static state => _ = ((CastleSiegeCrownIntelligence)state!).SafeTickAsync(),
+        this._timer ??= this._context.Clock.CreateTimer(
+            static state => ((CastleSiegeCrownIntelligence)state!).TryTrack(),
             this,
             TrackingInterval,
             TrackingInterval);
@@ -50,16 +49,22 @@ public sealed class CastleSiegeCrownIntelligence : CastleSiegeNpcIntelligenceBas
     /// <returns>A task that represents the asynchronous tracking operation.</returns>
     public ValueTask TickAsync()
     {
+        this.Track();
+        return ValueTask.CompletedTask;
+    }
+
+    private void Track()
+    {
         if (this.Npc is not CastleSiegeCrown crown)
         {
-            return ValueTask.CompletedTask;
+            return;
         }
 
         if (this._context.CurrentState != CastleSiegeState.Start)
         {
             this._context.CrownUser = null;
             crown.State = CastleSiegeCrownState.Locked;
-            return ValueTask.CompletedTask;
+            return;
         }
 
         // Filter the candidates by the very same capture rules which the crown mechanics apply
@@ -75,7 +80,6 @@ public sealed class CastleSiegeCrownIntelligence : CastleSiegeNpcIntelligenceBas
             .MinBy(player => player.Id)
             ?? nearbyPlayers.MinBy(player => player.Id);
         this._context.CrownUser = candidate;
-        return ValueTask.CompletedTask;
     }
 
     /// <inheritdoc />
@@ -84,24 +88,28 @@ public sealed class CastleSiegeCrownIntelligence : CastleSiegeNpcIntelligenceBas
         this.Pause();
     }
 
-    private async Task SafeTickAsync()
+    private void TryTrack()
     {
-        if (Interlocked.Exchange(ref this._isTicking, 1) != 0)
+        if (!this._context.ExecutionLock.Wait(0))
         {
             return;
         }
 
         try
         {
-            await this.TickAsync().ConfigureAwait(false);
+            if (this._timer is not null)
+            {
+                this.Track();
+            }
         }
         catch (Exception ex)
         {
-            Debug.Fail(ex.Message, ex.StackTrace);
+            this._context.GameContext.LoggerFactory.CreateLogger(this.GetType())
+                .LogError(ex, "Could not sample the Castle Siege occupant.");
         }
         finally
         {
-            Volatile.Write(ref this._isTicking, 0);
+            this._context.ExecutionLock.Release();
         }
     }
 }

@@ -13,12 +13,23 @@ using MUnique.OpenMU.GameLogic.CastleSiege.NPC;
 public sealed class CastleSiegeStatueIntelligence : CastleSiegeNpcIntelligenceBase, IDisposable
 {
     private static readonly TimeSpan RegenerationInterval = TimeSpan.FromSeconds(5);
-    private Timer? _timer;
+    private readonly TimeProvider _clock;
+    private ITimer? _timer;
+
+    /// <summary>Initializes a statue with the default clock.</summary>
+    public CastleSiegeStatueIntelligence()
+        : this(TimeProvider.System)
+    {
+    }
+
+    /// <summary>Initializes clock-driven regeneration.</summary>
+    public CastleSiegeStatueIntelligence(TimeProvider? timeProvider = null) => this._clock = timeProvider ?? TimeProvider.System;
 
     /// <inheritdoc />
     public override void Start()
     {
-        this._timer ??= new Timer(_ => this.Regenerate(), null, RegenerationInterval, RegenerationInterval);
+        this._timer ??= this._clock.CreateTimer(
+            _ => this.Regenerate(), null, RegenerationInterval, RegenerationInterval);
     }
 
     /// <inheritdoc />

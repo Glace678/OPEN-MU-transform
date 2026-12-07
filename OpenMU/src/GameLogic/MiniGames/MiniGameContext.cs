@@ -45,7 +45,21 @@ public partial class MiniGameContext : AsyncDisposable, IEventStateProvider
 
     private readonly List<ChangeEventContext> _remainingEvents = new();
 
-    private Stopwatch? _elapsedTimeSinceStart;
+    private readonly MatchEventQueue _events;
+    private readonly ITimer _timer;
+    private readonly MatchDeadlines _schedule;
+    private int _tickPending;
+    private bool _finishRequested;
+    private bool _rankingWritten;
+    private int _cleanupStarted;
+    private readonly TaskCompletionSource _cleanupFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private volatile MiniGameState _state;
+
+    /// <summary>Gets the event clock for subclass signals.</summary>
+    protected TimeProvider Clock { get; }
+
+    /// <summary>Gets the owned event-loop completion, including natural disposal.</summary>
+    internal Task Completion { get; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MiniGameContext"/> class.
@@ -54,9 +68,17 @@ public partial class MiniGameContext : AsyncDisposable, IEventStateProvider
     /// <param name="definition">The definition of the mini game.</param>
     /// <param name="gameContext">The game context, to which this game belongs.</param>
     /// <param name="mapInitializer">The map initializer, which is used when the event starts.</param>
-    public MiniGameContext(MiniGameMapKey key, MiniGameDefinition definition, IGameContext gameContext,
-        IMapInitializer mapInitializer)
+    public MiniGameContext(MiniGameMapKey key, MiniGameDefinition definition,
+        IGameContext gameContext, IMapInitializer mapInitializer)
+        : this(key, definition, gameContext, mapInitializer, TimeProvider.System)
     {
+    }
+
+    /// <summary>Creates a MiniGameContext with a realm-owned clock.</summary>
+    public MiniGameContext(MiniGameMapKey key, MiniGameDefinition definition,
+        IGameContext gameContext, IMapInitializer mapInitializer, TimeProvider? timeProvider = null)
+    {
+        this.Clock = timeProvider ?? TimeProvider.System;
         this._gameContext = gameContext;
         this._mapInitializer = mapInitializer;
         this.Key = key;
@@ -74,7 +96,11 @@ public partial class MiniGameContext : AsyncDisposable, IEventStateProvider
 
         this.State = MiniGameState.Open;
 
-        _ = Task.Run(() => this.RunGameAsync(this.GameEndedToken), this.GameEndedToken);
+        this._schedule = new MatchDeadlines(this.Clock.GetUtcNow(), definition);
+        this._events = new MatchEventQueue(this.Logger);
+        var interval = TimeSpan.FromSeconds(1);
+        this._timer = this.Clock.CreateTimer(_ => this.QueueTick(), null, interval, interval);
+        this.Completion = this.DisposeWhenFinishedAsync();
     }
 
     /// <summary>
@@ -95,7 +121,11 @@ public partial class MiniGameContext : AsyncDisposable, IEventStateProvider
     /// <summary>
     /// Gets the current state of the game.
     /// </summary>
-    public MiniGameState State { get; private set; }
+    public MiniGameState State
+    {
+        get => this._state;
+        private set => this._state = value;
+    }
 
     /// <inheritdoc />
     public bool IsEventRunning => this.State == MiniGameState.Playing;
