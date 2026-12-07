@@ -39,3 +39,41 @@ mu_add_test(
     NAME gamelogic_scope85_index_guard_tests
     SOURCES Scope85IndexGuardTests.cpp
 )
+
+
+# Production material families; only the BMD / platform endpoints are substituted.
+set(MU_OBJECT_SOURCE "${CMAKE_SOURCE_DIR}/src/source/Engine/Object")
+mu_add_test(
+    NAME part_material_determinism_tests
+    SOURCES PartMaterialDeterminismTests.cpp
+        ${MU_OBJECT_SOURCE}/ObjectPartMaterials.cpp
+        ${MU_OBJECT_SOURCE}/PartMaterialArtifacts.cpp
+        ${MU_OBJECT_SOURCE}/PartMaterialClassic.cpp
+        ${MU_OBJECT_SOURCE}/PartMaterialConsumables.cpp
+        ${MU_OBJECT_SOURCE}/PartMaterialHeroes.cpp
+        ${MU_OBJECT_SOURCE}/PartMaterialSiege.cpp
+)
+target_include_directories(part_material_determinism_tests BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/material_stubs")
+
+# Link production traversal and non-rendering frame orchestration into both fixtures.
+set(MU_WORLD_FIXTURE
+    WorldPassFixture.cpp
+    ${MU_OBJECT_SOURCE}/WorldObjectExpansionProps.cpp
+    ${MU_OBJECT_SOURCE}/WorldObjectFrame.cpp
+    ${MU_OBJECT_SOURCE}/WorldObjectPasses.cpp
+)
+mu_add_test(NAME world_object_render_purity_tests SOURCES WorldObjectRenderPurityTests.cpp ${MU_WORLD_FIXTURE})
+mu_add_test(NAME world_object_block_visibility_tests SOURCES WorldObjectBlockVisibilityTests.cpp ${MU_WORLD_FIXTURE})
+foreach(test_name world_object_render_purity_tests world_object_block_visibility_tests)
+    target_include_directories(${test_name} BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world_pass_stubs")
+endforeach()
+
+
+# Complement the recording tests with real, lazy-client BMD bounding-box evaluation on Linux.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(world_object_native_bounds_tests WorldObjectNativeBounds.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(world_object_native_bounds_tests PRIVATE MuClient::MuClient)
+    add_test(NAME world_object_native_bounds_contract COMMAND world_object_native_bounds_tests)
+    set_tests_properties(world_object_native_bounds_contract PROPERTIES WORKING_DIRECTORY "$<TARGET_FILE_DIR:Main>")
+endif()
