@@ -7,7 +7,6 @@
 // 入口：EvaluateInsideMiniGameAsync、TryFollowLeaderAsync。
 // 协作：共享 BotNavigator.cs 持有的状态和依赖。
 // 不可重排安全区与对手选择检查。
-
 namespace MUnique.OpenMU.GameLogic.Bots;
 
 using System.Collections.Concurrent;
@@ -21,6 +20,7 @@ using MUnique.OpenMU.GameLogic.PlayerActions;
 using MUnique.OpenMU.Pathfinding;
 using MUnique.OpenMU.Persistence;
 
+/// <summary>Keeps navigation consistent across parties, revenge, and events.</summary>
 internal sealed partial class BotNavigator
 {
     /// <summary>
@@ -144,17 +144,21 @@ internal sealed partial class BotNavigator
     {
         ground = default;
         var position = this._player.Position;
-        var candidates = map.GetAttackablesInRange(position, MonsterSeekRadius)
-            .Where(this.IsEventTarget)
-            .OrderBy(a => a.GetDistanceTo(position))
-            .Take(2)
-            .ToList();
-        if (candidates.Count == 0)
+        NearestTargets closest = default;
+        foreach (var candidate in map.GetAttackablesInRange(position, MonsterSeekRadius))
+        {
+            if (this.IsEventTarget(candidate))
+            {
+                closest.Consider(candidate, candidate.GetDistanceTo(position));
+            }
+        }
+
+        if (closest.Pick(2) is not { } target)
         {
             return false;
         }
 
-        ground = candidates.SelectRandom()!.Position;
+        ground = target.Position;
         return true;
     }
 

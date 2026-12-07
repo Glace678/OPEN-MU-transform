@@ -7,7 +7,6 @@
 // 入口：GroundWeight、TryPickHuntingGround。
 // 协作：共享 BotNavigator.cs 持有的状态和依赖。
 // 随机采样顺序和格点范围影响机器人分布。
-
 namespace MUnique.OpenMU.GameLogic.Bots;
 
 using System.Collections.Concurrent;
@@ -21,6 +20,7 @@ using MUnique.OpenMU.GameLogic.PlayerActions;
 using MUnique.OpenMU.Pathfinding;
 using MUnique.OpenMU.Persistence;
 
+/// <summary>Chooses suitable hunting grounds at the bot’s combat rank.</summary>
 internal sealed partial class BotNavigator
 {
     /// <summary>
@@ -80,7 +80,9 @@ internal sealed partial class BotNavigator
         if (!this.TryPickHuntingGround(map, out var ground, out var groundLevel))
         {
             this._hasDestination = false;
-            this._player.Logger.LogDebug("Bot {Character}: no hunting ground found on map {Map}.", this._player.Name,
+            this._player.Logger.LogDebug(
+                "Bot {Character}: no hunting ground found on map {Map}.",
+                this._player.Name,
                 map.Definition.Name);
             return;
         }
@@ -110,7 +112,7 @@ internal sealed partial class BotNavigator
     {
         ground = default;
         var position = this._player.Position;
-        var candidates = new List<(Monster Monster, double Distance)>();
+        NearestTargets closest = default;
         foreach (var attackable in map.GetAttackablesInRange(position, MonsterSeekRadius))
         {
             if (attackable is not Monster monster
@@ -127,23 +129,10 @@ internal sealed partial class BotNavigator
                 continue;
             }
 
-            candidates.Add((monster, monster.GetDistanceTo(position)));
+            closest.Consider(monster, monster.GetDistanceTo(position));
         }
 
-        if (candidates.Count == 0)
-        {
-            return false;
-        }
-
-        // Head for one of the few nearest monsters, chosen randomly, instead of strictly the nearest:
-        // with many bots on one ground, deterministic nearest-first would send them all to the same
-        // monster, and they would roam the map as one pack - a very bot-like look.
-        var chosen = candidates
-            .OrderBy(c => c.Distance)
-            .Take(3)
-            .Select(c => c.Monster)
-            .SelectRandom();
-        if (chosen is null)
+        if (closest.Pick(3) is not { } chosen)
         {
             return false;
         }

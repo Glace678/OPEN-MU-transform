@@ -7,7 +7,6 @@
 // 入口：CalculateDamageAsync、GetHitInfo。
 // 协作：共享 AttackableExtensions.cs 持有的状态和依赖。
 // 随机采样次数、护甲曲线、乘加次序和截断规则不变。
-
 namespace MUnique.OpenMU.GameLogic;
 
 using MUnique.OpenMU.AttributeSystem;
@@ -20,6 +19,7 @@ using MUnique.OpenMU.GameLogic.Pet;
 using MUnique.OpenMU.GameLogic.Views.World;
 using MUnique.OpenMU.Pathfinding;
 
+/// <summary>Calculates hit results with the selected combat rules.</summary>
 public static partial class AttackableExtensions
 {
     private const double ClassicDuelDamageShare = 0.6;
@@ -27,11 +27,6 @@ public static partial class AttackableExtensions
     private const double DinorantDamageMultiplier = 1.3;
     private const short DragonSlasherSkillId = 265;
     private const int DragonSlasherPvmMultiplier = 3;
-
-    private readonly record struct BaseDamageRoll(int Minimum, int Maximum, bool IsCritical, bool IsExcellent);
-
-    // Keep the two multipliers separate: folding them would change rounding near the integer cast.
-    private readonly record struct DamageMitigation(double DuelShare, double ArmorShare);
 
     /// <summary>
     /// Calculates the damage using a skill.
@@ -105,6 +100,54 @@ public static partial class AttackableExtensions
         return defender.GetHitInfo((uint)damage, attributes, attacker, (uint)manaToll);
     }
 
+    /// <summary>Neutral-target, noncritical base ranges for the campaign sheet. A monster's armor,
+    /// skill multiplier and random hit modifiers are deliberately not claimed as a universal per-hit result.</summary>
+    /// <param name="player">The character for whom the base ranges are evaluated.</param>
+    /// <returns>Neutral-target damage ranges in physical, magic, and curse order.</returns>
+    public static (int PhysMin, int PhysMax, int MagicMin, int MagicMax, int CurseMin,
+        int CurseMax) GetSoloTidesPanelRanges(this Player player)
+    {
+        var a = player.Attributes!;
+        int Scale(double raw) => SoloTidesWorldBudget.CampaignHit(
+            (int)Math.Clamp(raw, 0, int.MaxValue),
+            player.Level,
+            SoloTidesWorldBudget.ActionCadence(player));
+        var all = a[Stats.AttackDamageIncrease];
+        var phys = all * (a[Stats.HasDoubleWield] > 0 ? 2.0 : 1.0);
+        var magic = all * a[Stats.WizardryAttackDamageIncrease];
+        var curse = all * a[Stats.CurseAttackDamageIncrease];
+        return (Scale(a[Stats.MinimumPhysBaseDmg] * phys), Scale(a[Stats.MaximumPhysBaseDmg] * phys),
+                Scale(a[Stats.MinimumWizBaseDmg] * magic), Scale(a[Stats.MaximumWizBaseDmg] * magic),
+                Scale(a[Stats.MinimumCurseBaseDmg] * curse), Scale(a[Stats.MaximumCurseBaseDmg] * curse));
+    }
+
+    /// <summary>
+    /// Calculates the hyperbolic armor mitigation fraction: Armor / (Armor + 70 + 2.4 * rank).
+    /// </summary>
+    /// <param name="armor">The defender's effective armor/defense.</param>
+    /// <param name="attackerRank">The attacker's combat rank or level.</param>
+    /// <returns>Damage reduction fraction in [0, 0.70].</returns>
+    public static double CalculateArmorMitigation(double armor, double attackerRank)
+    {
+        var safeArmor = Math.Max(0, double.IsFinite(armor) ? armor : 0);
+        var safeRank = Math.Max(1, double.IsFinite(attackerRank) ? attackerRank : 1);
+        var armorReduction = safeArmor / (safeArmor + 70.0 + (2.4 * safeRank));
+        return Math.Clamp(armorReduction, 0.0, 0.60);
+    }
+
+    /// <summary>
+    /// Calculates the damage after hyperbolic armor mitigation.
+    /// </summary>
+    /// <param name="baseDamage">The incoming base damage.</param>
+    /// <param name="armor">The defender's effective armor/defense.</param>
+    /// <param name="attackerRank">The attacker's combat rank or level.</param>
+    /// <returns>Mitigated damage amount.</returns>
+    public static double CalculateDamage(double baseDamage, double armor, double attackerRank)
+    {
+        var mitigation = CalculateArmorMitigation(armor, attackerRank);
+        return Math.Max(1.0, baseDamage * (1.0 - mitigation));
+    }
+
     private static double GetArmorDamageShare(IAttacker attacker, IAttackable defender, bool balanceV1Enabled)
     {
         var defenseAttribute = defender.GetDefenseAttribute(attacker);
@@ -118,108 +161,6 @@ public static partial class AttackableExtensions
             ? BalanceV1.CalculateDamageReduction(defense, attackerRank)
             : CalculateArmorMitigation(defense, attackerRank);
         return 1.0 - reduction;
-    }
-
-    private static int RollPhysicalDamage(
-        IAttacker attacker, BaseDamageRoll roll, DamageMitigation mitigation, ref DamageAttributes attributes)
-    {
-        int damage;
-        var baseMinDamage = roll.Minimum;
-        var baseMaxDamage = roll.Maximum;
-        if (roll.IsExcellent)
-        {
-            damage =
-                (int)((baseMaxDamage * ExcellentDamageMultiplier) + attacker.Attributes[Stats.ExcellentDamageBonus]);
-            damage += (int)(attacker.Attributes[Stats.CriticalDamageBonus]
-                + attacker.Attributes[Stats.BerserkerMaxPhysDmgBonus]);
-            attributes |= DamageAttributes.Excellent;
-        }
-        else if (roll.IsCritical)
-        {
-            damage =
-                baseMaxDamage + (int)(attacker.Attributes[Stats.CriticalDamageBonus]
-                    + attacker.Attributes[Stats.BerserkerMaxPhysDmgBonus]);
-            attributes |= DamageAttributes.Critical;
-        }
-        else
-        {
-            baseMinDamage += (int)attacker.Attributes[Stats.BerserkerMinPhysDmgBonus];
-            baseMaxDamage += (int)attacker.Attributes[Stats.BerserkerMaxPhysDmgBonus];
-
-            if (baseMaxDamage <= baseMinDamage)
-            {
-                damage = baseMinDamage;
-            }
-            else
-            {
-                damage = Rand.NextInt(baseMinDamage, baseMaxDamage);
-            }
-        }
-
-        if (attacker.Attributes[Stats.HasDoubleWield] > 0)
-        {
-            // Double wield => 110% damage. The attribute system already scaled the base
-            // damage down to 55% (see AddDoubleWieldAttributeRelationships, which
-            // multiplies PhysicalBaseDmgIncrease by 0.55), so doubling here restores
-            // 110%. Do not "fix" this to a 1.1 factor without raising that 0.55 first.
-            damage += damage;
-        }
-
-        damage = (int)(damage * mitigation.DuelShare * mitigation.ArmorShare);
-        damage += GetMasterSkillTreePhysicalPassiveDamageBonus(attacker, true);
-
-        if (attacker.Attributes[Stats.IsTwoHandedWeaponEquipped] > 0)
-        {
-            damage += (int)(damage * attacker.Attributes[Stats.TwoHandedWeaponDamageIncrease]);
-        }
-
-        if (attacker is AttackerSurrogate)
-        {
-            damage += (int)attacker.Attributes[Stats.RavenBonusDamage];
-
-            if ((attributes & (DamageAttributes.Excellent | DamageAttributes.Critical)) == DamageAttributes.Undefined)
-            {
-                damage = (int)(damage / 1.5);
-            }
-        }
-
-        return damage;
-    }
-
-    private static int RollNonPhysicalDamage(
-        IAttacker attacker, BaseDamageRoll roll, DamageMitigation mitigation, ref DamageAttributes attributes)
-    {
-        int damage;
-        var baseMinDamage = roll.Minimum;
-        var baseMaxDamage = roll.Maximum;
-        // Wizardry, Curse, and Fenrir.
-        if (roll.IsExcellent)
-        {
-            damage = (int)(baseMaxDamage * mitigation.DuelShare * mitigation.ArmorShare);
-            damage = (int)((damage * ExcellentDamageMultiplier) + attacker.Attributes[Stats.ExcellentDamageBonus]);
-            attributes |= DamageAttributes.Excellent;
-        }
-        else if (roll.IsCritical)
-        {
-            damage = (int)(baseMaxDamage * mitigation.DuelShare * mitigation.ArmorShare);
-            damage += (int)attacker.Attributes[Stats.CriticalDamageBonus];
-            attributes |= DamageAttributes.Critical;
-        }
-        else
-        {
-            if (baseMaxDamage <= baseMinDamage)
-            {
-                damage = baseMinDamage;
-            }
-            else
-            {
-                damage = Rand.NextInt(baseMinDamage, baseMaxDamage);
-            }
-
-            damage = (int)(damage * mitigation.DuelShare * mitigation.ArmorShare);
-        }
-
-        return damage;
     }
 
     private static int ApplyCharacterDamageModifiers(IAttacker attacker, DamageType damageType, int damage)
@@ -252,6 +193,7 @@ public static partial class AttackableExtensions
         damage -= (int)(damage * defender.Attributes[Stats.ArmorDamageDecrease]);
 
         var attackerLevel = GetAttackerLevel(attacker, attackerPlayer);
+
         // Early-game minimum-damage guarantee. The legacy floor (max(1, level/10) = 1 at level 1)
         // let an attacker whose computed damage collapsed to ~0 -- e.g. a fresh character whose
         // stat->damage attribute relationships are missing after a profile marker migration mismatch
@@ -391,132 +333,6 @@ public static partial class AttackableExtensions
         return damage;
     }
 
-    private static int ApplySoloTidesDamageBudget(
-        IAttacker attacker,
-        IAttackable defender,
-        Player? attackerPlayer,
-        SkillEntry? skill,
-        bool isPvp,
-        bool isCombo,
-        int damage)
-    {
-        if (isPvp && SoloTides.IsEnabled(attackerPlayer!.GameContext.Configuration))
-        {
-            damage = SoloTidesWorldBudget.CompactPlayerVersusPlayerHit(damage,
-                defender.Attributes[Stats.MaximumHealth], defender.Attributes[Stats.MaximumShield]);
-        }
-        else if (defender is Player && attacker is Monster worldAttacker)
-        {
-            if (worldAttacker.WorldBudget is { } budget)
-            {
-                damage = SoloTidesWorldBudget.CompactIncomingHit(damage, defender.Attributes[Stats.MaximumHealth],
-                    budget.Elite, budget.Boss);
-            }
-            else if (worldAttacker.FinaleBudget is { IsFinalBoss: true })
-            {
-                damage = SoloTidesWorldBudget.CompactIncomingHit(damage, defender.Attributes[Stats.MaximumHealth],
-                    false, true);
-            }
-            else if (worldAttacker.EventBudget is { } eventBudget)
-            {
-                damage = SoloTidesWorldBudget.CompactIncomingHit(damage, defender.Attributes[Stats.MaximumHealth],
-                    !eventBudget.Heavy, eventBudget.Heavy);
-            }
-        }
-        else if ((attackerPlayer is not null || attacker is Monster { SummonedBy: not null })
-            && defender is Monster tideTarget)
-        {
-            if (tideTarget.StarterBudget is not null)
-            {
-                damage = skill is null && !isCombo && attacker is Player
-                    ? SoloTidesStarterBudget.CompactBasicHit(damage, attacker.Attributes[Stats.Level])
-                    : SoloTidesWorldBudget.CompactHit(damage, 13 + (0.82 * Math.Clamp(attacker.Attributes[Stats.Level],
-                        1, 40)));
-            }
-            else if (tideTarget.WorldBudget.HasValue || tideTarget.FinaleBudget is { IsFinalBoss: true })
-            {
-                damage = SoloTidesWorldBudget.CampaignHit(damage, attackerPlayer?.Level
-                    ?? attacker.Attributes[Stats.Level], SoloTidesWorldBudget.ActionCadence(attackerPlayer));
-            }
-            else if (tideTarget.EventBudget is { } eventBudget)
-            {
-                damage = SoloTidesWorldBudget.CompactHit(damage, eventBudget.DamageCeiling);
-            }
-        }
-
-        return damage;
-    }
-
-    /// <summary>Neutral-target, noncritical base ranges for the campaign sheet. A monster's armor,
-    /// skill multiplier and random hit modifiers are deliberately not claimed as a universal per-hit result.</summary>
-    public static (int PhysMin, int PhysMax, int MagicMin, int MagicMax, int CurseMin,
-        int CurseMax) GetSoloTidesPanelRanges(this Player player)
-    {
-        var a = player.Attributes!;
-        int Scale(double raw) => SoloTidesWorldBudget.CampaignHit((int)Math.Clamp(raw, 0, int.MaxValue),
-            player.Level, SoloTidesWorldBudget.ActionCadence(player));
-        var all = a[Stats.AttackDamageIncrease];
-        var phys = all * (a[Stats.HasDoubleWield] > 0 ? 2.0 : 1.0);
-        var magic = all * a[Stats.WizardryAttackDamageIncrease];
-        var curse = all * a[Stats.CurseAttackDamageIncrease];
-        return (Scale(a[Stats.MinimumPhysBaseDmg] * phys), Scale(a[Stats.MaximumPhysBaseDmg] * phys),
-                Scale(a[Stats.MinimumWizBaseDmg] * magic), Scale(a[Stats.MaximumWizBaseDmg] * magic),
-                Scale(a[Stats.MinimumCurseBaseDmg] * curse), Scale(a[Stats.MaximumCurseBaseDmg] * curse));
-    }
-
-    /// <summary>
-    /// Gets the hit information, calculates which part of the damage damages the shield and which the health.
-    /// </summary>
-    /// <param name="defender">The defender.</param>
-    /// <param name="damage">The damage.</param>
-    /// <param name="attributes">The attributes.</param>
-    /// <param name="attacker">The attacker.</param>
-    /// <param name="manaToll">The mana reduction amount that is traded for damage (e.g. from Soul Barrier).</param>
-    /// <returns>The calculated hit info.</returns>
-    public static HitInfo GetHitInfo(this IAttackable defender, uint damage, DamageAttributes attributes,
-        IAttacker attacker, uint manaToll = 0)
-    {
-        var shieldBypass = Rand.NextRandomBool(attacker.Attributes[Stats.ShieldBypassChance]);
-        if (shieldBypass || defender.Attributes[Stats.CurrentShield] < 1)
-        {
-            return new HitInfo(damage, 0, attributes, manaToll);
-        }
-
-        var shieldRatio = 0.90;
-        shieldRatio -= attacker.Attributes[Stats.ShieldDecreaseRateIncrease];
-        shieldRatio += defender.Attributes[Stats.ShieldRateIncrease];
-        shieldRatio = Math.Max(0, shieldRatio);
-        shieldRatio = Math.Min(1, shieldRatio);
-        return new HitInfo((uint)(damage * (1 - shieldRatio)), (uint)(damage * shieldRatio), attributes, manaToll);
-    }
-
-    /// <summary>
-    /// Calculates the hyperbolic armor mitigation fraction: Armor / (Armor + 70 + 2.4 * rank).
-    /// </summary>
-    /// <param name="armor">The defender's effective armor/defense.</param>
-    /// <param name="attackerRank">The attacker's combat rank or level.</param>
-    /// <returns>Damage reduction fraction in [0, 0.70].</returns>
-    public static double CalculateArmorMitigation(double armor, double attackerRank)
-    {
-        var safeArmor = Math.Max(0, double.IsFinite(armor) ? armor : 0);
-        var safeRank = Math.Max(1, double.IsFinite(attackerRank) ? attackerRank : 1);
-        var armorReduction = safeArmor / (safeArmor + 70.0 + (2.4 * safeRank));
-        return Math.Clamp(armorReduction, 0.0, 0.60);
-    }
-
-    /// <summary>
-    /// Calculates the damage after hyperbolic armor mitigation.
-    /// </summary>
-    /// <param name="baseDamage">The incoming base damage.</param>
-    /// <param name="armor">The defender's effective armor/defense.</param>
-    /// <param name="attackerRank">The attacker's combat rank or level.</param>
-    /// <returns>Mitigated damage amount.</returns>
-    public static double CalculateDamage(double baseDamage, double armor, double attackerRank)
-    {
-        var mitigation = CalculateArmorMitigation(armor, attackerRank);
-        return Math.Max(1.0, baseDamage * (1.0 - mitigation));
-    }
-
     private static bool IsBalanceV1Enabled(IAttacker attacker, IAttackable defender)
     {
         var attackerPlayer = attacker as Player ?? (attacker as IPlayerSurrogate)?.Owner;
@@ -555,4 +371,9 @@ public static partial class AttackableExtensions
     {
         return defender.GetDefenseRatePvm() > attacker.Attributes[Stats.AttackRatePvm];
     }
+
+    private readonly record struct BaseDamageRoll(int Minimum, int Maximum, bool IsCritical, bool IsExcellent);
+
+    // Keep the two multipliers separate: folding them would change rounding near the integer cast.
+    private readonly record struct DamageMitigation(double DuelShare, double ArmorShare);
 }
