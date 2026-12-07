@@ -72,8 +72,6 @@ void AttackCommon(CHARACTER* c, int Skill, float Distance)
 {
     OBJECT* o = &c->Object;
 
-    int ClassIndex = gCharacterManager.GetBaseClass(c->Class);
-
     int iMana, iSkillMana;
     gSkillManager.GetSkillInformation(Skill, 1, NULL, &iMana, NULL, &iSkillMana);
 

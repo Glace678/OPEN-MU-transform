@@ -861,7 +861,6 @@ void CSItemOption::CheckItemSetOptions()
     const auto AllDexterity =
         static_cast<std::uint16_t>(CharacterAttribute->Dexterity + CharacterAttribute->AddDexterity);
     const auto AllEnergy   = static_cast<std::uint16_t>(CharacterAttribute->Energy + CharacterAttribute->AddEnergy);
-    auto       AllVitality = static_cast<std::uint16_t>(CharacterAttribute->Vitality + CharacterAttribute->AddVitality);
     const auto AllCharisma = static_cast<std::uint16_t>(CharacterAttribute->Charisma + CharacterAttribute->AddCharisma);
     const auto AllLevel    = static_cast<std::uint16_t>(CharacterAttribute->Level);
 
@@ -965,7 +964,6 @@ void CSItemOption::RenderSetOptionList(const int StartX, const int StartY)
 
         std::uint8_t TextNum  = 0;
         std::uint8_t SkipNum  = 0;
-        std::uint8_t setIndex = 0;
 
         mu_swprintf(TextList[TextNum], L"\n");
         TextListColor[TextNum] = 0;
@@ -982,8 +980,6 @@ void CSItemOption::RenderSetOptionList(const int StartX, const int StartY)
         TextBold[TextNum]      = false;
         TextNum++;
         SkipNum++;
-
-        int iCurSetItemTypeSequence = 0, iCurSetItemType = -1;
 
         for (int i = 0; i < m_SetSearchResultCount; i++)
         {

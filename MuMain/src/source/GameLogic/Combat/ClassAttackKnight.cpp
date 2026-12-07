@@ -547,9 +547,6 @@ void SendKnightRagefulBlow(const KnightCast& cast)
     const auto& [c, o, Skill, Distance] = cast;
     o->Angle[2] = CreateAngle2D(o->Position, c->TargetPosition);
 
-    int TargetX = (int)(c->TargetPosition[0] / TERRAIN_SCALE);
-    int TargetY = (int)(c->TargetPosition[1] / TERRAIN_SCALE);
-
     if (CheckTile(c, o, Distance))
     {
         BYTE pos =

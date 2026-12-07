@@ -287,7 +287,6 @@ void PetActionCollecterAdd::FindZen(OBJECT* obj, double tickMs)
         return;
 
     float dx, dy, dl;
-    bool  sameItem = false;
 
     for (int i = 0; i < MAX_ITEMS; i++)
     {
@@ -372,8 +371,6 @@ bool PetActionCollecterSkeleton::Move(OBJECT* obj, CHARACTER* Owner, int targetK
 
     float  FlyRange = 12.0f;
     vec3_t targetPos, Range, Direction;
-    bool   _isMove    = false;
-    float  fRadHeight = ((2 * Q_PI) / 15000.0f) * fmodf(tick, 15000);
     m_fRadWidthStand  = ((2 * Q_PI) / 4000.0f) * fmodf(tick, 4000);
     m_fRadWidthGet    = ((2 * Q_PI) / 2000.0f) * fmodf(tick, 2000);
 
