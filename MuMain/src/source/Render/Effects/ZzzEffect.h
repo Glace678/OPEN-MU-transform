@@ -108,6 +108,8 @@ void CreateTail(JOINT* o, float Matrix[3][4], bool Blur = false);
 void CreateTailAxis(JOINT* o, float Matrix[3][4], BYTE axis = 0);
 
 void MoveJoint(JOINT* o, int iIndex);
+bool BindEffectOwner(OBJECT* effect, OBJECT* owner);
+void BindJointTarget(JOINT* joint, OBJECT* target);
 void MoveJoints();
 void RenderJoints(BYTE bRenderOneMore = 0);
 

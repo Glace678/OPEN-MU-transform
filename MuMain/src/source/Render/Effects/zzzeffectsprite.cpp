@@ -2,6 +2,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "EffectPreferences.h"
 #include "EffectPools.h"
 #include "EffectStep.h"
 #include "BillboardStream.h"
@@ -45,7 +46,7 @@ OBJECT Sprites[MAX_SPRITES];
 
 int CreateSprite(int Type, vec3_t Position, float Scale, vec3_t Light, OBJECT* Owner, float Rotation, int SubType)
 {
-    if (!g_pOption->GetRenderAllEffects())
+    if (!Render::Effects::EffectsEnabled())
     {
         return false;
     }
