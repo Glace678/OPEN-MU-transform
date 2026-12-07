@@ -4,6 +4,7 @@
 
 namespace MUnique.OpenMU.PlugIns;
 
+using System.Threading;
 using Nito.AsyncEx;
 
 /// <summary>
@@ -18,6 +19,8 @@ public class PlugInContainerBase<TPlugIn> : IPlugInContainer<TPlugIn>
     where TPlugIn : class
 {
     private readonly IList<TPlugIn> _knownPlugIns = new List<TPlugIn>();
+    private TPlugIn[] _activeSnapshot = [];
+    private IReadOnlyList<TPlugIn> _activeView = Array.Empty<TPlugIn>();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PlugInContainerBase{TPlugIn}" /> class.
@@ -32,7 +35,7 @@ public class PlugInContainerBase<TPlugIn> : IPlugInContainer<TPlugIn>
     }
 
     /// <inheritdoc />
-    IEnumerable<TPlugIn> IPlugInContainer<TPlugIn>.ActivePlugIns => this.ActivePlugIns;
+    IEnumerable<TPlugIn> IPlugInContainer<TPlugIn>.ActivePlugIns => Volatile.Read(ref this._activeView);
 
     /// <summary>
     /// Gets the plugin manager which manages this instance.
@@ -51,6 +54,11 @@ public class PlugInContainerBase<TPlugIn> : IPlugInContainer<TPlugIn>
     /// The currently active plug ins.
     /// </value>
     protected IList<TPlugIn> ActivePlugIns { get; } = new List<TPlugIn>();
+
+    /// <summary>
+    /// Gets a stable snapshot for one proxy invocation. Published buffers are never modified.
+    /// </summary>
+    protected ReadOnlyMemory<TPlugIn> ActivePlugInSnapshot => Volatile.Read(ref this._activeSnapshot);
 
     /// <summary>
     /// Gets the known plug ins.
@@ -78,6 +86,17 @@ public class PlugInContainerBase<TPlugIn> : IPlugInContainer<TPlugIn>
     }
 
     /// <summary>
+    /// Preserves the faulted or cancelled awaitable returned by legacy asynchronous proxies.
+    /// </summary>
+    /// <param name="exception">The exception thrown by a synchronous plugin call.</param>
+    /// <returns>The faulted or cancelled task.</returns>
+    protected static async Task PreserveAsyncFailureAsync(Exception exception)
+    {
+        await Task.CompletedTask.ConfigureAwait(false);
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(exception);
+    }
+
+    /// <summary>
     /// Removes the plug in from the <see cref="KnownPlugIns"/>.
     /// </summary>
     /// <param name="plugIn">The plug in.</param>
@@ -85,6 +104,10 @@ public class PlugInContainerBase<TPlugIn> : IPlugInContainer<TPlugIn>
     {
         using var l = this.Lock.WriterLock();
         this._knownPlugIns.Remove(plugIn);
+        if (this.ActivePlugIns.Contains(plugIn))
+        {
+            this.DeactivatePlugIn(plugIn);
+        }
     }
 
     /// <summary>
@@ -104,6 +127,7 @@ public class PlugInContainerBase<TPlugIn> : IPlugInContainer<TPlugIn>
     protected virtual void ActivatePlugIn(TPlugIn plugIn)
     {
         this.ActivePlugIns.Add(plugIn);
+        this.PublishActivePlugIns();
     }
 
     /// <summary>
@@ -112,7 +136,10 @@ public class PlugInContainerBase<TPlugIn> : IPlugInContainer<TPlugIn>
     /// <param name="plugIn">The plug in.</param>
     protected virtual void DeactivatePlugIn(TPlugIn plugIn)
     {
-        this.ActivePlugIns.Remove(plugIn);
+        if (this.ActivePlugIns.Remove(plugIn))
+        {
+            this.PublishActivePlugIns();
+        }
     }
 
     /// <summary>
@@ -144,10 +171,24 @@ public class PlugInContainerBase<TPlugIn> : IPlugInContainer<TPlugIn>
         return this._knownPlugIns.FirstOrDefault(p => p.GetType() == plugInType);
     }
 
+    private void PublishActivePlugIns()
+    {
+        var snapshot = this.ActivePlugIns.ToArray();
+        Volatile.Write(ref this._activeView, Array.AsReadOnly(snapshot));
+        Volatile.Write(ref this._activeSnapshot, snapshot);
+    }
+
     private TPlugIn? FindActivePlugin(Type plugInType)
     {
-        using var l = this.Lock.ReaderLock();
-        return this.ActivePlugIns.FirstOrDefault(p => p.GetType() == plugInType);
+        foreach (var plugin in this.ActivePlugInSnapshot.Span)
+        {
+            if (plugin.GetType() == plugInType)
+            {
+                return plugin;
+            }
+        }
+
+        return null;
     }
 
     private bool IsEventRelevant(PlugInEventArgs e) => typeof(TPlugIn).IsAssignableFrom(e.PlugInType);
@@ -159,14 +200,15 @@ public class PlugInContainerBase<TPlugIn> : IPlugInContainer<TPlugIn>
             return;
         }
 
-        var plugIn = this.FindActivePlugin(e.PlugInType);
-        if (plugIn is null)
-        {
-            return;
-        }
-
+        TPlugIn? plugIn;
         using (this.Lock.WriterLock())
         {
+            plugIn = this.FindActivePlugin(e.PlugInType);
+            if (plugIn is null || this.Manager.IsPlugInActive(e.PlugInType))
+            {
+                return;
+            }
+
             this.DeactivatePlugIn(plugIn);
         }
 
@@ -175,32 +217,23 @@ public class PlugInContainerBase<TPlugIn> : IPlugInContainer<TPlugIn>
 
     private void OnPlugInActivated(object? sender, PlugInEventArgs e)
     {
-        if (!this.IsEventRelevant(e))
+        if (!this.IsEventRelevant(e) || !this.Manager.IsPlugInActive(e.PlugInType))
         {
             return;
         }
 
         this.BeforeActivatePlugInType(e.PlugInType);
 
-        var plugIn = this.FindActivePlugin(e.PlugInType);
-        if (plugIn != null)
+        using var writer = this.Lock.WriterLock();
+        if (!this.Manager.IsPlugInActive(e.PlugInType) || this.FindActivePlugin(e.PlugInType) is not null)
         {
             return;
         }
 
-        plugIn = this.FindKnownPlugin(e.PlugInType);
-        if (plugIn is null)
+        var plugIn = this._knownPlugIns.FirstOrDefault(p => p.GetType() == e.PlugInType);
+        if (plugIn is not null)
         {
-            return;
-        }
-
-        using (this.Lock.WriterLock())
-        {
-            if (!this.ActivePlugIns.Contains(plugIn)
-                && !this.ActivePlugIns.Any(p => p.GetType() == e.PlugInType))
-            {
-                this.ActivatePlugIn(plugIn);
-            }
+            this.ActivatePlugIn(plugIn);
         }
     }
 

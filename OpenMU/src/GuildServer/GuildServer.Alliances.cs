@@ -56,24 +56,20 @@ public partial class GuildServer
 
             try
             {
-                // Set the master guild as alliance master (self-reference)
-                if (masterContainer.Guild.AllianceGuild is null)
+                if (ReferenceEquals(masterContainer, targetContainer)
+                    || (masterContainer.Guild.AllianceGuild is not null && !IsAllianceMaster(masterContainer.Guild)))
                 {
-                    masterContainer.Guild.AllianceGuild = masterContainer.Guild;
-                    await masterContainer.DatabaseContext.SaveChangesAsync().ConfigureAwait(false);
-                    isNewAlliance = true;
+                    return AllianceCreationResult.Failed;
                 }
 
-                // In the target guild's context, load the master guild and set the relationship
-                var masterGuildInTargetContext = await targetContainer.DatabaseContext
-                    .GetByIdAsync<Guild>(masterContainer.Guild.Id).ConfigureAwait(false);
-                if (masterGuildInTargetContext is null)
+                isNewAlliance = masterContainer.Guild.AllianceGuild is null;
+                var result = await PersistNewAllianceAsync(masterContainer, targetContainer).ConfigureAwait(false);
+                if (result != AllianceCreationResult.Success)
                 {
-                    return AllianceCreationResult.GuildNotFoundInTargetContext;
+                    return result;
                 }
 
-                targetContainer.Guild.AllianceGuild = masterGuildInTargetContext;
-                await targetContainer.DatabaseContext.SaveChangesAsync().ConfigureAwait(false);
+                this.PublishAllianceMemberships(masterContainer, targetContainer);
             }
             catch (Exception ex)
             {
@@ -94,60 +90,25 @@ public partial class GuildServer
     /// <inheritdoc />
     public async ValueTask<bool> RemoveAllianceAsync(uint targetGuildId)
     {
-        if (!this._guildDictionary.TryGetValue(targetGuildId, out var targetContainer))
-        {
-            return false;
-        }
-
-        if (targetContainer.Guild.AllianceGuild?.Name is not { } allianceMaster)
-        {
-            return false;
-        }
-
-        if (IsAllianceMaster(targetContainer.Guild))
-        {
-            return await this.DisbandAllianceAsync(targetGuildId).ConfigureAwait(false);
-        }
-
-        var masterGuildId = await this.GetGuildIdByNameAsync(allianceMaster).ConfigureAwait(false);
-
-        bool willHaveNoMembers;
-        GuildContainer? masterContainer = null;
         try
         {
-            using (await this._allianceLock.LockAsync().ConfigureAwait(false))
+            var result = await this.RemoveAllianceMemberUnderLockAsync(targetGuildId).ConfigureAwait(false);
+            if (result is null)
             {
-                // Decide in advance whether the alliance has any other members besides the
-                // target (the target is still counted in the current alliance list).
-                willHaveNoMembers = (await this.GetAllianceGuildsAsync(masterGuildId).ConfigureAwait(false)).Count <= 2;
-                this._guildDictionary.TryGetValue(masterGuildId, out masterContainer);
-
-                using (masterContainer is not null
-                           ? await LockPairAsync(targetContainer, masterContainer).ConfigureAwait(false)
-                           : await targetContainer.Lock.LockAsync().ConfigureAwait(false))
-                {
-                    if (targetContainer.IsRemoved || targetContainer.Guild.AllianceGuild is null)
-                    {
-                        return false;
-                    }
-
-                    await ClearGuildAllianceAsync(targetContainer, masterContainer, willHaveNoMembers)
-                        .ConfigureAwait(false);
-
-                    await targetContainer.DatabaseContext.SaveChangesAsync().ConfigureAwait(false);
-                }
-
-                if (willHaveNoMembers && masterContainer is not null)
-                {
-                    this._fullyLoadedAllianceIds.TryRemove(masterContainer.Guild.Id, out _);
-                }
+                return false;
             }
 
-            await this._changePublisher.AllianceDisbandedAsync(masterGuildId, targetGuildId).ConfigureAwait(false);
-
-            if (willHaveNoMembers && masterGuildId != 0)
+            if (result.TargetIsMaster)
             {
-                await this._changePublisher.AllianceDisbandedAsync(masterGuildId, masterGuildId).ConfigureAwait(false);
+                return await this.DisbandAllianceAsync(targetGuildId).ConfigureAwait(false);
+            }
+
+            await this._changePublisher.AllianceDisbandedAsync(result.MasterRuntimeId, targetGuildId)
+                .ConfigureAwait(false);
+            if (result.Dissolved && result.MasterRuntimeId != 0)
+            {
+                await this._changePublisher.AllianceDisbandedAsync(result.MasterRuntimeId, result.MasterRuntimeId)
+                    .ConfigureAwait(false);
             }
 
             return true;
@@ -187,41 +148,25 @@ public partial class GuildServer
 
                 // Clear AllianceGuild for all members in a single SaveChanges on the master's
                 // context, so the disband is atomic instead of stopping halfway through the loop.
-                var allianceMembers = this._guildDictionary.Values
-                    .Where(g => IsInSameAlliance(g.Guild, masterContainer.Guild))
-                    .OrderBy(g => g.Id)
-                    .ToList();
-
-                var memberLocks = new List<IDisposable>(allianceMembers.Count + 1);
-                try
+                await this.EnsureAllianceLoadedAsync(masterContainer.Guild.Id).ConfigureAwait(false);
+                var allianceMembers = this.GetIndexedAlliance(masterContainer.Guild.Id).ToList();
+                if (!allianceMembers.Contains(masterContainer))
                 {
-                    foreach (var member in allianceMembers)
-                    {
-                        memberLocks.Add(await member.Lock.LockAsync().ConfigureAwait(false));
-                    }
-
-                    if (!allianceMembers.Contains(masterContainer))
-                    {
-                        memberLocks.Add(await masterContainer.Lock.LockAsync().ConfigureAwait(false));
-                    }
-
-                    if (masterContainer.IsRemoved)
-                    {
-                        return false;
-                    }
-
-                    await ClearAllianceMembersAsync(masterContainer, allianceMembers).ConfigureAwait(false);
-
-                    await masterContainer.DatabaseContext.SaveChangesAsync().ConfigureAwait(false);
-                }
-                finally
-                {
-                    for (var i = memberLocks.Count - 1; i >= 0; i--)
-                    {
-                        memberLocks[i].Dispose();
-                    }
+                    allianceMembers.Add(masterContainer);
                 }
 
+                using var membersLock = await LockGuildsAsync(allianceMembers).ConfigureAwait(false);
+                if (masterContainer.IsRemoved)
+                {
+                    return false;
+                }
+
+                if (!await ClearAllianceMembersAsync(masterContainer, allianceMembers).ConfigureAwait(false))
+                {
+                    return false;
+                }
+
+                this.PublishAllianceMemberships(allianceMembers.ToArray());
                 this._fullyLoadedAllianceIds.TryRemove(masterContainer.Guild.Id, out _);
             }
 
@@ -238,61 +183,23 @@ public partial class GuildServer
     /// <inheritdoc />
     public async ValueTask<IImmutableList<AllianceGuildEntry>> GetAllianceGuildsAsync(uint guildId)
     {
-        if (!this._guildDictionary.TryGetValue(guildId, out var guildContainer))
+        var membership = this._alliances.GetMembership(guildId);
+        if (membership.Master == Guid.Empty)
         {
             return ImmutableList<AllianceGuildEntry>.Empty;
         }
 
-        if (guildContainer.Guild.AllianceGuild is null)
+        if (!this._fullyLoadedAllianceIds.ContainsKey(membership.Master))
         {
-            return ImmutableList<AllianceGuildEntry>.Empty;
+            using var alliance = await this._allianceLock.LockAsync().ConfigureAwait(false);
+            await this.EnsureAllianceLoadedAsync(this._alliances.GetMaster(guildId)).ConfigureAwait(false);
+            membership = this._alliances.GetMembership(guildId);
         }
 
-        var masterGuid = GetAllianceMasterGuid(guildContainer.Guild);
-        if (masterGuid == Guid.Empty)
-        {
-            return ImmutableList<AllianceGuildEntry>.Empty;
-        }
-
-        var runtimeGuilds = this._guildDictionary.Values
-            .Where(guild => GetAllianceMasterGuid(guild.Guild) == masterGuid)
+        return this.GetIndexedMembers(membership.Members)
             .Select(guild => new AllianceGuildEntry(
-                guild.Id,
-                guild.Guild.Name ?? string.Empty,
-                guild.Guild.Members.Count,
-                guild.Guild.Logo))
+                guild.Id, guild.Guild.Name ?? string.Empty, guild.Members.Count, guild.Guild.Logo))
             .ToImmutableList();
-        if (this._fullyLoadedAllianceIds.ContainsKey(masterGuid))
-        {
-            return runtimeGuilds;
-        }
-
-        // Loading one alliance guild normally materializes the complete alliance. The database fallback
-        // covers a cold or incomplete runtime cache without adding a round-trip to the alliance-chat path.
-        using var context = this._persistenceContextProvider.CreateNewGuildContext();
-        var persistentGuilds = await context.GetAlliancesAsync(masterGuid).ConfigureAwait(false);
-        var result = ImmutableList.CreateBuilder<AllianceGuildEntry>();
-        foreach (var persistentGuild in persistentGuilds)
-        {
-            if (await this.GetOrCreateGuildContainerAsync(persistentGuild.Id).ConfigureAwait(
-                false) is not { } runtimeGuild)
-            {
-                continue;
-            }
-
-            result.Add(new(
-                runtimeGuild.Id,
-                persistentGuild.Name ?? string.Empty,
-                persistentGuild.Members.Count,
-                persistentGuild.Logo));
-        }
-
-        if (result.Count == persistentGuilds.Count)
-        {
-            this._fullyLoadedAllianceIds.TryAdd(masterGuid, 0);
-        }
-
-        return result.ToImmutable();
     }
 
     /// <inheritdoc />
@@ -331,90 +238,98 @@ public partial class GuildServer
         return masterGuild.Id;
     }
 
-    private static bool IsInSameAlliance(Guild guild, Guild masterGuild)
+    private async ValueTask<RemovalResult?> RemoveAllianceMemberUnderLockAsync(uint targetId)
     {
-        if (guild.AllianceGuild is null)
+        using var alliance = await this._allianceLock.LockAsync().ConfigureAwait(false);
+        var master = this._alliances.GetMaster(targetId);
+        if (master == Guid.Empty || !this._guildDictionary.TryGetValue(targetId, out var target))
         {
-            return false;
+            return null;
         }
 
-        var masterGuid = GetAllianceMasterGuid(masterGuild);
-        if (masterGuid == Guid.Empty)
+        if (target.Guild.Id == master)
         {
-            // masterGuild must itself be the master - compare by reference or ID
-            return (guild.AllianceGuild is Guild allianceGuildOfMember
-                    && allianceGuildOfMember.Id == masterGuild.Id)
-                   || ReferenceEquals(guild.AllianceGuild, masterGuild);
+            return new(targetId, TargetIsMaster: true, Dissolved: false);
         }
 
-        return GetAllianceMasterGuid(guild) == masterGuid;
+        await this.EnsureAllianceLoadedAsync(master).ConfigureAwait(false);
+        var masterContainer = this.FindGuildContainer(master);
+        var dissolved = this._alliances.GetMembers(master).Count <= 2;
+        using var guilds = masterContainer is not null
+            ? await LockPairAsync(target, masterContainer).ConfigureAwait(false)
+            : await target.Lock.LockAsync().ConfigureAwait(false);
+        if (target.IsRemoved
+            || !await ClearGuildAllianceAsync(target, masterContainer, dissolved).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        this.PublishAllianceMemberships(target, masterContainer);
+        if (dissolved)
+        {
+            this._fullyLoadedAllianceIds.TryRemove(master, out _);
+        }
+
+        return new(masterContainer?.Id ?? 0U, TargetIsMaster: false, Dissolved: dissolved);
     }
 
-    /// <summary>
-    /// Gets the runtime uint IDs of all guilds in the alliance of the given guild.
-    /// If the guild is not in an alliance, returns a list containing only the guild's own ID.
-    /// </summary>
-    /// <remarks>
-    /// Note: this iterates all entries in <see cref="_guildDictionary"/> to find alliance members.
-    /// For the expected number of online guilds this is acceptable; a separate alliance-to-members index
-    /// could be introduced in the future if profiling shows this to be a bottleneck.
-    /// </remarks>
     private IReadOnlyList<uint> GetAllianceMemberIds(uint guildId)
     {
-        if (!this._guildDictionary.TryGetValue(guildId, out var guildContainer))
-        {
-            return [guildId];
-        }
-
-        var masterGuid = GetAllianceMasterGuid(guildContainer.Guild);
-        if (masterGuid == Guid.Empty)
-        {
-            return [guildId];
-        }
-
-        return this._guildDictionary
-            .Where(kvp => GetAllianceMasterGuid(kvp.Value.Guild) == masterGuid)
-            .Select(kvp => kvp.Key)
-            .ToList();
+        var (master, members) = this._alliances.GetMembership(guildId);
+        return master == Guid.Empty ? [guildId] : members.ToImmutableArray();
     }
 
-    private static async ValueTask ClearGuildAllianceAsync(
-        GuildContainer targetContainer, GuildContainer? masterContainer, bool willHaveNoMembers)
+    private IEnumerable<GuildContainer> GetIndexedAlliance(Guid master)
+        => this.GetIndexedMembers(this._alliances.GetMembers(master));
+
+    private IEnumerable<GuildContainer> GetIndexedMembers(IEnumerable<uint> membership)
     {
-        targetContainer.Guild.AllianceGuild = null;
-        if (!willHaveNoMembers || masterContainer is not { IsRemoved: false })
+        foreach (var id in membership)
+        {
+            if (this._guildDictionary.TryGetValue(id, out var container) && !container.IsRemoved)
+            {
+                yield return container;
+            }
+        }
+    }
+
+    private void PublishAllianceMemberships(params GuildContainer?[] containers)
+    {
+        var updates = containers.OfType<GuildContainer>()
+            .Select(container => (container.Id, GetAllianceMasterGuid(container.Guild))).ToArray();
+        this._alliances.Update(updates);
+    }
+
+    private async ValueTask EnsureAllianceLoadedAsync(Guid master)
+    {
+        if (master == Guid.Empty || this._fullyLoadedAllianceIds.ContainsKey(master))
         {
             return;
         }
 
-        // Write both sides in the same persistence context for the following atomic SaveChanges.
-        var masterInTargetContext = await targetContainer.DatabaseContext
-            .GetByIdAsync<Guild>(masterContainer.Guild.Id).ConfigureAwait(false);
-        if (masterInTargetContext is not null)
-        {
-            masterInTargetContext.AllianceGuild = null;
-        }
-
-        masterContainer.Guild.AllianceGuild = null;
+        using var creation = await this._createContainerLock.LockAsync().ConfigureAwait(false);
+        using var context = this._persistenceContextProvider.CreateNewGuildContext();
+        await this.LoadAllianceMembersAsync(master, context).ConfigureAwait(false);
     }
 
-    private static async ValueTask ClearAllianceMembersAsync(
-        GuildContainer masterContainer, IReadOnlyList<GuildContainer> allianceMembers)
+    private async ValueTask LoadAllianceMembersAsync(Guid master, IGuildServerContext context)
     {
-        foreach (var member in allianceMembers)
+        var members = await context.GetAlliancesAsync(master).ConfigureAwait(false);
+        foreach (var guild in members)
         {
-            member.Guild.AllianceGuild = null;
-            if (member == masterContainer)
+            if (this.FindGuildContainer(guild.Id) is not null)
             {
                 continue;
             }
 
-            var memberInMasterContext = await masterContainer.DatabaseContext
-                .GetByIdAsync<Guild>(member.Guild.Id).ConfigureAwait(false);
-            if (memberInMasterContext is not null)
-            {
-                memberInMasterContext.AllianceGuild = null;
-            }
+            var memberContext = this._persistenceContextProvider.CreateNewGuildContext();
+            memberContext.Attach(guild);
+            var member = this.CreateGuildContainer(guild, memberContext);
+            await member.LoadMemberNamesAsync().ConfigureAwait(false);
         }
+
+        this._fullyLoadedAllianceIds.TryAdd(master, 0);
     }
+
+    private sealed record RemovalResult(uint MasterRuntimeId, bool TargetIsMaster, bool Dissolved);
 }

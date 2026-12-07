@@ -4,8 +4,9 @@
 
 namespace MUnique.OpenMU.PlugIns;
 
-using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Reflection;
+using System.Threading;
 
 /// <summary>
 /// A base class for custom plugin containers, where <typeparamref name="TPlugIn"/> defines the common interface type of the plugin container.
@@ -18,7 +19,7 @@ using System.Reflection;
 public abstract class CustomPlugInContainerBase<TPlugIn> : PlugInContainerBase<TPlugIn>, ICustomPlugInContainer<TPlugIn>
     where TPlugIn : class
 {
-    private readonly ConcurrentDictionary<Type, TPlugIn> _currentlyEffectivePlugIns = new();
+    private ImmutableDictionary<Type, TPlugIn> _currentlyEffectivePlugIns = ImmutableDictionary<Type, TPlugIn>.Empty;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CustomPlugInContainerBase{TPlugIn}"/> class.
@@ -38,7 +39,7 @@ public abstract class CustomPlugInContainerBase<TPlugIn> : PlugInContainerBase<T
     public T? GetPlugIn<T>()
         where T : class, TPlugIn
     {
-        if (this._currentlyEffectivePlugIns.TryGetValue(typeof(T), out var plugIn) && plugIn is T t)
+        if (Volatile.Read(ref this._currentlyEffectivePlugIns).TryGetValue(typeof(T), out var plugIn) && plugIn is T t)
         {
             return t;
         }
@@ -54,7 +55,7 @@ public abstract class CustomPlugInContainerBase<TPlugIn> : PlugInContainerBase<T
     {
         foreach (var plugInType in this.Manager.GetKnownPlugInsOf<TPlugIn>().Where(this.Manager.IsPlugInActive))
         {
-            if (!this._currentlyEffectivePlugIns.ContainsKey(plugInType))
+            if (this.FindKnownPlugin(plugInType) is null)
             {
                 this.CreatePlugInIfSuitable(plugInType);
             }
@@ -65,38 +66,37 @@ public abstract class CustomPlugInContainerBase<TPlugIn> : PlugInContainerBase<T
     protected override void ActivatePlugIn(TPlugIn plugIn)
     {
         base.ActivatePlugIn(plugIn);
+        var snapshot = Volatile.Read(ref this._currentlyEffectivePlugIns);
         foreach (var viewInterface in GetInterfaceTypes(plugIn))
         {
-            if (this._currentlyEffectivePlugIns.TryGetValue(viewInterface, out var currentEffectivePlugIn))
+            if (!snapshot.TryGetValue(viewInterface, out var current)
+                || this.IsNewPlugInReplacingOld(current, plugIn))
             {
-                if (this.IsNewPlugInReplacingOld(currentEffectivePlugIn, plugIn))
-                {
-                    this._currentlyEffectivePlugIns.TryUpdate(viewInterface, plugIn, currentEffectivePlugIn);
-                }
-            }
-            else
-            {
-                this._currentlyEffectivePlugIns.TryAdd(viewInterface, plugIn);
+                snapshot = snapshot.SetItem(viewInterface, plugIn);
             }
         }
+
+        Volatile.Write(ref this._currentlyEffectivePlugIns, snapshot);
     }
 
     /// <inheritdoc />
     protected override void DeactivatePlugIn(TPlugIn plugIn)
     {
         base.DeactivatePlugIn(plugIn);
+        var snapshot = Volatile.Read(ref this._currentlyEffectivePlugIns);
         foreach (var viewInterface in GetInterfaceTypes(plugIn))
         {
-            if (this._currentlyEffectivePlugIns.TryGetValue(viewInterface, out var currentEffectivePlugIn)
-                && currentEffectivePlugIn == plugIn
-                && this._currentlyEffectivePlugIns.TryRemove(viewInterface, out _))
+            if (!snapshot.TryGetValue(viewInterface, out var current) || !ReferenceEquals(current, plugIn))
             {
-                if (this.DetermineEffectivePlugIn(viewInterface) is { } newEffectivePlugIn)
-                {
-                    this._currentlyEffectivePlugIns.TryAdd(viewInterface, newEffectivePlugIn);
-                }
+                continue;
             }
+
+            snapshot = this.DetermineEffectivePlugIn(viewInterface) is { } replacement
+                ? snapshot.SetItem(viewInterface, replacement)
+                : snapshot.Remove(viewInterface);
         }
+
+        Volatile.Write(ref this._currentlyEffectivePlugIns, snapshot);
     }
 
     /// <summary>

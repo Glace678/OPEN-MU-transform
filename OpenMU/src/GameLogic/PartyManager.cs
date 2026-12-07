@@ -1,4 +1,4 @@
-// <copyright file="PartyManager.cs" company="MUnique">
+﻿// <copyright file="PartyManager.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -14,6 +14,7 @@ public sealed class PartyManager : IPartyManager
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Party> _partyByCharacterName = new(StringComparer.Ordinal);
     private readonly ILogger<Party> _partyLogger;
     private readonly byte _maxPartySize;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PartyManager"/> class.
@@ -21,13 +22,25 @@ public sealed class PartyManager : IPartyManager
     /// <param name="maxPartySize">The maximum number of members per party.</param>
     /// <param name="partyLogger">The logger for party instances.</param>
     public PartyManager(byte maxPartySize, ILogger<Party> partyLogger)
+        : this(maxPartySize, partyLogger, TimeProvider.System)
     {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PartyManager"/> class with a specified clock.
+    /// </summary>
+    /// <param name="maxPartySize">The maximum number of members.</param>
+    /// <param name="partyLogger">The party logger.</param>
+    /// <param name="timeProvider">The party health timer clock.</param>
+    public PartyManager(byte maxPartySize, ILogger<Party> partyLogger, TimeProvider timeProvider)
+    {
+        this._timeProvider = timeProvider;
         this._maxPartySize = maxPartySize;
         this._partyLogger = partyLogger;
     }
 
     /// <inheritdoc />
-    public Party CreateParty() => new(this, this._maxPartySize, this._partyLogger);
+    public Party CreateParty() => new(this, this._maxPartySize, this._partyLogger, this._timeProvider);
 
     /// <inheritdoc />
     public async ValueTask OnMemberReconnectedAsync(IPartyMember member)

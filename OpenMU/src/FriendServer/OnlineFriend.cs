@@ -30,6 +30,7 @@ public sealed class OnlineFriend : IObservable<OnlineFriend>, IObserver<OnlineFr
     private readonly List<Unsubscriber> _subscriptions;
 
     private int _isDisposed;
+    private int _serverId;
 
     private static readonly IDisposable EmptySubscription = new NullDisposable();
 
@@ -54,7 +55,11 @@ public sealed class OnlineFriend : IObservable<OnlineFriend>, IObserver<OnlineFr
     /// <summary>
     /// Gets or sets the server identifier.
     /// </summary>
-    public int ServerId { get; set; }
+    public int ServerId
+    {
+        get => Volatile.Read(ref this._serverId);
+        set => Volatile.Write(ref this._serverId, value);
+    }
 
     /// <summary>
     /// Gets a value indicating whether this friend is invisible or offline.
@@ -64,7 +69,21 @@ public sealed class OnlineFriend : IObservable<OnlineFriend>, IObserver<OnlineFr
     /// <summary>
     /// Gets the subscribers which want to know when the online state of the friend changes.
     /// </summary>
-    public ISet<IObserver<OnlineFriend>> Subscribers => this._subscribers;
+    public ISet<IObserver<OnlineFriend>> Subscribers
+    {
+        get
+        {
+            this._readerWriterLock.EnterReadLock();
+            try
+            {
+                return this._subscribers.ToHashSet();
+            }
+            finally
+            {
+                this._readerWriterLock.ExitReadLock();
+            }
+        }
+    }
 
     /// <summary>
     /// Subscribes the specified observer who want to know when the online state of the friend changes.
@@ -89,14 +108,17 @@ public sealed class OnlineFriend : IObservable<OnlineFriend>, IObserver<OnlineFr
                 return EmptySubscription;
             }
 
-            this._subscribers.Add(observer);
+            if (!this._subscribers.Add(observer))
+            {
+                return EmptySubscription;
+            }
         }
         finally
         {
             readerWriterLock.ExitWriteLock();
         }
 
-        return new Unsubscriber(() => this.Unsubscribe(observer));
+        return new Unsubscriber(this, observer);
     }
 
     /// <summary>
@@ -182,19 +204,10 @@ public sealed class OnlineFriend : IObservable<OnlineFriend>, IObserver<OnlineFr
             return;
         }
 
-        // Notify every subscriber
-        var readerWriterLock = this._readerWriterLock;
-        readerWriterLock.EnterReadLock();
-        try
+        // Never call the game server while holding a local subscriber collection lock.
+        foreach (var observer in this.Subscribers)
         {
-            foreach (var friend in this._subscribers)
-            {
-                friend.OnNext(this);
-            }
-        }
-        finally
-        {
-            readerWriterLock.ExitReadLock();
+            observer.OnNext(this);
         }
     }
 
@@ -228,7 +241,12 @@ public sealed class OnlineFriend : IObservable<OnlineFriend>, IObserver<OnlineFr
     /// <param name="friend">The player who should no longer get state updates.</param>
     public void RemoveSubscriber(OnlineFriend friend)
     {
-        this.Unsubscribe(friend);
+        if (!this.Unsubscribe(friend))
+        {
+            return;
+        }
+
+        friend.ForgetSubscriptionTo(this);
         this._gameServer
             .FriendOnlineStateChangedAsync(friend.ServerId, friend.PlayerName, this.PlayerName, FriendServer.OfflineServerId)
             .AsTask()
@@ -264,27 +282,29 @@ public sealed class OnlineFriend : IObservable<OnlineFriend>, IObserver<OnlineFr
         subscriptions.ForEach(subscription => subscription.Dispose());
     }
 
-    private void Unsubscribe(IObserver<OnlineFriend> observer)
+    private bool Unsubscribe(IObserver<OnlineFriend> observer)
     {
-        if (Volatile.Read(ref this._isDisposed) != 0)
-        {
-            return;
-        }
-
-        var readerWriterLock = this._readerWriterLock;
-        readerWriterLock.EnterWriteLock();
+        this._readerWriterLock.EnterWriteLock();
         try
         {
-            if (Volatile.Read(ref this._isDisposed) != 0)
-            {
-                return;
-            }
-
-            this._subscribers.Remove(observer);
+            return this._subscribers.Remove(observer);
         }
         finally
         {
-            readerWriterLock.ExitWriteLock();
+            this._readerWriterLock.ExitWriteLock();
+        }
+    }
+
+    private void ForgetSubscriptionTo(OnlineFriend source)
+    {
+        this._readerWriterLock.EnterWriteLock();
+        try
+        {
+            this._subscriptions.RemoveAll(subscription => ReferenceEquals(subscription.Source, source));
+        }
+        finally
+        {
+            this._readerWriterLock.ExitWriteLock();
         }
     }
 
@@ -295,18 +315,17 @@ public sealed class OnlineFriend : IObservable<OnlineFriend>, IObserver<OnlineFr
         }
     }
 
-    private sealed class Unsubscriber : IDisposable
+    private sealed class Unsubscriber(OnlineFriend source, IObserver<OnlineFriend> observer) : IDisposable
     {
-        private readonly Action _unsubscribeAction;
-
-        public Unsubscriber(Action unsubscribeAction)
-        {
-            this._unsubscribeAction = unsubscribeAction;
-        }
+        public OnlineFriend Source => source;
 
         public void Dispose()
         {
-            this._unsubscribeAction();
+            source.Unsubscribe(observer);
+            if (observer is OnlineFriend other)
+            {
+                other.ForgetSubscriptionTo(source);
+            }
         }
     }
 }

@@ -7,6 +7,7 @@
 namespace MUnique.OpenMU.GuildServer;
 
 using System.Collections.Concurrent;
+using System.Threading;
 using MUnique.OpenMU.Interfaces;
 using MUnique.OpenMU.Persistence;
 using Nito.AsyncEx;
@@ -17,6 +18,8 @@ using Nito.AsyncEx;
 /// </summary>
 internal class GuildContainer
 {
+    private bool _isRemoved;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="GuildContainer" /> class.
     /// </summary>
@@ -48,7 +51,11 @@ internal class GuildContainer
     /// <summary>
     /// Gets or sets a value indicating whether this container has been removed and disposed.
     /// </summary>
-    public bool IsRemoved { get; set; }
+    public bool IsRemoved
+    {
+        get => Volatile.Read(ref this._isRemoved);
+        set => Volatile.Write(ref this._isRemoved, value);
+    }
 
     /// <summary>
     /// Gets the database context of the guild.
