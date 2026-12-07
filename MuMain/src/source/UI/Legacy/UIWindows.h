@@ -138,6 +138,9 @@ protected:
 
 class CUIChatWindow : public CUIBaseWindow
 {
+    void SubmitChatText();
+    void InviteSelectedFriend();
+    void ToggleInvitePanel();
     static void                            HandlePacketS(int32_t handle, const BYTE* ReceiveBuffer, int32_t Size);
     inline static std::map<int32_t, DWORD> ConnectionHandleToWindowUuid = {};
     Connection*                            _connection                  = nullptr;
@@ -185,6 +188,14 @@ protected:
 
 class CUIPhotoViewer : public CUIControl
 {
+    void HandlePortraitDrag();
+    void FindChangedEquipment(BOOL& bChangeArmor, BOOL& bChangeWeapon, BOOL& bChangeWing, BOOL& bChangeHelper);
+    void RefreshPortraitMount(BOOL bChangeHelper, BOOL bChangeWeapon);
+    void CopyTransformedModel(BOOL bChangeArmor, BOOL bChangeWeapon, BOOL bChangeWing, BOOL bChangeHelper);
+    void CopyEquippedModel(BOOL bChangeArmor, BOOL bChangeWeapon, BOOL bChangeWing, BOOL bChangeHelper);
+    int NextPortraitAnimation(int iCurrentAni, int iMoveDir);
+    void SetGesture(int id);
+    void SetPortraitCamera();
 public:
     CUIPhotoViewer();
     virtual ~CUIPhotoViewer();
@@ -241,6 +252,7 @@ public:
 
 class CUILetterReadWindow : public CUIBaseWindow
 {
+    void ReadNeighbor(DWORD id);
 public:
     CUILetterReadWindow() : m_iShowType(2) {}
     virtual ~CUILetterReadWindow();
@@ -274,6 +286,8 @@ protected:
 
 class CUILetterWriteWindow : public CUIBaseWindow
 {
+    void SendComposedLetter();
+    void ConfigureLetterActions();
 public:
     CUILetterWriteWindow() : m_iShowType(0), m_bIsSend(FALSE) {}
     virtual ~CUILetterWriteWindow() {}
@@ -349,6 +363,7 @@ private:
 
 class CUIFriendListTabWindow : public CUITabWindow
 {
+    void HandleFriendButton();
 public:
     CUIFriendListTabWindow() {}
     virtual ~CUIFriendListTabWindow() {}
@@ -438,6 +453,12 @@ private:
 
 class CUILetterBoxTabWindow : public CUITabWindow
 {
+    void DeleteCheckedLetters();
+    void ActivateMailboxButton();
+    void RepositionMailboxControls();
+    DWORD ReplyToSelectedLetter();
+    void OpenSelectedLetter();
+    void RenderColumnDividers();
 public:
     CUILetterBoxTabWindow() : m_bCheckAllState(FALSE) {}
     virtual ~CUILetterBoxTabWindow() {}
@@ -467,6 +488,8 @@ protected:
 
 class CUIFriendWindow : public CUIBaseWindow
 {
+    void HandleChatRefusal();
+    void RenderTabCaptions();
 public:
     CUIFriendWindow() : m_iTabIndex(0), m_iTabMouseOverIndex(0) {}
     virtual ~CUIFriendWindow() {}
@@ -666,6 +689,11 @@ protected:
 
 class CUIFriendMenu : public CUIBaseWindow
 {
+    void DrawClosedMailAlert(BOOL bIsAlertTime);
+    void SelectHotkeyWindow();
+    void RenderWindowRowTitle(int i);
+    void DrawOpenMailAlert(BOOL bIsAlertTime);
+    void SelectMenuRow(int iLineHeight);
 public:
     CUIFriendMenu() { Init(); }
     virtual ~CUIFriendMenu() { Reset(); }

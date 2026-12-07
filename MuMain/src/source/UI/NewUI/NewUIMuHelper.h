@@ -7,11 +7,20 @@
 #include "UI/NewUI/NewUIManager.h"
 #include "UI/NewUI/Widgets/NewUIButton.h"
 #include "MUHelper/MuHelper.h"
+#include "UI/NewUI/MuHelperLayout.h"
 
 namespace SEASON3B
 {
 class CNewUIMuHelper : public CNewUIObj
 {
+    void DrawTabPanes();
+    bool HandlePrimaryRelease();
+    void ApplyClickedCheckbox(int iCheckboxId);
+    void ApplyHelperButton(int iButtonId);
+    void OpenHelperSubpage(int iButtonId);
+    void ApplyInventoryCheckbox(int id, bool bState);
+    void ApplySupportCheckbox(int id, bool bState);
+    void ApplySkillCheckbox(int id, bool bState);
 public:
     CNewUIMuHelper();
     ~CNewUIMuHelper();
@@ -102,10 +111,7 @@ private:
         int           iNumTab = 0;
         BYTE          class_character[MAX_CLASS]{};
         CNewUIButton* btn   = nullptr;
-        int           x     = 0;
-        int           y     = 0;
-        int           width = 0;
-        int           height = 0;
+        UI::HelperLayout::Rect bounds{};
     } CButtonTap;
 
     typedef struct tagCheckBoxTap
@@ -113,18 +119,14 @@ private:
         int             iNumTab = 0;
         BYTE            class_character[MAX_CLASS]{};
         CNewUICheckBox* box   = nullptr;
-        int             x     = 0;
-        int             y     = 0;
-        int             width = 0;
-        int             height = 0;
+        UI::HelperLayout::Rect bounds{};
     } CheckBoxTap;
 
     typedef struct
     {
         int   iNumTab;
         int   s_ImgIndex;
-        POINT m_Pos;
-        POINT m_Size;
+        UI::HelperLayout::Rect bounds{};
         BYTE  class_character[MAX_CLASS];
     } cTexture;
 
@@ -317,6 +319,10 @@ private:
 
 class CNewUIMuHelperExt : public CNewUIObj
 {
+    void DrawActivePage(DWORD textColor);
+    void DrawBuffTimeField();
+    void DrawThreshold(unsigned id, int value, const wchar_t* label);
+    void UpdateSkillConditions();
 public:
     CNewUIMuHelperExt();
     ~CNewUIMuHelperExt();

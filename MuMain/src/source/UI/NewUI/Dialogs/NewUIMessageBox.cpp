@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "UI/NewUI/Dialogs/NewUIMessageBox.h"  // self
 #include "UI/NewUI/NewUIManager.h"
+#include "Core/Input/GamepadService.h"
 #include "UI/Legacy/UIControls.h"
 #include "Render/Core/RenderConfig.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
@@ -35,8 +36,35 @@ bool SEASON3B::CNewUIMessageBoxBase::Create(int x, int y, int width, int height,
     return true;
 }
 
+UI::Dialogs::DialogRect SEASON3B::CNewUIMessageBoxBase::FrameRect() const
+{
+    if (m_centered)
+        return UI::Dialogs::CenteredFrame(REFERENCE_WIDTH, REFERENCE_HEIGHT, m_Size.cx, m_Size.cy);
+    return {static_cast<float>(m_Pos.x), static_cast<float>(m_Pos.y), static_cast<float>(m_Size.cx),
+            static_cast<float>(m_Size.cy)};
+}
+
+bool SEASON3B::CNewUIMessageBoxBase::CreateCentered(int width, int height, float priority)
+{
+    // The host transforms these virtual axes independently on resize.
+    const auto frame = UI::Dialogs::CenteredFrame(REFERENCE_WIDTH, REFERENCE_HEIGHT, width, height);
+    if (!CNewUIMessageBoxBase::Create(int(frame.x), int(frame.y), width, height, priority))
+        return false;
+    m_centered = true;
+    return true;
+}
+
+void SEASON3B::CNewUIMessageBoxBase::ResizeCentered(int width, int height)
+{
+    const auto f = UI::Dialogs::CenteredFrame(REFERENCE_WIDTH, REFERENCE_HEIGHT, width, height);
+    CNewUIMessageBoxBase::SetPos(static_cast<int>(f.x), static_cast<int>(f.y));
+    SetSize(width, height);
+    m_centered = true;
+}
+
 void SEASON3B::CNewUIMessageBoxBase::Release()
 {
+    m_centered = false;
     m_Pos.x = m_Pos.y = 0;
     m_Size.cx = m_Size.cy = 0;
     m_fPriority           = 0.f;
@@ -47,6 +75,7 @@ void SEASON3B::CNewUIMessageBoxBase::Release()
 
 void SEASON3B::CNewUIMessageBoxBase::SetPos(int x, int y)
 {
+    m_centered = false;
     m_Pos.x = x;
     m_Pos.y = y;
 }
@@ -213,9 +242,7 @@ void SEASON3B::CNewUIMessageBoxMng::RecordPointerButton(bool left, bool down, in
     if (m_vecMsgBoxes.empty())
         return;
     auto*       message  = m_vecMsgBoxes.front();
-    const auto& position = message->GetPos();
-    const auto& size     = message->GetSize();
-    const bool  inside   = x >= position.x && x < position.x + size.cx && y >= position.y && y < position.y + size.cy;
+    const bool inside = message->FrameRect().Contains(static_cast<float>(x), static_cast<float>(y));
     m_pointer.RecordButton(left, down, inside, x, y);
 }
 
@@ -235,14 +262,34 @@ void SEASON3B::CNewUIMessageBoxMng::SendPointerEvent(CNewUIMessageBoxBase* owner
     m_queueEvents.push(queued);
 }
 
+void SEASON3B::CNewUIMessageBoxMng::RecordControllerContact(CNewUIMessageBoxBase* owner)
+{
+    const auto& pointer = Core::Input::GamepadService::Instance().LastFrameState().pointer;
+    // Raw pad state also feeds shortcuts and the on-screen keyboard. Only reuse a contact
+    // after the host has forwarded that edge to the game; a captured A must not confirm the dialog.
+    const bool press = pointer.leftPressed && MouseLButtonPush;
+    const bool release = pointer.leftReleased && MouseLButtonPop;
+    if (!press && !release)
+        return;
+    const auto target = m_actions.PreferredContact(owner);
+    if (!target)
+        return;
+    const int x = static_cast<int>(target->x + target->width * .5f);
+    const int y = static_cast<int>(target->y + target->height * .5f);
+    if (press)
+        m_pointer.RecordButton(true, true, true, x, y);
+    if (release)
+        m_pointer.RecordButton(true, false, true, x, y);
+}
+
 bool SEASON3B::CNewUIMessageBoxMng::UpdateMouseEvent()
 {
     SynchronizePointerOwner();
     if (m_vecMsgBoxes.empty())
         return true;
     auto*      message = m_vecMsgBoxes.front();
-    const bool inside =
-        SEASON3B::CheckMouseIn(message->GetPos().x, message->GetPos().y, message->GetSize().cx, message->GetSize().cy);
+    RecordControllerContact(message);
+    const bool inside = message->FrameRect().Contains(MouseX, MouseY);
     using Event                  = UI::Dialogs::MessageBoxPointer::Event;
     const Event            event = m_pointer.Update(message->m_inputInstance, inside, MouseLButtonPush, MouseLButtonPop,
                                                     MouseRButtonPush, MouseRButtonPop);
@@ -268,7 +315,18 @@ bool SEASON3B::CNewUIMessageBoxMng::UpdateKeyEvent()
     CNewUIMessageBoxBase* pCurMsgBox = (*vi);
     if (SEASON3B::IsPress(VK_ESCAPE))
     {
-        SendEvent(pCurMsgBox, MSGBOX_EVENT_PRESSKEY_ESC);
+        const DWORD cancel = pCurMsgBox->GetCallbackFunc(MSGBOX_EVENT_PRESSKEY_ESC)
+                                 ? MSGBOX_EVENT_PRESSKEY_ESC : MSGBOX_EVENT_USER_COMMON_CANCEL;
+        if (pCurMsgBox->GetCallbackFunc(cancel))
+            SendEvent(pCurMsgBox, cancel);
+        else if (const auto r = m_actions.CancelContact(pCurMsgBox))
+        {
+            // Custom dialogs may bind their cancel skin to their native pointer dispatcher only.
+            auto* event = new CNewUIEvent(pCurMsgBox, MSGBOX_EVENT_MOUSE_LBUTTON_UP);
+            event->SetPointerEpoch(m_pointerEpoch);
+            event->SetPointerPosition(int(r->x + r->width / 2), int(r->y + r->height / 2));
+            m_queueEvents.push(event);
+        }
     }
     if (SEASON3B::IsPress(VK_RETURN))
     {
@@ -362,6 +420,22 @@ bool SEASON3B::CNewUIMessageBoxMng::Update()
     return bResult;
 }
 
+void SEASON3B::CNewUIMessageBoxMng::DrawControllerFocus(const CNewUIMessageBoxBase* owner) const
+{
+    if (!Core::Input::GamepadService::Instance().IsConnected())
+        return;
+    const auto r = m_actions.PreferredContact(owner);
+    if (!r || r->width < 1.f || r->height < 1.f)
+        return;
+    glColor4f(1.f, .82f, .22f, 1.f);
+    RenderColor(r->x, r->y, r->width, 1.f);
+    RenderColor(r->x, r->y + r->height - 1.f, r->width, 1.f);
+    RenderColor(r->x, r->y, 1.f, r->height);
+    RenderColor(r->x + r->width - 1.f, r->y, 1.f, r->height);
+    EndRenderColor();
+    glColor4f(1.f, 1.f, 1.f, 1.f);
+}
+
 bool SEASON3B::CNewUIMessageBoxMng::Render()
 {
     std::sort(m_vecMsgBoxes.begin(), m_vecMsgBoxes.end(), ComparePriority);
@@ -370,7 +444,12 @@ bool SEASON3B::CNewUIMessageBoxMng::Render()
     {
         return true;
     }
-    return (*vi)->Render();
+    auto* modal = *vi;
+    m_actions.Begin(modal);
+    const bool rendered = modal->Render();
+    m_actions.Finish(static_cast<float>(MouseX), static_cast<float>(MouseY));
+    DrawControllerFocus(modal);
+    return rendered;
 }
 
 float SEASON3B::CNewUIMessageBoxMng::GetLayerDepth()
@@ -397,6 +476,7 @@ bool SEASON3B::CNewUIMessageBoxMng::ComparePriority(CNewUIMessageBoxBase* pObj1,
 void SEASON3B::CNewUIMessageBoxMng::DeleteMessageBox(const CNewUIMessageBoxBase* pObj)
 {
     m_pointer.Reset();
+    m_actions.Forget(pObj);
     if (m_pMsgBoxFactory)
         m_pMsgBoxFactory->DeleteMessageBox(pObj);
     auto vi = m_vecMsgBoxes.begin();
@@ -418,6 +498,7 @@ void SEASON3B::CNewUIMessageBoxMng::PopMessageBox()
     {
         std::sort(m_vecMsgBoxes.begin(), m_vecMsgBoxes.end(), ComparePriority);
         auto vi = m_vecMsgBoxes.begin();
+        m_actions.Forget(*vi);
         m_pMsgBoxFactory->DeleteMessageBox((*vi));
         m_vecMsgBoxes.erase(vi);
         SynchronizePointerOwner();
@@ -427,6 +508,8 @@ void SEASON3B::CNewUIMessageBoxMng::PopMessageBox()
 void SEASON3B::CNewUIMessageBoxMng::PopAllMessageBoxes()
 {
     m_pointer.Reset();
+    for (auto* message : m_vecMsgBoxes)
+        m_actions.Forget(message);
     if (m_pMsgBoxFactory)
         m_pMsgBoxFactory->DeleteAllMessageBoxes();
     m_vecMsgBoxes.clear();

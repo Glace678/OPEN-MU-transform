@@ -122,6 +122,13 @@ template <class Draw> bool snapshot(const char* label, Draw draw)
 }
 int RunOptionsRenderProof()
 {
+#if defined(MU_MODAL_FRAME_PROOF)
+    if (std::getenv("MU_MODAL_FRAME_PROOF"))
+    {
+        extern int RunModalFramebufferProof();
+        return RunModalFramebufferProof();
+    }
+#endif
     if (!Bitmaps.LoadImage(BITMAP_FONT, L"Scratch.tga", GL_NEAREST, GL_CLAMP_TO_EDGE) || !g_pRenderText->Create(g_hDC))
         return 21;
     g_bWndActive = true;
