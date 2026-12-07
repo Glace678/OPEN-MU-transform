@@ -1,5 +1,7 @@
 #pragma once
 
+#include "EventReferenceTiming.h"
+
 class BMD;
 namespace SEASON3A
 {
@@ -65,7 +67,7 @@ private:
     bool               m_ShowAlliedPointEffect;
     bool               m_ShowIllusionPointEffect;
     bool               m_bGaugebarEnabled;
-    float              m_fGaugebarCloseTimer;
+    GameLogic::Events::EventDeadline m_gaugebarDeadline;
 };
 };
 

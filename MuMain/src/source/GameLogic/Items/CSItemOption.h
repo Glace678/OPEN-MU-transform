@@ -1,4 +1,6 @@
 #pragma once
+
+#include "ActiveSetOptionIndex.h"
 #include "Core/Utilities/Singleton.h"
 
 #include <array>
@@ -96,6 +98,7 @@ private:
 
     int                   m_SetSearchResultCount = 0;
     SET_SEARCH_RESULT_OPT m_SetSearchResult[MAX_EQUIPPED_SETS]{};
+    GameLogic::Items::ActiveSetOptionIndex m_activeOptions;
 
     bool         m_bViewOptionList;
     std::uint8_t m_byRenderOptionList;
@@ -130,6 +133,8 @@ private:
         const;  //Adds the stats of the active ancient set options to the given pointers, without bonus options
 
     int AggregateOptionValue(int optionNumber) const;
+    void IndexActiveOptions();
+    int FindItemSet(int itemType, int discriminator) const;
 
 public:
     CSItemOption(void) { init(); };
@@ -138,6 +143,7 @@ public:
     void init(void)
     {
         m_SetSearchResultCount = 0;
+        m_activeOptions.Clear();
         m_bViewOptionList      = false;
         m_byRenderOptionList   = 0;
         m_bySelectedItemOption = 0;

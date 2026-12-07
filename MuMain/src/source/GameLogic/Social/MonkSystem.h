@@ -10,6 +10,10 @@
 #include "Render/Models/ZzzBMD.h"
 #include "Engine/Object/ZzzObject.h"
 #include "Engine/Object/ZzzCharacter.h"
+#include "GameLogic/Pets/PetEntityRefs.h"
+#include "GameLogic/Pets/PetFixedStep.h"
+#include "GameLogic/Social/RageComboTarget.h"
+#include "GameLogic/Social/MonkDummyMotion.h"
 
 class CItemEqualType
 {
@@ -31,15 +35,8 @@ public:
 class CDummyUnit
 {
 private:
-    static constexpr float MAX_DUMMYDISTANCE = 500.0f;
-    vec3_t                 m_vPosition;
-    vec3_t                 m_vStartPosition;
-    vec3_t                 m_vTargetPosition;
-    vec3_t                 m_vDirection;
-    float                  m_fDisFrame;
-    float                  m_fAniFrame;
-    float                  m_fAlpha;
-    float                  m_fAniFrameSpeed;
+    GameLogic::Social::MonkDummyMotion m_motion;
+    GameLogic::Entity::SlotLease m_target;
 
 public:
     CDummyUnit();
@@ -47,6 +44,8 @@ public:
 
     void   Init(vec3_t Pos = NULL, vec3_t Target = NULL);
     void   Destroy();
+    void   TrackTarget(GameLogic::Entity::SlotLease target) { m_target = target; }
+    [[nodiscard]] bool TargetIsCurrent() const;
     bool   IsDistance();
     vec_t* GetPosition();
     vec_t* GetStartPosition();
@@ -56,14 +55,24 @@ public:
 };
 typedef std::map<int, CDummyUnit> tm_DummyUnit;
 
-typedef std::map<int, CItemEqualType> tm_ItemEqualType;
-typedef std::list<int>                list_ItemType;
 typedef std::vector<WORD>             vec_DarkIndex;
-typedef std::vector<int>              vec_DarkTargetIndex;
+using vec_DarkTargetIndex = std::vector<GameLogic::Entity::SlotLease>;
 
 class CMonkSystem
 {
 private:
+    bool EmitKillingBlow(OBJECT& object, GameLogic::Entity::SlotLease target);
+    bool EmitBeastUppercut(OBJECT& object);
+    bool EmitChainDrive(OBJECT& object);
+    bool EmitPartyAttack(OBJECT& object);
+    bool EmitPartyHealth(OBJECT& object);
+    bool EmitPartyDefense(OBJECT& object);
+    bool EmitDragonKick(OBJECT& object, GameLogic::Entity::SlotLease target);
+    bool EmitDragonRoar(OBJECT& object);
+    bool EmitDarkside(OBJECT& object);
+    bool EmitOccupy(OBJECT& object);
+    bool EmitPhoenixShot(OBJECT& object, GameLogic::Entity::SlotLease target);
+
     enum
     {
         DS_TARGET_NONE = NUMOFMON,
@@ -80,10 +89,9 @@ private:
     DamageInfo m_arrRepeatedly[MAX_REPEATEDLY];
     int        m_nRepeatedlyCnt;
 
-    int              m_nTotalCnt;
-    tm_ItemEqualType m_mapItemEqualType;
-    CItemEqualType   m_cItemEqualType;
-    list_ItemType    m_listGloveformSword;
+    int m_nTotalCnt{};
+    bool m_gloveModelsRegistered = false;
+    bool m_gloveItemsRegistered = false;
 
     int                 m_nDarksideCnt;
     vec_DarkIndex       m_DarksideIndex;
@@ -96,6 +104,7 @@ private:
         FRAME_SECONDATT = 2,
     };
 
+    GameLogic::Social::RageComboTarget m_comboTarget;
     float m_fFirstFrame;
     float m_fSecondFrame;
     BYTE  m_btAttState;
@@ -108,6 +117,13 @@ private:
     float m_fDistanceNextFrame;
     bool  m_bDarkSideEffOnce;
     bool  m_bDarkSideEffOnce2;
+    GameLogic::Pets::FixedClock m_darksideClock;
+    struct DarksideDraw;
+    void RenderDarksideDash(DarksideDraw& draw, int referenceTicks);
+    void AdvanceDarksideTarget(int referenceTicks);
+    void DrawDarksideAfterimages(DarksideDraw& draw, float originalFrame, bool stepped);
+    void DrawDarksideAfterimage(DarksideDraw& draw, CDummyUnit& dummy, bool changed, bool stepped);
+    void SetTargetedDummy(vec3_t pos, vec3_t target, int dummyIndex, GameLogic::Entity::SlotLease lease);
 
     CDummyUnit   m_CDummyUnit;
     tm_DummyUnit m_tmDummyUnit;
@@ -166,6 +182,8 @@ public:
     void      SetDummy(vec3_t pos, vec3_t startpos, int dummyindex);
     bool      IsDummyRender(vec3_t vOutPos, vec3_t Target, float& fAni, int DummyIndex, bool Change = false);
     void      InitConsecutiveState(float _fFirstFrame = 0, float _fSecondFrame = 0, BYTE _btAttState = NONE_ATT);
+    void      BeginTargetedConsecutiveState(GameLogic::Social::RageComboTarget target,
+                                            float firstFrame, float secondFrame);
     bool      IsConsecutiveAtt(float _fAttFrame);
     void      RenderRepeatedly(int _Key, OBJECT* pObj);
     bool      IsRideNotUseSkill(int _nSkill, short _Type);
@@ -174,6 +192,7 @@ public:
     void      InitEffectOnce();
     bool      GetSkillUseState();
     bool      RageCreateEffect(OBJECT* _pObj, int _nSkill);
+    bool      RageCreateEffectWithTarget(OBJECT* object, int skill, GameLogic::Entity::SlotLease target);
     void      InitLower();
     int       GetLowerEffCnt();
     bool      SetLowerEffEct();

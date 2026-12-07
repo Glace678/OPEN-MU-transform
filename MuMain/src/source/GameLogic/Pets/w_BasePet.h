@@ -2,7 +2,10 @@
 
 #include "w_PetAction.h"
 #include "Render/Models/ZzzBMD.h"
-#include "Core/Time/Timer.h"
+#include "PetEntityRefs.h"
+#include "PetFixedStep.h"
+
+#include <optional>
 
 class PetObject;
 using PetObjectPtr = std::shared_ptr<PetObject>;
@@ -52,7 +55,7 @@ private:
     PetObject();
 
 public:
-    typedef std::map<ActionType, std::weak_ptr<PetAction>> ActionMap;
+    typedef std::map<ActionType, std::shared_ptr<PetAction>> ActionMap;
     typedef std::map<ActionType, float>                    SpeedMap;
 
 private:
@@ -64,7 +67,10 @@ private:
     int        m_targetKey;
     int        m_itemType;
 
-    CTimer* m_timer = nullptr;
+    GameLogic::Pets::CharacterOwnerLease m_ownerLease;
+    GameLogic::Pets::FixedClock m_clock;
+    std::optional<GameLogic::Pets::RenderPose> m_previousPose;
+    double m_birthMs{};
 
     ActionType m_moveType;
     ActionType m_oldMoveType;

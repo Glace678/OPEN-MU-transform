@@ -4,11 +4,14 @@
 #include "Render/Models/ZzzBMD.h"
 #pragma once
 
+#include <memory>
+
 class PetAction
 {
 public:
     PetAction() {}
     virtual ~PetAction() {}
+    virtual std::shared_ptr<PetAction> NewInstance() const { return {}; }
     virtual bool Release(OBJECT* obj, CHARACTER* Owner) { return false; }
 
 public:
