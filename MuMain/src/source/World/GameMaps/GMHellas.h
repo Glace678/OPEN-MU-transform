@@ -5,6 +5,7 @@
 
 #include "Render/Models/ZzzBMD.h"
 
+void  ResetHellasRuntimeState();
 bool  CreateWaterTerrain(int mapIndex);
 bool  IsWaterTerrain(void);
 void  AddWaterWave(int x, int y, int range, int height);
@@ -39,7 +40,6 @@ void CreateMonsterSkill_Poison(OBJECT* o, int AttackTime, BYTE time);
 void CreateMonsterSkill_Summon(OBJECT* o, int AttackTime, BYTE time);
 
 void       SetActionDestroy_Def(OBJECT* o);
-void       RenderDestroy_Def(OBJECT* o, BMD* b);
 CHARACTER* CreateHellasMonster(EMonsterType Type, int PositionX, int PositionY, int Key);
 
 bool SettingHellasMonsterLinkBone(CHARACTER* c, int Type);

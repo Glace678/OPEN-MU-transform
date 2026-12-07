@@ -25,7 +25,6 @@ static bool IsUsableTargetCharacter(int index)
 GMEmpireGuardian4Ptr GMEmpireGuardian4::Make()
 {
     GMEmpireGuardian4Ptr doppelganger(new GMEmpireGuardian4);
-    doppelganger->Init();
     return doppelganger;
 }
 
@@ -36,7 +35,10 @@ GMEmpireGuardian4::~GMEmpireGuardian4()
     Destroy();
 }
 
-void GMEmpireGuardian4::Init() {}
+void GMEmpireGuardian4::ResetMapRuntimeState()
+{
+    m_runtime = {};
+}
 
 void GMEmpireGuardian4::Destroy() {}
 
@@ -104,7 +106,7 @@ CHARACTER* GMEmpireGuardian4::CreateMonster(int iType, int PosX, int PosY, int K
 
             pCharacter->Object.Scale = 1.40f;
 
-            m_bCurrentIsRage_BossGaion = false;
+            m_runtime.rageBossgaion = false;
         }
         break;
         case MONSTER_JERRY:
@@ -115,7 +117,7 @@ CHARACTER* GMEmpireGuardian4::CreateMonster(int iType, int PosX, int PosY, int K
             std::wstring(L"Jerry The Adviseru").copy(pCharacter->ID, 19);
             pCharacter->Object.Scale = 1.45f;
 
-            m_bCurrentIsRage_Jerint = false;
+            m_runtime.rageJerint = false;
         }
         break;
         case MONSTER_STAR_GATE: {
@@ -192,12 +194,10 @@ bool GMEmpireGuardian4::MoveObject(OBJECT* o)
     switch (o->Type)
     {
         case 20: {
-            static float fAniFrame = 0;
-
-            if (fAniFrame - o->AnimationFrame > 10 || fAniFrame < o->AnimationFrame)
-                fAniFrame = o->AnimationFrame;
+            if (m_runtime.animationFrame - o->AnimationFrame > 10 || m_runtime.animationFrame < o->AnimationFrame)
+                m_runtime.animationFrame = o->AnimationFrame;
             else
-                o->AnimationFrame = fAniFrame;
+                o->AnimationFrame = m_runtime.animationFrame;
         }
             return true;
         case 64: {
@@ -422,13 +422,13 @@ bool GMEmpireGuardian4::MoveMonsterVisual(CHARACTER* c, OBJECT* o, BMD* b)
                     {
                         vec3_t Light;
 
-                        if (m_bCurrentIsRage_BossGaion == true)
+                        if (m_runtime.rageBossgaion == true)
                         {
                             Vector(1.0f, 1.0f, 1.0f, Light);
                             CreateInferno(o->Position);
                             CreateEffect(MODEL_CIRCLE, o->Position, o->Angle, Light, 4, o);
                             CreateEffect(MODEL_CIRCLE, o->Position, o->Angle, Light, 4, o);
-                            m_bCurrentIsRage_BossGaion = false;
+                            m_runtime.rageBossgaion = false;
                         }
                     }
                 }
@@ -626,14 +626,14 @@ bool GMEmpireGuardian4::MoveMonsterVisual(CHARACTER* c, OBJECT* o, BMD* b)
                     {
                         vec3_t Light;
 
-                        if (m_bCurrentIsRage_Jerint == true)
+                        if (m_runtime.rageJerint == true)
                         {
                             Vector(1.0f, 1.0f, 1.0f, Light);
                             CreateInferno(o->Position);
 
                             CreateEffect(MODEL_CIRCLE, o->Position, o->Angle, Light, 4, o);
                             CreateEffect(MODEL_CIRCLE, o->Position, o->Angle, Light, 4, o);
-                            m_bCurrentIsRage_Jerint = false;
+                            m_runtime.rageJerint = false;
                         }
                     }
                 }
@@ -1342,7 +1342,7 @@ bool GMEmpireGuardian4::SetCurrentActionMonster(CHARACTER* c, OBJECT* o)
     switch (c->MonsterIndex)
     {
         case MONSTER_GAYION_THE_GLADIATOR: {
-            if (m_bCurrentIsRage_BossGaion == true)
+            if (m_runtime.rageBossgaion == true)
             {
                 SetAction(o, MONSTER01_APEAR);
                 c->MonsterSkill = -1;
@@ -1374,7 +1374,7 @@ bool GMEmpireGuardian4::SetCurrentActionMonster(CHARACTER* c, OBJECT* o)
                 case ATMON_SKILL_EMPIREGUARDIAN_BERSERKER: {
                     SetAction(o, MONSTER01_APEAR);
                     c->MonsterSkill            = -1;
-                    m_bCurrentIsRage_BossGaion = true;
+                    m_runtime.rageBossgaion = true;
                 }
                 break;
                 default: {
@@ -1388,7 +1388,7 @@ bool GMEmpireGuardian4::SetCurrentActionMonster(CHARACTER* c, OBJECT* o)
         }
             return true;
         case MONSTER_JERRY: {
-            if (m_bCurrentIsRage_Jerint == true)
+            if (m_runtime.rageJerint == true)
             {
                 SetAction(o, MONSTER01_APEAR);
                 c->MonsterSkill = -1;
@@ -1411,7 +1411,7 @@ bool GMEmpireGuardian4::SetCurrentActionMonster(CHARACTER* c, OBJECT* o)
                     SetAction(o, MONSTER01_APEAR);
                     c->MonsterSkill = -1;
 
-                    m_bCurrentIsRage_Jerint = true;
+                    m_runtime.rageJerint = true;
                 }
                 break;
                 default: {

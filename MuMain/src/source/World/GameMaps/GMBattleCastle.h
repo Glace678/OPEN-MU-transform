@@ -20,6 +20,7 @@ bool IsBattleCastleStart(void);
 void SetBattleCastleStart(bool bResult);
 
 void       Init(void);
+void       ResetRuntimeState();
 bool       SettingBattleFormation(CHARACTER* c, eBuffState state);
 bool       GetGuildMaster(CHARACTER* c);
 void       SettingBattleKing(CHARACTER* c);

@@ -91,490 +91,156 @@ void MapProcess::Init()
 #endif  // ASG_ADD_MAP_KARUTAN
 }
 
+void MapProcess::ResetMapRuntimeState()
+{
+    battleCastle::ResetRuntimeState();
+    ResetHellasRuntimeState();
+    M34CryWolf1st::ResetRuntimeState();
+    m_maps.ForEachOwner([](BaseMap& map) { map.ResetMapRuntimeState(); });
+}
+
 void MapProcess::Destroy()
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
-
-        if (basemap.expired() == false)
-        {
-            m_MapList.erase(tempiter);
-        }
-    }
-    m_MapList.clear();
+    m_maps.Clear();
 }
 
 bool MapProcess::FindMap(ENUM_WORLD type)
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
-
-        if (basemap.expired() == false)
-        {
-            bool result = basemap.lock()->IsCurrentMap(type);
-            if (result)
-            {
-                return true;
-            }
-        }
-    }
-    return false;
+    return m_maps.Find(type) != nullptr;
 }
 
-BaseMap& MapProcess::FindBaseMap(ENUM_WORLD type)
+BaseMap& MapProcess::FindBaseMap(int type)
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
+    if (auto* map = m_maps.Find(type))
+        return *map;
 
-        if (basemap.expired() == false)
-        {
-            if (basemap.lock()->IsCurrentMap(type) == true)
-            {
-                return **tempiter;
-            }
-        }
-    }
-    assert(0);
     throw std::out_of_range("MapProcess::FindBaseMap: requested world type is not registered");
 }
 
-void MapProcess::Register(std::shared_ptr<BaseMap> pMap)
+BaseMap* MapProcess::ActiveMap() const noexcept
 {
-    if (!pMap)
+    return m_maps.Find(gMapManager.WorldActive);
+}
+
+void MapProcess::Register(std::shared_ptr<BaseMap> map)
+{
+    if (!map || map->WorldIndices().empty())
+        throw std::invalid_argument("MapProcess::Register: map must have declared world indices");
+
+    const auto worlds = map->WorldIndices();
+    for (const auto world : worlds)
     {
-        assert(0);
-        throw std::invalid_argument("MapProcess::Register: pMap must not be null");
+        if (world < 0 || world >= NUM_WD)
+            throw std::invalid_argument("MapProcess::Register: world index is out of range");
+        if (FindMap(world))
+            return;
     }
 
-    ENUM_WORLD type = pMap->FindMapIndex();
-    if (type == NUM_WD)
-    {
-        assert(0);
-        throw std::invalid_argument("MapProcess::Register: map has no valid map index");
-    }
-
-    if (FindMap(type) == false)
-    {
-        m_MapList.push_back(pMap);
-    }
+    m_maps.Register(std::move(map), worlds);
 }
 
 void MapProcess::UnRegister(ENUM_WORLD type)
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
-
-        if (basemap.expired() == false)
-        {
-            bool result = basemap.lock()->IsCurrentMap(type);
-            if (result)
-            {
-                m_MapList.erase(tempiter);
-                return;
-            }
-        }
-    }
+    m_maps.Unregister(type);
 }
 
 BaseMap& MapProcess::GetMap(int type)
 {
-    return FindBaseMap(static_cast<ENUM_WORLD>(type));
+    return FindBaseMap(type);
 }
 
 bool MapProcess::LoadMapData()
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
-
-        if (basemap.expired() == false)
-        {
-            if (basemap.lock()->IsCurrentMap(gMapManager.WorldActive))
-            {
-                bool result = basemap.lock()->LoadMapData();
-                if (result)
-                {
-                    return true;
-                }
-            }
-        }
-        else
-        {
-            m_MapList.erase(tempiter);
-        }
-    }
-    return false;
+    auto* map = ActiveMap();
+    return map && map->LoadMapData();
 }
 
 bool MapProcess::CreateObject(OBJECT* o)
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
-
-        if (basemap.expired() == false)
-        {
-            bool result = basemap.lock()->CreateObject(o);
-            if (result)
-            {
-                return true;
-            }
-        }
-        else
-        {
-            m_MapList.erase(tempiter);
-        }
-    }
-    return false;
+    auto* map = ActiveMap();
+    return map && map->CreateObject(o);
 }
 
 bool MapProcess::MoveObject(OBJECT* o)
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
+    auto* map = ActiveMap();
+    if (!map)
+        return false;
 
-        if (basemap.expired() == false)
-        {
-            if (basemap.lock()->IsCurrentMap(gMapManager.WorldActive))
-            {
-                basemap.lock()->PlayObjectSound(o);
-                bool result = basemap.lock()->MoveObject(o);
-                if (result)
-                {
-                    return true;
-                }
-            }
-        }
-        else
-        {
-            m_MapList.erase(tempiter);
-        }
-    }
-    return false;
+    map->PlayObjectSound(o);
+    return map->MoveObject(o);
 }
 
 bool MapProcess::RenderObjectVisual(OBJECT* o, BMD* b)
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
-
-        if (basemap.expired() == false)
-        {
-            if (basemap.lock()->IsCurrentMap(gMapManager.WorldActive))
-            {
-                bool result = basemap.lock()->RenderObjectVisual(o, b);
-                if (result)
-                {
-                    return true;
-                }
-            }
-        }
-        else
-        {
-            m_MapList.erase(tempiter);
-        }
-    }
-    return false;
+    auto* map = ActiveMap();
+    return map && map->RenderObjectVisual(o, b);
 }
 
-bool MapProcess::RenderObjectMesh(OBJECT* o, BMD* b, bool ExtraMon)
+bool MapProcess::RenderObjectMesh(OBJECT* o, BMD* b, bool extraMonster)
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
-
-        if (basemap.expired() == false)
-        {
-            if (basemap.lock()->IsCurrentMap(gMapManager.WorldActive))
-            {
-                bool result = basemap.lock()->RenderObjectMesh(o, b, ExtraMon);
-                if (result)
-                {
-                    return true;
-                }
-            }
-        }
-        else
-        {
-            m_MapList.erase(tempiter);
-        }
-    }
-    return false;
+    auto* map = ActiveMap();
+    return map && map->RenderObjectMesh(o, b, extraMonster);
 }
 
-void MapProcess::RenderAfterObjectMesh(OBJECT* o, BMD* b, bool ExtraMon)
+void MapProcess::RenderAfterObjectMesh(OBJECT* o, BMD* b, bool extraMonster)
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
-
-        if (basemap.expired() == false)
-        {
-            if (basemap.lock()->IsCurrentMap(gMapManager.WorldActive))
-            {
-                basemap.lock()->RenderAfterObjectMesh(o, b, ExtraMon);
-            }
-        }
-        else
-        {
-            m_MapList.erase(tempiter);
-        }
-    }
+    if (auto* map = ActiveMap())
+        map->RenderAfterObjectMesh(o, b, extraMonster);
 }
 
 void MapProcess::RenderFrontSideVisual()
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
-
-        if (basemap.expired() == false)
-        {
-            if (basemap.lock()->IsCurrentMap(gMapManager.WorldActive))
-            {
-                basemap.lock()->RenderFrontSideVisual();
-            }
-        }
-        else
-        {
-            m_MapList.erase(tempiter);
-        }
-    }
+    if (auto* map = ActiveMap())
+        map->RenderFrontSideVisual();
 }
 
-CHARACTER* MapProcess::CreateMonster(int iType, int PosX, int PosY, int Key)
+CHARACTER* MapProcess::CreateMonster(int type, int x, int y, int key)
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
+    if (auto* map = ActiveMap())
+        return map->CreateMonster(type, x, y, key);
 
-        if (basemap.expired() == false)
-        {
-            CHARACTER* p = basemap.lock()->CreateMonster(iType, PosX, PosY, Key);
-            if (p)
-            {
-                return p;
-            }
-        }
-        else
-        {
-            m_MapList.erase(tempiter);
-        }
-    }
-
-    return NULL;
+    return nullptr;
 }
 
 bool MapProcess::MoveMonsterVisual(OBJECT* o, BMD* b)
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
-
-        if (basemap.expired() == false)
-        {
-            if (basemap.lock()->IsCurrentMap(gMapManager.WorldActive))
-            {
-                bool result = basemap.lock()->MoveMonsterVisual(o, b);
-                if (result)
-                {
-                    return true;
-                }
-            }
-        }
-        else
-        {
-            m_MapList.erase(tempiter);
-        }
-    }
-    return false;
+    auto* map = ActiveMap();
+    return map && map->MoveMonsterVisual(o, b);
 }
 
 void MapProcess::MoveBlurEffect(CHARACTER* c, OBJECT* o, BMD* b)
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
-
-        if (basemap.expired() == false)
-        {
-            if (basemap.lock()->IsCurrentMap(gMapManager.WorldActive))
-            {
-                basemap.lock()->MoveBlurEffect(c, o, b);
-            }
-        }
-        else
-        {
-            m_MapList.erase(tempiter);
-        }
-    }
+    if (auto* map = ActiveMap())
+        map->MoveBlurEffect(c, o, b);
 }
 
 bool MapProcess::RenderMonsterVisual(CHARACTER* c, OBJECT* o, BMD* b)
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
-
-        if (basemap.expired() == false)
-        {
-            if (basemap.lock()->IsCurrentMap(gMapManager.WorldActive))
-            {
-                bool result = basemap.lock()->RenderMonsterVisual(c, o, b);
-                if (result)
-                {
-                    return true;
-                }
-            }
-        }
-        else
-        {
-            m_MapList.erase(tempiter);
-        }
-    }
-    return false;
+    auto* map = ActiveMap();
+    return map && map->RenderMonsterVisual(c, o, b);
 }
 
 bool MapProcess::AttackEffectMonster(CHARACTER* c, OBJECT* o, BMD* b)
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
-
-        if (basemap.expired() == false)
-        {
-            if (basemap.lock()->IsCurrentMap(gMapManager.WorldActive))
-            {
-                bool result = basemap.lock()->AttackEffectMonster(c, o, b);
-                if (result)
-                {
-                    return true;
-                }
-            }
-        }
-        else
-        {
-            m_MapList.erase(tempiter);
-        }
-    }
-    return false;
+    auto* map = ActiveMap();
+    return map && map->AttackEffectMonster(c, o, b);
 }
 
 bool MapProcess::SetCurrentActionMonster(CHARACTER* c, OBJECT* o)
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
-
-        if (basemap.expired() == false)
-        {
-            if (basemap.lock()->IsCurrentMap(gMapManager.WorldActive))
-            {
-                bool result = basemap.lock()->SetCurrentActionMonster(c, o);
-                if (result)
-                {
-                    return true;
-                }
-            }
-        }
-        else
-        {
-            m_MapList.erase(tempiter);
-        }
-    }
-    return false;
+    auto* map = ActiveMap();
+    return map && map->SetCurrentActionMonster(c, o);
 }
 
 bool MapProcess::PlayMonsterSound(OBJECT* o)
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
-
-        if (basemap.expired() == false)
-        {
-            if (basemap.lock()->IsCurrentMap(gMapManager.WorldActive))
-            {
-                bool result = basemap.lock()->PlayMonsterSound(o);
-                if (result)
-                {
-                    return true;
-                }
-            }
-        }
-        else
-        {
-            m_MapList.erase(tempiter);
-        }
-    }
-    return false;
+    auto* map = ActiveMap();
+    return map && map->PlayMonsterSound(o);
 }
 
-bool MapProcess::ReceiveMapMessage(BYTE code, BYTE subcode, BYTE* ReceiveBuffer)
+bool MapProcess::ReceiveMapMessage(BYTE code, BYTE subcode, BYTE* data)
 {
-    for (auto iter = m_MapList.begin(); iter != m_MapList.end();)
-    {
-        auto tempiter = iter;
-        ++iter;
-        std::weak_ptr<BaseMap> basemap = *tempiter;
-
-        if (basemap.expired() == false)
-        {
-            if (basemap.lock()->IsCurrentMap(gMapManager.WorldActive))
-            {
-                bool result = basemap.lock()->ReceiveMapMessage(code, subcode, ReceiveBuffer);
-                if (result)
-                {
-                    return true;
-                }
-            }
-        }
-        else
-        {
-            m_MapList.erase(tempiter);
-        }
-    }
-    return false;
+    auto* map = ActiveMap();
+    return map && map->ReceiveMapMessage(code, subcode, data);
 }

@@ -7,6 +7,9 @@ class BMD;
 
 #include "World/MapInfra/w_BaseMap.h"
 #include "Core/Time/Timer.h"
+#include "World/GameMaps/MapVisualTicks.h"
+#include <random>
+#include <unordered_map>
 
 namespace SEASON4A
 {
@@ -73,6 +76,7 @@ public:  // Sound
 
 public:
     void Init();
+    void ResetMapRuntimeState() override;
     void Destroy();
 
     //-----------------------------------------------------------------------------------------------
@@ -81,6 +85,14 @@ private:
     CGM_Raklion();
     bool RenderMonster(OBJECT* o, BMD* b, bool ExtraMon = 0);
     void SetBossMonsterAction(CHARACTER* c, OBJECT* o);
+    void StepAmbientObject(OBJECT& object);
+
+    struct AmbientObjectState
+    {
+        World::Maps::MapVisualTicks clock;
+        std::minstd_rand random;
+    };
+    std::unordered_map<const OBJECT*, AmbientObjectState> m_ambientObjects;
 
 public:
     bool CreateSnow(PARTICLE* o);

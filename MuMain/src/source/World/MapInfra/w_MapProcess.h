@@ -6,6 +6,7 @@
 
 #include "World/MapInfra/w_BaseMap.h"
 #include "World/MapInfra/MapManager.h"
+#include "World/MapInfra/MapWorldIndex.h"
 
 class MapProcess;
 using MapProcessPtr = std::shared_ptr<MapProcess>;
@@ -17,6 +18,7 @@ public:
 
 public:
     bool LoadMapData();
+    void ResetMapRuntimeState();
 
 public:
     bool CreateObject(OBJECT* o);
@@ -49,16 +51,14 @@ public:
 
 private:
     bool     FindMap(ENUM_WORLD type);
-    BaseMap& FindBaseMap(ENUM_WORLD type);
+    BaseMap& FindBaseMap(int type);
+    BaseMap* ActiveMap() const noexcept;
     void     Init();
     void     Destroy();
     MapProcess();
 
 private:
-    typedef std::list<std::shared_ptr<BaseMap>> MapList;
-
-private:
-    MapList m_MapList;
+    World::Maps::MapWorldIndex<BaseMap, NUM_WD> m_maps;
 };
 
 extern MapProcessPtr g_MapProcess;

@@ -36,15 +36,21 @@ public:
     void         PlayBGM();
 
 public:
-    void Init();
+    void ResetMapRuntimeState() override;
     void Destroy();
 
 public:  //Weather
     void SetWeather(int weather);
 
 private:
-    bool m_bCurrentIsRage_BossGaion;
-    bool m_bCurrentIsRage_Jerint;
+
+    struct Runtime
+    {
+        float animationFrame = 0.0f;
+        bool rageBossgaion = false;
+        bool rageJerint = false;
+    };
+    Runtime m_runtime;
 
 protected:
     GMEmpireGuardian4();

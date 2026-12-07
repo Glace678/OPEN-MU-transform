@@ -15,7 +15,6 @@
 GMEmpireGuardian2Ptr GMEmpireGuardian2::Make()
 {
     GMEmpireGuardian2Ptr doppelganger(new GMEmpireGuardian2);
-    doppelganger->Init();
     return doppelganger;
 }
 
@@ -26,7 +25,10 @@ GMEmpireGuardian2::~GMEmpireGuardian2()
     Destroy();
 }
 
-void GMEmpireGuardian2::Init() {}
+void GMEmpireGuardian2::ResetMapRuntimeState()
+{
+    m_runtime = {};
+}
 
 void GMEmpireGuardian2::Destroy() {}
 
@@ -71,7 +73,7 @@ CHARACTER* GMEmpireGuardian2::CreateMonster(int iType, int PosX, int PosY, int K
 
             pCharacter->Object.Scale = 1.3f;
 
-            m_bCurrentIsRage_Bermont = false;
+            m_runtime.rageBermont = false;
         }
         break;
         case MONSTER_ATICLES_HEAD: {
@@ -137,12 +139,10 @@ bool GMEmpireGuardian2::MoveObject(OBJECT* o)
     switch (o->Type)
     {
         case 20: {
-            static float fAniFrame = 0;
-
-            if (fAniFrame - o->AnimationFrame > 10 || fAniFrame < o->AnimationFrame)
-                fAniFrame = o->AnimationFrame;
+            if (m_runtime.animationFrame - o->AnimationFrame > 10 || m_runtime.animationFrame < o->AnimationFrame)
+                m_runtime.animationFrame = o->AnimationFrame;
             else
-                o->AnimationFrame = fAniFrame;
+                o->AnimationFrame = m_runtime.animationFrame;
         }
             return true;
         case 64: {
@@ -343,14 +343,14 @@ bool GMEmpireGuardian2::MoveMonsterVisual(CHARACTER* c, OBJECT* o, BMD* b)
                 case MONSTER01_APEAR: {
                     vec3_t Light;
 
-                    if (m_bCurrentIsRage_Bermont == true)
+                    if (m_runtime.rageBermont == true)
                     {
                         Vector(1.0f, 1.0f, 1.0f, Light);
                         CreateInferno(o->Position);
 
                         CreateEffect(MODEL_CIRCLE, o->Position, o->Angle, Light, 4, o);
                         CreateEffect(MODEL_CIRCLE, o->Position, o->Angle, Light, 4, o);
-                        m_bCurrentIsRage_Bermont = false;
+                        m_runtime.rageBermont = false;
                     }
                 }
                 break;
@@ -985,7 +985,7 @@ bool GMEmpireGuardian2::SetCurrentActionMonster(CHARACTER* c, OBJECT* o)
     switch (c->MonsterIndex)
     {
         case MONSTER_HAMMERIZE: {
-            if (m_bCurrentIsRage_Bermont == true)
+            if (m_runtime.rageBermont == true)
             {
                 SetAction(o, MONSTER01_APEAR);
                 c->MonsterSkill = -1;
@@ -1008,7 +1008,7 @@ bool GMEmpireGuardian2::SetCurrentActionMonster(CHARACTER* c, OBJECT* o)
                     SetAction(o, MONSTER01_APEAR);
                     c->MonsterSkill = -1;
 
-                    m_bCurrentIsRage_Bermont = true;
+                    m_runtime.rageBermont = true;
                 }
                 break;
                 default: {

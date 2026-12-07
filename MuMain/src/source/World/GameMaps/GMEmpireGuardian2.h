@@ -40,11 +40,17 @@ public:
     void SetWeather(int weather);
 
 private:
-    bool m_bCurrentIsRage_Bermont;
 
 public:
-    void Init();
+    void ResetMapRuntimeState() override;
     void Destroy();
+
+    struct Runtime
+    {
+        float animationFrame = 0.0f;
+        bool rageBermont = false;
+    };
+    Runtime m_runtime;
 
 protected:
     GMEmpireGuardian2();
