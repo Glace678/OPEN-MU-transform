@@ -16,8 +16,20 @@ public class TradeAcceptAction : BaseTradeAction
     /// </summary>
     /// <param name="tradeAccepter">The trader which answers the trade request.</param>
     /// <param name="accept">Indicates if the trader accepted the trade request.</param>
-    public async ValueTask HandleTradeAcceptAsync(ITrader tradeAccepter, bool accept)
+    public ValueTask HandleTradeAcceptAsync(ITrader tradeAccepter, bool accept)
     {
+        var participant = tradeAccepter.TradingPartner;
+        return TradeParticipants.RunAsync(tradeAccepter, participant,
+            () => this.ApplyAsync(tradeAccepter, accept, participant));
+    }
+
+    private async ValueTask ApplyAsync(ITrader tradeAccepter, bool accept, ITrader? participant)
+    {
+        if (!ReferenceEquals(tradeAccepter.TradingPartner, participant))
+        {
+            return;
+        }
+
         var tradePartner = tradeAccepter.TradingPartner;
         if (accept && tradePartner != null)
         {
@@ -71,7 +83,10 @@ public class TradeAcceptAction : BaseTradeAction
     internal async ValueTask OpenTradeAsync(ITrader trader)
     {
         // first make sure that all items which could be transferred are already present in the database
-        await trader.SaveProgressAsync().ConfigureAwait(false);
+        if (!await trader.SaveProgressAsync().ConfigureAwait(false))
+        {
+            throw new InvalidOperationException("The pre-trade inventory could not be saved.");
+        }
 
         trader.BackupInventory = new BackupItemStorage(trader.Inventory!.ItemStorage) { Money = trader.Money };
         trader.TradingMoney = 0;

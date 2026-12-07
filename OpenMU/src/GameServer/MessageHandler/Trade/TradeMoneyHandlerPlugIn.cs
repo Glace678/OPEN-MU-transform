@@ -17,7 +17,7 @@ using MUnique.OpenMU.PlugIns;
 [Display(Name = nameof(PlugInResources.TradeMoneyHandlerPlugIn_Name),
     Description = nameof(PlugInResources.TradeMoneyHandlerPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [Guid("3c18f0ca-4ad8-4e07-a111-0acbe81256ca")]
-internal class TradeMoneyHandlerPlugIn : IPacketHandlerPlugIn
+internal class TradeMoneyHandlerPlugIn : IPacketHandlerPlugIn, ICoordinatesParticipants
 {
     private readonly TradeMoneyAction _tradeAction = new();
 

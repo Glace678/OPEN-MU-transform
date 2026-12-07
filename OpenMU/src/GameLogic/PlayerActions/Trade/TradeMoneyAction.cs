@@ -17,8 +17,20 @@ public class TradeMoneyAction
     /// </summary>
     /// <param name="player">The player.</param>
     /// <param name="moneyAmount">The money amount.</param>
-    public async ValueTask TradeMoneyAsync(Player player, uint moneyAmount)
+    public ValueTask TradeMoneyAsync(Player player, uint moneyAmount)
     {
+        var participant = player.TradingPartner;
+        return TradeParticipants.RunAsync(player, participant,
+            () => this.ApplyAsync(player, moneyAmount, participant));
+    }
+
+    private async ValueTask ApplyAsync(Player player, uint moneyAmount, ITrader? participant)
+    {
+        if (!ReferenceEquals(player.TradingPartner, participant))
+        {
+            return;
+        }
+
         // Check if Trade is open
         if (player.PlayerState.CurrentState != PlayerState.TradeOpened
             || player.BackupInventory is null || player.TradingPartner?.BackupInventory is null)

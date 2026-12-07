@@ -37,7 +37,7 @@ public class SecondWingsCrafting : SimpleItemCraftingHandler
 
             if (Rand.NextRandomBool(chance))
             {
-                var link = player.PersistenceContext.CreateNew<ItemOptionLink>();
+                var link = CreateMixEntity<ItemOptionLink>(player);
                 link.Level = level;
                 if (options.Count() > 1)
                 {

@@ -51,7 +51,7 @@ public class DinorantCrafting : SimpleItemCraftingHandler
                     o.PossibleOptions.Any(p => p.OptionType == ItemOptionTypes.Option))
                 is { } option)
         {
-            var link = player.PersistenceContext.CreateNew<ItemOptionLink>();
+            var link = CreateMixEntity<ItemOptionLink>(player);
             link.ItemOption = option.PossibleOptions.SelectRandom();
             resultItem.ItemOptions.Add(link);
 
@@ -61,7 +61,7 @@ public class DinorantCrafting : SimpleItemCraftingHandler
                 var bonusOpt = option.PossibleOptions.SelectRandom();
                 if (bonusOpt != link.ItemOption)
                 {
-                    var bonusLink = player.PersistenceContext.CreateNew<ItemOptionLink>();
+                    var bonusLink = CreateMixEntity<ItemOptionLink>(player);
                     bonusLink.ItemOption = bonusOpt;
                     resultItem.ItemOptions.Add(bonusLink);
                 }

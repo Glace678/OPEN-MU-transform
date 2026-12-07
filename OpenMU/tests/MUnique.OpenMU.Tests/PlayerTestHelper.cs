@@ -14,6 +14,7 @@ using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.Attributes;
 using MUnique.OpenMU.GameLogic.Offline;
 using MUnique.OpenMU.GameLogic.Views;
+using MUnique.OpenMU.Persistence;
 using MUnique.OpenMU.Persistence.InMemory;
 using MUnique.OpenMU.PlugIns;
 
@@ -26,7 +27,11 @@ public static class PlayerTestHelper
     /// Gets a test player with a new in-memory game context.
     /// </summary>
     /// <returns>The test player.</returns>
-    public static async ValueTask<Player> CreatePlayerAsync()
+    public static ValueTask<Player> CreatePlayerAsync()
+        => CreatePlayerWithProviderAsync(new InMemoryPersistenceContextProvider());
+
+    /// <summary>Builds the same real player fixture with an instrumented persistence provider.</summary>
+    internal static async ValueTask<Player> CreatePlayerWithProviderAsync(IPersistenceContextProvider provider)
     {
         var gameConfig = new Mock<GameConfiguration>();
         gameConfig.SetupAllProperties();
@@ -55,7 +60,9 @@ public static class PlayerTestHelper
         gameConfig.Object.Maps.Add(map.Object);
 
         var mapInitializer = new MapInitializer(gameConfig.Object, new NullLogger<MapInitializer>(), NullDropGenerator.Instance, null);
-        var gameContext = new GameContext(gameConfig.Object, new InMemoryPersistenceContextProvider(), mapInitializer, new NullLoggerFactory(), new PlugInManager(null, new NullLoggerFactory(), null, null), NullDropGenerator.Instance, new ConfigurationChangeMediator());
+        var logs = new NullLoggerFactory();
+        var gameContext = new GameContext(gameConfig.Object, provider, mapInitializer, logs,
+            new PlugInManager(null, logs, null, null), NullDropGenerator.Instance, new ConfigurationChangeMediator());
         mapInitializer.PlugInManager = gameContext.PlugInManager;
         mapInitializer.PathFinderPool = gameContext.PathFinderPool;
         return await CreatePlayerAsync(gameContext).ConfigureAwait(false);

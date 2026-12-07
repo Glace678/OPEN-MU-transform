@@ -138,7 +138,35 @@ public class PacketHandlerPlugInContainer<THandler> : StrategyPlugInProvider<byt
             return;
         }
 
-        await handler.HandlePacketAsync(player, packet).ConfigureAwait(false);
+        if (handler is GroupPacketHandlerPlugIn or ICoordinatesParticipants)
+        {
+            await handler.HandlePacketAsync(player, packet).ConfigureAwait(false);
+            return;
+        }
+
+        while (true)
+        {
+            var expected = player.TradingPartner;
+            async ValueTask<bool> DispatchIfCurrentAsync()
+            {
+                if (!ReferenceEquals(player.TradingPartner, expected))
+                {
+                    return false;
+                }
+
+                await handler.HandlePacketAsync(player, packet).ConfigureAwait(false);
+                return true;
+            }
+
+            // A dialog closure may cancel a trade; resolve again instead of dropping an unrelated packet.
+            var handled = expected is Player partner
+                ? await player.RunWithParticipantAsync(partner, DispatchIfCurrentAsync).ConfigureAwait(false)
+                : await player.RunPersistenceExclusiveAsync(DispatchIfCurrentAsync).ConfigureAwait(false);
+            if (handled)
+            {
+                return;
+            }
+        }
     }
 
     /// <inheritdoc/>

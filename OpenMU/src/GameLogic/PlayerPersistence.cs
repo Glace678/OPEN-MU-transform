@@ -20,34 +20,19 @@ using Nito.AsyncEx;
 /// save fails too, so the whole session is lost on relog. Serializing the packet handler funnel
 /// and the save against each other closes that window. The lock is re-entrant per asynchronous
 /// flow, so an inline save inside an already-serialized handler does not deadlock.
-/// <para>
-/// Invariant: never acquire another player's persistence lock (via their
-/// <see cref="Player.SaveProgressAsync"/> or <see cref="RunExclusiveAsync{T}"/>) from inside a
-/// packet handler, which already holds this player's lock, unless a global lock order is enforced.
-/// Today only the trade accept does a cross-player save, and it cannot form a cycle because a trade
-/// has a single accepting side (so the A-then-B acquisition order has no concurrent B-then-A
-/// counterpart). A second cross-player caller with the opposite order could deadlock.
-/// </para>
+/// Enter all participants in ascending state-machine instance order, then their state locks, then a store lock.
+/// Await nested work sequentially; parallel children must start from independent execution contexts.
 /// </remarks>
 internal sealed class PlayerPersistence
 {
+    private static readonly AsyncLocal<HeldScope?> Held = new();
     private readonly Player _player;
-
     private readonly AsyncLock _lock = new();
-
-    /// <summary>
-    /// Tracks, per asynchronous flow, whether <see cref="_lock"/> is already held, so the
-    /// lock can be re-entered (Nito's <see cref="AsyncLock"/> is not reentrant). It is an instance
-    /// field on purpose: reentrancy must be tracked per player, so a flow holding player A's lock
-    /// still acquires player B's lock (e.g. during a trade) instead of wrongly skipping it.
-    /// </summary>
-    private readonly AsyncLocal<LockScope?> _lockScope = new();
-
     private int _isEconomyPersistencePending;
 
-    private sealed class LockScope
+    private sealed record HeldScope(long Order, HeldScope? Parent)
     {
-        public bool IsActive = true;
+        public volatile bool Active = true;
     }
 
     /// <summary>
@@ -80,71 +65,97 @@ internal sealed class PlayerPersistence
             return true;
         }
 
-        var saved = await this.RunExclusiveAsync(
-            () => this._player.PersistenceContext.SaveChangesAsync(cancellationToken),
-            cancellationToken).ConfigureAwait(false);
-        if (saved)
+        return await this.RunExclusiveAsync(async () =>
         {
-            this.IsEconomyPersistencePending = false;
-        }
+            var saved = await this._player.PersistenceContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            if (saved)
+            {
+                this.IsEconomyPersistencePending = false;
+            }
 
-        return saved;
+            return saved;
+        }, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Runs the given operation while holding this player's persistence lock, so that context
-    /// mutations and progress saves for the player never run concurrently.
-    /// </summary>
-    /// <typeparam name="T">The result type of the operation.</typeparam>
-    /// <param name="operation">The operation to run exclusively.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The result of the operation.</returns>
-    public async ValueTask<T> RunExclusiveAsync<T>(Func<ValueTask<T>> operation, CancellationToken cancellationToken = default)
+    internal static ValueTask<T> RunOrderedExclusiveAsync<T>(Player a, Player b, Func<ValueTask<T>> operation,
+        CancellationToken cancellationToken = default)
     {
-        if (this._lockScope.Value is { } existingScope && Volatile.Read(ref existingScope.IsActive))
+        if (ReferenceEquals(a, b))
+        {
+            return a.RunPersistenceExclusiveAsync(operation, cancellationToken);
+        }
+
+        var (first, second) = a.PlayerState.InstanceId < b.PlayerState.InstanceId ? (a, b) : (b, a);
+        return first.RunPersistenceExclusiveAsync(
+            () => second.RunPersistenceExclusiveAsync(operation, cancellationToken), cancellationToken);
+    }
+
+    internal static ValueTask RunOrderedExclusiveAsync(Player a, Player b, Func<ValueTask> operation,
+        CancellationToken cancellationToken = default)
+        => DiscardAsync(RunOrderedExclusiveAsync(a, b, () => CompleteAsync(operation), cancellationToken));
+
+    public async ValueTask<T> RunExclusiveAsync<T>(Func<ValueTask<T>> operation,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var order = this._player.PlayerState.InstanceId;
+        var parent = Held.Value;
+        if (IsHeldOrCheckOrder(parent, order))
         {
             return await operation().ConfigureAwait(false);
         }
 
-        using var l = await this._lock.LockAsync(cancellationToken).ConfigureAwait(false);
-        var scope = new LockScope();
-        this._lockScope.Value = scope;
+        using var lease = await this._lock.LockAsync(cancellationToken).ConfigureAwait(false);
+        var scope = new HeldScope(order, parent);
+        Held.Value = scope;
         try
         {
             return await operation().ConfigureAwait(false);
         }
         finally
         {
-            Volatile.Write(ref scope.IsActive, false);
-            this._lockScope.Value = null;
+            scope.Active = false;
+            Held.Value = parent;
         }
     }
 
-    /// <summary>
-    /// Runs the given operation while holding this player's persistence lock.
-    /// </summary>
-    /// <param name="operation">The operation to run exclusively.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>A value task which completes when the operation completed.</returns>
-    public async ValueTask RunExclusiveAsync(Func<ValueTask> operation, CancellationToken cancellationToken = default)
+    public ValueTask RunExclusiveAsync(Func<ValueTask> operation, CancellationToken cancellationToken = default)
+        => DiscardAsync(this.RunExclusiveAsync(() => CompleteAsync(operation), cancellationToken));
+
+    private static bool IsHeldOrCheckOrder(HeldScope? scope, long requested)
     {
-        if (this._lockScope.Value is { } existingScope && Volatile.Read(ref existingScope.IsActive))
+        long greatest = 0;
+        for (; scope is not null; scope = scope.Parent)
         {
-            await operation().ConfigureAwait(false);
-            return;
+            if (!scope.Active)
+            {
+                continue;
+            }
+
+            if (scope.Order == requested)
+            {
+                return true;
+            }
+
+            greatest = Math.Max(greatest, scope.Order);
         }
 
-        using var l = await this._lock.LockAsync(cancellationToken).ConfigureAwait(false);
-        var scope = new LockScope();
-        this._lockScope.Value = scope;
-        try
+        if (requested < greatest)
         {
-            await operation().ConfigureAwait(false);
+            throw new InvalidOperationException($"Persistence scope {requested} cannot follow {greatest}.");
         }
-        finally
-        {
-            Volatile.Write(ref scope.IsActive, false);
-            this._lockScope.Value = null;
-        }
+
+        return false;
+    }
+
+    private static async ValueTask<bool> CompleteAsync(Func<ValueTask> operation)
+    {
+        await operation().ConfigureAwait(false);
+        return true;
+    }
+
+    private static async ValueTask DiscardAsync(ValueTask<bool> operation)
+    {
+        await operation.ConfigureAwait(false);
     }
 }

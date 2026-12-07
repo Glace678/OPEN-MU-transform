@@ -18,8 +18,20 @@ public class TradeButtonAction : BaseTradeAction
     /// </summary>
     /// <param name="trader">The trader.</param>
     /// <param name="tradeButtonState">The new state of the trade button.</param>
-    public async ValueTask TradeButtonChangedAsync(ITrader trader, TradeButtonState tradeButtonState)
+    public ValueTask TradeButtonChangedAsync(ITrader trader, TradeButtonState tradeButtonState)
     {
+        var participant = trader.TradingPartner;
+        return TradeParticipants.RunAsync(trader, participant,
+            () => this.ApplyAsync(trader, tradeButtonState, participant));
+    }
+
+    private async ValueTask ApplyAsync(ITrader trader, TradeButtonState tradeButtonState, ITrader? participant)
+    {
+        if (!ReferenceEquals(trader.TradingPartner, participant))
+        {
+            return;
+        }
+
         using var loggerScope = (trader as Player)?.Logger.BeginScope(this.GetType());
         if (trader.BackupInventory is null || trader.TradingPartner?.BackupInventory is null)
         {
@@ -72,7 +84,12 @@ public class TradeButtonAction : BaseTradeAction
 
     private static bool CanCreditTradeMoney(ITrader trader, int incomingMoney)
     {
-        if (incomingMoney <= 0 || trader is not Player player)
+        if (incomingMoney < 0)
+        {
+            return false;
+        }
+
+        if (incomingMoney == 0 || trader is not Player player)
         {
             return true;
         }
@@ -135,116 +152,100 @@ public class TradeButtonAction : BaseTradeAction
             return TradeResult.Cancelled;
         }
 
-        using var itemContext = trader.GameContext.PersistenceContextProvider.CreateNewTradeContext();
-        var traderItems = trader.TemporaryStorage!.Items.ToList();
-        var tradePartnerItems = tradingPartner.TemporaryStorage!.Items.ToList();
-        this.AttachItemsToPersistenceContext(traderItems, itemContext);
-        this.AttachItemsToPersistenceContext(tradePartnerItems, itemContext);
+        var result = await this.SettleAsync(trader, tradingPartner).ConfigureAwait(false);
+        context.Allowed = partnerContext.Allowed = result == TradeResult.Success;
+        return result;
+    }
 
-        if (!await TryAddItemsOfTradingPartnerAsync(trader).ConfigureAwait(false)
-            || !await TryAddItemsOfTradingPartnerAsync(tradingPartner).ConfigureAwait(false))
-        {
-            // TODO: Maybe notify which player has the full inventory.
-            await this.SendMessageAsync(trader, nameof(PlayerMessage.InventoryFull)).ConfigureAwait(false);
-            await this.SendMessageAsync(tradingPartner, nameof(PlayerMessage.InventoryFull)).ConfigureAwait(false);
-            return TradeResult.FailedByFullInventory;
-        }
-
-        // The offered zen of each trader is already deducted (held in escrow). Verify
-        // that crediting the partner's zen cannot exceed the money cap / overflow the
-        // int before we persist anything, instead of wrapping it with a raw "+=" later.
-        var traderIncoming = tradingPartner.TradingMoney;
-        var partnerIncoming = trader.TradingMoney;
-        if (!CanCreditTradeMoney(trader, traderIncoming) || !CanCreditTradeMoney(tradingPartner, partnerIncoming))
+    private async ValueTask<TradeResult> SettleAsync(ITrader trader, ITrader partner)
+    {
+        if (!CanCreditTradeMoney(trader, partner.TradingMoney) || !CanCreditTradeMoney(partner, trader.TradingMoney))
         {
             return TradeResult.Cancelled;
         }
 
-        var itemTransferCommitted = false;
+        var offered = trader.TemporaryStorage!.Items.ToList();
+        var received = partner.TemporaryStorage!.Items.ToList();
+        var sellerBalance = checked(trader.Money + partner.TradingMoney);
+        var buyerBalance = checked(partner.Money + trader.TradingMoney);
+        var detached = new List<(Item Item, IContext Context)>();
+        var attached = new List<(Item Item, IContext Context)>();
+        var committed = false;
         try
         {
-            this.DetachItemsFromPersistenceContext(traderItems, trader.PersistenceContext);
-            this.DetachItemsFromPersistenceContext(tradePartnerItems, tradingPartner.PersistenceContext);
-
-            // Compute the post-trade wallet balances WITHOUT mutating memory yet, and register both
-            // wallet rows on the trade context. The single SaveChanges below then commits the traded
-            // item transfer AND both money updates in ONE database transaction. If the commit throws,
-            // the whole transaction rolls back and memory was never touched, so the pre-commit cancel
-            // path restores everything cleanly - no torn ledger, no duplicate. Previously the money was
-            // persisted by two extra SaveProgress calls on the players' own (different) connections; a
-            // crash in that window left the items swapped in the DB while the zen never arrived.
-            var newTraderMoney = (int)((long)trader.Money + traderIncoming);
-            var newPartnerMoney = (int)((long)tradingPartner.Money + partnerIncoming);
-            await RegisterWalletBalanceAsync(itemContext, trader, newTraderMoney).ConfigureAwait(false);
-            await RegisterWalletBalanceAsync(itemContext, tradingPartner, newPartnerMoney).ConfigureAwait(false);
-
-            if (!await itemContext.SaveChangesAsync().ConfigureAwait(false))
+            using var ledger = trader.GameContext.PersistenceContextProvider.CreateNewTradeContext();
+            this.AttachItemsToPersistenceContext(offered, ledger);
+            this.AttachItemsToPersistenceContext(received, ledger);
+            if (!await TryAddItemsOfTradingPartnerAsync(trader).ConfigureAwait(false)
+                || !await TryAddItemsOfTradingPartnerAsync(partner).ConfigureAwait(false))
             {
-                await this.SendMessageAsync(trader, nameof(PlayerMessage.UnexpectedErrorDuringClosingTrade)).ConfigureAwait(false);
-                await this.SendMessageAsync(tradingPartner, nameof(PlayerMessage.UnexpectedErrorDuringClosingTrade)).ConfigureAwait(false);
-                context.Allowed = false;
-                partnerContext.Allowed = false;
-                (trader as Player)?.Logger.LogError(
-                    "Trade commit SaveChangesAsync returned false for {Trader} and {Partner}.", trader.Name,
-                    tradingPartner.Name);
+                return TradeResult.FailedByFullInventory;
+            }
+
+            MoveOwnership(offered, trader, partner, detached, attached);
+            MoveOwnership(received, partner, trader, detached, attached);
+            await RegisterWalletBalanceAsync(ledger, trader, sellerBalance).ConfigureAwait(false);
+            await RegisterWalletBalanceAsync(ledger, partner, buyerBalance).ConfigureAwait(false);
+            committed = await ledger.SaveChangesAsync().ConfigureAwait(false);
+            if (!committed)
+            {
+                await this.ReportFailedCommitAsync(trader, partner).ConfigureAwait(false);
                 return TradeResult.Cancelled;
             }
 
-            // The item transfer AND both wallets are now durably committed in a single transaction.
-            // From this point on the in-memory state must not be rolled back from the trade backups,
-            // otherwise memory would disagree with the database and the committed items could be
-            // duplicated (see 25-01).
-            itemTransferCommitted = true;
-
-            // Mirror the settled balances into memory. This also marks the players' own contexts,
-            // which re-write the same value on their next periodic save.
-            trader.Money = newTraderMoney;
-            tradingPartner.Money = newPartnerMoney;
-
-            this.AttachItemsToPersistenceContext(traderItems, tradingPartner.PersistenceContext);
-            this.AttachItemsToPersistenceContext(tradePartnerItems, trader.PersistenceContext);
-
-            await tradingPartner.InvokeViewPlugInAsync<IChangeTradeButtonStatePlugIn>(
-                p => p.ChangeTradeButtonStateAsync(TradeButtonState.Checked)).ConfigureAwait(false);
-            this.ResetTradeState(tradingPartner);
+            // Disarm disconnect rollback before calling views or plug-ins which may throw.
+            trader.BackupInventory = null;
+            partner.BackupInventory = null;
+            trader.Money = sellerBalance;
+            partner.Money = buyerBalance;
             this.ResetTradeState(trader);
-            this.CallPlugIn(traderItems, trader, tradingPartner);
-            this.CallPlugIn(tradePartnerItems, tradingPartner, trader);
+            this.ResetTradeState(partner);
+            await partner.InvokeViewPlugInAsync<IChangeTradeButtonStatePlugIn>(
+                p => p.ChangeTradeButtonStateAsync(TradeButtonState.Checked)).ConfigureAwait(false);
             FinishedTrades.Add(1);
+            this.CallPlugIn(offered, trader, partner);
+            this.CallPlugIn(received, partner, trader);
             return TradeResult.Success;
         }
-        catch (Exception exception)
+        catch (Exception error)
         {
-            if (itemTransferCommitted)
+            trader.Logger.LogError(error, "Trade settlement failed; committed={Committed}", committed);
+            if (committed)
             {
-                // The item transfer and both wallets already reached the database in one transaction.
-                // Restoring the in-memory backups now would desync memory from the database and duplicate
-                // items, so we keep the settled result and only clear the trade UI state. This needs
-                // manual attention.
-                (trader as Player)?.Logger.LogCritical(
-                    exception,
-                    "Trade settlement could not be fully completed for {trader} and {partner} after the atomic commit; in-memory state is kept consistent with the committed result.",
-                    trader.Name,
-                    tradingPartner.Name);
-                await this.SendMessageAsync(trader, nameof(PlayerMessage.UnexpectedErrorDuringClosingTrade)).ConfigureAwait(false);
-                await this.SendMessageAsync(tradingPartner, nameof(PlayerMessage.UnexpectedErrorDuringClosingTrade)).ConfigureAwait(false);
-                this.ResetTradeState(tradingPartner);
-                this.ResetTradeState(trader);
-                context.Allowed = false;
-                partnerContext.Allowed = false;
-                FinishedTrades.Add(1);
                 return TradeResult.Success;
             }
 
-            // Pre-commit failure: nothing was persisted yet (items + money rolled back together), so
-            // cancelling and restoring backups is safe. Memory was never mutated either.
-            await this.SendMessageAsync(trader, nameof(PlayerMessage.UnexpectedErrorDuringClosingTrade)).ConfigureAwait(false);
-            await this.SendMessageAsync(tradingPartner, nameof(PlayerMessage.UnexpectedErrorDuringClosingTrade)).ConfigureAwait(false);
-            context.Allowed = false;
-            partnerContext.Allowed = false;
-            (trader as Player)?.Logger.LogError(exception,
-                $"An unexpected error occured during closing the trade. trader: {trader.Name}, partner:{tradingPartner.Name}");
+            await this.ReportFailedCommitAsync(trader, partner).ConfigureAwait(false);
             return TradeResult.Cancelled;
+        }
+        finally
+        {
+            if (!committed)
+            {
+                attached.ForEach(entry => entry.Context.Detach(entry.Item));
+                detached.ForEach(entry => entry.Context.Attach(entry.Item));
+            }
+        }
+    }
+
+    private async ValueTask ReportFailedCommitAsync(ITrader a, ITrader b)
+    {
+        await this.SendMessageAsync(a, nameof(PlayerMessage.UnexpectedErrorDuringClosingTrade)).ConfigureAwait(false);
+        await this.SendMessageAsync(b, nameof(PlayerMessage.UnexpectedErrorDuringClosingTrade)).ConfigureAwait(false);
+    }
+
+    private static void MoveOwnership(IEnumerable<Item> items, ITrader source, ITrader destination,
+        List<(Item, IContext)> detached, List<(Item, IContext)> attached)
+    {
+        foreach (var item in items)
+        {
+            if (source.PersistenceContext.Detach(item))
+            {
+                detached.Add((item, source.PersistenceContext));
+            }
+
+            destination.PersistenceContext.Attach(item);
+            attached.Add((item, destination.PersistenceContext));
         }
     }
 
@@ -270,11 +271,4 @@ public class TradeButtonAction : BaseTradeAction
         }
     }
 
-    private void DetachItemsFromPersistenceContext(IEnumerable<Item> items, IContext itemContext)
-    {
-        foreach (var item in items)
-        {
-            itemContext.Detach(item);
-        }
-    }
 }

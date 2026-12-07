@@ -58,7 +58,7 @@ public class GuardianOptionCrafting : SimpleItemCraftingHandler
         foreach (var optionDefinition in item.Definition!.PossibleItemOptions.First(o => o.PossibleOptions.Any(
             p => p.OptionType == ItemOptionTypes.GuardianOption)).PossibleOptions)
         {
-            var optionLink = player.PersistenceContext.CreateNew<ItemOptionLink>();
+            var optionLink = CreateMixEntity<ItemOptionLink>(player);
             optionLink.ItemOption = optionDefinition;
             item.ItemOptions.Add(optionLink);
         }

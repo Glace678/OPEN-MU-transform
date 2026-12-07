@@ -15,8 +15,20 @@ public class TradeCancelAction : BaseTradeAction
     /// Cancels the trade.
     /// </summary>
     /// <param name="trader">The trader.</param>
-    public async ValueTask CancelTradeAsync(ITrader trader)
+    public ValueTask CancelTradeAsync(ITrader trader)
     {
+        var participant = trader.TradingPartner;
+        return TradeParticipants.RunAsync(trader, participant,
+            () => this.ApplyAsync(trader, participant));
+    }
+
+    private async ValueTask ApplyAsync(ITrader trader, ITrader? participant)
+    {
+        if (!ReferenceEquals(trader.TradingPartner, participant))
+        {
+            return;
+        }
+
         using var loggerScope = (trader as Player)?.Logger.BeginScope(this.GetType());
         var tradingPartner = trader.TradingPartner;
         if (tradingPartner != null)

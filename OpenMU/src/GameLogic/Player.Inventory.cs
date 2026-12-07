@@ -289,7 +289,7 @@ public partial class Player
     /// <returns><c>True</c>, if the transfer succeeded; otherwise, <c>false</c>.</returns>
     internal bool TryTransferVaultMoney(int value, bool depositToVault)
     {
-        if (value < 0)
+        if (value < 0 || (this.IsVaultLocked && !depositToVault))
         {
             return false;
         }

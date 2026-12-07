@@ -23,7 +23,7 @@ using MUnique.OpenMU.PlugIns;
     ResourceType = typeof(PlugInResources))]
 [Guid("F5B72F91-9651-433D-AC23-5898B950A09B")]
 [BelongsToGroup(StoreHandlerGroupPlugIn.GroupKey)]
-internal class PlayerShopBuyRequestPacketHandlerPlugIn : ISubPacketHandlerPlugIn
+internal class PlayerShopBuyRequestPacketHandlerPlugIn : ISubPacketHandlerPlugIn, ICoordinatesParticipants
 {
     private readonly BuyRequestAction _buyAction = new();
 

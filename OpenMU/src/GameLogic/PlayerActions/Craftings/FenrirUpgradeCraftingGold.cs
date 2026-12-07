@@ -216,7 +216,7 @@ public class FenrirUpgradeCraftingGold : BaseItemCraftingHandler
 
         foreach (var option in fenrirOptions)
         {
-            var optionLink = player.PersistenceContext.CreateNew<ItemOptionLink>();
+            var optionLink = CreateMixEntity<ItemOptionLink>(player);
             optionLink.ItemOption = option;
             fenrir.ItemOptions.Add(optionLink);
         }
