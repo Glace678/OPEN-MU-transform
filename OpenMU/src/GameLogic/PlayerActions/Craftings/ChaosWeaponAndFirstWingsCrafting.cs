@@ -32,7 +32,7 @@ public class ChaosWeaponAndFirstWingsCrafting : SimpleItemCraftingHandler
             int i = Rand.NextInt(0, 3);
             if (Rand.NextRandomBool((successRate / 5) + (4 * (i + 1))))
             {
-                var link = player.PersistenceContext.CreateNew<ItemOptionLink>();
+                var link = CreateMixEntity<ItemOptionLink>(player);
                 link.ItemOption = option.PossibleOptions.First();
                 link.Level = 3 - i;
                 resultItem.ItemOptions.Add(link);
@@ -48,7 +48,7 @@ public class ChaosWeaponAndFirstWingsCrafting : SimpleItemCraftingHandler
                     o.PossibleOptions.Any(po => po.OptionType == ItemOptionTypes.Luck))
                 is { } luck)
         {
-            var luckOption = player.PersistenceContext.CreateNew<ItemOptionLink>();
+            var luckOption = CreateMixEntity<ItemOptionLink>(player);
             luckOption.ItemOption = luck.PossibleOptions.First();
             resultItem.ItemOptions.Add(luckOption);
         }

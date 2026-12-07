@@ -204,7 +204,7 @@ public class SimpleItemCraftingHandler : BaseItemCraftingHandler
                 j < optionDefinition.MaximumOptionsPerItem && Rand.NextRandomBool(this._settings.ResultItemExcellentOptionChance);
                 j++)
             {
-                var link = player.PersistenceContext.CreateNew<ItemOptionLink>();
+                var link = CreateMixEntity<ItemOptionLink>(player);
                 link.ItemOption = optionDefinition.PossibleOptions
                     .Except(resultItem.ItemOptions.Select(io => io.ItemOption)).SelectRandom();
                 resultItem.ItemOptions.Add(link);
@@ -240,7 +240,7 @@ public class SimpleItemCraftingHandler : BaseItemCraftingHandler
                     o.PossibleOptions.Any(po => po.OptionType == ItemOptionTypes.Luck))
                 is { } luck)
         {
-            var luckOption = player.PersistenceContext.CreateNew<ItemOptionLink>();
+            var luckOption = CreateMixEntity<ItemOptionLink>(player);
             luckOption.ItemOption = luck.PossibleOptions.First();
             resultItem.ItemOptions.Add(luckOption);
         }
@@ -270,7 +270,7 @@ public class SimpleItemCraftingHandler : BaseItemCraftingHandler
         for (int i = 0; i < resultItemCount; i++)
         {
             // Create new Item
-            var resultItem = player.PersistenceContext.CreateNew<Item>();
+            var resultItem = CreateMixEntity<Item>(player);
             resultItem.Definition = craftingResultItem.ItemDefinition
                 ?? throw Error.NotInitializedProperty(craftingResultItem, nameof(craftingResultItem.ItemDefinition));
             resultItem.Level = resultItem.Definition.Group == ItemConstants.Fruits.Group

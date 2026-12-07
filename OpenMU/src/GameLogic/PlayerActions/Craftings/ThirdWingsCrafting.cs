@@ -38,7 +38,7 @@ public class ThirdWingsCrafting : SimpleItemCraftingHandler
 
             if (Rand.NextRandomBool(chance1))
             {
-                var link = player.PersistenceContext.CreateNew<ItemOptionLink>();
+                var link = CreateMixEntity<ItemOptionLink>(player);
                 link.Level = level;
                 (int chance2, int type) = Rand.NextRandomBool()
                     ? (40, 1)
@@ -74,7 +74,7 @@ public class ThirdWingsCrafting : SimpleItemCraftingHandler
 
             if (Rand.NextRandomBool(chance))
             {
-                var link = player.PersistenceContext.CreateNew<ItemOptionLink>();
+                var link = CreateMixEntity<ItemOptionLink>(player);
                 link.ItemOption = wingOption.PossibleOptions.ElementAt(type);
                 resultItem.ItemOptions.Add(link);
             }

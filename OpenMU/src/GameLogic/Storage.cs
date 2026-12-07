@@ -4,6 +4,8 @@
 
 namespace MUnique.OpenMU.GameLogic;
 
+using MUnique.OpenMU.Persistence;
+
 using MUnique.OpenMU.DataModel.Configuration.Items;
 
 /// <summary>
@@ -224,10 +226,29 @@ public class Storage : IStorage
         }
     }
 
+    internal static (byte Width, byte Height) GetFootprint(Item item)
+    {
+        if (item.Definition is not { } definition)
+        {
+            return (0, 0);
+        }
+
+        // Unpersisted legacy objects can omit both dimensions. Reserve a real cell, never a zero-area box.
+        return definition.Width == 0 && definition.Height == 0 && item.GetId() == Guid.Empty
+            ? ((byte)1, (byte)1)
+            : (definition.Width, definition.Height);
+    }
+
     /// <inheritdoc/>
     public byte? CheckInvSpace(Item item)
     {
         item.ThrowNotInitializedProperty(item.Definition is null, nameof(item.Definition));
+
+        var (width, height) = GetFootprint(item);
+        if (width == 0 || height == 0)
+        {
+            return null;
+        }
 
         // Find free Space in the Inventory and return the slot where the Item can be placed
         // Check every slot if it fits
@@ -235,7 +256,7 @@ public class Storage : IStorage
         {
             for (byte column = 0; column < InventoryConstants.RowSize; column++)
             {
-                if (this.FitsInside(row, column, item.Definition.Width, item.Definition.Height))
+                if (this.FitsInside(row, column, width, height))
                 {
                     return (byte)((row * InventoryConstants.RowSize) + column + this._boxOffset + this._slotOffset);
                 }
@@ -256,21 +277,24 @@ public class Storage : IStorage
     /// <inheritdoc/>
     public async ValueTask<bool> TryTakeAllAsync(IStorage anotherStorage)
     {
+        if (ReferenceEquals(this, anotherStorage))
+        {
+            return true;
+        }
+
         var completed = false;
-        var itemsWithSlots = anotherStorage.Items.Select(item => (item.ItemSlot, Item: item)).ToList();
-        var movedItems = new List<(byte ItemSlot, Item Item)>(itemsWithSlots.Count);
+        var plan = anotherStorage.Items.Select(item => (item.ItemSlot, Item: item)).ToArray();
+        var attempted = new List<(byte Slot, Item Item)>();
         try
         {
-            foreach (var item in itemsWithSlots)
+            foreach (var entry in plan)
             {
-                await anotherStorage.RemoveItemAsync(item.Item).ConfigureAwait(false);
-                if (!await this.AddItemAsync(item.Item).ConfigureAwait(false))
+                attempted.Add(entry);
+                await anotherStorage.RemoveItemAsync(entry.Item).ConfigureAwait(false);
+                if (!await this.AddItemAsync(entry.Item).ConfigureAwait(false))
                 {
-                    await anotherStorage.AddItemAsync(item.ItemSlot, item.Item).ConfigureAwait(false);
                     return false;
                 }
-
-                movedItems.Add(item);
             }
 
             completed = true;
@@ -280,12 +304,25 @@ public class Storage : IStorage
         {
             if (!completed)
             {
-                for (var i = movedItems.Count - 1; i >= 0; i--)
-                {
-                    var moved = movedItems[i];
-                    await this.RemoveItemAsync(moved.Item).ConfigureAwait(false);
-                    await anotherStorage.AddItemAsync(moved.ItemSlot, moved.Item).ConfigureAwait(false);
-                }
+                await this.RollBackBulkMoveAsync(anotherStorage, attempted).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async ValueTask RollBackBulkMoveAsync(IStorage source, List<(byte Slot, Item Item)> attempted)
+    {
+        for (var i = attempted.Count - 1; i >= 0; i--)
+        {
+            var (slot, item) = attempted[i];
+            if (this.Items.Contains(item))
+            {
+                await this.RemoveItemAsync(item).ConfigureAwait(false);
+            }
+
+            if (!ReferenceEquals(source.GetItem(slot), item)
+                && !await source.AddItemAsync(slot, item).ConfigureAwait(false))
+            {
+                throw new InvalidOperationException("Bulk move could not restore an original slot.");
             }
         }
     }
@@ -400,10 +437,12 @@ public class Storage : IStorage
     {
         item.ThrowNotInitializedProperty(item.Definition is null, nameof(item.Definition));
 
+        var (width, height) = GetFootprint(item);
         // slot is a storage-relative index (caller subtracted _slotOffset); a
         // derived storage could pass an out-of-range value, so bound it before
         // indexing the fixed-size array.
-        if (slot >= this.ItemArray.Length)
+        if (slot >= this.ItemArray.Length
+            || (slot >= this._boxOffset && (width == 0 || height == 0)))
         {
             return false;
         }
@@ -426,8 +465,7 @@ public class Storage : IStorage
 
         var columnIndex = this.GetColumnIndex(slot);
         var rowIndex = this.GetRowIndex(slot);
-        var itemDef = item.Definition;
-        if (!this.FitsInside((byte)rowIndex, (byte)columnIndex, itemDef.Width, itemDef.Height))
+        if (!this.FitsInside((byte)rowIndex, (byte)columnIndex, width, height))
         {
             return false;
         }
@@ -457,9 +495,10 @@ public class Storage : IStorage
 
     private void SetItemUsedSlots(Item item, int columnIndex, int rowIndex, bool used = true)
     {
-        for (int r = rowIndex; r < rowIndex + item.Definition!.Height; r++)
+        var (width, height) = GetFootprint(item);
+        for (int r = rowIndex; r < rowIndex + height; r++)
         {
-            for (int c = columnIndex; c < columnIndex + item.Definition.Width; c++)
+            for (int c = columnIndex; c < columnIndex + width; c++)
             {
                 if (r < this._rows && c < InventoryConstants.RowSize)
                 {

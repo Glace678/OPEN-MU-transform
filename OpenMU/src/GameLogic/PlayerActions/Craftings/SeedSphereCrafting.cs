@@ -54,7 +54,7 @@ public class SeedSphereCrafting : SimpleItemCraftingHandler
                                  + (seed.Definition.Number - seedNumberStart)
                                  + (sphereLevel * seedTypes);
 
-        var result = player.PersistenceContext.CreateNew<Item>();
+        var result = CreateMixEntity<Item>(player);
         result.Definition = player.GameContext.Configuration.Items.Single(i => i.Number == resultSphereNumber && i.Group == 12);
         result.Level = seed.Level; // The level defines the kind of option
 

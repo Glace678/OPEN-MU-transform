@@ -103,4 +103,14 @@ public partial class Player
     public ValueTask RunPersistenceExclusiveAsync(Func<ValueTask> operation, CancellationToken cancellationToken =
         default)
         => this._persistence.RunExclusiveAsync(operation, cancellationToken);
+
+    /// <summary>Runs a two-player domain operation without reversing the persistence lock order.</summary>
+    public ValueTask RunWithParticipantAsync(Player other, Func<ValueTask> operation,
+        CancellationToken cancellationToken = default)
+        => PlayerPersistence.RunOrderedExclusiveAsync(this, other, operation, cancellationToken);
+
+    /// <summary>Runs a two-player domain operation returning its result.</summary>
+    public ValueTask<T> RunWithParticipantAsync<T>(Player other, Func<ValueTask<T>> operation,
+        CancellationToken cancellationToken = default)
+        => PlayerPersistence.RunOrderedExclusiveAsync(this, other, operation, cancellationToken);
 }

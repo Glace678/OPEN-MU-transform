@@ -24,3 +24,8 @@ public interface IPacketHandlerPlugInBase : IStrategyPlugIn<byte>
     /// <param name="packet">The packet which should be handled.</param>
     ValueTask HandlePacketAsync(Player player, Memory<byte> packet);
 }
+
+/// <summary>Resolves its participants before acquiring their ordered persistence scopes in the domain action.</summary>
+internal interface ICoordinatesParticipants
+{
+}

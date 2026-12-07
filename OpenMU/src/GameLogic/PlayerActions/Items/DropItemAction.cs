@@ -20,11 +20,14 @@ public class DropItemAction
     /// <param name="player">The player.</param>
     /// <param name="slot">The slot.</param>
     /// <param name="target">The target coordinates.</param>
-    public async ValueTask DropItemAsync(Player player, byte slot, Point target)
+    public ValueTask DropItemAsync(Player player, byte slot, Point target)
+        => player.RunPersistenceExclusiveAsync(() => this.DropFromSlotAsync(player, slot, target));
+
+    private async ValueTask DropFromSlotAsync(Player player, byte slot, Point target)
     {
         var item = player.Inventory?.GetItem(slot);
 
-        if (item is null
+        if (item?.Definition is null || player.BackupInventory is not null
             || player.PlayerState.CurrentState == PlayerState.TradeOpened
             || player.PlayerState.CurrentState == PlayerState.TradeButtonPressed
             || !(player.CurrentMap?.Terrain.WalkMap[target.X, target.Y] ?? false))
@@ -72,19 +75,53 @@ public class DropItemAction
             ? player.GetAsEnumerable()
             : player.Party?.PartyList.AsEnumerable() ?? player.GetAsEnumerable();
 
-        // we have to remove it from the inventory already here, so it gets saved without a storage.
-        await this.RemoveItemFromInventoryAsync(player, item).ConfigureAwait(false);
+        var inventory = player.Inventory!;
+        var slot = item.ItemSlot;
+        var map = player.CurrentMap!;
+        var detached = false;
+        var placed = false;
+        await inventory.RemoveItemAsync(item).ConfigureAwait(false);
+        try
+        {
+            if (!await player.SaveProgressAsync().ConfigureAwait(false))
+            {
+                return;
+            }
 
-        // We have to save here already. Otherwise, if the item got modified since last
-        // save point by the dropper, changes would not be saved by the picking up player!
-        await player.SaveProgressAsync().ConfigureAwait(false);
+            detached = player.PersistenceContext.Detach(item);
+            var drop = new DroppedItem(item, target, map, player, owners, detached);
+            try
+            {
+                await map.AddAsync(drop).ConfigureAwait(false);
+                placed = true;
+            }
+            finally
+            {
+                if (!placed)
+                {
+                    await drop.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            if (!placed)
+            {
+                if (detached)
+                {
+                    player.PersistenceContext.Attach(item);
+                }
 
-        // Some room for improvement: When the item is not persisted, we don't need to save.
-        // However, to check this in the right order, we need to extend IContext to
-        // give us this information.
-        var wasItemPersisted = player.PersistenceContext.Detach(item);
-        var droppedItem = new DroppedItem(item, target, player.CurrentMap!, player, owners, wasItemPersisted);
-        await player.CurrentMap!.AddAsync(droppedItem).ConfigureAwait(false);
+                player.IsEconomyPersistencePending = true;
+                if (!await inventory.AddItemAsync(slot, item).ConfigureAwait(false))
+                {
+                    throw new InvalidOperationException("Could not restore the dropped item to its original slot.");
+                }
+            }
+
+            await player.InvokeViewPlugInAsync<IItemDropResultPlugIn>(p => p.ItemDropResultAsync(slot, placed))
+                .ConfigureAwait(false);
+        }
     }
 
     private async ValueTask RemoveItemFromInventoryAsync(Player player, Item item)

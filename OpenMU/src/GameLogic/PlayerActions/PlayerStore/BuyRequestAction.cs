@@ -23,207 +23,157 @@ public class BuyRequestAction
     /// <param name="player">The player.</param>
     /// <param name="requestedPlayer">The requested player.</param>
     /// <param name="slot">The slot.</param>
-    public async ValueTask BuyItemAsync(Player player, Player requestedPlayer, byte slot)
+    public ValueTask BuyItemAsync(Player player, Player requestedPlayer, byte slot)
+        => player.RunWithParticipantAsync(requestedPlayer, () => this.BuyLockedAsync(player, requestedPlayer, slot));
+
+    private async ValueTask BuyLockedAsync(Player buyer, Player seller, byte slot)
     {
-        using var loggerScope = player.Logger.BeginScope(this.GetType());
-
-        // A player must not buy from their own shop: the money would only move between their own
-        // pockets while the item jumps out of the shop storage into the inventory, bypassing the
-        // "close the shop before taking items back" flow.
-        if (ReferenceEquals(player, requestedPlayer))
+        using var loggerScope = buyer.Logger.BeginScope(this.GetType());
+        var result = ValidateParticipants(buyer, seller, slot);
+        Item? sold = null;
+        if (result == ItemBuyResult.Success)
         {
-            player.Logger.LogWarning("Player {Character} tried to buy an item from their own shop.", player.SelectedCharacter?.Name);
-            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
-                requestedPlayer, ItemBuyResult.NameMismatchOrPriceMissing, null)).ConfigureAwait(false);
+            using (await seller.ShopStorage!.StoreLock.LockAsync().ConfigureAwait(false))
+            {
+                (result, sold) = await SettleAsync(buyer, seller, slot).ConfigureAwait(false);
+            }
+        }
+
+        await buyer.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(
+            p => p.ShowResultAsync(seller, result, sold)).ConfigureAwait(false);
+        if (sold is null)
+        {
+            if (result == ItemBuyResult.MoneyOverflowOrNotEnoughSpace && seller.ShopStorage?.GetItem(slot) is { } item
+                && buyer.Inventory?.CheckInvSpace(item) is null)
+            {
+                await buyer.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.InventoryNotEnoughSpace))
+                    .ConfigureAwait(false);
+            }
+
             return;
         }
 
-        if (requestedPlayer.IsTemplatePlayer || player.IsTemplatePlayer)
+        await seller.InvokeViewPlugInAsync<IItemSoldByPlayerShopPlugIn>(
+            p => p.ItemSoldByPlayerShopAsync(slot, buyer)).ConfigureAwait(false);
+        await seller.InvokeViewPlugInAsync<IItemRemovedPlugIn>(p => p.RemoveItemAsync(slot)).ConfigureAwait(false);
+        buyer.GameContext.PlugInManager.GetPlugInPoint<IItemSoldToOtherPlayerPlugIn>()?.ItemSold(seller, sold, buyer);
+        if (!seller.ShopStorage!.Items.Any())
         {
-            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
-                requestedPlayer, ItemBuyResult.ItemBlock, null)).ConfigureAwait(false);
+            await this._closeStoreAction.CloseStoreAsync(seller).ConfigureAwait(false);
             return;
         }
 
-        if (!(requestedPlayer.ShopStorage?.StoreOpen ?? false))
+        await buyer.InvokeViewPlugInAsync<Views.PlayerShop.IShowShopItemListPlugIn>(
+            p => p.ShowShopItemListAsync(seller, true)).ConfigureAwait(false);
+    }
+
+    private static ItemBuyResult ValidateParticipants(Player buyer, Player seller, byte slot)
+    {
+        if (ReferenceEquals(buyer, seller))
         {
-            player.Logger.LogDebug("Store not open, Character {0}", requestedPlayer.SelectedCharacter?.Name);
-            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
-                requestedPlayer, ItemBuyResult.ShopNotOpened, null)).ConfigureAwait(false);
-            return;
+            return ItemBuyResult.NameMismatchOrPriceMissing;
         }
 
-        if (slot < InventoryConstants.FirstStoreItemSlotIndex)
+        if (buyer.IsTemplatePlayer || seller.IsTemplatePlayer || buyer.BackupInventory is not null
+            || seller.BackupInventory is not null)
         {
-            player.Logger.LogWarning("Store Slot too low: {0}, possible hacker", slot);
-            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
-                requestedPlayer, ItemBuyResult.InvalidShopSlot, null)).ConfigureAwait(false);
-            return;
+            return ItemBuyResult.ItemBlock;
         }
 
-        var item = requestedPlayer.ShopStorage.GetItem(slot);
-        if (item?.StorePrice is null)
+        if (seller.ShopStorage is not { StoreOpen: true })
         {
-            player.Logger.LogDebug("Item unavailable, Slot {0}", slot);
-            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
-                requestedPlayer, ItemBuyResult.NameMismatchOrPriceMissing, null)).ConfigureAwait(false);
-            return;
+            return ItemBuyResult.ShopNotOpened;
         }
 
-        // The authoritative price is read inside the store lock below. Reading it here and
-        // using it for the money deduction would race with the seller changing the price (TOCTOU).
+        return slot < InventoryConstants.FirstStoreItemSlotIndex
+            ? ItemBuyResult.InvalidShopSlot : ItemBuyResult.Success;
+    }
 
-        // Check Inv Space
-        var freeslot = player.Inventory?.CheckInvSpace(item);
-        if (freeslot is null)
+    private static async ValueTask<(ItemBuyResult, Item?)> SettleAsync(Player buyer, Player seller, byte slot)
+    {
+        if (seller.ShopStorage is not { StoreOpen: true } shop)
         {
-            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
-                requestedPlayer, ItemBuyResult.MoneyOverflowOrNotEnoughSpace, null)).ConfigureAwait(false);
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.InventoryNotEnoughSpace)).ConfigureAwait(false);
-            return;
+            return (ItemBuyResult.ShopNotOpened, null);
         }
 
-        bool itemSold = false;
-        using (await requestedPlayer.ShopStorage.StoreLock.LockAsync())
+        if (shop.GetItem(slot) is not { StorePrice: int price } item || price < 0)
         {
-            if (!requestedPlayer.ShopStorage.StoreOpen)
+            return (ItemBuyResult.NameMismatchOrPriceMissing, null);
+        }
+
+        if (buyer.Inventory?.CheckInvSpace(item) is not { } freeSlot
+            || (long)seller.Money + price > seller.GameContext.Configuration.MaximumInventoryMoney)
+        {
+            return (ItemBuyResult.MoneyOverflowOrNotEnoughSpace, null);
+        }
+
+        if (!buyer.TryRemoveMoney(price))
+        {
+            return (ItemBuyResult.LackOfMoney, null);
+        }
+
+        if (!seller.TryAddMoney(price))
+        {
+            buyer.TryAddMoney(price);
+            return (ItemBuyResult.MoneyOverflowOrNotEnoughSpace, null);
+        }
+
+        var sale = new Purchase(buyer, seller, item, slot, freeSlot, price);
+        if (!await TransferAsync(sale).ConfigureAwait(false))
+        {
+            return (ItemBuyResult.ItemBlock, null);
+        }
+
+        await SavePlayerAfterPurchaseAsync(buyer).ConfigureAwait(false);
+        await SavePlayerAfterPurchaseAsync(seller).ConfigureAwait(false);
+        return (ItemBuyResult.Success, item);
+    }
+
+    private static async ValueTask<bool> TransferAsync(Purchase sale)
+    {
+        var (buyer, seller, item, originalSlot, destination, price) = sale;
+        var detached = false;
+        var committed = false;
+        try
+        {
+            using var ledger = seller.GameContext.PersistenceContextProvider.CreateNewTradeContext();
+            ledger.Attach(item);
+            await seller.ShopStorage!.RemoveItemAsync(item).ConfigureAwait(false);
+            item.StorePrice = null;
+            if (!await buyer.Inventory!.AddItemAsync(destination, item).ConfigureAwait(false))
             {
-                player.Logger.LogDebug("Store not open anymore, Character {0}", requestedPlayer.SelectedCharacter?.Name);
-                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
-                    requestedPlayer, ItemBuyResult.ShopNotOpened, null)).ConfigureAwait(false);
-                return;
+                return false;
             }
 
-            item = requestedPlayer.ShopStorage.GetItem(slot);
-            if (item?.StorePrice is not { } itemPrice)
+            detached = seller.PersistenceContext.Detach(item);
+            buyer.PersistenceContext.Attach(item);
+            await RegisterWalletBalanceAsync(ledger, buyer, buyer.Money).ConfigureAwait(false);
+            await RegisterWalletBalanceAsync(ledger, seller, seller.Money).ConfigureAwait(false);
+            committed = await ledger.SaveChangesAsync().ConfigureAwait(false);
+            return committed;
+        }
+        catch (Exception error)
+        {
+            buyer.Logger.LogError(error, "Could not commit the shop transfer at slot {Slot}.", originalSlot);
+            return false;
+        }
+        finally
+        {
+            if (!committed)
             {
-                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
-                    requestedPlayer, ItemBuyResult.NameMismatchOrPriceMissing, null)).ConfigureAwait(false);
-                return;
-            }
-
-            // Re-check buyer inventory space inside StoreLock before touching money or shop items.
-            var lockedFreeSlot = player.Inventory?.CheckInvSpace(item);
-            if (lockedFreeSlot is null || player.Inventory is null)
-            {
-                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
-                    requestedPlayer, ItemBuyResult.MoneyOverflowOrNotEnoughSpace, null)).ConfigureAwait(false);
-                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.InventoryNotEnoughSpace)).ConfigureAwait(false);
-                return;
-            }
-
-            // Re-check the money against the price read inside the lock.
-            if (player.Money < itemPrice)
-            {
-                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
-                    requestedPlayer, ItemBuyResult.LackOfMoney, null)).ConfigureAwait(false);
-                return;
-            }
-
-            player.Logger.LogDebug("BuyRequest, Item Price: {0}", itemPrice);
-            if (!player.TryRemoveMoney(itemPrice))
-            {
-                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
-                    requestedPlayer, ItemBuyResult.LackOfMoney, null)).ConfigureAwait(false);
-                return;
-            }
-
-            if (!requestedPlayer.TryAddMoney(itemPrice))
-            {
-                // Seller cannot receive the zen (cap reached): refund and abort before touching the item.
-                player.TryAddMoney(itemPrice);
-                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
-                    requestedPlayer, ItemBuyResult.MoneyOverflowOrNotEnoughSpace, null)).ConfigureAwait(false);
-                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.SellerInventoryFull)).ConfigureAwait(false);
-                return;
-            }
-
-            var addedToBuyer = false;
-            var detachedFromSeller = false;
-            var tradeCommitted = false;
-            try
-            {
-                using var itemContext = requestedPlayer.GameContext.PersistenceContextProvider.CreateNewTradeContext();
-                itemContext.Attach(item);
-                await requestedPlayer.ShopStorage.RemoveItemAsync(item).ConfigureAwait(false);
-
-                item.ItemSlot = lockedFreeSlot.Value;
-                item.StorePrice = null;
-
-                addedToBuyer = await player.Inventory.AddItemAsync(item).ConfigureAwait(false);
-                if (!addedToBuyer)
+                var moved = ReferenceEquals(buyer.Inventory!.GetItem(destination), item);
+                if (moved)
                 {
-                    await RollbackFailedPurchaseAsync(player, requestedPlayer, item, slot, itemPrice, addedToBuyer,
-                        detachedFromSeller).ConfigureAwait(false);
-                    await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
-                        requestedPlayer, ItemBuyResult.MoneyOverflowOrNotEnoughSpace, null)).ConfigureAwait(false);
-                    await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.InventoryNotEnoughSpace)).ConfigureAwait(false);
-                    return;
+                    buyer.PersistenceContext.Detach(item);
                 }
 
-                detachedFromSeller = requestedPlayer.PersistenceContext.Detach(item);
-
-                // Register both wallet balances on the trade context so the single SaveChanges below
-                // commits the item transfer AND the buyer deduction + seller credit atomically in one DB
-                // transaction.
-                await RegisterWalletBalanceAsync(itemContext, player, player.Money).ConfigureAwait(false);
-                await RegisterWalletBalanceAsync(itemContext, requestedPlayer, requestedPlayer.Money).ConfigureAwait(false);
-
-                tradeCommitted = await itemContext.SaveChangesAsync().ConfigureAwait(false);
-                if (!tradeCommitted)
-                {
-                    await RollbackFailedPurchaseAsync(player, requestedPlayer, item, slot, itemPrice, addedToBuyer,
-                        detachedFromSeller).ConfigureAwait(false);
-                    await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
-                        requestedPlayer, ItemBuyResult.ItemBlock, null)).ConfigureAwait(false);
-                    return;
-                }
-            }
-            catch (Exception ex) when (!tradeCommitted)
-            {
-                player.Logger.LogError(ex,
-                    "Unexpected error while committing player store purchase of item {Item} from {Seller} to {Buyer}; rolling back.", item, requestedPlayer, player);
-                await RollbackFailedPurchaseAsync(player, requestedPlayer, item, slot, itemPrice, addedToBuyer,
-                    detachedFromSeller).ConfigureAwait(false);
-                await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
-                    requestedPlayer, ItemBuyResult.ItemBlock, null)).ConfigureAwait(false);
-                return;
-            }
-
-            player.PersistenceContext.Attach(item);
-
-            // Explicitly persist both players' own contexts. The wallet rows were already committed
-            // in the trade transaction above; this also flushes any other in-flight change and means
-            // the settlement does not rely on a later periodic save.
-            await SavePlayerAfterPurchaseAsync(player).ConfigureAwait(false);
-            await SavePlayerAfterPurchaseAsync(requestedPlayer).ConfigureAwait(false);
-
-            await requestedPlayer.InvokeViewPlugInAsync<IUpdateMoneyPlugIn>(p => p.UpdateMoneyAsync()).ConfigureAwait(false);
-            await requestedPlayer.InvokeViewPlugInAsync<IItemSoldByPlayerShopPlugIn>(p => p.ItemSoldByPlayerShopAsync(
-                slot, player)).ConfigureAwait(false);
-            await requestedPlayer.InvokeViewPlugInAsync<IItemRemovedPlugIn>(p => p.RemoveItemAsync(slot)).ConfigureAwait(false);
-            await player.InvokeViewPlugInAsync<IPlayerShopBuyRequestResultPlugIn>(p => p.ShowResultAsync(
-                requestedPlayer, ItemBuyResult.Success, item)).ConfigureAwait(false);
-            await player.InvokeViewPlugInAsync<IUpdateMoneyPlugIn>(p => p.UpdateMoneyAsync()).ConfigureAwait(false);
-            itemSold = true;
-
-            player.GameContext.PlugInManager.GetPlugInPoint<IItemSoldToOtherPlayerPlugIn>()?.ItemSold(requestedPlayer, item, player);
-        }
-
-        if (itemSold)
-        {
-            if (requestedPlayer.ShopStorage.Items.Any())
-            {
-                // this update may be sent to other players as well which are currently looking at the store
-                await player.InvokeViewPlugInAsync<Views.PlayerShop.IShowShopItemListPlugIn>(
-                    p => p.ShowShopItemListAsync(requestedPlayer, true)).ConfigureAwait(false);
-            }
-            else
-            {
-                await this._closeStoreAction.CloseStoreAsync(requestedPlayer).ConfigureAwait(false);
+                await RollbackFailedPurchaseAsync(buyer, seller, item, originalSlot, price, moved, detached)
+                    .ConfigureAwait(false);
             }
         }
     }
+
+    private sealed record Purchase(Player Buyer, Player Seller, Item Item, byte Slot, byte Destination, int Price);
 
     private static async ValueTask RegisterWalletBalanceAsync(IContext itemContext, Player player, int newMoney)
     {
@@ -263,7 +213,7 @@ public class BuyRequestAction
         item.StorePrice = itemPrice;
         item.ItemSlot = originalSlot;
 
-        if (seller.ShopStorage is { } shopStorage)
+        if (seller.ShopStorage is { } shopStorage && !ReferenceEquals(shopStorage.GetItem(originalSlot), item))
         {
             var restored = shopStorage is ShopStorage concreteShopStorage
                 ? await concreteShopStorage.RestoreItemInternalAsync(originalSlot, item).ConfigureAwait(false)

@@ -17,9 +17,12 @@ public class TradeRequestAction
     /// <param name="player">The player who requests the trade.</param>
     /// <param name="partner">The partner which will be requested.</param>
     /// <returns>The success of sending the request to the <paramref name="partner"/>.</returns>
-    public async ValueTask<bool> RequestTradeAsync(ITrader player, ITrader partner)
+    public ValueTask<bool> RequestTradeAsync(ITrader player, ITrader partner)
+        => TradeParticipants.RunAsync(player, partner, () => RequestCoreAsync(player, partner));
+
+    private static async ValueTask<bool> RequestCoreAsync(ITrader player, ITrader partner)
     {
-        if (player.IsTemplatePlayer || partner.IsTemplatePlayer)
+        if (ReferenceEquals(player, partner) || player.IsTemplatePlayer || partner.IsTemplatePlayer)
         {
             player.Logger.LogWarning("This or the requested player is template player, cannot trade.");
             return false;

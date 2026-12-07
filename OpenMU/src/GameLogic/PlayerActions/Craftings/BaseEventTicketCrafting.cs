@@ -105,7 +105,7 @@ public abstract class BaseEventTicketCrafting : BaseItemCraftingHandler
     protected override async ValueTask<List<Item>> CreateOrModifyResultItemsAsync(
         IList<CraftingRequiredItemLink> requiredItems, Player player, byte socketIndex, byte successRate)
     {
-        var item = player.PersistenceContext.CreateNew<Item>();
+        var item = CreateMixEntity<Item>(player);
         item.Definition = player.GameContext.Configuration.Items.First(i => i.Name.ValueInNeutralLanguage == this._resultItemName);
         item.Level = this.GetEventLevel(requiredItems);
         item.Durability = 1;

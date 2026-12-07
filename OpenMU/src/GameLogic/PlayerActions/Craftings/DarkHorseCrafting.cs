@@ -31,7 +31,7 @@ public class DarkHorseCrafting : SimpleItemCraftingHandler
         {
             foreach (var option in horseOptions.PossibleOptions)
             {
-                var link = player.PersistenceContext.CreateNew<ItemOptionLink>();
+                var link = CreateMixEntity<ItemOptionLink>(player);
                 link.ItemOption = option;
                 resultItem.ItemOptions.Add(link);
             }

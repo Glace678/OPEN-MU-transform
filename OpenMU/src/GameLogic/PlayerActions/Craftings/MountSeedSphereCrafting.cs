@@ -105,7 +105,7 @@ public class MountSeedSphereCrafting : SimpleItemCraftingHandler
 
         seedSphere.ThrowNotInitializedProperty(seedSphere.Definition is null, nameof(seedSphere.Definition));
 
-        var sphereOption = player.PersistenceContext.CreateNew<ItemOptionLink>();
+        var sphereOption = CreateMixEntity<ItemOptionLink>(player);
         sphereOption.ItemOption = seedSphere.Definition.PossibleItemOptions
             .SelectMany(o => o.PossibleOptions)
             .Single(o => o.OptionType == ItemOptionTypes.SocketOption
@@ -120,7 +120,7 @@ public class MountSeedSphereCrafting : SimpleItemCraftingHandler
             && Rand.NextRandomBool(30)
             && this.GetPossibleBonusOption(socketItem) is { } bonusOption)
         {
-            var bonusOptionLink = player.PersistenceContext.CreateNew<ItemOptionLink>();
+            var bonusOptionLink = CreateMixEntity<ItemOptionLink>(player);
             bonusOptionLink.ItemOption = bonusOption;
             socketItem.ItemOptions.Add(bonusOptionLink);
         }

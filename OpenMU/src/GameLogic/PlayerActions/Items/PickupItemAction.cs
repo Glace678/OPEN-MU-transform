@@ -79,7 +79,7 @@ public class PickupItemAction
 
     private static bool CanPickup(Player player, ILocateable droppedLocateable)
     {
-        if (!player.IsAlive)
+        if (!player.IsAlive || player.BackupInventory is not null)
         {
             return false;
         }
@@ -125,7 +125,7 @@ public class PickupItemAction
 
     private static async ValueTask<(bool Success, Item? StackTarget)> TryPickupItemAsync(Player player, DroppedItem droppedItem)
     {
-        if (!CanPickup(player, droppedItem))
+        if (droppedItem.Item.Definition is null || player.Inventory is null || !CanPickup(player, droppedItem))
         {
             return (false, null);
         }
@@ -144,8 +144,10 @@ public class PickupItemAction
             return (false, null);
         }
 
-        var slot = player.Inventory?.CheckInvSpace(droppedItem.Item);
-        if (slot < InventoryConstants.EquippableSlotsCount)
+        var slot = player.Inventory.CheckInvSpace(droppedItem.Item);
+        var canStack = droppedItem.Item.IsStackable()
+            && player.Inventory.Items.Any(i => i.CanCompletelyStackOn(droppedItem.Item));
+        if (!canStack && (slot is null || slot < InventoryConstants.EquippableSlotsCount))
         {
             return (false, null);
         }

@@ -165,7 +165,7 @@ public class RefineStoneCrafting : SimpleItemCraftingHandler
         {
             if (Rand.NextRandomBool(chance))
             {
-                var refineStone = player.PersistenceContext.CreateNew<Item>();
+                var refineStone = CreateMixEntity<Item>(player);
                 refineStone.Definition = player.GameContext.Configuration.Items.First(item => item.Group == 14
                     && item.Number == refineStoneNumber);
                 refineStone.Durability = 1;
