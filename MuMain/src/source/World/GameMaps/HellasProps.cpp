@@ -251,6 +251,118 @@ bool RenderHellasVisual(OBJECT* o, BMD* b)
     return true;
 }
 
+namespace
+{
+void EmitKundunPropEyePair(OBJECT* o, BMD* b, int leftBone, int rightBone)
+{
+    float luminosity = static_cast<float>(sin(WorldTime * 0.003f)) * 0.2f + 0.8f;
+    vec3_t zeroOffset = {0.0f, 0.0f, 0.0f};
+    vec3_t eyeLight = {luminosity, luminosity * 0.2f, luminosity * 0.1f};
+    vec3_t position;
+
+    b->TransformPosition(BoneTransform[leftBone], zeroOffset, position, false);
+    CreateSprite(BITMAP_ENERGY, position, 0.2f, eyeLight, o, 0.0f);
+    CreateSprite(BITMAP_SHINY + 1, position, 0.5f, eyeLight, o, 0.0f);
+
+    b->TransformPosition(BoneTransform[rightBone], zeroOffset, position, false);
+    CreateSprite(BITMAP_ENERGY, position, 0.2f, eyeLight, o, 0.0f);
+    CreateSprite(BITMAP_SHINY + 1, position, 0.5f, eyeLight, o, 0.0f);
+}
+
+void RenderKundunDragonHeadPropMesh(OBJECT* o, BMD* b)
+{
+    Vector(0.3f, 0.3f, 0.3f, b->BodyLight);
+    b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV, o->HiddenMesh);
+    EmitKundunPropEyePair(o, b, 3, 4);
+}
+
+void RenderKundunGhostPropMesh(OBJECT* o, BMD* b)
+{
+    Vector(1.0f, 1.0f, 1.0f, b->BodyLight);
+    if (o->AnimationFrame > 3 && o->Alpha > 0.2f)
+    {
+        o->Alpha -= 0.02f * FPS_ANIMATION_FACTOR;
+    }
+    b->RenderBody(RENDER_TEXTURE | RENDER_DARK, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV, o->HiddenMesh);
+    b->RenderBody(RENDER_TEXTURE | RENDER_DARK, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV, o->HiddenMesh);
+    Vector(0.0f, 0.0f, 0.0f, b->BodyLight);
+    RenderPartObjectEdge(b, o, RENDER_COLOR, true, 0.7f);
+
+    EmitKundunPropEyePair(o, b, 8, 9);
+
+    vec3_t smokeOffset = {2.0f, 10.0f, 0.0f};
+    vec3_t smokePos;
+    vec3_t smokeLight = {1.0f, 0.2f, 0.0f};
+    b->TransformPosition(BoneTransform[6], smokeOffset, smokePos, false);
+    CreateParticleFpsChecked(BITMAP_SMOKE, smokePos, o->Angle, smokeLight, 17, 3.0f);
+}
+
+bool IsWaterCausticExcludedProp(int propType)
+{
+    switch (propType)
+    {
+        case 2:
+        case 4:
+        case 12:
+        case 14:
+        case 15:
+        case 18:
+        case 20:
+        case 21:
+        case 27:
+        case 29:
+        case 30:
+        case 31:
+        case 32:
+        case 41:
+        case 43:
+        case 52:
+        case 54:
+        case 55:
+            return true;
+    }
+    return false;
+}
+
+void RenderHellasWorldPropMesh(OBJECT* o, BMD* b)
+{
+    b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV, o->HiddenMesh);
+    if (o->Type < 0 || o->Type > 66)
+    {
+        return;
+    }
+
+    if (!IsWaterCausticExcludedProp(o->Type))
+    {
+        float luminosity = sinf(WorldTime * 0.002f) * 0.1f + 0.3f;
+        Vector(luminosity, luminosity, luminosity, b->BodyLight);
+        b->RenderBody(RENDER_TEXTURE, 0.3f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV, o->HiddenMesh, BITMAP_WATER + WaterTextureNumber);
+    }
+
+    if (o->Type == 34 && b->NumMeshs > 1)
+    {
+        b->BeginRender(o->Alpha);
+        b->RenderMesh(1, RENDER_CHROME | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
+                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
+        b->EndRender();
+    }
+
+    if (o->Type == 15 || o->Type == 29 || o->Type == 32)
+    {
+        DisableAlphaBlend();
+        Vector(0.1f, 0.1f, 0.1f, b->BodyLight);
+        b->RenderBody(RENDER_TEXTURE | RENDER_SHADOWMAP, o->Alpha, o->BlendMesh, o->BlendMeshLight,
+                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
+        Vector(1.0f, 1.0f, 1.0f, b->BodyLight);
+    }
+}
+}  // namespace
+
 bool RenderHellasObjectMesh(OBJECT* o, BMD* b)
 {
     if (o->Type == MODEL_BAHAMUT && gMapManager.InHellas())
@@ -258,10 +370,10 @@ bool RenderHellasObjectMesh(OBJECT* o, BMD* b)
         Vector(0.0f, 0.0f, 0.0f, b->BodyLight);
         b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
                       o->BlendMeshTexCoordV, o->HiddenMesh);
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
+        Vector(1.0f, 1.0f, 1.0f, b->BodyLight);
         return true;
     }
-    else if (o->Type == MODEL_WARCRAFT)
+    if (o->Type == MODEL_WARCRAFT)
     {
         if (o->SubType == 1)
         {
@@ -275,110 +387,23 @@ bool RenderHellasObjectMesh(OBJECT* o, BMD* b)
                       o->BlendMeshTexCoordV);
         return true;
     }
-    else if (o->Type == MODEL_CUNDUN_DRAGON_HEAD)
+    if (o->Type == MODEL_CUNDUN_DRAGON_HEAD)
     {
-        Vector(0.3f, 0.3f, 0.3f, b->BodyLight);
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-
-        float  Luminosity = (float)sin(WorldTime * 0.003f) * 0.2f + 0.8f;
-        vec3_t p, Light, Position;
-        Vector(0, 0, 0, p);
-        Vector(Luminosity * 1.0f, Luminosity * 0.2f, Luminosity * 0.1f, Light);
-        b->TransformPosition(BoneTransform[3], p, Position, false);
-        CreateSprite(BITMAP_ENERGY, Position, 0.2f, Light, o, 0.f);
-        Vector(Luminosity * 1.0f, Luminosity * 0.2f, Luminosity * 0.1f, Light);
-        CreateSprite(BITMAP_SHINY + 1, Position, 0.5f, Light, o, 0.f);
-
-        Vector(Luminosity * 1.0f, Luminosity * 0.2f, Luminosity * 0.1f, Light);
-        b->TransformPosition(BoneTransform[4], p, Position, false);
-        CreateSprite(BITMAP_ENERGY, Position, 0.2f, Light, o, 0.f);
-        Vector(Luminosity * 1.0f, Luminosity * 0.2f, Luminosity * 0.1f, Light);
-        CreateSprite(BITMAP_SHINY + 1, Position, 0.5f, Light, o, 0.f);
-
+        RenderKundunDragonHeadPropMesh(o, b);
         return true;
     }
-    else if (o->Type == MODEL_CUNDUN_GHOST)
+    if (o->Type == MODEL_CUNDUN_GHOST)
     {
-        Vector(1.0f, 1.0f, 1.0f, b->BodyLight);
-        if (o->AnimationFrame > 3 && o->Alpha > 0.2f)
-            o->Alpha -= 0.02f * FPS_ANIMATION_FACTOR;
-        b->RenderBody(RENDER_TEXTURE | RENDER_DARK, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderBody(RENDER_TEXTURE | RENDER_DARK, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        Vector(0.0f, 0.0f, 0.0f, b->BodyLight);
-        RenderPartObjectEdge(b, o, RENDER_COLOR, true, 0.7f);
-
-        float  Luminosity = (float)sin(WorldTime * 0.003f) * 0.2f + 0.8f;
-        vec3_t p, Light, Position;
-
-        Vector(0, 0, 0, p);
-        Vector(Luminosity * 1.0f, Luminosity * 0.2f, Luminosity * 0.1f, Light);
-        b->TransformPosition(BoneTransform[8], p, Position, false);
-        CreateSprite(BITMAP_ENERGY, Position, 0.2f, Light, o, 0.f);
-        Vector(Luminosity * 1.0f, Luminosity * 0.2f, Luminosity * 0.1f, Light);
-        CreateSprite(BITMAP_SHINY + 1, Position, 0.5f, Light, o, 0.f);
-
-        Vector(Luminosity * 1.0f, Luminosity * 0.2f, Luminosity * 0.1f, Light);
-        b->TransformPosition(BoneTransform[9], p, Position, false);
-        CreateSprite(BITMAP_ENERGY, Position, 0.2f, Light, o, 0.f);
-        Vector(Luminosity * 1.0f, Luminosity * 0.2f, Luminosity * 0.1f, Light);
-        CreateSprite(BITMAP_SHINY + 1, Position, 0.5f, Light, o, 0.f);
-
-        {
-            Vector(2.f, 10.f, 0.f, p);
-            b->TransformPosition(BoneTransform[6], p, Position, false);
-            Vector(1.0f, 0.2f, 0.0f, Light);
-            CreateParticleFpsChecked(BITMAP_SMOKE, Position, o->Angle, Light, 17, 3.0f);
-        }
+        RenderKundunGhostPropMesh(o, b);
         return true;
     }
-    else if (gMapManager.InHellas() == true && (o->Type >= MODEL_WORLD_OBJECT && o->Type < MAX_WORLD_OBJECTS))
+    if (gMapManager.InHellas() == true && (o->Type >= MODEL_WORLD_OBJECT && o->Type < MAX_WORLD_OBJECTS))
     {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-
-        if (o->Type >= 0 && o->Type <= 66)
-        {
-            if (o->Type != 2 && o->Type != 4 && o->Type != 12 && o->Type != 14 && o->Type != 15 && o->Type != 18 &&
-                o->Type != 20 && o->Type != 21 && o->Type != 27 && o->Type != 29 && o->Type != 30 && o->Type != 31 &&
-                o->Type != 32 && o->Type != 41 && o->Type != 43 && o->Type != 52 && o->Type != 54 && o->Type != 55)
-            {
-                float Luminosity = sinf(WorldTime * 0.002f) * 0.1f + 0.3f;
-                Vector(Luminosity, Luminosity, Luminosity, b->BodyLight);
-                b->RenderBody(RENDER_TEXTURE, 0.3f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV, o->HiddenMesh, BITMAP_WATER + WaterTextureNumber);
-            }
-
-            if (o->Type == 34)
-            {
-                if (b->NumMeshs > 1)
-                {
-                    b->BeginRender(o->Alpha);
-                    b->RenderMesh(1, RENDER_CHROME | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                                  o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
-                    b->EndRender();
-                }
-            }
-
-            if (o->Type == 15 || o->Type == 29 || o->Type == 32)
-            {
-                DisableAlphaBlend();
-                Vector(0.1f, 0.1f, 0.1f, b->BodyLight);
-                b->RenderBody(RENDER_TEXTURE | RENDER_SHADOWMAP, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                              o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
-                Vector(1.f, 1.f, 1.f, b->BodyLight);
-            }
-        }
+        RenderHellasWorldPropMesh(o, b);
         return true;
     }
-    else
-    {
-        return RenderHellasMonsterObjectMesh(o, b);
-    }
 
-    return false;
+    return RenderHellasMonsterObjectMesh(o, b);
 }
 
 const float BigMonInterval     = 4000.0f;  // every 4 seconds.

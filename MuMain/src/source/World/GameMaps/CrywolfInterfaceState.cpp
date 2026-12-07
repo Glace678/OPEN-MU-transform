@@ -127,85 +127,132 @@ void M34CryWolf1st::Set_Message_Box(int Str, int Num, int Key, int ObjNum)
     BackUp_Key = Key;
 }
 
-void M34CryWolf1st::MoveMvp_Interface()
+namespace
 {
-    int Yes = 250;
-    int No  = 330;
+constexpr int kYesButtonX    = 250;
+constexpr int kOkButtonX     = 290;
+constexpr int kResultButtonX = 300;
+constexpr int kNoButtonX     = 330;
+constexpr int kDialogButtonY = 250;
+constexpr int kResultButtonY = 300;
+constexpr int kButtonWidth   = 54;
+constexpr int kButtonHeight  = 30;
 
-    if (M34CryWolf1st::IsCyrWolf1st() == false)
-        return;
-    /*
-    int AltarContract_Loc[5][2] = {{125,27},{126,35},{120,38},{115,35},{117,27}};
+bool IsCursorInsideButton(int buttonX, int buttonY)
+{
+    return MouseX > buttonX && MouseX < buttonX + kButtonWidth
+        && MouseY > buttonY && MouseY < buttonY + kButtonHeight;
+}
 
-    for(int i = 0; i < 5; i++)
+bool IsHeroRidingBlockedMount()
+{
+    return Hero->Helper.Type == MODEL_HORN_OF_UNIRIA
+        || Hero->Helper.Type == MODEL_HORN_OF_DINORANT
+        || Hero->Helper.Type == MODEL_HORN_OF_FENRIR;
+}
+
+void HandleEndResultDialogInput()
+{
+    if (IsCursorInsideButton(kResultButtonX, kResultButtonY) && MouseLButton == true)
     {
-        int Key = 205+i;
-        if((Hero->PositionX) == AltarContract_Loc[i][0] && (Hero->PositionY) == AltarContract_Loc[i][1] && Key != BackUp_Key)
+        CryWolfMVPInit();
+        Button_Down = 5;
+    }
+    if (MouseLButton == true)
+    {
+        MouseLButton     = false;
+        MouseLButtonPush = false;
+    }
+}
+
+void HandleContractConfirmDialogInput()
+{
+    if (IsCursorInsideButton(kNoButtonX, kDialogButtonY) && MouseLButton == true)
+    {
+        Button_Down = 1;
+        M34CryWolf1st::Set_Message_Box(2, 0, 0);
+    }
+    if (IsCursorInsideButton(kYesButtonX, kDialogButtonY) && MouseLButton == true)
+    {
+        if (IsHeroRidingBlockedMount())
         {
-            Set_Message_Box(0,0,Key);
-            break;
+            M34CryWolf1st::Set_Message_Box(6, 0, 0);
+        }
+        else
+        {
+            Button_Down = 2;
+            SocketClient->ToGameServer()->SendCrywolfContractRequest(BackUp_Key);
         }
     }
-*/
+    if (MouseLButton == true)
+    {
+        MouseLButton     = false;
+        MouseLButtonPush = false;
+    }
+}
+
+void RenderDialogButton(int buttonX, int buttonY, int expectedButtonDown, int baseSpriteIndex)
+{
+    if (!IsCursorInsideButton(buttonX, buttonY))
+    {
+        g_pCryWolfInterface->Render(
+            buttonX, buttonY, kButtonWidth, kButtonHeight,
+            0.f, 0.f, 54.f / 64.f, 30.f / 32.f, baseSpriteIndex);
+        return;
+    }
+    if (Button_Down == expectedButtonDown)
+    {
+        g_pCryWolfInterface->Render(
+            buttonX, buttonY, kButtonWidth, kButtonHeight,
+            0.f, 0.f, 54.f / 64.f, 30.f / 32.f, baseSpriteIndex + 2);
+        Message_Box = 0;
+        Button_Down = 0;
+        return;
+    }
+    g_pCryWolfInterface->Render(
+        buttonX, buttonY, kButtonWidth, kButtonHeight,
+        0.f, 0.f, 54.f / 64.f, 30.f / 32.f, baseSpriteIndex + 1);
+}
+
+void RenderDialogBoxText()
+{
+    if (Box_String[0][0] != 0)
+    {
+        int firstLineY = 239;
+        if (Box_String[1][0] != 0)
+        {
+            firstLineY = 227;
+        }
+        g_pRenderText->RenderText(317, firstLineY, Box_String[0], 0, 0, RT3_WRITE_CENTER);
+    }
+    if (Box_String[1][0] != 0)
+    {
+        g_pRenderText->RenderText(317, 238, Box_String[1], 0, 0, RT3_WRITE_CENTER);
+    }
+}
+}
+
+void M34CryWolf1st::MoveMvp_Interface()
+{
+    if (M34CryWolf1st::IsCyrWolf1st() == false)
+        return;
+
     if (View_End_Result == true)
     {
-        if (MouseX > 300 && MouseX < 300 + 54 && MouseY > 300 && MouseY < 300 + 30)
-        {
-            if (MouseLButton == true)
-            {
-                CryWolfMVPInit();
-                Button_Down = 5;
-            }
-        }
-        if (MouseLButton == true)
-        {
-            MouseLButton     = false;
-            MouseLButtonPush = false;
-        }
+        HandleEndResultDialogInput();
     }
 
     if (Message_Box == 1)
     {
-        if (MouseX > No && MouseX < No + 54 && MouseY > 250 && MouseY < 250 + 30)
-        {
-            if (MouseLButton == true)
-            {
-                Button_Down = 1;
-                Set_Message_Box(2, 0, 0);
-            }
-        }
-        if (MouseX > Yes && MouseX < Yes + 54 && MouseY > 250 && MouseY < 250 + 30)
-        {
-            if (MouseLButton == true)
-            {
-                if (Hero->Helper.Type == MODEL_HORN_OF_UNIRIA || Hero->Helper.Type == MODEL_HORN_OF_DINORANT ||
-                    Hero->Helper.Type == MODEL_HORN_OF_FENRIR)
-                {
-                    Set_Message_Box(6, 0, 0);
-                }
-                else
-                {
-                    Button_Down = 2;
-                    SocketClient->ToGameServer()->SendCrywolfContractRequest(BackUp_Key);
-                }
-            }
-        }
-        if (MouseLButton == true)
-        {
-            MouseLButton     = false;
-            MouseLButtonPush = false;
-        }
+        HandleContractConfirmDialogInput();
     }
     else if (Message_Box == 2)
     {
-        if (MouseX > 290 && MouseX < 290 + 54 && MouseY > 250 && MouseY < 250 + 30)
+        if (IsCursorInsideButton(kOkButtonX, kDialogButtonY) && MouseLButton == true)
         {
-            if (MouseLButton == true)
-            {
-                MouseLButton     = false;
-                MouseLButtonPush = false;
-                Button_Down      = 3;
-            }
+            MouseLButton     = false;
+            MouseLButtonPush = false;
+            Button_Down      = 3;
         }
     }
 }
@@ -215,93 +262,21 @@ void M34CryWolf1st::Sub_Interface()
     if (M34CryWolf1st::Get_State_Only_Elf() == false || M34CryWolf1st::IsCyrWolf1st() == false)
         return;
 
-    int Yes = 250;
-    int No  = 330;
-
     g_pRenderText->SetTextColor(255, 148, 21, 255);
     g_pRenderText->SetBgColor(0x00000000);
 
     if (Message_Box == 1)
     {
         g_pCryWolfInterface->Render(212, 206, 209, 80, 0.f, 0.f, 207.f / 256.f, 77.f / 128.f, 22);
-        if (MouseX > No && MouseX < No + 54 && MouseY > 250 && MouseY < 250 + 30)
-        {
-            if (Button_Down == 1)
-            {
-                g_pCryWolfInterface->Render(No, 250, 54, 30, 0.f, 0.f, 54.f / 64.f, 30.f / 32.f, 15);
-                Message_Box = 0;
-                Button_Down = 0;
-            }
-            else
-            {
-                g_pCryWolfInterface->Render(No, 250, 54, 30, 0.f, 0.f, 54.f / 64.f, 30.f / 32.f, 14);
-            }
-        }
-        else
-        {
-            g_pCryWolfInterface->Render(No, 250, 54, 30, 0.f, 0.f, 54.f / 64.f, 30.f / 32.f, 13);
-        }
-
-        if (MouseX > Yes && MouseX < Yes + 54 && MouseY > 250 && MouseY < 250 + 30)
-        {
-            if (Button_Down == 2)
-            {
-                g_pCryWolfInterface->Render(Yes, 250, 54, 30, 0.f, 0.f, 54.f / 64.f, 30.f / 32.f, 21);
-                Message_Box = 0;
-                Button_Down = 0;
-            }
-            else
-            {
-                g_pCryWolfInterface->Render(Yes, 250, 54, 30, 0.f, 0.f, 54.f / 64.f, 30.f / 32.f, 20);
-            }
-        }
-        else
-        {
-            g_pCryWolfInterface->Render(Yes, 250, 54, 30, 0.f, 0.f, 54.f / 64.f, 30.f / 32.f, 19);
-        }
-
-        if (Box_String[0][0] != 0)
-        {
-            int Y_loc = 239;
-            if (Box_String[1][0] != 0)
-                Y_loc = 227;
-            g_pRenderText->RenderText(317, Y_loc, Box_String[0], 0, 0, RT3_WRITE_CENTER);
-        }
-        if (Box_String[1][0] != 0)
-            g_pRenderText->RenderText(317, 238, Box_String[1], 0, 0, RT3_WRITE_CENTER);
+        RenderDialogButton(kNoButtonX, kDialogButtonY, 1, 13);
+        RenderDialogButton(kYesButtonX, kDialogButtonY, 2, 19);
+        RenderDialogBoxText();
     }
     else if (Message_Box == 2)
     {
         g_pCryWolfInterface->Render(212, 206, 209, 80, 0.f, 0.f, 207.f / 256.f, 77.f / 128.f, 22);
-
-        if (MouseX > 290 && MouseX < 290 + 54 && MouseY > 250 && MouseY < 250 + 30)
-        {
-            if (Button_Down == 3)
-            {
-                g_pCryWolfInterface->Render(290, 250, 54, 30, 0.f, 0.f, 54.f / 64.f, 30.f / 32.f, 18);
-
-                Message_Box = 0;
-                Button_Down = 0;
-            }
-            else
-            {
-                g_pCryWolfInterface->Render(290, 250, 54, 30, 0.f, 0.f, 54.f / 64.f, 30.f / 32.f, 17);
-            }
-        }
-        else
-        {
-            g_pCryWolfInterface->Render(290, 250, 54, 30, 0.f, 0.f, 54.f / 64.f, 30.f / 32.f, 16);
-        }
-
-        if (Box_String[0][0] != 0)
-        {
-            int Y_loc = 239;
-            if (Box_String[1][0] != 0)
-                Y_loc = 227;
-            g_pRenderText->RenderText(317, Y_loc, Box_String[0], 0, 0, RT3_WRITE_CENTER);
-        }
-        if (Box_String[1][0] != 0)
-            g_pRenderText->RenderText(317, 238, Box_String[1], 0, 0, RT3_WRITE_CENTER);
+        RenderDialogButton(kOkButtonX, kDialogButtonY, 3, 16);
+        RenderDialogBoxText();
     }
 }
 

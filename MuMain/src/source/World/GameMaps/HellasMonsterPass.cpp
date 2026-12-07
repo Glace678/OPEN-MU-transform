@@ -28,501 +28,568 @@
 
 using hellas::detail::runtime;
 
+namespace
+{
+void RenderDeathAngelAliveVisual(OBJECT* o, BMD* b)
+{
+    vec3_t offset = {0.0f, 0.0f, 0.0f};
+    vec3_t position;
+    vec3_t light;
+
+    float luminosity = 0.0f;
+    for (int i = 0; i < 5; ++i)
+    {
+        luminosity += 1 / 4.0f;
+        Vector(luminosity * 0.1f, luminosity * 0.4f, luminosity, light);
+        float spriteScale = 1.5f - (0.2f * i);
+
+        b->TransformPosition(o->BoneTransform[i + 74], offset, position, true);
+        CreateSprite(BITMAP_LIGHT, position, spriteScale, light, o, WorldTime);
+        CreateSprite(BITMAP_LIGHT, position, spriteScale, light, o, WorldTime);
+        if (rand_fps_check(2))
+        {
+            CreateParticle(BITMAP_BUBBLE, position, o->Angle, light, 1);
+        }
+
+        b->TransformPosition(o->BoneTransform[i + 62], offset, position, true);
+        CreateSprite(BITMAP_LIGHT, position, spriteScale, light, o, WorldTime);
+        CreateSprite(BITMAP_LIGHT, position, spriteScale, light, o, WorldTime);
+        if (rand_fps_check(2))
+        {
+            CreateParticle(BITMAP_BUBBLE, position, o->Angle, light, 1);
+        }
+    }
+
+    Vector(2.0f, 2.0f, 0.0f, offset);
+    Vector(o->BlendMeshLight, o->BlendMeshLight, o->BlendMeshLight, light);
+    b->TransformPosition(o->BoneTransform[8], offset, position, true);
+    CreateSprite(BITMAP_ENERGY, position, 0.2f, light, o, 0.0f);
+    Vector(o->BlendMeshLight * 0.1f, o->BlendMeshLight * 0.1f, o->BlendMeshLight, light);
+    CreateSprite(BITMAP_SHINY + 1, position, 1.0f, light, o, 0.0f);
+
+    Vector(0.0f, 0.0f, 0.0f, offset);
+    b->TransformPosition(o->BoneTransform[22], offset, position, true);
+    CreateSprite(BITMAP_ENERGY, position, 0.2f, light, o, 0.0f);
+    CreateSprite(BITMAP_SHINY + 1, position, 1.0f, light, o, 0.0f);
+
+    b->TransformPosition(o->BoneTransform[15], offset, position, true);
+    CreateSprite(BITMAP_ENERGY, position, 0.2f, light, o, 0.0f);
+    CreateSprite(BITMAP_SHINY + 1, position, 1.0f, light, o, 0.0f);
+}
+
+void RenderDeathAngelVisual(OBJECT* o, BMD* b)
+{
+    if (o->CurrentAction != MONSTER01_DIE)
+    {
+        RenderDeathAngelAliveVisual(o, b);
+    }
+
+    vec3_t zeroOffset = {0.0f, 0.0f, 0.0f};
+    vec3_t position;
+    vec3_t light;
+    float luminosity = sinf(WorldTime * 0.001f) * 0.2f + 0.4f;
+    for (int i = 0; i < 5; ++i)
+    {
+        Vector(luminosity * 0.1f, luminosity * 0.4f, luminosity, light);
+        b->TransformPosition(o->BoneTransform[i + 51], zeroOffset, position, true);
+        CreateSprite(BITMAP_LIGHT, position, 2.0f, light, o, WorldTime);
+
+        b->TransformPosition(o->BoneTransform[i + 29], zeroOffset, position, true);
+        CreateSprite(BITMAP_LIGHT, position, 1.5f, light, o, WorldTime);
+    }
+}
+
+float ComputeKundunShockRoarScale(OBJECT* o)
+{
+    if (o->AnimationFrame > 10.0f && o->PKKey > 10)
+    {
+        o->PKKey -= 1;
+    }
+    else if (o->AnimationFrame > 4.0f)
+    {
+        o->PKKey += 1;
+    }
+    else
+    {
+        o->PKKey = 10;
+    }
+
+    float roarScale = o->PKKey * 0.15f;
+    bool inFirstPulse = o->AnimationFrame > 4.0f && o->AnimationFrame < 6.0f;
+    bool inSecondPulse = o->AnimationFrame > 8.0f && o->AnimationFrame < 10.0f;
+    if (inFirstPulse || inSecondPulse)
+    {
+        float midpoint = 5.0f;
+        if (inSecondPulse)
+        {
+            midpoint = 9.0f;
+        }
+        if (o->AnimationFrame < midpoint)
+        {
+            o->Skill += 3;
+        }
+        else if (o->Skill > 3)
+        {
+            o->Skill -= 3;
+        }
+        roarScale += o->Skill * 0.15f;
+    }
+    else
+    {
+        o->Skill = 0;
+    }
+    return roarScale;
+}
+
+void RenderKundunEyesAndMouthVisual(OBJECT* o, BMD* b)
+{
+    float luminosity = static_cast<float>(sin(WorldTime * 0.003f)) * 0.2f + 0.8f;
+    vec3_t zeroOffset = {0.0f, 0.0f, 0.0f};
+    vec3_t eyeLight = {luminosity, 0.0f, 0.0f};
+    vec3_t position;
+
+    b->TransformPosition(o->BoneTransform[8], zeroOffset, position, true);
+    CreateSprite(BITMAP_ENERGY, position, 0.4f, eyeLight, o, 0.0f);
+    b->TransformPosition(o->BoneTransform[9], zeroOffset, position, true);
+    CreateSprite(BITMAP_ENERGY, position, 0.4f, eyeLight, o, 0.0f);
+
+    vec3_t whiteLight = {1.0f, 1.0f, 1.0f};
+    b->TransformPosition(o->BoneTransform[100], zeroOffset, position, true);
+
+    float baseFlareScale = 1.2f + (sinf(WorldTime * 0.001f) * 0.3f);
+    float roarScale = 1.0f;
+    if (o->CurrentAction == MONSTER01_SHOCK)
+    {
+        roarScale = ComputeKundunShockRoarScale(o);
+        CreateSprite(BITMAP_FLARE_BLUE, position, baseFlareScale, whiteLight, o, 0.0f);
+        CreateSprite(BITMAP_FLARE_RED, position, baseFlareScale * roarScale, whiteLight, o, 0.0f);
+    }
+    else
+    {
+        o->PKKey = 0;
+        CreateSprite(BITMAP_FLARE_BLUE, position, baseFlareScale, whiteLight, o, 0.0f);
+    }
+
+    if (rand_fps_check(2))
+    {
+        CreateParticle(BITMAP_SMOKE, position, o->Angle, whiteLight, 13, roarScale);
+    }
+}
+
+void RenderKundunShockEffects(CHARACTER* c, OBJECT* o)
+{
+    if (o->AnimationFrame < 2.0f && static_cast<int>(o->LifeTime) != 100)
+    {
+        o->LifeTime = 100;
+        PlayBuffer(SOUND_KUNDUN_ROAR);
+    }
+    if (static_cast<int>(o->LifeTime) == 100 && o->AnimationFrame > 4.0f)
+    {
+        o->LifeTime = 101;
+        if (gMapManager.InHellas())
+        {
+            AddWaterWave(c->PositionX, c->PositionY, 2, 2000);
+        }
+    }
+    if (o->AnimationFrame > 3.0f)
+    {
+        EarthQuake = static_cast<float>(rand() % 8 - 8) * 0.2f;
+    }
+    if (gMapManager.InHellas() && o->AnimationFrame > 3.0f && o->AnimationFrame < 14.0f)
+    {
+        vec3_t dropPos;
+        vec3_t dropLight = {0.3f, 0.8f, 1.0f};
+        vec3_t zeroAngle = {0.0f, 0.0f, 0.0f};
+        for (int i = 0; i < 2; ++i)
+        {
+            float angle = static_cast<float>(rand() % 360);
+            float distance = static_cast<float>(rand() % 600 + 200);
+            dropPos[0] = o->Position[0] + sinf(angle) * distance;
+            dropPos[1] = o->Position[1] + cosf(angle) * distance;
+            dropPos[2] = o->Position[2] + 800.0f;
+            CreateEffectFpsChecked(9, dropPos, zeroAngle, dropLight);
+        }
+    }
+}
+
+void RenderKundunAttack1Effects(OBJECT* o, BMD* b)
+{
+    if (o->AnimationFrame < 2.0f)
+    {
+        o->LifeTime = 100;
+    }
+    if (static_cast<int>(o->LifeTime) == 100 && o->AnimationFrame > 3.0f)
+    {
+        o->LifeTime = 101;
+        vec3_t zeroOffset = {0.0f, 0.0f, 0.0f};
+        vec3_t staffPos;
+        b->TransformPosition(o->BoneTransform[49], zeroOffset, staffPos, true);
+        Vector(o->Position[0], o->Position[1], staffPos[2], staffPos);
+        CreateEffectFpsChecked(MODEL_CUNDUN_SKILL, staffPos, o->Angle, o->Light, 0);
+    }
+}
+
+void RenderKundunAttack2Effects(CHARACTER* c, OBJECT* o, BMD* b)
+{
+    vec3_t zeroOffset = {0.0f, 0.0f, 0.0f};
+    if (o->AnimationFrame < 2.0f)
+    {
+        o->LifeTime = 100;
+    }
+    if (static_cast<int>(o->LifeTime) == 100 && o->AnimationFrame > 5.0f)
+    {
+        o->LifeTime = 101;
+        vec3_t staffPos;
+        b->TransformPosition(o->BoneTransform[49], zeroOffset, staffPos, true);
+        staffPos[2] = 400;
+        CreateEffectFpsChecked(MODEL_CUNDUN_SKILL, staffPos, o->Angle, o->Light, 1);
+    }
+    if (static_cast<int>(o->LifeTime) == 101 && o->AnimationFrame > 6.0f)
+    {
+        o->LifeTime = 102;
+        vec3_t staffPos;
+        vec3_t jointAngle = {0.0f, 0.0f, 0.0f};
+        b->TransformPosition(o->BoneTransform[49], zeroOffset, staffPos, true);
+        staffPos[2] = 400;
+
+        for (int i = 0; i < 24; ++i)
+        {
+            jointAngle[2] = static_cast<float>(i * 30);
+            CreateJointFpsChecked(BITMAP_JOINT_SPIRIT2, staffPos, staffPos, jointAngle, 14, NULL, 100.0f, 0, 0);
+        }
+        if (gMapManager.InHellas())
+        {
+            AddWaterWave(c->PositionX, c->PositionY, 2, 2000);
+        }
+    }
+    if (static_cast<int>(o->LifeTime) == 102 && o->AnimationFrame > 9.0f)
+    {
+        o->LifeTime = 103;
+        if (gMapManager.InHellas())
+        {
+            AddWaterWave(c->PositionX, c->PositionY, 2, 2000);
+        }
+    }
+    if (o->AnimationFrame > 6.0f)
+    {
+        EarthQuake = static_cast<float>(rand() % 16 - 16) * 0.1f;
+    }
+}
+
+void RenderKundunIllusionVisual(CHARACTER* c, OBJECT* o, BMD* b)
+{
+    if (o->CurrentAction == MONSTER01_DIE)
+    {
+        c->Weapon[1].Type = -1;
+        c->Weapon[1].Level = -1;
+        return;
+    }
+
+    RenderKundunEyesAndMouthVisual(o, b);
+    if (o->CurrentAction == MONSTER01_SHOCK)
+    {
+        RenderKundunShockEffects(c, o);
+    }
+    if (o->CurrentAction == MONSTER01_ATTACK1)
+    {
+        RenderKundunAttack1Effects(o, b);
+    }
+    if (o->CurrentAction == MONSTER01_ATTACK2)
+    {
+        RenderKundunAttack2Effects(c, o, b);
+    }
+}
+
+void EmitBoneEnergyAndShiny(OBJECT* o, BMD* b, int boneIndex, const vec3_t offset, float energyScale,
+                            const vec3_t energyLight, float shinyScale, const vec3_t shinyLight)
+{
+    vec3_t localOffset;
+    vec3_t lightCopy;
+    vec3_t position;
+    VectorCopy(offset, localOffset);
+    b->TransformPosition(o->BoneTransform[boneIndex], localOffset, position, true);
+
+    VectorCopy(energyLight, lightCopy);
+    CreateSprite(BITMAP_ENERGY, position, energyScale, lightCopy, o, 0.0f);
+    VectorCopy(shinyLight, lightCopy);
+    CreateSprite(BITMAP_SHINY + 1, position, shinyScale, lightCopy, o, 0.0f);
+}
+
+void RenderBloodSoldierVisual(OBJECT* o, BMD* b)
+{
+    if (o->CurrentAction == MONSTER01_DIE)
+    {
+        return;
+    }
+
+    float luminosity = static_cast<float>(sin(WorldTime * 0.003f)) * 0.2f + 0.8f;
+    vec3_t coreLight = {luminosity, luminosity * 0.9f, luminosity * 0.9f};
+    vec3_t headShiny = {luminosity, luminosity * 0.3f, luminosity * 0.1f};
+    vec3_t clawShiny = {luminosity, luminosity * 0.5f, luminosity * 0.1f};
+    vec3_t offset;
+
+    Vector(20.0f, 30.0f, -7.0f, offset);
+    EmitBoneEnergyAndShiny(o, b, 6, offset, 0.2f, coreLight, 1.0f, headShiny);
+    Vector(20.0f, 30.0f, 7.0f, offset);
+    EmitBoneEnergyAndShiny(o, b, 6, offset, 0.2f, coreLight, 1.0f, headShiny);
+    Vector(0.0f, 0.0f, 7.0f, offset);
+    EmitBoneEnergyAndShiny(o, b, 13, offset, 0.1f, coreLight, 0.7f, clawShiny);
+    Vector(0.0f, 0.0f, -7.0f, offset);
+    EmitBoneEnergyAndShiny(o, b, 19, offset, 0.1f, coreLight, 0.7f, clawShiny);
+
+    vec3_t bodyLight = {luminosity, luminosity * 0.8f, luminosity * 0.8f};
+    vec3_t position;
+    Vector(0.0f, 0.0f, 0.0f, offset);
+    b->TransformPosition(o->BoneTransform[23], offset, position, true);
+    CreateSprite(BITMAP_LIGHT, position, 3.0f, bodyLight, o, 0.0f);
+    Vector(-30.0f, -25.0f, 0.0f, offset);
+    b->TransformPosition(o->BoneTransform[25], offset, position, true);
+    CreateSprite(BITMAP_LIGHT, position, 2.5f, bodyLight, o, 0.0f);
+    Vector(0.0f, 0.0f, 0.0f, offset);
+    b->TransformPosition(o->BoneTransform[31], offset, position, true);
+    CreateSprite(BITMAP_LIGHT, position, 3.0f, bodyLight, o, 0.0f);
+    Vector(30.0f, 25.0f, 0.0f, offset);
+    b->TransformPosition(o->BoneTransform[33], offset, position, true);
+    CreateSprite(BITMAP_LIGHT, position, 2.5f, bodyLight, o, 0.0f);
+}
+
+void RenderAegisVisual(OBJECT* o, BMD* b)
+{
+    if (o->CurrentAction == MONSTER01_DIE)
+    {
+        return;
+    }
+
+    float luminosity = static_cast<float>(sin(WorldTime * 0.005f)) * 0.15f + 0.85f;
+    vec3_t eyeOffset = {4.0f, 0.0f, 5.0f};
+    vec3_t coreLight = {luminosity, luminosity, luminosity};
+    vec3_t blueShiny = {luminosity * 0.3f, luminosity * 0.6f, luminosity};
+    EmitBoneEnergyAndShiny(o, b, 9, eyeOffset, 0.1f, coreLight, 1.0f, blueShiny);
+    EmitBoneEnergyAndShiny(o, b, 10, eyeOffset, 0.1f, coreLight, 1.0f, blueShiny);
+
+    vec3_t zeroOffset = {0.0f, 0.0f, 0.0f};
+    vec3_t backLight = {0.7f, 0.6f, 1.0f};
+    vec3_t position;
+    b->TransformPosition(o->BoneTransform[3], zeroOffset, position, true);
+    CreateSprite(BITMAP_LIGHT, position, 1.7f, backLight, o, 0.0f);
+    CreateSprite(BITMAP_SHINY + 1, position, 1.0f, backLight, o, static_cast<float>(rand() % 360));
+    b->TransformPosition(o->BoneTransform[4], zeroOffset, position, true);
+    CreateSprite(BITMAP_LIGHT, position, 1.7f, backLight, o, 0.0f);
+    CreateSprite(BITMAP_SHINY + 1, position, 1.0f, backLight, o, static_cast<float>(rand() % 360));
+
+    if (o->CurrentAction == MONSTER01_ATTACK1)
+    {
+        vec3_t startPos;
+        vec3_t endPos;
+        for (int i = 10; i < 16; ++i)
+        {
+            b->TransformPosition(o->BoneTransform[i], zeroOffset, startPos, true);
+            b->TransformPosition(o->BoneTransform[i + 1], zeroOffset, endPos, true);
+            CreateJointFpsChecked(BITMAP_JOINT_THUNDER, startPos, endPos, o->Angle, 7, NULL, 30.0f);
+        }
+        for (int i = 31; i < 37; ++i)
+        {
+            b->TransformPosition(o->BoneTransform[i], zeroOffset, startPos, true);
+            b->TransformPosition(o->BoneTransform[i + 1], zeroOffset, endPos, true);
+            CreateJointFpsChecked(BITMAP_JOINT_THUNDER, startPos, endPos, o->Angle, 7, NULL, 30.0f);
+        }
+    }
+}
+
+void RenderDeathCenturionVisual(CHARACTER* c, OBJECT* o, BMD* b)
+{
+    if (o->CurrentAction == MONSTER01_DIE)
+    {
+        c->Weapon[0].Type = -1;
+        c->Weapon[1].Type = -1;
+        return;
+    }
+
+    vec3_t chestOffset = {0.0f, 0.0f, 30.0f};
+    vec3_t position;
+    vec3_t light;
+    b->TransformPosition(o->BoneTransform[0], chestOffset, position, true);
+    if (c->MonsterIndex == MONSTER_DEATH_CENTURION_1)
+    {
+        Vector(1.0f, 0.0f, 0.0f, light);
+        CreateSprite(BITMAP_FLARE_BLUE, position, 2.0f + (sinf(WorldTime * 0.001f) * 0.3f), light, o, 0.0f);
+        if (rand_fps_check(2))
+        {
+            CreateParticle(BITMAP_SMOKE, position, o->Angle, light, 13);
+        }
+    }
+    else
+    {
+        Vector(1.0f, 1.0f, 1.0f, light);
+        CreateSprite(BITMAP_FLARE_BLUE, position, 1.2f + (sinf(WorldTime * 0.001f) * 0.3f), light, o, 0.0f);
+    }
+
+    vec3_t eyeOffset = {5.0f, 0.0f, 0.0f};
+    float eyeScale = 0.3f + (sinf(WorldTime * 0.001f) * 0.2f);
+    Vector(1.0f, 1.0f, 1.0f, light);
+    b->TransformPosition(o->BoneTransform[28], eyeOffset, position, true);
+    CreateSprite(BITMAP_LIGHT, position, eyeScale, light, o, 0.0f);
+    b->TransformPosition(o->BoneTransform[29], eyeOffset, position, true);
+    CreateSprite(BITMAP_LIGHT, position, eyeScale, light, o, 0.0f);
+}
+
+void RenderNecronVisual(OBJECT* o, BMD* b)
+{
+    if (o->CurrentAction == MONSTER01_DIE)
+    {
+        return;
+    }
+
+    vec3_t eyeOffset = {5.0f, 0.0f, 0.0f};
+    vec3_t zeroOffset = {0.0f, 0.0f, 0.0f};
+    vec3_t position;
+    vec3_t orbPos;
+    vec3_t light = {1.0f, 1.0f, 1.0f};
+    vec3_t jointAngle;
+    VectorCopy(o->Angle, jointAngle);
+
+    float eyeScale = 0.3f + (sinf(WorldTime * 0.001f) * 0.2f);
+    b->TransformPosition(o->BoneTransform[9], eyeOffset, position, true);
+    CreateSprite(BITMAP_LIGHT, position, eyeScale, light, o, 0.0f);
+    b->TransformPosition(o->BoneTransform[10], eyeOffset, position, true);
+    CreateSprite(BITMAP_LIGHT, position, eyeScale, light, o, 0.0f);
+
+    float luminosity = static_cast<float>(sin(WorldTime * 0.002f)) * 0.3f + 0.6f;
+    if (o->CurrentAction == MONSTER01_ATTACK2)
+    {
+        Vector(luminosity * 0.1f, luminosity, luminosity * 0.1f, light);
+    }
+    else
+    {
+        Vector(luminosity, luminosity, luminosity, light);
+    }
+    b->TransformPosition(o->BoneTransform[60], zeroOffset, orbPos, true);
+    CreateSprite(BITMAP_ENERGY, orbPos, 0.5f + (luminosity * 0.2f), light, o, WorldTime * 0.1f);
+    CreateSprite(BITMAP_ENERGY, orbPos, 0.5f + (luminosity * 0.2f), light, o, -WorldTime * 0.1f);
+    CreateParticleFpsChecked(BITMAP_LIGHT, orbPos, o->Angle, light, 0, 1.1f);
+
+    Vector(0.1f, 0.4f, 1.0f, light);
+    CreateSprite(BITMAP_LIGHT, position, 1.0f, light, o, 0.0f);
+
+    Vector(0.1f, 0.3f, 1.0f, light);
+    bool isIdleAction = o->CurrentAction == MONSTER01_STOP1 || o->CurrentAction == MONSTER01_STOP2;
+    for (int i = 0; i < 5; ++i)
+    {
+        b->TransformPosition(o->BoneTransform[63 + i], zeroOffset, position, true);
+        CreateSprite(BITMAP_LIGHT, position, 0.5f + (sinf(WorldTime * 0.001f) * 0.2f), light, o, 0.0f);
+        if (isIdleAction && rand_fps_check(50))
+        {
+            jointAngle[0] = static_cast<float>(rand() % 360);
+            jointAngle[2] = static_cast<float>(rand() % 360);
+            CreateJoint(BITMAP_FLARE + 1, position, orbPos, jointAngle, 5, NULL, 20.0f);
+        }
+    }
+}
+
+void RenderShrikerBladeParticles(OBJECT* o, BMD* b, float luminosity)
+{
+    vec3_t light;
+    if (o->SubType == 9)
+    {
+        Vector(luminosity, luminosity * 0.9f, luminosity * 0.9f, light);
+    }
+    else
+    {
+        Vector(luminosity * 0.9f, luminosity * 0.9f, luminosity, light);
+    }
+
+    vec3_t bladeOffset;
+    vec3_t leftPos;
+    vec3_t rightPos;
+    for (int i = 0; i < 6; ++i)
+    {
+        Vector(0.0f, -40.0f - i * 24.0f, 0.0f, bladeOffset);
+        b->TransformPosition(o->BoneTransform[41], bladeOffset, leftPos, true);
+        b->TransformPosition(o->BoneTransform[51], bladeOffset, rightPos, true);
+
+        float baseScale = 7.2f / (i / 2 + 6);
+        if (o->SubType == 9)
+        {
+            CreateParticleFpsChecked(BITMAP_FIRE + 1, leftPos, o->Angle, light, 1, baseScale);
+            CreateParticleFpsChecked(BITMAP_FIRE + 1, rightPos, o->Angle, light, 1, baseScale);
+        }
+        else
+        {
+            CreateParticleFpsChecked(BITMAP_FIRE + 3, leftPos, o->Angle, light, 12, baseScale * 0.5f);
+            CreateParticleFpsChecked(BITMAP_FIRE + 3, rightPos, o->Angle, light, 12, baseScale * 0.5f);
+        }
+    }
+}
+
+void RenderShrikerVisual(CHARACTER* c, OBJECT* o, BMD* b)
+{
+    if (o->CurrentAction == MONSTER01_DIE)
+    {
+        c->Weapon[0].Type = -1;
+        c->Weapon[1].Type = -1;
+        return;
+    }
+
+    float luminosity = static_cast<float>(sin(WorldTime * 0.003f)) * 0.2f + 0.8f;
+    vec3_t zeroOffset = {0.0f, 0.0f, 0.0f};
+    vec3_t leftEye;
+    vec3_t rightEye;
+    vec3_t light;
+    b->TransformPosition(o->BoneTransform[33], zeroOffset, leftEye, true);
+    b->TransformPosition(o->BoneTransform[34], zeroOffset, rightEye, true);
+
+    if (o->SubType == 9)
+    {
+        Vector(luminosity, luminosity * 0.9f, luminosity * 0.9f, light);
+    }
+    else
+    {
+        Vector(0.0f, luminosity * 0.9f, luminosity, light);
+    }
+    CreateSprite(BITMAP_ENERGY, leftEye, 0.1f, light, o, 0.0f);
+    CreateSprite(BITMAP_ENERGY, rightEye, 0.1f, light, o, 0.0f);
+
+    if (o->SubType == 9)
+    {
+        Vector(luminosity, luminosity * 0.3f, luminosity * 0.1f, light);
+    }
+    else
+    {
+        Vector(luminosity * 0.1f, luminosity * 0.3f, luminosity, light);
+    }
+    CreateSprite(BITMAP_SHINY + 1, leftEye, 0.7f, light, o, 0.0f);
+    CreateSprite(BITMAP_SHINY + 1, rightEye, 0.7f, light, o, 0.0f);
+
+    RenderShrikerBladeParticles(o, b, luminosity);
+}
+}  // namespace
+
 bool RenderHellasMonsterVisual(CHARACTER* c, OBJECT* o, BMD* b)
 {
-    vec3_t Position, Light, p;
-    float  Luminosity;
-    int    i;
-
     switch (o->Type)
     {
         case MODEL_WARCRAFT:
             return true;
-
         case MODEL_DEATH_ANGEL:
-            Vector(0.f, 0.f, 0.f, p);
-
-            if (o->CurrentAction != MONSTER01_DIE)
-            {
-                Luminosity = 0.f;
-                for (i = 0; i < 5; ++i)
-                {
-                    Luminosity += 1 / 4.f;
-                    Vector(Luminosity * 0.1f, Luminosity * 0.4f, Luminosity, Light);
-
-                    b->TransformPosition(o->BoneTransform[i + 74], p, Position, true);
-                    CreateSprite(BITMAP_LIGHT, Position, 1.5f - (0.2f * i), Light, o, WorldTime);
-                    CreateSprite(BITMAP_LIGHT, Position, 1.5f - (0.2f * i), Light, o, WorldTime);
-                    if (rand_fps_check(2))
-                    {
-                        CreateParticle(BITMAP_BUBBLE, Position, o->Angle, Light, 1);
-                    }
-
-                    b->TransformPosition(o->BoneTransform[i + 62], p, Position, true);
-                    CreateSprite(BITMAP_LIGHT, Position, 1.5f - (0.2f * i), Light, o, WorldTime);
-                    CreateSprite(BITMAP_LIGHT, Position, 1.5f - (0.2f * i), Light, o, WorldTime);
-                    if (rand_fps_check(2))
-                    {
-                        CreateParticle(BITMAP_BUBBLE, Position, o->Angle, Light, 1);
-                    }
-                }
-
-                Vector(2.f, 2.f, 0.f, p);
-                Vector(o->BlendMeshLight, o->BlendMeshLight, o->BlendMeshLight, Light);
-                b->TransformPosition(o->BoneTransform[8], p, Position, true);
-                CreateSprite(BITMAP_ENERGY, Position, 0.2f, Light, o, 0.f);
-                Vector(o->BlendMeshLight * 0.1f, o->BlendMeshLight * 0.1f, o->BlendMeshLight, Light);
-                CreateSprite(BITMAP_SHINY + 1, Position, 1.f, Light, o, 0.f);
-
-                Vector(0.f, 0.f, 0.f, p);
-                b->TransformPosition(o->BoneTransform[22], p, Position, true);
-                CreateSprite(BITMAP_ENERGY, Position, 0.2f, Light, o, 0.f);
-                Vector(o->BlendMeshLight * 0.1f, o->BlendMeshLight * 0.1f, o->BlendMeshLight, Light);
-                CreateSprite(BITMAP_SHINY + 1, Position, 1.f, Light, o, 0.f);
-
-                b->TransformPosition(o->BoneTransform[15], p, Position, true);
-                CreateSprite(BITMAP_ENERGY, Position, 0.2f, Light, o, 0.f);
-                Vector(o->BlendMeshLight * 0.1f, o->BlendMeshLight * 0.1f, o->BlendMeshLight, Light);
-                CreateSprite(BITMAP_SHINY + 1, Position, 1.f, Light, o, 0.f);
-            }
-
-            Luminosity = sinf(WorldTime * 0.001f) * 0.2f + 0.4f;
-            for (i = 0; i < 5; ++i)
-            {
-                Vector(Luminosity * 0.1f, Luminosity * 0.4f, Luminosity, Light);
-
-                b->TransformPosition(o->BoneTransform[i + 51], p, Position, true);
-                CreateSprite(BITMAP_LIGHT, Position, 2.f, Light, o, WorldTime);
-
-                b->TransformPosition(o->BoneTransform[i + 29], p, Position, true);
-                CreateSprite(BITMAP_LIGHT, Position, 1.5f, Light, o, WorldTime);
-            }
+            RenderDeathAngelVisual(o, b);
             return true;
-
         case MODEL_ILLUSION_OF_KUNDUN:
-
-            if (o->CurrentAction == MONSTER01_DIE)
-            {
-                c->Weapon[1].Type  = -1;
-                c->Weapon[1].Level = -1;
-            }
-            else
-            {
-                // Eyes
-                Luminosity = (float)sin(WorldTime * 0.003f) * 0.2f + 0.8f;
-                Vector(0, 0, 0, p);
-                Vector(Luminosity * 1.0f, Luminosity * 0.0f, Luminosity * 0.0f, Light);
-                b->TransformPosition(o->BoneTransform[8], p, Position, true);
-                CreateSprite(BITMAP_ENERGY, Position, 0.4f, Light, o, 0.f);
-
-                Vector(0, 0, 0, p);
-                Vector(Luminosity * 1.0f, Luminosity * 0.0f, Luminosity * 0.0f, Light);
-                b->TransformPosition(o->BoneTransform[9], p, Position, true);
-                CreateSprite(BITMAP_ENERGY, Position, 0.4f, Light, o, 0.f);
-
-                Vector(0, 0, 0, p);
-                {
-                    Vector(1.f, 1.f, 1.f, Light);
-                    b->TransformPosition(o->BoneTransform[100], p, Position, true);
-                    float fRoar = 1.0f;
-                    if (o->CurrentAction == MONSTER01_SHOCK)
-                    {
-                        if (o->AnimationFrame > 10.0f && o->PKKey > 10)
-                            o->PKKey -= 1;
-                        else if (o->AnimationFrame > 4.0f)
-                            o->PKKey += 1;
-                        else
-                            o->PKKey = 10;
-
-                        fRoar = o->PKKey * 0.15f;
-                        if (o->AnimationFrame > 4.0f && o->AnimationFrame < 6.0f)
-                        {
-                            if (o->AnimationFrame < 5.0f)
-                                o->Skill += 3;
-                            else if (o->Skill > 3)
-                                o->Skill -= 3;
-                            fRoar += o->Skill * 0.15f;
-                        }
-                        else if (o->AnimationFrame > 8.0f && o->AnimationFrame < 10.0f)
-                        {
-                            if (o->AnimationFrame < 9.0f)
-                                o->Skill += 3;
-                            else if (o->Skill > 3)
-                                o->Skill -= 3;
-                            fRoar += o->Skill * 0.15f;
-                        }
-                        else
-                        {
-                            o->Skill = 0;
-                        }
-                        CreateSprite(BITMAP_FLARE_BLUE, Position, (1.2f + (sinf(WorldTime * 0.001f) * 0.3f)), Light, o,
-                                     0.f);
-                        CreateSprite(BITMAP_FLARE_RED, Position, (1.2f + (sinf(WorldTime * 0.001f) * 0.3f)) * fRoar,
-                                     Light, o, 0.f);
-                    }
-                    else
-                    {
-                        o->PKKey = 0;
-                        fRoar    = 1.0f;
-                        CreateSprite(BITMAP_FLARE_BLUE, Position, (1.2f + (sinf(WorldTime * 0.001f) * 0.3f)), Light, o,
-                                     0.f);
-                    }
-                    if (rand_fps_check(2))
-                    {
-                        CreateParticle(BITMAP_SMOKE, Position, o->Angle, Light, 13, fRoar);
-                    }
-                }
-
-                if (o->CurrentAction == MONSTER01_SHOCK)
-                {
-                    if (o->AnimationFrame < 2.0f)
-                    {
-                        if ((int)o->LifeTime != 100)
-                        {
-                            o->LifeTime = 100;
-
-                            PlayBuffer(SOUND_KUNDUN_ROAR);
-                        }
-                    }
-                    if ((int)o->LifeTime == 100 && o->AnimationFrame > 4.0f)
-                    {
-                        o->LifeTime = 101;
-                        if (gMapManager.InHellas())
-                        {
-                            AddWaterWave((c->PositionX), (c->PositionY), 2, 2000);
-                        }
-                    }
-                    if (o->AnimationFrame > 3.0f)
-                    {
-                        EarthQuake = (float)(rand() % 8 - 8) * 0.2f;
-                    }
-                    if (gMapManager.InHellas() && o->AnimationFrame > 3.0f && o->AnimationFrame < 14.0f)
-                    {
-                        vec3_t Position, Light;
-                        Vector(0.3f, 0.8f, 1.f, Light);
-                        vec3_t Angle = {0.f, 0.f, 0.f};
-                        for (int i = 0; i < 2; ++i)
-                        {
-                            auto fAngle    = float(rand() % 360);
-                            auto fDistance = float(rand() % 600 + 200);
-                            Position[0]    = o->Position[0] + sinf(fAngle) * fDistance;
-                            Position[1]    = o->Position[1] + cosf(fAngle) * fDistance;
-                            Position[2]    = o->Position[2] + 800.f;
-                            CreateEffectFpsChecked(9, Position, Angle, Light);
-                        }
-                    }
-                }
-                if (o->CurrentAction == MONSTER01_ATTACK1)
-                {
-                    if (o->AnimationFrame < 2.0f)
-                    {
-                        o->LifeTime = 100;
-                    }
-                    if ((int)o->LifeTime == 100 && o->AnimationFrame > 3.0f)
-                    {
-                        o->LifeTime = 101;
-                        vec3_t Position;
-                        b->TransformPosition(o->BoneTransform[49], p, Position, true);
-                        float fHeight = Position[2];
-                        Vector(o->Position[0], o->Position[1], fHeight, Position);
-                        CreateEffectFpsChecked(MODEL_CUNDUN_SKILL, Position, o->Angle, o->Light, 0);
-                    }
-                }
-                if (o->CurrentAction == MONSTER01_ATTACK2)
-                {
-                    if (o->AnimationFrame < 2.0f)
-                    {
-                        o->LifeTime = 100;
-                    }
-                    if ((int)o->LifeTime == 100 && o->AnimationFrame > 5.0f)
-                    {
-                        o->LifeTime = 101;
-
-                        vec3_t Position;
-                        Vector(0.f, 0.f, 0.f, p);
-                        b->TransformPosition(o->BoneTransform[49], p, Position, true);
-                        Position[2] = 400;
-                        CreateEffectFpsChecked(MODEL_CUNDUN_SKILL, Position, o->Angle, o->Light, 1);
-                    }
-                    if ((int)o->LifeTime == 101 && o->AnimationFrame > 6.0f)
-                    {
-                        o->LifeTime = 102;
-
-                        vec3_t Position, Angle;
-                        Vector(0.f, 0.f, 0.f, p);
-                        b->TransformPosition(o->BoneTransform[49], p, Position, true);
-                        Position[2] = 400;
-                        Angle[0]    = 0;
-                        Angle[1]    = 0;
-
-                        for (i = 0; i < 24; ++i)
-                        {
-                            Angle[2] = (float)(i * 30);
-                            CreateJointFpsChecked(BITMAP_JOINT_SPIRIT2, Position, Position, Angle, 14, NULL, 100.f, 0,
-                                                  0);
-                        }
-                        if (gMapManager.InHellas())
-                        {
-                            AddWaterWave((c->PositionX), (c->PositionY), 2, 2000);
-                        }
-                    }
-                    if ((int)o->LifeTime == 102 && o->AnimationFrame > 9.0f)
-                    {
-                        o->LifeTime = 103;
-                        if (gMapManager.InHellas())
-                        {
-                            AddWaterWave((c->PositionX), (c->PositionY), 2, 2000);
-                        }
-                    }
-                    if (o->AnimationFrame > 6.0f)
-                    {
-                        EarthQuake = (float)(rand() % 16 - 16) * 0.1f;
-                    }
-                }
-            }
+            RenderKundunIllusionVisual(c, o, b);
             return true;
-
         case MODEL_BLOOD_SOLDIER:
-            if (o->CurrentAction != MONSTER01_DIE)
-            {
-                Luminosity = (float)sin(WorldTime * 0.003f) * 0.2f + 0.8f;
-                Vector(20.f, 30.f, -7.f, p);
-                Vector(Luminosity * 1.0f, Luminosity * 0.9f, Luminosity * 0.9f, Light);
-                b->TransformPosition(o->BoneTransform[6], p, Position, true);
-                CreateSprite(BITMAP_ENERGY, Position, 0.2f, Light, o, 0.f);
-                Vector(Luminosity * 1.0f, Luminosity * 0.3f, Luminosity * 0.1f, Light);
-                CreateSprite(BITMAP_SHINY + 1, Position, 1.f, Light, o, 0.f);
-
-                Vector(20.f, 30.f, 7.f, p);
-                Vector(Luminosity * 1.0f, Luminosity * 0.9f, Luminosity * 0.9f, Light);
-                b->TransformPosition(o->BoneTransform[6], p, Position, true);
-                CreateSprite(BITMAP_ENERGY, Position, 0.2f, Light, o, 0.f);
-                Vector(Luminosity * 1.0f, Luminosity * 0.3f, Luminosity * 0.1f, Light);
-                CreateSprite(BITMAP_SHINY + 1, Position, 1.f, Light, o, 0.f);
-
-                Vector(0.f, 0.f, 7.f, p);
-                Vector(Luminosity * 1.0f, Luminosity * 0.9f, Luminosity * 0.9f, Light);
-                b->TransformPosition(o->BoneTransform[13], p, Position, true);
-                CreateSprite(BITMAP_ENERGY, Position, 0.1f, Light, o, 0.f);
-                Vector(Luminosity * 1.0f, Luminosity * 0.5f, Luminosity * 0.1f, Light);
-                CreateSprite(BITMAP_SHINY + 1, Position, 0.7f, Light, o, 0.f);
-
-                Vector(0.f, 0.f, -7.f, p);
-                Vector(Luminosity * 1.0f, Luminosity * 0.9f, Luminosity * 0.9f, Light);
-                b->TransformPosition(o->BoneTransform[19], p, Position, true);
-                CreateSprite(BITMAP_ENERGY, Position, 0.1f, Light, o, 0.f);
-                Vector(Luminosity * 1.0f, Luminosity * 0.5f, Luminosity * 0.1f, Light);
-                CreateSprite(BITMAP_SHINY + 1, Position, 0.7f, Light, o, 0.f);
-
-                Vector(Luminosity * 1.0f, Luminosity * 0.8f, Luminosity * 0.8f, Light);
-                Vector(0, 0, 0, p);
-                b->TransformPosition(o->BoneTransform[23], p, Position, true);
-                CreateSprite(BITMAP_LIGHT, Position, 3, Light, o, 0.f);
-                Vector(-30, -25, 0, p);
-                b->TransformPosition(o->BoneTransform[25], p, Position, true);
-                CreateSprite(BITMAP_LIGHT, Position, 2.5f, Light, o, 0.f);
-                Vector(0, 0, 0, p);
-                b->TransformPosition(o->BoneTransform[31], p, Position, true);
-                CreateSprite(BITMAP_LIGHT, Position, 3, Light, o, 0.f);
-                Vector(30, 25, 0, p);
-                b->TransformPosition(o->BoneTransform[33], p, Position, true);
-                CreateSprite(BITMAP_LIGHT, Position, 2.5f, Light, o, 0.f);
-            }
+            RenderBloodSoldierVisual(o, b);
             return true;
-
         case MODEL_AEGIS:
-            if (o->CurrentAction != MONSTER01_DIE)
-            {
-                Luminosity = (float)sin(WorldTime * 0.005f) * 0.15f + 0.85f;
-                Vector(4.f, 0.f, 5.f, p);
-                Vector(Luminosity * 1.0f, Luminosity * 1.0f, Luminosity * 1.0f, Light);
-                b->TransformPosition(o->BoneTransform[9], p, Position, true);
-                CreateSprite(BITMAP_ENERGY, Position, 0.1f, Light, o, 0.f);
-                Vector(Luminosity * 0.3f, Luminosity * 0.6f, Luminosity * 1.f, Light);
-                CreateSprite(BITMAP_SHINY + 1, Position, 1.f, Light, o, 0.f);
-
-                Vector(4.f, 0.f, 5.f, p);
-                Vector(Luminosity * 1.0f, Luminosity * 1.0f, Luminosity * 1.0f, Light);
-                b->TransformPosition(o->BoneTransform[10], p, Position, true);
-                CreateSprite(BITMAP_ENERGY, Position, 0.1f, Light, o, 0.f);
-                Vector(Luminosity * 0.3f, Luminosity * 0.6f, Luminosity * 1.f, Light);
-                CreateSprite(BITMAP_SHINY + 1, Position, 1.f, Light, o, 0.f);
-
-                Vector(0, 0, 0, p);
-                Vector(0.7f, 0.6f, 1, Light);
-                b->TransformPosition(o->BoneTransform[3], p, Position, true);
-                CreateSprite(BITMAP_LIGHT, Position, 1.7f, Light, o, 0.f);
-                CreateSprite(BITMAP_SHINY + 1, Position, 1.f, Light, o, (float)(rand() % 360));
-                b->TransformPosition(o->BoneTransform[4], p, Position, true);
-                CreateSprite(BITMAP_LIGHT, Position, 1.7f, Light, o, 0.f);
-                CreateSprite(BITMAP_SHINY + 1, Position, 1.f, Light, o, (float)(rand() % 360));
-
-                vec3_t pos1, pos2;
-                Vector(0, 0, 0, p);
-                if (o->CurrentAction == MONSTER01_ATTACK1)
-                {
-                    for (i = 10; i < 16; ++i)
-                    {
-                        b->TransformPosition(o->BoneTransform[i], p, pos1, true);
-                        b->TransformPosition(o->BoneTransform[i + 1], p, pos2, true);
-                        CreateJointFpsChecked(BITMAP_JOINT_THUNDER, pos1, pos2, o->Angle, 7, NULL, 30.f);
-                    }
-                    for (i = 31; i < 37; ++i)
-                    {
-                        b->TransformPosition(o->BoneTransform[i], p, pos1, true);
-                        b->TransformPosition(o->BoneTransform[i + 1], p, pos2, true);
-                        CreateJointFpsChecked(BITMAP_JOINT_THUNDER, pos1, pos2, o->Angle, 7, NULL, 30.f);
-                    }
-                }
-            }
+            RenderAegisVisual(o, b);
             return true;
-
         case MODEL_DEATH_CENTURION:
-            if (o->CurrentAction != MONSTER01_DIE)
-            {
-                Vector(0.f, 0.f, 30.f, p);
-
-                if (c->MonsterIndex == MONSTER_DEATH_CENTURION_1)
-                {
-                    Vector(1.f, 0.f, 0.f, Light);
-                    b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                    CreateSprite(BITMAP_FLARE_BLUE, Position, 2.f + (sinf(WorldTime * 0.001f) * 0.3f), Light, o, 0.f);
-
-                    if (rand_fps_check(2))
-                    {
-                        CreateParticle(BITMAP_SMOKE, Position, o->Angle, Light, 13);
-                    }
-                }
-                else
-                {
-                    Vector(1.f, 1.f, 1.f, Light);
-                    b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                    CreateSprite(BITMAP_FLARE_BLUE, Position, 1.2f + (sinf(WorldTime * 0.001f) * 0.3f), Light, o, 0.f);
-                }
-
-                Vector(5.f, 0.f, 0.f, p);
-                Vector(1.f, 1.f, 1.f, Light);
-                b->TransformPosition(o->BoneTransform[28], p, Position, true);
-                CreateSprite(BITMAP_LIGHT, Position, 0.3f + (sinf(WorldTime * 0.001f) * 0.2f), Light, o, 0.f);
-                b->TransformPosition(o->BoneTransform[29], p, Position, true);
-                CreateSprite(BITMAP_LIGHT, Position, 0.3f + (sinf(WorldTime * 0.001f) * 0.2f), Light, o, 0.f);
-            }
-            else
-            {
-                c->Weapon[0].Type = -1;
-                c->Weapon[1].Type = -1;
-            }
+            RenderDeathCenturionVisual(c, o, b);
             return true;
-
         case MODEL_NECRON:
-            if (o->CurrentAction != MONSTER01_DIE)
-            {
-                vec3_t pos;
-                vec3_t Angle;
-
-                Vector(5.f, 0.f, 0.f, p);
-                Vector(1.f, 1.f, 1.f, Light);
-                VectorCopy(o->Angle, Angle);
-                b->TransformPosition(o->BoneTransform[9], p, Position, true);
-                CreateSprite(BITMAP_LIGHT, Position, 0.3f + (sinf(WorldTime * 0.001f) * 0.2f), Light, o, 0.f);
-                b->TransformPosition(o->BoneTransform[10], p, Position, true);
-                CreateSprite(BITMAP_LIGHT, Position, 0.3f + (sinf(WorldTime * 0.001f) * 0.2f), Light, o, 0.f);
-
-                Vector(0.f, 0.f, 0.f, p);
-                Luminosity = (float)sin(WorldTime * 0.002f) * 0.3f + 0.6f;
-
-                if (o->CurrentAction == MONSTER01_ATTACK2)
-                {
-                    Vector(Luminosity * 0.1f, Luminosity, Luminosity * 0.1f, Light);
-                }
-                else
-                {
-                    Vector(Luminosity, Luminosity, Luminosity, Light);
-                }
-                b->TransformPosition(o->BoneTransform[60], p, pos, true);
-                CreateSprite(BITMAP_ENERGY, pos, 0.5f + (Luminosity * 0.2f), Light, o, WorldTime * 0.1f);
-                CreateSprite(BITMAP_ENERGY, pos, 0.5f + (Luminosity * 0.2f), Light, o, -WorldTime * 0.1f);
-                CreateParticleFpsChecked(BITMAP_LIGHT, pos, o->Angle, Light, 0, 1.1f);
-
-                Vector(0.1f, 0.4f, 1.f, Light);
-                CreateSprite(BITMAP_LIGHT, Position, 1.f, Light, o, 0.f);
-
-                Vector(0.1f, 0.3f, 1.f, Light);
-                for (i = 0; i < 5; ++i)
-                {
-                    b->TransformPosition(o->BoneTransform[63 + i], p, Position, true);
-                    CreateSprite(BITMAP_LIGHT, Position, 0.5f + (sinf(WorldTime * 0.001f) * 0.2f), Light, o, 0.f);
-
-                    if ((o->CurrentAction == MONSTER01_STOP1 || o->CurrentAction == MONSTER01_STOP2) &&
-                        rand_fps_check(50))
-                    {
-                        Angle[0] = (float)(rand() % 360);
-                        Angle[2] = (float)(rand() % 360);
-                        CreateJoint(BITMAP_FLARE + 1, Position, pos, Angle, 5, NULL, 20.f);
-                    }
-                }
-            }
+            RenderNecronVisual(o, b);
             return true;
-
         case MODEL_SHRIKER:
-            if (o->CurrentAction != MONSTER01_DIE)
-            {
-                vec3_t Pos1, Pos2;
-                Luminosity = (float)sin(WorldTime * 0.003f) * 0.2f + 0.8f;
-                Vector(0, 0, 0, p);
-                b->TransformPosition(o->BoneTransform[33], p, Pos1, true);
-                b->TransformPosition(o->BoneTransform[34], p, Pos2, true);
-                if (o->SubType == 9)
-                {
-                    Vector(Luminosity * 1.0f, Luminosity * 0.9f, Luminosity * 0.9f, Light);
-                }
-                else
-                {
-                    Vector(Luminosity * 0.0f, Luminosity * 0.9f, Luminosity * 1.f, Light);
-                }
-                CreateSprite(BITMAP_ENERGY, Pos1, 0.1f, Light, o, 0.f);
-                CreateSprite(BITMAP_ENERGY, Pos2, 0.1f, Light, o, 0.f);
-                if (o->SubType == 9)
-                {
-                    Vector(Luminosity * 1.0f, Luminosity * 0.3f, Luminosity * 0.1f, Light);
-                }
-                else
-                {
-                    Vector(Luminosity * 0.1f, Luminosity * 0.3f, Luminosity * 1.f, Light);
-                }
-                CreateSprite(BITMAP_SHINY + 1, Pos1, 0.7f, Light, o, 0.f);
-                CreateSprite(BITMAP_SHINY + 1, Pos2, 0.7f, Light, o, 0.f);
-
-                if (o->SubType == 9)
-                {
-                    Vector(Luminosity * 1.0f, Luminosity * 0.9f, Luminosity * 0.9f, Light);
-                }
-                else
-                {
-                    Vector(Luminosity * 0.9f, Luminosity * 0.9f, Luminosity * 1.f, Light);
-                }
-                for (i = 0; i < 6; ++i)
-                {
-                    Vector(0.f, -40.f - i * 24.f, 0.f, p);
-                    b->TransformPosition(o->BoneTransform[41], p, Pos1, true);
-                    b->TransformPosition(o->BoneTransform[51], p, Pos2, true);
-                    if (o->SubType == 9)
-                    {
-                        CreateParticleFpsChecked(BITMAP_FIRE + 1, Pos1, o->Angle, Light, 1, 7.2f / (i / 2 + 6));
-                        CreateParticleFpsChecked(BITMAP_FIRE + 1, Pos2, o->Angle, Light, 1, 7.2f / (i / 2 + 6));
-                    }
-                    else
-                    {
-                        CreateParticleFpsChecked(BITMAP_FIRE + 3, Pos1, o->Angle, Light, 12, 7.2f / (i / 2 + 6) * 0.5f);
-                        CreateParticleFpsChecked(BITMAP_FIRE + 3, Pos2, o->Angle, Light, 12, 7.2f / (i / 2 + 6) * 0.5f);
-                    }
-                }
-            }
-            else
-            {
-                c->Weapon[0].Type = -1;
-                c->Weapon[1].Type = -1;
-            }
+            RenderShrikerVisual(c, o, b);
             return true;
     }
     return false;
@@ -535,6 +602,23 @@ bool RenderHellasMonsterCloth(CHARACTER* c, OBJECT* o, bool Translate, int Selec
 
 namespace
 {
+void RenderDyingBubbleEffect(const OBJECT& object, BMD& model)
+{
+    if (object.CurrentAction == MONSTER01_DIE && object.Alpha < 0.5f)
+    {
+        model.RenderMeshEffect(0, BITMAP_BUBBLE);
+    }
+}
+
+void DrawDeathAngelMesh(const OBJECT& object, BMD& model)
+{
+    RenderDyingBubbleEffect(object, model);
+    model.RenderBody(RENDER_TEXTURE, object.Alpha, object.BlendMesh, object.BlendMeshLight, object.BlendMeshTexCoordU,
+                     object.BlendMeshTexCoordV);
+    model.RenderMesh(0, RENDER_METAL | RENDER_BRIGHT, object.Alpha, object.BlendMesh, object.BlendMeshLight,
+                     object.BlendMeshTexCoordU, object.BlendMeshTexCoordV, BITMAP_CHROME);
+}
+
 void DrawKundunMesh(const OBJECT& object, BMD& model)
 {
     const float u = object.BlendMeshTexCoordU;
@@ -555,8 +639,8 @@ void DrawKundunMesh(const OBJECT& object, BMD& model)
     Vector(0.4f, 0.4f, 0.3f, model.BodyLight);
     for (int mesh = 1; mesh <= 6; ++mesh)
     {
-        model.RenderMesh(mesh, RENDER_CHROME | RENDER_BRIGHT, alpha, object.BlendMesh, object.BlendMeshLight,
-                         u, v, object.HiddenMesh);
+        model.RenderMesh(mesh, RENDER_CHROME | RENDER_BRIGHT, alpha, object.BlendMesh, object.BlendMeshLight, u, v,
+                         object.HiddenMesh);
     }
 
     const auto frame = object.AnimationFrame;
@@ -565,224 +649,203 @@ void DrawKundunMesh(const OBJECT& object, BMD& model)
     {
         for (const int mesh : {1, 2, 3, 5})
         {
-            model.RenderMesh(mesh, RENDER_TEXTURE | RENDER_BRIGHT, alpha, object.BlendMesh, object.BlendMeshLight,
-                             u, v, object.HiddenMesh);
+            model.RenderMesh(mesh, RENDER_TEXTURE | RENDER_BRIGHT, alpha, object.BlendMesh, object.BlendMeshLight, u,
+                             v, object.HiddenMesh);
         }
     }
     VectorCopy(oldLight, model.BodyLight);
 }
+
+void DrawKundunPartMesh(const OBJECT& object, BMD& model)
+{
+    model.RenderBody(RENDER_TEXTURE, object.Alpha, object.BlendMesh, object.BlendMeshLight, object.BlendMeshTexCoordU,
+                     object.BlendMeshTexCoordV, object.HiddenMesh);
+    Vector(0.4f, 0.4f, 0.3f, model.BodyLight);
+    model.RenderBody(RENDER_CHROME | RENDER_BRIGHT, object.Alpha, object.BlendMesh, object.BlendMeshLight,
+                     object.BlendMeshTexCoordU, object.BlendMeshTexCoordV, object.HiddenMesh);
 }
+
+void DrawBloodSoldierMesh(const OBJECT& object, BMD& model)
+{
+    RenderDyingBubbleEffect(object, model);
+    model.RenderBody(RENDER_TEXTURE, object.Alpha, object.BlendMesh, object.BlendMeshLight, object.BlendMeshTexCoordU,
+                     object.BlendMeshTexCoordV, object.HiddenMesh);
+    Vector(0.5f, 0.1f, 0.0f, model.BodyLight);
+    model.RenderMesh(0, RENDER_CHROME | RENDER_BRIGHT, object.Alpha, object.BlendMesh, object.BlendMeshLight,
+                     object.BlendMeshTexCoordU, object.BlendMeshTexCoordV, object.HiddenMesh);
+}
+
+void DrawAegisMesh(const OBJECT& object, BMD& model)
+{
+    RenderDyingBubbleEffect(object, model);
+    model.RenderBody(RENDER_TEXTURE, object.Alpha, object.BlendMesh, object.BlendMeshLight, object.BlendMeshTexCoordU,
+                     object.BlendMeshTexCoordV);
+    Vector(0.25f, 0.2f, 0.1f, model.BodyLight);
+    model.RenderMesh(0, RENDER_CHROME | RENDER_BRIGHT, object.Alpha, object.BlendMesh, object.BlendMeshLight,
+                     object.BlendMeshTexCoordU, object.BlendMeshTexCoordV, object.HiddenMesh);
+    model.RenderMesh(2, RENDER_CHROME | RENDER_BRIGHT, object.Alpha, object.BlendMesh, object.BlendMeshLight,
+                     object.BlendMeshTexCoordU, object.BlendMeshTexCoordV, object.HiddenMesh);
+}
+
+void DrawDeathCenturionMesh(const OBJECT& object, BMD& model)
+{
+    RenderDyingBubbleEffect(object, model);
+    if (object.SubType == 9)
+    {
+        Vector(0.3f, 0.1f, 0.1f, model.BodyLight);
+    }
+    model.RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, object.Alpha, object.BlendMesh, object.BlendMeshLight,
+                     object.BlendMeshTexCoordU, object.BlendMeshTexCoordV, object.HiddenMesh);
+    for (int meshIndex = 1; meshIndex <= 3; ++meshIndex)
+    {
+        model.RenderMesh(meshIndex, RENDER_TEXTURE, object.Alpha, object.BlendMesh, object.BlendMeshLight,
+                         object.BlendMeshTexCoordU, object.BlendMeshTexCoordV, object.HiddenMesh);
+    }
+    if (object.SubType == 9)
+    {
+        Vector(1.0f, 0.6f, 0.3f, model.BodyLight);
+        model.RenderMesh(1, RENDER_CHROME | RENDER_BRIGHT, 0.5f, object.BlendMesh, object.BlendMeshLight,
+                         object.BlendMeshTexCoordU, object.BlendMeshTexCoordV, object.HiddenMesh);
+        Vector(1.0f, 1.0f, 1.0f, model.BodyLight);
+        model.RenderMesh(1, RENDER_CHROME2 | RENDER_BRIGHT, object.Alpha, object.BlendMesh, object.BlendMeshLight,
+                         object.BlendMeshTexCoordU, object.BlendMeshTexCoordV, object.HiddenMesh);
+        Vector(1.0f, 0.6f, 0.1f, model.BodyLight);
+    }
+    else
+    {
+        Vector(0.1f, 0.6f, 1.0f, model.BodyLight);
+    }
+    model.RenderMesh(0, RENDER_CHROME | RENDER_BRIGHT, object.Alpha, object.BlendMesh, object.BlendMeshLight,
+                     object.BlendMeshTexCoordU, object.BlendMeshTexCoordV, object.HiddenMesh);
+    model.RenderMesh(2, RENDER_CHROME | RENDER_BRIGHT, object.Alpha, object.BlendMesh, object.BlendMeshLight,
+                     object.BlendMeshTexCoordU, object.BlendMeshTexCoordV, object.HiddenMesh);
+}
+
+void DrawNecronMesh(const OBJECT& object, BMD& model)
+{
+    RenderDyingBubbleEffect(object, model);
+    model.RenderBody(RENDER_TEXTURE, object.Alpha, object.BlendMesh, object.BlendMeshLight, object.BlendMeshTexCoordU,
+                     object.BlendMeshTexCoordV, object.HiddenMesh);
+
+    float luminosity = sinf(WorldTime * 0.002f) * 0.3f + 0.7f;
+    Vector(0.5f, luminosity, 0.5f, model.BodyLight);
+    model.RenderMesh(0, RENDER_CHROME | RENDER_BRIGHT, 0.8f, object.BlendMesh, object.BlendMeshLight,
+                     object.BlendMeshTexCoordU, object.BlendMeshTexCoordV, object.HiddenMesh);
+}
+
+void DrawShrikerMesh(OBJECT& object, BMD& model)
+{
+    RenderDyingBubbleEffect(object, model);
+    model.BeginRender(1.0f);
+    for (int meshIndex : {0, 1, 3, 5})
+    {
+        model.RenderMesh(meshIndex, RENDER_TEXTURE, object.Alpha, -1, object.BlendMeshLight,
+                         object.BlendMeshTexCoordU, object.BlendMeshTexCoordV, object.HiddenMesh);
+    }
+
+    float luminosity = sinf(WorldTime * 0.002f) * 0.3f + 0.7f;
+    if (object.SubType == 9)
+    {
+        object.BlendMeshLight = 0.5f;
+        Vector(luminosity, luminosity * 0.4f, luminosity * 0.4f, model.BodyLight);
+    }
+    else
+    {
+        object.BlendMeshLight = 1.0f;
+        Vector(luminosity * 0.3f, luminosity * 0.6f, luminosity, model.BodyLight);
+    }
+    model.RenderMesh(2, RENDER_WAVE | RENDER_BRIGHT, object.Alpha, 2, object.BlendMeshLight, object.BlendMeshTexCoordU,
+                     object.BlendMeshTexCoordV, object.HiddenMesh);
+    model.RenderMesh(4, RENDER_WAVE | RENDER_BRIGHT, object.Alpha, 4, object.BlendMeshLight, object.BlendMeshTexCoordU,
+                     object.BlendMeshTexCoordV, object.HiddenMesh);
+
+    if (object.SubType == 9)
+    {
+        Vector(1.0f, 1.0f, 1.0f, model.BodyLight);
+        for (int meshIndex : {0, 1, 3})
+        {
+            model.RenderMesh(meshIndex, RENDER_METAL | RENDER_BRIGHT, object.Alpha, -1, object.BlendMeshLight,
+                             object.BlendMeshTexCoordU, object.BlendMeshTexCoordV, object.HiddenMesh);
+        }
+    }
+    else
+    {
+        model.RenderMesh(2, RENDER_TEXTURE, object.Alpha, 2, luminosity, object.BlendMeshTexCoordU,
+                         object.BlendMeshTexCoordV, object.HiddenMesh);
+        model.RenderMesh(4, RENDER_TEXTURE, object.Alpha, 4, luminosity, object.BlendMeshTexCoordU,
+                         object.BlendMeshTexCoordV, object.HiddenMesh);
+    }
+
+    object.BlendMeshLight = sinf(WorldTime * 0.002f) * 0.1f + 0.05f;
+    model.RenderMesh(6, RENDER_TEXTURE, object.Alpha, 6, object.BlendMeshLight, object.BlendMeshTexCoordU,
+                     object.BlendMeshTexCoordV, object.HiddenMesh);
+    model.EndRender();
+}
+
+void RenderDefenseBuffOutline(OBJECT* o, BMD* b)
+{
+    bool hasWizDefense = g_isCharacterBuff(o, eBuff_WizDefense);
+    bool hasPhysDefense = g_isCharacterBuff(o, eBuff_Defense);
+    if (!hasWizDefense && !hasPhysDefense)
+    {
+        return;
+    }
+
+    float luminosity = sinf(WorldTime * 0.001f) * 0.2f + 0.5f;
+    if (hasWizDefense)
+    {
+        Vector(luminosity * 0.1f, luminosity * 0.3f, luminosity * 0.6f, b->BodyLight);
+    }
+    else
+    {
+        Vector(luminosity * 0.1f, luminosity * 0.6f, luminosity * 0.3f, b->BodyLight);
+    }
+    RenderPartObjectEdge(b, o, RENDER_CHROME | RENDER_BRIGHT, true, 1.3f);
+}
+}  // namespace
 
 bool RenderHellasMonsterObjectMesh(OBJECT* o, BMD* b)
 {
-    bool success = false;
-    if (o->Type == MODEL_DEATH_ANGEL)
+    bool rendered = true;
+    switch (o->Type)
     {
-        if (o->CurrentAction == MONSTER01_DIE)
-        {
-            if (o->Alpha < 0.5f)
-            {
-                b->RenderMeshEffect(0, BITMAP_BUBBLE);
-            }
-        }
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(0, RENDER_METAL | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_CHROME);
-        success = true;
-    }
-    else if (o->Type == MODEL_ILLUSION_OF_KUNDUN)
-    {
-        DrawKundunMesh(*o, *b);
-        success = true;
-    }
-    else if (o->Type == MODEL_CUNDUN_PART1 || o->Type == MODEL_CUNDUN_PART2 || o->Type == MODEL_CUNDUN_PART3 ||
-             o->Type == MODEL_CUNDUN_PART4 || o->Type == MODEL_CUNDUN_PART5 || o->Type == MODEL_CUNDUN_PART8)
-    {
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        Vector(0.4f, 0.4f, 0.3f, b->BodyLight);
-        b->RenderBody(RENDER_CHROME | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        success = true;
-    }
-    else if (o->Type == MODEL_BLOOD_SOLDIER)
-    {
-        if (o->CurrentAction == MONSTER01_DIE)
-        {
-            if (o->Alpha < 0.5f)
-            {
-                b->RenderMeshEffect(0, BITMAP_BUBBLE);
-            }
-        }
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        Vector(0.5f, 0.1f, 0.0f, b->BodyLight);
-        b->RenderMesh(0, RENDER_CHROME | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
-        success = true;
-    }
-    else if (o->Type == MODEL_AEGIS)
-    {
-        if (o->CurrentAction == MONSTER01_DIE)
-        {
-            if (o->Alpha < 0.5f)
-            {
-                b->RenderMeshEffect(0, BITMAP_BUBBLE);
-            }
-        }
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        Vector(0.25f, 0.2f, 0.1f, b->BodyLight);
-        b->RenderMesh(0, RENDER_CHROME | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(2, RENDER_CHROME | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
-        success = true;
-    }
-    else if (o->Type == MODEL_DEATH_CENTURION)
-    {
-        if (o->CurrentAction == MONSTER01_DIE)
-        {
-            if (o->Alpha < 0.5f)
-            {
-                b->RenderMeshEffect(0, BITMAP_BUBBLE);
-            }
-        }
-        if (o->SubType == 9)
-        {
-            Vector(0.3f, 0.1f, 0.1f, b->BodyLight);
-        }
-        else
-        {
-        }
-        b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(3, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        if (o->SubType == 9)
-        {
-            Vector(1.f, 0.6f, 0.3f, b->BodyLight);
-            b->RenderMesh(1, RENDER_CHROME | RENDER_BRIGHT, 0.5f, o->BlendMesh, o->BlendMeshLight,
-                          o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
-            Vector(1.f, 1.f, 1.f, b->BodyLight);
-            b->RenderMesh(1, RENDER_CHROME2 | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                          o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
-            Vector(1.f, 0.6f, 0.1f, b->BodyLight);
-        }
-        else
-        {
-            Vector(0.1f, 0.6f, 1.f, b->BodyLight);
-        }
-        b->RenderMesh(0, RENDER_CHROME | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(2, RENDER_CHROME | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
-
-        success = true;
-    }
-    else if (o->Type == MODEL_NECRON)
-    {
-        if (o->CurrentAction == MONSTER01_DIE)
-        {
-            if (o->Alpha < 0.5f)
-            {
-                b->RenderMeshEffect(0, BITMAP_BUBBLE);
-            }
-        }
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-
-        float Luminosity = sinf(WorldTime * 0.002f) * 0.3f + 0.7f;
-        Vector(0.5f, Luminosity, 0.5f, b->BodyLight);
-        b->RenderMesh(0, RENDER_CHROME | RENDER_BRIGHT, 0.8f, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        success = true;
-    }
-    else if (o->Type == MODEL_SHRIKER)
-    {
-        if (o->CurrentAction == MONSTER01_DIE)
-        {
-            if (o->Alpha < 0.5f)
-            {
-                b->RenderMeshEffect(0, BITMAP_BUBBLE);
-            }
-        }
-        b->BeginRender(1.f);
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      o->HiddenMesh);
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      o->HiddenMesh);
-        b->RenderMesh(3, RENDER_TEXTURE, o->Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      o->HiddenMesh);
-        b->RenderMesh(5, RENDER_TEXTURE, o->Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      o->HiddenMesh);
-
-        float Luminosity = sinf(WorldTime * 0.002f) * 0.3f + 0.7f;
-        if (o->SubType == 9)
-        {
-            o->BlendMeshLight = 0.5f;
-
-            Vector(Luminosity, Luminosity * 0.4f, Luminosity * 0.4f, b->BodyLight);
-        }
-        else
-        {
-            o->BlendMeshLight = 1.f;
-            Vector(Luminosity * 0.3f, Luminosity * 0.6f, Luminosity * 1.f, b->BodyLight);
-        }
-        b->RenderMesh(2, RENDER_WAVE | RENDER_BRIGHT, o->Alpha, 2, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->RenderMesh(4, RENDER_WAVE | RENDER_BRIGHT, o->Alpha, 4, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, o->HiddenMesh);
-
-        if (o->SubType == 9)
-        {
-            Vector(1.f, 1.f, 1.f, b->BodyLight);
-            b->RenderMesh(0, RENDER_METAL | RENDER_BRIGHT, o->Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-            b->RenderMesh(1, RENDER_METAL | RENDER_BRIGHT, o->Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-            b->RenderMesh(3, RENDER_METAL | RENDER_BRIGHT, o->Alpha, -1, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-        }
-        else
-        {
-            float Light = sinf(WorldTime * 0.002f) * 0.3f + 0.7f;
-            b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, 2, Light, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                          o->HiddenMesh);
-            b->RenderMesh(4, RENDER_TEXTURE, o->Alpha, 4, Light, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                          o->HiddenMesh);
-        }
-
-        o->BlendMeshLight = sinf(WorldTime * 0.002f) * 0.1f + 0.05f;
-        b->RenderMesh(6, RENDER_TEXTURE, o->Alpha, 6, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
-                      o->HiddenMesh);
-        b->EndRender();
-
-        success = true;
-    }
-    if (success)
-    {
-        if (g_isCharacterBuff(o, eBuff_WizDefense) || g_isCharacterBuff(o, eBuff_Defense))
-        {
-            float Luminosity = sinf(WorldTime * 0.001f) * 0.2f + 0.5f;
-
-            if (g_isCharacterBuff(o, eBuff_WizDefense))
-            {
-                Vector(Luminosity * 0.1f, Luminosity * 0.3f, Luminosity * 0.6f, b->BodyLight);
-            }
-            else if (g_isCharacterBuff(o, eBuff_Defense))
-            {
-                Vector(Luminosity * 0.1f, Luminosity * 0.6f, Luminosity * 0.3f, b->BodyLight);
-            }
-
-            RenderPartObjectEdge(b, o, RENDER_CHROME | RENDER_BRIGHT, true, 1.3f);
-        }
+        case MODEL_DEATH_ANGEL:
+            DrawDeathAngelMesh(*o, *b);
+            break;
+        case MODEL_ILLUSION_OF_KUNDUN:
+            DrawKundunMesh(*o, *b);
+            break;
+        case MODEL_CUNDUN_PART1:
+        case MODEL_CUNDUN_PART2:
+        case MODEL_CUNDUN_PART3:
+        case MODEL_CUNDUN_PART4:
+        case MODEL_CUNDUN_PART5:
+        case MODEL_CUNDUN_PART8:
+            DrawKundunPartMesh(*o, *b);
+            break;
+        case MODEL_BLOOD_SOLDIER:
+            DrawBloodSoldierMesh(*o, *b);
+            break;
+        case MODEL_AEGIS:
+            DrawAegisMesh(*o, *b);
+            break;
+        case MODEL_DEATH_CENTURION:
+            DrawDeathCenturionMesh(*o, *b);
+            break;
+        case MODEL_NECRON:
+            DrawNecronMesh(*o, *b);
+            break;
+        case MODEL_SHRIKER:
+            DrawShrikerMesh(*o, *b);
+            break;
+        default:
+            rendered = false;
+            break;
     }
 
-    return success;
+    if (rendered)
+    {
+        RenderDefenseBuffOutline(o, b);
+    }
+    return rendered;
 }

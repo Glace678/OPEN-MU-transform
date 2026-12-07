@@ -54,142 +54,76 @@ void DrawCrywolfDeathSpirit(const OBJECT& object, BMD& model)
     model.EndRender();
     model.StreamMesh = originalStream;
 }
+void DrawChromeLayeredMonster(
+    const OBJECT& object, BMD& model, float lightR, float lightG, float lightB, int chromeFlags, int chromeBitmap)
+{
+    Vector(lightR, lightG, lightB, model.BodyLight);
+    model.BeginRender(object.Alpha);
+    for (int i = 0; i < Models[object.Type].NumMeshs; i++)
+    {
+        model.RenderMesh(
+            i, RENDER_TEXTURE, object.Alpha, object.BlendMesh,
+            object.BlendMeshLight, object.BlendMeshTexCoordU, object.BlendMeshTexCoordV);
+        model.RenderMesh(
+            i, chromeFlags, object.Alpha, object.BlendMesh, object.BlendMeshLight,
+            object.BlendMeshTexCoordU, object.BlendMeshTexCoordV, chromeBitmap);
+    }
+    model.EndRender();
+}
+
+void DrawExtraOrStandardMonster(
+    const OBJECT& object, BMD& model, int extraMon, float lightR, float lightG, float lightB)
+{
+    if (extraMon)
+    {
+        DrawChromeLayeredMonster(object, model, lightR, lightG, lightB, RENDER_CHROME | RENDER_BRIGHT, BITMAP_CHROME);
+        return;
+    }
+    model.RenderBody(
+        RENDER_TEXTURE, object.Alpha, object.BlendMesh, object.BlendMeshLight,
+        object.BlendMeshTexCoordU, object.BlendMeshTexCoordV, 5);
+}
 }
 
 bool M34CryWolf1st::RenderCryWolf1stMonsterObjectMesh(OBJECT* o, BMD* b, int ExtraMon)
 {
     switch (o->Type)
     {
-        case MODEL_SORAM: {
+        case MODEL_SORAM:
             Vector(1.f, 1.f, 1.f, b->BodyLight);
             b->BeginRender(o->Alpha);
             b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
                           o->BlendMeshTexCoordV, 5);
             b->EndRender();
             return true;
-        }
-        break;
-        case MODEL_BALGASS: {
-            Vector(1.f, 1.f, 1.f, b->BodyLight);
-            b->BeginRender(o->Alpha);
-            for (int i = 0; i < Models[o->Type].NumMeshs; i++)
-            {
-                b->RenderMesh(i, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV);
-                b->RenderMesh(i, RENDER_CHROME2 | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                              o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, BITMAP_CHROME3);
-            }
-            b->EndRender();
+
+        case MODEL_BALGASS:
+            DrawChromeLayeredMonster(*o, *b, 1.f, 1.f, 1.f, RENDER_CHROME2 | RENDER_BRIGHT, BITMAP_CHROME3);
             return true;
-        }
-        break;
-        case MODEL_BALRAM: {
+
+        case MODEL_BALRAM:
             b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
                           o->BlendMeshTexCoordV, 5);
             return true;
-        }
-        break;
+
         case MODEL_DEATH_SPIRIT:
             DrawCrywolfDeathSpirit(*o, *b);
             return true;
-        case MODEL_SCOUT: {
-            if (ExtraMon)
-            {
-                Vector(0.5f, 0.5f, 0.6f, b->BodyLight);
-                b->BeginRender(o->Alpha);
-                for (int i = 0; i < Models[o->Type].NumMeshs; i++)
-                {
-                    b->RenderMesh(i, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                                  o->BlendMeshTexCoordV);
-                    b->RenderMesh(i, RENDER_CHROME | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                                  o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, BITMAP_CHROME);
-                }
-                b->EndRender();
-            }
-            else
-                b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV, 5);
+
+        case MODEL_SCOUT:
+            DrawExtraOrStandardMonster(*o, *b, ExtraMon, 0.5f, 0.5f, 0.6f);
             return true;
-        }
-        break;
-        case MODEL_WEREWOLF_HERO: {
-            if (ExtraMon)
-            {
-                Vector(0.5f, 0.5f, 0.8f, b->BodyLight);
-                b->BeginRender(o->Alpha);
-                for (int i = 0; i < Models[o->Type].NumMeshs; i++)
-                {
-                    b->RenderMesh(i, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                                  o->BlendMeshTexCoordV);
-                    b->RenderMesh(i, RENDER_CHROME | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                                  o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, BITMAP_CHROME);
-                }
-                b->EndRender();
-            }
-            else
-                b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV, 5);
+
+        case MODEL_WEREWOLF_HERO:
+            DrawExtraOrStandardMonster(*o, *b, ExtraMon, 0.5f, 0.5f, 0.8f);
             return true;
-        }
-        break;
-        case MODEL_TANTALLOS: {
-            Vector(0.6f, 0.8f, 0.6f, b->BodyLight);
-            b->BeginRender(o->Alpha);
-            for (int i = 0; i < Models[o->Type].NumMeshs; i++)
-            {
-                b->RenderMesh(i, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV);
-                b->RenderMesh(i, RENDER_CHROME | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                              o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, BITMAP_CHROME);
-            }
-            b->EndRender();
+
+        case MODEL_TANTALLOS:
+        case MODEL_BLOODY_WOLF:
+        case MODEL_BEAM_KNIGHT:
+        case MODEL_DRAGON_:
+            DrawChromeLayeredMonster(*o, *b, 0.6f, 0.8f, 0.6f, RENDER_CHROME | RENDER_BRIGHT, BITMAP_CHROME);
             return true;
-        }
-        break;
-        case MODEL_BLOODY_WOLF: {
-            Vector(0.6f, 0.8f, 0.6f, b->BodyLight);
-            b->BeginRender(o->Alpha);
-            for (int i = 0; i < Models[o->Type].NumMeshs; i++)
-            {
-                b->RenderMesh(i, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV);
-                b->RenderMesh(i, RENDER_CHROME | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                              o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, BITMAP_CHROME);
-            }
-            b->EndRender();
-            return true;
-        }
-        break;
-        case MODEL_BEAM_KNIGHT:  //318
-        {
-            Vector(0.6f, 0.8f, 0.6f, b->BodyLight);
-            b->BeginRender(o->Alpha);
-            for (int i = 0; i < Models[o->Type].NumMeshs; i++)
-            {
-                b->RenderMesh(i, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV);
-                b->RenderMesh(i, RENDER_CHROME | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                              o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, BITMAP_CHROME);
-            }
-            b->EndRender();
-            return true;
-        }
-        break;
-        case MODEL_DRAGON_:  //319
-        {
-            Vector(0.6f, 0.8f, 0.6f, b->BodyLight);
-            b->BeginRender(o->Alpha);
-            for (int i = 0; i < Models[o->Type].NumMeshs; i++)
-            {
-                b->RenderMesh(i, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV);
-                b->RenderMesh(i, RENDER_CHROME | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                              o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, BITMAP_CHROME);
-            }
-            b->EndRender();
-            return true;
-        }
-        break;
     }
     return false;
 }

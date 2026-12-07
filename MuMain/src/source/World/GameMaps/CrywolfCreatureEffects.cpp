@@ -71,6 +71,273 @@ void RenderCrywolfAltarVisual(OBJECT* o)
     RenderTerrainAlphaBitmap(BITMAP_MAGIC_CIRCLE, o->Position[0], o->Position[1], 3.6f, 3.6f, Light, fRotation2);
     DisableAlphaBlend();
 }
+struct StandardMonsterSoundSet
+{
+    ESound moveBase;
+    ESound attack1;
+    ESound attack2;
+    ESound die;
+};
+
+struct BossMonsterSoundSet
+{
+    ESound moveBase;
+    ESound attack1;
+    ESound attack2;
+    ESound skill1;
+    ESound skill2;
+    ESound die;
+};
+
+constexpr BossMonsterSoundSet kBalgassSounds = {
+    SOUND_CRY1ST_BALGAS_MOVE1,
+    SOUND_CRY1ST_BALGAS_ATTACK1,
+    SOUND_CRY1ST_BALGAS_ATTACK2,
+    SOUND_CRY1ST_BALGAS_SKILL1,
+    SOUND_CRY1ST_BALGAS_SKILL2,
+    SOUND_CRY1ST_BALGAS_DIE,
+};
+
+constexpr BossMonsterSoundSet kDarkElfSounds = {
+    SOUND_CRY1ST_DARKELF_MOVE1,
+    SOUND_CRY1ST_DARKELF_ATTACK1,
+    SOUND_CRY1ST_DARKELF_ATTACK2,
+    SOUND_CRY1ST_DARKELF_SKILL1,
+    SOUND_CRY1ST_DARKELF_SKILL2,
+    SOUND_CRY1ST_DARKELF_DIE,
+};
+
+constexpr StandardMonsterSoundSet kDeathSpiritSounds = {
+    SOUND_CRY1ST_DEATHSPIRIT_MOVE1,
+    SOUND_CRY1ST_DEATHSPIRIT_ATTACK1,
+    SOUND_CRY1ST_DEATHSPIRIT_ATTACK2,
+    SOUND_CRY1ST_DEATHSPIRIT_DIE,
+};
+
+constexpr StandardMonsterSoundSet kBalramSounds = {
+    SOUND_CRY1ST_BALRAM_MOVE1,
+    SOUND_CRY1ST_BALRAM_ATTACK1,
+    SOUND_CRY1ST_BALRAM_ATTACK2,
+    SOUND_CRY1ST_BALRAM_DIE,
+};
+
+constexpr StandardMonsterSoundSet kSoramSounds = {
+    SOUND_CRY1ST_SORAM_MOVE1,
+    SOUND_CRY1ST_SORAM_ATTACK1,
+    SOUND_CRY1ST_SORAM_ATTACK2,
+    SOUND_CRY1ST_SORAM_DIE,
+};
+
+constexpr StandardMonsterSoundSet kWerewolfSounds = {
+    SOUND_CRY1ST_WWOLF_MOVE1,
+    SOUND_CRY1ST_WWOLF_ATTACK1,
+    SOUND_CRY1ST_WWOLF_ATTACK2,
+    SOUND_CRY1ST_WWOLF_DIE,
+};
+
+constexpr StandardMonsterSoundSet kSolamSounds = {
+    SOUND_CRY1ST_SCOUT2_MOVE1,
+    SOUND_CRY1ST_SCOUT2_ATTACK1,
+    SOUND_CRY1ST_SCOUT2_ATTACK2,
+    SOUND_CRY1ST_SCOUT2_DIE,
+};
+
+constexpr StandardMonsterSoundSet kValamSounds = {
+    SOUND_CRY1ST_SCOUT3_MOVE1,
+    SOUND_CRY1ST_SCOUT3_ATTACK1,
+    SOUND_CRY1ST_SCOUT3_ATTACK2,
+    SOUND_CRY1ST_SCOUT3_DIE,
+};
+
+constexpr StandardMonsterSoundSet kScoutSounds = {
+    SOUND_CRY1ST_SCOUT1_MOVE1,
+    SOUND_CRY1ST_SCOUT1_ATTACK1,
+    SOUND_CRY1ST_SCOUT1_ATTACK2,
+    SOUND_CRY1ST_SCOUT1_DIE,
+};
+
+void PlayOneShotActionSound(OBJECT* object, ESound sound)
+{
+    if (object->SubType == FALSE)
+    {
+        object->SubType = TRUE;
+        PlayBuffer(sound);
+    }
+}
+
+void UpdateStandardMonsterSounds(OBJECT* object, const StandardMonsterSoundSet& sounds)
+{
+    if (object->CurrentAction == MONSTER01_WALK || object->CurrentAction == MONSTER01_RUN)
+    {
+        if (rand_fps_check(15))
+        {
+            PlayBuffer(static_cast<ESound>(sounds.moveBase + rand() % 2));
+        }
+    }
+    else if (object->CurrentAction == MONSTER01_ATTACK1)
+    {
+        PlayOneShotActionSound(object, sounds.attack1);
+    }
+    else if (object->CurrentAction == MONSTER01_ATTACK2)
+    {
+        PlayOneShotActionSound(object, sounds.attack2);
+    }
+    else if (object->CurrentAction == MONSTER01_DIE)
+    {
+        PlayOneShotActionSound(object, sounds.die);
+    }
+
+    if (object->CurrentAction == MONSTER01_STOP1 || object->CurrentAction == MONSTER01_STOP2)
+    {
+        object->SubType = FALSE;
+    }
+}
+
+void UpdateBossMonsterSounds(OBJECT* object, const BossMonsterSoundSet& sounds)
+{
+    if (object->CurrentAction == MONSTER01_WALK || object->CurrentAction == MONSTER01_RUN)
+    {
+        if (rand_fps_check(15))
+        {
+            PlayBuffer(static_cast<ESound>(sounds.moveBase + rand() % 2));
+        }
+    }
+    else if (object->CurrentAction == MONSTER01_ATTACK1)
+    {
+        PlayOneShotActionSound(object, sounds.attack1);
+    }
+    else if (object->CurrentAction == MONSTER01_ATTACK2)
+    {
+        PlayOneShotActionSound(object, sounds.attack2);
+    }
+    else if (object->CurrentAction == MONSTER01_ATTACK3)
+    {
+        PlayOneShotActionSound(object, sounds.skill1);
+    }
+    else if (object->CurrentAction == MONSTER01_ATTACK4)
+    {
+        PlayOneShotActionSound(object, sounds.skill2);
+    }
+    else if (object->CurrentAction == MONSTER01_DIE)
+    {
+        PlayOneShotActionSound(object, sounds.die);
+    }
+
+    if (object->CurrentAction == MONSTER01_STOP1 || object->CurrentAction == MONSTER01_STOP2)
+    {
+        object->SubType = FALSE;
+    }
+}
+
+void UpdateBallistaSounds(OBJECT* object)
+{
+    if (object->CurrentAction == MONSTER01_ATTACK1 || object->CurrentAction == MONSTER01_ATTACK2)
+    {
+        PlayOneShotActionSound(object, SOUND_CRY1ST_TANKER_ATTACK1);
+    }
+    else if (object->CurrentAction == MONSTER01_DIE)
+    {
+        PlayOneShotActionSound(object, SOUND_CRY1ST_TANKER_DIE);
+    }
+
+    if (!(object->CurrentAction == MONSTER01_ATTACK1 || object->CurrentAction == MONSTER01_DIE))
+    {
+        object->SubType = FALSE;
+    }
+}
+
+void RenderDeathSpiritSprites(OBJECT* object)
+{
+    vec3_t      position;
+    vec3_t      light;
+    const int   dummy = rand() % 14;
+    const float data  = (float)((float)dummy / (float)100);
+    const float rot   = (float)(rand() % 360);
+
+    Vector(1.0f, 1.0f, 1.0f, light);
+    BoneManager::GetBonePosition(object, L"Monster94_zx", position);
+    CreateSprite(BITMAP_DS_EFFECT, position, 1.5f, light, object);
+    Vector(0.3f, 0.3f, 0.7f, light);
+    CreateSprite(BITMAP_LIGHT, position, 3.5f + (data * 5), light, object);
+    CreateSprite(BITMAP_LIGHT, position, 3.5f + (data * 5), light, object);
+    CreateSprite(BITMAP_LIGHT, position, 3.5f + (data * 5), light, object);
+    CreateSprite(BITMAP_DS_SHOCK, position, 0.8f + data, light, object, rot);
+
+    BoneManager::GetBonePosition(object, L"Monster94_zx01", position);
+    Vector(0.1f, 0.0f, 0.6f, light);
+    CreateSprite(BITMAP_SHINY + 1, position, 0.8f, light, object, rot);
+    if (rand_fps_check(2))
+    {
+        Vector(0.7f, 0.7f, 1.0f, light);
+        CreateSprite(BITMAP_SHINY + 1, position, 0.8f, light, object, 360.f - rot);
+    }
+    Vector(0.3f, 0.3f, 0.7f, light);
+    CreateSprite(BITMAP_LIGHT, position, 1.5f, light, object);
+}
+
+void RenderWerewolfHeroEffects(OBJECT* object)
+{
+    vec3_t position;
+    vec3_t light;
+    if (object->CurrentAction != MONSTER01_DIE)
+    {
+        Vector(0.9f, 0.2f, 0.1f, light);
+        BoneManager::GetBonePosition(object, L"Monster95_Head", position);
+        CreateSprite(BITMAP_LIGHT, position, 3.5f, light, object);
+    }
+
+    Vector(0.9f, 0.2f, 0.1f, light);
+    if ((object->CurrentAction == MONSTER01_WALK || object->CurrentAction == MONSTER01_RUN) && rand_fps_check(10))
+    {
+        CreateParticle(BITMAP_SMOKE + 1, object->Position, object->Angle, light);
+    }
+}
+
+void RenderSolamAttackEffect(OBJECT* object)
+{
+    if (object->CurrentAction != MONSTER01_ATTACK2
+        || object->AnimationFrame < 4.0f || object->AnimationFrame > 6.0f)
+    {
+        return;
+    }
+
+    vec3_t position;
+    vec3_t light;
+    float  rotationMatrix[3][4];
+    AngleMatrix(object->Angle, rotationMatrix);
+    VectorRotate(object->Direction, rotationMatrix, position);
+    Vector(1.f, 0.0f, 0.5f, light);
+    CreateEffect(MODEL_PIERCING2, object->Position, object->Angle, light, 1);
+}
+
+void RenderValamBowSprites(OBJECT* object)
+{
+    vec3_t      position;
+    vec3_t      light;
+    const float rotation   = (float)(rand() % 360);
+    const float luminosity = sinf(WorldTime * 0.0012f) * 0.8f + 1.3f;
+
+    float scalePercent = 1.f;
+    if (object->CurrentAction == MONSTER01_ATTACK1 || object->CurrentAction == MONSTER01_ATTACK2)
+    {
+        scalePercent = 0.5f;
+    }
+
+    BoneManager::GetBonePosition(object, L"Monster96_Center", position);
+    Vector(luminosity * 0.f, luminosity * 0.5f, luminosity * 0.1f, light);
+    CreateSprite(BITMAP_LIGHT, position, scalePercent, light, object);
+
+    Vector(0.5f, 0.5f, 0.5f, light);
+    const float shinyScale = 0.5f * scalePercent;
+
+    BoneManager::GetBonePosition(object, L"Monster96_Top", position);
+    CreateSprite(BITMAP_SHINY + 1, position, shinyScale, light, object, rotation);
+    CreateSprite(BITMAP_SHINY + 1, position, shinyScale, light, object, 360.f - rotation);
+
+    BoneManager::GetBonePosition(object, L"Monster96_Bottom", position);
+    CreateSprite(BITMAP_SHINY + 1, position, shinyScale, light, object, rotation);
+    CreateSprite(BITMAP_SHINY + 1, position, shinyScale, light, object, 360.f - rotation);
+}
 }
 
 bool M34CryWolf1st::RenderCryWolf1stMonsterVisual(CHARACTER* c, OBJECT* o, BMD* b)
@@ -84,450 +351,52 @@ bool M34CryWolf1st::RenderCryWolf1stMonsterVisual(CHARACTER* c, OBJECT* o, BMD* 
         case MODEL_CRYWOLF_ALTAR2:
         case MODEL_CRYWOLF_ALTAR3:
         case MODEL_CRYWOLF_ALTAR4:
-        case MODEL_CRYWOLF_ALTAR5: {
+        case MODEL_CRYWOLF_ALTAR5:
             RenderCrywolfAltarVisual(o);
-        }
-        break;
-        case MODEL_BALGASS: {
-            if (o->CurrentAction == MONSTER01_WALK || o->CurrentAction == MONSTER01_RUN)
-            {
-                if (rand_fps_check(15))
-                    PlayBuffer(static_cast<ESound>(SOUND_CRY1ST_BALGAS_MOVE1 + rand() % 2));
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK1)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_BALGAS_ATTACK1);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK2)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_BALGAS_ATTACK2);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK3)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_BALGAS_SKILL1);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK4)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_BALGAS_SKILL2);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_DIE)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_BALGAS_DIE);
-                }
-            }
+            return false;
 
-            if (o->CurrentAction == MONSTER01_STOP1 || o->CurrentAction == MONSTER01_STOP2)
-                o->SubType = FALSE;
-        }
-        break;
-        case MODEL_DARK_ELF_1: {
-            if (o->CurrentAction == MONSTER01_WALK || o->CurrentAction == MONSTER01_RUN)
-            {
-                if (rand_fps_check(15))
-                    PlayBuffer(static_cast<ESound>(SOUND_CRY1ST_DARKELF_MOVE1 + rand() % 2));
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK1)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_DARKELF_ATTACK1);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK2)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_DARKELF_ATTACK2);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK3)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_DARKELF_SKILL1);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK4)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_DARKELF_SKILL2);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_DIE)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_DARKELF_DIE);
-                }
-            }
+        case MODEL_BALGASS:
+            UpdateBossMonsterSounds(o, kBalgassSounds);
+            return false;
 
-            if (o->CurrentAction == MONSTER01_STOP1 || o->CurrentAction == MONSTER01_STOP2)
-                o->SubType = FALSE;
-        }
-        break;
-        case MODEL_BALLISTA: {
-            if (o->CurrentAction == MONSTER01_ATTACK1 || o->CurrentAction == MONSTER01_ATTACK2)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_TANKER_ATTACK1);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_DIE)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_TANKER_DIE);
-                }
-            }
+        case MODEL_DARK_ELF_1:
+            UpdateBossMonsterSounds(o, kDarkElfSounds);
+            return false;
 
-            if (!(o->CurrentAction == MONSTER01_ATTACK1 || o->CurrentAction == MONSTER01_DIE))
-                o->SubType = FALSE;
-        }
-        break;
-        case MODEL_DEATH_SPIRIT: {
-            if (o->CurrentAction == MONSTER01_WALK || o->CurrentAction == MONSTER01_RUN)
-            {
-                if (rand_fps_check(15))
-                    PlayBuffer(static_cast<ESound>(SOUND_CRY1ST_DEATHSPIRIT_MOVE1 + rand() % 2));
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK1)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_DEATHSPIRIT_ATTACK1);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK2)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_DEATHSPIRIT_ATTACK2);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_DIE)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_DEATHSPIRIT_DIE);
-                }
-            }
+        case MODEL_BALLISTA:
+            UpdateBallistaSounds(o);
+            return false;
 
-            if (o->CurrentAction == MONSTER01_STOP1 || o->CurrentAction == MONSTER01_STOP2)
-                o->SubType = FALSE;
-
-            vec3_t Position, Light;
-            int    dummy = rand() % 14;
-            auto   Data  = (float)((float)dummy / (float)100);
-            auto   Rot   = (float)(rand() % 360);
-            Vector(1.0f, 1.0f, 1.0f, Light);
-            BoneManager::GetBonePosition(o, L"Monster94_zx", Position);
-            CreateSprite(BITMAP_DS_EFFECT, Position, 1.5f, Light, o);
-            Vector(0.3f, 0.3f, 0.7f, Light);
-            CreateSprite(BITMAP_LIGHT, Position, 3.5f + (Data * 5), Light, o);
-            CreateSprite(BITMAP_LIGHT, Position, 3.5f + (Data * 5), Light, o);
-            CreateSprite(BITMAP_LIGHT, Position, 3.5f + (Data * 5), Light, o);
-            CreateSprite(BITMAP_DS_SHOCK, Position, 0.8f + Data, Light, o, Rot);
-
-            BoneManager::GetBonePosition(o, L"Monster94_zx01", Position);
-            Vector(0.1f, 0.0f, 0.6f, Light);
-            CreateSprite(BITMAP_SHINY + 1, Position, 0.8f, Light, o, Rot);
-            if (rand_fps_check(2))
-            {
-                Vector(0.7f, 0.7f, 1.0f, Light);
-                CreateSprite(BITMAP_SHINY + 1, Position, 0.8f, Light, o, 360.f - Rot);
-            }
-            Vector(0.3f, 0.3f, 0.7f, Light);
-            CreateSprite(BITMAP_LIGHT, Position, 1.5f, Light, o);
-        }
+        case MODEL_DEATH_SPIRIT:
+            UpdateStandardMonsterSounds(o, kDeathSpiritSounds);
+            RenderDeathSpiritSprites(o);
             return true;
-        case MODEL_BALRAM: {
-            if (o->CurrentAction == MONSTER01_WALK || o->CurrentAction == MONSTER01_RUN)
-            {
-                if (rand_fps_check(15))
-                    PlayBuffer(static_cast<ESound>(SOUND_CRY1ST_BALRAM_MOVE1 + rand() % 2));
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK1)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_BALRAM_ATTACK1);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK2)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_BALRAM_ATTACK2);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_DIE)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_BALRAM_DIE);
-                }
-            }
-            if (o->CurrentAction == MONSTER01_STOP1 || o->CurrentAction == MONSTER01_STOP2)
-                o->SubType = FALSE;
-        }
+
+        case MODEL_BALRAM:
+            UpdateStandardMonsterSounds(o, kBalramSounds);
             return true;
-        case MODEL_SORAM: {
-            if (o->CurrentAction == MONSTER01_WALK || o->CurrentAction == MONSTER01_RUN)
-            {
-                if (rand_fps_check(15))
-                    PlayBuffer(static_cast<ESound>(SOUND_CRY1ST_SORAM_MOVE1 + rand() % 2));
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK1)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_SORAM_ATTACK1);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK2)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_SORAM_ATTACK2);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_DIE)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_SORAM_DIE);
-                }
-            }
-            if (o->CurrentAction == MONSTER01_STOP1 || o->CurrentAction == MONSTER01_STOP2)
-                o->SubType = FALSE;
-        }
+
+        case MODEL_SORAM:
+            UpdateStandardMonsterSounds(o, kSoramSounds);
             return true;
-        case MODEL_WEREWOLF_HERO: {
-            vec3_t Position, Light;
 
-            if (o->CurrentAction != MONSTER01_DIE)
-            {
-                Vector(0.9f, 0.2f, 0.1f, Light);
-                BoneManager::GetBonePosition(o, L"Monster95_Head", Position);
-                CreateSprite(BITMAP_LIGHT, Position, 3.5f, Light, o);
-            }
-
-            Vector(0.9f, 0.2f, 0.1f, Light);
-            //. Walking & Running Scene Processing
-            if (o->CurrentAction == MONSTER01_WALK || o->CurrentAction == MONSTER01_RUN)
-            {
-                if (rand_fps_check(10))
-                {
-                    CreateParticle(BITMAP_SMOKE + 1, o->Position, o->Angle, Light);
-                }
-            }
-
-            if (o->CurrentAction == MONSTER01_WALK || o->CurrentAction == MONSTER01_RUN)
-            {
-                if (rand_fps_check(15))
-                    PlayBuffer(static_cast<ESound>(SOUND_CRY1ST_WWOLF_MOVE1 + rand() % 2));
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK1)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_WWOLF_ATTACK1);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK2)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_WWOLF_ATTACK2);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_DIE)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_WWOLF_DIE);
-                }
-            }
-            if (o->CurrentAction == MONSTER01_STOP1 || o->CurrentAction == MONSTER01_STOP2)
-                o->SubType = FALSE;
-        }
+        case MODEL_WEREWOLF_HERO:
+            RenderWerewolfHeroEffects(o);
+            UpdateStandardMonsterSounds(o, kWerewolfSounds);
             return true;
-        case MODEL_SOLAM: {
-            vec3_t Position, Light;
 
-            if (o->CurrentAction == MONSTER01_ATTACK2 && o->AnimationFrame >= 4.0f && o->AnimationFrame <= 6.0f)
-            {
-                float Matrix[3][4];
-                AngleMatrix(o->Angle, Matrix);
-                VectorRotate(o->Direction, Matrix, Position);
-
-                Vector(1.f, 0.0f, 0.5f, Light);
-                CreateEffect(MODEL_PIERCING2, o->Position, o->Angle, Light, 1);
-            }
-            if (o->CurrentAction == MONSTER01_WALK || o->CurrentAction == MONSTER01_RUN)
-            {
-                if (rand_fps_check(15))
-                    PlayBuffer(static_cast<ESound>(SOUND_CRY1ST_SCOUT2_MOVE1 + rand() % 2));
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK1)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_SCOUT2_ATTACK1);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK2)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_SCOUT2_ATTACK2);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_DIE)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_SCOUT2_DIE);
-                }
-            }
-            if (o->CurrentAction == MONSTER01_STOP1 || o->CurrentAction == MONSTER01_STOP2)
-                o->SubType = FALSE;
-        }
+        case MODEL_SOLAM:
+            RenderSolamAttackEffect(o);
+            UpdateStandardMonsterSounds(o, kSolamSounds);
             return true;
-        case MODEL_VALAM: {
-            vec3_t Position, Light;
 
-            auto  Rotation   = (float)(rand() % 360);
-            float Luminosity = sinf(WorldTime * 0.0012f) * 0.8f + 1.3f;
-
-            float fScalePercent = 1.f;
-            if (o->CurrentAction == MONSTER01_ATTACK1 || o->CurrentAction == MONSTER01_ATTACK2)
-                fScalePercent = .5f;
-
-            BoneManager::GetBonePosition(o, L"Monster96_Center", Position);
-            Vector(Luminosity * 0.f, Luminosity * 0.5f, Luminosity * 0.1f, Light);
-            CreateSprite(BITMAP_LIGHT, Position, fScalePercent, Light, o);
-
-            Vector(0.5f, 0.5f, 0.5f, Light);
-
-            BoneManager::GetBonePosition(o, L"Monster96_Top", Position);
-            CreateSprite(BITMAP_SHINY + 1, Position, 0.5f * fScalePercent, Light, o, Rotation);
-            CreateSprite(BITMAP_SHINY + 1, Position, 0.5f * fScalePercent, Light, o, 360.f - Rotation);
-
-            BoneManager::GetBonePosition(o, L"Monster96_Bottom", Position);
-            CreateSprite(BITMAP_SHINY + 1, Position, 0.5f * fScalePercent, Light, o, Rotation);
-            CreateSprite(BITMAP_SHINY + 1, Position, 0.5f * fScalePercent, Light, o, 360.f - Rotation);
-
-            if (o->CurrentAction == MONSTER01_WALK || o->CurrentAction == MONSTER01_RUN)
-            {
-                if (rand_fps_check(15))
-                    PlayBuffer(static_cast<ESound>(SOUND_CRY1ST_SCOUT3_MOVE1 + rand() % 2));
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK1)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_SCOUT3_ATTACK1);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK2)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_SCOUT3_ATTACK2);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_DIE)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_SCOUT3_DIE);
-                }
-            }
-
-            if (o->CurrentAction == MONSTER01_STOP1 || o->CurrentAction == MONSTER01_STOP2)
-                o->SubType = FALSE;
-        }
+        case MODEL_VALAM:
+            RenderValamBowSprites(o);
+            UpdateStandardMonsterSounds(o, kValamSounds);
             return true;
-        case MODEL_SCOUT: {
-            if (o->CurrentAction == MONSTER01_WALK || o->CurrentAction == MONSTER01_RUN)
-            {
-                if (rand_fps_check(15))
-                    PlayBuffer(static_cast<ESound>(SOUND_CRY1ST_SCOUT1_MOVE1 + rand() % 2));
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK1)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_SCOUT1_ATTACK1);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK2)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_SCOUT1_ATTACK2);
-                }
-            }
-            else if (o->CurrentAction == MONSTER01_DIE)
-            {
-                if (o->SubType == FALSE)
-                {
-                    o->SubType = TRUE;
-                    PlayBuffer(SOUND_CRY1ST_SCOUT1_DIE);
-                }
-            }
-            if (o->CurrentAction == MONSTER01_STOP1 || o->CurrentAction == MONSTER01_STOP2)
-                o->SubType = FALSE;
-        }
+
+        case MODEL_SCOUT:
+            UpdateStandardMonsterSounds(o, kScoutSounds);
             return true;
     }
     return false;

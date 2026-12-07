@@ -146,232 +146,282 @@ void SetAttackDefenseObjectType(OBJECT* o)
     }
 }
 
+namespace
+{
+void UpdateBattleCastleMusic()
+{
+    const DWORD     current               = timeGetTime();
+    constexpr DWORD musicReplayIntervalMs = 30 * 60 * 1000;
+    if (current - runtime.lastMusicTime <= musicReplayIntervalMs && runtime.lastMusicTime != 0)
+    {
+        return;
+    }
+
+    runtime.lastMusicTime = current;
+    if (IsBattleCastleStart())
+    {
+        StopMp3(MUSIC_CASTLE_PEACE);
+        PlayMp3(MUSIC_CASTLE_BATTLE_START);
+    }
+    else
+    {
+        StopMp3(MUSIC_CASTLE_BATTLE_START);
+        PlayMp3(MUSIC_CASTLE_PEACE);
+    }
+}
+
+void PlayBattleCastleAmbientSounds()
+{
+    PlayBuffer(SOUND_BC_AMBIENT);
+    if (!IsBattleCastleStart() || !rand_fps_check(10))
+    {
+        return;
+    }
+
+    if (rand_fps_check(100))
+    {
+        PlayBuffer(SOUND_BC_AMBIENT_BATTLE1);
+    }
+    if (rand_fps_check(100))
+    {
+        PlayBuffer(SOUND_BC_AMBIENT_BATTLE2);
+    }
+    if (rand_fps_check(100))
+    {
+        PlayBuffer(SOUND_BC_AMBIENT_BATTLE3);
+    }
+    if (rand_fps_check(100))
+    {
+        PlayBuffer(SOUND_BC_AMBIENT_BATTLE4);
+    }
+    if (rand_fps_check(100))
+    {
+        PlayBuffer(SOUND_BC_AMBIENT_BATTLE5);
+    }
+}
+
+void SpawnAttackerSiegeStone(int heroTileY)
+{
+    if (heroTileY <= 50 || heroTileY >= 131)
+    {
+        return;
+    }
+
+    int    offsetX = rand() % 1000 - 500;
+    vec3_t position;
+    vec3_t angle = {0.f, 0.f, 0.f};
+    vec3_t light = {1.f, 1.f, 1.f};
+
+    if (offsetX < 30 && offsetX > 0)
+    {
+        offsetX = 100 + rand() % 30;
+    }
+    else if (offsetX > -30 && offsetX < 0)
+    {
+        offsetX -= 100 + rand() % 30;
+    }
+
+    position[0] = Hero->Object.Position[0] + offsetX;
+    position[2] = 500.f;
+
+    int siegeTileY = 45;
+    if (heroTileY <= 55)
+    {
+        siegeTileY = heroTileY - (rand() % 10 + 10);
+    }
+    position[1] = siegeTileY * TERRAIN_SCALE + (rand() % 40 - 20);
+    CreateEffect(MODEL_FLY_BIG_STONE1, position, angle, light, 0);
+}
+
+void SpawnDefenderSiegeStone(int heroTileY)
+{
+    if (heroTileY <= 70 || heroTileY >= 177)
+    {
+        return;
+    }
+
+    int    offsetX = rand() % 1000 - 500;
+    vec3_t position;
+    vec3_t angle = {0.f, 0.f, 0.f};
+    vec3_t light = {1.f, 1.f, 1.f};
+
+    if (offsetX < 100 && offsetX > 0)
+    {
+        offsetX = 100 + rand() % 30;
+    }
+    else if (offsetX > -100 && offsetX < 0)
+    {
+        offsetX -= 100 + rand() % 30;
+    }
+
+    position[0] = Hero->Object.Position[0] + offsetX;
+    position[2] = 500.f;
+
+    int siegeTileY = 179;
+    if (heroTileY >= 179)
+    {
+        siegeTileY = heroTileY - (rand() % 10 + 10);
+    }
+    position[1] = siegeTileY * TERRAIN_SCALE - (rand() % 40 - 20);
+    CreateEffect(MODEL_FLY_BIG_STONE2, position, angle, light, 0);
+}
+
+void TrySpawnFlyingSiegeStone()
+{
+    if (runtime.lastStoneFlyEffect >= WorldTime - StoneFlyEffectInterval)
+    {
+        return;
+    }
+
+    runtime.lastStoneFlyEffect = WorldTime;
+    const int heroTileY        = Hero->PositionY;
+    if (rand() % 3)
+    {
+        SpawnAttackerSiegeStone(heroTileY);
+    }
+    else
+    {
+        SpawnDefenderSiegeStone(heroTileY);
+    }
+}
+
+void TrySpawnBattlefieldArrowVolley(int heroTileY)
+{
+    const bool inVolleyBand = (heroTileY > 58 && heroTileY < 113) || (heroTileY > 117 && heroTileY < 159);
+    if (!inVolleyBand || runtime.lastBattlefieldArrow >= WorldTime - ArrowEffectOnBattlefieldInterval)
+    {
+        return;
+    }
+
+    runtime.lastBattlefieldArrow = WorldTime;
+    int length                   = (rand() % 4 + 2) / 2;
+    int offsetX                  = (rand() % 1400 - 700) - 60.f * length;
+
+    if (offsetX < 100 && offsetX > 0)
+    {
+        offsetX = 100 + rand() % 30;
+    }
+    else if (offsetX > -100 && offsetX < 0)
+    {
+        offsetX -= 100 + rand() % 30;
+    }
+
+    vec3_t position;
+    vec3_t angle = {0.f, 0.f, 0.f};
+    vec3_t light = {1.f, 1.f, 1.f};
+    for (int i = -length; i < length; ++i)
+    {
+        offsetX += 60.f;
+        position[0] = Hero->Object.Position[0] + offsetX;
+        position[2] = 350.f;
+
+        bool isAttackArrow = rand() % 2;
+        if (heroTileY < 113)
+        {
+            isAttackArrow = true;
+        }
+        else if (heroTileY > 117)
+        {
+            isAttackArrow = false;
+        }
+
+        if (isAttackArrow)
+        {
+            const int siegeTileY = heroTileY - (rand() % 1 + 10);
+            position[1]          = siegeTileY * TERRAIN_SCALE;
+            angle[2]             = 180.f;
+            CreateEffect(MODEL_ARROW, position, angle, light, 4);
+        }
+        else
+        {
+            const int siegeTileY = heroTileY + (rand() % 1 + 10);
+            position[1]          = siegeTileY * TERRAIN_SCALE;
+            CreateEffect(MODEL_ARROW, position, angle, light, 4);
+        }
+    }
+}
+
+void TrySpawnStampRoomArrow(int heroTileY)
+{
+    if (runtime.lastStampRoomArrow >= WorldTime - ArrowEffectInStampRoomInterval)
+    {
+        return;
+    }
+
+    runtime.lastStampRoomArrow = WorldTime;
+    if (heroTileY <= 58 || heroTileY >= 159)
+    {
+        return;
+    }
+
+    vec3_t position;
+    vec3_t angle = {0.f, 0.f, 0.f};
+    vec3_t light = {1.f, 1.f, 1.f};
+
+    int offsetX = rand() % 1400 - 700;
+    if (offsetX < 100 && offsetX > 0)
+    {
+        offsetX = 100 + rand() % 30;
+    }
+    else if (offsetX > -100 && offsetX < 0)
+    {
+        offsetX -= 100 + rand() % 30;
+    }
+
+    position[0] = Hero->Object.Position[0] + offsetX;
+    position[2] = 350.f;
+
+    BYTE arrowSubtype = 3;
+    if (heroTileY < 82 || heroTileY > 112 || rand_fps_check(10))
+    {
+        arrowSubtype = 4;
+        if (rand_fps_check(10))
+        {
+            arrowSubtype = 3;
+        }
+    }
+
+    bool isAttackArrow = rand() % 2;
+    if (heroTileY < 82)
+    {
+        isAttackArrow = true;
+    }
+    else if (heroTileY > 112)
+    {
+        isAttackArrow = false;
+    }
+
+    if (isAttackArrow)
+    {
+        const int siegeTileY = heroTileY - (rand() % 3 + 10);
+        position[1]          = siegeTileY * TERRAIN_SCALE + (rand() % 60 - 30);
+        angle[2]             = 180.f;
+        CreateEffect(MODEL_ARROW, position, angle, light, arrowSubtype);
+    }
+    else
+    {
+        const int siegeTileY = heroTileY + (rand() % 3 + 10);
+        position[1]          = siegeTileY * TERRAIN_SCALE - (rand() % 60 - 30);
+        CreateEffect(MODEL_ARROW, position, angle, light, arrowSubtype);
+    }
+}
+}
+
 bool MoveBattleCastleObjectSetting(int& objCount, int object)
 {
     if (gMapManager.InBattleCastle() == false)
         return false;
 
     runtime.buildTimes.clear();
-    const DWORD current = timeGetTime();
-    constexpr DWORD musicReplayIntervalMs = 30 * 60 * 1000;
-    if (current - runtime.lastMusicTime > musicReplayIntervalMs || runtime.lastMusicTime == 0)
-    {
-        runtime.lastMusicTime = current;
-        if (IsBattleCastleStart())
-        {
-            StopMp3(MUSIC_CASTLE_PEACE);
-            PlayMp3(MUSIC_CASTLE_BATTLE_START);
-            //            PlayMp3 ( MUSIC_CASTLE_BATTLE_ING );
-        }
-        else
-        {
-            StopMp3(MUSIC_CASTLE_BATTLE_START);
-            //            StopMp3 ( MUSIC_CASTLE_BATTLE_ING );
-            PlayMp3(MUSIC_CASTLE_PEACE);
-        }
-    }
-
-    PlayBuffer(SOUND_BC_AMBIENT);
-    if (IsBattleCastleStart() && rand_fps_check(10))
-    {
-        if (rand_fps_check(100))
-        {
-            PlayBuffer(SOUND_BC_AMBIENT_BATTLE1);
-        }
-        if (rand_fps_check(100))
-        {
-            PlayBuffer(SOUND_BC_AMBIENT_BATTLE2);
-        }
-        if (rand_fps_check(100))
-        {
-            PlayBuffer(SOUND_BC_AMBIENT_BATTLE3);
-        }
-        if (rand_fps_check(100))
-        {
-            PlayBuffer(SOUND_BC_AMBIENT_BATTLE4);
-        }
-        if (rand_fps_check(100))
-        {
-            PlayBuffer(SOUND_BC_AMBIENT_BATTLE5);
-        }
-    }
+    UpdateBattleCastleMusic();
+    PlayBattleCastleAmbientSounds();
 
     if (IsBattleCastleStart())
     {
-        if (runtime.lastStoneFlyEffect < WorldTime - StoneFlyEffectInterval)
-        {
-            runtime.lastStoneFlyEffect = WorldTime;
-            int HeroY          = (Hero->PositionY);
-            if (rand() % 3)
-            {
-                if (HeroY > 50 && HeroY < 131)
-                {
-                    int    dx = rand() % 1000 - 500;
-                    vec3_t Position;
-                    vec3_t Angle = {0.f, 0.f, 0.f};
-                    vec3_t Light = {1.f, 1.f, 1.f};
-
-                    if (dx < 30 && dx > 0)
-                        dx = 100 + rand() % 30;
-                    else if (dx > -30 && dx < 0)
-                        dx -= 100 + rand() % 30;
-
-                    Position[0] = Hero->Object.Position[0] + dx;
-                    Position[2] = 500.f;
-
-                    int SiegePositionY;
-                    if (HeroY > 55)
-                    {
-                        SiegePositionY = 45;
-                    }
-                    else
-                    {
-                        SiegePositionY = HeroY - (rand() % 10 + 10);
-                    }
-                    Position[1] = SiegePositionY * TERRAIN_SCALE + (rand() % 40 - 20);
-                    CreateEffect(MODEL_FLY_BIG_STONE1, Position, Angle, Light, 0);
-                }
-            }
-            else
-            {
-                if (HeroY > 70 && HeroY < 177)
-                {
-                    int    dx = rand() % 1000 - 500;
-                    vec3_t Position;
-                    vec3_t Angle = {0.f, 0.f, 0.f};
-                    vec3_t Light = {1.f, 1.f, 1.f};
-
-                    if (dx < 100 && dx > 0)
-                        dx = 100 + rand() % 30;
-                    else if (dx > -100 && dx < 0)
-                        dx -= 100 + rand() % 30;
-
-                    Position[0] = Hero->Object.Position[0] + dx;
-                    Position[2] = 500.f;
-
-                    int SiegePositionY;
-                    if (HeroY < 179)
-                    {
-                        SiegePositionY = 179;
-                    }
-                    else
-                    {
-                        SiegePositionY = HeroY - (rand() % 10 + 10);
-                    }
-                    Position[1] = SiegePositionY * TERRAIN_SCALE - (rand() % 40 - 20);
-                    CreateEffect(MODEL_FLY_BIG_STONE2, Position, Angle, Light, 0);
-                }
-            }
-        }
-
-        int HeroY = (Hero->PositionY);
-        if ((HeroY > 58 && HeroY < 113) || (HeroY > 117 && HeroY < 159))
-        {
-            if (runtime.lastBattlefieldArrow < WorldTime - ArrowEffectOnBattlefieldInterval)
-            {
-                runtime.lastBattlefieldArrow = WorldTime;
-                int length                   = (rand() % 4 + 2) / 2;
-                int dx                       = (rand() % 1400 - 700) - 60.f * length;
-
-                if (dx < 100 && dx > 0)
-                    dx = 100 + rand() % 30;
-                else if (dx > -100 && dx < 0)
-                    dx -= 100 + rand() % 30;
-
-                vec3_t Position;
-                vec3_t Angle = {0.f, 0.f, 0.f};
-                vec3_t Light = {1.f, 1.f, 1.f};
-                for (int i = -length; i < length; ++i)
-                {
-                    dx += 60.f;
-
-                    Position[0] = Hero->Object.Position[0] + dx;
-                    Position[2] = 350.f;
-
-                    bool attArrow = rand() % 2;
-                    if (HeroY < 113)
-                    {
-                        attArrow = true;
-                    }
-                    else if (HeroY > 117)
-                    {
-                        attArrow = false;
-                    }
-
-                    if (attArrow)
-                    {
-                        int SiegePositionY = HeroY - (rand() % 1 + 10);
-                        Position[1]        = SiegePositionY * TERRAIN_SCALE /*+(rand()%60-30)*/;
-
-                        Angle[2] = 180.f;
-                        CreateEffect(MODEL_ARROW, Position, Angle, Light, 4);
-                    }
-                    else
-                    {
-                        int SiegePositionY = HeroY + (rand() % 1 + 10);
-                        Position[1]        = SiegePositionY * TERRAIN_SCALE /*-(rand()%60-30)*/;
-
-                        CreateEffect(MODEL_ARROW, Position, Angle, Light, 4);
-                    }
-                }
-            }
-        }
-
-        if (runtime.lastStampRoomArrow < WorldTime - ArrowEffectInStampRoomInterval)
-        {
-            runtime.lastStampRoomArrow = WorldTime;
-            if (HeroY > 58 && HeroY < 159)
-            {
-                vec3_t Position;
-                vec3_t Angle = {0.f, 0.f, 0.f};
-                vec3_t Light = {1.f, 1.f, 1.f};
-
-                int dx = rand() % 1400 - 700;
-                if (dx < 100 && dx > 0)
-                    dx = 100 + rand() % 30;
-                else if (dx > -100 && dx < 0)
-                    dx -= 100 + rand() % 30;
-
-                Position[0] = Hero->Object.Position[0] + dx;
-                Position[2] = 350.f;
-
-                BYTE subtype = 3;
-                if (HeroY < 82 || HeroY > 112 || rand_fps_check(10))
-                {
-                    subtype = 4;
-                    if (rand_fps_check(10))
-                    {
-                        subtype = 3;
-                    }
-                }
-
-                bool attArrow = rand() % 2;
-                if (HeroY < 82)
-                {
-                    attArrow = true;
-                }
-                else if (HeroY > 112)
-                {
-                    attArrow = false;
-                }
-
-                if (attArrow)
-                {
-                    int SiegePositionY = HeroY - (rand() % 3 + 10);
-                    Position[1]        = SiegePositionY * TERRAIN_SCALE + (rand() % 60 - 30);
-
-                    Angle[2] = 180.f;
-                    CreateEffect(MODEL_ARROW, Position, Angle, Light, subtype);
-                }
-                else
-                {
-                    int SiegePositionY = HeroY + (rand() % 3 + 10);
-                    Position[1]        = SiegePositionY * TERRAIN_SCALE - (rand() % 60 - 30);
-
-                    CreateEffect(MODEL_ARROW, Position, Angle, Light, subtype);
-                }
-            }
-        }
+        TrySpawnFlyingSiegeStone();
+        const int heroTileY = Hero->PositionY;
+        TrySpawnBattlefieldArrowVolley(heroTileY);
+        TrySpawnStampRoomArrow(heroTileY);
     }
     return true;
 }

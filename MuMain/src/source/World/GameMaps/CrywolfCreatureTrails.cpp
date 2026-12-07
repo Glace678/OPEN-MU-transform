@@ -29,325 +29,346 @@ extern void MonsterDieSandSmoke(OBJECT* o);
 #include "UI/Legacy/UIControls.h"
 #include "World/GameMaps/CrywolfState.h"
 
+namespace
+{
+void EmitSoramAttackBlur(OBJECT* object, BMD* model)
+{
+    if (object->CurrentAction != MONSTER01_ATTACK2)
+    {
+        return;
+    }
+
+    vec3_t light;
+    vec3_t endRelative;
+    vec3_t endPos;
+    vec3_t offsetLocal;
+    vec3_t rotatedOffset;
+    vec3_t worldOffset;
+    vec3_t sparkAngle;
+    vec3_t savedAngle;
+    float  rotationMatrix[3][4];
+    Vector(1.0f, 1.0f, 1.0f, light);
+
+    const float actionSpeed   = model->Actions[object->CurrentAction].PlaySpeed
+        * static_cast<float>(FPS_ANIMATION_FACTOR);
+    const float speedPerFrame = actionSpeed / 10.f;
+    float       frameCursor   = object->AnimationFrame - actionSpeed;
+    VectorCopy(object->Angle, savedAngle);
+    for (int i = 0; i < 10; i++)
+    {
+        model->Animation(
+            BoneTransform, frameCursor, object->PriorAnimationFrame,
+            object->PriorAction, object->Angle, object->HeadAngle);
+        Vector(0.f, 100.f, -150.f, endRelative);
+        model->TransformPosition(BoneTransform[16], endRelative, endPos, false);
+
+        if (object->AnimationFrame > 5.0f && object->AnimationFrame < 7.0f)
+        {
+            CreateParticle(BITMAP_FIRE, endPos, object->Angle, light);
+        }
+
+        Vector(0.f, -150.f, 0.f, offsetLocal);
+        AngleMatrix(object->Angle, rotationMatrix);
+        VectorRotate(offsetLocal, rotationMatrix, rotatedOffset);
+        VectorAdd(rotatedOffset, object->Position, worldOffset);
+        object->Angle[2] -= 18;
+        Vector((float)(rand() % 60 + 60 - 90), 0.f, (float)(rand() % 30 + 90), sparkAngle);
+        VectorAdd(sparkAngle, object->Angle, sparkAngle);
+        VectorCopy(worldOffset, rotatedOffset);
+        frameCursor += speedPerFrame;
+    }
+    VectorCopy(savedAngle, object->Angle);
+}
+
+void EmitScoutAttackBlur(CHARACTER* character, OBJECT* object, BMD* model)
+{
+    if (object->CurrentAction != MONSTER01_ATTACK1)
+    {
+        return;
+    }
+
+    vec3_t light;
+    vec3_t startPos;
+    vec3_t startRelative;
+    vec3_t endPos;
+    vec3_t endRelative;
+    Vector(1.0f, 1.0f, 1.0f, light);
+
+    const float actionSpeed   = model->Actions[object->CurrentAction].PlaySpeed
+        * static_cast<float>(FPS_ANIMATION_FACTOR);
+    const float speedPerFrame = actionSpeed / 10.f;
+    float       frameCursor   = object->AnimationFrame - actionSpeed;
+    for (int i = 0; i < 10; i++)
+    {
+        model->Animation(
+            BoneTransform, frameCursor, object->PriorAnimationFrame,
+            object->PriorAction, object->Angle, object->HeadAngle);
+        Vector(20.f, 0.f, 0.f, startRelative);
+        Vector(60.f, 0.f, 0.f, endRelative);
+
+        model->TransformPosition(BoneTransform[12], startRelative, startPos, false);
+        model->TransformPosition(BoneTransform[16], endRelative, endPos, false);
+        CreateBlur(character, startPos, endPos, light, 3, true, 23);
+
+        model->TransformPosition(BoneTransform[20], startRelative, startPos, false);
+        model->TransformPosition(BoneTransform[24], endRelative, endPos, false);
+        CreateBlur(character, startPos, endPos, light, 3, true, 24);
+        frameCursor += speedPerFrame;
+    }
+}
+
+void EmitBalgassAttackBlur(CHARACTER* character, OBJECT* object, BMD* model)
+{
+    if (object->CurrentAction != MONSTER01_ATTACK1)
+    {
+        return;
+    }
+
+    vec3_t light;
+    vec3_t startPos;
+    vec3_t startRelative;
+    vec3_t endPos;
+    vec3_t endRelative;
+    vec3_t savedAngle;
+    Vector(1.f, 1.f, 1.f, light);
+
+    const float actionSpeed   = model->Actions[object->CurrentAction].PlaySpeed
+        * static_cast<float>(FPS_ANIMATION_FACTOR);
+    const float speedPerFrame = actionSpeed / 10.f;
+    float       frameCursor   = object->AnimationFrame - actionSpeed;
+    VectorCopy(object->Angle, savedAngle);
+    for (int i = 0; i < 10; i++)
+    {
+        model->Animation(
+            BoneTransform, frameCursor, object->PriorAnimationFrame,
+            object->PriorAction, object->Angle, object->HeadAngle);
+        Vector(0.f, 0.f, -60.f, startRelative);
+        Vector(0.f, 0.f, -150.f, endRelative);
+        model->TransformPosition(BoneTransform[character->Weapon[0].LinkBone], startRelative, startPos, false);
+        model->TransformPosition(BoneTransform[character->Weapon[0].LinkBone], endRelative, endPos, false);
+
+        if (object->AnimationFrame > 3.5f && object->AnimationFrame < 4.5f)
+        {
+            CreateParticle(BITMAP_BLUE_BLUR, endPos, object->Angle, light, 0);
+        }
+        Vector(0.f, 0.f, 5.f, light);
+        CreateBlur(character, startPos, endPos, light, 3, true, 80);
+        frameCursor += speedPerFrame;
+    }
+    VectorCopy(savedAngle, object->Angle);
+}
+
+void EmitDarkElfAttackBlur(CHARACTER* character, OBJECT* object, BMD* model)
+{
+    if (object->CurrentAction == MONSTER01_ATTACK1 || object->CurrentAction == MONSTER01_ATTACK2)
+    {
+        vec3_t light;
+        vec3_t startPos;
+        vec3_t startRelative;
+        vec3_t endPos;
+        vec3_t endRelative;
+        vec3_t savedAngle;
+        Vector(1.f, 1.f, 1.f, light);
+
+        const float actionSpeed   = model->Actions[object->CurrentAction].PlaySpeed
+            * static_cast<float>(FPS_ANIMATION_FACTOR);
+        const float speedPerFrame = actionSpeed / 10.f;
+        float       frameCursor   = object->AnimationFrame - actionSpeed;
+
+        if (object->CurrentAction == MONSTER01_ATTACK2
+            && object->AnimationFrame > 4.5f && object->AnimationFrame < 5.0f)
+        {
+            CreateEffect(MODEL_DARK_ELF_SKILL, object->Position, object->Angle, object->Light, 2, object);
+        }
+
+        VectorCopy(object->Angle, savedAngle);
+        for (int i = 0; i < 10; i++)
+        {
+            model->Animation(
+                BoneTransform, frameCursor, object->PriorAnimationFrame,
+                object->PriorAction, object->Angle, object->HeadAngle);
+            Vector(0.f, 0.f, -60.f, startRelative);
+            Vector(0.f, 0.f, -150.f, endRelative);
+            model->TransformPosition(BoneTransform[character->Weapon[0].LinkBone], startRelative, startPos, false);
+            model->TransformPosition(BoneTransform[character->Weapon[0].LinkBone], endRelative, endPos, false);
+            CreateBlur(character, startPos, endPos, light, 3, true, 80);
+            frameCursor += speedPerFrame;
+        }
+        VectorCopy(savedAngle, object->Angle);
+        return;
+    }
+
+    if (object->CurrentAction == MONSTER01_ATTACK3)
+    {
+        vec3_t handPosition;
+        vec3_t light;
+        BoneManager::GetBonePosition(object, L"Left_Hand", handPosition);
+        Vector(0.2f, 0.2f, 0.7f, light);
+        CreateParticle(BITMAP_SMOKE, handPosition, object->Angle, light, 27, 1.0f);
+        Vector(0.3f, 0.3f, 0.4f, light);
+        CreateParticle(BITMAP_LIGHT + 1, handPosition, object->Angle, light, 2, 0.8f);
+        CreateParticle(BITMAP_LIGHT + 1, handPosition, object->Angle, light, 2, 0.6f);
+    }
+}
+
+void EmitDeathSpiritAttackBlur(CHARACTER* character, OBJECT* object, BMD* model)
+{
+    if (object->CurrentAction != MONSTER01_ATTACK1 && object->CurrentAction != MONSTER01_ATTACK2)
+    {
+        return;
+    }
+
+    vec3_t light;
+    vec3_t startPos;
+    vec3_t startRelative;
+    vec3_t endPos;
+    vec3_t endRelative;
+    vec3_t savedAngle;
+    Vector(0.2f, 1.f, 0.4f, light);
+
+    const float actionSpeed   = model->Actions[object->CurrentAction].PlaySpeed
+        * static_cast<float>(FPS_ANIMATION_FACTOR);
+    const float speedPerFrame = actionSpeed / 10.f;
+    float       frameCursor   = object->AnimationFrame - actionSpeed;
+    VectorCopy(object->Angle, savedAngle);
+    for (int i = 0; i < 10; i++)
+    {
+        model->Animation(
+            BoneTransform, frameCursor, object->PriorAnimationFrame,
+            object->PriorAction, object->Angle, object->HeadAngle);
+        Vector(0.f, 250.f, 0.f, startRelative);
+        Vector(0.f, 0.f, 0.f, endRelative);
+        model->TransformPosition(BoneTransform[27], startRelative, startPos, false);
+        model->TransformPosition(BoneTransform[27], endRelative, endPos, false);
+        CreateBlur(character, startPos, endPos, light, 3, true, 80);
+        frameCursor += speedPerFrame;
+    }
+    VectorCopy(savedAngle, object->Angle);
+
+    const bool canSpawnSkill = object->AnimationFrame > 4.5f && object->AnimationFrame < 5.0f
+        && character->TargetCharacter >= 0 && character->TargetCharacter < MAX_CHARACTERS_CLIENT;
+    if (canSpawnSkill)
+    {
+        CHARACTER* targetChar   = &CharactersClient[character->TargetCharacter];
+        OBJECT*    targetObject = &targetChar->Object;
+        vec3_t     skillAngle   = {0.f, 0.f, object->Angle[2]};
+        vec3_t     targetBox    = {0.f, 0.f, (targetObject->BoundingBoxMax[2] / 1.f)};
+        vec3_t     localOffset;
+        vec3_t     spawnPosition;
+
+        Vector(80.f, 0.f, 20.f, localOffset);
+        model->TransformPosition(object->BoneTransform[0], localOffset, spawnPosition, true);
+        spawnPosition[2] += 50.0f;
+        skillAngle[2] = object->Angle[2] + 90;
+        CreateEffect(MODEL_DEATH_SPI_SKILL, spawnPosition, skillAngle, targetBox, 0, targetObject);
+        CreateEffect(MODEL_DEATH_SPI_SKILL, spawnPosition, skillAngle, targetBox, 1, targetObject);
+        skillAngle[2] = object->Angle[2] - 90;
+        CreateEffect(MODEL_DEATH_SPI_SKILL, spawnPosition, skillAngle, targetBox, 0, targetObject);
+        CreateEffect(MODEL_DEATH_SPI_SKILL, spawnPosition, skillAngle, targetBox, 1, targetObject);
+    }
+}
+
+void EmitWerewolfHeroAttackBlur(CHARACTER* character, OBJECT* object, BMD* model)
+{
+    if (object->CurrentAction != MONSTER01_ATTACK2)
+    {
+        return;
+    }
+
+    vec3_t light;
+    vec3_t startPos;
+    vec3_t startRelative;
+    vec3_t endPos;
+    vec3_t endRelative;
+    Vector(1.f, 1.f, 1.f, light);
+
+    const float actionSpeed   = model->Actions[object->CurrentAction].PlaySpeed
+        * static_cast<float>(FPS_ANIMATION_FACTOR);
+    const float speedPerFrame = actionSpeed / 10.f;
+    float       frameCursor   = object->AnimationFrame - actionSpeed;
+    for (int i = 0; i < 10; i++)
+    {
+        model->Animation(
+            BoneTransform, frameCursor, object->PriorAnimationFrame,
+            object->PriorAction, object->Angle, object->HeadAngle);
+        Vector(0.f, 0.f, -90.f, startRelative);
+        Vector(0.f, 0.f, 0.f, endRelative);
+        model->TransformPosition(BoneTransform[80], startRelative, startPos, false);
+        model->TransformPosition(BoneTransform[80], endRelative, endPos, false);
+        CreateBlur(character, startPos, endPos, light, 3, true, 80);
+
+        Vector(0.f, 0.f, 90.f, startRelative);
+        Vector(0.f, 0.f, 0.f, endRelative);
+        model->TransformPosition(BoneTransform[82], startRelative, startPos, false);
+        model->TransformPosition(BoneTransform[82], endRelative, endPos, false);
+        CreateBlur(character, startPos, endPos, light, 3, true, 84);
+        frameCursor += speedPerFrame;
+    }
+}
+
+void EmitSolamAttackBlur(CHARACTER* character, OBJECT* object, BMD* model)
+{
+    if (object->CurrentAction != MONSTER01_ATTACK1)
+    {
+        return;
+    }
+
+    vec3_t light;
+    vec3_t startPos;
+    vec3_t startRelative;
+    vec3_t endPos;
+    vec3_t endRelative;
+    Vector(1.f, 1.f, 1.f, light);
+
+    const float actionSpeed   = model->Actions[object->CurrentAction].PlaySpeed
+        * static_cast<float>(FPS_ANIMATION_FACTOR);
+    const float speedPerFrame = actionSpeed / 10.f;
+    float       frameCursor   = object->AnimationFrame - actionSpeed;
+    for (int i = 0; i < 10; i++)
+    {
+        model->Animation(
+            BoneTransform, frameCursor, object->PriorAnimationFrame,
+            object->PriorAction, object->Angle, object->HeadAngle);
+        Vector(0.f, 0.f, 120.f, startRelative);
+        Vector(0.f, 0.f, 0.f, endRelative);
+        model->TransformPosition(BoneTransform[25], startRelative, startPos, false);
+        model->TransformPosition(BoneTransform[25], endRelative, endPos, false);
+        CreateBlur(character, startPos, endPos, light, 3, true, 25);
+        frameCursor += speedPerFrame;
+    }
+}
+}
+
 void M34CryWolf1st::MoveCryWolf1stBlurEffect(CHARACTER* c, OBJECT* o, BMD* b)
 {
-    //CreateEffect ( MODEL_STONE2,o->Position,o->Angle,o->Light);
-    vec3_t Angle, Position;
-    float  Matrix[3][4];
-    vec3_t p, p2, EndPos;
-    vec3_t TempAngle;
     switch (o->Type)
     {
-        case MODEL_SORAM: {
-            vec3_t Light;
-            Vector(1.0f, 1.0f, 1.0f, Light);
+        case MODEL_SORAM:
+            EmitSoramAttackBlur(o, b);
+            break;
 
-            /*
-        Vector(0.0f,  0.0f, 0.0f, p);
-        b->TransformPosition(o->BoneTransform[27],p,EndPos,true);
-        CreateParticle(BITMAP_FIRE,EndPos,o->Angle,Light,0,2.0f);
-*/
+        case MODEL_SCOUT:
+            EmitScoutAttackBlur(c, o, b);
+            break;
 
-            if (o->CurrentAction == MONSTER01_ATTACK2)
-            {
-                //				vec3_t StartPos;//, StartRelative;
-                vec3_t EndRelative;
+        case MODEL_BALGASS:
+            EmitBalgassAttackBlur(c, o, b);
+            break;
 
-                float fActionSpeed = b->Actions[o->CurrentAction].PlaySpeed * static_cast<float>(FPS_ANIMATION_FACTOR);
-                float fSpeedPerFrame  = fActionSpeed / 10.f;
-                float fAnimationFrame = o->AnimationFrame - fActionSpeed;
-                VectorCopy(o->Angle, TempAngle);
-                for (int i = 0; i < 10; i++)
-                {
-                    b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                                 o->HeadAngle);
+        case MODEL_DARK_ELF_1:
+            EmitDarkElfAttackBlur(c, o, b);
+            break;
 
-                    Vector(0.f, 100.f, -150.f, EndRelative);
+        case MODEL_DEATH_SPIRIT:
+            EmitDeathSpiritAttackBlur(c, o, b);
+            break;
 
-                    b->TransformPosition(BoneTransform[16], EndRelative, EndPos, false);
+        case MODEL_WEREWOLF_HERO:
+            EmitWerewolfHeroAttackBlur(c, o, b);
+            break;
 
-                    if (o->AnimationFrame > 5.0f && o->AnimationFrame < 7.0f)
-                    {
-                        CreateParticle(BITMAP_FIRE, EndPos, o->Angle, Light);
-                        //						CreateParticle(BITMAP_BLUE_BLUR,EndPos, o->Angle, Light,1);
-                    }
-
-                    Vector(0.f, -150.f, 0.f, p);
-                    AngleMatrix(o->Angle, Matrix);
-                    VectorRotate(p, Matrix, Position);
-                    VectorAdd(Position, o->Position, p2);
-
-                    o->Angle[2] -= 18;  //
-
-                    Vector((float)(rand() % 60 + 60 - 90), 0.f, (float)(rand() % 30 + 90), Angle);
-                    VectorAdd(Angle, o->Angle, Angle);
-                    VectorCopy(p2, Position);
-                    //					Position[0] += rand()%20-10;
-                    //					Position[1] += rand()%20-10;
-
-                    /*
-                                    b->TransformPosition(BoneTransform[39],StartRelative,StartPos,false);
-                                    b->TransformPosition(BoneTransform[41],EndRelative,EndPos,false);
-                                    CreateBlur(c,StartPos,EndPos,Light,3,true,24);
-
-                                    b->TransformPosition(BoneTransform[43],StartRelative,StartPos,false);
-                                    b->TransformPosition(BoneTransform[45],EndRelative,EndPos,false);
-                                    CreateBlur(c,StartPos,EndPos,Light,3,true,25);
-                */
-                    fAnimationFrame += fSpeedPerFrame;
-                }
-                VectorCopy(TempAngle, o->Angle);
-            }
-        }
-        break;
-        case MODEL_SCOUT: {
-            if (o->CurrentAction == MONSTER01_ATTACK1)
-            {
-                vec3_t Light;
-                Vector(1.0f, 1.0f, 1.0f, Light);
-
-                vec3_t StartPos, StartRelative;
-                vec3_t EndPos, EndRelative;
-
-                float fActionSpeed = b->Actions[o->CurrentAction].PlaySpeed * static_cast<float>(FPS_ANIMATION_FACTOR);
-                float fSpeedPerFrame  = fActionSpeed / 10.f;
-                float fAnimationFrame = o->AnimationFrame - fActionSpeed;
-                for (int i = 0; i < 10; i++)
-                {
-                    b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                                 o->HeadAngle);
-
-                    //					Vector(0.f, 0.f, -60.f, StartRelative);
-                    //					Vector(0.f, 0.f, -150.f, EndRelative);
-                    Vector(20.f, 0.f, 0.f, StartRelative);
-                    Vector(60.f, 0.f, 0.f, EndRelative);
-                    //					Vector(20.f, 0.f, 0.f, StartRelative);
-                    //					Vector(60.f, 0.f, 0.f, EndRelative);
-
-                    b->TransformPosition(BoneTransform[12], StartRelative, StartPos, false);
-                    b->TransformPosition(BoneTransform[16], EndRelative, EndPos, false);
-                    CreateBlur(c, StartPos, EndPos, Light, 3, true, 23);
-
-                    b->TransformPosition(BoneTransform[20], StartRelative, StartPos, false);
-                    b->TransformPosition(BoneTransform[24], EndRelative, EndPos, false);
-                    CreateBlur(c, StartPos, EndPos, Light, 3, true, 24);
-
-                    fAnimationFrame += fSpeedPerFrame;
-                }
-            }
-        }
-        break;
-        case MODEL_BALGASS: {
-            if (o->CurrentAction == MONSTER01_ATTACK1)
-            {
-                vec3_t Light;
-                Vector(1.f, 1.f, 1.f, Light);
-
-                vec3_t StartPos, StartRelative;
-                vec3_t EndPos, EndRelative;
-
-                float fActionSpeed = b->Actions[o->CurrentAction].PlaySpeed * static_cast<float>(FPS_ANIMATION_FACTOR);
-                float fSpeedPerFrame  = fActionSpeed / 10.f;
-                float fAnimationFrame = o->AnimationFrame - fActionSpeed;
-
-                VectorCopy(o->Angle, TempAngle);
-                for (int i = 0; i < 10; i++)
-                {
-                    b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                                 o->HeadAngle);
-
-                    Vector(0.f, 0.f, -60.f, StartRelative);
-                    Vector(0.f, 0.f, -150.f, EndRelative);
-                    b->TransformPosition(BoneTransform[c->Weapon[0].LinkBone], StartRelative, StartPos, false);
-                    b->TransformPosition(BoneTransform[c->Weapon[0].LinkBone], EndRelative, EndPos, false);
-
-                    if (o->AnimationFrame > 3.5f && o->AnimationFrame < 4.5f)
-                    {
-                        CreateParticle(BITMAP_BLUE_BLUR, EndPos, o->Angle, Light, 0);
-                    }
-                    Vector(0.f, 0.f, 5.f, Light);
-                    CreateBlur(c, StartPos, EndPos, Light, 3, true, 80);
-
-                    /*
-                                    Vector(0.f,-150.f,0.f,p);
-                                    AngleMatrix(o->Angle,Matrix);
-                                    VectorRotate(EndPos,Matrix,Position);
-                                    VectorAdd(Position,o->Position,p2);
-                //					o->Angle[2] -= 18;//
-                                    Vector((float)(rand()%60+60-90),0.f,(float)(rand()%30+90),Angle);
-                                    VectorAdd(Angle,o->Angle,Angle);
-                                    VectorCopy(p2,Position);
-                                    Position[0] += rand()%20-10;
-                                    Position[1] += rand()%20-10;
-                                    if(o->AnimationFrame > 3.5f && o->AnimationFrame < 4.5f)
-                                    CreateJoint(BITMAP_JOINT_SPARK,Position,Position,Angle);
-                */
-                    fAnimationFrame += fSpeedPerFrame;
-                }
-                VectorCopy(TempAngle, o->Angle);
-            }
-        }
-        break;
-
-        case MODEL_DARK_ELF_1: {
-            if ((o->CurrentAction == MONSTER01_ATTACK1 || o->CurrentAction == MONSTER01_ATTACK2))
-            {
-                vec3_t Light;
-                Vector(1.f, 1.f, 1.f, Light);
-
-                vec3_t StartPos, StartRelative;
-                vec3_t EndPos, EndRelative;
-
-                float fActionSpeed = b->Actions[o->CurrentAction].PlaySpeed * static_cast<float>(FPS_ANIMATION_FACTOR);
-                float fSpeedPerFrame  = fActionSpeed / 10.f;
-                float fAnimationFrame = o->AnimationFrame - fActionSpeed;
-
-                if (o->CurrentAction == MONSTER01_ATTACK2 && (o->AnimationFrame > 4.5f && o->AnimationFrame < 5.0f))
-                    CreateEffect(MODEL_DARK_ELF_SKILL, o->Position, o->Angle, o->Light, 2, o);
-
-                VectorCopy(o->Angle, TempAngle);
-                for (int i = 0; i < 10; i++)
-                {
-                    b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                                 o->HeadAngle);
-
-                    Vector(0.f, 0.f, -60.f, StartRelative);
-                    Vector(0.f, 0.f, -150.f, EndRelative);
-                    b->TransformPosition(BoneTransform[c->Weapon[0].LinkBone], StartRelative, StartPos, false);
-                    b->TransformPosition(BoneTransform[c->Weapon[0].LinkBone], EndRelative, EndPos, false);
-                    CreateBlur(c, StartPos, EndPos, Light, 3, true, 80);
-
-                    fAnimationFrame += fSpeedPerFrame;
-                }
-                VectorCopy(TempAngle, o->Angle);
-            }
-            else if (o->CurrentAction == MONSTER01_ATTACK3)
-            {
-                vec3_t Position, Light;
-                BoneManager::GetBonePosition(o, L"Left_Hand", Position);
-
-                Vector(0.2f, 0.2f, 0.7f, Light);
-                CreateParticle(BITMAP_SMOKE, Position, o->Angle, Light, 27, 1.0f);
-                Vector(0.3f, 0.3f, 0.4f, Light);
-                CreateParticle(BITMAP_LIGHT + 1, Position, o->Angle, Light, 2, 0.8f);
-                CreateParticle(BITMAP_LIGHT + 1, Position, o->Angle, Light, 2, 0.6f);
-            }
-        }
-        break;
-        case MODEL_DEATH_SPIRIT: {
-            if ((o->CurrentAction == MONSTER01_ATTACK1 || o->CurrentAction == MONSTER01_ATTACK2))
-            {
-                vec3_t Light;
-                Vector(0.2f, 1.f, 0.4f, Light);
-
-                vec3_t StartPos, StartRelative;
-                vec3_t EndPos, EndRelative;
-
-                float fActionSpeed = b->Actions[o->CurrentAction].PlaySpeed * static_cast<float>(FPS_ANIMATION_FACTOR);
-                float fSpeedPerFrame  = fActionSpeed / 10.f;
-                float fAnimationFrame = o->AnimationFrame - fActionSpeed;
-
-                VectorCopy(o->Angle, TempAngle);
-                for (int i = 0; i < 10; i++)
-                {
-                    b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                                 o->HeadAngle);
-
-                    Vector(0.f, 250.f, 0.f, StartRelative);
-                    Vector(0.f, 0.f, 0.f, EndRelative);
-                    b->TransformPosition(BoneTransform[27], StartRelative, StartPos, false);
-                    b->TransformPosition(BoneTransform[27], EndRelative, EndPos, false);
-                    CreateBlur(c, StartPos, EndPos, Light, 3, true, 80);
-
-                    fAnimationFrame += fSpeedPerFrame;
-                }
-                VectorCopy(TempAngle, o->Angle);
-
-                if (o->AnimationFrame > 4.5f && o->AnimationFrame < 5.0f && c->TargetCharacter >= 0 &&
-                    c->TargetCharacter < MAX_CHARACTERS_CLIENT)
-                {
-                    CHARACTER* tc    = &CharactersClient[c->TargetCharacter];
-                    OBJECT*    to    = &tc->Object;
-                    vec3_t     Angle = {0.f, 0.f, o->Angle[2]};
-                    vec3_t     Pos   = {0.f, 0.f, (to->BoundingBoxMax[2] / 1.f)};
-
-                    Vector(80.f, 0.f, 20.f, p);
-                    b->TransformPosition(o->BoneTransform[0], p, Position, true);
-                    Position[2] += 50.0f;
-                    Angle[2] = o->Angle[2] + 90;
-                    CreateEffect(MODEL_DEATH_SPI_SKILL, Position, Angle, Pos, 0, to);
-                    CreateEffect(MODEL_DEATH_SPI_SKILL, Position, Angle, Pos, 1, to);
-                    Angle[2] = o->Angle[2] - 90;
-                    CreateEffect(MODEL_DEATH_SPI_SKILL, Position, Angle, Pos, 0, to);
-                    CreateEffect(MODEL_DEATH_SPI_SKILL, Position, Angle, Pos, 1, to);
-                }
-            }
-        }
-        break;
-        case MODEL_WEREWOLF_HERO: {
-            if (o->CurrentAction == MONSTER01_ATTACK2)
-            {
-                vec3_t Light;
-                Vector(1.f, 1.f, 1.f, Light);
-
-                vec3_t StartPos, StartRelative;
-                vec3_t EndPos, EndRelative;
-
-                float fActionSpeed = b->Actions[o->CurrentAction].PlaySpeed * static_cast<float>(FPS_ANIMATION_FACTOR);
-                float fSpeedPerFrame  = fActionSpeed / 10.f;
-                float fAnimationFrame = o->AnimationFrame - fActionSpeed;
-                for (int i = 0; i < 10; i++)
-                {
-                    b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                                 o->HeadAngle);
-
-                    Vector(0.f, 0.f, -90.f, StartRelative);
-                    Vector(0.f, 0.f, 0.f, EndRelative);
-                    b->TransformPosition(BoneTransform[80], StartRelative, StartPos, false);
-                    b->TransformPosition(BoneTransform[80], EndRelative, EndPos, false);
-
-                    CreateBlur(c, StartPos, EndPos, Light, 3, true, 80);
-
-                    Vector(0.f, 0.f, 90.f, StartRelative);
-                    Vector(0.f, 0.f, 0.f, EndRelative);
-                    b->TransformPosition(BoneTransform[82], StartRelative, StartPos, false);
-                    b->TransformPosition(BoneTransform[82], EndRelative, EndPos, false);
-
-                    CreateBlur(c, StartPos, EndPos, Light, 3, true, 84);
-
-                    fAnimationFrame += fSpeedPerFrame;
-                }
-            }
-        }
-        break;
-        case MODEL_SOLAM: {
-            if (o->CurrentAction == MONSTER01_ATTACK1)
-            {
-                vec3_t Light;
-                Vector(1.f, 1.f, 1.f, Light);
-
-                vec3_t StartPos, StartRelative;
-                vec3_t EndPos, EndRelative;
-
-                float fActionSpeed = b->Actions[o->CurrentAction].PlaySpeed * static_cast<float>(FPS_ANIMATION_FACTOR);
-                float fSpeedPerFrame  = fActionSpeed / 10.f;
-                float fAnimationFrame = o->AnimationFrame - fActionSpeed;
-                for (int i = 0; i < 10; i++)
-                {
-                    b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                                 o->HeadAngle);
-
-                    Vector(0.f, 0.f, 120.f, StartRelative);
-                    Vector(0.f, 0.f, 0.f, EndRelative);
-                    b->TransformPosition(BoneTransform[25], StartRelative, StartPos, false);
-                    b->TransformPosition(BoneTransform[25], EndRelative, EndPos, false);
-
-                    CreateBlur(c, StartPos, EndPos, Light, 3, true, 25);
-
-                    fAnimationFrame += fSpeedPerFrame;
-                }
-            }
-        }
-        break;
+        case MODEL_SOLAM:
+            EmitSolamAttackBlur(c, o, b);
+            break;
     }
 }

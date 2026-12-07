@@ -18,475 +18,291 @@
 #include "World/MapInfra/MapManager.h"
 #include "Engine/AI/GOBoid.h"
 
+namespace
+{
+struct WeaponBlurTrailSpec
+{
+    int startBone;
+    int endBone;
+    int sampleCount;
+    float speedDivisor;
+    int blurType;
+    vec3_t light;
+};
+
+void EmitWeaponBlurTrail(CHARACTER* c, OBJECT* o, BMD* b, const WeaponBlurTrailSpec& spec)
+{
+    vec3_t zeroOffset = {0.0f, 0.0f, 0.0f};
+    vec3_t startPos;
+    vec3_t endPos;
+    vec3_t light;
+    VectorCopy(spec.light, light);
+
+    float actionSpeed = b->Actions[o->CurrentAction].PlaySpeed * static_cast<float>(FPS_ANIMATION_FACTOR);
+    float speedPerFrame = actionSpeed / spec.speedDivisor;
+    float animationFrame = o->AnimationFrame - actionSpeed;
+    for (int i = 0; i < spec.sampleCount; ++i)
+    {
+        b->Animation(BoneTransform, animationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle, o->HeadAngle);
+        b->TransformPosition(BoneTransform[spec.startBone], zeroOffset, startPos, false);
+        b->TransformPosition(BoneTransform[spec.endBone], zeroOffset, endPos, false);
+        CreateBlur(c, startPos, endPos, light, spec.blurType);
+        animationFrame += speedPerFrame;
+    }
+}
+
+void EmitSubtypedAttackBlur(CHARACTER* c, OBJECT* o, BMD* b, int startBone, int endBone, const vec3_t lightColor)
+{
+    if (o->CurrentAction != MONSTER01_ATTACK1 && o->CurrentAction != MONSTER01_ATTACK2)
+    {
+        return;
+    }
+
+    vec3_t zeroOffset = {0.0f, 0.0f, 0.0f};
+    vec3_t startPos;
+    vec3_t endPos;
+    vec3_t light;
+    VectorCopy(lightColor, light);
+
+    float actionSpeed = b->Actions[o->CurrentAction].PlaySpeed * static_cast<float>(FPS_ANIMATION_FACTOR);
+    float speedPerFrame = actionSpeed / 10.0f;
+    float animationFrame = o->AnimationFrame - actionSpeed;
+    for (int i = 0; i < 10; ++i)
+    {
+        b->Animation(BoneTransform, animationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle, o->HeadAngle);
+        b->TransformPosition(BoneTransform[startBone], zeroOffset, startPos, false);
+        b->TransformPosition(BoneTransform[endBone], zeroOffset, endPos, false);
+        CreateBlur(c, startPos, endPos, light, 0, false, 0);
+        animationFrame += speedPerFrame;
+    }
+}
+
+void MoveRaymondBlur(CHARACTER* c, OBJECT* o)
+{
+    float startFrame = 0.0f;
+    float endFrame = 0.0f;
+    if (o->CurrentAction == MONSTER01_ATTACK1)
+    {
+        startFrame = 4.0f;
+        endFrame = 11.0f;
+    }
+    else if (o->CurrentAction == MONSTER01_ATTACK2 || o->CurrentAction == MONSTER01_ATTACK3)
+    {
+        startFrame = 5.0f;
+        endFrame = 10.0f;
+    }
+    else
+    {
+        return;
+    }
+
+    if (o->AnimationFrame < startFrame || o->AnimationFrame > endFrame)
+    {
+        return;
+    }
+
+    WeaponBlurTrailSpec spec = {32, 33, 5, 5.0f, 0, {0.9f, 0.2f, 0.1f}};
+    EmitWeaponBlurTrail(c, o, &Models[o->Type], spec);
+}
+
+void MoveDevilLordBlur(CHARACTER* c, OBJECT* o, BMD* b)
+{
+    if (o->CurrentAction == MONSTER01_ATTACK1 && 4.0f <= o->AnimationFrame && o->AnimationFrame < 6.0f)
+    {
+        WeaponBlurTrailSpec spec = {69, 49, 28, 10.0f, 7, {1.0f, 0.2f, 0.0f}};
+        EmitWeaponBlurTrail(c, o, b, spec);
+    }
+    else if (o->CurrentAction == MONSTER01_ATTACK2 && 4.0f <= o->AnimationFrame && o->AnimationFrame < 7.5f)
+    {
+        WeaponBlurTrailSpec spec = {69, 49, 28, 10.0f, 2, {1.0f, 1.0f, 1.0f}};
+        EmitWeaponBlurTrail(c, o, b, spec);
+    }
+    else if (o->CurrentAction == MONSTER01_ATTACK3 && 4.5f <= o->AnimationFrame && o->AnimationFrame < 7.8f)
+    {
+        WeaponBlurTrailSpec spec = {69, 49, 28, 10.0f, 8, {1.0f, 0.4f, 0.0f}};
+        EmitWeaponBlurTrail(c, o, b, spec);
+    }
+}
+
+void MoveCombatInstructorBlur(CHARACTER* c, OBJECT* o, BMD* b)
+{
+    if (o->CurrentAction == MONSTER01_ATTACK1 && 4.0f <= o->AnimationFrame && o->AnimationFrame < 11.7f)
+    {
+        WeaponBlurTrailSpec spec = {36, 37, 18, 10.0f, 7, {1.0f, 0.2f, 0.0f}};
+        EmitWeaponBlurTrail(c, o, b, spec);
+    }
+    else if (o->CurrentAction == MONSTER01_ATTACK2 && 4.0f <= o->AnimationFrame && o->AnimationFrame < 6.840f)
+    {
+        WeaponBlurTrailSpec spec = {36, 37, 16, 10.0f, 1, {1.0f, 1.0f, 1.0f}};
+        EmitWeaponBlurTrail(c, o, b, spec);
+    }
+    else if (o->CurrentAction == MONSTER01_APEAR && 4.0f <= o->AnimationFrame && o->AnimationFrame < 6.0f)
+    {
+        WeaponBlurTrailSpec spec = {36, 37, 28, 10.0f, 7, {1.0f, 0.2f, 0.0f}};
+        EmitWeaponBlurTrail(c, o, b, spec);
+    }
+}
+
+void MoveEricBlur(CHARACTER* c, OBJECT* o, BMD* b)
+{
+    bool isAttackAction = o->CurrentAction == MONSTER01_ATTACK1 || o->CurrentAction == MONSTER01_ATTACK2;
+    if (!isAttackAction || o->AnimationFrame < 0.0f || o->AnimationFrame > 10.0f)
+    {
+        return;
+    }
+
+    WeaponBlurTrailSpec spec = {37, 38, 20, 20.0f, 0, {0.5f, 0.5f, 0.5f}};
+    EmitWeaponBlurTrail(c, o, b, spec);
+}
+
+void RenderBerserkerRageSmoke(OBJECT* o, BMD* b)
+{
+    if (g_isNotCharacterBuff(o) != true || g_isCharacterBuff(o, eBuff_Berserker) != true)
+    {
+        return;
+    }
+
+    vec3_t rageLight;
+    vec3_t ragePos;
+    int boneCount = b->NumBones;
+    Vector(1.0f, 0.1f, 0.1f, rageLight);
+    for (int i = 0; i < boneCount; ++i)
+    {
+        if (rand() % 6 <= 0 && i % 5 == 0)
+        {
+            b->TransformByObjectBone(ragePos, o, i);
+            CreateParticleFpsChecked(BITMAP_SMOKE, ragePos, o->Angle, rageLight, 50, 1.0f);
+            CreateParticleFpsChecked(BITMAP_SMOKELINE1 + rand() % 3, ragePos, o->Angle, rageLight, 0, 1.0f);
+        }
+    }
+}
+
+void RenderLucasVisual(OBJECT* o, BMD* b)
+{
+    vec3_t relativePos;
+    vec3_t worldPos;
+    vec3_t light;
+    float lumi = (sinf(WorldTime * 0.004f) + 0.9f) * 0.25f;
+    Vector(0.05f + lumi, 0.75f + lumi, 0.35f + lumi, light);
+
+    Vector(0.0f, 0.0f, -10.0f, relativePos);
+    b->TransformByObjectBone(worldPos, o, 41, relativePos);
+    CreateSprite(BITMAP_LIGHT, worldPos, 1.0f + lumi, light, o);
+
+    Vector(0.0f, 0.0f, 10.0f, relativePos);
+    b->TransformByObjectBone(worldPos, o, 41, relativePos);
+    CreateSprite(BITMAP_LIGHT, worldPos, 1.0f + lumi, light, o);
+
+    Vector(0.0f, 0.0f, -10.0f, relativePos);
+    b->TransformByObjectBone(worldPos, o, 42, relativePos);
+    CreateSprite(BITMAP_LIGHT, worldPos, 1.0f + lumi, light, o);
+
+    Vector(0.0f, 0.0f, 10.0f, relativePos);
+    b->TransformByObjectBone(worldPos, o, 42, relativePos);
+    CreateSprite(BITMAP_LIGHT, worldPos, 1.0f + lumi, light, o);
+
+    float scale = 1.2f;
+    Vector(0.0f, 6.0f, 0.0f, relativePos);
+    for (int boneIndex = 50; boneIndex <= 55; ++boneIndex)
+    {
+        b->TransformByObjectBone(worldPos, o, boneIndex, relativePos);
+        CreateSprite(BITMAP_LIGHT, worldPos, scale + lumi, light, o);
+        scale -= 0.15f;
+    }
+
+    RenderBerserkerRageSmoke(o, b);
+}
+
+void RenderQuarterMasterVisual(OBJECT* o, BMD* b)
+{
+    vec3_t light;
+    vec3_t worldPos;
+    Vector(0.5f, 0.5f, 0.8f, light);
+    const int boneNumbers[] = {10, 8, 12, 25};
+    for (int i = 1; i < 4; ++i)
+    {
+        b->TransformByObjectBone(worldPos, o, boneNumbers[i]);
+        CreateSprite(BITMAP_LIGHT, worldPos, 3.1f, light, o);
+    }
+
+    if (o->AnimationFrame > 2 && o->AnimationFrame < 3)
+    {
+        o->m_dwTime = 0;
+        b->TransformByObjectBone(worldPos, o, 11);
+        Vector(1.0f, 1.0f, 1.0f, light);
+        CreateParticleFpsChecked(BITMAP_SMOKE, worldPos, o->Angle, light, 4, 1.0f);
+    }
+}
+
+void RenderForsakerVisual(OBJECT* o, BMD* b)
+{
+    if (o->CurrentAction == MONSTER01_ATTACK1 || o->CurrentAction == MONSTER01_ATTACK2)
+    {
+        return;
+    }
+
+    vec3_t relativePos;
+    vec3_t worldPos;
+    vec3_t light;
+    Vector(10.0f, 0.0f, 0.0f, relativePos);
+    b->TransformPosition(o->BoneTransform[55], relativePos, worldPos, true);
+
+    float lumi = (sinf(WorldTime * 0.001f) + 1.0f) * 0.3f + 0.4f;
+    Vector(lumi * 0.5f, lumi * 0.5f, lumi * 0.5f, light);
+    CreateSprite(BITMAP_FLARE_BLUE, worldPos, 1.5f, light, o);
+    Vector(0.5f, 0.5f, 0.5f, light);
+    CreateSprite(BITMAP_FLARE_BLUE, worldPos, 1.2f, light, o, -WorldTime * 0.1f);
+}
+}  // namespace
+
 void GMEmpireGuardian1::MoveBlurEffect(CHARACTER* c, OBJECT* o, BMD* b)
 {
-    vec3_t Light;
-    vec3_t StartPos, StartRelative;
-    vec3_t EndPos, EndRelative;
-    Vector(1.0f, 1.0f, 1.0f, Light);
-    Vector(0.0f, 0.0f, 0.0f, StartRelative);
-    Vector(0.0f, 0.0f, 0.0f, EndRelative);
-
-    float fActionSpeed    = b->Actions[o->CurrentAction].PlaySpeed * static_cast<float>(FPS_ANIMATION_FACTOR);
-    float fSpeedPerFrame  = fActionSpeed / 10.f;
-    float fAnimationFrame = o->AnimationFrame - fActionSpeed;
-
     switch (o->Type)
     {
-        case MODEL_RAYMOND: {
-            float Start_Frame = 0.0f;
-            float End_Frame   = 0.0f;
-
-            switch (o->CurrentAction)
-            {
-                case MONSTER01_STOP1:
-                case MONSTER01_STOP2:
-                case MONSTER01_WALK:
-                case MONSTER01_DIE:
-                    break;
-                case MONSTER01_ATTACK1: {
-                    Start_Frame = 4.0f;
-                    End_Frame   = 11.0f;
-                }
-                break;
-                case MONSTER01_ATTACK2:
-                case MONSTER01_ATTACK3: {
-                    Start_Frame = 5.0f;
-                    End_Frame   = 10.0f;
-                }
-                break;
-            }
-
-            if ((o->AnimationFrame >= Start_Frame && o->AnimationFrame <= End_Frame) &&
-                ((o->CurrentAction == MONSTER01_ATTACK1) || (o->CurrentAction == MONSTER01_ATTACK2) ||
-                 (o->CurrentAction == MONSTER01_ATTACK3)))
-            {
-                BMD*   b = &Models[o->Type];
-                vec3_t Light;
-
-                vec3_t StartPos, StartRelative;
-                vec3_t EndPos, EndRelative;
-
-                float fDelay = 5.0f;
-
-                float fActionSpeed = b->Actions[o->CurrentAction].PlaySpeed * static_cast<float>(FPS_ANIMATION_FACTOR);
-                float fSpeedPerFrame  = fActionSpeed / fDelay;
-                float fAnimationFrame = o->AnimationFrame - fActionSpeed;
-                for (int i = 0; i < fDelay; i++)
-                {
-                    b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                                 o->HeadAngle);
-
-                    Vector(0.f, 0.f, 0.f, StartRelative);
-                    Vector(0.f, 0.f, 0.f, EndRelative);
-
-                    Vector(0.9f, 0.2f, 0.1f, Light);
-                    b->TransformPosition(BoneTransform[32], StartRelative, StartPos, false);
-                    b->TransformPosition(BoneTransform[33], EndRelative, EndPos, false);
-                    CreateBlur(c, StartPos, EndPos, Light, 0);
-
-                    fAnimationFrame += fSpeedPerFrame;
-                }
-            }
-        }
-        break;
-        case MODEL_DEVIL_LORD: {
-            switch (o->CurrentAction)
-            {
-                case MONSTER01_ATTACK1: {
-                    if (4.0f <= o->AnimationFrame && o->AnimationFrame < 6.0f)
-                    {
-                        Vector(1.0f, 0.2f, 0.0f, Light);
-                        Vector(0.0f, 0.0f, 0.0f, StartRelative);
-                        Vector(0.0f, 0.0f, 0.0f, EndRelative);
-
-                        for (int i = 0; i < 28; i++)
-                        {
-                            b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction,
-                                         o->Angle, o->HeadAngle);
-
-                            b->TransformPosition(BoneTransform[69], StartRelative, StartPos, false);
-                            b->TransformPosition(BoneTransform[49], EndRelative, EndPos, false);
-                            CreateBlur(c, StartPos, EndPos, Light, 7);
-
-                            fAnimationFrame += fSpeedPerFrame;
-                        }
-                    }
-                }
-                break;
-                case MONSTER01_ATTACK2: {
-                    if (4.0f <= o->AnimationFrame && o->AnimationFrame < 7.5f)
-                    {
-                        Vector(1.0f, 1.0f, 1.0f, Light);
-                        Vector(0.0f, 0.0f, 0.0f, StartRelative);
-                        Vector(0.0f, 0.0f, 0.0f, EndRelative);
-
-                        for (int i = 0; i < 28; i++)
-                        {
-                            b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction,
-                                         o->Angle, o->HeadAngle);
-
-                            b->TransformPosition(BoneTransform[69], StartRelative, StartPos, false);
-                            b->TransformPosition(BoneTransform[49], EndRelative, EndPos, false);
-                            CreateBlur(c, StartPos, EndPos, Light, 2);
-
-                            fAnimationFrame += fSpeedPerFrame;
-                        }
-                    }
-                }
-                break;
-                case MONSTER01_ATTACK3: {
-                    if (4.5f <= o->AnimationFrame && o->AnimationFrame < 7.8f)
-                    {
-                        Vector(1.0f, 0.4f, 0.0f, Light);
-                        Vector(0.0f, 0.0f, 0.0f, StartRelative);
-                        Vector(0.0f, 0.0f, 0.0f, EndRelative);
-
-                        for (int i = 0; i < 28; i++)
-                        {
-                            b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction,
-                                         o->Angle, o->HeadAngle);
-
-                            b->TransformPosition(BoneTransform[69], StartRelative, StartPos, false);
-                            b->TransformPosition(BoneTransform[49], EndRelative, EndPos, false);
-                            CreateBlur(c, StartPos, EndPos, Light, 8);
-
-                            fAnimationFrame += fSpeedPerFrame;
-                        }
-                    }
-                }
-                break;
-            }  //attack switch end
-        }
-        break;
-
+        case MODEL_RAYMOND:
+            MoveRaymondBlur(c, o);
+            break;
+        case MODEL_DEVIL_LORD:
+            MoveDevilLordBlur(c, o, b);
+            break;
         case MODEL_QUARTER_MASTER: {
-            if (o->CurrentAction == MONSTER01_ATTACK1 || o->CurrentAction == MONSTER01_ATTACK2)
-            {
-                vec3_t vLight;
-                Vector(0.5f, 0.5f, 0.7f, vLight);
-
-                vec3_t StartPos, StartRelative;
-                vec3_t EndPos, EndRelative;
-
-                float fActionSpeed = b->Actions[o->CurrentAction].PlaySpeed * static_cast<float>(FPS_ANIMATION_FACTOR);
-                float fSpeedPerFrame  = fActionSpeed / 10.f;
-                float fAnimationFrame = o->AnimationFrame - fActionSpeed;
-                for (int i = 0; i < 10; i++)
-                {
-                    b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                                 o->HeadAngle);
-
-                    Vector(0.f, 0.f, 0.f, StartRelative);
-                    Vector(0.f, 0.f, 0.f, EndRelative);
-                    b->TransformPosition(BoneTransform[33], StartRelative, StartPos, false);
-                    b->TransformPosition(BoneTransform[34], EndRelative, EndPos, false);
-                    CreateBlur(c, StartPos, EndPos, vLight, 0, false, 0);
-
-                    fAnimationFrame += fSpeedPerFrame;
-                }
-            }
+            const vec3_t quarterMasterLight = {0.5f, 0.5f, 0.7f};
+            EmitSubtypedAttackBlur(c, o, b, 33, 34, quarterMasterLight);
+            break;
         }
-        break;
-
-        case MODEL_COMBAT_INSTRUCTOR: {
-            switch (o->CurrentAction)
-            {
-                case MONSTER01_ATTACK1: {
-                    if (4.0f <= o->AnimationFrame && o->AnimationFrame < 11.7f)
-                    {
-                        Vector(1.0f, 0.2f, 0.0f, Light);
-                        Vector(0.0f, 0.0f, 0.0f, StartRelative);
-                        Vector(0.0f, 0.0f, 0.0f, EndRelative);
-
-                        for (int i = 0; i < 18; i++)
-                        {
-                            b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction,
-                                         o->Angle, o->HeadAngle);
-
-                            b->TransformPosition(BoneTransform[36], StartRelative, StartPos, false);
-                            b->TransformPosition(BoneTransform[37], EndRelative, EndPos, false);
-                            CreateBlur(c, StartPos, EndPos, Light, 7);
-
-                            fAnimationFrame += fSpeedPerFrame;
-                        }
-                    }
-                }
-                break;
-                case MONSTER01_ATTACK2: {
-                    if (4.0f <= o->AnimationFrame && o->AnimationFrame < 6.840f)
-                    {
-                        Vector(1.0f, 1.0f, 1.0f, Light);
-                        Vector(0.0f, 0.0f, 0.0f, StartRelative);
-                        Vector(0.0f, 0.0f, 0.0f, EndRelative);
-
-                        for (int i = 0; i < 16; i++)
-                        {
-                            b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction,
-                                         o->Angle, o->HeadAngle);
-
-                            b->TransformPosition(BoneTransform[36], StartRelative, StartPos, false);
-                            b->TransformPosition(BoneTransform[37], EndRelative, EndPos, false);
-                            CreateBlur(c, StartPos, EndPos, Light, 1);
-
-                            fAnimationFrame += fSpeedPerFrame;
-                        }
-                    }
-                }
-                break;
-                case MONSTER01_APEAR: {
-                    if (4.0f <= o->AnimationFrame && o->AnimationFrame < 6.0f)
-                    {
-                        Vector(1.0f, 0.2f, 0.0f, Light);
-                        Vector(0.0f, 0.0f, 0.0f, StartRelative);
-                        Vector(0.0f, 0.0f, 0.0f, EndRelative);
-
-                        for (int i = 0; i < 28; i++)
-                        {
-                            b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction,
-                                         o->Angle, o->HeadAngle);
-
-                            b->TransformPosition(BoneTransform[36], StartRelative, StartPos, false);
-                            b->TransformPosition(BoneTransform[37], EndRelative, EndPos, false);
-                            CreateBlur(c, StartPos, EndPos, Light, 7);
-
-                            fAnimationFrame += fSpeedPerFrame;
-                        }
-                    }
-                }
-                break;
-            }  // attack switch end
-        }
-        break;
+        case MODEL_COMBAT_INSTRUCTOR:
+            MoveCombatInstructorBlur(c, o, b);
+            break;
         case MODEL_OCELOT: {
-            if (o->CurrentAction == MONSTER01_ATTACK1 || o->CurrentAction == MONSTER01_ATTACK2)
-            {
-                vec3_t vLight;
-                Vector(0.5f, 0.5f, 0.5f, vLight);
-
-                vec3_t StartPos, StartRelative;
-                vec3_t EndPos, EndRelative;
-
-                float fActionSpeed = b->Actions[o->CurrentAction].PlaySpeed * static_cast<float>(FPS_ANIMATION_FACTOR);
-                float fSpeedPerFrame  = fActionSpeed / 10.f;
-                float fAnimationFrame = o->AnimationFrame - fActionSpeed;
-                for (int i = 0; i < 10; i++)
-                {
-                    b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                                 o->HeadAngle);
-
-                    Vector(0.f, 0.f, 0.f, StartRelative);
-                    Vector(0.f, 0.f, 0.f, EndRelative);
-                    b->TransformPosition(BoneTransform[28], StartRelative, StartPos, false);
-                    b->TransformPosition(BoneTransform[29], EndRelative, EndPos, false);
-                    CreateBlur(c, StartPos, EndPos, vLight, 0, false, 0);
-
-                    fAnimationFrame += fSpeedPerFrame;
-                }
-            }
+            const vec3_t ocelotLight = {0.5f, 0.5f, 0.5f};
+            EmitSubtypedAttackBlur(c, o, b, 28, 29, ocelotLight);
+            break;
         }
-        break;
-        case MODEL_ERIC: {
-            float Start_Frame = 0.f;
-            float End_Frame   = 10.f;
-            if ((o->AnimationFrame >= Start_Frame && o->AnimationFrame <= End_Frame &&
-                 o->CurrentAction == MONSTER01_ATTACK1) ||
-                (o->AnimationFrame >= Start_Frame && o->AnimationFrame <= End_Frame &&
-                 o->CurrentAction == MONSTER01_ATTACK2))
-            {
-                vec3_t Light;
-                Vector(0.5f, 0.5f, 0.5f, Light);
-
-                vec3_t StartPos, StartRelative;
-                vec3_t EndPos, EndRelative;
-
-                float fActionSpeed = b->Actions[o->CurrentAction].PlaySpeed * static_cast<float>(FPS_ANIMATION_FACTOR);
-                float fSpeedPerFrame  = fActionSpeed / 20.f;
-                float fAnimationFrame = o->AnimationFrame - fActionSpeed;
-                for (int i = 0; i < 20; i++)
-                {
-                    b->Animation(BoneTransform, fAnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                                 o->HeadAngle);
-
-                    Vector(0.f, 0.f, 0.f, StartRelative);
-                    Vector(0.f, 0.f, 0.f, EndRelative);
-
-                    b->TransformPosition(BoneTransform[37], StartRelative, StartPos, false);
-                    b->TransformPosition(BoneTransform[38], EndRelative, EndPos, false);
-                    CreateBlur(c, StartPos, EndPos, Light, 0);
-
-                    fAnimationFrame += fSpeedPerFrame;
-                }
-            }
-        }
-        break;
-    }  //switch end
+        case MODEL_ERIC:
+            MoveEricBlur(c, o, b);
+            break;
+    }
 }
 
 bool GMEmpireGuardian1::RenderMonsterVisual(CHARACTER* c, OBJECT* o, BMD* b)
 {
-    vec3_t vLight, vPos;
-
     switch (o->Type)
     {
-        case MODEL_RAYMOND: {
-            if (g_isNotCharacterBuff(o) == true && g_isCharacterBuff(o, eBuff_Berserker) == true)
-            {
-                vec3_t vLightRage, vPosRage;
-
-                int iBoneCount = b->NumBones;
-                Vector(1.0f, 0.1f, 0.1f, vLightRage);
-                for (int i = 0; i < iBoneCount; ++i)
-                {
-                    if (rand() % 6 > 0)
-                        continue;
-                    if (i % 5 == 0)
-                    {
-                        b->TransformByObjectBone(vPosRage, o, i);
-                        CreateParticleFpsChecked(BITMAP_SMOKE, vPosRage, o->Angle, vLightRage, 50, 1.0f);
-                        CreateParticleFpsChecked(BITMAP_SMOKELINE1 + rand() % 3, vPosRage, o->Angle, vLightRage, 0,
-                                                 1.0f);
-                    }
-                }
-            }
-        }
+        case MODEL_RAYMOND:
+        case MODEL_FRED:
+        case MODEL_DEVIL_LORD:
+            RenderBerserkerRageSmoke(o, b);
             return true;
-        case MODEL_LUCAS: {
-            vec3_t vRelative;
-            Vector(0.0f, 0.0f, 0.0f, vRelative);
-            float fLumi1 = (sinf(WorldTime * 0.004f) + 0.9f) * 0.25f;
-
-            Vector(0.05f + fLumi1, 0.75f + fLumi1, 0.35f + fLumi1, vLight);
-
-            Vector(0.0f, 0.0f, -10.0f, vRelative);
-            b->TransformByObjectBone(vPos, o, 41, vRelative);
-            CreateSprite(BITMAP_LIGHT, vPos, 1.0f + fLumi1, vLight, o);
-
-            Vector(0.0f, 0.0f, 10.0f, vRelative);
-            b->TransformByObjectBone(vPos, o, 41, vRelative);
-            CreateSprite(BITMAP_LIGHT, vPos, 1.0f + fLumi1, vLight, o);
-
-            Vector(0.0f, 0.0f, -10.0f, vRelative);
-            b->TransformByObjectBone(vPos, o, 42, vRelative);
-            CreateSprite(BITMAP_LIGHT, vPos, 1.0f + fLumi1, vLight, o);
-
-            Vector(0.0f, 0.0f, 10.0f, vRelative);
-            b->TransformByObjectBone(vPos, o, 42, vRelative);
-            CreateSprite(BITMAP_LIGHT, vPos, 1.0f + fLumi1, vLight, o);
-
-            float fScale = 1.2f;
-            for (int i = 50; i <= 55; ++i)
-            {
-                int iCurrentBoneIndex = i;
-
-                Vector(0.0f, 6.0f, 0.0f, vRelative);
-                b->TransformByObjectBone(vPos, o, iCurrentBoneIndex, vRelative);
-                CreateSprite(BITMAP_LIGHT, vPos, fScale + fLumi1, vLight, o);
-
-                fScale = fScale - 0.15f;
-            }
-
-            if (g_isNotCharacterBuff(o) == true && g_isCharacterBuff(o, eBuff_Berserker) == true)
-            {
-                vec3_t vLightRage, vPosRage;
-
-                int iBoneCount = b->NumBones;
-                Vector(1.0f, 0.1f, 0.1f, vLightRage);
-                for (int i = 0; i < iBoneCount; ++i)
-                {
-                    if (rand() % 6 > 0)
-                        continue;
-                    if (i % 5 == 0)
-                    {
-                        b->TransformByObjectBone(vPosRage, o, i);
-                        CreateParticleFpsChecked(BITMAP_SMOKE, vPosRage, o->Angle, vLightRage, 50, 1.0f);
-                        CreateParticleFpsChecked(BITMAP_SMOKELINE1 + rand() % 3, vPosRage, o->Angle, vLightRage, 0,
-                                                 1.0f);
-                    }
-                }
-            }
-        }
+        case MODEL_LUCAS:
+            RenderLucasVisual(o, b);
             return true;
-        case MODEL_FRED: {
-            if (g_isNotCharacterBuff(o) == true && g_isCharacterBuff(o, eBuff_Berserker) == true)
-            {
-                vec3_t vLightRage, vPosRage;
-
-                int iBoneCount = b->NumBones;
-                Vector(1.0f, 0.1f, 0.1f, vLightRage);
-                for (int i = 0; i < iBoneCount; ++i)
-                {
-                    if (rand() % 6 > 0)
-                        continue;
-                    if (i % 5 == 0)
-                    {
-                        b->TransformByObjectBone(vPosRage, o, i);
-                        CreateParticleFpsChecked(BITMAP_SMOKE, vPosRage, o->Angle, vLightRage, 50, 1.0f);
-                        CreateParticleFpsChecked(BITMAP_SMOKELINE1 + rand() % 3, vPosRage, o->Angle, vLightRage, 0,
-                                                 1.0f);
-                    }
-                }
-            }
-        }
+        case MODEL_QUARTER_MASTER:
+            RenderQuarterMasterVisual(o, b);
             return true;
-        case MODEL_DEVIL_LORD: {
-            if (g_isNotCharacterBuff(o) == true && g_isCharacterBuff(o, eBuff_Berserker) == true)
-            {
-                vec3_t vLightRage, vPosRage;
-
-                int iBoneCount = b->NumBones;
-                Vector(1.0f, 0.1f, 0.1f, vLightRage);
-                for (int i = 0; i < iBoneCount; ++i)
-                {
-                    if (rand() % 6 > 0)
-                        continue;
-                    if (i % 5 == 0)
-                    {
-                        b->TransformByObjectBone(vPosRage, o, i);
-                        CreateParticleFpsChecked(BITMAP_SMOKE, vPosRage, o->Angle, vLightRage, 50, 1.0f);
-                        CreateParticleFpsChecked(BITMAP_SMOKELINE1 + rand() % 3, vPosRage, o->Angle, vLightRage, 0,
-                                                 1.0f);
-                    }
-                }
-            }
-        }
+        case MODEL_DEFENDER:
             return true;
-        case MODEL_QUARTER_MASTER: {
-            int i;
-            Vector(0.5f, 0.5f, 0.8f, vLight);
-            int iBoneNumbers[] = {10, 8, 12, 25};
-            for (i = 1; i < 4; ++i)
-            {
-                b->TransformByObjectBone(vPos, o, iBoneNumbers[i]);
-                CreateSprite(BITMAP_LIGHT, vPos, 3.1f, vLight, o);
-            }
-
-            if (o->AnimationFrame > 2 && o->AnimationFrame < 3)
-            {
-                o->m_dwTime = 0;
-                b->TransformByObjectBone(vPos, o, 11);
-
-                Vector(1.0f, 1.0f, 1.0f, vLight);
-                CreateParticleFpsChecked(BITMAP_SMOKE, vPos, o->Angle, vLight, 4, 1.0f);
-            }
-        }
-            return true;
-        case MODEL_DEFENDER: {
-        }
-            return true;
-        case MODEL_FORSAKER: {
-            if (o->CurrentAction != MONSTER01_ATTACK1 && o->CurrentAction != MONSTER01_ATTACK2)
-            {
-                vec3_t vRelative;
-                Vector(10.0f, 0.0f, 0.0f, vRelative);
-                b->TransformPosition(o->BoneTransform[55], vRelative, vPos, true);
-                float fLumi = (sinf(WorldTime * 0.001f) + 1.0f) * 0.3f + 0.4f;
-                Vector(fLumi * 0.5f, fLumi * 0.5f, fLumi * 0.5f, vLight);
-                CreateSprite(BITMAP_FLARE_BLUE, vPos, 1.5f, vLight, o);
-                Vector(0.5f, 0.5f, 0.5f, vLight);
-                CreateSprite(BITMAP_FLARE_BLUE, vPos, 1.2f, vLight, o, -WorldTime * 0.1f);
-            }
-        }
+        case MODEL_FORSAKER:
+            RenderForsakerVisual(o, b);
             return true;
     }
 

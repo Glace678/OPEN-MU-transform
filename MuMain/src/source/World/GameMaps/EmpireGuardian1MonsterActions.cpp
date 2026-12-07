@@ -18,214 +18,320 @@
 #include "World/MapInfra/MapManager.h"
 #include "Engine/AI/GOBoid.h"
 
+namespace
+{
+constexpr float MonsterSoundHearingRange = 500.0f;
+
+bool IsAnyEmpireGuardianMap()
+{
+    return gMapManager.IsEmpireGuardian1() || gMapManager.IsEmpireGuardian2() ||
+           gMapManager.IsEmpireGuardian3() || gMapManager.IsEmpireGuardian4();
+}
+
+bool ApplyCommanderMonsterAction(CHARACTER* c, OBJECT* o, bool& isEnraged, int attack2Skill, int attack3Skill)
+{
+    if (isEnraged)
+    {
+        SetAction(o, MONSTER01_APEAR);
+        c->MonsterSkill = -1;
+        return true;
+    }
+
+    if (c->MonsterSkill == attack2Skill)
+    {
+        SetAction(o, MONSTER01_ATTACK2);
+    }
+    else if (c->MonsterSkill == attack3Skill)
+    {
+        SetAction(o, MONSTER01_ATTACK3);
+    }
+    else if (c->MonsterSkill == ATMON_SKILL_EMPIREGUARDIAN_BERSERKER)
+    {
+        SetAction(o, MONSTER01_APEAR);
+        isEnraged = true;
+    }
+    else
+    {
+        SetAction(o, MONSTER01_ATTACK1);
+    }
+
+    c->MonsterSkill = -1;
+    return true;
+}
+
+bool ApplyCombatInstructorAction(CHARACTER* c, OBJECT* o)
+{
+    if (c->MonsterSkill == 47)
+    {
+        SetAction(o, MONSTER01_ATTACK2);
+    }
+    else if (c->MonsterSkill == 49)
+    {
+        SetAction(o, MONSTER01_APEAR);
+    }
+    else
+    {
+        SetAction(o, MONSTER01_ATTACK1);
+    }
+
+    c->MonsterSkill = -1;
+    return true;
+}
+
+bool ApplyDefenderAction(CHARACTER* c, OBJECT* o)
+{
+    if (c->MonsterSkill == 44)
+    {
+        SetAction(o, MONSTER01_APEAR);
+    }
+    else if (c->MonsterSkill == 45)
+    {
+        SetAction(o, MONSTER01_ATTACK2);
+    }
+    else
+    {
+        SetAction(o, MONSTER01_ATTACK1);
+    }
+
+    c->MonsterSkill = -1;
+    return true;
+}
+
+bool ApplyForsakerAction(CHARACTER* c, OBJECT* o)
+{
+    if (c->MonsterSkill == 46)
+    {
+        SetAction(o, MONSTER01_ATTACK2);
+    }
+    else
+    {
+        SetAction(o, MONSTER01_ATTACK1);
+    }
+
+    c->MonsterSkill = -1;
+    return true;
+}
+
+void PlayTimedJerintFootsteps(const OBJECT* o)
+{
+    if (7.0f <= o->AnimationFrame && o->AnimationFrame < 8.0f)
+    {
+        PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_MOVE01);
+    }
+    if (1.0f <= o->AnimationFrame && o->AnimationFrame < 2.0f)
+    {
+        PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_MOVE02);
+    }
+}
+
+void PlayRaymondSound(const OBJECT* o)
+{
+    switch (o->CurrentAction)
+    {
+        case MONSTER01_WALK:
+            PlayTimedJerintFootsteps(o);
+            break;
+        case MONSTER01_ATTACK1:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_ATTACK01);
+            break;
+        case MONSTER01_ATTACK2:
+        case MONSTER01_ATTACK3:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_RAYMOND_MONSTER_ATTACK02);
+            break;
+        case MONSTER01_APEAR:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_RAYMOND_MONSTER_RAGE);
+            break;
+        case MONSTER01_DIE:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_DEATH);
+            break;
+    }
+}
+
+void PlayLucasSound(const OBJECT* o)
+{
+    switch (o->CurrentAction)
+    {
+        case MONSTER01_WALK:
+            if (rand_fps_check(2))
+            {
+                PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_MOVE01);
+            }
+            else
+            {
+                PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_MOVE02);
+            }
+            break;
+        case MONSTER01_ATTACK1:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_ATTACK01);
+            break;
+        case MONSTER01_ATTACK2:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_ATTACK03);
+            break;
+        case MONSTER01_ATTACK3:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_ERCANNE_MONSTER_ATTACK03);
+            break;
+        case MONSTER01_APEAR:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_RAYMOND_MONSTER_RAGE);
+            break;
+        case MONSTER01_DIE:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_DEATH);
+            break;
+    }
+}
+
+void PlayFredSound(const OBJECT* o)
+{
+    switch (o->CurrentAction)
+    {
+        case MONSTER01_WALK:
+            PlayTimedJerintFootsteps(o);
+            break;
+        case MONSTER01_ATTACK1:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_COMBATMASTER_ATTACK01);
+            break;
+        case MONSTER01_ATTACK2:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_1CORP_DEASULER_MONSTER_ATTACK02);
+            break;
+        case MONSTER01_ATTACK3:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_1CORP_DEASULER_MONSTER_ATTACK03);
+            break;
+        case MONSTER01_APEAR:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_RAGE);
+            break;
+        case MONSTER01_DIE:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_DEATH);
+            break;
+    }
+}
+
+void PlayDevilLordSound(const OBJECT* o)
+{
+    switch (o->CurrentAction)
+    {
+        case MONSTER01_WALK:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_3CORP_CATO_MOVE);
+            break;
+        case MONSTER01_ATTACK1:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_ATTACK01);
+            break;
+        case MONSTER01_ATTACK2:
+        case MONSTER01_ATTACK3:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_4CORP_GALLIA_ATTACK02);
+            break;
+        case MONSTER01_APEAR:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_RAGE);
+            break;
+        case MONSTER01_DIE:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_2CORP_VERMONT_MONSTER_DEATH);
+            break;
+    }
+}
+
+void PlayQuarterMasterSound(const OBJECT* o)
+{
+    switch (o->CurrentAction)
+    {
+        case MONSTER01_WALK:
+            PlayTimedJerintFootsteps(o);
+            break;
+        case MONSTER01_ATTACK1:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_ATTACK01);
+            break;
+        case MONSTER01_ATTACK2:
+        case MONSTER01_ATTACK3:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_QUATERMASTER_ATTACK02);
+            break;
+        case MONSTER01_DIE:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_DEATH);
+            break;
+    }
+}
+
+void PlayCombatInstructorSound(const OBJECT* o)
+{
+    switch (o->CurrentAction)
+    {
+        case MONSTER01_WALK:
+            PlayTimedJerintFootsteps(o);
+            break;
+        case MONSTER01_ATTACK1:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_COMBATMASTER_ATTACK01);
+            break;
+        case MONSTER01_ATTACK2:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_COMBATMASTER_ATTACK02);
+            break;
+        case MONSTER01_ATTACK3:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_COMBATMASTER_ATTACK03);
+            break;
+        case MONSTER01_DIE:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_DEATH);
+            break;
+    }
+}
+
+void PlayDefenderSound(const OBJECT* o)
+{
+    switch (o->CurrentAction)
+    {
+        case MONSTER01_WALK:
+            PlayTimedJerintFootsteps(o);
+            break;
+        case MONSTER01_ATTACK1:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_COMBATMASTER_ATTACK01);
+            break;
+        case MONSTER01_ATTACK2:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_COMBATMASTER_ATTACK02);
+            break;
+        case MONSTER01_DIE:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_DEFENDER_ATTACK02);
+            break;
+    }
+}
+
+void PlayForsakerSound(const OBJECT* o)
+{
+    switch (o->CurrentAction)
+    {
+        case MONSTER01_STOP1:
+        case MONSTER01_STOP2:
+            PlayBuffer(SOUND_EMPIREGUARDIAN_PRIEST_STOP);
+            break;
+        case MONSTER01_ATTACK1:
+            PlayBuffer(SOUND_THUNDERS01);
+            break;
+        case MONSTER01_ATTACK2:
+            PlayBuffer(SOUND_RAKLION_SERUFAN_CURE);
+            break;
+        case MONSTER01_DIE:
+            PlayBuffer(SOUND_DARKLORD_DEAD);
+            break;
+    }
+}
+}  // namespace
+
 bool GMEmpireGuardian1::SetCurrentActionMonster(CHARACTER* c, OBJECT* o)
 {
-    if (gMapManager.IsEmpireGuardian1() == false && gMapManager.IsEmpireGuardian2() == false &&
-        gMapManager.IsEmpireGuardian3() == false && gMapManager.IsEmpireGuardian4() == false)
+    if (!IsAnyEmpireGuardianMap())
     {
         return false;
     }
 
     switch (c->MonsterIndex)
     {
-        case MONSTER_RAYMOND: {
-            if (m_runtime.rageRaymond == true)
-            {
-                SetAction(o, MONSTER01_APEAR);
-                c->MonsterSkill = -1;
-                return true;
-            }
-
-            switch (c->MonsterSkill)
-            {
-                case 60: {
-                    SetAction(o, MONSTER01_ATTACK2);
-                    c->MonsterSkill = -1;
-                }
-                break;
-                case 52: {
-                    SetAction(o, MONSTER01_ATTACK3);
-                    c->MonsterSkill = -1;
-                }
-                break;
-                case ATMON_SKILL_EMPIREGUARDIAN_BERSERKER: {
-                    SetAction(o, MONSTER01_APEAR);
-                    c->MonsterSkill = -1;
-
-                    m_runtime.rageRaymond = true;
-                }
-                break;
-                default: {
-                    SetAction(o, MONSTER01_ATTACK1);
-                    c->MonsterSkill = -1;
-                }
-                break;
-            }
-        }
-            return true;
-        case MONSTER_LUCAS: {
-            if (m_runtime.rageErcanne == true)
-            {
-                SetAction(o, MONSTER01_APEAR);
-                c->MonsterSkill = -1;
-                return true;
-            }
-
-            switch (c->MonsterSkill)
-            {
-                case 62: {
-                    SetAction(o, MONSTER01_ATTACK2);
-                    c->MonsterSkill = -1;
-                }
-                break;
-                case 63: {
-                    SetAction(o, MONSTER01_ATTACK3);
-                    c->MonsterSkill = -1;
-                }
-                break;
-                case ATMON_SKILL_EMPIREGUARDIAN_BERSERKER: {
-                    SetAction(o, MONSTER01_APEAR);
-                    c->MonsterSkill = -1;
-
-                    m_runtime.rageErcanne = true;
-                }
-                break;
-                default: {
-                    SetAction(o, MONSTER01_ATTACK1);
-                    c->MonsterSkill = -1;
-                }
-                break;
-            }
-        }
-            return true;
-        case MONSTER_FRED: {
-            if (m_runtime.rageDaesuler == true)
-            {
-                SetAction(o, MONSTER01_APEAR);
-                c->MonsterSkill = -1;
-                return true;
-            }
-
-            switch (c->MonsterSkill)
-            {
-                case 57: {
-                    SetAction(o, MONSTER01_ATTACK2);
-                    c->MonsterSkill = -1;
-                }
-                break;
-                case 58: {
-                    SetAction(o, MONSTER01_ATTACK3);
-                    c->MonsterSkill = -1;
-                }
-                break;
-                case ATMON_SKILL_EMPIREGUARDIAN_BERSERKER: {
-                    SetAction(o, MONSTER01_APEAR);
-                    c->MonsterSkill = -1;
-
-                    m_runtime.rageDaesuler = true;
-                }
-                break;
-                default: {
-                    SetAction(o, MONSTER01_ATTACK1);
-                    c->MonsterSkill = -1;
-                }
-                break;
-            }
-        }
-            return true;
-        case MONSTER_DEVIL_LORD: {
-            if (m_runtime.rageGallia == true)
-            {
-                SetAction(o, MONSTER01_APEAR);
-                c->MonsterSkill = -1;
-                return true;
-            }
-
-            switch (c->MonsterSkill)
-            {
-                case 58: {
-                    SetAction(o, MONSTER01_ATTACK2);
-                    c->MonsterSkill = -1;
-                }
-                break;
-                case 60: {
-                    SetAction(o, MONSTER01_ATTACK3);
-                    c->MonsterSkill = -1;
-                }
-                break;
-                case ATMON_SKILL_EMPIREGUARDIAN_BERSERKER: {
-                    SetAction(o, MONSTER01_APEAR);
-                    c->MonsterSkill = -1;
-
-                    m_runtime.rageGallia = true;
-                }
-                break;
-                default: {
-                    SetAction(o, MONSTER01_ATTACK1);
-                    c->MonsterSkill = -1;
-                }
-                break;
-            }
-        }
-            return true;
-        case MONSTER_COMBAT_INSTRUCTOR: {
-            switch (c->MonsterSkill)
-            {
-                case 47: {
-                    SetAction(o, MONSTER01_ATTACK2);
-                    c->MonsterSkill = -1;
-                }
-                break;
-                case 49: {
-                    SetAction(o, MONSTER01_APEAR);
-                    c->MonsterSkill = -1;
-                }
-                break;
-                default: {
-                    SetAction(o, MONSTER01_ATTACK1);
-                    c->MonsterSkill = -1;
-                }
-                break;
-            }
-        }
-            return true;
-        case MONSTER_DEFENDER: {
-            switch (c->MonsterSkill)
-            {
-                case 44: {
-                    SetAction(o, MONSTER01_APEAR);
-                    c->MonsterSkill = -1;
-                }
-                break;
-                case 45: {
-                    SetAction(o, MONSTER01_ATTACK2);
-                    c->MonsterSkill = -1;
-                }
-                break;
-                default: {
-                    SetAction(o, MONSTER01_ATTACK1);
-                    c->MonsterSkill = -1;
-                }
-                break;
-            }
-        }
-            return true;
-        case MONSTER_FORSAKER: {
-            switch (c->MonsterSkill)
-            {
-                case 46: {
-                    SetAction(o, MONSTER01_ATTACK2);
-                    c->MonsterSkill = -1;
-                }
-                break;
-                default: {
-                    SetAction(o, MONSTER01_ATTACK1);
-                    c->MonsterSkill = -1;
-                }
-                break;
-            }
-        }
-            return true;
+        case MONSTER_RAYMOND:
+            return ApplyCommanderMonsterAction(c, o, m_runtime.rageRaymond, 60, 52);
+        case MONSTER_LUCAS:
+            return ApplyCommanderMonsterAction(c, o, m_runtime.rageErcanne, 62, 63);
+        case MONSTER_FRED:
+            return ApplyCommanderMonsterAction(c, o, m_runtime.rageDaesuler, 57, 58);
+        case MONSTER_DEVIL_LORD:
+            return ApplyCommanderMonsterAction(c, o, m_runtime.rageGallia, 58, 60);
+        case MONSTER_COMBAT_INSTRUCTOR:
+            return ApplyCombatInstructorAction(c, o);
+        case MONSTER_DEFENDER:
+            return ApplyDefenderAction(c, o);
+        case MONSTER_FORSAKER:
+            return ApplyForsakerAction(c, o);
     }
     return false;
 }
@@ -235,294 +341,49 @@ bool GMEmpireGuardian1::AttackEffectMonster(CHARACTER* c, OBJECT* o, BMD* b)
     if (gMapManager.IsEmpireGuardian1() == false)
         return false;
 
-    //  switch(c->MonsterIndex)
-    //  {
-    //  }
-
     return false;
 }
 
 bool GMEmpireGuardian1::PlayMonsterSound(OBJECT* o)
 {
-    if (gMapManager.IsEmpireGuardian1() == false && gMapManager.IsEmpireGuardian2() == false &&
-        gMapManager.IsEmpireGuardian3() == false && gMapManager.IsEmpireGuardian4() == false)
+    if (!IsAnyEmpireGuardianMap())
     {
         return false;
     }
 
-    float fDis_x, fDis_y;
-    fDis_x          = o->Position[0] - Hero->Object.Position[0];
-    fDis_y          = o->Position[1] - Hero->Object.Position[1];
-    float fDistance = sqrtf(fDis_x * fDis_x + fDis_y * fDis_y);
-
-    if (fDistance > 500.0f)
+    float deltaX = o->Position[0] - Hero->Object.Position[0];
+    float deltaY = o->Position[1] - Hero->Object.Position[1];
+    float distance = sqrtf(deltaX * deltaX + deltaY * deltaY);
+    if (distance > MonsterSoundHearingRange)
+    {
         return true;
+    }
 
     switch (o->Type)
     {
-        case MODEL_RAYMOND: {
-            switch (o->CurrentAction)
-            {
-                case MONSTER01_WALK: {
-                    if (7.0f <= o->AnimationFrame && o->AnimationFrame < 8.0f)
-                    {
-                        PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_MOVE01);
-                    }
-                    if (1.0f <= o->AnimationFrame && o->AnimationFrame < 2.0f)
-                    {
-                        PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_MOVE02);
-                    }
-                }
-                break;
-                case MONSTER01_ATTACK1: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_ATTACK01);
-                }
-                break;
-                case MONSTER01_ATTACK2: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_RAYMOND_MONSTER_ATTACK02);  // Raymond_attack2.wav
-                    // 					PlayBuffer(SOUND_SKILL_BLOWOFDESTRUCTION);
-                }
-                break;
-                case MONSTER01_ATTACK3: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_RAYMOND_MONSTER_ATTACK02);  // Raymond_attack2.wav
-                    // 					PlayBuffer(SOUND_METEORITE01);
-                    // 					PlayBuffer(SOUND_EXPLOTION01);
-                }
-                break;
-                case MONSTER01_APEAR: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_RAYMOND_MONSTER_RAGE);  // Raymond_rage.wav
-                }
-                break;
-                case MONSTER01_DIE: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_DEATH);
-                }
-                break;
-            }
-        }
+        case MODEL_RAYMOND:
+            PlayRaymondSound(o);
             return true;
-        case MODEL_LUCAS: {
-            switch (o->CurrentAction)
-            {
-                case MONSTER01_WALK: {
-                    if (rand_fps_check(2))
-                    {
-                        PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_MOVE01);
-                    }
-                    else
-                    {
-                        PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_MOVE02);
-                    }
-                }
-                break;
-                case MONSTER01_ATTACK1: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_ATTACK01);  // Attack 1 sound
-                }
-                break;
-                case MONSTER01_ATTACK2: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_ATTACK03);  // Attack 2 sound
-                }
-                break;
-                case MONSTER01_ATTACK3: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_ERCANNE_MONSTER_ATTACK03);  // Attack 3 sound
-                }
-                break;
-                case MONSTER01_APEAR: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_RAYMOND_MONSTER_RAGE);  // Rage sound
-                }
-                break;
-                case MONSTER01_DIE: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_DEATH);  // Death sound
-                }
-                break;
-            }
-        }
+        case MODEL_LUCAS:
+            PlayLucasSound(o);
             return true;
-        case MODEL_FRED: {
-            switch (o->CurrentAction)
-            {
-                case MONSTER01_WALK: {
-                    if (7.0f <= o->AnimationFrame && o->AnimationFrame < 8.0f)
-                    {
-                        PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_MOVE01);
-                    }
-                    if (1.0f <= o->AnimationFrame && o->AnimationFrame < 2.0f)
-                    {
-                        PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_MOVE02);
-                    }
-                }
-                break;
-                case MONSTER01_ATTACK1: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_COMBATMASTER_ATTACK01);
-                }
-                break;
-                case MONSTER01_ATTACK2: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_1CORP_DEASULER_MONSTER_ATTACK02);  // 1Deasuler_attack2.wav
-                }
-                break;
-                case MONSTER01_ATTACK3: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_1CORP_DEASULER_MONSTER_ATTACK03);  // 1Deasuler_attack3.wav
-                }
-                break;
-                case MONSTER01_APEAR: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_RAGE);
-                }
-                break;
-                case MONSTER01_DIE: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_DEATH);
-                }
-                break;
-            }
-        }
+        case MODEL_FRED:
+            PlayFredSound(o);
             return true;
-
-        case MODEL_DEVIL_LORD: {
-            switch (o->CurrentAction)
-            {
-                case MONSTER01_WALK: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_3CORP_CATO_MOVE);
-                }
-                break;
-                case MONSTER01_ATTACK1: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_ATTACK01);
-                }
-                break;
-                case MONSTER01_ATTACK2:
-                case MONSTER01_ATTACK3: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_4CORP_GALLIA_ATTACK02);  // 4Gallia_attack2.wav
-                }
-                break;
-                case MONSTER01_APEAR: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_RAGE);
-                }
-                break;
-                case MONSTER01_DIE: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_2CORP_VERMONT_MONSTER_DEATH);
-                }
-                break;
-            }
-        }
+        case MODEL_DEVIL_LORD:
+            PlayDevilLordSound(o);
             return true;
-
-        case MODEL_QUARTER_MASTER: {
-            switch (o->CurrentAction)
-            {
-                case MONSTER01_WALK: {
-                    if (7.0f <= o->AnimationFrame && o->AnimationFrame < 8.0f)
-                    {
-                        PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_MOVE01);
-                    }
-                    if (1.0f <= o->AnimationFrame && o->AnimationFrame < 2.0f)
-                    {
-                        PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_MOVE02);
-                    }
-                }
-                break;
-                case MONSTER01_ATTACK1: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_ATTACK01);
-                }
-                break;
-                case MONSTER01_ATTACK2:
-                case MONSTER01_ATTACK3: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_QUATERMASTER_ATTACK02);  // QuaterMaster_attack2.wav
-                }
-                break;
-                case MONSTER01_DIE: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_DEATH);
-                }
-                break;
-            }
-        }
+        case MODEL_QUARTER_MASTER:
+            PlayQuarterMasterSound(o);
             return true;
-
-        case MODEL_COMBAT_INSTRUCTOR: {
-            switch (o->CurrentAction)
-            {
-                case MONSTER01_WALK: {
-                    if (7.0f <= o->AnimationFrame && o->AnimationFrame < 8.0f)
-                    {
-                        PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_MOVE01);
-                    }
-                    if (1.0f <= o->AnimationFrame && o->AnimationFrame < 2.0f)
-                    {
-                        PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_MOVE02);
-                    }
-                }
-                break;
-                case MONSTER01_ATTACK1: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_COMBATMASTER_ATTACK01);  // CombatMaster_attack1.wav
-                }
-                break;
-
-                case MONSTER01_ATTACK2: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_COMBATMASTER_ATTACK02);  // CombatMaster_attack2.wav
-                }
-                break;
-
-                case MONSTER01_ATTACK3: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_COMBATMASTER_ATTACK03);  // CombatMaster_attack3.wav
-                }
-                break;
-                case MONSTER01_DIE: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_DEATH);
-                }
-                break;
-            }
-        }
+        case MODEL_COMBAT_INSTRUCTOR:
+            PlayCombatInstructorSound(o);
             return true;
-        case MODEL_DEFENDER: {
-            switch (o->CurrentAction)
-            {
-                case MONSTER01_WALK: {
-                    if (7.0f <= o->AnimationFrame && o->AnimationFrame < 8.0f)
-                    {
-                        PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_MOVE01);
-                    }
-                    if (1.0f <= o->AnimationFrame && o->AnimationFrame < 2.0f)
-                    {
-                        PlayBuffer(SOUND_EMPIREGUARDIAN_JERINT_MONSTER_MOVE02);
-                    }
-                }
-                break;
-                case MONSTER01_ATTACK1: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_COMBATMASTER_ATTACK01);  // CombatMaster_attack1.wav
-                }
-                break;
-
-                case MONSTER01_ATTACK2: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_COMBATMASTER_ATTACK02);  // CombatMaster_attack2.wav
-                }
-                break;
-                case MONSTER01_DIE: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_DEFENDER_ATTACK02);
-                }
-                break;
-            }
-        }
+        case MODEL_DEFENDER:
+            PlayDefenderSound(o);
             return true;
-
-        case MODEL_FORSAKER: {
-            switch (o->CurrentAction)
-            {
-                case MONSTER01_STOP1:
-                case MONSTER01_STOP2: {
-                    PlayBuffer(SOUND_EMPIREGUARDIAN_PRIEST_STOP);
-                }
-                break;
-                case MONSTER01_ATTACK1: {
-                    PlayBuffer(SOUND_THUNDERS01);
-                }
-                break;
-
-                case MONSTER01_ATTACK2: {
-                    PlayBuffer(SOUND_RAKLION_SERUFAN_CURE);
-                }
-                break;
-                case MONSTER01_DIE: {
-                    PlayBuffer(SOUND_DARKLORD_DEAD);
-                }
-                break;
-            }
-        }
+        case MODEL_FORSAKER:
+            PlayForsakerSound(o);
             return true;
     }
 

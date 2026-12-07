@@ -36,254 +36,345 @@ namespace battleCastle
 {
 using namespace detail;
 
+namespace
+{
+void DisableRotationAndClearWeapons(CHARACTER& character)
+{
+    character.NotRotateOnMagicHit = true;
+    character.Weapon[0].Type      = -1;
+    character.Weapon[1].Type      = -1;
+}
+
+CHARACTER* SpawnCastleNpcCharacter(int key, int openNpcModel, int characterModel, int posX, int posY)
+{
+    OpenNpc(openNpcModel);
+    CHARACTER* character = CreateCharacter(key, characterModel, posX, posY);
+    if (!character)
+    {
+        return NULL;
+    }
+    DisableRotationAndClearWeapons(*character);
+    return character;
+}
+
+CHARACTER* SpawnCastleMonsterCharacter(
+    int key, EMonsterModelType openModel, int characterModel, int posX, int posY)
+{
+    OpenMonsterModel(openModel);
+    CHARACTER* character = CreateCharacter(key, characterModel, posX, posY);
+    if (!character)
+    {
+        return NULL;
+    }
+    DisableRotationAndClearWeapons(*character);
+    return character;
+}
+
+CHARACTER* CreateCrownOrSwitchMonster(EMonsterType type, int posX, int posY, int key)
+{
+    CHARACTER* character = NULL;
+    switch (type)
+    {
+        case MONSTER_SHIELD:
+            character = SpawnCastleNpcCharacter(key, MODEL_NPC_BARRIER, MODEL_NPC_BARRIER, posX, posY);
+            if (!character)
+            {
+                break;
+            }
+            character->m_bIsSelected          = false;
+            character->Object.m_bRenderShadow = false;
+            character->Object.Scale           = 1.52f;
+            character->Object.LifeTime        = 0;
+            break;
+
+        case MONSTER_CROWN:
+            character = SpawnCastleNpcCharacter(key, MODEL_NPC_CROWN, MODEL_NPC_CROWN, posX, posY);
+            if (!character)
+            {
+                break;
+            }
+            character->Object.m_bRenderShadow = false;
+            break;
+
+        case MONSTER_CROWN_SWITCH1:
+        case MONSTER_CROWN_SWITCH2:
+            character = SpawnCastleNpcCharacter(key, MODEL_NPC_CHECK_FLOOR, MODEL_NPC_CHECK_FLOOR, posX, posY);
+            if (!character)
+            {
+                break;
+            }
+            character->Object.Velocity = character->Object.Position[2];
+            if (IsBattleCastleStart() == false)
+            {
+                character->Object.Position[2] -= 100.f;
+            }
+            break;
+
+        case MONSTER_CASTLE_GATE_SWITCH:
+            character = SpawnCastleNpcCharacter(key, MODEL_NPC_GATE_SWITCH, MODEL_NPC_GATE_SWITCH, posX, posY);
+            if (!character)
+            {
+                break;
+            }
+            character->Object.Scale = 1.1f;
+            break;
+
+        default:
+            break;
+    }
+    return character;
+}
+
+CHARACTER* CreateCastleStaffOrCatapult(EMonsterType type, int posX, int posY, int key)
+{
+    CHARACTER* character = NULL;
+    switch (type)
+    {
+        case MONSTER_GUARD:
+            character = SpawnCastleNpcCharacter(key, 77, MODEL_BATTLE_GUARD2, posX, posY);
+            if (character)
+            {
+                character->Object.Scale = 1.1f;
+            }
+            break;
+
+        case MONSTER_SLINGSHOT_ATTACK:
+            character = SpawnCastleNpcCharacter(key, MODEL_NPC_CAPATULT_ATT, MODEL_NPC_CAPATULT_ATT, posX, posY);
+            if (character)
+            {
+                character->Object.m_bRenderShadow = false;
+                character->Object.Scale           = 0.8f;
+                character->Object.m_fEdgeScale    = 1.03f;
+            }
+            break;
+
+        case MONSTER_SLINGSHOT_DEFENSE:
+            character = SpawnCastleNpcCharacter(key, MODEL_NPC_CAPATULT_DEF, MODEL_NPC_CAPATULT_DEF, posX, posY);
+            if (character)
+            {
+                character->Object.m_bRenderShadow = false;
+                character->Object.Scale           = 0.8f;
+                character->Object.m_fEdgeScale    = 1.03f;
+            }
+            break;
+
+        case MONSTER_SENIOR:
+            character = SpawnCastleNpcCharacter(key, MODEL_NPC_SENATUS, MODEL_NPC_SENATUS, posX, posY);
+            if (character)
+            {
+                character->Object.Scale = 1.1f;
+            }
+            break;
+
+        case MONSTER_GUARDSMAN:
+            character = SpawnCastleNpcCharacter(key, MODEL_NPC_CLERK, MODEL_NPC_CLERK, posX, posY);
+            if (character)
+            {
+                character->Object.Scale   = 1.f;
+                character->Object.SubType = rand() % 2 + 10;
+            }
+            break;
+
+        default:
+            break;
+    }
+    return character;
+}
+
+CHARACTER* CreateSiegeFortificationMonster(EMonsterType type, int posX, int posY, int key)
+{
+    CHARACTER* character = NULL;
+    switch (type)
+    {
+        case MONSTER_CASTLE_GATE1:
+            character = SpawnCastleMonsterCharacter(
+                key, MONSTER_MODEL_CASTLE_GATE1, MODEL_CASTLE_GATE1, posX, posY);
+            if (character)
+            {
+                character->Object.Scale           = 1.0f;
+                character->Object.m_bRenderShadow = false;
+            }
+            break;
+
+        case MONSTER_LIFE_STONE:
+            character = SpawnCastleMonsterCharacter(
+                key, MONSTER_MODEL_LIFE_STONE, MODEL_LIFE_STONE, posX, posY);
+            if (character)
+            {
+                character->Object.Scale           = 1.0f;
+                character->Object.m_bRenderShadow = false;
+                character->Object.BlendMesh       = 3;
+                CreateEffect(
+                    MODEL_AURORA, character->Object.Position, character->Object.Angle,
+                    character->Object.Light, 0, &character->Object, 120);
+            }
+            break;
+
+        case MONSTER_GUARDIAN_STATUE:
+            character = SpawnCastleMonsterCharacter(
+                key, MONSTER_MODEL_GUARDIAN_STATUE, MODEL_GUARDIAN_STATUE, posX, posY);
+            if (character)
+            {
+                character->Object.Scale           = 1.f;
+                character->Object.m_fEdgeScale    = 1.03f;
+                character->Object.m_bRenderShadow = false;
+                character->Object.HiddenMesh      = -2;
+                if (IsBattleCastleStart())
+                {
+                    character->Object.HiddenMesh = -1;
+                }
+                CreateEffect(
+                    MODEL_AURORA, character->Object.Position, character->Object.Angle,
+                    character->Object.Light, 0, &character->Object, 120);
+            }
+            break;
+
+        case MONSTER_CANON_TOWER:
+            character = SpawnCastleMonsterCharacter(
+                key, MONSTER_MODEL_CANON_TOWER, MODEL_CANON_TOWER, posX, posY);
+            if (character)
+            {
+                character->Object.Scale           = 1.f;
+                character->Object.m_fEdgeScale    = 1.04f;
+                character->Object.m_bRenderShadow = false;
+                if (IsBattleCastleStart())
+                {
+                    character->Object.HiddenMesh = -1;
+                }
+                else
+                {
+                    character->Object.HiddenMesh = -2;
+                }
+                character->Object.HiddenMesh = -1;
+            }
+            break;
+
+        default:
+            break;
+    }
+    return character;
+}
+
+CHARACTER* CreateSiegeFieldUnitMonster(EMonsterType type, int posX, int posY, int key)
+{
+    CHARACTER* character = NULL;
+    switch (type)
+    {
+        case MONSTER_TRAP:
+            character = CreateCharacter(key, 11, posX, posY);
+            if (character)
+            {
+                character->NotRotateOnMagicHit    = true;
+                character->Object.m_bRenderShadow = false;
+            }
+            break;
+
+        case MONSTER_GUARDIAN:
+            character = SpawnCastleMonsterCharacter(
+                key, MONSTER_MODEL_GUARDIAN_STATUE, MODEL_GUARDIAN_STATUE, posX, posY);
+            if (character)
+            {
+                character->Object.Scale           = 1.f;
+                character->Object.m_bRenderShadow = false;
+            }
+            break;
+
+        case MONSTER_BATTLE_GUARD1:
+            character = SpawnCastleMonsterCharacter(
+                key, MONSTER_MODEL_BATTLE_GUARD1, MODEL_BATTLE_GUARD1, posX, posY);
+            if (character)
+            {
+                character->Object.Scale = 1.f;
+            }
+            break;
+
+        case MONSTER_BATTLE_GUARD2:
+            character = SpawnCastleMonsterCharacter(
+                key, MONSTER_MODEL_BATTLE_GUARD2, MODEL_BATTLE_GUARD2, posX, posY);
+            if (character)
+            {
+                character->Object.Scale   = 1.f;
+                character->Object.SubType = 30;
+            }
+            break;
+
+        default:
+            break;
+    }
+    return character;
+}
+
+void UpdateBattleGuardAi(OBJECT* object)
+{
+    constexpr float engageRange = 500.f;
+    if (object->AI == GUARD_STOP)
+    {
+        object->AttackPoint[0] = 0;
+        if (CalcDistanceChrToChr(object, 1, engageRange) || runtime.guardAi == GUARD_ATTACK_READY)
+        {
+            SetAction(object, 4);
+            runtime.guardAi        = GUARD_ATTACK_READY;
+            object->AI             = GUARD_READY;
+            object->AttackPoint[0] = 300;
+        }
+    }
+
+    const bool shouldReevaluate = object->CurrentAction != MONSTER01_SHOCK && object->AI != GUARD_STOP
+        && (object->AttackPoint[0] < 0 || runtime.guardAi == GUARD_STOP);
+    if (shouldReevaluate)
+    {
+        if (CalcDistanceChrToChr(object, 1, engageRange))
+        {
+            object->AttackPoint[0] = 300;
+            runtime.guardAi        = GUARD_ATTACK_READY;
+        }
+        else
+        {
+            SetAction(object, 0);
+            object->AI      = GUARD_STOP;
+            runtime.guardAi = GUARD_STOP;
+        }
+    }
+    object->AttackPoint[0]--;
+}
+}
+
 CHARACTER* CreateBattleCastleMonster(EMonsterType Type, int PositionX, int PositionY, int Key)
 {
     if (gMapManager.InBattleCastle() == false)
         return NULL;
 
-    CHARACTER* c = NULL;
     switch (Type)
     {
-        case MONSTER_TRAP:
-            c = CreateCharacter(Key, 11, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit    = true;
-            c->Object.m_bRenderShadow = false;
-            break;
-
         case MONSTER_SHIELD:
-            OpenNpc(MODEL_NPC_BARRIER);  //  MODEL_NPC_BARRIER
-            c = CreateCharacter(Key, MODEL_NPC_BARRIER, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit    = true;
-            c->m_bIsSelected          = false;
-            c->Object.m_bRenderShadow = false;
-            c->Object.Scale           = 1.52f;
-            c->Object.LifeTime        = 0;
-            c->Weapon[0].Type         = -1;
-            c->Weapon[1].Type         = -1;
-            break;
-
         case MONSTER_CROWN:
-            OpenNpc(MODEL_NPC_CROWN);  //  MODEL_NPC_CROWN
-            c = CreateCharacter(Key, MODEL_NPC_CROWN, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit    = true;
-            c->Object.m_bRenderShadow = false;
-            c->Weapon[0].Type         = -1;
-            c->Weapon[1].Type         = -1;
-            break;
-
         case MONSTER_CROWN_SWITCH1:
-            OpenNpc(MODEL_NPC_CHECK_FLOOR);  //  MODEL_NPC_CHECK_FLOOR
-            c = CreateCharacter(Key, MODEL_NPC_CHECK_FLOOR, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit = true;
-            c->Weapon[0].Type      = -1;
-            c->Weapon[1].Type      = -1;
-            c->Object.Velocity     = c->Object.Position[2];
-            if (IsBattleCastleStart() == false)
-                c->Object.Position[2] -= 100.f;
-            break;
-
         case MONSTER_CROWN_SWITCH2:
-            OpenNpc(MODEL_NPC_CHECK_FLOOR);  //  MODEL_NPC_CHECK_FLOOR
-            c = CreateCharacter(Key, MODEL_NPC_CHECK_FLOOR, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit = true;
-            c->Weapon[0].Type      = -1;
-            c->Weapon[1].Type      = -1;
-            c->Object.Velocity     = c->Object.Position[2];
-            if (IsBattleCastleStart() == false)
-                c->Object.Position[2] -= 100.f;
-            break;
-
         case MONSTER_CASTLE_GATE_SWITCH:
-            OpenNpc(MODEL_NPC_GATE_SWITCH);  //  MODEL_NPC_GATE_SWITCH
-            c = CreateCharacter(Key, MODEL_NPC_GATE_SWITCH, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit = true;
-            c->Object.Scale        = 1.1f;
-            c->Weapon[0].Type      = -1;
-            c->Weapon[1].Type      = -1;
-            break;
+            return CreateCrownOrSwitchMonster(Type, PositionX, PositionY, Key);
 
         case MONSTER_GUARD:
-            OpenNpc(77);  //  MODEL_MONSTER01+77
-            c = CreateCharacter(Key, MODEL_BATTLE_GUARD2, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit = true;
-            c->Object.Scale        = 1.1f;
-            c->Weapon[0].Type      = -1;
-            c->Weapon[1].Type      = -1;
-            break;
-
         case MONSTER_SLINGSHOT_ATTACK:
-            OpenNpc(MODEL_NPC_CAPATULT_ATT);
-            c = CreateCharacter(Key, MODEL_NPC_CAPATULT_ATT, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit    = true;
-            c->Object.m_bRenderShadow = false;
-            c->Object.Scale           = 0.8f;
-            c->Object.m_fEdgeScale    = 1.03f;
-            c->Weapon[0].Type         = -1;
-            c->Weapon[1].Type         = -1;
-            break;
-
         case MONSTER_SLINGSHOT_DEFENSE:
-            OpenNpc(MODEL_NPC_CAPATULT_DEF);  //  MODEL_NPC_CATAPULT_DEF
-            c = CreateCharacter(Key, MODEL_NPC_CAPATULT_DEF, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit    = true;
-            c->Object.m_bRenderShadow = false;
-            c->Object.Scale           = 0.8f;
-            c->Object.m_fEdgeScale    = 1.03f;
-            c->Weapon[0].Type         = -1;
-            c->Weapon[1].Type         = -1;
-            break;
-
         case MONSTER_SENIOR:
-            OpenNpc(MODEL_NPC_SENATUS);  //  MODEL_NPC_SENATUS
-            c = CreateCharacter(Key, MODEL_NPC_SENATUS, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit = true;
-            c->Object.Scale        = 1.1f;
-            c->Weapon[0].Type      = -1;
-            c->Weapon[1].Type      = -1;
-            break;
-
         case MONSTER_GUARDSMAN:
-            OpenNpc(MODEL_NPC_CLERK);  //
-            c = CreateCharacter(Key, MODEL_NPC_CLERK, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit = true;
-            c->Object.Scale        = 1.f;
-            c->Object.SubType      = rand() % 2 + 10;
-            c->Weapon[0].Type      = -1;
-            c->Weapon[1].Type      = -1;
-            break;
+            return CreateCastleStaffOrCatapult(Type, PositionX, PositionY, Key);
 
         case MONSTER_CASTLE_GATE1:
-            OpenMonsterModel(MONSTER_MODEL_CASTLE_GATE1);
-            c = CreateCharacter(Key, MODEL_CASTLE_GATE1, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit    = true;
-            c->Object.Scale           = 1.0f;
-            c->Object.m_bRenderShadow = false;
-            c->Weapon[0].Type         = -1;
-            c->Weapon[1].Type         = -1;
-            break;
-
         case MONSTER_LIFE_STONE:
-            OpenMonsterModel(MONSTER_MODEL_LIFE_STONE);
-            c = CreateCharacter(Key, MODEL_LIFE_STONE, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit    = true;
-            c->Object.Scale           = 1.0f;
-            c->Object.m_bRenderShadow = false;
-            c->Object.BlendMesh       = 3;
-            c->Weapon[0].Type         = -1;
-            c->Weapon[1].Type         = -1;
-
-            CreateEffect(MODEL_AURORA, c->Object.Position, c->Object.Angle, c->Object.Light, 0, &c->Object, 120);
-            break;
-
         case MONSTER_GUARDIAN_STATUE:
-            OpenMonsterModel(MONSTER_MODEL_GUARDIAN_STATUE);
-            c = CreateCharacter(Key, MODEL_GUARDIAN_STATUE, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit    = true;
-            c->Object.Scale           = 1.f;
-            c->Object.m_fEdgeScale    = 1.03f;
-            c->Object.m_bRenderShadow = false;
-            c->Weapon[0].Type         = -1;
-            c->Weapon[1].Type         = -1;
-
-            if (IsBattleCastleStart())
-            {
-                c->Object.HiddenMesh = -1;
-            }
-            else
-            {
-                c->Object.HiddenMesh = -2;
-            }
-            CreateEffect(MODEL_AURORA, c->Object.Position, c->Object.Angle, c->Object.Light, 0, &c->Object, 120);
-            break;
-
-        case MONSTER_GUARDIAN:
-            OpenMonsterModel(MONSTER_MODEL_GUARDIAN_STATUE);
-            c = CreateCharacter(Key, MODEL_GUARDIAN_STATUE, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit    = true;
-            c->Object.Scale           = 1.f;
-            c->Object.m_bRenderShadow = false;
-            c->Weapon[0].Type         = -1;
-            c->Weapon[1].Type         = -1;
-            break;
-
-        case MONSTER_BATTLE_GUARD1:
-            OpenMonsterModel(MONSTER_MODEL_BATTLE_GUARD1);
-            c = CreateCharacter(Key, MODEL_BATTLE_GUARD1, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit = true;
-            c->Object.Scale        = 1.f;
-            c->Weapon[0].Type      = -1;
-            c->Weapon[1].Type      = -1;
-            break;
-
-        case MONSTER_BATTLE_GUARD2:
-            OpenMonsterModel(MONSTER_MODEL_BATTLE_GUARD2);
-            c = CreateCharacter(Key, MODEL_BATTLE_GUARD2, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit = true;
-            c->Object.Scale        = 1.f;
-            c->Object.SubType      = 30;
-            c->Weapon[0].Type      = -1;
-            c->Weapon[1].Type      = -1;
-            break;
-
         case MONSTER_CANON_TOWER:
-            OpenMonsterModel(MONSTER_MODEL_CANON_TOWER);
-            c = CreateCharacter(Key, MODEL_CANON_TOWER, PositionX, PositionY);
-            if (!c)
-                break;
-            c->NotRotateOnMagicHit    = true;
-            c->Object.Scale           = 1.f;
-            c->Object.m_fEdgeScale    = 1.04f;
-            c->Object.m_bRenderShadow = false;
-            c->Weapon[0].Type         = -1;
-            c->Weapon[1].Type         = -1;
+            return CreateSiegeFortificationMonster(Type, PositionX, PositionY, Key);
 
-            if (IsBattleCastleStart())
-            {
-                c->Object.HiddenMesh = -1;
-            }
-            else
-            {
-                c->Object.HiddenMesh = -2;
-            }
-            c->Object.HiddenMesh = -1;
-            break;
+        case MONSTER_TRAP:
+        case MONSTER_GUARDIAN:
+        case MONSTER_BATTLE_GUARD1:
+        case MONSTER_BATTLE_GUARD2:
+            return CreateSiegeFieldUnitMonster(Type, PositionX, PositionY, Key);
+
+        default:
+            return NULL;
     }
-
-    return c;
 }
 
 bool SettingBattleCastleMonsterLinkBone(CHARACTER* c, int Type)
@@ -382,9 +473,9 @@ bool MoveBattleCastleMonster(CHARACTER* c, OBJECT* o)
     switch (c->MonsterIndex)
     {
         case MONSTER_CROWN:
-            o->Position[2]   = RequestTerrainHeight(o->Position[0], o->Position[1]) + 200.f;
-            runtime.crownActive   = g_isCharacterBuff(o, eBuff_CastleCrown);
-            c->m_bIsSelected = (runtime.crownActive ? true : false);
+            o->Position[2]     = RequestTerrainHeight(o->Position[0], o->Position[1]) + 200.f;
+            runtime.crownActive = g_isCharacterBuff(o, eBuff_CastleCrown);
+            c->m_bIsSelected   = runtime.crownActive;
             break;
 
         case MONSTER_CASTLE_GATE1:
@@ -402,54 +493,9 @@ bool MoveBattleCastleMonster(CHARACTER* c, OBJECT* o)
             break;
 
         case MONSTER_BATTLE_GUARD1:
-        case MONSTER_BATTLE_GUARD2: {
-            switch (o->AI)
-            {
-                case GUARD_STOP: {
-                    float fRange = 500.f;
-
-                    o->AttackPoint[0] = 0;
-
-                    if (CalcDistanceChrToChr(o, 1, fRange) || runtime.guardAi == GUARD_ATTACK_READY)
-                    {
-                        SetAction(o, 4);
-
-                        runtime.guardAi       = GUARD_ATTACK_READY;
-                        o->AI             = GUARD_READY;
-                        o->AttackPoint[0] = 300;
-                    }
-                }
-                break;
-
-                case GUARD_READY:
-                    break;
-
-                case GUARD_ATTACK_READY:
-                    break;
-
-                case GUARD_ATTACK:
-                    break;
-            }
-            if (o->CurrentAction != MONSTER01_SHOCK && o->AI != GUARD_STOP &&
-                (o->AttackPoint[0] < 0 || runtime.guardAi == GUARD_STOP))
-            {
-                float fRange = 500.f;
-
-                if (CalcDistanceChrToChr(o, 1, fRange))  //|| runtime.guardAi==GUARD_ATTACK_READY )
-                {
-                    o->AttackPoint[0] = 300;
-                    runtime.guardAi       = GUARD_ATTACK_READY;
-                }
-                else
-                {
-                    SetAction(o, 0);
-                    o->AI       = GUARD_STOP;
-                    runtime.guardAi = GUARD_STOP;
-                }
-            }
-            o->AttackPoint[0]--;
-        }
-        break;
+        case MONSTER_BATTLE_GUARD2:
+            UpdateBattleGuardAi(o);
+            break;
 
         case MONSTER_LIFE_STONE:
             if (c->m_byFriend == 128)

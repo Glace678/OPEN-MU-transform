@@ -211,80 +211,89 @@ void MonsterDieWaterSmoke(OBJECT* o)
     }
 }
 
+namespace
+{
+void MoveWarcraftVisual(OBJECT& object, BMD& model)
+{
+    AdvanceWarcraftHole(object, model);
+    if (object.CurrentAction == 0)
+    {
+        vec3_t smokePos;
+        smokePos[0] = object.Position[0] + rand() % 200 - 100;
+        smokePos[1] = object.Position[1] + rand() % 100 - 50;
+        smokePos[2] = object.Position[2];
+
+        CreateParticleFpsChecked(BITMAP_SMOKE + 1, smokePos, object.Angle, object.Light);
+        CreateParticleFpsChecked(BITMAP_SMOKE + 1, smokePos, object.Angle, object.Light);
+        CreateEffectFpsChecked(MODEL_STONE1, object.Position, object.Angle, object.Light);
+        CreateEffectFpsChecked(MODEL_STONE2, object.Position, object.Angle, object.Light);
+    }
+    object.BlendMesh = 1;
+    object.BlendMeshLight = sinf(WorldTime * 0.001f) * 0.5f + 0.5f;
+}
+
+void MoveKundunIllusionVisual(OBJECT& object, BMD& model)
+{
+    hellas::detail::UpdateKundunDeath(object, model);
+    if (!object.BoneTransform || model.NumBones <= 6)
+    {
+        return;
+    }
+    if (rand_fps_check(2))
+    {
+        vec3_t offset = {2.0f, 30.0f, 0.0f};
+        vec3_t position;
+        vec3_t smokeLight = {1.0f, 0.2f, 0.0f};
+        model.TransformPosition(object.BoneTransform[6], offset, position, true);
+        CreateParticleFpsChecked(BITMAP_SMOKE, position, object.Angle, smokeLight, 17);
+    }
+}
+
+void MoveShrikerVisual(OBJECT& object, BMD& model)
+{
+    if (object.CurrentAction == MONSTER01_DIE || !rand_fps_check(2))
+    {
+        return;
+    }
+
+    vec3_t offset = {2.0f, 30.0f, 0.0f};
+    vec3_t position;
+    vec3_t smokeLight;
+    model.TransformPosition(object.BoneTransform[31], offset, position, true);
+    if (object.SubType == 9)
+    {
+        Vector(1.0f, 0.0f, 0.0f, smokeLight);
+    }
+    else
+    {
+        Vector(0.0f, 0.3f, 1.0f, smokeLight);
+    }
+    CreateParticleFpsChecked(BITMAP_SMOKE, position, object.Angle, smokeLight, 17);
+}
+}  // namespace
+
 bool MoveHellasMonsterVisual(OBJECT* o, BMD* b)
 {
-    vec3_t Position, p;
-    vec3_t Light;
-
     ConsumeDefenseBreak(*o, *b);
 
     switch (o->Type)
     {
         case MODEL_WARCRAFT:
-            AdvanceWarcraftHole(*o, *b);
-            if (o->CurrentAction == 0)
-            {
-                Position[0] = o->Position[0] + rand() % 200 - 100;
-                Position[1] = o->Position[1] + rand() % 100 - 50;
-                Position[2] = o->Position[2];
-
-                CreateParticleFpsChecked(BITMAP_SMOKE + 1, Position, o->Angle, o->Light);
-                CreateParticleFpsChecked(BITMAP_SMOKE + 1, Position, o->Angle, o->Light);
-                CreateEffectFpsChecked(MODEL_STONE1, o->Position, o->Angle, o->Light);
-                CreateEffectFpsChecked(MODEL_STONE2, o->Position, o->Angle, o->Light);
-            }
-            o->BlendMesh      = 1;
-            o->BlendMeshLight = sinf(WorldTime * 0.001f) * 0.5f + 0.5f;
+            MoveWarcraftVisual(*o, *b);
             return true;
-
         case MODEL_DEATH_ANGEL:
-            o->BlendMeshLight = sinf(WorldTime * 0.001f) * 0.7f + 0.3f;
-            return true;
-
-        case MODEL_ILLUSION_OF_KUNDUN:
-            hellas::detail::UpdateKundunDeath(*o, *b);
-            if (!o->BoneTransform || b->NumBones <= 6)
-                return true;
-            if (rand_fps_check(2))
-            {
-                Vector(2.f, 30.f, 0.f, p);
-                b->TransformPosition(o->BoneTransform[6], p, Position, true);
-                Vector(1.0f, 0.2f, 0.0f, Light);
-                CreateParticleFpsChecked(BITMAP_SMOKE, Position, o->Angle, Light, 17);
-            }
-            return true;
-
-        case MODEL_BLOOD_SOLDIER:
-            return true;
-
-        case MODEL_AEGIS:
-            return true;
-
-        case MODEL_DEATH_CENTURION:
-            return true;
-
         case MODEL_NECRON:
             o->BlendMeshLight = sinf(WorldTime * 0.001f) * 0.7f + 0.3f;
             return true;
-
+        case MODEL_ILLUSION_OF_KUNDUN:
+            MoveKundunIllusionVisual(*o, *b);
+            return true;
+        case MODEL_BLOOD_SOLDIER:
+        case MODEL_AEGIS:
+        case MODEL_DEATH_CENTURION:
+            return true;
         case MODEL_SHRIKER:
-            if (o->CurrentAction != MONSTER01_DIE)
-            {
-                if (rand_fps_check(2))
-                {
-                    Vector(2.f, 30.f, 0.f, p);
-                    b->TransformPosition(o->BoneTransform[31], p, Position, true);
-                    if (o->SubType == 9)
-                    {
-                        Vector(1.0f, 0.0f, 0.0f, Light);
-                    }
-                    else
-                    {
-                        Vector(0.0f, 0.3f, 1.0f, Light);
-                    }
-                    CreateParticleFpsChecked(BITMAP_SMOKE, Position, o->Angle, Light, 17);
-                }
-            }
+            MoveShrikerVisual(*o, *b);
             return true;
     }
 

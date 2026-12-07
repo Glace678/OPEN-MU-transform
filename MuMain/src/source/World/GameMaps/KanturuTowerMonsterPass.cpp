@@ -74,228 +74,286 @@ void M39Kanturu3rd::MoveKanturu3rdBlurEffect(CHARACTER* c, OBJECT* o, BMD* b)
     }
 }
 
+namespace
+{
+void EmitBoneDualFlare(OBJECT* o, const wchar_t* boneName, float lightScale, float blueScale, vec3_t light)
+{
+    vec3_t position;
+    BoneManager::GetBonePosition(o, boneName, position);
+    CreateSprite(BITMAP_LIGHT, position, lightScale, light, o);
+    CreateSprite(BITMAP_FLARE_BLUE, position, blueScale, light, o);
+}
+
+void EmitOffsetBoneDualFlare(OBJECT* o, const wchar_t* boneName, float offsetX, float lightScale, float blueScale,
+                             vec3_t light)
+{
+    vec3_t position;
+    Vector(offsetX, 0.0f, 0.0f, position);
+    BoneManager::GetBonePosition(o, boneName, position, position);
+    CreateSprite(BITMAP_LIGHT, position, lightScale, light, o);
+    CreateSprite(BITMAP_FLARE_BLUE, position, blueScale, light, o);
+}
+
+void EmitNightmareBodyFlares(OBJECT* o, vec3_t light)
+{
+    EmitBoneDualFlare(o, L"Body_Bone1", 0.3f, 0.5f, light);
+    EmitBoneDualFlare(o, L"Body_Bone2", 0.3f, 0.5f, light);
+    EmitBoneDualFlare(o, L"Body_Bone3", 0.3f, 0.5f, light);
+    EmitBoneDualFlare(o, L"Body_Bone4", 0.3f, 0.5f, light);
+    EmitOffsetBoneDualFlare(o, L"Body_Bone5", 5.0f, 0.3f, 0.5f, light);
+    EmitOffsetBoneDualFlare(o, L"Body_Bone6", 9.0f, 0.3f, 0.5f, light);
+    EmitOffsetBoneDualFlare(o, L"Body_Bone7", 6.0f, 0.4f, 0.7f, light);
+    EmitBoneDualFlare(o, L"Body_Bone8", 0.4f, 0.7f, light);
+    EmitBoneDualFlare(o, L"Body_Bone9", 0.4f, 0.7f, light);
+    EmitBoneDualFlare(o, L"Body_Bone10", 0.4f, 0.7f, light);
+    EmitOffsetBoneDualFlare(o, L"Body_Bone11", 10.0f, 0.4f, 0.7f, light);
+    EmitBoneDualFlare(o, L"Body_Bone12", 0.4f, 0.7f, light);
+}
+
+void RenderNightmareMonsterVisual(OBJECT* o, BMD* b)
+{
+    if (o->CurrentAction == MONSTER01_DIE)
+        return;
+
+    MoveEye(o, b, 9, 10, 39, 40);
+
+    vec3_t position, light;
+    Vector(1.0f, 1.0f, 1.0f, light);
+    EmitNightmareBodyFlares(o, light);
+
+    BoneManager::GetBonePosition(o, L"Body_Bone13", position);
+    CreateParticleFpsChecked(BITMAP_FIRE + 1, position, o->Angle, light, 3, 1.7f);
+
+    EmitOffsetBoneDualFlare(o, L"Sword_Bone1", 3.0f, 0.3f, 0.6f, light);
+    EmitOffsetBoneDualFlare(o, L"Sword_Bone2", 3.0f, 0.3f, 0.6f, light);
+
+    Vector(0.0f, -2.0f, 0.0f, position);
+    BoneManager::GetBonePosition(o, L"Eye_Bone1", position, position);
+    CreateSprite(BITMAP_FLARE_BLUE, position, 0.3f, light, o);
+    Vector(4.0f, -4.0f, 0.0f, position);
+    BoneManager::GetBonePosition(o, L"Eye_Bone2", position, position);
+    CreateSprite(BITMAP_FLARE_BLUE, position, 0.3f, light, o);
+
+    BoneManager::GetBonePosition(o, L"Windmill_Bone1", position);
+    if (rand_fps_check(2))
+        CreateParticle(BITMAP_SPARK + 1, position, o->Angle, light, 16, 1.0f);
+}
+
+void EmitOffsetHandFlare(OBJECT* o, const wchar_t* boneName, int bitmapId, float offsetX, float offsetY, float offsetZ,
+                         float scale, vec3_t light)
+{
+    vec3_t position;
+    Vector(offsetX, offsetY, offsetZ, position);
+    BoneManager::GetBonePosition(o, boneName, position, position);
+    CreateSprite(bitmapId, position, scale, light, o);
+}
+
+void RenderMayaLeftHandVisual(OBJECT* o, BMD* b)
+{
+    o->m_bRenderShadow = false;
+    if (o->CurrentAction == MONSTER01_DIE)
+        return;
+
+    MoveEye(o, b, 5, 11, 17, 29, 23);
+
+    vec3_t light;
+    Vector(0.5f, 0.5f, 0.8f, light);
+
+    EmitOffsetHandFlare(o, L"L_Hand01", BITMAP_FLARE_BLUE, 0.0f, 0.0f, 0.0f, 1.3f, light);
+    EmitOffsetHandFlare(o, L"L_Hand01", BITMAP_FLARE_BLUE, -10.0f, 0.0f, 3.0f, 0.7f, light);
+    EmitOffsetHandFlare(o, L"L_Hand02", BITMAP_FLARE_BLUE, 0.0f, 0.0f, 0.0f, 1.3f, light);
+    EmitOffsetHandFlare(o, L"L_Hand02", BITMAP_FLARE_BLUE, -12.0f, 5.0f, 0.0f, 0.7f, light);
+    EmitOffsetHandFlare(o, L"L_Hand03", BITMAP_FLARE_BLUE, 0.0f, 0.0f, 0.0f, 1.3f, light);
+    EmitOffsetHandFlare(o, L"L_Hand03", BITMAP_FLARE_BLUE, -12.0f, 5.0f, 0.0f, 0.7f, light);
+    EmitOffsetHandFlare(o, L"L_Hand04", BITMAP_FLARE_BLUE, 0.0f, 0.0f, 0.0f, 1.3f, light);
+    EmitOffsetHandFlare(o, L"L_Hand04", BITMAP_FLARE_BLUE, -10.0f, 5.0f, 0.0f, 0.7f, light);
+    EmitOffsetHandFlare(o, L"L_Hand05", BITMAP_FLARE_BLUE, 0.0f, 0.0f, 0.0f, 1.3f, light);
+    EmitOffsetHandFlare(o, L"L_Hand05", BITMAP_FLARE_BLUE, -8.0f, 9.0f, 0.0f, 0.7f, light);
+
+    const wchar_t* const knuckleBones[5] = {L"L_Hand21", L"L_Hand22", L"L_Hand23", L"L_Hand24", L"L_Hand25"};
+    for (const wchar_t* boneName : knuckleBones)
+        EmitOffsetHandFlare(o, boneName, BITMAP_FLARE_BLUE, 0.0f, 0.0f, 0.0f, 1.0f, light);
+}
+
+void RenderMayaRightHandVisual(OBJECT* o, BMD* b)
+{
+    o->m_bRenderShadow = false;
+    if (o->CurrentAction == MONSTER01_DIE)
+        return;
+
+    MoveEye(o, b, 5, 20, 31, 42, 53);
+
+    vec3_t light;
+    Vector(0.5f, 0.3f, 0.3f, light);
+
+    EmitOffsetHandFlare(o, L"R_Hand01", BITMAP_FLARE_RED, -2.0f, 0.0f, 4.0f, 1.5f, light);
+    EmitOffsetHandFlare(o, L"R_Hand01", BITMAP_FLARE_RED, -10.0f, -3.0f, 3.0f, 0.7f, light);
+    EmitOffsetHandFlare(o, L"R_Hand02", BITMAP_FLARE_RED, -1.0f, -2.0f, 4.0f, 1.5f, light);
+    EmitOffsetHandFlare(o, L"R_Hand02", BITMAP_FLARE_RED, -10.0f, -3.0f, 5.0f, 0.7f, light);
+    EmitOffsetHandFlare(o, L"R_Hand03", BITMAP_FLARE_RED, 0.0f, 0.0f, 4.0f, 1.3f, light);
+    EmitOffsetHandFlare(o, L"R_Hand03", BITMAP_FLARE_RED, -10.0f, 0.0f, 4.0f, 0.7f, light);
+    EmitOffsetHandFlare(o, L"R_Hand04", BITMAP_FLARE_RED, 0.0f, 0.0f, 4.0f, 1.3f, light);
+    EmitOffsetHandFlare(o, L"R_Hand04", BITMAP_FLARE_RED, -10.0f, 1.0f, 4.0f, 0.7f, light);
+    EmitOffsetHandFlare(o, L"R_Hand05", BITMAP_FLARE_RED, 6.0f, 3.0f, 3.0f, 1.3f, light);
+    EmitOffsetHandFlare(o, L"R_Hand05", BITMAP_FLARE_RED, -5.0f, 10.0f, 5.0f, 0.7f, light);
+
+    EmitOffsetHandFlare(o, L"R_Hand11", BITMAP_FLARE_RED, 0.0f, 0.0f, -5.0f, 1.0f, light);
+    EmitOffsetHandFlare(o, L"R_Hand12", BITMAP_FLARE_RED, 0.0f, 0.0f, -2.0f, 1.0f, light);
+    EmitOffsetHandFlare(o, L"R_Hand13", BITMAP_FLARE_RED, 0.0f, 0.0f, -5.0f, 1.0f, light);
+    EmitOffsetHandFlare(o, L"R_Hand14", BITMAP_FLARE_RED, 0.0f, 0.0f, -5.0f, 1.0f, light);
+    EmitOffsetHandFlare(o, L"R_Hand15", BITMAP_FLARE_RED, 10.0f, -4.0f, 0.0f, 1.0f, light);
+}
+
+void RenderSmeltingNpcVisual(OBJECT* o)
+{
+    vec3_t position, light;
+    o->Scale    = 2.5f;
+    position[0] = o->Position[0] + static_cast<float>(rand() % 250 - 125);
+    position[1] = o->Position[1] + static_cast<float>(rand() % 250 - 125);
+    position[2] = o->Position[2] - static_cast<float>(rand() % 100) + 50.0f;
+
+    if (rand_fps_check(10))
+    {
+        Vector(0.5f, 1.0f, 0.8f, light);
+        CreateParticle(BITMAP_SPARK + 1, position, o->Angle, light, 17, 0.6f);
+    }
+}
+
+void RenderPersonaObjectMesh(OBJECT* o, BMD* b)
+{
+    const float lumi = (sinf(WorldTime * 0.002f) + 1.f) * 0.5f;
+    b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV, o->HiddenMesh);
+    b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, lumi, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                  BITMAP_PRSONA_EFFECT);
+    b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 2, lumi, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                  BITMAP_PRSONA_EFFECT2);
+}
+
+void RenderTwinTailObjectMesh(OBJECT* o, BMD* b)
+{
+    const float lumi  = (sinf(WorldTime * 0.002f) + 1.f) * 0.5f;
+    const float lumi2 = sinf(WorldTime * 0.002f) + 1.f;
+
+    if (o->CurrentAction != MONSTER01_DIE)
+    {
+        Vector(0.9f, 0.9f, 1.0f, b->BodyLight);
+    }
+    else
+    {
+        Vector(0.3f, 1.0f, 0.2f, b->BodyLight);
+    }
+
+    b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV, o->HiddenMesh);
+    b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 2, lumi2, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
+                  BITMAP_TWINTAIL_EFFECT);
+    b->RenderMesh(3, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 3, lumi);
+}
+
+void RenderDreadfearObjectMesh(OBJECT* o, BMD* b)
+{
+    if (o->CurrentAction == MONSTER01_DIE)
+    {
+        o->Alpha -= 0.1f * FPS_ANIMATION_FACTOR;
+        if (o->Alpha <= 0.0f)
+            o->Alpha = 0.0f;
+    }
+    b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV, o->HiddenMesh);
+}
+
+void RenderNightmareObjectMesh(OBJECT* o, BMD* b)
+{
+    b->BeginRender(1.f);
+
+    Vector(1.0f, 1.0f, 1.0f, b->BodyLight);
+    for (int meshIndex = 0; meshIndex < 4; ++meshIndex)
+    {
+        b->RenderMesh(meshIndex, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                      o->BlendMeshTexCoordV);
+    }
+
+    const float lumi = (sinf(WorldTime * 0.003f) + 1.f) * 0.35f;
+    Vector(lumi, lumi, lumi, b->BodyLight);
+    b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV, BITMAP_NIGHTMARE_EFFECT2);
+    b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV, BITMAP_NIGHTMARE_EFFECT1);
+
+    if (o->CurrentAction == MONSTER01_ATTACK1 || o->CurrentAction == MONSTER01_ATTACK2)
+    {
+        Vector(0.7f, 0.7f, 1.0f, b->BodyLight);
+        b->RenderMesh(2, RENDER_BRIGHT | RENDER_CHROME2, o->Alpha, o->BlendMesh, o->BlendMeshLight,
+                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
+        b->RenderMesh(3, RENDER_BRIGHT | RENDER_CHROME2, o->Alpha, o->BlendMesh, o->BlendMeshLight,
+                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
+    }
+
+    b->EndRender();
+}
+
+void RenderMayaLeftHandObjectMesh(OBJECT* o, BMD* b)
+{
+    b->BeginRender(1.f);
+    b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV);
+    b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV);
+    b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV);
+    b->RenderMesh(2, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV, BITMAP_CHROME);
+    b->EndRender();
+}
+
+void RenderMayaRightHandObjectMesh(OBJECT* o, BMD* b)
+{
+    b->BeginRender(1.f);
+    b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV);
+    b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV);
+    b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV);
+    b->RenderMesh(1, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV);
+    b->EndRender();
+}
+
+void RenderTowerEffectObjectMesh(OBJECT* o, BMD* b)
+{
+    VectorCopy(o->Light, b->BodyLight);
+    b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV);
+    b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV);
+    b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
+                  o->BlendMeshTexCoordV);
+    Vector(1.f, 1.f, 1.f, b->BodyLight);
+}
+}  // namespace
+
 bool M39Kanturu3rd::RenderKanturu3rdMonsterVisual(CHARACTER* c, OBJECT* o, BMD* b)
 {
     if (!IsInKanturu3rd())
         return false;
 
-    vec3_t Position, Light;
-
     switch (o->Type)
     {
-        case MODEL_DARK_SKULL_SOLDIER_5: {
-            if (o->CurrentAction == MONSTER01_DIE)
-                return true;
-
-            MoveEye(o, b, 9, 10, 39, 40);
-
-            Vector(1.0f, 1.0f, 1.0f, Light);
-            Vector(0.0f, 0.0f, 0.0f, Position);
-
-            BoneManager::GetBonePosition(o, L"Body_Bone1", Position);
-            CreateSprite(BITMAP_LIGHT, Position, 0.3f, Light, o);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.5f, Light, o);
-            BoneManager::GetBonePosition(o, L"Body_Bone2", Position);
-            CreateSprite(BITMAP_LIGHT, Position, 0.3f, Light, o);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.5f, Light, o);
-            BoneManager::GetBonePosition(o, L"Body_Bone3", Position);
-            CreateSprite(BITMAP_LIGHT, Position, 0.3f, Light, o);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.5f, Light, o);
-            BoneManager::GetBonePosition(o, L"Body_Bone4", Position);
-            CreateSprite(BITMAP_LIGHT, Position, 0.3f, Light, o);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.5f, Light, o);
-            Vector(5.0f, 0.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"Body_Bone5", Position, Position);
-            CreateSprite(BITMAP_LIGHT, Position, 0.3f, Light, o);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.5f, Light, o);
-            Vector(9.0f, 0.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"Body_Bone6", Position, Position);
-            CreateSprite(BITMAP_LIGHT, Position, 0.3f, Light, o);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.5f, Light, o);
-            Vector(6.0f, 0.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"Body_Bone7", Position, Position);
-            CreateSprite(BITMAP_LIGHT, Position, 0.4f, Light, o);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.7f, Light, o);
-            BoneManager::GetBonePosition(o, L"Body_Bone8", Position);
-            CreateSprite(BITMAP_LIGHT, Position, 0.4f, Light, o);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.7f, Light, o);
-            BoneManager::GetBonePosition(o, L"Body_Bone9", Position);
-            CreateSprite(BITMAP_LIGHT, Position, 0.4f, Light, o);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.7f, Light, o);
-            BoneManager::GetBonePosition(o, L"Body_Bone10", Position);
-            CreateSprite(BITMAP_LIGHT, Position, 0.4f, Light, o);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.7f, Light, o);
-            Vector(10.0f, 0.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"Body_Bone11", Position, Position);
-            CreateSprite(BITMAP_LIGHT, Position, 0.4f, Light, o);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.7f, Light, o);
-            BoneManager::GetBonePosition(o, L"Body_Bone12", Position);
-            CreateSprite(BITMAP_LIGHT, Position, 0.4f, Light, o);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.7f, Light, o);
-
-            BoneManager::GetBonePosition(o, L"Body_Bone13", Position);
-            CreateParticleFpsChecked(BITMAP_FIRE + 1, Position, o->Angle, Light, 3, 1.7f);
-
-            Vector(3.0f, 0.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"Sword_Bone1", Position, Position);
-            CreateSprite(BITMAP_LIGHT, Position, 0.3f, Light, o);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.6f, Light, o);
-            Vector(3.0f, 0.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"Sword_Bone2", Position, Position);
-            CreateSprite(BITMAP_LIGHT, Position, 0.3f, Light, o);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.6f, Light, o);
-
-            Vector(0.0f, -2.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"Eye_Bone1", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.3f, Light, o);
-            Vector(4.0f, -4.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"Eye_Bone2", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.3f, Light, o);
-
-            BoneManager::GetBonePosition(o, L"Windmill_Bone1", Position);
-            if (rand_fps_check(2))
-                CreateParticle(BITMAP_SPARK + 1, Position, o->Angle, Light, 16, 1.0f);
-        }
+        case MODEL_DARK_SKULL_SOLDIER_5:
+            RenderNightmareMonsterVisual(o, b);
             return true;
-        case MODEL_MAYA_HAND_LEFT: {
-            o->m_bRenderShadow = false;
-
-            if (o->CurrentAction == MONSTER01_DIE)
-                return true;
-
-            MoveEye(o, b, 5, 11, 17, 29, 23);
-
-            Vector(0.5f, 0.5f, 0.8f, Light);
-
-            Vector(0.0f, 0.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"L_Hand01", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 1.3f, Light, o);
-            Vector(-10.0f, 0.0f, 3.0f, Position);
-            BoneManager::GetBonePosition(o, L"L_Hand01", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.7f, Light, o);
-
-            Vector(0.0f, 0.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"L_Hand02", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 1.3f, Light, o);
-            Vector(-12.0f, 5.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"L_Hand02", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.7f, Light, o);
-
-            Vector(0.0f, 0.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"L_Hand03", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 1.3f, Light, o);
-            Vector(-12.0f, 5.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"L_Hand03", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.7f, Light, o);
-
-            Vector(0.0f, 0.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"L_Hand04", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 1.3f, Light, o);
-            Vector(-10.0f, 5.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"L_Hand04", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.7f, Light, o);
-
-            Vector(0.0f, 0.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"L_Hand05", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 1.3f, Light, o);
-            Vector(-8.0f, 9.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"L_Hand05", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 0.7f, Light, o);
-
-            Vector(0.0f, 0.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"L_Hand21", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 1.0f, Light, o);
-            Vector(0.0f, 0.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"L_Hand22", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 1.0f, Light, o);
-            Vector(0.0f, 0.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"L_Hand23", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 1.0f, Light, o);
-            Vector(0.0f, 0.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"L_Hand24", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 1.0f, Light, o);
-            Vector(0.0f, 0.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"L_Hand25", Position, Position);
-            CreateSprite(BITMAP_FLARE_BLUE, Position, 1.0f, Light, o);
-        }
+        case MODEL_MAYA_HAND_LEFT:
+            RenderMayaLeftHandVisual(o, b);
             return true;
-        case MODEL_MAYA_HAND_RIGHT: {
-            o->m_bRenderShadow = false;
-
-            if (o->CurrentAction == MONSTER01_DIE)
-                return true;
-
-            MoveEye(o, b, 5, 20, 31, 42, 53);
-
-            Vector(0.5f, 0.3f, 0.3f, Light);
-
-            Vector(-2.0f, 0.0f, 4.0f, Position);
-            BoneManager::GetBonePosition(o, L"R_Hand01", Position, Position);
-            CreateSprite(BITMAP_FLARE_RED, Position, 1.5f, Light, o);
-            Vector(-10.0f, -3.0f, 3.0f, Position);
-            BoneManager::GetBonePosition(o, L"R_Hand01", Position, Position);
-            CreateSprite(BITMAP_FLARE_RED, Position, 0.7f, Light, o);
-
-            Vector(-1.0f, -2.0f, 4.0f, Position);
-            BoneManager::GetBonePosition(o, L"R_Hand02", Position, Position);
-            CreateSprite(BITMAP_FLARE_RED, Position, 1.5f, Light, o);
-            Vector(-10.0f, -3.0f, 5.0f, Position);
-            BoneManager::GetBonePosition(o, L"R_Hand02", Position, Position);
-            CreateSprite(BITMAP_FLARE_RED, Position, 0.7f, Light, o);
-
-            Vector(0.0f, 0.0f, 4.0f, Position);
-            BoneManager::GetBonePosition(o, L"R_Hand03", Position, Position);
-            CreateSprite(BITMAP_FLARE_RED, Position, 1.3f, Light, o);
-            Vector(-10.0f, 0.0f, 4.0f, Position);
-            BoneManager::GetBonePosition(o, L"R_Hand03", Position, Position);
-            CreateSprite(BITMAP_FLARE_RED, Position, 0.7f, Light, o);
-
-            Vector(0.0f, 0.0f, 4.0f, Position);
-            BoneManager::GetBonePosition(o, L"R_Hand04", Position, Position);
-            CreateSprite(BITMAP_FLARE_RED, Position, 1.3f, Light, o);
-            Vector(-10.0f, 1.0f, 4.0f, Position);
-            BoneManager::GetBonePosition(o, L"R_Hand04", Position, Position);
-            CreateSprite(BITMAP_FLARE_RED, Position, 0.7f, Light, o);
-
-            Vector(6.0f, 3.0f, 3.0f, Position);
-            BoneManager::GetBonePosition(o, L"R_Hand05", Position, Position);
-            CreateSprite(BITMAP_FLARE_RED, Position, 1.3f, Light, o);
-            Vector(-5.0f, 10.0f, 5.0f, Position);
-            BoneManager::GetBonePosition(o, L"R_Hand05", Position, Position);
-            CreateSprite(BITMAP_FLARE_RED, Position, 0.7f, Light, o);
-
-            Vector(0.0f, 0.0f, -5.0f, Position);
-            BoneManager::GetBonePosition(o, L"R_Hand11", Position, Position);
-            CreateSprite(BITMAP_FLARE_RED, Position, 1.0f, Light, o);
-            Vector(0.0f, 0.0f, -2.0f, Position);
-            BoneManager::GetBonePosition(o, L"R_Hand12", Position, Position);
-            CreateSprite(BITMAP_FLARE_RED, Position, 1.0f, Light, o);
-            Vector(0.0f, 0.0f, -5.0f, Position);
-            BoneManager::GetBonePosition(o, L"R_Hand13", Position, Position);
-            CreateSprite(BITMAP_FLARE_RED, Position, 1.0f, Light, o);
-            Vector(0.0f, 0.0f, -5.0f, Position);
-            BoneManager::GetBonePosition(o, L"R_Hand14", Position, Position);
-            CreateSprite(BITMAP_FLARE_RED, Position, 1.0f, Light, o);
-            Vector(10.0f, -4.0f, 0.0f, Position);
-            BoneManager::GetBonePosition(o, L"R_Hand15", Position, Position);
-            CreateSprite(BITMAP_FLARE_RED, Position, 1.0f, Light, o);
-        }
+        case MODEL_MAYA_HAND_RIGHT:
+            RenderMayaRightHandVisual(o, b);
             return true;
-        case MODEL_MAYA: {
-        }
+        case MODEL_MAYA:
             return true;
-        case MODEL_SMELTING_NPC: {
-            o->Scale    = 2.5f;
-            Position[0] = o->Position[0] + (float)(rand() % 250 - 125);
-            Position[1] = o->Position[1] + (float)(rand() % 250 - 125);
-            Position[2] = o->Position[2] - (float)(rand() % 100) + 50.0f;
-
-            if (rand_fps_check(10))
-            {
-                Vector(0.5f, 1.0f, 0.8f, Light);
-                CreateParticle(BITMAP_SPARK + 1, Position, o->Angle, Light, 17, 0.6f);
-            }
-        }
+        case MODEL_SMELTING_NPC:
+            RenderSmeltingNpcVisual(o);
             return true;
     }
 
@@ -306,135 +364,27 @@ bool M39Kanturu3rd::RenderKanturu3rdMonsterObjectMesh(OBJECT* o, BMD* b, bool Ex
 {
     switch (o->Type)
     {
-        case MODEL_PERSONA: {
-            float fLumi2 = (sinf(WorldTime * 0.002f) + 1.f) * 0.5f;
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-            b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 0, fLumi2, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, BITMAP_PRSONA_EFFECT);
-            b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 2, fLumi2, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, BITMAP_PRSONA_EFFECT2);
+        case MODEL_PERSONA:
+            RenderPersonaObjectMesh(o, b);
             return true;
-        }
-        break;
-        case MODEL_TWIN_TAIL: {
-            float fLumi  = (sinf(WorldTime * 0.002f) + 1.f) * 0.5f;
-            float fLumi2 = (sinf(WorldTime * 0.002f) + 1.f);
-
-            if (o->CurrentAction != MONSTER01_DIE)
-            {
-                Vector(0.9f, 0.9f, 1.0f, b->BodyLight);
-            }
-            else
-            {
-                Vector(0.3f, 1.0f, 0.2f, b->BodyLight);
-            }
-
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-            b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 2, fLumi2, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, BITMAP_TWINTAIL_EFFECT);
-            b->RenderMesh(3, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, 3, fLumi);
+        case MODEL_TWIN_TAIL:
+            RenderTwinTailObjectMesh(o, b);
             return true;
-        }
-        break;
-        case MODEL_DREADFEAR: {
-            if (o->CurrentAction == MONSTER01_DIE)
-            {
-                o->Alpha -= 0.1f * FPS_ANIMATION_FACTOR;
-                if (o->Alpha <= 0.0f)
-                {
-                    o->Alpha = 0.0f;
-                }
-            }
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
+        case MODEL_DREADFEAR:
+            RenderDreadfearObjectMesh(o, b);
             return true;
-        }
-        break;
-        case MODEL_DARK_SKULL_SOLDIER_5: {
-            b->BeginRender(1.f);
-
-            b->BodyLight[0] = 1.0f;
-            b->BodyLight[1] = 1.0f;
-            b->BodyLight[2] = 1.0f;
-
-            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderMesh(3, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-
-            float fLumi = (sinf(WorldTime * 0.003f) + 1.f) * 0.35f;
-
-            b->BodyLight[0] = fLumi;
-            b->BodyLight[1] = fLumi;
-            b->BodyLight[2] = fLumi;
-
-            b->RenderMesh(0, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                          o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, BITMAP_NIGHTMARE_EFFECT2);
-            b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                          o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, BITMAP_NIGHTMARE_EFFECT1);
-
-            if (o->CurrentAction == MONSTER01_ATTACK1 || o->CurrentAction == MONSTER01_ATTACK2)
-            {
-                b->BodyLight[0] = 0.7f;
-                b->BodyLight[1] = 0.7f;
-                b->BodyLight[2] = 1.0f;
-
-                b->RenderMesh(2, RENDER_BRIGHT | RENDER_CHROME2, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                              o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-                b->RenderMesh(3, RENDER_BRIGHT | RENDER_CHROME2, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                              o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-            }
-
-            b->EndRender();
-        }
+        case MODEL_DARK_SKULL_SOLDIER_5:
+            RenderNightmareObjectMesh(o, b);
             return true;
-        case MODEL_MAYA_HAND_LEFT: {
-            b->BeginRender(1.f);
-
-            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderMesh(2, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                          o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, BITMAP_CHROME);
-
-            b->EndRender();
-        }
+        case MODEL_MAYA_HAND_LEFT:
+            RenderMayaLeftHandObjectMesh(o, b);
             return true;
-        case MODEL_MAYA_HAND_RIGHT: {
-            b->BeginRender(1.f);
-
-            b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderMesh(2, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            b->RenderMesh(1, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                          o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-
-            b->EndRender();
-        }
+        case MODEL_MAYA_HAND_RIGHT:
+            RenderMayaRightHandObjectMesh(o, b);
             return true;
         case MODEL_SUMMON:
-        case MODEL_STORM2: {
-            VectorCopy(o->Light, b->BodyLight)
-                b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                              o->BlendMeshTexCoordV);
-            b->RenderMesh(1, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                          o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-            b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                          o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-            Vector(1.f, 1.f, 1.f, b->BodyLight);
-        }
+        case MODEL_STORM2:
+            RenderTowerEffectObjectMesh(o, b);
             return true;
     }
     return false;

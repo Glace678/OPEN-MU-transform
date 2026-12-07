@@ -22,159 +22,193 @@
 
 using namespace M37Kanturu1st;
 
+namespace
+{
+void EmitButterflySpawnerProp(OBJECT* pObject)
+{
+    const int timeSlice = timeGetTime() % 1024;
+    if (timeSlice >= 0 && timeSlice < 10)
+    {
+        vec3_t light;
+        Vector(1.f, 1.f, 1.f, light);
+        CreateEffect(MODEL_BUTTERFLY01, pObject->Position, pObject->Angle, light, 3, pObject);
+    }
+    pObject->HiddenMesh = -2;
+}
+
+void EmitOutskirtsCloudProp(OBJECT* pObject, float intensity, int subType)
+{
+    if (pObject->HiddenMesh == -2)
+        return;
+
+    vec3_t light;
+    Vector(intensity, intensity, intensity, light);
+    for (int i = 0; i < 20; ++i)
+        CreateParticleFpsChecked(BITMAP_CLOUD, pObject->Position, pObject->Angle, light, subType, pObject->Scale,
+                                 pObject);
+}
+
+void RenderBoneSparkProp70(OBJECT* pObject, BMD* pModel)
+{
+    vec3_t localOrigin, position, light;
+    Vector(0.0f, 0.0f, 0.0f, localOrigin);
+    pModel->TransformPosition(BoneTransform[6], localOrigin, position, false);
+
+    const float luminosity = sinf(WorldTime * 0.002f) + 1.8f;
+    Vector(0.8f, 0.4f, 0.2f, light);
+    CreateSprite(BITMAP_SPARK + 1, position, luminosity * 7.0f, light, pObject);
+    Vector(0.65f, 0.65f, 0.65f, light);
+    CreateSprite(BITMAP_SPARK + 1, position, luminosity * 4.0f, light, pObject);
+}
+
+void EmitOutskirtsWaterfallOrFlameProp(OBJECT* pObject, BMD* pModel)
+{
+    vec3_t light;
+    Vector(1.f, 1.f, 1.f, light);
+    switch (pObject->Type)
+    {
+        case 59:
+            if (rand_fps_check(3))
+                CreateParticle(BITMAP_SMOKE, pObject->Position, pObject->Angle, light, 21, pObject->Scale);
+            break;
+        case 61:
+            if (rand_fps_check(3))
+                CreateParticle(BITMAP_TRUE_FIRE, pObject->Position, pObject->Angle, light, 0, pObject->Scale);
+            break;
+        case 81:
+            if (rand_fps_check(2))
+                CreateParticle(BITMAP_WATERFALL_1, pObject->Position, pObject->Angle, light, 2, pObject->Scale);
+            break;
+        case 82:
+            CreateParticleFpsChecked(BITMAP_WATERFALL_3, pObject->Position, pObject->Angle, light, 4, pObject->Scale);
+            break;
+        case 83:
+            if (rand_fps_check(3))
+                CreateParticle(BITMAP_WATERFALL_2, pObject->Position, pObject->Angle, light, 2, pObject->Scale);
+            break;
+        case 98:
+            if (rand_fps_check(3))
+            {
+                vec3_t localOrigin, position;
+                Vector(0.0f, 0.0f, 0.0f, localOrigin);
+                pModel->TransformPosition(BoneTransform[1], localOrigin, position, false);
+                Vector(0.5f, 0.6f, 0.1f, light);
+                CreateParticle(BITMAP_TWINTAIL_WATER, position, pObject->Angle, light, 2);
+            }
+            break;
+    }
+}
+
+void RenderChromeProp85(OBJECT* pObject, BMD* pModel)
+{
+    pModel->BeginRender(pObject->Alpha);
+    pModel->RenderMesh(3, RENDER_TEXTURE | RENDER_BRIGHT, pObject->Alpha, pObject->BlendMesh, pObject->BlendMeshLight,
+                       pObject->BlendMeshTexCoordU, pObject->BlendMeshTexCoordV);
+    pModel->RenderMesh(3, RENDER_CHROME | RENDER_DARK, pObject->Alpha, pObject->BlendMesh, pObject->BlendMeshLight,
+                       pObject->BlendMeshTexCoordU, pObject->BlendMeshTexCoordV, BITMAP_CHROME);
+    pModel->EndRender();
+}
+
+void EmitThunderBridgeProp92(OBJECT* pObject, BMD* pModel)
+{
+    vec3_t localOrigin, startPos, endPos;
+    Vector(0.f, 0.f, 0.f, localOrigin);
+    pModel->TransformPosition(BoneTransform[1], localOrigin, startPos, false);
+    pModel->TransformPosition(BoneTransform[2], localOrigin, endPos, false);
+    if (rand() % 30 == 1)
+        CreateJoint(BITMAP_JOINT_THUNDER, startPos, endPos, pObject->Angle, 18, NULL, 50.f);
+}
+
+void RenderScrollingStreamProp96(OBJECT* pObject, BMD* pModel)
+{
+    pModel->StreamMesh = 0;
+    SetAlphaFuncRef(0.0f);
+    pModel->RenderMesh(0, RENDER_TEXTURE, 1.0f, pObject->BlendMesh, pObject->BlendMeshLight,
+                       pObject->BlendMeshTexCoordU, -static_cast<int>(WorldTime) % 20000 * 0.00005f);
+    SetAlphaFuncRef(0.25f);
+    pModel->StreamMesh = -1;
+}
+
+void EmitEnergyCoreProp105(OBJECT* pObject, BMD* pModel)
+{
+    const float lumi = (sinf(WorldTime * 0.001f) + 1.0f) * 0.5f;
+    vec3_t      localOrigin, position, light;
+    Vector(0.0f, 0.0f, 0.0f, localOrigin);
+    Vector(lumi, lumi, lumi, light);
+    pModel->TransformPosition(BoneTransform[4], localOrigin, position, false);
+    CreateParticleFpsChecked(BITMAP_ENERGY, position, pObject->Angle, light, 0, 1.5f);
+    CreateSprite(BITMAP_SPARK + 1, position, 10.0f, light, pObject);
+
+    vec3_t startPos, endPos;
+    VectorCopy(position, startPos);
+    VectorCopy(position, endPos);
+    startPos[0] -= 50.f;
+    startPos[0] -= rand() % 100;
+    endPos[0] += rand() % 80;
+    startPos[1] -= rand() % 50;
+    endPos[1] += rand() % 50;
+    startPos[2] += 10.0f;
+    endPos[2] += 10.f;
+    if (rand_fps_check(20))
+        CreateJoint(BITMAP_JOINT_THUNDER, startPos, endPos, pObject->Angle, 8, NULL, 40.f);
+}
+
+void RenderGlowLampProp110(OBJECT* pObject, BMD* pModel)
+{
+    const float lumi = (sinf(WorldTime * 0.002f) + 1.5f) * 0.5f;
+    vec3_t      localOrigin, position, light;
+    Vector(lumi * 0.6f, lumi * 1.0f, lumi * 0.8f, light);
+    Vector(0.0f, 0.0f, 0.0f, localOrigin);
+    pModel->TransformPosition(BoneTransform[1], localOrigin, position, false);
+    CreateSprite(BITMAP_LIGHT, position, 1.1f, light, pObject);
+}
+}  // namespace
+
 bool M37Kanturu1st::RenderKanturu1stObjectVisual(OBJECT* pObject, BMD* pModel)
 {
     if (!(IsKanturu1st() || M40GMArea::IsGmArea()))
         return false;
 
-    vec3_t Light, p, Position;
-
     switch (pObject->Type)
     {
-        case 37: {
-            int time = timeGetTime() % 1024;
-            if (time >= 0 && time < 10)
-            {
-                Vector(1.f, 1.f, 1.f, Light);
-                CreateEffect(MODEL_BUTTERFLY01, pObject->Position, pObject->Angle, Light, 3, pObject);
-            }
-            pObject->HiddenMesh = -2;  // Hide Object
-        }
-        break;
-        case 59:
-            if (rand_fps_check(3))
-            {
-                Vector(1.f, 1.f, 1.f, Light);
-                CreateParticle(BITMAP_SMOKE, pObject->Position, pObject->Angle, Light, 21, pObject->Scale);
-            }
+        case 37:
+            EmitButterflySpawnerProp(pObject);
             break;
+        case 59:
         case 61:
-            if (rand_fps_check(3))
-            {
-                Vector(1.f, 1.f, 1.f, Light);
-                CreateParticle(BITMAP_TRUE_FIRE, pObject->Position, pObject->Angle, Light, 0, pObject->Scale);
-            }
+        case 81:
+        case 82:
+        case 83:
+        case 98:
+            EmitOutskirtsWaterfallOrFlameProp(pObject, pModel);
             break;
         case 62:
-            if (pObject->HiddenMesh != -2)
-            {
-                Vector(0.04f, 0.04f, 0.04f, Light);
-                for (int i = 0; i < 20; ++i)
-                    CreateParticleFpsChecked(BITMAP_CLOUD, pObject->Position, pObject->Angle, Light, 20, pObject->Scale,
-                                             pObject);
-            }
+            EmitOutskirtsCloudProp(pObject, 0.04f, 20);
             break;
         case 70:
-            float Luminosity;
-            Vector(0.0f, 0.0f, 0.0f, p);
-            pModel->TransformPosition(BoneTransform[6], p, Position, false);
-            Luminosity = (float)sinf(WorldTime * 0.002f) + 1.8f;
-            Vector(0.8f, 0.4f, 0.2f, Light);
-            CreateSprite(BITMAP_SPARK + 1, Position, Luminosity * 7.0f, Light, pObject);
-            Vector(0.65f, 0.65f, 0.65f, Light);
-            CreateSprite(BITMAP_SPARK + 1, Position, Luminosity * 4.0f, Light, pObject);
-            break;
-        case 81:
-            Vector(1.f, 1.f, 1.f, Light);
-            if (rand_fps_check(2))
-                CreateParticle(BITMAP_WATERFALL_1, pObject->Position, pObject->Angle, Light, 2, pObject->Scale);
-            break;
-        case 82:
-            Vector(1.f, 1.f, 1.f, Light);
-            CreateParticleFpsChecked(BITMAP_WATERFALL_3, pObject->Position, pObject->Angle, Light, 4, pObject->Scale);
-            break;
-        case 83:
-            Vector(1.f, 1.f, 1.f, Light);
-            if (rand_fps_check(3))
-                CreateParticle(BITMAP_WATERFALL_2, pObject->Position, pObject->Angle, Light, 2, pObject->Scale);
+            RenderBoneSparkProp70(pObject, pModel);
             break;
         case 85:
-            pModel->BeginRender(pObject->Alpha);
-            pModel->RenderMesh(3, RENDER_TEXTURE | RENDER_BRIGHT, pObject->Alpha, pObject->BlendMesh,
-                               pObject->BlendMeshLight, pObject->BlendMeshTexCoordU, pObject->BlendMeshTexCoordV);
-            pModel->RenderMesh(3, RENDER_CHROME | RENDER_DARK, pObject->Alpha, pObject->BlendMesh,
-                               pObject->BlendMeshLight, pObject->BlendMeshTexCoordU, pObject->BlendMeshTexCoordV,
-                               BITMAP_CHROME);
-            pModel->EndRender();
+            RenderChromeProp85(pObject, pModel);
             break;
-        case 92: {
-            vec3_t EndRelative, StartPos, EndPos;
-            Vector(0.f, 0.f, 0.f, EndRelative);
-            pModel->TransformPosition(BoneTransform[1], EndRelative, StartPos, false);
-            pModel->TransformPosition(BoneTransform[2], EndRelative, EndPos, false);
-            if (rand() % 30 == 1)
-                CreateJoint(BITMAP_JOINT_THUNDER, StartPos, EndPos, pObject->Angle, 18, NULL, 50.f);
-        }
-        break;
+        case 92:
+            EmitThunderBridgeProp92(pObject, pModel);
+            break;
         case 96:
-            pModel->StreamMesh = 0;
-            SetAlphaFuncRef(0.0f);
-            pModel->RenderMesh(0, RENDER_TEXTURE, 1.0f, pObject->BlendMesh, pObject->BlendMeshLight,
-                               pObject->BlendMeshTexCoordU, -(int)WorldTime % 20000 * 0.00005f);
-            SetAlphaFuncRef(0.25f);
-            pModel->StreamMesh = -1;
+            RenderScrollingStreamProp96(pObject, pModel);
             break;
-        case 98:
-            if (rand_fps_check(3))
-            {
-                vec3_t vPos;
-                Vector(0.0f, 0.0f, 0.0f, vPos);
-                pModel->TransformPosition(BoneTransform[1], vPos, Position, false);
-                Vector(0.5f, 0.6f, 0.1f, Light);
-                CreateParticle(BITMAP_TWINTAIL_WATER, Position, pObject->Angle, Light, 2);
-            }
+        case 105:
+            EmitEnergyCoreProp105(pObject, pModel);
             break;
-        case 105: {
-            float  fLumi = (sinf(WorldTime * 0.001f) + 1.0f) * 0.5f;
-            vec3_t vPos;
-            Vector(0.0f, 0.0f, 0.0f, vPos);
-            Vector(fLumi, fLumi, fLumi, Light);
-            pModel->TransformPosition(BoneTransform[4], vPos, Position, false);
-            CreateParticleFpsChecked(BITMAP_ENERGY, Position, pObject->Angle, Light, 0, 1.5f);
-            CreateSprite(BITMAP_SPARK + 1, Position, 10.0f, Light, pObject);
-            vec3_t StartPos, EndPos;
-            VectorCopy(Position, StartPos);
-            VectorCopy(Position, EndPos);
-            StartPos[0] -= 50.f;
-            StartPos[0] -= rand() % 100;
-            EndPos[0] += rand() % 80;
-            StartPos[1] -= rand() % 50;
-            EndPos[1] += rand() % 50;
-            StartPos[2] += 10.0f;
-            EndPos[2] += 10.f;
-            if (rand_fps_check(20))
-                CreateJoint(BITMAP_JOINT_THUNDER, StartPos, EndPos, pObject->Angle, 8, NULL, 40.f);
-        }
-        break;
         case 107:
-            if (pObject->HiddenMesh != -2)
-            {
-                vec3_t Light;
-                Vector(0.06f, 0.06f, 0.06f, Light);
-                for (int i = 0; i < 20; ++i)
-                    CreateParticleFpsChecked(BITMAP_CLOUD, pObject->Position, pObject->Angle, Light, 2, pObject->Scale,
-                                             pObject);
-            }
+            EmitOutskirtsCloudProp(pObject, 0.06f, 2);
             break;
         case 108:
-            if (pObject->HiddenMesh != -2)
-            {
-                vec3_t Light;
-                Vector(0.2f, 0.2f, 0.2f, Light);
-                for (int i = 0; i < 20; ++i)
-                    CreateParticleFpsChecked(BITMAP_CLOUD, pObject->Position, pObject->Angle, Light, 7, pObject->Scale,
-                                             pObject);
-            }
+            EmitOutskirtsCloudProp(pObject, 0.2f, 7);
             break;
-        case 110: {
-            float fLumi = (sinf(WorldTime * 0.002f) + 1.5f) * 0.5f;
-            Vector(fLumi * 0.6f, fLumi * 1.0f, fLumi * 0.8f, Light);
-            vec3_t vPos;
-            Vector(0.0f, 0.0f, 0.0f, vPos);
-            pModel->TransformPosition(BoneTransform[1], vPos, Position, false);
-            CreateSprite(BITMAP_LIGHT, Position, 1.1f, Light, pObject);
-        }
-        break;
+        case 110:
+            RenderGlowLampProp110(pObject, pModel);
+            break;
     }
 
     return true;

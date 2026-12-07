@@ -166,45 +166,90 @@ bool RenderBattleCastleVisual(OBJECT* o, BMD* b)
     return true;
 }
 
+namespace
+{
+bool TryRenderCastleScrolledPropMesh(OBJECT* object, BMD* model)
+{
+    if (object->Type == 12)
+    {
+        Vector(1.f, 1.f, 1.f, model->BodyLight);
+        model->RenderMesh(0, RENDER_TEXTURE, object->Alpha, object->BlendMesh, object->BlendMeshLight,
+                          object->BlendMeshTexCoordU, object->BlendMeshTexCoordV);
+        model->RenderMesh(1, RENDER_TEXTURE, object->Alpha, object->BlendMesh, object->BlendMeshLight,
+                          object->BlendMeshTexCoordU, object->BlendMeshTexCoordV, BITMAP_INTERFACE_MAP);
+        return true;
+    }
+    if (object->Type == 17)
+    {
+        model->StreamMesh = 0;
+        Vector(0.45f, 0.45f, 0.45f, model->BodyLight);
+        model->RenderBody(RENDER_TEXTURE, object->Alpha, object->BlendMesh, object->BlendMeshLight,
+                          object->BlendMeshTexCoordU, (int)WorldTime % 10000 * 0.0002f, object->HiddenMesh);
+        model->StreamMesh = -1;
+        return true;
+    }
+    if (object->Type == 51)
+    {
+        model->StreamMesh = 0;
+        model->RenderBody(RENDER_TEXTURE | RENDER_BRIGHT, object->Alpha, object->BlendMesh, object->BlendMeshLight,
+                          -(int)WorldTime % 10000 * 0.0002f, object->BlendMeshTexCoordV, object->HiddenMesh);
+        model->StreamMesh = -1;
+        return true;
+    }
+    if (object->Type == 66)
+    {
+        Vector(0.1f, 0.4f, 0.6f, model->BodyLight);
+        model->RenderBody(RENDER_CHROME | RENDER_BRIGHT, object->Alpha, object->BlendMesh,
+                          sinf(WorldTime * 0.001f) * 0.2f + 0.3f, object->BlendMeshTexCoordU,
+                          object->BlendMeshTexCoordV, object->HiddenMesh);
+        return true;
+    }
+    return false;
+}
+
+void RenderCastleThronePropMesh(OBJECT* object, BMD* model)
+{
+    if (IsBattleCastleStart())
+    {
+        model->BeginRender(object->Alpha);
+        glColor3fv(model->BodyLight);
+        model->RenderMesh(3, RENDER_TEXTURE, object->Alpha, object->BlendMesh, object->BlendMeshLight,
+                          object->BlendMeshTexCoordU, object->BlendMeshTexCoordV);
+        Vector(0.3f, 0.3f, 0.3f, model->BodyLight);
+        model->RenderMesh(3, RENDER_BRIGHT | RENDER_CHROME, object->Alpha, object->BlendMesh,
+                          object->BlendMeshLight, object->BlendMeshTexCoordU, object->BlendMeshTexCoordV,
+                          BITMAP_CHROME);
+        Vector(0.2f, 0.2f, 0.5f, model->BodyLight);
+        model->RenderMesh(3, RENDER_BRIGHT | RENDER_METAL, object->Alpha, object->BlendMesh,
+                          object->BlendMeshLight, object->BlendMeshTexCoordU, object->BlendMeshTexCoordV,
+                          BITMAP_CHROME);
+        Vector(1.f, 1.f, 1.f, model->BodyLight);
+        model->EndRender();
+        return;
+    }
+
+    model->RenderBody(RENDER_TEXTURE, object->Alpha, object->BlendMesh, object->BlendMeshLight,
+                      object->BlendMeshTexCoordU, object->BlendMeshTexCoordV, object->HiddenMesh);
+    Vector(0.3f, 0.3f, 0.3f, model->BodyLight);
+    model->RenderBody(RENDER_BRIGHT | RENDER_CHROME, object->Alpha, 0.5f, object->BlendMeshLight,
+                      object->BlendMeshTexCoordU, object->BlendMeshTexCoordV, object->HiddenMesh, BITMAP_CHROME);
+    Vector(0.2f, 0.2f, 0.5f, model->BodyLight);
+    model->RenderBody(RENDER_BRIGHT | RENDER_METAL, object->Alpha, 0.5f, object->BlendMeshLight,
+                      object->BlendMeshTexCoordU, object->BlendMeshTexCoordV, object->HiddenMesh, BITMAP_CHROME);
+    Vector(1.f, 1.f, 1.f, model->BodyLight);
+}
+}
+
 bool RenderBattleCastleObjectMesh(OBJECT* o, BMD* b)
 {
     if (gMapManager.InBattleCastle() == false)
         return false;
 
-    if (o->Type == 12)
+    if (TryRenderCastleScrolledPropMesh(o, b))
     {
-        Vector(1.f, 1.f, 1.f, b->BodyLight);
-        b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV);
-        b->RenderMesh(1, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      o->BlendMeshTexCoordV, BITMAP_INTERFACE_MAP);
         return true;
     }
-    else if (o->Type == 17)
-    {
-        b->StreamMesh = 0;
-        Vector(0.45f, 0.45f, 0.45f, b->BodyLight);
-        b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                      (int)WorldTime % 10000 * 0.0002f, o->HiddenMesh);
-        b->StreamMesh = -1;
-        return true;
-    }
-    else if (o->Type == 51)
-    {
-        b->StreamMesh = 0;
-        b->RenderBody(RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                      -(int)WorldTime % 10000 * 0.0002f, o->BlendMeshTexCoordV, o->HiddenMesh);
-        b->StreamMesh = -1;
-        return true;
-    }
-    else if (o->Type == 66)
-    {
-        Vector(0.1f, 0.4f, 0.6f, b->BodyLight);
-        b->RenderBody(RENDER_CHROME | RENDER_BRIGHT, o->Alpha, o->BlendMesh, sinf(WorldTime * 0.001f) * 0.2f + 0.3f,
-                      o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, o->HiddenMesh);
-        return true;
-    }
-    else if (o->Type == 50 || o->Type == 83 || o->Type == 84 || o->Type == 85)
+    if (o->Type == 50 || o->Type == 83 || o->Type == 84 || o->Type == 85)
     {
         b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
                       o->BlendMeshTexCoordV, o->HiddenMesh);
@@ -217,38 +262,12 @@ bool RenderBattleCastleObjectMesh(OBJECT* o, BMD* b)
         }
         return true;
     }
-    else if (o->Type == 19)
+    if (o->Type == 19)
     {
-        if (IsBattleCastleStart())
-        {
-            b->BeginRender(o->Alpha);
-            glColor3fv(b->BodyLight);
-            b->RenderMesh(3, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV);
-            Vector(0.3f, 0.3f, 0.3f, b->BodyLight);
-            b->RenderMesh(3, RENDER_BRIGHT | RENDER_CHROME, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                          o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, BITMAP_CHROME);
-            Vector(0.2f, 0.2f, 0.5f, b->BodyLight);
-            b->RenderMesh(3, RENDER_BRIGHT | RENDER_METAL, o->Alpha, o->BlendMesh, o->BlendMeshLight,
-                          o->BlendMeshTexCoordU, o->BlendMeshTexCoordV, BITMAP_CHROME);
-            Vector(1.f, 1.f, 1.f, b->BodyLight);
-            b->EndRender();
-        }
-        else
-        {
-            b->RenderBody(RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh);
-            Vector(0.3f, 0.3f, 0.3f, b->BodyLight);
-            b->RenderBody(RENDER_BRIGHT | RENDER_CHROME, o->Alpha, 0.5f, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh, BITMAP_CHROME);
-            Vector(0.2f, 0.2f, 0.5f, b->BodyLight);
-            b->RenderBody(RENDER_BRIGHT | RENDER_METAL, o->Alpha, 0.5f, o->BlendMeshLight, o->BlendMeshTexCoordU,
-                          o->BlendMeshTexCoordV, o->HiddenMesh, BITMAP_CHROME);
-            Vector(1.f, 1.f, 1.f, b->BodyLight);
-        }
+        RenderCastleThronePropMesh(o, b);
         return true;
     }
-    else if (o->Type >= BATTLE_CASTLE_WALL1 && o->Type <= BATTLE_CASTLE_WALL4)
+    if (o->Type >= BATTLE_CASTLE_WALL1 && o->Type <= BATTLE_CASTLE_WALL4)
     {
         if (o->SubType == 0)
         {
@@ -261,12 +280,8 @@ bool RenderBattleCastleObjectMesh(OBJECT* o, BMD* b)
         }
         return true;
     }
-    else
-    {
-        return RenderBattleCastleMonsterObjectMesh(o, b);
-    }
 
-    return false;
+    return RenderBattleCastleMonsterObjectMesh(o, b);
 }
 
 void MoveFlyBigStone(OBJECT* o) {}

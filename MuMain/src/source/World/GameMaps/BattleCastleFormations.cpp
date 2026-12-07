@@ -238,34 +238,6 @@ void DeleteTmpCharacter(void)
     }
 }
 
-void StartFog(vec3_t Color)
-{
-    if (!g_CoreProfile)
-    {
-        EnableFog();
-
-        glFogfv(GL_FOG_COLOR, Color);
-        glFogf(GL_FOG_MODE, GL_LINEAR);
-        glFogf(GL_FOG_START, 2000.f);
-        glFogf(GL_FOG_END, 2700.f);
-    }
-
-    // Shaders read fog from SceneUBO, not GL fixed-function state - mirror the legacy
-    // glFog* values so this event's close fog is visible on shader-rendered geometry.
-    // Called every frame after BeginOpengl() (MainScene.cpp), so this
-    // override only needs to last for the rest of the current frame.
-    SceneUBO::Instance().SetFog(2000.f, 2700.f, Color, true);
-}
-
-void EndFog(void)
-{
-    DisableFog();
-
-    // Mirrors the GL disable 1:1 - BeginOpengl() re-syncs SceneUBO fog from FogEnable/
-    // FogColor at the start of next frame, same as it does for GL_FOG.
-    SceneUBO::Instance().SetFogEnabled(false);
-}
-
 void RenderBaseSmoke(void)
 {
     if (gMapManager.InBattleCastle() == false)
