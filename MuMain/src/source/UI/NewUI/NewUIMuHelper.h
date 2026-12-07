@@ -122,21 +122,21 @@ private:
         UI::HelperLayout::Rect bounds{};
     } CheckBoxTap;
 
-    typedef struct
+    struct cTexture
     {
-        int   iNumTab;
-        int   s_ImgIndex;
+        int                    iNumTab{};
+        int                    s_ImgIndex{};
         UI::HelperLayout::Rect bounds{};
-        BYTE  class_character[MAX_CLASS];
-    } cTexture;
+        BYTE                   class_character[MAX_CLASS]{};
+    };
 
-    typedef struct
+    struct cTextName
     {
-        int          iNumTab;
-        POINT        m_Pos;
+        int          iNumTab{};
+        POINT        m_Pos{};
         std::wstring m_Name;
-        BYTE         class_character[MAX_CLASS];
-    } cTextName;
+        BYTE         class_character[MAX_CLASS]{};
+    };
 
     typedef std::map<int, CButtonTap>  cButtonMap;
     typedef std::map<int, CheckBoxTap> cCheckBoxMap;
