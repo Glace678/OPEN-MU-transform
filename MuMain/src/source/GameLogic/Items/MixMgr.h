@@ -5,6 +5,8 @@
 
 #include <span>
 
+#include "MixRateTokens.h"
+
 namespace SEASON3A
 {
 class CMixItem
@@ -51,6 +53,12 @@ public:
     BYTE  m_bySocketSeedID[MAX_SOCKETS];
     BYTE  m_bySocketSphereLv[MAX_SOCKETS];
     BYTE  m_bySeedSphereID;
+
+private:
+    void ReadMixOptions(const ITEM* item);
+    void ClassifyMixItem(const ITEM* item);
+    void ReadSocketAndHarmonyOptions(ITEM* item);
+    void ClassifyWingAndStack(const ITEM* item);
 };
 
 class CMixItemInventory
@@ -118,33 +126,6 @@ enum _MIX_TYPES_
 #define MAX_MIX_NAMES        3
 #define MAX_MIX_DESCRIPTIONS 3
 #define MAX_MIX_RATE_TOKEN   32
-
-enum _MIXRATE_OPS
-{
-    MRCP_NUMBER = 0,
-    MRCP_ADD,  // +
-    MRCP_SUB,  // -
-    MRCP_MUL,  // *
-    MRCP_DIV,  // /
-    MRCP_LP,   // (
-    MRCP_RP,   // )
-    MRCP_INT,  // INT()
-    MRCP_MAXRATE = 32,
-    MRCP_ITEM,
-    MRCP_WING,
-    MRCP_EXCELLENT,
-    MRCP_EQUIP,
-    MRCP_SET,
-    MRCP_LEVEL1,
-    MRCP_NONJEWELITEM,
-    MRCP_LUCKOPT = 64
-};
-
-typedef struct _MIXRATE_TOKEN
-{
-    enum _MIXRATE_OPS op;
-    float             value;
-} MIXRATE_TOKEN;
 
 typedef struct _MIX_RECIPE
 {
@@ -225,6 +206,8 @@ public:
 
 protected:
     bool IsOptionItem(MIX_RECIPE_ITEM& rItem) { return (rItem.m_iCountMin == 0); }  // 옵션(안넣어도 되는) 아이템인가
+    void CapturePrimaryMixItem(const CMixItem& item);
+    bool MatchesMixSource(MIX_RECIPE& recipe, int source, CMixItem& item);
     BOOL CheckRecipeSub(std::vector<MIX_RECIPE*>::iterator iter, int iNumMixItems, CMixItem* pMixItems);
     int  CheckRecipeSimilaritySub(std::vector<MIX_RECIPE*>::iterator iter, int iNumMixItems,
                                   CMixItem* pMixItems);         // 유사도 비교
@@ -246,9 +229,6 @@ protected:
     BOOL IsSourceOfAttachSeedSphereToWeapon(CMixItem& rSource);
     BOOL IsSourceOfAttachSeedSphereToArmor(CMixItem& rSource);
 
-    float MixrateAddSub();
-    float MixrateMulDiv();
-    float MixrateFactor();
 
 protected:
     std::vector<MIX_RECIPE*> m_Recipes;
@@ -272,8 +252,6 @@ protected:
     WORD                     m_wTotalChaosCharmCount;
     int                      m_iMixSourceTest[MAX_MIX_SOURCES];
     int                      m_iMostSimilarMixSourceTest[MAX_MIX_SOURCES];
-    int                      m_iMixRateIter;
-    MIXRATE_TOKEN*           m_pMixRates;
 };
 
 class CMixRecipeMgr

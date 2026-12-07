@@ -7,6 +7,7 @@
 #include "Engine/Object/ZzzObject.h"
 #include "Engine/AI/ZzzAI.h"
 #include "Render/Effects/ZzzEffect.h"
+#include "Render/Effects/EffectStep.h"
 
 extern float EarthQuake;
 
@@ -49,12 +50,17 @@ void PetObject::SetBlendMesh(int blendMesh)
 
 bool PetObject::Create(int itemType, int modelType, vec3_t Position, CHARACTER* Owner, int SubType, int LinkBone)
 {
-    assert(Owner);
-    if (m_obj->Live)
+    if (!Owner || !m_obj || m_obj->Live)
         return FALSE;
 
-    m_timer = new CTimer();
+    m_ownerLease = GameLogic::Pets::CharacterOwnerLease::Capture(Owner);
+    if (!m_ownerLease.Resolve())
+        return FALSE;
 
+    m_birthMs = WorldTime;
+    m_clock = {};
+    m_clock.Advance(WorldTime, [](double) {});
+    m_previousPose.reset();
     m_pOwner   = Owner;
     m_itemType = itemType;
 
@@ -94,100 +100,90 @@ bool PetObject::Create(int itemType, int modelType, vec3_t Position, CHARACTER* 
 
 void PetObject::Release()
 {
-    if (NULL != m_obj)
-    {
-        m_obj->Live = FALSE;
-    }
+    if (!m_obj)
+        return;
 
-    for (ActionMap::iterator iter = m_actionMap.begin(); iter != m_actionMap.end(); iter++)
-    {
-        std::weak_ptr<PetAction> petAction = (*iter).second;
+    m_obj->Live = false;
+    auto* owner = m_ownerLease.Resolve();
+    for (const auto& [type, action] : m_actionMap)
+        action->Release(m_obj, owner);
 
-        if (petAction.expired() == FALSE)
-        {
-            petAction.lock()->Release(m_obj, m_pOwner);
-        }
-    }
     m_actionMap.clear();
-
-    if (NULL != m_obj)
-    {
-        delete m_obj;
-        m_obj = nullptr;
-    }
-
     m_speedMap.clear();
-
-    if (m_timer)
-    {
-        delete m_timer;
-        m_timer = nullptr;
-    }
+    delete m_obj;
+    m_obj = nullptr;
+    m_pOwner = nullptr;
 }
 
 void PetObject::Update(bool bForceRender)
 {
-    if (m_obj == nullptr || !m_obj->Live || m_obj->Owner == nullptr)
+    if (!m_obj || !m_obj->Live)
         return;
 
-    if (SceneFlag == MAIN_SCENE)
+    auto* owner = m_ownerLease.Resolve();
+    if (!owner || (SceneFlag == MAIN_SCENE && owner->Object.Kind != KIND_PLAYER))
     {
-        if (!m_obj->Owner->Live || m_obj->Owner->Kind != KIND_PLAYER)
-        {
-            m_obj->Live = FALSE;
-            return;
-        }
+        m_obj->Live = false;
+        m_obj->Owner = nullptr;
+        m_pOwner = nullptr;
+        return;
     }
 
-    Alpha(m_obj);
-
-    //-----------------------------//
-    auto tick = m_timer->GetTimeElapsed();
-    UpdateModel(tick, bForceRender);
-    UpdateMove(tick, bForceRender);
-    UpdateSound(tick, bForceRender);
+    m_clock.Advance(WorldTime, [&](double stepTime) {
+        m_previousPose.emplace(m_obj->Position, m_obj->Angle);
+        // UpdatePets is a synchronous scene update. External animation helpers
+        // must see the same reference tick as the pet's authored movement.
+        Render::Effects::Step::ReferenceTime reference(FPS_ANIMATION_FACTOR, WorldTime, stepTime);
+        const auto elapsedMs = std::max(0.0, stepTime - m_birthMs);
+        Alpha(m_obj);
+        UpdateModel(elapsedMs, bForceRender);
+        UpdateMove(elapsedMs, bForceRender);
+        UpdateSound(elapsedMs, bForceRender);
+    });
 }
 
 void PetObject::Render(bool bForceRender)
 {
-    if (m_obj->Live)
-    {
-        m_obj->Visible =
-            (bForceRender == FALSE ? TestFrustrum2D(m_obj->Position[0] * 0.01f, m_obj->Position[1] * 0.01f, -20.f)
-                                   : TRUE);
+    if (!m_obj || !m_obj->Live || !m_ownerLease.Resolve())
+        return;
 
-        if (m_obj->Visible)
-        {
-            int State = g_isCharacterBuff(m_obj->Owner, eBuff_Cloaking) ? 10 : 0;
+    const GameLogic::Pets::RenderPose latest(m_obj->Position, m_obj->Angle);
+    const GameLogic::Pets::ScopedDrawPose drawPose(m_obj->Position, m_obj->Angle, m_previousPose.value_or(latest),
+                                                    m_clock.Blend(WorldTime));
+    m_obj->Visible = bForceRender || TestFrustrum2D(m_obj->Position[0] * 0.01f, m_obj->Position[1] * 0.01f, -20.f);
+    if (!m_obj->Visible)
+        return;
 
-            RenderObject(m_obj, FALSE, 0, State);
-
-            CreateEffect(m_timer->GetTimeElapsed(), bForceRender);
-        }
-    }
+    const int state = g_isCharacterBuff(m_obj->Owner, eBuff_Cloaking) ? 10 : 0;
+    RenderObject(m_obj, FALSE, 0, state);
+    CreateEffect(std::max(0.0, WorldTime - m_birthMs), bForceRender);
 }
 
 bool PetObject::IsSameOwner(OBJECT* Owner)
 {
     assert(Owner);
 
-    return (Owner == m_obj->Owner) ? TRUE : FALSE;
+    return m_obj && m_ownerLease.Resolve() && Owner == m_obj->Owner;
 }
 
 bool PetObject::IsSameObject(OBJECT* Owner, int itemType)
 {
     assert(Owner);
 
-    return (Owner == m_obj->Owner && itemType == m_itemType) ? TRUE : FALSE;
+    return IsSameOwner(Owner) && itemType == m_itemType;
 }
 
 void PetObject::SetActions(ActionType type, std::weak_ptr<PetAction> action, float speed)
 {
-    if (action.expired() == TRUE)
+    auto shared = action.lock();
+    if (!shared)
         return;
 
-    m_actionMap.insert(std::make_pair(type, action));
-    m_speedMap.insert(std::make_pair(type, speed));
+    if (auto instance = shared->NewInstance())
+        shared = std::move(instance);
+
+    m_actionMap.try_emplace(type, std::move(shared));
+    m_speedMap.try_emplace(type, speed);
 }
 
 void PetObject::SetCommand(int targetKey, ActionType cmdType)
@@ -216,14 +212,7 @@ bool PetObject::UpdateMove(double tick, bool bForceRender)
         return FALSE;
     }
 
-    //std::tr1::weak_ptr<PetAction> petAction = (*iter).second;
-
-    std::weak_ptr<PetAction> petAction = (*iter).second;
-
-    if (petAction.expired() == FALSE)
-    {
-        petAction.lock()->Move(m_obj, m_pOwner, m_targetKey, tick, bForceRender);
-    }
+    iter->second->Move(m_obj, m_pOwner, m_targetKey, tick, bForceRender);
 
     return TRUE;
 }
@@ -234,12 +223,7 @@ bool PetObject::UpdateModel(double tick, bool bForceRender)
     if (iter == m_actionMap.end())
         return FALSE;
 
-    std::weak_ptr<PetAction> petAction = (*iter).second;
-
-    if (petAction.expired() == FALSE)
-    {
-        petAction.lock()->Model(m_obj, m_pOwner, m_targetKey, tick, bForceRender);
-    }
+    iter->second->Model(m_obj, m_pOwner, m_targetKey, tick, bForceRender);
 
     BMD* b           = &Models[m_obj->Type];
     b->CurrentAction = m_obj->CurrentAction;
@@ -255,12 +239,7 @@ bool PetObject::UpdateSound(double tick, bool bForceRender)
     if (iter == m_actionMap.end())
         return FALSE;
 
-    std::weak_ptr<PetAction> petAction = (*iter).second;
-
-    if (petAction.expired() == FALSE)
-    {
-        petAction.lock()->Sound(m_obj, m_pOwner, m_targetKey, tick, bForceRender);
-    }
+    iter->second->Sound(m_obj, m_pOwner, m_targetKey, tick, bForceRender);
 
     return TRUE;
 }
@@ -271,12 +250,7 @@ bool PetObject::CreateEffect(double tick, bool bForceRender)
     if (iter == m_actionMap.end())
         return FALSE;
 
-    std::weak_ptr<PetAction> petAction = (*iter).second;
-
-    if (petAction.expired() == FALSE)
-    {
-        petAction.lock()->Effect(m_obj, m_pOwner, m_targetKey, tick, bForceRender);
-    }
+    iter->second->Effect(m_obj, m_pOwner, m_targetKey, tick, bForceRender);
 
     return TRUE;
 }

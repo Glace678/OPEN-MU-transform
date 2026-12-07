@@ -80,3 +80,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
         WORKING_DIRECTORY "$<TARGET_FILE_DIR:Main>"
         ENVIRONMENT_MODIFICATION "LD_LIBRARY_PATH=path_list_prepend:$<TARGET_FILE_DIR:Main>")
 endif()
+
+mu_add_test(
+    NAME gamelogic_fixed_step_entity_and_item_tests
+    SOURCES FixedStepEntityAndItemTests.cpp
+)
+
+mu_add_test(
+    NAME gamelogic_pet_entity_adapter_tests
+    SOURCES
+        PetEntityAdapterTests.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/GameLogic/Pets/PetEntityRefs.cpp
+)
+target_include_directories(gamelogic_pet_entity_adapter_tests BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/entity_lease_stubs")

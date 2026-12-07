@@ -4,6 +4,7 @@
 #pragma once
 
 #include "w_PetAction.h"
+#include "PetEntityRefs.h"
 #include "Render/Models/ZzzBMD.h"
 
 #define SEARCH_LENGTH         300.0f
@@ -12,7 +13,8 @@
 
 typedef struct _RootingItem
 {
-    int    itemIndex;
+    int    itemIndex = -1;
+    GameLogic::Pets::LootSlotLease lease;
     vec3_t position;
 } RootingItem;
 
@@ -22,6 +24,7 @@ class PetActionCollecter : public PetAction
 {
 public:
     static PetActionCollecterPtr Make();
+    std::shared_ptr<PetAction> NewInstance() const override { return Make(); }
     virtual ~PetActionCollecter();
     virtual bool Release(OBJECT* obj, CHARACTER* Owner);
 
@@ -32,8 +35,7 @@ public:
     virtual bool Sound(OBJECT* obj, CHARACTER* Owner, int targetKey, double tick, bool bForceRender);
 
     //test
-    void FindZen(OBJECT* obj);
-    bool CompTimeControl(const DWORD& dwCompTime, DWORD& dwTime);
+    void FindZen(OBJECT* obj, double tickMs);
 
 public:
     typedef std::list<RootingItem> ItemList;
@@ -51,9 +53,9 @@ private:
     PetActionCollecter();
     RootingItem m_RootItem;
     bool        m_isRooting;
-    DWORD       m_dwSendDelayTime;
-    DWORD       m_dwRootingTime;
-    DWORD       m_dwRoundCountDelay;
+    double       m_dwSendDelayTime;
+    double       m_dwRootingTime;
+    double       m_dwRoundCountDelay;
     ActionState m_state;
     double      m_fRadWidthStand;
     double      m_fRadWidthGet;

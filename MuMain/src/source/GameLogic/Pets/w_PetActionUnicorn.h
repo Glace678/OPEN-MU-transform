@@ -13,6 +13,7 @@ class PetActionUnicorn : public PetAction
 {
 public:
     static PetActionUnicornPtr Make();
+    std::shared_ptr<PetAction> NewInstance() const override { return Make(); }
     virtual ~PetActionUnicorn();
     virtual bool Release(OBJECT* obj, CHARACTER* Owner);
 
@@ -23,8 +24,7 @@ public:
     virtual bool Sound(OBJECT* obj, CHARACTER* Owner, int targetKey, double tick, bool bForceRender);
 
     //test
-    void FindZen(OBJECT* obj);
-    bool CompTimeControl(const DWORD& dwCompTime, DWORD& dwTime);
+    void FindZen(OBJECT* obj, double tickMs);
 
 public:
     typedef std::list<RootingItem> ItemList;
@@ -45,9 +45,9 @@ private:
     RootingItem m_RootItem;
     bool        m_isRooting;
 
-    DWORD       m_dwSendDelayTime;
-    DWORD       m_dwRootingTime;
-    DWORD       m_dwRoundCountDelay;
+    double       m_dwSendDelayTime;
+    double       m_dwRootingTime;
+    double       m_dwRoundCountDelay;
     ActionState m_state;
 
     float m_fRadWidthStand;

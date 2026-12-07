@@ -63,7 +63,7 @@ void CursedTemple::ResetCursedTemple()
     m_ShowAlliedPointEffect   = false;
     m_ShowIllusionPointEffect = false;
     m_bGaugebarEnabled        = false;
-    m_fGaugebarCloseTimer     = 0;
+    m_gaugebarDeadline.Clear();
 }
 
 void CursedTemple::SetInterfaceState(bool state, int subtype)
@@ -345,11 +345,10 @@ bool CursedTemple::MoveObject(OBJECT* o)
     if (!gMapManager.IsCursedTemple())
         return false;
 
-    if (m_bGaugebarEnabled == true && WorldTime - m_fGaugebarCloseTimer > 3000.0f)
+    if (m_bGaugebarEnabled && m_gaugebarDeadline.Reached(WorldTime))
     {
         SetGaugebarEnabled(false);
     }
-
     switch (gMapManager.WorldActive)
     {
         case WD_45CURSEDTEMPLE_LV1:
@@ -1031,13 +1030,14 @@ void CursedTemple::UpdateTempleSystemMsg(int _Value)
 
 void CursedTemple::SetGaugebarEnabled(bool bFlag)
 {
-    m_bGaugebarEnabled    = bFlag;
-    m_fGaugebarCloseTimer = WorldTime + 10000000.0f;
+    m_bGaugebarEnabled = bFlag;
+    if (bFlag) m_gaugebarDeadline.Arm(WorldTime, 10003000.0);
+    else m_gaugebarDeadline.Clear();
 }
 
 void CursedTemple::SetGaugebarCloseTimer()
 {
-    m_fGaugebarCloseTimer = WorldTime;
+    m_gaugebarDeadline.Arm(WorldTime, 3000.0);
 }
 
 bool CursedTemple::IsGaugebarEnabled()

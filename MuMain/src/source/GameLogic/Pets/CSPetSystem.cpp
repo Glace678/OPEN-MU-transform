@@ -18,6 +18,7 @@
 #include "Render/Models/ZzzBMD.h"
 #include "Engine/Object/ZzzCharacter.h"
 #include "Render/Effects/ZzzEffect.h"
+#include "Render/Effects/EffectStep.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "Engine/Object/ZzzInterface.h"
 #include "Engine/Object/ZzzInventory.h"
@@ -30,9 +31,11 @@
 
 namespace
 {
-bool IsValidCharacterIndex(int index)
+void SendNormalPetCommand(PET_TYPE type)
 {
-    return index >= 0 && index < MAX_CHARACTERS_CLIENT;
+    if (!SocketClient || !SocketClient->ToGameServer())
+        return;
+    SocketClient->ToGameServer()->SendPetCommandRequest(static_cast<PetType>(type), PetCommandMode::Normal, 0xFFFF);
 }
 }  // namespace
 
@@ -44,7 +47,7 @@ extern int     TextListColor[50];
 extern int     TextBold[50];
 
 CSPetSystem::CSPetSystem()
-    : m_PetOwner(nullptr), m_PetTarget(nullptr), m_PetCharacter(), m_PetType(PET_TYPE_NONE), m_pPetInfo(nullptr),
+    : m_PetCharacter(), m_PetType(PET_TYPE_NONE), m_pPetInfo(nullptr),
       m_byCommand(PET_CMD_DEFAULT), m_BoneTransforms()
 {
     m_PetCharacter.Object.BoneTransform = nullptr;
@@ -61,7 +64,7 @@ void CSPetSystem::CreatePetPointer(int Type, unsigned char PositionX, unsigned c
     CHARACTER* c = &m_PetCharacter;
     OBJECT*    o = &c->Object;
 
-    m_PetTarget = nullptr;
+    m_targetLease = {};
     m_byCommand = PET_CMD_DEFAULT;
     m_pPetInfo  = nullptr;
 
@@ -216,39 +219,31 @@ void CSPetSystem::SetAI(int AI)
     m_PetCharacter.Object.LifeTime = 0;
 }
 
-void CSPetSystem::SetCommand(int Key, std::uint8_t cmd)
+void CSPetSystem::SetCommand(int key, std::uint8_t command)
 {
-    m_byCommand = cmd;
-    if (m_PetCharacter.Object.AI != PET_ATTACK && m_PetCharacter.Object.AI != PET_ATTACK_MAGIC)
-    {
-        m_PetCharacter.Object.m_bActionStart = false;
-    }
-    if (cmd == PET_CMD_TARGET)
-    {
-        const int index = FindCharacterIndex(Key);
-        if (!IsValidCharacterIndex(index))
-        {
-            m_PetTarget                          = nullptr;
-            m_PetCharacter.Object.m_bActionStart = false;
-            return;
-        }
+    m_byCommand = command;
+    auto& pet = m_PetCharacter;
+    auto& object = pet.Object;
+    if (object.AI != PET_ATTACK && object.AI != PET_ATTACK_MAGIC)
+        object.m_bActionStart = false;
 
-        m_PetTarget = &CharactersClient[index];
+    if (command != PET_CMD_TARGET)
+        return;
 
-        m_PetCharacter.Object.m_bActionStart = true;
-    }
+    m_targetLease = GameLogic::Pets::CaptureCharacter(FindCharacterIndex(key));
+    object.m_bActionStart = GameLogic::Pets::ResolveLivingCharacter(m_targetLease) != nullptr;
 }
 
 void CSPetSystem::SetAttack(int Key, int attackType)
 {
     const int index = FindCharacterIndex(Key);
-    if (!IsValidCharacterIndex(index) || m_PetOwner == nullptr)
-    {
+    auto* owner = m_ownerLease.Resolve();
+    const auto target = GameLogic::Pets::CaptureCharacter(index);
+    if (!owner || !GameLogic::Pets::ResolveLivingCharacter(target))
         return;
-    }
 
-    m_PetTarget   = &CharactersClient[index];
-    OBJECT* Owner = &m_PetOwner->Object;
+    m_targetLease = target;
+    OBJECT* Owner = &owner->Object;
 
     if (g_isCharacterBuff(Owner, eDeBuff_Stun))
     {
@@ -271,7 +266,7 @@ void CSPetSystem::SetAttack(int Key, int attackType)
         OBJECT* o = &m_PetCharacter.Object;
 
         o->m_bActionStart = true;
-        o->Velocity       = Random::RangeFloat(0, 9) + 20.f;
+        o->Velocity       = m_motionRandom.Range(0, 9) + 20.f;
         o->Gravity        = 0.5f;
 
         PlayBuffer(SOUND_DSPIRIT_RUSH);
@@ -286,8 +281,10 @@ void CSPetSystem::MoveInventory(void) {}
 
 CSPetDarkSpirit::CSPetDarkSpirit(CHARACTER* c)
 {
-    m_PetType  = PET_TYPE_DARK_SPIRIT;
-    m_PetOwner = c;
+    m_PetType = PET_TYPE_DARK_SPIRIT;
+    m_ownerLease = GameLogic::Pets::CharacterOwnerLease::Capture(c);
+    m_motionRandom.Reset(static_cast<std::uint32_t>(c->Key) ^ 0xa47d6c21u);
+    m_moveClock.Advance(WorldTime, [](double) {});
 
     m_PetCharacter.Object.BoneTransform = NULL;
     CreatePetPointer(MODEL_DARK_SPIRIT, (c->PositionX), (c->PositionY), 0.f);
@@ -298,289 +295,312 @@ CSPetDarkSpirit::CSPetDarkSpirit(CHARACTER* c)
 
 CSPetDarkSpirit::~CSPetDarkSpirit(void) = default;
 
+CHARACTER* CSPetDarkSpirit::ResolvePetTarget()
+{
+    auto* target = GameLogic::Pets::ResolveLivingCharacter(m_targetLease);
+    if (target || !m_targetLease.Captured())
+        return target;
+
+    m_targetLease = {};
+    m_PetCharacter.TargetCharacter = -1;
+    auto& object = m_PetCharacter.Object;
+    object.m_bActionStart = false;
+    if (object.AI == PET_ATTACK || object.AI == PET_ATTACK_MAGIC)
+        SetAI(PET_FLYING);
+    return nullptr;
+}
+
 void CSPetDarkSpirit::MovePet(void)
 {
-    bool       Play;
-    CHARACTER* c     = &m_PetCharacter;
-    OBJECT*    o     = &c->Object;
-    OBJECT*    Owner = &m_PetOwner->Object;
-
-    if (g_isCharacterBuff(Owner, eDeBuff_Stun))
+    if (!m_ownerLease.Resolve() || !m_PetCharacter.Object.Live)
         return;
 
-    BMD*      b          = &Models[Owner->Type];
-    const int ownerLevel = std::clamp(static_cast<int>(c->Level), 0, 0xFF);
-    o->WeaponLevel       = static_cast<std::uint8_t>(ownerLevel);
+    // Disarm immediately even if this frame does not reach a simulation tick.
+    ResolvePetTarget();
+    m_moveClock.Advance(WorldTime, [&](double tickMs) {
+        auto* owner = m_ownerLease.Resolve();
+        if (!owner || !m_PetCharacter.Object.Live)
+            return;
 
+        auto& object = m_PetCharacter.Object;
+        m_previousPose.emplace(object.Position, object.Angle);
+        // Character updates execute on the main thread before the pose batch.
+        Render::Effects::Step::ReferenceTime reference(FPS_ANIMATION_FACTOR, WorldTime, tickMs);
+        StepPet(*owner, ResolvePetTarget());
+        AttackEffect(&m_PetCharacter, &object);
+    });
+}
+
+namespace
+{
+constexpr float kNormalFlyRange = 150.0f;
+constexpr float kRecallRange = kNormalFlyRange + 100.0f;
+}
+
+void CSPetDarkSpirit::StepPet(CHARACTER& owner, CHARACTER* target)
+{
+    auto& pet = m_PetCharacter;
+    auto* object = &pet.Object;
+    auto* ownerObject = &owner.Object;
+    if (!Models || ownerObject->Type < 0 || ownerObject->Type >= MAX_MODELS ||
+        g_isCharacterBuff(ownerObject, eDeBuff_Stun))
+        return;
+
+    auto& ownerModel = Models[ownerObject->Type];
+    object->WeaponLevel = static_cast<std::uint8_t>(std::clamp(static_cast<int>(pet.Level), 0, 0xFF));
+    UpdatePetDisposition(owner, target);
+    UpdatePetAnimation();
+
+    vec3_t destination;
+    const bool pursuing = object->m_bActionStart && target;
+    object->m_bActionStart = pursuing;
+    VectorCopy(pursuing ? target->Object.Position : ownerObject->Position, destination);
+
+    vec3_t offset;
+    VectorSubtract(destination, object->Position, offset);
+    const float rangeSquared = offset[0] * offset[0] + offset[1] * offset[1];
+    switch (object->AI)
+    {
+        case PET_FLY:
+        case PET_FLYING:
+            StepFlight(owner, ownerModel, destination, rangeSquared);
+            break;
+        case PET_ATTACK:
+        case PET_ESCAPE:
+            StepAttack(destination, rangeSquared);
+            break;
+        case PET_ATTACK_MAGIC:
+            if (target && pet.TargetCharacter == m_targetLease.Index())
+            {
+                const float angle = CreateAngle2D(object->Position, target->Object.Position);
+                object->Angle[2] = TurnAngle2(object->Angle[2], angle, 40.0f);
+            }
+            break;
+        case PET_STAND:
+        case PET_STAND_START:
+            StepLanding(*ownerObject, ownerModel);
+            break;
+    }
+
+    if (object->AI >= PET_ATTACK && object->AI <= PET_ATTACK_MAGIC)
+        pet.AttackTime = std::min(15.0f, pet.AttackTime + 1.0f);
+    if (rand_fps_check(100) && rand_fps_check(60))
+        PlayBuffer(SOUND_DSPIRIT_SHOUT, object);
+    RecallIfSeparated(*ownerObject);
+}
+
+void CSPetDarkSpirit::StartPetPerch(const OBJECT& owner)
+{
+    auto& pet = m_PetCharacter.Object;
+    const float dx = pet.Position[0] - owner.Position[0];
+    const float dy = pet.Position[1] - owner.Position[1];
+    const float distance = std::sqrt(dx * dx + dy * dy);
+
+    SetAI(PET_STAND);
+    if (distance > 50 || (pet.AI != PET_STAND_START && pet.AI >= PET_FLYING && pet.AI <= PET_STAND))
+    {
+        SetAI(PET_STAND_START);
+        pet.Velocity = 3.0f;
+    }
+}
+
+void CSPetDarkSpirit::UpdatePetDisposition(CHARACTER& owner, CHARACTER* target)
+{
+    auto& pet = m_PetCharacter;
+    auto& object = pet.Object;
     if (!g_DuelMgr.IsPetDuelEnabled())
     {
         m_byCommand = 0;
-        auto* pPet  = (CSPetSystem*)m_PetOwner->m_pPet;
-        SocketClient->ToGameServer()->SendPetCommandRequest(static_cast<PetType>(pPet->GetPetType()),
-                                                            PetCommandMode::Normal, 0xFFFF);
+        SendNormalPetCommand(m_PetType);
         g_DuelMgr.EnablePetDuel(TRUE);
     }
 
-    if (c->TargetCharacter >= 0 && c->TargetCharacter < MAX_CHARACTERS_CLIENT)
+    const bool attacking = object.AI == PET_ATTACK || object.AI == PET_ESCAPE || object.AI == PET_ATTACK_MAGIC;
+    const bool targetHidden = target && pet.TargetCharacter == m_targetLease.Index()
+                              && g_isCharacterBuff(&target->Object, eBuff_Cloaking);
+    if (attacking && (targetHidden || g_isCharacterBuff(&owner.Object, eBuff_Cloaking)))
     {
-        CHARACTER* tc = &CharactersClient[c->TargetCharacter];
-
-        if ((g_isCharacterBuff((&tc->Object), eBuff_Cloaking) || g_isCharacterBuff(Owner, eBuff_Cloaking)) &&
-            (o->AI == PET_ATTACK || o->AI == PET_ESCAPE || o->AI == PET_ATTACK_MAGIC))
-        {
-            auto* pPet = (CSPetSystem*)m_PetOwner->m_pPet;
-
-            float dx       = o->Position[0] - Owner->Position[0];
-            float dy       = o->Position[1] - Owner->Position[1];
-            float Distance = sqrtf(dx * dx + dy * dy);
-
-            c->TargetCharacter = -1;
-            SocketClient->ToGameServer()->SendPetCommandRequest(static_cast<PetType>(pPet->GetPetType()),
-                                                                PetCommandMode::Normal, 0xFFFF);
-            SetAI(PET_STAND);
-            if (Distance > 50 || (o->AI != PET_STAND_START && o->AI >= PET_FLYING && o->AI <= PET_STAND))
-            {
-                SetAI(PET_STAND_START);
-                o->Velocity = 3.f;
-            }
-        }
-    }
-    else if ((g_isCharacterBuff(Owner, eBuff_Cloaking)) &&
-             (o->AI == PET_ATTACK || o->AI == PET_ESCAPE || o->AI == PET_ATTACK_MAGIC))
-    {
-        auto* pPet = (CSPetSystem*)m_PetOwner->m_pPet;
-
-        float dx       = o->Position[0] - Owner->Position[0];
-        float dy       = o->Position[1] - Owner->Position[1];
-        float Distance = sqrtf(dx * dx + dy * dy);
-
-        c->TargetCharacter = -1;
-        SocketClient->ToGameServer()->SendPetCommandRequest(static_cast<PetType>(pPet->GetPetType()),
-                                                            PetCommandMode::Normal, 0xFFFF);
-        SetAI(PET_STAND);
-        if (Distance > 50 || (o->AI != PET_STAND_START && o->AI >= PET_FLYING && o->AI <= PET_STAND))
-        {
-            SetAI(PET_STAND_START);
-            o->Velocity = 3.f;
-        }
+        pet.TargetCharacter = -1;
+        SendNormalPetCommand(m_PetType);
+        StartPetPerch(owner.Object);
     }
 
-    if (m_PetOwner->SafeZone == true)
-    {
-        if (o->AI != PET_STAND && o->AI != PET_STAND_START)
-        {
-            float dx       = o->Position[0] - Owner->Position[0];
-            float dy       = o->Position[1] - Owner->Position[1];
-            float Distance = sqrtf(dx * dx + dy * dy);
-
-            SetAI(PET_STAND);
-            if (Distance > 50 || (o->AI != PET_STAND_START && o->AI >= PET_FLYING && o->AI <= PET_STAND))
-            {
-                SetAI(PET_STAND_START);
-                o->Velocity = 3.f;
-            }
-        }
-    }
-    else if (o->AI == PET_STAND || o->AI == PET_STAND_START)
-    {
+    const bool perching = object.AI == PET_STAND || object.AI == PET_STAND_START;
+    if (owner.SafeZone && !perching)
+        StartPetPerch(owner.Object);
+    else if (!owner.SafeZone && perching)
         SetAI(PET_FLYING);
-    }
+}
 
-    Play = PlayAnimation(o);
-    if (Play == false)
+void CSPetDarkSpirit::UpdatePetAnimation()
+{
+    auto* o = &m_PetCharacter.Object;
+    if (PlayAnimation(o))
+        return;
+
+    switch (o->AI)
     {
-        switch (o->AI)
+        case PET_FLY:
+            SetAction(o, 0);
+            break;
+        case PET_FLYING:
+            SetAction(o, 1);
+            break;
+        case PET_STAND:
+            SetAction(o, 2);
+            break;
+        case PET_STAND_START:
+            SetAction(o, 1);
+            break;
+        case PET_ATTACK:
+        case PET_ESCAPE:
+            SetAction(o, 3);
+            break;
+        default:
+            SetAction(o, 0);
+            break;
+    }
+}
+
+void CSPetDarkSpirit::StepFlight(CHARACTER& owner, BMD& ownerModel, vec3_t targetPosition, float distanceSquared)
+{
+    auto* o = &m_PetCharacter.Object;
+    auto* Owner = &owner.Object;
+    const bool distant = distanceSquared >= kNormalFlyRange * kNormalFlyRange;
+    o->m_bActionStart = false;
+
+    vec3_t p, Pos, Light;
+    Vector(0.3f, 0.4f, 0.7f, Light);
+    Vector(0.f, 0.f, 0.f, p);
+
+    const int petNumBones = (o->Type >= 0 && o->Type < MAX_MODELS) ? Models[o->Type].NumBones : 0;
+    if (!g_isCharacterBuff(Owner, eBuff_Cloaking) && o->BoneTransform != nullptr && petNumBones > 0)
+    {
+        const int maxBoneIndex = std::min(65, petNumBones - 1);
+        for (int i = 0; i < 1; ++i)
         {
-            case PET_FLY:
-                SetAction(o, 0);
-                break;
-            case PET_FLYING:
-                SetAction(o, 1);
-                break;
-            case PET_STAND:
-                SetAction(o, 2);
-                break;
-            case PET_STAND_START:
-                SetAction(o, 1);
-                break;
-            case PET_ATTACK:
-            case PET_ESCAPE:
-                SetAction(o, 3);
-                break;
-            default:
-                SetAction(o, 0);
-                break;
+            ownerModel.TransformPosition(o->BoneTransform[Random::RangeInt(0, maxBoneIndex)], p, Pos);
+
+            CreateParticleFpsChecked(BITMAP_SPARK + 1, Pos, o->Angle, Light, 5, 0.8f);
         }
     }
 
-    vec3_t Range, TargetPosition;
-    float  FlyRange = 150.f;
-
-    if (o->m_bActionStart == true && m_PetTarget != nullptr)
+    if (distant)
     {
-        OBJECT* to = &m_PetTarget->Object;
-
-        VectorCopy(to->Position, TargetPosition);
-        VectorSubtract(TargetPosition, o->Position, Range);
+        float Angle = CreateAngle2D(o->Position, targetPosition);
+        o->Angle[2] = TurnAngle2(o->Angle[2], Angle, m_motionRandom.Range(0, 14) + 5.f);
     }
-    else
+    AngleMatrix(o->Angle, o->Matrix);
+
+    vec3_t Direction;
+    VectorRotate(o->Direction, o->Matrix, Direction);
+    VectorAdd(o->Position, Direction, o->Position);
+
+    const bool raisedSeat = owner.Helper.Type == ITEM_DARK_HORSE_ITEM || gMapManager.WorldActive == WD_55LOGINSCENE;
+    const float seatHeight = raisedSeat ? 350.0f : 250.0f;
+    UpdateFlightSpeed(targetPosition[2] + seatHeight, distant);
+
+    const int nextAction = o->Direction[1] < -12.0f ? PET_FLYING : PET_FLY;
+    if (o->AI != nextAction)
+        SetAI(nextAction);
+}
+
+void CSPetDarkSpirit::UpdateFlightSpeed(float Height, bool distant)
+{
+    auto* o = &m_PetCharacter.Object;
+    int speedRandom     = 28;
+    if (o->Position[2] < Height)
     {
-        o->m_bActionStart = false;
-        VectorCopy(Owner->Position, TargetPosition);
-        VectorSubtract(TargetPosition, o->Position, Range);
+        speedRandom = 10;
+        o->Angle[0] -= 2.f;
+        if (o->Angle[0] < -15.f)
+            o->Angle[0] = -15.f;
+    }
+    else if (o->Position[2] > Height + 100)
+    {
+        speedRandom = 20;
+        o->Angle[0] += 2.f;
+        if (o->Angle[0] > 15.f)
+            o->Angle[0] = 15.f;
     }
 
-    if (o->AI == PET_FLY || o->AI == PET_FLYING)
+    float Speed = 0;
+    if (m_motionRandom.OneIn(static_cast<std::uint32_t>(speedRandom)))
     {
-        o->m_bActionStart = false;
-
-        vec3_t p, Pos, Light;
-        Vector(0.3f, 0.4f, 0.7f, Light);
-        Vector(0.f, 0.f, 0.f, p);
-
-        const int petNumBones = (o->Type >= 0 && o->Type < MAX_MODELS) ? Models[o->Type].NumBones : 0;
-        if (!g_isCharacterBuff(Owner, eBuff_Cloaking) && o->BoneTransform != nullptr && petNumBones > 0)
+        if (distant)
         {
-            const int maxBoneIndex = std::min(65, petNumBones - 1);
-            for (int i = 0; i < 1; ++i)
-            {
-                b->TransformPosition(o->BoneTransform[Random::RangeInt(0, maxBoneIndex)], p, Pos);
+            Speed = -(m_motionRandom.Range(0, 63) + 128.f) * 0.1f;
+        }
+        else
+        {
+            Speed = -(m_motionRandom.Range(0, 7) + 32.f) * 0.1f;
+            o->Angle[2] += m_motionRandom.Range(0, 59) * FPS_ANIMATION_FACTOR;
+        }
 
-                CreateParticleFpsChecked(BITMAP_SPARK + 1, Pos, o->Angle, Light, 5, 0.8f);
+        Speed += o->Direction[1] * FPS_ANIMATION_FACTOR;
+        Speed = Speed / 2.f;
+
+        o->Direction[0] = 0.f;
+        o->Direction[1] = Speed;
+        o->Direction[2] = m_motionRandom.Range(-32, 31) * 0.1f;
+    }
+}
+
+void CSPetDarkSpirit::StepAttack(vec3_t targetPosition, float distanceSquared)
+{
+    auto* o = &m_PetCharacter.Object;
+    vec3_t p, Pos;
+
+    AngleMatrix(o->Angle, o->Matrix);
+    Vector(0.f, -o->Velocity, 0.f, p);
+    VectorRotate(p, o->Matrix, Pos);
+    VectorAddScaled(o->Position, Pos, o->Position, FPS_ANIMATION_FACTOR);
+
+    if (o->AI == PET_ATTACK)
+    {
+        targetPosition[2] += 50.f * FPS_ANIMATION_FACTOR;
+        float Distance = MoveHumming(o->Position, o->Angle, targetPosition, o->Velocity);
+        if (Distance < 20 || o->LifeTime > 20)
+        {
+            SetAI(PET_ESCAPE);
+            o->Angle[0] = -45.f;
+            if (m_byCommand != PET_CMD_TARGET)
+            {
+                o->m_bActionStart = false;
             }
         }
-
-        float Distance = Range[0] * Range[0] + Range[1] * Range[1];
-        if (Distance >= FlyRange * FlyRange)
-        {
-            float Angle = CreateAngle2D(o->Position, TargetPosition);
-            o->Angle[2] = TurnAngle2(o->Angle[2], Angle, Random::RangeFloat(0, 14) + 5.f);
-        }
-        AngleMatrix(o->Angle, o->Matrix);
-
-        vec3_t Direction;
-        VectorRotate(o->Direction, o->Matrix, Direction);
-        VectorAdd(o->Position, Direction, o->Position);
-
-        int speedRandom     = 28;
-        int CharacterHeight = 250;
-
-        if (m_PetOwner->Helper.Type == ITEM_DARK_HORSE_ITEM || gMapManager.WorldActive == WD_55LOGINSCENE)
-        {
-            CharacterHeight = 350;
-        }
-
-        float Height = TargetPosition[2] + CharacterHeight;
-        if (o->Position[2] < Height)
-        {
-            speedRandom = 10;
-            o->Angle[0] -= 2.f;
-            if (o->Angle[0] < -15.f)
-                o->Angle[0] = -15.f;
-        }
-        else if (o->Position[2] > Height + 100)
-        {
-            speedRandom = 20;
-            o->Angle[0] += 2.f;
-            if (o->Angle[0] > 15.f)
-                o->Angle[0] = 15.f;
-        }
-
-        float Speed = 0;
-        if (rand_fps_check(speedRandom))
-        {
-            if (Distance >= FlyRange * FlyRange)
-            {
-                Speed = -(Random::RangeFloat(0, 63) + 128.f) * 0.1f;
-            }
-            else
-            {
-                Speed = -(Random::RangeFloat(0, 7) + 32.f) * 0.1f;
-                o->Angle[2] += Random::RangeFloat(0, 59) * FPS_ANIMATION_FACTOR;
-            }
-
-            Speed += o->Direction[1] * FPS_ANIMATION_FACTOR;
-            Speed = Speed / 2.f;
-
-            o->Direction[0] = 0.f;
-            o->Direction[1] = Speed;
-            o->Direction[2] = Random::RangeFloat(-32, 31) * 0.1f;
-        }
-
-        if (o->Direction[1] < -12.f)
-        {
-            if (o->AI != PET_FLYING)
-            {
-                SetAI(PET_FLYING);
-            }
-        }
-        else if (o->AI != PET_FLY)
-        {
-            SetAI(PET_FLY);
-        }
+        o->Velocity += o->Gravity * FPS_ANIMATION_FACTOR;
+        o->Gravity += 0.2f * FPS_ANIMATION_FACTOR;
+        o->LifeTime += FPS_ANIMATION_FACTOR;
     }
-    else if (o->AI == PET_ATTACK || o->AI == PET_ESCAPE)
+    else if (o->AI == PET_ESCAPE)
     {
-        vec3_t p, Pos;
-
-        AngleMatrix(o->Angle, o->Matrix);
-        Vector(0.f, -o->Velocity, 0.f, p);
-        VectorRotate(p, o->Matrix, Pos);
-        VectorAddScaled(o->Position, Pos, o->Position, FPS_ANIMATION_FACTOR);
-
-        if (o->AI == PET_ATTACK)
+        if (distanceSquared >= kRecallRange * kRecallRange)
         {
-            TargetPosition[2] += 50.f * FPS_ANIMATION_FACTOR;
-            float Distance = MoveHumming(o->Position, o->Angle, TargetPosition, o->Velocity);
-            if (Distance < 20 || o->LifeTime > 20)
-            {
-                SetAI(PET_ESCAPE);
-                o->Angle[0] = -45.f;
-                if (m_byCommand != PET_CMD_TARGET)
-                {
-                    o->m_bActionStart = false;
-                }
-            }
-            o->Velocity += o->Gravity * FPS_ANIMATION_FACTOR;
-            o->Gravity += 0.2f * FPS_ANIMATION_FACTOR;
-            o->LifeTime += FPS_ANIMATION_FACTOR;
+            SetAI(PET_FLYING);
         }
-        else if (o->AI == PET_ESCAPE)
-        {
-            float Distance = Range[0] * Range[0] + Range[1] * Range[1];
-            if (Distance >= (FlyRange + 100) * (FlyRange + 100))
-            {
-                SetAI(PET_FLYING);
-            }
-            o->Velocity -= 1.f * FPS_ANIMATION_FACTOR;
-        }
-        SetAction(o, 3);
+        o->Velocity -= 1.f * FPS_ANIMATION_FACTOR;
     }
-    else if (o->AI == PET_ATTACK_MAGIC)
-    {
-        if (c->TargetCharacter >= 0 && c->TargetCharacter < MAX_CHARACTERS_CLIENT)
-        {
-            CHARACTER* tc = &CharactersClient[c->TargetCharacter];
-            OBJECT*    to = &tc->Object;
+    SetAction(o, 3);
+}
 
-            float Angle = CreateAngle2D(o->Position, to->Position);
-            o->Angle[2] = TurnAngle2(o->Angle[2], Angle, 40.f);
-        }
-    }
-    else if (o->AI == PET_STAND)
+void CSPetDarkSpirit::StepLanding(OBJECT& owner, BMD& ownerModel)
+{
+    auto* o = &m_PetCharacter.Object;
+    if (o->AI == PET_STAND)
     {
         vec3_t p;
 
         Vector(-10.f, 0.f, 10.f, p);
-        if (Owner->BoneTransform != nullptr && 37 < b->NumBones)
+        if (owner.BoneTransform != nullptr && 37 < ownerModel.NumBones)
         {
-            b->TransformPosition(Owner->BoneTransform[37], p, o->Position, true);
+            ownerModel.TransformPosition(owner.BoneTransform[37], p, o->Position, true);
         }
         else
         {
-            VectorCopy(Owner->Position, o->Position);
+            VectorCopy(owner.Position, o->Position);
         }
-        VectorCopy(Owner->Angle, o->Angle);
+        VectorCopy(owner.Angle, o->Angle);
         o->Angle[2] -= 120.f;
     }
     else if (o->AI == PET_STAND_START)
@@ -595,13 +615,13 @@ void CSPetDarkSpirit::MovePet(void)
             VectorAddScaled(o->Position, Pos, o->Position, FPS_ANIMATION_FACTOR);
         }
         Vector(0.f, 0.f, 0.f, p);
-        if (Owner->BoneTransform != nullptr && 42 < b->NumBones)
+        if (owner.BoneTransform != nullptr && 42 < ownerModel.NumBones)
         {
-            b->TransformPosition(Owner->BoneTransform[42], p, Pos, true);
+            ownerModel.TransformPosition(owner.BoneTransform[42], p, Pos, true);
         }
         else
         {
-            VectorCopy(Owner->Position, Pos);
+            VectorCopy(owner.Position, Pos);
         }
 
         float Distance = MoveHumming(o->Position, o->Angle, Pos, o->Velocity);
@@ -611,30 +631,22 @@ void CSPetDarkSpirit::MovePet(void)
             SetAI(PET_STAND);
         }
     }
-    if (o->AI >= PET_ATTACK && o->AI <= PET_ATTACK_MAGIC)
-    {
-        c->AttackTime += FPS_ANIMATION_FACTOR;
-        if (c->AttackTime >= 15)
-        {
-            c->AttackTime = 15;
-        }
-    }
-    if (rand_fps_check(100) && rand_fps_check(60))
-    {
-        PlayBuffer(SOUND_DSPIRIT_SHOUT, o);
-    }
+}
 
-    VectorCopy(m_PetOwner->Object.Position, TargetPosition);
-    VectorSubtract(TargetPosition, o->Position, Range);
+void CSPetDarkSpirit::RecallIfSeparated(OBJECT& owner)
+{
+    auto* o = &m_PetCharacter.Object;
+    vec3_t Range;
+    VectorSubtract(owner.Position, o->Position, Range);
     float Distance = Range[0] * Range[0] + Range[1] * Range[1];
-    if (o->Position[2] < (TargetPosition[2] - 200.f) || Distance > 409600.f)
+    if (o->Position[2] < (owner.Position[2] - 200.f) || Distance > 409600.f)
     {
         o->LifeTime += FPS_ANIMATION_FACTOR;
     }
     if (o->LifeTime > 90)
     {
         o->LifeTime = 0;
-        VectorCopy(TargetPosition, o->Position);
+        VectorCopy(owner.Position, o->Position);
         o->Position[2] += 250.f * FPS_ANIMATION_FACTOR;
     }
 }
@@ -648,37 +660,34 @@ void CSPetDarkSpirit::RenderPetInventory(void)
 
 void CSPetDarkSpirit::RenderPet(int PetState)
 {
-    CHARACTER* c = &m_PetCharacter;
-    OBJECT*    o = &c->Object;
-
-    if (c == nullptr || o == nullptr)
-    {
+    const auto* owner = m_ownerLease.Resolve();
+    auto& object = m_PetCharacter.Object;
+    if (!owner || !object.Live || (owner->Object.Type != MODEL_PLAYER && object.Type != MODEL_DARK_SPIRIT))
         return;
-    }
 
+    const GameLogic::Pets::RenderPose latest(object.Position, object.Angle);
+    const GameLogic::Pets::ScopedDrawPose drawPose(object.Position, object.Angle, m_previousPose.value_or(latest),
+                                                    m_moveClock.Blend(WorldTime));
+    object.Visible = TestFrustrum2D(object.Position[0] * 0.01f, object.Position[1] * 0.01f, -20.f);
+    if (!object.Visible)
+        return;
+
+    const auto previousLevel = object.WeaponLevel;
     if (m_pPetInfo)
-        o->WeaponLevel = static_cast<std::uint8_t>(m_pPetInfo->m_wLevel & 0xFF);
+        object.WeaponLevel = static_cast<std::uint8_t>(m_pPetInfo->m_wLevel & 0xFF);
+    RenderObject(&object, false, 0, PetState);
+    DrawPendingMagicImpact(object);
+    object.WeaponLevel = previousLevel;
+}
 
-    if (o->Live)
-    {
-        o->Visible = TestFrustrum2D(o->Position[0] * 0.01f, o->Position[1] * 0.01f, -20.f);
-        if (o->Visible)
-        {
-            if (m_PetOwner->Object.Type != MODEL_PLAYER && o->Type != MODEL_DARK_SPIRIT)
-                return;
-
-            RenderObject(o, false, 0, PetState);
-            AttackEffect(c, o);
-        }
-        else
-        {
-            o->Velocity = 3.f;
-            if (o->AI != PET_STAND_START)
-            {
-                o->AI = PET_FLYING;
-            }
-        }
-    }
+void CSPetDarkSpirit::DrawPendingMagicImpact(OBJECT& object)
+{
+    const auto lease = m_pendingMagicImpact;
+    m_pendingMagicImpact = {};
+    if (object.Type < 0 || object.Type >= MAX_MODELS)
+        return;
+    if (auto* target = GameLogic::Pets::ResolveLivingCharacter(lease))
+        Models[object.Type].RenderMeshEffect(1, BITMAP_LIGHT, 1, object.Angle, &target->Object);
 }
 
 void CSPetDarkSpirit::Eff_LevelUp(void)
@@ -759,25 +768,23 @@ void CSPetDarkSpirit::RenderCmdType(void)
 
 void CSPetDarkSpirit::AttackEffect(CHARACTER* c, OBJECT* o)
 {
+    const auto* owner = m_ownerLease.Resolve();
+    auto* target = GameLogic::Pets::ResolveLivingCharacter(m_targetLease);
+    if (!owner || o->Type < 0 || o->Type >= MAX_MODELS)
+        return;
+
     BMD*   b = &Models[o->Type];
     vec3_t p, Pos, Light;
 
     switch (o->AI)
     {
         case PET_ATTACK:
-            if (c->AttackTime >= 0 && c->AttackTime <= 2 && m_PetTarget != NULL)
+            if (c->AttackTime >= 0 && c->AttackTime <= 2 && target != nullptr)
             {
-                // This ~2-reference-frame lunge window fires 10 light joints every RENDERED
-                // frame; gate the burst so its density over real time stays constant
-                // (rand_fps_check(1) always passes at <=25fps -> reference behavior unchanged).
-                if (rand_fps_check(1))
-                {
-                    for (int i = 0; i < 10; i++)
-                    {
-                        CreateJoint(BITMAP_LIGHT, o->Position, o->Position, o->Angle, 1, NULL,
-                                    (Random::RangeFloat(0, 39) + 20.f));
-                    }
-                }
+                // Exactly one reference burst per simulation tick during the lunge.
+                for (int i = 0; i < 10; i++)
+                    CreateJoint(BITMAP_LIGHT, o->Position, o->Position, o->Angle, 1, nullptr,
+                                Random::RangeFloat(0, 39) + 20.f);
 
                 if (c->CheckAttackTime(1))
                 {
@@ -789,9 +796,9 @@ void CSPetDarkSpirit::AttackEffect(CHARACTER* c, OBJECT* o)
                     c->SetLastAttackEffectTime();
                 }
             }
-            if (c->AttackTime > 3 && (int)c->AttackTime % 2 && rand_fps_check(1))
+            if (c->AttackTime > 3 && static_cast<int>(c->AttackTime) % 2)
             {
-                if (o->Position[2] > (m_PetOwner->Object.Position[2] + 100.f) && o->BoneTransform != nullptr &&
+                if (o->Position[2] > (owner->Object.Position[2] + 100.f) && o->BoneTransform != nullptr &&
                     6 < b->NumBones)
                 {
                     Vector(50.f, 0.f, 0.f, p);
@@ -821,13 +828,10 @@ void CSPetDarkSpirit::AttackEffect(CHARACTER* c, OBJECT* o)
             }
             else if (c->AttackTime >= 15)
             {
-                if (c->TargetCharacter >= 0 && c->TargetCharacter < MAX_CHARACTERS_CLIENT)
-                {
-                    CHARACTER* tc = &CharactersClient[c->TargetCharacter];
-                    OBJECT*    to = &tc->Object;
-
-                    b->RenderMeshEffect(1, BITMAP_LIGHT, 1, o->Angle, to);
-                }
+                // Vertex positions are prepared by RenderObject; never read a previous
+                // actor's shared mesh buffer from the simulation tick.
+                if (target && c->TargetCharacter == m_targetLease.Index())
+                    m_pendingMagicImpact = m_targetLease;
                 SetAI(PET_FLYING);
                 c->AttackTime           = 0;
                 c->LastAttackEffectTime = -1;

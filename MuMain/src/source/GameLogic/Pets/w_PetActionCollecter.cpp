@@ -2,6 +2,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "PetFixedStep.h"
 #include "w_PetActionCollecter.h"
 #include "Engine/AI/ZzzAI.h"
 #include "Render/Effects/ZzzEffect.h"
@@ -56,7 +57,14 @@ bool PetActionCollecter::Move(OBJECT* obj, CHARACTER* Owner, int targetKey, doub
     if (NULL == obj || NULL == Owner || NULL == obj->Owner)
         return FALSE;
 
-    FindZen(obj);
+    if (m_isRooting && m_RootItem.lease.ResolveIndex() < 0)
+    {
+        m_isRooting = false;
+        m_state = eAction_Return;
+        m_dwRootingTime = tick;
+    }
+    if (m_state == eAction_Stand)
+        FindZen(obj, tick);
 
     if (eAction_Stand == m_state && m_isRooting)
     {
@@ -106,7 +114,7 @@ bool PetActionCollecter::Move(OBJECT* obj, CHARACTER* Owner, int targetKey, doub
             VectorRotate(obj->Direction, obj->Matrix, Direction);
             VectorAddScaled(obj->Position, Direction, obj->Position, FPS_ANIMATION_FACTOR);
 
-            float Speed = (FlyRange >= Distance) ? 0 : (float)log(Distance) * 2.3f;
+            float Speed = GameLogic::Pets::CollectorSpeed(Distance, FlyRange, 2.3f);
 
             obj->Direction[0] = 0.0f;
             obj->Direction[1] = -Speed;
@@ -141,26 +149,26 @@ bool PetActionCollecter::Move(OBJECT* obj, CHARACTER* Owner, int targetKey, doub
             VectorRotate(obj->Direction, obj->Matrix, Direction);
             VectorAddScaled(obj->Position, Direction, obj->Position, FPS_ANIMATION_FACTOR);
 
-            float Speed = (20.0f >= Distance) ? 0 : logf(Distance) * 2.5f;
+            float Speed = GameLogic::Pets::CollectorSpeed(Distance, 20.0f, 2.5f);
 
             obj->Direction[0] = 0.0f;
             obj->Direction[1] = -Speed;
             obj->Direction[2] = 0.0f;
 
-            if (0 == Speed || CompTimeControl(100000, m_dwRootingTime))
+            if (0 == Speed || GameLogic::Pets::ConsumeInterval(tick, 100000, m_dwRootingTime))
             {
-                m_dwSendDelayTime = GetTickCount();
-                m_dwRootingTime   = GetTickCount();
+                m_dwSendDelayTime = tick;
+                m_dwRootingTime   = tick;
                 m_state           = eAction_Get;
             }
         }
         break;
 
         case eAction_Get: {
-            if (!m_isRooting || SEARCH_LENGTH < Distance || CompTimeControl(3000, m_dwRootingTime))
+            if (!m_isRooting || SEARCH_LENGTH < Distance || GameLogic::Pets::ConsumeInterval(tick, 3000, m_dwRootingTime))
             {
                 m_isRooting     = false;
-                m_dwRootingTime = GetTickCount();
+                m_dwRootingTime = tick;
                 m_state         = eAction_Return;
                 break;
             }
@@ -170,11 +178,15 @@ bool PetActionCollecter::Move(OBJECT* obj, CHARACTER* Owner, int targetKey, doub
             float Angle   = CreateAngle2D(obj->Position, targetPos);
             obj->Angle[2] = TurnAngle2(obj->Angle[2], Angle, 10.0f);
 
-            if (CompTimeControl(1000, m_dwSendDelayTime) && Hero != nullptr && SocketClient != nullptr &&
+            if (GameLogic::Pets::ConsumeInterval(tick, 1000, m_dwSendDelayTime) && Hero != nullptr && SocketClient != nullptr &&
                 &Hero->Object == obj->Owner && SendGetItem == -1)
             {
-                SendGetItem = m_RootItem.itemIndex;
-                SocketClient->ToGameServer()->SendPickupItemRequest(m_RootItem.itemIndex);
+                const int lootIndex = m_RootItem.lease.ResolveIndex();
+                if (lootIndex >= 0 && SocketClient->ToGameServer())
+                {
+                    SendGetItem = lootIndex;
+                    SocketClient->ToGameServer()->SendPickupItemRequest(lootIndex);
+                }
             }
         }
         break;
@@ -197,13 +209,13 @@ bool PetActionCollecter::Move(OBJECT* obj, CHARACTER* Owner, int targetKey, doub
             VectorRotate(obj->Direction, obj->Matrix, Direction);
             VectorAddScaled(obj->Position, Direction, obj->Position, FPS_ANIMATION_FACTOR);
 
-            float Speed = (FlyRange >= Distance) ? 0 : logf(Distance) * 2.5f;
+            float Speed = GameLogic::Pets::CollectorSpeed(Distance, FlyRange, 2.5f);
 
             obj->Direction[0] = 0.0f;
             obj->Direction[1] = -Speed;
             obj->Direction[2] = 0.0f;
 
-            if (0 == Speed || CompTimeControl(3000, m_dwRootingTime))
+            if (0 == Speed || GameLogic::Pets::ConsumeInterval(tick, 3000, m_dwRootingTime))
             {
                 m_state = eAction_Stand;
             }
@@ -287,7 +299,7 @@ bool PetActionCollecter::Sound(OBJECT* obj, CHARACTER* Owner, int targetKey, dou
     return TRUE;
 }
 
-void PetActionCollecter::FindZen(OBJECT* obj)
+void PetActionCollecter::FindZen(OBJECT* obj, double tickMs)
 {
     if (NULL == obj || NULL == obj->Owner || true == m_isRooting)
         return;
@@ -319,18 +331,10 @@ void PetActionCollecter::FindZen(OBJECT* obj)
             {
                 m_isRooting          = true;
                 m_RootItem.itemIndex = i;
+                m_RootItem.lease = GameLogic::Pets::LootSlotLease::Capture(i);
+                m_dwRootingTime = tickMs;
                 VectorCopy(_item->Position, m_RootItem.position);
             }
         }
     }
-}
-
-bool PetActionCollecter::CompTimeControl(const DWORD& dwCompTime, DWORD& dwTime)
-{
-    if ((timeGetTime() - dwTime) > dwCompTime)
-    {
-        dwTime = timeGetTime();
-        return true;
-    }
-    return false;
 }

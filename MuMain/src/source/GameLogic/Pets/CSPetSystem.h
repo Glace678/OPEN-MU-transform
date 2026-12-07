@@ -4,6 +4,11 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
+
+#include "PetEntityRefs.h"
+#include "PetFixedStep.h"
+#include "PetMotionRandom.h"
 
 #include "Render/Models/ZzzBMD.h"
 #include "Engine/Object/ZzzInfomation.h"
@@ -13,8 +18,9 @@
 class CSPetSystem
 {
 protected:
-    CHARACTER*                 m_PetOwner;
-    CHARACTER*                 m_PetTarget;
+    GameLogic::Pets::CharacterOwnerLease m_ownerLease;
+    GameLogic::Entity::SlotLease m_targetLease;
+    GameLogic::Pets::PetMotionRandom m_motionRandom;
     CHARACTER                  m_PetCharacter;
     PET_TYPE                   m_PetType;
     PET_INFO*                  m_pPetInfo;
@@ -52,6 +58,21 @@ public:
 class CSPetDarkSpirit : public CSPetSystem
 {
 private:
+    CHARACTER* ResolvePetTarget();
+    void StepPet(CHARACTER& owner, CHARACTER* target);
+    void UpdatePetDisposition(CHARACTER& owner, CHARACTER* target);
+    void StartPetPerch(const OBJECT& owner);
+    void UpdatePetAnimation();
+    void StepFlight(CHARACTER& owner, BMD& ownerModel, vec3_t targetPosition, float distanceSquared);
+    void UpdateFlightSpeed(float height, bool distant);
+    void StepAttack(vec3_t targetPosition, float distanceSquared);
+    void StepLanding(OBJECT& owner, BMD& ownerModel);
+    void RecallIfSeparated(OBJECT& owner);
+    void DrawPendingMagicImpact(OBJECT& object);
+    GameLogic::Pets::FixedClock m_moveClock;
+    std::optional<GameLogic::Pets::RenderPose> m_previousPose;
+    GameLogic::Entity::SlotLease m_pendingMagicImpact;
+
 public:
     CSPetDarkSpirit(CHARACTER* c);
     virtual ~CSPetDarkSpirit(void);

@@ -237,74 +237,53 @@ std::uint16_t CSItemOption::GetMixItemLevel(const int Type) const
                                       (static_cast<std::uint16_t>(itemSType.byMixItemLevel[1]) << 8));
 }
 
+int CSItemOption::FindItemSet(int itemType, int discriminator) const
+{
+    if (itemType < 0 || itemType >= MAX_ITEM || discriminator < 1 || discriminator > MAX_ITEM_SETS_PER_ITEM)
+        return 0;
+    const int number = m_ItemSetType[itemType].byOption[discriminator - 1];
+    return number > 0 && number < MAX_SET_OPTION ? number : 0;
+}
+
 bool CSItemOption::GetSetItemName(wchar_t* strName, const int iType, const int setType) const
 {
-    if (strName == nullptr || iType < 0 || iType >= MAX_ITEM)
-    {
+    const auto optionIndex = FindItemSet(iType, setType % 0x04);
+    if (!strName || optionIndex == 0)
         return false;
-    }
 
-    const int setItemType = (setType % 0x04);
-
-    if (setItemType > 0 && setItemType <= MAX_ITEM_SETS_PER_ITEM)
-    {
-        const ITEM_SET_TYPE& itemSType   = m_ItemSetType[iType];
-        const std::uint8_t   optionIndex = itemSType.byOption[setItemType - 1];
-        if (optionIndex > 0 && optionIndex < MAX_SET_OPTION)
-        {
-            const ITEM_SET_OPTION& itemOption = m_ItemSetOption[optionIndex];
-
-            std::wcsncpy(strName, itemOption.strSetName, MAX_ITEM_SET_NAME - 2);
-            strName[MAX_ITEM_SET_NAME - 2] = L'\0';
-
-            const std::size_t length = std::wcslen(strName);
-            strName[length]          = L' ';
-            strName[length + 1]      = L'\0';
-            return true;
-        }
-    }
-
-    return false;
+    const auto& itemOption = m_ItemSetOption[optionIndex];
+    std::wcsncpy(strName, itemOption.strSetName, MAX_ITEM_SET_NAME - 2);
+    strName[MAX_ITEM_SET_NAME - 2] = L'\0';
+    const auto length = std::wcslen(strName);
+    strName[length] = L' ';
+    strName[length + 1] = L'\0';
+    return true;
 }
 
 void CSItemOption::checkItemType(SET_SEARCH_RESULT* optionList, const int iType, const int ancientDiscriminator) const
 {
-    if (optionList == nullptr || iType < 0 || iType >= MAX_ITEM || ancientDiscriminator <= 0 ||
-        ancientDiscriminator > MAX_ITEM_SETS_PER_ITEM)
-    {
+    const auto itemSetNumber = FindItemSet(iType, ancientDiscriminator);
+    if (!optionList || itemSetNumber == 0)
         return;
-    }
 
     const auto setTypeIndex = static_cast<std::uint8_t>(ancientDiscriminator - 1);
-
-    const ITEM_SET_TYPE& itemSetType   = m_ItemSetType[iType];
-    const auto           itemSetNumber = itemSetType.byOption[setTypeIndex];
-
-    if (itemSetNumber > 0 && itemSetNumber < MAX_SET_OPTION)
+    for (int i = 0; i < MAX_EQUIPPED_SET_ITEMS; ++i)
     {
-        // add set item to list
-        for (int i = 0; i < MAX_EQUIPPED_SET_ITEMS; ++i)
-        {
-            const auto current = &optionList[i];
-            if (current->SetNumber == 0)
-            {
-                // The set wasn't found in another item yet, so add it
-                current->SetNumber            = itemSetNumber;
-                current->CompleteSetItemCount = m_ItemSetOption[itemSetNumber].bySetItemCount;
-                current->ItemCount++;
-                current->SetTypeIndex = setTypeIndex;
-                std::wcsncpy(current->SetName, m_ItemSetOption[itemSetNumber].strSetName, MAX_ITEM_SET_NAME - 1);
-                current->SetName[MAX_ITEM_SET_NAME - 1] = L'\0';
-                break;
-            }
+        auto& current = optionList[i];
+        if (current.SetNumber != 0 && current.SetNumber != itemSetNumber)
+            continue;
 
-            if (current->SetNumber == itemSetNumber)
-            {
-                current->ItemCount++;
-                current->SetTypeIndex = setTypeIndex;
-                break;
-            }
+        if (current.SetNumber == 0)
+        {
+            const auto& itemOption = m_ItemSetOption[itemSetNumber];
+            current.SetNumber = static_cast<std::uint8_t>(itemSetNumber);
+            current.CompleteSetItemCount = itemOption.bySetItemCount;
+            std::wcsncpy(current.SetName, itemOption.strSetName, MAX_ITEM_SET_NAME - 1);
+            current.SetName[MAX_ITEM_SET_NAME - 1] = L'\0';
         }
+        current.ItemCount++;
+        current.SetTypeIndex = setTypeIndex;
+        return;
     }
 }
 
@@ -360,6 +339,7 @@ void CSItemOption::calcSetOptionList(const SET_SEARCH_RESULT* optionList)
     if (Hero == nullptr || optionList == nullptr)
     {
         m_SetSearchResultCount = 0;
+        m_activeOptions.Clear();
         return;
     }
 
@@ -428,6 +408,21 @@ void CSItemOption::calcSetOptionList(const SET_SEARCH_RESULT* optionList)
         {
             TryAddSetOption(setOptions.byFullOption[o], setOptions.byFullOptionValue[o], 255, set, setOptions,
                             isThisSetComplete, true, false, requireClass, firstClass, secondClass);
+        }
+    }
+    IndexActiveOptions();
+}
+
+void CSItemOption::IndexActiveOptions()
+{
+    m_activeOptions.Clear();
+    for (int i = 0; i < m_SetSearchResultCount; ++i)
+    {
+        const auto& set = m_SetSearchResult[i];
+        for (int j = 0; j < set.SetOptionCount; ++j)
+        {
+            const auto& option = set.SetOption[j];
+            m_activeOptions.Add(option.OptionNumber, option.Value, option.IsActive);
         }
     }
 }
@@ -509,22 +504,7 @@ bool CSItemOption::getExplainText(wchar_t* text, std::uint8_t option, int value)
 
 int CSItemOption::AggregateOptionValue(int optionNumber) const
 {
-    int result = 0;
-    for (int i = 0; i < m_SetSearchResultCount; i++)
-    {
-        const auto& set = m_SetSearchResult[i];
-        for (int j = 0; j < set.SetOptionCount; j++)
-        {
-            const auto& option = set.SetOption[j];
-
-            if (option.IsActive && option.OptionNumber == optionNumber && option.Value != 0)
-            {
-                result += option.Value;
-            }
-        }
-    }
-
-    return result;
+    return m_activeOptions.Find(optionNumber).value;
 }
 
 void CSItemOption::PlusSpecial(std::uint16_t* Value, int Special) const
@@ -549,29 +529,9 @@ void CSItemOption::PlusSpecialPercent(std::uint16_t* Value, int Special) const
 
 void CSItemOption::PlusSpecialLevel(std::uint16_t* Value, std::uint16_t SrcValue, int Special) const
 {
-    Special -= AT_SET_OPTION_IMPROVE_STRENGTH;
-    int optionValue = 0;
-    int count       = 0;
-
-    for (int i = 0; i < m_SetSearchResultCount; i++)
-    {
-        const auto& set = m_SetSearchResult[i];
-        for (int j = 0; j < set.SetOptionCount; j++)
-        {
-            const auto& option = set.SetOption[j];
-            if (option.IsActive && option.OptionNumber == Special && option.Value != 0)
-            {
-                optionValue += option.Value;
-                count++;
-            }
-        }
-    }
-
-    if (optionValue)
-    {
-        optionValue = SrcValue * optionValue / 100;
-        *Value += (optionValue * count);
-    }
+    const auto total = m_activeOptions.Find(Special - AT_SET_OPTION_IMPROVE_STRENGTH);
+    if (total.value)
+        *Value += (SrcValue * total.value / 100) * total.count;
 }
 
 void CSItemOption::PlusMastery(int* Value, std::uint8_t MasteryType) const
