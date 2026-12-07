@@ -10,6 +10,7 @@
 #include "UI/NewUI/Options/OptionsLayout.h"
 
 #include <array>
+#include <ostream>
 #include <utility>
 
 TEST_CASE("chat layout reuses measured row bounds for 200 frames and whisper hit-testing")
