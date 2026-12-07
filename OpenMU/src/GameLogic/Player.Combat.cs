@@ -7,7 +7,6 @@
 // 入口：AttackByAsync → HitAsync → OnDeathAsync。
 // 协作：共享 Player.cs 持有的状态和依赖。
 // 保持挥发性取消令牌的所有者检查和战斗通知先后。
-
 namespace MUnique.OpenMU.GameLogic;
 
 using System;
@@ -38,8 +37,11 @@ using MUnique.OpenMU.Persistence;
 using MUnique.OpenMU.PlugIns;
 using Nito.AsyncEx;
 
+/// <summary>Handles player combat, succession of hits, and defeat.</summary>
 public partial class Player
 {
+    private SkillCancellationTokenSource? _skillCancelTokenSource;
+
     /// <summary>
     /// Gets the skill hit validator.
     /// </summary>
@@ -96,30 +98,6 @@ public partial class Player
         set => Volatile.Write(ref this._skillCancelTokenSource, value);
     }
 
-    private SkillCancellationTokenSource? _skillCancelTokenSource;
-
-    /// <summary>
-    /// Atomically claims the channeled skill slot if no channeled skill is currently active.
-    /// </summary>
-    /// <param name="cancellationTokenSource">The token source for the new skill.</param>
-    /// <returns><see langword="true"/> if the slot was claimed; otherwise, <see langword="false"/>.</returns>
-    internal bool TryClaimSkillCancelTokenSource(SkillCancellationTokenSource cancellationTokenSource)
-    {
-        return Interlocked.CompareExchange(ref this._skillCancelTokenSource, cancellationTokenSource, null) is null;
-    }
-
-    /// <summary>
-    /// Atomically releases and disposes the channeled skill token source if it still matches <paramref name="expected"/>.
-    /// </summary>
-    /// <param name="expected">The expected token source owned by the caller.</param>
-    internal void ReleaseSkillCancelTokenSource(SkillCancellationTokenSource expected)
-    {
-        if (ReferenceEquals(Interlocked.CompareExchange(ref this._skillCancelTokenSource, null, expected), expected))
-        {
-            expected.Dispose();
-        }
-    }
-
     /// <summary>Gets the tracker for independently cooled-down balance-v1 potions.</summary>
     internal PotionCooldownTracker BalanceV1PotionCooldowns => this._balanceV1PotionCooldownTracker;
 
@@ -131,8 +109,10 @@ public partial class Player
             throw new InvalidOperationException("AttributeSystem not set.");
         }
 
-        var hitInfo = new HitInfo((uint)this.Attributes[Stats.CurrentHealth],
-            (uint)this.Attributes[Stats.CurrentShield], DamageAttributes.Undefined);
+        var hitInfo = new HitInfo(
+            (uint)this.Attributes[Stats.CurrentHealth],
+            (uint)this.Attributes[Stats.CurrentShield],
+            DamageAttributes.Undefined);
         this.Attributes[Stats.CurrentHealth] = 0;
 
         this.LastDeath = new DeathInformation(0, string.Empty, hitInfo, 0);
@@ -140,8 +120,12 @@ public partial class Player
     }
 
     /// <inheritdoc/>
-    public async ValueTask<HitInfo?> AttackByAsync(IAttacker attacker, SkillEntry? skill, bool isCombo,
-        double damageFactor = 1.0, bool? isFinalStreakHit = null)
+    public async ValueTask<HitInfo?> AttackByAsync(
+        IAttacker attacker,
+        SkillEntry? skill,
+        bool isCombo,
+        double damageFactor = 1.0,
+        bool? isFinalStreakHit = null)
     {
         if (this.Attributes is null)
         {
@@ -169,13 +153,7 @@ public partial class Player
 
         if (hitInfo is { HealthDamage: 0, ShieldDamage: 0 })
         {
-            await this.InvokeViewPlugInAsync<IShowHitPlugIn>(p => p.ShowHitAsync(this, hitInfo)).ConfigureAwait(false);
-            if (attacker is IWorldObserver observer)
-            {
-                await observer.InvokeViewPlugInAsync<IShowHitPlugIn>(p => p.ShowHitAsync(this, hitInfo)).ConfigureAwait(
-                    false);
-            }
-
+            await this.ShowMissAsync(attacker, hitInfo).ConfigureAwait(false);
             return hitInfo;
         }
 
@@ -243,7 +221,9 @@ public partial class Player
     /// <inheritdoc/>
     public ValueTask ApplyBleedingDamageAsync(IAttacker initialAttacker, uint damage)
     {
-        return this.HitAsync(this.GetHitInfo(damage, DamageAttributes.Undefined, initialAttacker), initialAttacker,
+        return this.HitAsync(
+            this.GetHitInfo(damage, DamageAttributes.Undefined, initialAttacker),
+            initialAttacker,
             null);
     }
 
@@ -281,32 +261,26 @@ public partial class Player
         }
     }
 
-    private bool TryConsumeForSkill(SkillEntry skillEntry)
+    /// <summary>
+    /// Atomically claims the channeled skill slot if no channeled skill is currently active.
+    /// </summary>
+    /// <param name="cancellationTokenSource">The token source for the new skill.</param>
+    /// <returns><see langword="true"/> if the slot was claimed; otherwise, <see langword="false"/>.</returns>
+    internal bool TryClaimSkillCancelTokenSource(SkillCancellationTokenSource cancellationTokenSource)
     {
-        if (skillEntry.Skill is not { } skill || this.Attributes is not { } attributes)
-        {
-            return false;
-        }
+        return Interlocked.CompareExchange(ref this._skillCancelTokenSource, cancellationTokenSource, null) is null;
+    }
 
-        var now = Environment.TickCount64;
-        if ((skill.CooldownSeconds > 0 && this._skillCooldowns.GetValueOrDefault(skill.Number) > now)
-            || skill.Requirements.Any(r => r.MinimumValue > attributes[r.Attribute])
-            || skill.ConsumeRequirements.Any(r => this.GetRequiredValue(r, skillEntry) > attributes[r.Attribute]))
+    /// <summary>
+    /// Atomically releases and disposes the channeled skill token source if it still matches <paramref name="expected"/>.
+    /// </summary>
+    /// <param name="expected">The expected token source owned by the caller.</param>
+    internal void ReleaseSkillCancelTokenSource(SkillCancellationTokenSource expected)
+    {
+        if (ReferenceEquals(Interlocked.CompareExchange(ref this._skillCancelTokenSource, null, expected), expected))
         {
-            return false;
+            expected.Dispose();
         }
-
-        foreach (var requirement in skill.ConsumeRequirements)
-        {
-            attributes[requirement.Attribute] -= this.GetRequiredValue(requirement, skillEntry);
-        }
-
-        if (skill.CooldownSeconds > 0)
-        {
-            this._skillCooldowns[skill.Number] = now + (skill.CooldownSeconds * 1000L);
-        }
-
-        return true;
     }
 
     /// <summary>
@@ -363,8 +337,9 @@ public partial class Player
 
         this._selectedCharacter.StateRemainingSeconds += (int)TimeSpan.FromHours(1).TotalSeconds;
         this._selectedCharacter.PlayerKillCount += 1;
-        await this.ForEachWorldObserverAsync<IUpdateCharacterHeroStatePlugIn>(o => o.UpdateCharacterHeroStateAsync(
-            this), true).ConfigureAwait(false);
+        await this.ForEachWorldObserverAsync<IUpdateCharacterHeroStatePlugIn>(
+            o => o.UpdateCharacterHeroStateAsync(this),
+            true).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -375,6 +350,44 @@ public partial class Player
     {
         this._respawnAfterDeathCts?.Dispose();
         this._respawnAfterDeathCts = null;
+    }
+
+    private async ValueTask ShowMissAsync(IAttacker attacker, HitInfo hitInfo)
+    {
+        await this.InvokeViewPlugInAsync<IShowHitPlugIn>(p => p.ShowHitAsync(this, hitInfo)).ConfigureAwait(false);
+        if (attacker is IWorldObserver observer)
+        {
+            await observer.InvokeViewPlugInAsync<IShowHitPlugIn>(p => p.ShowHitAsync(this, hitInfo))
+                .ConfigureAwait(false);
+        }
+    }
+
+    private bool TryConsumeForSkill(SkillEntry skillEntry)
+    {
+        if (skillEntry.Skill is not { } skill || this.Attributes is not { } attributes)
+        {
+            return false;
+        }
+
+        var now = Environment.TickCount64;
+        if ((skill.CooldownSeconds > 0 && this._skillCooldowns.GetValueOrDefault(skill.Number) > now)
+            || skill.Requirements.Any(r => r.MinimumValue > attributes[r.Attribute])
+            || skill.ConsumeRequirements.Any(r => this.GetRequiredValue(r, skillEntry) > attributes[r.Attribute]))
+        {
+            return false;
+        }
+
+        foreach (var requirement in skill.ConsumeRequirements)
+        {
+            attributes[requirement.Attribute] -= this.GetRequiredValue(requirement, skillEntry);
+        }
+
+        if (skill.CooldownSeconds > 0)
+        {
+            this._skillCooldowns[skill.Number] = now + (skill.CooldownSeconds * 1000L);
+        }
+
+        return true;
     }
 
     private async ValueTask HitAsync(HitInfo hitInfo, IAttacker attacker, Skill? skill, bool? isFinalStreakHit = null)
@@ -411,7 +424,9 @@ public partial class Player
                 false);
         }
 
-        this.GameContext.PlugInManager.GetPlugInPoint<IAttackableGotHitPlugIn>()?.AttackableGotHit(this, attacker,
+        this.GameContext.PlugInManager.GetPlugInPoint<IAttackableGotHitPlugIn>()?.AttackableGotHit(
+            this,
+            attacker,
             hitInfo);
 
         if (this.Attributes[Stats.CurrentHealth] < 1)
@@ -421,7 +436,6 @@ public partial class Player
         }
 
         this.ScheduleHitReflection(hitInfo, attacker);
-
     }
 
     private async ValueTask OnDeathAsync(IAttacker? killer)
@@ -494,16 +508,21 @@ public partial class Player
     /// </summary>
     private async ValueTask RespawnOfDuelPartnerIfInDuelAsync()
     {
-        if (this.DuelRoom is { State: DuelState.DuelStarted } duelRoom
-            && duelRoom.IsDuelist(this)
-            && (duelRoom.Requester == this ? duelRoom.Opponent : duelRoom.Requester) is { IsAlive: true,
-                CurrentMap: not null } duelPartner
-            && duelRoom.GetSpawnGate(duelPartner) is { } partnerSpawnGate)
+        if (this.DuelRoom is not { State: DuelState.DuelStarted } duelRoom || !duelRoom.IsDuelist(this))
         {
-            duelPartner.IsAlive = false; // Avoid ending the duel...
-            duelPartner.SetReclaimableAttributesToMaximum();
-            await duelPartner.RespawnAtAsync(partnerSpawnGate).ConfigureAwait(false);
+            return;
         }
+
+        var duelPartner = duelRoom.Requester == this ? duelRoom.Opponent : duelRoom.Requester;
+        if (duelPartner is not { IsAlive: true, CurrentMap: not null }
+            || duelRoom.GetSpawnGate(duelPartner) is not { } partnerSpawnGate)
+        {
+            return;
+        }
+
+        duelPartner.IsAlive = false; // Avoid ending the duel...
+        duelPartner.SetReclaimableAttributesToMaximum();
+        await duelPartner.RespawnAtAsync(partnerSpawnGate).ConfigureAwait(false);
     }
 
     private SkillComboDefinition? DetermineComboDefinition()

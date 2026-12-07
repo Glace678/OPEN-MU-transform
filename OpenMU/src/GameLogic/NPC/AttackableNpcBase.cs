@@ -1,4 +1,4 @@
-﻿// <copyright file="AttackableNpcBase.cs" company="MUnique">
+// <copyright file="AttackableNpcBase.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -17,7 +17,7 @@ using MUnique.OpenMU.PlugIns;
 /// <summary>
 /// An abstract base class for an <see cref="IAttackable"/> <see cref="NonPlayerCharacter"/>.
 /// </summary>
-public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
+public abstract partial class AttackableNpcBase : NonPlayerCharacter, IAttackable
 {
     private const byte MaximumDropDistance = 2;
 
@@ -27,14 +27,6 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
     private readonly List<IDisposable> _registrations = new();
 
     private CancellationTokenSource? _respawnCancellation;
-
-    internal void CancelRespawn()
-    {
-        if (Interlocked.Exchange(ref this._respawnCancellation, null) is { } previous)
-        {
-            _ = previous.CancelAsync();
-        }
-    }
 
     private int _health;
     private int _isAlive;
@@ -48,8 +40,13 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
     /// <param name="eventStateProvider">The event state provider.</param>
     /// <param name="dropGenerator">The drop generator.</param>
     /// <param name="plugInManager">The plug in manager.</param>
-    protected AttackableNpcBase(MonsterSpawnArea spawnInfo, MonsterDefinition stats, GameMap map,
-        IEventStateProvider? eventStateProvider, IDropGenerator dropGenerator, PlugInManager plugInManager)
+    protected AttackableNpcBase(
+        MonsterSpawnArea spawnInfo,
+        MonsterDefinition stats,
+        GameMap map,
+        IEventStateProvider? eventStateProvider,
+        IDropGenerator dropGenerator,
+        PlugInManager plugInManager)
         : base(spawnInfo, stats, map)
     {
         this._eventStateProvider = eventStateProvider;
@@ -103,19 +100,6 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
         }
     }
 
-    internal bool SetMapPosition(Point value)
-    {
-        if (base.Position == value)
-        {
-            return false;
-        }
-
-        base.Position = value;
-        return true;
-    }
-
-    internal void NotifyMapPosition() => this._plugInManager?.GetPlugInPoint<IAttackableMovedPlugIn>()?.AttackableMoved(this);
-
     /// <summary>
     /// Gets or sets the current health.
     /// </summary>
@@ -136,8 +120,12 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
                                       ?? false));
 
     /// <inheritdoc />
-    public async ValueTask<HitInfo?> AttackByAsync(IAttacker attacker, SkillEntry? skill, bool isCombo,
-        double damageFactor = 1.0, bool? isFinalStreakHit = null)
+    public async ValueTask<HitInfo?> AttackByAsync(
+        IAttacker attacker,
+        SkillEntry? skill,
+        bool isCombo,
+        double damageFactor = 1.0,
+        bool? isFinalStreakHit = null)
     {
         if (this.Definition.ObjectKind == NpcObjectKind.Guard
             || this.IsAttackBlockedBySafezone(attacker)
@@ -222,6 +210,32 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
     {
         this._registrations.Add(disposable);
     }
+
+    /// <summary>Cancels a pending respawn without reopening its scheduling window.</summary>
+    internal void CancelRespawn()
+    {
+        if (Interlocked.Exchange(ref this._respawnCancellation, null) is { } previous)
+        {
+            _ = previous.CancelAsync();
+        }
+    }
+
+    /// <summary>Updates the map position without notifying observers.</summary>
+    /// <param name="value">The target position.</param>
+    /// <returns>Whether the position changed.</returns>
+    internal bool SetMapPosition(Point value)
+    {
+        if (base.Position == value)
+        {
+            return false;
+        }
+
+        base.Position = value;
+        return true;
+    }
+
+    /// <summary>Publishes the current position to movement observers.</summary>
+    internal void NotifyMapPosition() => this._plugInManager?.GetPlugInPoint<IAttackableMovedPlugIn>()?.AttackableMoved(this);
 
     /// <inheritdoc/>
     protected override void Dispose(bool managed)
@@ -368,61 +382,6 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
         }
     }
 
-    /// <summary>
-    /// Called when this instance died.
-    /// </summary>
-    /// <param name="attacker">The attacker which killed this instance.</param>
-    protected virtual async ValueTask OnDeathAsync(IAttacker attacker)
-    {
-        await this.ForEachWorldObserverAsync<IObjectGotKilledPlugIn>(p => p.ObjectGotKilledAsync(this, attacker), true)
-            .ConfigureAwait(false);
-
-        var player = this.GetHitNotificationTarget(attacker);
-        if (player is { })
-        {
-            var characterAtKill = player.SelectedCharacter;
-            var experienceShares = player.Party is { } party
-                ? await party.DistributeExperienceAfterKillAsync(this, player).ConfigureAwait(false)
-                : [new ExperienceShare(player, await player.AddExpAfterKillAsync(this).ConfigureAwait(false))];
-            if (attacker == player)
-            {
-                await player.AfterKilledMonsterAsync().ConfigureAwait(false);
-            }
-
-            if (player.GameContext.PlugInManager.GetPlugInPoint<IAttackableGotKilledPlugIn>() is { } plugInPoint)
-            {
-                await plugInPoint.AttackableGotKilledAsync(this, attacker).ConfigureAwait(false);
-            }
-
-            if (!this.IsSummonedMonster && player.SelectedCharacter is { } selectedCharacter)
-            {
-                if (selectedCharacter.State > HeroState.Normal)
-                {
-                    selectedCharacter.StateRemainingSeconds -= (int)this.Attributes[Stats.Level];
-                }
-
-                var campaignZen = this.CampaignZen;
-                if (campaignZen > 0 && ReferenceEquals(characterAtKill, selectedCharacter) && player.CurrentMap == this.CurrentMap)
-                {
-                    if (player.Party is { } lootParty)
-                    {
-                        var eligible = experienceShares.Where(s => lootParty.IsEligibleForMoney(s.Player, player)).ToArray();
-                        var tide = (player.GameContext as GameContext)?.GetSoloTidesLocalTide(this.CurrentMap.Id) ?? 0;
-                        var pool = SoloTidesPopulation.GetSharedZenPool(campaignZen, eligible.Length, tide);
-                        var shares = MoneyDistribution.CreateShares(pool, eligible);
-                        _ = MoneyDistribution.TryPayExactShares(shares, recipient => lootParty.IsEligibleForMoney(recipient, player));
-                    }
-                    else
-                    {
-                        _ = MoneyDistribution.TryPayExact(player, campaignZen);
-                    }
-                }
-
-                _ = this.DropItemDelayedAsync(player, experienceShares); // don't wait for completion.
-            }
-        }
-    }
-
     private void ScheduleRespawn(IAttacker attacker)
     {
         var respawnDelay = this.Definition.RespawnDelay;
@@ -517,85 +476,6 @@ public abstract class AttackableNpcBase : NonPlayerCharacter, IAttackable
 
                 return false;
             }
-        }
-    }
-
-    private async ValueTask HandleMoneyDropAsync(uint amount, Player killer, IReadOnlyList<ExperienceShare> experienceShares)
-    {
-        // Each player gets the part of the money which matches the experience they gained from the kill,
-        // so that money follows the same distribution as the experience it is derived from.
-        var shares = MoneyDistribution.CreateShares(amount, experienceShares);
-
-        // We don't drop money in Devil Square, etc.
-        var shouldDropMoney = killer.GameContext.Configuration.ShouldDropMoney && killer.CurrentMiniGame is null;
-        if (!shouldDropMoney)
-        {
-            if (killer.Party is { } party)
-            {
-                await party.DistributeMoneyAfterKillAsync(this, killer, shares).ConfigureAwait(false);
-            }
-            else
-            {
-                _ = MoneyDistribution.TryPay(killer, amount);
-            }
-
-            return;
-        }
-
-        var droppedMoney = new DroppedMoney(amount, this.Position, this.CurrentMap, shares);
-        await this.CurrentMap.AddAsync(droppedMoney).ConfigureAwait(false);
-    }
-
-    private async ValueTask DropItemAsync(IReadOnlyList<ExperienceShare> experienceShares, Player killer)
-    {
-        var exp = 0;
-        foreach (var share in experienceShares)
-        {
-            exp += share.Experience;
-        }
-
-        var (generatedItems, droppedMoney) = await this._dropGenerator.GenerateItemDropsAsync(this.Definition, exp,
-            killer).ConfigureAwait(false);
-        if (this.CampaignZen > 0)
-        {
-            // The kill already paid the stable Zen pool. Preserve all item and quest rolls.
-            droppedMoney = null;
-        }
-        else if (droppedMoney > 0)
-        {
-            await this.HandleMoneyDropAsync(droppedMoney.Value, killer, experienceShares).ConfigureAwait(false);
-        }
-
-        var firstItem = !droppedMoney.HasValue;
-        foreach (var item in generatedItems)
-        {
-            Point dropCoordinates;
-            if (firstItem)
-            {
-                dropCoordinates = this.Position;
-                firstItem = false;
-            }
-            else
-            {
-                dropCoordinates = this.CurrentMap.Terrain.GetRandomCoordinate(this.Position, MaximumDropDistance);
-            }
-
-            var owners = killer.Party?.PartyList.AsEnumerable() ?? killer.GetAsEnumerable();
-            var droppedItem = new DroppedItem(item, dropCoordinates, this.CurrentMap, null, owners);
-            await this.CurrentMap.AddAsync(droppedItem).ConfigureAwait(false);
-        }
-    }
-
-    private async ValueTask DropItemDelayedAsync(Player player, IReadOnlyList<ExperienceShare> experienceShares)
-    {
-        try
-        {
-            await Task.Delay(1000).ConfigureAwait(false);
-            await this.DropItemAsync(experienceShares, player).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            player.Logger.LogDebug(ex, "Dropping an item failed after killing '{this}': {ex}", this, ex);
         }
     }
 }

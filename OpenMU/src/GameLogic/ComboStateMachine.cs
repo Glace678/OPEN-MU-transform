@@ -1,7 +1,11 @@
-﻿// <copyright file="ComboStateMachine.cs" company="MUnique">
+// <copyright file="ComboStateMachine.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// Purpose: Advance configured skill chains and enforce their time windows.
+// Entry: Create and RegisterSkillAsync.
+// Collaborators: StateMachine, SkillComboDefinition and the selected clock.
+// Invariant: A completed or expired chain starts again at its initial state.
 namespace MUnique.OpenMU.GameLogic;
 
 using System.Collections.Concurrent;
@@ -9,13 +13,15 @@ using System.Diagnostics;
 
 /// <summary>
 /// A state machine which is dynamically built, based on a <see cref="SkillComboDefinition"/>.
-/// For creation, use the factory method <see cref="Create"/>.
+/// For creation, use the factory method <see cref="Create(SkillComboDefinition)"/>.
 /// </summary>
 public sealed class ComboStateMachine : StateMachine
 {
-    private static readonly ConcurrentDictionary<SkillComboDefinition, (ComboState Inital, ComboState Final)> StateCache = new();
+    private static readonly ConcurrentDictionary<SkillComboDefinition, (ComboState Initial, ComboState Final)>
+        StateCache = new();
 
     private readonly TimeSpan _maximumCompletionTime;
+    private readonly TimeProvider _timeProvider;
     private DateTime _lastStartedCombo;
 
     /// <summary>
@@ -24,10 +30,16 @@ public sealed class ComboStateMachine : StateMachine
     /// <param name="initial">The initial state.</param>
     /// <param name="final">The final state.</param>
     /// <param name="maximumCompletionTime">The maximum completion time for combos.</param>
-    private ComboStateMachine(ComboState initial, ComboState final, TimeSpan maximumCompletionTime)
+    /// <param name="timeProvider">The clock used to time the combo.</param>
+    private ComboStateMachine(
+        ComboState initial,
+        ComboState final,
+        TimeSpan maximumCompletionTime,
+        TimeProvider timeProvider)
         : base(initial)
     {
         this._maximumCompletionTime = maximumCompletionTime;
+        this._timeProvider = timeProvider;
         this.InitialState = initial;
         this.FinalState = final;
     }
@@ -50,9 +62,17 @@ public sealed class ComboStateMachine : StateMachine
     /// <param name="comboDefinition">The combo definition.</param>
     /// <returns>The created <see cref="ComboStateMachine"/>.</returns>.
     public static ComboStateMachine Create(SkillComboDefinition comboDefinition)
+        => Create(comboDefinition, TimeProvider.System);
+
+    /// <summary>Creates a combo state machine with an explicit clock.</summary>
+    /// <param name="comboDefinition">The combo definition.</param>
+    /// <param name="timeProvider">The clock whose UTC time defines skill windows.</param>
+    /// <returns>The state machine.</returns>
+    public static ComboStateMachine Create(SkillComboDefinition comboDefinition, TimeProvider timeProvider)
     {
+        ArgumentNullException.ThrowIfNull(timeProvider);
         var states = GetOrCreateStates(comboDefinition);
-        return new ComboStateMachine(states.Initial, states.Final, comboDefinition.MaximumCompletionTime);
+        return new ComboStateMachine(states.Initial, states.Final, comboDefinition.MaximumCompletionTime, timeProvider);
     }
 
     /// <summary>
@@ -62,14 +82,13 @@ public sealed class ComboStateMachine : StateMachine
     /// <returns><see langword="true"/>, if the combo completed; otherwise, <see langword="false"/>.</returns>
     public async ValueTask<bool> RegisterSkillAsync(Skill skill)
     {
-        if (DateTime.UtcNow - this._lastStartedCombo > this._maximumCompletionTime)
+        if (this._timeProvider.GetUtcNow().UtcDateTime - this._lastStartedCombo > this._maximumCompletionTime)
         {
             // If it took to long, reset to initial state.
             await this.TryAdvanceToAsync(this.InitialState).ConfigureAwait(false);
         }
 
-        var nextPossibleSkillState = this.CurrentState?.PossibleTransitions?.OfType<ComboState>()
-            .FirstOrDefault(t => t.RequiredSkill == skill.GetBaseSkill());
+        var nextPossibleSkillState = this.FindSkillTransition(skill.GetBaseSkill());
         if (nextPossibleSkillState is null)
         {
             // If it's the wrong skill, reset to initial state.
@@ -79,7 +98,7 @@ public sealed class ComboStateMachine : StateMachine
 
         if (this.CurrentState == this.InitialState)
         {
-            this._lastStartedCombo = DateTime.UtcNow;
+            this._lastStartedCombo = this._timeProvider.GetUtcNow().UtcDateTime;
         }
 
         await this.TryAdvanceToAsync(nextPossibleSkillState).ConfigureAwait(false);
@@ -101,8 +120,8 @@ public sealed class ComboStateMachine : StateMachine
 
     private static (ComboState Initial, ComboState Final) BuildStates(SkillComboDefinition comboDefinition)
     {
-        var initialState = new ComboState(Guid.NewGuid(), null) { Name = "Initial", PossibleTransitions = new List<State>() };
-        var finalState = new ComboState(Guid.NewGuid(), null) { Name = "Finished", PossibleTransitions = new List<State> { initialState } };
+        var initialState = new ComboState(Guid.NewGuid(), null) { Name = "Initial", PossibleTransitions = [] };
+        var finalState = new ComboState(Guid.NewGuid(), null) { Name = "Finished", PossibleTransitions = [initialState] };
 
         var statesPerStep = new Dictionary<int, List<State>>();
         foreach (var groupedSteps in comboDefinition.Steps.GroupBy(s => s.Order).OrderByDescending(s => s.Key))
@@ -149,5 +168,23 @@ public sealed class ComboStateMachine : StateMachine
         }
 
         return (initialState, finalState);
+    }
+
+    private ComboState? FindSkillTransition(Skill baseSkill)
+    {
+        if (this.CurrentState?.PossibleTransitions is not { } transitions)
+        {
+            return null;
+        }
+
+        foreach (var state in transitions)
+        {
+            if (state is ComboState comboState && comboState.RequiredSkill == baseSkill)
+            {
+                return comboState;
+            }
+        }
+
+        return null;
     }
 }

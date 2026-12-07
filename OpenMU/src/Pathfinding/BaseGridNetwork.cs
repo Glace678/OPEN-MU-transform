@@ -52,6 +52,9 @@ public abstract class BaseGridNetwork : INetwork
         this._numberOfDirections = allowDiagonals ? 8 : 4;
     }
 
+    /// <summary>Gets the configured number of neighbor directions.</summary>
+    internal int DirectionCount => this._numberOfDirections;
+
     /// <inheritdoc/>
     public virtual bool Prepare(Point start, Point end, byte[,] grid, bool includeSafezone)
     {
@@ -77,16 +80,27 @@ public abstract class BaseGridNetwork : INetwork
         }
     }
 
-    internal int DirectionCount => this._numberOfDirections;
+    /// <inheritdoc />
+    public abstract Node? GetNodeAt(Point position);
 
+    /// <summary>Checks whether the point belongs to the prepared grid.</summary>
+    /// <param name="p">The target point.</param>
+    /// <returns>Whether the point is within the prepared bounds.</returns>
     internal bool Contains(Point p) => this.IsWithinBounds(p.X, p.Y);
 
+    /// <summary>Reads movement cost at a validated grid point.</summary>
+    /// <param name="p">A point within the prepared grid.</param>
+    /// <returns>The movement cost or zero if the point is blocked.</returns>
     internal int CostAt(Point p)
     {
         var value = this._grid![p.X, p.Y];
         return !this._includeSafezone && (value & SafezoneBitFlag) != 0 ? 0 : value & CostBitMask;
     }
 
+    /// <summary>Updates an adjacent node only when the tentative cost improves it.</summary>
+    /// <param name="node">The current path node.</param>
+    /// <param name="direction">A configured neighbor direction index.</param>
+    /// <returns>The improved node, or null if it could not be relaxed.</returns>
     internal Node? TryRelax(Node node, int direction)
     {
         int x = node.X + DirectionOffsetsX[direction], y = node.Y + DirectionOffsetsY[direction];
@@ -97,7 +111,7 @@ public abstract class BaseGridNetwork : INetwork
 
         var p = new Point((byte)x, (byte)y);
         int cost = this.CostAt(p);
-        if (cost == UnreachableGridNodeValue || this.GetNodeAt(p) is not { } next || next.Status == NodeStatus.Closed)
+        if (cost == UnreachableGridNodeValue || this.GetNodeAtValidated(p) is not { } next || next.Status == NodeStatus.Closed)
         {
             return null;
         }
@@ -113,6 +127,9 @@ public abstract class BaseGridNetwork : INetwork
     }
 
     /// <summary>Advance the lazy reset stamp. A wrap performs a single full reset.</summary>
+    /// <param name="current">The current search stamp.</param>
+    /// <param name="nodes">The pool to reset on wrap.</param>
+    /// <returns>The stamp for the next search.</returns>
     protected static uint NextGeneration(uint current, Node?[] nodes)
     {
         if (current == uint.MaxValue)
@@ -125,6 +142,10 @@ public abstract class BaseGridNetwork : INetwork
     }
 
     /// <summary>Reuse the slot at a new generation or segment offset.</summary>
+    /// <param name="slot">The retained node slot.</param>
+    /// <param name="position">The concrete point represented by the slot.</param>
+    /// <param name="generation">The current search stamp.</param>
+    /// <returns>The initialized, retained node.</returns>
     protected static Node Touch(ref Node? slot, Point position, uint generation)
     {
         var node = slot ??= new Node();
@@ -139,8 +160,12 @@ public abstract class BaseGridNetwork : INetwork
         return node;
     }
 
-    /// <inheritdoc />
-    public abstract Node? GetNodeAt(Point position);
+    /// <summary>
+    /// Gets the node at a coordinate already accepted by <see cref="IsWithinBounds"/>.
+    /// </summary>
+    /// <param name="position">An in-bounds coordinate.</param>
+    /// <returns>The corresponding node, if any.</returns>
+    protected virtual Node? GetNodeAtValidated(Point position) => this.GetNodeAt(position);
 
     /// <summary>
     /// Determines whether the coordinates are within bounds of this network.

@@ -14,9 +14,9 @@ using System.Numerics;
 public sealed class ScopedGridNetwork : BaseGridNetwork
 {
     private readonly Node?[] _gridNodes;
-    private uint _generation = 1;
     private readonly byte _maximumSegmentSideLength;
     private readonly byte _minimumSegmentSideLength;
+    private uint _generation = 1;
     private int _bitsPerCoordinate;
     private byte _actualSegmentSideLength;
 
@@ -36,13 +36,15 @@ public sealed class ScopedGridNetwork : BaseGridNetwork
     {
         if (minimumSegmentSideLength == 0 || !BitOperations.IsPow2(minimumSegmentSideLength))
         {
-            throw new ArgumentOutOfRangeException(nameof(minimumSegmentSideLength),
+            throw new ArgumentOutOfRangeException(
+                nameof(minimumSegmentSideLength),
                 "Minimum segment side length must be a non-zero power of 2.");
         }
 
         if (maximumSegmentSideLength < minimumSegmentSideLength || !BitOperations.IsPow2(maximumSegmentSideLength))
         {
-            throw new ArgumentOutOfRangeException(nameof(maximumSegmentSideLength),
+            throw new ArgumentOutOfRangeException(
+                nameof(maximumSegmentSideLength),
                 "Maximum segment side length must be a power of 2 and greater than or equal to minimumSegmentSideLength.");
         }
 
@@ -81,6 +83,7 @@ public sealed class ScopedGridNetwork : BaseGridNetwork
         }
 
         this._bitsPerCoordinate = BitOperations.Log2(this._actualSegmentSideLength);
+
         // Centre the inclusive [min,max] interval, not two separately truncated half-coordinates.
         var offsetX = GetOffset(Math.Min(start.X, end.X), diffX, grid.GetLength(0));
         var offsetY = GetOffset(Math.Min(start.Y, end.Y), diffY, grid.GetLength(1));
@@ -104,6 +107,15 @@ public sealed class ScopedGridNetwork : BaseGridNetwork
                && y >= this._segmentOffset.Y
                && x < this._segmentOffset.X + this._actualSegmentSideLength
                && y < this._segmentOffset.Y + this._actualSegmentSideLength;
+    }
+
+    /// <inheritdoc/>
+    protected override Node GetNodeAtValidated(Point position)
+    {
+        var offsetX = position.X - this._segmentOffset.X;
+        var offsetY = position.Y - this._segmentOffset.Y;
+        var nodeIndex = (offsetY << this._bitsPerCoordinate) + offsetX;
+        return Touch(ref this._gridNodes[nodeIndex], position, this._generation);
     }
 
     private int GetIndexOfPoint(int x, int y)

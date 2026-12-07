@@ -9,6 +9,7 @@ using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.DataModel.Configuration.Items;
 using MUnique.OpenMU.GameLogic.Attributes;
 using MUnique.OpenMU.Persistence;
+using BasicItem = MUnique.OpenMU.Persistence.BasicModel.Item;
 
 /// <summary>
 /// Extension methods for <see cref="Item"/>.
@@ -92,7 +93,21 @@ public static class ItemExtensions
     /// </returns>
     public static bool IsAncient(this Item item)
     {
-        return item.ItemSetGroups.Any(itemSet => itemSet.AncientSetDiscriminator > 0);
+        if (item.GetType() != typeof(BasicItem)
+            || ((BasicItem)item).RawItemSetGroups is not IReadOnlyList<ItemOfItemSet> indexed)
+        {
+            return item.ItemSetGroups.Any(itemSet => itemSet.AncientSetDiscriminator > 0);
+        }
+
+        for (var index = 0; index < indexed.Count; index++)
+        {
+            if (indexed[index].AncientSetDiscriminator > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -104,7 +119,20 @@ public static class ItemExtensions
     /// </returns>
     public static bool IsExcellent(this Item item)
     {
-        return item.ItemOptions.Any(link => link.ItemOption?.OptionType == ItemOptionTypes.Excellent);
+        if (ItemOptionSummary.GetPlainOptions(item) is not { } indexed)
+        {
+            return item.ItemOptions.Any(link => link.ItemOption?.OptionType == ItemOptionTypes.Excellent);
+        }
+
+        for (var index = 0; index < indexed.Count; index++)
+        {
+            if (indexed[index].ItemOption?.OptionType == ItemOptionTypes.Excellent)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -425,7 +453,9 @@ public static class ItemExtensions
     /// <param name="persistenceContext">The persistence context where the object should be added.</param>
     /// <param name="gameConfiguration">The game configuration.</param>
     /// <returns>A persistent instance of the given <see cref="ItemAppearance"/>.</returns>
-    public static ItemAppearance MakePersistent(this ItemAppearance itemAppearance, IContext persistenceContext,
+    public static ItemAppearance MakePersistent(
+        this ItemAppearance itemAppearance,
+        IContext persistenceContext,
         GameConfiguration gameConfiguration)
     {
         var persistent = persistenceContext.CreateNew<ItemAppearance>();
