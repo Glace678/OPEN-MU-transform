@@ -77,20 +77,21 @@ TEST_CASE("CWin nonuniform keyboard viewport size keeps scene centering in devic
     CHECK(window.GetWidth() == 1480);
     CHECK(window.GetHeight() == 367);
     // CWin's integer device coordinates can truncate a half-pixel center.
-    CHECK(std::abs((window.GetXPos() + window.GetWidth() / 2) - 1440) <= 1);
-    CHECK(std::abs((window.GetYPos() + window.GetHeight() / 2) - 360) <= 1);
+    CHECK(std::abs(window.GetXPos() - (640 * g_fScreenRate_x - window.GetWidth()) / 2.0f) <= 1.0f);
+    CHECK(std::abs(window.GetYPos() - (480 * g_fScreenRate_y - window.GetHeight()) / 2.0f) <= 1.0f);
 }
 
 TEST_CASE("CWin recreation applies the new scale exactly once")
 {
-    ResolutionScope first(2.0f, 2.0f);
-    CWin            window;
-    window.Create(LoginWidth, LoginHeight, NoBackground);
-    CHECK(window.GetWidth() == LoginWidth * 2);
-
-    ResolutionScope second(3.0f, 3.0f);
-    window.Create(LoginWidth, LoginHeight, NoBackground);
-    CHECK(window.GetWidth() == LoginWidth * 3);
+    CWin window;
+    for (auto scale : std::array{POINT{1, 1}, POINT{4, 2}, POINT{2, 1}})
+    {
+        ResolutionScope resolution(float(scale.x), float(scale.y));
+        window.Create(LoginWidth, LoginHeight, NoBackground);
+        CHECK(window.GetWidth() == LoginWidth * scale.x);
+        CHECK(window.GetHeight() == LoginHeight * scale.y);
+        CHECK_FALSE(window.IsShow());
+    }
 }
 
 TEST_CASE("CWin Create and art size setters use the same device units")
@@ -101,13 +102,14 @@ TEST_CASE("CWin Create and art size setters use the same device units")
     window.SetSize(LoginWidth, LoginHeight);
     CHECK(window.GetWidth() == LoginWidth * 3);
     CHECK(window.GetHeight() == LoginHeight * 2);
-
-    window.SetSizeArt(LoginWidth, LoginHeight);
-    CHECK(window.GetWidth() == LoginWidth * 3);
+    window.SetSizeArt(400, 500, X);
+    CHECK(window.GetWidth() == 1200);
     CHECK(window.GetHeight() == LoginHeight * 2);
+    window.SetSizeArt(400, 500, Y);
+    CHECK(window.GetHeight() == 1000);
 }
 
-TEST_CASE("CWin description device height is converted before composing an art stack")
+TEST_CASE("CWin description device height is converted before composing an art size")
 {
     for (float scale : std::array{1.0f, 2.0f, 4.5f})
     {
@@ -118,8 +120,8 @@ TEST_CASE("CWin description device height is converted before composing an art s
         description.Create(512, DescriptionArtHeight, NoBackground);
         CWin serverList;
         serverList.Create(0, 0, NoBackground);
-        serverList.SetSizeArt(108 * 2 + 10, description.GetHeight() / g_fScreenRate_y + 2 + ButtonsArtHeight);
-        CHECK(serverList.GetHeight() == int((DescriptionArtHeight + 2 + ButtonsArtHeight) * scale));
+        serverList.SetSizeArt(446, ButtonsArtHeight + description.GetHeight() / scale);
+        CHECK(serverList.GetHeight() == int((ButtonsArtHeight + DescriptionArtHeight) * scale));
     }
 }
 

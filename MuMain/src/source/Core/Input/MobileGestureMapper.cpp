@@ -8,16 +8,16 @@ namespace Core::Input
 {
 namespace
 {
-constexpr std::uint64_t TapDurationMs       = 300;
-constexpr std::uint64_t DoubleTapWindowMs   = 330;
-constexpr float         TapTravel           = 0.04f;
-constexpr float         DoubleTapDistance   = 0.065f;
-constexpr float         SwipeStep           = 0.075f;
-constexpr float         PinchStep           = 0.055f;
-constexpr float         ThreeFingerSwipe    = 0.12f;
-constexpr float         PinchDominance      = 1.35f;
-constexpr float         PanAxisDominance    = 1.25f;
-constexpr float         AxisBreakoutRatio   = 1.50f;
+constexpr std::uint64_t TapDurationMs     = 300;
+constexpr std::uint64_t DoubleTapWindowMs = 330;
+constexpr float         TapTravel         = 0.04f;
+constexpr float         DoubleTapDistance = 0.065f;
+constexpr float         SwipeStep         = 0.075f;
+constexpr float         PinchStep         = 0.055f;
+constexpr float         ThreeFingerSwipe  = 0.12f;
+constexpr float         PinchDominance    = 1.35f;
+constexpr float         PanAxisDominance  = 1.25f;
+constexpr float         AxisBreakoutRatio = 1.50f;
 
 // Finger-motion events arrive one finger at a time, even for a simultaneous pan.
 constexpr std::uint64_t PairWindowMs = 28;
@@ -290,7 +290,8 @@ MobileGestureActions MobileGestureMapper::HandleUp(Finger& finger, const TouchSa
     {
         const bool wasTap = !finger.leftTapSlop && sample.timestampMs >= finger.downAtMs &&
                             sample.timestampMs - finger.downAtMs <= TapDurationMs;
-        const bool worldTap = m_sequenceAllowsWorld && wasTap && IsActionRegion(finger.startX) && IsActionRegion(finger.x);
+        const bool worldTap =
+            m_sequenceAllowsWorld && wasTap && IsActionRegion(finger.startX) && IsActionRegion(finger.x);
         if (m_mode == Mode::SingleLeft)
         {
             ReleaseActiveButton(actions, finger.x, finger.y);
@@ -361,19 +362,20 @@ void MobileGestureMapper::AppendMultiGestureAction(MobileGestureActions& actions
     const float absDy    = std::abs(dy);
     const float pan      = std::hypot(dx, dy);
 
-    const bool canPinch = absPinch >= PinchStep &&
-                          (m_multiAxis == MultiAxis::Pinch ? pan <= absPinch * AxisBreakoutRatio
-                                                           : absPinch >= pan * PinchDominance) &&
+    const bool pinchDominates =
+        m_multiAxis == MultiAxis::Pinch ? pan <= absPinch * AxisBreakoutRatio : absPinch >= pan * PinchDominance;
+    const bool canPinch = absPinch >= PinchStep && pinchDominates &&
                           (m_multiAxis == MultiAxis::None || m_multiAxis == MultiAxis::Pinch ||
                            absPinch > (std::max)(absDx, absDy) * AxisBreakoutRatio);
-    const bool canHorizontal = absDx >= SwipeStep &&
-                               (m_multiAxis == MultiAxis::HorizontalPan ? absDy <= absDx * AxisBreakoutRatio
-                                                                        : absDx >= absDy * PanAxisDominance && absDx > absPinch) &&
+    const bool horizontalDominates = m_multiAxis == MultiAxis::HorizontalPan
+                                         ? absDy <= absDx * AxisBreakoutRatio
+                                         : (absDx >= absDy * PanAxisDominance && absDx > absPinch);
+    const bool canHorizontal = absDx >= SwipeStep && horizontalDominates &&
                                (m_multiAxis != MultiAxis::VerticalPan || absDx > absDy * AxisBreakoutRatio) &&
                                (m_multiAxis != MultiAxis::Pinch || absDx > absPinch * AxisBreakoutRatio);
-    const bool canVertical = absDy >= SwipeStep &&
-                             (m_multiAxis == MultiAxis::VerticalPan ? absDx <= absDy * AxisBreakoutRatio
-                                                                    : absDy >= absDx * PanAxisDominance) &&
+    const bool verticalDominates = m_multiAxis == MultiAxis::VerticalPan ? absDx <= absDy * AxisBreakoutRatio
+                                                                         : absDy >= absDx * PanAxisDominance;
+    const bool canVertical = absDy >= SwipeStep && verticalDominates &&
                              (m_multiAxis != MultiAxis::HorizontalPan || absDy > absDx * AxisBreakoutRatio) &&
                              (m_multiAxis != MultiAxis::Pinch || absDy > absPinch * AxisBreakoutRatio);
 

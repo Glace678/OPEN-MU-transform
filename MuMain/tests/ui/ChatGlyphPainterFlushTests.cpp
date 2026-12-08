@@ -141,8 +141,8 @@ TEST_CASE("consecutive chat rows and trailing label updates never trample pendin
     using namespace UI::Chat;
     ResetPipelineState();
 
-    ChatRow rowA{L"Alice", L"Hello", 1, 80, BuildChatGlyphRun(L"AAAA", {14, false}, 64, 120, 18)};
-    ChatRow rowB{L"Bob", L"World", 1, 80, BuildChatGlyphRun(L"ZZZZ", {14, false}, 64, 120, 18)};
+    ChatRow rowA{L"Alice", L"Hello", 1, 80, 64, BuildChatGlyphRun(L"AAAA", {14, false}, 64, 120, 18)};
+    ChatRow rowB{L"Bob", L"World", 1, 80, 64, BuildChatGlyphRun(L"ZZZZ", {14, false}, 64, 120, 18)};
     REQUIRE(rowA.glyphs != nullptr);
     REQUIRE(rowB.glyphs != nullptr);
 
@@ -171,7 +171,7 @@ TEST_CASE("multi-slice wide chat row flushes between slices and after final slic
     ResetPipelineState();
 
     // 20 glyphs * 16 px = 320 px -> 2 slices (256 px + 64 px) sharing BITMAP_FONT (0,0).
-    ChatRow wide{L"System", L"WideAnnouncementLine", 1, 320,
+    ChatRow wide{L"System", L"WideAnnouncementLine", 1, 320, 320,
                  BuildChatGlyphRun(L"WWWWWWWWWWWWWWWWWWWW", {14, false}, 320, 340, 18)};
     REQUIRE(wide.glyphs != nullptr);
     REQUIRE(wide.glyphs->slices.size() == 2);
