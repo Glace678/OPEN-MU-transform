@@ -210,9 +210,9 @@ void VerifyTextureBatchCostGating()
 
 void VerifyFredAndCostumeClothStepping(vec34_t* bones)
 {
-    Models[MODEL_FRED].NumBones                           = 30;
-    Models[MODEL_PLAYER].NumBones                         = 50;
-    Models[MODEL_CURSEDTEMPLE_ILLUSION_PLAYER].NumBones   = 50;
+    Models[MODEL_FRED].NumBones                         = 30;
+    Models[MODEL_PLAYER].NumBones                       = 50;
+    Models[MODEL_CURSEDTEMPLE_ILLUSION_PLAYER].NumBones = 50;
 
     CHARACTER& fredActor           = CharactersClient[1];
     fredActor.Object.Live          = true;
@@ -238,17 +238,28 @@ void VerifyFredAndCostumeClothStepping(vec34_t* bones)
     auto*      illusionCloth = static_cast<CPhysicsCloth*>(illusionActor.Object.m_pCloth);
     const auto fredTick0     = fredCloth[0].GetSimulationTick();
     const auto illusionTick0 = illusionCloth[0].GetSimulationTick();
+    const int  tailVertex    = fredCloth[0].GetVerticesCount() - 1;
     vec3_t     posBefore{};
-    fredCloth[0].GetPosition(fredCloth[0].GetVerticesCount() - 1, &posBefore);
+    vec3_t     velBefore{};
+    fredCloth[0].GetSimulationState(tailVertex, posBefore, velBefore);
 
     WorldTime = 240.0;
     RunWorldAmbient();
     vec3_t posAfter{};
-    fredCloth[0].GetPosition(fredCloth[0].GetVerticesCount() - 1, &posAfter);
+    vec3_t velAfter{};
+    fredCloth[0].GetSimulationState(tailVertex, posAfter, velAfter);
     Require(fredCloth[0].GetSimulationTick() > fredTick0, "Fred cloth advances on 25 Hz fixed step");
     Require(illusionCloth[0].GetSimulationTick() > illusionTick0, "Illusion costume cloth advances on 25 Hz step");
     Require(posBefore[0] != posAfter[0] || posBefore[1] != posAfter[1] || posBefore[2] != posAfter[2],
-            "Fred cloth vertices displace during simulation step");
+            "Fred cloth simulation state displaces on 25 Hz step");
+
+    WorldTime = 260.0;
+    RunWorldAmbient();
+    vec3_t interpMid{};
+    fredCloth[0].GetPosition(tailVertex, &interpMid);
+    Require(fredCloth[0].GetSimulationTick() == fredTick0 + 1, "Sub-period frame does not advance physics tick");
+    Require(interpMid[0] != posBefore[0] || interpMid[1] != posBefore[1] || interpMid[2] != posBefore[2],
+            "Mid-period interpolated position reflects simulated cloth displacement");
 
     DeleteCloth(&fredActor, &fredActor.Object);
     DeleteCloth(nullptr, &illusionActor.Object);
