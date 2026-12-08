@@ -12,6 +12,7 @@ using MUnique.OpenMU.ConnectServer;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.Interfaces;
 using MUnique.OpenMU.Persistence;
+using MUnique.OpenMU.Web.AdminPanel.Services;
 
 /// <summary>
 /// A container which keeps all <see cref="Interfaces.IConnectServer"/>s in one <see cref="IHostedService"/>.
@@ -146,7 +147,6 @@ public class ConnectServerContainer
                 observer.RemoveObserver(connectServer);
             }
 
-            this._connectServers.Remove(connectServer);
             this._servers.Remove(connectServer);
             (connectServer as IDisposable)?.Dispose();
         }
