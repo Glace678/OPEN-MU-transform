@@ -252,7 +252,8 @@ internal sealed class Program : IDisposable, IAsyncDisposable
         {
             while (!exitToken.IsCancellationRequested && !program.IsStopping)
             {
-                await Task.Delay(100, exitToken).ConfigureAwait(false);\n                if (_systemConfiguration?.ReadConsoleInput is true)
+                await Task.Delay(100, exitToken).ConfigureAwait(false);
+                if (_systemConfiguration?.ReadConsoleInput is true)
                 {
                     await HandleConsoleInputAsync(exitCts, exitToken).ConfigureAwait(false);
                 }
