@@ -279,7 +279,7 @@ internal sealed class StoryPacketHandlerPlugIn : IPacketHandlerPlugIn
     private static bool CanPerformStage(RemotePlayer player, StorySession session, Guid heroId, string args) =>
         args is "nearby" or "party"
         && player.Party?.PartyMaster == player
-        && player.Account!.ChatBanUntil <= DateTime.UtcNow
+        && !(player.Account!.ChatBanUntil > DateTime.UtcNow)
         && session.TryStage(heroId, false);
 
     private static async Task ExecuteQueuedTurnAsync(QueuedTurnContext ctx)
@@ -363,7 +363,7 @@ internal sealed class StoryPacketHandlerPlugIn : IPacketHandlerPlugIn
         }
     }
 
-    private static Task AwardSealRewardsAsync(RemotePlayer player, int awardedSeals, CancellationToken ct) =>
+    private static ValueTask AwardSealRewardsAsync(RemotePlayer player, int awardedSeals, CancellationToken ct) =>
         player.RunPersistenceExclusiveAsync(
             async () =>
             {

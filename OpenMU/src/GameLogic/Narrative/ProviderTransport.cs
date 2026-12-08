@@ -137,7 +137,7 @@ public sealed class ProviderTransport(HttpClient http)
         TimeSpan? retryAfter = null;
         if (response.Headers.RetryAfter is { } header)
         {
-            var raw = header.Delta ?? (header.Date.HasValue ? header.Date.Value - DateTimeOffset.UtcNow : null);
+            var raw = header.Delta ?? (header.Date - DateTimeOffset.UtcNow);
             if (raw.HasValue && raw.Value > TimeSpan.Zero)
             {
                 var clampedSeconds = Math.Clamp(raw.Value.TotalSeconds, 1.0, 300.0);
