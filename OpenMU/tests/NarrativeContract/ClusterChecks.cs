@@ -15,6 +15,15 @@ internal static class ClusterChecks
         w.Witnesses.Meet(v);
         w.Witnesses.WriteLetter(v,Ana,"secret-first"); w.Witnesses.WriteLetter(v,Beren,"secret-second");
         var a=StoryDirector.Step(w,v,"scene"); var a2=a with { Speaker="other", Evidence=["unrelated history"] };
+        var shared = PromptBook.Build(w,v,a,"first input",65536,"shared",4096)!;
+        var anotherWorld = new WorldChronicle { Lore = "The vanished ocean returns." };
+        var other = PromptBook.Build(anotherWorld,v with { Now=v.Now.AddYears(1) },a2,"next input",
+            65536,"shared",4096)!;
+        Check(shared.Tier=="shared" && shared.Prefix==other.Prefix && shared.Hash==other.Hash &&
+            shared.Suffix!=other.Suffix && !shared.Prefix.Contains("secret-first"),
+            "Shared reference is identical across worlds, private input, events and time");
+        var constrained=PromptBook.Build(w,v,a,"short input",8192,"shared",4096)!;
+        Check(constrained.Tier!="shared","Small context never claims a threshold it could not fit");
         var p=PromptBook.Build(w,v,a,"你从哪来",4096)!; var q=PromptBook.Build(w,v with { Now=v.Now.AddDays(2), Character=Guid.NewGuid(), Neighbours=["1","2"] },a2,"different input",4096)!;
         Check(p.Hash==q.Hash && Encoding.UTF8.GetBytes(p.Prefix).SequenceEqual(Encoding.UTF8.GetBytes(q.Prefix)) && p.Suffix!=q.Suffix, "Stable prefix across roles, dictionary order, time and history");
         var huge=a with {Evidence=Enumerable.Repeat(new string('界',450),16).ToArray()};

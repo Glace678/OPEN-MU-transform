@@ -34,6 +34,9 @@ internal static class Program
             var turn = StoryDirector.Step(world,view,"inspect");
             foreach (var (profile,window) in new[] {("auto",8192),("compact",4096),("extended",32768)})
                 File.WriteAllText(target+"."+profile+".txt",PromptBook.Build(world,view,turn,"",window,profile)!.Prefix,new UTF8Encoding(false));
+            foreach (var n in new[] {1024,4096,8192})
+                File.WriteAllText(target+".shared"+n+".txt",
+                    PromptBook.Build(world,view,turn,"",65536,"shared",n)!.Prefix,new UTF8Encoding(false));
             return;
         }
 
@@ -124,9 +127,34 @@ internal static class Program
             var results=await Task.WhenAll(snapshots.Select(w=>Task.Run(()=>store.CommitAsync("one",1,w!,default))));
             Check(results.Count(x=>x)==1 && (await store.ReadAsync("one",default))!.Revision==2,"Exactly one CAS winner");
             Check(await new ChronicleStore(root).ReadAsync("two",default)==null,"Slots isolated across reopen");
-            var path=Directory.GetFiles(root,"*.json").Single(); File.WriteAllText(path,"{broken");
-            bool lost=false; try { await store.ReadAsync("one",default); } catch (System.Text.Json.JsonException) { lost=true; }
-            Check(lost && File.ReadAllText(path)=="{broken","No silent reset of damaged data");
+            var path=Directory.GetFiles(root,"*.json").Single();
+            var tampered = File.ReadAllText(path).Replace("\"Revision\":2", "\"Revision\":9", StringComparison.Ordinal);
+            File.WriteAllText(path, tampered);
+            Check((await store.ReadAsync("one",default))?.Revision == 1,"Valid JSON with stale SHA falls back");
+            File.WriteAllText(path,"{broken");
+            Check((await store.ReadAsync("one",default))?.Revision == 1,"Partial write recovers previous world");
+            File.WriteAllText(path,"{\"Revision\":9,\"Edition\":\"wrong type\"}");
+            Check((await store.ReadAsync("one",default))?.Revision == 1,"Typed legacy failure recovers previous world");
+            using (var typedExport = new MemoryStream())
+            {
+                Check(await store.ExportAsync("one",typedExport,default),"Typed failure exports the valid backup");
+                using var recovered = System.Text.Json.JsonDocument.Parse(typedExport.ToArray());
+                Check(recovered.RootElement.GetProperty("world").GetProperty("Revision").GetInt64() == 1,
+                    "Export never blesses an invalid legacy payload with a new checksum");
+            }
+
+            File.WriteAllText(path,"{\"Revision\":9,\"Heroes\":null}");
+            Check((await store.ReadAsync("one",default))?.Revision == 1,"Invalid null state also recovers");
+            using var export = new MemoryStream();
+            Check(await store.ExportAsync("one",export,default) && export.Length > 0,"Export covers verified recovery");
+            File.WriteAllBytes(path, export.ToArray());
+            Check((await store.ReadAsync("one",default))?.Revision == 1,"Export round trips");
+            File.WriteAllText(path+".previous","{broken");
+            File.WriteAllText(path,"{broken");
+            bool lost=false;
+            try { await store.ReadAsync("one",default); }
+            catch (Exception error) when (error is System.Text.Json.JsonException or InvalidDataException) { lost=true; }
+            Check(lost && File.ReadAllText(path)=="{broken","Two corrupt generations fail closed");
         }
         finally { if(Directory.Exists(root)) Directory.Delete(root,true); }
     }
