@@ -7,7 +7,6 @@ namespace MUnique.OpenMU.Tests;
 using System.Collections.Concurrent;
 using System.Threading;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.DataModel.Entities;
@@ -17,6 +16,7 @@ using MUnique.OpenMU.GameLogic.PlayerActions.Skills;
 using MUnique.OpenMU.GameLogic.Views;
 using MUnique.OpenMU.GameLogic.Views.World;
 using MUnique.OpenMU.Pathfinding;
+using MUnique.OpenMU.Persistence;
 using MUnique.OpenMU.Persistence.InMemory;
 using MUnique.OpenMU.PlugIns;
 
@@ -46,8 +46,8 @@ public class MapTransitionAndAreaSkillTests
         Assert.That(player.IsTeleporting, Is.True);
         Assert.That(player.Position, Is.EqualTo(new Point(20, 20)));
 
-        clock.Advance(TimeSpan.FromMilliseconds(400));
-        await Task.Yield();
+        await clock.AdvanceSteppedAsync(TimeSpan.FromMilliseconds(400), TimeSpan.FromMilliseconds(100))
+            .ConfigureAwait(false);
         Assert.That(player.Position, Is.EqualTo(new Point(20, 20)));
 
         var walkStep = new WalkingStep(new Point(20, 20), new Point(21, 20), Direction.East);
@@ -55,7 +55,8 @@ public class MapTransitionAndAreaSkillTests
         Assert.That(player.Position, Is.EqualTo(new Point(20, 20)));
 
         player.IsAlive = false;
-        clock.Advance(TimeSpan.FromMilliseconds(1600));
+        await clock.AdvanceSteppedAsync(TimeSpan.FromMilliseconds(1800), TimeSpan.FromMilliseconds(150))
+            .ConfigureAwait(false);
         await teleportTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
 
         Assert.That(player.IsTeleporting, Is.False);
@@ -77,9 +78,7 @@ public class MapTransitionAndAreaSkillTests
         var teleportSkill = new MUnique.OpenMU.Persistence.BasicModel.Skill { Number = 6 };
 
         var teleportTask = teleporter.TeleportAsync(new Point(101, 100), teleportSkill);
-        await clock.AdvanceSteppedAsync(TimeSpan.FromMilliseconds(400), TimeSpan.FromMilliseconds(100))
-            .ConfigureAwait(false);
-        await clock.AdvanceSteppedAsync(TimeSpan.FromMilliseconds(1600), TimeSpan.FromMilliseconds(300))
+        await clock.AdvanceSteppedAsync(TimeSpan.FromMilliseconds(2200), TimeSpan.FromMilliseconds(100))
             .ConfigureAwait(false);
         await teleportTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
 
@@ -201,7 +200,7 @@ public class MapTransitionAndAreaSkillTests
         await caster.SkillList!.AddLearnedSkillAsync(skill).ConfigureAwait(false);
 
         var hitOrder = new ConcurrentQueue<int>();
-        await PopulateMockTargetsOnMapAsync(caster, hitOrder, count: 70).ConfigureAwait(false);
+        await PopulateTargetsOnMapAsync(caster, hitOrder, count: 70).ConfigureAwait(false);
 
         var action = new AreaSkillAttackAction();
         await action.AttackAsync(caster, 0xFFFF, 65, new Point(42, 40), rotation: 0).ConfigureAwait(false);
@@ -215,8 +214,9 @@ public class MapTransitionAndAreaSkillTests
 
         await clock.AdvanceSteppedAsync(TimeSpan.FromMilliseconds(350), TimeSpan.FromMilliseconds(50))
             .ConfigureAwait(false);
-        for (var spin = 0; spin < 40 && hitOrder.Count < 64; spin++)
+        for (var spin = 0; spin < 50 && hitOrder.Count < 64; spin++)
         {
+            clock.Advance(TimeSpan.FromMilliseconds(25));
             await Task.Delay(5).ConfigureAwait(false);
         }
 
@@ -225,28 +225,22 @@ public class MapTransitionAndAreaSkillTests
         Assert.That(delivered, Is.Ordered.Ascending);
     }
 
-    private static async ValueTask PopulateMockTargetsOnMapAsync(
+    private static async ValueTask PopulateTargetsOnMapAsync(
         Player caster,
         ConcurrentQueue<int> hitOrder,
         int count)
     {
+        var map = caster.CurrentMap!;
         for (var i = 0; i < count; i++)
         {
-            var idx = i;
-            var targetMock = new Mock<IAttackable>();
-            targetMock.SetupGet(t => t.Id).Returns((ushort)(1000 + idx));
-            targetMock.SetupGet(t => t.IsAlive).Returns(true);
-            targetMock.SetupGet(t => t.CurrentMap).Returns(caster.CurrentMap);
-            targetMock.SetupGet(t => t.Position).Returns(new Point(42, 40));
-            targetMock.SetupGet(t => t.Attributes).Returns(caster.Attributes!);
-            targetMock
-                .Setup(t => t.AttackByAsync(caster, It.IsAny<SkillEntry>(), false, 1.0, null))
-                .Returns(() =>
-                {
-                    hitOrder.Enqueue(idx);
-                    return ValueTask.FromResult<HitInfo?>(new HitInfo(10, 0, DamageAttributes.Undefined));
-                });
-            await caster.CurrentMap!.AddAsync(targetMock.Object).ConfigureAwait(false);
+            var target = new RecordingAttackableTarget(
+                i,
+                map,
+                new Point(42, 40),
+                caster.Attributes!,
+                caster.MagicEffectList,
+                hitOrder);
+            await map.AddAsync(target).ConfigureAwait(false);
         }
     }
 
@@ -292,7 +286,7 @@ public class MapTransitionAndAreaSkillTests
             provider,
             mapInitializer,
             NullLoggerFactory.Instance,
-            new PlugInManager(new List<PlugInConfiguration>(), NullLoggerFactory.Instance, null, null),
+            new PlugInManager(null, NullLoggerFactory.Instance, null, null),
             NullDropGenerator.Instance,
             new ConfigurationChangeMediator())
         {
@@ -303,9 +297,7 @@ public class MapTransitionAndAreaSkillTests
         return game;
     }
 
-    private static CharacterClass CreateStandardCharacterClass(
-        MUnique.OpenMU.Persistence.IContext ctx,
-        GameMapDefinition homeMap)
+    private static CharacterClass CreateStandardCharacterClass(IContext ctx, GameMapDefinition homeMap)
     {
         var charClass = ctx.CreateNew<MUnique.OpenMU.Persistence.BasicModel.CharacterClass>();
         charClass.Name = "Dark Wizard";
@@ -408,6 +400,56 @@ public class MapTransitionAndAreaSkillTests
         await game.AddPlayerAsync(player).ConfigureAwait(false);
         await player.SetSelectedCharacterAsync(character).ConfigureAwait(false);
         return player;
+    }
+
+    private sealed class RecordingAttackableTarget(
+        int sequenceIndex,
+        GameMap currentMap,
+        Point initialPosition,
+        IAttributeSystem attributes,
+        MagicEffectsList magicEffects,
+        ConcurrentQueue<int> hitOrder) : IAttackable, ISupportIdUpdate
+    {
+        public event EventHandler<DeathInformation>? Died
+        {
+            add { }
+            remove { }
+        }
+
+        public ushort Id { get; set; }
+
+        public GameMap? CurrentMap { get; } = currentMap;
+
+        public Point Position { get; set; } = initialPosition;
+
+        public IAttributeSystem Attributes { get; } = attributes;
+
+        public MagicEffectsList MagicEffectList { get; } = magicEffects;
+
+        public bool IsAlive => true;
+
+        public bool IsTeleporting => false;
+
+        public DeathInformation? LastDeath => null;
+
+        public ValueTask<HitInfo?> AttackByAsync(
+            IAttacker attacker,
+            SkillEntry? skill,
+            bool isCombo,
+            double damageFactor = 1.0,
+            bool? isFinalStreakHit = null)
+        {
+            hitOrder.Enqueue(sequenceIndex);
+            return ValueTask.FromResult<HitInfo?>(new HitInfo(10, 0, DamageAttributes.Undefined));
+        }
+
+        public ValueTask ReflectDamageAsync(IAttacker reflector, uint damage) => ValueTask.CompletedTask;
+
+        public ValueTask ApplyPoisonDamageAsync(IAttacker initialAttacker, uint damage) => ValueTask.CompletedTask;
+
+        public ValueTask ApplyBleedingDamageAsync(IAttacker initialAttacker, uint damage) => ValueTask.CompletedTask;
+
+        public ValueTask KillInstantlyAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class AsyncClientStubPlayer : Player

@@ -95,7 +95,7 @@ internal sealed class ManualVirtualTimeProvider : TimeProvider
     }
 
     /// <summary>
-    /// Advances the virtual clock in discrete steps, yielding between steps so async continuations can schedule follow-up timers.
+    /// Advances the virtual clock in discrete steps, allowing async thread-pool continuations to arm follow-up timers.
     /// </summary>
     /// <param name="totalDuration">The total duration to advance.</param>
     /// <param name="step">The step granularity.</param>
@@ -111,6 +111,7 @@ internal sealed class ManualVirtualTimeProvider : TimeProvider
             this.Advance(slice);
             remaining -= slice;
             await Task.Yield();
+            await Task.Delay(2).ConfigureAwait(false);
         }
     }
 
