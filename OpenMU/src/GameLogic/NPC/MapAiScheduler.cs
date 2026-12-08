@@ -142,7 +142,11 @@ internal sealed class MapAiScheduler
                 registrations = [.. this._active];
             }
 
-            timer?.Dispose();
+            if (timer is not null)
+            {
+                await timer.DisposeAsync().ConfigureAwait(false);
+            }
+
             if (registrations.Length > 0)
             {
                 await Task.WhenAll(registrations.Select(static r => r.Stop())).ConfigureAwait(false);
@@ -216,8 +220,7 @@ internal sealed class MapAiScheduler
                 if (this._draining || this._closed)
                 {
                     return;
-                }
-
+                }\n
                 this._draining = true;
                 this._armedFor = long.MaxValue;
             }

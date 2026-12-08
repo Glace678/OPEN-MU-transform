@@ -65,7 +65,7 @@ public sealed class ServerShutdownConcurrencyTests
             serverDefinition.ExperienceRate = 1.0f;
             serverDefinition.GameConfiguration = gameConfiguration;
             serverDefinition.ServerConfiguration = serverConfig;
-            setupContext.SaveChanges();
+            await setupContext.SaveChangesAsync().ConfigureAwait(false);
         }
 
         using var gameServer = new GameServer(
@@ -108,7 +108,7 @@ public sealed class ServerShutdownConcurrencyTests
             character.PositionY = (byte)(120 + ((i / 12) % 12));
             character.Inventory = accountContext.CreateNew<ItemStorage>();
             account.Characters.Add(character);
-            accountContext.SaveChanges();
+            await accountContext.SaveChangesAsync().ConfigureAwait(false);
 
             remotePlayer.Account = account;
             await remotePlayer.PlayerState.TryAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);

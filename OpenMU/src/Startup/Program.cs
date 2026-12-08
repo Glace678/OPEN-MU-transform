@@ -226,7 +226,15 @@ internal sealed class Program : IDisposable, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await this.ShutdownAsync().ConfigureAwait(false);
-        this._serverHost?.Dispose();
+        if (this._serverHost is IAsyncDisposable asyncHost)
+        {
+            await asyncHost.DisposeAsync().ConfigureAwait(false);
+        }
+        else
+        {
+            this._serverHost?.Dispose();
+        }
+
         this._serverHost = null;
     }
 
