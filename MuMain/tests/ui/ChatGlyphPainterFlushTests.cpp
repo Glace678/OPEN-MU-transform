@@ -11,9 +11,10 @@
 #include "Render/Textures/ZzzTexture.h"
 #include "UI/Legacy/UIControls.h"
 
-#include <doctest.h>
 #include <cstring>
+#include <ostream>
 #include <vector>
+#include <doctest.h>
 
 unsigned int WindowWidth = 1280;
 unsigned int WindowHeight = 720;
