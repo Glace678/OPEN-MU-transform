@@ -1,24 +1,28 @@
 # 叙事与世界编年史导览
 
-管理可选叙事模式内的世界线、NPC 关系、角色目标和模型路由。
+管理可选叙事模式内的世界线、NPC 关系、角色目标、静态前缀缓存策略和世界线原子持久化。
 
 协议包由远端视图处理；核心叙事状态由 StoryDirector 和 WorldChronicle 推进。
 
 ## 主要文件
 
 - [StoryDirector.cs](StoryDirector.cs)：Step 推进世界线，Panel 读取展示。
-- [WorldChronicle.cs](WorldChronicle.cs)：世界线和人物进度的状态模型。
+- [WorldChronicle.cs](WorldChronicle.cs)：世界线、人物进度与备份同步元数据的状态模型。
 - [WorldBlueprint.cs](WorldBlueprint.cs)：剧本和世界前提。
 - [BlueprintPatch.cs](BlueprintPatch.cs)：重写世界前提相关变更。
-- [ChronicleStore.cs](ChronicleStore.cs)：读写存档、修订与并发控制。
+- [ChronicleStore.cs](ChronicleStore.cs)：读写存档、修订、并发锁及数据库同步备份快照接口。
+- [ChronicleIntegrity.cs](ChronicleIntegrity.cs)：临时文件刷盘原子替换、SHA-256 校验、`.bak` 自愈与陈旧锁超时恢复。
+- [ChronicleBackupSnapshot.cs](ChronicleBackupSnapshot.cs)：与数据库备份对齐的一致性快照包校验与导入导出。
 - [StoryWire.cs](StoryWire.cs)：请求、页和面板二进制布局。
 - [StoryPacketHandlerPlugIn.cs](../../GameServer/Narrative/StoryPacketHandlerPlugIn.cs)：当前远端收包及访问控制的入口。
 - [StorySession.cs](../../GameServer/Narrative/StorySession.cs)：当前服务端会话与命令衔接。
 - [StoryView.cs](StoryView.cs)：玩家能读取的叙事视图。
-- [ModelCluster.cs](ModelCluster.cs)：候选模型集群和路由调用。
+- [ModelCluster.cs](ModelCluster.cs)：候选模型集群、429 限流退避、半开探测与缓存观测指标。
 - [ModelRegistry.cs](ModelRegistry.cs)：路由/模型装载。
-- [ProviderTransport.cs](ProviderTransport.cs)：供应商调用边界。
-- [PromptBook.cs](PromptBook.cs)：提示词组合。
+- [ModelRoute.cs](ModelRoute.cs)：单条路由与可配置 `MinPrefixTokens` 缓存门槛定义。
+- [ProviderTransport.cs](ProviderTransport.cs)：供应商调用边界与 `Retry-After` 提取。
+- [PromptBook.cs](PromptBook.cs)：提示词动静态上下文组合。
+- [NarrativePrefixPolicy.cs](NarrativePrefixPolicy.cs)：纯静态规则/大陆设定/角色档案预计算与字节级哈希校验。
 - [QuestBoard.cs](QuestBoard.cs)：叙事任务。
 - [WitnessNetwork.cs](WitnessNetwork.cs)：见证人与角色关系。
 - [ThreatRegistry.cs](ThreatRegistry.cs)：威胁状态。
@@ -35,8 +39,9 @@
 
 - 未启用叙事的玩家仍按经典模式运行。
 - 不把私聊回传团队或附近频道。
-- 静态提示词与可变角色上下文分开。
-- 同世界线存档避免写入覆盖较新修订。
+- 静态提示词（`static` 档预计算目录）与可变世界线/角色上下文严格分开。
+- 同世界线存档避免写入覆盖较新修订；所有附属校验/备份文件绝不使用 `.json` 作为最终后缀。
+- 主文件损坏时在排他锁内仅从已校验的 `.bak` 自愈并隔离 `.corrupt` 现场，双损坏时严格失败闭合。
 - 请求 ID、页序和字段长度不能改。
 - 本地存档不要求外部模型可用。
 - 保持游戏事件与小说式描述区分。
@@ -45,9 +50,9 @@
 ## 如何验证
 
 - 校验 opcode 并用 C# / C++ 双向夹具。
-- 用并发写入和取消检查修订状态。
+- 用并发写入、陈旧锁恢复、损坏自愈和备份快照导入导出检查修订状态。
 - 用经典玩家、同意及撤回事件覆盖聊天范围。
-- 模型不可用条件下仍验证状态机。
+- 模型不可用、HTTP 429 限流及取消条件下仍验证状态机优雅降级。
 - 对接口/模型费用的真实验收和模拟测试分开写。
 
 ## 下一站
