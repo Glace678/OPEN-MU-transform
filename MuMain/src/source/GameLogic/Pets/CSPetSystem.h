@@ -68,10 +68,9 @@ private:
     void StepAttack(vec3_t targetPosition, float distanceSquared);
     void StepLanding(OBJECT& owner, BMD& ownerModel);
     void RecallIfSeparated(OBJECT& owner);
-    void DrawPendingMagicImpact(OBJECT& object);
+    void EmitMagicImpactEffect(OBJECT& petObject, BMD& petModel, OBJECT& targetObject);
     GameLogic::Pets::FixedClock m_moveClock;
     std::optional<GameLogic::Pets::RenderPose> m_previousPose;
-    GameLogic::Entity::SlotLease m_pendingMagicImpact;
 
 public:
     CSPetDarkSpirit(CHARACTER* c);

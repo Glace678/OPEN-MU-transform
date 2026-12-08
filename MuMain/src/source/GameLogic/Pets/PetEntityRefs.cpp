@@ -31,7 +31,8 @@ std::span<CHARACTER> Roster()
 
 Identity CharacterIdentity(const CHARACTER& slot)
 {
-    const auto instance = static_cast<std::uint64_t>(slot.Object.InitialSceneTime);
+    const auto instance = (static_cast<std::uint64_t>(slot.RosterIncarnation) << 32)
+                        | static_cast<std::uint32_t>(slot.Object.InitialSceneTime);
     return {slot.Key, slot.Object.Kind, instance, slot.Object.Live};
 }
 

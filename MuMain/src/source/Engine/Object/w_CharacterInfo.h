@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "Core/Utilities/SpinLock.h"
 
 typedef struct _PATH_t
@@ -170,7 +172,7 @@ public:
     char    CollisionTime;  // unused?
 
     short GuildMarkIndex;
-    SHORT Key;
+    int   Key;
     short TargetCharacter;
 
     WORD         Level;
@@ -246,4 +248,6 @@ public:
         return static_cast<int>(AttackTime) == timeNumber && LastAttackEffectTime != timeNumber;
     }
     void SetLastAttackEffectTime() { LastAttackEffectTime = static_cast<int>(AttackTime); }
+    std::uint32_t RosterIncarnation{};
+    std::uint64_t RosterGeneration{};
 };

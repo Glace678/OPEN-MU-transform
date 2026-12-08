@@ -46,6 +46,10 @@ void ClearCharacters(int Key = -1);
 void DeleteCharacter(int Key);
 void DeleteCharacter(CHARACTER* c, OBJECT* o);
 int  FindCharacterIndex(int Key);
+void BindCharacterSlotKey(CHARACTER* c, int key);
+void DeactivateCharacterSlot(CHARACTER* c);
+void RetireCharacterObject(OBJECT* o);
+void StepCharacterVisuals(CHARACTER* c, OBJECT* o);
 int  FindCharacterIndexByMonsterIndex(int Type);
 
 void DeadCharacterBuff(OBJECT* o);

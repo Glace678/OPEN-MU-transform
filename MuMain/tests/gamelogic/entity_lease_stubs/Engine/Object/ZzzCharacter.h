@@ -4,6 +4,8 @@
 // Invariant: The roster can reuse the same address with a new character identity.
 #pragma once
 
+#include <cstdint>
+
 struct LeaseFixtureObject
 {
     int Kind{};
@@ -18,6 +20,8 @@ public:
     int Key{};
     LeaseFixtureObject Object{};
     int Dead{};
+    std::uint32_t RosterIncarnation{};
+    std::uint64_t RosterGeneration{};
 };
 
 inline constexpr int MAX_CHARACTERS_CLIENT = 4;

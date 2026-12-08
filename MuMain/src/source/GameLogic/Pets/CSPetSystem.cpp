@@ -16,6 +16,7 @@
 #include "UI/Legacy/UIManager.h"
 #include "Engine/AI/ZzzAI.h"
 #include "Render/Models/ZzzBMD.h"
+#include "Render/Models/ScopedLinkedPose.h"
 #include "Engine/Object/ZzzCharacter.h"
 #include "Render/Effects/ZzzEffect.h"
 #include "Render/Effects/EffectStep.h"
@@ -668,26 +669,38 @@ void CSPetDarkSpirit::RenderPet(int PetState)
     const GameLogic::Pets::RenderPose latest(object.Position, object.Angle);
     const GameLogic::Pets::ScopedDrawPose drawPose(object.Position, object.Angle, m_previousPose.value_or(latest),
                                                     m_moveClock.Blend(WorldTime));
-    object.Visible = TestFrustrum2D(object.Position[0] * 0.01f, object.Position[1] * 0.01f, -20.f);
-    if (!object.Visible)
+    const bool previousVisible = object.Visible;
+    const bool visible = TestFrustrum2D(object.Position[0] * 0.01f, object.Position[1] * 0.01f, -20.f);
+    if (!visible)
+    {
+        object.Visible = previousVisible;
         return;
+    }
 
     const auto previousLevel = object.WeaponLevel;
+    object.Visible = true;
     if (m_pPetInfo)
         object.WeaponLevel = static_cast<std::uint8_t>(m_pPetInfo->m_wLevel & 0xFF);
     RenderObject(&object, false, 0, PetState);
-    DrawPendingMagicImpact(object);
     object.WeaponLevel = previousLevel;
+    object.Visible = previousVisible;
 }
 
-void CSPetDarkSpirit::DrawPendingMagicImpact(OBJECT& object)
+void CSPetDarkSpirit::EmitMagicImpactEffect(OBJECT& petObject, BMD& petModel, OBJECT& targetObject)
 {
-    const auto lease = m_pendingMagicImpact;
-    m_pendingMagicImpact = {};
-    if (object.Type < 0 || object.Type >= MAX_MODELS)
+    Render::Skeletal::ScopedLinkedPose poseScope(petModel);
+    if (!poseScope)
         return;
-    if (auto* target = GameLogic::Pets::ResolveLivingCharacter(lease))
-        Models[object.Type].RenderMeshEffect(1, BITMAP_LIGHT, 1, object.Angle, &target->Object);
+
+    VectorCopy(petObject.Position, petModel.BodyOrigin);
+    petModel.BodyScale = petObject.Scale;
+    petModel.CurrentAction = petObject.CurrentAction;
+    petModel.Animation(BoneTransform, petObject.AnimationFrame, petObject.PriorAnimationFrame, petObject.PriorAction,
+                       petObject.Angle, petObject.HeadAngle);
+    OBB_t obb{};
+    vec3_t zero{};
+    petModel.Transform(BoneTransform, zero, zero, &obb, false);
+    petModel.RenderMeshEffect(1, BITMAP_LIGHT, 1, petObject.Angle, &targetObject);
 }
 
 void CSPetDarkSpirit::Eff_LevelUp(void)
@@ -828,10 +841,8 @@ void CSPetDarkSpirit::AttackEffect(CHARACTER* c, OBJECT* o)
             }
             else if (c->AttackTime >= 15)
             {
-                // Vertex positions are prepared by RenderObject; never read a previous
-                // actor's shared mesh buffer from the simulation tick.
                 if (target && c->TargetCharacter == m_targetLease.Index())
-                    m_pendingMagicImpact = m_targetLease;
+                    EmitMagicImpactEffect(*o, *b, target->Object);
                 SetAI(PET_FLYING);
                 c->AttackTime           = 0;
                 c->LastAttackEffectTime = -1;

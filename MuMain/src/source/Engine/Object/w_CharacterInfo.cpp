@@ -75,7 +75,9 @@ void CHARACTER::Initialize()
     MovementType    = 0;
     CollisionTime   = 0;
     GuildMarkIndex  = 0;
-    Key             = 0;
+    Key               = 0;
+    RosterIncarnation = 0;
+    RosterGeneration  = 0;
     TargetCharacter = 0;
 
     Level        = 0;
