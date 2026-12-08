@@ -22,8 +22,8 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
-#include <span >
-#include <cstring>
+#include <span>
+#include <string>
 
 extern int TargetX;
 extern int TargetY;
