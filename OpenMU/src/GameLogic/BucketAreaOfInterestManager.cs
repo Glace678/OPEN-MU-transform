@@ -7,9 +7,9 @@
 // Commit、Apply
 // GameMap 持拓扑锁；AoiDelivery 在锁外发送。
 // 陈旧行走不能恢复已移除对象或覆盖新的目的地。
-
 namespace MUnique.OpenMU.GameLogic;
 
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using MUnique.OpenMU.GameLogic.NPC;
 using MUnique.OpenMU.GameLogic.Views.World;
@@ -26,23 +26,48 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
     private readonly Dictionary<IBucketMapObserver, Bucket<ILocateable>[]> _watched = new(
         ReferenceEqualityComparer.Instance);
 
+    /// <summary>Initializes a new instance of the <see cref="BucketAreaOfInterestManager"/> class.</summary>
+    /// <param name="chunkSize">The edge length of a spatial bucket.</param>
     internal BucketAreaOfInterestManager(int chunkSize) =>
         this._map = new(0x100, true, chunkSize / 2, chunkSize);
 
+    /// <summary>Gets the lock shared by topology mutations and map membership.</summary>
     internal object Gate { get; } = new();
 
     /// <inheritdoc/>
-    public ValueTask AddObjectAsync(ILocateable obj) => this.Apply(obj, obj.Position, null, remove: false);
+    public ValueTask AddObjectAsync(ILocateable obj) => this.ApplyAsync(obj, obj.Position, null, remove: false);
 
     /// <inheritdoc/>
-    public ValueTask RemoveObjectAsync(ILocateable obj) => this.Apply(obj, default, null, remove: true);
+    public ValueTask RemoveObjectAsync(ILocateable obj) => this.ApplyAsync(obj, default, null, remove: true);
 
     /// <inheritdoc/>
     public ValueTask MoveObjectAsync(ILocateable obj, Point target, AsyncLock moveLock, MoveType moveType) =>
         this.MoveIfCurrentAsync(obj, target, moveLock, moveType, default, null);
 
-    internal async ValueTask MoveIfCurrentAsync(ILocateable obj, Point target, AsyncLock moveLock, MoveType moveType,
-        CancellationToken token, int? expectedEpoch)
+    /// <inheritdoc/>
+    public IEnumerable<ILocateable> GetInRange(Point point, int range)
+    {
+        lock (this.Gate)
+        {
+            return this._map.GetInRange(point, range);
+        }
+    }
+
+    /// <summary>Moves the object only if a previously scheduled movement is still valid.</summary>
+    /// <param name="obj">The moving object.</param>
+    /// <param name="target">The new coordinate.</param>
+    /// <param name="moveLock">The object movement guard.</param>
+    /// <param name="moveType">The movement kind.</param>
+    /// <param name="token">Movement lifetime.</param>
+    /// <param name="expectedEpoch">The optional scheduling generation.</param>
+    /// <returns>Ordered movement and visibility notifications.</returns>
+    internal async ValueTask MoveIfCurrentAsync(
+        ILocateable obj,
+        Point target,
+        AsyncLock moveLock,
+        MoveType moveType,
+        CancellationToken token,
+        int? expectedEpoch)
     {
         Change change;
         using (await moveLock.LockAsync().ConfigureAwait(false))
@@ -66,15 +91,12 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         }
     }
 
-    /// <inheritdoc/>
-    public IEnumerable<ILocateable> GetInRange(Point point, int range)
-    {
-        lock (this.Gate)
-        {
-            return this._map.GetInRange(point, range);
-        }
-    }
-
+    /// <summary>Finds the nearest matching object without holding the map topology lock.</summary>
+    /// <typeparam name="T">The requested object type.</typeparam>
+    /// <param name="p">Search center.</param>
+    /// <param name="range">Search distance.</param>
+    /// <param name="eligible">The current eligibility predicate.</param>
+    /// <returns>A matching spatial snapshot entry, if any.</returns>
     internal T? FindNearest<T>(Point p, int range, Predicate<T> eligible)
         where T : class, ILocateable
     {
@@ -83,8 +105,27 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         return this._map.FindNearest(p, range, eligible);
     }
 
-    // Called with Gate held; GameMap commits id membership in the same transaction.
+    /// <summary>Commits spatial and subscription changes under the shared map topology lock.</summary>
+    /// <param name="obj">The affected object.</param>
+    /// <param name="target">The new position.</param>
+    /// <param name="move">The movement kind, if moving.</param>
+    /// <param name="remove">Whether to remove membership.</param>
+    /// <returns>A change to publish outside the lock, including partial work if registration fails.</returns>
     internal Change Commit(ILocateable obj, Point target, MoveType? move, bool remove)
+    {
+        AoiDelivery? batch = null;
+        try
+        {
+            return this.CommitCore(obj, target, move, remove, ref batch);
+        }
+        catch (Exception ex)
+        {
+            // The caller will start already queued recipients after releasing the topology lock.
+            return new(batch, null, null, false, false, Failure: ExceptionDispatchInfo.Capture(ex));
+        }
+    }
+
+    private Change CommitCore(ILocateable obj, Point target, MoveType? move, bool remove, ref AoiDelivery? batch)
     {
         this._members.TryGetValue(obj, out var previous);
         if (previous is null && (remove || move.HasValue))
@@ -132,12 +173,12 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             this._members[obj] = next;
         }
 
-        var batch = this.BuildVisibilityChanges(obj, previous, next, move, out var teleportArrivals);
+        this.BuildVisibilityChanges(obj, previous, next, move, ref batch, out var teleportArrivals);
 
         if (obj is IBucketMapObserver viewer)
         {
-            this.UpdateSubscriptions(viewer, remove ? [] : this._map.GetBucketsInRange(target, viewer.InfoRange)
-                .ToArray(), previous is null, resetPrior, ref batch);
+            var subscriptions = remove ? [] : this._map.GetBucketsInRange(target, viewer.InfoRange).ToArray();
+            this.UpdateSubscriptions(viewer, subscriptions, previous is null, resetPrior, ref batch);
         }
 
         return new(batch, previous, next, next is not null, notifyPosition, teleportArrivals);
@@ -176,7 +217,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         }
     }
 
-    private ValueTask Apply(ILocateable obj, Point target, MoveType? move, bool remove)
+    private ValueTask ApplyAsync(ILocateable obj, Point target, MoveType? move, bool remove)
     {
         Change change;
         lock (this.Gate)
@@ -187,8 +228,12 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         return change.PublishAsync(obj);
     }
 
-    private void UpdateSubscriptions(IBucketMapObserver viewer, Bucket<ILocateable>[] next, bool initial,
-        bool resetPrior, ref AoiDelivery? batch)
+    private void UpdateSubscriptions(
+        IBucketMapObserver viewer,
+        Bucket<ILocateable>[] next,
+        bool initial,
+        bool resetPrior,
+        ref AoiDelivery? batch)
     {
         var prior = this._watched.GetValueOrDefault(viewer) ?? [];
         var watching = viewer.ObservingBuckets;
@@ -227,8 +272,13 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         if (ScopeMailbox.TryGet(viewer, out var mailbox))
         {
             var map = (viewer as ILocateable)?.CurrentMap;
-            var notice = new ScopeNotice(left, entered, map, Silent: next.Length == 0,
-                ResetPrior: resetPrior, Origin: this);
+            var notice = new ScopeNotice(
+                left,
+                entered,
+                map,
+                Silent: next.Length == 0,
+                ResetPrior: resetPrior,
+                Origin: this);
             mailbox!.Post(batch, notice);
             return;
         }
@@ -245,7 +295,10 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         }
     }
 
-    private void LeaveBuckets(IBucketMapObserver viewer, Bucket<ILocateable>[] prior, Bucket<ILocateable>[] next,
+    private void LeaveBuckets(
+        IBucketMapObserver viewer,
+        Bucket<ILocateable>[] prior,
+        Bucket<ILocateable>[] next,
         ref ScopeBucketItems departures)
     {
         for (int i = prior.Length - 1; i >= 0; i--)
@@ -266,8 +319,12 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         }
     }
 
-    private void EnterBuckets(IBucketMapObserver viewer, Bucket<ILocateable>[] prior, Bucket<ILocateable>[] next,
-        bool current, ref ScopeBucketItems arrivals)
+    private void EnterBuckets(
+        IBucketMapObserver viewer,
+        Bucket<ILocateable>[] prior,
+        Bucket<ILocateable>[] next,
+        bool current,
+        ref ScopeBucketItems arrivals)
     {
         foreach (var bucket in next)
         {
@@ -291,40 +348,15 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         }
     }
 
-    internal readonly record struct Change(AoiDelivery? Batch, Bucket<ILocateable>? Old, Bucket<ILocateable>? Next,
-        bool Present, bool NotifyPosition, HashSet<IWorldObserver>? TeleportArrivals = null)
-    {
-        internal async ValueTask PublishAsync(ILocateable obj)
-        {
-            if (this.Batch is not null)
-            {
-                await this.Batch.FlushAsync().ConfigureAwait(false);
-            }
-
-            if (this.NotifyPosition)
-            {
-                if (obj is Player player) { player.NotifyMapPosition(); }
-                else if (obj is AttackableNpcBase npc) { npc.NotifyMapPosition(); }
-            }
-
-            if (this.Old is not null)
-            {
-                await this.Old.NotifyAsync(obj, false).ConfigureAwait(false);
-            }
-
-            if (this.Next is not null)
-            {
-                await this.Next.NotifyAsync(obj, true).ConfigureAwait(false);
-            }
-        }
-    }
-
-    private AoiDelivery? BuildVisibilityChanges(
-        ILocateable obj, Bucket<ILocateable>? previous, Bucket<ILocateable>? next, MoveType? move,
+    private void BuildVisibilityChanges(
+        ILocateable obj,
+        Bucket<ILocateable>? previous,
+        Bucket<ILocateable>? next,
+        MoveType? move,
+        ref AoiDelivery? batch,
         out HashSet<IWorldObserver>? teleportArrivals)
     {
         teleportArrivals = null;
-        AoiDelivery? batch = null;
         var oldViews = previous is null ? null : this._watchers.GetValueOrDefault(previous);
         var newViews = next is null ? null : this._watchers.GetValueOrDefault(next);
         if (oldViews is not null)
@@ -354,8 +386,6 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
                 }
             }
         }
-
-        return batch;
     }
 
     private void PostMovement(ref AoiDelivery? batch, IBucketMapObserver viewer, ILocateable obj, bool added)
@@ -373,5 +403,105 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             ? new ScopeNotice([], items, map, Fresh: true, Origin: this)
             : new ScopeNotice(items, [], map, Origin: this);
         mailbox!.Post(batch, notice);
+    }
+
+    /// <summary>An ordered visibility publication, possibly containing a partially committed failure.</summary>
+    /// <param name="Batch">The notification batch.</param>
+    /// <param name="Old">The source bucket.</param>
+    /// <param name="Next">The destination bucket.</param>
+    /// <param name="Present">Whether the object remains present.</param>
+    /// <param name="NotifyPosition">Whether to publish a position event.</param>
+    /// <param name="TeleportArrivals">Observers newly reached by a teleport.</param>
+    /// <param name="Failure">An exception encountered while preparing the change.</param>
+    internal readonly record struct Change(
+        AoiDelivery? Batch,
+        Bucket<ILocateable>? Old,
+        Bucket<ILocateable>? Next,
+        bool Present,
+        bool NotifyPosition,
+        HashSet<IWorldObserver>? TeleportArrivals = null,
+        ExceptionDispatchInfo? Failure = null)
+    {
+        /// <summary>Starts both receipts without orphaning the second if the first throws.</summary>
+        /// <param name="leave">The committed departure.</param>
+        /// <param name="enter">The committed arrival.</param>
+        /// <param name="obj">The affected object.</param>
+        /// <returns>The ordered publication of both changes.</returns>
+        internal static async ValueTask PublishPairAsync(Change leave, Change enter, ILocateable obj)
+        {
+            var earlier = leave.PublishAsync(obj);
+
+            // Both stages were committed in one lock. Do not strand the second FIFO on a failed first callback.
+            enter.Batch?.Start();
+            try
+            {
+                await earlier.ConfigureAwait(false);
+            }
+            catch (Exception first)
+            {
+                try
+                {
+                    await enter.PublishAsync(obj).ConfigureAwait(false);
+                }
+                catch (Exception second)
+                {
+                    throw new AggregateException(first, second);
+                }
+
+                throw;
+            }
+
+            await enter.PublishAsync(obj).ConfigureAwait(false);
+        }
+
+        /// <summary>Drains committed recipients and then emits bucket and position events.</summary>
+        /// <param name="obj">The affected object.</param>
+        /// <returns>The complete notification receipt.</returns>
+        internal async ValueTask PublishAsync(ILocateable obj)
+        {
+            if (this.Failure is { } failure)
+            {
+                if (this.Batch is { } partial)
+                {
+                    try
+                    {
+                        await partial.FlushAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception callback)
+                    {
+                        throw new AggregateException(failure.SourceException, callback);
+                    }
+                }
+
+                failure.Throw();
+            }
+
+            if (this.Batch is not null)
+            {
+                await this.Batch.FlushAsync().ConfigureAwait(false);
+            }
+
+            if (this.NotifyPosition)
+            {
+                if (obj is Player player)
+                {
+                    player.NotifyMapPosition();
+                }
+                else if (obj is AttackableNpcBase npc)
+                {
+                    npc.NotifyMapPosition();
+                }
+            }
+
+            if (this.Old is not null)
+            {
+                await this.Old.NotifyAsync(obj, false).ConfigureAwait(false);
+            }
+
+            if (this.Next is not null)
+            {
+                await this.Next.NotifyAsync(obj, true).ConfigureAwait(false);
+            }
+        }
     }
 }

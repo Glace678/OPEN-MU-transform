@@ -9,9 +9,12 @@ using MUnique.OpenMU.GameLogic.Views.World;
 using MUnique.OpenMU.GameServer.RemoteView;
 using Nito.AsyncEx;
 
+/// <summary>Measures end-to-end fanout of a populated synthetic Season Six world.</summary>
 [TestFixture]
 public sealed class ScopeFanoutBenchmark
 {
+    /// <summary>Runs one warmed, fixed-size fanout sample in the selected layout.</summary>
+    /// <returns>The asynchronous benchmark run.</returns>
     [Test]
     public async Task LiveSeasonSixFanoutAsync()
     {
@@ -26,16 +29,32 @@ public sealed class ScopeFanoutBenchmark
         await workload.RunAsync(120);
         bool instrument = Environment.GetEnvironmentVariable("OPENMU_FANOUT_TRACE") == "1";
         using var trace = instrument ? new ScopeAllocationTrace() : null;
-        GC.Collect(2, GCCollectionMode.Forced, true);
-        GC.WaitForPendingFinalizers();
+        var before = CollectGen2();
+        var gen2Start = GC.CollectionCount(2);
+        var retainedStart = before.SizeAfterBytes - before.FragmentationAfterBytes;
         long bytes = GC.GetTotalAllocatedBytes(true);
         long start = Stopwatch.GetTimestamp();
         await workload.RunAsync(5000);
         var elapsed = Stopwatch.GetElapsedTime(start);
         bytes = GC.GetTotalAllocatedBytes(true) - bytes;
+        var collections = GC.CollectionCount(2) - gen2Start;
+        var after = CollectGen2();
+        var retained = after.SizeAfterBytes - after.FragmentationAfterBytes;
+        GC.KeepAlive(workload);
         TestContext.Progress.WriteLine($"FANOUT mixed={mixed} steps=5000 players=60 monsters=300 alloc={bytes} " +
-            $"elapsedMs={elapsed.TotalMilliseconds:F2} opsPerSec={5000 / elapsed.TotalSeconds:F2}");
+            $"elapsedMs={elapsed.TotalMilliseconds:F2} opsPerSec={5000 / elapsed.TotalSeconds:F2} " +
+            $"gen2Collections={collections} retainedGen2={retained} retainedDelta={retained - retainedStart} " +
+            $"gen2SizeAfter={after.SizeAfterBytes} gen2FragAfter={after.FragmentationAfterBytes}");
         trace?.Report();
+    }
+
+    private static GCGenerationInfo CollectGen2()
+    {
+        // Keep artificial collections outside the throughput/collection interval. Separate live bytes from holes.
+        GC.Collect(2, GCCollectionMode.Forced, true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(2, GCCollectionMode.Forced, true);
+        return GC.GetGCMemoryInfo().GenerationInfo[2];
     }
 
     private sealed class Workload(bool mixed)

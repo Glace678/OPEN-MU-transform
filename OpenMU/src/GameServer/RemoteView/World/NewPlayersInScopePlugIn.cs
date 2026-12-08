@@ -22,8 +22,10 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="INewPlayersInScopePlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.NewPlayersInScopePlugIn_Name),
-    Description = nameof(PlugInResources.NewPlayersInScopePlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(
+    Name = nameof(PlugInResources.NewPlayersInScopePlugIn_Name),
+    Description = nameof(PlugInResources.NewPlayersInScopePlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("4cd64537-ae5f-4030-bca1-7fa30ebff6c6")]
 [MinimumClient(5, 0, ClientLanguage.Invariant)]
 public class NewPlayersInScopePlugIn : INewPlayersInScopePlugIn
@@ -50,7 +52,9 @@ public class NewPlayersInScopePlugIn : INewPlayersInScopePlugIn
         using var rows = ScopeScratch<CharacterScopeFrames.Row>.Rent();
         using var shops = ScopeScratch<Player>.Rent();
         using var guilds = ScopeScratch<Player>.Rent();
-        var players = newPlayers as IReadOnlyList<Player> ?? newPlayers.ToArray();
+        using var snapshot = newPlayers is IReadOnlyList<Player> ? null : ScopeScratch<Player>.Rent();
+        snapshot?.AddRange(newPlayers);
+        var players = snapshot is null ? (IReadOnlyList<Player>)newPlayers : snapshot;
         for (int i = 0; i < players.Count; i++)
         {
             var player = players[i];
@@ -98,6 +102,8 @@ public class NewPlayersInScopePlugIn : INewPlayersInScopePlugIn
     }
 
     /// <summary>Sends one ordinary character; alternative clients can keep their own wire layout.</summary>
+    /// <param name="newPlayer">The visible player.</param>
+    /// <param name="isSpawned">Whether this visibility change represents a spawn.</param>
     protected virtual async ValueTask SendCharacterAsync(Player newPlayer, bool isSpawned)
     {
         if (newPlayer.SelectedCharacter is not { } character)

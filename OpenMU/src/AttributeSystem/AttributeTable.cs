@@ -2,17 +2,26 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
-// 角色的属性表只增不删。热读直接寻址；写者串行登记并发布数组，超额自定义定义按 GUID 回退。
+// 角色表按需分配：常用低位直接寻址；高位仅创建实际用到的分页，热读不持锁。
 namespace MUnique.OpenMU.AttributeSystem;
 
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading;
 
+/// <summary>Stores one set of attributes with lock-free reads from densely or sparsely occupied slots.</summary>
 internal sealed class AttributeTable
 {
+    private const int DenseLimit = 1024;
+    private const int PageBits = 5;
+    private const int PageSize = 1 << PageBits;
     private readonly Dictionary<Guid, IAttribute> _byId = new();
     private IAttribute?[] _slots = [];
+    private ConcurrentDictionary<int, IAttribute?[]>? _pages;
 
+    /// <summary>Looks up an attribute without registering the definition.</summary>
+    /// <param name="definition">The definition to find.</param>
+    /// <returns>The stored attribute, if present.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal IAttribute? Find(AttributeDefinition? definition)
     {
@@ -26,6 +35,8 @@ internal sealed class AttributeTable
         return slot >= 0 ? this.ReadSlot(slot) : this.Resolve(identity);
     }
 
+    /// <summary>Publishes one new attribute after validating its identifier is unique.</summary>
+    /// <param name="attribute">The attribute to add.</param>
     internal void Add(IAttribute attribute)
     {
         lock (this._byId)
@@ -34,6 +45,10 @@ internal sealed class AttributeTable
         }
     }
 
+    /// <summary>Finds or installs a composable attribute under the table write lock.</summary>
+    /// <param name="definition">The attribute definition.</param>
+    /// <param name="created">Whether this call installed the instance.</param>
+    /// <returns>The stored instance.</returns>
     internal IAttribute GetOrCreate(AttributeDefinition definition, out bool created)
     {
         ArgumentNullException.ThrowIfNull(definition);
@@ -59,6 +74,8 @@ internal sealed class AttributeTable
         }
     }
 
+    /// <summary>Captures the currently attached attributes under the write lock.</summary>
+    /// <returns>A stable copy of the table.</returns>
     internal IAttribute[] Snapshot()
     {
         lock (this._byId)
@@ -69,8 +86,16 @@ internal sealed class AttributeTable
 
     private IAttribute? ReadSlot(int slot)
     {
-        var slots = Volatile.Read(ref this._slots);
-        return (uint)slot < (uint)slots.Length ? Volatile.Read(ref slots[slot]) : null;
+        if (slot < DenseLimit)
+        {
+            var slots = Volatile.Read(ref this._slots);
+            return (uint)slot < (uint)slots.Length ? Volatile.Read(ref slots[slot]) : null;
+        }
+
+        var pages = Volatile.Read(ref this._pages);
+        return pages is not null && pages.TryGetValue(slot >> PageBits, out var page)
+            ? Volatile.Read(ref page[slot & (PageSize - 1)])
+            : null;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -92,8 +117,17 @@ internal sealed class AttributeTable
     {
         this._byId.Add(identity.Id, attribute);
         var slot = identity.Register();
-        if (slot < 0)
+        if (slot >= DenseLimit)
         {
+            var pages = this._pages;
+            if (pages is null)
+            {
+                pages = new();
+                Volatile.Write(ref this._pages, pages);
+            }
+
+            var page = pages.GetOrAdd(slot >> PageBits, static _ => new IAttribute?[PageSize]);
+            Volatile.Write(ref page[slot & (PageSize - 1)], attribute);
             return;
         }
 

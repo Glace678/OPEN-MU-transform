@@ -10,9 +10,29 @@ namespace MUnique.OpenMU.AttributeSystem.Tests;
 [TestFixture]
 public class AttributeDefinitionTests
 {
-    /// <summary>
-    /// Tests if different instances with the same id are treated as being equal.
-    /// </summary>
+    /// <summary>Checks concurrent readers across the dense boundary using separate definitions of each GUID.</summary>
+    [Test]
+    public void SparseRegisteredValuesRemainVisibleThroughEquivalentDefinitions()
+    {
+        var values = Enumerable.Range(0, 1700)
+            .Select(i => new AttributeDefinition(new Guid(i, 17, 991, new byte[8]), $"large{i}", string.Empty))
+            .ToArray();
+        var table = new AttributeSystem([], [], []);
+        foreach (var (definition, index) in values.Select((definition, index) => (definition, index)))
+        {
+            table.AddElement(new SimpleElement(index + 1, AggregateType.AddRaw), definition);
+        }
+
+        var actual = new float[values.Length];
+        Parallel.For(0, values.Length, i =>
+        {
+            var alias = new AttributeDefinition(values[i].Id, string.Empty, string.Empty);
+            actual[i] = table[alias];
+        });
+        Assert.That(actual, Is.EqualTo(Enumerable.Range(1, values.Length).Select(i => (float)i)));
+    }
+
+    /// <summary>Tests if different instances with the same id are treated as being equal.</summary>
     [Test]
     public void Equality()
     {
