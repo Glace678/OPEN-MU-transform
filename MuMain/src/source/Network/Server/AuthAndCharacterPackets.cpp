@@ -1021,7 +1021,7 @@ BOOL ReceiveJoinMapServer(std::span<const BYTE> ReceiveBuffer)
     matchEvent::CreateEventMatch(gMapManager.WorldActive);
 
     CreateCharacterPointer(c, MODEL_PLAYER, Data->PositionX, Data->PositionY, ((float)Data->Angle - 1.f) * 45.f);
-    c->Key = HeroKey;
+    BindCharacterSlotKey(c, HeroKey);
 
     g_ConsoleDebug->Write(MCD_RECEIVE, L"0x03 [ReceiveJoinMapServer] Key: %d Map: %d X: %d Y:%d", c->Key,
                           gMapManager.WorldActive, Data->PositionX, Data->PositionY);
@@ -1119,7 +1119,7 @@ void ReceiveRevival(const BYTE* ReceiveBuffer)
 {
     MouseLButton          = false;
     Hero->Object.Teleport = false;
-    Hero->Object.Live     = false;
+    DeactivateCharacterSlot(Hero);
     auto Data             = (LPPRECEIVE_REVIVAL_EXTENDED)ReceiveBuffer;
 
     CharacterAttribute->Life      = Data->Life;
@@ -1130,11 +1130,6 @@ void ReceiveRevival(const BYTE* ReceiveBuffer)
     ApplyRevivalExperience(Data);
 
     CharacterMachine->Gold = Data->Gold;
-    for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
-    {
-        CHARACTER* c   = &CharactersClient[i];
-        c->Object.Live = false;
-    }
 
     BYTE Temp      = Hero->PK;
     int  TempGuild = Hero->GuildMarkIndex;
@@ -1147,7 +1142,7 @@ void ReceiveRevival(const BYTE* ReceiveBuffer)
     BYTE byBackupEtcPart         = c->EtcPart;
 
     CreateCharacterPointer(c, MODEL_PLAYER, Data->PositionX, Data->PositionY, ((float)Data->Angle - 1.f) * 45.f);
-    c->Key               = HeroKey;
+    BindCharacterSlotKey(c, HeroKey);
     c->GuildStatus       = BackUpGuildStatus;
     c->GuildType         = BackUpGuildType;
     c->GuildRelationShip = BackUpGuildRelationShip;

@@ -403,7 +403,7 @@ void CMsgWin::PopUp(int nMsgCode, wchar_t* pszMsg)
         case MESSAGE_DELETE_CHARACTER_SUCCESS:
             if (SelectedHero >= 0 && SelectedHero < MAX_CHARACTERS_CLIENT)
             {
-                CharactersClient[SelectedHero].Object.Live = false;
+                DeactivateCharacterSlot(&CharactersClient[SelectedHero]);
                 DeleteMount(&CharactersClient[SelectedHero].Object);
             }
             SelectedHero = -1;

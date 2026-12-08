@@ -34,10 +34,7 @@ float UnwindDegrees360(float degrees)
 
 CHARACTER* FindLiveCharacterByKey(int key)
 {
-    auto* const end = CharactersClient + MAX_CHARACTERS_CLIENT;
-    auto* const it =
-        std::find_if(CharactersClient, end, [key](const CHARACTER& c) { return c.Object.Live && c.Key == key; });
-    return (it != end) ? it : nullptr;
+    return FindCharacterByKey(key);
 }
 }
 
@@ -194,7 +191,8 @@ void CDirection::SummonCreateMonster(EMonsterType Type, int x, int y, float Angl
 
     stl_Monster.push_back(DMonster);
 
-    c = CreateMonster(Type, x, y, DMonster.m_Index + NUMOFMON);
+    const int monsterKey = NUMOFMON + DMonster.m_Index++;
+    c = CreateMonster(Type, x, y, monsterKey);
     if (c == nullptr)
     {
         stl_Monster.pop_back();
@@ -202,7 +200,6 @@ void CDirection::SummonCreateMonster(EMonsterType Type, int x, int y, float Angl
             m_iCheckTime++;
         return;
     }
-    c->Key             = NUMOFMON + DMonster.m_Index++;
     c->Object.Angle[2] = Angle;
     c->Weapon[0].Type  = -1;
     c->Weapon[1].Type  = -1;
