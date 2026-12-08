@@ -1,227 +1,633 @@
-// Licensed under the MIT License. See LICENSE in the project root.
+// <copyright file="ModelCluster.cs" company="MUnique">
+// Licensed under the MIT License. See LICENSE file in the project root for full license information.
+// </copyright>
 // 模块导读
-// 选择模型路线并协调调用、限流和降级。
-// PerformAsync
-// PromptBook 组装上下文；提供方传输返回待验证结果。
-// 保持取消、公开/私密边界、熔断和并发槽释放顺序。
+// 选择模型路线并协调调用、前缀缓存观测、429 退避熔断、半开单探针恢复和本地降级。
+// PerformAsync、ReflectAsync、RouteUsage、RouteCacheObservability
+// PromptBook 组装上下文；ProviderTransport 返回待验证结果。
+// 保持取消归一化、主对话优先占槽、公开/私密边界、熔断和并发槽释放顺序。
 
 namespace MUnique.OpenMU.GameLogic.Narrative;
 
 using System.Diagnostics.Metrics;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 
-/// <summary>Finite model calls and separate telemetry for cache affinity and provider-reported usage.</summary>
+/// <summary>
+/// Finite model calls and separate telemetry for prefix cache stability, threshold eligibility, and provider usage.
+/// </summary>
 public sealed class ModelCluster
 {
     private static readonly SemaphoreSlim Capacity = new(12);
-    private static Reply? ParseReply(
-        WorldChronicle world, StoryView view, StoryTurn turn, string text, int factCount)
-    {
-        if (turn.MakeBlueprint)
-        {
-            var blueprint = BlueprintPatch.Parse(text, world.EnsureBlueprint(), view.Locale);
-            return blueprint is null ? null : new(null, blueprint);
-        }
-
-        var privatelySpeakingCompanion = turn.Role == "companion" && !turn.PublicScene;
-        var speech = SpeechEnvelope.Parse(text, factCount, privatelySpeakingCompanion);
-        return speech is not null && view.Locale.FitsSpeech(speech.Line) ? new(speech, null) : null;
-    }
-
-    private static readonly Meter Meter = new("OpenMU.Narrative","2.0");
+    private static readonly Meter Meter = new("OpenMU.Narrative", "2.0");
     private static readonly Counter<long> Input = Meter.CreateCounter<long>("narrative.input_tokens");
     private static readonly Counter<long> Cached = Meter.CreateCounter<long>("narrative.cached_input_tokens");
     private static readonly Counter<long> Local = Meter.CreateCounter<long>("narrative.local_fallbacks");
+    private static readonly Counter<long> CacheEligible = Meter.CreateCounter<long>(
+        "narrative.prefix_cache_eligible_requests");
+    private static readonly Counter<long> ProviderCacheHits = Meter.CreateCounter<long>(
+        "narrative.provider_cache_hits");
+    private static readonly Counter<long> RateLimited = Meter.CreateCounter<long>(
+        "narrative.rate_limited_fallbacks");
+
     private readonly Entry[] _routes;
     private readonly ProviderTransport _transport;
     private readonly TimeProvider _time;
     private readonly CounterBox _offline;
 
-    public ModelCluster(IEnumerable<ModelRoute> routes,HttpClient client,TimeProvider? time=null,ModelCluster? previous=
-        null)
+    /// <summary>Initializes a new instance of the <see cref="ModelCluster"/> class.</summary>
+    /// <param name="routes">Validated operator model routes.</param>
+    /// <param name="client">HTTP client used by the transport adapter.</param>
+    /// <param name="time">Optional virtual or system time provider for circuit cooldowns.</param>
+    /// <param name="previous">Optional prior generation cluster whose unchanged route breakers are preserved.</param>
+    public ModelCluster(
+        IEnumerable<ModelRoute> routes,
+        HttpClient client,
+        TimeProvider? time = null,
+        ModelCluster? previous = null)
     {
-        this._routes = routes.Select(r =>
-        {
-            var old = previous?._routes.FirstOrDefault(x => x.Route.Name == r.Name);
-            var unchanged = old != null && SameRoute(old.Route,r);
-            return new Entry(r,unchanged ? old!.Breaker : new(),old?.Stats ?? new());
-        }).ToArray();
-        this._transport = new(client); this._time = time ?? TimeProvider.System;
-        this._offline = previous?._offline ?? new();
+        this._routes = routes.Select(r => CreateEntry(r, previous)).ToArray();
+        this._transport = new ProviderTransport(client);
+        this._time = time ?? TimeProvider.System;
+        this._offline = previous?._offline ?? new CounterBox();
     }
 
-    public sealed record Performance(string Text,string Act="say",string? Proposal=null,bool PublicPerformance=false,
-        BlueprintPatch? Blueprint=null,
-        ChroniclePanel? Panel=null,string? PrivateLine=null);
-    public sealed record Usage(long Requests,long InputTokens,long CachedTokens,long RepeatedPrefixes,long Fallbacks);
-    public Usage? RouteUsage(string name) => this._routes.FirstOrDefault(r => r.Route.Name == name)?.Stats.Read();
+    /// <summary>Gets the total number of turns answered via deterministic local templates.</summary>
     public long LocalReplies => Interlocked.Read(ref this._offline.Value);
 
+    /// <summary>Reads cumulative usage counters for a named route.</summary>
+    /// <param name="name">The route name.</param>
+    /// <returns>A snapshot of route usage, or <c>null</c> if the route does not exist.</returns>
+    public Usage? RouteUsage(string name) =>
+        this._routes.FirstOrDefault(r => r.Route.Name == name)?.Stats.Read();
+
+    /// <summary>Reads prefix length, hash stability, threshold eligibility, and rate-limit diagnostics.</summary>
+    /// <param name="name">The route name.</param>
+    /// <returns>A snapshot of prefix cache observability, or <c>null</c> if the route does not exist.</returns>
+    public CacheObservability? RouteCacheObservability(string name) =>
+        this._routes.FirstOrDefault(r => r.Route.Name == name)?.Stats.ReadObservability();
+
+    /// <summary>Records an explicit local template fallback without invoking any external provider.</summary>
     public void RecordLocal()
     {
         Interlocked.Increment(ref this._offline.Value);
         Local.Add(1);
     }
 
-    public bool HasDedicatedCompanion(string speaker) => this._routes.Any(r => r.Route.Roles.Contains(speaker,
-        StringComparer.Ordinal) ||
-        r.Route.Roles.Contains("companion",StringComparer.Ordinal) && !r.Route.Roles.Any(x
-            => x is "*" or "actor" or "director"));
+    /// <summary>Determines whether a dedicated companion route exists apart from actor/director wildcards.</summary>
+    /// <param name="speaker">The companion speaker key.</param>
+    /// <returns><c>true</c> if a dedicated companion route is configured; otherwise, <c>false</c>.</returns>
+    public bool HasDedicatedCompanion(string speaker) =>
+        this._routes.Any(r =>
+            r.Route.Roles.Contains(speaker, StringComparer.Ordinal)
+            || (r.Route.Roles.Contains("companion", StringComparer.Ordinal)
+                && !r.Route.Roles.Any(x => x is "*" or "actor" or "director")));
 
-    public async Task<Performance> PerformAsync(WorldChronicle w,StoryView v,StoryTurn t,string input,
+    /// <summary>Executes a narrative turn across matching model routes with bounded concurrency.</summary>
+    /// <param name="w">World chronicle snapshot.</param>
+    /// <param name="v">Authorized player scene view.</param>
+    /// <param name="t">Prepared story turn.</param>
+    /// <param name="input">Player speech or scene prompt.</param>
+    /// <param name="ct">Request cancellation token.</param>
+    /// <returns>The validated model or local fallback performance.</returns>
+    public async Task<Performance> PerformAsync(
+        WorldChronicle w,
+        StoryView v,
+        StoryTurn t,
+        string input,
         CancellationToken ct)
     {
-        if (!t.Generate) return new(t.Text,Panel:t.Panel);
-        StorySpeaker? partner = !t.MakeBlueprint && t.Partner != null ? v.Speakers.FirstOrDefault(s
-            => s.Key == t.Partner) : null;
-        bool hasSecond = partner != null && (t.PublicScene || partner.Companion && this.HasDedicatedCompanion(
-            partner.Key));
-        Task<Reply?>? parallelCompanion = null;
-        string partnerFallback = "";
-        if (hasSecond && !t.PublicScene)
+        if (!t.Generate)
         {
-            partnerFallback = v.Locale.Text(partner!.Stance == "skeptic" ? "npc.secondSkeptic" : "npc.secondGuide");
-            var second = new StoryTurn("companion",partner.Key,partnerFallback,t.PartnerFacts ?? [],true,
-                PublicScene:true);
-            // Launch companion beat concurrently: it never receives any private input or first-model output.
-            parallelCompanion = this.OneAsync(w,v,second,"",ct);
+            return new Performance(t.Text, Panel: t.Panel);
         }
 
-        Reply? result;
-        if (parallelCompanion != null)
+        var partner = ResolvePartner(v, t);
+        var hasSecond = partner is not null
+            && (t.PublicScene || (partner.Companion && this.HasDedicatedCompanion(partner.Key)));
+        var (result, parallelCompanion, partnerFallback) = await this.RunPrimaryAndCompanionAsync(
+            w, v, t, input, partner, hasSecond, ct).ConfigureAwait(false);
+        if (t.MakeBlueprint)
         {
-            var primary = this.OneAsync(w,v,t,input,ct);
-            await Task.WhenAll(primary,parallelCompanion).ConfigureAwait(false);
-            result = await primary.ConfigureAwait(false);
-        }
-        else
-        {
-            result = await this.OneAsync(w,v,t,input,ct).ConfigureAwait(false);
+            return new Performance(t.Text, Blueprint: result?.Blueprint, Panel: t.Panel);
         }
 
-        if (t.MakeBlueprint) return new(t.Text,Blueprint:result?.Blueprint,Panel:t.Panel);
-        var speech = result?.Speech;
-        var line = speech?.Line ?? t.Text;
-        var privateLine = speech?.Line;
-        if (speech != null && (t.Role == "director" || t.Speaker == "quartermaster")) line += "\n\n" + t.Text;
+        var line = ComposePrimaryLine(t, result?.Speech);
         if (hasSecond && partner is { } other)
         {
-            Reply? answer;
-            if (parallelCompanion != null)
-            {
-                answer = await parallelCompanion.ConfigureAwait(false);
-            }
-            else
-            {
-                partnerFallback = v.Locale.Text(other.Stance == "skeptic" ? "npc.secondSkeptic" : "npc.secondGuide");
-                var second = new StoryTurn(other.Companion ? "companion" : "scene",other.Key,partnerFallback,
-                    t.PartnerFacts ?? [],true,PublicScene:true);
-                answer = await this.OneAsync(w,v,second,NarrativeText.Limit(line,360),ct).ConfigureAwait(false);
-            }
-            line += "\n\n" + WorldLens.Name(w.EnsureBlueprint(),other,v.Locale) + " · " + (answer?.Speech?.Line
-                ?? partnerFallback);
+            line = await this.AppendPartnerBeatAsync(w, v, t, other, line, parallelCompanion, partnerFallback, ct)
+                .ConfigureAwait(false);
         }
 
         var order = input.Trim().ToLowerInvariant();
         var localAct = t.Role == "companion" && !t.PublicScene && order is "escort" or "hold" ? order : "say";
-        return new(line,speech?.Act ?? localAct,speech?.Proposal,Panel:t.Panel,PrivateLine:privateLine);
+        return new Performance(
+            line,
+            result?.Speech?.Act ?? localAct,
+            result?.Speech?.Proposal,
+            Panel: t.Panel,
+            PrivateLine: result?.Speech?.Line);
     }
 
-    public async Task<string?> ReflectAsync(WorldChronicle w,StoryView v,WitnessNetwork.DigestTarget target,
+    /// <summary>Generates a bounded background memory impression for compacted private witness letters.</summary>
+    /// <param name="w">World chronicle snapshot.</param>
+    /// <param name="v">Authorized player scene view.</param>
+    /// <param name="target">Digest target containing salient quotes.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A single validated impression line, or <c>null</c> on fallback.</returns>
+    public async Task<string?> ReflectAsync(
+        WorldChronicle w,
+        StoryView v,
+        WitnessNetwork.DigestTarget target,
         CancellationToken ct)
     {
-        var work = new StoryTurn("reflection",target.Witness,"",target.Quotes,true);
-        return (await this.OneAsync(w,v,work,"",ct,explicitRole:true).ConfigureAwait(false))?.Speech?.Line;
+        var work = new StoryTurn("reflection", target.Witness, string.Empty, target.Quotes, true);
+        var reply = await this.OneAsync(w, v, work, string.Empty, ct, explicitRole: true).ConfigureAwait(false);
+        return reply?.Speech?.Line;
     }
 
-    private async Task<Reply?> OneAsync(WorldChronicle w,StoryView v,StoryTurn t,string input,CancellationToken ct,
-        bool explicitRole=false)
+    private static Entry CreateEntry(ModelRoute route, ModelCluster? previous)
     {
-        if (!await Capacity.WaitAsync(0,ct).ConfigureAwait(false)) { this.RecordLocal(); return null; }
+        var old = previous?._routes.FirstOrDefault(x => x.Route.Name == route.Name);
+        var unchanged = old is not null && SameRoute(old.Route, route);
+        return new Entry(route, unchanged ? old!.Breaker : new Circuit(), old?.Stats ?? new RouteStats());
+    }
+
+    private static StorySpeaker? ResolvePartner(StoryView view, StoryTurn turn)
+    {
+        if (turn.MakeBlueprint || turn.Partner is null)
+        {
+            return null;
+        }
+
+        return view.Speakers.FirstOrDefault(s => s.Key == turn.Partner);
+    }
+
+    private static string ComposePrimaryLine(StoryTurn turn, SpeechEnvelope? speech)
+    {
+        var line = speech?.Line ?? turn.Text;
+        if (speech is not null && (turn.Role == "director" || turn.Speaker == "quartermaster"))
+        {
+            line += "\n\n" + turn.Text;
+        }
+
+        return line;
+    }
+
+    private static Reply? ParseReply(
+        WorldChronicle world,
+        StoryView view,
+        StoryTurn turn,
+        string text,
+        int factCount)
+    {
+        if (turn.MakeBlueprint)
+        {
+            var blueprint = BlueprintPatch.Parse(text, world.EnsureBlueprint(), view.Locale);
+            return blueprint is null ? null : new Reply(null, blueprint);
+        }
+
+        var privatelySpeakingCompanion = turn.Role == "companion" && !turn.PublicScene;
+        var speech = SpeechEnvelope.Parse(text, factCount, privatelySpeakingCompanion);
+        return speech is not null && view.Locale.FitsSpeech(speech.Line) ? new Reply(speech, null) : null;
+    }
+
+    private static bool IsRateLimitOrOverload(HttpStatusCode status) =>
+        status == HttpStatusCode.TooManyRequests
+        || status == HttpStatusCode.ServiceUnavailable
+        || (int)status == 529;
+
+    private static bool IsRecoverableProviderError(Exception ex) =>
+        ex is HttpRequestException
+            or IOException
+            or InvalidDataException
+            or JsonException
+            or OperationCanceledException
+            or InvalidOperationException
+            or ArgumentException
+            or FormatException;
+
+    private static bool SameRoute(ModelRoute a, ModelRoute b) =>
+        a.Api == b.Api
+        && a.Endpoint == b.Endpoint
+        && a.Model == b.Model
+        && a.SecretEnv == b.SecretEnv
+        && a.TimeoutMs == b.TimeoutMs
+        && a.Window == b.Window
+        && a.Cache == b.Cache
+        && a.CachedContent == b.CachedContent
+        && a.CachedHash == b.CachedHash
+        && a.PrefixProfile == b.PrefixProfile
+        && a.MinPrefixTokens == b.MinPrefixTokens;
+
+    private static async Task<(bool Entered, bool IsProbe)> TryEnterCircuitAsync(
+        Circuit circuit,
+        long nowMs,
+        CancellationToken ct)
+    {
+        var openUntil = Volatile.Read(ref circuit.OpenUntil);
+        if (openUntil > nowMs)
+        {
+            return (false, false);
+        }
+
+        var halfOpen = openUntil != 0 && Volatile.Read(ref circuit.Failures) >= 2;
+        if (halfOpen && Interlocked.CompareExchange(ref circuit.Probing, 1, 0) != 0)
+        {
+            return (false, false);
+        }
+
+        if (!await circuit.Slots.WaitAsync(0, ct).ConfigureAwait(false))
+        {
+            if (halfOpen)
+            {
+                Interlocked.Exchange(ref circuit.Probing, 0);
+            }
+
+            return (false, false);
+        }
+
+        return (true, halfOpen);
+    }
+
+    private async Task<(Reply? Primary, Task<Reply?>? Companion, string Fallback)> RunPrimaryAndCompanionAsync(
+        WorldChronicle world,
+        StoryView view,
+        StoryTurn turn,
+        string input,
+        StorySpeaker? partner,
+        bool hasSecond,
+        CancellationToken ct)
+    {
+        // Reserve the primary player turn slot first so an optional companion beat cannot starve the main reply.
+        var primary = this.OneAsync(world, view, turn, input, ct);
+        if (!hasSecond || turn.PublicScene || partner is null)
+        {
+            return (await primary.ConfigureAwait(false), null, string.Empty);
+        }
+
+        var fallbackKey = partner.Stance == "skeptic" ? "npc.secondSkeptic" : "npc.secondGuide";
+        var partnerFallback = view.Locale.Text(fallbackKey);
+        var partnerFacts = turn.PartnerFacts ?? [];
+        var second = new StoryTurn("companion", partner.Key, partnerFallback, partnerFacts, true, PublicScene: true);
+        var parallelCompanion = this.OneAsync(world, view, second, string.Empty, ct);
+        await Task.WhenAll(primary, parallelCompanion).ConfigureAwait(false);
+        return (await primary.ConfigureAwait(false), parallelCompanion, partnerFallback);
+    }
+
+    private async Task<string> AppendPartnerBeatAsync(
+        WorldChronicle world,
+        StoryView view,
+        StoryTurn turn,
+        StorySpeaker other,
+        string line,
+        Task<Reply?>? parallelCompanion,
+        string partnerFallback,
+        CancellationToken ct)
+    {
+        Reply? answer;
+        if (parallelCompanion is not null)
+        {
+            answer = await parallelCompanion.ConfigureAwait(false);
+        }
+        else
+        {
+            var fallbackKey = other.Stance == "skeptic" ? "npc.secondSkeptic" : "npc.secondGuide";
+            partnerFallback = view.Locale.Text(fallbackKey);
+            var role = other.Companion ? "companion" : "scene";
+            var facts = turn.PartnerFacts ?? [];
+            var second = new StoryTurn(role, other.Key, partnerFallback, facts, true, PublicScene: true);
+            answer = await this.OneAsync(world, view, second, NarrativeText.Limit(line, 360), ct)
+                .ConfigureAwait(false);
+        }
+
+        var speakerName = WorldLens.Name(world.EnsureBlueprint(), other, view.Locale);
+        return line + "\n\n" + speakerName + " · " + (answer?.Speech?.Line ?? partnerFallback);
+    }
+
+    private async Task<Reply?> OneAsync(
+        WorldChronicle world,
+        StoryView view,
+        StoryTurn turn,
+        string input,
+        CancellationToken ct,
+        bool explicitRole = false)
+    {
+        if (!await Capacity.WaitAsync(0, ct).ConfigureAwait(false))
+        {
+            this.RecordLocal();
+            return null;
+        }
+
         Entry? last = null;
         try
         {
-            var choices = this._routes.Where(x => explicitRole ? x.Route.Roles.Contains(t.Role,StringComparer.Ordinal)
-                : x.Route.Matches(t))
-                .OrderByDescending(x=>x.Route.Roles.Contains(t.Speaker,StringComparer.Ordinal))
-                .ThenByDescending(x=>x.Route.Roles.Contains(t.Role,StringComparer.Ordinal)).Take(2);
-            foreach (var e in choices)
+            foreach (var entry in this.SelectCandidates(turn, explicitRole))
             {
-                last=e; var route=e.Route; var circuit=e.Breaker;
+                last = entry;
                 ct.ThrowIfCancellationRequested();
-                if (Volatile.Read(ref circuit.OpenUntil)>this._time.GetUtcNow().ToUnixTimeMilliseconds() ||
-                    !await circuit.Slots.WaitAsync(0,ct).ConfigureAwait(false)) continue;
-                try
+                var (outcome, reply) = await this.TryInvokeEntryAsync(entry, world, view, turn, input, ct)
+                    .ConfigureAwait(false);
+                if (outcome)
                 {
-                    var p=PromptBook.Build(w,v,t,input,route.Window,route.PrefixProfile);
-                    if (p == null) continue;
-                    using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    timeout.CancelAfter(route.TimeoutMs);
-                    e.Stats.Request(p.Hash);
-                    var a=await this._transport.InvokeAsync(route,p,timeout.Token).ConfigureAwait(false);
-                    e.Stats.Response(a.Input,a.Cached);
-                    Input.Add(a.Input,new KeyValuePair<string,object?>("route",route.Name));
-                    Cached.Add(a.Cached,new KeyValuePair<string,object?>("route",route.Name));
-                    var ans = ParseReply(w, v, t, a.Text, p.Facts);
-                    if (ans == null) throw new InvalidDataException("Invalid structured output.");
-                    Interlocked.Exchange(ref circuit.Failures,0);
-                    return ans;
+                    return reply;
                 }
-                catch (Exception ex) when (!ct.IsCancellationRequested
-                    && ex is HttpRequestException or IOException or InvalidDataException or JsonException
-                        or OperationCanceledException or InvalidOperationException
-                        or ArgumentException or FormatException)
-                {
-                    if (Interlocked.Increment(ref circuit.Failures)>=2) Interlocked.Exchange(ref circuit.OpenUntil,
-                        this._time.GetUtcNow().AddSeconds(30).ToUnixTimeMilliseconds());
-                }
-                finally { circuit.Slots.Release(); }
             }
         }
-        finally { Capacity.Release(); }
+        finally
+        {
+            Capacity.Release();
+        }
+
         last?.Stats.Fallback();
         this.RecordLocal();
         return null;
     }
 
-    private static bool SameRoute(ModelRoute a,ModelRoute b) => a.Api==b.Api && a.Endpoint==b.Endpoint
-        && a.Model==b.Model && a.SecretEnv==b.SecretEnv &&
-        a.TimeoutMs==b.TimeoutMs && a.Window==b.Window && a.Cache==b.Cache && a.PrefixProfile==b.PrefixProfile;
+    private IEnumerable<Entry> SelectCandidates(StoryTurn turn, bool explicitRole) =>
+        this._routes
+            .Where(x => explicitRole
+                ? x.Route.Roles.Contains(turn.Role, StringComparer.Ordinal)
+                : x.Route.Matches(turn))
+            .OrderByDescending(x => x.Route.Roles.Contains(turn.Speaker, StringComparer.Ordinal))
+            .ThenByDescending(x => x.Route.Roles.Contains(turn.Role, StringComparer.Ordinal))
+            .Take(2);
 
-    private sealed record Reply(SpeechEnvelope? Speech,BlueprintPatch? Blueprint);
-    private sealed record Entry(ModelRoute Route,Circuit Breaker,RouteStats Stats);
-    private sealed class CounterBox { internal long Value; }
+    private async Task<(bool Succeeded, Reply? Reply)> TryInvokeEntryAsync(
+        Entry entry,
+        WorldChronicle world,
+        StoryView view,
+        StoryTurn turn,
+        string input,
+        CancellationToken ct)
+    {
+        var circuit = entry.Breaker;
+        var nowMs = this._time.GetUtcNow().ToUnixTimeMilliseconds();
+        var (entered, isProbe) = await TryEnterCircuitAsync(circuit, nowMs, ct).ConfigureAwait(false);
+        if (!entered)
+        {
+            return (false, null);
+        }
+
+        try
+        {
+            var route = entry.Route;
+            var prompt = PromptBook.Build(
+                world, view, turn, input, route.Window, route.PrefixProfile, route.MinPrefixTokens);
+            if (prompt is null || !prompt.VerifyPrefixHash())
+            {
+                return (false, null);
+            }
+
+            var answer = await this.SendTrackedAsync(entry, prompt, ct).ConfigureAwait(false);
+            var parsed = ParseReply(world, view, turn, answer.Text, prompt.Facts);
+            if (parsed is null)
+            {
+                throw new InvalidDataException("Invalid structured output.");
+            }
+
+            Interlocked.Exchange(ref circuit.Failures, 0);
+            Interlocked.Exchange(ref circuit.OpenUntil, 0);
+            return (true, parsed);
+        }
+        catch (Exception ex) when (ct.IsCancellationRequested && ex is IOException or HttpRequestException)
+        {
+            throw new OperationCanceledException(ex.Message, ex, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && IsRecoverableProviderError(ex))
+        {
+            this.RecordCircuitFailure(entry, ex, isProbe);
+            return (false, null);
+        }
+        finally
+        {
+            if (isProbe)
+            {
+                Interlocked.Exchange(ref circuit.Probing, 0);
+            }
+
+            circuit.Slots.Release();
+        }
+    }
+
+    private async Task<ProviderTransport.Answer> SendTrackedAsync(
+        Entry entry,
+        PromptBook prompt,
+        CancellationToken ct)
+    {
+        var route = entry.Route;
+        var eligible = route.EffectiveMinPrefixTokens > 0
+            && prompt.EstimatedPrefixTokens >= route.EffectiveMinPrefixTokens;
+        entry.Stats.Request(prompt, eligible);
+        if (eligible)
+        {
+            CacheEligible.Add(1, new KeyValuePair<string, object?>("route", route.Name));
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(route.TimeoutMs);
+        var answer = await this._transport.InvokeAsync(route, prompt, timeout.Token).ConfigureAwait(false);
+        entry.Stats.Response(answer.Input, answer.Cached);
+        var tag = new KeyValuePair<string, object?>("route", route.Name);
+        Input.Add(answer.Input, tag);
+        Cached.Add(answer.Cached, tag);
+        if (answer.Cached > 0)
+        {
+            ProviderCacheHits.Add(1, tag);
+        }
+
+        return answer;
+    }
+
+    private void RecordCircuitFailure(Entry entry, Exception ex, bool isProbe)
+    {
+        var circuit = entry.Breaker;
+        var now = this._time.GetUtcNow();
+        if (ex is ProviderTransport.HttpStatusException httpEx && IsRateLimitOrOverload(httpEx.StatusCode))
+        {
+            entry.Stats.RecordRateLimit();
+            RateLimited.Add(1, new KeyValuePair<string, object?>("route", entry.Route.Name));
+            var rawSeconds = (httpEx.RetryAfter ?? TimeSpan.FromSeconds(30)).TotalSeconds;
+            var delaySeconds = Math.Clamp(rawSeconds, 5.0, 120.0);
+            var failures = Interlocked.Increment(ref circuit.Failures);
+            if (failures < 2)
+            {
+                Interlocked.Exchange(ref circuit.Failures, 2);
+            }
+
+            Interlocked.Exchange(ref circuit.OpenUntil, now.AddSeconds(delaySeconds).ToUnixTimeMilliseconds());
+            return;
+        }
+
+        if (isProbe || Interlocked.Increment(ref circuit.Failures) >= 2)
+        {
+            Interlocked.Exchange(ref circuit.OpenUntil, now.AddSeconds(30).ToUnixTimeMilliseconds());
+        }
+    }
+
+    /// <summary>Validated narrative performance ready for delivery or post-turn verification.</summary>
+    /// <param name="Text">Rendered character or director prose.</param>
+    /// <param name="Act">Validated speech act or companion coordination verb.</param>
+    /// <param name="Proposal">Optional enumerated commission proposal.</param>
+    /// <param name="PublicPerformance">Whether the output targets a public companion stage.</param>
+    /// <param name="Blueprint">Optional validated genesis blueprint patch.</param>
+    /// <param name="Panel">Optional localized status panel.</param>
+    /// <param name="PrivateLine">Optional unmerged private speaker utterance for letter archival.</param>
+    public sealed record Performance(
+        string Text,
+        string Act = "say",
+        string? Proposal = null,
+        bool PublicPerformance = false,
+        BlueprintPatch? Blueprint = null,
+        ChroniclePanel? Panel = null,
+        string? PrivateLine = null);
+
+    /// <summary>Per-route request, token, local prefix reuse, and fallback counters.</summary>
+    /// <param name="Requests">Total outbound requests attempted on this route.</param>
+    /// <param name="InputTokens">Total prompt tokens reported by the provider.</param>
+    /// <param name="CachedTokens">Total cached prompt tokens reported by the provider.</param>
+    /// <param name="RepeatedPrefixes">Requests that reused a previously observed SHA-256 prefix hash.</param>
+    /// <param name="Fallbacks">Turns where this route was the final failed attempt before local fallback.</param>
+    public sealed record Usage(
+        long Requests,
+        long InputTokens,
+        long CachedTokens,
+        long RepeatedPrefixes,
+        long Fallbacks);
+
+    /// <summary>Detailed prefix cache diagnostics separating local threshold/hash eligibility from hits.</summary>
+    /// <param name="Requests">Total requests sent on this route.</param>
+    /// <param name="StaticPrefixRequests">Requests assembled with isolated <c>static</c> prefixes.</param>
+    /// <param name="ThresholdEligibleRequests">Requests meeting the route's target cache floor.</param>
+    /// <param name="ProviderCacheHitResponses">Responses where the provider reported <c>Cached &gt; 0</c>.</param>
+    /// <param name="RateLimitedFallbacks">Failures caused by HTTP 429/503/529 responses.</param>
+    /// <param name="LastPrefixBytes">UTF-8 byte length of the most recent prefix on this route.</param>
+    /// <param name="LastEstimatedPrefixTokens">Token floor estimate of the most recent prefix.</param>
+    /// <param name="LastPrefixHash">SHA-256 hex digest of the most recent prefix sent on this route.</param>
+    public sealed record CacheObservability(
+        long Requests,
+        long StaticPrefixRequests,
+        long ThresholdEligibleRequests,
+        long ProviderCacheHitResponses,
+        long RateLimitedFallbacks,
+        int LastPrefixBytes,
+        int LastEstimatedPrefixTokens,
+        string? LastPrefixHash);
+
+    private sealed record Reply(SpeechEnvelope? Speech, BlueprintPatch? Blueprint);
+
+    private sealed record Entry(ModelRoute Route, Circuit Breaker, RouteStats Stats);
+
+    private sealed class CounterBox
+    {
+        internal long Value;
+    }
+
     private sealed class Circuit
     {
-        internal readonly SemaphoreSlim Slots=new(4);
+        internal readonly SemaphoreSlim Slots = new(4);
         internal int Failures;
         internal long OpenUntil;
+        internal int Probing;
     }
 
     private sealed class RouteStats
     {
-        private readonly object _lock=new();
-        private readonly HashSet<string> _hashes=new(StringComparer.Ordinal);
-        private readonly Queue<string> _order=new();
-        private long _requests,_input,_cached,_reuse,_fallback;
-        internal void Request(string hash)
+        private readonly object _lock = new();
+        private readonly HashSet<string> _hashes = new(StringComparer.Ordinal);
+        private readonly Queue<string> _order = new();
+        private long _requests;
+        private long _input;
+        private long _cached;
+        private long _reuse;
+        private long _fallback;
+        private long _staticRequests;
+        private long _eligibleRequests;
+        private long _cacheHitResponses;
+        private long _rateLimits;
+        private int _lastPrefixBytes;
+        private int _lastPrefixTokens;
+        private string? _lastHash;
+
+        internal void Request(PromptBook prompt, bool eligible)
         {
             lock (this._lock)
             {
                 this._requests++;
-                if (!this._hashes.Add(hash)) { this._reuse++; return; }
-                this._order.Enqueue(hash);
-                if (this._order.Count>96) this._hashes.Remove(this._order.Dequeue());
+                this._lastPrefixBytes = prompt.PrefixBytes;
+                this._lastPrefixTokens = prompt.EstimatedPrefixTokens;
+                this._lastHash = prompt.Hash;
+                if (prompt.IsStaticPrefix)
+                {
+                    this._staticRequests++;
+                }
+
+                if (eligible)
+                {
+                    this._eligibleRequests++;
+                }
+
+                if (!this._hashes.Add(prompt.Hash))
+                {
+                    this._reuse++;
+                    return;
+                }
+
+                this._order.Enqueue(prompt.Hash);
+                if (this._order.Count > 96)
+                {
+                    this._hashes.Remove(this._order.Dequeue());
+                }
             }
         }
 
-        internal void Response(long input,
-            long cached) { lock (this._lock) { this._input+=input; this._cached+=cached; } }
+        internal void Response(long input, long cached)
+        {
+            lock (this._lock)
+            {
+                this._input += input;
+                this._cached += cached;
+                if (cached > 0)
+                {
+                    this._cacheHitResponses++;
+                }
+            }
+        }
+
         internal void Fallback() => Interlocked.Increment(ref this._fallback);
-        internal Usage Read() { lock (this._lock) return new(this._requests,this._input,this._cached,this._reuse,
-            Interlocked.Read(ref this._fallback)); }
+
+        internal void RecordRateLimit() => Interlocked.Increment(ref this._rateLimits);
+
+        internal Usage Read()
+        {
+            lock (this._lock)
+            {
+                return new Usage(
+                    this._requests,
+                    this._input,
+                    this._cached,
+                    this._reuse,
+                    Interlocked.Read(ref this._fallback));
+            }
+        }
+
+        internal CacheObservability ReadObservability()
+        {
+            lock (this._lock)
+            {
+                return new CacheObservability(
+                    this._requests,
+                    this._staticRequests,
+                    this._eligibleRequests,
+                    this._cacheHitResponses,
+                    Interlocked.Read(ref this._rateLimits),
+                    this._lastPrefixBytes,
+                    this._lastPrefixTokens,
+                    this._lastHash);
+            }
+        }
     }
 }
