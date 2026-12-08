@@ -2,6 +2,7 @@
 #include "Render/RHI/UniformRingRecovery.h"
 #include <array>
 #include <cstddef>
+#include <cstring>
 
 using RHI::Detail::FenceResult;
 

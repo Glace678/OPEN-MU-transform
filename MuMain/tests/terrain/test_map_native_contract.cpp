@@ -5,12 +5,14 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <memory>
 
 #include "Render/Effects/ZzzEffect.h"
 #include "Render/Models/ZzzBMD.h"
+#include "Render/Terrain/TerrainPipelineParts.h"
 #include "Render/Terrain/ZzzLodTerrain.h"
 #include "World/MapInfra/w_MapHeaders.h"
 
@@ -313,6 +315,9 @@ TEST_CASE("CreateTerrainNormal_Part clamps high border patches at 252 without wr
     CreateTerrainNormal_Part(255, 255);
     CHECK(TerrainNormal[TERRAIN_INDEX(255, 255)][2] != 0.0f);
     CHECK(TerrainNormal[TERRAIN_INDEX(0, 0)][2] == 0.0f);
+
+    for (int i = 0; i < TERRAIN_SIZE * TERRAIN_SIZE; ++i)
+        Vector(0.0f, 0.0f, 0.0f, TerrainNormal[i]);
 }
 
 TEST_CASE("BattleCastle Canon Tower spawns with HiddenMesh set to -2")
@@ -320,6 +325,7 @@ TEST_CASE("BattleCastle Canon Tower spawns with HiddenMesh set to -2")
     const ClientWorldFixture worldFixture;
     const SiegeRosterFixture rosterFixture;
     gMapManager.WorldActive = WD_30BATTLECASTLE;
+    battleCastle::SetBattleCastleStart(false);
 
     CHARACTER* tower = battleCastle::CreateBattleCastleMonster(MONSTER_CANON_TOWER, 100, 100, 0);
     REQUIRE(tower != nullptr);

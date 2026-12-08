@@ -4,8 +4,10 @@
 // Invariant: Frame values, prop fields, links and the subsequent RNG sequence must match.
 
 #include "doctest.h"
-#include "Render/Effects/OwnerLease.h"
 #include "WorldPassFixture.h"
+#include "Render/Effects/OwnerLease.h"
+
+#include <cstdint>
 
 namespace
 {
