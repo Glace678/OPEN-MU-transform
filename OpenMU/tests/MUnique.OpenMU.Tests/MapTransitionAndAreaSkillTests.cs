@@ -238,13 +238,13 @@ public class MapTransitionAndAreaSkillTests
             targetMock.SetupGet(t => t.IsAlive).Returns(true);
             targetMock.SetupGet(t => t.CurrentMap).Returns(caster.CurrentMap);
             targetMock.SetupGet(t => t.Position).Returns(new Point(42, 40));
-            targetMock.SetupGet(t => t.Attributes).Returns(caster.Attributes);
+            targetMock.SetupGet(t => t.Attributes).Returns(caster.Attributes!);
             targetMock
                 .Setup(t => t.AttackByAsync(caster, It.IsAny<SkillEntry>(), false, 1.0, null))
                 .Returns(() =>
                 {
                     hitOrder.Enqueue(idx);
-                    return ValueTask.FromResult<HitInfo?>(new HitInfo(10, 0, DamageAttributes.Normal));
+                    return ValueTask.FromResult<HitInfo?>(new HitInfo(10, 0, DamageAttributes.Undefined));
                 });
             await caster.CurrentMap!.AddAsync(targetMock.Object).ConfigureAwait(false);
         }
@@ -424,9 +424,11 @@ public class MapTransitionAndAreaSkillTests
 
         private sealed class CountingViewContainer(IMapChangePlugIn mapChange) : ICustomPlugInContainer<IViewPlugIn>
         {
+            private readonly MockViewPlugInContainer _fallback = new();
+
             public T? GetPlugIn<T>()
                 where T : class, IViewPlugIn
-                => typeof(T) == typeof(IMapChangePlugIn) ? (T)mapChange : null;
+                => typeof(T) == typeof(IMapChangePlugIn) ? (T)mapChange : this._fallback.GetPlugIn<T>();
         }
 
         private sealed class CountingMapChangeView(Action onSent) : IMapChangePlugIn

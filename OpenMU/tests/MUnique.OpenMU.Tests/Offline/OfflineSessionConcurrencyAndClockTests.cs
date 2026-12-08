@@ -426,7 +426,7 @@ public class OfflineSessionConcurrencyAndClockTests
                 {
                     lock (this._lock)
                     {
-                        return ValueTask.FromResult(this._online.Add(accountName));
+                        return Task.FromResult(this._online.Add(accountName));
                     }
                 });
             mock.Setup(s => s.LogOffAsync(It.IsAny<string>(), It.IsAny<byte>()))
