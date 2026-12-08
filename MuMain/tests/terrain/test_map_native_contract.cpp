@@ -57,22 +57,31 @@ struct ClientWorldFixture
 
 struct SiegeRosterFixture
 {
-    CHARACTER*                     previousRoster = CharactersClient;
-    CHARACTER*                     previousHero   = Hero;
-    BMD*                           previousModels = Models;
-    std::unique_ptr<CHARACTER[]>   roster         = std::make_unique<CHARACTER[]>(MAX_CHARACTERS_CLIENT);
-    std::unique_ptr<BMD[]>         models         = std::make_unique<BMD[]>(MAX_MODELS);
+    CHARACTER*                   previousRoster = CharactersClient;
+    CHARACTER*                   previousHero   = Hero;
+    BMD*                         previousModels = Models;
+    std::unique_ptr<CHARACTER[]> roster         = std::make_unique<CHARACTER[]>(MAX_CHARACTERS_CLIENT + 1);
+    std::unique_ptr<BMD[]>       models         = std::make_unique<BMD[]>(MAX_MODELS);
+    Mesh_t                       dummyMesh{};
 
     SiegeRosterFixture()
     {
         CharactersClient                   = roster.get();
         Hero                               = &roster[0];
+        Hero->Object.Live                  = true;
         Models                             = models.get();
+        Models[MODEL_CANON_TOWER].Meshs    = &dummyMesh;
         Models[MODEL_CANON_TOWER].NumMeshs = 1;
     }
 
     ~SiegeRosterFixture()
     {
+        for (int i = 0; i <= MAX_CHARACTERS_CLIENT; ++i)
+        {
+            delete[] roster[i].Object.BoneTransform;
+            roster[i].Object.BoneTransform = nullptr;
+        }
+        Models[MODEL_CANON_TOWER].Meshs    = nullptr;
         Models[MODEL_CANON_TOWER].NumMeshs = 0;
         Models                             = previousModels;
         Hero                               = previousHero;
@@ -324,11 +333,25 @@ TEST_CASE("BattleCastle Canon Tower spawns with HiddenMesh set to -2")
 {
     const ClientWorldFixture worldFixture;
     const SiegeRosterFixture rosterFixture;
-    gMapManager.WorldActive = WD_30BATTLECASTLE;
+    gMapManager.WorldActive = -1;
     battleCastle::SetBattleCastleStart(false);
+    gMapManager.WorldActive = WD_30BATTLECASTLE;
 
-    CHARACTER* tower = battleCastle::CreateBattleCastleMonster(MONSTER_CANON_TOWER, 100, 100, 0);
-    REQUIRE(tower != nullptr);
-    CHECK(tower->Object.Type == MODEL_CANON_TOWER);
-    CHECK(tower->Object.HiddenMesh == -2);
+    CHARACTER* peaceTower = battleCastle::CreateBattleCastleMonster(MONSTER_CANON_TOWER, 100, 100, 0);
+    REQUIRE(peaceTower != nullptr);
+    CHECK(peaceTower != Hero);
+    CHECK(peaceTower->Object.Type == MODEL_CANON_TOWER);
+    CHECK(peaceTower->Object.HiddenMesh == -2);
+
+    gMapManager.WorldActive = -1;
+    battleCastle::SetBattleCastleStart(true);
+    gMapManager.WorldActive = WD_30BATTLECASTLE;
+
+    CHARACTER* activeTower = battleCastle::CreateBattleCastleMonster(MONSTER_CANON_TOWER, 102, 100, 1);
+    REQUIRE(activeTower != nullptr);
+    CHECK(activeTower->Object.Type == MODEL_CANON_TOWER);
+    CHECK(activeTower->Object.HiddenMesh == -1);
+
+    gMapManager.WorldActive = -1;
+    battleCastle::SetBattleCastleStart(false);
 }
