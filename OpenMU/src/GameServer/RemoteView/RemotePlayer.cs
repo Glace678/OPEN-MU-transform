@@ -16,7 +16,7 @@ using MUnique.OpenMU.Network.PlugIns;
 using MUnique.OpenMU.PlugIns;
 
 /// <summary>
-/// A player that is playing through a remote connection.
+/// A player which is playing though a remote connection.
 /// </summary>
 public class RemotePlayer : Player, IClientVersionProvider, IHasIpAddress
 {
@@ -49,13 +49,13 @@ public class RemotePlayer : Player, IClientVersionProvider, IHasIpAddress
     /// <inheritdoc />
     public event EventHandler? ClientVersionChanged;
 
-    /// <inheritdoc />
-    public string? IpAddress => this._ipAddress;
-
     /// <summary>
     /// Gets the game server context.
     /// </summary>
     public IGameServerContext GameServerContext => (IGameServerContext)this.GameContext;
+
+    /// <inheritdoc />
+    public string? IpAddress => this._ipAddress;
 
     /// <inheritdoc />
     public ClientVersion ClientVersion
@@ -152,7 +152,14 @@ public class RemotePlayer : Player, IClientVersionProvider, IHasIpAddress
         connection.Disconnected -= this.DisconnectAsync;
         try
         {
-            await connection.DisconnectAsync().ConfigureAwait(false);
+            if (connection is Connection concreteConnection)
+            {
+                await concreteConnection.ClosePipesAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                await connection.DisconnectAsync().ConfigureAwait(false);
+            }
         }
         catch (Exception ex)
         {
@@ -187,7 +194,7 @@ public class RemotePlayer : Player, IClientVersionProvider, IHasIpAddress
             ("Account", this.GetAccountName()),
             ("Character", this.GetSelectedCharacterName()));
 
-        Memory<byte> buffer = Memory<byte>.Empty;
+        Memory<byte> buffer = default;
         try
         {
             IMemoryOwner<byte>? owner = null;

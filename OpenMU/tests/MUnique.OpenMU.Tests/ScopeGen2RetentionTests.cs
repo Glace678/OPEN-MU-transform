@@ -26,7 +26,8 @@ public sealed class ScopeGen2RetentionTests
     public async Task ReturningPathFinderToPoolReleasesTerrainGridReferenceAsync()
     {
         using var pool = new LimitedObjectPool<PathFinder>(new PathFinderPoolingPolicy(), 2);
-        var weakGrid = await RunTransientMapSearchAndReturnFinderAsync(pool).ConfigureAwait(false);
+        var finder = await pool.GetAsync().ConfigureAwait(false);
+        var weakGrid = RunTransientMapSearchAndReturnFinder(pool, finder);
 
         for (var i = 0; i < 3 && weakGrid.IsAlive; i++)
         {
@@ -121,8 +122,9 @@ public sealed class ScopeGen2RetentionTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static async Task<WeakReference> RunTransientMapSearchAndReturnFinderAsync(
-        LimitedObjectPool<PathFinder> pool)
+    private static WeakReference RunTransientMapSearchAndReturnFinder(
+        LimitedObjectPool<PathFinder> pool,
+        PathFinder finder)
     {
         var transientTerrain = new byte[256, 256];
         for (var x = 0; x < 64; x++)
@@ -133,7 +135,6 @@ public sealed class ScopeGen2RetentionTests
             }
         }
 
-        var finder = await pool.GetAsync().ConfigureAwait(false);
         try
         {
             var path = finder.FindPath(new Point(2, 2), new Point(25, 20), transientTerrain, true);

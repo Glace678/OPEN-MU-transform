@@ -48,6 +48,7 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
 
     private IDuplexPipe? _duplexPipe;
     private bool _disconnected;
+    private Task? _pipeCloseTask;
     private Task? _disconnectTask;
     private ExtendedPipeWriter? _outputWriter;
     private ImmutableArray<IPacketCaptureSink> _captureSinks = ImmutableArray<IPacketCaptureSink>.Empty;
@@ -133,9 +134,10 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
     /// <inheritdoc/>
     public async Task BeginReceiveAsync()
     {
+        using var scope = this._logger.BeginScope(this._remoteEndPoint);
+        ConnectionCounter.Add(1);
         try
         {
-            ConnectionCounter.Add(1);
             await this.ReadSourceAsync().ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -144,15 +146,22 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
         }
         catch (Exception ex)
         {
-            await this.TryOnCompleteAsync(ex).ConfigureAwait(false);
+            await this.OnCompleteAsync(ex).ConfigureAwait(false);
             return;
         }
 
-        await this.TryOnCompleteAsync(null).ConfigureAwait(false);
+        await this.OnCompleteAsync(null).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public ValueTask DisconnectAsync() => this.StartOrJoinDisconnectAsync(null);
+
+    /// <summary>
+    /// Closes the underlying input and output pipes serialized under <see cref="OutputLock"/> without awaiting
+    /// <see cref="Disconnected"/> event subscribers, preventing cross-flow task-join cycles during concurrent teardown.
+    /// </summary>
+    /// <returns>A <see cref="ValueTask"/> that completes once pipe teardown has finished.</returns>
+    public ValueTask ClosePipesAsync() => this.StartOrJoinPipeCloseAsync(null);
 
     /// <inheritdoc />
     public void AddCaptureSink(IPacketCaptureSink sink)
@@ -167,8 +176,8 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
     /// <inheritdoc />
     public void RemoveCaptureSink(IPacketCaptureSink sink)
     {
-        ImmutableInterlocked.Update(ref this._captureSinks, static (sinks, removed) => sinks.Remove(removed), sink);
-        if (this._captureSinks.IsEmpty)
+        if (ImmutableInterlocked.Update(ref this._captureSinks, static (sinks, removed) => sinks.Remove(removed), sink)
+            .IsEmpty)
         {
             this.StopCapturing();
         }
@@ -178,7 +187,14 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
     public void Dispose()
     {
         Interlocked.Exchange(ref this.PacketReceived, null);
-        Interlocked.Exchange(ref this.Disconnected, null);
+        lock (this._disconnectGate)
+        {
+            if (this._disconnectTask is null)
+            {
+                Interlocked.Exchange(ref this.Disconnected, null);
+            }
+        }
+
         this.StopCapturing();
         _ = DisconnectAndObserveAsync(this);
     }
@@ -187,7 +203,7 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
     protected override async ValueTask OnCompleteAsync(Exception? exception)
     {
         using var scope = this._logger.BeginScope(this._remoteEndPoint);
-        if (exception is InvalidBlockChecksumException)
+        if (exception is InvalidBlockChecksumException or InvalidPacketHeaderException)
         {
             InvalidBlocksCounter.Add(1, new KeyValuePair<string, object?>("RemoteEndPoint", this._remoteEndPoint));
         }
@@ -249,6 +265,18 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
         }
     }
 
+    private ValueTask StartOrJoinPipeCloseAsync(Exception? completionException)
+    {
+        Task pipeCloseTask;
+        lock (this._disconnectGate)
+        {
+            Volatile.Write(ref this._disconnected, true);
+            pipeCloseTask = this._pipeCloseTask ??= this.ClosePipesOnceAsync(completionException);
+        }
+
+        return pipeCloseTask.IsCompletedSuccessfully ? ValueTask.CompletedTask : new ValueTask(pipeCloseTask);
+    }
+
     private ValueTask StartOrJoinDisconnectAsync(Exception? completionException)
     {
         if (ReferenceEquals(ActiveDisconnectConnection.Value, this))
@@ -260,22 +288,28 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
         lock (this._disconnectGate)
         {
             Volatile.Write(ref this._disconnected, true);
-            disconnectTask = this._disconnectTask ??= this.DisconnectCoreAsync(completionException);
+            var pipeCloseTask = this._pipeCloseTask ??= this.ClosePipesOnceAsync(completionException);
+            disconnectTask = this._disconnectTask ??= this.DisconnectCoreAsync(pipeCloseTask);
         }
 
         return disconnectTask.IsCompletedSuccessfully ? ValueTask.CompletedTask : new ValueTask(disconnectTask);
     }
 
-    private async Task DisconnectCoreAsync(Exception? completionException)
+    private async Task ClosePipesOnceAsync(Exception? completionException)
     {
-        var previous = ActiveDisconnectConnection.Value;
-        ActiveDisconnectConnection.Value = this;
         using var scope = this._logger.BeginScope(this._remoteEndPoint);
         ConnectionCounter.Add(-1);
         this._logger.LogDebug("Disconnecting...");
+        await this.ClosePipesSerializedAsync(completionException).ConfigureAwait(false);
+    }
+
+    private async Task DisconnectCoreAsync(Task pipeCloseTask)
+    {
+        var previous = ActiveDisconnectConnection.Value;
+        ActiveDisconnectConnection.Value = this;
         try
         {
-            await this.ClosePipesSerializedAsync(completionException).ConfigureAwait(false);
+            await pipeCloseTask.ConfigureAwait(false);
         }
         finally
         {
@@ -313,7 +347,6 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
 
         using (await this.OutputLock.LockAsync().ConfigureAwait(false))
         {
-            this.StopCapturing();
             try
             {
                 var writer = (PipeWriter?)this._outputWriter

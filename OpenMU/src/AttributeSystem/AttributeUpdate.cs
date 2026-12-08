@@ -2,7 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
-// 异步安全批次提交：捕获批次前原像、批内变更即时失效、退出最外层时统一计算与通知观察者。
+// 异步安全批次提交：捕获批次前原像、批内变更拓扑序即时失效、退出最外层时统一计算与通知观察者。
 namespace MUnique.OpenMU.AttributeSystem;
 
 using System.Threading;
@@ -54,7 +54,7 @@ internal sealed class AttributeUpdate : IDisposable
     {
         private readonly object _sync = new();
         private readonly HashSet<ChangeNode> _seen = new();
-        private readonly HashSet<ChangeNode> _scratch = new();
+        private readonly List<ChangeNode> _singleRoot = new(1);
         private readonly List<ChangeNode> _affected = [];
         private readonly List<(ChangeNode Node, float Previous)> _observed = [];
 
@@ -71,8 +71,9 @@ internal sealed class AttributeUpdate : IDisposable
             lock (this._sync)
             {
                 this.CaptureCore(node);
-                this._scratch.Clear();
-                this.InvalidateCore(node);
+                this._singleRoot.Clear();
+                this._singleRoot.Add(node);
+                new DependencyOrder().Invalidate(this._singleRoot, this.Discover);
             }
         }
 
@@ -84,8 +85,7 @@ internal sealed class AttributeUpdate : IDisposable
                 if (this._affected.Count == 0)
                 {
                     return;
-                }
-
+                }\n
                 new DependencyOrder().Invalidate(this._affected, this.Discover);
                 if (this._observed.Count == 0)
                 {
@@ -121,20 +121,6 @@ internal sealed class AttributeUpdate : IDisposable
             foreach (var dependent in node.Dependents)
             {
                 this.CaptureCore(dependent);
-            }
-        }
-
-        private void InvalidateCore(ChangeNode node)
-        {
-            if (!this._scratch.Add(node))
-            {
-                return;
-            }
-
-            node.Invalidate();
-            foreach (var dependent in node.Dependents)
-            {
-                this.InvalidateCore(dependent);
             }
         }
 

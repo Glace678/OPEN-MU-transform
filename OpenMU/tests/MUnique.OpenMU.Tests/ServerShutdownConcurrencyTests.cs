@@ -58,6 +58,7 @@ public sealed class ServerShutdownConcurrencyTests
 
             var serverConfig = setupContext.CreateNew<GameServerConfiguration>();
             serverConfig.MaximumPlayers = 1000;
+            serverConfig.Maps.Add(lorencia);
 
             serverDefinition = setupContext.CreateNew<GameServerDefinition>();
             serverDefinition.ServerID = 1;
@@ -114,6 +115,7 @@ public sealed class ServerShutdownConcurrencyTests
             await remotePlayer.PlayerState.TryAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
             await remotePlayer.PlayerState.TryAdvanceToAsync(PlayerState.CharacterSelection).ConfigureAwait(false);
             await remotePlayer.SetSelectedCharacterAsync(character).ConfigureAwait(false);
+            Assert.That(remotePlayer.PlayerState.CurrentState, Is.EqualTo(PlayerState.EnteredWorld));
         }
 
         Assert.That(gameServer.CurrentConnections, Is.EqualTo(clientCount));
@@ -217,8 +219,9 @@ public sealed class ServerShutdownConcurrencyTests
 
     private sealed class InMemoryDuplexPipe : IDuplexPipe
     {
-        private readonly Pipe _inbound = new();
-        private readonly Pipe _outbound = new();
+        private static readonly PipeOptions UnboundedOptions = new(pauseWriterThreshold: 0);
+        private readonly Pipe _inbound = new(UnboundedOptions);
+        private readonly Pipe _outbound = new(UnboundedOptions);
 
         public PipeReader Input => this._inbound.Reader;
 
