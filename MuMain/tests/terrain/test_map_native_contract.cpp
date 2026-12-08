@@ -69,10 +69,13 @@ struct SiegeRosterFixture
     {
         CharactersClient                   = roster.get();
         Hero                               = &roster[0];
+        Hero->Key                          = 1;
         Hero->Object.Live                  = true;
         Models                             = models.get();
         Models[MODEL_CANON_TOWER].Meshs    = &dummyMesh;
         Models[MODEL_CANON_TOWER].NumMeshs = 1;
+        for (short& sound : Models[MODEL_CANON_TOWER].Sounds)
+            sound = -1;
     }
 
     ~SiegeRosterFixture()
@@ -340,9 +343,10 @@ TEST_CASE("BattleCastle Canon Tower spawns with HiddenMesh set to -2")
     battleCastle::SetBattleCastleStart(false);
     gMapManager.WorldActive = WD_30BATTLECASTLE;
 
-    CHARACTER* peaceTower = battleCastle::CreateBattleCastleMonster(MONSTER_CANON_TOWER, 100, 100, 0);
+    CHARACTER* peaceTower = battleCastle::CreateBattleCastleMonster(MONSTER_CANON_TOWER, 100, 100, 10);
     REQUIRE(peaceTower != nullptr);
     CHECK(peaceTower != Hero);
+    CHECK(peaceTower->Key == 10);
     CHECK(peaceTower->Object.Type == MODEL_CANON_TOWER);
     CHECK(peaceTower->Object.HiddenMesh == -2);
 
@@ -350,8 +354,11 @@ TEST_CASE("BattleCastle Canon Tower spawns with HiddenMesh set to -2")
     battleCastle::SetBattleCastleStart(true);
     gMapManager.WorldActive = WD_30BATTLECASTLE;
 
-    CHARACTER* activeTower = battleCastle::CreateBattleCastleMonster(MONSTER_CANON_TOWER, 102, 100, 1);
+    CHARACTER* activeTower = battleCastle::CreateBattleCastleMonster(MONSTER_CANON_TOWER, 102, 100, 11);
     REQUIRE(activeTower != nullptr);
+    CHECK(activeTower != Hero);
+    CHECK(activeTower != peaceTower);
+    CHECK(activeTower->Key == 11);
     CHECK(activeTower->Object.Type == MODEL_CANON_TOWER);
     CHECK(activeTower->Object.HiddenMesh == -1);
 
