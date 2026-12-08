@@ -207,7 +207,8 @@ public class BuyRequestAction
         if (!seller.TryRemoveMoney(itemPrice))
         {
             seller.Logger.LogError(
-                "Could not debit back the seller while compensating a failed shop purchase of item {Item}; manual intervention required.",
+                "Could not debit back the seller while compensating a failed shop purchase "
+                + "of item {Item}; manual intervention required.",
                 item);
         }
 
@@ -237,7 +238,8 @@ public class BuyRequestAction
             {
                 targetPlayer.IsEconomyPersistencePending = true;
                 targetPlayer.Logger.LogWarning(
-                    "SaveProgressAsync returned false after committed store purchase for {Player}; marked economy persistence pending.",
+                    "SaveProgressAsync returned false after committed store purchase for {Player}; "
+                    + "marked economy persistence pending.",
                     targetPlayer);
             }
         }
@@ -246,7 +248,8 @@ public class BuyRequestAction
             targetPlayer.IsEconomyPersistencePending = true;
             targetPlayer.Logger.LogError(
                 ex,
-                "SaveProgressAsync failed after committed store purchase for {Player}; marked economy persistence pending.",
+                "SaveProgressAsync failed after committed store purchase for {Player}; "
+                + "marked economy persistence pending.",
                 targetPlayer);
         }
     }

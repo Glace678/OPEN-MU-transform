@@ -58,6 +58,14 @@ public class TradeAcceptAction : BaseTradeAction
             p => p.ShowTradeRequestAnswerAsync(true)).ConfigureAwait(false);
     }
 
+    private static async ValueTask NotifyTradeDeclinedAsync(ITrader first, ITrader second)
+    {
+        await first.InvokeViewPlugInAsync<IShowTradeRequestAnswerPlugIn>(
+            p => p.ShowTradeRequestAnswerAsync(false)).ConfigureAwait(false);
+        await second.InvokeViewPlugInAsync<IShowTradeRequestAnswerPlugIn>(
+            p => p.ShowTradeRequestAnswerAsync(false)).ConfigureAwait(false);
+    }
+
     private async ValueTask ApplyAsync(ITrader tradeAccepter, bool accept, ITrader? participant)
     {
         if (!ReferenceEquals(tradeAccepter.TradingPartner, participant))
@@ -66,49 +74,49 @@ public class TradeAcceptAction : BaseTradeAction
         }
 
         var tradePartner = tradeAccepter.TradingPartner;
-        if (accept && tradePartner != null)
+        if (!accept || tradePartner is null)
         {
-            if (!await tradeAccepter.PlayerState.TryAdvanceToAsync(PlayerState.TradeOpened).ConfigureAwait(false)
-                || !await tradePartner.PlayerState.TryAdvanceToAsync(PlayerState.TradeOpened).ConfigureAwait(false))
-            {
-                await this.CancelTradeAsync(tradeAccepter).ConfigureAwait(false);
-                await this.CancelTradeAsync(tradePartner).ConfigureAwait(false);
-                await tradePartner.InvokeViewPlugInAsync<IShowTradeRequestAnswerPlugIn>(
-                    p => p.ShowTradeRequestAnswerAsync(false)).ConfigureAwait(false);
-                await tradeAccepter.InvokeViewPlugInAsync<IShowTradeRequestAnswerPlugIn>(
-                    p => p.ShowTradeRequestAnswerAsync(false)).ConfigureAwait(false);
-            }
-            else
-            {
-                try
-                {
-                    await this.OpenTradeAsync(tradeAccepter).ConfigureAwait(false);
-                    await this.OpenTradeAsync(tradePartner).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    tradeAccepter.Logger.LogError(
-                        ex,
-                        "Error while opening a trade between {tradeAccepter} and {tradePartner}",
-                        tradeAccepter,
-                        tradePartner);
-                    await this.CancelTradeAsync(tradeAccepter).ConfigureAwait(false);
-                    await this.CancelTradeAsync(tradePartner).ConfigureAwait(false);
-                }
-            }
+            await this.DeclineRequestAsync(tradeAccepter, tradePartner).ConfigureAwait(false);
+            return;
         }
-        else
-        {
-            if (tradePartner != null)
-            {
-                await this.CancelTradeAsync(tradePartner).ConfigureAwait(false);
-                await tradePartner.InvokeViewPlugInAsync<IShowTradeRequestAnswerPlugIn>(
-                    p => p.ShowTradeRequestAnswerAsync(false)).ConfigureAwait(false);
-            }
 
+        if (!await tradeAccepter.PlayerState.TryAdvanceToAsync(PlayerState.TradeOpened).ConfigureAwait(false)
+            || !await tradePartner.PlayerState.TryAdvanceToAsync(PlayerState.TradeOpened).ConfigureAwait(false))
+        {
             await this.CancelTradeAsync(tradeAccepter).ConfigureAwait(false);
-            await tradeAccepter.InvokeViewPlugInAsync<IShowTradeRequestAnswerPlugIn>(
+            await this.CancelTradeAsync(tradePartner).ConfigureAwait(false);
+            await NotifyTradeDeclinedAsync(tradePartner, tradeAccepter).ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            await this.OpenTradeAsync(tradeAccepter).ConfigureAwait(false);
+            await this.OpenTradeAsync(tradePartner).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            tradeAccepter.Logger.LogError(
+                ex,
+                "Error while opening a trade between {tradeAccepter} and {tradePartner}",
+                tradeAccepter,
+                tradePartner);
+            await this.CancelTradeAsync(tradeAccepter).ConfigureAwait(false);
+            await this.CancelTradeAsync(tradePartner).ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask DeclineRequestAsync(ITrader tradeAccepter, ITrader? tradePartner)
+    {
+        if (tradePartner is not null)
+        {
+            await this.CancelTradeAsync(tradePartner).ConfigureAwait(false);
+            await tradePartner.InvokeViewPlugInAsync<IShowTradeRequestAnswerPlugIn>(
                 p => p.ShowTradeRequestAnswerAsync(false)).ConfigureAwait(false);
         }
+
+        await this.CancelTradeAsync(tradeAccepter).ConfigureAwait(false);
+        await tradeAccepter.InvokeViewPlugInAsync<IShowTradeRequestAnswerPlugIn>(
+            p => p.ShowTradeRequestAnswerAsync(false)).ConfigureAwait(false);
     }
 }

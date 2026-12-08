@@ -1,4 +1,4 @@
-﻿// <copyright file="AssemblyInfo.cs" company="MUnique">
+// <copyright file="AssemblyInfo.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -9,5 +9,5 @@ using System.Runtime.CompilerServices;
 // set of attributes. Change these attribute values to modify the information
 // associated with an assembly.
 [assembly: AssemblyTitle("MUnique.OpenMU.GameLogic")]
-
 [assembly: InternalsVisibleTo("MUnique.OpenMU.Tests")]
+[assembly: InternalsVisibleTo("MUnique.OpenMU.GameServer")]

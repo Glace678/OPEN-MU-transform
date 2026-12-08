@@ -147,7 +147,9 @@ internal sealed class PlayerPersistence
     /// </summary>
     /// <param name="operation">The operation to execute.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns><see langword="true"/> if the operation executed; <see langword="false"/> if rejected by lock order.</returns>
+    /// <returns>
+    /// <see langword="true"/> if the operation executed; <see langword="false"/> if rejected by lock order.
+    /// </returns>
     public async ValueTask<bool> TryRunExclusiveAsync(
         Func<ValueTask> operation,
         CancellationToken cancellationToken = default)
@@ -166,7 +168,9 @@ internal sealed class PlayerPersistence
     /// current asynchronous flow releases its lock.
     /// </summary>
     /// <param name="callback">The post-release continuation.</param>
-    /// <returns><see langword="true"/> if queued onto an active scope; <see langword="false"/> if no scope is active.</returns>
+    /// <returns>
+    /// <see langword="true"/> if queued onto an active scope; <see langword="false"/> if no scope is active.
+    /// </returns>
     internal static bool DeferAfterRelease(Func<ValueTask> callback)
     {
         ArgumentNullException.ThrowIfNull(callback);
@@ -354,8 +358,13 @@ internal sealed class PlayerPersistence
     private sealed record HeldScope(long Order, HeldScope? Parent)
     {
         private Queue<Func<ValueTask>>? _deferred;
+        private int _active = 1;
 
-        public volatile bool Active = true;
+        public bool Active
+        {
+            get => Volatile.Read(ref this._active) != 0;
+            set => Volatile.Write(ref this._active, value ? 1 : 0);
+        }
 
         public void EnqueueDeferred(Func<ValueTask> callback)
         {

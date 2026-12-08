@@ -72,7 +72,6 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
         this.Source = decryptionPipe?.Reader ?? this._duplexPipe!.Input;
         this._remoteEndPoint = this.SocketConnection?.Socket.RemoteEndPoint ?? new IPEndPoint(IPAddress.Any, 0);
         this.LocalEndPoint = this.SocketConnection?.Socket.LocalEndPoint;
-        this.OutputLock = new();
     }
 
     /// <inheritdoc />
@@ -98,7 +97,7 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
     public PipeWriter Output => this.OutputWriter;
 
     /// <inheritdoc />
-    public AsyncLock OutputLock { get; }
+    public AsyncLock OutputLock { get; } = new();
 
     /// <summary>
     /// Gets the name of the meter.
@@ -128,7 +127,8 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
     }
 
     /// <inheritdoc/>
-    public override string ToString() => this._remoteEndPoint?.ToString() ?? $"{base.ToString()} {this.GetHashCode()}";
+    public override string ToString()
+        => this._remoteEndPoint?.ToString() ?? $"{base.ToString()} {this.GetHashCode()}";
 
     /// <inheritdoc/>
     public async Task BeginReceiveAsync()
@@ -181,18 +181,6 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
         Interlocked.Exchange(ref this.Disconnected, null);
         this.StopCapturing();
         _ = DisconnectAndObserveAsync(this);
-
-        static async Task DisconnectAndObserveAsync(Connection connection)
-        {
-            try
-            {
-                await connection.DisconnectAsync().ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("DisconnectAsync during Dispose failed: " + ex);
-            }
-        }
     }
 
     /// <inheritdoc />
@@ -246,6 +234,18 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
         finally
         {
             activity?.Stop();
+        }
+    }
+
+    private static async Task DisconnectAndObserveAsync(Connection connection)
+    {
+        try
+        {
+            await connection.DisconnectAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine("DisconnectAsync during Dispose failed: " + ex);
         }
     }
 

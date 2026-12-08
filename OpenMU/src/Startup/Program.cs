@@ -216,7 +216,9 @@ internal sealed class Program : IDisposable, IAsyncDisposable
         }
         catch (OperationCanceledException) when (shutdownCts.IsCancellationRequested)
         {
-            this._logger.Warning("Server host shutdown reached the {Timeout}s timeout.", BoundedShutdownTimeout.TotalSeconds);
+            this._logger.Warning(
+                "Server host shutdown reached the {Timeout}s timeout.",
+                BoundedShutdownTimeout.TotalSeconds);
         }
     }
 
@@ -250,8 +252,7 @@ internal sealed class Program : IDisposable, IAsyncDisposable
         {
             while (!exitToken.IsCancellationRequested && !program.IsStopping)
             {
-                await Task.Delay(100, exitToken).ConfigureAwait(false);
-                if (_systemConfiguration?.ReadConsoleInput is true)
+                await Task.Delay(100, exitToken).ConfigureAwait(false);\n                if (_systemConfiguration?.ReadConsoleInput is true)
                 {
                     await HandleConsoleInputAsync(exitCts, exitToken).ConfigureAwait(false);
                 }
@@ -365,6 +366,46 @@ internal sealed class Program : IDisposable, IAsyncDisposable
                 _ = BalanceV1Initializer.ValidateCoreConfiguration(configuration);
             }
         }
+    }
+
+    private static async Task EnsureSchemaUpdatedAsync(PersistenceContextProvider contextProvider)
+    {
+        if (_systemConfiguration?.AutoUpdateSchema is true
+            || await contextProvider.ShouldDoAutoSchemaUpdateAsync().ConfigureAwait(false))
+        {
+            Console.WriteLine(
+                "The database schema needs to be updated before the server can be started. Updating...");
+            await contextProvider.ApplyAllPendingUpdatesAsync().ConfigureAwait(false);
+            Console.WriteLine("The database schema has been successfully updated.");
+            return;
+        }
+
+        Console.WriteLine(
+            "The database schema needs to be updated before the server can be started. Apply update? (y/n)");
+        var key = Console.ReadLine()?.ToLowerInvariant();
+        if (key == "y")
+        {
+            await contextProvider.ApplyAllPendingUpdatesAsync().ConfigureAwait(false);
+            Console.WriteLine("The database schema has been successfully updated.");
+            return;
+        }
+
+        Console.WriteLine("Cancelled the schema update process, can't start the server.");
+        throw new InvalidOperationException(
+            "The database schema is not up to date and the required schema update was declined,"
+            + " so the server cannot be started.");
+    }
+
+    private static ReferenceHandler CreateByDataSourceReferenceHandler(IServiceProvider provider)
+    {
+        var persistenceContextProvider = provider.GetService<IPersistenceContextProvider>()!;
+        var dataSource = new GameConfigurationDataSource(
+            provider.GetService<ILogger<GameConfigurationDataSource>>()!,
+            persistenceContextProvider);
+        using var configContext = persistenceContextProvider.CreateNewConfigurationContext();
+        var configId = configContext.GetDefaultGameConfigurationIdAsync(default).AsTask().WaitAndUnwrapException();
+        dataSource.GetOwnerAsync(configId!.Value).AsTask().WaitAndUnwrapException();
+        return new ByDataSourceReferenceHandler(dataSource);
     }
 
     private void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
@@ -780,34 +821,6 @@ internal sealed class Program : IDisposable, IAsyncDisposable
         return contextProvider;
     }
 
-    private static async Task EnsureSchemaUpdatedAsync(PersistenceContextProvider contextProvider)
-    {
-        if (_systemConfiguration?.AutoUpdateSchema is true
-            || await contextProvider.ShouldDoAutoSchemaUpdateAsync().ConfigureAwait(false))
-        {
-            Console.WriteLine(
-                "The database schema needs to be updated before the server can be started. Updating...");
-            await contextProvider.ApplyAllPendingUpdatesAsync().ConfigureAwait(false);
-            Console.WriteLine("The database schema has been successfully updated.");
-            return;
-        }
-
-        Console.WriteLine(
-            "The database schema needs to be updated before the server can be started. Apply update? (y/n)");
-        var key = Console.ReadLine()?.ToLowerInvariant();
-        if (key == "y")
-        {
-            await contextProvider.ApplyAllPendingUpdatesAsync().ConfigureAwait(false);
-            Console.WriteLine("The database schema has been successfully updated.");
-            return;
-        }
-
-        Console.WriteLine("Cancelled the schema update process, can't start the server.");
-        throw new InvalidOperationException(
-            "The database schema is not up to date and the required schema update was declined,"
-            + " so the server cannot be started.");
-    }
-
     private async Task ReadSystemConfigurationAsync(IPersistenceContextProvider persistenceContextProvider)
     {
         using var context = persistenceContextProvider.CreateNewTypedContext(typeof(SystemConfiguration), false);
@@ -874,7 +887,9 @@ internal sealed class Program : IDisposable, IAsyncDisposable
         if (createTestAccounts && !demoMode)
         {
             loggerFactory.CreateLogger<Program>().LogWarning(
-                "Creating test accounts as requested by -testaccounts:true. These include GameMaster accounts with publicly known default passwords and must never be used outside local development.");
+                "Creating test accounts as requested by -testaccounts:true. "
+                + "These include GameMaster accounts with publicly known default passwords "
+                + "and must never be used outside local development.");
         }
 
         await initialization.CreateInitialDataAsync((byte)gameServerCount, createTestAccounts).ConfigureAwait(false);
@@ -948,18 +963,6 @@ internal sealed class Program : IDisposable, IAsyncDisposable
             .AddHostedService(provider => provider.GetService<ConnectServerContainer>()!)
             .AddControllers()
             .AddApplicationPart(typeof(ServerController).Assembly);
-    }
-
-    private static ReferenceHandler CreateByDataSourceReferenceHandler(IServiceProvider provider)
-    {
-        var persistenceContextProvider = provider.GetService<IPersistenceContextProvider>()!;
-        var dataSource = new GameConfigurationDataSource(
-            provider.GetService<ILogger<GameConfigurationDataSource>>()!,
-            persistenceContextProvider);
-        using var configContext = persistenceContextProvider.CreateNewConfigurationContext();
-        var configId = configContext.GetDefaultGameConfigurationIdAsync(default).AsTask().WaitAndUnwrapException();
-        dataSource.GetOwnerAsync(configId!.Value).AsTask().WaitAndUnwrapException();
-        return new ByDataSourceReferenceHandler(dataSource);
     }
 
     private IMigratableDatabaseContextProvider CreateHostPersistenceProvider(IServiceProvider services, string[] args)
