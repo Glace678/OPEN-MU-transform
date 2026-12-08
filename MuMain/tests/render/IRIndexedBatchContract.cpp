@@ -160,6 +160,33 @@ void CheckLargePerFrameAppends()
     RHI::DestroyBuffer(buffer);
 }
 
+// Two rows share one texture name and overwrite exactly the same texels.
+void CheckSharedGlyphUploadOrder(RHI::TextureHandle texture)
+{
+    IR::Destroy();
+    IR::Create();
+    ResetState();
+    PassthroughShader::Instance().SetTexture(texture.id);
+    PassthroughShader::Instance().SetUseTexture(true);
+    IR::Color4f(1, 1, 1, 1);
+    const auto row = [=](int x, unsigned char r, unsigned char g) {
+        const std::array<unsigned char, 16> rgba{r, g, 0, 255, r, g, 0, 255, r, g, 0, 255, r, g, 0, 255};
+        RHI::UpdateTexture(texture, 0, 0, 2, 2, rgba.data());
+        IR::Begin(GL_QUADS);
+        IRFixture::Quad(static_cast<float>(x), 16.f, 24.f, 24.f);
+        IR::End(); // queued; there is intentionally no flush between rows
+    };
+    row(8, 255, 0);
+    row(48, 0, 255);
+    IR::Flush();
+    Pixels image{};
+    Require(RHI::ReadColorFramebuffer(0, 0, Width, Height, image.data()), "shared atlas readback failed");
+    const auto offset = [](int x) { return 3 * ((Height - 1 - 28) * Width + x); };
+    const auto left = offset(20), right = offset(60);
+    Require(image[left] > 240 && image[left + 1] < 15, "first queued glyph used the next glyph's texels");
+    Require(image[right] < 15 && image[right + 1] > 240, "second glyph did not use the updated atlas");
+}
+
 void CheckMixedDrawCount()
 {
     for (bool quadFirst : {true, false})
@@ -253,6 +280,7 @@ int main()
         CompareScenes();
         CheckLargePerFrameAppends();
         CheckMixedDrawCount();
+        CheckSharedGlyphUploadOrder(device.texture);
         Benchmark();
         device.Close();
         std::fputs("IR_FRAME_OK\n", stderr);

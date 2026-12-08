@@ -16,8 +16,9 @@ constexpr float         SwipeStep         = 0.075f;
 constexpr float         PinchStep         = 0.055f;
 constexpr float         ThreeFingerSwipe  = 0.12f;
 
-// Finger-motion events arrive one finger at a time, even for a simultaneous pan.
-constexpr std::uint64_t PairWindowMs = 24;
+// Uncertain mixtures produce no event. Switching an established gesture needs stronger evidence.
+constexpr float InitialSpanToCenter = 1.5f;
+constexpr float SwitchToPinchRatio = 2.25f;
 }
 
 MobileGestureMapper::Finger* MobileGestureMapper::Find(std::int64_t fingerId)
@@ -83,7 +84,10 @@ void MobileGestureMapper::SetWorldGesturesEnabled(bool enabled)
     // UI ownership is sticky until all contacts lift. A second world finger
     // must not promote a HUD/menu press into a cast or viewport gesture.
     if (!enabled)
+    {
         m_sequenceAllowsWorld = false;
+        m_cancelCast = m_castHeld;
+    }
 }
 
 void MobileGestureMapper::CaptureNextContact()
@@ -127,8 +131,8 @@ void MobileGestureMapper::StartMultiGesture()
     m_anchorX        = (first->x + second->x) * 0.5f;
     m_anchorY        = (first->y + second->y) * 0.5f;
     m_anchorDistance = Travel(second->x - first->x, second->y - first->y);
-    m_multiMovePending = false;
-    m_mode           = Mode::Multi;
+    m_motion = Motion::Undecided;
+    m_mode = Mode::Multi;
 }
 
 void MobileGestureMapper::StartThreeFingerGesture()
@@ -182,7 +186,7 @@ MobileGestureActions MobileGestureMapper::Handle(const TouchSample& sample)
         finger->leftTapSlop = true;
 
     if (sample.phase == TouchPhase::Move)
-        return HandleMove(*finger, sample.timestampMs);
+        return HandleMove(*finger);
     if (sample.phase == TouchPhase::Up)
         return HandleUp(*finger, sample);
     return actions;
@@ -240,29 +244,24 @@ MobileGestureActions MobileGestureMapper::HandleDown(const TouchSample& sample)
     return actions;
 }
 
-MobileGestureActions MobileGestureMapper::HandleMove(Finger& finger, std::uint64_t nowMs)
+MobileGestureActions MobileGestureMapper::HandleMove(Finger& finger)
 {
     MobileGestureActions actions;
     if (m_mode == Mode::SingleLeft || m_mode == Mode::PendingCast || m_mode == Mode::Captured)
         actions.push_back({MobileGestureActionType::PointerMove, finger.x, finger.y});
     else if (m_mode == Mode::Multi && m_sequenceAllowsWorld)
     {
+        const bool repeated = finger.movedInBatch;
         finger.movedInBatch = true;
-        if (!m_multiMovePending)
-        {
-            m_multiMoveSince = nowMs;
-            m_multiMovePending = true;
-        }
-        // Do not mistake the first half of a two-finger pan for a pinch.
-        // A real pinch with one stationary finger can still advance after the grace period.
-        const bool bothMoved = std::all_of(std::begin(m_fingers), std::end(m_fingers),
+        const bool paired = std::all_of(std::begin(m_fingers), std::end(m_fingers),
             [](const Finger& f) { return !f.active || f.movedInBatch; });
-        if (bothMoved || (nowMs >= m_multiMoveSince && nowMs - m_multiMoveSince >= PairWindowMs))
+        // SDL can sample contacts far apart in time. One half-sample cannot classify a pan.
+        // A second sample from the moving finger still allows a stationary-pivot pinch.
+        if (paired || repeated)
         {
             AppendMultiGestureAction(actions);
             for (auto& f : m_fingers)
                 f.movedInBatch = false;
-            m_multiMovePending = false;
         }
     }
     return actions;
@@ -289,12 +288,13 @@ MobileGestureActions MobileGestureMapper::HandleUp(Finger& finger, const TouchSa
                 m_lastRightTapY    = finger.y;
             }
         }
-        else if (worldTap)
+        else if (worldTap && !m_castHeld)
         {
-            // Only a completed second tap casts. The touch input latch keeps this
-            // press visible for one simulated frame even when both edges are polled together.
-            actions.push_back({MobileGestureActionType::RightButtonDown, finger.x, finger.y});
-            actions.push_back({MobileGestureActionType::RightButtonUp, finger.x, finger.y});
+            m_castHeld = true;
+            m_cancelCast = false;
+            m_castX = finger.x;
+            m_castY = finger.y;
+            actions.push_back({MobileGestureActionType::RightButtonDown, m_castX, m_castY});
         }
     }
     else if (m_mode == Mode::Multi && m_sequenceAllowsWorld)
@@ -339,16 +339,24 @@ void MobileGestureMapper::AppendMultiGestureAction(MobileGestureActions& actions
     const float dx       = (centerX - m_anchorX) * m_scaleX;
     const float dy       = (centerY - m_anchorY) * m_scaleY;
 
-    if (std::abs(pinch) >= PinchStep && std::hypot(dx, dy) <= PinchStep)
+    const float center = std::hypot(dx, dy), span = std::abs(pinch);
+    const float pinchRatio = m_motion == Motion::Pan ? SwitchToPinchRatio :
+                             m_motion == Motion::Pinch ? 1.f : InitialSpanToCenter;
+    const float panRatio = m_motion == Motion::Pinch ? 1.5f : m_motion == Motion::Pan ? .65f : 1.f;
+    if (span >= PinchStep && span >= center * pinchRatio)
     {
+        m_motion = Motion::Pinch;
         actions.push_back(
             {pinch > 0 ? MobileGestureActionType::ZoomIn : MobileGestureActionType::ZoomOut, centerX, centerY});
         m_anchorDistance = distance;
         m_anchorX        = centerX;
         m_anchorY        = centerY;
     }
+    else if (center < span * panRatio)
+        return;
     else if (std::abs(dx) >= SwipeStep && std::abs(dx) > std::abs(dy))
     {
+        m_motion = Motion::Pan;
         actions.push_back(
             {dx > 0 ? MobileGestureActionType::NextSkill : MobileGestureActionType::PreviousSkill, centerX, centerY});
         m_anchorX = centerX;
@@ -357,6 +365,7 @@ void MobileGestureMapper::AppendMultiGestureAction(MobileGestureActions& actions
     }
     else if (std::abs(dy) >= SwipeStep)
     {
+        m_motion = Motion::Pan;
         actions.push_back(
             {dy < 0 ? MobileGestureActionType::ZoomIn : MobileGestureActionType::ZoomOut, centerX, centerY});
         m_anchorX = centerX;
@@ -392,9 +401,21 @@ void MobileGestureMapper::AppendThreeFingerAction(MobileGestureActions& actions)
         {dy < 0 ? MobileGestureActionType::OpenMap : MobileGestureActionType::OpenSettings, centerX, centerY});
 }
 
-MobileGestureActions MobileGestureMapper::CancelAll()
+MobileGestureActions MobileGestureMapper::FinishInputFrame()
 {
     MobileGestureActions actions;
+    if (m_castHeld)
+        actions.push_back({m_cancelCast ? MobileGestureActionType::CancelRightButton :
+                                         MobileGestureActionType::RightButtonUp, m_castX, m_castY});
+    m_castHeld = false;
+    m_cancelCast = false;
+    return actions;
+}
+
+MobileGestureActions MobileGestureMapper::CancelAll()
+{
+    m_cancelCast = m_castHeld;
+    auto actions = FinishInputFrame();
     for (const auto& f : m_fingers)
         if (f.active)
         {
@@ -412,7 +433,8 @@ void MobileGestureMapper::Reset()
     m_mode    = Mode::Idle;
     m_anchorX = m_anchorY = m_anchorDistance = 0.0f;
     m_threeStartX = m_threeStartY = 0.0f;
-    m_multiMovePending            = false;
+    m_motion = Motion::Undecided;
+    m_castHeld = m_cancelCast = false;
     m_sequenceAllowsWorld         = false;
     m_captureNextContact          = false;
     m_capturedSequence            = false;

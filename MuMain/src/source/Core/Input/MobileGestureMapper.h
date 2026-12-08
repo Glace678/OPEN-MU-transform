@@ -79,6 +79,7 @@ public:
     void                 SetWorldGesturesEnabled(bool enabled);
     void                 CaptureNextContact();
     bool                 HasActiveContacts() const { return ActiveCount() != 0; }
+    MobileGestureActions FinishInputFrame();
     MobileGestureActions CancelAll();
     void                 Reset();
 
@@ -92,7 +93,7 @@ private:
     void                 StartMultiGesture();
     void                 StartThreeFingerGesture();
     MobileGestureActions HandleDown(const TouchSample& sample);
-    MobileGestureActions HandleMove(Finger& finger, std::uint64_t nowMs);
+    MobileGestureActions HandleMove(Finger& finger);
     MobileGestureActions HandleUp(Finger& finger, const TouchSample& sample);
     void                 AppendMultiGestureAction(MobileGestureActions& actions);
     void                 AppendThreeFingerAction(MobileGestureActions& actions);
@@ -137,8 +138,11 @@ private:
     float         m_threeStartY{};
     float         m_scaleX{1.f};
     float         m_scaleY{1.f};
-    std::uint64_t m_multiMoveSince{};
-    bool          m_multiMovePending{};
+    enum class Motion { Undecided, Pan, Pinch };
+    Motion        m_motion{Motion::Undecided};
+    bool          m_castHeld{};
+    bool          m_cancelCast{};
+    float         m_castX{}, m_castY{};
     std::uint64_t m_lastRightTapAtMs{};
     float         m_lastRightTapX{};
     float         m_lastRightTapY{};

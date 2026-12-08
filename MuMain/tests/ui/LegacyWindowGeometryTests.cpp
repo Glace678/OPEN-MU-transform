@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "UI/Widgets/Win.h"
 #include "Character/CharacterFooterLayout.h"
+#include "UI/NewUI/HUD/HudHeartbeatCadence.h"
 #include "Core/Input/Input.h"
 #include <array>
 #include <cmath>
@@ -223,4 +224,42 @@ TEST_CASE("centered legacy panels keep device-space aspect and half-open pointer
         CHECK((canvas.TextX(left + 2) + canvas.TextWidth(LoginWidth - 5)) * sx < right);
         CHECK(canvas.InverseX(canvas.X(left)) == doctest::Approx(left));
     }
+}
+
+TEST_CASE("all footer widths fit even when DPI and aspect ratio vary independently")
+{
+    using namespace UI::CharacterSelection;
+    unsigned invalid{};
+    for (int width = 320; width <= 3840; ++width)
+        for (int height : {0, 1, 37, 240, 800, 2160})
+            for (float scale : {0.f, .75f, 1.25f, 2.f, 6.5f, 1500.f})
+            {
+                const auto frame = LayoutFooter(width, height, scale);
+                auto inside = [width, height](FooterRect r) {
+                    return r.x >= 0 && r.y >= 0 && r.width >= 0 && r.height >= 0 &&
+                           r.x + r.width <= width && r.y + r.height <= height;
+                };
+                const std::array sequence{frame.buttons[0], frame.buttons[1], frame.info, frame.buttons[2], frame.buttons[3]};
+                int previousRight = 0;
+                for (auto r : sequence)
+                {
+                    invalid += !inside(r) || previousRight > r.x;
+                    previousRight = r.x + r.width;
+                }
+                invalid += !inside(frame.bar) || !inside(frame.decoration);
+            }
+    CHECK(invalid == 0);
+}
+
+TEST_CASE("HUD heartbeat is a single update event, independent of frames and tick wrap")
+{
+    UI::HUD::HeartbeatCadence beat;
+    CHECK_FALSE(beat.Update(0, 20, 100));
+    CHECK(beat.Update(0xfffffff0u, 19, 100));
+    for (unsigned i = 0; i < 1000; ++i)
+        REQUIRE_FALSE(beat.Update(0xfffffff0u + i, 1, 100));
+    CHECK(beat.Update(0xfffffff0u + 1000u, 1, 100));
+    CHECK_FALSE(beat.Update(1001u, 0, 100));
+    CHECK(beat.Update(1001u, 19, 100));
+    CHECK_FALSE(beat.Update(2001u, 0, 0));
 }

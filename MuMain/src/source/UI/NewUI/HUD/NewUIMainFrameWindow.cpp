@@ -201,6 +201,7 @@ void SEASON3B::CNewUIMainFrameWindow::SetButtonInfo()
 
 void SEASON3B::CNewUIMainFrameWindow::Release()
 {
+    m_lifeWarning = {};
     if (m_pNewUI3DRenderMng)
     {
         m_pNewUI3DRenderMng->Remove3DRenderObj(this);
@@ -302,6 +303,7 @@ bool SEASON3B::CNewUIMainFrameWindow::UpdateKeyEvent()
 
 bool SEASON3B::CNewUIMainFrameWindow::Update()
 {
+    UpdateLifeWarning();
     if (m_bExpEffect == true)
     {
         if (timeGetTime() - m_dwExpEffectTime > 2000)

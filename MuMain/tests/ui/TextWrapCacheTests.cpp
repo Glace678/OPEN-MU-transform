@@ -122,3 +122,23 @@ TEST_CASE("240 steady frames amortize actual device extent calls and bound owned
     CHECK(cache.Entries() == cache.MaxEntries);
     CHECK(cache.Units() <= cache.MaxCodeUnits);
 }
+
+TEST_CASE("a busy screen retains 160 distinct measured layouts across frames")
+{
+    ++generation;
+    Buffer out{};
+    auto paint = [&] {
+        for (int i = 0; i < 160; ++i)
+        {
+            const auto label = std::wstring(L"chat label ") + std::to_wstring(i);
+            CutText3(label.c_str(), out.data(), 82, 8, 48, 4, 1);
+        }
+    };
+    const auto cold = extentCalls;
+    paint();
+    const auto warm = extentCalls;
+    REQUIRE(warm > cold);
+    for (int frame = 0; frame < 8; ++frame)
+        paint();
+    CHECK(extentCalls == warm);
+}

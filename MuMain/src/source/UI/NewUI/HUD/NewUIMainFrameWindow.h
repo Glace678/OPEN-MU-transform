@@ -14,6 +14,7 @@
 #pragma once
 
 #include "UI/NewUI/NewUIBase.h"
+#include "UI/NewUI/HUD/HudHeartbeatCadence.h"
 #include "Core/Enums/GlobalEnums_1.h"
 #include "Render/Textures/ZzzTexture.h"
 #include "UI/NewUI/NewUI3DRenderMng.h"
@@ -277,6 +278,8 @@ private:
 
     void RenderFrame();
     void RenderLifeMana();
+    void UpdateLifeWarning();
+    UI::HUD::HeartbeatCadence m_lifeWarning;
     void RenderGuageAG();
     void RenderGuageSD();
     void RenderExperience();

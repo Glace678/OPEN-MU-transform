@@ -49,7 +49,6 @@ constexpr float kOrbHeight = 39.f;
 constexpr float kOrbAtlasSize = 64.f;
 constexpr float kOrbYOffset = 48.f;
 constexpr float kOrbNumberYOffset = 18.f;
-constexpr float kHeartbeatFraction = 0.2f;
 
 void DrawResourceOrb(int bitmap, float orbX, float textOffset, DWORD value, DWORD limit, const wchar_t* format)
 {
@@ -75,6 +74,14 @@ void DrawResourceOrb(int bitmap, float orbX, float textOffset, DWORD value, DWOR
 }
 }
 
+void SEASON3B::CNewUIMainFrameWindow::UpdateLifeWarning()
+{
+    const bool masterLevel = gCharacterManager.IsMasterLevel(Hero->Class);
+    const DWORD maxLife = masterLevel ? Master_Level_Data.wMaxLife : CharacterAttribute->LifeMax;
+    if (m_lifeWarning.Update(timeGetTime(), CharacterAttribute->Life, maxLife))
+        PlayBuffer(SOUND_HEART);
+}
+
 void SEASON3B::CNewUIMainFrameWindow::RenderLifeMana()
 {
     const bool masterLevel = gCharacterManager.IsMasterLevel(Hero->Class);
@@ -82,9 +89,6 @@ void SEASON3B::CNewUIMainFrameWindow::RenderLifeMana()
     const DWORD life = std::min<int>(std::max<int>(0, CharacterAttribute->Life), maxLife);
     const DWORD maxMana = masterLevel ? Master_Level_Data.wMaxMana : CharacterAttribute->ManaMax;
     const DWORD mana = std::min<int>(std::max<int>(0, CharacterAttribute->Mana), maxMana);
-
-    if (maxLife > 0 && life > 0 && life / static_cast<float>(maxLife) < kHeartbeatFraction)
-        PlayBuffer(SOUND_HEART);
 
     const bool poisoned = g_isCharacterBuff(&Hero->Object, eDeBuff_Poison);
     const int lifeBitmap = poisoned ? IMAGE_GAUGE_GREEN : IMAGE_GAUGE_RED;

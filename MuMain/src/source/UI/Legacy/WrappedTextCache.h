@@ -36,8 +36,8 @@ struct WrapShape
 class WrappedTextCache
 {
 public:
-    static constexpr std::size_t MaxEntries = 48;
-    static constexpr std::size_t MaxCodeUnits = 64 * 1024;
+    static constexpr std::size_t MaxEntries = 256;
+    static constexpr std::size_t MaxCodeUnits = 128 * 1024;
 
     int Wrap(const wchar_t* text, wchar_t* out, WrapShape shape, WrapMetrics metrics,
              const MeasureTextWidth& measure)
