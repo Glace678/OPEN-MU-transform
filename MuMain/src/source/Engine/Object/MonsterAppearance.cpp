@@ -1615,7 +1615,7 @@ CHARACTER* CreateCrywolfAltarPreset(EMonsterType Type, int PositionX, int Positi
             OpenNpc(MODEL_CRYWOLF_STATUE);
             c = CreateCharacter(Key, MODEL_CRYWOLF_STATUE, PositionX, PositionY);
             wcscpy(c->ID, L"석상");
-            c->Object.Live = false;
+            DeactivateCharacterSlot(c);
             break;
         case MONSTER_WOLF_ALTAR1:
             OpenNpc(MODEL_CRYWOLF_ALTAR1);
