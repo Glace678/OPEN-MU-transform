@@ -4,77 +4,91 @@
 
 namespace MUnique.OpenMU.GameLogic.Offline;
 
+using System.Collections.Concurrent;
+using System.Threading;
 using MUnique.OpenMU.GameLogic.Attributes;
 using MUnique.OpenMU.GameLogic.MuHelper;
 using MUnique.OpenMU.GameLogic.Views.Login;
 
 /// <summary>
-/// Manages active <see cref="OfflinePlayer"/> sessions.
+/// Manages active <see cref="OfflinePlayer"/> sessions behind a per-account single-flight transition gate.
 /// </summary>
 public sealed class OfflinePlayerManager
 {
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, OfflinePlayer> _activePlayers =
-        new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, OfflinePlayer> _activePlayers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AccountTransitionGate> _accountGates = new(StringComparer.Ordinal);
+    private readonly object _gateTableLock = new();
+    private readonly TimeProvider? _timeProvider;
+    private long _nextGeneration;
 
     /// <summary>
-    /// Gets a snapshot of all currently active offline players.
+    /// Initializes a new instance of the <see cref="OfflinePlayerManager"/> class.
+    /// </summary>
+    public OfflinePlayerManager()
+        : this(null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="OfflinePlayerManager"/> class.
+    /// </summary>
+    /// <param name="timeProvider">The optional time provider for created offline sessions.</param>
+    public OfflinePlayerManager(TimeProvider? timeProvider)
+    {
+        this._timeProvider = timeProvider;
+    }
+
+    /// <summary>
+    /// Gets a snapshot of all currently active and fully initialized offline players.
     /// </summary>
     public IReadOnlyCollection<OfflinePlayer> OfflinePlayers
         => this._activePlayers.Values.ToList();
 
     /// <summary>
-    /// Starts an offline player session by replacing the real player with a copy.
+    /// Gets the count of currently tracked per-account transition gates (for diagnostics and leak verification).
+    /// </summary>
+    internal int TrackedAccountGateCount
+    {
+        get
+        {
+            lock (this._gateTableLock)
+            {
+                return this._accountGates.Count;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Starts an offline player session by atomically disconnecting and saving the real player
+    /// before initializing and publishing the offline instance under the per-account gate.
     /// </summary>
     /// <param name="realPlayer">The real player who typed the command.</param>
     /// <param name="loginName">The pre-validated account login name.</param>
     /// <returns><c>true</c> if the offline session was started successfully.</returns>
     public async ValueTask<bool> StartAsync(Player realPlayer, string loginName)
     {
-        var characterName = realPlayer.SelectedCharacter?.Name;
+        if (string.IsNullOrWhiteSpace(loginName))
+        {
+            return false;
+        }
 
+        var characterName = realPlayer.SelectedCharacter?.Name;
         if (string.IsNullOrEmpty(characterName))
         {
             return false;
         }
 
-        var sentinel = new OfflinePlayer(realPlayer.GameContext);
-
-        // Atomically claim the slot to prevent racing during initialization.
-        if (!this._activePlayers.TryAdd(loginName, sentinel))
-        {
-            await sentinel.DisposeAsync().ConfigureAwait(false);
-            return false;
-        }
-
-        var initialCost = this.CalculateInitialZenCost(realPlayer);
-        if (initialCost > 0 && !realPlayer.TryRemoveMoney(initialCost))
-        {
-            await this.RemoveAndDisposeAsync(loginName, sentinel).ConfigureAwait(false);
-            return false;
-        }
-
-        var disconnectedRealPlayer = false;
+        var normalizedKey = OfflineSessionLease.NormalizeAccountKey(loginName);
+        var gate = this.AcquireGateReference(normalizedKey);
+        await gate.Mutex.WaitAsync().ConfigureAwait(false);
         try
         {
-            await this.TransitionToOfflineAsync(realPlayer, loginName).ConfigureAwait(false);
-            disconnectedRealPlayer = true;
-
-            if (!await sentinel.InitializeAsync(loginName, characterName).ConfigureAwait(false))
-            {
-                await RefundInitialZenCostAsync(realPlayer, loginName, characterName, initialCost,
-                    disconnectedRealPlayer).ConfigureAwait(false);
-                await this.RemoveAndDisposeAsync(loginName, sentinel).ConfigureAwait(false);
-                return false;
-            }
-
-            return true;
+            return await this.StartInsideGateAsync(gate, realPlayer, loginName, characterName).ConfigureAwait(false);
         }
-        catch
+        finally
         {
-            await RefundInitialZenCostAsync(realPlayer, loginName, characterName, initialCost, disconnectedRealPlayer)
-                .ConfigureAwait(false);
-            await this.RemoveAndDisposeAsync(loginName, sentinel).ConfigureAwait(false);
-            throw;
+            gate.Mutex.Release();
+            this.ReleaseGateReference(gate);
         }
     }
 
@@ -84,24 +98,23 @@ public sealed class OfflinePlayerManager
     /// <param name="loginName">The account login name.</param>
     public async ValueTask StopAsync(string loginName)
     {
-        if (!this._activePlayers.TryRemove(loginName, out var offlinePlayer))
+        if (string.IsNullOrWhiteSpace(loginName))
         {
-            // The session might have been started and stopped outside the manager (e.g. in tests).
             return;
         }
 
+        var normalizedKey = OfflineSessionLease.NormalizeAccountKey(loginName);
+        var gate = this.AcquireGateReference(normalizedKey);
+        await gate.Mutex.WaitAsync().ConfigureAwait(false);
         try
         {
-            await offlinePlayer.StopAsync().ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            offlinePlayer.Logger.LogError(ex, "Error stopping offline player session for {0}.", loginName);
+            await this.StopGateActivePlayerAsync(gate, expectedLease: null, expectedInstance: null)
+                .ConfigureAwait(false);
         }
         finally
         {
-            await offlinePlayer.GameContext.RemovePlayerAsync(offlinePlayer).ConfigureAwait(false);
-            await offlinePlayer.DisposeAsync().ConfigureAwait(false);
+            gate.Mutex.Release();
+            this.ReleaseGateReference(gate);
         }
     }
 
@@ -109,7 +122,16 @@ public sealed class OfflinePlayerManager
     /// Returns whether an offline player session is currently active for <paramref name="loginName"/>.
     /// </summary>
     /// <param name="loginName">The account login name.</param>
-    public bool IsActive(string loginName) => this._activePlayers.ContainsKey(loginName);
+    /// <returns><c>true</c> if an active session exists; otherwise <c>false</c>.</returns>
+    public bool IsActive(string loginName)
+    {
+        if (string.IsNullOrWhiteSpace(loginName))
+        {
+            return false;
+        }
+
+        return this._activePlayers.ContainsKey(OfflineSessionLease.NormalizeAccountKey(loginName));
+    }
 
     /// <summary>
     /// Tries to get the active offline player for the given account login name.
@@ -118,29 +140,137 @@ public sealed class OfflinePlayerManager
     /// <param name="player">The offline player, if found.</param>
     /// <returns><c>true</c> if an active session exists; otherwise <c>false</c>.</returns>
     public bool TryGetPlayer(string loginName, out OfflinePlayer? player)
-        => this._activePlayers.TryGetValue(loginName, out player);
-
-    private async ValueTask TransitionToOfflineAsync(Player realPlayer, string loginName)
     {
-        await this.LogOffFromLoginServerAsync(realPlayer, loginName).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(loginName))
+        {
+            player = null;
+            return false;
+        }
 
-        // Send a close-game packet so the client exits cleanly without auto-reconnecting.
-        // DisconnectAsync will then fire PlayerDisconnected, which triggers
-        // RemovePlayerAsync (player list cleanup) and OnPlayerDisconnectedAsync (dispose).
-        await realPlayer.InvokeViewPlugInAsync<ILogoutPlugIn>(p => p.LogoutAsync(LogoutType.CloseGame)).ConfigureAwait(false);
-
-        await realPlayer.DisconnectAsync().ConfigureAwait(false);
+        return this._activePlayers.TryGetValue(OfflineSessionLease.NormalizeAccountKey(loginName), out player);
     }
 
-    private static async ValueTask RefundInitialZenCostAsync(Player realPlayer, string loginName, string characterName,
-        int initialCost, bool disconnectedRealPlayer)
+    /// <summary>
+    /// Stops the offline session only if the active session matches <paramref name="lease"/>.
+    /// Prevents delayed self-stop tasks of a retired generation from killing a newer session.
+    /// </summary>
+    /// <param name="lease">The instance-scoped session lease.</param>
+    /// <returns><c>true</c> if the matching generation was still active and got stopped.</returns>
+    internal async ValueTask<bool> StopAsync(OfflineSessionLease lease)
+    {
+        ArgumentNullException.ThrowIfNull(lease);
+        var gate = this.AcquireGateReference(lease.NormalizedAccountKey);
+        await gate.Mutex.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await this.StopGateActivePlayerAsync(gate, expectedLease: lease, expectedInstance: null)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Mutex.Release();
+            this.ReleaseGateReference(gate);
+        }
+    }
+
+    /// <summary>
+    /// Stops the offline session only if the active session is the exact <paramref name="playerInstance"/>.
+    /// </summary>
+    /// <param name="playerInstance">The offline player instance requesting self-stop.</param>
+    /// <returns><c>true</c> if the instance matched and was stopped.</returns>
+    internal async ValueTask<bool> StopInstanceAsync(OfflinePlayer playerInstance)
+    {
+        ArgumentNullException.ThrowIfNull(playerInstance);
+        if (playerInstance.SessionLease is { } lease)
+        {
+            return await this.StopAsync(lease).ConfigureAwait(false);
+        }
+
+        var loginName = playerInstance.Account?.LoginName;
+        if (string.IsNullOrWhiteSpace(loginName))
+        {
+            return false;
+        }
+
+        var normalizedKey = OfflineSessionLease.NormalizeAccountKey(loginName);
+        var gate = this.AcquireGateReference(normalizedKey);
+        await gate.Mutex.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await this.StopGateActivePlayerAsync(gate, expectedLease: null, expectedInstance: playerInstance)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Mutex.Release();
+            this.ReleaseGateReference(gate);
+        }
+    }
+
+    /// <summary>
+    /// Executes an account-level session handover operation inside the single-flight gate for <paramref name="loginName"/>.
+    /// </summary>
+    /// <typeparam name="TResult">The result type.</typeparam>
+    /// <param name="loginName">The account login name.</param>
+    /// <param name="operation">The serialized operation receiving the gate transition scope.</param>
+    /// <returns>The operation result.</returns>
+    internal async ValueTask<TResult> ExecuteAccountTransitionAsync<TResult>(
+        string loginName,
+        Func<IAccountTransitionScope, ValueTask<TResult>> operation)
+    {
+        var normalizedKey = OfflineSessionLease.NormalizeAccountKey(loginName);
+        var gate = this.AcquireGateReference(normalizedKey);
+        await gate.Mutex.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var scope = new GateTransitionScope(this, gate);
+            return await operation(scope).ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Mutex.Release();
+            this.ReleaseGateReference(gate);
+        }
+    }
+
+    private static async ValueTask TransitionToOfflineAsync(Player realPlayer, string loginName)
+    {
+        await realPlayer
+            .InvokeViewPlugInAsync<ILogoutPlugIn>(p => p.LogoutAsync(LogoutType.CloseGame))
+            .ConfigureAwait(false);
+        await realPlayer.DisconnectAsync().ConfigureAwait(false);
+        await LogOffFromLoginServerAsync(realPlayer, loginName).ConfigureAwait(false);
+    }
+
+    private static async ValueTask CleanupFailedSentinelAsync(OfflinePlayer sentinel)
+    {
+        try
+        {
+            await sentinel.GameContext.RemovePlayerAsync(sentinel).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Ignore cleanup failure when sentinel never entered context.
+        }
+
+        await sentinel.DisposeAsync().ConfigureAwait(false);
+    }
+
+    private static async ValueTask RefundInitialZenCostAsync(
+        Player realPlayer,
+        string loginName,
+        string characterName,
+        int initialCost,
+        bool disconnectedRealPlayer)
     {
         if (initialCost <= 0)
         {
             return;
         }
 
-        if (!disconnectedRealPlayer && realPlayer.SelectedCharacter?.Inventory is not null && realPlayer.TryAddMoney(initialCost))
+        if (!disconnectedRealPlayer
+            && realPlayer.SelectedCharacter?.Inventory is not null
+            && realPlayer.TryAddMoney(initialCost))
         {
             return;
         }
@@ -160,12 +290,16 @@ public sealed class OfflinePlayerManager
         }
         catch (Exception ex)
         {
-            realPlayer.Logger.LogError(ex,
-                "Failed to refund offline initial Zen cost ({Cost}) for account '{LoginName}', character '{CharacterName}'.", initialCost, loginName, characterName);
+            realPlayer.Logger.LogError(
+                ex,
+                "Failed to refund offline initial Zen cost ({Cost}) for account '{LoginName}', character '{CharacterName}'.",
+                initialCost,
+                loginName,
+                characterName);
         }
     }
 
-    private int CalculateInitialZenCost(Player player)
+    private static int CalculateInitialZenCost(Player player)
     {
         var config = player.GameContext.FeaturePlugIns.GetPlugIn<MuHelperFeaturePlugIn>()?.Configuration
                      ?? new MuHelperConfiguration();
@@ -183,29 +317,20 @@ public sealed class OfflinePlayerManager
             return 0;
         }
 
-        // The money storage is 32 bit; a cost above its range must not wrap around into a negative
-        // (or small) price. Such a cost is capped, which means the player can only pay it with the
-        // maximum possible amount - the removal itself still fails when he does not own that much.
         return (int)Math.Min(cost, int.MaxValue);
     }
 
-    /// <summary>
-    /// Attempts to log the player off from the login server so the account slot is freed
-    /// for reconnection while the ghost session is running. Failures are logged and swallowed
-    /// because the offline session can still proceed without this step.
-    /// </summary>
-    /// <param name="player">The player being transitioned to offline.</param>
-    /// <param name="loginName">The account login name.</param>
-    private async ValueTask LogOffFromLoginServerAsync(Player player, string loginName)
+    private static async ValueTask LogOffFromLoginServerAsync(Player player, string loginName)
     {
         if (player.GameContext is not IGameServerContext gsCtx)
         {
             return;
         }
 
+        var canonicalName = player.Account?.LoginName ?? loginName;
         try
         {
-            await gsCtx.LoginServer.LogOffAsync(loginName, gsCtx.Id).ConfigureAwait(false);
+            await gsCtx.LoginServer.LogOffAsync(canonicalName, gsCtx.Id).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -213,18 +338,171 @@ public sealed class OfflinePlayerManager
         }
     }
 
-    /// <summary>
-    /// Removes the sentinel entry from the active players dictionary and disposes the ghost.
-    /// Used when startup fails before the ghost is fully initialized. The ghost is already part of the
-    /// game context when the failure happened after <see cref="Player.SetSelectedCharacterAsync"/> was
-    /// reached, and it is never disconnected on this path - the disposal takes it out of the player
-    /// list (see <see cref="Player.DisposeAsyncCore"/>).
-    /// </summary>
-    /// <param name="loginName">The account login name.</param>
-    /// <param name="sentinel">The ghost player to dispose.</param>
-    private async ValueTask RemoveAndDisposeAsync(string loginName, OfflinePlayer sentinel)
+    private async ValueTask<bool> StartInsideGateAsync(
+        AccountTransitionGate gate,
+        Player realPlayer,
+        string loginName,
+        string characterName)
     {
-        this._activePlayers.TryRemove(loginName, out _);
-        await sentinel.DisposeAsync().ConfigureAwait(false);
+        if (gate.ActiveLease is not null)
+        {
+            return false;
+        }
+
+        var initialCost = CalculateInitialZenCost(realPlayer);
+        if (initialCost > 0 && !realPlayer.TryRemoveMoney(initialCost))
+        {
+            return false;
+        }
+
+        var clock = this._timeProvider ?? realPlayer.TimeProvider;
+        var sentinel = new OfflinePlayer(realPlayer.GameContext, clock);
+        var generation = Interlocked.Increment(ref this._nextGeneration);
+        var lease = new OfflineSessionLease(gate.NormalizedKey, generation, sentinel);
+        sentinel.SessionLease = lease;
+
+        var disconnectedRealPlayer = false;
+        try
+        {
+            await TransitionToOfflineAsync(realPlayer, loginName).ConfigureAwait(false);
+            disconnectedRealPlayer = true;
+
+            if (!await sentinel.InitializeAsync(loginName, characterName).ConfigureAwait(false))
+            {
+                await RefundInitialZenCostAsync(
+                    realPlayer,
+                    loginName,
+                    characterName,
+                    initialCost,
+                    disconnectedRealPlayer).ConfigureAwait(false);
+                await CleanupFailedSentinelAsync(sentinel).ConfigureAwait(false);
+                return false;
+            }
+
+            lock (this._gateTableLock)
+            {
+                gate.ActiveLease = lease;
+            }
+
+            this._activePlayers[gate.NormalizedKey] = sentinel;
+            return true;
+        }
+        catch
+        {
+            await RefundInitialZenCostAsync(
+                realPlayer,
+                loginName,
+                characterName,
+                initialCost,
+                disconnectedRealPlayer).ConfigureAwait(false);
+            await CleanupFailedSentinelAsync(sentinel).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async ValueTask<bool> StopGateActivePlayerAsync(
+        AccountTransitionGate gate,
+        OfflineSessionLease? expectedLease,
+        OfflinePlayer? expectedInstance)
+    {
+        var activeLease = gate.ActiveLease;
+        if (activeLease is null)
+        {
+            return false;
+        }
+
+        if (expectedLease is not null && !ReferenceEquals(activeLease, expectedLease))
+        {
+            return false;
+        }
+
+        if (expectedInstance is not null && !ReferenceEquals(activeLease.Player, expectedInstance))
+        {
+            return false;
+        }
+
+        var offlinePlayer = activeLease.Player;
+        try
+        {
+            await offlinePlayer.StopAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            offlinePlayer.Logger.LogError(
+                ex,
+                "Error stopping offline player session for {0}.",
+                offlinePlayer.AccountLoginName ?? gate.NormalizedKey);
+        }
+        finally
+        {
+            await offlinePlayer.GameContext.RemovePlayerAsync(offlinePlayer).ConfigureAwait(false);
+            await offlinePlayer.DisposeAsync().ConfigureAwait(false);
+            this._activePlayers.TryRemove(gate.NormalizedKey, out _);
+            lock (this._gateTableLock)
+            {
+                if (ReferenceEquals(gate.ActiveLease, activeLease))
+                {
+                    gate.ActiveLease = null;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private AccountTransitionGate AcquireGateReference(string normalizedKey)
+    {
+        lock (this._gateTableLock)
+        {
+            if (!this._accountGates.TryGetValue(normalizedKey, out var gate))
+            {
+                gate = new AccountTransitionGate(normalizedKey);
+                this._accountGates[normalizedKey] = gate;
+            }
+
+            gate.RefCount++;
+            return gate;
+        }
+    }
+
+    private void ReleaseGateReference(AccountTransitionGate gate)
+    {
+        var shouldDispose = false;
+        lock (this._gateTableLock)
+        {
+            gate.RefCount--;
+            if (gate.RefCount == 0 && gate.ActiveLease is null)
+            {
+                this._accountGates.Remove(gate.NormalizedKey);
+                shouldDispose = true;
+            }
+        }
+
+        if (shouldDispose)
+        {
+            gate.Mutex.Dispose();
+        }
+    }
+
+    private sealed class AccountTransitionGate(string normalizedKey)
+    {
+        public string NormalizedKey { get; } = normalizedKey;
+
+        public SemaphoreSlim Mutex { get; } = new(1, 1);
+
+        public int RefCount { get; set; }
+
+        public OfflineSessionLease? ActiveLease { get; set; }
+    }
+
+    private sealed class GateTransitionScope(OfflinePlayerManager manager, AccountTransitionGate gate)
+        : IAccountTransitionScope
+    {
+        public string NormalizedAccountKey => gate.NormalizedKey;
+
+        public OfflinePlayer? ActivePlayer => gate.ActiveLease?.Player;
+
+        public ValueTask<bool> StopActiveAsync()
+            => manager.StopGateActivePlayerAsync(gate, expectedLease: null, expectedInstance: null);
     }
 }
