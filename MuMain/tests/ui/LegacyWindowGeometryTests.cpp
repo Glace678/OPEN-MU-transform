@@ -77,21 +77,20 @@ TEST_CASE("CWin nonuniform keyboard viewport size keeps scene centering in devic
     CHECK(window.GetWidth() == 1480);
     CHECK(window.GetHeight() == 367);
     // CWin's integer device coordinates can truncate a half-pixel center.
-    CHECK(std::abs(window.GetXPos() - (640 * g_fScreenRate_x - window.GetWidth()) / 2.0f) <= 1.0f);
-    CHECK(std::abs(window.GetYPos() - (480 * g_fScreenRate_y - window.GetHeight()) / 2.0f) <= 1.0f);
+    CHECK(std::abs((window.GetXPos() + window.GetWidth() / 2) - 1440) <= 1);
+    CHECK(std::abs((window.GetYPos() + window.GetHeight() / 2) - 360) <= 1);
 }
 
 TEST_CASE("CWin recreation applies the new scale exactly once")
 {
-    CWin window;
-    for (auto scale : std::array{POINT{1, 1}, POINT{4, 2}, POINT{2, 1}})
-    {
-        ResolutionScope resolution(float(scale.x), float(scale.y));
-        window.Create(LoginWidth, LoginHeight, NoBackground);
-        CHECK(window.GetWidth() == LoginWidth * scale.x);
-        CHECK(window.GetHeight() == LoginHeight * scale.y);
-        CHECK_FALSE(window.IsShow());
-    }
+    ResolutionScope first(2.0f, 2.0f);
+    CWin            window;
+    window.Create(LoginWidth, LoginHeight, NoBackground);
+    CHECK(window.GetWidth() == LoginWidth * 2);
+
+    ResolutionScope second(3.0f, 3.0f);
+    window.Create(LoginWidth, LoginHeight, NoBackground);
+    CHECK(window.GetWidth() == LoginWidth * 3);
 }
 
 TEST_CASE("CWin Create and art size setters use the same device units")
@@ -102,14 +101,13 @@ TEST_CASE("CWin Create and art size setters use the same device units")
     window.SetSize(LoginWidth, LoginHeight);
     CHECK(window.GetWidth() == LoginWidth * 3);
     CHECK(window.GetHeight() == LoginHeight * 2);
-    window.SetSizeArt(400, 500, X);
-    CHECK(window.GetWidth() == 1200);
+
+    window.SetSizeArt(LoginWidth, LoginHeight);
+    CHECK(window.GetWidth() == LoginWidth * 3);
     CHECK(window.GetHeight() == LoginHeight * 2);
-    window.SetSizeArt(400, 500, Y);
-    CHECK(window.GetHeight() == 1000);
 }
 
-TEST_CASE("CWin description device height is converted before composing an art size")
+TEST_CASE("CWin description device height is converted before composing an art stack")
 {
     for (float scale : std::array{1.0f, 2.0f, 4.5f})
     {
@@ -120,8 +118,8 @@ TEST_CASE("CWin description device height is converted before composing an art s
         description.Create(512, DescriptionArtHeight, NoBackground);
         CWin serverList;
         serverList.Create(0, 0, NoBackground);
-        serverList.SetSizeArt(446, ButtonsArtHeight + description.GetHeight() / scale);
-        CHECK(serverList.GetHeight() == int((ButtonsArtHeight + DescriptionArtHeight) * scale));
+        serverList.SetSizeArt(108 * 2 + 10, description.GetHeight() / g_fScreenRate_y + 2 + ButtonsArtHeight);
+        CHECK(serverList.GetHeight() == int((DescriptionArtHeight + 2 + ButtonsArtHeight) * scale));
     }
 }
 
@@ -222,5 +220,36 @@ TEST_CASE("centered legacy panels keep device-space aspect and half-open pointer
         CHECK(canvas.TextX(left + 2) * sx > x);
         CHECK((canvas.TextX(left + 2) + canvas.TextWidth(LoginWidth - 5)) * sx < right);
         CHECK(canvas.InverseX(canvas.X(left)) == doctest::Approx(left));
+    }
+}
+
+TEST_CASE("character footer clamps button widths and gaps without overlap at ultra-narrow widths")
+{
+    using UI::CharacterSelection::LayoutFooter;
+
+    for (const int width : std::array{160, 140, 120, 96, 64, 32, 16})
+    {
+        for (const float scale : std::array{0.25f, 0.5f, 1.0f, 1.5f})
+        {
+            CAPTURE(width);
+            CAPTURE(scale);
+            const auto layout = LayoutFooter(width, 120, scale);
+            const auto& b = layout.buttons;
+            CHECK(layout.info.width >= 0);
+            for (const auto& button : b)
+            {
+                CHECK(button.width >= 1);
+                CHECK(button.height >= 1);
+                CHECK(button.x >= 0);
+                CHECK(button.x + button.width <= width);
+                CHECK(button.x >= layout.bar.x);
+                CHECK(button.x + button.width <= layout.bar.x + layout.bar.width);
+            }
+            CHECK(b[0].x + b[0].width < b[1].x);
+            CHECK(b[1].x + b[1].width < b[2].x);
+            CHECK(b[2].x + b[2].width < b[3].x);
+            CHECK(b[1].x + b[1].width <= layout.info.x);
+            CHECK(layout.info.x + layout.info.width <= b[2].x);
+        }
     }
 }

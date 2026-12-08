@@ -227,20 +227,21 @@ constexpr ControllerPhrase Compose(unsigned cls, Phrase motif, unsigned grade, P
         int rest = i ? Limit(beat.rest + tone.rest + static_cast<int>(grade), 16, 86) : 0;
         if (phase == Phase::Miss)
         {
-            low = 0;
-            high = Limit(8 + beat.high / 5, 8, 19);
-            on = 20;
+            low = Limit(10 + beat.low / 6, 10, 16);
+            high = Limit(12 + beat.high / 5, 12, 22);
+            on = 24;
         }
         if (phase == Phase::Denied)
         {
             low = Limit(17 + beat.low / 3 - tone.edge / 2, 15, 36);
-            high = 2;
+            high = 10;
             on = 37;
         }
         if (phase == Phase::ChargeStep)
         {
-            on = 27;
-            high += 3 * static_cast<int>(resultGrade);
+            on = 28;
+            low = Limit(low, 14, 86);
+            high = Limit(high + 3 * static_cast<int>(resultGrade), 14, 77);
         }
         if (i == anchor && (phase == Phase::Cast || phase == Phase::Contact))
         {

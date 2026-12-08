@@ -1,11 +1,11 @@
-#include "Core/Input/SdlGamepadBackend.h"
+﻿#include "Core/Input/SdlGamepadBackend.h"
 #include "Core/Platform/PlatformDetect.h"
 
 #ifdef MU_ENABLE_VIRTUAL_GAMEPAD_TESTS
 #ifdef _WIN32
 #include <windows.h>
 #else
-#include "Core/Platform/WinCompat.h"
+#include "Core/Platform/WinIni.h"
 #endif
 #endif
 

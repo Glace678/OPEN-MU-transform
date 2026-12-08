@@ -62,11 +62,12 @@ HitCue Deliver(FeedbackVersion& state, int target, bool damage, unsigned grade, 
 
 struct Replay
 {
-    explicit Replay(int strength = 70, bool available = true) : scheduler(output)
+    explicit Replay(int strength = 70, bool available = true, bool singleMotor = false) : scheduler(output)
     {
         output.available = available;
         HapticSettings s;
         s.intensityPercent = strength;
+        s.singleMotor = singleMotor;
         scheduler.SetSettings(s);
     }
 
@@ -464,6 +465,7 @@ struct Audibility { int seen = 0, total = 0, similar = 0, compared = 0, attackSe
 Audibility Compare(int strength, int fps, Motor mode, double riseScale = 1.0, double threshold = .10, bool verbose = false)
 {
     Audibility n;
+    const bool singleMotor = (mode == Motor::Folded);
     std::vector<std::tuple<double, unsigned, unsigned, unsigned>> similar;
     for (unsigned cls = CLASS_START; cls <= CLASS_END; ++cls)
     {
@@ -472,7 +474,7 @@ Audibility Compare(int strength, int fps, Motor mode, double riseScale = 1.0, do
         {
             if (!(skill.classMask & (1u << cls))) continue;
             ++n.total;
-            Replay r(strength);
+            Replay r(strength, true, singleMotor);
             r.At(10, [&] { r.Score(SkillPhrase(cls, skill.id, Phase::Cast), "cast"); });
             r.Run(550, fps);
             auto r2 = Model(r, mode, riseScale, threshold);
@@ -492,7 +494,7 @@ Audibility Compare(int strength, int fps, Motor mode, double riseScale = 1.0, do
         for (unsigned i = 1; i < static_cast<unsigned>(AttackStyle::Count); ++i)
         {
             ++n.attackTotal;
-            Replay r(strength);
+            Replay r(strength, true, singleMotor);
             r.At(10, [&] { r.Score(AttackPhrase(cls, static_cast<AttackStyle>(i), Phase::Contact), "basic"); });
             r.Run(400, fps);
             n.attackSeen += Model(r, mode, riseScale, threshold).provenBeats > 0;
@@ -580,6 +582,7 @@ int main(int argc, char** argv)
         const auto& shops = at("shopping-and-menus").out;
         const auto coverage = Compare(70, 60, Motor::Dual);
         const auto single = Compare(70, 60, Motor::LowOnly);
+        const auto folded40 = Compare(40, 30, Motor::Folded);
         bool valid = true;
         const auto guard = [&](bool ok, const char* invariant) {
             if (!ok)
@@ -604,6 +607,8 @@ int main(int argc, char** argv)
               "ranged flight delay and short melee still receive their own contact");
         guard(coverage.seen * 100 >= coverage.total * 99 && single.seen * 100 >= single.total * 90,
               "most scores cross the 70% replay proxy without assuming two functioning actuators");
+        guard(folded40.seen == folded40.total && folded40.attackSeen == folded40.attackTotal,
+              "40% single-motor folding keeps every cast and basic attack above spin-up threshold");
         return valid ? EXIT_SUCCESS : EXIT_FAILURE;
     }
     return EXIT_SUCCESS;

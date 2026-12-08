@@ -122,3 +122,47 @@ TEST_CASE("240 steady frames amortize actual device extent calls and bound owned
     CHECK(cache.Entries() == cache.MaxEntries);
     CHECK(cache.Units() <= cache.MaxCodeUnits);
 }
+
+TEST_CASE("multi-font interleaved frames do not evict one another and LRU retains touched entries at 384 capacity")
+{
+    UI::Text::WrappedTextCache cache;
+    Buffer out{};
+    unsigned measures = 0;
+    const auto measure = [&](const wchar_t*, std::size_t n) {
+        ++measures;
+        return static_cast<int>(n * 6);
+    };
+    constexpr std::array<UI::Text::WrapMetrics, 3> fonts{{
+        {1u, 1u, 0x3f800000u, 11, false},
+        {2u, 1u, 0x3f800000u, 11, true},
+        {3u, 1u, 0x3f800000u, 10, false},
+    }};
+
+    for (int i = 0; i < 120; ++i)
+        cache.Wrap((L"item tooltip row " + std::to_wstring(i)).c_str(), out.data(), {4, 32, 90, 0},
+                   fonts[static_cast<std::size_t>(i % 3)], measure);
+    const unsigned warmup = measures;
+    REQUIRE(warmup > 0);
+    CHECK(cache.Entries() == 120);
+
+    for (int frame = 0; frame < 60; ++frame)
+        for (int i = 0; i < 120; ++i)
+            cache.Wrap((L"item tooltip row " + std::to_wstring(i)).c_str(), out.data(), {4, 32, 90, 0},
+                       fonts[static_cast<std::size_t>(i % 3)], measure);
+    CHECK(measures == warmup);
+
+    // Fill to MaxEntries (384), touch entry 0, insert one more, and verify entry 0 survives while entry 1 evicts.
+    UI::Text::WrappedTextCache lru;
+    measures = 0;
+    for (std::size_t i = 0; i < UI::Text::WrappedTextCache::MaxEntries; ++i)
+        lru.Wrap(std::to_wstring(i).c_str(), out.data(), {2, 16, 60, 0}, fonts[0], measure);
+    const unsigned filled = measures;
+    lru.Wrap(L"0", out.data(), {2, 16, 60, 0}, fonts[0], measure);
+    CHECK(measures == filled);
+    lru.Wrap(L"384", out.data(), {2, 16, 60, 0}, fonts[0], measure);
+    const unsigned afterEvict = measures;
+    lru.Wrap(L"0", out.data(), {2, 16, 60, 0}, fonts[0], measure);
+    CHECK(measures == afterEvict);
+    lru.Wrap(L"1", out.data(), {2, 16, 60, 0}, fonts[0], measure);
+    CHECK(measures > afterEvict);
+}

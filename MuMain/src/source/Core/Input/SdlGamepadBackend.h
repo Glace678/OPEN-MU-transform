@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "Core/Haptics/Haptics.h"
 #include "Core/Input/GamepadTypes.h"

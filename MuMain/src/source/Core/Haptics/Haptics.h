@@ -143,12 +143,13 @@ private:
     bool                 IsRateLimited(HapticEvent event, double nowMs);
     static std::uint32_t RateLimitMs(HapticEvent event);
 
-    IHapticOutput&                          m_output;
-    HapticSettings                          m_settings;\n    std::vector<ScheduledPulse>             m_pulses;
+    IHapticOutput&                            m_output;
+    HapticSettings                            m_settings;
+    std::vector<ScheduledPulse>               m_pulses;
     std::unordered_map<std::uint32_t, double> m_lastPublished;
-    std::uint16_t                           m_lastLow                = 0;
-    std::uint16_t                           m_lastHigh               = 0;
-    double                                  m_outputScheduledUntilMs = 0.0;
-    bool                                    m_outputActive           = false;
+    std::uint16_t                             m_lastLow                = 0;
+    std::uint16_t                             m_lastHigh               = 0;
+    double                                    m_outputScheduledUntilMs = 0.0;
+    bool                                      m_outputActive           = false;
 };
 }

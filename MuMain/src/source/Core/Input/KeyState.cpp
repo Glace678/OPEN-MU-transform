@@ -1,5 +1,5 @@
-#include "stdafx.h"
 #include "Core/Input/KeyState.h"
+#include "Core/Platform/WinCompat.h"
 
 #include <SDL3/SDL.h>
 #include <array>

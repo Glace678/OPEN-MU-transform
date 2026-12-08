@@ -6,6 +6,7 @@
 
 #include "UI/NewUI/HUD/ChatRowLayoutCache.h"
 #include "UI/NewUI/HUD/HudBarLayoutSpec.h"
+#include "UI/NewUI/HUD/LowLifeHeartbeatGate.h"
 #include "UI/NewUI/Character/CharacterPanelLayout.h"
 #include "UI/NewUI/Options/OptionsLayout.h"
 
@@ -187,4 +188,22 @@ TEST_CASE("character stat buttons and option controls use snapped, half-open rec
             CHECK_FALSE(toggle.contains(toggle.x + toggle.w, toggle.y));
         }
     }
+}
+
+TEST_CASE("low-life heartbeat gate throttles high-FPS ticks to one-second intervals and rearms on recovery")
+{
+    UI::HUD::LowLifeHeartbeatGate gate;
+    CHECK_FALSE(gate.Step(20, 100, 1000)); // Exact 20% boundary stays silent.
+    CHECK_FALSE(gate.Step(0, 100, 1000));  // Dead character stays silent.
+
+    int triggers = 0;
+    for (std::uint64_t t = 1000; t < 4000; t += 4) // 250 Hz ticks across 3 seconds.
+        triggers += gate.Step(19, 100, t) ? 1 : 0;
+    CHECK(triggers == 3); // Fires at 1000, 2000, 3000 ms only.
+
+    // Healing to >= 20% disarms immediately so a new drop below 20% fires without waiting.
+    CHECK_FALSE(gate.Step(25, 100, 3200));
+    CHECK(gate.Step(15, 100, 3300));
+    CHECK_FALSE(gate.Step(15, 100, 4299));
+    CHECK(gate.Step(15, 100, 4300));
 }
