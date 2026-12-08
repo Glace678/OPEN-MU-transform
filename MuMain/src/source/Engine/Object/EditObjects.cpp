@@ -85,7 +85,7 @@ void EditObjects()
             MouseRButtonPush = false;
             if (SelectedCharacter >= 0 && SelectedCharacter < MAX_CHARACTERS_CLIENT)
             {
-                CharactersClient[SelectedCharacter].Object.Live = false;
+                DeactivateCharacterSlot(&CharactersClient[SelectedCharacter]);
             }
         }
     }
