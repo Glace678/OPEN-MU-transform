@@ -34,7 +34,7 @@ public sealed class MultiAccountSettlementAndLockOrderTests
 
     /// <summary>Creates an isolated in-memory economy fixture.</summary>
     [SetUp]
-    public void SetUp()
+    public async Task SetUpAsync()
     {
         this._provider = new InMemoryPersistenceContextProvider();
         using var configContext = this._provider.CreateNewContext();
@@ -50,7 +50,7 @@ public sealed class MultiAccountSettlementAndLockOrderTests
         characterClass.Number = 1;
         characterClass.HomeMap = homeMap;
         this._configuration.CharacterClasses.Add(characterClass);
-        configContext.SaveChanges();
+        await configContext.SaveChangesAsync().ConfigureAwait(false);
 
         var mapFactory = new MapInitializer(
             this._configuration,
