@@ -56,7 +56,8 @@ internal static class Program
         foreach (var (profile, window) in new[] { ("auto", 8192), ("compact", 4096), ("extended", 32768), ("static", 32768) })
         {
             var minTokens = profile == "static" ? NarrativePrefixPolicy.DefaultCacheThresholdTokens : 0;
-            var built = PromptBook.Build(world, view, turn, string.Empty, window, profile, minTokens)!;
+            var built = PromptBook.Build(world, view, turn, string.Empty, window, profile, minTokens)
+                ?? throw new InvalidOperationException("Failed to export prefix profile: " + profile);
             File.WriteAllText(target + "." + profile + ".txt", built.Prefix, utf8);
         }
 
@@ -75,8 +76,9 @@ internal static class Program
             Generated = BlueprintPatch.Parse(patchJson, rewritten.EnsureBlueprint(), view.Locale),
         };
         var otherView = View("2", "other", Guid.NewGuid(), Beren) with { Language = "en", Now = Noon.AddHours(9) };
-        var otherTurn = StoryDirector.Step(rewritten, otherView, "status");
-        var afterRewrite = PromptBook.Build(rewritten, otherView, otherTurn, "rewrite check", 16384, "static", 4096)!;
+        var otherTurn = StoryDirector.Step(rewritten, otherView, "talk rewrite check");
+        var afterRewrite = PromptBook.Build(rewritten, otherView, otherTurn, "rewrite check", 16384, "static", 4096)
+            ?? throw new InvalidOperationException("Failed to export rewritten static prefix.");
         File.WriteAllText(target + ".static-rewritten.txt", afterRewrite.Prefix, utf8);
     }
 
