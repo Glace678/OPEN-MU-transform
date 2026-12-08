@@ -133,7 +133,7 @@ void RenderGuardianStatueMesh(OBJECT* object, BMD* model)
 
     if (object->CurrentAction == MONSTER01_DIE)
     {
-        object->Live = false;
+        RetireCharacterObject(object);
         PlayBuffer(SOUND_BC_GUARD_STONE_DIS);
         model->RenderMeshEffect(0, MODEL_STONE_COFFIN);
         return;
@@ -264,7 +264,7 @@ bool RenderBattleCastleMonsterObjectMesh(OBJECT* o, BMD* b)
         case MODEL_CASTLE_GATE1:
             if (o->CurrentAction == MONSTER01_DIE)
             {
-                o->Live = false;
+                RetireCharacterObject(o);
                 PlayBuffer(SOUND_HIT_GATE2);
                 b->RenderMeshEffect(0, MODEL_GATE_PART1);
             }

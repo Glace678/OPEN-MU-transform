@@ -402,7 +402,7 @@ bool M31HuntingGround::RenderHuntingGroundMonsterVisual(CHARACTER* pCharacter, O
             if (pObject->CurrentAction == MONSTER01_DIE)
             {
                 pModel->RenderMeshEffect(0, MODEL_GOLEM_STONE);
-                pObject->Live = false;
+                RetireCharacterObject(pObject);
                 PlayBuffer(SOUND_BC_FIREGOLEM_DIE);
             }
             else if (rand_fps_check(1))
@@ -549,7 +549,7 @@ bool M31HuntingGround::RenderHuntingGroundMonsterVisual(CHARACTER* pCharacter, O
             if (pObject->CurrentAction == MONSTER01_DIE)
             {
                 pModel->RenderMeshEffect(0, MODEL_GOLEM_STONE, 1);
-                pObject->Live = false;
+                RetireCharacterObject(pObject);
                 PlayBuffer(SOUND_BC_POISONGOLEM_DIE);
             }
 
