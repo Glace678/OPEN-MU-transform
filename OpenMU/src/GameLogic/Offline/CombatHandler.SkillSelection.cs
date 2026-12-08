@@ -207,10 +207,11 @@ public sealed partial class CombatHandler
                 return null;
             }
 
-            var secondsSinceLastUse = (DateTime.UtcNow - slot.LastUseTime).TotalSeconds;
+            var now = this._player.UtcNow;
+            var secondsSinceLastUse = (now - slot.LastUseTime).TotalSeconds;
             if (secondsSinceLastUse >= slot.TimerIntervalSeconds)
             {
-                slot.LastUseTime = DateTime.UtcNow;
+                slot.LastUseTime = now;
                 return this._player.SkillList?.GetSkill((ushort)slot.SkillId);
             }
 

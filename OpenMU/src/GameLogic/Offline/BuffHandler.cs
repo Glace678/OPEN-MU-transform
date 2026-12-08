@@ -349,12 +349,13 @@ public sealed class BuffHandler
             return;
         }
 
-        this._nextPeriodicBuffTime ??= DateTime.UtcNow.AddSeconds(this._config.BuffCastIntervalSeconds);
+        var now = this._player.UtcNow;
+        this._nextPeriodicBuffTime ??= now.AddSeconds(this._config.BuffCastIntervalSeconds);
 
-        if (DateTime.UtcNow >= this._nextPeriodicBuffTime)
+        if (now >= this._nextPeriodicBuffTime)
         {
             this._buffTimerTriggered = true;
-            this._nextPeriodicBuffTime = DateTime.UtcNow.AddSeconds(this._config.BuffCastIntervalSeconds);
+            this._nextPeriodicBuffTime = now.AddSeconds(this._config.BuffCastIntervalSeconds);
         }
     }
 }

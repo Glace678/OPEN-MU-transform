@@ -116,11 +116,6 @@ public sealed partial class CombatHandler
     }
 
     /// <summary>
-    /// A rough estimate of the bot's punch: its best base damage kind (physical for fighters, wizardry
-    /// for casters, curse for summoners) plus the strongest attack skill it has learned - enough to tell
-    /// apart "kills this monster at a reasonable pace" from "barely scratches it".
-    /// </summary>
-    /// <summary>
     /// Counts the monsters standing close enough to the target to be caught by an area skill aimed at it.
     /// This is what decides whether the bot swings around itself or picks its single-target skill - the
     /// hunting range is far too wide an area to answer that: it holds every monster of the ground.
@@ -209,7 +204,7 @@ public sealed partial class CombatHandler
         {
             var targets = this.GetAttackableTargetsInHuntingRange().ToList();
             var candidates = targets
-                .Where(m => m.Id != this._unreachableTargetId || DateTime.UtcNow >= this._unreachableTargetUntilUtc)
+                .Where(m => m.Id != this._unreachableTargetId || this._player.UtcNow >= this._unreachableTargetUntilUtc)
                 .OrderBy(m => m.GetDistanceTo(this._player))
                 .Take(this.IsBot ? 2 : 1)
                 .ToList();

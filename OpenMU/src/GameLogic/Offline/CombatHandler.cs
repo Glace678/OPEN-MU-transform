@@ -231,12 +231,13 @@ public sealed partial class CombatHandler
         // a player's own offline session must hunt exactly as fast as it always did.
         if (this.IsBot)
         {
+            var now = this._player.UtcNow;
             if (!ReferenceEquals(previousTarget, this._currentTarget))
             {
-                this._engageAtUtc = DateTime.UtcNow.AddMilliseconds(Rand.NextInt(250, 900));
+                this._engageAtUtc = now.AddMilliseconds(Rand.NextInt(250, 900));
             }
 
-            if (DateTime.UtcNow < this._engageAtUtc)
+            if (now < this._engageAtUtc)
             {
                 this._player.Rotation = this._player.GetDirectionTo(this._currentTarget);
                 return;
@@ -257,7 +258,7 @@ public sealed partial class CombatHandler
                 // across a wall or river. Blacklist it briefly and drop it, so the bot picks another
                 // target (or moves on) instead of standing in front of the obstacle forever.
                 this._unreachableTargetId = this._currentTarget.Id;
-                this._unreachableTargetUntilUtc = DateTime.UtcNow + UnreachableTargetBlacklistDuration;
+                this._unreachableTargetUntilUtc = this._player.UtcNow + UnreachableTargetBlacklistDuration;
                 this._currentTarget = null;
                 this._approachFailures = 0;
             }
