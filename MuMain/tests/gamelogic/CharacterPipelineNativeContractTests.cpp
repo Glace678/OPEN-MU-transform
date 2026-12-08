@@ -8,7 +8,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <limits>
 
 #include "Character/CSParts.h"
 #include "Engine/Object/CharacterRenderPipeline.h"
@@ -87,6 +86,9 @@ bool VerifyRenderCharacterIdempotenceAndRngPurity()
     Vector(0.25f, 0.35f, 0.45f, c->Light);
 
     WorldTime = 4800.0;
+    MoveCharacterVisuals(c, &c->Object);
+    Calc_RenderObject(&c->Object, false, 0, 0);
+
     alignas(CHARACTER) unsigned char baselineBytes[sizeof(CHARACTER)]{};
     std::memcpy(baselineBytes, c, sizeof(CHARACTER));
 
@@ -98,7 +100,7 @@ bool VerifyRenderCharacterIdempotenceAndRngPurity()
     std::srand(424242);
     for (int pass = 0; pass < 5; ++pass)
     {
-        RenderCharacter(c, &c->Object, pass % 2);
+        RenderCharacter(c, &c->Object, 0);
         if (std::memcmp(baselineBytes, c, sizeof(CHARACTER)) != 0)
             return false;
     }

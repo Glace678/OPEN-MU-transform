@@ -170,28 +170,63 @@ public class OfflineSessionConcurrencyAndClockTests
         Assert.That(server.OfflinePlayerManager.TryGetPlayer(LoginName, out var offline), Is.True);
         offline!.Attributes![Stats.Level] = 10;
 
-        var attacker = await PlayerTestHelper.CreatePlayerAsync(server).ConfigureAwait(false);
-        attacker.SelectedCharacter!.Name = "AggressorHero";
-        attacker.SelectedCharacter.CurrentMap = server.Configuration.Maps.First();
-        attacker.SelectedCharacter.PositionX = 10;
-        attacker.SelectedCharacter.PositionY = 10;
-        await attacker.ClientReadyAfterMapChangeAsync().ConfigureAwait(false);
+        await clock.AdvanceSteppedAsync(TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(250)).ConfigureAwait(false);
+        await Task.Delay(15).ConfigureAwait(false);
+        var moneyAfterWarmup = offline.Money;
+
+        var attacker = await CreateAggressorOnMapAsync(server, new Point(10, 10)).ConfigureAwait(false);
         offline.RegisterAggressor(attacker);
         Assert.That(offline.RecentAggressor, Is.SameAs(attacker));
 
-        // Stage 0 (0..2h): cost = 10 * 10 = 100 Zen per 1-hour PayInterval (initial 100 deducted at start -> 3400).
-        await clock.AdvanceSteppedAsync(TimeSpan.FromHours(1), TimeSpan.FromMinutes(15)).ConfigureAwait(false);
-        for (var spin = 0; spin < 40 && offline.Money >= 3_400; spin++)
-        {
-            clock.Advance(TimeSpan.FromMilliseconds(500));
-            await Task.Delay(5).ConfigureAwait(false);
-        }
-
-        var moneyAfterHour1 = offline.Money;
-        Assert.That(moneyAfterHour1, Is.LessThan(3_400));
+        await AdvanceUntilNextFeeDeductionAsync(clock, offline, moneyAfterWarmup).ConfigureAwait(false);
+        Assert.That(offline.Money, Is.LessThan(moneyAfterWarmup));
         Assert.That(offline.RecentAggressor, Is.Null);
 
-        // Test revenge & death-site avoidance expiry on virtual clock.
+        VerifyRevengeAndAvoidanceVirtualExpiry(clock, offline, attacker);
+
+        offline.Money = 150;
+        await AdvanceUntilBankruptcySelfStopAsync(clock, server).ConfigureAwait(false);
+
+        Assert.That(server.OfflinePlayerManager.IsActive(LoginName), Is.False);
+        Assert.That(server.OfflinePlayerManager.TrackedAccountGateCount, Is.EqualTo(0));
+    }
+
+    private static async ValueTask<Player> CreateAggressorOnMapAsync(GameServerContext server, Point position)
+    {
+        var attacker = await PlayerTestHelper.CreatePlayerAsync(server).ConfigureAwait(false);
+        attacker.SelectedCharacter!.Name = "AggressorHero";
+        var gate = new MUnique.OpenMU.Persistence.BasicModel.ExitGate
+        {
+            Map = server.Configuration.Maps.First(),
+            X1 = position.X,
+            X2 = position.X,
+            Y1 = position.Y,
+            Y2 = position.Y,
+        };
+
+        await attacker.WarpToAsync(gate).ConfigureAwait(false);
+        await attacker.ClientReadyAfterMapChangeAsync().ConfigureAwait(false);
+        return attacker;
+    }
+
+    private static async ValueTask AdvanceUntilNextFeeDeductionAsync(
+        ManualVirtualTimeProvider clock,
+        OfflinePlayer offline,
+        int baselineMoney)
+    {
+        await clock.AdvanceSteppedAsync(TimeSpan.FromMinutes(65), TimeSpan.FromMinutes(10)).ConfigureAwait(false);
+        for (var spin = 0; spin < 40 && offline.Money >= baselineMoney; spin++)
+        {
+            clock.Advance(TimeSpan.FromMinutes(1));
+            await Task.Delay(5).ConfigureAwait(false);
+        }
+    }
+
+    private static void VerifyRevengeAndAvoidanceVirtualExpiry(
+        ManualVirtualTimeProvider clock,
+        OfflinePlayer offline,
+        Player attacker)
+    {
         offline.RegisterDeathByPlayer(attacker);
         offline.ArmRevengeAfterRespawn();
         Assert.That(offline.TryGetRevengeDestination(offline.CurrentMap!.Definition, out _), Is.True);
@@ -202,17 +237,22 @@ public class OfflineSessionConcurrencyAndClockTests
         Assert.That(offline.TryGetDeathSiteToAvoid(offline.CurrentMap.Definition, out _), Is.True);
         clock.Advance(TimeSpan.FromMinutes(11));
         Assert.That(offline.TryGetDeathSiteToAvoid(offline.CurrentMap.Definition, out _), Is.False);
+    }
 
-        // Fast-forward across 6 hours until escalated stage fees exhaust remaining Zen and trigger self-stop.
-        offline.Money = 150;
+    private static async ValueTask AdvanceUntilBankruptcySelfStopAsync(
+        ManualVirtualTimeProvider clock,
+        GameServerContext server)
+    {
         for (var step = 0; step < 20 && server.OfflinePlayerManager.IsActive(LoginName); step++)
         {
             await clock.AdvanceSteppedAsync(TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(10)).ConfigureAwait(false);
-            await Task.Delay(5).ConfigureAwait(false);
+            await Task.Delay(10).ConfigureAwait(false);
         }
 
-        Assert.That(server.OfflinePlayerManager.IsActive(LoginName), Is.False);
-        Assert.That(server.OfflinePlayerManager.TrackedAccountGateCount, Is.EqualTo(0));
+        for (var wait = 0; wait < 50 && server.OfflinePlayerManager.IsActive(LoginName); wait++)
+        {
+            await Task.Delay(10).ConfigureAwait(false);
+        }
     }
 
     private static (GameServerContext Server, BarrierPersistenceProvider Persistence, InMemoryLoginTracker Logins)

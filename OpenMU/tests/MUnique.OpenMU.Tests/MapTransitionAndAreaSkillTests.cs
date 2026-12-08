@@ -162,7 +162,6 @@ public class MapTransitionAndAreaSkillTests
         caster.Attributes[Stats.CurrentMana] = 5000;
         caster.Attributes[Stats.CurrentHealth] = 200;
         caster.Attributes[Stats.MaximumHealth] = 500;
-        caster.Attributes[Stats.NearbyPartyMemberCount] = 2;
 
         var validMate = await CreateTestPlayerOnMapAsync(game, mapNumber: 0, new Point(41, 40)).ConfigureAwait(false);
         validMate.Attributes![Stats.CurrentHealth] = 1.2f;
@@ -175,12 +174,53 @@ public class MapTransitionAndAreaSkillTests
         var otherMapMate = await CreateTestPlayerOnMapAsync(game, mapNumber: 1, new Point(41, 40)).ConfigureAwait(false);
         otherMapMate.Attributes![Stats.CurrentHealth] = 100f;
 
-        var party = game.PartyManager.CreateParty();
-        await party.AddAsync(caster).ConfigureAwait(false);
-        await party.AddAsync(validMate).ConfigureAwait(false);
-        await party.AddAsync(deadMate).ConfigureAwait(false);
-        await party.AddAsync(otherMapMate).ConfigureAwait(false);
+        var party = await CreatePartyWithMembersAsync(game, caster, validMate, deadMate, otherMapMate)
+            .ConfigureAwait(false);
+        try
+        {
+            caster.Attributes[Stats.NearbyPartyMemberCount] = 2;
+            await LearnElectricSpikeSkillAsync(caster).ConfigureAwait(false);
 
+            var hitOrder = new ConcurrentQueue<int>();
+            await PopulateTargetsOnMapAsync(caster, hitOrder, count: 70).ConfigureAwait(false);
+
+            var action = new AreaSkillAttackAction();
+            await action.AttackAsync(caster, 0xFFFF, 65, new Point(42, 40), rotation: 0).ConfigureAwait(false);
+
+            Assert.That(hitOrder, Is.Empty);
+            Assert.That(caster.Attributes[Stats.CurrentHealth], Is.EqualTo(200f));
+            Assert.That(validMate.Attributes[Stats.CurrentHealth], Is.EqualTo(1.0f));
+            Assert.That(validMate.Attributes[Stats.CurrentMana], Is.EqualTo(95.0f).Within(0.01f));
+            Assert.That(deadMate.Attributes[Stats.CurrentHealth], Is.EqualTo(50f));
+            Assert.That(otherMapMate.Attributes[Stats.CurrentHealth], Is.EqualTo(100f));
+
+            await DrainDeferredHitsAsync(clock, hitOrder, expectedCount: 64).ConfigureAwait(false);
+
+            var delivered = hitOrder.ToArray();
+            Assert.That(delivered, Has.Length.EqualTo(64));
+            Assert.That(delivered, Is.Ordered.Ascending);
+        }
+        finally
+        {
+            (party as IDisposable)?.Dispose();
+        }
+    }
+
+    private static async ValueTask<Party> CreatePartyWithMembersAsync(
+        GameContext game,
+        params Player[] members)
+    {
+        var party = game.PartyManager.CreateParty();
+        foreach (var member in members)
+        {
+            await party.AddAsync(member).ConfigureAwait(false);
+        }
+
+        return party;
+    }
+
+    private static ValueTask LearnElectricSpikeSkillAsync(Player caster)
+    {
         var skill = new MUnique.OpenMU.Persistence.BasicModel.Skill
         {
             Number = 65,
@@ -197,32 +237,22 @@ public class MapTransitionAndAreaSkillTests
                 HitChancePerDistanceMultiplier = 1.0f,
             },
         };
-        await caster.SkillList!.AddLearnedSkillAsync(skill).ConfigureAwait(false);
 
-        var hitOrder = new ConcurrentQueue<int>();
-        await PopulateTargetsOnMapAsync(caster, hitOrder, count: 70).ConfigureAwait(false);
+        return caster.SkillList!.AddLearnedSkillAsync(skill);
+    }
 
-        var action = new AreaSkillAttackAction();
-        await action.AttackAsync(caster, 0xFFFF, 65, new Point(42, 40), rotation: 0).ConfigureAwait(false);
-
-        Assert.That(hitOrder, Is.Empty);
-        Assert.That(caster.Attributes[Stats.CurrentHealth], Is.EqualTo(200f));
-        Assert.That(validMate.Attributes[Stats.CurrentHealth], Is.EqualTo(1.0f));
-        Assert.That(validMate.Attributes[Stats.CurrentMana], Is.EqualTo(95.0f).Within(0.01f));
-        Assert.That(deadMate.Attributes[Stats.CurrentHealth], Is.EqualTo(50f));
-        Assert.That(otherMapMate.Attributes[Stats.CurrentHealth], Is.EqualTo(100f));
-
+    private static async ValueTask DrainDeferredHitsAsync(
+        ManualVirtualTimeProvider clock,
+        ConcurrentQueue<int> hitOrder,
+        int expectedCount)
+    {
         await clock.AdvanceSteppedAsync(TimeSpan.FromMilliseconds(350), TimeSpan.FromMilliseconds(50))
             .ConfigureAwait(false);
-        for (var spin = 0; spin < 50 && hitOrder.Count < 64; spin++)
+        for (var spin = 0; spin < 60 && hitOrder.Count < expectedCount; spin++)
         {
             clock.Advance(TimeSpan.FromMilliseconds(25));
             await Task.Delay(5).ConfigureAwait(false);
         }
-
-        var delivered = hitOrder.ToArray();
-        Assert.That(delivered, Has.Length.EqualTo(64));
-        Assert.That(delivered, Is.Ordered.Ascending);
     }
 
     private static async ValueTask PopulateTargetsOnMapAsync(
@@ -350,9 +380,16 @@ public class MapTransitionAndAreaSkillTests
     {
         var player = await PlayerTestHelper.CreatePlayerAsync(game).ConfigureAwait(false);
         var targetMapDef = game.Configuration.Maps.First(m => m.Number == mapNumber);
-        player.SelectedCharacter!.CurrentMap = targetMapDef;
-        player.SelectedCharacter.PositionX = position.X;
-        player.SelectedCharacter.PositionY = position.Y;
+        var warpGate = new MUnique.OpenMU.Persistence.BasicModel.ExitGate
+        {
+            Map = targetMapDef,
+            X1 = position.X,
+            X2 = position.X,
+            Y1 = position.Y,
+            Y2 = position.Y,
+        };
+
+        await player.WarpToAsync(warpGate).ConfigureAwait(false);
         await player.ClientReadyAfterMapChangeAsync().ConfigureAwait(false);
         return player;
     }
@@ -385,7 +422,6 @@ public class MapTransitionAndAreaSkillTests
         await player.PlayerState.TryAdvanceToAsync(PlayerState.CharacterSelection).ConfigureAwait(false);
         await game.AddPlayerAsync(player).ConfigureAwait(false);
         await player.SetSelectedCharacterAsync(character).ConfigureAwait(false);
-        await player.ClientReadyAfterMapChangeAsync().ConfigureAwait(false);
         return player;
     }
 
