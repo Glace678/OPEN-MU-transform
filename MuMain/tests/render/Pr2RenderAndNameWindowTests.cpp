@@ -3,7 +3,6 @@
 
 #include "stdafx.h"
 #include "Engine/Object/GroundItemWorld.h"
-#include "Engine/Object/PartMaterialPasses.h"
 #include "Engine/Object/WorldObjectSceneUpdate.h"
 #include "Engine/Object/ZzzCharacter.h"
 #include "Engine/Object/ZzzInfomation.h"
@@ -23,6 +22,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <span>
 #include <string>
 
 extern int TargetX;
