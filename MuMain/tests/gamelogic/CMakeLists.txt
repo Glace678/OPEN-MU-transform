@@ -94,3 +94,19 @@ mu_add_test(
 )
 target_include_directories(gamelogic_pet_entity_adapter_tests BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/entity_lease_stubs")
+
+mu_add_test(
+    NAME gamelogic_character_roster_index_tests
+    SOURCES CharacterRosterIndexTests.cpp
+)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(character_pipeline_native_contract_tests CharacterPipelineNativeContractTests.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(character_pipeline_native_contract_tests PRIVATE MuClient::MuClient)
+    set_target_properties(character_pipeline_native_contract_tests PROPERTIES BUILD_RPATH "$<TARGET_FILE_DIR:Main>")
+    add_test(NAME character_pipeline_native_contract COMMAND character_pipeline_native_contract_tests)
+    set_tests_properties(character_pipeline_native_contract PROPERTIES
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:Main>"
+        ENVIRONMENT_MODIFICATION "LD_LIBRARY_PATH=path_list_prepend:$<TARGET_FILE_DIR:Main>")
+endif()
