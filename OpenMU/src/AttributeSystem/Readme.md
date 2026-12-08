@@ -95,4 +95,4 @@ python3 OpenMU/tests/MUnique.OpenMU.AttributeSystem.Tests/Evidence/run.py
 在 Linux 上驱动固定一个允许使用的 CPU：预热、交替先后顺序测试 11 对各百万次读取，
 输出两边耗时、分配、Gen0、校验和及中位数。随后比较实际末端重算/事件、六种关系运算
 以及固定种子的 50 万组角色状态。机器负载会影响结果；仓库保留了
-[本次的原始计时和计数](../../tests/MUnique.OpenMU.AttributeSystem.Tests/Evidence/results.json)。
+[本次的原始计时和计数](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/OpenMU/tests/MUnique.OpenMU.AttributeSystem.Tests/Evidence/results.json)。

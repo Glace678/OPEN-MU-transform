@@ -37,7 +37,7 @@ python3 tests/terrain_effects_storm/run_native_storm.py /path/to/before-build /p
 
 基线：`2afded8254b69f22a814c10bfa677ca52afa5a84`（原始 main）。候选：包含 GPU 资源回收与 owner 身份保护的最终冻结库，客户端 SHA-256 `c84646982b7a50c50795374e6725ec14afd7278d5a1595e41bcc9182e71a17c4`，链接归档 SHA-256 `f59ac012960f65075023765e8a79036858f57ffd31d876e536b7edf882da7ca8`。两组使用 Clang 19、AMD EPYC 9V74、OpenGL 4.5 核心模式和 Mesa 25.0.7 llvmpipe（2 工作线程）、1280×720。下表为原始 → 候选；耗时单位毫秒，上传单位字节。常规视角仍按旧法裁剪了一部分地形，绕过视角才会接近原版全图遍历。
 
-全量复跑共 1,560 个计时帧（两侧合计），三轮独立进程按 A/B、B/A、A/B 顺序交替；各场景及材质批次串行，不并行运行压力夹具。云主机是共享环境，其他任务与软件 GL 调度可能干扰耗时，表中延迟不是独占硬件的保证。上传字节和提交量为逐帧计数。机器可读统计见 [native-storm-summary.csv](native-storm-summary.csv)，含样本数、median、mean 与 p95（在排序样本中取 `floor(0.95 × (n-1))` 的零基位置）。
+全量复跑共 1,560 个计时帧（两侧合计），三轮独立进程按 A/B、B/A、A/B 顺序交替；各场景及材质批次串行，不并行运行压力夹具。云主机是共享环境，其他任务与软件 GL 调度可能干扰耗时，表中延迟不是独占硬件的保证。上传字节和提交量为逐帧计数。机器可读统计见 [native-storm-summary.csv](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/MuMain/tests/terrain_effects_storm/native-storm-summary.csv)，含样本数、median、mean 与 p95（在排序样本中取 `floor(0.95 × (n-1))` 的零基位置）。
 
 | 视角 / 时间节拍 | 每侧采样帧 | CPU 更新中位数（p95） | 提交中位数 | 含驱动尾部等待中位数（p95） |
 |---|---:|---:|---:|---:|

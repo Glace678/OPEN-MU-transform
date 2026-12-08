@@ -6,7 +6,7 @@
 |---|---|
 | Linux，编辑器关闭，完整构建和 CTest | **354/354，0 失败** |
 | Linux，编辑器开启，完整构建和 CTest | **353/353，0 失败** |
-| CTest 的真实 HD 原生加载、高清缓存、路由与新模型材质用例 | 两种配置都通过；每条已注册测试的名称、结果和时长见[逐项 TSV](ClientCTests.tsv)。 |
+| CTest 的真实 HD 原生加载、高清缓存、路由与新模型材质用例 | 两种配置都通过；每条已注册测试的名称、结果和时长见[逐项 TSV](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/MuMain/tests/network/ClientCTests.tsv)。 |
 | 原 Chronicle 跨语言契约 | .NET 10 运行 110 个断言生成生产格式；原生 C++ production-wire 1/1，回传的 C++ request 被 .NET 接受。 |
 | 原 Solo 跨语言契约 | .NET 10 原测试 1/1，284 技能、677 个物品定义、2,727 行；真实输出 89,842 字节，C++ budget_boundaries 与 budget_dotnet_bytes 2/2。没有使用手写替代样本。 |
 | 可读性与空白 | 15 个门禁自测通过；严格检查为 0 violations；从基线到本次全部提交的 git diff --check 退出 0。没有修改门禁脚本或基线。 |

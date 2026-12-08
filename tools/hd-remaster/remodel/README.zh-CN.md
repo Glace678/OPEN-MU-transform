@@ -2,11 +2,11 @@
 
 这不是运行时多抹一次平滑。此流程离线生成含新顶点、骨骼节点、法线、UV 和三角面的 BMD，以及原生 OZJ/OZT。安装美术包后客户端优先用这些成品。**只有本分支程序、没有美术包，仍是旧的保守高清流程。**
 
-[完整 53 组对照](GALLERY.zh-CN.md) · [网格逐文件](evidence/models.csv) · [贴图逐文件](evidence/textures.csv) · [模型→贴图依赖](evidence/dependencies.csv) · [安装包清单和 SHA-256](evidence/packages.json)
+[完整 53 组对照](GALLERY.zh-CN.md) · [网格逐文件](evidence/models.csv) · [贴图逐文件](evidence/textures.csv) · [模型→贴图依赖](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/dependencies.csv) · [安装包清单和 SHA-256](evidence/packages.json)
 
-![剑士的脸，经原生游戏着色器绘制](evidence/native/knight-face.webp)
+![剑士的脸，经原生游戏着色器绘制](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/native/knight-face.webp?raw=true)
 
-![新手狮纹与腰扣，经原生游戏着色器绘制](evidence/native/lion-tabard.webp)
+![新手狮纹与腰扣，经原生游戏着色器绘制](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/native/lion-tabard.webp?raw=true)
 
 ## 交付实数
 
@@ -22,13 +22,13 @@
 
 | 职业 | 新手全套：原 → 新（三角） | 进阶全套：原 → 新（三角） |
 | --- | --- | --- |
-| 魔法师 | [640 → 2,846（4.45×）](evidence/class-01.webp) | [665 → 3,024（4.55×）](evidence/tier3-01.webp) |
-| 剑士 | [597 → 2,944（4.93×）](evidence/class-02.webp) | [791 → 4,536（5.73×）](evidence/tier3-02.webp) |
-| 弓箭手 | [598 → 2,716（4.54×）](evidence/class-03.webp) | [638 → 2,696（4.23×）](evidence/tier3-03.webp) |
-| 魔剑士 | [666 → 2,972（4.46×）](evidence/class-04.webp) | [949 → 4,622（4.87×）](evidence/tier3-04.webp) |
-| 圣导师 | [913 → 4,774（5.23×）](evidence/class-05.webp) | [1,184 → 6,764（5.71×）](evidence/tier3-05.webp) |
-| 召唤师 | [1,860 → 9,782（5.26×）](evidence/class-06.webp) | [1,870 → 9,972（5.33×）](evidence/tier3-06.webp) |
-| 格斗家 | [1,012 → 5,358（5.29×）](evidence/class-07.webp) | [1,826 → 10,078（5.52×）](evidence/tier3-07.webp) |
+| 魔法师 | [640 → 2,846（4.45×）](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/class-01.webp) | [665 → 3,024（4.55×）](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/tier3-01.webp) |
+| 剑士 | [597 → 2,944（4.93×）](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/class-02.webp) | [791 → 4,536（5.73×）](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/tier3-02.webp) |
+| 弓箭手 | [598 → 2,716（4.54×）](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/class-03.webp) | [638 → 2,696（4.23×）](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/tier3-03.webp) |
+| 魔剑士 | [666 → 2,972（4.46×）](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/class-04.webp) | [949 → 4,622（4.87×）](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/tier3-04.webp) |
+| 圣导师 | [913 → 4,774（5.23×）](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/class-05.webp) | [1,184 → 6,764（5.71×）](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/tier3-05.webp) |
+| 召唤师 | [1,860 → 9,782（5.26×）](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/class-06.webp) | [1,870 → 9,972（5.33×）](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/tier3-06.webp) |
+| 格斗家 | [1,012 → 5,358（5.29×）](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/class-07.webp) | [1,826 → 10,078（5.52×）](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/tier3-07.webp) |
 
 - 2,122 张材质中，1,633 张为 1024²、20 张为 2048²。其余保留原矩形/非 2 幂长宽比例，上传时由引擎补齐，不把它们拉成方形。并非每张贴图都做了人工绘制；20 张按原 UV 注册的生图参考覆盖七职业、三地 NPC、手斧和一只怪物，其余采用原图、多尺度锐化、表面材质合成和可解析槽位的 AO/曲率。共 2,644 个几何烘焙贡献。所有 354 张 RGBA 图都与原 Alpha 的预乘重采样结果逐像素相同；在有完整黑芯块的 1,055 张 RGB 图上，JPEG 回读的受保护黑块峰值为 0。
 - 网格生成了 1,063 个 UV 定位的面部控制点、194,384 个折边控制点、7,098 个发束棱线控制点。满足单刚体且边界开放的独立发片附加了 3,284 个背面和 4,704 个侧边三角面。胸廓、上臂、前臂、指节和腿用不同形状函数；原图无依据处不增加纹章、肩刺、翅膀等装饰。对于原贴图画在头皮上的头发，只沿原岛做体积与发束，不假装自动分离出了独立发丝。
@@ -47,7 +47,7 @@
 - [直接读高模日志（3,566/3,566）](evidence/native-baked.txt)：在禁用所有高清钩子的情况下，真实 Open2 / JPEG / TGA / OpenGL 直接打开高模和纹理，逐项核对三角面数或上传后尺寸。
 - [安装缓存原生日志（3,566/3,566）](evidence/native-installed.txt)：另复制原版，实解全部十个 ZIP，核对 SHA、ZIP CRC 及 3,566 个不重复记录。重新启用高清钩子并核对同样的逐项结果。用独立的 [损坏/错路径/错原件/设备尺寸回归](../tests/rebuilt_native_contract.py) 检查拒用时的原版回退。
 - 原生 12 组从游戏帧缓冲读回，独立测出前景重合率 ≥97.45%；Blender 另 41 组逐张锁定原模的相机、裁切和光照，轮廓 IoU ≥95.64%。角色、动作、视角、三角面及每张数值见[图集](GALLERY.zh-CN.md)及 [Blender](evidence/gallery.json) / [原生](evidence/native/native-frames.json) 数据。
-- [全部 1,444 份模型与 2,122 张纹理独立解码](evidence/binary-by-asset.jsonl)；验证了每份可渲染模型的动作/骨架原始区段逐字节相同，原顶点、绑定、UV 及材质槽保留；[逐骨架逐动作回放](evidence/actions-by-rig.jsonl) 对 1,195 组不同的有效骨架、3,158 个动作序列、23,633 帧求出 1,490,028 个有限刚体变换。共享 Player 有 60 骨、284 个动作、2,766 帧。挂点与公共骨架未改。
+- [全部 1,444 份模型与 2,122 张纹理独立解码](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/binary-by-asset.jsonl)；验证了每份可渲染模型的动作/骨架原始区段逐字节相同，原顶点、绑定、UV 及材质槽保留；[逐骨架逐动作回放](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/tools/hd-remaster/remodel/evidence/actions-by-rig.jsonl) 对 1,195 组不同的有效骨架、3,158 个动作序列、23,633 帧求出 1,490,028 个有限刚体变换。共享 Player 有 60 骨、284 个动作、2,766 帧。挂点与公共骨架未改。
 - [完整 Linux Release CTest，335/335](evidence/ctest-linux.txt)；[Python/Blender 分环境回归](evidence/python-blender.txt) 包括 47 项单测、发片正反面/侧边、91 个任意关节姿态，以及材质、发光与空白/错位对照图反例。真实素材和造数夹具的证据分开。
 
 ## 原始数据的边界

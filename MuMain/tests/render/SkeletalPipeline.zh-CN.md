@@ -14,19 +14,19 @@ Linux x86-64 Release，Clang 19；真实 SDL 离屏 OpenGL，Mesa 25.0.7 llvmpip
 | PR 默认，常驻索引 GPU | **104.253 (164.638)** | **103.053 (163.083)** | **0.625 (1.923)** | **320** | **0** |
 | PR，强制精确 CPU 回算 | 130.387 (250.694) | 128.615 (246.846) | 7.528 (14.990) | 1280 | 0 |
 
-软件设备上中位整帧下降 **31.2%**，draw 数下降 **75%**。完整帧含 `glFinish`，提交阶段不含尾部 `glFinish`，但包括软件驱动执行与背压；CPU 姿态/蒙皮列按墙钟单独计量动画、挂点、Transform，强制 CPU 版还含显式顶点和法线回算。C++ 堆分配是渲染进程的 `operator new/new[]`，不含驱动/系统内部分配、冷加载或第一次创建线程。不是实体显卡、手机或正式服帧率。合批未跨角色，也不重排透明物体；不同纹理、脚本、流动网格、布料以及混合选择都是边界，效果复杂的真实场景降幅会不同。[全部 360 个样本](skeletal-evidence/frames.csv) / [分位数](skeletal-evidence/timings.json)。
+软件设备上中位整帧下降 **31.2%**，draw 数下降 **75%**。完整帧含 `glFinish`，提交阶段不含尾部 `glFinish`，但包括软件驱动执行与背压；CPU 姿态/蒙皮列按墙钟单独计量动画、挂点、Transform，强制 CPU 版还含显式顶点和法线回算。C++ 堆分配是渲染进程的 `operator new/new[]`，不含驱动/系统内部分配、冷加载或第一次创建线程。不是实体显卡、手机或正式服帧率。合批未跨角色，也不重排透明物体；不同纹理、脚本、流动网格、布料以及混合选择都是边界，效果复杂的真实场景降幅会不同。[全部 360 个样本](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/MuMain/tests/render/skeletal-evidence/frames.csv) / [分位数](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/MuMain/tests/render/skeletal-evidence/timings.json)。
 
-最终版本以外，保留了同负载的全部两轮独立开发阶段对照（每轮另有 360 个样本）：[首次提交](skeletal-evidence/frames-initial.csv)中完整帧中位数由 146.103 降至 95.819 ms（34.4%），[局部乘加修正后](skeletal-evidence/frames-fma-only.csv)从 147.882 降至 102.189 ms（30.9%）。三次实验每帧 draws 均为 1,280→320，C++ 分配均为 160→0。软件渲染器与同机调度使绝对时间有波动，不将最理想的一轮当作最终结果。
+最终版本以外，保留了同负载的全部两轮独立开发阶段对照（每轮另有 360 个样本）：[首次提交](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/MuMain/tests/render/skeletal-evidence/frames-initial.csv)中完整帧中位数由 146.103 降至 95.819 ms（34.4%），[局部乘加修正后](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/MuMain/tests/render/skeletal-evidence/frames-fma-only.csv)从 147.882 降至 102.189 ms（30.9%）。三次实验每帧 draws 均为 1,280→320，C++ 分配均为 160→0。软件渲染器与同机调度使绝对时间有波动，不将最理想的一轮当作最终结果。
 
 ## 视觉和数值
 
-`BMDFrameProbe` 两次独立启动：一次默认 GPU，一次 `OPENMU_BMD_CPU_SKINNING=1`，后者从生产 CPU 回算的坐标、法线和光照提交。在各材质着色器共享的情况下，此 A/B 直接验收索引、位置、光照、UV、颜色、挂点、隐藏和绘制顺序，不声称独立验证共享的每一行片元代码。15 组**非空**原生 RGBA8 帧逐字节相同（983,040 像素）。另有 4 个不触发已修复错误的经典对照，直接用同份探针分别链接真实 main/PR：普通不透明+镂空、半透明、加法发光、隐藏部件，262,144 像素也完全相同。[每张原始 RGBA 的 SHA-256 和非背景像素数](skeletal-evidence/pixel-hashes.json)。错误的旧法线、旧流光绑定等本就应该发生变化，不把这些修复伪装成与历史错误图一致。
+`BMDFrameProbe` 两次独立启动：一次默认 GPU，一次 `OPENMU_BMD_CPU_SKINNING=1`，后者从生产 CPU 回算的坐标、法线和光照提交。在各材质着色器共享的情况下，此 A/B 直接验收索引、位置、光照、UV、颜色、挂点、隐藏和绘制顺序，不声称独立验证共享的每一行片元代码。15 组**非空**原生 RGBA8 帧逐字节相同（983,040 像素）。另有 4 个不触发已修复错误的经典对照，直接用同份探针分别链接真实 main/PR：普通不透明+镂空、半透明、加法发光、隐藏部件，262,144 像素也完全相同。[每张原始 RGBA 的 SHA-256 和非背景像素数](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/MuMain/tests/render/skeletal-evidence/pixel-hashes.json)。错误的旧法线、旧流光绑定等本就应该发生变化，不把这些修复伪装成与历史错误图一致。
 
 托管 Release 最初在普通帧捕获到 1 个色阶、1 个像素差异。用 GCC 14 和 Clang 19 的 x86-64-v3（FMA）目标复现；保持旧绑定和测试场景不变，仅让旧矩阵/法线运算禁用浮点乘加融合便恢复原 GPU 哈希。现只在局部 BMD 标量回算固定乘加顺序，不动全项目优化；GCC 默认目标、GCC x86-64-v3、Clang x86-64-v3 各自 15 组严格逐字节通过，无测试容差。同时在 GCC 的 x87 运算模式运行了会区分融合/非融合结果的回归用例；不等于 32 位显卡像素实测。这里不主张依照不同驱动实现的 GLSL `dot` 在未测设备上也逐位相等。
 
-![标量与硬件路径，纹理、透明、加法、流光与金属](skeletal-evidence/cpu-gpu-1.png)
-![标量与硬件路径，油膜、阴影和三个装备等级](skeletal-evidence/cpu-gpu-2.png)
-![标量与硬件路径，最高装备等级、平色、隐藏、缩放和多层流光](skeletal-evidence/cpu-gpu-3.png)
+![标量与硬件路径，纹理、透明、加法、流光与金属](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/MuMain/tests/render/skeletal-evidence/cpu-gpu-1.png?raw=true)
+![标量与硬件路径，油膜、阴影和三个装备等级](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/MuMain/tests/render/skeletal-evidence/cpu-gpu-2.png?raw=true)
+![标量与硬件路径，最高装备等级、平色、隐藏、缩放和多层流光](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/MuMain/tests/render/skeletal-evidence/cpu-gpu-3.png?raw=true)
 
 独立 EGL 变换反馈实际编译生产着色器，在桌面 GL 3.3 与 GLES 3 两条语言路径核对混合骨节点、缩放和光照/UV，与独立标量公式比对最大误差 `1.93e-6`；接近投影奇点及非有限输入的阴影误差 `1.06e-6`。SSE2、AVX2 与强制标量经过别名矩阵、首尾帧、零键帧、旋转最短弧和锁根切换的验证。NEON 已接入但未在 ARM 真机运行。
 
