@@ -54,7 +54,7 @@ internal abstract class CharacterMoveBaseHandlerPlugIn : IPacketHandlerPlugIn
         }
 
         var currentMap = player.CurrentMap;
-        if (currentMap is null)
+        if (currentMap is null || player.IsTeleporting)
         {
             return;
         }

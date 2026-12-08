@@ -75,7 +75,7 @@ internal sealed class PlayerMovement : IDisposable
     public async ValueTask WalkToAsync(Point target, Memory<WalkingStep> steps)
     {
         var currentMap = this._player.CurrentMap;
-        if (currentMap is null)
+        if (currentMap is null || this._player.IsTeleporting)
         {
             return;
         }
