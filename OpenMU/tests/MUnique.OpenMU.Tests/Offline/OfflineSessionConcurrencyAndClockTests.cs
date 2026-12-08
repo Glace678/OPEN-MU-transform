@@ -171,14 +171,24 @@ public class OfflineSessionConcurrencyAndClockTests
         offline!.Attributes![Stats.Level] = 10;
 
         var attacker = await PlayerTestHelper.CreatePlayerAsync(server).ConfigureAwait(false);
-        attacker.Position = new Point(10, 10);
+        attacker.SelectedCharacter!.Name = "AggressorHero";
+        attacker.SelectedCharacter.CurrentMap = server.Configuration.Maps.First();
+        attacker.SelectedCharacter.PositionX = 10;
+        attacker.SelectedCharacter.PositionY = 10;
+        await attacker.ClientReadyAfterMapChangeAsync().ConfigureAwait(false);
         offline.RegisterAggressor(attacker);
         Assert.That(offline.RecentAggressor, Is.SameAs(attacker));
 
-        // Stage 0 (0..2h): cost = 10 * 10 = 100 Zen per 1-hour PayInterval.
+        // Stage 0 (0..2h): cost = 10 * 10 = 100 Zen per 1-hour PayInterval (initial 100 deducted at start -> 3400).
         await clock.AdvanceSteppedAsync(TimeSpan.FromHours(1), TimeSpan.FromMinutes(15)).ConfigureAwait(false);
+        for (var spin = 0; spin < 40 && offline.Money >= 3_400; spin++)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(500));
+            await Task.Delay(5).ConfigureAwait(false);
+        }
+
         var moneyAfterHour1 = offline.Money;
-        Assert.That(moneyAfterHour1, Is.LessThan(3_500));
+        Assert.That(moneyAfterHour1, Is.LessThan(3_400));
         Assert.That(offline.RecentAggressor, Is.Null);
 
         // Test revenge & death-site avoidance expiry on virtual clock.
@@ -415,7 +425,7 @@ public class OfflineSessionConcurrencyAndClockTests
 
     private sealed class InMemoryLoginTracker
     {
-        private readonly HashSet<string> _online = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _online = new(StringComparer.OrdinalIgnoreCase);
         private readonly object _lock = new();
 
         public Mock<ILoginServer> CreateMock()

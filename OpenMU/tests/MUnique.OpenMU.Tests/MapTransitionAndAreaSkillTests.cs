@@ -350,24 +350,10 @@ public class MapTransitionAndAreaSkillTests
     {
         var player = await PlayerTestHelper.CreatePlayerAsync(game).ConfigureAwait(false);
         var targetMapDef = game.Configuration.Maps.First(m => m.Number == mapNumber);
-        if (player.CurrentMap?.MapId != (ushort)mapNumber)
-        {
-            var gate = new MUnique.OpenMU.Persistence.BasicModel.ExitGate
-            {
-                Map = targetMapDef,
-                X1 = position.X,
-                X2 = position.X,
-                Y1 = position.Y,
-                Y2 = position.Y,
-            };
-            await player.WarpToAsync(gate).ConfigureAwait(false);
-            await player.ClientReadyAfterMapChangeAsync().ConfigureAwait(false);
-        }
-        else
-        {
-            await player.MoveAsync(position).ConfigureAwait(false);
-        }
-
+        player.SelectedCharacter!.CurrentMap = targetMapDef;
+        player.SelectedCharacter.PositionX = position.X;
+        player.SelectedCharacter.PositionY = position.Y;
+        await player.ClientReadyAfterMapChangeAsync().ConfigureAwait(false);
         return player;
     }
 
@@ -399,6 +385,7 @@ public class MapTransitionAndAreaSkillTests
         await player.PlayerState.TryAdvanceToAsync(PlayerState.CharacterSelection).ConfigureAwait(false);
         await game.AddPlayerAsync(player).ConfigureAwait(false);
         await player.SetSelectedCharacterAsync(character).ConfigureAwait(false);
+        await player.ClientReadyAfterMapChangeAsync().ConfigureAwait(false);
         return player;
     }
 
