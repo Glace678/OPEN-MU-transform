@@ -11,6 +11,9 @@ class OBJECT;
 namespace PartMaterial
 {
 void AdvanceCostume(BMD* model, OBJECT* object, int priorFrame);
+void PrepareAlliedCloth(OBJECT* o);
+void PrepareIllusionCloth(OBJECT* o);
+void PrepareHalloweenCloth(OBJECT* o);
 void StepActorCostumeCloth(OBJECT* object);
 void StepFredObjectCloth(OBJECT* object);
 void StepEquipmentPartCloth(void* part, OBJECT* object, BMD* model, int type);

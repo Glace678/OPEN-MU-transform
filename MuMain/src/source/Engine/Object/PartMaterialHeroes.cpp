@@ -412,21 +412,6 @@ void DrawCostumeCloth(OBJECT* o)
             cloth[k].Render();
 }
 
-void StepCostumeCloth(OBJECT* o, float elapsed)
-{
-    auto* cloth = static_cast<CPhysicsCloth*>(o->m_pCloth);
-    if (!cloth)
-        return;
-    for (int k = 0; k < o->m_byNumCloth; ++k)
-    {
-        if (!cloth[k].Move2(elapsed, 5))
-        {
-            DeleteCloth(nullptr, o);
-            return;
-        }
-    }
-}
-
 void EmitCursedTempleCostumeSprites(BMD* b, OBJECT* o)
 {
     if (!b || !o->BoneTransform || b->NumBones <= 44)
@@ -570,7 +555,6 @@ void AdvanceHalloweenPulse(OBJECT* o, vec3_t vPos, vec3_t vLight, int firstPulse
         SendRequestAction(*o, PLAYER_SHOCK);
         o->m_iAnimation = 0;
     }
-
 }
 
 void DrawHalloweenPulse(BMD* b, OBJECT* o)
@@ -632,13 +616,11 @@ void AdvanceHalloween(BMD* b, OBJECT* o)
             AdvanceHalloweenPulse(o, headPosition, pulseLight, 10, 19);
             break;
     }
-
 }
 
 void AdvanceSantaCostume(OBJECT* o, int iPriorAnimationFrame)
 {
-
-    int        iAnimationFrame      = (int)o->AnimationFrame;
+    int iAnimationFrame = (int)o->AnimationFrame;
 
     if (o->CurrentAction == PLAYER_SANTA_1)
     {
@@ -690,8 +672,6 @@ void AdvanceSantaCostume(OBJECT* o, int iPriorAnimationFrame)
             DeleteParticle(BITMAP_LIGHT);
         }
     }
-
-
 }
 
 void EmitGmCharacterSprites(BMD* b, OBJECT* o)
@@ -756,26 +736,6 @@ void AdvanceCostume(BMD* model, OBJECT* o, int priorFrame)
     else if (o->SubType == MODEL_GM_CHARACTER)
     {
         EmitGmCharacterSprites(model, o);
-    }
-}
-
-void StepActorCostumeCloth(OBJECT* o)
-{
-    if (!o || !o->Live || o->Kind != KIND_PLAYER || o->Type != MODEL_PLAYER)
-        return;
-    if (o->SubType == MODEL_HALLOWEEN)
-    {
-        PrepareHalloweenCloth(o);
-        StepCostumeCloth(o, 0.005f);
-    }
-    else if (o->SubType == MODEL_CURSEDTEMPLE_ALLIED_PLAYER || o->SubType == MODEL_CURSEDTEMPLE_ILLUSION_PLAYER)
-    {
-        if (o->SubType == MODEL_CURSEDTEMPLE_ALLIED_PLAYER)
-            PrepareAlliedCloth(o);
-        else
-            PrepareIllusionCloth(o);
-        const bool frozen = g_isCharacterBuff(o, eDeBuff_Stun) || g_isCharacterBuff(o, eDeBuff_Sleep);
-        StepCostumeCloth(o, frozen ? 0.0f : 0.005f);
     }
 }
 
@@ -877,7 +837,6 @@ void DrawItem(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType)
                       o->BlendMeshTexCoordV, o->HiddenMesh);
     }
 }
-
 
 bool DrawHeroesFamily(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType)
 {

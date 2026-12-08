@@ -278,6 +278,21 @@ void DrawEquipmentCloth(PART_t* p, int Type)
             pCloth->Render();
     }
 }
+
+void StepCostumeClothArray(OBJECT* o, float elapsed)
+{
+    auto* cloth = static_cast<CPhysicsCloth*>(o->m_pCloth);
+    if (!cloth)
+        return;
+    for (int k = 0; k < o->m_byNumCloth; ++k)
+    {
+        if (!cloth[k].Move2(elapsed, 5))
+        {
+            DeleteCloth(nullptr, o);
+            return;
+        }
+    }
+}
 } // namespace
 
 namespace
@@ -350,6 +365,26 @@ void RenderPartObject(OBJECT* o, int Type, void* p2, vec3_t Light, float Alpha, 
 
 namespace PartMaterial
 {
+void StepActorCostumeCloth(OBJECT* o)
+{
+    if (!o || !o->Live || o->Kind != KIND_PLAYER || o->Type != MODEL_PLAYER)
+        return;
+    if (o->SubType == MODEL_HALLOWEEN)
+    {
+        PrepareHalloweenCloth(o);
+        StepCostumeClothArray(o, 0.005f);
+    }
+    else if (o->SubType == MODEL_CURSEDTEMPLE_ALLIED_PLAYER || o->SubType == MODEL_CURSEDTEMPLE_ILLUSION_PLAYER)
+    {
+        if (o->SubType == MODEL_CURSEDTEMPLE_ALLIED_PLAYER)
+            PrepareAlliedCloth(o);
+        else
+            PrepareIllusionCloth(o);
+        const bool frozen = g_isCharacterBuff(o, eDeBuff_Stun) || g_isCharacterBuff(o, eDeBuff_Sleep);
+        StepCostumeClothArray(o, frozen ? 0.0f : 0.005f);
+    }
+}
+
 void StepEquipmentPartCloth(void* rawPart, OBJECT* o, BMD* b, int type)
 {
     auto* p = static_cast<PART_t*>(rawPart);
@@ -520,7 +555,7 @@ void RenderBoundingBox(OBJECT* pObj)
     constexpr DebugFace faces[] = {
         {0.2f, {{1.0F, 1.0F, 7}, {1.0F, 0.0F, 6}, {0.0F, 0.0F, 4}, {0.0F, 1.0F, 5}}},
         {0.2f, {{0.0F, 1.0F, 0}, {1.0F, 1.0F, 2}, {1.0F, 0.0F, 3}, {0.0F, 1.0F, 1}}},
-        {0.6f, {{1.0F, 1.0F, 7}, {1.0F, 0.0F, 3}, {0.0F, 0.0F, 2}, {0.0F, 1.0F, 6}}},
+        {0.6f, {{1.0F, 1.0F, 7}, {1.0F, 0.0F, 3}, {0.0F, 0.0F, 2}, {1.0F, 1.0F, 6}}},
         {0.6f, {{0.0F, 1.0F, 0}, {1.0F, 1.0F, 1}, {1.0F, 0.0F, 5}, {0.0F, 1.0F, 4}}},
         {0.4f, {{1.0F, 1.0F, 7}, {1.0F, 0.0F, 5}, {0.0F, 0.0F, 1}, {0.0F, 1.0F, 3}}},
         {0.4f, {{0.0F, 1.0F, 0}, {1.0F, 1.0F, 4}, {1.0F, 0.0F, 6}, {0.0F, 1.0F, 2}}},
