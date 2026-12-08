@@ -220,7 +220,8 @@ internal sealed class MapAiScheduler
                 if (this._draining || this._closed)
                 {
                     return;
-                }\n
+                }
+
                 this._draining = true;
                 this._armedFor = long.MaxValue;
             }
