@@ -163,8 +163,21 @@ void PrepareObjectAilmentLight(OBJECT* o, BMD* b)
     }
 }
 
-void SpecialObjectDrawFred(OBJECT* o, BMD* b, bool Translate, int Select, int ExtraMon)
+void AdvanceFred(OBJECT* o, BMD* b)
 {
+    if (!o->BoneTransform || b->NumBones <= 74)
+        return;
+    // Eye, pin and collider sampling use the model's scale/origin after the owner's bone matrix.
+    // Fixed simulation can run before any draw; another actor may have left its transform in this BMD.
+    struct RestoreBasis
+    {
+        BMD& model;
+        float scale;
+        vec3_t origin;
+        ~RestoreBasis() { model.BodyScale = scale; VectorCopy(origin, model.BodyOrigin); }
+    } restore{*b, b->BodyScale, {b->BodyOrigin[0], b->BodyOrigin[1], b->BodyOrigin[2]}};
+    b->BodyScale = o->Scale;
+    VectorCopy(o->Position, b->BodyOrigin);
     MoveEye(o, b, 14, 15, 71, 72, 73, 74);
 
     if (!o->m_pCloth)
@@ -178,16 +191,13 @@ void SpecialObjectDrawFred(OBJECT* o, BMD* b, bool Translate, int Select, int Ex
     }
     auto* pCloth = (CPhysicsCloth*)o->m_pCloth;
     if (!pCloth[0].Move2(0.005f, 5))
-    {
-        const int  pkIndex = static_cast<int>(o->PKKey);
-        const bool isValidCharacterIndex = pkIndex >= 0 && pkIndex < MAX_CHARACTERS_CLIENT;
-        CHARACTER* c = isValidCharacterIndex ? &CharactersClient[pkIndex] : nullptr;
-        DeleteCloth(c, o);
-    }
-    else
-    {
-        pCloth[0].Render();
-    }
+        DeleteCloth(nullptr, o); // Fred owns this object cloth, not a character's equipment.
+}
+
+void SpecialObjectDrawFred(OBJECT* o, BMD* b, bool Translate, int Select, int ExtraMon)
+{
+    if (o->m_pCloth && o->m_byNumCloth == 1)
+        static_cast<CPhysicsCloth*>(o->m_pCloth)[0].Render();
 
     Vector(1.f, 1.f, 1.f, b->BodyLight);
     b->RenderMesh(0, RENDER_TEXTURE, o->Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU,

@@ -3,6 +3,7 @@
 // Collaborators: PetEntityRefs.cpp and render scene-generation ownership.
 // Invariant: Unrelated and newly recycled slots cannot pass an existing lease.
 #include "doctest.h"
+#include "Engine/Object/WorldInstanceStamps.h"
 
 #include "Engine/Object/ZzzCharacter.h"
 #include "Engine/Object/ZzzObject.h"
@@ -57,6 +58,8 @@ TEST_CASE("Production collector adapter rejects a recycled, moved or retired gro
     auto& epoch = Render::Effects::Step::mapGeneration;
     ++epoch;
     Items[3] = {20, {225, 995, 17}, {0, 0, true, {20.0f, 30.0f, 50.0f}}};
+    using Ground = Engine::WorldInstances::Slots<Engine::WorldInstances::Family::Ground, MAX_ITEMS>;
+    Ground::Birth(Items, &Items[3]);
     const auto loot = LootSlotLease::Capture(3);
     REQUIRE(loot.ResolveIndex() == 3);
     CHECK(LootSlotLease::Capture(MAX_ITEMS).ResolveIndex() == -1);
@@ -71,8 +74,12 @@ TEST_CASE("Production collector adapter rejects a recycled, moved or retired gro
     Items[3].Object.Live = false;
     CHECK(loot.ResolveIndex() == -1);
     Items[3].Object.Live = true;
+    Ground::Birth(Items, &Items[3]);
+    CHECK(loot.ResolveIndex() == -1); // Same position, key, type and level in the same tick.
+    const auto next = LootSlotLease::Capture(3);
+    REQUIRE(next.ResolveIndex() == 3);
     ++epoch;
-    CHECK(loot.ResolveIndex() == -1);
+    CHECK(next.ResolveIndex() == -1);
 }
 
 TEST_CASE("A delayed rage fighter strike never follows a different live roster occupant")

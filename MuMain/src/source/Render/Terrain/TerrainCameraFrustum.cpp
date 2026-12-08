@@ -464,8 +464,8 @@ void ResetFrustrumBoundsFullTerrain()
     Render::Terrain::VisibilityRuntime::UpdateRenderFrustum();
     FrustrumBoundMinX = 0;
     FrustrumBoundMinY = 0;
-    FrustrumBoundMaxX = TERRAIN_SIZE_MASK - TERRAIN_ITERATION_TILE;
-    FrustrumBoundMaxY = TERRAIN_SIZE_MASK - TERRAIN_ITERATION_TILE;
+    FrustrumBoundMaxX = TERRAIN_SIZE - TERRAIN_ITERATION_TILE;
+    FrustrumBoundMaxY = TERRAIN_SIZE - TERRAIN_ITERATION_TILE;
 }
 
 static bool InLegacyGroundHull(float x, float y, float Range)

@@ -3,6 +3,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Engine/Object/WorldObjectSceneUpdate.h"
 #include "CharacterScene.h"
 #include "SceneCore.h"
 #include "Character/CharacterManager.h"
@@ -167,6 +168,7 @@ void NewMoveCharacterScene()
 
     // Now check character visibility with updated frustum
     MoveCharactersClient();
+    RunCharacterCostumes();
     MoveCharacterClient(&CharacterView);
 
     MoveEffects();

@@ -4,6 +4,7 @@
 // 下游：定长池世代及角色键。
 // 不变量：先核对地图与槽位再读取所有者。
 #include "stdafx.h"
+#include "Engine/Object/WorldInstanceStamps.h"
 #include "OwnerLease.h"
 #include "EffectStep.h"
 #include "EffectPools.h"
@@ -40,13 +41,14 @@ bool PoolStamp(OBJECT* owner, Slot* slots, int count, Pool& pool, AttachmentKind
     return true;
 }
 
-template <class Slot>
-bool FixedWorldPoolStamp(OBJECT* owner, Slot* first, const OBJECT* firstObject, int count, OwnerStamp& out)
+template <Engine::WorldInstances::Family Family, std::size_t Capacity, class Slot>
+bool FixedWorldPoolStamp(OBJECT* owner, Slot* first, const OBJECT* firstObject, OwnerStamp& out)
 {
-    const int index = SlotIndex(owner, firstObject, sizeof(Slot), count);
+    const int index = SlotIndex(owner, firstObject, sizeof(Slot), static_cast<int>(Capacity));
     if (index < 0)
         return false;
-    out = {first, Step::mapGeneration, AttachmentKind::WorldPool, owner->Live};
+    const auto id = Engine::WorldInstances::Slots<Family, Capacity>::ids[index];
+    out = {first, id, AttachmentKind::WorldPool, id != 0 && owner->Live};
     return true;
 }
 
@@ -54,15 +56,16 @@ OwnerStamp Identify(OBJECT* owner)
 {
     if (!owner)
         return {};
+    using Engine::WorldInstances::Family;
     OwnerStamp result;
     if (PoolStamp(owner, ::Effects, MAX_EFFECTS, Pools::effects, AttachmentKind::Effect, result) ||
         PoolStamp(owner, Joints, MAX_JOINTS, Pools::joints, AttachmentKind::Joint, result) ||
         PoolStamp(owner, Particles, MAX_PARTICLES, Pools::particles, AttachmentKind::Particle, result) ||
         PoolStamp(owner, Sprites, MAX_SPRITES, Pools::sprites, AttachmentKind::Sprite, result) ||
-        FixedWorldPoolStamp(owner, Items, &Items[0].Object, MAX_ITEMS, result) ||
-        FixedWorldPoolStamp(owner, Boids, Boids, MAX_BOIDS, result) ||
-        FixedWorldPoolStamp(owner, Mounts, Mounts, MAX_MOUNTS, result) ||
-        FixedWorldPoolStamp(owner, Fishs, Fishs, MAX_FISHS, result))
+        FixedWorldPoolStamp<Family::Ground, MAX_ITEMS>(owner, Items, &Items[0].Object, result) ||
+        FixedWorldPoolStamp<Family::Boid, MAX_BOIDS>(owner, Boids, Boids, result) ||
+        FixedWorldPoolStamp<Family::Mount, MAX_MOUNTS>(owner, Mounts, Mounts, result) ||
+        FixedWorldPoolStamp<Family::Fish, MAX_FISHS>(owner, Fishs, Fishs, result))
         return result;
     auto*     skills = g_SkillEffects.GetEffect(0);
     const int skill  = SlotIndex(owner, skills, sizeof(OBJECT), MAX_SKILL_EFFECTS);
@@ -70,6 +73,8 @@ OwnerStamp Identify(OBJECT* owner)
         return {skills, SkillSlotGeneration(skill), AttachmentKind::Skill, skills[skill].Live};
     if (const auto* c = OwnerLease::CharacterFor(owner))
         return {c, static_cast<std::uint64_t>(c->Key), AttachmentKind::Character, c->Object.Live};
+    if (const auto id = Engine::WorldInstances::PlacedId(owner))
+        return {owner, id, AttachmentKind::WorldPool, owner->Live};
     return {nullptr, 0, AttachmentKind::External, false};
 }
 }

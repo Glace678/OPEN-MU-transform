@@ -7,6 +7,7 @@
 #include "Engine/Object/WorldObjectCostumeClock.h"
 #include "Render/Effects/EffectStep.h"
 #include "Engine/Object/PartMaterialPasses.h"
+#include "Engine/Object/WorldObjectModelPasses.h"
 #include "Engine/Object/WorldObjectVisibility.h"
 #include "Engine/Object/WorldObjectSceneUpdate.h"
 #include "Engine/Object/GroundItemWorld.h"
@@ -633,6 +634,8 @@ void TickCostumes()
     {
         auto& actor = CharactersClient[i];
         auto& o = actor.Object;
+        if (o.Live && o.Type == MODEL_FRED)
+            WorldModel::AdvanceFred(&o, &Models[MODEL_FRED]);
         if (!o.Live || o.Type != MODEL_PLAYER || o.SubType < 0 || o.SubType >= MAX_MODELS)
         {
             cursors[i].Reset();
@@ -654,7 +657,6 @@ void TickWorldAmbient()
     for (auto& block : ObjectBlock)
         if (block.Head && (block.Visible || hasSpecial))
             WorldObject::VisitLive(block, TickAmbientObject);
-    TickCostumes();
 }
 }
 
@@ -663,6 +665,13 @@ void RunWorldAmbient()
     static Render::Effects::Step::Pass ambient;
     Render::Effects::Step::Run(ambient, FPS_ANIMATION_FACTOR, WorldTime, gMapManager.WorldActive, SceneFlag,
                                TickWorldAmbient);
+}
+
+void RunCharacterCostumes()
+{
+    static Render::Effects::Step::Pass costumes;
+    Render::Effects::Step::Run(costumes, FPS_ANIMATION_FACTOR, WorldTime, gMapManager.WorldActive, SceneFlag,
+                               TickCostumes);
 }
 
 void DrawWorldAmbientMesh(OBJECT* o)

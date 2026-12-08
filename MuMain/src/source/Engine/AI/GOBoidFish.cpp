@@ -1,6 +1,7 @@
 // 职责：处理鱼类及共用鱼槽的地表小动物更新。
 // 不变量：模拟与显示位姿分开；物种规则和调用顺序保持 25 Hz 基准。
 #include "stdafx.h"
+#include "Engine/Object/WorldInstanceStamps.h"
 #include "GOBoidInternal.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
@@ -35,6 +36,7 @@ bool CanSpawnFish(int Index)
 
 void InitFish(OBJECT* o)
 {
+    Engine::WorldInstances::Slots<Engine::WorldInstances::Family::Fish, MAX_FISHS>::Birth(Fishs, o);
     o->Live        = true;
     o->Alpha       = 0.f;
     o->AlphaTarget = 1.f;

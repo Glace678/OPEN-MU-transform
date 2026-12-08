@@ -46,6 +46,7 @@ enum
     GUARD_ATTACK
 };
 
+void ApplyFortificationMesh(OBJECT& object);
 bool InArea(float x, float y, vec3_t position, float range);
 bool CalcDistanceChrToChr(OBJECT* object, BYTE type, float range);
 }

@@ -9,6 +9,7 @@ class OBJECT;
 class BMD;
 void UpdateWorldVisibility();
 void RunWorldAmbient();
+void RunCharacterCostumes();
 void DrawWorldAmbientMesh(OBJECT* object);
 void TickExpansionProp(OBJECT*, BMD*);
 bool DrawExpansionProp(OBJECT*, BMD*);

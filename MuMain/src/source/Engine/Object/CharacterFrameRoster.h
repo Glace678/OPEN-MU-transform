@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <span>
+#include "Engine/Object/CharacterHudRoster.h"
 
 namespace Engine::Characters
 {
@@ -42,11 +43,19 @@ public:
     {
         m_dirty = true;
         ++m_revision;
+        if (m_hud)
+            m_hud->Invalidate();
     }
 
     template <class Capture>
     void Ensure(Capture&& capture)
     {
+        auto& hud = HudRoster<Capacity>::Shared();
+        if (hud.Recording() && m_hud != &hud)
+        {
+            m_hud = &hud;
+            m_dirty = true;
+        }
         if (!m_dirty)
             return;
         m_size = 0;
@@ -58,6 +67,8 @@ public:
                 m_entries[m_size++] = entry;
         }
         m_dirty = false;
+        if (m_hud && m_hud->Recording())
+            m_hud->Publish(Entries());
     }
 
     template <class Capture, class Visit>
@@ -84,6 +95,7 @@ public:
     std::span<const FrameEntry> Entries() const { return {m_entries.data(), m_size}; }
 
 private:
+    HudRoster<Capacity>* m_hud{};
     std::array<FrameEntry, Capacity> m_entries{};
     std::size_t m_size{};
     std::size_t m_revision{};

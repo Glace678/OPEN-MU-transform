@@ -130,3 +130,18 @@ TEST_CASE("world objects - 16 by 16 spatial map culling ordering links and bound
             VerifyCamera(camera, true, map);
         }
 }
+
+TEST_CASE("world fixture culling includes the exact tile edge but not its adjacent outside float")
+{
+    const auto previous = g_Camera;
+    g_Camera = {{12900.f, 13300.f, 30.f}, false};
+    CHECK(TestFrustrum2D(72.f, 133.f, -400.f));
+    CHECK(TestFrustrum2D(186.f, 133.f, -400.f));
+    CHECK(TestFrustrum2D(129.f, 76.f, -400.f));
+    CHECK(TestFrustrum2D(129.f, 190.f, -400.f));
+    CHECK_FALSE(TestFrustrum2D(std::nextafter(72.f, 0.f), 133.f, -400.f));
+    CHECK_FALSE(TestFrustrum2D(std::nextafter(186.f, 200.f), 133.f, -400.f));
+    CHECK_FALSE(TestFrustrum2D(129.f, std::nextafter(76.f, 0.f), -400.f));
+    CHECK_FALSE(TestFrustrum2D(129.f, std::nextafter(190.f, 200.f), -400.f));
+    g_Camera = previous;
+}

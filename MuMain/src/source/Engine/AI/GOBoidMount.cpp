@@ -1,6 +1,7 @@
 // 职责：管理坐骑槽位、所有者生存期和飞行跟随。
 // 不变量：模拟与显示位姿分开；物种规则和调用顺序保持 25 Hz 基准。
 #include "stdafx.h"
+#include "Engine/Object/WorldInstanceStamps.h"
 #include "GOBoidInternal.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
@@ -135,6 +136,7 @@ bool CreateMountSub(int Type, vec3_t Position, OBJECT* Owner, OBJECT* o, int Sub
 
     mu::boid::InvalidateMountPose(o);
     o->Type             = Type;
+    Engine::WorldInstances::Slots<Engine::WorldInstances::Family::Mount, MAX_MOUNTS>::Birth(Mounts, o);
     o->Live             = true;
     o->Visible          = false;
     o->LightEnable      = true;

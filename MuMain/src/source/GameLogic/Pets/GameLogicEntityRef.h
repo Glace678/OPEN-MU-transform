@@ -17,6 +17,7 @@ struct Identity
     int kind{};
     std::uint64_t instance{};
     bool live{};
+    std::uint64_t generation{};
     friend constexpr bool operator==(Identity, Identity) = default;
 };
 

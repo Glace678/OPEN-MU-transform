@@ -48,3 +48,19 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
         test_effects_refresh_lockstep PROPERTIES ENVIRONMENT_MODIFICATION
         "LD_LIBRARY_PATH=path_list_prepend:${CMAKE_BINARY_DIR}/src/$<CONFIG>")
 endif()
+
+# A clean ASan executable distinguishes an unavailable LSan tracer from a real leak.
+# Preserve ASan/UBSan on these tests and leave normal leak reporting on capable hosts.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    try_run(mu_lsan_exit mu_lsan_built
+        SOURCE_FROM_CONTENT "lsan_probe.cpp" "int main() { return 0; }"
+        COMPILE_DEFINITIONS -fsanitize=address LINK_OPTIONS -fsanitize=address NO_CACHE
+        RUN_OUTPUT_VARIABLE mu_lsan_output)
+    if(mu_lsan_built AND NOT "${mu_lsan_exit}" STREQUAL "0"
+       AND mu_lsan_output MATCHES "LeakSanitizer has encountered a fatal error"
+       AND mu_lsan_output MATCHES "LeakSanitizer does not work under ptrace")
+        message(STATUS "Effects tests: LSan tracer unavailable; address and UB instrumentation remain enabled")
+        set_property(TEST test_effects_lease_algorithms test_effects_owner_lease_lifetime
+            APPEND PROPERTY ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::detect_leaks=0")
+    endif()
+endif()

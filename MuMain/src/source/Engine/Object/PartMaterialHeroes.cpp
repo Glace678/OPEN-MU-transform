@@ -505,7 +505,7 @@ void PrepareIllusionCloth(OBJECT* o)
     if (o->m_pCloth == NULL)
     {
         int   iTex   = BITMAP_CURSEDTEMPLE_ILLUSION_PHYSICSCLOTH;
-        auto* pCloth = new CPhysicsCloth[2];
+        auto* pCloth = new CPhysicsCloth[1];
         pCloth[0].Create(o, 20, -4.0f, 5.0f, 0.0f, 10, 20, 17.0f, 100.0f, iTex, iTex,
                          PCT_SHAPE_HALLOWEEN | PCT_ELASTIC_HALLOWEEN | PCT_MASK_ALPHA);
         o->m_pCloth     = (void*)pCloth;

@@ -36,6 +36,11 @@ namespace battleCastle
 {
 using namespace detail;
 
+void detail::ApplyFortificationMesh(OBJECT& object)
+{
+    object.HiddenMesh = IsBattleCastleStart() ? -1 : -2;
+}
+
 namespace
 {
 void DisableRotationAndClearWeapons(CHARACTER& character)
@@ -218,11 +223,7 @@ CHARACTER* CreateSiegeFortificationMonster(EMonsterType type, int posX, int posY
                 character->Object.Scale           = 1.f;
                 character->Object.m_fEdgeScale    = 1.03f;
                 character->Object.m_bRenderShadow = false;
-                character->Object.HiddenMesh      = -2;
-                if (IsBattleCastleStart())
-                {
-                    character->Object.HiddenMesh = -1;
-                }
+                ApplyFortificationMesh(character->Object);
                 CreateEffect(
                     MODEL_AURORA, character->Object.Position, character->Object.Angle,
                     character->Object.Light, 0, &character->Object, 120);
@@ -237,15 +238,7 @@ CHARACTER* CreateSiegeFortificationMonster(EMonsterType type, int posX, int posY
                 character->Object.Scale           = 1.f;
                 character->Object.m_fEdgeScale    = 1.04f;
                 character->Object.m_bRenderShadow = false;
-                if (IsBattleCastleStart())
-                {
-                    character->Object.HiddenMesh = -1;
-                }
-                else
-                {
-                    character->Object.HiddenMesh = -2;
-                }
-                character->Object.HiddenMesh = -1;
+                ApplyFortificationMesh(character->Object);
             }
             break;
 
