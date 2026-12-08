@@ -301,11 +301,13 @@ void VerifyNameWindowRosterAndGroundSlots()
     CharactersClient[9].Object.Live       = true;
     CharactersClient[9].Object.Visible    = true;
     CharactersClient[9].Object.Kind       = KIND_MONSTER;
+    CharactersClient[9].Object.Alpha      = 1.0f;
     CharactersClient[9].Object.HiddenMesh = -1;
 
     CharactersClient[12].Object.Live       = true;
     CharactersClient[12].Object.Visible    = true;
     CharactersClient[12].Object.Kind       = KIND_MONSTER;
+    CharactersClient[12].Object.Alpha      = 1.0f;
     CharactersClient[12].Object.HiddenMesh = -2;
 
     SEASON3B::CNewUINameWindow window;
@@ -313,14 +315,19 @@ void VerifyNameWindowRosterAndGroundSlots()
     window.RefreshRosterSnapshot(true, true);
     window.RefreshRosterSnapshot(true, true);
     Require(window.RosterPassCount() == 1, "Single roster scan cached per frame");
-    Require(window.LivePlayerSlots().size() == 1 && window.LivePlayerSlots()[0] == 4,
-            "LivePlayerSlots excludes Hero and collects live player");
-    Require(window.VisibleMonsterSlots().size() == 1 && window.VisibleMonsterSlots()[0] == 9,
+    const auto livePlayers = window.LivePlayerSlots();
+    Require(livePlayers.size() == 2 && livePlayers[0] == 0 && livePlayers[1] == 4,
+            "LivePlayerSlots collects all live KIND_PLAYER slots including Hero");
+    const auto visibleMonsters = window.VisibleMonsterSlots();
+    Require(visibleMonsters.size() == 1 && visibleMonsters[0] == 9,
             "VisibleMonsterSlots excludes HiddenMesh -2 monsters");
 
-    CharactersClient[4].Object.Live  = false;
-    CharactersClient[9].Object.Live  = false;
-    CharactersClient[12].Object.Live = false;
+    Hero->Object.Live                 = false;
+    CharactersClient[4].Object.Live   = false;
+    CharactersClient[9].Object.Live   = false;
+    CharactersClient[9].Object.Alpha  = 0.0f;
+    CharactersClient[12].Object.Live  = false;
+    CharactersClient[12].Object.Alpha = 0.0f;
 }
 
 void VerifyGroundItemAbaProtection()
