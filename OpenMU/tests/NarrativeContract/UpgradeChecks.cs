@@ -173,7 +173,18 @@ internal static class UpgradeChecks
             Check(recoveryStore.StaleLocksRecovered == 1 && (await store.ReadAsync("single/realm", stop.Token))!.Revision == 31,
                 "Expired read-only stale lock lease is safely broken and revision advances");
         }
-        finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+        finally
+        {
+            if (Directory.Exists(temp))
+            {
+                foreach (var file in Directory.EnumerateFiles(temp, "*", SearchOption.AllDirectories))
+                {
+                    File.SetAttributes(file, FileAttributes.Normal);
+                }
+
+                Directory.Delete(temp, true);
+            }
+        }
     }
 
     private sealed class Fake(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> f) : HttpMessageHandler

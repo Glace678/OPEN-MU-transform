@@ -158,10 +158,7 @@ public sealed class NarrativeCacheAndPersistenceTests
         }
         finally
         {
-            if (Directory.Exists(root))
-            {
-                Directory.Delete(root, true);
-            }
+            DeleteDirectoryWithReadOnlyReset(root);
         }
     }
 
@@ -218,10 +215,7 @@ public sealed class NarrativeCacheAndPersistenceTests
         }
         finally
         {
-            if (Directory.Exists(root))
-            {
-                Directory.Delete(root, true);
-            }
+            DeleteDirectoryWithReadOnlyReset(root);
         }
     }
 
@@ -269,15 +263,8 @@ public sealed class NarrativeCacheAndPersistenceTests
         }
         finally
         {
-            if (Directory.Exists(sourceDir))
-            {
-                Directory.Delete(sourceDir, true);
-            }
-
-            if (Directory.Exists(targetDir))
-            {
-                Directory.Delete(targetDir, true);
-            }
+            DeleteDirectoryWithReadOnlyReset(sourceDir);
+            DeleteDirectoryWithReadOnlyReset(targetDir);
         }
     }
 
@@ -399,6 +386,21 @@ public sealed class NarrativeCacheAndPersistenceTests
         File.WriteAllBytes(lockPath, bytes);
         File.WriteAllBytes(leasePath, bytes);
         File.SetAttributes(lockPath, FileAttributes.ReadOnly);
+    }
+
+    private static void DeleteDirectoryWithReadOnlyReset(string directoryPath)
+    {
+        if (!Directory.Exists(directoryPath))
+        {
+            return;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(directoryPath, "*", SearchOption.AllDirectories))
+        {
+            File.SetAttributes(file, FileAttributes.Normal);
+        }
+
+        Directory.Delete(directoryPath, true);
     }
 
     private sealed class StubHandler(

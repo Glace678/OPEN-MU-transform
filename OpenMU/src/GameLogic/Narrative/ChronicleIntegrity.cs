@@ -183,7 +183,8 @@ public static class ChronicleIntegrity
         var lockPath = path + ".lock";
         var leasePath = path + ".lease";
         var acquireMs = Math.Max(200L, (long)acquireTimeout.TotalMilliseconds);
-        var deadlineMs = time.GetUtcNow().ToUnixTimeMilliseconds() + acquireMs;
+        var virtualDeadlineMs = time.GetUtcNow().ToUnixTimeMilliseconds() + acquireMs;
+        var wallDeadlineTick = Environment.TickCount64 + acquireMs;
         var recoveredStale = false;
 
         for (var attempt = 0; ; attempt++)
@@ -203,14 +204,16 @@ public static class ChronicleIntegrity
                     continue;
                 }
 
-                if (now.ToUnixTimeMilliseconds() >= deadlineMs)
+                if (now.ToUnixTimeMilliseconds() >= virtualDeadlineMs
+                    || Environment.TickCount64 >= wallDeadlineTick)
                 {
                     throw new IOException(
                         $"Timed out acquiring chronicle lock lease for '{Path.GetFileName(path)}'.",
                         ex);
                 }
 
-                var delayMs = Math.Min(120, 8 + (7 * attempt)) + Random.Shared.Next(3, 20);
+                var cappedAttempt = Math.Min(attempt, 16);
+                var delayMs = Math.Min(120, 8 + (7 * cappedAttempt)) + Random.Shared.Next(3, 20);
                 await Task.Delay(delayMs, ct).ConfigureAwait(false);
             }
         }
@@ -391,6 +394,11 @@ public static class ChronicleIntegrity
         TimeProvider time,
         TimeSpan staleTimeout)
     {
+        if (File.Exists(lockPath) && (File.GetAttributes(lockPath) & FileAttributes.ReadOnly) != 0)
+        {
+            throw new UnauthorizedAccessException("Chronicle lock file is marked read-only.");
+        }
+
         var stream = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
         try
         {
@@ -406,7 +414,7 @@ public static class ChronicleIntegrity
             stream.SetLength(0);
             stream.Write(leaseBytes);
             stream.Flush();
-            TryWriteLeaseSidecar(leasePath, leaseBytes, lockPath, now.UtcDateTime);
+            TryWriteLeaseSidecar(leasePath, leaseBytes, stream, now.UtcDateTime);
             return stream;
         }
         catch
@@ -419,7 +427,7 @@ public static class ChronicleIntegrity
     private static void TryWriteLeaseSidecar(
         string leasePath,
         byte[] leaseBytes,
-        string lockPath,
+        FileStream lockStream,
         DateTime acquiredUtc)
     {
         try
@@ -431,7 +439,7 @@ public static class ChronicleIntegrity
                 FileShare.ReadWrite | FileShare.Delete);
             sidecar.Write(leaseBytes);
             sidecar.Flush();
-            File.SetLastWriteTimeUtc(lockPath, acquiredUtc);
+            File.SetLastWriteTimeUtc(lockStream.SafeFileHandle, acquiredUtc);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
