@@ -16,9 +16,9 @@
 
 ## Actual Resource Deltas
 
-Probe source: runtime-combat-measurements.v1.skill-resources.json (2,051,279 bytes).
-Pre-change comparison: runtime-combat-measurements.v1.json. Both reports use random damage
-samples, so small hit/TTK variance is expected; the deterministic AP/MP deltas are the
+Probe source: `runtime-combat-measurements.v1.skill-resources.json` (2,051,279 bytes when exported locally).
+Pre-change comparison: `runtime-combat-measurements.v1.json` (raw JSON dumps omitted from Git version control and regenerated via `OPENMU_COMBAT_PROBE_REPORT` below). Both reports use random damage
+samples, so small hit/TTK variance is expected; the deterministic AP/MP deltas summarized below are the
 evidence for this change. AP capacity/recovery and monster budget were not modified.
 
 | Legal Stage / Level | Reviewed Skill | AP Cap | R AP/s | AP Before > After | MP | Baseline -> Current Successful Casts / 60 s |

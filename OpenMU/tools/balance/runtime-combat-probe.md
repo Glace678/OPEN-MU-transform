@@ -1,7 +1,8 @@
 # Runtime Combat Calibration Probe
 
 Historical pre-monster-budget probe: see `runtime-normal-monster-budget.md`
-and `runtime-combat-measurements.v1.monster-budget.json` for the current opt-in
+(and the locally generated `runtime-combat-measurements.v1.monster-budget.json`
+report via `OPENMU_COMBAT_PROBE_REPORT`) for the current opt-in
 normal-route HP/physical-source correction. The old results below remain as
 the before baseline and the client-cadence limits still apply.
 

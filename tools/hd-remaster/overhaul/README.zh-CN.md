@@ -35,10 +35,10 @@ python overhaul_package.py install packages.json "已有原版 Data 的客户端
 | World / Object | 17 | 0 | 385 |
 | Interface / Logo / Skill / Effect | 23 | 0 | 0 |
 
-对用户已提供的 3,579 个原版按相对路径逐项比对 SHA-256，均与 Mutizens/MuMain `f2ccba9c` 的原版数据完全一致，因此用该完整版本补齐原先未上传的六类目录。完整数据可寻址 12,754 项，包括 49 个 World 与 48 个 Object 目录。来源验证见 [源版比对](evidence/source-match.json)，逐资产文件见 [模型清单](evidence/models.csv)、[贴图清单](evidence/textures.csv)、[生图清单](evidence/art-references.csv)。
+对用户已提供的 3,579 个原版按相对路径逐项比对 SHA-256，均与 Mutizens/MuMain `f2ccba9c` 的原版数据完全一致，因此用该完整版本补齐原先未上传的六类目录。完整数据可寻址 12,754 项，包括 49 个 World 与 48 个 Object 目录。各批次验证清单口径与实测汇总见[证据汇总说明](evidence/README.zh-CN.md)（原始 `source-match.json`、`models.csv`、`textures.csv`、`art-references.csv` 已移出 Git 版本控制，可通过下文烘焙脚本在本地输出目录生成）。
 
 - 22 张平铺实物贴图在编码回读后 C0/C1 都为 0；13 张加法贴图在两个解码器的源掩膜区峰值都为 0。具体结果见逐资产清单。
-- [原生模型工作台](evidence/final-model-frames.json)：最新主线集成构建 48 组、每组双分辨率、192 张原帧，核实 39 个不同生图纹理实际上传并渲染。
+- [原生模型工作台](evidence/native/README.zh-CN.md)：除初版 40 组双分辨率对照外，最新主线集成构建另跑 48 组、每组双分辨率共 192 张原帧（本地输出 `final-model-frames.json`），核实 39 个不同生图纹理实际上传并渲染。
 - [实际离线游戏场景](evidence/live-scenes/README.zh-CN.md)：实际登录/创角、勇者大陆/仙踪林/冰风谷等地图、背包、冰后与技能光效；保留同机位 1080p、1440p 原帧及 200% 像素细节。使用客户端执行真实离线渲染，不是联网战斗、实体显卡性能验收，不代表每张地图和每个套装均改完。
 
 ## 构建

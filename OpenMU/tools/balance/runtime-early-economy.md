@@ -119,11 +119,13 @@ staff after meeting its demand. No repeatable starting-money gift was added.
 Before: `runtime-early-economy.before.v1.json`, 64 actors (seven classes plus
 the original RF vitality allocation, eight levels). After:
 `runtime-early-economy.after.v1.json`, 72 actors (also the distinct RF
-equipment-first alternative). Actor levels/allocations are test inputs, not
-changes to any user character. Damage uses 256 actual CalculateDamage calls
-per direction, real TryConsumeForSkill deltas, mapped ordinary spawns,
-possible legal common gear, actual creation skills, and original recovery
-rates. Mean values are stochastic; the JSON records the exact sample run.
+equipment-first alternative). Raw probe JSON dumps are omitted from Git version
+control and regenerated locally via `OPENMU_EARLY_ECONOMY_REPORT` below. Actor
+levels/allocations are test inputs, not changes to any user character. Damage
+uses 256 actual CalculateDamage calls per direction, real TryConsumeForSkill
+deltas, mapped ordinary spawns, possible legal common gear, actual creation
+skills, and original recovery rates. Mean values are stochastic; local JSON
+outputs record the exact sample run.
 
 For the paid-glove vitality alternative:
 

@@ -43,7 +43,7 @@ python3 MuMain/tests/ui/options_framebuffer_probe.py /path/to/Main --full
 
 ### 战盟三页
 
-[公告页](images/typography-framebuffer/guild-2560x1440-info.webp) · [成员与滚动条](images/typography-framebuffer/guild-2560x1440-members.webp) · [联盟名单](images/typography-framebuffer/guild-2560x1440-alliance.webp)。三张 2560×1440 图都从未压缩后缓冲无损转存，解码后逐像素核对。这组夹具保留真实窗口、列表、按钮和美术资源；用暗背景鉴别面板外是否泄漏像素，**不是声称在城市场景或正式战盟服务器上截图**。只由测试访问器选择页签以避免发送数据请求，绘制、选中、滚轮和拖动仍走生产处理器。
+覆盖页签：公告页 · 成员与滚动条 · 联盟名单。三页 2560×1440 画面均从未压缩后缓冲无损转存并逐像素核对（原始对比大图与 15 帧 SHA-256 清单已移出 Git 版本控制，可通过下方 `guild_framebuffer_probe.py` 本地生成）。这组夹具保留真实窗口、列表、按钮和美术资源；用暗背景鉴别面板外是否泄漏像素，**不是声称在城市场景或正式战盟服务器上截图**。只由测试访问器选择页签以避免发送数据请求，绘制、选中、滚轮和拖动仍走生产处理器。
 
 | 尺寸 | 三页实际左缘 / 期望左缘（物理 px） |
 | --- | ---: |
@@ -53,7 +53,7 @@ python3 MuMain/tests/ui/options_framebuffer_probe.py /path/to/Main --full
 | 3840×2160 | 2985 / 2985 |
 | 3440×1440 | 2870 / 2870 |
 
-每种尺寸均检查：首帧面板左侧没有按钮错画；成员滚块左外不响应、内侧可按住并拖动 100 个参考单位；点击行后实际选择改变，滚轮仅由可见列表消费。[15 帧原始 SHA-256](images/typography-framebuffer/guild-ppm.sha256)。
+每种尺寸均检查：首帧面板左侧没有按钮错画；成员滚块左外不响应、内侧可按住并拖动 100 个参考单位；点击行后实际选择改变，滚轮仅由可见列表消费；5 种尺寸 × 3 页共 15 帧后缓冲像素摘要均由下方探针脚本在本地校验。
 
 ```sh
 python3 MuMain/tests/ui/guild_framebuffer_probe.py /path/to/Main /path/to/Data --output /path/to/guild-frames

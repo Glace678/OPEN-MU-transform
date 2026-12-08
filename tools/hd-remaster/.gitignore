@@ -17,3 +17,15 @@ pilot-review/
 *.exr
 # The only redistributable imagery here is our authored software test jig.
 !tests/fixture-evidence/TEST-FIXTURE-A-B-contact-sheet.png
+*.webp
+*.ppm
+*.jsonl
+remodel/evidence/
+overhaul/evidence/*
+!overhaul/evidence/README.zh-CN.md
+!overhaul/evidence/live-scenes/
+overhaul/evidence/live-scenes/*
+!overhaul/evidence/live-scenes/README.zh-CN.md
+!overhaul/evidence/native/
+overhaul/evidence/native/*
+!overhaul/evidence/native/README.zh-CN.md

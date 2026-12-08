@@ -27,7 +27,7 @@ Replication changed mean outgoing damage by 1.13% on average, at most 6.22% acro
 This verifies the measurement path; it does NOT mean that balance or client timing passed.
 No production combat values, Startup outputs, server process or database were changed.
 
-Reports: runtime-combat-measurements.v1.json and runtime-combat-measurements.v1.replicate.json.
+Reports: `runtime-combat-measurements.v1.json` and `runtime-combat-measurements.v1.replicate.json` (raw probe JSON dumps are omitted from Git version control and regenerated locally via `OPENMU_COMBAT_PROBE_REPORT` below; summary metrics are preserved in this document).
 Harness: tests/MUnique.OpenMU.Tests/BalanceV1CombatProbeTests.cs.
 
 ## Original Attributes Still Active

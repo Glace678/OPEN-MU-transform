@@ -102,7 +102,9 @@ rollback or by pretending the new rank95+ monster cap fixes them.
 
 ## Verification
 
-Artifacts: `normal-spawn-inventory.v1.json`,
+Local probe output filenames (raw JSON dumps omitted from Git version control;
+regenerate locally via `OPENMU_COMBAT_PROBE_REPORT` below, summary metrics
+preserved above): `normal-spawn-inventory.v1.json`,
 `runtime-combat-measurements.v1.skill-resources.json` (pre-budget),
 `runtime-combat-measurements.v1.monster-budget.json` (post-budget),
 `runtime-monster-gear.v1.json` (legal +9 sensitivity).

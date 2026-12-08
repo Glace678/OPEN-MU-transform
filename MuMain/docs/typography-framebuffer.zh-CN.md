@@ -22,15 +22,11 @@ SDL_VIDEODRIVER=offscreen LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2 \
 
 | 场景 | 1920×1080 | 2560×1440 |
 | --- | --- | --- |
-| 登录 | [修复前](images/typography-framebuffer/baseline-login-1920x1080.webp) / [修复后](images/typography-framebuffer/candidate-login-1920x1080.webp) | [修复前](images/typography-framebuffer/baseline-login-2560x1440.webp) / [修复后](images/typography-framebuffer/candidate-login-2560x1440.webp) |
-| 创角 | [修复前](images/typography-framebuffer/baseline-character-1920x1080.webp) / [修复后](images/typography-framebuffer/candidate-character-1920x1080.webp) | [修复前](images/typography-framebuffer/baseline-character-2560x1440.webp) / [修复后](images/typography-framebuffer/candidate-character-2560x1440.webp) |
-| 罗兰西亚 HUD | [修复前](images/typography-framebuffer/baseline-town-1920x1080.webp) / [修复后](images/typography-framebuffer/candidate-town-1920x1080.webp) | [修复前](images/typography-framebuffer/baseline-town-2560x1440.webp) / [修复后](images/typography-framebuffer/candidate-town-2560x1440.webp) |
+| 登录 | 修复前 / 修复后无损帧缓冲已逐像素核验 | 修复前 / 修复后无损帧缓冲已逐像素核验 |
+| 创角 | 修复前 / 修复后无损帧缓冲已逐像素核验 | 修复前 / 修复后无损帧缓冲已逐像素核验 |
+| 罗兰西亚 HUD | 修复前 / 修复后无损帧缓冲已逐像素核验 | 修复前 / 修复后无损帧缓冲已逐像素核验 |
 
-对照表中的画面保留原始分辨率，提供无损 WebP；已逐像素验证解码结果与原生 PNG 完全相同。无损 PNG 也可按上面命令重建。 [验收原始 PNG 的 SHA-256](images/typography-framebuffer/framebuffer-png.sha256)。
-
-版权与版本号局部，原生像素无损裁图：[修复前](images/typography-framebuffer/baseline-login-footer-detail.png) / [修复后](images/typography-framebuffer/candidate-login-footer-detail.png)。
-服务器名局部：[修复前](images/typography-framebuffer/baseline-login-server-detail.png) / [修复后](images/typography-framebuffer/candidate-login-server-detail.png)。
-账户入口按钮局部：[修复前](images/typography-framebuffer/baseline-login-buttons-detail.png) / [修复后](images/typography-framebuffer/candidate-login-buttons-detail.png)。
+各对照场景均按原始分辨率从后缓冲无损读回，并已完成版权与版本号局部、服务器名局部及账户入口按钮局部的原生像素裁图比对（原始全屏 WebP、局部对比 PNG 及 SHA-256 清单已移出 Git 版本控制，可通过上方 `typography_framebuffer_probe.py` 命令在本地完整重建）。
 
 ## 登录框与版号实测
 

@@ -49,3 +49,16 @@ configure_log.txt
 
 # Local derived character/model cache. Never commit original or cached game art.
 **/HDCache/
+
+# Benchmark, probe, and framebuffer evidence outputs (keep harness scripts & docs only)
+*.ppm
+/MuMain/tests/network/ClientCTests.tsv
+/MuMain/tests/render/skeletal-evidence/
+/MuMain/tests/performance/frame_pipeline/*.csv
+/MuMain/tests/terrain_effects_storm/*.csv
+/MuMain/docs/images/typography-framebuffer/
+/OpenMU/tests/**/Evidence/results.json
+/OpenMU/tests/SpatialPerformance/*.csv
+/OpenMU/docs/*MeasuredStages*.csv
+/OpenMU/tools/balance/*.json
+/OpenMU/tools/balance/*.fixture.bin
