@@ -18,7 +18,7 @@ public class MagicEffectsList : AsyncDisposable
     private readonly IAttackable _owner;
     private readonly AsyncLock _addLock = new();
     private readonly SortedList<short, MagicEffect> _activeEffects;
-    private MagicEffect[] _visibleEffectsSnapshot = [];
+    private MagicEffect[] _visibleEffectsSnapshot = Array.Empty<MagicEffect>();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MagicEffectsList"/> class.
@@ -269,7 +269,7 @@ public class MagicEffectsList : AsyncDisposable
 
         if (visibleCount == 0)
         {
-            Volatile.Write(ref this._visibleEffectsSnapshot, []);
+            Volatile.Write(ref this._visibleEffectsSnapshot, Array.Empty<MagicEffect>());
             return;
         }
 

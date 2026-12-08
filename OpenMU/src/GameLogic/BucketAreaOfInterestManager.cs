@@ -145,7 +145,9 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 
         if (obj is IBucketMapObserver viewer)
         {
-            var nextBuckets = remove ? [] : this._map.GetBucketsInRangeArray(target, viewer.InfoRange);
+            var nextBuckets = remove
+                ? Array.Empty<Bucket<ILocateable>>()
+                : this._map.GetBucketsInRangeArray(target, viewer.InfoRange);
             this.UpdateSubscriptions(viewer, nextBuckets, previous is null, resetPrior, ref batch);
         }
 

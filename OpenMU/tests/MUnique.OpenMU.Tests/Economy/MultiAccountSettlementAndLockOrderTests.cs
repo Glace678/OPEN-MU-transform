@@ -17,7 +17,6 @@ using MUnique.OpenMU.GameLogic.NPC;
 using MUnique.OpenMU.GameLogic.PlayerActions.PlayerStore;
 using MUnique.OpenMU.GameLogic.PlayerActions.Trade;
 using MUnique.OpenMU.GameLogic.Views;
-using MUnique.OpenMU.GameLogic.Views.PlayerShop;
 using MUnique.OpenMU.Persistence.InMemory;
 using MUnique.OpenMU.PlugIns;
 
@@ -150,8 +149,12 @@ public sealed class MultiAccountSettlementAndLockOrderTests
             ? (first, second)
             : (second, first);
 
-        Assert.That(await lowPlayer.PlayerState.TryAdvanceToAsync(PlayerState.TradeRequested).ConfigureAwait(false), Is.True);
-        Assert.That(await highPlayer.PlayerState.TryAdvanceToAsync(PlayerState.TradeRequested).ConfigureAwait(false), Is.True);
+        Assert.That(
+            await lowPlayer.PlayerState.TryAdvanceToAsync(PlayerState.TradeRequested).ConfigureAwait(false),
+            Is.True);
+        Assert.That(
+            await highPlayer.PlayerState.TryAdvanceToAsync(PlayerState.TradeRequested).ConfigureAwait(false),
+            Is.True);
         lowPlayer.TradingPartner = highPlayer;
         highPlayer.TradingPartner = lowPlayer;
         await new TradeAcceptAction().HandleTradeAcceptAsync(highPlayer, true).ConfigureAwait(false);
@@ -215,7 +218,10 @@ public sealed class MultiAccountSettlementAndLockOrderTests
 
     private async Task<Player> CreateEnteredPlayerAsync(string name, int money)
     {
-        var playerContext = this._provider.CreateNewPlayerContext(this._configuration);
+        var player = new TestEconomyPlayer(this._gameContext);
+        this._players.Add(player);
+
+        var playerContext = player.PersistenceContext;
         var account = playerContext.CreateNew<Account>();
         account.LoginName = name;
         var character = playerContext.CreateNew<Character>();
@@ -227,11 +233,7 @@ public sealed class MultiAccountSettlementAndLockOrderTests
         account.Characters.Add(character);
         await playerContext.SaveChangesAsync().ConfigureAwait(false);
 
-        var player = new TestEconomyPlayer(this._gameContext, playerContext)
-        {
-            Account = account,
-        };
-        this._players.Add(player);
+        player.Account = account;
         await player.PlayerState.TryAdvanceToAsync(PlayerState.LoginScreen).ConfigureAwait(false);
         await player.PlayerState.TryAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
         await player.PlayerState.TryAdvanceToAsync(PlayerState.CharacterSelection).ConfigureAwait(false);
@@ -239,17 +241,8 @@ public sealed class MultiAccountSettlementAndLockOrderTests
         return player;
     }
 
-    private sealed class TestEconomyPlayer : Player
+    private sealed class TestEconomyPlayer(IGameContext gameContext) : Player(gameContext)
     {
-        public TestEconomyPlayer(IGameContext gameContext, Persistence.IPlayerContext persistenceContext)
-            : base(gameContext)
-        {
-            this.PersistenceContext.Dispose();
-            typeof(Player)
-                .GetProperty(nameof(this.PersistenceContext))!
-                .SetValue(this, persistenceContext);
-        }
-
         protected override ICustomPlugInContainer<IViewPlugIn> CreateViewPlugInContainer()
             => new MockViewPlugInContainer();
     }
