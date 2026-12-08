@@ -363,28 +363,39 @@ public class OfflineSessionConcurrencyAndClockTests
 
     private sealed class TrackingTestPlayer : Player
     {
-        private readonly MockViewPlugInContainer _fallbackViews = new();
-        private readonly CustomPlugInContainer<IViewPlugIn> _views = new();
+        private readonly TrackingViewContainer _views;
 
         public TrackingTestPlayer(IGameContext gameContext)
             : base(gameContext)
         {
-            this._views.RegisterPlugIn<IShowLoginResultPlugIn>(new RecordingLoginView(this));
-            this._views.RegisterPlugIn<ILogoutPlugIn>(new NoOpLogoutView());
+            this._views = new TrackingViewContainer(new RecordingLoginView(this), new NoOpLogoutView());
         }
 
         public LoginResult? LastLoginResult { get; set; }
 
-        protected override ICustomPlugInContainer<IViewPlugIn> CreateViewPlugInContainer()
-            => new CompositeViewContainer(this._views, this._fallbackViews);
+        protected override ICustomPlugInContainer<IViewPlugIn> CreateViewPlugInContainer() => this._views;
 
-        private sealed class CompositeViewContainer(
-            CustomPlugInContainer<IViewPlugIn> primary,
-            MockViewPlugInContainer fallback) : ICustomPlugInContainer<IViewPlugIn>
+        private sealed class TrackingViewContainer(
+            IShowLoginResultPlugIn loginView,
+            ILogoutPlugIn logoutView) : ICustomPlugInContainer<IViewPlugIn>
         {
-            public T GetPlugIn<T>()
+            private readonly MockViewPlugInContainer _fallback = new();
+
+            public T? GetPlugIn<T>()
                 where T : class, IViewPlugIn
-                => primary.GetPlugIn<T>() ?? fallback.GetPlugIn<T>();
+            {
+                if (typeof(T) == typeof(IShowLoginResultPlugIn))
+                {
+                    return (T)loginView;
+                }
+
+                if (typeof(T) == typeof(ILogoutPlugIn))
+                {
+                    return (T)logoutView;
+                }
+
+                return this._fallback.GetPlugIn<T>();
+            }
         }
 
         private sealed class RecordingLoginView(TrackingTestPlayer owner) : IShowLoginResultPlugIn

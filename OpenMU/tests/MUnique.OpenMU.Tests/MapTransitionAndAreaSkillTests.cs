@@ -412,15 +412,22 @@ public class MapTransitionAndAreaSkillTests
 
     private sealed class AsyncClientStubPlayer : Player
     {
-        private readonly CustomPlugInContainer<IViewPlugIn> _views = new();
+        private readonly CountingViewContainer _views;
 
         public AsyncClientStubPlayer(IGameContext gameContext, Action onMapChangeSent)
             : base(gameContext)
         {
-            this._views.RegisterPlugIn<IMapChangePlugIn>(new CountingMapChangeView(onMapChangeSent));
+            this._views = new CountingViewContainer(new CountingMapChangeView(onMapChangeSent));
         }
 
         protected override ICustomPlugInContainer<IViewPlugIn> CreateViewPlugInContainer() => this._views;
+
+        private sealed class CountingViewContainer(IMapChangePlugIn mapChange) : ICustomPlugInContainer<IViewPlugIn>
+        {
+            public T? GetPlugIn<T>()
+                where T : class, IViewPlugIn
+                => typeof(T) == typeof(IMapChangePlugIn) ? (T)mapChange : null;
+        }
 
         private sealed class CountingMapChangeView(Action onSent) : IMapChangePlugIn
         {
@@ -429,6 +436,8 @@ public class MapTransitionAndAreaSkillTests
                 onSent();
                 return ValueTask.CompletedTask;
             }
+
+            public ValueTask MapChangeFailedAsync() => ValueTask.CompletedTask;
         }
     }
 }
