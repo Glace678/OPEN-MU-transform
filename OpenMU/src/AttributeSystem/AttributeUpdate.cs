@@ -85,7 +85,8 @@ internal sealed class AttributeUpdate : IDisposable
                 if (this._affected.Count == 0)
                 {
                     return;
-                }\n
+                }
+
                 new DependencyOrder().Invalidate(this._affected, this.Discover);
                 if (this._observed.Count == 0)
                 {

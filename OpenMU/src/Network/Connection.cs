@@ -134,10 +134,9 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
     /// <inheritdoc/>
     public async Task BeginReceiveAsync()
     {
-        using var scope = this._logger.BeginScope(this._remoteEndPoint);
-        ConnectionCounter.Add(1);
         try
         {
+            ConnectionCounter.Add(1);
             await this.ReadSourceAsync().ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -146,11 +145,11 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
         }
         catch (Exception ex)
         {
-            await this.OnCompleteAsync(ex).ConfigureAwait(false);
+            await this.TryOnCompleteAsync(ex).ConfigureAwait(false);
             return;
         }
 
-        await this.OnCompleteAsync(null).ConfigureAwait(false);
+        await this.TryOnCompleteAsync(null).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -176,8 +175,8 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
     /// <inheritdoc />
     public void RemoveCaptureSink(IPacketCaptureSink sink)
     {
-        if (ImmutableInterlocked.Update(ref this._captureSinks, static (sinks, removed) => sinks.Remove(removed), sink)
-            .IsEmpty)
+        ImmutableInterlocked.Update(ref this._captureSinks, static (sinks, removed) => sinks.Remove(removed), sink);
+        if (this._captureSinks.IsEmpty)
         {
             this.StopCapturing();
         }
@@ -203,7 +202,7 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
     protected override async ValueTask OnCompleteAsync(Exception? exception)
     {
         using var scope = this._logger.BeginScope(this._remoteEndPoint);
-        if (exception is InvalidBlockChecksumException or InvalidPacketHeaderException)
+        if (exception is InvalidBlockChecksumException)
         {
             InvalidBlocksCounter.Add(1, new KeyValuePair<string, object?>("RemoteEndPoint", this._remoteEndPoint));
         }
