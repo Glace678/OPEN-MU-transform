@@ -5,6 +5,7 @@
 namespace MUnique.OpenMU.GameLogic.Offline;
 
 using System.Threading;
+using MUnique.OpenMU.GameLogic.MuHelper;
 
 /// <summary>
 /// Server-side intelligence that drives an <see cref="OfflinePlayer"/> after the real client disconnects.

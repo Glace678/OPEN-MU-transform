@@ -170,7 +170,7 @@ public class OfflineSessionConcurrencyAndClockTests
         Assert.That(server.OfflinePlayerManager.TryGetPlayer(LoginName, out var offline), Is.True);
         offline!.Attributes![Stats.Level] = 10;
 
-        var attacker = await CreateEnteredRealPlayerAsync(server).ConfigureAwait(false);
+        var attacker = await PlayerTestHelper.CreatePlayerAsync(server).ConfigureAwait(false);
         attacker.Position = new Point(10, 10);
         offline.RegisterAggressor(attacker);
         Assert.That(offline.RecentAggressor, Is.SameAs(attacker));
@@ -181,7 +181,7 @@ public class OfflineSessionConcurrencyAndClockTests
         Assert.That(moneyAfterHour1, Is.LessThan(3_500));
         Assert.That(offline.RecentAggressor, Is.Null);
 
-        // Test death-site avoidance expiry (10 minutes) on virtual clock.
+        // Test revenge & death-site avoidance expiry on virtual clock.
         offline.RegisterDeathByPlayer(attacker);
         offline.ArmRevengeAfterRespawn();
         Assert.That(offline.TryGetRevengeDestination(offline.CurrentMap!.Definition, out _), Is.True);
@@ -214,6 +214,9 @@ public class OfflineSessionConcurrencyAndClockTests
         gameConfig.MaximumPartySize = 5;
         gameConfig.RecoveryInterval = int.MaxValue;
         gameConfig.MaximumInventoryMoney = int.MaxValue;
+        gameConfig.MaximumVaultMoney = int.MaxValue;
+        gameConfig.ItemDropDuration = TimeSpan.FromMinutes(1);
+        gameConfig.GlobalBaseAttributeValues.Add(new ConstValueAttribute(1, Stats.MoneyAmountRate));
 
         var mapDef = cfgCtx.CreateNew<MUnique.OpenMU.Persistence.BasicModel.GameMapDefinition>();
         mapDef.Number = 0;
@@ -229,10 +232,21 @@ public class OfflineSessionConcurrencyAndClockTests
         mapDef.ExitGates.Add(gate);
         gameConfig.Maps.Add(mapDef);
 
-        var charClass = cfgCtx.CreateNew<MUnique.OpenMU.Persistence.BasicModel.CharacterClass>();
-        charClass.Name = "Dark Knight";
-        charClass.HomeMap = mapDef;
-        gameConfig.CharacterClasses.Add(charClass);
+        gameConfig.CharacterClasses.Add(CreateKnightCharacterClass(cfgCtx, mapDef));
+
+        var serverDef = cfgCtx.CreateNew<MUnique.OpenMU.Persistence.BasicModel.GameServerDefinition>();
+        serverDef.GameConfiguration = gameConfig;
+        serverDef.ServerConfiguration = cfgCtx.CreateNew<MUnique.OpenMU.Persistence.BasicModel.GameServerConfiguration>();
+        serverDef.ServerConfiguration.MaximumPlayers = 100;
+
+        var plugInConfigs = new List<PlugInConfiguration>
+        {
+            new()
+            {
+                TypeId = new Guid("E90A72C3-0459-4323-B6D3-171F88D35542"),
+                IsActive = true,
+            },
+        };
 
         var mapInitializer = new MapInitializer(
             gameConfig,
@@ -241,11 +255,7 @@ public class OfflineSessionConcurrencyAndClockTests
             null);
         var loginTracker = new InMemoryLoginTracker();
         var server = new GameServerContext(
-            new GameServerDefinition
-            {
-                GameConfiguration = gameConfig,
-                ServerConfiguration = new GameServerConfiguration(),
-            },
+            serverDef,
             new Mock<IGuildServer>().Object,
             new Mock<IEventPublisher>().Object,
             loginTracker.CreateMock().Object,
@@ -253,7 +263,7 @@ public class OfflineSessionConcurrencyAndClockTests
             persistence,
             mapInitializer,
             NullLoggerFactory.Instance,
-            new PlugInManager(new List<PlugInConfiguration>(), NullLoggerFactory.Instance, null, null),
+            new PlugInManager(plugInConfigs, NullLoggerFactory.Instance, null, null),
             NullDropGenerator.Instance,
             new ConfigurationChangeMediator())
         {
@@ -264,9 +274,34 @@ public class OfflineSessionConcurrencyAndClockTests
         return (server, persistence, loginTracker);
     }
 
+    private static CharacterClass CreateKnightCharacterClass(IContext ctx, GameMapDefinition homeMap)
+    {
+        var charClass = ctx.CreateNew<MUnique.OpenMU.Persistence.BasicModel.CharacterClass>();
+        charClass.Name = "Dark Knight";
+        charClass.HomeMap = homeMap;
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.Level, 10, false));
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.MasterLevel, 0, false));
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.BaseStrength, 28, true));
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.BaseAgility, 20, true));
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.BaseVitality, 25, true));
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.BaseEnergy, 10, true));
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.CurrentHealth, 120, false));
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.CurrentMana, 60, false));
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.CurrentShield, 50, false));
+        charClass.AttributeCombinations.Add(new AttributeRelationship(Stats.TotalStrength, 1, Stats.BaseStrength));
+        charClass.AttributeCombinations.Add(new AttributeRelationship(Stats.TotalAgility, 1, Stats.BaseAgility));
+        charClass.AttributeCombinations.Add(new AttributeRelationship(Stats.TotalVitality, 1, Stats.BaseVitality));
+        charClass.AttributeCombinations.Add(new AttributeRelationship(Stats.TotalEnergy, 1, Stats.BaseEnergy));
+        charClass.AttributeCombinations.Add(new AttributeRelationship(Stats.MaximumHealth, 3, Stats.TotalVitality));
+        charClass.AttributeCombinations.Add(new AttributeRelationship(Stats.MaximumMana, 2, Stats.TotalEnergy));
+        charClass.AttributeCombinations.Add(new AttributeRelationship(Stats.MaximumShield, 1, Stats.TotalEnergy));
+        charClass.BaseAttributeValues.Add(new ConstValueAttribute(50, Stats.MaximumHealth));
+        charClass.BaseAttributeValues.Add(new ConstValueAttribute(50, Stats.MaximumMana));
+        return charClass;
+    }
+
     private static void ConfigureMuHelperStages(GameServerContext server)
     {
-        server.PlugInManager.RegisterPlugIn<IFeaturePlugIn, MuHelperFeaturePlugIn>();
         var feature = server.FeaturePlugIns.GetPlugIn<MuHelperFeaturePlugIn>()!;
         feature.Configuration = new MuHelperConfiguration
         {
@@ -295,8 +330,11 @@ public class OfflineSessionConcurrencyAndClockTests
         character.PositionY = 11;
         character.Inventory = ctx.CreateNew<ItemStorage>();
         character.Inventory.Money = initialMoney;
-        character.Attributes.Add(new StatAttribute(Stats.Level, 10));
-        character.Attributes.Add(new StatAttribute(Stats.MasterLevel, 0));
+        foreach (var attr in character.CharacterClass.StatAttributes)
+        {
+            character.Attributes.Add(new StatAttribute(attr.Attribute!, attr.BaseValue));
+        }
+
         account.Characters.Add(character);
         await ctx.SaveChangesAsync().ConfigureAwait(false);
     }
@@ -306,13 +344,13 @@ public class OfflineSessionConcurrencyAndClockTests
         var player = new TrackingTestPlayer(server);
         var account = await player.PersistenceContext.GetAccountByLoginNameAsync(LoginName).ConfigureAwait(false);
         player.Account = account;
+        player.IsAlive = true;
         await server.LoginServer.TryLoginAsync(LoginName, server.Id).ConfigureAwait(false);
         await player.PlayerState.TryAdvanceToAsync(PlayerState.LoginScreen).ConfigureAwait(false);
         await player.PlayerState.TryAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
         await player.PlayerState.TryAdvanceToAsync(PlayerState.CharacterSelection).ConfigureAwait(false);
         await server.AddPlayerAsync(player).ConfigureAwait(false);
         await player.SetSelectedCharacterAsync(account!.Characters.First()).ConfigureAwait(false);
-        await player.ClientReadyAfterMapChangeAsync().ConfigureAwait(false);
         return player;
     }
 
@@ -325,6 +363,7 @@ public class OfflineSessionConcurrencyAndClockTests
 
     private sealed class TrackingTestPlayer : Player
     {
+        private readonly MockViewPlugInContainer _fallbackViews = new();
         private readonly CustomPlugInContainer<IViewPlugIn> _views = new();
 
         public TrackingTestPlayer(IGameContext gameContext)
@@ -336,7 +375,17 @@ public class OfflineSessionConcurrencyAndClockTests
 
         public LoginResult? LastLoginResult { get; set; }
 
-        protected override ICustomPlugInContainer<IViewPlugIn> CreateViewPlugInContainer() => this._views;
+        protected override ICustomPlugInContainer<IViewPlugIn> CreateViewPlugInContainer()
+            => new CompositeViewContainer(this._views, this._fallbackViews);
+
+        private sealed class CompositeViewContainer(
+            CustomPlugInContainer<IViewPlugIn> primary,
+            MockViewPlugInContainer fallback) : ICustomPlugInContainer<IViewPlugIn>
+        {
+            public T GetPlugIn<T>()
+                where T : class, IViewPlugIn
+                => primary.GetPlugIn<T>() ?? fallback.GetPlugIn<T>();
+        }
 
         private sealed class RecordingLoginView(TrackingTestPlayer owner) : IShowLoginResultPlugIn
         {
@@ -382,13 +431,16 @@ public class OfflineSessionConcurrencyAndClockTests
         }
     }
 
-    private sealed class BarrierPersistenceProvider : InMemoryPersistenceContextProvider, IPersistenceContextProvider
+    private sealed class BarrierPersistenceProvider : IPersistenceContextProvider
     {
+        private readonly InMemoryPersistenceContextProvider _inner = new();
         private readonly object _sync = new();
         private readonly ConcurrentQueue<int> _observedReads = new();
         private TaskCompletionSource? _saveEntered;
         private TaskCompletionSource? _releaseSave;
         private int _committedSaves;
+
+        public IRepositoryProvider RepositoryProvider => this._inner.RepositoryProvider;
 
         public int CommittedSaveCount => Volatile.Read(ref this._committedSaves);
 
@@ -410,11 +462,27 @@ public class OfflineSessionConcurrencyAndClockTests
             }
         }
 
-        public override IPlayerContext CreateNewPlayerContext(GameConfiguration gameConfiguration)
-            => new BarrierPlayerContext(this, (InMemoryRepositoryProvider)this.RepositoryProvider);
+        public IContext CreateNewContext() => this._inner.CreateNewContext();
 
-        IPlayerContext IPersistenceContextProvider.CreateNewPlayerContext(GameConfiguration gameConfiguration)
-            => this.CreateNewPlayerContext(gameConfiguration);
+        public IContext CreateNewContext(GameConfiguration gameConfiguration)
+            => this._inner.CreateNewContext(gameConfiguration);
+
+        public IConfigurationContext CreateNewConfigurationContext()
+            => this._inner.CreateNewConfigurationContext();
+
+        public IContext CreateNewTradeContext() => this._inner.CreateNewTradeContext();
+
+        public IPlayerContext CreateNewPlayerContext(GameConfiguration gameConfiguration)
+            => new BarrierPlayerContext(this, (InMemoryRepositoryProvider)this._inner.RepositoryProvider);
+
+        public IFriendServerContext CreateNewFriendServerContext()
+            => this._inner.CreateNewFriendServerContext();
+
+        public IGuildServerContext CreateNewGuildContext()
+            => this._inner.CreateNewGuildContext();
+
+        public IContext CreateNewTypedContext(Type editType, bool useCache, GameConfiguration? gameConfiguration = null)
+            => this._inner.CreateNewTypedContext(editType, useCache, gameConfiguration);
 
         internal async ValueTask OnSaveAsync()
         {
@@ -467,6 +535,22 @@ public class OfflineSessionConcurrencyAndClockTests
                 string.Equals(a.LoginName, normalized, StringComparison.OrdinalIgnoreCase)
                 && BCrypt.Net.BCrypt.Verify(password, a.PasswordHash));
             return match?.State;
+        }
+
+        async ValueTask<Account?> IPlayerContext.GetAccountByLoginNameAsync(
+            string loginName,
+            string password,
+            CancellationToken cancellationToken)
+        {
+            owner.RecordRead();
+            var normalized = loginName.Trim();
+            var all = await this.Provider
+                .GetRepository<MUnique.OpenMU.Persistence.BasicModel.Account>()
+                .GetAllAsync(cancellationToken)
+                .ConfigureAwait(false);
+            return all.FirstOrDefault(a =>
+                string.Equals(a.LoginName, normalized, StringComparison.OrdinalIgnoreCase)
+                && BCrypt.Net.BCrypt.Verify(password, a.PasswordHash));
         }
 
         async ValueTask<Account?> IPlayerContext.GetAccountByLoginNameAsync(

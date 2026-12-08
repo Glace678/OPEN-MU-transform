@@ -40,8 +40,9 @@ public class MapTransitionAndAreaSkillTests
         var player = await CreateTestPlayerOnMapAsync(game, mapNumber: 0, new Point(20, 20)).ConfigureAwait(false);
         var originMap = player.CurrentMap!;
         var target = new Point(90, 90);
+        var teleportSkill = new MUnique.OpenMU.Persistence.BasicModel.Skill { Number = 6 };
 
-        var teleportTask = player.TeleportAsync(target, new Skill { Number = 6 });
+        var teleportTask = player.TeleportAsync(target, teleportSkill);
         Assert.That(player.IsTeleporting, Is.True);
         Assert.That(player.Position, Is.EqualTo(new Point(20, 20)));
 
@@ -73,8 +74,9 @@ public class MapTransitionAndAreaSkillTests
         var game = CreateMultiMapContext(clock);
         var teleporter = await CreateTestPlayerOnMapAsync(game, mapNumber: 0, new Point(15, 15)).ConfigureAwait(false);
         var observer = await CreateTestPlayerOnMapAsync(game, mapNumber: 0, new Point(100, 100)).ConfigureAwait(false);
+        var teleportSkill = new MUnique.OpenMU.Persistence.BasicModel.Skill { Number = 6 };
 
-        var teleportTask = teleporter.TeleportAsync(new Point(101, 100), new Skill { Number = 6 });
+        var teleportTask = teleporter.TeleportAsync(new Point(101, 100), teleportSkill);
         await clock.AdvanceSteppedAsync(TimeSpan.FromMilliseconds(400), TimeSpan.FromMilliseconds(100))
             .ConfigureAwait(false);
         await clock.AdvanceSteppedAsync(TimeSpan.FromMilliseconds(1600), TimeSpan.FromMilliseconds(300))
@@ -99,7 +101,9 @@ public class MapTransitionAndAreaSkillTests
         var player = await CreateTestPlayerOnMapAsync(game, mapNumber: 0, new Point(25, 25)).ConfigureAwait(false);
 
         await player.ClientReadyAfterMapChangeAsync().ConfigureAwait(false);
-        var matches = player.CurrentMap!.GetAttackablesInRange(new Point(25, 25), 1).Count(a => ReferenceEquals(a, player));
+        var matches = player.CurrentMap!
+            .GetAttackablesInRange(new Point(25, 25), 1)
+            .Count(a => ReferenceEquals(a, player));
         Assert.That(matches, Is.EqualTo(1));
 
         var gateMap1 = game.Configuration.Maps.First(m => m.Number == 1).ExitGates.First();
@@ -178,14 +182,14 @@ public class MapTransitionAndAreaSkillTests
         await party.AddAsync(deadMate).ConfigureAwait(false);
         await party.AddAsync(otherMapMate).ConfigureAwait(false);
 
-        var skill = new Skill
+        var skill = new MUnique.OpenMU.Persistence.BasicModel.Skill
         {
             Number = 65,
             Name = "Electric Spike",
             Range = 8,
             SkillType = SkillType.AreaSkillAutomaticHits,
             NumberOfHitsPerAttack = 1,
-            AreaSkillSettings = new AreaSkillSettings
+            AreaSkillSettings = new MUnique.OpenMU.Persistence.BasicModel.AreaSkillSettings
             {
                 UseDeferredHits = true,
                 DelayPerOneDistance = TimeSpan.FromMilliseconds(100),
@@ -197,26 +201,7 @@ public class MapTransitionAndAreaSkillTests
         await caster.SkillList!.AddLearnedSkillAsync(skill).ConfigureAwait(false);
 
         var hitOrder = new ConcurrentQueue<int>();
-        var targets = new List<IAttackable>();
-        for (var i = 0; i < 70; i++)
-        {
-            var idx = i;
-            var targetMock = new Mock<IAttackable>();
-            targetMock.SetupGet(t => t.Id).Returns((ushort)(1000 + idx));
-            targetMock.SetupGet(t => t.IsAlive).Returns(true);
-            targetMock.SetupGet(t => t.CurrentMap).Returns(caster.CurrentMap);
-            targetMock.SetupGet(t => t.Position).Returns(new Point(42, 40));
-            targetMock.SetupGet(t => t.Attributes).Returns(caster.Attributes);
-            targetMock
-                .Setup(t => t.AttackByAsync(caster, It.IsAny<SkillEntry>(), false, 1.0, null))
-                .Returns(() =>
-                {
-                    hitOrder.Enqueue(idx);
-                    return ValueTask.FromResult<HitInfo?>(new HitInfo(10, 0, DamageAttributes.Normal));
-                });
-            targets.Add(targetMock.Object);
-            await caster.CurrentMap!.AddAsync(targetMock.Object).ConfigureAwait(false);
-        }
+        await PopulateMockTargetsOnMapAsync(caster, hitOrder, count: 70).ConfigureAwait(false);
 
         var action = new AreaSkillAttackAction();
         await action.AttackAsync(caster, 0xFFFF, 65, new Point(42, 40), rotation: 0).ConfigureAwait(false);
@@ -240,6 +225,31 @@ public class MapTransitionAndAreaSkillTests
         Assert.That(delivered, Is.Ordered.Ascending);
     }
 
+    private static async ValueTask PopulateMockTargetsOnMapAsync(
+        Player caster,
+        ConcurrentQueue<int> hitOrder,
+        int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            var idx = i;
+            var targetMock = new Mock<IAttackable>();
+            targetMock.SetupGet(t => t.Id).Returns((ushort)(1000 + idx));
+            targetMock.SetupGet(t => t.IsAlive).Returns(true);
+            targetMock.SetupGet(t => t.CurrentMap).Returns(caster.CurrentMap);
+            targetMock.SetupGet(t => t.Position).Returns(new Point(42, 40));
+            targetMock.SetupGet(t => t.Attributes).Returns(caster.Attributes);
+            targetMock
+                .Setup(t => t.AttackByAsync(caster, It.IsAny<SkillEntry>(), false, 1.0, null))
+                .Returns(() =>
+                {
+                    hitOrder.Enqueue(idx);
+                    return ValueTask.FromResult<HitInfo?>(new HitInfo(10, 0, DamageAttributes.Normal));
+                });
+            await caster.CurrentMap!.AddAsync(targetMock.Object).ConfigureAwait(false);
+        }
+    }
+
     private static GameContext CreateMultiMapContext(TimeProvider clock)
     {
         var provider = new InMemoryPersistenceContextProvider();
@@ -248,6 +258,9 @@ public class MapTransitionAndAreaSkillTests
         config.MaximumPartySize = 5;
         config.RecoveryInterval = int.MaxValue;
         config.MaximumInventoryMoney = int.MaxValue;
+        config.MaximumVaultMoney = int.MaxValue;
+        config.ItemDropDuration = TimeSpan.FromMinutes(1);
+        config.GlobalBaseAttributeValues.Add(new ConstValueAttribute(1, Stats.MoneyAmountRate));
 
         for (short mapNum = 0; mapNum <= 1; mapNum++)
         {
@@ -266,9 +279,7 @@ public class MapTransitionAndAreaSkillTests
             config.Maps.Add(mapDef);
         }
 
-        var charClass = ctx.CreateNew<MUnique.OpenMU.Persistence.BasicModel.CharacterClass>();
-        charClass.Name = "Dark Wizard";
-        charClass.HomeMap = config.Maps.First();
+        var charClass = CreateStandardCharacterClass(ctx, config.Maps.First());
         config.CharacterClasses.Add(charClass);
 
         var mapInitializer = new MapInitializer(
@@ -290,6 +301,34 @@ public class MapTransitionAndAreaSkillTests
         mapInitializer.PlugInManager = game.PlugInManager;
         mapInitializer.PathFinderPool = game.PathFinderPool;
         return game;
+    }
+
+    private static CharacterClass CreateStandardCharacterClass(
+        MUnique.OpenMU.Persistence.IContext ctx,
+        GameMapDefinition homeMap)
+    {
+        var charClass = ctx.CreateNew<MUnique.OpenMU.Persistence.BasicModel.CharacterClass>();
+        charClass.Name = "Dark Wizard";
+        charClass.HomeMap = homeMap;
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.Level, 1, false));
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.MasterLevel, 0, false));
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.BaseStrength, 28, true));
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.BaseAgility, 20, true));
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.BaseVitality, 25, true));
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.BaseEnergy, 30, true));
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.CurrentHealth, 100, false));
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.CurrentMana, 100, false));
+        charClass.StatAttributes.Add(new StatAttributeDefinition(Stats.CurrentShield, 50, false));
+        charClass.AttributeCombinations.Add(new AttributeRelationship(Stats.TotalStrength, 1, Stats.BaseStrength));
+        charClass.AttributeCombinations.Add(new AttributeRelationship(Stats.TotalAgility, 1, Stats.BaseAgility));
+        charClass.AttributeCombinations.Add(new AttributeRelationship(Stats.TotalVitality, 1, Stats.BaseVitality));
+        charClass.AttributeCombinations.Add(new AttributeRelationship(Stats.TotalEnergy, 1, Stats.BaseEnergy));
+        charClass.AttributeCombinations.Add(new AttributeRelationship(Stats.MaximumHealth, 3, Stats.TotalVitality));
+        charClass.AttributeCombinations.Add(new AttributeRelationship(Stats.MaximumMana, 2, Stats.TotalEnergy));
+        charClass.AttributeCombinations.Add(new AttributeRelationship(Stats.MaximumShield, 1, Stats.TotalEnergy));
+        charClass.BaseAttributeValues.Add(new ConstValueAttribute(50, Stats.MaximumHealth));
+        charClass.BaseAttributeValues.Add(new ConstValueAttribute(50, Stats.MaximumMana));
+        return charClass;
     }
 
     private static GameContext CreateMutuallyBlockedCrossMapContext(TimeProvider clock)
@@ -321,7 +360,7 @@ public class MapTransitionAndAreaSkillTests
         var targetMapDef = game.Configuration.Maps.First(m => m.Number == mapNumber);
         if (player.CurrentMap?.MapId != (ushort)mapNumber)
         {
-            var gate = new ExitGate
+            var gate = new MUnique.OpenMU.Persistence.BasicModel.ExitGate
             {
                 Map = targetMapDef,
                 X1 = position.X,
@@ -354,15 +393,20 @@ public class MapTransitionAndAreaSkillTests
         character.PositionX = 20;
         character.PositionY = 20;
         character.Inventory = player.PersistenceContext.CreateNew<ItemStorage>();
+        foreach (var attr in character.CharacterClass.StatAttributes)
+        {
+            character.Attributes.Add(new StatAttribute(attr.Attribute!, attr.BaseValue));
+        }
+
         account.Characters.Add(character);
         player.Account = account;
+        player.IsAlive = true;
 
         await player.PlayerState.TryAdvanceToAsync(PlayerState.LoginScreen).ConfigureAwait(false);
         await player.PlayerState.TryAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
         await player.PlayerState.TryAdvanceToAsync(PlayerState.CharacterSelection).ConfigureAwait(false);
         await game.AddPlayerAsync(player).ConfigureAwait(false);
         await player.SetSelectedCharacterAsync(character).ConfigureAwait(false);
-        await player.ClientReadyAfterMapChangeAsync().ConfigureAwait(false);
         return player;
     }
 
