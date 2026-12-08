@@ -195,10 +195,10 @@ public sealed class ModelCluster
         return speech is not null && view.Locale.FitsSpeech(speech.Line) ? new Reply(speech, null) : null;
     }
 
-    private static bool IsRateLimitOrOverload(HttpStatusCode status) =>
-        status == HttpStatusCode.TooManyRequests
-        || status == HttpStatusCode.ServiceUnavailable
-        || (int)status == 529;
+    private static bool IsRateLimitOrOverload(HttpStatusCode? status) =>
+        status is HttpStatusCode.TooManyRequests
+            or HttpStatusCode.ServiceUnavailable
+            or (HttpStatusCode)529;
 
     private static bool IsRecoverableProviderError(Exception ex) =>
         ex is HttpRequestException
