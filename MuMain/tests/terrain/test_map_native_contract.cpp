@@ -10,10 +10,11 @@
 #include <cstdlib>
 #include <memory>
 
+#include "Engine/Object/ZzzCharacter.h"
 #include "Render/Effects/ZzzEffect.h"
 #include "Render/Models/ZzzBMD.h"
-#include "Render/Terrain/TerrainPipelineParts.h"
 #include "Render/Terrain/ZzzLodTerrain.h"
+#include "Render/Terrain/TerrainPipelineParts.h"
 #include "World/MapInfra/w_MapHeaders.h"
 
 namespace
@@ -313,6 +314,8 @@ TEST_CASE("CreateLodBuffer preserves flat, moderate and steep LOD tiers")
 
     DetailLowEnable = previousLowDetail;
     std::fill_n(BackTerrainHeight, TERRAIN_SIZE * TERRAIN_SIZE, 0.0f);
+    for (int i = 0; i < TERRAIN_SIZE * TERRAIN_SIZE; ++i)
+        Vector(0.0f, 0.0f, 0.0f, TerrainNormal[i]);
 }
 
 TEST_CASE("CreateTerrainNormal_Part clamps high border patches at 252 without wrapping")

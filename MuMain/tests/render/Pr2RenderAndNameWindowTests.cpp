@@ -22,8 +22,8 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
-#include <span>
-#include <string>
+#include <span >
+#include <cstring>
 
 extern int TargetX;
 extern int TargetY;
@@ -122,8 +122,8 @@ void PopulateClothGridMesh(BMD& model, ClothGridStorage& storage)
             const short v01 = static_cast<short>(v00 + 5);
             const short v11 = static_cast<short>(v01 + 1);
 
-            Triangle_t& first   = storage.triangles[tri++];
-            first.Polygon       = 3;
+            Triangle_t& first    = storage.triangles[tri++];
+            first.Polygon        = 3;
             first.VertexIndex[0] = first.NormalIndex[0] = first.TexCoordIndex[0] = v00;
             first.VertexIndex[1] = first.NormalIndex[1] = first.TexCoordIndex[1] = v10;
             first.VertexIndex[2] = first.NormalIndex[2] = first.TexCoordIndex[2] = v11;
@@ -180,7 +180,7 @@ void VerifyTextureBatchCostGating()
         !Render::HD::SourcePath(L"Object1/Grass01.OZJ").empty() ? L"Object1/" : L"Data/Object1/";
     const auto resolved = Render::HD::SourcePath(prefix + L"Grass01.OZJ");
     Require(!resolved.empty(), "SourcePath resolves temporary Object1 OZJ");
-    Require(mu::hd::IsTargetPath(resolved, mu::hd::AssetKind::Ozj), "Object1 OZJ is an HD target path");
+    Require(mu::hd::IsRebuiltAssetPath(resolved, mu::hd::AssetKind::Ozj), "Object1 OZJ is an HD rebuilt asset path");
 
     const std::array<TextureReq, 2> smallBatch{{{prefix + L"Grass01.jpg"}, {prefix + L"Grass02.jpg"}}};
     const std::array<TextureReq, 2> heavyBatch{{{prefix + L"Heavy01.jpg"}, {prefix + L"Heavy02.jpg"}}};
@@ -198,7 +198,7 @@ void VerifyTextureBatchCostGating()
             "missing files do not trigger auto parallel decode");
 
     g_HDRemaster = true;
-    Require(Render::Sprites::EstimateColdTextureWorkBytes(smallBatch[0].filename) == 80 * 1024, "2x HD scales work 4x");
+    Require(Render::Sprites::EstimateColdTextureWorkBytes(smallBatch[0].filename) == 80 * 1024, "2x HD scales work");
     Require(Render::Sprites::WorthParallelDecode(std::span<const TextureReq>(smallBatch), allCold, 2, 0),
             "HD-scaled 160 KB effective work enables parallel decode");
     Require(!Render::Sprites::WorthParallelDecode(std::span<const TextureReq>(heavyBatch), allCold, 1, 0),
