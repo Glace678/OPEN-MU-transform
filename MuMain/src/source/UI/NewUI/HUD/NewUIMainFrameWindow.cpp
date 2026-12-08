@@ -1,8 +1,5 @@
-// Main-frame HUD draws player resources, experience, and window shortcuts.
-// CNewUISkillList owns the current skill, mouse capture, and the skill tooltip.
-// Hit tests and rendering always share the same reference-canvas geometry.
-// Cooldown graphics are advisory; the game server still validates casts.
-// The render loop reads tooltip state; only fixed input ticks write it.
+// Main-frame HUD window lifecycle, layout queries, and item hotkey trigger dispatch.
+// Split units: HudResourceGauges.cpp, HudMenuButtons.cpp, HudItemHotKeys.cpp, HudSkillList.cpp.
 
 //////////////////////////////////////////////////////////////////////
 // NewUIMainFrameWindow.cpp: implementation of the CNewUIMainFrameWindow class.
@@ -80,11 +77,15 @@ float SEASON3B::CNewUIMainFrameWindow::GetHudTop()
 
 SEASON3B::CNewUIMainFrameWindow::CNewUIMainFrameWindow()
 {
-    m_bExpEffect      = false;
-    m_dwExpEffectTime = 0;
-    m_dwPreExp        = 0;
-    m_dwGetExp        = 0;
-    m_bButtonBlink    = false;
+    m_pNewUIMng         = NULL;
+    m_pNewUI3DRenderMng = NULL;
+    m_bExpEffect        = false;
+    m_dwExpEffectTime   = 0;
+    m_dwPreExp          = 0;
+    m_dwGetExp          = 0;
+    m_loPreExp          = 0;
+    m_loGetExp          = 0;
+    m_bButtonBlink      = false;
 }
 
 SEASON3B::CNewUIMainFrameWindow::~CNewUIMainFrameWindow()
@@ -96,20 +97,22 @@ void SEASON3B::CNewUIMainFrameWindow::LoadImages()
 {
     LoadBitmap(L"Interface\\newui_menu01.jpg", IMAGE_MENU_1, GL_LINEAR);
     LoadBitmap(L"Interface\\newui_menu02.jpg", IMAGE_MENU_2, GL_LINEAR);
-    LoadBitmap(L"Interface\\partCharge1\\newui_menu03.jpg", IMAGE_MENU_3, GL_LINEAR);
+    LoadBitmap(L"Interface\\newui_menu03.jpg", IMAGE_MENU_3, GL_LINEAR);
     LoadBitmap(L"Interface\\newui_menu02-03.jpg", IMAGE_MENU_2_1, GL_LINEAR);
-    LoadBitmap(L"Interface\\newui_menu_blue.jpg", IMAGE_GAUGE_BLUE, GL_LINEAR);
-    LoadBitmap(L"Interface\\newui_menu_green.jpg", IMAGE_GAUGE_GREEN, GL_LINEAR);
-    LoadBitmap(L"Interface\\newui_menu_red.jpg", IMAGE_GAUGE_RED, GL_LINEAR);
-    LoadBitmap(L"Interface\\newui_menu_ag.jpg", IMAGE_GAUGE_AG, GL_LINEAR);
-    LoadBitmap(L"Interface\\newui_menu_sd.jpg", IMAGE_GAUGE_SD, GL_LINEAR);
-    LoadBitmap(L"Interface\\newui_exbar.jpg", IMAGE_GAUGE_EXBAR, GL_LINEAR);
+    LoadBitmap(L"Interface\\newui_Exbar.jpg", IMAGE_GAUGE_EXBAR, GL_LINEAR);
     LoadBitmap(L"Interface\\Exbar_Master.jpg", IMAGE_MASTER_GAUGE_BAR, GL_LINEAR);
-    LoadBitmap(L"Interface\\partCharge1\\newui_menu_Bt05.jpg", IMAGE_MENU_BTN_CSHOP, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\partCharge1\\newui_menu_Bt01.jpg", IMAGE_MENU_BTN_CHAINFO, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\partCharge1\\newui_menu_Bt02.jpg", IMAGE_MENU_BTN_MYINVEN, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\partCharge1\\newui_menu_Bt03.jpg", IMAGE_MENU_BTN_FRIEND, GL_LINEAR, GL_CLAMP_TO_EDGE);
-    LoadBitmap(L"Interface\\partCharge1\\newui_menu_Bt04.jpg", IMAGE_MENU_BTN_WINDOW, GL_LINEAR, GL_CLAMP_TO_EDGE);
+    LoadBitmap(L"Interface\\newui_menu_blue.tga", IMAGE_GAUGE_BLUE, GL_LINEAR);
+    LoadBitmap(L"Interface\\newui_menu_green.tga", IMAGE_GAUGE_GREEN, GL_LINEAR);
+    LoadBitmap(L"Interface\\newui_menu_red.tga", IMAGE_GAUGE_RED, GL_LINEAR);
+    LoadBitmap(L"Interface\\newui_menu_AG.tga", IMAGE_GAUGE_AG, GL_LINEAR);
+    LoadBitmap(L"Interface\\newui_menu_SD.tga", IMAGE_GAUGE_SD, GL_LINEAR);
+#ifdef PBG_ADD_INGAMESHOP_UI_MAINFRAME
+    LoadBitmap(L"Interface\\newui_menu_Bt05.jpg", IMAGE_MENU_BTN_CSHOP, GL_LINEAR);
+#endif  //defined PBG_ADD_INGAMESHOP_UI_MAINFRAME
+    LoadBitmap(L"Interface\\newui_menu_Bt01.jpg", IMAGE_MENU_BTN_CHAINFO, GL_LINEAR);
+    LoadBitmap(L"Interface\\newui_menu_Bt02.jpg", IMAGE_MENU_BTN_MYINVEN, GL_LINEAR);
+    LoadBitmap(L"Interface\\newui_menu_Bt03.jpg", IMAGE_MENU_BTN_FRIEND, GL_LINEAR);
+    LoadBitmap(L"Interface\\newui_menu_Bt04.jpg", IMAGE_MENU_BTN_WINDOW, GL_LINEAR);
 }
 
 void SEASON3B::CNewUIMainFrameWindow::UnloadImages()
@@ -118,12 +121,16 @@ void SEASON3B::CNewUIMainFrameWindow::UnloadImages()
     DeleteBitmap(IMAGE_MENU_2);
     DeleteBitmap(IMAGE_MENU_3);
     DeleteBitmap(IMAGE_MENU_2_1);
+    DeleteBitmap(IMAGE_GAUGE_EXBAR);
+    DeleteBitmap(IMAGE_MASTER_GAUGE_BAR);
     DeleteBitmap(IMAGE_GAUGE_BLUE);
     DeleteBitmap(IMAGE_GAUGE_GREEN);
     DeleteBitmap(IMAGE_GAUGE_RED);
     DeleteBitmap(IMAGE_GAUGE_AG);
     DeleteBitmap(IMAGE_GAUGE_SD);
-    DeleteBitmap(IMAGE_GAUGE_EXBAR);
+#ifdef PBG_ADD_INGAMESHOP_UI_MAINFRAME
+    DeleteBitmap(IMAGE_MENU_BTN_CSHOP);
+#endif  //defined PBG_ADD_INGAMESHOP_UI_MAINFRAME
     DeleteBitmap(IMAGE_MENU_BTN_CHAINFO);
     DeleteBitmap(IMAGE_MENU_BTN_MYINVEN);
     DeleteBitmap(IMAGE_MENU_BTN_FRIEND);
@@ -139,7 +146,7 @@ bool SEASON3B::CNewUIMainFrameWindow::Create(CNewUIManager* pNewUIMng, CNewUI3DR
     m_pNewUIMng->AddUIObj(SEASON3B::INTERFACE_MAINFRAME, this);
 
     m_pNewUI3DRenderMng = pNewUI3DRenderMng;
-    m_pNewUI3DRenderMng->Add3DRenderObj(this, ITEMHOTKEYNUMBER_CAMERA_Z_ORDER);
+    m_pNewUI3DRenderMng->Add3DRenderObj(this, ITEMHOTKEY_CAMERA_Z_ORDER);
 
     LoadImages();
 
@@ -201,6 +208,9 @@ void SEASON3B::CNewUIMainFrameWindow::SetButtonInfo()
 
 void SEASON3B::CNewUIMainFrameWindow::Release()
 {
+    m_heartbeatGate.Reset();
+    UnloadImages();
+
     if (m_pNewUI3DRenderMng)
     {
         m_pNewUI3DRenderMng->Remove3DRenderObj(this);
@@ -209,7 +219,6 @@ void SEASON3B::CNewUIMainFrameWindow::Release()
 
     if (m_pNewUIMng)
     {
-        UnloadImages();
         m_pNewUIMng->RemoveUIObj(this);
         m_pNewUIMng = NULL;
     }
@@ -224,15 +233,9 @@ bool SEASON3B::CNewUIMainFrameWindow::Render()
 
     RenderFrame();
 
-    if (m_pNewUI3DRenderMng)
-    {
-        m_pNewUI3DRenderMng->RenderUI2DEffect(ITEMHOTKEYNUMBER_CAMERA_Z_ORDER, UI2DEffectCallback, this, 0, 0);
-    }
+    m_pNewUI3DRenderMng->RenderUI2DEffect(ITEMHOTKEY_CAMERA_Z_ORDER, UI2DEffectCallback, this, 0, 0);
 
-    if (g_pSkillList)
-    {
-        g_pSkillList->RenderCurrentSkillAndHotSkillList();
-    }
+    g_pSkillList->RenderCurrentSkillAndHotSkillList();
 
     EnableAlphaTest();
     RenderLifeMana();
@@ -240,6 +243,7 @@ bool SEASON3B::CNewUIMainFrameWindow::Render()
     RenderGuageAG();
     RenderButtons();
     RenderExperience();
+
     DisableAlphaBlend();
 
     return true;
@@ -311,6 +315,8 @@ bool SEASON3B::CNewUIMainFrameWindow::Update()
             m_dwGetExp        = 0;
         }
     }
+
+    UpdateLowLifeHeartbeat();
 
     return true;
 }
@@ -412,13 +418,12 @@ bool SEASON3B::CNewUIItemHotKey::UseSlot(int slot)
             }
             else
             {
-                SendManualRequestUse(iIndex, 0);
+                SendRequestUse(iIndex, 0);
             }
         }
         else
-
         {
-            SendManualRequestUse(iIndex, 0);
+            SendRequestUse(iIndex, 0);
         }
         return true;
     }

@@ -85,6 +85,7 @@ public:
 private:
     struct Finger;
     enum class Mode;
+    enum class MultiAxis : std::uint8_t;
 
     Finger*              Find(std::int64_t fingerId);
     const Finger*        Find(std::int64_t fingerId) const;
@@ -128,8 +129,17 @@ private:
         Suppressed,
     };
 
+    enum class MultiAxis : std::uint8_t
+    {
+        None,
+        Pinch,
+        HorizontalPan,
+        VerticalPan,
+    };
+
     Finger        m_fingers[MaxFingers]{};
     Mode          m_mode{Mode::Idle};
+    MultiAxis     m_multiAxis{MultiAxis::None};
     float         m_anchorX{};
     float         m_anchorY{};
     float         m_anchorDistance{};
@@ -138,6 +148,7 @@ private:
     float         m_scaleX{1.f};
     float         m_scaleY{1.f};
     std::uint64_t m_multiMoveSince{};
+    std::uint8_t  m_multiBatchMoves{};
     bool          m_multiMovePending{};
     std::uint64_t m_lastRightTapAtMs{};
     float         m_lastRightTapX{};

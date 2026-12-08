@@ -17,6 +17,7 @@
 #include "Core/Enums/GlobalEnums_1.h"
 #include "Render/Textures/ZzzTexture.h"
 #include "UI/NewUI/NewUI3DRenderMng.h"
+#include "UI/NewUI/HUD/LowLifeHeartbeatGate.h"
 #include "UI/NewUI/Widgets/NewUIButton.h"
 
 namespace SEASON3B
@@ -277,6 +278,7 @@ private:
 
     void RenderFrame();
     void RenderLifeMana();
+    void UpdateLowLifeHeartbeat();
     void RenderGuageAG();
     void RenderGuageSD();
     void RenderExperience();
@@ -315,7 +317,8 @@ private:
     CNewUIButton m_BtnFriend;
     CNewUIButton m_BtnWindow;
 
-    bool m_bButtonBlink;
+    bool                         m_bButtonBlink;
+    UI::HUD::LowLifeHeartbeatGate m_heartbeatGate;
 };
 }
 

@@ -25,6 +25,18 @@ enum class HapticEvent
 
 enum class HapticSurface { Controller, Handset };
 
+enum class HapticMotorLayout : std::uint8_t
+{
+    DualMotor,
+    SingleMotor,
+};
+
+struct HapticDrive
+{
+    std::uint16_t low  = 0;
+    std::uint16_t high = 0;
+};
+
 struct HapticPulse
 {
     float         lowFrequency  = 0.0f;
@@ -60,13 +72,17 @@ struct HapticSettings
     bool combatEnabled      = true;
     bool uiEnabled          = true;
     bool transactionEnabled = true;
+    bool singleMotor        = false;
 };
+
+HapticDrive ResolveMotorDrive(float lowFrequency, float highFrequency, int intensityPercent, HapticMotorLayout layout);
 
 class IHapticOutput
 {
 public:
     virtual ~IHapticOutput()                                                                             = default;
-    virtual bool SupportsRumble() const                                                                  = 0;
+    virtual bool              SupportsRumble() const                                                     = 0;
+    virtual HapticMotorLayout GetMotorLayout() const { return HapticMotorLayout::DualMotor; }
     virtual void Play(std::uint16_t lowFrequency, std::uint16_t highFrequency, std::uint32_t durationMs) = 0;
     virtual void Stop()                                                                                  = 0;
 };
@@ -94,6 +110,7 @@ private:
     bool AdmitController(const ControllerPhrase& phrase, double nowMs, bool landmark, bool bypassCategory);
     bool ReadyForController() const;
     bool CanRepeat(const ControllerPhrase& phrase, double nowMs) const;
+    HapticMotorLayout EffectiveMotorLayout() const;
     void UpdateController(double nowMs);
     void EndOutput();
 
@@ -127,8 +144,7 @@ private:
     static std::uint32_t RateLimitMs(HapticEvent event);
 
     IHapticOutput&                          m_output;
-    HapticSettings                          m_settings;
-    std::vector<ScheduledPulse>             m_pulses;
+    HapticSettings                          m_settings;\n    std::vector<ScheduledPulse>             m_pulses;
     std::unordered_map<std::uint32_t, double> m_lastPublished;
     std::uint16_t                           m_lastLow                = 0;
     std::uint16_t                           m_lastHigh               = 0;

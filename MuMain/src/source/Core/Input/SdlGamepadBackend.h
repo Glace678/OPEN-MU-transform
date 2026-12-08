@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "Core/Haptics/Haptics.h"
 #include "Core/Input/GamepadTypes.h"
@@ -32,8 +32,10 @@ public:
     SDL_JoystickID    GetActiveDeviceId() const { return m_activeDeviceId; }
     SDL_Gamepad*      GetActiveGamepad() const { return m_gamepad; }
     GamepadIconFamily GetIconFamily() const;
+    void              SetSingleMotorFallback(bool singleMotor) { m_singleMotorFallback = singleMotor; }
 
-    bool SupportsRumble() const override;
+    bool                             SupportsRumble() const override;
+    Core::Haptics::HapticMotorLayout GetMotorLayout() const override;
     void Play(std::uint16_t lowFrequency, std::uint16_t highFrequency, std::uint32_t durationMs) override;
     void Stop() override;
 
@@ -58,6 +60,7 @@ private:
 
     SDL_Gamepad* m_gamepad = nullptr;
     bool m_rumbleFaulted = false; // Property advertised but runtime rejected it; reset on next device.
+    bool m_singleMotorFallback = false;
 #if MU_PLATFORM_MOBILE
     // Declared for every mobile target (Android, HarmonyOS, iOS) which the implementation's
     // MU_PLATFORM_MOBILE branch initializes.

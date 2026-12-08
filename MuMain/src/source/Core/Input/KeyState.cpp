@@ -1,17 +1,26 @@
+#include "stdafx.h"
 #include "Core/Input/KeyState.h"
-#include "Core/Platform/WinCompat.h"
 
 #include <SDL3/SDL.h>
 #include <array>
+#include <cstdint>
 
 namespace Core::Input
 {
 namespace
 {
+enum class TouchPressLatch : std::uint8_t
+{
+    Idle,
+    Armed,
+    Sampled,
+    GraceFrame,
+};
+
 std::array<bool, 256>                g_virtualKeys{};
 std::array<bool, SDL_SCANCODE_COUNT> g_keyboardPresses{};
 std::array<bool, 2>                  g_touchMouseButtons{};
-std::array<bool, 2>                  g_touchMousePresses{};
+std::array<TouchPressLatch, 2>       g_touchMouseLatches{};
 
 int TouchButtonIndex(int virtualKey)
 {
@@ -204,14 +213,24 @@ void SetTouchMouseButtonDown(int virtualKey, bool down)
     if (index < 0)
         return;
     if (down && !g_touchMouseButtons[index])
-        g_touchMousePresses[index] = true;
+        g_touchMouseLatches[index] = TouchPressLatch::Armed;
     g_touchMouseButtons[index] = down;
 }
 
 bool IsTouchMouseButtonDown(int virtualKey)
 {
     const int index = TouchButtonIndex(virtualKey);
-    return index >= 0 && (g_touchMouseButtons[index] || g_touchMousePresses[index]);
+    if (index < 0)
+        return false;
+    auto& latch = g_touchMouseLatches[index];
+    if (latch == TouchPressLatch::Armed)
+    {
+        latch = TouchPressLatch::Sampled;
+        return true;
+    }
+    if (latch == TouchPressLatch::Sampled || latch == TouchPressLatch::GraceFrame)
+        return true;
+    return g_touchMouseButtons[index];
 }
 
 void CancelTouchMouseButton(int virtualKey)
@@ -220,17 +239,24 @@ void CancelTouchMouseButton(int virtualKey)
     if (index < 0)
         return;
     g_touchMouseButtons[index] = false;
-    g_touchMousePresses[index] = false;
+    g_touchMouseLatches[index] = TouchPressLatch::Idle;
 }
 
 void ClearTouchMousePresses()
 {
-    g_touchMousePresses.fill(false);
+    for (std::size_t i = 0; i < g_touchMouseLatches.size(); ++i)
+    {
+        auto& latch = g_touchMouseLatches[i];
+        if (latch == TouchPressLatch::Armed && !g_touchMouseButtons[i])
+            latch = TouchPressLatch::GraceFrame;
+        else
+            latch = TouchPressLatch::Idle;
+    }
 }
 
 void ResetTouchMouseButtons()
 {
     g_touchMouseButtons.fill(false);
-    ClearTouchMousePresses();
+    g_touchMouseLatches.fill(TouchPressLatch::Idle);
 }
 }

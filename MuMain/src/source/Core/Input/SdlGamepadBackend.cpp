@@ -1,11 +1,11 @@
-﻿#include "Core/Input/SdlGamepadBackend.h"
+#include "Core/Input/SdlGamepadBackend.h"
 #include "Core/Platform/PlatformDetect.h"
 
 #ifdef MU_ENABLE_VIRTUAL_GAMEPAD_TESTS
 #ifdef _WIN32
 #include <windows.h>
 #else
-#include "Core/Platform/WinIni.h"
+#include "Core/Platform/WinCompat.h"
 #endif
 #endif
 
@@ -280,8 +280,33 @@ bool SdlGamepadBackend::SupportsRumble() const
 #endif
 }
 
+Core::Haptics::HapticMotorLayout SdlGamepadBackend::GetMotorLayout() const
+{
+    if (m_singleMotorFallback)
+        return Core::Haptics::HapticMotorLayout::SingleMotor;
+#if MU_PLATFORM_MOBILE
+    if (m_gamepad == nullptr && m_systemHaptic != nullptr)
+        return Core::Haptics::HapticMotorLayout::SingleMotor;
+#else
+    if (m_gamepad != nullptr)
+    {
+        const auto type = SDL_GetGamepadType(m_gamepad);
+        if (type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT ||
+            type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT)
+            return Core::Haptics::HapticMotorLayout::SingleMotor;
+    }
+#endif
+    return Core::Haptics::HapticMotorLayout::DualMotor;
+}
+
 void SdlGamepadBackend::Play(std::uint16_t lowFrequency, std::uint16_t highFrequency, std::uint32_t durationMs)
 {
+    if (GetMotorLayout() == Core::Haptics::HapticMotorLayout::SingleMotor)
+    {
+        const auto folded = (std::max)(lowFrequency, highFrequency);
+        lowFrequency      = folded;
+        highFrequency     = folded;
+    }
     if (m_gamepad && !m_rumbleFaulted)
     {
         if (!SDL_RumbleGamepad(m_gamepad, lowFrequency, highFrequency, durationMs))
@@ -296,7 +321,7 @@ void SdlGamepadBackend::Play(std::uint16_t lowFrequency, std::uint16_t highFrequ
 #if MU_PLATFORM_MOBILE
     if (m_systemHaptic != nullptr)
     {
-        const float strength = std::max(lowFrequency, highFrequency) / 65535.0f;
+        const float strength = (std::max)(lowFrequency, highFrequency) / 65535.0f;
         SDL_PlayHapticRumble(m_systemHaptic, strength, durationMs);
     }
 #endif

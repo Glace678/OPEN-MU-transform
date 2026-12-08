@@ -17,6 +17,9 @@ constexpr double        EarlyCueDelayMs = 22;
 constexpr double        EarlyCueExpiryMs = 85;
 constexpr double        BossLevelPairMs = 36;
 constexpr double        RegularBudgetRefill = .19;
+constexpr float         SingleMotorSecondaryFold = 0.25f;
+constexpr float         SingleMotorSpinUpCap = 0.26f;
+constexpr float         SingleMotorSpinUpRatio = 0.65f;
 
 bool IsEarlyCue(HapticEvent event)
 {
@@ -122,6 +125,29 @@ std::uint16_t ToMotorValue(float strength, float intensity)
 }
 }
 
+HapticDrive ResolveMotorDrive(float lowFrequency, float highFrequency, int intensityPercent, HapticMotorLayout layout)
+{
+    const int clampedPercent = std::clamp(intensityPercent, 0, 100);
+    if (clampedPercent <= 0)
+        return {};
+    const float intensity = clampedPercent / 100.0f;
+    if (layout == HapticMotorLayout::DualMotor)
+        return {ToMotorValue(lowFrequency, intensity), ToMotorValue(highFrequency, intensity)};
+
+    const float low = std::isfinite(lowFrequency) ? std::clamp(lowFrequency, 0.0f, MaximumStrength) : 0.0f;
+    const float high = std::isfinite(highFrequency) ? std::clamp(highFrequency, 0.0f, MaximumStrength) : 0.0f;
+    const float peak = (std::max)(low, high);
+    if (peak <= 0.0f)
+        return {};
+    const float minor = (std::min)(low, high);
+    const float folded = std::clamp(peak + SingleMotorSecondaryFold * minor, 0.0f, MaximumStrength);
+    const float floor = (std::min)(SingleMotorSpinUpCap, intensity * SingleMotorSpinUpRatio);
+    const float ceiling = (std::max)(floor, intensity);
+    const float driven = (std::max)(folded * intensity, floor + (ceiling - floor) * folded);
+    const auto value = ToMotorValue(driven, 1.0f);
+    return {value, value};
+}
+
 HapticScheduler::HapticScheduler(IHapticOutput& output, HapticSurface surface) : m_surface(surface), m_output(output) {}
 
 void HapticScheduler::SetSettings(const HapticSettings& settings)
@@ -136,6 +162,11 @@ void HapticScheduler::SetSettings(const HapticSettings& settings)
     {
         Stop();
     }
+}
+
+HapticMotorLayout HapticScheduler::EffectiveMotorLayout() const
+{
+    return m_settings.singleMotor ? HapticMotorLayout::SingleMotor : m_output.GetMotorLayout();
 }
 
 bool HapticScheduler::Publish(HapticEvent event, double nowMs)
@@ -276,19 +307,18 @@ void HapticScheduler::UpdateHandset(double nowMs)
         considerChangeAt(pulse.endsAtMs);
     }
 
-    const float         intensity = m_settings.intensityPercent / 100.0f;
-    const std::uint16_t lowValue  = ToMotorValue(low, intensity);
-    const std::uint16_t highValue = ToMotorValue(high, intensity);
-    const double remainingMs      = std::isfinite(nextChangeMs) ? std::max(1.0, std::ceil(nextChangeMs - nowMs)) : 1.0;
-    if (m_outputActive && lowValue == m_lastLow && highValue == m_lastHigh && m_outputScheduledUntilMs >= nextChangeMs)
+    const auto drive = ResolveMotorDrive(low, high, m_settings.intensityPercent, EffectiveMotorLayout());
+    const double remainingMs = std::isfinite(nextChangeMs) ? std::max(1.0, std::ceil(nextChangeMs - nowMs)) : 1.0;
+    if (m_outputActive && drive.low == m_lastLow && drive.high == m_lastHigh &&
+        m_outputScheduledUntilMs >= nextChangeMs)
     {
         return;
     }
 
-    m_output.Play(lowValue, highValue, static_cast<std::uint32_t>(remainingMs));
+    m_output.Play(drive.low, drive.high, static_cast<std::uint32_t>(remainingMs));
     m_outputActive           = true;
-    m_lastLow                = lowValue;
-    m_lastHigh               = highValue;
+    m_lastLow                = drive.low;
+    m_lastHigh               = drive.high;
     m_outputScheduledUntilMs = nowMs + remainingMs;
 }
 
@@ -474,14 +504,14 @@ void HapticScheduler::UpdateController(double nowMs)
                 EndOutput();
                 return;
             }
-            const float intensity = m_settings.intensityPercent / 100.0f;
-            const auto low = ToMotorValue(pulse.lowFrequency, intensity);
-            const auto high = ToMotorValue(pulse.highFrequency, intensity);
-            if (!m_outputActive || low != m_lastLow || high != m_lastHigh || end != m_outputScheduledUntilMs)
+            const auto drive = ResolveMotorDrive(pulse.lowFrequency, pulse.highFrequency, m_settings.intensityPercent,
+                                                 EffectiveMotorLayout());
+            if (!m_outputActive || drive.low != m_lastLow || drive.high != m_lastHigh ||
+                end != m_outputScheduledUntilMs)
             {
-                m_output.Play(low, high, static_cast<std::uint32_t>(std::ceil(end - nowMs)));
-                m_lastLow = low;
-                m_lastHigh = high;
+                m_output.Play(drive.low, drive.high, static_cast<std::uint32_t>(std::ceil(end - nowMs)));
+                m_lastLow = drive.low;
+                m_lastHigh = drive.high;
                 m_outputScheduledUntilMs = end;
                 m_outputActive = true;
             }

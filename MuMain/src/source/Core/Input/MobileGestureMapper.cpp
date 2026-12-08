@@ -8,16 +8,19 @@ namespace Core::Input
 {
 namespace
 {
-constexpr std::uint64_t TapDurationMs     = 300;
-constexpr std::uint64_t DoubleTapWindowMs = 330;
-constexpr float         TapTravel         = 0.04f;
-constexpr float         DoubleTapDistance = 0.065f;
-constexpr float         SwipeStep         = 0.075f;
-constexpr float         PinchStep         = 0.055f;
-constexpr float         ThreeFingerSwipe  = 0.12f;
+constexpr std::uint64_t TapDurationMs       = 300;
+constexpr std::uint64_t DoubleTapWindowMs   = 330;
+constexpr float         TapTravel           = 0.04f;
+constexpr float         DoubleTapDistance   = 0.065f;
+constexpr float         SwipeStep           = 0.075f;
+constexpr float         PinchStep           = 0.055f;
+constexpr float         ThreeFingerSwipe    = 0.12f;
+constexpr float         PinchDominance      = 1.35f;
+constexpr float         PanAxisDominance    = 1.25f;
+constexpr float         AxisBreakoutRatio   = 1.50f;
 
 // Finger-motion events arrive one finger at a time, even for a simultaneous pan.
-constexpr std::uint64_t PairWindowMs = 24;
+constexpr std::uint64_t PairWindowMs = 28;
 }
 
 MobileGestureMapper::Finger* MobileGestureMapper::Find(std::int64_t fingerId)
@@ -124,11 +127,15 @@ void MobileGestureMapper::StartMultiGesture()
     }
     if (first == nullptr || second == nullptr)
         return;
-    m_anchorX        = (first->x + second->x) * 0.5f;
-    m_anchorY        = (first->y + second->y) * 0.5f;
-    m_anchorDistance = Travel(second->x - first->x, second->y - first->y);
+    m_anchorX          = (first->x + second->x) * 0.5f;
+    m_anchorY          = (first->y + second->y) * 0.5f;
+    m_anchorDistance   = Travel(second->x - first->x, second->y - first->y);
+    m_multiAxis        = MultiAxis::None;
+    m_multiBatchMoves  = 0;
     m_multiMovePending = false;
-    m_mode           = Mode::Multi;
+    for (auto& f : m_fingers)
+        f.movedInBatch = false;
+    m_mode = Mode::Multi;
 }
 
 void MobileGestureMapper::StartThreeFingerGesture()
@@ -146,9 +153,9 @@ void MobileGestureMapper::StartThreeFingerGesture()
     }
     if (count == 0)
         return;
-    m_threeStartX     = x / static_cast<float>(count);
-    m_threeStartY     = y / static_cast<float>(count);
-    m_mode            = Mode::Three;
+    m_threeStartX = x / static_cast<float>(count);
+    m_threeStartY = y / static_cast<float>(count);
+    m_mode        = Mode::Three;
 }
 
 MobileGestureActions MobileGestureMapper::Handle(const TouchSample& sample)
@@ -204,9 +211,9 @@ MobileGestureActions MobileGestureMapper::HandleDown(const TouchSample& sample)
     if (count == 1)
     {
         actions.push_back({MobileGestureActionType::PointerMove, x, y});
-        m_capturedSequence     = m_captureNextContact;
-        m_captureNextContact   = false;
-        m_sequenceAllowsWorld  = m_worldGesturesEnabled && !m_capturedSequence;
+        m_capturedSequence    = m_captureNextContact;
+        m_captureNextContact  = false;
+        m_sequenceAllowsWorld = m_worldGesturesEnabled && !m_capturedSequence;
         if (m_capturedSequence)
         {
             m_mode = Mode::Captured;
@@ -248,20 +255,25 @@ MobileGestureActions MobileGestureMapper::HandleMove(Finger& finger, std::uint64
     else if (m_mode == Mode::Multi && m_sequenceAllowsWorld)
     {
         finger.movedInBatch = true;
+        if (m_multiBatchMoves < 255)
+            ++m_multiBatchMoves;
         if (!m_multiMovePending)
         {
-            m_multiMoveSince = nowMs;
+            m_multiMoveSince   = nowMs;
             m_multiMovePending = true;
         }
         // Do not mistake the first half of a two-finger pan for a pinch.
-        // A real pinch with one stationary finger can still advance after the grace period.
+        // A real pinch with one stationary finger advances once sustained across samples.
         const bool bothMoved = std::all_of(std::begin(m_fingers), std::end(m_fingers),
             [](const Finger& f) { return !f.active || f.movedInBatch; });
-        if (bothMoved || (nowMs >= m_multiMoveSince && nowMs - m_multiMoveSince >= PairWindowMs))
+        const bool singleFingerSustained =
+            m_multiBatchMoves >= 2 && nowMs >= m_multiMoveSince && nowMs - m_multiMoveSince >= PairWindowMs;
+        if (bothMoved || singleFingerSustained)
         {
             AppendMultiGestureAction(actions);
             for (auto& f : m_fingers)
                 f.movedInBatch = false;
+            m_multiBatchMoves  = 0;
             m_multiMovePending = false;
         }
     }
@@ -298,7 +310,12 @@ MobileGestureActions MobileGestureMapper::HandleUp(Finger& finger, const TouchSa
         }
     }
     else if (m_mode == Mode::Multi && m_sequenceAllowsWorld)
-        AppendMultiGestureAction(actions); // include the final (possibly coalesced) position
+    {
+        const bool bothMoved = std::all_of(std::begin(m_fingers), std::end(m_fingers),
+            [](const Finger& f) { return !f.active || f.movedInBatch; });
+        if (!m_multiMovePending || bothMoved || m_multiAxis != MultiAxis::None)
+            AppendMultiGestureAction(actions);
+    }
     else if (m_mode == Mode::Three && m_sequenceAllowsWorld)
         AppendThreeFingerAction(actions); // compare centroids only while the same three contacts exist
 
@@ -306,6 +323,7 @@ MobileGestureActions MobileGestureMapper::HandleUp(Finger& finger, const TouchSa
     if (ActiveCount() == 0)
     {
         m_mode             = Mode::Idle;
+        m_multiAxis        = MultiAxis::None;
         m_capturedSequence = false;
     }
     else
@@ -338,29 +356,52 @@ void MobileGestureMapper::AppendMultiGestureAction(MobileGestureActions& actions
     const float pinch    = distance - m_anchorDistance;
     const float dx       = (centerX - m_anchorX) * m_scaleX;
     const float dy       = (centerY - m_anchorY) * m_scaleY;
+    const float absPinch = std::abs(pinch);
+    const float absDx    = std::abs(dx);
+    const float absDy    = std::abs(dy);
+    const float pan      = std::hypot(dx, dy);
 
-    if (std::abs(pinch) >= PinchStep && std::hypot(dx, dy) <= PinchStep)
+    const bool canPinch = absPinch >= PinchStep &&
+                          (m_multiAxis == MultiAxis::Pinch ? pan <= absPinch * AxisBreakoutRatio
+                                                           : absPinch >= pan * PinchDominance) &&
+                          (m_multiAxis == MultiAxis::None || m_multiAxis == MultiAxis::Pinch ||
+                           absPinch > (std::max)(absDx, absDy) * AxisBreakoutRatio);
+    const bool canHorizontal = absDx >= SwipeStep &&
+                               (m_multiAxis == MultiAxis::HorizontalPan ? absDy <= absDx * AxisBreakoutRatio
+                                                                        : absDx >= absDy * PanAxisDominance && absDx > absPinch) &&
+                               (m_multiAxis != MultiAxis::VerticalPan || absDx > absDy * AxisBreakoutRatio) &&
+                               (m_multiAxis != MultiAxis::Pinch || absDx > absPinch * AxisBreakoutRatio);
+    const bool canVertical = absDy >= SwipeStep &&
+                             (m_multiAxis == MultiAxis::VerticalPan ? absDx <= absDy * AxisBreakoutRatio
+                                                                    : absDy >= absDx * PanAxisDominance) &&
+                             (m_multiAxis != MultiAxis::HorizontalPan || absDy > absDx * AxisBreakoutRatio) &&
+                             (m_multiAxis != MultiAxis::Pinch || absDy > absPinch * AxisBreakoutRatio);
+
+    if (canPinch)
     {
+        m_multiAxis = MultiAxis::Pinch;
         actions.push_back(
             {pinch > 0 ? MobileGestureActionType::ZoomIn : MobileGestureActionType::ZoomOut, centerX, centerY});
         m_anchorDistance = distance;
         m_anchorX        = centerX;
         m_anchorY        = centerY;
     }
-    else if (std::abs(dx) >= SwipeStep && std::abs(dx) > std::abs(dy))
+    else if (canHorizontal)
     {
+        m_multiAxis = MultiAxis::HorizontalPan;
         actions.push_back(
             {dx > 0 ? MobileGestureActionType::NextSkill : MobileGestureActionType::PreviousSkill, centerX, centerY});
-        m_anchorX = centerX;
-        m_anchorY = centerY;
+        m_anchorX        = centerX;
+        m_anchorY        = centerY;
         m_anchorDistance = distance;
     }
-    else if (std::abs(dy) >= SwipeStep)
+    else if (canVertical)
     {
+        m_multiAxis = MultiAxis::VerticalPan;
         actions.push_back(
             {dy < 0 ? MobileGestureActionType::ZoomIn : MobileGestureActionType::ZoomOut, centerX, centerY});
-        m_anchorX = centerX;
-        m_anchorY = centerY;
+        m_anchorX        = centerX;
+        m_anchorY        = centerY;
         m_anchorDistance = distance;
     }
 }
@@ -409,13 +450,15 @@ void MobileGestureMapper::Reset()
 {
     for (auto& finger : m_fingers)
         finger = {};
-    m_mode    = Mode::Idle;
-    m_anchorX = m_anchorY = m_anchorDistance = 0.0f;
-    m_threeStartX = m_threeStartY = 0.0f;
-    m_multiMovePending            = false;
-    m_sequenceAllowsWorld         = false;
-    m_captureNextContact          = false;
-    m_capturedSequence            = false;
-    m_lastRightTapAtMs            = 0;
+    m_mode                = Mode::Idle;
+    m_multiAxis           = MultiAxis::None;
+    m_anchorX             = m_anchorY = m_anchorDistance = 0.0f;
+    m_threeStartX         = m_threeStartY = 0.0f;
+    m_multiBatchMoves     = 0;
+    m_multiMovePending    = false;
+    m_sequenceAllowsWorld = false;
+    m_captureNextContact  = false;
+    m_capturedSequence    = false;
+    m_lastRightTapAtMs    = 0;
 }
 }

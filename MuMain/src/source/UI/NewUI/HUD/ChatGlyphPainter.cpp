@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "UI/NewUI/HUD/ChatGlyphPainter.h"
 
+#include "Render/Core/ImmediateRenderer.h"
 #include "Render/RHI/RHI.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Render/Textures/ZzzTexture.h"
@@ -54,6 +55,7 @@ void DrawTextureSlice(const BITMAP_t& atlas, const ChatGlyphSlice& slice, int of
         return;
 
     const auto* pixels = slice.rgba.data() + std::size_t(offset) * slice.width * 4u;
+    IR::Flush(IR::FlushCause::Texture);
     RHI::UpdateTexture(RHI::TextureHandle{atlas.TextureNumber}, 0, 0, slice.width, height, pixels);
     const float u = (clippedX - x) / atlas.Width;
     const float v = (clippedY - y) / atlas.Height;
@@ -118,6 +120,7 @@ void DrawCachedChatRow(const ChatRow& row, ChatRect bounds)
     const float y = std::round(bounds.y * g_fScreenRate_y +
                                (bounds.height * g_fScreenRate_y - row.glyphs->height) * .5f);
     DrawGlyphRun(*atlas, *row.glyphs, x, y);
+    IR::Flush(IR::FlushCause::Texture);
     glColor4f(1.f, 1.f, 1.f, 1.f);
 }
 }
