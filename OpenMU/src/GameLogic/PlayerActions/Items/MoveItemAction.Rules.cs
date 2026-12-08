@@ -1,4 +1,4 @@
-// <copyright file="MoveItemAction.cs" company="MUnique">
+// <copyright file="MoveItemAction.Rules.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -19,8 +19,13 @@ public partial class MoveItemAction
     private static bool IsPlainQuiver(Item item) =>
         !item.HasSkill && item.SocketCount == 0 && item.ItemOptions.Count == 0 && item.ItemSetGroups.Count == 0;
 
-    private async ValueTask<Movement> CanMoveAsync(Player player, Item item, byte toSlot, byte fromSlot,
-        StorageInfo? toStorage, StorageInfo? fromStorage)
+    private async ValueTask<Movement> CanMoveAsync(
+        Player player,
+        Item item,
+        byte toSlot,
+        byte fromSlot,
+        StorageInfo? toStorage,
+        StorageInfo? fromStorage)
     {
         if (toStorage is null || fromStorage is null)
         {
@@ -48,7 +53,12 @@ public partial class MoveItemAction
         return this.ItemFitsAtNewLocation(player, item, toSlot, fromSlot, toStorage, fromStorage);
     }
 
-    private Movement ItemFitsAtNewLocation(Player player, Item item, byte toSlot, byte fromSlot, StorageInfo toStorage,
+    private Movement ItemFitsAtNewLocation(
+        Player player,
+        Item item,
+        byte toSlot,
+        byte fromSlot,
+        StorageInfo toStorage,
         StorageInfo fromStorage)
     {
         var targetItem = toStorage.Storage.GetItem(toSlot);
@@ -165,7 +175,11 @@ public partial class MoveItemAction
         return true;
     }
 
-    private async ValueTask<Movement> EquipAsync(Player player, Item item, byte toSlot, byte fromSlot,
+    private async ValueTask<Movement> EquipAsync(
+        Player player,
+        Item item,
+        byte toSlot,
+        byte fromSlot,
         StorageInfo source)
     {
         var storage = player.Inventory!;
@@ -202,5 +216,4 @@ public partial class MoveItemAction
 
         return itemDefinition.ConflictsWithEquippedHands(storage, toSlot) ? Movement.None : Movement.Normal;
     }
-
 }

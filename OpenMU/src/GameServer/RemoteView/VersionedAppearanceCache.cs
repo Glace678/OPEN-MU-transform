@@ -1,3 +1,7 @@
+// <copyright file="VersionedAppearanceCache.cs" company="MUnique">
+// Licensed under the MIT License. See LICENSE file in the project root for full license information.
+// </copyright>
+
 // One weak entry per appearance and wire format. An entry subscribes before its first encode.
 // Cache hits copy immutable bytes; a completed change event is a barrier against stale publication.
 namespace MUnique.OpenMU.GameServer.RemoteView;
@@ -20,8 +24,13 @@ internal sealed class VersionedAppearanceCache
         }
     }
 
-    internal void Write<T>(T serializer, Span<byte> target, IAppearanceData appearance, bool cached,
-        int size, Encode<T> encode)
+    internal void Write<T>(
+        T serializer,
+        Span<byte> target,
+        IAppearanceData appearance,
+        bool cached,
+        int size,
+        Encode<T> encode)
     {
         if (target.Length < size)
         {
@@ -101,7 +110,6 @@ internal sealed class VersionedAppearanceCache
         }
     }
 }
-
 
 // The twelve playable equipment slots are scanned once per cache miss, in managed stack slots (no temporary array).
 [InlineArray(Count)]

@@ -1,3 +1,7 @@
+// <copyright file="CharacterScopeFrames.cs" company="MUnique">
+// Licensed under the MIT License. See LICENSE file in the project root for full license information.
+// </copyright>
+
 // Season 6 variable-length records are written in one linear pass, without rescanning earlier effect counts.
 // Transformed and normal records use different opcodes; keep adjacent wire-compatible runs in input order.
 namespace MUnique.OpenMU.GameServer.RemoteView.World;
@@ -13,20 +17,9 @@ internal static class CharacterScopeFrames
     private const int HeaderBytes = 5;
     private const int StandardAppearanceBytes = 18;
 
-    internal readonly record struct Row(Player Source, DataModel.Entities.Character Character, ushort Skin,
-        IList<MagicEffect> Effects)
-    {
-        internal int EffectCount => Math.Min(byte.MaxValue, this.Effects.Count);
-
-        internal int Size(int appearanceBytes) => this.Skin == 0
-            ? AddCharactersToScopeRef.CharacterDataRef.GetRequiredSize(this.EffectCount)
-            : AddTransformedCharactersToScopeRef.CharacterDataRef.GetRequiredSize(this.EffectCount)
-                + appearanceBytes - StandardAppearanceBytes;
-    }
-
     internal static async ValueTask SendAsync(RemotePlayer viewer, IReadOnlyList<Row> rows, bool fresh)
     {
-        if (viewer.Connection is not { } connection || rows.Count == 0)
+        if (viewer.Connection is not { Connected: true } connection || rows.Count == 0)
         {
             return;
         }
@@ -64,7 +57,11 @@ internal static class CharacterScopeFrames
         }
     }
 
-    private static int Write(IConnection connection, IReadOnlyList<Row> rows, int first, int count,
+    private static int Write(
+        IConnection connection,
+        IReadOnlyList<Row> rows,
+        int first,
+        int count,
         (RemotePlayer Viewer, bool Fresh, int Bytes, bool Transformed) state)
     {
         var frame = connection.Output.GetSpan(state.Bytes)[..state.Bytes];
@@ -143,5 +140,19 @@ internal static class CharacterScopeFrames
         {
             tail[appearanceBytes + 1 + i] = (byte)row.Effects[i].Id;
         }
+    }
+
+    internal readonly record struct Row(
+        Player Source,
+        DataModel.Entities.Character Character,
+        ushort Skin,
+        IList<MagicEffect> Effects)
+    {
+        internal int EffectCount => Math.Min(byte.MaxValue, this.Effects.Count);
+
+        internal int Size(int appearanceBytes) => this.Skin == 0
+            ? AddCharactersToScopeRef.CharacterDataRef.GetRequiredSize(this.EffectCount)
+            : AddTransformedCharactersToScopeRef.CharacterDataRef.GetRequiredSize(this.EffectCount)
+                + appearanceBytes - StandardAppearanceBytes;
     }
 }

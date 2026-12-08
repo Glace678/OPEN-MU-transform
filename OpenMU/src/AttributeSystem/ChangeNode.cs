@@ -1,4 +1,4 @@
-﻿// <copyright file="ChangeNode.cs" company="MUnique">
+// <copyright file="ChangeNode.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -74,7 +74,7 @@ internal sealed class ChangeNode(IElement owner, Action? invalidate = null, IEle
     {
         if (AttributeUpdate.Current is { } update)
         {
-            update.Capture(this);
+            update.NotifyChanged(this);
             return;
         }
 

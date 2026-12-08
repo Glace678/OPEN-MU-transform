@@ -1,17 +1,23 @@
-﻿// <copyright file="AttributeTable.cs" company="MUnique">
+// <copyright file="AttributeTable.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
-// 角色的属性表只增不删。热读直接寻址；写者串行登记并发布数组，超额自定义定义按 GUID 回退。
+// 角色的属性表只增不删。二级分页按需分配；超额自定义定义通过不可变快照无锁回退。
 namespace MUnique.OpenMU.AttributeSystem;
 
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Threading;
 
 internal sealed class AttributeTable
 {
+    private const int PageBits = 6;
+    private const int PageSize = 1 << PageBits;
+    private const int PageMask = PageSize - 1;
+
     private readonly Dictionary<Guid, IAttribute> _byId = new();
-    private IAttribute?[] _slots = [];
+    private IAttribute?[]?[] _pages = [];
+    private Dictionary<Guid, IAttribute>? _overflow;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal IAttribute? Find(AttributeDefinition? definition)
@@ -69,8 +75,15 @@ internal sealed class AttributeTable
 
     private IAttribute? ReadSlot(int slot)
     {
-        var slots = Volatile.Read(ref this._slots);
-        return (uint)slot < (uint)slots.Length ? Volatile.Read(ref slots[slot]) : null;
+        var pages = Volatile.Read(ref this._pages);
+        var pageIndex = slot >> PageBits;
+        if ((uint)pageIndex >= (uint)pages.Length)
+        {
+            return null;
+        }
+
+        var page = Volatile.Read(ref pages[pageIndex]);
+        return page is null ? null : Volatile.Read(ref page[slot & PageMask]);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -82,10 +95,8 @@ internal sealed class AttributeTable
             return this.ReadSlot(slot);
         }
 
-        lock (this._byId)
-        {
-            return this._byId.GetValueOrDefault(identity.Id);
-        }
+        var overflow = Volatile.Read(ref this._overflow);
+        return overflow is not null && overflow.TryGetValue(identity.Id, out var found) ? found : null;
     }
 
     private void Insert(AttributeIdentity identity, IAttribute attribute)
@@ -94,19 +105,53 @@ internal sealed class AttributeTable
         var slot = identity.Register();
         if (slot < 0)
         {
+            this.PublishOverflow(identity.Id, attribute);
             return;
         }
 
-        var slots = this._slots;
-        if (slot < slots.Length)
+        var pageIndex = slot >> PageBits;
+        var pages = this._pages;
+        var resized = false;
+        if (pageIndex >= pages.Length)
         {
-            Volatile.Write(ref slots[slot], attribute);
-            return;
+            var capacity = Math.Max(4, (int)BitOperations.RoundUpToPowerOf2((uint)pageIndex + 1));
+            Array.Resize(ref pages, capacity);
+            resized = true;
         }
 
-        var capacity = Math.Max(8, (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)slot + 1));
-        Array.Resize(ref slots, capacity);
-        slots[slot] = attribute;
-        Volatile.Write(ref this._slots, slots);
+        var page = pages[pageIndex];
+        if (page is null)
+        {
+            page = new IAttribute?[PageSize];
+            page[slot & PageMask] = attribute;
+            Volatile.Write(ref pages[pageIndex], page);
+        }
+        else
+        {
+            Volatile.Write(ref page[slot & PageMask], attribute);
+        }
+
+        if (resized)
+        {
+            Volatile.Write(ref this._pages, pages);
+        }
+    }
+
+    private void PublishOverflow(Guid id, IAttribute attribute)
+    {
+        var current = this._overflow;
+        var next = current is null
+            ? new Dictionary<Guid, IAttribute>(1)
+            : new Dictionary<Guid, IAttribute>(current.Count + 1);
+        if (current is not null)
+        {
+            foreach (var entry in current)
+            {
+                next.Add(entry.Key, entry.Value);
+            }
+        }
+
+        next.Add(id, attribute);
+        Volatile.Write(ref this._overflow, next);
     }
 }

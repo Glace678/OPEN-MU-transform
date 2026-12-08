@@ -1,11 +1,20 @@
+// <copyright file="ScopeWriteFence.cs" company="MUnique">
+// Licensed under the MIT License. See LICENSE file in the project root for full license information.
+// </copyright>
+
 // A queued write can outlive the recipient's map. Recheck the immutable map/generation stamp under the writer lock.
 // Only scope-generated packets inherit a stamp; nested sends to other connections remain independent.
 namespace MUnique.OpenMU.GameLogic.Views.World;
 
 using System.Threading;
 
-internal sealed class ScopeWriteFence(IWorldObserver recipient, ScopeMailbox mailbox, GameMap? map,
-    BucketAreaOfInterestManager? origin, long binding, long generation)
+internal sealed class ScopeWriteFence(
+    IWorldObserver recipient,
+    ScopeMailbox mailbox,
+    GameMap? map,
+    BucketAreaOfInterestManager? origin,
+    long binding,
+    long generation)
 {
     private static readonly AsyncLocal<ScopeWriteFence?> Active = new();
 
@@ -25,7 +34,9 @@ internal sealed class ScopeWriteFence(IWorldObserver recipient, ScopeMailbox mai
         && (map is null || recipient is not Player player || ReferenceEquals(player.CurrentMap, map));
 
     internal bool Matches(ScopeNotice notice, long revision)
-        => generation == revision && binding == notice.Binding && ReferenceEquals(notice.Map, map)
+        => generation == revision
+            && binding == notice.Binding
+            && ReferenceEquals(notice.Map, map)
             && ReferenceEquals(notice.Origin, origin);
 
     internal Restore Enter()

@@ -1,3 +1,7 @@
+// <copyright file="CraftRollback.cs" company="MUnique">
+// Licensed under the MIT License. See LICENSE file in the project root for full license information.
+// </copyright>
+
 // 职责：保存配方输入的对象身份、可变属性与临时格子。
 // 入口：开始合成；上游：BaseItemCraftingHandler。
 // 下游：IContext 与 IStorage；不变量：补偿恢复原链接而非替换代理。
@@ -31,18 +35,6 @@ internal sealed class CraftRollback
             .Select(i => new ItemState(i)).ToArray();
     }
 
-    internal sealed class AllocationScope(CraftRollback? previous) : IDisposable
-    {
-        public void Dispose() => Active.Value = previous;
-    }
-
-    internal AllocationScope ObserveAllocations()
-    {
-        var previous = Active.Value;
-        Active.Value = this;
-        return new AllocationScope(previous);
-    }
-
     internal static T Create<T>(Player player)
         where T : class
     {
@@ -62,6 +54,13 @@ internal sealed class CraftRollback
         }
 
         return value;
+    }
+
+    internal AllocationScope ObserveAllocations()
+    {
+        var previous = Active.Value;
+        Active.Value = this;
+        return new AllocationScope(previous);
     }
 
     internal void RecordFee(int baseCost)
@@ -90,7 +89,9 @@ internal sealed class CraftRollback
     internal async ValueTask RestoreAsync(CastleSiegeTaxProvider taxProvider)
     {
         var player = this._player;
-        foreach (var output in this._outputs.Concat(this._newItems).Distinct<Item>(ReferenceEqualityComparer.Instance))
+        var transientOutputs = this._outputs.Concat(this._newItems)
+            .Distinct<Item>(ReferenceEqualityComparer.Instance);
+        foreach (var output in transientOutputs)
         {
             await player.TemporaryStorage!.RemoveItemAsync(output).ConfigureAwait(false);
             await player.PersistenceContext.DeleteAsync(output).ConfigureAwait(false);
@@ -112,6 +113,11 @@ internal sealed class CraftRollback
         // Both percentage and entry-fee tribute use the same treasury + wallet compensation operation.
         await taxProvider.RevertHuntEntryFeeAsync(player, CastleSiegeTaxProvider.GetContext(player), this._tax)
             .ConfigureAwait(false);
+    }
+
+    internal sealed class AllocationScope(CraftRollback? previous) : IDisposable
+    {
+        public void Dispose() => Active.Value = previous;
     }
 
     private sealed class ItemState(Item original)
@@ -196,6 +202,7 @@ internal sealed class CraftRollback
         private readonly int _level = link.Level;
         private readonly int _index = link.Index;
         private readonly IncreasableItemOption? _option = link.ItemOption;
+
         internal ItemOptionLink Link { get; } = link;
 
         internal void Restore()

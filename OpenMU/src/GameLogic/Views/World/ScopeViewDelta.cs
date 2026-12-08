@@ -1,3 +1,7 @@
+// <copyright file="ScopeViewDelta.cs" company="MUnique">
+// Licensed under the MIT License. See LICENSE file in the project root for full license information.
+// </copyright>
+
 // Recipient-owned scratch. Entries stay alive through every awaited plug-in and are cleared before the next delivery.
 namespace MUnique.OpenMU.GameLogic.Views.World;
 
@@ -23,10 +27,18 @@ internal sealed class ScopeViewDelta
 
         switch (item)
         {
-            case Player { IsInvisible: false } player: this._players.Add(player); break;
-            case NonPlayerCharacter npc: this._npcs.Add(npc); break;
-            case DroppedItem drop: this._items.Add(drop); break;
-            case DroppedMoney money: this._money.Add(money); break;
+            case Player { IsInvisible: false } player:
+                this._players.Add(player);
+                break;
+            case NonPlayerCharacter npc:
+                this._npcs.Add(npc);
+                break;
+            case DroppedItem drop:
+                this._items.Add(drop);
+                break;
+            case DroppedMoney money:
+                this._money.Add(money);
+                break;
         }
     }
 
@@ -98,7 +110,8 @@ internal sealed class ScopeViewDelta
         foreach (var drop in this._money)
         {
             await observer.InvokeAsync<IShowMoneyDropPlugIn, (DroppedMoney Drop, bool Fresh)>(
-                (drop, fresh), static (p, s) => p.ShowMoneyAsync(s.Drop.Id, s.Fresh, s.Drop.Amount, s.Drop.Position))
+                (drop, fresh),
+                static (p, s) => p.ShowMoneyAsync(s.Drop.Id, s.Fresh, s.Drop.Amount, s.Drop.Position))
                 .ConfigureAwait(false);
         }
     }
@@ -115,6 +128,7 @@ internal sealed class ScopeViewDelta
         this._money.Clear();
     }
 
-    private static IReadOnlyList<T> Values<T>(List<T> values) where T : class
+    private static IReadOnlyList<T> Values<T>(List<T> values)
+        where T : class
         => values.Count == 1 ? ScopeSingleton<T>.Of(values[0]) : values;
 }

@@ -1,7 +1,13 @@
+// <copyright file="ScopeFrames.cs" company="MUnique">
+// Licensed under the MIT License. See LICENSE file in the project root for full license information.
+// </copyright>
+
 // Bounded frame ranges use the protocol's actual count and length limits.
 // A static builder receives its state explicitly; all output obeys the normal connection writer lock.
 namespace MUnique.OpenMU.GameServer.RemoteView.World;
 
+using System.Collections.Concurrent;
+using System.Threading;
 using MUnique.OpenMU.GameLogic.Views.World;
 using MUnique.OpenMU.Network;
 
@@ -11,11 +17,20 @@ internal static class ScopeFrames
         IConnection connection, IReadOnlyList<T> values, int first, int count, TState state);
 
     internal static ValueTask SendAsync<T, TState>(
-        IConnection connection, IReadOnlyList<T> values, int first, int count, TState state, Writer<T, TState> write)
-        => SendAsync(connection, (values, first, count, state, write),
+        IConnection connection,
+        IReadOnlyList<T> values,
+        int first,
+        int count,
+        TState state,
+        Writer<T, TState> write)
+        => SendAsync(
+            connection,
+            (values, first, count, state, write),
             static (c, s) => s.write(c, s.values, s.first, s.count, s.state));
 
-    internal static async ValueTask SendAsync<TState>(IConnection connection, TState state,
+    internal static async ValueTask SendAsync<TState>(
+        IConnection connection,
+        TState state,
         Func<IConnection, TState, int> write)
     {
         if (!connection.Connected)
@@ -39,10 +54,19 @@ internal static class ScopeFrames
     }
 
     internal static async ValueTask ChunksAsync<T, TState>(
-        IConnection connection, IEnumerable<T> source, int limit, TState state, Writer<T, TState> write,
+        IConnection connection,
+        IEnumerable<T> source,
+        int limit,
+        TState state,
+        Writer<T, TState> write,
         bool emitEmpty = false)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        if (!connection.Connected)
+        {
+            return;
+        }
+
         var values = source as IReadOnlyList<T> ?? source.ToArray();
         if (emitEmpty && values.Count == 0)
         {
@@ -51,45 +75,66 @@ internal static class ScopeFrames
 
         for (int first = 0; first < values.Count; first += limit)
         {
+            if (!connection.Connected)
+            {
+                break;
+            }
+
             int count = Math.Min(limit, values.Count - first);
             await SendAsync(connection, values, first, count, state, write).ConfigureAwait(false);
         }
     }
 }
 
-// A busy recipient leases its own collection. Reentrancy can never see an in-flight lease.
+// Cross-thread bounded lock-free scratch pool. Async awaits frequently resume on another thread-pool worker.
 internal sealed class ScopeScratch<T> : List<T>, IDisposable
 {
-    [ThreadStatic]
-    private static ScopeScratch<T>? _available;
+    private const int MaxCapacity = 1024;
+    private const int MaxPooled = 64;
+    private static readonly ConcurrentQueue<ScopeScratch<T>> Pool = new();
+    private static int _pooledCount;
+    private int _rented;
 
-    [ThreadStatic]
-    private static int _availableCount;
+    private ScopeScratch()
+    {
+        this._rented = 1;
+    }
 
-    private ScopeScratch<T>? _next;
+    internal static int PooledCount => Volatile.Read(ref _pooledCount);
 
     internal static ScopeScratch<T> Rent()
     {
-        var list = _available;
-        if (list is null)
+        while (Pool.TryDequeue(out var list))
         {
-            return new();
+            Interlocked.Decrement(ref _pooledCount);
+            if (Interlocked.Exchange(ref list._rented, 1) == 0)
+            {
+                return list;
+            }
         }
 
-        _available = list._next;
-        list._next = null;
-        _availableCount--;
-        return list;
+        return new ScopeScratch<T>();
     }
 
     public void Dispose()
     {
-        this.Clear();
-        if (this.Capacity <= 1024 && _availableCount < 4)
+        if (Interlocked.Exchange(ref this._rented, 0) == 0)
         {
-            this._next = _available;
-            _available = this;
-            _availableCount++;
+            return;
         }
+
+        this.Clear();
+        if (this.Capacity > MaxCapacity)
+        {
+            return;
+        }
+
+        if (Interlocked.Increment(ref _pooledCount) <= MaxPooled)
+        {
+            Pool.Enqueue(this);
+            return;
+        }
+
+        Interlocked.Decrement(ref _pooledCount);
     }
 }

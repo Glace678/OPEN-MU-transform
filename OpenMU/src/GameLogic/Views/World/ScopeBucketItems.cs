@@ -1,3 +1,7 @@
+// <copyright file="ScopeBucketItems.cs" company="MUnique">
+// Licensed under the MIT License. See LICENSE file in the project root for full license information.
+// </copyright>
+
 // Keep a bucket's immutable array on a one-strip crossing. Copy only when combining occupied buckets or excluding self.
 namespace MUnique.OpenMU.GameLogic.Views.World;
 

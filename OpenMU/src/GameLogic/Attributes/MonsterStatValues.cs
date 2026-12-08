@@ -1,4 +1,4 @@
-﻿// <copyright file="MonsterStatValues.cs" company="MUnique">
+// <copyright file="MonsterStatValues.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -9,8 +9,10 @@ using MUnique.OpenMU.AttributeSystem;
 
 internal sealed class MonsterStatValues
 {
-    private const int PageBits = 4;
+    private const int PageBits = 6;
     private const int PageSize = 1 << PageBits;
+    private const int PageMask = PageSize - 1;
+
     private readonly Dictionary<Guid, float> _fallback = new();
     private readonly float?[]?[] _pages;
 
@@ -36,7 +38,7 @@ internal sealed class MonsterStatValues
             }
 
             var page = pages[pageIndex] ??= new float?[PageSize];
-            var offset = index & (PageSize - 1);
+            var offset = index & PageMask;
             if (page[offset].HasValue)
             {
                 throw new ArgumentException($"Duplicate monster attribute {definition}.");
@@ -57,15 +59,20 @@ internal sealed class MonsterStatValues
             slot = identity.FindSlot();
         }
 
-        var pageIndex = slot >> PageBits;
-        var offset = slot & (PageSize - 1);
-        if ((uint)pageIndex < (uint)this._pages.Length && this._pages[pageIndex]?[offset] is { } found)
+        if (slot >= 0)
         {
-            value = found;
-            return true;
+            var pageIndex = slot >> PageBits;
+            var offset = slot & PageMask;
+            if ((uint)pageIndex < (uint)this._pages.Length && this._pages[pageIndex]?[offset] is { } found)
+            {
+                value = found;
+                return true;
+            }
+
+            value = default;
+            return false;
         }
 
-        value = default;
-        return slot < 0 && this._fallback.TryGetValue(identity.Id, out value);
+        return this._fallback.TryGetValue(identity.Id, out value);
     }
 }

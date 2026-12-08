@@ -1,3 +1,7 @@
+// <copyright file="ScopeViewCalls.cs" company="MUnique">
+// Licensed under the MIT License. See LICENSE file in the project root for full license information.
+// </copyright>
+
 // Stateful view invocation: static callbacks share error handling without allocating a capture per observer.
 namespace MUnique.OpenMU.GameLogic.Views.World;
 
@@ -10,14 +14,19 @@ public static class ScopeViewCalls
     public static IWorldObserver? StaleRecipient => ScopeWriteFence.StaleRecipient;
 
     /// <summary>Returns a stable one-entity input for async fan-out to multiple views.</summary>
-    public static IReadOnlyList<T> One<T>(T value) where T : class => ScopeSingleton<T>.Of(value);
+    public static IReadOnlyList<T> One<T>(T value)
+        where T : class => ScopeSingleton<T>.Of(value);
 
     /// <summary>Invokes an installed view with explicit state and the normal disconnect/error policy.</summary>
     public static async ValueTask InvokeAsync<TView, TState>(
-        this IWorldObserver observer, TState state, Func<TView, TState, ValueTask> invoke)
+        this IWorldObserver observer,
+        TState state,
+        Func<TView, TState, ValueTask> invoke)
         where TView : class, IViewPlugIn
     {
-        if (ReferenceEquals(StaleRecipient, observer) || observer.ViewPlugIns.GetPlugIn<TView>() is not { } view)
+        if (ReferenceEquals(StaleRecipient, observer)
+            || (observer is Player player && !player.PlayerState.CurrentState.IsConnectedOrInWorld())
+            || observer.ViewPlugIns.GetPlugIn<TView>() is not { } view)
         {
             return;
         }
@@ -25,6 +34,14 @@ public static class ScopeViewCalls
         try
         {
             await invoke(view, state).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Disconnecting or shutting down while flushing view output.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Underlying connection or player resources were already disposed.
         }
         catch (InvalidOperationException ex) when (ex.Message.StartsWith(ClosedWriter, StringComparison.Ordinal))
         {
@@ -35,4 +52,7 @@ public static class ScopeViewCalls
             observer.Logger.LogError(ex, "Error when invoking view action of {ViewType}", typeof(TView));
         }
     }
+
+    private static bool IsConnectedOrInWorld(this State currentState)
+        => currentState != PlayerState.Disconnected && currentState != PlayerState.Finished;
 }

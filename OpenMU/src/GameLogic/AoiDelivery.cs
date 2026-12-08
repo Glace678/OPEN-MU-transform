@@ -19,7 +19,13 @@ internal sealed class AoiDelivery
     private readonly List<Mailbox> _starters = [];
     private readonly List<Task> _receipts = [];
 
-    internal enum Kind { Added, Removed, Entered, Left }
+    internal enum Kind
+    {
+        Added,
+        Removed,
+        Entered,
+        Left,
+    }
 
     internal void Post(IBucketMapObserver observer, Kind kind, ILocateable? item = null, ILocateable[]? group = null)
     {
@@ -38,11 +44,30 @@ internal sealed class AoiDelivery
         this._receipts.Add(done.Task);
     }
 
+    internal void PostWakeup(IBucketMapObserver observer, Task receipt, bool enqueueWakeup)
+    {
+        if (enqueueWakeup)
+        {
+            var box = Mailboxes.GetValue(observer, static o => new(o));
+            lock (box.Queue)
+            {
+                box.Queue.Enqueue(new(Kind.Entered, null, [], null));
+                if (!box.Running)
+                {
+                    box.Running = true;
+                    this._starters.Add(box);
+                }
+            }
+        }
+
+        this._receipts.Add(receipt);
+    }
+
     internal async ValueTask FlushAsync()
     {
-        foreach (var starter in this._starters)
+        for (var i = 0; i < this._starters.Count; i++)
         {
-            _ = starter.RunAsync();
+            _ = this._starters[i].RunAsync();
         }
 
         if (CurrentCallback.Value is { Active: true })
@@ -52,14 +77,28 @@ internal sealed class AoiDelivery
             return;
         }
 
-        if (this._receipts.Count > 0)
+        if (this._receipts.Count == 1)
+        {
+            await this._receipts[0].ConfigureAwait(false);
+            return;
+        }
+
+        if (this._receipts.Count > 1)
         {
             await Task.WhenAll(this._receipts).ConfigureAwait(false);
         }
     }
 
-    private readonly record struct Notice(Kind Kind, ILocateable? Item, ILocateable[]? Group, TaskCompletionSource Done);
-    private sealed class Scope { internal volatile bool Active = true; }
+    private readonly record struct Notice(
+        Kind Kind,
+        ILocateable? Item,
+        ILocateable[]? Group,
+        TaskCompletionSource? Done);
+
+    private sealed class Scope
+    {
+        internal volatile bool Active = true;
+    }
 
     private sealed class Mailbox(IBucketMapObserver observer)
     {
@@ -95,13 +134,16 @@ internal sealed class AoiDelivery
                             Kind.Entered => observer.NewLocateablesInScopeAsync(notice.Group!),
                             _ => observer.LocateablesOutOfScopeAsync(notice.Group!),
                         }).ConfigureAwait(false);
-                        notice.Done.TrySetResult();
+                        notice.Done?.TrySetResult();
                     }
                     catch (Exception ex)
                     {
                         Trace.TraceError("AOI notification failed: {0}", ex);
-                        notice.Done.TrySetException(ex);
-                        _ = notice.Done.Task.Exception; // observed even on the reentrant, non-waiting path
+                        if (notice.Done is { } done)
+                        {
+                            done.TrySetException(ex);
+                            _ = done.Task.Exception;
+                        }
                     }
                 }
             }
