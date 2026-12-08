@@ -1,1 +1,1426 @@
+// 职责：实现 RHI 的 OpenGL 缓冲、纹理和几何提交。
+// 入口：RHI.cpp 转发的 AppendBuffer、CreateTexture、DrawIndexed 等。
+// 上游：渲染模块通过跨后端的 RHI 资源句柄调用。
+// 下游：OpenGL 及 FrameProfiler 计数。
+// 不变量：环形流数据不得覆盖仍在使用的区间；孤立存储计数保留原时序。
+// RHI_GL: the OpenGL backend for Render/RHI/RHI.h. This file's functions sit in
+// `RHI_GL_Impl`, forwarded to by `RHI.cpp`'s `namespace RHI` dispatch layer -- the only
+// backend implementation today.
+//
+// The GL context itself is created and owned by Winmain.cpp (SDL_GL_CreateContext,
+// SDL_GL_MakeCurrent) -- RHI_GL_Impl::Init() does not duplicate that; it assumes a
+// current GL context and just records the frame dimensions.
 
+#include "stdafx.h"
+#include "Render/RHI/RHI.h"
+#include "Render/RHI/UniformRingRecovery.h"
+#include "Render/Textures/ZzzOpenglUtil.h"  // PlatformSwapBuffers()
+#include "Render/Core/BindState.h"
+#include "Render/Core/GLProcAddress.h"
+#include "Render/Core/ImmediateRenderer.h"  // GLP-19 -- IR::Flush() before texture content changes          // BindVAO() / InvalidateVAOCache()
+#include "Core/Utilities/FrameProfiler.h"
+#include "Core/Platform/PlatformDetect.h"
+#include "Core/Utilities/Log/ErrorReport.h"
+#include <SDL3/SDL.h>
+#include <algorithm>
+#include <unordered_map>
+#include <vector>
+#include <cstring>
+#include <cstdio>
+#include <cassert>
+
+using namespace RHI;
+
+namespace RHI_GL_Impl
+{
+
+namespace
+{
+int  g_Width       = 0;
+int  g_Height      = 0;
+bool g_Initialized = false;
+
+// ---- GLP-08: capability probe ----
+Caps g_Caps;
+
+#ifndef APIENTRY
+#define APIENTRY
+#endif
+typedef const GLubyte*(APIENTRY* PFNGLGETSTRINGIPROC)(GLenum name, GLuint index);
+using GenerateMipmapProc = void (APIENTRY*)(GLenum target);
+GenerateMipmapProc g_GenerateMipmap = nullptr;
+constexpr GLenum kTextureMaxAnisotropy = 0x84FE;
+constexpr GLenum kMaxTextureMaxAnisotropy = 0x84FF;
+constexpr float kHDAnisotropy = 4.0f;
+
+bool HasGLExtension(const char* name, PFNGLGETSTRINGIPROC fn_glGetStringi, GLint numExtensions)
+{
+    if (!fn_glGetStringi)
+        return false;
+    for (GLint i = 0; i < numExtensions; i++)
+    {
+        const GLubyte* ext = fn_glGetStringi(GL_EXTENSIONS, (GLuint)i);
+        if (ext && strcmp((const char*)ext, name) == 0)
+            return true;
+    }
+    return false;
+}
+
+bool AtLeastGLVersion(int major, int minor, int reqMajor, int reqMinor)
+{
+    if (major != reqMajor)
+        return major > reqMajor;
+    return minor >= reqMinor;
+}
+
+// Both the version/extension AND every listed entry point must resolve, or the flag stays
+// false -- a driver can report a high version and still hand back null for a symbol on a
+// bad install (RHI.h's Caps contract). Logs which half failed, since "false" alone doesn't
+// say whether it's a genuinely old driver or a broken one.
+bool ProbeOneCap(const wchar_t* label, bool versionOrExtPresent, const char* fn1, const char* fn2 = nullptr)
+{
+    const bool fn1Resolved = fn1 ? (SDL_GL_GetProcAddress(fn1) != nullptr) : true;
+    const bool fn2Resolved = fn2 ? (SDL_GL_GetProcAddress(fn2) != nullptr) : true;
+    const bool fnsResolved = fn1Resolved && fn2Resolved;
+
+    if (versionOrExtPresent && !fnsResolved)
+    {
+        g_ErrorReport.Write(L"[RHI_GL Caps] %ls: version/extension present but an entry point "
+                            L"did not resolve (bad driver install?)\r\n",
+                            label);
+    }
+    return versionOrExtPresent && fnsResolved;
+}
+
+void ProbeCaps()
+{
+    g_Caps = Caps{};
+
+    const char* versionStr = (const char*)glGetString(GL_VERSION);
+    int         major = 0, minor = 0;
+    if (versionStr)
+        sscanf(versionStr, "%d.%d", &major, &minor);
+    g_Caps.glMajor = major;
+    g_Caps.glMinor = minor;
+
+    const auto fn_glGetStringi = reinterpret_cast<PFNGLGETSTRINGIPROC>(MuGL::GetProcAddress("glGetStringi"));
+    GLint               numExtensions   = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &numExtensions);
+
+    g_Caps.bufferStorage = ProbeOneCap(L"bufferStorage",
+                                       AtLeastGLVersion(major, minor, 4, 4) ||
+                                           HasGLExtension("GL_ARB_buffer_storage", fn_glGetStringi, numExtensions),
+                                       "glBufferStorage");
+
+    g_Caps.vertexAttribBinding =
+        ProbeOneCap(L"vertexAttribBinding",
+                    AtLeastGLVersion(major, minor, 4, 3) ||
+                        HasGLExtension("GL_ARB_vertex_attrib_binding", fn_glGetStringi, numExtensions),
+                    "glBindVertexBuffer", "glVertexAttribFormat");
+
+    g_Caps.programBinary = ProbeOneCap(L"programBinary",
+                                       AtLeastGLVersion(major, minor, 4, 1) ||
+                                           HasGLExtension("GL_ARB_get_program_binary", fn_glGetStringi, numExtensions),
+                                       "glGetProgramBinary", "glProgramBinary");
+
+    g_Caps.timerQuery = ProbeOneCap(L"timerQuery",
+                                    AtLeastGLVersion(major, minor, 3, 3) ||
+                                        HasGLExtension("GL_ARB_timer_query", fn_glGetStringi, numExtensions),
+                                    "glQueryCounter", "glGetQueryObjectui64v");
+
+    GLint uboAlign = 0;
+    glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &uboAlign);
+    if (uboAlign > 0)
+        g_Caps.uboOffsetAlignment = uboAlign;
+
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &g_Caps.maxTextureSize);
+    g_GenerateMipmap = reinterpret_cast<GenerateMipmapProc>(MuGL::GetProcAddress("glGenerateMipmap"));
+    if (AtLeastGLVersion(major, minor, 4, 6) ||
+        HasGLExtension("GL_EXT_texture_filter_anisotropic", fn_glGetStringi, numExtensions) ||
+        HasGLExtension("GL_ARB_texture_filter_anisotropic", fn_glGetStringi, numExtensions))
+    {
+        glGetFloatv(kMaxTextureMaxAnisotropy, &g_Caps.maxTextureAnisotropy);
+    }
+
+    GLint maxBlockSize = 0;
+    glGetIntegerv(GL_MAX_UNIFORM_BLOCK_SIZE, &maxBlockSize);
+    if (maxBlockSize > 0)
+        g_Caps.maxUniformBlockSize = maxBlockSize;
+}
+}
+
+// GLP-09 -- forward declarations. Implementations live alongside the rest of the UBO ring
+// machinery, further down this file next to CreateUniformBlock (needs the UboRing type defined
+// there); BeginFrame()/Shutdown() stay up here to match RHI.h's Device/frame section ordering.
+namespace
+{
+void AdvanceUboRings();
+void DestroyAllUboRings();
+void DestroyLayoutArrays();
+void ResetAppendWrapCounters();  // GLP-25 -- defined next to AppendBuffer's bookkeeping maps
+
+// Ring-path uniform-block handles are slot RESERVATIONS, not GL object names -- but they ride
+// in the same BufferHandle type as real vertex/index buffers, whose GL names also start at 1.
+// Without a tag the two id spaces overlap, and DestroyBuffer(uboHandle) would glDeleteBuffers
+// an unrelated live buffer that happens to share the number. Tagging the high bit keeps them
+// disjoint (no driver hands out names anywhere near 2^31) and lets the vertex/index-buffer
+// entry points below reject a misrouted uniform-block handle outright instead of silently
+// corrupting an unrelated buffer.
+// NOTE: the legacy rung is deliberately NOT tagged -- LegacyCreateUniformBlock returns a real
+// GL buffer name, and its Update/Destroy paths use it as one.
+constexpr uint32_t kUboReservationTag = 0x80000000u;
+inline bool        IsUboReservation(BufferHandle h)
+{
+    return (h.id & kUboReservationTag) != 0;
+}
+}
+
+const Caps& GetCaps()
+{
+    return g_Caps;
+}
+
+bool Init(void* /*nativeWindowHandle*/, int width, int height)
+{
+    // nativeWindowHandle is unused on the GL backend -- the SDL-owned GL context
+    // is already current by the time any RHI:: call can happen.
+    g_Width       = width;
+    g_Height      = height;
+    g_Initialized = true;
+
+    ProbeCaps();  // GLP-08 -- nothing consumes g_Caps yet; ErrorReport::WriteOpenGLInfo() logs it.
+
+    return true;
+}
+
+void Shutdown()
+{
+    IR::Destroy();  // Drop deferred draws and release device-owned streaming buffers before the context disappears.
+    DestroyLayoutArrays();
+    DestroyAllUboRings();  // GLP-09 -- release the persistent-mapped ring buffers, if any exist.
+    // GL context teardown stays in Winmain.cpp (SDL_GL_DeleteContext) until
+    // device ownership itself moves behind RHI -- nothing owned here to release.
+    g_Initialized = false;
+    g_Caps = Caps{};
+    g_GenerateMipmap = nullptr;
+}
+
+void BeginFrame()
+{
+    // GLP-09: advance each active UBO ring's segment once per frame, fencing the segment just
+    // finished and waiting on the segment about to be reused (see AdvanceUboRings() below for
+    // why this is anchored to BeginFrame() rather than EndFrame() -- the short version is that
+    // EndFrame() has no call site in the game loop today).
+    AdvanceUboRings();
+
+    // GLP-25: clear the per-frame wrap tally that drives AppendBuffer's grow-on-repeated-wrap
+    // policy. Deliberately NOT hung off FrameProfiler::ResetCounters() -- that is instrumentation
+    // and the growth policy has to work identically with $glstats off.
+    ResetAppendWrapCounters();
+}
+
+void EndFrame()
+{
+    PlatformSwapBuffers();
+}
+
+void SetViewport(int x, int y, int w, int h)
+{
+    // Deliberately raw glViewport, NOT glViewport2() -- glViewport2 also
+    // recomputes camera/perspective state (CameraProjection::SetViewport),
+    // which is a game-level concern, not a device-level one. RHI::SetViewport
+    // is the device-level primitive glViewport2 will eventually be built on
+    // top of, once its caller (ZzzOpenglUtil.cpp) migrates in a later increment.
+    glViewport(x, y, w, h);
+    g_Width  = w;
+    g_Height = h;
+}
+
+void OnResize(int /*width*/, int /*height*/)
+{
+    // No-op: GL never needed resize-time work (viewport is re-applied per-draw via
+    // glViewport2(), not tracked here) -- matches pre-DXP-13 behavior exactly.
+}
+
+void Clear(bool color, bool depth, float r, float g, float b, float a)
+{
+    if (color)
+    {
+        glClearColor(r, g, b, a);
+    }
+    GLbitfield mask = 0;
+    if (color)
+        mask |= GL_COLOR_BUFFER_BIT;
+    if (depth)
+        mask |= GL_DEPTH_BUFFER_BIT;
+    if (mask != 0)
+    {
+        glClear(mask);
+    }
+}
+
+// ---- Buffers + Uniform blocks ----
+// Self-contained function-pointer loading, matching the per-file convention used by
+// GlobalUBO.cpp/BoneUBO.cpp/SceneUBO.cpp/ImmediateRenderer.cpp/PlanarShadowShader.cpp
+// elsewhere in Render/ -- each file loads its own extension entry points via
+// SDL_GL_GetProcAddress rather than relying on glewInit() having run.
+#ifndef APIENTRY
+#define APIENTRY
+#endif
+
+typedef void(APIENTRY* PFNGLGENBUFFERSPROC)(GLsizei n, GLuint* buffers);
+typedef void(APIENTRY* PFNGLBINDBUFFERPROC)(GLenum target, GLuint buffer);
+typedef void(APIENTRY* PFNGLBUFFERDATAPROC)(GLenum target, GLsizeiptr size, const void* data, GLenum usage);
+typedef void(APIENTRY* PFNGLBUFFERSUBDATAPROC)(GLenum target, GLintptr offset, GLsizeiptr size, const void* data);
+typedef void(APIENTRY* PFNGLDELETEBUFFERSPROC)(GLsizei n, const GLuint* buffers);
+typedef void(APIENTRY* PFNGLBINDBUFFERBASEPROC)(GLenum target, GLuint index, GLuint buffer);
+// Declared here rather than with the UBO-ring group further down because
+// AppendBuffer (above that group) streams through them on the unsynchronised
+// path; the UBO ring's loader assigns the same pointers.
+typedef void*(APIENTRY* PFNGLMAPBUFFERRANGEPROC)(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access);
+typedef GLboolean(APIENTRY* PFNGLUNMAPBUFFERPROC)(GLenum target);
+
+namespace
+{
+PFNGLGENBUFFERSPROC     fn_glGenBuffers     = nullptr;
+PFNGLBINDBUFFERPROC     fn_glBindBuffer     = nullptr;
+PFNGLBUFFERDATAPROC     fn_glBufferData     = nullptr;
+PFNGLBUFFERSUBDATAPROC  fn_glBufferSubData  = nullptr;
+PFNGLDELETEBUFFERSPROC  fn_glDeleteBuffers  = nullptr;
+PFNGLMAPBUFFERRANGEPROC fn_glMapBufferRange = nullptr;
+PFNGLUNMAPBUFFERPROC    fn_glUnmapBuffer    = nullptr;
+
+// Uniform buffers are deliberately native GLES objects on Android. gl4es
+// uses virtual names for its vertex/index buffers and cannot translate
+// those names for GLES 3 UBO binding points.
+PFNGLGENBUFFERSPROC     fn_glesGenBuffers     = nullptr;
+PFNGLBINDBUFFERPROC     fn_glesBindBuffer     = nullptr;
+PFNGLBUFFERDATAPROC     fn_glesBufferData     = nullptr;
+PFNGLBUFFERSUBDATAPROC  fn_glesBufferSubData  = nullptr;
+PFNGLDELETEBUFFERSPROC  fn_glesDeleteBuffers  = nullptr;
+PFNGLBINDBUFFERBASEPROC fn_glesBindBufferBase = nullptr;
+PFNGLMAPBUFFERRANGEPROC fn_glesMapBufferRange = nullptr;
+PFNGLUNMAPBUFFERPROC    fn_glesUnmapBuffer    = nullptr;
+
+bool LoadBufferGLFunctions()
+{
+    static bool loaded = false;
+    if (loaded)
+        return true;
+    fn_glGenBuffers    = (PFNGLGENBUFFERSPROC)MuGL::GetProcAddress("glGenBuffers");
+    fn_glBindBuffer    = (PFNGLBINDBUFFERPROC)MuGL::GetProcAddress("glBindBuffer");
+    fn_glBufferData    = (PFNGLBUFFERDATAPROC)MuGL::GetProcAddress("glBufferData");
+    fn_glBufferSubData = (PFNGLBUFFERSUBDATAPROC)MuGL::GetProcAddress("glBufferSubData");
+    fn_glDeleteBuffers = (PFNGLDELETEBUFFERSPROC)MuGL::GetProcAddress("glDeleteBuffers");
+    // Core since GL 3.0, so guaranteed present given GLP-08's GL >= 3.3 floor. Not part of
+    // the `loaded` predicate: AppendBuffer falls back to glBufferSubData if they are null.
+    fn_glMapBufferRange = (PFNGLMAPBUFFERRANGEPROC)MuGL::GetProcAddress("glMapBufferRange");
+    fn_glUnmapBuffer    = (PFNGLUNMAPBUFFERPROC)MuGL::GetProcAddress("glUnmapBuffer");
+    loaded              = (fn_glGenBuffers != nullptr && fn_glBindBuffer != nullptr && fn_glBufferData != nullptr &&
+              fn_glBufferSubData != nullptr && fn_glDeleteBuffers != nullptr);
+    return loaded;
+}
+
+bool LoadUniformBufferGLFunctions()
+{
+    static bool loaded = false;
+    if (loaded)
+        return true;
+    fn_glesGenBuffers     = (PFNGLGENBUFFERSPROC)MuGL::GetNativeProcAddress("glGenBuffers");
+    fn_glesBindBuffer     = (PFNGLBINDBUFFERPROC)MuGL::GetNativeProcAddress("glBindBuffer");
+    fn_glesBufferData     = (PFNGLBUFFERDATAPROC)MuGL::GetNativeProcAddress("glBufferData");
+    fn_glesBufferSubData  = (PFNGLBUFFERSUBDATAPROC)MuGL::GetNativeProcAddress("glBufferSubData");
+    fn_glesDeleteBuffers  = (PFNGLDELETEBUFFERSPROC)MuGL::GetNativeProcAddress("glDeleteBuffers");
+    fn_glesBindBufferBase = (PFNGLBINDBUFFERBASEPROC)MuGL::GetNativeProcAddress("glBindBufferBase");
+    loaded = (fn_glesGenBuffers != nullptr && fn_glesBindBuffer != nullptr && fn_glesBufferData != nullptr &&
+              fn_glesBufferSubData != nullptr && fn_glesDeleteBuffers != nullptr && fn_glesBindBufferBase != nullptr);
+    return loaded;
+}
+
+// Allocated capacity per vertex/index buffer, for UpdateBuffer's auto-grow path --
+// mirrors ImmediateRenderer.cpp's g_VBOCapacity pattern (grow to 2x needed size on overflow).
+std::unordered_map<uint32_t, GLsizeiptr> g_BufferCapacity;
+
+// Running write offset per buffer, AppendBuffer-only (ring-buffer bookkeeping formerly owned
+// by ImmediateRenderer.cpp's g_VBOWriteOffset, DXP-26). Not touched by UpdateBuffer.
+std::unordered_map<uint32_t, GLsizeiptr> g_BufferWriteOffset;
+
+// GLP-25: how many times each buffer has wrapped so far THIS frame. Reset from BeginFrame().
+std::unordered_map<uint32_t, uint32_t> g_BufferWrapCount;
+
+// Wrap this many times in one frame and the buffer is undersized for the frame's streaming
+// volume (as opposed to for one large append) -- grow instead of respecifying at the same size.
+// 2 rather than 1: a single wrap is the normal steady state for a correctly-sized ring.
+constexpr uint32_t kWrapsBeforeGrow = 2;
+// Ceiling on wrap-driven growth only. A single append larger than this still grows past it --
+// that path is a correctness requirement (the data must fit), not a tuning knob.
+constexpr GLsizeiptr kMaxWrapGrowthCapacity = 16 * 1024 * 1024;
+
+void ResetAppendWrapCounters()
+{
+    for (auto& kv : g_BufferWrapCount)
+        kv.second = 0;
+}
+
+BufferHandle CreateBufferImpl(GLenum target, const void* initialData, size_t sizeBytes, BufferUsage usage)
+{
+    if (!LoadBufferGLFunctions())
+        return {};
+    GLuint id = 0;
+    fn_glGenBuffers(1, &id);
+    fn_glBindBuffer(target, id);
+    fn_glBufferData(target, (GLsizeiptr)sizeBytes, initialData,
+                    usage == BufferUsage::Static ? GL_STATIC_DRAW : GL_STREAM_DRAW);
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
+    fn_glBindBuffer(target, 0);
+    g_BufferCapacity[id] = (GLsizeiptr)sizeBytes;
+    if (usage == BufferUsage::Dynamic)
+    {
+        g_BufferWriteOffset[id] = 0;
+        g_BufferWrapCount[id] = 0;
+    }
+    return BufferHandle{id};
+}
+}
+
+BufferHandle CreateVertexBuffer(const void* initialData, size_t sizeBytes, BufferUsage usage)
+{
+    return CreateBufferImpl(GL_ARRAY_BUFFER, initialData, sizeBytes, usage);
+}
+
+BufferHandle CreateIndexBuffer(const void* initialData, size_t sizeBytes, BufferUsage usage)
+{
+    // Buffer storage is target-neutral. Do not edit (or require) the caller's currently bound VAO here.
+    return CreateBufferImpl(GL_ARRAY_BUFFER, initialData, sizeBytes, usage);
+}
+
+void UpdateBuffer(BufferHandle handle, const void* data, size_t sizeBytes)
+{
+    // Dynamic-only per the header contract; GL buffer objects have no fixed target, so
+    // binding as GL_ARRAY_BUFFER here is valid regardless of whether this handle was created
+    // via CreateVertexBuffer or CreateIndexBuffer.
+    if (!handle.IsValid() || !LoadBufferGLFunctions())
+        return;
+    if (IsUboReservation(handle))
+        return;  // uniform-block handle misrouted here -- see UpdateUniformBlock
+    GLsizeiptr& capacity = g_BufferCapacity[handle.id];
+    fn_glBindBuffer(GL_ARRAY_BUFFER, handle.id);
+    if ((GLsizeiptr)sizeBytes > capacity)
+    {
+        capacity = (GLsizeiptr)sizeBytes * 2;
+        fn_glBufferData(GL_ARRAY_BUFFER, capacity, nullptr, GL_STREAM_DRAW);
+        FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
+        FrameProfiler::TagBufferOrphan();
+    }
+    fn_glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)sizeBytes, data);
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
+    fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+namespace
+{
+void OrphanArrayBuffer(GLsizeiptr capacity)
+{
+    fn_glBufferData(GL_ARRAY_BUFFER, capacity, nullptr, GL_STREAM_DRAW);
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
+    FrameProfiler::TagBufferOrphan();
+}
+
+void MakeWritableAppendRange(BufferHandle handle, GLsizeiptr bytes,
+    GLsizeiptr& capacity, GLsizeiptr& writeOffset)
+{
+    if (bytes > capacity)
+    {
+        // A single append may exceed the cap used for adaptive wrap growth.
+        capacity = bytes * 2;
+        OrphanArrayBuffer(capacity);
+        writeOffset = 0;
+        return;
+    }
+    if (writeOffset + bytes <= capacity)
+        return;
+
+    // One large upload per frame can orphan *every* frame yet never reach a second wrap in any
+    // single frame. On the first real wrap, reserve room for a pair of such batches. Small normal
+    // wraps keep the existing threshold; never overwrite live storage or enlarge the growth cap.
+    auto& wraps = g_BufferWrapCount[handle.id];
+    ++wraps;
+    const bool pairDoesNotFit = bytes > capacity / 2;
+    if ((pairDoesNotFit || wraps == kWrapsBeforeGrow) && capacity < kMaxWrapGrowthCapacity)
+        capacity = (std::min)(capacity * 2, kMaxWrapGrowthCapacity);
+    OrphanArrayBuffer(capacity);
+    writeOffset = 0;
+}
+}
+
+size_t AppendBuffer(BufferHandle handle, const void* data, size_t sizeBytes)
+{
+    // Never reset a ring while the current backing allocation is still in flight.
+    if (!handle.IsValid() || !LoadBufferGLFunctions())
+        return 0;
+    if (IsUboReservation(handle))
+        return 0;  // uniform-block handle misrouted here -- see UpdateUniformBlock
+
+    GLsizeiptr&      capacity    = g_BufferCapacity[handle.id];
+    GLsizeiptr&      writeOffset = g_BufferWriteOffset[handle.id];
+    const GLsizeiptr neededSize  = (GLsizeiptr)sizeBytes;
+
+    fn_glBindBuffer(GL_ARRAY_BUFFER, handle.id);
+
+    MakeWritableAppendRange(handle, neededSize, capacity, writeOffset);
+
+    // The ring moves forward or orphans on wrap, allowing the map to skip waiting
+    // for previous draws. Fallback uploads remain available if the driver rejects mapping.
+    RHI::Detail::WriteMutableBufferRange(
+        data, sizeBytes,
+        [&]() -> void* {
+            return fn_glMapBufferRange && fn_glUnmapBuffer
+                       ? fn_glMapBufferRange(GL_ARRAY_BUFFER, writeOffset, neededSize,
+                                             GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT)
+                       : nullptr;
+        },
+        [] { return fn_glUnmapBuffer(GL_ARRAY_BUFFER) != GL_FALSE; },
+        [&] { writeOffset = 0; OrphanArrayBuffer(capacity); },
+        [&] { fn_glBufferSubData(GL_ARRAY_BUFFER, writeOffset, neededSize, data); });
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
+    fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    const GLsizeiptr offsetWritten = writeOffset;
+    writeOffset += neededSize;
+    return (size_t)offsetWritten;
+}
+
+// Defined next to the vertex layout cache; declared here so buffer destruction can invalidate it.
+namespace
+{
+void ForgetVertexLayoutBufferId(GLuint id);
+}
+
+void DestroyBuffer(BufferHandle handle)
+{
+    if (!handle.IsValid() || !LoadBufferGLFunctions())
+        return;
+    // A ring-path uniform-block handle is a slot reservation, not a GL name -- deleting by its
+    // raw value would destroy whatever real buffer shares that number. Route to
+    // DestroyUniformBlock() instead; rejecting here keeps the mistake inert.
+    if (IsUboReservation(handle))
+        return;
+    GLuint id = handle.id;
+    fn_glDeleteBuffers(1, &id);
+    g_BufferCapacity.erase(handle.id);
+    g_BufferWriteOffset.erase(handle.id);
+    g_BufferWrapCount.erase(handle.id);  // GLP-25 -- same lifetime as the two maps above
+    // The VAO layout cache stores the GL name of the bound buffer. Names are recycled by the
+    // driver, so a new buffer could reuse the name and be mistaken for an already configured one.
+    ForgetVertexLayoutBufferId(handle.id);
+}
+
+// ---- Uniform blocks: GLP-09 per-slot ring allocator ----
+// Replaces GLS-08's per-update orphan-then-glBufferSubData (a driver-side allocation plus a
+// binding-point re-emit on EVERY call -- for BMDFlagsCB, once per BMD mesh draw, hundreds of
+// times per frame per client) with a persistently-mapped ring buffer PER BINDING SLOT,
+// sub-allocated with glBindBufferRange: a memcpy and one GL call per update instead of four.
+// See GLP-09-ubo-ring-allocator.md for the full design rationale and risk notes.
+typedef GLsync(APIENTRY* PFNGLFENCESYNCPROC)(GLenum condition, GLbitfield flags);
+typedef GLenum(APIENTRY* PFNGLCLIENTWAITSYNCPROC)(GLsync sync, GLbitfield flags, GLuint64 timeout);
+typedef void(APIENTRY* PFNGLDELETESYNCPROC)(GLsync sync);
+typedef void(APIENTRY* PFNGLBUFFERSTORAGEPROC)(GLenum target, GLsizeiptr size, const void* data, GLbitfield flags);
+typedef void(APIENTRY* PFNGLBINDBUFFERRANGEPROC)(GLenum target, GLuint index, GLuint buffer, GLintptr offset,
+                                                 GLsizeiptr size);
+
+namespace
+{
+PFNGLFENCESYNCPROC       fn_glesFenceSync       = nullptr;
+PFNGLCLIENTWAITSYNCPROC  fn_glesClientWaitSync  = nullptr;
+PFNGLDELETESYNCPROC      fn_glesDeleteSync      = nullptr;
+PFNGLBUFFERSTORAGEPROC   fn_glesBufferStorage   = nullptr;
+PFNGLBINDBUFFERRANGEPROC fn_glesBindBufferRange = nullptr;
+
+// Sync objects + glMapBufferRange/glBindBufferRange are core since GL 3.0/3.2, always
+// present given GLP-08's GL >= 3.3 floor -- loaded once, like every other entry-point group
+// in this file.
+bool LoadUboRingSyncFunctions()
+{
+    static bool loaded = false;
+    if (loaded)
+        return true;
+    fn_glesFenceSync       = (PFNGLFENCESYNCPROC)MuGL::GetNativeProcAddress("glFenceSync");
+    fn_glesClientWaitSync  = (PFNGLCLIENTWAITSYNCPROC)MuGL::GetNativeProcAddress("glClientWaitSync");
+    fn_glesDeleteSync      = (PFNGLDELETESYNCPROC)MuGL::GetNativeProcAddress("glDeleteSync");
+    fn_glesMapBufferRange  = (PFNGLMAPBUFFERRANGEPROC)MuGL::GetNativeProcAddress("glMapBufferRange");
+    fn_glesUnmapBuffer     = (PFNGLUNMAPBUFFERPROC)MuGL::GetNativeProcAddress("glUnmapBuffer");
+    fn_glesBindBufferRange = (PFNGLBINDBUFFERRANGEPROC)MuGL::GetNativeProcAddress("glBindBufferRange");
+    loaded = (fn_glesFenceSync != nullptr && fn_glesClientWaitSync != nullptr && fn_glesDeleteSync != nullptr &&
+              fn_glesMapBufferRange != nullptr && fn_glesUnmapBuffer != nullptr && fn_glesBindBufferRange != nullptr);
+    return loaded;
+}
+
+// Only resolved when Caps::bufferStorage is true (GLP-08 already verified this exact entry
+// point resolves before setting that flag) -- its own loader so the fallback rung never
+// pays for a lookup it can't use.
+bool LoadBufferStorageFunction()
+{
+    static bool loaded = false;
+    if (loaded)
+        return true;
+    fn_glesBufferStorage = (PFNGLBUFFERSTORAGEPROC)MuGL::GetNativeProcAddress("glBufferStorage");
+    loaded               = (fn_glesBufferStorage != nullptr);
+    return loaded;
+}
+
+// Decided once, globally, at first use -- the capability probe (GLP-08) is fixed for the
+// process lifetime, so there's no scenario where some uniform blocks use the ring and
+// others use the legacy rung. Keeps CreateUniformBlock/UpdateUniformBlock/
+// DestroyUniformBlock from ever having to branch per-handle.
+bool g_UboRingSyncChecked   = false;
+bool g_UboRingSyncAvailable = false;
+
+bool UboRingAvailable()
+{
+    if (!g_UboRingSyncChecked)
+    {
+        g_UboRingSyncAvailable = LoadUboRingSyncFunctions();
+        g_UboRingSyncChecked   = true;
+        if (!g_UboRingSyncAvailable)
+        {
+            g_ErrorReport.Write(L"[RHI_GL] GLP-09: UBO ring allocator unavailable "
+                                L"(glMapBufferRange/glFenceSync/glBindBufferRange failed to "
+                                L"resolve) -- falling back to GLS-08 per-update orphaning.\r\n");
+        }
+    }
+    return g_UboRingSyncAvailable;
+}
+
+constexpr int kUboRingSegments = 3;
+
+struct UboRing
+{
+    GLuint     bufferId                = 0;
+    bool       persistent              = false;    // fast path: glBufferStorage + persistent-coherent map
+    void*      mappedPtr               = nullptr;  // fast path only; null on the fallback (map-per-update) path
+    GLsizeiptr segmentSize             = 0;        // bytes per segment, already a multiple of uboOffsetAlignment
+    GLsizeiptr writeOffset             = 0;        // offset within the CURRENT segment
+    int        currentSegment          = 0;
+    GLsync     fence[kUboRingSegments] = {};
+    int        bindingSlot             = -1;
+    bool       replaceBeforeWrite      = false; // an in-flight range could not be retired safely
+
+    // GLP-10: content dirty-check shadow state. `lastFrameIndex == g_UboFrameIndex` is what
+    // makes a skip safe with a ring buffer -- within a frame the ring only moves forward, so
+    // a same-frame previous write is guaranteed not to have been wrapped over or reused by
+    // this slot's own later traffic. Across frames the first update always re-uploads (cheap
+    // insurance that removes the wrap/fence-reuse reasoning entirely -- see the task file).
+    std::vector<uint8_t> lastBytes;
+    GLsizeiptr           lastOffset     = -1;
+    uint64_t             lastFrameIndex = UINT64_MAX;
+};
+
+// One ring per binding slot (not one global ring) -- keyed by bindingSlot so each block's
+// alignment and lifetime stay independent (GLP-09's design). Handle id -> binding slot is a
+// separate map below, since UpdateUniformBlock/DestroyUniformBlock only see a handle.
+std::unordered_map<int, UboRing>  g_UboRings;
+std::unordered_map<uint32_t, int> g_UboHandleSlot;
+uint32_t                          g_NextUboHandleId = 1;  // handles here are slot reservations, not real GL object ids
+                                                          // (tagged with kUboReservationTag on return -- see above)
+
+// GLP-10: incremented once per frame in AdvanceUboRings() (itself called from BeginFrame(),
+// confirmed GLP-09 to run exactly once per frame -- SceneManager.cpp's RenderScene). Every
+// ring's dirty-check compares against this, not a per-ring counter, so "same frame" always
+// means the same thing across every slot.
+uint64_t g_UboFrameIndex = 0;
+
+GLsizeiptr AlignUp(GLsizeiptr value, GLsizeiptr alignment)
+{
+    if (alignment <= 0)
+        return value;
+    return ((value + alignment - 1) / alignment) * alignment;
+}
+
+void DeleteRingFence(UboRing& ring, int segment)
+{
+    if (ring.fence[segment] != nullptr)
+    {
+        fn_glesDeleteSync(ring.fence[segment]);
+        ring.fence[segment] = nullptr;
+    }
+}
+
+// Zero-timeout wait first (the expected case with 3 segments -- see GLP-09's risk note: if
+// this ever genuinely blocks, the fix is a bigger ring, not more segments), falling through
+// to a real blocking wait only if the segment's last writer truly hasn't finished yet.
+bool WaitRingSegment(UboRing& ring, int segment)
+{
+    const GLsync fence = ring.fence[segment];
+    if (!fence)
+        return true; // unused since allocation; fence creation failure is handled by AdvanceUboRings
+
+    const auto wait = [fence](bool flush) {
+        const GLenum result = fn_glesClientWaitSync(fence, flush ? GL_SYNC_FLUSH_COMMANDS_BIT : 0,
+                                                    flush ? 1000000000ULL : 0);
+        using Result = RHI::Detail::FenceResult;
+        if (result == GL_ALREADY_SIGNALED || result == GL_CONDITION_SATISFIED)
+            return Result::Complete;
+        return result == GL_TIMEOUT_EXPIRED ? Result::Pending : Result::Failed;
+    };
+    if (!RHI::Detail::CanReuseUniformSegment(wait))
+        return false;
+    DeleteRingFence(ring, segment);
+    return true;
+}
+
+void DestroyRingBuffer(UboRing& ring)
+{
+    if (ring.bufferId == 0)
+        return;
+    if (ring.mappedPtr != nullptr)
+    {
+        fn_glesBindBuffer(GL_UNIFORM_BUFFER, ring.bufferId);
+        fn_glesUnmapBuffer(GL_UNIFORM_BUFFER);
+        fn_glesBindBuffer(GL_UNIFORM_BUFFER, 0);
+        ring.mappedPtr = nullptr;
+    }
+    for (int s = 0; s < kUboRingSegments; s++)
+        DeleteRingFence(ring, s);
+    GLuint id = ring.bufferId;
+    fn_glesDeleteBuffers(1, &id);
+    ring.bufferId = 0;
+}
+
+// (Re)allocates the ring's backing buffer at `newSegmentSize` per segment, abandoning any
+// previous buffer -- the driver keeps an abandoned-but-still-referenced buffer alive under
+// the hood until commands that already bound a range of it have retired, the same deferred-
+// delete guarantee DestroyTexture() above already relies on for in-flight draws. Called at
+// first use for a slot and again whenever a segment overflows.
+void GrowRing(UboRing& ring, GLsizeiptr newSegmentSize)
+{
+    DestroyRingBuffer(ring);
+
+    ring.segmentSize           = newSegmentSize;
+    const GLsizeiptr totalSize = newSegmentSize * kUboRingSegments;
+
+    GLuint id = 0;
+    fn_glesGenBuffers(1, &id);
+    fn_glesBindBuffer(GL_UNIFORM_BUFFER, id);
+
+    ring.persistent = false;
+    if (g_Caps.bufferStorage && LoadBufferStorageFunction())
+    {
+        const GLbitfield storageFlags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
+        fn_glesBufferStorage(GL_UNIFORM_BUFFER, totalSize, nullptr, storageFlags);
+        ring.mappedPtr  = fn_glesMapBufferRange(GL_UNIFORM_BUFFER, 0, totalSize, storageFlags);
+        ring.persistent = (ring.mappedPtr != nullptr);
+        if (!ring.persistent)
+        {
+            // glBufferStorage may have made this name immutable even though the
+            // subsequent map failed. The mutable fallback needs a fresh object.
+            fn_glesDeleteBuffers(1, &id);
+            fn_glesGenBuffers(1, &id);
+            fn_glesBindBuffer(GL_UNIFORM_BUFFER, id);
+        }
+    }
+
+    if (!ring.persistent)
+    {
+        // Fallback rung (Caps::bufferStorage == false, or the persistent map itself failed):
+        // ordinary mutable storage, mapped per update in UpdateUniformBlock with
+        // UNSYNCHRONIZED|INVALIDATE_RANGE instead of held persistently mapped. Still no
+        // per-update allocation -- the buffer itself is sized once, here.
+        fn_glesBufferData(GL_UNIFORM_BUFFER, totalSize, nullptr, GL_DYNAMIC_DRAW);
+        ring.mappedPtr = nullptr;
+    }
+
+    fn_glesBindBuffer(GL_UNIFORM_BUFFER, 0);
+
+    ring.replaceBeforeWrite = false;
+    ring.bufferId           = id;
+    ring.writeOffset        = 0;
+    ring.currentSegment     = 0;
+    for (int s = 0; s < kUboRingSegments; s++)
+        ring.fence[s] = nullptr;
+
+    // GLP-10 shadow state describes a range inside the buffer we just destroyed, so it must
+    // NOT survive a growth. UpdateUniformBlock calls EnsureRingCapacity() (which lands here)
+    // BEFORE its content dirty-check -- without this reset, a same-frame byte-identical
+    // update immediately after a growth would take the skip path and return early, skipping
+    // both the write and the glBindBufferRange. The new buffer has never been written and
+    // deleting the old one unbound it, so that slot would read an unbound/stale UBO for the
+    // rest of the frame. Both halves of that sequence are ordinary: warm-up growth is
+    // expected (see EnsureRingCapacity), and byte-identical successive uploads are exactly
+    // what GLP-10 exists to skip (BMDFlagsCB, body + armor pieces).
+    ring.lastBytes.clear();
+    ring.lastOffset     = -1;
+    ring.lastFrameIndex = UINT64_MAX;
+}
+
+// Ensures the ring for `bindingSlot` exists and its current segment can hold one more
+// `alignedSize` block -- grows 2x-until-it-fits on overflow, matching AppendBuffer's policy.
+UboRing& EnsureRingCapacity(int bindingSlot, GLsizeiptr alignedSize)
+{
+    UboRing& ring    = g_UboRings[bindingSlot];
+    ring.bindingSlot = bindingSlot;
+
+    if (ring.bufferId == 0)
+    {
+        // First use: size for a handful of updates per frame. BMDFlags-heavy slots outgrow
+        // this within their first few frames and settle -- the same curve AppendBuffer's
+        // streaming VBO ring already exhibits.
+        GrowRing(ring, alignedSize * 8);
+    }
+    else if (ring.replaceBeforeWrite)
+    {
+        GrowRing(ring, (std::max)(ring.segmentSize, alignedSize));
+    }
+    else if (ring.writeOffset + alignedSize > ring.segmentSize)
+    {
+        GLsizeiptr newSegment = ring.segmentSize;
+        while (newSegment < ring.writeOffset + alignedSize)
+            newSegment *= 2;
+        GrowRing(ring, newSegment);
+    }
+
+    return ring;
+}
+
+void AdvanceUboRings()
+{
+    // Anchored to BeginFrame() rather than EndFrame(): RHI::EndFrame() (which wraps
+    // PlatformSwapBuffers()) has no call site in the game loop today -- SceneManager.cpp,
+    // LoadingScene.cpp and UIMng.cpp all call PlatformSwapBuffers() directly instead.
+    // RHI::BeginFrame() IS called exactly once per frame (SceneManager.cpp's RenderScene),
+    // right before that frame's draws are submitted, so fencing "the segment just finished"
+    // here means "everything submitted last frame" -- functionally identical to fencing at
+    // end-of-frame, without depending on wiring up a currently-dead entry point.
+    g_UboFrameIndex++;  // GLP-10: drives every ring's same-frame dirty-check window.
+    for (auto& kv : g_UboRings)
+    {
+        UboRing& ring = kv.second;
+        if (ring.bufferId == 0 || ring.replaceBeforeWrite)
+            continue;
+
+        const int finished = ring.currentSegment;
+        DeleteRingFence(ring, finished);
+        ring.fence[finished] = fn_glesFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+
+        ring.currentSegment = (finished + 1) % kUboRingSegments;
+        if (!ring.fence[finished] || !WaitRingSegment(ring, ring.currentSegment))
+        {
+            // Unknown completion is not permission to overwrite a range. Keep
+            // its old binding live until the next real upload can replace it.
+            ring.replaceBeforeWrite = true;
+            continue;
+        }
+        ring.writeOffset = 0;
+    }
+}
+
+void DestroyAllUboRings()
+{
+    for (auto& kv : g_UboRings)
+        DestroyRingBuffer(kv.second);
+    g_UboRings.clear();
+    g_UboHandleSlot.clear();
+}
+
+// ---- Legacy rung (GLS-08, byte-identical) ----
+// Used only if UboRingAvailable() is false, i.e. glMapBufferRange/glFenceSync/
+// glBindBufferRange themselves fail to resolve -- effectively unreachable on any GL 3.3+
+// driver (GLP-08's floor), kept so a broken/ancient driver install still runs instead of
+// silently rendering nothing.
+BufferHandle LegacyCreateUniformBlock(size_t sizeBytes, int bindingSlot)
+{
+    GLuint id = 0;
+    fn_glesGenBuffers(1, &id);
+    fn_glesBindBuffer(GL_UNIFORM_BUFFER, id);
+    fn_glesBufferData(GL_UNIFORM_BUFFER, (GLsizeiptr)sizeBytes, nullptr, GL_DYNAMIC_DRAW);
+    fn_glesBindBufferBase(GL_UNIFORM_BUFFER, (GLuint)bindingSlot, id);
+    fn_glesBindBuffer(GL_UNIFORM_BUFFER, 0);
+    return BufferHandle{id};
+}
+
+void LegacyUpdateUniformBlock(BufferHandle handle, const void* data, size_t sizeBytes)
+{
+    fn_glesBindBuffer(GL_UNIFORM_BUFFER, handle.id);
+    fn_glesBufferData(GL_UNIFORM_BUFFER, (GLsizeiptr)sizeBytes, nullptr, GL_DYNAMIC_DRAW);
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
+    FrameProfiler::TagBufferOrphan();
+    fn_glesBufferSubData(GL_UNIFORM_BUFFER, 0, (GLsizeiptr)sizeBytes, data);
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
+    fn_glesBindBuffer(GL_UNIFORM_BUFFER, 0);
+}
+
+void LegacyDestroyUniformBlock(BufferHandle handle)
+{
+    GLuint id = handle.id;
+    fn_glesDeleteBuffers(1, &id);
+}
+}
+
+BufferHandle CreateUniformBlock(size_t sizeBytes, int bindingSlot)
+{
+    if (!LoadUniformBufferGLFunctions())
+        return {};
+
+    if (!UboRingAvailable())
+    {
+        return LegacyCreateUniformBlock(sizeBytes, bindingSlot);
+    }
+
+    const GLsizeiptr alignedSize = AlignUp((GLsizeiptr)sizeBytes, (GLsizeiptr)g_Caps.uboOffsetAlignment);
+    EnsureRingCapacity(bindingSlot, alignedSize);
+
+    const uint32_t id   = kUboReservationTag | (g_NextUboHandleId++);
+    g_UboHandleSlot[id] = bindingSlot;
+    return BufferHandle{id};
+}
+
+void UpdateUniformBlock(BufferHandle handle, const void* data, size_t sizeBytes)
+{
+    // Whole-block update, per the header contract -- callers keep their own dirty-checking.
+    // GLP-09: sub-allocates from the handle's binding-slot ring instead of respecifying a
+    // dedicated buffer. This call is what ESTABLISHES the binding now (glBindBufferRange, moved
+    // here from CreateUniformBlock's old glBindBufferBase-at-creation-time) -- verified every
+    // current caller updates immediately after creating (GlobalUBO::Create, SceneUBO::Create,
+    // BoneUBO::Create, BMDMeshShader::CreateGL all do), so this is not a behavior change for any
+    // caller in the tree today. A future caller that creates a block and never updates it would
+    // have no binding -- keep that in mind before adding one.
+    if (!handle.IsValid() || !LoadUniformBufferGLFunctions())
+        return;
+
+    if (!UboRingAvailable())
+    {
+        LegacyUpdateUniformBlock(handle, data, sizeBytes);
+        return;
+    }
+
+    auto it = g_UboHandleSlot.find(handle.id);
+    if (it == g_UboHandleSlot.end())
+        return;
+    const int bindingSlot = it->second;
+
+    const GLsizeiptr alignedSize = AlignUp((GLsizeiptr)sizeBytes, (GLsizeiptr)g_Caps.uboOffsetAlignment);
+    UboRing&         ring        = EnsureRingCapacity(bindingSlot, alignedSize);
+
+    // GLP-10: skip write and bind when this slot uploaded identical bytes earlier this frame.
+    if (ring.lastFrameIndex == g_UboFrameIndex && ring.lastBytes.size() == sizeBytes &&
+        memcmp(ring.lastBytes.data(), data, sizeBytes) == 0)
+    {
+        FrameProfiler::CountSkip(FrameProfiler::Counter::UboSkips);
+        return;
+    }
+
+    GLsizeiptr writeOffset = ring.currentSegment * ring.segmentSize + ring.writeOffset;
+    assert(writeOffset % g_Caps.uboOffsetAlignment == 0 && "GLP-09: UBO ring offset misaligned");
+
+    if (ring.persistent)
+    {
+        memcpy(static_cast<unsigned char*>(ring.mappedPtr) + writeOffset, data, sizeBytes);
+    }
+    else
+    {
+        fn_glesBindBuffer(GL_UNIFORM_BUFFER, ring.bufferId);
+        RHI::Detail::WriteMutableBufferRange(
+            data, sizeBytes,
+            [&] {
+                return fn_glesMapBufferRange(GL_UNIFORM_BUFFER, writeOffset, (GLsizeiptr)sizeBytes,
+                                             GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT |
+                                                 GL_MAP_INVALIDATE_RANGE_BIT);
+            },
+            [] { return fn_glesUnmapBuffer(GL_UNIFORM_BUFFER) != GL_FALSE; },
+            [&] {
+                fn_glesBufferData(GL_UNIFORM_BUFFER, ring.segmentSize * kUboRingSegments, nullptr, GL_DYNAMIC_DRAW);
+                FrameProfiler::TagBufferOrphan();
+                for (int s = 0; s < kUboRingSegments; ++s)
+                    DeleteRingFence(ring, s);
+                ring.currentSegment = 0;
+                ring.writeOffset    = 0;
+                writeOffset         = 0;
+            },
+            [&] { fn_glesBufferSubData(GL_UNIFORM_BUFFER, writeOffset, (GLsizeiptr)sizeBytes, data); });
+        fn_glesBindBuffer(GL_UNIFORM_BUFFER, 0);
+        FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
+    }
+
+    fn_glesBindBufferRange(GL_UNIFORM_BUFFER, (GLuint)bindingSlot, ring.bufferId, writeOffset, (GLsizeiptr)sizeBytes);
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
+
+    ring.writeOffset += alignedSize;
+
+    // GLP-10: shadow state for next call's dirty-check. Copies the caller's bytes, not a
+    // pointer -- `data` is the caller's own packed-uniform local (e.g. BMDMeshShader::BindGL's
+    // stack `cb`), not guaranteed to outlive this call.
+    ring.lastBytes.assign(static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + sizeBytes);
+    ring.lastOffset     = writeOffset;
+    ring.lastFrameIndex = g_UboFrameIndex;
+}
+
+void DestroyUniformBlock(BufferHandle handle)
+{
+    // Frees a SLOT RESERVATION, not the shared ring -- the ring itself is only torn down at
+    // RHI_GL_Impl::Shutdown(). The four current callers only reach this from their own
+    // destructors at process teardown, by which point Shutdown() runs next anyway.
+    if (!handle.IsValid() || !LoadUniformBufferGLFunctions())
+        return;
+
+    if (!UboRingAvailable())
+    {
+        LegacyDestroyUniformBlock(handle);
+        return;
+    }
+
+    g_UboHandleSlot.erase(handle.id);
+}
+
+// ---- Pipeline / blend-mode state ----
+// Deliberately delegates to the EXISTING ZzzOpenglUtil.cpp wrapper-monopoly functions
+// (EnableAlphaBlend() family, EnableDepthTest()/DisableDepthTest()) rather than reimplementing
+// the GL calls with a second, independent state cache. Those wrappers already own the single
+// source of truth for AlphaBlendType/CullFaceEnable/DepthMaskEnable/AlphaTestEnable (DXP-10's
+// wrapper monopoly exists for exactly this reason). Per-subsystem RHI migration (Approach step 3)
+// means legacy call sites and RHI call sites will coexist for a while; if RHI_GL kept its own
+// last-set-combo cache, it could drift out of sync with GL's real state whenever a legacy wrapper
+// call ran in between two RHI::SetBlendMode calls, causing a stale-state visual bug. Delegating
+// keeps exactly one cache, so migration order can't matter.
+void SetBlendMode(BlendMode mode)
+{
+    switch (mode)
+    {
+        case BlendMode::Opaque:
+            DisableAlphaBlend();
+            break;
+        case BlendMode::LightMap:
+            EnableLightMap();
+            break;
+        case BlendMode::AlphaTest:
+            EnableAlphaTest();
+            break;
+        case BlendMode::Additive:
+            EnableAlphaBlend();
+            break;
+        case BlendMode::Minus:
+            EnableAlphaBlendMinus();
+            break;
+        case BlendMode::Blend2:
+            EnableAlphaBlend2();
+            break;
+        case BlendMode::Blend3:
+            EnableAlphaBlend3();
+            break;
+        case BlendMode::Blend4:
+            EnableAlphaBlend4();
+            break;
+    }
+}
+
+void SetDepthTestEnabled(bool enabled)
+{
+    if (enabled)
+        EnableDepthTest();
+    else
+        DisableDepthTest();
+}
+
+// DXP-15 increment 3: standalone toggles for the direct EnableCullFace/DisableCullFace/
+// EnableDepthMask/DisableDepthMask call sites outside the blend-mode wrapper family -- same
+// delegation reasoning as SetBlendMode/SetDepthTestEnabled above (one state cache, owned by
+// ZzzOpenglUtil.cpp, not duplicated here).
+void SetCullEnabled(bool enabled)
+{
+    if (enabled)
+        EnableCullFace();
+    else
+        DisableCullFace();
+}
+
+void SetDepthWriteEnabled(bool enabled)
+{
+    if (enabled)
+        EnableDepthMask();
+    else
+        DisableDepthMask();
+}
+
+void SetFogEnabled(bool enabled)
+{
+    // FogEnable is the same extern the Enable*() blend wrappers already read as their fog
+    // side-effect switch, and the same global scene code assigns to directly today
+    // (CharacterScene.cpp/LoginScene.cpp/MainScene.cpp/etc.) -- RHI::SetFogEnabled is just the
+    // RHI-shaped equivalent for call sites that migrate later, not a new mechanism.
+    FogEnable = enabled;
+}
+
+void SetPolygonOffset(bool enabled, float factor, float units)
+{
+    // GL_POLYGON_OFFSET_FILL is core-profile-safe (unlike GL_ALPHA_TEST/GL_FOG/GL_TEXTURE_2D
+    // above), so no g_CoreProfile guard here -- matches PlanarShadowShader.cpp's existing raw
+    // usage, the one caller of this today.
+    if (enabled)
+    {
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(factor, units);
+    }
+    else
+    {
+        glDisable(GL_POLYGON_OFFSET_FILL);
+    }
+}
+
+// ---- Vertex layout + binding ----
+typedef void(APIENTRY* PFNGLGENVERTEXARRAYSPROC)(GLsizei n, GLuint* arrays);
+typedef void(APIENTRY* PFNGLDELETEVERTEXARRAYSPROC)(GLsizei n, const GLuint* arrays);
+typedef void(APIENTRY* PFNGLVERTEXATTRIBPOINTERPROC)(GLuint index, GLint size, GLenum type, GLboolean normalized,
+                                                     GLsizei stride, const void* pointer);
+typedef void(APIENTRY* PFNGLENABLEVERTEXATTRIBARRAYPROC)(GLuint index);
+
+namespace
+{
+PFNGLGENVERTEXARRAYSPROC         fn_glGenVertexArrays         = nullptr;
+PFNGLDELETEVERTEXARRAYSPROC      fn_glDeleteVertexArrays      = nullptr;
+PFNGLVERTEXATTRIBPOINTERPROC     fn_glVertexAttribPointer     = nullptr;
+PFNGLENABLEVERTEXATTRIBARRAYPROC fn_glEnableVertexAttribArray = nullptr;
+
+bool LoadVertexLayoutGLFunctions()
+{
+    static bool loaded = false;
+    if (loaded)
+        return true;
+    fn_glGenVertexArrays         = (PFNGLGENVERTEXARRAYSPROC)MuGL::GetProcAddress("glGenVertexArrays");
+    fn_glDeleteVertexArrays      = (PFNGLDELETEVERTEXARRAYSPROC)MuGL::GetProcAddress("glDeleteVertexArrays");
+    fn_glVertexAttribPointer     = (PFNGLVERTEXATTRIBPOINTERPROC)MuGL::GetProcAddress("glVertexAttribPointer");
+    fn_glEnableVertexAttribArray = (PFNGLENABLEVERTEXATTRIBARRAYPROC)MuGL::GetProcAddress("glEnableVertexAttribArray");
+    loaded                       = (fn_glGenVertexArrays != nullptr && fn_glDeleteVertexArrays != nullptr &&
+              fn_glVertexAttribPointer != nullptr && fn_glEnableVertexAttribArray != nullptr);
+    return loaded;
+}
+
+// The layout VAO captures both the buffer name and the byte origin of its current vertex slice.
+constexpr int kVertexLayoutCount                        = 4;  // PosUvColor, BMDMesh, Terrain, PosOnly
+GLuint        g_LayoutVAO[kVertexLayoutCount]           = {};
+uint32_t      g_LayoutBoundBufferId[kVertexLayoutCount] = {};
+
+size_t g_LayoutByteOffset[kVertexLayoutCount] = {};
+
+void ForgetVertexLayoutBufferId(GLuint id)
+{
+    for (int i = 0; i < kVertexLayoutCount; ++i)
+    {
+        if (g_LayoutBoundBufferId[i] == id)
+        {
+            g_LayoutBoundBufferId[i] = 0;
+        }
+    }
+}
+
+void DestroyLayoutArrays()
+{
+    for (int index = 0; index < kVertexLayoutCount; ++index)
+    {
+        if (!g_LayoutVAO[index])
+            continue;
+        fn_glDeleteVertexArrays(1, &g_LayoutVAO[index]);
+        g_LayoutVAO[index] = 0;
+        g_LayoutBoundBufferId[index] = 0;
+        g_LayoutByteOffset[index] = 0;
+    }
+    InvalidateVAOCache();
+}
+
+void ConfigurePosUvColorVAO(GLuint vbo, size_t byteOffset)
+{
+    // pos3+uv2+rgba4, 36B stride -- IR::/PassthroughShader's only vertex format
+    // (ImmediateRenderer.cpp's IRVertex; mirrored here rather than shared, since RHI
+    // doesn't depend on IR::'s internal type).
+    const GLsizei stride = sizeof(float) * 9;
+    fn_glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    fn_glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(byteOffset));
+    fn_glEnableVertexAttribArray(0);
+    fn_glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride,
+                             reinterpret_cast<const void*>(byteOffset + 3 * sizeof(float)));
+    fn_glEnableVertexAttribArray(1);
+    fn_glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride,
+                             reinterpret_cast<const void*>(byteOffset + 5 * sizeof(float)));
+    fn_glEnableVertexAttribArray(2);
+    fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+}
+
+void BindVertexBuffer(BufferHandle handle, VertexLayout layout, size_t byteOffset)
+{
+    if (!handle.IsValid())
+        return;
+    if (IsUboReservation(handle))
+        return;  // #MG-05: reject misrouted uniform-block handle
+    const int idx = (int)layout;
+    if (idx < 0 || idx >= kVertexLayoutCount)
+        return;
+
+    if (layout != VertexLayout::PosUvColor)
+    {
+        // Not yet implemented -- lands with the terrain/BMD/shadow subsystem conversions
+        // (Approach step 3). Logged once per layout so a premature call is visible immediately
+        // rather than silently rendering nothing.
+        static bool warned[kVertexLayoutCount] = {};
+        if (!warned[idx])
+        {
+            g_ErrorReport.Write(L"[RHI_GL] BindVertexBuffer: VertexLayout %d not yet implemented\r\n", idx);
+            warned[idx] = true;
+        }
+        return;
+    }
+
+    if (!LoadBufferGLFunctions() || !LoadVertexLayoutGLFunctions())
+        return;
+
+    if (g_LayoutVAO[idx] == 0)
+    {
+        fn_glGenVertexArrays(1, &g_LayoutVAO[idx]);
+    }
+
+    if (g_LayoutBoundBufferId[idx] != handle.id || g_LayoutByteOffset[idx] != byteOffset)
+    {
+        IR::Flush(IR::FlushCause::Draw); // Reconfiguring the current VAO also changes pending draws.
+        BindVAO(g_LayoutVAO[idx]);
+        ConfigurePosUvColorVAO(handle.id, byteOffset);
+        g_LayoutByteOffset[idx] = byteOffset;
+        g_LayoutBoundBufferId[idx] = handle.id;
+    }
+
+    BindVAO(g_LayoutVAO[idx]);
+}
+
+void BindIndexBuffer(BufferHandle handle)
+{
+    if (IsUboReservation(handle))
+        return;  // #MG-05: reject misrouted uniform-block handle
+    // Index buffers belong to their bound VAO; flush the previous owner before changing it.
+    if (!handle.IsValid() || !LoadBufferGLFunctions())
+        return;
+    IR::Flush(IR::FlushCause::Draw);
+    fn_glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, handle.id);
+}
+
+// ---- Draw ----
+namespace
+{
+GLenum ToGLPrimitive(Topology topology)
+{
+    switch (topology)
+    {
+        case Topology::TriangleList: return GL_TRIANGLES;
+        case Topology::LineList: return GL_LINES;
+        case Topology::LineStrip: return GL_LINE_STRIP;
+    }
+    return 0; // No point-list topology in this interface.
+}
+}
+
+void Draw(Topology topology, uint32_t vertexCount, uint32_t firstVertex)
+{
+    // GLP-19: bound the pending batch's LIFETIME instead of trying to enumerate every piece of
+    // state that could move under it. Enumerating failed three times (matrices in GlobalUBO, binds
+    // in BindState, texture content in UpdateTexture) because the surface is genuinely open-ended.
+    // This is the closed form: a deferred IR batch may never survive another draw. Re-entrancy is
+    // free -- IR::Flush() calls straight back into here, but it clears its pending flag before
+    // submitting, so the inner call is a no-op. Consecutive IR quads (particles, text runs) still
+    // merge, because nothing else draws between them -- which is exactly the hot path.
+    IR::Flush(IR::FlushCause::Draw);
+
+    const auto mode = ToGLPrimitive(topology);
+    if (!mode)
+        return;
+    glDrawArrays(mode, (GLint)firstVertex, (GLsizei)vertexCount);
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
+}
+
+void DrawIndexed(Topology topology, uint32_t indexCount, uint32_t firstIndex, IndexFormat format)
+{
+    IR::Flush(IR::FlushCause::Draw);  // GLP-19 -- see Draw()
+
+    const auto mode = ToGLPrimitive(topology);
+    if (!mode)
+        return;
+    const bool narrow = format == IndexFormat::UInt16;
+    const uintptr_t byteOffset = firstIndex * (narrow ? sizeof(uint16_t) : sizeof(uint32_t));
+    glDrawElements(mode, static_cast<GLsizei>(indexCount), narrow ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT,
+                   reinterpret_cast<const void*>(byteOffset));
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
+}
+
+// ---- Textures ----
+// glGenTextures/glDeleteTextures/glTexImage2D/glTexSubImage2D/glTexParameteri are all GL 1.1/1.3
+// core (exported directly by opengl32.dll), same as glBindTexture in BindState.cpp -- no
+// SDL_GL_GetProcAddress loading needed here.
+void EnableMipFiltering(int width, int height)
+{
+    if (!g_GenerateMipmap)
+        return;
+
+    g_GenerateMipmap(GL_TEXTURE_2D);
+#if !MU_PLATFORM_MOBILE
+    if (width > 1 || height > 1)
+    {
+        GLint nextLevelWidth = 0;
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 1, GL_TEXTURE_WIDTH, &nextLevelWidth);
+        if (nextLevelWidth != std::max(1, width / 2))
+            return;  // keep the uploaded base level usable if mip allocation failed
+    }
+#else
+    (void)width;
+    (void)height;
+#endif
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    if (g_Caps.maxTextureAnisotropy > 1.0f)
+        glTexParameterf(GL_TEXTURE_2D, kTextureMaxAnisotropy, std::min(kHDAnisotropy, g_Caps.maxTextureAnisotropy));
+}
+
+TextureHandle CreateTexture(const TextureDesc& desc, const void* initialPixelsRGBA)
+{
+    const int limit = g_Caps.maxTextureSize;
+    if (!g_Initialized || desc.width <= 0 || desc.height <= 0 || desc.width > limit || desc.height > limit)
+        return {};
+
+    GLuint id = 0;
+    glGenTextures(1, &id);
+    if (id == 0)
+        return {};
+    BindTexture2D(0, id);
+
+    const GLint filter = (desc.filter == TexFilter::Linear) ? GL_LINEAR : GL_NEAREST;
+    const GLint wrap   = (desc.wrap == TexWrap::Repeat) ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, desc.width, desc.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, initialPixelsRGBA);
+
+#if !MU_PLATFORM_MOBILE
+    // A generated texture name is not proof that its backing storage was
+    // allocated. Check the level itself so unrelated pending errors are not
+    // consumed and a failed upload never returns a live-looking handle.
+    GLint uploadedWidth = 0;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &uploadedWidth);
+    if (uploadedWidth != desc.width)
+    {
+        DestroyTexture(TextureHandle{id});
+        return {};
+    }
+
+#endif
+
+    if (desc.mipmaps)
+        EnableMipFiltering(desc.width, desc.height);
+
+    return TextureHandle{id};
+}
+
+void UpdateTexture(TextureHandle handle, int x, int y, int w, int h, const void* pixelsRGBA)
+{
+    if (!handle.IsValid())
+        return;
+    // GLP-19: texture CONTENT changing is batch state just as much as texture identity, and
+    // BindState's hook cannot see it -- the bind below is a no-op whenever the same texture is
+    // re-uploaded, which is exactly what the text renderer does (one dynamic texture, new pixels
+    // per string). A pending IR batch still references the old content, so it must be drawn first;
+    // otherwise every merged quad samples whatever was uploaded last, which showed up as UI text
+    // where each line displayed a later line's glyphs.
+    IR::Flush(IR::FlushCause::Texture);
+    BindTexture2D(0, handle.id);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixelsRGBA);
+}
+
+void DestroyTexture(TextureHandle handle)
+{
+    if (!g_Initialized || !handle.IsValid())
+        return;
+    GLuint id = handle.id;
+    glDeleteTextures(1, &id);
+    // Matches BindState.h's documented contract: a delete affecting a cached bind must
+    // invalidate the cache, or a later Gen reusing this numeric id would be wrongly treated as
+    // already-bound (the exact bug class that produced DXP-22's "infinity shadow").
+    InvalidateTextureCache();
+    InvalidateActiveTextureUnitCache();
+}
+
+void BindTexture(TextureHandle handle, int slot)
+{
+    BindTexture2D(slot, handle.IsValid() ? handle.id : 0);
+}
+
+// ---- Readback ----
+bool ReadDepthPixel(int x, int y, float* outDepth)
+{
+    if (!outDepth)
+        return false;
+    glReadPixels(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, outDepth);
+    return true;
+}
+
+bool ReadColorFramebuffer(int x, int y, int w, int h, void* outRGB)
+{
+    if (!outRGB || w <= 0 || h <= 0)
+        return false;
+
+    // glReadPixels is bottom-up; the RHI contract is top-down (RHI.h's ReadColorFramebuffer
+    // comment) so every caller gets the same row order on both backends. Read directly into
+    // outRGB, then flip rows in place -- one extra row-sized temp buffer, no second full-image copy.
+    unsigned char* rows          = static_cast<unsigned char*>(outRGB);
+    GLint          prevAlignment = 4;
+    glGetIntegerv(GL_PACK_ALIGNMENT, &prevAlignment);
+    if (prevAlignment != 1)
+    {
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    }
+#if MU_PLATFORM_MOBILE
+    std::vector<unsigned char> rgba(static_cast<size_t>(w) * h * 4);
+    glReadPixels(x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    for (size_t i = 0; i < rgba.size() / 4; ++i)
+        memcpy(rows + 3 * i, rgba.data() + 4 * i, 3);
+#else
+    glReadPixels(x, y, w, h, GL_RGB, GL_UNSIGNED_BYTE, rows);
+#endif
+    if (prevAlignment != 1)
+    {
+        glPixelStorei(GL_PACK_ALIGNMENT, prevAlignment);
+    }
+
+    const size_t               rowBytes = (size_t)w * 3;
+    std::vector<unsigned char> temp(rowBytes);
+    for (int top = 0, bottom = h - 1; top < bottom; ++top, --bottom)
+    {
+        unsigned char* rowTop    = rows + (size_t)top * rowBytes;
+        unsigned char* rowBottom = rows + (size_t)bottom * rowBytes;
+        memcpy(temp.data(), rowTop, rowBytes);
+        memcpy(rowTop, rowBottom, rowBytes);
+        memcpy(rowBottom, temp.data(), rowBytes);
+    }
+    return true;
+}
+
+bool ReadWindowBackbuffer(int width, int height, void* rgb)
+{
+#if MU_PLATFORM_MOBILE
+    // gl4es presents its logical default surface; don't mix its object names with native GLES.
+    return ReadColorFramebuffer(0, 0, width, height, rgb);
+#else
+    using BindFramebuffer = void(APIENTRY*)(GLenum, GLuint);
+    auto bind             = reinterpret_cast<BindFramebuffer>(MuGL::GetProcAddress("glBindFramebuffer"));
+    if (!bind)
+        return false;
+    constexpr GLenum ReadFramebuffer = 0x8CA8, ReadFramebufferBinding = 0x8CAA;
+    GLint            previous = 0, source = 0;
+    glGetIntegerv(ReadFramebufferBinding, &previous);
+    if (previous)
+        bind(ReadFramebuffer, 0);
+    glGetIntegerv(GL_READ_BUFFER, &source);
+    if (source != GL_BACK)
+        glReadBuffer(GL_BACK);
+    const bool ok = ReadColorFramebuffer(0, 0, width, height, rgb);
+    if (source != GL_BACK)
+        glReadBuffer(static_cast<GLenum>(source));
+    if (previous)
+        bind(ReadFramebuffer, static_cast<GLuint>(previous));
+    return ok;
+#endif
+}
+
+}  // namespace RHI_GL_Impl
