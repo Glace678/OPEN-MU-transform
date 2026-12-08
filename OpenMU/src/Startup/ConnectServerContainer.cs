@@ -12,15 +12,16 @@ using MUnique.OpenMU.ConnectServer;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.Interfaces;
 using MUnique.OpenMU.Persistence;
-using MUnique.OpenMU.Web.AdminPanel.Services;
 
 /// <summary>
 /// A container which keeps all <see cref="Interfaces.IConnectServer"/>s in one <see cref="IHostedService"/>.
 /// </summary>
-public class ConnectServerContainer : ServerContainerBase, IEnumerable<IConnectServer>, IConnectServerInstanceManager
+public class ConnectServerContainer
+    : ServerContainerBase, IEnumerable<IConnectServer>, IConnectServerInstanceManager
 {
     private readonly IList<IManageableServer> _servers;
     private readonly IPersistenceContextProvider _persistenceContextProvider;
+    private readonly ILogger<ConnectServerContainer> _logger;
     private readonly ConnectServerFactory _connectServerFactory;
     private readonly IList<IConnectServer> _connectServers = new List<IConnectServer>();
     private readonly Dictionary<GameClientDefinition, MulticastConnectionServerStateObserver> _observers = new();
@@ -43,6 +44,7 @@ public class ConnectServerContainer : ServerContainerBase, IEnumerable<IConnectS
     {
         this._servers = servers;
         this._persistenceContextProvider = persistenceContextProvider;
+        this._logger = logger;
         this._connectServerFactory = connectServerFactory;
     }
 
@@ -144,6 +146,7 @@ public class ConnectServerContainer : ServerContainerBase, IEnumerable<IConnectS
                 observer.RemoveObserver(connectServer);
             }
 
+            this._connectServers.Remove(connectServer);
             this._servers.Remove(connectServer);
             (connectServer as IDisposable)?.Dispose();
         }
@@ -159,7 +162,7 @@ public class ConnectServerContainer : ServerContainerBase, IEnumerable<IConnectS
         }
         catch (Exception ex)
         {
-            this.Logger.LogError(ex, "Error stopping connect server {Server}.", connectServer.Description);
+            this._logger.LogError(ex, "Error stopping connect server {Server}.", connectServer.Description);
         }
     }
 
