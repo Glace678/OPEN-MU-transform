@@ -136,6 +136,7 @@ public static class AdminPanelAuthExtensions
                 options.Cookie.SecurePolicy = authOptions.CookieSecurePolicy;
                 options.ExpireTimeSpan = authOptions.SessionTimeout;
                 options.SlidingExpiration = true;
+                options.Events.OnValidatePrincipal = AdminCookieValidation.ValidateAsync;
                 options.LoginPath = AdminAuthenticationDefaults.LoginPath;
                 options.LogoutPath = AdminAuthenticationDefaults.SignOutEndpointPath;
                 options.AccessDeniedPath = AdminAuthenticationDefaults.AccessDeniedPath;
