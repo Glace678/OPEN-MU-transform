@@ -61,21 +61,6 @@ function(mu_add_test)
     cmake_parse_arguments(MAT "" "NAME" "SOURCES;LINK_LIBS" ${ARGN})
     add_executable(${MAT_NAME} ${MAT_SOURCES})
     target_link_libraries(${MAT_NAME} PRIVATE mu_test_main ${MAT_LINK_LIBS})
-    if(MINGW)
-        # The -posix thread model imports libwinpthread-1.dll; wine does not search the
-        # compiler's runtime directory, so place it next to each test executable.
-        if(NOT DEFINED MINGW_WINPTHREAD_DLL)
-            execute_process(
-                COMMAND "${CMAKE_CXX_COMPILER}" -print-file-name=libwinpthread-1.dll
-                OUTPUT_VARIABLE MINGW_WINPTHREAD_DLL
-                OUTPUT_STRIP_TRAILING_WHITESPACE)
-        endif()
-        if(EXISTS "${MINGW_WINPTHREAD_DLL}")
-            add_custom_command(TARGET ${MAT_NAME} POST_BUILD
-                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                    "${MINGW_WINPTHREAD_DLL}" "$<TARGET_FILE_DIR:${MAT_NAME}>")
-        endif()
-    endif()
     target_include_directories(${MAT_NAME} PRIVATE
         ${CMAKE_SOURCE_DIR}/src/source
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/doctest
@@ -86,8 +71,7 @@ function(mu_add_test)
     doctest_discover_tests(${MAT_NAME})
 endfunction()
 
-# Architectural dependency guard (P2 baseline-lock, strict at P9). Locks the
-# current Core layering and fails only on new reverse dependencies.
+# Architectural dependency guard: only the two reviewed compatibility shims may depend upward.
 # Resolve the host interpreter explicitly. When cross-compiling for Windows the
 # imported Python3::Interpreter target can point at a target-platform executable,
 # which CTest then runs through the cross emulator.
@@ -96,9 +80,24 @@ if(HOST_PYTHON_EXECUTABLE)
   add_test(NAME arch_core_includes
            COMMAND "${HOST_PYTHON_EXECUTABLE}"
                    "${CMAKE_CURRENT_SOURCE_DIR}/arch/check_includes.py")
+  if(CMAKE_GENERATOR MATCHES "^Ninja" AND NOT CMAKE_CROSSCOMPILING)
+    add_test(NAME mingw_runtime_stage_graph
+        COMMAND "${HOST_PYTHON_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/arch/test_runtime_staging.py"
+                "${CMAKE_COMMAND}" "${CMAKE_CURRENT_SOURCE_DIR}/arch/StageTestRuntime.cmake" "${CMAKE_GENERATOR}")
+  endif()
   add_test(NAME gamepad_combat_skill_coverage
            COMMAND "${HOST_PYTHON_EXECUTABLE}"
                    "${CMAKE_CURRENT_SOURCE_DIR}/../tools/check_combat_haptics.py")
+endif()
+
+# src/ owns its client/tool runtime copies. Tests stage their own outputs using
+# a single producer per destination, including standalone (non-doctest) binaries.
+if(MINGW)
+    set(MINGW_MAIN_WINPTHREAD_DLL "") # do not enable the old per-HD-test POST_BUILD copies
+    if(NOT DEFINED MINGW_WINPTHREAD_DLL)
+        execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -print-file-name=libwinpthread-1.dll
+            OUTPUT_VARIABLE MINGW_WINPTHREAD_DLL OUTPUT_STRIP_TRAILING_WHITESPACE)
+    endif()
 endif()
 
 add_subdirectory(text)
@@ -114,3 +113,17 @@ add_subdirectory(gamelogic)
 add_subdirectory(render)
 add_subdirectory(boids_step)
 add_subdirectory(cloth_step)
+
+if(MINGW AND EXISTS "${MINGW_WINPTHREAD_DLL}")
+    include(arch/StageTestRuntime.cmake)
+    get_property(test_dirs DIRECTORY PROPERTY SUBDIRECTORIES)
+    foreach(test_dir IN LISTS test_dirs)
+        get_property(targets DIRECTORY "${test_dir}" PROPERTY BUILDSYSTEM_TARGETS)
+        foreach(target IN LISTS targets)
+            get_target_property(type ${target} TYPE)
+            if(type STREQUAL "EXECUTABLE")
+                mu_stage_test_runtime(${target} "${MINGW_WINPTHREAD_DLL}")
+            endif()
+        endforeach()
+    endforeach()
+endif()
