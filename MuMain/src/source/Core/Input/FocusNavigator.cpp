@@ -2,6 +2,7 @@
 // BeginFrame/EndFrame 夹住注册；身份是窗口 owner 加控件 id。
 // 主方向/横向距离均源于控件中心，同分时沿用候选顺序。
 // 水平滑块优先消费左右键，因此改变数值时不移动焦点。
+// 注册期允许显式选择已注册节点；方向导航仍等待收集完成。
 // 未找到上一帧身份，才按上一中心或指针位置恢复焦点。
 #include "Core/Input/FocusNavigator.h"
 
@@ -203,7 +204,7 @@ bool FocusRegistry::Move(FocusDirection direction)
 
 bool FocusRegistry::SetCurrent(const void* owner, std::uint32_t id)
 {
-    if (m_collecting || owner == nullptr)
+    if (owner == nullptr)
         return false;
 
     const auto ownerKey = reinterpret_cast<std::uintptr_t>(owner);
