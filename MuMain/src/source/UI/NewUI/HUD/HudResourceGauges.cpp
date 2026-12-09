@@ -76,9 +76,12 @@ void DrawResourceOrb(int bitmap, float orbX, float textOffset, DWORD value, DWOR
 
 void SEASON3B::CNewUIMainFrameWindow::UpdateLifeWarning()
 {
+    if (!Hero || !CharacterAttribute)
+        return;
     const bool masterLevel = gCharacterManager.IsMasterLevel(Hero->Class);
     const DWORD maxLife = masterLevel ? Master_Level_Data.wMaxLife : CharacterAttribute->LifeMax;
-    if (m_lifeWarning.Update(timeGetTime(), CharacterAttribute->Life, maxLife))
+    const DWORD life = std::min<int>(std::max<int>(0, CharacterAttribute->Life), maxLife);
+    if (m_lifeWarning.Update(timeGetTime(), life, maxLife))
         PlayBuffer(SOUND_HEART);
 }
 

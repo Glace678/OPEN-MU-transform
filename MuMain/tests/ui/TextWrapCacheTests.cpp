@@ -142,3 +142,25 @@ TEST_CASE("a busy screen retains 160 distinct measured layouts across frames")
         paint();
     CHECK(extentCalls == warm);
 }
+
+TEST_CASE("multi-font frames share one cache without cross-eviction")
+{
+    ++generation;
+    Buffer out{};
+    WrapTestFont boldFont{13, true};
+    const auto paintMixed = [&] {
+        font = {11, false};
+        UI::Text::SelectLegacyWrapFont(&font);
+        CutStr(L"regular hud header label", out.data(), 88, 8, 48, 0);
+        font = boldFont;
+        UI::Text::SelectLegacyWrapFont(&boldFont);
+        CutStr(L"bold tooltip body label", out.data(), 88, 8, 48, 0);
+    };
+    const auto cold = extentCalls;
+    paintMixed();
+    const auto warm = extentCalls;
+    REQUIRE(warm > cold);
+    for (int frame = 0; frame < 6; ++frame)
+        paintMixed();
+    CHECK(extentCalls == warm);
+}

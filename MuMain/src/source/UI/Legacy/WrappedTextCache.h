@@ -6,9 +6,14 @@
 
 #include "Core/Text/TextLineWrap.h"
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <list>
+#include <string>
 #include <string_view>
+#include <unordered_map>
+#include <vector>
 
 namespace UI::Text
 {
@@ -35,9 +40,62 @@ struct WrapShape
 
 class WrappedTextCache
 {
+    struct EpochKey
+    {
+        std::uint32_t packRevision{};
+        std::uint32_t scaleBits{};
+        bool operator==(const EpochKey&) const = default;
+    };
+
+    struct FontKey
+    {
+        std::uintptr_t fontIdentity{};
+        int height{};
+        bool bold{};
+        bool operator==(const FontKey&) const = default;
+    };
+
+    struct Entry
+    {
+        std::wstring text;
+        WrapShape shape;
+        FontKey font;
+        std::vector<wchar_t> buffer;
+        int count;
+    };
+
+    struct LookupKey
+    {
+        std::wstring_view text;
+        WrapShape shape;
+        FontKey font;
+        bool operator==(const LookupKey&) const = default;
+    };
+
+    struct LookupHash
+    {
+        std::size_t operator()(const LookupKey& k) const noexcept
+        {
+            std::uint64_t h = std::hash<std::wstring_view>{}(k.text);
+            const auto mix = [&h](std::uint64_t v) {
+                h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+            };
+            mix(static_cast<std::uint64_t>(k.font.fontIdentity));
+            mix(static_cast<std::uint64_t>(static_cast<std::uint32_t>(k.font.height)));
+            mix(static_cast<std::uint64_t>(k.font.bold ? 1u : 0u));
+            mix(static_cast<std::uint64_t>(static_cast<std::uint32_t>(k.shape.rows)));
+            mix(static_cast<std::uint64_t>(static_cast<std::uint32_t>(k.shape.columns)));
+            mix(static_cast<std::uint64_t>(static_cast<std::uint32_t>(k.shape.width)));
+            mix(static_cast<std::uint64_t>(static_cast<std::uint32_t>(k.shape.inset)));
+            return static_cast<std::size_t>(h ^ (h >> 32));
+        }
+    };
+
+    using EntryList = std::list<Entry>;
+
 public:
-    static constexpr std::size_t MaxEntries = 256;
-    static constexpr std::size_t MaxCodeUnits = 128 * 1024;
+    static constexpr std::size_t MaxEntries = 384;
+    static constexpr std::size_t MaxCodeUnits = 512 * 1024;
 
     int Wrap(const wchar_t* text, wchar_t* out, WrapShape shape, WrapMetrics metrics,
              const MeasureTextWidth& measure)
@@ -45,7 +103,7 @@ public:
         if (!text || !out || shape.rows <= 0 || shape.columns < 2 || shape.width <= 0 || shape.inset < 0 || !measure)
             return 0;
 
-        Refresh(metrics);
+        Refresh(EpochKey{metrics.packRevision, metrics.scaleBits});
         const auto columns = static_cast<std::size_t>(shape.columns);
         const auto rows = static_cast<std::size_t>(shape.rows);
         if (columns > MaxCodeUnits / rows)
@@ -56,11 +114,11 @@ public:
         if (key.size() >= MaxCodeUnits - cells)
             return Uncached(text, out, shape, measure);
 
-        auto hit = std::find_if(entries_.begin(), entries_.end(), [&](const Entry& entry) {
-            return entry.shape == shape && entry.text == key;
-        });
-        if (hit != entries_.end())
+        const FontKey font{metrics.fontIdentity, metrics.height, metrics.bold};
+        const auto found = index_.find(LookupKey{key, shape, font});
+        if (found != index_.end())
         {
+            const auto hit = found->second;
             entries_.splice(entries_.begin(), entries_, hit);
             std::copy(hit->buffer.begin(), hit->buffer.end(), out);
             return hit->count;
@@ -68,7 +126,9 @@ public:
 
         const int count = Uncached(text, out, shape, measure);
         MakeRoom(key.size() + cells);
-        entries_.push_front({std::wstring(key), shape, {out, out + cells}, count});
+        entries_.emplace_front(Entry{std::wstring(key), shape, font, {out, out + cells}, count});
+        const auto inserted = entries_.begin();
+        index_.emplace(LookupKey{inserted->text, inserted->shape, inserted->font}, inserted);
         occupied_ += key.size() + cells;
         return count;
     }
@@ -77,24 +137,19 @@ public:
     std::size_t Units() const { return occupied_; }
 
 private:
-    struct Entry
-    {
-        std::wstring text;
-        WrapShape shape;
-        std::vector<wchar_t> buffer;
-        int count;
-    };
-    std::list<Entry> entries_;
+    EntryList entries_;
+    std::unordered_map<LookupKey, EntryList::iterator, LookupHash> index_;
     std::size_t occupied_{};
-    WrapMetrics metrics_{};
+    EpochKey epoch_{};
 
-    void Refresh(WrapMetrics metrics)
+    void Refresh(EpochKey epoch)
     {
-        if (metrics == metrics_)
+        if (epoch == epoch_)
             return;
+        index_.clear();
         entries_.clear();
         occupied_ = 0;
-        metrics_ = metrics;
+        epoch_ = epoch;
     }
 
     void MakeRoom(std::size_t units)
@@ -102,6 +157,7 @@ private:
         while (!entries_.empty() && (entries_.size() >= MaxEntries || occupied_ > MaxCodeUnits - units))
         {
             const auto& oldest = entries_.back();
+            index_.erase(LookupKey{oldest.text, oldest.shape, oldest.font});
             occupied_ -= oldest.text.size() + oldest.buffer.size();
             entries_.pop_back();
         }
