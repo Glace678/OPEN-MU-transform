@@ -63,6 +63,52 @@ int  m_StatueHP        = 0;
 
 namespace
 {
+bool SupportedOccupation(BYTE state)
+{
+    return state == CRYWOLF_OCCUPATION_STATE_PEACE || state == CRYWOLF_OCCUPATION_STATE_OCCUPIED ||
+           state == CRYWOLF_OCCUPATION_STATE_WAR;
+}
+
+void ReloadOccupationTerrain(BYTE occupationState)
+{
+    wchar_t FileName[64];
+    wchar_t WorldName[32];
+
+    mu_swprintf(WorldName, L"World%d", gMapManager.WorldActive + 1);
+
+    switch (occupationState)
+    {
+        case CRYWOLF_OCCUPATION_STATE_PEACE:
+            mu_swprintf(FileName, L"%ls\\TerrainLight.jpg", WorldName);
+            break;
+        case CRYWOLF_OCCUPATION_STATE_OCCUPIED:
+            mu_swprintf(FileName, L"%ls\\TerrainLight1.jpg", WorldName);
+            break;
+        case CRYWOLF_OCCUPATION_STATE_WAR:
+            mu_swprintf(FileName, L"%ls\\TerrainLight2.jpg", WorldName);
+            break;
+        default:
+            return;
+    }
+    OpenTerrainLight(FileName);
+
+    switch (occupationState)
+    {
+        case CRYWOLF_OCCUPATION_STATE_PEACE:
+            mu_swprintf(FileName, L"Data\\%ls\\EncTerrain%d.att", WorldName, gMapManager.WorldActive + 1);
+            break;
+        case CRYWOLF_OCCUPATION_STATE_OCCUPIED:
+            mu_swprintf(FileName, L"Data\\%ls\\EncTerrain%d.att", WorldName, (gMapManager.WorldActive + 1) * 10 + 1);
+            break;
+        case CRYWOLF_OCCUPATION_STATE_WAR:
+            mu_swprintf(FileName, L"Data\\%ls\\EncTerrain%d.att", WorldName, (gMapManager.WorldActive + 1) * 10 + 2);
+            break;
+        default:
+            return;
+    }
+    OpenTerrainAttribute(FileName);
+}
+
 struct CrywolfVisualState
 {
     double weatherEpochMs = -1.0;
@@ -149,6 +195,9 @@ bool M34CryWolf1st::IsCryWolf1stMVPStatePeace()
 
 void M34CryWolf1st::CheckCryWolf1stMVP(BYTE btOccupationState, BYTE btCrywolfState)
 {
+    if (!SupportedOccupation(btOccupationState))
+        return;
+
     if (m_OccupationState == btOccupationState && m_CrywolfState == btCrywolfState)
         return;
 
@@ -193,38 +242,7 @@ void M34CryWolf1st::CheckCryWolf1stMVP(BYTE btOccupationState, BYTE btCrywolfSta
 
     m_OccupationState = btOccupationState;
 
-    wchar_t FileName[64];
-    wchar_t WorldName[32];
-
-    mu_swprintf(WorldName, L"World%d", gMapManager.WorldActive + 1);
-
-    switch (m_OccupationState)
-    {
-        case CRYWOLF_OCCUPATION_STATE_PEACE:
-            mu_swprintf(FileName, L"%ls\\TerrainLight.jpg", WorldName);
-            break;
-        case CRYWOLF_OCCUPATION_STATE_OCCUPIED:
-            mu_swprintf(FileName, L"%ls\\TerrainLight1.jpg", WorldName);
-            break;
-        case CRYWOLF_OCCUPATION_STATE_WAR:
-            mu_swprintf(FileName, L"%ls\\TerrainLight2.jpg", WorldName);
-            break;
-    }
-    OpenTerrainLight(FileName);
-
-    switch (m_OccupationState)
-    {
-        case CRYWOLF_OCCUPATION_STATE_PEACE:
-            mu_swprintf(FileName, L"Data\\%ls\\EncTerrain%d.att", WorldName, gMapManager.WorldActive + 1);
-            break;
-        case CRYWOLF_OCCUPATION_STATE_OCCUPIED:
-            mu_swprintf(FileName, L"Data\\%ls\\EncTerrain%d.att", WorldName, (gMapManager.WorldActive + 1) * 10 + 1);
-            break;
-        case CRYWOLF_OCCUPATION_STATE_WAR:
-            mu_swprintf(FileName, L"Data\\%ls\\EncTerrain%d.att", WorldName, (gMapManager.WorldActive + 1) * 10 + 2);
-            break;
-    }
-    OpenTerrainAttribute(FileName);
+    ReloadOccupationTerrain(btOccupationState);
 }
 
 void M34CryWolf1st::CheckCryWolf1stMVPAltarfInfo(int StatueHP, BYTE AltarState1, BYTE AltarState2, BYTE AltarState3,

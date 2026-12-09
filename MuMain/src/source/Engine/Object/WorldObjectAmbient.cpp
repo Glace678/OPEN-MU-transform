@@ -667,6 +667,9 @@ void TickCostumes()
 
 void TickWorldAmbient()
 {
+    if (gMapManager.WorldActive == WD_57ICECITY || gMapManager.WorldActive == WD_58ICECITY_BOSS)
+        g_Raklion.MoveEffect();
+
     const bool hasSpecial = WorldObject::HasSpecialOpaquePass();
     for (auto& block : ObjectBlock)
         if (block.Head && (block.Visible || hasSpecial))

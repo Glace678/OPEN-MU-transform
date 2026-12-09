@@ -296,8 +296,6 @@ bool CGM_Raklion::MoveObject(OBJECT* o)
         break;
     }
 
-    MoveEffect();
-
     return false;
 }
 

@@ -7,6 +7,7 @@
 #include "World/MapInfra/WorldAssetManifest.h"
 #include "World/MapInfra/w_MapHeaders.h"
 #include "Render/Textures/ZzzTexture.h"
+#include "Render/Sprites/GlobalBitmap.h"
 
 namespace World::Maps::Assets
 {
@@ -17,6 +18,43 @@ void LoadTexture(const wchar_t* worldName, const wchar_t* name, int slot, int fi
     wchar_t file[64];
     mu_swprintf(file, L"%ls\\%ls", worldName, name);
     LoadBitmap(file, slot, filter, wrap, false);
+}
+
+struct WeatherTextureOwner
+{
+    GLuint slot;
+    const BITMAP_t* bitmap = nullptr;
+    GLuint texture = 0;
+};
+
+// These owned slots lie outside MapManager's existing tile/rain-circle release range.
+WeatherTextureOwner weatherTextures[] = {{BITMAP_SHINES}, {BITMAP_LEAF1}, {BITMAP_LEAF2}, {BITMAP_RAIN}};
+
+void ReleaseWeatherTexture(WeatherTextureOwner& owner)
+{
+    const auto* bitmap = Bitmaps.FindTexture(owner.slot);
+    if (bitmap && bitmap == owner.bitmap && bitmap->TextureNumber == owner.texture)
+        DeleteBitmap(owner.slot);
+    owner.bitmap = nullptr;
+    owner.texture = 0;
+}
+
+void AcquireWeatherTexture(std::size_t index, const wchar_t* path, int filter, int wrap, bool checked)
+{
+    auto& owner = weatherTextures[index];
+    ReleaseWeatherTexture(owner);
+    if (LoadBitmap(path, owner.slot, filter, wrap, checked))
+    {
+        owner.bitmap = Bitmaps.FindTexture(owner.slot);
+        owner.texture = owner.bitmap ? owner.bitmap->TextureNumber : 0;
+    }
+}
+
+void LoadWeatherTexture(const wchar_t* worldName, const wchar_t* name, std::size_t index)
+{
+    wchar_t file[64];
+    mu_swprintf(file, L"%ls\\%ls", worldName, name);
+    AcquireWeatherTexture(index, file, GL_NEAREST, GL_CLAMP_TO_EDGE, false);
 }
 
 void LoadTile(const wchar_t* worldName, const wchar_t* name, int offset)
@@ -73,15 +111,25 @@ void LoadGrassAndWeather(CMapManager& manager, const wchar_t* worldName, int req
     LoadTexture(worldName, L"TileGrass03.tga", BITMAP_MAPGRASS + 2, GL_NEAREST, GL_REPEAT);
 
     const bool tgaLeaves = requestedMap == WD_0LORENCIA || requestedMap == WD_3NORIA || requestedMap == WD_63PK_FIELD;
-    LoadTexture(worldName, L"leaf01.tga", BITMAP_LEAF1, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadTexture(worldName, tgaLeaves ? L"leaf01.tga" : L"leaf01.jpg", BITMAP_LEAF1, GL_NEAREST, GL_CLAMP_TO_EDGE);
-    LoadTexture(worldName, L"leaf02.jpg", BITMAP_LEAF2, GL_NEAREST, GL_CLAMP_TO_EDGE);
+    LoadWeatherTexture(worldName, tgaLeaves ? L"leaf01.tga" : L"leaf01.jpg", 1);
+    LoadWeatherTexture(worldName, L"leaf02.jpg", 2);
 
     const wchar_t* rain = M34CryWolf1st::IsCyrWolf1st() ? L"rain011.tga" : L"rain01.tga";
-    LoadTexture(L"World1", rain, BITMAP_RAIN, GL_NEAREST, GL_CLAMP_TO_EDGE);
+    LoadWeatherTexture(L"World1", rain, 3);
     LoadTexture(L"World1", L"rain02.tga", BITMAP_RAIN_CIRCLE, GL_NEAREST, GL_CLAMP_TO_EDGE);
     LoadTexture(L"World10", L"rain03.tga", BITMAP_RAIN_CIRCLE + 1, GL_NEAREST, GL_CLAMP_TO_EDGE);
 }
+}
+
+void LoadWorldShineTexture()
+{
+    AcquireWeatherTexture(0, L"Object8\\light01.jpg", GL_LINEAR, GL_REPEAT, true);
+}
+
+void ReleaseWorldWeatherAssets()
+{
+    for (auto& owner : weatherTextures)
+        ReleaseWeatherTexture(owner);
 }
 
 void LoadWorldTileAssets(CMapManager& manager, const wchar_t* worldName, int requestedMap)

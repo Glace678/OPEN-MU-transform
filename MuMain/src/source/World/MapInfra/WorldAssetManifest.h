@@ -10,6 +10,8 @@ namespace World::Maps::Assets
 {
 void LoadMapPalette(int world);
 void LoadWorldTileAssets(CMapManager& manager, const wchar_t* worldName, int requestedMap);
+void LoadWorldShineTexture();
+void ReleaseWorldWeatherAssets();
 void LoadLorenciaFauna();
 void LoadDungeonFauna();
 void LoadDeviasPortals();
