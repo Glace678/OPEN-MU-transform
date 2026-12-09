@@ -26,10 +26,16 @@ inline constexpr int kDecoSourceWidth = 189, kDecoSourceHeight = 103;
 // Anchor the two button pairs to opposite edges; only the space between them grows.
 inline FooterLayout LayoutFooter(int width, int height, float scale)
 {
-    auto px = [scale](float units) { return static_cast<int>(std::lround(units * scale)); };
-    constexpr float CompactScale = 0.625f;
-    const int inset = px(10.f), gap = px(3.f);
-    const int w = px(kButtonSourceWidth * CompactScale), h = px(kButtonSourceHeight * CompactScale);
+    constexpr double CompactScale = 0.625;
+    constexpr double MinWidth = 2 * 10. + 4 * (kButtonSourceWidth * CompactScale + 3.);
+    width = (std::max)(0, width);
+    height = (std::max)(0, height);
+    const double requested = std::isfinite(scale) ? (std::max)(0., static_cast<double>(scale)) : 0.;
+    const double fit = (std::min)({requested, width / MinWidth, height / (kDecoSourceHeight * CompactScale)});
+    auto px = [fit](double units) { return static_cast<int>(std::lround(units * fit)); };
+    const int inset = px(10.), gap = (std::min)(px(3.), (width - 2 * inset) / 4);
+    const int w = (std::min)(px(kButtonSourceWidth * CompactScale), (width - 2 * inset - 4 * gap) / 4);
+    const int h = px(kButtonSourceHeight * CompactScale);
     const int y = height - inset - h, right = width - inset;
     const int infoLeft = inset + 2 * (w + gap), infoRight = right - 2 * (w + gap);
     const int infoHeight = px(12.f);

@@ -48,6 +48,7 @@ struct ControllerPhrase
     // controller limiter without allocating a vector for each hit/cast.
     std::array<HapticPulse, 4> pulses{};
     std::uint8_t count = 0;
+    std::uint8_t motorAnchor = 0xff;
     int priority = 0;
     std::uint32_t repeatMs = 0;
     std::uint32_t key = 0;

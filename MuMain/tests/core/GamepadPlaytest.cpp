@@ -602,6 +602,8 @@ int main(int argc, char** argv)
         guard(at("elf-projectile-flight").stats.at("contact").admitted >= 7 &&
               at("knight-close-contact").stats.at("contact").admitted >= 7,
               "ranged flight delay and short melee still receive their own contact");
+        guard(tough.seen * 100 >= tough.total * 80,
+              "the 40% slow folded motor crosses the declared threshold on most casts");
         guard(coverage.seen * 100 >= coverage.total * 99 && single.seen * 100 >= single.total * 90,
               "most scores cross the 70% replay proxy without assuming two functioning actuators");
         return valid ? EXIT_SUCCESS : EXIT_FAILURE;

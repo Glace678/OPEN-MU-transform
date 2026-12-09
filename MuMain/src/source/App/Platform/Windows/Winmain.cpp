@@ -1852,10 +1852,7 @@ void HandleMouseButton(const SDL_Event& e)
 
 #if MU_PLATFORM_MOBILE
 Core::Input::MobileGestureMapper g_mobileGestureMapper;
-bool                             g_touchLeftWasDown    = false;
-bool                             g_touchRightWasDown   = false;
-bool                             g_touchLeftOwnsState  = false;
-bool                             g_touchRightOwnsState = false;
+bool g_touchLeftWasDown{}, g_touchRightWasDown{}, g_touchLeftOwnsState{}, g_touchRightOwnsState{};
 
 void UpdateMobileMouseButtons()
 {
@@ -2697,13 +2694,16 @@ MSG MainLoop()
                 g_MuEditorCore.Update();
 #endif
 
-                // Render game scene (ImGui rendering happens inside before SwapBuffers)
                 auto& focusNavigator = Core::Input::FocusNavigator::Instance();
                 focusNavigator.BeginFrame();
                 RenderScene(g_hDC);
                 focusNavigator.EndFrame(static_cast<float>(MouseX), static_cast<float>(MouseY));
                 Core::Input::ClearKeyboardPresses();
                 Core::Input::ClearTouchMousePresses();
+#if MU_PLATFORM_MOBILE
+                for (const auto& action : g_mobileGestureMapper.FinishInputFrame())
+                    HandleMobileGestureAction(action);
+#endif
 #if defined(MU_ENABLE_VIRTUAL_GAMEPAD_TESTS)
                 WriteVirtualGamepadAcceptanceState();
 #endif

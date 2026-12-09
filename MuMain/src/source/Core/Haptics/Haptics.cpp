@@ -367,8 +367,32 @@ bool HapticScheduler::PublishController(HapticEvent event, double nowMs)
 
 bool HapticScheduler::PublishCombat(const ControllerPhrase& phrase, double nowMs)
 {
-    return m_surface == HapticSurface::Controller && phrase.key >= 0x10000000u &&
-           AdmitController(phrase, nowMs, false, false);
+    if (m_surface != HapticSurface::Controller || phrase.key < 0x10000000u)
+        return false;
+    ControllerPhrase calibrated = phrase;
+    const int percent = m_settings.intensityPercent;
+    if (percent > 0 && percent < 70 && calibrated.motorAnchor < calibrated.count &&
+        calibrated.motorAnchor < calibrated.pulses.size())
+    {
+        auto& pulse = calibrated.pulses[calibrated.motorAnchor];
+        const float peak = (std::max)(pulse.lowFrequency, pulse.highFrequency);
+        if (peak > 0.f && peak <= 1.f && pulse.durationMs > 0)
+        {
+            // Folded motors need a starting impulse. Raise one authored anchor only;
+            // retain its low/high ratio, all rests, and the unmodified 70% response.
+            const float floor40 = (std::min)(.70f * peak, .25f + .10f * peak);
+            const float at40 = (std::max)(.40f * peak, floor40);
+            const float target = percent <= 40 ? at40 * percent / 40.f :
+                at40 + (.70f * peak - at40) * (percent - 40) / 30.f;
+            const float gain = target / (peak * (percent / 100.f));
+            pulse.lowFrequency *= gain;
+            pulse.highFrequency *= gain;
+            const unsigned floorMs = 88u - 48u * (std::max)(0, percent - 40) / 30u;
+            pulse.durationMs = (std::max)(pulse.durationMs, floorMs);
+        }
+    }
+    // Budget admission must charge the real calibrated motor-on time.
+    return AdmitController(calibrated, nowMs, false, false);
 }
 
 bool HapticScheduler::AdmitController(const ControllerPhrase& phrase, double nowMs, bool landmark, bool bypassCategory)

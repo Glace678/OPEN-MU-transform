@@ -244,6 +244,7 @@ constexpr ControllerPhrase Compose(unsigned cls, Phrase motif, unsigned grade, P
         }
         if (i == anchor && (phase == Phase::Cast || phase == Phase::Contact))
         {
+            group.motorAnchor = static_cast<std::uint8_t>(i);
             const int main = low > high ? low : high;
             const int lowFloor = Limit(16 + main / 4, 19, 32);
             const int highFloor = Limit(12 + main / 4, 16, 25);

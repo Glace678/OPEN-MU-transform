@@ -56,9 +56,11 @@ TEST_CASE("right-half double tap casts with the legacy right mouse button")
     CHECK_FALSE(Has(secondDown, MobileGestureActionType::RightButtonDown));
     CHECK_FALSE(Has(secondDown, MobileGestureActionType::LeftButtonDown));
     auto secondUp = mapper.Handle({2, TouchPhase::Up, 0.76f, 0.51f, 350});
-    REQUIRE(secondUp.size() == 3);
+    REQUIRE(secondUp.size() == 2);
     CHECK(secondUp.begin()[1].type == MobileGestureActionType::RightButtonDown);
-    CHECK(secondUp.begin()[2].type == MobileGestureActionType::RightButtonUp);
+    CHECK_FALSE(Has(secondUp, MobileGestureActionType::RightButtonUp));
+    CHECK(Has(mapper.FinishInputFrame(), MobileGestureActionType::RightButtonUp));
+    CHECK(mapper.FinishInputFrame().empty());
 }
 
 TEST_CASE("rapid menu taps remain left clicks and cannot cast a skill")
@@ -355,4 +357,32 @@ TEST_CASE("per-finger cancellation suppresses residual contacts while a window r
     CHECK(g.Handle({1, TouchPhase::Up, .2f, .7f, 180}).empty());
     CHECK(Has(g.Handle({1, TouchPhase::Down, .8f, .4f, 190}), MobileGestureActionType::LeftButtonDown));
     CHECK(Has(g.CancelAll(), MobileGestureActionType::CancelLeftButton));
+}
+
+TEST_CASE("jittery timestamps do not reinterpret half a pan as a pinch")
+{
+    for (unsigned gap : {1u, 24u, 83u, 640u})
+    {
+        MobileGestureMapper mapper;
+        mapper.Handle({1, TouchPhase::Down, .2f, .5f, 1});
+        mapper.Handle({2, TouchPhase::Down, .5f, .5f, 2});
+        CHECK(mapper.Handle({1, TouchPhase::Move, .32f, .5f, 9}).empty());
+        CHECK(Has(mapper.Handle({2, TouchPhase::Move, .62f, .5f, 9 + gap}), MobileGestureActionType::NextSkill));
+        CHECK(mapper.Handle({2, TouchPhase::Move, .68f, .5f, 700}).empty());
+        CHECK(mapper.Handle({2, TouchPhase::Move, .71f, .50f, 701 + gap}).empty());
+        CHECK(Has(mapper.Handle({1, TouchPhase::Up, .42f, .5f, 1400}), MobileGestureActionType::NextSkill));
+    }
+}
+
+TEST_CASE("focus loss cancels a completed cast before deferred release")
+{
+    MobileGestureMapper mapper;
+    mapper.Handle({1, TouchPhase::Down, .75f, .5f, 1});
+    mapper.Handle({1, TouchPhase::Up, .75f, .5f, 60});
+    mapper.Handle({2, TouchPhase::Down, .75f, .5f, 100});
+    REQUIRE(Has(mapper.Handle({2, TouchPhase::Up, .75f, .5f, 140}), MobileGestureActionType::RightButtonDown));
+    const auto cancel = mapper.CancelAll();
+    CHECK(Has(cancel, MobileGestureActionType::CancelRightButton));
+    CHECK_FALSE(Has(cancel, MobileGestureActionType::RightButtonUp));
+    CHECK(mapper.FinishInputFrame().empty());
 }
