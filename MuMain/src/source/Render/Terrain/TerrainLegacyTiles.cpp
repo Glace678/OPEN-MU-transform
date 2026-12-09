@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "ZzzLodTerrain.h"
 #include "TerrainPipelineParts.h"
+#include "TerrainTileUv.h"
 #include "World/MapInfra/w_MapHeaders.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Render/Textures/ZzzTexture.h"
@@ -366,69 +367,57 @@ void RenderFaceBlend(int Texture, int mx, int my)
     glEnd();
 }
 
-void FaceTexture(int Texture, float xf, float yf, bool Water, bool Scale)
+namespace
 {
-    vec3_t Light, Pos;
-    Vector(0.30f, 0.40f, 0.20f, Light);
-    BITMAP_t* b = &Bitmaps[BITMAP_MAPTILE + Texture];
-    float     Width, Height;
-    if (Scale)
+void EmitLegacyCrywolfSplash(int texture, float tileX, float tileY)
+{
+    if (gMapManager.WorldActive != WD_34CRYWOLF_1ST || texture != 5 || Hero == nullptr || !rand_fps_check(50))
+        return;
+    vec3_t position, light;
+    Vector(0.30f, 0.40f, 0.20f, light);
+    const float x = tileX * TERRAIN_SCALE + static_cast<float>(rand() % 100 + 1);
+    const float y = tileY * TERRAIN_SCALE + static_cast<float>(rand() % 100 + 1);
+    Vector(x, y, Hero->Object.Position[2] + 10.f, position);
+    CreateParticle(BITMAP_SPOT_WATER, position, Hero->Object.Angle, light, 0);
+}
+}
+
+bool FaceTexture(int texture, float tileX, float tileY, bool water, bool compact)
+{
+    using namespace Render::Terrain;
+    const auto* bitmap = Bitmaps.FindTexture(BITMAP_MAPTILE + texture);
+    if (bitmap == nullptr)
+        return false;
+    const auto density = compact ? TileUvDensity::CompactWater : TileUvDensity::Standard;
+    const auto scale = MeasureTileUv(bitmap->TextureNumber, bitmap->Width, bitmap->Height, density);
+    if (!scale)
+        return false;
+    const float width = scale->u;
+    const float height = scale->v;
+    float u = tileX * width;
+    const float v = tileY * height;
+    if (!water)
     {
-        Width  = 16.f / b->Width;
-        Height = 16.f / b->Height;
+        TEXCOORD(TerrainTextureCoord[0], u, v);
+        TEXCOORD(TerrainTextureCoord[1], u + width, v);
+        TEXCOORD(TerrainTextureCoord[2], u + width, v + height);
+        TEXCOORD(TerrainTextureCoord[3], u, v + height);
+        return true;
     }
+
+    EmitLegacyCrywolfSplash(texture, tileX, tileY);
+    if (gMapManager.WorldActive == WD_30BATTLECASTLE && texture == 5)
+        u -= WaterMove;
     else
-    {
-        Width  = 64.f / b->Width;
-        Height = 64.f / b->Height;
-    }
-    float suf = xf * Width;
-    float svf = yf * Height;
-    if (!Water)
-    {
-        TEXCOORD(TerrainTextureCoord[0], suf, svf);
-        TEXCOORD(TerrainTextureCoord[1], suf + Width, svf);
-        TEXCOORD(TerrainTextureCoord[2], suf + Width, svf + Height);
-        TEXCOORD(TerrainTextureCoord[3], suf, svf + Height);
-    }
-    else
-    {
-        float Water1 = 0.f;
-        float Water2 = 0.f;
-        float Water3 = 0.f;
-        float Water4 = 0.f;
-        if (gMapManager.WorldActive == WD_34CRYWOLF_1ST && Texture == 5 && Hero != nullptr)
-        {
-            if (rand_fps_check(50))
-            {
-                float sx = xf * TERRAIN_SCALE + (float)((rand() % 100 + 1) * 1.0f);
-                float sy = yf * TERRAIN_SCALE + (float)((rand() % 100 + 1) * 1.0f);
-                Vector(sx, sy, Hero->Object.Position[2] + 10.f, Pos);
-                CreateParticle(BITMAP_SPOT_WATER, Pos, Hero->Object.Angle, Light, 0);
-            }
-        }
-
-        if (gMapManager.WorldActive == WD_30BATTLECASTLE && Texture == 5)
-            suf -= WaterMove;
-        else
-            suf += WaterMove;
-
-        if (Scale)
-        {
-            Water3 = Render::Terrain::TerrainWindAtColumn(TerrainIndex1 % TERRAIN_SIZE, true) * 0.008f;
-            Water4 = Render::Terrain::TerrainWindAtColumn(TerrainIndex2 % TERRAIN_SIZE, true) * 0.008f;
-        }
-        else
-        {
-            Water3 = Render::Terrain::TerrainWindAtColumn(TerrainIndex1 % TERRAIN_SIZE, true) * 0.002f;
-            Water4 = Render::Terrain::TerrainWindAtColumn(TerrainIndex2 % TERRAIN_SIZE, true) * 0.002f;
-        }
-
-        TEXCOORD(TerrainTextureCoord[0], suf + Water1, svf + Water3);
-        TEXCOORD(TerrainTextureCoord[1], suf + Width + Water2, svf + Water4);
-        TEXCOORD(TerrainTextureCoord[2], suf + Width + Water2, svf + Height + Water4);
-        TEXCOORD(TerrainTextureCoord[3], suf + Water1, svf + Height + Water3);
-    }
+        u += WaterMove;
+    const float windScale = compact ? 0.008f : 0.002f;
+    const float windLeft = TerrainWindAtColumn(TerrainIndex1 % TERRAIN_SIZE, true) * windScale;
+    const float windRight = TerrainWindAtColumn(TerrainIndex2 % TERRAIN_SIZE, true) * windScale;
+    TEXCOORD(TerrainTextureCoord[0], u, v + windLeft);
+    TEXCOORD(TerrainTextureCoord[1], u + width, v + windRight);
+    TEXCOORD(TerrainTextureCoord[2], u + width, v + height + windRight);
+    TEXCOORD(TerrainTextureCoord[3], u, v + height + windLeft);
+    return true;
 }
 
 int WaterTextureNumber = 0;

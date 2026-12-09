@@ -11,56 +11,48 @@
 #include <algorithm>
 #include <cmath>
 
+namespace
+{
+constexpr int NormalPatchRadiusTiles = 4;
+
+void ReplaceTileNormal(int x, int y)
+{
+    const float west = x * TERRAIN_SCALE;
+    const float east = (x + 1) * TERRAIN_SCALE;
+    const float north = y * TERRAIN_SCALE;
+    const float south = (y + 1) * TERRAIN_SCALE;
+    vec3_t northWest, northEast, southEast, southWest;
+    Vector(west, north, BackTerrainHeight[TERRAIN_INDEX_REPEAT(x, y)], northWest);
+    Vector(east, north, BackTerrainHeight[TERRAIN_INDEX_REPEAT(x + 1, y)], northEast);
+    Vector(east, south, BackTerrainHeight[TERRAIN_INDEX_REPEAT(x + 1, y + 1)], southEast);
+    Vector(west, south, BackTerrainHeight[TERRAIN_INDEX_REPEAT(x, y + 1)], southWest);
+
+    // Preserve both original unit faces and their sum (the light calculation uses its magnitude).
+    vec3_t firstFace{}, secondFace{};
+    FaceNormalize(northEast, southEast, southWest, firstFace);
+    FaceNormalize(southWest, northWest, northEast, secondFace);
+    VectorAdd(firstFace, secondFace, TerrainNormal[TERRAIN_INDEX(x, y)]);
+}
+
+void RebuildTerrainNormals(int left, int top, int right, int bottom)
+{
+    for (int y = top; y < bottom; ++y)
+        for (int x = left; x < right; ++x)
+            ReplaceTileNormal(x, y);
+}
+}
+
 void CreateTerrainNormal()
 {
-    for (int y = 0; y < TERRAIN_SIZE; y++)
-    {
-        for (int x = 0; x < TERRAIN_SIZE; x++)
-        {
-            int    Index = TERRAIN_INDEX(x, y);
-            vec3_t v1, v2, v3, v4;
-            Vector((x * TERRAIN_SCALE), (y * TERRAIN_SCALE), BackTerrainHeight[TERRAIN_INDEX_REPEAT(x, y)], v4);
-            Vector(((x + 1) * TERRAIN_SCALE), (y * TERRAIN_SCALE), BackTerrainHeight[TERRAIN_INDEX_REPEAT((x + 1), y)],
-                   v1);
-            Vector(((x + 1) * TERRAIN_SCALE), ((y + 1) * TERRAIN_SCALE),
-                   BackTerrainHeight[TERRAIN_INDEX_REPEAT((x + 1), (y + 1))], v2);
-            Vector((x * TERRAIN_SCALE), ((y + 1) * TERRAIN_SCALE), BackTerrainHeight[TERRAIN_INDEX_REPEAT(x, (y + 1))],
-                   v3);
-            vec3_t face_normal;
-            FaceNormalize(v1, v2, v3, face_normal);
-            VectorAdd(TerrainNormal[Index], face_normal, TerrainNormal[Index]);
-            FaceNormalize(v3, v4, v1, face_normal);
-            VectorAdd(TerrainNormal[Index], face_normal, TerrainNormal[Index]);
-        }
-    }
+    RebuildTerrainNormals(0, 0, TERRAIN_SIZE, TERRAIN_SIZE);
 }
 
 void CreateTerrainNormal_Part(int xi, int yi)
 {
-    // Clamp xi and yi to ensure they are within valid range
-    constexpr int normalPatchRadiusTiles = 4;
-    xi = std::clamp(xi, normalPatchRadiusTiles, TERRAIN_SIZE - normalPatchRadiusTiles);
-    yi = std::clamp(yi, normalPatchRadiusTiles, TERRAIN_SIZE - normalPatchRadiusTiles);
-    for (int y = yi - 4; y < yi + 4; y++)
-    {
-        for (int x = xi - 4; x < xi + 4; x++)
-        {
-            int    Index = TERRAIN_INDEX(x, y);
-            vec3_t v1, v2, v3, v4;
-            Vector((x * TERRAIN_SCALE), (y * TERRAIN_SCALE), BackTerrainHeight[TERRAIN_INDEX_REPEAT(x, y)], v4);
-            Vector(((x + 1) * TERRAIN_SCALE), (y * TERRAIN_SCALE), BackTerrainHeight[TERRAIN_INDEX_REPEAT((x + 1), y)],
-                   v1);
-            Vector(((x + 1) * TERRAIN_SCALE), ((y + 1) * TERRAIN_SCALE),
-                   BackTerrainHeight[TERRAIN_INDEX_REPEAT((x + 1), (y + 1))], v2);
-            Vector((x * TERRAIN_SCALE), ((y + 1) * TERRAIN_SCALE), BackTerrainHeight[TERRAIN_INDEX_REPEAT(x, (y + 1))],
-                   v3);
-            vec3_t face_normal;
-            FaceNormalize(v1, v2, v3, face_normal);
-            VectorAdd(TerrainNormal[Index], face_normal, TerrainNormal[Index]);
-            FaceNormalize(v3, v4, v1, face_normal);
-            VectorAdd(TerrainNormal[Index], face_normal, TerrainNormal[Index]);
-        }
-    }
+    const int radius = NormalPatchRadiusTiles;
+    xi = std::clamp(xi, radius, TERRAIN_SIZE - radius);
+    yi = std::clamp(yi, radius, TERRAIN_SIZE - radius);
+    RebuildTerrainNormals(xi - radius, yi - radius, xi + radius, yi + radius);
 }
 
 float RequestTerrainHeight(float xf, float yf)
