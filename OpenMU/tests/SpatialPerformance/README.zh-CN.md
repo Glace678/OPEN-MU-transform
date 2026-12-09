@@ -12,7 +12,7 @@ OPENMU_SPATIAL_CPUS=0-3 DOTNET_PROCESSOR_COUNT=4 \
 dotnet test OpenMU/src/MUnique.OpenMU.sln -c Release -p:ci=true
 ```
 
-`dense-runs.csv` 是未取整合并的六个原始样本（各字段保留测试程序输出的精度）。顺序为 B/C、C/B、B/C，每轮启动新的测试宿主。证据环境：Linux x86-64 / AMD EPYC 9V74，.NET SDK 10.0.404、Runtime 10.0.15，工作集固定逻辑 CPU 0–3。宿主是共享云机，**不把吞吐的最佳一次当作常态**。
+[dense-runs.csv](https://github.com/Glace678/OPEN-MU-transform/blob/c430be29fa051a686b348e1b31208b3435b0f916/OpenMU/tests/SpatialPerformance/dense-runs.csv) 是未取整合并的六个原始样本（各字段保留测试程序输出的精度）。顺序为 B/C、C/B、B/C，每轮启动新的测试宿主。证据环境：Linux x86-64 / AMD EPYC 9V74，.NET SDK 10.0.404、Runtime 10.0.15，工作集固定逻辑 CPU 0–3。宿主是共享云机，**不把吞吐的最佳一次当作常态**。
 
 ## 测了什么
 - 微基准：8 个起终点、单位权重和墙，8,192 次预热、100,000 次计量。相同长度校验和 1,100,000，另有 320 张带权随机图的独立 Dijkstra 最优性校验，两种口径不混用。
