@@ -7,6 +7,7 @@ namespace MUnique.OpenMU.DataModel.Attributes;
 using System.ComponentModel;
 using MUnique.OpenMU.Annotations;
 using MUnique.OpenMU.AttributeSystem;
+using MUnique.OpenMU.DataModel.Configuration;
 
 /// <summary>
 /// The power up definition value which can consist of a constant value and several related values which are all added together to get the result.
@@ -31,6 +32,22 @@ public partial class PowerUpDefinitionValue
     /// Gets or sets the maximum allowable value.
     /// </summary>
     public float? MaximumValue { get; set; }
+
+    /// <inheritdoc />
+    public virtual void AssignValuesOf(PowerUpDefinitionValue other, GameConfiguration gameConfiguration)
+    {
+        if (ReferenceEquals(this, other))
+        {
+            return;
+        }
+
+        // Copy only the configured scalars; the element's change graph belongs to its owner.
+        this.ConstantValue = other.ConstantValue is { } constant
+            ? new SimpleElement(constant.Value, constant.AggregateType)
+            : null!;
+        this.RelatedValues.AssignCollection(other.RelatedValues, gameConfiguration);
+        this.MaximumValue = other.MaximumValue;
+    }
 
     /// <inheritdoc />
     public override string ToString()

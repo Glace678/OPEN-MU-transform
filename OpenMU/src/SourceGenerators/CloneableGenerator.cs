@@ -24,6 +24,8 @@ public class CloneableGenerator : IIncrementalGenerator
 
     private const string IgnoreWhenCloningAttributeName = "IgnoreWhenCloningAttribute";
 
+    private const string GameConfigurationTypeName = "MUnique.OpenMU.DataModel.Configuration.GameConfiguration";
+
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -134,22 +136,37 @@ public class CloneableGenerator : IIncrementalGenerator
                                     this.AssignValuesOf(typedOther, gameConfiguration);
                                 }
                             }
-
-                            /// <inheritdoc />
-                            public virtual void AssignValuesOf({{className}} other, GameConfiguration gameConfiguration)
                         """);
 
-        sb.AppendLine("    {");
-        if (isInheritedClonable)
+        if (!HasCustomAssignment(declaredClassSymbol))
         {
-            sb.AppendLine("        base.AssignValuesOf(other, gameConfiguration);");
+            sb.AppendLine();
+            sb.AppendLine("    /// <inheritdoc />");
+            sb.AppendLine(
+                $"    public virtual void AssignValuesOf({className} other, GameConfiguration gameConfiguration)");
+            sb.AppendLine("    {");
+            if (isInheritedClonable)
+            {
+                sb.AppendLine("        base.AssignValuesOf(other, gameConfiguration);");
+            }
+
+            GenerateAssignments(sb, declaredClassSymbol);
+            sb.AppendLine("    }");
         }
 
-        GenerateAssignments(sb, declaredClassSymbol);
-        sb.AppendLine("    }");
         sb.AppendLine("}");
         return sb;
     }
+
+    // A type may supply its own value copy while retaining generated clone/interface dispatch.
+    private static bool HasCustomAssignment(INamedTypeSymbol type)
+        => type.GetMembers("AssignValuesOf").OfType<IMethodSymbol>().Any(method =>
+            method is { IsStatic: false, ReturnsVoid: true, Arity: 0, Parameters.Length: 2 }
+            && method.DeclaredAccessibility == Accessibility.Public
+            && method.Parameters[0].RefKind == RefKind.None
+            && method.Parameters[1].RefKind == RefKind.None
+            && SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, type)
+            && method.Parameters[1].Type.ToDisplayString() == GameConfigurationTypeName);
 
     private static bool HasCloneableAttribute(INamedTypeSymbol typeSymbol)
     {
