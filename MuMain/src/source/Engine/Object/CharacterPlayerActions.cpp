@@ -1210,7 +1210,7 @@ void ApplyCharacterShockPose(CHARACTER* character, OBJECT* object)
 void BreakSkeletonOnDeath(OBJECT* object)
 {
     constexpr int kBoneFragments = 10;
-    object->Live = false;
+    RetireCharacterObject(object);
     CreateEffect(MODEL_BONE1, object->Position, object->Angle, object->Light);
     for (int i = 0; i < kBoneFragments; ++i)
         CreateEffect(MODEL_BONE2, object->Position, object->Angle, object->Light);
@@ -1220,7 +1220,7 @@ void BreakSkeletonOnDeath(OBJECT* object)
 void BreakGolemOnDeath(OBJECT* object)
 {
     constexpr int kStoneFragmentPairs = 8;
-    object->Live = false;
+    RetireCharacterObject(object);
     for (int i = 0; i < kStoneFragmentPairs; ++i)
     {
         CreateEffect(MODEL_BIG_STONE1, object->Position, object->Angle, object->Light);

@@ -209,21 +209,8 @@ void MovePet(CHARACTER* c)
 
 void RenderPet(CHARACTER* c)
 {
-    OBJECT* o = &c->Object;
-    if (auto* petSystem = ResolvePetSystem(c))
-    {
-        if (g_isCharacterBuff(o, eBuff_Cloaking))
-        {
-            petSystem->RenderPet(10);
-        }
-        else
-        {
-            ITEM*     pEquipmentItemSlot = &CharacterMachine->Equipment[EQUIPMENT_WEAPON_LEFT];
-            PET_INFO* pPetInfo           = giPetManager::GetPetInfo(pEquipmentItemSlot);
-            petSystem->SetPetInfo(pPetInfo);
-            petSystem->RenderPet();
-        }
-    }
+    if (auto* pet = ResolvePetSystem(c))
+        pet->RenderPet(g_isCharacterBuff(&c->Object, eBuff_Cloaking) ? 10 : 0);
 }
 
 bool SelectPetCommand(void)

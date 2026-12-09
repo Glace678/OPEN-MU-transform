@@ -225,7 +225,7 @@ void FadeCharacterCorpse(CHARACTER* c, OBJECT* o)
             o->Position[2] -= 0.4f * FPS_ANIMATION_FACTOR;
         else if (c != Hero)
         {
-            o->Live           = false;
+            DeactivateCharacterSlot(c);
             c->m_byDieType    = 0;
             o->m_bActionStart = false;
             o->m_bySkillCount = 0;

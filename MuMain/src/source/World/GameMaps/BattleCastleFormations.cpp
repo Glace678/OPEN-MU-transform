@@ -4,6 +4,7 @@
 // Invariant: map behavior stays scoped to its owning world.
 
 #include "stdafx.h"
+#include "Engine/AI/GOBoid.h"
 #include "UI/Legacy/UIWindows.h"
 #include "UI/Legacy/UIManager.h"
 #include "Audio/DSPlaySound.h"
@@ -222,15 +223,9 @@ void DeleteTmpCharacter(void)
         OBJECT*    o = &c->Object;
         if (o->Live && o->Kind == KIND_TMP)
         {
-            o->Live = false;
+            DeactivateCharacterSlot(c);
             BoneManager::UnregisterBone(c);
-
-            for (int j = 0; j < MAX_MOUNTS; j++)
-            {
-                OBJECT* b = &Mounts[j];
-                if (b->Live && b->Owner == o)
-                    b->Live = false;
-            }
+            DeleteMount(o);
             DeletePet(c);
             DeleteCloth(c, o);
             DeleteParts(c);

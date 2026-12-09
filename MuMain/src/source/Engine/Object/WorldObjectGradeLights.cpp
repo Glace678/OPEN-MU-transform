@@ -16,6 +16,7 @@
 #include "Engine/Object/ZzzInfomation.h"
 #include "Engine/Object/ZzzObject.h"
 #include "Engine/Object/ZzzCharacter.h"
+#include "Engine/Object/CharacterPipelineInternal.h"
 #include "Render/Terrain/ZzzLodTerrain.h"
 #include "Render/Textures/ZzzTexture.h"
 #include "Engine/AI/ZzzAI.h"
@@ -252,63 +253,85 @@ void FindGradeArmorAttachments(int k, int (&bornIndex)[2], int (&gradeType)[2])
     }
 }
 
-void RenderGradeArmorLinks(CHARACTER* c, BMD* b)
+void StepSingleGradeArmorSpriteSet(CHARACTER* c, BMD* b, PART_t* w, int boneIdx, int modelType)
 {
+    w->LinkBone = static_cast<BYTE>(boneIdx);
+    StepLinkObjectVisuals(0.f, 0.f, 0.f, c, w, modelType, 0, 0, true, true);
+
+    OBJECT* o = &c->Object;
     vec3_t vPos, vLight;
-    float fLight2;
-    int Level;
-    PART_t* w;
-    int bornIndex[2]{};  // left, right;
-    int gradeType[2]{};  // left, right;
+    b->TransformByBoneMatrix(vPos, BoneTransform[0], o->Position);
 
-    for (int k = 0; k < MAX_BODYPART; k++)
+    const float fLight2 = absf(sinf(WorldTime * 0.01f));
+    Vector(0.2f * fLight2, 0.4f * fLight2, 1.0f * fLight2, vLight);
+    CreateSprite(BITMAP_MAGIC, vPos, 0.12f, vLight, o);
+
+    Vector(0.4f, 0.7f, 1.0f, vLight);
+    CreateSprite(BITMAP_SHINY + 5, vPos, 0.4f, vLight, o);
+
+    Vector(0.1f, 0.3f, 1.0f, vLight);
+    CreateSprite(BITMAP_PIN_LIGHT, vPos, 0.6f, vLight, o, 90.0f);
+}
+
+void StepGradeArmorVisuals(CHARACTER* c, BMD* b)
+{
+    int bornIndex[2]{};
+    int gradeType[2]{};
+
+    for (int k = 1; k < MAX_BODYPART; k++)
     {
-        w     = &c->BodyPart[k];
-        Level = w->Level;
-
-        if (k == 0)
-            continue;
-        if (Level < 15 || w->Type == -1)
+        PART_t* w = &c->BodyPart[k];
+        if (w->Level != 15 || w->Type == -1)
             continue;
 
         FindGradeArmorAttachments(k, bornIndex, gradeType);
+        for (int m = 0; m < 2; m++)
+        {
+            if (gradeType[m] != -1)
+                StepSingleGradeArmorSpriteSet(c, b, w, bornIndex[m], gradeType[m]);
+        }
+    }
+}
 
-        OBJECT* o = &c->Object;
+void RenderGradeArmorLinksPure(CHARACTER* c)
+{
+    int bornIndex[2]{};
+    int gradeType[2]{};
 
+    for (int k = 1; k < MAX_BODYPART; k++)
+    {
+        const PART_t* w = &c->BodyPart[k];
+        if (w->Level != 15 || w->Type == -1)
+            continue;
+
+        FindGradeArmorAttachments(k, bornIndex, gradeType);
         for (int m = 0; m < 2; m++)
         {
             if (gradeType[m] == -1)
                 continue;
 
-            switch (Level)
-            {
-                case 15:  // +15
-                {
-                    w->LinkBone = bornIndex[m];
-                    RenderLinkObject(0.f, 0.f, 0.f, c, w, gradeType[m], 0, 0, true, true);
-
-                    b->TransformByBoneMatrix(vPos, BoneTransform[0], o->Position);
-
-                    fLight2 = absf(sinf(WorldTime * 0.01f));
-                    Vector(0.2f * fLight2, 0.4f * fLight2, 1.0f * fLight2, vLight);
-                    CreateSprite(BITMAP_MAGIC, vPos, 0.12f, vLight, o);
-
-                    Vector(0.4f, 0.7f, 1.0f, vLight);
-                    CreateSprite(BITMAP_SHINY + 5, vPos, 0.4f, vLight, o);
-
-                    Vector(0.1f, 0.3f, 1.0f, vLight);
-                    CreateSprite(BITMAP_PIN_LIGHT, vPos, 0.6f, vLight, o, 90.0f);
-                }
-                break;
-            }
+            PART_t partCopy = *w;
+            partCopy.LinkBone = static_cast<BYTE>(bornIndex[m]);
+            RenderLinkObject(0.f, 0.f, 0.f, c, &partCopy, gradeType[m], 0, 0, true, true);
         }
-    }  //for
+    }
 }
 } // namespace
 
-void NextGradeObjectRender(CHARACTER* c)
+void StepGradeObjectVisuals(CHARACTER* c)
 {
+    if (c == nullptr || !c->Object.BoneTransform)
+        return;
+
     BMD* b = &Models[c->Object.Type];
     EmitGradeWeaponLights(c, b);
-    RenderGradeArmorLinks(c, b);
+    StepGradeArmorVisuals(c, b);
+}
+
+void NextGradeObjectRender(CHARACTER* c)
+{
+    if (c == nullptr || !c->Object.BoneTransform)
+        return;
+
+    RenderGradeArmorLinksPure(c);
 }
