@@ -4,8 +4,10 @@
 // 下游：OwnerLease、HandPosition 与实际池回收。
 // 不变量：过期对象不再影响手部位置。
 #include "stdafx.h"
+#include "Engine/Object/WorldInstanceStamps.h"
 #include "Engine/Object/ZzzCharacter.h"
 #include "Engine/Object/ZzzObject.h"
+#include "World/MapInfra/MapManager.h"
 #include "GameLogic/Skills/SkillEffectMgr.h"
 #include "Render/Effects/EffectPools.h"
 #include "Render/Effects/EffectStep.h"
@@ -132,6 +134,27 @@ void LinkedGeneration()
     Require(lease.ResolveSecondary(&parent.Object) == &Hero->Object);
     parent.Object.Owner = nullptr;
 }
+void MovingRegisteredPlacement()
+{
+    const int previousWorld = gMapManager.WorldActive;
+    gMapManager.WorldActive = WD_0LORENCIA;
+    vec3_t location{200.f, 200.f, 0.f}, angle{};
+    auto* prop = CreateObject(MODEL_BRIDGE, location, angle, 1.f);
+    Require(prop != nullptr);
+    auto lease = FX::OwnerLease::Capture(prop);
+    const auto first = lease.stamp.generation;
+    Require(first != 0 && lease.Matches(prop));
+    prop->Position[0] += 40.f;
+    Require(lease.SyncAndValidate(prop));
+    DeleteObject(prop, &ObjectBlock[prop->Block]);
+    Require(!lease.Matches(prop));
+    auto* successor = CreateObject(MODEL_BRIDGE, location, angle, 1.f);
+    Require(successor != nullptr && FX::OwnerLease::Capture(successor).stamp.generation > first);
+    Require(!lease.Matches(successor));
+    DeleteObject(successor, &ObjectBlock[successor->Block]);
+    gMapManager.WorldActive = previousWorld;
+}
+
 void DetachedFactoryOwner()
 {
     int index = -1;
@@ -176,9 +199,18 @@ void WorldPoolsAndDeathAnimation()
     Items[2].Object.Position[0] = 55.f;
     Boids[1].Live               = true;
     Boids[1].Position[0]        = 66.f;
+    using Ground = Engine::WorldInstances::Slots<Engine::WorldInstances::Family::Ground, MAX_ITEMS>;
+    using Flock = Engine::WorldInstances::Slots<Engine::WorldInstances::Family::Boid, MAX_BOIDS>;
+    Ground::Birth(Items, &Items[2]);
+    Flock::Birth(Boids, &Boids[1]);
     auto itemLease              = FX::OwnerLease::Capture(&Items[2].Object);
     auto boidLease              = FX::OwnerLease::Capture(&Boids[1]);
     Require(itemLease.Matches(&Items[2].Object) && boidLease.Matches(&Boids[1]));
+    Flock::Birth(Boids, &Boids[1]);
+    Ground::Birth(Items, &Items[2]);
+    Require(!boidLease.Matches(&Boids[1]));
+    Require(!itemLease.Matches(&Items[2].Object));
+    itemLease = FX::OwnerLease::Capture(&Items[2].Object);
     Items[2].Object.Live = false;
     Require(!itemLease.SyncAndValidate(&Items[2].Object));
 
@@ -204,6 +236,7 @@ int main()
     vec34_t bones[3]{};
     for (int i = 0; i < 3; ++i)
         bones[i][0][3] = 100.f + i;
+    MovingRegisteredPlacement();
     DetachedFactoryOwner();
     WorldPoolsAndDeathAnimation();
     Particles[0].Type = BITMAP_SHINY + 2;

@@ -6,6 +6,7 @@
 #include "doctest.h"
 #include "Engine/Object/PartMaterialClient.h"
 #include "Engine/Object/PartMaterialClock.h"
+#include "Engine/Object/PartMaterialPasses.h"
 #include "Engine/Object/WorldObjectCostumeClock.h"
 #include "MaterialCatalogCases.h"
 #include <array>
@@ -149,4 +150,35 @@ TEST_CASE("material - costume frame transitions retain per-actor identity withou
     CHECK(first.Observe(11, 4, 20, 3, 1, 8) == 20);
     first.Reset();
     CHECK(first.Observe(11, 4, 6, 3, 1, 8) == 6);
+}
+
+TEST_CASE("material - costume draw passes emit no sprites while AdvanceCostume owns sprite emission")
+{
+    BMD model;
+    model.NumBones = 50;
+    Vector(11.f, 22.f, 33.f, model.BodyOrigin);
+    OBJECT actor{};
+    actor.Type = MODEL_PLAYER;
+    actor.Kind = KIND_PLAYER;
+    Vector(500.f, 600.f, 700.f, actor.Position);
+    testBuffRestraint = true;
+
+    for (const int costume : {MODEL_CURSEDTEMPLE_ALLIED_PLAYER, MODEL_CURSEDTEMPLE_ILLUSION_PLAYER, MODEL_GM_CHARACTER})
+    {
+        actor.SubType = costume;
+        testSpriteCalls = 0;
+        RenderPartObjectBody(&model, &actor, MODEL_PLAYER, 1.f, RENDER_TEXTURE);
+        CHECK(testSpriteCalls == 0);
+
+        PartMaterial::AdvanceCostume(&model, &actor, 0);
+        const int expectedSprites = costume == MODEL_GM_CHARACTER ? 8 : 15;
+        CHECK(testSpriteCalls == expectedSprites);
+        CHECK(model.BodyOrigin[0] == 11.f);
+        CHECK(model.BodyOrigin[1] == 22.f);
+        CHECK(model.BodyOrigin[2] == 33.f);
+        delete[] static_cast<CPhysicsCloth*>(actor.m_pCloth);
+        actor.m_pCloth = nullptr;
+        actor.m_byNumCloth = 0;
+    }
+    testBuffRestraint = false;
 }

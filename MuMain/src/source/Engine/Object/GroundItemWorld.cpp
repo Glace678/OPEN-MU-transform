@@ -5,6 +5,7 @@
 // Distances are world units; the item screen anchor is stored in pixels.
 
 #include "stdafx.h"
+#include "Engine/Object/WorldInstanceStamps.h"
 #include <array>
 #include <optional>
 #include "Audio/DSPlaySound.h"
@@ -656,6 +657,7 @@ void CreateItemDrop(ITEM_t* ip, ItemCreationParams params, vec3_t position, bool
         return;
     }
 
+    Engine::WorldInstances::Slots<Engine::WorldInstances::Family::Ground, MAX_ITEMS>::Birth(Items, ip);
     const int Type          = params.Group * MAX_ITEM_INDEX + params.Number;
     ITEM* n                 = &ip->Item;
     n->Type                 = Type;
@@ -697,6 +699,7 @@ void CreateItemDrop(ITEM_t* ip, ItemCreationParams params, vec3_t position, bool
 
 void CreateMoneyDrop(ITEM_t* ip, int amount, vec3_t position, bool isFreshDrop)
 {
+    Engine::WorldInstances::Slots<Engine::WorldInstances::Family::Ground, MAX_ITEMS>::Birth(Items, ip);
     int   Type              = ITEM_ZEN;
     ITEM* n                 = &ip->Item;
     n->Type                 = Type;

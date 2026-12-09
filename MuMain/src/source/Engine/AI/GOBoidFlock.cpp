@@ -1,6 +1,7 @@
 // 职责：维护环境群落的出生、生命周期与场景事件。
 // 不变量：模拟与显示位姿分开；物种规则和调用顺序保持 25 Hz 基准。
 #include "stdafx.h"
+#include "Engine/Object/WorldInstanceStamps.h"
 #include "GOBoidInternal.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
@@ -92,6 +93,7 @@ void TryCreateEventDragon(OBJECT* o)
 {
     if (SimChance(300))
     {
+        Engine::WorldInstances::Slots<Engine::WorldInstances::Family::Boid, MAX_BOIDS>::Birth(Boids, o);
         o->Live = true;
         OpenMonsterModel(MONSTER_MODEL_DRAGON);
         o->Type        = MODEL_DRAGON_;
@@ -131,7 +133,7 @@ bool CanSpawnBoid(int slot, int terrainIndex)
 void InitBoid(OBJECT* o)
 {
     o->Initialize();
-
+    Engine::WorldInstances::Slots<Engine::WorldInstances::Family::Boid, MAX_BOIDS>::Birth(Boids, o);
     o->Live        = true;
     o->Velocity    = 1.f;
     o->LightEnable = true;

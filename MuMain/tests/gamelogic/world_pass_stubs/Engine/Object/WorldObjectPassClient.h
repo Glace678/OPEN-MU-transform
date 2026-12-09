@@ -73,9 +73,13 @@ struct Draw { int id; bool after; Box bounds; bool operator==(const Draw&) const
 inline std::vector<Draw> recorded;
 inline bool TestFrustrum2D(float x, float y, float radius)
 {
-    const float reach = 25.0f - radius * 0.08f;
-    return std::abs(x - g_Camera.Position[0] * 0.01f) <= reach
-        && std::abs(y - g_Camera.Position[1] * 0.01f) <= reach;
+    // The synthetic camera is in world units. Convert in double before comparing
+    // tile distances; a fused single-precision multiply/subtract could reject an exact edge.
+    const double reach = 25.0 - static_cast<double>(radius) * 0.08;
+    const double cameraX = static_cast<double>(g_Camera.Position[0]) / 100.0;
+    const double cameraY = static_cast<double>(g_Camera.Position[1]) / 100.0;
+    return std::abs(static_cast<double>(x) - cameraX) <= reach
+        && std::abs(static_cast<double>(y) - cameraY) <= reach;
 }
 struct BMD
 {

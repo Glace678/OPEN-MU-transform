@@ -64,6 +64,17 @@ extern int           g_iFollowCharacter;
 
 namespace GameLogic::Combat
 {
+CastRoutes ResolveCastRoutes(int baseClass, ActionSkillType skill)
+{
+    return {
+        baseClass == CLASS_ELF,
+        baseClass == CLASS_KNIGHT || baseClass == CLASS_DARK || baseClass == CLASS_DARK_LORD,
+        baseClass == CLASS_RAGEFIGHTER,
+        baseClass == CLASS_WIZARD || baseClass == CLASS_DARK || baseClass == CLASS_SUMMONER,
+        skill >= AT_SKILL_STUN && skill <= AT_SKILL_REMOVAL_BUFF,
+    };
+}
+
 bool CanExecuteSkill(CHARACTER* c, ActionSkillType Skill, float Distance)
 {
     OBJECT* o = &c->Object;
@@ -363,23 +374,24 @@ int ExecuteSkill(CHARACTER* c, ActionSkillType Skill, float Distance)
             }
         }
     }
-    if (ClassIndex == CLASS_ELF)
+    const auto routes = ResolveCastRoutes(ClassIndex, Skill);
+    if (routes.elf)
     {
         GameLogic::Combat::AttackElf(c, Skill, Distance);
     }
-    if (ClassIndex == CLASS_KNIGHT || ClassIndex == CLASS_DARK || ClassIndex == CLASS_DARK_LORD)
+    if (routes.knight)
     {
         GameLogic::Combat::AttackKnight(c, Skill, Distance);
     }
-    if (ClassIndex == CLASS_RAGEFIGHTER)
+    if (routes.fighter)
     {
         AttackRagefighter(c, Skill, Distance);
     }
-    if (ClassIndex == CLASS_WIZARD || ClassIndex == CLASS_DARK || ClassIndex == CLASS_SUMMONER)
+    if (routes.wizard)
     {
         GameLogic::Combat::AttackWizard(c, Skill, Distance);
     }
-    if ((Skill >= AT_SKILL_STUN && Skill <= AT_SKILL_REMOVAL_BUFF))
+    if (routes.common)
     {
         GameLogic::Combat::AttackCommon(c, Skill, Distance);
     }

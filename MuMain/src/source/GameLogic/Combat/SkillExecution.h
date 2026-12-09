@@ -8,6 +8,12 @@ class CHARACTER;
 // and routes it to the per-class executor. Extracted from ZzzInterface.cpp.
 namespace GameLogic::Combat
 {
+struct CastRoutes
+{
+    bool elf, knight, fighter, wizard, common;
+    friend bool operator==(const CastRoutes&, const CastRoutes&) = default;
+};
+CastRoutes ResolveCastRoutes(int baseClass, ActionSkillType skill);
 int  ExecuteSkill(CHARACTER* c, ActionSkillType Skill, float Distance);
 bool ExecuteSkillComplete(CHARACTER* c);
 bool CanExecuteSkill(CHARACTER* c, ActionSkillType Skill, float Distance);

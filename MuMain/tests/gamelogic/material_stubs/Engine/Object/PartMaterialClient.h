@@ -106,7 +106,11 @@ inline void FixtureTint(int, float alpha, float bright, float* light, bool extra
     Vector(alpha, bright, extra ? 1.0f : 0.0f, light);
 }
 inline constexpr auto PartObjectColor = FixtureTint, PartObjectColor2 = FixtureTint, PartObjectColor3 = FixtureTint;
-inline bool g_isCharacterBuff(OBJECT*, eBuffState) { return false; }
+inline bool testBuffRestraint = false;
+inline bool g_isCharacterBuff(OBJECT*, eBuffState state)
+{
+    return testBuffRestraint && state == eDeBuff_CursedTempleRestraint;
+}
 struct CPhysicsCloth
 {
     template<class... Args> void Create(Args&&...) {}
@@ -119,7 +123,8 @@ template<class... Args> void CreateEffect(Args&&...) {}
 template<class... Args> void CreateEffectFpsChecked(Args&&...) {}
 template<class... Args> void CreateParticle(Args&&...) {}
 template<class... Args> void CreateParticleFpsChecked(Args&&...) {}
-template<class... Args> void CreateSprite(Args&&...) {}
+inline int testSpriteCalls = 0;
+template<class... Args> void CreateSprite(Args&&...) { ++testSpriteCalls; }
 template<class... Args> void DeleteEffect(Args&&...) {}
 template<class... Args> void DeleteParticle(Args&&...) {}
 inline void SetAction(OBJECT*, int) {}

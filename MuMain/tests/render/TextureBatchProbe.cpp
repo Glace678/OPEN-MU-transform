@@ -6,6 +6,9 @@
 #include "Render/Models/ZzzBMD.h"
 #include "Render/RHI/RHI.h"
 #include "Render/Sprites/GlobalBitmap.h"
+#ifndef MU_BITMAP_SCALAR_REFERENCE
+#include "Render/Sprites/TextureBatchCost.h"
+#endif
 #include <SDL3/SDL.h>
 #include <array>
 #include <chrono>
@@ -215,6 +218,31 @@ void CheckOtherMutableSlots(const std::filesystem::path& root)
     Bitmaps.UnloadAllImages();
 }
 
+#ifndef MU_BITMAP_SCALAR_REFERENCE
+void CheckDispatchThreshold(const std::filesystem::path& root)
+{
+    auto requests = BuildRequests(root, 2);
+    requests.resize(2);
+    requests[0].filename = (root / "budget.jpg").wstring();
+    requests[1].filename = (root / "budget.tga").wstring();
+    auto writeSize = [&](const char* name, std::size_t bytes) {
+        std::ofstream stream(root / name, std::ios::binary | std::ios::trunc);
+        stream.seekp(static_cast<std::streamoff>(bytes - 1));
+        stream.put('0');
+        Check(stream.good(), "cost fixture write");
+    };
+    const auto all = [](std::size_t) { return true; };
+    const auto batch = std::span<const Request>(requests);
+    writeSize("budget.OZJ", 65536);
+    writeSize("budget.OZT", 65535);
+    Check(!Render::Sprites::WorthParallelDecode(batch, all, 2, 0), "automatic below threshold");
+    writeSize("budget.OZT", 65536);
+    Check(Render::Sprites::WorthParallelDecode(batch, all, 2, 0), "automatic at threshold");
+    Check(!Render::Sprites::WorthParallelDecode(batch, all, 2, 1), "forced single worker");
+    Check(!Render::Sprites::WorthParallelDecode(batch, all, 1, 4), "one cold request");
+}
+#endif
+
 void CheckFailedPrefix(const std::filesystem::path& root)
 {
     auto requests = BuildRequests(root, 4);
@@ -248,6 +276,9 @@ int main(int argc, char** argv)
         auto measured = Inspect(requests, size);
         Bitmaps.UnloadAllImages();
         Check(Bitmaps.GetUsedTextureMemory() == 0 && Bitmaps.GetNumberOfTexture() == 0, "unload");
+#ifndef MU_BITMAP_SCALAR_REFERENCE
+        CheckDispatchThreshold(root);
+#endif
         CheckFailedPrefix(root);
         CheckOtherMutableSlots(root);
         CheckModelBindings(root);

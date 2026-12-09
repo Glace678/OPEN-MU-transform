@@ -7,6 +7,7 @@
 #include "Engine/Object/WorldObjectCostumeClock.h"
 #include "Render/Effects/EffectStep.h"
 #include "Engine/Object/PartMaterialPasses.h"
+#include "Engine/Object/WorldObjectModelPasses.h"
 #include "Engine/Object/WorldObjectVisibility.h"
 #include "Engine/Object/WorldObjectSceneUpdate.h"
 #include "Engine/Object/GroundItemWorld.h"
@@ -624,6 +625,18 @@ void TickAmbientObject(OBJECT& object)
     EmitWorldAmbient(&object);
 }
 
+void StepActorEquipmentCloths(CHARACTER& actor)
+{
+    OBJECT& o = actor.Object;
+    for (auto& part : actor.BodyPart)
+    {
+        if (!o.Live && !part.m_pCloth[0] && !part.m_pCloth[1])
+            continue;
+        BMD* model = (Models && part.Type >= 0 && part.Type < MAX_MODELS) ? &Models[part.Type] : nullptr;
+        PartMaterial::StepEquipmentPartCloth(&part, &o, model, part.Type);
+    }
+}
+
 void TickCostumes()
 {
     static std::array<WorldObject::FrameCursor, MAX_CHARACTERS_CLIENT> cursors;
@@ -633,6 +646,9 @@ void TickCostumes()
     {
         auto& actor = CharactersClient[i];
         auto& o = actor.Object;
+        StepActorEquipmentCloths(actor);
+        if (o.Live && o.Type == MODEL_FRED)
+            WorldModel::AdvanceFred(&o, &Models[MODEL_FRED]);
         if (!o.Live || o.Type != MODEL_PLAYER || o.SubType < 0 || o.SubType >= MAX_MODELS)
         {
             cursors[i].Reset();
@@ -646,6 +662,7 @@ void TickCostumes()
             cursors[i].Reset();
         PartMaterial::AdvanceCostume(&Models[o.SubType], &o, prior);
     }
+    StepActorEquipmentCloths(CharacterView);
 }
 
 void TickWorldAmbient()
@@ -654,7 +671,6 @@ void TickWorldAmbient()
     for (auto& block : ObjectBlock)
         if (block.Head && (block.Visible || hasSpecial))
             WorldObject::VisitLive(block, TickAmbientObject);
-    TickCostumes();
 }
 }
 
@@ -663,6 +679,13 @@ void RunWorldAmbient()
     static Render::Effects::Step::Pass ambient;
     Render::Effects::Step::Run(ambient, FPS_ANIMATION_FACTOR, WorldTime, gMapManager.WorldActive, SceneFlag,
                                TickWorldAmbient);
+}
+
+void RunCharacterCostumes()
+{
+    static Render::Effects::Step::Pass costumes;
+    Render::Effects::Step::Run(costumes, FPS_ANIMATION_FACTOR, WorldTime, gMapManager.WorldActive, SceneFlag,
+                               TickCostumes);
 }
 
 void DrawWorldAmbientMesh(OBJECT* o)

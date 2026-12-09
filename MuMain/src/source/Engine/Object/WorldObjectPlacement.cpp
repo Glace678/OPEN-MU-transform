@@ -5,6 +5,7 @@
 // Object positions are world units; serialized coordinates are placement records.
 
 #include "stdafx.h"
+#include "Engine/Object/WorldInstanceStamps.h"
 #include "GameLogic/Events/CSChaosCastle.h"
 #include "Render/Effects/ZzzEffect.h"
 #include "Core/IO/BinaryFile.h"
@@ -424,9 +425,11 @@ OBJECT* CreateObject(int Type, vec3_t Position, vec3_t Angle, float Scale)
 
     const auto Block = static_cast<BYTE>(blockX * kWorldBlockGridSide + blockY);
     OBJECT_BLOCK* ob    = &ObjectBlock[Block];
-    auto*         o     = new OBJECT;
-
+    auto fresh = std::make_unique<OBJECT>();
+    auto* o = fresh.get();
     o->Initialize();
+    Engine::WorldInstances::Placed().emplace(o, Engine::WorldInstances::Next());
+    fresh.release(); // The following nonthrowing links transfer ownership to the block.
 
     if (ob->Head == NULL)
     {
@@ -466,6 +469,7 @@ void DeleteObject(OBJECT* object, OBJECT_BLOCK* block)
     else
         block->Tail = prior;
 
+    Engine::WorldInstances::Placed().erase(object);
     SafeDelete(object);
 }
 

@@ -25,6 +25,34 @@ void Require(bool ok, const char* why)
         throw std::runtime_error(why);
 }
 
+void CheckHudProjection(CHARACTER* pool)
+{
+    for (int i = 0; i < Slots; ++i)
+        pool[i].Object.Live = (i == 0 || i == 64 || i == Slots - 1);
+    Roster authoritative;
+    auto& hud = Engine::Characters::HudRoster<Slots>::Shared();
+    auto capture = [&](FrameEntry& e) { return CaptureLiveEntry(e, pool[e.slot].Object, Camera); };
+    hud.Observe(pool, false, [&] { authoritative.Ensure(capture); });
+    auto visit = [&](std::initializer_list<int> expected, int reads) {
+        int checked = 0;
+        std::vector<int> found;
+        hud.ForEach(pool, [&](std::size_t i) { ++checked; return pool[i].Object.Live; },
+            [&](std::size_t i) { found.push_back(static_cast<int>(i)); });
+        Require(found == std::vector<int>(expected) && checked == reads, "HUD live list or visit cost");
+    };
+    visit({0, 64, 399}, 3);
+    // Preserving the end-of-render scratch invalidation must also work on the siege fallback.
+    hud.Observe(pool, true, [&] { authoritative.Invalidate(); });
+    visit({0, 64, 399}, 3);
+    pool[64].Object.Live = false;
+    pool[65].Object.Live = true;
+    authoritative.Invalidate();
+    visit({0, 65, 399}, Slots + 3);
+    visit({0, 65, 399}, 3);
+    hud.Observe(pool, false, [&] { authoritative.Ensure(capture); });
+    visit({0, 65, 399}, 3);
+}
+
 void Populate(CHARACTER* pool, int population)
 {
     for (int i = 0; i < Slots; ++i)
@@ -178,6 +206,7 @@ int main()
     try
     {
         auto pool = std::make_unique<CHARACTER[]>(Slots);
+        CheckHudProjection(pool.get());
         for (int live : {0, 1, 12, 200, Slots})
             CheckMembership(pool.get(), live);
         CheckReentrantSpawn(pool.get());

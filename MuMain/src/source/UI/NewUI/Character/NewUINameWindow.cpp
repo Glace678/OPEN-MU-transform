@@ -8,6 +8,7 @@
 #include "Render/Models/ZzzBMD.h"
 #include "Engine/Object/ZzzObject.h"
 #include "Engine/Object/ZzzCharacter.h"
+#include "Engine/Object/CharacterHudRoster.h"
 #include "Engine/Object/ZzzInterface.h"
 #include "Engine/Object/ZzzInventory.h"
 #include "UI/Legacy/UIControls.h"
@@ -28,6 +29,13 @@ using namespace SEASON3B;
 namespace
 {
 constexpr int GROUND_ITEM_LABEL_BUILD_BUDGET_PER_FRAME = 32;
+
+template<class Visit>
+void VisitHudCharacters(Visit&& visit)
+{
+    Engine::Characters::HudRoster<MAX_CHARACTERS_CLIENT>::Shared().ForEach(CharactersClient,
+        [](std::size_t slot) { return CharactersClient[slot].Object.Live; }, std::forward<Visit>(visit));
+}
 
 // Draws a segmented monster HP bar, horizontally centered on centerX with its
 // top edge at topY. `steps` is the segment count (HP granularity); `scale`
@@ -166,8 +174,7 @@ void SEASON3B::CNewUINameWindow::RenderName()
 {
     if (g_bGMObservation == true)
     {
-        for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
-        {
+        VisitHudCharacters([&](std::size_t i) {
             CHARACTER* c = &CharactersClient[i];
             OBJECT*    o = &c->Object;
             if (o->Live && o->Kind == KIND_PLAYER)
@@ -177,7 +184,7 @@ void SEASON3B::CNewUINameWindow::RenderName()
                     UI::Chat::CreateChat(c->ID, L"", c);
                 }
             }
-        }
+        });
     }
 
 #ifndef GUILD_WAR_EVENT
@@ -225,7 +232,7 @@ void SEASON3B::CNewUINameWindow::RenderName()
                 }
             }
         }
-        else if (SelectedItem != -1)
+        else if (SelectedItem >= 0 && SelectedItem < MAX_ITEMS && Items[SelectedItem].Object.Live)
         {
 #ifdef _EDITOR
             if (DevEditor_ShouldRenderItemLabels())
@@ -266,13 +273,12 @@ void SEASON3B::CNewUINameWindow::RenderMonsterHealthBars()
     if (!m_bShowMonsterHealthBar)
         return;
 
-    for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
-    {
+    VisitHudCharacters([&](std::size_t i) {
         CHARACTER* c = &CharactersClient[i];
         OBJECT*    o = &c->Object;
 
-        if (!o->Live || !o->Visible || o->Alpha <= 0.f || c->Dead > 0 || o->Kind != KIND_MONSTER)
-            continue;
+        if (!o->Visible || o->Alpha <= 0.f || o->HiddenMesh == -2 || c->Dead > 0 || o->Kind != KIND_MONSTER)
+            return;
 
         vec3_t Position;
         Vector(o->Position[0], o->Position[1], o->Position[2] + o->BoundingBoxMax[2] + 60.f, Position);
@@ -281,17 +287,17 @@ void SEASON3B::CNewUINameWindow::RenderMonsterHealthBars()
         vec3_t transformPos;
         VectorTransform(Position, g_Camera.Matrix, transformPos);
         if (transformPos[2] >= 0)
-            continue;
+            return;
 
         CameraProjection::WorldToScreen(g_Camera, Position, &ScreenX, &ScreenY);
 
         if (ScreenX < -100 || ScreenY < -100 || ScreenX > (REFERENCE_WIDTH + 100) || ScreenY > (REFERENCE_HEIGHT + 100))
-            continue;
+            return;
 
         // Bar fixed at ~3/7 of the original width, with 8 segments so each one
         // stays close to the original thickness (see DrawHealthBar for geometry).
         DrawHealthBar(ScreenX, ScreenY, c->HealthStatus, 8, 3.f / 7.f);
-    }
+    });
 }
 
 float SEASON3B::CNewUINameWindow::GetLayerDepth()

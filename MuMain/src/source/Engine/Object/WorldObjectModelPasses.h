@@ -13,6 +13,7 @@ namespace WorldModel
 void DrawSiegeGhost(OBJECT* object, BMD* model);
 void PrepareSpecialObjectLight(OBJECT* o, BMD* b, int ExtraMon);
 void PrepareObjectAilmentLight(OBJECT* o, BMD* b);
+void AdvanceFred(OBJECT* object, BMD* model);
 bool DrawPrimaryObjectModel(OBJECT* o, BMD* b, bool Translate, int Select, int ExtraMon);
 bool DrawMapAndNpcObjectModel(OBJECT* o, BMD* b, bool Translate, int Select, int ExtraMon);
 bool DrawAlternateObjectModel(OBJECT* o, BMD* b, bool Translate, int Select, int ExtraMon);

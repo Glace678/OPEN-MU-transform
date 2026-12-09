@@ -3,6 +3,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Engine/Object/WorldObjectSceneUpdate.h"
 #include "Core/Platform/GameTextDC.h"
 #include "Core/Time/FrameScaling.h"
 #include "LoginScene.h"
@@ -410,6 +411,7 @@ void NewMoveLogInScene()
 
         // Now check character visibility with updated frustum
         MoveCharactersClient();
+        RunCharacterCostumes();
 
         MoveEffects();
         MoveJoints();

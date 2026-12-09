@@ -11,7 +11,16 @@
 
 #include "Render/Effects/ZzzEffect.h"
 #include "Render/Models/ZzzBMD.h"
+#include "Render/Terrain/ZzzLodTerrain.h"
+#include "Render/Terrain/TerrainPipelineParts.h"
+#include <vector>
 #include "World/MapInfra/w_MapHeaders.h"
+#include "World/GameMaps/BattleCastleRuntime.h"
+#include "Engine/Object/WorldObjectModelPasses.h"
+#include "Engine/Object/ZzzCharacter.h"
+#include "Engine/Physics/PhysicsManager.h"
+#include "Character/CharacterManager.h"
+#include "GameLogic/Combat/SkillExecution.h"
 
 namespace
 {
@@ -246,4 +255,206 @@ TEST_CASE("Kalima Kundun mesh does not consume a pending simulation phase")
         CHECK(EffectPopulation() == before);
         CHECK(std::rand() == randomBefore);
     }
+}
+
+TEST_CASE("CreateLodBuffer selects all three levels on real periodic height grids")
+{
+    constexpr int cells = TERRAIN_SIZE * TERRAIN_SIZE;
+    const std::vector<float> saved(BackTerrainHeight, BackTerrainHeight + cells);
+    const bool low = DetailLowEnable;
+    std::fill_n(BackTerrainHeight, cells, 0.f);
+    for (int y = 0; y < TERRAIN_SIZE; ++y)
+        for (int x : {9, 11, 17, 19})
+            BackTerrainHeight[y * TERRAIN_SIZE + x] = x < 16 ? 40.f : 120.f;
+    DetailLowEnable = false;
+    CreateLodBuffer();
+    CHECK(LodBuffer[0] == 4);
+    CHECK(LodBuffer[2] == 2);
+    CHECK(LodBuffer[4] == 1);
+    CHECK(LodBuffer[64 * 64 - 1] == 4);
+    DetailLowEnable = true;
+    CreateLodBuffer();
+    CHECK(std::all_of(LodBuffer, LodBuffer + 64 * 64, [](char level) { return level == 4; }));
+    DetailLowEnable = low;
+    std::copy(saved.begin(), saved.end(), BackTerrainHeight);
+    CreateLodBuffer();
+}
+
+TEST_CASE("full-world fallback includes both edges of the final four-by-four terrain tile")
+{
+    const std::array<int, 4> saved{FrustrumBoundMinX, FrustrumBoundMinY, FrustrumBoundMaxX, FrustrumBoundMaxY};
+    ResetFrustrumBoundsFullTerrain();
+    CHECK(FrustrumBoundMinX == 0);
+    CHECK(FrustrumBoundMinY == 0);
+    for (int offset = 0; offset < 4; ++offset)
+    {
+        CHECK(FrustrumBoundMaxX + offset == 252 + offset);
+        CHECK(FrustrumBoundMaxY + offset == 252 + offset);
+    }
+    FrustrumBoundMinX = saved[0];
+    FrustrumBoundMinY = saved[1];
+    FrustrumBoundMaxX = saved[2];
+    FrustrumBoundMaxY = saved[3];
+}
+
+TEST_CASE("siege fortifications reflect both sides of the real castle state transition")
+{
+    const ClientWorldFixture fixture;
+    gMapManager.WorldActive = -1;
+    const bool initial = battleCastle::IsBattleCastleStart();
+    OBJECT fortification;
+    for (bool active : {false, true, false})
+    {
+        battleCastle::SetBattleCastleStart(active);
+        battleCastle::detail::ApplyFortificationMesh(fortification);
+        CHECK(fortification.HiddenMesh == (active ? -1 : -2));
+    }
+    battleCastle::SetBattleCastleStart(initial);
+}
+
+TEST_CASE("Fred simulation advances a real cloth grid and all six authored eye bones")
+{
+    const ClientWorldFixture fixture;
+    WorldTime = 0.0;
+    BMD model;
+    OBJECT owner;
+    vec34_t bones[75]{};
+    struct Reset
+    {
+        OBJECT& owner;
+        BMD* previous;
+        ~Reset() { DeleteCloth(nullptr, &owner); owner.BoneTransform = nullptr; Models = previous; }
+    } reset{owner, Models};
+    Models = &model;
+    model.NumBones = 75;
+    model.BodyScale = 1.f;
+    Vector(0.f, 0.f, 0.f, model.BodyOrigin);
+    owner.Type = 0;
+    owner.Scale = 1.f;
+    Vector(0.f, 0.f, 0.f, owner.Position);
+    owner.BoneTransform = bones;
+    for (int i = 0; i < 75; ++i)
+    {
+        bones[i][0][0] = bones[i][1][1] = bones[i][2][2] = 1.f;
+        bones[i][0][3] = static_cast<float>(i);
+    }
+    WorldModel::AdvanceFred(&owner, &model);
+    REQUIRE(owner.m_byNumCloth == 1);
+    REQUIRE(owner.m_pCloth != nullptr);
+    auto& cloth = *static_cast<CPhysicsCloth*>(owner.m_pCloth);
+    REQUIRE(cloth.GetVerticesCount() == 5 * 12);
+    CHECK(owner.EyeRight[0] == 14.f);
+    CHECK(owner.EyeLeft[0] == 15.f);
+    CHECK(owner.EyeRight2[0] == 71.f);
+    CHECK(owner.EyeLeft2[0] == 72.f);
+    CHECK(owner.EyeRight3[0] == 73.f);
+    CHECK(owner.EyeLeft3[0] == 74.f);
+    vec3_t before{}, after{}, velocity{};
+    cloth.GetSimulationState(0, before, velocity);
+    bones[10][0][3] += 12.f;
+    WorldTime = 40.0;
+    WorldModel::AdvanceFred(&owner, &model);
+    REQUIRE(owner.m_pCloth == &cloth);
+    cloth.GetSimulationState(0, after, velocity);
+    CHECK(after[0] == before[0] + 12.f);
+    CHECK(std::isfinite(after[2]));
+    bones[10][0][3] += 6.f;
+    WorldModel::AdvanceFred(&owner, &model);
+    cloth.GetSimulationState(0, after, velocity);
+    CHECK(after[0] == before[0] + 12.f);
+}
+
+TEST_CASE("promoted classes keep their real cast families and inclusive common-skill overlay")
+{
+    using namespace GameLogic::Combat;
+    struct Row { CLASS_TYPE id; CastRoutes ordinary; };
+    const std::array cases{
+        Row{CLASS_GRANDMASTER, {false, false, false, true, false}},
+        Row{CLASS_BLADEMASTER, {false, true, false, false, false}},
+        Row{CLASS_HIGHELF, {true, false, false, false, false}},
+        Row{CLASS_DUELMASTER, {false, true, false, true, false}},
+        Row{CLASS_LORDEMPEROR, {false, true, false, false, false}},
+        Row{CLASS_DIMENSIONMASTER, {false, false, false, true, false}},
+        Row{CLASS_TEMPLENIGHT, {false, false, true, false, false}},
+    };
+    for (const Row& row : cases)
+    {
+        CAPTURE(static_cast<int>(row.id));
+        const int baseClass = gCharacterManager.GetBaseClass(row.id);
+        for (int skill : {int(AT_SKILL_STUN) - 1, int(AT_SKILL_STUN),
+                          int(AT_SKILL_REMOVAL_BUFF), int(AT_SKILL_REMOVAL_BUFF) + 1})
+        {
+            auto expected = row.ordinary;
+            expected.common = skill == AT_SKILL_STUN || skill == AT_SKILL_REMOVAL_BUFF;
+            CHECK(ResolveCastRoutes(baseClass, static_cast<ActionSkillType>(skill)) == expected);
+        }
+    }
+}
+
+TEST_CASE("two Freds sharing one model keep their own translated scaled eyes and pinned cloth")
+{
+    const ClientWorldFixture fixture;
+    WorldTime = 0.0;
+    BMD model;
+    OBJECT first, other;
+    vec34_t firstBones[75]{}, otherBones[75]{};
+    struct Restore
+    {
+        BMD* previous;
+        OBJECT& first;
+        OBJECT& other;
+        ~Restore()
+        {
+            for (auto* actor : {&first, &other})
+            {
+                DeleteCloth(nullptr, actor);
+                actor->BoneTransform = nullptr;
+            }
+            Models = previous;
+        }
+    } restore{Models, first, other};
+    Models = &model;
+    model.NumBones = 75;
+    model.BodyScale = 6.f;
+    Vector(900.f, -800.f, 700.f, model.BodyOrigin);
+    first.BoneTransform = firstBones;
+    other.BoneTransform = otherBones;
+    Vector(100.f, -50.f, 25.f, first.Position);
+    Vector(-200.f, 70.f, 120.f, other.Position);
+    first.Scale = 2.f;
+    other.Scale = 0.5f;
+    for (auto* actor : {&first, &other})
+    {
+        actor->Type = 0;
+        for (int bone = 0; bone < 75; ++bone)
+        {
+            auto& pose = actor->BoneTransform[bone];
+            pose[0][0] = pose[1][1] = pose[2][2] = 1.f;
+            pose[0][3] = static_cast<float>(bone) + (actor == &first ? 0.f : 4.f);
+        }
+    }
+    auto check = [&](OBJECT& actor)
+    {
+        WorldModel::AdvanceFred(&actor, &model);
+        REQUIRE(actor.m_pCloth != nullptr);
+        auto& cloth = *static_cast<CPhysicsCloth*>(actor.m_pCloth);
+        REQUIRE(cloth.GetVerticesCount() == 60);
+        vec3_t position{}, velocity{};
+        cloth.GetSimulationState(0, position, velocity);
+        CHECK(position[0] == actor.Position[0] + actor.Scale * actor.BoneTransform[10][0][3]);
+        CHECK(actor.EyeRight[0] == actor.Position[0] + actor.Scale * actor.BoneTransform[14][0][3]);
+        CHECK(actor.EyeLeft2[1] == actor.Position[1]);
+        CHECK(actor.EyeLeft3[2] == actor.Position[2]);
+        CHECK(model.BodyScale == 6.f);
+        CHECK(model.BodyOrigin[0] == 900.f);
+        CHECK(model.BodyOrigin[1] == -800.f);
+        CHECK(model.BodyOrigin[2] == 700.f);
+    };
+    check(first);
+    check(other);
+    WorldTime = 40.0;
+    firstBones[10][0][3] += 8.f;
+    otherBones[10][0][3] -= 4.f;
+    check(other);
+    check(first);
 }

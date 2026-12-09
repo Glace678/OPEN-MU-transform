@@ -207,7 +207,6 @@ void CreateLodBuffer()
                     LodBuffer[y / 4 * 64 + x / 4] = 2;
                 else
                     LodBuffer[y / 4 * 64 + x / 4] = 4;
-                LodBuffer[y / 4 * 64 + x / 4] = 1;
             }
         }
     }

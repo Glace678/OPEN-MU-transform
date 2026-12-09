@@ -3,6 +3,7 @@
 // Collaborators: Engine-managed pools and the existing scene generation counter.
 // Invariant: Pointer recognition does not dereference arbitrary borrowed addresses.
 #include "stdafx.h"
+#include "Engine/Object/WorldInstanceStamps.h"
 
 #include "PetEntityRefs.h"
 
@@ -37,11 +38,12 @@ Identity CharacterIdentity(const CHARACTER& slot)
 
 Identity LootIdentity(const ITEM_t& slot)
 {
-    // The viewport id is the slot index. The old packet path does not populate a
-    // separate spawn serial for every ground drop, so also pin the visible identity.
+    // A local birth and the wire-visible identity are independent checks.
     const auto instance = (static_cast<std::uint64_t>(slot.Item.Key) << 32)
                         | static_cast<std::uint32_t>(slot.Item.Level);
-    return {slot.Key, slot.Item.Type, instance, slot.Object.Live};
+    using Ground = Engine::WorldInstances::Slots<Engine::WorldInstances::Family::Ground, MAX_ITEMS>;
+    const auto generation = Ground::ids[&slot - Items];
+    return {slot.Key, slot.Item.Type, instance, generation != 0 && slot.Object.Live, generation};
 }
 }
 

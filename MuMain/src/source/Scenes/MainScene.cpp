@@ -3,6 +3,8 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "Engine/Object/WorldObjectSceneUpdate.h"
+#include "Engine/Object/CharacterHudRoster.h"
 #include "Engine/Object/EditObjects.h"
 #include "UI/Chat/Chat.h"
 #include "MainScene.h"
@@ -266,7 +268,9 @@ static void UpdateGameEntities()
     UI::Chat::MoveChat();
     UpdatePersonalShopTitleImp();
     MoveHero();
-    MoveCharactersClient();
+    Engine::Characters::HudRoster<MAX_CHARACTERS_CLIENT>::Shared().Observe(
+        CharactersClient, false, MoveCharactersClient);
+    RunCharacterCostumes();
     MoveMounts();
     ThePetProcess().UpdatePets();
     MovePoints();
@@ -511,7 +515,8 @@ static void RenderGameWorld(BYTE& byWaterMap, int width, int height)
 
     {
         FRAME_PROFILE(Characters);
-        RenderCharactersClient();
+        Engine::Characters::HudRoster<MAX_CHARACTERS_CLIENT>::Shared().Observe(
+            CharactersClient, true, RenderCharactersClient);
     }
 
     if (EditFlag != EDIT_NONE && renderTerrain)

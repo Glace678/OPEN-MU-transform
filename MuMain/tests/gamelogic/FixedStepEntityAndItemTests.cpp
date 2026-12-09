@@ -331,4 +331,18 @@ TEST_CASE("Synthetic weapon, wing, Fenrir and option recipes preserve caps, char
         CHECK(Items::BaseRecipeZen(recipe.priceType, recipe.price, rate, recipe.harmonyZen) == recipe.zen);
     }
     CHECK(Items::BaseRecipeZen('D', 1, 80, -1) == 0);
+    // Crossing the authored cap must not charge for a lost point before the charm is applied.
+    for (int raw : {69, 70, 71})
+    {
+        for (int charm : {0, 1, 30, 31})
+        {
+            int unclamped = (raw == 69 ? 69 : 70) + charm;
+            int expected = unclamped < 100 ? unclamped : 100;
+            CAPTURE(raw);
+            CAPTURE(charm);
+            int actual = Items::FinalizeRecipeRate(raw, 70, true, charm);
+            CHECK(actual == expected);
+            CHECK(Items::BaseRecipeZen('B', 3000, actual, 0) == static_cast<unsigned>(expected * 3000));
+        }
+    }
 }
