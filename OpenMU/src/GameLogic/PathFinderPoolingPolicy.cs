@@ -22,6 +22,7 @@ public class PathFinderPoolingPolicy : PooledObjectPolicy<PathFinder>
     /// <inheritdoc />
     public override bool Return(PathFinder obj)
     {
+        obj.ResetPathFinder();
         return true;
     }
 }

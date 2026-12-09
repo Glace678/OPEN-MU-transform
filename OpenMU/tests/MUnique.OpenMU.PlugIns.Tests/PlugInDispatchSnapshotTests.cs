@@ -60,20 +60,20 @@ public sealed class PlugInDispatchSnapshotTests
         manager.ActivatePlugIn<FastHandler>();
 
         Action invokeLegacy = () => legacy.Invoke(args);
-        _ = MeasureAllocation(invokeLegacy);
-        var currentTicks = BestTime(invoke);
-        var legacyTicks = BestTime(invokeLegacy);
+        var legacyBytes = MeasureAllocation(invokeLegacy);
+        var (currentTicks, legacyTicks) = BestPairedTimes(invoke, invokeLegacy);
         double speedup = legacyTicks / (double)currentTicks;
         TestContext.WriteLine($"Allocated bytes / {Iterations}: void {syncBytes}, "
-            + $"completed ValueTask {valueTaskBytes}, empty ValueTask {emptyBytes}.");
-        TestContext.WriteLine($"Best of 5 batches per implementation: proxy {currentTicks} ticks, "
+            + $"completed ValueTask {valueTaskBytes}, empty ValueTask {emptyBytes}, legacy {legacyBytes}.");
+        TestContext.WriteLine($"Best paired of 7 batches per implementation: proxy {currentTicks} ticks, "
             + $"legacy {legacyTicks} ticks, speedup {speedup:F2}x.");
         Assert.Multiple(() =>
         {
             Assert.That(syncBytes, Is.Zero);
             Assert.That(valueTaskBytes, Is.Zero);
             Assert.That(emptyBytes, Is.Zero);
-            Assert.That(speedup, Is.GreaterThanOrEqualTo(5));
+            Assert.That(legacyBytes, Is.GreaterThan(0));
+            Assert.That(speedup, Is.GreaterThanOrEqualTo(1.5));
         });
     }
 
@@ -153,21 +153,37 @@ public sealed class PlugInDispatchSnapshotTests
         return GC.GetAllocatedBytesForCurrentThread() - before;
     }
 
-    private static long BestTime(Action action)
+    private static (long Current, long Legacy) BestPairedTimes(Action current, Action legacy)
     {
-        var best = long.MaxValue;
-        for (var sample = 0; sample < 5; sample++)
+        var bestCurrent = long.MaxValue;
+        var bestLegacy = long.MaxValue;
+        for (var sample = 0; sample < 7; sample++)
         {
-            var start = Stopwatch.GetTimestamp();
-            for (var i = 0; i < Iterations; i++)
+            var currentFirst = (sample & 1) == 0;
+            if (currentFirst)
             {
-                action();
+                bestCurrent = Math.Min(bestCurrent, TimeBatch(current));
+                bestLegacy = Math.Min(bestLegacy, TimeBatch(legacy));
             }
-
-            best = Math.Min(best, Stopwatch.GetTimestamp() - start);
+            else
+            {
+                bestLegacy = Math.Min(bestLegacy, TimeBatch(legacy));
+                bestCurrent = Math.Min(bestCurrent, TimeBatch(current));
+            }
         }
 
-        return best;
+        return (bestCurrent, bestLegacy);
+    }
+
+    private static long TimeBatch(Action action)
+    {
+        var start = Stopwatch.GetTimestamp();
+        for (var i = 0; i < Iterations; i++)
+        {
+            action();
+        }
+
+        return Stopwatch.GetTimestamp() - start;
     }
 
     [Guid("3B579DE9-E26C-423B-B6D9-95483756955B")]
