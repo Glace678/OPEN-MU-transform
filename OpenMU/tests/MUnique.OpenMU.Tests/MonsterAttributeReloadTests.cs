@@ -86,6 +86,41 @@ public class MonsterAttributeReloadTests
         Assert.That(monster2.Attributes[Stats.MaximumHealth], Is.EqualTo(2000));
     }
 
+    /// <summary>Concurrent readers only see committed instance buffs or the unchanged template.</summary>
+    [Test]
+    public async Task InstanceBuffKeepsUnrelatedFastPathAndRestoresTemplateAsync()
+    {
+        var monster = await this.CreateMonsterAsync().ConfigureAwait(false);
+        var bonus = new SimpleElement { Value = 25 };
+        var mismatches = 0;
+        using var start = new System.Threading.ManualResetEventSlim();
+        var writer = Task.Run(() =>
+        {
+            start.Wait();
+            for (var i = 0; i < 1000; i++)
+            {
+                monster.Attributes.AddElement(bonus, Stats.DefenseBase);
+                monster.Attributes.RemoveElement(bonus, Stats.DefenseBase);
+            }
+        });
+        var reader = Task.Run(() =>
+        {
+            start.Wait();
+            for (var i = 0; i < 20000; i++)
+            {
+                var defense = monster.Attributes[Stats.DefenseBase];
+                if ((defense != 100 && defense != 125) || monster.Attributes[Stats.MaximumHealth] != 1000)
+                {
+                    mismatches++;
+                }
+            }
+        });
+        start.Set();
+        await Task.WhenAll(reader, writer).ConfigureAwait(false);
+        Assert.That(mismatches, Is.Zero);
+        Assert.That(monster.Attributes[Stats.DefenseBase], Is.EqualTo(100));
+    }
+
     private static MonsterDefinition CreateMonsterDefinition()
     {
         var monsterDefinition = new MonsterDefinition

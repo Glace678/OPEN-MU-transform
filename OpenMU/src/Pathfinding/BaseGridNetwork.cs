@@ -65,6 +65,17 @@ public abstract class BaseGridNetwork : INetwork
         return true;
     }
 
+    /// <summary>
+    /// Clears the reference to the last prepared terrain grid so pooled instances do not retain closed maps.
+    /// </summary>
+    public virtual void ClearGrid()
+    {
+        this._grid = null;
+        this._gridWidth = 0;
+        this._gridHeight = 0;
+        this._includeSafezone = false;
+    }
+
     /// <inheritdoc/>
     /// <remarks>
     /// Not sure, if the implementation should really filter out nodes based on their status and cost.

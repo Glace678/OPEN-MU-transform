@@ -4,6 +4,7 @@
 
 namespace MUnique.OpenMU.GameServer;
 
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -35,7 +36,15 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
 
     private readonly ICollection<IGameServerListener> _listeners = new List<IGameServerListener>();
 
+    private readonly AsyncLock _lifecycleLock = new();
+
+    private readonly AdmissionGate _admissions = new();
+
+    private readonly ConcurrentDictionary<Player, Task> _finishing = new();
+
     private ServerState _serverState;
+
+    private bool _drained;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GameServer" /> class.
@@ -67,13 +76,26 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
         try
         {
             var gameConfiguration = gameServerDefinition.GameConfiguration
-                ?? throw Error.NotInitializedProperty(gameServerDefinition,
-                nameof(gameServerDefinition.GameConfiguration));
+                ?? throw Error.NotInitializedProperty(
+                    gameServerDefinition,
+                    nameof(gameServerDefinition.GameConfiguration));
             var dropGenerator = new DefaultDropGenerator(gameConfiguration, Rand.GetRandomizer());
-            var mapInitializer = new GameServerMapInitializer(gameServerDefinition,
-                loggerFactory.CreateLogger<GameServerMapInitializer>(), dropGenerator, changeMediator);
-            this._gameContext = new GameServerContext(gameServerDefinition, guildServer, eventPublisher, loginServer,
-                friendServer, persistenceContextProvider, mapInitializer, loggerFactory, plugInManager, dropGenerator,
+            var mapInitializer = new GameServerMapInitializer(
+                gameServerDefinition,
+                loggerFactory.CreateLogger<GameServerMapInitializer>(),
+                dropGenerator,
+                changeMediator);
+            this._gameContext = new GameServerContext(
+                gameServerDefinition,
+                guildServer,
+                eventPublisher,
+                loginServer,
+                friendServer,
+                persistenceContextProvider,
+                mapInitializer,
+                loggerFactory,
+                plugInManager,
+                dropGenerator,
                 changeMediator);
             this._gameContext.GameMapCreated += (_, _) => this.OnPropertyChanged(nameof(this.Context));
             this._gameContext.GameMapRemoved += (_, _) => this.OnPropertyChanged(nameof(this.Context));
@@ -154,10 +176,23 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
     /// <inheritdoc/>
     public async ValueTask StartAsync()
     {
+        using var lifecycle = await this._lifecycleLock.LockAsync().ConfigureAwait(false);
+        if (this.ServerState == ServerState.Started)
+        {
+            return;
+        }
+
+        if (this.ServerState == ServerState.Stopping)
+        {
+            throw new InvalidOperationException("Complete the pending shutdown before restarting.");
+        }
+
+        this._drained = false;
         using var logScope = this._logger.BeginScope(("GameServer", this.Id));
         this.ServerState = ServerState.Starting;
         try
         {
+            this._admissions.Open();
             foreach (var listener in this._listeners)
             {
                 await listener.StartAsync().ConfigureAwait(false);
@@ -168,27 +203,38 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
         catch (Exception e)
         {
             this._logger.LogError(e, $"Could not start the server listeners: {e.Message}");
+            this.ServerState = ServerState.Stopping;
+            var registrations = this._admissions.CloseAsync();
             foreach (var listener in this._listeners)
             {
                 listener.Stop();
             }
 
+            await registrations.ConfigureAwait(false);
+            this._gameContext.StopPeriodicTasks();
+            await this.DrainPlayersAsync().ConfigureAwait(false);
+            this._drained = true;
             this.ServerState = ServerState.Stopped;
         }
     }
 
     /// <inheritdoc />
-    public async Task StopAsync(CancellationToken cancellationToken)
-    {
-        await this.ShutdownAsync().ConfigureAwait(false);
-    }
+    public Task StopAsync(CancellationToken cancellationToken)
+        => this.ShutdownAsync().AsTask().WaitAsync(cancellationToken);
 
     /// <inheritdoc/>
     public async ValueTask ShutdownAsync()
     {
+        using var lifecycle = await this._lifecycleLock.LockAsync().ConfigureAwait(false);
+        if (this._drained && this._gameContext.PlayerCount == 0 && this._finishing.IsEmpty)
+        {
+            return;
+        }
+
         using var logScope = this._logger.BeginScope(("GameServer", this.Id));
         this.ServerState = ServerState.Stopping;
         this._logger.LogInformation("Server is shutting down. Stopping listener...");
+        var registrations = this._admissions.CloseAsync();
         foreach (var listener in this._listeners)
         {
             listener.Stop();
@@ -200,10 +246,9 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
         this._gameContext.StopPeriodicTasks();
 
         this._logger.LogInformation("Saving all open sessions...");
-
-        // Because disconnecting might directly change the internal player list, we first collect all players.
-        var playerList = await this._gameContext.GetPlayersAsync().ConfigureAwait(false);
-        await playerList.Select(player => player.DisconnectAsync().AsTask()).WhenAll().ConfigureAwait(false);
+        await registrations.ConfigureAwait(false);
+        await this.DrainPlayersAsync().ConfigureAwait(false);
+        this._drained = true;
 
         this.ServerState = ServerState.Stopped;
         this._logger.LogInformation("Server has shut down.");
@@ -219,9 +264,10 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
             messageSend = "@" + message;
         }
 
-        await this._gameContext.ForEachGuildPlayerAsync(guildId, player
-            => player.InvokeViewPlugInAsync<IChatViewPlugIn>(p => p.ChatMessageAsync(messageSend, sender,
-            ChatMessageType.Guild)).AsTask()).ConfigureAwait(false);
+        await this._gameContext.ForEachGuildPlayerAsync(
+            guildId,
+            player => player.InvokeViewPlugInAsync<IChatViewPlugIn>(
+                p => p.ChatMessageAsync(messageSend, sender, ChatMessageType.Guild)).AsTask()).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -234,9 +280,10 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
             messageSend = "@@" + message;
         }
 
-        await this._gameContext.ForEachAlliancePlayerAsync(guildId,
-            player => player.InvokeViewPlugInAsync<IChatViewPlugIn>(p => p.ChatMessageAsync(messageSend, sender,
-            ChatMessageType.Alliance)).AsTask()).ConfigureAwait(false);
+        await this._gameContext.ForEachAlliancePlayerAsync(
+            guildId,
+            player => player.InvokeViewPlugInAsync<IChatViewPlugIn>(
+                p => p.ChatMessageAsync(messageSend, sender, ChatMessageType.Alliance)).AsTask()).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -294,8 +341,8 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
                 receivingCharacter.Letters.Add(loadedLetter);
             }
 
-            await player.InvokeViewPlugInAsync<IAddToLetterListPlugIn>(p => p.AddToLetterListAsync(letter,
-                (ushort)letterIndex, true)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IAddToLetterListPlugIn>(
+                p => p.AddToLetterListAsync(letter, (ushort)letterIndex, true)).ConfigureAwait(false);
         }).ConfigureAwait(false);
     }
 
@@ -359,8 +406,9 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
         }
 
         player.GuildStatus = guildStatus;
-        await player.ForEachWorldObserverAsync<IAssignPlayersToGuildPlugIn>(p => p.AssignPlayerToGuildAsync(player,
-            true), true).ConfigureAwait(false);
+        await player.ForEachWorldObserverAsync<IAssignPlayersToGuildPlugIn>(
+            p => p.AssignPlayerToGuildAsync(player, true),
+            true).ConfigureAwait(false);
         await this.Context.RegisterGuildMemberAsync(player).ConfigureAwait(false);
     }
 
@@ -396,8 +444,8 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
     {
         if (this._gameContext.GetPlayerByCharacterName(player) is { } observerPlayer)
         {
-            await observerPlayer.InvokeViewPlugInAsync<IFriendStateUpdatePlugIn>(p => p.FriendStateUpdateAsync(friend,
-                serverId)).ConfigureAwait(false);
+            await observerPlayer.InvokeViewPlugInAsync<IFriendStateUpdatePlugIn>(
+                p => p.FriendStateUpdateAsync(friend, serverId)).ConfigureAwait(false);
         }
     }
 
@@ -416,8 +464,8 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
     {
         if (this._gameContext.GetPlayerByCharacterName(authenticationInfo.ClientName) is { } player)
         {
-            await player.InvokeViewPlugInAsync<IChatRoomCreatedPlugIn>(p => p.ChatRoomCreatedAsync(authenticationInfo,
-                creatorName, true)).ConfigureAwait(false);
+            await player.InvokeViewPlugInAsync<IChatRoomCreatedPlugIn>(
+                p => p.ChatRoomCreatedAsync(authenticationInfo, creatorName, true)).ConfigureAwait(false);
         }
     }
 
@@ -456,8 +504,12 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
     }
 
     /// <inheritdoc/>
-    public async ValueTask GuildHostilityChangedAsync(uint guildIdA, IReadOnlyList<uint> allianceGuildIdsA,
-        uint guildIdB, IReadOnlyList<uint> allianceGuildIdsB, bool created)
+    public async ValueTask GuildHostilityChangedAsync(
+        uint guildIdA,
+        IReadOnlyList<uint> allianceGuildIdsA,
+        uint guildIdB,
+        IReadOnlyList<uint> allianceGuildIdsB,
+        bool created)
     {
         this._gameContext.UpdateGuildHostility(guildIdA, allianceGuildIdsA, guildIdB, allianceGuildIdsB, created);
     }
@@ -491,8 +543,11 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
     /// <summary>
     /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
     /// </summary>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Usage", "CA2213:DisposableFieldsShouldBeDisposed",
-        MessageId = "gameContext", Justification = "Null-conditional confuses the code analysis.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Microsoft.Usage",
+        "CA2213:DisposableFieldsShouldBeDisposed",
+        MessageId = "gameContext",
+        Justification = "Null-conditional confuses the code analysis.")]
     public void Dispose()
     {
         (this._gameContext as IDisposable)?.Dispose();
@@ -511,9 +566,45 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
             GuildKickSuccess.KickSucceeded)).ConfigureAwait(false);
     }
 
+    private async ValueTask DrainPlayersAsync()
+    {
+        var players = await this._gameContext.GetPlayersAsync().ConfigureAwait(false);
+        await players.Select(player => player.DisconnectAndWaitAsync().AsTask()).WhenAll().ConfigureAwait(false);
+
+        // A remote session can already be absent from the player list while its final notification is pending.
+        await Task.WhenAll(this._finishing.Values.ToArray()).ConfigureAwait(false);
+        if (this._gameContext.PlayerCount != 0)
+        {
+            throw new InvalidOperationException("Shutdown did not finish: registered sessions still remain.");
+        }
+    }
+
     private async ValueTask OnPlayerConnectedAsync(PlayerConnectedEventArgs e)
     {
         var player = e.ConntectedPlayer;
+        if (!this._admissions.TryEnter())
+        {
+            await player.DisposeAsync().ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            await this.RegisterPlayerAsync(player).ConfigureAwait(false);
+        }
+        catch
+        {
+            await player.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+        finally
+        {
+            this._admissions.Exit();
+        }
+    }
+
+    private async ValueTask RegisterPlayerAsync(Player player)
+    {
         player.PlayerDisconnected += this.OnPlayerDisconnectedAsync;
         await this._gameContext.AddPlayerAsync(player).ConfigureAwait(false);
         var loginWindowShown = false;
@@ -537,8 +628,30 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
         this.OnPropertyChanged(nameof(this.CurrentConnections));
     }
 
+    private async Task ReleaseFinishedSessionAsync(Player player)
+    {
+        try
+        {
+            await player.DisconnectAndWaitAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            this._logger.LogError(ex, "Session teardown failed for {Player}.", player);
+        }
+        finally
+        {
+            this._finishing.TryRemove(player, out _);
+        }
+    }
+
     private async ValueTask OnPlayerDisconnectedAsync(Player remotePlayer)
     {
+        var teardown = remotePlayer.DisconnectAndWaitAsync().AsTask();
+        if (this._finishing.TryAdd(remotePlayer, teardown))
+        {
+            _ = this.ReleaseFinishedSessionAsync(remotePlayer);
+        }
+
         remotePlayer.PlayerDisconnected -= this.OnPlayerDisconnectedAsync;
         if (!remotePlayer.IsTemplatePlayer)
         {

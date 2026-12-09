@@ -20,6 +20,8 @@ using System.Threading;
 /// </summary>
 public class PathFinder : IPathFinder
 {
+    private const int DefaultFrontierCapacity = 64;
+    private const int MaxRetainedFrontierCapacity = 1024;
     private static readonly Meter Meter = new(MeterName);
     private static readonly Counter<long> CurrentSearches = Meter.CreateCounter<long>("CurrentSearches");
     private static readonly Counter<long> CompletedSearches = Meter.CreateCounter<long>("CompletedSearches");
@@ -29,8 +31,8 @@ public class PathFinder : IPathFinder
     private static readonly Histogram<double> DurationFailedMs = Meter.CreateHistogram<double>("DurationFailedMs");
 
     private readonly INetwork _network;
-    private readonly PriorityQueue<Node, (int Cost, int NegativeG, int Ordinal)> _frontier = new(64);
     private readonly IPriorityQueue<Node>? _customQueue;
+    private PriorityQueue<Node, (int Cost, int NegativeG, int Ordinal)> _frontier = new(DefaultFrontierCapacity);
     private int _ordinal;
 
     /// <summary>
@@ -126,12 +128,16 @@ public class PathFinder : IPathFinder
         }
     }
 
-    /// <summary>Clears pending candidates.</summary>
+    /// <summary>Clears pending candidates and releases any retained terrain grid reference.</summary>
     public void ResetPathFinder()
     {
         lock (this._network)
         {
-            this.ClearFrontier();
+            this.ClearFrontier(trimExcess: true);
+            if (this._network is BaseGridNetwork grid)
+            {
+                grid.ClearGrid();
+            }
         }
     }
 
@@ -162,9 +168,17 @@ public class PathFinder : IPathFinder
         }
     }
 
-    private void ClearFrontier()
+    private void ClearFrontier(bool trimExcess = false)
     {
-        this._frontier.Clear();
+        if (trimExcess && this._frontier.EnsureCapacity(0) > MaxRetainedFrontierCapacity)
+        {
+            this._frontier = new(DefaultFrontierCapacity);
+        }
+        else
+        {
+            this._frontier.Clear();
+        }
+
         this._customQueue?.Clear();
         this._ordinal = 0;
     }

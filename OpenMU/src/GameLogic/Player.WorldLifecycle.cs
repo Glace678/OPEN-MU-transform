@@ -7,7 +7,6 @@
 // 入口：SetSelectedCharacterAsync、DisconnectAsync。
 // 协作：共享 Player.cs 持有的状态和依赖。
 // 客户端通知、游戏状态变化及最终保存保持原有顺序。
-
 namespace MUnique.OpenMU.GameLogic;
 
 using System;
@@ -38,8 +37,11 @@ using MUnique.OpenMU.Persistence;
 using MUnique.OpenMU.PlugIns;
 using Nito.AsyncEx;
 
+/// <summary>Manages character selection, world entry and ordered session teardown.</summary>
 public partial class Player
 {
+    private TaskCompletionSource? _disconnectCompletion;
+
     /// <summary>
     /// Sets the selected character.
     /// </summary>
@@ -64,126 +66,14 @@ public partial class Player
         this._appearanceData.RaiseAppearanceChanged();
     }
 
-    private async ValueTask LeaveSelectedCharacterAsync()
-    {
-        if (this._muHelperLazy.IsValueCreated)
-        {
-            await this._muHelperLazy.Value.StopAsync().ConfigureAwait(false);
-        }
-
-        this.RemovePetCommandManager();
-        this.LastAttackedTarget.SetTarget(null);
-        this._comboStateLazy = null;
-        lock (this._skillCooldowns)
-        {
-            this._skillCooldowns.Clear();
-        }
-
-        this._appearanceData.RaiseAppearanceChanged();
-
-        await this.PlayerLeftWorld.SafeInvokeAsync(this).ConfigureAwait(false);
-
-        (this.SkillList as IDisposable)?.Dispose();
-        this.SkillList = null;
-
-        if (this.DuelRoom is { } duelRoom)
-        {
-            if (!duelRoom.IsDuelist(this))
-            {
-                await duelRoom.RemoveSpectatorAsync(this).ConfigureAwait(false);
-            }
-            else if (duelRoom.State is DuelState.DuelRequested or DuelState.DuelAccepted)
-            {
-                // The other player did not respond (or the duel did not start yet); without this,
-                // the room and the other player's duel state would leak until a server restart.
-                await duelRoom.ResetAndDisposeAsync(DuelStartResult.FailedByError).ConfigureAwait(false);
-            }
-            else if (duelRoom.State is DuelState.DuelStarted)
-            {
-                await duelRoom.CancelDuelAsync().ConfigureAwait(false);
-                if (this.GameContext.Configuration.DuelConfiguration?.Exit is { } exit)
-                {
-                    await this._mapTransitions.PlaceAtGateAsync(exit).ConfigureAwait(false);
-                }
-            }
-        }
-
-        this.DuelRoom = null;
-
-        this._selectedCharacter = null;
-    }
-
     /// <summary>
-    /// Disconnects the player from the game. Remote connections will be closed and data will be saved.
+    /// Disconnects the player from the game. Recursive connection callbacks do not join themselves.
     /// </summary>
-    public async ValueTask DisconnectAsync()
-    {
-        await this.CloseTradeIfNeededAsync().ConfigureAwait(false);
-        if (await this.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.Disconnected).ConfigureAwait(false))
-        {
-            try
-            {
-                try
-                {
-                    await this.InternalDisconnectAsync().ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    // The subscribers below are what take the player out of the game context's player
-                    // list - and, for a remote player, dispose it. A teardown which throws half way
-                    // must not skip them: the state machine has already left the state this method
-                    // needs to advance from, so no later call can raise the event again. The player
-                    // would stay in the list, counting towards the server's maximum player count and
-                    // keeping its whole object graph alive, until the process restarts.
-                    this.Logger.LogError(ex, "Error while disconnecting player {Player}; continuing the teardown.",
-                        this);
+    public ValueTask DisconnectAsync() => this.BeginDisconnectAsync(join: false);
 
-                    // Saving is the LAST step of the regular teardown (see RemoveFromGameAsync), so
-                    // the throw above may well have skipped it. Without a save, continuing would turn
-                    // the failure into silent data loss: the caller sees a successful logout, disposes
-                    // this instance, and the next session loads the character from the database -
-                    // rolled back to its last periodic save.
-                    try
-                    {
-                        await this.SaveProgressAsync().ConfigureAwait(false);
-                    }
-                    catch (Exception saveException)
-                    {
-                        this.Logger.LogError(saveException,
-                            "Couldn't save the progress of player {Player} after its teardown failed.", this);
-                    }
-                }
-
-                if (this.PlayerDisconnected is { } disconnectedEventHandler)
-                {
-                    this.PlayerDisconnected = null;
-
-                    // One by one instead of awaiting the multicast delegate: invoking a multicast
-                    // ValueTask delegate awaits only the LAST subscriber's task, so the earlier ones
-                    // (the removal from the game context's player list) would run unobserved and
-                    // possibly still be in flight while the last one (which disposes a remote player)
-                    // executes. Isolating each subscriber also keeps one failing handler from skipping
-                    // the others - the handler list is already dropped, so nothing could re-run them.
-                    foreach (var subscriber in disconnectedEventHandler.GetInvocationList())
-                    {
-                        try
-                        {
-                            await ((AsyncEventHandler<Player>)subscriber)(this).ConfigureAwait(false);
-                        }
-                        catch (Exception ex)
-                        {
-                            this.Logger.LogError(ex, "A PlayerDisconnected subscriber of player {Player} failed.",
-                                this);
-                        }
-                    }
-                }
-            }
-            finally
-            {
-                await this.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.Finished).ConfigureAwait(false);
-            }
-        }
-    }
+    /// <summary>Joins the active teardown through its last asynchronous state notification.</summary>
+    /// <returns>The actual attempt, including a rejected transition with no teardown.</returns>
+    public ValueTask DisconnectAndWaitAsync() => this.BeginDisconnectAsync(join: true);
 
     /// <summary>
     /// Removes the player from the game and saves its state.
@@ -235,7 +125,9 @@ public partial class Player
         catch (Exception ex)
         {
             // Must not abort the rest of the disposal - the remaining resources have to be released.
-            this.Logger.LogError(ex, "Error while removing player {Player} from the game context during disposal.",
+            this.Logger.LogError(
+                ex,
+                "Error while removing player {Player} from the game context during disposal.",
                 this);
         }
 
@@ -270,6 +162,167 @@ public partial class Player
         await this.RemoveFromGameAsync().ConfigureAwait(false);
     }
 
+    private ValueTask BeginDisconnectAsync(bool join)
+    {
+        var active = Volatile.Read(ref this._disconnectCompletion);
+        if (active is not null)
+        {
+            return join ? new ValueTask(active.Task) : ValueTask.CompletedTask;
+        }
+
+        var own = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        active = Interlocked.CompareExchange(ref this._disconnectCompletion, own, null);
+        if (active is null)
+        {
+            return this.OwnDisconnectAsync(own);
+        }
+
+        return join ? new ValueTask(active.Task) : ValueTask.CompletedTask;
+    }
+
+    private async ValueTask OwnDisconnectAsync(TaskCompletionSource own)
+    {
+        try
+        {
+            await this.PerformDisconnectAsync().ConfigureAwait(false);
+            own.TrySetResult();
+        }
+        catch (Exception ex)
+        {
+            own.TrySetException(ex);
+            _ = own.Task.Exception;
+            throw;
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref this._disconnectCompletion, null, own);
+        }
+    }
+
+    private async ValueTask PerformDisconnectAsync()
+    {
+        await this.CloseTradeIfNeededAsync().ConfigureAwait(false);
+        if (await this.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.Disconnected).ConfigureAwait(false))
+        {
+            try
+            {
+                try
+                {
+                    await this.InternalDisconnectAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    // The subscribers below are what take the player out of the game context's player
+                    // list - and, for a remote player, dispose it. A teardown which throws half way
+                    // must not skip them: the state machine has already left the state this method
+                    // needs to advance from, so no later call can raise the event again. The player
+                    // would stay in the list, counting towards the server's maximum player count and
+                    // keeping its whole object graph alive, until the process restarts.
+                    this.Logger.LogError(
+                        ex,
+                        "Error while disconnecting player {Player}; continuing the teardown.",
+                        this);
+
+                    // Saving is the LAST step of the regular teardown (see RemoveFromGameAsync), so
+                    // the throw above may well have skipped it. Without a save, continuing would turn
+                    // the failure into silent data loss: the caller sees a successful logout, disposes
+                    // this instance, and the next session loads the character from the database -
+                    // rolled back to its last periodic save.
+                    try
+                    {
+                        await this.SaveProgressAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception saveException)
+                    {
+                        this.Logger.LogError(
+                            saveException,
+                            "Couldn't save the progress of player {Player} after its teardown failed.",
+                            this);
+                    }
+                }
+
+                if (this.PlayerDisconnected is { } disconnectedEventHandler)
+                {
+                    this.PlayerDisconnected = null;
+
+                    // One by one instead of awaiting the multicast delegate: invoking a multicast
+                    // ValueTask delegate awaits only the LAST subscriber's task, so the earlier ones
+                    // (the removal from the game context's player list) would run unobserved and
+                    // possibly still be in flight while the last one (which disposes a remote player)
+                    // executes. Isolating each subscriber also keeps one failing handler from skipping
+                    // the others - the handler list is already dropped, so nothing could re-run them.
+                    foreach (var subscriber in disconnectedEventHandler.GetInvocationList())
+                    {
+                        try
+                        {
+                            await ((AsyncEventHandler<Player>)subscriber)(this).ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            this.Logger.LogError(
+                                ex,
+                                "A PlayerDisconnected subscriber of player {Player} failed.",
+                                this);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                await this.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.Finished).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async ValueTask LeaveSelectedCharacterAsync()
+    {
+        if (this._muHelperLazy.IsValueCreated)
+        {
+            await this._muHelperLazy.Value.StopAsync().ConfigureAwait(false);
+        }
+
+        this.RemovePetCommandManager();
+        this.LastAttackedTarget.SetTarget(null);
+        this._comboStateLazy = null;
+        lock (this._skillCooldowns)
+        {
+            this._skillCooldowns.Clear();
+        }
+
+        this._appearanceData.RaiseAppearanceChanged();
+
+        await this.PlayerLeftWorld.SafeInvokeAsync(this).ConfigureAwait(false);
+
+        (this.SkillList as IDisposable)?.Dispose();
+        this.SkillList = null;
+
+        if (this.DuelRoom is { } duelRoom)
+        {
+            if (!duelRoom.IsDuelist(this))
+            {
+                await duelRoom.RemoveSpectatorAsync(this).ConfigureAwait(false);
+            }
+            else if (duelRoom.State is DuelState.DuelRequested or DuelState.DuelAccepted)
+            {
+                // The other player did not respond (or the duel did not start yet); without this,
+                // the room and the other player's duel state would leak until a server restart.
+                await duelRoom.ResetAndDisposeAsync(DuelStartResult.FailedByError).ConfigureAwait(false);
+            }
+            else if (duelRoom.State is DuelState.DuelStarted)
+            {
+                await duelRoom.CancelDuelAsync().ConfigureAwait(false);
+                if (this.GameContext.Configuration.DuelConfiguration?.Exit is { } exit)
+                {
+                    await this._mapTransitions.PlaceAtGateAsync(exit).ConfigureAwait(false);
+                }
+            }
+        }
+
+        this.DuelRoom = null;
+
+        this._selectedCharacter = null;
+    }
+
     private async ValueTask OnPlayerEnteredWorldAsync()
     {
         if (this.SelectedCharacter is not { } selectedCharacter)
@@ -289,14 +342,16 @@ public partial class Player
         if (selectedCharacter!.Inventory is null)
         {
             selectedCharacter.Inventory = this.PersistenceContext.CreateNew<ItemStorage>();
-            this.GameContext.PlugInManager.GetPlugInPoint<ICharacterCreatedPlugIn>()?.CharacterCreated(this,
-                selectedCharacter);
+            this.GameContext.PlugInManager.GetPlugInPoint<ICharacterCreatedPlugIn>()
+                ?.CharacterCreated(this, selectedCharacter);
         }
 
         selectedCharacter.CurrentMap ??= selectedCharacter.CharacterClass?.HomeMap;
         this.AddMissingStatAttributes();
 
-        this.Attributes = new ItemAwareAttributeSystem(this.Account!, selectedCharacter,
+        this.Attributes = new ItemAwareAttributeSystem(
+            this.Account!,
+            selectedCharacter,
             this.GameContext.Configuration);
         this.Attributes[Stats.NearbyPartyMemberCount] = 0;
         this.Attributes[Stats.IsResting] = 0;
@@ -321,8 +376,8 @@ public partial class Player
 
         if (this.Attributes[Stats.MaximumShield] > 0)
         {
-            this.Attributes.GetComposableAttribute(Stats.ShieldRecoveryHiatus)?.AddElement(new SimpleElement(0,
-                AggregateType.AddRaw));
+            this.Attributes.GetComposableAttribute(Stats.ShieldRecoveryHiatus)
+                ?.AddElement(new SimpleElement(0, AggregateType.AddRaw));
             this.LastShieldRecoveryHiatusAccrual = DateTime.UtcNow;
         }
 

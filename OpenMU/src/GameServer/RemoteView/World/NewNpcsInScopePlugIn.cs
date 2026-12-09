@@ -18,8 +18,10 @@ using MUnique.OpenMU.PlugIns;
 /// The default implementation of the <see cref="INewNpcsInScopePlugIn"/> which is forwarding everything to the game client with specific data packets.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.NewNpcsInScopePlugIn_Name),
-    Description = nameof(PlugInResources.NewNpcsInScopePlugIn_Description), ResourceType = typeof(PlugInResources))]
+[Display(
+    Name = nameof(PlugInResources.NewNpcsInScopePlugIn_Name),
+    Description = nameof(PlugInResources.NewNpcsInScopePlugIn_Description),
+    ResourceType = typeof(PlugInResources))]
 [Guid("35449477-0fba-48cb-9371-f337433b0f9d")]
 [MinimumClient(5, 0, ClientLanguage.Invariant)]
 public class NewNpcsInScopePlugIn : INewNpcsInScopePlugIn
@@ -42,7 +44,10 @@ public class NewNpcsInScopePlugIn : INewNpcsInScopePlugIn
 
         using var npcs = ScopeScratch<NonPlayerCharacter>.Rent();
         using var summons = ScopeScratch<Summon>.Rent();
-        var values = newObjects as IReadOnlyList<NonPlayerCharacter> ?? newObjects.ToArray();
+        using var snapshot = newObjects is IReadOnlyList<NonPlayerCharacter>
+            ? null : ScopeScratch<NonPlayerCharacter>.Rent();
+        snapshot?.AddRange(newObjects);
+        var values = snapshot is null ? (IReadOnlyList<NonPlayerCharacter>)newObjects : snapshot;
         for (int i = 0; i < values.Count; i++)
         {
             var npc = values[i];
@@ -57,6 +62,7 @@ public class NewNpcsInScopePlugIn : INewNpcsInScopePlugIn
         }
 
         await ScopeFrames.ChunksAsync(connection, npcs, byte.MaxValue, isSpawned, WriteNpcs).ConfigureAwait(false);
+
         // Even a summon with the maximum effect count must fit in the two-byte packet length.
         int header = AddSummonedMonstersToScopeRef.GetRequiredSize(0, 0);
         int longest = AddSummonedMonstersToScopeRef.SummonedMonsterDataRef.GetRequiredSize(byte.MaxValue);
@@ -64,8 +70,12 @@ public class NewNpcsInScopePlugIn : INewNpcsInScopePlugIn
         await ScopeFrames.ChunksAsync(connection, summons, limit, isSpawned, WriteSummons).ConfigureAwait(false);
     }
 
-    private static int WriteNpcs(IConnection connection, IReadOnlyList<NonPlayerCharacter> npcs,
-        int first, int count, bool fresh)
+    private static int WriteNpcs(
+        IConnection connection,
+        IReadOnlyList<NonPlayerCharacter> npcs,
+        int first,
+        int count,
+        bool fresh)
     {
         int bytes = AddNpcsToScopeRef.GetRequiredSize(count);
         var span = connection.Output.GetSpan(bytes)[..bytes];
@@ -88,8 +98,12 @@ public class NewNpcsInScopePlugIn : INewNpcsInScopePlugIn
         return bytes;
     }
 
-    private static int WriteSummons(IConnection connection, IReadOnlyList<Summon> values,
-        int first, int count, bool fresh)
+    private static int WriteSummons(
+        IConnection connection,
+        IReadOnlyList<Summon> values,
+        int first,
+        int count,
+        bool fresh)
     {
         int header = AddSummonedMonstersToScopeRef.GetRequiredSize(0, 0);
         int bytes = header;
@@ -114,9 +128,9 @@ public class NewNpcsInScopePlugIn : INewNpcsInScopePlugIn
 
     private readonly record struct Summon(ISummonable Source, IList<MagicEffect>? Effects)
     {
-        private int Count => Math.Min(byte.MaxValue, this.Effects?.Count ?? 0);
-
         internal int Size => AddSummonedMonstersToScopeRef.SummonedMonsterDataRef.GetRequiredSize(this.Count);
+
+        private int Count => Math.Min(byte.MaxValue, this.Effects?.Count ?? 0);
 
         internal void Write(Span<byte> bytes, bool fresh)
         {

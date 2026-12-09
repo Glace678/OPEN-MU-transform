@@ -29,13 +29,15 @@ public class InventoryStorage : Storage, IInventoryStorage
             GetInventorySize(0),
             EquippableSlotsCount,
             0,
-            new ItemStorageAdapter(player.SelectedCharacter?.Inventory
-                ?? throw Error.NotInitializedProperty(player, "SelectedCharacter.Inventory"),
-                FirstEquippableItemSlotIndex, player.InventorySize))
+            new ItemStorageAdapter(
+                player.SelectedCharacter?.Inventory
+                    ?? throw Error.NotInitializedProperty(player, "SelectedCharacter.Inventory"),
+                FirstEquippableItemSlotIndex,
+                player.InventorySize))
     {
         this._player = player;
-        this.EquippedItemsChanged += async eventArgs => await this.UpdateItemsOnChangeAsync(eventArgs.Item,
-            eventArgs.IsEquipped).ConfigureAwait(false);
+        this.EquippedItemsChanged += async e =>
+            await this.UpdateItemsOnChangeAsync(e.Item, e.IsEquipped).ConfigureAwait(false);
         this._gameContext = context;
         this.MaximumMoney = context.Configuration?.MaximumInventoryMoney;
 
@@ -151,6 +153,8 @@ public class InventoryStorage : Storage, IInventoryStorage
             return;
         }
 
+        // The awaited appearance broadcast has finished; no thread-affine batch crosses an await.
+        using var update = this._player.Attributes.BeginUpdate();
         if (this._player.Attributes.ItemPowerUps.Remove(item, out var itemPowerUps))
         {
             foreach (var powerUp in itemPowerUps)
@@ -179,11 +183,13 @@ public class InventoryStorage : Storage, IInventoryStorage
             throw new InvalidOperationException("The player's AttributeSystem is not set yet.");
         }
 
+        using var update = this._player.Attributes.BeginUpdate();
         foreach (var powerUp in this._player.Attributes.ItemPowerUps.Values.SelectMany(p => p).ToList())
         {
             powerUp.Dispose();
         }
 
+        this._player.Attributes.ItemPowerUps.Clear();
         var factory = this._gameContext?.ItemPowerUpFactory;
         if (factory != null)
         {
@@ -216,7 +222,9 @@ public class InventoryStorage : Storage, IInventoryStorage
         }
 
         var factory = this._gameContext.ItemPowerUpFactory;
-        this._player.Attributes.ItemSetPowerUps = factory.GetSetPowerUps(this.EquippedItems, this._player.Attributes,
+        this._player.Attributes.ItemSetPowerUps = factory.GetSetPowerUps(
+            this.EquippedItems,
+            this._player.Attributes,
             this._player.GameContext.Configuration).ToList();
     }
 }

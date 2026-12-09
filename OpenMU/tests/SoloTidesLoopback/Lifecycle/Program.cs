@@ -23,9 +23,9 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
-        if (args.Length != 1 || args[0] is not ("creation" or "maintenance"))
+        if (args.Length != 1 || args[0] is not ("creation" or "maintenance" or "admission"))
         {
-            Console.Error.WriteLine("Expected creation (8 accounts) or maintenance (500). No network listeners are opened.");
+            Console.Error.WriteLine("Expected creation (8 accounts), maintenance (500) or admission. No network sockets are opened.");
             return 2;
         }
 
@@ -40,6 +40,11 @@ internal static class Program
         var plugins = new PlugInManager(config.PlugInConfigurations.Where(p => hooks.Contains(p.TypeId)).ToList(), NullLoggerFactory.Instance, null, null);
         var server = new GameServer(def, Mock.Of<IGuildServer>(), Mock.Of<IEventPublisher>(), Mock.Of<ILoginServer>(), provider, Mock.Of<IFriendServer>(), NullLoggerFactory.Instance, plugins, new ConfigurationChangeMediator());
         var game = (GameContext)server.Context;
+        if (args[0] == "admission")
+        {
+            return await CheckAdmissionDrainAsync(server, game);
+        }
+
         await server.StartAsync();
         // This is deliberately a local in-process *world* check, not a TCP load tester.
         // The model, characters, save contexts, map transitions and admin shutdown are real.
@@ -96,11 +101,90 @@ internal static class Program
         var entered = accounts.Count(p => p.CurrentMap is not null);
         Console.WriteLine($"enteredMap={entered}");
         var started = Stopwatch.StartNew();
-        await server.ShutdownAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(75));
+        var maintenance = server.ShutdownAsync().AsTask();
+        var hostStop = server.StopAsync(CancellationToken.None);
+        await Task.WhenAll(maintenance, hostStop).WaitAsync(TimeSpan.FromSeconds(regularMaintenance ? 5 : 75));
         var remaining = (await game.GetPlayersAsync()).Count;
         Console.WriteLine($"normalMaintenanceMs={started.ElapsedMilliseconds} remainingPlayers={remaining}");
         foreach (var p in accounts) await p.DisposeAsync();
         return remaining == 0 && created.All(c => c is not null) && entered == count ? 0 : 1;
+    }
+
+    private static async Task<int> CheckAdmissionDrainAsync(GameServer server, IGameContext game)
+    {
+        var listener = new InProcessListener();
+        server.AddListener(listener);
+        await server.StartAsync();
+        var first = new Plain(game);
+        var late = new Plain(game);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        first.PlayerState.StateChanged += async args =>
+        {
+            if (args.CurrentState == PlayerState.LoginScreen)
+            {
+                entered.TrySetResult();
+                await release.Task;
+            }
+        };
+        var registration = listener.AcceptAsync(first).AsTask();
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var stop = server.ShutdownAsync().AsTask();
+            if (stop.IsCompleted || server.Context.PlayerCount != 1) return 1;
+            await listener.AcceptAsync(late);
+            if (!late.IsDisposed || server.Context.PlayerCount != 1) return 1;
+            release.TrySetResult();
+            await Task.WhenAll(registration, stop).WaitAsync(TimeSpan.FromSeconds(5));
+            var settled = first.PlayerState.CurrentState == PlayerState.Finished && first.IsDisposed && server.Context.PlayerCount == 0;
+            var detached = await CheckDetachedNotificationAsync(server, listener, game);
+            Console.WriteLine($"admissionSettled={settled} lateDisposed={late.IsDisposed} finalNotificationJoined={detached} registered={server.Context.PlayerCount}");
+            return settled && detached ? 0 : 1;
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    private static async Task<bool> CheckDetachedNotificationAsync(GameServer server, InProcessListener listener, IGameContext game)
+    {
+        await server.StartAsync();
+        var player = new Plain(game);
+        await listener.AcceptAsync(player);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        player.PlayerState.StateChanged += async args =>
+        {
+            if (args.CurrentState == PlayerState.Finished)
+            {
+                entered.TrySetResult();
+                await release.Task;
+            }
+        };
+        var disconnect = player.DisconnectAsync().AsTask();
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var stop = server.ShutdownAsync().AsTask();
+            if (server.Context.PlayerCount != 0 || stop.IsCompleted) return false;
+            release.TrySetResult();
+            await Task.WhenAll(disconnect, stop).WaitAsync(TimeSpan.FromSeconds(5));
+            return player.IsDisposed && server.Context.PlayerCount == 0;
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    private sealed class InProcessListener : IGameServerListener
+    {
+        public event AsyncEventHandler<PlayerConnectedEventArgs>? PlayerConnected;
+        public ValueTask AcceptAsync(Player player) => this.PlayerConnected.SafeInvokeAsync(new PlayerConnectedEventArgs(player));
+        public ValueTask StartAsync() => ValueTask.CompletedTask;
+        public void Stop() { }
     }
 
     private sealed class Plain(IGameContext game) : Player(game)

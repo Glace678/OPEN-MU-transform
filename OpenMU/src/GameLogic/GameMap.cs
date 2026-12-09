@@ -32,11 +32,6 @@ public class GameMap
 
     private int _playerCount;
 
-    internal T? FindNearest<T>(Point p, int range, Predicate<T> eligible)
-        where T : class, ILocateable => this._areaOfInterestManager.FindNearest(p, range, eligible);
-
-    internal MapAiScheduler AiScheduler { get; } = new();
-
     /// <summary>
     /// Initializes a new instance of the <see cref="GameMap" /> class.
     /// </summary>
@@ -96,6 +91,9 @@ public class GameMap
     /// Gets the unique identifier of this map instance.
     /// </summary>
     public Guid Id { get; }
+
+    /// <summary>Gets the time-sliced AI scheduler for this map instance.</summary>
+    internal MapAiScheduler AiScheduler { get; } = new();
 
     /// <summary>
     /// Gets the object with the specified identifier.
@@ -248,12 +246,12 @@ public class GameMap
             change = this._areaOfInterestManager.Commit(locateable, locateable.Position, null, remove: false);
         }
 
+        await change.PublishAsync(locateable).ConfigureAwait(false);
         if (change.Next is null)
         {
             return;
         }
 
-        await change.PublishAsync(locateable).ConfigureAwait(false);
         foreach (var handler in Delegate.EnumerateInvocationList(this.ObjectAdded))
         {
             await handler((this, locateable)).ConfigureAwait(false);
@@ -272,10 +270,6 @@ public class GameMap
         return this._areaOfInterestManager.MoveObjectAsync(locatable, target, moveLock, moveType);
     }
 
-    internal ValueTask MoveIfCurrentAsync(Monster npc, Point target, AsyncLock moveLock, MoveType type,
-        CancellationToken token, int epoch) =>
-        this._areaOfInterestManager.MoveIfCurrentAsync(npc, target, moveLock, type, token, epoch);
-
     /// <summary>
     /// Initializes a respawn for the specified locateable.
     /// </summary>
@@ -290,27 +284,6 @@ public class GameMap
     /// </summary>
     /// <param name="locateable">The locateable.</param>
     public ValueTask RespawnAsync(ILocateable locateable) => this.RespawnIfPresentAsync(locateable, null, default);
-
-    internal async ValueTask RespawnIfPresentAsync(ILocateable locateable, Action? initialize, CancellationToken token)
-    {
-        BucketAreaOfInterestManager.Change leave, enter;
-        lock (this._areaOfInterestManager.Gate)
-        {
-            if (token.IsCancellationRequested || !this._objectsInMap.TryGetValue(locateable.Id, out var current)
-                || !ReferenceEquals(current, locateable)
-                || locateable is NonPlayerCharacter { IsDisposed: true } or NonPlayerCharacter { IsDisposing: true })
-            {
-                return;
-            }
-
-            initialize?.Invoke();
-            leave = this._areaOfInterestManager.Commit(locateable, default, null, remove: true);
-            enter = this._areaOfInterestManager.Commit(locateable, locateable.Position, null, remove: false);
-        }
-
-        await leave.PublishAsync(locateable).ConfigureAwait(false);
-        await enter.PublishAsync(locateable).ConfigureAwait(false);
-    }
 
     /// <summary>
     /// Clears event NPCs.
@@ -342,5 +315,53 @@ public class GameMap
         {
             await drop.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Finds the nearest eligible object in a current spatial snapshot.</summary>
+    /// <typeparam name="T">The requested object type.</typeparam>
+    /// <param name="p">Search center.</param>
+    /// <param name="range">Search distance.</param>
+    /// <param name="eligible">Eligibility predicate.</param>
+    /// <returns>A matching object, if available.</returns>
+    internal T? FindNearest<T>(Point p, int range, Predicate<T> eligible)
+        where T : class, ILocateable => this._areaOfInterestManager.FindNearest(p, range, eligible);
+
+    /// <summary>Moves a monster only if the movement generation is current.</summary>
+    /// <param name="npc">The moving monster.</param>
+    /// <param name="target">The target coordinate.</param>
+    /// <param name="moveLock">The movement guard.</param>
+    /// <param name="type">The movement type.</param>
+    /// <param name="token">The movement lifetime.</param>
+    /// <param name="epoch">The expected movement generation.</param>
+    /// <returns>The ordered movement notifications.</returns>
+    internal ValueTask MoveIfCurrentAsync(Monster npc, Point target, AsyncLock moveLock, MoveType type, CancellationToken token, int epoch) =>
+        this._areaOfInterestManager.MoveIfCurrentAsync(npc, target, moveLock, type, token, epoch);
+
+    /// <summary>Publishes an ordered leave/enter pair only for the registered object.</summary>
+    /// <param name="locateable">The object to respawn.</param>
+    /// <param name="initialize">Optional state initialization.</param>
+    /// <param name="token">The respawn lifetime.</param>
+    /// <returns>The completion of both committed changes.</returns>
+    internal async ValueTask RespawnIfPresentAsync(ILocateable locateable, Action? initialize, CancellationToken token)
+    {
+        BucketAreaOfInterestManager.Change leave, enter;
+        lock (this._areaOfInterestManager.Gate)
+        {
+            if (token.IsCancellationRequested || !this._objectsInMap.TryGetValue(locateable.Id, out var current)
+                || !ReferenceEquals(current, locateable)
+                || locateable is NonPlayerCharacter { IsDisposed: true } or NonPlayerCharacter { IsDisposing: true })
+            {
+                return;
+            }
+
+            initialize?.Invoke();
+            var position = locateable.Position;
+            leave = this._areaOfInterestManager.Commit(locateable, default, null, remove: true);
+            enter = leave.Failure is null
+                ? this._areaOfInterestManager.Commit(locateable, position, null, remove: false)
+                : default;
+        }
+
+        await BucketAreaOfInterestManager.Change.PublishPairAsync(leave, enter, locateable).ConfigureAwait(false);
     }
 }

@@ -7,9 +7,11 @@ using MUnique.OpenMU.DataModel.Entities;
 using MUnique.OpenMU.GameServer.RemoteView;
 using Basic = MUnique.OpenMU.Persistence.BasicModel;
 
+/// <summary>Compares cached and uncached bytes across appearance formats and concurrent revisions.</summary>
 [TestFixture]
 public sealed class ScopeAppearanceCacheTests
 {
+    /// <summary>Checks slot, item level, wing and mount changes in each wire format.</summary>
     [Test]
     public void AllSlotsLevelsWingsMountsAndRingsStayFresh()
     {
@@ -53,6 +55,8 @@ public sealed class ScopeAppearanceCacheTests
         }
     }
 
+    /// <summary>Checks that equipment changes from the real inventory invalidate every format.</summary>
+    /// <returns>The asynchronous test run.</returns>
     [Test]
     public async Task RealInventoryEquipAndRemoveInvalidateAllWarmedFormatsAsync()
     {
@@ -91,6 +95,7 @@ public sealed class ScopeAppearanceCacheTests
         Assert.That(events, Is.GreaterThanOrEqualTo(2 * InventoryConstants.EquippableSlotsCount));
     }
 
+    /// <summary>Checks all pairs of transformation rings in both ring slots.</summary>
     [Test]
     public void BothTransformationRingSlotsKeepFreshForEveryPair()
     {
@@ -112,6 +117,44 @@ public sealed class ScopeAppearanceCacheTests
         }
     }
 
+    /// <summary>Concurrent readers must never observe bytes from two different appearance revisions.</summary>
+    [Test]
+    public void PublishedAppearanceRemainsAConsistentSnapshot()
+    {
+        var cache = new VersionedAppearanceCache();
+        var data = new Appearance();
+        int[] color = [17];
+        static void Encode(int[] state, Span<byte> bytes, IAppearanceData appearance)
+        {
+            var value = (byte)System.Threading.Volatile.Read(ref state[0]);
+            bytes[..13].Fill(value);
+            System.Threading.Thread.Yield();
+            bytes[13..].Fill(value);
+        }
+
+        var failures = 0;
+        Parallel.For(0, 6, worker =>
+        {
+            Span<byte> bytes = stackalloc byte[27];
+            for (var round = 0; round < 2500; round++)
+            {
+                if (worker == 0)
+                {
+                    System.Threading.Volatile.Write(ref color[0], (round & 1) == 0 ? 17 : 197);
+                    data.Changed();
+                }
+
+                cache.Write(color, bytes, data, true, bytes.Length, Encode);
+                if (bytes[0] is not (17 or 197) || bytes.IndexOfAnyExcept(bytes[0]) >= 0)
+                {
+                    System.Threading.Interlocked.Increment(ref failures);
+                }
+            }
+        });
+        Assert.That(failures, Is.Zero);
+    }
+
+    /// <summary>Checks that readers share a single cold encode for each appearance generation.</summary>
     [Test]
     public void FortyConcurrentReadersEncodeOnlyOncePerGeneration()
     {
@@ -135,6 +178,8 @@ public sealed class ScopeAppearanceCacheTests
         }
     }
 
+    /// <summary>Checks that invalidation racing the first encode cannot publish stale bytes.</summary>
+    /// <returns>The asynchronous test run.</returns>
     [Test]
     public async Task InvalidationCannotLoseARaceWithTheColdEncoderAsync()
     {

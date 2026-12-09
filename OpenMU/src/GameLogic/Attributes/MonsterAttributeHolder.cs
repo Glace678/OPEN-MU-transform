@@ -6,6 +6,7 @@
 namespace MUnique.OpenMU.GameLogic.Attributes;
 
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.GameLogic.NPC;
 
@@ -18,12 +19,8 @@ public class MonsterAttributeHolder : IAttributeSystem
         new Dictionary<AttributeDefinition, Func<AttackableNpcBase, float>>
         {
             { Stats.CurrentHealth, m => m.Health },
-            { Stats.DefensePvm, m => m.Attributes.GetValueOfAttribute(
-                Stats.DefenseBase) * (1 + ((m as Monster)?.SummonedBy?.Attributes?[Stats.SummonedMonsterDefenseIncrease]
-                ?? 0)) },
-            { Stats.DefensePvp, m => m.Attributes.GetValueOfAttribute(
-                Stats.DefenseBase) * (1 + ((m as Monster)?.SummonedBy?.Attributes?[Stats.SummonedMonsterDefenseIncrease]
-                ?? 0)) },
+            { Stats.DefensePvm, ReadDefense },
+            { Stats.DefensePvp, ReadDefense },
             { Stats.DamageReceiveDecrement, m => 1.0f },
             { Stats.AttackDamageIncrease, m => 1.0f },
             { Stats.MovementSpeedFactor, m => 1.0f },
@@ -37,10 +34,11 @@ public class MonsterAttributeHolder : IAttributeSystem
             { Stats.CurrentHealth, (m, v) => m.Health = (int)v },
         };
 
-    private static readonly ConcurrentDictionary<MonsterDefinition, MonsterStatValues> MonsterStatAttributesCache =
-        new();
+    private static readonly ConditionalWeakTable<MonsterDefinition, SharedTemplate> MonsterStatAttributesCache = new();
 
     private readonly AttackableNpcBase _monster;
+
+    private readonly SharedTemplate _sharedTemplate;
 
     private readonly object _attributesLock = new();
 
@@ -50,7 +48,7 @@ public class MonsterAttributeHolder : IAttributeSystem
     /// Attribute dictionary of a monster instance.
     /// Most monster instances don't have additional attributes, so we just instantiate one if needed.
     /// </summary>
-    private volatile IDictionary<AttributeDefinition, IComposableAttribute>? _attributes;
+    private volatile ConcurrentDictionary<AttributeDefinition, IComposableAttribute>? _attributes;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MonsterAttributeHolder"/> class.
@@ -59,7 +57,8 @@ public class MonsterAttributeHolder : IAttributeSystem
     public MonsterAttributeHolder(AttackableNpcBase monster)
     {
         this._monster = monster;
-        this._statAttributes = MonsterStatAttributesCache.GetOrAdd(monster.Definition, static def => new(def));
+        this._sharedTemplate = MonsterStatAttributesCache.GetValue(monster.Definition, static def => new(def));
+        this._statAttributes = this._sharedTemplate.Current;
     }
 
     /// <inheritdoc/>
@@ -79,9 +78,12 @@ public class MonsterAttributeHolder : IAttributeSystem
     /// <inheritdoc/>
     public float GetValueOfAttribute(AttributeDefinition attributeDefinition)
     {
-        if (this._attributes is not null && this.FindOverride(attributeDefinition) is { } attribute)
+        // Even buffed monsters normally read a template value. Only an actual override needs
+        // the writer lock; evaluate its mutable composable value before releasing that lock.
+        if (this._attributes is { } overrides && overrides.ContainsKey(attributeDefinition)
+            && this.TryReadOverride(attributeDefinition, out var overrideValue))
         {
-            return attribute.Value;
+            return overrideValue;
         }
 
         if (this._monster is Monster monster)
@@ -137,7 +139,7 @@ public class MonsterAttributeHolder : IAttributeSystem
                 var nullValue = element.AggregateType == AggregateType.Multiplicate ? 1 : 0;
                 attrValue = Math.Abs(attrValue) < 0.01f ? nullValue : attrValue;
                 attribute.AddElement(new SimpleElement { Value = attrValue });
-                attributeDictionary.Add(targetAttribute, attribute);
+                attributeDictionary[targetAttribute] = attribute;
             }
 
             attribute.AddElement(element);
@@ -159,11 +161,11 @@ public class MonsterAttributeHolder : IAttributeSystem
                 attribute.RemoveElement(element);
                 if (!attribute.Elements.Skip(1).Any())
                 {
-                    attributes.Remove(targetAttribute);
+                    attributes.TryRemove(targetAttribute, out _);
                 }
             }
 
-            if (attributes.Count == 0)
+            if (attributes.IsEmpty)
             {
                 this._attributes = null;
             }
@@ -171,7 +173,9 @@ public class MonsterAttributeHolder : IAttributeSystem
     }
 
     /// <inheritdoc/>
-    public void AddAttributeRelationship(AttributeRelationship combination, IAttributeSystem sourceAttributeHolder,
+    public void AddAttributeRelationship(
+        AttributeRelationship combination,
+        IAttributeSystem sourceAttributeHolder,
         AggregateType aggregateType)
     {
         throw new NotImplementedException();
@@ -191,31 +195,51 @@ public class MonsterAttributeHolder : IAttributeSystem
     {
         // When many instances of the same monster are spawned, all of them get notified about the
         // same change. The first one rebuilds the shared cache; the others just adopt the new one.
-        if (MonsterStatAttributesCache.TryGetValue(this._monster.Definition, out var cached)
-            && !ReferenceEquals(cached, this._statAttributes))
-        {
-            this._statAttributes = cached;
-            return;
-        }
-
-        var statAttributes = new MonsterStatValues(this._monster.Definition);
-        MonsterStatAttributesCache[this._monster.Definition] = statAttributes;
-        this._statAttributes = statAttributes;
+        this._statAttributes = this._sharedTemplate.Refresh(this._monster.Definition, this._statAttributes);
     }
 
-    private IComposableAttribute? FindOverride(AttributeDefinition definition)
+    private static float ReadDefense(AttackableNpcBase monster)
+    {
+        var defense = monster.Attributes.GetValueOfAttribute(Stats.DefenseBase);
+        var increase = (monster as Monster)?.SummonedBy?.Attributes?[Stats.SummonedMonsterDefenseIncrease] ?? 0;
+        return defense * (1 + increase);
+    }
+
+    private bool TryReadOverride(AttributeDefinition definition, out float value)
     {
         lock (this._attributesLock)
         {
-            return this._attributes is { } attributes && attributes.TryGetValue(definition, out var attribute)
-                ? attribute
-                : null;
+            if (this._attributes is { } attributes && attributes.TryGetValue(definition, out var attribute))
+            {
+                value = attribute.Value;
+                return true;
+            }
+
+            value = 0;
+            return false;
         }
     }
 
-    private IDictionary<AttributeDefinition, IComposableAttribute> GetAttributeDictionary()
+    private ConcurrentDictionary<AttributeDefinition, IComposableAttribute> GetAttributeDictionary()
+        => this._attributes ??= new();
+
+    private sealed class SharedTemplate(MonsterDefinition definition)
     {
-        // Only called by a writer holding _attributesLock.
-        return this._attributes ??= new Dictionary<AttributeDefinition, IComposableAttribute>();
+        private volatile MonsterStatValues _current = new(definition);
+
+        internal MonsterStatValues Current => this._current;
+
+        internal MonsterStatValues Refresh(MonsterDefinition source, MonsterStatValues previous)
+        {
+            lock (this)
+            {
+                if (ReferenceEquals(previous, this._current))
+                {
+                    this._current = new MonsterStatValues(source);
+                }
+
+                return this._current;
+            }
+        }
     }
 }

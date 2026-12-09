@@ -18,6 +18,36 @@ using MUnique.OpenMU.Pathfinding;
 [TestFixture]
 public class PlayerStateTransitionTests
 {
+    /// <summary>Checks that a second administrative disconnect waits for in-flight teardown subscribers.</summary>
+    /// <returns>The test task.</returns>
+    [Test]
+    public async Task AdministrativeDisconnectJoinsSubscribersAsync()
+    {
+        await using var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        player.PlayerDisconnected += async _ =>
+        {
+            entered.TrySetResult();
+            await release.Task.ConfigureAwait(false);
+        };
+
+        var origin = player.DisconnectAsync().AsTask();
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            var drain = player.DisconnectAndWaitAsync().AsTask();
+            Assert.That(drain.IsCompleted, Is.False);
+            release.TrySetResult();
+            await Task.WhenAll(origin, drain).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            Assert.That(player.PlayerState.CurrentState, Is.EqualTo(PlayerState.Finished));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
     /// <summary>
     /// Tests that a warp puts the player into the <see cref="PlayerState.ChangingMap"/> state,
     /// so that it's not considered to be in the world while the client loads the map.
@@ -107,6 +137,62 @@ public class PlayerStateTransitionTests
         await new LogoutAction().LogoutAsync(player, LogoutType.BackToCharacterSelection).ConfigureAwait(false);
 
         Assert.That(player.PlayerState.CurrentState, Is.EqualTo(PlayerState.Authenticated));
+    }
+
+    /// <summary>A committed Finished flag cannot end an administrative wait before its notification ends.</summary>
+    /// <returns>The asynchronous test run.</returns>
+    [Test]
+    public async Task DrainJoinsAnAlreadyVisibleFinishedNotificationAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        player.PlayerState.StateChanged += async args =>
+        {
+            if (args.CurrentState == PlayerState.Finished)
+            {
+                entered.TrySetResult();
+                await release.Task.ConfigureAwait(false);
+            }
+        };
+
+        var ordinary = player.DisconnectAsync().AsTask();
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            Assert.That(player.PlayerState.CurrentState, Is.EqualTo(PlayerState.Finished));
+            var drain = player.DisconnectAndWaitAsync().AsTask();
+            Assert.That(drain.IsCompleted, Is.False);
+            release.TrySetResult();
+            await Task.WhenAll(ordinary, drain).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    /// <summary>A declined transition completes this attempt and does not poison the next one.</summary>
+    /// <returns>The asynchronous test run.</returns>
+    [Test]
+    public async Task DeclinedDisconnectionCanBeRetriedAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        bool reject = true;
+        player.PlayerState.StateChanges += args =>
+        {
+            if (reject && args.NextState == PlayerState.Disconnected)
+            {
+                args.Cancel = true;
+            }
+
+            return ValueTask.CompletedTask;
+        };
+        await player.DisconnectAndWaitAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        Assert.That(player.PlayerState.CurrentState, Is.EqualTo(PlayerState.EnteredWorld));
+        reject = false;
+        await player.DisconnectAndWaitAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        Assert.That(player.PlayerState.CurrentState, Is.EqualTo(PlayerState.Finished));
     }
 
     private static ExitGate CreateGate(Player player)
