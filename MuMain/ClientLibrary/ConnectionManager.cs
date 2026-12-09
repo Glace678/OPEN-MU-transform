@@ -23,13 +23,29 @@ using Pipelines.Sockets.Unofficial;
 /// </summary>
 public unsafe partial class ConnectionManager
 {
+    private const int ConnectTimeoutSeconds = 5;
+
+    /// <summary>
+    /// Idle time, in seconds, before the OS starts sending TCP keep-alive probes.
+    /// </summary>
+    private const int KeepAliveIdleSeconds = 4;
+
+    /// <summary>
+    /// Interval, in seconds, between TCP keep-alive probes.
+    /// </summary>
+    private const int KeepAliveIntervalSeconds = 2;
+
+    /// <summary>
+    /// Number of unanswered keep-alive probes before the connection is dropped.
+    /// </summary>
+    private const int KeepAliveRetryCount = 3;
+
     /// <summary>
     /// The currently active connections, with their handle as key.
     /// </summary>
     private static readonly ConcurrentDictionary<int, ConnectionWrapper> Connections = new();
 
-    // Guards _maxHandle allocation only. Connections itself is a ConcurrentDictionary,
-    // so the ~213 native-callback TryGetValue read sites need no lock (fixes the rehash race).
+    // Only handle allocation and publication are serialized. Ordinary sends never take this lock.
     private static readonly object ConnectionsLock = new();
 
     /// <summary>
@@ -46,15 +62,20 @@ public unsafe partial class ConnectionManager
     /// A flag, if the connection is supposed to be encrypted.
     /// This is usually <c>1</c> for connections to the game server, but <c>0</c> for connections to the connect server.
     /// </param>
-    /// <param name="onPacketReceived">The pointer to an unmanaged method which is called when a new packet got received.
+    /// <param name="onPacketReceived">The native receive callback.
     /// Parameters: handle, size, pointer to the data.</param>
-    /// <param name="onDisconnected">The pointer to an unmanaged method which is called when the connection got disconnected.
+    /// <param name="onDisconnected">The native disconnection callback.
     /// Parameter: handle.</param>
     /// <returns>
     /// The handle of the created connection. If negative, the connection couldn't be established.
     /// </returns>
     [UnmanagedCallersOnly(EntryPoint = "ConnectionManager_Connect")]
-    public static int Connect(IntPtr hostPtr, int port, byte isEncrypted, delegate* unmanaged<int, int, byte*, void> onPacketReceived, delegate* unmanaged<int, void> onDisconnected)
+    public static int Connect(
+        IntPtr hostPtr,
+        int port,
+        byte isEncrypted,
+        delegate* unmanaged<int, int, byte*, void> onPacketReceived,
+        delegate* unmanaged<int, void> onDisconnected)
     {
         try
         {
@@ -92,13 +113,13 @@ public unsafe partial class ConnectionManager
 
             if (count < 2)
             {
-                throw new ArgumentOutOfRangeException(nameof(count), count, "A packet must contain at least a 2-byte header.");
+                throw new ArgumentOutOfRangeException(nameof(count), count, "Packet header requires two bytes.");
             }
 
             var bytes = new ReadOnlySpan<byte>(data, count);
             if (count < 3 && (bytes[0] is 0xC2 or 0xC4))
             {
-                throw new ArgumentOutOfRangeException(nameof(count), count, $"A {bytes[0]:X2} packet must contain at least a 3-byte header.");
+                throw new ArgumentOutOfRangeException(nameof(count), count, "Long packet header must contain 3 bytes.");
             }
 
             // PROTO-4: C1/C3 frames encode their length in one byte. SetPacketSize
@@ -107,7 +128,7 @@ public unsafe partial class ConnectionManager
             if (count > byte.MaxValue && (bytes[0] is 0xC1 or 0xC3))
             {
                 throw new ArgumentException(
-                    $"Cannot send a {bytes[0]:X2} packet of {count} bytes: one-byte length field is limited to {byte.MaxValue}.",
+                    $"Length {count} exceeds one-byte packet limit {byte.MaxValue}.",
                     nameof(count));
             }
 
@@ -117,8 +138,7 @@ public unsafe partial class ConnectionManager
         catch (Exception ex)
         {
             Debug.WriteLine($"Error sending {count} bytes with handle {handle}: {ex}");
-            Connections.TryRemove(handle, out _);
-            connection.DisconnectAndDispose();
+            DisconnectHandle(handle);
         }
     }
 
@@ -140,7 +160,14 @@ public unsafe partial class ConnectionManager
     [UnmanagedCallersOnly(EntryPoint = "ConnectionManager_Disconnect")]
     public static void Disconnect(int connectionHandle)
     {
-        if (Connections.TryRemove(connectionHandle, out var connection))
+        DisconnectHandle(connectionHandle);
+    }
+
+    private static void DisconnectHandle(int handle)
+    {
+        // Keep the wrapper reachable until the native callback fence has drained.
+        // Otherwise a second caller could return and free its delegate while the first is still waiting.
+        if (Connections.TryGetValue(handle, out var connection))
         {
             connection.DisconnectAndDispose();
         }
@@ -158,94 +185,71 @@ public unsafe partial class ConnectionManager
         new ReadOnlySpan<byte>(source, copyLength).CopyTo(destination);
     }
 
-    private static int ConnectInner(string host, int port, bool isEncrypted, delegate* unmanaged<int, int, byte*, void> onPacketReceived, delegate* unmanaged<int, void> onDisconnected)
+    private static int ConnectInner(
+        string host,
+        int port,
+        bool isEncrypted,
+        delegate* unmanaged<int, int, byte*, void> onPacketReceived,
+        delegate* unmanaged<int, void> onDisconnected)
     {
         var tcpClient = new TcpClient();
-
         try
         {
-            // PLAT-9: the old `new TcpClient(host, port)` performed synchronous
-            // DNS+TCP on the native main thread, freezing the game window for
-            // potentially tens of seconds. Cap the wait; the client's Connecting
-            // phase retries.
-            const int ConnectTimeoutSeconds = 5;
-            var connectTask = tcpClient.ConnectAsync(host, port);
-            if (!connectTask.Wait(TimeSpan.FromSeconds(ConnectTimeoutSeconds)))
-            {
-                throw new TimeoutException(
-                    $"Connection to {host}:{port} timed out after {ConnectTimeoutSeconds} s.");
-            }
-
-            if (!connectTask.IsCompletedSuccessfully)
-            {
-                throw connectTask.Exception?.GetBaseException()
-                    ?? new InvalidOperationException($"Connection to {host}:{port} failed.");
-            }
-
-            // After connect the socket is finalized (ConnectAsync may switch it
-            // for an IPv6 result), so configure keep-alive here as before.
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(ConnectTimeoutSeconds));
+            ConnectWithDeadline(tcpClient, host, port, deadline.Token);
             ConfigureKeepAlive(tcpClient.Client);
+            var connection = CreateConnection(tcpClient.Client, isEncrypted);
+            lock (ConnectionsLock)
+            {
+                do
+                {
+                    _maxHandle = _maxHandle == int.MaxValue ? 1 : _maxHandle + 1;
+                }
+                while (Connections.ContainsKey(_maxHandle));
+
+                var wrapper = new ConnectionWrapper(
+                    _maxHandle,
+                    connection,
+                    onPacketReceived,
+                    onDisconnected,
+                    tcpClient,
+                    RemoveClosedHandle);
+                Connections[_maxHandle] = wrapper;
+                return _maxHandle;
+            }
         }
         catch
         {
-            // PLAT-9: a failed connect previously returned -1 with the TcpClient
-            // undisposed, stacking handles during reconnect storms. Free it and
-            // let the outer Connect catch report the failure.
             tcpClient.Dispose();
             throw;
         }
-
-        // Build the socket/encryptor/decryptor/Connection first. If any of it throws
-        // (e.g. bad key material), dispose tcpClient instead of leaking the socket handle.
-        MUnique.OpenMU.Network.Connection connection;
-        try
-        {
-            var socketConnection = SocketConnection.Create(tcpClient.Client);
-
-            var encryptor = isEncrypted ? new PipelinedXor32Encryptor(new PipelinedSimpleModulusEncryptor(socketConnection.Output, PipelinedSimpleModulusEncryptor.DefaultClientKey).Writer) : null;
-            var decryptor = isEncrypted ? new PipelinedSimpleModulusDecryptor(socketConnection.Input, PipelinedSimpleModulusDecryptor.DefaultClientKey) : null;
-            connection = new Connection(socketConnection, decryptor, encryptor, new NullLogger<Connection>());
-        }
-        catch
-        {
-            tcpClient.Dispose();
-            throw;
-        }
-
-        // Allocate the handle under the lock that guards _maxHandle, then hook the
-        // dictionary removal BEFORE publishing the handle. TryRemove is a no-op when the
-        // handle was never added, so a disconnect during this window leaks nothing.
-        int handle;
-        lock (ConnectionsLock)
-        {
-            handle = ++_maxHandle;
-        }
-
-        var wrapper = new ConnectionWrapper(handle, connection, onPacketReceived, onDisconnected);
-        connection.Disconnected += () =>
-        {
-            Connections.TryRemove(handle, out _);
-            return ValueTask.CompletedTask;
-        };
-        Connections[handle] = wrapper;
-
-        return handle;
     }
 
-    /// <summary>
-    /// Idle time, in seconds, before the OS starts sending TCP keep-alive probes.
-    /// </summary>
-    private const int KeepAliveIdleSeconds = 4;
+    private static void RemoveClosedHandle(int handle, ConnectionWrapper wrapper)
+        => Connections.TryRemove(new(handle, wrapper));
 
-    /// <summary>
-    /// Interval, in seconds, between TCP keep-alive probes.
-    /// </summary>
-    private const int KeepAliveIntervalSeconds = 2;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Usage",
+        "VSTHRD002",
+        Justification = "Synchronous ABI; cancellable socket I/O completes independently of the caller context.")]
+    private static void ConnectWithDeadline(TcpClient client, string host, int port, CancellationToken cancellation)
+    {
+        client.ConnectAsync(host, port, cancellation).AsTask().GetAwaiter().GetResult();
+    }
 
-    /// <summary>
-    /// Number of unanswered keep-alive probes before the connection is dropped.
-    /// </summary>
-    private const int KeepAliveRetryCount = 3;
+    private static Connection CreateConnection(Socket socket, bool isEncrypted)
+    {
+        var transport = SocketConnection.Create(socket);
+        var encryptor = isEncrypted
+            ? new PipelinedXor32Encryptor(new PipelinedSimpleModulusEncryptor(
+                transport.Output,
+                PipelinedSimpleModulusEncryptor.DefaultClientKey).Writer)
+            : null;
+        var decryptor = isEncrypted
+            ? new PipelinedSimpleModulusDecryptor(transport.Input, PipelinedSimpleModulusDecryptor.DefaultClientKey)
+            : null;
+        return new Connection(transport, decryptor, encryptor, NullLogger<Connection>.Instance);
+    }
 
     /// <summary>
     /// Enables aggressive TCP keep-alive so the OS detects dead or half-open
