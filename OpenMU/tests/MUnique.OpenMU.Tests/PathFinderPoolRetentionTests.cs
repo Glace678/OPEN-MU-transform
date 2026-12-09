@@ -4,7 +4,7 @@
 
 namespace MUnique.OpenMU.Tests;
 
-using System.Runtime.CompilerServices;
+using System.Reflection;
 using Microsoft.Extensions.ObjectPool;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.Pathfinding;
@@ -13,24 +13,48 @@ using MUnique.OpenMU.Pathfinding;
 [TestFixture]
 public sealed class PathFinderPoolRetentionTests
 {
+    private static readonly FieldInfo NetworkField =
+        typeof(PathFinder).GetField("_network", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+    private static readonly FieldInfo GridField =
+        typeof(BaseGridNetwork).GetField("_grid", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+    private static readonly FieldInfo GridWidthField =
+        typeof(BaseGridNetwork).GetField("_gridWidth", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+    private static readonly FieldInfo GridHeightField =
+        typeof(BaseGridNetwork).GetField("_gridHeight", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
     /// <summary>Returning a pathfinder to its pool drops the reference to the closed map terrain grid.</summary>
     [Test]
     public void ReturningPathFinderToPoolReleasesTerrainGridReference()
     {
         var pool = new DefaultObjectPool<PathFinder>(new PathFinderPoolingPolicy(), 1);
-        var weakTerrain = RunSearchAndReturn(pool);
+        var firstTerrain = CreateOpenTerrain();
+        var pathFinder = pool.Get();
+        var network = (BaseGridNetwork)NetworkField.GetValue(pathFinder)!;
 
-        for (var attempt = 0; attempt < 5 && weakTerrain.TryGetTarget(out _); attempt++)
-        {
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
-            GC.WaitForPendingFinalizers();
-        }
+        var firstPath = pathFinder.FindPath(new Point(10, 10), new Point(18, 18), firstTerrain, includeSafezone: true);
+        Assert.That(firstPath, Is.Not.Null);
+        Assert.That(firstPath!.Count, Is.GreaterThan(0));
+        Assert.That(GridField.GetValue(network), Is.SameAs(firstTerrain));
 
-        Assert.That(weakTerrain.TryGetTarget(out _), Is.False);
+        pool.Return(pathFinder);
+        Assert.That(GridField.GetValue(network), Is.Null);
+        Assert.That(GridWidthField.GetValue(network), Is.EqualTo((ushort)0));
+        Assert.That(GridHeightField.GetValue(network), Is.EqualTo((ushort)0));
+
+        var reused = pool.Get();
+        Assert.That(reused, Is.SameAs(pathFinder));
+        var secondTerrain = CreateOpenTerrain();
+        var secondPath = reused.FindPath(new Point(4, 4), new Point(12, 12), secondTerrain, includeSafezone: true);
+        Assert.That(secondPath, Is.Not.Null);
+        Assert.That(secondPath!.Count, Is.GreaterThan(0));
+        pool.Return(reused);
+        Assert.That(GridField.GetValue(network), Is.Null);
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference<byte[,]> RunSearchAndReturn(ObjectPool<PathFinder> pool)
+    private static byte[,] CreateOpenTerrain()
     {
         var terrain = new byte[256, 256];
         for (var x = 0; x < 256; x++)
@@ -41,18 +65,6 @@ public sealed class PathFinderPoolRetentionTests
             }
         }
 
-        var pathFinder = pool.Get();
-        try
-        {
-            var path = pathFinder.FindPath(new Point(10, 10), new Point(18, 18), terrain, includeSafezone: true);
-            Assert.That(path, Is.Not.Null);
-            Assert.That(path!.Count, Is.GreaterThan(0));
-        }
-        finally
-        {
-            pool.Return(pathFinder);
-        }
-
-        return new WeakReference<byte[,]>(terrain);
+        return terrain;
     }
 }
