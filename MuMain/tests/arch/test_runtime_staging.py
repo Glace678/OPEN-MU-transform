@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def run(*command):
@@ -46,7 +47,13 @@ endforeach()
         run(*command)
         assert copies[1].read_bytes() == runtime.read_bytes()
         assert copies[0].stat().st_mtime_ns == first_time
-        runtime.write_bytes(b"new ABI")
+        # Wait past the coarse filesystem tick recorded in .ninja_log so the source edit is strictly newer.
+        previous_ns = max(p.stat().st_mtime_ns for p in copies)
+        while True:
+            runtime.write_bytes(b"new ABI")
+            if runtime.stat().st_mtime_ns > previous_ns:
+                break
+            time.sleep(0.005)
         run(*command)
         assert all(p.read_bytes() == runtime.read_bytes() for p in copies)
         assert "no work to do" in run(*command).lower()
