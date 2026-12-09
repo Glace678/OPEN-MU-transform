@@ -625,6 +625,18 @@ void TickAmbientObject(OBJECT& object)
     EmitWorldAmbient(&object);
 }
 
+void StepActorEquipmentCloths(CHARACTER& actor)
+{
+    OBJECT& o = actor.Object;
+    for (auto& part : actor.BodyPart)
+    {
+        if (!o.Live && !part.m_pCloth[0] && !part.m_pCloth[1])
+            continue;
+        BMD* model = (Models && part.Type >= 0 && part.Type < MAX_MODELS) ? &Models[part.Type] : nullptr;
+        PartMaterial::StepEquipmentPartCloth(&part, &o, model, part.Type);
+    }
+}
+
 void TickCostumes()
 {
     static std::array<WorldObject::FrameCursor, MAX_CHARACTERS_CLIENT> cursors;
@@ -634,6 +646,7 @@ void TickCostumes()
     {
         auto& actor = CharactersClient[i];
         auto& o = actor.Object;
+        StepActorEquipmentCloths(actor);
         if (o.Live && o.Type == MODEL_FRED)
             WorldModel::AdvanceFred(&o, &Models[MODEL_FRED]);
         if (!o.Live || o.Type != MODEL_PLAYER || o.SubType < 0 || o.SubType >= MAX_MODELS)
@@ -649,6 +662,7 @@ void TickCostumes()
             cursors[i].Reset();
         PartMaterial::AdvanceCostume(&Models[o.SubType], &o, prior);
     }
+    StepActorEquipmentCloths(CharacterView);
 }
 
 void TickWorldAmbient()

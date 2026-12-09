@@ -427,31 +427,43 @@ void StepCostumeCloth(OBJECT* o, float elapsed)
     }
 }
 
+void EmitCursedTempleCostumeSprites(BMD* b, OBJECT* o)
+{
+    if (!b || !o->BoneTransform || b->NumBones <= 44)
+        return;
+    if (!g_isCharacterBuff(o, eDeBuff_CursedTempleRestraint) && !g_isCharacterBuff(o, eBuff_CursedTempleProdection))
+        return;
+
+    struct RestoreOrigin
+    {
+        BMD& model;
+        vec3_t origin;
+        ~RestoreOrigin() { VectorCopy(origin, model.BodyOrigin); }
+    } restore{*b, {b->BodyOrigin[0], b->BodyOrigin[1], b->BodyOrigin[2]}};
+
+    vec3_t vRelativePos, vtaWorldPos, Light;
+    Vector(0.4f, 0.4f, 0.8f, Light);
+    Vector(0.f, 0.f, 0.f, vRelativePos);
+    VectorCopy(o->Position, b->BodyOrigin);
+
+    constexpr int boneindex[15] = {1, 2, 17, 18, 19, 20, 44, 25, 27, 34, 37, 3, 5, 10, 12};
+    for (int j = 0; j < 15; ++j)
+    {
+        b->TransformPosition(o->BoneTransform[boneindex[j]], vRelativePos, vtaWorldPos, true);
+        CreateSprite(BITMAP_LIGHT, vtaWorldPos, 1.3f, Light, o);
+    }
+}
+
 void DrawCursedtempleAlliedPlayer(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType)
 {
     b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
                   1);
 
-    if (g_isCharacterBuff(o, eDeBuff_CursedTempleRestraint) || g_isCharacterBuff(o, eBuff_CursedTempleProdection))
+    if (g_isCharacterBuff(o, eDeBuff_CursedTempleRestraint))
     {
-        vec3_t vRelativePos, vtaWorldPos, Light;
-        Vector(0.4f, 0.4f, 0.8f, Light);
-        Vector(0.f, 0.f, 0.f, vRelativePos);
-
-        if (g_isCharacterBuff(o, eDeBuff_CursedTempleRestraint))
-        {
-            float Luminosity = sinf(WorldTime * 0.002f) * 0.3f + 0.5f;
-            b->RenderMesh(1, RENDER_TEXTURE, 0.4f + Luminosity, 0, o->BlendMeshLight * Luminosity,
-                          -WorldTime * 0.0005f, WorldTime * 0.0005f);
-        }
-
-        int boneindex[15] = {1, 2, 17, 18, 19, 20, 44, 25, 27, 34, 37, 3, 5, 10, 12};
-
-        for (int j = 0; j < 15; ++j)
-        {
-            b->TransformPosition(o->BoneTransform[boneindex[j]], vRelativePos, vtaWorldPos, true);
-            CreateSprite(BITMAP_LIGHT, vtaWorldPos, 1.3f, Light, o);
-        }
+        float Luminosity = sinf(WorldTime * 0.002f) * 0.3f + 0.5f;
+        b->RenderMesh(1, RENDER_TEXTURE, 0.4f + Luminosity, 0, o->BlendMeshLight * Luminosity,
+                      -WorldTime * 0.0005f, WorldTime * 0.0005f);
     }
 
     DrawCostumeCloth(o);
@@ -475,26 +487,11 @@ void DrawCursedtempleIllusionPlayer(BMD* b, OBJECT* o, int Type, float Alpha, in
     b->RenderBody(RenderType, Alpha, o->BlendMesh, o->BlendMeshLight, o->BlendMeshTexCoordU, o->BlendMeshTexCoordV,
                   2);
 
-    if (g_isCharacterBuff(o, eDeBuff_CursedTempleRestraint) || g_isCharacterBuff(o, eBuff_CursedTempleProdection))
+    if (g_isCharacterBuff(o, eDeBuff_CursedTempleRestraint))
     {
-        vec3_t vRelativePos, vtaWorldPos, Light;
-        Vector(0.4f, 0.4f, 0.8f, Light);
-        Vector(0.f, 0.f, 0.f, vRelativePos);
-
-        if (g_isCharacterBuff(o, eDeBuff_CursedTempleRestraint))
-        {
-            float Luminosity = sinf(WorldTime * 0.002f) * 0.3f + 0.5f;
-            b->RenderMesh(2, RENDER_TEXTURE, 0.4f + Luminosity, 0, o->BlendMeshLight * Luminosity,
-                          -WorldTime * 0.0005f, WorldTime * 0.0005f);
-        }
-
-        int boneindex[15] = {1, 2, 17, 18, 19, 20, 44, 25, 27, 34, 37, 3, 5, 10, 12};
-
-        for (int j = 0; j < 15; ++j)
-        {
-            b->TransformPosition(o->BoneTransform[boneindex[j]], vRelativePos, vtaWorldPos, true);
-            CreateSprite(BITMAP_LIGHT, vtaWorldPos, 1.3f, Light, o);
-        }
+        float Luminosity = sinf(WorldTime * 0.002f) * 0.3f + 0.5f;
+        b->RenderMesh(2, RENDER_TEXTURE, 0.4f + Luminosity, 0, o->BlendMeshLight * Luminosity,
+                      -WorldTime * 0.0005f, WorldTime * 0.0005f);
     }
 
     DrawCostumeCloth(o);
@@ -704,9 +701,48 @@ void AdvanceSantaCostume(OBJECT* o, int iPriorAnimationFrame)
 
 }
 
+void EmitGmCharacterSprites(BMD* b, OBJECT* o)
+{
+    if (!b || !o->BoneTransform || b->NumBones <= 35)
+        return;
+
+    struct RestoreOrigin
+    {
+        BMD& model;
+        vec3_t origin;
+        ~RestoreOrigin() { VectorCopy(origin, model.BodyOrigin); }
+    } restore{*b, {b->BodyOrigin[0], b->BodyOrigin[1], b->BodyOrigin[2]}};
+
+    vec3_t vRelativePos, vPos, vLight, vLight2;
+    const float fLight = sinf(WorldTime * 0.08f) * 0.2f + 0.2f;
+
+    Vector(0.f, 0.3f, 1.2f, vLight);
+    Vector(0.3f + fLight, 0.f + fLight, 0.1f + fLight, vLight2);
+    VectorCopy(o->Position, b->BodyOrigin);
+
+    Vector(0.f, 0.f, -7.5f, vRelativePos);
+    b->TransformPosition(o->BoneTransform[26], vRelativePos, vPos, true);
+    CreateSprite(BITMAP_SHINY + 1, vPos, 0.9f, vLight, o, -WorldTime * 0.08f);
+    CreateSprite(BITMAP_LIGHT + 3, vPos, 0.8f, vLight2, o, WorldTime * 0.3f);
+
+    Vector(0.f, 0.f, 7.5f, vRelativePos);
+    b->TransformPosition(o->BoneTransform[35], vRelativePos, vPos, true);
+    CreateSprite(BITMAP_SHINY + 1, vPos, 0.9f, vLight, o, WorldTime * 0.08f);
+    CreateSprite(BITMAP_LIGHT + 3, vPos, 0.8f, vLight2, o, -WorldTime * 0.3f);
+
+    Vector(-5.f, 2.5f, 0.f, vRelativePos);
+    b->TransformPosition(o->BoneTransform[5], vRelativePos, vPos, true);
+    CreateSprite(BITMAP_SHINY + 1, vPos, 0.9f, vLight, o, -WorldTime * 0.08f);
+    CreateSprite(BITMAP_LIGHT + 3, vPos, 0.8f, vLight2, o, WorldTime * 0.3f);
+
+    b->TransformPosition(o->BoneTransform[12], vRelativePos, vPos, true);
+    CreateSprite(BITMAP_SHINY + 1, vPos, 0.9f, vLight, o, -WorldTime * 0.08f);
+    CreateSprite(BITMAP_LIGHT + 3, vPos, 0.8f, vLight2, o, WorldTime * 0.3f);
+}
+
 void AdvanceCostume(BMD* model, OBJECT* o, int priorFrame)
 {
-    if (o->Kind != KIND_PLAYER || o->Type != MODEL_PLAYER)
+    if (!o || o->Kind != KIND_PLAYER || o->Type != MODEL_PLAYER)
         return;
     if (o->SubType == MODEL_XMAS_EVENT_CHANGE_GIRL)
         AdvanceSantaCostume(o, priorFrame);
@@ -737,6 +773,11 @@ void AdvanceCostume(BMD* model, OBJECT* o, int priorFrame)
             PrepareIllusionCloth(o);
         const bool frozen = g_isCharacterBuff(o, eDeBuff_Stun) || g_isCharacterBuff(o, eDeBuff_Sleep);
         StepCostumeCloth(o, frozen ? 0.0f : 0.005f);
+        EmitCursedTempleCostumeSprites(model, o);
+    }
+    else if (o->SubType == MODEL_GM_CHARACTER)
+    {
+        EmitGmCharacterSprites(model, o);
     }
 }
 
@@ -753,32 +794,6 @@ void DrawGmCharacter(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType)
                   o->BlendMeshTexCoordV, drawHiddenMesh);
     b->RenderMesh(2, RENDER_TEXTURE | RENDER_BRIGHT, o->Alpha, o->BlendMesh, o->BlendMeshLight,
                   o->BlendMeshTexCoordU, o->BlendMeshTexCoordV);
-
-    vec3_t vRelativePos, vPos, vLight, vLight2;
-    float  fLight;
-    fLight = sinf(WorldTime * 0.08f) * 0.2f + 0.2f;
-
-    Vector(0.f, 0.3f, 1.2f, vLight);
-    Vector(0.3f + fLight, 0.f + fLight, 0.1f + fLight, vLight2);
-
-    Vector(0.f, 0.f, -7.5f, vRelativePos);
-    b->TransformPosition(o->BoneTransform[26], vRelativePos, vPos, true);
-    CreateSprite(BITMAP_SHINY + 1, vPos, 0.9f, vLight, o, -WorldTime * 0.08f);
-    CreateSprite(BITMAP_LIGHT + 3, vPos, 0.8f, vLight2, o, WorldTime * 0.3f);
-
-    Vector(0.f, 0.f, 7.5f, vRelativePos);
-    b->TransformPosition(o->BoneTransform[35], vRelativePos, vPos, true);
-    CreateSprite(BITMAP_SHINY + 1, vPos, 0.9f, vLight, o, WorldTime * 0.08f);
-    CreateSprite(BITMAP_LIGHT + 3, vPos, 0.8f, vLight2, o, -WorldTime * 0.3f);
-
-    Vector(-5.f, 2.5f, 0.f, vRelativePos);
-    b->TransformPosition(o->BoneTransform[5], vRelativePos, vPos, true);
-    CreateSprite(BITMAP_SHINY + 1, vPos, 0.9f, vLight, o, -WorldTime * 0.08f);
-    CreateSprite(BITMAP_LIGHT + 3, vPos, 0.8f, vLight2, o, WorldTime * 0.3f);
-
-    b->TransformPosition(o->BoneTransform[12], vRelativePos, vPos, true);
-    CreateSprite(BITMAP_SHINY + 1, vPos, 0.9f, vLight, o, -WorldTime * 0.08f);
-    CreateSprite(BITMAP_LIGHT + 3, vPos, 0.8f, vLight2, o, WorldTime * 0.3f);
 }
 
 #ifdef LJH_ADD_ITEMS_EQUIPPED_FROM_INVENTORY_SYSTEM_PART_2

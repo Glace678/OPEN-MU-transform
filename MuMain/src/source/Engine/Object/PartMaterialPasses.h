@@ -11,6 +11,7 @@ class OBJECT;
 namespace PartMaterial
 {
 void AdvanceCostume(BMD* model, OBJECT* object, int priorFrame);
+void StepEquipmentPartCloth(void* part, OBJECT* object, BMD* model, int type);
 bool DrawArtifactsFamily(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType);
 bool DrawClassicFamily(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType);
 bool DrawConsumablesFamily(BMD* b, OBJECT* o, int Type, float Alpha, int RenderType);

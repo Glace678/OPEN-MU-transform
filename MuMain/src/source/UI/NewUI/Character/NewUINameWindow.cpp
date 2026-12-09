@@ -232,7 +232,7 @@ void SEASON3B::CNewUINameWindow::RenderName()
                 }
             }
         }
-        else if (SelectedItem != -1)
+        else if (SelectedItem >= 0 && SelectedItem < MAX_ITEMS && Items[SelectedItem].Object.Live)
         {
 #ifdef _EDITOR
             if (DevEditor_ShouldRenderItemLabels())
@@ -277,7 +277,7 @@ void SEASON3B::CNewUINameWindow::RenderMonsterHealthBars()
         CHARACTER* c = &CharactersClient[i];
         OBJECT*    o = &c->Object;
 
-        if (!o->Visible || o->Alpha <= 0.f || c->Dead > 0 || o->Kind != KIND_MONSTER)
+        if (!o->Visible || o->Alpha <= 0.f || o->HiddenMesh == -2 || c->Dead > 0 || o->Kind != KIND_MONSTER)
             return;
 
         vec3_t Position;

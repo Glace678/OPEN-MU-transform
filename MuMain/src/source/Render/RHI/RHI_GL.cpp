@@ -480,7 +480,7 @@ size_t AppendBuffer(BufferHandle handle, const void* data, size_t sizeBytes)
                        : nullptr;
         },
         [] { return fn_glUnmapBuffer(GL_ARRAY_BUFFER) != GL_FALSE; },
-        [&] { fn_glBufferData(GL_ARRAY_BUFFER, capacity, nullptr, GL_STREAM_DRAW); },
+        [&] { writeOffset = 0; OrphanArrayBuffer(capacity); },
         [&] { fn_glBufferSubData(GL_ARRAY_BUFFER, writeOffset, neededSize, data); });
     FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
     fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -873,16 +873,20 @@ BufferHandle CreateUniformBlock(size_t sizeBytes, int bindingSlot)
     return BufferHandle{id};
 }
 
+static void OrphanUniformRing(UboRing& ring, GLsizeiptr& writeOffset)
+{
+    fn_glesBufferData(GL_UNIFORM_BUFFER, ring.segmentSize * kUboRingSegments, nullptr, GL_DYNAMIC_DRAW);
+    FrameProfiler::TagBufferOrphan();
+    for (int s = 0; s < kUboRingSegments; ++s)
+        DeleteRingFence(ring, s);
+    ring.currentSegment = 0;
+    ring.writeOffset    = 0;
+    writeOffset         = 0;
+}
+
 void UpdateUniformBlock(BufferHandle handle, const void* data, size_t sizeBytes)
 {
-    // Whole-block update, per the header contract -- callers keep their own dirty-checking.
-    // GLP-09: sub-allocates from the handle's binding-slot ring instead of respecifying a
-    // dedicated buffer. This call is what ESTABLISHES the binding now (glBindBufferRange, moved
-    // here from CreateUniformBlock's old glBindBufferBase-at-creation-time) -- verified every
-    // current caller updates immediately after creating (GlobalUBO::Create, SceneUBO::Create,
-    // BoneUBO::Create, BMDMeshShader::CreateGL all do), so this is not a behavior change for any
-    // caller in the tree today. A future caller that creates a block and never updates it would
-    // have no binding -- keep that in mind before adding one.
+    // GLP-09: sub-allocate from the slot ring and establish the binding via glBindBufferRange.
     if (!handle.IsValid() || !LoadUniformBufferGLFunctions())
         return;
 
@@ -900,11 +904,7 @@ void UpdateUniformBlock(BufferHandle handle, const void* data, size_t sizeBytes)
     const GLsizeiptr alignedSize = AlignUp((GLsizeiptr)sizeBytes, (GLsizeiptr)g_Caps.uboOffsetAlignment);
     UboRing&         ring        = EnsureRingCapacity(bindingSlot, alignedSize);
 
-    // GLP-10: content dirty-check. Skip the write AND the bind entirely when this slot's last
-    // upload happened THIS SAME FRAME and had byte-identical contents -- the binding point still
-    // points at that upload's range, and same-frame is what guarantees the ring hasn't wrapped
-    // back over it since (see the UboRing::lastFrameIndex comment). Any other outcome (different
-    // frame, different size, different bytes) falls through to a real write, unconditionally.
+    // GLP-10: skip write and bind when this slot uploaded identical bytes earlier this frame.
     if (ring.lastFrameIndex == g_UboFrameIndex && ring.lastBytes.size() == sizeBytes &&
         memcmp(ring.lastBytes.data(), data, sizeBytes) == 0)
     {
@@ -912,7 +912,7 @@ void UpdateUniformBlock(BufferHandle handle, const void* data, size_t sizeBytes)
         return;
     }
 
-    const GLsizeiptr writeOffset = ring.currentSegment * ring.segmentSize + ring.writeOffset;
+    GLsizeiptr writeOffset = ring.currentSegment * ring.segmentSize + ring.writeOffset;
     assert(writeOffset % g_Caps.uboOffsetAlignment == 0 && "GLP-09: UBO ring offset misaligned");
 
     if (ring.persistent)
@@ -930,9 +930,7 @@ void UpdateUniformBlock(BufferHandle handle, const void* data, size_t sizeBytes)
                                                  GL_MAP_INVALIDATE_RANGE_BIT);
             },
             [] { return fn_glesUnmapBuffer(GL_UNIFORM_BUFFER) != GL_FALSE; },
-            [&] {
-                fn_glesBufferData(GL_UNIFORM_BUFFER, ring.segmentSize * kUboRingSegments, nullptr, GL_DYNAMIC_DRAW);
-            },
+            [&] { OrphanUniformRing(ring, writeOffset); },
             [&] { fn_glesBufferSubData(GL_UNIFORM_BUFFER, writeOffset, (GLsizeiptr)sizeBytes, data); });
         fn_glesBindBuffer(GL_UNIFORM_BUFFER, 0);
         FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
@@ -943,9 +941,7 @@ void UpdateUniformBlock(BufferHandle handle, const void* data, size_t sizeBytes)
 
     ring.writeOffset += alignedSize;
 
-    // GLP-10: shadow state for next call's dirty-check. Copies the caller's bytes, not a
-    // pointer -- `data` is the caller's own packed-uniform local (e.g. BMDMeshShader::BindGL's
-    // stack `cb`), not guaranteed to outlive this call.
+    // GLP-10: copy caller bytes for same-frame dirty checks (callers pass stack buffers).
     ring.lastBytes.assign(static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + sizeBytes);
     ring.lastOffset     = writeOffset;
     ring.lastFrameIndex = g_UboFrameIndex;

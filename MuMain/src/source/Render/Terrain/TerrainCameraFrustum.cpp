@@ -27,8 +27,8 @@ extern "C" bool DevEditor_GetOrbitalHullTrapezoid(float* outFarDist, float* outF
 // Terrain iteration bounds - limits which tiles are visited by rendering/lighting loops.
 int FrustrumBoundMinX = 0;
 int FrustrumBoundMinY = 0;
-int FrustrumBoundMaxX = TERRAIN_SIZE_MASK;
-int FrustrumBoundMaxY = TERRAIN_SIZE_MASK;
+int FrustrumBoundMaxX = TERRAIN_SIZE - 4;
+int FrustrumBoundMaxY = TERRAIN_SIZE - 4;
 
 // 2D frustum convex hull vertices (in tile coordinates, i.e. world * 0.01).
 // Source hull is at most 12 (8 camera frustum corners + 4 terrain-cull extension
@@ -297,8 +297,8 @@ void ComputeClippedBounds()
     FrustrumBoundMaxY = (int)(maxY) / tileWidth * tileWidth + tileWidth;
     FrustrumBoundMinX = std::max(FrustrumBoundMinX, 0);
     FrustrumBoundMinY = std::max(FrustrumBoundMinY, 0);
-    FrustrumBoundMaxX = std::min(FrustrumBoundMaxX, TERRAIN_SIZE_MASK - tileWidth);
-    FrustrumBoundMaxY = std::min(FrustrumBoundMaxY, TERRAIN_SIZE_MASK - tileWidth);
+    FrustrumBoundMaxX = std::min(FrustrumBoundMaxX, TERRAIN_SIZE - tileWidth);
+    FrustrumBoundMaxY = std::min(FrustrumBoundMaxY, TERRAIN_SIZE - tileWidth);
 }
 
 void ClipTerrainHullOnGround(float terrainDist)

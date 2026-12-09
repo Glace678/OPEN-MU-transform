@@ -5,6 +5,7 @@
 
 #include "stdafx.h"
 #include "Engine/Object/GroundItemWorld.h"
+#include "Engine/Object/PartMaterialPasses.h"
 #include <SDL3/SDL_log.h>
 #include <limits>
 #include <memory>
@@ -204,80 +205,77 @@ void PrepareEquipmentSelectionScale(OBJECT* o, BMD* b, bool Translate, int Selec
     }
 }
 
-void InitEquipmentCloth(PART_t* p, OBJECT* o, BMD* b, int Type, int iCloth)
+int EquipmentClothKind(int Type)
 {
-    int                iCount    = 1;
-    CPhysicsClothMesh* pCloth[2] = {NULL, NULL};
-    switch (iCloth)
-    {
-        case 1:
-            pCloth[0] = new CPhysicsClothMesh;
-            pCloth[0]->Create(o, 2, 17, 0.0f, 9.0f, 7.0f, 5, 8, 45.0f, 85.0f, BITMAP_PANTS_G_SOUL,
-                              BITMAP_PANTS_G_SOUL,
-                              PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_SHORT_SHOULDER, Type);
-            pCloth[0]->AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
-            break;
-        case 2:
-            iCount    = 1;
-            pCloth[0] = new CPhysicsClothMesh;
-            pCloth[0]->Create(o, 3, 2, PCT_OPT_CORRECTEDFORCE | PCT_HEAVY, Type);
-            pCloth[0]->AddCollisionSphere(0.0f, 0.0f, -15.0f, 22.0f, 2);
-            pCloth[0]->AddCollisionSphere(0.0f, 0.0f, -27.0f, 23.0f, 2);
-            pCloth[0]->AddCollisionSphere(0.0f, 0.0f, -40.0f, 24.0f, 2);
-            pCloth[0]->AddCollisionSphere(0.0f, 0.0f, -54.0f, 25.0f, 2);
-            pCloth[0]->AddCollisionSphere(0.0f, 0.0f, -69.0f, 26.0f, 2);
-            break;
-        case 3:
-            pCloth[0] = new CPhysicsClothMesh;
-            pCloth[0]->Create(o, 2, 17, 0.0f, 9.0f, 7.0f, 7, 5, 50.0f, 100.0f,
-                              b->IndexTexture[b->Meshs[2].Texture], b->IndexTexture[b->Meshs[2].Texture],
-                              PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_SHORT_SHOULDER, Type);
-            pCloth[0]->AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
-            break;
-    }
-    p->m_byNumCloth = iCount;
-    p->m_pCloth[0]  = (void*)pCloth[0];
-    p->m_pCloth[1]  = (void*)pCloth[1];
-}
-
-void UpdateEquipmentCloth(PART_t* p, OBJECT* o, BMD* b, int Type)
-{
-    if (!p)
-        return;
-    int iCloth = 0;
     switch (Type)
     {
         case MODEL_GRAND_SOUL_PANTS:
-            iCloth = 1;
-            break;
-
+            return 1;
         case MODEL_DIVINE_PANTS:
-            iCloth = 2;
-            break;
-
+            return 2;
         case MODEL_DARK_SOUL_PANTS:
-            iCloth = 3;
-            break;
+            return 3;
+        default:
+            return 0;
     }
+}
 
-    if (!p->m_pCloth[0] && iCloth > 0)
-        InitEquipmentCloth(p, o, b, Type, iCloth);
-    if (!p->m_pCloth[0])
-        return;
-    if (iCloth == 0)
+CPhysicsClothMesh* CreateEquipmentClothInstance(OBJECT* o, BMD* b, int Type, int iCloth)
+{
+    if (!o)
+        return nullptr;
+    auto cloth = std::make_unique<CPhysicsClothMesh>();
+    switch (iCloth)
     {
-        DeleteCloth(NULL, NULL, p);
-        return;
+        case 1:
+            if (!cloth->Create(o, 2, 17, 0.0f, 9.0f, 7.0f, 5, 8, 45.0f, 85.0f, BITMAP_PANTS_G_SOUL,
+                               BITMAP_PANTS_G_SOUL,
+                               PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_SHORT_SHOULDER, Type))
+                return nullptr;
+            cloth->AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
+            return cloth.release();
+        case 2:
+            if (!cloth->Create(o, 3, 2, PCT_OPT_CORRECTEDFORCE | PCT_HEAVY, Type))
+                return nullptr;
+            cloth->AddCollisionSphere(0.0f, 0.0f, -15.0f, 22.0f, 2);
+            cloth->AddCollisionSphere(0.0f, 0.0f, -27.0f, 23.0f, 2);
+            cloth->AddCollisionSphere(0.0f, 0.0f, -40.0f, 24.0f, 2);
+            cloth->AddCollisionSphere(0.0f, 0.0f, -54.0f, 25.0f, 2);
+            cloth->AddCollisionSphere(0.0f, 0.0f, -69.0f, 26.0f, 2);
+            return cloth.release();
+        case 3:
+            if (!b || !b->Meshs || !b->IndexTexture || b->NumMeshs <= 2)
+                return nullptr;
+            if (!cloth->Create(o, 2, 17, 0.0f, 9.0f, 7.0f, 7, 5, 50.0f, 100.0f,
+                               b->IndexTexture[b->Meshs[2].Texture], b->IndexTexture[b->Meshs[2].Texture],
+                               PCT_MASK_ALPHA | PCT_HEAVY | PCT_STICKED | PCT_SHORT_SHOULDER, Type))
+                return nullptr;
+            cloth->AddCollisionSphere(0.0f, -15.0f, -20.0f, 30.0f, 2);
+            return cloth.release();
+        default:
+            return nullptr;
     }
+}
+
+void InitEquipmentCloth(PART_t* p, OBJECT* o, BMD* b, int Type, int iCloth)
+{
+    CPhysicsClothMesh* created = CreateEquipmentClothInstance(o, b, Type, iCloth);
+    if (!created)
+        return;
+    p->m_byNumCloth = 1;
+    p->m_pCloth[0]  = static_cast<void*>(created);
+    p->m_pCloth[1]  = nullptr;
+}
+
+void DrawEquipmentCloth(PART_t* p, int Type)
+{
+    if (!p || !p->m_pCloth[0] || EquipmentClothKind(Type) == 0)
+        return;
     for (int i = 0; i < p->m_byNumCloth; ++i)
     {
         auto* pCloth = static_cast<CPhysicsCloth*>(p->m_pCloth[i]);
-        if (!pCloth->Move2(0.005f, 5))
-        {
-            DeleteCloth(NULL, NULL, p);
-            return;
-        }
-        pCloth->Render();
+        if (pCloth)
+            pCloth->Render();
     }
 }
 } // namespace
@@ -343,11 +341,65 @@ void RenderPartObject(OBJECT* o, int Type, void* p2, vec3_t Light, float Alpha, 
         b->Transform(o->BoneTransform, o->BoundingBoxMin, o->BoundingBoxMax, &o->OBB, Translate);
     }
 
-    UpdateEquipmentCloth(p, o, b, Type);
+    DrawEquipmentCloth(p, Type);
 
     if (!g_CMonkSystem.RageFighterEffect(o, Type))
         RenderPartObjectEffect(o, Type, Light, Alpha, ItemLevel, ExcellentFlags, ancientDiscriminator, Select,
                                RenderType);
+}
+
+namespace PartMaterial
+{
+void StepEquipmentPartCloth(void* rawPart, OBJECT* o, BMD* b, int type)
+{
+    auto* p = static_cast<PART_t*>(rawPart);
+    if (!p)
+        return;
+    const int iCloth = (!o || !o->Live) ? 0 : EquipmentClothKind(type);
+    if (iCloth == 0)
+    {
+        if (p->m_pCloth[0] || p->m_pCloth[1])
+            DeleteCloth(nullptr, nullptr, p);
+        return;
+    }
+    if (!o->BoneTransform)
+        return;
+    BMD* ownerModel = (Models && o->Type >= 0 && o->Type < MAX_MODELS) ? &Models[o->Type] : nullptr;
+    struct RestoreBasis
+    {
+        BMD* model;
+        float scale;
+        vec3_t origin;
+        ~RestoreBasis()
+        {
+            if (model)
+            {
+                model->BodyScale = scale;
+                VectorCopy(origin, model->BodyOrigin);
+            }
+        }
+    } restore{ownerModel, ownerModel ? ownerModel->BodyScale : 1.f,
+              {ownerModel ? ownerModel->BodyOrigin[0] : 0.f, ownerModel ? ownerModel->BodyOrigin[1] : 0.f,
+               ownerModel ? ownerModel->BodyOrigin[2] : 0.f}};
+    if (ownerModel)
+    {
+        ownerModel->BodyScale = o->Scale;
+        VectorCopy(o->Position, ownerModel->BodyOrigin);
+    }
+    if (!p->m_pCloth[0])
+        InitEquipmentCloth(p, o, b, type, iCloth);
+    if (!p->m_pCloth[0])
+        return;
+    for (int i = 0; i < p->m_byNumCloth; ++i)
+    {
+        auto* pCloth = static_cast<CPhysicsCloth*>(p->m_pCloth[i]);
+        if (!pCloth || !pCloth->Move2(0.005f, 5))
+        {
+            DeleteCloth(nullptr, nullptr, p);
+            return;
+        }
+    }
+}
 }
 
 float AmbientShadowAngle = 180.f;
