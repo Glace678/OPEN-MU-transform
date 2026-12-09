@@ -7,6 +7,7 @@ namespace MUnique.Client.Library;
 using System;
 using System.Buffers;
 using System.Diagnostics;
+using System.IO;
 using System.IO.Pipelines;
 using System.Net.Sockets;
 using System.Threading;
@@ -167,6 +168,35 @@ public sealed class ConnectionWrapper : IDisposable
         this.FlushOutput();
     }
 
+    /// <summary>Reports a transport failure exactly once before releasing native callback ownership.</summary>
+    internal unsafe void DisconnectAfterFailure()
+    {
+        lock (this._callbackGate)
+        {
+            if (Interlocked.Exchange(ref this._closed, 1) != 0)
+            {
+                return;
+            }
+
+            this._callbackDepth++;
+            try
+            {
+                if (this._onDisconnected != null)
+                {
+                    this._onDisconnected(this._handle);
+                }
+            }
+            finally
+            {
+                this.DetachCallbacks();
+                this._client?.Dispose();
+                this._connection.Dispose();
+                this._callbackDepth--;
+                this.ReleaseHandleIfIdle();
+            }
+        }
+    }
+
     private void ReleaseHandleIfIdle()
     {
         // A native callback may Disconnect itself. Keep the handle until that outer invocation returns.
@@ -223,13 +253,12 @@ public sealed class ConnectionWrapper : IDisposable
         var flush = this._connection.Output.FlushAsync();
 
         // Avoid allocating a Task on the normal, synchronous socket-pipe fast path.
-        if (flush.IsCompletedSuccessfully)
+        var result = flush.IsCompletedSuccessfully
+            ? flush.GetAwaiter().GetResult()
+            : flush.AsTask().GetAwaiter().GetResult();
+        if (result.IsCanceled || result.IsCompleted)
         {
-            _ = flush.GetAwaiter().GetResult();
-        }
-        else
-        {
-            _ = flush.AsTask().GetAwaiter().GetResult();
+            throw new IOException("Transport output is no longer available.");
         }
     }
 
@@ -311,33 +340,9 @@ public sealed class ConnectionWrapper : IDisposable
         }
     }
 
-    private unsafe ValueTask OnDisconnectedAsync()
+    private ValueTask OnDisconnectedAsync()
     {
-        lock (this._callbackGate)
-        {
-            if (Interlocked.Exchange(ref this._closed, 1) != 0)
-            {
-                return ValueTask.CompletedTask;
-            }
-
-            this._callbackDepth++;
-            try
-            {
-                if (this._onDisconnected != null)
-                {
-                    this._onDisconnected(this._handle);
-                }
-            }
-            finally
-            {
-                this.DetachCallbacks();
-                this._client?.Dispose();
-                this._connection.Dispose();
-                this._callbackDepth--;
-                this.ReleaseHandleIfIdle();
-            }
-        }
-
+        this.DisconnectAfterFailure();
         return ValueTask.CompletedTask;
     }
 }

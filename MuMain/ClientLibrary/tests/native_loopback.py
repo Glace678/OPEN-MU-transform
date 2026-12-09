@@ -4,6 +4,7 @@ import ctypes as ct
 import hashlib
 import os
 import socket
+import struct
 import sys
 import threading
 import time
@@ -114,6 +115,62 @@ def callback_fence(bridge):
         assert counts == [3] and reentrant == [handle] and disconnects == []
 
 
+
+def local_send_failure_notifies_once(bridge):
+    # Exercise only the local ABI argument guard. No malformed bytes are sent to a peer.
+    callbacks, entered, release, returned = [], threading.Event(), threading.Event(), threading.Event()
+
+    def closed(handle):
+        callbacks.append(handle)
+        bridge.close(handle)  # Reentrant close must not remove the callback's fence early.
+        entered.set()
+        release.wait(TIMEOUT)
+
+    with peer(bridge, lambda *_: None, closed) as (handle, _):
+        failing_send = threading.Thread(target=bridge.send, args=(handle, None, 0))
+        failing_send.start()
+        assert entered.wait(TIMEOUT), "local send failure did not notify native disconnect"
+        closer = threading.Thread(target=lambda: (bridge.close(handle), returned.set()))
+        closer.start()
+        try:
+            assert not returned.wait(0.15), "close returned before the disconnect callback drained"
+        finally:
+            release.set()
+        for worker in (failing_send, closer):
+            worker.join(TIMEOUT)
+            assert not worker.is_alive()
+        assert returned.is_set(), "concurrent close did not complete"
+        bridge.send(handle, None, 0)
+        bridge.close(handle)
+        assert callbacks == [handle], callbacks
+
+
+def transport_send_failure_notifies_once(bridge):
+    # Receiving has not started: failure must be observed by the send path, not its receive-loop finally.
+    ended, disconnects = threading.Event(), []
+    with listener() as server:
+        def closed(handle):
+            disconnects.append(handle)
+            ended.set()
+        callbacks = (PACKET(lambda *_: None), CLOSED(closed))
+        handle = bridge.connect("127.0.0.1", server.getsockname()[1], 0, *callbacks)
+        assert handle > 0
+        stream, _ = server.accept()
+        stream.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        stream.close()  # Standard local transport-fault injection; no external host or protocol handler.
+        try:
+            frame = b"\xc2\x04\x00" + bytes(1021)
+            for _ in range(100):
+                bridge.send(handle, frame, len(frame))
+                if ended.wait(0.05):
+                    break
+            assert ended.wait(1), "transport send failure did not notify native disconnect"
+            bridge.start(handle)
+            bridge.close(handle)
+            assert disconnects == [handle], disconnects
+        finally:
+            bridge.close(handle)
+
 def ordered_backpressure(bridge):
     started, finished = threading.Event(), threading.Event()
     expected = hashlib.sha256()
@@ -181,6 +238,9 @@ if __name__ == "__main__":
     bridge = Bridge(sys.argv[1])
     fragment_reassembly(bridge)
     callback_fence(bridge)
+    local_send_failure_notifies_once(bridge)
+    transport_send_failure_notifies_once(bridge)
     size = ordered_backpressure(bridge)
     elapsed = expired_connection(bridge)
-    print(f"PASS: four frame kinds; reentrant/three concurrent closes; {size} ordered bytes; deadline {elapsed:.2f}s")
+    print(f"PASS: four frame kinds; callback fences; local/transport send failures notify once; "
+          f"{size} ordered bytes; deadline {elapsed:.2f}s")
