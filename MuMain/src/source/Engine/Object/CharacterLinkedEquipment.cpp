@@ -2085,7 +2085,7 @@ void ApplyBossHeadAttachment(OBJECT* Object, BMD* b, int Type)
     }
 }
 
-void PrepareLinkedEquipmentModel(CHARACTER* c, OBJECT* o, OBJECT* Object, BMD* b, PART_t* f,
+void PrepareLinkedEquipmentModel(CHARACTER* c, OBJECT* o, OBJECT* Object, BMD* b, const PART_t* f,
                                  int Type, int& RenderType)
 {
     b->ContrastEnable = o->ContrastEnable;
@@ -2098,17 +2098,12 @@ void PrepareLinkedEquipmentModel(CHARACTER* c, OBJECT* o, OBJECT* Object, BMD* b
     Object->EnableShadow    = o->EnableShadow;
     Object->m_bRenderShadow = o->m_bRenderShadow;
     Object->m_bySkillCount  = o->m_bySkillCount;
-    b->LightEnable          = Object->LightEnable;
     b->LightEnable          = false;
 
     g_CharacterCopyBuff(Object, o);
 
-    switch (Type)
-    {
-        case MODEL_WING_OF_RUIN:
-            f->PlaySpeed = 0.15f;
-            break;
-    }
+    if ((f->Type >= MODEL_WINGS_OF_DARKNESS && f->Type <= MODEL_WINGS_OF_DARKNESS) && c->SafeZone)
+        b->CurrentAction = 1;
 
     if (c->MonsterIndex >= MONSTER_TERRIBLE_BUTCHER && c->MonsterIndex <= MONSTER_DOPPELGANGER_SUM)
     {
@@ -2117,6 +2112,31 @@ void PrepareLinkedEquipmentModel(CHARACTER* c, OBJECT* o, OBJECT* Object, BMD* b
         else
             RenderType = RENDER_DOPPELGANGER | RENDER_BRIGHT | RENDER_TEXTURE;
     }
+}
+
+bool CanProcessLinkedObject(CHARACTER* c, const PART_t* f, int Type)
+{
+    if (c == nullptr || f == nullptr || Type < 0 || Type >= MAX_MODELS ||
+        Type >= static_cast<int>(std::size(g_ItemObject)))
+        return false;
+
+    OBJECT* o = &c->Object;
+    if (!o->BoneTransform || o->Type < 0 || o->Type >= MAX_MODELS || f->LinkBone < 0 || f->LinkBone >= MAX_BONES)
+        return false;
+
+    if (o->SubType == MODEL_CURSEDTEMPLE_ALLIED_PLAYER || o->SubType == MODEL_CURSEDTEMPLE_ILLUSION_PLAYER)
+    {
+        if ((Type >= MODEL_WING && Type <= MODEL_WINGS_OF_DARKNESS) ||
+            (Type >= MODEL_WING_OF_STORM && Type <= MODEL_WING_OF_DIMENSION) ||
+            (Type >= MODEL_WING + 130 && Type <= MODEL_WING + 135) ||
+            (Type >= MODEL_CAPE_OF_FIGHTER && Type <= MODEL_CAPE_OF_OVERRULE))
+            return false;
+    }
+
+    if (Type >= MODEL_BOOK_OF_SAHAMUTT && Type <= MODEL_STAFF + 29)
+        return false;
+
+    return !g_isCharacterBuff(o, eBuff_Cloaking);
 }
 
 void AnimateLinkedEquipment(CHARACTER* c, OBJECT* o, OBJECT* Object, BMD* b, PART_t* f,
@@ -2233,46 +2253,24 @@ void DrawLinkedEquipmentShadow(OBJECT* o, BMD* b, int Type)
 
 }
 
-void RenderLinkObject(float x, float y, float z, CHARACTER* c, PART_t* f, int Type, int Level, int Option1, bool Link,
-                      bool Translate, int RenderType, bool bRightHandItem)
+void StepLinkObjectVisuals(float x, float y, float z, CHARACTER* c, PART_t* f, int Type,
+                           int /*Level*/, int /*Option1*/, bool Link, bool Translate, bool bRightHandItem)
 {
-    if (c == nullptr || f == nullptr || Type < 0 || Type >= MAX_MODELS ||
-        Type >= static_cast<int>(std::size(g_ItemObject)))
-    {
+    if (!CanProcessLinkedObject(c, f, Type))
         return;
-    }
 
     OBJECT* o = &c->Object;
-    if (!o->BoneTransform || o->Type < 0 || o->Type >= MAX_MODELS || f->LinkBone < 0 ||
-        f->LinkBone >= MAX_BONES)
-        return;
     BMD* b = &Models[Type];
-
-    if (o->SubType == MODEL_CURSEDTEMPLE_ALLIED_PLAYER || o->SubType == MODEL_CURSEDTEMPLE_ILLUSION_PLAYER)
-    {
-        if (Type >= MODEL_WING && Type <= MODEL_WINGS_OF_DARKNESS)
-            return;                                                               // 1st and 2nd Wings
-        else if (Type >= MODEL_WING_OF_STORM && Type <= MODEL_WING_OF_DIMENSION)  // 3rd Wings
-            return;
-        else if (Type >= MODEL_WING + 130 && Type <= MODEL_WING + 135)
-            return;  // Small Wings and Capes
-        else if (Type >= MODEL_CAPE_OF_FIGHTER && Type <= MODEL_CAPE_OF_OVERRULE)
-            return;  // Capes
-    }
-
-    if (Type >= MODEL_BOOK_OF_SAHAMUTT && Type <= MODEL_STAFF + 29)
-    {
-        return;
-    }
-
-    if (g_isCharacterBuff(o, eBuff_Cloaking))
-        return;
-
     Render::Skeletal::ScopedLinkedPose poseScope(*b);
     if (!poseScope)
         return;
+
+    if (Type == MODEL_WING_OF_RUIN)
+        f->PlaySpeed = 0.15f;
+
+    int renderType = 0;
     OBJECT* item = &g_ItemObject[Type];
-    PrepareLinkedEquipmentModel(c, o, item, b, f, Type, RenderType);
+    PrepareLinkedEquipmentModel(c, o, item, b, f, Type, renderType);
 
     vec3_t p{}, Position{};
     const LinkedEquipmentPlacement placement{c, o, item, b, f, Type, x, y, z, Link, bRightHandItem};
@@ -2284,12 +2282,47 @@ void RenderLinkObject(float x, float y, float z, CHARACTER* c, PART_t* f, int Ty
 
     AnimateLinkedEquipment(c, o, item, b, f, Type, Link, Position);
     ProjectLinkedEquipment(c, item, b, f, Type, Link, Translate);
-    DrawLinkedEquipmentMesh(c, o, item, Type, Level, Option1, RenderType);
-    if (item->EnableShadow)
+    if (!item->EnableShadow)
+        RenderLinkedWeaponAura(c, o, item, b, Type, p, Position);
+}
+
+void RenderLinkObject(float x, float y, float z, CHARACTER* c, PART_t* f, int Type, int Level, int Option1, bool Link,
+                      bool Translate, int RenderType, bool bRightHandItem)
+{
+    if (!CanProcessLinkedObject(c, f, Type))
         return;
 
-    RenderLinkedWeaponAura(c, o, item, b, Type, p, Position);
-    DrawLinkedEquipmentShadow(o, b, Type);
+    OBJECT* o = &c->Object;
+    BMD* b = &Models[Type];
+    Render::Skeletal::ScopedLinkedPose poseScope(*b);
+    if (!poseScope)
+        return;
+
+    PART_t localPart = *f;
+    if ((c->Skill == AT_SKILL_PENETRATION || c->Skill == AT_SKILL_PENETRATION_STR) &&
+        (o->Type == MODEL_PLAYER && Engine::Object::IsAttackAction(o->CurrentAction)) &&
+        (o->AnimationFrame >= 5.f && o->AnimationFrame <= 10.f))
+    {
+        localPart.PriorAnimationFrame = 2.f;
+        localPart.AnimationFrame      = 3.2f;
+    }
+
+    OBJECT localItem = g_ItemObject[Type];
+    PrepareLinkedEquipmentModel(c, o, &localItem, b, &localPart, Type, RenderType);
+
+    vec3_t p{}, Position{};
+    const LinkedEquipmentPlacement placement{c, o, &localItem, b, &localPart, Type, x, y, z, Link, bRightHandItem};
+    if (placement.boneLinked)
+        PlaceBoneLinkedEquipment(placement);
+    else
+        PlaceFreeLinkedEquipment(placement, p, Position);
+    ApplyBossHeadAttachment(&localItem, b, Type);
+    VectorCopy(b->BodyOrigin, localItem.Position);
+
+    ProjectLinkedEquipment(c, &localItem, b, &localPart, Type, Link, Translate);
+    DrawLinkedEquipmentMesh(c, o, &localItem, Type, Level, Option1, RenderType);
+    if (!localItem.EnableShadow)
+        DrawLinkedEquipmentShadow(o, b, Type);
 }
 
 void RenderLight(OBJECT* o, int Texture, float Scale, int Bone, float x, float y, float z)

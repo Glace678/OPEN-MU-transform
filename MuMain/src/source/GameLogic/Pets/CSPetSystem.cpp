@@ -16,6 +16,8 @@
 #include "UI/Legacy/UIManager.h"
 #include "Engine/AI/ZzzAI.h"
 #include "Render/Models/ZzzBMD.h"
+#include "Render/Models/ScopedLinkedPose.h"
+#include "Engine/Object/CharacterRenderPipeline.h"
 #include "Engine/Object/ZzzCharacter.h"
 #include "Render/Effects/ZzzEffect.h"
 #include "Render/Effects/EffectStep.h"
@@ -289,6 +291,8 @@ CSPetDarkSpirit::CSPetDarkSpirit(CHARACTER* c)
     m_PetCharacter.Object.BoneTransform = NULL;
     CreatePetPointer(MODEL_DARK_SPIRIT, (c->PositionX), (c->PositionY), 0.f);
 
+    // The roster lease owns this stable equipment record. Rendering never changes the pet's owner or stats.
+    m_pPetInfo = c->GetEquipedPetInfo(PET_TYPE_DARK_SPIRIT);
     m_PetCharacter.Object.Position[2] += 300.f;
     m_PetCharacter.Object.CurrentAction = 0;
 }
@@ -668,26 +672,38 @@ void CSPetDarkSpirit::RenderPet(int PetState)
     const GameLogic::Pets::RenderPose latest(object.Position, object.Angle);
     const GameLogic::Pets::ScopedDrawPose drawPose(object.Position, object.Angle, m_previousPose.value_or(latest),
                                                     m_moveClock.Blend(WorldTime));
-    object.Visible = TestFrustrum2D(object.Position[0] * 0.01f, object.Position[1] * 0.01f, -20.f);
-    if (!object.Visible)
+    const bool previousVisible = object.Visible;
+    const bool visible = TestFrustrum2D(object.Position[0] * 0.01f, object.Position[1] * 0.01f, -20.f);
+    if (!visible)
+    {
+        object.Visible = previousVisible;
         return;
+    }
 
     const auto previousLevel = object.WeaponLevel;
+    object.Visible = true;
     if (m_pPetInfo)
         object.WeaponLevel = static_cast<std::uint8_t>(m_pPetInfo->m_wLevel & 0xFF);
-    RenderObject(&object, false, 0, PetState);
-    DrawPendingMagicImpact(object);
+    Engine::Characters::DrawPetObject(m_PetCharacter, PetState);
     object.WeaponLevel = previousLevel;
+    object.Visible = previousVisible;
 }
 
-void CSPetDarkSpirit::DrawPendingMagicImpact(OBJECT& object)
+void CSPetDarkSpirit::EmitMagicImpactEffect(OBJECT& petObject, BMD& petModel, OBJECT& targetObject)
 {
-    const auto lease = m_pendingMagicImpact;
-    m_pendingMagicImpact = {};
-    if (object.Type < 0 || object.Type >= MAX_MODELS)
+    Render::Skeletal::ScopedLinkedPose poseScope(petModel);
+    if (!poseScope)
         return;
-    if (auto* target = GameLogic::Pets::ResolveLivingCharacter(lease))
-        Models[object.Type].RenderMeshEffect(1, BITMAP_LIGHT, 1, object.Angle, &target->Object);
+
+    VectorCopy(petObject.Position, petModel.BodyOrigin);
+    petModel.BodyScale = petObject.Scale;
+    petModel.CurrentAction = petObject.CurrentAction;
+    petModel.Animation(BoneTransform, petObject.AnimationFrame, petObject.PriorAnimationFrame, petObject.PriorAction,
+                       petObject.Angle, petObject.HeadAngle);
+    OBB_t obb{};
+    vec3_t zero{};
+    petModel.Transform(BoneTransform, zero, zero, &obb, false);
+    petModel.RenderMeshEffect(1, BITMAP_LIGHT, 1, petObject.Angle, &targetObject);
 }
 
 void CSPetDarkSpirit::Eff_LevelUp(void)
@@ -766,6 +782,60 @@ void CSPetDarkSpirit::RenderCmdType(void)
     }
 }
 
+namespace
+{
+void EmitSpiritLunge(CHARACTER* c, OBJECT* o, BMD* b, const CHARACTER& owner, bool hasTarget)
+{
+    vec3_t p, Pos;
+    if (c->AttackTime >= 0 && c->AttackTime <= 2 && hasTarget)
+    {
+        // Exactly one reference burst per simulation tick during the lunge.
+        for (int i = 0; i < 10; i++)
+            CreateJoint(BITMAP_LIGHT, o->Position, o->Position, o->Angle, 1, nullptr,
+                        Random::RangeFloat(0, 39) + 20.f);
+
+        if (c->CheckAttackTime(1))
+        {
+            vec3_t Angle, Light;
+
+            Vector(45.f, Random::RangeFloat(0, 179) - 90.f, 0.f, Angle);
+            Vector(1.f, 0.8f, 0.6f, Light);
+            CreateEffect(MODEL_DARKLORD_SKILL, o->Position, Angle, Light, 3);
+            c->SetLastAttackEffectTime();
+        }
+    }
+    if (c->AttackTime > 3 && static_cast<int>(c->AttackTime) % 2)
+    {
+        if (o->Position[2] > (owner.Object.Position[2] + 100.f) && o->BoneTransform != nullptr &&
+            6 < b->NumBones)
+        {
+            Vector(50.f, 0.f, 0.f, p);
+            b->TransformPosition(o->BoneTransform[6], p, Pos);
+
+            CreateEffect(MODEL_AIR_FORCE, Pos, o->Angle, o->Light, 0, o);
+        }
+    }
+}
+
+void EmitSpiritCharge(OBJECT* o, BMD* b)
+{
+    vec3_t p, Pos, Light;
+    if (o->BoneTransform != NULL)
+    {
+        Vector(1.f, 0.6f, 0.4f, Light);
+        Vector(0.f, 0.f, 0.f, p);
+        for (int i = Random::RangeInt(0, 1); i < 66 && i < b->NumBones; i += 2)
+        {
+            if (!b->Bones[i].Dummy)
+            {
+                b->TransformPosition(o->BoneTransform[i], p, Pos);
+                CreateParticleFpsChecked(BITMAP_LIGHT, Pos, o->Angle, Light, 6, 1.3f);
+            }
+        }
+    }
+}
+}
+
 void CSPetDarkSpirit::AttackEffect(CHARACTER* c, OBJECT* o)
 {
     const auto* owner = m_ownerLease.Resolve();
@@ -774,71 +844,21 @@ void CSPetDarkSpirit::AttackEffect(CHARACTER* c, OBJECT* o)
         return;
 
     BMD*   b = &Models[o->Type];
-    vec3_t p, Pos, Light;
-
-    switch (o->AI)
+    if (o->AI == PET_ATTACK)
     {
-        case PET_ATTACK:
-            if (c->AttackTime >= 0 && c->AttackTime <= 2 && target != nullptr)
-            {
-                // Exactly one reference burst per simulation tick during the lunge.
-                for (int i = 0; i < 10; i++)
-                    CreateJoint(BITMAP_LIGHT, o->Position, o->Position, o->Angle, 1, nullptr,
-                                Random::RangeFloat(0, 39) + 20.f);
-
-                if (c->CheckAttackTime(1))
-                {
-                    vec3_t Angle, Light;
-
-                    Vector(45.f, Random::RangeFloat(0, 179) - 90.f, 0.f, Angle);
-                    Vector(1.f, 0.8f, 0.6f, Light);
-                    CreateEffect(MODEL_DARKLORD_SKILL, o->Position, Angle, Light, 3);
-                    c->SetLastAttackEffectTime();
-                }
-            }
-            if (c->AttackTime > 3 && static_cast<int>(c->AttackTime) % 2)
-            {
-                if (o->Position[2] > (owner->Object.Position[2] + 100.f) && o->BoneTransform != nullptr &&
-                    6 < b->NumBones)
-                {
-                    Vector(50.f, 0.f, 0.f, p);
-                    b->TransformPosition(o->BoneTransform[6], p, Pos);
-
-                    CreateEffect(MODEL_AIR_FORCE, Pos, o->Angle, o->Light, 0, o);
-                }
-            }
-            break;
-
-        case PET_ATTACK_MAGIC:
-            if (c->AttackTime < 15)
-            {
-                if (o->BoneTransform != NULL)
-                {
-                    Vector(1.f, 0.6f, 0.4f, Light);
-                    Vector(0.f, 0.f, 0.f, p);
-                    for (int i = Random::RangeInt(0, 1); i < 66 && i < b->NumBones; i += 2)
-                    {
-                        if (!b->Bones[i].Dummy)
-                        {
-                            b->TransformPosition(o->BoneTransform[i], p, Pos);
-                            CreateParticleFpsChecked(BITMAP_LIGHT, Pos, o->Angle, Light, 6, 1.3f);
-                        }
-                    }
-                }
-            }
-            else if (c->AttackTime >= 15)
-            {
-                // Vertex positions are prepared by RenderObject; never read a previous
-                // actor's shared mesh buffer from the simulation tick.
-                if (target && c->TargetCharacter == m_targetLease.Index())
-                    m_pendingMagicImpact = m_targetLease;
-                SetAI(PET_FLYING);
-                c->AttackTime           = 0;
-                c->LastAttackEffectTime = -1;
-            }
-            break;
-
-        default:
-            break;
+        EmitSpiritLunge(c, o, b, *owner, target != nullptr);
+        return;
     }
+    if (o->AI != PET_ATTACK_MAGIC)
+        return;
+    if (c->AttackTime < 15)
+    {
+        EmitSpiritCharge(o, b);
+        return;
+    }
+    if (target && c->TargetCharacter == m_targetLease.Index())
+        EmitMagicImpactEffect(*o, *b, target->Object);
+    SetAI(PET_FLYING);
+    c->AttackTime = 0;
+    c->LastAttackEffectTime = -1;
 }

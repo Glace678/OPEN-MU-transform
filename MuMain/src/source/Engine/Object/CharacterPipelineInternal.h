@@ -32,3 +32,7 @@ namespace Engine::Characters::Actions
 void SetNonPlayerBasicAttack(CHARACTER* character, OBJECT* object);
 void PlayBasicAttackSound(CHARACTER* character, OBJECT* object);
 }
+
+void StepLinkObjectVisuals(float x, float y, float z, CHARACTER* character, PART_t* part, int modelType,
+                           int level, int option1, bool link, bool translate, bool rightHandItem = true);
+void StepGradeObjectVisuals(CHARACTER* character);

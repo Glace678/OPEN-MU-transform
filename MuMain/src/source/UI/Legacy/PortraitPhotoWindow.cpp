@@ -662,11 +662,8 @@ void CUIPhotoViewer::SetClass(CLASS_TYPE byClass)
 {
     if (m_bIsInitialized == FALSE)
         return;
-    CHARACTER* c            = CharactersClient;
-    CharactersClient        = &m_PhotoChar;
-    CharactersClient->Class = byClass;
-    SetChangeClass(CharactersClient);
-    CharactersClient = c;
+    m_PhotoChar.Class = byClass;
+    SetChangeClass(&m_PhotoChar);
 }
 
 void CUIPhotoViewer::SetEquipmentPacket(BYTE* pbyEquip)
