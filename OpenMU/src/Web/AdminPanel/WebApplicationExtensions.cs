@@ -30,6 +30,9 @@ using MUnique.OpenMU.Web.Shared.Services;
 /// </summary>
 public static class WebApplicationExtensions
 {
+    /// <summary>The service key for the panel's host-owned log file provider.</summary>
+    internal const string LogFileProviderServiceKey = "OpenMU.AdminPanel.LogFiles";
+
     private const string LogDirectoryEnvironmentVariable = "OPENMU_LOG_DIRECTORY";
 
     /// <summary>
@@ -91,6 +94,7 @@ public static class WebApplicationExtensions
         services.AddScoped<CreationPanelService>();
 
         services.AddAdminPanelAuth(builder.Configuration);
+        services.AddAdminLogFiles();
         services.AddSingleton<MobileGmService>();
         services.AddAccountSelfServiceGuard();
 
@@ -151,13 +155,7 @@ public static class WebApplicationExtensions
         app.UseRateLimiter();
         app.UseAdminPanelAuth();
 
-        // The log files may contain sensitive information, so they are only served to authorized users.
-        app.UseAuthorizedPath("/logs");
-        app.UseStaticFiles(new StaticFileOptions
-        {
-            FileProvider = CreateLogFileProvider(),
-            RequestPath = "/logs",
-        });
+        app.UseAdminLogFiles();
 
         app.UseAntiforgery();
 
@@ -175,6 +173,28 @@ public static class WebApplicationExtensions
 
         return app;
     }
+
+    /// <summary>Serves the same host-owned log files as the administrator's log viewer.</summary>
+    /// <param name="app">The application builder, after authentication has been configured.</param>
+    /// <returns>The application builder.</returns>
+    public static IApplicationBuilder UseAdminLogFiles(this IApplicationBuilder app)
+    {
+        const string requestPath = "/logs";
+        var provider = app.ApplicationServices.GetRequiredKeyedService<PhysicalFileProvider>(LogFileProviderServiceKey);
+        app.UseAuthorizedPath(requestPath);
+        return app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = provider,
+            RequestPath = requestPath,
+        });
+    }
+
+    /// <summary>Registers the same startup log directory for both downloads and the Blazor circuit.</summary>
+    /// <param name="services">The host's service collection.</param>
+    internal static void AddAdminLogFiles(this IServiceCollection services)
+        => services.AddKeyedSingleton<PhysicalFileProvider>(
+            LogFileProviderServiceKey,
+            static (_, _) => CreateLogFileProvider());
 
     /// <summary>Configures safe forwarded-header processing for AdminPanel hosts.</summary>
     /// <param name="options">The forwarded headers options.</param>

@@ -2,10 +2,8 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
-using System.IO;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.FileProviders;
 using MUnique.OpenMU.AdminPanel.Host;
 using MUnique.OpenMU.Dapr.Common;
 using MUnique.OpenMU.Interfaces;
@@ -56,18 +54,7 @@ app.UseRequestLocalization();
 app.UseRateLimiter();
 app.UseAdminPanelAuth();
 
-// The log files may contain sensitive information, so they are only served to authorized users.
-var configuredLogDirectory = Environment.GetEnvironmentVariable("OPENMU_LOG_DIRECTORY");
-var logDirectory = string.IsNullOrWhiteSpace(configuredLogDirectory)
-    ? Path.Combine(Directory.GetCurrentDirectory(), "logs")
-    : Path.GetFullPath(configuredLogDirectory, Directory.GetCurrentDirectory());
-Directory.CreateDirectory(logDirectory);
-app.UseAuthorizedPath("/logs");
-app.UseStaticFiles(new StaticFileOptions
-{
-    FileProvider = new PhysicalFileProvider(logDirectory),
-    RequestPath = "/logs",
-});
+app.UseAdminLogFiles();
 
 app.UseAntiforgery();
 app.MapStaticAssets();
