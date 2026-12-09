@@ -39,6 +39,7 @@
 #include "PacketDomainHandlers.h"
 #include "PacketRoutes.h"
 #include "PacketFrameView.h"
+#include "PacketRouteBounds.h"
 
 MASTER_LEVEL_VALUE Master_Level_Data;
 
@@ -433,6 +434,8 @@ void DispatchCheckedPacket(const PacketDispatchContext& p, BYTE subcode)
 
     const auto legacySub = Routes::UsesShortLayout(p.code) ? p.bytes[3] : subcode;
     const auto slot = Routes::Resolve(p.code, subcode, legacySub);
+    if (!Network::Server::RouteBounds::CanEnter(slot, p.view.size()))
+        return;
     if (const auto handler = Handlers[static_cast<std::size_t>(slot)])
         handler(p);
 }

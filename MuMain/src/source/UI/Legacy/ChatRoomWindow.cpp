@@ -131,6 +131,7 @@ void TranslateChattingProtocol(DWORD dwWindowUIID, const BYTE* ReceiveBuffer, in
 
 void CUIChatWindow::HandlePacketS(int32_t handle, const BYTE* ReceiveBuffer, int32_t Size)
 {
+    // Connection invokes this only from the main-loop callback drain. All UI-map mutations share that thread.
     auto it = ConnectionHandleToWindowUuid.find(handle);
     if (it != ConnectionHandleToWindowUuid.end() && it->second != 0)
     {
@@ -161,7 +162,8 @@ void CUIChatWindow::DisconnectToChatServer()
 {
     if (_connection != nullptr)
     {
-        ConnectionHandleToWindowUuid.erase(_connection->GetHandle());
+        const auto window = GetUIID();
+        std::erase_if(ConnectionHandleToWindowUuid, [window](const auto& entry) { return entry.second == window; });
         if (_connection->IsConnected())
         {
             _connection->ToChatServer()->SendLeaveChatRoom();

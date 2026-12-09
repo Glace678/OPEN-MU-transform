@@ -1,6 +1,6 @@
-//////////////////////////////////////////////////////////////////////
-// ShadowVolume.cpp: implementation of the CShadowVolume class.
-//////////////////////////////////////////////////////////////////////
+// 职责：从受检三角形生成发丝轮廓边，并守住变换数组的索引范围。
+// 入口：CSideHair::Create / Render；协作者：BMD 运行时网格与已变换顶点。
+// 不变量：缺失邻接作为边界处理，不将磁盘光照数据当作邻接索引。
 
 #include "stdafx.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
@@ -30,51 +30,76 @@ void CShadowVolume::Clear(void)
     m_pEdges    = NULL;
 }
 
-void CShadowVolume::AddEdgeFast(short nV1, short nV2, short nMesh, int iTriangle, int Edge, Triangle_t* pTriangles)
+namespace
 {
-    Triangle_t* pTriangle         = &pTriangles[iTriangle];
-    short       EdgeTriangleIndex = pTriangle->EdgeTriangleIndex[Edge];
-    if (EdgeTriangleIndex == -1 || pTriangles[EdgeTriangleIndex].Front == false)
+bool HasSilhouetteCorners(const Triangle_t& triangle, const Mesh_t& mesh)
+{
+    for (int corner = 0; corner < 3; ++corner)
     {
-        m_pEdges[m_iNumEdge].m_nVertexIndex[0] = nV1;
-        m_pEdges[m_iNumEdge].m_nVertexIndex[1] = nV2;
-        m_pEdges[m_iNumEdge].m_nMesh           = nMesh;
-        m_pEdges[m_iNumEdge].m_nNormalIndex[0] = pTriangle->NormalIndex[Edge];
-        m_pEdges[m_iNumEdge].m_nNormalIndex[1] = pTriangle->NormalIndex[(Edge + 1) % 3];
-        m_iNumEdge++;
+        if (triangle.VertexIndex[corner] < 0 || triangle.VertexIndex[corner] >= mesh.NumVertices ||
+            triangle.NormalIndex[corner] < 0 || triangle.NormalIndex[corner] >= mesh.NumNormals)
+            return false;
     }
+    return true;
+}
+}
+
+bool CShadowVolume::IsAddressableEdge(const St_Edges& edge)
+{
+    return edge.m_nMesh >= 0 && edge.m_nMesh < MAX_MESH &&
+           edge.m_nVertexIndex[0] >= 0 && edge.m_nVertexIndex[0] < MAX_VERTICES &&
+           edge.m_nVertexIndex[1] >= 0 && edge.m_nVertexIndex[1] < MAX_VERTICES &&
+           edge.m_nNormalIndex[0] >= 0 && edge.m_nNormalIndex[0] < MAX_VERTICES &&
+           edge.m_nNormalIndex[1] >= 0 && edge.m_nNormalIndex[1] < MAX_VERTICES;
+}
+
+void CShadowVolume::AddEdgeFast(short nV1, short nV2, short nMesh, int iTriangle, int edge,
+                               Triangle_t* triangles, short triangleCount)
+{
+    constexpr int EdgesPerTriangle = 3;
+    if (!m_pEdges || !triangles || iTriangle < 0 || iTriangle >= triangleCount ||
+        edge < 0 || edge >= EdgesPerTriangle || m_iNumEdge >= triangleCount * EdgesPerTriangle)
+        return;
+    const auto& triangle = triangles[iTriangle];
+    const short neighbour = triangle.EdgeTriangleIndex[edge];
+    // Missing or invalid adjacency is a boundary edge, never an array subscript.
+    if (neighbour >= 0 && neighbour < triangleCount && triangles[neighbour].Front)
+        return;
+    auto& result = m_pEdges[m_iNumEdge++];
+    result.m_nVertexIndex[0] = nV1;
+    result.m_nVertexIndex[1] = nV2;
+    result.m_nMesh = nMesh;
+    result.m_nNormalIndex[0] = triangle.NormalIndex[edge];
+    result.m_nNormalIndex[1] = triangle.NormalIndex[(edge + 1) % EdgesPerTriangle];
 }
 
 void CShadowVolume::DeterminateSilhouette(short nMesh, vec3_t ppVertexTransformed[MAX_MESH][MAX_VERTICES],
-                                          short nNumTriangles, Triangle_t* pTriangles, bool Tga)
+                                         const Mesh_t& mesh)
 {
-    for (int iTriangle = 0; iTriangle < nNumTriangles; ++iTriangle)
+    if (nMesh < 0 || nMesh >= MAX_MESH || !ppVertexTransformed || !m_pEdges || !mesh.Triangles ||
+        mesh.NumTriangles <= 0 || mesh.NumVertices <= 0 || mesh.NumVertices > MAX_VERTICES ||
+        mesh.NumNormals <= 0 || mesh.NumNormals > MAX_VERTICES)
+        return;
+    for (int index = 0; index < mesh.NumTriangles; ++index)
     {
-        Triangle_t* pTriangle     = &pTriangles[iTriangle];
-        short*      pnVertexIndex = pTriangle->VertexIndex;
-
-        vec3_t* pVertex[3];
-        pVertex[0] = &ppVertexTransformed[nMesh][pnVertexIndex[0]];
-        pVertex[1] = &ppVertexTransformed[nMesh][pnVertexIndex[1]];
-        pVertex[2] = &ppVertexTransformed[nMesh][pnVertexIndex[2]];
-        vec3_t Normal;
-        FaceNormalize(*pVertex[0], *pVertex[1], *pVertex[2], Normal);
-        if (DotProduct(Normal, m_vLight) <= 0.f)
-            pTriangle->Front = true;
-        else
-            pTriangle->Front = false;
+        auto& triangle = mesh.Triangles[index];
+        triangle.Front = false;
+        if (!HasSilhouetteCorners(triangle, mesh))
+            continue;
+        auto& first = ppVertexTransformed[nMesh][triangle.VertexIndex[0]];
+        auto& second = ppVertexTransformed[nMesh][triangle.VertexIndex[1]];
+        auto& third = ppVertexTransformed[nMesh][triangle.VertexIndex[2]];
+        vec3_t normal;
+        FaceNormalize(first, second, third, normal);
+        triangle.Front = DotProduct(normal, m_vLight) <= 0.f;
     }
-
-    for (int iTriangle = 0; iTriangle < nNumTriangles; ++iTriangle)
+    for (int index = 0; index < mesh.NumTriangles; ++index)
     {
-        Triangle_t* pTriangle = &pTriangles[iTriangle];
-
-        if (pTriangle->Front)
-        {
-            short* pnVertexIndex = pTriangle->VertexIndex;
-            AddEdgeFast(pnVertexIndex[0], pnVertexIndex[1], nMesh, iTriangle, 0, pTriangles);
-            AddEdgeFast(pnVertexIndex[1], pnVertexIndex[2], nMesh, iTriangle, 1, pTriangles);
-            AddEdgeFast(pnVertexIndex[2], pnVertexIndex[0], nMesh, iTriangle, 2, pTriangles);
-        }
+        const auto& triangle = mesh.Triangles[index];
+        if (!triangle.Front)
+            continue;
+        for (int edge = 0; edge < 3; ++edge)
+            AddEdgeFast(triangle.VertexIndex[edge], triangle.VertexIndex[(edge + 1) % 3], nMesh,
+                        index, edge, mesh.Triangles, mesh.NumTriangles);
     }
 }

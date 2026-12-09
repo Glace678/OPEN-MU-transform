@@ -391,6 +391,7 @@ void BMDMeshShader::Create()
 void BMDMeshShader::Destroy()
 {
     DestroyGL();
+    m_CreateFailed = false;
 }
 
 void BMDMeshShader::Bind(int renderMode, float waveOffsetU, float waveOffsetV, GLuint texID, const float mvp[16],
@@ -412,16 +413,18 @@ void BMDMeshShader::Unbind()
 
 void BMDMeshShader::CreateGL()
 {
-    if (m_Program != 0)
+    if (m_Program != 0 || m_CreateFailed)
         return;
     if (!LoadGLShaderFunctions() || !fn_glGetUniformBlockIndex || !fn_glUniformBlockBinding)
         return;
 
+    m_CreateFailed = true;
     if (!CompileAndLinkProgram())
         return;
     if (!BindUniformBlocks())
         return;
     InitializeUniforms();
+    m_CreateFailed = false;
 }
 
 bool BMDMeshShader::CompileAndLinkProgram()
@@ -435,9 +438,10 @@ bool BMDMeshShader::CompileAndLinkProgram()
     fn_glGetShaderiv(m_VertShader, GL_COMPILE_STATUS, &compiled);
     if (!compiled)
     {
-        char infoLog[512];
+        char infoLog[512]{};
         if (fn_glGetShaderInfoLog)
             fn_glGetShaderInfoLog(m_VertShader, 512, nullptr, infoLog);
+        infoLog[std::size(infoLog) - 1] = '\0';
         SDL_Log("[BMDMeshShader] Vertex compilation error: %s", infoLog);
         fn_glDeleteShader(m_VertShader);
         m_VertShader = 0;
@@ -452,9 +456,10 @@ bool BMDMeshShader::CompileAndLinkProgram()
     fn_glGetShaderiv(m_FragShader, GL_COMPILE_STATUS, &compiled);
     if (!compiled)
     {
-        char infoLog[512];
+        char infoLog[512]{};
         if (fn_glGetShaderInfoLog)
             fn_glGetShaderInfoLog(m_FragShader, 512, nullptr, infoLog);
+        infoLog[std::size(infoLog) - 1] = '\0';
         SDL_Log("[BMDMeshShader] Fragment compilation error: %s", infoLog);
         fn_glDeleteShader(m_VertShader);
         fn_glDeleteShader(m_FragShader);
@@ -472,9 +477,10 @@ bool BMDMeshShader::CompileAndLinkProgram()
     fn_glGetProgramiv(m_Program, GL_LINK_STATUS, &linked);
     if (!linked)
     {
-        char infoLog[512];
+        char infoLog[512]{};
         if (fn_glGetProgramInfoLog)
             fn_glGetProgramInfoLog(m_Program, 512, nullptr, infoLog);
+        infoLog[std::size(infoLog) - 1] = '\0';
         SDL_Log("[BMDMeshShader] Program link error: %s", infoLog);
         fn_glDeleteProgram(m_Program);
         InvalidateProgramCache();

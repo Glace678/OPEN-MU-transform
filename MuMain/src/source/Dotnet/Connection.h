@@ -8,6 +8,8 @@
 #include "PacketFunctions_ConnectServer.h"
 #include "PacketFunctions_ClientToServer.h"
 
+#include "Network/QueuedPacketCallbacks.h"
+
 #include <atomic>
 #include <cwchar>
 
@@ -164,11 +166,10 @@ private:
     PacketFunctions_ClientToServer* _gameServer    = {};
 
     std::atomic<int32_t> _handle{0};
-    void (*_packetHandler)(int32_t, const BYTE*, int32_t) = nullptr;
 
     int32_t _inboxHandle = 0; // immutable once the receive loop is published
     void OnDisconnected();
-    void OnPacketReceived(const BYTE* data, const int32_t length);
+    Network::QueuedPacketCallbacks::SessionPtr _callbackInbox;
 
 public:
     struct GameInbox {};
@@ -183,6 +184,8 @@ private:
 public:
     ~Connection();
 
+    // Called once by the main loop; both game and auxiliary connection handlers run there.
+    static void DrainIncomingPackets(void (*processor)(const BYTE*, int32_t));
     bool IsConnected();
     void Send(const BYTE* data, const int32_t length);
     void Close();

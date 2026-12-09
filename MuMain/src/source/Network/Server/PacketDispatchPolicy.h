@@ -244,8 +244,8 @@ inline constexpr int ExpectedPacketMinSize(bool isC1C3, std::uint8_t headCode, s
         case 0x0D:  // Notice
             return baseHeader + 1;
 
-        case 0x11:  // ObjectHitExtended (16 bytes C1); the handler always casts the extended layout
-            return 16 + headerDelta;
+        case 0x11:  // ObjectHit (10 bytes) and ObjectHitExtended (16 bytes), decoded by actual layout.
+            return 10 + headerDelta;
         case 0x15:  // Position (5 bytes C1)
             return 5 + headerDelta;
         case 0x16:  // Die character (7 bytes C1)
@@ -336,8 +336,8 @@ inline constexpr int ExpectedPacketMinSize(bool isC1C3, std::uint8_t headCode, s
             return 7 + headerDelta;
         case 0x92:  // fixed layout, see docs/Packets
             return 4 + headerDelta;
-        case 0x94:  // fixed layout, see docs/Packets
-            return 11 + headerDelta;
+        case 0x94:  // mandatory event-chip type/count; optional legacy number array is span-checked.
+            return 8 + headerDelta;
         case 0x9A:  // fixed layout, see docs/Packets
             return 4 + headerDelta;
         case 0xA0:  // fixed layout, see docs/Packets

@@ -1,0 +1,564 @@
+// Explicit entry for every route. Field ends exclude native trailing padding.
+// Native expressions are compiler-checked in PacketRouteBoundsNative.cpp; no fallback raw route is allowed.
+MU_ROUTE_CHECKED(ReceiveChat)
+MU_ROUTE_CHECKED(ReceiveChatKey)
+MU_ROUTE_CHECKED(ReceiveChatWhisper)
+MU_ROUTE_FIELD(ReceiveCheckSumRequest, 6,
+    LPPHEADER_DEFAULT_WORD, Value)
+MU_ROUTE_FIELD(ReceiveSkillStatus, 7,
+    LPPMSG_VIEWSKILLSTATE, BuffIndex)
+MU_ROUTE_FIELD(DebugWorldEvent, 5,
+    LPPHEADER_EVENT, m_byNumber)
+MU_ROUTE_FIELD(ReceiveChatWhisperResult, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_CHECKED(ReceiveNotice)
+MU_ROUTE_FIELD(ReceiveWeather, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_FIELD(ReceiveAttackDamageExtended, 10,
+    LPPRECEIVE_ATTACK, ShieldDamageL)
+MU_ROUTE_CHECKED(DebugViewportPlayers)
+MU_ROUTE_CHECKED(ReceiveCreateMonsterViewport)
+MU_ROUTE_CHECKED(ReceiveDeleteCharacterViewport)
+MU_ROUTE_FIELD(ReceiveMovePosition, 7,
+    LPPRECEIVE_MOVE_POSITION, PositionY)
+MU_ROUTE_FIELD(DeathExperience, 9,
+    LPPRECEIVE_DIE, DamageL)
+MU_ROUTE_FIELD(ReceiveDie, 9,
+    LPPHEADER_DEFAULT_DIE, TKeyL)
+MU_ROUTE_FIELD(ReceiveAction, 9,
+    LPPRECEIVE_ACTION, TargetKeyL)
+MU_ROUTE_FIELD(ReceiveMagic, 9,
+    LPPRECEIVE_MAGIC, TargetKeyL)
+MU_ROUTE_FIELD(ReceiveMagicPosition, 10,
+    LPPRECEIVE_MAGIC_POSITIONS, Count)
+MU_ROUTE_FIELD(ReceiveMagicFinish, 6,
+    LPPHEADER_DEFAULT_VALUE_KEY, KeyL)
+MU_ROUTE_FIELD(DebugTeleport, 10,
+    LPPRECEIVE_TELEPORT_POSITION, Angle)
+MU_ROUTE_FIELD(ReceiveMagicContinue, 10,
+    LPPRECEIVE_MAGIC_CONTINUE, Angle)
+MU_ROUTE_CHECKED(ReceiveCreateSummonViewport)
+MU_ROUTE_CHECKED(ReceiveCreateItemViewportExtended)
+MU_ROUTE_CHECKED(ReceiveDeleteItemViewport)
+MU_ROUTE_CHECKED(ReceiveGetItem)
+MU_ROUTE_FIELD(ReceiveDropItem, 5,
+    LPPHEADER_DEFAULT_KEY, KeyL)
+MU_ROUTE_CHECKED(DebugEquipment)
+MU_ROUTE_CHECKED(ReceiveChangePlayer)
+MU_ROUTE_CHECKED(ReceiveStatsExtended)
+MU_ROUTE_FIELD(ReceiveDeleteInventory, 5,
+    LPPHEADER_DEFAULT_SUBCODE, Value)
+MU_ROUTE_FIELD(ReceiveHelperItem, 6,
+    LPPRECEIVE_HELPER_ITEM, Time)
+MU_ROUTE_FIELD(DebugItemDurability, 6,
+    LPPHEADER_DEFAULT_VALUE_KEY, KeyL)
+MU_ROUTE_FIELD(ReceiveUseStateItem, 7,
+    LPPMSG_USE_STAT_FRUIT, btFruitType)
+MU_ROUTE_FIELD(ReceiveBuffState, 17,
+    LPPMSG_ITEMEFFECTCANCEL, byBuffType)
+MU_ROUTE_CHECKED(ReceiveCreateMoney)
+MU_ROUTE_FIELD(ReceiveTalk, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_CHECKED(ReceiveTradeInventoryExtended)
+MU_ROUTE_CHECKED(ReceiveBuyExtended)
+MU_ROUTE_FIELD(ReceiveSell, 8,
+    LPPRECEIVE_GOLD, Gold)
+MU_ROUTE_FIELD(ReceiveRepair, 8,
+    LPPRECEIVE_REPAIR_GOLD, Gold)
+MU_ROUTE_PREFIX(ReceiveTrade, 13,
+    LPPCHATING, ChatText)
+MU_ROUTE_FIELD(ReceiveTradeResult, 20,
+    LPPTRADE, GuildKey)
+MU_ROUTE_FIELD(ReceiveTradeYourInventoryDelete, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_CHECKED(ReceiveTradeYourInventoryExtended)
+MU_ROUTE_FIELD(ReceiveTradeMyGold, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_FIELD(ReceiveTradeYourGold, 8,
+    LPPHEADER_DEFAULT_DWORD, Value)
+MU_ROUTE_FIELD(ReceiveTradeYourResult, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_FIELD(ReceiveTradeExit, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_CHECKED(ReceiveCreateShopTitleViewport)
+MU_ROUTE_FIELD(ReceiveSetPriceResult, 6,
+    LPPSHOPSETPRICE_RESULTINFO, byItemPos)
+MU_ROUTE_FIELD(ReceiveCreatePersonalShop, 5,
+    LPCREATEPSHOP_RESULSTINFO, byResult)
+MU_ROUTE_FIELD(ReceiveDestroyPersonalShop, 7,
+    LPDESTROYPSHOP_RESULTINFO, byIndexL)
+MU_ROUTE_CHECKED(ReceivePersonalShopItemList)
+MU_ROUTE_CHECKED(ReceivePurchaseItem)
+MU_ROUTE_FIELD(NotifySoldItem, 15,
+    LPSOLDITEM_RESULTINFO, szId)
+MU_ROUTE_FIELD(ReceiveShopTitleChange, 52,
+    LPPSHOPTITLE_CHANGEINFO, szId)
+MU_ROUTE_PAYLOAD_FREE(NotifyClosePersonalShop)
+MU_ROUTE_CHECKED(ReceiveRefreshItemList)
+MU_ROUTE_FIELD(ReceiveParty, 5,
+    LPPHEADER_DEFAULT_KEY, KeyL)
+MU_ROUTE_FIELD(ReceivePartyResult, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_CHECKED(ReceivePartyList)
+MU_ROUTE_PAYLOAD_FREE(ReceivePartyLeave)
+MU_ROUTE_CHECKED(ReceivePartyInfo)
+MU_ROUTE_CHECKED(ReceiveCreateTransformViewport)
+MU_ROUTE_CHECKED(ReceiveSetAttribute)
+MU_ROUTE_FIELD(ReceivePartyGetItem, 13,
+    LPPRECEIVE_GETITEMINFO_FOR_PARTY, ItemLevel)
+MU_ROUTE_FIELD(ReceiveDisplayEffectViewport, 6,
+    LPDISPLAYEREFFECT_NOTIFYINFO, byType)
+MU_ROUTE_FIELD(ReceiveStraightAttack, 9,
+    LPPRECEIVE_STRAIGHTATTACK, TargetKeyL)
+MU_ROUTE_FIELD(ReceiveDarkside, 16,
+    LPPRECEIVE_DARKSIDE_INDEX, TargerIndex)
+MU_ROUTE_FIELD(ReceiveGuild, 5,
+    LPPHEADER_DEFAULT_KEY, KeyL)
+MU_ROUTE_FIELD(ReceiveGuildResult, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_CHECKED(ReceiveGuildList)
+MU_ROUTE_FIELD(ReceiveGuildLeave, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_PAYLOAD_FREE(ReceiveCreateGuildInterface)
+MU_ROUTE_PAYLOAD_FREE(ReceiveCreateGuildMasterInterface)
+MU_ROUTE_FIELD(ReceiveCreateGuildResult, 5,
+    LPPMSG_GUILD_CREATE_RESULT, GuildType)
+MU_ROUTE_FIELD(ReceiveDeleteGuildViewport, 5,
+    LPPHEADER_DEFAULT_KEY, KeyL)
+MU_ROUTE_FIELD(ReceiveDeclareWarResult, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_FIELD(ReceiveDeclareWar, 12,
+    LPPRECEIVE_WAR, Type)
+MU_ROUTE_FIELD(ReceiveGuildBeginWar, 13,
+    LPPRECEIVE_WAR, Team)
+MU_ROUTE_FIELD(ReceiveGuildEndWar, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_FIELD(ReceiveGuildWarScore, 6,
+    LPPRECEIVE_WAR_SCORE, Type)
+MU_ROUTE_CHECKED(ReceiveGuildIDViewport)
+MU_ROUTE_FIELD(ReceiveGuildInfo, 57,
+    LPPPRECEIVE_GUILDINFO, Mark)
+MU_ROUTE_CHECKED(ReceiveUnionViewportNotify)
+MU_ROUTE_CHECKED(ReceivePreviewPort)
+MU_ROUTE_FIELD(ReceiveMonsterSkill, 10,
+    LPPRECEIVE_MONSTERSKILL, TargetKey)
+MU_ROUTE_PAYLOAD_FREE(ReceivePing)
+MU_ROUTE_FIELD(ReceiveStorageGold, 12,
+    LPPRECEIVE_STORAGE_GOLD, Gold)
+MU_ROUTE_PAYLOAD_FREE(ReceiveStorageExit)
+MU_ROUTE_FIELD(ReceiveStorageStatus, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_CHECKED(ReceiveMixExtended)
+MU_ROUTE_PAYLOAD_FREE(ReceiveMixExit)
+MU_ROUTE_FIELD(ReceiveMoveMapChecksum, 8,
+    LPPMSG_MAPMOVE_CHECKSUM, dwKeyValue)
+MU_ROUTE_FIELD(ReceiveRequestMoveMap, 5,
+    LPPMSG_ANS_MAPMOVE, btResult)
+MU_ROUTE_FIELD(ReceiveMoveToDevilSquareResult, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_FIELD(ReceiveEventZoneOpenTime, 7,
+    LPPHEADER_MATCH_OPEN_VALUE, KeyL)
+MU_ROUTE_FIELD(ReceiveDevilSquareCountDown, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_CHECKED(ReceiveDevilSquareRank)
+MU_ROUTE_CHECKED(ReceiveEventChipInfomation)
+MU_ROUTE_FIELD(ReceiveEventChip, 8,
+    LPPRECEIVE_EVENT_CHIP, m_unChipCount)
+MU_ROUTE_FIELD(ReceiveMutoNumber, 10,
+    LPPRECEIVE_MUTONUMBER, m_shMutoNum)
+MU_ROUTE_FIELD(ReceiveServerImmigration, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_FIELD(ReceiveMoveToEventMatchResult, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_FIELD(ReceiveMatchGameCommand, 13,
+    LPPRECEIVE_MATCH_GAME_STATE, m_byItemType)
+MU_ROUTE_FIELD(ReceiveScratchResult, 68,
+    LPPRECEIVE_SCRATCH_TICKET_EVENT, m_strGiftName)
+MU_ROUTE_FIELD(ReceivePlaySoundEffect, 6,
+    LPPRECEIVE_PLAY_SOUND_EFFECT, wEffectNum)
+MU_ROUTE_FIELD(ReceiveEventCount, 5,
+    LPPRECEIVE_EVENT_COUNT, m_wLeftEnterCount)
+MU_ROUTE_FIELD(ReceiveQuestHistory, 54,
+    LPPRECEIVE_QUEST_HISTORY, m_byQuest)
+MU_ROUTE_FIELD(ReceiveQuestState, 5,
+    LPPRECEIVE_QUEST_STATE, m_byState)
+MU_ROUTE_FIELD(ReceiveQuestResult, 6,
+    LPPRECEIVE_QUEST_RESULT, m_byState)
+MU_ROUTE_FIELD(ReceiveQuestPrize, 7,
+    LPPRECEIVE_QUEST_REPARATION, m_byNumber)
+MU_ROUTE_FIELD(ReceiveQuestMonKillInfo, 48,
+    LPPMSG_ANS_QUEST_MONKILL_INFO, anKillCountInfo)
+MU_ROUTE_FIELD(ReceivePetCommand, 7,
+    LPPRECEIVE_PET_COMMAND, m_byKeyL)
+MU_ROUTE_FIELD(ReceivePetAttack, 9,
+    LPPRECEIVE_PET_ATTACK, m_byTKeyL)
+MU_ROUTE_FIELD(ReceivePetInfo, 13,
+    LPPRECEIVE_PET_INFO, m_byLife)
+MU_ROUTE_FIELD(ReceiveDuelStart, 17,
+    LPPMSG_ANS_DUEL_INVITE, szID)
+MU_ROUTE_FIELD(ReceiveDuelRequest, 16,
+    LPPMSG_REQ_DUEL_ANSWER, szID)
+MU_ROUTE_FIELD(ReceiveDuelEnd, 17,
+    LPPMSG_ANS_DUEL_EXIT, szID)
+MU_ROUTE_FIELD(ReceiveDuelScore, 10,
+    LPPMSG_DUEL_SCORE_BROADCAST, btDuelScore2)
+MU_ROUTE_FIELD(ReceiveDuelHP, 12,
+    LPPMSG_DUEL_HP_BROADCAST, btShield2)
+MU_ROUTE_FIELD(ReceiveDuelChannelList, 92,
+    LPPMSG_ANS_DUEL_CHANNELLIST, channel)
+MU_ROUTE_FIELD(ReceiveDuelWatchRequestReply, 30,
+    LPPMSG_ANS_DUEL_JOINCNANNEL, bIndexL2)
+MU_ROUTE_FIELD(ReceiveDuelWatcherJoin, 14,
+    LPPMSG_DUEL_JOINCNANNEL_BROADCAST, szID)
+MU_ROUTE_FIELD(ReceiveDuelWatchEnd, 5,
+    LPPMSG_ANS_DUEL_LEAVECNANNEL, nResult)
+MU_ROUTE_FIELD(ReceiveDuelWatcherQuit, 14,
+    LPPMSG_DUEL_LEAVECNANNEL_BROADCAST, szID)
+MU_ROUTE_CHECKED(ReceiveDuelWatcherList)
+MU_ROUTE_FIELD(ReceiveDuelResult, 24,
+    LPPMSG_DUEL_RESULT_BROADCAST, szLoser)
+MU_ROUTE_CHECKED(ReceiveDuelRound)
+MU_ROUTE_CHECKED(ReceiveMuHelperConfigurationData)
+MU_ROUTE_FIELD(ReceiveMoveToEventMatchResult2, 5,
+    LPPWHEADER_DEFAULT_WORD, Value)
+MU_ROUTE_FIELD(ReceiveChangeMapServerInfo, 40,
+    LPPHEADER_MAP_CHANGESERVER_INFO, m_vSvrInfo)
+MU_ROUTE_FIELD(ReceiveChangeMapServerResult, 4,
+    LPPHEADER_DEFAULT, Value)
+MU_ROUTE_FIELD(ReceiveBCStatus, 46,
+    LPPMSG_ANS_CASTLESIEGESTATE, btStateLeftSec4)
+MU_ROUTE_FIELD(ReceiveBCReg, 13,
+    LPPMSG_ANS_REGCASTLESIEGE, szGuildName)
+MU_ROUTE_FIELD(ReceiveBCGiveUp, 14,
+    LPPMSG_ANS_GIVEUPCASTLESIEGE, szGuildName)
+MU_ROUTE_FIELD(ReceiveBCRegInfo, 19,
+    LPPMSG_ANS_GUILDREGINFO, btRegRank)
+MU_ROUTE_FIELD(ReceiveBCRegMark, 17,
+    LPPMSG_ANS_REGGUILDMARK, btGuildMark4)
+MU_ROUTE_CHECKED(ReceiveBCNPCBuy)
+MU_ROUTE_CHECKED(ReceiveBCNPCRepair)
+MU_ROUTE_CHECKED(ReceiveBCNPCUpgrade)
+MU_ROUTE_FIELD(ReceiveBCGetTaxInfo, 15,
+    LPPMSG_ANS_TAXMONEYINFO, btMoney8)
+MU_ROUTE_FIELD(ReceiveBCChangeTaxRate, 10,
+    LPPMSG_ANS_TAXRATECHANGE, btTaxRate4)
+MU_ROUTE_FIELD(ReceiveBCWithdraw, 13,
+    LPPMSG_ANS_MONEYDRAWOUT, btMoney8)
+MU_ROUTE_FIELD(ReceiveGateState, 7,
+    LPPRECEIVE_GATE_STATE, m_byKeyL)
+MU_ROUTE_FIELD(ReceiveGateOperator, 8,
+    LPPRECEIVE_GATE_OPERATOR, m_byKeyL)
+MU_ROUTE_FIELD(ReceiveGateCurrentState, 7,
+    LPPRECEIVE_GATE_CURRENT_STATE, m_byKeyL)
+MU_ROUTE_FIELD(ReceiveCrownSwitchState, 9,
+    LPPRECEIVE_SWITCH_PROC, m_byState)
+MU_ROUTE_CHECKED(ReceiveCrownRegist)
+MU_ROUTE_FIELD(ReceiveCrownState, 5,
+    LPPRECEIVE_CROWN_STATE, m_byCrownState)
+MU_ROUTE_FIELD(ReceiveBattleCastleStart, 5,
+    LPPRECEIVE_CROWN_STATE, m_byCrownState)
+MU_ROUTE_FIELD(ReceiveBattleCastleProcess, 13,
+    LPPRECEIVE_BC_PROCESS, m_szGuildName)
+MU_ROUTE_FIELD(ReceiveBattleCastleRegiment, 5,
+    LPPRECEIVE_CROWN_STATE, m_byCrownState)
+MU_ROUTE_FIELD(ReceiveTaxInfo, 6,
+    LPPMSG_ANS_MAPSVRTAXINFO, btTaxRate)
+MU_ROUTE_FIELD(ReceiveMapInfoResult, 5,
+    LPPRECEIVE_MAP_INFO_RESULT, m_byResult)
+MU_ROUTE_FIELD(ReceiveGuildCommand, 8,
+    LPPRECEIVE_GUILD_COMMAND, m_byCmd)
+MU_ROUTE_CHECKED(ReceiveMatchTimer)
+MU_ROUTE_FIELD(ReceiveHuntZoneEnter, 6,
+    LPPMSG_CSHUNTZONEENTER, m_byHuntZoneEnter)
+MU_ROUTE_FIELD(ReceiveBattleCasleSwitchInfo, 27,
+    LPRECEIVE_CROWN_SWITCH_INFO, m_szUserName)
+MU_ROUTE_CHECKED(ReceiveBCNPCList)
+MU_ROUTE_CHECKED(ReceiveBCDeclareGuildList)
+MU_ROUTE_CHECKED(ReceiveBCGuildList)
+MU_ROUTE_CHECKED(ReceiveGuildMemberLocation)
+MU_ROUTE_FIELD(ReceiveCatapultState, 8,
+    LPPRECEIVE_CATAPULT_STATE, m_byKeyL)
+MU_ROUTE_FIELD(ReceiveCatapultFire, 10,
+    LPPRECEIVE_WEAPON_FIRE, m_byTargetY)
+MU_ROUTE_FIELD(ReceiveCatapultFireToMe, 7,
+    LPPRECEIVE_BOMBING_ALERT, m_byTargetY)
+MU_ROUTE_CHECKED(ReservedSiegeDamage)
+MU_ROUTE_FIELD(ReceiveKillCount, 5,
+    LPPWHEADER_DEFAULT_WORD, Value)
+MU_ROUTE_CHECKED(ReservedKillCount)
+MU_ROUTE_FIELD(ReceiveBuildTime, 7,
+    LPPRECEIVE_MONSTER_BUILD_TIME, m_byBuildTime)
+MU_ROUTE_FIELD(ReceiveCastleGuildMark, 36,
+    LPPRECEIVE_CASTLE_FLAG, m_byGuildMark)
+MU_ROUTE_CHECKED(ReceiveCastleHuntZoneInfo)
+MU_ROUTE_FIELD(ReceiveCastleHuntZoneResult, 5,
+    LPPRECEVIE_CASTLE_HUNTZONE_RESULT, m_byResult)
+MU_ROUTE_FIELD(ReceiveSkillCount, 7,
+    LPPRECEIVE_EX_SKILL_COUNT, m_byCount)
+MU_ROUTE_CHECKED(ReceiveGuildNpcLocation)
+MU_ROUTE_FIELD(ReceiveGemMixResult, 5,
+    LPPMSG_ANS_JEWEL_MIX, m_iResult)
+MU_ROUTE_FIELD(ReceiveGemUnMixResult, 5,
+    LPPMSG_ANS_JEWEL_UNMIX, m_iResult)
+MU_ROUTE_FIELD(ReceiveCrywolfInfo, 6,
+    LPPMSG_ANS_CRYWOLF_INFO, btCrywolfState)
+MU_ROUTE_FIELD(ReceiveCrywolStateAltarfInfo, 13,
+    LPPMSG_ANS_CRYWOLF_STATE_ALTAR_INFO, btAltarState5)
+MU_ROUTE_FIELD(ReceiveCrywolfAltarContract, 8,
+    LPPPMSG_ANS_CRYWOLF_ALTAR_CONTRACT, btObjIndexL)
+MU_ROUTE_FIELD(ReceiveCrywolfLifeTime, 6,
+    LPPPMSG_ANS_CRYWOLF_LEFTTIME, btMinute)
+MU_ROUTE_FIELD(ReceiveCrywolfBossMonsterInfo, 9,
+    LPPMSG_ANS_CRYWOLF_BOSSMONSTER_INFO, btMonster2)
+MU_ROUTE_FIELD(ReceiveCrywolfPersonalRank, 12,
+    LPPMSG_ANS_CRYWOLF_PERSONAL_RANK, iGettingExp)
+MU_ROUTE_CHECKED(ReceiveCrywolfHeroList)
+MU_ROUTE_FIELD(ReceiveCrywolfBenefitPlusChaosRate, 5,
+    LPPMSG_ANS_CRYWOLF_BENEFIT_PLUS_CHAOSRATE, btPlusChaosRate)
+MU_ROUTE_FIELD(ReceiveCrywolfTankerHit, 10,
+    LPPMSG_NOTIFY_REGION_MONSTER_ATTACK, btPointY)
+MU_ROUTE_FIELD(ReceiveCursedTempleEnterResult, 5,
+    LPPMSG_RESULT_ENTER_CURSED_TEMPLE, Result)
+MU_ROUTE_FIELD(ReceiveCursedTempleInfo, 14,
+    LPPMSG_CURSED_TAMPLE_STATE, btPartyCount)
+MU_ROUTE_CHECKED(ReceiveCursedTempMagicResult)
+MU_ROUTE_FIELD(ReceiveCursedTempleEnterInfo, 10,
+    LPPMSG_CURSED_TEMPLE_USER_COUNT, btUserCount)
+MU_ROUTE_FIELD(ReceiveCursedTempleGameResult, 7,
+    LPPMSG_CURSED_TEMPLE_RESULT, btUserCount)
+MU_ROUTE_FIELD(ReceiveCursedTempSkillPoint, 5,
+    LPPMSG_CURSED_TEMPLE_SKILL_POINT, btSkillPoint)
+MU_ROUTE_FIELD(ReceiveCursedTempSkillEnd, 8,
+    LPPMSG_CURSED_TEMPLE_SKILL_END, wObjIndex)
+MU_ROUTE_FIELD(ReceiveCursedTempleHolyItemRelics, 16,
+    LPPMSG_RELICS_GET_USER, Name)
+MU_ROUTE_FIELD(ReceiveCursedTempleState, 6,
+    LPPMSG_ILLUSION_TEMPLE_STATE, btIllusionTempleState)
+MU_ROUTE_CHECKED(ReceiveChainMagic)
+MU_ROUTE_FIELD(ReceiveRegistedLuckyCoin, 8,
+    LPPMSG_ANS_GET_COIN_COUNT, nCoinCnt)
+MU_ROUTE_FIELD(ReceiveRegistLuckyCoin, 12,
+    LPPMSG_ANS_REGEIST_COIN, nCurCoinCnt)
+MU_ROUTE_FIELD(ReceiveRequestExChangeLuckyCoin, 5,
+    LPPMSG_ANS_TREADE_COIN, btResult)
+MU_ROUTE_FIELD(ReceiveEnterDoppelGangerEvent, 5,
+    LPPMSG_RESULT_ENTER_DOPPELGANGER, btResult)
+MU_ROUTE_FIELD(ReceiveDoppelGangerMonsterPosition, 5,
+    LPPMSG_DOPPELGANGER_MONSTER_POSITION, btPosIndex)
+MU_ROUTE_FIELD(ReceiveDoppelGangerState, 5,
+    LPPMSG_DOPPELGANGER_STATE, btDoppelgangerState)
+MU_ROUTE_FIELD(ReceiveDoppelGangerIcewalkerState, 6,
+    LPPMSG_DOPPELGANGER_ICEWORKER_STATE, btPosIndex)
+MU_ROUTE_CHECKED(ReceiveDoppelGangerTimePartyState)
+MU_ROUTE_FIELD(ReceiveDoppelGangerResult, 12,
+    LPPMSG_DOPPELGANGER_RESULT, dwRewardExp)
+MU_ROUTE_FIELD(ReceiveDoppelGangerMonsterGoal, 6,
+    LPPMSG_DOPPELGANGER_MONSTER_GOAL, btGoalCnt)
+#ifdef PBG_ADD_SECRETBUFF
+MU_ROUTE_FIELD(ReceiveFatigueTime, 5,
+    LPPMSG_FATIGUEPERCENTAGE, btFatiguePercentage)
+#endif
+#ifdef LJH_ADD_SYSTEM_OF_EQUIPPING_ITEM_FROM_INVENTORY
+MU_ROUTE_FIELD(ReceiveEquippingInventoryItem, 6,
+    LPPMSG_ANS_INVENTORY_EQUIPMENT_ITEM, btResult)
+#endif
+MU_ROUTE_CHECKED(ReceiveMuHelperStatusUpdate)
+MU_ROUTE_CHECKED(ReceiveFriendList)
+MU_ROUTE_FIELD(ReceiveAddFriendResult, 15,
+    LPFS_FRIEND_RESULT, Server)
+MU_ROUTE_FIELD(ReceiveRequestAcceptAddFriend, 13,
+    LPFS_ACCEPT_ADD_FRIEND_RESULT, Name)
+MU_ROUTE_FIELD(ReceiveDeleteFriendResult, 15,
+    LPFS_FRIEND_RESULT, Server)
+MU_ROUTE_FIELD(ReceiveFriendStateChange, 14,
+    LPFS_FRIEND_STATE_CHANGE, Server)
+MU_ROUTE_FIELD(ReceiveLetterSendResult, 8,
+    LPFS_SEND_LETTER_RESULT, WindowGuid)
+MU_ROUTE_CHECKED(ReceiveLetter)
+MU_ROUTE_CHECKED(LetterBody)
+MU_ROUTE_FIELD(ReceiveLetterDeleteResult, 6,
+    LPFS_LETTER_RESULT, Index)
+MU_ROUTE_FIELD(ReceiveCreateChatRoomResult, 36,
+    LPFS_CHAT_CREATE_RESULT, Result)
+MU_ROUTE_FIELD(ReceiveChatRoomInviteResult, 8,
+    LPFS_CHAT_INVITE_RESULT, WindowGuid)
+MU_ROUTE_FIELD(ReceiveKanturu3rdStateInfo, 12,
+    LPPMSG_ANS_KANTURU_STATE_INFO, iRemainTime)
+MU_ROUTE_FIELD(ReceiveKanturu3rdEnterBossMap, 5,
+    LPPMSG_ANS_ENTER_KANTURU_BOSS_MAP, btResult)
+MU_ROUTE_FIELD(ReceiveKanturu3rdCurrentState, 6,
+    LPPMSG_ANS_KANTURU_CURRENT_STATE, btCurrentDetailState)
+MU_ROUTE_FIELD(ReceiveKanturu3rdState, 6,
+    LPPMSG_ANS_KANTURU_STATE_CHANGE, btDetailState)
+MU_ROUTE_FIELD(ReceiveKanturu3rdResult, 5,
+    LPPMSG_ANS_KANTURU_BATTLE_RESULT, btResult)
+MU_ROUTE_FIELD(ReceiveKanturu3rdTimer, 8,
+    LPPMSG_ANS_KANTURU_BATTLE_SCENE_TIMELIMIT, btTimeLimit)
+MU_ROUTE_FIELD(RecevieKanturu3rdMayaSKill, 7,
+    LPPMSG_NOTIFY_KANTURU_WIDE_AREA_ATTACK, btType)
+MU_ROUTE_FIELD(RecevieKanturu3rdLeftUserandMonsterCount, 6,
+    LPPMSG_NOTIFY_KANTURU_USER_MONSTER_COUNT, btUserCount)
+MU_ROUTE_FIELD(ReceiveRaklionStateInfo, 12,
+    LPPMSG_ANS_RAKLION_STATE_INFO, iRemainTime)
+MU_ROUTE_FIELD(ReceiveRaklionCurrentState, 6,
+    LPPMSG_ANS_RAKLION_CURRENT_STATE, btCurrentDetailState)
+MU_ROUTE_FIELD(RecevieRaklionStateChange, 6,
+    LPPMSG_ANS_RAKLION_STATE_CHANGE, btDetailState)
+MU_ROUTE_FIELD(RecevieRaklionBattleResult, 5,
+    LPPMSG_ANS_RAKLION_BATTLE_RESULT, btResult)
+MU_ROUTE_FIELD(RecevieRaklionWideAreaAttack, 7,
+    LPPMSG_NOTIFY_RAKLION_WIDE_AREA_ATTACK, btType)
+MU_ROUTE_FIELD(RecevieRaklionUserMonsterCount, 6,
+    LPPMSG_NOTIFY_RAKLION_USER_MONSTER_COUNT, btUserCount)
+#ifdef KJH_PBG_ADD_INGAMESHOP_SYSTEM
+MU_ROUTE_FIELD(ReceiveIGS_CashPoint, 45,
+    LPPMSG_CASHSHOP_CASHPOINT_ANS, dTotalMileage)
+MU_ROUTE_FIELD(ReceiveIGS_ShopOpenResult, 5,
+    LPPMSG_CASHSHOP_SHOPOPEN_ANS, byShopOpenResult)
+MU_ROUTE_FIELD(ReceiveIGS_BuyItem, 9,
+    LPPMSG_CASHSHOP_BUYITEM_ANS, lItemLeftCount)
+MU_ROUTE_FIELD(ReceiveIGS_SendItemGift, 17,
+    LPPMSG_CASHSHOP_GIFTSEND_ANS, dLimitedCash)
+MU_ROUTE_FIELD(ReceiveIGS_StorageItemListCount, 12,
+    LPPMSG_CASHSHOP_STORAGECOUNT, wTotalPage)
+MU_ROUTE_FIELD(ReceiveIGS_SendCashGift, 13,
+    LPPMSG_CASHSHOP_CASHSEND_ANS, byResultCode)
+MU_ROUTE_FIELD(ReceiveIGS_PossibleBuy, 23,
+    LPPMSG_CASHSHOP_ITEMBUY_CONFIRM_ANS, byPresendPossible)
+MU_ROUTE_FIELD(ReceiveIGS_LeftCountItem, 12,
+    LPPMSG_CASHSHOP_ITEMBUY_LEFT_COUNT_ANS, lLeftCount)
+MU_ROUTE_FIELD(ReceiveIGS_UseStorageItem, 5,
+    LPPMSG_CASHSHOP_STORAGE_ITEM_USE_ANS, byResult)
+MU_ROUTE_FIELD(ReceiveIGS_UpdateScript, 10,
+    LPPMSG_CASHSHOP_VERSION_UPDATE, wYearIdentify)
+MU_ROUTE_FIELD(ReceiveIGS_StorageItemList, 33,
+    LPPMSG_CASHSHOP_STORAGELIST, chItemType)
+MU_ROUTE_FIELD(ReceiveIGS_StorageGiftItemList, 244,
+    LPPMSG_CASHSHOP_GIFTSTORAGELIST, chMessage)
+#ifdef KJH_ADD_PERIOD_ITEM_SYSTEM
+MU_ROUTE_FIELD(ReceivePeriodItemListCount, 5,
+    LPPMSG_PERIODITEMEX_ITEMCOUNT, byPeriodItemCount)
+MU_ROUTE_FIELD(ReceivePeriodItemList, 12,
+    LPPMSG_PERIODITEMEX_ITEMLIST, lExpireDate)
+#endif
+MU_ROUTE_FIELD(ReceiveIGS_EventItemlistCnt, 6,
+    LPPMSG_CASHSHOP_EVENTITEM_COUNT, wEventItemListCount)
+MU_ROUTE_FIELD(ReceiveIGS_EventItemlist, 40,
+    LPPMSG_CASHSHOP_EVENTITEM_LIST, lPackageSeq)
+MU_ROUTE_FIELD(ReceiveIGS_UpdateBanner, 10,
+    LPPMSG_CASHSHOP_BANNER_UPDATE, wYearIdentify)
+#endif
+MU_ROUTE_CHECKED(ReceiveMoveCharacter)
+MU_ROUTE_FIELD(ReceiveCharacterCard_New, 5,
+    LPPHEADER_CHARACTERCARD, CharacterCard)
+MU_ROUTE_FIELD(ReceiveGuildAssign, 15,
+    LPPRECEIVE_GUILD_ASSIGN, szTargetName)
+MU_ROUTE_CHECKED(ReceiveGuildRelationShip)
+MU_ROUTE_FIELD(ReceiveGuildRelationShipResult, 8,
+    LPPMSG_GUILD_RELATIONSHIP_RESULT, byTargetUserIndexL)
+MU_ROUTE_CHECKED(ReceiveUnionList)
+MU_ROUTE_FIELD(ReceiveBanUnionGuildResult, 7,
+    LPPMSG_BAN_UNIONGUILD, byRelationShipType)
+MU_ROUTE_FIELD(ReceiveJoinServer, 12,
+    LPPRECEIVE_JOIN_SERVER, Version)
+MU_ROUTE_CHECKED(LoginOutcome)
+MU_ROUTE_FIELD(ReceiveLogOut, 5,
+    LPPHEADER_DEFAULT_SUBCODE, Value)
+MU_ROUTE_FIELD(ReceiveConfirmPassword, 35,
+    LPPRECEIVE_CONFIRM_PASSWORD, Question)
+MU_ROUTE_CHECKED(ReceiveConfirmPassword2)
+MU_ROUTE_FIELD(ReceiveChangePassword, 5,
+    LPPHEADER_DEFAULT_SUBCODE, Value)
+MU_ROUTE_CHECKED(AccountCreationOutcome)
+MU_ROUTE_CHECKED(ReceiveCharacterListExtended)
+MU_ROUTE_PREFIX(ReceiveCreateCharacter, 5,
+    LPPRECEIVE_CREATE_CHARACTER, ID)
+MU_ROUTE_FIELD(ReceiveDeleteCharacter, 5,
+    LPPHEADER_DEFAULT_SUBCODE, Value)
+MU_ROUTE_CHECKED(MapJoinOutcome)
+MU_ROUTE_FIELD(ReceiveRevival, 36,
+    LPPRECEIVE_REVIVAL_EXTENDED, Gold)
+MU_ROUTE_FIELD(ReceiveLevelUp, 24,
+    LPPRECEIVE_LEVEL_UP, wMaxMinusPoint)
+MU_ROUTE_FIELD(AttributePointReply, 12,
+    LPPRECEIVE_ADD_POINT, SkillManaMax)
+MU_ROUTE_FIELD(ReceiveDamage, 8,
+    LPPRECEIVE_DAMAGE, ShieldDamageL)
+MU_ROUTE_FIELD(ReceivePK, 7,
+    LPPRECEIVE_PK, PK)
+MU_ROUTE_CHECKED(ReceiveInventoryExtended)
+MU_ROUTE_CHECKED(ReceiveMagicList)
+MU_ROUTE_CHECKED(ReceiveEquipment)
+MU_ROUTE_CHECKED(ReceiveModifyItemExtended)
+MU_ROUTE_FIELD(ReceiveSummonLife, 5,
+    LPPHEADER_DEFAULT_SUBCODE, Value)
+MU_ROUTE_CHECKED(ReceiveWTTimeLeft)
+MU_ROUTE_FIELD(ReceiveSoccerScore, 22,
+    LPPRECEIVE_SOCCER_SCORE, Score2)
+MU_ROUTE_FIELD(ReceiveWTMatchResult, 30,
+    LPPMSG_MATCH_RESULT, m_Score2)
+MU_ROUTE_FIELD(ReceiveWTBattleSoccerGoalIn, 6,
+    LPPMSG_SOCCER_GOALIN, m_y)
+MU_ROUTE_FIELD(ReceiveOption, 34,
+    LPPRECEIVE_OPTION, QWERLevel)
+MU_ROUTE_FIELD(ReceiveSetPointsExtended, 24,
+    LPPRECEIVE_SET_POINTS_EXTENDED, Charisma)
+MU_ROUTE_FIELD(ReceiveServerCommand, 7,
+    LPPRECEIVE_SERVER_COMMAND, Cmd3)
+MU_ROUTE_FIELD(Receive_Master_Level_Exp, 32,
+    LPPMSG_MASTERLEVEL_INFO, wMaxSkillMana)
+MU_ROUTE_FIELD(Receive_Master_LevelUp, 20,
+    LPPMSG_MASTERLEVEL_UP, wMaxBP)
+MU_ROUTE_FIELD(Receive_Master_LevelGetSkill, 28,
+    LPPMSG_ANS_MASTERLEVEL_SKILL, DisplayValueOfNextLevel)
+MU_ROUTE_CHECKED(Receive_Master_SetSkillList)
+MU_ROUTE_FIELD(ReceiveServerConnect, 22,
+    LPPRECEIVE_SERVER_ADDRESS, Port)
+MU_ROUTE_FIELD(ReceiveServerConnectBusy, 5,
+    LPPRECEIVE_SERVER_BUSY, Server)
+MU_ROUTE_EXTRA(ReceiveServerList, 7,
+    LPPHEADER_DEFAULT_SUBCODE_WORD, 1)
+MU_ROUTE_CHECKED(ChatCommandCatalog)
+#ifdef ASG_ADD_TIME_LIMIT_QUEST
+MU_ROUTE_FIELD(ReceiveQuestLimitResult, 5,
+    LPPMSG_ANS_QUESTEXP_RESULT, m_byResult)
+#endif
+MU_ROUTE_CHECKED(ReceiveQuestByEtcEPList)
+#ifdef ASG_ADD_TIME_LIMIT_QUEST
+MU_ROUTE_CHECKED(ReceiveQuestByItemUseEP)
+#endif
+MU_ROUTE_CHECKED(ReceiveQuestByNPCEPList)
+MU_ROUTE_FIELD(ReceiveQuestQSSelSentence, 8,
+    LPPMSG_QUEST_STEP_INFO, m_wQuestGroup)
+MU_ROUTE_FIELD(ReceiveQuestQSRequestReward, 12,
+    LPPMSG_NPC_QUESTEXP_INFO, m_dwQuestIndex)
+MU_ROUTE_FIELD(ReceiveQuestCompleteResult, 9,
+    LPPMSG_ANS_QUESTEXP_COMPLETE, m_byResult)
+MU_ROUTE_FIELD(ReceiveQuestGiveUp, 8,
+    LPPMSG_ANS_QUESTEXP_GIVEUP, m_dwQuestGiveUpIndex)
+MU_ROUTE_CHECKED(ReceiveProgressQuestList)
+MU_ROUTE_FIELD(ReceiveProgressQuestRequestReward, 12,
+    LPPMSG_NPC_QUESTEXP_INFO, m_dwQuestIndex)
+MU_ROUTE_PAYLOAD_FREE(ReceiveProgressQuestListReady)
+MU_ROUTE_FIELD(ReceiveEnterEmpireGuardianEvent, 12,
+    LPPMSG_RESULT_ENTER_EMPIREGUARDIAN, RemainTick)
+MU_ROUTE_FIELD(ReceiveRemainTickEmpireGuardian, 13,
+    LPPMSG_REMAINTICK_EMPIREGUARDIAN, MonsterCount)
+MU_ROUTE_FIELD(ReceiveResultEmpireGuardian, 12,
+    LPPMSG_CLEAR_RESULT_EMPIREGUARDIAN, Exp)
+#ifdef ASG_ADD_GENS_SYSTEM
+MU_ROUTE_FIELD(ReceiveGensJoining, 6,
+    LPPMSG_ANS_REG_GENS_MEMBER, m_byInfluence)
+MU_ROUTE_FIELD(ReceiveGensSecession, 5,
+    LPPMSG_ANS_SECEDE_GENS_MEMBER, m_byResult)
+MU_ROUTE_CHECKED(ReceiveOtherPlayerGensInfluenceViewport)
+MU_ROUTE_FIELD(ReceivePlayerGensInfluence, 24,
+    LPPMSG_MSG_SEND_GENS_INFO, m_nNextContributionPoint)
+#ifdef PBG_ADD_GENSRANKING
+MU_ROUTE_FIELD(ReceiveReward, 5,
+    LPPMSG_GENS_REWARD_CODE, m_byRewardResult)
+#endif
+#endif
+MU_ROUTE_FIELD(ReceiveNPCDlgUIStart, 12,
+    LPPMSG_ANS_NPC_CLICK, m_dwContributePoint)
+MU_ROUTE_CHECKED(PricesAndCharacterSheets)

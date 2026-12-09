@@ -5,6 +5,7 @@
 // Extended lists use bounded byte spans; signed money and tax values keep their wire units.
 
 #include "stdafx.h"
+#include "Network/Server/PacketWireAdapters.h"
 #include "Engine/Object/ZzzInterface.h"
 #include "UI/NewUI/Dialogs/NewUICustomMessageBox.h"
 #include "Engine/Object/ZzzCharacter.h"
@@ -173,9 +174,12 @@ void ReceiveBCRegMark(const BYTE* ReceiveBuffer)
     }
 }
 
-void ReceiveBCNPCBuy(const BYTE* ReceiveBuffer)
+void ReceiveBCNPCBuy(std::span<const BYTE> ReceiveBuffer)
 {
-    auto Data = (LPPMSG_ANS_NPCBUY)ReceiveBuffer;
+    const auto decoded = Network::Server::Wire::ReadCastleNpcBuy(ReceiveBuffer);
+    if (!decoded)
+        return;
+    const auto* Data = &*decoded;
     PublishHaptic(Data->btResult == 1 ? Core::Haptics::HapticEvent::PurchaseSucceeded
                                       : Core::Haptics::HapticEvent::OperationFailed);
     switch (Data->btResult)
@@ -198,9 +202,12 @@ void ReceiveBCNPCBuy(const BYTE* ReceiveBuffer)
     }
 }
 
-void ReceiveBCNPCRepair(const BYTE* ReceiveBuffer)
+void ReceiveBCNPCRepair(std::span<const BYTE> ReceiveBuffer)
 {
-    auto Data = (LPPMSG_ANS_NPCREPAIR)ReceiveBuffer;
+    const auto decoded = Network::Server::Wire::ReadCastleNpcRepair(ReceiveBuffer);
+    if (!decoded)
+        return;
+    const auto* Data = &*decoded;
     PublishHaptic(Data->btResult == 1 ? Core::Haptics::HapticEvent::ItemRepaired
                                       : Core::Haptics::HapticEvent::OperationFailed);
     switch (Data->btResult)
@@ -228,9 +235,12 @@ void ReceiveBCNPCRepair(const BYTE* ReceiveBuffer)
     }
 }
 
-void ReceiveBCNPCUpgrade(const BYTE* ReceiveBuffer)
+void ReceiveBCNPCUpgrade(std::span<const BYTE> ReceiveBuffer)
 {
-    auto Data = (LPPMSG_ANS_NPCUPGRADE)ReceiveBuffer;
+    const auto decoded = Network::Server::Wire::ReadCastleNpcUpgrade(ReceiveBuffer);
+    if (!decoded)
+        return;
+    const auto* Data = &*decoded;
     switch (Data->btResult)
     {
         case 0:
@@ -623,9 +633,12 @@ int DenyCrownRegistPopupClose(POPUP_RESULT Result)
     return 1;
 }
 
-void ReceiveCrownRegist(const BYTE* ReceiveBuffer)
+void ReceiveCrownRegist(std::span<const BYTE> ReceiveBuffer)
 {
-    auto pData = (LPPRECEIVE_CROWN_STATE)ReceiveBuffer;
+    const auto decoded = Network::Server::Wire::ReadCrownAccess(ReceiveBuffer);
+    if (!decoded)
+        return;
+    const auto* pData = &*decoded;
 
     g_MessageBox->PopAllMessageBoxes();
 
@@ -890,9 +903,12 @@ void ReceiveCastleGuildMark(const BYTE* ReceiveBuffer)
     CreateCastleMark(BITMAP_INTERFACE_MAP, GuildMark);
 }
 
-void ReceiveCastleHuntZoneInfo(const BYTE* ReceiveBuffer)
+void ReceiveCastleHuntZoneInfo(std::span<const BYTE> ReceiveBuffer)
 {
-    auto pData = (LPPRECEIVE_CASTLE_HUNTZONE_INFO)ReceiveBuffer;
+    const auto decoded = Network::Server::Wire::ReadHuntZone(ReceiveBuffer);
+    if (!decoded)
+        return;
+    const auto* pData = &*decoded;
 
     if (pData->m_byResult == 0)
     {

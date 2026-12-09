@@ -5,6 +5,7 @@
 // Text copies are bounded in wchar_t elements; extended packets use byte spans.
 
 #include "stdafx.h"
+#include "Network/Server/PacketWireAdapters.h"
 #include <optional>
 #include "Engine/Object/ZzzInterface.h"
 #include "Dotnet/Connection.h"
@@ -592,9 +593,12 @@ void ReceiveGuildAssign(const BYTE* ReceiveBuffer)
     g_pSystemLogBox->AddText(szTemp, SEASON3B::TYPE_SYSTEM_MESSAGE);
 }
 
-void ReceiveGuildRelationShip(const BYTE* ReceiveBuffer)
+void ReceiveGuildRelationShip(std::span<const BYTE> ReceiveBuffer)
 {
-    auto pData = (LPPMSG_GUILD_RELATIONSHIP)ReceiveBuffer;
+    const auto decoded = Network::Server::Wire::ReadGuildRelationship(ReceiveBuffer);
+    if (!decoded)
+        return;
+    const auto* pData = &*decoded;
 
     g_pGuildInfoWindow->ReceiveGuildRelationShip(pData->byRelationShipType, pData->byRequestType,
                                                  pData->byTargetUserIndexH, pData->byTargetUserIndexL);

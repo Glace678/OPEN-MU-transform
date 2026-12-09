@@ -1,6 +1,7 @@
 // 职责：攻击、动作及战斗反馈。
 // 契约：只在主线程消费已校验的消息，保持既有处理顺序。
 #include "stdafx.h"
+#include "Network/Server/HitPacketView.h"
 #include "Network/Server/PacketFeedback.h"
 #include "Network/Server/CastleSiegePackets.h"
 #include <algorithm>
@@ -386,9 +387,13 @@ static void PublishMobileHitFeedback(const AttackHit& hit)
 
 void ReceiveAttackDamageExtended(const BYTE* ReceiveBuffer, int Size)
 {
-    if (Size < static_cast<int>(sizeof(PRECEIVE_ATTACK_EXTENDED)))
+    static_assert(sizeof(PRECEIVE_ATTACK) == 10 && sizeof(PRECEIVE_ATTACK_EXTENDED) == 16);
+    if (!ReceiveBuffer || Size < 0)
         return;
-    auto Data = (LPPRECEIVE_ATTACK_EXTENDED)ReceiveBuffer;
+    const auto hitPacket = Network::Server::ReadHitPacket({ReceiveBuffer, static_cast<std::size_t>(Size)});
+    if (!hitPacket)
+        return;
+    const auto* Data = &*hitPacket;
 
     int Key     = Data->TargetId;
     int Success = (Key >> 15);

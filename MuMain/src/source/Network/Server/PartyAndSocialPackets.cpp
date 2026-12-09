@@ -1,6 +1,7 @@
 // 职责：队伍、聊天、好友与信件。
 // 契约：只在主线程消费已校验的消息，保持既有处理顺序。
 #include "stdafx.h"
+#include "Network/Server/PacketWireAdapters.h"
 #include "Network/Server/PacketFeedback.h"
 #include "Network/Server/CastleSiegePackets.h"
 #include "Network/Server/PacketText.h"
@@ -745,9 +746,12 @@ void ReceiveLetterSendResult(const BYTE* ReceiveBuffer)
     };
 }
 
-void ReceiveLetter(const BYTE* ReceiveBuffer)
+void ReceiveLetter(std::span<const BYTE> ReceiveBuffer)
 {
-    auto Data = (LPFS_LETTER_ALERT)ReceiveBuffer;
+    const auto decoded = Network::Server::Wire::ReadLetter(ReceiveBuffer);
+    if (!decoded)
+        return;
+    const auto* Data = &*decoded;
 
     wchar_t szDate[MAX_LETTER_DATE_LENGTH + 1] = {};
     CMultiLanguage::ConvertFromUtf8(szDate, Data->Date, MAX_LETTER_DATE_LENGTH);

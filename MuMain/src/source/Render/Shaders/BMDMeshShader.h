@@ -48,6 +48,8 @@ private:
                 int lightEnable, float alpha, int chromeVariant, float chromeTimeTerm, float restScale,
                 float rotationScale);
 
+    // Failed compilation is cached until explicit resource/context reset through Destroy().
+    bool m_CreateFailed = false;
     GLuint m_Program    = 0;
     GLuint m_VertShader = 0;
     GLuint m_FragShader = 0;
