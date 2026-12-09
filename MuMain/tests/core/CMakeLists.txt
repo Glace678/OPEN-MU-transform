@@ -139,3 +139,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/host-test"
         ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1")
 endif()
+
+if(NOT WIN32)
+    mu_add_test(
+        NAME core_portable_ini_tests
+        SOURCES PortableIniTests.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinIni.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
+    )
+endif()
