@@ -55,6 +55,12 @@ public interface IContext : IDisposable
     /// </remarks>
     void Attach(object item);
 
+    /// <summary>Captures entity tracking for compensation before a destructive operation.</summary>
+    /// <param name="item">The aggregate to restore in the same context and exclusive scope.</param>
+    /// <returns>An action which restores the original tracking states, not a database transaction.</returns>
+    Action CaptureTrackingState(object item) => () => this.Attach(item);
+
+
     /// <summary>
     /// Registers the money balance of an item storage as a pending modification, so it is
     /// durably persisted together with the other tracked changes (e.g. a traded item transfer)
