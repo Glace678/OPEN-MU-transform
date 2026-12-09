@@ -1,8 +1,6 @@
-//*****************************************************************************
-// File: Input.cpp
-//*****************************************************************************
+// Legacy pointer frames and double-click state. Key transitions are injected by the application.
 
-#include "stdafx.h"
+#include "Core/Platform/WinUser.h"
 #include "Core/Input/Input.h"
 
 #include <cstdlib>
@@ -10,11 +8,6 @@
 #include <SDL3/SDL.h>
 
 #include "Core/Utilities/UsefulDef.h"
-#include "Core/Time/Timer.h"
-
-#include "UI/Legacy/UIManager.h"
-
-extern CTimer* g_pTimer;
 
 #if defined(__ANDROID__) || defined(__OHOS__)
 namespace
@@ -23,7 +16,8 @@ void LogMobileInput(CInput& input)
 {
     const char* diagnostics = std::getenv("MU_INPUT_DIAGNOSTICS");
     if (diagnostics == nullptr || std::strcmp(diagnostics, "1") != 0 ||
-        (!SEASON3B::IsPress(VK_LBUTTON) && !SEASON3B::IsRelease(VK_LBUTTON)))
+        (!Core::Input::KeyMatches(Core::Input::FrameKeySource().press, VK_LBUTTON) &&
+         !Core::Input::KeyMatches(Core::Input::FrameKeySource().release, VK_LBUTTON)))
         return;
     SDL_Log("[Input] cursor=%ld,%ld screen=%ld,%ld focus=%d down=%d up=%d", input.GetCursorX(), input.GetCursorY(),
             static_cast<long>(input.GetScreenWidth()), static_cast<long>(input.GetScreenHeight()),
@@ -111,127 +105,25 @@ void CInput::Update()
 
     m_ptFormerCursor = m_ptCursor;
 
-    double dAbsTime;
-
+    using Core::Input::AdvanceMouseButton;
+    using Core::Input::MouseButtonEdges;
+    MouseButtonEdges left{m_bLBtnDn, m_bLBtnHeldDn, m_bLBtnUp, m_bLBtnDbl, m_bFormerBtn0Dn, m_dBtn0LastClickTime};
+    MouseButtonEdges right{m_bRBtnDn, m_bRBtnHeldDn, m_bRBtnUp, m_bRBtnDbl, m_bFormerBtn1Dn, m_dBtn1LastClickTime};
     if (m_bLeftHand)
     {
-        if (SEASON3B::IsPress(VK_LBUTTON))
-        {
-            dAbsTime = g_pTimer->GetAbsTime();
-            if (dAbsTime - m_dBtn0LastClickTime <= m_dDoubleClickTime && m_bFormerBtn0Dn)
-            {
-                m_bRBtnDn = m_bRBtnHeldDn = m_bRBtnDbl = true;
-                m_bRBtnUp                              = false;
-                m_bFormerBtn0Dn                        = false;
-            }
-            else
-            {
-                m_bRBtnDn = m_bRBtnHeldDn = true;
-                m_bRBtnUp = m_bRBtnDbl = false;
-                m_bFormerBtn0Dn        = true;
-            }
-            m_dBtn0LastClickTime = dAbsTime;
-        }
-        else if ((SEASON3B::IsRelease(VK_LBUTTON) || SEASON3B::IsNone(VK_LBUTTON)) && m_bRBtnHeldDn)
-        {
-            m_bRBtnDn = m_bRBtnHeldDn = m_bRBtnDbl = false;
-            m_bRBtnUp                              = true;
-        }
-
-        if (SEASON3B::IsPress(VK_RBUTTON))
-        {
-            dAbsTime = g_pTimer->GetAbsTime();
-            if (dAbsTime - m_dBtn1LastClickTime <= m_dDoubleClickTime && m_bFormerBtn1Dn)
-            {
-                m_bLBtnDn = m_bLBtnHeldDn = m_bLBtnDbl = true;
-                m_bLBtnUp                              = false;
-                m_bFormerBtn1Dn                        = false;
-            }
-            else
-            {
-                m_bLBtnDn = m_bLBtnHeldDn = true;
-                m_bLBtnUp = m_bLBtnDbl = false;
-                m_bFormerBtn1Dn        = true;
-            }
-            m_dBtn1LastClickTime = dAbsTime;
-        }
-        else if ((SEASON3B::IsRelease(VK_RBUTTON) || SEASON3B::IsNone(VK_RBUTTON)) && m_bLBtnHeldDn)
-        {
-            m_bLBtnDn = m_bLBtnHeldDn = m_bLBtnDbl = false;
-            m_bLBtnUp                              = true;
-        }
+        // Physical buttons keep their own double-click history when their UI actions are swapped.
+        AdvanceMouseButton(VK_LBUTTON, {right.down, right.held, right.up, right.twice, left.previous, left.lastTimeMs},
+                           m_dDoubleClickTime);
+        AdvanceMouseButton(VK_RBUTTON, {left.down, left.held, left.up, left.twice, right.previous, right.lastTimeMs},
+                           m_dDoubleClickTime);
     }
     else
     {
-        if (SEASON3B::IsPress(VK_LBUTTON))
-        {
-            dAbsTime = g_pTimer->GetAbsTime();
-            if (dAbsTime - m_dBtn0LastClickTime <= m_dDoubleClickTime && m_bFormerBtn0Dn)
-            {
-                m_bLBtnDn = m_bLBtnHeldDn = m_bLBtnDbl = true;
-                m_bLBtnUp                              = false;
-                m_bFormerBtn0Dn                        = false;
-            }
-            else
-            {
-                m_bLBtnDn = m_bLBtnHeldDn = true;
-                m_bLBtnUp = m_bLBtnDbl = false;
-                m_bFormerBtn0Dn        = true;
-            }
-            m_dBtn0LastClickTime = dAbsTime;
-        }
-        else if ((SEASON3B::IsRelease(VK_LBUTTON) || SEASON3B::IsNone(VK_LBUTTON)) && m_bLBtnHeldDn)
-        {
-            m_bLBtnDn = m_bLBtnHeldDn = m_bLBtnDbl = false;
-            m_bLBtnUp                              = true;
-        }
-
-        if (SEASON3B::IsPress(VK_RBUTTON))
-        {
-            dAbsTime = g_pTimer->GetAbsTime();
-            if (dAbsTime - m_dBtn1LastClickTime <= m_dDoubleClickTime && m_bFormerBtn1Dn)
-            {
-                m_bRBtnDn = m_bRBtnHeldDn = m_bRBtnDbl = true;
-                m_bRBtnUp                              = false;
-                m_bFormerBtn1Dn                        = false;
-            }
-            else
-            {
-                m_bRBtnDn = m_bRBtnHeldDn = true;
-                m_bRBtnUp = m_bRBtnDbl = false;
-                m_bFormerBtn1Dn        = true;
-            }
-            m_dBtn1LastClickTime = dAbsTime;
-        }
-        else if ((SEASON3B::IsRelease(VK_RBUTTON) || SEASON3B::IsNone(VK_RBUTTON)) && m_bRBtnHeldDn)
-        {
-            m_bRBtnDn = m_bRBtnHeldDn = m_bRBtnDbl = false;
-            m_bRBtnUp                              = true;
-        }
+        AdvanceMouseButton(VK_LBUTTON, left, m_dDoubleClickTime);
+        AdvanceMouseButton(VK_RBUTTON, right, m_dDoubleClickTime);
     }
-
-    if (SEASON3B::IsPress(VK_MBUTTON))
-    {
-        dAbsTime = g_pTimer->GetAbsTime();
-        if (dAbsTime - m_dBtn2LastClickTime <= m_dDoubleClickTime && m_bFormerBtn2Dn)
-        {
-            m_bMBtnDbl      = true;
-            m_bFormerBtn2Dn = false;
-        }
-        else
-        {
-            m_bFormerBtn2Dn = true;
-            m_bMBtnDbl      = false;
-        }
-        m_bMBtnDn = m_bMBtnHeldDn = true;
-        m_bMBtnUp                 = false;
-        m_dBtn2LastClickTime      = dAbsTime;
-    }
-    else if ((SEASON3B::IsRelease(VK_MBUTTON) || SEASON3B::IsNone(VK_MBUTTON)) && m_bMBtnHeldDn)
-    {
-        m_bMBtnDn = m_bMBtnHeldDn = m_bMBtnDbl = false;
-        m_bMBtnUp                              = true;
-    }
+    AdvanceMouseButton(VK_MBUTTON, {m_bMBtnDn, m_bMBtnHeldDn, m_bMBtnUp, m_bMBtnDbl, m_bFormerBtn2Dn,
+                                    m_dBtn2LastClickTime}, m_dDoubleClickTime);
 
     bool forceAcceptanceFocus = false;
 #if defined(MU_ENABLE_VIRTUAL_GAMEPAD_TESTS)

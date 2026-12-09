@@ -112,3 +112,30 @@ mu_add_test(
     SOURCES TravelQuoteTests.cpp
         ${CMAKE_SOURCE_DIR}/src/source/Network/Server/TravelQuoteCache.cpp
 )
+
+mu_add_test(
+    NAME core_input_host_tests
+    SOURCES CoreInputHostTests.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Core/Input/ImeInput.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Core/Input/Input.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinUser.cpp
+    LINK_LIBS SDL3::SDL3)
+if(NOT WIN32)
+    # Use the game's existing headless focus switch; keep real mouse transitions/time and SDL cursor reads.
+    target_compile_definitions(core_input_host_tests PRIVATE MU_ENABLE_VIRTUAL_GAMEPAD_TESTS=1)
+endif()
+if(WIN32)
+    target_compile_definitions(core_input_host_tests PRIVATE UNICODE _UNICODE NOMINMAX)
+    target_link_libraries(core_input_host_tests PRIVATE imm32 user32)
+endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(core_client_host_wiring CoreClientHostWiring.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(core_client_host_wiring PRIVATE MuClient::MuClient)
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/host-test")
+    add_test(NAME core_client_host_wiring COMMAND core_client_host_wiring)
+    set_tests_properties(core_client_host_wiring PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/host-test"
+        ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1")
+endif()
