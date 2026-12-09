@@ -2,6 +2,10 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// Purpose: Admit and track clients after transport construction.
+// Entry: Listener's socket preflight and accepted-connection callback.
+// Collaborators: Client, address counting, and connect-server packet handler.
+// Invariant: An address slot is owned by exactly one registered client.
 namespace MUnique.OpenMU.ConnectServer;
 
 using System.Net;
@@ -18,6 +22,8 @@ internal class ClientListener
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<ClientListener> _logger;
     private readonly object _clientListLock = new();
+    private readonly List<Client> _clients = [];
+    private readonly ClientConnectionCountPlugin _addressAdmission;
     private readonly IConnectServerSettings _connectServerSettings;
     private readonly IPacketHandler<Client> _packetHandler;
     private Listener? _listener;
@@ -33,20 +39,16 @@ internal class ClientListener
         this._connectServerSettings = connectServer.Settings;
         this._logger = this._loggerFactory.CreateLogger<ClientListener>();
         this._packetHandler = new ClientPacketHandler(connectServer, loggerFactory);
-        this.Clients = new List<Client>();
+        this._addressAdmission = new ClientConnectionCountPlugin(
+            this._connectServerSettings,
+            this._loggerFactory.CreateLogger<ClientConnectionCountPlugin>());
         this.ClientSocketAcceptPlugins = new List<IAfterSocketAcceptPlugin>();
-        this.ClientSocketDisconnectPlugins = new List<IAfterDisconnectPlugin>();
     }
 
     /// <summary>
     /// Occurs when the number of connected clients changed.
     /// </summary>
     public event EventHandler? ConnectedClientsChanged;
-
-    /// <summary>
-    /// Gets the connected clients.
-    /// </summary>
-    public ICollection<Client> Clients { get; }
 
     /// <summary>
     /// Gets the current number of connected clients in a thread-safe manner.
@@ -57,20 +59,8 @@ internal class ClientListener
         {
             lock (this._clientListLock)
             {
-                return this.Clients.Count;
+                return this._clients.Count;
             }
-        }
-    }
-
-    /// <summary>
-    /// Gets a thread-safe snapshot of the currently connected clients.
-    /// </summary>
-    /// <returns>The snapshot of connected clients.</returns>
-    public IReadOnlyList<Client> GetClientsSnapshot()
-    {
-        lock (this._clientListLock)
-        {
-            return this.Clients.ToList();
         }
     }
 
@@ -80,21 +70,34 @@ internal class ClientListener
     public IList<IAfterSocketAcceptPlugin> ClientSocketAcceptPlugins { get; }
 
     /// <summary>
-    /// Gets the client socket disconnect plugins.
+    /// Gets a thread-safe snapshot of the currently connected clients.
     /// </summary>
-    public ICollection<IAfterDisconnectPlugin> ClientSocketDisconnectPlugins { get; }
+    /// <returns>The snapshot of connected clients.</returns>
+    public IReadOnlyList<Client> GetClientsSnapshot()
+    {
+        lock (this._clientListLock)
+        {
+            return this._clients.ToList();
+        }
+    }
 
     /// <summary>
     /// Starts the listener.
     /// </summary>
     public void StartListener()
     {
-        this._listener = new Listener(this._connectServerSettings.ClientListenerPort, null, null, this._loggerFactory);
+        this._listener = new Listener(
+            this._connectServerSettings.ClientListenerPort,
+            null,
+            null,
+            this._loggerFactory);
         this._listener.ClientAccepting += this.OnClientAcceptingAsync;
         this._listener.ClientAccepted += this.OnClientAcceptedAsync;
         this._listener.Start(this._connectServerSettings.ListenerBacklog);
 
-        this._logger.LogInformation("Client Listener started, Port {0}", this._connectServerSettings.ClientListenerPort);
+        this._logger.LogInformation(
+            "Client Listener started, port {Port}",
+            this._connectServerSettings.ClientListenerPort);
     }
 
     /// <summary>
@@ -106,63 +109,127 @@ internal class ClientListener
         this._logger.LogInformation("Client Listener stopped");
     }
 
-    private async ValueTask OnClientAcceptingAsync(ClientAcceptingEventArgs e)
+    /// <summary>Initializes a transport accepted by the TCP listener.</summary>
+    /// <param name="e">The connection handed off by the listener.</param>
+    internal async ValueTask OnClientAcceptedAsync(ClientAcceptedEventArgs e)
     {
-        for (var i = 0; i < this.ClientSocketAcceptPlugins.Count; ++i)
+        var connection = e.AcceptedConnection;
+        var client = this.CreateClient(connection);
+        var registered = false;
+        var initialized = false;
+        try
         {
-            var plugin = this.ClientSocketAcceptPlugins[i];
-            if (!plugin.OnAfterSocketAccept(e.AcceptingSocket))
+            connection.Disconnected += () =>
             {
-                e.Cancel = true;
-                break;
+                this.UnregisterClient(client);
+                return ValueTask.CompletedTask;
+            };
+            registered = this.TryRegisterClient(client, out var currentCount);
+            if (!registered)
+            {
+                return;
+            }
+
+            this._logger.LogDebug(
+                "Client connected: {Endpoint}, current client count: {Count}",
+                connection.EndPoint,
+                currentCount);
+            await client.SendHelloAsync().ConfigureAwait(false);
+            if (!connection.Connected)
+            {
+                return;
+            }
+
+            _ = Task.Run(connection.BeginReceiveAsync);
+            this.ConnectedClientsChanged?.Invoke(this, EventArgs.Empty);
+            initialized = true;
+        }
+        finally
+        {
+            if (!initialized)
+            {
+                if (registered)
+                {
+                    this.UnregisterClient(client);
+                }
+                else
+                {
+                    client.Dispose();
+                }
             }
         }
     }
 
-    private async ValueTask OnClientAcceptedAsync(ClientAcceptedEventArgs e)
+    private ValueTask OnClientAcceptingAsync(ClientAcceptingEventArgs e)
     {
-        var connection = e.AcceptedConnection;
-        var client = new Client(connection, this._connectServerSettings.Timeout, this._packetHandler,
-            this._connectServerSettings.MaximumReceiveSize, this._loggerFactory.CreateLogger<Client>());
-        var ipEndpoint = connection.EndPoint as IPEndPoint;
-        client.Address = ipEndpoint?.Address ?? IPAddress.None;
-        client.Port = ipEndpoint?.Port ?? 0;
-        client.Timeout = this._connectServerSettings.Timeout;
-
-        int currentCount;
-        lock (this._clientListLock)
+        foreach (var plugin in this.ClientSocketAcceptPlugins)
         {
-            this.Clients.Add(client);
-            currentCount = this.Clients.Count;
+            if (!plugin.OnAfterSocketAccept(e.AcceptingSocket))
+            {
+                e.Cancel = true;
+                return ValueTask.CompletedTask;
+            }
         }
 
-        client.Connection.Disconnected += async () => await this.OnClientDisconnectAsync(client).ConfigureAwait(false);
-        this._logger.LogDebug("Client connected: {0}, current client count: {1}", connection.EndPoint, currentCount);
-        await client.SendHelloAsync().ConfigureAwait(false);
-        _ = Task.Run(() => client.Connection.BeginReceiveAsync());
-        this.ConnectedClientsChanged?.Invoke(this, EventArgs.Empty);
+        e.Cancel = !this._addressAdmission.OnAfterSocketAccept(e.AcceptingSocket);
+        return ValueTask.CompletedTask;
     }
 
-    private async ValueTask OnClientDisconnectAsync(Client client)
+    private Client CreateClient(IConnection connection)
     {
-        bool removed;
+        var endpoint = connection.EndPoint as IPEndPoint;
+        return new Client(
+            connection,
+            this._connectServerSettings.Timeout,
+            this._packetHandler,
+            this._connectServerSettings.MaximumReceiveSize,
+            this._loggerFactory.CreateLogger<Client>())
+        {
+            Address = endpoint?.Address ?? IPAddress.None,
+            Port = endpoint?.Port ?? 0,
+        };
+    }
+
+    private bool TryRegisterClient(Client client, out int currentCount)
+    {
         lock (this._clientListLock)
         {
-            removed = this.Clients.Remove(client);
-        }
+            currentCount = this._clients.Count;
+            if (!client.Connection.Connected || !this._addressAdmission.TryRegister(client.Address))
+            {
+                return false;
+            }
 
-        if (!removed)
+            try
+            {
+                this._clients.Add(client);
+            }
+            catch
+            {
+                this._addressAdmission.Unregister(client.Address);
+                throw;
+            }
+
+            currentCount++;
+            return true;
+        }
+    }
+
+    private void UnregisterClient(Client client)
+    {
+        lock (this._clientListLock)
         {
-            return;
+            // Losing the list entry releases the slot once, even when startup and disconnect both unwind.
+            if (!this._clients.Remove(client))
+            {
+                return;
+            }
+
+            this._addressAdmission.Unregister(client.Address);
         }
 
         using var disconnectedClient = client;
-        foreach (var plugin in this.ClientSocketDisconnectPlugins)
-        {
-            plugin.OnAfterDisconnect(client);
-        }
-
-        this._logger.LogDebug("Connection to Client {0}:{1} disconnected.", client.Address, client.Port);
+        this._logger.LogDebug("Connection to Client {Address}:{Port} disconnected.", client.Address, client.Port);
         this.ConnectedClientsChanged?.Invoke(this, EventArgs.Empty);
     }
 }

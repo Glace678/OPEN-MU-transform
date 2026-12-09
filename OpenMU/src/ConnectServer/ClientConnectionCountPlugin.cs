@@ -2,6 +2,10 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// Purpose: Check and track admission capacity per IP address.
+// Entry: Socket preflight, successful registration, and registration removal.
+// Collaborators: ClientListener and ClientConnectionCounter.
+// Invariant: Preflight never acquires capacity; the listener owns slot changes.
 namespace MUnique.OpenMU.ConnectServer;
 
 using System.Net;
@@ -10,9 +14,9 @@ using Microsoft.Extensions.Logging;
 using MUnique.OpenMU.Interfaces;
 
 /// <summary>
-/// The client connection count plugin.
+/// Checks address capacity before accepting a socket and counts only registered clients.
 /// </summary>
-internal class ClientConnectionCountPlugin : IAfterSocketAcceptPlugin, IAfterDisconnectPlugin
+internal class ClientConnectionCountPlugin : IAfterSocketAcceptPlugin
 {
     private readonly ILogger<ClientConnectionCountPlugin> _logger;
     private readonly ClientConnectionCounter _clientCounter;
@@ -23,7 +27,9 @@ internal class ClientConnectionCountPlugin : IAfterSocketAcceptPlugin, IAfterDis
     /// </summary>
     /// <param name="connectServerSettings">The settings.</param>
     /// <param name="logger">The logger.</param>
-    public ClientConnectionCountPlugin(IConnectServerSettings connectServerSettings, ILogger<ClientConnectionCountPlugin> logger)
+    public ClientConnectionCountPlugin(
+        IConnectServerSettings connectServerSettings,
+        ILogger<ClientConnectionCountPlugin> logger)
     {
         this._connectServerSettings = connectServerSettings;
         this._logger = logger;
@@ -41,25 +47,48 @@ internal class ClientConnectionCountPlugin : IAfterSocketAcceptPlugin, IAfterDis
             return true;
         }
 
-        if (this._connectServerSettings.CheckMaxConnectionsPerAddress
-            && this._clientCounter.GetConnectionCount(ipAddress) >= this._connectServerSettings.MaxConnectionsPerAddress)
+        // The transport does not exist yet, so nothing owns a slot at this point.
+        return this.HasCapacity(ipAddress);
+    }
+
+    /// <summary>Claims an address slot while the listener holds its client list lock.</summary>
+    /// <param name="address">The new client's address.</param>
+    /// <returns>Whether the client can be registered.</returns>
+    internal bool TryRegister(IPAddress address)
+    {
+        if (address.Equals(IPAddress.None))
         {
-            this._logger.LogWarning("Maximum Connections per IP reached: {0}, Connection refused.", ipAddress);
+            return true;
+        }
+
+        if (!this.HasCapacity(address))
+        {
             return false;
         }
 
-        this._clientCounter.AddConnection(ipAddress);
+        this._clientCounter.AddConnection(address);
         return true;
     }
 
-    /// <inheritdoc/>
-    public void OnAfterDisconnect(Client client)
+    /// <summary>Releases the slot of a client removed from the listener's list.</summary>
+    /// <param name="address">The former client's address.</param>
+    internal void Unregister(IPAddress address)
     {
-        if (client.Address is null || Equals(client.Address, IPAddress.None))
+        if (!address.Equals(IPAddress.None))
         {
-            return;
+            this._clientCounter.RemoveConnection(address);
+        }
+    }
+
+    private bool HasCapacity(IPAddress address)
+    {
+        if (this._connectServerSettings.CheckMaxConnectionsPerAddress
+            && this._clientCounter.GetConnectionCount(address) >= this._connectServerSettings.MaxConnectionsPerAddress)
+        {
+            this._logger.LogWarning("Maximum Connections per IP reached: {Address}, connection refused.", address);
+            return false;
         }
 
-        this._clientCounter.RemoveConnection(client.Address);
+        return true;
     }
 }
