@@ -106,7 +106,13 @@ struct Index {
   }
 
   private client(): MobileGmClient {
-    return new MobileGmClient(this.serverUrl, MOBILE_PACKAGE_KEY, this.activeCookie());
+    const origin = canonicalOrigin(this.serverUrl);
+    return new MobileGmClient(this.serverUrl, MOBILE_PACKAGE_KEY, this.activeCookie(), (cookie: string) => {
+      // Requests can overlap a server change. Never install a cookie from the previous origin.
+      if (origin.length > 0 && origin === this.sessionOrigin && canonicalOrigin(this.serverUrl) === origin) {
+        this.sessionCookie = cookie;
+      }
+    });
   }
 
   async aboutToAppear(): Promise<void> {

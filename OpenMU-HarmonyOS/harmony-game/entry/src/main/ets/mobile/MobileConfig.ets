@@ -103,8 +103,8 @@ export class MobileConfig {
     return MobileConfig.dataRoot(context) + '/.openmu-data-version';
   }
 
-  static writeDataVersionMarker(context: Context): void {
-    const markerPath = MobileConfig.dataVersionMarkerPath(context);
+  static writeDataVersionMarker(context: Context, root: string = MobileConfig.dataRoot(context)): void {
+    const markerPath = root + '/.openmu-data-version';
     const out = fs.openSync(markerPath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
     try {
       writeTextSync(out.fd, GAME_DATA_VERSION + '\n');
@@ -113,19 +113,35 @@ export class MobileConfig {
     }
   }
 
+  static isDataRootComplete(root: string): boolean {
+    try {
+      if (!fs.accessSync(root + '/Data')) {
+        return false;
+      }
+      const marker = fs.openSync(root + '/.openmu-data-version', fs.OpenMode.READ_ONLY);
+      try {
+        return fs.readTextSync(marker.fd).trim().length > 0;
+      } finally {
+        fs.closeSync(marker);
+      }
+    } catch (error) {
+      return false;
+    }
+  }
+
   static async isGameDataReady(context: Context): Promise<boolean> {
     const root = MobileConfig.dataRoot(context);
+    if (!MobileConfig.isDataRootComplete(root)) {
+      return false;
+    }
     try {
-      // Require both Data/ and the version marker written after extraction completes.
-      fs.accessSync(root + '/Data');
-      const markerFile = fs.openSync(MobileConfig.dataVersionMarkerPath(context), fs.OpenMode.READ_ONLY);
+      const marker = fs.openSync(MobileConfig.dataVersionMarkerPath(context), fs.OpenMode.READ_ONLY);
       try {
-        const version = fs.readTextSync(markerFile.fd).trim();
-        return version === GAME_DATA_VERSION;
+        return fs.readTextSync(marker.fd).trim() === GAME_DATA_VERSION;
       } finally {
-        fs.closeSync(markerFile);
+        fs.closeSync(marker);
       }
-    } catch (e) {
+    } catch (error) {
       return false;
     }
   }

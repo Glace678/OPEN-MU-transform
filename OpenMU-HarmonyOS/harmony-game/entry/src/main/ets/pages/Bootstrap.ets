@@ -13,6 +13,7 @@ import {
 // MU_CONFIG_FILE setup failed; we re-apply the data root here once it exists.
 import bridge from 'libopenmubridge.so';
 import { copyRawfileTo } from '../mobile/RawFileCopy';
+import { DataRootUpgrade } from '../mobile/DataRootUpgrade';
 
 // Prepares the game data (extracting the bundled rawfile archive on first run),
 // mirrors the Android BootstrapActivity: no login screen — the game auto-logs
@@ -26,6 +27,7 @@ struct Bootstrap {
   @State ready: boolean = false;
   @State showSettings: boolean = false;
   @State showTutorial: boolean = false;
+  private launchAfterTutorial: boolean = false;
   @State serverAddress: string = DEFAULT_SERVER_ADDRESS;
   @State fps: string = '60';
   @State renderScale: number = 100;
@@ -40,6 +42,7 @@ struct Bootstrap {
       this.renderScale = await MobileConfig.getNumber(context, 'render-scale', 100);
       this.uiScale = await MobileConfig.getNumber(context, 'ui-scale', 100);
       this.handedness = await MobileConfig.getString(context, 'handedness', 'right');
+      this.dataUpgrade(context).recover();
       if (await MobileConfig.isGameDataReady(context)) {
         this.markReady();
       } else {
@@ -70,55 +73,24 @@ struct Bootstrap {
     const context = getContext(this);
     const root = MobileConfig.dataRoot(context);
     const staging = context.filesDir + '/game-data.staging';
-    const backup = context.filesDir + '/game-data.backup';
     const zipPath = context.filesDir + '/game-data.zip';
     try {
-      try { fs.rmdirSync(staging); } catch (e) { /* ignore */ }
-      try { fs.rmdirSync(backup); } catch (e) { /* ignore */ }
+      this.dataUpgrade(context).recover();
+      if (fs.accessSync(staging)) {
+        fs.rmdirSync(staging);
+      }
       fs.mkdirSync(staging, true);
       await copyRawfileTo(context, 'game-data.zip', zipPath);
       await zlib.decompressFile(zipPath, staging, { overwrite: true });
-      try {
-        fs.unlinkSync(zipPath);
-      } catch (e) {
-        // Best effort cleanup.
+      if (!fs.accessSync(staging + '/Data')) {
+        throw new Error('解压完成但未找到 Data 目录');
       }
-      try {
-        fs.accessSync(staging + '/Data');
-      } catch (e) {
-        try { fs.rmdirSync(staging); } catch (err) { /* ignore */ }
-        this.busy = false;
-        this.status = '解压完成但未找到 Data 目录';
-        this.detail = '请确认 game-data.zip 内含 Data 文件夹。';
-        return;
-      }
-      // Preserve an existing user config.ini across data upgrades.
-      try {
-        fs.accessSync(root + '/config.ini');
+      if (fs.accessSync(root + '/config.ini')) {
         fs.copyFileSync(root + '/config.ini', staging + '/config.ini');
-      } catch (e) {
-        // No previous config.ini to preserve.
       }
-      let movedOldRoot = false;
-      try {
-        fs.accessSync(root);
-        fs.renameSync(root, backup);
-        movedOldRoot = true;
-      } catch (e) {
-        movedOldRoot = false;
-      }
-      try {
-        fs.renameSync(staging, root);
-        MobileConfig.writeDataVersionMarker(context);
-      } catch (e) {
-        if (movedOldRoot) {
-          try { fs.renameSync(backup, root); } catch (restoreErr) { /* best effort */ }
-        }
-        throw e;
-      }
-      if (movedOldRoot) {
-        try { fs.rmdirSync(backup); } catch (e) { /* best effort */ }
-      }
+      MobileConfig.writeDataVersionMarker(context, staging);
+      this.dataUpgrade(context).publish();
+      try { fs.unlinkSync(zipPath); } catch (error) { /* Already published; cleanup is optional. */ }
       if (await MobileConfig.isGameDataReady(context)) {
         this.markReady();
       } else {
@@ -134,6 +106,25 @@ struct Bootstrap {
       // If no archive was bundled, tell the user how to provide the data.
       this.detail = '未找到内置数据包。请把 game-data.zip 放入 entry/src/main/resources/rawfile/，'
         + '或用 hdc 把 Data 目录推送到 ' + root + ' 并写入 .openmu-data-version。';
+    }
+  }
+
+  private dataUpgrade(context: Context): DataRootUpgrade {
+    return new DataRootUpgrade(MobileConfig.dataRoot(context), {
+      exists: (path: string): boolean => fs.accessSync(path),
+      ready: (path: string): boolean => MobileConfig.isDataRootComplete(path),
+      rename: (source: string, destination: string): void => fs.renameSync(source, destination),
+      remove: (path: string): void => fs.rmdirSync(path)
+    });
+  }
+
+  private async closeTutorial(): Promise<void> {
+    const launch = this.launchAfterTutorial;
+    this.launchAfterTutorial = false;
+    this.showTutorial = false;
+    await MobileConfig.setString(getContext(this), 'tutorial-version', GAME_DATA_VERSION);
+    if (launch && this.ready) {
+      router.replaceUrl({ url: 'pages/Game' });
     }
   }
 
@@ -156,6 +147,7 @@ struct Bootstrap {
       return;
     }
     if (!(await MobileConfig.tutorialSeen(context))) {
+      this.launchAfterTutorial = true;
       this.showTutorial = true;
       return;
     }
@@ -190,7 +182,7 @@ struct Bootstrap {
           Button('设置').width(220).height(48).backgroundColor('#313840')
             .onClick(() => this.showSettings = true)
           Button('手势说明').width(220).height(48).backgroundColor('#313840')
-            .onClick(() => this.showTutorial = true)
+            .onClick(() => { this.launchAfterTutorial = false; this.showTutorial = true; })
           if (!this.ready && !this.busy) {
             Button('重试').width(220).height(48).backgroundColor('#313840')
               .onClick(() => this.prepareData())
@@ -266,18 +258,7 @@ struct Bootstrap {
         }.alignItems(HorizontalAlign.Start)
       }.layoutWeight(1).width('100%')
       Button('知道了').width('100%').height(48).backgroundColor('#BE3028').margin({ top: 12 })
-        .onClick(async () => {
-          this.showTutorial = false;
-          const context = getContext(this);
-          // Write the shared constant, not a copy of it: tutorialSeen()
-          // compares against GAME_DATA_VERSION, so a literal here would keep
-          // showing (or never show) the tutorial after the constant is bumped.
-          await MobileConfig.setString(context, 'tutorial-version', GAME_DATA_VERSION);
-          // If opened from the start button, proceed into the game.
-          if (this.ready) {
-            router.replaceUrl({ url: 'pages/Game' });
-          }
-        })
+        .onClick(() => this.closeTutorial())
     }
     .width('86%').height('72%').backgroundColor(Color.White).borderRadius(14).padding(20)
   }
