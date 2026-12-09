@@ -21,6 +21,9 @@ using MUnique.OpenMU.PlugIns;
 [Guid("eb2949fb-5ed2-407e-a4e8-e3015ed5692b")]
 public class TargetedSkillDefaultPlugin : TargetedSkillPluginBase
 {
+    private const string SafeZoneEffectWarning = "Can't apply magic effect when being in the safe-zone. "
+        + "skill: {SkillName} ({SkillNumber}), skillType: {SkillType}.";
+
     private static readonly Dictionary<short, short> SummonSkillToMonsterMapping = new()
     {
         { 30, 26 }, // Goblin
@@ -253,6 +256,39 @@ public class TargetedSkillDefaultPlugin : TargetedSkillPluginBase
         return Enumerable.Empty<IAttackable>();
     }
 
+    private static async ValueTask<bool> ApplyDirectHitsAsync(
+        Player player,
+        IAttackable target,
+        SkillEntry skillEntry,
+        bool isCombo)
+    {
+        var targetLife = new SkillHitLifetime(target);
+        if (!targetLife.IsCurrent(target))
+        {
+            return false;
+        }
+
+        var hitCount = skillEntry.Skill!.NumberOfHitsPerAttack;
+        var hitWeight = hitCount > 1 ? 1.0 / hitCount : 1.0;
+        var hitInfo = await target.AttackByAsync(
+            player,
+            skillEntry,
+            isCombo,
+            hitWeight,
+            hitCount > 1 ? false : null).ConfigureAwait(false);
+        player.LastAttackedTarget.SetTarget(target);
+        var success = targetLife.IsCurrent(target)
+            && await target.TryApplyElementalEffectsAsync(player, skillEntry, hitInfo).ConfigureAwait(false);
+
+        // A preceding segment can end the target's life, even if it respawns before the cast resumes.
+        for (var hit = 2; hit <= hitCount && targetLife.IsCurrent(target); hit++)
+        {
+            await target.AttackByAsync(player, skillEntry, isCombo, hitWeight, hit == hitCount).ConfigureAwait(false);
+        }
+
+        return success;
+    }
+
     private async ValueTask<bool> ApplySkillAsync(Player player, IAttackable targetedTarget, SkillEntry skillEntry)
     {
         skillEntry.ThrowNotInitializedProperty(skillEntry.Skill is null, nameof(skillEntry.Skill));
@@ -281,17 +317,8 @@ public class TargetedSkillDefaultPlugin : TargetedSkillPluginBase
 
                 if (!target.IsAtSafezone() && !player.IsAtSafezone() && target != player)
                 {
-                    var hitWeight = skill.NumberOfHitsPerAttack > 1 ? (1.0 / skill.NumberOfHitsPerAttack) : 1.0;
-                    var hitInfo = await target.AttackByAsync(player, skillEntry, isCombo, hitWeight,
-                        skill.NumberOfHitsPerAttack > 1 ? false : null).ConfigureAwait(false);
-                    player.LastAttackedTarget.SetTarget(target);
-                    success = await target.TryApplyElementalEffectsAsync(player, skillEntry, hitInfo).ConfigureAwait(false) || success;
-
-                    for (int hit = 2; hit <= skill.NumberOfHitsPerAttack; hit++)
-                    {
-                        await target.AttackByAsync(player, skillEntry, isCombo, hitWeight,
-                            hit == skill.NumberOfHitsPerAttack).ConfigureAwait(false);
-                    }
+                    success = await ApplyDirectHitsAsync(player, target, skillEntry, isCombo).ConfigureAwait(false)
+                        || success;
                 }
             }
             else if (skill.MagicEffectDef != null)
@@ -300,8 +327,7 @@ public class TargetedSkillDefaultPlugin : TargetedSkillPluginBase
                 var canDoBuff = !player.IsAtSafezone() || player.CurrentMiniGame is { };
                 if (!canDoBuff)
                 {
-                    player.Logger.LogWarning(
-                        "Can't apply magic effect when being in the safe-zone. skill: {SkillName} ({SkillNumber}), skillType: {SkillType}.", skill.Name, skill.Number, skill.SkillType);
+                    player.Logger.LogWarning(SafeZoneEffectWarning, skill.Name, skill.Number, skill.SkillType);
                     break;
                 }
 

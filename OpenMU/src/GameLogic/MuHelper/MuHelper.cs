@@ -4,7 +4,6 @@
 
 namespace MUnique.OpenMU.GameLogic.MuHelper;
 
-using System.Diagnostics;
 using System.Threading;
 using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.GameLogic.Attributes;
@@ -63,25 +62,28 @@ public class MuHelper : AsyncDisposable
 
         if (this._runTask is not null)
         {
-            await this._player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MuHelperAlreadyRunning)).ConfigureAwait(false);
+            await this._player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MuHelperAlreadyRunning))
+                .ConfigureAwait(false);
             return false;
         }
 
         if (this._player.Level < this._configuration.MinLevel)
         {
-            await this._player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MuHelperMinimumLevel),
+            await this._player.ShowLocalizedBlueMessageAsync(
+                nameof(PlayerMessage.MuHelperMinimumLevel),
                 this._configuration.MinLevel).ConfigureAwait(false);
             return false;
         }
 
         if (this._player.Level > this._configuration.MaxLevel)
         {
-            await this._player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.MuHelperMaximumLevel),
+            await this._player.ShowLocalizedBlueMessageAsync(
+                nameof(PlayerMessage.MuHelperMaximumLevel),
                 this._configuration.MaxLevel).ConfigureAwait(false);
             return false;
         }
 
-        this._startTimestamp = DateTime.UtcNow;
+        this._startTimestamp = this._player.TimeProvider.GetUtcNow().UtcDateTime;
         var requiredMoney = this.CalculateRequiredMoney();
 
         if (requiredMoney > 0 && !this._player.TryRemoveMoney(requiredMoney))
@@ -93,18 +95,21 @@ public class MuHelper : AsyncDisposable
 
         try
         {
-            await this._player.InvokeViewPlugInAsync<IMuHelperStatusUpdatePlugIn>(p => p.StartAsync()).ConfigureAwait(false);
+            await this._player.InvokeViewPlugInAsync<IMuHelperStatusUpdatePlugIn>(p => p.StartAsync())
+                .ConfigureAwait(false);
             if (requiredMoney > 0)
             {
                 await this._player.InvokeViewPlugInAsync<IMuHelperStatusUpdatePlugIn>(p => p.ConsumeMoneyAsync(
-                    (uint)requiredMoney)).ConfigureAwait(false);
+                        (uint)requiredMoney))
+                    .ConfigureAwait(false);
             }
 
             this._player.Attributes?.AddElement(ActiveElement, Stats.IsMuHelperActive);
-            this._stopCts?.Dispose();
-            this._stopCts = new CancellationTokenSource();
-            var cts = this._stopCts.Token;
-            this._runTask = this.RunLoopAsync(cts);
+            var stopCts = new CancellationTokenSource();
+            this._stopCts = stopCts;
+
+            // Even a synchronously failed loop must wait for this lock before clearing its published task.
+            this._runTask = this.RunLoopAsync(stopCts);
             return true;
         }
         catch
@@ -123,34 +128,30 @@ public class MuHelper : AsyncDisposable
     /// </summary>
     public async ValueTask StopAsync()
     {
-        Task? runTask;
-        CancellationTokenSource? stopCts;
-        using (await this._lifecycleLock.LockAsync().ConfigureAwait(false))
-        {
-            runTask = this._runTask;
-            stopCts = this._stopCts;
-            if (runTask is null || stopCts is null)
-            {
-                return;
-            }
-
-            this._runTask = null;
-            this._stopCts = null;
-            this._player.Attributes?.RemoveElement(ActiveElement, Stats.IsMuHelperActive);
-        }
-
         try
         {
-            await stopCts.CancelAsync().ConfigureAwait(false);
-            await runTask.ConfigureAwait(false);
-            stopCts.Dispose();
+            Task runTask;
+            using (await this._lifecycleLock.LockAsync().ConfigureAwait(false))
+            {
+                if (this._runTask is not { } currentRun || this._stopCts is not { } stopCts)
+                {
+                    return;
+                }
 
-            await this._player.InvokeViewPlugInAsync<IMuHelperStatusUpdatePlugIn>(p => p.StopAsync()).ConfigureAwait(false);
+                runTask = currentRun;
+
+                // Request cancellation while the loop cannot dispose this source. Join after releasing the lock.
+                await stopCts.CancelAsync().ConfigureAwait(false);
+            }
+
+            await runTask.ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            this._player.Logger.LogWarning(ex, "Exception during stopping the mu helper for {CharacterName}: {Error}",
-                this._player.Name, ex.Message);
+            this._player.Logger.LogWarning(
+                ex,
+                "Exception during stopping the mu helper for {CharacterName}.",
+                this._player.Name);
         }
     }
 
@@ -163,42 +164,45 @@ public class MuHelper : AsyncDisposable
     private int CalculateRequiredMoney() =>
         MuHelperZenCostCalculator.Calculate(this._player, this._configuration, this._startTimestamp);
 
-    private async Task RunLoopAsync(CancellationToken cancellationToken)
+    private async Task RunLoopAsync(CancellationTokenSource stopCts)
     {
-        var stoppedDueToInsufficientMoney = false;
+        var cancellationToken = stopCts.Token;
         try
         {
-            if (this._configuration.PayInterval <= TimeSpan.Zero)
+            var payInterval = this._configuration.PayInterval;
+            if (payInterval <= TimeSpan.Zero)
             {
-                this._player.Logger.LogDebug("MU Helper PayInterval is {PayInterval}. Stopping for {CharacterName}.",
-                    this._configuration.PayInterval, this._player.Name);
+                this._player.Logger.LogDebug(
+                    "MU Helper PayInterval is {PayInterval}. Stopping for {CharacterName}.",
+                    payInterval,
+                    this._player.Name);
                 return;
             }
 
-            using var timer = new PeriodicTimer(this._configuration.PayInterval);
-            while (true)
+            using var timer = new PeriodicTimer(payInterval, this._player.TimeProvider);
+            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false);
                 if (!await this.CollectAsync().ConfigureAwait(false))
                 {
-                    stoppedDueToInsufficientMoney = true;
                     break;
                 }
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // expected when StopAsync cancels the token.
+            // Expected when StopAsync cancels this run.
         }
         catch (Exception ex)
         {
-            Debug.Fail(ex.Message, ex.StackTrace);
+            this._player.Logger.LogWarning(
+                ex,
+                "MU Helper stopped unexpectedly for {CharacterName}.",
+                this._player.Name);
         }
-
-        if (stoppedDueToInsufficientMoney)
+        finally
         {
-            await this.CleanupFromLoopStopAsync().ConfigureAwait(false);
+            await this.CleanupFromLoopStopAsync(stopCts).ConfigureAwait(false);
         }
     }
 
@@ -223,31 +227,31 @@ public class MuHelper : AsyncDisposable
         return false;
     }
 
-    private async ValueTask CleanupFromLoopStopAsync()
+    private async ValueTask CleanupFromLoopStopAsync(CancellationTokenSource stopCts)
     {
-        CancellationTokenSource? stopCts;
-        using (await this._lifecycleLock.LockAsync().ConfigureAwait(false))
+        using var l = await this._lifecycleLock.LockAsync().ConfigureAwait(false);
+        if (!ReferenceEquals(this._stopCts, stopCts))
         {
-            if (this._runTask is null)
-            {
-                return;
-            }
-
-            stopCts = this._stopCts;
-            this._runTask = null;
-            this._stopCts = null;
-            this._player.Attributes?.RemoveElement(ActiveElement, Stats.IsMuHelperActive);
+            return;
         }
 
+        this._runTask = null;
+        this._stopCts = null;
+        stopCts.Dispose();
         try
         {
-            stopCts?.Dispose();
-            await this._player.InvokeViewPlugInAsync<IMuHelperStatusUpdatePlugIn>(p => p.StopAsync()).ConfigureAwait(false);
+            this._player.Attributes?.RemoveElement(ActiveElement, Stats.IsMuHelperActive);
+
+            // Finish the stop notification before any new run can send its start notification.
+            await this._player.InvokeViewPlugInAsync<IMuHelperStatusUpdatePlugIn>(p => p.StopAsync())
+                .ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            this._player.Logger.LogWarning(ex, "Exception during stopping the mu helper for {CharacterName}: {Error}",
-                this._player.Name, ex.Message);
+            this._player.Logger.LogWarning(
+                ex,
+                "Exception during stopping the mu helper for {CharacterName}.",
+                this._player.Name);
         }
     }
 }
