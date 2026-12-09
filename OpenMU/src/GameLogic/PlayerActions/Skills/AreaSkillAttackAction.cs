@@ -5,8 +5,8 @@
 namespace MUnique.OpenMU.GameLogic.PlayerActions.Skills;
 
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Threading;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.GameLogic.Attributes;
 using MUnique.OpenMU.GameLogic.NPC;
@@ -260,187 +260,18 @@ public class AreaSkillAttackAction
         }
     }
 
-    private async Task<IAttackable?> AttackTargetsAsync(Player player, ushort extraTargetId, Point targetAreaCenter,
-        SkillEntry skillEntry, AreaSkillSettings areaSkillSettings, IEnumerable<IAttackable> targets, byte rotation,
+    private async Task<IAttackable?> AttackTargetsAsync(
+        Player player,
+        ushort extraTargetId,
+        Point targetAreaCenter,
+        SkillEntry skillEntry,
+        AreaSkillSettings settings,
+        IEnumerable<IAttackable> targets,
+        byte rotation,
         bool isCombo)
     {
-        IAttackable? extraTarget = null;
-        var attackCount = 0;
-        var maxAttacks = areaSkillSettings.MaximumNumberOfHitsPerAttack == 0 ? int.MaxValue
-            : areaSkillSettings.MaximumNumberOfHitsPerAttack;
-        var minAttacks = areaSkillSettings.MinimumNumberOfHitsPerAttack == 0 ? maxAttacks : areaSkillSettings.MinimumNumberOfHitsPerAttack;
-        var currentDelay = TimeSpan.Zero;
-
-        var casterLife = new SkillHitLifetime(player);
-        var castMap = player.CurrentMap;
-        var castStarted = Stopwatch.GetTimestamp();
-        List<(TimeSpan Due, int Order, IAttackable Target, SkillHitLifetime Life)>? deferred = null;
-        var orderedTargets = targets.ToList();
-        FrustumBasedTargetFilter? filter = null;
-        var extraProjectiles = 0;
-        var projectileCount = 1;
-        var attackRounds = areaSkillSettings.MaximumNumberOfHitsPerTarget;
-
-        if (areaSkillSettings is { UseFrustumFilter: true, ProjectileCount: > 1 })
-        {
-            // Order targets by distance to process nearest targets first
-            orderedTargets.Sort((a, b) => player.GetDistanceTo(a).CompareTo(player.GetDistanceTo(b)));
-            filter = FrustumFilters.GetOrAdd(areaSkillSettings, static s => new FrustumBasedTargetFilter(
-                s.FrustumStartWidth, s.FrustumEndWidth, s.FrustumDistance, s.ProjectileCount));
-            extraProjectiles += (int)player.Attributes![Stats.ExtraProjectiles];
-            projectileCount = areaSkillSettings.ProjectileCount + extraProjectiles;
-            attackRounds = 1; // One attack round per projectile
-            maxAttacks = projectileCount;
-            minAttacks = projectileCount;
-
-            extraTarget = orderedTargets.FirstOrDefault(t => t.Id == extraTargetId);
-            if (extraTarget is not null)
-            {
-                // In this case we just calculate the angle on server side, so that lags
-                // or desynced positions may not have such a big impact
-                var angle = (float)player.Position.GetAngleDegreeTo(extraTarget.Position);
-                rotation = (byte)((angle / 360.0f) * 256.0f);
-            }
-        }
-
-        // Process each projectile separately
-        for (int projectileIndex = 0; projectileIndex < projectileCount; projectileIndex++)
-        {
-            if (attackCount >= maxAttacks)
-            {
-                break;
-            }
-
-            for (int attackRound = 0; attackRound < attackRounds; attackRound++)
-            {
-                if (attackCount >= maxAttacks)
-                {
-                    break;
-                }
-
-                foreach (var target in orderedTargets)
-                {
-                    if (attackCount >= maxAttacks)
-                    {
-                        break;
-                    }
-
-                    if (target.Id == extraTargetId)
-                    {
-                        extraTarget = target;
-                    }
-
-                    // Skip targets that have died in previous rounds
-                    if (!casterLife.IsCurrent(player) || target.CurrentMap != castMap || !target.IsAlive)
-                    {
-                        continue;
-                    }
-
-                    // For multiple projectiles, check if this specific projectile can hit the target
-                    if (filter != null && !filter.IsTargetWithinBounds(player, target, rotation, projectileIndex, extraProjectiles))
-                    {
-                        continue; // This projectile cannot hit this target
-                    }
-
-                    double hitChance;
-                    if (attackRound >= areaSkillSettings.MinimumNumberOfHitsPerTarget)
-                    {
-                        hitChance = Math.Pow(areaSkillSettings.HitChancePerDistanceMultiplier, player.GetDistanceTo(target));
-                    }
-                    else if (attackCount >= minAttacks)
-                    {
-                        hitChance = 0.5;
-                    }
-                    else
-                    {
-                        hitChance = 1.0;
-                    }
-
-                    if (hitChance < 1.0 && !Rand.NextRandomBool(hitChance))
-                    {
-                        continue;
-                    }
-
-                    var distanceDelay = areaSkillSettings.DelayPerOneDistance * player.GetDistanceTo(target);
-                    var attackDelay = currentDelay + distanceDelay;
-                    attackCount++;
-
-                    if (attackDelay == TimeSpan.Zero)
-                    {
-                        // Check if target is still alive and in valid state before attacking
-                        if (!target.IsAtSafezone() && target.IsActive())
-                        {
-                            await this.ApplySkillAsync(player, skillEntry, target, targetAreaCenter, isCombo).ConfigureAwait(false);
-                        }
-                    }
-                    else
-                    {
-                        // One bounded timeline/timer per cast, not one detached
-                        // thread-pool task per victim per hit. Never reorder ties.
-                        deferred ??= [];
-                        if (deferred.Count < MaximumDeferredSkillHits)
-                        {
-                            deferred.Add((attackDelay, deferred.Count, target, new SkillHitLifetime(target)));
-                        }
-                    }
-
-                    if (filter != null)
-                    {
-                        break;  // This projectile has hit, so we move on to the next projectile
-                    }
-                }
-
-                currentDelay += areaSkillSettings.DelayBetweenHits;
-            }
-        }
-
-        if (deferred is { Count: > 0 })
-        {
-            deferred.Sort(static (a, b) => a.Due != b.Due ? a.Due.CompareTo(b.Due) : a.Order.CompareTo(b.Order));
-            // Detached work must not inherit the packet handler's AsyncLocal
-            // persistence lock ownership. Each delivery re-enters the actor gate.
-            DeferredAction.Start(DeliverAsync);
-
-            async Task DeliverAsync()
-            {
-                foreach (var hit in deferred)
-                {
-                    try
-                    {
-                        var remaining = hit.Due - Stopwatch.GetElapsedTime(castStarted);
-                        if (remaining > TimeSpan.Zero)
-                        {
-                            await Task.Delay(remaining).ConfigureAwait(false);
-                        }
-
-                        await player.RunPersistenceExclusiveAsync(() =>
-                            casterLife.IsCurrent(player) && player.IsActive() && !player.IsAtSafezone()
-                            && hit.Life.IsCurrent(hit.Target) && hit.Target.CurrentMap == castMap
-                            && hit.Target.IsActive() && !hit.Target.IsAtSafezone()
-                            ? this.ApplySkillAsync(player, skillEntry, hit.Target, targetAreaCenter, isCombo)
-                            : ValueTask.CompletedTask).ConfigureAwait(false);
-                    }
-                    catch (Exception ex)
-                    {
-                        player.Logger.LogError(ex, "Unexpected error during deferred area skill hit for {Player}.", player);
-                    }
-                }
-            }
-        }
-
-        if (skillEntry.Skill?.Number == ElectricSpikeSkillId && attackCount > 0 && player.Attributes![Stats.NearbyPartyMemberCount] > 0)
-        {
-            foreach (var partyMember in player.Party?.PartyList.OfType<Player>().Where(m => m.Observers.Contains(player)) ?? [])
-            {
-                if (partyMember.Attributes is { } memberAttributes)
-                {
-                    memberAttributes[Stats.CurrentHealth] *= 0.8f;
-                    memberAttributes[Stats.CurrentMana] *= 0.95f;
-                }
-            }
-        }
-
-        return extraTarget;
+        var cast = new AreaCast(this, player, skillEntry, targetAreaCenter, settings, isCombo);
+        return await cast.RunAsync(targets, extraTargetId, rotation).ConfigureAwait(false);
     }
 
     internal async ValueTask ApplySkillAsync(Player player, SkillEntry skillEntry, IAttackable target, Point targetAreaCenter, bool isCombo)
@@ -486,5 +317,246 @@ public class AreaSkillAttackAction
             await baseSkillStrategy.AfterTargetGotAttackedAsync(player, target, skillEntry, targetAreaCenter, hitInfo)
                 .ConfigureAwait(false);
         }
+    }
+
+    private static async ValueTask ApplyElectricSpikePartyDrainAsync(Player caster, GameMap? castMap)
+    {
+        // A party formed after actors became mutual observers has no new AOI add event.
+        // Membership and the observed actor on this map are authoritative, not the cached counter.
+        if (castMap is null || caster.Party?.PartyList is not { } partyList)
+        {
+            return;
+        }
+
+        for (var i = 0; i < partyList.Count; i++)
+        {
+            if (partyList[i] is not Player member || ReferenceEquals(member, caster))
+            {
+                continue;
+            }
+
+            await DrainSinglePartyMemberForElectricSpikeAsync(caster, castMap, member).ConfigureAwait(false);
+        }
+    }
+
+    private static async ValueTask DrainSinglePartyMemberForElectricSpikeAsync(
+        Player caster,
+        GameMap castMap,
+        Player member)
+    {
+        if (member.PlayerState.CurrentState != PlayerState.EnteredWorld
+            || !member.IsAlive
+            || member.CurrentMap != castMap
+            || member.IsAtSafezone()
+            || member.Attributes is not { } memberAttributes)
+        {
+            return;
+        }
+
+        bool isObservingCaster;
+        using (await member.ObserverLock.ReaderLockAsync().ConfigureAwait(false))
+        {
+            isObservingCaster = member.Observers.Contains(caster);
+        }
+
+        if (!isObservingCaster)
+        {
+            return;
+        }
+
+        var currentHp = memberAttributes[Stats.CurrentHealth];
+        if (currentHp > 1.0f)
+        {
+            var drainedHp = Math.Max(1.0f, currentHp * 0.8f);
+            if (Math.Abs(drainedHp - currentHp) > float.Epsilon)
+            {
+                memberAttributes[Stats.CurrentHealth] = drainedHp;
+            }
+        }
+
+        var currentMp = memberAttributes[Stats.CurrentMana];
+        if (currentMp > 0.0f)
+        {
+            var drainedMp = Math.Max(0.0f, currentMp * 0.95f);
+            if (Math.Abs(drainedMp - currentMp) > float.Epsilon)
+            {
+                memberAttributes[Stats.CurrentMana] = drainedMp;
+            }
+        }
+    }
+
+    private sealed class AreaCast(
+        AreaSkillAttackAction action,
+        Player player,
+        SkillEntry skill,
+        Point center,
+        AreaSkillSettings settings,
+        bool combo)
+    {
+        private readonly GameMap? _map = player.CurrentMap;
+        private readonly SkillHitLifetime _life = new(player);
+        private readonly long _started = player.TimeProvider.GetTimestamp();
+        private readonly CancellationToken _cancel = player.SkillCancelTokenSource?.Token ?? default;
+        private readonly List<PendingHit> _pending = new();
+        private int _maximum = settings.MaximumNumberOfHitsPerAttack == 0
+            ? int.MaxValue : settings.MaximumNumberOfHitsPerAttack;
+        private int _minimum;
+        private int _count;
+        private int _rounds = settings.MaximumNumberOfHitsPerTarget;
+        private int _projectiles = 1;
+        private int _extraProjectiles;
+        private IAttackable? _extraTarget;
+        private FrustumBasedTargetFilter? _filter;
+        private TimeSpan _roundDelay;
+
+        public async ValueTask<IAttackable?> RunAsync(IEnumerable<IAttackable> targets, ushort extraId, byte rotation)
+        {
+            var ordered = targets.ToList();
+            this._minimum = settings.MinimumNumberOfHitsPerAttack == 0
+                ? this._maximum : settings.MinimumNumberOfHitsPerAttack;
+            if (settings is { UseFrustumFilter: true, ProjectileCount: > 1 })
+            {
+                this.ConfigureProjectiles(ordered, extraId, ref rotation);
+            }
+
+            for (var projectile = 0; projectile < this._projectiles && this._count < this._maximum; projectile++)
+            {
+                for (var round = 0; round < this._rounds && this._count < this._maximum; round++)
+                {
+                    await this.ResolveRoundAsync(ordered, extraId, rotation, projectile, round).ConfigureAwait(false);
+                    this._roundDelay += settings.DelayBetweenHits;
+                }
+            }
+
+            if (this._pending.Count > 0)
+            {
+                this._pending.Sort(static (a, b) =>
+                    a.Due != b.Due ? a.Due.CompareTo(b.Due) : a.Order.CompareTo(b.Order));
+                DeferredAction.Start(this.DeliverAsync);
+            }
+
+            if (skill.Skill?.Number == ElectricSpikeSkillId && this._count > 0)
+            {
+                await ApplyElectricSpikePartyDrainAsync(player, this._map).ConfigureAwait(false);
+            }
+
+            return this._extraTarget;
+        }
+
+        private void ConfigureProjectiles(List<IAttackable> targets, ushort extraId, ref byte rotation)
+        {
+            targets.Sort((a, b) => player.GetDistanceTo(a).CompareTo(player.GetDistanceTo(b)));
+            this._filter = FrustumFilters.GetOrAdd(settings, static s => new FrustumBasedTargetFilter(
+                s.FrustumStartWidth, s.FrustumEndWidth, s.FrustumDistance, s.ProjectileCount));
+            this._extraProjectiles = (int)player.Attributes![Stats.ExtraProjectiles];
+            this._projectiles = settings.ProjectileCount + this._extraProjectiles;
+            this._rounds = 1;
+            this._maximum = this._minimum = this._projectiles;
+            this._extraTarget = targets.FirstOrDefault(t => t.Id == extraId);
+            if (this._extraTarget is not null)
+            {
+                var angle = player.Position.GetAngleDegreeTo(this._extraTarget.Position);
+                rotation = (byte)(angle / 360.0 * 256.0);
+            }
+        }
+
+        private async ValueTask ResolveRoundAsync(
+            List<IAttackable> targets, ushort extraId, byte rotation, int projectile, int round)
+        {
+            foreach (var target in targets)
+            {
+                if (this._count >= this._maximum)
+                {
+                    return;
+                }
+
+                if (target.Id == extraId)
+                {
+                    this._extraTarget = target;
+                }
+
+                if (!this.IsHit(target, rotation, projectile, round))
+                {
+                    continue;
+                }
+
+                this._count++;
+                var due = this._roundDelay + (settings.DelayPerOneDistance * player.GetDistanceTo(target));
+                if (due == TimeSpan.Zero)
+                {
+                    await this.ApplyIfCurrentAsync(new PendingHit(due, 0, target, new(target))).ConfigureAwait(false);
+                }
+                else if (this._pending.Count < MaximumDeferredSkillHits)
+                {
+                    this._pending.Add(new PendingHit(due, this._pending.Count, target, new(target)));
+                }
+
+                if (this._filter is not null)
+                {
+                    return;
+                }
+            }
+        }
+
+        private bool IsHit(IAttackable target, byte rotation, int projectile, int round)
+        {
+            if (!this._life.IsCurrent(player) || target.CurrentMap != this._map || !target.IsAlive)
+            {
+                return false;
+            }
+
+            if (this._filter?.IsTargetWithinBounds(
+                player, target, rotation, projectile, this._extraProjectiles) == false)
+            {
+                return false;
+            }
+
+            var chance = this._count < this._minimum ? 1.0 : 0.5;
+            if (round >= settings.MinimumNumberOfHitsPerTarget)
+            {
+                chance = Math.Pow(settings.HitChancePerDistanceMultiplier, player.GetDistanceTo(target));
+            }
+
+            return chance >= 1.0 || Rand.NextRandomBool(chance);
+        }
+
+        private async Task DeliverAsync()
+        {
+            foreach (var hit in this._pending)
+            {
+                try
+                {
+                    if (this._cancel.IsCancellationRequested || !this._life.IsCurrent(player))
+                    {
+                        return;
+                    }
+
+                    var remaining = hit.Due - player.TimeProvider.GetElapsedTime(this._started);
+                    if (remaining > TimeSpan.Zero)
+                    {
+                        await Task.Delay(remaining, player.TimeProvider, this._cancel).ConfigureAwait(false);
+                    }
+
+                    await player.RunPersistenceExclusiveAsync(() => this.ApplyIfCurrentAsync(hit))
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (this._cancel.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    player.Logger.LogError(ex, "Deferred area skill hit failed for {Player}.", player);
+                }
+            }
+        }
+
+        private ValueTask ApplyIfCurrentAsync(PendingHit hit)
+            => this._life.IsCurrent(player) && player.IsActive() && !player.IsAtSafezone()
+                && hit.Life.IsCurrent(hit.Target) && hit.Target.CurrentMap == this._map
+                && hit.Target.IsActive() && !hit.Target.IsAtSafezone()
+                ? action.ApplySkillAsync(player, skill, hit.Target, center, combo) : ValueTask.CompletedTask;
+
+        private readonly record struct PendingHit(TimeSpan Due, int Order, IAttackable Target, SkillHitLifetime Life);
     }
 }

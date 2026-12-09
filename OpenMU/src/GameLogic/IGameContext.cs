@@ -94,6 +94,11 @@ public interface IGameContext
     Offline.OfflinePlayerManager OfflinePlayerManager { get; }
 
     /// <summary>
+    /// Gets the time provider used for server-side timers and timestamps.
+    /// </summary>
+    TimeProvider TimeProvider => TimeProvider.System;
+
+    /// <summary>
     /// Gets the players count of the game.
     /// </summary>
     int PlayerCount { get; }

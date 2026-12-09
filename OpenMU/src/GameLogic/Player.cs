@@ -77,6 +77,8 @@ public partial class Player : AsyncDisposable, IBucketMapObserver, IAttackable, 
 
     private readonly PotionCooldownTracker _balanceV1PotionCooldownTracker;
 
+    private readonly TimeProvider? _timeProvider;
+
     private readonly object _moneyLock = new();
 
     private readonly Dictionary<short, long> _skillCooldowns = new();
@@ -87,7 +89,7 @@ public partial class Player : AsyncDisposable, IBucketMapObserver, IAttackable, 
 
     private ICustomPlugInContainer<IViewPlugIn>? _viewPlugIns;
 
-    private DateTime _lastRegenerate = DateTime.UtcNow;
+    private DateTime _lastRegenerate;
 
     private GameMap? _currentMap;
 
@@ -106,8 +108,23 @@ public partial class Player : AsyncDisposable, IBucketMapObserver, IAttackable, 
     /// </summary>
     /// <param name="gameContext">The game context.</param>
     public Player(IGameContext gameContext)
+        : this(gameContext, null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Player" /> class.
+    /// </summary>
+    /// <param name="gameContext">The game context.</param>
+    /// <param name="timeProvider">The optional time provider override.</param>
+    public Player(IGameContext gameContext, TimeProvider? timeProvider)
     {
         this.GameContext = gameContext;
+        this._timeProvider = timeProvider;
+        var initialUtc = this.UtcNow;
+        this._lastRegenerate = initialUtc;
+        this.PotionCooldownUntil = initialUtc;
+        this.LastShieldRecoveryHiatusAccrual = initialUtc;
         this.Logger = gameContext.LoggerFactory.CreateLogger<Player>();
         this.PersistenceContext = this.GameContext.PersistenceContextProvider.CreateNewPlayerContext(
             gameContext.Configuration);
@@ -317,14 +334,24 @@ public partial class Player : AsyncDisposable, IBucketMapObserver, IAttackable, 
     public MuHelper.MuHelper MuHelper => this._muHelperLazy.Value;
 
     /// <summary>
+    /// Gets the time provider used by this player instance.
+    /// </summary>
+    public TimeProvider TimeProvider => this._timeProvider ?? this.GameContext?.TimeProvider ?? TimeProvider.System;
+
+    /// <summary>
     /// Gets or sets the cooldown timestamp until no further potion can be consumed.
     /// </summary>
-    public DateTime PotionCooldownUntil { get; set; } = DateTime.UtcNow;
+    public DateTime PotionCooldownUntil { get; set; }
 
     /// <summary>
     /// Gets or sets the timestamp of when the shield hiatus was last accrued.
     /// </summary>
-    public DateTime LastShieldRecoveryHiatusAccrual { get; set; } = DateTime.UtcNow;
+    public DateTime LastShieldRecoveryHiatusAccrual { get; set; }
+
+    /// <summary>
+    /// Gets the current UTC timestamp from <see cref="TimeProvider"/>.
+    /// </summary>
+    internal DateTime UtcNow => this.TimeProvider.GetUtcNow().UtcDateTime;
 
     /// <inheritdoc/>
     public override string ToString()

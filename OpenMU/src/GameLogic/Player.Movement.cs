@@ -205,6 +205,10 @@ public partial class Player
     /// <inheritdoc />
     public ValueTask StopWalkingAsync() => this._movement.StopWalkingAsync();
 
+    /// <summary>Completes an offline client map acknowledgement inside the sender’s transition.</summary>
+    /// <returns>The server-side landing operation.</returns>
+    internal ValueTask AcknowledgeOfflineWarpAsync() => this._mapTransitions.AcknowledgeOfflineWarpAsync();
+
     /// <summary>
     /// Sets the current map without raising the enter/leave map events, when the player is
     /// removed from the game.

@@ -5,6 +5,7 @@
 namespace MUnique.OpenMU.GameLogic.PlayerActions;
 
 using System.Threading;
+using MUnique.OpenMU.GameLogic.Offline;
 using MUnique.OpenMU.GameLogic.Views.Login;
 
 /// <summary>
@@ -30,229 +31,40 @@ public class LoginAction
 
         if (player.Account is not null || player.SelectedCharacter is not null)
         {
-            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
-                LoginResult.ConnectionError)).ConfigureAwait(false);
+            await ShowLoginResultAsync(player, LoginResult.ConnectionError).ConfigureAwait(false);
             return;
         }
 
         var state = await this.AuthenticateAsync(player, username, password).ConfigureAwait(false);
-        if (state is null)
+        if (state is null || !await ValidateAccountStateAsync(player, state.Value).ConfigureAwait(false))
         {
             return;
         }
 
-        if (!await this.ValidateAccountStateAsync(player, state.Value).ConfigureAwait(false))
-        {
-            return;
-        }
-
-        var (success, account) = await this.TryEstablishSessionAsync(player, username).ConfigureAwait(false);
-        if (success && account is { })
-        {
-            try
-            {
-                await this.FinishLoginAsync(player, username, account).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                player.Logger.LogError(ex, "Failed to finish login for [{Username}].", username);
-                if (!account.IsTemplate && player.GameContext is IGameServerContext gameServerContext)
-                {
-                    await gameServerContext.LoginServer.LogOffAsync(username, gameServerContext.Id).ConfigureAwait(false);
-                }
-
-                await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
-                    LoginResult.ConnectionError)).ConfigureAwait(false);
-            }
-        }
+        await this.TryEstablishSessionAsync(player, username).ConfigureAwait(false);
     }
 
-    private async ValueTask<AccountState?> AuthenticateAsync(Player player, string username, string password)
-    {
-        try
-        {
-            string? accountIpKey = null;
-            string? ipKey = null;
-            var now = DateTime.UtcNow;
-            if (player is IHasIpAddress { IpAddress: { Length: > 0 } ipAddress })
-            {
-                var normalizedUsername = username.Trim().ToLowerInvariant();
-                accountIpKey = $"login:{normalizedUsername}@{ipAddress}";
-                ipKey = $"login-ip:{ipAddress}";
-                if (LoginThrottle.IsLockedOut(accountIpKey, now) || LoginThrottle.IsLockedOut(ipKey, now))
-                {
-                    player.Logger.LogWarning(
-                        "Rejected throttled login attempt for username [{Username}] from {IpAddress}.", username,
-                        ipAddress);
-                    await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
-                        LoginResult.InvalidPassword)).ConfigureAwait(false);
-                    return null;
-                }
-            }
+    private static ValueTask ShowLoginResultAsync(Player player, LoginResult result)
+        => player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(result));
 
-            var state = await player.PersistenceContext.AuthenticateAsync(username, password).ConfigureAwait(false);
-            if (state is null)
-            {
-                if (accountIpKey is not null && ipKey is not null)
-                {
-                    var failureTime = DateTime.UtcNow;
-                    LoginThrottle.RegisterFailure(accountIpKey, failureTime, MaxFailedAttemptsPerAccountIp, LoginLockoutDuration);
-                    LoginThrottle.RegisterFailure(ipKey, failureTime, MaxFailedAttemptsPerIp, LoginLockoutDuration);
-                }
-
-                player.Logger.LogInformation("Account not found or invalid password, username: [{Username}].", username);
-                await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
-                    LoginResult.InvalidPassword)).ConfigureAwait(false);
-            }
-            else if (accountIpKey is not null)
-            {
-                LoginThrottle.Reset(accountIpKey);
-            }
-
-            return state;
-        }
-        catch (Exception ex)
-        {
-            player.Logger.LogError(ex, "Login Failed.");
-            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
-                LoginResult.ConnectionError)).ConfigureAwait(false);
-            return null;
-        }
-    }
-
-    private async ValueTask<bool> ValidateAccountStateAsync(Player player, AccountState state)
+    private static async ValueTask<bool> ValidateAccountStateAsync(Player player, AccountState state)
     {
         if (state == AccountState.Banned)
         {
-            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
-                LoginResult.AccountBlocked)).ConfigureAwait(false);
+            await ShowLoginResultAsync(player, LoginResult.AccountBlocked).ConfigureAwait(false);
             return false;
         }
 
         if (state == AccountState.TemporarilyBanned)
         {
-            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
-                LoginResult.TemporaryBlocked)).ConfigureAwait(false);
+            await ShowLoginResultAsync(player, LoginResult.TemporaryBlocked).ConfigureAwait(false);
             return false;
         }
 
         return true;
     }
 
-    private async ValueTask<(bool Success, Account? Account)> TryEstablishSessionAsync(Player player, string username)
-    {
-        try
-        {
-            await using var context = await player.PlayerState.TryBeginAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
-            if (!context.Allowed)
-            {
-                await this.HandleAlreadyConnectedAsync(player, username).ConfigureAwait(false);
-                return (false, null);
-            }
-
-            if (player.GameContext is not IGameServerContext gameServerContext)
-            {
-                context.Allowed = false;
-                return (false, null);
-            }
-
-            if (player.GameContext.OfflinePlayerManager.TryGetPlayer(username, out var offlinePlayer))
-            {
-                var isTemplateOffline = offlinePlayer!.IsTemplatePlayer;
-                if (!isTemplateOffline && !await gameServerContext.LoginServer.TryLoginAsync(username,
-                    gameServerContext.Id).ConfigureAwait(false))
-                {
-                    context.Allowed = false;
-                    await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
-                        LoginResult.AccountAlreadyConnected)).ConfigureAwait(false);
-                    await gameServerContext.EventPublisher.PlayerAlreadyLoggedInAsync(gameServerContext.Id, username).ConfigureAwait(false);
-                    return (false, null);
-                }
-
-                var offlineAccount = await this.HandleOfflineSessionHandoverAsync(player, username).ConfigureAwait(false);
-                if (offlineAccount is null)
-                {
-                    if (!isTemplateOffline)
-                    {
-                        await gameServerContext.LoginServer.LogOffAsync(username, gameServerContext.Id).ConfigureAwait(false);
-                    }
-
-                    context.Allowed = false;
-                    return (false, null);
-                }
-
-                return (true, offlineAccount);
-            }
-
-            var loadedAccount = await player.PersistenceContext.GetAccountByLoginNameAsync(username).ConfigureAwait(false);
-            if (loadedAccount is null)
-            {
-                player.Logger.LogError("Failed to load account {Username} after authentication.", username);
-                await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
-                    LoginResult.ConnectionError)).ConfigureAwait(false);
-                context.Allowed = false;
-                return (false, null);
-            }
-
-            if (!loadedAccount.IsTemplate && !await gameServerContext.LoginServer.TryLoginAsync(username,
-                gameServerContext.Id).ConfigureAwait(false))
-            {
-                context.Allowed = false;
-                await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
-                    LoginResult.AccountAlreadyConnected)).ConfigureAwait(false);
-                await gameServerContext.EventPublisher.PlayerAlreadyLoggedInAsync(gameServerContext.Id, username).ConfigureAwait(false);
-                return (false, null);
-            }
-
-            return (true, loadedAccount);
-        }
-        catch (Exception ex)
-        {
-            player.Logger.LogError(ex, "Unexpected error during login through login server.");
-            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
-                LoginResult.ConnectionError)).ConfigureAwait(false);
-            return (false, null);
-        }
-    }
-
-    private async ValueTask<Account?> HandleOfflineSessionHandoverAsync(Player player, string username)
-    {
-        player.Logger.LogInformation("Account {Username} has an active offline session. Stopping it and reloading account data.", username);
-
-        try
-        {
-            await player.GameContext.OfflinePlayerManager.StopAsync(username).ConfigureAwait(false);
-            var account = await player.PersistenceContext.GetAccountByLoginNameAsync(username).ConfigureAwait(false);
-            if (account is null)
-            {
-                player.Logger.LogError("Failed to reload account {Username} after stopping offline session.", username);
-                await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
-                    LoginResult.ConnectionError)).ConfigureAwait(false);
-            }
-
-            return account;
-        }
-        catch (Exception ex)
-        {
-            player.Logger.LogError(ex, "Failed to reload account {Username} after stopping offline session.", username);
-            await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(
-                LoginResult.ConnectionError)).ConfigureAwait(false);
-            return null;
-        }
-    }
-
-    private async ValueTask HandleAlreadyConnectedAsync(Player player, string username)
-    {
-        var result = player.LoginResultOverride ?? LoginResult.AccountAlreadyConnected;
-        player.LoginResultOverride = null;
-        await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(result)).ConfigureAwait(false);
-        if (player.GameContext is IGameServerContext gameServerContext)
-        {
-            await gameServerContext.EventPublisher.PlayerAlreadyLoggedInAsync(gameServerContext.Id, username).ConfigureAwait(false);
-        }
-    }
-
-    private async ValueTask FinishLoginAsync(Player player, string username, Account account)
+    private static async ValueTask FinishLoginAsync(Player player, string username, Account account)
     {
         player.Account = account;
         player.Logger.LogDebug("Login successful, username: [{Username}].", username);
@@ -266,6 +78,273 @@ public class LoginAction
             }
         }
 
-        await player.InvokeViewPlugInAsync<IShowLoginResultPlugIn>(p => p.ShowLoginResultAsync(LoginResult.Ok)).ConfigureAwait(false);
+        await ShowLoginResultAsync(player, LoginResult.Ok).ConfigureAwait(false);
+    }
+
+    private static bool TryBuildThrottleKeys(
+        Player player,
+        string username,
+        out string? accountIpKey,
+        out string? ipKey)
+    {
+        if (player is IHasIpAddress { IpAddress: { Length: > 0 } ipAddress })
+        {
+            var normalizedUsername = username.Trim().ToLowerInvariant();
+            accountIpKey = $"login:{normalizedUsername}@{ipAddress}";
+            ipKey = $"login-ip:{ipAddress}";
+            return true;
+        }
+
+        accountIpKey = null;
+        ipKey = null;
+        return false;
+    }
+
+    private static async ValueTask<Account?> ReloadAfterStoppingOfflineAsync(
+        Player player,
+        string username,
+        IAccountTransitionScope scope)
+    {
+        player.Logger.LogInformation(
+            "Account {Username} has an active offline session. Stopping it and reloading account data.",
+            username);
+
+        try
+        {
+            await scope.StopActiveAsync().ConfigureAwait(false);
+            var account = await player.PersistenceContext.GetAccountByLoginNameAsync(username).ConfigureAwait(false);
+            if (account is null)
+            {
+                player.Logger.LogError(
+                    "Failed to reload account {Username} after stopping offline session.",
+                    username);
+                await ShowLoginResultAsync(player, LoginResult.ConnectionError).ConfigureAwait(false);
+            }
+
+            return account;
+        }
+        catch (Exception ex)
+        {
+            player.Logger.LogError(ex, "Failed to reload account {Username} after stopping offline session.", username);
+            await ShowLoginResultAsync(player, LoginResult.ConnectionError).ConfigureAwait(false);
+            return null;
+        }
+    }
+
+    private static async ValueTask NotifyAlreadyLoggedInAsync(
+        Player player,
+        IGameServerContext gameServerContext,
+        string username)
+    {
+        await ShowLoginResultAsync(player, LoginResult.AccountAlreadyConnected).ConfigureAwait(false);
+        await gameServerContext.EventPublisher
+            .PlayerAlreadyLoggedInAsync(gameServerContext.Id, username)
+            .ConfigureAwait(false);
+    }
+
+    private static async ValueTask HandleAlreadyConnectedAsync(Player player, string username)
+    {
+        var result = player.LoginResultOverride ?? LoginResult.AccountAlreadyConnected;
+        player.LoginResultOverride = null;
+        await ShowLoginResultAsync(player, result).ConfigureAwait(false);
+        if (player.GameContext is IGameServerContext gameServerContext)
+        {
+            await gameServerContext.EventPublisher
+                .PlayerAlreadyLoggedInAsync(gameServerContext.Id, username)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private static async ValueTask<(bool Success, Account? Account)> HandoverActiveOfflineSessionAsync(
+        Player player,
+        IGameServerContext gameServerContext,
+        string username,
+        OfflinePlayer activeOffline,
+        IAccountTransitionScope scope)
+    {
+        var isTemplateOffline = activeOffline.IsTemplatePlayer;
+        var loginKey = string.IsNullOrEmpty(activeOffline.AccountLoginName) ? username : activeOffline.AccountLoginName;
+        if (!isTemplateOffline
+            && !await gameServerContext.LoginServer.TryLoginAsync(loginKey, gameServerContext.Id).ConfigureAwait(false))
+        {
+            await NotifyAlreadyLoggedInAsync(player, gameServerContext, username).ConfigureAwait(false);
+            return (false, null);
+        }
+
+        var reloadedAccount = await ReloadAfterStoppingOfflineAsync(player, username, scope).ConfigureAwait(false);
+        if (reloadedAccount is null)
+        {
+            if (!isTemplateOffline)
+            {
+                await gameServerContext.LoginServer.LogOffAsync(loginKey, gameServerContext.Id).ConfigureAwait(false);
+            }
+
+            return (false, null);
+        }
+
+        return (true, reloadedAccount);
+    }
+
+    private async ValueTask<AccountState?> AuthenticateAsync(Player player, string username, string password)
+    {
+        try
+        {
+            if (!TryBuildThrottleKeys(player, username, out var accountIpKey, out var ipKey))
+            {
+                return await this.VerifyCredentialsAsync(player, username, password, null, null).ConfigureAwait(false);
+            }
+
+            var now = player.UtcNow;
+            if (LoginThrottle.IsLockedOut(accountIpKey!, now) || LoginThrottle.IsLockedOut(ipKey!, now))
+            {
+                var ipAddress = ((IHasIpAddress)player).IpAddress;
+                player.Logger.LogWarning(
+                    "Rejected throttled login attempt for username [{Username}] from {IpAddress}.",
+                    username,
+                    ipAddress);
+                await ShowLoginResultAsync(player, LoginResult.InvalidPassword).ConfigureAwait(false);
+                return null;
+            }
+
+            return await this.VerifyCredentialsAsync(player, username, password, accountIpKey, ipKey)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            player.Logger.LogError(ex, "Login Failed.");
+            await ShowLoginResultAsync(player, LoginResult.ConnectionError).ConfigureAwait(false);
+            return null;
+        }
+    }
+
+    private async ValueTask<AccountState?> VerifyCredentialsAsync(
+        Player player,
+        string username,
+        string password,
+        string? accountIpKey,
+        string? ipKey)
+    {
+        var state = await player.PersistenceContext.AuthenticateAsync(username, password).ConfigureAwait(false);
+        if (state is null)
+        {
+            if (accountIpKey is not null && ipKey is not null)
+            {
+                var failureTime = player.UtcNow;
+                LoginThrottle.RegisterFailure(
+                    accountIpKey,
+                    failureTime,
+                    MaxFailedAttemptsPerAccountIp,
+                    LoginLockoutDuration);
+                LoginThrottle.RegisterFailure(ipKey, failureTime, MaxFailedAttemptsPerIp, LoginLockoutDuration);
+            }
+
+            player.Logger.LogInformation("Account not found or invalid password, username: [{Username}].", username);
+            await ShowLoginResultAsync(player, LoginResult.InvalidPassword).ConfigureAwait(false);
+            return null;
+        }
+
+        if (accountIpKey is not null)
+        {
+            LoginThrottle.Reset(accountIpKey);
+        }
+
+        return state;
+    }
+
+    private async ValueTask TryEstablishSessionAsync(Player player, string username)
+    {
+        try
+        {
+            await using var change = await player.PlayerState
+                .TryBeginAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
+            if (!change.Allowed)
+            {
+                await HandleAlreadyConnectedAsync(player, username).ConfigureAwait(false);
+                return;
+            }
+
+            // Disconnect must not see Authenticated before the account is assigned, or log off a successor.
+            change.Allowed = false;
+            if (player.GameContext is IGameServerContext server)
+            {
+                change.Allowed = await server.OfflinePlayerManager.ExecuteAccountTransitionAsync(
+                    username,
+                    scope => this.ClaimAndAssignAsync(player, server, username, scope)).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            player.Logger.LogError(ex, "Could not establish a session for {Username}.", username);
+            await ShowLoginResultAsync(player, LoginResult.ConnectionError).ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask<bool> ClaimAndAssignAsync(
+        Player player,
+        IGameServerContext server,
+        string username,
+        IAccountTransitionScope scope)
+    {
+        var (success, account) = await this.EstablishInsideAccountGateAsync(player, server, username, scope)
+            .ConfigureAwait(false);
+        if (!success || account is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            await FinishLoginAsync(player, username, account).ConfigureAwait(false);
+            return true;
+        }
+        catch
+        {
+            player.Account = null;
+            if (!account.IsTemplate)
+            {
+                var loginKey = string.IsNullOrEmpty(account.LoginName) ? username : account.LoginName;
+                await server.LoginServer.LogOffAsync(loginKey, server.Id).ConfigureAwait(false);
+            }
+
+            throw;
+        }
+    }
+
+    private async ValueTask<(bool Success, Account? Account)> EstablishInsideAccountGateAsync(
+        Player player,
+        IGameServerContext gameServerContext,
+        string username,
+        IAccountTransitionScope scope)
+    {
+        if (scope.ActivePlayer is { } activeOffline)
+        {
+            return await HandoverActiveOfflineSessionAsync(
+                    player,
+                    gameServerContext,
+                    username,
+                    activeOffline,
+                    scope)
+                .ConfigureAwait(false);
+        }
+
+        var loadedAccount = await player.PersistenceContext
+            .GetAccountByLoginNameAsync(username)
+            .ConfigureAwait(false);
+        if (loadedAccount is null)
+        {
+            player.Logger.LogError("Failed to load account {Username} after authentication.", username);
+            await ShowLoginResultAsync(player, LoginResult.ConnectionError).ConfigureAwait(false);
+            return (false, null);
+        }
+
+        var loginKey = string.IsNullOrEmpty(loadedAccount.LoginName) ? username : loadedAccount.LoginName;
+        if (!loadedAccount.IsTemplate
+            && !await gameServerContext.LoginServer.TryLoginAsync(loginKey, gameServerContext.Id).ConfigureAwait(false))
+        {
+            await NotifyAlreadyLoggedInAsync(player, gameServerContext, username).ConfigureAwait(false);
+            return (false, null);
+        }
+
+        return (true, loadedAccount);
     }
 }

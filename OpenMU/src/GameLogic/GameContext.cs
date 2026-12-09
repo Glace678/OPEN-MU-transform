@@ -169,6 +169,9 @@ public class GameContext : AsyncDisposable, IGameContext
     /// <inheritdoc />
     public Offline.OfflinePlayerManager OfflinePlayerManager { get; } = new();
 
+    /// <inheritdoc />
+    public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
+
     /// <inheritdoc/>
     public IItemPowerUpFactory ItemPowerUpFactory { get; }
 

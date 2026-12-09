@@ -45,7 +45,7 @@ public sealed partial class CombatHandler
         }
 
         this._player.Rotation = this._player.GetDirectionTo(target);
-        this._player.LastAttackUtc = DateTime.UtcNow;
+        this._player.LastAttackUtc = this._player.UtcNow;
 
         if (skillEntry?.Skill is not { } skill)
         {
