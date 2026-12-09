@@ -5,6 +5,10 @@
 #include "stdafx.h"
 
 #include "LoadingScene.h"
+#include "LoadingSceneAttempt.h"
+
+#include <chrono>
+#include <memory>
 
 #include "Core/Input/Input.h"
 #include "UI/Legacy/UIMng.h"
@@ -72,33 +76,62 @@ extern int        LoadingWorld;
 extern bool       FogEnable;
 extern EGameScene SceneFlag;
 
-void LoadingScene(HDC hDC)
+namespace
 {
-    g_ConsoleDebug->Write(MCD_NORMAL, L"LoadingScene_Start");
+constexpr int PendingLoadWorld = 9999999;
+constexpr auto ResourceRetryInterval = std::chrono::seconds(1);
 
-    CUIMng& rUIMng = CUIMng::Instance();
-    if (!InitLoading)
+class LoadingArtwork
+{
+public:
+    explicit LoadingArtwork(CLoadingScene*& slot) : slot_(slot) {}
+    ~LoadingArtwork() { Release(); }
+
+    bool Prepare()
     {
-        LoadingWorld = 9999999;
-
-        InitLoading = true;
-        LoadBitmap(L"Interface\\LSBg01.JPG", BITMAP_TITLE, GL_LINEAR);
-        LoadBitmap(L"Interface\\LSBg02.JPG", BITMAP_TITLE + 1, GL_LINEAR);
-        LoadBitmap(L"Interface\\LSBg03.JPG", BITMAP_TITLE + 2, GL_LINEAR);
-        LoadBitmap(L"Interface\\LSBg04.JPG", BITMAP_TITLE + 3, GL_LINEAR);
-
-        ::StopMp3(MUSIC_LOGIN_THEME);
-
-        rUIMng.m_pLoadingScene = new CLoadingScene;
-        rUIMng.m_pLoadingScene->Create();
+        static constexpr const wchar_t* Paths[LDS_BACK_MAX] = {
+            L"Interface\\LSBg01.JPG", L"Interface\\LSBg02.JPG",
+            L"Interface\\LSBg03.JPG", L"Interface\\LSBg04.JPG"};
+        for (const auto* path : Paths)
+        {
+            if (!LoadBitmap(path, BITMAP_TITLE + acquired_, GL_LINEAR, GL_CLAMP_TO_EDGE, false))
+            {
+                g_ErrorReport.Write(L"Loading scene: bitmap unavailable (%ls), retrying.\r\n", path);
+                return false;
+            }
+            ++acquired_;
+        }
+        artwork_ = std::make_unique<CLoadingScene>();
+        artwork_->Create();
+        slot_ = artwork_.get();
+        return true;
     }
 
+    void Release()
+    {
+        if (slot_ == artwork_.get())
+            slot_ = nullptr;
+        artwork_.reset();
+        // Only relinquish the references actually obtained by this attempt.
+        for (int index = 0; index < acquired_; ++index)
+            ::DeleteBitmap(BITMAP_TITLE + index);
+        acquired_ = 0;
+    }
+
+private:
+    CLoadingScene*& slot_;
+    std::unique_ptr<CLoadingScene> artwork_;
+    int acquired_ = 0;
+};
+
+void RenderLoadingArtwork(CLoadingScene& artwork)
+{
     FogEnable = true;
     ::BeginOpengl();
     ::ClearColorAndDepthBuffers();
     ::BeginBitmap();
 
-    rUIMng.m_pLoadingScene->Render();
+    artwork.Render();
 
     ::EndBitmap();
     ::EndOpengl();
@@ -108,7 +141,6 @@ void LoadingScene(HDC hDC)
     g_MuEditorCore.Render();
 
     // Render game cursor on top of ImGui if not hovering UI
-    extern bool g_bRenderGameCursor;
     if (g_bRenderGameCursor)
     {
         BeginBitmap();
@@ -118,14 +150,33 @@ void LoadingScene(HDC hDC)
 #endif
     UI::Reconnect::RenderDialog();
     PlatformSwapBuffers();
+}
+}
 
-    SafeDelete(rUIMng.m_pLoadingScene);
+void LoadingScene(HDC hDC)
+{
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point retryAt;
+    const auto now = Clock::now();
+    if (now < retryAt)
+        return;
+    Scenes::Loading::LoadingSceneAttempt attempt(InitLoading, LoadingWorld, PendingLoadWorld);
+    if (!attempt)
+        return;
+    retryAt = now + ResourceRetryInterval;
+    g_ConsoleDebug->Write(MCD_NORMAL, L"LoadingScene_Start");
 
-    SceneFlag = MAIN_SCENE;
-    for (int i = 0; i < 4; ++i)
-        ::DeleteBitmap(BITMAP_TITLE + i);
-
+    auto& ui = CUIMng::Instance();
+    LoadingArtwork artwork(ui.m_pLoadingScene);
+    if (!artwork.Prepare())
+        return;
+    ::StopMp3(MUSIC_LOGIN_THEME);
+    RenderLoadingArtwork(*ui.m_pLoadingScene);
+    artwork.Release();
     ::ClearInput();
 
+    SceneFlag = MAIN_SCENE;
+    attempt.Commit();
+    retryAt = {};
     g_ConsoleDebug->Write(MCD_NORMAL, L"LoadingScene_End");
 }

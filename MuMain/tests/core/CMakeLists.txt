@@ -139,3 +139,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/host-test"
         ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1")
 endif()
+
+find_package(Threads REQUIRED)
+mu_add_test(
+    NAME core_startup_lifecycle_tests
+    SOURCES StartupLifecycleTests.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/CpuUsageRecorder.cpp
+    LINK_LIBS Threads::Threads
+)

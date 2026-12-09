@@ -72,6 +72,7 @@
 
 #include "UI/Legacy/UIMapName.h"  // rozy
 #include "Core/Utilities/CpuUsage.h"
+#include "Core/Platform/CpuUsageRecorder.h"
 
 #include "MUHelper/MuHelper.h"
 #include "Camera/CameraManager.h"
@@ -1024,53 +1025,7 @@ bool ExceptionCallback(_EXCEPTION_POINTERS* pExceptionInfo)
     return true;
 }
 
-double CPU_AVG = 0.0;
-void   RecordCpuUsage()
-{
-    constexpr int max_recordings                 = 60;
-    double        CPU_Recordings[max_recordings] = {0.0};
-    double        currentAvg                     = 0.0;
-    double        sum                            = 0.0;
-    int           count                          = 0;
-    int           numFilled                      = 0;
-    auto          lastUpdateTime                 = std::chrono::steady_clock::now();
-
-    while (!Destroy)
-    {
-        double currentUsage = CpuUsage::Instance()->GetUsage();
-
-        currentUsage = std::max<double>(0.0, std::min<double>(100.0, currentUsage));
-
-        // Subtract the old value to maintain the sum
-        sum -= CPU_Recordings[count];
-
-        sum += currentUsage;
-
-        CPU_Recordings[count] = currentUsage;
-
-        // Update the count (wrap around when full - FIFO behavior)
-        count = (count + 1) % max_recordings;
-
-        if (numFilled < max_recordings)
-        {
-            numFilled++;
-        }
-
-        // Calculate the current average
-        currentAvg = sum / numFilled;
-
-        // Update the CPU_AVG every 250 ms
-        auto currentTime = std::chrono::steady_clock::now();
-        if (std::chrono::duration_cast<std::chrono::milliseconds>(currentTime - lastUpdateTime).count() >= 250)
-        {
-            CPU_AVG        = currentAvg;
-            lastUpdateTime = currentTime;
-        }
-
-        // Sleep to match a 60Hz frame rate as the basis
-        std::this_thread::sleep_for(std::chrono::milliseconds(16));
-    }
-}
+alignas(Core::Platform::CpuAverageAlignment) double CPU_AVG = 0.0;
 
 // unlimited as default (same behavior as original)
 int g_MaxMessagePerCycle = -1;
@@ -3951,8 +3906,9 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
             g_ErrorReport.Write(L"> HD asset warmup unavailable; using lazy loading.\r\n");
         }
     }
-    std::thread cpuUsageRecorder(RecordCpuUsage);
-    const MSG   msg = MainLoop();
+    Core::Platform::CpuUsageRecorder cpuUsageRecorder(CPU_AVG, [] { return CpuUsage::Instance()->GetUsage(); });
+    const MSG msg = MainLoop();
+    cpuUsageRecorder.Stop();
 #if !MU_PLATFORM_MOBILE
     SDL_RemoveEventWatch(WindowResizeEventWatch, nullptr);
 #endif
@@ -3979,12 +3935,6 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     RHI::Shutdown();
     KillGLWindow();
     DestroyWindow();
-
-    // RecordCpuUsage loops on !Destroy, so it exits once the loop above ended.
-    // Join it before WinMain returns; a joinable std::thread destroyed unjoined
-    // calls std::terminate.
-    if (cpuUsageRecorder.joinable())
-        cpuUsageRecorder.join();
 
     AnimationTaskPool::Instance().Shutdown();
     UI::Controller::ControllerKeyboard::Instance().Shutdown();

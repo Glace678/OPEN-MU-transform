@@ -14,6 +14,7 @@
 #include "SceneManager.h"
 #include "Core/Utilities/FrameProfiler.h"
 #include "Core/Utilities/PlatformInfo.h"
+#include "Core/Platform/CpuUsageRecorder.h"
 #include "Render/Core/ImmediateRenderer.h"
 #include "Render/Shaders/PassthroughShader.h"
 #include "Render/Core/RenderConfig.h"
@@ -73,7 +74,6 @@ extern DWORD           g_dwMouseUseUIID;
 extern wchar_t         GrabFileName[256];
 extern CHARACTER*      Hero;
 extern int             HeroTile;
-extern bool            Destroy;
 extern double          WorldTime;
 extern float           FPS_ANIMATION_FACTOR;
 
@@ -539,7 +539,7 @@ static void RenderDebugInfo()
 
     int y = DEBUG_TEXT_Y_START;
     mu_swprintf(szLine, L"FPS: %.1f  Avg: %.1f  Max: %.1f  Vsync: %d  CPU: %.1f%%", FPS_AVG, s_avgFps, s_highestFps,
-                IsVSyncEnabled(), CPU_AVG);
+                IsVSyncEnabled(), Core::Platform::ReadCpuUsageAverage(CPU_AVG));
     g_pRenderText->RenderText((int)DEBUG_TEXT_X, y, szLine);
     y += DEBUG_TEXT_LINE_HEIGHT;
 
