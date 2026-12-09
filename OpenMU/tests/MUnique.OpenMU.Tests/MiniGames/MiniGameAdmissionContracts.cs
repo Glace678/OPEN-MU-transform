@@ -11,6 +11,7 @@ using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.DataModel.Configuration.Items;
 using MUnique.OpenMU.DataModel.Entities;
 using MUnique.OpenMU.GameLogic;
+using MUnique.OpenMU.GameLogic.GuildWar;
 using MUnique.OpenMU.GameLogic.MiniGames;
 using MUnique.OpenMU.GameLogic.NPC;
 using MUnique.OpenMU.GameLogic.PlayerActions.MiniGames;
@@ -137,6 +138,56 @@ public sealed class MiniGameAdmissionContracts
         Assert.That(ticket.Durability, Is.EqualTo(rolledBack ? 2 : 1));
         Assert.That(player.CurrentMiniGame, Is.SameAs(rolledBack ? null : room));
         Assert.That(character.CurrentMap!.Number, Is.EqualTo(rolledBack ? 0 : 18));
+        await room.DisposeAsync().ConfigureAwait(false);
+        await realm.Match.DisposeAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Starting a guild war while the map change is in flight cancels commit without charging.</summary>
+    [Test]
+    public async Task GuildWarStartedWhileLoadingRollsBackCommitAsync()
+    {
+        var realm = CreateRealm();
+        var player = await realm.PlayerAsync("war-entrant").ConfigureAwait(false);
+        var ticket = await GiveTicketAsync(realm, player).ConfigureAwait(false);
+        var money = player.Money;
+        var room = await realm.Realm.GetMiniGameAsync(realm.Definition, player).ConfigureAwait(false);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        Mock.Get(player.ViewPlugIns.GetPlugIn<IMapChangePlugIn>()!).Setup(v => v.MapChangeAsync())
+            .Returns(() =>
+            {
+                if (Interlocked.Increment(ref calls) != 1)
+                {
+                    return ValueTask.CompletedTask;
+                }
+
+                reached.SetResult();
+                return new ValueTask(resume.Task);
+            });
+        var entry = EnterAsync(realm, player).AsTask();
+        try
+        {
+            await reached.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            player.GuildWarContext = new GuildWarContext(
+                GuildWarType.Normal,
+                new GuildWarScore(),
+                GuildWarTeam.First,
+                player)
+            {
+                State = GuildWarState.Started,
+            };
+        }
+        finally
+        {
+            resume.TrySetResult();
+        }
+
+        await entry.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        Assert.That(player.Money, Is.EqualTo(money));
+        Assert.That(ticket.Durability, Is.EqualTo(2));
+        Assert.That(player.CurrentMiniGame, Is.Null);
+        Assert.That(player.SelectedCharacter!.CurrentMap!.Number, Is.EqualTo(0));
         await room.DisposeAsync().ConfigureAwait(false);
         await realm.Match.DisposeAsync().ConfigureAwait(false);
     }

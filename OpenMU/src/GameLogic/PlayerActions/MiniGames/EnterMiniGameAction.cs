@@ -62,8 +62,7 @@ public class EnterMiniGameAction
     {
         ticket = null;
         if (!player.IsAlive || !player.IsConnected || player.CurrentMiniGame is not null
-            || MiniGameContext.IsDueling(player)
-            || player.GuildWarContext is { State: GuildWarState.Started or GuildWarState.Requested })
+            || MiniGameContext.IsDueling(player) || MiniGameContext.IsInGuildWar(player))
         {
             return EnterResult.Failed;
         }

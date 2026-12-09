@@ -9,6 +9,7 @@ using System.Diagnostics;
 using System.Threading;
 using MUnique.OpenMU.DataModel.Statistics;
 using MUnique.OpenMU.GameLogic.Attributes;
+using MUnique.OpenMU.GameLogic.GuildWar;
 using MUnique.OpenMU.GameLogic.NPC;
 using MUnique.OpenMU.GameLogic.PlayerActions;
 using MUnique.OpenMU.GameLogic.PlayerActions.MiniGames;
@@ -63,6 +64,12 @@ public partial class MiniGameContext : IAsyncDisposable, IDisposable
     internal static bool IsDueling(Player player)
         => player.DuelRoom?.State is DuelState.DuelRequested or DuelState.DuelAccepted or DuelState.DuelStarted;
 
+    /// <summary>Checks whether the player is committed to an active or requested guild war.</summary>
+    /// <param name="player">The candidate.</param>
+    /// <returns>True when a guild war prohibits mini-game entry.</returns>
+    internal static bool IsInGuildWar(Player player)
+        => player.GuildWarContext is { State: GuildWarState.Started or GuildWarState.Requested };
+
     /// <summary>Checks that the ticket still satisfies this event.</summary>
     /// <param name="definition">The event terms.</param>
     /// <param name="ticket">The selected inventory item.</param>
@@ -84,7 +91,8 @@ public partial class MiniGameContext : IAsyncDisposable, IDisposable
     {
         using var held = await this._enterLock.WriterLockAsync().ConfigureAwait(false);
         if (!this.IsAcceptingEntries || !this._pendingEntrants.Contains(player)
-            || !ReferenceEquals(player.CurrentMiniGame, this) || !player.IsConnected || IsDueling(player))
+            || !ReferenceEquals(player.CurrentMiniGame, this) || !player.IsConnected
+            || IsDueling(player) || IsInGuildWar(player))
         {
             return EnterResult.Failed;
         }
@@ -249,7 +257,7 @@ public partial class MiniGameContext : IAsyncDisposable, IDisposable
 
         lock (EntryOwnership)
         {
-            if (player.CurrentMiniGame is not null || IsDueling(player) || !player.IsConnected)
+            if (player.CurrentMiniGame is not null || IsDueling(player) || IsInGuildWar(player) || !player.IsConnected)
             {
                 return EnterResult.Failed;
             }
