@@ -129,11 +129,6 @@ public partial class DefaultDropGenerator
 
     private Item ApplyGroupLevel(Item item, DropItemGroup selectedGroup)
     {
-        if (item.Durability == 0)
-        {
-            item.Durability = item.GetMaximumDurabilityOfOnePiece();
-        }
-
         if (selectedGroup is ItemDropItemGroup itemDropItemGroup)
         {
             item.Level = (byte)this._randomizer.NextInt(
@@ -150,6 +145,8 @@ public partial class DefaultDropGenerator
         }
 
         item.Level = Math.Min(item.Level, item.Definition!.MaximumItemLevel);
+        // Grouped rewards are fresh items; initialize durability from their final level and quality.
+        item.Durability = item.GetMaximumDurabilityOfOnePiece();
 
         return item;
     }
