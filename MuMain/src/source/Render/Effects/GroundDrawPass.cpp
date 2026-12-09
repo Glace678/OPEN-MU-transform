@@ -69,11 +69,6 @@ void GroundDraw::DrawBitmapMagic()
     {
         RenderTerrainAlphaBitmap(BITMAP_MAGIC, o->Position[0], o->Position[1], o->Scale, o->Scale, o->Light,
                                  -o->Angle[2]);
-
-        o->Light[0] *= pow(1.0f / (1.1f), FPS_ANIMATION_FACTOR);
-        o->Light[1] *= pow(1.0f / (1.1f), FPS_ANIMATION_FACTOR);
-        o->Light[2] *= pow(1.0f / (1.1f), FPS_ANIMATION_FACTOR);
-        o->Scale += (0.05f) * FPS_ANIMATION_FACTOR;
     }
     else if (o->SubType == 8)
     {
@@ -400,7 +395,6 @@ void GroundDraw::DrawBitmapFlame()
 
 void GroundDraw::DrawBitmapLightning1()
 {
-    o->Scale += (0.2f) * FPS_ANIMATION_FACTOR;
     Luminosity = (float)(o->LifeTime) * 0.1f;
     Vector(Luminosity, Luminosity, Luminosity, Light);
     RenderTerrainAlphaBitmap(BITMAP_LIGHTNING + 1, o->Position[0], o->Position[1], o->Scale, o->Scale, Light,

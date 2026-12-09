@@ -144,6 +144,8 @@ Outcome ModelMotion::OnModelLightningOrb()
 
 Outcome ModelMotion::OnBitmapLightning1()
 {
+    constexpr float ScaleGrowthPerTick = 0.2f;
+    o->Scale += ScaleGrowthPerTick * FPS_ANIMATION_FACTOR;
     if (o->SubType == 0)
     {
         Luminosity = o->LifeTime * 0.2f;
