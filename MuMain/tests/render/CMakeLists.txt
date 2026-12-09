@@ -3,6 +3,39 @@ mu_add_test(
     SOURCES UniformRingRecoveryTests.cpp
 )
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+    # Real loader/asset lifetime and Sprite, without the complete engine archive.
+    # The fixture records only GPU endpoints and reuses the embedded font package.
+    find_package(OpenGL REQUIRED)
+    enable_language(ASM)
+    set(sprite_src "${CMAKE_SOURCE_DIR}/src/source")
+    add_executable(sprite_texture_lifecycle_tests SpriteTextureLifecycleTests.cpp
+        "${sprite_src}/Render/Sprites/Sprite.cpp"
+        "${sprite_src}/Render/Sprites/GlobalBitmap.cpp"
+        "${sprite_src}/Render/HD/HDClientAsset.cpp"
+        "${sprite_src}/Render/Core/RenderConfig.cpp"
+        "${sprite_src}/Core/Input/Input.cpp"
+        "${sprite_src}/Core/Platform/BundledFonts.cpp"
+        "${sprite_src}/Core/Platform/PathResolve.cpp"
+        "${sprite_src}/Core/Platform/WinNls.cpp"
+        "${sprite_src}/Core/Text/GamePixelFont.cpp"
+        "${sprite_src}/Core/Time/Timer.cpp"
+        "${sprite_src}/Core/Utilities/Log/ErrorReport.cpp"
+        "${CMAKE_BINARY_DIR}/src/game-font-package/mu-pixel-font.S"
+    )
+    target_include_directories(sprite_texture_lifecycle_tests PRIVATE "$<TARGET_PROPERTY:MuClient,INCLUDE_DIRECTORIES>")
+    target_compile_definitions(sprite_texture_lifecycle_tests PRIVATE "$<TARGET_PROPERTY:MuClient,COMPILE_DEFINITIONS>")
+    target_compile_options(sprite_texture_lifecycle_tests PRIVATE -ffunction-sections -fdata-sections)
+    target_link_options(sprite_texture_lifecycle_tests PRIVATE "LINKER:--gc-sections")
+    target_link_libraries(sprite_texture_lifecycle_tests PRIVATE mu_test_main MuHDCore OpenGL::GL)
+
+    # Separate processes make the late-static-destruction case independent of other fixtures.
+    foreach(case IN ITEMS unload_reload forced_retirement replace_occupied_slot bulk_release static_shutdown)
+        add_test(NAME sprite_texture_${case}
+            COMMAND sprite_texture_lifecycle_tests "--test-case=sprite_texture_${case}")
+    endforeach()
+endif()
+
 # Standalone transformers deliberately do not load GL or start the game.
 add_executable(texture_hd_remaster_tests TextureHDRemasterTests.cpp)
 add_executable(bmd_hd_remaster_tests BMDHDRemasterContract.cpp)
