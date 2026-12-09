@@ -9,16 +9,18 @@ using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.Views;
 using MUnique.OpenMU.GameLogic.Views.World;
+using MUnique.OpenMU.GameServer.MessageHandler;
 using MUnique.OpenMU.Network.Packets.ServerToClient;
 using MUnique.OpenMU.Network.PlugIns;
 using MUnique.OpenMU.Pathfinding;
 using MUnique.OpenMU.PlugIns;
 
 /// <summary>
-/// The default implementation of the <see cref="IShowAreaSkillAnimationPlugIn"/> which is forwarding everything to the game client with specific data packets.
+/// Sends the server-approved area animation using this client version’s format.
 /// </summary>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.ShowAreaSkillAnimationPlugIn095_Name),
+[Display(
+    Name = nameof(PlugInResources.ShowAreaSkillAnimationPlugIn095_Name),
     Description = nameof(PlugInResources.ShowAreaSkillAnimationPlugIn095_Description),
     ResourceType = typeof(PlugInResources))]
 [Guid("553D9388-3648-4029-959E-F6D74399D51E")]
@@ -34,10 +36,16 @@ public class ShowAreaSkillAnimationPlugIn095 : IShowAreaSkillAnimationPlugIn
     public ShowAreaSkillAnimationPlugIn095(RemotePlayer player) => this._player = player;
 
     /// <inheritdoc/>
-    public async ValueTask ShowAreaSkillAnimationAsync(Player playerWhichPerformsSkill, Skill skill, Point point, byte rotation)
+    public async ValueTask ShowAreaSkillAnimationAsync(
+        Player playerWhichPerformsSkill,
+        Skill skill,
+        Point point,
+        byte rotation)
     {
+        AreaSkillHitHandlerPlugInLegacyState.RecordForSelf(this._player, playerWhichPerformsSkill, skill);
         var skillId = (byte)skill.Number;
         var playerId = playerWhichPerformsSkill.GetId(this._player);
-        await this._player.Connection.SendAreaSkillAnimation095Async(skillId, playerId, point.X, point.Y, rotation).ConfigureAwait(false);
+        await this._player.Connection.SendAreaSkillAnimation095Async(skillId, playerId, point.X, point.Y, rotation)
+            .ConfigureAwait(false);
     }
 }

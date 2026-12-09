@@ -6,7 +6,6 @@ namespace MUnique.OpenMU.GameServer.MessageHandler;
 
 using System.Runtime.InteropServices;
 using MUnique.OpenMU.GameLogic;
-using MUnique.OpenMU.GameLogic.PlayerActions.Skills;
 using MUnique.OpenMU.Network.Packets.ClientToServer;
 using MUnique.OpenMU.PlugIns;
 
@@ -14,10 +13,11 @@ using MUnique.OpenMU.PlugIns;
 /// Handler for area skill hit packets.
 /// </summary>
 /// <remarks>
-/// TODO: It's usually required to perform a <see cref="AreaSkillAttackAction"/> before, so this check has to be implemented.
+/// There is no per-target animation counter in this version. The legacy view records accepted casts.
 /// </remarks>
 [PlugIn]
-[Display(Name = nameof(PlugInResources.AreaSkillHitHandlerPlugIn075_Name),
+[Display(
+    Name = nameof(PlugInResources.AreaSkillHitHandlerPlugIn075_Name),
     Description = nameof(PlugInResources.AreaSkillHitHandlerPlugIn075_Description),
     ResourceType = typeof(PlugInResources))]
 [Guid("D08CA02F-C413-4527-B79C-87F3C4641B60")]
@@ -40,7 +40,8 @@ internal class AreaSkillHitHandlerPlugIn075 : AreaSkillHitHandlerMultiTargetPlug
         AreaSkillHit075 message = packet;
 
         if (packet.Length < AreaSkillHit075.GetRequiredSize(message.TargetCount)
-            || !this.TryGetSkillEntry(player, message.SkillIndex, out var skillEntry))
+            || !this.TryGetSkillEntry(player, message.SkillIndex, out var skillEntry)
+            || !AreaSkillHitHandlerPlugInLegacyState.HasRecentCast(player, skillEntry.Skill, Environment.TickCount64))
         {
             return;
         }
