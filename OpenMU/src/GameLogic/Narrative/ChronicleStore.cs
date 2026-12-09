@@ -8,13 +8,11 @@
 namespace MUnique.OpenMU.GameLogic.Narrative;
 
 using System.IO;
-using System.Text.Json;
 using System.Threading;
 
 /// <summary>Per-timeline asynchronous queue, shared in-process revision cache, and cross-process atomic local-volume persistence.</summary>
 public sealed class ChronicleStore
 {
-    private const int MaxFile = 4 * 1024 * 1024;
     private static readonly object Registry = new();
     private static readonly Dictionary<string, Gate> Gates = new(OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -68,12 +66,12 @@ public sealed class ChronicleStore
                 if (result.Save is { } next)
                 {
                     next.Revision = checked(version + 1);
-                    await SaveAsync(path, next, token).ConfigureAwait(false);
-                    gate.Latest = result.Retain ? next : null; gate.Stamp = FileStamp.At(path);
+                    gate.Hash = await ChronicleSnapshot.PublishAsync(path, next, token).ConfigureAwait(false);
+                    gate.Latest = result.Retain ? next : null;
                 }
                 else
                 {
-                    gate.Latest = current; gate.Stamp = current == null ? default : FileStamp.At(path);
+                    gate.Latest = current;
                 }
 
                 return result.Value;
@@ -87,37 +85,34 @@ public sealed class ChronicleStore
         }
     }
 
-    private static async Task<WorldChronicle?> LoadAsync(string path, CancellationToken token, Gate? gate = null)
+    /// <summary>Exports one complete verified version without including process-local locks.</summary>
+    public async Task<bool> ExportAsync(string id, Stream destination, CancellationToken token)
     {
-        try
+        ArgumentNullException.ThrowIfNull(destination);
+        var snapshot = await ChronicleSnapshot.LoadAsync(this.PathFor(id), token).ConfigureAwait(false);
+        if (snapshot is null)
         {
-            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
-                FileShare.Read | FileShare.Delete, 8192, true);
-            if (stream.Length > MaxFile) throw new InvalidDataException("Oversized chronicle.");
-            if (gate?.Latest is { } c && gate.Stamp == FileStamp.At(path))
-            {
-                var header = new byte[96];
-                var size = await stream.ReadAtLeastAsync(header.AsMemory(), header.Length, false, token).ConfigureAwait(
-                    false);
-                if (Revision(header.AsSpan(0,size)) == c.Revision) return c;
-                stream.Position = 0;
-            }
-
-            return await JsonSerializer.DeserializeAsync<WorldChronicle>(stream,cancellationToken:token).ConfigureAwait(
-                false)
-                ?? throw new InvalidDataException("Empty chronicle.");
+            return false;
         }
-        catch (FileNotFoundException) { return null; }
-        catch (DirectoryNotFoundException) { return null; }
+
+        await destination.WriteAsync(snapshot.Encode(), token).ConfigureAwait(false);
+        return true;
     }
 
-    private static long? Revision(ReadOnlySpan<byte> head)
+    private static async Task<WorldChronicle?> LoadAsync(string path, CancellationToken token, Gate? gate = null)
     {
-        var r = new Utf8JsonReader(head, isFinalBlock:false, state:default);
-        return r.Read() && r.TokenType == JsonTokenType.StartObject && r.Read()
-            && r.TokenType == JsonTokenType.PropertyName &&
-            r.ValueTextEquals("Revision"u8) && r.Read() && r.TokenType == JsonTokenType.Number && r.TryGetInt64(
-                out var n) ? n : null;
+        var snapshot = await ChronicleSnapshot.LoadAsync(path, token, gate?.Hash, gate?.Latest).ConfigureAwait(false);
+        if (snapshot is null)
+        {
+            return null;
+        }
+
+        if (gate is not null)
+        {
+            gate.Hash = snapshot.Hash;
+        }
+
+        return snapshot.World;
     }
 
     private static async Task<FileStream> OpenLeaseAsync(string path, CancellationToken token)
@@ -142,38 +137,13 @@ public sealed class ChronicleStore
             if (File.GetLastWriteTimeUtc(p) < DateTime.UtcNow.AddHours(-1)) File.Delete(p);
     }
 
-    private static async Task SaveAsync(string path,WorldChronicle next,CancellationToken ct)
-    {
-        var temp = path+"."+Guid.NewGuid().ToString("N")+".tmp";
-        try
-        {
-            await using (var s = new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None,8192,true))
-            {
-                await JsonSerializer.SerializeAsync(s,next,cancellationToken:ct).ConfigureAwait(false);
-                if (s.Length > MaxFile) throw new InvalidDataException("Chronicle capacity reached.");
-                await s.FlushAsync(ct).ConfigureAwait(false);
-                Sync(s);
-            }
-            ct.ThrowIfCancellationRequested();
-            File.Move(temp,path,true);
-        }
-        finally { File.Delete(temp); }
-    }
-
-    // Durable fsync occurs only on a narrative worker.
-    private static void Sync(FileStream f) => f.Flush(true);
     private string PathFor(string id) => Path.Combine(this._root,NarrativeText.Digest(id)+".json");
     private sealed class Gate
     {
         internal readonly SemaphoreSlim Queue = new(1);
         internal int Users;
         internal long LastUse,Swept;
-        internal FileStamp Stamp;
+        internal string? Hash;
         internal WorldChronicle? Latest;
-    }
-    private readonly record struct FileStamp(long Size,long Modified)
-    {
-        internal static FileStamp At(string p) { var f = new FileInfo(p); return new(f.Length,
-            f.LastWriteTimeUtc.Ticks); }
     }
 }

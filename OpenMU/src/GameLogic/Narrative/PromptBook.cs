@@ -25,7 +25,7 @@ public sealed record PromptBook(string Prefix,string Suffix,string Hash,int Fact
     });
 
     public static PromptBook? Build(WorldChronicle w,StoryView v,StoryTurn t,string input,int window,string profile =
-        "auto")
+        "auto", int minimumTokens = 4096)
     {
         var m = Rules.Value; var b = w.EnsureBlueprint();
         if (!m.Roles.TryGetValue(t.Role,out var role)) return null;
@@ -42,7 +42,10 @@ public sealed record PromptBook(string Prefix,string Suffix,string Hash,int Fact
             tier = window >= 32768 && profile == "extended" ? "extended" : "long";
         }
 
-        var prefix = PrefixFor(w,b,m,tier);
+        var shared = profile == "shared" ? SharedWritingReference.For(minimumTokens) : null;
+        if (shared is not null && Encoding.UTF8.GetByteCount(shared.Text) + 6000 <= budget)
+            tier = "shared";
+        var prefix = tier == "shared" ? shared!.Text : PrefixFor(w,b,m,tier);
         var facts = t.Evidence.Take(16).Select(s => NarrativeText.Limit(s,240)).ToList();
         var limit = t.MakeBlueprint ? 610 : 560; var local = b.Region(WorldBlueprint.MapId(v.MapKey),v.MapName,
             v.Locale);
@@ -60,6 +63,8 @@ public sealed record PromptBook(string Prefix,string Suffix,string Hash,int Fact
                 local = NarrativeText.Limit(local.Name + " / " + local.Landmark + " / " + local.Faction,204),
                 facts, quotedPlayerOrScene = NarrativeText.Limit(input,limit),
             },Json);
+            if (tier == "shared")
+                suffix = "{\"world\":" + PrefixFor(w,b,m,"long") + ",\"turn\":" + suffix + "}";
             if (Encoding.UTF8.GetByteCount(prefix) + Encoding.UTF8.GetByteCount(suffix) <= budget)
                 return new(prefix,suffix,NarrativeText.Digest(prefix),facts.Count,max,tier);
             if (facts.Count > 0) { facts.RemoveAt(facts.Count-1); continue; }

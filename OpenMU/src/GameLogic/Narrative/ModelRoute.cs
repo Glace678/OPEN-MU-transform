@@ -14,14 +14,15 @@ using System.Text.Json;
 public sealed record ModelRoute(string Name, string Api, string Endpoint, string Model, string[] Roles, int Window =
     4096,
     int TimeoutMs = 1500, string? SecretEnv = null, string Cache = "implicit", string? CachedContent = null,
-        string? CachedHash = null, string PrefixProfile = "auto")
+        string? CachedHash = null, string PrefixProfile = "auto", int PrefixMinimumTokens = 4096)
 {
     public bool Matches(StoryTurn turn) => this.Roles.Contains(turn.Speaker, StringComparer.Ordinal)
         || this.Roles.Contains(turn.Role, StringComparer.Ordinal) || this.Roles.Contains("*", StringComparer.Ordinal);
 
     public bool IsValid() => this.Name is { Length: > 0 and <= 80 } && this.Model is { Length: > 0 and <= 120 }
         && this.Api is "openai" or "anthropic" or "gemini" && this.Window is >= 1024 and <= 1048576
-        && this.PrefixProfile is "auto" or "compact" or "extended"
+        && this.PrefixProfile is "auto" or "compact" or "extended" or "shared"
+        && this.PrefixMinimumTokens is >= 1 and <= SharedWritingReference.MaxVerifiedMinimum
         && this.Cache is "implicit" or "openai" or "anthropic" or "gemini" or "vllm"
         && this.TimeoutMs is >= 50 and <= 5000 && this.Roles is { Length: > 0 and <= 128 }
         && Uri.TryCreate(this.Endpoint, UriKind.Absolute, out var uri) && string.IsNullOrEmpty(uri.UserInfo)

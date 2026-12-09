@@ -34,6 +34,7 @@ public sealed class ModelCluster
     private static readonly Meter Meter = new("OpenMU.Narrative","2.0");
     private static readonly Counter<long> Input = Meter.CreateCounter<long>("narrative.input_tokens");
     private static readonly Counter<long> Cached = Meter.CreateCounter<long>("narrative.cached_input_tokens");
+    private static readonly Histogram<int> PrefixSize = Meter.CreateHistogram<int>("narrative.prefix_bytes");
     private static readonly Counter<long> Local = Meter.CreateCounter<long>("narrative.local_fallbacks");
     private readonly Entry[] _routes;
     private readonly ProviderTransport _transport;
@@ -156,11 +157,13 @@ public sealed class ModelCluster
                     !await circuit.Slots.WaitAsync(0,ct).ConfigureAwait(false)) continue;
                 try
                 {
-                    var p=PromptBook.Build(w,v,t,input,route.Window,route.PrefixProfile);
+                    var p=PromptBook.Build(w,v,t,input,route.Window,route.PrefixProfile,route.PrefixMinimumTokens);
                     if (p == null) continue;
                     using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
                     timeout.CancelAfter(route.TimeoutMs);
                     e.Stats.Request(p.Hash);
+                    PrefixSize.Record(System.Text.Encoding.UTF8.GetByteCount(p.Prefix),
+                        new KeyValuePair<string, object?>("tier", p.Tier));
                     var a=await this._transport.InvokeAsync(route,p,timeout.Token).ConfigureAwait(false);
                     e.Stats.Response(a.Input,a.Cached);
                     Input.Add(a.Input,new KeyValuePair<string,object?>("route",route.Name));
@@ -189,7 +192,8 @@ public sealed class ModelCluster
 
     private static bool SameRoute(ModelRoute a,ModelRoute b) => a.Api==b.Api && a.Endpoint==b.Endpoint
         && a.Model==b.Model && a.SecretEnv==b.SecretEnv &&
-        a.TimeoutMs==b.TimeoutMs && a.Window==b.Window && a.Cache==b.Cache && a.PrefixProfile==b.PrefixProfile;
+        a.TimeoutMs==b.TimeoutMs && a.Window==b.Window && a.Cache==b.Cache && a.PrefixProfile==b.PrefixProfile
+        && a.PrefixMinimumTokens==b.PrefixMinimumTokens;
 
     private sealed record Reply(SpeechEnvelope? Speech,BlueprintPatch? Blueprint);
     private sealed record Entry(ModelRoute Route,Circuit Breaker,RouteStats Stats);
