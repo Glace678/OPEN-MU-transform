@@ -158,8 +158,9 @@ public sealed class MovementHandler
             return false;
         }
 
-        this._outOfRangeSince ??= DateTime.UtcNow;
-        var secondsAway = (DateTime.UtcNow - this._outOfRangeSince.Value).TotalSeconds;
+        var now = this._player.UtcNow;
+        this._outOfRangeSince ??= now;
+        var secondsAway = (now - this._outOfRangeSince.Value).TotalSeconds;
 
         return secondsAway >= this._config!.MaxSecondsAway || distance > this.HuntingRange;
     }

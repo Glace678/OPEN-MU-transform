@@ -7,7 +7,6 @@ namespace MUnique.OpenMU.GameLogic.PlugIns.ChatCommands;
 using System.Runtime.InteropServices;
 using MUnique.OpenMU.GameLogic.Attributes;
 using MUnique.OpenMU.GameLogic.MuHelper;
-using MUnique.OpenMU.GameLogic.Offline;
 using MUnique.OpenMU.PlugIns;
 
 /// <summary>
@@ -41,25 +40,29 @@ public sealed class OfflineLevelingChatCommandPlugIn : IChatCommandPlugIn
     {
         if (player.SelectedCharacter is null)
         {
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.OfflineLevelingNoCharacterSelected)).ConfigureAwait(false);
+            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.OfflineLevelingNoCharacterSelected))
+                .ConfigureAwait(false);
             return;
         }
 
         if (!player.IsAlive)
         {
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.OfflineLevelingMustBeAlive)).ConfigureAwait(false);
+            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.OfflineLevelingMustBeAlive))
+                .ConfigureAwait(false);
             return;
         }
 
         if (player.CurrentMap is null)
         {
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.OfflineLevelingNotOnMap)).ConfigureAwait(false);
+            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.OfflineLevelingNotOnMap))
+                .ConfigureAwait(false);
             return;
         }
 
         if (player.Attributes?[Stats.IsMuHelperActive] <= 0)
         {
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.OfflineLevelingMuHelperNotRunning)).ConfigureAwait(false);
+            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.OfflineLevelingMuHelperNotRunning))
+                .ConfigureAwait(false);
             return;
         }
 
@@ -73,15 +76,32 @@ public sealed class OfflineLevelingChatCommandPlugIn : IChatCommandPlugIn
 
         if (manager.IsActive(loginName))
         {
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.OfflineLevelingAlreadyActive)).ConfigureAwait(false);
+            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.OfflineLevelingAlreadyActive))
+                .ConfigureAwait(false);
             return;
         }
 
         await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.OfflineLevelingStarted)).ConfigureAwait(false);
 
-        if (!await manager.StartAsync(player, loginName).ConfigureAwait(false))
+        // The network packet owns the outgoing persistence lock. A physical disconnect may
+        // be waiting for it to finish its save; never join that disconnect from this packet.
+        _ = FinishHandoverAsync(player, manager.StartAsync(player, loginName));
+    }
+
+    private static async Task FinishHandoverAsync(Player player, ValueTask<bool> handover)
+    {
+        try
         {
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.OfflineLevelingFailed)).ConfigureAwait(false);
+            if (!await handover.ConfigureAwait(false)
+                && !player.PlayerState.CurrentState.IsDisconnectedOrFinished())
+            {
+                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.OfflineLevelingFailed))
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            player.Logger.LogError(ex, "Offline handover failed.");
         }
     }
 }

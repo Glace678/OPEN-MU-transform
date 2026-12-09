@@ -193,6 +193,7 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
         try
         {
             this._admissions.Open();
+            this._gameContext.OfflinePlayerManager.OpenAdmission();
             foreach (var listener in this._listeners)
             {
                 await listener.StartAsync().ConfigureAwait(false);
@@ -568,6 +569,7 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
 
     private async ValueTask DrainPlayersAsync()
     {
+        await this._gameContext.OfflinePlayerManager.CloseAndDrainAsync().ConfigureAwait(false);
         var players = await this._gameContext.GetPlayersAsync().ConfigureAwait(false);
         await players.Select(player => player.DisconnectAndWaitAsync().AsTask()).WhenAll().ConfigureAwait(false);
 
