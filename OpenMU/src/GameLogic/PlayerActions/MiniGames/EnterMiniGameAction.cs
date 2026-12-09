@@ -26,254 +26,182 @@ public class EnterMiniGameAction
     /// <param name="miniGameType">The mini game type.</param>
     /// <param name="gameLevel">The mini game level.</param>
     /// <param name="gameTicketInventoryIndex">The inventory index of the ticket.</param>
-    public async ValueTask TryEnterMiniGameAsync(Player player, MiniGameType miniGameType, int gameLevel, byte gameTicketInventoryIndex)
+    public async ValueTask TryEnterMiniGameAsync(
+        Player player, MiniGameType miniGameType, int gameLevel, byte gameTicketInventoryIndex)
     {
         if (player.SelectedCharacter?.CharacterClass is null)
         {
             throw new InvalidOperationException("Character not selected or initialized.");
         }
 
-        var miniGameDefinition = player.GameContext.Configuration.MiniGameDefinitions
+        var definition = player.GameContext.Configuration.MiniGameDefinitions
             .FirstOrDefault(def => def.Type == miniGameType && def.GameLevel == gameLevel);
-        if (miniGameDefinition is null
-            || (miniGameDefinition.RequiresMasterClass && !player.SelectedCharacter.CharacterClass.IsMasterClass)
-            || player.CurrentMiniGame is not null
-            || !player.IsAlive)
+        if (definition is null)
         {
-            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
-                EnterResult.Failed)).ConfigureAwait(false);
+            await ShowFailureAsync(player, miniGameType, EnterResult.Failed).ConfigureAwait(false);
             return;
         }
 
-        var isSpecialCharacter = player.SelectedCharacter.IsSpecialCharacter();
-        var characterLevel = player.Attributes![Stats.Level];
-        var minLevel = isSpecialCharacter ? miniGameDefinition.MinimumSpecialCharacterLevel : miniGameDefinition.MinimumCharacterLevel;
-        var maxLevel = isSpecialCharacter ? miniGameDefinition.MaximumSpecialCharacterLevel : miniGameDefinition.MaximumCharacterLevel;
-        var requiresMasterLevel = miniGameDefinition.RequiresMasterClass;
-        if (characterLevel < minLevel || (requiresMasterLevel && player.SelectedCharacter?.CharacterClass?.IsMasterClass is not true))
+        var result = CheckEligibility(player, definition, gameTicketInventoryIndex, out var ticket);
+        if (result == EnterResult.Success)
         {
-            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
-                EnterResult.CharacterLevelTooLow)).ConfigureAwait(false);
-            return;
+            result = await EnterIfOpenAsync(player, definition, ticket).ConfigureAwait(false);
         }
 
-        if (characterLevel > maxLevel)
+        if (result != EnterResult.Success)
         {
-            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
-                EnterResult.CharacterLevelTooHigh)).ConfigureAwait(false);
-            return;
-        }
-
-        if (!this.CheckTicketItem(miniGameDefinition, player, gameTicketInventoryIndex, out var ticketItem))
-        {
-            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
-                EnterResult.Failed)).ConfigureAwait(false);
-            return;
-        }
-
-        if (!this.CheckEntranceFee(miniGameDefinition, player, out var entranceFee))
-        {
-            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
-                EnterResult.NotEnoughMoney)).ConfigureAwait(false);
-            return;
-        }
-
-        if (!this.CheckPlayerKillState(miniGameDefinition, player))
-        {
-            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
-                EnterResult.PlayerKillerCantEnter)).ConfigureAwait(false);
-            return;
-        }
-
-        if (player.GuildWarContext is { State: GuildWarState.Started or GuildWarState.Requested })
-        {
-            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
-                EnterResult.Failed)).ConfigureAwait(false);
-            return;
-        }
-
-        // TODO: Check Duel state when duels are implemented
-        if (miniGameDefinition.MapCreationPolicy == MiniGameMapCreationPolicy.Shared)
-        {
-            var miniGameStrategy = player.GameContext.PlugInManager.GetStrategy<MiniGameType,
-                IPeriodicMiniGameStartPlugIn>(miniGameDefinition.Type);
-            if (miniGameStrategy is not null
-                && await miniGameStrategy.GetDurationUntilNextStartAsync(player.GameContext, miniGameDefinition)
-                    .ConfigureAwait(false) != TimeSpan.Zero)
-            {
-                await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
-                    EnterResult.NotOpen)).ConfigureAwait(false);
-                return;
-            }
-        }
-
-        var entrance = miniGameDefinition.Entrance ?? throw new InvalidOperationException("mini game entrance not defined");
-        var miniGame = await player.GameContext.GetMiniGameAsync(miniGameDefinition, player).ConfigureAwait(false);
-
-        // Snapshot before entering: an event which disallows parties (Chaos Castle) kicks the
-        // entering player out of its party below, losing the knowledge of who was going to follow.
-        var partyBots = Bots.BotMiniGameHandler.SnapshotPartyBots(player);
-
-        var enterResult = await miniGame.TryEnterAsync(player).ConfigureAwait(false);
-        if (enterResult == EnterResult.Success)
-        {
-            var feePaid = false;
-            try
-            {
-                if (miniGameDefinition.TicketItem is { } requiredTicket
-                    && (!this.IsValidTicket(ticketItem, requiredTicket, miniGameDefinition)
-                        || !(player.Inventory?.Items.Contains(ticketItem!) ?? false)))
-                {
-                    await miniGame.CancelEntryAsync(player).ConfigureAwait(false);
-                    await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(
-                        miniGameType, EnterResult.Failed)).ConfigureAwait(false);
-                    return;
-                }
-
-                if (entranceFee > 0)
-                {
-                    if (!player.TryRemoveMoney(entranceFee))
-                    {
-                        await miniGame.CancelEntryAsync(player).ConfigureAwait(false);
-                        await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(
-                            miniGameType, EnterResult.NotEnoughMoney)).ConfigureAwait(false);
-                        return;
-                    }
-
-                    feePaid = true;
-                }
-
-                if (!miniGameDefinition.AllowParty && player.Party is { } party)
-                {
-                    await party.KickMySelfAsync(player).ConfigureAwait(false);
-                }
-
-                if (player.ShopStorage?.StoreOpen ?? false)
-                {
-                    var storeCloseAction = new CloseStoreAction();
-                    await storeCloseAction.CloseStoreAsync(player).ConfigureAwait(false);
-                }
-
-                await player.RemoveSummonAsync().ConfigureAwait(false);
-                await player.MagicEffectList.ClearEffectsAfterDeathAsync().ConfigureAwait(false);
-
-                if (!await player.TryWarpToAsync(entrance).ConfigureAwait(false))
-                {
-                    if (feePaid)
-                    {
-                        player.TryAddMoney(entranceFee);
-                        feePaid = false;
-                    }
-
-                    await miniGame.CancelEntryAsync(player).ConfigureAwait(false);
-                    await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(
-                        miniGameType, EnterResult.Failed)).ConfigureAwait(false);
-                    return;
-                }
-
-                await this.ConsumeTicketItemAsync(ticketItem, player).ConfigureAwait(false);
-                if (feePaid)
-                {
-                    await player.InvokeViewPlugInAsync<IUpdateMoneyPlugIn>(p => p.UpdateMoneyAsync()).ConfigureAwait(false);
-                }
-
-                // The bots of the entering party leader follow them in (each checked against the same
-                // entry restrictions, no ticket needed - the leader's own ticket legitimizes the visit).
-                Bots.BotMiniGameHandler.BringPartyBotsAlong(player, partyBots, miniGameDefinition, miniGame);
-            }
-            catch
-            {
-                if (feePaid)
-                {
-                    player.TryAddMoney(entranceFee);
-                    await player.InvokeViewPlugInAsync<IUpdateMoneyPlugIn>(p => p.UpdateMoneyAsync()).ConfigureAwait(false);
-                }
-
-                await miniGame.CancelEntryAsync(player).ConfigureAwait(false);
-                throw;
-            }
-        }
-        else
-        {
-            await player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(miniGameType,
-                enterResult)).ConfigureAwait(false);
+            await ShowFailureAsync(player, miniGameType, result).ConfigureAwait(false);
         }
     }
 
-    private bool CheckPlayerKillState(MiniGameDefinition miniGameDefinition, Player player)
+    private static ValueTask ShowFailureAsync(Player player, MiniGameType type, EnterResult result)
+        => player.InvokeViewPlugInAsync<IShowMiniGameEnterResultPlugIn>(p => p.ShowResultAsync(type, result));
+
+    private static EnterResult CheckEligibility(
+        Player player, MiniGameDefinition definition, byte slot, out Item? ticket)
     {
-        if (miniGameDefinition.ArePlayerKillersAllowedToEnter)
+        ticket = null;
+        if (!player.IsAlive || !player.IsConnected || player.CurrentMiniGame is not null
+            || MiniGameContext.IsDueling(player) || MiniGameContext.IsInGuildWar(player))
         {
-            return true;
+            return EnterResult.Failed;
         }
 
-        return player.SelectedCharacter?.State < HeroState.PlayerKiller1stStage;
+        var character = player.SelectedCharacter!;
+        if (definition.RequiresMasterClass && character.CharacterClass?.IsMasterClass is not true)
+        {
+            return EnterResult.Failed;
+        }
+
+        var special = character.IsSpecialCharacter();
+        var level = player.Attributes![Stats.Level];
+        if (level < (special ? definition.MinimumSpecialCharacterLevel : definition.MinimumCharacterLevel))
+        {
+            return EnterResult.CharacterLevelTooLow;
+        }
+
+        if (level > (special ? definition.MaximumSpecialCharacterLevel : definition.MaximumCharacterLevel))
+        {
+            return EnterResult.CharacterLevelTooHigh;
+        }
+
+        if (!CheckTicketItem(definition, player, slot, out ticket))
+        {
+            return EnterResult.Failed;
+        }
+
+        if (Math.Max(definition.EntranceFee, 0) > player.Money)
+        {
+            return EnterResult.NotEnoughMoney;
+        }
+
+        return definition.ArePlayerKillersAllowedToEnter || character.State < HeroState.PlayerKiller1stStage
+            ? EnterResult.Success : EnterResult.PlayerKillerCantEnter;
     }
 
-    private async ValueTask ConsumeTicketItemAsync(Item? ticketItem, Player player)
+    private static async ValueTask<EnterResult> EnterIfOpenAsync(
+        Player player, MiniGameDefinition definition, Item? ticket)
     {
-        if (ticketItem is null)
+        if (definition.MapCreationPolicy == MiniGameMapCreationPolicy.Shared)
         {
-            return;
+            var scheduler = player.GameContext.PlugInManager.GetStrategy<MiniGameType, IPeriodicMiniGameStartPlugIn>(
+                definition.Type);
+            if (scheduler is not null
+                && await scheduler.GetDurationUntilNextStartAsync(player.GameContext, definition).ConfigureAwait(false)
+                    != TimeSpan.Zero)
+            {
+                return EnterResult.NotOpen;
+            }
         }
 
-        if (ticketItem.Durability > 0)
+        var entrance = definition.Entrance ?? throw new InvalidOperationException("Mini game has no entrance.");
+        var match = await player.GameContext.GetMiniGameAsync(definition, player).ConfigureAwait(false);
+        var bots = Bots.BotMiniGameHandler.SnapshotPartyBots(player);
+        var result = await match.ReserveEntryAsync(player).ConfigureAwait(false);
+        if (result != EnterResult.Success)
         {
-            ticketItem.Durability -= 1;
+            return result;
         }
 
-        if (ticketItem.Durability == 0)
+        var committed = false;
+        try
         {
-            await player.DestroyInventoryItemAsync(ticketItem).ConfigureAwait(false);
+            if (!await player.TryWarpToAsync(entrance).ConfigureAwait(false))
+            {
+                return EnterResult.Failed;
+            }
+
+            result = await match.CommitEntryAsync(player, ticket).ConfigureAwait(false);
+            committed = result == EnterResult.Success;
         }
-        else
+        finally
+        {
+            if (!committed)
+            {
+                await match.CancelEntryAsync(player).ConfigureAwait(false);
+                await match.ReturnFromUncommittedWarpAsync(player).ConfigureAwait(false);
+            }
+        }
+
+        if (committed)
+        {
+            await FinishEntryAsync(player, definition, ticket).ConfigureAwait(false);
+            Bots.BotMiniGameHandler.BringPartyBotsAlong(player, bots, definition, match);
+        }
+
+        return result;
+    }
+
+    private static async ValueTask FinishEntryAsync(Player player, MiniGameDefinition definition, Item? ticket)
+    {
+        if (ticket is { Durability: 0 })
+        {
+            await player.DestroyInventoryItemAsync(ticket).ConfigureAwait(false);
+        }
+        else if (ticket is not null)
         {
             await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(
-                ticketItem, false)).ConfigureAwait(false);
+                ticket, false)).ConfigureAwait(false);
         }
+
+        if (definition.EntranceFee > 0)
+        {
+            await player.InvokeViewPlugInAsync<IUpdateMoneyPlugIn>(p => p.UpdateMoneyAsync()).ConfigureAwait(false);
+        }
+
+        if (!definition.AllowParty && player.Party is { } party)
+        {
+            await party.KickMySelfAsync(player).ConfigureAwait(false);
+        }
+
+        if (player.ShopStorage?.StoreOpen == true)
+        {
+            await new CloseStoreAction().CloseStoreAsync(player).ConfigureAwait(false);
+        }
+
+        await player.RemoveSummonAsync().ConfigureAwait(false);
+        await player.MagicEffectList.ClearEffectsAfterDeathAsync().ConfigureAwait(false);
     }
 
-    private bool CheckTicketItem(MiniGameDefinition miniGameDefinition, Player player, byte gameTicketInventoryIndex, out Item? ticketItem)
+    private static bool CheckTicketItem(MiniGameDefinition definition, Player player, byte slot, out Item? ticket)
     {
-        ticketItem = null;
-
-        if (miniGameDefinition.TicketItem is not { } ticketItemDefinition)
+        ticket = null;
+        if (definition.TicketItem is not { } required)
         {
             return true;
         }
 
-        if (gameTicketInventoryIndex != UndefinedTicketSlot)
+        if (slot != UndefinedTicketSlot)
         {
-            ticketItem = player.Inventory?.GetItem(gameTicketInventoryIndex);
-            if (this.IsValidTicket(ticketItem, ticketItemDefinition, miniGameDefinition))
+            ticket = player.Inventory?.GetItem(slot);
+            if (MiniGameContext.IsUsableTicket(definition, ticket))
             {
                 return true;
             }
         }
 
-        foreach (var candidateItem in player.Inventory?.FindItemsByDefinition(ticketItemDefinition) ?? Enumerable.Empty<Item>())
-        {
-            if (this.IsValidTicket(candidateItem, ticketItemDefinition, miniGameDefinition))
-            {
-                ticketItem = candidateItem;
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private bool IsValidTicket(Item? ticketItem, ItemDefinition requiredItemDefinition, MiniGameDefinition miniGameDefinition)
-    {
-        return ticketItem is not null
-            && requiredItemDefinition.Equals(ticketItem.Definition)
-            && ticketItem.Durability > 0
-            && ticketItem.Level == miniGameDefinition.TicketItemLevel;
-    }
-
-    private bool CheckEntranceFee(MiniGameDefinition miniGameDefinition, Player player, out int entranceFee)
-    {
-        entranceFee = Math.Max(miniGameDefinition.EntranceFee, 0);
-        return entranceFee <= player.Money;
+        ticket = player.Inventory?.FindItemsByDefinition(required)
+            .FirstOrDefault(item => MiniGameContext.IsUsableTicket(definition, item));
+        return ticket is not null;
     }
 }

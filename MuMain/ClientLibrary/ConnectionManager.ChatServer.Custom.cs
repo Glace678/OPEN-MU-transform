@@ -30,8 +30,8 @@ public partial class ConnectionManager
     /// <param name="roomId">The room id.</param>
     /// <param name="token">The token to authenticate the client.</param>
     /// <remarks>
-    /// Is sent by the client when: This packet is sent by the client after it connected to the server, to authenticate itself.
-    /// Causes reaction on server side: The server will check the token. If it's correct, the client gets added to the requested chat room.
+    /// The client authenticates after connecting.
+    /// The server admits the client to the requested room only if the token matches.
     /// </remarks>
     [UnmanagedCallersOnly(EntryPoint = "ConnectionManager_SendAuthenticateExt")]
     public static void SendAuthenticateExt(int handle, ushort @roomId, uint token)
@@ -50,6 +50,7 @@ public partial class ConnectionManager
                 packet.RoomId = @roomId;
 
                 var tokenString = token.ToString();
+
                 // Token is fixed-width; clear pooled tail before the variable-length decimal
                 // write so a short token cannot leak stale buffer bytes (XOR-encrypted and sent).
                 packet.Token.Clear();
@@ -72,19 +73,13 @@ public partial class ConnectionManager
     /// <param name="senderIndex">The sender index.</param>
     /// <param name="message">The message. It's "encrypted" with the 3-byte XOR key (FC CF AB).</param>
     /// <remarks>
-    /// Is sent by the server when: This packet is sent by the server after another chat client sent a message to the current chat room.
+    /// The server forwards messages from other clients in the same room.
     /// Causes reaction on client side: The client will show the message.
     /// </remarks>
     [UnmanagedCallersOnly(EntryPoint = "ConnectionManager_SendChatMessageExt")]
     public static void SendChatMessageExt(int handle, byte @senderIndex, IntPtr @message)
     {
-        ConnectionWrapper? connection;
-        lock (ConnectionsLock)
-        {
-            Connections.TryGetValue(handle, out connection);
-        }
-
-        if (connection is null)
+        if (!Connections.TryGetValue(handle, out var connection))
         {
             return;
         }

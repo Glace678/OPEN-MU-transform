@@ -2,12 +2,6 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
-// 分部导读
-// 波次生成、场景对象和活动地形事件。
-// 入口：RunSpawnWavesAsync、ApplyChangeEventAsync。
-// 协作：共享 MiniGameContext.cs 持有的状态和依赖。
-// 动画时序与实际地图格更新顺序保持不变。
-
 namespace MUnique.OpenMU.GameLogic.MiniGames;
 
 using System.Collections.Concurrent;
@@ -24,9 +18,18 @@ using MUnique.OpenMU.Interfaces;
 using MUnique.OpenMU.Persistence;
 using Nito.AsyncEx;
 
+/// <content>Map object lifetime, waves and terrain updates.</content>
 public partial class MiniGameContext
 {
+    /// <inheritdoc />
+    public bool IsSpawnWaveActive(byte waveNumber)
+    {
+        return this._currentSpawnWaves.ContainsKey(waveNumber);
+    }
+
     /// <summary>Routes the unmodified world death notification through the match single writer.</summary>
+    /// <param name="sender">The defeated actor.</param>
+    /// <param name="death">The world death event.</param>
     internal void OnWorldDeath(object? sender, DeathInformation death)
     {
         switch (sender)
@@ -43,12 +46,6 @@ public partial class MiniGameContext
         }
     }
 
-    /// <inheritdoc />
-    public bool IsSpawnWaveActive(byte waveNumber)
-    {
-        return this._currentSpawnWaves.ContainsKey(waveNumber);
-    }
-
     /// <summary>
     /// Will be called when a monster of the game has been killed.
     /// </summary>
@@ -58,6 +55,8 @@ public partial class MiniGameContext
         this.PostMatchEvent(() => this.OnMonsterDiedAsync(sender, e));
 
     /// <summary>Applies an admitted monster death on the single match writer.</summary>
+    /// <param name="sender">The defeated actor.</param>
+    /// <param name="e">The death event.</param>
     protected virtual async ValueTask OnMonsterDiedAsync(object? sender, DeathInformation e)
     {
         if (sender is AttackableNpcBase npc)
@@ -76,6 +75,8 @@ public partial class MiniGameContext
         this.PostMatchEvent(() => this.OnPlayerDiedAsync(sender, e));
 
     /// <summary>Applies an admitted player death on the single match writer.</summary>
+    /// <param name="sender">The defeated actor.</param>
+    /// <param name="e">The death event.</param>
     protected virtual async ValueTask OnPlayerDiedAsync(object? sender, DeathInformation e)
     {
         if (sender is Player player)
@@ -93,6 +94,8 @@ public partial class MiniGameContext
         this.PostMatchEvent(() => this.OnDestructibleDiedAsync(sender, e));
 
     /// <summary>Applies an admitted destructible death on the single match writer.</summary>
+    /// <param name="sender">The defeated actor.</param>
+    /// <param name="e">The death event.</param>
     protected virtual async ValueTask OnDestructibleDiedAsync(object? sender, DeathInformation e)
     {
         if (sender is AttackableNpcBase npc)
@@ -161,10 +164,7 @@ public partial class MiniGameContext
     {
         try
         {
-            if (this._gameContext.PlugInManager.GetPlugInPoint<IObjectRemovedFromMapPlugIn>() is { } plugInPoint)
-            {
-                await plugInPoint.ObjectRemovedFromMapAsync(args.Map, args.Object).ConfigureAwait(false);
-            }
+            await this.NotifyObjectRemovedAsync(args).ConfigureAwait(false);
 
             // Defense in depth: also unsubscribe the Died handlers which were subscribed in OnObjectAddedToMapAsync.
             // Unsubscribe every actor type: a despawned NPC must not retain the match.
@@ -183,19 +183,21 @@ public partial class MiniGameContext
                 return;
             }
 
-            player.CurrentMiniGame = null;
-            player.PlayerPickedUpItem -= this.OnPlayerPickedUpItemAsync;
             bool cantGameProceed;
             using (await this._enterLock.WriterLockAsync().ConfigureAwait(false))
             {
+                this.RemoveEntry(player);
                 player.Died -= this.OnWorldDeath;
-                this._enteredPlayers.Remove(player);
                 cantGameProceed = this._enteredPlayers.Count == 0 && this.State != MiniGameState.Open;
             }
 
             if (cantGameProceed)
             {
-                this.PostMatchEvent(() => { this.FinishEvent(); return ValueTask.CompletedTask; });
+                this.PostMatchEvent(() =>
+                {
+                    this.FinishEvent();
+                    return ValueTask.CompletedTask;
+                });
             }
             else if (player.IsAlive)
             {
@@ -228,6 +230,21 @@ public partial class MiniGameContext
     protected virtual ValueTask OnTerrainChangingAsync(MiniGameChangeEvent changeEvent)
     {
         return ValueTask.CompletedTask;
+    }
+
+    private async ValueTask NotifyObjectRemovedAsync((GameMap Map, ILocateable Object) args)
+    {
+        try
+        {
+            if (this._gameContext.PlugInManager.GetPlugInPoint<IObjectRemovedFromMapPlugIn>() is { } plugInPoint)
+            {
+                await plugInPoint.ObjectRemovedFromMapAsync(args.Map, args.Object).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            this.Logger.LogError(ex, "Object removal observer failed for {Object}.", args.Object);
+        }
     }
 
     private GameMap CreateMap()
@@ -274,8 +291,7 @@ public partial class MiniGameContext
         }
         catch (Exception ex)
         {
-            this.Logger.LogError(ex, "Unexpected exception at change event {changeEvent}: {ex}",
-                changeEvent.Description, ex);
+            this.Logger.LogError(ex, "Unexpected exception at change event {ChangeEvent}.", changeEvent.Description);
         }
     }
 

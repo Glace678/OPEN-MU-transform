@@ -8,17 +8,19 @@ using System;
 using System.Buffers;
 using System.Diagnostics;
 using System.IO.Pipelines;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using MUnique.OpenMU.Network;
-using Nito.AsyncEx.Synchronous;
 
 /// <summary>
 /// A wrapper for a <see cref="Connection"/>.
 /// </summary>
 public sealed class ConnectionWrapper : IDisposable
 {
-    private int _receiveStarted;
+    private readonly object _callbackGate = new();
+    private readonly TcpClient? _client;
+    private readonly Action<int, ConnectionWrapper>? _releaseHandle;
     private readonly int _handle;
     private readonly Connection _connection;
 
@@ -35,6 +37,10 @@ public sealed class ConnectionWrapper : IDisposable
     /// </summary>
     private readonly unsafe delegate* unmanaged<int, void> _onDisconnected;
 
+    private int _receiveStarted;
+    private int _closed;
+    private int _callbackDepth;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ConnectionWrapper"/> class.
     /// </summary>
@@ -48,8 +54,34 @@ public sealed class ConnectionWrapper : IDisposable
     /// The pointer to an unmanaged method which is called when the connection got disconnected.
     /// Parameter: handle.
     /// </param>
-    public unsafe ConnectionWrapper(int handle, Connection connection, delegate* unmanaged<int, int, byte*, void> onPacketReceived, delegate* unmanaged<int, void> onDisconnected)
+    public unsafe ConnectionWrapper(
+        int handle,
+        Connection connection,
+        delegate* unmanaged<int, int, byte*, void> onPacketReceived,
+        delegate* unmanaged<int, void> onDisconnected)
+        : this(handle, connection, onPacketReceived, onDisconnected, null, null)
     {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ConnectionWrapper"/> class with socket ownership.
+    /// </summary>
+    /// <param name="handle">The native connection handle.</param>
+    /// <param name="connection">The framed transport.</param>
+    /// <param name="onPacketReceived">The native packet callback.</param>
+    /// <param name="onDisconnected">The native disconnect callback.</param>
+    /// <param name="client">The owned socket, if any.</param>
+    /// <param name="releaseHandle">The exact-entry removal callback.</param>
+    internal unsafe ConnectionWrapper(
+        int handle,
+        Connection connection,
+        delegate* unmanaged<int, int, byte*, void> onPacketReceived,
+        delegate* unmanaged<int, void> onDisconnected,
+        TcpClient? client,
+        Action<int, ConnectionWrapper>? releaseHandle)
+    {
+        this._client = client;
+        this._releaseHandle = releaseHandle;
         this._handle = handle;
         this._connection = connection;
         this._onPacketReceived = onPacketReceived;
@@ -69,82 +101,33 @@ public sealed class ConnectionWrapper : IDisposable
     /// </summary>
     public void BeginReceive()
     {
-        if (Interlocked.Exchange(ref this._receiveStarted, 1) != 0 || Volatile.Read(ref this._disposed) != 0)
+        if (Interlocked.Exchange(ref this._receiveStarted, 1) != 0 || Volatile.Read(ref this._closed) != 0)
         {
             return;
         }
 
-        // we never want it on the main thread, so we do a Task.Run.
-        // The receive loop must not be fire-and-forget: if it faults (socket reset,
-        // corrupt pipe) the exception would otherwise land in an unobserved task and
-        // the connection would stay registered as alive while no more bytes flow.
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await this._connection.BeginReceiveAsync();
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Receive loop failed on handle {this._handle}: {ex.Message}");
-                try
-                {
-                    await this._connection.DisconnectAsync().ConfigureAwait(false);
-                }
-                catch (Exception innerEx)
-                {
-                    Debug.WriteLine($"Disconnect after receive failure also failed: {innerEx.Message}");
-                }
-            }
-        });
+        _ = Task.Run(this.ReceiveAsync);
     }
-
-    private int _disposed;
 
     /// <inheritdoc />
-    public void Dispose()
-    {
-        // Guard against double-dispose (DisconnectAndDispose + OnDisconnectedAsync both
-        // reach here) and unhook the handlers so a disposed wrapper can no longer fire
-        // native callbacks or be re-collected while the native side still holds it.
-        if (Interlocked.Exchange(ref this._disposed, 1) != 0)
-        {
-            return;
-        }
+    public void Dispose() => this.DisconnectAndDispose();
 
-        this._connection.PacketReceived -= this.OnPacketReceivedAsync;
-        this._connection.Disconnected -= this.OnDisconnectedAsync;
-        this._connection.Dispose();
-    }
-
-    /// <summary>
-    /// Disconnects the connection.
-    /// </summary>
+    /// <summary>Revokes native callback access synchronously, then tears down the transport.</summary>
     public void DisconnectAndDispose()
     {
-        if (Interlocked.Exchange(ref this._disposed, 1) != 0)
+        if (Interlocked.Exchange(ref this._closed, 1) == 0)
         {
-            return;
+            this.DetachCallbacks();
+
+            // Interrupt socket backpressure before waiting for a callback that may itself be sending.
+            this._client?.Dispose();
+            _ = Task.Run(this.CloseTransportAsync);
         }
 
-        this._connection.PacketReceived -= this.OnPacketReceivedAsync;
-        this._connection.Disconnected -= this.OnDisconnectedAsync;
-
-        _ = Task.Run(async () =>
+        lock (this._callbackGate)
         {
-            try
-            {
-                await this._connection.DisconnectAsync().ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine(ex);
-            }
-            finally
-            {
-                this._connection.Dispose();
-            }
-        });
+            this.ReleaseHandleIfIdle();
+        }
     }
 
     /// <summary>
@@ -154,6 +137,11 @@ public sealed class ConnectionWrapper : IDisposable
     public void Send(ReadOnlySpan<byte> bytes)
     {
         using var l = this._connection.OutputLock.Lock();
+        if (Volatile.Read(ref this._closed) != 0)
+        {
+            return;
+        }
+
         var targetSpan = this._connection.Output.GetSpan(bytes.Length)[..bytes.Length];
 
         bytes.CopyTo(targetSpan);
@@ -169,29 +157,86 @@ public sealed class ConnectionWrapper : IDisposable
     public void CreateAndSend(Func<PipeWriter, int> packetFactory)
     {
         using var l = this._connection.OutputLock.Lock();
+        if (Volatile.Read(ref this._closed) != 0)
+        {
+            return;
+        }
+
         var length = packetFactory(this._connection.Output);
         this._connection.Output.Advance(length);
         this.FlushOutput();
     }
 
+    private void ReleaseHandleIfIdle()
+    {
+        // A native callback may Disconnect itself. Keep the handle until that outer invocation returns.
+        if (this._callbackDepth == 0 && Volatile.Read(ref this._closed) != 0)
+        {
+            this._releaseHandle?.Invoke(this._handle, this);
+        }
+    }
+
+    private async Task ReceiveAsync()
+    {
+        try
+        {
+            await this._connection.BeginReceiveAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Receive failed on handle {this._handle}: {ex}");
+        }
+        finally
+        {
+            await this.OnDisconnectedAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task CloseTransportAsync()
+    {
+        try
+        {
+            await this._connection.DisconnectAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+        }
+        finally
+        {
+            this._connection.Dispose();
+        }
+    }
+
+    private void DetachCallbacks()
+    {
+        this._connection.PacketReceived -= this.OnPacketReceivedAsync;
+        this._connection.Disconnected -= this.OnDisconnectedAsync;
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Usage",
+        "VSTHRD002",
+        Justification = "Native sends return only after ordered flush. The socket consumer runs independently.")]
     private void FlushOutput()
     {
         var flush = this._connection.Output.FlushAsync();
+
+        // Avoid allocating a Task on the normal, synchronous socket-pipe fast path.
         if (flush.IsCompletedSuccessfully)
         {
-            _ = flush.Result;
+            _ = flush.GetAwaiter().GetResult();
         }
         else
         {
-            // The synchronous native send contract must preserve ordering/backpressure.
-            _ = flush.AsTask().WaitAndUnwrapException();
+            _ = flush.AsTask().GetAwaiter().GetResult();
         }
     }
 
     private unsafe ValueTask OnPacketReceivedAsync(ReadOnlySequence<byte> args)
     {
         Span<byte> header = stackalloc byte[3];
-        while (args.Length >= 2 && Volatile.Read(ref this._disposed) == 0)
+        while (args.Length >= 2 && Volatile.Read(ref this._closed) == 0)
         {
             // The pipeline owns this memory through the synchronous native callback.
             // A split header or payload is legal, including an empty first segment.
@@ -243,30 +288,54 @@ public sealed class ConnectionWrapper : IDisposable
 
     private unsafe void Dispatch(ReadOnlySpan<byte> packet)
     {
-        fixed (byte* pointer = packet)
+        lock (this._callbackGate)
         {
-            this._onPacketReceived(this._handle, packet.Length, pointer);
+            if (Volatile.Read(ref this._closed) != 0 || this._onPacketReceived == null)
+            {
+                return;
+            }
+
+            this._callbackDepth++;
+            try
+            {
+                fixed (byte* pointer = packet)
+                {
+                    this._onPacketReceived(this._handle, packet.Length, pointer);
+                }
+            }
+            finally
+            {
+                this._callbackDepth--;
+                this.ReleaseHandleIfIdle();
+            }
         }
     }
 
     private unsafe ValueTask OnDisconnectedAsync()
     {
-        if (Volatile.Read(ref this._disposed) != 0)
+        lock (this._callbackGate)
         {
-            return ValueTask.CompletedTask;
-        }
+            if (Interlocked.Exchange(ref this._closed, 1) != 0)
+            {
+                return ValueTask.CompletedTask;
+            }
 
-        try
-        {
-            this._onDisconnected(this._handle);
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine(ex);
-        }
-        finally
-        {
-            this.Dispose();
+            this._callbackDepth++;
+            try
+            {
+                if (this._onDisconnected != null)
+                {
+                    this._onDisconnected(this._handle);
+                }
+            }
+            finally
+            {
+                this.DetachCallbacks();
+                this._client?.Dispose();
+                this._connection.Dispose();
+                this._callbackDepth--;
+                this.ReleaseHandleIfIdle();
+            }
         }
 
         return ValueTask.CompletedTask;
