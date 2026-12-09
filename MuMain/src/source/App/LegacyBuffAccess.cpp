@@ -1,5 +1,6 @@
+// The application owns buff lifetime from startup to shutdown.
 #include "stdafx.h"
-#include "Core/Utilities/_GlobalFunctions.h"
+#include "App/LegacyBuffAccess.h"
 
 #ifdef CSK_DEBUG_RENDER_BOUNDINGBOX
 bool g_bRenderBoundingBox = false;

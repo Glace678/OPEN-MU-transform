@@ -1,6 +1,7 @@
 ///////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////
 #include "stdafx.h"
+#include "App/TimerIds.h"
+#include "App/LegacyClientHost.h"
 #include "Core/Text/UIFontMetrics.h"
 #include "Render/Core/FramePresentation.h"
 #include "Core/Platform/PlatformDetect.h"
@@ -50,7 +51,6 @@
 #include "Render/Shaders/TerrainShader.h"
 #include "Render/Shaders/BMDMeshShader.h"
 #include "Render/Shaders/PlanarShadowShader.h"
-#include "Render/Shaders/TerrainShader.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "Engine/Object/ZzzObject.h"
 #include "Engine/AI/ZzzAI.h"
@@ -83,7 +83,6 @@
 #include <io.h>
 #endif
 #include <filesystem>
-#include "Core/Input/Input.h"
 #include "Core/Time/Timer.h"
 #include "UI/Legacy/UIMng.h"
 
@@ -107,6 +106,7 @@
 
 namespace
 {
+const App::InputDiagnostics::Binding legacyHost;
 // BMD-backed data is still addressed through the historical
 // Data/Local/<legacy-code> directories. New UI-only locales (fr/ko/vi) map to
 // Eng in the selector, and this startup guard also protects hand-edited or

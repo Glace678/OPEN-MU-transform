@@ -6,6 +6,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "App/TimerIds.h"
 #include "UI/Widgets/PanelCanvas.h"
 #include <cmath>
 #include "Core/Platform/GameTextDC.h"

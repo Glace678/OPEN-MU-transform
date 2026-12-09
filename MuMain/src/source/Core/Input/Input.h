@@ -8,6 +8,9 @@
 
 #pragma once
 
+#include "Core/Input/FrameKeyInput.h"
+#include "Core/Platform/WinCompat.h"
+
 class CInput
 {
 protected:
@@ -75,13 +78,13 @@ public:
     {
         if (m_bTextEditMode)
             return false;
-        return SEASON3B::IsPress(nVirtualKeyCode);
+        return Core::Input::KeyMatches(Core::Input::FrameKeySource().press, nVirtualKeyCode);
     }
     bool IsKeyHeldDown(int nVirtualKeyCode)
     {
         if (m_bTextEditMode)
             return false;
-        return SEASON3B::IsRepeat(nVirtualKeyCode);
+        return Core::Input::KeyMatches(Core::Input::FrameKeySource().repeat, nVirtualKeyCode);
     }
 
     POINT GetCursorPos() { return m_ptCursor; }

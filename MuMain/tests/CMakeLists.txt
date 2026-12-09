@@ -80,6 +80,8 @@ if(HOST_PYTHON_EXECUTABLE)
   add_test(NAME arch_core_includes
            COMMAND "${HOST_PYTHON_EXECUTABLE}"
                    "${CMAKE_CURRENT_SOURCE_DIR}/arch/check_includes.py")
+  add_test(NAME arch_core_baseline_lock
+           COMMAND "${HOST_PYTHON_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/arch/test_core_includes.py")
   if(CMAKE_GENERATOR MATCHES "^Ninja" AND NOT CMAKE_CROSSCOMPILING)
     add_test(NAME mingw_runtime_stage_graph
         COMMAND "${HOST_PYTHON_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/arch/test_runtime_staging.py"

@@ -203,6 +203,8 @@ inline int mu_swprintf_trunc(wchar_t (&buffer)[N], const wchar_t* format, Args..
 #include "Core/Globals/_enum.h"
 #include "Core/Globals/_types.h"
 #include "Core/Globals/_struct.h"
+#include "Scenes/SceneCore.h"
+#include "App/LegacyBuffAccess.h"
 #include "Core/Utilities/_GlobalFunctions.h"
 #include "Core/Globals/_TextureIndex.h"
 #include "UI/Legacy/UIDefaultBase.h"

@@ -6,6 +6,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "App/TimerIds.h"
 #include "Core/Platform/GameTextDC.h"
 #include "UIWindows.h"
 #include "Core/Time/FrameTimerScheduler.h"
