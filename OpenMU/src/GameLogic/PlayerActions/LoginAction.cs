@@ -302,7 +302,8 @@ public class LoginAction
             player.Account = null;
             if (!account.IsTemplate)
             {
-                await server.LoginServer.LogOffAsync(account.LoginName, server.Id).ConfigureAwait(false);
+                var loginKey = string.IsNullOrEmpty(account.LoginName) ? username : account.LoginName;
+                await server.LoginServer.LogOffAsync(loginKey, server.Id).ConfigureAwait(false);
             }
 
             throw;

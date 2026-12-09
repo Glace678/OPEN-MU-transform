@@ -181,8 +181,17 @@ internal sealed class PlayerMapTransitions
     /// </summary>
     /// <param name="gate">The gate to which the player should be moved.</param>
     /// <returns><c>True</c>, if the warp succeeded; otherwise, <c>false</c>.</returns>
-    public ValueTask<bool> TryWarpToAsync(ExitGate gate)
-        => this.RunSerializedTransitionAsync(() => this.TryWarpToCoreAsync(gate));
+    public async ValueTask<bool> TryWarpToAsync(ExitGate gate)
+    {
+        var pending = await this.RunSerializedTransitionAsync(() => this.PrepareWarpCoreAsync(gate))
+            .ConfigureAwait(false);
+        if (!pending.Started)
+        {
+            return false;
+        }
+
+        return await this.DeliverMapChangeAsync(pending).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Moves the player to its spawn gate, usually the safe zone of the current map.
@@ -196,14 +205,28 @@ internal sealed class PlayerMapTransitions
     /// Respawns the player at the specified gate.
     /// </summary>
     /// <param name="gate">The gate at which the player should be respawned.</param>
-    public ValueTask RespawnAtAsync(ExitGate gate)
-        => this.RunSerializedTransitionAsync(() => this.RespawnAtCoreAsync(gate));
+    public async ValueTask RespawnAtAsync(ExitGate gate)
+    {
+        var pending = await this.RunSerializedTransitionAsync(() => this.RespawnAtCoreAsync(gate))
+            .ConfigureAwait(false);
+        if (pending.View is not null)
+        {
+            await pending.View.MapChangeAsync().ConfigureAwait(false);
+        }
+    }
 
     /// <summary>
     /// Signals that the game client of the player is ready after a map change (`F3 12` packet).
     /// </summary>
-    public ValueTask ClientReadyAfterMapChangeAsync()
-        => this.RunSerializedTransitionAsync(() => this.ClientReadyAfterMapChangeCoreAsync());
+    public async ValueTask ClientReadyAfterMapChangeAsync()
+    {
+        var recovery = await this.RunSerializedTransitionAsync(() => this.ClientReadyAfterMapChangeCoreAsync())
+            .ConfigureAwait(false);
+        if (recovery.Started)
+        {
+            _ = await this.DeliverMapChangeAsync(recovery).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>
     /// Removes the player from its current map, e.g. when it leaves the game.
@@ -224,9 +247,9 @@ internal sealed class PlayerMapTransitions
         return gate ?? throw new InvalidOperationException($"Game map {definition} has no spawn gate.");
     }
 
-    /// <summary>Accepts the in-process offline acknowledgement while the sending warp still owns the gate.</summary>
+    /// <summary>Accepts the in-process offline acknowledgement through the serialized transition path.</summary>
     /// <returns>The completed landing operation.</returns>
-    internal ValueTask AcknowledgeOfflineWarpAsync() => this.ClientReadyAfterMapChangeCoreAsync();
+    internal ValueTask AcknowledgeOfflineWarpAsync() => this.ClientReadyAfterMapChangeAsync();
 
     /// <summary>
     /// Places the player (and its summon) at the specified gate.
@@ -428,19 +451,19 @@ internal sealed class PlayerMapTransitions
         }
     }
 
-    private async ValueTask<bool> TryWarpToCoreAsync(ExitGate gate)
+    private async ValueTask<PendingMapChange> PrepareWarpCoreAsync(ExitGate gate)
     {
         var player = this._player;
         if (player.SelectedCharacter is null || gate.Map is null)
         {
-            return false;
+            return default;
         }
 
         var destination = await this.ResolveTargetMapAsync(gate.Map).ConfigureAwait(false);
         if (destination?.Terrain.AnyWalkableCoordinate is null)
         {
             // Reject an unusable target before releasing the origin ID, AOI subscriptions or landing coordinates.
-            return false;
+            return default;
         }
 
         var isDisconnected = player.PlayerState.CurrentState.IsDisconnectedOrFinished();
@@ -448,7 +471,7 @@ internal sealed class PlayerMapTransitions
             && player.PlayerState.CurrentState != GameLogic.PlayerState.ChangingMap
             && !await player.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.ChangingMap).ConfigureAwait(false))
         {
-            return false;
+            return default;
         }
 
         if (!this._initiatingRecoveryWarp)
@@ -458,32 +481,54 @@ internal sealed class PlayerMapTransitions
 
         await this.ReleaseIncompatibleRespawnReservationAsync(gate.Map).ConfigureAwait(false);
         var isRespawnOnSameMap = object.Equals(player.CurrentMap?.Definition, gate.Map);
-        if (player.CurrentMap is { } current)
-        {
-            this._origin = new Origin(current, player.Position, player.Rotation);
-        }
+        this._origin = player.CurrentMap is { } current
+            ? new Origin(current, player.Position, player.Rotation)
+            : null;
 
         try
         {
             await this.TryRemoveFromCurrentMapAsync(isRespawnOnSameMap).ConfigureAwait(false);
             await this.PlaceAtGateAsync(gate).ConfigureAwait(false);
             player.CurrentMap = null;
-            this.ArmPendingMapChangeHandshake(gate.Map);
-            if (!isDisconnected && !player.PlayerState.CurrentState.IsDisconnectedOrFinished()
-                && player.ViewPlugIns.GetPlugIn<IMapChangePlugIn>() is { } view)
-            {
-                await view.MapChangeAsync().ConfigureAwait(false);
-            }
-
-            return true;
+            var epoch = this.ArmPendingMapChangeHandshake(gate.Map);
+            var view = !isDisconnected && !player.PlayerState.CurrentState.IsDisconnectedOrFinished()
+                ? player.ViewPlugIns.GetPlugIn<IMapChangePlugIn>()
+                : null;
+            return new PendingMapChange(true, view, epoch);
         }
         catch (Exception ex)
         {
             await this.RestoreOriginAsync().ConfigureAwait(false);
             player.Logger.LogWarning(ex, "Map change failed; restored the origin for {Player}.", player);
+            return default;
+        }
+    }
+
+    private async ValueTask<bool> DeliverMapChangeAsync(PendingMapChange pending)
+    {
+        if (pending.View is null)
+        {
+            return true;
+        }
+
+        try
+        {
+            await pending.View.MapChangeAsync().ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            await this.RunSerializedTransitionAsync(() => this.RestoreOriginIfEpochAsync(pending.Epoch))
+                .ConfigureAwait(false);
+            this._player.Logger.LogWarning(ex, "Map change failed; restored the origin for {Player}.", this._player);
             return false;
         }
     }
+
+    private ValueTask RestoreOriginIfEpochAsync(long expectedEpoch)
+        => this._pendingMapChangeAck && this._pendingAckEpoch == expectedEpoch
+            ? this.RestoreOriginAsync()
+            : ValueTask.CompletedTask;
 
     private async ValueTask RestoreOriginAsync()
     {
@@ -518,7 +563,7 @@ internal sealed class PlayerMapTransitions
         await this._summon.AddToMapAsync(origin.Map).ConfigureAwait(false);
     }
 
-    private async ValueTask RespawnAtCoreAsync(ExitGate gate)
+    private async ValueTask<PendingMapChange> RespawnAtCoreAsync(ExitGate gate)
     {
         var player = this._player;
         if (gate.Map is not null)
@@ -530,7 +575,7 @@ internal sealed class PlayerMapTransitions
         var isRespawnOnSameMap = object.Equals(player.CurrentMap?.Definition, gate.Map);
         if (!await this.TryRemoveFromCurrentMapAsync(isRespawnOnSameMap).ConfigureAwait(false))
         {
-            return;
+            return default;
         }
 
         player.ThrowNotInitializedProperty(player.SelectedCharacter is null, nameof(player.SelectedCharacter));
@@ -557,16 +602,19 @@ internal sealed class PlayerMapTransitions
             await player.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.EnteredWorld).ConfigureAwait(false);
             player.IsAlive = true;
             await player.CurrentMap.AddAsync(player).ConfigureAwait(false);
-            return;
+            return default;
         }
 
         player.CurrentMap = null;
-        this.ArmPendingMapChangeHandshake(player.SelectedCharacter!.CurrentMap!);
+        var epoch = this.ArmPendingMapChangeHandshake(player.SelectedCharacter!.CurrentMap!);
         await player.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.ChangingMap).ConfigureAwait(false);
-        await player.InvokeViewPlugInAsync<IMapChangePlugIn>(p => p.MapChangeAsync()).ConfigureAwait(false);
+        var view = !player.PlayerState.CurrentState.IsDisconnectedOrFinished()
+            ? player.ViewPlugIns.GetPlugIn<IMapChangePlugIn>()
+            : null;
+        return new PendingMapChange(true, view, epoch);
     }
 
-    private async ValueTask ClientReadyAfterMapChangeCoreAsync()
+    private async ValueTask<PendingMapChange> ClientReadyAfterMapChangeCoreAsync()
     {
         var player = this._player;
         player.ThrowNotInitializedProperty(player.SelectedCharacter is null, nameof(player.SelectedCharacter));
@@ -580,7 +628,7 @@ internal sealed class PlayerMapTransitions
                 "Ignoring client-ready packet: player {0} is already on map {1}.",
                 player,
                 player.CurrentMap);
-            return;
+            return default;
         }
 
         if (this._hasCompletedInitialEntry && !this._pendingMapChangeAck)
@@ -589,7 +637,7 @@ internal sealed class PlayerMapTransitions
                 "Ignoring stale or uninvited client-ready packet for player {0} (epoch {1}).",
                 player,
                 this.CurrentTransitionEpoch);
-            return;
+            return default;
         }
 
         var expectedEpoch = this._pendingAckEpoch;
@@ -598,23 +646,25 @@ internal sealed class PlayerMapTransitions
         if (resolvedMap is null)
         {
             await this.RestoreOriginAsync().ConfigureAwait(false);
-            return;
+            return default;
         }
 
         if (player.CurrentMap is not null
             || (this._hasCompletedInitialEntry
                 && (!this._pendingMapChangeAck || this._pendingAckEpoch != expectedEpoch)))
         {
-            return;
+            return default;
         }
 
         try
         {
-            await this.LandAsync(resolvedMap).ConfigureAwait(false);
+            var recovery = await this.LandAsync(resolvedMap).ConfigureAwait(false);
             if (!this._pendingMapChangeAck)
             {
                 this._origin = null;
             }
+
+            return recovery;
         }
         catch
         {
@@ -623,12 +673,12 @@ internal sealed class PlayerMapTransitions
         }
     }
 
-    private async ValueTask LandAsync(GameMap resolvedMap)
+    private async ValueTask<PendingMapChange> LandAsync(GameMap resolvedMap)
     {
         var player = this._player;
         if (player.SelectedCharacter is not { } selected || player.PlayerState.CurrentState.IsDisconnectedOrFinished())
         {
-            return;
+            return default;
         }
 
         this._hasCompletedInitialEntry = true;
@@ -645,9 +695,10 @@ internal sealed class PlayerMapTransitions
         var posY = selected.PositionY;
         if (!resolvedMap.Terrain.WalkMap[posX, posY])
         {
-            if (await this.RecoverFromBlockedSpawnAsync().ConfigureAwait(false))
+            var recovery = await this.RecoverFromBlockedSpawnAsync().ConfigureAwait(false);
+            if (recovery.Started)
             {
-                return;
+                return recovery;
             }
         }
         else
@@ -656,11 +707,13 @@ internal sealed class PlayerMapTransitions
         }
 
         await this._summon.AddToMapAsync(resolvedMap).ConfigureAwait(false);
+        return default;
     }
 
     private async ValueTask<GameMap?> ResolveTargetMapAsync(GameMapDefinition mapDefinition)
     {
-        if (this._player.CurrentMiniGame is { } currentMiniGame)
+        if (this._player.CurrentMiniGame is { } currentMiniGame
+            && object.Equals(currentMiniGame.Map.Definition, mapDefinition))
         {
             return currentMiniGame.Map;
         }
@@ -670,12 +723,13 @@ internal sealed class PlayerMapTransitions
             .ConfigureAwait(false);
     }
 
-    private void ArmPendingMapChangeHandshake(GameMapDefinition targetMap)
+    private long ArmPendingMapChangeHandshake(GameMapDefinition targetMap)
     {
         var epoch = Interlocked.Increment(ref this._transitionEpoch);
         this._pendingAckEpoch = epoch;
         this._pendingMapChangeAck = true;
         this._pendingTargetMap = targetMap;
+        return epoch;
     }
 
     private async ValueTask RemoveFromCurrentMapCoreAsync()
@@ -768,13 +822,13 @@ internal sealed class PlayerMapTransitions
         return true;
     }
 
-    private async ValueTask<bool> RecoverFromBlockedSpawnAsync()
+    private async ValueTask<PendingMapChange> RecoverFromBlockedSpawnAsync()
     {
         var player = this._player;
         var map = player.CurrentMap;
         if (map is null)
         {
-            return false;
+            return default;
         }
 
         if (this._blockedSpawnRecoveryHops < MaxBlockedSpawnRecoveryHops)
@@ -784,9 +838,13 @@ internal sealed class PlayerMapTransitions
             try
             {
                 var safeGate = await this.TrySelectSpawnGateAsync(map).ConfigureAwait(false);
-                if (safeGate is not null && await this.TryWarpToCoreAsync(safeGate).ConfigureAwait(false))
+                if (safeGate is not null)
                 {
-                    return true;
+                    var recovery = await this.PrepareWarpCoreAsync(safeGate).ConfigureAwait(false);
+                    if (recovery.Started)
+                    {
+                        return recovery;
+                    }
                 }
             }
             finally
@@ -805,7 +863,7 @@ internal sealed class PlayerMapTransitions
                 "Map {0} has no walkable tile at all - player {1} stays on a blocked one.",
                 map,
                 player);
-            return false;
+            return default;
         }
 
         player.Logger.LogWarning(
@@ -814,8 +872,10 @@ internal sealed class PlayerMapTransitions
             player,
             point);
         await player.MoveAsync(point).ConfigureAwait(false);
-        return false;
+        return default;
     }
+
+    private readonly record struct PendingMapChange(bool Started, IMapChangePlugIn? View, long Epoch);
 
     private sealed record Origin(GameMap Map, Point Position, Direction Rotation);
 }

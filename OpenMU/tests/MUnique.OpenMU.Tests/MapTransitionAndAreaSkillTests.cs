@@ -197,6 +197,88 @@ public class MapTransitionAndAreaSkillTests
     }
 
     /// <summary>
+    /// A stalled map-change send must not block a superseding safezone warp or disconnect cleanup,
+    /// and a late failure on the superseded view must not clobber the newer warp.
+    /// </summary>
+    [Test]
+    public async Task PausedMapChangeView_DoesNotBlockSupersedingWarpOrDisconnectAsync()
+    {
+        var game = CreateMultiMapContext(new ManualVirtualTimeProvider());
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var player = await CreateAsyncNetworkClientPlayerAsync(game, () =>
+        {
+            if (Interlocked.Increment(ref calls) != 1)
+            {
+                return ValueTask.CompletedTask;
+            }
+
+            entered.TrySetResult();
+            return new ValueTask(releaseFirst.Task);
+        }).ConfigureAwait(false);
+        await player.ClientReadyAfterMapChangeAsync().ConfigureAwait(false);
+
+        var gateMap0 = game.Configuration.Maps.Single(map => map.Number == 0).ExitGates.First();
+        var gateMap1 = game.Configuration.Maps.Single(map => map.Number == 1).ExitGates.First();
+        var firstWarp = player.TryWarpToAsync(gateMap1).AsTask();
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            var superseded = await player.TryWarpToAsync(gateMap0).AsTask()
+                .WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            Assert.That(superseded, Is.True);
+            Assert.That(player.SelectedCharacter!.CurrentMap!.Number, Is.EqualTo(0));
+            releaseFirst.TrySetException(new System.IO.IOException("Stale send failed after superseding warp."));
+            Assert.That(await firstWarp.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false), Is.False);
+            Assert.That(player.SelectedCharacter.CurrentMap.Number, Is.EqualTo(0));
+            await player.DisconnectAndWaitAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            Assert.That(player.CurrentMap, Is.Null);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+        }
+    }
+
+    /// <summary>
+    /// While a player is in a mini-game, warping to a missing external map must fail rather than
+    /// resolving the mini-game map as the destination.
+    /// </summary>
+    [Test]
+    public async Task TryWarpToAsync_WhileInMiniGame_DoesNotResolveMiniGameMapForOtherDestinationAsync()
+    {
+        var clock = new ManualVirtualTimeProvider();
+        var game = CreateMultiMapContext(clock);
+        var player = await CreateTestPlayerOnMapAsync(game, mapNumber: 0, new Point(25, 25)).ConfigureAwait(false);
+        var map0 = game.Configuration.Maps.Single(map => map.Number == 0);
+        var definition = new MUnique.OpenMU.Persistence.BasicModel.MiniGameDefinition
+        {
+            Type = MiniGameType.DevilSquare,
+            GameLevel = 1,
+            Entrance = map0.ExitGates.First(),
+            MaximumPlayerCount = 4,
+            EnterDuration = TimeSpan.FromMinutes(1),
+            GameDuration = TimeSpan.FromMinutes(1),
+        };
+        var mapInitializer = new MapInitializer(
+            game.Configuration,
+            NullLogger<MapInitializer>.Instance,
+            NullDropGenerator.Instance,
+            null);
+        var key = GameLogic.MiniGames.MiniGameMapKey.Create(definition, player);
+        await using var miniGame = new GameLogic.MiniGames.MiniGameContext(key, definition, game, mapInitializer, clock);
+        player.CurrentMiniGame = miniGame;
+        var invalidExternalGate = new MUnique.OpenMU.Persistence.BasicModel.ExitGate
+        {
+            Map = new MUnique.OpenMU.Persistence.BasicModel.GameMapDefinition { Number = 1024 },
+        };
+
+        Assert.That(await player.TryWarpToAsync(invalidExternalGate).ConfigureAwait(false), Is.False);
+        Assert.That(player.CurrentMap?.MapId, Is.EqualTo(0));
+    }
+
+    /// <summary>
     /// Verifies deferred hit cap (64), stable <c>(Due, Order)</c> tie-breaking on virtual clock, and
     /// <c>ElectricSpike</c> (skill 65) party HP/MP floor &amp; boundary guards.
     /// </summary>
@@ -429,9 +511,20 @@ public class MapTransitionAndAreaSkillTests
         return player;
     }
 
-    private static async ValueTask<Player> CreateAsyncNetworkClientPlayerAsync(
+    private static ValueTask<Player> CreateAsyncNetworkClientPlayerAsync(
         GameContext game,
         Action onMapChangeSent)
+        => CreateAsyncNetworkClientPlayerAsync(
+            game,
+            () =>
+            {
+                onMapChangeSent();
+                return ValueTask.CompletedTask;
+            });
+
+    private static async ValueTask<Player> CreateAsyncNetworkClientPlayerAsync(
+        GameContext game,
+        Func<ValueTask> onMapChangeSent)
     {
         var player = new AsyncClientStubPlayer(game, onMapChangeSent);
         var account = player.PersistenceContext.CreateNew<Account>();
@@ -517,7 +610,7 @@ public class MapTransitionAndAreaSkillTests
     {
         private readonly CountingViewContainer _views;
 
-        public AsyncClientStubPlayer(IGameContext gameContext, Action onMapChangeSent)
+        public AsyncClientStubPlayer(IGameContext gameContext, Func<ValueTask> onMapChangeSent)
             : base(gameContext)
         {
             this._views = new CountingViewContainer(new CountingMapChangeView(onMapChangeSent));
@@ -534,13 +627,9 @@ public class MapTransitionAndAreaSkillTests
                 => typeof(T) == typeof(IMapChangePlugIn) ? (T)mapChange : this._fallback.GetPlugIn<T>();
         }
 
-        private sealed class CountingMapChangeView(Action onSent) : IMapChangePlugIn
+        private sealed class CountingMapChangeView(Func<ValueTask> onSent) : IMapChangePlugIn
         {
-            public ValueTask MapChangeAsync()
-            {
-                onSent();
-                return ValueTask.CompletedTask;
-            }
+            public ValueTask MapChangeAsync() => onSent();
 
             public ValueTask MapChangeFailedAsync() => ValueTask.CompletedTask;
         }
