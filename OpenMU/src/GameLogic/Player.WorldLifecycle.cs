@@ -143,7 +143,7 @@ public partial class Player
         this._observerToWorldViewAdapter.Dispose();
         this._movement.Dispose();
         await this.MagicEffectList.DisposeAsync().ConfigureAwait(false);
-        this._respawnAfterDeathCts?.Dispose();
+        this.ClearRespawnAfterDeathToken();
         (this._viewPlugIns as IDisposable)?.Dispose();
 
         this.PlayerDisconnected = null;

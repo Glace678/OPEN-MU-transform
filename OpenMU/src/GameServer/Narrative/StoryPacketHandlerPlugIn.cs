@@ -94,6 +94,12 @@ internal sealed class StoryPacketHandlerPlugIn : IPacketHandlerPlugIn
         ValueTask Say(string key) => StoryHost.SendAsync(p,id,l.Text(key));
     }
 
+    /// <summary>Uses the player-owned money boundary, shared with trading and purchases.</summary>
+    /// <param name="player">The player receiving the reward.</param>
+    /// <param name="zen">The awarded amount.</param>
+    /// <returns>Whether the existing inventory limit accepted the reward.</returns>
+    internal static bool TryGrantStoryMoney(Player player, int zen) => player.TryAddMoney(zen);
+
     internal static ValueTask QueueTurn(RemotePlayer p,StorySession s,string root,string world,bool founder,uint id,
         string command,CancellationTokenSource job,bool cue)
     {
@@ -123,7 +129,7 @@ internal sealed class StoryPacketHandlerPlugIn : IPacketHandlerPlugIn
                         var level = Math.Clamp((int)(p.Attributes?[MUnique.OpenMU.GameLogic.Attributes.Stats.Level]
                             ?? 1f), 1, 400);
                         var zen = (int)Math.Clamp(level * 250L, 500L, 50_000L) * result.AwardedSeals;
-                        if (p.Inventory?.TryAddMoney(zen) == true)
+                        if (TryGrantStoryMoney(p, zen))
                             await p.InvokeViewPlugInAsync<MUnique.OpenMU.GameLogic.Views.Inventory.IUpdateMoneyPlugIn>(v
                                 => v.UpdateMoneyAsync()).ConfigureAwait(false);
                         if (p.Attributes != null)
