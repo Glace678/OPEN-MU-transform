@@ -95,6 +95,16 @@ mu_add_test(
 target_include_directories(gamelogic_pet_entity_adapter_tests BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/entity_lease_stubs")
 
+# Compile the real pathfinder with its client headers and editor configuration,
+# without linking the full client or substituting any of the search code.
+mu_add_test(
+    NAME gamelogic_path_boundary_tests
+    SOURCES PathBoundaryTests.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Engine/Pathing/ZzzPath.cpp
+)
+target_include_directories(gamelogic_path_boundary_tests PRIVATE "$<TARGET_PROPERTY:MuClient,INCLUDE_DIRECTORIES>")
+target_compile_definitions(gamelogic_path_boundary_tests PRIVATE "$<TARGET_PROPERTY:MuClient,COMPILE_DEFINITIONS>")
+
 mu_add_test(
     NAME gamelogic_character_roster_index_tests
     SOURCES CharacterRosterIndexTests.cpp

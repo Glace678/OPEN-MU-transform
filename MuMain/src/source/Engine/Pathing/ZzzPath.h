@@ -58,6 +58,7 @@ public:
 
 private:
     void SetEndNodes(bool bErrorCheck, int iWall, int xEnd, int yEnd, float fDistance);
+    void MarkEndNodeIfValid(int x, int y, bool bErrorCheck, int iWall);
     int  CalculateCostToStartAddition(int xDir, int yDir);
     int  EstimateCostToGoal(int xStart, int yStart, int xNew, int yNew);
     bool GeneratePath(int xStart, int yStart, int xEnd, int yEnd);
@@ -330,74 +331,39 @@ inline bool PATH::FindPath(int xStart, int yStart, int xEnd, int yEnd, bool bErr
     return false;
 }
 
+inline void PATH::MarkEndNodeIfValid(int x, int y, bool bErrorCheck, int iWall)
+{
+    // An off-grid column can flatten to a valid index in the neighboring row.
+    if (!CheckXYPos(x, y))
+        return;
+
+    const int index = GetIndex(x, y);
+    if (bErrorCheck && iWall <= m_pbyMap[index])
+        return;
+
+    m_pbyClosed[index] = PATH_END;
+    AddClearPos(index);
+}
+
 inline void PATH::SetEndNodes(bool bErrorCheck, int iWall, int xEnd, int yEnd, float fDistance)
 {
-    int iDistance = (int)fDistance;
-    for (int j = -iDistance; j <= iDistance; j++)
+    const int distance = static_cast<int>(fDistance);
+    for (int offsetY = -distance; offsetY <= distance; ++offsetY)
     {
-        int xRange = iDistance - abs(j);
-        for (int i = -xRange; i <= 0; i++)
+        const int candidateY = yEnd + offsetY;
+        const int diamondHalfWidth = distance - abs(offsetY);
+        for (int offsetX = -diamondHalfWidth; offsetX <= 0; ++offsetX)
         {
-            int iEndIndex = GetIndex(xEnd + i, yEnd + j);
-            if (iEndIndex >= 0 && iEndIndex < (m_iSize))
-            {
-                if (!(bErrorCheck && iWall <= m_pbyMap[iEndIndex]))
-                {
-                    m_pbyClosed[iEndIndex] = PATH_END;
-                    AddClearPos(iEndIndex);
-                }
-            }
-            else
-            {
-                g_ErrorReport.Write(L"Error Path : %d \r\n", iEndIndex);
-            }
-            iEndIndex = GetIndex(xEnd - i, yEnd + j);
-
-            if (iEndIndex >= 0 && iEndIndex < (m_iSize))
-            {
-                if (!(bErrorCheck && iWall <= m_pbyMap[iEndIndex]))
-                {
-                    m_pbyClosed[iEndIndex] = PATH_END;
-                    AddClearPos(iEndIndex);
-                }
-            }
-            else
-            {
-                g_ErrorReport.Write(L"Error Path : %d \r\n", iEndIndex);
-            }
+            MarkEndNodeIfValid(xEnd + offsetX, candidateY, bErrorCheck, iWall);
+            MarkEndNodeIfValid(xEnd - offsetX, candidateY, bErrorCheck, iWall);
         }
-
-        for (int i = -iDistance; i < -xRange; i++)
+        for (int offsetX = -distance; offsetX < -diamondHalfWidth; ++offsetX)
         {
-            if ((float)sqrt((float)(i * i + j * j)) < fDistance)
+            const int squaredDistance = offsetX * offsetX + offsetY * offsetY;
+            if (static_cast<float>(sqrt(static_cast<float>(squaredDistance))) < fDistance)
             {
-                int iEndIndex = GetIndex(xEnd + i, yEnd + j);
-                if (iEndIndex >= 0 && iEndIndex < (m_iSize))
-                {
-                    if (!(bErrorCheck && iWall <= m_pbyMap[iEndIndex]))
-                    {
-                        m_pbyClosed[iEndIndex] = PATH_END;
-                        AddClearPos(iEndIndex);
-                    }
-                }
-                else
-                {
-                    g_ErrorReport.Write(L"Error Path : %d \r\n", iEndIndex);
-                }
-
-                iEndIndex = GetIndex(xEnd - i, yEnd + j);
-                if (iEndIndex >= 0 && iEndIndex < (m_iSize))
-                {
-                    if (!(bErrorCheck && iWall <= m_pbyMap[iEndIndex]))
-                    {
-                        m_pbyClosed[iEndIndex] = PATH_END;
-                        AddClearPos(iEndIndex);
-                    }
-                }
-                else
-                {
-                    g_ErrorReport.Write(L"Error Path : %d \r\n", iEndIndex);
-                }
+                MarkEndNodeIfValid(xEnd + offsetX, candidateY, bErrorCheck, iWall);
+                MarkEndNodeIfValid(xEnd - offsetX, candidateY, bErrorCheck, iWall);
             }
         }
     }
