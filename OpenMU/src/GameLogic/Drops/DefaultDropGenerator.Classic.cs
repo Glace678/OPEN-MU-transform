@@ -257,9 +257,10 @@ public partial class DefaultDropGenerator
             remainingThreshold *= totalChance;
         }
 
+        // Keep the original random draw for all-zero lists, but never select a zero-weight group.
         foreach (var group in groups)
         {
-            if (remainingThreshold > group.Chance)
+            if (group.Chance == 0 || remainingThreshold > group.Chance)
             {
                 remainingThreshold -= group.Chance;
             }
