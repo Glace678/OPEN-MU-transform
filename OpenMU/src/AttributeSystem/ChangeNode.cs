@@ -5,6 +5,7 @@
 // 内建依赖边与对外事件分开。只在改边时复制；遍历、求值及观察者回调不持有边锁。
 namespace MUnique.OpenMU.AttributeSystem;
 
+using System.Runtime.ExceptionServices;
 using System.Threading;
 
 internal sealed class ChangeNode(IElement owner, Action? invalidate = null, IElement? forwardedInput = null)
@@ -85,16 +86,35 @@ internal sealed class ChangeNode(IElement owner, Action? invalidate = null, IEle
             args = EventArgs.Empty;
         }
 
+        ExceptionDispatchInfo? observerFailure = null;
         foreach (var dependent in this.Dependents)
         {
-            dependent.Propagate(sender, args);
+            try
+            {
+                dependent.Propagate(sender, args);
+            }
+            catch (Exception exception)
+            {
+                // A callback cannot prevent the remaining cached branches from receiving this change.
+                observerFailure ??= ExceptionDispatchInfo.Capture(exception);
+            }
         }
 
         if (this.IsObserved)
         {
-            _ = this.Value;
-            this.Observers?.Invoke(sender, args);
+            try
+            {
+                _ = this.Value;
+                this.Observers?.Invoke(sender, args);
+            }
+            catch (Exception exception)
+            {
+                observerFailure ??= ExceptionDispatchInfo.Capture(exception);
+            }
         }
+
+        // Preserve the existing failure signal and its original stack, after graph consistency is restored.
+        observerFailure?.Throw();
     }
 
     private void AddDependent(ChangeNode dependent)
