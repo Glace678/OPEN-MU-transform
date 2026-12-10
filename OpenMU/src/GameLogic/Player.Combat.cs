@@ -348,8 +348,20 @@ public partial class Player
     /// </summary>
     internal void ClearRespawnAfterDeathToken()
     {
-        this._respawnAfterDeathCts?.Dispose();
-        this._respawnAfterDeathCts = null;
+        var source = Interlocked.Exchange(ref this._respawnAfterDeathCts, null);
+        if (source is null)
+        {
+            return;
+        }
+
+        try
+        {
+            source.Cancel();
+        }
+        finally
+        {
+            source.Dispose();
+        }
     }
 
     private async ValueTask ShowMissAsync(IAttacker attacker, HitInfo hitInfo)
@@ -447,7 +459,14 @@ public partial class Player
 
         await this._movement.StopWalkingAsync().ConfigureAwait(false);
         this.IsAlive = false;
-        this._respawnAfterDeathCts = new CancellationTokenSource();
+        if (this.IsDisposed || this.IsDisposing || this.PlayerState.CurrentState != GameLogic.PlayerState.Dead)
+        {
+            return;
+        }
+
+        var respawnSource = new CancellationTokenSource();
+        var respawnToken = respawnSource.Token;
+        Interlocked.Exchange(ref this._respawnAfterDeathCts, respawnSource)?.Dispose();
         await this.ForEachWorldObserverAsync<IObjectGotKilledPlugIn>(p => p.ObjectGotKilledAsync(this, killer), true)
             .ConfigureAwait(false);
 
@@ -459,36 +478,7 @@ public partial class Player
         }
 
         // TODO: Drop items
-        async Task RespawnAsync(CancellationToken cancellationToken)
-        {
-            try
-            {
-                await Task.Delay(3000, cancellationToken).ConfigureAwait(false);
-
-                if (cancellationToken.IsCancellationRequested || this.CurrentMap is null)
-                {
-                    return;
-                }
-
-                await this._summon.RemoveAsync().ConfigureAwait(false);
-
-                await this.MagicEffectList.ClearEffectsAfterDeathAsync().ConfigureAwait(false);
-                this.SetReclaimableAttributesToMaximum();
-                await this.RespawnAtAsync(await this._mapTransitions.GetSpawnGateOfCurrentMapAsync().ConfigureAwait(
-                    false)).ConfigureAwait(false);
-                await this.RespawnOfDuelPartnerIfInDuelAsync().ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // Intended exception, so no need to handle that.
-            }
-            catch (Exception ex)
-            {
-                this.Logger.LogError(ex, "Unexpected error during respawning the character {this}: {ex}", this, ex);
-            }
-        }
-
-        _ = RespawnAsync(this._respawnAfterDeathCts.Token);
+        _ = this.RespawnAfterDeathAsync(respawnToken);
 
         if (this.GameContext.PlugInManager.GetPlugInPoint<IAttackableGotKilledPlugIn>() is { } plugInPoint)
         {
@@ -498,6 +488,35 @@ public partial class Player
         if (this.LastDeath is { } deathInformation)
         {
             this.Died?.Invoke(this, deathInformation);
+        }
+    }
+
+    private async Task RespawnAfterDeathAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(3000, cancellationToken).ConfigureAwait(false);
+
+            if (cancellationToken.IsCancellationRequested || this.CurrentMap is null)
+            {
+                return;
+            }
+
+            await this._summon.RemoveAsync().ConfigureAwait(false);
+
+            await this.MagicEffectList.ClearEffectsAfterDeathAsync().ConfigureAwait(false);
+            this.SetReclaimableAttributesToMaximum();
+            await this.RespawnAtAsync(await this._mapTransitions.GetSpawnGateOfCurrentMapAsync().ConfigureAwait(
+                false)).ConfigureAwait(false);
+            await this.RespawnOfDuelPartnerIfInDuelAsync().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Intended exception, so no need to handle that.
+        }
+        catch (Exception ex)
+        {
+            this.Logger.LogError(ex, "Unexpected error during respawning the character {this}: {ex}", this, ex);
         }
     }
 
@@ -529,7 +548,8 @@ public partial class Player
     {
         var characterClass = this.SelectedCharacter!.CharacterClass;
 
-        while (characterClass is { })
+        var remainingClasses = this.GameContext.Configuration.CharacterClasses.Count + 1;
+        while (characterClass is { } && remainingClasses-- > 0)
         {
             if (characterClass.ComboDefinition is { } comboDefinition)
             {
@@ -544,11 +564,17 @@ public partial class Player
         return null;
     }
 
+    /// <summary>Stops delayed damage from recursively starting another reflection.</summary>
+    /// <param name="attributes">The incoming hit flags.</param>
+    /// <returns>Whether ordinary reflection may be scheduled.</returns>
+    internal static bool CanReflectDamage(DamageAttributes attributes)
+        => (attributes & (DamageAttributes.Poison | DamageAttributes.Reflected)) == 0;
+
     private void ScheduleHitReflection(HitInfo hitInfo, IAttacker attacker)
     {
-        if (hitInfo.Attributes.HasFlag(DamageAttributes.Poison))
+        if (!CanReflectDamage(hitInfo.Attributes))
         {
-            // Poison Damage does not reflect to the attacker.
+            // Neither poison nor already-reflected damage starts another reflection.
             return;
         }
 

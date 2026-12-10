@@ -5,6 +5,8 @@
 namespace MUnique.OpenMU.GameLogic;
 
 using System.Collections;
+using System.Collections.ObjectModel;
+using System.Threading;
 using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.GameLogic.Views.World;
 using Nito.AsyncEx;
@@ -26,16 +28,17 @@ public class MagicEffectsList : AsyncDisposable
     {
         this._owner = owner;
         this._activeEffects = new SortedList<short, MagicEffect>(6);
-        this.ActiveEffects = this._activeEffects;
     }
 
-    private SortedList<short, MagicEffect> _activeEffects;
+    private readonly SortedList<short, MagicEffect> _activeEffects;
+    private IReadOnlyDictionary<short, MagicEffect> _snapshot =
+        new ReadOnlyDictionary<short, MagicEffect>(new Dictionary<short, MagicEffect>());
 
     /// <summary>
-    /// Gets the active effects as a read-only view. Mutations must go through the methods of this
-    /// class so they stay synchronized with the effect bookkeeping and the internal lock.
+    /// Gets a published immutable snapshot. Readers never enumerate the live sorted list or
+    /// synchronously re-enter its asynchronous writer lock from an attribute callback.
     /// </summary>
-    public IReadOnlyDictionary<short, MagicEffect> ActiveEffects { get; }
+    public IReadOnlyDictionary<short, MagicEffect> ActiveEffects => Volatile.Read(ref this._snapshot);
 
     /// <summary>
     /// Gets the active effect with the specified effect number, taking the internal lock so the
@@ -55,15 +58,7 @@ public class MagicEffectsList : AsyncDisposable
     /// Gets the active visible effect ids.
     /// </summary>
     public IList<MagicEffect> VisibleEffects
-    {
-        get
-        {
-            using (this._addLock.Lock())
-            {
-                return this._activeEffects.Values.Where(me => me.Definition.InformObservers).ToList();
-            }
-        }
-    }
+        => this.ActiveEffects.Values.Where(effect => effect.Definition.InformObservers).ToList();
 
     /// <summary>
     /// Adds the effect and applies the power ups.
@@ -71,34 +66,28 @@ public class MagicEffectsList : AsyncDisposable
     /// <param name="effect">The effect.</param>
     public async ValueTask AddEffectAsync(MagicEffect effect)
     {
-        bool added = false;
+        bool added;
+        MagicEffect? retired;
         using (await this._addLock.LockAsync().ConfigureAwait(false))
         {
-            if (this._activeEffects.ContainsKey(effect.Id))
-            {
-                this.UpdateEffect(effect);
-            }
-            else
-            {
-                added = true;
-                this._activeEffects.Add(effect.Id, effect);
-                foreach (var powerUp in effect.PowerUpElements)
-                {
-                    this._owner.Attributes.AddElement(powerUp.Element, powerUp.Target);
-                }
-            }
+            (added, retired) = this.RegisterOrRefreshEffect(effect);
+        }
+
+        if (retired is not null)
+        {
+            await retired.DisposeAsync().ConfigureAwait(false);
         }
 
         if (added)
         {
-            effect.EffectTimeOut += this.OnEffectTimeOutAsync;
             if (effect.Id < InvisibleEffectStartIndex && this._owner is IWorldObserver observer)
             {
                 await observer.InvokeViewPlugInAsync<IActivateMagicEffectPlugIn>(p => p.ActivateMagicEffectAsync(effect,
                     this._owner)).ConfigureAwait(false);
             }
 
-            if (effect.Id < InvisibleEffectStartIndex && effect.Definition.InformObservers && this._owner is IObservable observable)
+            if (effect.Id < InvisibleEffectStartIndex && effect.Definition.InformObservers
+                && this._owner is IObservable observable)
             {
                 await observable.ForEachWorldObserverAsync<IActivateMagicEffectPlugIn>(p => p.ActivateMagicEffectAsync(
                     effect, this._owner), false).ConfigureAwait(false);
@@ -194,11 +183,8 @@ public class MagicEffectsList : AsyncDisposable
                 return;
             }
 
-            this._activeEffects.Remove(effect.Id);
-            foreach (var powerUp in effect.PowerUpElements)
-            {
-                this._owner.Attributes.RemoveElement(powerUp.Element, powerUp.Target);
-            }
+            this.RemoveRegisteredEffect(effect);
+            this.PublishSnapshot();
         }
 
         if (effect.Id >= InvisibleEffectStartIndex)
@@ -222,27 +208,35 @@ public class MagicEffectsList : AsyncDisposable
     /// <summary>
     /// Updates the effect.
     /// </summary>
-    /// <param name="effect">The effect.</param>
-    private void UpdateEffect(MagicEffect effect)
+    /// <param name="magicEffect">The existing registered effect.</param>
+    /// <param name="effect">The new effect.</param>
+    /// <returns>Whether the existing effect handled this refresh.</returns>
+    private bool TryUpdateEffect(MagicEffect magicEffect, MagicEffect effect)
     {
-        MagicEffect magicEffect = this._activeEffects[effect.Id];
+        if (magicEffect.IsExpiring)
+        {
+            return false;
+        }
+
         if (magicEffect.Value > effect.Value)
         {
-            // no de-buffing allowed
-            return;
+            // No de-buffing while the existing effect still owns its lifetime.
+            return true;
         }
 
         //// GMO behaviour would be: RemoveEffect(magicEffect.Id); AddEffectAsync(effect);
         //// I change the existing Timer and Buff Value, without removing the effect itself.
         //// This doesn't only save traffic, it also looks better in game.
-        magicEffect.Duration = effect.Duration;
-        magicEffect.ResetTimer();
+        if (!magicEffect.TryRefresh(effect.Duration))
+        {
+            return false;
+        }
 
         if (magicEffect.PowerUpElements.Select(e => e.Element)
             .SequenceEqual(effect.PowerUpElements.Select(e => e.Element)))
         {
             // if the effect power ups are the same, we can leave it like that
-            return;
+            return true;
         }
 
         foreach (var powerUp in magicEffect.PowerUpElements)
@@ -255,5 +249,57 @@ public class MagicEffectsList : AsyncDisposable
         {
             this._owner.Attributes.AddElement(powerUp.Element, powerUp.Target);
         }
+
+        return true;
     }
+
+    private (bool Added, MagicEffect? Retired) RegisterOrRefreshEffect(MagicEffect effect)
+    {
+        if (this.IsDisposed || this.IsDisposing || effect.IsExpiring)
+        {
+            return (false, null);
+        }
+
+        this._activeEffects.TryGetValue(effect.Id, out var existing);
+        if (existing is not null && this.TryUpdateEffect(existing, effect))
+        {
+            return (false, null);
+        }
+
+        if (existing is not null)
+        {
+            this.RemoveRegisteredEffect(existing);
+        }
+
+        this._activeEffects.Add(effect.Id, effect);
+        effect.EffectTimeOut += this.OnEffectTimeOutAsync;
+        foreach (var powerUp in effect.PowerUpElements)
+        {
+            this._owner.Attributes.AddElement(powerUp.Element, powerUp.Target);
+        }
+
+        var added = effect.StartTimer();
+        if (!added)
+        {
+            this.RemoveRegisteredEffect(effect);
+        }
+
+        this.PublishSnapshot();
+        return (added, existing);
+    }
+
+    private void RemoveRegisteredEffect(MagicEffect effect)
+    {
+        effect.EffectTimeOut -= this.OnEffectTimeOutAsync;
+        this._activeEffects.Remove(effect.Id);
+        foreach (var powerUp in effect.PowerUpElements)
+        {
+            this._owner.Attributes.RemoveElement(powerUp.Element, powerUp.Target);
+        }
+    }
+
+    private void PublishSnapshot()
+        => Volatile.Write(
+            ref this._snapshot,
+            new ReadOnlyDictionary<short, MagicEffect>(new Dictionary<short, MagicEffect>(this._activeEffects)));
 }

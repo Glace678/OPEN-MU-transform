@@ -226,10 +226,18 @@ public partial class Player
     {
         bool moveToNextSafezone = false;
 
-        if (this._respawnAfterDeathCts is { IsCancellationRequested: false })
+        var respawnSource = Volatile.Read(ref this._respawnAfterDeathCts);
+        if (respawnSource is { IsCancellationRequested: false })
         {
-            await this._respawnAfterDeathCts.CancelAsync().ConfigureAwait(false);
-            moveToNextSafezone = true;
+            try
+            {
+                await respawnSource.CancelAsync().ConfigureAwait(false);
+                moveToNextSafezone = true;
+            }
+            catch (ObjectDisposedException)
+            {
+                // Respawn or teardown atomically cleared and disposed this same source.
+            }
         }
 
         if (this.CurrentMiniGame is { })

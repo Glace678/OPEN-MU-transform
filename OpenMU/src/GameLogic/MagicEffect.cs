@@ -1,4 +1,4 @@
-﻿// <copyright file="MagicEffect.cs" company="MUnique">
+// <copyright file="MagicEffect.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -15,7 +15,13 @@ using MUnique.OpenMU.PlugIns;
 /// </summary>
 public class MagicEffect : AsyncDisposable
 {
-    private readonly Timer _finishTimer;
+    private readonly ITimer _finishTimer;
+    private readonly TimeProvider _clock;
+    private readonly object _timerGate = new();
+    private long _durationTicks;
+    private long _lastReset;
+    private bool _started;
+    private bool _expiring;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MagicEffect"/> class.
@@ -42,11 +48,28 @@ public class MagicEffect : AsyncDisposable
     /// <param name="definition">The definition.</param>
     /// <param name="powerUps">The power ups.</param>
     public MagicEffect(TimeSpan duration, MagicEffectDefinition definition, params ElementWithTarget[] powerUps)
+        : this(TimeProvider.System, duration, definition, powerUps)
     {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="MagicEffect"/> class with a dormant timer.</summary>
+    /// <param name="clock">The monotonic lifetime clock.</param>
+    /// <param name="duration">The effect duration.</param>
+    /// <param name="definition">The effect definition.</param>
+    /// <param name="powerUps">The attribute contributions.</param>
+    internal MagicEffect(
+        TimeProvider clock,
+        TimeSpan duration,
+        MagicEffectDefinition definition,
+        params ElementWithTarget[] powerUps)
+    {
+        this._clock = clock;
         this.PowerUpElements = powerUps;
         this.Definition = definition;
         this.Duration = duration;
-        this._finishTimer = new Timer(this.OnTimerTimeout, null, (int)this.Duration.TotalMilliseconds, Timeout.Infinite);
+        // Registration and timeout subscription must precede the first possible callback.
+        this._finishTimer = clock.CreateTimer(
+            this.OnTimerTimeout, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>
@@ -62,7 +85,11 @@ public class MagicEffect : AsyncDisposable
     /// <summary>
     /// Gets or sets the duration of the effect.
     /// </summary>
-    public TimeSpan Duration { get; set; }
+    public TimeSpan Duration
+    {
+        get => TimeSpan.FromTicks(Interlocked.Read(ref this._durationTicks));
+        set => Interlocked.Exchange(ref this._durationTicks, value.Ticks);
+    }
 
     /// <summary>
     /// Gets the value.
@@ -90,22 +117,39 @@ public class MagicEffect : AsyncDisposable
     /// </summary>
     public MagicEffectDefinition Definition { get; }
 
+    internal bool IsExpiring
+    {
+        get
+        {
+            lock (this._timerGate)
+            {
+                return this._expiring || this.IsDisposed || this.IsDisposing;
+            }
+        }
+    }
+
     /// <summary>
     /// Resets the timer.
     /// </summary>
-    public void ResetTimer()
-    {
-        if (this.IsDisposed)
-        {
-            throw new ObjectDisposedException(nameof(MagicEffect));
-        }
+    public void ResetTimer() => this.TryRefresh(this.Duration);
 
-        this._finishTimer.Change((int)this.Duration.TotalMilliseconds, Timeout.Infinite);
-    }
+    /// <summary>Arms the effect after list registration and timeout subscription.</summary>
+    /// <returns>Whether registration may retain ownership.</returns>
+    internal bool StartTimer() => this.ArmTimer(this.Duration, start: true);
+
+    /// <summary>Moves the deadline only while this effect still owns its lifetime.</summary>
+    /// <param name="duration">The replacement duration.</param>
+    /// <returns>Whether this effect accepted the refresh.</returns>
+    internal bool TryRefresh(TimeSpan duration) => this.ArmTimer(duration, start: false);
 
     /// <inheritdoc/>
     protected override async ValueTask DisposeAsyncCore()
     {
+        lock (this._timerGate)
+        {
+            this._expiring = true;
+        }
+
         await this._finishTimer.DisposeAsync().ConfigureAwait(false);
         await this.OnEffectTimeOutAsync().ConfigureAwait(false);
         this.EffectTimeOut = null;
@@ -113,12 +157,55 @@ public class MagicEffect : AsyncDisposable
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
 
+    private bool ArmTimer(TimeSpan duration, bool start)
+    {
+        lock (this._timerGate)
+        {
+            if (this._expiring || this.IsDisposed || this.IsDisposing)
+            {
+                return false;
+            }
+
+            this.Duration = duration;
+            this._lastReset = this._clock.GetTimestamp();
+            this._started |= start;
+            if (this._started)
+            {
+                this._finishTimer.Change(TimerDueTime(duration), Timeout.InfiniteTimeSpan);
+            }
+
+            return true;
+        }
+    }
+
+    private static TimeSpan TimerDueTime(TimeSpan duration)
+        => duration == Timeout.InfiniteTimeSpan ? duration
+            : TimeSpan.FromMilliseconds(Math.Clamp(duration.TotalMilliseconds, 0, uint.MaxValue - 1d));
+
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
         Justification = "Catching all Exceptions.")]
     private async void OnTimerTimeout(object? state)
     {
         try
         {
+            lock (this._timerGate)
+            {
+                if (this._expiring || this.IsDisposed || this.IsDisposing || !this._started)
+                {
+                    return;
+                }
+
+                var remaining = this.Duration - this._clock.GetElapsedTime(this._lastReset);
+                if (this.Duration == Timeout.InfiniteTimeSpan || remaining > TimeSpan.Zero)
+                {
+                    var dueTime = this.Duration == Timeout.InfiniteTimeSpan ? this.Duration : remaining;
+                    this._finishTimer.Change(TimerDueTime(dueTime), Timeout.InfiniteTimeSpan);
+                    return;
+                }
+
+                this._expiring = true;
+            }
+
             await this.DisposeAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
