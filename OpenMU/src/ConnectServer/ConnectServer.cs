@@ -246,12 +246,8 @@ public class ConnectServer : IConnectServer, OpenMU.Interfaces.IConnectServer, I
     private void CreatePlugins()
     {
         this._logger.LogDebug("Begin creating plugins");
-        this.ClientListener.ClientSocketAcceptPlugins.Add(new CheckMaximumConnectionsPlugin(this,
-            this._loggerFactory.CreateLogger<CheckMaximumConnectionsPlugin>()));
-        var clientCountPlugin = new ClientConnectionCountPlugin(this.Settings,
-            this._loggerFactory.CreateLogger<ClientConnectionCountPlugin>());
-        this.ClientListener.ClientSocketAcceptPlugins.Add(clientCountPlugin);
-        this.ClientListener.ClientSocketDisconnectPlugins.Add(clientCountPlugin);
+        this.ClientListener.ClientSocketAcceptPlugins.Add(
+            new CheckMaximumConnectionsPlugin(this, this._loggerFactory.CreateLogger<CheckMaximumConnectionsPlugin>()));
         this._logger.LogDebug("Finished creating plugins");
     }
 
