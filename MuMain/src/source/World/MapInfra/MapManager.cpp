@@ -210,6 +210,8 @@ void CMapManager::DeleteObjects()
         DeleteBitmap(i);
     }
 
+    World::Maps::Assets::ReleaseWorldWeatherAssets();
+
     for (int i = 0; i < MAX_SPRITES; i++)
         Sprites[i].Live = false;
     for (int i = 0; i < MAX_BOIDS; i++)

@@ -242,7 +242,7 @@ void LoadWorldObjectAssets(CMapManager& manager)
     if (world != WD_7ATLANSE)
         LoadSharedWaterTextures();
 
-    LoadBitmap(L"Object8\\light01.jpg", BITMAP_SHINES, GL_LINEAR, GL_REPEAT);
+    LoadWorldShineTexture();
     if (world == WD_0LORENCIA)
     {
         LoadLorenciaObjects();
