@@ -114,11 +114,11 @@ TEST_SUITE("DispatchLookupContract")
         CHECK_FALSE(PacketDispatchPolicy::PassesSubCodeDispatchGate(true, 0xF3, 0x03, 12));
         CHECK(PacketDispatchPolicy::PassesSubCodeDispatchGate(true, 0xF3, 0x03, 13));
 
-        // ObjectHitExtended (0x11) requires the full 16 byte extended layout for C1. The handler
-        // casts LPPRECEIVE_ATTACK_EXTENDED unconditionally, so the older 7 byte minimum let a
-        // truncated packet read HealthDamage/ShieldDamage beyond the received buffer.
-        CHECK(PacketDispatchPolicy::ExpectedPacketMinSize(true, 0x11) == 16);
-        CHECK_FALSE(PacketDispatchPolicy::PassesSubCodeDispatchGate(true, 0x11, 0x00, 15));
+        // ObjectHit (0x11) carries either the 10-byte legacy layout or the 16-byte extended layout
+        // for C1; ReceiveAttackDamageExtended validates the exact payload via ReadHitPacket.
+        CHECK(PacketDispatchPolicy::ExpectedPacketMinSize(true, 0x11) == 10);
+        CHECK_FALSE(PacketDispatchPolicy::PassesSubCodeDispatchGate(true, 0x11, 0x00, 9));
+        CHECK(PacketDispatchPolicy::PassesSubCodeDispatchGate(true, 0x11, 0x00, 10));
         CHECK(PacketDispatchPolicy::PassesSubCodeDispatchGate(true, 0x11, 0x00, 16));
 
         // BaseStatsExtended (0xF3/0x32) requires the full 24 byte layout for C1
@@ -199,7 +199,7 @@ TEST_SUITE("DispatchLookupContract")
         {0x83, 4},
         {0x91, 7},
         {0x92, 4},
-        {0x94, 11},
+        {0x94, 8},
         {0x9A, 4},
         {0xA0, 54},
         {0xA1, 5},

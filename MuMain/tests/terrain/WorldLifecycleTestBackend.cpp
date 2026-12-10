@@ -7,6 +7,7 @@
 #include "Render/HD/HDClientAsset.h"
 #include "Render/RHI/RHI.h"
 #include "Render/Sprites/GlobalBitmap.h"
+#include "Render/Sprites/SpriteTextureBinding.h"
 #include "Render/Textures/ZzzTexture.h"
 #include "Render/Terrain/ZzzLodTerrain.h"
 #include "UI/NewUI/NewUISystem.h"
@@ -151,4 +152,11 @@ namespace mu::pixel
 {
 const Atlas& GameAtlas() { std::abort(); }
 void ApplyDigitStrip(const Atlas&, std::span<std::uint8_t>, int, int) { std::abort(); }
+}
+
+// This weather-lifecycle test never constructs CSprite instances, so detaching sprites is a no-op.
+namespace Render::Sprites
+{
+void DetachSpriteTexture(const CGlobalBitmap&, const BITMAP_t&) noexcept {}
+void DetachAllSpriteTextures(const CGlobalBitmap&) noexcept {}
 }
