@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = AdminPolicies.Administrator)]
 
 @using System.IO
+@using Microsoft.Extensions.FileProviders
 @using Microsoft.Extensions.Logging
 @using MUnique.OpenMU.Web.AdminPanel.Properties
 @implements IAsyncDisposable
@@ -157,6 +158,9 @@
     private bool _disposed;
     private IJSObjectReference? _jsModule;
 
+    [Inject(Key = WebApplicationExtensions.LogFileProviderServiceKey)]
+    private PhysicalFileProvider LogFileProvider { get; set; } = null!;
+
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
@@ -293,11 +297,9 @@
     private void RefreshFileList()
     {
         this._files.Clear();
-        var logsPath = Path.Combine(Directory.GetCurrentDirectory(), "logs");
-        if (Directory.Exists(logsPath))
+        foreach (var entry in this.LogFileProvider.GetDirectoryContents(string.Empty))
         {
-            var files = Directory.GetFiles(logsPath);
-            foreach (var filePath in files)
+            if (entry is { IsDirectory: false, PhysicalPath: { } filePath })
             {
                 this._files.Add(new FileInfo(filePath));
             }

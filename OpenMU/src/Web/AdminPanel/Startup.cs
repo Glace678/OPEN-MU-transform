@@ -94,6 +94,7 @@ public class Startup
         services.AddScoped<IChangeNotificationService, ChangeNotificationService>();
         services.AddScoped<AdminUserManagementService>();
         services.AddAdminPanelAuth(this.Configuration);
+        services.AddAdminLogFiles();
         services.AddSingleton<MobileGmService>();
         services.AddAccountSelfServiceGuard();
 
@@ -131,13 +132,7 @@ public class Startup
         app.UseRateLimiter();
         app.UseAdminPanelAuth();
 
-        // The log files may contain sensitive information, so they are only served to authorized users.
-        app.UseAuthorizedPath("/logs");
-        app.UseStaticFiles(new StaticFileOptions
-        {
-            FileProvider = WebApplicationExtensions.CreateLogFileProvider(),
-            RequestPath = "/logs",
-        });
+        app.UseAdminLogFiles();
 
         app.UseAntiforgery();
 
