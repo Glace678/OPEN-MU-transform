@@ -149,3 +149,11 @@ if(NOT WIN32)
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
     )
 endif()
+
+find_package(Threads REQUIRED)
+mu_add_test(
+    NAME core_startup_lifecycle_tests
+    SOURCES StartupLifecycleTests.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/CpuUsageRecorder.cpp
+    LINK_LIBS Threads::Threads
+)

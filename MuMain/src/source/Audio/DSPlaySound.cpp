@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <cwchar>
@@ -27,6 +26,7 @@
 #include <objbase.h>
 #include <dsound.h>
 #endif
+#include "Audio/ComInitialization.h"
 #include "Audio/DSWaveIO.h"
 #include "Engine/Object/ZzzCharacter.h"
 #include "Audio/DSPlaySound.h"
@@ -90,6 +90,7 @@ public:
     void Update3DPositions();
 
 private:
+    HRESULT InitializeDevice(HWND windowHandle);
     HRESULT CreateStaticBuffer(SoundBufferEntry& entry, ESound bufferId, const wchar_t* filename, bool enable3D);
     HRESULT CopyWaveDataToBuffer(SoundBufferEntry& entry, int bufferId, int channel);
     void    ResetEntry(SoundBufferEntry& entry);
@@ -105,7 +106,7 @@ private:
     ComPtr<IDirectSound>                     device_;
     ComPtr<IDirectSound3DListener>           listener_;
     std::array<SoundBufferEntry, MAX_BUFFER> entries_{};
-    std::atomic<bool>                        comInitialized_{false};
+    Audio::ComInitialization                 comInitialization_;
     std::uint32_t                            bufferBytes_   = 0;
     bool                                     enableSound_   = false;
     bool                                     enable3DSound_ = false;
@@ -130,7 +131,14 @@ HRESULT DirectSoundManager::Initialize(HWND windowHandle)
     }
 
     EnsureCoInitialized();
+    const HRESULT result = InitializeDevice(windowHandle);
+    if (FAILED(result))
+        CoUninitializeIfNeeded();
+    return result;
+}
 
+HRESULT DirectSoundManager::InitializeDevice(HWND windowHandle)
+{
     IDirectSound* rawDevice = nullptr;
     HRESULT       hr        = DirectSoundCreate(nullptr, &rawDevice, nullptr);
     if (FAILED(hr))
@@ -697,18 +705,13 @@ IDirectSound3DBuffer* DirectSoundManager::Get3DBuffer(int bufferId, int channel)
 
 void DirectSoundManager::EnsureCoInitialized()
 {
-    if (!comInitialized_.exchange(true))
-    {
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    }
+    // A different apartment mode may already be active. Use the existing audio path without owning its COM count.
+    (void)comInitialization_.Acquire([] { return CoInitializeEx(nullptr, COINIT_MULTITHREADED); });
 }
 
 void DirectSoundManager::CoUninitializeIfNeeded()
 {
-    if (comInitialized_.exchange(false))
-    {
-        CoUninitialize();
-    }
+    (void)comInitialization_.Release([] { CoUninitialize(); });
 }
 }  // namespace
 
