@@ -13,6 +13,13 @@ logical pointer to its center; complex grids and unregistered controls retain
 the right-stick pointer fallback. Hidden, locked, and disabled controls are not
 focus targets.
 
+Options pages, confirmation defaults, and dropdowns can select their intended
+control in the frame in which it becomes visible. Later directional navigation
+keeps the player's selection rather than restoring the opening default again.
+A connected but disabled controller does not move the options pointer; holding
+the physical left mouse button also prevents an opening focus request from
+redirecting that click.
+
 ## Player configuration
 
 The options window exposes the same values that are stored in `config.ini`:

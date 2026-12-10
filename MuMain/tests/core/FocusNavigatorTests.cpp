@@ -137,3 +137,63 @@ TEST_CASE("FocusRegistry can seed focus from the pointer position")
     CHECK(registry.Size() == 0);
     CHECK_FALSE(registry.Current().has_value());
 }
+
+TEST_CASE("FocusRegistry accepts a registered UI focus request during frame collection")
+{
+    FocusRegistry registry;
+    Owner owner;
+    registry.BeginFrame();
+    registry.Register(&owner, 1, 0, 0, 20, 20);
+    registry.EndFrame();
+
+    registry.BeginFrame();
+    registry.Register(&owner, 1, 0, 0, 20, 20);
+    registry.Register(&owner, 2, 100, 0, 20, 20);
+    CHECK(registry.SetCurrent(&owner, 2));
+    registry.EndFrame(5, 5);
+    REQUIRE(registry.Current().has_value());
+    CHECK(registry.Current()->id == 2);
+}
+
+TEST_CASE("FocusRegistry honors an explicit modal default instead of the pointer fallback")
+{
+    FocusRegistry registry;
+    Owner modal;
+    registry.BeginFrame();
+    registry.Register(&modal, 1, 0, 0, 20, 20);
+    registry.Register(&modal, 2, 100, 0, 20, 20);
+    CHECK(registry.SetCurrent(&modal, 2));
+    CHECK_FALSE(registry.Move(FocusDirection::Left));
+    CHECK_FALSE(registry.SelectNearest(5, 5));
+    registry.EndFrame(5, 5);
+    REQUIRE(registry.Current().has_value());
+    CHECK(registry.Current()->id == 2);
+
+    REQUIRE(registry.Move(FocusDirection::Left));
+    registry.BeginFrame();
+    registry.Register(&modal, 1, 0, 0, 20, 20);
+    registry.Register(&modal, 2, 100, 0, 20, 20);
+    registry.EndFrame(105, 5);
+    REQUIRE(registry.Current().has_value());
+    CHECK(registry.Current()->id == 1);
+}
+
+TEST_CASE("FocusRegistry collection requests cannot select absent or disabled controls")
+{
+    FocusRegistry registry;
+    Owner owner;
+    registry.BeginFrame();
+    registry.Register(&owner, 1, 0, 0, 20, 20);
+    registry.EndFrame();
+
+    registry.BeginFrame();
+    CHECK_FALSE(registry.SetCurrent(&owner, 1));
+    CHECK_FALSE(registry.Register(&owner, 1, 0, 0, 20, 20, false));
+    CHECK_FALSE(registry.SetCurrent(&owner, 1));
+    CHECK_FALSE(registry.SetCurrent(nullptr, 1));
+    registry.Register(&owner, 2, 100, 0, 20, 20);
+    CHECK(registry.SetCurrent(&owner, 2));
+    registry.EndFrame();
+    REQUIRE(registry.Current().has_value());
+    CHECK(registry.Current()->id == 2);
+}

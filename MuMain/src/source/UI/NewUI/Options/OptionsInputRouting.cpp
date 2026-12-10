@@ -96,11 +96,16 @@ void CNewUIOptionWindow::RegisterNode(int id, Rect r)
     if (nav.SetCurrent(this, id))
     {
         m_focusNext = -1;
-        if (!GamepadService::Instance().IsConnected())
+        auto& controller = GamepadService::Instance();
+        if (!controller.IsConnected() || !controller.IsInputEnabled())
+            return;
+        // A focus default must not redirect a physical click before UpdateDialog/UpdateRows consumes it.
+        const auto physicalButtons = SDL_GetMouseState(nullptr, nullptr);
+        if ((physicalButtons & SDL_BUTTON_MASK(SDL_BUTTON_LEFT)) != 0)
             return;
         MouseX = r.x + r.w / 2;
         MouseY = r.y + r.h / 2;
-        GamepadService::Instance().SetPointerPosition(static_cast<float>(MouseX), static_cast<float>(MouseY));
+        controller.SetPointerPosition(static_cast<float>(MouseX), static_cast<float>(MouseY));
     }
 }
 void CNewUIOptionWindow::RegisterFocusNodes()

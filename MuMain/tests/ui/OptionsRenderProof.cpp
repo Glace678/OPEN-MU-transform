@@ -4,8 +4,11 @@
 #include "UI/NewUI/Options/NewUIOptionWindow.h"
 #include "UI/NewUI/Dialogs/NewUIHelpWindow.h"
 #include "UI/NewUI/Options/OptionsLayout.h"
+#include "Core/Platform/PlatformDetect.h"
+#include "UI/NewUI/Options/OptionsControlContract.h"
 #include "UI/Legacy/UIControls.h"
 #include "Core/Input/FocusNavigator.h"
+#include "Core/Input/GamepadService.h"
 #include "Data/GameConfig/GameConfig.h"
 #include "Render/Sprites/GlobalBitmap.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
@@ -42,6 +45,47 @@ void click(SEASON3B::CNewUIOptionWindow& option, Rect r)
     input(option, r, SEASON3B::CNewKeyInput::KEY_PRESS);
     input(option, r, SEASON3B::CNewKeyInput::KEY_RELEASE);
 }
+bool disabledControllerKeepsPointer(SEASON3B::CNewUIOptionWindow& options)
+{
+    SDL_VirtualJoystickDesc description{};
+    SDL_INIT_INTERFACE(&description);
+    description.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    description.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    description.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    description.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1u;
+    description.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1u;
+    description.name = "Options pointer ownership regression";
+    const auto id = SDL_AttachVirtualJoystick(&description);
+    if (id == 0)
+        return false;
+
+    auto& controller = Core::Input::GamepadService::Instance();
+    SDL_Event event{};
+    event.type = SDL_EVENT_GAMEPAD_ADDED;
+    event.gdevice.which = id;
+    controller.HandleEvent(event);
+    const auto saved = GameConfig::GetInstance().GetGamepadSettings();
+    auto disabled = saved;
+    disabled.enabled = false;
+    controller.SetGamepadSettings(disabled);
+    options.OpenningProcess();
+    input(options, controlButton(Control::Close), SEASON3B::CNewKeyInput::KEY_NONE);
+    const auto canvas = UI::Layout::PanelCanvas::ForRates(g_fScreenRate_x, g_fScreenRate_y);
+    const auto expected = ScreenRect(controlButton(Control::Close), PanelX, PanelY, canvas);
+    const bool preserved = controller.IsConnected() && !controller.IsInputEnabled()
+        && MouseX == expected.x + expected.w / 2 && MouseY == expected.y + expected.h / 2;
+
+    if (!preserved)
+        std::fprintf(stderr, "disabled controller: connected=%d enabled=%d pointer=%d,%d expected=%d,%d\n",
+                     controller.IsConnected(), controller.IsInputEnabled(), MouseX, MouseY,
+                     expected.x + expected.w / 2, expected.y + expected.h / 2);
+    controller.SetGamepadSettings(saved);
+    SDL_DetachVirtualJoystick(id);
+    event.type = SDL_EVENT_GAMEPAD_REMOVED;
+    controller.HandleEvent(event);
+    return preserved;
+}
+
 // The reported failure left a panel outline but missing labels or leaked the world for one frame.
 // Compare the static, ink-bearing part of the panel on *every* present, not just before and after.
 bool stressDrag(SEASON3B::CNewUIOptionWindow& options, int sliderRow)
@@ -135,6 +179,20 @@ int RunOptionsRenderProof()
     SEASON3B::CNewUIOptionWindow options;
     options.SetPos(PanelX, PanelY);
     options.OpenningProcess();
+    input(options, controlButton(Control::Close), SEASON3B::CNewKeyInput::KEY_NONE);
+    auto& navigator = Core::Input::FocusNavigator::Instance();
+    const auto openedFocus = navigator.Current();
+    if (!openedFocus || openedFocus->owner != reinterpret_cast<std::uintptr_t>(&options)
+        || openedFocus->id != TabBase)
+        return 33;
+    if (!navigator.SetCurrent(&options, TabBase + 1))
+        return 34;
+    input(options, tab(0), SEASON3B::CNewKeyInput::KEY_NONE);
+    const auto retainedFocus = navigator.Current();
+    if (!retainedFocus || retainedFocus->id != TabBase + 1)
+        return 35;
+    if (!disabledControllerKeepsPointer(options))
+        return 36;
     if (!snapshot("display", [&] { options.Render(); }))
         return 22;
     click(options, value(row(1)));
