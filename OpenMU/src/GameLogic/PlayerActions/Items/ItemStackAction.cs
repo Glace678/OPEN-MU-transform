@@ -96,6 +96,7 @@ public class ItemStackAction
             return;
         }
 
+        var restoreInputs = inputs.Select(player.PersistenceContext.CaptureTrackingState).ToArray();
         var fee = (int)SoloBalance.ScalePrice(baseCost, player.GameContext.Configuration);
         if (!player.TryRemoveMoney(fee))
         {
@@ -104,7 +105,6 @@ public class ItemStackAction
         }
 
         var created = new List<Item>(count);
-        var deleted = new List<Item>();
         var committed = false;
         try
         {
@@ -133,7 +133,6 @@ public class ItemStackAction
                     continue;
                 }
 
-                deleted.Add(jewel);
                 if (!await player.PersistenceContext.DeleteAsync(jewel).ConfigureAwait(false))
                 {
                     return;
@@ -155,7 +154,15 @@ public class ItemStackAction
         {
             if (!committed)
             {
-                await RestoreExchangeAsync(player, inputs, created, deleted, fee).ConfigureAwait(false);
+                try
+                {
+                    await RestoreExchangeAsync(player, inputs, created, restoreInputs, fee).ConfigureAwait(false);
+                }
+                catch (Exception error)
+                {
+                    player.IsEconomyPersistencePending = true;
+                    player.Logger.LogError(error, "Could not complete jewel conversion compensation.");
+                }
             }
         }
 
@@ -164,7 +171,7 @@ public class ItemStackAction
     }
 
     private static async ValueTask RestoreExchangeAsync(Player player, Item[] inputs, List<Item> created,
-        List<Item> deleted, int fee)
+        Action[] restoreInputs, int fee)
     {
         foreach (var product in created)
         {
@@ -172,7 +179,10 @@ public class ItemStackAction
             await player.PersistenceContext.DeleteAsync(product).ConfigureAwait(false);
         }
 
-        deleted.ForEach(player.PersistenceContext.Attach);
+        foreach (var restore in restoreInputs)
+        {
+            restore();
+        }
         foreach (var input in inputs)
         {
             if (!player.Inventory!.Items.Contains(input)
@@ -182,7 +192,10 @@ public class ItemStackAction
             }
         }
 
-        player.TryAddMoney(fee);
+        if (!player.TryAddMoney(fee))
+        {
+            throw new InvalidOperationException("Could not refund the jewel conversion fee.");
+        }
     }
 
     private static int GetCombineFee(byte stackSize) => (stackSize / 10) * CombineFeePerTen;

@@ -178,6 +178,45 @@ internal class EntityFrameworkContextBase : IContext
     }
 
     /// <inheritdoc />
+    public Action CaptureTrackingState(object item)
+    {
+        using var lease = this._lock.Lock();
+        var entries = new List<(EntityEntry Entry, EntityState State, PropertyValues Original, string[] Modified)>();
+        var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        Capture(item);
+        return () =>
+        {
+            using var restoreLease = this._lock.Lock();
+            foreach (var (entry, state, original, modified) in entries)
+            {
+                // A nonempty GuidV7 does not imply that an INSERT ever committed.
+                entry.State = state;
+                entry.OriginalValues.SetValues(original);
+                if (state == EntityState.Modified)
+                {
+                    foreach (var property in entry.Properties)
+                    {
+                        property.IsModified = modified.Contains(property.Metadata.Name, StringComparer.Ordinal);
+                    }
+                }
+            }
+        };
+
+        void Capture(object entity)
+        {
+            if (!visited.Add(entity))
+            {
+                return;
+            }
+
+            var entry = this.Context.Entry(entity);
+            entries.Add((entry, entry.State, entry.OriginalValues.Clone(),
+                entry.Properties.Where(property => property.IsModified).Select(property => property.Metadata.Name).ToArray()));
+            this.ForEachAggregate(entity, Capture);
+        }
+    }
+
+    /// <inheritdoc />
     public async ValueTask<bool> AttachMoneyBalanceAsync(Guid itemStorageId, int newMoney, CancellationToken cancellationToken = default)
     {
         using var l = await this._lock.LockAsync(cancellationToken).ConfigureAwait(false);

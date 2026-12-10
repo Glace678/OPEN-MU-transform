@@ -107,6 +107,13 @@ public class BuyRequestAction
             return (ItemBuyResult.MoneyOverflowOrNotEnoughSpace, null);
         }
 
+        // Both player persistence scopes and the store lock are already held. The trade
+        // context may only UPDATE a seller item after its original INSERT is durable.
+        if (!await SavePurchaseBaselineAsync(buyer, seller).ConfigureAwait(false))
+        {
+            return (ItemBuyResult.ItemBlock, null);
+        }
+
         if (!buyer.TryRemoveMoney(price))
         {
             return (ItemBuyResult.LackOfMoney, null);
@@ -127,6 +134,20 @@ public class BuyRequestAction
         await SavePlayerAfterPurchaseAsync(buyer).ConfigureAwait(false);
         await SavePlayerAfterPurchaseAsync(seller).ConfigureAwait(false);
         return (ItemBuyResult.Success, item);
+    }
+
+    private static async ValueTask<bool> SavePurchaseBaselineAsync(Player buyer, Player seller)
+    {
+        try
+        {
+            return await seller.SaveProgressAsync().ConfigureAwait(false)
+                && await buyer.SaveProgressAsync().ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            buyer.Logger.LogError(error, "Could not persist the original shop item and wallets before settlement.");
+            return false;
+        }
     }
 
     private static async ValueTask<bool> TransferAsync(Purchase sale)

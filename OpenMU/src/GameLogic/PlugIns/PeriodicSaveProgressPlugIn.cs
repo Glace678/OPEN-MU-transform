@@ -50,16 +50,17 @@ public class PeriodicSaveProgressPlugIn : IPeriodicTaskPlugIn,
                     ("Character", player.SelectedCharacter?.Name ?? string.Empty));
                 try
                 {
-                    if (player.PlayerState.CurrentState == PlayerState.EnteredWorld
-                        || (player.IsEconomyPersistencePending && !player.PlayerState.CurrentState.IsDisconnectedOrFinished()))
+                    await player.RunPersistenceExclusiveAsync(async () =>
                     {
-                        await player.SaveProgressAsync().ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        player.Logger.LogDebug(
-                            "Skipping saving the progress periodically for player '{player}' because the state is {state}", player, player.PlayerState.CurrentState);
-                    }
+                        var state = player.PlayerState.CurrentState;
+                        if (state == PlayerState.EnteredWorld
+                            || (player.IsEconomyPersistencePending && !state.IsDisconnectedOrFinished()
+                                && player.BackupInventory is null
+                                && player.TemporaryStorage?.Items.Any() is not true))
+                        {
+                            await player.SaveProgressAsync().ConfigureAwait(false);
+                        }
+                    }).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {

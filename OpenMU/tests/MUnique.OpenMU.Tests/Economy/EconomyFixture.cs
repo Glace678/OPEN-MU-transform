@@ -78,6 +78,16 @@ internal sealed class EconomyFixture
 
         internal object? Invoke(MethodInfo method, object?[]? args)
         {
+            if (method.Name == nameof(IContext.CaptureTrackingState))
+            {
+                var restore = (Action)EconomyProxy.Forward(original, method, args)!;
+                return (Action)(() =>
+                {
+                    restore();
+                    this.Attached.Add(args![0]!);
+                });
+            }
+
             if (method.Name is not ("SaveChangesAsync" or "DeleteAsync" or "Attach" or "Detach"))
             {
                 var value = EconomyProxy.Forward(original, method, args);
