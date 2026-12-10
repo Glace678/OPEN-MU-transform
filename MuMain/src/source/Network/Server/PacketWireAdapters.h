@@ -1,0 +1,246 @@
+// 职责：将当前 OpenMU 响应与完整旧帧转换为客户端内部 POD，不修改输入帧。
+// 入口：接收处理器传入已解密的单个短头帧；字段按 ServerToClientPacketsRef.cs 读取。
+// 不变量：不将线格式当作宿主结构体，不从短标题或缺省字段读取额外字节。
+#pragma once
+
+#include "WSclient.h"
+
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <optional>
+#include <span>
+
+namespace Network::Server::Wire
+{
+namespace Detail
+{
+enum class Layout { Packed, Legacy };
+
+struct ShortFrameFormat
+{
+    BYTE head;
+    std::optional<BYTE> sub;
+    std::size_t packedBytes;
+    std::size_t legacyFieldEnd;
+};
+
+// Legacy minima stop at the last field, not at optional struct tail padding.
+inline constexpr ShortFrameFormat NpcBuy{0xB2, 0x05, 13, 16};
+inline constexpr ShortFrameFormat NpcRepair{0xB2, 0x06, 21, 24};
+inline constexpr ShortFrameFormat NpcUpgrade{0xB2, 0x07, 21, 24};
+inline constexpr ShortFrameFormat CrownAccess{0xB2, 0x15, 9, 12};
+inline constexpr ShortFrameFormat HuntZone{0xB9, 0x03, 18, 20};
+inline constexpr ShortFrameFormat Letter{0xC6, std::nullopt, 79, 107};
+inline constexpr ShortFrameFormat GuildRelationship{0xE5, std::nullopt, 7, 14};
+inline constexpr ShortFrameFormat SoccerTime{0xF3, 0x22, 6, 8};
+
+inline constexpr std::size_t HeadOffset = 2;
+inline constexpr std::size_t SubOffset = 3;
+inline constexpr std::size_t ResultOffset = 4;
+inline constexpr std::size_t PackedCastleValueOffset = 5;
+inline constexpr std::size_t LegacyCastleValueOffset = 8;
+inline constexpr std::size_t DwordBytes = 4;
+
+[[nodiscard]] inline std::optional<Layout> SelectLayout(std::span<const BYTE> bytes, const ShortFrameFormat& format)
+{
+    if (bytes.size() <= HeadOffset || bytes.size() != bytes[1] ||
+        (bytes[0] != 0xC1 && bytes[0] != 0xC3) || bytes[HeadOffset] != format.head)
+        return std::nullopt;
+    if (format.sub && (bytes.size() <= SubOffset || bytes[SubOffset] != *format.sub))
+        return std::nullopt;
+    if (bytes.size() == format.packedBytes)
+        return Layout::Packed;
+    if (bytes.size() >= format.legacyFieldEnd)
+        return Layout::Legacy;
+    return std::nullopt;
+}
+
+inline PBMSG_HEADER ReadHeader(std::span<const BYTE> bytes)
+{
+    return {bytes[0], bytes[1], bytes[HeadOffset]};
+}
+
+inline PBMSG_HEADER2 ReadHeader2(std::span<const BYTE> bytes)
+{
+    return {ReadHeader(bytes), bytes[SubOffset]};
+}
+
+// Only invoked after the enclosing layout's entire field range was checked.
+inline std::uint16_t ReadU16(std::span<const BYTE> bytes, std::size_t offset)
+{
+    return static_cast<std::uint16_t>(bytes[offset] | (std::uint16_t{bytes[offset + 1]} << 8));
+}
+
+inline std::uint32_t ReadU32(std::span<const BYTE> bytes, std::size_t offset)
+{
+    return std::uint32_t{bytes[offset]} | (std::uint32_t{bytes[offset + 1]} << 8) |
+           (std::uint32_t{bytes[offset + 2]} << 16) | (std::uint32_t{bytes[offset + 3]} << 24);
+}
+
+inline INT ReadInt(std::span<const BYTE> bytes, std::size_t offset)
+{
+    return std::bit_cast<INT>(ReadU32(bytes, offset));
+}
+
+inline std::size_t CastleValueOffset(Layout layout)
+{
+    return layout == Layout::Legacy ? LegacyCastleValueOffset : PackedCastleValueOffset;
+}
+
+template<typename Packet>
+std::optional<std::size_t> ReadCastleNpc(std::span<const BYTE> bytes, const ShortFrameFormat& format, Packet& packet)
+{
+    const auto layout = SelectLayout(bytes, format);
+    if (!layout)
+        return std::nullopt;
+    const auto offset = CastleValueOffset(*layout);
+    packet.Header = {ReadHeader(bytes), bytes[SubOffset]};
+    packet.btResult = bytes[ResultOffset];
+    packet.iNpcNumber = ReadInt(bytes, offset);
+    packet.iNpcIndex = ReadInt(bytes, offset + DwordBytes);
+    return offset + 2 * DwordBytes;
+}
+}
+
+[[nodiscard]] inline std::optional<PMSG_ANS_NPCBUY> ReadCastleNpcBuy(std::span<const BYTE> bytes)
+{
+    PMSG_ANS_NPCBUY packet{};
+    if (!Detail::ReadCastleNpc(bytes, Detail::NpcBuy, packet))
+        return std::nullopt;
+    return packet;
+}
+
+[[nodiscard]] inline std::optional<PMSG_ANS_NPCREPAIR> ReadCastleNpcRepair(std::span<const BYTE> bytes)
+{
+    PMSG_ANS_NPCREPAIR packet{};
+    const auto offset = Detail::ReadCastleNpc(bytes, Detail::NpcRepair, packet);
+    if (!offset)
+        return std::nullopt;
+    packet.iNpcHP = Detail::ReadInt(bytes, *offset);
+    packet.iNpcMaxHP = Detail::ReadInt(bytes, *offset + Detail::DwordBytes);
+    return packet;
+}
+
+[[nodiscard]] inline std::optional<PMSG_ANS_NPCUPGRADE> ReadCastleNpcUpgrade(std::span<const BYTE> bytes)
+{
+    PMSG_ANS_NPCUPGRADE packet{};
+    const auto offset = Detail::ReadCastleNpc(bytes, Detail::NpcUpgrade, packet);
+    if (!offset)
+        return std::nullopt;
+    packet.iNpcUpType = Detail::ReadInt(bytes, *offset);
+    packet.iNpcUpValue = Detail::ReadInt(bytes, *offset + Detail::DwordBytes);
+    return packet;
+}
+
+[[nodiscard]] inline std::optional<PRECEIVE_CROWN_STATE> ReadCrownAccess(std::span<const BYTE> bytes)
+{
+    const auto layout = Detail::SelectLayout(bytes, Detail::CrownAccess);
+    if (!layout)
+        return std::nullopt;
+    return PRECEIVE_CROWN_STATE{
+        Detail::ReadHeader2(bytes), bytes[Detail::ResultOffset],
+        Detail::ReadU32(bytes, Detail::CastleValueOffset(*layout))};
+}
+
+[[nodiscard]] inline std::optional<PRECEIVE_CASTLE_HUNTZONE_INFO> ReadHuntZone(std::span<const BYTE> bytes)
+{
+    const auto layout = Detail::SelectLayout(bytes, Detail::HuntZone);
+    if (!layout)
+        return std::nullopt;
+    constexpr std::size_t EnableOffset = 5;
+    constexpr std::size_t PackedPriceOffset = 6;
+    const bool legacy = *layout == Detail::Layout::Legacy;
+    const auto offset = legacy ? Detail::LegacyCastleValueOffset : PackedPriceOffset;
+    const auto enabled = legacy ? bytes[EnableOffset] : static_cast<BYTE>(bytes[EnableOffset] & 1);
+    return PRECEIVE_CASTLE_HUNTZONE_INFO{
+        Detail::ReadHeader2(bytes), bytes[Detail::ResultOffset], enabled, Detail::ReadInt(bytes, offset),
+        Detail::ReadInt(bytes, offset + Detail::DwordBytes), Detail::ReadInt(bytes, offset + 2 * Detail::DwordBytes)};
+}
+
+// The current skill-result ids follow byte-sized fields without native WORD alignment padding.
+[[nodiscard]] inline std::optional<PMSG_CURSED_TEMPLE_USE_MAGIC_RESULT> ReadTempleSkill(std::span<const BYTE> bytes)
+{
+    constexpr Detail::ShortFrameFormat Format{0xBF, 0x02, 11, 12};
+    const auto layout = Detail::SelectLayout(bytes, Format);
+    if (!layout)
+        return std::nullopt;
+    const std::size_t source = *layout == Detail::Layout::Packed ? 7 : 8;
+    return PMSG_CURSED_TEMPLE_USE_MAGIC_RESULT{
+        Detail::ReadHeader2(bytes), bytes[4], bytes[5], bytes[6],
+        Detail::ReadU16(bytes, source), Detail::ReadU16(bytes, source + 2)};
+}
+
+[[nodiscard]] inline std::optional<FS_LETTER_ALERT> ReadLetter(std::span<const BYTE> bytes)
+{
+    const auto layout = Detail::SelectLayout(bytes, Detail::Letter);
+    if (!layout)
+        return std::nullopt;
+    constexpr std::size_t IndexOffset = 4;
+    constexpr std::size_t NameOffset = 6;
+    constexpr std::size_t DateOffset = 16;
+    constexpr std::size_t SeparatorOffset = 26;
+    constexpr std::size_t TimeOffset = 27;
+    constexpr std::size_t ReservedOffset = 35;
+    constexpr std::size_t SubjectOffset = 46;
+    constexpr std::size_t PackedSubjectBytes = 32;
+    FS_LETTER_ALERT packet{};
+    static_assert(sizeof(packet.Name) == DateOffset - NameOffset);
+    static_assert(sizeof(packet.Date) == SeparatorOffset - DateOffset);
+    static_assert(sizeof(packet.Time) == ReservedOffset - TimeOffset);
+    static_assert(sizeof(packet.Reserved) == SubjectOffset - ReservedOffset);
+    static_assert(sizeof(packet.Subject) == 60);
+    packet.Header = Detail::ReadHeader(bytes);
+    packet.Index = Detail::ReadU16(bytes, IndexOffset);
+    std::memcpy(packet.Name, bytes.data() + NameOffset, sizeof(packet.Name));
+    std::memcpy(packet.Date, bytes.data() + DateOffset, sizeof(packet.Date));
+    packet.Separator = static_cast<char>(bytes[SeparatorOffset]);
+    std::memcpy(packet.Time, bytes.data() + TimeOffset, sizeof(packet.Time));
+    std::memcpy(packet.Reserved, bytes.data() + ReservedOffset, sizeof(packet.Reserved));
+    const auto subjectBytes = *layout == Detail::Layout::Legacy ? sizeof(packet.Subject) : PackedSubjectBytes;
+    std::memcpy(packet.Subject, bytes.data() + SubjectOffset, subjectBytes);
+    packet.Read = bytes[SubjectOffset + subjectBytes];
+    return packet;
+}
+
+[[nodiscard]] inline std::optional<PMSG_GUILD_RELATIONSHIP> ReadGuildRelationship(std::span<const BYTE> bytes)
+{
+    const auto layout = Detail::SelectLayout(bytes, Detail::GuildRelationship);
+    if (!layout)
+        return std::nullopt;
+    constexpr std::size_t PackedRelationshipOffset = 3;
+    constexpr std::size_t PackedRequestOffset = 4;
+    constexpr std::size_t PackedTargetOffset = 5;
+    constexpr std::size_t LegacyRelationshipOffset = 4;
+    constexpr std::size_t LegacyRequestOffset = 8;
+    constexpr std::size_t LegacyTargetOffset = 12;
+    const bool legacy = *layout == Detail::Layout::Legacy;
+    const auto relationship = legacy ? Detail::ReadU32(bytes, LegacyRelationshipOffset) :
+                                       bytes[PackedRelationshipOffset];
+    const auto request = legacy ? Detail::ReadU32(bytes, LegacyRequestOffset) : bytes[PackedRequestOffset];
+    const auto targetOffset = legacy ? LegacyTargetOffset : PackedTargetOffset;
+    return PMSG_GUILD_RELATIONSHIP{
+        Detail::ReadHeader(bytes), static_cast<GuildRelationshipType>(relationship),
+        static_cast<GuildRequestType>(request), bytes[targetOffset], bytes[targetOffset + 1]};
+}
+
+struct SoccerTimeUpdate
+{
+    WORD seconds;
+    std::optional<BYTE> legacyType;
+};
+
+[[nodiscard]] inline std::optional<SoccerTimeUpdate> ReadSoccerTime(std::span<const BYTE> bytes)
+{
+    const auto layout = Detail::SelectLayout(bytes, Detail::SoccerTime);
+    if (!layout)
+        return std::nullopt;
+    constexpr std::size_t PackedTimeOffset = 4;
+    constexpr std::size_t LegacyTypeOffset = 4;
+    constexpr std::size_t LegacyTimeOffset = 6;
+    if (*layout == Detail::Layout::Legacy)
+        return SoccerTimeUpdate{Detail::ReadU16(bytes, LegacyTimeOffset), bytes[LegacyTypeOffset]};
+    return SoccerTimeUpdate{Detail::ReadU16(bytes, PackedTimeOffset), std::nullopt};
+}
+}

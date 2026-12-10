@@ -1,6 +1,7 @@
 // 职责：声明按协议域分开的主线程处理器，外部入口保持在 WSclient.h。
 // 契约：所有指针与视图只在当前回调内有效。
 #pragma once
+#include <span>
 
 #include "Network/Server/WSclient.h"
 #include "Core/Haptics/CombatFeedback.h"
@@ -79,7 +80,7 @@ void ReceiveConfirmPassword2(const std::span<const BYTE> ReceiveBuffer);
 void ReceiveChangePassword(const BYTE* ReceiveBuffer);
 void ReceiveCharacterListExtended(const std::span<const BYTE> Packet);
 void ReceiveCharacterCard_New(const BYTE* ReceiveBuffer);
-void ReceiveCreateCharacter(const BYTE* ReceiveBuffer);
+void ReceiveCreateCharacter(const BYTE* ReceiveBuffer, int Size);
 void ReceiveDeleteCharacter(const BYTE* ReceiveBuffer);
 BOOL ReceiveLogOut(const BYTE* ReceiveBuffer, BOOL bEncrypted);
 void StopChaosCastleAmbienceOutsideEvent();
@@ -211,7 +212,7 @@ void ReceiveRequestAcceptAddFriend(const BYTE* ReceiveBuffer);
 void ReceiveDeleteFriendResult(const BYTE* ReceiveBuffer);
 void ReceiveFriendStateChange(const BYTE* ReceiveBuffer);
 void ReceiveLetterSendResult(const BYTE* ReceiveBuffer);
-void ReceiveLetter(const BYTE* ReceiveBuffer);
+void ReceiveLetter(std::span<const BYTE> ReceiveBuffer);
 void ReceiveLetterText(std::span<const BYTE> ReceiveBuffer, bool isCached);
 void ReceiveLetterDeleteResult(const BYTE* ReceiveBuffer);
 void ReceiveCreateChatRoomResult(const BYTE* ReceiveBuffer);
@@ -240,12 +241,12 @@ void ReceiveDuelWatchRequestReply(const BYTE* ReceiveBuffer);
 void ReceiveDuelWatcherJoin(const BYTE* ReceiveBuffer);
 void ReceiveDuelWatchEnd(const BYTE* ReceiveBuffer);
 void ReceiveDuelWatcherQuit(const BYTE* ReceiveBuffer);
-void ReceiveDuelWatcherList(const BYTE* ReceiveBuffer);
+void ReceiveDuelWatcherList(std::span<const BYTE> ReceiveBuffer);
 void ReceiveDuelResult(const BYTE* ReceiveBuffer);
-void ReceiveDuelRound(const BYTE* ReceiveBuffer);
+void ReceiveDuelRound(std::span<const BYTE> ReceiveBuffer);
 void ReceiveDisplayEffectViewport(const BYTE* ReceiveBuffer);
 void ReceiveOption(const BYTE* ReceiveBuffer);
-void ReceiveEventChipInfomation(const BYTE* ReceiveBuffer);
+void ReceiveEventChipInfomation(std::span<const BYTE> ReceiveBuffer);
 void ReceiveEventChip(const BYTE* ReceiveBuffer);
 void ReceiveBuffState(const BYTE* ReceiveBuffer);
 void ReceiveMutoNumber(const BYTE* ReceiveBuffer);
@@ -275,7 +276,7 @@ void ReceivePlayerGensInfluence(const BYTE* ReceiveBuffer);
 void ReceiveOtherPlayerGensInfluenceViewport(std::span<const BYTE> ReceiveBuffer);
 void ReceiveNPCDlgUIStart(const BYTE* ReceiveBuffer);
 void ReceiveReward(const BYTE* ReceiveBuffer);
-void ReceiveWTTimeLeft(const BYTE* ReceiveBuffer);
+void ReceiveWTTimeLeft(std::span<const BYTE> ReceiveBuffer);
 void ReceiveWTMatchResult(const BYTE* ReceiveBuffer);
 void ReceiveWTBattleSoccerGoalIn(const BYTE* ReceiveBuffer);
 void ReceiveChangeMapServerInfo(const BYTE* ReceiveBuffer);
@@ -306,7 +307,7 @@ void RecevieKanturu3rdLeftUserandMonsterCount(const BYTE* ReceiveBuffer);
 void ReceiveCursedTempleEnterInfo(const BYTE* ReceiveBuffer);
 void ReceiveCursedTempleEnterResult(const BYTE* ReceiveBuffer);
 void ReceiveCursedTempleInfo(const BYTE* ReceiveBuffer);
-void ReceiveCursedTempMagicResult(const BYTE* ReceiveBuffer, int Size);
+void ReceiveCursedTempMagicResult(std::span<const BYTE> ReceiveBuffer);
 void ReceiveCursedTempSkillEnd(const BYTE* ReceiveBuffer);
 void ReceiveCursedTempSkillPoint(const BYTE* ReceiveBuffer);
 void ReceiveCursedTempleHolyItemRelics(const BYTE* ReceiveBuffer);

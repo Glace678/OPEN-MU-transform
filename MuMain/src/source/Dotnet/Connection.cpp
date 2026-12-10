@@ -72,20 +72,19 @@ Send dotnet_send = LoadManagedSymbol<Send>("ConnectionManager_Send");
 
 void CORECLR_DELEGATE_CALLTYPE Connection::OnPacketReceivedS(const int32_t handle, const int32_t size, BYTE* data)
 {
+    Network::QueuedPacketCallbacks::SessionPtr callbackInbox;
     {
         std::lock_guard lock(g_connectionsMutex);
         const auto it = connections.find(handle);
         if (it == connections.end() || !it->second)
             return;
-        if (it->second->_inboxHandle != handle)
-        {
-            it->second->OnPacketReceived(data, size);
-            return;
-        }
+        callbackInbox = it->second->_callbackInbox;
     }
-    // No raw Connection* leaves the registry. Close can wake a backpressured
-    // producer even while the main thread is switching to a different server.
-    Network::IncomingPacketQueue::Instance().Push(handle, data, size);
+    // Neither queue may wait for space while holding the native registry lock.
+    if (callbackInbox)
+        Network::QueuedPacketCallbacks::Instance().Push(callbackInbox, data, size);
+    else
+        Network::IncomingPacketQueue::Instance().Push(handle, data, size);
 }
 
 void CORECLR_DELEGATE_CALLTYPE Connection::OnDisconnectedS(const int32_t handle)
@@ -106,7 +105,6 @@ void CORECLR_DELEGATE_CALLTYPE Connection::OnDisconnectedS(const int32_t handle)
 Connection::Connection(const wchar_t* host, int32_t port, bool isEncrypted,
                        PacketHandler packetHandler, bool gameInbox)
 {
-    this->_packetHandler = packetHandler;
     if (!dotnet_connect)
     {
         ReportDotNetError("ConnectionManager_Connect");
@@ -123,6 +121,10 @@ Connection::Connection(const wchar_t* host, int32_t port, bool isEncrypted,
         {
             _inboxHandle = newHandle;
             Network::IncomingPacketQueue::Instance().Open(newHandle);
+        }
+        else
+        {
+            _callbackInbox = Network::QueuedPacketCallbacks::Instance().Open(newHandle, packetHandler);
         }
         _chatServer    = new PacketFunctions_ChatServer();
         _connectServer = new PacketFunctions_ConnectServer();
@@ -153,6 +155,12 @@ Connection::~Connection()
     SafeDelete(_gameServer);
 }
 
+void Connection::DrainIncomingPackets(void (*processor)(const BYTE*, int32_t))
+{
+    Network::IncomingPacketQueue::Instance().DrainTo(processor);
+    Network::QueuedPacketCallbacks::Instance().Drain();
+}
+
 bool Connection::IsConnected()
 {
     return this->_handle.load(std::memory_order_acquire) > 0;
@@ -177,6 +185,7 @@ void Connection::Send(const BYTE* data, const int32_t size)
 
 void Connection::Close()
 {
+    Network::QueuedPacketCallbacks::Instance().Close(_callbackInbox);
     if (_inboxHandle != 0)
         Network::IncomingPacketQueue::Instance().Close(_inboxHandle);
     int32_t handle = 0;
@@ -201,6 +210,7 @@ void Connection::Close()
 
 void Connection::OnDisconnected()
 {
+    Network::QueuedPacketCallbacks::Instance().Close(_callbackInbox);
     std::lock_guard<std::recursive_mutex> lock(g_connectionsMutex);
     const int32_t                         handle = this->_handle.exchange(0, std::memory_order_acq_rel);
     if (handle <= 0)
@@ -213,14 +223,4 @@ void Connection::OnDisconnected()
     {
         connections.erase(it);
     }
-}
-
-void Connection::OnPacketReceived(const BYTE* data, const int32_t size)
-{
-    if (data == nullptr || size <= 0 || !this->_packetHandler)
-    {
-        return;
-    }
-
-    this->_packetHandler(this->_handle.load(std::memory_order_acquire), data, size);
 }

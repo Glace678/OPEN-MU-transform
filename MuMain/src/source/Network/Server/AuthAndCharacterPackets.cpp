@@ -478,9 +478,15 @@ void ReceiveCharacterCard_New(const BYTE* ReceiveBuffer)
                           g_CharCardEnable.bCharacterEnable[2]);
 }
 
-void ReceiveCreateCharacter(const BYTE* ReceiveBuffer)
+void ReceiveCreateCharacter(const BYTE* ReceiveBuffer, int Size)
 {
+    constexpr auto ResultPrefix = offsetof(PRECEIVE_CREATE_CHARACTER, ID);
+    if (Size < static_cast<int>(ResultPrefix))
+        return;
     auto Data = (LPPRECEIVE_CREATE_CHARACTER)ReceiveBuffer;
+    constexpr auto SuccessExtent = offsetof(PRECEIVE_CREATE_CHARACTER, Class) + sizeof(Data->Class);
+    if (Data->Result == 1 && Size < static_cast<int>(SuccessExtent))
+        return;
     PublishHaptic(Network::Server::HapticForResult(Network::Server::ResultOperation::CreateCharacter, Data->Result));
     if (Data->Result == 1)
     {

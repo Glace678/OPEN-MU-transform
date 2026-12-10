@@ -1,6 +1,7 @@
 // 职责：任务、跨图和地图事件。
 // 契约：只在主线程消费已校验的消息，保持既有处理顺序。
 #include "stdafx.h"
+#include "Network/Server/PacketWireAdapters.h"
 #include "Network/Server/PacketFeedback.h"
 #include "Network/Server/CastleSiegePackets.h"
 #include "Network/Server/PacketText.h"
@@ -677,12 +678,16 @@ void ReceiveDuelWatcherQuit(const BYTE* ReceiveBuffer)
     g_DuelMgr.RemoveDuelWatchUser(name);
 }
 
-void ReceiveDuelWatcherList(const BYTE* ReceiveBuffer)
+void ReceiveDuelWatcherList(std::span<const BYTE> ReceiveBuffer)
 {
-    g_DuelMgr.RemoveAllDuelWatchUser();
-
-    auto      Data  = (LPPMSG_DUEL_OBSERVERLIST_BROADCAST)ReceiveBuffer;
+    constexpr auto Prefix = offsetof(PMSG_DUEL_OBSERVERLIST_BROADCAST, user);
+    if (ReceiveBuffer.size() < Prefix)
+        return;
+    const auto* Data = reinterpret_cast<const PMSG_DUEL_OBSERVERLIST_BROADCAST*>(ReceiveBuffer.data());
     const int count = std::min<int>(Data->nCount, static_cast<int>(std::size(Data->user)));
+    if (ReceiveBuffer.size() < Prefix + static_cast<std::size_t>(count) * sizeof(Data->user[0]))
+        return;
+    g_DuelMgr.RemoveAllDuelWatchUser();
     for (int i = 0; i < count; ++i)
     {
         wchar_t name[MAX_USERNAME_SIZE + 1]{};
@@ -712,20 +717,21 @@ void ReceiveDuelResult(const BYTE* ReceiveBuffer)
     PlayBuffer(SOUND_OPEN_DUELWINDOW);
 }
 
-void ReceiveDuelRound(const BYTE* ReceiveBuffer)
+void ReceiveDuelRound(std::span<const BYTE> ReceiveBuffer)
 {
-    auto Data = (LPPMSG_DUEL_ROUNDSTART_BROADCAST)ReceiveBuffer;
-
-    if (Data->nFlag == 0)
+    if (ReceiveBuffer.size() < sizeof(PBMSG_HEADER2))
+        return;
+    const std::size_t prefix = (ReceiveBuffer[0] & 1) != 0 ? 4 : 5;
+    if (ReceiveBuffer.size() < prefix)
+        return;
+    // The current native reply is header-only; older replies optionally carry a round flag.
+    if (ReceiveBuffer.size() == prefix || ReceiveBuffer[prefix] == 0)
     {
         g_DuelMgr.SetHP(DUEL_HERO, 100);
         g_DuelMgr.SetHP(DUEL_ENEMY, 100);
         g_DuelMgr.SetSD(DUEL_HERO, 100);
         g_DuelMgr.SetSD(DUEL_ENEMY, 100);
         g_DuelMgr.SetFighterRegenerated(TRUE);
-    }
-    else if (Data->nFlag == 1)
-    {
     }
 }
 
@@ -860,9 +866,12 @@ void ReceiveOption(const BYTE* ReceiveBuffer)
     g_pMainFrame->SetItemHotKey(SEASON3B::HOTKEY_R, Data->KeyR + ITEM_POTION, byRLevel);
 }
 
-void ReceiveEventChipInfomation(const BYTE* ReceiveBuffer)
+void ReceiveEventChipInfomation(std::span<const BYTE> ReceiveBuffer)
 {
-    auto Data = (LPPRECEIVE_EVENT_CHIP_INFO)ReceiveBuffer;
+    constexpr auto CountEnd = offsetof(PRECEIVE_EVENT_CHIP_INFO, m_nChipCount) + sizeof(int);
+    if (ReceiveBuffer.size() < CountEnd)
+        return;
+    const auto* Data = reinterpret_cast<const PRECEIVE_EVENT_CHIP_INFO*>(ReceiveBuffer.data());
 
     g_pNewUISystem->HideAll();
     g_bEventChipDialogEnable = Data->m_byType + 1;
@@ -890,7 +899,9 @@ void ReceiveEventChipInfomation(const BYTE* ReceiveBuffer)
         g_pNewUISystem->Show(SEASON3B::INTERFACE_GOLD_BOWMAN_LENA);
         g_bEventChipDialogEnable = 0;
 
-        if (Data->m_shMutoNum[0] != -1 && Data->m_shMutoNum[1] != -1 && Data->m_shMutoNum[2] != -1)
+        constexpr auto NumbersEnd = offsetof(PRECEIVE_EVENT_CHIP_INFO, m_shMutoNum) + sizeof(Data->m_shMutoNum);
+        if (ReceiveBuffer.size() >= NumbersEnd && Data->m_shMutoNum[0] != -1
+            && Data->m_shMutoNum[1] != -1 && Data->m_shMutoNum[2] != -1)
         {
             memcpy(g_shMutoNumber, Data->m_shMutoNum, sizeof(short) * 3);
         }
@@ -1471,11 +1482,14 @@ void ReceiveReward(const BYTE* ReceiveBuffer)
 }
 #endif  //PBG_ADD_GENSRANKING
 
-void ReceiveWTTimeLeft(const BYTE* ReceiveBuffer)
+void ReceiveWTTimeLeft(std::span<const BYTE> ReceiveBuffer)
 {
-    auto Data                = (LPPMSG_MATCH_TIMEVIEW)ReceiveBuffer;
-    g_wtMatchTimeLeft.m_Time = Data->m_Time;
-    g_wtMatchTimeLeft.m_Type = Data->m_Type;
+    const auto update = Network::Server::Wire::ReadSoccerTime(ReceiveBuffer);
+    if (!update)
+        return;
+    g_wtMatchTimeLeft.m_Time = update->seconds;
+    if (update->legacyType)
+        g_wtMatchTimeLeft.m_Type = *update->legacyType;
 }
 
 void ReceiveWTMatchResult(const BYTE* ReceiveBuffer)
@@ -1976,14 +1990,15 @@ void ReceiveCursedTempleInfo(const BYTE* ReceiveBuffer)
     g_CursedTemple->ReceiveCursedTempleInfo(ReceiveBuffer);
 }
 
-void ReceiveCursedTempMagicResult(const BYTE* ReceiveBuffer, int Size)
+void ReceiveCursedTempMagicResult(std::span<const BYTE> ReceiveBuffer)
 {
-    if (Size < static_cast<int>(sizeof(PMSG_CURSED_TEMPLE_USE_MAGIC_RESULT)))
+    const auto decoded = Network::Server::Wire::ReadTempleSkill(ReceiveBuffer);
+    if (!decoded)
         return;
-    auto Data = (LPPMSG_CURSED_TEMPLE_USE_MAGIC_RESULT)ReceiveBuffer;
+    const auto* Data = &*decoded;
     const unsigned skill = (static_cast<unsigned>(Data->MagicH) << 8) | Data->MagicL;
     ConfirmLocalSkill(Data->wSourceObjIndex, skill, Data->wTargetObjIndex, Cue::SkillCast, Data->MagicResult != 0);
-    g_pCursedTempleWindow->ReceiveCursedTempRegisterSkill(ReceiveBuffer);
+    g_pCursedTempleWindow->ReceiveCursedTempRegisterSkill(reinterpret_cast<const BYTE*>(Data));
 }
 
 void ReceiveCursedTempSkillEnd(const BYTE* ReceiveBuffer)

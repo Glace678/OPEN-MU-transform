@@ -138,7 +138,7 @@ public unsafe partial class ConnectionManager
         catch (Exception ex)
         {
             Debug.WriteLine($"Error sending {count} bytes with handle {handle}: {ex}");
-            DisconnectHandle(handle);
+            connection.DisconnectAfterFailure();
         }
     }
 

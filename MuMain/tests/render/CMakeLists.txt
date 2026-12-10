@@ -165,3 +165,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     set_tests_properties(texture_batch_residency_and_order PROPERTIES TIMEOUT 90
         ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1;PYTHONDONTWRITEBYTECODE=1")
 endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(bmd_triangle_lifetime_contract BMDTriangleLifetimeContract.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(bmd_triangle_lifetime_contract PRIVATE MuClient::MuClient)
+    add_test(NAME bmd_triangle_lifetime_contract COMMAND bmd_triangle_lifetime_contract)
+
+    add_executable(bmd_shader_failure_contract BMDShaderFailureContract.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(bmd_shader_failure_contract PRIVATE MuClient::MuClient)
+    target_link_options(bmd_shader_failure_contract PRIVATE "LINKER:--wrap=SDL_GL_GetProcAddress")
+    add_test(NAME bmd_shader_vertex_failure COMMAND bmd_shader_failure_contract 1)
+    add_test(NAME bmd_shader_fragment_failure COMMAND bmd_shader_failure_contract 2)
+    add_test(NAME bmd_shader_link_failure COMMAND bmd_shader_failure_contract 3)
+endif()

@@ -6,6 +6,7 @@
 #include "stdafx.h"
 
 #include "ZzzBMD.h"
+#include "MeshTriangleLayout.h"
 #include "Render/HD/HDClientAsset.h"
 #include "Render/Terrain/ZzzLodTerrain.h"
 #include "Render/Textures/ZzzTexture.h"
@@ -107,6 +108,13 @@ T* AllocateRecords(int count)
     return count > 0 ? new (std::nothrow) T[count]() : nullptr;
 }
 
+bool ReadTriangle(FileCursor& archive, const Mesh_t& mesh, Triangle_t& triangle)
+{
+    Triangle_t2 diskTriangle{};
+    archive.Copy(diskTriangle);
+    return Render::Models::ReadRuntimeTriangle(mesh, diskTriangle, triangle);
+}
+
 bool ReadMesh(FileCursor& archive, Mesh_t& mesh, Texture_t& texture)
 {
     MeshByteLengths lengths{};
@@ -127,8 +135,8 @@ bool ReadMesh(FileCursor& archive, Mesh_t& mesh, Texture_t& texture)
         archive.Copy(mesh.TexCoords, lengths.texCoords);
     for (int triangle = 0; triangle < mesh.NumTriangles; ++triangle)
     {
-        archive.Copy(mesh.Triangles[triangle]);
-        archive.offset += sizeof(Triangle_t2) - sizeof(Triangle_t);
+        if (!ReadTriangle(archive, mesh, mesh.Triangles[triangle]))
+            return false;
     }
     archive.Copy(texture.FileName, kDiskNameBytes);
     texture.FileName[kDiskNameBytes - 1] = '\0';

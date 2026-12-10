@@ -33,7 +33,8 @@ constexpr int HairMesh = 1;
 
 bool HasVisibleHair(const BMD* model, const OBJECT* object)
 {
-    return model != nullptr && object != nullptr && model->NumMeshs > HairMesh && object->Alpha >= 0.01f &&
+    return model != nullptr && object != nullptr && model->NumMeshs > HairMesh &&
+           model->NumMeshs <= MAX_MESH && object->Alpha >= 0.01f &&
            object->HiddenMesh != -2 && object->BlendMesh != -2 && object->HiddenMesh != HairMesh &&
            object->BlendMesh != HairMesh;
 }
@@ -53,11 +54,12 @@ void CSideHair::Create(vec3_t ppVertexTransformed[MAX_MESH][MAX_VERTICES], BMD* 
     VectorSubtract(refPos, g_Camera.Position, m_vLight);
     VectorNormalize(m_vLight);
     const auto& mesh = b->Meshs[HairMesh];
-    if (mesh.NumTriangles <= 0)
+    if (mesh.NumTriangles <= 0 || !mesh.Triangles || mesh.NumVertices <= 0 ||
+        mesh.NumVertices > MAX_VERTICES || mesh.NumNormals <= 0 || mesh.NumNormals > MAX_VERTICES)
         return;
     constexpr int EdgesPerTriangle = 3;
     m_pEdges                       = new St_Edges[mesh.NumTriangles * EdgesPerTriangle];
-    DeterminateSilhouette(HairMesh, ppVertexTransformed, mesh.NumTriangles, mesh.Triangles, hasAlpha);
+    DeterminateSilhouette(HairMesh, ppVertexTransformed, mesh);
 }
 
 void CSideHair::Destroy(void)
@@ -70,8 +72,13 @@ void CSideHair::Destroy(void)
 void CSideHair::Render(vec3_t ppVertexTransformed[MAX_MESH][MAX_VERTICES],
                        vec3_t ppLightTransformed[MAX_MESH][MAX_VERTICES])
 {
+    if (!ppVertexTransformed || !ppLightTransformed || !m_pEdges)
+        return;
     for (int i = 0; i < m_iNumEdge; ++i)
     {
+        const auto& edge = m_pEdges[i];
+        if (!IsAddressableEdge(edge))
+            continue;
         RenderLine(ppVertexTransformed[m_pEdges[i].m_nMesh][m_pEdges[i].m_nVertexIndex[0]],
                    ppVertexTransformed[m_pEdges[i].m_nMesh][m_pEdges[i].m_nVertexIndex[1]],
                    ppLightTransformed[m_pEdges[i].m_nMesh][m_pEdges[i].m_nNormalIndex[0]],

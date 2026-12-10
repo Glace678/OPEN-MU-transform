@@ -2,6 +2,7 @@
 #include "Core/Globals/Defined_Global.h"
 #include "Network/Server/PacketFrameView.h"
 #include "Network/Server/PacketRoutes.h"
+#include "Network/Server/PacketRouteBounds.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -69,13 +70,31 @@ bool CheckMinimums()
     {
         for (unsigned s = 0; s < 256; ++s)
         {
-            const auto n = minimums[h][s];
+            // These two formerly over-strict gates now accept existing current/legacy layouts.
+            auto n = minimums[h][s];
+            if (h == 0x11) n = 10;
+            if (h == 0x94) n = 8;
             if (PacketDispatchPolicy::ExpectedPacketMinSize(true, h, s) != static_cast<int>(n) ||
                 PacketDispatchPolicy::ExpectedPacketMinSize(false, h, s) != static_cast<int>(n + 1))
                 return false;
         }
     }
     return true;
+}
+
+bool CheckRoutePayloadCoverage()
+{
+    using namespace Network::Server;
+    for (const auto& route : Routes::Registrations)
+    {
+        const auto required = RouteBounds::Minimum(route.action);
+        if (required < 0 || !RouteBounds::CanEnter(route.action, static_cast<std::size_t>(required)))
+            return false;
+        if (required > 0 && RouteBounds::CanEnter(route.action, static_cast<std::size_t>(required - 1)))
+            return false;
+    }
+    return RouteBounds::Minimum(Routes::Action::ReceiveRevival) == 36
+        && RouteBounds::Minimum(Routes::Action::ReceiveDuelChannelList) == 92;
 }
 
 bool CheckEnvelope()
@@ -98,7 +117,7 @@ bool CheckEnvelope()
 
 int main()
 {
-    if (!CheckDestinations() || !CheckMinimums() || !CheckEnvelope())
+    if (!CheckDestinations() || !CheckMinimums() || !CheckRoutePayloadCoverage() || !CheckEnvelope())
         return 1;
     std::printf("%zu legacy registrations; 131072 dispatch and minimum-size comparisons each: PASS\n",
                 std::size(ReferenceRows));

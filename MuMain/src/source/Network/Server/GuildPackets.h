@@ -5,6 +5,7 @@
 // Packet lengths are bytes; extended list handlers keep their original bounds.
 
 #pragma once
+#include <span>
 
 #include "Network/Server/WSclient.h"
 
@@ -25,7 +26,7 @@ void ReceiveGuildWarScore(const BYTE* ReceiveBuffer);
 void ReceiveGuildIDViewport(std::span<const BYTE> ReceiveBuffer);
 void ReceiveGuildInfo(const BYTE* ReceiveBuffer);
 void ReceiveGuildAssign(const BYTE* ReceiveBuffer);
-void ReceiveGuildRelationShip(const BYTE* ReceiveBuffer);
+void ReceiveGuildRelationShip(std::span<const BYTE> ReceiveBuffer);
 void ReceiveGuildRelationShipResult(const BYTE* ReceiveBuffer);
 void ReceiveBanUnionGuildResult(const BYTE* ReceiveBuffer);
 void ReceiveUnionViewportNotify(std::span<const BYTE> ReceiveBuffer);
