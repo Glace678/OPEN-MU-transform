@@ -111,6 +111,10 @@ What was added on top of that:
 Standalone clients write next to the executable as `config.ini`. The local
 launcher instead keeps each player's settings in `Data/Keys/game-config.ini`,
 so changing options does not invalidate the installation's file checks.
+UTF-8 configuration files may include a byte-order mark on Linux and mobile
+platforms. Their first section and Unicode values remain readable when another
+setting is saved.
+
 New configurations start fullscreen; existing saved window preferences are
 preserved. On Windows, startup and live fullscreen changes both use borderless
 fullscreen desktop mode rather than exclusive fullscreen. Entering the game,

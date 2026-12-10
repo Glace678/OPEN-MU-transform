@@ -10,6 +10,7 @@
 #include <cstring>
 #include <cwchar>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -86,8 +87,11 @@ std::vector<Section> Load(const std::string& path)
         content.append(buf, r);
     std::fclose(fp);
 
+    // Editors may save UTF-8 settings with a BOM. It is an encoding prefix,
+    // not part of the first section name; keep embedded U+FEFF values intact.
+    constexpr std::string_view Utf8ByteOrderMark = "\xEF\xBB\xBF";
     Section* current = nullptr;
-    size_t   pos     = 0;
+    size_t pos = content.starts_with(Utf8ByteOrderMark) ? Utf8ByteOrderMark.size() : 0;
     while (pos <= content.size())
     {
         size_t            nl   = content.find('\n', pos);
