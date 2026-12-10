@@ -11,6 +11,7 @@
 #include "Render/Sprites/TextureBatchCost.h"
 #include <set>
 #include "Render/Sprites/GlobalBitmap.h"
+#include "Render/Sprites/SpriteTextureBinding.h"
 #include "Render/RHI/RHI.h"
 #include "Render/HD/HDClientAsset.h"
 #include "Render/Sprites/TextureHDRemaster.h"
@@ -545,30 +546,29 @@ std::size_t CGlobalBitmap::LoadImages(std::span<const BitmapLoadRequest> request
 }
 void CGlobalBitmap::UnloadImage(GLuint uiBitmapIndex, bool bForce)
 {
-    auto mi = m_mapBitmap.find(uiBitmapIndex);
-    if (mi != m_mapBitmap.end())
+    const auto slot = m_mapBitmap.find(uiBitmapIndex);
+    if (slot == m_mapBitmap.end())
+        return;
+
+    auto& bitmap = *slot->second;
+    if (!bForce && bitmap.Ref > 1)
     {
-        BITMAP_t* pBitmap = mi->second.get();
-
-        if (bForce || pBitmap->Ref <= 1 || --pBitmap->Ref == 0)
-        {
-            pBitmap->Ref = 0;
-            // DXP-12: RHI::DestroyTexture invalidates BindState's texture cache internally
-            // (matches BindState.h's documented contract -- see RHI_GL.cpp's DestroyTexture).
-            RHI::DestroyTexture(RHI::TextureHandle{pBitmap->TextureNumber});
-
-            m_mapBitmap.erase(mi);
-
-            if (uiBitmapIndex >= BITMAP_NONAMED_TEXTURES_BEGIN && uiBitmapIndex <= BITMAP_NONAMED_TEXTURES_END)
-            {
-                m_listNonamedIndex.remove(uiBitmapIndex);
-            }
-            m_BitmapCache.Remove(uiBitmapIndex);
-        }
+        --bitmap.Ref;
+        return;
     }
+
+    bitmap.Ref = 0;
+    Render::Sprites::DetachSpriteTexture(*this, bitmap);
+    // RHI also invalidates its cached bindings to the retired texture.
+    RHI::DestroyTexture(RHI::TextureHandle{bitmap.TextureNumber});
+    m_mapBitmap.erase(slot);
+    if (uiBitmapIndex >= BITMAP_NONAMED_TEXTURES_BEGIN && uiBitmapIndex <= BITMAP_NONAMED_TEXTURES_END)
+        m_listNonamedIndex.remove(uiBitmapIndex);
+    m_BitmapCache.Remove(uiBitmapIndex);
 }
 void CGlobalBitmap::UnloadAllImages()
 {
+    Render::Sprites::DetachAllSpriteTextures(*this);
 #ifdef _DEBUG
     if (!m_mapBitmap.empty())
         g_ErrorReport.Write(L"Unload Images\r\n");

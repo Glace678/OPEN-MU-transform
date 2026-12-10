@@ -14,7 +14,47 @@
 
 #include "Core/Platform/CrtDbg.h"
 
-std::set<CSprite*> CSprite::s_registry;
+#include <set>
+
+namespace
+{
+using SpriteSet = std::set<CSprite*>;
+constinit SpriteSet* liveSprites = nullptr;
+
+struct SpriteRegistry
+{
+    SpriteSet sprites;
+
+    SpriteRegistry() { liveSprites = &sprites; }
+    ~SpriteRegistry() { liveSprites = nullptr; }
+};
+
+SpriteSet& RegisteringSprites()
+{
+    static SpriteRegistry registry;
+    return registry.sprites;
+}
+}
+
+void Render::Sprites::DetachSpriteTexture(const CGlobalBitmap& store, const BITMAP_t& bitmap) noexcept
+{
+    // The bitmap store can be destroyed after the registry's static lifetime.
+    if (&store != &Bitmaps || !liveSprites)
+        return;
+    for (auto* sprite : *liveSprites)
+    {
+        if (sprite->m_pTexture == &bitmap)
+            sprite->m_pTexture = nullptr;
+    }
+}
+
+void Render::Sprites::DetachAllSpriteTextures(const CGlobalBitmap& store) noexcept
+{
+    if (&store != &Bitmaps || !liveSprites)
+        return;
+    for (auto* sprite : *liveSprites)
+        sprite->m_pTexture = nullptr;
+}
 
 CSprite::CSprite()
 {
@@ -45,12 +85,13 @@ CSprite::CSprite()
     m_nSizingDatums            = SPR_SIZING_DATUMS_LT;
     m_bShow                    = false;
 
-    s_registry.insert(this);
+    RegisteringSprites().insert(this);
 }
 
 CSprite::~CSprite()
 {
-    s_registry.erase(this);
+    if (liveSprites)
+        liveSprites->erase(this);
     Release();
 }
 
@@ -62,7 +103,9 @@ void CSprite::Release()
 
 void CSprite::RefreshAllResolutionScales()
 {
-    for (CSprite* pSprite : s_registry)
+    if (!liveSprites)
+        return;
+    for (CSprite* pSprite : *liveSprites)
     {
         pSprite->m_fScaleX    = pSprite->m_fArtScaleX * ResolutionScaleX();
         pSprite->m_fScaleY    = pSprite->m_fArtScaleY * ResolutionScaleY();
@@ -368,7 +411,8 @@ void CSprite::Update(double dDeltaTick)
 
 void CSprite::Render()
 {
-    if (!m_bShow)
+    // A detached textured sprite is not an untextured quad and must not borrow a reused ID.
+    if (!m_bShow || (m_nTexID >= 0 && m_pTexture == nullptr))
         return;
 
     const auto vertex = [this](int i)

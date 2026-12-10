@@ -9,7 +9,7 @@
 #include "UI/Widgets/PanelCanvas.h"
 
 
-#include <set>
+#include "Render/Sprites/SpriteTextureBinding.h"
 
 #include "Render/Textures/ZzzTexture.h"
 #include "UI/Widgets/UIBaseDef.h"
@@ -23,17 +23,16 @@
 
 class CSprite
 {
-protected:
-    // Every live sprite registers itself so resolution changes can refresh
-    // its effective scale without the scene/window owners re-Creating it.
-    static std::set<CSprite*> s_registry;
+    friend void Render::Sprites::DetachSpriteTexture(const CGlobalBitmap& store, const BITMAP_t& bitmap) noexcept;
+    friend void Render::Sprites::DetachAllSpriteTextures(const CGlobalBitmap& store) noexcept;
 
+protected:
     float m_fScrHeight;
 
-    BITMAP_t* m_pTexture;
-    int       m_nTexID;
-    float     m_fOrgWidth;
-    float     m_fOrgHeight;
+    const BITMAP_t* m_pTexture;
+    int             m_nTexID;
+    float           m_fOrgWidth;
+    float           m_fOrgHeight;
 
     SScrCoord m_aScrCoord[POS_MAX];
     STexCoord m_aTexCoord[POS_MAX];
