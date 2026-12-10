@@ -16,6 +16,15 @@ endif()
 add_test(NAME test_effects_lease_algorithms COMMAND test_effects_lease_algorithms)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(test_ground_effect_simulation GroundEffectSimulationTests.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(test_ground_effect_simulation PRIVATE MuClient::MuClient)
+    target_link_options(test_ground_effect_simulation PRIVATE
+        "LINKER:--wrap=_Z16EnableAlphaBlendv"
+        "LINKER:--wrap=_Z24RenderTerrainAlphaBitmapiffffPffff"
+        "LINKER:--wrap=_ZNK8SEASON3B12CNewUISystem21GetUI_NewOptionWindowEv")
+    add_test(NAME test_ground_effect_simulation COMMAND test_ground_effect_simulation)
+
     add_executable(test_effects_render_purity
         EffectRenderContract.cpp EffectTimeline.cpp EffectSyntheticModel.cpp EffectHeadlessFrame.cpp
         "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
@@ -45,7 +54,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
         "LINKER:--wrap=_ZNK8SEASON3B12CNewUISystem21GetUI_NewOptionWindowEv")
     add_test(NAME test_effects_owner_lease_lifetime COMMAND test_effects_owner_lease_lifetime)
     set_tests_properties(test_effects_owner_lease_lifetime test_effects_render_purity test_effects_offscreen_frame
-        test_effects_refresh_lockstep PROPERTIES ENVIRONMENT_MODIFICATION
+        test_effects_refresh_lockstep test_ground_effect_simulation PROPERTIES ENVIRONMENT_MODIFICATION
         "LD_LIBRARY_PATH=path_list_prepend:${CMAKE_BINARY_DIR}/src/$<CONFIG>")
 endif()
 

@@ -4,6 +4,7 @@
 // 下游：粒子、技能与场景模拟。
 // 不变量：本模块只在固定步内调用。
 #include "stdafx.h"
+#include <cmath>
 #include <optional>
 #include "Render/Effects/VisualChance.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
@@ -78,6 +79,15 @@ static void React_MagicWhenSubTypeIs13(auto& o)
     }
 }
 
+static void AdvanceMagicTrail(OBJECT& effect)
+{
+    constexpr float LightRetentionPerTick = 1.f / 1.1f;
+    constexpr float ScaleGrowthPerTick = 0.05f;
+    const float lightRetention = std::pow(LightRetentionPerTick, FPS_ANIMATION_FACTOR);
+    VectorScale(effect.Light, lightRetention, effect.Light);
+    effect.Scale += ScaleGrowthPerTick * FPS_ANIMATION_FACTOR;
+}
+
 bool Move_BITMAP_MAGIC(OBJECT* o, int index, float Luminosity)
 {
     if (o->SubType == 0)
@@ -87,6 +97,10 @@ bool Move_BITMAP_MAGIC(OBJECT* o, int index, float Luminosity)
         {
             CreateParticleFpsChecked(BITMAP_FLARE, o->Position, o->Angle, o->Light, 0, 0.19f, o);
         }
+    }
+    else if (o->SubType == 1)
+    {
+        AdvanceMagicTrail(*o);
     }
     else if (o->SubType == 2 || o->SubType == 3 || o->SubType == 7)
     {
