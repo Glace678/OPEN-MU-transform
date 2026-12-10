@@ -226,6 +226,8 @@ interface RawResponse {
   setCookie: string;
 }
 
+const ADMIN_COOKIE_NAME: string = 'OpenMU.AdminPanel.Auth';
+
 function extractCookiePair(headers: Object | undefined): string {
   if (!headers || typeof headers !== 'object') {
     return '';
@@ -236,10 +238,12 @@ function extractCookiePair(headers: Object | undefined): string {
       continue;
     }
     const raw = record[key];
-    const first = Array.isArray(raw) ? String(raw[0] ?? '') : String(raw ?? '');
-    const pair = first.split(';')[0].trim();
-    if (pair.includes('=')) {
-      return pair;
+    const values = Array.isArray(raw) ? raw : [raw];
+    for (const value of values) {
+      const match = String(value ?? '').match(/(?:^|,\s*)OpenMU\.AdminPanel\.Auth=([^;,\r\n]*)/);
+      if (match) {
+        return ADMIN_COOKIE_NAME + '=' + match[1].trim();
+      }
     }
   }
   return '';
@@ -274,11 +278,14 @@ export class MobileGmClient {
   // not reuse it as the login derivation seed (see header note).
   private packageKey: string;
   private sessionCookie: string;
+  private onSessionCookie: ((cookie: string) => void) | undefined;
 
-  constructor(baseUrl: string, packageKey: string, sessionCookie: string = '') {
+  constructor(baseUrl: string, packageKey: string, sessionCookie: string = '',
+    onSessionCookie: ((cookie: string) => void) | undefined = undefined) {
     this.baseUrl = trimSlash(baseUrl);
     this.packageKey = packageKey;
     this.sessionCookie = clean(sessionCookie);
+    this.onSessionCookie = onSessionCookie;
     // H-03: reject the committed 43-'A' build-profile placeholder so a build that
     // forgot to inject the real MOBILE_PACKAGE_KEY cannot talk to the server.
     if (/^A{43}$/.test(packageKey)) {
@@ -315,10 +322,15 @@ export class MobileGmClient {
       const text = typeof response.result === 'string'
         ? response.result
         : new TextDecoder().decode(response.result as ArrayBuffer);
+      const renewed = extractCookiePair(response.header);
+      if (renewed.length > 0) {
+        this.sessionCookie = renewed.endsWith('=') ? '' : renewed;
+        this.onSessionCookie?.(this.sessionCookie);
+      }
       return {
         code: response.responseCode as number,
         body: text,
-        setCookie: extractCookiePair(response.header)
+        setCookie: renewed
       };
     } catch (e) {
       throw new ApiError('无法连接服务器：' + ((e as Error).message ?? '网络错误'));
@@ -342,7 +354,19 @@ export class MobileGmClient {
       const message = this.extractMessage(response.body);
       throw new ApiError('登录失败 HTTP ' + response.code + (message ? '：' + message : ''));
     }
-    if (response.setCookie.length === 0) {
+    let challenge: Record<string, Object>;
+    try {
+      challenge = JSON.parse(response.body) as Record<string, Object>;
+    } catch (error) {
+      throw new ApiError('服务器返回了无效登录 JSON');
+    }
+    if (!challenge || typeof challenge !== 'object' || Array.isArray(challenge)) {
+      throw new ApiError('服务器返回了无效登录对象');
+    }
+    if (challenge['twoFactorRequired'] === true) {
+      throw new ApiError('需要两步验证，请输入当前验证码后重试');
+    }
+    if (response.setCookie.length === 0 || response.setCookie.endsWith('=')) {
       throw new ApiError('登录响应未返回管理员会话 Cookie');
     }
     this.sessionCookie = response.setCookie;
