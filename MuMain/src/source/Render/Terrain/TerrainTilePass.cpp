@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "ZzzLodTerrain.h"
 #include "TerrainPipelineParts.h"
+#include "TerrainTileUv.h"
 #include "World/MapInfra/w_MapHeaders.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Render/Textures/ZzzTexture.h"
@@ -208,7 +209,36 @@ void EmitCrywolfSplash(float xf, float yf, int texture, bool allCornersOpaque)
         Vector(sx, sy, Hero->Object.Position[2] + 10.f, Pos);
         CreateParticle(BITMAP_SPOT_WATER, Pos, Hero->Object.Angle, Light, 0);
     }
+}
 
+std::optional<Render::Terrain::TileUvLayer> ReadShaderTileLayer(int texture, bool scrollWater)
+{
+    using namespace Render::Terrain;
+    const auto* bitmap = Bitmaps.FindTexture(BITMAP_MAPTILE + texture);
+    if (bitmap == nullptr)
+        return std::nullopt;
+    const auto scale = MeasureTileUv(bitmap->TextureNumber, bitmap->Width, bitmap->Height, TileUvDensity::Standard);
+    if (!scale)
+        return std::nullopt;
+    return TileUvLayer{bitmap->TextureNumber, *scale, scrollWater};
+}
+
+void AppendShaderTerrainTile(const Render::Terrain::TileUvLayers& layers)
+{
+    const auto& base = layers.base;
+    const auto& overlay = layers.overlay;
+    auto& bucket = GetTerrainBucket(base.texture, overlay.texture, base.scrollWater, overlay.scrollWater);
+    // Two static VBO triangles keep their winding. Shader positions are in world units.
+    bucket.indices.push_back(static_cast<GLuint>(TerrainIndex1));
+    bucket.indices.push_back(static_cast<GLuint>(TerrainIndex2));
+    bucket.indices.push_back(static_cast<GLuint>(TerrainIndex3));
+    bucket.indices.push_back(static_cast<GLuint>(TerrainIndex1));
+    bucket.indices.push_back(static_cast<GLuint>(TerrainIndex3));
+    bucket.indices.push_back(static_cast<GLuint>(TerrainIndex4));
+    bucket.baseUVScale[0] = base.scale.u / TERRAIN_SCALE;
+    bucket.baseUVScale[1] = base.scale.v / TERRAIN_SCALE;
+    bucket.overlayUVScale[0] = overlay.scale.u / TERRAIN_SCALE;
+    bucket.overlayUVScale[1] = overlay.scale.v / TERRAIN_SCALE;
 }
 
 void QueueShaderTerrainTile(float xf, float yf, int xi, int yi)
@@ -260,31 +290,13 @@ void QueueShaderTerrainTile(float xf, float yf, int xi, int yi)
         tex2 = tex1;
     }
 
-    BITMAP_t* b1 = &Bitmaps[BITMAP_MAPTILE + tex1];
-    BITMAP_t* b2 = &Bitmaps[BITMAP_MAPTILE + tex2];
-
-    // Preserve the two static VBO triangles' winding while queuing by texture pair.
-    TerrainDrawBucket& bucket =
-        GetTerrainBucket(b1->TextureNumber, b2->TextureNumber, baseIsWater, overlayIsWater);
-    bucket.indices.push_back((GLuint)TerrainIndex1);
-    bucket.indices.push_back((GLuint)TerrainIndex2);
-    bucket.indices.push_back((GLuint)TerrainIndex3);
-    bucket.indices.push_back((GLuint)TerrainIndex1);
-    bucket.indices.push_back((GLuint)TerrainIndex3);
-    bucket.indices.push_back((GLuint)TerrainIndex4);
-
-    // Upstream c6603879, adapted to GLP-16's bucketing. Matches legacy FaceTexture()'s
-    // `Width = 64.f/b->Width` exactly -- terrain tile bitmaps in this tree are not all
-    // the same resolution (64/128/256px observed), so the UV scale must be derived
-    // per-texture, not from a single shared constant. Pre-divided by TERRAIN_SCALE since
-    // a_Pos in the vertex shader is world-space, not grid-index. Recorded on the bucket
-    // and applied once per draw in FlushTerrainBuckets(); upstream applied it per tile,
-    // which this pass no longer has a draw for. Idempotent across tiles sharing a bucket
-    // -- see the note on TerrainDrawBucket for why that holds.
-    bucket.baseUVScale[0]    = (64.f / b1->Width) / TERRAIN_SCALE;
-    bucket.baseUVScale[1]    = (64.f / b1->Height) / TERRAIN_SCALE;
-    bucket.overlayUVScale[0] = (64.f / b2->Width) / TERRAIN_SCALE;
-    bucket.overlayUVScale[1] = (64.f / b2->Height) / TERRAIN_SCALE;
+    const auto base = ReadShaderTileLayer(tex1, baseIsWater);
+    auto overlay = tex2 == tex1 ? base : ReadShaderTileLayer(tex2, overlayIsWater);
+    if (overlay && tex1 == tex2)
+        overlay->scrollWater = overlayIsWater;
+    const auto layers = Render::Terrain::ResolveTileUvLayers(base, overlay);
+    if (layers)
+        AppendShaderTerrainTile(*layers);
 }
 
 void DrawLegacyTerrainTile(float xf, float yf, int xi, int yi)
@@ -308,8 +320,8 @@ void DrawLegacyTerrainTile(float xf, float yf, int xi, int yi)
         if (Texture == 11 && (gMapManager.IsPKField() || IsDoppelGanger2()))
             Water = true;
     }
-    FaceTexture(Texture, xf, yf, Water, false);
-    RenderFace(Texture, xi, yi);
+    if (FaceTexture(Texture, xf, yf, Water, false))
+        RenderFace(Texture, xi, yi);
 
     if (!AnyTerrainCornerHasAlpha())
         return;
@@ -317,8 +329,8 @@ void DrawLegacyTerrainTile(float xf, float yf, int xi, int yi)
         TerrainMappingLayer2[TerrainIndex1] == 5)
     {
         Texture = BITMAP_WATER - BITMAP_MAPTILE + WaterTextureNumber;
-        FaceTexture(Texture, xf, yf, false, true);
-        RenderFaceBlend(Texture, xi, yi);
+        if (FaceTexture(Texture, xf, yf, false, true))
+            RenderFaceBlend(Texture, xi, yi);
         return;
     }
 
@@ -327,11 +339,8 @@ void DrawLegacyTerrainTile(float xf, float yf, int xi, int yi)
     Texture = TerrainMappingLayer2[TerrainIndex1];
     if (Texture != 5)
         Water = false;
-    if (Texture != 255)
-    {
-        FaceTexture(Texture, xf, yf, Water, false);
+    if (Texture != 255 && FaceTexture(Texture, xf, yf, Water, false))
         RenderFaceAlpha(Texture, xi, yi);
-    }
 }
 
 void DrawTerrainGrass(float xf, int xi, int yi)
@@ -407,25 +416,13 @@ void RenderTerrainFace(float xf, float yf, int xi, int yi, float lodf)
 
 void RenderTerrainFace_After(float xf, float yf, int xi, int yi, float lodf)
 {
-    if (TerrainFlag != TERRAIN_MAP_GRASS)
-    {
-        int Texture;
-        int Water = 0;
-        if (TerrainMappingAlpha[TerrainIndex1] >= 1.f && TerrainMappingAlpha[TerrainIndex2] >= 1.f &&
-            TerrainMappingAlpha[TerrainIndex3] >= 1.f && TerrainMappingAlpha[TerrainIndex4] >= 1.f)
-        {
-            Texture = TerrainMappingLayer2[TerrainIndex1];
-        }
-        else
-        {
-            Texture = TerrainMappingLayer1[TerrainIndex1];
-            if (TerrainMappingLayer1[TerrainIndex1] == 5)
-                Water = 1;
-        }
-
-        FaceTexture(Texture, xf, yf, Water, false);
-        RenderFace_After(Texture, xi, yi);
-    }
+    if (TerrainFlag == TERRAIN_MAP_GRASS)
+        return;
+    const bool overlayOpaque = AllTerrainCornersOpaque();
+    const int texture = overlayOpaque ? TerrainMappingLayer2[TerrainIndex1] : TerrainMappingLayer1[TerrainIndex1];
+    const bool water = !overlayOpaque && texture == 5;
+    if (FaceTexture(texture, xf, yf, water, false))
+        RenderFace_After(texture, xi, yi);
 }
 
 extern PATH* path;

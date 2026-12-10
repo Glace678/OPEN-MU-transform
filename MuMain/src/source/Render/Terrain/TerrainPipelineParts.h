@@ -40,7 +40,7 @@ void RenderFace(int texture, int x, int y);
 void RenderFace_After(int texture, int x, int y);
 void RenderFaceAlpha(int texture, int x, int y);
 void RenderFaceBlend(int texture, int x, int y);
-void FaceTexture(int texture, float x, float y, bool water, bool scale);
+bool FaceTexture(int texture, float x, float y, bool water, bool scale);
 
 namespace Render::Terrain
 {
