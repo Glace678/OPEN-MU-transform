@@ -35,7 +35,9 @@ MAX_AUXILIARY = 64 << 20
 MAX_RECORDS = 55_000
 INSTALL_PREFIX = "Data/HDCache/Rebuilt-v2/"
 DOMAINS = {"player", "npc", "item", "monster", "interface", "logo", "skill", "effect"}
+ATLAS_EVIDENCE = "imagegen-atlases.json"
 EVIDENCE_NAMES = {
+    ATLAS_EVIDENCE,
     "art-references.csv",
     "textures.csv",
     "models.csv",
@@ -439,6 +441,36 @@ def collect_evidence(paths: Path | Iterable[Path] | None) -> dict[str, Path]:
     return result
 
 
+def atlas_reference_inputs(files: dict[str, Path], images: dict[str, Path]) -> tuple[set, dict]:
+    """Allow extra reference files only when raw atlases and crops are sealed together."""
+    raw_names = {name for name in images if name.startswith("atlases/")}
+    source = files.get(ATLAS_EVIDENCE)
+    if not source:
+        if raw_names:
+            raise ValueError("raw atlas exists without its reference evidence")
+        return set(), {}
+    data = json.loads(bounded_bytes(source, 4 << 20))
+    entries = data["atlases"]
+    if data["format"] != "openmu-coverage-atlas-set-v1" or not isinstance(entries, list) or not entries:
+        raise ValueError("invalid atlas archive evidence")
+    expected, crops = set(), {}
+    for item in entries:
+        raw_hash = item["raw_sha256"]
+        name = f"atlases/{raw_hash}.png"
+        if (not _sha_shape(raw_hash) or name in expected or name not in raw_names
+                or images[name].stat().st_size != item["raw_bytes"] or digest_file(images[name]) != raw_hash):
+            raise ValueError("raw atlas missing, duplicated, or different from its exact SHA-256")
+        expected.add(name)
+        for crop in item["cells"]:
+            key = crop["id"]
+            if not _sha_shape(key) or key in crops or not _sha_shape(crop["crop_sha256"]):
+                raise ValueError("duplicate or invalid atlas crop identity")
+            crops[key] = crop
+    if raw_names != expected:
+        raise ValueError("unexpected raw atlas reference")
+    return expected, crops
+
+
 class EvidenceGate:
     def __init__(self, files: dict[str, Path], images: dict[str, Path]):
         self.rows = {}
@@ -446,6 +478,10 @@ class EvidenceGate:
         self.accepted = {}
         self.included = set()
         self.stats = {"registered_candidates": 0, "accepted_references": 0, "imagegen_baked": 0}
+        atlas_files, atlas_crops = atlas_reference_inputs(files, images)
+        seen_atlas_crops = set()
+        if atlas_files:
+            self.stats.update(imagegen_atlas_outputs=len(atlas_files), imagegen_atlas_crops=len(atlas_crops))
 
         def items(name):
             p = files.get(name)
@@ -475,6 +511,14 @@ class EvidenceGate:
             if name in self.refs or "/" in name:
                 raise ValueError(f"duplicate/invalid art reference filename: {name}")
             self.refs[name] = ref
+            crop = atlas_crops.get(ref.get("key", ""))
+            if ref.get("reference_origin") == "atlas-crop-v1":
+                if (not crop or crop["path"] != ref["path"] or crop["crop_sha256"] != ref["sha256"]
+                        or ref["key"] in seen_atlas_crops):
+                    raise ValueError("atlas crop is missing or differs from its source binding")
+                seen_atlas_crops.add(ref["key"])
+            elif crop:
+                raise ValueError("an atlas crop cannot masquerade as a direct tool PNG")
             key = route(ref["path"])
             if check_asset_key(key) == 0 or ref["status"] not in ("missing", "accepted", "rejected"):
                 raise ValueError(f"unexpected art reference status or route: {name}")
@@ -495,7 +539,9 @@ class EvidenceGate:
                 ):
                     raise ValueError(f"baked/reference SHA-256 link changed: {key}")
                 self.accepted[key] = ref
-        if images.keys() - self.refs.keys():
+        if seen_atlas_crops != atlas_crops.keys():
+            raise ValueError("an atlas crop has no individual art-references.csv row")
+        if images.keys() - self.refs.keys() - atlas_files:
             raise ValueError("an input image has no art-references.csv row")
 
     def asset(self, key: str, source: bytes, payload: bytes) -> None:

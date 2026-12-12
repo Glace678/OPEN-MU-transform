@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextlib import closing
 
 import argparse
 from collections import Counter
@@ -12,15 +13,19 @@ import io
 from functools import lru_cache
 import json
 from math import gcd
+import os
 from pathlib import Path, PurePosixPath
 import re
+import sqlite3
 import sys
+import tempfile
 
 import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import textures
+import coverage_routes
 import retouch
 import uv
 
@@ -75,6 +80,7 @@ REF_COLUMNS = [
     "width",
     "height",
     "tool_provenance",
+    "reference_origin",
     "guide_layout",
     "baked_output_sha256",
     "reason",
@@ -208,6 +214,8 @@ def _plan(data, path, all_textures):
         _allowed(data, path)
         if item.get("guide_layout", "source-aspect") not in ("source-aspect", "source-squeezed-square"):
             raise ValueError(f"bad declared guide layout for {key!r}")
+        if item.get("reference_origin", "") not in ("", "direct-tool-png", "atlas-crop-v1"):
+            raise ValueError(f"bad reference origin for {key!r}")
         if "source_texel_anchor" in item and not isinstance(item["source_texel_anchor"], bool):
             raise ValueError(f"source_texel_anchor must be a boolean for {key!r}")
         if path.casefold() in seen:
@@ -254,6 +262,11 @@ def _explicit_repeat_routes():
 
 
 def _material_policy(item, path, record):
+    route = coverage_routes.exact_route(path, record)
+    if route:
+        return coverage_routes.material_flags(route, item)
+    if path.casefold() in coverage_routes.ROUTES:
+        raise ValueError("new BMD consumer invalidates audited fixed rectangle; review the binding")
     folder = path.split("/", 1)[0].casefold()
     stem = Path(path).stem
     # Explicit declarations override defaults where the same files have both
@@ -365,6 +378,7 @@ def bake_one(
     ext = Path(path).suffix.casefold()
     source = textures._decode(original, ext)
     additive, tile = _material_policy(item, path, record)
+    route = coverage_routes.exact_route(path, record)
     # Eight HD texels per native texel align the native black-mask boundaries
     # with independent RGB JPEG blocks. Fall back to a smaller legal scale
     # only if both decoders and the emissive-energy gate still certify it.
@@ -373,6 +387,8 @@ def bake_one(
         raise ValueError("scale must be 2, 4, 8 or 16")
     scale = _scale_for(source.size, request, args.max_side)
     target = tuple(n * scale for n in source.size)
+    if route:
+        coverage_routes.validate_layout(route, source, target, uv.pot)
     black = retouch.black_mask(source, scale) if additive else None
     before = _anchored_base(source, target, ext, additive)
     source_texel_anchor = item.get("source_texel_anchor", False)
@@ -401,11 +417,11 @@ def bake_one(
         if record and record.faces and not record.uncertain:
             coverage = uv.mask(record, source.size, repeat=tile)
             out["registration_mode"] = "source-bmd-island-mask"
-        elif path.split("/", 1)[0].casefold() in {"interface", "logo", "effect", "skill"} or tile:
+        elif route or path.split("/", 1)[0].casefold() in {"interface", "logo", "effect", "skill"} or tile:
             coverage = np.ones((source.height, source.width), bool)
             coverage[0, :] = coverage[-1, :] = False
             coverage[:, 0] = coverage[:, -1] = False
-            out["registration_mode"] = "fixed-original-image-rectangle"
+            out["registration_mode"] = route.identifier if route else "fixed-original-image-rectangle"
         else:
             raise ValueError("no authoritative original BMD UV islands for generated overlay")
         design, regs = retouch.merge(source, before, guide, coverage, scale)
@@ -428,6 +444,132 @@ def bake_one(
     return payload, out
 
 
+UV_CACHE_SCHEMA = "openmu-hd-v2-uv-index-1"
+
+
+def _uv_source_identity(data):
+    """Content-address model bytes and the texture route namespace, not mtimes."""
+    h = hashlib.sha256()
+    targets = set()
+
+    def bind(value):
+        if isinstance(value, str):
+            value = value.encode("utf-8")
+        h.update(len(value).to_bytes(8, "little"))
+        h.update(value)
+
+    bind(UV_CACHE_SCHEMA)
+    bind(str(data))
+    for module in (uv, uv.bmd, uv.coverage_bindings):
+        bind(Path(module.__file__).read_bytes())
+    seen = set()
+    for folder in sorted(data.iterdir()):
+        if not DOMAINS.fullmatch(folder.name) or folder.is_symlink() or not folder.is_dir():
+            continue
+        for path in sorted(folder.rglob("*")):
+            ext = path.suffix.casefold()
+            if ext not in {".bmd", ".ozj", ".ozt"} or path.is_symlink() or not path.is_file():
+                continue
+            rel = path.relative_to(data).as_posix()
+            key = rel.casefold()
+            if key in seen:
+                raise ValueError(f"ambiguous case-insensitive UV index route: {rel}")
+            seen.add(key)
+            bind(rel)
+            if ext == ".bmd":
+                with path.open("rb") as stream:
+                    bind(hashlib.file_digest(stream, "sha256").digest())
+            else:
+                # Pixels are deliberately not part of this geometry-only index;
+                # baking still reads and verifies each original texture independently.
+                targets.add(key)
+    return h.hexdigest(), targets
+
+
+def _uv_record_payload(record):
+    if record is None:
+        return b"null"
+    return json.dumps([record.faces, sorted(record.borders), sorted(record.users),
+                       record.needs_repeat_review, record.uncertain],
+                      separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def _uv_record_decode(payload):
+    raw = json.loads(payload)
+    if raw is None:
+        return None
+    faces, borders, users, repeat, uncertain = raw
+    return uv.UvRecord(faces=[tuple(map(tuple, face)) for face in faces],
+                       borders={tuple(map(tuple, edge)) for edge in borders},
+                       users=set(users), needs_repeat_review=repeat, uncertain=uncertain)
+
+
+def _build_uv_cache(data, cache, identity, targets):
+    records, diagnostics = uv.collect(data, targets)
+    if _uv_source_identity(data) != (identity, targets):
+        raise ValueError("original model/texture inventory changed during UV cache construction")
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".uv-index-", suffix=".sqlite", dir=cache.parent)
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        with closing(sqlite3.connect(tmp)) as conn:
+            with conn:
+                conn.execute("PRAGMA journal_mode=DELETE")
+                conn.execute("CREATE TABLE meta (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
+                conn.execute("CREATE TABLE routes (route TEXT PRIMARY KEY, payload BLOB NOT NULL, sha256 TEXT NOT NULL)")
+                conn.executemany("INSERT INTO meta VALUES (?, ?)", [
+                    ("schema", UV_CACHE_SCHEMA), ("source_identity", identity),
+                    ("diagnostics", json.dumps(diagnostics, sort_keys=True)), ("route_count", str(len(targets))),
+                ])
+                def entries():
+                    for key in sorted(targets):
+                        payload = _uv_record_payload(records.get(key))
+                        yield key, payload, _sha(payload)
+                conn.executemany("INSERT INTO routes VALUES (?, ?, ?)", entries())
+        os.replace(tmp, cache)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _collect_cached_uv(data, scan, cache, rebuild=False):
+    """Open an explicitly selected trusted local cache or build it atomically."""
+    if cache.resolve() != cache.absolute() or cache == data or data in cache.parents:
+        raise ValueError("UV cache path must be unlinked and outside the original Data tree")
+    identity, targets = _uv_source_identity(data)
+    if not scan <= targets:
+        raise ValueError("bake plan route absent from UV cache source inventory")
+    mode = "reused"
+    try:
+        if rebuild or not cache.exists():
+            _build_uv_cache(data, cache, identity, targets)
+            mode = "built"
+        if not cache.is_file():
+            raise ValueError("UV cache is not a regular file")
+        with closing(sqlite3.connect(cache.as_uri() + "?mode=ro", uri=True)) as conn:
+            conn.execute("PRAGMA trusted_schema=OFF")
+            meta = dict(conn.execute("SELECT name, value FROM meta"))
+            if meta.get("schema") != UV_CACHE_SCHEMA:
+                raise ValueError("UV cache schema mismatch; use --rebuild-uv-cache")
+            if meta.get("source_identity") != identity:
+                raise ValueError("UV cache source identity mismatch; use --rebuild-uv-cache")
+            if meta.get("route_count") != str(len(targets)) or conn.execute("SELECT count(*) FROM routes").fetchone()[0] != len(targets):
+                raise ValueError("UV cache route inventory is incomplete; use --rebuild-uv-cache")
+            records = {}
+            for key in sorted(scan):
+                row = conn.execute("SELECT payload, sha256 FROM routes WHERE route=?", (key,)).fetchone()
+                if row is None or _sha(row[0]) != row[1]:
+                    raise ValueError(f"UV cache record missing or checksum differs: {key}; use --rebuild-uv-cache")
+                record = _uv_record_decode(row[0])
+                if record is not None:
+                    records[key] = record
+            diagnostics = json.loads(meta["diagnostics"])
+            diagnostics.update(uv_cache_mode=mode, uv_cache_routes=len(targets), uv_source_identity=identity)
+            return records, diagnostics
+    except (sqlite3.DatabaseError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        raise ValueError("invalid UV cache; use --rebuild-uv-cache") from exc
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     for name in ("data", "plan", "references", "output", "evidence"):
@@ -439,6 +581,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--all-textures", action="store_true", help="include whole eligible tree as candidate baseline (large)"
     )
     ap.add_argument("--inventory-only", action="store_true", help="write UV route evidence but do not bake")
+    ap.add_argument("--uv-cache", type=Path, help="read/build a private SQLite UV index for the entire original Data tree")
+    ap.add_argument("--rebuild-uv-cache", action="store_true", help="explicitly replace an obsolete or corrupt UV cache")
     ap.add_argument("--strict-additive", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument(
         "--prune", action="store_true", help="remove failed/unselected planned files from this prior bake"
@@ -446,12 +590,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.all_textures and not args.baseline:
         ap.error("--all-textures requires --baseline")
+    if args.rebuild_uv_cache and args.uv_cache is None:
+        ap.error("--rebuild-uv-cache requires --uv-cache")
+    if args.uv_cache is not None:
+        args.uv_cache = args.uv_cache.absolute()
     for d in ("data", "output", "references", "evidence"):
         setattr(args, d, getattr(args, d).resolve())
     if args.data == args.output or args.data in args.output.parents or args.output in args.data.parents:
         ap.error("original Data and baked roots must be distinct and nonnested")
     plan = _plan(args.data, args.plan, args.all_textures)
-    records, diagnostics = _write_uv_inventory(args, plan)
+    try:
+        records, diagnostics = _write_uv_inventory(args, plan)
+    except (ValueError, OSError) as exc:
+        if args.uv_cache is None:
+            raise
+        ap.error(str(exc))
     if args.inventory_only:
         return 0
     rows, reference_rows = [], []
@@ -474,7 +627,10 @@ def _write_uv_inventory(
         for v in plan.values()
         if not v.get("baseline_only") or v["path"].split("/", 1)[0].casefold().startswith("object")
     }
-    records, diagnostics = uv.collect(args.data, scan)
+    if args.uv_cache is None:
+        records, diagnostics = uv.collect(args.data, scan)
+    else:
+        records, diagnostics = _collect_cached_uv(args.data, scan, args.uv_cache, args.rebuild_uv_cache)
     args.evidence.mkdir(parents=True, exist_ok=True)
     priority = [
         {"reference_key": k, **_priority(v, records.get(v["path"].casefold()))}
@@ -536,6 +692,7 @@ def _bake_entry(
                     height=guide.height,
                     guide_layout=item.get("guide_layout", "source-aspect"),
                     tool_provenance=item.get("tool_provenance", "unattested reference input"),
+                    reference_origin=item.get("reference_origin", ""),
                 )
                 row["reference_sha256"] = fingerprint
             except (OSError, ValueError) as exc:
@@ -609,6 +766,7 @@ def _write_bake_summary(
                 "additive",
                 "tileable",
                 "tool_provenance",
+                "reference_origin",
                 "guide_layout",
                 "source_texel_anchor",
             )

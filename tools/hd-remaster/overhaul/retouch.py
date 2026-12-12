@@ -2,7 +2,7 @@
 Entry: merge registers a generated guide; encode certifies the packed output.
 bake.py supplies the source pixels and UV mask from the original BMD.
 Use straight-alpha only for storage and preserve premultiplied edge math.
-The native JPEG and Pillow decoders must agree on the additive black matte.
+Verify the additive black matte in Pillow and both original/HD client JPEG modes.
 """
 
 from __future__ import annotations
@@ -303,7 +303,7 @@ def _turbo():
     return dll
 
 
-def native_read_jpeg(payload: bytes, size: tuple[int, int]) -> np.ndarray:
+def native_read_jpeg(payload: bytes, size: tuple[int, int], *, hd: bool = False) -> np.ndarray:
     w, h = size
     dll = _turbo()
     hnd = dll.tjInitDecompress()
@@ -312,8 +312,12 @@ def native_read_jpeg(payload: bytes, size: tuple[int, int]) -> np.ndarray:
     out = np.empty((h, w, 3), np.uint8)
     jpeg = payload[24:]
     try:
-        if dll.tjDecompress2(hnd, jpeg, len(jpeg), out.ctypes.data, w, 0, h, 0, 2048):
-            raise textures.TextureError("client FASTDCT could not decode emitted JPEG")
+        # GlobalBitmap selects accurate DCT for a loaded HD overlay and fast
+        # DCT for the original/legacy route. Enforce the same contracts in both.
+        flags = 4096 if hd else 2048
+        if dll.tjDecompress2(hnd, jpeg, len(jpeg), out.ctypes.data, w, 0, h, 0, flags):
+            mode = "ACCURATEDCT" if hd else "FASTDCT"
+            raise textures.TextureError(f"client {mode} could not decode emitted JPEG")
         return out
     finally:
         dll.tjDestroy(hnd)
@@ -351,6 +355,9 @@ def encode(
         metrics = {}
     if tile:
         e0, e1 = np.maximum(seam_error(native), seam_error(pillow)).tolist()
+        if ext == ".ozj":
+            accurate = native_read_jpeg(payload, image.size, hd=True)
+            e0, e1 = np.maximum((e0, e1), seam_error(accurate)).tolist()
         if e0 > 0 or e1 > 0:
             raise textures.TextureError(f"postdecode periodicity failed C0={e0}, C1={e1}")
         metrics.update(tile_c0=e0, tile_c1=e1)
@@ -376,12 +383,13 @@ def _encode_additive_jpeg(
         payload = _jpeg(Image.fromarray(arr), original, keep_zero=True)
         pillow = np.asarray(textures._decode(payload, ext))
         native = native_read_jpeg(payload, image.size)
-        peak = max(int(pillow[black].max()), int(native[black].max()))
+        accurate = native_read_jpeg(payload, image.size, hd=True)
+        peak = max(int(a[black].max()) for a in (pillow, native, accurate))
         if peak == 0:
             break
         if index == 4:
             raise textures.TextureError(f"JPEG black peak {peak}; refusing output")
-        failed = black & (np.maximum(pillow, native).max(axis=2) > 0)
+        failed = black & (np.maximum(np.maximum(pillow, native), accurate).max(axis=2) > 0)
         for r, c in np.unique(np.column_stack(np.where(failed)) // 8, axis=0):
             y, x = r * 8, c * 8
             if index >= 2:
@@ -396,6 +404,6 @@ def _encode_additive_jpeg(
         "additive_black_peak": peak,
         "additive_black_pixels": int(black.sum()),
         "additive_light_loss": round(loss, 6),
-        "additive_decode": "Pillow+MuMain/libturbojpeg FASTDCT",
+        "additive_decode": "Pillow+MuMain/libturbojpeg FASTDCT & ACCURATEDCT",
     }
     return payload, pillow, native, metrics

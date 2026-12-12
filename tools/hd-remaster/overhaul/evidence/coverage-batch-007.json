@@ -1,0 +1,31 @@
+{
+  "format": "openmu-hd-coverage-batch-v1",
+  "goal_paths_strictly_over_90_percent": 6796,
+  "frozen_paths": 7551,
+  "new_accepted": 3,
+  "prior_accepted": 207,
+  "accepted_after_install": 210,
+  "remaining_paths_to_goal": 6586,
+  "path_coverage_percent": 2.7811,
+  "unique_source_content_covered": 210,
+  "unique_source_content_total": 5235,
+  "unique_source_content_percent": 4.0115,
+  "new_named_domains": {
+    "world10": 1,
+    "world2": 1,
+    "world3": 1
+  },
+  "real_atlas_responses": 1,
+  "atlas_candidates": 4,
+  "accepted_atlas_paths": 3,
+  "manifest_sha256": "70c7f940e9f30295cf37198ffd28bf3fde66582e5870814b8c1b0eb0259ec8b6",
+  "imagegen_tool_responses": 1,
+  "standalone_tool_pngs": 0,
+  "tileable_native_zero_c0_c1": 3,
+  "native_records_before": 1540,
+  "native_records_after": 1543,
+  "test_scope": "independent installation and native original decoder, not an online scene",
+  "rejection_categories": {
+    "no locally registerable UV structure": 1
+  }
+}
