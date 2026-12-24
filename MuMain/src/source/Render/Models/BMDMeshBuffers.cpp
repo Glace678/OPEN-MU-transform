@@ -284,8 +284,19 @@ void BMD::ReleaseStaticVBOs()
 
 void BMD::UploadSkinPalette() const
 {
-    const auto* currentPalette = m_pCurrentBoneTransform ? m_pCurrentBoneTransform : g_pActiveBoneTransform;
-    const auto* palette = currentPalette ? currentPalette : BoneTransform;
-    const auto poseVersion = m_pCurrentBoneTransform ? m_PoseVersion : g_BoneTransformVersion;
-    BoneUBO::Instance().UploadBones(palette, MAX_BONES, poseVersion);
+    const bool sourcePoseLive = m_SourcePose.sourcePalette &&
+                                m_SourcePose.sourcePalette == g_pActiveBoneTransform &&
+                                m_SourcePose.version == g_BoneTransformVersion;
+    if (sourcePoseLive)
+    {
+        BoneUBO::Instance().UploadBones(m_SourcePose.sourcePalette, MAX_BONES, m_SourcePose.version);
+        return;
+    }
+    if (m_pCurrentBoneTransform)
+    {
+        BoneUBO::Instance().UploadBones(m_pCurrentBoneTransform, MAX_BONES, m_SourcePose.version);
+        return;
+    }
+    const auto* fallbackPalette = g_pActiveBoneTransform ? g_pActiveBoneTransform : BoneTransform;
+    BoneUBO::Instance().UploadBones(fallbackPalette, MAX_BONES, g_BoneTransformVersion);
 }

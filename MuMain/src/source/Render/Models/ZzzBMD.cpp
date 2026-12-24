@@ -54,10 +54,18 @@ vec3_t BoundingMin[MAX_BONES];
 vec3_t BoundingMax[MAX_BONES];
 
 float BoneTransform[MAX_BONES][3][4];
-const float (*g_pActiveBoneTransform)[3][4] = nullptr;
-unsigned int g_BoneTransformVersion         = 0;
+thread_local const float (*g_pActiveBoneTransform)[3][4] = nullptr;
+thread_local unsigned int g_BoneTransformVersion         = 0;
 
 void SetActiveBoneTransform(const float (*ptr)[3][4])
+{
+    if (g_pActiveBoneTransform == ptr)
+        return;
+    g_pActiveBoneTransform = ptr;
+    ++g_BoneTransformVersion;
+}
+
+void ResetActiveBoneTransform(const float (*ptr)[3][4])
 {
     g_pActiveBoneTransform = ptr;
     ++g_BoneTransformVersion;
@@ -242,6 +250,8 @@ void BMD::Animation(float (*BoneMatrix)[3][4], float AnimationFrame, float Prior
 
     EvaluateBones(*this, BoneMatrix, BoneMatrixCapacity, placement, action, AnimationFrame, PriorAction, PriorFrame,
                   HeadAngle, BodyHeight);
+    if (BoneMatrix && BoneMatrixCapacity > 0 && BoneMatrix == g_pActiveBoneTransform)
+        ++g_BoneTransformVersion;
 }
 
 extern EGameScene SceneFlag;
@@ -297,7 +307,7 @@ void BMD::TransformCheap(float (*BoneMatrix)[3][4], vec3_t BoundingBoxMin, vec3_
         m_pCurrentBoneTransform = m_PaletteCopy.get();
     }
     SetActiveBoneTransform(BoneMatrix);
-    m_PoseVersion = g_BoneTransformVersion;
+    m_SourcePose = {BoneMatrix, g_BoneTransformVersion};
     m_LastTranslate = Translate;
     m_LastSkinScale = _Scale;
     m_LastBoneScale = BoneScale;
@@ -2587,6 +2597,7 @@ void BMD::Release()
     if (g_pActiveBoneTransform && g_pActiveBoneTransform == m_PaletteCopy.get())
         SetActiveBoneTransform(nullptr);
     m_pCurrentBoneTransform = nullptr;
+    m_SourcePose = {};
     m_SkinStamp = 0;
     m_ExternalMask = 0;
     m_PaletteCopy.reset();

@@ -17,7 +17,7 @@ class ScopedLinkedPose final
 public:
     explicit ScopedLinkedPose(BMD& model)
         : m(model), active(g_pActiveBoneTransform), palette(m.m_pCurrentBoneTransform), stamp(m.m_SkinStamp),
-          external(m.m_ExternalMask), version(m.m_PoseVersion), bodyScale(m.BodyScale), height(m.BodyHeight),
+          external(m.m_ExternalMask), sourcePose(m.m_SourcePose), bodyScale(m.BodyScale), height(m.BodyHeight),
           extent(m.fTransformedSize), boneScale(BoneScale), skinScale(m.m_LastSkinScale), edgeScale(m.m_LastBoneScale),
           lastBodyScale(m.m_LastBodyScale), currentAnimation(m.CurrentAnimation), currentFrame(m.CurrentAnimationFrame),
           action(m.CurrentAction), prior(m.PriorAction), head(m.BoneHead), stream(m.StreamMesh), skin(m.Skin),
@@ -90,9 +90,9 @@ public:
         m.m_LastLightEnable       = lastLight;
         m.m_pCurrentBoneTransform = palette;
         m.m_SkinStamp             = stamp;
-        m.m_PoseVersion           = version;
+        m.m_SourcePose            = sourcePose;
         m.m_ExternalMask          = external;
-        SetActiveBoneTransform(active);
+        ResetActiveBoneTransform(active);
     }
 
 private:
@@ -114,7 +114,7 @@ private:
     const BMD::BoneRows*    active;
     BMD::BoneRows*          palette;
     uint64_t                stamp, external;
-    unsigned                version;
+    BMD::SourcePoseIdentity sourcePose;
     float                   bodyScale, height, extent, boneScale, skinScale, edgeScale, lastBodyScale, currentAnimation;
     short                   currentFrame;
     unsigned short          action, prior;
