@@ -1,4 +1,4 @@
-﻿// <copyright file="PacketHandlerPlugInContainer.cs" company="MUnique">
+// <copyright file="PacketHandlerPlugInContainer.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -26,6 +26,11 @@ public class PacketHandlerPlugInContainer<THandler> : StrategyPlugInProvider<byt
     /// Since packet handler plugins are not holding any player state, they can be kept as singleton instances to save some memory.
     /// </summary>
     private static readonly ConcurrentDictionary<Type, THandler> HandlerCache = new();
+
+    private static readonly ConcurrentDictionary<Type, KeyValuePair<string, object>[]> EventIdScopeCache = new();
+
+    private static readonly Func<PacketDispatchState, ValueTask<bool>> DispatchIfCurrentCallback =
+        DispatchIfCurrentAsync;
 
     private readonly IClientVersionProvider _clientVersionProvider;
 
@@ -131,7 +136,10 @@ public class PacketHandlerPlugInContainer<THandler> : StrategyPlugInProvider<byt
             return;
         }
 
-        using var loggingScope = this.Logger.BeginScope(("EventId", handler.GetType().Name));
+        var eventIdScope = EventIdScopeCache.GetOrAdd(
+            handler.GetType(),
+            static handlerType => [new KeyValuePair<string, object>("EventId", handlerType.Name)]);
+        using var loggingScope = this.Logger.BeginScope(eventIdScope);
         if (handler.IsEncryptionExpected && (packet.Span[0] < 0xC3))
         {
             this.Logger.LogWarning($"Packet was not encrypted and will not be handled: {packet.Span.AsString()}");
@@ -147,21 +155,12 @@ public class PacketHandlerPlugInContainer<THandler> : StrategyPlugInProvider<byt
         while (true)
         {
             var expected = player.TradingPartner;
-            async ValueTask<bool> DispatchIfCurrentAsync()
-            {
-                if (!ReferenceEquals(player.TradingPartner, expected))
-                {
-                    return false;
-                }
-
-                await handler.HandlePacketAsync(player, packet).ConfigureAwait(false);
-                return true;
-            }
+            var state = new PacketDispatchState(player, packet, handler, expected);
 
             // A dialog closure may cancel a trade; resolve again instead of dropping an unrelated packet.
             var handled = expected is Player partner
-                ? await player.RunWithParticipantAsync(partner, DispatchIfCurrentAsync).ConfigureAwait(false)
-                : await player.RunPersistenceExclusiveAsync(DispatchIfCurrentAsync).ConfigureAwait(false);
+                ? await player.RunWithParticipantAsync(partner, state, DispatchIfCurrentCallback).ConfigureAwait(false)
+                : await player.RunPersistenceExclusiveAsync(state, DispatchIfCurrentCallback).ConfigureAwait(false);
             if (handled)
             {
                 return;
@@ -228,6 +227,17 @@ public class PacketHandlerPlugInContainer<THandler> : StrategyPlugInProvider<byt
         }
     }
 
+    private static async ValueTask<bool> DispatchIfCurrentAsync(PacketDispatchState state)
+    {
+        if (!ReferenceEquals(state.Player.TradingPartner, state.ExpectedPartner))
+        {
+            return false;
+        }
+
+        await state.Handler.HandlePacketAsync(state.Player, state.Packet).ConfigureAwait(false);
+        return true;
+    }
+
     private THandler CreatePlugIn(Type plugInType)
     {
         if (!HandlerCache.TryGetValue(plugInType, out var plugIn))
@@ -271,4 +281,10 @@ public class PacketHandlerPlugInContainer<THandler> : StrategyPlugInProvider<byt
 
         this.Initialize();
     }
+
+    private readonly record struct PacketDispatchState(
+        Player Player,
+        Memory<byte> Packet,
+        THandler Handler,
+        ITrader? ExpectedPartner);
 }

@@ -2,8 +2,6 @@
 // A recipient entering on this very teleport already received a scope row in the committed delta.
 namespace MUnique.OpenMU.GameLogic.Views.World;
 
-using MUnique.OpenMU.GameLogic.NPC;
-
 internal static class ScopeMovement
 {
     internal static async ValueTask SendAsync(IObservable source, ILocateable entity, MoveType move,
@@ -44,14 +42,8 @@ internal static class ScopeMovement
         }
     }
 
-    private static async ValueTask<IWorldObserver[]> SnapshotAsync(IObservable source)
+    private static ValueTask<IWorldObserver[]> SnapshotAsync(IObservable source)
     {
-        if (source is NonPlayerCharacter npc)
-        {
-            return await npc.GetObserversAsync().ConfigureAwait(false);
-        }
-
-        using var guard = await source.ObserverLock.ReaderLockAsync().ConfigureAwait(false);
-        return source.Observers.Count == 0 ? [] : [.. source.Observers];
+        return ObservableExtensions.GetObserverSnapshotAsync(source);
     }
 }
