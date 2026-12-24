@@ -17,9 +17,7 @@ public static class SoloTides
     /// <param name="configuration">The active configuration, if available.</param>
     /// <returns><c>true</c> if both solo and the solo campaign are installed.</returns>
     public static bool IsEnabled(GameConfiguration? configuration) =>
-        configuration is { GlobalBaseAttributeValues: { } values }
-        && values.Any(v => v.Definition?.Id == ProfileAttributeId && v.Value == 1)
-        && values.Any(v => v.Definition?.Id == SoloBalance.ProfileAttributeId && v.Value >= 1);
+        ProfileFlagCache.IsSoloTidesEnabled(configuration);
 
     /// <summary>Uses a modest opening allocation and one extra point per level in the later campaign.</summary>
     internal static int PointsForLevel(int reachedLevel) => reachedLevel < 2 ? 0 : reachedLevel < 50 ? 4 : 5;

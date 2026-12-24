@@ -26,7 +26,7 @@ public static class SoloBalance
     /// <param name="configuration">The active configuration.</param>
     /// <returns>Whether the profile is installed.</returns>
     public static bool IsEnabled(GameConfiguration configuration) =>
-        configuration.GlobalBaseAttributeValues.Any(a => a.Definition.Id == ProfileAttributeId && a.Value >= 1);
+        ProfileFlagCache.IsSoloBalanceEnabled(configuration);
 
     /// <summary>Reads the solo level bonus, including configurations created before it had its own attribute.</summary>
     /// <param name="configuration">The active configuration.</param>
