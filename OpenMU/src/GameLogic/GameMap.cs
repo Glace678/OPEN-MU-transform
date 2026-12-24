@@ -1,4 +1,4 @@
-﻿// <copyright file="GameMap.cs" company="MUnique">
+// <copyright file="GameMap.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -114,7 +114,7 @@ public class GameMap
     /// <returns>The attackables in range of the specified coordinate.</returns>
     public IList<IAttackable> GetAttackablesInRange(Point point, int range)
     {
-        return this._areaOfInterestManager.GetInRange(point, range).OfType<IAttackable>().ToList();
+        return this._areaOfInterestManager.GetInRange<IAttackable>(point, range);
     }
 
     /// <summary>
@@ -125,7 +125,7 @@ public class GameMap
     /// <returns>The non-player characters in range of the specified coordinate.</returns>
     public IList<NonPlayerCharacter> GetNpcsInRange(Point point, int range)
     {
-        return this._areaOfInterestManager.GetInRange(point, range).OfType<NonPlayerCharacter>().ToList();
+        return this._areaOfInterestManager.GetInRange<NonPlayerCharacter>(point, range);
     }
 
     /// <summary>
@@ -136,9 +136,10 @@ public class GameMap
     /// <returns>Dropped items and money in range.</returns>
     public IList<ILocateable> GetDropsInRange(Point point, int range)
     {
-        return this._areaOfInterestManager.GetInRange(point, range)
-            .Where(l => l is DroppedItem or DroppedMoney)
-            .ToList();
+        return this._areaOfInterestManager.GetInRange<ILocateable>(
+            point,
+            range,
+            static locateable => locateable is DroppedItem or DroppedMoney);
     }
 
     /// <summary>

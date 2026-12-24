@@ -47,10 +47,21 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
     /// <inheritdoc/>
     public IEnumerable<ILocateable> GetInRange(Point point, int range)
     {
-        lock (this.Gate)
-        {
-            return this._map.GetInRange(point, range);
-        }
+        // Each bucket snapshot is immutable and no map-wide lock spans candidate scanning.
+        return this._map.GetInRange(point, range);
+    }
+
+    /// <summary>Gets matching objects in range without holding the map topology lock.</summary>
+    /// <typeparam name="T">The requested object type.</typeparam>
+    /// <param name="point">The search center.</param>
+    /// <param name="range">The maximum range.</param>
+    /// <param name="filter">An optional additional predicate.</param>
+    /// <returns>The matching objects in range.</returns>
+    internal List<T> GetInRange<T>(Point point, int range, Predicate<T>? filter = null)
+        where T : class, ILocateable
+    {
+        // Each bucket snapshot is immutable and no map-wide lock spans candidate scanning.
+        return this._map.GetInRange(point, range, filter);
     }
 
     /// <summary>Moves the object only if a previously scheduled movement is still valid.</summary>

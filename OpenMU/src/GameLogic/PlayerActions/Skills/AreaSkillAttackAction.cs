@@ -132,8 +132,11 @@ public class AreaSkillAttackAction
             yield return extraTarget;
         }
 
-        foreach (var target in GetTargetsInRange(player, targetAreaCenter, skill, rotation))
+        var targetsInRange = GetTargetsInRange(player, targetAreaCenter, skill, rotation);
+        for (int i = 0; i < targetsInRange.Count; i++)
         {
+            var target = targetsInRange[i];
+
             // Skip the extra target if we already yielded it
             if (target.Id == extraTargetId)
             {
@@ -144,48 +147,101 @@ public class AreaSkillAttackAction
         }
     }
 
-    private static IEnumerable<IAttackable> GetTargetsInRange(Player player, Point targetAreaCenter, Skill skill, byte rotation)
+    private static IList<IAttackable> GetTargetsInRange(Player player, Point targetAreaCenter, Skill skill, byte rotation)
     {
         // GAP-FU-01: never trust the client-supplied area center; require it to be within
         // the caster's cast range, matching the explicit-target path above.
         if (!player.IsInRange(targetAreaCenter, skill.Range + 2))
         {
-            return [];
+            return Array.Empty<IAttackable>();
         }
 
-        var range = skill.AreaSkillSettings?.EffectRange > 0 ? skill.AreaSkillSettings.EffectRange : skill.Range;
-        var targetsInRange = player.CurrentMap?
-                    .GetAttackablesInRange(targetAreaCenter, range)
-                    .Where(a => a != player)
-                    .Where(a => !a.IsAtSafezone())
-                    .Where(a => a.IsActive())
-            ?? [];
-
-        if (skill.AreaSkillSettings is { UseFrustumFilter: true } areaSkillSettings)
+        if (player.CurrentMap is not { } currentMap)
         {
-            var filter = FrustumFilters.GetOrAdd(areaSkillSettings,
-                static s => new FrustumBasedTargetFilter(s.FrustumStartWidth, s.FrustumEndWidth, s.FrustumDistance,
-                s.ProjectileCount > 0 ? s.ProjectileCount : 1));
-            targetsInRange = targetsInRange.Where(a => filter.IsTargetWithinBounds(player, a, rotation));
+            return Array.Empty<IAttackable>();
         }
 
-        if (skill.AreaSkillSettings is { UseTargetAreaFilter: true })
+        var areaSkillSettings = skill.AreaSkillSettings;
+        var range = areaSkillSettings?.EffectRange > 0 ? areaSkillSettings.EffectRange : skill.Range;
+        var candidates = currentMap.GetAttackablesInRange(targetAreaCenter, range);
+        if (candidates.Count == 0)
         {
-            targetsInRange = targetsInRange.Where(a => a.GetDistanceTo(
-                targetAreaCenter) < skill.AreaSkillSettings.TargetAreaDiameter * 0.5f);
+            return candidates;
         }
 
-        if (!player.GameContext.Configuration.AreaSkillHitsPlayer)
+        var filter = CreateAreaTargetFilter(player, targetAreaCenter, skill, areaSkillSettings, rotation);
+        var writeIndex = 0;
+        for (int i = 0; i < candidates.Count; i++)
         {
-            targetsInRange = targetsInRange.Where(a => a is not Player);
+            var target = candidates[i];
+            if (!filter.Matches(target))
+            {
+                continue;
+            }
+
+            if (writeIndex != i)
+            {
+                candidates[writeIndex] = target;
+            }
+
+            writeIndex++;
         }
 
-        // Exclude summoned monsters from implicit area attacks
-        targetsInRange = targetsInRange.Where(target => target is not Monster { SummonedBy: not null });
+        return TrimFilteredCandidates(candidates, writeIndex);
+    }
 
-        targetsInRange = targetsInRange.Where(target => target.CheckSkillTargetRestrictions(player, skill));
+    private static AreaTargetFilter CreateAreaTargetFilter(
+        Player player,
+        Point targetAreaCenter,
+        Skill skill,
+        AreaSkillSettings? areaSkillSettings,
+        byte rotation)
+    {
+        FrustumBasedTargetFilter? frustumFilter = null;
+        if (areaSkillSettings is { UseFrustumFilter: true })
+        {
+            frustumFilter = FrustumFilters.GetOrAdd(
+                areaSkillSettings,
+                static s => new FrustumBasedTargetFilter(
+                    s.FrustumStartWidth,
+                    s.FrustumEndWidth,
+                    s.FrustumDistance,
+                    s.ProjectileCount > 0 ? s.ProjectileCount : 1));
+        }
 
-        return targetsInRange;
+        var useTargetAreaFilter = areaSkillSettings is { UseTargetAreaFilter: true };
+        var targetAreaRadius = useTargetAreaFilter ? areaSkillSettings!.TargetAreaDiameter * 0.5f : 0f;
+        var hitsPlayer = player.GameContext.Configuration.AreaSkillHitsPlayer;
+        return new AreaTargetFilter(
+            player,
+            targetAreaCenter,
+            skill,
+            rotation,
+            frustumFilter,
+            useTargetAreaFilter,
+            targetAreaRadius,
+            hitsPlayer);
+    }
+
+    private static IList<IAttackable> TrimFilteredCandidates(IList<IAttackable> candidates, int count)
+    {
+        if (candidates is List<IAttackable> list)
+        {
+            if (count < list.Count)
+            {
+                list.RemoveRange(count, list.Count - count);
+            }
+
+            return list;
+        }
+
+        var filtered = new List<IAttackable>(count);
+        for (int i = 0; i < count; i++)
+        {
+            filtered.Add(candidates[i]);
+        }
+
+        return filtered;
     }
 
     private async ValueTask PerformAutomaticHitsAsync(Player player, ushort extraTargetId, Point targetAreaCenter,
@@ -382,6 +438,45 @@ public class AreaSkillAttackAction
             {
                 memberAttributes[Stats.CurrentMana] = drainedMp;
             }
+        }
+    }
+
+    private readonly record struct AreaTargetFilter(
+        Player Caster,
+        Point TargetAreaCenter,
+        Skill Skill,
+        byte Rotation,
+        FrustumBasedTargetFilter? FrustumFilter,
+        bool UseTargetAreaFilter,
+        float TargetAreaRadius,
+        bool HitsPlayer)
+    {
+        public bool Matches(IAttackable target)
+        {
+            if (target == this.Caster || target.IsAtSafezone() || !target.IsActive())
+            {
+                return false;
+            }
+
+            if (this.FrustumFilter is not null
+                && !this.FrustumFilter.IsTargetWithinBounds(this.Caster, target, this.Rotation))
+            {
+                return false;
+            }
+
+            if (this.UseTargetAreaFilter && !(target.GetDistanceTo(this.TargetAreaCenter) < this.TargetAreaRadius))
+            {
+                return false;
+            }
+
+            if (!this.HitsPlayer && target is Player)
+            {
+                return false;
+            }
+
+            // Exclude summoned monsters from implicit area attacks
+            return target is not Monster { SummonedBy: not null }
+                && target.CheckSkillTargetRestrictions(this.Caster, this.Skill);
         }
     }
 
