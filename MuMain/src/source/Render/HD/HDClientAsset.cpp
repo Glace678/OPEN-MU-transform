@@ -75,9 +75,7 @@ std::optional<std::vector<std::uint8_t>> TryRemaster(mu::hd::AssetKind kind,
         if (installed.packMounted)
             return std::move(installed.bytes);
         options.buildOnMiss = !mu::hd::BackgroundWarmupActive();
-        if (mu::hd::IsTargetPath(source, kind))
-            return mu::hd::ResolveAsset(kind, source, original, options);
-        return std::nullopt;
+        return mu::hd::ResolveAsset(kind, source, original, options);
     }
     catch (const std::exception&)
     {

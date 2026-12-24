@@ -170,6 +170,31 @@ bool artRigMatches(const fs::path& path, std::uint32_t wantedSize, std::uint32_t
     return crc == wantedCrc;
 }
 
+struct ThreadTurboDecompressor
+{
+    tjhandle handle = nullptr;
+    ThreadTurboDecompressor() = default;
+    ThreadTurboDecompressor(const ThreadTurboDecompressor&) = delete;
+    ThreadTurboDecompressor& operator=(const ThreadTurboDecompressor&) = delete;
+    ~ThreadTurboDecompressor()
+    {
+        if (handle)
+            tjDestroy(handle);
+    }
+    tjhandle get()
+    {
+        if (!handle)
+            handle = tjInitDecompress();
+        return handle;
+    }
+};
+
+tjhandle threadTurboDecompressor()
+{
+    thread_local ThreadTurboDecompressor decompressor;
+    return decompressor.get();
+}
+
 struct ArtSize { unsigned w, h; };
 std::optional<ArtSize> artTextureSize(AssetKind kind, std::span<const std::uint8_t> bytes, bool replacement)
 {
@@ -185,12 +210,11 @@ std::optional<ArtSize> artTextureSize(AssetKind kind, std::span<const std::uint8
     else
     {
         if (kind != AssetKind::Ozj || bytes.size() <= 24) return {};
-        auto handle = tjInitDecompress();
+        const tjhandle handle = threadTurboDecompressor();
         if (!handle) return {};
         int x = 0, y = 0, subsampling = 0, color = 0;
         const int status = tjDecompressHeader3(handle, bytes.data() + 24,
             static_cast<unsigned long>(bytes.size() - 24), &x, &y, &subsampling, &color);
-        tjDestroy(handle);
         if (status != 0 || x <= 0 || y <= 0) return {};
         w = static_cast<unsigned>(x); h = static_cast<unsigned>(y);
     }
@@ -385,8 +409,17 @@ WarmWorker& warmWorker()
     return worker;
 }
 
+struct WarmActiveGuard
+{
+    WarmActiveGuard() = default;
+    WarmActiveGuard(const WarmActiveGuard&) = delete;
+    WarmActiveGuard& operator=(const WarmActiveGuard&) = delete;
+    ~WarmActiveGuard() { warmActive.store(false, std::memory_order_release); }
+};
+
 void warm(WarmWorker& worker, fs::path data, Options options)
 {
+    const WarmActiveGuard activeGuard;
 #ifdef _WIN32
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 #elif defined(__linux__)
@@ -476,11 +509,20 @@ void StartBackgroundWarmup(const fs::path& dataRoot, Options options)
         auto normal = dataRoot.lexically_normal();
         if (normal.filename().empty()) normal = normal.parent_path();
         if (asciiLower(utf8(normal.filename())) != "data" || !fs::is_directory(normal)) return;
+        const auto absoluteRoot = fs::absolute(normal);
         auto& worker = warmWorker();
         worker.stop.store(false);
-        worker.thread = std::thread(warm, std::ref(worker), fs::absolute(normal), options);
+        warmActive.store(true, std::memory_order_release);
+        try
+        {
+            worker.thread = std::thread(warm, std::ref(worker), absoluteRoot, options);
+        }
+        catch (...)
+        {
+            warmActive.store(false, std::memory_order_release);
+            throw;
+        }
         warmStarted = true;
-        warmActive.store(true);
     }
     catch (const std::system_error&) { /* On-demand conversion still works. */ }
 }
@@ -489,10 +531,10 @@ void StopBackgroundWarmup()
     std::lock_guard guard(warmMutex);
     warmWorker().stopAndJoin();
     warmStarted = false;
-    warmActive.store(false);
+    warmActive.store(false, std::memory_order_release);
     std::lock_guard artGuard(artMutex);
     prefetchedArt.clear();
     prefetchBytes = 0;
 }
-bool BackgroundWarmupActive() { return warmActive.load(std::memory_order_relaxed); }
+bool BackgroundWarmupActive() { return warmActive.load(std::memory_order_acquire); }
 } // namespace mu::hd

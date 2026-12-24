@@ -144,7 +144,51 @@ bool atomicFile(const fs::path& dest, const Header& h, const Bytes& bytes)
     return ok;
 }
 
-Bytes ReadSharedRig(const Address& address, AssetKind kind)
+struct RigStamp
+{
+    std::uintmax_t sizeBytes = 0;
+    fs::file_time_type modified{};
+    bool operator==(const RigStamp&) const = default;
+};
+
+struct RigFingerprint
+{
+    fs::path path;
+    RigStamp stamp;
+    std::uint64_t hash = 0;
+};
+
+struct SharedRigLookup
+{
+    fs::path path;
+    std::uint64_t sizeBytes = 0;
+    std::uint64_t hash = checksum({});
+    std::optional<Bytes> loadedBytes;
+};
+
+std::mutex rigCacheMutex;
+std::optional<RigFingerprint> cachedRig;
+
+std::optional<RigStamp> readRigStamp(const fs::path& path)
+{
+    std::error_code ec;
+    const auto sizeBytes = fs::file_size(path, ec);
+    if (ec || sizeBytes == 0 || sizeBytes > MaxModel)
+        return {};
+    const auto modified = fs::last_write_time(path, ec);
+    if (ec)
+        return {};
+    return RigStamp{sizeBytes, modified};
+}
+
+fs::path normalizeRigPath(const fs::path& skeleton)
+{
+    std::error_code ec;
+    const auto absolute = fs::absolute(skeleton, ec);
+    return (ec ? skeleton : absolute).lexically_normal();
+}
+
+SharedRigLookup ResolveSharedRigFingerprint(const Address& address, AssetKind kind)
 {
     // Modular armor is animated by Player.bmd; its rest pose is part of the cache key.
     if (kind != AssetKind::Bmd)
@@ -158,9 +202,46 @@ Bytes ReadSharedRig(const Address& address, AssetKind kind)
     const auto skeleton = caseChild(address.root / domain, "Player.bmd");
     if (skeleton.empty())
         return {};
+
+    const auto beforeStamp = readRigStamp(skeleton);
+    if (!beforeStamp)
+        throw std::runtime_error("unreadable shared Player skeleton");
+
+    const auto normalizedPath = normalizeRigPath(skeleton);
+    {
+        std::lock_guard guard(rigCacheMutex);
+        if (cachedRig && cachedRig->path == normalizedPath && cachedRig->stamp == *beforeStamp)
+            return SharedRigLookup{normalizedPath, beforeStamp->sizeBytes, cachedRig->hash, std::nullopt};
+    }
+
+    // Read and hash Player.bmd outside the mutex, then re-verify metadata to reject torn reads.
     auto raw = loadOriginal(skeleton, MaxModel);
     if (!raw)
         throw std::runtime_error("unreadable shared Player skeleton");
+    const auto afterStamp = readRigStamp(skeleton);
+    if (!afterStamp || *afterStamp != *beforeStamp || raw->size() != beforeStamp->sizeBytes)
+        throw std::runtime_error("shared Player skeleton changed while reading");
+
+    const auto rigHash = checksum(*raw);
+    {
+        std::lock_guard guard(rigCacheMutex);
+        cachedRig = RigFingerprint{normalizedPath, *beforeStamp, rigHash};
+    }
+    return SharedRigLookup{normalizedPath, raw->size(), rigHash, std::move(raw)};
+}
+
+Bytes LoadSharedRigBytes(SharedRigLookup& rig)
+{
+    if (rig.path.empty())
+        return {};
+    if (rig.loadedBytes)
+        return std::move(*rig.loadedBytes);
+
+    auto raw = loadOriginal(rig.path, MaxModel);
+    if (!raw)
+        throw std::runtime_error("unreadable shared Player skeleton");
+    if (raw->size() != rig.sizeBytes || checksum(*raw) != rig.hash)
+        throw std::runtime_error("shared Player skeleton changed during remaster");
     return std::move(*raw);
 }
 } // namespace
@@ -184,14 +265,14 @@ std::optional<Bytes> ResolveAsset(AssetKind kind, const fs::path& actualSource,
             options.maxTextureDimension < 1 || options.maxTextureDimension > 4096)
             throw std::runtime_error("unsupported asset size or HD policy");
 
-        const auto external = ReadSharedRig(*addr, kind);
+        auto rig = ResolveSharedRigFingerprint(*addr, kind);
         const auto sourceHash = checksum(original);
         Hash key;
         key.str(Algorithm);
         key.str(asciiLower(utf8(addr->relative)));
         key.num(static_cast<unsigned>(kind));
         key.num(original.size()); key.num(sourceHash);
-        key.num(external.size()); key.num(checksum(external));
+        key.num(rig.sizeBytes); key.num(rig.hash);
         key.num(static_cast<unsigned>(options.textureScale));
         key.num(static_cast<unsigned>(options.maxTextureDimension));
         const auto id = hex(key.value);
@@ -215,7 +296,7 @@ std::optional<Bytes> ResolveAsset(AssetKind kind, const fs::path& actualSource,
         std::string issue;
         const auto relative = utf8(addr->relative);
         const bool ok = kind == AssetKind::Bmd
-            ? RemasterBmd(original, relative, external, transformed, issue)
+            ? RemasterBmd(original, relative, LoadSharedRigBytes(rig), transformed, issue)
             : RemasterTexture(original, relative, options.textureScale, options.maxTextureDimension,
                   transformed, issue);
         if (!ok || transformed.empty() || transformed.size() > limit)

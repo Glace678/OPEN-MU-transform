@@ -10,6 +10,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 using Byte = std::uint8_t;
@@ -196,6 +197,34 @@ void JpegTests()
             "connected anti-ringing clamp preserves disjoint dark fringe and hue");
     Require(!mu::hd::RemasterTexture(std::span(original).first(30), "bad.ozj", 2, 4096, converted, error), "truncated JPEG fails");
     Require(!mu::hd::RemasterTexture(original, "bad.ozj", 3, 4096, converted, error), "invalid scale fails");
+
+    // Reusing per-thread TurboJPEG handles must stay healthy after decode errors and across threads.
+    Bytes afterError;
+    Require(mu::hd::RemasterTexture(original, "Monster/after_error.ozj", 2, 4096, afterError, error)
+            && afterError == repeat, "thread-local TurboJPEG handle recovers cleanly after decode failure");
+    constexpr int workerCount = 4;
+    std::array<Bytes, workerCount> workerOutputs;
+    std::array<bool, workerCount> workerOk{};
+    std::array<std::thread, workerCount> workers;
+    for (int i = 0; i < workerCount; ++i)
+    {
+        workers[i] = std::thread([&, i] {
+            std::string threadError;
+            Bytes local;
+            bool ok = true;
+            for (int iter = 0; iter < 3 && ok; ++iter)
+            {
+                ok = mu::hd::RemasterTexture(original, "Monster/threaded.ozj", 2, 4096, local, threadError)
+                    && local == repeat;
+            }
+            workerOk[i] = ok;
+            workerOutputs[i] = std::move(local);
+        });
+    }
+    for (auto& worker : workers)
+        worker.join();
+    for (int i = 0; i < workerCount; ++i)
+        Require(workerOk[i] && workerOutputs[i] == repeat, "multi-threaded OZJ remaster matches deterministic output");
 
     // Verify bounded unsharp detail enhancement actually steepens an opaque OZT step edge without halo overshoot.
     Bytes step(22);
