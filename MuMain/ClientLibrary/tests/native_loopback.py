@@ -234,13 +234,52 @@ def expired_connection(bridge):
     return elapsed
 
 
+def send_failure_while_receive_blocked_does_not_deadlock(bridge):
+    # Simulate a full IncomingPacketQueue (1,024 packets): the receive callback blocks while
+    # holding _callbackGate, and the draining thread triggers a failed ConnectionManager_Send.
+    receive_blocked = threading.Event()
+    unblock_receive = threading.Event()
+    disconnected = threading.Event()
+    disconnects = []
+
+    def packet(handle, size, _):
+        receive_blocked.set()
+        unblock_receive.wait(TIMEOUT)
+
+    def closed(handle):
+        disconnects.append(handle)
+        disconnected.set()
+
+    with peer(bridge, packet, closed) as (handle, stream):
+        stream.sendall(b"\xc1\x03A")
+        assert receive_blocked.wait(TIMEOUT), "receive callback did not enter"
+        send_done = threading.Event()
+
+        def trigger_send_failure():
+            bridge.send(handle, None, 0)
+            send_done.set()
+
+        caller = threading.Thread(target=trigger_send_failure)
+        caller.start()
+        try:
+            assert send_done.wait(2.0), "DisconnectAfterFailure deadlocked on _callbackGate"
+        finally:
+            unblock_receive.set()
+        caller.join(TIMEOUT)
+        assert not caller.is_alive()
+        assert disconnected.wait(TIMEOUT), "background disconnect notification did not fire"
+        bridge.close(handle)
+        assert disconnects == [handle], disconnects
+
+
 if __name__ == "__main__":
     bridge = Bridge(sys.argv[1])
     fragment_reassembly(bridge)
     callback_fence(bridge)
     local_send_failure_notifies_once(bridge)
     transport_send_failure_notifies_once(bridge)
+    send_failure_while_receive_blocked_does_not_deadlock(bridge)
     size = ordered_backpressure(bridge)
     elapsed = expired_connection(bridge)
     print(f"PASS: four frame kinds; callback fences; local/transport send failures notify once; "
-          f"{size} ordered bytes; deadline {elapsed:.2f}s")
+          f"full-queue send failure deadlock-free; {size} ordered bytes; deadline {elapsed:.2f}s")

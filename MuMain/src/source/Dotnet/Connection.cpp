@@ -1,7 +1,10 @@
 #include "stdafx.h"
+#include <array>
 #include <atomic>
-#include <map>
 #include <mutex>
+#include <shared_mutex>
+#include <utility>
+#include <vector>
 
 #include "Connection.h"
 #include "Network/IncomingPacketQueue.h"
@@ -12,8 +15,70 @@
 
 namespace
 {
-std::recursive_mutex           g_connectionsMutex;
-std::map<int32_t, Connection*> connections;
+constexpr std::size_t kDirectHandleTableSize = 4096;
+
+std::shared_mutex                                  g_connectionsMutex;
+std::array<Connection*, kDirectHandleTableSize>    g_directConnections{};
+std::vector<std::pair<int32_t, Connection*>>       g_overflowConnections;
+
+Connection* FindConnectionLocked(int32_t handle)
+{
+    if (handle > 0 && static_cast<std::size_t>(handle) < g_directConnections.size())
+    {
+        return g_directConnections[static_cast<std::size_t>(handle)];
+    }
+
+    for (const auto& [entryHandle, connection] : g_overflowConnections)
+    {
+        if (entryHandle == handle)
+        {
+            return connection;
+        }
+    }
+    return nullptr;
+}
+
+void InsertConnectionLocked(int32_t handle, Connection* connection)
+{
+    if (handle > 0 && static_cast<std::size_t>(handle) < g_directConnections.size())
+    {
+        g_directConnections[static_cast<std::size_t>(handle)] = connection;
+        return;
+    }
+
+    for (auto& [entryHandle, entryConnection] : g_overflowConnections)
+    {
+        if (entryHandle == handle)
+        {
+            entryConnection = connection;
+            return;
+        }
+    }
+    g_overflowConnections.emplace_back(handle, connection);
+}
+
+void EraseConnectionLocked(int32_t handle, Connection* expected)
+{
+    if (handle > 0 && static_cast<std::size_t>(handle) < g_directConnections.size())
+    {
+        auto& slot = g_directConnections[static_cast<std::size_t>(handle)];
+        if (slot == expected)
+        {
+            slot = nullptr;
+        }
+        return;
+    }
+
+    for (std::size_t i = 0; i < g_overflowConnections.size(); ++i)
+    {
+        if (g_overflowConnections[i].first == handle && g_overflowConnections[i].second == expected)
+        {
+            g_overflowConnections[i] = g_overflowConnections.back();
+            g_overflowConnections.pop_back();
+            return;
+        }
+    }
+}
 }  // namespace
 
 namespace DotNetBridge
@@ -74,11 +139,11 @@ void CORECLR_DELEGATE_CALLTYPE Connection::OnPacketReceivedS(const int32_t handl
 {
     Network::QueuedPacketCallbacks::SessionPtr callbackInbox;
     {
-        std::lock_guard lock(g_connectionsMutex);
-        const auto it = connections.find(handle);
-        if (it == connections.end() || !it->second)
+        std::shared_lock lock(g_connectionsMutex);
+        Connection*      connection = FindConnectionLocked(handle);
+        if (!connection)
             return;
-        callbackInbox = it->second->_callbackInbox;
+        callbackInbox = connection->_callbackInbox;
     }
     // Neither queue may wait for space while holding the native registry lock.
     if (callbackInbox)
@@ -89,17 +154,14 @@ void CORECLR_DELEGATE_CALLTYPE Connection::OnPacketReceivedS(const int32_t handl
 
 void CORECLR_DELEGATE_CALLTYPE Connection::OnDisconnectedS(const int32_t handle)
 {
-    std::lock_guard<std::recursive_mutex> lock(g_connectionsMutex);
-    const auto                            it = connections.find(handle);
-    if (it == connections.end())
+    std::unique_lock lock(g_connectionsMutex);
+    Connection*      connection = FindConnectionLocked(handle);
+    if (!connection)
     {
         return;
     }
 
-    if (Connection* connection = it->second)
-    {
-        connection->OnDisconnected();
-    }
+    connection->OnDisconnected();
 }
 
 Connection::Connection(const wchar_t* host, int32_t port, bool isEncrypted,
@@ -135,8 +197,8 @@ Connection::Connection(const wchar_t* host, int32_t port, bool isEncrypted,
         _gameServer->SetHandle(newHandle);
 
         {
-            std::lock_guard<std::recursive_mutex> lock(g_connectionsMutex);
-            connections[newHandle] = this;
+            std::unique_lock lock(g_connectionsMutex);
+            InsertConnectionLocked(newHandle, this);
         }
 
         if (dotnet_beginreceive)
@@ -190,15 +252,11 @@ void Connection::Close()
         Network::IncomingPacketQueue::Instance().Close(_inboxHandle);
     int32_t handle = 0;
     {
-        std::lock_guard<std::recursive_mutex> lock(g_connectionsMutex);
+        std::unique_lock lock(g_connectionsMutex);
         handle = this->_handle.exchange(0, std::memory_order_acq_rel);
         if (handle > 0)
         {
-            const auto it = connections.find(handle);
-            if (it != connections.end() && it->second == this)
-            {
-                connections.erase(it);
-            }
+            EraseConnectionLocked(handle, this);
         }
     }
 
@@ -211,16 +269,16 @@ void Connection::Close()
 void Connection::OnDisconnected()
 {
     Network::QueuedPacketCallbacks::Instance().Close(_callbackInbox);
-    std::lock_guard<std::recursive_mutex> lock(g_connectionsMutex);
-    const int32_t                         handle = this->_handle.exchange(0, std::memory_order_acq_rel);
+    if (_inboxHandle != 0)
+    {
+        Network::IncomingPacketQueue::Instance().Close(_inboxHandle);
+    }
+
+    const int32_t handle = this->_handle.exchange(0, std::memory_order_acq_rel);
     if (handle <= 0)
     {
         return;
     }
 
-    const auto it = connections.find(handle);
-    if (it != connections.end() && it->second == this)
-    {
-        connections.erase(it);
-    }
+    EraseConnectionLocked(handle, this);
 }

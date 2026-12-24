@@ -1,14 +1,13 @@
 // Transfers non-game connection callbacks to the main loop without retaining Connection pointers.
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <memory>
 #include <mutex>
-#include <vector>
 
 namespace Network
 {
@@ -20,6 +19,12 @@ public:
     using SessionPtr = std::shared_ptr<Session>;
     static constexpr std::size_t Capacity = 256;
     static constexpr std::size_t ByteLimit = 2u * 1024u * 1024u;
+    static constexpr std::size_t InlineBytes = 128;
+    static constexpr std::size_t MaxRetainedLargeBytes = 4096;
+    static constexpr std::size_t ReleaseSubBatch = 16;
+
+    QueuedPacketCallbacks();
+    ~QueuedPacketCallbacks();
 
     static QueuedPacketCallbacks& Instance();
     SessionPtr Open(std::int32_t handle, Processor process);
@@ -30,14 +35,14 @@ public:
                       std::chrono::microseconds budget = std::chrono::microseconds{750});
 
 private:
-    struct Packet
-    {
-        SessionPtr session;
-        std::vector<std::uint8_t> bytes;
-    };
-    std::mutex m_mutex;
-    std::condition_variable m_space;
-    std::deque<Packet> m_packets;
-    std::size_t m_bytes = 0;
+    struct Slot;
+    std::mutex                                    m_mutex;
+    std::condition_variable                       m_space;
+    std::unique_ptr<std::array<Slot, Capacity>>   m_slots;
+    std::size_t                                   m_head = 0;
+    std::size_t                                   m_count = 0;
+    std::size_t                                   m_bytes = 0;
+    std::size_t                                   m_waitingProducers = 0;
+    bool                                          m_draining = false;
 };
 }

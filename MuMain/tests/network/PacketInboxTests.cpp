@@ -5,10 +5,59 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <future>
+#include <new>
 #include <thread>
 #include <vector>
+
+namespace
+{
+thread_local bool        g_trackAllocations = false;
+thread_local std::size_t g_allocationCount = 0;
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+#define TEST_NOINLINE __attribute__((noinline))
+#else
+#define TEST_NOINLINE
+#endif
+
+TEST_NOINLINE void* operator new(std::size_t size)
+{
+    if (g_trackAllocations)
+        ++g_allocationCount;
+    void* ptr = std::malloc(size == 0 ? 1 : size);
+    if (!ptr)
+        throw std::bad_alloc();
+    return ptr;
+}
+
+TEST_NOINLINE void* operator new[](std::size_t size)
+{
+    return ::operator new(size);
+}
+
+TEST_NOINLINE void operator delete(void* ptr) noexcept
+{
+    std::free(ptr);
+}
+
+TEST_NOINLINE void operator delete(void* ptr, std::size_t) noexcept
+{
+    ::operator delete(ptr);
+}
+
+TEST_NOINLINE void operator delete[](void* ptr) noexcept
+{
+    ::operator delete(ptr);
+}
+
+TEST_NOINLINE void operator delete[](void* ptr, std::size_t) noexcept
+{
+    ::operator delete(ptr);
+}
 
 using namespace std::chrono_literals;
 namespace
@@ -89,4 +138,83 @@ TEST_CASE("Byte cap applies before slot cap and teardown wakes a blocked large p
     q.Close(31);
     late.get();
     CHECK(q.DrainTo(Remember) == 0);
+}
+
+TEST_CASE("DrainTo releases slots incrementally so blocked producers wake mid-drain")
+{
+    auto& q = Inbox::Instance();
+    q.Open(41);
+    for (std::size_t i = 0; i < Inbox::Capacity; ++i)
+        Push(41, 0);
+
+    static std::atomic<bool> producerWoke{false};
+    producerWoke.store(false, std::memory_order_release);
+    auto blocked = std::async(std::launch::async, [] {
+        Push(41, 0);
+        producerWoke.store(true, std::memory_order_release);
+    });
+    CHECK(blocked.wait_for(5ms) != std::future_status::ready);
+
+    static std::size_t drainedBeforeWake = 0;
+    drainedBeforeWake = 0;
+    const auto processed = q.DrainTo(
+        [](const std::uint8_t*, std::int32_t) {
+            ++drainedBeforeWake;
+            if (drainedBeforeWake == Inbox::ReleaseSubBatch + 1)
+            {
+                const auto deadline = std::chrono::steady_clock::now() + 2s;
+                while (!producerWoke.load(std::memory_order_acquire) &&
+                       std::chrono::steady_clock::now() < deadline)
+                {
+                    std::this_thread::yield();
+                }
+            }
+        },
+        128, std::chrono::seconds{5});
+
+    CHECK(producerWoke.load(std::memory_order_acquire));
+    CHECK(processed == 128);
+    blocked.get();
+    q.Close(41);
+}
+
+TEST_CASE("Push performs zero heap allocations in steady state after slot buffers warm up")
+{
+    auto& q = Inbox::Instance();
+    q.Open(51);
+
+    std::array<std::uint8_t, 512> largePayload{};
+    largePayload.fill(0x5A);
+    std::array<std::uint8_t, 32> smallPayload{};
+    smallPayload.fill(0x3C);
+
+    // Warm up every slot with a 512-byte retained overflow buffer.
+    for (std::size_t i = 0; i < Inbox::Capacity; ++i)
+        q.Push(51, largePayload.data(), static_cast<std::int32_t>(largePayload.size()));
+    while (q.DrainTo([](const std::uint8_t*, std::int32_t) {}, Inbox::Capacity, std::chrono::seconds{1}) > 0)
+    {}
+
+    g_allocationCount = 0;
+    g_trackAllocations = true;
+    for (std::size_t round = 0; round < 2; ++round)
+    {
+        for (std::size_t i = 0; i < Inbox::Capacity; ++i)
+        {
+            if (i % 2 == 0)
+                q.Push(51, largePayload.data(), static_cast<std::int32_t>(largePayload.size()));
+            else
+                q.Push(51, smallPayload.data(), static_cast<std::int32_t>(smallPayload.size()));
+        }
+        while (q.DrainTo([](const std::uint8_t*, std::int32_t) {}, Inbox::Capacity, std::chrono::seconds{1}) > 0)
+        {}
+    }
+    g_trackAllocations = false;
+    CHECK(g_allocationCount == 0);
+
+    // Oversized packets above MaxRetainedLargeBytes are released after draining and reallocated when needed again.
+    std::vector<std::uint8_t> oversized(Inbox::MaxRetainedLargeBytes + 512, 0xAB);
+    q.Push(51, oversized.data(), static_cast<std::int32_t>(oversized.size()));
+    CHECK(q.DrainTo([](const std::uint8_t*, std::int32_t) {}, 1, std::chrono::seconds{1}) == 1);
+
+    q.Close(51);
 }

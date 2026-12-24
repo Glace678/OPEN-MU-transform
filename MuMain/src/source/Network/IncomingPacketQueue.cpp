@@ -17,19 +17,48 @@ struct IncomingPacketQueue::Session
 {
     struct Slot
     {
-        static constexpr std::size_t InlineBytes = 128;
-        std::array<std::uint8_t, InlineBytes> small;
-        std::unique_ptr<std::uint8_t[]> large;
-        std::int32_t size = 0;
-        const std::uint8_t* Data() const { return large ? large.get() : small.data(); }
+        std::array<std::uint8_t, InlineBytes> small{};
+        std::unique_ptr<std::uint8_t[]>       large;
+        std::size_t                           largeCapacity = 0;
+        std::int32_t                          size = 0;
+        bool                                  usesLarge = false;
+
+        const std::uint8_t* Data() const { return usesLarge ? large.get() : small.data(); }
+
+        std::uint8_t* PrepareFor(std::size_t bytes)
+        {
+            if (bytes <= InlineBytes)
+            {
+                usesLarge = false;
+                return small.data();
+            }
+            if (bytes > largeCapacity)
+            {
+                large = std::make_unique_for_overwrite<std::uint8_t[]>(bytes);
+                largeCapacity = bytes;
+            }
+            usesLarge = true;
+            return large.get();
+        }
+
+        void Release()
+        {
+            if (largeCapacity > MaxRetainedLargeBytes)
+            {
+                large.reset();
+                largeCapacity = 0;
+            }
+            usesLarge = false;
+            size = 0;
+        }
     };
 
     explicit Session(std::int32_t h) : handle(h) {}
-    const std::int32_t handle;
-    std::atomic<bool> active{true};
+    const std::int32_t         handle;
+    std::atomic<bool>          active{true};
     std::array<Slot, Capacity> slots;
-    std::size_t head = 0, count = 0, bytes = 0;
-    bool draining = false;
+    std::size_t                head = 0, count = 0, bytes = 0;
+    bool                       draining = false;
 };
 
 IncomingPacketQueue& IncomingPacketQueue::Instance()
@@ -42,26 +71,32 @@ IncomingPacketQueue& IncomingPacketQueue::Instance()
 void IncomingPacketQueue::Open(std::int32_t handle)
 {
     auto next = std::make_shared<Session>(handle);
+    bool shouldNotify = false;
     {
         std::lock_guard lock(m_mutex);
         m_current.swap(next);
         if (next)
             next->active.store(false, std::memory_order_release);
+        shouldNotify = m_waitingProducers > 0;
     }
-    m_space.notify_all();
+    if (shouldNotify)
+        m_space.notify_all();
 }
 
 void IncomingPacketQueue::Close(std::int32_t handle)
 {
     std::shared_ptr<Session> old;
+    bool                     shouldNotify = false;
     {
         std::lock_guard lock(m_mutex);
         if (!m_current || m_current->handle != handle)
             return;
         old.swap(m_current);
         old->active.store(false, std::memory_order_release);
+        shouldNotify = m_waitingProducers > 0;
     }
-    m_space.notify_all();
+    if (shouldNotify)
+        m_space.notify_all();
 }
 
 void IncomingPacketQueue::Push(std::int32_t handle, const std::uint8_t* data, std::int32_t size)
@@ -70,22 +105,24 @@ void IncomingPacketQueue::Push(std::int32_t handle, const std::uint8_t* data, st
         return;
 
     std::unique_lock lock(m_mutex);
-    const auto bytes = static_cast<std::size_t>(size);
-    // Only the exceptional full path sleeps. Do not acquire/release a shared
-    // ownership reference to the session for every packet in the hot path.
-    m_space.wait(lock, [&] {
+    const auto       bytes = static_cast<std::size_t>(size);
+    const auto       canPush = [&] {
         return !m_current || m_current->handle != handle ||
                (m_current->count < Capacity && m_current->bytes + bytes <= ByteLimit);
-    });
+    };
+    if (!canPush())
+    {
+        ++m_waitingProducers;
+        m_space.wait(lock, canPush);
+        --m_waitingProducers;
+    }
     if (!m_current || m_current->handle != handle)
         return;
-    auto& session = *m_current;
-    const auto tail = (session.head + session.count) % Capacity;
-    auto& slot = session.slots[tail];
-    if (bytes > slot.small.size())
-        slot.large = std::make_unique_for_overwrite<std::uint8_t[]>(bytes);
 
-    auto* destination = slot.large ? slot.large.get() : slot.small.data();
+    auto&      session = *m_current;
+    const auto tail = (session.head + session.count) % Capacity;
+    auto&      slot = session.slots[tail];
+    auto*      destination = slot.PrepareFor(bytes);
     std::memcpy(destination, data, bytes);
     slot.size = size;
     session.bytes += bytes;
@@ -97,7 +134,7 @@ std::size_t IncomingPacketQueue::DrainTo(Processor process, std::size_t limit, s
     if (!process || !limit || budget <= std::chrono::microseconds::zero())
         return 0;
     std::shared_ptr<Session> current;
-    std::size_t available, head;
+    std::size_t              available = 0, head = 0;
     {
         std::lock_guard lock(m_mutex);
         if (!m_current || m_current->count == 0 || m_current->draining)
@@ -108,44 +145,58 @@ std::size_t IncomingPacketQueue::DrainTo(Processor process, std::size_t limit, s
         head = current->head;
     }
 
-    std::size_t used = 0, bytes = 0;
-    const auto release = [&] {
-        // The batch remains reserved until head advances. No producer can
-        // overwrite even an inline slot while the processor borrows its bytes.
-        for (std::size_t i = 0; i < used; ++i)
-            current->slots[(head + i) % Capacity].large.reset();
+    std::size_t totalUsed = 0, pendingUsed = 0, pendingBytes = 0, releaseHead = head;
+    const auto  releasePending = [&](bool finishDraining) {
+        if (pendingUsed == 0 && !finishDraining)
+            return;
+        for (std::size_t i = 0; i < pendingUsed; ++i)
+            current->slots[(releaseHead + i) % Capacity].Release();
+
+        bool shouldNotify = false;
         {
             std::lock_guard lock(m_mutex);
-            current->head = (head + used) % Capacity;
-            current->count -= used;
-            current->bytes -= bytes;
-            current->draining = false;
+            current->head = (releaseHead + pendingUsed) % Capacity;
+            current->count -= pendingUsed;
+            current->bytes -= pendingBytes;
+            if (finishDraining)
+                current->draining = false;
+            shouldNotify = m_waitingProducers > 0;
         }
-        m_space.notify_all();
+        releaseHead = (releaseHead + pendingUsed) % Capacity;
+        pendingUsed = 0;
+        pendingBytes = 0;
+        if (shouldNotify)
+            m_space.notify_all();
     };
-    constexpr auto shortBudget = std::chrono::microseconds(250);
-    constexpr unsigned clockSampleMask = 7u; // Sample every eighth packet for normal budgets.
-    const bool sampleEveryPacket = budget < shortBudget;
-    const auto deadline = std::chrono::steady_clock::now() + budget;
+
+    constexpr auto     shortBudget = std::chrono::microseconds(250);
+    constexpr unsigned clockSampleMask = 7u;
+    const bool         sampleEveryPacket = budget < shortBudget;
+    const auto         deadline = std::chrono::steady_clock::now() + budget;
     try
     {
-        while (used < available && current->active.load(std::memory_order_acquire))
+        while (totalUsed < available && current->active.load(std::memory_order_acquire))
         {
-            const auto& slot = current->slots[(head + used) % Capacity];
-            ++used;
-            bytes += static_cast<std::size_t>(slot.size);
+            const auto& slot = current->slots[(head + totalUsed) % Capacity];
+            ++totalUsed;
+            ++pendingUsed;
+            pendingBytes += static_cast<std::size_t>(slot.size);
             process(slot.Data(), slot.size);
-            const bool shouldReadClock = sampleEveryPacket || (used & clockSampleMask) == 0;
+
+            if (pendingUsed >= ReleaseSubBatch)
+                releasePending(false);
+
+            const bool shouldReadClock = sampleEveryPacket || (totalUsed & clockSampleMask) == 0;
             if (shouldReadClock && std::chrono::steady_clock::now() >= deadline)
                 break;
         }
     }
     catch (...)
     {
-        release();
+        releasePending(true);
         throw;
     }
-    release();
-    return used;
+    releasePending(true);
+    return totalUsed;
 }
 }

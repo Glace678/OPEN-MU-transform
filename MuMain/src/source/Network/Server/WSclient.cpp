@@ -459,12 +459,53 @@ static void ProcessPacket(const BYTE* ReceiveBuffer, int32_t Size)
     DispatchCheckedPacket(packet, frame.sub);
 }
 
+namespace
+{
+void LogPacketCallbackException(const BYTE* data, int32_t size, const std::exception& ex)
+{
+    constexpr int32_t kMaxLoggedHeaderBytes = 8;
+    constexpr wchar_t kHexDigits[] = L"0123456789ABCDEF";
+
+    wchar_t headerHex[kMaxLoggedHeaderBytes * 3 + 1] = L"none";
+    if (data && size > 0)
+    {
+        const int32_t headerCount = size < kMaxLoggedHeaderBytes ? size : kMaxLoggedHeaderBytes;
+        int32_t       pos = 0;
+        for (int32_t i = 0; i < headerCount; ++i)
+        {
+            if (i > 0)
+                headerHex[pos++] = L' ';
+            headerHex[pos++] = kHexDigits[(data[i] >> 4) & 0x0F];
+            headerHex[pos++] = kHexDigits[data[i] & 0x0F];
+        }
+        headerHex[pos] = L'\0';
+    }
+
+    wchar_t     whatWide[256] = L"unknown";
+    const char* rawWhat = ex.what();
+    if (rawWhat && rawWhat[0] != '\0')
+    {
+        std::size_t out = 0;
+        while (rawWhat[out] != '\0' && out + 1 < std::size(whatWide))
+        {
+            whatWide[out] = static_cast<wchar_t>(static_cast<unsigned char>(rawWhat[out]));
+            ++out;
+        }
+        whatWide[out] = L'\0';
+    }
+
+    g_ErrorReport.Write(L"ProcessPacket exception: size=%d header=[%ls] what=%ls\r\n", size, headerHex, whatWide);
+}
+}
+
 void ProcessPacketCallback(const BYTE* data, int32_t size)
 {
     try
     {
         ProcessPacket(data, size);
     }
-    catch (const std::exception&)
-    {}
+    catch (const std::exception& ex)
+    {
+        LogPacketCallbackException(data, size, ex);
+    }
 }

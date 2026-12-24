@@ -7,10 +7,12 @@ namespace MUnique.Client.Library;
 using System;
 using System.Buffers;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.IO.Pipelines;
 using System.Net.Sockets;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using MUnique.OpenMU.Network;
 
@@ -19,7 +21,16 @@ using MUnique.OpenMU.Network;
 /// </summary>
 public sealed class ConnectionWrapper : IDisposable
 {
+    private const int StateOpen = 0;
+    private const int StateClosingFailure = 1;
+    private const int StateClosed = 2;
+
+    private const int MaxQueuedSendPackets = 512;
+    private const int MaxQueuedSendBytes = 256 * 1024;
+
     private readonly object _callbackGate = new();
+    private readonly object _sendBudgetLock = new();
+    private readonly Channel<OutboundPacket> _sendChannel;
     private readonly TcpClient? _client;
     private readonly Action<int, ConnectionWrapper>? _releaseHandle;
     private readonly int _handle;
@@ -41,6 +52,7 @@ public sealed class ConnectionWrapper : IDisposable
     private int _receiveStarted;
     private int _closed;
     private int _callbackDepth;
+    private int _queuedSendBytes;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ConnectionWrapper"/> class.
@@ -87,9 +99,16 @@ public sealed class ConnectionWrapper : IDisposable
         this._connection = connection;
         this._onPacketReceived = onPacketReceived;
         this._onDisconnected = onDisconnected;
+        this._sendChannel = Channel.CreateBounded<OutboundPacket>(new BoundedChannelOptions(MaxQueuedSendPackets)
+        {
+            SingleReader = true,
+            SingleWriter = false,
+            FullMode = BoundedChannelFullMode.Wait,
+        });
 
         connection.PacketReceived += this.OnPacketReceivedAsync;
         connection.Disconnected += this.OnDisconnectedAsync;
+        _ = Task.Run(this.WriteLoopAsync);
     }
 
     /// <summary>
@@ -102,7 +121,7 @@ public sealed class ConnectionWrapper : IDisposable
     /// </summary>
     public void BeginReceive()
     {
-        if (Interlocked.Exchange(ref this._receiveStarted, 1) != 0 || Volatile.Read(ref this._closed) != 0)
+        if (Interlocked.Exchange(ref this._receiveStarted, 1) != 0 || Volatile.Read(ref this._closed) != StateOpen)
         {
             return;
         }
@@ -116,9 +135,11 @@ public sealed class ConnectionWrapper : IDisposable
     /// <summary>Revokes native callback access synchronously, then tears down the transport.</summary>
     public void DisconnectAndDispose()
     {
-        if (Interlocked.Exchange(ref this._closed, 1) == 0)
+        var previousState = Interlocked.Exchange(ref this._closed, StateClosed);
+        if (previousState == StateOpen)
         {
             this.DetachCallbacks();
+            this.CompleteSendChannel();
 
             // Interrupt socket backpressure before waiting for a callback that may itself be sending.
             this._client?.Dispose();
@@ -137,18 +158,16 @@ public sealed class ConnectionWrapper : IDisposable
     /// <param name="bytes">The bytes.</param>
     public void Send(ReadOnlySpan<byte> bytes)
     {
-        using var l = this._connection.OutputLock.Lock();
-        if (Volatile.Read(ref this._closed) != 0)
+        if (Volatile.Read(ref this._closed) != StateOpen)
         {
             return;
         }
 
-        var targetSpan = this._connection.Output.GetSpan(bytes.Length)[..bytes.Length];
-
+        var buffer = ArrayPool<byte>.Shared.Rent(bytes.Length);
+        var targetSpan = buffer.AsSpan(0, bytes.Length);
         bytes.CopyTo(targetSpan);
         targetSpan.SetPacketSize();
-        this._connection.Output.Advance(bytes.Length);
-        this.FlushOutput();
+        this.EnqueueSend(buffer, bytes.Length);
     }
 
     /// <summary>
@@ -157,52 +176,223 @@ public sealed class ConnectionWrapper : IDisposable
     /// <param name="packetFactory">The factory which creates the packet and returns the length of it.</param>
     public void CreateAndSend(Func<PipeWriter, int> packetFactory)
     {
-        using var l = this._connection.OutputLock.Lock();
-        if (Volatile.Read(ref this._closed) != 0)
+        if (Volatile.Read(ref this._closed) != StateOpen)
         {
             return;
         }
 
-        var length = packetFactory(this._connection.Output);
-        this._connection.Output.Advance(length);
-        this.FlushOutput();
+        using var writer = new PooledPacketPipeWriter();
+        var length = packetFactory(writer);
+        if (length <= 0)
+        {
+            return;
+        }
+
+        var buffer = writer.DetachBuffer();
+        if (buffer is null)
+        {
+            return;
+        }
+
+        this.EnqueueSend(buffer, length);
     }
 
-    /// <summary>Reports a transport failure exactly once before releasing native callback ownership.</summary>
-    internal unsafe void DisconnectAfterFailure()
+    /// <summary>Reports a transport failure asynchronously without blocking the caller on the callback gate.</summary>
+    internal void DisconnectAfterFailure()
     {
-        lock (this._callbackGate)
+        if (Interlocked.CompareExchange(ref this._closed, StateClosingFailure, StateOpen) != StateOpen)
         {
-            if (Interlocked.Exchange(ref this._closed, 1) != 0)
-            {
-                return;
-            }
-
-            this._callbackDepth++;
-            try
-            {
-                if (this._onDisconnected != null)
-                {
-                    this._onDisconnected(this._handle);
-                }
-            }
-            finally
-            {
-                this.DetachCallbacks();
-                this._client?.Dispose();
-                this._connection.Dispose();
-                this._callbackDepth--;
-                this.ReleaseHandleIfIdle();
-            }
+            return;
         }
+
+        this.DetachCallbacks();
+        this.CompleteSendChannel();
+        this._client?.Dispose();
+        _ = Task.Run(this.CompleteFailureDisconnectAsync);
     }
 
     private void ReleaseHandleIfIdle()
     {
-        // A native callback may Disconnect itself. Keep the handle until that outer invocation returns.
-        if (this._callbackDepth == 0 && Volatile.Read(ref this._closed) != 0)
+        // Keep the handle until active callbacks and any pending failure disconnect finish.
+        if (this._callbackDepth == 0 && Volatile.Read(ref this._closed) == StateClosed)
         {
             this._releaseHandle?.Invoke(this._handle, this);
+        }
+    }
+
+    private async Task CompleteFailureDisconnectAsync()
+    {
+        this.NotifyDisconnectedIfPending();
+        await this.CloseTransportAsync().ConfigureAwait(false);
+    }
+
+    private unsafe void NotifyDisconnectedIfPending()
+    {
+        lock (this._callbackGate)
+        {
+            if (Volatile.Read(ref this._closed) == StateClosingFailure)
+            {
+                this._callbackDepth++;
+                try
+                {
+                    if (this._onDisconnected != null)
+                    {
+                        this._onDisconnected(this._handle);
+                    }
+                }
+                finally
+                {
+                    this._callbackDepth--;
+                }
+            }
+
+            Volatile.Write(ref this._closed, StateClosed);
+            this.ReleaseHandleIfIdle();
+        }
+    }
+
+    private void EnqueueSend(byte[] buffer, int length)
+    {
+        if (!this.TryReserveSendBudget(length))
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+            return;
+        }
+
+        var packet = new OutboundPacket(buffer, length);
+        if (this._sendChannel.Writer.TryWrite(packet))
+        {
+            return;
+        }
+
+        if (!this.WriteToChannelBlocking(packet))
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+            this.ReleaseSendBudget(length);
+        }
+    }
+
+    private bool TryReserveSendBudget(int length)
+    {
+        lock (this._sendBudgetLock)
+        {
+            while (Volatile.Read(ref this._closed) == StateOpen &&
+                   this._queuedSendBytes > 0 &&
+                   this._queuedSendBytes + length > MaxQueuedSendBytes)
+            {
+                Monitor.Wait(this._sendBudgetLock);
+            }
+
+            if (Volatile.Read(ref this._closed) != StateOpen)
+            {
+                return false;
+            }
+
+            this._queuedSendBytes += length;
+            return true;
+        }
+    }
+
+    private void ReleaseSendBudget(int length)
+    {
+        lock (this._sendBudgetLock)
+        {
+            this._queuedSendBytes -= length;
+            Monitor.PulseAll(this._sendBudgetLock);
+        }
+    }
+
+    [SuppressMessage(
+        "Usage",
+        "VSTHRD002",
+        Justification = "Only reached under sustained backpressure when the bounded send channel is full.")]
+    private bool WriteToChannelBlocking(OutboundPacket packet)
+    {
+        var writer = this._sendChannel.Writer;
+        while (Volatile.Read(ref this._closed) == StateOpen)
+        {
+            if (writer.TryWrite(packet))
+            {
+                return true;
+            }
+
+            if (!writer.WaitToWriteAsync().AsTask().GetAwaiter().GetResult())
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    private void CompleteSendChannel()
+    {
+        this._sendChannel.Writer.TryComplete();
+        lock (this._sendBudgetLock)
+        {
+            Monitor.PulseAll(this._sendBudgetLock);
+        }
+    }
+
+    private async Task WriteLoopAsync()
+    {
+        var reader = this._sendChannel.Reader;
+        try
+        {
+            while (await reader.WaitToReadAsync().ConfigureAwait(false))
+            {
+                while (reader.TryRead(out var packet))
+                {
+                    await this.ProcessOutboundPacketAsync(packet).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Send loop failed on handle {this._handle}: {ex}");
+            this.DisconnectAfterFailure();
+        }
+        finally
+        {
+            while (reader.TryRead(out var leftover))
+            {
+                ArrayPool<byte>.Shared.Return(leftover.Buffer);
+                this.ReleaseSendBudget(leftover.Length);
+            }
+        }
+    }
+
+    private async ValueTask ProcessOutboundPacketAsync(OutboundPacket packet)
+    {
+        try
+        {
+            if (Volatile.Read(ref this._closed) != StateOpen)
+            {
+                return;
+            }
+
+            using (await this._connection.OutputLock.LockAsync().ConfigureAwait(false))
+            {
+                if (Volatile.Read(ref this._closed) != StateOpen)
+                {
+                    return;
+                }
+
+                var targetSpan = this._connection.Output.GetSpan(packet.Length)[..packet.Length];
+                packet.Buffer.AsSpan(0, packet.Length).CopyTo(targetSpan);
+                this._connection.Output.Advance(packet.Length);
+
+                var result = await this._connection.Output.FlushAsync().ConfigureAwait(false);
+                if (result.IsCanceled || result.IsCompleted)
+                {
+                    throw new IOException("Transport output is no longer available.");
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(packet.Buffer);
+            this.ReleaseSendBudget(packet.Length);
         }
     }
 
@@ -244,28 +434,10 @@ public sealed class ConnectionWrapper : IDisposable
         this._connection.Disconnected -= this.OnDisconnectedAsync;
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage(
-        "Usage",
-        "VSTHRD002",
-        Justification = "Native sends return only after ordered flush. The socket consumer runs independently.")]
-    private void FlushOutput()
-    {
-        var flush = this._connection.Output.FlushAsync();
-
-        // Avoid allocating a Task on the normal, synchronous socket-pipe fast path.
-        var result = flush.IsCompletedSuccessfully
-            ? flush.GetAwaiter().GetResult()
-            : flush.AsTask().GetAwaiter().GetResult();
-        if (result.IsCanceled || result.IsCompleted)
-        {
-            throw new IOException("Transport output is no longer available.");
-        }
-    }
-
     private unsafe ValueTask OnPacketReceivedAsync(ReadOnlySequence<byte> args)
     {
         Span<byte> header = stackalloc byte[3];
-        while (args.Length >= 2 && Volatile.Read(ref this._closed) == 0)
+        while (args.Length >= 2 && Volatile.Read(ref this._closed) == StateOpen)
         {
             // The pipeline owns this memory through the synchronous native callback.
             // A split header or payload is legal, including an empty first segment.
@@ -319,7 +491,7 @@ public sealed class ConnectionWrapper : IDisposable
     {
         lock (this._callbackGate)
         {
-            if (Volatile.Read(ref this._closed) != 0 || this._onPacketReceived == null)
+            if (Volatile.Read(ref this._closed) != StateOpen || this._onPacketReceived == null)
             {
                 return;
             }
@@ -344,5 +516,74 @@ public sealed class ConnectionWrapper : IDisposable
     {
         this.DisconnectAfterFailure();
         return ValueTask.CompletedTask;
+    }
+
+    private readonly record struct OutboundPacket(byte[] Buffer, int Length);
+
+    private sealed class PooledPacketPipeWriter : PipeWriter, IDisposable
+    {
+        private byte[]? _buffer;
+        private int _written;
+
+        public byte[]? DetachBuffer()
+        {
+            var detached = this._buffer;
+            this._buffer = null;
+            return detached;
+        }
+
+        public void Dispose()
+        {
+            if (this._buffer is not null)
+            {
+                ArrayPool<byte>.Shared.Return(this._buffer);
+                this._buffer = null;
+            }
+        }
+
+        public override void Advance(int bytes) => this._written += bytes;
+
+        public override void CancelPendingFlush()
+        {
+        }
+
+        public override void Complete(Exception? exception = null)
+        {
+        }
+
+        public override ValueTask<FlushResult> FlushAsync(CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(new FlushResult(false, false));
+
+        public override Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            this.EnsureCapacity(sizeHint);
+            return this._buffer.AsMemory(this._written);
+        }
+
+        public override Span<byte> GetSpan(int sizeHint = 0)
+        {
+            this.EnsureCapacity(sizeHint);
+            return this._buffer.AsSpan(this._written);
+        }
+
+        private void EnsureCapacity(int sizeHint)
+        {
+            var required = Math.Max(sizeHint, 1);
+            if (this._buffer is null)
+            {
+                this._buffer = ArrayPool<byte>.Shared.Rent(required);
+                return;
+            }
+
+            if (this._buffer.Length - this._written >= required)
+            {
+                return;
+            }
+
+            var grown = ArrayPool<byte>.Shared.Rent(Math.Max(this._buffer.Length * 2, this._written + required));
+            this._buffer.AsSpan(0, this._written).CopyTo(grown);
+            ArrayPool<byte>.Shared.Return(this._buffer);
+            this._buffer = grown;
+        }
     }
 }
