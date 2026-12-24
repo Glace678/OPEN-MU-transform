@@ -19,6 +19,8 @@
 #include "UIWindows.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Render/Textures/ZzzTexture.h"
+#include "Render/Textures/GlyphAtlas.h"
+#include "Render/Core/ImmediateRenderer.h"
 #include "Render/Core/RenderConfig.h"
 #include "Render/Core/BindState.h"
 #include "Render/RHI/RHI.h"
@@ -184,6 +186,8 @@ bool CUIRenderTextOriginal::Create(HDC hDC)
 }
 void CUIRenderTextOriginal::Release()
 {
+    Render::Text::SharedGlyphAtlas().Destroy();
+    Render::Text::InvalidateAtlasTextureCache();
     if (m_hFontDC != nullptr)
     {
         DeleteDC(m_hFontDC);
@@ -406,6 +410,190 @@ void CUIRenderTextOriginal::UploadText(float sx, float sy, int Width, int Height
     }
 }
 
+namespace
+{
+struct ClipRectPx
+{
+    float left{}, right{}, top{}, bottom{};
+    bool  Empty() const { return left >= right || top >= bottom; }
+};
+
+struct AlignedTextBox
+{
+    MU_POINTF boxPos{};
+    SIZEF     boxSize{};
+    SIZE      renderSize{};
+    float     tabX{};
+    float     offsetY{};
+    int       clipMovePx{};
+};
+
+void LayoutOrMeasureLabel(std::wstring_view label, std::wstring_view measured, Core::Text::LabelFont font,
+                          Core::Text::LabelLayout& outLayout)
+{
+    if (label.empty())
+    {
+        outLayout.glyphs.clear();
+        outLayout.widthPx    = Core::Text::MeasureLabel(measured, font);
+        outLayout.heightPx   = font.height;
+        outLayout.hasOverlap = false;
+        return;
+    }
+    Core::Text::LayoutLabel(label, font, outLayout);
+}
+
+AlignedTextBox ComputeAlignedTextBox(int posX, int posY, int boxWidth, int boxHeight, int sortMode,
+                                     std::wstring_view label, std::wstring_view measured,
+                                     Core::Text::LabelFont& font, Core::Text::LabelLayout& layout)
+{
+    SIZE           textSize{layout.widthPx, font.height};
+    AlignedTextBox out{};
+    out.boxPos     = {static_cast<float>(posX) * g_fScreenRate_x, static_cast<float>(posY) * g_fScreenRate_y};
+    out.boxSize    = {static_cast<float>(boxWidth) * g_fScreenRate_x, static_cast<float>(boxHeight) * g_fScreenRate_y};
+    out.renderSize = textSize;
+
+    if (out.boxSize.cx == 0)
+        out.boxSize.cx = static_cast<float>(textSize.cx);
+    if (out.boxSize.cy == 0)
+        out.boxSize.cy = static_cast<float>(textSize.cy);
+
+    if (sortMode == RT3_SORT_CENTER_FIT || sortMode == RT3_SORT_LEFT_FIT)
+    {
+        if (textSize.cx > out.boxSize.cx || textSize.cy > out.boxSize.cy)
+        {
+            font = Core::Text::FitLabel(measured, font, static_cast<int>(out.boxSize.cx),
+                                        static_cast<int>(out.boxSize.cy));
+            LayoutOrMeasureLabel(label, measured, font, layout);
+            textSize = {layout.widthPx, font.height};
+        }
+        out.renderSize = {std::min<LONG>(textSize.cx, LONG(out.boxSize.cx)), font.height};
+        out.tabX       = sortMode == RT3_SORT_LEFT_FIT ? 0.f : (out.boxSize.cx - out.renderSize.cx) * .5f;
+        out.offsetY    = (out.boxSize.cy - font.height) * .5f;
+        return out;
+    }
+
+    const bool center = sortMode == RT3_SORT_CENTER || sortMode == RT3_WRITE_CENTER;
+    const bool right  = sortMode == RT3_SORT_RIGHT || sortMode == RT3_WRITE_RIGHT_TO_LEFT;
+    const bool left   = sortMode == RT3_SORT_LEFT || sortMode == RT3_SORT_LEFT_CLIP;
+    if (center || right || left)
+    {
+        const float delta  = out.boxSize.cx - out.renderSize.cx;
+        const float factor = center ? .5f : 1.f;
+        if (delta < 0 && (center || right || sortMode == RT3_SORT_LEFT_CLIP))
+            out.clipMovePx = static_cast<int>(-delta * factor);
+        if (delta > 0 && (center || right))
+            out.tabX = delta * factor;
+        out.renderSize.cx = (std::min)(out.renderSize.cx, LONG(out.boxSize.cx));
+    }
+    if (sortMode == RT3_WRITE_RIGHT_TO_LEFT)
+        out.boxPos.x -= out.boxSize.cx;
+    if (sortMode == RT3_WRITE_CENTER)
+        out.boxPos.x -= out.boxSize.cx * .5f;
+    return out;
+}
+
+template <class QuadVec>
+bool ResolveAtlasQuadsPass(const Core::Text::LabelLayout& layout, Render::Text::GlyphAtlas& atlas, float x, float y,
+                           int clipPixels, const ClipRectPx& clip, int maxDimPx, QuadVec& outQuads)
+{
+    outQuads.clear();
+    for (const auto& g : layout.glyphs)
+    {
+        const float gx0 = x + static_cast<float>(g.x - clipPixels);
+        const float gy0 = y + static_cast<float>(g.y);
+        const float vx0 = std::max(gx0, clip.left);
+        const float vx1 = std::min(gx0 + static_cast<float>(g.width), clip.right);
+        const float vy0 = std::max(gy0, clip.top);
+        const float vy1 = std::min(gy0 + static_cast<float>(g.height), clip.bottom);
+        if (vx0 >= vx1 || vy0 >= vy1)
+            continue;
+        if (g.width > maxDimPx || g.height > maxDimPx)
+            return false;
+
+        const auto* slot = atlas.Acquire(g.key, g.width, g.height);
+        if (!slot)
+            return false;
+
+        const float invW = 1.f / static_cast<float>(atlas.WidthPx());
+        const float invH = 1.f / static_cast<float>(atlas.HeightPx());
+        outQuads.push_back({
+            vx0, vy0, vx1, vy1,
+            (static_cast<float>(slot->xPx) + (vx0 - gx0)) * invW,
+            (static_cast<float>(slot->yPx) + (vy0 - gy0)) * invH,
+            (static_cast<float>(slot->xPx) + (vx1 - gx0)) * invW,
+            (static_cast<float>(slot->yPx) + (vy1 - gy0)) * invH,
+        });
+    }
+    return true;
+}
+
+template <class QuadVec>
+void EmitAtlasQuads(RHI::TextureHandle texture, DWORD textColor, const QuadVec& quads)
+{
+    EnableAlphaBlend3();
+    Render::Text::BindAtlasTexture(texture);
+    IR::Begin(GL_QUADS);
+    IR::Color4ub(GetRed(textColor), GetGreen(textColor), GetBlue(textColor), GetAlpha(textColor));
+    const float windowHeightF = static_cast<float>(WindowHeight);
+    for (const auto& q : quads)
+    {
+        const float glY0 = windowHeightF - q.y0;
+        const float glY1 = windowHeightF - q.y1;
+        IR::TexCoord2f(q.u0, q.v0);
+        IR::Vertex2f(q.x0, glY0);
+        IR::TexCoord2f(q.u0, q.v1);
+        IR::Vertex2f(q.x0, glY1);
+        IR::TexCoord2f(q.u1, q.v1);
+        IR::Vertex2f(q.x1, glY1);
+        IR::TexCoord2f(q.u1, q.v0);
+        IR::Vertex2f(q.x1, glY0);
+    }
+    IR::End();
+}
+}  // namespace
+
+/// \brief Emit batched per-glyph quads from the persistent GPU atlas with exact pixel clipping.
+bool CUIRenderTextOriginal::RenderTextAtlas(const Core::Text::LabelLayout& layout, float x, float y, int widthPx,
+                                            int heightPx, int clipPixels)
+{
+    if (widthPx <= 0 || heightPx <= 0)
+        return true;
+    if (GetAlpha(m_dwTextColor) < 255u && layout.hasOverlap)
+        return false;
+
+    const ClipRectPx clip{
+        std::max(0.f, x),
+        std::min(static_cast<float>(WindowWidth), x + static_cast<float>(widthPx)),
+        std::max(0.f, y),
+        std::min(static_cast<float>(WindowHeight), y + static_cast<float>(heightPx)),
+    };
+    if (clip.Empty())
+        return true;
+
+    auto&               atlas         = Render::Text::SharedGlyphAtlas();
+    const std::uint64_t uploadsBefore = atlas.UploadCount();
+    const int           maxDimPx      = atlas.MaxGlyphDimPx();
+
+    for (int attempt = 0; attempt < 2; ++attempt)
+    {
+        const std::uint64_t resetsBefore = atlas.ResetCount();
+        if (!ResolveAtlasQuadsPass(layout, atlas, x, y, clipPixels, clip, maxDimPx, m_atlasQuadsScratch))
+            return false;
+        if (atlas.ResetCount() == resetsBefore)
+            break;
+        if (attempt == 1)
+            return false;
+    }
+
+    if (atlas.UploadCount() != uploadsBefore)
+        Render::Text::InvalidateAtlasTextureCache();
+    if (m_atlasQuadsScratch.empty())
+        return true;
+
+    EmitAtlasQuads(atlas.Texture(), m_dwTextColor, m_atlasQuadsScratch);
+    return true;
+}
+
 /// \brief Align a measured native pixel run and transfer its grayscale coverage to the framebuffer.
 void CUIRenderTextOriginal::RenderText(int iPos_x, int iPos_y, const wchar_t* pszText, int iBoxWidth /* = 0 */,
                                        int iBoxHeight /* = 0 */, int iSort /* = RT3_SORT_LEFT */,
@@ -417,72 +605,37 @@ void CUIRenderTextOriginal::RenderText(int iPos_x, int iPos_y, const wchar_t* ps
         return;
 
     const std::wstring_view label(pszText);
-    auto font = MuSelectedLabelFont(m_hFontDC);
-    const auto measured = label.empty() ? std::wstring_view(L"0") : label;
-    SIZE RealTextSize{Core::Text::MeasureLabel(measured, font), font.height};
+    auto                    font     = MuSelectedLabelFont(m_hFontDC);
+    const auto              measured = label.empty() ? std::wstring_view(L"0") : label;
+    LayoutOrMeasureLabel(label, measured, font, m_layoutScratch);
 
-    MU_POINTF RealBoxPos        = {(float)iPos_x * g_fScreenRate_x, (float)iPos_y * g_fScreenRate_y};
-    SIZEF     RealBoxSize       = {(float)iBoxWidth * g_fScreenRate_x, (float)iBoxHeight * g_fScreenRate_y};
-    SIZE      RealRenderingSize = {RealTextSize.cx, RealTextSize.cy};
-
-    if (RealBoxSize.cx == 0)
-        RealBoxSize.cx = RealTextSize.cx;
-    if (RealBoxSize.cy == 0)
-        RealBoxSize.cy = RealTextSize.cy;
-
-    float iTab        = 0;
-    int   iClipMove   = 0;
-    float textOffsetY = 0.f;
-
-    if (iSort == RT3_SORT_CENTER_FIT || iSort == RT3_SORT_LEFT_FIT)
-    {
-        if (RealTextSize.cx > RealBoxSize.cx || RealTextSize.cy > RealBoxSize.cy)
-        {
-            font = Core::Text::FitLabel(measured, font, int(RealBoxSize.cx), int(RealBoxSize.cy));
-            RealTextSize = {Core::Text::MeasureLabel(measured, font), font.height};
-        }
-        RealRenderingSize = {std::min<LONG>(RealTextSize.cx, LONG(RealBoxSize.cx)), font.height};
-        iTab = iSort == RT3_SORT_LEFT_FIT ? 0.f : (RealBoxSize.cx - RealRenderingSize.cx) * .5f;
-        textOffsetY = (RealBoxSize.cy - font.height) * .5f;
-    }
-    else
-    {
-        const bool center = iSort == RT3_SORT_CENTER || iSort == RT3_WRITE_CENTER;
-        const bool right = iSort == RT3_SORT_RIGHT || iSort == RT3_WRITE_RIGHT_TO_LEFT;
-        const bool left = iSort == RT3_SORT_LEFT || iSort == RT3_SORT_LEFT_CLIP;
-        if (center || right || left)
-        {
-            const float delta = RealBoxSize.cx - RealRenderingSize.cx;
-            const float factor = center ? .5f : 1.f;
-            if (delta < 0 && (center || right || iSort == RT3_SORT_LEFT_CLIP))
-                iClipMove = static_cast<int>(-delta * factor);
-            if (delta > 0 && (center || right))
-                iTab = delta * factor;
-            RealRenderingSize.cx = (std::min)(RealRenderingSize.cx, LONG(RealBoxSize.cx));
-        }
-        if (iSort == RT3_WRITE_RIGHT_TO_LEFT)
-            RealBoxPos.x -= RealBoxSize.cx;
-        if (iSort == RT3_WRITE_CENTER)
-            RealBoxPos.x -= RealBoxSize.cx * .5f;
-    }
+    const auto box = ComputeAlignedTextBox(iPos_x, iPos_y, iBoxWidth, iBoxHeight, iSort, label, measured, font,
+                                           m_layoutScratch);
 
     if (m_dwBackColor != 0)
     {
         EnableAlphaTest();
         glColor4ub(GetRed(m_dwBackColor), GetGreen(m_dwBackColor), GetBlue(m_dwBackColor), GetAlpha(m_dwBackColor));
-        RenderColor(RealBoxPos.x / g_fScreenRate_x, RealBoxPos.y / g_fScreenRate_y, RealBoxSize.cx / g_fScreenRate_x,
-                    RealBoxSize.cy / g_fScreenRate_y);
+        RenderColor(box.boxPos.x / g_fScreenRate_x, box.boxPos.y / g_fScreenRate_y, box.boxSize.cx / g_fScreenRate_x,
+                    box.boxSize.cy / g_fScreenRate_y);
         EndRenderColor();
     }
 
-    EnsureFontAtlasHeight(font.height);
-    RenderTextSections(label, std::round(RealBoxPos.x + iTab), std::round(RealBoxPos.y + textOffsetY),
-                       RealRenderingSize.cx, font, iClipMove);
+    if (!label.empty() && label.front() != L'\n' && box.renderSize.cx > 0)
+    {
+        const float drawX = std::round(box.boxPos.x + box.tabX);
+        const float drawY = std::round(box.boxPos.y + box.offsetY);
+        if (!RenderTextAtlas(m_layoutScratch, drawX, drawY, box.renderSize.cx, font.height, box.clipMovePx))
+        {
+            EnsureFontAtlasHeight(font.height);
+            RenderTextSections(label, drawX, drawY, box.renderSize.cx, font, box.clipMovePx);
+        }
+    }
 
     if (lpTextSize)
     {
-        lpTextSize->cx = RealRenderingSize.cx / g_fScreenRate_x;
-        lpTextSize->cy = RealRenderingSize.cy / g_fScreenRate_y;
+        lpTextSize->cx = box.renderSize.cx / g_fScreenRate_x;
+        lpTextSize->cy = box.renderSize.cy / g_fScreenRate_y;
     }
 }
 

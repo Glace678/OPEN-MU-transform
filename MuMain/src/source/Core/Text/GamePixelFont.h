@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace mu::pixel
 {
@@ -47,4 +48,14 @@ void ApplyDigitStrip(const Atlas&, std::span<std::uint8_t> rgba, int width, int 
 int  Measure(const Atlas&, Region, std::wstring_view text, int height);
 void Paint(const Atlas&, Region, std::wstring_view text, int height, bool bold, Surface target, int x, int y, Color ink,
            Color paper);
+
+struct PositionedGlyph
+{
+    Glyph glyph{};
+    int   x{};
+    int   width{};
+};
+
+int  LayoutGlyphs(const Atlas&, Region, std::wstring_view text, int height, std::vector<PositionedGlyph>& out);
+bool RasterizeGlyph(Glyph glyph, int width, int height, bool bold, std::vector<std::uint8_t>& outAlpha);
 }  // namespace mu::pixel

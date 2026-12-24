@@ -6,7 +6,7 @@
 #include "Network/Server/WSclient.h"
 #include "GameLogic/Quests/QuestMng.h"
 #include "Core/Time/Timer.h"
-namespace Core::Text { struct LabelFont; }
+#include "Core/Text/OutlineText.h"
 
 #include <memory>
 #include <vector>
@@ -743,13 +743,23 @@ typedef std::multimap<int, RENDER_TEXT_DATA, std::less<int>> RTMap;
 
 class CUIRenderTextOriginal : public IUIRenderText
 {
+    struct ResolvedAtlasQuad
+    {
+        float x0{}, y0{}, x1{}, y1{};
+        float u0{}, v0{}, u1{}, v1{};
+    };
+
     void UploadAtlasRegion(int uploadWidth, int uploadHeight);
-    HDC               m_hFontDC;
-    HBITMAP           m_hBitmap;
-    BYTE*             m_pFontBuffer;
-    SIZE              m_fontBufferSize{};
-    DWORD             m_dwTextColor, m_dwBackColor;
-    std::vector<BYTE> m_tightUploadBuffer;
+    bool RenderTextAtlas(const Core::Text::LabelLayout& layout, float x, float y, int widthPx, int heightPx,
+                         int clipPixels);
+    HDC                            m_hFontDC;
+    HBITMAP                        m_hBitmap;
+    BYTE*                          m_pFontBuffer;
+    SIZE                           m_fontBufferSize{};
+    DWORD                          m_dwTextColor, m_dwBackColor;
+    std::vector<BYTE>              m_tightUploadBuffer;
+    Core::Text::LabelLayout        m_layoutScratch;
+    std::vector<ResolvedAtlasQuad> m_atlasQuadsScratch;
 
 public:
     CUIRenderTextOriginal();

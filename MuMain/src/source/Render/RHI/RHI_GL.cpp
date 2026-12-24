@@ -18,6 +18,7 @@
 #include "Render/Core/BindState.h"
 #include "Render/Core/GLProcAddress.h"
 #include "Render/Core/ImmediateRenderer.h"  // GLP-19 -- IR::Flush() before texture content changes          // BindVAO() / InvalidateVAOCache()
+#include "Render/Textures/GlyphAtlas.h"     // Persistent GPU glyph atlas lifecycle hooks
 #include "Core/Utilities/FrameProfiler.h"
 #include "Core/Platform/PlatformDetect.h"
 #include "Core/Utilities/Log/ErrorReport.h"
@@ -196,6 +197,7 @@ bool Init(void* /*nativeWindowHandle*/, int width, int height)
 void Shutdown()
 {
     IR::Destroy();  // Drop deferred draws and release device-owned streaming buffers before the context disappears.
+    Render::Text::SharedGlyphAtlas().Destroy();
     DestroyLayoutArrays();
     DestroyAllUboRings();  // GLP-09 -- release the persistent-mapped ring buffers, if any exist.
     // GL context teardown stays in Winmain.cpp (SDL_GL_DeleteContext) until
@@ -207,6 +209,7 @@ void Shutdown()
 
 void BeginFrame()
 {
+    Render::Text::SharedGlyphAtlas().BeginFrame();
     // GLP-09: advance each active UBO ring's segment once per frame, fencing the segment just
     // finished and waiting on the segment about to be reused (see AdvanceUboRings() below for
     // why this is anchored to BeginFrame() rather than EndFrame() -- the short version is that
