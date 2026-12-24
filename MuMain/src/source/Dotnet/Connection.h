@@ -13,6 +13,8 @@
 #include <atomic>
 #include <cwchar>
 
+#include "ClientLibraryResolver.h"
+
 #ifdef _WIN32
 #include "Core/Platform/WinCompat.h"
 #define symLoad(handle, name) ((handle) ? ::GetProcAddress((handle), (name)) : nullptr)
@@ -20,9 +22,10 @@
 #include "dlfcn.h"
 #include <array>
 #include <string>
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
 #include <vector>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#include <mach-o/dyld.h>
 #else
 #include <unistd.h>
 #endif
@@ -32,12 +35,43 @@
 #ifdef _WIN32
 inline constexpr char MUniqueClientLibraryFileName[] = "MUnique.Client.Library.dll";
 #elif defined(__APPLE__)
+#if TARGET_OS_IPHONE
+inline constexpr char MUniqueClientLibraryFileName[] = "libMUnique.Client.Library.dylib";
+#else
 inline constexpr char MUniqueClientLibraryFileName[] = "MUnique.Client.Library.dylib";
+#endif
 #elif defined(__ANDROID__) || defined(__OHOS__)
 inline constexpr char MUniqueClientLibraryFileName[] = "libMUnique.Client.Library.so";
 #else
 inline constexpr char MUniqueClientLibraryFileName[] = "MUnique.Client.Library.so";
 #endif
+
+namespace DotNetBridge
+{
+constexpr ClientLibraryPlatform CurrentClientLibraryPlatform() noexcept
+{
+#ifdef _WIN32
+    return ClientLibraryPlatform::Windows;
+#elif defined(__APPLE__)
+#if TARGET_OS_IPHONE
+    return ClientLibraryPlatform::iOS;
+#else
+    return ClientLibraryPlatform::macOS;
+#endif
+#elif defined(__ANDROID__)
+    return ClientLibraryPlatform::Android;
+#elif defined(__OHOS__)
+    return ClientLibraryPlatform::HarmonyOS;
+#else
+    return ClientLibraryPlatform::Linux;
+#endif
+}
+
+static_assert(
+    std::string_view(MUniqueClientLibraryFileName) ==
+        GetClientLibraryFileName(CurrentClientLibraryPlatform()),
+    "MUniqueClientLibraryFileName must stay in sync with ClientLibraryResolver");
+}  // namespace DotNetBridge
 
 // Construct-on-first-use: the library handle is loaded lazily on first access.
 // The inline dotnet_* symbol globals (defined in other translation units) load
@@ -84,17 +118,16 @@ inline void* get_munique_client_library_handle()
         const std::string executablePath =
             length > 0 ? std::string(executableBuffer.data(), static_cast<size_t>(length)) : std::string();
 #endif
-        const std::string::size_type slash = executablePath.find_last_of('/');
-        if (slash != std::string::npos)
+        const auto candidates = DotNetBridge::BuildClientLibraryCandidates(
+            DotNetBridge::CurrentClientLibraryPlatform(), executablePath);
+        for (const std::string& candidate : candidates)
         {
-            std::string libraryPath = executablePath.substr(0, slash + 1);
-            libraryPath += MUniqueClientLibraryFileName;
-            if (void* loadedLibrary = dlopen(libraryPath.c_str(), RTLD_LAZY))
+            if (void* loadedLibrary = dlopen(candidate.c_str(), RTLD_LAZY))
             {
                 return loadedLibrary;
             }
         }
-        return dlopen(MUniqueClientLibraryFileName, RTLD_LAZY);
+        return nullptr;
     }();
     return handle;
 }

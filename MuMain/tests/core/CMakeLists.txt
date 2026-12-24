@@ -157,3 +157,13 @@ mu_add_test(
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/CpuUsageRecorder.cpp
     LINK_LIBS Threads::Threads
 )
+
+find_package(ZLIB QUIET)
+if(ZLIB_FOUND)
+    mu_add_test(
+        NAME core_zip_data_bootstrap_tests
+        SOURCES ZipDataBootstrapTests.cpp
+                ${CMAKE_SOURCE_DIR}/src/source/App/Platform/iOS/ZipDataBootstrap.cpp
+        LINK_LIBS ZLIB::ZLIB
+    )
+endif()
