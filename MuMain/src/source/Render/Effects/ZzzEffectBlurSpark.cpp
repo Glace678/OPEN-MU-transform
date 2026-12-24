@@ -12,6 +12,8 @@
 #include "Render/Terrain/ZzzLodTerrain.h"
 #include "Render/Textures/ZzzTexture.h"
 #include "Engine/AI/ZzzAI.h"
+#include "ActiveSlots.h"
+#include "JointTrail.h"
 #include "ZzzEffect.h"
 #include "Audio/DSPlaySound.h"
 #include "Network/Server/WSclient.h"
@@ -50,16 +52,17 @@ struct Blur
 
 struct ObjectBlur
 {
-    bool    Live     = false;
-    int     Type     = 0;
-    float   LifeTime = 0.f;  // aged in reference frames (fps-independent trail duration)
-    OBJECT* Owner    = nullptr;
-    int     Number   = 0;
-    vec3_t  Light{};
-    int     LimitLifeTime = 0;
-    std::array<vec3_t, MAX_OBJECT_BLUR_TAILS> P1{};
-    std::array<vec3_t, MAX_OBJECT_BLUR_TAILS> P2{};
-    int                                       SubType = 0;
+    bool                                                    Live     = false;
+    int                                                     Type     = 0;
+    float                                                   LifeTime = 0.f;  // aged in reference frames (fps-independent trail duration)
+    OBJECT*                                                 Owner    = nullptr;
+    int                                                     Number   = 0;
+    vec3_t                                                  Light{};
+    int                                                     LimitLifeTime = 0;
+    Render::Effects::JointTrail::Ring<MAX_OBJECT_BLUR_TAILS> Ring{};
+    std::array<vec3_t, MAX_OBJECT_BLUR_TAILS>               P1{};
+    std::array<vec3_t, MAX_OBJECT_BLUR_TAILS>               P2{};
+    int                                                     SubType = 0;
 };
 
 struct physics_vertex
@@ -89,8 +92,44 @@ struct physics_boundbox
 
 std::array<Blur, MAX_BLURS>                                    g_blurs{};
 std::array<ObjectBlur, MAX_OBJECT_BLURS>                       g_objectBlurs{};
+Render::Effects::ActiveSlots<MAX_OBJECT_BLURS>                 g_objectBlurSlots{};
 std::array<physics_vertex, FLAG_HEIGHT * FLAG_WIDTH>           g_flagVertices{};
 std::array<physics_face, (FLAG_HEIGHT - 1) * (FLAG_WIDTH - 1)> g_flagFaces{};
+
+bool HasObjectBlurDiscontinuity(const ObjectBlur& blur, int currentIdx, int nextIdx)
+{
+    if (blur.SubType != 113 && blur.SubType != 114)
+    {
+        return false;
+    }
+    constexpr float kMaxSegmentDelta = 300.f;
+    const auto&     p1Current        = blur.P1[currentIdx];
+    const auto&     p1Next           = blur.P1[nextIdx];
+    const auto&     p2Next           = blur.P2[nextIdx];
+    return std::fabs(p1Current[0] - p1Next[0]) > kMaxSegmentDelta ||
+           std::fabs(p1Current[1] - p1Next[1]) > kMaxSegmentDelta ||
+           std::fabs(p1Current[2] - p1Next[2]) > kMaxSegmentDelta ||
+           std::fabs(p1Current[0] - p2Next[0]) > kMaxSegmentDelta ||
+           std::fabs(p1Current[1] - p2Next[1]) > kMaxSegmentDelta ||
+           std::fabs(p1Current[2] - p2Next[2]) > kMaxSegmentDelta;
+}
+
+int ResolveObjectBlurTexture(int type)
+{
+    if (type == 3)
+    {
+        return BITMAP_BLUR2;
+    }
+    if (type == 4)
+    {
+        return BITMAP_BLUR;
+    }
+    if (type == 5)
+    {
+        return BITMAP_LAVA;
+    }
+    return BITMAP_BLUR + type;
+}
 
 }  // namespace
 
@@ -259,9 +298,9 @@ void RenderBlurs()
 
 void ClearAllObjectBlurs()
 {
-    for (auto& blur : g_objectBlurs)
+    for (int slot : g_objectBlurSlots.Visit(g_objectBlurs.data()))
     {
-        blur.Live = false;
+        g_objectBlurs[slot].Live = false;
     }
 }
 
@@ -270,69 +309,61 @@ void AddObjectBlur(ObjectBlur* b, vec3_t p1, vec3_t p2, vec3_t Light, int Type)
     b->Type = Type;
     VectorCopy(Light, b->Light);
 
-    for (int i = b->Number - 1; i >= 0; --i)
-    {
-        VectorCopy(b->P1[i], b->P1[i + 1]);
-        VectorCopy(b->P2[i], b->P2[i + 1]);
-    }
-    VectorCopy(p1, b->P1[0]);
-    VectorCopy(p2, b->P2[0]);
-    b->Number = std::min<int>(b->Number + 1, MAX_OBJECT_BLUR_TAILS - 1);
+    b->Ring.Push(b->Number, MAX_OBJECT_BLUR_TAILS);
+    const int head = b->Ring.Index(0);
+    VectorCopy(p1, b->P1[head]);
+    VectorCopy(p2, b->P2[head]);
 }
 
 void CreateObjectBlur(OBJECT* Owner, vec3_t p1, vec3_t p2, vec3_t Light, int Type, bool Short, int SubType,
                       int iLimitLifeTime)
 {
-    ObjectBlur* freeBlur = nullptr;
-    for (auto& blur : g_objectBlurs)
+    for (int slot : g_objectBlurSlots.Visit(g_objectBlurs.data()))
     {
-        if (blur.Live)
+        auto& blur = g_objectBlurs[slot];
+        if (blur.Owner != Owner)
         {
-            if (blur.Owner == Owner)
-            {
-                if (SubType > 0 && blur.SubType != SubType)
-                {
-                    continue;
-                }
-                AddObjectBlur(&blur, p1, p2, Light, Type);
-                return;
-            }
+            continue;
         }
-        else if (freeBlur == nullptr)
+        if (SubType > 0 && blur.SubType != SubType)
         {
-            freeBlur = &blur;
+            continue;
         }
+        AddObjectBlur(&blur, p1, p2, Light, Type);
+        return;
     }
 
-    if (freeBlur != nullptr)
+    const int slot = g_objectBlurSlots.Acquire(g_objectBlurs.data(), WorldTime);
+    if (slot < 0)
     {
-        freeBlur->Live   = true;
-        freeBlur->Owner  = Owner;
-        freeBlur->Number = 0;
-        if (iLimitLifeTime > -1)
-        {
-            freeBlur->LifeTime      = iLimitLifeTime;
-            freeBlur->LimitLifeTime = iLimitLifeTime;
-        }
-        else
-        {
-            freeBlur->LimitLifeTime = Short ? 15 : MAX_OBJECT_BLUR_LIFETIME;
-            freeBlur->LifeTime      = freeBlur->LimitLifeTime;
-        }
-        freeBlur->SubType = SubType;
-
-        AddObjectBlur(freeBlur, p1, p2, Light, Type);
+        return;
     }
+
+    auto& blur  = g_objectBlurs[slot];
+    blur.Live   = true;
+    blur.Owner  = Owner;
+    blur.Number = 0;
+    blur.Ring.Reset();
+    if (iLimitLifeTime > -1)
+    {
+        blur.LifeTime      = static_cast<float>(iLimitLifeTime);
+        blur.LimitLifeTime = iLimitLifeTime;
+    }
+    else
+    {
+        blur.LimitLifeTime = Short ? 15 : MAX_OBJECT_BLUR_LIFETIME;
+        blur.LifeTime      = static_cast<float>(blur.LimitLifeTime);
+    }
+    blur.SubType = SubType;
+
+    AddObjectBlur(&blur, p1, p2, Light, Type);
 }
 
 void MoveObjectBlurs()
 {
-    for (auto& blur : g_objectBlurs)
+    for (int slot : g_objectBlurSlots.Visit(g_objectBlurs.data()))
     {
-        if (!blur.Live)
-        {
-            continue;
-        }
+        auto& blur = g_objectBlurs[slot];
 
         // Reference-frame lifetime; shed a tail segment at a constant ~25/sec so the
         // object motion-trail duration is fps-independent (rand_fps_check(1) passes
@@ -349,11 +380,14 @@ void MoveObjectBlurs()
         if (rand_fps_check(1))
         {
             blur.Number = std::max<int>(blur.Number - 1, 0);
-
-            for (int i = blur.Number - 1; i >= 0; --i)
+            if (blur.Number > 0)
             {
-                VectorCopy(blur.P1[i], blur.P1[i + 1]);
-                VectorCopy(blur.P2[i], blur.P2[i + 1]);
+                const int previousHead = blur.Ring.Index(0);
+                int       unusedNumber = blur.Number - 1;
+                blur.Ring.Push(unusedNumber, MAX_OBJECT_BLUR_TAILS);
+                const int newHead = blur.Ring.Index(0);
+                VectorCopy(blur.P1[previousHead], blur.P1[newHead]);
+                VectorCopy(blur.P2[previousHead], blur.P2[newHead]);
             }
         }
     }
@@ -361,87 +395,63 @@ void MoveObjectBlurs()
 
 void RenderObjectBlurs()
 {
-    int Type;
-    for (auto& blur : g_objectBlurs)
+    for (int slot : g_objectBlurSlots.Visit(g_objectBlurs.data()))
     {
-        if (!blur.Live)
+        auto&     blur     = g_objectBlurs[slot];
+        const int nTexture = ResolveObjectBlurTexture(blur.Type);
+
+        EnableAlphaBlend();
+
+        if (blur.Number < 2)
         {
             continue;
         }
 
-        Type         = blur.Type;
-        int nTexture = BITMAP_BLUR + Type;
-        if (Type == 3)
+        BindTexture(nTexture);
+        IR::Begin(GL_QUADS);
+        for (int j = 0; j < blur.Number - 1; j++)
         {
-            nTexture = BITMAP_BLUR2;
-        }
-        else if (Type == 4)
-        {
-            nTexture = BITMAP_BLUR;
-        }
-        else if (Type == 5)
-        {
-            nTexture = BITMAP_LAVA;
-        }
-
-        EnableAlphaBlend();
-
-        if (Type > 2)
-        {
-            Type = Type - 3;
-        }
-        if (blur.Number >= 2)
-        {
-            BindTexture(nTexture);
-            for (int j = 0; j < blur.Number - 1; j++)
+            const int currentIdx = blur.Ring.Index(j);
+            const int nextIdx    = blur.Ring.Index(j + 1);
+            if (HasObjectBlurDiscontinuity(blur, currentIdx, nextIdx))
             {
-                const float Data = 300.f;
-                if (blur.SubType == 113 || blur.SubType == 114)
-                {
-                    if (std::fabs(blur.P1[j][0] - blur.P1[j + 1][0]) > Data ||
-                        std::fabs(blur.P1[j][1] - blur.P1[j + 1][1]) > Data ||
-                        std::fabs(blur.P1[j][2] - blur.P1[j + 1][2]) > Data ||
-                        std::fabs(blur.P1[j][0] - blur.P2[j + 1][0]) > Data ||
-                        std::fabs(blur.P1[j][1] - blur.P2[j + 1][1]) > Data ||
-                        std::fabs(blur.P1[j][2] - blur.P2[j + 1][2]) > Data)
-                    {
-                        continue;
-                    }
-                }
-
-                IR::Begin(GL_TRIANGLE_FAN);
-                float Light = (blur.Number - j) / static_cast<float>(blur.Number);
-                float TexU  = (j) / static_cast<float>(blur.Number);
-                IR::Color3f(blur.Light[0] * Light, blur.Light[1] * Light, blur.Light[2] * Light);
-                IR::TexCoord2f(TexU, 1.f);
-                IR::Vertex3fv(blur.P1[j]);
-                IR::TexCoord2f(TexU, 0.f);
-                IR::Vertex3fv(blur.P2[j]);
-                Light = (blur.Number - (j + 1)) / static_cast<float>(blur.Number);
-                IR::Color3f(blur.Light[0] * Light, blur.Light[1] * Light, blur.Light[2] * Light);
-                TexU = (j + 1) / static_cast<float>(blur.Number);
-                IR::TexCoord2f(TexU, 0.f);
-                IR::Vertex3fv(blur.P2[j + 1]);
-                IR::TexCoord2f(TexU, 1.f);
-                IR::Vertex3fv(blur.P1[j + 1]);
-                IR::End();
+                continue;
             }
+
+            const float lightStart = (blur.Number - j) / static_cast<float>(blur.Number);
+            const float texUStart  = j / static_cast<float>(blur.Number);
+            IR::Color3f(blur.Light[0] * lightStart, blur.Light[1] * lightStart, blur.Light[2] * lightStart);
+            IR::TexCoord2f(texUStart, 1.f);
+            IR::Vertex3fv(blur.P1[currentIdx]);
+            IR::TexCoord2f(texUStart, 0.f);
+            IR::Vertex3fv(blur.P2[currentIdx]);
+
+            const float lightEnd = (blur.Number - (j + 1)) / static_cast<float>(blur.Number);
+            const float texUEnd  = (j + 1) / static_cast<float>(blur.Number);
+            IR::Color3f(blur.Light[0] * lightEnd, blur.Light[1] * lightEnd, blur.Light[2] * lightEnd);
+            IR::TexCoord2f(texUEnd, 0.f);
+            IR::Vertex3fv(blur.P2[nextIdx]);
+            IR::TexCoord2f(texUEnd, 1.f);
+            IR::Vertex3fv(blur.P1[nextIdx]);
         }
+        IR::End();
     }
 }
 
 void RemoveObjectBlurs(OBJECT* Owner, int SubType)
 {
-    for (auto& blur : g_objectBlurs)
+    for (int slot : g_objectBlurSlots.Visit(g_objectBlurs.data()))
     {
-        if (blur.Live && blur.Owner == Owner)
+        auto& blur = g_objectBlurs[slot];
+        if (blur.Owner != Owner)
         {
-            if (SubType > 0 && blur.SubType != SubType)
-            {
-                continue;
-            }
-            blur.Live = false;
+            continue;
         }
+        if (SubType > 0 && blur.SubType != SubType)
+        {
+            continue;
+        }
+        blur.Live = false;
     }
 }
 
