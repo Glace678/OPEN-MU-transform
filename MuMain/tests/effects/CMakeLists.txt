@@ -25,6 +25,20 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
         "LINKER:--wrap=_ZNK8SEASON3B12CNewUISystem21GetUI_NewOptionWindowEv")
     add_test(NAME test_ground_effect_simulation COMMAND test_ground_effect_simulation)
 
+    add_executable(test_object_blur ObjectBlurTests.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(test_object_blur PRIVATE MuClient::MuClient)
+    target_link_options(test_object_blur PRIVATE
+        "LINKER:--wrap=_Z16EnableAlphaBlendv"
+        "LINKER:--wrap=_Z11BindTexturei"
+        "LINKER:--wrap=_ZN2IR5BeginEj"
+        "LINKER:--wrap=_ZN2IR3EndEv"
+        "LINKER:--wrap=_ZN2IR7Color3fEfff"
+        "LINKER:--wrap=_ZN2IR10TexCoord2fEff"
+        "LINKER:--wrap=_ZN2IR9Vertex3fvEPKf"
+        "LINKER:--wrap=_ZNK8SEASON3B12CNewUISystem21GetUI_NewOptionWindowEv")
+    add_test(NAME test_object_blur COMMAND test_object_blur)
+
     add_executable(test_effects_render_purity
         EffectRenderContract.cpp EffectTimeline.cpp EffectSyntheticModel.cpp EffectHeadlessFrame.cpp
         "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
@@ -54,7 +68,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
         "LINKER:--wrap=_ZNK8SEASON3B12CNewUISystem21GetUI_NewOptionWindowEv")
     add_test(NAME test_effects_owner_lease_lifetime COMMAND test_effects_owner_lease_lifetime)
     set_tests_properties(test_effects_owner_lease_lifetime test_effects_render_purity test_effects_offscreen_frame
-        test_effects_refresh_lockstep test_ground_effect_simulation PROPERTIES ENVIRONMENT_MODIFICATION
+        test_effects_refresh_lockstep test_ground_effect_simulation test_object_blur PROPERTIES ENVIRONMENT_MODIFICATION
         "LD_LIBRARY_PATH=path_list_prepend:${CMAKE_BINARY_DIR}/src/$<CONFIG>")
 endif()
 
