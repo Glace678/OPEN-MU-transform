@@ -9,6 +9,7 @@
 #include "Network/Server/SoloItemSheet.h"
 #include "stdafx.h"
 #include "Engine/Object/InventoryItemIdentity.h"
+#include "Engine/Object/AfterImageAndLabelCache.h"
 #include "Core/Platform/GameTextDC.h"
 #include "Core/Platform/BundledFonts.h"
 #include "UI/Items/TooltipRows.h"
@@ -2546,6 +2547,11 @@ void PruneGroundItemLabelCache(DWORD currentTick)
             g_groundItemLabelCache.erase(cacheEntryIterators[i]);
         }
     }
+}
+
+void ClearGroundItemLabelCache()
+{
+    WorldObject::ClearLabelTextureCache(g_groundItemLabelCache, DeleteGroundItemLabelTexture);
 }
 
 static bool LabelGroundOrbAndGem(OBJECT* o, int ItemLevel, GroundItemLabelDescriptor& descriptor)

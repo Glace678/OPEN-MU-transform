@@ -5419,5 +5419,6 @@ void ReleaseMainData()
     DeleteNpcs();
     DeleteMonsters();
     ClearItems();
+    ClearGroundItemLabelCache();
     ClearCharacters();
 }
