@@ -36,7 +36,7 @@ namespace Core::Platform
 
 #ifdef _WIN32
 
-std::wstring GetOSVersionString()
+const std::wstring& GetOSVersionString()
 {
     static const std::wstring osVersion = []() -> std::wstring {
         // GetVersionEx is intercepted by the application-compatibility manifest
@@ -72,7 +72,7 @@ std::wstring GetOSDistroName()
 
 #elif defined(__ANDROID__)
 
-std::wstring GetOSVersionString()
+const std::wstring& GetOSVersionString()
 {
     static const std::wstring osVersion = []() -> std::wstring {
         // ro.build.version.release is the user-facing release string, e.g. "14".
@@ -93,7 +93,7 @@ std::wstring GetOSDistroName()
 
 #elif defined(__APPLE__)
 
-std::wstring GetOSVersionString()
+const std::wstring& GetOSVersionString()
 {
     static const std::wstring osVersion = []() -> std::wstring {
 #if TARGET_OS_IPHONE
@@ -123,7 +123,7 @@ std::wstring GetOSDistroName()
 
 #elif defined(__OHOS__)  // ---- HarmonyOS / OpenHarmony ---------------------
 
-std::wstring GetOSVersionString()
+const std::wstring& GetOSVersionString()
 {
     static const std::wstring osVersion = []() -> std::wstring {
         utsname            uts{};
@@ -182,7 +182,7 @@ std::wstring GetOSDistroName()
     return distro;
 }
 
-std::wstring GetOSVersionString()
+const std::wstring& GetOSVersionString()
 {
     static const std::wstring osVersion = []() -> std::wstring {
         utsname uts{};
