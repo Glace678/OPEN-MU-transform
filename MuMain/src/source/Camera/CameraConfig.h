@@ -17,6 +17,30 @@ inline float HFovToVFov(float hFovDeg, float /*aspectRatio*/)
     return vHalfRad * 2.0f * 180.0f / PI;
 }
 
+/// Compute aspect ratio (width / height) while guarding against zero, negative,
+/// or non-finite dimensions (e.g. minimized or uninitialized windows). Falls back
+/// to the 4:3 reference aspect so projection and frustum math never produce NaN/Inf.
+inline float SafeAspectRatio(float widthPx, float heightPx)
+{
+    constexpr float kFallbackAspectRatio = 4.0f / 3.0f;
+    if (!std::isfinite(widthPx) || !std::isfinite(heightPx) || widthPx <= 0.0f || heightPx <= 0.0f)
+    {
+        return kFallbackAspectRatio;
+    }
+    return widthPx / heightPx;
+}
+
+inline float SafeAspectRatio(unsigned int widthPx, unsigned int heightPx)
+{
+    return SafeAspectRatio(static_cast<float>(widthPx), static_cast<float>(heightPx));
+}
+
+/// Effective far plane used by both frustum building and frustum cache validation.
+inline float ComputeEffectiveFarPlane(float stateViewFar, float configFarPlane)
+{
+    return (stateViewFar > configFarPlane) ? stateViewFar : configFarPlane;
+}
+
 /**
  * @brief Rendering distance multiplier applied to camera far plane
  *

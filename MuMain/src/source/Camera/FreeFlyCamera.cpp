@@ -234,7 +234,7 @@ void FreeFlyCamera::ComputeCameraTransform()
     m_State.ViewFar        = m_Config.farPlane;
     {
         extern unsigned int WindowWidth, WindowHeight;
-        float               aspect = (float)WindowWidth / (float)WindowHeight;
+        float               aspect = SafeAspectRatio(WindowWidth, WindowHeight);
         m_State.FOV                = HFovToVFov(m_Config.hFov, aspect);
     }
 
@@ -257,7 +257,7 @@ void FreeFlyCamera::UpdateFrustum()
     VectorNormalize(worldUp);
 
     extern unsigned int WindowWidth, WindowHeight;
-    float               aspectRatio = (float)WindowWidth / (float)WindowHeight;
+    float               aspectRatio = SafeAspectRatio(WindowWidth, WindowHeight);
     float               vFov        = HFovToVFov(m_Config.hFov, aspectRatio);
 
     m_Frustum.BuildFromCamera(m_State.Position, forward, worldUp, vFov, aspectRatio, m_Config.nearPlane,

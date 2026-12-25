@@ -861,7 +861,7 @@ void OrbitalCamera::UpdateFrustum()
     }
     float viewportWidth  = (float)(refWidth * WindowWidth) / (float)REFERENCE_WIDTH;
     float viewportHeight = (float)(refHeight * WindowHeight) / (float)REFERENCE_HEIGHT;
-    float aspectRatio    = viewportWidth / viewportHeight;
+    float aspectRatio    = SafeAspectRatio(viewportWidth, viewportHeight);
 
     // Override was already applied at the top of this function (if enabled).
     float effectiveFarPlane         = m_Config.farPlane;
