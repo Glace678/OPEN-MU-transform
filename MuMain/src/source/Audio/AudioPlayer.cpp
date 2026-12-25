@@ -15,9 +15,10 @@ extern bool Destroy;
 
 namespace
 {
-MIX_Mixer*  g_Mixer        = nullptr;
-MIX_Track*  g_MusicTrack   = nullptr;
-MIX_Audio*  g_CurrentAudio = nullptr;
+MIX_Mixer*  g_Mixer              = nullptr;
+MIX_Track*  g_MusicTrack         = nullptr;
+MIX_Audio*  g_CurrentAudio       = nullptr;
+bool        g_IsAudioInitialized = false;
 std::string g_CurrentPath;
 
 bool IsReady()
@@ -33,6 +34,15 @@ void ReleaseCurrentAudio()
         g_CurrentAudio = nullptr;
     }
     g_CurrentPath.clear();
+}
+
+void StopAndClearCurrentTrack()
+{
+    MIX_StopTrack(g_MusicTrack, 0);
+    // Unbind before releasing: the track keeps a pointer to the audio
+    // even when stopped, and ReleaseCurrentAudio destroys it.
+    MIX_SetTrackAudio(g_MusicTrack, nullptr);
+    ReleaseCurrentAudio();
 }
 
 bool LoadAndStartMusic(const char* path)
@@ -111,11 +121,15 @@ void Initialize()
         return;
     }
 
+    g_IsAudioInitialized = true;
     SetMusicVolume(GameConfig::GetInstance().GetMusicVolume());
 }
 
 void Shutdown()
 {
+    if (!g_IsAudioInitialized)
+        return;
+
     // Order matters: the track holds a pointer to g_CurrentAudio, so the
     // track must be destroyed before its audio (otherwise we leave the
     // track briefly pointed at freed memory).  The mixer goes last since
@@ -134,6 +148,7 @@ void Shutdown()
         g_Mixer = nullptr;
     }
 
+    g_IsAudioInitialized = false;
     MIX_Quit();
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
 }
@@ -164,11 +179,13 @@ void StopMusic()
         return;
     if (!IsReady())
         return;
-    MIX_StopTrack(g_MusicTrack, 0);
+    StopAndClearCurrentTrack();
 }
 
 void StopMp3(const char* Name, BOOL bEnforce)
 {
+    if (Name == nullptr || Name[0] == '\0')
+        return;
     if (!m_MusicOnOff && !bEnforce)
         return;
     if (!IsReady())
@@ -178,16 +195,14 @@ void StopMp3(const char* Name, BOOL bEnforce)
 
     if (std::strcmp(Name, g_CurrentPath.c_str()) == 0)
     {
-        MIX_StopTrack(g_MusicTrack, 0);
-        // Unbind before releasing: the track keeps a pointer to the audio
-        // even when stopped, and ReleaseCurrentAudio destroys it.
-        MIX_SetTrackAudio(g_MusicTrack, nullptr);
-        ReleaseCurrentAudio();
+        StopAndClearCurrentTrack();
     }
 }
 
 void PlayMp3(const char* Name, BOOL bEnforce)
 {
+    if (Name == nullptr || Name[0] == '\0')
+        return;
     if (Destroy)
         return;
     if (!m_MusicOnOff && !bEnforce)
@@ -198,9 +213,9 @@ void PlayMp3(const char* Name, BOOL bEnforce)
     if (g_CurrentPath == Name)
         return;
 
-    // Stop the prior track before swapping (matches the original
-    // wzAudio WZAOPT_STOPBEFOREPLAY behavior).
-    MIX_StopTrack(g_MusicTrack, 0);
+    // Stop and clear the prior track before swapping (matches wzAudio
+    // WZAOPT_STOPBEFOREPLAY and prevents stale g_CurrentPath on load failure).
+    StopAndClearCurrentTrack();
 
     LoadAndStartMusic(Name);
 }
@@ -218,11 +233,16 @@ int GetMp3PlayPosition()
 {
     if (!IsReady() || !g_CurrentAudio)
         return 0;
-
-    const Sint64 duration = MIX_GetAudioDuration(g_CurrentAudio);
-    if (duration <= 0)
+    if (!MIX_TrackPlaying(g_MusicTrack))
         return 0;
 
-    const Sint64 position = MIX_GetTrackPlaybackPosition(g_MusicTrack);
-    return static_cast<int>((position * 100) / duration);
+    const Sint64 durationFrames = MIX_GetAudioDuration(g_CurrentAudio);
+    const Sint64 playbackFrames = MIX_GetTrackPlaybackPosition(g_MusicTrack);
+    if (durationFrames <= 0 || playbackFrames <= 0)
+        return 0;
+
+    const Sint64 playbackPercent = (playbackFrames * 100) / durationFrames;
+    if (playbackPercent > 100)
+        return 100;
+    return static_cast<int>(playbackPercent);
 }
