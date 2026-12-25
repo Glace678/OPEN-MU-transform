@@ -27,6 +27,18 @@ mu_add_test(
             ${MU_FONT_EMBED}
 )
 target_include_directories(core_ui_outline_fallback_tests PRIVATE "${MU_FONT_GEN}" "${CMAKE_SOURCE_DIR}/src/ThirdParty/stb")
+mu_add_test(
+    NAME core_glyph_atlas_tests
+    SOURCES GlyphAtlasTests.cpp
+            "${CMAKE_SOURCE_DIR}/src/source/Render/Textures/GlyphAtlas.cpp"
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Text/GamePixelFont.cpp"
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Text/OutlineText.cpp"
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/OutlinePackage.cpp"
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/BundledFonts.cpp"
+            ${MU_FONT_EMBED}
+)
+target_compile_definitions(core_glyph_atlas_tests PRIVATE MU_GLYPH_ATLAS_HEADLESS=1)
+target_include_directories(core_glyph_atlas_tests PRIVATE "${MU_FONT_GEN}" "${CMAKE_SOURCE_DIR}/src/ThirdParty/stb")
 if(HOST_PYTHON_EXECUTABLE)
     add_test(NAME core_all_locales_pixel_font_coverage
              COMMAND "${HOST_PYTHON_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/fonts/check_coverage.py")

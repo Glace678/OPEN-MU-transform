@@ -255,6 +255,53 @@ void draw(Cell& c, mu::pixel::Surface dst, std::int64_t x, std::int64_t y, mu::p
                 pixel[k] = static_cast<std::uint8_t>((pixel[k] * (255u - *mask) + ink[k] * *mask + 127u) / 255u);
     }
 }
+constexpr std::uint8_t PixelFallbackKind(bool bold, int glyphWidth)
+{
+    return static_cast<std::uint8_t>(1u | (bold ? 2u : 0u) | (glyphWidth == 16 ? 4u : 0u));
+}
+
+GlyphKey MakeOutlineKey(const Cell& c)
+{
+    return GlyphKey{reinterpret_cast<std::uintptr_t>(c.glyph.face), static_cast<std::uint32_t>(c.glyph.id),
+                    static_cast<std::uint16_t>(c.height), 0u};
+}
+
+GlyphKey MakePixelKey(mu::pixel::Glyph g, int scaledWidth, int height, bool bold)
+{
+    return GlyphKey{reinterpret_cast<std::uintptr_t>(g.rows), static_cast<std::uint32_t>(scaledWidth),
+                    static_cast<std::uint16_t>(height), PixelFallbackKind(bold, g.width)};
+}
+
+bool RectsOverlap(const PositionedGlyph& a, const PositionedGlyph& b)
+{
+    return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+bool HasAnyOverlap(const std::vector<PositionedGlyph>& glyphs)
+{
+    for (std::size_t i = 0; i < glyphs.size(); ++i)
+    {
+        if (glyphs[i].isMark)
+            return true;
+        for (std::size_t j = 0; j < i; ++j)
+            if (RectsOverlap(glyphs[j], glyphs[i]))
+                return true;
+    }
+    return false;
+}
+
+void AppendPixelFallback(std::wstring_view part, int originX, LabelFont font, Region region,
+                         std::vector<mu::pixel::PositionedGlyph>& scratch, std::vector<PositionedGlyph>& out)
+{
+    mu::pixel::LayoutGlyphs(mu::pixel::GameAtlas(), region, part, font.height, scratch);
+    for (const auto& pg : scratch)
+    {
+        if (pg.width <= 0 || font.height <= 0 || !pg.glyph.rows)
+            continue;
+        out.push_back(PositionedGlyph{MakePixelKey(pg.glyph, pg.width, font.height, font.bold), originX + pg.x, 0,
+                                      pg.width, font.height, pg.glyph.mark});
+    }
+}
 }
 bool HasOutline(char32_t cp, bool bold, Region region)
 {
@@ -268,6 +315,85 @@ int MeasureLabel(std::wstring_view text, LabelFont font)
         return mu::pixel::Measure(mu::pixel::GameAtlas(), region, text, font.height);
     const auto b = measure(text, font, region);
     return b.right - b.left;
+}
+void LayoutLabel(std::wstring_view text, LabelFont font, LabelLayout& outLayout)
+{
+    font.height          = std::clamp(font.height, 1, MaxCell);
+    outLayout.widthPx    = 0;
+    outLayout.heightPx   = font.height;
+    outLayout.boundsLeft = 0;
+    outLayout.hasOverlap = false;
+    outLayout.glyphs.clear();
+    if (text.empty())
+        return;
+
+    const auto region = mu::pixel::ActiveRegion();
+    std::vector<mu::pixel::PositionedGlyph> pixelScratch;
+    if (noOutlines(font.bold, region))
+    {
+        outLayout.widthPx = mu::pixel::LayoutGlyphs(mu::pixel::GameAtlas(), region, text, font.height, pixelScratch);
+        outLayout.glyphs.reserve(pixelScratch.size());
+        for (const auto& pg : pixelScratch)
+        {
+            if (pg.width <= 0 || !pg.glyph.rows)
+                continue;
+            outLayout.glyphs.push_back(PositionedGlyph{MakePixelKey(pg.glyph, pg.width, font.height, font.bold), pg.x,
+                                                       0, pg.width, font.height, pg.glyph.mark});
+        }
+        outLayout.hasOverlap = HasAnyOverlap(outLayout.glyphs);
+        return;
+    }
+
+    const auto bounds = layout(text, font, region, [&](Cell* c, int origin, std::wstring_view fallback) {
+        if (!c)
+        {
+            AppendPixelFallback(fallback, origin, font, region, pixelScratch, outLayout.glyphs);
+            return;
+        }
+        if (c->width <= 0 || c->rows <= 0)
+            return;
+        const bool isMark = c->advance == 0;
+        outLayout.glyphs.push_back(
+            PositionedGlyph{MakeOutlineKey(*c), origin + c->left, c->top, c->width, c->rows, isMark});
+    });
+    for (auto& g : outLayout.glyphs)
+        g.x -= bounds.left;
+    outLayout.boundsLeft = bounds.left;
+    outLayout.widthPx    = bounds.right - bounds.left;
+    outLayout.hasOverlap = HasAnyOverlap(outLayout.glyphs);
+}
+bool RasterizeGlyph(const GlyphKey& key, std::vector<std::uint8_t>& outCoverage, int& outWidth, int& outHeight)
+{
+    outCoverage.clear();
+    outWidth  = 0;
+    outHeight = 0;
+    if (!key.source || key.height == 0 || key.height > MaxCell)
+        return false;
+
+    if (key.kind == 0u)
+    {
+        const auto* face = reinterpret_cast<const Face*>(key.source);
+        if (!face->valid)
+            return false;
+        Cell& c = cell({face, static_cast<int>(key.id)}, static_cast<int>(key.height));
+        if (c.width <= 0 || c.rows <= 0)
+            return false;
+        rasterize(c);
+        outWidth  = c.width;
+        outHeight = c.rows;
+        outCoverage.assign(c.coverage.begin(), c.coverage.end());
+        return true;
+    }
+
+    const auto* rows       = reinterpret_cast<const std::uint8_t*>(key.source);
+    const bool  bold       = (key.kind & 2u) != 0u;
+    const int   glyphWidth = (key.kind & 4u) != 0u ? 16 : 8;
+    const int   scaledW    = static_cast<int>(key.id);
+    if (!mu::pixel::RasterizeGlyph({rows, glyphWidth, 0, false}, scaledW, key.height, bold, outCoverage))
+        return false;
+    outWidth  = scaledW;
+    outHeight = key.height;
+    return true;
 }
 LabelFont FitLabel(std::wstring_view text, LabelFont font, int maxWidth, int maxHeight)
 {

@@ -227,6 +227,23 @@ int Measure(const Atlas& a, Region r, std::wstring_view s, int height)
 {
     return layout(a, r, s, std::clamp(height, 1, 256), [](Glyph, int, int) {});
 }
+int LayoutGlyphs(const Atlas& a, Region r, std::wstring_view s, int height, std::vector<PositionedGlyph>& out)
+{
+    out.clear();
+    if (!a.valid())
+        return 0;
+    const int clampedHeight = std::clamp(height, 1, 256);
+    return layout(a, r, s, clampedHeight, [&](Glyph g, int localX, int w) { out.push_back({g, localX, w}); });
+}
+bool RasterizeGlyph(Glyph g, int width, int height, bool bold, std::vector<std::uint8_t>& outAlpha)
+{
+    const int clampedHeight = std::clamp(height, 1, 256);
+    if (!g.rows || width <= 0 || clampedHeight <= 0 || (g.width != 8 && g.width != 16))
+        return false;
+    const auto& cell = raster(g, width, clampedHeight, bold);
+    outAlpha.assign(cell.alpha.begin(), cell.alpha.end());
+    return true;
+}
 void Paint(const Atlas& a, Region r, std::wstring_view s, int height, bool bold, Surface dst, int x, int y, Color ink,
            Color paper)
 {
