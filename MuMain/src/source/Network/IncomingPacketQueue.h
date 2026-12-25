@@ -18,6 +18,9 @@ public:
     using Processor = void (*)(const std::uint8_t*, std::int32_t);
     static constexpr std::size_t Capacity = 1024;
     static constexpr std::size_t ByteLimit = 2u * 1024u * 1024u;
+    static constexpr std::size_t InlineBytes = 128;
+    static constexpr std::size_t MaxRetainedLargeBytes = 4096;
+    static constexpr std::size_t ReleaseSubBatch = 16;
 
     static IncomingPacketQueue& Instance();
 
@@ -37,5 +40,6 @@ private:
     std::mutex               m_mutex;
     std::condition_variable  m_space;
     std::shared_ptr<Session> m_current;
+    std::size_t              m_waitingProducers = 0;
 };
 }

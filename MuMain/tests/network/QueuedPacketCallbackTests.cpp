@@ -1,9 +1,61 @@
 #include "doctest.h"
 #include "Network/QueuedPacketCallbacks.h"
 #include <array>
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
 #include <future>
+#include <new>
 #include <thread>
 #include <vector>
+
+namespace
+{
+thread_local bool        g_trackAllocations = false;
+thread_local std::size_t g_allocationCount = 0;
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+#define TEST_NOINLINE __attribute__((noinline))
+#else
+#define TEST_NOINLINE
+#endif
+
+TEST_NOINLINE void* operator new(std::size_t size)
+{
+    if (g_trackAllocations)
+        ++g_allocationCount;
+    void* ptr = std::malloc(size == 0 ? 1 : size);
+    if (!ptr)
+        throw std::bad_alloc();
+    return ptr;
+}
+
+TEST_NOINLINE void* operator new[](std::size_t size)
+{
+    return ::operator new(size);
+}
+
+TEST_NOINLINE void operator delete(void* ptr) noexcept
+{
+    std::free(ptr);
+}
+
+TEST_NOINLINE void operator delete(void* ptr, std::size_t) noexcept
+{
+    ::operator delete(ptr);
+}
+
+TEST_NOINLINE void operator delete[](void* ptr) noexcept
+{
+    ::operator delete(ptr);
+}
+
+TEST_NOINLINE void operator delete[](void* ptr, std::size_t) noexcept
+{
+    ::operator delete(ptr);
+}
 
 namespace
 {
@@ -106,4 +158,83 @@ TEST_CASE("Interleaved callback connections preserve each connection's packet or
     std::array<std::uint8_t, 2> next{1, 1};
     for (const auto& [handle, byte] : delivered)
         CHECK(byte == next[handle == 13 ? 0 : 1]++);
+}
+
+TEST_CASE("Callback Drain releases slots incrementally so blocked producers wake mid-drain")
+{
+    using Queue = Network::QueuedPacketCallbacks;
+    Queue queue;
+
+    static std::atomic<bool> producerWoke{false};
+    static std::size_t       drainedCount = 0;
+    producerWoke.store(false, std::memory_order_release);
+    drainedCount = 0;
+
+    auto session = queue.Open(21, [](std::int32_t, const std::uint8_t*, std::int32_t) {
+        ++drainedCount;
+        if (drainedCount == Queue::ReleaseSubBatch + 1)
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
+            while (!producerWoke.load(std::memory_order_acquire) &&
+                   std::chrono::steady_clock::now() < deadline)
+            {
+                std::this_thread::yield();
+            }
+        }
+    });
+
+    std::uint8_t byte = 7;
+    for (std::size_t i = 0; i < Queue::Capacity; ++i)
+        queue.Push(session, &byte, 1);
+
+    auto blocked = std::async(std::launch::async, [&] {
+        queue.Push(session, &byte, 1);
+        producerWoke.store(true, std::memory_order_release);
+    });
+    CHECK(blocked.wait_for(std::chrono::milliseconds{5}) != std::future_status::ready);
+
+    const auto drained = queue.Drain(128, std::chrono::seconds{5});
+    CHECK(producerWoke.load(std::memory_order_acquire));
+    CHECK(drained == 128);
+    blocked.get();
+    queue.Close(session);
+}
+
+TEST_CASE("Callback Push performs zero heap allocations in steady state after slot buffers warm up")
+{
+    using Queue = Network::QueuedPacketCallbacks;
+    Queue queue;
+    auto  session = queue.Open(22, [](std::int32_t, const std::uint8_t* data, std::int32_t size) {
+        CHECK(data != nullptr);
+        CHECK(size > 0);
+    });
+
+    std::array<std::uint8_t, 512> largePayload{};
+    largePayload.fill(0x42);
+    std::array<std::uint8_t, 32> smallPayload{};
+    smallPayload.fill(0x24);
+
+    // Warm up every slot with a 512-byte retained overflow buffer.
+    for (std::size_t i = 0; i < Queue::Capacity; ++i)
+        queue.Push(session, largePayload.data(), static_cast<std::int32_t>(largePayload.size()));
+    while (queue.Drain(Queue::Capacity, std::chrono::seconds{1}) > 0)
+    {}
+
+    g_allocationCount = 0;
+    g_trackAllocations = true;
+    for (std::size_t round = 0; round < 2; ++round)
+    {
+        for (std::size_t i = 0; i < Queue::Capacity; ++i)
+        {
+            if (i % 2 == 0)
+                queue.Push(session, largePayload.data(), static_cast<std::int32_t>(largePayload.size()));
+            else
+                queue.Push(session, smallPayload.data(), static_cast<std::int32_t>(smallPayload.size()));
+        }
+        while (queue.Drain(Queue::Capacity, std::chrono::seconds{1}) > 0)
+        {}
+    }
+    g_trackAllocations = false;
+    CHECK(g_allocationCount == 0);
+    queue.Close(session);
 }
