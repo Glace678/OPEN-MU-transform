@@ -69,31 +69,49 @@ bool ExtensionIs(std::string_view suffix, std::string_view lower)
     return true;
 }
 
-struct Turbo
+struct TurboHandle
 {
-    explicit Turbo(tjhandle raw) : handle(raw) {}
-    Turbo(const Turbo&) = delete;
-    Turbo& operator=(const Turbo&) = delete;
-    ~Turbo()
+    tjhandle handle = nullptr;
+    TurboHandle() = default;
+    TurboHandle(const TurboHandle&) = delete;
+    TurboHandle& operator=(const TurboHandle&) = delete;
+    ~TurboHandle()
     {
         if (handle)
             tjDestroy(handle);
     }
-    tjhandle handle;
+    tjhandle get(tjhandle (*init)())
+    {
+        if (!handle)
+            handle = init();
+        return handle;
+    }
 };
+
+tjhandle ThreadDecompressor()
+{
+    thread_local TurboHandle decompressor;
+    return decompressor.get(&tjInitDecompress);
+}
+
+tjhandle ThreadCompressor()
+{
+    thread_local TurboHandle compressor;
+    return compressor.get(&tjInitCompress);
+}
 
 Image DecodeJpeg(std::span<const Byte> src)
 {
     if (src.size() <= 26 || src[24] != 0xff || src[25] != 0xd8 || src[26] != 0xff)
         throw std::runtime_error("OZJ JPEG must start at byte 24");
-    const Turbo tj(tjInitDecompress());
+    const tjhandle handle = ThreadDecompressor();
     const auto len = static_cast<unsigned long>(src.size() - 24);
     int w = 0, h = 0, sampling = 0, space = 0;
-    if (!tj.handle || tjDecompressHeader3(tj.handle, src.data() + 24, len, &w, &h, &sampling, &space) != 0
+    if (!handle || tjDecompressHeader3(handle, src.data() + 24, len, &w, &h, &sampling, &space) != 0
         || !ValidSize(w, h) || (space != TJCS_RGB && space != TJCS_YCbCr && space != TJCS_GRAY))
         throw std::runtime_error("invalid or over-budget RGB OZJ dimensions or color space");
     Image decoded{w, h, 3, Bytes(Offset(0, h, w, 3))};
-    if (tjDecompress2(tj.handle, src.data() + 24, len, decoded.pixels.data(), w, 0, h, TJPF_RGB, TJFLAG_FASTDCT) != 0)
+    if (tjDecompress2(handle, src.data() + 24, len, decoded.pixels.data(), w, 0, h, TJPF_RGB, TJFLAG_FASTDCT) != 0)
         throw std::runtime_error("truncated or invalid OZJ JPEG payload");
     return decoded;
 }
@@ -578,12 +596,12 @@ void ExtendTransparentRGB(Image& im, int radius)
 
 void EncodeJpeg(const Image& hd, std::span<const Byte> original, Bytes& bytes)
 {
-    const Turbo tj(tjInitCompress());
-    if (!tj.handle)
+    const tjhandle handle = ThreadCompressor();
+    if (!handle)
         throw std::runtime_error("unable to initialize the TurboJPEG encoder");
     Byte* raw = nullptr;
     unsigned long size = 0;
-    const auto status = tjCompress2(tj.handle, hd.pixels.data(), hd.width, 0, hd.height, TJPF_RGB,
+    const auto status = tjCompress2(handle, hd.pixels.data(), hd.width, 0, hd.height, TJPF_RGB,
                                     &raw, &size, TJSAMP_444, 96, 0);
     const std::unique_ptr<Byte, decltype(&tjFree)> jpeg(raw, &tjFree);
     if (status != 0 || !jpeg || size > MaxFile - 24)
