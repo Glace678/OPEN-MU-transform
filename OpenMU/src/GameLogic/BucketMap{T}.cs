@@ -1,4 +1,4 @@
-﻿// <copyright file="BucketMap{T}.cs" company="MUnique">
+// <copyright file="BucketMap{T}.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -13,6 +13,7 @@ using MUnique.OpenMU.Pathfinding;
 internal class BucketMap<T>
 {
     private const int DefaultListCapacity = 4;
+    private const int LinearDeduplicationLimit = 32;
 
     private readonly Bucket<T>[] _list;
 
@@ -86,14 +87,7 @@ internal class BucketMap<T>
     /// <returns>The items which are in range of the specified coordinate and range.</returns>
     public IEnumerable<ILocateable> GetInRange(Point point, int range)
     {
-        var result = new List<ILocateable>();
-        var buckets = this.GetBucketsInRange(point, range);
-        foreach (var bucket in buckets)
-        {
-            result.AddRange(bucket.OfType<ILocateable>().Where(obj => obj.IsInRange(point, range)));
-        }
-
-        return result;
+        return this.GetInRange<ILocateable>(point, range);
     }
 
     /// <summary>
@@ -115,6 +109,54 @@ internal class BucketMap<T>
                 yield return this._list[i + (j * this.SideLength)];
             }
         }
+    }
+
+    /// <summary>
+    /// Gets the items of the specified type which are in range of the specified coordinates and range.
+    /// </summary>
+    /// <typeparam name="TTarget">The requested object type.</typeparam>
+    /// <param name="point">The coordinates.</param>
+    /// <param name="range">The maximum range.</param>
+    /// <param name="filter">An optional additional predicate.</param>
+    /// <returns>The matching items in range of the specified coordinate and range.</returns>
+    internal List<TTarget> GetInRange<TTarget>(Point point, int range, Predicate<TTarget>? filter = null)
+        where TTarget : class, ILocateable
+    {
+        var result = new List<TTarget>();
+        if (range < 0 || this.SideLength <= 0)
+        {
+            return result;
+        }
+
+        int maxCoordinate = (this.SideLength - 1) * this.BucketSideLength;
+        int maxX = (int)Math.Min((long)point.X + range, maxCoordinate) / this.BucketSideLength;
+        int maxY = (int)Math.Min((long)point.Y + range, maxCoordinate) / this.BucketSideLength;
+        int minX = (int)Math.Max((long)point.X - range, 0) / this.BucketSideLength;
+        int minY = (int)Math.Max((long)point.Y - range, 0) / this.BucketSideLength;
+
+        if (minX == maxX && minY == maxY)
+        {
+            var singleSnapshot = this._list[minX + (minY * this.SideLength)].Snapshot();
+            AppendSingleBucketMatches(singleSnapshot, point, range, filter, result);
+            return result;
+        }
+
+        HashSet<TTarget>? seen = null;
+        for (int x = minX; x <= maxX; ++x)
+        {
+            for (int y = minY; y <= maxY; ++y)
+            {
+                var snapshot = this._list[x + (y * this.SideLength)].Snapshot();
+                if (snapshot.Length == 0)
+                {
+                    continue;
+                }
+
+                AppendMultiBucketMatches(snapshot, point, range, filter, result, ref seen);
+            }
+        }
+
+        return result;
     }
 
     internal TTarget? FindNearest<TTarget>(Point p, int range, Predicate<TTarget> eligible)
@@ -148,6 +190,100 @@ internal class BucketMap<T>
         }
 
         return best;
+    }
+
+    private static void AppendSingleBucketMatches<TTarget>(
+        T[] snapshot,
+        Point point,
+        int range,
+        Predicate<TTarget>? filter,
+        List<TTarget> result)
+        where TTarget : class, ILocateable
+    {
+        for (int i = 0; i < snapshot.Length; i++)
+        {
+            if (snapshot[i] is not TTarget target || !target.IsInRange(point, range))
+            {
+                continue;
+            }
+
+            if (filter is not null && !filter(target))
+            {
+                continue;
+            }
+
+            result.Add(target);
+        }
+    }
+
+    private static void AppendMultiBucketMatches<TTarget>(
+        T[] snapshot,
+        Point point,
+        int range,
+        Predicate<TTarget>? filter,
+        List<TTarget> result,
+        ref HashSet<TTarget>? seen)
+        where TTarget : class, ILocateable
+    {
+        int priorCount = result.Count;
+        for (int i = 0; i < snapshot.Length; i++)
+        {
+            if (snapshot[i] is not TTarget target || !target.IsInRange(point, range))
+            {
+                continue;
+            }
+
+            if (filter is not null && !filter(target))
+            {
+                continue;
+            }
+
+            if (IsDuplicateReference(result, priorCount, target, ref seen))
+            {
+                continue;
+            }
+
+            result.Add(target);
+        }
+    }
+
+    private static bool IsDuplicateReference<TTarget>(
+        List<TTarget> result,
+        int priorCount,
+        TTarget candidate,
+        ref HashSet<TTarget>? seen)
+        where TTarget : class
+    {
+        if (seen is not null)
+        {
+            return !seen.Add(candidate);
+        }
+
+        if (priorCount == 0)
+        {
+            return false;
+        }
+
+        if (priorCount > LinearDeduplicationLimit)
+        {
+            seen = new HashSet<TTarget>(result.Count + 1, ReferenceEqualityComparer.Instance);
+            for (int i = 0; i < result.Count; i++)
+            {
+                seen.Add(result[i]);
+            }
+
+            return !seen.Add(candidate);
+        }
+
+        for (int i = 0; i < priorCount; i++)
+        {
+            if (ReferenceEquals(result[i], candidate))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private int GetListIndex(Point point) => (point.X / this.BucketSideLength) + ((point.Y / this.BucketSideLength) * this.SideLength);
