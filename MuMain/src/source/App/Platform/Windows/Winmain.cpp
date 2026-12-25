@@ -3149,6 +3149,7 @@ void EnsureNvidiaDxgiSwapchainPresent(const wchar_t* exePath)
     }
 
     using InitFn        = int(__cdecl*)();
+    using UnloadFn      = int(__cdecl*)();
     using CreateSessFn  = int(__cdecl*)(void**);
     using DestroySessFn = int(__cdecl*)(void*);
     using LoadFn        = int(__cdecl*)(void*);
@@ -3161,6 +3162,7 @@ void EnsureNvidiaDxgiSwapchainPresent(const wchar_t* exePath)
     using SetSettingFn  = int(__cdecl*)(void*, void*, NvDrsSettingV1*);
 
     auto fnInit        = QueryNvProc<InitFn>(query, 0x0150E828u);
+    auto fnUnload      = QueryNvProc<UnloadFn>(query, 0xD22BDD7Eu);
     auto fnCreateSess  = QueryNvProc<CreateSessFn>(query, 0x0694D52Eu);
     auto fnDestroySess = QueryNvProc<DestroySessFn>(query, 0xDAD9CFF8u);
     auto fnLoad        = QueryNvProc<LoadFn>(query, 0x375DBD6Bu);
@@ -3244,6 +3246,8 @@ void EnsureNvidiaDxgiSwapchainPresent(const wchar_t* exePath)
             }
             fnDestroySess(hSession);
         }
+        if (fnUnload)
+            fnUnload();
     }
 
     FreeLibrary(nvapi);
@@ -3317,6 +3321,56 @@ static void InitializeGameTranslations()
     const std::string  uiLocale(uiLocaleW.begin(), uiLocaleW.end());
     I18N::SetLocale(uiLocale.c_str());
 }
+
+namespace
+{
+// Reverses WinMain startup stages on early failure exits so partial launches
+// do not leak resources or skip Windows 11 HDR fullscreen demotion.
+struct StartupCleanupGuard
+{
+    bool multiLanguageAllocated = false;
+    bool sdlVideoInitialized    = false;
+    bool gamepadInitialized     = false;
+    bool windowOrGlContextReady = false;
+    bool rhiInitialized         = false;
+    bool shadersAndUbosCreated  = false;
+    bool immediateRendererReady = false;
+    bool win32MessageHookActive = false;
+    bool editorCoreInitialized  = false;
+    bool dismissed              = false;
+
+    StartupCleanupGuard()                                      = default;
+    StartupCleanupGuard(const StartupCleanupGuard&)            = delete;
+    StartupCleanupGuard& operator=(const StartupCleanupGuard&) = delete;
+    void Dismiss() noexcept { dismissed = true; }
+
+    ~StartupCleanupGuard()
+    {
+        if (dismissed) return;
+#ifdef _EDITOR
+        if (editorCoreInitialized) g_MuEditorCore.Shutdown();
+#endif
+#ifdef _WIN32
+        if (win32MessageHookActive) SDL_SetWindowsMessageHook(nullptr, nullptr);
+#endif
+        if (immediateRendererReady) IR::Destroy();
+        if (shadersAndUbosCreated)
+        {
+            TerrainShader::Instance().Destroy();
+            BMDMeshShader::Instance().Destroy();
+            PassthroughShader::Instance().Destroy();
+            SceneUBO::Instance().Destroy();
+            GlobalUBO::Instance().Destroy();
+            CPlanarShadowShader::Instance().Shutdown();
+            CItemSpecularShader::Instance().Shutdown();
+        }
+        if (rhiInitialized) RHI::Shutdown();
+        if (windowOrGlContextReady || gamepadInitialized) KillGLWindow();
+        if (sdlVideoInitialized) SDL_Quit();
+        if (multiLanguageAllocated) SafeDelete(pMultiLanguage);
+    }
+};
+}  // namespace
 
 #ifdef _WIN32
 int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nCmdShow)
@@ -3449,7 +3503,9 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     g_fScreenRate_x = (float)WindowWidth / (float)REFERENCE_WIDTH;
     g_fScreenRate_y = (float)WindowHeight / (float)REFERENCE_HEIGHT;
 
-    pMultiLanguage = new CMultiLanguage(g_strSelectedML);
+    StartupCleanupGuard startupGuard;
+    pMultiLanguage                      = new CMultiLanguage(g_strSelectedML);
+    startupGuard.multiLanguageAllocated = true;
 
     if (g_iChatInputType == 1)
         ShowCursor(FALSE);
@@ -3482,12 +3538,12 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
         MessageBox(nullptr, L"Windows aplication error!", L"Aplication Error", MB_ICONERROR);
         return 0;
     }
+    startupGuard.sdlVideoInitialized = true;
 
-    if (!Core::Input::GamepadService::Instance().Initialize(GameConfig::GetInstance().GetGamepadSettings(),
-                                                            GameConfig::GetInstance().GetHapticSettings()))
-    {
+    startupGuard.gamepadInitialized = Core::Input::GamepadService::Instance().Initialize(
+        GameConfig::GetInstance().GetGamepadSettings(), GameConfig::GetInstance().GetHapticSettings());
+    if (!startupGuard.gamepadInitialized)
         g_ErrorReport.Write(L"> SDL gamepad init failed: %hs.\r\n", SDL_GetError());
-    }
 
     // DXP-08 Stage G: g_CoreProfile (config.ini [Render] CoreProfile, default 1 as of
     // Stage G) selects the context profile. Core became the default after the DXP-08a/
@@ -3600,11 +3656,11 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
         MessageBox(nullptr, L"Windows aplication error!", L"Aplication Error", MB_ICONERROR);
         return 0;
     }
+    startupGuard.windowOrGlContextReady = true;
 
     if (!ApplyInitialWindowMode())
     {
         g_ErrorReport.Write(L"> Initial borderless fullscreen setup failed: %hs.\r\n", SDL_GetError());
-        KillGLWindow();
         MessageBox(nullptr, L"Unable to configure the game window.", L"Window Error", MB_ICONERROR);
         return 0;
     }
@@ -3649,7 +3705,6 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     if (!g_sdlGLContext)
     {
         g_ErrorReport.Write(L"OpenGL Create Context Error.\r\n");
-        KillGLWindow();
         MessageBox(nullptr, I18N::Game::InstallTheLatestGraphicsCardDriver, L"OpenGL Create Context Error.",
                    MB_OK | MB_ICONEXCLAMATION);
         return FALSE;
@@ -3659,7 +3714,6 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     {
         g_ErrorReport.Write(L"OpenGL Make Current Error: %hs.\r\n", SDL_GetError());
         MessageBox(nullptr, L"Unable to activate the OpenGL context.", L"OpenGL Error", MB_OK | MB_ICONEXCLAMATION);
-        KillGLWindow();
         return FALSE;
     }
 
@@ -3679,13 +3733,13 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenMU graphics requirement",
                                      "This device does not provide the OpenGL ES 3.0 features required by OpenMU.",
                                      g_sdlWindow);
-            KillGLWindow();
             return FALSE;
         }
     }
 #endif
 
     RHI::Init(nullptr, static_cast<int>(WindowWidth), static_cast<int>(WindowHeight));
+    startupGuard.rhiInitialized = true;
 
 #if defined(_DEBUG) && ENABLE_GL_KHR_DEBUG_CALLBACK
     // DXP-08: register the KHR_debug callback now that a current context exists.
@@ -3731,6 +3785,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     PassthroughShader::Instance().Create();
     BMDMeshShader::Instance().Create();
     TerrainShader::Instance().Create();
+    startupGuard.shadersAndUbosCreated = true;
 
 #if defined(__ANDROID__) || defined(__OHOS__)
     if (!GlobalUBO::Instance().IsCreated() || !SceneUBO::Instance().IsCreated() ||
@@ -3741,14 +3796,12 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
         SDL_ShowSimpleMessageBox(
             SDL_MESSAGEBOX_ERROR, "OpenMU graphics error",
             "The OpenMU renderer could not start on this device. Check the game log for shader details.", g_sdlWindow);
-        ReleaseRendererSingletons();
-        RHI::Shutdown();
-        KillGLWindow();
         return FALSE;
     }
 #endif
 
     IR::Create();
+    startupGuard.immediateRendererReady = true;
 
 #ifdef _WIN32
     // Bridge SDL's native handles so the remaining Win32 code (IME, DirectSound,
@@ -3760,6 +3813,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
 
     // Drive the existing WndProc from SDL's Win32 messages (transitional, #442).
     SDL_SetWindowsMessageHook(Win32MessageHook, nullptr);
+    startupGuard.win32MessageHookActive = true;
 #endif  // _WIN32
 
     if ((SDL_GetWindowFlags(g_sdlWindow) & SDL_WINDOW_FULLSCREEN) != 0)
@@ -3804,6 +3858,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
 #ifdef _EDITOR
     // Initialize MU Editor (ImGui SDL3 backend needs the SDL window + GL context).
     g_MuEditorCore.Initialize(g_sdlWindow, g_sdlGLContext);
+    startupGuard.editorCoreInitialized = true;
 
     // Check for --editor command line flag
     if (szCmdLine && wcsstr(GetCommandLineW(), L"--editor"))
@@ -3978,6 +4033,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
         }
     }
     Core::Platform::CpuUsageRecorder cpuUsageRecorder(CPU_AVG, [] { return CpuUsage::Instance()->GetUsage(); });
+    startupGuard.Dismiss();
     const MSG msg = MainLoop();
     cpuUsageRecorder.Stop();
 #if !MU_PLATFORM_MOBILE
