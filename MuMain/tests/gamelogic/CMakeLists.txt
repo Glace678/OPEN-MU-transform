@@ -151,6 +151,15 @@ mu_add_test(
 target_include_directories(gamelogic_character_manager_safety_tests BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/character_manager_stubs")
 
+    NAME gamelogic_csparts_lifecycle_tests
+    SOURCES
+        CSPartsLifecycleTests.cpp
+        csparts_stubs/csparts_stubs.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Character/CSParts.cpp
+)
+target_include_directories(gamelogic_csparts_lifecycle_tests BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/csparts_stubs")
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     add_executable(character_pipeline_native_contract_tests CharacterPipelineNativeContractTests.cpp
         "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")

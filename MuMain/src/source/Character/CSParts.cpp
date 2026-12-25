@@ -25,6 +25,27 @@ constexpr int   kDefaultBoneIndex         = 20;
 constexpr int   kDefaultLifetimeTicks     = 30;
 constexpr float kDefaultVelocity          = 0.5f;
 
+constexpr bool IsValidModelIndex(int modelIndex)
+{
+    return (modelIndex >= 0) && (modelIndex < MAX_MODELS);
+}
+
+constexpr bool IsValidBoneIndex(int boneIndex)
+{
+    return (boneIndex >= 0) && (boneIndex < MAX_BONES);
+}
+
+constexpr bool IsValidGuildMarkIndex(int guildMarkIndex)
+{
+    return (guildMarkIndex >= 0) && (guildMarkIndex < MAX_MARKS);
+}
+
+void ResetMainParts(CHARACTER& character)
+{
+    delete static_cast<CSIPartsMDL*>(character.m_pParts);
+    character.m_pParts = nullptr;
+}
+
 bool ShouldAssignWebzenPart(CHARACTER& character)
 {
     const bool hasGmBuff  = g_isCharacterBuff((&character.Object), eBuff_GMEffect) != FALSE;
@@ -41,30 +62,43 @@ bool ShouldHideCastleMarks(const CHARACTER& character)
 
 std::unique_ptr<CSIPartsMDL> CreatePartsByType(int etcPart)
 {
+    std::unique_ptr<CSIPartsMDL> newParts;
     switch (etcPart)
     {
         case PARTS_WEBZEN:
-            return std::make_unique<CSParts>(MODEL_WEBZEN_MARK, kDefaultBoneIndex, false, 70.f, -5.f, 0.f, 0.f, 0.f,
-                                             45.f);
+            newParts = std::make_unique<CSParts>(MODEL_WEBZEN_MARK, kDefaultBoneIndex, false, 70.f, -5.f, 0.f, 0.f,
+                                                 0.f, 45.f);
+            break;
         case PARTS_ATTACK_TEAM_MARK:
-            return std::make_unique<CSParts2D>(BITMAP_FORMATION_MARK, 0, kDefaultBoneIndex, 120.f, 0.f, 0.f);
+            newParts = std::make_unique<CSParts2D>(BITMAP_FORMATION_MARK, 0, kDefaultBoneIndex, 120.f, 0.f, 0.f);
+            break;
         case PARTS_ATTACK_TEAM_MARK2:
-            return std::make_unique<CSParts2D>(BITMAP_FORMATION_MARK, 1, kDefaultBoneIndex, 120.f, 0.f, 0.f);
+            newParts = std::make_unique<CSParts2D>(BITMAP_FORMATION_MARK, 1, kDefaultBoneIndex, 120.f, 0.f, 0.f);
+            break;
         case PARTS_ATTACK_TEAM_MARK3:
-            return std::make_unique<CSParts2D>(BITMAP_FORMATION_MARK, 2, kDefaultBoneIndex, 120.f, 0.f, 0.f);
+            newParts = std::make_unique<CSParts2D>(BITMAP_FORMATION_MARK, 2, kDefaultBoneIndex, 120.f, 0.f, 0.f);
+            break;
         case PARTS_ATTACK_KING_TEAM_MARK:
-            return std::make_unique<CSParts2D>(BITMAP_FORMATION_MARK, 3, kDefaultBoneIndex, 120.f, 0.f, 0.f);
+            newParts = std::make_unique<CSParts2D>(BITMAP_FORMATION_MARK, 3, kDefaultBoneIndex, 120.f, 0.f, 0.f);
+            break;
         case PARTS_ATTACK_KING_TEAM_MARK2:
-            return std::make_unique<CSParts2D>(BITMAP_FORMATION_MARK, 4, kDefaultBoneIndex, 120.f, 0.f, 0.f);
+            newParts = std::make_unique<CSParts2D>(BITMAP_FORMATION_MARK, 4, kDefaultBoneIndex, 120.f, 0.f, 0.f);
+            break;
         case PARTS_ATTACK_KING_TEAM_MARK3:
-            return std::make_unique<CSParts2D>(BITMAP_FORMATION_MARK, 5, kDefaultBoneIndex, 120.f, 0.f, 0.f);
+            newParts = std::make_unique<CSParts2D>(BITMAP_FORMATION_MARK, 5, kDefaultBoneIndex, 120.f, 0.f, 0.f);
+            break;
         case PARTS_DEFENSE_TEAM_MARK:
-            return std::make_unique<CSParts2D>(BITMAP_FORMATION_MARK, 6, kDefaultBoneIndex, 120.f, 0.f, 0.f);
+            newParts = std::make_unique<CSParts2D>(BITMAP_FORMATION_MARK, 6, kDefaultBoneIndex, 120.f, 0.f, 0.f);
+            break;
         case PARTS_DEFENSE_KING_TEAM_MARK:
-            return std::make_unique<CSParts2D>(BITMAP_FORMATION_MARK, 7, kDefaultBoneIndex, 120.f, 0.f, 0.f);
+            newParts = std::make_unique<CSParts2D>(BITMAP_FORMATION_MARK, 7, kDefaultBoneIndex, 120.f, 0.f, 0.f);
+            break;
         default:
             return nullptr;
     }
+
+    newParts->SetEtcPart(etcPart);
+    return newParts;
 }
 
 void InitializeCommonObjectState(OBJECT& object, int type, bool billboard)
@@ -114,10 +148,13 @@ void CreatePartsFactory(CHARACTER* c)
         return;
 
     if (ShouldAssignWebzenPart(*c))
-    {
-        if (c->m_pParts != nullptr && c->EtcPart != PARTS_WEBZEN)
-            DeleteParts(c);
         c->EtcPart = PARTS_WEBZEN;
+
+    if (c->m_pParts != nullptr)
+    {
+        const auto* activeParts = static_cast<const CSIPartsMDL*>(c->m_pParts);
+        if (c->EtcPart == 0 || activeParts->GetEtcPart() != c->EtcPart)
+            ResetMainParts(*c);
     }
 
     if (c->m_pParts == nullptr && c->EtcPart != 0)
@@ -156,12 +193,8 @@ void DeleteParts(CHARACTER* c)
     if (c == nullptr)
         return;
 
-    if (c->m_pParts != nullptr)
-    {
-        delete static_cast<CSIPartsMDL*>(c->m_pParts);
-        c->m_pParts = nullptr;
-        c->EtcPart  = 0;
-    }
+    c->EtcPart = 0;
+    ResetMainParts(*c);
 
     delete static_cast<CSIPartsMDL*>(c->m_pTempParts);
     c->m_pTempParts = nullptr;
@@ -184,7 +217,9 @@ void CSParts::IStep(CHARACTER* c)
         return;
 
     OBJECT* o = &c->Object;
-    if (!o->BoneTransform)
+    if (o->BoneTransform == nullptr || Models == nullptr)
+        return;
+    if (!IsValidModelIndex(o->Type) || !IsValidModelIndex(m_pObj.Type) || !IsValidBoneIndex(m_iBoneNumber))
         return;
 
     BMD*   b = &Models[o->Type];
@@ -208,7 +243,9 @@ void CSParts::IRender(CHARACTER* c)
         return;
 
     OBJECT* o = &c->Object;
-    if (!o->BoneTransform)
+    if (o->BoneTransform == nullptr || Models == nullptr)
+        return;
+    if (!IsValidModelIndex(o->Type) || !IsValidModelIndex(m_pObj.Type) || !IsValidBoneIndex(m_iBoneNumber))
         return;
 
     OBJECT drawCopy = m_pObj;
@@ -239,7 +276,7 @@ CSAnimationParts::CSAnimationParts(int Type, int BoneNumber, bool bBillBoard, fl
 
 void CSAnimationParts::Animation(CHARACTER* c)
 {
-    if (c == nullptr)
+    if (c == nullptr || Models == nullptr || !IsValidModelIndex(m_pObj.Type))
         return;
 
     BMD* b           = &Models[m_pObj.Type];
@@ -254,7 +291,9 @@ void CSAnimationParts::IStep(CHARACTER* c)
         return;
 
     OBJECT* o = &c->Object;
-    if (!o->BoneTransform)
+    if (o->BoneTransform == nullptr || Models == nullptr)
+        return;
+    if (!IsValidModelIndex(o->Type) || !IsValidModelIndex(m_pObj.Type) || !IsValidBoneIndex(m_iBoneNumber))
         return;
 
     BMD*   b = &Models[o->Type];
@@ -272,7 +311,9 @@ void CSAnimationParts::IRender(CHARACTER* c)
         return;
 
     OBJECT* o = &c->Object;
-    if (!o->BoneTransform)
+    if (o->BoneTransform == nullptr || Models == nullptr)
+        return;
+    if (!IsValidModelIndex(o->Type) || !IsValidModelIndex(m_pObj.Type) || !IsValidBoneIndex(m_iBoneNumber))
         return;
 
     OBJECT drawCopy = m_pObj;
@@ -300,13 +341,16 @@ CSParts2D::CSParts2D(int Type, int SubType, int BoneNumber, float x, float y, fl
 
 void CSParts2D::IStep(CHARACTER* c)
 {
-    if (c == nullptr || !c->Object.BoneTransform)
+    if (c == nullptr || c->Object.BoneTransform == nullptr || Models == nullptr)
         return;
 
     OBJECT* o = &c->Object;
-    BMD*    b = &Models[o->Type];
-    vec3_t  Position;
-    BYTE    bSubType = m_pObj.SubType;
+    if (!IsValidModelIndex(o->Type) || !IsValidBoneIndex(m_iBoneNumber))
+        return;
+
+    BMD*   b = &Models[o->Type];
+    vec3_t Position;
+    BYTE   bSubType = m_pObj.SubType;
 
     b->TransformPosition(o->BoneTransform[m_iBoneNumber], m_vOffset, Position, true);
     VectorCopy(o->Position, m_pObj.Position);
@@ -315,7 +359,7 @@ void CSParts2D::IStep(CHARACTER* c)
     const bool isMarkType = (c->EtcPart == PARTS_ATTACK_TEAM_MARK || c->EtcPart == PARTS_ATTACK_TEAM_MARK2 ||
                              c->EtcPart == PARTS_ATTACK_TEAM_MARK3 || c->EtcPart == PARTS_DEFENSE_TEAM_MARK);
 
-    if (isMarkType && c->GuildStatus == G_MASTER && c->GuildMarkIndex >= 0)
+    if (isMarkType && c->GuildStatus == G_MASTER && IsValidGuildMarkIndex(c->GuildMarkIndex))
     {
         const bool sameUnionAndGuild =
             (wcscmp(GuildMark[c->GuildMarkIndex].UnionName, GuildMark[c->GuildMarkIndex].GuildName) == 0);
