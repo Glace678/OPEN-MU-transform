@@ -1,0 +1,8 @@
+# Responsibility: register standalone C++20 camera unit tests.
+# Entry point: mu_add_test targets for pure camera math helpers.
+# Collaborators: MuMain/tests/CMakeLists.txt and doctest.
+# Invariant: tests here require no OpenGL, SDL, or Win32 dependencies.
+mu_add_test(
+    NAME test_custom_camera_distance
+    SOURCES test_custom_camera_distance.cpp
+)

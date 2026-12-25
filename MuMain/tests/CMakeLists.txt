@@ -103,6 +103,7 @@ if(MINGW)
 endif()
 
 add_subdirectory(text)
+add_subdirectory(camera)
 
 add_subdirectory(effects)
 add_subdirectory(terrain)
