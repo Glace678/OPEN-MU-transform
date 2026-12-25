@@ -2,6 +2,7 @@
 // 不变量：模拟与显示位姿分开；物种规则和调用顺序保持 25 Hz 基准。
 #include "stdafx.h"
 #include "GOBoidInternal.h"
+#include "Core/Time/FrameScaling.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Render/Models/ZzzBMD.h"
@@ -16,81 +17,119 @@
 #include "Audio/DSPlaySound.h"
 #include "World/MapInfra/MapManager.h"
 
+#include <array>
+#include <cstddef>
+
 namespace mu::boid
 {
+namespace
+{
+bool EvaluateLocalMountBones(OBJECT* mountObject, BMD* mountModel, int boneIndex,
+                             vec34_t (&localBoneMatrices)[MAX_BONES])
+{
+    if (mountObject == nullptr || mountModel == nullptr)
+        return false;
+    if (boneIndex < 0 || boneIndex >= MAX_BONES || boneIndex >= mountModel->NumBones)
+        return false;
+
+    VectorCopy(mountObject->Position, mountModel->BodyOrigin);
+    mountModel->BodyScale     = mountObject->Scale;
+    mountModel->CurrentAction = mountObject->CurrentAction;
+    mountModel->Animation(localBoneMatrices, mountObject->AnimationFrame, mountObject->PriorAnimationFrame,
+                          mountObject->PriorAction, mountObject->Angle, mountObject->HeadAngle);
+    return true;
+}
+
+bool TransformMountBonePoint(OBJECT* mountObject, BMD* mountModel, int boneIndex, vec3_t localOffsetUnits,
+                             vec3_t worldPositionUnits)
+{
+    vec34_t localBoneMatrices[MAX_BONES];
+    if (!EvaluateLocalMountBones(mountObject, mountModel, boneIndex, localBoneMatrices))
+        return false;
+
+    mountModel->TransformPosition(localBoneMatrices[boneIndex], localOffsetUnits, worldPositionUnits);
+    return true;
+}
+
+int SelectHorseHeavenBoneIndex(float animationFrame)
+{
+    if (animationFrame > 1.f && animationFrame < 1.2f)
+        return 19;
+    if (animationFrame > 1.1f && animationFrame < 1.4f)
+        return 25;
+    if (animationFrame > 1.3f && animationFrame < 1.6f)
+        return 32;
+    if (animationFrame > 1.5f && animationFrame <= 1.8f)
+        return 38;
+    return -1;
+}
+}  // namespace
+
 void EmitFenrirHeavenWave(OBJECT* o, BMD* b, vec3_t Light)
 {
-    vec3_t Position;
-    bool bWave = false;
-    vec3_t p     = {120.f, 0.f, 32.f};
+    if (o == nullptr || b == nullptr)
+        return;
+
+    vec3_t worldPositionUnits;
+    bool   emitWave         = false;
+    vec3_t localOffsetUnits = {120.f, 0.f, 32.f};
 
     if (o->AnimationFrame > 1.f && o->AnimationFrame < 1.2f)
     {
-        b->TransformPosition(BoneTransform[22], p, Position);  // R Hand
-        Position[0] += 40.f;
-        bWave = true;
+        if (TransformMountBonePoint(o, b, 22, localOffsetUnits, worldPositionUnits))  // R Hand
+        {
+            worldPositionUnits[0] += 40.f;
+            emitWave = true;
+        }
     }
     else if (o->AnimationFrame > 4.8f && o->AnimationFrame <= 5.0f)
     {
-        b->TransformPosition(BoneTransform[44], p, Position);  // R Foot
-        Position[0] += 40.f;
-        Position[2] += 700.f;
-        bWave = true;
+        if (TransformMountBonePoint(o, b, 44, localOffsetUnits, worldPositionUnits))  // R Foot
+        {
+            worldPositionUnits[0] += 40.f;
+            worldPositionUnits[2] += 700.f;
+            emitWave = true;
+        }
     }
 
-    if (bWave && SimChance(1))
-    {
-        Vector(Position[0], Position[1], Position[2], p);
-        CreateEffect(BITMAP_SHOCK_WAVE, p, o->Angle, Light, 1);
+    if (!emitWave || !SimChance(1))
+        return;
 
-        for (int i = 0; i < SimRandom() % 5 + 5; ++i)
-        {
-            Vector(Position[0] + (float)(SimRandom() % 50 - 25), Position[1] + (float)(SimRandom() % 50 - 25),
-                   Position[2] + (float)(SimRandom() % 16 - 8) - 10, p);
-            CreateParticle(BITMAP_SMOKE, p, o->Angle, Light);
-        }
+    vec3_t particlePosUnits;
+    Vector(worldPositionUnits[0], worldPositionUnits[1], worldPositionUnits[2], particlePosUnits);
+    CreateEffect(BITMAP_SHOCK_WAVE, particlePosUnits, o->Angle, Light, 1);
+
+    for (int particleIndex = 0; particleIndex < SimRandom() % 5 + 5; ++particleIndex)
+    {
+        Vector(worldPositionUnits[0] + static_cast<float>(SimRandom() % 50 - 25),
+               worldPositionUnits[1] + static_cast<float>(SimRandom() % 50 - 25),
+               worldPositionUnits[2] + static_cast<float>(SimRandom() % 16 - 8) - 10.f, particlePosUnits);
+        CreateParticle(BITMAP_SMOKE, particlePosUnits, o->Angle, Light);
     }
 }
 
 void EmitHorseHeavenWave(OBJECT* o, BMD* b, vec3_t Light)
 {
-    vec3_t Position;
-    bool bWave = false;
-    vec3_t p     = {120.f, 0.f, SimRandom() % 64 - 32.f};
+    if (o == nullptr || b == nullptr)
+        return;
 
-    if (o->AnimationFrame > 1.f && o->AnimationFrame < 1.2f)
-    {
-        b->TransformPosition(BoneTransform[19], p, Position);
-        bWave = true;
-    }
-    else if (o->AnimationFrame > 1.1f && o->AnimationFrame < 1.4f)
-    {
-        b->TransformPosition(BoneTransform[25], p, Position);
-        bWave = true;
-    }
-    else if (o->AnimationFrame > 1.3f && o->AnimationFrame < 1.6f)
-    {
-        b->TransformPosition(BoneTransform[32], p, Position);
-        bWave = true;
-    }
-    else if (o->AnimationFrame > 1.5f && o->AnimationFrame <= 1.8f)
-    {
-        b->TransformPosition(BoneTransform[38], p, Position);
-        bWave = true;
-    }
+    vec3_t    worldPositionUnits;
+    vec3_t    localOffsetUnits = {120.f, 0.f, SimRandom() % 64 - 32.f};
+    const int boneIndex        = SelectHorseHeavenBoneIndex(o->AnimationFrame);
+    if (boneIndex < 0 || !TransformMountBonePoint(o, b, boneIndex, localOffsetUnits, worldPositionUnits))
+        return;
 
-    if (bWave)
-    {
-        Vector(Position[0] + (float)(SimRandom() % 16 - 8), Position[1] + (float)(SimRandom() % 16 - 8),
-               Position[2], p);
-        CreateEffect(BITMAP_SHOCK_WAVE, p, o->Angle, Light, 1);
+    vec3_t particlePosUnits;
+    Vector(worldPositionUnits[0] + static_cast<float>(SimRandom() % 16 - 8),
+           worldPositionUnits[1] + static_cast<float>(SimRandom() % 16 - 8), worldPositionUnits[2], particlePosUnits);
+    CreateEffect(BITMAP_SHOCK_WAVE, particlePosUnits, o->Angle, Light, 1);
 
-        for (int i = 0; i < SimRandom() % 5 + 5; ++i)
-        {
-            Vector(Position[0] + (float)(SimRandom() % 50 - 25), Position[1] + (float)(SimRandom() % 50 - 25),
-                   Position[2] + (float)(SimRandom() % 16 - 8) - 10, p);
-            CreateParticle(BITMAP_SMOKE, p, o->Angle, Light);
-        }
+    for (int particleIndex = 0; particleIndex < SimRandom() % 5 + 5; ++particleIndex)
+    {
+        Vector(worldPositionUnits[0] + static_cast<float>(SimRandom() % 50 - 25),
+               worldPositionUnits[1] + static_cast<float>(SimRandom() % 50 - 25),
+               worldPositionUnits[2] + static_cast<float>(SimRandom() % 16 - 8) - 10.f, particlePosUnits);
+        CreateParticle(BITMAP_SMOKE, particlePosUnits, o->Angle, Light);
     }
 }
 
@@ -139,29 +178,38 @@ void EmitHorseFeet(OBJECT* o, OBJECT* owner, BMD* b)
 
 void EmitHorseBreath(OBJECT* o, OBJECT* owner, BMD* b)
 {
+    if (o == nullptr || owner == nullptr || b == nullptr)
+        return;
     if (g_isCharacterBuff(owner, eBuff_Cloaking) || !SimChance(3))
         return;
 
-    vec3_t offset = {50.f, -4.f, 0.f};
-    vec3_t position;
-    b->TransformPosition(BoneTransform[27], offset, position);
-    const int world = gMapManager.WorldActive;
+    vec3_t localOffsetUnits = {50.f, -4.f, 0.f};
+    vec3_t worldPositionUnits;
+    if (!TransformMountBonePoint(o, b, 27, localOffsetUnits, worldPositionUnits))
+        return;
+
+    const int world    = gMapManager.WorldActive;
     const int particle = world == WD_7ATLANSE || world == WD_67DOPPLEGANGER3 ? BITMAP_BUBBLE : BITMAP_SMOKE;
-    CreateParticle(particle, position, o->Angle, o->Light);
+    CreateParticle(particle, worldPositionUnits, o->Angle, o->Light);
 }
 
 void EmitHorseAttack(OBJECT* o, BMD* b)
 {
-    if (o->CurrentAction != 3)
+    if (o == nullptr || b == nullptr || o->CurrentAction != 3)
         return;
 
-    vec3_t first = {60.f, 0.f, 0.f};
-    vec3_t second = {};
-    vec3_t light = {1.f, 1.f, 1.f};
-    vec3_t p1, p2;
-    b->TransformPosition(BoneTransform[9], first, p1);
-    b->TransformPosition(BoneTransform[9], second, p2);
-    CreateBlur(Hero, p1, p2, light, 0);
+    vec34_t localBoneMatrices[MAX_BONES];
+    if (EvaluateLocalMountBones(o, b, 9, localBoneMatrices))
+    {
+        vec3_t firstOffsetUnits  = {60.f, 0.f, 0.f};
+        vec3_t secondOffsetUnits = {};
+        vec3_t lightColor        = {1.f, 1.f, 1.f};
+        vec3_t blurStartUnits;
+        vec3_t blurEndUnits;
+        b->TransformPosition(localBoneMatrices[9], firstOffsetUnits, blurStartUnits);
+        b->TransformPosition(localBoneMatrices[9], secondOffsetUnits, blurEndUnits);
+        CreateBlur(Hero, blurStartUnits, blurEndUnits, lightColor, 0);
+    }
     RenderDarkHorseSkill(o, b);
 }
 
@@ -248,53 +296,130 @@ void RenderDarkHorseSkill(OBJECT* o, BMD* b)
     else if (o->WeaponLevel == (BYTE)(19.f / FPS_ANIMATION_FACTOR))
     {
         CreateEffect(MODEL_SKILL_FURY_STRIKE, o->Position, o->Angle, o->Light, 0, o, -1, 0, 2);
-        o->WeaponLevel = -3;
+        o->WeaponLevel = 0;
     }
 }
 
+namespace
+{
+constexpr std::size_t kEarthQuakeSlotCount = 16;
+
+struct EarthQuakeCadenceSlot
+{
+    const OBJECT*                        owner = nullptr;
+    Core::Time::ReferenceTickAccumulator accumulator;
+    BYTE                                 lastWeaponLevel = 0;
+};
+
+std::array<EarthQuakeCadenceSlot, kEarthQuakeSlotCount> g_earthQuakeSlots{};
+std::size_t                                             g_nextEarthQuakeEvictionSlot = 0;
+
+void ResetEarthQuakeSlot(EarthQuakeCadenceSlot& slot)
+{
+    slot.owner = nullptr;
+    slot.accumulator.Reset();
+    slot.lastWeaponLevel = 0;
+}
+
+void ReleaseEarthQuakeSlot(const OBJECT* owner)
+{
+    for (auto& slot : g_earthQuakeSlots)
+    {
+        if (slot.owner == owner)
+            ResetEarthQuakeSlot(slot);
+    }
+}
+
+EarthQuakeCadenceSlot& AcquireEarthQuakeSlot(const OBJECT* owner)
+{
+    EarthQuakeCadenceSlot* freeSlot = nullptr;
+    for (auto& slot : g_earthQuakeSlots)
+    {
+        if (slot.owner == owner)
+            return slot;
+        if (slot.owner != nullptr && !slot.owner->Live)
+            ResetEarthQuakeSlot(slot);
+        if (freeSlot == nullptr && slot.owner == nullptr)
+            freeSlot = &slot;
+    }
+
+    if (freeSlot == nullptr)
+    {
+        freeSlot                     = &g_earthQuakeSlots[g_nextEarthQuakeEvictionSlot];
+        g_nextEarthQuakeEvictionSlot = (g_nextEarthQuakeEvictionSlot + 1) % kEarthQuakeSlotCount;
+        ResetEarthQuakeSlot(*freeSlot);
+    }
+
+    freeSlot->owner = owner;
+    return *freeSlot;
+}
+
+void EmitEarthQuakeStones(OBJECT& targetObject, BYTE weaponLevelTicks)
+{
+    float  rotationMatrix[3][4];
+    vec3_t stoneAngleDeg;
+    vec3_t radialOffsetUnits;
+    vec3_t stoneWorldUnits;
+    const float radiusUnits = 40.f * static_cast<float>(weaponLevelTicks / 2);
+
+    Vector(0.f, radiusUnits, 0.f, radialOffsetUnits);
+    Vector(0.f, 0.f, static_cast<float>(mu::boid::SimRandom() % 360), stoneAngleDeg);
+    for (int stoneIndex = 0; stoneIndex < 6; ++stoneIndex)
+    {
+        stoneAngleDeg[2] += 60.f;
+        AngleMatrix(stoneAngleDeg, rotationMatrix);
+        VectorRotate(radialOffsetUnits, rotationMatrix, stoneWorldUnits);
+        VectorAdd(targetObject.Position, stoneWorldUnits, stoneWorldUnits);
+        CreateEffect(MODEL_GROUND_STONE + 1, stoneWorldUnits, targetObject.Angle, targetObject.Light);
+    }
+}
+
+void StepEarthQuakeTick(OBJECT* casterObject, OBJECT& targetObject, int maxSkillTicks)
+{
+    casterObject->WeaponLevel++;
+
+    const int currentTick = static_cast<int>(casterObject->WeaponLevel);
+    if (currentTick == maxSkillTicks - 2 || currentTick == maxSkillTicks - 1 || currentTick == maxSkillTicks)
+        EmitEarthQuakeStones(targetObject, casterObject->WeaponLevel);
+
+    if (currentTick == maxSkillTicks - 1)
+    {
+        EarthQuake = (mu::boid::SimRandom() % 3 - 3) * 0.7f;
+        CreateEffect(MODEL_SKILL_FURY_STRIKE, targetObject.Position, targetObject.Angle, targetObject.Light, 0,
+                     casterObject, -1, 0, 2);
+    }
+
+    if (currentTick > maxSkillTicks)
+        casterObject->WeaponLevel = 0;
+}
+}  // namespace
+
 void RenderSkillEarthQuake(CHARACTER* c, OBJECT* o, BMD* b, int iMaxSkill)
 {
-    if (c == NULL)
+    if (c == NULL || o == NULL || b == NULL)
         return;
-    if (o == NULL)
+    if (!o->Live)
+    {
+        ReleaseEarthQuakeSlot(o);
         return;
-    if (b == NULL)
-        return;
+    }
     if (c->TargetCharacter < 0 || c->TargetCharacter >= MAX_CHARACTERS_CLIENT)
         return;
 
-    float   Matrix[3][4];
-    vec3_t  Angle, p, Position;
-    OBJECT& TargetO = CharactersClient[c->TargetCharacter].Object;
-
-    o->WeaponLevel++;
-
-    //if ( o->WeaponLevel >= 6 && o->WeaponLevel <= 8 )
-    if (o->WeaponLevel == iMaxSkill - 2 || o->WeaponLevel == iMaxSkill - 1 || o->WeaponLevel == iMaxSkill - 0)
+    EarthQuakeCadenceSlot& slot = AcquireEarthQuakeSlot(o);
+    if (o->WeaponLevel == 0 && slot.lastWeaponLevel != 0)
     {
-        Vector(0.f, 40.f * (o->WeaponLevel / 2) * FPS_ANIMATION_FACTOR, 0.f, p);
-        Vector(0.f, 0.f, (float)(mu::boid::SimRandom() % 360), Angle);
-        for (int i = 0; i < 6; ++i)
-        {
-            Angle[2] += 60.f;
-            AngleMatrix(Angle, Matrix);
-            VectorRotate(p, Matrix, Position);
-            VectorAdd(TargetO.Position, Position, Position);
-
-            int iCurrentStone = MODEL_GROUND_STONE;
-
-            CreateEffect(iCurrentStone + 1, Position, TargetO.Angle, TargetO.Light);
-        }
+        slot.accumulator.Reset();
+        slot.lastWeaponLevel = 0;
     }
 
-    if (o->WeaponLevel == iMaxSkill - 1)
-    {
-        EarthQuake = (mu::boid::SimRandom() % 3 - 3) * 0.7f;
-        CreateEffect(MODEL_SKILL_FURY_STRIKE, TargetO.Position, TargetO.Angle, TargetO.Light, 0, o, -1, 0, 2);
-    }
+    const int referenceTickCount = slot.accumulator.Advance(FPS_ANIMATION_FACTOR);
+    if (referenceTickCount <= 0)
+        return;
 
-    if (o->WeaponLevel > iMaxSkill)
-    {
-        o->WeaponLevel = 0;
-    }
+    OBJECT& targetObject = CharactersClient[c->TargetCharacter].Object;
+    for (int tickIndex = 0; tickIndex < referenceTickCount; ++tickIndex)
+        StepEarthQuakeTick(o, targetObject, iMaxSkill);
+
+    slot.lastWeaponLevel = o->WeaponLevel;
 }
