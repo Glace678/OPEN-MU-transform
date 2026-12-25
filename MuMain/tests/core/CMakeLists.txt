@@ -157,3 +157,10 @@ mu_add_test(
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/CpuUsageRecorder.cpp
     LINK_LIBS Threads::Threads
 )
+
+mu_add_test(
+    NAME core_frame_pacer_tests
+    SOURCES FramePacerTests.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Time/FramePacer.cpp
+    LINK_LIBS Threads::Threads
+)
