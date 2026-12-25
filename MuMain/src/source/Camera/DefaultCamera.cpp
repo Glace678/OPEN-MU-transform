@@ -11,6 +11,7 @@
 #endif
 #include "DefaultCamera.h"
 #include "CameraManager.h"
+#include "CustomCameraDistance.h"
 #include "CameraProjection.h"
 #include "Scenes/SceneCore.h"
 #include "Engine/Object/ZzzInterface.h"
@@ -708,22 +709,12 @@ void DefaultCamera::UpdateCustomCameraDistance()
     // takes the same wall-clock time at any refresh rate (CustomDistance is
     // float, so the fractional per-frame step accumulates exactly).
     extern float FPS_ANIMATION_FACTOR;
-    const float  rampStep = 10.0f * FPS_ANIMATION_FACTOR;
-
-    if ((TerrainWall[iIndex] & TW_CAMERA_UP) == TW_CAMERA_UP)
-    {
-        if (m_State.CustomDistance <= CUSTOM_CAMERA_DISTANCE1)
-        {
-            m_State.CustomDistance += rampStep;
-        }
-    }
-    else
-    {
-        if (m_State.CustomDistance > 0)
-        {
-            m_State.CustomDistance -= rampStep;
-        }
-    }
+    const bool isCameraUpTile =
+        (TerrainWall[iIndex] & TW_CAMERA_UP) == TW_CAMERA_UP;
+    m_State.CustomDistance = StepCustomCameraDistance(
+        m_State.CustomDistance,
+        FPS_ANIMATION_FACTOR,
+        isCameraUpTile);
 }
 
 void DefaultCamera::ResetView()
