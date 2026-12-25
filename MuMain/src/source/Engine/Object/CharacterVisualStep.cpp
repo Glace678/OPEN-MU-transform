@@ -6,6 +6,8 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 
 #include "Audio/DSPlaySound.h"
@@ -66,7 +68,7 @@ SiegeCharacterTeam ResolveSiegeTeam(int mark) noexcept
     return SiegeCharacterTeam::Unassigned;
 }
 
-bool StepSiegeCloakAndInvisibleHeroSlot(CHARACTER* character)
+bool StepSiegeCloakAndInvisibleHeroSlot(CHARACTER* character, int slot)
 {
     if (Hero && character != Hero && battleCastle::IsBattleCastleStart() &&
         g_isCharacterBuff(&character->Object, eBuff_Cloaking))
@@ -74,7 +76,7 @@ bool StepSiegeCloakAndInvisibleHeroSlot(CHARACTER* character)
         const auto heroTeam = ResolveSiegeTeam(Hero->EtcPart);
         if (heroTeam != SiegeCharacterTeam::Unassigned && heroTeam != ResolveSiegeTeam(character->EtcPart))
         {
-            if (Hero->TargetCharacter == character->Key)
+            if (Hero->TargetCharacter == slot)
                 Hero->TargetCharacter = -1;
             return true;
         }
@@ -90,7 +92,66 @@ bool StepSiegeCloakAndInvisibleHeroSlot(CHARACTER* character)
     return false;
 }
 
-bool StepChristmasCostumeOwnerAndExpiry(CHARACTER* c, OBJECT* o)
+struct ChristmasDisguiseBinding
+{
+    std::uint64_t disguiseGeneration{0};
+    std::uint64_t ownerGeneration{0};
+    int           ownerSlot{-1};
+};
+
+std::array<ChristmasDisguiseBinding, MAX_CHARACTERS_CLIENT> s_christmasDisguiseBindings{};
+
+int ResolveOwnerSlot(const OBJECT* owner) noexcept
+{
+    if (!CharactersClient || owner == nullptr)
+        return -1;
+
+    const auto baseAddr = reinterpret_cast<std::uintptr_t>(&CharactersClient[0].Object);
+    const auto lastAddr = reinterpret_cast<std::uintptr_t>(&CharactersClient[MAX_CHARACTERS_CLIENT - 1].Object);
+    const auto objAddr  = reinterpret_cast<std::uintptr_t>(owner);
+    if (objAddr < baseAddr || objAddr > lastAddr)
+        return -1;
+
+    const std::size_t delta = static_cast<std::size_t>(objAddr - baseAddr);
+    if ((delta % sizeof(CHARACTER)) != 0)
+        return -1;
+
+    const int ownerSlot = static_cast<int>(delta / sizeof(CHARACTER));
+    return (&CharactersClient[ownerSlot].Object == owner) ? ownerSlot : -1;
+}
+
+void ClearChristmasDisguiseBinding(int slot) noexcept
+{
+    if (slot >= 0 && slot < MAX_CHARACTERS_CLIENT)
+        s_christmasDisguiseBindings[slot] = {};
+}
+
+const OBJECT* ValidateChristmasDisguiseOwner(const CHARACTER* c, const OBJECT* o, int slot) noexcept
+{
+    const int ownerSlot = ResolveOwnerSlot(o->Owner);
+    if (ownerSlot < 0)
+        return nullptr;
+
+    const CHARACTER* ownerChar = &CharactersClient[ownerSlot];
+    if (!ownerChar->Object.Live || ownerChar->m_iTempKey != c->Key || ownerChar->RosterGeneration == 0)
+        return nullptr;
+
+    if (slot >= 0 && slot < MAX_CHARACTERS_CLIENT)
+    {
+        auto& binding = s_christmasDisguiseBindings[slot];
+        if (binding.disguiseGeneration == 0 || binding.disguiseGeneration != c->RosterGeneration)
+        {
+            binding = {c->RosterGeneration, ownerChar->RosterGeneration, ownerSlot};
+        }
+        else if (binding.ownerSlot != ownerSlot || binding.ownerGeneration != ownerChar->RosterGeneration)
+        {
+            return nullptr;
+        }
+    }
+    return &ownerChar->Object;
+}
+
+bool StepChristmasCostumeOwnerAndExpiry(CHARACTER* c, OBJECT* o, int slot)
 {
     const bool companionDisguise = o->Type == MODEL_PLAYER &&
                                    (o->SubType == MODEL_XMAS_EVENT_CHA_SSANTA ||
@@ -98,9 +159,10 @@ bool StepChristmasCostumeOwnerAndExpiry(CHARACTER* c, OBJECT* o)
                                     o->SubType == MODEL_XMAS_EVENT_CHA_DEER);
     if (companionDisguise)
     {
-        OBJECT* owner = o->Owner;
-        if (owner == nullptr || !owner->Live)
+        const OBJECT* owner = ValidateChristmasDisguiseOwner(c, o, slot);
+        if (owner == nullptr)
         {
+            ClearChristmasDisguiseBinding(slot);
             DeleteCharacter(c, o);
             return false;
         }
@@ -112,6 +174,7 @@ bool StepChristmasCostumeOwnerAndExpiry(CHARACTER* c, OBJECT* o)
         o->AnimationFrame = owner->AnimationFrame;
         if (GetMillisecondsTimestamp() - o->m_dwTime >= XMAS_EVENT_TIME.count())
         {
+            ClearChristmasDisguiseBinding(slot);
             DeleteCharacter(c, o);
             return false;
         }
@@ -956,7 +1019,7 @@ void StepWeaponsInHandVisuals(AvatarRenderScratch& scratch)
 void StepSingleCharacterVisuals(CHARACTER* c, int slot)
 {
     OBJECT* o = &c->Object;
-    if (!StepChristmasCostumeOwnerAndExpiry(c, o))
+    if (!StepChristmasCostumeOwnerAndExpiry(c, o, slot))
         return;
     if (!o->Live || !o->Visible || g_isCharacterBuff(o, eBuff_CrywolfNPCHide))
         return;
@@ -1028,7 +1091,7 @@ void StepSingleCharacterVisuals(CHARACTER* c, int slot)
 
 void StepVisualSlot(CHARACTER& c, int slot)
 {
-    if (StepSiegeCloakAndInvisibleHeroSlot(&c) || !c.Object.Live)
+    if (StepSiegeCloakAndInvisibleHeroSlot(&c, slot) || !c.Object.Live)
         return;
     const Render::Effects::Step::Source emitterScope({&c.Object.Live, &c.RosterGeneration, c.RosterGeneration});
     StepSingleCharacterVisuals(&c, slot);
