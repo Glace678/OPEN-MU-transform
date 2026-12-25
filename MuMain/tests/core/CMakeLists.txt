@@ -172,6 +172,9 @@ if(NOT WIN32)
         NAME core_winmm_tests
         SOURCES WinMMTests.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinMM.cpp
+
+        NAME core_secure_crt_tests
+        SOURCES SecureCrtTests.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
     )
