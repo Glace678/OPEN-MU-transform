@@ -2,13 +2,16 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 模块导读
+// 职责：管理单个 ISupportWalk 实体的路径队列、步进偏移补偿与取消生命周期。
+// 入口：InitializeWalkToAsync / StartWalkAsync / StopAsync / GetDirectionsAsync / GetStepsAsync / Dispose。
+// 协作者：WalkScheduler 负责定时触发；ISupportWalk 与 IRotatable 在锁外接收位置与朝向更新。
+// 不变量：锁序严格为 _walkLock -> WalkScheduler 分片锁；持锁期间绝不调用 Position/Rotation/StepDelay。
 namespace MUnique.OpenMU.GameLogic;
 
 using System.Diagnostics;
 using System.Threading;
 using MUnique.OpenMU.Pathfinding;
-using Nito.AsyncEx;
-using Nito.AsyncEx.Synchronous;
 
 /// <summary>
 /// Class which manages walking for instances of <see cref="ISupportWalk"/>.
@@ -23,15 +26,20 @@ public sealed class Walker : IDisposable
     /// </summary>
     private readonly WalkingStep[] _currentWalkSteps = new WalkingStep[16];
 
-    private readonly AsyncReaderWriterLock _walkLock;
+    private readonly Lock _walkLock = new();
+    private readonly WalkScheduler _scheduler;
+    private readonly WalkScheduler.Entry _scheduleEntry;
 
     /// <summary>
     /// The number of steps which are stored in <see cref="_currentWalkSteps"/> for the current walk.
     /// </summary>
     private int _currentWalkStepCount;
-    private CancellationTokenSource? _walkCts;
     private bool _isDisposed;
     private Guid _currentWalkToken;
+    private long _walkGeneration;
+    private long _previousStepStartTimestamp;
+    private TimeSpan _previousStepDelay;
+    private bool _hasPendingStepDelay;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Walker" /> class.
@@ -39,10 +47,22 @@ public sealed class Walker : IDisposable
     /// <param name="walkSupporter">The walk supporter.</param>
     /// <param name="stepDelay">The delay between performing a step.</param>
     public Walker(ISupportWalk walkSupporter, Func<WalkingStep?, TimeSpan> stepDelay)
+        : this(walkSupporter, stepDelay, WalkScheduler.Shared)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Walker" /> class with an explicit scheduler.
+    /// </summary>
+    /// <param name="walkSupporter">The walk supporter.</param>
+    /// <param name="stepDelay">The delay between performing a step.</param>
+    /// <param name="scheduler">The scheduler that drives walk step callbacks.</param>
+    internal Walker(ISupportWalk walkSupporter, Func<WalkingStep?, TimeSpan> stepDelay, WalkScheduler scheduler)
     {
         this._walkSupporter = walkSupporter;
         this.StepDelay = stepDelay;
-        this._walkLock = new AsyncReaderWriterLock();
+        this._scheduler = scheduler;
+        this._scheduleEntry = scheduler.CreateEntry(this.ExecuteScheduledStep);
     }
 
     /// <summary>
@@ -58,11 +78,11 @@ public sealed class Walker : IDisposable
     /// <param name="target">The target coordinates.</param>
     /// <param name="steps">The steps.</param>
     /// <returns>A walk token, if it was initialized.</returns>
-    public async ValueTask<Guid> InitializeWalkToAsync(Point target, Memory<WalkingStep> steps)
+    public ValueTask<Guid> InitializeWalkToAsync(Point target, Memory<WalkingStep> steps)
     {
-        if (this._isDisposed)
+        if (Volatile.Read(ref this._isDisposed))
         {
-            return Guid.Empty;
+            return ValueTask.FromResult(Guid.Empty);
         }
 
         if (steps.Length > 16)
@@ -70,76 +90,50 @@ public sealed class Walker : IDisposable
             throw new ArgumentException("Maximum number of steps (16) exceeded.", nameof(steps));
         }
 
-        using var writerLock = await this._walkLock.WriterLockAsync();
-        if (this._isDisposed)
+        lock (this._walkLock)
         {
-            return Guid.Empty;
-        }
-
-        void EnqueueSteps()
-        {
-            this._currentWalkStepCount = steps.Length;
-            this._nextSteps.Clear();
-            int i = steps.Length - 1;
-            foreach (var step in steps.Span)
+            if (this._isDisposed)
             {
-                this._nextSteps.Enqueue(step);
-                this._currentWalkSteps[i] = step;
-                i--;
+                return ValueTask.FromResult(Guid.Empty);
             }
+
+            // End the running walk before the new steps go into the queue: otherwise a callback of the
+            // previous walk could dequeue and execute the new walk's steps before StartWalkAsync runs.
+            this.StopCurrentWalk();
+
+            this.CurrentTarget = target;
+            this.EnqueueSteps(steps.Span);
+
+            var walkToken = Guid.CreateVersion7();
+            this._currentWalkToken = walkToken;
+            return ValueTask.FromResult(walkToken);
         }
-
-        // End the running walk before the new steps go into the queue: otherwise a loop of the previous
-        // walk can dequeue and execute the new walk's steps in the window between this method and
-        // StartWalkAsync, moving the supporter along the new path early and leaving the new loop one step
-        // short. We hold the writer lock here, so this is safe to do without releasing it.
-        await this.StopCurrentWalkAsync().ConfigureAwait(false);
-
-        this.CurrentTarget = target;
-        EnqueueSteps();
-
-        var walkToken = Guid.CreateVersion7();
-        this._currentWalkToken = walkToken;
-        return walkToken;
     }
 
     /// <summary>
     /// Starts the previously initialized walk.
     /// </summary>
     /// <param name="walkToken">The walk token.</param>
-    public async ValueTask StartWalkAsync(Guid walkToken)
+    /// <returns>A completed <see cref="ValueTask"/>.</returns>
+    public ValueTask StartWalkAsync(Guid walkToken)
     {
-        using var writerLock = await this._walkLock.WriterLockAsync();
-        if (this._isDisposed)
+        lock (this._walkLock)
         {
-            return;
+            if (this._isDisposed || walkToken == Guid.Empty || walkToken != this._currentWalkToken)
+            {
+                return ValueTask.CompletedTask;
+            }
+
+            // Advancing the generation invalidates any in-flight callback from an earlier start of this
+            // or a previous walk, and re-arming the reusable entry replaces any queued deadline in place.
+            var generation = ++this._walkGeneration;
+            this._hasPendingStepDelay = false;
+            this._previousStepStartTimestamp = 0;
+            this._previousStepDelay = TimeSpan.Zero;
+            this._scheduler.Schedule(this._scheduleEntry, Stopwatch.GetTimestamp(), generation);
         }
 
-        if (walkToken == Guid.Empty || walkToken != this._currentWalkToken)
-        {
-            // Another walk request was initialized in the meantime.
-            return;
-        }
-
-        if (this._walkCts is { } previousCts)
-        {
-            // A walk loop is still running for a previous walk. Replacing the source without cancelling it
-            // first orphans that loop: its token is the only thing which can end it, and once the field
-            // points at the new source nobody holds a reference to the old one any more. The orphan would
-            // then run forever - see the note in WalkLoopAsync - burning a core and keeping the walk
-            // supporter alive.
-            await previousCts.CancelAsync().ConfigureAwait(false);
-            previousCts.Dispose();
-        }
-
-        var cts = new CancellationTokenSource();
-        var cancellationToken = cts.Token;
-        this._walkCts = cts;
-
-        // The loop is handed its own source as well as its token: it needs the source to recognize whether
-        // the walk it is running is still the current one before it stops anything. It cannot read that back
-        // from the field later (that is the whole point), nor from cts.Token once the source is disposed.
-        _ = Task.Run(async () => await this.WalkLoopAsync(cts, cancellationToken).ConfigureAwait(false), cancellationToken);
+        return ValueTask.CompletedTask;
     }
 
     /// <summary>
@@ -147,18 +141,20 @@ public sealed class Walker : IDisposable
     /// </summary>
     /// <param name="directions">The directions.</param>
     /// <returns>The number of written directions.</returns>
-    public async ValueTask<int> GetDirectionsAsync(Memory<Direction> directions)
+    public ValueTask<int> GetDirectionsAsync(Memory<Direction> directions)
     {
-        using var readerLock = await this._walkLock.ReaderLockAsync();
-        var stepCount = Math.Min(this._currentWalkStepCount, directions.Length);
-        var written = 0;
-        foreach (var direction in this._currentWalkSteps[..stepCount].Select(step => step.Direction))
+        lock (this._walkLock)
         {
-            directions.Span[written] = direction;
-            written++;
-        }
+            var stepCount = Math.Min(this._currentWalkStepCount, directions.Length);
+            var target = directions.Span;
+            var source = this._currentWalkSteps.AsSpan(0, stepCount);
+            for (var i = 0; i < stepCount; i++)
+            {
+                target[i] = source[i].Direction;
+            }
 
-        return written;
+            return ValueTask.FromResult(stepCount);
+        }
     }
 
     /// <summary>
@@ -166,30 +162,28 @@ public sealed class Walker : IDisposable
     /// </summary>
     /// <param name="steps">The steps.</param>
     /// <returns>The number of written steps.</returns>
-    public async ValueTask<int> GetStepsAsync(Memory<WalkingStep> steps)
+    public ValueTask<int> GetStepsAsync(Memory<WalkingStep> steps)
     {
-        using var readerLock = await this._walkLock.ReaderLockAsync();
-        var stepCount = Math.Min(this._currentWalkStepCount, steps.Length);
-        var written = 0;
-        foreach (var direction in this._currentWalkSteps[..stepCount])
+        lock (this._walkLock)
         {
-            steps.Span[written] = direction;
-            written++;
+            var stepCount = Math.Min(this._currentWalkStepCount, steps.Length);
+            this._currentWalkSteps.AsSpan(0, stepCount).CopyTo(steps.Span);
+            return ValueTask.FromResult(stepCount);
         }
-
-        return written;
     }
 
     /// <summary>
-    /// Stops the walk which is currently running - whichever one that is. This is what outside callers
-    /// want: they are ending "the walk of this object", not one particular walk they started earlier.
-    /// A walk loop stopping itself must use <see cref="StopOwnWalkAsync"/> instead.
+    /// Stops the walk which is currently running - whichever one that is.
     /// </summary>
-    public async ValueTask StopAsync()
+    /// <returns>A completed <see cref="ValueTask"/>.</returns>
+    public ValueTask StopAsync()
     {
-        using var writeLock = await this._walkLock.WriterLockAsync();
+        lock (this._walkLock)
+        {
+            this.StopCurrentWalk();
+        }
 
-        await this.StopCurrentWalkAsync().ConfigureAwait(false);
+        return ValueTask.CompletedTask;
     }
 
     /// <summary>
@@ -197,165 +191,173 @@ public sealed class Walker : IDisposable
     /// </summary>
     public void Dispose()
     {
-        this._isDisposed = true;
-        if (this._walkCts is { IsCancellationRequested: false })
+        lock (this._walkLock)
         {
-            this.StopAsync().AsTask().WaitAndUnwrapException();
+            if (this._isDisposed)
+            {
+                return;
+            }
+
+            this._isDisposed = true;
+            this.StopCurrentWalk();
         }
     }
 
     /// <summary>
-    /// Stops the walk, but only if <paramref name="ownCts"/> still belongs to the walk which is currently
-    /// running. A walk loop must never stop a walk other than its own: by the time it notices it has nothing
-    /// left to do, a newer walk may already be in place, and the unconditional <see cref="StopAsync"/> would
-    /// cancel that one - killing a walk a single step after it began. The loop cannot rule this out by
-    /// checking its own token either, because it may be parked on the writer lock, which is taken without a
-    /// token and therefore is not released by cancelling it.
+    /// Aborts a pending or running walk if its token matches <paramref name="token"/>.
     /// </summary>
-    /// <param name="ownCts">The cancellation token source of the calling walk loop.</param>
-    private async ValueTask StopOwnWalkAsync(CancellationTokenSource ownCts)
+    /// <param name="token">The walk token to abort.</param>
+    /// <returns>A completed <see cref="ValueTask"/>.</returns>
+    internal ValueTask AbortPendingAsync(Guid token)
     {
-        using var writeLock = await this._walkLock.WriterLockAsync();
-
-        if (!ReferenceEquals(this._walkCts, ownCts))
+        lock (this._walkLock)
         {
-            // Our walk is already over; whatever runs now belongs to someone else and is not ours to stop.
-            return;
+            if (token == this._currentWalkToken)
+            {
+                this.StopCurrentWalk();
+            }
         }
 
-        await this.StopCurrentWalkAsync().ConfigureAwait(false);
+        return ValueTask.CompletedTask;
+    }
+
+    private void EnqueueSteps(ReadOnlySpan<WalkingStep> steps)
+    {
+        this._currentWalkStepCount = steps.Length;
+        this._nextSteps.Clear();
+        var index = steps.Length - 1;
+        foreach (var step in steps)
+        {
+            this._nextSteps.Enqueue(step);
+            this._currentWalkSteps[index] = step;
+            index--;
+        }
     }
 
     /// <summary>
-    /// Ends the currently running walk and resets the walk state. The caller must hold the writer lock.
+    /// Ends the currently running walk and resets the walk state. The caller must hold <see cref="_walkLock"/>.
     /// </summary>
-    private async ValueTask StopCurrentWalkAsync()
+    private void StopCurrentWalk()
     {
-        if (this._walkCts != null)
-        {
-            await this._walkCts.CancelAsync().ConfigureAwait(false);
-            this._walkCts.Dispose();
-            this._walkCts = null;
-        }
-
+        this._walkGeneration++;
+        this._scheduler.Unschedule(this._scheduleEntry);
         this._nextSteps.Clear();
         this._currentWalkStepCount = 0;
         this._currentWalkToken = Guid.Empty;
         this.CurrentTarget = default;
+        this._hasPendingStepDelay = false;
+        this._previousStepStartTimestamp = 0;
+        this._previousStepDelay = TimeSpan.Zero;
     }
 
-    internal async ValueTask AbortPendingAsync(Guid token)
+    private void ExecuteScheduledStep(long generation)
     {
-        using var writeLock = await this._walkLock.WriterLockAsync();
-        if (token == this._currentWalkToken)
-        {
-            await this.StopCurrentWalkAsync().ConfigureAwait(false);
-        }
-    }
-
-    private async Task WalkLoopAsync(CancellationTokenSource ownCts, CancellationToken cancellationToken)
-    {
-        // Task.Delay might take longer than we specify. We need to compensate that.
         var lastOffset = TimeSpan.Zero;
-        while (!cancellationToken.IsCancellationRequested)
-        {
-            var sw = Stopwatch.StartNew();
-            var step = await this.WalkStepAsync(ownCts, cancellationToken).ConfigureAwait(false);
-            if (step is null)
-            {
-                if (!cancellationToken.IsCancellationRequested)
-                {
-                    await this.StopOwnWalkAsync(ownCts).ConfigureAwait(false);
-                }
+        var isFirstIteration = true;
 
-                // A null step means this walk is over for good - the walker is disposed, the supporter is
-                // no longer active, the queue ran dry, or the token was cancelled. There is nothing to
-                // retry, so leave the loop instead of continuing it.
-                //
-                // Continuing here used to be load-bearing: it relied on the StopAsync above having
-                // cancelled our own token, so that the while-condition ended the loop on the next pass.
-                // That assumption breaks whenever _walkCts no longer refers to this loop's source, because
-                // StopAsync is then a no-op which leaves our token uncancelled - and since the null step
-                // is reproducible, the loop spins at full speed without ever awaiting anything.
-                break;
-            }
-
-            var delay = this.StepDelay(step);
-            var nextDelay = delay - lastOffset;
-            if (nextDelay > TimeSpan.Zero)
-            {
-                // ReSharper disable once MethodSupportsCancellation if we pass this, we get a lot of unwanted TaskCancelledExceptions, so we rather wait.
-                await Task.Delay(nextDelay).ConfigureAwait(false);
-                sw.Stop();
-                lastOffset = sw.Elapsed - delay;
-            }
-            else
-            {
-                lastOffset = nextDelay.Negate();
-            }
-        }
-    }
-
-    /// <summary>
-    /// Performs the next step of a walk.
-    /// </summary>
-    private async ValueTask<WalkingStep?> WalkStepAsync(CancellationTokenSource ownCts, CancellationToken cancellationToken)
-    {
         try
         {
-            if (this._isDisposed)
+            while (true)
             {
-                Debug.WriteLine("walker already disposed");
-                return null;
-            }
+                var stepStartTimestamp = Stopwatch.GetTimestamp();
+                if (!this.TryDequeueNextStep(generation, isFirstIteration, ref lastOffset, out var step))
+                {
+                    return;
+                }
 
-            bool stop;
-            using (await this._walkLock.ReaderLockAsync(cancellationToken))
-            {
-                stop = !cancellationToken.IsCancellationRequested && this.ShouldWalkerStop();
-            }
+                isFirstIteration = false;
 
-            if (stop)
-            {
-                await this.StopOwnWalkAsync(ownCts).ConfigureAwait(false);
-                return null;
-            }
+                // Apply Position, Rotation, and StepDelay outside _walkLock and shard locks because
+                // Position notifies IAttackableMovedPlugIn synchronously and may re-enter Walker.
+                this._walkSupporter.Position = step.To;
+                if (this._walkSupporter is IRotatable rotatable)
+                {
+                    rotatable.Rotation = step.Direction;
+                }
 
-            // Update new coords
-            using (await this._walkLock.WriterLockAsync(cancellationToken))
-            {
-                return this.WalkNextStepIfStepAvailable();
+                var delay = this.StepDelay(step);
+                var nextDelay = delay - lastOffset;
+                if (nextDelay <= TimeSpan.Zero)
+                {
+                    lastOffset = nextDelay.Negate();
+                    continue;
+                }
+
+                this.ScheduleNextStepIfCurrent(generation, stepStartTimestamp, delay, nextDelay);
+                return;
             }
-        }
-        catch (OperationCanceledException)
-        {
-            // we can ignore those
         }
         catch (Exception ex)
         {
-            Debug.Fail(ex.Message, ex.StackTrace);
+            Trace.TraceError("Walk step failed: {0}", ex);
+            this.StopOwnWalk(generation);
         }
-
-        return null;
     }
 
-    private WalkingStep? WalkNextStepIfStepAvailable()
+    private bool TryDequeueNextStep(
+        long generation,
+        bool isFirstIteration,
+        ref TimeSpan lastOffset,
+        out WalkingStep nextStep)
     {
-        if (this.ShouldWalkerStop())
+        lock (this._walkLock)
         {
-            return null;
+            if (this._isDisposed || generation != this._walkGeneration)
+            {
+                nextStep = default;
+                return false;
+            }
+
+            if (isFirstIteration && this._hasPendingStepDelay)
+            {
+                lastOffset = Stopwatch.GetElapsedTime(this._previousStepStartTimestamp) - this._previousStepDelay;
+                this._hasPendingStepDelay = false;
+            }
+
+            if (this.ShouldWalkerStop())
+            {
+                this.StopCurrentWalk();
+                nextStep = default;
+                return false;
+            }
+
+            nextStep = this._nextSteps.Dequeue();
+            return true;
         }
-
-        var nextStep = this._nextSteps.Dequeue();
-        this._walkSupporter.Position = nextStep.To;
-
-        if (this._walkSupporter is IRotatable rotatable)
-        {
-            rotatable.Rotation = nextStep.Direction;
-        }
-
-        return nextStep;
     }
 
-    private bool ShouldWalkerStop() => !((this._walkSupporter as IAttackable)?.IsActive() ?? false) || this._nextSteps.Count <= 0;
+    private void ScheduleNextStepIfCurrent(
+        long generation,
+        long stepStartTimestamp,
+        TimeSpan delay,
+        TimeSpan nextDelay)
+    {
+        var dueTimestamp = WalkScheduler.ComputeDueTimestamp(Stopwatch.GetTimestamp(), nextDelay);
+        lock (this._walkLock)
+        {
+            if (this._isDisposed || generation != this._walkGeneration)
+            {
+                return;
+            }
+
+            this._previousStepStartTimestamp = stepStartTimestamp;
+            this._previousStepDelay = delay;
+            this._hasPendingStepDelay = true;
+            this._scheduler.Schedule(this._scheduleEntry, dueTimestamp, generation);
+        }
+    }
+
+    private void StopOwnWalk(long generation)
+    {
+        lock (this._walkLock)
+        {
+            if (generation == this._walkGeneration)
+            {
+                this.StopCurrentWalk();
+            }
+        }
+    }
+
+    private bool ShouldWalkerStop() =>
+        !((this._walkSupporter as IAttackable)?.IsActive() ?? false) || this._nextSteps.Count <= 0;
 }
