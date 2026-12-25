@@ -7,6 +7,7 @@
 
 #include "stdafx.h"
 #include "Engine/Object/WorldObjectVisibility.h"
+#include "Engine/Object/AfterImageAndLabelCache.h"
 #include "Engine/Object/WorldObjectModelPasses.h"
 
 #include "Engine/Object/GroundItemWorld.h"
@@ -335,81 +336,43 @@ void RenderObject(OBJECT* o, bool Translate, int Select, int ExtraMon)
     Draw_RenderObject(o, Translate, Select, ExtraMon);
 }
 
+static int TryGetAfterImageAnimationKeyCount(const OBJECT* pObj)
+{
+    if (pObj == nullptr)
+    {
+        return 0;
+    }
+
+    return WorldObject::TryGetAnimationKeyCount(Models, MAX_MODELS, pObj->Type,
+                                                static_cast<int>(pObj->CurrentAction));
+}
+
 void RenderObject_AfterImage(OBJECT* o, bool Translate, int Select, int ExtraMon)
 {
-    float fAnimationFrame = o->AnimationFrame;
-    float fAni1, fAni2;
-
-    fAni1 = fAnimationFrame - 1.4f;
-    fAni2 = fAnimationFrame - 0.7f;
-    if (fAni1 > 0.0f)
+    (void)ExtraMon;
+    if (o == nullptr)
     {
-        o->Alpha          = 0.2f;
-        o->AnimationFrame = fAni1;
-        RenderObject(o, Translate, Select, 0);
-    }
-    if (fAni2 > 0.0f)
-    {
-        o->Alpha          = 0.6f;
-        o->AnimationFrame = fAni2;
-        RenderObject(o, Translate, Select, 0);
+        return;
     }
 
-    o->Alpha          = 1.0f;
-    o->AnimationFrame = fAnimationFrame;
-    RenderObject(o, Translate, Select, 0);
+    WorldObject::RenderObjectAfterImagePasses(o, [&]() { RenderObject(o, Translate, Select, 0); });
 }
 
 void RenderCharacter_AfterImage(CHARACTER* pCha, PART_t* pPart, bool Translate, int Select, float AniInterval1,
                                 float AniInterval2)
 {
-    OBJECT* pObj            = &pCha->Object;
-    float   fAnimationFrame = pObj->AnimationFrame;
-    float   fAni1, fAni2;
-    int     Type = pPart->Type;
-
-    fAni1 = (float)(fAnimationFrame - AniInterval1);
-    fAni2 = (float)(fAnimationFrame - AniInterval2);
-
-    vec3_t vPos, vStartPos, vOrgPos;
-    VectorCopy(pObj->Position, vOrgPos);
-    VectorCopy(pObj->Position, vPos);
-    VectorCopy(pObj->StartPosition, vStartPos);
-    VectorSubtract(vPos, vStartPos, vPos);
-    float fDis = fAni1 / Models[pObj->Type].Actions[pObj->CurrentAction].NumAnimationKeys;
-
-    if (fAni1 > 0.0f)
+    if (pCha == nullptr || pPart == nullptr)
     {
-        pObj->Alpha          = 0.3f;
-        pObj->AnimationFrame = fAni1;
-        VectorScale(vPos, fDis, vPos);
-        VectorAdd(vStartPos, vPos, vPos);
-        VectorCopy(vPos, pObj->Position);
-        Calc_ObjectAnimation(pObj, Translate, Select);
-        RenderPartObject(pObj, Type, pPart, pCha->Light, pObj->Alpha, pPart->Level, pPart->ExcellentFlags,
-                         pPart->AncientDiscriminator, false, false, Translate, Select);
+        return;
     }
 
-    VectorCopy(vOrgPos, vPos);
-    VectorCopy(pObj->StartPosition, vStartPos);
-    VectorSubtract(vPos, vStartPos, vPos);
-    if (fAni2 > 0.0f)
-    {
-        fDis                 = fAni2 / Models[pObj->Type].Actions[pObj->CurrentAction].NumAnimationKeys;
-        pObj->Alpha          = 0.5f;
-        pObj->AnimationFrame = fAni2;
-        VectorScale(vPos, fDis, vPos);
-        VectorAdd(vStartPos, vPos, vPos);
-        VectorCopy(vPos, pObj->Position);
-        Calc_ObjectAnimation(pObj, Translate, Select);
-        RenderPartObject(pObj, Type, pPart, pCha->Light, pObj->Alpha, pPart->Level, pPart->ExcellentFlags,
-                         pPart->AncientDiscriminator, false, false, Translate, Select);
-    }
+    OBJECT*   pObj              = &pCha->Object;
+    const int partType          = pPart->Type;
+    const int animationKeyCount = TryGetAfterImageAnimationKeyCount(pObj);
 
-    VectorCopy(vOrgPos, pObj->Position);
-    pObj->Alpha          = 1.0f;
-    pObj->AnimationFrame = fAnimationFrame;
-    Calc_ObjectAnimation(pObj, Translate, Select);
-    RenderPartObject(pObj, Type, pPart, pCha->Light, pObj->Alpha, pPart->Level, pPart->ExcellentFlags,
-                     pPart->AncientDiscriminator, false, false, Translate, Select);
+    WorldObject::RenderCharacterAfterImagePasses(pObj, animationKeyCount, AniInterval1, AniInterval2, [&]() {
+        Calc_ObjectAnimation(pObj, Translate, Select);
+        RenderPartObject(pObj, partType, pPart, pCha->Light, pObj->Alpha, pPart->Level, pPart->ExcellentFlags,
+                         pPart->AncientDiscriminator, false, false, Translate, Select);
+    });
 }

@@ -3,6 +3,11 @@ mu_add_test(
     SOURCES UniformRingRecoveryTests.cpp
 )
 
+mu_add_test(
+    NAME afterimage_and_label_cache_tests
+    SOURCES AfterImageAndLabelCacheTests.cpp
+)
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     # Real loader/asset lifetime and Sprite, without the complete engine archive.
     # The fixture records only GPU endpoints and reuses the embedded font package.
