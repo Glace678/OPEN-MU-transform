@@ -80,6 +80,8 @@ bool GamepadService::Initialize(const GamepadSettings&               gamepadSett
 
 void GamepadService::Shutdown()
 {
+    CancelControlCapture();
+    m_focused = true;
     if (!m_initialized)
         return;
     m_haptics.Stop();
@@ -114,6 +116,7 @@ void GamepadService::HandleEvent(const SDL_Event& event)
         Core::Haptics::Combat::LocalFeedback().Reset();
 #endif
         m_mapper.Reset(m_frame.pointer.x, m_frame.pointer.y);
+        CancelControlCapture();
     }
 #endif
 }
@@ -152,6 +155,7 @@ const GamepadFrameState& GamepadService::Update(InputContext context, double now
         Core::Haptics::Combat::LocalFeedback().Reset();
 #endif
         m_mapper.Reset(m_frame.pointer.x, m_frame.pointer.y);
+        CancelControlCapture();
         m_lastDeviceId = deviceId;
     }
     const GamepadFrameState previousFrame = m_frame;
@@ -191,6 +195,7 @@ void GamepadService::OnFocusChanged(bool focused)
         Core::Haptics::Combat::LocalFeedback().Reset();
 #endif
         m_mapper.Reset(m_frame.pointer.x, m_frame.pointer.y);
+        CancelControlCapture();
     }
 }
 
@@ -253,7 +258,10 @@ void GamepadService::SetGamepadSettings(const GamepadSettings& settings)
         m_inputOwnershipChanged = true;
     }
     if (!m_gamepadEnabled)
+    {
         m_haptics.Stop();
+        CancelControlCapture();
+    }
 #if MU_PLATFORM_DESKTOP
     if (ownershipChanged)
         Core::Haptics::Combat::LocalFeedback().Reset();
@@ -306,7 +314,10 @@ void GamepadService::UpdateControlCapture(const GamepadSnapshot& snapshot)
         return;
 
     if (!snapshot.connected)
+    {
+        CancelControlCapture();
         return;
+    }
 
     const auto        active         = SnapshotControlStates(snapshot, m_mapper.GetSettings());
     const std::size_t cancelIndex    = static_cast<std::size_t>(m_controlCaptureCancel);
