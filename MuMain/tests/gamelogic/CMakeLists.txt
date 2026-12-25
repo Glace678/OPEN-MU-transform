@@ -53,6 +53,11 @@ mu_add_test(
     SOURCES Scope85IndexGuardTests.cpp
 )
 
+mu_add_test(
+    NAME gamelogic_zzzinterface_target_guards_tests
+    SOURCES ZzzInterfaceTargetGuardsTests.cpp
+)
+
 
 # Production material families; only the BMD / platform endpoints are substituted.
 set(MU_OBJECT_SOURCE "${CMAKE_SOURCE_DIR}/src/source/Engine/Object")
