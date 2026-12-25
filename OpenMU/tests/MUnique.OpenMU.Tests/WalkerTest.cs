@@ -204,7 +204,9 @@ public class WalkerTest
         var stopSupporter = new RecordingWalkSupporter();
         using var stopWalker = new Walker(stopSupporter.Object, _ => TimeSpan.FromMilliseconds(5), scheduler);
         stopSupporter.OnPositionChanged = position => stopWalker.StopAsync().GetAwaiter().GetResult();
-        var stopToken = await stopWalker.InitializeWalkToAsync(new Point(104, 100), CreateSteps()).ConfigureAwait(false);
+        var stopToken = await stopWalker
+            .InitializeWalkToAsync(new Point(104, 100), CreateSteps())
+            .ConfigureAwait(false);
         await stopWalker.StartWalkAsync(stopToken).ConfigureAwait(false);
         await WaitUntilAsync(() => stopWalker.CurrentTarget == default, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
         Assert.That(stopSupporter.RecordedPositions.Count, Is.EqualTo(1));
@@ -223,11 +225,16 @@ public class WalkerTest
         {
             if (Interlocked.Exchange(ref restarted, 1) == 0)
             {
-                var nextToken = restartWalker.InitializeWalkToAsync(secondTarget, secondSteps).GetAwaiter().GetResult();
+                var nextToken = restartWalker
+                    .InitializeWalkToAsync(secondTarget, secondSteps)
+                    .GetAwaiter()
+                    .GetResult();
                 restartWalker.StartWalkAsync(nextToken).GetAwaiter().GetResult();
             }
         };
-        var firstToken = await restartWalker.InitializeWalkToAsync(new Point(104, 100), CreateSteps()).ConfigureAwait(false);
+        var firstToken = await restartWalker
+            .InitializeWalkToAsync(new Point(104, 100), CreateSteps())
+            .ConfigureAwait(false);
         await restartWalker.StartWalkAsync(firstToken).ConfigureAwait(false);
         await WaitUntilAsync(
             () => restartWalker.CurrentTarget == default && restartSupporter.Position == secondTarget,
@@ -238,7 +245,9 @@ public class WalkerTest
         var disposeSupporter = new RecordingWalkSupporter();
         var disposeWalker = new Walker(disposeSupporter.Object, _ => TimeSpan.FromMilliseconds(5), scheduler);
         disposeSupporter.OnPositionChanged = _ => disposeWalker.Dispose();
-        var disposeToken = await disposeWalker.InitializeWalkToAsync(new Point(104, 100), CreateSteps()).ConfigureAwait(false);
+        var disposeToken = await disposeWalker
+            .InitializeWalkToAsync(new Point(104, 100), CreateSteps())
+            .ConfigureAwait(false);
         await disposeWalker.StartWalkAsync(disposeToken).ConfigureAwait(false);
         await WaitUntilAsync(() => disposeWalker.CurrentTarget == default, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
         Assert.That(disposeSupporter.RecordedPositions.Count, Is.EqualTo(1));

@@ -164,9 +164,18 @@ public sealed class ConnectionWrapper : IDisposable
         }
 
         var buffer = ArrayPool<byte>.Shared.Rent(bytes.Length);
-        var targetSpan = buffer.AsSpan(0, bytes.Length);
-        bytes.CopyTo(targetSpan);
-        targetSpan.SetPacketSize();
+        try
+        {
+            var targetSpan = buffer.AsSpan(0, bytes.Length);
+            bytes.CopyTo(targetSpan);
+            targetSpan.SetPacketSize();
+        }
+        catch
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+            throw;
+        }
+
         this.EnqueueSend(buffer, bytes.Length);
     }
 
@@ -354,6 +363,7 @@ public sealed class ConnectionWrapper : IDisposable
         }
         finally
         {
+            this.CompleteSendChannel();
             while (reader.TryRead(out var leftover))
             {
                 ArrayPool<byte>.Shared.Return(leftover.Buffer);

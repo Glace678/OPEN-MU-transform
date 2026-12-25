@@ -5,8 +5,8 @@
 // 模块导读
 // 职责：管理单个 ISupportWalk 实体的路径队列、步进偏移补偿与取消生命周期。
 // 入口：InitializeWalkToAsync / StartWalkAsync / StopAsync / GetDirectionsAsync / GetStepsAsync / Dispose。
-// 协作者：WalkScheduler 负责定时触发；ISupportWalk 与 IRotatable 在锁外接收位置与朝向更新。
-// 不变量：锁序严格为 _walkLock -> WalkScheduler 分片锁；持锁期间绝不调用 Position/Rotation/StepDelay。
+// 协作者：WalkScheduler 负责定时触发；ISupportWalk 与 IRotatable 在 _walkLock 屏障内更新位置与朝向。
+// 不变量：锁序严格为 _walkLock -> WalkScheduler 分片锁；StepDelay 在锁外计算，StopAsync/Dispose 后不再覆写坐标。
 namespace MUnique.OpenMU.GameLogic;
 
 using System.Diagnostics;
@@ -260,20 +260,12 @@ public sealed class Walker : IDisposable
             while (true)
             {
                 var stepStartTimestamp = Stopwatch.GetTimestamp();
-                if (!this.TryDequeueNextStep(generation, isFirstIteration, ref lastOffset, out var step))
+                if (!this.TryApplyNextStepLocked(generation, isFirstIteration, ref lastOffset, out var step))
                 {
                     return;
                 }
 
                 isFirstIteration = false;
-
-                // Apply Position, Rotation, and StepDelay outside _walkLock and shard locks because
-                // Position notifies IAttackableMovedPlugIn synchronously and may re-enter Walker.
-                this._walkSupporter.Position = step.To;
-                if (this._walkSupporter is IRotatable rotatable)
-                {
-                    rotatable.Rotation = step.Direction;
-                }
 
                 var delay = this.StepDelay(step);
                 var nextDelay = delay - lastOffset;
@@ -294,7 +286,7 @@ public sealed class Walker : IDisposable
         }
     }
 
-    private bool TryDequeueNextStep(
+    private bool TryApplyNextStepLocked(
         long generation,
         bool isFirstIteration,
         ref TimeSpan lastOffset,
@@ -322,6 +314,20 @@ public sealed class Walker : IDisposable
             }
 
             nextStep = this._nextSteps.Dequeue();
+
+            // Apply Position/Rotation under _walkLock so StopAsync/Dispose form a strict happens-before
+            // barrier against stale steps; System.Threading.Lock is re-entrant for same-thread callbacks.
+            this._walkSupporter.Position = nextStep.To;
+            if (this._isDisposed || generation != this._walkGeneration)
+            {
+                return false;
+            }
+
+            if (this._walkSupporter is IRotatable rotatable)
+            {
+                rotatable.Rotation = nextStep.Direction;
+            }
+
             return true;
         }
     }

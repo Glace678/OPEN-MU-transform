@@ -220,9 +220,10 @@ internal static class ProfileFlagCache
                 this._subscribedCollection.CollectionChanged -= this.OnCollectionChanged;
             }
 
+            Interlocked.Exchange(ref this._cachedVersion, -1);
+            Interlocked.Increment(ref this._changeVersion);
             observable.CollectionChanged += this.OnCollectionChanged;
             Volatile.Write(ref this._subscribedCollection, observable);
-            Interlocked.Exchange(ref this._cachedVersion, -1);
         }
 
         private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)

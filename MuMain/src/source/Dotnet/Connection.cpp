@@ -266,13 +266,12 @@ void Connection::Close()
     }
 }
 
+// Caller must hold std::unique_lock(g_connectionsMutex).
+// Keep _inboxHandle open so pre-EOF game packets (e.g. LogoutResponse) still drain on the main loop;
+// Connection::Close() closes _inboxHandle on local teardown.
 void Connection::OnDisconnected()
 {
     Network::QueuedPacketCallbacks::Instance().Close(_callbackInbox);
-    if (_inboxHandle != 0)
-    {
-        Network::IncomingPacketQueue::Instance().Close(_inboxHandle);
-    }
 
     const int32_t handle = this->_handle.exchange(0, std::memory_order_acq_rel);
     if (handle <= 0)
