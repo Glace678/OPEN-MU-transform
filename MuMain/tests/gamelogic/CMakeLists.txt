@@ -143,6 +143,14 @@ mu_add_test(
     SOURCES ZzzAITests.cpp
 )
 
+    NAME gamelogic_character_manager_safety_tests
+    SOURCES
+        CharacterManagerSafetyTests.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Character/CharacterManager.cpp
+)
+target_include_directories(gamelogic_character_manager_safety_tests BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/character_manager_stubs")
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     add_executable(character_pipeline_native_contract_tests CharacterPipelineNativeContractTests.cpp
         "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
