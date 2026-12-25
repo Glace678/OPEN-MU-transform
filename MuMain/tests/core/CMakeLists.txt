@@ -140,6 +140,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
         ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1")
 endif()
 
+find_package(Threads REQUIRED)
+
 if(NOT WIN32)
     mu_add_test(
         NAME core_portable_ini_tests
@@ -148,9 +150,15 @@ if(NOT WIN32)
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
     )
+    mu_add_test(
+        NAME core_winfile_shim_tests
+        SOURCES WinFileShimTests.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
+        LINK_LIBS Threads::Threads
+    )
 endif()
 
-find_package(Threads REQUIRED)
 mu_add_test(
     NAME core_startup_lifecycle_tests
     SOURCES StartupLifecycleTests.cpp
