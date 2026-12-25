@@ -14,6 +14,7 @@
 int RunClothRegression();
 int RunClothBenchmark(int rate);
 bool CheckMeshInterpolation();
+bool CheckFreeMeshLooseFlush();
 
 namespace
 {
@@ -187,5 +188,6 @@ int main(int argc, char** argv)
         return RunClothBenchmark(std::atoi(argv[2]));
     if (argc == 2 && std::string_view(argv[1]) == "--regress")
         return RunClothRegression();
-    return Rates() && MovingPins() && StallAndWarp() && CheckMeshInterpolation() ? EXIT_SUCCESS : EXIT_FAILURE;
+    return Rates() && MovingPins() && StallAndWarp() && CheckMeshInterpolation()
+        && CheckFreeMeshLooseFlush() ? EXIT_SUCCESS : EXIT_FAILURE;
 }

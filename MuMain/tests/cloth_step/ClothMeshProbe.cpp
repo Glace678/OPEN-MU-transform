@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdio>
 
 namespace
 {
@@ -18,7 +19,7 @@ struct SampleMesh
     Vertex_t vertices[3]{};
     Normal_t normals[1]{};
     Triangle_t triangle[1]{};
-    SampleMesh()
+    explicit SampleMesh(float spanX = 10.f)
     {
         scene.model.Meshs = &mesh;
         scene.model.NumMeshs = 1;
@@ -30,7 +31,7 @@ struct SampleMesh
         vertices[0].Node = 0;
         vertices[1].Node = vertices[2].Node = 1;
         Vector(0.f, 0.f, 0.f, VertexTransform[0][0]);
-        Vector(10.f, 0.f, -4.f, VertexTransform[0][1]);
+        Vector(spanX, 0.f, -4.f, VertexTransform[0][1]);
         Vector(0.f, 12.f, 0.f, VertexTransform[0][2]);
         triangle[0].VertexIndex[0] = 0;
         triangle[0].VertexIndex[1] = 1;
@@ -42,6 +43,91 @@ struct SampleMesh
         scene.model.NumMeshs = 0;
     }
 };
+
+class FreeMeshProbe : public CPhysicsClothMesh
+{
+public:
+    bool HasLooseLinks() const { return !m_topology.loose.empty(); }
+
+    bool HasPendingOneTimeMoves()
+    {
+        for (std::size_t i = 1; i < m_pVertices.size(); ++i)
+        {
+            vec3_t before{}, after{}, probe{1.f, 0.f, 0.f};
+            m_pVertices[i].GetPosition(&before);
+            m_pVertices[i].AddOneTimeMove(probe);
+            m_pVertices[i].DoOneTimeMove();
+            m_pVertices[i].GetPosition(&after);
+            if (std::abs((after[0] - before[0]) - 1.f) > 1.e-5f ||
+                std::abs(after[1] - before[1]) > 1.e-5f ||
+                std::abs(after[2] - before[2]) > 1.e-5f)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+bool StepFreeMeshTicks(FreeMeshProbe& cloth, int tickCount)
+{
+    for (int tick = 1; tick <= tickCount; ++tick)
+    {
+        WorldTime = ClothFixture::periodMs * tick;
+        if (!cloth.Move2(ClothFixture::timeStep, ClothFixture::substeps)) return false;
+    }
+    return true;
+}
+
+bool CheckFreeMeshNoLeakedMoves()
+{
+    SampleMesh model(20.f);
+    FreeMeshProbe cloth;
+    if (!cloth.Create(&model.scene.owner, 0, 0, PCT_COTTON, 0)) return false;
+    if (!cloth.HasLooseLinks()) return false;
+    if (!StepFreeMeshTicks(cloth, 50)) return false;
+    return !cloth.HasPendingOneTimeMoves();
+}
+
+float MinSphereDistance(FreeMeshProbe& cloth, float centerX, float centerY, float centerZ)
+{
+    float minDistance = INFINITY;
+    for (int i = 0; i < cloth.GetVerticesCount(); ++i)
+    {
+        vec3_t pos{}, vel{};
+        cloth.GetSimulationState(i, pos, vel);
+        const float dx = pos[0] - centerX;
+        const float dy = pos[1] - centerY;
+        const float dz = pos[2] - centerZ;
+        const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (!std::isfinite(distance)) return -1.f;
+        minDistance = (std::min)(minDistance, distance);
+    }
+    return minDistance;
+}
+
+bool CheckFreeMeshSphereCollision()
+{
+    SampleMesh model(20.f);
+    FreeMeshProbe cloth;
+    if (!cloth.Create(&model.scene.owner, 0, 0, PCT_COTTON, 0)) return false;
+    if (!cloth.HasLooseLinks()) return false;
+    constexpr float centerX = 0.f, centerY = 0.f, centerZ = -24.f, radius = 15.f;
+    cloth.AddCollisionSphere(centerX, centerY, centerZ, radius, 0);
+    const float minAllowedDistance = radius * 0.65f;
+    float minDistance = radius * 2.f;
+    for (int tick = 1; tick <= 50; ++tick)
+    {
+        WorldTime = ClothFixture::periodMs * tick;
+        if (!cloth.Move2(ClothFixture::timeStep, ClothFixture::substeps)) return false;
+        const float tickMin = MinSphereDistance(cloth, centerX, centerY, centerZ);
+        if (tickMin < 0.f) return false;
+        minDistance = (std::min)(minDistance, tickMin);
+    }
+    std::fprintf(stderr, "free_mesh_sphere min_distance=%.4f radius=%.2f min_allowed=%.4f\n",
+                 minDistance, radius, minAllowedDistance);
+    return minDistance >= minAllowedDistance;
+}
 
 Point DrawAt(CPhysicsClothMesh& cloth, double time)
 {
@@ -71,4 +157,9 @@ bool CheckMeshInterpolation()
         motion += std::abs(prior[axis] - next[axis]);
     }
     return motion > 1.e-5f;
+}
+
+bool CheckFreeMeshLooseFlush()
+{
+    return CheckFreeMeshNoLeakedMoves() && CheckFreeMeshSphereCollision();
 }
