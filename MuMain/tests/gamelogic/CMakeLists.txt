@@ -110,6 +110,11 @@ mu_add_test(
     SOURCES CharacterRosterIndexTests.cpp
 )
 
+mu_add_test(
+    NAME gamelogic_zzz_ai_tests
+    SOURCES ZzzAITests.cpp
+)
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     add_executable(character_pipeline_native_contract_tests CharacterPipelineNativeContractTests.cpp
         "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
