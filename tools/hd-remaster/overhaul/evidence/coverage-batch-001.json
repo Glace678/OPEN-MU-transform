@@ -1,0 +1,60 @@
+{
+  "format": "openmu-hd-coverage-batch-v1",
+  "goal_paths_strictly_over_90_percent": 6796,
+  "frozen_paths": 7551,
+  "new_accepted": 10,
+  "prior_accepted": 112,
+  "accepted_after_install": 122,
+  "remaining_paths_to_goal": 6674,
+  "path_coverage_percent": 1.6157,
+  "unique_source_content_covered": 122,
+  "unique_source_content_total": 5235,
+  "unique_source_content_percent": 2.3305,
+  "new_named_domains": {
+    "world1": 1,
+    "world2": 1,
+    "world3": 1,
+    "world7": 1,
+    "monster": 4,
+    "effect": 2
+  },
+  "manifest_sha256": "064861fb5484dc3910cfc738046b5ac10ba1eca9c30055cb8e51922526c0d7b7",
+  "artifact": "private user Library",
+  "native_kind": "MuMain offscreen OpenGL texture subsystem, 2 textures, 4 comparisons, 1080p and 1440p; not live game scenes",
+  "native_fixed_original_repeat_pairs": 4,
+  "native_effect_and_terrain_mhd_match": true,
+  "installed": {
+    "existing_install_volume_verified": true,
+    "asset_counts": {
+      "before": 1445,
+      "batch": 10,
+      "after": 1455,
+      "updated": 0,
+      "added": 10,
+      "cleanup_pending": null
+    },
+    "native_original_scope": 1456,
+    "native_original_sha256_unchanged": 1456,
+    "v1_untouched": true,
+    "base_manifest_sha256": "9cc60fd1f6927377fc3b85ca34370129d0ef3948bdcc2f91dd564101c074c5e2",
+    "batch_manifest_sha256": "064861fb5484dc3910cfc738046b5ac10ba1eca9c30055cb8e51922526c0d7b7"
+  },
+  "stage": {
+    "baseline_engine_commit": "cb65f76ad59c47741dd18359922d5280e019091c",
+    "original_data_commit": "f2ccba9cae136418199cef3fbd04dcccc71fb74a"
+  },
+  "volumes": [
+    {
+      "file": "MU-HD-v2-install-001.zip",
+      "kind": "install",
+      "bytes": 4113977,
+      "sha256": "4578bfebedbb33ba6cb8cf77dcdf1b445af93a6284d50e20973707913a7ed99f"
+    },
+    {
+      "file": "MU-HD-v2-references-001.zip",
+      "kind": "references",
+      "bytes": 32756573,
+      "sha256": "a54f776d43af945bb3873d19904791437c1df4bfc779345638ed74509c15f3a6"
+    }
+  ]
+}

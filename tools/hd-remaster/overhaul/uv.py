@@ -16,6 +16,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 import bmd
+import coverage_bindings
 
 # Windows uses the registered source extension/texture slot. A BMD texture
 # name ends in .jpg/.tga even though the data file is wrapped .ozj/.ozt.
@@ -42,29 +43,68 @@ def _texture_name(raw):
 
 
 def collect(data: Path, targets: set[str]) -> tuple[dict[str, UvRecord], dict]:
-    """Return exact same-domain texture uses and inspect every BMD once."""
+    """Collect existing same-domain routes and exact reviewed cross-domain slots."""
     out = defaultdict(UvRecord)
     per_directory = defaultdict(set)
     for key in targets:
         per_directory[key.split("/", 1)[0]].add(key)
+    explicit = coverage_bindings.requested_bindings(targets)
+    extra_domains = {key.split("/", 1)[0] for key in explicit}
     diagnostics = Counter()
     for domain in sorted(data.iterdir()):
-        if domain.name.casefold() not in per_directory or not domain.is_dir() or domain.is_symlink():
+        name = domain.name.casefold()
+        if name not in per_directory and name not in extra_domains:
             continue
-        wanted = per_directory[domain.name.casefold()]
-        for modelpath in sorted(domain.rglob("*")):
-            if modelpath.suffix.casefold() != ".bmd" or modelpath.is_symlink() or not modelpath.is_file():
-                continue
-            diagnostics["models_seen"] += 1
-            try:
-                model = bmd.load(modelpath)
-            except (OSError, ValueError, bmd.BMDError):
-                diagnostics["models_unparsed"] += 1
-                continue
-            _collect_model_routes(model, modelpath, data, domain.name.casefold(), wanted, out)
+        if not domain.is_dir() or domain.is_symlink():
+            continue
+        _collect_directory(domain, data, per_directory[name], explicit, out, diagnostics)
     for record in out.values():
         record.faces = sorted(set(record.faces))
     return dict(out), dict(diagnostics)
+
+
+def _collect_directory(domain, data, wanted, explicit, out, diagnostics):
+    for modelpath in sorted(domain.rglob("*")):
+        if modelpath.suffix.casefold() != ".bmd" or modelpath.is_symlink() or not modelpath.is_file():
+            continue
+        if modelpath.resolve() != modelpath.absolute():
+            continue
+        path = modelpath.relative_to(data).as_posix()
+        cross = explicit.get(path.casefold())
+        if not wanted and not cross:
+            continue
+        diagnostics["models_seen"] += 1
+        try:
+            model = bmd.load(modelpath)
+        except (OSError, ValueError, bmd.BMDError):
+            diagnostics["models_unparsed"] += 1
+            continue
+        if wanted:
+            _collect_model_routes(model, modelpath, data, domain.name.casefold(), wanted, out)
+        if cross and _collect_explicit_route(model, path, cross, out):
+            diagnostics["reviewed_cross_domain_models"] += 1
+
+
+def _collect_explicit_route(model, modelpath, binding, out):
+    if binding.slot >= len(model.meshes):
+        return False
+    slot = model.meshes[binding.slot].texture_name.split(b"\0", 1)[0]
+    if slot.lower() != binding.slot_filename.lower():
+        return False
+    record = defaultdict(UvRecord)
+    for mesh in model.meshes:
+        if mesh.texture == binding.slot and mesh.faces:
+            _accumulate_uv_faces(mesh, {binding.route}, modelpath, record)
+    found = record.get(binding.route)
+    if found is None or found.needs_repeat_review or found.uncertain or not found.faces:
+        # This review only certifies unit-square UVs. Do not guess whether a
+        # changed model should be repeated or where its safe atlas region lies.
+        return False
+    dest = out[binding.route]
+    dest.users.update(found.users)
+    dest.faces.extend(found.faces)
+    dest.borders.update(found.borders)
+    return True
 
 
 def _collect_model_routes(

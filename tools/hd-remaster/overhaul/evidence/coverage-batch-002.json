@@ -1,0 +1,66 @@
+{
+  "format": "openmu-hd-coverage-batch-v1",
+  "goal_paths_strictly_over_90_percent": 6796,
+  "frozen_paths": 7551,
+  "new_accepted": 14,
+  "prior_accepted": 122,
+  "accepted_after_install": 136,
+  "remaining_paths_to_goal": 6660,
+  "path_coverage_percent": 1.8011,
+  "unique_source_content_covered": 136,
+  "unique_source_content_total": 5235,
+  "unique_source_content_percent": 2.5979,
+  "new_named_domains": {
+    "world2": 1,
+    "world5": 1,
+    "world8": 1,
+    "world9": 1,
+    "item": 2,
+    "monster": 1,
+    "player": 3,
+    "interface": 4
+  },
+  "manifest_sha256": "547af43e88a5427eb199280c528735060b25889ec50b7fca2d8babadd968dd18",
+  "artifact": "private user Library",
+  "installed": {
+    "existing_install_volume_verified": true,
+    "asset_counts": {
+      "before": 1455,
+      "batch": 14,
+      "after": 1469,
+      "updated": 0,
+      "added": 14,
+      "cleanup_pending": null
+    },
+    "native_original_scope": 1470,
+    "native_original_sha256_unchanged": 1470,
+    "v1_untouched": true,
+    "previous_manifest_sha256es": [
+      "9cc60fd1f6927377fc3b85ca34370129d0ef3948bdcc2f91dd564101c074c5e2",
+      "064861fb5484dc3910cfc738046b5ac10ba1eca9c30055cb8e51922526c0d7b7"
+    ],
+    "batch_manifest_sha256": "547af43e88a5427eb199280c528735060b25889ec50b7fca2d8babadd968dd18"
+  },
+  "native_kind": "MuMain OpenGL inventory sprite component: 4 dual-resolution A/B pairs for 2 original slot textures. Not full-game frames.",
+  "native_fixed_original_repeat_pairs": 4,
+  "slot_overflows": 0,
+  "native_mhd_matches_published_pair": 2,
+  "positive_additive_accurate_zero_first_batch": 2,
+  "periodic_accurate_c0_c1_zero_batches_one_and_two": 8,
+  "exact_audited_fixed_routes": 3,
+  "source_structure_candidates_after_audit": 5637,
+  "volumes": [
+    {
+      "file": "MU-HD-v2-install-001.zip",
+      "kind": "install",
+      "bytes": 6502724,
+      "sha256": "fbddca4191956050cabc2f63c94aec55478f5fe94abeac588b3f5a2adca790e8"
+    },
+    {
+      "file": "MU-HD-v2-references-001.zip",
+      "kind": "references",
+      "bytes": 42297443,
+      "sha256": "afd99e4d8b14408a4e62c6cc2d4e707985848aa65d09803f5474d270dfcc0598"
+    }
+  ]
+}
