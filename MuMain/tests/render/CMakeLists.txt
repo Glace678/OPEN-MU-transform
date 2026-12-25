@@ -122,12 +122,17 @@ add_test(NAME bmd_pose_contract COMMAND bmd_pose_contract)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     # Winmain.cpp owns game globals; it defines WinMain, not the Linux process entry point.
-    foreach(probe IN ITEMS BMDInstanceContract BMDFrameProbe)
+    foreach(probe IN ITEMS BMDInstanceContract BMDFrameProbe BMDSharedPoseUploadContract)
         add_executable(${probe} ${probe}.cpp "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
         target_link_libraries(${probe} PRIVATE MuClient::MuClient)
     endforeach()
     add_test(NAME bmd_instance_readback COMMAND BMDInstanceContract)
     set_tests_properties(bmd_instance_readback PROPERTIES WORKING_DIRECTORY "$<TARGET_FILE_DIR:Main>")
+    add_test(NAME bmd_shared_pose_upload_contract COMMAND BMDSharedPoseUploadContract)
+    set_tests_properties(bmd_shared_pose_upload_contract PROPERTIES
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:Main>"
+        ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1"
+        TIMEOUT 90)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME bmd_shader_transform_feedback COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/bmd_shader_transform_feedback.py")
     set_tests_properties(bmd_shader_transform_feedback PROPERTIES SKIP_RETURN_CODE 77)

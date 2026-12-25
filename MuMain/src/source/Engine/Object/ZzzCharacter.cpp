@@ -639,6 +639,7 @@ public:
             return;
         std::memcpy(m_matrices, m_saved, sizeof(m_matrices));
         m_object.BoneTransform = m_matrices;
+        ResetActiveBoneTransform(m_matrices);
     }
 
     void Reuse(const PreparedPose* source)
@@ -653,7 +654,7 @@ public:
     ~DrawPalette()
     {
         m_object.BoneTransform = m_saved;
-        SetActiveBoneTransform(m_active);
+        ResetActiveBoneTransform(m_active);
     }
 
     DrawPalette(const DrawPalette&) = delete;

@@ -12,14 +12,14 @@
 
 struct BITMAP_t;
 
-extern const float (*g_pActiveBoneTransform)[3][4];
-// Bumped by every SetActiveBoneTransform() call — lets BoneUBO detect "the pointer is
-// the same address as last upload, but the content underneath it has changed" (e.g. a
-// stack-local BoneTransform array reused at the same call depth for a different linked
-// item, or the shared global BoneTransform[] array reused across different objects).
-// Pointer identity alone is NOT safe to cache on in this codebase — see the call sites.
-extern unsigned int g_BoneTransformVersion;
-void                SetActiveBoneTransform(const float (*ptr)[3][4]);
+extern thread_local const float (*g_pActiveBoneTransform)[3][4];
+// Bumped by palette producers (in-place Animation, DrawPalette bind/restore,
+// ScopedLinkedPose restore, and SetActiveBoneTransform address switches) so BoneUBO
+// can cache on (sourcePalette, version) across equipped pieces while still detecting
+// in-place mutations or stack-palette reuse at the same address.
+extern thread_local unsigned int g_BoneTransformVersion;
+void                             SetActiveBoneTransform(const float (*ptr)[3][4]);
+void                             ResetActiveBoneTransform(const float (*ptr)[3][4]);
 
 #define MAX_BONES    200
 #define MAX_MESH     50
@@ -248,8 +248,13 @@ public:
                                  // in-shader instead of replaying IntensityTransform on the CPU (DXP-20).
 
     // Render-thread pose identity is separate from the ownership of each shared CPU scratch slice.
+    struct SourcePoseIdentity
+    {
+        const float (*sourcePalette)[3][4]{nullptr};
+        unsigned version{0};
+    };
     uint64_t m_SkinStamp{};
-    unsigned m_PoseVersion{};
+    SourcePoseIdentity m_SourcePose{};
     float m_LastBodyScale{1.f};
     vec3_t m_LastBodyOrigin{};
     bool m_LastLightEnable{};
@@ -265,6 +270,7 @@ public:
     float m_LastBoneScale;  // global BoneScale AT TransformCheap() time (callers mutate the global right after)
 
     void UploadStaticVBOs();
+    void UploadSkinPalette() const;
     void ReleaseDynamicVBOs();
     void ReleaseStaticVBOs();
 
@@ -433,7 +439,6 @@ private:
                          int explicitTextureIndex);
     int FindMeshBatchEnd(int meshIndex, int renderFlags, int blendMeshIndex, int hiddenMesh,
                          int explicitTextureIndex) const;
-    void UploadSkinPalette() const;
     bool CanDrawIndexed(int meshIndex) const;
     bool InitPreparedMeshBuffer();
     void DrawPreparedMesh(int meshIndex, int renderFlags, const float* tint, float alpha, bool lightEnabled) const;
