@@ -4,10 +4,11 @@
 
 #include "Core/Platform/WinMM.h"
 #include "Core/Platform/PathResolve.h"
+#include "Core/Platform/WinNls.h"
 
-#include <cstdio>
-#include <cstdlib>  // wcstombs
 #include <climits>  // LONG_MAX
+#include <cstdio>
+#include <string>
 
 namespace
 {
@@ -28,22 +29,29 @@ HMMIO mmioOpenW(wchar_t* szFilename, void* /*lpmmioinfo*/, DWORD dwOpenFlags)
     if (!szFilename)
         return nullptr;
 
-    char path[4096] = {0};
-    if (std::wcstombs(path, szFilename, sizeof(path) - 1) == static_cast<size_t>(-1))
+    const int requiredBytes = WideCharToMultiByte(CP_UTF8, 0, szFilename, -1, nullptr, 0, nullptr, nullptr);
+    if (requiredBytes <= 0)
         return nullptr;
 
-    const char* mode = (dwOpenFlags & MMIO_WRITE) ? "wb" : "rb";
-    FILE*       fp   = std::fopen(MuResolvePath(path).c_str(), mode);
-    if (!fp)
+    std::string utf8Path(static_cast<size_t>(requiredBytes), '\0');
+    const int writtenBytes =
+        WideCharToMultiByte(CP_UTF8, 0, szFilename, -1, utf8Path.data(), requiredBytes, nullptr, nullptr);
+    if (writtenBytes <= 0)
+        return nullptr;
+    utf8Path.resize(static_cast<size_t>(writtenBytes - 1));
+
+    const char* openMode = (dwOpenFlags & MMIO_WRITE) ? "wb" : "rb";
+    FILE*       fileHandle = std::fopen(MuResolvePath(utf8Path.c_str()).c_str(), openMode);
+    if (!fileHandle)
         return nullptr;
 
     try
     {
-        return static_cast<HMMIO>(new MuMmio{fp});
+        return static_cast<HMMIO>(new MuMmio{fileHandle});
     }
     catch (...)  // don't leak the file if the (tiny) allocation throws
     {
-        std::fclose(fp);
+        std::fclose(fileHandle);
         return nullptr;
     }
 }
