@@ -15,6 +15,7 @@ protected:
     OBJECT m_pObj;
     int    m_iBoneNumber;
     vec3_t m_vOffset;
+    int    m_etcPart = 0;
 
 public:
     CSIPartsMDL(void) : m_iBoneNumber(-1) {};
@@ -22,6 +23,8 @@ public:
     virtual void   IStep(CHARACTER* c)   = 0;
     virtual void   IRender(CHARACTER* c) = 0;
     inline OBJECT* GetObject() { return &m_pObj; }
+    inline int     GetEtcPart() const { return m_etcPart; }
+    inline void    SetEtcPart(int etcPart) { m_etcPart = etcPart; }
 };
 
 class CSParts : public CSIPartsMDL
