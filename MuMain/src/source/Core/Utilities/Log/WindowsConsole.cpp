@@ -8,6 +8,67 @@
 
 #ifdef _WIN32
 
+namespace
+{
+
+bool WriteScreenBufferRows(FILE* fp, const std::vector<CHAR_INFO>& charBuffer, int width, int height)
+{
+    std::wstring lineBuf(static_cast<size_t>(width), L' ');
+    std::string  utf8Line;
+
+    for (int row = 0; row < height; ++row)
+    {
+        const CHAR_INFO* rowPtr  = &charBuffer[static_cast<size_t>(row) * static_cast<size_t>(width)];
+        int              lastCol = width;
+        while (lastCol > 0)
+        {
+            const WCHAR ch = rowPtr[lastCol - 1].Char.UnicodeChar;
+            if (ch != L'\0' && ch != L' ')
+            {
+                break;
+            }
+            --lastCol;
+        }
+
+        lineBuf.resize(static_cast<size_t>(lastCol));
+        for (int col = 0; col < lastCol; ++col)
+        {
+            const WCHAR ch                    = rowPtr[col].Char.UnicodeChar;
+            lineBuf[static_cast<size_t>(col)] = (ch == L'\0') ? L' ' : ch;
+        }
+
+        if (!lineBuf.empty())
+        {
+            const int utf8Len =
+                WideCharToMultiByte(CP_UTF8, 0, lineBuf.data(), lastCol, nullptr, 0, nullptr, nullptr);
+            if (utf8Len <= 0)
+            {
+                return false;
+            }
+            utf8Line.resize(static_cast<size_t>(utf8Len));
+            const int written =
+                WideCharToMultiByte(CP_UTF8, 0, lineBuf.data(), lastCol, utf8Line.data(), utf8Len, nullptr, nullptr);
+            if (written != utf8Len)
+            {
+                return false;
+            }
+            if (fwrite(utf8Line.data(), 1, utf8Line.size(), fp) != utf8Line.size())
+            {
+                return false;
+            }
+        }
+
+        if (fwrite("\r\n", 1, 2, fp) != 2)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+}  // namespace
+
 bool leaf::OpenConsoleWindow(const std::wstring& title)
 {
     return CConsoleWindow::GetInstance()->Open(title);
@@ -83,13 +144,16 @@ CConsoleWindow::~CConsoleWindow() {}
 
 bool CConsoleWindow::Open(const std::wstring& title)
 {
-    Close();
     if (m_started)
+    {
         return true;
-    m_started = true;
+    }
 
     if (FALSE == ::AllocConsole())
+    {
         return false;
+    }
+    m_started = true;
 
     freopen("CONIN$", "r", stdin);
     freopen("CONOUT$", "w", stdout);
@@ -99,12 +163,10 @@ bool CConsoleWindow::Open(const std::wstring& title)
     ::SetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), ENABLE_PROCESSED_OUTPUT | ENABLE_WRAP_AT_EOL_OUTPUT);
     ::SetConsoleMode(GetStdHandle(STD_ERROR_HANDLE), ENABLE_PROCESSED_OUTPUT | ENABLE_WRAP_AT_EOL_OUTPUT);
 
-    while (!GetWndHandle())
+    SetWndHandle(::GetConsoleWindow());
+    if (!title.empty())
     {
-        m_LimitTimer.UpdateTime();
-        if (m_LimitTimer.IsTime() || FALSE == ::EnumChildWindows(NULL, EnumChildProc, (LPARAM)this))
-            break;
-        ::Sleep(500);
+        SetTitle(title);
     }
 
     m_bActiveCloseButton = true;
@@ -113,9 +175,19 @@ bool CConsoleWindow::Open(const std::wstring& title)
 }
 void CConsoleWindow::Close()
 {
-    fclose(stdin);
-    fclose(stdout);
-    fclose(stderr);
+    if (!m_started)
+    {
+        return;
+    }
+
+    fflush(stdout);
+    fflush(stderr);
+
+    // Redirect standard streams to NUL instead of calling fclose() so a later
+    // freopen() in Open() does not operate on closed FILE* streams (C/C++ UB).
+    freopen("NUL", "r", stdin);
+    freopen("NUL", "w", stdout);
+    freopen("NUL", "w", stderr);
 
     FreeConsole();
 
@@ -136,7 +208,8 @@ const std::wstring& CConsoleWindow::GetTitle()
     };
     ::GetConsoleTitle(szConsoleTile, 1024);
 
-    static std::wstring s_title = szConsoleTile;
+    static std::wstring s_title;
+    s_title = szConsoleTile;
     return s_title;
 }
 
@@ -151,18 +224,25 @@ bool CConsoleWindow::IsVisible()
 }
 void CConsoleWindow::Show(bool bShow)
 {
-    if (m_hWnd)
+    if (!m_hWnd)
     {
-        BOOL bResult = FALSE;
-        m_LimitTimer.ResetTimer();
-        while (!bResult)
+        return;
+    }
+
+    BOOL bResult = FALSE;
+    m_LimitTimer.ResetTimer();
+    while (!bResult)
+    {
+        m_LimitTimer.UpdateTime();
+        if (m_LimitTimer.IsTime())
         {
-            ::SetLastError(0);
-            ::ShowWindow(m_hWnd, bShow ? SW_SHOW : SW_HIDE);
-            ::UpdateWindow(m_hWnd);
-            bResult = ::GetLastError() ? FALSE : TRUE;
-            Sleep(10);
+            break;
         }
+        ::SetLastError(0);
+        ::ShowWindow(m_hWnd, bShow ? SW_SHOW : SW_HIDE);
+        ::UpdateWindow(m_hWnd);
+        bResult = ::GetLastError() ? FALSE : TRUE;
+        Sleep(10);
     }
 }
 
@@ -298,60 +378,7 @@ bool CConsoleWindow::SaveScreenBuffer(const std::wstring& filename)
         return false;
     }
 
-    std::wstring lineBuf(static_cast<size_t>(width), L' ');
-    std::string  utf8Line;
-    bool         ok = true;
-
-    for (int row = 0; row < height && ok; ++row)
-    {
-        const CHAR_INFO* rowPtr  = &charBuffer[static_cast<size_t>(row) * static_cast<size_t>(width)];
-        int              lastCol = width;
-        while (lastCol > 0)
-        {
-            const WCHAR ch = rowPtr[lastCol - 1].Char.UnicodeChar;
-            if (ch != L'\0' && ch != L' ')
-            {
-                break;
-            }
-            --lastCol;
-        }
-
-        lineBuf.resize(static_cast<size_t>(lastCol));
-        for (int col = 0; col < lastCol; ++col)
-        {
-            const WCHAR ch = rowPtr[col].Char.UnicodeChar;
-            lineBuf[static_cast<size_t>(col)] = (ch == L'\0') ? L' ' : ch;
-        }
-
-        if (!lineBuf.empty())
-        {
-            const int utf8Len = WideCharToMultiByte(CP_UTF8, 0, lineBuf.data(), lastCol, nullptr, 0, nullptr, nullptr);
-            if (utf8Len <= 0)
-            {
-                ok = false;
-                break;
-            }
-            utf8Line.resize(static_cast<size_t>(utf8Len));
-            if (WideCharToMultiByte(CP_UTF8, 0, lineBuf.data(), lastCol, utf8Line.data(), utf8Len, nullptr, nullptr) !=
-                utf8Len)
-            {
-                ok = false;
-                break;
-            }
-            if (fwrite(utf8Line.data(), 1, utf8Line.size(), fp) != utf8Line.size())
-            {
-                ok = false;
-                break;
-            }
-        }
-
-        if (fwrite("\r\n", 1, 2, fp) != 2)
-        {
-            ok = false;
-            break;
-        }
-    }
-
+    bool ok = WriteScreenBufferRows(fp, charBuffer, width, height);
     if (fclose(fp) != 0)
     {
         ok = false;
