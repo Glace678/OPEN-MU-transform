@@ -855,9 +855,9 @@ void DetachCharacterCompanions(CHARACTER* c, OBJECT* o)
 void ReleaseSingleCharacterResources(CHARACTER* c, bool freeBones)
 {
     OBJECT* o = &c->Object;
+    DetachCharacterCompanions(c, o);
     o->Live   = false;
     c->RosterGeneration = g_characterRosterIndex.NextGeneration();
-    DetachCharacterCompanions(c, o);
     if (freeBones && o->BoneTransform != nullptr)
     {
         delete[] o->BoneTransform;
@@ -935,11 +935,11 @@ void ClearCharacters(int Key)
         OBJECT*    o = &c->Object;
         if (o->Live && c->Key != Key)
         {
-            DeactivateCharacterSlot(c);
             BoneManager::UnregisterBone(c);
             DeleteMount(o);
             if (g_petProcess)
                 g_petProcess->DeletePet(c, -1, true);
+            DeactivateCharacterSlot(c);
         }
 
         giPetManager::DeletePet(c);
@@ -963,8 +963,8 @@ void DeleteCharacter(CHARACTER* c, OBJECT* o)
     if (!c || !o)
         return;
 
-    DeactivateCharacterSlot(c);
     DetachCharacterCompanions(c, o);
+    DeactivateCharacterSlot(c);
 }
 
 int FindCharacterIndex(int Key)
@@ -1020,7 +1020,6 @@ void SetAllAction(int Action)
 void ReleaseCharacters(void)
 {
     InvalidateCharacterFrameRoster();
-    ++Render::Effects::Step::mapGeneration;
 
     if (CharactersClient)
     {
@@ -1034,6 +1033,7 @@ void ReleaseCharacters(void)
     }
 
     ReleaseSingleCharacterResources(&CharacterView, true);
+    ++Render::Effects::Step::mapGeneration;
     BoneManager::UnregisterAll();
     g_characterRosterIndex.Reset();
     s_indexedRosterBase = CharactersClient;
@@ -1052,7 +1052,9 @@ void ResetSpawnCharacter(CHARACTER* c, int Type, unsigned char PositionX, unsign
     {
         c->byExtensionSkill = 0;
     }
-    c->m_pParts = NULL;
+    DeleteParts(c);
+    c->m_iTempKey = -1;
+    o->Owner      = nullptr;
 
     giPetManager::DeletePet(c);
 

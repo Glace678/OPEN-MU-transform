@@ -123,7 +123,7 @@ void CHARACTER::Initialize()
     m_pPostMoveProcess = NULL;
 
     m_pTempParts                 = NULL;
-    m_iTempKey                   = 0;
+    m_iTempKey                   = -1;
     m_CursedTempleCurSkill       = AT_SKILL_CURSED_TEMPLE_PRODECTION;
     m_CursedTempleCurSkillPacket = false;
     GensRanking                  = 0;

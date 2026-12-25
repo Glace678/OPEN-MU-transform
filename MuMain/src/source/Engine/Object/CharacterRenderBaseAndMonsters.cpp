@@ -5,6 +5,8 @@
 #include "stdafx.h"
 
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 
 #include "Engine/Object/CharacterRenderPipeline.h"
@@ -63,9 +65,28 @@ BYTE RenderSkeletonOrSelectModePure(AvatarRenderScratch& scratch)
     return CHARACTER_NONE;
 }
 
-bool IsExpiredOrOrphanChristmasCostume(const OBJECT* o)
+const CHARACTER* ResolveOwnerCharacter(const OBJECT* owner) noexcept
 {
-    if (o->Type != MODEL_PLAYER)
+    if (!CharactersClient || owner == nullptr)
+        return nullptr;
+
+    const auto baseAddr = reinterpret_cast<std::uintptr_t>(&CharactersClient[0].Object);
+    const auto lastAddr = reinterpret_cast<std::uintptr_t>(&CharactersClient[MAX_CHARACTERS_CLIENT - 1].Object);
+    const auto objAddr  = reinterpret_cast<std::uintptr_t>(owner);
+    if (objAddr < baseAddr || objAddr > lastAddr)
+        return nullptr;
+
+    const std::size_t delta = static_cast<std::size_t>(objAddr - baseAddr);
+    if ((delta % sizeof(CHARACTER)) != 0)
+        return nullptr;
+
+    const int ownerSlot = static_cast<int>(delta / sizeof(CHARACTER));
+    return (&CharactersClient[ownerSlot].Object == owner) ? &CharactersClient[ownerSlot] : nullptr;
+}
+
+bool IsExpiredOrOrphanChristmasCostume(const CHARACTER* c, const OBJECT* o)
+{
+    if (c == nullptr || o == nullptr || o->Type != MODEL_PLAYER)
         return false;
     const bool companionSubType = (o->SubType == MODEL_XMAS_EVENT_CHA_SSANTA ||
                                    o->SubType == MODEL_XMAS_EVENT_CHA_SNOWMAN ||
@@ -73,8 +94,10 @@ bool IsExpiredOrOrphanChristmasCostume(const OBJECT* o)
     if (!companionSubType)
         return false;
 
-    const OBJECT* owner = o->Owner;
-    return owner == nullptr || !owner->Live;
+    const CHARACTER* ownerChar = ResolveOwnerCharacter(o->Owner);
+    if (ownerChar == nullptr)
+        return true;
+    return !ownerChar->Object.Live || ownerChar->m_iTempKey != c->Key || ownerChar->RosterGeneration == 0;
 }
 
 void RenderPlayerTerrainShadowPure(AvatarRenderScratch& scratch)
@@ -344,7 +367,7 @@ namespace Engine::Characters
 bool PrepareCharacterRenderBasePure(AvatarRenderScratch& scratch)
 {
     auto* o = scratch.object;
-    if (IsExpiredOrOrphanChristmasCostume(o))
+    if (IsExpiredOrOrphanChristmasCostume(scratch.character, o))
         return false;
 
     const BYTE mode = RenderSkeletonOrSelectModePure(scratch);
