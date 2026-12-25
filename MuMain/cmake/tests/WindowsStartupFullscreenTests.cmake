@@ -50,3 +50,36 @@ require_block("${main}" "EnsureWindowsHdrSafePresentation();"
               "SDL_InitSubSystem(SDL_INIT_VIDEO)")
 
 message(STATUS "Windows startup uses HDR-safe DXGI borderless fullscreen and clean DWM teardown")
+
+require_block("${main}" "static bool IsInitialFullscreenSynced("
+              "SDL_GetWindowSizeInPixels(g_sdlWindow, &actualWidthPx, &actualHeightPx)")
+require_block("${main}" "static bool IsInitialFullscreenSynced("
+              "static_cast<unsigned int>(actualWidthPx) == WindowWidth")
+require_block("${main}" "if (IsInitialFullscreenSynced(initialFullscreenApplied))"
+              "glViewport2(0, 0, WindowWidth, WindowHeight)")
+require_block("${main}" "if (IsInitialFullscreenSynced(initialFullscreenApplied))"
+              "UpdateCursorClip()")
+require_block("${main}" "if (IsInitialFullscreenSynced(initialFullscreenApplied))"
+              "MuApplyWindowResolution(WindowWidth, WindowHeight, false)")
+
+require_block("${main}" "static std::wstring ResolveStartupConfigPath()"
+              "SDL_getenv(\"MU_CONFIG_FILE\")")
+require_block("${main}" "static std::wstring ResolveStartupConfigPath()"
+              "Utf8ToWide(overridePath)")
+require_block("${main}" "static std::wstring ResolveStartupConfigPath()"
+              "L\"config.ini\"")
+
+string(FIND "${main}" "static std::wstring ResolveStartupConfigPath()" resolve_start)
+string(SUBSTRING "${main}" ${resolve_start} 1600 resolve_block)
+string(FIND "${resolve_block}" "SDL_getenv(\"MU_CONFIG_FILE\")" env_pos)
+string(FIND "${resolve_block}" "GetModuleFileNameW(" exe_pos)
+if(env_pos LESS 0 OR exe_pos LESS 0 OR NOT env_pos LESS exe_pos)
+    message(FATAL_ERROR "ResolveStartupConfigPath must check MU_CONFIG_FILE before falling back to GetModuleFileNameW")
+endif()
+
+require_block("${main}" "const std::wstring configPath = ResolveStartupConfigPath();"
+              "GetPrivateProfileIntW(L\"UI\", L\"EnableAnimationTaskPool\", 0, configPath.c_str())")
+require_block("${main}" "const std::wstring configPath = ResolveStartupConfigPath();"
+              "L\"--enable-taskpool\"")
+
+message(STATUS "Startup fullscreen sync is deduplicated and EnableAnimationTaskPool honors MU_CONFIG_FILE")

@@ -3230,6 +3230,55 @@ void EnsureWindowsHdrSafePresentation()
 }  // namespace
 #endif  // _WIN32
 
+static std::wstring ResolveStartupConfigPath()
+{
+    if (const char* overridePath = SDL_getenv("MU_CONFIG_FILE");
+        overridePath && overridePath[0] && std::filesystem::u8path(overridePath).is_absolute())
+    {
+        if (std::wstring overrideWide = Utf8ToWide(overridePath); !overrideWide.empty())
+            return overrideWide;
+    }
+
+    constexpr std::size_t kMaxExecutablePath = 32768;
+    std::wstring          executablePath(4096, L'\0');
+    while (executablePath.size() <= kMaxExecutablePath)
+    {
+        const DWORD pathLength =
+            GetModuleFileNameW(nullptr, executablePath.data(), static_cast<DWORD>(executablePath.size()));
+        if (pathLength == 0)
+            return {};
+        if (pathLength >= executablePath.size() - 1)
+        {
+            executablePath.resize(executablePath.size() * 2);
+            continue;
+        }
+        executablePath.resize(pathLength);
+        const auto separator = executablePath.find_last_of(L"\\/");
+        return (separator == std::wstring::npos) ? std::wstring{}
+                                                 : executablePath.substr(0, separator + 1) + L"config.ini";
+    }
+    return {};
+}
+
+static bool IsInitialFullscreenSynced(bool initialFullscreenApplied)
+{
+    if (!initialFullscreenApplied || g_sdlWindow == nullptr)
+        return false;
+    if ((SDL_GetWindowFlags(g_sdlWindow) & SDL_WINDOW_FULLSCREEN) == 0)
+        return false;
+
+    int actualWidthPx  = 0;
+    int actualHeightPx = 0;
+    SDL_GetWindowSizeInPixels(g_sdlWindow, &actualWidthPx, &actualHeightPx);
+    if (actualWidthPx <= 0 || actualHeightPx <= 0)
+        SDL_GetWindowSize(g_sdlWindow, &actualWidthPx, &actualHeightPx);
+    if (actualWidthPx <= 0 || actualHeightPx <= 0)
+        return false;
+
+    return static_cast<unsigned int>(actualWidthPx) == WindowWidth &&
+           static_cast<unsigned int>(actualHeightPx) == WindowHeight;
+}
+
 static void InitializeGameTranslations()
 {
     const std::wstring uiLocaleW = GameConfig::GetInstance().GetUILocale();
@@ -3299,30 +3348,11 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
 
     // Check if animation task pool should be enabled (disabled by default)
     {
-        wchar_t     configPath[MAX_PATH] = {};
-        const DWORD pathLen              = GetModuleFileNameW(nullptr, configPath, MAX_PATH);
-        if (pathLen > 0 && pathLen < MAX_PATH)
-        {
-            wchar_t* lastBackslash    = wcsrchr(configPath, L'\\');
-            wchar_t* lastForwardSlash = wcsrchr(configPath, L'/');
-            wchar_t* lastSlash        = (lastBackslash && lastForwardSlash)
-                                            ? ((lastBackslash > lastForwardSlash) ? lastBackslash : lastForwardSlash)
-                                            : (lastBackslash ? lastBackslash : lastForwardSlash);
-            if (lastSlash)
-                *(lastSlash + 1) = L'\0';
-            else
-                configPath[0] = L'\0';
-        }
-        else
-        {
-            configPath[0] = L'\0';
-        }
-        wcsncat_s(configPath, _countof(configPath), L"config.ini", _TRUNCATE);
-        int enableTaskPool = GetPrivateProfileIntW(L"UI", L"EnableAnimationTaskPool", 0, configPath);
+        const std::wstring configPath = ResolveStartupConfigPath();
+        const int          enableTaskPool =
+            configPath.empty() ? 0 : GetPrivateProfileIntW(L"UI", L"EnableAnimationTaskPool", 0, configPath.c_str());
         if (enableTaskPool != 0 || wcsstr(GetCommandLineW(), L"--enable-taskpool"))
-        {
             g_bDisableAnimationTaskPool = false;
-        }
     }
 
     // Check for command line server override
@@ -3547,6 +3577,9 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
         return 0;
     }
 
+    const bool initialFullscreenApplied =
+        (g_bUseWindowMode != TRUE) && ((SDL_GetWindowFlags(g_sdlWindow) & SDL_WINDOW_FULLSCREEN) != 0);
+
     g_ErrorReport.Write(L"> Start window success.\r\n");
 
     // Initialize OpenGL viewport dimensions to match window dimensions
@@ -3562,17 +3595,17 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     // and clamp how small the player can drag a windowed corner.
     SDL_SetWindowMinimumSize(g_sdlWindow, REFERENCE_WIDTH, REFERENCE_HEIGHT);
     {
-        int actualWidth  = 0;
-        int actualHeight = 0;
-        SDL_GetWindowSizeInPixels(g_sdlWindow, &actualWidth, &actualHeight);
-        if (actualWidth <= 0 || actualHeight <= 0)
-            SDL_GetWindowSize(g_sdlWindow, &actualWidth, &actualHeight);
-        if (actualWidth > 0 && actualHeight > 0 &&
-            (static_cast<unsigned int>(actualWidth) != WindowWidth ||
-             static_cast<unsigned int>(actualHeight) != WindowHeight))
+        int actualWidthPx  = 0;
+        int actualHeightPx = 0;
+        SDL_GetWindowSizeInPixels(g_sdlWindow, &actualWidthPx, &actualHeightPx);
+        if (actualWidthPx <= 0 || actualHeightPx <= 0)
+            SDL_GetWindowSize(g_sdlWindow, &actualWidthPx, &actualHeightPx);
+        if (actualWidthPx > 0 && actualHeightPx > 0 &&
+            (static_cast<unsigned int>(actualWidthPx) != WindowWidth ||
+             static_cast<unsigned int>(actualHeightPx) != WindowHeight))
         {
-            WindowWidth        = static_cast<unsigned int>(actualWidth);
-            WindowHeight       = static_cast<unsigned int>(actualHeight);
+            WindowWidth        = static_cast<unsigned int>(actualWidthPx);
+            WindowHeight       = static_cast<unsigned int>(actualHeightPx);
             OpenglWindowWidth  = WindowWidth;
             OpenglWindowHeight = WindowHeight;
             g_fScreenRate_x    = static_cast<float>(WindowWidth) / static_cast<float>(REFERENCE_WIDTH);
@@ -3704,7 +3737,19 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
 #endif  // _WIN32
 
     if ((SDL_GetWindowFlags(g_sdlWindow) & SDL_WINDOW_FULLSCREEN) != 0)
-        MuApplyWindowResolution(WindowWidth, WindowHeight, false);
+    {
+        if (IsInitialFullscreenSynced(initialFullscreenApplied))
+        {
+            g_bUseWindowMode     = FALSE;
+            g_bUseFullscreenMode = TRUE;
+            glViewport2(0, 0, WindowWidth, WindowHeight);
+            UpdateCursorClip();
+        }
+        else
+        {
+            MuApplyWindowResolution(WindowWidth, WindowHeight, false);
+        }
+    }
 
     SDL_RaiseWindow(g_sdlWindow);
     SetFocus(g_hWnd);
