@@ -67,23 +67,34 @@ FramePacer::~FramePacer()
 #endif
 }
 
-void FramePacer::WaitFor(double remainingMs)
+FramePacer::WaitSlicePlan FramePacer::ComputeWaitSlicePlan(double remainingMs, bool usesHighResolutionTimer)
 {
     if (!std::isfinite(remainingMs) || remainingMs <= 0.0)
     {
-        return;
+        return {};
     }
 
     const bool   reachesFrameDeadline = remainingMs <= MaximumWaitSliceMs;
     const double sliceMs              = std::min(remainingMs, MaximumWaitSliceMs);
-    const double desiredSpinReserveMs = m_usesHighResolutionTimer ? HighResolutionSpinReserveMs : FallbackSpinReserveMs;
-    const double spinReserveMs        = reachesFrameDeadline ? std::min(desiredSpinReserveMs, sliceMs) : 0.0;
+    const double desiredSpinReserveMs =
+        usesHighResolutionTimer ? HighResolutionSpinReserveMs : FallbackSpinReserveMs;
+    const double coarseWaitMs = std::min(sliceMs, std::max(0.0, remainingMs - desiredSpinReserveMs));
+    return {sliceMs, coarseWaitMs, reachesFrameDeadline};
+}
 
-    const auto startedAt = Clock::now();
-    const auto sliceDeadline =
-        startedAt + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(sliceMs));
-    const auto coarseDeadline = sliceDeadline - std::chrono::duration_cast<Clock::duration>(
-                                                    std::chrono::duration<double, std::milli>(spinReserveMs));
+void FramePacer::WaitFor(double remainingMs)
+{
+    const WaitSlicePlan plan = ComputeWaitSlicePlan(remainingMs, m_usesHighResolutionTimer);
+    if (plan.sliceMs <= 0.0)
+    {
+        return;
+    }
+
+    const auto startedAt      = Clock::now();
+    const auto sliceDuration  = std::chrono::duration<double, std::milli>(plan.sliceMs);
+    const auto coarseDuration = std::chrono::duration<double, std::milli>(plan.coarseWaitMs);
+    const auto sliceDeadline  = startedAt + std::chrono::duration_cast<Clock::duration>(sliceDuration);
+    const auto coarseDeadline = startedAt + std::chrono::duration_cast<Clock::duration>(coarseDuration);
 
     bool coarseWaitCompleted = coarseDeadline <= startedAt;
 #ifdef _WIN32
@@ -114,7 +125,7 @@ void FramePacer::WaitFor(double remainingMs)
         std::this_thread::sleep_until(coarseDeadline);
     }
 
-    if (reachesFrameDeadline)
+    if (plan.reachesFrameDeadline)
     {
         SpinUntil(sliceDeadline);
     }

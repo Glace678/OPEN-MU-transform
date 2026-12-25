@@ -216,3 +216,10 @@ if(WIN32)
     target_compile_definitions(core_waveio_tests PRIVATE UNICODE _UNICODE NOMINMAX)
     target_link_libraries(core_waveio_tests PRIVATE winmm)
 endif()
+
+mu_add_test(
+    NAME core_frame_pacer_tests
+    SOURCES FramePacerTests.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Time/FramePacer.cpp
+    LINK_LIBS Threads::Threads
+)
