@@ -8,6 +8,8 @@
 class CTimer
 {
 public:
+    using Clock = std::chrono::steady_clock;
+
     CTimer();
     ~CTimer() = default;
 
@@ -16,7 +18,7 @@ public:
     void   ResetTimer();      // Resets the start time to now
 
 private:
-    using Clock     = std::chrono::high_resolution_clock;
+    static_assert(Clock::is_steady, "CTimer must use a monotonic steady clock");
     using TimePoint = std::chrono::time_point<Clock>;
 
     TimePoint m_startTime;     // Start time for relative measurements

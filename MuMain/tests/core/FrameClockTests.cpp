@@ -2,8 +2,14 @@
 
 #include "Core/Time/FrameClock.h"
 #include "Core/Time/FrameScaling.h"
+#include "Core/Time/Timer.h"
 #include <array>
 #include <cmath>
+#include <limits>
+#include <type_traits>
+
+static_assert(CTimer::Clock::is_steady, "CTimer must use a monotonic steady clock");
+static_assert(std::is_same_v<CTimer::Clock, std::chrono::steady_clock>, "CTimer must alias std::chrono::steady_clock");
 
 using namespace Core::Time;
 
@@ -189,4 +195,96 @@ TEST_CASE("One missed deadline does not cause an immediate catch-up render")
         CHECK_FALSE(clock.ShouldRenderNextFrame());
         CHECK(clock.GetTimeUntilNextFrame() == doctest::Approx(dt));
     }
+}
+
+TEST_CASE("FrameClock resynchronizes immediately on backward clock steps")
+{
+    struct BackwardStepScenario
+    {
+        double targetFps;
+        double startTimeMs;
+        double backwardStepMs;
+    };
+
+    constexpr std::array<BackwardStepScenario, 2> scenarios{
+        BackwardStepScenario{60.0, 10000.0, 5000.0},
+        BackwardStepScenario{144.0, 1000.0, 50.0},
+    };
+
+    for (const auto& scenario : scenarios)
+    {
+        const double frameIntervalMs = 1000.0 / scenario.targetFps;
+        FrameClock   clock;
+        clock.SetTargetFps(scenario.targetFps);
+        clock.UpdateCurrentTime(scenario.startTimeMs);
+        REQUIRE(clock.ShouldRenderNextFrame());
+        clock.MarkFrameRendered();
+
+        const double resyncedTimeMs = scenario.startTimeMs - scenario.backwardStepMs;
+        clock.UpdateCurrentTime(resyncedTimeMs);
+        CHECK(clock.ShouldRenderNextFrame());
+        CHECK(clock.GetTimeUntilNextFrame() == 0.0);
+        CHECK(clock.GetCurrentFrameTime() == 0.0);
+        CHECK(clock.GetCurrentTime() == doctest::Approx(resyncedTimeMs));
+
+        clock.MarkFrameRendered();
+        CHECK_FALSE(clock.ShouldRenderNextFrame());
+        CHECK(clock.GetTimeUntilNextFrame() == doctest::Approx(frameIntervalMs));
+
+        // Equal timestamp must not trigger Reset and allow an immediate re-render.
+        clock.UpdateCurrentTime(resyncedTimeMs);
+        CHECK_FALSE(clock.ShouldRenderNextFrame());
+        CHECK(clock.GetTimeUntilNextFrame() == doctest::Approx(frameIntervalMs));
+
+        const double nextFrameTimeMs = resyncedTimeMs + frameIntervalMs;
+        clock.UpdateCurrentTime(nextFrameTimeMs);
+        CHECK(clock.ShouldRenderNextFrame());
+        clock.MarkFrameRendered();
+        CHECK_FALSE(clock.ShouldRenderNextFrame());
+        CHECK(clock.GetTimeUntilNextFrame() == doctest::Approx(frameIntervalMs));
+    }
+}
+
+TEST_CASE("FrameClock ignores non-finite timestamps and survives repeated backward steps")
+{
+    constexpr double targetFps       = 60.0;
+    constexpr double frameIntervalMs = 1000.0 / targetFps;
+    constexpr double initialTimeMs   = 1000.0;
+
+    FrameClock clock;
+    clock.SetTargetFps(targetFps);
+    clock.UpdateCurrentTime(initialTimeMs);
+    REQUIRE(clock.ShouldRenderNextFrame());
+    clock.MarkFrameRendered();
+
+    const std::array<double, 3> invalidTimestampsMs{
+        std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity(),
+    };
+    for (const double invalidTimeMs : invalidTimestampsMs)
+    {
+        clock.UpdateCurrentTime(invalidTimeMs);
+        CHECK(clock.GetCurrentTime() == doctest::Approx(initialTimeMs));
+        CHECK_FALSE(clock.ShouldRenderNextFrame());
+        CHECK(clock.GetTimeUntilNextFrame() == doctest::Approx(frameIntervalMs));
+    }
+
+    constexpr std::array<double, 3> backwardStepsMs{800.0, 500.0, 100.0};
+    for (const double nowMs : backwardStepsMs)
+    {
+        clock.UpdateCurrentTime(nowMs);
+        CHECK(clock.ShouldRenderNextFrame());
+        CHECK(clock.GetTimeUntilNextFrame() == 0.0);
+        CHECK(clock.GetCurrentFrameTime() == 0.0);
+
+        clock.MarkFrameRendered();
+        CHECK_FALSE(clock.ShouldRenderNextFrame());
+        CHECK(clock.GetTimeUntilNextFrame() == doctest::Approx(frameIntervalMs));
+    }
+}
+
+TEST_CASE("CTimer uses a monotonic steady clock")
+{
+    CHECK(CTimer::Clock::is_steady);
 }
