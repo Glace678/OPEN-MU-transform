@@ -662,11 +662,8 @@ GameConfig::GameConfig()
     if (!configuredPath.empty())
         m_configPath = configuredPath;
 
-#ifdef _WIN32
-    // Repair BOM/duplicate-section damage before any private-profile API call.
-    Data::Config::SanitizeIniFile(m_configPath);
-#endif
-
+    // Load() parses the file directly without touching disk; Windows paths run
+    // SanitizeIniFile() lazily right before any private-profile write.
     Load();
 }
 

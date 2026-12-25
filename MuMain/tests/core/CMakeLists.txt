@@ -173,14 +173,20 @@ if(NOT WIN32)
         NAME core_winmm_tests
         SOURCES WinMMTests.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinMM.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
     )
     mu_add_test(
         NAME core_secure_crt_tests
         SOURCES SecureCrtTests.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
     )
     mu_add_test(
         NAME core_win_file_find_tests
         SOURCES WinFileFindTests.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
     )
     mu_add_test(
         NAME core_winapi_shims_tests
@@ -258,6 +264,7 @@ set(WAVEIO_TEST_SOURCES
 if(NOT WIN32)
     list(APPEND WAVEIO_TEST_SOURCES
         ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinMM.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
         ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
     )
 endif()

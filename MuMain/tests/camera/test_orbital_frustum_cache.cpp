@@ -11,6 +11,7 @@
 #include "Camera/Frustum.h"
 #include "Camera/OrbitalFrustumMath.h"
 
+#include <cfloat>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -123,7 +124,13 @@ TEST_CASE("OrbitalFrustumMath trig reuse matches legacy BeginOpengl rotation mat
         {
             for (int col = 0; col < 4; ++col)
             {
+#if defined(FLT_EVAL_METHOD) && FLT_EVAL_METHOD != 0
+                // x87 80-bit intermediates (i686) round differently when trig terms
+                // are spilled into 32-bit OrbitalAngleTrig fields vs kept in registers.
+                CHECK(fabsf(legacyMatrix[row][col] - reusedMatrix[row][col]) <= 1e-6f);
+#else
                 CHECK(FloatBitsEqual(legacyMatrix[row][col], reusedMatrix[row][col]));
+#endif
             }
         }
     }
