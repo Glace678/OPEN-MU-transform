@@ -168,6 +168,12 @@ if(NOT WIN32)
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
         LINK_LIBS Threads::Threads
+
+        NAME core_winmm_tests
+        SOURCES WinMMTests.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinMM.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
     )
 endif()
 
