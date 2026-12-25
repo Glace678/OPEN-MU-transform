@@ -3,8 +3,11 @@
 extern bool g_bShowPath;
 #endif  // CSK_DEBUG_MAP_PATHFINDING
 
+#include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <math.h>
-#include "Core/Utilities/BaseCls.h"
+#include <vector>
 
 class PATH
 {
@@ -40,16 +43,42 @@ public:
     static int s_iDir[8][2];
 
 private:
-    EPathNodeState*  m_pbyClosed;
-    int              m_iMinClosed, m_iMaxClosed;
-    int*             m_piCostToStart;
-    int*             m_pxPrev;
-    int*             m_pyPrev;
-    CBTree<int, int> m_btOpenNodes;
+    struct OpenNode
+    {
+        int      cost;
+        uint32_t insertionSeq;
+        int      nodeIndex;
+    };
+
+    // Min-heap comparator for std::push_heap / std::pop_heap (returns true when lhs has lower priority).
+    // Equal costs pop in FIFO insertion order to match the previous CBTree tie-breaking.
+    static bool IsLowerPriority(const OpenNode& lhs, const OpenNode& rhs)
+    {
+        if (lhs.cost != rhs.cost)
+        {
+            return lhs.cost > rhs.cost;
+        }
+        return lhs.insertionSeq > rhs.insertionSeq;
+    }
+
+    static WORD StripNonBlockingWallFlags(WORD rawAttribute)
+    {
+        constexpr WORD kNonBlockingWallFlags = TW_ACTION | TW_HEIGHT | TW_CAMERA_UP;
+        return static_cast<WORD>(rawAttribute & ~kNonBlockingWallFlags);
+    }
+
+    EPathNodeState*       m_pbyClosed;
+    int                   m_iMinClosed, m_iMaxClosed;
+    int*                  m_piCostToStart;
+    int*                  m_pxPrev;
+    int*                  m_pyPrev;
+    std::vector<OpenNode> m_openNodes;
+    uint32_t              m_nextOpenNodeSeq;
 
     void Clear(void);
     bool AddClearPos(int iIndex);
     void Init(void);
+    void PushOpenNode(int nodeIndex, int cost);
     int  GetNewNodeToTest(void);
 
 public:
@@ -57,6 +86,9 @@ public:
                   float fDistance = 0.0f);
 
 private:
+    bool PrepareGoalNodes(int xEnd, int yEnd, bool bErrorCheck, int iWall, bool clearExactGoal, float goalDistance);
+    void UpdateCostFromTestedNeighbors(int nodeIndex, int xTest, int yTest, bool isStartNode);
+    bool ExpandWalkableNeighbors(int nodeIndex, int xTest, int yTest, int xEnd, int yEnd, int iWall);
     void SetEndNodes(bool bErrorCheck, int iWall, int xEnd, int yEnd, float fDistance);
     void MarkEndNodeIfValid(int x, int y, bool bErrorCheck, int iWall);
     int  CalculateCostToStartAddition(int xDir, int yDir);
@@ -80,8 +112,9 @@ inline PATH::PATH()
     m_iMinClosed    = MAX_INT_FORPATH;
     m_iMaxClosed    = -1;
     m_piCostToStart = NULL;
-    m_pxPrev        = NULL;
-    m_pyPrev        = NULL;
+    m_pxPrev          = NULL;
+    m_pyPrev          = NULL;
+    m_nextOpenNodeSeq = 0;
     ZeroMemory(m_xPath, sizeof(m_xPath));
     ZeroMemory(m_yPath, sizeof(m_yPath));
 }
@@ -113,13 +146,25 @@ inline void PATH::Clear(void)
         delete[] m_pyPrev;
         m_pyPrev = NULL;
     }
-    m_iMinClosed = MAX_INT_FORPATH;
-    m_iMaxClosed = -1;
+    m_iWidth          = 0;
+    m_iHeight         = 0;
+    m_iSize           = 0;
+    m_pbyMap          = NULL;
+    m_iNumPath        = 0;
+    m_iMinClosed      = MAX_INT_FORPATH;
+    m_iMaxClosed      = -1;
+    m_openNodes.clear();
+    m_nextOpenNodeSeq = 0;
 }
 
 inline void PATH::SetMapDimensions(int iWidth, int iHeight, WORD* pbyMap)
 {
     Clear();
+
+    if (pbyMap == nullptr || iWidth <= 0 || iHeight <= 0 || iWidth > std::numeric_limits<int>::max() / iHeight)
+    {
+        return;
+    }
 
     m_iWidth  = iWidth;
     m_iHeight = iHeight;
@@ -130,7 +175,7 @@ inline void PATH::SetMapDimensions(int iWidth, int iHeight, WORD* pbyMap)
     m_piCostToStart = new int[m_iSize];
     m_pxPrev        = new int[m_iSize];
     m_pyPrev        = new int[m_iSize];
-    ZeroMemory(m_pbyClosed, m_iSize * sizeof(BYTE));
+    ZeroMemory(m_pbyClosed, static_cast<size_t>(m_iSize) * sizeof(EPathNodeState));
 }
 
 inline bool PATH::AddClearPos(int iIndex)
@@ -148,33 +193,123 @@ inline bool PATH::AddClearPos(int iIndex)
 
 inline void PATH::Init(void)
 {
+    // Always reset open-set state so an early exit in a prior search cannot leak stale nodes.
+    m_openNodes.clear();
+    m_nextOpenNodeSeq = 0;
+
     if (MAX_INT_FORPATH == m_iMinClosed)
     {
         return;
     }
 
-    ZeroMemory(&(m_pbyClosed[m_iMinClosed]), (m_iMaxClosed - m_iMinClosed + 1) * sizeof(BYTE));
+    ZeroMemory(&(m_pbyClosed[m_iMinClosed]),
+               static_cast<size_t>(m_iMaxClosed - m_iMinClosed + 1) * sizeof(EPathNodeState));
     m_iMinClosed = MAX_INT_FORPATH;
     m_iMaxClosed = -1;
 }
 
+inline void PATH::PushOpenNode(int nodeIndex, int cost)
+{
+    m_openNodes.push_back(OpenNode{cost, m_nextOpenNodeSeq++, nodeIndex});
+    std::push_heap(m_openNodes.begin(), m_openNodes.end(), IsLowerPriority);
+}
+
 inline int PATH::GetNewNodeToTest(void)
 {
-    CBNode<int, int>* pResult = NULL;
-    CBNode<int, int>* pNode   = m_btOpenNodes.FindHead();
-    while (pNode)
+    if (m_openNodes.empty())
     {
-        pResult = pNode;
-        pNode   = m_btOpenNodes.GetLeft(pNode);
+        return -1;
     }
 
-    int iIndex = -1;
-    if (pResult)
+    std::pop_heap(m_openNodes.begin(), m_openNodes.end(), IsLowerPriority);
+    const int nodeIndex = m_openNodes.back().nodeIndex;
+    m_openNodes.pop_back();
+    return nodeIndex;
+}
+
+inline bool PATH::PrepareGoalNodes(int xEnd, int yEnd, bool bErrorCheck, int iWall, bool clearExactGoal,
+                                   float goalDistance)
+{
+    if (goalDistance > 0.0f)
     {
-        iIndex = pResult->GetData();
-        m_btOpenNodes.RemoveNode(pResult);
+        SetEndNodes(bErrorCheck, iWall, xEnd, yEnd, goalDistance);
+        return true;
     }
-    return iIndex;
+
+    if (!CheckXYPos(xEnd, yEnd))
+    {
+        return false;
+    }
+
+    const int iEndIndex = GetIndex(xEnd, yEnd);
+    if (clearExactGoal)
+    {
+        m_pbyMap[iEndIndex] = 0;
+    }
+
+    if (bErrorCheck && iWall <= StripNonBlockingWallFlags(m_pbyMap[iEndIndex]))
+    {
+        return false;
+    }
+
+    m_pbyClosed[iEndIndex] = PATH_END;
+    return AddClearPos(iEndIndex);
+}
+
+inline void PATH::UpdateCostFromTestedNeighbors(int nodeIndex, int xTest, int yTest, bool isStartNode)
+{
+    m_piCostToStart[nodeIndex] = isStartNode ? 0 : MAX_INT_FORPATH;
+    for (int i = 0; i < 8; i++)
+    {
+        const int xNear = xTest + s_iDir[i][0];
+        const int yNear = yTest + s_iDir[i][1];
+        if (!CheckXYPos(xNear, yNear))
+        {
+            continue;
+        }
+        const int iNearIndex = GetIndex(xNear, yNear);
+        if (!(PATH_TESTED & m_pbyClosed[iNearIndex]))
+        {
+            continue;
+        }
+        const int iNewCost = m_piCostToStart[iNearIndex] + CalculateCostToStartAddition(s_iDir[i][0], s_iDir[i][1]);
+        if (iNewCost < m_piCostToStart[nodeIndex])
+        {
+            m_piCostToStart[nodeIndex] = iNewCost;
+            m_pxPrev[nodeIndex]        = xNear;
+            m_pyPrev[nodeIndex]        = yNear;
+        }
+    }
+    m_pbyClosed[nodeIndex] |= PATH_TESTED;
+}
+
+inline bool PATH::ExpandWalkableNeighbors(int nodeIndex, int xTest, int yTest, int xEnd, int yEnd, int iWall)
+{
+    for (int i = 0; i < 8; i++)
+    {
+        const int xNew = xTest + s_iDir[i][0];
+        const int yNew = yTest + s_iDir[i][1];
+        if (!CheckXYPos(xNew, yNew))
+        {
+            continue;
+        }
+        const int iNewIndex      = GetIndex(xNew, yNew);
+        const int byMapAttribute = StripNonBlockingWallFlags(m_pbyMap[iNewIndex]);
+        if ((PATH_INTESTLIST & m_pbyClosed[iNewIndex]) || iWall <= byMapAttribute)
+        {
+            continue;
+        }
+        const int iNewCost = m_piCostToStart[nodeIndex] + EstimateCostToGoal(xEnd, yEnd, xNew, yNew);
+        PushOpenNode(iNewIndex, iNewCost);
+        m_pbyClosed[iNewIndex] |= PATH_INTESTLIST;
+        if (!AddClearPos(iNewIndex))
+        {
+            return false;
+        }
+        m_pxPrev[iNewIndex] = xTest;
+        m_pyPrev[iNewIndex] = yTest;
+    }
+    return true;
 }
 
 inline bool PATH::FindPath(int xStart, int yStart, int xEnd, int yEnd, bool bErrorCheck, int iWall, bool Value,
@@ -188,130 +323,57 @@ inline bool PATH::FindPath(int xStart, int yStart, int xEnd, int yEnd, bool bErr
 
     Init();
 
-    if (xStart == 0 || yStart == 0)
+    if (xStart == 0 || yStart == 0 || !CheckXYPos(xStart, yStart))
     {
         return false;
     }
 
-    if (0.0f == fDistance)
+    const float goalDistance = (fDistance > 0.0f) ? fDistance : 0.0f;
+    if (!PrepareGoalNodes(xEnd, yEnd, bErrorCheck, iWall, Value, goalDistance))
     {
-        int iEndIndex = GetIndex(xEnd, yEnd);
-        if (iEndIndex < 0 || iEndIndex >= m_iSize)
-        {
-            return false;
-        }
-
-        if (Value == true)
-        {
-            m_pbyMap[iEndIndex] = 0;
-        }
-
-        if (bErrorCheck && (iWall <= m_pbyMap[iEndIndex] && (m_pbyMap[GetIndex(xEnd, yEnd)] & TW_ACTION) != TW_ACTION))
-        {
-            return false;
-        }
-
-        m_pbyClosed[iEndIndex] = PATH_END;
-        if (!AddClearPos(iEndIndex))
-        {
-            return false;
-        }
-    }
-    else
-    {
-        SetEndNodes(bErrorCheck, iWall, xEnd, yEnd, fDistance);
+        return false;
     }
 
     int iCostToGoalOfNearest = MAX_INT_FORPATH;
     int xNearest             = xStart;
     int yNearest             = yStart;
 
-    int iStartIndex = GetIndex(xStart, yStart);
-    if (iStartIndex < 0 || iStartIndex >= m_iSize)
-    {
-        return false;
-    }
-
-    m_btOpenNodes.Add(iStartIndex, 0);
+    const int iStartIndex = GetIndex(xStart, yStart);
+    PushOpenNode(iStartIndex, 0);
     m_pbyClosed[iStartIndex] |= PATH_INTESTLIST;
     if (!AddClearPos(iStartIndex))
     {
         return false;
     }
 
-    int iMaxCount = bErrorCheck ? 500 : 50;
-    for (int iCheckCount = iMaxCount; 0 < m_btOpenNodes.GetCount() && iCheckCount > 0; --iCheckCount)
+    const int iMaxCount = bErrorCheck ? 500 : 50;
+    for (int iCheckCount = iMaxCount; !m_openNodes.empty() && iCheckCount > 0; --iCheckCount)
     {
-        int xTest, yTest;
-        int iIndex = GetNewNodeToTest();
+        int       xTest  = 0;
+        int       yTest  = 0;
+        const int iIndex = GetNewNodeToTest();
         if (iIndex == -1)
         {
             return false;
         }
 
         GetXYPos(iIndex, &xTest, &yTest);
-
-        m_piCostToStart[iIndex] = (iCheckCount == iMaxCount) ? 0 : MAX_INT_FORPATH;
-        for (int i = 0; i < 8; i++)
-        {
-            int xNear = xTest + s_iDir[i][0];
-            int yNear = yTest + s_iDir[i][1];
-            if (!CheckXYPos(xNear, yNear))
-            {
-                continue;
-            }
-            int iNearIndex = GetIndex(xNear, yNear);
-            if (PATH_TESTED & m_pbyClosed[iNearIndex])
-            {
-                int iNewCost = m_piCostToStart[iNearIndex] + CalculateCostToStartAddition(s_iDir[i][0], s_iDir[i][1]);
-                if (iNewCost < m_piCostToStart[iIndex])
-                {
-                    m_piCostToStart[iIndex] = iNewCost;
-                    m_pxPrev[iIndex]        = xNear;
-                    m_pyPrev[iIndex]        = yNear;
-                }
-            }
-        }
-        m_pbyClosed[iIndex] |= PATH_TESTED;
+        UpdateCostFromTestedNeighbors(iIndex, xTest, yTest, iCheckCount == iMaxCount);
 
         if (PATH_END & m_pbyClosed[iIndex])
         {
-            m_btOpenNodes.RemoveAll();
-            return (GeneratePath(xStart, yStart, xTest, yTest));
+            m_openNodes.clear();
+            return GeneratePath(xStart, yStart, xTest, yTest);
         }
 
-        for (int i = 0; i < 8; i++)
+        if (!ExpandWalkableNeighbors(iIndex, xTest, yTest, xEnd, yEnd, iWall))
         {
-            int xNew = xTest + s_iDir[i][0];
-            int yNew = yTest + s_iDir[i][1];
-            if (!CheckXYPos(xNew, yNew))
-            {
-                continue;
-            }
-            int iNewIndex      = GetIndex(xNew, yNew);
-            int byMapAttribute = m_pbyMap[iNewIndex];
-
-            if ((byMapAttribute & TW_ACTION) == TW_ACTION)
-                byMapAttribute -= TW_ACTION;
-            if ((byMapAttribute & TW_HEIGHT) == TW_HEIGHT)
-                byMapAttribute -= TW_HEIGHT;
-            if ((byMapAttribute & TW_CAMERA_UP) == TW_CAMERA_UP)
-                byMapAttribute -= TW_CAMERA_UP;
-
-            if (!(PATH_INTESTLIST & m_pbyClosed[iNewIndex]) && iWall > byMapAttribute)
-            {
-                int iNewCost = m_piCostToStart[iIndex] + EstimateCostToGoal(xEnd, yEnd, xNew, yNew);
-                m_btOpenNodes.Add(iNewIndex, iNewCost);
-                m_pbyClosed[iNewIndex] |= PATH_INTESTLIST;
-                if (!AddClearPos(iNewIndex))
-                    return false;
-                m_pxPrev[iNewIndex] = xTest;
-                m_pyPrev[iNewIndex] = yTest;
-            }
+            return false;
         }
+
         if (!bErrorCheck)
         {
-            int iCostToGoal = EstimateCostToGoal(xEnd, yEnd, xTest, yTest);
+            const int iCostToGoal = EstimateCostToGoal(xEnd, yEnd, xTest, yTest);
             if (iCostToGoal < iCostToGoalOfNearest)
             {
                 iCostToGoalOfNearest = iCostToGoal;
@@ -320,13 +382,12 @@ inline bool PATH::FindPath(int xStart, int yStart, int xEnd, int yEnd, bool bErr
             }
         }
     }
+
+    m_openNodes.clear();
     if (!bErrorCheck)
     {
-        m_btOpenNodes.RemoveAll();
-        return (GeneratePath(xStart, yStart, xNearest, yNearest));
+        return GeneratePath(xStart, yStart, xNearest, yNearest);
     }
-
-    m_btOpenNodes.RemoveAll();
 
     return false;
 }
@@ -338,7 +399,7 @@ inline void PATH::MarkEndNodeIfValid(int x, int y, bool bErrorCheck, int iWall)
         return;
 
     const int index = GetIndex(x, y);
-    if (bErrorCheck && iWall <= m_pbyMap[index])
+    if (bErrorCheck && iWall <= StripNonBlockingWallFlags(m_pbyMap[index]))
         return;
 
     m_pbyClosed[index] = PATH_END;
@@ -347,10 +408,11 @@ inline void PATH::MarkEndNodeIfValid(int x, int y, bool bErrorCheck, int iWall)
 
 inline void PATH::SetEndNodes(bool bErrorCheck, int iWall, int xEnd, int yEnd, float fDistance)
 {
-    const int distance = static_cast<int>(fDistance);
+    const float clampedDistance = (fDistance > 0.0f) ? fDistance : 0.0f;
+    const int   distance        = static_cast<int>(clampedDistance);
     for (int offsetY = -distance; offsetY <= distance; ++offsetY)
     {
-        const int candidateY = yEnd + offsetY;
+        const int candidateY       = yEnd + offsetY;
         const int diamondHalfWidth = distance - abs(offsetY);
         for (int offsetX = -diamondHalfWidth; offsetX <= 0; ++offsetX)
         {
@@ -360,7 +422,7 @@ inline void PATH::SetEndNodes(bool bErrorCheck, int iWall, int xEnd, int yEnd, f
         for (int offsetX = -distance; offsetX < -diamondHalfWidth; ++offsetX)
         {
             const int squaredDistance = offsetX * offsetX + offsetY * offsetY;
-            if (static_cast<float>(sqrt(static_cast<float>(squaredDistance))) < fDistance)
+            if (static_cast<float>(sqrt(static_cast<float>(squaredDistance))) < clampedDistance)
             {
                 MarkEndNodeIfValid(xEnd + offsetX, candidateY, bErrorCheck, iWall);
                 MarkEndNodeIfValid(xEnd - offsetX, candidateY, bErrorCheck, iWall);
@@ -440,6 +502,8 @@ inline POINT MovePoint(EPathDirection direction, POINT position)
             break;
         case EPathDirection::NORTHWEST:
             position.x--;
+            break;
+        case EPathDirection::UNDEFINED:
             break;
     }
     return position;
