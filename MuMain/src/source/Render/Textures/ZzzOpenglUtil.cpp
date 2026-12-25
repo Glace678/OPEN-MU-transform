@@ -1443,7 +1443,7 @@ void RenderColor(float x, float y, float Width, float Height, float Alpha, int F
         memcpy(currColor, g_CurrentColor, sizeof(currColor));
     }
 
-    IR::Begin(GL_TRIANGLE_FAN);
+    IR::Begin(GL_QUADS);
     PassthroughShader::Instance().SetUseTexture(false);
     for (int i = 0; i < 4; i++)
     {
@@ -1465,7 +1465,6 @@ void RenderColorBitmap(int Texture, float x, float y, float Width, float Height,
                        float vHeight, unsigned int color)
 {
     BindTexture(Texture);
-    PassthroughShader::Instance().SetUseTexture(true);
 
     x      = ConvertX(x);
     y      = ConvertY(y);
@@ -1490,7 +1489,7 @@ void RenderColorBitmap(int Texture, float x, float y, float Width, float Height,
     TEXCOORD(c[2], u + uWidth, v + vHeight);
     TEXCOORD(c[1], u, v + vHeight);
 
-    IR::Begin(GL_TRIANGLE_FAN);
+    IR::Begin(GL_QUADS);
     for (int i = 0; i < 4; i++)
     {
         IR::Color4ub(static_cast<GLubyte>((color & 0xff)), static_cast<GLubyte>((color >> 8) & 0xff),
@@ -1549,8 +1548,7 @@ void RenderBitmap(int Texture, float x, float y, float Width, float Height, floa
         memcpy(currColor, g_CurrentColor, sizeof(currColor));
     }
 
-    IR::Begin(GL_TRIANGLE_FAN);
-    PassthroughShader::Instance().SetUseTexture(true);
+    IR::Begin(GL_QUADS);
     for (int i = 0; i < 4; i++)
     {
         IR::Color4f(currColor[0], currColor[1], currColor[2], currColor[3]);
@@ -1592,8 +1590,7 @@ void RenderBitmapRotate(int Texture, float x, float y, float Width, float Height
     float currColor[4] = {1.f, 1.f, 1.f, 1.f};
     memcpy(currColor, g_CurrentColor, sizeof(currColor));
 
-    IR::Begin(GL_TRIANGLE_FAN);
-    PassthroughShader::Instance().SetUseTexture(true);
+    IR::Begin(GL_QUADS);
     for (int i = 0; i < 4; i++)
     {
         IR::Color4f(currColor[0], currColor[1], currColor[2], currColor[3]);
@@ -1643,8 +1640,7 @@ void RenderBitRotate(int Texture, float x, float y, float Width, float Height, f
     float currColor[4] = {1.f, 1.f, 1.f, 1.f};
     memcpy(currColor, g_CurrentColor, sizeof(currColor));
 
-    IR::Begin(GL_TRIANGLE_FAN);
-    PassthroughShader::Instance().SetUseTexture(true);
+    IR::Begin(GL_QUADS);
     for (int i = 0; i < 4; i++)
     {
         IR::Color4f(currColor[0], currColor[1], currColor[2], currColor[3]);
@@ -1698,8 +1694,7 @@ void RenderPointRotate(int Texture, float ix, float iy, float iWidth, float iHei
     float currColor[4] = {1.f, 1.f, 1.f, 1.f};
     memcpy(currColor, g_CurrentColor, sizeof(currColor));
 
-    IR::Begin(GL_TRIANGLE_FAN);
-    PassthroughShader::Instance().SetUseTexture(true);
+    IR::Begin(GL_QUADS);
     for (i = 0; i < 4; i++)
     {
         IR::Color4f(currColor[0], currColor[1], currColor[2], currColor[3]);
@@ -1765,8 +1760,7 @@ void RenderBitmapLocalRotate(int Texture, float x, float y, float Width, float H
     float currColor[4] = {1.f, 1.f, 1.f, 1.f};
     memcpy(currColor, g_CurrentColor, sizeof(currColor));
 
-    IR::Begin(GL_TRIANGLE_FAN);
-    PassthroughShader::Instance().SetUseTexture(true);
+    IR::Begin(GL_QUADS);
     for (int i = 0; i < 4; i++)
     {
         IR::Color4f(currColor[0], currColor[1], currColor[2], currColor[3]);
@@ -1824,8 +1818,7 @@ void RenderBitmapAlpha(int Texture, float sx, float sy, float Width, float Heigh
                 Alpha[2] = 0.f;
             }
 
-            IR::Begin(GL_TRIANGLE_FAN);
-            PassthroughShader::Instance().SetUseTexture(true);
+            IR::Begin(GL_QUADS);
             for (int i = 0; i < 4; i++)
             {
                 IR::Color4f(1.f, 1.f, 1.f, Alpha[i]);
@@ -1866,8 +1859,7 @@ void RenderBitmapUV(int Texture, float x, float y, float Width, float Height, fl
     float currColor[4] = {1.f, 1.f, 1.f, 1.f};
     memcpy(currColor, g_CurrentColor, sizeof(currColor));
 
-    IR::Begin(GL_TRIANGLE_FAN);
-    PassthroughShader::Instance().SetUseTexture(true);
+    IR::Begin(GL_QUADS);
     for (int i = 0; i < 4; i++)
     {
         IR::Color4f(currColor[0], currColor[1], currColor[2], currColor[3]);

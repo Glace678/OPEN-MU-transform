@@ -187,6 +187,72 @@ void CheckSharedGlyphUploadOrder(RHI::TextureHandle texture)
     Require(image[right] < 15 && image[right + 1] > 240, "second glyph did not use the updated atlas");
 }
 
+void CheckQuadVsFourVertexFanAndColorOverride()
+{
+    auto renderSequence = [](GLenum mode, std::size_t& uploadedBytes, std::uint64_t& drawCount) {
+        IR::Destroy();
+        IR::Create(IR::QuadPath::Indexed);
+        ResetState();
+        FrameProfiler::g_CountersEnabled = true;
+        FrameProfiler::CounterValue(Counter::IRDraws) = 0;
+        IRMeter::Begin();
+
+        IR::Begin(mode);
+        IR::Color4f(1.f, 1.f, 1.f, 1.f);
+        IRFixture::Quad(8.f, 16.f, 24.f, 24.f);
+        IR::End();
+
+        // Mirrors RenderColor: override texture state after Begin while a textured batch is pending.
+        IR::Begin(mode);
+        PassthroughShader::Instance().SetUseTexture(false);
+        IR::Color4f(0.f, 1.f, 0.f, 1.f);
+        IRFixture::Quad(44.f, 16.f, 24.f, 24.f);
+        IR::End();
+
+        // Following textured helper omits redundant SetUseTexture(true); IR::Begin must restore it.
+        IR::Begin(mode);
+        IR::Color4f(1.f, 1.f, 1.f, 1.f);
+        IRFixture::Quad(80.f, 16.f, 24.f, 24.f);
+        IR::End();
+
+        IR::Flush();
+        IRMeter::End();
+        uploadedBytes = IRMeter::uploadedBytes;
+        drawCount = FrameProfiler::CounterValue(Counter::IRDraws);
+
+        Pixels image{};
+        Require(RHI::ReadColorFramebuffer(0, 0, Width, Height, image.data()), "quad vs fan readback failed");
+        Require(glGetError() == GL_NO_ERROR, "GL error during quad vs fan check");
+        return image;
+    };
+
+    std::size_t fanBytes = 0;
+    std::size_t quadBytes = 0;
+    std::uint64_t fanDraws = 0;
+    std::uint64_t quadDraws = 0;
+    const Pixels fanPixels = renderSequence(GL_TRIANGLE_FAN, fanBytes, fanDraws);
+    const Pixels quadPixels = renderSequence(GL_QUADS, quadBytes, quadDraws);
+
+    Require(std::equal(quadPixels.begin(), quadPixels.end(), fanPixels.begin()),
+            "4-vertex GL_QUADS pixels diverged from 4-vertex GL_TRIANGLE_FAN");
+    Require(quadBytes == 3 * 144 && fanBytes == 3 * 216,
+            "expected 144 bytes/quad for indexed GL_QUADS vs 216 bytes/quad for 4-vertex GL_TRIANGLE_FAN");
+    Require(quadDraws == 3 && fanDraws == 3,
+            "RenderColor-style SetUseTexture(false) override did not flush prior textured batch cleanly");
+
+    const auto pixelOffset = [](int x, int y) { return 3 * ((Height - 1 - y) * Width + x); };
+    const auto firstRedTexel = pixelOffset(26, 22);
+    const auto solidGreenCenter = pixelOffset(56, 28);
+    const auto secondRedTexel = pixelOffset(98, 22);
+    Require(quadPixels[firstRedTexel] > 200 && quadPixels[firstRedTexel] > quadPixels[firstRedTexel + 1] + 50,
+            "first textured quad was corrupted by subsequent SetUseTexture(false)");
+    Require(quadPixels[solidGreenCenter] < 15 && quadPixels[solidGreenCenter + 1] > 240 &&
+                quadPixels[solidGreenCenter + 2] < 15,
+            "untextured RenderColor-style quad did not render solid green");
+    Require(quadPixels[secondRedTexel] > 200 && quadPixels[secondRedTexel] > quadPixels[secondRedTexel + 1] + 50,
+            "subsequent IR::Begin(GL_QUADS) did not restore textured rendering");
+}
+
 void CheckMixedDrawCount()
 {
     for (bool quadFirst : {true, false})
@@ -279,6 +345,7 @@ int main()
         device.Create();
         CompareScenes();
         CheckLargePerFrameAppends();
+        CheckQuadVsFourVertexFanAndColorOverride();
         CheckMixedDrawCount();
         CheckSharedGlyphUploadOrder(device.texture);
         Benchmark();
