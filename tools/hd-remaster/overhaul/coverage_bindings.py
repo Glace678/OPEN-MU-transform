@@ -22,9 +22,9 @@ class Binding:
         return self.texture_directory + "/" + self.slot_filename.decode("ascii").lower()[:-4] + ".ozj"
 
 
-ANGEL_CALL = "Engine/Object/ZzzOpenData.cpp:1954-1955; World/MapInfra/MapManager.cpp:970-973"
-CHAOS_MONSTER_CALL = "Engine/Object/ZzzOpenData.cpp:2567-2596 OpenMonsterModel, Type 70..72 in Chaos Castle"
-MONK_CALLS = "Engine/Object/ZzzOpenData.cpp:1221,1772; GameLogic/Social/MonkSystem.cpp:"
+ANGEL_CALL = "Engine/Object/ZzzOpenData.cpp (OpenNpcModels); World/MapInfra/MapWorldAssets.cpp"
+CHAOS_MONSTER_CALL = "Engine/Object/ZzzOpenData.cpp OpenMonsterModel, Type 70..72 in Chaos Castle"
+MONK_CALLS = "Engine/Object/ZzzOpenData.cpp; GameLogic/Social/MonkEquipment.cpp:"
 
 
 BINDINGS = (

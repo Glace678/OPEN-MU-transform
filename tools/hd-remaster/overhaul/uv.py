@@ -64,10 +64,13 @@ def collect(data: Path, targets: set[str]) -> tuple[dict[str, UvRecord], dict]:
 
 
 def _collect_directory(domain, data, wanted, explicit, out, diagnostics):
+    resolved_data = data.resolve()
     for modelpath in sorted(domain.rglob("*")):
         if modelpath.suffix.casefold() != ".bmd" or modelpath.is_symlink() or not modelpath.is_file():
             continue
-        if modelpath.resolve() != modelpath.absolute():
+        if not modelpath.resolve().is_relative_to(resolved_data):
+            continue
+        if any(parent.is_symlink() for parent in modelpath.parents if parent != data and data in parent.parents):
             continue
         path = modelpath.relative_to(data).as_posix()
         cross = explicit.get(path.casefold())

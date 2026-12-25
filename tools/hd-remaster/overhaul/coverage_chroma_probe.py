@@ -74,6 +74,50 @@ def _tile_axis(n):
     return np.linspace(0, n, max(1, min(4, n // 24)) + 1, dtype=int)
 
 
+def _best_tile_shift(base, guide_fit, fit_mask, height_half, width_tile, rad):
+    best = (-1.0, 0, 0)
+    for ddy in range(-rad, rad + 1):
+        for ddx in range(-rad, rad + 1):
+            crop = guide_fit[rad + ddy:height_half - rad + ddy, rad + ddx:width_tile - rad + ddx]
+            q = retouch._unit_response(base, crop, fit_mask) - SHIFT_PENALTY * (abs(ddx) + abs(ddy))
+            if q > best[0]:
+                best = (q, ddx, ddy)
+    return best
+
+
+def _register_tile(s, g, visible, top, bot, left, right, rad):
+    mid = (top + bot) // 2
+    if mid - top <= 2 * rad or bot - mid <= 2 * rad or right - left <= 2 * rad:
+        return False, None
+    xa, xbnd = left + rad, right - rad
+    fit_mask = visible[top + rad:mid - rad, xa:xbnd]
+    test_mask = visible[mid + rad:bot - rad, xa:xbnd]
+    if fit_mask.sum() + test_mask.sum() < 24 or min(fit_mask.sum(), test_mask.sum()) < 12:
+        return False, None
+    # Cache only the source training channels; the guide and both
+    # holdout images have no role in this choice.
+    fit = np.s_[rad:mid - top - rad, rad:right - left - rad]
+    test = np.s_[rad:bot - mid - rad, rad:right - left - rad]
+    source_fit = {k: _highpass(s[k][top:mid, left:right])[fit] for k in CHANNELS}
+    chosen = _source_channel(source_fit, fit_mask)
+    if chosen is None:
+        return False, None
+    base = source_fit[chosen]
+    if _periodic_source(base, fit_mask, rad):
+        return True, None
+    guide_fit = _highpass(g[chosen][top:mid, left:right])
+    guide_test = _highpass(g[chosen][mid:bot, left:right])
+    source_test = _highpass(s[chosen][mid:bot, left:right])[test]
+    q, ddx, ddy = _best_tile_shift(base, guide_fit, fit_mask, mid - top, right - left, rad)
+    if q < TRAIN_FLOOR:
+        return True, None
+    crop = guide_test[rad + ddy:bot - mid - rad + ddy, rad + ddx:right - left - rad + ddx]
+    check = retouch._unit_response(source_test, crop, test_mask)
+    if check < HOLDOUT_FLOOR:
+        return True, None
+    return True, (ddx, ddy, check, chosen)
+
+
 def register(source: Image.Image, guide: Image.Image, visible: np.ndarray) -> Registration:
     """Train/test windows are disjoint even after filtering and searching.
 
@@ -86,64 +130,33 @@ def register(source: Image.Image, guide: Image.Image, visible: np.ndarray) -> Re
     if guide is None:
         raise ValueError("a real guide is required; source-only scans are not evidence")
     w, h = source.size
-    if visible.dtype != np.bool_ or visible.shape != (h,w):
+    if visible.dtype != np.bool_ or visible.shape != (h, w):
         raise ValueError("invalid UV support mask")
-    if min(w,h) < 2 or guide.width < w or guide.height < h or abs(np.log((guide.width / guide.height) / (w/h))) > .10:
+    if min(w, h) < 2 or guide.width < w or guide.height < h:
+        raise ValueError("guide dimensions or aspect incompatible with source")
+    if abs(np.log((guide.width / guide.height) / (w / h))) > .10:
         raise ValueError("guide dimensions or aspect incompatible with source")
     if source.mode == "RGBA":
-        visible = visible & (np.asarray(source)[:,:,3] >= 224)
+        visible = visible & (np.asarray(source)[:, :, 3] >= 224)
     s, g = _planes(source), _planes(guide.resize(source.size, R.BOX))
     yb, xb = _tile_axis(h), _tile_axis(w)
-    dx_map, dy_map, conf = (np.zeros((len(yb)-1, len(xb)-1), np.float32) for _ in range(3))
-    support = np.zeros((h,w), dtype=bool)
+    dx_map, dy_map, conf = (np.zeros((len(yb) - 1, len(xb) - 1), np.float32) for _ in range(3))
+    support = np.zeros((h, w), dtype=bool)
     scores, kinds, eligible = [], Counter(), 0
-    rad = min(3,max(1,min(w,h)//18))
-    for iy, (top,bot) in enumerate(zip(yb,yb[1:])):
-        mid = (top+bot)//2
-        for ix, (left,right) in enumerate(zip(xb,xb[1:])):
-            if mid-top <= 2*rad or bot-mid <= 2*rad or right-left <= 2*rad:
+    rad = min(3, max(1, min(w, h) // 18))
+    for iy, (top, bot) in enumerate(zip(yb, yb[1:])):
+        for ix, (left, right) in enumerate(zip(xb, xb[1:])):
+            is_eligible, match = _register_tile(s, g, visible, top, bot, left, right, rad)
+            eligible += int(is_eligible)
+            if match is None:
                 continue
-            xa, xbnd = left+rad, right-rad
-            tr, ho = (top+rad,mid-rad), (mid+rad,bot-rad)
-            fit_mask = visible[tr[0]:tr[1],xa:xbnd]
-            test_mask = visible[ho[0]:ho[1],xa:xbnd]
-            if fit_mask.sum()+test_mask.sum() < 24 or min(fit_mask.sum(),test_mask.sum()) < 12:
-                continue
-            # Cache only the source training channels; the guide and both
-            # holdout images have no role in this choice.
-            fit = np.s_[rad:mid-top-rad,rad:right-left-rad]
-            test = np.s_[rad:bot-mid-rad,rad:right-left-rad]
-            source_fit = {k: _highpass(s[k][top:mid,left:right])[fit] for k in CHANNELS}
-            chosen = _source_channel(source_fit, fit_mask)
-            if chosen is None:
-                continue
-            eligible += 1
-            base = source_fit[chosen]
-            if _periodic_source(base, fit_mask, rad):
-                continue
-            guide_fit = _highpass(g[chosen][top:mid,left:right])
-            guide_test = _highpass(g[chosen][mid:bot,left:right])
-            source_test = _highpass(s[chosen][mid:bot,left:right])[test]
-            best = (-1.0, 0, 0)
-            for ddy in range(-rad,rad+1):
-                for ddx in range(-rad,rad+1):
-                    crop = guide_fit[rad+ddy:mid-top-rad+ddy,rad+ddx:right-left-rad+ddx]
-                    q = retouch._unit_response(base,crop,fit_mask)-SHIFT_PENALTY*(abs(ddx)+abs(ddy))
-                    if q > best[0]:
-                        best = (q,ddx,ddy)
-            q, ddx, ddy = best
-            if q < TRAIN_FLOOR:
-                continue
-            crop = guide_test[rad+ddy:bot-mid-rad+ddy,rad+ddx:right-left-rad+ddx]
-            check = retouch._unit_response(source_test,crop,test_mask)
-            if check < HOLDOUT_FLOOR:
-                continue
-            dx_map[iy,ix], dy_map[iy,ix] = ddx, ddy
-            conf[iy,ix] = min(1.0,(check-.24)*1.7)
-            support[top:bot,left:right] = visible[top:bot,left:right]
+            ddx, ddy, check, chosen = match
+            dx_map[iy, ix], dy_map[iy, ix] = ddx, ddy
+            conf[iy, ix] = min(1.0, (check - .24) * 1.7)
+            support[top:bot, left:right] = visible[top:bot, left:right]
             scores.append(check)
             kinds[chosen] += 1
-    return Registration(dx_map,dy_map,conf,support,scores,dict(kinds),eligible)
+    return Registration(dx_map, dy_map, conf, support, scores, dict(kinds), eligible)
 
 
 def _independent_guide_luma(source, guide):

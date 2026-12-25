@@ -26,9 +26,9 @@ MINIMAP = FixedRoute(
     "RGBA",
     False,
     (
-        CLIENT + "World/MapInfra/MapManager.cpp:1198,1227-1248,1529-1532 CMapManager::LoadWorld",
-        CLIENT + "UI/NewUI/HUD/NewUIMiniMap.cpp:227-244 CNewUIMiniMap::LoadImages",
-        CLIENT + "Render/Textures/ZzzTexture.h:14-20 default GL_CLAMP_TO_EDGE",
+        CLIENT + "World/MapInfra/MapWorldAssets.cpp (CMapManager::LoadWorld)",
+        CLIENT + "UI/NewUI/HUD/NewUIMiniMap.cpp CNewUIMiniMap::LoadImages",
+        CLIENT + "Render/Textures/ZzzTexture.h default GL_CLAMP_TO_EDGE",
     ),
     (
         CLIENT + "UI/NewUI/HUD/NewUIMiniMap.cpp:137-162 CNewUIMiniMap::Render straight alpha/alpha-test",
@@ -42,12 +42,12 @@ KANTURU = FixedRoute(
     "RGB",
     True,
     (
-        CLIENT + "World/MapInfra/MapManager.cpp:431 CMapManager::Load GL_CLAMP_TO_EDGE",
-        CLIENT + "Engine/Object/ZzzOpenData.cpp:5551 BITMAP_KANTURU_2ND_EFFECT1",
+        CLIENT + "World/MapInfra/KanturuAndQuestAssets.cpp GL_CLAMP_TO_EDGE",
+        CLIENT + "Data/DataHandler/SceneTextureGroups.cpp BITMAP_KANTURU_2ND_EFFECT1",
     ),
     (
-        CLIENT + "World/GameMaps/GM_Kanturu_2nd.cpp:336-337 subtype-0 CreateSprite calls",
-        CLIENT + "Engine/Object/ZzzCharacter.cpp:13628,13634 same slot",
+        CLIENT + "World/GameMaps/GM_Kanturu_2nd.cpp subtype-0 CreateSprite calls",
+        CLIENT + "Engine/Object/CharacterWeaponAndBuffAuras.cpp same slot",
         CLIENT + "Render/Effects/zzzeffectsprite.cpp:146-188 RenderSprites default subtype enables additive",
         CLIENT + "Render/Effects/BillboardStream.h:19-24 Emit / BillboardBasis.h:20-35 [0,1] UVs",
         CLIENT + "Render/Textures/ZzzOpenglUtil.cpp:469-477 EnableAlphaBlend GL_ONE,GL_ONE",

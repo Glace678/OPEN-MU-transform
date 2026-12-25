@@ -218,6 +218,8 @@ def split(stage, data, baseline, raw_receipt_path):
     proof = receipt | {"format": FORMAT, "cells": cells}
     certify(proof, raw, data, baseline, guides.__getitem__)
     plan = json.loads(pack.bounded_bytes(pack.checked_path(stage / "source-plan.json"), 1 << 20))
+    if set(plan) != {cell["id"] for cell in cells}:
+        raise ValueError("source-plan.json ids differ from certified atlas cells")
     for row in plan.values():
         row.update(reference_origin=ORIGIN, tool_provenance=PROVIDER)
     for key, payload in guides.items():
@@ -244,7 +246,11 @@ def main():
         pack.independent(stage, data)
         ledger = json.loads(args.ledger.read_text(encoding="utf-8"))
         baseline = _baseline(ledger)
-        result = prepare(stage, data, baseline, args.prepare) if args.prepare else split(stage, data, baseline, args.split)
+        result = (
+            prepare(stage, data, baseline, args.prepare)
+            if args.prepare
+            else split(stage, data, baseline, args.split)
+        )
         print(json.dumps(result, ensure_ascii=False))
     except (ValueError, OSError, TypeError, KeyError) as exc:
         p.exit(2, f"Coverage atlas rejected: {exc}\n")

@@ -38,6 +38,7 @@ TERRAIN_TILES = re.compile(
 TERRAIN_LIGHT = re.compile(r"terrainlight[12]?\.ozj")
 TERRAIN_SPRITE = {"leaf01.ozt", "leaf01.ozj", "leaf02.ozj"}
 LITERAL_LOAD = re.compile(r'\bLoadBitmap\s*\(\s*L"([^"\n]+)"\s*,')
+TABLE_BITMAP_LOAD = re.compile(r'\{\s*L"([^"\n]+)"\s*,\s*BITMAP_')
 COMMENTS = re.compile(r'("(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')|//[^\n]*|/\*[\s\S]*?\*/')
 
 
@@ -71,7 +72,7 @@ def literal_routes(engine, wanted):
     for file in engine.rglob("*.cpp"):
         content = file.read_text(encoding="utf-8", errors="replace")
         text = COMMENTS.sub(lambda m: m[1] or " ", content)
-        for literal in LITERAL_LOAD.findall(text):
+        for literal in LITERAL_LOAD.findall(text) + TABLE_BITMAP_LOAD.findall(text):
             normalized = literal.replace("\\\\", "/").casefold().removeprefix("data/")
             route = uv._texture_name(normalized.encode("latin-1", errors="replace"))
             if route in wanted:

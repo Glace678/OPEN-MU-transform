@@ -108,93 +108,112 @@ def _check_routes(row, ref, src, accepted):
         raise ValueError(f"the bake emitted a fallback instead of preserving original: {path}")
 
 
+def _stage_atlas_proof(stage, ev, raw_dir, data, baseline, atlases, refs):
+    certified_ids = set()
+    if pack.file_status(ev / coverage_atlas.EVIDENCE, missing=True):
+        proof, atlas, certified_ids = coverage_atlas.load_stage(stage, data, baseline)
+        name = coverage_atlas.raw_member(proof)
+        if name in atlases:
+            raise ValueError("same raw ImageGen atlas reused across stages")
+        dst = raw_dir / name
+        dst.parent.mkdir(exist_ok=True)
+        dst.write_bytes(atlas)
+        atlases[name] = proof
+    declared_atlas = {
+        r["key"] for r in refs.values() if r.get("reference_origin") == coverage_atlas.ORIGIN
+    }
+    if certified_ids != declared_atlas:
+        raise ValueError(f"atlas crop evidence and reference records differ: {stage.name}")
+
+
+def _stage_accepted_asset(stage, baked_dir, route, row, src, state):
+    asset = pack.checked_path(stage / "output" / Path(row["path"]))
+    if asset.relative_to(stage / "output").as_posix() != row["path"]:
+        raise ValueError("unexpected baked path")
+    copied = baked_dir / row["path"]
+    copied.parent.mkdir(parents=True, exist_ok=True)
+    if row["output_sha256"] in state["prior_outputs"]:
+        raise ValueError(f"reused encoded output payload: {route}")
+    state["prior_outputs"].add(row["output_sha256"])
+    effect_pixels = _pixel_digest(textures._decode(asset.read_bytes(), asset.suffix.casefold()))
+    if effect_pixels in state["content_outputs"]:
+        raise ValueError(f"reused native output pixels: {route}")
+    state["content_outputs"].add(effect_pixels)
+    shutil.copyfile(asset, copied)
+    state["changed"][route] = src
+    return effect_pixels
+
+
+def _stage_route(stage, raw_dir, baked_dir, route, row, ref, baseline, state):
+    if route not in baseline or route in state["seen"]:
+        raise ValueError(f"unknown or duplicated batch route: {route}")
+    src = baseline[route]
+    _check_routes(row, ref, src, state["prior"])
+    raw_name = ref["file_name"]
+    if Path(raw_name).name != raw_name or not bake.KEY.fullmatch(raw_name) or not raw_name.endswith(".png"):
+        raise ValueError(f"invalid private reference name: {raw_name}")
+    img = pack.checked_path(stage / "guide" / raw_name)
+    pixels = _verify_png(img, ref)
+    if state["raw_pixels"].get(pixels, route) != route or state["prior_refs"].get(ref["sha256"], route) != route:
+        raise ValueError(f"reused generated reference pixels/bytes for a different asset: {route}")
+    state["raw_pixels"][pixels] = route
+    # Use durable source-path ID so two artists may name their input
+    # leaf alike without overwriting or losing its exact bytes.
+    stable_key = src["id"]
+    if not pack._sha_shape(stable_key):
+        raise ValueError("invalid source snapshot id")
+    copied_name = stable_key + ".png"
+    (raw_dir / copied_name).write_bytes(img.read_bytes())
+    effect_pixels = ""
+    if ref["status"] == "accepted":
+        effect_pixels = _stage_accepted_asset(stage, baked_dir, route, row, src, state)
+    state["seen"][route] = {
+        "id": stable_key, "path": src["path"], "source_sha256": src["bytes_sha256"],
+        "source_pixels_sha256": src.get("pixels_sha256", ""),
+        "reference_sha256": ref["sha256"], "reference_pixels_sha256": pixels,
+        "reference_file": copied_name, "output_sha256": row.get("output_sha256", ""),
+        "output_pixels_sha256": effect_pixels, "result": ref["status"], "reason": row.get("reason", ""),
+        "stage": stage.name, "reference_origin": ref.get("reference_origin") or "direct-tool-png",
+    }
+    state["ref_rows"].append(dict(ref, key=stable_key, file_name=copied_name))
+    state["tex_rows"].append(row)
+
+
+def _stage_receipts(stage, ev, stage_receipts):
+    for path in (stage / "imagegen-prompts.json", ev / "first-party-receipts.json", ev / "imagegen-prompts.json"):
+        if pack.file_status(path, missing=True):
+            receipt = json.loads(pack.bounded_bytes(pack.checked_path(path), 4 << 20))
+            stage_receipts.setdefault(stage.name, {})[path.name] = receipt
+
+
 def _stage(inputs, raw_dir, baked_dir, evidence_dir, baseline, data):
     prior = {k: row for k, row in baseline.items() if row["prior_status"] == "prior-manifest-accepted"}
     # Historic Stage B only has SHA-256 of exact raw PNG bytes. Data from this
     # release additionally compares decoded pixels to catch metadata-only duplicates.
-    prior_refs = {r["prior_reference_sha256"]: k for k, r in baseline.items()
-                  if r.get("prior_reference_sha256")}
-    prior_outputs = {r["prior_output_sha256"] for r in prior.values() if r.get("prior_output_sha256")}
-    raw_pixels = {r["prior_reference_pixels_sha256"]: k for k, r in baseline.items()
-                  if r.get("prior_reference_pixels_sha256")}
-    content_outputs = {r["prior_output_pixels_sha256"] for r in prior.values()
-                       if r.get("prior_output_pixels_sha256")}
-    changed, seen, stage_receipts, atlases = {}, {}, {}, {}
-    tex_rows, ref_rows = [], []
+    state = {
+        "prior": prior,
+        "prior_refs": {r["prior_reference_sha256"]: k for k, r in baseline.items()
+                       if r.get("prior_reference_sha256")},
+        "prior_outputs": {r["prior_output_sha256"] for r in prior.values() if r.get("prior_output_sha256")},
+        "raw_pixels": {r["prior_reference_pixels_sha256"]: k for k, r in baseline.items()
+                       if r.get("prior_reference_pixels_sha256")},
+        "content_outputs": {r["prior_output_pixels_sha256"] for r in prior.values()
+                            if r.get("prior_output_pixels_sha256")},
+        "changed": {}, "seen": {}, "tex_rows": [], "ref_rows": [],
+    }
+    stage_receipts, atlases = {}, {}
     for stage in inputs:
         stage = pack.checked_path(stage, directory=True)
         ev = stage / "evidence"
         tex = _keyed(inventory.read_csv(ev / "textures.csv"), "path", folded=True)
         refs = _keyed(inventory.read_csv(ev / "art-references.csv"), "path", folded=True)
-        certified_ids = set()
-        if pack.file_status(ev / coverage_atlas.EVIDENCE, missing=True):
-            proof, atlas, certified_ids = coverage_atlas.load_stage(stage, data, baseline)
-            name = coverage_atlas.raw_member(proof)
-            if name in atlases:
-                raise ValueError("same raw ImageGen atlas reused across stages")
-            dst = raw_dir / name
-            dst.parent.mkdir(exist_ok=True)
-            dst.write_bytes(atlas)
-            atlases[name] = proof
-        declared_atlas = {
-            r["key"] for r in refs.values() if r.get("reference_origin") == coverage_atlas.ORIGIN
-        }
-        if certified_ids != declared_atlas:
-            raise ValueError(f"atlas crop evidence and reference records differ: {stage.name}")
+        _stage_atlas_proof(stage, ev, raw_dir, data, baseline, atlases, refs)
         if tex.keys() != refs.keys():
             raise ValueError(f"every stage row needs matching generated provenance: {stage.name}")
         for route in sorted(tex):
-            if route not in baseline or route in seen:
-                raise ValueError(f"unknown or duplicated batch route: {route}")
-            row, ref = tex[route], refs[route]
-            src = baseline[route]
-            _check_routes(row, ref, src, prior)
-            raw_name = ref["file_name"]
-            if Path(raw_name).name != raw_name or not bake.KEY.fullmatch(raw_name) or not raw_name.endswith(".png"):
-                raise ValueError(f"invalid private reference name: {raw_name}")
-            img = pack.checked_path(stage / "guide" / raw_name)
-            pixels = _verify_png(img, ref)
-            if raw_pixels.get(pixels, route) != route or prior_refs.get(ref["sha256"], route) != route:
-                raise ValueError(f"reused generated reference pixels/bytes for a different asset: {route}")
-            raw_pixels[pixels] = route
-            # Use durable source-path ID so two artists may name their input
-            # leaf alike without overwriting or losing its exact bytes.
-            stable_key = src["id"]
-            if not pack._sha_shape(stable_key):
-                raise ValueError("invalid source snapshot id")
-            copied_name = stable_key + ".png"
-            (raw_dir / copied_name).write_bytes(img.read_bytes())
-            effect_pixels = ""
-            if ref["status"] == "accepted":
-                asset = pack.checked_path(stage / "output" / Path(row["path"]))
-                if asset.relative_to(stage / "output").as_posix() != row["path"]:
-                    raise ValueError("unexpected baked path")
-                copied = baked_dir / row["path"]
-                copied.parent.mkdir(parents=True, exist_ok=True)
-                if row["output_sha256"] in prior_outputs:
-                    raise ValueError(f"reused encoded output payload: {route}")
-                prior_outputs.add(row["output_sha256"])
-                effect_pixels = _pixel_digest(textures._decode(asset.read_bytes(), asset.suffix.casefold()))
-                if effect_pixels in content_outputs:
-                    raise ValueError(f"reused native output pixels: {route}")
-                content_outputs.add(effect_pixels)
-                shutil.copyfile(asset, copied)
-                changed[route] = src
-            seen[route] = {
-                "id": stable_key, "path": src["path"], "source_sha256": src["bytes_sha256"],
-                "source_pixels_sha256": src.get("pixels_sha256", ""),
-                "reference_sha256": ref["sha256"], "reference_pixels_sha256": pixels,
-                "reference_file": copied_name, "output_sha256": row.get("output_sha256", ""),
-                "output_pixels_sha256": effect_pixels, "result": ref["status"], "reason": row.get("reason", ""),
-                "stage": stage.name, "reference_origin": ref.get("reference_origin") or "direct-tool-png",
-            }
-            ref_rows.append(dict(ref, key=stable_key, file_name=copied_name))
-            tex_rows.append(row)
-        for path in (stage / "imagegen-prompts.json", ev / "first-party-receipts.json",
-                     ev / "imagegen-prompts.json"):
-            if pack.file_status(path, missing=True):
-                receipt = json.loads(pack.bounded_bytes(pack.checked_path(path), 4 << 20))
-                stage_receipts.setdefault(stage.name, {})[path.name] = receipt
+            _stage_route(stage, raw_dir, baked_dir, route, tex[route], refs[route], baseline, state)
+        _stage_receipts(stage, ev, stage_receipts)
+    changed, seen = state["changed"], state["seen"]
     if not changed:
         raise ValueError("no accepted replacement textures to package")
     installed = prior | changed
@@ -212,8 +231,8 @@ def _stage(inputs, raw_dir, baked_dir, evidence_dir, baseline, data):
         "new_named_domains": dict(Counter(r["domain"] for r in changed.values())),
         "attempts": list(seen.values()),
     }
-    _save_csv(evidence_dir / "textures.csv", bake.TEXTURE_COLUMNS, tex_rows)
-    _save_csv(evidence_dir / "art-references.csv", bake.REF_COLUMNS, ref_rows)
+    _save_csv(evidence_dir / "textures.csv", bake.TEXTURE_COLUMNS, state["tex_rows"])
+    _save_csv(evidence_dir / "art-references.csv", bake.REF_COLUMNS, state["ref_rows"])
     if stage_receipts:
         _json(evidence_dir / "imagegen-prompts.json", stage_receipts)
     if atlases:
@@ -274,7 +293,11 @@ def _archived_evidence(manifest, scratch: Path):
 
 
 def _verify_released_atlases(manifest, data, baseline, evidence):
-    rows = {ref["key"] for row, ref in evidence.values() if ref and ref.get("reference_origin") == coverage_atlas.ORIGIN}
+    rows = {
+        ref["key"]
+        for row, ref in evidence.values()
+        if ref and ref.get("reference_origin") == coverage_atlas.ORIGIN
+    }
     with_atlas_paths = {row["path"] for row, ref in evidence.values() if row.get("reference_status") == "rejected"}
     mp, m = pack._read_manifest(manifest)
     volumes = {x["path"]: (mp.parent / v["file"], x)
@@ -331,7 +354,8 @@ def advance(data: Path, ledger: Path, manifest: Path, client: Path, out: Path):
         m = _archived_evidence(manifest, work)
         evidence = inventory.read_provenance(work)
         _verify_released_atlases(manifest, data, baseline, evidence)
-        attempts = _keyed(json.loads((work / "coverage.json").read_text())["attempts"], "path", folded=True)
+        attempts_data = json.loads((work / "coverage.json").read_text(encoding="utf-8"))
+        attempts = _keyed(attempts_data["attempts"], "path", folded=True)
         if set(evidence) != set(attempts):
             raise ValueError("candidate evidence and checkpoint route sets differ")
         originals = pack.asset_index(data_in_game)

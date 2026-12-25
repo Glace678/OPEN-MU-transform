@@ -47,8 +47,10 @@ class Frame:
 
 
 def numbered_inputs(folder, suffix):
-    if not folder.is_dir() or folder.is_symlink() or folder.resolve() != folder.absolute():
+    folder = Path(folder)
+    if not folder.is_dir() or folder.is_symlink():
         raise ValueError(f"untrusted/nonexistent frame folder: {folder}")
+    folder = folder.resolve()
     candidates = {}
     for path in sorted(folder.iterdir()):
         key = path.name.casefold()
@@ -256,7 +258,9 @@ def main(argv=None):
     parser.add_argument("--encoded", type=Path, help="separate folder with raw wt00..wt31.ozj candidates")
     args = parser.parse_args(argv)
     try:
-        out = report(args.data.resolve(), args.guides, args.encoded)
+        guides = args.guides.resolve() if args.guides is not None else None
+        encoded = args.encoded.resolve() if args.encoded is not None else None
+        out = report(args.data.resolve(), guides, encoded)
     except (ValueError, OSError) as error:
         parser.error(str(error))
     print(json.dumps(out, indent=2, ensure_ascii=False))

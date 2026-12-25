@@ -1,4 +1,5 @@
 """Content-bound UV index contracts without proprietary fixtures."""
+from contextlib import closing
 from pathlib import Path
 import json
 import os
@@ -65,8 +66,9 @@ class UvIndexTests(unittest.TestCase):
 
     def test_new_route_and_corrupt_record_fail_closed(self):
         self._build()
-        with sqlite3.connect(self.cache) as conn:
-            conn.execute("update routes set payload=? where route=?", (b"null", self.route))
+        with closing(sqlite3.connect(self.cache)) as conn:
+            with conn:
+                conn.execute("update routes set payload=? where route=?", (b"null", self.route))
         with self.assertRaisesRegex(ValueError, "checksum differs"):
             bake._collect_cached_uv(self.data, {self.route}, self.cache)
         (self.data / "NPC" / "fresh.ozt").write_bytes(b"new namespace")

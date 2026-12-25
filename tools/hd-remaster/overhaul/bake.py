@@ -517,7 +517,9 @@ def _build_uv_cache(data, cache, identity, targets):
             with conn:
                 conn.execute("PRAGMA journal_mode=DELETE")
                 conn.execute("CREATE TABLE meta (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
-                conn.execute("CREATE TABLE routes (route TEXT PRIMARY KEY, payload BLOB NOT NULL, sha256 TEXT NOT NULL)")
+                conn.execute(
+                    "CREATE TABLE routes (route TEXT PRIMARY KEY, payload BLOB NOT NULL, sha256 TEXT NOT NULL)"
+                )
                 conn.executemany("INSERT INTO meta VALUES (?, ?)", [
                     ("schema", UV_CACHE_SCHEMA), ("source_identity", identity),
                     ("diagnostics", json.dumps(diagnostics, sort_keys=True)), ("route_count", str(len(targets))),
@@ -534,7 +536,12 @@ def _build_uv_cache(data, cache, identity, targets):
 
 def _collect_cached_uv(data, scan, cache, rebuild=False):
     """Open an explicitly selected trusted local cache or build it atomically."""
-    if cache.resolve() != cache.absolute() or cache == data or data in cache.parents:
+    data = Path(data).resolve()
+    cache_path = Path(cache)
+    if cache_path.is_symlink() or any(parent.is_symlink() for parent in cache_path.parents):
+        raise ValueError("UV cache path must be unlinked and outside the original Data tree")
+    cache = cache_path.resolve()
+    if cache == data or data in cache.parents:
         raise ValueError("UV cache path must be unlinked and outside the original Data tree")
     identity, targets = _uv_source_identity(data)
     if not scan <= targets:
@@ -553,7 +560,8 @@ def _collect_cached_uv(data, scan, cache, rebuild=False):
                 raise ValueError("UV cache schema mismatch; use --rebuild-uv-cache")
             if meta.get("source_identity") != identity:
                 raise ValueError("UV cache source identity mismatch; use --rebuild-uv-cache")
-            if meta.get("route_count") != str(len(targets)) or conn.execute("SELECT count(*) FROM routes").fetchone()[0] != len(targets):
+            route_rows = conn.execute("SELECT count(*) FROM routes").fetchone()[0]
+            if meta.get("route_count") != str(len(targets)) or route_rows != len(targets):
                 raise ValueError("UV cache route inventory is incomplete; use --rebuild-uv-cache")
             records = {}
             for key in sorted(scan):
@@ -581,8 +589,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--all-textures", action="store_true", help="include whole eligible tree as candidate baseline (large)"
     )
     ap.add_argument("--inventory-only", action="store_true", help="write UV route evidence but do not bake")
-    ap.add_argument("--uv-cache", type=Path, help="read/build a private SQLite UV index for the entire original Data tree")
-    ap.add_argument("--rebuild-uv-cache", action="store_true", help="explicitly replace an obsolete or corrupt UV cache")
+    ap.add_argument(
+        "--uv-cache", type=Path, help="read/build a private SQLite UV index for the entire original Data tree"
+    )
+    ap.add_argument(
+        "--rebuild-uv-cache", action="store_true", help="explicitly replace an obsolete or corrupt UV cache"
+    )
     ap.add_argument("--strict-additive", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument(
         "--prune", action="store_true", help="remove failed/unselected planned files from this prior bake"
