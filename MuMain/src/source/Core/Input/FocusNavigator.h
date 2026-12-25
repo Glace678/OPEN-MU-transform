@@ -41,6 +41,7 @@ private:
     static bool SameIdentity(const FocusNode& node, std::uintptr_t owner, std::uint32_t id);
     std::size_t FindByIdentity(std::uintptr_t owner, std::uint32_t id) const;
     std::size_t FindNearest(float x, float y) const;
+    void        ClearHorizontalAdjustment();
 
     std::vector<FocusNode> m_nodes;
     std::uintptr_t         m_currentOwner      = 0;

@@ -80,6 +80,7 @@ void FocusRegistry::EndFrame(float preferredX, float preferredY)
         m_currentOwner      = 0;
         m_currentId         = 0;
         m_hasPreviousCenter = false;
+        ClearHorizontalAdjustment();
         return;
     }
 
@@ -103,6 +104,10 @@ void FocusRegistry::EndFrame(float preferredX, float preferredY)
     m_currentId         = m_nodes[fallback].id;
     m_hasCurrent        = true;
     m_hasPreviousCenter = false;
+    if (m_currentOwner != m_adjustmentOwner || m_currentId != m_adjustmentId)
+    {
+        ClearHorizontalAdjustment();
+    }
 }
 
 bool FocusRegistry::Register(const void* owner, std::uint32_t id, float x, float y, float width, float height,
@@ -151,6 +156,10 @@ bool FocusRegistry::Move(FocusDirection direction)
         m_currentOwner = m_nodes.front().owner;
         m_currentId    = m_nodes.front().id;
         m_hasCurrent   = true;
+        if (m_currentOwner != m_adjustmentOwner || m_currentId != m_adjustmentId)
+        {
+            ClearHorizontalAdjustment();
+        }
         return true;
     }
 
@@ -199,6 +208,10 @@ bool FocusRegistry::Move(FocusDirection direction)
     m_currentOwner = m_nodes[best].owner;
     m_currentId    = m_nodes[best].id;
     m_hasCurrent   = true;
+    if (m_currentOwner != m_adjustmentOwner || m_currentId != m_adjustmentId)
+    {
+        ClearHorizontalAdjustment();
+    }
     return true;
 }
 
@@ -214,6 +227,10 @@ bool FocusRegistry::SetCurrent(const void* owner, std::uint32_t id)
     m_currentOwner = ownerKey;
     m_currentId    = id;
     m_hasCurrent   = true;
+    if (m_currentOwner != m_adjustmentOwner || m_currentId != m_adjustmentId)
+    {
+        ClearHorizontalAdjustment();
+    }
     return true;
 }
 
@@ -228,6 +245,10 @@ bool FocusRegistry::SelectNearest(float x, float y)
     m_currentOwner        = node.owner;
     m_currentId           = node.id;
     m_hasCurrent          = true;
+    if (m_currentOwner != m_adjustmentOwner || m_currentId != m_adjustmentId)
+    {
+        ClearHorizontalAdjustment();
+    }
     return true;
 }
 
@@ -252,15 +273,20 @@ int FocusRegistry::TakeHorizontalAdjustment(const void* owner, std::uint32_t sli
 
 void FocusRegistry::Clear()
 {
-    m_adjustmentOwner = 0;
-    m_adjustmentId = 0;
-    m_adjustment = 0;
+    ClearHorizontalAdjustment();
     m_nodes.clear();
     m_currentOwner      = 0;
     m_currentId         = 0;
     m_hasCurrent        = false;
     m_hasPreviousCenter = false;
     m_collecting        = false;
+}
+
+void FocusRegistry::ClearHorizontalAdjustment()
+{
+    m_adjustmentOwner = 0;
+    m_adjustmentId    = 0;
+    m_adjustment      = 0;
 }
 
 bool FocusRegistry::SameIdentity(const FocusNode& node, std::uintptr_t owner, std::uint32_t id)
