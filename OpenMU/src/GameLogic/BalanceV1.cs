@@ -184,8 +184,7 @@ public static class BalanceV1
     /// <param name="configuration">The game configuration.</param>
     /// <returns>Whether balance-v1 is installed.</returns>
     public static bool IsEnabled(GameConfiguration configuration) =>
-        configuration.GlobalBaseAttributeValues?.Any(
-            attribute => attribute.Definition?.Id == ProfileAttributeId && attribute.Value >= 1) is true;
+        ProfileFlagCache.IsBalanceV1Enabled(configuration);
 
     /// <summary>Rejects a configuration which contains both mutually exclusive profile markers.</summary>
     /// <param name="configuration">The configuration to check.</param>

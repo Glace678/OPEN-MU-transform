@@ -631,6 +631,7 @@ public class GameContext : AsyncDisposable, IGameContext
         GameContext context)
 #pragma warning restore CS1998
     {
+        ProfileFlagCache.Invalidate(gameConfiguration);
         BalanceV1.ValidateProfileMarkers(gameConfiguration);
         var experienceTable = BalanceV1.IsEnabled(gameConfiguration)
             ? BalanceV1.CreateExperienceTable(false)
