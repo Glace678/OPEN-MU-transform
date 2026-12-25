@@ -22,11 +22,17 @@ struct IsolatedHost
         frame = {};
         Core::Input::FrameKeySource() = {};
         Input::IME::RegisterHost({});
+#ifndef _WIN32
+        unsetenv("MU_VIRTUAL_GAMEPAD_FORCE_FOCUS");
+#endif
     }
     ~IsolatedHost()
     {
         Core::Input::FrameKeySource() = {};
         Input::IME::RegisterHost({});
+#ifndef _WIN32
+        unsetenv("MU_VIRTUAL_GAMEPAD_FORCE_FOCUS");
+#endif
     }
 };
 }
@@ -89,6 +95,72 @@ TEST_CASE("Registered frame edges retain physical double clicks and do not gener
 }
 
 #ifndef _WIN32
+TEST_CASE("Unfocused CInput frames ignore button presses and clear held drag and double-click state")
+{
+    IsolatedHost reset;
+    Core::Input::FrameKeySource() = {
+        [](int key) { return frame.phases.at(key) == 1; }, [](int key) { return frame.phases.at(key) == 2; },
+        [](int key) { return frame.phases.at(key) == 0; }, nullptr, [] { return frame.nowMs; }
+    };
+    auto& input = CInput::Instance();
+    REQUIRE(input.Create(nullptr, 640, 480));
+    input.SetLeftHandMode(false);
+
+    // Unfocused frame with pressed mouse buttons must not latch held state or consume presses.
+    frame.phases[VK_LBUTTON] = 1;
+    frame.phases[VK_RBUTTON] = 1;
+    frame.phases[VK_MBUTTON] = 1;
+    frame.nowMs = 10;
+    input.OverrideCursorPositionForNextUpdate(42, 24);
+    input.Update();
+    CHECK_FALSE(input.IsLBtnDn());
+    CHECK_FALSE(input.IsRBtnDn());
+    CHECK_FALSE(input.IsMBtnDn());
+    CHECK_FALSE(input.IsLBtnHeldDn());
+    CHECK_FALSE(input.IsRBtnHeldDn());
+    CHECK_FALSE(input.IsMBtnHeldDn());
+    CHECK(input.GetCursorX() == 0);
+    CHECK(input.GetCursorY() == 0);
+    CHECK(input.GetDX() == 0);
+    CHECK(input.GetDY() == 0);
+
+    // Focused press latches held state and double-click history.
+    REQUIRE(setenv("MU_VIRTUAL_GAMEPAD_FORCE_FOCUS", "1", 1) == 0);
+    frame.nowMs = 100;
+    input.OverrideCursorPositionForNextUpdate(30, 40);
+    input.Update();
+    CHECK(input.IsLBtnHeldDn());
+    CHECK(input.IsRBtnHeldDn());
+    CHECK(input.IsMBtnHeldDn());
+    CHECK(input.GetCursorX() == 30);
+    CHECK(input.GetCursorY() == 40);
+
+    // Losing focus clears held drag state, cursor override, and double-click history.
+    REQUIRE(unsetenv("MU_VIRTUAL_GAMEPAD_FORCE_FOCUS") == 0);
+    frame.nowMs = 150;
+    input.OverrideCursorPositionForNextUpdate(99, 88);
+    input.Update();
+    CHECK_FALSE(input.IsLBtnHeldDn());
+    CHECK_FALSE(input.IsRBtnHeldDn());
+    CHECK_FALSE(input.IsMBtnHeldDn());
+    CHECK(input.GetCursorX() == 0);
+    CHECK(input.GetCursorY() == 0);
+    CHECK(input.GetDX() == 0);
+    CHECK(input.GetDY() == 0);
+
+    // Refocusing within the double-click window must not fire a stale double-click or cursor override.
+    REQUIRE(setenv("MU_VIRTUAL_GAMEPAD_FORCE_FOCUS", "1", 1) == 0);
+    frame.nowMs = 200;
+    input.Update();
+    CHECK(input.IsLBtnDn());
+    CHECK(input.IsLBtnHeldDn());
+    CHECK_FALSE(input.IsLBtnDbl());
+    CHECK_FALSE(input.IsRBtnDbl());
+    CHECK_FALSE(input.IsMBtnDbl());
+    CHECK(input.GetCursorX() != 99);
+    CHECK(input.GetCursorY() != 88);
+}
+
 TEST_CASE("Actual left-handed CInput frames swap actions but retain per-physical-button history")
 {
     IsolatedHost reset;
