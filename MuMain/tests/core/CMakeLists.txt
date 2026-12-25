@@ -168,22 +168,45 @@ if(NOT WIN32)
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
         LINK_LIBS Threads::Threads
-
+    )
+    mu_add_test(
         NAME core_winmm_tests
         SOURCES WinMMTests.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinMM.cpp
-
+    )
+    mu_add_test(
         NAME core_secure_crt_tests
         SOURCES SecureCrtTests.cpp
-
+    )
+    mu_add_test(
         NAME core_win_file_find_tests
         SOURCES WinFileFindTests.cpp
-
+    )
+    mu_add_test(
         NAME core_winapi_shims_tests
         SOURCES WinApiShimsTests.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
     )
+    mu_add_test(
+        NAME core_win_user_messagebox_tests
+        SOURCES WinUserMessageBoxTests.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinUser.cpp
+        LINK_LIBS SDL3::SDL3
+    )
+    mu_add_test(
+        NAME core_gdi_text_shim_tests
+        SOURCES GdiTextShimTests.cpp
+                "${CMAKE_SOURCE_DIR}/src/source/Core/Text/GamePixelFont.cpp"
+                "${CMAKE_SOURCE_DIR}/src/source/Core/Text/OutlineText.cpp"
+                "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/OutlinePackage.cpp"
+                "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/GameTextDC.cpp"
+                "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/GdiText.cpp"
+                "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/BundledFonts.cpp"
+                ${MU_FONT_EMBED}
+    )
+    target_include_directories(core_gdi_text_shim_tests PRIVATE
+        "${MU_FONT_GEN}" "${CMAKE_SOURCE_DIR}/src/ThirdParty/stb")
 endif()
 
 set(CORE_GAME_CONFIG_SOURCES
@@ -209,28 +232,8 @@ target_compile_definitions(core_game_config_tests PRIVATE
     MU_GAMECONFIG_TEMPLATE_PATH="${CMAKE_SOURCE_DIR}/src/config/config.ini.template")
 if(WIN32)
     target_link_libraries(core_game_config_tests PRIVATE crypt32)
-
-        NAME core_win_user_messagebox_tests
-        SOURCES WinUserMessageBoxTests.cpp
-            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinUser.cpp
-        LINK_LIBS SDL3::SDL3
-    )
-
-        NAME core_gdi_text_shim_tests
-        SOURCES GdiTextShimTests.cpp
-                "${CMAKE_SOURCE_DIR}/src/source/Core/Text/GamePixelFont.cpp"
-                "${CMAKE_SOURCE_DIR}/src/source/Core/Text/OutlineText.cpp"
-                "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/OutlinePackage.cpp"
-                "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/GameTextDC.cpp"
-                "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/GdiText.cpp"
-                "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/BundledFonts.cpp"
-                ${MU_FONT_EMBED}
-    )
-    target_include_directories(core_gdi_text_shim_tests PRIVATE
-        "${MU_FONT_GEN}" "${CMAKE_SOURCE_DIR}/src/ThirdParty/stb")
 endif()
 
-find_package(Threads REQUIRED)
 mu_add_test(
     NAME core_startup_lifecycle_tests
     SOURCES StartupLifecycleTests.cpp
@@ -273,4 +276,10 @@ mu_add_test(
     SOURCES FramePacerTests.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Time/FramePacer.cpp
     LINK_LIBS Threads::Threads
+)
+
+mu_add_test(
+    NAME core_math_tests
+    SOURCES test_math_lib.cpp
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Math/ZzzMathLib.cpp"
 )

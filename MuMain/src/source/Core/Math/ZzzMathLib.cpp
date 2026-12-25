@@ -1,13 +1,18 @@
 ///////////////////////////////////////////////////////////////////////////////
 // 3D Vector
 ///////////////////////////////////////////////////////////////////////////////
-#include "stdafx.h"
+#include "Core/Math/ZzzMathLib.h"
+
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <limits>
 
 bool VectorCompare(const vec3_t v1, const vec3_t v2)
 {
     for (int i = 0; i < 3; ++i)
     {
-        if (fabsf(v1[i] - v2[i]) > EPSILON_V)
+        if (!(fabsf(v1[i] - v2[i]) <= EPSILON_V))
         {
             return false;
         }
@@ -20,7 +25,7 @@ bool QuaternionCompare(const vec4_t v1, const vec4_t v2)
 {
     for (int32_t i = 0; i < 4; ++i)
     {
-        if (fabsf(v1[i] - v2[i]) > EQUAL_EPSILON)
+        if (!(fabsf(v1[i] - v2[i]) <= EQUAL_EPSILON))
         {
             return false;
         }
@@ -38,7 +43,18 @@ void VectorInterpolation(vec3_t& v_out, const vec3_t& v_1, const vec3_t& v_2, co
 
 void VectorInterpolation_F(vec3_t& v_out, const vec3_t& v_1, const vec3_t& v_2, const float fArea, const float fCurrent)
 {
-    float fWeight = fCurrent / fArea;
+    if (fArea == 0.0f || !std::isfinite(fArea) || !std::isfinite(fCurrent))
+    {
+        VectorCopy(v_1, v_out);
+        return;
+    }
+
+    const float fWeight = fCurrent / fArea;
+    if (!std::isfinite(fWeight))
+    {
+        VectorCopy(v_1, v_out);
+        return;
+    }
 
     VectorInterpolation(v_out, v_1, v_2, fWeight);
 }
@@ -94,12 +110,11 @@ void VectorMulF(const vec3_t vIn01, const float fIn01, vec3_t vOut)
 
 void VectorDivF(const vec3_t vIn01, const float fIn01, vec3_t vOut)
 {
-#ifdef _DEBUG
-    if (fIn01 == 0.0f)
+    if (fIn01 == 0.0f || !std::isfinite(fIn01))
     {
-        assert(0);
+        VectorFill(vOut, 0.0f);
+        return;
     }
-#endif  // _DEBUG
     vOut[0] = vIn01[0] / fIn01;
     vOut[1] = vIn01[1] / fIn01;
     vOut[2] = vIn01[2] / fIn01;
@@ -107,12 +122,11 @@ void VectorDivF(const vec3_t vIn01, const float fIn01, vec3_t vOut)
 
 void VectorDivFSelf(vec3_t vInOut, const float fIn01)
 {
-#ifdef _DEBUG
-    if (fIn01 == 0.0f)
+    if (fIn01 == 0.0f || !std::isfinite(fIn01))
     {
-        assert(0);
+        VectorFill(vInOut, 0.0f);
+        return;
     }
-#endif  // _DEBUG
     vInOut[0] = vInOut[0] / fIn01;
     vInOut[1] = vInOut[1] / fIn01;
     vInOut[2] = vInOut[2] / fIn01;
@@ -140,18 +154,36 @@ void CrossProduct(vec3_t v1, vec3_t v2, vec3_t cross)
 
 vec_t VectorNormalize(vec3_t v)
 {
-    float lengthSquared = 0.0f;
-    for (int i = 0; i < 3; i++)
-        lengthSquared += v[i] * v[i];
-
-    const auto length = sqrtf(lengthSquared);
-    if (length != 0.0f)
+    const float lengthSquared = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    if (lengthSquared >= std::numeric_limits<float>::min() && std::isfinite(lengthSquared)) [[likely]]
     {
-        for (int i = 0; i < 3; i++)
+        const float length = sqrtf(lengthSquared);
+        for (int i = 0; i < 3; ++i)
+        {
             v[i] /= length;
+        }
+        return length;
     }
 
-    return length;
+    if (!std::isfinite(v[0]) || !std::isfinite(v[1]) || !std::isfinite(v[2]))
+    {
+        VectorFill(v, 0.0f);
+        return 0.0f;
+    }
+
+    const double dx           = static_cast<double>(v[0]);
+    const double dy           = static_cast<double>(v[1]);
+    const double dz           = static_cast<double>(v[2]);
+    const double lengthDouble = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (lengthDouble == 0.0)
+    {
+        return 0.0f;
+    }
+
+    v[0] = static_cast<float>(dx / lengthDouble);
+    v[1] = static_cast<float>(dy / lengthDouble);
+    v[2] = static_cast<float>(dz / lengthDouble);
+    return static_cast<float>(lengthDouble);
 }
 
 void VectorInverse(vec3_t v)
@@ -330,23 +362,26 @@ void QuaternionSlerp(const vec4_t p, vec4_t q, float t, vec4_t qt)
     int   i;
     float omega, cosom, sinom, sclp, sclq;
 
+    // Work on a local copy so caller-owned q is never mutated.
+    vec4_t targetQ = {q[0], q[1], q[2], q[3]};
+
     // decide if one of the quaternions is backwards
     float a = 0;
     float b = 0;
     for (i = 0; i < 4; i++)
     {
-        a += (p[i] - q[i]) * (p[i] - q[i]);
-        b += (p[i] + q[i]) * (p[i] + q[i]);
+        a += (p[i] - targetQ[i]) * (p[i] - targetQ[i]);
+        b += (p[i] + targetQ[i]) * (p[i] + targetQ[i]);
     }
     if (a > b)
     {
         for (i = 0; i < 4; i++)
         {
-            q[i] = -q[i];
+            targetQ[i] = -targetQ[i];
         }
     }
 
-    cosom = p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3];
+    cosom = p[0] * targetQ[0] + p[1] * targetQ[1] + p[2] * targetQ[2] + p[3] * targetQ[3];
 
     if ((1.0 + cosom) > 0.00000001)
     {
@@ -364,20 +399,17 @@ void QuaternionSlerp(const vec4_t p, vec4_t q, float t, vec4_t qt)
         }
         for (i = 0; i < 4; i++)
         {
-            qt[i] = sclp * p[i] + sclq * q[i];
+            qt[i] = sclp * p[i] + sclq * targetQ[i];
         }
     }
     else
     {
-        qt[0] = -p[1];
-        qt[1] = p[0];
-        qt[2] = -p[3];
-        qt[3] = p[2];
-        sclp  = sinf((1.0 - t) * 0.5 * Q_PI);
-        sclq  = sinf(t * 0.5 * Q_PI);
-        for (i = 0; i < 3; i++)
+        const vec4_t orthoQ = {-p[1], p[0], -p[3], p[2]};
+        sclp                = sinf((1.0 - t) * 0.5 * Q_PI);
+        sclq                = sinf(t * 0.5 * Q_PI);
+        for (i = 0; i < 4; i++)
         {
-            qt[i] = sclp * p[i] + sclq * qt[i];
+            qt[i] = sclp * p[i] + sclq * orthoQ[i];
         }
     }
 }

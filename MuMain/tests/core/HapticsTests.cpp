@@ -714,6 +714,7 @@ TEST_CASE("Promoted LevelUp clears pairing state so BossDefeated 22 to 36 ms lat
     CHECK(out.calls[2].durationMs == 70);
     CHECK(out.calls[3].durationMs == 92);
     CHECK(out.stopCount >= 1);
+}
 
 TEST_CASE("ConfirmedCast breaks equal-timestamp ties across the intent ring wrap using serial")
 {

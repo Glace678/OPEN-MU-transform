@@ -143,6 +143,7 @@ mu_add_test(
     SOURCES ZzzAITests.cpp
 )
 
+mu_add_test(
     NAME gamelogic_character_manager_safety_tests
     SOURCES
         CharacterManagerSafetyTests.cpp
@@ -151,6 +152,7 @@ mu_add_test(
 target_include_directories(gamelogic_character_manager_safety_tests BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/character_manager_stubs")
 
+mu_add_test(
     NAME gamelogic_csparts_lifecycle_tests
     SOURCES
         CSPartsLifecycleTests.cpp
@@ -160,6 +162,7 @@ target_include_directories(gamelogic_character_manager_safety_tests BEFORE PRIVA
 target_include_directories(gamelogic_csparts_lifecycle_tests BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/csparts_stubs")
 
+mu_add_test(
     NAME gamelogic_character_teardown_contract_tests
     SOURCES
         CharacterTeardownContractTests.cpp
