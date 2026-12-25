@@ -95,8 +95,11 @@ bool GamepadMapper::ConsumeNeutralSample(const GamepadSnapshot& snapshot)
     if (!m_requireNeutral)
         return false;
 
-    const float maxAxis = std::max({std::abs(snapshot.leftX), std::abs(snapshot.leftY), std::abs(snapshot.rightX),
-                                    std::abs(snapshot.rightY), ApplyTriggerDeadZone(snapshot.leftTrigger),
+    const float maxAxis = std::max({std::abs(ApplyDeadZone(snapshot.leftX, m_settings.stickDeadZone)),
+                                    std::abs(ApplyDeadZone(snapshot.leftY, m_settings.stickDeadZone)),
+                                    std::abs(ApplyDeadZone(snapshot.rightX, m_settings.stickDeadZone)),
+                                    std::abs(ApplyDeadZone(snapshot.rightY, m_settings.stickDeadZone)),
+                                    ApplyTriggerDeadZone(snapshot.leftTrigger),
                                     ApplyTriggerDeadZone(snapshot.rightTrigger)});
     m_requireNeutral    = maxAxis > NeutralThreshold ||
                        std::any_of(snapshot.buttons.begin(), snapshot.buttons.end(), [](bool down) { return down; });
@@ -196,10 +199,11 @@ void GamepadMapper::SetPointerPosition(float pointerX, float pointerY)
 
 float GamepadMapper::ApplyDeadZone(float value, float deadZone) const
 {
-    const float magnitude = std::abs(value);
-    if (magnitude <= deadZone)
+    const float clampedDeadZone = std::clamp(deadZone, 0.0f, 0.95f);
+    const float magnitude       = std::abs(value);
+    if (magnitude <= clampedDeadZone)
         return 0.0f;
-    const float normalized = (magnitude - deadZone) / (1.0f - deadZone);
+    const float normalized = (magnitude - clampedDeadZone) / (1.0f - clampedDeadZone);
     return std::copysign(std::clamp(normalized, 0.0f, 1.0f), value);
 }
 
