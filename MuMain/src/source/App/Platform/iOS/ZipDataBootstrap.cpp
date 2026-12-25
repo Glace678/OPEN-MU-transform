@@ -242,6 +242,10 @@ bool ApplyZip64ExtraField(
     std::size_t extraLen,
     ZipEntryInfo& entry)
 {
+    const bool needUncompressed = entry.uncompressedSize == 0xFFFFFFFFU;
+    const bool needCompressed = entry.compressedSize == 0xFFFFFFFFU;
+    const bool needOffset = entry.localHeaderOffset == 0xFFFFFFFFU;
+    bool foundZip64 = false;
     std::size_t offset = 0;
     while (offset + 4U <= extraLen)
     {
@@ -257,25 +261,32 @@ bool ApplyZip64ExtraField(
             offset += fieldSize;
             continue;
         }
+        foundZip64 = true;
         std::size_t cursor = offset;
         const std::size_t fieldEnd = offset + fieldSize;
-        if (entry.uncompressedSize == 0xFFFFFFFFU && cursor + 8U <= fieldEnd)
+        if (needUncompressed)
         {
+            if (cursor + 8U > fieldEnd)
+                return false;
             entry.uncompressedSize = ReadU64LE(extraData + cursor);
             cursor += 8U;
         }
-        if (entry.compressedSize == 0xFFFFFFFFU && cursor + 8U <= fieldEnd)
+        if (needCompressed)
         {
+            if (cursor + 8U > fieldEnd)
+                return false;
             entry.compressedSize = ReadU64LE(extraData + cursor);
             cursor += 8U;
         }
-        if (entry.localHeaderOffset == 0xFFFFFFFFU && cursor + 8U <= fieldEnd)
+        if (needOffset)
         {
+            if (cursor + 8U > fieldEnd)
+                return false;
             entry.localHeaderOffset = ReadU64LE(extraData + cursor);
         }
         return true;
     }
-    return true;
+    return foundZip64 || (!needUncompressed && !needCompressed && !needOffset);
 }
 
 std::string FormatFingerprint(std::uint64_t fileSizeBytes, std::uint32_t cdCrc32)
@@ -499,6 +510,10 @@ bool InflateEntryChunk(
         guard.stream.next_out = outBuf.data();
         guard.stream.avail_out = static_cast<uInt>(outBuf.size());
         const int rc = inflate(&guard.stream, Z_NO_FLUSH);
+        if (rc == Z_BUF_ERROR && guard.stream.avail_in == 0)
+        {
+            return true;
+        }
         if (rc != Z_OK && rc != Z_STREAM_END)
         {
             errorMessage = "zlib inflate failed for entry: " + entry.rawName;

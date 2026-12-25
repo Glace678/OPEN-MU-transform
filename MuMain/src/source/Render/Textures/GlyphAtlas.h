@@ -29,6 +29,8 @@ struct AtlasGlyphSlot
     int           yPx{};
     int           widthPx{};
     int           heightPx{};
+    int           slotWidthPx{};
+    int           slotHeightPx{};
     std::uint64_t lastUsedGeneration{};
 };
 

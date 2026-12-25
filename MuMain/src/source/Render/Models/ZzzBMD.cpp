@@ -250,7 +250,9 @@ void BMD::Animation(float (*BoneMatrix)[3][4], float AnimationFrame, float Prior
 
     EvaluateBones(*this, BoneMatrix, BoneMatrixCapacity, placement, action, AnimationFrame, PriorAction, PriorFrame,
                   HeadAngle, BodyHeight);
-    if (BoneMatrix && BoneMatrixCapacity > 0 && BoneMatrix == g_pActiveBoneTransform)
+    const bool updatesActivePalette =
+        BoneMatrix == g_pActiveBoneTransform || (g_pActiveBoneTransform == nullptr && BoneMatrix == BoneTransform);
+    if (BoneMatrix && BoneMatrixCapacity > 0 && updatesActivePalette)
         ++g_BoneTransformVersion;
 }
 

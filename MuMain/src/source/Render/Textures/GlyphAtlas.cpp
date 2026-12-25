@@ -28,12 +28,17 @@ AtlasOps DefaultRhiOps()
     AtlasOps ops;
     ops.maxTextureSize = []() { return RHI::GetCaps().maxTextureSize; };
     ops.createTexture  = [](const RHI::TextureDesc& desc, const void* pixels) {
+        InvalidateAtlasTextureCache();
         return RHI::CreateTexture(desc, pixels);
     };
     ops.updateTexture = [](RHI::TextureHandle h, int x, int y, int w, int hPx, const void* pixels) {
+        InvalidateAtlasTextureCache();
         RHI::UpdateTexture(h, x, y, w, hPx, pixels);
     };
-    ops.destroyTexture = [](RHI::TextureHandle h) { RHI::DestroyTexture(h); };
+    ops.destroyTexture = [](RHI::TextureHandle h) {
+        InvalidateAtlasTextureCache();
+        RHI::DestroyTexture(h);
+    };
     ops.flushBatches   = []() { IR::Flush(IR::FlushCause::Texture); };
     return ops;
 }
@@ -164,8 +169,8 @@ GlyphAtlas::Allocation GlyphAtlas::TryEvictUnusedSlot(int slotWidthPx, int slotH
         const auto& slot = it->second;
         if (slot.lastUsedGeneration >= m_generation)
             continue;
-        const int availW = slot.widthPx + 2 * kPaddingPx;
-        const int availH = slot.heightPx + 2 * kPaddingPx;
+        const int availW = slot.slotWidthPx > 0 ? slot.slotWidthPx : (slot.widthPx + 2 * kPaddingPx);
+        const int availH = slot.slotHeightPx > 0 ? slot.slotHeightPx : (slot.heightPx + 2 * kPaddingPx);
         if (availW < slotWidthPx || availH < slotHeightPx)
             continue;
         const int area = availW * availH;
@@ -180,8 +185,13 @@ GlyphAtlas::Allocation GlyphAtlas::TryEvictUnusedSlot(int slotWidthPx, int slotH
 
     if (m_ops.flushBatches)
         m_ops.flushBatches();
-    const Allocation alloc{bestIt->second.xPx - kPaddingPx, bestIt->second.yPx - kPaddingPx,
-                           bestIt->second.widthPx + 2 * kPaddingPx, bestIt->second.heightPx + 2 * kPaddingPx, true};
+    const int        evictedW = bestIt->second.slotWidthPx > 0
+                                    ? bestIt->second.slotWidthPx
+                                    : (bestIt->second.widthPx + 2 * kPaddingPx);
+    const int        evictedH = bestIt->second.slotHeightPx > 0
+                                    ? bestIt->second.slotHeightPx
+                                    : (bestIt->second.heightPx + 2 * kPaddingPx);
+    const Allocation alloc{bestIt->second.xPx - kPaddingPx, bestIt->second.yPx - kPaddingPx, evictedW, evictedH, true};
     m_entries.erase(bestIt);
     ++m_evictionCount;
     return alloc;
@@ -266,7 +276,7 @@ const AtlasGlyphSlot* GlyphAtlas::Acquire(const Core::Text::GlyphKey& key, int e
 
     UploadPaddedGlyph(alloc.slotXPx, alloc.slotYPx, glyphWidthPx, glyphHeightPx, m_coverageScratch);
     const AtlasGlyphSlot slot{alloc.slotXPx + kPaddingPx, alloc.slotYPx + kPaddingPx, glyphWidthPx, glyphHeightPx,
-                              m_generation};
+                              alloc.slotWidthPx,          alloc.slotHeightPx,         m_generation};
     auto [inserted, _] = m_entries.emplace(key, slot);
     return &inserted->second;
 }
@@ -283,11 +293,13 @@ void BindAtlasTexture(RHI::TextureHandle handle)
     if (!handle.IsValid())
         return;
     // Negative keys <= -2 stay disjoint from the -1 invalidation sentinel and non-negative BITMAP_* indices.
+    // Always invoke RHI::BindTexture so BindState detects unit-0 clobbers from paths that bypass CachTexture.
     const int cacheKey = -1 - static_cast<int>(handle.id);
-    if (CachTexture == cacheKey)
-        return;
-    IR::Flush(IR::FlushCause::Texture);
-    CachTexture = cacheKey;
+    if (CachTexture != cacheKey)
+    {
+        IR::Flush(IR::FlushCause::Texture);
+        CachTexture = cacheKey;
+    }
     RHI::BindTexture(handle, 0);
 }
 

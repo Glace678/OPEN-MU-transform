@@ -570,9 +570,8 @@ bool CUIRenderTextOriginal::RenderTextAtlas(const Core::Text::LabelLayout& layou
     if (clip.Empty())
         return true;
 
-    auto&               atlas         = Render::Text::SharedGlyphAtlas();
-    const std::uint64_t uploadsBefore = atlas.UploadCount();
-    const int           maxDimPx      = atlas.MaxGlyphDimPx();
+    auto&     atlas    = Render::Text::SharedGlyphAtlas();
+    const int maxDimPx = atlas.MaxGlyphDimPx();
 
     for (int attempt = 0; attempt < 2; ++attempt)
     {
@@ -585,8 +584,6 @@ bool CUIRenderTextOriginal::RenderTextAtlas(const Core::Text::LabelLayout& layou
             return false;
     }
 
-    if (atlas.UploadCount() != uploadsBefore)
-        Render::Text::InvalidateAtlasTextureCache();
     if (m_atlasQuadsScratch.empty())
         return true;
 

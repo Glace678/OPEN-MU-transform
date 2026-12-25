@@ -85,7 +85,7 @@ void RenderCharacterAfterImageGhost(Object* object, const std::array<float, 3>& 
                                     float alphaScale, float ghostFrame, int animationKeyCount,
                                     RenderPass& renderPass)
 {
-    if (ghostFrame <= 0.0f)
+    if (ghostFrame <= 0.0f || animationKeyCount <= 0)
     {
         return;
     }

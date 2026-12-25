@@ -178,6 +178,28 @@ void VerifyFramebufferParity(HFONT font, const char* dumpPath)
     }
     Require(litPixels > 100, "rendered text has too few lit pixels");
     Require(maxDiff <= 1, "GPU glyph atlas framebuffer diverged from CPU PaintLabel reference");
+
+    // Regression: a direct RHI::BindTexture(otherTex, 0) (bypassing CachTexture) between two warmed
+    // RenderText calls must still rebind the glyph atlas rather than sampling the clobbering texture.
+    const std::uint8_t solidWhite[16] = {255, 255, 255, 255, 255, 255, 255, 255,
+                                         255, 255, 255, 255, 255, 255, 255, 255};
+    RHI::TextureDesc   clobberDesc{};
+    clobberDesc.width  = 2;
+    clobberDesc.height = 2;
+    RHI::TextureHandle clobberTex = RHI::CreateTexture(clobberDesc, solidWhite);
+    Require(clobberTex.IsValid(), "clobber texture creation failed");
+    ResetFrame();
+    g_pRenderText->RenderText(20, 30, text.data());
+    IR::Flush();
+    RHI::BindTexture(clobberTex, 0);
+    ResetFrame();
+    g_pRenderText->RenderText(20, 30, text.data());
+    IR::Flush();
+    std::vector<std::uint8_t> fbAfterClobber(static_cast<std::size_t>(kWidth) * kHeight * 3u, 0u);
+    Require(RHI::ReadColorFramebuffer(0, 0, kWidth, kHeight, fbAfterClobber.data()),
+            "ReadColorFramebuffer after unit-0 clobber failed");
+    RHI::DestroyTexture(clobberTex);
+    Require(fbAfterClobber == fb, "GPU glyph atlas sampled wrong texture after unit-0 clobber");
 }
 }  // namespace
 

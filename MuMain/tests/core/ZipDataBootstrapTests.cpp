@@ -349,3 +349,30 @@ TEST_CASE("ZipDataBootstrap recovers missing dataRoot from interrupted backup")
     CHECK(ReadTextFile(dataRoot / "Data" / "file.txt") == "restored-from-backup");
     CHECK_FALSE(std::filesystem::exists(backupDir));
 }
+
+TEST_CASE("ZipDataBootstrap inflates multi-chunk >64 KiB deflated entries across chunk boundaries")
+{
+    TempSandbox sandbox("multichunk_deflate");
+    const auto zipPath = sandbox.root / "game-data.zip";
+    const auto dataRoot = sandbox.root / "Documents" / "Data";
+
+    // Build an incompressible-ish 192 KiB payload so deflate spans multiple 64 KiB input/output chunks.
+    std::string payload(196608, '\0');
+    std::uint32_t state = 0x12345678U;
+    for (char& ch : payload)
+    {
+        state = state * 1664525U + 1013904223U;
+        ch = static_cast<char>((state >> 24) & 0xFFU);
+    }
+
+    WriteTestZip(zipPath, {
+        {"Data/World1/Terrain.att", payload, true, 0},
+    });
+
+    ZipBootstrapOptions opts;
+    opts.extraStorageAllowanceBytes = 0;
+
+    const ZipBootstrapResult res = EnsureZipDataBootstrapped(zipPath, dataRoot, opts);
+    CHECK(res.status == ZipBootstrapStatus::Extracted);
+    CHECK(ReadTextFile(dataRoot / "Data" / "World1" / "Terrain.att") == payload);
+}
