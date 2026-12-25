@@ -313,6 +313,12 @@ typedef struct _OVERLAPPED
 #define MB_ICONERROR       0x00000010
 #define MB_ICONSTOP        0x00000010
 #define MB_ICONEXCLAMATION 0x00000030
+#ifndef MB_TYPEMASK
+#define MB_TYPEMASK        0x0000000F
+#endif
+#ifndef MB_ICONMASK
+#define MB_ICONMASK        0x000000F0
+#endif
 
 // Window styles (winuser.h). SDL owns the real window; these let the legacy
 // Win32 window/resolution code compile (it is stubbed out at the call level).

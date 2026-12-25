@@ -209,6 +209,12 @@ target_compile_definitions(core_game_config_tests PRIVATE
     MU_GAMECONFIG_TEMPLATE_PATH="${CMAKE_SOURCE_DIR}/src/config/config.ini.template")
 if(WIN32)
     target_link_libraries(core_game_config_tests PRIVATE crypt32)
+
+        NAME core_win_user_messagebox_tests
+        SOURCES WinUserMessageBoxTests.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinUser.cpp
+        LINK_LIBS SDL3::SDL3
+    )
 endif()
 
 find_package(Threads REQUIRED)

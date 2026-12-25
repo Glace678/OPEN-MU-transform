@@ -28,6 +28,14 @@
 // WinUser.cpp on top of SDL_ShowMessageBox.
 int MessageBoxW(HWND owner, LPCWSTR text, LPCWSTR caption, UINT type);
 
+namespace mu_detail
+{
+// Pure flag-decoding helpers used by MessageBoxW; exposed for headless unit
+// tests without spawning an SDL dialog.
+std::uint32_t DecodeMessageBoxIconFlags(UINT type);
+bool          IsMessageBoxYesNo(UINT type);
+}  // namespace mu_detail
+
 // The engine builds UNICODE, so unqualified MessageBox maps to the wide form
 // (exactly as <winuser.h> does on Windows).
 #ifndef MessageBox

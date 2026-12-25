@@ -52,13 +52,33 @@ std::string ToUtf8(LPCWSTR s)
 
 Uint32 IconFlags(UINT type)
 {
-    if (type & (MB_ICONERROR | MB_ICONSTOP))
+    return mu_detail::DecodeMessageBoxIconFlags(type);
+}
+}
+
+namespace mu_detail
+{
+std::uint32_t DecodeMessageBoxIconFlags(UINT type)
+{
+    // Win32 encodes MessageBox icon styles as a 4-bit nibble rather than
+    // independent bitflags, so mask before comparing to keep MB_ICONEXCLAMATION
+    // (0x30) from matching MB_ICONERROR (0x10).
+    const UINT iconType = type & MB_ICONMASK;
+    if (iconType == MB_ICONERROR)
         return SDL_MESSAGEBOX_ERROR;
-    if (type & MB_ICONEXCLAMATION)
+    if (iconType == MB_ICONEXCLAMATION)
         return SDL_MESSAGEBOX_WARNING;
     return SDL_MESSAGEBOX_INFORMATION;
 }
+
+bool IsMessageBoxYesNo(UINT type)
+{
+    // Mask the 4-bit button nibble so composite styles sharing bit 0x04
+    // (such as MB_RETRYCANCEL = 0x05) do not trigger the Yes/No dialog.
+    const UINT buttonType = type & MB_TYPEMASK;
+    return buttonType == MB_YESNO;
 }
+}  // namespace mu_detail
 
 int MessageBoxW(HWND /*owner*/, LPCWSTR text, LPCWSTR caption, UINT type)
 {
@@ -69,7 +89,7 @@ int MessageBoxW(HWND /*owner*/, LPCWSTR text, LPCWSTR caption, UINT type)
     // the game; a null parent can spawn behind the window on some Linux WMs.
     SDL_Window* parent = SDL_GetKeyboardFocus();
 
-    if ((type & MB_YESNO) == MB_YESNO)
+    if (mu_detail::IsMessageBoxYesNo(type))
     {
         const SDL_MessageBoxButtonData buttons[2] = {
             {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, IDYES, "Yes"},
