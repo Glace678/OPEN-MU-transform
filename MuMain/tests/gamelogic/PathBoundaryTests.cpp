@@ -6,6 +6,8 @@
 #include <array>
 #include <doctest.h>
 #include <initializer_list>
+#include <limits>
+#include <vector>
 
 namespace
 {
@@ -31,9 +33,19 @@ struct GridPath
         path.SetMapDimensions(kGridWidth, kGridHeight, terrain.data());
     }
 
-    bool Find(Tile start, Tile goal, float range)
+    bool Find(Tile start, Tile goal, float range, bool clearGoal = false)
     {
-        return path.FindPath(start.x, start.y, goal.x, goal.y, true, TW_CHARACTER, false, range);
+        return path.FindPath(start.x, start.y, goal.x, goal.y, true, TW_CHARACTER, clearGoal, range);
+    }
+
+    void SetTileFlag(Tile tile, WORD flag)
+    {
+        terrain[tile.y * kGridWidth + tile.x] = flag;
+    }
+
+    WORD TileFlag(Tile tile) const
+    {
+        return terrain[tile.y * kGridWidth + tile.x];
     }
 
     void CheckRoute(std::initializer_list<Tile> expected)
@@ -129,4 +141,127 @@ TEST_CASE("path boundary: the in-bounds diagonal fringe stays reachable")
     GridPath grid{start, end};
     REQUIRE(grid.Find(start, goal, kDiagonalGoalRange));
     grid.CheckRoute({start, end});
+}
+
+TEST_CASE("path boundary: off-grid exact goals fail without wrapping or mutating terrain")
+{
+    constexpr Tile start{kGridWidth - 2, 2};
+    constexpr Tile wrappedTile{kGridWidth - 1, 2};
+    GridPath grid{start, wrappedTile};
+
+    CHECK_FALSE(grid.Find(start, {-1, 3}, kExactGoalRange));
+    CHECK_FALSE(grid.Find({1, 3}, {kGridWidth, 2}, kExactGoalRange));
+
+    grid.SetTileFlag(wrappedTile, TW_NOMOVE);
+    CHECK_FALSE(grid.Find(start, {-1, 3}, kExactGoalRange, true));
+    CHECK(grid.TileFlag(wrappedTile) == TW_NOMOVE);
+
+    constexpr Tile validGoal{3, 3};
+    grid.SetTileFlag(validGoal, TW_NOMOVE);
+    CHECK_FALSE(grid.Find({-1, 3}, validGoal, kExactGoalRange, true));
+    CHECK(grid.TileFlag(validGoal) == TW_NOMOVE);
+}
+
+TEST_CASE("path boundary: negative distance clamps to exact goal")
+{
+    constexpr Tile start{2, 4}, middle{3, 4}, goal{4, 4};
+    GridPath grid{start, middle, goal};
+
+    REQUIRE(grid.Find(start, goal, -2.0f));
+    grid.CheckRoute({start, middle, goal});
+
+    grid.SetTileFlag(goal, TW_NOMOVE);
+    CHECK_FALSE(grid.Find(start, goal, -2.0f));
+}
+
+TEST_CASE("path boundary: non-blocking wall flags are stripped consistently for exact and ranged goals")
+{
+    constexpr Tile start{2, 4}, approach{3, 4}, goal{4, 4};
+    const std::array<WORD, 3> walkableFlags = {TW_HEIGHT, TW_CAMERA_UP, TW_ACTION};
+
+    for (const WORD flag : walkableFlags)
+    {
+        GridPath grid{start, approach, goal};
+        grid.SetTileFlag(goal, flag);
+
+        REQUIRE(grid.Find(start, goal, kExactGoalRange));
+        grid.CheckRoute({start, approach, goal});
+
+        grid.SetTileFlag(approach, flag);
+        REQUIRE(grid.Find(start, goal, kAdjacentGoalRange));
+        grid.CheckRoute({start, approach});
+    }
+
+    GridPath blockedGrid{start, approach, goal};
+    blockedGrid.SetTileFlag(goal, TW_ACTION | TW_NOMOVE);
+    CHECK_FALSE(blockedGrid.Find(start, goal, kExactGoalRange));
+
+    blockedGrid.SetTileFlag(approach, TW_ACTION | TW_NOMOVE);
+    CHECK_FALSE(blockedGrid.Find(start, goal, kAdjacentGoalRange));
+}
+
+TEST_CASE("path boundary: invalid SetMapDimensions arguments leave pathfinder safe")
+{
+    std::array<WORD, kGridWidth * kGridHeight> terrain{};
+    PATH path;
+
+    path.SetMapDimensions(kGridWidth, kGridHeight, terrain.data());
+    REQUIRE(path.FindPath(2, 2, 4, 2, true, TW_CHARACTER, false, kExactGoalRange));
+
+    path.SetMapDimensions(kGridWidth, kGridHeight, nullptr);
+    CHECK_FALSE(path.FindPath(2, 2, 4, 2, true, TW_CHARACTER, false, kExactGoalRange));
+
+    path.SetMapDimensions(0, kGridHeight, terrain.data());
+    CHECK_FALSE(path.FindPath(2, 2, 4, 2, true, TW_CHARACTER, false, kExactGoalRange));
+
+    path.SetMapDimensions(kGridWidth, -4, terrain.data());
+    CHECK_FALSE(path.FindPath(2, 2, 4, 2, true, TW_CHARACTER, false, kExactGoalRange));
+
+    constexpr int overflowDim = std::numeric_limits<int>::max() / 2 + 1;
+    path.SetMapDimensions(overflowDim, 3, terrain.data());
+    CHECK_FALSE(path.FindPath(2, 2, 4, 2, true, TW_CHARACTER, false, kExactGoalRange));
+}
+
+TEST_CASE("path boundary: MovePoint leaves position unchanged for UNDEFINED direction")
+{
+    constexpr POINT origin{12, 34};
+    const POINT moved = MovePoint(EPathDirection::UNDEFINED, origin);
+    CHECK(moved.x == origin.x);
+    CHECK(moved.y == origin.y);
+}
+
+TEST_CASE("path boundary: equal-cost routes stay deterministic across repeated searches")
+{
+    // Open 5x5 interior with symmetric equal-cost routes from (2, 2) to (6, 6).
+    std::array<WORD, kGridWidth * kGridHeight> terrain{};
+    terrain.fill(TW_NOMOVE);
+    for (int y = 2; y <= 6; ++y)
+    {
+        for (int x = 2; x <= 6; ++x)
+            terrain[y * kGridWidth + x] = 0;
+    }
+    terrain[4 * kGridWidth + 4] = TW_NOMOVE;
+
+    PATH path;
+    path.SetMapDimensions(kGridWidth, kGridHeight, terrain.data());
+
+    REQUIRE(path.FindPath(2, 2, 6, 6, true, TW_CHARACTER, false, kExactGoalRange));
+    const int expectedCount = path.GetPath();
+    std::vector<Tile> baseline;
+    for (int index = 0; index < expectedCount; ++index)
+        baseline.push_back(Tile{path.GetPathX()[index], path.GetPathY()[index]});
+
+    // Interleave a failing search to verify Init() clears open-set state cleanly.
+    CHECK_FALSE(path.FindPath(2, 2, 4, 4, true, TW_CHARACTER, false, kExactGoalRange));
+
+    for (int repeat = 0; repeat < 5; ++repeat)
+    {
+        REQUIRE(path.FindPath(2, 2, 6, 6, true, TW_CHARACTER, false, kExactGoalRange));
+        REQUIRE(path.GetPath() == expectedCount);
+        for (int index = 0; index < expectedCount; ++index)
+        {
+            CHECK(path.GetPathX()[index] == baseline[index].x);
+            CHECK(path.GetPathY()[index] == baseline[index].y);
+        }
+    }
 }
