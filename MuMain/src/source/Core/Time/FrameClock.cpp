@@ -118,10 +118,18 @@ void FrameClock::SetTargetFps(double framesPerSecond)
 
 void FrameClock::UpdateCurrentTime(double nowMs)
 {
-    if (std::isfinite(nowMs))
+    if (!std::isfinite(nowMs))
     {
-        m_currentTimeMs = nowMs;
+        return;
     }
+
+    if (nowMs < m_currentTimeMs)
+    {
+        Reset(nowMs);
+        return;
+    }
+
+    m_currentTimeMs = nowMs;
 }
 
 bool FrameClock::ShouldRenderNextFrame() const
