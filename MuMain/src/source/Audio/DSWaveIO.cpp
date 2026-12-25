@@ -2,8 +2,9 @@
 #include "Audio/DSWaveIO.h"
 
 #include <climits>
-#include <cwchar>
+#include <cstdio>
 #include <cstring>
+#include <cwchar>
 
 #include "Core/Platform/WinCompat.h"
 #ifdef _WIN32
@@ -19,8 +20,23 @@ extern "C" int editor_fwprintf(FILE* stream, const wchar_t* format, ...);
 
 namespace
 {
-constexpr int kWaveHeaderSize   = 16;
-constexpr int kSilentSample8Bit = 128;
+constexpr int  kWaveHeaderSize     = 16;
+constexpr int  kSilentSample8Bit   = 128;
+constexpr WORD kBitsPerSample8Bit  = 8;
+constexpr int  kRiffHeaderOverhead = 12 + static_cast<int>(sizeof(PCMWAVEFORMAT)) + 8;
+
+WAVEFORMATEX BuildWaveFormatEx(const PCMWAVEFORMAT& format) noexcept
+{
+    WAVEFORMATEX result{};
+    result.wFormatTag      = format.wf.wFormatTag;
+    result.nChannels       = format.wf.nChannels;
+    result.nSamplesPerSec  = format.wf.nSamplesPerSec;
+    result.nAvgBytesPerSec = format.wf.nAvgBytesPerSec;
+    result.nBlockAlign     = format.wf.nBlockAlign;
+    result.wBitsPerSample  = format.wBitsPerSample;
+    result.cbSize          = 0;
+    return result;
+}
 
 void ReportWaveWarning(const wchar_t* message, const wchar_t* filename = nullptr)
 {
@@ -38,6 +54,40 @@ void ReportWaveWarning(const wchar_t* message, const wchar_t* filename = nullptr
         editor_fwprintf(stderr, L"%ls\n", message);
 #endif
     }
+}
+
+bool ReadWaveFormatChunk(HMMIO handle, const MMCKINFO& riffChunk, WAVEFORMATEX& outFormat, const wchar_t* filename)
+{
+    MMCKINFO formatChunk{};
+    formatChunk.ckid = mmioFOURCC('f', 'm', 't', ' ');
+    if (mmioDescend(handle, &formatChunk, &riffChunk, MMIO_FINDCHUNK) != 0)
+    {
+        ReportWaveWarning(L"Failed to locate fmt chunk", filename);
+        return false;
+    }
+
+    PCMWAVEFORMAT pcmFormat{};
+    const LONG    expectedBytes = static_cast<LONG>(sizeof(PCMWAVEFORMAT));
+    if (mmioRead(handle, reinterpret_cast<char*>(&pcmFormat), sizeof(PCMWAVEFORMAT)) != expectedBytes)
+    {
+        ReportWaveWarning(L"Failed to read wave format", filename);
+        return false;
+    }
+
+    outFormat = BuildWaveFormatEx(pcmFormat);
+    if (outFormat.wFormatTag != WAVE_FORMAT_PCM)
+    {
+        ReportWaveWarning(L"Unsupported wave format (expecting PCM)", filename);
+        return false;
+    }
+
+    if (mmioAscend(handle, &formatChunk, 0) != 0)
+    {
+        ReportWaveWarning(L"Failed to ascend fmt chunk", filename);
+        return false;
+    }
+
+    return true;
 }
 }  // namespace
 
@@ -80,6 +130,10 @@ bool waveIO::LoadWaveHeader(const wchar_t* filename)
     }
 
     CloseWaveFile();
+    m_wfex         = {};
+    m_DataSize     = 0;
+    m_DataLeft     = 0;
+    m_SilentSample = 0;
 
     m_hmmio = mmioOpenW(const_cast<wchar_t*>(filename), nullptr, MMIO_ALLOCBUF | MMIO_READ);
     if (m_hmmio == nullptr)
@@ -103,47 +157,23 @@ bool waveIO::LoadWaveHeader(const wchar_t* filename)
         return false;
     }
 
-    MMCKINFO formatChunk{};
-    formatChunk.ckid = mmioFOURCC('f', 'm', 't', ' ');
-    if (mmioDescend(m_hmmio, &formatChunk, &riffChunk, MMIO_FINDCHUNK) != 0)
+    if (!ReadWaveFormatChunk(m_hmmio, riffChunk, m_wfex, filename))
     {
-        ReportWaveWarning(L"Failed to locate fmt chunk", filename);
+        m_wfex = {};
         CloseWaveFile();
         return false;
     }
 
-    if (mmioRead(m_hmmio, reinterpret_cast<char*>(&m_wfex), sizeof(PCMWAVEFORMAT)) !=
-        static_cast<LONG>(sizeof(PCMWAVEFORMAT)))
-    {
-        ReportWaveWarning(L"Failed to read wave format", filename);
-        CloseWaveFile();
-        return false;
-    }
-
-    if (m_wfex.wBitsPerSample == 8)
+    if (m_wfex.wBitsPerSample == kBitsPerSample8Bit)
     {
         m_SilentSample = kSilentSample8Bit;
-    }
-
-    if (m_wfex.wFormatTag != WAVE_FORMAT_PCM)
-    {
-        ReportWaveWarning(L"Unsupported wave format (expecting PCM)", filename);
-        CloseWaveFile();
-        return false;
-    }
-
-    if (mmioAscend(m_hmmio, &formatChunk, 0) != 0)
-    {
-        ReportWaveWarning(L"Failed to ascend fmt chunk", filename);
-        CloseWaveFile();
-        return false;
     }
 
     MMCKINFO dataChunk{};
     dataChunk.ckid = mmioFOURCC('d', 'a', 't', 'a');
     if (mmioDescend(m_hmmio, &dataChunk, &riffChunk, MMIO_FINDCHUNK) != 0)
     {
-        MessageBoxW(nullptr, L"Bad Format in Wave file!", L"WaveLoad", MB_OK | MB_ICONSTOP);
+        ReportWaveWarning(L"Failed to locate data chunk", filename);
         CloseWaveFile();
         return false;
     }
@@ -171,7 +201,7 @@ bool waveIO::ReadWaveData(char* buffer, int bufferSize)
     if (m_DataLeft < bufferSize)
     {
         bytesToRead = m_DataLeft;
-        std::memset(buffer, 0, static_cast<std::size_t>(bufferSize));
+        std::memset(buffer, m_SilentSample, static_cast<std::size_t>(bufferSize));
     }
 
     const int readResult = mmioRead(m_hmmio, buffer, bytesToRead);
@@ -205,12 +235,16 @@ bool waveIO::WriteWaveData(const char* buffer, int bufferSize)
 
 bool waveIO::WriteWaveHeader(const wchar_t* filename, const PCMWAVEFORMAT& format, int waveDataSize)
 {
-    if (filename == nullptr || !IsOutputMode())
+    if (filename == nullptr || !IsOutputMode() || waveDataSize < 0 || waveDataSize > INT_MAX - kRiffHeaderOverhead)
     {
         return false;
     }
 
     CloseWaveFile();
+    m_wfex         = {};
+    m_DataSize     = 0;
+    m_DataLeft     = 0;
+    m_SilentSample = 0;
 
     m_hmmio = mmioOpenW(const_cast<wchar_t*>(filename), nullptr, MMIO_CREATE | MMIO_WRITE);
     if (m_hmmio == nullptr)
@@ -219,7 +253,7 @@ bool waveIO::WriteWaveHeader(const wchar_t* filename, const PCMWAVEFORMAT& forma
         return false;
     }
 
-    const int riffSize = 12 + sizeof(PCMWAVEFORMAT) + 8 + waveDataSize;
+    const int riffSize = kRiffHeaderOverhead + waveDataSize;
 
     if (mmioWrite(m_hmmio, "RIFF", 4) != 4 || mmioWrite(m_hmmio, reinterpret_cast<const char*>(&riffSize), 4) != 4 ||
         mmioWrite(m_hmmio, "WAVE", 4) != 4)
@@ -245,8 +279,9 @@ bool waveIO::WriteWaveHeader(const wchar_t* filename, const PCMWAVEFORMAT& forma
         return false;
     }
 
-    m_wfex     = *reinterpret_cast<const WAVEFORMATEX*>(&format);
-    m_DataSize = waveDataSize;
-    m_DataLeft = waveDataSize;
+    m_wfex         = BuildWaveFormatEx(format);
+    m_DataSize     = waveDataSize;
+    m_DataLeft     = waveDataSize;
+    m_SilentSample = (m_wfex.wBitsPerSample == kBitsPerSample8Bit) ? kSilentSample8Bit : 0;
     return true;
 }

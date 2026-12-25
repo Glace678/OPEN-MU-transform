@@ -50,6 +50,23 @@ template <typename T> struct ComReleaser
 
 template <typename T> using ComPtr = std::unique_ptr<T, ComReleaser<T>>;
 
+HRESULT Attach3DBuffer(IDirectSoundBuffer* buffer, ComPtr<IDirectSound3DBuffer>& outBuffer3D, const wchar_t* filename,
+                       int channel)
+{
+    IDirectSound3DBuffer* raw3D = nullptr;
+    const HRESULT         hr = buffer->QueryInterface(IID_IDirectSound3DBuffer, reinterpret_cast<void**>(&raw3D));
+    if (FAILED(hr))
+    {
+        g_ErrorReport.Write(L"CreateStaticBuffer - QueryInterface 3D failed for %ls channel %d (0x%08X)\r\n", filename,
+                            channel, hr);
+        return hr;
+    }
+
+    outBuffer3D.reset(raw3D);
+    outBuffer3D->SetPosition(-2.f, 0.f, 2.f, DS3D_IMMEDIATE);
+    return S_OK;
+}
+
 struct SoundBufferEntry
 {
     std::array<ComPtr<IDirectSoundBuffer>, MAX_CHANNEL>   buffers{};
@@ -70,10 +87,10 @@ public:
     void    Shutdown();
 
     void SetEnabled(bool enabled);
-    bool IsEnabled() const noexcept;
+    bool IsEnabled() const;
 
     void Set3DEnabled(bool enabled);
-    bool Is3DEnabled() const noexcept;
+    bool Is3DEnabled() const;
 
     HRESULT LoadWaveFile(ESound bufferId, const wchar_t* filename, int maxChannel, bool enable3D);
     HRESULT ReleaseBuffer(ESound bufferId);
@@ -93,6 +110,8 @@ private:
     HRESULT InitializeDevice(HWND windowHandle);
     HRESULT CreateStaticBuffer(SoundBufferEntry& entry, ESound bufferId, const wchar_t* filename, bool enable3D);
     HRESULT CopyWaveDataToBuffer(SoundBufferEntry& entry, int bufferId, int channel);
+    HRESULT RestoreBuffersLocked(int bufferId, int channel);
+    void    StopBufferLocked(ESound bufferId, bool resetPosition);
     void    ResetEntry(SoundBufferEntry& entry);
     void    SetVolumeInternal(ESound bufferId, long volume);
     bool    IsValidBufferIndex(int bufferId) const noexcept;
@@ -182,6 +201,7 @@ HRESULT DirectSoundManager::InitializeDevice(HWND windowHandle)
     if (FAILED(hr))
     {
         g_ErrorReport.Write(L"InitDirectSound - SetFormat failed (0x%08X)\r\n", hr);
+        primaryBuffer.reset();
         device_.reset();
         return hr;
     }
@@ -191,6 +211,7 @@ HRESULT DirectSoundManager::InitializeDevice(HWND windowHandle)
     if (FAILED(hr))
     {
         g_ErrorReport.Write(L"InitDirectSound - QueryInterface listener failed (0x%08X)\r\n", hr);
+        primaryBuffer.reset();
         device_.reset();
         return hr;
     }
@@ -220,31 +241,30 @@ void DirectSoundManager::Shutdown()
 
 void DirectSoundManager::SetEnabled(bool enabled)
 {
+    std::lock_guard lock(mutex_);
     enableSound_ = enabled;
 }
 
-bool DirectSoundManager::IsEnabled() const noexcept
+bool DirectSoundManager::IsEnabled() const
 {
+    std::lock_guard lock(mutex_);
     return enableSound_;
 }
 
 void DirectSoundManager::Set3DEnabled(bool enabled)
 {
+    std::lock_guard lock(mutex_);
     enable3DSound_ = enabled;
 }
 
-bool DirectSoundManager::Is3DEnabled() const noexcept
+bool DirectSoundManager::Is3DEnabled() const
 {
+    std::lock_guard lock(mutex_);
     return enable3DSound_;
 }
 
 HRESULT DirectSoundManager::LoadWaveFile(ESound bufferId, const wchar_t* filename, int maxChannel, bool enable3D)
 {
-    if (!IsEnabled())
-    {
-        return E_FAIL;
-    }
-
     if (!IsValidBufferIndex(bufferId))
     {
         return E_INVALIDARG;
@@ -253,13 +273,18 @@ HRESULT DirectSoundManager::LoadWaveFile(ESound bufferId, const wchar_t* filenam
     const int clampedChannels = std::clamp(maxChannel, 1, MAX_CHANNEL);
 
     std::lock_guard lock(mutex_);
-    auto&           entry = entries_[bufferId];
+    if (!enableSound_)
+    {
+        return E_FAIL;
+    }
+
+    auto& entry = entries_[bufferId];
     if (entry.maxChannels > 0)
     {
         return S_FALSE;
     }
 
-    const bool enable3DBuffer = enable3D && Is3DEnabled();
+    const bool enable3DBuffer = enable3D && enable3DSound_;
     entry.activeChannel       = 0;
     entry.maxChannels         = clampedChannels;
     entry.enable3D            = enable3DBuffer;
@@ -290,9 +315,10 @@ HRESULT DirectSoundManager::ReleaseBuffer(ESound bufferId)
     }
 
     std::lock_guard lock(mutex_);
-    auto&           entry = entries_[bufferId];
+    auto&           entry     = entries_[bufferId];
+    const bool      wasLoaded = entry.maxChannels > 0;
     ResetEntry(entry);
-    if (loadCount_ > 0)
+    if (wasLoaded && loadCount_ > 0)
     {
         --loadCount_;
     }
@@ -310,18 +336,18 @@ void DirectSoundManager::ReleaseAllBuffers()
 
 HRESULT DirectSoundManager::PlayBuffer(ESound bufferId, OBJECT* object, bool looped)
 {
-    if (!IsEnabled())
-    {
-        return E_FAIL;
-    }
-
     if (!IsValidBufferIndex(bufferId))
     {
         return E_INVALIDARG;
     }
 
     std::lock_guard lock(mutex_);
-    auto&           entry = entries_[bufferId];
+    if (!enableSound_)
+    {
+        return E_FAIL;
+    }
+
+    auto& entry = entries_[bufferId];
     if (entry.maxChannels == 0)
     {
         return E_FAIL;
@@ -336,7 +362,7 @@ HRESULT DirectSoundManager::PlayBuffer(ESound bufferId, OBJECT* object, bool loo
         return E_FAIL;
     }
 
-    HRESULT hr = RestoreBuffers(bufferId, currentChannel);
+    HRESULT hr = RestoreBuffersLocked(bufferId, currentChannel);
     if (FAILED(hr))
     {
         return hr;
@@ -366,7 +392,13 @@ void DirectSoundManager::StopBuffer(ESound bufferId, bool resetPosition)
     }
 
     std::lock_guard lock(mutex_);
-    auto&           entry = entries_[bufferId];
+    StopBufferLocked(bufferId, resetPosition);
+}
+
+void DirectSoundManager::StopBufferLocked(ESound bufferId, bool resetPosition)
+{
+    // NOTE: Assumes caller holds the mutex.
+    auto& entry = entries_[bufferId];
     for (int channel = 0; channel < entry.maxChannels; ++channel)
     {
         IDirectSoundBuffer* buffer = GetBuffer(bufferId, channel);
@@ -385,14 +417,22 @@ void DirectSoundManager::StopBuffer(ESound bufferId, bool resetPosition)
 
 void DirectSoundManager::StopAll()
 {
-    for (int i = 0; i < MAX_BUFFER; ++i)
+    std::lock_guard lock(mutex_);
+    for (int bufferIndex = 0; bufferIndex < MAX_BUFFER; ++bufferIndex)
     {
-        StopBuffer(static_cast<ESound>(i), true);
+        StopBufferLocked(static_cast<ESound>(bufferIndex), true);
     }
 }
 
 HRESULT DirectSoundManager::RestoreBuffers(int bufferId, int channel)
 {
+    std::lock_guard lock(mutex_);
+    return RestoreBuffersLocked(bufferId, channel);
+}
+
+HRESULT DirectSoundManager::RestoreBuffersLocked(int bufferId, int channel)
+{
+    // NOTE: Assumes caller holds the mutex.
     if (!IsValidBufferIndex(bufferId) || !IsValidChannelIndex(channel))
     {
         return E_INVALIDARG;
@@ -449,21 +489,26 @@ void DirectSoundManager::SetVolume(ESound bufferId, long volume)
 
 void DirectSoundManager::SetMasterVolume(long volume)
 {
+    std::lock_guard lock(mutex_);
     masterVolume_ = std::clamp<long>(volume, DSBVOLUME_MIN, DSBVOLUME_MAX);
-    for (int i = 0; i < MAX_BUFFER; ++i)
+    for (int bufferIndex = 0; bufferIndex < MAX_BUFFER; ++bufferIndex)
     {
-        SetVolume(static_cast<ESound>(i), masterVolume_);
+        SetVolumeInternal(static_cast<ESound>(bufferIndex), masterVolume_);
     }
 }
 
 void DirectSoundManager::Update3DPositions()
 {
-    if (!IsEnabled() || !Is3DEnabled() || Hero == nullptr)
+    if (Hero == nullptr)
     {
         return;
     }
 
     std::lock_guard lock(mutex_);
+    if (!enableSound_ || !enable3DSound_)
+    {
+        return;
+    }
     vec3_t          angle{};
     float           rotation[3][4];
     Vector(0.f, 0.f, g_Camera.Angle[2], angle);
@@ -516,11 +561,11 @@ HRESULT DirectSoundManager::CreateStaticBuffer(SoundBufferEntry& entry, ESound b
     bufferBytes_                = dataSize;
 
     std::vector<std::uint8_t> waveData(dataSize);
-    HRESULT                   hr = waveFile->ReadWaveData(reinterpret_cast<char*>(waveData.data()), dataSize);
-    if (FAILED(hr))
+    const bool waveReadSucceeded = waveFile->ReadWaveData(reinterpret_cast<char*>(waveData.data()), dataSize);
+    if (!waveReadSucceeded)
     {
         g_ErrorReport.Write(L"CreateStaticBuffer - ReadWaveData failed for %ls\r\n", filename);
-        return hr;
+        return E_FAIL;
     }
 
     DSBUFFERDESC desc{};
@@ -538,7 +583,7 @@ HRESULT DirectSoundManager::CreateStaticBuffer(SoundBufferEntry& entry, ESound b
     }
 
     IDirectSoundBuffer* rawBuffer = nullptr;
-    hr                            = device_->CreateSoundBuffer(&desc, &rawBuffer, nullptr);
+    HRESULT             hr        = device_->CreateSoundBuffer(&desc, &rawBuffer, nullptr);
     if (FAILED(hr))
     {
         g_ErrorReport.Write(L"CreateStaticBuffer - CreateSoundBuffer failed for %ls (0x%08X)\r\n", filename, hr);
@@ -548,17 +593,12 @@ HRESULT DirectSoundManager::CreateStaticBuffer(SoundBufferEntry& entry, ESound b
     entry.buffers[0].reset(rawBuffer);
     if (enable3D)
     {
-        IDirectSound3DBuffer* raw3D = nullptr;
-        hr = entry.buffers[0]->QueryInterface(IID_IDirectSound3DBuffer, reinterpret_cast<void**>(&raw3D));
+        hr = Attach3DBuffer(entry.buffers[0].get(), entry.buffers3D[0], filename, 0);
         if (FAILED(hr))
         {
-            g_ErrorReport.Write(L"CreateStaticBuffer - QueryInterface 3D failed for %ls (0x%08X)\r\n", filename, hr);
             entry.buffers[0].reset();
             return hr;
         }
-
-        entry.buffers3D[0].reset(raw3D);
-        entry.buffers3D[0]->SetPosition(-2.f, 0.f, 2.f, DS3D_IMMEDIATE);
     }
 
     entry.waveData     = std::move(waveData);
@@ -588,17 +628,11 @@ HRESULT DirectSoundManager::CreateStaticBuffer(SoundBufferEntry& entry, ESound b
         entry.buffers[channel].reset(duplicate);
         if (enable3D)
         {
-            IDirectSound3DBuffer* raw3D = nullptr;
-            hr = entry.buffers[channel]->QueryInterface(IID_IDirectSound3DBuffer, reinterpret_cast<void**>(&raw3D));
+            hr = Attach3DBuffer(entry.buffers[channel].get(), entry.buffers3D[channel], filename, channel);
             if (FAILED(hr))
             {
-                g_ErrorReport.Write(L"CreateStaticBuffer - QueryInterface 3D failed for %ls channel %d (0x%08X)\r\n",
-                                    filename, channel, hr);
                 return hr;
             }
-
-            entry.buffers3D[channel].reset(raw3D);
-            entry.buffers3D[channel]->SetPosition(-2.f, 0.f, 2.f, DS3D_IMMEDIATE);
         }
     }
 

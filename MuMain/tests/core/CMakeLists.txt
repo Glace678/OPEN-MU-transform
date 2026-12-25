@@ -157,3 +157,23 @@ mu_add_test(
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/CpuUsageRecorder.cpp
     LINK_LIBS Threads::Threads
 )
+
+set(WAVEIO_TEST_SOURCES
+    WaveIOTests.cpp
+    ${CMAKE_SOURCE_DIR}/src/source/Audio/DSWaveIO.cpp
+)
+if(NOT WIN32)
+    list(APPEND WAVEIO_TEST_SOURCES
+        ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinMM.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
+    )
+endif()
+mu_add_test(
+    NAME core_waveio_tests
+    SOURCES ${WAVEIO_TEST_SOURCES}
+)
+target_include_directories(core_waveio_tests BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/waveio_stubs")
+if(WIN32)
+    target_compile_definitions(core_waveio_tests PRIVATE UNICODE _UNICODE NOMINMAX)
+    target_link_libraries(core_waveio_tests PRIVATE winmm)
+endif()
