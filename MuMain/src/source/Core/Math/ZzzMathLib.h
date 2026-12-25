@@ -15,8 +15,10 @@ extern "C" {
 #endif
 
 typedef float vec_t;
+typedef vec_t vec2_t[2];
 typedef vec_t vec3_t[3];
 typedef vec_t vec4_t[4];
+typedef vec_t vec34_t[3][4];
 
 #define SIDE_FRONT 0
 #define SIDE_ON    2
