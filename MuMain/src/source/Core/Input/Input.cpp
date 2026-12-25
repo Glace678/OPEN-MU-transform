@@ -83,6 +83,24 @@ void CInput::Update()
     m_bLBtnDn = m_bRBtnDn = m_bMBtnDn = false;
     m_bLBtnDbl = m_bRBtnDbl = m_bMBtnDbl = false;
 
+    bool forceAcceptanceFocus = false;
+#if defined(MU_ENABLE_VIRTUAL_GAMEPAD_TESTS)
+    const char* value = std::getenv("MU_VIRTUAL_GAMEPAD_FORCE_FOCUS");
+    forceAcceptanceFocus = value != nullptr && std::strcmp(value, "1") == 0;
+#endif
+    if (GetActiveWindow() == NULL && !forceAcceptanceFocus)
+    {
+        m_bHasCursorOverride = false;
+        m_bLBtnHeldDn = m_bRBtnHeldDn = m_bMBtnHeldDn = false;
+        m_bFormerBtn0Dn = m_bFormerBtn1Dn = m_bFormerBtn2Dn = false;
+        m_ptCursor.x = m_ptCursor.y = 0;
+        m_ptFormerCursor = m_ptCursor;
+#if defined(__ANDROID__) || defined(__OHOS__)
+        LogMobileInput(*this);
+#endif
+        return;
+    }
+
     if (m_bHasCursorOverride)
     {
         m_ptCursor           = m_ptCursorOverride;
@@ -125,22 +143,6 @@ void CInput::Update()
     AdvanceMouseButton(VK_MBUTTON, {m_bMBtnDn, m_bMBtnHeldDn, m_bMBtnUp, m_bMBtnDbl, m_bFormerBtn2Dn,
                                     m_dBtn2LastClickTime}, m_dDoubleClickTime);
 
-    bool forceAcceptanceFocus = false;
-#if defined(MU_ENABLE_VIRTUAL_GAMEPAD_TESTS)
-    static const bool configuredForceAcceptanceFocus = [] {
-        const char* value = std::getenv("MU_VIRTUAL_GAMEPAD_FORCE_FOCUS");
-        return value != nullptr && std::strcmp(value, "1") == 0;
-    }();
-    forceAcceptanceFocus = configuredForceAcceptanceFocus;
-#endif
-    if (GetActiveWindow() == NULL && !forceAcceptanceFocus)
-    {
-        m_lDX = m_lDY = 0L;
-        m_bLBtnUp = m_bRBtnUp = m_bMBtnUp = false;
-        m_bLBtnDn = m_bRBtnDn = m_bMBtnDn = false;
-        m_bLBtnDbl = m_bRBtnDbl = m_bMBtnDbl = false;
-        m_ptCursor.x = m_ptCursor.y = 0;
-    }
 #if defined(__ANDROID__) || defined(__OHOS__)
     LogMobileInput(*this);
 #endif
