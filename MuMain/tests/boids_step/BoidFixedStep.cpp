@@ -23,6 +23,7 @@ extern WORD TerrainWall[TERRAIN_SIZE * TERRAIN_SIZE];
 extern float BackTerrainHeight[TERRAIN_SIZE * TERRAIN_SIZE];
 
 int RunBoidNeighborBenchmark();
+bool VerifyBoidSlotReuse();
 
 extern "C" SEASON3B::CNewUIOptionWindow* __wrap__ZNK8SEASON3B12CNewUISystem21GetUI_NewOptionWindowEv(const void*)
 {
@@ -262,7 +263,7 @@ int main(int argc, char** argv)
     for (int type = MODEL_FISH01; type < MODEL_FISH01 + 10; ++type)
         SeedAnimation(type);
 
-    const bool ok = VerifyRates(WD_3NORIA) && VerifyRates(WD_7ATLANSE) && FiniteAfterStall();
+    const bool ok = VerifyRates(WD_3NORIA) && VerifyRates(WD_7ATLANSE) && FiniteAfterStall() && VerifyBoidSlotReuse();
     for (int type = 0; type < MAX_MODELS; ++type)
         Models[type].Actions = nullptr;
     Models = nullptr;

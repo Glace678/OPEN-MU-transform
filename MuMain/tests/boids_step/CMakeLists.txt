@@ -7,6 +7,7 @@ endif()
 add_executable(boid_fixed_step_native
     BoidFixedStep.cpp
     BoidNeighborBenchmark.cpp
+    BoidSlotReuse.cpp
     BoidAllocations.cpp
     "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
 target_link_libraries(boid_fixed_step_native PRIVATE MuClient::MuClient)
