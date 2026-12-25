@@ -1,16 +1,18 @@
 #pragma once
 
+#include <cstdint>
+
 #define MAX_LENGTH_CPUNAME (128)
 #define MAX_LENGTH_OSINFO  (128)
 #define MAX_DXVERSION      (128)
 
 typedef struct
 {
-    wchar_t m_lpszCPU[MAX_LENGTH_CPUNAME];
-    wchar_t m_lpszOS[MAX_LENGTH_OSINFO];
-    int     m_iMemorySize;
+    wchar_t  m_lpszCPU[MAX_LENGTH_CPUNAME];
+    wchar_t  m_lpszOS[MAX_LENGTH_OSINFO];
+    uint64_t m_iMemorySize;
 
-    wchar_t m_lpszDxVersion[MAX_DXVERSION];
+    wchar_t  m_lpszDxVersion[MAX_DXVERSION];
 } ER_SystemInfo;
 
 class CErrorReport

@@ -10,6 +10,8 @@
 #include <eh.h>
 #include <imagehlp.h>
 #endif
+#include <cstring>
+#include <vector>
 #include "ErrorReport.h"
 #include "Core/Utilities/Log/DiagnosticHost.h"
 
@@ -20,6 +22,75 @@ constexpr int MAX_LOG_LINE_BYTES = 4096;
 // Hex-dump line buffer. Output is pure ASCII (hex digits, spaces, colons, CRLF),
 // so 1 byte per source wchar is sufficient with margin.
 constexpr int MAX_HEX_LINE_BYTES = 512;
+// Maximum tail window inspected when trimming MuError.log on open.
+constexpr size_t MAX_TAIL_INSPECT_BYTES = 128 * 1024 - 1;
+constexpr uint64_t BYTES_PER_MIB        = 1024ULL * 1024ULL;
+
+namespace
+{
+bool TryGetFileSizeBytes(HANDLE hFile, uint64_t& outSizeBytes)
+{
+    DWORD highSize = 0;
+    const DWORD lowSize = GetFileSize(hFile, &highSize);
+#ifdef _WIN32
+    if (lowSize == INVALID_FILE_SIZE && GetLastError() != NO_ERROR)
+    {
+        return false;
+    }
+#else
+    if (lowSize == INVALID_FILE_SIZE && highSize == 0)
+    {
+        return false;
+    }
+#endif
+    outSizeBytes = (static_cast<uint64_t>(highSize) << 32) | static_cast<uint64_t>(lowSize);
+    return true;
+}
+
+bool SeekToFileOffset(HANDLE hFile, uint64_t offsetBytes)
+{
+    const auto lowOffset = static_cast<LONG>(offsetBytes & 0xFFFFFFFFULL);
+    LONG highOffset      = static_cast<LONG>(offsetBytes >> 32);
+    const DWORD result   = SetFilePointer(hFile, lowOffset, &highOffset, FILE_BEGIN);
+#ifdef _WIN32
+    return !(result == INVALID_SET_FILE_POINTER && GetLastError() != NO_ERROR);
+#else
+    return result != INVALID_SET_FILE_POINTER;
+#endif
+}
+
+size_t ReadHandleBytes(HANDLE hFile, char* buffer, size_t maxBytes)
+{
+    size_t totalRead = 0;
+    while (totalRead < maxBytes)
+    {
+        DWORD chunkRead = 0;
+        const auto toRead = static_cast<DWORD>(maxBytes - totalRead);
+        if (!ReadFile(hFile, buffer + totalRead, toRead, &chunkRead, NULL) || chunkRead == 0)
+        {
+            break;
+        }
+        totalRead += chunkRead;
+    }
+    return totalRead;
+}
+
+char* AdvanceToSafeCutBoundary(char* cutPos, char* bufferEnd)
+{
+    while (cutPos < bufferEnd && (static_cast<unsigned char>(*cutPos) & 0xC0) == 0x80)
+    {
+        ++cutPos;
+    }
+
+    const auto remaining = static_cast<size_t>(bufferEnd - cutPos);
+    auto* newlinePos     = static_cast<char*>(std::memchr(cutPos, '\n', remaining));
+    if (newlinePos != nullptr && newlinePos + 1 < bufferEnd)
+    {
+        return newlinePos + 1;
+    }
+    return cutPos;
+}
+}  // namespace
 
 void DeleteSocket();
 
@@ -54,8 +125,11 @@ void CErrorReport::Create(const wchar_t* lpszFileName)
         m_hFile = INVALID_HANDLE_VALUE;
     }
 
-    wcsncpy(m_lpszFileName, lpszFileName, MAX_PATH - 1);
-    m_lpszFileName[MAX_PATH - 1] = L'\0';
+    if (lpszFileName != m_lpszFileName)
+    {
+        wcsncpy(m_lpszFileName, lpszFileName, MAX_PATH - 1);
+        m_lpszFileName[MAX_PATH - 1] = L'\0';
+    }
 
     //DeleteFile( m_lpszFileName);
     m_iKey  = 0;
@@ -89,75 +163,114 @@ void CErrorReport::CutHead(void)
         return;
     }
 
-    // Log file is UTF-8. The "###### Log Begin ######" marker is pure ASCII, and UTF-8
-    // preserves ASCII bytes verbatim (no multi-byte sequence starts with a byte < 0x80),
-    // so byte-level strchr/strncmp on '#' reliably locates the marker even if other lines
-    // contain multi-byte sequences.
-    DWORD dwNumber = 0;
-    char  lpszBuffer[128 * 1024];
-    if (!ReadFile(m_hFile, lpszBuffer, sizeof(lpszBuffer) - 1, &dwNumber, NULL) || dwNumber >= sizeof(lpszBuffer))
+    uint64_t fileSizeBytes = 0;
+    if (!TryGetFileSizeBytes(m_hFile, fileSizeBytes) || fileSizeBytes == 0)
     {
         return;
     }
-    //m_iKey = Xor_ConvertBuffer( lpszBuffer, dwNumber);
-    lpszBuffer[dwNumber] = '\0';
-    char* lpCut          = CheckHeadToCut(lpszBuffer, dwNumber);
-    if (dwNumber >= 32 * 1024 - 1)
+
+    const bool truncatedHead   = fileSizeBytes > MAX_TAIL_INSPECT_BYTES;
+    const uint64_t startOffset = truncatedHead ? (fileSizeBytes - MAX_TAIL_INSPECT_BYTES) : 0;
+    const size_t bytesToRead   = truncatedHead ? MAX_TAIL_INSPECT_BYTES : static_cast<size_t>(fileSizeBytes);
+    if (!SeekToFileOffset(m_hFile, startOffset))
     {
-        lpCut = &lpszBuffer[32 * 1024 - 1];
+        return;
     }
-    if (lpCut != lpszBuffer)
+
+    std::vector<char> buffer(bytesToRead + 1, '\0');
+    const size_t bytesRead = ReadHandleBytes(m_hFile, buffer.data(), bytesToRead);
+    if (bytesRead == 0)
     {
-        CloseHandle(m_hFile);
-        m_hFile = INVALID_HANDLE_VALUE;
-        DeleteFile(m_lpszFileName);
-        m_hFile = CreateFile(m_lpszFileName, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS,
-                             FILE_ATTRIBUTE_NORMAL, NULL);
-        if (m_hFile != INVALID_HANDLE_VALUE)
+        return;
+    }
+
+    buffer[bytesRead] = '\0';
+    char* bufferEnd   = buffer.data() + bytesRead;
+    char* lpCut       = CheckHeadToCut(buffer.data(), static_cast<DWORD>(bytesRead));
+    if (truncatedHead && lpCut == buffer.data())
+    {
+        lpCut = AdvanceToSafeCutBoundary(lpCut, bufferEnd);
+    }
+
+    if (!truncatedHead && lpCut == buffer.data())
+    {
+        return;
+    }
+
+    CloseHandle(m_hFile);
+    m_hFile = INVALID_HANDLE_VALUE;
+    DeleteFile(m_lpszFileName);
+    m_hFile = CreateFile(m_lpszFileName, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS,
+                         FILE_ATTRIBUTE_NORMAL, NULL);
+    if (m_hFile == INVALID_HANDLE_VALUE)
+    {
+        return;
+    }
+
+    m_iKey             = 0;
+    size_t remaining   = static_cast<size_t>(bufferEnd - lpCut);
+    char* writeCursor  = lpCut;
+    while (remaining > 0)
+    {
+        DWORD chunkWritten = 0;
+        if (!WriteFile(m_hFile, writeCursor, static_cast<DWORD>(remaining), &chunkWritten, NULL) || chunkWritten == 0)
         {
-            DWORD dwSize    = dwNumber - static_cast<DWORD>(lpCut - lpszBuffer);
-            DWORD dwWritten = 0;
-            m_iKey          = 0;
-            WriteFile(m_hFile, lpCut, dwSize, &dwWritten, NULL);
+            break;
         }
+        writeCursor += chunkWritten;
+        remaining -= chunkWritten;
     }
 }
 
 char* CErrorReport::CheckHeadToCut(char* lpszBuffer, DWORD dwNumber)
 {
-    const char* lpszBegin      = "###### Log Begin ######";
-    int         iLengthOfBegin = static_cast<int>(strlen(lpszBegin));
-
-    constexpr int MaximumFoundMarkers = 128;
-    char*         lpFoundList[MaximumFoundMarkers];
-    int           iFoundCount = 0;
-
-    for (char* lpFind = lpszBuffer; lpFind && *lpFind;)
+    if (lpszBuffer == nullptr || dwNumber == 0)
     {
-        lpFind = strchr(lpFind, '#');
-        if (lpFind)
+        return lpszBuffer;
+    }
+
+    // Log file is UTF-8. The "###### Log Begin ######" marker is pure ASCII, and UTF-8
+    // preserves ASCII bytes verbatim (no multi-byte sequence starts with a byte < 0x80),
+    // so byte-level memchr/memcmp on '#' reliably locates the marker.
+    constexpr char   LogBeginMarker[]  = "###### Log Begin ######";
+    constexpr size_t LogBeginMarkerLen = sizeof(LogBeginMarker) - 1;
+    constexpr int    KeepSessionCount  = 4;
+
+    char* recentMarkers[KeepSessionCount] = {};
+    int   foundCount                      = 0;
+    char* bufferEnd                       = lpszBuffer + dwNumber;
+    char* cursor                          = lpszBuffer;
+
+    while (cursor < bufferEnd)
+    {
+        const auto remaining = static_cast<size_t>(bufferEnd - cursor);
+        if (remaining < LogBeginMarkerLen)
         {
-            if (0 == strncmp(lpFind, lpszBegin, iLengthOfBegin))
-            {
-                if (iFoundCount < MaximumFoundMarkers)
-                {
-                    lpFoundList[iFoundCount++] = lpFind;
-                }
-
-                lpFind += iLengthOfBegin;
-            }
-            else
-            {
-                lpFind++;
-            }
+            break;
         }
+
+        auto* hashPos = static_cast<char*>(std::memchr(cursor, '#', remaining));
+        if (hashPos == nullptr)
+        {
+            break;
+        }
+
+        const auto tailLen = static_cast<size_t>(bufferEnd - hashPos);
+        if (tailLen >= LogBeginMarkerLen && std::memcmp(hashPos, LogBeginMarker, LogBeginMarkerLen) == 0)
+        {
+            recentMarkers[foundCount % KeepSessionCount] = hashPos;
+            ++foundCount;
+            cursor = hashPos + LogBeginMarkerLen;
+            continue;
+        }
+        cursor = hashPos + 1;
     }
 
-    if (iFoundCount >= 5)
+    if (foundCount >= KeepSessionCount + 1)
     {
-        return (lpFoundList[iFoundCount - 4]);
+        return recentMarkers[foundCount % KeepSessionCount];
     }
-    return (lpszBuffer);
+    return lpszBuffer;
 }
 
 BOOL CErrorReport::WriteFile(HANDLE hFile, void* lpBuffer, DWORD nNumberOfBytesToWrite, LPDWORD lpNumberOfBytesWritten,
@@ -223,38 +336,43 @@ void CErrorReport::HexWrite(void* pBuffer, int iSize)
     {
         return;
     }
-    DWORD   dwWritten   = 0;
-    wchar_t szLine[256] = {
-        0,
+
+    wchar_t szLine[256] = {0};
+    char    narrowLine[MAX_HEX_LINE_BYTES];
+    auto    flushLine = [&]() {
+        DWORD dwWritten = 0;
+        const int len   = WideCharToMultiByte(CP_UTF8, 0, szLine, -1, narrowLine, sizeof(narrowLine), nullptr, nullptr);
+        if (len > 1)
+        {
+            WriteFile(m_hFile, narrowLine, len - 1, &dwWritten, NULL);
+        }
     };
-    char narrowLine[MAX_HEX_LINE_BYTES];
-    int  offset = 0;
-    int  len    = 0;
-    offset += mu_swprintf(szLine, L"0x%00000008X : ", (DWORD*)pBuffer);
+
+    const auto address = static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(pBuffer));
+    int offset         = mu_swprintf(szLine, L"0x%08llX : ", address);
+    const auto* bytes  = static_cast<const BYTE*>(pBuffer);
+
     for (int i = 0; i < iSize; i++)
     {
-        offset += mu_swprintf(szLine + offset, L"%02X", *((BYTE*)pBuffer + i));
-        if (i > 0 && i < iSize - 1)
+        offset += mu_swprintf(szLine + offset, L"%02X", bytes[i]);
+        if (i == 0 || i >= iSize - 1)
         {
-            if (i % 16 == 15)
-            {  //. new line
-                offset += mu_swprintf(szLine + offset, L"\r\n");
-                len = WideCharToMultiByte(CP_UTF8, 0, szLine, -1, narrowLine, sizeof(narrowLine), nullptr, nullptr);
-                if (len > 1)
-                    WriteFile(m_hFile, narrowLine, len - 1, &dwWritten, NULL);
-                offset = 0;
-                offset += mu_swprintf(szLine + offset, L"           : ");
-            }
-            else if (i % 4 == 3)
-            {  //. space
-                offset += mu_swprintf(szLine + offset, L" ");
-            }
+            continue;
+        }
+        if (i % 16 == 15)
+        {
+            offset += mu_swprintf(szLine + offset, L"\r\n");
+            flushLine();
+            offset = mu_swprintf(szLine, L"           : ");
+        }
+        else if (i % 4 == 3)
+        {
+            offset += mu_swprintf(szLine + offset, L" ");
         }
     }
+
     offset += mu_swprintf(szLine + offset, L"\r\n");
-    len = WideCharToMultiByte(CP_UTF8, 0, szLine, -1, narrowLine, sizeof(narrowLine), nullptr, nullptr);
-    if (len > 1)
-        WriteFile(m_hFile, narrowLine, len - 1, &dwWritten, NULL);
+    flushLine();
 }
 
 void CErrorReport::AddSeparator(void)
@@ -269,21 +387,24 @@ void CErrorReport::WriteLogBegin(void)
 
 void CErrorReport::WriteCurrentTime(BOOL bLineShift)
 {
-    SYSTEMTIME st;
+    SYSTEMTIME st = {};
     GetLocalTime(&st);
-    g_ErrorReport.Write(L"%4d/%02d/%02d %02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute);
-    if (bLineShift)
-    {
-        g_ErrorReport.Write(L"\r\n");
-    }
+    const wchar_t* lineSuffix = bLineShift ? L"\r\n" : L"";
+    this->Write(L"%4d/%02d/%02d %02d:%02d%ls", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, lineSuffix);
 }
 
 void CErrorReport::WriteSystemInfo(ER_SystemInfo* si)
 {
+    if (si == nullptr)
+    {
+        return;
+    }
+
+    const uint64_t memoryMiB = si->m_iMemorySize / BYTES_PER_MIB;
     Write(L"<System information>\r\n");
     Write(L"OS \t\t\t: %ls\r\n", si->m_lpszOS);
     Write(L"CPU \t\t\t: %ls\r\n", si->m_lpszCPU);
-    Write(L"RAM \t\t\t: %dMB\r\n", 1 + (si->m_iMemorySize / 1024 / 1024));
+    Write(L"RAM \t\t\t: %lluMB\r\n", static_cast<unsigned long long>(memoryMiB));
     AddSeparator();
     Write(L"Direct-X \t\t: %ls\r\n", si->m_lpszDxVersion);
 }
@@ -422,6 +543,154 @@ void CErrorReport::WriteSoundCardInfo(void)
     AddSeparator();
 }
 
+static void AppendOsText(ER_SystemInfo* si, const wchar_t* suffix)
+{
+    if (si == nullptr || suffix == nullptr)
+    {
+        return;
+    }
+
+    const size_t curLen = wcsnlen(si->m_lpszOS, MAX_LENGTH_OSINFO - 1);
+    if (curLen >= MAX_LENGTH_OSINFO - 1)
+    {
+        return;
+    }
+
+    wcsncpy(si->m_lpszOS + curLen, suffix, MAX_LENGTH_OSINFO - 1 - curLen);
+    si->m_lpszOS[MAX_LENGTH_OSINFO - 1] = L'\0';
+}
+
+static void AppendWin2000Edition(ER_SystemInfo* si)
+{
+    HKEY hKey = NULL;
+    const LONG openResult = RegOpenKeyEx(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\ProductOptions", 0,
+                                         KEY_QUERY_VALUE, &hKey);
+    if (openResult != ERROR_SUCCESS)
+    {
+        return;
+    }
+
+    wchar_t productType[256] = {};
+    DWORD   dwType           = 0;
+    DWORD   dwBufLen         = sizeof(productType) - sizeof(wchar_t);
+    const LONG queryResult   = RegQueryValueEx(hKey, L"ProductType", NULL, &dwType, (LPBYTE)productType, &dwBufLen);
+    RegCloseKey(hKey);
+
+    if (queryResult != ERROR_SUCCESS || (dwType != REG_SZ && dwType != REG_EXPAND_SZ))
+    {
+        return;
+    }
+
+    productType[(sizeof(productType) / sizeof(productType[0])) - 1] = L'\0';
+    if (lstrcmpi(L"WINNT", productType) == 0)
+    {
+        AppendOsText(si, L"Professional ");
+    }
+    else if (lstrcmpi(L"LANMANNT", productType) == 0)
+    {
+        AppendOsText(si, L"Server ");
+    }
+    else if (lstrcmpi(L"SERVERNT", productType) == 0)
+    {
+        AppendOsText(si, L"Advanced Server ");
+    }
+}
+
+static int FormatLegacyOsName(const OSVERSIONINFO& osi, ER_SystemInfo* si)
+{
+    if (osi.dwMajorVersion == 3 && osi.dwMinorVersion == 51)
+    {
+        wcscpy(si->m_lpszOS, L"Windows NT 3.51 ");
+        return 0;
+    }
+
+    if (osi.dwMajorVersion == 4 && osi.dwMinorVersion == 0)
+    {
+        if (osi.dwPlatformId == VER_PLATFORM_WIN32_NT)
+        {
+            wcscpy(si->m_lpszOS, L"Windows NT 4.0 ");
+            return 0;
+        }
+        if (osi.dwPlatformId == VER_PLATFORM_WIN32_WINDOWS)
+        {
+            wcscpy(si->m_lpszOS, L"Windows 95 ");
+            if (osi.szCSDVersion[1] == L'C' || osi.szCSDVersion[1] == L'B')
+            {
+                AppendOsText(si, L"OSR2 ");
+            }
+            return 1;
+        }
+        return 0;
+    }
+
+    if (osi.dwMajorVersion == 4 && osi.dwMinorVersion == 10)
+    {
+        wcscpy(si->m_lpszOS, L"Windows 98 ");
+        if (osi.szCSDVersion[1] == L'A')
+        {
+            AppendOsText(si, L"SE ");
+        }
+        return 1;
+    }
+
+    if (osi.dwMajorVersion == 4 && osi.dwMinorVersion == 90)
+    {
+        wcscpy(si->m_lpszOS, L"Windows Me ");
+        return 1;
+    }
+
+    if (osi.dwMajorVersion == 5 && osi.dwMinorVersion == 0)
+    {
+        wcscpy(si->m_lpszOS, L"Windows 2000 ");
+        AppendWin2000Edition(si);
+        return 0;
+    }
+
+    if (osi.dwMajorVersion == 5 && osi.dwMinorVersion == 1)
+    {
+        wcscpy(si->m_lpszOS, L"Windows XP ");
+    }
+    else if (osi.dwMajorVersion == 5 && osi.dwMinorVersion == 2)
+    {
+        wcscpy(si->m_lpszOS, L"Windows 2003 family ");
+    }
+    return 0;
+}
+
+static void FormatModernOsName(const OSVERSIONINFO& osi, ER_SystemInfo* si)
+{
+    if (osi.dwMajorVersion == 6)
+    {
+        switch (osi.dwMinorVersion)
+        {
+            case 0:
+                wcscpy(si->m_lpszOS, L"Windows Vista ");
+                return;
+            case 1:
+                wcscpy(si->m_lpszOS, L"Windows 7 ");
+                return;
+            case 2:
+                wcscpy(si->m_lpszOS, L"Windows 8 ");
+                return;
+            case 3:
+                wcscpy(si->m_lpszOS, L"Windows 8.1 ");
+                return;
+            default:
+                break;
+        }
+    }
+
+    if (osi.dwMajorVersion == 10 && osi.dwMinorVersion == 0)
+    {
+        wcscpy(si->m_lpszOS, (osi.dwBuildNumber >= 22000) ? L"Windows 11 " : L"Windows 10 ");
+        return;
+    }
+
+    mu_swprintf(si->m_lpszOS, L"Windows %lu.%lu ", static_cast<unsigned long>(osi.dwMajorVersion),
+                static_cast<unsigned long>(osi.dwMinorVersion));
+    si->m_lpszOS[MAX_LENGTH_OSINFO - 1] = L'\0';
+}
+
 void GetOSVersion(ER_SystemInfo* si)
 {
     if (si == nullptr)
@@ -429,134 +698,42 @@ void GetOSVersion(ER_SystemInfo* si)
         return;
     }
 
-    const wchar_t* lpszUnknown = L"Unknown";
-    wchar_t        lpszTemp[256] = {};
-
-    OSVERSIONINFO osiOne = {};
+    OSVERSIONINFO osiOne       = {};
     osiOne.dwOSVersionInfoSize = sizeof(OSVERSIONINFO);
     GetVersionEx(&osiOne);
 
-    auto appendOsText = [si](const wchar_t* suffix) {
-        if (suffix == nullptr)
-        {
-            return;
-        }
-        const size_t curLen = wcsnlen(si->m_lpszOS, MAX_LENGTH_OSINFO - 1);
-        if (curLen < MAX_LENGTH_OSINFO - 1)
-        {
-            wcsncpy(si->m_lpszOS + curLen, suffix, MAX_LENGTH_OSINFO - 1 - curLen);
-            si->m_lpszOS[MAX_LENGTH_OSINFO - 1] = L'\0';
-        }
-    };
-
-    int iBuildNumberType = 0;
-    mu_swprintf(si->m_lpszOS, L"%ls %d.%d ", lpszUnknown, osiOne.dwMajorVersion, osiOne.dwMinorVersion);
+    mu_swprintf(si->m_lpszOS, L"Unknown %lu.%lu ", static_cast<unsigned long>(osiOne.dwMajorVersion),
+                static_cast<unsigned long>(osiOne.dwMinorVersion));
     si->m_lpszOS[MAX_LENGTH_OSINFO - 1] = L'\0';
 
-    switch (osiOne.dwMajorVersion)
+    int buildNumberType = 0;
+    if (osiOne.dwMajorVersion >= 6)
     {
-        case 3:  // NT 3.51
-            switch (osiOne.dwMinorVersion)
-            {
-                case 51:
-                    wcscpy(si->m_lpszOS, L"Windows NT 3.51");
-                    break;
-            }
-            break;
-        case 4:
-            switch (osiOne.dwMinorVersion)
-            {
-                case 0:
-                    switch (osiOne.dwPlatformId)
-                    {
-                        case VER_PLATFORM_WIN32_WINDOWS:
-                            wcscpy(si->m_lpszOS, L"Windows 95 ");
-                            if (osiOne.szCSDVersion[1] == 'C' || osiOne.szCSDVersion[1] == 'B')
-                            {
-                                appendOsText(L"OSR2");
-                            }
-                            iBuildNumberType = 1;
-                            break;
-                        case VER_PLATFORM_WIN32_NT:
-                            wcscpy(si->m_lpszOS, L"Windows NT 4.0 ");
-                            break;
-                    }
-                    break;
-                case 10:
-                    wcscpy(si->m_lpszOS, L"Windows 98 ");
-                    if (osiOne.szCSDVersion[1] == 'A')
-                    {
-                        appendOsText(L"SE ");
-                    }
-                    iBuildNumberType = 1;
-                    break;
-                case 90:
-                    wcscpy(si->m_lpszOS, L"Windows Me ");
-                    iBuildNumberType = 1;
-                    break;
-            }
-            break;
-        case 5:
-            switch (osiOne.dwMinorVersion)
-            {
-                case 0:
-                    wcscpy(si->m_lpszOS, L"Windows 2000 ");
-                    {
-                        HKEY  hKey     = NULL;
-                        DWORD dwType   = 0;
-                        DWORD dwBufLen = sizeof(lpszTemp) - sizeof(wchar_t);
-                        if (ERROR_SUCCESS == RegOpenKeyEx(HKEY_LOCAL_MACHINE,
-                                                          L"SYSTEM\\CurrentControlSet\\Control\\ProductOptions", 0,
-                                                          KEY_QUERY_VALUE, &hKey))
-                        {
-                            ZeroMemory(lpszTemp, sizeof(lpszTemp));
-                            if (ERROR_SUCCESS ==
-                                    RegQueryValueEx(hKey, L"ProductType", NULL, &dwType, (LPBYTE)lpszTemp, &dwBufLen) &&
-                                (dwType == REG_SZ || dwType == REG_EXPAND_SZ))
-                            {
-                                lpszTemp[(sizeof(lpszTemp) / sizeof(lpszTemp[0])) - 1] = L'\0';
-                                if (0 == lstrcmpi(L"WINNT", lpszTemp))
-                                {
-                                    appendOsText(L"Professional ");
-                                }
-                                if (0 == lstrcmpi(L"LANMANNT", lpszTemp))
-                                {
-                                    appendOsText(L"Server ");
-                                }
-                                if (0 == lstrcmpi(L"SERVERNT", lpszTemp))
-                                {
-                                    appendOsText(L"Advanced Server ");
-                                }
-                            }
+        FormatModernOsName(osiOne, si);
+    }
+    else
+    {
+        buildNumberType = FormatLegacyOsName(osiOne, si);
+    }
 
-                            RegCloseKey(hKey);
-                        }
-                    }
-                    break;
-                case 1:
-                    wcscpy(si->m_lpszOS, L"Windows XP ");
-                    break;
-                case 2:
-                    wcscpy(si->m_lpszOS, L"Windows 2003 family ");
-                    break;
-            }
-            break;
-    }
-    switch (iBuildNumberType)
+    wchar_t lpszTemp[256] = {};
+    if (buildNumberType == 1)
     {
-        case 0:
-            mu_swprintf(lpszTemp, L"Build %d ", osiOne.dwBuildNumber);
-            break;
-        case 1:
-            mu_swprintf(lpszTemp, L"Build %d.%d.%d ", HIBYTE(HIWORD(osiOne.dwBuildNumber)),
-                        LOBYTE(HIWORD(osiOne.dwBuildNumber)), LOWORD(osiOne.dwBuildNumber));
-            break;
+        mu_swprintf(lpszTemp, L"Build %u.%u.%u ", static_cast<unsigned>(HIBYTE(HIWORD(osiOne.dwBuildNumber))),
+                    static_cast<unsigned>(LOBYTE(HIWORD(osiOne.dwBuildNumber))),
+                    static_cast<unsigned>(LOWORD(osiOne.dwBuildNumber)));
     }
-    appendOsText(lpszTemp);
-    osiOne.szCSDVersion[(sizeof(osiOne.szCSDVersion) / sizeof(osiOne.szCSDVersion[0])) - 1] = L'\0';
+    else
+    {
+        mu_swprintf(lpszTemp, L"Build %lu ", static_cast<unsigned long>(osiOne.dwBuildNumber));
+    }
+    AppendOsText(si, lpszTemp);
+
+    constexpr size_t csdCap  = sizeof(osiOne.szCSDVersion) / sizeof(osiOne.szCSDVersion[0]);
+    osiOne.szCSDVersion[csdCap - 1] = L'\0';
     swprintf(lpszTemp, sizeof(lpszTemp) / sizeof(lpszTemp[0]), L"(%ls)", osiOne.szCSDVersion);
     lpszTemp[(sizeof(lpszTemp) / sizeof(lpszTemp[0])) - 1] = L'\0';
-    appendOsText(lpszTemp);
+    AppendOsText(si, lpszTemp);
 }
 
 // NOTE:
@@ -588,286 +765,215 @@ typedef HRESULT(WINAPI* DIRECTDRAWCREATE)(GUID*, LPDIRECTDRAW*, IUnknown*);
 typedef HRESULT(WINAPI* DIRECTDRAWCREATEEX)(GUID*, VOID**, REFIID, IUnknown*);
 typedef HRESULT(WINAPI* DIRECTINPUTCREATE)(HINSTANCE, DWORD, LPDIRECTINPUT*, IUnknown*);
 
-DWORD GetDXVersion()
+static DWORD ProbeDirectDrawAndInput(HINSTANCE hDDrawDLL, LPDIRECTDRAW* outDDraw)
 {
-    DIRECTDRAWCREATE     DirectDrawCreate   = NULL;
-    DIRECTDRAWCREATEEX   DirectDrawCreateEx = NULL;
-    DIRECTINPUTCREATE    DirectInputCreate  = NULL;
-    HINSTANCE            hDDrawDLL          = NULL;
-    HINSTANCE            hDInputDLL         = NULL;
-    HINSTANCE            hD3D8DLL           = NULL;
-    HINSTANCE            hD3D9DLL           = NULL;
-    LPDIRECTDRAW         pDDraw             = NULL;
-    LPDIRECTDRAW2        pDDraw2            = NULL;
-    LPDIRECTDRAWSURFACE  pSurf              = NULL;
-    LPDIRECTDRAWSURFACE3 pSurf3             = NULL;
-    LPDIRECTDRAWSURFACE4 pSurf4             = NULL;
-    DWORD                dwDXVersion        = 0;
-    HRESULT              hr;
-
-    // First see if DDRAW.DLL even exists.
-    hDDrawDLL = LoadLibrary(L"DDRAW.DLL");
-    if (hDDrawDLL == NULL)
+    auto directDrawCreate = (DIRECTDRAWCREATE)GetProcAddress(hDDrawDLL, "DirectDrawCreate");
+    if (directDrawCreate == NULL)
     {
-        dwDXVersion = 0;
-        return dwDXVersion;
-    }
-
-    // See if we can create the DirectDraw object.
-    DirectDrawCreate = (DIRECTDRAWCREATE)GetProcAddress(hDDrawDLL, "DirectDrawCreate");
-    if (DirectDrawCreate == NULL)
-    {
-        dwDXVersion = 0;
-        FreeLibrary(hDDrawDLL);
-
         __TraceF(TEXT("===> Couldn't LoadLibrary DDraw\r\n"));
-        return dwDXVersion;
+        return 0;
     }
 
-    hr = DirectDrawCreate(NULL, &pDDraw, NULL);
-    if (FAILED(hr))
+    LPDIRECTDRAW pDDraw = NULL;
+    if (FAILED(directDrawCreate(NULL, &pDDraw, NULL)))
     {
-        dwDXVersion = 0;
-        FreeLibrary(hDDrawDLL);
         __TraceF(TEXT("===> Couldn't create DDraw\r\n"));
-        return dwDXVersion;
+        return 0;
     }
 
-    // So DirectDraw exists.  We are at least DX1.
-    dwDXVersion = 0x100;
-
-    // Let's see if IID_IDirectDraw2 exists.
-    hr = pDDraw->QueryInterface(IID_IDirectDraw2, (VOID**)&pDDraw2);
-    if (FAILED(hr))
+    LPDIRECTDRAW2 pDDraw2 = NULL;
+    if (FAILED(pDDraw->QueryInterface(IID_IDirectDraw2, (VOID**)&pDDraw2)))
     {
-        // No IDirectDraw2 exists... must be DX1
         pDDraw->Release();
-        FreeLibrary(hDDrawDLL);
         __TraceF(TEXT("===> Couldn't QI DDraw2\r\n"));
-        return dwDXVersion;
+        return 0x100;
     }
-
-    // IDirectDraw2 exists. We must be at least DX2
     pDDraw2->Release();
-    dwDXVersion = 0x200;
 
-    //-------------------------------------------------------------------------
-    // DirectX 3.0 Checks
-    //-------------------------------------------------------------------------
-
-    // DirectInput was added for DX3
-    hDInputDLL = LoadLibrary(L"DINPUT.DLL");
+    HINSTANCE hDInputDLL = LoadLibrary(L"DINPUT.DLL");
     if (hDInputDLL == NULL)
     {
-        // No DInput... must not be DX3
         __TraceF(TEXT("===> Couldn't LoadLibrary DInput\r\n"));
         pDDraw->Release();
-        FreeLibrary(hDDrawDLL);
-        return dwDXVersion;
+        return 0x200;
     }
 
-    DirectInputCreate = (DIRECTINPUTCREATE)GetProcAddress(hDInputDLL, "DirectInputCreateA");
-    if (DirectInputCreate == NULL)
-    {
-        // No DInput... must be DX2
-        pDDraw->Release();
-        FreeLibrary(hDInputDLL);
-        FreeLibrary(hDDrawDLL);
-        __TraceF(TEXT("===> Couldn't GetProcAddress DInputCreate\r\n"));
-        return dwDXVersion;
-    }
-
-    // DirectInputCreate exists. We are at least DX3
-    dwDXVersion = 0x300;
+    auto directInputCreate = (DIRECTINPUTCREATE)GetProcAddress(hDInputDLL, "DirectInputCreateA");
     FreeLibrary(hDInputDLL);
+    if (directInputCreate == NULL)
+    {
+        pDDraw->Release();
+        __TraceF(TEXT("===> Couldn't GetProcAddress DInputCreate\r\n"));
+        return 0x200;
+    }
 
-    // Can do checks for 3a vs 3b here
+    *outDDraw = pDDraw;
+    return 0x300;
+}
 
-    //-------------------------------------------------------------------------
-    // DirectX 5.0 Checks
-    //-------------------------------------------------------------------------
+static DWORD ProbeDirectDrawSurfaces(LPDIRECTDRAW pDDraw)
+{
+    if (FAILED(pDDraw->SetCooperativeLevel(NULL, DDSCL_NORMAL)))
+    {
+        __TraceF(TEXT("===> Couldn't Set coop level\r\n"));
+        return 0;
+    }
 
-    // We can tell if DX5 is present by checking for the existence of
-    // IDirectDrawSurface3. First, we need a surface to QI off of.
-    DDSURFACEDESC ddsd;
-    ZeroMemory(&ddsd, sizeof(ddsd));
+    DDSURFACEDESC ddsd  = {};
     ddsd.dwSize         = sizeof(ddsd);
     ddsd.dwFlags        = DDSD_CAPS;
     ddsd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE;
 
-    hr = pDDraw->SetCooperativeLevel(NULL, DDSCL_NORMAL);
-    if (FAILED(hr))
+    LPDIRECTDRAWSURFACE pSurf = NULL;
+    if (FAILED(pDDraw->CreateSurface(&ddsd, &pSurf, NULL)))
     {
-        // Failure. This means DDraw isn't properly installed.
-        pDDraw->Release();
-        FreeLibrary(hDDrawDLL);
-        dwDXVersion = 0;
-        __TraceF(TEXT("===> Couldn't Set coop level\r\n"));
-        return dwDXVersion;
-    }
-
-    hr = pDDraw->CreateSurface(&ddsd, &pSurf, NULL);
-    if (FAILED(hr))
-    {
-        // Failure. This means DDraw isn't properly installed.
-        pDDraw->Release();
-        FreeLibrary(hDDrawDLL);
-        dwDXVersion = 0;
         __TraceF(TEXT("===> Couldn't CreateSurface\r\n"));
-        return dwDXVersion;
+        return 0;
     }
 
-    // Query for the IDirectDrawSurface3 interface
+    LPDIRECTDRAWSURFACE3 pSurf3 = NULL;
     if (FAILED(pSurf->QueryInterface(IID_IDirectDrawSurface3, (VOID**)&pSurf3)))
     {
         pSurf->Release();
-        pDDraw->Release();
-        FreeLibrary(hDDrawDLL);
-        return dwDXVersion;
+        return 0x300;
     }
-
-    // QI for IDirectDrawSurface3 succeeded. We must be at least DX5
-    dwDXVersion = 0x500;
     pSurf3->Release();
-    pSurf3 = NULL;
 
-    //-------------------------------------------------------------------------
-    // DirectX 6.0 Checks
-    //-------------------------------------------------------------------------
-
-    // The IDirectDrawSurface4 interface was introduced with DX 6.0
+    LPDIRECTDRAWSURFACE4 pSurf4 = NULL;
     if (FAILED(pSurf->QueryInterface(IID_IDirectDrawSurface4, (VOID**)&pSurf4)))
     {
         pSurf->Release();
-        pDDraw->Release();
-        FreeLibrary(hDDrawDLL);
-        return dwDXVersion;
+        return 0x500;
     }
-
-    // IDirectDrawSurface4 was create successfully. We must be at least DX6
-    dwDXVersion = 0x600;
     pSurf4->Release();
-    pSurf4 = NULL;
     pSurf->Release();
-    pSurf = NULL;
-    pDDraw->Release();
-    pDDraw = NULL;
+    return 0x600;
+}
 
-    //-------------------------------------------------------------------------
-    // DirectX 6.1 Checks
-    //-------------------------------------------------------------------------
-
-    // Check for DMusic, which was introduced with DX6.1
+static DWORD ProbeDirectMusicAndDDraw7(HINSTANCE hDDrawDLL)
+{
     LPDIRECTMUSIC pDMusic  = NULL;
     const HRESULT hrCoInit = CoInitialize(NULL);
-    hr = CoCreateInstance(CLSID_DirectMusic, NULL, CLSCTX_INPROC_SERVER, IID_IDirectMusic, (VOID**)&pDMusic);
-    if (FAILED(hr))
+    const HRESULT hrMusic  = CoCreateInstance(CLSID_DirectMusic, NULL, CLSCTX_INPROC_SERVER, IID_IDirectMusic,
+                                              (VOID**)&pDMusic);
+    if (FAILED(hrMusic))
     {
         if (SUCCEEDED(hrCoInit))
         {
             CoUninitialize();
         }
         __TraceF(TEXT("===> Couldn't create CLSID_DirectMusic\r\n"));
-        FreeLibrary(hDDrawDLL);
-        return dwDXVersion;
+        return 0x600;
     }
 
-    // DirectMusic was created successfully. We must be at least DX6.1
-    dwDXVersion = 0x601;
     pDMusic->Release();
     if (SUCCEEDED(hrCoInit))
     {
         CoUninitialize();
     }
 
-    //-------------------------------------------------------------------------
-    // DirectX 7.0 Checks
-    //-------------------------------------------------------------------------
+    auto directDrawCreateEx = (DIRECTDRAWCREATEEX)GetProcAddress(hDDrawDLL, "DirectDrawCreateEx");
+    if (directDrawCreateEx == NULL)
+    {
+        return 0x601;
+    }
 
-    // Check for DirectX 7 by creating a DDraw7 object
     LPDIRECTDRAW7 pDD7 = NULL;
-    DirectDrawCreateEx = (DIRECTDRAWCREATEEX)GetProcAddress(hDDrawDLL, "DirectDrawCreateEx");
-    if (NULL == DirectDrawCreateEx)
+    if (FAILED(directDrawCreateEx(NULL, (VOID**)&pDD7, IID_IDirectDraw7, NULL)))
     {
-        FreeLibrary(hDDrawDLL);
-        return dwDXVersion;
+        return 0x601;
     }
-
-    if (FAILED(DirectDrawCreateEx(NULL, (VOID**)&pDD7, IID_IDirectDraw7, NULL)))
-    {
-        FreeLibrary(hDDrawDLL);
-        return dwDXVersion;
-    }
-
-    // DDraw7 was created successfully. We must be at least DX7.0
-    dwDXVersion = 0x700;
     pDD7->Release();
+    return 0x700;
+}
 
-    //-------------------------------------------------------------------------
-    // DirectX 8.0 Checks
-    //-------------------------------------------------------------------------
-
-    // Simply see if D3D8.dll exists.
-    hD3D8DLL = LoadLibrary(L"D3D8.DLL");
+static DWORD ProbeDirect3D8And9()
+{
+    HINSTANCE hD3D8DLL = LoadLibrary(L"D3D8.DLL");
     if (hD3D8DLL == NULL)
     {
-        FreeLibrary(hDDrawDLL);
-        return dwDXVersion;
+        return 0x700;
     }
 
-    // D3D8.dll exists. We must be at least DX8.0
-    dwDXVersion = 0x800;
-
-    //-------------------------------------------------------------------------
-    // DirectX 9.0 Checks
-    //-------------------------------------------------------------------------
-    hD3D9DLL = LoadLibrary(L"D3D9.DLL");
+    HINSTANCE hD3D9DLL = LoadLibrary(L"D3D9.DLL");
     if (hD3D9DLL == NULL)
     {
-        FreeLibrary(hDDrawDLL);
         FreeLibrary(hD3D8DLL);
+        return 0x800;
+    }
+
+    FreeLibrary(hD3D9DLL);
+    FreeLibrary(hD3D8DLL);
+    return 0x900;
+}
+
+DWORD GetDXVersion()
+{
+    HINSTANCE hDDrawDLL = LoadLibrary(L"DDRAW.DLL");
+    if (hDDrawDLL == NULL)
+    {
+        return 0;
+    }
+
+    LPDIRECTDRAW pDDraw = NULL;
+    DWORD dwDXVersion   = ProbeDirectDrawAndInput(hDDrawDLL, &pDDraw);
+    if (dwDXVersion < 0x300 || pDDraw == NULL)
+    {
+        FreeLibrary(hDDrawDLL);
         return dwDXVersion;
     }
-    dwDXVersion = 0x900;
 
-    //-------------------------------------------------------------------------
-    // End of checking for versions of DirectX
-    //-------------------------------------------------------------------------
+    dwDXVersion = ProbeDirectDrawSurfaces(pDDraw);
+    pDDraw->Release();
+    if (dwDXVersion < 0x600)
+    {
+        FreeLibrary(hDDrawDLL);
+        return dwDXVersion;
+    }
 
-    // Close open libraries and return
+    dwDXVersion = ProbeDirectMusicAndDDraw7(hDDrawDLL);
     FreeLibrary(hDDrawDLL);
-    FreeLibrary(hD3D8DLL);
-    FreeLibrary(hD3D9DLL);
+    if (dwDXVersion < 0x700)
+    {
+        return dwDXVersion;
+    }
 
-    return dwDXVersion;
+    return ProbeDirect3D8And9();
 }
 
 void GetSystemInfo(ER_SystemInfo* si)
 {
+    if (si == nullptr)
+    {
+        return;
+    }
+
     ZeroMemory(si, sizeof(ER_SystemInfo));
 
     // CPU
     GetCPUInfo(si);
 
     // Memory
-    MEMORYSTATUS ms;
-    ms.dwLength = sizeof(MEMORYSTATUS);
-    GlobalMemoryStatus(&ms);
-    si->m_iMemorySize = ms.dwTotalPhys;
+    MEMORYSTATUSEX ms = {};
+    ms.dwLength       = sizeof(MEMORYSTATUSEX);
+    if (GlobalMemoryStatusEx(&ms))
+    {
+        si->m_iMemorySize = static_cast<uint64_t>(ms.ullTotalPhys);
+    }
 
     // OS
     GetOSVersion(si);
 
     // DX
-    DWORD dwDX = GetDXVersion();
-    mu_swprintf(si->m_lpszDxVersion, L"Direct-X %d.%d", dwDX >> 8, dwDX & 0xFF);
+    const DWORD dwDX = GetDXVersion();
+    mu_swprintf(si->m_lpszDxVersion, L"Direct-X %lu.%lu", static_cast<unsigned long>(dwDX >> 8),
+                static_cast<unsigned long>(dwDX & 0xFF));
 }
 
 #else  // ---- non-Windows ----------------------------------------------------
 
 #include <sys/utsname.h>
 #include <unistd.h>
-#include <climits>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -883,68 +989,90 @@ void CErrorReport::WriteSoundCardInfo(void)
     Write(L"Description \t\t: SDL audio\r\n");
 }
 
+static void ReadLinuxCpuModel(ER_SystemInfo* si)
+{
+    mu_swprintf(si->m_lpszCPU, L"Unknown");
+    FILE* f = std::fopen("/proc/cpuinfo", "r");
+    if (f == nullptr)
+    {
+        return;
+    }
+
+    char line[256] = {0};
+    while (std::fgets(line, sizeof(line), f) != nullptr)
+    {
+        if (std::strncmp(line, "model name", 10) != 0)
+        {
+            continue;
+        }
+        const char* value = std::strchr(line, ':');
+        if (value == nullptr)
+        {
+            break;
+        }
+        ++value;
+        while (*value == ' ' || *value == '\t')
+        {
+            ++value;
+        }
+        char name[MAX_LENGTH_CPUNAME] = {0};
+        std::strncpy(name, value, sizeof(name) - 1);
+        if (char* nl = std::strchr(name, '\n'))
+        {
+            *nl = '\0';
+        }
+        MultiByteToWideChar(CP_UTF8, 0, name, -1, si->m_lpszCPU, MAX_LENGTH_CPUNAME);
+        break;
+    }
+    std::fclose(f);
+}
+
+static void ReadLinuxOsInfo(ER_SystemInfo* si)
+{
+    struct utsname un{};
+    if (::uname(&un) != 0)
+    {
+        mu_swprintf(si->m_lpszOS, L"Unknown");
+        return;
+    }
+
+    constexpr size_t KernelBufSize = sizeof(un.sysname) + sizeof(un.release) + 2;
+    char             kernel[KernelBufSize] = {0};
+    std::snprintf(kernel, sizeof(kernel), "%s %s", un.sysname, un.release);
+
+    wchar_t kernelW[KernelBufSize] = {0};
+    MultiByteToWideChar(CP_UTF8, 0, kernel, -1, kernelW, static_cast<int>(KernelBufSize));
+
+    const std::wstring distro = Core::Platform::GetOSDistroName();
+    const std::wstring osLine = distro.empty() ? std::wstring(kernelW) : distro + L" (" + kernelW + L")";
+    wcsncpy(si->m_lpszOS, osLine.c_str(), MAX_LENGTH_OSINFO - 1);
+    si->m_lpszOS[MAX_LENGTH_OSINFO - 1] = L'\0';
+}
+
 void GetSystemInfo(ER_SystemInfo* si)
 {
+    if (si == nullptr)
+    {
+        return;
+    }
+
     ZeroMemory(si, sizeof(ER_SystemInfo));
 
     // CPU: the first "model name" entry of /proc/cpuinfo.
-    mu_swprintf(si->m_lpszCPU, L"Unknown");
-    if (FILE* f = std::fopen("/proc/cpuinfo", "r"))
-    {
-        char line[256];
-        while (std::fgets(line, sizeof(line), f))
-        {
-            if (std::strncmp(line, "model name", 10) != 0)
-                continue;
-            const char* value = std::strchr(line, ':');
-            if (value)
-            {
-                ++value;
-                while (*value == ' ' || *value == '\t')
-                    ++value;
-                char name[MAX_LENGTH_CPUNAME] = {0};
-                std::strncpy(name, value, sizeof(name) - 1);
-                if (char* nl = std::strchr(name, '\n'))
-                    *nl = '\0';
-                MultiByteToWideChar(CP_UTF8, 0, name, -1, si->m_lpszCPU, MAX_LENGTH_CPUNAME);
-            }
-            break;
-        }
-        std::fclose(f);
-    }
+    ReadLinuxCpuModel(si);
 
-    // Memory: physical RAM in bytes, clamped like the DWORD->int path on Windows.
-    const long long pages    = ::sysconf(_SC_PHYS_PAGES);
-    const long long pageSize = ::sysconf(_SC_PAGE_SIZE);
+    // Memory: physical RAM in bytes (64-bit, no INT_MAX clamp).
+    const long pages    = ::sysconf(_SC_PHYS_PAGES);
+    const long pageSize = ::sysconf(_SC_PAGE_SIZE);
     if (pages > 0 && pageSize > 0)
     {
-        const long long bytes = pages * pageSize;
-        si->m_iMemorySize     = (bytes > INT_MAX) ? INT_MAX : static_cast<int>(bytes);
+        si->m_iMemorySize = static_cast<uint64_t>(pages) * static_cast<uint64_t>(pageSize);
     }
 
-    // OS: distro (if any) plus the full kernel name and release, e.g.
-    // "Ubuntu 24.04.3 LTS (Linux 6.18.33-...)". The distro tells a dev which
-    // distribution the report came from; the full release keeps WSL/variant
-    // suffixes that uname carries.
-    struct utsname un{};
-    if (::uname(&un) == 0)
-    {
-        char kernel[MAX_LENGTH_OSINFO] = {0};
-        std::snprintf(kernel, sizeof(kernel), "%s %s", un.sysname, un.release);
-        wchar_t kernelW[MAX_LENGTH_OSINFO] = {0};
-        MultiByteToWideChar(CP_UTF8, 0, kernel, -1, kernelW, MAX_LENGTH_OSINFO);
-
-        const std::wstring distro = Core::Platform::GetOSDistroName();
-        const std::wstring osLine = distro.empty() ? std::wstring(kernelW) : distro + L" (" + kernelW + L")";
-        wcsncpy(si->m_lpszOS, osLine.c_str(), MAX_LENGTH_OSINFO - 1);
-        si->m_lpszOS[MAX_LENGTH_OSINFO - 1] = L'\0';
-    }
-    else
-    {
-        mu_swprintf(si->m_lpszOS, L"Unknown");
-    }
+    // OS: distro (if any) plus the full kernel name and release.
+    ReadLinuxOsInfo(si);
 
     // No DirectX off Windows; rendering is OpenGL.
     mu_swprintf(si->m_lpszDxVersion, L"none (OpenGL)");
 }
-#endif                                    // _WIN32 (Win32 crash-report system info)
+#endif  // _WIN32 (Win32 crash-report system info)
