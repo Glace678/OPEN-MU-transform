@@ -636,3 +636,82 @@ TEST_CASE("Completed streaks do not mask a new local skill on the same target")
     f.RequestSkill(262, 124, false, 356); // no final evidence; still ambiguous
     CHECK(f.ConfirmedDamage(124, true, 0, true, 361).phrase.count == 0);
 }
+
+TEST_CASE("Handset rumble loss mid-pattern stops output and does not replay stale pulses on reconnect")
+{
+    FakeHapticOutput output;
+    HapticScheduler  scheduler(output, HapticSurface::Handset);
+    REQUIRE(scheduler.Publish(HapticEvent::PurchaseSucceeded, 100.0));
+    REQUIRE(output.calls.size() == 1);
+
+    output.supported = false;
+    scheduler.Update(120.0);
+    CHECK(output.stopCount == 1);
+    CHECK(output.calls.size() == 1);
+
+    // Advance across the second beat window while disconnected; no calls may be emitted.
+    scheduler.Update(210.0);
+    CHECK(output.calls.size() == 1);
+
+    // Reconnect before the second beat would have ended; stale pre-disconnect pulses must not replay.
+    output.supported = true;
+    scheduler.Update(220.0);
+    CHECK(output.calls.size() == 1);
+
+    // Fresh events after reconnect work normally.
+    REQUIRE(scheduler.Publish(HapticEvent::Confirmed, 300.0));
+    REQUIRE(output.calls.size() == 2);
+    CHECK(output.calls.back().durationMs == 35);
+}
+
+TEST_CASE("Handset pulse queue caps 500-event bursts and retains higher-priority cues")
+{
+    FakeHapticOutput output;
+    HapticScheduler  scheduler(output, HapticSurface::Handset);
+    REQUIRE(scheduler.Publish(HapticEvent::Died, 0.0));
+    REQUIRE(output.calls.size() == 1);
+    const auto diedLow  = output.calls[0].low;
+    const auto diedHigh = output.calls[0].high;
+
+    for (int i = 0; i < 500; ++i)
+    {
+        REQUIRE(scheduler.Publish(HapticEvent::PurchaseSucceeded, static_cast<double>(i) * 0.25));
+    }
+
+    // While Died (300 ms, priority 100) is active, lower-priority bursts must not evict or override it.
+    scheduler.Update(150.0);
+    CHECK(output.calls.back().low == diedLow);
+    CHECK(output.calls.back().high == diedHigh);
+
+    // After Died ends at t=300, a new high-priority cue still preempts any remaining burst pulses.
+    REQUIRE(scheduler.Publish(HapticEvent::Injured, 300.0));
+    CHECK(output.calls.back().low == doctest::Approx(0.65 * 0.70 * 65535).epsilon(0.001));
+    CHECK(output.calls.back().high == doctest::Approx(0.25 * 0.70 * 65535).epsilon(0.001));
+}
+
+TEST_CASE("Promoted LevelUp clears pairing state so BossDefeated 22 to 36 ms later does not fuse twice")
+{
+    FakeHapticOutput out;
+    HapticScheduler  s(out);
+    REQUIRE(s.Publish(HapticEvent::LevelUp, 100.0));
+    CHECK(out.calls.empty());
+
+    // Promote standalone LevelUp at EarlyCueDelayMs (22 ms).
+    s.Update(122.0);
+    REQUIRE(out.calls.size() == 1);
+    CHECK(out.calls[0].durationMs == 38);
+
+    // BossDefeated arrives 30 ms after LevelUp (inside BossLevelPairMs = 36 ms).
+    REQUIRE(s.Publish(HapticEvent::BossDefeated, 130.0));
+    s.Update(311.0);
+    s.Update(477.0);
+    s.Update(592.0);
+    s.Update(635.0);
+
+    // Expect 1 promoted LevelUp beat + 3 standard BossDefeated beats (106, 70, 92 ms), not 5 fused calls.
+    REQUIRE(out.calls.size() == 4);
+    CHECK(out.calls[1].durationMs == 106);
+    CHECK(out.calls[2].durationMs == 70);
+    CHECK(out.calls[3].durationMs == 92);
+    CHECK(out.stopCount >= 1);
+}

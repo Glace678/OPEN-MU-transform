@@ -9,10 +9,11 @@ namespace Core::Haptics
 {
 namespace
 {
-constexpr std::uint32_t MaximumPulseMs   = 500;
-constexpr std::uint32_t MaximumPatternMs = 1000;
-constexpr float         MaximumStrength  = 1.0f;
-constexpr std::uint32_t MinimumNewPulseMs = 12;
+constexpr std::uint32_t MaximumPulseMs       = 500;
+constexpr std::uint32_t MaximumPatternMs     = 1000;
+constexpr float         MaximumStrength      = 1.0f;
+constexpr std::size_t   MaximumHandsetPulses = 32;
+constexpr std::uint32_t MinimumNewPulseMs    = 12;
 constexpr double        EarlyCueDelayMs = 22;
 constexpr double        EarlyCueExpiryMs = 85;
 constexpr double        BossLevelPairMs = 36;
@@ -120,6 +121,55 @@ std::uint16_t ToMotorValue(float strength, float intensity)
     const float scaled = std::clamp(strength * intensity, 0.0f, MaximumStrength);
     return static_cast<std::uint16_t>(std::lround(scaled * std::numeric_limits<std::uint16_t>::max()));
 }
+
+template <typename Pulse>
+bool IsEvictableBefore(const Pulse& candidate, const Pulse& incumbent, double nowMs)
+{
+    if (candidate.priority != incumbent.priority)
+        return candidate.priority < incumbent.priority;
+    const bool candidateActive = candidate.startsAtMs <= nowMs && candidate.endsAtMs > nowMs;
+    const bool incumbentActive = incumbent.startsAtMs <= nowMs && incumbent.endsAtMs > nowMs;
+    if (candidateActive != incumbentActive)
+        return !candidateActive;
+    return candidate.endsAtMs < incumbent.endsAtMs;
+}
+
+template <typename Pulse>
+void EnqueueHandsetPulse(std::vector<Pulse>& pulses, const Pulse& pulse, double nowMs)
+{
+    if (pulses.size() < MaximumHandsetPulses)
+    {
+        pulses.push_back(pulse);
+        return;
+    }
+
+    auto victim = std::min_element(pulses.begin(), pulses.end(), [nowMs](const Pulse& lhs, const Pulse& rhs) {
+        return IsEvictableBefore(lhs, rhs, nowMs);
+    });
+    if (victim != pulses.end() && IsEvictableBefore(*victim, pulse, nowMs))
+        *victim = pulse;
+}
+
+template <typename Pulse>
+void SampleHandsetOutput(const std::vector<Pulse>& pulses, double sampleMs, int& priority, float& low, float& high)
+{
+    priority = std::numeric_limits<int>::min();
+    low      = 0.0f;
+    high     = 0.0f;
+    for (const Pulse& pulse : pulses)
+    {
+        if (pulse.startsAtMs <= sampleMs && pulse.endsAtMs > sampleMs)
+            priority = std::max(priority, pulse.priority);
+    }
+    for (const Pulse& pulse : pulses)
+    {
+        if (pulse.priority == priority && pulse.startsAtMs <= sampleMs && pulse.endsAtMs > sampleMs)
+        {
+            low  = std::max(low, pulse.lowFrequency);
+            high = std::max(high, pulse.highFrequency);
+        }
+    }
+}
 }
 
 HapticScheduler::HapticScheduler(IHapticOutput& output, HapticSurface surface) : m_surface(surface), m_output(output) {}
@@ -162,6 +212,8 @@ bool HapticScheduler::PublishHandset(HapticEvent event, double nowMs)
         return false;
     }
 
+    std::erase_if(m_pulses, [nowMs](const ScheduledPulse& pulse) { return pulse.endsAtMs <= nowMs; });
+
     double       cursorMs      = nowMs;
     const double patternEndsAt = nowMs + MaximumPatternMs;
     for (const HapticPulse& pulse : pattern.pulses)
@@ -171,13 +223,16 @@ bool HapticScheduler::PublishHandset(HapticEvent event, double nowMs)
         const double        endsAt   = std::min(cursorMs + duration, patternEndsAt);
         if (endsAt > cursorMs)
         {
-            m_pulses.push_back({
-                cursorMs,
-                endsAt,
-                std::clamp(pulse.lowFrequency, 0.0f, MaximumStrength),
-                std::clamp(pulse.highFrequency, 0.0f, MaximumStrength),
-                pattern.priority,
-            });
+            EnqueueHandsetPulse(
+                m_pulses,
+                ScheduledPulse{
+                    cursorMs,
+                    endsAt,
+                    std::clamp(pulse.lowFrequency, 0.0f, MaximumStrength),
+                    std::clamp(pulse.highFrequency, 0.0f, MaximumStrength),
+                    pattern.priority,
+                },
+                nowMs);
         }
         cursorMs = endsAt;
         if (cursorMs >= patternEndsAt)
@@ -201,60 +256,24 @@ void HapticScheduler::Update(double nowMs)
 
 void HapticScheduler::UpdateHandset(double nowMs)
 {
-    std::erase_if(m_pulses, [nowMs](const ScheduledPulse& pulse) { return pulse.endsAtMs <= nowMs; });
-
-    float low            = 0.0f;
-    float high           = 0.0f;
-    int   activePriority = std::numeric_limits<int>::min();
-    for (const ScheduledPulse& pulse : m_pulses)
+    if (!ReadyForController())
     {
-        if (pulse.startsAtMs <= nowMs && pulse.endsAtMs > nowMs)
-            activePriority = std::max(activePriority, pulse.priority);
-    }
-
-    for (const ScheduledPulse& pulse : m_pulses)
-    {
-        if (pulse.startsAtMs <= nowMs && pulse.endsAtMs > nowMs)
-        {
-            if (pulse.priority == activePriority)
-            {
-                low  = std::max(low, pulse.lowFrequency);
-                high = std::max(high, pulse.highFrequency);
-            }
-        }
-    }
-
-    if (low == 0.0f && high == 0.0f)
-    {
-        if (m_outputActive)
-        {
-            m_output.Stop();
-            m_outputActive           = false;
-            m_lastLow                = 0;
-            m_lastHigh               = 0;
-            m_outputScheduledUntilMs = 0.0;
-        }
+        m_pulses.clear();
+        EndOutput();
         return;
     }
 
-    const auto sampleOutput = [this](double sampleMs, int& priority, float& sampleLow, float& sampleHigh) {
-        priority   = std::numeric_limits<int>::min();
-        sampleLow  = 0.0f;
-        sampleHigh = 0.0f;
-        for (const ScheduledPulse& pulse : m_pulses)
-        {
-            if (pulse.startsAtMs <= sampleMs && pulse.endsAtMs > sampleMs)
-                priority = std::max(priority, pulse.priority);
-        }
-        for (const ScheduledPulse& pulse : m_pulses)
-        {
-            if (pulse.priority == priority && pulse.startsAtMs <= sampleMs && pulse.endsAtMs > sampleMs)
-            {
-                sampleLow  = std::max(sampleLow, pulse.lowFrequency);
-                sampleHigh = std::max(sampleHigh, pulse.highFrequency);
-            }
-        }
-    };
+    std::erase_if(m_pulses, [nowMs](const ScheduledPulse& pulse) { return pulse.endsAtMs <= nowMs; });
+
+    int   activePriority = 0;
+    float low            = 0.0f;
+    float high           = 0.0f;
+    SampleHandsetOutput(m_pulses, nowMs, activePriority, low, high);
+    if (low == 0.0f && high == 0.0f)
+    {
+        EndOutput();
+        return;
+    }
 
     double     nextChangeMs     = std::numeric_limits<double>::infinity();
     const auto considerChangeAt = [&](double candidateMs) {
@@ -264,11 +283,9 @@ void HapticScheduler::UpdateHandset(double nowMs)
         int   candidatePriority = 0;
         float candidateLow      = 0.0f;
         float candidateHigh     = 0.0f;
-        sampleOutput(candidateMs, candidatePriority, candidateLow, candidateHigh);
+        SampleHandsetOutput(m_pulses, candidateMs, candidatePriority, candidateLow, candidateHigh);
         if (candidatePriority != activePriority || candidateLow != low || candidateHigh != high)
-        {
             nextChangeMs = candidateMs;
-        }
     };
     for (const ScheduledPulse& pulse : m_pulses)
     {
@@ -281,9 +298,7 @@ void HapticScheduler::UpdateHandset(double nowMs)
     const std::uint16_t highValue = ToMotorValue(high, intensity);
     const double remainingMs      = std::isfinite(nextChangeMs) ? std::max(1.0, std::ceil(nextChangeMs - nowMs)) : 1.0;
     if (m_outputActive && lowValue == m_lastLow && highValue == m_lastHigh && m_outputScheduledUntilMs >= nextChangeMs)
-    {
         return;
-    }
 
     m_output.Play(lowValue, highValue, static_cast<std::uint32_t>(remainingMs));
     m_outputActive           = true;
@@ -475,6 +490,8 @@ void HapticScheduler::UpdateController(double nowMs)
     {
         const auto early = *m_earlyCue;
         m_earlyCue.reset(); // no replay after a stall, rejection, or preemption
+        if (early.event == HapticEvent::LevelUp)
+            m_levelRequestAt.reset();
         if (nowMs - early.requestedAt <= EarlyCueExpiryMs && IsCategoryEnabled(PatternFor(early.event).category) &&
             AdmitController(MakeControllerPhrase(early.event), nowMs, false, true))
             return;
