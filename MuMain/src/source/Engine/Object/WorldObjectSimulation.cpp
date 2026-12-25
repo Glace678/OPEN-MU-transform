@@ -63,6 +63,11 @@ extern "C" float DevEditor_GetLoginObjectDist();
 extern vec3_t VertexTransform[MAX_MESH][MAX_VERTICES];
 extern vec3_t LightTransform[MAX_MESH][MAX_VERTICES];
 
+namespace WorldObject
+{
+extern bool actionCompleted;
+}
+
 
 static int                                  g_iThunderTime          = 0;
 int                                         g_iActionObjectType     = -1;
@@ -145,8 +150,7 @@ void ActionObject(OBJECT* object)
     {
         object->HiddenMesh = -2;
         object->Angle[0] = 90.f;
-        ClearActionObject();
-        AddTerrainAttributeRange(13, 70, 3, 6, TW_NOGROUND, false);
+        WorldObject::actionCompleted = true;
     }
 }
 

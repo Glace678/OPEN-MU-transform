@@ -64,6 +64,21 @@ inline int EditFlag = EDIT_NONE;
 namespace LoginSceneCameraDefaults { constexpr float RENDER_OBJECT_DIST = 3200.0f; }
 inline float DevEditor_GetLoginObjectDist() { return LoginSceneCameraDefaults::RENDER_OBJECT_DIST; }
 inline void RefreshGroundItemEditorSettings() {}
+constexpr unsigned short TW_NOGROUND = 0x0008;
+struct TerrainAttributeCall
+{
+    int x{}, y{}, sx{}, sy{};
+    unsigned short attribute{};
+    bool add{};
+    bool operator==(const TerrainAttributeCall&) const = default;
+};
+inline std::vector<TerrainAttributeCall> terrainAttributeCalls;
+inline int clearActionObjectCalls = 0;
+inline void AddTerrainAttributeRange(int x, int y, int sx, int sy, unsigned short attribute, bool add)
+{
+    terrainAttributeCalls.push_back({x, y, sx, sy, attribute, add});
+}
+void ClearActionObject();
 struct Character { int Class = 0, Level = 70; };
 struct Classes { int GetBaseClass(int id) { return id; } };
 inline Character player, *Hero = &player, *CharacterAttribute = &player;

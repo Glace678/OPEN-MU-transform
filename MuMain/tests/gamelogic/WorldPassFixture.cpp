@@ -8,6 +8,12 @@
 #include "Engine/Object/WorldObjectVisibility.h"
 
 int g_iActionTime = 20;
+void ClearActionObject()
+{
+    ++clearActionObjectCalls;
+    g_iActionTime = -1;
+    WorldObject::actionTicks.Reset();
+}
 void DrawWorldAmbientMesh(OBJECT*) {}
 void MoveObjectSetting(int& count) { count = 0; }
 void MoveObjectOnEffect(OBJECT*, int& count, int& visible) { ++count; ++visible; }
@@ -18,6 +24,11 @@ void MoveObject(OBJECT* o)
 }
 void ActionObject(OBJECT* o)
 {
+    if (WorldTest::actionHook != nullptr)
+    {
+        WorldTest::actionHook(o);
+        return;
+    }
     if (o->Type == 5)
         o->Position[2] += 0.25f;
 }
