@@ -248,8 +248,8 @@ BOOL CPhysicsCloth::PreventFromStretching()
 {
     ProcessCollision();
     SolveLoose();
-    // 老式自由网格没有网格行列；旧解算仅在规则格点执行此遍，保持相同约束次序。
-    for (int index = 0; index < m_iNumHor * m_iNumVer; ++index) m_pVertices[index].DoOneTimeMove();
+    // 自由网格 m_iNumHor/m_iNumVer 为 0 仍会生成松弛边，必须清完所有顶点以免泄漏到下一子步碰撞。
+    for (auto& vertex : m_pVertices) vertex.DoOneTimeMove();
     for (auto index : m_topology.strict)
     {
         auto& link = m_pLink[index];
