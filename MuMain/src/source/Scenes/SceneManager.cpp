@@ -83,35 +83,25 @@ static bool g_bShowDebugInfo =
 #else
     false;
 #endif
-
 static bool g_bShowFpsCounter = false;
 
 void SetShowDebugInfo(bool enabled)
 {
-    g_bShowDebugInfo                = enabled;
-    FrameProfiler::g_TimersEnabled  = enabled;
-    if (enabled)
-        g_bShowFpsCounter = false;
+    g_bShowDebugInfo               = enabled;
+    FrameProfiler::g_TimersEnabled = enabled;
+    if (enabled) g_bShowFpsCounter = false;
 }
 
 void SetShowFpsCounter(bool enabled)
 {
     g_bShowFpsCounter = enabled;
-    if (enabled)
-    {
-        g_bShowDebugInfo               = false;
-        FrameProfiler::g_TimersEnabled = false;
-    }
+    if (!enabled) return;
+    g_bShowDebugInfo               = false;
+    FrameProfiler::g_TimersEnabled = false;
 }
 
-// GLP-01: independent of the two flags above -- $glstats can be shown alongside $details or
-// $fpscounter, not just standalone. Also the single switch that gates FrameProfiler's counter/
-// GPU-timer increments themselves (FrameProfiler::g_CountersEnabled), so turning the overlay
-// off also stops paying for the instrumentation.
-void SetShowGLStats(bool enabled)
-{
-    FrameProfiler::g_CountersEnabled = enabled;
-}
+// GLP-01: $glstats works standalone or with $details/$fpscounter and gates FrameProfiler counters/GPU timers.
+void SetShowGLStats(bool enabled) { FrameProfiler::g_CountersEnabled = enabled; }
 
 //=============================================================================
 // Frame Statistics Tracker

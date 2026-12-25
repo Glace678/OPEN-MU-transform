@@ -79,7 +79,11 @@ extern double  CPU_AVG;
 
 extern void  SetMaxMessagePerCycle(int messages);
 extern void  CheckHack(void);
+extern BOOL  GetFileNameOfFilePath(wchar_t* lpszFile, wchar_t* lpszPath);
+extern WORD  DecryptCheckSumKey(WORD wSource);
+extern DWORD GenerateCheckSum(BYTE* pbyBuffer, DWORD dwSize, WORD wKey);
 extern DWORD GetCheckSum(WORD wKey);
+extern BOOL  GetFileVersion(wchar_t* lpszFileName, WORD* pwVersion);
 extern void  StopMp3(const char* Name, BOOL bEnforce = false);
 extern void  PlayMp3(const char* Name, BOOL bEnforce = false);
 extern bool  IsEndMp3();
