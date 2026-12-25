@@ -37,6 +37,8 @@ protected:
     wchar_t    m_aszJobDesc[CMW_DESC_LINE_MAX][CMW_DESC_ROW_MAX];
     int        m_nDescLine;
     std::uint32_t m_descriptionRevision = 0;
+    bool          m_bCreated            = false;
+    bool          m_bDescriptionDirty   = false;
 
 public:
     CCharMakeWin();
@@ -56,7 +58,9 @@ protected:
     void RenderClassDescription();
     void RenderControls();
 
-    void RefreshDescription();
+    void        RefreshClassButtonLabels();
+    void        RefreshDescription();
+    static void OnLocaleChanged(void* ctx) noexcept;
     void RequestCreateCharacter();
 
     void SelectCreateCharacter();
