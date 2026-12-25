@@ -34,6 +34,54 @@ BYTE CMultiLanguage::GetLanguage()
     return byLanguage;
 }
 
+namespace
+{
+// Returns a prefix length that drops an incomplete trailing UTF-8 sequence
+// (including a dangling multi-byte lead byte with zero continuation bytes).
+int TrimIncompleteTrailingUtf8Bytes(const char* utf8Bytes, int byteCount)
+{
+    if (utf8Bytes == nullptr || byteCount <= 0)
+    {
+        return 0;
+    }
+
+    int continuationByteCount = 0;
+    int leadIndex             = byteCount - 1;
+    while (leadIndex >= 0 && (static_cast<unsigned char>(utf8Bytes[leadIndex]) & 0xC0) == 0x80)
+    {
+        ++continuationByteCount;
+        --leadIndex;
+    }
+
+    if (leadIndex < 0 || continuationByteCount > 3)
+    {
+        return byteCount;
+    }
+
+    const unsigned char leadByte                  = static_cast<unsigned char>(utf8Bytes[leadIndex]);
+    int                 expectedContinuationBytes = 0;
+    if ((leadByte & 0xE0) == 0xC0)
+    {
+        expectedContinuationBytes = 1;
+    }
+    else if ((leadByte & 0xF0) == 0xE0)
+    {
+        expectedContinuationBytes = 2;
+    }
+    else if ((leadByte & 0xF8) == 0xF0)
+    {
+        expectedContinuationBytes = 3;
+    }
+
+    if (expectedContinuationBytes > 0 && continuationByteCount < expectedContinuationBytes)
+    {
+        return leadIndex;
+    }
+
+    return byteCount;
+}
+}  // namespace
+
 /**
  * Converts a UTF-8 byte buffer to UTF-16.
  *
@@ -91,30 +139,7 @@ int32_t CMultiLanguage::ConvertFromUtf8Buffer(wchar_t* target, size_t targetCapa
 
         if (!terminatorInside)
         {
-            int trailing = 0;
-            int i        = effectiveLength - 1;
-            while (i >= 0 && (static_cast<unsigned char>(source[i]) & 0xC0) == 0x80)
-            {
-                ++trailing;
-                --i;
-            }
-
-            if (i >= 0 && trailing > 0 && trailing <= 3)
-            {
-                const unsigned char lead                 = static_cast<unsigned char>(source[i]);
-                int                 expectedContinuation = 0;
-                if ((lead & 0xE0) == 0xC0)
-                    expectedContinuation = 1;
-                else if ((lead & 0xF0) == 0xE0)
-                    expectedContinuation = 2;
-                else if ((lead & 0xF8) == 0xF0)
-                    expectedContinuation = 3;
-
-                if (expectedContinuation > 0 && trailing < expectedContinuation)
-                {
-                    effectiveLength = i;  // drop the whole incomplete sequence
-                }
-            }
+            effectiveLength = TrimIncompleteTrailingUtf8Bytes(source, effectiveLength);
         }
     }
     else
@@ -204,7 +229,11 @@ int32_t CMultiLanguage::ConvertToUtf8(char* target, const wchar_t* source, int m
 
         const int available = std::max<int>(0, maxSourceLength - 1);
         const int srcLen    = std::max<int>(0, writtenWithNull - 1);
-        const int copyLen   = std::min<int>(srcLen, available);
+        int       copyLen   = std::min<int>(srcLen, available);
+        if (copyLen < srcLen)
+        {
+            copyLen = TrimIncompleteTrailingUtf8Bytes(tmp.data(), copyLen);
+        }
 
         if (copyLen > 0)
         {
