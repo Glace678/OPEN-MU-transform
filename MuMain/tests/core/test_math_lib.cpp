@@ -214,10 +214,11 @@ TEST_CASE("core_math: QuaternionSlerp does not mutate caller q and interpolates 
     QuaternionSlerp(p, qSame, 0.5f, qt);
     CHECK(qt[3] == doctest::Approx(1.0f));
 
-    // Antipodal fallback branch: force a == b (+inf) with cosom == -inf so (1.0 + cosom) <= 1e-8.
+    // Antipodal fallback branch: force a == b (+inf) with every dot-product term <= 0 so
+    // cosom == -inf deterministically under both scalar and FMA/SIMD evaluation.
     // All 4 components (including qt[3]) must be interpolated using sclp * p[i] + sclq * orthoQ[i].
-    const vec4_t pBranch = {1.0e20f, 0.5e20f, 0.25e20f, 0.125e20f};
-    vec4_t       qBranch = {-1.0e20f, 0.5e20f, 0.25e20f, 0.125e20f};
+    const vec4_t pBranch = {3.0e19f, 2.0e19f, 1.0e19f, 0.5e19f};
+    vec4_t       qBranch = {-3.0e19f, 0.0f, 0.0f, 0.0f};
     QuaternionSlerp(pBranch, qBranch, 0.5f, qt);
 
     const float scl = std::sin(0.25f * Q_PI);

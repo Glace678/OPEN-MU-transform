@@ -4,6 +4,7 @@
 #include "Engine/AI/GOBoidInternal.h"
 #include "Engine/AI/ZzzAI.h"
 #include "Engine/Object/ZzzCharacter.h"
+#include "Engine/Object/ZzzInfomation.h"
 #include "Render/Effects/EffectLimits.h"
 #include "Render/Effects/ZzzEffect.h"
 #include "Render/Models/ZzzBMD.h"
@@ -183,11 +184,13 @@ bool RunEarthQuakeAtRate(int frameRateHz, BMD& model, int& outStrikeCount, float
     constexpr int maxSkillTicks = 12;
     FPS_ANIMATION_FACTOR        = 25.0f / static_cast<float>(frameRateHz);
 
-    CHARACTER caster{};
+    CHARACTER& caster = CharactersClient[1];
+    caster.Key        = 1;
     caster.Object.Initialize();
-    caster.Object.Live    = true;
+    caster.Object.Live     = true;
     caster.TargetCharacter = 0;
 
+    CharactersClient[0].Key = 0;
     CharactersClient[0].Object.Initialize();
     CharactersClient[0].Object.Live = true;
     Vector(3000.f, 3000.f, 100.f, CharactersClient[0].Object.Position);
@@ -317,13 +320,16 @@ bool VerifyLocalMountBoneEvaluation(SyntheticMountRig& rig)
 
 int main()
 {
-    auto modelPool     = std::make_unique<BMD[]>(MAX_MODELS);
-    auto characterPool = std::make_unique<CHARACTER[]>(MAX_CHARACTERS_CLIENT);
-    auto heroCharacter = std::make_unique<CHARACTER>();
+    auto modelPool        = std::make_unique<BMD[]>(MAX_MODELS);
+    auto characterPool    = std::make_unique<CHARACTER[]>(MAX_CHARACTERS_CLIENT);
+    auto heroCharacter    = std::make_unique<CHARACTER>();
+    auto characterMachine = std::make_unique<CHARACTER_MACHINE>();
+    std::memset(characterMachine.get(), 0, sizeof(CHARACTER_MACHINE));
 
     Models           = modelPool.get();
     CharactersClient = characterPool.get();
     Hero             = heroCharacter.get();
+    CharacterMachine = characterMachine.get();
     Hero->Object.Initialize();
     Hero->Object.Live = true;
 
@@ -334,5 +340,6 @@ int main()
     Models           = nullptr;
     CharactersClient = nullptr;
     Hero             = nullptr;
+    CharacterMachine = nullptr;
     return passed ? EXIT_SUCCESS : EXIT_FAILURE;
 }
