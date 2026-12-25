@@ -148,6 +148,19 @@ if(NOT WIN32)
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
     )
+    mu_add_test(
+        NAME core_gdi_text_shim_tests
+        SOURCES GdiTextShimTests.cpp
+                "${CMAKE_SOURCE_DIR}/src/source/Core/Text/GamePixelFont.cpp"
+                "${CMAKE_SOURCE_DIR}/src/source/Core/Text/OutlineText.cpp"
+                "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/OutlinePackage.cpp"
+                "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/GameTextDC.cpp"
+                "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/GdiText.cpp"
+                "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/BundledFonts.cpp"
+                ${MU_FONT_EMBED}
+    )
+    target_include_directories(core_gdi_text_shim_tests PRIVATE
+        "${MU_FONT_GEN}" "${CMAKE_SOURCE_DIR}/src/ThirdParty/stb")
 endif()
 
 find_package(Threads REQUIRED)
