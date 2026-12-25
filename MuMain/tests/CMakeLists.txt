@@ -20,6 +20,10 @@ add_test(
     NAME windows_startup_borderless_fullscreen
     COMMAND "${CMAKE_COMMAND}" -P
         "${CMAKE_SOURCE_DIR}/cmake/tests/WindowsStartupFullscreenTests.cmake")
+add_test(
+    NAME client_host_shutdown_order
+    COMMAND "${CMAKE_COMMAND}" -P
+        "${CMAKE_SOURCE_DIR}/cmake/tests/ClientHostShutdownOrderTests.cmake")
 
 # When cross-compiling Windows binaries on a non-Windows host (CI's Linux
 # runner, WSL/MinGW), wine has to launch the .exe. Setting this once makes

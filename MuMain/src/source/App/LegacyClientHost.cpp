@@ -54,3 +54,10 @@ App::InputDiagnostics::Binding::Binding()
     diagnostics.editorLine = [](const char* line) { g_MuEditorConsoleUI.LogGame(line); };
 #endif
 }
+
+void App::InputDiagnostics::Unbind()
+{
+    Core::Input::FrameKeySource() = {};
+    Input::IME::RegisterHost({});
+    Core::Diagnostics::CurrentHost() = {};
+}
