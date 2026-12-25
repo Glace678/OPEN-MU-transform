@@ -60,6 +60,9 @@ OrbitalCamera::OrbitalCamera(CameraState& state)
     IdentityVector3D(m_Target);
     IdentityVector3D(m_InitialCameraOffset);
 
+    // OrbitalCamera owns its own frustum; suppress redundant rebuilds inside m_pDefaultCamera.
+    m_pDefaultCamera->SetFrustumUpdateEnabled(false);
+
     // Sync ViewFar with loaded zoom level
     UpdateConfigForView();
 }
@@ -75,6 +78,7 @@ void OrbitalCamera::Reset()
     m_bInitialOffsetSet = false;
     // Phase 5: Reset scene tracking to force config reload
     m_LastSceneFlag = -1;
+    InvalidateFrustumCache();
     m_pDefaultCamera->Reset();
 }
 
@@ -87,6 +91,7 @@ void OrbitalCamera::ResetView()
     m_DeltaPitch = 0.0f;
     m_Radius     = DEFAULT_RADIUS;
     UpdateConfigForView();
+    InvalidateFrustumCache();
     UpdateFrustum();
 }
 
@@ -123,6 +128,7 @@ void OrbitalCamera::ResetForScene(EGameScene scene)
 
     // Update target immediately with new scene context
     UpdateTarget();
+    InvalidateFrustumCache();
 
     // Force DefaultCamera to recalculate as well
     m_pDefaultCamera->ResetForScene(scene);
@@ -203,12 +209,14 @@ void OrbitalCamera::OnActivate(const CameraState& previousState)
     // frame 2 snaps to the orbital pose.
     if (SceneFlag == MAIN_SCENE)
         ComputeCameraTransform();
+    else
+        m_State.UpdateMatrix();
 
     // Sync to g_Camera so the global state matches what we just produced.
-    m_State.UpdateMatrix();
     SyncStateToGlobalCamera();
 
     // Step 6: Initialize frustum and scene tracking
+    InvalidateFrustumCache();
     UpdateFrustum();
     m_LastSceneFlag = (int)SceneFlag;
 
@@ -437,6 +445,9 @@ bool OrbitalCamera::Update()
         if (fabsf(mountDelta) > 0.5f)
             m_State.Position[2] += mountDelta;
 
+        // Rebuild frustum only after final camera Z (including mountDelta) is applied.
+        UpdateFrustumIfDirty();
+
         // Clamp m_DeltaPitch based on what was actually achieved
         // If we tried to pitch but didn't move much, we're stuck at a constraint
         // This prevents accumulation when hitting ground/ceiling
@@ -514,10 +525,6 @@ void OrbitalCamera::HandleInput()
             const float zoomSpeed = 150.0f;
             m_Radius -= wheel * zoomSpeed;
             m_Radius = std::clamp(m_Radius, MIN_RADIUS, MAX_RADIUS);
-
-            // Update terrain culling range based on zoom level and pitch.
-            UpdateConfigForView();
-            UpdateFrustum();
         }
     }
 
@@ -753,7 +760,6 @@ void OrbitalCamera::ComputeCameraTransform()
 
     // Sync ViewFar and fog distances with current zoom level
     UpdateConfigForView();
-    UpdateFrustum();
 }
 
 // ========== Phase 1: Configuration & Frustum Management ==========
@@ -761,6 +767,7 @@ void OrbitalCamera::ComputeCameraTransform()
 void OrbitalCamera::SetConfig(const CameraConfig& config)
 {
     m_Config = config;
+    InvalidateFrustumCache();
     UpdateFrustum();
 }
 
@@ -808,41 +815,9 @@ void OrbitalCamera::UpdateConfigForView()
     m_Config.objectCullRange  = m_Config.farPlane;
 }
 
-void OrbitalCamera::UpdateFrustum()
+float OrbitalCamera::ComputeViewportAspectRatio() const
 {
-#ifdef _EDITOR
-    // Scaffolding: the Orbital override is wired but has no sliders at present,
-    // so this is a no-op until a future pass adds Orbital-specific tuning.
-    if (DevEditor_IsCameraOverrideEnabled("Orbital"))
-        DevEditor_ApplyCameraOverride("Orbital", &m_Config);
-#endif
-
-    // Derive forward and up vectors from m_State.Angle to match the OpenGL view setup.
-    // BeginOpengl() applies: glRotatef(A1, Y) * glRotatef(A0, X) * glRotatef(A2, Z)
-    // The GL rotation R = Ry(A1) * Rx(A0) * Rz(A2) transforms world→view.
-    // Forward (view -Z) in world space = R^T * (0,0,-1), Up (view +Y) = R^T * (0,1,0).
-    vec3_t forward, up;
-
-    float a0  = m_State.Angle[0] * (Q_PI / 180.0f);  // X rotation (pitch)
-    float a1  = m_State.Angle[1] * (Q_PI / 180.0f);  // Y rotation (usually 0)
-    float a2  = m_State.Angle[2] * (Q_PI / 180.0f);  // Z rotation (yaw)
-    float sa0 = sinf(a0), ca0 = cosf(a0);
-    float sa1 = sinf(a1), ca1 = cosf(a1);
-    float sa2 = sinf(a2), ca2 = cosf(a2);
-
-    // forward = -(third row of R) = -R[2][*]
-    forward[0] = sa1 * ca2 - ca1 * sa0 * sa2;
-    forward[1] = -(sa1 * sa2 + ca1 * sa0 * ca2);
-    forward[2] = -(ca1 * ca0);
-
-    // up = second row of R = R[1][*]
-    up[0] = ca0 * sa2;
-    up[1] = ca0 * ca2;
-    up[2] = -sa0;
-
-    // Build frustum using the same viewport aspect ratio that BeginOpengl() will use.
-    // BeginOpengl() scales reference coords (640×480) to actual window pixels.
-    // Character selection uses the full drawable; only login is letterboxed.
+    // Match the viewport aspect ratio that BeginOpengl() passes to SetupPerspective().
     extern unsigned int WindowWidth;
     extern unsigned int WindowHeight;
     extern EGameScene   SceneFlag;
@@ -859,91 +834,150 @@ void OrbitalCamera::UpdateFrustum()
     {
         refHeight = 430;
     }
-    float viewportWidth  = (float)(refWidth * WindowWidth) / (float)REFERENCE_WIDTH;
-    float viewportHeight = (float)(refHeight * WindowHeight) / (float)REFERENCE_HEIGHT;
-    float aspectRatio    = viewportWidth / viewportHeight;
 
-    // Override was already applied at the top of this function (if enabled).
-    float effectiveFarPlane         = m_Config.farPlane;
-    float effectiveTerrainCullRange = m_Config.terrainCullRange;
+    const float viewportWidth  = static_cast<float>(refWidth * WindowWidth) / static_cast<float>(REFERENCE_WIDTH);
+    const float viewportHeight = static_cast<float>(refHeight * WindowHeight) / static_cast<float>(REFERENCE_HEIGHT);
+    if (viewportHeight <= 0.0f)
+        return 1.0f;
 
-    // Use g_Camera.FOV (= m_State.FOV) directly — same vFov that BeginOpengl passes
-    // to gluPerspective. Combined with viewport aspect, this matches the GL projection exactly.
-    float vFov = m_State.FOV;
+    return viewportWidth / viewportHeight;
+}
 
-    m_Frustum.BuildFromCamera(m_State.Position, forward, up, vFov, aspectRatio, m_Config.nearPlane, effectiveFarPlane,
-                              effectiveTerrainCullRange);
+OrbitalFrustumMath::OrbitalFrustumCacheInput OrbitalCamera::BuildFrustumCacheInput(float aspectRatio) const
+{
+    OrbitalFrustumMath::OrbitalFrustumCacheInput input;
+    input.position[0]      = m_State.Position[0];
+    input.position[1]      = m_State.Position[1];
+    input.position[2]      = m_State.Position[2];
+    input.angleDeg[0]      = m_State.Angle[0];
+    input.angleDeg[1]      = m_State.Angle[1];
+    input.angleDeg[2]      = m_State.Angle[2];
+    input.viewFarUnits     = m_Config.farPlane;
+    input.verticalFovDeg   = m_State.FOV;
+    input.aspectRatio      = aspectRatio;
+    input.nearPlaneUnits   = m_Config.nearPlane;
+    input.terrainCullUnits = m_Config.terrainCullRange;
+    return input;
+}
 
+void OrbitalCamera::InvalidateFrustumCache()
+{
+    m_FrustumCache.Invalidate();
+}
+
+bool OrbitalCamera::NeedsFrustumUpdate() const
+{
+#ifdef _EDITOR
+    if (DevEditor_IsCameraOverrideEnabled("Orbital"))
+        return true;
+
+    float overrideFarDist   = 0.0f;
+    float overrideFarWidth  = 0.0f;
+    float overrideNearDist  = 0.0f;
+    float overrideNearWidth = 0.0f;
+    if (DevEditor_GetOrbitalHullTrapezoid(&overrideFarDist, &overrideFarWidth, &overrideNearDist, &overrideNearWidth))
+        return true;
+#endif
+
+    const float aspectRatio = ComputeViewportAspectRatio();
+    return m_FrustumCache.IsDirty(BuildFrustumCacheInput(aspectRatio));
+}
+
+void OrbitalCamera::UpdateFrustumIfDirty()
+{
+    if (NeedsFrustumUpdate())
+        UpdateFrustum();
+}
+
+void OrbitalCamera::UpdateCustom2DHull(const OrbitalFrustumMath::OrbitalAngleTrig& angleTrig, float verticalFovDeg,
+                                       float aspectRatio, float terrainCullRangeUnits)
+{
     // Inject Orbital's actual 2D terrain-cull hull into m_Frustum so FreeFly
     // spectator (which reads Frustum::Get2DX/Y) sees exactly what Orbital's
     // active-render path uses. Matches ZzzLodTerrain::CreateFrustrum2D logic:
-    //   - override on  → user's trapezoid (farDist/farWidth/nearDist/nearWidth)
-    //   - override off → natural pyramid + 400 half-width at near edge
-    {
-        float hullFarDist, hullFarHalfW, hullNearDist, hullNearHalfW;
+    //   - override on  -> user's trapezoid (farDist/farWidth/nearDist/nearWidth)
+    //   - override off -> natural pyramid + 400 half-width at near edge
+    float hullFarDist   = 0.0f;
+    float hullFarHalfW  = 0.0f;
+    float hullNearDist  = 0.0f;
+    float hullNearHalfW = 0.0f;
+
 #ifdef _EDITOR
-        float ovFarD = 0, ovFarW = 0, ovNearD = 0, ovNearW = 0;
-        if (DevEditor_GetOrbitalHullTrapezoid(&ovFarD, &ovFarW, &ovNearD, &ovNearW))
-        {
-            hullFarDist   = ovFarD;
-            hullFarHalfW  = ovFarW * 0.5f;
-            hullNearDist  = ovNearD;
-            hullNearHalfW = ovNearW * 0.5f;
-        }
-        else
-#endif
-        {
-            const float tanHalfV = tanf(vFov * 0.5f * Q_PI / 180.0f);
-            hullFarDist          = effectiveTerrainCullRange;
-            hullFarHalfW         = tanHalfV * effectiveTerrainCullRange * aspectRatio;
-            hullNearDist         = 0.0f;
-            hullNearHalfW        = NATURAL_NEAR_HALF_WIDTH;
-        }
-        const float hullFarHalfH  = hullFarHalfW / aspectRatio;
-        const float hullNearHalfH = hullNearHalfW / aspectRatio;
-
-        // Build the SAME rotation matrix BeginOpengl produces (Ry(A1) * Rx(A0) * Rz(A2))
-        // so the transform matches g_Camera.Matrix exactly. Using AngleMatrix directly
-        // would apply a different convention and the hull would counter-rotate in spectator.
-        float mat[3][4];
-        {
-            const float a0 = m_State.Angle[0] * (Q_PI / 180.0f);
-            const float a1 = m_State.Angle[1] * (Q_PI / 180.0f);
-            const float a2 = m_State.Angle[2] * (Q_PI / 180.0f);
-            const float s0 = sinf(a0), c0 = cosf(a0);
-            const float s1 = sinf(a1), c1 = cosf(a1);
-            const float s2 = sinf(a2), c2 = cosf(a2);
-            mat[0][0] = c1 * c2 + s1 * s0 * s2;
-            mat[0][1] = -c1 * s2 + s1 * s0 * c2;
-            mat[0][2] = s1 * c0;
-            mat[1][0] = c0 * s2;
-            mat[1][1] = c0 * c2;
-            mat[1][2] = -s0;
-            mat[2][0] = -s1 * c2 + c1 * s0 * s2;
-            mat[2][1] = s1 * s2 + c1 * s0 * c2;
-            mat[2][2] = c1 * c0;
-            mat[0][3] = mat[1][3] = mat[2][3] = 0.0f;
-        }
-
-        vec3_t viewPts[8];
-        Vector(-hullNearHalfW, hullNearHalfH, -hullNearDist, viewPts[0]);
-        Vector(hullNearHalfW, hullNearHalfH, -hullNearDist, viewPts[1]);
-        Vector(hullNearHalfW, -hullNearHalfH, -hullNearDist, viewPts[2]);
-        Vector(-hullNearHalfW, -hullNearHalfH, -hullNearDist, viewPts[3]);
-        Vector(-hullFarHalfW, hullFarHalfH, -hullFarDist, viewPts[4]);
-        Vector(hullFarHalfW, hullFarHalfH, -hullFarDist, viewPts[5]);
-        Vector(hullFarHalfW, -hullFarHalfH, -hullFarDist, viewPts[6]);
-        Vector(-hullFarHalfW, -hullFarHalfH, -hullFarDist, viewPts[7]);
-
-        float hx[8], hy[8];
-        for (int i = 0; i < 8; i++)
-        {
-            vec3_t world;
-            VectorIRotate(viewPts[i], mat, world);
-            VectorAdd(world, m_State.Position, world);
-            hx[i] = world[0] * 0.01f;
-            hy[i] = world[1] * 0.01f;
-        }
-        m_Frustum.SetCustom2DHull(hx, hy, 8);
+    float ovFarD = 0.0f, ovFarW = 0.0f, ovNearD = 0.0f, ovNearW = 0.0f;
+    if (DevEditor_GetOrbitalHullTrapezoid(&ovFarD, &ovFarW, &ovNearD, &ovNearW))
+    {
+        hullFarDist   = ovFarD;
+        hullFarHalfW  = ovFarW * 0.5f;
+        hullNearDist  = ovNearD;
+        hullNearHalfW = ovNearW * 0.5f;
     }
+    else
+#endif
+    {
+        const float tanHalfV = tanf(verticalFovDeg * 0.5f * Q_PI / 180.0f);
+        hullFarDist          = terrainCullRangeUnits;
+        hullFarHalfW         = tanHalfV * terrainCullRangeUnits * aspectRatio;
+        hullNearDist         = 0.0f;
+        hullNearHalfW        = NATURAL_NEAR_HALF_WIDTH;
+    }
+
+    const float hullFarHalfH  = hullFarHalfW / aspectRatio;
+    const float hullNearHalfH = hullNearHalfW / aspectRatio;
+
+    // Build the SAME rotation matrix BeginOpengl produces (Ry(A1) * Rx(A0) * Rz(A2)),
+    // reusing the trig values computed for forward/up.
+    float rotationMatrix[3][4];
+    OrbitalFrustumMath::BuildOrbitalRotationMatrix(angleTrig, rotationMatrix);
+
+    vec3_t viewPts[8];
+    Vector(-hullNearHalfW, hullNearHalfH, -hullNearDist, viewPts[0]);
+    Vector(hullNearHalfW, hullNearHalfH, -hullNearDist, viewPts[1]);
+    Vector(hullNearHalfW, -hullNearHalfH, -hullNearDist, viewPts[2]);
+    Vector(-hullNearHalfW, -hullNearHalfH, -hullNearDist, viewPts[3]);
+    Vector(-hullFarHalfW, hullFarHalfH, -hullFarDist, viewPts[4]);
+    Vector(hullFarHalfW, hullFarHalfH, -hullFarDist, viewPts[5]);
+    Vector(hullFarHalfW, -hullFarHalfH, -hullFarDist, viewPts[6]);
+    Vector(-hullFarHalfW, -hullFarHalfH, -hullFarDist, viewPts[7]);
+
+    float hullX[8];
+    float hullY[8];
+    for (int i = 0; i < 8; i++)
+    {
+        vec3_t world;
+        VectorIRotate(viewPts[i], rotationMatrix, world);
+        VectorAdd(world, m_State.Position, world);
+        hullX[i] = world[0] * 0.01f;
+        hullY[i] = world[1] * 0.01f;
+    }
+    m_Frustum.SetCustom2DHull(hullX, hullY, 8);
+}
+
+void OrbitalCamera::UpdateFrustum()
+{
+#ifdef _EDITOR
+    // Scaffolding: the Orbital override is wired but has no sliders at present,
+    // so this is a no-op until a future pass adds Orbital-specific tuning.
+    if (DevEditor_IsCameraOverrideEnabled("Orbital"))
+        DevEditor_ApplyCameraOverride("Orbital", &m_Config);
+#endif
+
+    // Derive forward and up vectors from m_State.Angle to match the OpenGL view setup.
+    // BeginOpengl() applies: glRotatef(A1, Y) * glRotatef(A0, X) * glRotatef(A2, Z).
+    const OrbitalFrustumMath::OrbitalAngleTrig angleTrig =
+        OrbitalFrustumMath::ComputeOrbitalAngleTrig(m_State.Angle);
+    vec3_t forward;
+    vec3_t up;
+    OrbitalFrustumMath::ComputeOrbitalViewBasis(angleTrig, forward, up);
+
+    const float aspectRatio               = ComputeViewportAspectRatio();
+    const float effectiveFarPlane         = m_Config.farPlane;
+    const float effectiveTerrainCullRange = m_Config.terrainCullRange;
+    const float verticalFovDeg            = m_State.FOV;
+
+    // Skip BuildFromCamera's 2D hull calculation because UpdateCustom2DHull overwrites it immediately.
+    m_Frustum.BuildFromCamera(m_State.Position, forward, up, verticalFovDeg, aspectRatio, m_Config.nearPlane,
+                              effectiveFarPlane, effectiveTerrainCullRange, /*build2DHull=*/false);
+
+    UpdateCustom2DHull(angleTrig, verticalFovDeg, aspectRatio, effectiveTerrainCullRange);
+    m_FrustumCache.Store(BuildFrustumCacheInput(aspectRatio));
 }

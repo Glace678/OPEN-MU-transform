@@ -311,10 +311,9 @@ bool DefaultCamera::Update()
     // We should only update frustum and skip position/angle calculations
     if (SceneFlag == LOG_IN_SCENE && !CCameraMove::GetInstancePtr()->IsTourMode())
     {
-        // LoginScene WALK_PATHS animation is active
-        // g_Camera is updated by LoginScene::MoveCamera() -> MoveCharacterCamera()
-        // Always update frustum since camera is moving every frame
-        UpdateFrustum();
+        // LoginScene WALK_PATHS animation updates g_Camera via MoveCamera()
+        if (m_bUpdateFrustumEnabled)
+            UpdateFrustum();
         return false;  // Camera not locked
     }
 
@@ -375,9 +374,9 @@ bool DefaultCamera::Update()
 
     UpdateCameraDistance();
 
-    // Phase 5 fix: Update frustum only when camera state actually changes
+    // Phase 5 fix: Update frustum only when enabled and camera state actually changes
     // This avoids expensive frustum rebuild every frame (20-25% performance gain)
-    if (NeedsFrustumUpdate())
+    if (m_bUpdateFrustumEnabled && NeedsFrustumUpdate())
     {
         UpdateFrustum();
     }

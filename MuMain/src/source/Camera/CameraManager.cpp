@@ -119,10 +119,9 @@ void CameraManager::UpdateSpectatedCamera()
     if (m_Spectated.HasData)
         RestoreSpectatedToGlobal();
 
+    // Rely on Update() and each camera's frustum dirty cache rather than forcing
+    // a redundant rebuild every frame.
     m_pSpectatedCamera->Update();
-
-    // Force frustum rebuild on spectated camera (bypasses NeedsFrustumUpdate optimization)
-    m_pSpectatedCamera->SetConfig(m_pSpectatedCamera->GetConfig());
 
     // Save spectated camera's computed state for next frame
     SaveGlobalToSpectated();

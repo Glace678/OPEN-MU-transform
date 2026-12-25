@@ -3,6 +3,7 @@
 #include "ICamera.h"
 #include "CameraState.h"
 #include "DefaultCamera.h"
+#include "OrbitalFrustumMath.h"
 #include "Engine/Object/CullingConstants.h"
 #include <memory>
 
@@ -72,8 +73,9 @@ private:
     std::unique_ptr<DefaultCamera> m_pDefaultCamera;  // Internal default camera for base calculation
 
     // Phase 1: Configuration and frustum
-    CameraConfig m_Config;
-    Frustum      m_Frustum;
+    CameraConfig                           m_Config;
+    Frustum                                m_Frustum;
+    OrbitalFrustumMath::OrbitalFrustumCache m_FrustumCache;
 
     // Orbital parameters
     vec3_t m_InitialCameraOffset;  // Saved offset from character on first frame
@@ -119,11 +121,18 @@ private:
     } m_Input;
 
     // Helper methods
-    void HandleInput();
-    void UpdateTarget();
-    void ComputeCameraTransform();
-    void UpdateFrustum();        // Phase 1: Rebuild frustum from current state
-    void UpdateConfigForView();  // Phase 1: Adjust config based on zoom level and pitch
+    void  HandleInput();
+    void  UpdateTarget();
+    void  ComputeCameraTransform();
+    void  UpdateFrustum();        // Phase 1: Rebuild frustum from current state
+    void  UpdateFrustumIfDirty();
+    bool  NeedsFrustumUpdate() const;
+    void  InvalidateFrustumCache();
+    float ComputeViewportAspectRatio() const;
+    OrbitalFrustumMath::OrbitalFrustumCacheInput BuildFrustumCacheInput(float aspectRatio) const;
+    void  UpdateCustom2DHull(const OrbitalFrustumMath::OrbitalAngleTrig& angleTrig, float verticalFovDeg,
+                             float aspectRatio, float terrainCullRangeUnits);
+    void  UpdateConfigForView();  // Phase 1: Adjust config based on zoom level and pitch
 
     // OnActivate / ResetForScene helpers
     void LoadConfigForScene(EGameScene scene);
