@@ -6,6 +6,7 @@
 #include "Engine/Object/ZzzCharacter.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "Render/Effects/EffectLimits.h"
+#include "Render/Effects/EffectPreferences.h"
 #include "Render/Effects/ZzzEffect.h"
 #include "Render/Models/ZzzBMD.h"
 #include "UI/NewUI/Options/NewUIOptionWindow.h"
@@ -332,6 +333,9 @@ int main()
     CharacterMachine = characterMachine.get();
     Hero->Object.Initialize();
     Hero->Object.Live = true;
+
+    // Warm up lazy CNewUISystem / CNewUIOptionWindow singletons outside allocation-counted regions.
+    (void)Render::Effects::EffectsEnabled();
 
     SyntheticMountRig rig;
     const bool        passed = VerifyDarkHorseNoWraparound(rig.model) && VerifyEarthQuakeCadenceAndRadius(rig.model) &&
