@@ -1,5 +1,7 @@
 #include <doctest.h>
 
+#include <cmath>
+
 #include "Core/Input/GamepadMapper.h"
 #include "Core/Platform/LegacyGeometry.h"
 
@@ -290,4 +292,69 @@ TEST_CASE("Configured trigger dead zone affects digital trigger bindings")
     snapshot.leftTrigger = 0.8f;
     auto aboveThreshold  = mapper.Update(snapshot, InputContext::UserInterface, 0.016, 640.0f, 480.0f, true);
     CHECK(aboveThreshold.actions[static_cast<std::size_t>(InputAction::Confirm)].pressed);
+}
+
+TEST_CASE("Neutral gate respects configured stick dead zone on startup and after reset")
+{
+    GamepadSettings settings;
+    settings.stickDeadZone = 0.35f;
+    GamepadMapper mapper(settings);
+
+    GamepadSnapshot snapshot;
+    snapshot.connected = true;
+    snapshot.leftX     = 0.30f;
+
+    const auto initialNeutral = mapper.Update(snapshot, InputContext::UserInterface, 0.0, 640.0f, 480.0f, true);
+    CHECK_FALSE(initialNeutral.pointer.leftDown);
+
+    snapshot.buttons[Index(GamepadButton::South)] = true;
+    const auto afterStartup = mapper.Update(snapshot, InputContext::UserInterface, 0.016, 640.0f, 480.0f, true);
+    CHECK(afterStartup.pointer.leftPressed);
+    CHECK(afterStartup.pointer.leftDown);
+
+    mapper.Reset(100.0f, 100.0f);
+    snapshot.buttons[Index(GamepadButton::South)] = false;
+    mapper.Update(snapshot, InputContext::UserInterface, 0.016, 640.0f, 480.0f, true);
+
+    snapshot.buttons[Index(GamepadButton::South)] = true;
+    const auto afterReset = mapper.Update(snapshot, InputContext::UserInterface, 0.016, 640.0f, 480.0f, true);
+    CHECK(afterReset.pointer.leftPressed);
+    CHECK(afterReset.pointer.leftDown);
+
+    mapper.Reset(100.0f, 100.0f);
+    snapshot.buttons[Index(GamepadButton::South)] = false;
+    snapshot.leftX                                = 0.60f;
+    mapper.Update(snapshot, InputContext::UserInterface, 0.016, 640.0f, 480.0f, true);
+
+    snapshot.buttons[Index(GamepadButton::South)] = true;
+    const auto deflectedBlocked = mapper.Update(snapshot, InputContext::UserInterface, 0.016, 640.0f, 480.0f, true);
+    CHECK_FALSE(deflectedBlocked.pointer.leftPressed);
+    CHECK_FALSE(deflectedBlocked.pointer.leftDown);
+}
+
+TEST_CASE("GamepadMapper clamps out-of-range stick dead zone to finite output")
+{
+    GamepadSettings settings;
+    settings.stickDeadZone = 1.0f;
+    GamepadMapper mapper(settings);
+
+    GamepadSnapshot snapshot;
+    snapshot.connected = true;
+    mapper.Update(snapshot, InputContext::World, 0.0, 640.0f, 480.0f, true);
+
+    snapshot.leftX  = 1.0f;
+    snapshot.leftY  = -0.97f;
+    const auto full = mapper.Update(snapshot, InputContext::World, 0.016, 640.0f, 480.0f, true);
+    CHECK(std::isfinite(full.moveX));
+    CHECK(std::isfinite(full.moveY));
+    CHECK(full.moveX == doctest::Approx(1.0f));
+    CHECK(full.moveY == doctest::Approx(-0.4f));
+
+    settings.stickDeadZone = 1.5f;
+    mapper.SetSettings(settings);
+    const auto over = mapper.Update(snapshot, InputContext::World, 0.016, 640.0f, 480.0f, true);
+    CHECK(std::isfinite(over.moveX));
+    CHECK(std::isfinite(over.moveY));
+    CHECK(over.moveX == doctest::Approx(1.0f));
+    CHECK(over.moveY == doctest::Approx(-0.4f));
 }
