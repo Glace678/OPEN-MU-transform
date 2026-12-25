@@ -251,5 +251,5 @@ if __name__ == '__main__':
     raw,buf = open_slide()
     print(f'  {"slide":14s} {"OK " if encode_slide(buf)==raw else "FAIL"} {len(raw)}')
     # questwords
-    qw,sz = read_questwords(f'{CHS}\\QuestWords_chs.bmd')
+    qw,sz = read_questwords(os.path.join(CHS, 'QuestWords_chs.bmd'))
     print(f'  {"questwords":14s} records={len(qw)} bytes={sz}')

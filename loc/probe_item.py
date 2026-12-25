@@ -3,7 +3,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import config
 import bmd
-f = bmd.FixedFile(os.path.join(config.SERVER.chs, 'item_chs.bmd'), 84, 8192, key=0xE2F1)
+f = bmd.FixedFile(_os.path.join(config.SERVER.chs, 'item_chs.bmd'), 84, 8192, key=0xE2F1)
 maxlen = 0; maxname = ''; n_twohand = 0; n_nonempty = 0; name_over29 = 0
 off30 = set()
 for i, r in enumerate(f.recs):
