@@ -67,8 +67,15 @@ bool CameraManager::Update()
     // Auto-reset to DefaultCamera when leaving MainScene
     // Orbital camera is MainScene-only; if the scene changed, switch back
     extern EGameScene SceneFlag;
-    if (SceneFlag != MAIN_SCENE && m_CurrentMode != CameraMode::Default)
-        SetCameraMode(CameraMode::Default);
+    if (SceneFlag != MAIN_SCENE)
+    {
+        if (m_CurrentMode != CameraMode::Default)
+            SetCameraMode(CameraMode::Default);
+#ifdef _EDITOR
+        if (m_pFreeFlyCamera)
+            m_pFreeFlyCamera->Reset();
+#endif
+    }
 
 #ifdef _EDITOR
     if (m_pSpectatedCamera && m_CurrentMode == CameraMode::FreeFly)
@@ -139,6 +146,9 @@ void CameraManager::UpdateSpectatedCamera()
 
 bool CameraManager::SetCameraMode(CameraMode mode)
 {
+    if (!m_pActiveCamera && !m_pDefaultCamera)
+        Initialize();
+
     if (mode == m_CurrentMode)
         return false;
 

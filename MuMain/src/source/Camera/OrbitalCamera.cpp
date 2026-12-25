@@ -257,20 +257,19 @@ void OrbitalCamera::CalculateOrbitOriginForStaticScene(EGameScene scene, const C
     VectorNormalize(forward);
 
     // Ray from static camera to the character's Z plane
-    float targetZ = m_Target[2];
-    float t       = (targetZ - staticCameraPos[2]) / forward[2];
-
-    vec3_t orbitOrigin;
-    if (t > 0.0f && t < ORBIT_ORIGIN_MAX_T)
+    constexpr float MIN_RAY_Z_COMPONENT = 1e-6f;
+    float           targetZ             = m_Target[2];
+    vec3_t          orbitOrigin;
+    VectorCopy(m_Target, orbitOrigin);
+    if (fabsf(forward[2]) > MIN_RAY_Z_COMPONENT)
     {
-        orbitOrigin[0] = staticCameraPos[0] + t * forward[0];
-        orbitOrigin[1] = staticCameraPos[1] + t * forward[1];
-        orbitOrigin[2] = targetZ;
-    }
-    else
-    {
-        // Fallback: character position
-        VectorCopy(m_Target, orbitOrigin);
+        float rayDistance = (targetZ - staticCameraPos[2]) / forward[2];
+        if (rayDistance > 0.0f && rayDistance < ORBIT_ORIGIN_MAX_T)
+        {
+            orbitOrigin[0] = staticCameraPos[0] + rayDistance * forward[0];
+            orbitOrigin[1] = staticCameraPos[1] + rayDistance * forward[1];
+            orbitOrigin[2] = targetZ;
+        }
     }
 
     // Inherit the previous camera pose, but orbit around the calculated origin
@@ -300,19 +299,18 @@ void OrbitalCamera::CalculateLookAtPoint(EGameScene scene, vec3_t outLookAt) con
     vec3_t forward = {Matrix[1][0], Matrix[1][1], Matrix[1][2]};
     VectorNormalize(forward);
 
-    float targetZ = m_Target[2];
-    float t       = (targetZ - m_State.Position[2]) / forward[2];
+    constexpr float MIN_RAY_Z_COMPONENT = 1e-6f;
+    float           targetZ             = m_Target[2];
+    VectorCopy(m_Target, outLookAt);
+    if (fabsf(forward[2]) <= MIN_RAY_Z_COMPONENT)
+        return;
 
-    if (t > 0.0f && t < LOOKAT_MAX_T)
+    float rayDistance = (targetZ - m_State.Position[2]) / forward[2];
+    if (rayDistance > 0.0f && rayDistance < LOOKAT_MAX_T)
     {
-        outLookAt[0] = m_State.Position[0] + t * forward[0];
-        outLookAt[1] = m_State.Position[1] + t * forward[1];
+        outLookAt[0] = m_State.Position[0] + rayDistance * forward[0];
+        outLookAt[1] = m_State.Position[1] + rayDistance * forward[1];
         outLookAt[2] = targetZ;
-    }
-    else
-    {
-        // Fallback: Hero position
-        VectorCopy(m_Target, outLookAt);
     }
 }
 
@@ -384,7 +382,8 @@ bool OrbitalCamera::Update()
         ResetForScene(SceneFlag);
     }
 
-    HandleInput();
+    if (!m_bJustActivated)
+        HandleInput();
 
     UpdateTarget();
 

@@ -114,6 +114,7 @@ add_subdirectory(ui)
 add_subdirectory(gamelogic)
 add_subdirectory(render)
 add_subdirectory(boids_step)
+add_subdirectory(camera)
 add_subdirectory(cloth_step)
 
 if(MINGW AND EXISTS "${MINGW_WINPTHREAD_DLL}")

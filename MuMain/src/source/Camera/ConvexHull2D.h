@@ -39,6 +39,14 @@ inline void SortPoints2D(Point2D* pts, int count)
 // CW if their downstream test (e.g. TestFrustrum2D) expects that winding.
 inline int ConvexHullCCW(const Point2D* sortedPts, int numPts, Point2D* outHull, int hullCapacity)
 {
+    if (!sortedPts || !outHull || hullCapacity <= 0 || numPts <= 0)
+        return 0;
+    if (numPts == 1)
+    {
+        outHull[0] = sortedPts[0];
+        return 1;
+    }
+
     int k = 0;
 
     // Lower hull
