@@ -43,9 +43,6 @@ void PlaceFooterSprite(CSprite& sprite, const UI::CharacterSelection::FooterRect
     sprite.SetPosition(rect.x, rect.y);
 }
 
-// Scene was authored at 800x600; map to the 640x480 art canvas.
-constexpr float kCanvasS = (float)REFERENCE_WIDTH / 800.0f;
-
 template <typename Predicate> bool AnyCharacter(Predicate&& predicate)
 {
     return std::any_of(CharactersClient, CharactersClient + kCharacterSlotCount, std::forward<Predicate>(predicate));
@@ -79,12 +76,10 @@ void RenderAccountBlockMessage()
 {
     g_pRenderText->SetTextColor(0, 0, 0, 255);
     g_pRenderText->SetBgColor(255, 255, 0, 128);
-    const int msgX       = int(kAccountBlockMsgX * kCanvasS);
-    const int primaryY   = int(kAccountBlockPrimaryY * kCanvasS);
-    const int secondaryY = int(kAccountBlockSecondaryY * kCanvasS);
-    g_pRenderText->RenderText(msgX, primaryY, I18N::Game::ThisAccountIsItemBlocked, 0, 0, RT3_WRITE_CENTER);
-    g_pRenderText->RenderText(msgX, secondaryY, I18N::Game::PleaseCheckOnHttpMuonlineWebzenComSite, 0, 0,
+    g_pRenderText->RenderText(kAccountBlockMsgX, kAccountBlockPrimaryY, I18N::Game::ThisAccountIsItemBlocked, 0, 0,
                               RT3_WRITE_CENTER);
+    g_pRenderText->RenderText(kAccountBlockMsgX, kAccountBlockSecondaryY,
+                              I18N::Game::PleaseCheckOnHttpMuonlineWebzenComSite, 0, 0, RT3_WRITE_CENTER);
 }
 }
 
@@ -157,6 +152,7 @@ bool CCharSelMainWin::CursorInWin(int nArea)
 
 void CCharSelMainWin::UpdateDisplay()
 {
+    m_bAccountBlockItem = HasAccountBlockedCharacter();
     m_aBtn[CSMW_BTN_CREATE].SetEnable(HasEmptyCharacterSlot());
 
     const bool hasSelection = (SelectedHero > -1);
