@@ -148,6 +148,12 @@ if(NOT WIN32)
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
     )
+    mu_add_test(
+        NAME core_win_user_messagebox_tests
+        SOURCES WinUserMessageBoxTests.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinUser.cpp
+        LINK_LIBS SDL3::SDL3
+    )
 endif()
 
 find_package(Threads REQUIRED)
