@@ -47,3 +47,23 @@ mu_add_test(
 target_compile_definitions(editor_safety_tests PRIVATE _EDITOR MU_EDITOR_IO_TEST_HOOKS)
 target_include_directories(editor_safety_tests BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/stubs")
+
+set(MU_COMMON_DATA_SAVER_TEST_SOURCES
+    CommonDataSaverTests.cpp
+    "${CMAKE_SOURCE_DIR}/src/source/Data/DataHandler/CommonDataSaver.cpp"
+)
+if(NOT WIN32)
+    list(APPEND MU_COMMON_DATA_SAVER_TEST_SOURCES
+        "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp"
+        "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp"
+    )
+endif()
+
+mu_add_test(
+    NAME editor_common_data_saver_tests
+    SOURCES ${MU_COMMON_DATA_SAVER_TEST_SOURCES}
+)
+target_include_directories(editor_common_data_saver_tests BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/common_data_saver_stubs"
+)
+target_compile_definitions(editor_common_data_saver_tests PRIVATE _EDITOR)

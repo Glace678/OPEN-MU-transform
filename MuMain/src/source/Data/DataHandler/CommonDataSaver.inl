@@ -10,19 +10,30 @@
 #include <sstream>
 #include <vector>
 
+namespace Data::EditorSave
+{
+OriginalRecords ReadVerifiedOriginalRecords(const wchar_t* fileName, std::size_t recordSize, std::size_t itemCount,
+                                            std::size_t legacyRecordSize,
+                                            const std::function<DWORD(BYTE*, std::size_t)>& generateChecksum);
+}
+
 template <typename TRuntime, typename TFile>
 std::unique_ptr<TRuntime[]>
 LoadOriginalDataForComparison(const typename CommonDataSaver::SaveConfig<TRuntime, TFile>& config,
                               size_t fileStructSize, size_t itemCount)
 {
-    auto originalData = std::make_unique<TRuntime[]>(itemCount);
-    memset(originalData.get(), 0, sizeof(TRuntime) * itemCount);
-
     const auto legacyRecordSize = config.convertFromFileLegacy ? config.legacyFileStructSize : 0;
-    const auto source = Data::EditorSave::ReadOriginalRecords(
-        config.fileName, fileStructSize, itemCount, legacyRecordSize);
+    const auto source           = Data::EditorSave::ReadVerifiedOriginalRecords(
+        config.fileName, fileStructSize, itemCount, legacyRecordSize, config.generateChecksum);
     if (!source.bytes)
-        return originalData;
+        return nullptr;
+
+    auto originalData = std::make_unique<TRuntime[]>(itemCount);
+    if (itemCount > 0)
+    {
+        memset(originalData.get(), 0, sizeof(TRuntime) * itemCount);
+    }
+
     const auto actualStructSize = source.recordSize;
 
     if (config.decryptBuffer)
@@ -124,8 +135,11 @@ bool WriteBufferToFile(const typename CommonDataSaver::SaveConfig<TRuntime, TFil
         checksum = config.generateChecksum(buffer, bufferSize);
     }
 
-    // Create backup
-    CommonDataSaver::CreateBackup(config.fileName);
+    // Create backup before truncating the target file
+    if (!CommonDataSaver::CreateBackup(config.fileName))
+    {
+        return false;
+    }
 
     // Open file for writing
     FILE* fp = _wfopen(config.fileName, L"wb");

@@ -9,14 +9,125 @@
 
 #include "CommonDataSaver.h"
 #include <climits>  // INT_MAX (pulled in transitively by MSVC headers, not libstdc++)
+#include <limits>
 #include <memory>
 
 #include "UI/Console/MuEditorConsoleUI.h"
 #include "Core/Utilities/StringUtils.h"
 
-Data::EditorSave::OriginalRecords Data::EditorSave::ReadOriginalRecords(const wchar_t* fileName,
-    std::size_t fileStructSize, std::size_t itemCount, std::size_t legacyRecordSize)
+namespace
 {
+struct RecordLayout
+{
+    std::size_t recordSize   = 0;
+    std::size_t recordBytes  = 0;
+    bool        isLegacy     = false;
+    bool        hasChecksum  = false;
+};
+
+bool ComputeExpectedSizes(std::size_t recordSize, std::size_t itemCount, std::size_t& outNoChecksum,
+                          std::size_t& outWithChecksum)
+{
+    if (itemCount > 0 && recordSize > (std::numeric_limits<std::size_t>::max() - sizeof(DWORD)) / itemCount)
+        return false;
+
+    outNoChecksum   = recordSize * itemCount;
+    outWithChecksum = outNoChecksum + sizeof(DWORD);
+    return true;
+}
+
+bool ResolveRecordLayout(std::size_t fileSize, std::size_t fileStructSize, std::size_t itemCount,
+                         std::size_t legacyRecordSize, RecordLayout& outLayout)
+{
+    std::size_t expectedSizeNoChecksum   = 0;
+    std::size_t expectedSizeWithChecksum = 0;
+    if (!ComputeExpectedSizes(fileStructSize, itemCount, expectedSizeNoChecksum, expectedSizeWithChecksum))
+        return false;
+
+    bool        isLegacyFormat   = false;
+    std::size_t actualStructSize = fileStructSize;
+    std::size_t expectedNoSum    = expectedSizeNoChecksum;
+    std::size_t expectedWithSum  = expectedSizeWithChecksum;
+
+    if (legacyRecordSize > 0)
+    {
+        std::size_t legacyNoSum   = 0;
+        std::size_t legacyWithSum = 0;
+        if (ComputeExpectedSizes(legacyRecordSize, itemCount, legacyNoSum, legacyWithSum) &&
+            (fileSize == legacyNoSum || fileSize == legacyWithSum))
+        {
+            isLegacyFormat   = true;
+            actualStructSize = legacyRecordSize;
+            expectedNoSum    = legacyNoSum;
+            expectedWithSum  = legacyWithSum;
+#ifdef _DEBUG
+            OutputDebugStringW(L"[LoadOriginalData] Legacy format detected\n");
+#endif
+        }
+    }
+
+#ifdef _DEBUG
+    wchar_t debugMsg[256];
+    swprintf_s(debugMsg, L"[LoadOriginalData] FileSize=%zu, NewFormat=%zu/%zu, Legacy=%ls, ActualStructSize=%zu\n",
+               fileSize, expectedSizeNoChecksum, expectedSizeWithChecksum, isLegacyFormat ? L"YES" : L"NO",
+               actualStructSize);
+    OutputDebugStringW(debugMsg);
+#endif
+
+    if (fileSize != expectedNoSum && fileSize != expectedWithSum)
+    {
+#ifdef _DEBUG
+        OutputDebugStringW(L"[LoadOriginalData] File size mismatch - unknown format, skipping comparison\n");
+#endif
+        return false;
+    }
+
+    outLayout.recordSize  = actualStructSize;
+    outLayout.recordBytes = expectedNoSum;
+    outLayout.isLegacy    = isLegacyFormat;
+    outLayout.hasChecksum = (fileSize == expectedWithSum);
+    return true;
+}
+
+bool ParseBackupNumber(const std::wstring& candidate, const std::wstring& prefix, int& outNumber)
+{
+    std::size_t i         = prefix.size();
+    int         n         = 0;
+    bool        hasDigits = false;
+
+    while (i < candidate.size())
+    {
+        const wchar_t ch = candidate[i];
+        if (ch < L'0' || ch > L'9')
+            break;
+
+        hasDigits       = true;
+        const int digit = static_cast<int>(ch - L'0');
+        if (n > (INT_MAX - digit) / 10)
+        {
+            outNumber = INT_MAX;
+            return true;
+        }
+
+        n = (n * 10) + digit;
+        ++i;
+    }
+
+    if (!hasDigits)
+        return false;
+
+    outNumber = n;
+    return true;
+}
+}  // namespace
+
+Data::EditorSave::OriginalRecords Data::EditorSave::ReadVerifiedOriginalRecords(
+    const wchar_t* fileName, std::size_t fileStructSize, std::size_t itemCount, std::size_t legacyRecordSize,
+    const std::function<DWORD(BYTE*, std::size_t)>& generateChecksum)
+{
+    if (!fileName || !fileName[0])
+        return {};
+
     FILE* fpOrig = _wfopen(fileName, L"rb");
     if (!fpOrig)
     {
@@ -34,59 +145,64 @@ Data::EditorSave::OriginalRecords Data::EditorSave::ReadOriginalRecords(const wc
     OutputDebugStringW(L"\n");
 #endif
 
-    fseek(fpOrig, 0, SEEK_END);
-    long fileSize = ftell(fpOrig);
-    fseek(fpOrig, 0, SEEK_SET);
-
-    // Calculate expected size for new format
-    long expectedSizeNoChecksum   = (long)(fileStructSize * itemCount);
-    long expectedSizeWithChecksum = expectedSizeNoChecksum + sizeof(DWORD);
-
-    // Check if legacy format handler is available and file size matches legacy
-    bool   isLegacyFormat   = false;
-    size_t actualStructSize = fileStructSize;
-
-    if (legacyRecordSize > 0)
+    if (fseek(fpOrig, 0, SEEK_END) != 0)
     {
-        long expectedLegacySizeNoChecksum   = (long)(legacyRecordSize * itemCount);
-        long expectedLegacySizeWithChecksum = expectedLegacySizeNoChecksum + sizeof(DWORD);
-
-        if (fileSize == expectedLegacySizeNoChecksum || fileSize == expectedLegacySizeWithChecksum)
-        {
-            isLegacyFormat   = true;
-            actualStructSize = legacyRecordSize;
-#ifdef _DEBUG
-            OutputDebugStringW(L"[LoadOriginalData] Legacy format detected\n");
-#endif
-        }
-    }
-
-#ifdef _DEBUG
-    wchar_t debugMsg[256];
-    swprintf_s(debugMsg, L"[LoadOriginalData] FileSize=%ld, NewFormat=%ld/%ld, Legacy=%s, ActualStructSize=%zu\n",
-               fileSize, expectedSizeNoChecksum, expectedSizeWithChecksum, isLegacyFormat ? L"YES" : L"NO",
-               actualStructSize);
-    OutputDebugStringW(debugMsg);
-#endif
-
-    // Check if file size matches either format
-    long expectedNoChecksum   = (long)(actualStructSize * itemCount);
-    long expectedWithChecksum = expectedNoChecksum + sizeof(DWORD);
-
-    if (fileSize != expectedNoChecksum && fileSize != expectedWithChecksum)
-    {
-#ifdef _DEBUG
-        OutputDebugStringW(L"[LoadOriginalData] File size mismatch - unknown format, skipping comparison\n");
-#endif
         fclose(fpOrig);
         return {};
     }
 
-    auto records = std::make_unique<BYTE[]>(actualStructSize * itemCount);
-    fread(records.get(), actualStructSize * itemCount, 1, fpOrig);
+    const long rawFileSize = ftell(fpOrig);
+    if (rawFileSize < 0 || fseek(fpOrig, 0, SEEK_SET) != 0)
+    {
+        fclose(fpOrig);
+        return {};
+    }
+
+    RecordLayout layout;
+    if (!ResolveRecordLayout(static_cast<std::size_t>(rawFileSize), fileStructSize, itemCount, legacyRecordSize,
+                             layout))
+    {
+        fclose(fpOrig);
+        return {};
+    }
+
+    auto records = std::make_unique<BYTE[]>(layout.recordBytes);
+    if (layout.recordBytes > 0 && fread(records.get(), layout.recordBytes, 1, fpOrig) != 1)
+    {
+        fclose(fpOrig);
+        return {};
+    }
+
+    DWORD storedChecksum = 0;
+    if (layout.hasChecksum && fread(&storedChecksum, sizeof(DWORD), 1, fpOrig) != 1)
+    {
+        fclose(fpOrig);
+        return {};
+    }
+
     fclose(fpOrig);
 
-    return {std::move(records), actualStructSize, isLegacyFormat};
+    if (layout.hasChecksum && generateChecksum)
+    {
+        const DWORD computedChecksum = generateChecksum(records.get(), layout.recordBytes);
+        if (computedChecksum != storedChecksum)
+        {
+#ifdef _DEBUG
+            OutputDebugStringW(L"[LoadOriginalData] Checksum mismatch - rejecting baseline\n");
+#endif
+            return {};
+        }
+    }
+
+    return {std::move(records), layout.recordSize, layout.isLegacy};
+}
+
+Data::EditorSave::OriginalRecords Data::EditorSave::ReadOriginalRecords(const wchar_t* fileName,
+                                                                        std::size_t    fileStructSize,
+                                                                        std::size_t    itemCount,
+                                                                        std::size_t    legacyRecordSize)
+{
+    return ReadVerifiedOriginalRecords(fileName, fileStructSize, itemCount, legacyRecordSize, {});
 }
 
 void CommonDataSaver::SplitPath(const wchar_t* fileName, std::wstring& outDir, std::wstring& outBaseName)
@@ -265,7 +381,7 @@ int CommonDataSaver::GetNextBackupNumber(const wchar_t* fileName)
     if (hFind == INVALID_HANDLE_VALUE)
         return 1;
 
-    long long maxNum = 0;
+    int maxNum = 0;
 
     do
     {
@@ -275,27 +391,13 @@ int CommonDataSaver::GetNextBackupNumber(const wchar_t* fileName)
         if (!MatchesBackupPattern(fileName, fd))
             continue;
 
-        // Parse digits after "<base>_N" until first non-digit
+        // Parse digits after "<base>_N" until first non-digit, clamping to INT_MAX
         const std::wstring candidate = fd.cFileName;
         const std::wstring prefix    = base + L"_N";
 
-        size_t    i         = prefix.size();
-        long long n         = 0;
-        bool      hasDigits = false;
-
-        while (i < candidate.size())
-        {
-            const wchar_t ch = candidate[i];
-            if (ch < L'0' || ch > L'9')
-                break;
-
-            hasDigits = true;
-            n         = (n * 10) + (ch - L'0');
-            ++i;
-        }
-
-        if (hasDigits && n > maxNum)
-            maxNum = n;
+        int parsedNumber = 0;
+        if (ParseBackupNumber(candidate, prefix, parsedNumber) && parsedNumber > maxNum)
+            maxNum = parsedNumber;
 
     } while (FindNextFileW(hFind, &fd));
 
@@ -306,11 +408,10 @@ int CommonDataSaver::GetNextBackupNumber(const wchar_t* fileName)
     if (maxNum < 0)
         maxNum = 0;
 
-    // Clamp to int range if you want; otherwise keep long long internally.
-    if (maxNum >= (long long)INT_MAX)
+    if (maxNum >= INT_MAX)
         return INT_MAX;
 
-    return (int)(maxNum + 1);
+    return maxNum + 1;
 }
 
 bool CommonDataSaver::CreateBackup(const wchar_t* fileName)
