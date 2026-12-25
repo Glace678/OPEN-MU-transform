@@ -22,18 +22,8 @@ namespace Data::Config
 {
 constexpr const char* kConfigurationPathEnvironment = "MU_CONFIG_FILE";
 
-#ifdef _WIN32
 namespace
 {
-// The Win32 private-profile API parses the file in the system ANSI code
-// page. A UTF-8 BOM glued to the first section header makes that section
-// invisible; subsequent WritePrivateProfileStringW calls then append a
-// duplicate section at the end of the file, and reads silently return
-// the appended values (observed: UI locale switched to Japanese while
-// the data language kept loading "Eng" NPC names). Normalize the file
-// to BOM-free, single-section content before touching it so the legacy
-// API can only ever update keys in place. Content is byte-preserving
-// for comments and non-ASCII values.
 std::string AsciiLower(std::string value)
 {
     for (char& c : value)
@@ -51,6 +41,346 @@ std::string TrimAscii(std::string value)
         value.pop_back();
     return value;
 }
+
+std::string NarrowUtf8(const wchar_t* text)
+{
+    if (!text || !text[0])
+        return {};
+    const int length = static_cast<int>(std::wcslen(text));
+    const int size   = WideCharToMultiByte(CP_UTF8, 0, text, length, nullptr, 0, nullptr, nullptr);
+    if (size <= 0)
+        return {};
+    std::string out(static_cast<size_t>(size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text, length, out.data(), size, nullptr, nullptr);
+    return out;
+}
+
+std::wstring DecodeIniValue(const std::string& raw)
+{
+    if (raw.empty())
+        return {};
+
+    const int rawLength = static_cast<int>(raw.size());
+    UINT      codePage  = CP_UTF8;
+#ifdef _WIN32
+    DWORD flags = MB_ERR_INVALID_UTF8;
+#else
+    DWORD flags = 0;
+#endif
+    int wideLength = MultiByteToWideChar(codePage, flags, raw.data(), rawLength, nullptr, 0);
+#ifdef _WIN32
+    if (wideLength <= 0)
+    {
+        codePage   = CP_ACP;
+        flags      = 0;
+        wideLength = MultiByteToWideChar(codePage, flags, raw.data(), rawLength, nullptr, 0);
+    }
+#endif
+    if (wideLength <= 0)
+        return {};
+
+    std::wstring result(static_cast<size_t>(wideLength), L'\0');
+    if (MultiByteToWideChar(codePage, flags, raw.data(), rawLength, result.data(), wideLength) != wideLength)
+        return {};
+    return result;
+}
+
+struct IniSnapshot
+{
+    bool                                                      loaded = false;
+    std::map<std::string, std::map<std::string, std::string>> sections;
+};
+
+void ParseIniLine(const std::string& rawLine, IniSnapshot& snapshot, std::map<std::string, std::string>*& current)
+{
+    const std::string line = TrimAscii(rawLine);
+    if (line.empty() || line[0] == ';' || line[0] == '#')
+        return;
+
+    if (line.size() >= 2 && line.front() == '[' && line.back() == ']')
+    {
+        const std::string sectionName = AsciiLower(TrimAscii(line.substr(1, line.size() - 2)));
+        current                       = &snapshot.sections[sectionName];
+        return;
+    }
+
+    if (!current)
+        return;
+
+    const size_t equals = line.find('=');
+    if (equals == std::string::npos)
+        return;
+
+    const std::string keyLower = AsciiLower(TrimAscii(line.substr(0, equals)));
+    if (keyLower.empty())
+        return;
+
+    current->emplace(keyLower, TrimAscii(line.substr(equals + 1)));
+}
+
+IniSnapshot LoadIniSnapshot(const std::filesystem::path& path)
+{
+    IniSnapshot   snapshot;
+    std::ifstream input(path, std::ios::binary);
+    if (!input.is_open())
+        return snapshot;
+
+    std::string content((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    snapshot.loaded = true;
+
+    static constexpr char Utf8Bom[3] = {static_cast<char>(0xEF), static_cast<char>(0xBB), static_cast<char>(0xBF)};
+    size_t                pos        = (content.size() >= 3 && content.compare(0, 3, Utf8Bom, 3) == 0) ? 3 : 0;
+    std::map<std::string, std::string>* currentSection = nullptr;
+
+    while (pos < content.size())
+    {
+        const size_t newline = content.find('\n', pos);
+        const size_t end     = newline == std::string::npos ? content.size() : newline;
+        std::string  rawLine = content.substr(pos, end - pos);
+        pos                  = newline == std::string::npos ? content.size() : newline + 1;
+        if (!rawLine.empty() && rawLine.back() == '\r')
+            rawLine.pop_back();
+        ParseIniLine(rawLine, snapshot, currentSection);
+    }
+
+    return snapshot;
+}
+
+const std::string* SnapshotFindValue(const IniSnapshot& snapshot, const wchar_t* section, const wchar_t* key)
+{
+    if (!snapshot.loaded || !section || !key)
+        return nullptr;
+
+    const auto secIt = snapshot.sections.find(AsciiLower(NarrowUtf8(section)));
+    if (secIt == snapshot.sections.end())
+        return nullptr;
+
+    const auto keyIt = secIt->second.find(AsciiLower(NarrowUtf8(key)));
+    return keyIt == secIt->second.end() ? nullptr : &keyIt->second;
+}
+
+bool SnapshotHasSection(const IniSnapshot& snapshot, const wchar_t* section)
+{
+    if (!snapshot.loaded || !section)
+        return false;
+    return snapshot.sections.find(AsciiLower(NarrowUtf8(section))) != snapshot.sections.end();
+}
+
+int SnapshotReadInt(const IniSnapshot& snapshot, const wchar_t* section, const wchar_t* key, int defaultValue)
+{
+    const std::string* found = SnapshotFindValue(snapshot, section, key);
+    if (!found)
+        return defaultValue;
+    return static_cast<int>(std::strtol(found->c_str(), nullptr, 10));
+}
+
+bool SnapshotReadBool(const IniSnapshot& snapshot, const wchar_t* section, const wchar_t* key, bool defaultValue)
+{
+    return SnapshotReadInt(snapshot, section, key, defaultValue ? 1 : 0) != 0;
+}
+
+std::wstring DecodeUnquotedValue(const std::string& raw)
+{
+    if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
+        return DecodeIniValue(raw.substr(1, raw.size() - 2));
+    return DecodeIniValue(raw);
+}
+
+std::wstring SnapshotReadString(const IniSnapshot& snapshot, const wchar_t* section, const wchar_t* key,
+                                const std::wstring& defaultValue)
+{
+    const std::string* found = SnapshotFindValue(snapshot, section, key);
+    if (!found)
+        return defaultValue;
+    return DecodeUnquotedValue(*found);
+}
+
+bool ParseListEntryIndex(const std::string& key, const std::string& prefixLower, int count, int& indexOut)
+{
+    if (key.size() <= prefixLower.size() || key.compare(0, prefixLower.size(), prefixLower) != 0)
+        return false;
+
+    const std::string suffix = key.substr(prefixLower.size());
+    char*             endPtr = nullptr;
+    const long        parsed = std::strtol(suffix.c_str(), &endPtr, 10);
+    if (!endPtr || *endPtr != '\0' || parsed < 0 || parsed >= count)
+        return false;
+
+    indexOut = static_cast<int>(parsed);
+    return std::to_string(indexOut) == suffix;
+}
+
+std::vector<std::wstring> SnapshotReadStringList(const IniSnapshot& snapshot, const wchar_t* section,
+                                                 const wchar_t* keyPrefix)
+{
+    std::vector<std::wstring> result;
+    if (!snapshot.loaded || !section || !keyPrefix)
+        return result;
+
+    const auto secIt = snapshot.sections.find(AsciiLower(NarrowUtf8(section)));
+    if (secIt == snapshot.sections.end() || secIt->second.empty())
+        return result;
+
+    const int count = SnapshotReadInt(snapshot, section, (std::wstring(keyPrefix) + L"Count").c_str(), 0);
+    if (count <= 0)
+        return result;
+
+    const std::string           prefixLower = AsciiLower(NarrowUtf8(keyPrefix));
+    std::map<int, std::wstring> orderedEntries;
+    for (const auto& [entryKey, rawValue] : secIt->second)
+    {
+        int index = 0;
+        if (!ParseListEntryIndex(entryKey, prefixLower, count, index))
+            continue;
+        std::wstring value = DecodeUnquotedValue(rawValue);
+        if (!value.empty())
+            orderedEntries.emplace(index, std::move(value));
+    }
+
+    result.reserve(orderedEntries.size());
+    for (auto& [index, value] : orderedEntries)
+        result.push_back(std::move(value));
+    return result;
+}
+
+void LoadRenderSettings(const IniSnapshot& snapshot, Core::Time::FrameTimingSettings& frameTiming, int& renderLevel,
+                        bool& renderAllEffects)
+{
+    using namespace CfgSections;
+    using namespace CfgKeys;
+    using namespace CfgDefaults;
+
+    const std::wstring frameRateMode =
+        SnapshotReadString(snapshot, CfgSectionRender, CfgKeyFrameRateMode, CfgDefaultFrameRateMode);
+    if (frameRateMode == L"Fixed")
+        frameTiming.mode = Core::Time::FrameRateMode::Fixed;
+    else if (frameRateMode == L"FollowDisplay")
+        frameTiming.mode = Core::Time::FrameRateMode::FollowDisplay;
+    else
+        frameTiming.mode = Core::Time::FrameRateMode::DisplayMaximum;
+
+    const int frameRateMilliHz = SnapshotReadInt(snapshot, CfgSectionRender, CfgKeyFrameRateLimitMilliHz, 0);
+    frameTiming.fixedFrameRate =
+        frameRateMilliHz > 0
+            ? std::clamp(frameRateMilliHz / 1000.0, 30.0, 1000.0)
+            : std::clamp(SnapshotReadInt(snapshot, CfgSectionRender, CfgKeyFrameRateLimit, CfgDefaultFrameRateLimit),
+                         30, 1000);
+    frameTiming.backgroundFrameRate = std::clamp(
+        SnapshotReadInt(snapshot, CfgSectionRender, CfgKeyBackgroundFrameRate, CfgDefaultBackgroundFrameRate), 1, 240);
+    frameTiming.verticalSync = SnapshotReadBool(snapshot, CfgSectionRender, CfgKeyVSync, CfgDefaultVSync);
+    renderLevel = std::clamp(SnapshotReadInt(snapshot, CfgSectionRender, CfgKeyRenderLevel, CfgDefaultRenderLevel), 0,
+                             4);
+    renderAllEffects = SnapshotReadBool(snapshot, CfgSectionRender, CfgKeyRenderAllEffects, CfgDefaultRenderAllEffects);
+}
+
+void LoadInputSettings(const IniSnapshot& snapshot, Core::Input::GamepadSettings& gamepadSettings,
+                       bool& mobileLeftHanded)
+{
+    using namespace CfgSections;
+    using namespace CfgKeys;
+    using namespace CfgDefaults;
+
+    gamepadSettings.enabled = SnapshotReadBool(snapshot, CfgSectionInput, CfgKeyGamepadEnabled,
+                                               CfgDefaultGamepadEnabled);
+    gamepadSettings.stickDeadZone =
+        std::clamp(SnapshotReadInt(snapshot, CfgSectionInput, CfgKeyStickDeadZonePercent,
+                                   CfgDefaultStickDeadZonePercent),
+                   0, 95) /
+        100.0f;
+    gamepadSettings.triggerDeadZone =
+        std::clamp(SnapshotReadInt(snapshot, CfgSectionInput, CfgKeyTriggerDeadZonePercent,
+                                   CfgDefaultTriggerDeadZonePercent),
+                   0, 95) /
+        100.0f;
+    gamepadSettings.pointerSpeed = static_cast<float>(
+        std::clamp(SnapshotReadInt(snapshot, CfgSectionInput, CfgKeyPointerSpeed, CfgDefaultPointerSpeed), 100, 2000));
+    gamepadSettings.invertPointerY =
+        SnapshotReadBool(snapshot, CfgSectionInput, CfgKeyInvertPointerY, CfgDefaultInvertPointerY);
+    mobileLeftHanded = SnapshotReadString(snapshot, CfgSectionInput, CfgKeyHandedness, CfgDefaultHandedness) == L"left";
+
+    const Core::Input::GamepadBindings defaultBindings = Core::Input::DefaultGamepadBindings();
+    for (std::size_t i = 0; i < gamepadSettings.bindings.size(); ++i)
+    {
+        const auto         action = static_cast<Core::Input::RemappableGamepadAction>(i);
+        const std::wstring value  = SnapshotReadString(snapshot, CfgSectionInput,
+                                                       Core::Input::GamepadBindingConfigKey(action),
+                                                       Core::Input::GamepadControlConfigName(defaultBindings[i]));
+        gamepadSettings.bindings[i] = Core::Input::ParseGamepadControl(value).value_or(defaultBindings[i]);
+    }
+    Core::Input::NormalizeGamepadBindings(gamepadSettings.bindings);
+}
+
+void LoadHapticSettings(const IniSnapshot& snapshot, Core::Haptics::HapticSettings& hapticSettings)
+{
+    using namespace CfgSections;
+    using namespace CfgKeys;
+    using namespace CfgDefaults;
+
+    hapticSettings.enabled = SnapshotReadBool(snapshot, CfgSectionHaptics, CfgKeyHapticsEnabled,
+                                              CfgDefaultHapticsEnabled);
+    hapticSettings.intensityPercent =
+        std::clamp(SnapshotReadInt(snapshot, CfgSectionHaptics, CfgKeyHapticsIntensity, CfgDefaultHapticsIntensity), 0,
+                   100);
+    hapticSettings.combatEnabled = SnapshotReadBool(snapshot, CfgSectionHaptics, CfgKeyHapticsCombat,
+                                                    CfgDefaultHapticsCombat);
+    hapticSettings.uiEnabled = SnapshotReadBool(snapshot, CfgSectionHaptics, CfgKeyHapticsUI, CfgDefaultHapticsUI);
+    hapticSettings.transactionEnabled =
+        SnapshotReadBool(snapshot, CfgSectionHaptics, CfgKeyHapticsTransaction, CfgDefaultHapticsTransaction);
+}
+
+void CleanObsoleteEntries(const IniSnapshot& snapshot, const std::filesystem::path& configPath)
+{
+    if (!snapshot.loaded)
+        return;
+
+    using namespace CfgSections;
+    struct ObsoleteKey
+    {
+        const wchar_t* section;
+        const wchar_t* key;
+    };
+    // Strip keys/sections we used to write but no longer use, so user config
+    // files don't accumulate orphans. Append one entry per retired key.
+    static constexpr ObsoleteKey kObsoleteKeys[] = {
+        {CfgSectionGraphics, L"RenderTextType"},
+        {CfgSectionGraphics, L"ColorDepth"},  // 16/32bpp toggle, dead since fullscreen uses GetDesktopBitsPerPel
+        {CfgSectionAudio, L"SoundEnabled"},   // replaced by SoundVolume==0
+        {CfgSectionAudio, L"MusicEnabled"},   // replaced by MusicVolume==0
+        {CfgSectionAudio, L"VolumeLevel"},    // legacy single-volume key
+        {CfgSectionLogin, L"Version"},        // launcher metadata, never read by client
+        {CfgSectionLogin, L"TestVersion"},    // launcher metadata, never read by client
+    };
+    static constexpr const wchar_t* kObsoleteSections[] = {
+        CfgSectionGraphics,  // empty after RenderTextType + ColorDepth removal
+        L"PARTITION",        // launcher metadata, never read by client
+    };
+
+    const std::wstring widePath = configPath.wstring();
+    for (const ObsoleteKey& entry : kObsoleteKeys)
+    {
+        if (SnapshotFindValue(snapshot, entry.section, entry.key) != nullptr)
+            WritePrivateProfileStringW(entry.section, entry.key, nullptr, widePath.c_str());
+    }
+    for (const wchar_t* section : kObsoleteSections)
+    {
+        if (SnapshotHasSection(snapshot, section))
+            WritePrivateProfileStringW(section, nullptr, nullptr, widePath.c_str());
+    }
+}
+}
+
+#ifdef _WIN32
+namespace
+{
+// The Win32 private-profile API parses the file in the system ANSI code
+// page. A UTF-8 BOM glued to the first section header makes that section
+// invisible; subsequent WritePrivateProfileStringW calls then append a
+// duplicate section at the end of the file, and reads silently return
+// the appended values (observed: UI locale switched to Japanese while
+// the data language kept loading "Eng" NPC names). Normalize the file
+// to BOM-free, single-section content before touching it so the legacy
+// API can only ever update keys in place. Content is byte-preserving
+// for comments and non-ASCII values.
 
 struct IniToken
 {
@@ -314,32 +644,22 @@ void GameConfig::Load()
     using namespace CfgSections;
     using namespace CfgKeys;
     using namespace CfgDefaults;
+    using namespace Data::Config;
 
-    m_windowWidth        = ReadInt(CfgSectionWindow, CfgKeyWidth, CfgDefaultWindowWidth);
-    m_windowHeight       = ReadInt(CfgSectionWindow, CfgKeyHeight, CfgDefaultWindowHeight);
-    m_windowMode         = ReadBool(CfgSectionWindow, CfgKeyWindowed, CfgDefaultWindowed);
-    m_soloBalanceEnabled = ReadBool(L"Game", L"SoloBalance", false);
+    const IniSnapshot snapshot = LoadIniSnapshot(m_configPath);
+
+    m_windowWidth        = SnapshotReadInt(snapshot, CfgSectionWindow, CfgKeyWidth, CfgDefaultWindowWidth);
+    m_windowHeight       = SnapshotReadInt(snapshot, CfgSectionWindow, CfgKeyHeight, CfgDefaultWindowHeight);
+    m_windowMode         = SnapshotReadBool(snapshot, CfgSectionWindow, CfgKeyWindowed, CfgDefaultWindowed);
+    m_soloBalanceEnabled = SnapshotReadBool(snapshot, L"Game", L"SoloBalance", false);
     if (const char* solo = std::getenv("MU_SOLO_BALANCE"))
         m_soloBalanceEnabled = std::strcmp(solo, "1") == 0;
 
-    const std::wstring frameRateMode = ReadString(CfgSectionRender, CfgKeyFrameRateMode, CfgDefaultFrameRateMode);
-    m_frameTimingSettings.mode       = frameRateMode == L"Fixed"           ? Core::Time::FrameRateMode::Fixed
-                                       : frameRateMode == L"FollowDisplay" ? Core::Time::FrameRateMode::FollowDisplay
-                                                                           : Core::Time::FrameRateMode::DisplayMaximum;
-    const int frameRateMilliHz       = ReadInt(CfgSectionRender, CfgKeyFrameRateLimitMilliHz, 0);
-    m_frameTimingSettings.fixedFrameRate =
-        frameRateMilliHz > 0
-            ? std::clamp(frameRateMilliHz / 1000.0, 30.0, 1000.0)
-            : std::clamp(ReadInt(CfgSectionRender, CfgKeyFrameRateLimit, CfgDefaultFrameRateLimit), 30, 1000);
-    m_frameTimingSettings.backgroundFrameRate =
-        std::clamp(ReadInt(CfgSectionRender, CfgKeyBackgroundFrameRate, CfgDefaultBackgroundFrameRate), 1, 240);
-    m_frameTimingSettings.verticalSync = ReadBool(CfgSectionRender, CfgKeyVSync, CfgDefaultVSync);
-    m_renderLevel      = std::clamp(ReadInt(CfgSectionRender, CfgKeyRenderLevel, CfgDefaultRenderLevel), 0, 4);
-    m_renderAllEffects = ReadBool(CfgSectionRender, CfgKeyRenderAllEffects, CfgDefaultRenderAllEffects);
+    LoadRenderSettings(snapshot, m_frameTimingSettings, m_renderLevel, m_renderAllEffects);
 
     // Migrate the historical Graphics/FPSLimit key without discarding the
     // user's value. The source key is removed only after the new keys exist.
-    const int legacyFrameRate = ReadInt(CfgSectionGraphics, L"FPSLimit", 0);
+    const int legacyFrameRate = SnapshotReadInt(snapshot, CfgSectionGraphics, L"FPSLimit", 0);
     if (legacyFrameRate > 0)
     {
         m_frameTimingSettings.mode           = Core::Time::FrameRateMode::Fixed;
@@ -351,72 +671,37 @@ void GameConfig::Load()
         RemoveObsoleteKey(CfgSectionGraphics, L"FPSLimit");
     }
 
-    m_gamepadSettings.enabled = ReadBool(CfgSectionInput, CfgKeyGamepadEnabled, CfgDefaultGamepadEnabled);
-    m_gamepadSettings.stickDeadZone =
-        std::clamp(ReadInt(CfgSectionInput, CfgKeyStickDeadZonePercent, CfgDefaultStickDeadZonePercent), 0, 95) /
-        100.0f;
-    m_gamepadSettings.triggerDeadZone =
-        std::clamp(ReadInt(CfgSectionInput, CfgKeyTriggerDeadZonePercent, CfgDefaultTriggerDeadZonePercent), 0, 95) /
-        100.0f;
-    m_gamepadSettings.pointerSpeed =
-        static_cast<float>(std::clamp(ReadInt(CfgSectionInput, CfgKeyPointerSpeed, CfgDefaultPointerSpeed), 100, 2000));
-    m_gamepadSettings.invertPointerY = ReadBool(CfgSectionInput, CfgKeyInvertPointerY, CfgDefaultInvertPointerY);
-    m_mobileLeftHanded               = ReadString(CfgSectionInput, CfgKeyHandedness, CfgDefaultHandedness) == L"left";
-    const Core::Input::GamepadBindings defaultBindings = Core::Input::DefaultGamepadBindings();
-    for (std::size_t i = 0; i < m_gamepadSettings.bindings.size(); ++i)
-    {
-        const auto         action     = static_cast<Core::Input::RemappableGamepadAction>(i);
-        const std::wstring value      = ReadString(CfgSectionInput, Core::Input::GamepadBindingConfigKey(action),
-                                                   Core::Input::GamepadControlConfigName(defaultBindings[i]));
-        m_gamepadSettings.bindings[i] = Core::Input::ParseGamepadControl(value).value_or(defaultBindings[i]);
-    }
-    Core::Input::NormalizeGamepadBindings(m_gamepadSettings.bindings);
+    LoadInputSettings(snapshot, m_gamepadSettings, m_mobileLeftHanded);
+    LoadHapticSettings(snapshot, m_hapticSettings);
 
-    m_hapticSettings.enabled = ReadBool(CfgSectionHaptics, CfgKeyHapticsEnabled, CfgDefaultHapticsEnabled);
-    m_hapticSettings.intensityPercent =
-        std::clamp(ReadInt(CfgSectionHaptics, CfgKeyHapticsIntensity, CfgDefaultHapticsIntensity), 0, 100);
-    m_hapticSettings.combatEnabled = ReadBool(CfgSectionHaptics, CfgKeyHapticsCombat, CfgDefaultHapticsCombat);
-    m_hapticSettings.uiEnabled     = ReadBool(CfgSectionHaptics, CfgKeyHapticsUI, CfgDefaultHapticsUI);
-    m_hapticSettings.transactionEnabled =
-        ReadBool(CfgSectionHaptics, CfgKeyHapticsTransaction, CfgDefaultHapticsTransaction);
+    m_soundVolume = SnapshotReadInt(snapshot, CfgSectionAudio, CfgKeySoundVolume, CfgDefaultSoundVolume);
+    m_musicVolume = SnapshotReadInt(snapshot, CfgSectionAudio, CfgKeyMusicVolume, CfgDefaultMusicVolume);
 
-    m_soundVolume = ReadInt(CfgSectionAudio, CfgKeySoundVolume, CfgDefaultSoundVolume);
-    m_musicVolume = ReadInt(CfgSectionAudio, CfgKeyMusicVolume, CfgDefaultMusicVolume);
+    m_rememberMe        = SnapshotReadBool(snapshot, CfgSectionLogin, CfgKeyRememberMe, CfgDefaultRememberMe);
+    m_savePassword      = SnapshotReadBool(snapshot, CfgSectionLogin, CfgKeySavePassword, CfgDefaultSavePassword);
+    m_languageSelection = SnapshotReadString(snapshot, CfgSectionLogin, CfgKeyLanguage, CfgDefaultLanguage);
+    m_encryptedUsername =
+        SnapshotReadString(snapshot, CfgSectionLogin, CfgKeyEncryptedUsername, CfgDefaultEncryptedUsername);
+    m_encryptedPassword =
+        SnapshotReadString(snapshot, CfgSectionLogin, CfgKeyEncryptedPassword, CfgDefaultEncryptedPassword);
 
-    m_rememberMe        = ReadBool(CfgSectionLogin, CfgKeyRememberMe, CfgDefaultRememberMe);
-    m_savePassword      = ReadBool(CfgSectionLogin, CfgKeySavePassword, CfgDefaultSavePassword);
-    m_languageSelection = ReadString(CfgSectionLogin, CfgKeyLanguage, CfgDefaultLanguage);
-    m_encryptedUsername = ReadString(CfgSectionLogin, CfgKeyEncryptedUsername, CfgDefaultEncryptedUsername);
-    m_encryptedPassword = ReadString(CfgSectionLogin, CfgKeyEncryptedPassword, CfgDefaultEncryptedPassword);
+    m_serverIP         = SnapshotReadString(snapshot, CfgSectionConnectionSettings, CfgKeyServerIP, CfgDefaultServerIP);
+    m_serverPort       = SnapshotReadInt(snapshot, CfgSectionConnectionSettings, CfgKeyServerPort, CfgDefaultServerPort);
+    m_accountPortalUrl = SnapshotReadString(snapshot, CfgSectionConnectionSettings, CfgKeyAccountPortalUrl, L"");
 
-    m_serverIP         = ReadString(CfgSectionConnectionSettings, CfgKeyServerIP, CfgDefaultServerIP);
-    m_serverPort       = ReadInt(CfgSectionConnectionSettings, CfgKeyServerPort, CfgDefaultServerPort);
-    m_accountPortalUrl = ReadString(CfgSectionConnectionSettings, CfgKeyAccountPortalUrl, L"");
+    m_chatCommandFavourites = SnapshotReadStringList(snapshot, L"ChatCommands", L"Favourite");
+    m_chatCommandTemplates  = SnapshotReadStringList(snapshot, L"ChatCommands", L"Template");
 
-    m_chatCommandFavourites = ReadStringList(L"ChatCommands", L"Favourite");
-    m_chatCommandTemplates  = ReadStringList(L"ChatCommands", L"Template");
+    m_uiLocale      = SnapshotReadString(snapshot, CfgSectionUI, CfgKeyUILocale, CfgDefaultUILocale);
+    SetUIFontSize(SnapshotReadInt(snapshot, CfgSectionUI, CfgKeyUIFontSize, 1));
+    m_fontSelection = SnapshotReadString(snapshot, CfgSectionUI, CfgKeyFont, CfgDefaultFont);
 
-    m_uiLocale      = ReadString(CfgSectionUI, CfgKeyUILocale, CfgDefaultUILocale);
-    SetUIFontSize(ReadInt(CfgSectionUI, CfgKeyUIFontSize, 1));
-    m_fontSelection = ReadString(CfgSectionUI, CfgKeyFont, CfgDefaultFont);
+    m_zoom = SnapshotReadInt(snapshot, CfgSectionCamera, CfgKeyZoom, CfgDefaultZoom);
 
-    m_zoom = ReadInt(CfgSectionCamera, CfgKeyZoom, CfgDefaultZoom);
+    m_tutorialCompleted =
+        SnapshotReadBool(snapshot, CfgSectionUI, CfgKeyTutorialCompleted, CfgDefaultTutorialCompleted);
 
-    m_tutorialCompleted = ReadBool(CfgSectionUI, CfgKeyTutorialCompleted, CfgDefaultTutorialCompleted);
-
-    // Strip keys/sections we used to write but no longer use, so user config
-    // files don't accumulate orphans. Append one line per retired key — no
-    // central registry of valid keys to keep in sync.
-    RemoveObsoleteKey(CfgSectionGraphics, L"RenderTextType");
-    RemoveObsoleteKey(CfgSectionGraphics,
-                      L"ColorDepth");  // 16/32bpp toggle, dead since fullscreen uses GetDesktopBitsPerPel
-    RemoveObsoleteKey(CfgSectionAudio, L"SoundEnabled");  // replaced by SoundVolume==0
-    RemoveObsoleteKey(CfgSectionAudio, L"MusicEnabled");  // replaced by MusicVolume==0
-    RemoveObsoleteKey(CfgSectionAudio, L"VolumeLevel");   // legacy single-volume key
-    RemoveObsoleteKey(CfgSectionLogin, L"Version");       // launcher metadata, never read by client
-    RemoveObsoleteKey(CfgSectionLogin, L"TestVersion");   // launcher metadata, never read by client
-    RemoveObsoleteSection(CfgSectionGraphics);            // empty after RenderTextType + ColorDepth removal
-    RemoveObsoleteSection(L"PARTITION");                  // launcher metadata, never read by client
+    CleanObsoleteEntries(snapshot, m_configPath);
 }
 
 void GameConfig::Save()
