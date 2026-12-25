@@ -88,7 +88,8 @@ static bool g_bShowFpsCounter = false;
 
 void SetShowDebugInfo(bool enabled)
 {
-    g_bShowDebugInfo = enabled;
+    g_bShowDebugInfo                = enabled;
+    FrameProfiler::g_TimersEnabled  = enabled;
     if (enabled)
         g_bShowFpsCounter = false;
 }
@@ -97,7 +98,10 @@ void SetShowFpsCounter(bool enabled)
 {
     g_bShowFpsCounter = enabled;
     if (enabled)
-        g_bShowDebugInfo = false;
+    {
+        g_bShowDebugInfo               = false;
+        FrameProfiler::g_TimersEnabled = false;
+    }
 }
 
 // GLP-01: independent of the two flags above -- $glstats can be shown alongside $details or

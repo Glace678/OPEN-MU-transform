@@ -6,6 +6,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 
 #include "CameraConstants.h"
 
@@ -18,9 +19,10 @@ inline float StepCustomCameraDistance(
 {
     constexpr float maxCustomDistance =
         static_cast<float>(CUSTOM_CAMERA_DISTANCE1);
-    const float clampedDistance =
-        std::clamp(currentDistance, 0.0f, maxCustomDistance);
-    if (animationFactor <= 0.0f)
+    const float clampedDistance = std::isfinite(currentDistance)
+        ? std::clamp(currentDistance, 0.0f, maxCustomDistance)
+        : 0.0f;
+    if (!std::isfinite(animationFactor) || animationFactor <= 0.0f)
     {
         return clampedDistance;
     }

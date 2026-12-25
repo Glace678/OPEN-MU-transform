@@ -7,7 +7,7 @@
 #include <thread>
 
 #if defined(_M_X64) || defined(_M_IX86) || defined(__x86_64__) || defined(__i386__)
-#include <immintrin.h>
+#include <emmintrin.h>
 #elif defined(_MSC_VER) && defined(_M_ARM64)
 #include <intrin.h>
 #endif
@@ -22,10 +22,10 @@ class SpinLock
     {
 #if defined(_M_X64) || defined(_M_IX86) || defined(__x86_64__) || defined(__i386__)
         _mm_pause();
-#elif defined(_M_ARM64)
+#elif defined(_MSC_VER) && defined(_M_ARM64)
         __yield();
 #elif defined(__aarch64__)
-        asm volatile("yield" ::: "memory");
+        __asm__ __volatile__("yield" ::: "memory");
 #endif
     }
 

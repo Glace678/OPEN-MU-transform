@@ -1,5 +1,9 @@
 #pragma once
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 // Minimal standalone stdafx.h shim providing the ZzzMathLib primitives used by Frustum.cpp.
 // Avoids OpenGL, SDL, and Windows SDK headers so unit tests run on headless Linux hosts.
 

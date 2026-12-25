@@ -16,3 +16,13 @@ mu_add_test(
     NAME test_camera_boundaries
     SOURCES test_camera_boundaries.cpp
 )
+
+mu_add_test(
+    NAME test_orbital_frustum_cache
+    SOURCES
+        test_orbital_frustum_cache.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/Camera/Frustum.cpp"
+)
+target_include_directories(test_orbital_frustum_cache BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/shims"
+)

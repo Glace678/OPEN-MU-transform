@@ -229,21 +229,8 @@ void CConsoleWindow::Show(bool bShow)
         return;
     }
 
-    BOOL bResult = FALSE;
-    m_LimitTimer.ResetTimer();
-    while (!bResult)
-    {
-        m_LimitTimer.UpdateTime();
-        if (m_LimitTimer.IsTime())
-        {
-            break;
-        }
-        ::SetLastError(0);
-        ::ShowWindow(m_hWnd, bShow ? SW_SHOW : SW_HIDE);
-        ::UpdateWindow(m_hWnd);
-        bResult = ::GetLastError() ? FALSE : TRUE;
-        Sleep(10);
-    }
+    ::ShowWindow(m_hWnd, bShow ? SW_SHOW : SW_HIDE);
+    ::UpdateWindow(m_hWnd);
 }
 
 void CConsoleWindow::ClearScreen()

@@ -430,7 +430,7 @@ bool DefaultCamera::Update()
     // CameraConfig nearPlane is for frustum culling; gluPerspective uses the
     // legacy ViewNear (20.0) for depth precision. Syncing would clip geometry.
 
-    float effectiveFarPlane = (m_State.ViewFar > m_Config.farPlane) ? m_State.ViewFar : m_Config.farPlane;
+    float effectiveFarPlane = ComputeEffectiveFarPlane(m_State.ViewFar, m_Config.farPlane);
 
 #ifdef _EDITOR
     // Log only when the value changes

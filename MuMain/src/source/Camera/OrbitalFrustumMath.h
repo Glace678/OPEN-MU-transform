@@ -93,17 +93,17 @@ public:
 
         for (int axis = 0; axis < 3; ++axis)
         {
-            if (fabsf(current.position[axis] - m_Last.position[axis]) > epsilon)
+            if (!(fabsf(current.position[axis] - m_Last.position[axis]) <= epsilon))
                 return true;
-            if (fabsf(current.angleDeg[axis] - m_Last.angleDeg[axis]) > epsilon)
+            if (!(fabsf(current.angleDeg[axis] - m_Last.angleDeg[axis]) <= epsilon))
                 return true;
         }
 
-        const bool projectionChanged = fabsf(current.viewFarUnits - m_Last.viewFarUnits) > epsilon ||
-                                       fabsf(current.verticalFovDeg - m_Last.verticalFovDeg) > epsilon ||
-                                       fabsf(current.aspectRatio - m_Last.aspectRatio) > epsilon ||
-                                       fabsf(current.nearPlaneUnits - m_Last.nearPlaneUnits) > epsilon ||
-                                       fabsf(current.terrainCullUnits - m_Last.terrainCullUnits) > epsilon;
+        const bool projectionChanged = !(fabsf(current.viewFarUnits - m_Last.viewFarUnits) <= epsilon) ||
+                                       !(fabsf(current.verticalFovDeg - m_Last.verticalFovDeg) <= epsilon) ||
+                                       !(fabsf(current.aspectRatio - m_Last.aspectRatio) <= epsilon) ||
+                                       !(fabsf(current.nearPlaneUnits - m_Last.nearPlaneUnits) <= epsilon) ||
+                                       !(fabsf(current.terrainCullUnits - m_Last.terrainCullUnits) <= epsilon);
         return projectionChanged;
     }
 

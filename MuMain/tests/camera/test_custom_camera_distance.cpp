@@ -5,6 +5,8 @@
 #include "doctest.h"
 
 #include <array>
+#include <cmath>
+#include <limits>
 
 #include "Camera/CustomCameraDistance.h"
 
@@ -130,4 +132,12 @@ TEST_CASE("custom camera distance heals out-of-range inputs and ignores non-posi
     CHECK(StepCustomCameraDistance(75.0f, -1.0f, false) == 75.0f);
     CHECK(StepCustomCameraDistance(-5.0f, 0.0f, false) == 0.0f);
     CHECK(StepCustomCameraDistance(250.0f, -0.5f, true) == kMaxCustomDistance);
+
+    const float nanValue = std::numeric_limits<float>::quiet_NaN();
+    const float infValue = std::numeric_limits<float>::infinity();
+    CHECK(StepCustomCameraDistance(nanValue, kFactor60Fps, true) == doctest::Approx(10.0f * kFactor60Fps));
+    CHECK(StepCustomCameraDistance(nanValue, kFactor60Fps, false) == 0.0f);
+    CHECK(StepCustomCameraDistance(75.0f, nanValue, true) == 75.0f);
+    CHECK(StepCustomCameraDistance(75.0f, infValue, true) == 75.0f);
+    CHECK(StepCustomCameraDistance(infValue, kFactor25Fps, false) == 0.0f);
 }

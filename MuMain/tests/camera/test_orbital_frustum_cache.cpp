@@ -1,10 +1,11 @@
-// Standalone C++20 unit tests for OrbitalCamera frustum caching, trig reuse,
+// Responsibility: C++20 doctest unit tests for OrbitalCamera frustum caching, trig reuse,
 // build2DHull skipping, and mountDelta Z ordering.
-//
-// Build & run without OpenGL headers:
-//   g++ -std=c++20 -O2 -Wall -Wextra -Werror -IMuMain/tests/camera/shims -IMuMain/src/source
-//       MuMain/tests/camera/test_orbital_frustum_cache.cpp MuMain/src/source/Camera/Frustum.cpp
-//       -o /tmp/test_orbital_frustum_cache && /tmp/test_orbital_frustum_cache
+// Entry point: doctest TEST_CASE entries registered in MuMain/tests/camera/CMakeLists.txt.
+// Collaborators: Camera/Frustum.h, Camera/Frustum.cpp, and Camera/OrbitalFrustumMath.h.
+// Invariants: build2DHull=false preserves all 6 planes/8 vertices and resets 2D hull count;
+// cache marks NaN or delta > epsilon dirty; reused trig rotation matrix matches BeginOpengl bit-exact.
+
+#include "doctest.h"
 
 #include "stdafx.h"
 #include "Camera/Frustum.h"
@@ -12,21 +13,10 @@
 
 #include <cmath>
 #include <cstring>
-#include <iostream>
+#include <limits>
 
 namespace
 {
-int g_failures = 0;
-
-void ExpectTrue(bool condition, const char* message)
-{
-    if (!condition)
-    {
-        std::cerr << "[FAIL] " << message << "\n";
-        ++g_failures;
-    }
-}
-
 bool FloatBitsEqual(float lhs, float rhs)
 {
     return std::memcmp(&lhs, &rhs, sizeof(float)) == 0;
@@ -52,8 +42,9 @@ void BuildLegacyRotationMatrix(const float angleDeg[3], float outMatrix[3][4])
     outMatrix[2][2] = c1 * c0;
     outMatrix[0][3] = outMatrix[1][3] = outMatrix[2][3] = 0.0f;
 }
+}  // namespace
 
-void TestBuildFromCameraSkips2DHullWhenDisabled()
+TEST_CASE("Frustum::BuildFromCamera skips and clears 2D hull when disabled")
 {
     const float angleDeg[3] = {-48.5f, 0.0f, -45.0f};
     const auto  trig        = OrbitalFrustumMath::ComputeOrbitalAngleTrig(angleDeg);
@@ -76,38 +67,41 @@ void TestBuildFromCameraSkips2DHullWhenDisabled()
     skippedHullFrustum.BuildFromCamera(position, forward, up, verticalFovDeg, aspectRatio, nearDistUnits, farDistUnits,
                                        terrainCullUnits, /*build2DHull=*/false);
 
-    ExpectTrue(fullFrustum.Get2DCount() >= 3, "build2DHull=true should populate 2D hull");
-    ExpectTrue(skippedHullFrustum.Get2DCount() == 0, "build2DHull=false should skip 2D hull work");
+    CHECK(fullFrustum.Get2DCount() >= 3);
+    CHECK(skippedHullFrustum.Get2DCount() == 0);
 
     for (int i = 0; i < 6; ++i)
     {
         const Frustum::Plane& expected = fullFrustum.GetPlanes()[i];
         const Frustum::Plane& actual   = skippedHullFrustum.GetPlanes()[i];
-        ExpectTrue(FloatBitsEqual(expected.normal[0], actual.normal[0]) &&
-                       FloatBitsEqual(expected.normal[1], actual.normal[1]) &&
-                       FloatBitsEqual(expected.normal[2], actual.normal[2]) &&
-                       FloatBitsEqual(expected.distance, actual.distance),
-                   "build2DHull=false must produce identical 6 frustum planes");
+        CHECK(FloatBitsEqual(expected.normal[0], actual.normal[0]));
+        CHECK(FloatBitsEqual(expected.normal[1], actual.normal[1]));
+        CHECK(FloatBitsEqual(expected.normal[2], actual.normal[2]));
+        CHECK(FloatBitsEqual(expected.distance, actual.distance));
     }
 
     for (int i = 0; i < 8; ++i)
     {
         const vec3_t& expected = fullFrustum.GetVertices()[i];
         const vec3_t& actual   = skippedHullFrustum.GetVertices()[i];
-        ExpectTrue(FloatBitsEqual(expected[0], actual[0]) && FloatBitsEqual(expected[1], actual[1]) &&
-                       FloatBitsEqual(expected[2], actual[2]),
-                   "build2DHull=false must produce identical 8 frustum vertices");
+        CHECK(FloatBitsEqual(expected[0], actual[0]));
+        CHECK(FloatBitsEqual(expected[1], actual[1]));
+        CHECK(FloatBitsEqual(expected[2], actual[2]));
     }
 
     const float customX[4] = {100.0f, 140.0f, 140.0f, 100.0f};
     const float customY[4] = {120.0f, 120.0f, 160.0f, 160.0f};
     skippedHullFrustum.SetCustom2DHull(customX, customY, 4);
-    ExpectTrue(skippedHullFrustum.Get2DCount() == 4, "SetCustom2DHull should populate 2D hull after skipping");
-    ExpectTrue(skippedHullFrustum.TestPoint2D(120.0f, 140.0f, 0.0f),
-               "Point inside custom 2D hull should be visible");
+    CHECK(skippedHullFrustum.Get2DCount() == 4);
+    CHECK(skippedHullFrustum.TestPoint2D(120.0f, 140.0f, 0.0f));
+
+    // Rebuilding with build2DHull=false clears stale 2D hull count.
+    skippedHullFrustum.BuildFromCamera(position, forward, up, verticalFovDeg, aspectRatio, nearDistUnits, farDistUnits,
+                                       terrainCullUnits, /*build2DHull=*/false);
+    CHECK(skippedHullFrustum.Get2DCount() == 0);
 }
 
-void TestTrigReuseMatchesLegacyRotationMatrixBitExact()
+TEST_CASE("OrbitalFrustumMath trig reuse matches legacy BeginOpengl rotation matrix bit-exact")
 {
     const float angleCases[][3] = {
         {-48.5f, 0.0f, -45.0f},
@@ -121,7 +115,7 @@ void TestTrigReuseMatchesLegacyRotationMatrixBitExact()
         float legacyMatrix[3][4] = {};
         BuildLegacyRotationMatrix(angleDeg, legacyMatrix);
 
-        const auto trig          = OrbitalFrustumMath::ComputeOrbitalAngleTrig(angleDeg);
+        const auto trig               = OrbitalFrustumMath::ComputeOrbitalAngleTrig(angleDeg);
         float      reusedMatrix[3][4] = {};
         OrbitalFrustumMath::BuildOrbitalRotationMatrix(trig, reusedMatrix);
 
@@ -129,14 +123,13 @@ void TestTrigReuseMatchesLegacyRotationMatrixBitExact()
         {
             for (int col = 0; col < 4; ++col)
             {
-                ExpectTrue(FloatBitsEqual(legacyMatrix[row][col], reusedMatrix[row][col]),
-                           "Reused trig rotation matrix must be bit-exact with legacy formula");
+                CHECK(FloatBitsEqual(legacyMatrix[row][col], reusedMatrix[row][col]));
             }
         }
     }
 }
 
-void TestOrbitalFrustumCacheDirtyAndCleanContracts()
+TEST_CASE("OrbitalFrustumCache tracks dirty, clean, NaN, and invalidated states")
 {
     OrbitalFrustumMath::OrbitalFrustumCache      cache;
     OrbitalFrustumMath::OrbitalFrustumCacheInput base;
@@ -152,40 +145,39 @@ void TestOrbitalFrustumCacheDirtyAndCleanContracts()
     base.nearPlaneUnits   = 20.0f;
     base.terrainCullUnits = 5320.0f;
 
-    ExpectTrue(cache.IsDirty(base), "Fresh cache must report dirty");
+    CHECK(cache.IsDirty(base));
     cache.Store(base);
-    ExpectTrue(!cache.IsDirty(base), "Identical inputs must report clean");
+    CHECK_FALSE(cache.IsDirty(base));
 
-    // Sub-epsilon deltas stay clean.
     auto subEpsilon = base;
     subEpsilon.position[0] += 0.005f;
     subEpsilon.angleDeg[2] -= 0.005f;
     subEpsilon.viewFarUnits += 0.005f;
-    ExpectTrue(!cache.IsDirty(subEpsilon), "Sub-epsilon changes must stay clean");
+    CHECK_FALSE(cache.IsDirty(subEpsilon));
 
-    // Changes above 0.01f on every tracked input must mark dirty.
-    auto checkDirtyOn = [&](const auto& mutate, const char* label)
+    auto checkDirtyOn = [&](const auto& mutate)
     {
         auto modified = base;
         mutate(modified);
-        ExpectTrue(cache.IsDirty(modified), label);
+        CHECK(cache.IsDirty(modified));
     };
 
-    checkDirtyOn([](auto& s) { s.position[0] += 0.02f; }, "Position X > 0.01 must mark dirty");
-    checkDirtyOn([](auto& s) { s.position[2] += 30.0f; }, "mountDelta Z shift must mark dirty");
-    checkDirtyOn([](auto& s) { s.angleDeg[0] += 0.02f; }, "Angle pitch > 0.01 must mark dirty");
-    checkDirtyOn([](auto& s) { s.angleDeg[2] -= 0.02f; }, "Angle yaw > 0.01 must mark dirty");
-    checkDirtyOn([](auto& s) { s.viewFarUnits += 0.02f; }, "ViewFar > 0.01 must mark dirty");
-    checkDirtyOn([](auto& s) { s.verticalFovDeg += 0.02f; }, "FOV > 0.01 must mark dirty");
-    checkDirtyOn([](auto& s) { s.aspectRatio += 0.02f; }, "AspectRatio > 0.01 must mark dirty");
-    checkDirtyOn([](auto& s) { s.nearPlaneUnits += 0.02f; }, "NearPlane > 0.01 must mark dirty");
-    checkDirtyOn([](auto& s) { s.terrainCullUnits += 0.02f; }, "TerrainCullRange > 0.01 must mark dirty");
+    checkDirtyOn([](auto& s) { s.position[0] += 0.02f; });
+    checkDirtyOn([](auto& s) { s.position[2] += 30.0f; });
+    checkDirtyOn([](auto& s) { s.angleDeg[0] += 0.02f; });
+    checkDirtyOn([](auto& s) { s.angleDeg[2] -= 0.02f; });
+    checkDirtyOn([](auto& s) { s.viewFarUnits += 0.02f; });
+    checkDirtyOn([](auto& s) { s.verticalFovDeg += 0.02f; });
+    checkDirtyOn([](auto& s) { s.aspectRatio += 0.02f; });
+    checkDirtyOn([](auto& s) { s.nearPlaneUnits += 0.02f; });
+    checkDirtyOn([](auto& s) { s.terrainCullUnits += 0.02f; });
+    checkDirtyOn([](auto& s) { s.aspectRatio = std::numeric_limits<float>::quiet_NaN(); });
 
     cache.Invalidate();
-    ExpectTrue(cache.IsDirty(base), "Invalidated cache must report dirty on identical inputs");
+    CHECK(cache.IsDirty(base));
 }
 
-void TestMountDeltaBeforeUpdateFrustumShiftsPlaneDistances()
+TEST_CASE("Mount Z translation before UpdateFrustum shifts plane distances consistently")
 {
     const float angleDeg[3] = {-48.5f, 0.0f, -45.0f};
     const auto  trig        = OrbitalFrustumMath::ComputeOrbitalAngleTrig(angleDeg);
@@ -203,39 +195,17 @@ void TestMountDeltaBeforeUpdateFrustumShiftsPlaneDistances()
     Frustum mountedFrustum;
     mountedFrustum.BuildFromCamera(mountedPos, forward, up, 35.4f, 16.0f / 9.0f, 20.0f, 3800.0f, 5320.0f, false);
 
-    // Translating camera position by (0, 0, mountDelta) preserves all 6 plane normals
-    // and shifts each plane's distance D by exactly -mountDelta * normal.z.
     for (int i = 0; i < 6; ++i)
     {
         const Frustum::Plane& basePlane    = baseFrustum.GetPlanes()[i];
         const Frustum::Plane& mountedPlane = mountedFrustum.GetPlanes()[i];
 
-        ExpectTrue(fabsf(basePlane.normal[0] - mountedPlane.normal[0]) < 1e-5f &&
-                       fabsf(basePlane.normal[1] - mountedPlane.normal[1]) < 1e-5f &&
-                       fabsf(basePlane.normal[2] - mountedPlane.normal[2]) < 1e-5f,
-                   "Mount Z translation must preserve plane normals");
+        CHECK(fabsf(basePlane.normal[0] - mountedPlane.normal[0]) < 1e-5f);
+        CHECK(fabsf(basePlane.normal[1] - mountedPlane.normal[1]) < 1e-5f);
+        CHECK(fabsf(basePlane.normal[2] - mountedPlane.normal[2]) < 1e-5f);
 
         const float expectedDistDelta = -mountDeltaUnits * basePlane.normal[2];
         const float actualDistDelta   = mountedPlane.distance - basePlane.distance;
-        ExpectTrue(fabsf(actualDistDelta - expectedDistDelta) < 1e-3f,
-                   "Mount Z translation must shift frustum plane distance by exact -mountDelta * normal.z");
+        CHECK(fabsf(actualDistDelta - expectedDistDelta) < 1e-3f);
     }
-}
-}  // namespace
-
-int main()
-{
-    TestBuildFromCameraSkips2DHullWhenDisabled();
-    TestTrigReuseMatchesLegacyRotationMatrixBitExact();
-    TestOrbitalFrustumCacheDirtyAndCleanContracts();
-    TestMountDeltaBeforeUpdateFrustumShiftsPlaneDistances();
-
-    if (g_failures == 0)
-    {
-        std::cout << "[PASS] All orbital frustum cache and mount-ordering contracts passed.\n";
-        return 0;
-    }
-
-    std::cerr << "[FAIL] " << g_failures << " assertion(s) failed.\n";
-    return 1;
 }

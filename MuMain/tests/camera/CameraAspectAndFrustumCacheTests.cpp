@@ -3,7 +3,6 @@
 // Invariants: Valid positive dimensions return exact width/height; invalid inputs return 4/3;
 // effective far plane is always max(stateViewFar, configFarPlane) so frustum cache keys stay aligned.
 
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 
 #include "Camera/CameraConfig.h"

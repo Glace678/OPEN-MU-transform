@@ -92,6 +92,8 @@ void Frustum::BuildFromCamera(const vec3_t position, const vec3_t forward, const
     CalculateBoundingBox();
     if (build2DHull)
         Calculate2DProjection();
+    else
+        m_2DCount = 0;
 }
 
 void Frustum::SetCustom2DHull(const float* xs, const float* ys, int count)

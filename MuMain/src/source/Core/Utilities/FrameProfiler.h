@@ -79,7 +79,11 @@ inline bool g_CountersEnabled = false;
 // Gate for CPU pass timers (`AccumulatorMs` / `Scope`). When both `g_TimersEnabled` and
 // `g_CountersEnabled` are false, `Scope` short-circuits without reading the clock,
 // mutating the pass stack, or touching GPU timers.
+#ifdef _DEBUG
+inline bool g_TimersEnabled   = true;
+#else
 inline bool g_TimersEnabled   = false;
+#endif
 
 enum class Counter : int
 {
@@ -307,6 +311,8 @@ inline bool LoadGpuQueryFunctions()
     GpuQueryFns& fns = QueryFns();
     if (fns.attempted)
         return fns.loaded;
+    if (SDL_GL_GetCurrentContext() == nullptr)
+        return false;
     fns.attempted           = true;
     fns.GenQueries          = (PFNGLGENQUERIESPROC)SDL_GL_GetProcAddress("glGenQueries");
     fns.QueryCounter        = (PFNGLQUERYCOUNTERPROC)SDL_GL_GetProcAddress("glQueryCounter");

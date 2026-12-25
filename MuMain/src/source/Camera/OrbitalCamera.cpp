@@ -310,7 +310,7 @@ void OrbitalCamera::CalculateLookAtPoint(EGameScene scene, vec3_t outLookAt) con
     constexpr float MIN_RAY_Z_COMPONENT = 1e-6f;
     float           targetZ             = m_Target[2];
     VectorCopy(m_Target, outLookAt);
-    if (fabsf(forward[2]) <= MIN_RAY_Z_COMPONENT)
+    if (!(fabsf(forward[2]) > MIN_RAY_Z_COMPONENT))
         return;
 
     float rayDistance = (targetZ - m_State.Position[2]) / forward[2];
@@ -801,9 +801,9 @@ void OrbitalCamera::UpdateConfigForView()
     // hFov=40°) config; without this re-assert the orbital frame would
     // render at the narrower default-cam FOV from frame 2 onward.
     extern unsigned int WindowWidth, WindowHeight;
-    if (WindowHeight > 0)
+    if (WindowWidth > 0 && WindowHeight > 0)
     {
-        float aspect = (float)WindowWidth / (float)WindowHeight;
+        float aspect = SafeAspectRatio(WindowWidth, WindowHeight);
         m_State.FOV  = HFovToVFov(m_Config.hFov, aspect);
     }
 
@@ -949,11 +949,18 @@ void OrbitalCamera::UpdateCustom2DHull(const OrbitalFrustumMath::OrbitalAngleTri
 
 void OrbitalCamera::UpdateFrustum()
 {
+    bool editorOverrideActive = false;
 #ifdef _EDITOR
     // Scaffolding: the Orbital override is wired but has no sliders at present,
     // so this is a no-op until a future pass adds Orbital-specific tuning.
     if (DevEditor_IsCameraOverrideEnabled("Orbital"))
+    {
         DevEditor_ApplyCameraOverride("Orbital", &m_Config);
+        editorOverrideActive = true;
+    }
+    float ovFarD = 0.0f, ovFarW = 0.0f, ovNearD = 0.0f, ovNearW = 0.0f;
+    if (DevEditor_GetOrbitalHullTrapezoid(&ovFarD, &ovFarW, &ovNearD, &ovNearW))
+        editorOverrideActive = true;
 #endif
 
     // Derive forward and up vectors from m_State.Angle to match the OpenGL view setup.
@@ -974,5 +981,8 @@ void OrbitalCamera::UpdateFrustum()
                               effectiveFarPlane, effectiveTerrainCullRange, /*build2DHull=*/false);
 
     UpdateCustom2DHull(angleTrig, verticalFovDeg, aspectRatio, effectiveTerrainCullRange);
-    m_FrustumCache.Store(BuildFrustumCacheInput(aspectRatio));
+    if (editorOverrideActive)
+        m_FrustumCache.Invalidate();
+    else
+        m_FrustumCache.Store(BuildFrustumCacheInput(aspectRatio));
 }
