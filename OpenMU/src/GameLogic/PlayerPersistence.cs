@@ -77,24 +77,36 @@ internal sealed class PlayerPersistence
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    internal static ValueTask<T> RunOrderedExclusiveAsync<T>(Player a, Player b, Func<ValueTask<T>> operation,
+    internal static ValueTask<TResult> RunOrderedExclusiveAsync<TState, TResult>(
+        Player a,
+        Player b,
+        TState state,
+        Func<TState, ValueTask<TResult>> operation,
         CancellationToken cancellationToken = default)
     {
         if (ReferenceEquals(a, b))
         {
-            return a.RunPersistenceExclusiveAsync(operation, cancellationToken);
+            return a.RunPersistenceExclusiveAsync(state, operation, cancellationToken);
         }
 
         var (first, second) = a.PlayerState.InstanceId < b.PlayerState.InstanceId ? (a, b) : (b, a);
         return first.RunPersistenceExclusiveAsync(
-            () => second.RunPersistenceExclusiveAsync(operation, cancellationToken), cancellationToken);
+            (Second: second, State: state, Operation: operation, CancellationToken: cancellationToken),
+            static s => s.Second.RunPersistenceExclusiveAsync(s.State, s.Operation, s.CancellationToken),
+            cancellationToken);
     }
+
+    internal static ValueTask<T> RunOrderedExclusiveAsync<T>(Player a, Player b, Func<ValueTask<T>> operation,
+        CancellationToken cancellationToken = default)
+        => RunOrderedExclusiveAsync(a, b, operation, static op => op(), cancellationToken);
 
     internal static ValueTask RunOrderedExclusiveAsync(Player a, Player b, Func<ValueTask> operation,
         CancellationToken cancellationToken = default)
-        => DiscardAsync(RunOrderedExclusiveAsync(a, b, () => CompleteAsync(operation), cancellationToken));
+        => DiscardAsync(RunOrderedExclusiveAsync(a, b, operation, static op => CompleteAsync(op), cancellationToken));
 
-    public async ValueTask<T> RunExclusiveAsync<T>(Func<ValueTask<T>> operation,
+    public async ValueTask<TResult> RunExclusiveAsync<TState, TResult>(
+        TState state,
+        Func<TState, ValueTask<TResult>> operation,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -102,7 +114,7 @@ internal sealed class PlayerPersistence
         var parent = Held.Value;
         if (IsHeldOrCheckOrder(parent, order))
         {
-            return await operation().ConfigureAwait(false);
+            return await operation(state).ConfigureAwait(false);
         }
 
         using var lease = await this._lock.LockAsync(cancellationToken).ConfigureAwait(false);
@@ -110,7 +122,7 @@ internal sealed class PlayerPersistence
         Held.Value = scope;
         try
         {
-            return await operation().ConfigureAwait(false);
+            return await operation(state).ConfigureAwait(false);
         }
         finally
         {
@@ -119,8 +131,12 @@ internal sealed class PlayerPersistence
         }
     }
 
+    public ValueTask<T> RunExclusiveAsync<T>(Func<ValueTask<T>> operation,
+        CancellationToken cancellationToken = default)
+        => this.RunExclusiveAsync(operation, static op => op(), cancellationToken);
+
     public ValueTask RunExclusiveAsync(Func<ValueTask> operation, CancellationToken cancellationToken = default)
-        => DiscardAsync(this.RunExclusiveAsync(() => CompleteAsync(operation), cancellationToken));
+        => DiscardAsync(this.RunExclusiveAsync(operation, static op => CompleteAsync(op), cancellationToken));
 
     private static bool IsHeldOrCheckOrder(HeldScope? scope, long requested)
     {

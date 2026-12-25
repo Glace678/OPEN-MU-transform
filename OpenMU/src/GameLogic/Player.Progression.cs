@@ -94,6 +94,23 @@ public partial class Player
         => this._persistence.RunExclusiveAsync(operation, cancellationToken);
 
     /// <summary>
+    /// Runs the given operation with state while holding this player's persistence lock, so that context
+    /// mutations and progress saves for the player never run concurrently.
+    /// See <see cref="PlayerPersistence"/> for the rationale and the lock ordering invariant.
+    /// </summary>
+    /// <typeparam name="TState">The type of state passed to the operation.</typeparam>
+    /// <typeparam name="TResult">The result type of the operation.</typeparam>
+    /// <param name="state">The state passed to the operation.</param>
+    /// <param name="operation">The operation to run exclusively.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The result of the operation.</returns>
+    public ValueTask<TResult> RunPersistenceExclusiveAsync<TState, TResult>(
+        TState state,
+        Func<TState, ValueTask<TResult>> operation,
+        CancellationToken cancellationToken = default)
+        => this._persistence.RunExclusiveAsync(state, operation, cancellationToken);
+
+    /// <summary>
     /// Runs the given operation while holding this player's persistence lock.
     /// See <see cref="PlayerPersistence"/> for the rationale.
     /// </summary>
@@ -113,4 +130,12 @@ public partial class Player
     public ValueTask<T> RunWithParticipantAsync<T>(Player other, Func<ValueTask<T>> operation,
         CancellationToken cancellationToken = default)
         => PlayerPersistence.RunOrderedExclusiveAsync(this, other, operation, cancellationToken);
+
+    /// <summary>Runs a two-player domain operation with state, returning its result.</summary>
+    public ValueTask<TResult> RunWithParticipantAsync<TState, TResult>(
+        Player other,
+        TState state,
+        Func<TState, ValueTask<TResult>> operation,
+        CancellationToken cancellationToken = default)
+        => PlayerPersistence.RunOrderedExclusiveAsync(this, other, state, operation, cancellationToken);
 }

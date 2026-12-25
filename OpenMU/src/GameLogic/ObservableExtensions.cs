@@ -1,4 +1,4 @@
-﻿// <copyright file="ObservableExtensions.cs" company="MUnique">
+// <copyright file="ObservableExtensions.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -19,11 +19,44 @@ public static class ObservableExtensions
     /// <param name="observable">The observable.</param>
     /// <param name="action">The action.</param>
     /// <param name="includeThis">if set to <c>true</c> the <paramref name="action" /> should be done for <paramref name="observable" /> too.</param>
-    public static ValueTask ForEachWorldObserverAsync<TViewPlugIn>(this IObservable observable, Func<TViewPlugIn,
-        ValueTask> action, bool includeThis)
+    public static async ValueTask ForEachWorldObserverAsync<TViewPlugIn>(
+        this IObservable observable,
+        Func<TViewPlugIn, ValueTask> action,
+        bool includeThis)
         where TViewPlugIn : class, IViewPlugIn
     {
-        return observable.ForEachObservingAsync<IWorldObserver>(o => o.InvokeViewPlugInAsync(action), includeThis);
+        IWorldObserver[] snapshot;
+        try
+        {
+            snapshot = await GetObserverSnapshotAsync(observable).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
+        foreach (var observer in snapshot)
+        {
+            if (!includeThis && observer.Equals(observable))
+            {
+                continue;
+            }
+
+            try
+            {
+                await observer.InvokeViewPlugInAsync(action).ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (Exception ex)
+            {
+                if (observer is ILoggerOwner loggerOwner)
+                {
+                    loggerOwner.Logger.LogError(ex, "Error when performing action for {0}", observer);
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -70,11 +103,31 @@ public static class ObservableExtensions
     /// <param name="observable">The observable.</param>
     /// <param name="objectId">The object identifier.</param>
     /// <returns>The observing player with the specified identifier, if found. Otherwise, null.</returns>
-    public static async ValueTask<TObserving?> GetObservingWithIdAsync<TObserving>(this IObservable observable, ushort objectId)
+    public static async ValueTask<TObserving?> GetObservingWithIdAsync<TObserving>(
+        this IObservable observable,
+        ushort objectId)
         where TObserving : IWorldObserver, IIdentifiable
     {
-        using var readerLock = await observable.ObserverLock.ReaderLockAsync();
-        return observable.Observers.OfType<TObserving>().FirstOrDefault(p => p.Id == objectId);
+        if (observable is Player player)
+        {
+            return FindObservingWithId<TObserving>(await player.GetObserversAsync().ConfigureAwait(false), objectId);
+        }
+
+        if (observable is NonPlayerCharacter npc)
+        {
+            return FindObservingWithId<TObserving>(await npc.GetObserversAsync().ConfigureAwait(false), objectId);
+        }
+
+        using var readerLock = await observable.ObserverLock.ReaderLockAsync().ConfigureAwait(false);
+        foreach (var observer in observable.Observers)
+        {
+            if (observer is TObserving candidate && candidate.Id == objectId)
+            {
+                return candidate;
+            }
+        }
+
+        return default;
     }
 
     /// <summary>
@@ -90,15 +143,7 @@ public static class ObservableExtensions
         IWorldObserver[] snapshot;
         try
         {
-            if (observable is NonPlayerCharacter npc)
-            {
-                snapshot = await npc.GetObserversAsync().ConfigureAwait(false);
-            }
-            else
-            {
-                using var readerLock = await observable.ObserverLock.ReaderLockAsync().ConfigureAwait(false);
-                snapshot = observable.Observers.Count == 0 ? [] : [.. observable.Observers];
-            }
+            snapshot = await GetObserverSnapshotAsync(observable).ConfigureAwait(false);
         }
         catch (ObjectDisposedException)
         {
@@ -127,5 +172,45 @@ public static class ObservableExtensions
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Gets an immutable snapshot of observers for the specified observable, reusing cached snapshots when available.
+    /// </summary>
+    /// <param name="observable">The observable.</param>
+    /// <returns>An array snapshot of observers.</returns>
+    internal static ValueTask<IWorldObserver[]> GetObserverSnapshotAsync(IObservable observable)
+    {
+        if (observable is Player player)
+        {
+            return player.GetObserversAsync();
+        }
+
+        if (observable is NonPlayerCharacter npc)
+        {
+            return npc.GetObserversAsync();
+        }
+
+        return CopyObserversAsync(observable);
+    }
+
+    private static async ValueTask<IWorldObserver[]> CopyObserversAsync(IObservable observable)
+    {
+        using var readerLock = await observable.ObserverLock.ReaderLockAsync().ConfigureAwait(false);
+        return observable.Observers.Count == 0 ? [] : [.. observable.Observers];
+    }
+
+    private static TObserving? FindObservingWithId<TObserving>(IWorldObserver[] snapshot, ushort objectId)
+        where TObserving : IWorldObserver, IIdentifiable
+    {
+        foreach (var observer in snapshot)
+        {
+            if (observer is TObserving candidate && candidate.Id == objectId)
+            {
+                return candidate;
+            }
+        }
+
+        return default;
     }
 }

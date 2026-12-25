@@ -69,8 +69,13 @@ public partial class Player
         }
 
         using var l = await this.ObserverLock.WriterLockAsync();
-        if (this.Observers.Add(observer)
-            && this.Party is not null
+        if (!this.Observers.Add(observer))
+        {
+            return;
+        }
+
+        Volatile.Write(ref this._observerSnapshot, null);
+        if (this.Party is not null
             && observer is Player observingPlayer
             && observingPlayer.Party == this.Party
             && observingPlayer.Attributes is { } attributes)
@@ -83,14 +88,33 @@ public partial class Player
     public async ValueTask RemoveObserverAsync(IWorldObserver observer)
     {
         using var l = await this.ObserverLock.WriterLockAsync();
-        if (this.Observers.Remove(observer)
-            && this.Party is not null
+        if (!this.Observers.Remove(observer))
+        {
+            return;
+        }
+
+        Volatile.Write(ref this._observerSnapshot, this.Observers.Count == 0 ? Array.Empty<IWorldObserver>() : null);
+        if (this.Party is not null
             && observer is Player observingPlayer
             && observingPlayer.Party == this.Party
             && observingPlayer.Attributes is { } attributes)
         {
             attributes[Stats.NearbyPartyMemberCount]--;
         }
+    }
+
+    /// <summary>
+    /// Gets a cached immutable snapshot of the current observers.
+    /// </summary>
+    /// <returns>The cached observer snapshot.</returns>
+    internal ValueTask<IWorldObserver[]> GetObserversAsync()
+    {
+        if (Volatile.Read(ref this._observerSnapshot) is { } cached)
+        {
+            return new ValueTask<IWorldObserver[]>(cached);
+        }
+
+        return this.RefreshObserverSnapshotAsync();
     }
 
     /// <inheritdoc/>
@@ -132,5 +156,14 @@ public partial class Player
     protected virtual ICustomPlugInContainer<IViewPlugIn> CreateViewPlugInContainer()
     {
         throw new NotImplementedException("CreateViewPlugInContainer must be overwritten in derived classes.");
+    }
+
+    private async ValueTask<IWorldObserver[]> RefreshObserverSnapshotAsync()
+    {
+        using var read = await this.ObserverLock.ReaderLockAsync().ConfigureAwait(false);
+        var snapshot = Volatile.Read(ref this._observerSnapshot)
+            ?? (this.Observers.Count == 0 ? Array.Empty<IWorldObserver>() : [.. this.Observers]);
+        Volatile.Write(ref this._observerSnapshot, snapshot);
+        return snapshot;
     }
 }

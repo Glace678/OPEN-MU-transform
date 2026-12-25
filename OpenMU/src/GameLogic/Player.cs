@@ -103,6 +103,9 @@ public partial class Player : AsyncDisposable, IBucketMapObserver, IAttackable, 
 
     private Lazy<ComboStateMachine>? _comboStateLazy;
 
+    // Invalidated under ObserverLock writer lock; readers cache one immutable snapshot per membership revision.
+    private IWorldObserver[]? _observerSnapshot = [];
+
     /// <summary>
     /// Initializes a new instance of the <see cref="Player" /> class.
     /// </summary>

@@ -20,9 +20,23 @@ public class RemotePlayer : Player, IClientVersionProvider, IHasIpAddress
 {
     private readonly byte[] _packetBuffer = new byte[0xFF];
 
+    private readonly object _boxedGameServerId;
+
     private readonly string? _ipAddress;
 
     private ClientVersion _clientVersion;
+
+    private KeyValuePair<string, object>[]? _packetLoggingScope;
+
+    private IConnection? _packetScopeConnection;
+
+    private MUnique.OpenMU.DataModel.Entities.Account? _packetScopeAccount;
+
+    private MUnique.OpenMU.DataModel.Entities.Character? _packetScopeCharacter;
+
+    private string? _packetScopeAccountName;
+
+    private string? _packetScopeCharacterName;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RemotePlayer"/> class.
@@ -33,6 +47,7 @@ public class RemotePlayer : Player, IClientVersionProvider, IHasIpAddress
     public RemotePlayer(IGameServerContext gameContext, IConnection connection, ClientVersion clientVersion)
         : base(gameContext)
     {
+        this._boxedGameServerId = gameContext.Id;
         this.Connection = connection;
         this._clientVersion = clientVersion;
         this._ipAddress = connection.EndPoint is System.Net.IPEndPoint ipEndPoint
@@ -160,11 +175,7 @@ public class RemotePlayer : Player, IClientVersionProvider, IHasIpAddress
     /// <param name="sequence">The packet.</param>
     private async ValueTask PacketReceivedAsync(ReadOnlySequence<byte> sequence)
     {
-        using var loggingScope = this.Logger.BeginScope(
-            ("GameServer", this.GameServerContext.Id),
-            ("Connection", this.Connection!),
-            ("Account", this.GetAccountName()),
-            ("Character", this.GetSelectedCharacterName()));
+        using var loggingScope = this.Logger.BeginScope(this.GetPacketLoggingScope());
 
         Memory<byte> buffer = Memory<byte>.Empty;
         try
@@ -202,25 +213,37 @@ public class RemotePlayer : Player, IClientVersionProvider, IHasIpAddress
         }
     }
 
-    private string GetAccountName()
+    private KeyValuePair<string, object>[] GetPacketLoggingScope()
     {
+        var connection = this.Connection;
         var account = this.Account;
-        if (account != null)
-        {
-            return account.LoginName;
-        }
-
-        return string.Empty;
-    }
-
-    private string GetSelectedCharacterName()
-    {
         var character = this.SelectedCharacter;
-        if (character != null)
+        var accountName = account?.LoginName ?? string.Empty;
+        var characterName = character?.Name ?? string.Empty;
+        var scope = this._packetLoggingScope;
+        if (scope is not null
+            && ReferenceEquals(this._packetScopeConnection, connection)
+            && ReferenceEquals(this._packetScopeAccount, account)
+            && ReferenceEquals(this._packetScopeCharacter, character)
+            && string.Equals(this._packetScopeAccountName, accountName, StringComparison.Ordinal)
+            && string.Equals(this._packetScopeCharacterName, characterName, StringComparison.Ordinal))
         {
-            return character.Name;
+            return scope;
         }
 
-        return string.Empty;
+        scope =
+        [
+            new KeyValuePair<string, object>("GameServer", this._boxedGameServerId),
+            new KeyValuePair<string, object>("Connection", connection!),
+            new KeyValuePair<string, object>("Account", accountName),
+            new KeyValuePair<string, object>("Character", characterName),
+        ];
+        this._packetScopeConnection = connection;
+        this._packetScopeAccount = account;
+        this._packetScopeCharacter = character;
+        this._packetScopeAccountName = accountName;
+        this._packetScopeCharacterName = characterName;
+        this._packetLoggingScope = scope;
+        return scope;
     }
 }
