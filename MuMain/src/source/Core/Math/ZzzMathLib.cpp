@@ -416,17 +416,30 @@ void QuaternionSlerp(const vec4_t p, vec4_t q, float t, vec4_t qt)
 
 void FaceNormalize(vec3_t v1, vec3_t v2, vec3_t v3, vec3_t Normal)
 {
-    float nx, ny, nz;
-    nx = (v2[1] - v1[1]) * (v3[2] - v1[2]) - (v3[1] - v1[1]) * (v2[2] - v1[2]);
-    ny = (v2[2] - v1[2]) * (v3[0] - v1[0]) - (v3[2] - v1[2]) * (v2[0] - v1[0]);
-    nz = (v2[0] - v1[0]) * (v3[1] - v1[1]) - (v3[0] - v1[0]) * (v2[1] - v1[1]);
-    //if(nx==0.f || ny==0.f || nz==0.f) return;
-    double dot = sqrt(nx * nx + ny * ny + nz * nz);
-    if (dot == 0)
+    const double ux = static_cast<double>(v2[0]) - static_cast<double>(v1[0]);
+    const double uy = static_cast<double>(v2[1]) - static_cast<double>(v1[1]);
+    const double uz = static_cast<double>(v2[2]) - static_cast<double>(v1[2]);
+
+    const double wx = static_cast<double>(v3[0]) - static_cast<double>(v1[0]);
+    const double wy = static_cast<double>(v3[1]) - static_cast<double>(v1[1]);
+    const double wz = static_cast<double>(v3[2]) - static_cast<double>(v1[2]);
+
+    const double nx = uy * wz - wy * uz;
+    const double ny = uz * wx - wz * ux;
+    const double nz = ux * wy - wx * uy;
+
+    const double length = std::sqrt(nx * nx + ny * ny + nz * nz);
+    if (!(length > 0.0) || !std::isfinite(length))
+    {
+        Normal[0] = 0.0f;
+        Normal[1] = 0.0f;
+        Normal[2] = 0.0f;
         return;
-    Normal[0] = (nx / dot);
-    Normal[1] = (ny / dot);
-    Normal[2] = (nz / dot);
+    }
+
+    Normal[0] = static_cast<float>(nx / length);
+    Normal[1] = static_cast<float>(ny / length);
+    Normal[2] = static_cast<float>(nz / length);
 }
 
 float VectorDistance2D(vec3_t va, vec3_t vb)

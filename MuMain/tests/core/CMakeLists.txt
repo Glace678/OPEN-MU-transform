@@ -241,6 +241,7 @@ mu_add_test(
     LINK_LIBS Threads::Threads
 )
 
+<<<<<<< HEAD
 find_package(ZLIB QUIET)
 if(ZLIB_FOUND)
     mu_add_test(
@@ -280,6 +281,8 @@ mu_add_test(
 
 mu_add_test(
     NAME core_math_tests
-    SOURCES test_math_lib.cpp
-            "${CMAKE_SOURCE_DIR}/src/source/Core/Math/ZzzMathLib.cpp"
+    SOURCES
+        test_math_lib.cpp
+        FaceNormalizeTests.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/Core/Math/ZzzMathLib.cpp"
 )
