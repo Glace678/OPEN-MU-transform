@@ -27,6 +27,26 @@ TEST_CASE("keyboard modifiers and keypad enter retain fast presses")
     CHECK_FALSE(Core::Input::IsKeyDown(VK_RETURN));
 }
 
+TEST_CASE("left control maps to VK_LCONTROL and VK_CONTROL without matching right control")
+{
+    Core::Input::ClearKeyboardPresses();
+    Core::Input::ClearVirtualKeys();
+
+    Core::Input::RecordKeyboardPress(SDL_SCANCODE_LCTRL);
+    CHECK(Core::Input::IsKeyDown(VK_LCONTROL));
+    CHECK(Core::Input::IsKeyDown(VK_CONTROL));
+    Core::Input::ClearKeyboardPresses();
+    CHECK_FALSE(Core::Input::IsKeyDown(VK_LCONTROL));
+    CHECK_FALSE(Core::Input::IsKeyDown(VK_CONTROL));
+
+    Core::Input::RecordKeyboardPress(SDL_SCANCODE_RCTRL);
+    CHECK(Core::Input::IsKeyDown(VK_CONTROL));
+    CHECK_FALSE(Core::Input::IsKeyDown(VK_LCONTROL));
+    Core::Input::ClearKeyboardPresses();
+    CHECK_FALSE(Core::Input::IsKeyDown(VK_CONTROL));
+    CHECK_FALSE(Core::Input::IsKeyDown(VK_LCONTROL));
+}
+
 TEST_CASE("clearing keyboard presses preserves independent controller keys")
 {
     Core::Input::SetVirtualKeyDown('V', true);

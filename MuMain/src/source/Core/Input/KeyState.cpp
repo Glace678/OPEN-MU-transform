@@ -158,6 +158,8 @@ bool IsKeyDown(int virtualKey)
         case VK_CONTROL:
             return (SDL_GetModState() & SDL_KMOD_CTRL) != 0 || g_keyboardPresses[SDL_SCANCODE_LCTRL] ||
                    g_keyboardPresses[SDL_SCANCODE_RCTRL];
+        case VK_LCONTROL:
+            return (SDL_GetModState() & SDL_KMOD_LCTRL) != 0 || IsScancodeDown(SDL_SCANCODE_LCTRL);
         case VK_MENU:
             return (SDL_GetModState() & SDL_KMOD_ALT) != 0 || g_keyboardPresses[SDL_SCANCODE_LALT] ||
                    g_keyboardPresses[SDL_SCANCODE_RALT];
