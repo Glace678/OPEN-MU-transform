@@ -64,9 +64,10 @@ FreeFlyCamera::FreeFlyCamera(CameraState& state)
 void FreeFlyCamera::Reset()
 {
     IdentityVector3D(m_Position);
-    m_Yaw      = 0.0f;
-    m_Pitch    = 0.0f;
-    m_bLooking = false;
+    m_Yaw            = 0.0f;
+    m_Pitch          = 0.0f;
+    m_bLooking       = false;
+    m_bHasSavedState = false;
 }
 
 void FreeFlyCamera::OnActivate(const CameraState& previousState)

@@ -11,3 +11,8 @@ mu_add_test(
     NAME test_custom_camera_distance
     SOURCES test_custom_camera_distance.cpp
 )
+
+mu_add_test(
+    NAME test_camera_boundaries
+    SOURCES test_camera_boundaries.cpp
+)
