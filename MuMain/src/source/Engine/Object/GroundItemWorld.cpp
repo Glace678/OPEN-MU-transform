@@ -2,11 +2,16 @@
 // Entry points: CreateItemDrop, CreateMoneyDrop, MoveItems and RenderItems.
 // Dependencies: Items, terrain height, model rendering, editor options and label projection.
 // Invariant: preserve draw order, physics steps, random draws and cache refresh ordering.
+// Invariant: active-slot bitset is always a superset of live slots; only CreateItemDrop and
+//            CreateMoneyDrop set Items[i].Object.Live = true, while external callers may clear
+//            Items[i].Object.Live = false directly and rely on lazy bit pruning.
 // Distances are world units; the item screen anchor is stored in pixels.
 
 #include "stdafx.h"
 #include "Engine/Object/WorldInstanceStamps.h"
 #include <array>
+#include <bit>
+#include <cstdint>
 #include <optional>
 #include "Audio/DSPlaySound.h"
 #include "Camera/OrbitalCamera.h"
@@ -49,13 +54,61 @@ void RefreshGroundItemEditorSettings()
 }
 #endif
 
+namespace
+{
+constexpr int kActiveItemWordBits  = 64;
+constexpr int kActiveItemWordCount = (MAX_ITEMS + kActiveItemWordBits - 1) / kActiveItemWordBits;
+std::array<std::uint64_t, kActiveItemWordCount> g_activeItemSlotBits{};
+
+inline int SlotIndexFromPointer(const ITEM_t* itemPtr)
+{
+    if (itemPtr == nullptr)
+        return -1;
+    const auto base = reinterpret_cast<std::uintptr_t>(Items);
+    const auto addr = reinterpret_cast<std::uintptr_t>(itemPtr);
+    if (addr < base)
+        return -1;
+    const auto delta = addr - base;
+    if (delta % sizeof(ITEM_t) != 0)
+        return -1;
+    const auto index = delta / sizeof(ITEM_t);
+    if (index >= static_cast<std::uintptr_t>(MAX_ITEMS))
+        return -1;
+    return static_cast<int>(index);
+}
+
+inline void SetActiveItemSlot(int slotIndex)
+{
+    if (slotIndex < 0 || slotIndex >= MAX_ITEMS)
+        return;
+    g_activeItemSlotBits[slotIndex / kActiveItemWordBits] |=
+        (std::uint64_t{1} << (slotIndex % kActiveItemWordBits));
+}
+
+inline void ClearActiveItemSlot(int slotIndex)
+{
+    if (slotIndex < 0 || slotIndex >= MAX_ITEMS)
+        return;
+    g_activeItemSlotBits[slotIndex / kActiveItemWordBits] &=
+        ~(std::uint64_t{1} << (slotIndex % kActiveItemWordBits));
+}
+
+inline void ClearAllActiveItemSlots()
+{
+    g_activeItemSlotBits.fill(0);
+}
+}  // namespace
+
 void ClearItems()
 {
     for (int i = 0; i < MAX_ITEMS; i++)
     {
-        OBJECT* o = &Items[i].Object;
-        o->Live   = false;
+        OBJECT* o  = &Items[i].Object;
+        o->Live    = false;
+        o->Visible = false;
     }
+    SelectedItem = -1;
+    ClearAllActiveItemSlots();
 }
 
 namespace
@@ -654,6 +707,7 @@ void CreateItemDrop(ITEM_t* ip, ItemCreationParams params, vec3_t position, bool
     if (params.Group >= MAX_ITEM_TYPE || params.Number >= MAX_ITEM_INDEX)
     {
         ip->Object.Live = false;
+        ClearActiveItemSlot(SlotIndexFromPointer(ip));
         return;
     }
 
@@ -685,6 +739,7 @@ void CreateItemDrop(ITEM_t* ip, ItemCreationParams params, vec3_t position, bool
 
     OBJECT* o  = &ip->Object;
     o->Live    = true;
+    SetActiveItemSlot(SlotIndexFromPointer(ip));
     o->Type    = MODEL_ITEM + Type;
     o->SubType = 1;
     ApplyLuckyBoxModel(Type, n, o);
@@ -714,6 +769,7 @@ void CreateMoneyDrop(ITEM_t* ip, int amount, vec3_t position, bool isFreshDrop)
 
     OBJECT* o  = &ip->Object;
     o->Live    = true;
+    SetActiveItemSlot(SlotIndexFromPointer(ip));
     o->Type    = MODEL_ITEM + Type;
     o->SubType = 1;
 
@@ -762,11 +818,10 @@ static void HandleItemFalling(OBJECT* o)
 }
 
 // Helper: Handle item on ground (set angle and camera rotation)
-static void HandleItemOnGround(OBJECT* o)
+static void HandleItemOnGround(OBJECT* o, float groundHeight)
 {
-    o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]) + 30.f;
-    if (o->Type >= MODEL_SWORD && o->Type < MODEL_STAFF + MAX_ITEM_INDEX)
-        o->Position[2] += 40.f;
+    o->Position[2] = groundHeight;
+    o->Gravity     = 0.f;
 
     // Set default item angle
     ItemAngle(o);
@@ -783,37 +838,48 @@ static void HandleItemOnGround(OBJECT* o)
     }
 }
 
+static void StepGroundItem(OBJECT* o)
+{
+    // Apply gravity physics
+    o->Position[2] += o->Gravity * FPS_ANIMATION_FACTOR;
+    o->Gravity -= 6.f * FPS_ANIMATION_FACTOR;
+
+    // Calculate ground height
+    float groundHeight = RequestTerrainHeight(o->Position[0], o->Position[1]) + 30.f;
+    if (o->Type >= MODEL_SWORD && o->Type < MODEL_STAFF + MAX_ITEM_INDEX)
+        groundHeight += 40.f;
+
+    // Check if item is on ground or still falling
+    if (o->Position[2] <= groundHeight)
+        HandleItemOnGround(o, groundHeight);
+    else
+        HandleItemFalling(o);
+
+    // Create shiny particle effect
+    if (rand_fps_check(1))
+        CreateShiny(o);
+}
+
 void MoveItems()
 {
-    for (int i = 0; i < MAX_ITEMS; i++)
+    for (int wordIndex = 0; wordIndex < kActiveItemWordCount; ++wordIndex)
     {
-        OBJECT* o = &Items[i].Object;
-        if (o->Live)
+        std::uint64_t activeWord = g_activeItemSlotBits[wordIndex];
+        while (activeWord != 0)
         {
-            // Apply gravity physics
-            o->Position[2] += o->Gravity * FPS_ANIMATION_FACTOR;
-            o->Gravity -= 6.f * FPS_ANIMATION_FACTOR;
+            const int bitIndex  = std::countr_zero(activeWord);
+            activeWord         &= activeWord - 1;
+            const int itemIndex = wordIndex * kActiveItemWordBits + bitIndex;
+            if (itemIndex >= MAX_ITEMS)
+                break;
 
-            // Calculate ground height
-            float groundHeight = RequestTerrainHeight(o->Position[0], o->Position[1]) + 30.f;
-            if (o->Type >= MODEL_SWORD && o->Type < MODEL_STAFF + MAX_ITEM_INDEX)
-                groundHeight += 40.f;
-
-            // Check if item is on ground or still falling
-            if (o->Position[2] <= groundHeight)
+            OBJECT* o = &Items[itemIndex].Object;
+            if (!o->Live)
             {
-                HandleItemOnGround(o);
+                ClearActiveItemSlot(itemIndex);
+                continue;
             }
-            else
-            {
-                HandleItemFalling(o);
-            }
-
-            // Create shiny particle effect
-            if (rand_fps_check(1))
-            {
-                CreateShiny(o);
-            }
+            StepGroundItem(o);
         }
     }
 }
@@ -1011,24 +1077,37 @@ void RenderGroundItem(ITEM_t& drop, int itemIndex)
 
 void RenderItems()
 {
-    for (int itemIndex = 0; itemIndex < MAX_ITEMS; ++itemIndex)
-    {
-        ITEM_t& drop = Items[itemIndex];
-        auto& object = drop.Object;
-        if (!object.Live)
-            continue;
-
 #ifdef _EDITOR
-        const float cullRadius = s_fCullRadiusItem;
+    const float cullRadius = s_fCullRadiusItem;
 #else
-        const float cullRadius = DEFAULT_CULL_RADIUS_ITEM;
+    const float cullRadius = DEFAULT_CULL_RADIUS_ITEM;
 #endif
-        object.Visible = TestFrustrum(object.Position, cullRadius);
+    for (int wordIndex = 0; wordIndex < kActiveItemWordCount; ++wordIndex)
+    {
+        std::uint64_t activeWord = g_activeItemSlotBits[wordIndex];
+        while (activeWord != 0)
+        {
+            const int bitIndex  = std::countr_zero(activeWord);
+            activeWord         &= activeWord - 1;
+            const int itemIndex = wordIndex * kActiveItemWordBits + bitIndex;
+            if (itemIndex >= MAX_ITEMS)
+                break;
+
+            ITEM_t& drop   = Items[itemIndex];
+            auto&   object = drop.Object;
+            if (!object.Live)
+            {
+                ClearActiveItemSlot(itemIndex);
+                continue;
+            }
+
+            object.Visible = TestFrustrum(object.Position, cullRadius);
 #ifdef _EDITOR
-        if (s_bShowItemCullSphere)
-            RenderDebugSphere(object.Position, cullRadius, 1.0f, 1.0f, 0.0f);
+            if (s_bShowItemCullSphere)
+                RenderDebugSphere(object.Position, cullRadius, 1.0f, 1.0f, 0.0f);
 #endif
-        if (object.Visible)
-            RenderGroundItem(drop, itemIndex);
+            if (object.Visible)
+                RenderGroundItem(drop, itemIndex);
+        }
     }
 }
