@@ -3,6 +3,9 @@
 #include "Core/Platform/WinCompat.h"
 #include "Data/Translation/MultiLanguage.h"
 
+#include <cstddef>
+#include <cstring>
+
 // Forward declarations for constants
 #ifndef MAX_CLASS
 #define MAX_CLASS 7
@@ -27,6 +30,9 @@ typedef struct
     ITEM_ATTRIBUTE_FIELDS
 } ITEM_ATTRIBUTE_FILE_LEGACY;
 
+static_assert(sizeof(ITEM_ATTRIBUTE_FILE_LEGACY) == 84,
+              "ITEM_ATTRIBUTE_FILE_LEGACY wire size must remain 84 bytes");
+
 // Current file format structure with MAX_ITEM_NAME byte name
 // Used for reading/writing BMD files
 typedef struct
@@ -34,6 +40,9 @@ typedef struct
     char Name[MAX_ITEM_NAME];
     ITEM_ATTRIBUTE_FIELDS
 } ITEM_ATTRIBUTE_FILE;
+
+static_assert(sizeof(ITEM_ATTRIBUTE_FILE) == 104,
+              "ITEM_ATTRIBUTE_FILE wire size must remain 104 bytes");
 
 // Runtime structure with wide-character name
 // Used in-memory during gameplay
@@ -61,8 +70,16 @@ typedef struct
 
 // Helper template to copy from file structure to runtime structure
 // Requires: #include "Data/Translation/MultiLanguage.h"
-template <typename TSource> inline void CopyItemAttributeFromSource(ITEM_ATTRIBUTE& dest, const TSource& source)
+template <typename TSource> inline void CopyItemAttributeFromSource(ITEM_ATTRIBUTE& dest, const TSource& rawSource)
 {
+    static_assert(sizeof(rawSource.TwoHand) == 1, "TwoHand wire field must be 1 byte");
+    unsigned char rawBytes[sizeof(TSource)]{};
+    memcpy(rawBytes, &rawSource, sizeof(rawBytes));
+    const size_t twoHandOffset = offsetof(TSource, TwoHand);
+    rawBytes[twoHandOffset]    = (rawBytes[twoHandOffset] != 0) ? 1 : 0;
+
+    TSource source{};
+    memcpy(&source, rawBytes, sizeof(source));
     CMultiLanguage::ConvertFromUtf8(dest.Name, source.Name, static_cast<int>(sizeof(source.Name)));
     COPY_ITEM_ATTRIBUTE_FIELDS(dest, source);
 }

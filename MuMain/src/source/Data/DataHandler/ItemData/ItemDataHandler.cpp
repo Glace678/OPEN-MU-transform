@@ -29,9 +29,9 @@ ITEM_ATTRIBUTE* CItemDataHandler::GetItemAttributes()
 
 ITEM_ATTRIBUTE* CItemDataHandler::GetItemAttribute(int index)
 {
-    if (index >= 0 && index < MAX_ITEM)
-        return &ItemAttribute[index];
-    return nullptr;
+    if (ItemAttribute == nullptr || index < 0 || index >= MAX_ITEM)
+        return nullptr;
+    return &ItemAttribute[index];
 }
 
 int CItemDataHandler::GetItemCount() const

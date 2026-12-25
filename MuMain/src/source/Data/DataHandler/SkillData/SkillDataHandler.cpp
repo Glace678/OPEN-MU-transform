@@ -31,9 +31,9 @@ SKILL_ATTRIBUTE* CSkillDataHandler::GetSkillAttributes()
 
 SKILL_ATTRIBUTE* CSkillDataHandler::GetSkillAttribute(int index)
 {
-    if (index >= 0 && index < MAX_SKILLS)
-        return &SkillAttribute[index];
-    return nullptr;
+    if (SkillAttribute == nullptr || index < 0 || index >= MAX_SKILLS)
+        return nullptr;
+    return &SkillAttribute[index];
 }
 
 int CSkillDataHandler::GetSkillCount() const
