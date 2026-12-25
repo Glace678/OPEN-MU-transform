@@ -4,8 +4,19 @@
 #include <math.h>
 
 #ifdef __cplusplus
+#include <utility>
+
+template <typename T> inline void swaps(T& a, T& b)
+{
+    std::swap(a, b);
+}
+
 extern "C" {
 #endif
+
+typedef float vec_t;
+typedef vec_t vec3_t[3];
+typedef vec_t vec4_t[4];
 
 #define SIDE_FRONT 0
 #define SIDE_ON    2
@@ -19,7 +30,6 @@ extern "C" {
 #define ANGLE_TO_RAD  0.017453292519943294f
 #define RAD_TO_ANGLE  57.29577951308232089f
 
-#define swaps(a, b) ((a) ^= (b) ^= (a) ^= (b))
 bool VectorCompare(const vec3_t v1, const vec3_t v2);
 bool QuaternionCompare(const vec4_t v1, const vec4_t v2);
 

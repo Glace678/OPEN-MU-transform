@@ -157,3 +157,9 @@ mu_add_test(
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/CpuUsageRecorder.cpp
     LINK_LIBS Threads::Threads
 )
+
+mu_add_test(
+    NAME core_math_tests
+    SOURCES test_math_lib.cpp
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Math/ZzzMathLib.cpp"
+)
