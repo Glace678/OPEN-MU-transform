@@ -28,6 +28,7 @@ public:
     virtual ~CCharInfoBalloon();
 
     void Create(CHARACTER* pCharInfo);
+    void Release();
     void Render();
 
     void SetInfo();
