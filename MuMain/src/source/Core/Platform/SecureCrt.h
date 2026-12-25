@@ -70,19 +70,20 @@ inline errno_t wcsncpy_s(wchar_t* dst, size_t count, const wchar_t* src, size_t 
         dst[0] = L'\0';
         return (n == 0) ? 0 : mu__einval();
     }
-    const size_t srclen = wcslen(src);
-    size_t       tocopy = (n == _TRUNCATE) ? srclen : (n < srclen ? n : srclen);
-    if (tocopy + 1 > count)
+    size_t scanLimit = count;
+    if (n == _TRUNCATE)
     {
-        if (n == _TRUNCATE)
-        {
-            tocopy = count - 1;
-        }  // truncation explicitly allowed
-        else
-        {
-            dst[0] = L'\0';
-            return mu__erange();
-        }
+        scanLimit = count - 1;
+    }
+    else if (n < count)
+    {
+        scanLimit = n;
+    }
+    const size_t tocopy = wcsnlen(src, scanLimit);
+    if (tocopy >= count)
+    {
+        dst[0] = L'\0';
+        return mu__erange();
     }
     wmemcpy(dst, src, tocopy);
     dst[tocopy] = L'\0';
@@ -141,19 +142,21 @@ inline errno_t wcsncat_s(wchar_t* dst, size_t count, const wchar_t* src, size_t 
         dst[0] = L'\0';
         return mu__einval();
     }
-    const size_t slen   = wcslen(src);
-    size_t       tocopy = (n == _TRUNCATE) ? slen : (n < slen ? n : slen);
-    if (dlen + tocopy + 1 > count)
+    const size_t remainingSlots = count - dlen;
+    size_t       scanLimit      = remainingSlots;
+    if (n == _TRUNCATE)
     {
-        if (n == _TRUNCATE)
-        {
-            tocopy = count - dlen - 1;
-        }
-        else
-        {
-            dst[0] = L'\0';
-            return mu__erange();
-        }
+        scanLimit = remainingSlots - 1;
+    }
+    else if (n < remainingSlots)
+    {
+        scanLimit = n;
+    }
+    const size_t tocopy = wcsnlen(src, scanLimit);
+    if (tocopy >= remainingSlots)
+    {
+        dst[0] = L'\0';
+        return mu__erange();
     }
     wmemcpy(dst + dlen, src, tocopy);
     dst[dlen + tocopy] = L'\0';
@@ -295,7 +298,10 @@ inline wchar_t* wcstok_s(wchar_t* str, const wchar_t* delim, wchar_t** context)
 // locale.
 inline errno_t _wfopen_s(FILE** pFile, const wchar_t* path, const wchar_t* mode)
 {
-    if (pFile == nullptr || path == nullptr || mode == nullptr)
+    if (pFile == nullptr)
+        return mu__einval();
+    *pFile = nullptr;
+    if (path == nullptr || mode == nullptr)
         return mu__einval();
     char narrowPath[4096] = {0};  // accommodate Linux PATH_MAX
     char narrowMode[16]   = {0};

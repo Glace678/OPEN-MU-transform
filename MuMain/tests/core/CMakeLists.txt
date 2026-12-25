@@ -148,6 +148,12 @@ if(NOT WIN32)
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
     )
+    mu_add_test(
+        NAME core_secure_crt_tests
+        SOURCES SecureCrtTests.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
+            ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
+    )
 endif()
 
 find_package(Threads REQUIRED)
