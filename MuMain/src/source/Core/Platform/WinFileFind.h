@@ -96,9 +96,12 @@ inline bool MatchWin32Wildcard(const char* pattern, const char* candidate)
             continue;
         }
 
-        const auto patternByte   = static_cast<unsigned char>(*pattern);
-        const auto candidateByte = static_cast<unsigned char>(*candidate);
-        if (*pattern == '?' || std::tolower(patternByte) == std::tolower(candidateByte))
+        const auto foldAscii = [](unsigned char byte) -> unsigned char {
+            return (byte >= 'A' && byte <= 'Z') ? static_cast<unsigned char>(byte + ('a' - 'A')) : byte;
+        };
+        const auto patternByte   = foldAscii(static_cast<unsigned char>(*pattern));
+        const auto candidateByte = foldAscii(static_cast<unsigned char>(*candidate));
+        if (*pattern == '?' || patternByte == candidateByte)
         {
             ++pattern;
             ++candidate;

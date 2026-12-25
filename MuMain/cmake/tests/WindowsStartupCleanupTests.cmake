@@ -49,7 +49,7 @@ function(require_ordered_sequence block label)
 endfunction()
 
 # 1. Verify StartupCleanupGuard stage flags, Dismiss(), and reverse-order destructor.
-extract_block("${main}" "struct StartupCleanupGuard" 2200 guard_block)
+extract_block("${main}" "struct StartupCleanupGuard" 2800 guard_block)
 foreach(flag IN ITEMS
     "multiLanguageAllocated"
     "sdlVideoInitialized"
@@ -64,7 +64,7 @@ foreach(flag IN ITEMS
     require_in_block("${guard_block}" "StartupCleanupGuard" "${flag}")
 endforeach()
 
-extract_block("${guard_block}" "~StartupCleanupGuard()" 1200 dtor_block)
+extract_block("${guard_block}" "~StartupCleanupGuard()" 1600 dtor_block)
 require_ordered_sequence(
     "${dtor_block}"
     "~StartupCleanupGuard()"
@@ -86,7 +86,7 @@ require_ordered_sequence(
 forbid_in_block("${dtor_block}" "~StartupCleanupGuard()" "DestroyWindow(")
 
 # 2. Verify WinMain instantiates the guard, marks all stages, and dismisses before MainLoop().
-extract_block("${main}" "StartupCleanupGuard startupGuard;" 25000 winmain_block)
+extract_block("${main}" "StartupCleanupGuard startupGuard;" 32000 winmain_block)
 require_ordered_sequence(
     "${winmain_block}"
     "WinMain() startup guard lifecycle"

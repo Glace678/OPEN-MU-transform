@@ -201,6 +201,8 @@ static bool ApplyInitialWindowMode()
         return false;
     return SDL_SyncWindow(g_sdlWindow);
 #else
+    if (g_bUseWindowMode != TRUE)
+        SDL_SyncWindow(g_sdlWindow);
     return true;
 #endif
 }
@@ -3337,6 +3339,7 @@ struct StartupCleanupGuard
     bool immediateRendererReady = false;
     bool win32MessageHookActive = false;
     bool editorCoreInitialized  = false;
+    bool resizeWatchInstalled   = false;
     bool dismissed              = false;
 
     StartupCleanupGuard()                                      = default;
@@ -3344,9 +3347,21 @@ struct StartupCleanupGuard
     StartupCleanupGuard& operator=(const StartupCleanupGuard&) = delete;
     void Dismiss() noexcept { dismissed = true; }
 
+    void ReleaseWindowBeforeDialog()
+    {
+        if (!windowOrGlContextReady && !gamepadInitialized)
+            return;
+        KillGLWindow();
+        windowOrGlContextReady = false;
+        gamepadInitialized     = false;
+    }
+
     ~StartupCleanupGuard()
     {
         if (dismissed) return;
+#if !MU_PLATFORM_MOBILE
+        if (resizeWatchInstalled) SDL_RemoveEventWatch(WindowResizeEventWatch, nullptr);
+#endif
 #ifdef _EDITOR
         if (editorCoreInitialized) g_MuEditorCore.Shutdown();
 #endif
@@ -3356,6 +3371,7 @@ struct StartupCleanupGuard
         if (immediateRendererReady) IR::Destroy();
         if (shadersAndUbosCreated)
         {
+            BoneUBO::Instance().Destroy();
             TerrainShader::Instance().Destroy();
             BMDMeshShader::Instance().Destroy();
             PassthroughShader::Instance().Destroy();
@@ -3661,6 +3677,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     if (!ApplyInitialWindowMode())
     {
         g_ErrorReport.Write(L"> Initial borderless fullscreen setup failed: %hs.\r\n", SDL_GetError());
+        startupGuard.ReleaseWindowBeforeDialog();
         MessageBox(nullptr, L"Unable to configure the game window.", L"Window Error", MB_ICONERROR);
         return 0;
     }
@@ -3705,6 +3722,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     if (!g_sdlGLContext)
     {
         g_ErrorReport.Write(L"OpenGL Create Context Error.\r\n");
+        startupGuard.ReleaseWindowBeforeDialog();
         MessageBox(nullptr, I18N::Game::InstallTheLatestGraphicsCardDriver, L"OpenGL Create Context Error.",
                    MB_OK | MB_ICONEXCLAMATION);
         return FALSE;
@@ -3713,6 +3731,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     if (!SDL_GL_MakeCurrent(g_sdlWindow, g_sdlGLContext))
     {
         g_ErrorReport.Write(L"OpenGL Make Current Error: %hs.\r\n", SDL_GetError());
+        startupGuard.ReleaseWindowBeforeDialog();
         MessageBox(nullptr, L"Unable to activate the OpenGL context.", L"OpenGL Error", MB_OK | MB_ICONEXCLAMATION);
         return FALSE;
     }
@@ -4017,6 +4036,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
 
 #if !MU_PLATFORM_MOBILE
     SDL_AddEventWatch(WindowResizeEventWatch, nullptr);
+    startupGuard.resizeWatchInstalled = true;
 #endif
     if (g_HDRemaster && g_HDRemasterPrewarm)
     {
@@ -4061,6 +4081,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
 #endif
     ClearWindowsMessageHook();
     DestroyWindow();
+    ClearGroundItemLabelCache();
     ReleaseRendererSingletons();
     RHI::Shutdown();
     KillGLWindow();

@@ -198,10 +198,10 @@ void WrapParagraphStream(std::wstring_view text, const WrapStreamOptions& option
     for (std::size_t pos = 0; pos < text.size();)
     {
         const std::size_t start = pos;
-        pos                     = Core::Text::ClusterEnd(text, start);
-        const wchar_t lead      = text[start];
+        const wchar_t     lead  = text[start];
         if (lead == L'\n' || lead == options.paragraphSeparator)
         {
+            ++pos;
             TrimTrailingSpaces(line);
             if (!emitLine(line))
                 return;
@@ -210,6 +210,7 @@ void WrapParagraphStream(std::wstring_view text, const WrapStreamOptions& option
             paragraphStart = true;
             continue;
         }
+        pos = Core::Text::ClusterEnd(text, start);
 
         if (paragraphStart && options.indentParagraphs)
         {
@@ -360,7 +361,7 @@ int WrapTextToBuffer(const wchar_t* text, wchar_t* output, int rows, int columns
     std::fill_n(output, static_cast<std::size_t>(rows) * columns, L'\0');
     std::wstring_view inputView(text);
     std::wstring      strippedInput;
-    if (inputView.find(L'\r') != std::wstring_view::npos)
+    if (paragraphSeparator != L'\r' && inputView.find(L'\r') != std::wstring_view::npos)
     {
         strippedInput.reserve(inputView.size());
         for (wchar_t ch : inputView)

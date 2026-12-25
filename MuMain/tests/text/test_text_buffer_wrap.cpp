@@ -140,3 +140,25 @@ TEST_CASE("wrap to buffer: strips CRLF line endings while preserving paragraph b
     CHECK(WrapTextToBuffer(L"\r\r", output[0], 4, 16, 32, MeasureCharacters) == 0);
     CHECK(output[0][0] == L'\0');
 }
+
+TEST_CASE("wrap to buffer: paragraph separator breaks before combining marks and ZWJ")
+{
+    wchar_t    output[4][16]{};
+    const auto countMark =
+        WrapTextToBuffer(L"first#\u0301second", output[0], 4, 16, 32, MeasureCharacters, false, L'#');
+    REQUIRE(countMark == 2);
+    CHECK(std::wstring(output[0]) == L"first");
+    CHECK(std::wstring(output[1]) == L"\u0301second");
+
+    const auto countZwj =
+        WrapTextToBuffer(L"first#\u200Dsecond", output[0], 4, 16, 32, MeasureCharacters, false, L'#');
+    REQUIRE(countZwj == 2);
+    CHECK(std::wstring(output[0]) == L"first");
+    CHECK(std::wstring(output[1]) == L"\u200Dsecond");
+
+    const auto countCr =
+        WrapTextToBuffer(L"alpha\rbeta", output[0], 4, 16, 32, MeasureCharacters, false, L'\r');
+    REQUIRE(countCr == 2);
+    CHECK(std::wstring(output[0]) == L"alpha");
+    CHECK(std::wstring(output[1]) == L"beta");
+}

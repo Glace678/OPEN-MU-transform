@@ -12,6 +12,9 @@
 #include "Core/Platform/WinCompat.h"
 #include "Core/Platform/WinIni.h"  // private-profile (.ini) API
 #include "Core/Platform/Dpapi.h"   // DPAPI credential crypto (no-op off Windows)
+#ifndef _WIN32
+#include "Core/Platform/PathResolve.h"
+#endif
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -120,8 +123,14 @@ void ParseIniLine(const std::string& rawLine, IniSnapshot& snapshot, std::map<st
 
 IniSnapshot LoadIniSnapshot(const std::filesystem::path& path)
 {
-    IniSnapshot   snapshot;
+    IniSnapshot snapshot;
+#ifndef _WIN32
+    const std::string           resolvedUtf8 = MuResolvePath(NarrowUtf8(path.wstring().c_str()).c_str());
+    const std::filesystem::path openPath     = std::filesystem::u8path(resolvedUtf8);
+    std::ifstream               input(openPath, std::ios::binary);
+#else
     std::ifstream input(path, std::ios::binary);
+#endif
     if (!input.is_open())
         return snapshot;
 
@@ -328,6 +337,10 @@ void LoadHapticSettings(const IniSnapshot& snapshot, Core::Haptics::HapticSettin
         SnapshotReadBool(snapshot, CfgSectionHaptics, CfgKeyHapticsTransaction, CfgDefaultHapticsTransaction);
 }
 
+#ifdef _WIN32
+void SanitizeIniFile(const std::wstring& path);
+#endif
+
 void CleanObsoleteEntries(const IniSnapshot& snapshot, const std::filesystem::path& configPath)
 {
     if (!snapshot.loaded)
@@ -356,15 +369,33 @@ void CleanObsoleteEntries(const IniSnapshot& snapshot, const std::filesystem::pa
     };
 
     const std::wstring widePath = configPath.wstring();
+    bool               sanitized = false;
+    auto               ensureSanitized = [&]() {
+#ifdef _WIN32
+        if (!sanitized)
+        {
+            SanitizeIniFile(widePath);
+            sanitized = true;
+        }
+#else
+        (void)sanitized;
+#endif
+    };
     for (const ObsoleteKey& entry : kObsoleteKeys)
     {
         if (SnapshotFindValue(snapshot, entry.section, entry.key) != nullptr)
+        {
+            ensureSanitized();
             WritePrivateProfileStringW(entry.section, entry.key, nullptr, widePath.c_str());
+        }
     }
     for (const wchar_t* section : kObsoleteSections)
     {
         if (SnapshotHasSection(snapshot, section))
+        {
+            ensureSanitized();
             WritePrivateProfileStringW(section, nullptr, nullptr, widePath.c_str());
+        }
     }
 }
 }
@@ -662,6 +693,9 @@ void GameConfig::Load()
     const int legacyFrameRate = SnapshotReadInt(snapshot, CfgSectionGraphics, L"FPSLimit", 0);
     if (legacyFrameRate > 0)
     {
+#ifdef _WIN32
+        Data::Config::SanitizeIniFile(m_configPath);
+#endif
         m_frameTimingSettings.mode           = Core::Time::FrameRateMode::Fixed;
         m_frameTimingSettings.fixedFrameRate = std::clamp(legacyFrameRate, 30, 1000);
         WriteString(CfgSectionRender, CfgKeyFrameRateMode, L"Fixed");
@@ -685,8 +719,9 @@ void GameConfig::Load()
     m_encryptedPassword =
         SnapshotReadString(snapshot, CfgSectionLogin, CfgKeyEncryptedPassword, CfgDefaultEncryptedPassword);
 
-    m_serverIP         = SnapshotReadString(snapshot, CfgSectionConnectionSettings, CfgKeyServerIP, CfgDefaultServerIP);
-    m_serverPort       = SnapshotReadInt(snapshot, CfgSectionConnectionSettings, CfgKeyServerPort, CfgDefaultServerPort);
+    m_serverIP = SnapshotReadString(snapshot, CfgSectionConnectionSettings, CfgKeyServerIP, CfgDefaultServerIP);
+    m_serverPort =
+        SnapshotReadInt(snapshot, CfgSectionConnectionSettings, CfgKeyServerPort, CfgDefaultServerPort);
     m_accountPortalUrl = SnapshotReadString(snapshot, CfgSectionConnectionSettings, CfgKeyAccountPortalUrl, L"");
 
     m_chatCommandFavourites = SnapshotReadStringList(snapshot, L"ChatCommands", L"Favourite");

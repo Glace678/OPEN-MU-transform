@@ -5,6 +5,7 @@
 #include "Core/Platform/WinMM.h"
 #include "Core/Platform/WinNls.h"
 
+#include <climits>
 #include <clocale>
 #include <cstdint>
 #include <cstdlib>
@@ -12,6 +13,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 namespace
@@ -179,12 +181,17 @@ TEST_CASE("mmioOpenW does not silently truncate paths exceeding 4095 UTF-8 bytes
     ScopedCLocale cLocaleGuard;
     TemporaryDirectory tempDir;
 
+    const long pathMax = ::pathconf(tempDir.Root().c_str(), _PC_PATH_MAX);
+    if (pathMax > 0 && static_cast<size_t>(pathMax) < kLegacyPathBufferBytes)
+        return;
+
     // Build a nested existing path whose UTF-8 length is exactly 4095 bytes, then
     // append a suffix so a legacy 4096-byte fixed buffer would silently truncate
     // to the existing file instead of failing on the non-existent longer path.
     std::string prefixUtf8 = tempDir.Root().string();
     constexpr size_t kSegmentBytes = 100;
-    while (prefixUtf8.size() + 1 + kSegmentBytes < kLegacyPathBufferBytes - 1)
+    // Reserve at least 6 bytes for "/b.wav" so remainingBytes > 4 holds for every TMPDIR length.
+    while (prefixUtf8.size() + 1 + kSegmentBytes + 6 <= kLegacyPathBufferBytes - 1)
     {
         prefixUtf8 += "/";
         prefixUtf8.append(kSegmentBytes, 'a');

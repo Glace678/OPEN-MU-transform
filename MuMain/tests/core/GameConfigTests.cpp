@@ -59,7 +59,9 @@ private:
         m_directory      = std::filesystem::temp_directory_path() / ("openmu-gameconfig-" + std::to_string(stamp));
         std::filesystem::create_directories(m_directory);
         m_configPath = m_directory / "config.ini";
-        SDL_setenv_unsafe("MU_CONFIG_FILE", m_configPath.string().c_str(), 1);
+        const auto        u8Path = m_configPath.u8string();
+        const std::string utf8Path(reinterpret_cast<const char*>(u8Path.data()), u8Path.size());
+        SDL_setenv_unsafe("MU_CONFIG_FILE", utf8Path.c_str(), 1);
     }
 
     ~ConfigTestFixture()
@@ -275,3 +277,23 @@ TEST_CASE("GameConfig::Load bounds execution on huge FavouriteCount and preserve
     REQUIRE(config.GetChatCommandTemplates().size() == 1);
     CHECK(config.GetChatCommandTemplates()[0] == L"buff|/buff|all");
 }
+
+#ifndef _WIN32
+TEST_CASE("GameConfig::Load resolves mixed-case Config.ini on case-sensitive filesystems")
+{
+    auto&                       fixture        = ConfigTestFixture::Shared();
+    const std::filesystem::path mixedCasePath  = fixture.ConfigPath().parent_path() / "Config.ini";
+    fixture.RemoveConfig();
+    {
+        std::ofstream output(mixedCasePath, std::ios::binary | std::ios::trunc);
+        output << "[Connection Settings]\nServerPort=55999\n";
+    }
+
+    GameConfig& config = GameConfig::GetInstance();
+    config.Load();
+    CHECK(config.GetServerPort() == 55999);
+
+    std::error_code ignored;
+    std::filesystem::remove(mixedCasePath, ignored);
+}
+#endif
