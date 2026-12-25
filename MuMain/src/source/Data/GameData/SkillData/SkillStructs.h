@@ -26,6 +26,9 @@ typedef struct
     SKILL_ATTRIBUTE_FIELDS
 } SKILL_ATTRIBUTE_FILE_LEGACY;
 
+static_assert(sizeof(SKILL_ATTRIBUTE_FILE_LEGACY) == 88,
+              "SKILL_ATTRIBUTE_FILE_LEGACY wire size must remain 88 bytes");
+
 // Current file format structure with MAX_SKILL_NAME byte name
 // Used for reading/writing BMD files
 typedef struct
@@ -33,6 +36,9 @@ typedef struct
     char Name[MAX_SKILL_NAME];
     SKILL_ATTRIBUTE_FIELDS
 } SKILL_ATTRIBUTE_FILE;
+
+static_assert(sizeof(SKILL_ATTRIBUTE_FILE) == 108,
+              "SKILL_ATTRIBUTE_FILE wire size must remain 108 bytes");
 
 // Runtime structure with wide-character name
 // Used in-memory during gameplay/editor

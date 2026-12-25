@@ -8,6 +8,7 @@
 #include "Engine/Object/ZzzInfomation.h"
 #include "Data/Translation/MultiLanguage.h"
 #include "GameLogic/Events/CSChaosCastle.h"
+#include <cstddef>
 #include <sstream>
 
 #ifdef _EDITOR
@@ -48,6 +49,10 @@ bool ItemDataLoader::Load(wchar_t* fileName)
     if (!isLegacyFormat && !isNewFormat)
     {
         fclose(fp);
+        std::wstringstream ss;
+        ss << fileName << L" - Invalid item file size (" << fileSize << L" bytes; expected "
+           << expectedLegacySize << L" or " << expectedNewSize << L" bytes).";
+        DataFileIO::ShowErrorAndExit(ss.str().c_str());
         return false;
     }
 
@@ -82,9 +87,9 @@ bool ItemDataLoader::Load(wchar_t* fileName)
             }
         }
 
-        wchar_t successMsg[256];
-        mu_swprintf(successMsg, L"Loaded %d items from %ls", itemCount, fileName);
-        g_MuEditorConsoleUI.LogEditor(StringUtils::WideToNarrow(successMsg));
+        std::wstringstream successMsg;
+        successMsg << L"Loaded " << itemCount << L" items from " << fileName;
+        g_MuEditorConsoleUI.LogEditor(StringUtils::WideToNarrow(successMsg.str().c_str()));
     }
 #endif
 
@@ -102,14 +107,11 @@ template <typename TFileFormat> bool ItemDataLoader::LoadFormat(FILE* fp, const 
     config.checksumKey   = 0xE2F1;
     config.decryptRecord = [](BYTE* data, int size) { BuxConvert(data, size); };
 
-    // Read buffer and checksum
+    // Read buffer and checksum (ReadBuffer reports any I/O error via ShowErrorAndExit)
     DWORD dwCheckSum;
     auto  buffer = DataFileIO::ReadBuffer(fp, config, &dwCheckSum);
     if (!buffer)
     {
-        std::wstringstream ss;
-        ss << L"Failed to read item file (" << formatName << L").";
-        DataFileIO::ShowErrorAndExit(ss.str().c_str());
         return false;
     }
 
@@ -129,6 +131,8 @@ template <typename TFileFormat> bool ItemDataLoader::LoadFormat(FILE* fp, const 
     BYTE* pSeek = buffer.get();
     for (int i = 0; i < MAX_ITEM; i++)
     {
+        // Normalize raw TwoHand byte to 0/1 before copying into TFileFormat to avoid bool UB.
+        pSeek[offsetof(TFileFormat, TwoHand)] = (pSeek[offsetof(TFileFormat, TwoHand)] != 0) ? 1 : 0;
         TFileFormat source;
         memcpy(&source, pSeek, sizeof(source));
         CopyItemAttributeFromSource(ItemAttribute[i], source);

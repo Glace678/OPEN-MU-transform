@@ -4,6 +4,19 @@ mu_add_test(
 )
 
 mu_add_test(
+    NAME gamelogic_item_skill_loader_tests
+    SOURCES
+        ItemSkillLoaderTests.cpp
+        data_loader_stubs/data_loader_stubs.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Data/DataHandler/ItemData/ItemDataLoader.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Data/DataHandler/SkillData/SkillDataLoader.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Data/DataHandler/ItemData/ItemDataHandler.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Data/DataHandler/SkillData/SkillDataHandler.cpp
+)
+target_include_directories(gamelogic_item_skill_loader_tests BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/data_loader_stubs")
+
+mu_add_test(
     NAME gamelogic_packet_bounds_tests
     SOURCES PacketBoundsTests.cpp
 )

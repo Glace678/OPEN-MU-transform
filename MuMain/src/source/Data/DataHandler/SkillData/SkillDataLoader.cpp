@@ -7,11 +7,12 @@
 #include "Core/Globals/_define.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "Data/Translation/MultiLanguage.h"
+#include <sstream>
+#include <string>
 
 #ifdef _EDITOR
 #include "../MuEditor/UI/Console/MuEditorConsoleUI.h"
 #include "Core/Utilities/StringUtils.h"
-#include <string>
 #endif
 
 // External references
@@ -23,9 +24,9 @@ bool SkillDataLoader::Load(wchar_t* fileName)
     FILE* fp = _wfopen(fileName, L"rb");
     if (fp == NULL)
     {
-        wchar_t errorMsg[256];
-        mu_swprintf(errorMsg, L"Skill file not found: %ls", fileName);
-        DataFileIO::ShowErrorAndExit(errorMsg);
+        std::wstringstream errorMsg;
+        errorMsg << L"Skill file not found: " << fileName;
+        DataFileIO::ShowErrorAndExit(errorMsg.str().c_str());
         return false;
     }
 
@@ -46,6 +47,10 @@ bool SkillDataLoader::Load(wchar_t* fileName)
     if (!isLegacyFormat && !isNewFormat)
     {
         fclose(fp);
+        std::wstringstream errorMsg;
+        errorMsg << fileName << L" - Invalid skill file size (" << fileSize << L" bytes; expected "
+                 << expectedLegacySize << L" or " << expectedNewSize << L" bytes).";
+        DataFileIO::ShowErrorAndExit(errorMsg.str().c_str());
         return false;
     }
 
@@ -80,9 +85,9 @@ bool SkillDataLoader::Load(wchar_t* fileName)
             }
         }
 
-        wchar_t successMsg[256];
-        mu_swprintf(successMsg, L"Loaded %d skills from %ls", skillCount, fileName);
-        g_MuEditorConsoleUI.LogEditor(StringUtils::WideToNarrow(successMsg));
+        std::wstringstream successMsg;
+        successMsg << L"Loaded " << skillCount << L" skills from " << fileName;
+        g_MuEditorConsoleUI.LogEditor(StringUtils::WideToNarrow(successMsg.str().c_str()));
     }
 #endif
 
@@ -100,15 +105,11 @@ template <typename TFileFormat> bool SkillDataLoader::LoadFormat(FILE* fp, const
     config.checksumKey   = 0x5A18;
     config.decryptRecord = [](BYTE* data, int size) { BuxConvert(data, size); };
 
-    // Read buffer and checksum
+    // Read buffer and checksum (ReadBuffer reports any I/O error via ShowErrorAndExit)
     DWORD dwCheckSum;
     auto  buffer = DataFileIO::ReadBuffer(fp, config, &dwCheckSum);
     if (!buffer)
     {
-        std::wstring errorMsg = L"Failed to read skill file (";
-        errorMsg += formatName;
-        errorMsg += L").";
-        DataFileIO::ShowErrorAndExit(errorMsg.c_str());
         return false;
     }
 
