@@ -3,7 +3,8 @@
 // A few subsystems do file I/O through the Win32 HANDLE API (CreateFile/ReadFile/
 // WriteFile/CloseHandle/SetFilePointer/DeleteFile) and read the clock through
 // GetLocalTime. On Windows these come from <windows.h>; elsewhere this maps them
-// onto POSIX file descriptors and the C clock. A HANDLE carries the fd value.
+// onto POSIX file descriptors and the C clock. A HANDLE carries (fd + 1) so
+// descriptor 0 is non-null.
 #pragma once
 
 #ifdef _WIN32
@@ -15,6 +16,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>  // stat, mkdir
 #include <unistd.h>
+#include <cerrno>
 #include <cstdlib>  // wcstombs
 #include <ctime>
 #include <cstdint>
@@ -59,13 +61,14 @@
 
 namespace mu_detail
 {
+// Offset POSIX file descriptors by +1 so fd 0 encodes to a non-null HANDLE.
 inline int HandleToFd(HANDLE h)
 {
-    return static_cast<int>(reinterpret_cast<std::intptr_t>(h));
+    return static_cast<int>(reinterpret_cast<std::intptr_t>(h) - 1);
 }
 inline HANDLE FdToHandle(int fd)
 {
-    return reinterpret_cast<HANDLE>(static_cast<std::intptr_t>(fd));
+    return reinterpret_cast<HANDLE>(static_cast<std::intptr_t>(fd) + 1);
 }
 }
 
@@ -106,50 +109,76 @@ inline HANDLE CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD /*sha
 #define CreateFile CreateFileW
 #endif
 
-// A null HANDLE maps to fd 0 (stdin), so guard it: reading/writing/closing it
-// would hang on or clobber standard input.
+// Valid handles encode (fd + 1) for fd >= 0, so valid values are strictly
+// positive; nullptr (0), INVALID_HANDLE_VALUE (-1), and negative values are invalid.
 inline bool MuFileHandleValid(HANDLE h)
 {
-    return h != nullptr && h != INVALID_HANDLE_VALUE;
+    return h != nullptr && h != INVALID_HANDLE_VALUE && reinterpret_cast<std::intptr_t>(h) > 0;
 }
 
 inline BOOL ReadFile(HANDLE hFile, void* buffer, DWORD count, LPDWORD bytesRead, void* /*ovl*/)
 {
+    if (bytesRead)
+        *bytesRead = 0;
     if (!MuFileHandleValid(hFile))
-    {
-        if (bytesRead)
-            *bytesRead = 0;
         return FALSE;
-    }
-    const ssize_t r = ::read(mu_detail::HandleToFd(hFile), buffer, count);
-    if (r < 0)
-    {
-        if (bytesRead)
-            *bytesRead = 0;
+    if (count == 0)
+        return TRUE;
+    if (!buffer)
         return FALSE;
+
+    auto*     destination    = static_cast<std::uint8_t*>(buffer);
+    DWORD     totalBytesRead = 0;
+    const int fd             = mu_detail::HandleToFd(hFile);
+    while (totalBytesRead < count)
+    {
+        const ssize_t readCount = ::read(fd, destination + totalBytesRead, count - totalBytesRead);
+        if (readCount < 0 && errno == EINTR)
+            continue;
+        if (readCount < 0)
+        {
+            if (bytesRead)
+                *bytesRead = totalBytesRead;
+            return FALSE;
+        }
+        if (readCount == 0)
+            break;
+        totalBytesRead += static_cast<DWORD>(readCount);
     }
     if (bytesRead)
-        *bytesRead = static_cast<DWORD>(r);
+        *bytesRead = totalBytesRead;
     return TRUE;
 }
 
 inline BOOL WriteFile(HANDLE hFile, const void* buffer, DWORD count, LPDWORD bytesWritten, void* /*ovl*/)
 {
+    if (bytesWritten)
+        *bytesWritten = 0;
     if (!MuFileHandleValid(hFile))
-    {
-        if (bytesWritten)
-            *bytesWritten = 0;
         return FALSE;
-    }
-    const ssize_t w = ::write(mu_detail::HandleToFd(hFile), buffer, count);
-    if (w < 0)
-    {
-        if (bytesWritten)
-            *bytesWritten = 0;
+    if (count == 0)
+        return TRUE;
+    if (!buffer)
         return FALSE;
+
+    const auto* source            = static_cast<const std::uint8_t*>(buffer);
+    DWORD       totalBytesWritten = 0;
+    const int   fd                = mu_detail::HandleToFd(hFile);
+    while (totalBytesWritten < count)
+    {
+        const ssize_t writtenCount = ::write(fd, source + totalBytesWritten, count - totalBytesWritten);
+        if (writtenCount < 0 && errno == EINTR)
+            continue;
+        if (writtenCount <= 0)
+        {
+            if (bytesWritten)
+                *bytesWritten = totalBytesWritten;
+            return FALSE;
+        }
+        totalBytesWritten += static_cast<DWORD>(writtenCount);
     }
     if (bytesWritten)
-        *bytesWritten = static_cast<DWORD>(w);
+        *bytesWritten = totalBytesWritten;
     return TRUE;
 }
 
