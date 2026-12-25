@@ -225,6 +225,29 @@ TEST_CASE("LoadWaveHeader fails cleanly without UI dialogs when data chunk is mi
     waveIO reader(waveIO::Mode::Input);
     CHECK_FALSE(reader.LoadWaveHeader(tempFile.Wide()));
     CHECK(reader.GetDataSize() == 0);
+    CHECK(reader.GetWaveFormatEx().wFormatTag == 0);
+}
+
+TEST_CASE("LoadWaveHeader rejects truncated fmt chunk smaller than PCMWAVEFORMAT")
+{
+    ScopedTempWavPath tempFile(L"shortfmt");
+
+    std::vector<std::uint8_t> bytes;
+    AppendFourCC(bytes, "RIFF");
+    AppendLe32(bytes, 4 + 8 + 8 + 8 + 4);
+    AppendFourCC(bytes, "WAVE");
+    AppendFourCC(bytes, "fmt ");
+    AppendLe32(bytes, 8);
+    bytes.insert(bytes.end(), 8, 0);
+    AppendFourCC(bytes, "data");
+    AppendLe32(bytes, 4);
+    bytes.insert(bytes.end(), 4, 0x22);
+    WriteRawBytes(tempFile.Path(), bytes);
+
+    waveIO reader(waveIO::Mode::Input);
+    CHECK_FALSE(reader.LoadWaveHeader(tempFile.Wide()));
+    CHECK(reader.GetDataSize() == 0);
+    CHECK(reader.GetWaveFormatEx().wFormatTag == 0);
 }
 
 TEST_CASE("ReadWaveData returns false when audio payload is truncated on disk")
@@ -232,19 +255,46 @@ TEST_CASE("ReadWaveData returns false when audio payload is truncated on disk")
     ScopedTempWavPath tempFile(L"truncated");
     const PCMWAVEFORMAT format = MakePcmFormat(kMonoChannels, kSampleRate22k, kBitsPerSample16);
     constexpr int kDeclaredDataBytes = 16;
-    const std::array<char, 4> partialPayload = {0x10, 0x20, 0x30, 0x40};
+    const std::array<std::uint8_t, 4> partialPayload = {0x10, 0x20, 0x30, 0x40};
 
-    {
-        waveIO writer(waveIO::Mode::Output);
-        REQUIRE(writer.WriteWaveHeader(tempFile.Wide(), format, kDeclaredDataBytes));
-        REQUIRE(writer.WriteWaveData(partialPayload.data(), static_cast<int>(partialPayload.size())));
-        REQUIRE(writer.CloseWaveFile());
-    }
+    // Write raw bytes directly: Win32 winmm's mmioAscend/mmioClose patches data.cksize to the
+    // written length on waveIO output, whereas raw bytes produce an actual truncated-on-disk WAV.
+    std::vector<std::uint8_t> bytes;
+    AppendFourCC(bytes, "RIFF");
+    AppendLe32(bytes, 4 + 8 + static_cast<std::uint32_t>(sizeof(PCMWAVEFORMAT)) + 8 +
+                          static_cast<std::uint32_t>(kDeclaredDataBytes));
+    AppendFourCC(bytes, "WAVE");
+    AppendFourCC(bytes, "fmt ");
+    AppendLe32(bytes, static_cast<std::uint32_t>(sizeof(PCMWAVEFORMAT)));
+    AppendPcmFormat(bytes, format);
+    AppendFourCC(bytes, "data");
+    AppendLe32(bytes, static_cast<std::uint32_t>(kDeclaredDataBytes));
+    bytes.insert(bytes.end(), partialPayload.begin(), partialPayload.end());
+    WriteRawBytes(tempFile.Path(), bytes);
 
     waveIO reader(waveIO::Mode::Input);
     REQUIRE(reader.LoadWaveHeader(tempFile.Wide()));
-    CHECK(reader.GetDataSize() == kDeclaredDataBytes);
 
     std::array<char, kDeclaredDataBytes> buffer{};
-    CHECK_FALSE(reader.ReadWaveData(buffer.data(), kDeclaredDataBytes));
+    buffer.fill(static_cast<char>(kSentinelFillByte));
+    if (reader.GetDataSize() == kDeclaredDataBytes)
+    {
+        // Linux WinMM shim and Wine preserve the declared chunk size; ReadWaveData must detect short reads.
+        CHECK_FALSE(reader.ReadWaveData(buffer.data(), kDeclaredDataBytes));
+    }
+    else
+    {
+        // Native Windows 10/11 winmm.dll clamps dataChunk.cksize to the available bytes before EOF.
+        CHECK(reader.GetDataSize() == static_cast<int>(partialPayload.size()));
+        REQUIRE(reader.ReadWaveData(buffer.data(), kDeclaredDataBytes));
+        for (std::size_t i = 0; i < partialPayload.size(); ++i)
+        {
+            CHECK(static_cast<std::uint8_t>(buffer[i]) == partialPayload[i]);
+        }
+        for (std::size_t i = partialPayload.size(); i < buffer.size(); ++i)
+        {
+            CHECK(buffer[i] == 0);
+        }
+        CHECK_FALSE(reader.ReadWaveData(buffer.data(), 1));
+    }
 }
