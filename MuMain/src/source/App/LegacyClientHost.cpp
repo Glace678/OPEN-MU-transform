@@ -2,6 +2,11 @@
 #include "stdafx.h"
 #include "App/LegacyClientHost.h"
 #include "App/Platform/Windows/Winmain.h"
+#ifdef _WIN32
+#include <winver.h>
+#endif
+#include <cstring>
+#include <cwchar>
 #include "Core/Input/FrameKeyInput.h"
 #include "Core/Input/ImeHost.h"
 #include "Core/Time/Timer.h"
