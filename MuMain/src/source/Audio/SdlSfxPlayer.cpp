@@ -62,7 +62,7 @@ public:
     void    Shutdown();
 
     void SetEnabled(bool enabled);
-    bool IsEnabled() const noexcept;
+    bool IsEnabled() const;
 
     HRESULT LoadWaveFile(ESound bufferId, const wchar_t* filename, int maxChannel);
     HRESULT ReleaseBuffer(ESound bufferId);
@@ -75,8 +75,10 @@ public:
     void SetMasterVolume(long volume);
 
 private:
+    bool IsEnabledLocked() const noexcept;
     void ReleaseAllBuffers();
     void ResetEntry(SfxEntry& entry);
+    void StopAllEntriesLocked();
     void StopEntryTracks(SfxEntry& entry);
     void SetGainInternal(SfxEntry& entry, float gain);
     bool IsValidBufferIndex(int bufferId) const noexcept;
@@ -100,9 +102,16 @@ HRESULT SdlSfxManager::Initialize()
 
     // AudioPlayer::Initialize() runs first (see Winmain's CreateOpenGL); if it
     // failed there is no audio device, so sound effects stay disabled too.
-    mixer_ = AudioPlayer::GetMixer();
+    MIX_Mixer* currentMixer = AudioPlayer::GetMixer();
+    if (mixer_ != nullptr && mixer_ != currentMixer)
+    {
+        ReleaseAllBuffers();
+    }
+
+    mixer_ = currentMixer;
     if (mixer_ == nullptr)
     {
+        enableSound_ = false;
         g_ErrorReport.Write(L"InitDirectSound - no SDL mixer available, sound effects disabled\r\n");
         return E_FAIL;
     }
@@ -122,10 +131,21 @@ void SdlSfxManager::Shutdown()
 
 void SdlSfxManager::SetEnabled(bool enabled)
 {
+    std::lock_guard lock(mutex_);
     enableSound_ = enabled;
+    if (!enabled)
+    {
+        StopAllEntriesLocked();
+    }
 }
 
-bool SdlSfxManager::IsEnabled() const noexcept
+bool SdlSfxManager::IsEnabled() const
+{
+    std::lock_guard lock(mutex_);
+    return IsEnabledLocked();
+}
+
+bool SdlSfxManager::IsEnabledLocked() const noexcept
 {
     // Without a mixer there is nothing to play on, and SetEnabled() cannot know
     // that: it may be turned on after a failed Initialize().
@@ -134,7 +154,8 @@ bool SdlSfxManager::IsEnabled() const noexcept
 
 HRESULT SdlSfxManager::LoadWaveFile(ESound bufferId, const wchar_t* filename, int maxChannel)
 {
-    if (!IsEnabled())
+    std::lock_guard lock(mutex_);
+    if (!IsEnabledLocked())
     {
         return E_FAIL;
     }
@@ -145,9 +166,7 @@ HRESULT SdlSfxManager::LoadWaveFile(ESound bufferId, const wchar_t* filename, in
     }
 
     const int clampedChannels = std::clamp(maxChannel, 1, MAX_CHANNEL);
-
-    std::lock_guard lock(mutex_);
-    auto&           entry = entries_[bufferId];
+    auto&     entry           = entries_[bufferId];
     if (entry.maxChannels > 0)
     {
         return S_FALSE;
@@ -218,7 +237,8 @@ void SdlSfxManager::ReleaseAllBuffers()
 
 HRESULT SdlSfxManager::PlayBuffer(ESound bufferId, bool looped)
 {
-    if (!IsEnabled())
+    std::lock_guard lock(mutex_);
+    if (!IsEnabledLocked())
     {
         return E_FAIL;
     }
@@ -228,8 +248,7 @@ HRESULT SdlSfxManager::PlayBuffer(ESound bufferId, bool looped)
         return E_INVALIDARG;
     }
 
-    std::lock_guard lock(mutex_);
-    auto&           entry = entries_[bufferId];
+    auto& entry = entries_[bufferId];
     if (entry.maxChannels == 0)
     {
         return E_FAIL;
@@ -295,6 +314,12 @@ void SdlSfxManager::StopAll()
     // One lock for the whole sweep: taking it per buffer would mean a thousand
     // lock/unlock pairs for a single map change.
     std::lock_guard lock(mutex_);
+    StopAllEntriesLocked();
+}
+
+void SdlSfxManager::StopAllEntriesLocked()
+{
+    // NOTE: Assumes caller holds the mutex.
     for (auto& entry : entries_)
     {
         StopEntryTracks(entry);
@@ -384,10 +409,6 @@ HRESULT InitDirectSound(HWND)
 void SetEnableSound(bool enabled)
 {
     Manager().SetEnabled(enabled);
-    if (!enabled)
-    {
-        Manager().StopAll();
-    }
 }
 
 void FreeDirectSound()
