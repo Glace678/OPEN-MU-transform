@@ -88,7 +88,7 @@ public:
                 if (!Recent(hint, now) || !hint.skill || (hint.target >= 0 && target >= 0 && hint.target != target))
                     continue;
                 const auto* request = FindSkill(hint.skill);
-                if (request && request->base == score->base && (!matching || hint.time >= matching->time))
+                if (request && request->base == score->base && (!matching || hint.serial > matching->serial))
                     matching = &hint;
             }
             if (!matching)

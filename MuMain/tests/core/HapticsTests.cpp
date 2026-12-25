@@ -636,3 +636,20 @@ TEST_CASE("Completed streaks do not mask a new local skill on the same target")
     f.RequestSkill(262, 124, false, 356); // no final evidence; still ambiguous
     CHECK(f.ConfirmedDamage(124, true, 0, true, 361).phrase.count == 0);
 }
+
+TEST_CASE("ConfirmedCast breaks equal-timestamp ties across the intent ring wrap using serial")
+{
+    Feedback f;
+    f.SetActor(34, CLASS_WIZARD);
+    for (int i = 0; i < 15; ++i)
+        f.RequestBasic(300 + i, AttackStyle::Staff, 100);
+
+    // Slots 15 (serial 16) and 0 (serial 17) share the same timestamp across the 16-slot wrap.
+    f.RequestSkill(3, 310, false, 1000);
+    f.RequestSkill(3, 310, false, 1000);
+
+    const auto hit = f.ConfirmedDamage(310, true, 0, false, 1020);
+    REQUIRE(hit.attributed);
+    REQUIRE(hit.phrase.count > 0);
+    CHECK(f.ConfirmedCast(3, 310, 1025).count == 0);
+}
