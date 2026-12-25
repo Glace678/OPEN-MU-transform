@@ -4,7 +4,8 @@
 // files with FindFirstFileW/FindNextFileW, copies and atomically renames them
 // with CopyFileW/MoveFileExW, and sorts them by FILETIME. On Windows these come
 // from <windows.h>; elsewhere this maps the used subset onto POSIX (dirent,
-// stat, fnmatch, rename). Editor-only, so it is pulled in via the editor sources.
+// stat, rename) with a Win32-style wildcard matcher. Editor-only, so it is
+// pulled in via the editor sources.
 #pragma once
 
 #ifdef _WIN32
@@ -14,13 +15,14 @@
 #else  // ---- non-Windows ----------------------------------------------------
 
 #include <dirent.h>
-#include <fnmatch.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <cctype>
 #include <cstdint>
 #include <cstring>
 #include <string>
-#include "Core/Platform/WinCompat.h"    // HANDLE, DWORD, BOOL, MAX_PATH, INVALID_HANDLE_VALUE, FILE_ATTRIBUTE_*
+#include "Core/Platform/WinCompat.h"    // HANDLE, DWORD, BOOL, MAX_PATH, INVALID_HANDLE_VALUE
+#include "Core/Platform/WinFile.h"      // FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL
 #include "Core/Platform/WinNls.h"       // MultiByteToWideChar / WideCharToMultiByte (CP_UTF8)
 #include "Core/Platform/PathResolve.h"  // MuResolvePath
 
@@ -72,8 +74,52 @@ struct FindState
 {
     DIR*        dir = nullptr;
     std::string dirPathUtf8;  // directory, with trailing '/'
-    std::string globUtf8;     // filename wildcard (Win32 *, ? -> fnmatch)
+    std::string globUtf8;     // filename wildcard (Win32 *, ?)
 };
+
+// Match a Win32-style filename wildcard (* = zero or more bytes, ? = one byte)
+// with ASCII case-insensitive comparison and literal bracket/backslash handling.
+inline bool MatchWin32Wildcard(const char* pattern, const char* candidate)
+{
+    if (!pattern || !candidate)
+        return false;
+
+    const char* starPattern   = nullptr;
+    const char* starCandidate = nullptr;
+
+    while (*candidate != '\0')
+    {
+        if (*pattern == '*')
+        {
+            starPattern   = pattern++;
+            starCandidate = candidate;
+            continue;
+        }
+
+        const auto patternByte   = static_cast<unsigned char>(*pattern);
+        const auto candidateByte = static_cast<unsigned char>(*candidate);
+        if (*pattern == '?' || std::tolower(patternByte) == std::tolower(candidateByte))
+        {
+            ++pattern;
+            ++candidate;
+            continue;
+        }
+
+        if (starPattern != nullptr)
+        {
+            pattern   = starPattern + 1;
+            candidate = ++starCandidate;
+            continue;
+        }
+
+        return false;
+    }
+
+    while (*pattern == '*')
+        ++pattern;
+
+    return *pattern == '\0';
+}
 
 // Fill `out` for `dirPath/name`; returns false if the entry vanished.
 inline bool FillFindData(const std::string& dirPath, const char* name, WIN32_FIND_DATAW& out)
@@ -106,7 +152,7 @@ inline bool FindAdvance(FindState* s, WIN32_FIND_DATAW& out)
             return false;
         if (std::strcmp(e->d_name, ".") == 0 || std::strcmp(e->d_name, "..") == 0)
             continue;
-        if (::fnmatch(s->globUtf8.c_str(), e->d_name, 0) != 0)
+        if (!MatchWin32Wildcard(s->globUtf8.c_str(), e->d_name))
             continue;
         if (FillFindData(s->dirPathUtf8, e->d_name, out))
             return true;

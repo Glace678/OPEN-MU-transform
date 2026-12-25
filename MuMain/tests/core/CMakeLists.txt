@@ -175,6 +175,9 @@ if(NOT WIN32)
 
         NAME core_secure_crt_tests
         SOURCES SecureCrtTests.cpp
+
+        NAME core_win_file_find_tests
+        SOURCES WinFileFindTests.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
     )
