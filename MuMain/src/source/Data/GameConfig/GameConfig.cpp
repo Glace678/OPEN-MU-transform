@@ -66,7 +66,7 @@ std::wstring DecodeIniValue(const std::string& raw)
     const int rawLength = static_cast<int>(raw.size());
     UINT      codePage  = CP_UTF8;
 #ifdef _WIN32
-    DWORD flags = MB_ERR_INVALID_UTF8;
+    DWORD flags = MB_ERR_INVALID_CHARS;
 #else
     DWORD flags = 0;
 #endif
@@ -471,7 +471,7 @@ void SanitizeIniFile(const std::wstring& path)
             current.pop_back();
             dirty = true;
         }
-        if (!current.empty() || !content.empty() && content.back() == '\n')
+        if (!current.empty() || (!content.empty() && content.back() == '\n'))
             lines.push_back(current);
     }
 

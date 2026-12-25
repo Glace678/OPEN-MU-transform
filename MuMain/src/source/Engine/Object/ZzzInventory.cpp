@@ -2549,11 +2549,6 @@ void PruneGroundItemLabelCache(DWORD currentTick)
     }
 }
 
-void ClearGroundItemLabelCache()
-{
-    WorldObject::ClearLabelTextureCache(g_groundItemLabelCache, DeleteGroundItemLabelTexture);
-}
-
 static bool LabelGroundOrbAndGem(OBJECT* o, int ItemLevel, GroundItemLabelDescriptor& descriptor)
 {
     if (o->Type == MODEL_ORB_OF_SUMMONING)
@@ -3257,6 +3252,11 @@ bool RenderGroundItemLabelCached(OBJECT* o, ITEM* ip)
 
     return false;
 }
+}
+
+void ClearGroundItemLabelCache()
+{
+    WorldObject::ClearLabelTextureCache(g_groundItemLabelCache, DeleteGroundItemLabelTexture);
 }
 
 void SetGroundItemLabelBuildBudget(int buildBudget)
