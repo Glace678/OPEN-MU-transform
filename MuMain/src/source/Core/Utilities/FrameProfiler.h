@@ -76,6 +76,10 @@ inline void ResetFrame()
 // `$glstats on/off`. A predictable-branch bool check, not #ifdef'd out, so it can measure a
 // Release build on the machine that actually shows the regression.
 inline bool g_CountersEnabled = false;
+// Gate for CPU pass timers (`AccumulatorMs` / `Scope`). When both `g_TimersEnabled` and
+// `g_CountersEnabled` are false, `Scope` short-circuits without reading the clock,
+// mutating the pass stack, or touching GPU timers.
+inline bool g_TimersEnabled   = false;
 
 enum class Counter : int
 {
@@ -289,6 +293,7 @@ struct GpuQueryFns
     PFNGLGETQUERYOBJECTIVPROC    GetQueryObjectiv    = nullptr;
     PFNGLGETQUERYOBJECTUI64VPROC GetQueryObjectui64v = nullptr;
     bool                         loaded              = false;
+    bool                         attempted           = false;
 };
 
 inline GpuQueryFns& QueryFns()
@@ -300,8 +305,9 @@ inline GpuQueryFns& QueryFns()
 inline bool LoadGpuQueryFunctions()
 {
     GpuQueryFns& fns = QueryFns();
-    if (fns.loaded)
-        return true;
+    if (fns.attempted)
+        return fns.loaded;
+    fns.attempted           = true;
     fns.GenQueries          = (PFNGLGENQUERIESPROC)SDL_GL_GetProcAddress("glGenQueries");
     fns.QueryCounter        = (PFNGLQUERYCOUNTERPROC)SDL_GL_GetProcAddress("glQueryCounter");
     fns.GetQueryObjectiv    = (PFNGLGETQUERYOBJECTIVPROC)SDL_GL_GetProcAddress("glGetQueryObjectiv");
@@ -382,6 +388,34 @@ inline int& GpuFrameIndex()
     static int s_frame = 0;
     return s_frame;
 }
+
+inline void ResolveGpuPassSlot(const GpuQuerySlot& slot, int passIndex)
+{
+    const int pairs = slot.count[passIndex];
+    if (pairs <= 0)
+        return;
+
+    // Timestamps retire in submission order, so if the last pair's end is ready
+    // every earlier one is too -- one availability poll covers the whole set.
+    GLint available = 0;
+    QueryFns().GetQueryObjectiv(slot.end[passIndex][pairs - 1], GL_QUERY_RESULT_AVAILABLE, &available);
+    if (available == 0)
+        return;
+
+    double totalNs = 0.0;
+    for (int entry = 0; entry < pairs; entry++)
+    {
+        GLuint64 beginNs = 0;
+        GLuint64 endNs   = 0;
+        QueryFns().GetQueryObjectui64v(slot.begin[passIndex][entry], GL_QUERY_RESULT, &beginNs);
+        QueryFns().GetQueryObjectui64v(slot.end[passIndex][entry], GL_QUERY_RESULT, &endNs);
+        totalNs += (double)(endNs - beginNs);
+    }
+
+    const Pass pass      = kGpuTimedPasses[passIndex];
+    GpuMs(pass)          = (float)(totalNs / 1.0e6);
+    GpuMsTruncated(pass) = slot.truncated[passIndex];
+}
 }
 
 inline void GpuTimerBegin(Pass p)
@@ -428,50 +462,28 @@ inline void GpuTimerEnd(Pass p)
 // $glstats is off, so a toggle mid-session never leaves a slot half-read.
 inline void AdvanceGpuTimers()
 {
-    if (detail::GpuQueriesGenerated())
+    const int frameIndex = detail::GpuFrameIndex()++;
+    if (!detail::GpuQueriesGenerated())
+        return;
+
+    // GLP-29: read the OLDEST slot -- the one next frame is about to overwrite -- not the
+    // one this frame just wrote. Its queries were submitted two frames ago, so the GPU has
+    // long since retired them and the results are actually available. Reading the current
+    // slot gave the GPU no time at all, which stranded every late-submitted pass at 0.00.
+    detail::GpuQuerySlot& slot = detail::GpuRing((frameIndex + 1) % detail::kGpuRingSize);
+    for (int i = 0; i < kGpuTimedPassCount; i++)
     {
-        // GLP-29: read the OLDEST slot -- the one next frame is about to overwrite -- not the
-        // one this frame just wrote. Its queries were submitted two frames ago, so the GPU has
-        // long since retired them and the results are actually available. Reading the current
-        // slot gave the GPU no time at all, which stranded every late-submitted pass at 0.00.
-        detail::GpuQuerySlot& slot = detail::GpuRing((detail::GpuFrameIndex() + 1) % detail::kGpuRingSize);
-        for (int i = 0; i < kGpuTimedPassCount; i++)
-        {
-            const int pairs = slot.count[i];
-            if (pairs > 0)
-            {
-                // Timestamps retire in submission order, so if the last pair's end is ready
-                // every earlier one is too -- one availability poll covers the whole set.
-                GLint available = 0;
-                detail::QueryFns().GetQueryObjectiv(slot.end[i][pairs - 1], GL_QUERY_RESULT_AVAILABLE, &available);
-                if (available)
-                {
-                    double totalNs = 0.0;
-                    for (int e = 0; e < pairs; e++)
-                    {
-                        GLuint64 beginNs = 0, endNs = 0;
-                        detail::QueryFns().GetQueryObjectui64v(slot.begin[i][e], GL_QUERY_RESULT, &beginNs);
-                        detail::QueryFns().GetQueryObjectui64v(slot.end[i][e], GL_QUERY_RESULT, &endNs);
-                        totalNs += (double)(endNs - beginNs);
-                    }
-                    GpuMs(kGpuTimedPasses[i])          = (float)(totalNs / 1.0e6);
-                    GpuMsTruncated(kGpuTimedPasses[i]) = slot.truncated[i];
-                }
-                // Not ready: leave the previous reading on screen one more frame, as before.
-            }
+        detail::ResolveGpuPassSlot(slot, i);
 
-            // Reset unconditionally, including the not-ready case. This slot is the one the
-            // NEXT frame writes into, so it must start at zero pairs; leaving stale pairs here
-            // would get them summed with that frame's. Discarding an unready reading is safe
-            // now that the slot is two frames old -- if it still isn't ready the GPU is more
-            // than two frames behind, and one stale row on the overlay is the right outcome.
-            slot.count[i]     = 0;
-            slot.open[i]      = false;
-            slot.truncated[i] = false;
-        }
+        // Reset unconditionally, including the not-ready case. This slot is the one the
+        // NEXT frame writes into, so it must start at zero pairs; leaving stale pairs here
+        // would get them summed with that frame's. Discarding an unready reading is safe
+        // now that the slot is two frames old -- if it still isn't ready the GPU is more
+        // than two frames behind, and one stale row on the overlay is the right outcome.
+        slot.count[i]     = 0;
+        slot.open[i]      = false;
+        slot.truncated[i] = false;
     }
-
-    detail::GpuFrameIndex()++;
 }
 
 // RAII timer. Constructor stamps the start, destructor accumulates elapsed
@@ -492,8 +504,11 @@ class Scope
 {
 public:
     explicit Scope(Pass p, bool autoGpuTimer = true)
-        : m_pass(p), m_t0(std::chrono::steady_clock::now()), m_autoGpuTimer(autoGpuTimer)
+        : m_pass(p), m_autoGpuTimer(autoGpuTimer), m_active(g_TimersEnabled || g_CountersEnabled)
     {
+        if (!m_active)
+            return;
+        m_t0 = std::chrono::steady_clock::now();
         PushPass(p);
         if (m_autoGpuTimer)
             GpuTimerBegin(p);
@@ -501,6 +516,8 @@ public:
 
     ~Scope()
     {
+        if (!m_active)
+            return;
         if (m_autoGpuTimer)
             GpuTimerEnd(m_pass);
         const auto t1 = std::chrono::steady_clock::now();
@@ -511,8 +528,9 @@ public:
 
 private:
     Pass                                  m_pass;
-    std::chrono::steady_clock::time_point m_t0;
     bool                                  m_autoGpuTimer;
+    bool                                  m_active;
+    std::chrono::steady_clock::time_point m_t0;
 };
 }
 
