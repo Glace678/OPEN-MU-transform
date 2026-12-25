@@ -178,6 +178,9 @@ if(NOT WIN32)
 
         NAME core_win_file_find_tests
         SOURCES WinFileFindTests.cpp
+
+        NAME core_winapi_shims_tests
+        SOURCES WinApiShimsTests.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
     )

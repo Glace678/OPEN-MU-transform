@@ -7,6 +7,7 @@
 
 #include <cerrno>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <pthread.h>
@@ -15,22 +16,83 @@
 #include <ctime>    // tzset
 #include <cwchar>
 #include <cwctype>
+#include <string>
 #include <strings.h>  // strcasecmp
 #include <thread>     // Sleep
 #include <type_traits>
 #include <unistd.h>                     // readlink
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>                // _NSGetExecutablePath
+#endif
 #include "Core/Platform/WinCompat.h"    // DWORD, FILE handle types
 #include "Core/Platform/WinNls.h"       // MultiByteToWideChar / CP_UTF8
 #include "Core/Platform/PathResolve.h"  // MuResolvePath
+#include "Core/Platform/SecureCrt.h"    // _vsnwprintf, va_list
 
 namespace mu_detail
 {
-// Shared monotonic epoch so GetTickCount() and timeGetTime() agree.
+// Non-zero baseline offset (1 hour) so startup cooldown checks like
+// `GetTickCount64() - CooldownMs` do not underflow immediately after launch.
+inline constexpr std::uint64_t kInitialTickOffsetMs = 3600000ULL;
+
+// Shared monotonic epoch so GetTickCount(), timeGetTime(), and GetTickCount64() agree.
 inline std::chrono::steady_clock::time_point tickEpoch()
 {
     static const std::chrono::steady_clock::time_point epoch = std::chrono::steady_clock::now();
     return epoch;
 }
+
+inline std::uint64_t tickMilliseconds()
+{
+    using namespace std::chrono;
+    const auto elapsedMs = duration_cast<milliseconds>(steady_clock::now() - tickEpoch()).count();
+    return kInitialTickOffsetMs + static_cast<std::uint64_t>(elapsedMs > 0 ? elapsedMs : 0);
+}
+
+#if defined(__APPLE__)
+inline std::string readExecutablePathUtf8()
+{
+    constexpr std::uint32_t kInitialPathCapacity = 1024u;
+    constexpr std::uint32_t kMaxPathCapacity     = 32768u;
+    std::uint32_t           bufferSize           = kInitialPathCapacity;
+    std::string             pathBuffer(bufferSize, '\0');
+    if (_NSGetExecutablePath(pathBuffer.data(), &bufferSize) == 0)
+    {
+        pathBuffer.resize(std::strlen(pathBuffer.c_str()));
+        return pathBuffer;
+    }
+    if (bufferSize == 0 || bufferSize > kMaxPathCapacity)
+        return {};
+    pathBuffer.assign(bufferSize, '\0');
+    if (_NSGetExecutablePath(pathBuffer.data(), &bufferSize) != 0)
+        return {};
+    pathBuffer.resize(std::strlen(pathBuffer.c_str()));
+    return pathBuffer;
+}
+#else
+inline std::string readExecutablePathUtf8()
+{
+    constexpr std::size_t kInitialPathCapacity = 1024u;
+    constexpr std::size_t kMaxPathCapacity     = 32768u;
+    std::size_t           capacity             = kInitialPathCapacity;
+    while (capacity <= kMaxPathCapacity)
+    {
+        std::string   pathBuffer(capacity, '\0');
+        const ssize_t bytesRead = ::readlink("/proc/self/exe", pathBuffer.data(), capacity);
+        if (bytesRead <= 0)
+            return {};
+        if (static_cast<std::size_t>(bytesRead) < capacity)
+        {
+            pathBuffer.resize(static_cast<std::size_t>(bytesRead));
+            return pathBuffer;
+        }
+        if (capacity == kMaxPathCapacity)
+            return {};
+        capacity = (capacity > kMaxPathCapacity / 2u) ? kMaxPathCapacity : (capacity * 2u);
+    }
+    return {};
+}
+#endif
 
 template <typename ThreadId> inline std::uintptr_t threadIdValue(ThreadId id)
 {
@@ -45,15 +107,14 @@ template <typename ThreadId> inline std::uintptr_t threadIdValue(ThreadId id)
 }
 }
 
-// Milliseconds since first use (relative timing; matches how the engine uses it).
+// Milliseconds since process start plus kInitialTickOffsetMs (relative timing).
 inline DWORD GetTickCount()
 {
-    using namespace std::chrono;
-    return static_cast<DWORD>(duration_cast<milliseconds>(steady_clock::now() - mu_detail::tickEpoch()).count());
+    return static_cast<DWORD>(mu_detail::tickMilliseconds());
 }
 inline DWORD timeGetTime()
 {
-    return GetTickCount();
+    return static_cast<DWORD>(mu_detail::tickMilliseconds());
 }
 
 // Block the calling thread (Win32 Sleep, milliseconds).
@@ -85,12 +146,10 @@ inline unsigned int timeEndPeriod(unsigned int)
 // 64-bit millisecond tick (no 49-day wrap).
 inline unsigned long long GetTickCount64()
 {
-    using namespace std::chrono;
-    return static_cast<unsigned long long>(
-        duration_cast<milliseconds>(steady_clock::now() - mu_detail::tickEpoch()).count());
+    return static_cast<unsigned long long>(mu_detail::tickMilliseconds());
 }
 
-// Debug output -> stderr.
+// Debug output -> byte-oriented stderr so narrow and wide calls never clash.
 inline void OutputDebugStringA(const char* s)
 {
     if (s)
@@ -98,8 +157,20 @@ inline void OutputDebugStringA(const char* s)
 }
 inline void OutputDebugStringW(const wchar_t* s)
 {
-    if (s)
-        std::fputws(s, stderr);
+    if (!s || s[0] == L'\0')
+        return;
+
+    const int requiredBytes = WideCharToMultiByte(CP_UTF8, 0, s, -1, nullptr, 0, nullptr, nullptr);
+    if (requiredBytes <= 1)
+        return;
+
+    std::string utf8Message(static_cast<std::size_t>(requiredBytes), '\0');
+    const int   convertedBytes =
+        WideCharToMultiByte(CP_UTF8, 0, s, -1, utf8Message.data(), requiredBytes, nullptr, nullptr);
+    if (convertedBytes <= 1)
+        return;
+
+    std::fputs(utf8Message.c_str(), stderr);
 }
 #ifndef OutputDebugString
 #define OutputDebugString OutputDebugStringW
@@ -154,29 +225,56 @@ inline char* _itoa(int value, char* buffer, int radix)
 }
 
 // Path of the running executable (Win32 GetModuleFileNameW). The engine only
-// queries its own module (hModule == null), which maps to /proc/self/exe.
+// queries its own module (hModule == null).
 inline DWORD GetModuleFileNameW(HMODULE /*hModule*/, LPWSTR lpFilename, DWORD nSize)
 {
     if (!lpFilename || nSize == 0)
         return 0;
-    char          path[4096];
-    const ssize_t n = readlink("/proc/self/exe", path, sizeof(path) - 1);
-    if (n <= 0)
+
+    const std::string utf8Path = mu_detail::readExecutablePathUtf8();
+    if (utf8Path.empty())
     {
         lpFilename[0] = L'\0';
         return 0;
     }
+
     // UTF-8 -> wide via the project's own converter (locale-independent, unlike
     // mbstowcs which fails on non-ASCII paths in the default "C" locale).
-    const int converted =
-        MultiByteToWideChar(CP_UTF8, 0, path, static_cast<int>(n), lpFilename, static_cast<int>(nSize - 1));
-    if (converted <= 0)
+    const int utf8Length        = static_cast<int>(utf8Path.size());
+    const int requiredWideChars = MultiByteToWideChar(CP_UTF8, 0, utf8Path.data(), utf8Length, nullptr, 0);
+    if (requiredWideChars <= 0)
     {
         lpFilename[0] = L'\0';
         return 0;
     }
-    lpFilename[converted] = L'\0';
-    return static_cast<DWORD>(converted);
+
+    if (nSize == 1)
+    {
+        lpFilename[0] = L'\0';
+        return 1;
+    }
+
+    std::wstring widePath(static_cast<std::size_t>(requiredWideChars), L'\0');
+    const int    convertedWideChars =
+        MultiByteToWideChar(CP_UTF8, 0, utf8Path.data(), utf8Length, widePath.data(), requiredWideChars);
+    if (convertedWideChars <= 0)
+    {
+        lpFilename[0] = L'\0';
+        return 0;
+    }
+
+    if (static_cast<DWORD>(convertedWideChars) >= nSize)
+    {
+        const std::size_t copyCount = static_cast<std::size_t>(nSize - 1);
+        std::wmemcpy(lpFilename, widePath.data(), copyCount);
+        lpFilename[copyCount] = L'\0';
+        return nSize;
+    }
+
+    const std::size_t copyCount = static_cast<std::size_t>(convertedWideChars);
+    std::wmemcpy(lpFilename, widePath.data(), copyCount);
+    lpFilename[copyCount] = L'\0';
+    return static_cast<DWORD>(convertedWideChars);
 }
 #ifndef GetModuleFileName
 #define GetModuleFileName GetModuleFileNameW
