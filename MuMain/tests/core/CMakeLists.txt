@@ -157,3 +157,12 @@ mu_add_test(
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/CpuUsageRecorder.cpp
     LINK_LIBS Threads::Threads
 )
+
+mu_add_test(
+    NAME core_math_tests
+    SOURCES
+        FaceNormalizeTests.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Core/Math/ZzzMathLib.cpp
+)
+target_include_directories(core_math_tests BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/math_stubs")
