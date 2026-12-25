@@ -197,3 +197,85 @@ TEST_CASE("FocusRegistry collection requests cannot select absent or disabled co
     REQUIRE(registry.Current().has_value());
     CHECK(registry.Current()->id == 2);
 }
+
+TEST_CASE("FocusRegistry accumulates horizontal adjustment while focused on the same slider")
+{
+    FocusRegistry registry;
+    Owner         dialog;
+
+    registry.BeginFrame();
+    registry.Register(&dialog, 1, 10, 10, 80, 20, true, true);
+    registry.Register(&dialog, 2, 10, 60, 80, 20);
+    registry.EndFrame();
+    REQUIRE(registry.SetCurrent(&dialog, 1));
+
+    CHECK_FALSE(registry.Move(FocusDirection::Right));
+    CHECK_FALSE(registry.Move(FocusDirection::Right));
+    CHECK_FALSE(registry.Move(FocusDirection::Left));
+    CHECK(registry.SetCurrent(&dialog, 1));
+    CHECK(registry.SelectNearest(50, 20));
+    CHECK(registry.TakeHorizontalAdjustment(&dialog, 1) == 1);
+    CHECK(registry.TakeHorizontalAdjustment(&dialog, 1) == 0);
+}
+
+TEST_CASE("FocusRegistry clears horizontal adjustment when focus changes or frame empties")
+{
+    FocusRegistry registry;
+    Owner         dialog;
+
+    const auto setupDialog = [&]() {
+        registry.BeginFrame();
+        registry.Register(&dialog, 1, 10, 10, 80, 20, true, true);
+        registry.Register(&dialog, 2, 10, 60, 80, 20);
+        registry.EndFrame();
+        REQUIRE(registry.SetCurrent(&dialog, 1));
+    };
+
+    SUBCASE("Move to another control clears pending adjustment")
+    {
+        setupDialog();
+        CHECK_FALSE(registry.Move(FocusDirection::Right));
+        REQUIRE(registry.Move(FocusDirection::Down));
+        CHECK(registry.Current()->id == 2);
+        CHECK(registry.TakeHorizontalAdjustment(&dialog, 1) == 0);
+    }
+
+    SUBCASE("SetCurrent to another control clears pending adjustment")
+    {
+        setupDialog();
+        CHECK_FALSE(registry.Move(FocusDirection::Right));
+        REQUIRE(registry.SetCurrent(&dialog, 2));
+        CHECK(registry.TakeHorizontalAdjustment(&dialog, 1) == 0);
+    }
+
+    SUBCASE("SelectNearest to another control clears pending adjustment")
+    {
+        setupDialog();
+        CHECK_FALSE(registry.Move(FocusDirection::Right));
+        REQUIRE(registry.SelectNearest(50, 70));
+        CHECK(registry.Current()->id == 2);
+        CHECK(registry.TakeHorizontalAdjustment(&dialog, 1) == 0);
+    }
+
+    SUBCASE("Empty frame clears pending adjustment")
+    {
+        setupDialog();
+        CHECK_FALSE(registry.Move(FocusDirection::Right));
+        registry.BeginFrame();
+        registry.EndFrame();
+        CHECK_FALSE(registry.Current().has_value());
+        CHECK(registry.TakeHorizontalAdjustment(&dialog, 1) == 0);
+    }
+
+    SUBCASE("EndFrame fallback to another control clears pending adjustment")
+    {
+        setupDialog();
+        CHECK_FALSE(registry.Move(FocusDirection::Right));
+        registry.BeginFrame();
+        registry.Register(&dialog, 2, 10, 60, 80, 20);
+        registry.EndFrame();
+        REQUIRE(registry.Current().has_value());
+        CHECK(registry.Current()->id == 2);
+        CHECK(registry.TakeHorizontalAdjustment(&dialog, 1) == 0);
+    }
+}
