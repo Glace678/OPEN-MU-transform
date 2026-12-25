@@ -22,8 +22,8 @@ CmuConsoleDebug::CmuConsoleDebug() : m_bInit(false)
         leaf::ShowConsole(true);
         m_bInit = true;
 
-        g_ErrorReport.Write(L"Mu Debug Console Window Init - completed(Handle:0x%00000008X)\r\n",
-                            leaf::GetConsoleWndHandle());
+        g_ErrorReport.Write(L"Mu Debug Console Window Init - completed(Handle:%p)\r\n",
+                            static_cast<const void*>(leaf::GetConsoleWndHandle()));
     }
 #endif
 }
@@ -65,58 +65,65 @@ bool CmuConsoleDebug::CheckCommand(const std::wstring& strCommand)
 
 void CmuConsoleDebug::Write(int iType, const wchar_t* pStr, ...)
 {
+    if (pStr == nullptr)
+        return;
+
+    const bool logToErrorFile = (iType == MCD_ERROR);
+#ifdef CONSOLE_DEBUG
+    const bool logToDebugConsole = m_bInit;
+#else
+    const bool logToDebugConsole = false;
+#endif
+    if (!logToErrorFile && !logToDebugConsole)
+        return;
+
+    constexpr size_t kMessageBufferChars = 256;
+    wchar_t          szBuffer[kMessageBufferChars] = L"";
+    va_list          pArguments;
+    va_start(pArguments, pStr);
+    vswprintf(szBuffer, kMessageBufferChars, pStr, pArguments);
+    va_end(pArguments);
+    szBuffer[kMessageBufferChars - 1] = L'\0';
+
     // MCD_ERROR is always logged to MuError.log, regardless of CONSOLE_DEBUG.
     // Other log levels remain debug-only so they don't spam production logs.
-    if (iType == MCD_ERROR)
-    {
-        wchar_t szErrorBuffer[256] = L"";
-        va_list pArgsForFile;
-        va_start(pArgsForFile, pStr);
-        // C99 4-arg vswprintf -- explicit buffer size, bounded write. The
-        // 3-arg MS-extension form is unsafe (no size param, can overflow).
-        _vsnwprintf(szErrorBuffer, (sizeof(szErrorBuffer) / sizeof(szErrorBuffer[0])) - 1, pStr, pArgsForFile);
-        va_end(pArgsForFile);
-        szErrorBuffer[(sizeof(szErrorBuffer) / sizeof(szErrorBuffer[0])) - 1] = L'\0';
-        g_ErrorReport.Write(L"[MCD_ERROR] %ls\r\n", szErrorBuffer);
-    }
+    if (logToErrorFile)
+        g_ErrorReport.Write(L"[MCD_ERROR] %ls\r\n", szBuffer);
 
 #ifdef CONSOLE_DEBUG
-    if (m_bInit)
+    if (!logToDebugConsole)
+        return;
+
+    switch (iType)
     {
-        switch (iType)
-        {
-            case MCD_SEND:
-                leaf::SetConsoleTextColor(leaf::COLOR_OLIVE);
-                break;
-            case MCD_RECEIVE:
-                leaf::SetConsoleTextColor(leaf::COLOR_DARKGREEN);
-                break;
-            case MCD_ERROR:
-                leaf::SetConsoleTextColor(leaf::COLOR_WHITE, leaf::COLOR_DARKRED);
-                break;
-            case MCD_NORMAL:
-                leaf::SetConsoleTextColor(leaf::COLOR_GRAY);
-                break;
-        }
+        case MCD_SEND:
+            leaf::SetConsoleTextColor(leaf::COLOR_OLIVE);
+            break;
+        case MCD_RECEIVE:
+            leaf::SetConsoleTextColor(leaf::COLOR_DARKGREEN);
+            break;
+        case MCD_ERROR:
+            leaf::SetConsoleTextColor(leaf::COLOR_WHITE, leaf::COLOR_DARKRED);
+            break;
+        case MCD_NORMAL:
+            leaf::SetConsoleTextColor(leaf::COLOR_GRAY);
+            break;
+    }
 
-        wchar_t szBuffer[256] = L"";
-        va_list pArguments;
-
-        va_start(pArguments, pStr);
-        vswprintf(szBuffer, sizeof(szBuffer) / sizeof(wchar_t), pStr, pArguments);
-        va_end(pArguments);
-        szBuffer[(sizeof(szBuffer) / sizeof(szBuffer[0])) - 1] = L'\0';
-
-        std::wcout << szBuffer << std::endl;
+    std::wcout << szBuffer << L'\n';
 
 #ifdef _EDITOR
-        // Also log to ImGui console
-        char szUtf8Buffer[512] = {};
-        WideCharToMultiByte(CP_UTF8, 0, szBuffer, -1, szUtf8Buffer, sizeof(szUtf8Buffer), NULL, NULL);
-        szUtf8Buffer[sizeof(szUtf8Buffer) - 1] = '\0';
+    // Also log to ImGui console. 255 wide chars need up to 1020 UTF-8 bytes plus NUL.
+    constexpr size_t kUtf8BufferBytes = 1024;
+    char             szUtf8Buffer[kUtf8BufferBytes] = {};
+    const int        utf8BytesWritten = WideCharToMultiByte(
+        CP_UTF8, 0, szBuffer, -1, szUtf8Buffer, static_cast<int>(kUtf8BufferBytes), nullptr, nullptr);
+    if (utf8BytesWritten > 0)
+    {
+        szUtf8Buffer[kUtf8BufferBytes - 1] = '\0';
         if (auto write = Core::Diagnostics::CurrentHost().editorLine)
             write(szUtf8Buffer);
-#endif
     }
+#endif
 #endif
 }
