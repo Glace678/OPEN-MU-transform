@@ -133,9 +133,12 @@ void VectorMA(vec3_t va, float scale, vec3_t vb, vec3_t vc)
 
 void CrossProduct(vec3_t v1, vec3_t v2, vec3_t cross)
 {
-    cross[0] = v1[1] * v2[2] - v1[2] * v2[1];
-    cross[1] = v1[2] * v2[0] - v1[0] * v2[2];
-    cross[2] = v1[0] * v2[1] - v1[1] * v2[0];
+    const float crossX = v1[1] * v2[2] - v1[2] * v2[1];
+    const float crossY = v1[2] * v2[0] - v1[0] * v2[2];
+    const float crossZ = v1[0] * v2[1] - v1[1] * v2[0];
+    cross[0]           = crossX;
+    cross[1]           = crossY;
+    cross[2]           = crossZ;
 }
 
 vec_t VectorNormalize(vec3_t v)
@@ -244,34 +247,41 @@ void AngleIMatrix(const vec3_t angles, float matrix[3][4])
 
 void R_ConcatTransforms(const float in1[3][4], const float in2[3][4], float out[3][4])
 {
-    out[0][0] = in1[0][0] * in2[0][0] + in1[0][1] * in2[1][0] + in1[0][2] * in2[2][0];
-    out[0][1] = in1[0][0] * in2[0][1] + in1[0][1] * in2[1][1] + in1[0][2] * in2[2][1];
-    out[0][2] = in1[0][0] * in2[0][2] + in1[0][1] * in2[1][2] + in1[0][2] * in2[2][2];
-    out[0][3] = in1[0][0] * in2[0][3] + in1[0][1] * in2[1][3] + in1[0][2] * in2[2][3] + in1[0][3];
-    out[1][0] = in1[1][0] * in2[0][0] + in1[1][1] * in2[1][0] + in1[1][2] * in2[2][0];
-    out[1][1] = in1[1][0] * in2[0][1] + in1[1][1] * in2[1][1] + in1[1][2] * in2[2][1];
-    out[1][2] = in1[1][0] * in2[0][2] + in1[1][1] * in2[1][2] + in1[1][2] * in2[2][2];
-    out[1][3] = in1[1][0] * in2[0][3] + in1[1][1] * in2[1][3] + in1[1][2] * in2[2][3] + in1[1][3];
-    out[2][0] = in1[2][0] * in2[0][0] + in1[2][1] * in2[1][0] + in1[2][2] * in2[2][0];
-    out[2][1] = in1[2][0] * in2[0][1] + in1[2][1] * in2[1][1] + in1[2][2] * in2[2][1];
-    out[2][2] = in1[2][0] * in2[0][2] + in1[2][1] * in2[1][2] + in1[2][2] * in2[2][2];
-    out[2][3] = in1[2][0] * in2[0][3] + in1[2][1] * in2[1][3] + in1[2][2] * in2[2][3] + in1[2][3];
+    float result[3][4];
+    result[0][0] = in1[0][0] * in2[0][0] + in1[0][1] * in2[1][0] + in1[0][2] * in2[2][0];
+    result[0][1] = in1[0][0] * in2[0][1] + in1[0][1] * in2[1][1] + in1[0][2] * in2[2][1];
+    result[0][2] = in1[0][0] * in2[0][2] + in1[0][1] * in2[1][2] + in1[0][2] * in2[2][2];
+    result[0][3] = in1[0][0] * in2[0][3] + in1[0][1] * in2[1][3] + in1[0][2] * in2[2][3] + in1[0][3];
+    result[1][0] = in1[1][0] * in2[0][0] + in1[1][1] * in2[1][0] + in1[1][2] * in2[2][0];
+    result[1][1] = in1[1][0] * in2[0][1] + in1[1][1] * in2[1][1] + in1[1][2] * in2[2][1];
+    result[1][2] = in1[1][0] * in2[0][2] + in1[1][1] * in2[1][2] + in1[1][2] * in2[2][2];
+    result[1][3] = in1[1][0] * in2[0][3] + in1[1][1] * in2[1][3] + in1[1][2] * in2[2][3] + in1[1][3];
+    result[2][0] = in1[2][0] * in2[0][0] + in1[2][1] * in2[1][0] + in1[2][2] * in2[2][0];
+    result[2][1] = in1[2][0] * in2[0][1] + in1[2][1] * in2[1][1] + in1[2][2] * in2[2][1];
+    result[2][2] = in1[2][0] * in2[0][2] + in1[2][1] * in2[1][2] + in1[2][2] * in2[2][2];
+    result[2][3] = in1[2][0] * in2[0][3] + in1[2][1] * in2[1][3] + in1[2][2] * in2[2][3] + in1[2][3];
+    memcpy(out, result, sizeof(result));
 }
 
 void VectorRotate(const vec3_t in1, const float in2[3][4], vec3_t out)
 {
-    assert(in1 != out && "VectorRotate!");
-    out[0] = DotProduct(in1, in2[0]);
-    out[1] = DotProduct(in1, in2[1]);
-    out[2] = DotProduct(in1, in2[2]);
+    const float rotatedX = DotProduct(in1, in2[0]);
+    const float rotatedY = DotProduct(in1, in2[1]);
+    const float rotatedZ = DotProduct(in1, in2[2]);
+    out[0]               = rotatedX;
+    out[1]               = rotatedY;
+    out[2]               = rotatedZ;
 }
 
 // rotate by the inverse of the matrix
 void VectorIRotate(const vec3_t in1, const float in2[3][4], vec3_t out)
 {
-    out[0] = in1[0] * in2[0][0] + in1[1] * in2[1][0] + in1[2] * in2[2][0];
-    out[1] = in1[0] * in2[0][1] + in1[1] * in2[1][1] + in1[2] * in2[2][1];
-    out[2] = in1[0] * in2[0][2] + in1[1] * in2[1][2] + in1[2] * in2[2][2];
+    const float rotatedX = in1[0] * in2[0][0] + in1[1] * in2[1][0] + in1[2] * in2[2][0];
+    const float rotatedY = in1[0] * in2[0][1] + in1[1] * in2[1][1] + in1[2] * in2[2][1];
+    const float rotatedZ = in1[0] * in2[0][2] + in1[1] * in2[1][2] + in1[2] * in2[2][2];
+    out[0]               = rotatedX;
+    out[1]               = rotatedY;
+    out[2]               = rotatedZ;
 }
 
 void VectorTranslate(const vec3_t in1, const float in2[3][4], vec3_t out)
@@ -283,9 +293,12 @@ void VectorTranslate(const vec3_t in1, const float in2[3][4], vec3_t out)
 
 void VectorTransform(const vec3_t in1, const float in2[3][4], vec3_t out)
 {
-    out[0] = DotProduct(in1, in2[0]) + in2[0][3];
-    out[1] = DotProduct(in1, in2[1]) + in2[1][3];
-    out[2] = DotProduct(in1, in2[2]) + in2[2][3];
+    const float transformedX = DotProduct(in1, in2[0]) + in2[0][3];
+    const float transformedY = DotProduct(in1, in2[1]) + in2[1][3];
+    const float transformedZ = DotProduct(in1, in2[2]) + in2[2][3];
+    out[0]                   = transformedX;
+    out[1]                   = transformedY;
+    out[2]                   = transformedZ;
 }
 
 void AngleQuaternion(const vec3_t angles, vec4_t quaternion)
