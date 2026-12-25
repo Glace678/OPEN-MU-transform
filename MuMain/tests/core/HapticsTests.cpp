@@ -714,4 +714,20 @@ TEST_CASE("Promoted LevelUp clears pairing state so BossDefeated 22 to 36 ms lat
     CHECK(out.calls[2].durationMs == 70);
     CHECK(out.calls[3].durationMs == 92);
     CHECK(out.stopCount >= 1);
+
+TEST_CASE("ConfirmedCast breaks equal-timestamp ties across the intent ring wrap using serial")
+{
+    Feedback f;
+    f.SetActor(34, CLASS_WIZARD);
+    for (int i = 0; i < 15; ++i)
+        f.RequestBasic(300 + i, AttackStyle::Staff, 100);
+
+    // Slots 15 (serial 16) and 0 (serial 17) share the same timestamp across the 16-slot wrap.
+    f.RequestSkill(3, 310, false, 1000);
+    f.RequestSkill(3, 310, false, 1000);
+
+    const auto hit = f.ConfirmedDamage(310, true, 0, false, 1020);
+    REQUIRE(hit.attributed);
+    REQUIRE(hit.phrase.count > 0);
+    CHECK(f.ConfirmedCast(3, 310, 1025).count == 0);
 }
