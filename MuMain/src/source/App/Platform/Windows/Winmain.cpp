@@ -673,16 +673,47 @@ BOOL GetFileVersion(wchar_t* lpszFileName, WORD* pwVersion)
 
 extern PATH* path;
 
+static void ClearWindowsMessageHook()
+{
+#ifdef _WIN32
+    // Detach the transitional Win32 WndProc bridge before teardown so late
+    // OS messages cannot re-enter partially released subsystems.
+    SDL_SetWindowsMessageHook(nullptr, nullptr);
+#endif
+}
+
+static void ReleaseRendererSingletons()
+{
+    // Release GPU shader and UBO singletons while RHI and the GL context
+    // remain active so destructors do not issue GL deletes during atexit.
+    BoneUBO::Instance().Destroy();
+    TerrainShader::Instance().Destroy();
+    BMDMeshShader::Instance().Destroy();
+    PassthroughShader::Instance().Destroy();
+    SceneUBO::Instance().Destroy();
+    GlobalUBO::Instance().Destroy();
+    CPlanarShadowShader::Instance().Shutdown();
+    CItemSpecularShader::Instance().Shutdown();
+}
+
 void DestroyWindow()
 {
     // Save game configuration to config.ini
-    GameConfig::GetInstance().SetSoundVolume(g_pOption->GetVolumeLevel());
+    if (g_pOption != nullptr)
+    {
+        GameConfig::GetInstance().SetSoundVolume(g_pOption->GetVolumeLevel());
+    }
     GameConfig::GetInstance().Save();
 
 #ifdef _EDITOR
     // Save editor configuration
     g_MuEditorConfig.Save();
 #endif
+
+    if (g_pNewUISystem != nullptr)
+    {
+        g_pNewUISystem->Release();
+    }
 
     CUIMng::Instance().Release();
 
@@ -728,6 +759,7 @@ void DestroyWindow()
     SafeDelete(g_pSinglePasswdInputBox);
 
     SafeDelete(g_pUIMapName);  // rozy
+    App::InputDiagnostics::Unbind();
     SafeDelete(g_pTimer);
     SafeDelete(g_pUIManager);
 
@@ -3676,13 +3708,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
         SDL_ShowSimpleMessageBox(
             SDL_MESSAGEBOX_ERROR, "OpenMU graphics error",
             "The OpenMU renderer could not start on this device. Check the game log for shader details.", g_sdlWindow);
-        TerrainShader::Instance().Destroy();
-        BMDMeshShader::Instance().Destroy();
-        PassthroughShader::Instance().Destroy();
-        SceneUBO::Instance().Destroy();
-        GlobalUBO::Instance().Destroy();
-        CPlanarShadowShader::Instance().Shutdown();
-        CItemSpecularShader::Instance().Shutdown();
+        ReleaseRendererSingletons();
         RHI::Shutdown();
         KillGLWindow();
         return FALSE;
@@ -3932,9 +3958,11 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     // are still alive; the static destructor runs too late (after KillGLWindow).
     g_MuEditorCore.Shutdown();
 #endif
+    ClearWindowsMessageHook();
+    DestroyWindow();
+    ReleaseRendererSingletons();
     RHI::Shutdown();
     KillGLWindow();
-    DestroyWindow();
 
     AnimationTaskPool::Instance().Shutdown();
     UI::Controller::ControllerKeyboard::Instance().Shutdown();
