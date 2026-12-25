@@ -4,10 +4,13 @@
 #include "Core/Platform/GameTextDC.h"
 #include "Core/Platform/BundledFonts.h"
 #include <algorithm>
-#include <cstdlib>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <cwchar>
-#include <vector>
+#include <limits>
+#include <memory>
+#include <new>
 namespace
 {
 enum class MuGdiKind : unsigned
@@ -27,16 +30,33 @@ struct MuGdiFont : MuGdiObject
 };
 struct MuGdiBitmap : MuGdiObject
 {
-    int               width  = 0;
-    int               height = 0;  // rows; stored top-down like a negative-height DIB
-    int               pitch  = 0;  // bytes per row, DWORD-aligned like a DIB
-    std::vector<BYTE> pixels;
+    int                     width  = 0;
+    int                     height = 0;  // rows; stored top-down like a negative-height DIB
+    int                     pitch  = 0;  // bytes per row, DWORD-aligned like a DIB
+    std::unique_ptr<BYTE[]> pixels;
 };
+
+MuGdiFont& StockFont()
+{
+    static MuGdiFont stockFont{{MuGdiKind::Font}, 0, false};
+    return stockFont;
+}
+
+MuGdiBitmap& StockBitmap()
+{
+    static MuGdiBitmap stockBitmap{{MuGdiKind::Bitmap}, 0, 0, 0, {}};
+    return stockBitmap;
+}
+
+bool IsStockObject(const MuGdiObject* obj)
+{
+    return obj == &StockFont() || obj == &StockBitmap();
+}
 
 struct MuGdiDC : MuGdiObject
 {
-    MuGdiBitmap* bitmap    = nullptr;
-    MuGdiFont*   font      = nullptr;
+    MuGdiBitmap* bitmap    = &StockBitmap();
+    MuGdiFont*   font      = &StockFont();
     COLORREF     textColor = RGB(255, 255, 255);
     COLORREF     bkColor   = RGB(0, 0, 0);
 };
@@ -62,27 +82,58 @@ HBITMAP CreateDIBSection(HDC /*hdc*/, const BITMAPINFO* pbmi, UINT /*usage*/, vo
     if (!pbmi || pbmi->bmiHeader.biBitCount != 24)
         return nullptr;
 
-    const int width  = static_cast<int>(pbmi->bmiHeader.biWidth);
-    const int height = static_cast<int>(std::abs(pbmi->bmiHeader.biHeight));
-    if (width <= 0 || height <= 0)
+    constexpr std::int64_t kMaxDimensionPx = static_cast<std::int64_t>(std::numeric_limits<int>::max());
+    const std::int64_t     rawWidthPx      = static_cast<std::int64_t>(pbmi->bmiHeader.biWidth);
+    const std::int64_t     rawHeightPx     = static_cast<std::int64_t>(pbmi->bmiHeader.biHeight);
+    if (rawWidthPx <= 0 || rawWidthPx > kMaxDimensionPx || rawHeightPx == 0 ||
+        rawHeightPx < -kMaxDimensionPx || rawHeightPx > kMaxDimensionPx)
+    {
+        return nullptr;
+    }
+
+    const int               widthPx       = static_cast<int>(rawWidthPx);
+    const int               heightPx      = static_cast<int>(rawHeightPx < 0 ? -rawHeightPx : rawHeightPx);
+    constexpr std::uint64_t kBitsPerPixel = 24;
+    const std::uint64_t     rowBits       = static_cast<std::uint64_t>(widthPx) * kBitsPerPixel;
+    const std::uint64_t     strideBytes   = ((rowBits + 31u) & ~std::uint64_t{31}) >> 3;
+    if (strideBytes == 0 || strideBytes > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
         return nullptr;
 
-    auto* bitmap   = new MuGdiBitmap();
-    bitmap->kind   = MuGdiKind::Bitmap;
-    bitmap->width  = width;
-    bitmap->height = height;
-    bitmap->pitch  = ((width * 24 + 31) & ~31) >> 3;
-    bitmap->pixels.assign(static_cast<size_t>(bitmap->pitch) * height, 0);
+    constexpr std::uint64_t kMaxBufferBytes = static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max());
+    const std::uint64_t     heightRows      = static_cast<std::uint64_t>(heightPx);
+    if (heightRows > kMaxBufferBytes / strideBytes)
+        return nullptr;
+    const std::uint64_t pixelBufferBytes = strideBytes * heightRows;
 
-    if (ppvBits)
-        *ppvBits = bitmap->pixels.data();
-    return reinterpret_cast<HBITMAP>(bitmap);
+    try
+    {
+        auto bitmap    = std::make_unique<MuGdiBitmap>();
+        bitmap->kind   = MuGdiKind::Bitmap;
+        bitmap->width  = widthPx;
+        bitmap->height = heightPx;
+        bitmap->pitch  = static_cast<int>(strideBytes);
+        bitmap->pixels.reset(new (std::nothrow) BYTE[static_cast<std::size_t>(pixelBufferBytes)]());
+        if (!bitmap->pixels)
+            return nullptr;
+
+        if (ppvBits)
+            *ppvBits = bitmap->pixels.get();
+        return reinterpret_cast<HBITMAP>(bitmap.release());
+    }
+    catch (const std::bad_alloc&)
+    {
+        if (ppvBits)
+            *ppvBits = nullptr;
+        return nullptr;
+    }
 }
 
 HDC CreateCompatibleDC(HDC /*hdc*/)
 {
-    auto* dc = new MuGdiDC();
-    dc->kind = MuGdiKind::Dc;
+    auto* dc   = new MuGdiDC();
+    dc->kind   = MuGdiKind::Dc;
+    dc->font   = &StockFont();
+    dc->bitmap = &StockBitmap();
     return reinterpret_cast<HDC>(dc);
 }
 
@@ -102,6 +153,8 @@ BOOL DeleteGdiObject(void* handle)
     auto* obj = static_cast<MuGdiObject*>(handle);
     if (!obj)
         return FALSE;
+    if (IsStockObject(obj))
+        return TRUE;
     switch (obj->kind)
     {
         case MuGdiKind::Font:
@@ -195,17 +248,18 @@ COLORREF SetTextColor(HDC hdc, COLORREF color)
 Core::Text::LabelFont MuSelectedLabelFont(HDC hdc)
 {
     auto* dc = AsGdi<MuGdiDC>(hdc, MuGdiKind::Dc);
-    if (!dc || !dc->font) return {};
+    if (!dc || !dc->font || dc->font == &StockFont())
+        return {};
     return MuResolveFontRole(reinterpret_cast<HFONT>(dc->font), {dc->font->cellHeight, dc->font->bold});
 }
 BOOL MuGameTextOutAt(HDC hdc, int x, int y, std::wstring_view text, Core::Text::LabelFont font)
 {
     auto* dc = AsGdi<MuGdiDC>(hdc, MuGdiKind::Dc);
-    if (!dc || !dc->bitmap)
+    if (!dc || !dc->bitmap || dc->bitmap == &StockBitmap())
         return FALSE;
     auto& bmp = *dc->bitmap;
     const auto bgr = [](COLORREF c) -> mu::pixel::Color { return {GetBValue(c), GetGValue(c), GetRValue(c)}; };
-    Core::Text::PaintLabel(text, font, {bmp.pixels.data(), bmp.width, bmp.height, bmp.pitch}, x, y,
+    Core::Text::PaintLabel(text, font, {bmp.pixels.get(), bmp.width, bmp.height, bmp.pitch}, x, y,
                            bgr(dc->textColor), bgr(dc->bkColor));
     return TRUE;
 }
