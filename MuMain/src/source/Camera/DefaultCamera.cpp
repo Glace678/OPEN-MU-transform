@@ -109,7 +109,7 @@ void DefaultCamera::ApplyConfigToState()
 {
     // Apply the loaded m_Config to m_State (FOV/ViewFar/TopViewEnable).
     extern unsigned int WindowWidth, WindowHeight;
-    float               aspect = (float)WindowWidth / (float)WindowHeight;
+    float               aspect = SafeAspectRatio(WindowWidth, WindowHeight);
     m_State.ViewFar            = m_Config.farPlane;
     m_State.FOV                = HFovToVFov(m_Config.hFov, aspect);
     m_State.TopViewEnable      = false;
@@ -120,6 +120,7 @@ void DefaultCamera::InvalidateFrustumCache()
     m_FrustumCache.Position[0] = m_FrustumCache.Position[1] = m_FrustumCache.Position[2] = CACHE_INVALIDATE_SENTINEL;
     m_FrustumCache.Angle[0] = m_FrustumCache.Angle[1] = m_FrustumCache.Angle[2] = CACHE_INVALIDATE_SENTINEL;
     m_FrustumCache.ViewFar                                                      = CACHE_INVALIDATE_SENTINEL;
+    m_FrustumCache.AspectRatio                                                  = CACHE_INVALIDATE_SENTINEL;
 #ifdef _EDITOR
     m_FrustumCache.EditorFOV              = -1.0f;
     m_FrustumCache.EditorFarPlane         = -1.0f;
@@ -799,7 +800,7 @@ void DefaultCamera::UpdateCameraDistance()
 void DefaultCamera::SetCameraFOV()
 {
     extern unsigned int WindowWidth, WindowHeight;
-    float               aspect = (float)WindowWidth / (float)WindowHeight;
+    float               aspect = SafeAspectRatio(WindowWidth, WindowHeight);
 
     if (gMapManager.WorldActive == WD_73NEW_LOGIN_SCENE && CCameraMove::GetInstancePtr()->IsTourMode())
     {
@@ -923,11 +924,9 @@ void DefaultCamera::UpdateFrustum()
     VectorNormalize(up);
 
     // Build frustum from current configuration
-    extern unsigned int WindowWidth;
-    extern unsigned int WindowHeight;
-    float               aspectRatio = (float)WindowWidth / (float)WindowHeight;
-
-    float effectiveFarPlane = (m_State.ViewFar > m_Config.farPlane) ? m_State.ViewFar : m_Config.farPlane;
+    extern unsigned int WindowWidth, WindowHeight;
+    float               aspectRatio       = SafeAspectRatio(WindowWidth, WindowHeight);
+    float               effectiveFarPlane = ComputeEffectiveFarPlane(m_State.ViewFar, m_Config.farPlane);
     float effectiveTerrainCullRange =
         (effectiveFarPlane * RENDER_DISTANCE_MULTIPLIER > m_Config.terrainCullRange)
             ? (effectiveFarPlane * RENDER_DISTANCE_MULTIPLIER)
@@ -985,7 +984,8 @@ bool DefaultCamera::NeedsFrustumUpdate() const
     }
 
     // Check ViewFar change
-    if (fabs(m_State.ViewFar - m_FrustumCache.ViewFar) > EPSILON)
+    const float effectiveFarPlane = ComputeEffectiveFarPlane(m_State.ViewFar, m_Config.farPlane);
+    if (fabs(effectiveFarPlane - m_FrustumCache.ViewFar) > EPSILON)
     {
         return true;
     }
@@ -993,9 +993,8 @@ bool DefaultCamera::NeedsFrustumUpdate() const
     // Check aspect ratio change (window resize / runtime resolution switch).
     // Frustum width depends on aspect; without this the cache would stay valid
     // through a resize and culling at the screen edges would go stale.
-    extern unsigned int WindowWidth;
-    extern unsigned int WindowHeight;
-    const float         aspectRatio = (float)WindowWidth / (float)WindowHeight;
+    extern unsigned int WindowWidth, WindowHeight;
+    const float         aspectRatio = SafeAspectRatio(WindowWidth, WindowHeight);
     if (fabs(aspectRatio - m_FrustumCache.AspectRatio) > EPSILON)
     {
         return true;
