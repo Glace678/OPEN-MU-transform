@@ -36,6 +36,10 @@ bool CanSpawnFish(int Index)
 
 void InitFish(OBJECT* o)
 {
+    vec3_t spawnPosition;
+    VectorCopy(o->Position, spawnPosition);
+    o->Initialize();
+    VectorCopy(spawnPosition, o->Position);
     Engine::WorldInstances::Slots<Engine::WorldInstances::Family::Fish, MAX_FISHS>::Birth(Fishs, o);
     o->Live        = true;
     o->Alpha       = 0.f;

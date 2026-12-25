@@ -135,6 +135,8 @@ bool CreateMountSub(int Type, vec3_t Position, OBJECT* Owner, OBJECT* o, int Sub
         return true;
 
     mu::boid::InvalidateMountPose(o);
+    o->Initialize();
+    o->LastHorseWaveEffect = 0.0f;
     o->Type             = Type;
     Engine::WorldInstances::Slots<Engine::WorldInstances::Family::Mount, MAX_MOUNTS>::Birth(Mounts, o);
     o->Live             = true;

@@ -91,32 +91,33 @@ void EmitMeteor()
 
 void TryCreateEventDragon(OBJECT* o)
 {
-    if (SimChance(300))
+    if (!SimChance(300))
+        return;
+
+    o->Initialize();
+    Engine::WorldInstances::Slots<Engine::WorldInstances::Family::Boid, MAX_BOIDS>::Birth(Boids, o);
+    o->Live = true;
+    OpenMonsterModel(MONSTER_MODEL_DRAGON);
+    o->Type        = MODEL_DRAGON_;
+    o->Scale       = (float)(SimRandom() % 3 + 6) * 0.1f;
+    o->Alpha       = 1.f;
+    o->AlphaTarget = 1.f;
+    o->Velocity    = 0.5f;
+    o->LightEnable = true;
+    o->AlphaEnable = false;
+    o->SubType     = 0;
+    o->HiddenMesh  = -1;
+    o->BlendMesh   = -1;
+    o->LifeTime    = 128 + SimRandom() % 128;
+    o->Timer       = (float)(SimRandom() % 10) * 0.1f;
+    Vector(0.f, 0.f, -90.f, o->Angle);
+    if (EnableEvent == 3)
     {
-        Engine::WorldInstances::Slots<Engine::WorldInstances::Family::Boid, MAX_BOIDS>::Birth(Boids, o);
-        o->Live = true;
-        OpenMonsterModel(MONSTER_MODEL_DRAGON);
-        o->Type        = MODEL_DRAGON_;
-        o->Scale       = (float)(SimRandom() % 3 + 6) * 0.1f;
-        o->Alpha       = 1.f;
-        o->AlphaTarget = 1.f;
-        o->Velocity    = 0.5f;
-        o->LightEnable = true;
-        o->AlphaEnable = false;
-        o->SubType     = 0;
-        o->HiddenMesh  = -1;
-        o->BlendMesh   = -1;
-        o->LifeTime    = 128 + SimRandom() % 128;
-        o->Timer       = (float)(SimRandom() % 10) * 0.1f;
-        Vector(0.f, 0.f, -90.f, o->Angle);
-        if (EnableEvent == 3)
-        {
-            o->SubType = 1;
-        }
-        Vector(Hero->Object.Position[0] + (float)(SimRandom() % 600 - 100),
-               Hero->Object.Position[1] + (float)(SimRandom() % 400 + 200), Hero->Object.Position[2] + 300.f,
-               o->Position);
+        o->SubType = 1;
     }
+    Vector(Hero->Object.Position[0] + (float)(SimRandom() % 600 - 100),
+           Hero->Object.Position[1] + (float)(SimRandom() % 400 + 200), Hero->Object.Position[2] + 300.f,
+           o->Position);
 }
 
 bool CanSpawnBoid(int slot, int terrainIndex)
@@ -325,6 +326,9 @@ int FlockSlots()
 
 void StepBoid(OBJECT* o, int slot, int terrainIndex)
 {
+    if (o->Type < 0 || o->Type >= MAX_MODELS)
+        return;
+
     BMD* model = &Models[o->Type];
     float speed = 1.f;
     if (o->Type == MODEL_DRAGON_ || o->Type == MODEL_BAHAMUT)
@@ -338,8 +342,11 @@ void StepBoid(OBJECT* o, int slot, int terrainIndex)
     }
 
     model->CurrentAction = o->CurrentAction;
-    if (gMapManager.WorldActive == WD_51HOME_6TH_CHAR)
+    if (gMapManager.WorldActive == WD_51HOME_6TH_CHAR && model->Actions != nullptr &&
+        model->NumActions > 0 && model->CurrentAction < model->NumActions)
+    {
         speed = model->Actions[model->CurrentAction].PlaySpeed;
+    }
     model->PlayAnimation(&o->AnimationFrame, &o->PriorAnimationFrame, &o->PriorAction, speed, o->Position, o->Angle);
     MoveBoidSpecies(o, slot);
     MoveBoidGroup(o, slot);
