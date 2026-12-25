@@ -2,6 +2,7 @@
 
 #ifdef _EDITOR
 
+#include <cstdint>
 #include "Core/Platform/WinCompat.h"
 #include "I18N/All.h"
 
@@ -70,10 +71,13 @@ inline void RenderFieldByDescriptor(const FieldDescriptor<TStruct>& desc, TColum
     void*       fieldPtr    = dataPtr + desc.offset;
     const char* displayName = GetFieldDisplayName(desc);
 
-    // Generate unique ID for ImGui
-    int uniqueId = 0;
-    for (const char* p = desc.name; *p; ++p)
-        uniqueId = (uniqueId * 31) + *p;
+    // Generate unique ID for ImGui using unsigned arithmetic to avoid signed overflow UB
+    uint32_t uniqueIdHash = 0;
+    for (const char* p = desc.name; p && *p; ++p)
+    {
+        uniqueIdHash = (uniqueIdHash * 31u) + static_cast<uint32_t>(static_cast<unsigned char>(*p));
+    }
+    const int uniqueId = static_cast<int>(uniqueIdHash);
 
     switch (desc.type)
     {

@@ -27,16 +27,7 @@ static void CompareSkills(const SKILL_ATTRIBUTE& oldSkill, const SKILL_ATTRIBUTE
                           bool& changed)
 {
     // Compare Name field (wide string)
-    if (wcscmp(oldSkill.Name, newSkill.Name) != 0)
-    {
-        char oldUtf8[256];
-        char newUtf8[256];
-        WideCharToMultiByte(CP_UTF8, 0, oldSkill.Name, -1, oldUtf8, sizeof(oldUtf8), NULL, NULL);
-        WideCharToMultiByte(CP_UTF8, 0, newSkill.Name, -1, newUtf8, sizeof(newUtf8), NULL, NULL);
-
-        changes << "  Name: \"" << oldUtf8 << "\" -> \"" << newUtf8 << "\"\n";
-        changed = true;
-    }
+    ChangeTracker::CompareWideString("Name", oldSkill.Name, newSkill.Name, changes, changed, MAX_SKILL_NAME);
 
     // Compare fields before arrays - simple loop!
     CompareAllFieldsByMetadata(oldSkill, newSkill, SkillComparisonMetadata::FIELDS_BEFORE_ARRAYS, changes, changed);

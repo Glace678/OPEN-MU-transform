@@ -21,14 +21,14 @@ extern ITEM_ATTRIBUTE* ItemAttribute;
 #define CSV_FULL_HEADER "Index,Name" ITEM_FIELDS_SIMPLE(CSV_HEADER_SIMPLE) ITEM_FIELDS_ARRAYS(CSV_HEADER_ARRAY)
 
 // Helper to print field values (handles bool conversion)
-#define PRINT_FIELD_Bool(item, name) fprintf(csvFp, ",%d", (item).name ? 1 : 0)
-#define PRINT_FIELD_Byte(item, name) fprintf(csvFp, ",%d", (item).name)
-#define PRINT_FIELD_Word(item, name) fprintf(csvFp, ",%d", (item).name)
-#define PRINT_FIELD_Int(item, name)  fprintf(csvFp, ",%d", (item).name)
+#define PRINT_FIELD_Bool(item, name) (fprintf(csvFp, ",%d", (item).name ? 1 : 0) >= 0)
+#define PRINT_FIELD_Byte(item, name) (fprintf(csvFp, ",%d", (item).name) >= 0)
+#define PRINT_FIELD_Word(item, name) (fprintf(csvFp, ",%d", (item).name) >= 0)
+#define PRINT_FIELD_Int(item, name)  (fprintf(csvFp, ",%d", (item).name) >= 0)
 
-#define CSV_PRINT_SIMPLE(name, type, arraySize, width, i18nName) PRINT_FIELD_##type(item, name);
+#define CSV_PRINT_SIMPLE(name, type, arraySize, width, i18nName) writeOk = writeOk && PRINT_FIELD_##type(item, name);
 #define CSV_PRINT_ARRAY(nameWithIndex, baseName, index, type, width, i18nName) \
-    fprintf(csvFp, ",%d", item.baseName[index]);
+    writeOk = writeOk && (fprintf(csvFp, ",%d", item.baseName[index]) >= 0);
 
 bool ItemDataExportAsCSV::ExportToCsv(wchar_t* fileName)
 {
@@ -38,59 +38,59 @@ bool ItemDataExportAsCSV::ExportToCsv(wchar_t* fileName)
         return false;
     }
 
-    // Write BOM for UTF-8
-    fprintf(csvFp, "\xEF\xBB\xBF");
+    // Write BOM for UTF-8 and CSV header using X-macros
+    bool writeOk = (fprintf(csvFp, "\xEF\xBB\xBF") >= 0) && (fprintf(csvFp, CSV_FULL_HEADER "\n") >= 0);
 
-    // Write CSV header using X-macros
-    fprintf(csvFp, CSV_FULL_HEADER "\n");
-
-    for (int i = 0; i < MAX_ITEM; i++)
+    for (int i = 0; writeOk && i < MAX_ITEM; i++)
     {
         // Only export items with names
-        if (ItemAttribute[i].Name[0] != 0)
+        if (ItemAttribute[i].Name[0] == 0)
         {
-            // Convert wide char name to UTF-8
-            std::string utf8Name = StringUtils::WideToNarrow(ItemAttribute[i].Name);
+            continue;
+        }
 
-            std::string escapedName;
-            escapedName.reserve(utf8Name.size() + 2);
-            for (const char* p = utf8Name.c_str(); *p != '\0'; ++p)
+        // Convert wide char name to UTF-8
+        std::string utf8Name = StringUtils::WideToNarrow(ItemAttribute[i].Name);
+
+        std::string escapedName;
+        escapedName.reserve(utf8Name.size() + 2);
+        for (const char* p = utf8Name.c_str(); *p != '\0'; ++p)
+        {
+            const char c = *p;
+            if (c == '"')
             {
-                const char c = *p;
-                if (c == '"')
+                escapedName += "\"\"";
+            }
+            else if (c == ',' || c == '\n' || c == '\r')
+            {
+                // RFC 4180: fields containing these must be quoted; the
+                // surrounding quotes are already added, but normalize line
+                // endings to keep a single physical CSV record.
+                if (c != '\r')
                 {
-                    escapedName += "\"\"";
-                }
-                else if (c == ',' || c == '\n' || c == '\r')
-                {
-                    // RFC 4180: fields containing these must be quoted; the
-                    // surrounding quotes are already added, but normalize line
-                    // endings to keep a single physical CSV record.
-                    if (c != '\r')
-                    {
-                        escapedName += c == ',' ? ',' : ' ';
-                    }
-                }
-                else
-                {
-                    escapedName += c;
+                    escapedName += c == ',' ? ',' : ' ';
                 }
             }
-
-            // Print index and name
-            fprintf(csvFp, "%d,\"%s\"", i, escapedName.c_str());
-
-            // Print all fields using X-macros
-            ITEM_ATTRIBUTE& item = ItemAttribute[i];
-            ITEM_FIELDS_SIMPLE(CSV_PRINT_SIMPLE)
-            ITEM_FIELDS_ARRAYS(CSV_PRINT_ARRAY)
-
-            fprintf(csvFp, "\n");
+            else
+            {
+                escapedName += c;
+            }
         }
+
+        // Print index and name
+        writeOk = writeOk && (fprintf(csvFp, "%d,\"%s\"", i, escapedName.c_str()) >= 0);
+
+        // Print all fields using X-macros
+        ITEM_ATTRIBUTE& item = ItemAttribute[i];
+        ITEM_FIELDS_SIMPLE(CSV_PRINT_SIMPLE)
+        ITEM_FIELDS_ARRAYS(CSV_PRINT_ARRAY)
+
+        writeOk = writeOk && (fprintf(csvFp, "\n") >= 0);
     }
 
-    fclose(csvFp);
-    return true;
+    const bool streamHadError = (ferror(csvFp) != 0);
+    const bool closeOk        = (fclose(csvFp) == 0);
+    return writeOk && !streamHadError && closeOk;
 }
 
 #endif  // _EDITOR

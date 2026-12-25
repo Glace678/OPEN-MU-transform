@@ -27,16 +27,7 @@ static void CompareItems(const ITEM_ATTRIBUTE& oldItem, const ITEM_ATTRIBUTE& ne
                          bool& changed)
 {
     // Compare Name field (wide string)
-    if (wcscmp(oldItem.Name, newItem.Name) != 0)
-    {
-        char oldUtf8[256];
-        char newUtf8[256];
-        WideCharToMultiByte(CP_UTF8, 0, oldItem.Name, -1, oldUtf8, sizeof(oldUtf8), NULL, NULL);
-        WideCharToMultiByte(CP_UTF8, 0, newItem.Name, -1, newUtf8, sizeof(newUtf8), NULL, NULL);
-
-        changes << "  Name: \"" << oldUtf8 << "\" -> \"" << newUtf8 << "\"\n";
-        changed = true;
-    }
+    ChangeTracker::CompareWideString("Name", oldItem.Name, newItem.Name, changes, changed, MAX_ITEM_NAME);
 
     // Compare all simple fields - just a loop, no macros!
     CompareAllFieldsByMetadata(oldItem, newItem, ItemComparisonMetadata::SIMPLE_FIELDS, changes, changed);
