@@ -137,9 +137,15 @@ extern CUITextInputBox* g_pSingleTextInputBox;
 
 void MoveCharacterCamera(vec3_t Origin, vec3_t Position, vec3_t Angle);
 
-CCharMakeWin::CCharMakeWin() {}
+CCharMakeWin::CCharMakeWin()
+{
+    I18N::RegisterLocaleObserver(&CCharMakeWin::OnLocaleChanged, this);
+}
 
-CCharMakeWin::~CCharMakeWin() {}
+CCharMakeWin::~CCharMakeWin()
+{
+    I18N::UnregisterLocaleObserver(&CCharMakeWin::OnLocaleChanged, this);
+}
 
 void CCharMakeWin::Create()
 {
@@ -167,16 +173,14 @@ void CCharMakeWin::Create()
         m_asprBack[spriteIndex].SetColor(0, 0, 0);
     }
 
-    std::array<DWORD, BTN_IMG_MAX> jobButtonColors = kJobButtonColors;
     for (int classIndex = 0; classIndex < MAX_CLASS; ++classIndex)
     {
         m_abtnJob[classIndex].Create(108, 26, BITMAP_LOG_IN + 1, 4, 2, 1, 0, 3, 3, 3, 0);
-        const int textId = kClassButtonTextIds[classIndex];
         m_abtnJob[classIndex].SetCenteredArt(true);
         m_abtnJob[classIndex].SetSizeArt(94, 22);
-        m_abtnJob[classIndex].SetText(I18N::Game::Lookup(textId), jobButtonColors.data());
         CWin::RegisterButton(&m_abtnJob[classIndex]);
     }
+    RefreshClassButtonLabels();
 
     for (int i = 0; i < 2; ++i)
     {
@@ -193,10 +197,12 @@ void CCharMakeWin::Create()
     m_abtnJob[m_nSelJob].SetCheck(true);
 
     UpdateDisplay();
+    m_bCreated = true;
 }
 
 void CCharMakeWin::PreRelease()
 {
+    m_bCreated = false;
     for (int i = 0; i < CMW_SPR_MAX; ++i)
         m_asprBack[i].Release();
     m_winBack.Release();
@@ -320,11 +326,31 @@ void CCharMakeWin::UpdateDisplay()
     m_abtnJob[CLASS_SUMMONER].SetEnable(true);
 #endif  //PBG_ADD_CHARACTERCARD
 
-    const bool isDarkLord = (m_nSelJob == CLASS_DARK_LORD);
-    m_asprBack[CMW_SPR_STAT].SetSize(0, isDarkLord ? kDarkLordStatHeight : kDefaultStatHeight, Y);
+    const bool  isDarkLord = (m_nSelJob == CLASS_DARK_LORD);
+    const float statHeight = static_cast<float>(isDarkLord ? kDarkLordStatHeight : kDefaultStatHeight);
+    m_asprBack[CMW_SPR_STAT].SetSizeArt(0.0f, statHeight, Y);
 
     RefreshDescription();
     SelectCreateCharacter();
+}
+
+void CCharMakeWin::RefreshClassButtonLabels()
+{
+    std::array<DWORD, BTN_IMG_MAX> jobButtonColors = kJobButtonColors;
+    for (int classIndex = 0; classIndex < MAX_CLASS; ++classIndex)
+    {
+        m_abtnJob[classIndex].SetText(I18N::Game::Lookup(kClassButtonTextIds[classIndex]), jobButtonColors.data());
+    }
+}
+
+void CCharMakeWin::OnLocaleChanged(void* ctx) noexcept
+{
+    auto* self = static_cast<CCharMakeWin*>(ctx);
+    if (self == nullptr || !self->m_bCreated)
+        return;
+
+    self->RefreshClassButtonLabels();
+    self->m_bDescriptionDirty = true;
 }
 
 void CCharMakeWin::RefreshDescription()
@@ -336,6 +362,7 @@ void CCharMakeWin::RefreshDescription()
         panel.GetPanelCanvas().W(panel.GetArtWidth() - 2 * kDescriptionTextOffsetX) *
                                             CSprite::ResolutionScaleX());
     m_descriptionRevision = mu::pixel::Revision();
+    m_bDescriptionDirty   = false;
     m_nDescLine =
         WrapTextToBuffer(I18N::Game::Lookup(descriptionTextId), m_aszJobDesc[0], CMW_DESC_LINE_MAX, CMW_DESC_ROW_MAX,
                          innerWidth, [](const wchar_t* text, size_t length) {
@@ -432,7 +459,7 @@ void CCharMakeWin::RenderControls()
     g_pRenderText->SetBgColor(0);
 
     const auto canvas = m_winBack.GetPanelCanvas();
-    if (m_descriptionRevision != mu::pixel::Revision())
+    if (m_bDescriptionDirty || m_descriptionRevision != mu::pixel::Revision())
         RefreshDescription();
     RenderClassStats();
     RenderClassDescription();
