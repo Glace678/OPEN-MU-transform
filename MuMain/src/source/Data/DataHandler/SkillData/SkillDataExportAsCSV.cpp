@@ -25,14 +25,14 @@ extern SKILL_ATTRIBUTE* SkillAttribute;
         SKILL_FIELDS_AFTER_ARRAYS(CSV_HEADER_SIMPLE)
 
 // Helper to print field values
-#define PRINT_FIELD_Byte(skill, name)  fprintf(csvFp, ",%d", (skill).name)
-#define PRINT_FIELD_Word(skill, name)  fprintf(csvFp, ",%d", (skill).name)
-#define PRINT_FIELD_Int(skill, name)   fprintf(csvFp, ",%d", (skill).name)
-#define PRINT_FIELD_DWord(skill, name) fprintf(csvFp, ",%u", (skill).name)
+#define PRINT_FIELD_Byte(skill, name)  (fprintf(csvFp, ",%d", (skill).name) >= 0)
+#define PRINT_FIELD_Word(skill, name)  (fprintf(csvFp, ",%d", (skill).name) >= 0)
+#define PRINT_FIELD_Int(skill, name)   (fprintf(csvFp, ",%d", (skill).name) >= 0)
+#define PRINT_FIELD_DWord(skill, name) (fprintf(csvFp, ",%u", (skill).name) >= 0)
 
-#define CSV_PRINT_SIMPLE(name, type, arraySize, width, i18nName) PRINT_FIELD_##type(skill, name);
+#define CSV_PRINT_SIMPLE(name, type, arraySize, width, i18nName) writeOk = writeOk && PRINT_FIELD_##type(skill, name);
 #define CSV_PRINT_ARRAY(nameWithIndex, baseName, index, type, width, i18nName) \
-    fprintf(csvFp, ",%d", skill.baseName[index]);
+    writeOk = writeOk && (fprintf(csvFp, ",%d", skill.baseName[index]) >= 0);
 
 bool SkillDataExportAsCSV::ExportToCsv(wchar_t* fileName)
 {
@@ -43,51 +43,59 @@ bool SkillDataExportAsCSV::ExportToCsv(wchar_t* fileName)
         return false;
     }
 
-    // Write BOM for UTF-8
-    fprintf(csvFp, "\xEF\xBB\xBF");
-
-    // Write CSV header using X-macros
-    fprintf(csvFp, CSV_FULL_HEADER "\n");
+    // Write BOM for UTF-8 and CSV header using X-macros
+    bool writeOk = (fprintf(csvFp, "\xEF\xBB\xBF") >= 0) && (fprintf(csvFp, CSV_FULL_HEADER "\n") >= 0);
 
     int exportedCount = 0;
-    for (int i = 0; i < MAX_SKILLS; i++)
+    for (int i = 0; writeOk && i < MAX_SKILLS; i++)
     {
         // Only export skills with names
-        if (SkillAttribute[i].Name[0] != 0)
+        if (SkillAttribute[i].Name[0] == 0)
         {
-            // Convert wide char name to UTF-8 using StringUtils
-            std::string utf8Name = StringUtils::WideToNarrow(SkillAttribute[i].Name);
+            continue;
+        }
 
-            // Escape quotes in name
-            std::string escapedName;
-            escapedName.reserve(utf8Name.length() * 2);  // Reserve space for worst case
-            for (char c : utf8Name)
+        // Convert wide char name to UTF-8 using StringUtils
+        std::string utf8Name = StringUtils::WideToNarrow(SkillAttribute[i].Name);
+
+        // Escape quotes in name
+        std::string escapedName;
+        escapedName.reserve(utf8Name.length() * 2);  // Reserve space for worst case
+        for (char c : utf8Name)
+        {
+            if (c == '"')
             {
-                if (c == '"')
-                {
-                    escapedName += "\"\"";
-                }
-                else
-                {
-                    escapedName += c;
-                }
+                escapedName += "\"\"";
             }
+            else
+            {
+                escapedName += c;
+            }
+        }
 
-            // Print index and name
-            fprintf(csvFp, "%d,\"%s\"", i, escapedName.c_str());
+        // Print index and name
+        writeOk = writeOk && (fprintf(csvFp, "%d,\"%s\"", i, escapedName.c_str()) >= 0);
 
-            // Print all fields using X-macros
-            SKILL_ATTRIBUTE& skill = SkillAttribute[i];
-            SKILL_FIELDS_SIMPLE(CSV_PRINT_SIMPLE)
-            SKILL_FIELDS_ARRAYS(CSV_PRINT_ARRAY)
-            SKILL_FIELDS_AFTER_ARRAYS(CSV_PRINT_SIMPLE)
+        // Print all fields using X-macros
+        SKILL_ATTRIBUTE& skill = SkillAttribute[i];
+        SKILL_FIELDS_SIMPLE(CSV_PRINT_SIMPLE)
+        SKILL_FIELDS_ARRAYS(CSV_PRINT_ARRAY)
+        SKILL_FIELDS_AFTER_ARRAYS(CSV_PRINT_SIMPLE)
 
-            fprintf(csvFp, "\n");
+        writeOk = writeOk && (fprintf(csvFp, "\n") >= 0);
+        if (writeOk)
+        {
             exportedCount++;
         }
     }
 
-    fclose(csvFp);
+    const bool streamHadError = (ferror(csvFp) != 0);
+    const bool closeOk        = (fclose(csvFp) == 0);
+    if (!writeOk || streamHadError || !closeOk)
+    {
+        g_MuEditorConsoleUI.LogEditor("Failed to write CSV file for export");
+        return false;
+    }
 
     std::string successMsg = "Successfully exported " + std::to_string(exportedCount) + " skills to CSV";
     g_MuEditorConsoleUI.LogEditor(successMsg);

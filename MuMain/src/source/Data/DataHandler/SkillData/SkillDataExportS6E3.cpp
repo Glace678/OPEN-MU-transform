@@ -49,11 +49,11 @@ bool SkillDataExportS6E3::SaveLegacy(wchar_t* fileName)
     DataFileIO::EncryptBuffer(Buffer.get(), config);
 
     // Write buffer and checksum
-    bool success = DataFileIO::WriteBuffer(fp, Buffer.get(), config);
+    const bool writeOk        = DataFileIO::WriteBuffer(fp, Buffer.get(), config);
+    const bool streamHadError = (ferror(fp) != 0);
+    const bool closeOk        = (fclose(fp) == 0);
 
-    fclose(fp);
-
-    return success;
+    return writeOk && !streamHadError && closeOk;
 }
 
 #endif  // _EDITOR

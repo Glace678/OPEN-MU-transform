@@ -27,3 +27,23 @@ if(NOT ENABLE_EDITOR)
             "-DEDITOR_DIR=${PROJECT_SOURCE_DIR}/src/MuEditor"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/test_leak.cmake")
 endif()
+
+set(EDITOR_SAFETY_TEST_SOURCES
+    EditorSafetyTests.cpp
+    "${CMAKE_SOURCE_DIR}/src/source/Data/DataHandler/ItemData/ItemDataExportAsCSV.cpp"
+    "${CMAKE_SOURCE_DIR}/src/source/Data/DataHandler/SkillData/SkillDataExportAsCSV.cpp"
+    "${CMAKE_SOURCE_DIR}/src/source/Data/DataHandler/ItemData/ItemDataExportS6E3.cpp"
+    "${CMAKE_SOURCE_DIR}/src/source/Data/DataHandler/SkillData/SkillDataExportS6E3.cpp"
+)
+if(NOT WIN32)
+    list(APPEND EDITOR_SAFETY_TEST_SOURCES
+        "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp")
+endif()
+
+mu_add_test(
+    NAME editor_safety_tests
+    SOURCES ${EDITOR_SAFETY_TEST_SOURCES}
+)
+target_compile_definitions(editor_safety_tests PRIVATE _EDITOR MU_EDITOR_IO_TEST_HOOKS)
+target_include_directories(editor_safety_tests BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/stubs")
