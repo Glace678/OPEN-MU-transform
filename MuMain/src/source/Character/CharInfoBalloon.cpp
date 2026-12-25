@@ -101,6 +101,17 @@ void CCharInfoBalloon::Create(CHARACTER* pCharInfo)
     std::fill(std::begin(m_szClass), std::end(m_szClass), L'\0');
 }
 
+void CCharInfoBalloon::Release()
+{
+    m_pCharInfo   = nullptr;
+    m_dwNameColor = 0;
+    std::fill(std::begin(m_szName), std::end(m_szName), L'\0');
+    std::fill(std::begin(m_szGuild), std::end(m_szGuild), L'\0');
+    std::fill(std::begin(m_szClass), std::end(m_szClass), L'\0');
+    CSprite::Show(false);
+    CSprite::Release();
+}
+
 void CCharInfoBalloon::Render()
 {
     if (m_pCharInfo == nullptr || !CSprite::m_bShow)

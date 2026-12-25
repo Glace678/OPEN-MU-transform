@@ -21,6 +21,9 @@ void CCharInfoBalloonMng::Release()
     if (!m_isInitialized)
         return;
 
+    for (auto& balloon : m_charInfoBalloons)
+        balloon.Release();
+
     m_isInitialized = false;
 }
 
