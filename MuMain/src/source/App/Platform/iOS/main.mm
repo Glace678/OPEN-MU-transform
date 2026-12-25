@@ -15,6 +15,7 @@
 #include <SDL3/SDL_main.h>
 
 #include "Core/Platform/WinCompat.h"
+#include "ZipDataBootstrap.h"
 
 #import <Foundation/Foundation.h>
 
@@ -34,15 +35,56 @@ namespace
 //                     game-data.zip into (typically <sandbox>/Documents/Data)
 //
 // Fallback: <Documents>/Data, matching the layout the iOS packaging docs use.
-// The working directory is moved there so relative asset paths ("Data\\...")
-// resolve exactly like on the other platforms, and MU_CONFIG_FILE is pointed
-// at the sibling config.ini unless the shell already set it.
+// When MU_IOS_DATA_ROOT is unset and <Documents>/Data lacks a current completion
+// marker, game-data.zip is extracted synchronously from the app bundle before
+// WinMain starts. The working directory is moved to dataRoot so relative asset
+// paths ("Data\\...") resolve like on the other platforms, and MU_CONFIG_FILE is
+// pointed at the sibling config.ini unless the shell already set it.
+void BootstrapBundledGameData(const std::filesystem::path& dataRoot)
+{
+    std::filesystem::path archivePath;
+    @autoreleasepool
+    {
+        NSString* bundleArchive = [[NSBundle mainBundle] pathForResource:@"game-data" ofType:@"zip"];
+        if (bundleArchive != nil && bundleArchive.UTF8String != nullptr)
+        {
+            archivePath = std::filesystem::u8path(bundleArchive.UTF8String);
+        }
+    }
+
+    if (archivePath.empty())
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+            "Bundled game-data.zip not found in app bundle Resources; skipping first-run extraction.");
+        return;
+    }
+
+    const PlatformBootstrap::ZipBootstrapResult result =
+        PlatformBootstrap::EnsureZipDataBootstrapped(archivePath, dataRoot);
+    if (result.status == PlatformBootstrap::ZipBootstrapStatus::Extracted)
+    {
+        SDL_Log("Extracted bundled game-data.zip (%llu files, %llu bytes) into '%s'.",
+            static_cast<unsigned long long>(result.extractedFileCount),
+            static_cast<unsigned long long>(result.extractedBytes),
+            dataRoot.string().c_str());
+    }
+    else if (result.status == PlatformBootstrap::ZipBootstrapStatus::Failed)
+    {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+            "Failed to extract bundled game-data.zip into '%s': %s",
+            dataRoot.string().c_str(),
+            result.errorMessage.c_str());
+    }
+}
+
 void ApplyDataRoot()
 {
     std::filesystem::path dataRoot;
+    bool usingEnvironmentOverride = false;
     if (const char* fromEnvironment = std::getenv("MU_IOS_DATA_ROOT"))
     {
         dataRoot = std::filesystem::u8path(fromEnvironment);
+        usingEnvironmentOverride = true;
     }
     else
     {
@@ -64,14 +106,16 @@ void ApplyDataRoot()
         return;
     }
 
+    if (!usingEnvironmentOverride)
+    {
+        BootstrapBundledGameData(dataRoot);
+    }
+
     std::error_code error;
     if (!std::filesystem::is_directory(dataRoot, error))
     {
-        // First launch before the data archive has been extracted: the shell
-        // is expected to extract game-data.zip from the app bundle and relaunch
-        // the flow; keep the engine's own error reporting intact.
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
-            "iOS data root '%s' does not exist yet (first-run extraction pending?).",
+            "iOS data root '%s' does not exist after bootstrap; relying on the current directory.",
             dataRoot.string().c_str());
         return;
     }

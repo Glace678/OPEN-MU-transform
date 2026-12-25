@@ -152,6 +152,7 @@ file(GLOB_RECURSE MU_CLIENT_SOURCES
 # the library.
 list(FILTER MU_CLIENT_SOURCES EXCLUDE REGEX "[/\\]Platform[/\\][^/\\]+[/\\][Ww]in[Mm]ain\\.[Cc]pp$")
 list(FILTER MU_CLIENT_SOURCES EXCLUDE REGEX "[/\\]Platform[/\\][^/\\]+[/\\]main\\.(cpp|mm)$")
+list(FILTER MU_CLIENT_SOURCES EXCLUDE REGEX "[/\\]Platform[/\\]iOS[/\\]ZipDataBootstrap\\.cpp$")
 
 # #40: vendored third-party trees (ThirdParty/third_party/dependencies) build as
 # their own targets. GLOB_RECURSE must not sweep their .cpp into the client lib,
@@ -960,8 +961,12 @@ elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     ${GLEW_LIBRARY}
   )
 elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  find_package(ZLIB REQUIRED)
   set(MU_IOS_TURBOJPEG_LIBRARY "" CACHE FILEPATH
       "Path to an iOS turbojpeg library")
+  target_sources(Main PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/App/Platform/iOS/ZipDataBootstrap.cpp")
+  target_link_libraries(Main PRIVATE ZLIB::ZLIB)
   target_link_libraries(MuClient PUBLIC
     "-framework OpenGLES"
     "-framework UIKit"

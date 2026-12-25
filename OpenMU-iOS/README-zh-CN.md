@@ -1,8 +1,9 @@
 # OpenMU-iOS（预览脚手架）
 
-MU Online Solo 的 iOS 客户端工程。**当前状态：脚手架完整、真机移植进行中**——
-引擎入口、CMake iOS 分支、Xcode 工程生成脚本、协议库构建脚本与打包约定均已就位，
-但渲染层（固定功能桌面 GL → GLES2/Metal）与触摸输入尚未在真机验证。
+MU Online Solo 的 iOS 客户端工程。**当前状态：实验性预览、真机移植进行中**——
+引擎入口、首启动 `game-data.zip` 同步解包（`ZipDataBootstrap`）、`@rpath/libMUnique.Client.Library.dylib`
+加载分支（`Connection.h`）、CMake iOS 分支、Xcode 工程生成脚本与协议库构建脚本均已就位，
+但尚未在 iOS 真机上完成端到端验证（含渲染层 GLES2/Metal、冷启动解包耗时与触摸输入）。
 
 ## 目录结构
 

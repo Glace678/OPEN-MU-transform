@@ -25,6 +25,11 @@ if(HOST_PYTHON_EXECUTABLE)
                 "${CMAKE_CURRENT_SOURCE_DIR}/../arch/test_packet_minimum_coverage.py")
 endif()
 
+mu_add_test(
+    NAME client_library_resolver_tests
+    SOURCES ClientLibraryResolverTests.cpp
+)
+
 add_executable(packet_wire_adapter_tests PacketWireAdapterTests.cpp)
 # This tests header-only readers, not plugin registration or the game bootstrap.
 # The raw target supplies production definitions without forcing every game object into this test.
