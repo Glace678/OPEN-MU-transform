@@ -62,6 +62,8 @@
 #include "Camera/CameraProjection.h"
 #include "Scenes/SceneCommon.h"
 
+#include <vector>
+
 extern CUITextInputBox* g_pSingleTextInputBox;
 extern CUITextInputBox* g_pSinglePasswdInputBox;
 extern int              g_iChatInputType;
@@ -140,6 +142,123 @@ int   TargetX;
 int   TargetY;
 float TargetAngle;
 int   FontHeight;
+
+namespace
+{
+// Render picking runs after MoveInterface/MoveHero, so selection globals can hold
+// previous-frame slots whose entity has since despawned (Object.Live == 0 while Dead == 0).
+CHARACTER* TryResolveLiveCharacter(int index)
+{
+    if (CharactersClient == nullptr || index < 0 || index >= MAX_CHARACTERS_CLIENT)
+        return nullptr;
+    CHARACTER* character = &CharactersClient[index];
+    return (character->Object.Live != 0) ? character : nullptr;
+}
+
+ITEM_t* TryResolveLiveItem(int index)
+{
+    if (index < 0 || index >= MAX_ITEMS)
+        return nullptr;
+    ITEM_t* item = &Items[index];
+    return (item->Object.Live != 0) ? item : nullptr;
+}
+
+const GATE_ATTRIBUTE* TryResolveGateTarget(const GATE_ATTRIBUTE& gate)
+{
+    return (GateAttribute != nullptr && gate.Target < MAX_GATES) ? &GateAttribute[gate.Target] : nullptr;
+}
+
+bool ExecuteTargetedMovementSkill(CHARACTER* c, OBJECT* o, const CHARACTER* skillTarget, float range,
+                                  bool requireLineOfSight, void (*useSkill)(CHARACTER*, OBJECT*))
+{
+    if (skillTarget == nullptr || skillTarget->Dead != 0)
+        return false;
+    TargetX = (int)(skillTarget->Object.Position[0] / TERRAIN_SCALE);
+    TargetY = (int)(skillTarget->Object.Position[1] / TERRAIN_SCALE);
+    if (CheckTile(c, o, range) && !c->SafeZone)
+    {
+        if (!requireLineOfSight || CheckWall(c->PositionX, c->PositionY, TargetX, TargetY))
+        {
+            useSkill(c, o);
+            return true;
+        }
+        return false;
+    }
+    if (PathFinding2(c->PositionX, c->PositionY, TargetX, TargetY, &c->Path, range))
+        c->Movement = true;
+    return false;
+}
+
+bool IsAdjacentPlayerTarget(const CHARACTER* c)
+{
+    const OBJECT* o = &c->Object;
+    return o->Kind == KIND_PLAYER && c != Hero && (o->Type == MODEL_PLAYER || c->Change) &&
+           abs(c->PositionX - Hero->PositionX) <= 1 && abs(c->PositionY - Hero->PositionY) <= 1;
+}
+
+CHARACTER* FindFacingAdjacentPlayer()
+{
+    const BYTE heroDir = (BYTE)((Hero->Object.Angle[2] + 22.5f) / 360.f * 8.f + 1.f) % 8;
+    for (int i = 0; i < MAX_CHARACTERS_CLIENT; ++i)
+    {
+        CHARACTER* c = &CharactersClient[i];
+        if (!c->Object.Live || !IsAdjacentPlayerTarget(c))
+            continue;
+        const BYTE targetDir = (BYTE)((c->Object.Angle[2] + 22.5f) / 360.f * 8.f + 1.f) % 8;
+        if (abs(targetDir - heroDir) == 4)
+            return c;
+    }
+    return nullptr;
+}
+
+struct ActiveMapGateCache
+{
+    int              cachedWorld      = -1;
+    int              lastTileX        = -1;
+    int              lastTileY        = -1;
+    int              lastLoadingWorld = -1;
+    bool             lastTileMatched  = true;
+    std::vector<int> gateIndices;
+
+    void Reset()
+    {
+        cachedWorld = lastTileX = lastTileY = lastLoadingWorld = -1;
+        lastTileMatched                                        = true;
+        gateIndices.clear();
+    }
+
+    void RefreshForWorld(int worldActive)
+    {
+        if (cachedWorld == worldActive)
+            return;
+        Reset();
+        cachedWorld = worldActive;
+        if (GateAttribute == nullptr)
+            return;
+        for (int i = 0; i < MAX_GATES; ++i)
+        {
+            if (GateAttribute[i].Flag == 1 && GateAttribute[i].Map == worldActive)
+                gateIndices.push_back(i);
+        }
+    }
+
+    bool ShouldSkipTileCheck(int worldActive, int tileX, int tileY, int loadingWorld) const
+    {
+        return cachedWorld == worldActive && loadingWorld == 0 && lastLoadingWorld == 0 && !lastTileMatched &&
+               lastTileX == tileX && lastTileY == tileY;
+    }
+
+    void RecordTileCheck(int tileX, int tileY, int loadingWorld, bool matchedAnyGate)
+    {
+        lastTileX        = tileX;
+        lastTileY        = tileY;
+        lastLoadingWorld = loadingWorld;
+        lastTileMatched  = matchedAnyGate;
+    }
+};
+
+ActiveMapGateCache g_activeMapGateCache;
+}  // namespace
 
 OBJECT* TradeNpc = NULL;
 
@@ -547,9 +666,8 @@ bool CheckWall(int sx1, int sy1, int sx2, int sy2)
     int error = 0, count = 0;
     do
     {
-        int _type = (SelectedCharacter >= 0 && SelectedCharacter < MAX_CHARACTERS_CLIENT
-                         ? CharactersClient[SelectedCharacter].Object.Type
-                         : 0);
+        const CHARACTER* selectedTarget = TryResolveLiveCharacter(SelectedCharacter);
+        int              _type          = (selectedTarget != nullptr) ? selectedTarget->Object.Type : 0;
         if (Index < 0 || Index >= TERRAIN_SIZE * TERRAIN_SIZE)
         {
             return false;
@@ -742,7 +860,8 @@ bool CheckAttack()
         return false;
     }
 
-    if (SelectedCharacter < 0 || SelectedCharacter >= MAX_CHARACTERS_CLIENT)
+    CHARACTER* c = TryResolveLiveCharacter(SelectedCharacter);
+    if (c == nullptr)
     {
         return false;
     }
@@ -751,8 +870,6 @@ bool CheckAttack()
     {
         return false;
     }
-
-    CHARACTER* c = &CharactersClient[SelectedCharacter];
 
     if (c->Dead > 0)
     {
@@ -989,12 +1106,11 @@ int getTargetCharacterKey(CHARACTER* c, int selected)
         return -1;
     }
 
-    if (selected < 0 || selected >= MAX_CHARACTERS_CLIENT)
+    CHARACTER* sc = TryResolveLiveCharacter(selected);
+    if (sc == nullptr)
     {
         return -1;
     }
-
-    CHARACTER* sc = &CharactersClient[selected];
 
     if (gMapManager.InChaosCastle() == true)
     {
@@ -1036,7 +1152,7 @@ int getTargetCharacterKey(CHARACTER* c, int selected)
     if (::IsStrifeMap(gMapManager.WorldActive) && sc != Hero && sc->m_byGensInfluence != Hero->m_byGensInfluence &&
         !Core::Input::IsKeyDown(VK_MENU))
     {
-        if (sc->GuildRelationShip == GR_NONE && !g_pPartyManager->IsPartyMember(SelectedCharacter))
+        if (sc->GuildRelationShip == GR_NONE && !g_pPartyManager->IsPartyMember(selected))
         {
             return sc->Key;
         }
@@ -1044,7 +1160,7 @@ int getTargetCharacterKey(CHARACTER* c, int selected)
         if ((Hero->GuildMarkIndex >= 0 && Hero->GuildMarkIndex < MAX_MARKS && sc->GuildMarkIndex >= 0 &&
              sc->GuildMarkIndex < MAX_MARKS &&
              wcscmp(GuildMark[Hero->GuildMarkIndex].GuildName, GuildMark[sc->GuildMarkIndex].GuildName) == 0) ||
-            g_pPartyManager->IsPartyMember(SelectedCharacter))
+            g_pPartyManager->IsPartyMember(selected))
         {
             if (Core::Input::IsKeyDown(VK_CONTROL))
             {
@@ -1331,11 +1447,12 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
             //    || ... )
             //       break;
 
-            if (ActionTarget < 0 || ActionTarget >= MAX_CHARACTERS_CLIENT)
+            CHARACTER* target = TryResolveLiveCharacter(ActionTarget);
+            if (target == nullptr || target->Dead > 0)
                 break;
 
-            TargetX = (int)(CharactersClient[ActionTarget].Object.Position[0] / TERRAIN_SCALE);
-            TargetY = (int)(CharactersClient[ActionTarget].Object.Position[1] / TERRAIN_SCALE);
+            TargetX = (int)(target->Object.Position[0] / TERRAIN_SCALE);
+            TargetY = (int)(target->Object.Position[1] / TERRAIN_SCALE);
 
             if (c->SafeZone)
             {
@@ -1356,7 +1473,7 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
             MouseUpdateTime = MouseUpdateTimeMax;
             SetPlayerAttack(c);
             c->AttackTime = 1;
-            VectorCopy(CharactersClient[ActionTarget].Object.Position, c->TargetPosition);
+            VectorCopy(target->Object.Position, c->TargetPosition);
             o->Angle[2] = CreateAngle2D(o->Position, c->TargetPosition);
             LetHeroStop();
             c->Movement = false;
@@ -1368,8 +1485,8 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
             int Dir            = ((BYTE)((Hero->Object.Angle[2] + 22.5f) / 360.f * 8.f + 1.f) % 8);
             c->Skill           = 0;
             if (c == Hero)
-                Core::Haptics::Combat::OnBasicSubmitted(CharactersClient[ActionTarget].Key);
-            SocketClient->ToGameServer()->SendHitRequest(CharactersClient[ActionTarget].Key, AT_ATTACK1, Dir);
+                Core::Haptics::Combat::OnBasicSubmitted(target->Key);
+            SocketClient->ToGameServer()->SendHitRequest(target->Key, AT_ATTACK1, Dir);
         }
         break;
         case MOVEMENT_SKILL: {
@@ -1377,7 +1494,8 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
                                                            ? (CharacterAttribute->Skill[g_MovementSkill.m_iSkill])
                                                            : g_MovementSkill.m_iSkill);
 
-            float Distance = gSkillManager.GetSkillDistance(iSkill, c);
+            float      Distance    = gSkillManager.GetSkillDistance(iSkill, c);
+            CHARACTER* skillTarget = TryResolveLiveCharacter(g_MovementSkill.m_iTarget);
             switch (iSkill)
             {
                 case AT_SKILL_IMPALE:
@@ -1407,23 +1525,8 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
                 case AT_SKILL_RUSH:
                 case AT_SKILL_SPACE_SPLIT:
                 case AT_SKILL_SPIRAL_SLASH:
-                    if (g_MovementSkill.m_iTarget >= 0 && g_MovementSkill.m_iTarget < MAX_CHARACTERS_CLIENT &&
-                        CharactersClient[g_MovementSkill.m_iTarget].Dead == 0)
-                    {
-                        TargetX = (int)(CharactersClient[g_MovementSkill.m_iTarget].Object.Position[0] / TERRAIN_SCALE);
-                        TargetY = (int)(CharactersClient[g_MovementSkill.m_iTarget].Object.Position[1] / TERRAIN_SCALE);
-                        if (CheckTile(c, o, Distance * 1.2f) && !c->SafeZone)
-                        {
-                            GameLogic::Combat::UseSkillWarrior(c, o);
-                        }
-                        else
-                        {
-                            if (PathFinding2(c->PositionX, c->PositionY, TargetX, TargetY, &c->Path, Distance * 1.2f))
-                            {
-                                c->Movement = true;
-                            }
-                        }
-                    }
+                    ExecuteTargetedMovementSkill(c, o, skillTarget, Distance * 1.2f, false,
+                                                 GameLogic::Combat::UseSkillWarrior);
                     break;
                 case AT_SKILL_POISON:
                 case AT_SKILL_POISON_STR:
@@ -1439,53 +1542,11 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
                 case AT_SKILL_FIREBALL:
                 case AT_SKILL_JAVELIN:
                 case AT_SKILL_DEATH_CANNON:
-                    if (g_MovementSkill.m_iTarget >= 0 && g_MovementSkill.m_iTarget < MAX_CHARACTERS_CLIENT &&
-                        CharactersClient[g_MovementSkill.m_iTarget].Dead == 0)
-                    {
-                        TargetX = (int)(CharactersClient[g_MovementSkill.m_iTarget].Object.Position[0] / TERRAIN_SCALE);
-                        TargetY = (int)(CharactersClient[g_MovementSkill.m_iTarget].Object.Position[1] / TERRAIN_SCALE);
-                        if (CheckTile(c, o, Distance) && !c->SafeZone)
-                        {
-                            bool Wall = CheckWall((c->PositionX), (c->PositionY), TargetX, TargetY);
-                            if (Wall)
-                            {
-                                GameLogic::Combat::UseSkillWizard(c, o);
-                            }
-                        }
-                        else
-                        {
-                            if (PathFinding2(c->PositionX, c->PositionY, TargetX, TargetY, &c->Path, Distance))
-                            {
-                                c->Movement = true;
-                            }
-                        }
-                    }
+                    ExecuteTargetedMovementSkill(c, o, skillTarget, Distance, true, GameLogic::Combat::UseSkillWizard);
                     break;
                 case AT_SKILL_DEEPIMPACT:
                 case AT_SKILL_ICE_ARROW:
                 case AT_SKILL_ICE_ARROW_STR:
-                    if (g_MovementSkill.m_iTarget >= 0 && g_MovementSkill.m_iTarget < MAX_CHARACTERS_CLIENT &&
-                        CharactersClient[g_MovementSkill.m_iTarget].Dead == 0)
-                    {
-                        TargetX = (int)(CharactersClient[g_MovementSkill.m_iTarget].Object.Position[0] / TERRAIN_SCALE);
-                        TargetY = (int)(CharactersClient[g_MovementSkill.m_iTarget].Object.Position[1] / TERRAIN_SCALE);
-                        if (CheckTile(c, o, Distance) && !c->SafeZone)
-                        {
-                            bool Wall = CheckWall((c->PositionX), (c->PositionY), TargetX, TargetY);
-                            if (Wall)
-                            {
-                                GameLogic::Combat::UseSkillElf(c, o);
-                            }
-                        }
-                        else
-                        {
-                            if (PathFinding2(c->PositionX, c->PositionY, TargetX, TargetY, &c->Path, Distance))
-                            {
-                                c->Movement = true;
-                            }
-                        }
-                    }
-                    break;
                 case AT_SKILL_HEALING:
                 case AT_SKILL_HEALING_STR:
                 case AT_SKILL_ATTACK:
@@ -1494,27 +1555,7 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
                 case AT_SKILL_DEFENSE:
                 case AT_SKILL_DEFENSE_STR:
                 case AT_SKILL_DEFENSE_MASTERY:
-                    if (g_MovementSkill.m_iTarget >= 0 && g_MovementSkill.m_iTarget < MAX_CHARACTERS_CLIENT &&
-                        CharactersClient[g_MovementSkill.m_iTarget].Dead == 0)
-                    {
-                        TargetX = (int)(CharactersClient[g_MovementSkill.m_iTarget].Object.Position[0] / TERRAIN_SCALE);
-                        TargetY = (int)(CharactersClient[g_MovementSkill.m_iTarget].Object.Position[1] / TERRAIN_SCALE);
-                        if (CheckTile(c, o, Distance) && !c->SafeZone)
-                        {
-                            bool Wall = CheckWall((c->PositionX), (c->PositionY), TargetX, TargetY);
-                            if (Wall)
-                            {
-                                GameLogic::Combat::UseSkillElf(c, o);
-                            }
-                        }
-                        else
-                        {
-                            if (PathFinding2(c->PositionX, c->PositionY, TargetX, TargetY, &c->Path, Distance))
-                            {
-                                c->Movement = true;
-                            }
-                        }
-                    }
+                    ExecuteTargetedMovementSkill(c, o, skillTarget, Distance, true, GameLogic::Combat::UseSkillElf);
                     break;
                 case AT_SKILL_TWISTING_SLASH:
                 case AT_SKILL_TWISTING_SLASH_STR:
@@ -1537,35 +1578,21 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
                 case AT_SKILL_DRAGON_ROAR_STR:
                 case AT_SKILL_OCCUPY:
                 case AT_SKILL_PHOENIX_SHOT: {
-                    const int targetDead =
-                        (g_MovementSkill.m_iTarget >= 0 && g_MovementSkill.m_iTarget < MAX_CHARACTERS_CLIENT)
-                            ? CharactersClient[g_MovementSkill.m_iTarget].Dead
-                            : -1;
+                    const int targetDead = (skillTarget != nullptr) ? skillTarget->Dead : -1;
                     g_ConsoleDebug->Write(MCD_RECEIVE, L"Action ID : %d, %d | %d %d | %d %d", iSkill, Distance,
                                           targetDead, g_MovementSkill.m_iTarget, CheckTile(c, o, Distance * 1.2f),
                                           !c->SafeZone);
-                    if (g_MovementSkill.m_iTarget >= 0 && g_MovementSkill.m_iTarget < MAX_CHARACTERS_CLIENT &&
-                        CharactersClient[g_MovementSkill.m_iTarget].Dead == 0)
+                    if (ExecuteTargetedMovementSkill(c, o, skillTarget, Distance * 1.2f, false,
+                                                     GameLogic::Combat::UseSkillRagefighter))
                     {
-                        TargetX = (int)(CharactersClient[g_MovementSkill.m_iTarget].Object.Position[0] / TERRAIN_SCALE);
-                        TargetY = (int)(CharactersClient[g_MovementSkill.m_iTarget].Object.Position[1] / TERRAIN_SCALE);
-                        if (CheckTile(c, o, Distance * 1.2f) && !c->SafeZone)
-                        {
-                            GameLogic::Combat::UseSkillRagefighter(c, o);
-                            g_ConsoleDebug->Write(MCD_RECEIVE, L"Success attack ID : %d, %d", iSkill, Distance);
-                        }
-                        else
-                        {
-                            if (PathFinding2(c->PositionX, c->PositionY, TargetX, TargetY, &c->Path, Distance * 1.2f))
-                                c->Movement = true;
-                        }
+                        g_ConsoleDebug->Write(MCD_RECEIVE, L"Success attack ID : %d, %d", iSkill, Distance);
                     }
                 }
                 break;
             }
         }
         break;
-        case MOVEMENT_GET:
+        case MOVEMENT_GET: {
             if (!g_bAutoGetItem)
             {
                 if (CheckTile(c, o, 1.5f) == false)
@@ -1575,21 +1602,22 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
                 MouseUpdateTimeMax = 6;
             }
 
-            if (ItemKey < 0 || ItemKey >= MAX_ITEMS)
+            ITEM_t* item = TryResolveLiveItem(ItemKey);
+            if (item == nullptr)
                 break;
-            if (Items[ItemKey].Item.Type == ITEM_ZEN && SendGetItem == -1)
+            if (item->Item.Type == ITEM_ZEN && SendGetItem == -1)
             {
                 SendGetItem = ItemKey;
                 SocketClient->ToGameServer()->SendPickupItemRequest(ItemKey);
             }
-            else if (g_pMyInventory->FindEmptySlotIncludingExtensions(&Items[ItemKey].Item) == -1)
+            else if (g_pMyInventory->FindEmptySlotIncludingExtensions(&item->Item) == -1)
             {
                 wchar_t Text[256];
                 mu_swprintf(Text, I18N::Game::InventoryIsFull);
 
                 g_pSystemLogBox->AddText(Text, SEASON3B::TYPE_SYSTEM_MESSAGE);
 
-                OBJECT* pItem      = &(Items[ItemKey].Object);
+                OBJECT* pItem      = &item->Object;
                 pItem->Position[2] = RequestTerrainHeight(pItem->Position[0], pItem->Position[1]) + 3.f;
                 pItem->Gravity     = 50.f;
             }
@@ -1598,7 +1626,8 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
                 SendGetItem = ItemKey;
                 SocketClient->ToGameServer()->SendPickupItemRequest(ItemKey);
             }
-            break;
+        }
+        break;
         case MOVEMENT_TALK: {
             MouseUpdateTimeMax = 12;
 
@@ -1609,12 +1638,16 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
                 c->Movement = false;
             }
 
-            if (TargetNpc == -1)
+            CHARACTER* targetNpc = TryResolveLiveCharacter(TargetNpc);
+            if (targetNpc == nullptr)
+            {
+                TargetNpc = -1;
                 break;
+            }
 
             // === Rozpoznanie napotkanego NPC ===
             const int npcIndex     = 205;
-            const int monsterIndex = CharactersClient[TargetNpc].MonsterIndex;
+            const int monsterIndex = targetNpc->MonsterIndex;
 
             if (monsterIndex >= npcIndex)
             {
@@ -1643,7 +1676,7 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
                     SocketClient->ToGameServer()->SendLegacyQuestStateRequest();
 
                 // === Specjalne rozmowy ===
-                const int objectType = CharactersClient[TargetNpc].Object.Type;
+                const int objectType = targetNpc->Object.Type;
                 if (isCryWolfElf)
                 {
                     if (objectType >= MODEL_CRYWOLF_ALTAR1 && objectType <= MODEL_CRYWOLF_ALTAR5)
@@ -1666,12 +1699,12 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
                         }
                         else
                         {
-                            SocketClient->ToGameServer()->SendTalkToNpcRequest(CharactersClient[TargetNpc].Key);
+                            SocketClient->ToGameServer()->SendTalkToNpcRequest(targetNpc->Key);
                         }
                     }
                     else
                     {
-                        SocketClient->ToGameServer()->SendTalkToNpcRequest(CharactersClient[TargetNpc].Key);
+                        SocketClient->ToGameServer()->SendTalkToNpcRequest(targetNpc->Key);
                     }
                 }
                 else if (M34CryWolf1st::IsCyrWolf1st())
@@ -1681,17 +1714,17 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
                         if (objectType == MODEL_NPC_QUARREL)
                             SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CMapEnterWerwolfMsgBoxLayout));
 
-                        SocketClient->ToGameServer()->SendTalkToNpcRequest(CharactersClient[TargetNpc].Key);
+                        SocketClient->ToGameServer()->SendTalkToNpcRequest(targetNpc->Key);
                     }
                 }
                 else if (SEASON3A::CGM3rdChangeUp::Instance().IsBalgasBarrackMap())
                 {
-                    SocketClient->ToGameServer()->SendTalkToNpcRequest(CharactersClient[TargetNpc].Key);
+                    SocketClient->ToGameServer()->SendTalkToNpcRequest(targetNpc->Key);
                     SEASON3B::CreateMessageBox(MSGBOX_LAYOUT_CLASS(SEASON3B::CMapEnterGateKeeperMsgBoxLayout));
                 }
                 else if (monsterIndex >= MONSTER_LITTLE_SANTA_YELLOW && monsterIndex <= MONSTER_LITTLE_SANTA_PINK)
                 {
-                    SocketClient->ToGameServer()->SendTalkToNpcRequest(CharactersClient[TargetNpc].Key);
+                    SocketClient->ToGameServer()->SendTalkToNpcRequest(targetNpc->Key);
 
                     wchar_t temp[32] = {0};
                     if (monsterIndex == MONSTER_LITTLE_SANTA_RED)
@@ -1704,20 +1737,20 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
                 else if (monsterIndex == MONSTER_DELGADO || monsterIndex == MONSTER_LUGARD ||
                          monsterIndex == MONSTER_MARKET_UNION_MEMBER_JULIA || monsterIndex == MONSTER_DAVID)
                 {
-                    SocketClient->ToGameServer()->SendTalkToNpcRequest(CharactersClient[TargetNpc].Key);
+                    SocketClient->ToGameServer()->SendTalkToNpcRequest(targetNpc->Key);
                 }
                 else
                 {
                     if (M38Kanturu2nd::Is_Kanturu2nd())
                     {
                         if (!g_pKanturu2ndEnterNpc->IsNpcAnimation())
-                            SocketClient->ToGameServer()->SendTalkToNpcRequest(CharactersClient[TargetNpc].Key);
+                            SocketClient->ToGameServer()->SendTalkToNpcRequest(targetNpc->Key);
                     }
                     else if (gMapManager.IsCursedTemple())
                     {
                         if (!g_CursedTemple->IsGaugebarEnabled())
                         {
-                            if (CharactersClient[TargetNpc].MonsterIndex == MONSTER_STONE_STATUE ||
+                            if (targetNpc->MonsterIndex == MONSTER_STONE_STATUE ||
                                 (g_pCursedTempleWindow->CheckInventoryHolyItem(Hero) &&
                                  ((g_pCursedTempleWindow->GetMyTeam() == SEASON3A::eTeam_Allied &&
                                    monsterIndex == MONSTER_ALLIANCE_ITEM_STORAGE) ||
@@ -1726,12 +1759,12 @@ void Action(CHARACTER* c, OBJECT* o, bool Now)
                             {
                                 g_CursedTemple->SetGaugebarEnabled(true);
                             }
-                            g_pCursedTempleWindow->CheckTalkProgressNpc(monsterIndex, CharactersClient[TargetNpc].Key);
+                            g_pCursedTempleWindow->CheckTalkProgressNpc(monsterIndex, targetNpc->Key);
                         }
                     }
                     else
                     {
-                        SocketClient->ToGameServer()->SendTalkToNpcRequest(CharactersClient[TargetNpc].Key);
+                        SocketClient->ToGameServer()->SendTalkToNpcRequest(targetNpc->Key);
                     }
                 }
 
@@ -2109,10 +2142,9 @@ bool CheckCommand(wchar_t* Text, bool bMacroText)
                     return true;
                 }
 
-                if (SelectedCharacter >= 0 && SelectedCharacter < MAX_CHARACTERS_CLIENT)
+                if (CHARACTER* c = TryResolveLiveCharacter(SelectedCharacter); c != nullptr)
                 {
-                    CHARACTER* c = &CharactersClient[SelectedCharacter];
-                    OBJECT*    o = &c->Object;
+                    OBJECT* o = &c->Object;
                     if (o->Kind == KIND_PLAYER && c != Hero && (o->Type == MODEL_PLAYER || c->Change) &&
                         abs((c->PositionX) - (Hero->PositionX)) <= 1 && abs((c->PositionY) - (Hero->PositionY)) <= 1)
                     {
@@ -2236,10 +2268,9 @@ bool CheckCommand(wchar_t* Text, bool bMacroText)
                 szId[idLen++] = *pCursor++;
             }
 
-            if (SelectedCharacter >= 0 && SelectedCharacter < MAX_CHARACTERS_CLIENT)
+            if (CHARACTER* c = TryResolveLiveCharacter(SelectedCharacter); c != nullptr)
             {
-                CHARACTER* c = &CharactersClient[SelectedCharacter];
-                OBJECT*    o = &c->Object;
+                OBJECT* o = &c->Object;
                 if (o->Kind == KIND_PLAYER && c != Hero && (o->Type == MODEL_PLAYER || c->Change))
                 {
                     SocketClient->ToGameServer()->SendPlayerShopItemListRequest(c->Key, c->ID);
@@ -2307,35 +2338,17 @@ bool CheckCommand(wchar_t* Text, bool bMacroText)
                     g_pSystemLogBox->AddText(szError, SEASON3B::TYPE_ERROR_MESSAGE);
                     return 3;
                 }
-                else if (SelectedCharacter >= 0 && SelectedCharacter < MAX_CHARACTERS_CLIENT)
+                else if (CHARACTER* c = TryResolveLiveCharacter(SelectedCharacter); c != nullptr)
                 {
-                    CHARACTER* c = &CharactersClient[SelectedCharacter];
-                    OBJECT*    o = &c->Object;
-                    if (o->Kind == KIND_PLAYER && c != Hero && (o->Type == MODEL_PLAYER || c->Change) &&
-                        abs((c->PositionX) - (Hero->PositionX)) <= 1 && abs((c->PositionY) - (Hero->PositionY)) <= 1)
+                    if (IsAdjacentPlayerTarget(c))
                     {
                         SocketClient->ToGameServer()->SendDuelStartRequest(c->Key, c->ID);
                     }
                 }
-                else
-                    for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
-                    {
-                        CHARACTER* c = &CharactersClient[i];
-                        OBJECT*    o = &c->Object;
-
-                        if (o->Live && o->Kind == KIND_PLAYER && c != Hero && (o->Type == MODEL_PLAYER || c->Change) &&
-                            abs((c->PositionX) - (Hero->PositionX)) <= 1 &&
-                            abs((c->PositionY) - (Hero->PositionY)) <= 1)
-                        {
-                            BYTE Dir1 = (BYTE)((o->Angle[2] + 22.5f) / 360.f * 8.f + 1.f) % 8;
-                            BYTE Dir2 = (BYTE)((Hero->Object.Angle[2] + 22.5f) / 360.f * 8.f + 1.f) % 8;
-                            if (abs(Dir1 - Dir2) == 4)
-                            {
-                                SocketClient->ToGameServer()->SendDuelStartRequest(c->Key, c->ID);
-                                break;
-                            }
-                        }
-                    }
+                else if (CHARACTER* c = FindFacingAdjacentPlayer(); c != nullptr)
+                {
+                    SocketClient->ToGameServer()->SendDuelStartRequest(c->Key, c->ID);
+                }
             }
             else
             {
@@ -2370,12 +2383,9 @@ bool CheckCommand(wchar_t* Text, bool bMacroText)
                 return true;
             }
 
-            if (SelectedCharacter >= 0 && SelectedCharacter < MAX_CHARACTERS_CLIENT)
+            if (CHARACTER* c = TryResolveLiveCharacter(SelectedCharacter); c != nullptr)
             {
-                CHARACTER* c = &CharactersClient[SelectedCharacter];
-                OBJECT*    o = &c->Object;
-                if (o->Kind == KIND_PLAYER && c != Hero && (o->Type == MODEL_PLAYER || c->Change) &&
-                    abs((c->PositionX) - (Hero->PositionX)) <= 1 && abs((c->PositionY) - (Hero->PositionY)) <= 1)
+                if (IsAdjacentPlayerTarget(c))
                 {
                     GuildPlayerKey = c->Key;
                     SocketClient->ToGameServer()->SendGuildJoinRequest(c->Key);
@@ -2384,28 +2394,14 @@ bool CheckCommand(wchar_t* Text, bool bMacroText)
                     g_pSystemLogBox->AddText(Text, SEASON3B::TYPE_SYSTEM_MESSAGE);
                 }
             }
-            else
-                for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
-                {
-                    CHARACTER* c = &CharactersClient[i];
-                    OBJECT*    o = &c->Object;
-
-                    if (o->Live && o->Kind == KIND_PLAYER && c != Hero && (o->Type == MODEL_PLAYER || c->Change) &&
-                        abs((c->PositionX) - (Hero->PositionX)) <= 1 && abs((c->PositionY) - (Hero->PositionY)) <= 1)
-                    {
-                        BYTE Dir1 = (BYTE)((o->Angle[2] + 22.5f) / 360.f * 8.f + 1.f) % 8;
-                        BYTE Dir2 = (BYTE)((Hero->Object.Angle[2] + 22.5f) / 360.f * 8.f + 1.f) % 8;
-                        if (abs(Dir1 - Dir2) == 4)
-                        {
-                            GuildPlayerKey = c->Key;
-                            SocketClient->ToGameServer()->SendGuildJoinRequest(c->Key);
-                            wchar_t Text[100];
-                            mu_swprintf(Text, I18N::Game::YouHaveRequestedSToJoinYourGuild, c->ID);
-                            g_pSystemLogBox->AddText(Text, SEASON3B::TYPE_SYSTEM_MESSAGE);
-                            break;
-                        }
-                    }
-                }
+            else if (CHARACTER* c = FindFacingAdjacentPlayer(); c != nullptr)
+            {
+                GuildPlayerKey = c->Key;
+                SocketClient->ToGameServer()->SendGuildJoinRequest(c->Key);
+                wchar_t Text[100];
+                mu_swprintf(Text, I18N::Game::YouHaveRequestedSToJoinYourGuild, c->ID);
+                g_pSystemLogBox->AddText(Text, SEASON3B::TYPE_SYSTEM_MESSAGE);
+            }
             return true;
         }
         if (!wcscmp(Text, I18N::Game::Alliance1354) || !wcsicmp(Text, L"/union") ||
@@ -2423,75 +2419,36 @@ bool CheckCommand(wchar_t* Text, bool bMacroText)
                 return true;
             }
 
-            if (SelectedCharacter >= 0 && SelectedCharacter < MAX_CHARACTERS_CLIENT)
+            CHARACTER* relationTarget = TryResolveLiveCharacter(SelectedCharacter);
+            if (relationTarget != nullptr)
             {
-                CHARACTER* c = &CharactersClient[SelectedCharacter];
-                OBJECT*    o = &c->Object;
-                if (o->Kind == KIND_PLAYER && c != Hero && (o->Type == MODEL_PLAYER || c->Change) &&
-                    abs((c->PositionX) - (Hero->PositionX)) <= 1 && abs((c->PositionY) - (Hero->PositionY)) <= 1)
-                {
-                    if (!wcscmp(Text, I18N::Game::Alliance1354) || !wcsicmp(Text, L"/union"))
-                    {
-                        //SendRequestGuildRelationShip(0x01, 0x01, HIBYTE(CharactersClient[SelectedCharacter].Key), LOBYTE(CharactersClient[SelectedCharacter].Key));
-                        SocketClient->ToGameServer()->SendGuildRelationshipChangeRequest(
-                            GuildRelationshipType::Alliance, GuildRequestType::Join,
-                            CharactersClient[SelectedCharacter].Key);
-                    }
-                    else if (!wcscmp(Text, I18N::Game::Hostilities) || !wcsicmp(Text, L"/rival"))
-                    {
-                        //SendRequestGuildRelationShip(0x02, 0x01, HIBYTE(CharactersClient[SelectedCharacter].Key), LOBYTE(CharactersClient[SelectedCharacter].Key));
-                        SocketClient->ToGameServer()->SendGuildRelationshipChangeRequest(
-                            GuildRelationshipType::Hostility, GuildRequestType::Join,
-                            CharactersClient[SelectedCharacter].Key);
-                    }
-                    else
-                    {
-                        SetAction(&Hero->Object, PLAYER_RESPECT1);
-                        SendRequestAction(Hero->Object, AT_RESPECT1);
-                        //SendRequestGuildRelationShip(0x02, 0x02, HIBYTE(CharactersClient[SelectedCharacter].Key), LOBYTE(CharactersClient[SelectedCharacter].Key));
-                        SocketClient->ToGameServer()->SendGuildRelationshipChangeRequest(
-                            GuildRelationshipType::Hostility, GuildRequestType::Leave,
-                            CharactersClient[SelectedCharacter].Key);
-                    }
-                }
+                if (!IsAdjacentPlayerTarget(relationTarget))
+                    relationTarget = nullptr;
             }
             else
-                for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
+            {
+                relationTarget = FindFacingAdjacentPlayer();
+            }
+            if (relationTarget != nullptr)
+            {
+                if (!wcscmp(Text, I18N::Game::Alliance1354) || !wcsicmp(Text, L"/union"))
                 {
-                    CHARACTER* c = &CharactersClient[i];
-                    OBJECT*    o = &c->Object;
-
-                    if (o->Live && o->Kind == KIND_PLAYER && c != Hero && (o->Type == MODEL_PLAYER || c->Change) &&
-                        abs((c->PositionX) - (Hero->PositionX)) <= 1 && abs((c->PositionY) - (Hero->PositionY)) <= 1)
-                    {
-                        BYTE Dir1 = (BYTE)((o->Angle[2] + 22.5f) / 360.f * 8.f + 1.f) % 8;
-                        BYTE Dir2 = (BYTE)((Hero->Object.Angle[2] + 22.5f) / 360.f * 8.f + 1.f) % 8;
-                        if (abs(Dir1 - Dir2) == 4)
-                        {
-                            if (!wcscmp(Text, I18N::Game::Alliance1354) || !wcsicmp(Text, L"/union"))
-                            {
-                                //SendRequestGuildRelationShip(0x01, 0x01, HIBYTE(c->Key), LOBYTE(c->Key));
-                                SocketClient->ToGameServer()->SendGuildRelationshipChangeRequest(
-                                    GuildRelationshipType::Alliance, GuildRequestType::Join, c->Key);
-                            }
-                            else if (!wcscmp(Text, I18N::Game::Hostilities) || !wcsicmp(Text, L"/rival"))
-                            {
-                                //SendRequestGuildRelationShip(0x02, 0x01, HIBYTE(c->Key), LOBYTE(c->Key));
-                                SocketClient->ToGameServer()->SendGuildRelationshipChangeRequest(
-                                    GuildRelationshipType::Hostility, GuildRequestType::Join, c->Key);
-                            }
-                            else
-                            {
-                                SetAction(&Hero->Object, PLAYER_RESPECT1);
-                                SendRequestAction(Hero->Object, AT_RESPECT1);
-                                //SendRequestGuildRelationShip(0x02, 0x02, HIBYTE(c->Key), LOBYTE(c->Key));
-                                SocketClient->ToGameServer()->SendGuildRelationshipChangeRequest(
-                                    GuildRelationshipType::Hostility, GuildRequestType::Leave, c->Key);
-                            }
-                            break;
-                        }
-                    }
+                    SocketClient->ToGameServer()->SendGuildRelationshipChangeRequest(
+                        GuildRelationshipType::Alliance, GuildRequestType::Join, relationTarget->Key);
                 }
+                else if (!wcscmp(Text, I18N::Game::Hostilities) || !wcsicmp(Text, L"/rival"))
+                {
+                    SocketClient->ToGameServer()->SendGuildRelationshipChangeRequest(
+                        GuildRelationshipType::Hostility, GuildRequestType::Join, relationTarget->Key);
+                }
+                else
+                {
+                    SetAction(&Hero->Object, PLAYER_RESPECT1);
+                    SendRequestAction(Hero->Object, AT_RESPECT1);
+                    SocketClient->ToGameServer()->SendGuildRelationshipChangeRequest(
+                        GuildRelationshipType::Hostility, GuildRequestType::Leave, relationTarget->Key);
+                }
+            }
             return true;
         }
         if (wcscmp(Text, I18N::Game::Party256) == 0 || wcsicmp(Text, L"/party") == 0 || wcsicmp(Text, L"/pt") == 0)
@@ -2507,41 +2464,24 @@ bool CheckCommand(wchar_t* Text, bool bMacroText)
                 return true;
             }
 
-            if (SelectedCharacter >= 0 && SelectedCharacter < MAX_CHARACTERS_CLIENT)
+            CHARACTER* partyTarget = TryResolveLiveCharacter(SelectedCharacter);
+            if (partyTarget != nullptr)
             {
-                CHARACTER* c = &CharactersClient[SelectedCharacter];
-                OBJECT*    o = &c->Object;
-                if (o->Kind == KIND_PLAYER && c != Hero && (o->Type == MODEL_PLAYER || c->Change) &&
-                    abs((c->PositionX) - (Hero->PositionX)) <= 1 && abs((c->PositionY) - (Hero->PositionY)) <= 1)
-                {
-                    PartyKey = c->Key;
-                    SocketClient->ToGameServer()->SendPartyInviteRequest(c->Key);
-                    wchar_t Text[100];
-                    mu_swprintf(Text, I18N::Game::YouHaveRequestedSToJoinYourParty, c->ID);
-                    g_pSystemLogBox->AddText(Text, SEASON3B::TYPE_SYSTEM_MESSAGE);
-                }
+                if (!IsAdjacentPlayerTarget(partyTarget))
+                    partyTarget = nullptr;
             }
             else
-                for (int i = 0; i < MAX_CHARACTERS_CLIENT; i++)
-                {
-                    CHARACTER* c = &CharactersClient[i];
-                    OBJECT*    o = &c->Object;
-                    if (o->Live && o->Kind == KIND_PLAYER && c != Hero && (o->Type == MODEL_PLAYER || c->Change) &&
-                        abs((c->PositionX) - (Hero->PositionX)) <= 1 && abs((c->PositionY) - (Hero->PositionY)) <= 1)
-                    {
-                        BYTE Dir1 = (BYTE)((o->Angle[2] + 22.5f) / 360.f * 8.f + 1.f) % 8;
-                        BYTE Dir2 = (BYTE)((Hero->Object.Angle[2] + 22.5f) / 360.f * 8.f + 1.f) % 8;
-                        if (abs(Dir1 - Dir2) == 4)
-                        {
-                            PartyKey = c->Key;
-                            SocketClient->ToGameServer()->SendPartyInviteRequest(c->Key);
-                            wchar_t Text[100];
-                            mu_swprintf(Text, I18N::Game::YouHaveRequestedSToJoinYourParty, c->ID);
-                            g_pSystemLogBox->AddText(Text, SEASON3B::TYPE_SYSTEM_MESSAGE);
-                            break;
-                        }
-                    }
-                }
+            {
+                partyTarget = FindFacingAdjacentPlayer();
+            }
+            if (partyTarget != nullptr)
+            {
+                PartyKey = partyTarget->Key;
+                SocketClient->ToGameServer()->SendPartyInviteRequest(partyTarget->Key);
+                wchar_t Text[100];
+                mu_swprintf(Text, I18N::Game::YouHaveRequestedSToJoinYourParty, partyTarget->ID);
+                g_pSystemLogBox->AddText(Text, SEASON3B::TYPE_SYSTEM_MESSAGE);
+            }
             return true;
         }
         if (wcsicmp(Text, L"/charactername") == 0)
@@ -2841,21 +2781,48 @@ DWORD g_dwLatestZoneMoving = 0;
 
 void CheckGate()
 {
+    if (GateAttribute == nullptr || Hero == nullptr)
+    {
+        g_activeMapGateCache.Reset();
+        return;
+    }
+
+    const int worldActive = gMapManager.WorldActive;
+    if (LoadingWorld != 0)
+    {
+        g_activeMapGateCache.Reset();
+        return;
+    }
+
+    g_activeMapGateCache.RefreshForWorld(worldActive);
+
+    const int heroTileX = Hero->PositionX;
+    const int heroTileY = Hero->PositionY;
+    if (g_activeMapGateCache.ShouldSkipTileCheck(worldActive, heroTileX, heroTileY, LoadingWorld))
+    {
+        return;
+    }
+
     if ((g_pMyInventory->IsItem(ITEM_POTION + 64, true)) ||
         (gMapManager.IsCursedTemple() && g_pMyInventory->IsItem(ITEM_POTION + 64, false)))
     {
         return;
     }
 
-    for (int i = 0; i < MAX_GATES; i++)
+    bool matchedAnyGate = false;
+    for (int i : g_activeMapGateCache.gateIndices)
     {
-        GATE_ATTRIBUTE* gs = &GateAttribute[i];
-        if (gs->Flag == 1 && gs->Map == gMapManager.WorldActive)
+        const GATE_ATTRIBUTE* gs = &GateAttribute[i];
+        if (gs->Flag == 1 && gs->Map == worldActive)
         {
-            if ((Hero->PositionX) >= gs->x1 && (Hero->PositionY) >= gs->y1 && (Hero->PositionX) <= gs->x2 &&
-                (Hero->PositionY) <= gs->y2)
+            if (heroTileX >= gs->x1 && heroTileY >= gs->y1 && heroTileX <= gs->x2 && heroTileY <= gs->y2)
             {
-                GATE_ATTRIBUTE* gt = &GateAttribute[gs->Target];
+                matchedAnyGate           = true;
+                const GATE_ATTRIBUTE* gt = TryResolveGateTarget(*gs);
+                if (gt == nullptr)
+                {
+                    continue;
+                }
                 if ((LoadingWorld) == 0 && Hero->JumpTime == 0)
                 {
                     bool Success = false;
@@ -2979,6 +2946,8 @@ void CheckGate()
             }
         }
     }
+
+    g_activeMapGateCache.RecordTileCheck(heroTileX, heroTileY, LoadingWorld, matchedAnyGate);
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -3066,9 +3035,10 @@ void MoveHero()
             if (!::IsStrifeMap(gMapManager.WorldActive))
             {
                 auto* pWindow = (CUITextInputWindow*)g_pWindowMgr->GetWindow(g_pWindowMgr->GetAddFriendWindow());
-                if (pWindow != NULL && SelectedCharacter >= 0 && SelectedCharacter < MAX_CHARACTERS_CLIENT)
+                if (CHARACTER* selected = TryResolveLiveCharacter(SelectedCharacter);
+                    pWindow != NULL && selected != nullptr)
                 {
-                    pWindow->SetText(CharactersClient[SelectedCharacter].ID);
+                    pWindow->SetText(selected->ID);
                 }
             }
         }
@@ -3319,14 +3289,14 @@ void MoveHero()
                 }
 #endif
 
-                if (SelectedCharacter >= 0 && SelectedCharacter < MAX_CHARACTERS_CLIENT)
+                if (CHARACTER* target = TryResolveLiveCharacter(SelectedCharacter); target != nullptr)
                 {
                     Attacking = 1;
 
                     c->MovementType = MOVEMENT_ATTACK;
                     ActionTarget    = SelectedCharacter;
-                    TargetX         = (int)(CharactersClient[ActionTarget].Object.Position[0] / TERRAIN_SCALE);
-                    TargetY         = (int)(CharactersClient[ActionTarget].Object.Position[1] / TERRAIN_SCALE);
+                    TargetX         = (int)(target->Object.Position[0] / TERRAIN_SCALE);
+                    TargetY         = (int)(target->Object.Position[1] / TERRAIN_SCALE);
 
                     if (CheckWall((c->PositionX), (c->PositionY), TargetX, TargetY))
                     {
@@ -3382,40 +3352,51 @@ void MoveHero()
                      !g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_NPCSHOP) &&
                      !g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_STORAGE))
             {
-                // Talking to an NPC opens a window (dialogue/quest/shop). The physical button is
-                // usually still held at this point, and the held button keeps re-entering this
-                // handler every frame. The moment the cursor isn't on the NPC's pick-box it would
-                // fall through to the ground-move branch below and walk the hero away, instantly
-                // closing the window the same click just opened. Most visible on adjacent NPCs such
-                // as the Elf Soldier, whose narrow dialogue doesn't cover the cursor the way a wide
-                // shop window does. Latch the held click so it's ignored until released; a fresh
-                // press still moves the hero normally. Also restart the debounce like the sibling
-                // branches (attack/ground-move) do.
-                s_bIgnoreHeldClickAfterNpcTalk = true;
-                MouseUpdateTime                = 0;
-
-                if (g_isCharacterBuff(o, eBuff_CrywolfNPCHide) == false)
-                    c->MovementType = MOVEMENT_TALK;
-
-                ActionTarget = SelectedNpc;
-                TargetX      = (int)(CharactersClient[ActionTarget].Object.Position[0] / TERRAIN_SCALE);
-                TargetY      = (int)(CharactersClient[ActionTarget].Object.Position[1] / TERRAIN_SCALE);
-                TargetNpc    = ActionTarget;
-                TargetType   = CharactersClient[ActionTarget].Object.Type;
-                TargetAngle  = CharactersClient[ActionTarget].Object.Angle[2];
-
-                if (TargetType == MODEL_KANTURU2ND_ENTER_NPC)
+                CHARACTER* targetNpc = TryResolveLiveCharacter(SelectedNpc);
+                if (targetNpc != nullptr)
                 {
-                    vec3_t vHero, vTarget, vSubstract;
-                    VectorCopy(o->Position, vHero);
-                    vHero[2] = 0.f;
-                    VectorCopy(CharactersClient[ActionTarget].Object.Position, vTarget);
-                    vTarget[2] = 0.f;
-                    VectorSubtract(vHero, vTarget, vSubstract);
-                    float fLength = VectorLength(vSubstract);
-                    if (fLength <= 550.f)
+                    // Talking to an NPC opens a window (dialogue/quest/shop). The physical button is
+                    // usually still held at this point, and the held button keeps re-entering this
+                    // handler every frame. The moment the cursor isn't on the NPC's pick-box it would
+                    // fall through to the ground-move branch below and walk the hero away, instantly
+                    // closing the window the same click just opened. Most visible on adjacent NPCs such
+                    // as the Elf Soldier, whose narrow dialogue doesn't cover the cursor the way a wide
+                    // shop window does. Latch the held click so it's ignored until released; a fresh
+                    // press still moves the hero normally. Also restart the debounce like the sibling
+                    // branches (attack/ground-move) do.
+                    s_bIgnoreHeldClickAfterNpcTalk = true;
+                    MouseUpdateTime                = 0;
+
+                    if (g_isCharacterBuff(o, eBuff_CrywolfNPCHide) == false)
+                        c->MovementType = MOVEMENT_TALK;
+
+                    ActionTarget = SelectedNpc;
+                    TargetX      = (int)(targetNpc->Object.Position[0] / TERRAIN_SCALE);
+                    TargetY      = (int)(targetNpc->Object.Position[1] / TERRAIN_SCALE);
+                    TargetNpc    = ActionTarget;
+                    TargetType   = targetNpc->Object.Type;
+                    TargetAngle  = targetNpc->Object.Angle[2];
+
+                    if (TargetType == MODEL_KANTURU2ND_ENTER_NPC)
                     {
-                        Action(c, o, true);
+                        vec3_t vHero, vTarget, vSubstract;
+                        VectorCopy(o->Position, vHero);
+                        vHero[2] = 0.f;
+                        VectorCopy(targetNpc->Object.Position, vTarget);
+                        vTarget[2] = 0.f;
+                        VectorSubtract(vHero, vTarget, vSubstract);
+                        float fLength = VectorLength(vSubstract);
+                        if (fLength <= 550.f)
+                        {
+                            Action(c, o, true);
+                        }
+                        else
+                        {
+                            if (PathFinding2((c->PositionX), (c->PositionY), TargetX, TargetY, &c->Path))
+                                SendMove(c, o);
+                            else
+                                Action(c, o, true);
+                        }
                     }
                     else
                     {
@@ -3425,26 +3406,23 @@ void MoveHero()
                             Action(c, o, true);
                     }
                 }
-                else
-                {
-                    if (PathFinding2((c->PositionX), (c->PositionY), TargetX, TargetY, &c->Path))
-                        SendMove(c, o);
-                    else
-                        Action(c, o, true);
-                }
             }
             else if (SelectedItem >= 0 && SelectedItem < MAX_ITEMS)
             {
-                c->MovementType = MOVEMENT_GET;
-                ItemKey         = SelectedItem;
-                TargetX         = (int)(Items[SelectedItem].Object.Position[0] / TERRAIN_SCALE);
-                TargetY         = (int)(Items[SelectedItem].Object.Position[1] / TERRAIN_SCALE);
-                if (PathFinding2((c->PositionX), (c->PositionY), TargetX, TargetY, &c->Path))
-                    SendMove(c, o);
-                else
+                ITEM_t* targetItem = TryResolveLiveItem(SelectedItem);
+                if (targetItem != nullptr)
                 {
-                    Action(c, o, true);
-                    c->MovementType = MOVEMENT_MOVE;
+                    c->MovementType = MOVEMENT_GET;
+                    ItemKey         = SelectedItem;
+                    TargetX         = (int)(targetItem->Object.Position[0] / TERRAIN_SCALE);
+                    TargetY         = (int)(targetItem->Object.Position[1] / TERRAIN_SCALE);
+                    if (PathFinding2((c->PositionX), (c->PositionY), TargetX, TargetY, &c->Path))
+                        SendMove(c, o);
+                    else
+                    {
+                        Action(c, o, true);
+                        c->MovementType = MOVEMENT_MOVE;
+                    }
                 }
             }
             else if (!Core::Input::IsKeyDown(VK_SHIFT))
