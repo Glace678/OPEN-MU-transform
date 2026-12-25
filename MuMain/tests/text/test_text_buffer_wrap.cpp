@@ -107,3 +107,36 @@ TEST_CASE("a full-width closing stop or an opening quote does not get stranded a
     REQUIRE(start.size() >= 2);
     CHECK(start[0] == L"甲乙");
 }
+
+TEST_CASE("wrap to buffer: stops streaming immediately once output rows are full")
+{
+    wchar_t output[2][16]{};
+    bool    sawExcessRow = false;
+    const auto measure   = [&](const wchar_t* text, std::size_t length) {
+        const std::wstring_view slice(text, length);
+        if (slice.find(L"row3") != std::wstring_view::npos || slice.find(L"row4") != std::wstring_view::npos)
+            sawExcessRow = true;
+        return static_cast<int>(length);
+    };
+
+    const auto count =
+        WrapTextToBuffer(L"row1#row2#row3#row4#row5", output[0], 2, 16, 50, measure, false, L'#');
+    REQUIRE(count == 2);
+    CHECK(std::wstring(output[0]) == L"row1");
+    CHECK(std::wstring(output[1]) == L"row2");
+    CHECK_FALSE(sawExcessRow);
+}
+
+TEST_CASE("wrap to buffer: strips CRLF line endings while preserving paragraph breaks")
+{
+    wchar_t    output[4][16]{};
+    const auto count = WrapTextToBuffer(L"first\r\nsecond\r\nthird", output[0], 4, 16, 32, MeasureCharacters);
+    REQUIRE(count == 3);
+    CHECK(std::wstring(output[0]) == L"first");
+    CHECK(std::wstring(output[1]) == L"second");
+    CHECK(std::wstring(output[2]) == L"third");
+    CHECK(output[3][0] == L'\0');
+
+    CHECK(WrapTextToBuffer(L"\r\r", output[0], 4, 16, 32, MeasureCharacters) == 0);
+    CHECK(output[0][0] == L'\0');
+}

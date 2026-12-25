@@ -1,8 +1,10 @@
 #include "doctest.h"
 
 #include "Core/Text/TextLineWrap.h"
+#include "Core/Text/UnicodeScalar.h"
 
 #include <cwchar>
+#include <string>
 
 TEST_CASE("guards: null or non-positive args return 0")
 {
@@ -277,4 +279,117 @@ TEST_CASE("wrap to width: negative inset preserves legacy width")
 {
     const auto measure = OneUnitPerCharacter();
     CHECK(WrapTextToWidth(L"one two three", 9, measure, -6) == WrapTextToWidth(L"one two three", 9, measure));
+}
+
+TEST_CASE("unicode scalar: bounds guards and control character stops")
+{
+    std::size_t pos = 0;
+    CHECK(Core::Text::NextScalar(L"", pos) == 0xfffd);
+    CHECK(pos == 0);
+
+    pos = 5;
+    CHECK(Core::Text::NextScalar(L"ab", pos) == 0xfffd);
+    CHECK(pos == 5);
+
+    CHECK(Core::Text::ClusterEnd(L"", 0) == 0);
+    CHECK(Core::Text::ClusterEnd(L"ab", 5) == 2);
+    CHECK(Core::Text::ClusterEnd(L"\n\u0301", 0) == 1);
+    CHECK(Core::Text::ClusterEnd(L"\x7f\u0301", 0) == 1);
+}
+
+TEST_CASE("separate lines: UTF-16 surrogate pairs stay intact and count CJK Extension B as full-width")
+{
+    const std::wstring extB = {static_cast<wchar_t>(0xD840), static_cast<wchar_t>(0xDC00)};
+    const std::wstring text = extB + extB;
+
+    wchar_t out[4][4] = {};
+    int     n         = SeparateTextIntoLines(text.c_str(), out[0], 4, 4);
+    REQUIRE(n == 2);
+    CHECK(std::wstring(out[0]) == extB);
+    CHECK(std::wstring(out[1]) == extB);
+
+    // Narrow 1-unit buffer cannot hold a 2-unit surrogate pair: emit U+FFFD instead of splitting.
+    wchar_t narrow[4][2] = {};
+    int     narrowRows   = SeparateTextIntoLines(text.c_str(), narrow[0], 4, 2);
+    REQUIRE(narrowRows == 3);
+    CHECK(std::wstring(narrow[0]) == L"\ufffd");
+    CHECK(std::wstring(narrow[1]) == L"\ufffd");
+}
+
+TEST_CASE("separate lines: base plus combining mark stays intact and respects unit capacity")
+{
+    const std::wstring accented = L"e\u0301";
+    const std::wstring text     = accented + L"x";
+
+    wchar_t out[4][3] = {};
+    int     n         = SeparateTextIntoLines(text.c_str(), out[0], 4, 3);
+    REQUIRE(n == 2);
+    CHECK(std::wstring(out[0]) == accented);
+    CHECK(std::wstring(out[1]) == L"x");
+
+    wchar_t narrow[4][2] = {};
+    int     narrowRows   = SeparateTextIntoLines(text.c_str(), narrow[0], 4, 2);
+    REQUIRE(narrowRows == 2);
+    CHECK(std::wstring(narrow[0]) == L"\ufffd");
+    CHECK(std::wstring(narrow[1]) == L"x");
+}
+
+TEST_CASE("wrap to width: combining mark after newline is preserved on the next line")
+{
+    const auto lines = WrapTextToWidth(L"first\n\u0301second", 32, OneUnitPerCharacter());
+    REQUIRE(lines.size() == 2);
+    CHECK(lines[0] == L"first");
+    CHECK(lines[1] == L"\u0301second");
+}
+
+TEST_CASE("wrap to width: punctuation break never passes mid-surrogate slices to measureWidth")
+{
+    const std::wstring extB = {static_cast<wchar_t>(0xD840), static_cast<wchar_t>(0xDC00)};
+    const std::wstring text = L"甲" + extB + L"。";
+    bool               sawBrokenSurrogate = false;
+    const auto         measure            = [&](const wchar_t* slice, std::size_t length) {
+        if (length > 0)
+        {
+            const auto firstUnit = static_cast<std::uint32_t>(slice[0]);
+            const auto lastUnit  = static_cast<std::uint32_t>(slice[length - 1]);
+            if ((firstUnit >= 0xDC00 && firstUnit <= 0xDFFF) || (lastUnit >= 0xD800 && lastUnit <= 0xDBFF))
+                sawBrokenSurrogate = true;
+        }
+        return static_cast<int>(length);
+    };
+
+    const auto lines = WrapTextToWidth(text, 3, measure);
+    CHECK_FALSE(sawBrokenSurrogate);
+    REQUIRE(lines.size() == 2);
+    CHECK(lines[0] == L"甲");
+    CHECK(lines[1] == extB + L"。");
+}
+
+TEST_CASE("cut text: guards null inputs, zero capacity, and truncates on cluster boundaries")
+{
+    wchar_t out1[8] = L"init1";
+    wchar_t out2[8] = L"init2";
+
+    CutText(L"hello world", out1, out2, 0);
+    CHECK(std::wstring(out1) == L"init1");
+    CHECK(std::wstring(out2) == L"init2");
+
+    CutText(nullptr, out1, out2, 8);
+    CHECK(out1[0] == L'\0');
+    CHECK(out2[0] == L'\0');
+
+    CutText(L"hello world", nullptr, out2, 8);
+    CHECK(std::wstring(out2) == L"world");
+
+    const std::wstring extB = {static_cast<wchar_t>(0xD840), static_cast<wchar_t>(0xDC00)};
+    const std::wstring text = L"a" + extB + L" b" + extB;
+    wchar_t            part1[3]{};
+    wchar_t            part2[3]{};
+    CutText(text.c_str(), part1, part2, 3);
+    CHECK(std::wstring(part1) == L"a");
+    CHECK(std::wstring(part2) == L"b");
+
+    CutText(L"ae\u0301", part1, part2, 3);
+    CHECK(std::wstring(part1) == L"a");
+    CHECK(part2[0] == L'\0');
 }
