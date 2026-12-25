@@ -186,6 +186,32 @@ if(NOT WIN32)
     )
 endif()
 
+set(CORE_GAME_CONFIG_SOURCES
+    GameConfigTests.cpp
+    ${CMAKE_SOURCE_DIR}/src/source/Data/GameConfig/GameConfig.cpp
+    ${CMAKE_SOURCE_DIR}/src/source/Core/Input/GamepadBindings.cpp
+)
+if(NOT WIN32)
+    list(APPEND CORE_GAME_CONFIG_SOURCES
+        ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinIni.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/WinNls.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/PathResolve.cpp
+    )
+endif()
+mu_add_test(
+    NAME core_game_config_tests
+    SOURCES ${CORE_GAME_CONFIG_SOURCES}
+    LINK_LIBS SDL3::SDL3
+)
+target_include_directories(core_game_config_tests BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/gameconfig_stubs")
+target_compile_definitions(core_game_config_tests PRIVATE
+    MU_GAMECONFIG_TEMPLATE_PATH="${CMAKE_SOURCE_DIR}/src/config/config.ini.template")
+if(WIN32)
+    target_link_libraries(core_game_config_tests PRIVATE crypt32)
+endif()
+
+find_package(Threads REQUIRED)
 mu_add_test(
     NAME core_startup_lifecycle_tests
     SOURCES StartupLifecycleTests.cpp
