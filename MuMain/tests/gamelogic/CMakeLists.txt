@@ -64,9 +64,19 @@ set(MU_WORLD_FIXTURE
 )
 mu_add_test(NAME world_object_render_purity_tests SOURCES WorldObjectRenderPurityTests.cpp ${MU_WORLD_FIXTURE})
 mu_add_test(NAME world_object_block_visibility_tests SOURCES WorldObjectBlockVisibilityTests.cpp ${MU_WORLD_FIXTURE})
-foreach(test_name world_object_render_purity_tests world_object_block_visibility_tests)
+mu_add_test(NAME world_object_lifecycle_tests SOURCES WorldObjectLifecycleTests.cpp ${MU_WORLD_FIXTURE})
+foreach(test_name world_object_render_purity_tests world_object_block_visibility_tests world_object_lifecycle_tests)
     target_include_directories(${test_name} BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world_pass_stubs")
 endforeach()
+
+mu_add_test(
+    NAME world_object_placement_tests
+    SOURCES
+        WorldObjectPlacementTests.cpp
+        ${MU_OBJECT_SOURCE}/WorldObjectPlacement.cpp
+)
+target_include_directories(world_object_placement_tests BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/world_placement_stubs")
 
 
 # Complement the recording tests with real, lazy-client BMD bounding-box evaluation on Linux.

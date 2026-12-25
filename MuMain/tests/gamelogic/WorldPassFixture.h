@@ -19,8 +19,12 @@ inline OBJECT props[256 * PerBlock];
 inline constexpr int kinds[] = {0, 5, 16, 17, 19, 20, 21, 30, 31, 37, 56, 57, 66, 67, 68, 72, 76, 87, 88, 89,
                                  98, 100, 122, 126, 129, 159,
                                  MODEL_STORM2, MODEL_STORM3};
+inline void (*actionHook)(OBJECT*) = nullptr;
 inline void ResetGrid(int map, int camera, bool overhead = false)
 {
+    actionHook = nullptr;
+    clearActionObjectCalls = 0;
+    terrainAttributeCalls.clear();
     gMapManager.WorldActive = map;
     g_Camera = {{float(camera), float(camera + 400), 30.f}, overhead};
     g_iActionTime = 20;

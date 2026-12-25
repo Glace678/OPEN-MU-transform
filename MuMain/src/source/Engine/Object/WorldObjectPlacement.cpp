@@ -10,6 +10,8 @@
 #include "Render/Effects/ZzzEffect.h"
 #include "Core/IO/BinaryFile.h"
 #include "Data/World/ObjectPlacementData.h"
+#include "Engine/Object/WorldObjectSceneUpdate.h"
+#include "Engine/Object/ZzzInterface.h"
 #include "Engine/Object/ZzzObject.h"
 #include "Engine/Object/ZzzOpenData.h"
 #include "GameLogic/Events/w_CursedTemple.h"
@@ -22,6 +24,7 @@
 #include <SDL3/SDL_log.h>
 
 extern int g_iTotalObj;
+extern OBJECT* PickObject;
 
 void CreateOperate(OBJECT* Owner)
 {
@@ -411,6 +414,20 @@ void ApplyWorldObjectPreset(OBJECT* o, int originalType)
             return;
     }
 }
+void ClearDeletedObjectReferences(const OBJECT* object)
+{
+    for (int i = 0; i < MAX_OPERATES; ++i)
+    {
+        if (Operates[i].Owner != object)
+            continue;
+        Operates[i].Live = false;
+        Operates[i].Owner = nullptr;
+        if (SelectedOperate == i)
+            SelectedOperate = -1;
+    }
+    if (PickObject == object)
+        PickObject = nullptr;
+}
 }
 
 OBJECT* CreateObject(int Type, vec3_t Position, vec3_t Angle, float Scale)
@@ -448,6 +465,7 @@ OBJECT* CreateObject(int Type, vec3_t Position, vec3_t Angle, float Scale)
     InitializeObjectPlacement(o, Type, Position, Angle, Scale, Block);
     ApplyCharacterAndLoginScenePreset(o, Type);
     ApplyWorldObjectPreset(o, Type);
+    o->m_bRenderAfterCharacter |= WorldObject::RequiresAfterPass(o->Type);
     return o;
 }
 
@@ -469,6 +487,7 @@ void DeleteObject(OBJECT* object, OBJECT_BLOCK* block)
     else
         block->Tail = prior;
 
+    ClearDeletedObjectReferences(object);
     Engine::WorldInstances::Placed().erase(object);
     SafeDelete(object);
 }

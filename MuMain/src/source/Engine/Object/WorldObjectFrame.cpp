@@ -12,21 +12,20 @@ namespace WorldObject
 {
 Core::Time::ReferenceTickAccumulator actionTicks;
 int visibleObjects = 0;
+bool actionCompleted = false;
 }
 
 namespace
 {
 void MoveBlockObjects(OBJECT_BLOCK& block, int& objectCount, bool updateActionObjects)
 {
-    if (block.Visible)
+    if (!block.Visible)
     {
+        if (!updateActionObjects)
+            return;
         for (auto* object = block.Head; object; object = object->Next)
         {
-            if (!object->Live || !object->Visible)
-                continue;
-            MoveObject(object);
-            MoveObjectOnEffect(object, objectCount, WorldObject::visibleObjects);
-            if (updateActionObjects)
+            if (object->Live)
                 ActionObject(object);
         }
         return;
@@ -34,9 +33,12 @@ void MoveBlockObjects(OBJECT_BLOCK& block, int& objectCount, bool updateActionOb
 
     for (auto* object = block.Head; object; object = object->Next)
     {
-        if (object->Live && updateActionObjects)
+        if (!object->Live || !object->Visible)
+            continue;
+        MoveObject(object);
+        MoveObjectOnEffect(object, objectCount, WorldObject::visibleObjects);
+        if (updateActionObjects)
             ActionObject(object);
-        object->Visible = false;
     }
 }
 }
@@ -49,10 +51,19 @@ void MoveObjects()
     const bool updateActionObjects = g_iActionTime >= 0 && WorldObject::actionTicks.Advance(FPS_ANIMATION_FACTOR) > 0;
     MoveObjectSetting(objectCount);
 
+    WorldObject::actionCompleted = false;
     WorldObject::visibleObjects = 0;
     for (auto& block : ObjectBlock)
         MoveBlockObjects(block, objectCount, updateActionObjects);
-    if (updateActionObjects && g_iActionTime >= 0)
+    if (updateActionObjects && g_iActionTime == 0)
+    {
+        if (WorldObject::actionCompleted)
+            AddTerrainAttributeRange(13, 70, 3, 6, TW_NOGROUND, false);
+        ClearActionObject();
+    }
+    else if (updateActionObjects && g_iActionTime > 0)
+    {
         --g_iActionTime;
+    }
     RunWorldAmbient();
 }

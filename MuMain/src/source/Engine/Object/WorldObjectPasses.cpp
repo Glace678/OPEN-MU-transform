@@ -296,11 +296,17 @@ void UpdateWorldVisibility()
             block.Visible = false;
             return;
         }
+        const bool wasVisible = block.Visible;
         block.Visible = g_Camera.TopViewEnable
             || TestFrustrum2D(WorldObject::BlockCenter(row), WorldObject::BlockCenter(column),
                               WorldObject::BlockRadius);
+        if (!block.Visible && !login)
+        {
+            if (wasVisible)
+                WorldObject::VisitLive(block, [](OBJECT& object) { object.Visible = false; });
+            return;
+        }
         WorldObject::VisitLive(block, [&](OBJECT& object) {
-            object.m_bRenderAfterCharacter |= WorldObject::RequiresAfterPass(object.Type);
             object.Visible = (block.Visible || g_Camera.TopViewEnable)
                 && WorldObject::ObjectInView(object, range, TestFrustrum2D);
             if (login)
