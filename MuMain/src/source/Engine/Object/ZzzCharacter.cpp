@@ -945,7 +945,8 @@ void ClearCharacters(int Key)
 
         giPetManager::DeletePet(c);
         DeleteCloth(c, o);
-        DeleteParts(c);
+        if (!(o->Live && c->Key == Key))
+            DeleteParts(c);
     }
 }
 

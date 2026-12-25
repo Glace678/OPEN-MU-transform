@@ -66,6 +66,12 @@ bool ReadWaveFormatChunk(HMMIO handle, const MMCKINFO& riffChunk, WAVEFORMATEX& 
         return false;
     }
 
+    if (formatChunk.cksize < sizeof(PCMWAVEFORMAT))
+    {
+        ReportWaveWarning(L"Invalid fmt chunk size", filename);
+        return false;
+    }
+
     PCMWAVEFORMAT pcmFormat{};
     const LONG    expectedBytes = static_cast<LONG>(sizeof(PCMWAVEFORMAT));
     if (mmioRead(handle, reinterpret_cast<char*>(&pcmFormat), sizeof(PCMWAVEFORMAT)) != expectedBytes)
@@ -157,16 +163,11 @@ bool waveIO::LoadWaveHeader(const wchar_t* filename)
         return false;
     }
 
-    if (!ReadWaveFormatChunk(m_hmmio, riffChunk, m_wfex, filename))
+    WAVEFORMATEX parsedFormat{};
+    if (!ReadWaveFormatChunk(m_hmmio, riffChunk, parsedFormat, filename))
     {
-        m_wfex = {};
         CloseWaveFile();
         return false;
-    }
-
-    if (m_wfex.wBitsPerSample == kBitsPerSample8Bit)
-    {
-        m_SilentSample = kSilentSample8Bit;
     }
 
     MMCKINFO dataChunk{};
@@ -183,6 +184,12 @@ bool waveIO::LoadWaveHeader(const wchar_t* filename)
         ReportWaveWarning(L"Invalid wave data chunk size", filename);
         CloseWaveFile();
         return false;
+    }
+
+    m_wfex = parsedFormat;
+    if (m_wfex.wBitsPerSample == kBitsPerSample8Bit)
+    {
+        m_SilentSample = kSilentSample8Bit;
     }
 
     m_DataSize = static_cast<int>(dataChunk.cksize);

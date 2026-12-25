@@ -129,7 +129,7 @@ TEST_SUITE("CSPartsLifecycleAndBounds")
         CHECK(c.m_pTempParts == tempPart);
     }
 
-    TEST_CASE("DeleteParts unconditionally resets EtcPart even when m_pParts is null")
+    TEST_CASE("DeleteParts resets managed EtcPart even when m_pParts is null and preserves Blood Castle 1..3")
     {
         ScopedCharacterFixture fixture;
         CHARACTER&             c = fixture.character;
@@ -146,6 +146,15 @@ TEST_SUITE("CSPartsLifecycleAndBounds")
         CHECK(c.EtcPart == 0);
         CHECK(c.m_pParts == nullptr);
         CHECK(c.m_pTempParts == nullptr);
+
+        // Blood Castle quest-item markers (1..3) have no m_pParts allocation and must survive DeleteParts.
+        for (BYTE bcEtcPart = 1; bcEtcPart <= 3; ++bcEtcPart)
+        {
+            c.EtcPart = bcEtcPart;
+            CHECK(c.m_pParts == nullptr);
+            DeleteParts(&c);
+            CHECK(c.EtcPart == bcEtcPart);
+        }
     }
 
     TEST_CASE("CSParts2D::IStep guards out-of-range GuildMarkIndex and applies union-master offsets")

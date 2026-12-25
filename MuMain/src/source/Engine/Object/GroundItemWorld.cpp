@@ -821,7 +821,8 @@ static void HandleItemFalling(OBJECT* o)
 static void HandleItemOnGround(OBJECT* o, float groundHeight)
 {
     o->Position[2] = groundHeight;
-    o->Gravity     = 0.f;
+    if (o->Gravity < 0.f)
+        o->Gravity = 0.f;
 
     // Set default item angle
     ItemAngle(o);

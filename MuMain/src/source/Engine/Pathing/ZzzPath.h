@@ -82,6 +82,9 @@ private:
     int  GetNewNodeToTest(void);
 
 public:
+    PATH(const PATH&)            = delete;
+    PATH& operator=(const PATH&) = delete;
+
     bool FindPath(int xStart, int yStart, int xEnd, int yEnd, bool bErrorCheck, int iWall, bool Value,
                   float fDistance = 0.0f);
 
@@ -161,7 +164,7 @@ inline void PATH::SetMapDimensions(int iWidth, int iHeight, WORD* pbyMap)
 {
     Clear();
 
-    if (pbyMap == nullptr || iWidth <= 0 || iHeight <= 0 || iWidth > std::numeric_limits<int>::max() / iHeight)
+    if (pbyMap == nullptr || iWidth <= 0 || iHeight <= 0 || iWidth > (std::numeric_limits<int>::max)() / iHeight)
     {
         return;
     }

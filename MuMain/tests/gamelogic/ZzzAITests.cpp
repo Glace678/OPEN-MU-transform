@@ -184,7 +184,8 @@ TEST_SUITE("ZzzAI")
         std::array<StubModel, kTestModelCapacity> models{};
         models[0].numActions = 4;
 
-        StubObject obj{.type = 0, .currentAction = 1, .priorAction = 0, .animationFrame = 6.5f, .priorAnimationFrame = 1.0f};
+        StubObject obj{
+            .type = 0, .currentAction = 1, .priorAction = 0, .animationFrame = 6.5f, .priorAnimationFrame = 1.0f};
         ApplySetAction(&obj, models.data(), kTestModelCapacity, 2, true);
         CHECK(obj.priorAction == 1);
         CHECK(obj.priorAnimationFrame == doctest::Approx(6.5f));

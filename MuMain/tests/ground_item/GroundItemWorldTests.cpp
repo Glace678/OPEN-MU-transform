@@ -268,4 +268,21 @@ TEST_CASE("GroundItemWorld - single terrain height query per resting drop and cl
         MoveItems();
     CHECK(Items[70].Object.Position[2] == doctest::Approx(150.f));
     CHECK(Items[70].Object.Gravity == doctest::Approx(0.f));
+
+    // Weapon full-inventory bounce (groundHeight = terrain + 70) and 60 FPS bounce must preserve upward velocity.
+    Items[5].Object.Position[2] = 123.f;
+    Items[5].Object.Gravity     = 50.f;
+    MoveItems();
+    CHECK(Items[5].Object.Gravity == doctest::Approx(44.f));
+    MoveItems();
+    CHECK(Items[5].Object.Position[2] > 190.f);
+
+    FPS_ANIMATION_FACTOR         = 25.f / 60.f;
+    Items[70].Object.Position[2] = 123.f;
+    Items[70].Object.Gravity     = 50.f;
+    MoveItems();
+    CHECK(Items[70].Object.Gravity == doctest::Approx(50.f - 6.f * FPS_ANIMATION_FACTOR));
+    MoveItems();
+    CHECK(Items[70].Object.Position[2] > 150.f);
+    FPS_ANIMATION_FACTOR = 1.f;
 }

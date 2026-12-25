@@ -30,6 +30,35 @@ extern ITEM_ATTRIBUTE* ItemAttribute;
 #define CSV_PRINT_ARRAY(nameWithIndex, baseName, index, type, width, i18nName) \
     writeOk = writeOk && (fprintf(csvFp, ",%d", item.baseName[index]) >= 0);
 
+namespace
+{
+std::string EscapeCsvField(const std::string& utf8Value)
+{
+    std::string escaped;
+    escaped.reserve(utf8Value.size() + 2);
+    for (const char c : utf8Value)
+    {
+        if (c == '"')
+        {
+            escaped += "\"\"";
+        }
+        else if (c == '\r')
+        {
+            continue;
+        }
+        else if (c == '\n')
+        {
+            escaped += ' ';
+        }
+        else
+        {
+            escaped += c;
+        }
+    }
+    return escaped;
+}
+}  // namespace
+
 bool ItemDataExportAsCSV::ExportToCsv(wchar_t* fileName)
 {
     FILE* csvFp = _wfopen(fileName, L"w");
@@ -49,33 +78,8 @@ bool ItemDataExportAsCSV::ExportToCsv(wchar_t* fileName)
             continue;
         }
 
-        // Convert wide char name to UTF-8
-        std::string utf8Name = StringUtils::WideToNarrow(ItemAttribute[i].Name);
-
-        std::string escapedName;
-        escapedName.reserve(utf8Name.size() + 2);
-        for (const char* p = utf8Name.c_str(); *p != '\0'; ++p)
-        {
-            const char c = *p;
-            if (c == '"')
-            {
-                escapedName += "\"\"";
-            }
-            else if (c == ',' || c == '\n' || c == '\r')
-            {
-                // RFC 4180: fields containing these must be quoted; the
-                // surrounding quotes are already added, but normalize line
-                // endings to keep a single physical CSV record.
-                if (c != '\r')
-                {
-                    escapedName += c == ',' ? ',' : ' ';
-                }
-            }
-            else
-            {
-                escapedName += c;
-            }
-        }
+        // Convert wide char name to UTF-8 and escape for RFC 4180 single-line CSV
+        const std::string escapedName = EscapeCsvField(StringUtils::WideToNarrow(ItemAttribute[i].Name));
 
         // Print index and name
         writeOk = writeOk && (fprintf(csvFp, "%d,\"%s\"", i, escapedName.c_str()) >= 0);

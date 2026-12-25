@@ -193,7 +193,10 @@ void DeleteParts(CHARACTER* c)
     if (c == nullptr)
         return;
 
-    c->EtcPart = 0;
+    // Preserve Blood Castle quest-item markers (EtcPart 1..3, which have m_pParts == nullptr);
+    // clear all managed part types (> 3) or active m_pParts allocations.
+    if (c->m_pParts != nullptr || c->EtcPart > 3)
+        c->EtcPart = 0;
     ResetMainParts(*c);
 
     delete static_cast<CSIPartsMDL*>(c->m_pTempParts);

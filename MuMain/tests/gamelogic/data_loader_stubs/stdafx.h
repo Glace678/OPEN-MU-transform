@@ -4,6 +4,10 @@
 // 不变量：不修改任何线格式结构定义或 MAX_ITEM / MAX_SKILLS 常量。
 #pragma once
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 #include "Core/Platform/WinCompat.h"
 #include "GameLogic/Items/ItemTypes.h"
 #include "GameLogic/SystemLimits.h"

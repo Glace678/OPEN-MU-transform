@@ -21,6 +21,12 @@ extern ITEM_ATTRIBUTE* ItemAttribute;
 
 bool ItemDataLoader::Load(wchar_t* fileName)
 {
+    if (fileName == nullptr)
+    {
+        DataFileIO::ShowErrorAndExit(L"Item file path is null.");
+        return false;
+    }
+
     FILE* fp = _wfopen(fileName, L"rb");
     if (fp == NULL)
     {

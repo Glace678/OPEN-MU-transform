@@ -21,6 +21,12 @@ extern HWND             g_hWnd;
 
 bool SkillDataLoader::Load(wchar_t* fileName)
 {
+    if (fileName == nullptr)
+    {
+        DataFileIO::ShowErrorAndExit(L"Skill file path is null.");
+        return false;
+    }
+
     FILE* fp = _wfopen(fileName, L"rb");
     if (fp == NULL)
     {

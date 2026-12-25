@@ -4,6 +4,10 @@
 // Invariant: only symbols touched by GroundItemWorld.cpp are stubbed; production logic is untouched.
 #pragma once
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

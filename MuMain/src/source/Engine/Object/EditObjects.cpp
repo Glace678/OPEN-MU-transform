@@ -83,9 +83,13 @@ void EditObjects()
         if (MouseRButtonPush)
         {
             MouseRButtonPush = false;
-            if (SelectedCharacter >= 0 && SelectedCharacter < MAX_CHARACTERS_CLIENT)
+            if (CharactersClient != nullptr && SelectedCharacter >= 0 && SelectedCharacter < MAX_CHARACTERS_CLIENT)
             {
-                DeleteCharacter(CharactersClient[SelectedCharacter].Key);
+                CHARACTER* target = &CharactersClient[SelectedCharacter];
+                if (target->Object.Live)
+                {
+                    DeleteCharacter(target, &target->Object);
+                }
             }
         }
     }

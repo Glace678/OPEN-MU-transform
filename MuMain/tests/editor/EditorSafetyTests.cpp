@@ -21,13 +21,17 @@
 #include "EditorIoHooks.h"
 #include "../MuEditor/UI/Console/MuEditorConsoleUI.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
+#include <filesystem>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace
@@ -173,8 +177,27 @@ HookState& State()
     return state;
 }
 
+namespace
+{
+std::unordered_map<FILE*, std::filesystem::path>& OpenTempFiles()
+{
+    static std::unordered_map<FILE*, std::filesystem::path> files;
+    return files;
+}
+}  // namespace
+
 void Reset()
 {
+    for (const auto& [fp, tempPath] : OpenTempFiles())
+    {
+        if (fp != nullptr)
+        {
+            std::fclose(fp);
+        }
+        std::error_code ignored;
+        std::filesystem::remove(tempPath, ignored);
+    }
+    OpenTempFiles().clear();
     State() = HookState{};
 }
 
@@ -186,7 +209,20 @@ FILE* Wfopen(const wchar_t*, const wchar_t*)
     {
         return nullptr;
     }
-    return std::tmpfile();
+    static std::atomic<std::uint64_t> counter{0};
+    const auto stamp = static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+    const std::filesystem::path tempPath = std::filesystem::temp_directory_path() /
+        ("openmu_editor_test_" + std::to_string(stamp) + "_" + std::to_string(++counter) + ".tmp");
+#ifdef _WIN32
+    FILE* fp = _wfopen(tempPath.c_str(), L"w+b");
+#else
+    FILE* fp = std::fopen(tempPath.c_str(), "w+b");
+#endif
+    if (fp != nullptr)
+    {
+        OpenTempFiles().emplace(fp, tempPath);
+    }
+    return fp;
 }
 
 int Fprintf(FILE* fp, const char* fmt, ...)
@@ -218,6 +254,13 @@ int Fclose(FILE* fp)
     auto& state = State();
     state.closeCalls++;
     const int rc = std::fclose(fp);
+    auto&     files = OpenTempFiles();
+    if (const auto it = files.find(fp); it != files.end())
+    {
+        std::error_code ignored;
+        std::filesystem::remove(it->second, ignored);
+        files.erase(it);
+    }
     if (state.forceFcloseFailure)
     {
         return EOF;

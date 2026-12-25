@@ -19,6 +19,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 namespace mu::boid
 {
@@ -309,16 +310,45 @@ struct EarthQuakeCadenceSlot
     const OBJECT*                        owner = nullptr;
     Core::Time::ReferenceTickAccumulator accumulator;
     BYTE                                 lastWeaponLevel = 0;
+    int                                  ownerType       = -1;
+    double                               lastWorldTimeMs = 0.0;
 };
+
+constexpr double kEarthQuakeSlotStaleMs = 2000.0;
 
 std::array<EarthQuakeCadenceSlot, kEarthQuakeSlotCount> g_earthQuakeSlots{};
 std::size_t                                             g_nextEarthQuakeEvictionSlot = 0;
+
+bool IsInCharactersClientPool(const OBJECT* candidate)
+{
+    if (candidate == nullptr || CharactersClient == nullptr)
+        return false;
+    const auto baseAddr  = reinterpret_cast<std::uintptr_t>(CharactersClient);
+    const auto candAddr  = reinterpret_cast<std::uintptr_t>(candidate);
+    const auto objOffset = offsetof(CHARACTER, Object);
+    if (candAddr < baseAddr + objOffset)
+        return false;
+    const std::uintptr_t rel  = candAddr - (baseAddr + objOffset);
+    const std::uintptr_t span = static_cast<std::uintptr_t>(MAX_CHARACTERS_CLIENT) * sizeof(CHARACTER);
+    return rel < span && (rel % sizeof(CHARACTER)) == 0;
+}
+
+bool IsEarthQuakeSlotStale(const EarthQuakeCadenceSlot& slot)
+{
+    if (slot.owner == nullptr)
+        return false;
+    if (WorldTime < slot.lastWorldTimeMs || (WorldTime - slot.lastWorldTimeMs) > kEarthQuakeSlotStaleMs)
+        return true;
+    return IsInCharactersClientPool(slot.owner) && !slot.owner->Live;
+}
 
 void ResetEarthQuakeSlot(EarthQuakeCadenceSlot& slot)
 {
     slot.owner = nullptr;
     slot.accumulator.Reset();
     slot.lastWeaponLevel = 0;
+    slot.ownerType       = -1;
+    slot.lastWorldTimeMs = 0.0;
 }
 
 void ReleaseEarthQuakeSlot(const OBJECT* owner)
@@ -336,8 +366,17 @@ EarthQuakeCadenceSlot& AcquireEarthQuakeSlot(const OBJECT* owner)
     for (auto& slot : g_earthQuakeSlots)
     {
         if (slot.owner == owner)
+        {
+            if (slot.ownerType != owner->Type || IsEarthQuakeSlotStale(slot))
+            {
+                ResetEarthQuakeSlot(slot);
+                slot.owner     = owner;
+                slot.ownerType = owner->Type;
+            }
+            slot.lastWorldTimeMs = WorldTime;
             return slot;
-        if (slot.owner != nullptr && !slot.owner->Live)
+        }
+        if (IsEarthQuakeSlotStale(slot))
             ResetEarthQuakeSlot(slot);
         if (freeSlot == nullptr && slot.owner == nullptr)
             freeSlot = &slot;
@@ -350,7 +389,9 @@ EarthQuakeCadenceSlot& AcquireEarthQuakeSlot(const OBJECT* owner)
         ResetEarthQuakeSlot(*freeSlot);
     }
 
-    freeSlot->owner = owner;
+    freeSlot->owner           = owner;
+    freeSlot->ownerType       = owner->Type;
+    freeSlot->lastWorldTimeMs = WorldTime;
     return *freeSlot;
 }
 
