@@ -61,9 +61,11 @@ public:
      * @param nearDist Near clipping plane distance
      * @param farDist Far clipping plane distance
      * @param terrainCullDist Distance for terrain tile culling (defaults to farDist if not specified)
+     * @param build2DHull Whether to compute the 2D ground-plane convex hull (false when caller supplies custom hull)
      */
     void BuildFromCamera(const vec3_t position, const vec3_t forward, const vec3_t up, float fovDegrees,
-                         float aspectRatio, float nearDist, float farDist, float terrainCullDist = -1.0f);
+                         float aspectRatio, float nearDist, float farDist, float terrainCullDist = -1.0f,
+                         bool build2DHull = true);
 
     /**
      * @brief Tests if a sphere is inside or intersecting the frustum

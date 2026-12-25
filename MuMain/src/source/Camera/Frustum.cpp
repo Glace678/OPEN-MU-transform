@@ -55,7 +55,8 @@ Frustum::Frustum() : m_2DCount(0), m_bHasTerrainExtension(false)
 }
 
 void Frustum::BuildFromCamera(const vec3_t position, const vec3_t forward, const vec3_t up, float fovDegrees,
-                              float aspectRatio, float nearDist, float farDist, float terrainCullDist)
+                              float aspectRatio, float nearDist, float farDist, float terrainCullDist,
+                              bool build2DHull)
 {
     if (terrainCullDist < 0.0f)
         terrainCullDist = farDist;
@@ -82,14 +83,15 @@ void Frustum::BuildFromCamera(const vec3_t position, const vec3_t forward, const
 
     CalculateFrustumVertices(position, forward, actualUp, right, tanHalfFov, aspectRatio, nearDist, farDist);
 
-    m_bHasTerrainExtension = (terrainCullDist > farDist + TERRAIN_EXTENSION_EPSILON);
+    m_bHasTerrainExtension = build2DHull && (terrainCullDist > farDist + TERRAIN_EXTENSION_EPSILON);
     if (m_bHasTerrainExtension)
         CalculateTerrainExtension(position, forward, actualUp, right, tanHalfFov, aspectRatio, farDist,
                                   terrainCullDist);
 
     CalculatePlanes(position, forward, nearCenter, farCenter);
     CalculateBoundingBox();
-    Calculate2DProjection();
+    if (build2DHull)
+        Calculate2DProjection();
 }
 
 void Frustum::SetCustom2DHull(const float* xs, const float* ys, int count)

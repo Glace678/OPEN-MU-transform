@@ -39,6 +39,10 @@ public:
     // Call on camera activation so the internal state matches immediately.
     void SyncMountOffset();
 
+    // Allow composite cameras (such as OrbitalCamera) to suppress internal
+    // frustum rebuilds when they maintain their own frustum.
+    void SetFrustumUpdateEnabled(bool enabled) { m_bUpdateFrustumEnabled = enabled; }
+
     // Phase 1: Configuration & Frustum Management
     const CameraConfig& GetConfig() const override { return m_Config; }
     void                SetConfig(const CameraConfig& config) override;
@@ -72,6 +76,7 @@ private:
     // Phase 1: Configuration and frustum
     CameraConfig m_Config;
     Frustum      m_Frustum;
+    bool         m_bUpdateFrustumEnabled = true;
 
     // Phase 5: Scene transition tracking and Hero validity
     int  m_LastSceneFlag         = -1;
