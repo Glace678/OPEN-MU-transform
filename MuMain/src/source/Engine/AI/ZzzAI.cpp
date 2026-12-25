@@ -438,9 +438,15 @@ bool IsAliceRideAction_Fenrir(unsigned short byAction)
 
 void SetAction(OBJECT* o, int Action, bool bBlending)
 {
-    BMD* b = &Models[o->Type];
-    if (Action >= b->NumActions)
+    if (o == nullptr || Models == nullptr || o->Type < 0 || o->Type >= MAX_MODELS)
+    {
         return;
+    }
+    BMD* b = &Models[o->Type];
+    if (Action < 0 || Action >= b->NumActions)
+    {
+        return;
+    }
     if (o->CurrentAction != Action)
     {
         o->PriorAction         = o->CurrentAction;
@@ -716,7 +722,7 @@ bool PathFinding2(int sx, int sy, int tx, int ty, PATH_t* a, float fDistance, in
     return Success;
 }
 
-CTimer* g_WorldTime = new CTimer();
+static CTimer s_worldTime;
 
 double FPS;
 
@@ -743,12 +749,13 @@ void CalcFPS()
     static int    frame = 0;
     if (!timeinit)
     {
-        start    = g_WorldTime->GetTimeElapsed();
+        start    = s_worldTime.GetTimeElapsed();
+        last     = start;
         timeinit = 1;
     }
 
     frame++;
-    WorldTime = g_WorldTime->GetTimeElapsed();
+    WorldTime = s_worldTime.GetTimeElapsed();
 
     const double differenceMs = std::max<double>(WorldTime - last, MIN_FRAME_TIME_MS);
     FPS                       = MILLISECONDS_IN_SECOND / differenceMs;
@@ -761,9 +768,10 @@ void CalcFPS()
     const double diffSinceStart = WorldTime - start;
     if (diffSinceStart > 2000.0 || frame > 25)
     {
-        FPS_AVG = (MILLISECONDS_IN_SECOND * frame) / diffSinceStart;
-        start   = WorldTime;
-        frame   = 0;
+        const double safeWindowMs = std::max<double>(diffSinceStart, MIN_FRAME_TIME_MS);
+        FPS_AVG                   = (MILLISECONDS_IN_SECOND * frame) / safeWindowMs;
+        start                     = WorldTime;
+        frame                     = 0;
     }
 
     last = WorldTime;
