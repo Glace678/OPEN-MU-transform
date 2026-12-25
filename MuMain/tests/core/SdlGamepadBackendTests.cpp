@@ -436,3 +436,108 @@ TEST_CASE("Virtual hardware receives different pulses for the same spell on two 
     CHECK(pad.rumble.high != wizardFirst.high);
     service.Shutdown();
 }
+
+TEST_CASE("Control capture cancels on focus loss, disable, disconnect, hot-swap, and shutdown")
+{
+    SdlGamepadSubsystem subsystem;
+    REQUIRE(subsystem.initialized);
+    VirtualGamepad first("MuMain capture lifecycle one");
+    VirtualGamepad second("MuMain capture lifecycle two");
+    REQUIRE(first.id != 0);
+    REQUIRE(second.id != 0);
+
+    auto& service = GamepadService::Instance();
+    service.Shutdown();
+    REQUIRE(service.Initialize(GamepadSettings{}, Core::Haptics::HapticSettings{}));
+    service.HandleEvent(GamepadButtonEvent(first.id));
+    service.Update(InputContext::UserInterface, 10.0, 640.0f, 480.0f, true);
+
+    // Physical pointer input must not cancel an armed capture.
+    service.BeginControlCapture(GamepadControl::East);
+    REQUIRE(service.IsCapturingControl());
+    service.OnPhysicalPointerInput(120.0f, 80.0f);
+    CHECK(service.IsCapturingControl());
+
+    // Focus loss cancels capture.
+    service.OnFocusChanged(false);
+    CHECK_FALSE(service.IsCapturingControl());
+    CHECK_FALSE(service.ConsumeCapturedControl().has_value());
+    service.OnFocusChanged(true);
+
+    // Disabling gamepad cancels capture.
+    service.BeginControlCapture(GamepadControl::East);
+    REQUIRE(service.IsCapturingControl());
+    GamepadSettings disabledSettings;
+    disabledSettings.enabled = false;
+    service.SetGamepadSettings(disabledSettings);
+    CHECK_FALSE(service.IsCapturingControl());
+    service.SetGamepadSettings(GamepadSettings{});
+
+    // Hot-swapping to another controller cancels capture.
+    service.BeginControlCapture(GamepadControl::East);
+    REQUIRE(service.IsCapturingControl());
+    service.HandleEvent(GamepadButtonEvent(second.id));
+    CHECK_FALSE(service.IsCapturingControl());
+
+    // Disconnecting the active controller via SDL event cancels capture.
+    service.BeginControlCapture(GamepadControl::East);
+    REQUIRE(service.IsCapturingControl());
+    const SDL_JoystickID secondId = second.id;
+    second.Detach();
+    SDL_Event removed{};
+    removed.type          = SDL_EVENT_GAMEPAD_REMOVED;
+    removed.gdevice.which = secondId;
+    service.HandleEvent(removed);
+    CHECK_FALSE(service.IsCapturingControl());
+
+    // Disconnecting the last controller detected on Update() cancels capture.
+    service.HandleEvent(GamepadButtonEvent(first.id));
+    service.Update(InputContext::UserInterface, 20.0, 640.0f, 480.0f, true);
+    service.BeginControlCapture(GamepadControl::East);
+    REQUIRE(service.IsCapturingControl());
+    first.Detach();
+    SDL_UpdateJoysticks();
+    service.Update(InputContext::UserInterface, 30.0, 640.0f, 480.0f, true);
+    CHECK_FALSE(service.IsCapturingControl());
+
+    // Starting capture while no controller is connected cancels on Update().
+    service.BeginControlCapture(GamepadControl::East);
+    REQUIRE(service.IsCapturingControl());
+    service.Update(InputContext::UserInterface, 40.0, 640.0f, 480.0f, true);
+    CHECK_FALSE(service.IsCapturingControl());
+
+    // Shutdown cancels capture.
+    service.BeginControlCapture(GamepadControl::East);
+    REQUIRE(service.IsCapturingControl());
+    service.Shutdown();
+    CHECK_FALSE(service.IsCapturingControl());
+}
+
+TEST_CASE("Shutdown resets focus state so a subsequent Initialize accepts button input")
+{
+    SdlGamepadSubsystem subsystem;
+    REQUIRE(subsystem.initialized);
+    VirtualGamepad gamepad("MuMain shutdown focus reset test");
+    REQUIRE(gamepad.id != 0);
+    REQUIRE(gamepad.joystick != nullptr);
+
+    auto& service = GamepadService::Instance();
+    service.Shutdown();
+    REQUIRE(service.Initialize(GamepadSettings{}, Core::Haptics::HapticSettings{}));
+    service.OnFocusChanged(false);
+    service.Shutdown();
+
+    // Re-initialize without sending a new focus event; input must be accepted.
+    REQUIRE(service.Initialize(GamepadSettings{}, Core::Haptics::HapticSettings{}));
+    service.HandleEvent(GamepadButtonEvent(gamepad.id));
+    service.Update(InputContext::UserInterface, 10.0, 640.0f, 480.0f, true);
+
+    REQUIRE(SDL_SetJoystickVirtualButton(gamepad.joystick, SDL_GAMEPAD_BUTTON_SOUTH, true));
+    SDL_UpdateJoysticks();
+    const auto& frame        = service.Update(InputContext::UserInterface, 20.0, 640.0f, 480.0f, true);
+    const auto  confirmIndex = static_cast<std::size_t>(InputAction::Confirm);
+    CHECK(frame.actions[confirmIndex].down);
+    CHECK(frame.actions[confirmIndex].pressed);
+
+    service.Shutdown();
+}
