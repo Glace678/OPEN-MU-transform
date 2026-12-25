@@ -58,7 +58,7 @@ endif()
 # Registers each TEST_CASE inside the binary as its own CTest entry, so
 # failures point at the specific case in CI logs.
 function(mu_add_test)
-    cmake_parse_arguments(MAT "" "NAME" "SOURCES;LINK_LIBS" ${ARGN})
+    cmake_parse_arguments(MAT "" "NAME" "SOURCES;LINK_LIBS;PROPERTIES" ${ARGN})
     add_executable(${MAT_NAME} ${MAT_SOURCES})
     target_link_libraries(${MAT_NAME} PRIVATE mu_test_main ${MAT_LINK_LIBS})
     target_include_directories(${MAT_NAME} PRIVATE
@@ -68,7 +68,11 @@ function(mu_add_test)
     if(MSVC)
         target_compile_options(${MAT_NAME} PRIVATE /utf-8)
     endif()
-    doctest_discover_tests(${MAT_NAME})
+    if(MAT_PROPERTIES)
+        doctest_discover_tests(${MAT_NAME} PROPERTIES ${MAT_PROPERTIES})
+    else()
+        doctest_discover_tests(${MAT_NAME})
+    endif()
 endfunction()
 
 # Architectural dependency guard: only the two reviewed compatibility shims may depend upward.
@@ -108,6 +112,7 @@ add_subdirectory(effects)
 add_subdirectory(terrain)
 
 add_subdirectory(editor)
+add_subdirectory(audio)
 add_subdirectory(core)
 add_subdirectory(network)
 add_subdirectory(ui)
