@@ -1,4 +1,4 @@
-﻿// CharacterManager.cpp: implementation of the CCharacterManager class.
+// CharacterManager.cpp: implementation of the CCharacterManager class.
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <type_traits>
 
 namespace
@@ -272,6 +273,11 @@ BYTE CCharacterManager::GetStepClass(const CLASS_TYPE byClass)
 
 int CCharacterManager::GetEquipedBowType(CHARACTER* pChar)
 {
+    if (pChar == nullptr)
+    {
+        return BOWTYPE_NONE;
+    }
+
     if (IsBowModel(pChar->Weapon[1].Type))
     {
         return BOWTYPE_BOW;
@@ -285,6 +291,11 @@ int CCharacterManager::GetEquipedBowType(CHARACTER* pChar)
 
 int CCharacterManager::GetEquipedBowType()
 {
+    if (CharacterMachine == nullptr)
+    {
+        return BOWTYPE_NONE;
+    }
+
     const ITEM& left = CharacterMachine->Equipment[EQUIPMENT_WEAPON_LEFT];
     if (IsEquippedBowItem(left.Type))
     {
@@ -302,6 +313,11 @@ int CCharacterManager::GetEquipedBowType()
 
 int CCharacterManager::GetEquipedBowType(ITEM* pItem)
 {
+    if (pItem == nullptr)
+    {
+        return BOWTYPE_NONE;
+    }
+
     if (IsGeneralBowItem(pItem->Type))
     {
         return BOWTYPE_BOW;
@@ -316,6 +332,11 @@ int CCharacterManager::GetEquipedBowType(ITEM* pItem)
 
 int CCharacterManager::GetEquipedBowType_Skill()
 {
+    if (CharacterMachine == nullptr)
+    {
+        return BOWTYPE_NONE;
+    }
+
     const ITEM& left  = CharacterMachine->Equipment[EQUIPMENT_WEAPON_LEFT];
     const ITEM& right = CharacterMachine->Equipment[EQUIPMENT_WEAPON_RIGHT];
 
@@ -334,6 +355,11 @@ int CCharacterManager::GetEquipedBowType_Skill()
 
 bool CCharacterManager::IsEquipedWing()
 {
+    if (CharacterMachine == nullptr)
+    {
+        return false;
+    }
+
     const ITEM& equippedWing = CharacterMachine->Equipment[EQUIPMENT_WING];
     return IsWingType(equippedWing.Type);
 }
@@ -372,29 +398,37 @@ void CCharacterManager::GetMagicSkillDamage(int iType, int* piMinDamage, int* pi
     *piMinDamage = CharacterMachine->Character.MagicDamageMin + Damage;
     *piMaxDamage = CharacterMachine->Character.MagicDamageMax + Damage + Damage / 2;
 
-    Damage = 0;
-    g_csItemOption.PlusSpecial((WORD*)&Damage, AT_SET_OPTION_IMPROVE_MAGIC_POWER);
-    if (Damage != 0)
+    std::uint16_t magicPowerBonus = 0;
+    g_csItemOption.PlusSpecial(&magicPowerBonus, AT_SET_OPTION_IMPROVE_MAGIC_POWER);
+    if (magicPowerBonus != 0)
     {
-        float fratio = 1.f + (float)Damage / 100.f;
-        *piMinDamage *= fratio;
-        *piMaxDamage *= fratio;
+        const float magicDamageRatio = 1.f + static_cast<float>(magicPowerBonus) / 100.f;
+        *piMinDamage = static_cast<int>(static_cast<float>(*piMinDamage) * magicDamageRatio);
+        *piMaxDamage = static_cast<int>(static_cast<float>(*piMaxDamage) * magicDamageRatio);
     }
 
-    Damage = 0;
-    g_csItemOption.PlusMastery(&Damage, p->MasteryType);
-    g_csItemOption.PlusSpecial((WORD*)&Damage, AT_SET_OPTION_IMPROVE_SKILL_ATTACK);
-    *piMinDamage += Damage;
-    *piMaxDamage += Damage;
+    int masteryBonus = 0;
+    std::uint16_t skillAttackBonus = 0;
+    g_csItemOption.PlusMastery(&masteryBonus, p->MasteryType);
+    g_csItemOption.PlusSpecial(&skillAttackBonus, AT_SET_OPTION_IMPROVE_SKILL_ATTACK);
+    const int totalSkillBonus = masteryBonus + static_cast<int>(skillAttackBonus);
+    *piMinDamage += totalSkillBonus;
+    *piMaxDamage += totalSkillBonus;
 }
 
 void CCharacterManager::GetCurseSkillDamage(int iType, int* piMinDamage, int* piMaxDamage)
 {
-    if (!piMinDamage || !piMaxDamage || !CharacterMachine)
+    if (!piMinDamage || !piMaxDamage)
+    {
         return;
+    }
 
-    if (CLASS_SUMMONER != gCharacterManager.GetBaseClass(CharacterMachine->Character.Class))
+    if (!CharacterMachine || GetBaseClass(CharacterMachine->Character.Class) != CLASS_SUMMONER)
+    {
+        *piMinDamage = 0;
+        *piMaxDamage = 0;
         return;
+    }
 
     if (SkillAttribute && iType >= 0 && iType < MAX_SKILLS &&
         AT_SKILL_SUMMON_EXPLOSION <= iType && iType <= AT_SKILL_SUMMON_REQUIEM)
@@ -432,9 +466,11 @@ void CCharacterManager::GetSkillDamage(int iType, int* piMinDamage, int* piMaxDa
     *piMinDamage = Damage;
     *piMaxDamage = Damage + Damage / 2;
 
-    Damage = 0;
-    g_csItemOption.PlusMastery(&Damage, p->MasteryType);
-    g_csItemOption.PlusSpecial((WORD*)&Damage, AT_SET_OPTION_IMPROVE_SKILL_ATTACK);
-    *piMinDamage += Damage;
-    *piMaxDamage += Damage;
+    int masteryBonus = 0;
+    std::uint16_t skillAttackBonus = 0;
+    g_csItemOption.PlusMastery(&masteryBonus, p->MasteryType);
+    g_csItemOption.PlusSpecial(&skillAttackBonus, AT_SET_OPTION_IMPROVE_SKILL_ATTACK);
+    const int totalSkillBonus = masteryBonus + static_cast<int>(skillAttackBonus);
+    *piMinDamage += totalSkillBonus;
+    *piMaxDamage += totalSkillBonus;
 }
