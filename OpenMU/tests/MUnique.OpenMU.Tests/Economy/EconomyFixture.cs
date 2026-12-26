@@ -74,6 +74,8 @@ internal sealed class EconomyFixture
         internal int Overlaps;
         internal bool FailSave { get; set; }
         internal bool ThrowOnSave { get; set; }
+        internal bool FailDelete { get; set; }
+        internal bool ThrowOnDelete { get; set; }
         internal HashSet<object> Attached { get; } = new(ReferenceEqualityComparer.Instance);
 
         internal object? Invoke(MethodInfo method, object?[]? args)
@@ -145,6 +147,16 @@ internal sealed class EconomyFixture
                 }
 
                 if (method.Name == "SaveChangesAsync" && this.FailSave)
+                {
+                    return false;
+                }
+
+                if (method.Name == "DeleteAsync" && this.ThrowOnDelete)
+                {
+                    throw new InvalidOperationException("Injected delete failure.");
+                }
+
+                if (method.Name == "DeleteAsync" && this.FailDelete)
                 {
                     return false;
                 }
