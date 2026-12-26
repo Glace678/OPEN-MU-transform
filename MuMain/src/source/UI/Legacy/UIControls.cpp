@@ -18,6 +18,7 @@ extern DWORD g_dwKeyFocusUIID;
 #include "Core/Text/TextLineWrap.h"
 #include "GameLogic/Items/CComGem.h"
 #include "UIControls.h"
+#include "UI/Legacy/TextInputComposition.h"
 #include "UIWindows.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Render/Textures/ZzzTexture.h"
@@ -243,10 +244,13 @@ void CUITextInputBox::GiveFocus(BOOL SelectText, bool requestKeyboard)
     if (m_bLock || m_iState == UISTATE_HIDE || m_iState == UISTATE_DISABLE)
         return;
 
+    if (s_pFocusedPortable != nullptr && s_pFocusedPortable != this)
+        UI::TextInputComposition::ClearPreedit(s_pFocusedPortable->m_composition);
+
     s_pFocusedPortable    = this;
     s_bTextInputRequested = requestKeyboard;
     g_dwKeyFocusUIID      = GetUIID();
-    m_composition.clear();
+    UI::TextInputComposition::ClearPreedit(m_composition);
     m_caretTimer.ResetTimer();
 
     const int iLength = static_cast<int>(m_portableText.length());
@@ -273,6 +277,7 @@ void CUITextInputBox::ReleaseFocus()
     s_bTextInputRequested = false;
     if (s_pFocusedPortable != nullptr)
     {
+        UI::TextInputComposition::ClearPreedit(s_pFocusedPortable->m_composition);
         if (g_dwKeyFocusUIID == s_pFocusedPortable->GetUIID())
         {
             g_dwKeyFocusUIID = 0;
@@ -571,8 +576,8 @@ std::wstring CUITextInputBox::GetSelectedText() const
 
 void CUITextInputBox::OnTextEditing(const wchar_t* pszText)
 {
-    // IME preedit: stored for display only, never committed to the buffer.
-    m_composition = (pszText != nullptr) ? std::wstring(pszText) : std::wstring();
+    // IME preedit: stored for display only, bounded and never committed to the buffer.
+    UI::TextInputComposition::SetPreedit(m_composition, pszText);
     m_caretTimer.ResetTimer();
 }
 
@@ -633,6 +638,17 @@ void CUITextInputBox::OnTextInput(const wchar_t* pszText)
 
 void CUITextInputBox::OnEditKey(int iVirtualKey, bool bCtrl, bool bShift)
 {
+    // While IME preedit is active, let the IME own navigation/erase/submit keys;
+    // only Escape cancels the active preedit cleanly.
+    const auto preeditAction =
+        UI::TextInputComposition::GuardEditKey(m_composition, iVirtualKey, VK_ESCAPE);
+    if (preeditAction != UI::TextInputComposition::PreeditKeyAction::PassThrough)
+    {
+        if (preeditAction == UI::TextInputComposition::PreeditKeyAction::CancelPreedit)
+            m_caretTimer.ResetTimer();
+        return;
+    }
+
     m_caretTimer.ResetTimer();
 
     switch (iVirtualKey)
