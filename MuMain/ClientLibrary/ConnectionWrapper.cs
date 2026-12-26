@@ -534,11 +534,17 @@ public sealed class ConnectionWrapper : IDisposable
     {
         private byte[]? _buffer;
         private int _written;
+        private int _reservedEnd;
+
+        public ReadOnlySpan<byte> WrittenBuffer =>
+            this._buffer is null ? ReadOnlySpan<byte>.Empty : this._buffer.AsSpan(0, this._reservedEnd);
 
         public byte[]? DetachBuffer()
         {
             var detached = this._buffer;
             this._buffer = null;
+            this._written = 0;
+            this._reservedEnd = 0;
             return detached;
         }
 
@@ -548,10 +554,22 @@ public sealed class ConnectionWrapper : IDisposable
             {
                 ArrayPool<byte>.Shared.Return(this._buffer);
                 this._buffer = null;
+                this._written = 0;
+                this._reservedEnd = 0;
             }
         }
 
-        public override void Advance(int bytes) => this._written += bytes;
+        public override void Advance(int bytes)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(bytes);
+            if (this._buffer is null || bytes > this._buffer.Length - this._written)
+            {
+                throw new ArgumentOutOfRangeException(nameof(bytes), bytes, "Advance exceeds available buffer capacity.");
+            }
+
+            this._written += bytes;
+            this._reservedEnd = Math.Max(this._reservedEnd, this._written);
+        }
 
         public override void CancelPendingFlush()
         {
@@ -566,34 +584,54 @@ public sealed class ConnectionWrapper : IDisposable
 
         public override Memory<byte> GetMemory(int sizeHint = 0)
         {
-            this.EnsureCapacity(sizeHint);
-            return this._buffer.AsMemory(this._written);
+            var buffer = this.EnsureCapacity(sizeHint);
+            var memory = buffer.AsMemory(this._written);
+            var cleared = ClearSpan(memory.Span, sizeHint);
+            this._reservedEnd = Math.Max(this._reservedEnd, this._written + cleared);
+            return memory;
         }
 
         public override Span<byte> GetSpan(int sizeHint = 0)
         {
-            this.EnsureCapacity(sizeHint);
-            return this._buffer.AsSpan(this._written);
+            var buffer = this.EnsureCapacity(sizeHint);
+            var span = buffer.AsSpan(this._written);
+            var cleared = ClearSpan(span, sizeHint);
+            this._reservedEnd = Math.Max(this._reservedEnd, this._written + cleared);
+            return span;
         }
 
-        private void EnsureCapacity(int sizeHint)
+        private static int ClearSpan(Span<byte> span, int sizeHint)
         {
+            if (sizeHint > 0)
+            {
+                span[..sizeHint].Clear();
+                return sizeHint;
+            }
+
+            span.Clear();
+            return span.Length;
+        }
+
+        private byte[] EnsureCapacity(int sizeHint)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(sizeHint);
             var required = Math.Max(sizeHint, 1);
             if (this._buffer is null)
             {
                 this._buffer = ArrayPool<byte>.Shared.Rent(required);
-                return;
+                return this._buffer;
             }
 
             if (this._buffer.Length - this._written >= required)
             {
-                return;
+                return this._buffer;
             }
 
             var grown = ArrayPool<byte>.Shared.Rent(Math.Max(this._buffer.Length * 2, this._written + required));
             this._buffer.AsSpan(0, this._written).CopyTo(grown);
             ArrayPool<byte>.Shared.Return(this._buffer);
             this._buffer = grown;
+            return grown;
         }
     }
 }
