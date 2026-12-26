@@ -151,39 +151,15 @@ public sealed class ModelCluster
                 : x.Route.Matches(t))
                 .OrderByDescending(x=>x.Route.Roles.Contains(t.Speaker,StringComparer.Ordinal))
                 .ThenByDescending(x=>x.Route.Roles.Contains(t.Role,StringComparer.Ordinal)).Take(2);
-            foreach (var e in choices)
+            foreach (var entry in choices)
             {
-                last=e; var route=e.Route; var circuit=e.Breaker;
+                last = entry;
                 ct.ThrowIfCancellationRequested();
-                if (Volatile.Read(ref circuit.OpenUntil)>this._time.GetUtcNow().ToUnixTimeMilliseconds() ||
-                    !await circuit.Slots.WaitAsync(0,ct).ConfigureAwait(false)) continue;
-                try
+                var reply = await this.InvokeRouteAsync(entry, w, v, t, input, ct).ConfigureAwait(false);
+                if (reply != null)
                 {
-                    var p=PromptBook.Build(w,v,t,input,route.Window,route.PrefixProfile,route.PrefixMinimumTokens);
-                    if (p == null) continue;
-                    using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    timeout.CancelAfter(route.TimeoutMs);
-                    e.Stats.Request(p.Hash);
-                    PrefixSize.Record(System.Text.Encoding.UTF8.GetByteCount(p.Prefix),
-                        new KeyValuePair<string, object?>("tier", p.Tier));
-                    var a=await this._transport.InvokeAsync(route,p,timeout.Token).ConfigureAwait(false);
-                    e.Stats.Response(a.Input,a.Cached);
-                    Input.Add(a.Input,new KeyValuePair<string,object?>("route",route.Name));
-                    Cached.Add(a.Cached,new KeyValuePair<string,object?>("route",route.Name));
-                    var ans = ParseReply(w, v, t, a.Text, p.Facts);
-                    if (ans == null) throw new InvalidDataException("Invalid structured output.");
-                    Interlocked.Exchange(ref circuit.Failures,0);
-                    return ans;
+                    return reply;
                 }
-                catch (Exception ex) when (!ct.IsCancellationRequested
-                    && ex is HttpRequestException or IOException or InvalidDataException or JsonException
-                        or OperationCanceledException or InvalidOperationException
-                        or ArgumentException or FormatException)
-                {
-                    if (Interlocked.Increment(ref circuit.Failures)>=2) Interlocked.Exchange(ref circuit.OpenUntil,
-                        this._time.GetUtcNow().AddSeconds(30).ToUnixTimeMilliseconds());
-                }
-                finally { circuit.Slots.Release(); }
             }
         }
         finally { Capacity.Release(); }
@@ -192,19 +168,177 @@ public sealed class ModelCluster
         return null;
     }
 
+    private async Task<Reply?> InvokeRouteAsync(
+        Entry entry, WorldChronicle w, StoryView v, StoryTurn t, string input, CancellationToken ct)
+    {
+        var route = entry.Route;
+        var circuit = entry.Breaker;
+        if (!await circuit.Slots.WaitAsync(0, ct).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        if (!circuit.TryEnter(this._time.GetUtcNow().ToUnixTimeMilliseconds(), out var lease))
+        {
+            circuit.Slots.Release();
+            return null;
+        }
+
+        var settled = false;
+        try
+        {
+            var prompt = PromptBook.Build(w, v, t, input, route.Window, route.PrefixProfile, route.PrefixMinimumTokens);
+            if (prompt == null)
+            {
+                circuit.ReleaseUnusedProbe(lease);
+                settled = true;
+                return null;
+            }
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(route.TimeoutMs);
+            entry.Stats.Request(prompt.Hash);
+            PrefixSize.Record(System.Text.Encoding.UTF8.GetByteCount(prompt.Prefix),
+                new KeyValuePair<string, object?>("tier", prompt.Tier));
+            var answer = await this._transport.InvokeAsync(route, prompt, timeout.Token).ConfigureAwait(false);
+            entry.Stats.Response(answer.Input, answer.Cached);
+            Input.Add(answer.Input, new KeyValuePair<string, object?>("route", route.Name));
+            Cached.Add(answer.Cached, new KeyValuePair<string, object?>("route", route.Name));
+            var parsed = ParseReply(w, v, t, answer.Text, prompt.Facts);
+            if (parsed == null)
+            {
+                throw new InvalidDataException("Invalid structured output.");
+            }
+
+            circuit.RecordSuccess(lease);
+            settled = true;
+            return parsed;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && IsTransientFailure(ex))
+        {
+            circuit.RecordFailure(lease, this._time.GetUtcNow().ToUnixTimeMilliseconds());
+            settled = true;
+            return null;
+        }
+        finally
+        {
+            if (lease.IsProbe && !settled)
+            {
+                circuit.RecordFailure(lease, this._time.GetUtcNow().ToUnixTimeMilliseconds());
+            }
+
+            circuit.Slots.Release();
+        }
+    }
+
+    private static bool IsTransientFailure(Exception ex) =>
+        ex is HttpRequestException or IOException or InvalidDataException or JsonException
+            or OperationCanceledException or InvalidOperationException
+            or ArgumentException or FormatException;
+
     private static bool SameRoute(ModelRoute a,ModelRoute b) => a.Api==b.Api && a.Endpoint==b.Endpoint
         && a.Model==b.Model && a.SecretEnv==b.SecretEnv &&
         a.TimeoutMs==b.TimeoutMs && a.Window==b.Window && a.Cache==b.Cache && a.PrefixProfile==b.PrefixProfile
         && a.PrefixMinimumTokens==b.PrefixMinimumTokens;
 
+    private enum CircuitState
+    {
+        Closed,
+        Open,
+        HalfOpen,
+    }
+
+    private readonly record struct CircuitLease(long Epoch, bool IsProbe);
     private sealed record Reply(SpeechEnvelope? Speech,BlueprintPatch? Blueprint);
     private sealed record Entry(ModelRoute Route,Circuit Breaker,RouteStats Stats);
     private sealed class CounterBox { internal long Value; }
     private sealed class Circuit
     {
-        internal readonly SemaphoreSlim Slots=new(4);
-        internal int Failures;
-        internal long OpenUntil;
+        private const int FailureThreshold = 2;
+        private const long CooldownMs = 30_000;
+        internal readonly SemaphoreSlim Slots = new(4);
+        private readonly object _gate = new();
+        private CircuitState _state = CircuitState.Closed;
+        private int _failures;
+        private long _openUntilMs;
+        private long _epoch;
+
+        internal bool TryEnter(long nowMs, out CircuitLease lease)
+        {
+            lock (this._gate)
+            {
+                if (this._state == CircuitState.Closed)
+                {
+                    lease = new(this._epoch, false);
+                    return true;
+                }
+
+                if (this._state == CircuitState.Open && nowMs >= this._openUntilMs)
+                {
+                    this._state = CircuitState.HalfOpen;
+                    this._epoch++;
+                    lease = new(this._epoch, true);
+                    return true;
+                }
+
+                lease = default;
+                return false;
+            }
+        }
+
+        internal void RecordSuccess(CircuitLease lease)
+        {
+            lock (this._gate)
+            {
+                if (lease.Epoch != this._epoch)
+                {
+                    return;
+                }
+
+                this._state = CircuitState.Closed;
+                this._failures = 0;
+                this._openUntilMs = 0;
+                this._epoch++;
+            }
+        }
+
+        internal void RecordFailure(CircuitLease lease, long nowMs)
+        {
+            lock (this._gate)
+            {
+                if (lease.Epoch != this._epoch)
+                {
+                    return;
+                }
+
+                if (lease.IsProbe)
+                {
+                    this._state = CircuitState.Open;
+                    this._failures = FailureThreshold;
+                    this._openUntilMs = nowMs + CooldownMs;
+                    this._epoch++;
+                    return;
+                }
+
+                this._failures++;
+                if (this._failures >= FailureThreshold)
+                {
+                    this._state = CircuitState.Open;
+                    this._openUntilMs = nowMs + CooldownMs;
+                }
+            }
+        }
+
+        internal void ReleaseUnusedProbe(CircuitLease lease)
+        {
+            lock (this._gate)
+            {
+                if (lease.IsProbe && lease.Epoch == this._epoch && this._state == CircuitState.HalfOpen)
+                {
+                    this._state = CircuitState.Open;
+                }
+            }
+        }
     }
 
     private sealed class RouteStats
