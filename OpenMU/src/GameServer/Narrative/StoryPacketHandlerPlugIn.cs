@@ -103,66 +103,209 @@ internal sealed class StoryPacketHandlerPlugIn : IPacketHandlerPlugIn
     internal static ValueTask QueueTurn(RemotePlayer p,StorySession s,string root,string world,bool founder,uint id,
         string command,CancellationTokenSource job,bool cue)
     {
-        var view=StoryCapture.Snapshot(p,s,founder);
-        if (command.StartsWith("talk ",StringComparison.OrdinalIgnoreCase) && s.Online && view.Speakers.Any(x
-            =>x.Companion))
-            view=view with { PermitInterjection=s.MayInterject() };
-        var scope=s.Scope; var slot=s.Slot; var online=s.Online; var map=p.CurrentMap; var panel=s.NativePanel;
-        ValueTask<bool> Authorized() => p.RunPersistenceExclusiveAsync(() => ValueTask.FromResult(
-            !job.IsCancellationRequested &&
-            p.Connection is { Connected:true } && p.SelectedCharacter?.Id==view.Character && p.CurrentMap==map
-                && s.Enabled && s.Scope==scope && s.Slot==slot &&
-            StoryCapture.World(p,scope,slot,out var mustDirect)==world && mustDirect==view.CanDirect),job.Token);
-
-        if (!StoryHost.TryQueue(async () =>
+        var view = StoryCapture.Snapshot(p, s, founder);
+        if (command.StartsWith("talk ", StringComparison.OrdinalIgnoreCase)
+            && s.Online
+            && view.Speakers.Any(x => x.Companion))
         {
-            try
-            {
-                var result=await StoryHost.RunAsync(root,world,view,command,online,Authorized,job.Token).ConfigureAwait(
-                    false);
-                if (!await Authorized().ConfigureAwait(false)) return;
-                var reply=result.Performance;
-                if (result.AwardedSeals > 0)
-                {
-                    await p.RunPersistenceExclusiveAsync(async () =>
-                    {
-                        var level = Math.Clamp((int)(p.Attributes?[MUnique.OpenMU.GameLogic.Attributes.Stats.Level]
-                            ?? 1f), 1, 400);
-                        var zen = (int)Math.Clamp(level * 250L, 500L, 50_000L) * result.AwardedSeals;
-                        if (TryGrantStoryMoney(p, zen))
-                            await p.InvokeViewPlugInAsync<MUnique.OpenMU.GameLogic.Views.Inventory.IUpdateMoneyPlugIn>(v
-                                => v.UpdateMoneyAsync()).ConfigureAwait(false);
-                        if (p.Attributes != null)
-                            await p.AddExperienceAsync((int)Math.Clamp(level * 120L, 200L,
-                                25_000L) * result.AwardedSeals, null).ConfigureAwait(false);
-                    }, job.Token).ConfigureAwait(false);
-                }
-                if (reply.PublicPerformance)
-                    await StoryStage.DeliverAsync(p,view,world,StoryDirector.Split(command).Args,reply.Text,job.Token)
-                        .ConfigureAwait(false);
-                else if (reply.Act is "escort" or "hold")
-                    await p.RunPersistenceExclusiveAsync(() => { StoryHost.SignalCompanion(p,view,
-                        reply.Act); return ValueTask.CompletedTask; },job.Token).ConfigureAwait(false);
-                await StoryHost.SendAsync(p,id,reply.Text,job.Token,cue,panel ? reply.Panel : null).ConfigureAwait(
-                    false);
-                if (result.Background is { } work && s.Online)
-                    await StoryHost.ReflectAsync(work,Authorized,job.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (job.IsCancellationRequested) { }
-            catch (Exception ex)
-            {
-                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(p.Logger,
-                    "Narrative request failed ({ErrorType}).",ex.GetType().Name);
-                if (!cue && !job.IsCancellationRequested) await StoryHost.SendAsync(p,id,view.Locale.Text("host.error"),
-                    job.Token).ConfigureAwait(false);
-            }
-            finally { s.Finish(job); }
-        }))
+            view = view with { PermitInterjection = s.MayInterject() };
+        }
+
+        var context = new TurnContext(
+            p,
+            s,
+            root,
+            world,
+            view,
+            s.Scope,
+            s.Slot,
+            p.CurrentMap,
+            s.Online,
+            s.NativePanel,
+            id,
+            command,
+            job,
+            cue);
+        if (!StoryHost.TryQueue(() => ExecuteTurnAsync(context)))
         {
             s.Finish(job);
-            return cue ? ValueTask.CompletedTask : StoryHost.SendAsync(p,id,view.Locale.Text("host.busy"));
+            return cue ? ValueTask.CompletedTask : StoryHost.SendAsync(p, id, view.Locale.Text("host.busy"));
         }
 
         return ValueTask.CompletedTask;
     }
+
+    private static async Task ExecuteTurnAsync(TurnContext context)
+    {
+        try
+        {
+            var result = await StoryHost.RunAsync(
+                context.Root,
+                context.World,
+                context.View,
+                context.Command,
+                context.Online,
+                () => AuthorizedAsync(context),
+                context.Job.Token).ConfigureAwait(false);
+            if (!await SettleAndAuthorizeAsync(context, result).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            await DeliverTurnAsync(context, result).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (context.Job.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(
+                context.Player.Logger,
+                "Narrative request failed ({ErrorType}).",
+                ex.GetType().Name);
+            if (!context.Cue && !context.Job.IsCancellationRequested)
+            {
+                await StoryHost.SendAsync(
+                    context.Player,
+                    context.RequestId,
+                    context.View.Locale.Text("host.error"),
+                    context.Job.Token).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            context.Session.Finish(context.Job);
+        }
+    }
+
+    private static async ValueTask<bool> SettleAndAuthorizeAsync(TurnContext context, StoryHost.Result result)
+    {
+        if (result.PendingRewardSeals <= 0)
+        {
+            return await AuthorizedAsync(context).ConfigureAwait(false);
+        }
+
+        var status = await StoryHost.SettlePendingRewardsAsync(
+            context.Root,
+            context.World,
+            context.View.Character,
+            result.Edition,
+            result.Revision,
+            seals => TryGrantRewardsAuthorizedAsync(context, seals),
+            context.Job.Token).ConfigureAwait(false);
+        if (status == StoryHost.SettlementStatus.Unauthorized)
+        {
+            return false;
+        }
+
+        return status == StoryHost.SettlementStatus.Paid
+            || await AuthorizedAsync(context).ConfigureAwait(false);
+    }
+
+    private static async Task DeliverTurnAsync(TurnContext context, StoryHost.Result result)
+    {
+        var reply = result.Performance;
+        if (reply.PublicPerformance)
+        {
+            await StoryStage.DeliverAsync(
+                context.Player,
+                context.View,
+                context.World,
+                StoryDirector.Split(context.Command).Args,
+                reply.Text,
+                context.Job.Token).ConfigureAwait(false);
+        }
+        else if (reply.Act is "escort" or "hold")
+        {
+            await context.Player.RunPersistenceExclusiveAsync(() =>
+            {
+                StoryHost.SignalCompanion(context.Player, context.View, reply.Act);
+                return ValueTask.CompletedTask;
+            }, context.Job.Token).ConfigureAwait(false);
+        }
+
+        await StoryHost.SendAsync(
+            context.Player,
+            context.RequestId,
+            reply.Text,
+            context.Job.Token,
+            context.Cue,
+            context.NativePanel ? reply.Panel : null).ConfigureAwait(false);
+        if (result.Background is { } work && context.Session.Online)
+        {
+            await StoryHost.ReflectAsync(work, () => AuthorizedAsync(context), context.Job.Token)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private static bool IsTurnAuthorized(TurnContext context)
+    {
+        var player = context.Player;
+        var session = context.Session;
+        return !context.Job.IsCancellationRequested
+            && player.Connection is { Connected: true }
+            && player.SelectedCharacter?.Id == context.View.Character
+            && player.CurrentMap == context.Map
+            && session.Enabled
+            && session.Scope == context.Scope
+            && session.Slot == context.Slot
+            && StoryCapture.World(player, context.Scope, context.Slot, out var mustDirect) == context.World
+            && mustDirect == context.View.CanDirect;
+    }
+
+    private static ValueTask<bool> AuthorizedAsync(TurnContext context)
+        => context.Player.RunPersistenceExclusiveAsync(
+            () => ValueTask.FromResult(IsTurnAuthorized(context)),
+            context.Job.Token);
+
+    private static ValueTask<bool> TryGrantRewardsAuthorizedAsync(TurnContext context, int seals)
+    {
+        if (seals <= 0)
+        {
+            return ValueTask.FromResult(false);
+        }
+
+        return context.Player.RunPersistenceExclusiveAsync(async () =>
+        {
+            if (!IsTurnAuthorized(context))
+            {
+                return false;
+            }
+
+            await GrantRewardsAsync(context.Player, seals).ConfigureAwait(false);
+            return true;
+        }, context.Job.Token);
+    }
+
+    private static async ValueTask GrantRewardsAsync(RemotePlayer player, int seals)
+    {
+        var rawLevel = (int)(player.Attributes?[MUnique.OpenMU.GameLogic.Attributes.Stats.Level] ?? 1f);
+        var level = Math.Clamp(rawLevel, 1, 400);
+        var zen = (int)Math.Clamp(level * 250L, 500L, 50_000L) * seals;
+        if (TryGrantStoryMoney(player, zen))
+        {
+            await player.InvokeViewPlugInAsync<MUnique.OpenMU.GameLogic.Views.Inventory.IUpdateMoneyPlugIn>(
+                v => v.UpdateMoneyAsync()).ConfigureAwait(false);
+        }
+
+        if (player.Attributes != null)
+        {
+            var experience = (int)Math.Clamp(level * 120L, 200L, 25_000L) * seals;
+            await player.AddExperienceAsync(experience, null).ConfigureAwait(false);
+        }
+    }
+
+    private sealed record TurnContext(
+        RemotePlayer Player,
+        StorySession Session,
+        string Root,
+        string World,
+        StoryView View,
+        string Scope,
+        int Slot,
+        GameMap? Map,
+        bool Online,
+        bool NativePanel,
+        uint RequestId,
+        string Command,
+        CancellationTokenSource Job,
+        bool Cue);
 }

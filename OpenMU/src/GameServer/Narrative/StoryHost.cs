@@ -53,78 +53,213 @@ internal static class StoryHost
         return string.Join("\n\n",rows);
     }
 
-    internal sealed record Result(ModelCluster.Performance Performance,Reflection? Background = null,int AwardedSeals =
-        0);
+    internal enum SettlementStatus
+    {
+        Skipped,
+        Paid,
+        Unauthorized,
+    }
+
+    internal static Func<ModelCluster, WorldChronicle, StoryView, StoryTurn, string, string, bool,
+        CancellationToken, Task<ModelCluster.Performance>>? RenderTurnOverride { get; set; }
+
+    internal sealed record Result(
+        ModelCluster.Performance Performance,
+        Reflection? Background = null,
+        int PendingRewardSeals = 0,
+        int Edition = 0,
+        long Revision = 0);
+
     internal sealed record Reflection(ChronicleStore Store,string Key,int Edition,WorldChronicle View,StoryView Viewer,
         ModelCluster Models,WitnessNetwork.DigestTarget Target);
 
     internal static async Task<Result> RunAsync(string root,string key,StoryView v,string command,bool online,
         Func<ValueTask<bool>> authorized,CancellationToken ct)
     {
-        var store=new ChronicleStore(root); var l=v.Locale; var (verb,args)=StoryDirector.Split(command);
+        var store = new ChronicleStore(root);
+        var (verb, args) = StoryDirector.Split(command);
         if (online) Registry.Check(Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_MODELS"));
-        var models=Registry.Current.Cluster;
-        var bot=v.Speakers.FirstOrDefault(s=>s.Companion);
-        if (v.PermitInterjection && (!online || bot==null || !models.HasDedicatedCompanion(bot.Key))) v=
-            v with { PermitInterjection=false };
-        var prepared=await store.UpdateAsync(key,async current =>
+        var models = Registry.Current.Cluster;
+        var bot = v.Speakers.FirstOrDefault(s => s.Companion);
+        if (v.PermitInterjection && (!online || bot == null || !models.HasDedicatedCompanion(bot.Key)))
         {
-            if (!await authorized().ConfigureAwait(false)) return Notice(l.Text("host.expired"));
-            if (current==null && !v.CanDirect) return Notice(l.Text("host.unfounded"));
-            if (current!=null && verb=="new") return Notice(l.Text("host.slotExists"));
-            var world=current ?? new WorldChronicle();
-            var beforeSeals=world.Heroes.TryGetValue(v.Character,out var preArc) ? preArc.Seals : 0;
-            var turn=StoryDirector.Step(world,v,verb=="new" ? "start" : command);
-            var copy=new WorldChronicle { Edition=world.Edition,Genre=world.Genre,GenreName=world.GenreName,Lore=
-                world.Lore,Blueprint=world.Blueprint };
-            var offer=world.Heroes.TryGetValue(v.Character,out var arc) ? arc.OfferKey : Guid.Empty;
-            var awarded=Math.Max(0,(arc?.Seals ?? 0)-beforeSeals);
-            return new ChronicleStore.Change<Prepared>(new(copy,turn,offer,awarded),world);
-        },ct).ConfigureAwait(false);
-        var t=prepared.Turn;
-        if (!t.Generate || prepared.World is not { } snapshot) return new(new(t.Text,Panel:t.Panel),
-            AwardedSeals:prepared.AwardedSeals);
+            v = v with { PermitInterjection = false };
+        }
 
-        var localAct=t.Role=="companion" && !t.PublicScene && args.ToLowerInvariant() is "escort" or "hold"
+        var prepared = await PrepareTurnAsync(store, key, v, verb, command, authorized, ct).ConfigureAwait(false);
+        var t = prepared.Turn;
+        if (!t.Generate || prepared.World is not { } snapshot)
+        {
+            return new(
+                new(t.Text, Panel: t.Panel),
+                PendingRewardSeals: prepared.PendingRewardSeals,
+                Edition: prepared.Edition,
+                Revision: prepared.Revision);
+        }
+
+        var localAct = t.Role == "companion" && !t.PublicScene && args.ToLowerInvariant() is "escort" or "hold"
             ? args.ToLowerInvariant() : "say";
-        var reply = await RenderTurnAsync(models, snapshot, v, t, args, localAct, online, ct).ConfigureAwait(false);
-        if (verb=="perform") reply=reply with { Act="say",PublicPerformance=true };
-        if (!online && verb is not ("talk" or "companion")) return new(reply,AwardedSeals:prepared.AwardedSeals);
-        var verify=await store.UpdateAsync(key,async current =>
+        var renderer = RenderTurnOverride ?? RenderTurnAsync;
+        var reply = await renderer(models, snapshot, v, t, args, localAct, online, ct).ConfigureAwait(false);
+        if (verb == "perform") reply = reply with { Act = "say", PublicPerformance = true };
+        if (!online && verb is not ("talk" or "companion"))
         {
-            if (current?.Edition!=snapshot.Edition || !await authorized().ConfigureAwait(false))
-                return new ChronicleStore.Change<Checked>(new(new(l.Text("host.changed")),null));
-            bool dirty=false;
-            WitnessNetwork.DigestTarget? digest=t.Digest;
-            if (reply.Blueprint is { } patch && t.MakeBlueprint && v.CanDirect)
-            {
-                current.Blueprint=current.EnsureBlueprint() with { Generated=patch };
-                current.Witnesses.PublishSeeds(v,patch,current.Edition,current.Genre.CourierMinutes);
-                reply=reply with { Panel=StoryDirector.Panel(current,v,current.Heroes[v.Character]) };
-                dirty=true;
-            }
-            if (verb=="commission" && current.Heroes.TryGetValue(v.Character,out var a) && a.Assignment==null &&
-                a.OfferKey==prepared.Offer && reply.Proposal is { } option && QuestBoard.CanOffer(option,a,v))
-            {
-                a.Offer=option;
-                reply=reply with { Text=reply.Text+"\n\n"+l.Text("quest.change",QuestBoard.Describe(option,l)) };
-                dirty=true;
-            }
-            if (verb is "talk" or "companion" && (verb=="talk" || localAct=="say") && v.Speakers.FirstOrDefault(s
-                =>s.Key==t.Speaker) is { } npc)
-            {
-                var personal=reply.PrivateLine ?? t.Text.Split('\n')[0];
-                var after=current.Witnesses.WriteLetter(v,npc,personal,true);
-                digest ??= after;
-                dirty=true;
-            }
-            return new ChronicleStore.Change<Checked>(new(reply,digest),dirty ? current : null);
-        },ct).ConfigureAwait(false);
-        return new(verify.Reply,online && verify.Digest is { } target ? new(store,key,snapshot.Edition,snapshot,v,
-            models,target) : null,prepared.AwardedSeals);
+            return new(
+                reply,
+                PendingRewardSeals: prepared.PendingRewardSeals,
+                Edition: prepared.Edition,
+                Revision: prepared.Revision);
+        }
 
-        static ChronicleStore.Change<Prepared> Notice(string text) => new(new(null,new("notice","ledger",text,[]),
-            Guid.Empty,0));
+        var verify = await VerifyTurnAsync(store, key, snapshot, v, t, prepared, verb, localAct, reply, authorized, ct)
+            .ConfigureAwait(false);
+        var background = online && verify.Digest is { } target
+            ? new Reflection(store, key, snapshot.Edition, snapshot, v, models, target)
+            : null;
+        return new(verify.Reply, background, verify.PendingRewardSeals, snapshot.Edition, verify.Revision);
+    }
+
+    internal static Task<SettlementStatus> SettlePendingRewardsAsync(
+        string root,
+        string key,
+        Guid characterId,
+        int expectedEdition,
+        long expectedRevision,
+        Func<int, ValueTask<bool>> payAuthorizedAsync,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var store = new ChronicleStore(root);
+        // Once player persistence grants Zen/XP, commit the seal decrement without aborting on turn cancellation.
+        return store.UpdateAsync(key, async current =>
+        {
+            if (current is null
+                || current.Edition != expectedEdition
+                || current.Revision != expectedRevision
+                || !current.Heroes.TryGetValue(characterId, out var arc)
+                || arc.PendingRewardSeals <= 0)
+            {
+                return new ChronicleStore.Change<SettlementStatus>(SettlementStatus.Skipped);
+            }
+
+            var claimableSeals = arc.PendingRewardSeals;
+            if (!await payAuthorizedAsync(claimableSeals).ConfigureAwait(false))
+            {
+                return new ChronicleStore.Change<SettlementStatus>(SettlementStatus.Unauthorized);
+            }
+
+            arc.PendingRewardSeals = Math.Max(0, arc.PendingRewardSeals - claimableSeals);
+            return new ChronicleStore.Change<SettlementStatus>(SettlementStatus.Paid, current);
+        }, CancellationToken.None);
+    }
+
+    private static Task<Prepared> PrepareTurnAsync(
+        ChronicleStore store,
+        string key,
+        StoryView view,
+        string verb,
+        string command,
+        Func<ValueTask<bool>> authorized,
+        CancellationToken ct)
+    {
+        var locale = view.Locale;
+        return store.UpdateAsync(key, async current =>
+        {
+            if (!await authorized().ConfigureAwait(false)) return Notice(locale.Text("host.expired"));
+            if (current == null && !view.CanDirect) return Notice(locale.Text("host.unfounded"));
+            if (current != null && verb == "new") return Notice(locale.Text("host.slotExists"));
+            var world = current ?? new WorldChronicle();
+            var beforeSeals = world.Heroes.TryGetValue(view.Character, out var preArc) ? preArc.Seals : 0;
+            var turn = StoryDirector.Step(world, view, verb == "new" ? "start" : command);
+            var copy = new WorldChronicle
+            {
+                Edition = world.Edition,
+                Genre = world.Genre,
+                GenreName = world.GenreName,
+                Lore = world.Lore,
+                Blueprint = world.Blueprint,
+            };
+            var hasArc = world.Heroes.TryGetValue(view.Character, out var arc);
+            var offer = hasArc ? arc!.OfferKey : Guid.Empty;
+            var awardedSeals = Math.Max(0, (arc?.Seals ?? 0) - beforeSeals);
+            if (hasArc && awardedSeals > 0)
+            {
+                arc!.PendingRewardSeals += awardedSeals;
+            }
+
+            var pendingSeals = hasArc ? Math.Max(0, arc!.PendingRewardSeals) : 0;
+            var nextRevision = checked((current?.Revision ?? 0) + 1);
+            return new ChronicleStore.Change<Prepared>(
+                new(copy, turn, offer, pendingSeals, world.Edition, nextRevision),
+                world);
+        }, ct);
+
+        static ChronicleStore.Change<Prepared> Notice(string text)
+            => new(new(null, new("notice", "ledger", text, []), Guid.Empty, 0, 0, 0));
+    }
+
+    private static Task<Checked> VerifyTurnAsync(
+        ChronicleStore store,
+        string key,
+        WorldChronicle snapshot,
+        StoryView view,
+        StoryTurn turn,
+        Prepared prepared,
+        string verb,
+        string localAct,
+        ModelCluster.Performance reply,
+        Func<ValueTask<bool>> authorized,
+        CancellationToken ct)
+    {
+        var locale = view.Locale;
+        return store.UpdateAsync(key, async current =>
+        {
+            if (current?.Edition != snapshot.Edition || !await authorized().ConfigureAwait(false))
+            {
+                return new ChronicleStore.Change<Checked>(new(new(locale.Text("host.changed")), null, 0, 0));
+            }
+
+            var dirty = false;
+            WitnessNetwork.DigestTarget? digest = turn.Digest;
+            if (reply.Blueprint is { } patch && turn.MakeBlueprint && view.CanDirect)
+            {
+                current.Blueprint = current.EnsureBlueprint() with { Generated = patch };
+                current.Witnesses.PublishSeeds(view, patch, current.Edition, current.Genre.CourierMinutes);
+                reply = reply with { Panel = StoryDirector.Panel(current, view, current.Heroes[view.Character]) };
+                dirty = true;
+            }
+
+            if (verb == "commission"
+                && current.Heroes.TryGetValue(view.Character, out var hero)
+                && hero.Assignment == null
+                && hero.OfferKey == prepared.Offer
+                && reply.Proposal is { } option
+                && QuestBoard.CanOffer(option, hero, view))
+            {
+                hero.Offer = option;
+                var changed = locale.Text("quest.change", QuestBoard.Describe(option, locale));
+                reply = reply with { Text = reply.Text + "\n\n" + changed };
+                dirty = true;
+            }
+
+            if (verb is "talk" or "companion"
+                && (verb == "talk" || localAct == "say")
+                && view.Speakers.FirstOrDefault(s => s.Key == turn.Speaker) is { } npc)
+            {
+                var personal = reply.PrivateLine ?? turn.Text.Split('\n')[0];
+                var after = current.Witnesses.WriteLetter(view, npc, personal, true);
+                digest ??= after;
+                dirty = true;
+            }
+
+            var nextRevision = dirty ? checked(current.Revision + 1) : current.Revision;
+            var pendingSeals = current.Heroes.TryGetValue(view.Character, out var latestArc)
+                ? Math.Max(0, latestArc.PendingRewardSeals)
+                : 0;
+            return new ChronicleStore.Change<Checked>(
+                new(reply, digest, nextRevision, pendingSeals),
+                dirty ? current : null);
+        }, ct);
     }
 
     private static async Task<ModelCluster.Performance> RenderTurnAsync(
@@ -211,6 +346,17 @@ internal static class StoryHost
         }
     }
 
-    private sealed record Prepared(WorldChronicle? World,StoryTurn Turn,Guid Offer,int AwardedSeals);
-    private sealed record Checked(ModelCluster.Performance Reply,WitnessNetwork.DigestTarget? Digest);
+    private sealed record Prepared(
+        WorldChronicle? World,
+        StoryTurn Turn,
+        Guid Offer,
+        int PendingRewardSeals,
+        int Edition,
+        long Revision);
+
+    private sealed record Checked(
+        ModelCluster.Performance Reply,
+        WitnessNetwork.DigestTarget? Digest,
+        long Revision,
+        int PendingRewardSeals);
 }
