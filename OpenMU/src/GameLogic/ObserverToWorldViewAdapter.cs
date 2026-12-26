@@ -50,39 +50,46 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
 
     internal ValueTask ClearObservingObjectsListAsync() => this._mailbox.Submit(new([], [], Clear: true));
 
-    internal async ValueTask DeliverAsync(ScopeNotice notice, long generation)
+    internal async ValueTask DeliverAsync(List<ScopeNotice> batch, long generation)
     {
-        if (notice.Clear)
-        {
-            this._writeFence = null;
-            await this.ClearEdgesAsync().ConfigureAwait(false);
-            return;
-        }
-
-        if (this.IsDisposed || this.IsDisposing)
-        {
-            return;
-        }
-
-        // The mailbox is the sole writer: this non-awaiting section commits both halves together.
         try
         {
-            if (notice.ResetPrior && this.OnMap(notice))
+            var first = batch[0];
+            if (first.Clear)
+            {
+                this._writeFence = null;
+                await this.ClearEdgesAsync().ConfigureAwait(false);
+                return;
+            }
+
+            if (this.IsDisposed || this.IsDisposing)
+            {
+                return;
+            }
+
+            // The mailbox is the sole writer: this non-awaiting section commits both halves together.
+            if (first.ResetPrior && this.OnMap(first))
             {
                 await this.ClearEdgesAsync().ConfigureAwait(false);
             }
 
-            this.CollectDepartures(notice);
-            this.CollectArrivals(notice);
-            await this._delta.SyncEdgesAsync(this._adaptee).ConfigureAwait(false);
-            if (!notice.Silent && this.OnMap(notice))
+            this.CollectBatch(batch);
+            if (!this._delta.HasChanges)
             {
-                using var fence = this.WriteFence(notice, generation).Enter();
-                await this._delta.PublishAsync(this._adaptee, notice.Fresh).ConfigureAwait(false);
+                return;
+            }
+
+            this._delta.Materialize();
+            await this._delta.SyncEdgesAsync(this._adaptee).ConfigureAwait(false);
+            if (!first.Silent && this.OnMap(first))
+            {
+                using var fence = this.WriteFence(first, generation).Enter();
+                await this._delta.PublishAsync(this._adaptee, first.Fresh).ConfigureAwait(false);
             }
         }
         finally
         {
+            batch.Clear();
             this._delta.Reset();
         }
     }
@@ -118,7 +125,18 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
         return notice.Map is null || this._adaptee is not Player p || ReferenceEquals(p.CurrentMap, notice.Map);
     }
 
-    private void CollectDepartures(ScopeNotice notice)
+    private void CollectBatch(List<ScopeNotice> batch)
+    {
+        bool coalesce = batch.Count > 1 || (batch[0].Left.Count > 0 && batch[0].Entered.Count > 0);
+        for (int i = 0; i < batch.Count; i++)
+        {
+            var notice = batch[i];
+            this.CollectDepartures(notice, coalesce);
+            this.CollectArrivals(notice, coalesce);
+        }
+    }
+
+    private void CollectDepartures(ScopeNotice notice, bool coalesce)
     {
         for (int i = 0; i < notice.Left.Count; i++)
         {
@@ -131,12 +149,12 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
             var source = (object?)notice.Origin ?? notice.Map;
             if (known.IsFrom(source, notice.Binding) && this._observingObjects.Remove(item))
             {
-                this._delta.Remove(item);
+                this._delta.Remove(item, coalesce);
             }
         }
     }
 
-    private void CollectArrivals(ScopeNotice notice)
+    private void CollectArrivals(ScopeNotice notice, bool coalesce)
     {
         if (!this.OnMap(notice))
         {
@@ -154,7 +172,7 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
 
             if (this._observingObjects.TryAdd(item, new((object?)notice.Origin ?? notice.Map, notice.Binding)))
             {
-                this._delta.Add(item);
+                this._delta.Add(item, coalesce);
             }
         }
     }
