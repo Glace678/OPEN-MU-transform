@@ -1,4 +1,4 @@
-﻿// <copyright file="PipelinedSimpleModulusDecryptor.cs" company="MUnique">
+// <copyright file="PipelinedSimpleModulusDecryptor.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -83,7 +83,7 @@ public class PipelinedSimpleModulusDecryptor : PipelinedSimpleModulusBase, IPipe
     /// </summary>
     /// <param name="packet">The mu online packet.</param>
     /// <returns><see langword="true" />, if the flush was successful or not required.<see langword="false" />, if the pipe reader is completed and no longer reading data.</returns>
-    protected override async ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
+    protected override ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
     {
         // The packet must at least contain the 3-byte encrypted header; a shorter packet is invalid
         // and Slice(0, 3) would throw an ArgumentOutOfRangeException (reachable DoS).
@@ -101,7 +101,7 @@ public class PipelinedSimpleModulusDecryptor : PipelinedSimpleModulusBase, IPipe
         {
             // we just have to write-through
             this.CopyDataIntoWriter(this.Pipe.Writer, packet);
-            return await this.TryFlushWriterAsync(this.Pipe.Writer).ConfigureAwait(false);
+            return this.TryFlushWriterIfThresholdReachedAsync(this.Pipe.Writer);
         }
         else
         {
@@ -114,8 +114,14 @@ public class PipelinedSimpleModulusDecryptor : PipelinedSimpleModulusBase, IPipe
             }
 
             this.DecryptAndWrite(packet);
-            return await this.TryFlushWriterAsync(this.Pipe.Writer).ConfigureAwait(false);
+            return this.TryFlushWriterIfThresholdReachedAsync(this.Pipe.Writer);
         }
+    }
+
+    /// <inheritdoc />
+    protected override ValueTask<bool> FlushBatchAsync()
+    {
+        return this.TryFlushWriterAsync(this.Pipe.Writer);
     }
 
     private void DecryptAndWrite(ReadOnlySequence<byte> packet)

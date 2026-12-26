@@ -1,4 +1,4 @@
-﻿// <copyright file="PipelinedSimpleModulusEncryptor.cs" company="MUnique">
+// <copyright file="PipelinedSimpleModulusEncryptor.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -75,7 +75,7 @@ public class PipelinedSimpleModulusEncryptor : PipelinedSimpleModulusBase, IPipe
     }
 
     /// <inheritdoc />
-    protected override async ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
+    protected override ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
     {
         packet.Slice(0, this.HeaderBuffer.Length).CopyTo(this.HeaderBuffer);
 
@@ -83,11 +83,17 @@ public class PipelinedSimpleModulusEncryptor : PipelinedSimpleModulusBase, IPipe
         {
             // we just have to write-through
             this.CopyDataIntoWriter(this._target, packet);
-            return await this.TryFlushWriterAsync(this._target).ConfigureAwait(false);
+            return this.TryFlushWriterIfThresholdReachedAsync(this._target);
         }
 
         this.EncryptAndWrite(packet);
-        return await this.TryFlushWriterAsync(this._target).ConfigureAwait(false);
+        return this.TryFlushWriterIfThresholdReachedAsync(this._target);
+    }
+
+    /// <inheritdoc />
+    protected override ValueTask<bool> FlushBatchAsync()
+    {
+        return this.TryFlushWriterAsync(this._target);
     }
 
     /// <summary>
