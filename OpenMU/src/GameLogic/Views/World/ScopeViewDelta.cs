@@ -5,6 +5,9 @@ using MUnique.OpenMU.GameLogic.NPC;
 
 internal sealed class ScopeViewDelta
 {
+    internal const int MaxRetainedScratchCapacity = 128;
+    internal const int DefaultRetainedScratchCapacity = 32;
+
     private readonly List<IObservable> _subscribe = [];
     private readonly List<IObservable> _unsubscribe = [];
     private readonly List<ILocateable> _disposedArrivals = [];
@@ -123,15 +126,24 @@ internal sealed class ScopeViewDelta
 
     internal void Reset()
     {
-        this._subscribe.Clear();
-        this._unsubscribe.Clear();
-        this._disposedArrivals.Clear();
-        this._left.Clear();
-        this._dropIds.Clear();
-        this._players.Clear();
-        this._npcs.Clear();
-        this._items.Clear();
-        this._money.Clear();
+        ResetList(this._subscribe);
+        ResetList(this._unsubscribe);
+        ResetList(this._disposedArrivals);
+        ResetList(this._left);
+        ResetList(this._dropIds);
+        ResetList(this._players);
+        ResetList(this._npcs);
+        ResetList(this._items);
+        ResetList(this._money);
+    }
+
+    private static void ResetList<T>(List<T> list)
+    {
+        list.Clear();
+        if (list.Capacity > MaxRetainedScratchCapacity)
+        {
+            list.Capacity = DefaultRetainedScratchCapacity;
+        }
     }
 
     private void PruneDisposedArrival(IObservable target)

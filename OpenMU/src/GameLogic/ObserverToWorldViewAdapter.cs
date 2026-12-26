@@ -12,11 +12,15 @@ using MUnique.OpenMU.GameLogic.Views.World;
 /// <summary>Adapts atomic map scope changes to the recipient's protocol and observable edges.</summary>
 public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObserver
 {
+    internal const int MaxRetainedObservingCapacity = 128;
+    internal const int DefaultRetainedObservingCapacity = 32;
+
     private readonly Dictionary<ILocateable, Membership> _observingObjects = new(ReferenceEqualityComparer.Instance);
     private readonly IWorldObserver _adaptee;
     private readonly ScopeMailbox _mailbox;
     private readonly ScopeViewDelta _delta = new();
     private ScopeWriteFence? _writeFence;
+    private int _peakObservingCount;
 
     /// <summary>Initializes the recipient and the distance covered by its observed buckets.</summary>
     public ObserverToWorldViewAdapter(IWorldObserver adaptee, int infoRange)
@@ -74,6 +78,7 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
 
             this.CollectDepartures(notice);
             this.CollectArrivals(notice);
+            this.TrimObservingObjectsIfOversized();
             await this._delta.SyncEdgesAsync(this._adaptee).ConfigureAwait(false);
             this.PruneDisposedArrivals();
             if (!notice.Silent && this.OnMap(notice))
@@ -155,6 +160,7 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
 
             if (this._observingObjects.TryAdd(item, new((object?)notice.Origin ?? notice.Map, notice.Binding)))
             {
+                this._peakObservingCount = Math.Max(this._peakObservingCount, this._observingObjects.Count);
                 this._delta.Add(item);
             }
         }
@@ -190,9 +196,20 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
 
         // The self reverse edge spans map changes; the client still needs a fresh self row on re-entry.
         this._observingObjects.Clear();
+        this.TrimObservingObjectsIfOversized();
         if (this.IsDisposing && this._adaptee is IObservable self)
         {
             await self.RemoveObserverAsync(this._adaptee).ConfigureAwait(false);
+        }
+    }
+
+    private void TrimObservingObjectsIfOversized()
+    {
+        if (this._peakObservingCount > MaxRetainedObservingCapacity
+            && this._observingObjects.Count <= DefaultRetainedObservingCapacity)
+        {
+            this._observingObjects.TrimExcess(DefaultRetainedObservingCapacity);
+            this._peakObservingCount = this._observingObjects.Count;
         }
     }
 
