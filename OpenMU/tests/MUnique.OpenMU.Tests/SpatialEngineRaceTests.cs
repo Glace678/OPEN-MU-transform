@@ -1795,8 +1795,9 @@ public sealed class SpatialEngineRaceTests
         int calls = 0;
 
         AiScheduleBinding? binding = null;
-        binding = new AiScheduleBinding(async _ =>
+        binding = new AiScheduleBinding(async token =>
         {
+            _ = token;
             int call = Interlocked.Increment(ref calls);
             if (call == 1)
             {

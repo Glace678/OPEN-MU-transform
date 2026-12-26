@@ -36,6 +36,11 @@ public class CachingReferenceHandler : ReferenceHandler, IIdReferenceHandler
     /// <inheritdoc />
     public IDisposable BeginScope()
     {
+        if (this._state.Value is { IsScoped: true })
+        {
+            return NoOpDisposable.Instance;
+        }
+
         var previousState = this._state.Value;
         this._state.Value = new ResolverState(isScoped: true);
         return new ResolverScope(this, previousState);
@@ -46,6 +51,15 @@ public class CachingReferenceHandler : ReferenceHandler, IIdReferenceHandler
         return new MultipleSourceReferenceResolver(
             new IdReferenceResolver(),
             ConfigurationIdReferenceResolver.Instance);
+    }
+
+    private sealed class NoOpDisposable : IDisposable
+    {
+        public static readonly NoOpDisposable Instance = new();
+
+        public void Dispose()
+        {
+        }
     }
 
     private sealed class ResolverState

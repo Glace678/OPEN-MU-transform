@@ -7,6 +7,7 @@ namespace MUnique.OpenMU.Persistence.EntityFramework;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Microsoft.Extensions.Logging;
 
@@ -22,6 +23,13 @@ using MUnique.OpenMU.Persistence.EntityFramework.Model;
 internal class ConfigurationTypeRepository<T> : IRepository<T>, IConfigurationTypeRepository
     where T : class
 {
+    /// <summary>
+    /// Per-<see cref="GameConfiguration"/> synchronization gates shared across repository instances so
+    /// <see cref="CacheAwareRepositoryProvider.ResetCache"/> swaps never race cache population with deletes
+    /// on the underlying configuration collections.
+    /// </summary>
+    private static readonly ConditionalWeakTable<GameConfiguration, object> ConfigurationLocks = new();
+
     private readonly IContextAwareRepositoryProvider _repositoryProvider;
 
     private readonly Func<GameConfiguration, ICollection<T>> _collectionSelector;
@@ -35,8 +43,6 @@ internal class ConfigurationTypeRepository<T> : IRepository<T>, IConfigurationTy
     /// <see cref="GameConfiguration"/> could be hosted by one server.
     /// </summary>
     private readonly ConcurrentDictionary<GameConfiguration, ConcurrentDictionary<Guid, T>> _cache = new();
-
-    private readonly object _cacheLock = new();
 
     private readonly ILogger _logger;
 
@@ -112,7 +118,7 @@ internal class ConfigurationTypeRepository<T> : IRepository<T>, IConfigurationTy
 
         var gameConfiguration = this.GetCurrentGameConfiguration();
         bool removed;
-        lock (this._cacheLock)
+        lock (ConfigurationLocks.GetOrCreateValue(gameConfiguration))
         {
             removed = this._itemRemover is { } itemRemover
                 ? itemRemover(gameConfiguration, item)
@@ -159,7 +165,7 @@ internal class ConfigurationTypeRepository<T> : IRepository<T>, IConfigurationTy
             return;
         }
 
-        lock (this._cacheLock)
+        lock (ConfigurationLocks.GetOrCreateValue(configuration))
         {
             if (this._cache.ContainsKey(configuration))
             {

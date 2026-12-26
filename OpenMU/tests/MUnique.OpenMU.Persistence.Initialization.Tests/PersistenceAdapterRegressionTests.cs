@@ -81,6 +81,7 @@ public class PersistenceAdapterRegressionTests
         var prePopulatedParent = new TestContainer { Id = parentId };
         var prePopulatedChild = new TestChild { Id = childId, Name = "Initial" };
         prePopulatedParent.RawItems.Add(prePopulatedChild);
+        using var scope = referenceHandler.BeginScope();
         var resolver = referenceHandler.CreateResolver();
         resolver.AddReference(parentId.ToString(), prePopulatedParent);
         resolver.AddReference(childId.ToString(), prePopulatedChild);
