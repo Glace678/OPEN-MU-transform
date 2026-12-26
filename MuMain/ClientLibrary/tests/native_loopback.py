@@ -37,6 +37,14 @@ class Bridge:
         self.send_login = lib.ConnectionManager_SendLogin
         self.send_login.argtypes = [ct.c_int, ct.c_wchar_p, ct.c_wchar_p, ct.c_uint32, ct.c_void_p, ct.c_void_p]
         self.send_login.restype = None
+        self.send_walk_request = lib.SendWalkRequest
+        self.send_walk_request.argtypes = [
+            ct.c_int, ct.c_ubyte, ct.c_ubyte, ct.c_ubyte, ct.c_ubyte, ct.c_void_p, ct.c_uint,
+        ]
+        self.send_walk_request.restype = None
+        self.send_save_key_configuration = lib.SendSaveKeyConfiguration
+        self.send_save_key_configuration.argtypes = [ct.c_int, ct.c_void_p, ct.c_uint]
+        self.send_save_key_configuration.restype = None
 
 
 @contextmanager
@@ -483,6 +491,44 @@ def typed_exports_wire_format(bridge):
         assert len(chat) == 14 and chat[0] == 0xC1, chat.hex()
 
 
+def oversized_c1_rejected_preserves_stream(bridge):
+    disconnects = []
+    with peer(bridge, lambda *_: None, disconnects.append) as (handle, stream):
+        max_directions = bytes(index & 0xFF for index in range(249))
+        bridge.send_walk_request(handle, 12, 34, 5, 6, max_directions, len(max_directions))
+        boundary_frame = recv_exact(stream, 255)
+        assert boundary_frame[:3] == b"\xc1\xff\xd4", boundary_frame[:6]
+        assert boundary_frame[6:] == max_directions
+
+        oversized_256 = bytes(250)
+        oversized_306 = bytes(300)
+        oversized_keys = bytes(260)
+        bridge.send_walk_request(handle, 1, 2, 3, 4, oversized_256, len(oversized_256))
+        bridge.send_walk_request(handle, 1, 2, 3, 4, oversized_306, len(oversized_306))
+        bridge.send_save_key_configuration(handle, oversized_keys, len(oversized_keys))
+
+        stream.settimeout(0.15)
+        try:
+            unexpected = stream.recv(1)
+        except TimeoutError:
+            unexpected = b""
+        finally:
+            stream.settimeout(TIMEOUT)
+        assert unexpected == b"", f"oversized C1 emitted unexpected bytes: {unexpected!r}"
+
+        valid_directions = b"\x12\x34\x56\x78"
+        bridge.send_walk_request(handle, 99, 88, 4, 2, valid_directions, len(valid_directions))
+        valid_c2 = b"\xc2\x00\x06xyz"
+        bridge.send(handle, valid_c2, len(valid_c2))
+
+        followup = recv_exact(stream, 10 + len(valid_c2))
+        assert followup[:3] == b"\xc1\x0a\xd4", followup[:10]
+        assert followup[3:6] == bytes([99, 88, (2 << 4) | 4]), followup[:10]
+        assert followup[6:10] == valid_directions, followup[:10]
+        assert followup[10:] == valid_c2, followup[10:]
+        assert disconnects == [], disconnects
+
+
 if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "--latency-bench":
         bridge = Bridge(sys.argv[2])
@@ -497,12 +543,13 @@ if __name__ == "__main__":
     local_send_failure_notifies_once(bridge)
     transport_send_failure_notifies_once(bridge)
     send_failure_while_receive_blocked_does_not_deadlock(bridge)
+    oversized_c1_rejected_preserves_stream(bridge)
     size = ordered_backpressure(bridge)
     elapsed = expired_connection(bridge)
     nodelay, p50_ms, p95_ms, p99_ms = tcp_nodelay_and_latency(bridge)
     zero_padded_typed_sends(bridge)
     typed_exports_wire_format(bridge)
     print(f"PASS: four frame kinds; callback fences; local/transport send failures notify once; "
-          f"full-queue send failure deadlock-free; {size} ordered bytes; deadline {elapsed:.2f}s; "
-          f"TCP_NODELAY={nodelay}; rtt p50={p50_ms:.3f}ms p95={p95_ms:.3f}ms p99={p99_ms:.3f}ms; "
-          f"zero-padded typed sends; typed exports")
+          f"full-queue send failure deadlock-free; oversized C1 rejected cleanly; {size} ordered bytes; "
+          f"deadline {elapsed:.2f}s; TCP_NODELAY={nodelay}; rtt p50={p50_ms:.3f}ms p95={p95_ms:.3f}ms "
+          f"p99={p99_ms:.3f}ms; zero-padded typed sends; typed exports")
