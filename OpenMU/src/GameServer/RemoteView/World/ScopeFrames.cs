@@ -15,28 +15,17 @@ internal static class ScopeFrames
         => SendAsync(connection, (values, first, count, state, write),
             static (c, s) => s.write(c, s.values, s.first, s.count, s.state));
 
-    internal static async ValueTask SendAsync<TState>(IConnection connection, TState state,
+    internal static ValueTask SendAsync<TState>(IConnection connection, TState state,
         Func<IConnection, TState, int> write)
-    {
-        if (!connection.Connected)
+        => connection.SendAsync((state, write), static (c, s) =>
         {
-            return;
-        }
+            if (ScopeViewCalls.StaleRecipient is RemotePlayer stale && ReferenceEquals(stale.Connection, c))
+            {
+                return 0;
+            }
 
-        using var guard = await connection.OutputLock.LockAsync().ConfigureAwait(false);
-        if (!connection.Connected || (ScopeViewCalls.StaleRecipient is RemotePlayer stale
-            && ReferenceEquals(stale.Connection, connection)))
-        {
-            return;
-        }
-
-        int bytes = write(connection, state);
-        if (bytes > 0)
-        {
-            connection.Output.Advance(bytes);
-            await connection.Output.FlushAsync().ConfigureAwait(false);
-        }
-    }
+            return s.write(c, s.state);
+        });
 
     internal static async ValueTask ChunksAsync<T, TState>(
         IConnection connection, IEnumerable<T> source, int limit, TState state, Writer<T, TState> write,

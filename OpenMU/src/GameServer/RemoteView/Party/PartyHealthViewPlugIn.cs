@@ -1,4 +1,4 @@
-﻿// <copyright file="PartyHealthViewPlugIn.cs" company="MUnique">
+// <copyright file="PartyHealthViewPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -58,12 +58,12 @@ public class PartyHealthViewPlugIn : IPartyHealthViewPlugIn
     }
 
     /// <inheritdoc/>
-    public async ValueTask UpdatePartyHealthAsync()
+    public ValueTask UpdatePartyHealthAsync()
     {
         var partyList = this._player.Party?.PartyList;
         if (partyList is null)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
         // Refresh the cache before sending so direct calls don't send stale values.
@@ -72,31 +72,31 @@ public class PartyHealthViewPlugIn : IPartyHealthViewPlugIn
         var connection = this._player.Connection;
         if (connection is null)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
         var healthValues = this.GetHealthValues(partyList.Count);
         var partyListCount = Math.Min(Math.Min(partyList.Count, healthValues.Length), byte.MaxValue);
-        int Write()
+        return connection.SendAsync((healthValues, partyListCount), Write);
+    }
+
+    private static int Write(IConnection connection, (byte[] HealthValues, int PartyListCount) state)
+    {
+        var size = PartyHealthUpdateRef.GetRequiredSize(state.PartyListCount);
+        var span = connection.Output.GetSpan(size)[..size];
+        var packet = new PartyHealthUpdateRef(span)
         {
-            var size = PartyHealthUpdateRef.GetRequiredSize(partyListCount);
-            var span = connection.Output.GetSpan(size)[..size];
-            var packet = new PartyHealthUpdateRef(span)
-            {
-                Count = (byte)partyListCount,
-            };
+            Count = (byte)state.PartyListCount,
+        };
 
-            for (int i = 0; i < partyListCount; i++)
-            {
-                var member = packet[i];
-                member.Index = (byte)i;
-                member.Value = healthValues[i];
-            }
-
-            return size;
+        for (int i = 0; i < state.PartyListCount; i++)
+        {
+            var member = packet[i];
+            member.Index = (byte)i;
+            member.Value = state.HealthValues[i];
         }
 
-        await connection.SendAsync(Write).ConfigureAwait(false);
+        return size;
     }
 
     private bool UpdateHealthValues()

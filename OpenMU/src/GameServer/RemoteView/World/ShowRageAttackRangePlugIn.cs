@@ -1,4 +1,4 @@
-﻿// <copyright file="ShowRageAttackRangePlugIn.cs" company="MUnique">
+// <copyright file="ShowRageAttackRangePlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -35,41 +35,43 @@ public class ShowRageAttackRangePlugIn : IShowRageAttackRangePlugIn
     public ShowRageAttackRangePlugIn(RemotePlayer player) => this._player = player;
 
     /// <inheritdoc />
-    public async ValueTask ShowRageAttackRangeAsync(ushort skillId, IEnumerable<IIdentifiable> targets)
+    public ValueTask ShowRageAttackRangeAsync(ushort skillId, IEnumerable<IIdentifiable> targets)
     {
         var connection = this._player.Connection;
         if (connection is null)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
-        int Write()
+        return connection.SendAsync((this._player, skillId, targets), Write);
+    }
+
+    private static int Write(
+        IConnection connection,
+        (RemotePlayer Viewer, ushort SkillId, IEnumerable<IIdentifiable> Targets) state)
+    {
+        var span = connection.Output.GetSpan(RageAttackRangeResponseRef.Length)[..RageAttackRangeResponseRef.Length];
+        var packet = new RageAttackRangeResponseRef(span);
+        packet.SkillId = state.SkillId;
+        var i = 0;
+        foreach (var target in state.Targets)
         {
-            var span = connection.Output.GetSpan(RageAttackRangeResponseRef.Length)[..RageAttackRangeResponseRef.Length];
-            var packet = new RageAttackRangeResponseRef(span);
-            packet.SkillId = skillId;
-            var i = 0;
-            foreach (var target in targets)
+            if (i >= 5)
             {
-                if (i >= 5)
-                {
-                    break;
-                }
-
-                var block = packet[i];
-                block.TargetId = target.GetId(this._player);
-                i++;
+                break;
             }
 
-            for (; i < 5; i++)
-            {
-                var block = packet[i];
-                block.TargetId = UndefinedTargetId;
-            }
-
-            return RageAttackRangeResponseRef.Length;
+            var block = packet[i];
+            block.TargetId = target.GetId(state.Viewer);
+            i++;
         }
 
-        await connection.SendAsync(Write).ConfigureAwait(false);
+        for (; i < 5; i++)
+        {
+            var block = packet[i];
+            block.TargetId = UndefinedTargetId;
+        }
+
+        return RageAttackRangeResponseRef.Length;
     }
 }

@@ -4,6 +4,8 @@
 
 namespace MUnique.OpenMU.Network;
 
+using System.IO.Pipelines;
+
 /// <summary>
 /// Extension methods for <see cref="IConnection"/>.
 /// Provides high-performance pipelined packet serialization and thread-safe transmission.
@@ -30,20 +32,99 @@ public static class ConnectionExtensions
     /// 包构造器委托，直接向连接输出流缓冲区写入数据并返回包的实际总字节长度.
     /// </param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation / 表示异步发送操作的任务.</returns>
-    public static async ValueTask SendAsync(this IConnection connection, Func<int> packetBuilder)
+    public static ValueTask SendAsync(this IConnection connection, Func<int> packetBuilder)
+        => connection.SendAsync(packetBuilder, static (_, builder) => builder());
+
+    /// <summary>
+    /// Sends a message asynchronously using explicit state and a static-friendly packet builder delegate,
+    /// completing synchronously without allocating an async state machine when uncontended.
+    /// </summary>
+    /// <typeparam name="TState">The type of state passed to <paramref name="packetBuilder"/>.</typeparam>
+    /// <param name="connection">The target network connection.</param>
+    /// <param name="state">The state passed into <paramref name="packetBuilder"/> to avoid closure captures.</param>
+    /// <param name="packetBuilder">
+    /// A delegate that writes the packet into <see cref="IConnection.Output"/> and returns the written byte count.
+    /// </param>
+    /// <returns>A <see cref="ValueTask"/> representing the send operation.</returns>
+    public static ValueTask SendAsync<TState>(
+        this IConnection connection,
+        TState state,
+        Func<IConnection, TState, int> packetBuilder)
     {
         if (!connection.Connected)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
-        using var l = await connection.OutputLock.LockAsync().ConfigureAwait(false);
+        var lockTask = connection.OutputLock.LockAsync().AsTask();
+        if (!lockTask.IsCompletedSuccessfully)
+        {
+            return SendSlowAsync(connection, state, packetBuilder, lockTask);
+        }
+
+        // Guaranteed non-blocking because lockTask.IsCompletedSuccessfully is true.
+#pragma warning disable VSTHRD103
+        var lockGuard = lockTask.Result;
+#pragma warning restore VSTHRD103
+        try
+        {
+            if (!connection.Connected)
+            {
+                lockGuard.Dispose();
+                return ValueTask.CompletedTask;
+            }
+
+            var length = packetBuilder(connection, state);
+            if (length <= 0)
+            {
+                lockGuard.Dispose();
+                return ValueTask.CompletedTask;
+            }
+
+            connection.Output.Advance(length);
+            var flushTask = connection.Output.FlushAsync();
+            if (flushTask.IsCompletedSuccessfully)
+            {
+                // Guaranteed non-blocking and required to consume Pipe's IValueTaskSource token.
+#pragma warning disable VSTHRD103
+                _ = flushTask.GetAwaiter().GetResult();
+#pragma warning restore VSTHRD103
+                lockGuard.Dispose();
+                return ValueTask.CompletedTask;
+            }
+
+            return CompleteFlushAsync(flushTask, lockGuard);
+        }
+        catch (Exception ex)
+        {
+            lockGuard.Dispose();
+            return ValueTask.FromException(ex);
+        }
+    }
+
+    private static async ValueTask CompleteFlushAsync(ValueTask<FlushResult> flushTask, IDisposable lockGuard)
+    {
+        using (lockGuard)
+        {
+            await flushTask.ConfigureAwait(false);
+        }
+    }
+
+    private static async ValueTask SendSlowAsync<TState>(
+        IConnection connection,
+        TState state,
+        Func<IConnection, TState, int> packetBuilder,
+        Task<IDisposable> lockTask)
+    {
+#pragma warning disable VSTHRD003
+        using var lockGuard = await lockTask.ConfigureAwait(false);
+#pragma warning restore VSTHRD003
         if (!connection.Connected)
         {
             return;
         }
 
-        var length = packetBuilder();
+        var length = packetBuilder(connection, state);
         if (length > 0)
         {
             connection.Output.Advance(length);
