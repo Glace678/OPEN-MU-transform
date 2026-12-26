@@ -229,9 +229,60 @@ void run()
     auto failure = ResolveAsset(AssetKind::Ozt, file, Bytes{1,2,3}, {4,4096}, &info);
     expect(!failure && !info.error.empty(), "failed transform should signal caller to use the original");
 }
+bool waitWarmupInactive(std::chrono::milliseconds timeout = std::chrono::milliseconds(5000))
+{
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (BackgroundWarmupActive() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    return !BackgroundWarmupActive();
+}
+void runWarmupLifecycle()
+{
+    Temp tmp;
+    StopBackgroundWarmup();
+    expect(!BackgroundWarmupActive(), "clean initial warmup state");
+
+    const auto emptyData = tmp.path / "empty" / "Data";
+    fs::create_directories(emptyData);
+    StartBackgroundWarmup(emptyData, {4, 64});
+    expect(waitWarmupInactive(), "empty Data warmup must clear active flag on exit");
+    StopBackgroundWarmup();
+
+    StartBackgroundWarmup(emptyData, {4, 64, false});
+    expect(waitWarmupInactive(), "early-exit warmup must clear active flag on exit");
+    StopBackgroundWarmup();
+
+    const auto data = tmp.path / "warmup" / "Data";
+    fs::create_directories(data / "Monster");
+    const auto first = data / "Monster" / "First.OZT";
+    put(first, texture(8, 8));
+
+    StartBackgroundWarmup(data, {4, 64});
+    expect(waitWarmupInactive(), "background warmup must clear active flag on natural completion");
+
+    const auto second = data / "Monster" / "Second.OZT";
+    auto secondBytes = texture(8, 8);
+    secondBytes[22] ^= 0x5a;
+    put(second, secondBytes);
+
+    Options postWarmup{4, 64, !BackgroundWarmupActive()};
+    expect(postWarmup.buildOnMiss, "buildOnMiss must re-enable after warmup completes");
+    CacheInfo info;
+    auto rebuilt = ResolveAsset(AssetKind::Ozt, second, secondBytes, postWarmup, &info);
+    expect(rebuilt && !rebuilt->empty() && info.stored && !info.hit,
+           "post-warmup cache miss must build when buildOnMiss tracks BackgroundWarmupActive()");
+    StopBackgroundWarmup();
+}
 }
 int main()
 {
-    try { run(); runArt(); std::cout << "native HD cache and installed art contract passed\n"; return 0; }
+    try
+    {
+        run();
+        runArt();
+        runWarmupLifecycle();
+        std::cout << "native HD cache and installed art contract passed\n";
+        return 0;
+    }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

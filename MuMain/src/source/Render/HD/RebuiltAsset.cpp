@@ -385,8 +385,19 @@ WarmWorker& warmWorker()
     return worker;
 }
 
+struct WarmActiveGuard
+{
+    bool armed = true;
+    ~WarmActiveGuard()
+    {
+        if (armed)
+            warmActive.store(false, std::memory_order_release);
+    }
+};
+
 void warm(WarmWorker& worker, fs::path data, Options options)
 {
+    const WarmActiveGuard activeGuard;
 #ifdef _WIN32
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 #elif defined(__linux__)
@@ -476,11 +487,14 @@ void StartBackgroundWarmup(const fs::path& dataRoot, Options options)
         auto normal = dataRoot.lexically_normal();
         if (normal.filename().empty()) normal = normal.parent_path();
         if (asciiLower(utf8(normal.filename())) != "data" || !fs::is_directory(normal)) return;
+        auto absoluteData = fs::absolute(normal);
         auto& worker = warmWorker();
-        worker.stop.store(false);
-        worker.thread = std::thread(warm, std::ref(worker), fs::absolute(normal), options);
+        worker.stop.store(false, std::memory_order_release);
+        warmActive.store(true, std::memory_order_release);
+        WarmActiveGuard launchGuard;
+        worker.thread = std::thread(warm, std::ref(worker), std::move(absoluteData), options);
+        launchGuard.armed = false;
         warmStarted = true;
-        warmActive.store(true);
     }
     catch (const std::system_error&) { /* On-demand conversion still works. */ }
 }
@@ -489,10 +503,10 @@ void StopBackgroundWarmup()
     std::lock_guard guard(warmMutex);
     warmWorker().stopAndJoin();
     warmStarted = false;
-    warmActive.store(false);
+    warmActive.store(false, std::memory_order_release);
     std::lock_guard artGuard(artMutex);
     prefetchedArt.clear();
     prefetchBytes = 0;
 }
-bool BackgroundWarmupActive() { return warmActive.load(std::memory_order_relaxed); }
+bool BackgroundWarmupActive() { return warmActive.load(std::memory_order_acquire); }
 } // namespace mu::hd
