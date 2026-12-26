@@ -159,20 +159,7 @@ public class Storage : IStorage
             return false;
         }
 
-        if (this.ContainsSlot((byte)freeSlot))
-        {
-            return this.AddItem((byte)freeSlot, item);
-        }
-
-        foreach (var extension in this.Extensions)
-        {
-            if (await extension.AddItemAsync(item).ConfigureAwait(false))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return await this.AddItemAsync(freeSlot.Value, item).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
