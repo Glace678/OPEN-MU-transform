@@ -1,4 +1,4 @@
-﻿// <copyright file="PowerUpWrapper.cs" company="MUnique">
+// <copyright file="PowerUpWrapper.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -18,6 +18,8 @@ public sealed class PowerUpWrapper : IElement, IDisposable, IGraphElement
 
     private readonly AggregateType? _aggregateType;
 
+    private readonly bool _ownsElement;
+
     private ComposableAttribute? _parentAttribute;
 
     /// <summary>
@@ -29,6 +31,12 @@ public sealed class PowerUpWrapper : IElement, IDisposable, IGraphElement
     /// <param name="aggregateType">The aggregate type that should override the <paramref name="element"/>'s.</param>
     public PowerUpWrapper(IElement element, AttributeDefinition targetAttribute, AttributeSystem attributeHolder,
         AggregateType? aggregateType = null)
+        : this(element, targetAttribute, attributeHolder, aggregateType, ownsElement: false)
+    {
+    }
+
+    private PowerUpWrapper(IElement element, AttributeDefinition targetAttribute, AttributeSystem attributeHolder,
+        AggregateType? aggregateType, bool ownsElement)
     {
         this._parentAttribute = attributeHolder.GetComposableAttribute(targetAttribute);
         if (this._parentAttribute is null)
@@ -39,6 +47,7 @@ public sealed class PowerUpWrapper : IElement, IDisposable, IGraphElement
 
         this._element = element;
         this._aggregateType = aggregateType;
+        this._ownsElement = ownsElement;
         this.Changes = new ChangeNode(this, forwardedInput: element);
         this.Changes.Connect(element);
         this._parentAttribute.AddElement(this);
@@ -85,11 +94,25 @@ public sealed class PowerUpWrapper : IElement, IDisposable, IGraphElement
             foreach (var relationship in powerUpDef.Boost.RelatedValues)
             {
                 var aggregType = powerUpDef.Boost?.ConstantValue?.AggregateType ?? AggregateType.AddRaw;
-                yield return new PowerUpWrapper(
-                    attributeHolder.CreateRelatedAttribute(relationship, attributeHolder, aggregType),
-                    GetTarget(powerUpDef),
-                    attributeHolder,
-                    aggregateType);
+                var target = GetTarget(powerUpDef);
+                var relatedElement = attributeHolder.CreateRelatedAttribute(relationship, attributeHolder, aggregType);
+                PowerUpWrapper wrapper;
+                try
+                {
+                    wrapper = new PowerUpWrapper(
+                        relatedElement,
+                        target,
+                        attributeHolder,
+                        aggregateType,
+                        ownsElement: true);
+                }
+                catch
+                {
+                    (relatedElement as IDisposable)?.Dispose();
+                    throw;
+                }
+
+                yield return wrapper;
             }
         }
     }
@@ -106,6 +129,10 @@ public sealed class PowerUpWrapper : IElement, IDisposable, IGraphElement
         parent.RemoveElement(this);
         this.Changes.ClearObservers();
         this.Changes.Disconnect(this._element);
+        if (this._ownsElement && this._element is IDisposable disposable)
+        {
+            disposable.Dispose();
+        }
     }
 
     /// <inheritdoc/>

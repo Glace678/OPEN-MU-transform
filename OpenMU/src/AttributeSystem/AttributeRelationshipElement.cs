@@ -1,4 +1,4 @@
-﻿// <copyright file="AttributeRelationshipElement.cs" company="MUnique">
+// <copyright file="AttributeRelationshipElement.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -8,13 +8,14 @@ namespace MUnique.OpenMU.AttributeSystem;
 using System.Threading;
 
 /// <summary>Applies an operator to an ordered input sum and one operand.</summary>
-public class AttributeRelationshipElement : SimpleElement, IAttributeCalculation
+public class AttributeRelationshipElement : SimpleElement, IAttributeCalculation, IDisposable
 {
     private readonly FloatCache _cache = new();
     private readonly IElement? _singleInput;
     private readonly IElement[]? _manyInputs;
     private IElement _inputOperand;
     private volatile InputOperator _inputOperator;
+    private int _disposed;
 
     /// <summary>Copies the caller's sequence once and subscribes to each input.</summary>
     /// <param name="inputElements">Inputs in the order used by the original floating-point sum.</param>
@@ -75,7 +76,7 @@ public class AttributeRelationshipElement : SimpleElement, IAttributeCalculation
         set
         {
             ArgumentNullException.ThrowIfNull(value);
-            if (ReferenceEquals(this.InputOperand, value))
+            if (Volatile.Read(ref this._disposed) != 0 || ReferenceEquals(this.InputOperand, value))
             {
                 return;
             }
@@ -84,6 +85,12 @@ public class AttributeRelationshipElement : SimpleElement, IAttributeCalculation
             this.Changes.Connect(value);
             var previous = Interlocked.Exchange(ref this._inputOperand, value);
             this.Changes.Disconnect(previous);
+            if (Volatile.Read(ref this._disposed) != 0)
+            {
+                this.Changes.Disconnect(value);
+                return;
+            }
+
             this.RaiseValueChanged();
         }
     }
@@ -119,6 +126,31 @@ public class AttributeRelationshipElement : SimpleElement, IAttributeCalculation
         AggregateType aggregateType = AggregateType.AddRaw)
         => new(input, operand, operation, aggregateType);
 
+    /// <summary>Disconnects all upstream inputs and operand, and clears observers.</summary>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref this._disposed, 1) != 0)
+        {
+            return;
+        }
+
+        if (this._singleInput is { } single)
+        {
+            this.Changes.Disconnect(single);
+        }
+
+        if (this._manyInputs is { } many)
+        {
+            foreach (var input in many)
+            {
+                this.Changes.Disconnect(input);
+            }
+        }
+
+        this.Changes.Disconnect(Volatile.Read(ref this._inputOperand));
+        this.Changes.ClearObservers();
+    }
+
     float IAttributeCalculation.Calculate()
     {
         var operation = this.InputOperator;
@@ -127,15 +159,19 @@ public class AttributeRelationshipElement : SimpleElement, IAttributeCalculation
             return (float)Math.Pow(this.InputOperand.Value, this.SumInputs());
         }
 
-        var sum = this.SumInputs();
-        var operand = this.InputOperand.Value;
+        return ApplyOperator(this.SumInputs(), this.InputOperand.Value, operation);
+    }
+
+    internal static float ApplyOperator(float inputSum, float operand, InputOperator operation)
+    {
         return operation switch
         {
-            InputOperator.Multiply => sum * operand,
-            InputOperator.Add => sum + operand,
-            InputOperator.Exponentiate => (float)Math.Pow(sum, operand),
-            InputOperator.Maximum => Math.Max(sum, operand),
-            InputOperator.Minimum => Math.Min(sum, operand),
+            InputOperator.Multiply => inputSum * operand,
+            InputOperator.Add => inputSum + operand,
+            InputOperator.Exponentiate => (float)Math.Pow(inputSum, operand),
+            InputOperator.ExponentiateByAttribute => (float)Math.Pow(operand, inputSum),
+            InputOperator.Maximum => Math.Max(inputSum, operand),
+            InputOperator.Minimum => Math.Min(inputSum, operand),
             _ => throw new InvalidOperationException($"Input operator {operation} unknown"),
         };
     }
