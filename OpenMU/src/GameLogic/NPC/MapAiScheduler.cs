@@ -37,9 +37,10 @@ internal sealed class MapAiScheduler
         return reentrant ? Task.CompletedTask : drain;
     }
 
-    internal sealed class Registration
+    internal sealed class Registration : IThreadPoolWorkItem
     {
         private readonly CancellationTokenSource _source = new();
+        private int _offloadRemaining;
 
         internal Registration(Shard shard, long period, Func<CancellationToken, ValueTask> tick)
         {
@@ -67,6 +68,27 @@ internal sealed class MapAiScheduler
 
         internal TaskCompletionSource? Drained { get; set; }
 
+        internal bool ShouldOffload => Volatile.Read(ref this._offloadRemaining) > 0;
+
+        void IThreadPoolWorkItem.Execute() => this.Shard.ExecuteOffloaded(this);
+
+        internal void MarkSlow(int budget) => Volatile.Write(ref this._offloadRemaining, budget);
+
+        internal void RecordOffloadedDuration(long elapsedMs, long thresholdMs, int budget)
+        {
+            if (elapsedMs >= thresholdMs)
+            {
+                Volatile.Write(ref this._offloadRemaining, budget);
+                return;
+            }
+
+            int remaining = Volatile.Read(ref this._offloadRemaining);
+            if (remaining > 0)
+            {
+                Volatile.Write(ref this._offloadRemaining, remaining - 1);
+            }
+        }
+
         internal Task Stop()
         {
             // Cancellation callbacks may call application code. Never run them inside the queue lock.
@@ -78,6 +100,9 @@ internal sealed class MapAiScheduler
 
     internal sealed class Shard
     {
+        private const int SlowOffloadBudget = 8;
+        private const long SlowTickThresholdMs = 2;
+
         private readonly List<Registration> _heap = [];
         private readonly HashSet<Registration> _active = [];
         private Timer? _timer;
@@ -188,6 +213,7 @@ internal sealed class MapAiScheduler
 
             var previous = ExecutingShard.Value;
             ExecutingShard.Value = this;
+            long now = Environment.TickCount64;
             try
             {
                 // Do not monopolize the thread pool or await slow I/O ahead of another NPC.
@@ -196,7 +222,7 @@ internal sealed class MapAiScheduler
                     Registration r;
                     lock (this._heap)
                     {
-                        if (this._heap.Count == 0 || this._heap[0].Due > Environment.TickCount64)
+                        if (this._heap.Count == 0 || this._heap[0].Due > now)
                         {
                             break;
                         }
@@ -206,7 +232,7 @@ internal sealed class MapAiScheduler
                         r.Running = true;
                     }
 
-                    _ = this.RunAsync(r);
+                    now = this.Dispatch(r, now);
                 }
             }
             finally
@@ -218,6 +244,42 @@ internal sealed class MapAiScheduler
                     this.Arm();
                 }
             }
+        }
+
+        internal void ExecuteOffloaded(Registration r)
+        {
+            var previous = ExecutingShard.Value;
+            ExecutingShard.Value = this;
+            long startMs = Environment.TickCount64;
+            try
+            {
+                _ = this.RunAsync(r);
+            }
+            finally
+            {
+                ExecutingShard.Value = previous;
+                long elapsedMs = Environment.TickCount64 - startMs;
+                r.RecordOffloadedDuration(elapsedMs, SlowTickThresholdMs, SlowOffloadBudget);
+            }
+        }
+
+        private long Dispatch(Registration r, long startMs)
+        {
+            if (r.ShouldOffload)
+            {
+                // Avoid head-of-line blocking on the shard timer thread without capturing ExecutionContext.
+                ThreadPool.UnsafeQueueUserWorkItem(r, preferLocal: false);
+                return Environment.TickCount64;
+            }
+
+            _ = this.RunAsync(r);
+            long afterMs = Environment.TickCount64;
+            if (afterMs - startMs >= SlowTickThresholdMs)
+            {
+                r.MarkSlow(SlowOffloadBudget);
+            }
+
+            return afterMs;
         }
 
         private async ValueTask RunAsync(Registration r)

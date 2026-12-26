@@ -4,6 +4,7 @@
 
 namespace MUnique.OpenMU.Tests;
 
+using System.Diagnostics;
 using System.Threading;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.GameLogic;
@@ -208,6 +209,124 @@ public sealed class SpatialEngineRaceTests
         await Task.WhenAll(stop, mapStop).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
         await Task.Delay(20).ConfigureAwait(false);
         Assert.That(calls, Is.EqualTo(1));
+        Assert.That(cancelled, Is.True);
+    }
+
+    [Test]
+    public async Task SlowSynchronousTickDoesNotStallSameShardFastTicksAsync()
+    {
+        var scheduler = new MapAiScheduler();
+        const int PeriodMs = 20;
+        const int TargetSamples = 120;
+        var delaysMs = new double[TargetSamples];
+        int sampleCount = 0;
+        int slowTicks = 0;
+        var enoughSamples = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Shard 0: id 0 is slow (15 ms synchronous tick); ids 4, 8, 12, 16 share shard 0.
+        scheduler.Schedule(0, TimeSpan.FromMilliseconds(PeriodMs), _ =>
+        {
+            Thread.Sleep(15);
+            Interlocked.Increment(ref slowTicks);
+            return ValueTask.CompletedTask;
+        });
+
+        for (int i = 0; i < 4; i++)
+        {
+            long previousTicks = 0;
+            ushort fastId = (ushort)((i + 1) * 4);
+            scheduler.Schedule(fastId, TimeSpan.FromMilliseconds(PeriodMs), _ =>
+            {
+                long nowTicks = Stopwatch.GetTimestamp();
+                long prev = Interlocked.Exchange(ref previousTicks, nowTicks);
+                if (prev == 0 || Volatile.Read(ref slowTicks) < 2)
+                {
+                    return ValueTask.CompletedTask;
+                }
+
+                double intervalMs = (nowTicks - prev) * 1000.0 / Stopwatch.Frequency;
+                int idx = Interlocked.Increment(ref sampleCount) - 1;
+                if (idx < TargetSamples)
+                {
+                    delaysMs[idx] = Math.Max(0.0, intervalMs - PeriodMs);
+                }
+
+                if (idx + 1 >= TargetSamples)
+                {
+                    enoughSamples.TrySetResult();
+                }
+
+                return ValueTask.CompletedTask;
+            });
+        }
+
+        try
+        {
+            await enoughSamples.Task.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+        }
+        finally
+        {
+            await scheduler.StopAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        }
+
+        Array.Sort(delaysMs);
+        double p50Ms = delaysMs[TargetSamples / 2];
+        double p95Ms = delaysMs[(TargetSamples * 95) / 100];
+        double p99Ms = delaysMs[(TargetSamples * 99) / 100];
+        TestContext.Progress.WriteLine(
+            $"SHARD_FAIRNESS slowTicks={slowTicks} samples={TargetSamples} p50Ms={p50Ms:F2} p95Ms={p95Ms:F2} p99Ms={p99Ms:F2}");
+
+        Assert.That(slowTicks, Is.GreaterThanOrEqualTo(5));
+        Assert.That(p50Ms, Is.LessThan(5.0));
+        Assert.That(p95Ms, Is.LessThan(10.0));
+    }
+
+    [Test]
+    public async Task OffloadedSlowTickPreservesStopAndReentrantStopInvariantsAsync()
+    {
+        var scheduler = new MapAiScheduler();
+        var secondTickEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSecondTick = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fastTicksWhileBlocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int ticks = 0;
+        int fastTicks = 0;
+        bool cancelled = false;
+
+        var job = scheduler.Schedule(4, TimeSpan.FromMilliseconds(2), async token =>
+        {
+            int count = Interlocked.Increment(ref ticks);
+            if (count == 1)
+            {
+                Thread.Sleep(5);
+                return;
+            }
+
+            secondTickEntered.TrySetResult();
+            await releaseSecondTick.Task.ConfigureAwait(false);
+            cancelled = token.IsCancellationRequested;
+            await scheduler.StopAsync().ConfigureAwait(false);
+        });
+
+        // Same shard (id 8 % 4 == id 4 % 4) must keep ticking while the slow tick is active.
+        scheduler.Schedule(8, TimeSpan.FromMilliseconds(2), _ =>
+        {
+            if (secondTickEntered.Task.IsCompleted && Interlocked.Increment(ref fastTicks) >= 3)
+            {
+                fastTicksWhileBlocked.TrySetResult();
+            }
+
+            return ValueTask.CompletedTask;
+        });
+
+        await secondTickEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        await fastTicksWhileBlocked.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        var stop = job.Stop();
+        Assert.That(stop.IsCompleted, Is.False);
+        var mapStop = scheduler.StopAsync();
+        Assert.That(mapStop.IsCompleted, Is.False);
+        releaseSecondTick.TrySetResult();
+        await Task.WhenAll(stop, mapStop).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        Assert.That(ticks, Is.EqualTo(2));
         Assert.That(cancelled, Is.True);
     }
 
