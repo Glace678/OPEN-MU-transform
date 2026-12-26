@@ -1,4 +1,4 @@
-﻿// <copyright file="DefaultTcpGameServerListener.cs" company="MUnique">
+// <copyright file="DefaultTcpGameServerListener.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -7,6 +7,7 @@ namespace MUnique.OpenMU.GameServer;
 using System.IO.Pipelines;
 using System.Net;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using Microsoft.Extensions.Logging;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.GameLogic;
@@ -167,6 +168,55 @@ public class DefaultTcpGameServerListener : IGameServerListener
         this.EncryptionFactoryPlugIn = null;
     }
 
+    /// <summary>
+    /// Handles an accepted client connection by enforcing admission capacity and starting reception.
+    /// </summary>
+    /// <param name="e">The accepted client event arguments.</param>
+    /// <returns>A task representing the asynchronous admission operation.</returns>
+    internal async ValueTask OnClientAcceptedAsync(ClientAcceptedEventArgs e)
+    {
+        var connection = e.AcceptedConnection;
+        var remoteEndPoint = connection.EndPoint as IPEndPoint;
+        this.Log(l => l.LogDebug($"Game Client connected, Address {remoteEndPoint}"));
+
+        var acceptLock = ConnectionAcceptLocks.GetOrCreateValue(this._gameContext);
+        IDisposable? acceptLockScope = await acceptLock.LockAsync().ConfigureAwait(false);
+        void ReleaseAcceptLock() => Interlocked.Exchange(ref acceptLockScope, null)?.Dispose();
+
+        try
+        {
+            if (this._listener?.IsBound is not true
+                || this._gameContext.PlayerCount >= this._gameContext.ServerConfiguration.MaximumPlayers)
+            {
+                this.Log(l => l.LogDebug(
+                    $"Rejecting accepted game client {remoteEndPoint} because the listener stopped or the server reached capacity."));
+                await connection.DisconnectAsync().ConfigureAwait(false);
+                connection.Dispose();
+                return;
+            }
+
+            var remotePlayer = new RemotePlayer(this._gameContext, connection, this.ClientVersion);
+            void OnAdmissionReserved()
+            {
+                remotePlayer.PlayerDisconnected += this.OnPlayerDisconnectedAsync;
+                ReleaseAcceptLock();
+            }
+
+            var connectedEventArgs = new PlayerConnectedEventArgs(remotePlayer, OnAdmissionReserved);
+            await this.OnPlayerConnectedAsync(connectedEventArgs).ConfigureAwait(false);
+        }
+        finally
+        {
+            ReleaseAcceptLock();
+        }
+
+        if (connection.Connected)
+        {
+            // Start receiving on the thread pool without blocking accept; faults are logged in ReceiveAsync.
+            _ = Task.Run(() => this.ReceiveAsync(connection, remoteEndPoint));
+        }
+    }
+
 #pragma warning disable VSTHRD100 // Exceptions are handled.
     private async void OnResolverConfigurationChanged(object? sender, EventArgs e)
 #pragma warning restore VSTHRD100
@@ -235,65 +285,12 @@ public class DefaultTcpGameServerListener : IGameServerListener
         }
     }
 
-    private async ValueTask OnClientAcceptedAsync(ClientAcceptedEventArgs e)
-    {
-        var connection = e.AcceptedConnection;
-        var remoteEndPoint = connection.EndPoint as IPEndPoint;
-        this.Log(l => l.LogDebug($"Game Client connected, Address {remoteEndPoint}"));
-
-        var acceptLock = ConnectionAcceptLocks.GetOrCreateValue(this._gameContext);
-        using (await acceptLock.LockAsync().ConfigureAwait(false))
-        {
-            if (this._listener?.IsBound is not true
-                || this._gameContext.PlayerCount >= this._gameContext.ServerConfiguration.MaximumPlayers)
-            {
-                this.Log(l => l.LogDebug(
-                    $"Rejecting accepted game client {remoteEndPoint} because the listener stopped or the server reached capacity."));
-                await connection.DisconnectAsync().ConfigureAwait(false);
-                connection.Dispose();
-                return;
-            }
-
-            var remotePlayer = new RemotePlayer(this._gameContext, connection, this.ClientVersion);
-            connection.Disconnected += async () =>
-            {
-                try
-                {
-                    await remotePlayer.DisconnectAsync().ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    this._logger.LogError(ex, "Unexpected error while disconnecting remote player {Player}.", remotePlayer);
-                }
-                finally
-                {
-                    try
-                    {
-                        this._stateObserver.CurrentConnectionsChanged(this._gameContext.Id, this._gameContext.PlayerCount);
-                    }
-                    catch (Exception ex)
-                    {
-                        this._logger.LogError(ex, "Unexpected error while updating current connection count.");
-                    }
-                }
-            };
-
-            await this.OnPlayerConnectedAsync(remotePlayer).ConfigureAwait(false);
-        }
-
-        if (connection.Connected)
-        {
-            // we don't want to await the call.
-            _ = Task.Run(connection.BeginReceiveAsync);
-        }
-    }
-
-    private async ValueTask OnPlayerConnectedAsync(Player player)
+    private async ValueTask OnPlayerConnectedAsync(PlayerConnectedEventArgs eventArgs)
     {
         var eventHandler = this.PlayerConnected;
         if (eventHandler != null)
         {
-            await eventHandler(new PlayerConnectedEventArgs(player)).ConfigureAwait(false);
+            await eventHandler(eventArgs).ConfigureAwait(false);
         }
         else
         {
@@ -301,6 +298,35 @@ public class DefaultTcpGameServerListener : IGameServerListener
         }
 
         this._stateObserver.CurrentConnectionsChanged(this._gameContext.Id, this._gameContext.PlayerCount);
+    }
+
+    private ValueTask OnPlayerDisconnectedAsync(Player player)
+    {
+        try
+        {
+            this._stateObserver.CurrentConnectionsChanged(this._gameContext.Id, this._gameContext.PlayerCount);
+        }
+        catch (Exception ex)
+        {
+            this._logger.LogError(ex, "Unexpected error while updating current connection count.");
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    private async Task ReceiveAsync(IConnection connection, IPEndPoint? remoteEndPoint)
+    {
+        try
+        {
+            await connection.BeginReceiveAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            this.Log(l => l.LogError(
+                ex,
+                "Unexpected error while receiving from game client {RemoteEndPoint}.",
+                remoteEndPoint));
+        }
     }
 
     private void Log(Action<ILogger<DefaultTcpGameServerListener>> logAction)
