@@ -1,4 +1,4 @@
-﻿// <copyright file="PipelinedSimpleModulusBase.cs" company="MUnique">
+// <copyright file="PipelinedSimpleModulusBase.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -97,7 +97,7 @@ public abstract class PipelinedSimpleModulusBase : PacketPipeReaderBase
     /// <summary>
     /// Gets the pipe which is either the target (for the encryptor) or source (for the decryptor) for or of the encrypted packets.
     /// </summary>
-    protected Pipe Pipe { get; } = new();
+    protected Pipe Pipe { get; } = new(InternalPipeOptions);
 
     /// <summary>
     /// Resets this instance.

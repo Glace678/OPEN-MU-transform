@@ -1,12 +1,14 @@
-﻿// <copyright file="PipelinedEncryptorTests.cs" company="MUnique">
+// <copyright file="PipelinedEncryptorTests.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
 namespace MUnique.OpenMU.Network.Tests;
 
 using System.Buffers;
+using System.Diagnostics;
 using System.IO.Pipelines;
 using MUnique.OpenMU.Network.SimpleModulus;
+using MUnique.OpenMU.Network.Xor;
 
 /// <summary>
 /// Tests for the pipelined encryptors.
@@ -92,6 +94,61 @@ public class PipelinedEncryptorTests
         var result = await reading.ConfigureAwait(false);
         await Task.Delay(10).ConfigureAwait(false);
         Assert.That(result.IsCompleted, Is.True);
+    }
+
+    /// <summary>
+    /// Verifies that completing the target pipe reader propagates completion upstream to
+    /// <see cref="IPipelinedEncryptor.Writer"/> on <see cref="PipelinedEncryptor"/>.
+    /// </summary>
+    /// <returns>The task.</returns>
+    [Test]
+    public async Task CompletingTargetReaderPropagatesUpstreamToEncryptorWriterAsync()
+    {
+        var targetPipe = new Pipe();
+        var encryptor = new PipelinedEncryptor(targetPipe.Writer);
+
+        await targetPipe.Reader.CompleteAsync().ConfigureAwait(false);
+        var completed = await WaitForWriterCompletionAsync(encryptor.Writer).ConfigureAwait(false);
+
+        Assert.That(completed, Is.True);
+    }
+
+    /// <summary>
+    /// Verifies that completing the target pipe reader propagates completion upstream across
+    /// chained <see cref="PipelinedXor32Encryptor"/> and <see cref="PipelinedSimpleModulusEncryptor"/> stages.
+    /// </summary>
+    /// <returns>The task.</returns>
+    [Test]
+    public async Task CompletingTargetReaderPropagatesAcrossChainedEncryptorsAsync()
+    {
+        var targetPipe = new Pipe();
+        var simpleModulus = new PipelinedSimpleModulusEncryptor(
+            targetPipe.Writer,
+            PipelinedSimpleModulusEncryptor.DefaultClientKey);
+        var xor32 = new PipelinedXor32Encryptor(simpleModulus.Writer);
+
+        await targetPipe.Reader.CompleteAsync().ConfigureAwait(false);
+        var completed = await WaitForWriterCompletionAsync(xor32.Writer).ConfigureAwait(false);
+
+        Assert.That(completed, Is.True);
+    }
+
+    private static async Task<bool> WaitForWriterCompletionAsync(PipeWriter writer)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        while (stopwatch.ElapsedMilliseconds < 1000)
+        {
+            writer.Write(new byte[] { 0xC1, 0x04, 0x0E, 0x00 });
+            var flushResult = await writer.FlushAsync().ConfigureAwait(false);
+            if (flushResult.IsCompleted)
+            {
+                return true;
+            }
+
+            await Task.Delay(5).ConfigureAwait(false);
+        }
+
+        return false;
     }
 
     private async Task EncryptAsync(byte[] decrypted, byte[] encrypted)
