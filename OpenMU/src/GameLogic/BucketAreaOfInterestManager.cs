@@ -24,6 +24,11 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
     private const int PooledWatcherMaxCapacity = 7;
     private const int HotspotTrimMinCapacity = 64;
     private const int HotspotTrimShrinkDivisor = 4;
+    private const int MaxPooledTeleportSets = 64;
+    private const int MaxRetainedTeleportSetCount = 2048;
+
+    private static readonly AoiDelivery.BoundedPool<HashSet<IWorldObserver>> TeleportArrivalPool =
+        new(MaxPooledTeleportSets);
 
     private readonly BucketMap<ILocateable> _map;
     private readonly Dictionary<ILocateable, Bucket<ILocateable>> _members = new(ReferenceEqualityComparer.Instance);
@@ -135,10 +140,17 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             }
         }
 
-        await change.PublishAsync(obj).ConfigureAwait(false);
-        if (change.Present && obj is IObservable observable)
+        try
         {
-            await ScopeMovement.SendAsync(observable, obj, moveType, change.TeleportArrivals).ConfigureAwait(false);
+            await change.PublishAsync(obj).ConfigureAwait(false);
+            if (change.Present && obj is IObservable observable)
+            {
+                await ScopeMovement.SendAsync(observable, obj, moveType, change.TeleportArrivals).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            ReturnTeleportArrivals(change.TeleportArrivals);
         }
     }
 
@@ -165,12 +177,15 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
     internal Change Commit(ILocateable obj, Point target, MoveType? move, bool remove)
     {
         AoiDelivery? batch = null;
+        HashSet<IWorldObserver>? teleportArrivals = null;
         try
         {
-            return this.CommitCore(obj, target, move, remove, ref batch);
+            return this.CommitCore(obj, target, move, remove, ref batch, ref teleportArrivals);
         }
         catch (Exception ex)
         {
+            ReturnTeleportArrivals(teleportArrivals);
+
             // The caller will start already queued recipients after releasing the topology lock.
             return new(batch, null, null, false, false, Failure: ExceptionDispatchInfo.Capture(ex));
         }
@@ -218,7 +233,31 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         }
     }
 
-    private Change CommitCore(ILocateable obj, Point target, MoveType? move, bool remove, ref AoiDelivery? batch)
+    private static HashSet<IWorldObserver> RentTeleportArrivals()
+        => TeleportArrivalPool.TryRent() ?? new(ReferenceEqualityComparer.Instance);
+
+    private static void ReturnTeleportArrivals(HashSet<IWorldObserver>? arrivals)
+    {
+        if (arrivals is null)
+        {
+            return;
+        }
+
+        bool retain = arrivals.Count <= MaxRetainedTeleportSetCount;
+        arrivals.Clear();
+        if (retain)
+        {
+            TeleportArrivalPool.Return(arrivals);
+        }
+    }
+
+    private Change CommitCore(
+        ILocateable obj,
+        Point target,
+        MoveType? move,
+        bool remove,
+        ref AoiDelivery? batch,
+        ref HashSet<IWorldObserver>? teleportArrivals)
     {
         this._members.TryGetValue(obj, out var previous);
         if (previous is null && (remove || move.HasValue))
@@ -271,7 +310,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             this._members[obj] = next;
         }
 
-        this.BuildVisibilityChanges(obj, previous, next, move, ref batch, out var teleportArrivals);
+        this.BuildVisibilityChanges(obj, previous, next, move, ref batch, ref teleportArrivals);
 
         if (obj is IBucketMapObserver viewer)
         {
@@ -386,7 +425,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             return;
         }
 
-        batch ??= new();
+        batch ??= AoiDelivery.Rent();
         if (ScopeMailbox.TryGet(viewer, out var mailbox))
         {
             var map = (viewer as ILocateable)?.CurrentMap;
@@ -610,9 +649,8 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         Bucket<ILocateable>? next,
         MoveType? move,
         ref AoiDelivery? batch,
-        out HashSet<IWorldObserver>? teleportArrivals)
+        ref HashSet<IWorldObserver>? teleportArrivals)
     {
-        teleportArrivals = null;
         var oldViews = previous is null ? null : this._watchers.GetValueOrDefault(previous);
         var newViews = next is null ? null : this._watchers.GetValueOrDefault(next);
         if (oldViews is not null)
@@ -638,7 +676,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
                 this.PostMovement(ref batch, view, obj, true);
                 if (move == MoveType.Teleport && view is IWorldObserver observer)
                 {
-                    (teleportArrivals ??= new(ReferenceEqualityComparer.Instance)).Add(observer);
+                    (teleportArrivals ??= RentTeleportArrivals()).Add(observer);
                 }
             }
         }
@@ -646,7 +684,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 
     private void PostMovement(ref AoiDelivery? batch, IBucketMapObserver viewer, ILocateable obj, bool added)
     {
-        batch ??= new();
+        batch ??= AoiDelivery.Rent();
         if (!ScopeMailbox.TryGet(viewer, out var mailbox))
         {
             batch.Post(viewer, added ? AoiDelivery.Kind.Added : AoiDelivery.Kind.Removed, obj);

@@ -9,10 +9,11 @@ internal readonly record struct ScopeNotice(
     bool Fresh = false, bool Clear = false, bool Silent = false, bool ResetPrior = false,
     BucketAreaOfInterestManager? Origin = null, long Binding = 0);
 
-internal sealed class ScopeMailbox : IBucketMapObserver
+internal sealed class ScopeMailbox : IBucketMapObserver, AoiDelivery.IAoiMailboxHolder
 {
     private static readonly ConditionalWeakTable<IBucketMapObserver, ScopeMailbox> Attached = new();
     private readonly ObserverToWorldViewAdapter _owner;
+    private readonly AoiDelivery.Mailbox _deliveryMailbox;
     private readonly Queue<(ScopeNotice Notice, long Generation)> _notices = new();
     private readonly List<ScopeNotice> _batch = [];
     private long _generation;
@@ -22,6 +23,7 @@ internal sealed class ScopeMailbox : IBucketMapObserver
     internal ScopeMailbox(ObserverToWorldViewAdapter owner, IWorldObserver recipient)
     {
         this._owner = owner;
+        this._deliveryMailbox = AoiDelivery.CreateMailbox(this);
         if (recipient is Player mapObserver)
         {
             Attached.GetValue(mapObserver, _ => this);
@@ -32,8 +34,18 @@ internal sealed class ScopeMailbox : IBucketMapObserver
 
     public IList<Bucket<ILocateable>> ObservingBuckets => this._owner.ObservingBuckets;
 
+    AoiDelivery.Mailbox AoiDelivery.IAoiMailboxHolder.AoiMailbox => this._deliveryMailbox;
+
     internal static bool TryGet(IBucketMapObserver recipient, out ScopeMailbox? mailbox)
-        => Attached.TryGetValue(recipient, out mailbox);
+    {
+        if (recipient is Player { ScopeMailbox: { } direct })
+        {
+            mailbox = direct;
+            return true;
+        }
+
+        return Attached.TryGetValue(recipient, out mailbox);
+    }
 
     internal long Binding => System.Threading.Volatile.Read(ref this._binding);
 
@@ -59,7 +71,7 @@ internal sealed class ScopeMailbox : IBucketMapObserver
 
     internal ValueTask Submit(ScopeNotice notice)
     {
-        var delivery = new AoiDelivery();
+        var delivery = AoiDelivery.Rent();
         this.Post(delivery, notice);
         return delivery.FlushAsync();
     }
