@@ -16,6 +16,7 @@
 #include <chrono>
 #include <fstream>
 #include <functional>
+#include <list>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -157,16 +158,16 @@ bool artRigMatches(const fs::path& path, std::uint32_t wantedSize, std::uint32_t
     const auto stamp = artStamp(path);
     if (!stamp || stamp->size != wantedSize || stamp->size == 0 || stamp->size > MaxModel) return false;
     {
-        std::unique_lock guard(rigMutex, std::try_to_lock);
-        if (guard && lastArtRig && lastArtRig->path == path && lastArtRig->stamp == *stamp)
+        std::lock_guard guard(rigMutex);
+        if (lastArtRig && lastArtRig->path == path && lastArtRig->stamp == *stamp)
             return lastArtRig->crc == wantedCrc;
     }
     // Do not hold the rig lock across I/O, including on the worker.
     const auto raw = loadOriginal(path, MaxModel);
     if (!raw || raw->size() != stamp->size || artStamp(path) != stamp) return false;
     const auto crc = artCrc(*raw);
-    std::unique_lock guard(rigMutex, std::try_to_lock);
-    if (guard) lastArtRig = ArtRigFingerprint{path, *stamp, crc};
+    std::lock_guard guard(rigMutex);
+    lastArtRig = ArtRigFingerprint{path, *stamp, crc};
     return crc == wantedCrc;
 }
 
@@ -223,12 +224,20 @@ struct PreparedArtwork
 {
     ArtStamp stamp;
     std::uint32_t originalSize, originalCrc, rigSize, rigCrc;
-    int deviceLimit;
+    std::uint32_t declaredMaxDimension;
     Bytes payload;
+};
+struct PrefetchEntry
+{
+    PreparedArtwork artwork;
+    std::list<fs::path>::iterator orderIt;
 };
 std::mutex artMutex;
 std::atomic<std::size_t> prefetchBytes{0};
-std::map<fs::path, PreparedArtwork> prefetchedArt;
+std::atomic<std::uint64_t> prefetchHits{0};
+std::atomic<std::uint64_t> prefetchEvictions{0};
+std::map<fs::path, PrefetchEntry> prefetchedArt;
+std::list<fs::path> prefetchOrder;
 
 enum class LoadMode { Foreground, Prefetch };
 constexpr int MaxTextureDimensionPx = 4096;
@@ -279,27 +288,53 @@ bool matchesRig(const Address& address, bool sharedRig, std::uint32_t size, std:
 
 std::optional<PreparedArtwork> takePrefetched(const fs::path& cacheKey)
 {
-    std::unique_lock guard(artMutex, std::try_to_lock);
-    if (!guard)
-        return {};
+    std::lock_guard guard(artMutex);
     const auto entry = prefetchedArt.find(cacheKey);
     if (entry == prefetchedArt.end())
         return {};
-    prefetchBytes -= entry->second.payload.size();
-    auto cached = std::move(entry->second);
+    const auto entryBytes = entry->second.artwork.payload.size();
+    const auto currentBytes = prefetchBytes.load(std::memory_order_relaxed);
+    prefetchBytes.store(entryBytes <= currentBytes ? currentBytes - entryBytes : 0, std::memory_order_relaxed);
+    prefetchOrder.erase(entry->second.orderIt);
+    auto cached = std::move(entry->second.artwork);
     prefetchedArt.erase(entry);
     return cached;
 }
 
 void retainPrefetched(const fs::path& cacheKey, PreparedArtwork&& artwork)
 {
-    std::unique_lock guard(artMutex, std::try_to_lock);
     const auto length = artwork.payload.size();
-    if (!guard || prefetchedArt.size() >= ArtEntryBudget || length > ArtBudget - prefetchBytes.load())
+    if (length > ArtBudget)
         return;
-    const bool inserted = prefetchedArt.try_emplace(cacheKey, std::move(artwork)).second;
-    if (inserted)
-        prefetchBytes += length;
+    std::lock_guard guard(artMutex);
+    auto currentBytes = prefetchBytes.load(std::memory_order_relaxed);
+    if (const auto existing = prefetchedArt.find(cacheKey); existing != prefetchedArt.end())
+    {
+        const auto oldBytes = existing->second.artwork.payload.size();
+        currentBytes = oldBytes <= currentBytes ? currentBytes - oldBytes : 0;
+        prefetchOrder.erase(existing->second.orderIt);
+        prefetchedArt.erase(existing);
+        prefetchBytes.store(currentBytes, std::memory_order_relaxed);
+    }
+    while (!prefetchOrder.empty() &&
+           (prefetchedArt.size() >= ArtEntryBudget || currentBytes > ArtBudget - length))
+    {
+        const auto oldestKey = std::move(prefetchOrder.front());
+        prefetchOrder.pop_front();
+        const auto oldest = prefetchedArt.find(oldestKey);
+        if (oldest != prefetchedArt.end())
+        {
+            const auto evictedBytes = oldest->second.artwork.payload.size();
+            currentBytes = evictedBytes <= currentBytes ? currentBytes - evictedBytes : 0;
+            prefetchedArt.erase(oldest);
+            prefetchBytes.store(currentBytes, std::memory_order_relaxed);
+            prefetchEvictions.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    prefetchOrder.push_back(cacheKey);
+    const auto orderIt = std::prev(prefetchOrder.end());
+    prefetchedArt.emplace(cacheKey, PrefetchEntry{std::move(artwork), orderIt});
+    prefetchBytes.store(currentBytes + length, std::memory_order_relaxed);
 }
 
 std::optional<Bytes> readArt(AssetKind kind, const Address& addr, const ArtCandidate& candidate,
@@ -319,12 +354,20 @@ std::optional<Bytes> readArt(AssetKind kind, const Address& addr, const ArtCandi
     if (mode == LoadMode::Foreground)
     {
         auto cached = takePrefetched(cacheKey);
+        const auto requiredLimit = cached && cached->declaredMaxDimension > 0u
+            ? std::bit_ceil(cached->declaredMaxDimension)
+            : 0u;
         if (cached && cached->stamp == *stamp && cached->originalSize == original.size() &&
-            cached->originalCrc == sourceCrc && cached->deviceLimit == deviceLimit &&
+            cached->originalCrc == sourceCrc &&
+            cached->declaredMaxDimension <= static_cast<unsigned>(deviceLimit) &&
+            requiredLimit <= static_cast<unsigned>(deviceLimit) &&
             matchesRig(addr, sharedRig, cached->rigSize, cached->rigCrc))
+        {
+            prefetchHits.fetch_add(1, std::memory_order_relaxed);
             return std::move(cached->payload);
+        }
     }
-    else if (payloadSize > ArtBudget - prefetchBytes.load())
+    else if (payloadSize > ArtBudget)
         return {};
 
     std::ifstream stream(candidate.file, std::ios::binary);
@@ -348,7 +391,8 @@ std::optional<Bytes> readArt(AssetKind kind, const Address& addr, const ArtCandi
         return bytes;
 
     retainPrefetched(cacheKey, PreparedArtwork{
-        *stamp, header->originalSize, sourceCrc, header->rigSize, header->rigCrc, deviceLimit, std::move(bytes)});
+        *stamp, header->originalSize, sourceCrc, header->rigSize, header->rigCrc,
+        header->declaredMaxDimension, std::move(bytes)});
     return {};
 }
 
@@ -490,9 +534,26 @@ void StopBackgroundWarmup()
     warmWorker().stopAndJoin();
     warmStarted = false;
     warmActive.store(false);
-    std::lock_guard artGuard(artMutex);
-    prefetchedArt.clear();
-    prefetchBytes = 0;
+    ClearPrefetchedArt();
 }
 bool BackgroundWarmupActive() { return warmActive.load(std::memory_order_relaxed); }
+
+void ClearPrefetchedArt()
+{
+    std::lock_guard guard(artMutex);
+    prefetchedArt.clear();
+    prefetchOrder.clear();
+    prefetchBytes.store(0, std::memory_order_relaxed);
+}
+
+PrefetchStats GetPrefetchedArtStats()
+{
+    std::lock_guard guard(artMutex);
+    return PrefetchStats{
+        prefetchedArt.size(),
+        prefetchBytes.load(std::memory_order_relaxed),
+        prefetchHits.load(std::memory_order_relaxed),
+        prefetchEvictions.load(std::memory_order_relaxed),
+    };
+}
 } // namespace mu::hd
