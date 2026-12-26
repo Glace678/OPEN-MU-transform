@@ -1,4 +1,4 @@
-﻿// <copyright file="NonPlayerCharacter.cs" company="MUnique">
+// <copyright file="NonPlayerCharacter.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -18,15 +18,44 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
     private int _combatObservers;
     private IWorldObserver[]? _snapshot = [];
 
-    internal async ValueTask<IWorldObserver[]> GetObserversAsync()
+    internal bool HasCombatObservers => Volatile.Read(ref this._combatObservers) > 0;
+
+    internal IWorldObserver[]? TryGetObserversSnapshot() => Volatile.Read(ref this._snapshot);
+
+    internal IWorldObserver[] GetObserversSnapshot()
     {
         if (Volatile.Read(ref this._snapshot) is { } cached)
         {
             return cached;
         }
 
+        using var read = this.ObserverLock.ReaderLock();
+        var snapshot = this.CreateObserversSnapshot();
+        Volatile.Write(ref this._snapshot, snapshot);
+        return snapshot;
+    }
+
+    internal bool TryGetCachedObservers(
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IWorldObserver[]? observers)
+    {
+        observers = Volatile.Read(ref this._snapshot);
+        return observers is not null;
+    }
+
+    internal ValueTask<IWorldObserver[]> GetObserversAsync()
+    {
+        if (this.TryGetCachedObservers(out var cached))
+        {
+            return new ValueTask<IWorldObserver[]>(cached);
+        }
+
+        return this.RefreshObserversAsync();
+    }
+
+    private async ValueTask<IWorldObserver[]> RefreshObserversAsync()
+    {
         using var read = await this.ObserverLock.ReaderLockAsync().ConfigureAwait(false);
-        var snapshot = this._snapshot ?? this.Observers.ToArray();
+        var snapshot = this.CreateObserversSnapshot();
         Volatile.Write(ref this._snapshot, snapshot);
         return snapshot;
     }
@@ -142,9 +171,14 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
             this.OnFirstObserverAdded();
         }
 
-        if (observer is IAttacker or IAttackable && ++this._combatObservers == 1)
+        if (observer is IAttacker or IAttackable)
         {
-            this.OnFirstCombatObserverAdded();
+            var combatCount = this._combatObservers + 1;
+            Volatile.Write(ref this._combatObservers, combatCount);
+            if (combatCount == 1)
+            {
+                this.OnFirstCombatObserverAdded();
+            }
         }
 
         this.OnObserverAdded();
@@ -165,9 +199,14 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
             this.OnLastObserverRemoved();
         }
 
-        if (observer is IAttacker or IAttackable && --this._combatObservers == 0)
+        if (observer is IAttacker or IAttackable)
         {
-            this.OnLastCombatObserverRemoved();
+            var combatCount = this._combatObservers - 1;
+            Volatile.Write(ref this._combatObservers, combatCount);
+            if (combatCount == 0)
+            {
+                this.OnLastCombatObserverRemoved();
+            }
         }
 
         this.OnObserverRemoved();
@@ -265,6 +304,24 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
         }
 
         return null;
+    }
+
+    private IWorldObserver[] CreateObserversSnapshot()
+    {
+        if (this._snapshot is { } existing)
+        {
+            return existing;
+        }
+
+        var count = this.Observers.Count;
+        if (count == 0)
+        {
+            return [];
+        }
+
+        var snapshot = new IWorldObserver[count];
+        this.Observers.CopyTo(snapshot, 0);
+        return snapshot;
     }
 
     private bool IsValidSpawnPoint(Point spawnPoint)

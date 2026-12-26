@@ -1,4 +1,4 @@
-﻿// <copyright file="ObjectMovedPlugInExtended.cs" company="MUnique">
+// <copyright file="ObjectMovedPlugInExtended.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -38,37 +38,39 @@ public class ObjectMovedPlugInExtended : ObjectMovedPlugIn
     }
 
     /// <inheritdoc />
-    protected override async ValueTask SendWalkAsync(IConnection connection, ushort objectId, Point sourcePoint,
+    protected override ValueTask SendWalkAsync(IConnection connection, ushort objectId, Point sourcePoint,
         Point targetPoint, Memory<Direction> steps, Direction rotation, int stepsLength)
     {
-        int Write()
-        {
-            var stepsSize = stepsLength == 0 ? 0 : (stepsLength / 2) + 2;
-            var size = ObjectWalkedExtended.GetRequiredSize(stepsSize);
-            var span = connection.Output.GetSpan(size)[..size];
-
-            var walkPacket = new ObjectWalkedExtendedRef(span)
-            {
-                HeaderCode = this.GetWalkCode(),
-                ObjectId = objectId,
-                SourceX = sourcePoint.X,
-                SourceY = sourcePoint.Y,
-                TargetX = targetPoint.X,
-                TargetY = targetPoint.Y,
-                TargetRotation = rotation.ToPacketByte(),
-                StepCount = (byte)stepsLength,
-            };
-
-            this.SetStepData(walkPacket, steps.Span[..stepsLength], stepsSize);
-            return size;
-        }
-
-        await connection.SendAsync(Write).ConfigureAwait(false);
+        var state = new WalkState(this.GetWalkCode(), objectId, sourcePoint, targetPoint, steps, rotation, stepsLength);
+        return ScopeFrames.SendAsync(connection, state, WriteWalkExtended);
     }
 
-    private void SetStepData(ObjectWalkedExtendedRef walkPacket, Span<Direction> steps, int stepsSize)
+    private static int WriteWalkExtended(IConnection connection, WalkState state)
     {
-        if (steps == default || walkPacket.StepCount == 0)
+        var stepsSize = state.StepsLength == 0 ? 0 : (state.StepsLength / 2) + 2;
+        var size = ObjectWalkedExtended.GetRequiredSize(stepsSize);
+        var span = connection.Output.GetSpan(size)[..size];
+        span.Clear();
+
+        var walkPacket = new ObjectWalkedExtendedRef(span)
+        {
+            HeaderCode = state.HeaderCode,
+            ObjectId = state.ObjectId,
+            SourceX = state.SourcePoint.X,
+            SourceY = state.SourcePoint.Y,
+            TargetX = state.TargetPoint.X,
+            TargetY = state.TargetPoint.Y,
+            TargetRotation = state.Rotation.ToPacketByte(),
+            StepCount = (byte)state.StepsLength,
+        };
+
+        SetStepData(walkPacket, state.Steps.Span[..state.StepsLength], stepsSize);
+        return size;
+    }
+
+    private static void SetStepData(ObjectWalkedExtendedRef walkPacket, Span<Direction> steps, int stepsSize)
+    {
+        if (steps.IsEmpty || walkPacket.StepCount == 0)
         {
             return;
         }

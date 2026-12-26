@@ -9,11 +9,13 @@ internal readonly record struct ScopeNotice(
     bool Fresh = false, bool Clear = false, bool Silent = false, bool ResetPrior = false,
     BucketAreaOfInterestManager? Origin = null, long Binding = 0);
 
-internal sealed class ScopeMailbox : IBucketMapObserver
+internal sealed class ScopeMailbox : IBucketMapObserver, AoiDelivery.IAoiMailboxHolder
 {
     private static readonly ConditionalWeakTable<IBucketMapObserver, ScopeMailbox> Attached = new();
     private readonly ObserverToWorldViewAdapter _owner;
+    private readonly AoiDelivery.Mailbox _deliveryMailbox;
     private readonly Queue<(ScopeNotice Notice, long Generation)> _notices = new();
+    private readonly List<ScopeNotice> _batch = [];
     private long _generation;
     private long _binding;
     private BucketAreaOfInterestManager? _origin;
@@ -21,6 +23,7 @@ internal sealed class ScopeMailbox : IBucketMapObserver
     internal ScopeMailbox(ObserverToWorldViewAdapter owner, IWorldObserver recipient)
     {
         this._owner = owner;
+        this._deliveryMailbox = AoiDelivery.CreateMailbox(this);
         if (recipient is Player mapObserver)
         {
             Attached.GetValue(mapObserver, _ => this);
@@ -31,8 +34,18 @@ internal sealed class ScopeMailbox : IBucketMapObserver
 
     public IList<Bucket<ILocateable>> ObservingBuckets => this._owner.ObservingBuckets;
 
+    AoiDelivery.Mailbox AoiDelivery.IAoiMailboxHolder.AoiMailbox => this._deliveryMailbox;
+
     internal static bool TryGet(IBucketMapObserver recipient, out ScopeMailbox? mailbox)
-        => Attached.TryGetValue(recipient, out mailbox);
+    {
+        if (recipient is Player { ScopeMailbox: { } direct })
+        {
+            mailbox = direct;
+            return true;
+        }
+
+        return Attached.TryGetValue(recipient, out mailbox);
+    }
 
     internal long Binding => System.Threading.Volatile.Read(ref this._binding);
 
@@ -58,7 +71,7 @@ internal sealed class ScopeMailbox : IBucketMapObserver
 
     internal ValueTask Submit(ScopeNotice notice)
     {
-        var delivery = new AoiDelivery();
+        var delivery = AoiDelivery.Rent();
         this.Post(delivery, notice);
         return delivery.FlushAsync();
     }
@@ -81,23 +94,9 @@ internal sealed class ScopeMailbox : IBucketMapObserver
     // An empty Entered group is the wake-up only. Both rings are filled in the same order,
     // including when independent map locks commit notifications for the same recipient.
     public ValueTask NewLocateablesInScopeAsync(IEnumerable<ILocateable> unused)
-    {
-        ScopeNotice notice;
-        long generation;
-        lock (this._notices)
-        {
-            var pending = this._notices.Dequeue();
-            if (!pending.Notice.Clear && pending.Generation != this._generation)
-            {
-                return ValueTask.CompletedTask;
-            }
-
-            notice = pending.Notice;
-            generation = pending.Generation;
-        }
-
-        return this._owner.DeliverAsync(notice, generation);
-    }
+        => this.TryDrainBatch(out var generation)
+            ? this._owner.DeliverAsync(this._batch, generation)
+            : ValueTask.CompletedTask;
 
     public ValueTask LocateableAddedAsync(ILocateable item) => this._owner.LocateableAddedAsync(item);
 
@@ -105,6 +104,60 @@ internal sealed class ScopeMailbox : IBucketMapObserver
 
     public ValueTask LocateablesOutOfScopeAsync(IEnumerable<ILocateable> items)
         => this._owner.LocateablesOutOfScopeAsync(items);
+
+    private static bool IsCompatible(ScopeNotice first, long generation, ScopeNotice next, long nextGeneration)
+        => !next.Clear
+            && !next.ResetPrior
+            && nextGeneration == generation
+            && ReferenceEquals(next.Map, first.Map)
+            && ReferenceEquals(next.Origin, first.Origin)
+            && next.Binding == first.Binding
+            && next.Fresh == first.Fresh
+            && next.Silent == first.Silent;
+
+    private bool TryDrainBatch(out long generation)
+    {
+        lock (this._notices)
+        {
+            this._batch.Clear();
+            if (!this.TryDequeueCurrent(out var first, out generation))
+            {
+                return false;
+            }
+
+            this._batch.Add(first);
+            if (first.Clear || first.ResetPrior)
+            {
+                return true;
+            }
+
+            while (this._notices.TryPeek(out var next)
+                && IsCompatible(first, generation, next.Notice, next.Generation))
+            {
+                this._notices.Dequeue();
+                this._batch.Add(next.Notice);
+            }
+
+            return true;
+        }
+    }
+
+    private bool TryDequeueCurrent(out ScopeNotice notice, out long generation)
+    {
+        while (this._notices.TryDequeue(out var pending))
+        {
+            if (pending.Notice.Clear || pending.Generation == this._generation)
+            {
+                notice = pending.Notice;
+                generation = pending.Generation;
+                return true;
+            }
+        }
+
+        notice = default;
+        generation = 0;
+        return false;
+    }
 }
 
 // An immutable singleton can safely outlive an asynchronous plug-in and costs nothing on fan-out.

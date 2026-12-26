@@ -19,20 +19,51 @@ using Nito.AsyncEx;
 /// <summary>Atomic spatial transitions with immutable, ordered notifications outside the topology lock.</summary>
 internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 {
+    private const int WatcherPoolCapacity = 64;
+    private const int PooledWatcherTrimCapacity = 4;
+    private const int PooledWatcherMaxCapacity = 7;
+    private const int HotspotTrimMinCapacity = 64;
+    private const int HotspotTrimShrinkDivisor = 4;
+    private const int MaxPooledTeleportSets = 64;
+    private const int MaxRetainedTeleportSetCount = 2048;
+
+    private static readonly AoiDelivery.BoundedPool<HashSet<IWorldObserver>> TeleportArrivalPool =
+        new(MaxPooledTeleportSets);
+
     private readonly BucketMap<ILocateable> _map;
     private readonly Dictionary<ILocateable, Bucket<ILocateable>> _members = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<Bucket<ILocateable>, HashSet<IBucketMapObserver>> _watchers = new();
-
-    private readonly Dictionary<IBucketMapObserver, Bucket<ILocateable>[]> _watched = new(
+    private readonly Dictionary<Bucket<ILocateable>, HashSet<IBucketMapObserver>> _watchers = new(
         ReferenceEqualityComparer.Instance);
+
+    private readonly Dictionary<IBucketMapObserver, BucketBounds> _watched = new(
+        ReferenceEqualityComparer.Instance);
+
+    private readonly Stack<HashSet<IBucketMapObserver>> _watcherPool = new();
 
     /// <summary>Initializes a new instance of the <see cref="BucketAreaOfInterestManager"/> class.</summary>
     /// <param name="chunkSize">The edge length of a spatial bucket.</param>
     internal BucketAreaOfInterestManager(int chunkSize) =>
-        this._map = new(0x100, true, chunkSize / 2, chunkSize);
+        this._map = new(0x100, false, chunkSize / 2, chunkSize);
 
     /// <summary>Gets the lock shared by topology mutations and map membership.</summary>
     internal object Gate { get; } = new();
+
+    /// <summary>Gets the comparer used by the watcher bucket dictionary.</summary>
+    internal IEqualityComparer<Bucket<ILocateable>> WatchersComparer => this._watchers.Comparer;
+
+    /// <summary>Gets the number of empty watcher sets currently retained in the pool.</summary>
+    internal int WatcherPoolCount
+    {
+        get
+        {
+            lock (this.Gate)
+            {
+                return this._watcherPool.Count;
+            }
+        }
+    }
+
+    internal int AllocatedBucketCount => this._map.AllocatedBucketCount;
 
     /// <inheritdoc/>
     public ValueTask AddObjectAsync(ILocateable obj) => this.ApplyAsync(obj, obj.Position, null, remove: false);
@@ -62,6 +93,20 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
     {
         // Each bucket snapshot is immutable and no map-wide lock spans candidate scanning.
         return this._map.GetInRange(point, range, filter);
+    }
+
+    /// <summary>Gets the backing capacity of the watcher set for the bucket containing <paramref name="point"/>.</summary>
+    /// <param name="point">The map coordinate.</param>
+    /// <returns>The watcher set capacity, or 0 if no observers watch that bucket.</returns>
+    internal int GetWatcherCapacity(Point point)
+    {
+        lock (this.Gate)
+        {
+            return this._map.TryGetBucket(point) is { } bucket
+                && this._watchers.TryGetValue(bucket, out var watchers)
+                ? watchers.Capacity
+                : 0;
+        }
     }
 
     /// <summary>Moves the object only if a previously scheduled movement is still valid.</summary>
@@ -95,10 +140,17 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             }
         }
 
-        await change.PublishAsync(obj).ConfigureAwait(false);
-        if (change.Present && obj is IObservable observable)
+        try
         {
-            await ScopeMovement.SendAsync(observable, obj, moveType, change.TeleportArrivals).ConfigureAwait(false);
+            await change.PublishAsync(obj).ConfigureAwait(false);
+            if (change.Present && obj is IObservable observable)
+            {
+                await ScopeMovement.SendAsync(observable, obj, moveType, change.TeleportArrivals).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            ReturnTeleportArrivals(change.TeleportArrivals);
         }
     }
 
@@ -125,18 +177,87 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
     internal Change Commit(ILocateable obj, Point target, MoveType? move, bool remove)
     {
         AoiDelivery? batch = null;
+        HashSet<IWorldObserver>? teleportArrivals = null;
         try
         {
-            return this.CommitCore(obj, target, move, remove, ref batch);
+            return this.CommitCore(obj, target, move, remove, ref batch, ref teleportArrivals);
         }
         catch (Exception ex)
         {
+            ReturnTeleportArrivals(teleportArrivals);
+
             // The caller will start already queued recipients after releasing the topology lock.
             return new(batch, null, null, false, false, Failure: ExceptionDispatchInfo.Capture(ex));
         }
     }
 
-    private Change CommitCore(ILocateable obj, Point target, MoveType? move, bool remove, ref AoiDelivery? batch)
+    private static void ClearObservedBuckets(IList<Bucket<ILocateable>> watching, ObservedBucketList? observed)
+    {
+        if (observed is not null)
+        {
+            observed.ClearUnlocked();
+        }
+        else
+        {
+            watching.Clear();
+        }
+    }
+
+    private static void RemoveObservedBucket(
+        IList<Bucket<ILocateable>> watching,
+        ObservedBucketList? observed,
+        Bucket<ILocateable> bucket)
+    {
+        if (observed is not null)
+        {
+            observed.RemoveUnlocked(bucket);
+        }
+        else
+        {
+            watching.Remove(bucket);
+        }
+    }
+
+    private static void AddObservedBucket(
+        IList<Bucket<ILocateable>> watching,
+        ObservedBucketList? observed,
+        Bucket<ILocateable> bucket)
+    {
+        if (observed is not null)
+        {
+            observed.AddUnlocked(bucket);
+        }
+        else
+        {
+            watching.Add(bucket);
+        }
+    }
+
+    private static HashSet<IWorldObserver> RentTeleportArrivals()
+        => TeleportArrivalPool.TryRent() ?? new(ReferenceEqualityComparer.Instance);
+
+    private static void ReturnTeleportArrivals(HashSet<IWorldObserver>? arrivals)
+    {
+        if (arrivals is null)
+        {
+            return;
+        }
+
+        bool retain = arrivals.Count <= MaxRetainedTeleportSetCount;
+        arrivals.Clear();
+        if (retain)
+        {
+            TeleportArrivalPool.Return(arrivals);
+        }
+    }
+
+    private Change CommitCore(
+        ILocateable obj,
+        Point target,
+        MoveType? move,
+        bool remove,
+        ref AoiDelivery? batch,
+        ref HashSet<IWorldObserver>? teleportArrivals)
     {
         this._members.TryGetValue(obj, out var previous);
         if (previous is null && (remove || move.HasValue))
@@ -169,7 +290,12 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 
         if (ReferenceEquals(previous, next))
         {
-            return new(null, null, null, next is not null, notifyPosition);
+            if (!remove && obj is IBucketMapObserver sameBucketViewer)
+            {
+                this.RefreshSameBucketSubscriptions(sameBucketViewer, target, ref batch);
+            }
+
+            return new(batch, null, null, next is not null, notifyPosition);
         }
 
         bool resetPrior = this.RecordBucket(obj, previous, next);
@@ -184,15 +310,31 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             this._members[obj] = next;
         }
 
-        this.BuildVisibilityChanges(obj, previous, next, move, ref batch, out var teleportArrivals);
+        this.BuildVisibilityChanges(obj, previous, next, move, ref batch, ref teleportArrivals);
 
         if (obj is IBucketMapObserver viewer)
         {
-            var subscriptions = remove ? [] : this._map.GetBucketsInRange(target, viewer.InfoRange).ToArray();
+            var subscriptions = remove ? BucketBounds.Empty : this._map.GetBucketBounds(target, viewer.InfoRange);
             this.UpdateSubscriptions(viewer, subscriptions, previous is null, resetPrior, ref batch);
         }
 
+        if (previous is not null)
+        {
+            this.TryReclaimBucket(previous);
+        }
+
         return new(batch, previous, next, next is not null, notifyPosition, teleportArrivals);
+    }
+
+    private void RefreshSameBucketSubscriptions(IBucketMapObserver viewer, Point target, ref AoiDelivery? batch)
+    {
+        var nextBounds = this._map.GetBucketBounds(target, viewer.InfoRange);
+        if (this._watched.TryGetValue(viewer, out var priorBounds) && priorBounds == nextBounds)
+        {
+            return;
+        }
+
+        this.UpdateSubscriptions(viewer, nextBounds, initial: false, resetPrior: false, ref batch);
     }
 
     private bool RecordBucket(ILocateable obj, Bucket<ILocateable>? previous, Bucket<ILocateable>? next)
@@ -241,13 +383,14 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 
     private void UpdateSubscriptions(
         IBucketMapObserver viewer,
-        Bucket<ILocateable>[] next,
+        BucketBounds next,
         bool initial,
         bool resetPrior,
         ref AoiDelivery? batch)
     {
-        var prior = this._watched.GetValueOrDefault(viewer) ?? [];
+        var prior = this._watched.TryGetValue(viewer, out var existing) ? existing : BucketBounds.Empty;
         var watching = viewer.ObservingBuckets;
+        var observed = watching as ObservedBucketList;
         ScopeBucketItems departures = default;
         ScopeBucketItems arrivals = default;
         lock (watching)
@@ -255,14 +398,17 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             bool current = !ScopeMailbox.TryGet(viewer, out var binding) || binding!.Owns(this);
             if (initial && current)
             {
-                watching.Clear();
+                ClearObservedBuckets(watching, observed);
             }
 
-            this.LeaveBuckets(viewer, prior, next, ref departures);
-            this.EnterBuckets(viewer, prior, next, current, ref arrivals);
+            if (prior != next)
+            {
+                this.LeaveBuckets(viewer, watching, observed, prior, next, ref departures);
+                this.EnterBuckets(viewer, watching, observed, prior, next, current, ref arrivals);
+            }
         }
 
-        if (next.Length == 0)
+        if (next.IsEmpty)
         {
             this._watched.Remove(viewer);
         }
@@ -279,7 +425,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             return;
         }
 
-        batch ??= new();
+        batch ??= AoiDelivery.Rent();
         if (ScopeMailbox.TryGet(viewer, out var mailbox))
         {
             var map = (viewer as ILocateable)?.CurrentMap;
@@ -287,7 +433,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
                 left,
                 entered,
                 map,
-                Silent: next.Length == 0,
+                Silent: next.IsEmpty,
                 ResetPrior: resetPrior,
                 Origin: this);
             mailbox!.Post(batch, notice);
@@ -308,55 +454,193 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 
     private void LeaveBuckets(
         IBucketMapObserver viewer,
-        Bucket<ILocateable>[] prior,
-        Bucket<ILocateable>[] next,
+        IList<Bucket<ILocateable>> watching,
+        ObservedBucketList? observed,
+        BucketBounds prior,
+        BucketBounds next,
         ref ScopeBucketItems departures)
     {
-        for (int i = prior.Length - 1; i >= 0; i--)
+        if (prior.IsEmpty)
         {
-            var bucket = prior[i];
-            if (Array.IndexOf(next, bucket) >= 0)
-            {
-                continue;
-            }
+            return;
+        }
 
-            viewer.ObservingBuckets.Remove(bucket);
-            if (this._watchers.TryGetValue(bucket, out var watchers) && watchers.Remove(viewer) && watchers.Count == 0)
-            {
-                this._watchers.Remove(bucket);
-            }
+        if (!prior.Intersects(next))
+        {
+            this.LeaveStrip(viewer, watching, observed, prior, ref departures);
+            return;
+        }
 
-            departures.Add(bucket.Snapshot());
+        int overlapMinX = Math.Max(prior.MinX, next.MinX);
+        int overlapMaxX = Math.Min(prior.MaxX, next.MaxX);
+        int overlapMinY = Math.Max(prior.MinY, next.MinY);
+        int overlapMaxY = Math.Min(prior.MaxY, next.MaxY);
+
+        var left = new BucketBounds(prior.MinX, overlapMinX - 1, prior.MinY, prior.MaxY);
+        var right = new BucketBounds(overlapMaxX + 1, prior.MaxX, prior.MinY, prior.MaxY);
+        var bottom = new BucketBounds(overlapMinX, overlapMaxX, prior.MinY, overlapMinY - 1);
+        var top = new BucketBounds(overlapMinX, overlapMaxX, overlapMaxY + 1, prior.MaxY);
+
+        this.LeaveStrip(viewer, watching, observed, left, ref departures);
+        this.LeaveStrip(viewer, watching, observed, right, ref departures);
+        this.LeaveStrip(viewer, watching, observed, bottom, ref departures);
+        this.LeaveStrip(viewer, watching, observed, top, ref departures);
+    }
+
+    private void LeaveStrip(
+        IBucketMapObserver viewer,
+        IList<Bucket<ILocateable>> watching,
+        ObservedBucketList? observed,
+        BucketBounds strip,
+        ref ScopeBucketItems departures)
+    {
+        if (strip.IsEmpty)
+        {
+            return;
+        }
+
+        for (int x = strip.MinX; x <= strip.MaxX; x++)
+        {
+            for (int y = strip.MinY; y <= strip.MaxY; y++)
+            {
+                var bucket = this._map.TryGetBucket(x, y);
+                if (bucket is null)
+                {
+                    continue;
+                }
+
+                RemoveObservedBucket(watching, observed, bucket);
+                bool lastWatcher = false;
+                if (this._watchers.TryGetValue(bucket, out var watchers) && watchers.Remove(viewer))
+                {
+                    lastWatcher = watchers.Count == 0;
+                    this.UpdateWatcherBucketAfterRemoval(bucket, watchers);
+                }
+
+                departures.Add(bucket.Snapshot());
+                if (lastWatcher)
+                {
+                    this._map.TryReclaim(bucket);
+                }
+            }
+        }
+    }
+
+    private void TryReclaimBucket(Bucket<ILocateable> bucket)
+    {
+        if (!this._watchers.ContainsKey(bucket))
+        {
+            this._map.TryReclaim(bucket);
         }
     }
 
     private void EnterBuckets(
         IBucketMapObserver viewer,
-        Bucket<ILocateable>[] prior,
-        Bucket<ILocateable>[] next,
+        IList<Bucket<ILocateable>> watching,
+        ObservedBucketList? observed,
+        BucketBounds prior,
+        BucketBounds next,
         bool current,
         ref ScopeBucketItems arrivals)
     {
-        foreach (var bucket in next)
+        if (next.IsEmpty)
         {
-            if (Array.IndexOf(prior, bucket) >= 0)
-            {
-                continue;
-            }
-
-            if (current)
-            {
-                viewer.ObservingBuckets.Add(bucket);
-            }
-
-            if (!this._watchers.TryGetValue(bucket, out var watchers))
-            {
-                this._watchers.Add(bucket, watchers = new(ReferenceEqualityComparer.Instance));
-            }
-
-            watchers.Add(viewer);
-            arrivals.Add(bucket.Snapshot());
+            return;
         }
+
+        if (!next.Intersects(prior))
+        {
+            this.EnterStrip(viewer, watching, observed, next, current, ref arrivals);
+            return;
+        }
+
+        int overlapMinX = Math.Max(next.MinX, prior.MinX);
+        int overlapMaxX = Math.Min(next.MaxX, prior.MaxX);
+        int overlapMinY = Math.Max(next.MinY, prior.MinY);
+        int overlapMaxY = Math.Min(next.MaxY, prior.MaxY);
+
+        var left = new BucketBounds(next.MinX, overlapMinX - 1, next.MinY, next.MaxY);
+        var right = new BucketBounds(overlapMaxX + 1, next.MaxX, next.MinY, next.MaxY);
+        var bottom = new BucketBounds(overlapMinX, overlapMaxX, next.MinY, overlapMinY - 1);
+        var top = new BucketBounds(overlapMinX, overlapMaxX, overlapMaxY + 1, next.MaxY);
+
+        this.EnterStrip(viewer, watching, observed, left, current, ref arrivals);
+        this.EnterStrip(viewer, watching, observed, right, current, ref arrivals);
+        this.EnterStrip(viewer, watching, observed, bottom, current, ref arrivals);
+        this.EnterStrip(viewer, watching, observed, top, current, ref arrivals);
+    }
+
+    private void EnterStrip(
+        IBucketMapObserver viewer,
+        IList<Bucket<ILocateable>> watching,
+        ObservedBucketList? observed,
+        BucketBounds strip,
+        bool current,
+        ref ScopeBucketItems arrivals)
+    {
+        if (strip.IsEmpty)
+        {
+            return;
+        }
+
+        for (int x = strip.MinX; x <= strip.MaxX; x++)
+        {
+            for (int y = strip.MinY; y <= strip.MaxY; y++)
+            {
+                var bucket = this._map.GetBucket(x, y);
+                if (current)
+                {
+                    AddObservedBucket(watching, observed, bucket);
+                }
+
+                if (!this._watchers.TryGetValue(bucket, out var watchers))
+                {
+                    this._watchers.Add(bucket, watchers = this.RentWatcherSet());
+                }
+
+                watchers.Add(viewer);
+                arrivals.Add(bucket.Snapshot());
+            }
+        }
+    }
+
+    private HashSet<IBucketMapObserver> RentWatcherSet() =>
+        this._watcherPool.Count > 0
+            ? this._watcherPool.Pop()
+            : new(ReferenceEqualityComparer.Instance);
+
+    private void UpdateWatcherBucketAfterRemoval(
+        Bucket<ILocateable> bucket,
+        HashSet<IBucketMapObserver> watchers)
+    {
+        if (watchers.Count == 0)
+        {
+            this._watchers.Remove(bucket);
+            this.ReleaseWatcherSet(watchers);
+            return;
+        }
+
+        if (watchers.Capacity >= HotspotTrimMinCapacity
+            && watchers.Count <= watchers.Capacity / HotspotTrimShrinkDivisor)
+        {
+            watchers.TrimExcess(Math.Max(PooledWatcherTrimCapacity, watchers.Count * 2));
+        }
+    }
+
+    private void ReleaseWatcherSet(HashSet<IBucketMapObserver> watchers)
+    {
+        watchers.Clear();
+        if (this._watcherPool.Count >= WatcherPoolCapacity)
+        {
+            return;
+        }
+
+        if (watchers.Capacity > PooledWatcherMaxCapacity)
+        {
+            watchers.TrimExcess(PooledWatcherTrimCapacity);
+        }
+
+        this._watcherPool.Push(watchers);
     }
 
     private void BuildVisibilityChanges(
@@ -365,9 +649,8 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         Bucket<ILocateable>? next,
         MoveType? move,
         ref AoiDelivery? batch,
-        out HashSet<IWorldObserver>? teleportArrivals)
+        ref HashSet<IWorldObserver>? teleportArrivals)
     {
-        teleportArrivals = null;
         var oldViews = previous is null ? null : this._watchers.GetValueOrDefault(previous);
         var newViews = next is null ? null : this._watchers.GetValueOrDefault(next);
         if (oldViews is not null)
@@ -393,7 +676,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
                 this.PostMovement(ref batch, view, obj, true);
                 if (move == MoveType.Teleport && view is IWorldObserver observer)
                 {
-                    (teleportArrivals ??= new(ReferenceEqualityComparer.Instance)).Add(observer);
+                    (teleportArrivals ??= RentTeleportArrivals()).Add(observer);
                 }
             }
         }
@@ -401,7 +684,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 
     private void PostMovement(ref AoiDelivery? batch, IBucketMapObserver viewer, ILocateable obj, bool added)
     {
-        batch ??= new();
+        batch ??= AoiDelivery.Rent();
         if (!ScopeMailbox.TryGet(viewer, out var mailbox))
         {
             batch.Post(viewer, added ? AoiDelivery.Kind.Added : AoiDelivery.Kind.Removed, obj);

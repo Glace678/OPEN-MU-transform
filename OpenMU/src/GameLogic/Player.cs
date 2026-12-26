@@ -356,6 +356,11 @@ public partial class Player : AsyncDisposable, IBucketMapObserver, IAttackable, 
     /// </summary>
     internal DateTime UtcNow => this.TimeProvider.GetUtcNow().UtcDateTime;
 
+    /// <summary>
+    /// Gets the cached scope mailbox for direct AOI delivery resolution.
+    /// </summary>
+    internal ScopeMailbox? ScopeMailbox => this._observerToWorldViewAdapter?.Mailbox;
+
     /// <inheritdoc/>
     public override string ToString()
     {

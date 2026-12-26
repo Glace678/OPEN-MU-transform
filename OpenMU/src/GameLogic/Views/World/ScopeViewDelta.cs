@@ -5,58 +5,111 @@ using MUnique.OpenMU.GameLogic.NPC;
 
 internal sealed class ScopeViewDelta
 {
+    internal const int MaxRetainedScratchCapacity = 128;
+    internal const int DefaultRetainedScratchCapacity = 32;
+
     private readonly List<IObservable> _subscribe = [];
     private readonly List<IObservable> _unsubscribe = [];
+    private readonly List<ILocateable> _disposedArrivals = [];
     private readonly List<ILocateable> _left = [];
     private readonly List<ushort> _dropIds = [];
     private readonly List<Player> _players = [];
     private readonly List<NonPlayerCharacter> _npcs = [];
     private readonly List<DroppedItem> _items = [];
     private readonly List<DroppedMoney> _money = [];
+    private Dictionary<ILocateable, bool>? _changes;
+    private int _peakChangesCount;
+    private bool _hasDirectChanges;
 
-    internal void Add(ILocateable item)
+    internal bool HasChanges => this._hasDirectChanges || this._changes is { Count: > 0 };
+
+    internal void Add(ILocateable item, bool coalesce = false)
     {
-        if (item is IObservable observable)
+        if (!coalesce)
         {
-            this._subscribe.Add(observable);
+            this._hasDirectChanges = true;
+            this.MaterializeAdd(item);
+            return;
         }
 
-        switch (item)
+        var changes = this._changes ??= new(ReferenceEqualityComparer.Instance);
+        if (changes.TryGetValue(item, out bool added) && !added)
         {
-            case Player { IsInvisible: false } player: this._players.Add(player); break;
-            case NonPlayerCharacter npc: this._npcs.Add(npc); break;
-            case DroppedItem drop: this._items.Add(drop); break;
-            case DroppedMoney money: this._money.Add(money); break;
+            changes.Remove(item);
+            return;
+        }
+
+        changes[item] = true;
+        this._peakChangesCount = Math.Max(this._peakChangesCount, changes.Count);
+    }
+
+    internal void Remove(ILocateable item, bool coalesce = false)
+    {
+        if (!coalesce)
+        {
+            this._hasDirectChanges = true;
+            this.MaterializeRemove(item);
+            return;
+        }
+
+        var changes = this._changes ??= new(ReferenceEqualityComparer.Instance);
+        if (changes.TryGetValue(item, out bool added) && added)
+        {
+            changes.Remove(item);
+            return;
+        }
+
+        changes[item] = false;
+        this._peakChangesCount = Math.Max(this._peakChangesCount, changes.Count);
+    }
+
+    internal void Materialize()
+    {
+        if (this._changes is not { Count: > 0 } changes)
+        {
+            return;
+        }
+
+        foreach (var (item, added) in changes)
+        {
+            if (added)
+            {
+                this.MaterializeAdd(item);
+            }
+            else
+            {
+                this.MaterializeRemove(item);
+            }
         }
     }
 
-    internal void Remove(ILocateable item)
-    {
-        if (item is IObservable observable)
-        {
-            this._unsubscribe.Add(observable);
-        }
-
-        if (item is DroppedItem or DroppedMoney)
-        {
-            this._dropIds.Add(item.Id);
-        }
-        else if (item.IsActive())
-        {
-            this._left.Add(item);
-        }
-    }
+    internal IReadOnlyList<ILocateable> DisposedArrivals => this._disposedArrivals;
 
     internal async ValueTask SyncEdgesAsync(IWorldObserver observer)
     {
         foreach (var target in this._unsubscribe)
         {
-            await target.RemoveObserverAsync(observer).ConfigureAwait(false);
+            try
+            {
+                await target.RemoveObserverAsync(observer).ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                // Disposed targets already released their observers.
+            }
         }
 
         foreach (var target in this._subscribe)
         {
-            await target.AddObserverAsync(observer).ConfigureAwait(false);
+            try
+            {
+                await target.AddObserverAsync(observer).ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                // Target was disposed between bucket snapshot and delivery.
+                this.PruneDisposedArrival(target);
+            }
         }
     }
 
@@ -105,16 +158,84 @@ internal sealed class ScopeViewDelta
 
     internal void Reset()
     {
-        this._subscribe.Clear();
-        this._unsubscribe.Clear();
-        this._left.Clear();
-        this._dropIds.Clear();
-        this._players.Clear();
-        this._npcs.Clear();
-        this._items.Clear();
-        this._money.Clear();
+        if (this._changes is { } changes)
+        {
+            changes.Clear();
+            if (this._peakChangesCount > MaxRetainedScratchCapacity)
+            {
+                changes.TrimExcess(DefaultRetainedScratchCapacity);
+                this._peakChangesCount = 0;
+            }
+        }
+
+        this._hasDirectChanges = false;
+        ResetList(this._subscribe);
+        ResetList(this._unsubscribe);
+        ResetList(this._disposedArrivals);
+        ResetList(this._left);
+        ResetList(this._dropIds);
+        ResetList(this._players);
+        ResetList(this._npcs);
+        ResetList(this._items);
+        ResetList(this._money);
+    }
+
+    private static void ResetList<T>(List<T> list)
+    {
+        list.Clear();
+        if (list.Capacity > MaxRetainedScratchCapacity)
+        {
+            list.Capacity = DefaultRetainedScratchCapacity;
+        }
+    }
+
+    private void PruneDisposedArrival(IObservable target)
+    {
+        if (target is ILocateable locateable)
+        {
+            this._disposedArrivals.Add(locateable);
+        }
+
+        switch (target)
+        {
+            case Player player: this._players.Remove(player); break;
+            case NonPlayerCharacter npc: this._npcs.Remove(npc); break;
+        }
     }
 
     private static IReadOnlyList<T> Values<T>(List<T> values) where T : class
         => values.Count == 1 ? ScopeSingleton<T>.Of(values[0]) : values;
+
+    private void MaterializeAdd(ILocateable item)
+    {
+        if (item is IObservable observable)
+        {
+            this._subscribe.Add(observable);
+        }
+
+        switch (item)
+        {
+            case Player { IsInvisible: false } player: this._players.Add(player); break;
+            case NonPlayerCharacter npc: this._npcs.Add(npc); break;
+            case DroppedItem drop: this._items.Add(drop); break;
+            case DroppedMoney money: this._money.Add(money); break;
+        }
+    }
+
+    private void MaterializeRemove(ILocateable item)
+    {
+        if (item is IObservable observable)
+        {
+            this._unsubscribe.Add(observable);
+        }
+
+        if (item is DroppedItem or DroppedMoney)
+        {
+            this._dropIds.Add(item.Id);
+        }
+        else if (item.IsActive())
+        {
+            this._left.Add(item);
+        }
+    }
 }
