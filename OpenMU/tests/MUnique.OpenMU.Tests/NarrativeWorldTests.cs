@@ -472,6 +472,107 @@ public sealed class NarrativeWorldTests
         return buffer.ToArray();
     }
 
+    [Test]
+    public async Task LegacyBomChronicleNormalizesForBackupExportAndFallbackAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-bom-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        const string timelineId = "legacy/bom-realm";
+        var savePath = Path.Combine(root, NarrativeText.Digest(timelineId) + ".json");
+        var previousPath = savePath + ".previous";
+        var bom = Encoding.UTF8.GetPreamble();
+        try
+        {
+            var legacyWorld = new WorldChronicle { Revision = 3, Lore = "Legacy bell toll." };
+            var legacyBytes = JsonSerializer.SerializeToUtf8Bytes(legacyWorld);
+            await File.WriteAllBytesAsync(savePath, [.. bom, .. legacyBytes]).ConfigureAwait(false);
+
+            var loaded = await ChronicleSnapshot.LoadAsync(savePath, CancellationToken.None).ConfigureAwait(false);
+            Assert.That(loaded, Is.Not.Null);
+            Assert.That(loaded!.World.Revision, Is.EqualTo(3));
+            Assert.That(loaded.World.Lore, Is.EqualTo("Legacy bell toll."));
+            Assert.That(loaded.Payload.AsSpan().StartsWith(bom), Is.False);
+
+            var store = new ChronicleStore(root);
+            using var exported = new MemoryStream();
+            var exportedOk = await store.ExportAsync(timelineId, exported, CancellationToken.None)
+                .ConfigureAwait(false);
+            Assert.That(exportedOk, Is.True);
+            AssertValidEnvelope(exported.ToArray(), expectedRevision: 3, expectedLore: "Legacy bell toll.");
+
+            var updatedWorld = new WorldChronicle { Revision = 4, Lore = "Updated bell toll." };
+            await ChronicleSnapshot.PublishAsync(savePath, updatedWorld, CancellationToken.None).ConfigureAwait(false);
+            Assert.That(File.Exists(previousPath), Is.True);
+            var previousBytes = await File.ReadAllBytesAsync(previousPath).ConfigureAwait(false);
+            AssertValidEnvelope(previousBytes, expectedRevision: 3, expectedLore: "Legacy bell toll.");
+
+            await File.WriteAllTextAsync(savePath, "{corrupt").ConfigureAwait(false);
+            var fromCorrupt = await ChronicleSnapshot.LoadAsync(savePath, CancellationToken.None).ConfigureAwait(false);
+            Assert.That(fromCorrupt, Is.Not.Null);
+            Assert.That(fromCorrupt!.World.Revision, Is.EqualTo(3));
+            Assert.That(fromCorrupt.World.Lore, Is.EqualTo("Legacy bell toll."));
+
+            await File.WriteAllBytesAsync(savePath, bom).ConfigureAwait(false);
+            var fromBomOnly = await ChronicleSnapshot.LoadAsync(savePath, CancellationToken.None).ConfigureAwait(false);
+            Assert.That(fromBomOnly, Is.Not.Null);
+            Assert.That(fromBomOnly!.World.Revision, Is.EqualTo(3));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    [Test]
+    public async Task ChronicleSnapshotRejectsBomOnlyMalformedChecksumAndRawBomEncodeAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-bom-edge-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var bomOnlyPath = Path.Combine(root, "bom-only.json");
+        var badChecksumPath = Path.Combine(root, "bad-checksum.json");
+        var bom = Encoding.UTF8.GetPreamble();
+        try
+        {
+            await File.WriteAllBytesAsync(bomOnlyPath, bom).ConfigureAwait(false);
+            var bomError = Assert.ThrowsAsync<InvalidDataException>(
+                () => ChronicleSnapshot.LoadAsync(bomOnlyPath, CancellationToken.None));
+            Assert.That(bomError!.InnerException, Is.InstanceOf<JsonException>());
+
+            var world = new WorldChronicle { Revision = 2, Lore = "Checked bell." };
+            var payload = JsonSerializer.SerializeToUtf8Bytes(world);
+            var wrapped = new ChronicleSnapshot(payload, new string('0', 64), world).Encode();
+            await File.WriteAllBytesAsync(badChecksumPath, wrapped).ConfigureAwait(false);
+            Assert.ThrowsAsync<InvalidDataException>(
+                () => ChronicleSnapshot.LoadAsync(badChecksumPath, CancellationToken.None));
+
+            var payloadHash = Convert.ToHexString(SHA256.HashData(payload));
+            var rawBomSnapshot = new ChronicleSnapshot([.. bom, .. payload], payloadHash, world);
+            Assert.Catch<JsonException>(() => rawBomSnapshot.Encode());
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    private static void AssertValidEnvelope(byte[] envelopeBytes, long expectedRevision, string expectedLore)
+    {
+        using var document = JsonDocument.Parse(envelopeBytes);
+        var root = document.RootElement;
+        Assert.That(root.GetProperty("format").GetInt32(), Is.EqualTo(1));
+        var worldElement = root.GetProperty("world");
+        var expectedHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(worldElement.GetRawText())));
+        Assert.That(root.GetProperty("sha256").GetString(), Is.EqualTo(expectedHash));
+        Assert.That(worldElement.GetProperty("Revision").GetInt64(), Is.EqualTo(expectedRevision));
+        Assert.That(worldElement.GetProperty("Lore").GetString(), Is.EqualTo(expectedLore));
+    }
+
     private static async Task<(RemotePlayer, PipeReader)> PlayerAsync()
     {
         var seed = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);

@@ -26,7 +26,7 @@ internal sealed record ChronicleSnapshot(byte[] Payload, string Hash, WorldChron
             writer.WriteNumber("format", 1);
             writer.WriteString("sha256", this.Hash);
             writer.WritePropertyName("world");
-            writer.WriteRawValue(this.Payload, skipInputValidation: true);
+            writer.WriteRawValue(this.Payload);
             writer.WriteEndObject();
         }
 
@@ -123,6 +123,11 @@ internal sealed record ChronicleSnapshot(byte[] Payload, string Hash, WorldChron
 
     private static ChronicleSnapshot Decode(byte[] bytes, string? verifiedHash, WorldChronicle? verifiedWorld)
     {
+        if (bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble))
+        {
+            bytes = bytes[Encoding.UTF8.Preamble.Length..];
+        }
+
         using var document = JsonDocument.Parse(bytes);
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object)
@@ -141,8 +146,10 @@ internal sealed record ChronicleSnapshot(byte[] Payload, string Hash, WorldChron
             }
 
             expected = sum.GetString();
-            bytes = Encoding.UTF8.GetBytes(root.GetRawText());
         }
+
+        // Normalize unwrapped legacy files too so a leading UTF-8 BOM never enters re-encoded envelopes.
+        bytes = Encoding.UTF8.GetBytes(root.GetRawText());
 
         if (!root.TryGetProperty("Revision", out var revision) || revision.ValueKind != JsonValueKind.Number ||
             !revision.TryGetInt64(out var number) || number < 0)
