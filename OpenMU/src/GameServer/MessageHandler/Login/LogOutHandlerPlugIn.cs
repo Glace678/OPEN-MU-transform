@@ -1,10 +1,11 @@
-﻿// <copyright file="LogOutHandlerPlugIn.cs" company="MUnique">
+// <copyright file="LogOutHandlerPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
 namespace MUnique.OpenMU.GameServer.MessageHandler.Login;
 
 using System.Runtime.InteropServices;
+using Microsoft.Extensions.Logging;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.PlayerActions;
 using MUnique.OpenMU.GameLogic.Views.Login;
@@ -32,7 +33,25 @@ public class LogOutHandlerPlugIn : ISubPacketHandlerPlugIn
     /// <inheritdoc/>
     public async ValueTask HandlePacketAsync(Player player, Memory<byte> packet)
     {
+        if (packet.Length < LogOut.Length)
+        {
+            player.Logger.LogWarning(
+                "Received truncated logout packet with length {Length} (expected at least {ExpectedLength}).",
+                packet.Length,
+                LogOut.Length);
+            return;
+        }
+
         LogOut message = packet;
-        await this._logoutAction.LogoutAsync(player, (LogoutType)message.Type).ConfigureAwait(false);
+        var logoutType = (LogoutType)message.Type;
+        if (!Enum.IsDefined(logoutType))
+        {
+            player.Logger.LogWarning(
+                "Received logout packet with invalid LogoutType {LogoutType}.",
+                (byte)message.Type);
+            return;
+        }
+
+        await this._logoutAction.LogoutAsync(player, logoutType).ConfigureAwait(false);
     }
 }
