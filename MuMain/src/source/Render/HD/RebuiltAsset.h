@@ -41,9 +41,19 @@ RebuiltAsset LoadRebuiltAsset(AssetKind kind, const std::filesystem::path& sourc
 std::optional<std::vector<std::uint8_t>> TryRebuiltAsset(AssetKind kind, const std::filesystem::path& source,
     std::span<const std::uint8_t> original, int deviceLimit);
 
+struct PrefetchStats
+{
+    std::size_t entries = 0;
+    std::size_t bytes = 0;
+    std::uint64_t hits = 0;
+    std::uint64_t evictions = 0;
+};
+
 // One low-priority worker for unvisited originals. Start/stop from the Main
 // lifecycle, not from a rendering API or the offline CLI. No file overwrites.
 void StartBackgroundWarmup(const std::filesystem::path& dataRoot, Options options);
 void StopBackgroundWarmup();
 bool BackgroundWarmupActive();
+void ClearPrefetchedArt();
+PrefetchStats GetPrefetchedArtStats();
 } // namespace mu::hd

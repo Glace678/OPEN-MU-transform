@@ -4,6 +4,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
@@ -229,9 +230,186 @@ void run()
     auto failure = ResolveAsset(AssetKind::Ozt, file, Bytes{1,2,3}, {4,4096}, &info);
     expect(!failure && !info.error.empty(), "failed transform should signal caller to use the original");
 }
+void waitFor(const std::function<bool()>& condition, const char* message)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!condition())
+    {
+        expect(std::chrono::steady_clock::now() < deadline, message);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+void runPrefetchContract()
+{
+    constexpr std::size_t artBudgetBytes = 48u << 20;
+    StopBackgroundWarmup();
+    {
+        Temp tmp;
+        const auto data = tmp.path / "Data";
+        const auto v2 = data / "HDCache" / "Rebuilt-v2";
+        fs::create_directories(data / "Item");
+        fs::create_directories(v2 / "item");
+        const auto src = texture(7, 5);
+        const auto hd = texture(28, 20);
+        const auto path = data / "Item" / "Icon.OZT";
+        put(path, src);
+        put(v2 / "item" / "icon.ozt.mhd", record(2, AssetKind::Ozt, "item/icon.ozt", src, hd, 28));
+
+        StartBackgroundWarmup(data, {4, 4096});
+        waitFor([] { return GetPrefetchedArtStats().entries == 1; }, "prefetch icon with 4096 warmup limit");
+        const auto hitsBefore = GetPrefetchedArtStats().hits;
+        expect(LoadRebuiltAsset(AssetKind::Ozt, path, src, 64).bytes == hd,
+               "declaredMaxDimension <= deviceLimit hits prefetch");
+        const auto afterHit = GetPrefetchedArtStats();
+        expect(afterHit.hits == hitsBefore + 1 && afterHit.entries == 0 && afterHit.bytes == 0,
+               "prefetch hit drained cache cleanly");
+        StopBackgroundWarmup();
+
+        StartBackgroundWarmup(data, {4, 4096});
+        waitFor([] { return GetPrefetchedArtStats().entries == 1; }, "re-prefetch icon for NPOT limit check");
+        const auto hitsBeforeReject = GetPrefetchedArtStats().hits;
+        expect(!LoadRebuiltAsset(AssetKind::Ozt, path, src, 30).bytes, "prefetched NPOT still obeys padded limit");
+        expect(GetPrefetchedArtStats().hits == hitsBeforeReject, "rejected NPOT must not count as prefetch hit");
+        StopBackgroundWarmup();
+    }
+    {
+        Temp tmp;
+        const auto data = tmp.path / "Data";
+        const auto v2 = data / "HDCache" / "Rebuilt-v2";
+        fs::create_directories(data / "Player");
+        fs::create_directories(data / "Item");
+        fs::create_directories(v2 / "player");
+        fs::create_directories(v2 / "item");
+
+        const Bytes rig{'B', 'M', 'D', 10, 7};
+        put(data / "Player" / "Player.bmd", rig);
+        struct Fixture { AssetKind kind; fs::path path; Bytes src; Bytes hd; };
+        std::vector<Fixture> fixtures;
+        for (int i = 0; i < 16; ++i)
+        {
+            const std::string stem = (i < 10 ? "part0" : "part") + std::to_string(i);
+            const Bytes orig{'B', 'M', 'D', 10, static_cast<std::uint8_t>(i)};
+            const Bytes mesh{'B', 'M', 'D', 12, static_cast<std::uint8_t>(i + 32)};
+            const auto p = data / "Player" / (stem + ".bmd");
+            put(p, orig);
+            put(v2 / "player" / (stem + ".bmd.mhd"),
+                record(2, AssetKind::Bmd, "player/" + stem + ".bmd", orig, mesh, 0, rig));
+            fixtures.push_back({AssetKind::Bmd, p, orig, mesh});
+        }
+        for (int i = 0; i < 16; ++i)
+        {
+            const std::string stem = (i < 10 ? "tex0" : "tex") + std::to_string(i);
+            auto orig = texture(8, 8);
+            orig[22] = static_cast<std::uint8_t>(i);
+            auto hd = texture(16, 16);
+            hd[22] = static_cast<std::uint8_t>(i + 16);
+            const auto p = data / "Item" / (stem + ".OZT");
+            put(p, orig);
+            put(v2 / "item" / (stem + ".ozt.mhd"),
+                record(2, AssetKind::Ozt, "item/" + stem + ".ozt", orig, hd, 16));
+            fixtures.push_back({AssetKind::Ozt, p, orig, hd});
+        }
+
+        StartBackgroundWarmup(data, {4, 4096});
+        waitFor([&] { return GetPrefetchedArtStats().entries == fixtures.size(); },
+                "warm all 32 concurrent fixtures");
+        const auto hitsBefore = GetPrefetchedArtStats().hits;
+        constexpr std::size_t workers = 8;
+        std::atomic<bool> start{false};
+        std::atomic<bool> failed{false};
+        std::array<std::thread, workers> threads;
+        for (std::size_t t = 0; t < workers; ++t)
+        {
+            threads[t] = std::thread([&, t] {
+                while (!start.load(std::memory_order_acquire))
+                    std::this_thread::yield();
+                for (std::size_t idx = t; idx < fixtures.size(); idx += workers)
+                {
+                    const auto& item = fixtures[idx];
+                    const auto loaded = LoadRebuiltAsset(item.kind, item.path, item.src, 64);
+                    if (!loaded.packMounted || loaded.bytes != item.hd)
+                        failed.store(true, std::memory_order_relaxed);
+                }
+            });
+        }
+        start.store(true, std::memory_order_release);
+        for (auto& thread : threads) thread.join();
+        const auto stats = GetPrefetchedArtStats();
+        expect(!failed.load(), "concurrent foreground reads must match expected payloads");
+        expect(stats.hits == hitsBefore + fixtures.size(),
+               "concurrent foreground reads must hit all prefetched entries without lock drops");
+        expect(stats.entries == 0 && stats.bytes == 0, "prefetch bytes must not leak or underflow");
+        StopBackgroundWarmup();
+    }
+    {
+        Temp tmp;
+        const auto data = tmp.path / "Data";
+        const auto v2 = data / "HDCache" / "Rebuilt-v2";
+        fs::create_directories(data / "Item");
+        fs::create_directories(v2 / "item");
+
+        constexpr std::size_t payloadBytes = 20u << 20;
+        std::vector<fs::path> paths;
+        std::vector<Bytes> originals;
+        Bytes largeMesh(payloadBytes, 0x5a);
+        largeMesh[0] = 'B'; largeMesh[1] = 'M'; largeMesh[2] = 'D'; largeMesh[3] = 12;
+        for (int i = 0; i < 4; ++i)
+        {
+            const std::string name = "bmd_" + std::to_string(i) + ".bmd";
+            const Bytes orig{'B', 'M', 'D', 10, static_cast<std::uint8_t>(i)};
+            largeMesh[4] = static_cast<std::uint8_t>(i);
+            const auto p = data / "Item" / name;
+            put(p, orig);
+            put(v2 / "item" / (name + ".mhd"),
+                record(2, AssetKind::Bmd, "item/" + name, orig, largeMesh, 0));
+            paths.push_back(p);
+            originals.push_back(orig);
+        }
+
+        const auto evictionsBefore = GetPrefetchedArtStats().evictions;
+        StartBackgroundWarmup(data, {4, 4096});
+        waitFor([&] {
+            const auto stats = GetPrefetchedArtStats();
+            expect(stats.bytes <= artBudgetBytes && stats.entries <= 512,
+                   "prefetchBytes must never exceed ArtBudget or underflow");
+            return stats.evictions >= evictionsBefore + 2;
+        }, "FIFO eviction under 48 MiB ArtBudget");
+
+        const auto bounded = GetPrefetchedArtStats();
+        expect(bounded.bytes == 2 * payloadBytes && bounded.entries == 2,
+               "FIFO eviction retains the newest entries within ArtBudget");
+        const auto hitsBeforeOldest = bounded.hits;
+        const auto oldestLoaded = LoadRebuiltAsset(AssetKind::Bmd, paths[0], originals[0], 4096);
+        expect(oldestLoaded.bytes && oldestLoaded.bytes->size() == payloadBytes && (*oldestLoaded.bytes)[4] == 0,
+               "evicted oldest entry still loads from disk");
+        expect(GetPrefetchedArtStats().hits == hitsBeforeOldest,
+               "evicted oldest entry must not be in prefetch cache");
+
+        const auto hitsBeforeNewest = GetPrefetchedArtStats().hits;
+        const auto newestLoaded = LoadRebuiltAsset(AssetKind::Bmd, paths[3], originals[3], 4096);
+        expect(newestLoaded.bytes && newestLoaded.bytes->size() == payloadBytes && (*newestLoaded.bytes)[4] == 3,
+               "newest entry returns expected payload");
+        expect(GetPrefetchedArtStats().hits == hitsBeforeNewest + 1,
+               "newest entry must hit prefetch cache");
+
+        expect(GetPrefetchedArtStats().entries == 1 && GetPrefetchedArtStats().bytes == payloadBytes,
+               "one entry remains before ClearPrefetchedArt");
+        ClearPrefetchedArt();
+        const auto cleared = GetPrefetchedArtStats();
+        expect(cleared.entries == 0 && cleared.bytes == 0, "ClearPrefetchedArt releases all prefetched memory");
+        StopBackgroundWarmup();
+    }
+}
 }
 int main()
 {
-    try { run(); runArt(); std::cout << "native HD cache and installed art contract passed\n"; return 0; }
+    try
+    {
+        run();
+        runArt();
+        runPrefetchContract();
+        std::cout << "native HD cache and installed art contract passed\n";
+        return 0;
+    }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }
