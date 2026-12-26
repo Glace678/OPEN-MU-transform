@@ -24,7 +24,7 @@ internal sealed class EconomyFixture
 
     internal bool ThrowTradeSave { get; set; }
 
-    internal async Task<Player[]> CreateAsync(int count)
+    internal async Task<Player[]> CreateAsync(int count, Action<int, Character>? configureCharacter = null)
     {
         var original = new InMemoryPersistenceContextProvider();
         var observed = EconomyProxy.Wrap<IPersistenceContextProvider>((method, args) =>
@@ -50,10 +50,15 @@ internal sealed class EconomyFixture
             return value;
         });
         var players = new Player[count];
-        players[0] = await PlayerTestHelper.CreatePlayerWithProviderAsync(observed).ConfigureAwait(false);
+        players[0] = await PlayerTestHelper.CreatePlayerWithProviderAsync(
+            observed,
+            c => configureCharacter?.Invoke(0, c)).ConfigureAwait(false);
         for (var i = 1; i < players.Length; i++)
         {
-            players[i] = await PlayerTestHelper.CreatePlayerAsync(players[0].GameContext).ConfigureAwait(false);
+            var index = i;
+            players[i] = await PlayerTestHelper.CreatePlayerAsync(
+                players[0].GameContext,
+                c => configureCharacter?.Invoke(index, c)).ConfigureAwait(false);
         }
 
         return players;
