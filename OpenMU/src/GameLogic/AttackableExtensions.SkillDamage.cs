@@ -55,13 +55,16 @@ public static partial class AttackableExtensions
                 result += (int)skillEntry.CalculateValue();
             }
 
-            foreach (var masterSkill in skill.GetBaseSkills(true))
+            var masterSkill = masterDefinition.ReplacedSkill;
+            while (masterSkill?.MasterDefinition is { } replacedMasterDefinition)
             {
-                if (masterSkill.MasterDefinition!.TargetAttribute is null
+                if (replacedMasterDefinition.TargetAttribute is null
                     && player.SkillList!.GetSkill((ushort)masterSkill.Number) is { } masterSkillEntry)
                 {
                     result += (int)masterSkillEntry.CalculateValue();
                 }
+
+                masterSkill = replacedMasterDefinition.ReplacedSkill;
             }
         }
 
