@@ -216,7 +216,7 @@ public abstract partial class AttackableNpcBase : NonPlayerCharacter, IAttackabl
     {
         if (Interlocked.Exchange(ref this._respawnCancellation, null) is { } previous)
         {
-            _ = previous.CancelAsync();
+            CancelAndDispose(previous);
         }
     }
 
@@ -382,8 +382,42 @@ public abstract partial class AttackableNpcBase : NonPlayerCharacter, IAttackabl
         }
     }
 
+    private static void CancelAndDispose(CancellationTokenSource source)
+    {
+        var cancelTask = source.CancelAsync();
+        if (cancelTask.IsCompleted)
+        {
+            _ = cancelTask.Exception;
+            source.Dispose();
+            return;
+        }
+
+        _ = DisposeAfterCancelAsync(cancelTask, source);
+    }
+
+    private static async Task DisposeAfterCancelAsync(Task cancelTask, CancellationTokenSource source)
+    {
+        try
+        {
+            await cancelTask.ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceError("NPC respawn cancellation failed: {0}", ex);
+        }
+        finally
+        {
+            source.Dispose();
+        }
+    }
+
     private void ScheduleRespawn(IAttacker attacker)
     {
+        if (this.IsDisposing || this.IsDisposed || !ReferenceEquals(this.CurrentMap.GetObject(this.Id), this))
+        {
+            return;
+        }
+
         var respawnDelay = this.Definition.RespawnDelay;
         if (this is Monster { UsesTideRespawn: true }
             && this.GetHitNotificationTarget(attacker)?.GameContext is GameContext context)
@@ -392,9 +426,24 @@ public abstract partial class AttackableNpcBase : NonPlayerCharacter, IAttackabl
         }
 
         var cancellation = new CancellationTokenSource();
-        this.CancelRespawn();
-        Volatile.Write(ref this._respawnCancellation, cancellation);
-        _ = this.RespawnAfterAsync(respawnDelay, cancellation);
+        var token = cancellation.Token;
+        if (Interlocked.Exchange(ref this._respawnCancellation, cancellation) is { } previous)
+        {
+            CancelAndDispose(previous);
+        }
+
+        if (this.IsDisposing || this.IsDisposed || !ReferenceEquals(this.CurrentMap.GetObject(this.Id), this))
+        {
+            var current = Interlocked.CompareExchange(ref this._respawnCancellation, null, cancellation);
+            if (ReferenceEquals(current, cancellation))
+            {
+                cancellation.Dispose();
+            }
+
+            return;
+        }
+
+        _ = this.RespawnAfterAsync(respawnDelay, cancellation, token);
     }
 
     private async ValueTask RemoveFromMapAndDisposeAsync()
@@ -407,9 +456,8 @@ public abstract partial class AttackableNpcBase : NonPlayerCharacter, IAttackabl
     /// <summary>
     /// Respawns this instance on the map.
     /// </summary>
-    private async Task RespawnAfterAsync(TimeSpan delay, CancellationTokenSource source)
+    private async Task RespawnAfterAsync(TimeSpan delay, CancellationTokenSource source, CancellationToken token)
     {
-        var token = source.Token;
         try
         {
             await Task.Delay(delay, token).ConfigureAwait(false);
@@ -441,7 +489,10 @@ public abstract partial class AttackableNpcBase : NonPlayerCharacter, IAttackabl
         }
         finally
         {
-            Interlocked.CompareExchange(ref this._respawnCancellation, null, source);
+            if (ReferenceEquals(Interlocked.CompareExchange(ref this._respawnCancellation, null, source), source))
+            {
+                source.Dispose();
+            }
         }
     }
 
