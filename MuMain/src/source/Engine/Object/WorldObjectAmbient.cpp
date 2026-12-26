@@ -473,9 +473,9 @@ void RenderVisualLoginScene(OBJECT* o, vec3_t Position, vec3_t Light)
 
             if (iTimeCheck >= 7950)
             {
-                Vector(o->Position[0] + (rand() % 2048 - 1024) * FPS_ANIMATION_FACTOR,
-                       o->Position[1] + (rand() % 2048 - 1024) * FPS_ANIMATION_FACTOR,
-                       o->Position[2] + (3000 + rand() % 600) * FPS_ANIMATION_FACTOR, Position);
+                Vector(o->Position[0] + (rand() % 2048 - 1024),
+                       o->Position[1] + (rand() % 2048 - 1024),
+                       o->Position[2] + (3000 + rand() % 600), Position);
                 CreateEffectFpsChecked(MODEL_FIRE, Position, o->Angle, o->Light, 9);
             }
         }

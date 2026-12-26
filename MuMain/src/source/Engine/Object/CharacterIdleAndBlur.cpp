@@ -126,10 +126,11 @@ void PushingCharacter(CHARACTER* c, OBJECT* o)
         {
             Speed = 0.07f;
         }
+        const float blend = Core::Time::ScaleBlendCoefficient(Speed, FPS_ANIMATION_FACTOR);
         if (gMapManager.InChaosCastle() == true)
         {
-            o->Position[0] += (((float)c->TargetX) * TERRAIN_SCALE - o->Position[0]) * Speed * FPS_ANIMATION_FACTOR;
-            o->Position[1] += (((float)c->TargetY) * TERRAIN_SCALE - o->Position[1]) * Speed * FPS_ANIMATION_FACTOR;
+            o->Position[0] += (((float)c->TargetX) * TERRAIN_SCALE - o->Position[0]) * blend;
+            o->Position[1] += (((float)c->TargetY) * TERRAIN_SCALE - o->Position[1]) * blend;
             c->JumpTime += FPS_ANIMATION_FACTOR;
             if (c->JumpTime > 15)
             {
@@ -146,10 +147,8 @@ void PushingCharacter(CHARACTER* c, OBJECT* o)
         }
         else
         {
-            o->Position[0] +=
-                (((float)c->TargetX + 0.5f) * TERRAIN_SCALE - o->Position[0]) * Speed * FPS_ANIMATION_FACTOR;
-            o->Position[1] +=
-                (((float)c->TargetY + 0.5f) * TERRAIN_SCALE - o->Position[1]) * Speed * FPS_ANIMATION_FACTOR;
+            o->Position[0] += (((float)c->TargetX + 0.5f) * TERRAIN_SCALE - o->Position[0]) * blend;
+            o->Position[1] += (((float)c->TargetY + 0.5f) * TERRAIN_SCALE - o->Position[1]) * blend;
             if (o->Type != MODEL_BALL)
                 o->Position[2] = RequestTerrainHeight(o->Position[0], o->Position[1]);
             c->JumpTime += FPS_ANIMATION_FACTOR;

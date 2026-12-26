@@ -1148,14 +1148,12 @@ void RenderHellasMovementWake(OBJECT* o, vec3_t p, vec3_t Position)
 
         AngleMatrix(o->Angle, Matrix);
         VectorRotate(p, Matrix, Position);
-        VectorAddScaled(o->Position, Position, Position, FPS_ANIMATION_FACTOR);
+        VectorAdd(o->Position, Position, Position);
 
         Position[0] += rand() % 64 - 32.f;
         Position[1] += rand() % 64 - 32.f;
         Position[2] += 50.f;
-        VectorScale(Position, FPS_ANIMATION_FACTOR, Position)
-
-            CreateParticle(BITMAP_WATERFALL_5, Position, o->Angle, Light, 1);
+        CreateParticle(BITMAP_WATERFALL_5, Position, o->Angle, Light, 1);
     }
 }
 
@@ -1310,7 +1308,7 @@ void MoveCharacterPosition(CHARACTER* c)
     }
     if (o->Type == MODEL_BUDGE_DRAGON)
     {
-        o->Position[2] += (-absf(sinf(o->Timer)) * 70.f + 70.f) * FPS_ANIMATION_FACTOR;
+        o->Position[2] += -absf(sinf(o->Timer)) * 70.f + 70.f;
     }
     o->Timer += 0.15f * FPS_ANIMATION_FACTOR;
 }
