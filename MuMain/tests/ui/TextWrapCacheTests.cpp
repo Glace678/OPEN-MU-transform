@@ -164,3 +164,104 @@ TEST_CASE("multi-font frames share one cache without cross-eviction")
         paintMixed();
     CHECK(extentCalls == warm);
 }
+
+TEST_CASE("100 mixed 80x257 mail, guild and dialog entries stay resident with bit-identical buffers")
+{
+    constexpr int rows = 80;
+    constexpr int columns = 257;
+    constexpr std::size_t cellCount = static_cast<std::size_t>(rows) * columns;
+    constexpr int entryCount = 100;
+
+    std::vector<std::wstring> messages;
+    messages.reserve(entryCount);
+    for (int i = 0; i < entryCount; ++i)
+    {
+        const auto id = std::to_wstring(i);
+        if (i % 4 == 0)
+            messages.push_back(L"[Mail #" + id + L"] Auction payout delivered.\n\nCollect your Zen in Lorencia.");
+        else if (i % 4 == 1)
+            messages.push_back(L"[Guild #" + id + L"] Siege rally at Valley of Loren gate before 20:00.");
+        else if (i % 4 == 2)
+            messages.push_back(L"\u57ce\u9547\u516c\u544a #" + id + L"\n\u8bf7\u6309\u65f6\u62a5\u5230\u3002");
+        else
+            messages.push_back(L"Dialog entry " + id + L": inspect quest reward and confirm trade.");
+    }
+
+    UI::Text::WrappedTextCache cache;
+    unsigned measureCalls = 0;
+    const auto measure = [&](const wchar_t* text, std::size_t n) {
+        ++measureCalls;
+        return DeviceExtent(text, n);
+    };
+    const UI::Text::WrapShape shape{rows, columns, 160, 0};
+    const UI::Text::WrapMetrics metrics{1, 1, 0x3f800000u, 11, false};
+
+    std::vector<std::vector<wchar_t>> expectedBuffers(entryCount, std::vector<wchar_t>(cellCount));
+    std::vector<int> expectedCounts(entryCount);
+    for (int i = 0; i < entryCount; ++i)
+    {
+        std::fill(expectedBuffers[i].begin(), expectedBuffers[i].end(), L'?');
+        expectedCounts[i] = cache.Wrap(messages[i].c_str(), expectedBuffers[i].data(), shape, metrics, measure);
+        CHECK(expectedCounts[i] > 0);
+    }
+
+    const unsigned warmMeasures = measureCalls;
+    REQUIRE(warmMeasures > 0);
+    CHECK(cache.Entries() == entryCount);
+    CHECK(cache.Units() < (cellCount * entryCount) / 20);
+
+    std::vector<wchar_t> replay(cellCount);
+    for (int i = 0; i < entryCount; ++i)
+    {
+        std::fill(replay.begin(), replay.end(), L'?');
+        const int count = cache.Wrap(messages[i].c_str(), replay.data(), shape, metrics, measure);
+        CHECK(count == expectedCounts[i]);
+        CHECK(replay == expectedBuffers[i]);
+    }
+    CHECK(measureCalls == warmMeasures);
+}
+
+TEST_CASE("packed cache handles zero-line returns and wide column counts safely")
+{
+    UI::Text::WrappedTextCache cache;
+    unsigned measureCalls = 0;
+    const auto measure = [&](const wchar_t*, std::size_t n) {
+        ++measureCalls;
+        return static_cast<int>(n);
+    };
+    const UI::Text::WrapMetrics metrics{1, 1, 0x3f800000u, 11, false};
+
+    // Zero-line return: empty input zero-fills every cell on both miss and hit.
+    constexpr int rows = 8;
+    constexpr int columns = 48;
+    std::vector<wchar_t> out(static_cast<std::size_t>(rows) * columns, L'?');
+    const std::vector<wchar_t> allZero(out.size(), L'\0');
+    CHECK(cache.Wrap(L"", out.data(), {rows, columns, 120, 0}, metrics, measure) == 0);
+    CHECK(out == allZero);
+    const unsigned afterEmpty = measureCalls;
+    std::fill(out.begin(), out.end(), L'?');
+    CHECK(cache.Wrap(L"", out.data(), {rows, columns, 120, 0}, metrics, measure) == 0);
+    CHECK(out == allZero);
+    CHECK(measureCalls == afterEmpty);
+
+    // Wide columns (> uint16_t max): short line caches; >65535-char line falls back uncached safely.
+    constexpr int wideColumns = 70000;
+    std::vector<wchar_t> wideOut(wideColumns, L'?');
+    const UI::Text::WrapShape wideShape{1, wideColumns, wideColumns, 0};
+    const int shortCount = cache.Wrap(L"short wide row", wideOut.data(), wideShape, metrics, measure);
+    REQUIRE(shortCount == 1);
+    const std::vector<wchar_t> expectedShort = wideOut;
+    const unsigned afterShort = measureCalls;
+    std::fill(wideOut.begin(), wideOut.end(), L'?');
+    CHECK(cache.Wrap(L"short wide row", wideOut.data(), wideShape, metrics, measure) == 1);
+    CHECK(wideOut == expectedShort);
+    CHECK(measureCalls == afterShort);
+
+    const std::wstring longLine(66000, L'x');
+    std::fill(wideOut.begin(), wideOut.end(), L'?');
+    const int longCount = cache.Wrap(longLine.c_str(), wideOut.data(), wideShape, metrics, measure);
+    REQUIRE(longCount == 1);
+    CHECK(std::wstring_view(wideOut.data(), 66000) == longLine);
+    CHECK(wideOut[66000] == L'\0');
+    CHECK(wideOut[wideColumns - 1] == L'\0');
+}
