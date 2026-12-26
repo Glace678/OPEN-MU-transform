@@ -2263,6 +2263,19 @@ bool FeedPortableKey(const SDL_KeyboardEvent& key)
     const bool ctrl  = (key.mod & SDL_KMOD_CTRL) != 0;
     const bool shift = (key.mod & SDL_KMOD_SHIFT) != 0;
 
+    if (box->HasComposition())
+    {
+        if (key.scancode == SDL_SCANCODE_ESCAPE)
+        {
+            box->OnEditKey(VK_ESCAPE, ctrl, shift);
+            if (g_sdlWindow != nullptr)
+                SDL_ClearComposition(g_sdlWindow);
+            return true;
+        }
+        if (ctrl)
+            return true;
+    }
+
     // Clipboard lives in SDL on this side of the boundary, keeping the text
     // field itself free of SDL; the field only exposes selection helpers.
     if (ctrl)
@@ -2390,23 +2403,34 @@ namespace
 {
 void UpdatePortableTextInput()
 {
-    static bool     textInputActive = false;
-    static SDL_Rect lastArea        = {-1, -1, -1, -1};
-    static bool     lastPassword    = false;
-    static bool     lastMultiline   = false;
-    auto*           field           = CUITextInputBox::GetFocusedPortable();
-    const bool      requested       = CUITextInputBox::ConsumeTextInputRequest();
+    static bool             textInputActive = false;
+    static CUITextInputBox* lastField       = nullptr;
+    static SDL_Rect         lastArea        = {-1, -1, -1, -1};
+    static bool             lastPassword    = false;
+    static bool             lastMultiline   = false;
+    auto*                   field           = CUITextInputBox::GetFocusedPortable();
+    const bool              requested       = CUITextInputBox::ConsumeTextInputRequest();
     if (g_sdlWindow == nullptr)
         return;
     if (field == nullptr)
     {
         if (textInputActive)
+        {
+            SDL_ClearComposition(g_sdlWindow);
             SDL_StopTextInput(g_sdlWindow);
+        }
         textInputActive = false;
+        lastField       = nullptr;
         lastArea        = {-1, -1, -1, -1};
         lastPassword    = false;
         lastMultiline   = false;
         return;
+    }
+    if (field != lastField)
+    {
+        if (textInputActive)
+            SDL_ClearComposition(g_sdlWindow);
+        lastField = field;
     }
 
     int cx, cy, cw, ch;
@@ -2450,6 +2474,14 @@ void HandleKeyboardDown(const SDL_KeyboardEvent& key)
         return;
     }
 
+    auto*      focusedBox   = CUITextInputBox::GetFocusedPortable();
+    const bool hasPreedit   = (focusedBox != nullptr && focusedBox->HasComposition());
+    if (hasPreedit && key.scancode == SDL_SCANCODE_ESCAPE)
+    {
+        FeedPortableKey(key);
+        return;
+    }
+
     if (!key.repeat)
         Core::Input::RecordKeyboardPress(key.scancode);
 #ifndef _WIN32
@@ -2461,8 +2493,9 @@ void HandleKeyboardDown(const SDL_KeyboardEvent& key)
     // Enter is gated through SetEnterPressed: ScanAsyncKeyState
     // suppresses a VK_RETURN press unless this fired that frame
     // (WM_CHAR does it on Windows). Without it Enter never reaches
-    // the game (login submit, chat open).
-    if (key.scancode == SDL_SCANCODE_RETURN || key.scancode == SDL_SCANCODE_KP_ENTER)
+    // the game (login submit, chat open). Skip while IME preedit is
+    // active so confirming a candidate does not prematurely submit.
+    if (!hasPreedit && (key.scancode == SDL_SCANCODE_RETURN || key.scancode == SDL_SCANCODE_KP_ENTER))
     {
         SetEnterPressed(true);
     }

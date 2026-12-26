@@ -887,10 +887,12 @@ public:
     static void ReleaseFocus();
 
     // Input fed from the SDL event loop.
-    void         OnTextInput(const wchar_t* pszText);                  // committed characters
-    void         OnTextEditing(const wchar_t* pszText);                // IME composition preview (uncommitted)
-    void         OnEditKey(int iVirtualKey, bool bCtrl, bool bShift);  // navigation/erase
-    void         SelectAll();
+    void                OnTextInput(const wchar_t* pszText);                  // committed characters
+    void                OnTextEditing(const wchar_t* pszText);                // IME composition preview (uncommitted)
+    void                OnEditKey(int iVirtualKey, bool bCtrl, bool bShift);  // navigation/erase
+    bool                HasComposition() const { return !m_composition.empty(); }
+    const std::wstring& GetComposition() const { return m_composition; }
+    void                SelectAll();
     std::wstring GetSelectedText() const;
     void         DeleteSelection();
 

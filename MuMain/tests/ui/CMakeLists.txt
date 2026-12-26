@@ -86,3 +86,4 @@ mu_add_test(NAME newui_cached_geometry_tests SOURCES
     ${CMAKE_SOURCE_DIR}/src/source/UI/NewUI/HUD/ChatRowLayoutCache.cpp
     ${CMAKE_SOURCE_DIR}/src/source/Core/Text/TextLineWrap.cpp
 )
+mu_add_test(NAME ui_text_input_ime_tests SOURCES TextInputImeBoundaryTests.cpp)
