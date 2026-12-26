@@ -2,8 +2,14 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
+// 模块导读
+// 二维空间桶网格，支持按需懒创建、空闲槽零分配读取、无锁 FindNearest 与空桶回收。
+// 入口：this[Point]、GetInRange、GetOrCreateBucketsInRange、FindNearest、TryReclaim
+// 协作者：Bucket<T>、BucketAreaOfInterestManager
+// 不变量：槽位发布与回收均使用原子/易失语义，无锁读线程不会观察到半初始化桶。
 namespace MUnique.OpenMU.GameLogic;
 
+using System.Threading;
 using MUnique.OpenMU.Pathfinding;
 
 /// <summary>
@@ -15,7 +21,8 @@ internal class BucketMap<T>
     private const int DefaultListCapacity = 4;
     private const int LinearDeduplicationLimit = 32;
 
-    private readonly Bucket<T>[] _list;
+    private readonly Bucket<T>?[] _list;
+    private readonly int _listCapacity;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BucketMap{T}"/> class.
@@ -23,7 +30,9 @@ internal class BucketMap<T>
     public BucketMap()
     {
         this.BucketSideLength = 4;
-        this._list = new Bucket<T>[0x100 / this.BucketSideLength * 0x100 / this.BucketSideLength];
+        this.SideLength = 0x100 / this.BucketSideLength;
+        this._listCapacity = DefaultListCapacity;
+        this._list = new Bucket<T>?[this.SideLength * this.SideLength];
         this.InitList(DefaultListCapacity);
     }
 
@@ -39,12 +48,14 @@ internal class BucketMap<T>
     {
         if (sideLength % bucketSideLength != 0)
         {
-            throw new ArgumentException($"SideLength ({sideLength}) must be a multiple of BucketSideLength ({bucketSideLength}).");
+            throw new ArgumentException(
+                $"SideLength ({sideLength}) must be a multiple of BucketSideLength ({bucketSideLength}).");
         }
 
         this.BucketSideLength = bucketSideLength;
         this.SideLength = sideLength / bucketSideLength;
-        this._list = new Bucket<T>[this.SideLength * this.SideLength];
+        this._listCapacity = listCapacity;
+        this._list = new Bucket<T>?[this.SideLength * this.SideLength];
         if (createLists)
         {
             this.InitList(listCapacity);
@@ -64,6 +75,23 @@ internal class BucketMap<T>
     /// </value>
     public int BucketSideLength { get; set; }
 
+    internal int AllocatedBucketCount
+    {
+        get
+        {
+            int count = 0;
+            for (int i = 0; i < this._list.Length; i++)
+            {
+                if (Volatile.Read(ref this._list[i]) is not null)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+    }
+
     /// <summary>
     /// Gets or sets the <see cref="Bucket{T}"/> at the specified coordinates.
     /// </summary>
@@ -74,9 +102,9 @@ internal class BucketMap<T>
     /// <returns>The <see cref="Bucket{T}"/> at the specified coordinates.</returns>
     public Bucket<T> this[Point point]
     {
-        get => this._list[this.GetListIndex(point)];
+        get => this.GetOrCreateAt(this.GetListIndex(point));
 
-        set => this._list[this.GetListIndex(point)] = value;
+        set => Volatile.Write(ref this._list[this.GetListIndex(point)], value);
     }
 
     /// <summary>
@@ -91,12 +119,12 @@ internal class BucketMap<T>
     }
 
     /// <summary>
-    /// Gets the bucket at the specified bucket grid coordinates.
+    /// Gets the bucket at the specified bucket grid coordinates, creating it lazily if absent.
     /// </summary>
     /// <param name="x">The bucket X coordinate.</param>
     /// <param name="y">The bucket Y coordinate.</param>
     /// <returns>The <see cref="Bucket{T}"/> at the specified bucket grid coordinates.</returns>
-    public Bucket<T> GetBucket(int x, int y) => this._list[x + (y * this.SideLength)];
+    public Bucket<T> GetBucket(int x, int y) => this.GetOrCreateAt(x + (y * this.SideLength));
 
     /// <summary>
     /// Gets the inclusive bucket coordinate bounds covering the specified range of the specified coordinates.
@@ -106,11 +134,16 @@ internal class BucketMap<T>
     /// <returns>The inclusive bucket bounds in range.</returns>
     public BucketBounds GetBucketBounds(Point point, int range)
     {
+        if (range < 0 || this.SideLength <= 0)
+        {
+            return BucketBounds.Empty;
+        }
+
         int maxCoordinate = (this.SideLength - 1) * this.BucketSideLength;
-        int maxX = Math.Min(point.X + range, maxCoordinate) / this.BucketSideLength;
-        int maxY = Math.Min(point.Y + range, maxCoordinate) / this.BucketSideLength;
-        int minX = Math.Max(point.X - range, 0) / this.BucketSideLength;
-        int minY = Math.Max(point.Y - range, 0) / this.BucketSideLength;
+        int maxX = (int)Math.Min((long)point.X + range, maxCoordinate) / this.BucketSideLength;
+        int maxY = (int)Math.Min((long)point.Y + range, maxCoordinate) / this.BucketSideLength;
+        int minX = (int)Math.Max((long)point.X - range, 0) / this.BucketSideLength;
+        int minY = (int)Math.Max((long)point.Y - range, 0) / this.BucketSideLength;
         return new BucketBounds(minX, maxX, minY, maxY);
     }
 
@@ -123,11 +156,11 @@ internal class BucketMap<T>
     public IEnumerable<Bucket<T>> GetBucketsInRange(Point point, int range)
     {
         var bounds = this.GetBucketBounds(point, range);
-        for (int i = bounds.MinX; bounds.MaxX >= i; ++i)
+        for (int x = bounds.MinX; x <= bounds.MaxX; x++)
         {
-            for (int j = bounds.MinY; bounds.MaxY >= j; ++j)
+            for (int y = bounds.MinY; y <= bounds.MaxY; y++)
             {
-                yield return this._list[i + (j * this.SideLength)];
+                yield return this.GetOrCreateAt(x + (y * this.SideLength));
             }
         }
     }
@@ -144,36 +177,62 @@ internal class BucketMap<T>
         where TTarget : class, ILocateable
     {
         var result = new List<TTarget>();
-        if (range < 0 || this.SideLength <= 0)
+        var bounds = this.GetBucketBounds(point, range);
+        if (bounds.IsEmpty)
         {
             return result;
         }
 
-        int maxCoordinate = (this.SideLength - 1) * this.BucketSideLength;
-        int maxX = (int)Math.Min((long)point.X + range, maxCoordinate) / this.BucketSideLength;
-        int maxY = (int)Math.Min((long)point.Y + range, maxCoordinate) / this.BucketSideLength;
-        int minX = (int)Math.Max((long)point.X - range, 0) / this.BucketSideLength;
-        int minY = (int)Math.Max((long)point.Y - range, 0) / this.BucketSideLength;
-
-        if (minX == maxX && minY == maxY)
+        if (bounds.MinX == bounds.MaxX && bounds.MinY == bounds.MaxY)
         {
-            var singleSnapshot = this._list[minX + (minY * this.SideLength)].Snapshot();
-            AppendSingleBucketMatches(singleSnapshot, point, range, filter, result);
+            var singleBucket = Volatile.Read(ref this._list[bounds.MinX + (bounds.MinY * this.SideLength)]);
+            if (singleBucket is not null)
+            {
+                AppendSingleBucketMatches(singleBucket.Snapshot(), point, range, filter, result);
+            }
+
             return result;
         }
 
         HashSet<TTarget>? seen = null;
-        for (int x = minX; x <= maxX; ++x)
+        for (int x = bounds.MinX; x <= bounds.MaxX; ++x)
         {
-            for (int y = minY; y <= maxY; ++y)
+            for (int y = bounds.MinY; y <= bounds.MaxY; ++y)
             {
-                var snapshot = this._list[x + (y * this.SideLength)].Snapshot();
+                var bucket = Volatile.Read(ref this._list[x + (y * this.SideLength)]);
+                if (bucket is null)
+                {
+                    continue;
+                }
+
+                var snapshot = bucket.Snapshot();
                 if (snapshot.Length == 0)
                 {
                     continue;
                 }
 
                 AppendMultiBucketMatches(snapshot, point, range, filter, result, ref seen);
+            }
+        }
+
+        return result;
+    }
+
+    internal Bucket<T>[] GetOrCreateBucketsInRange(Point point, int range)
+    {
+        var bounds = this.GetBucketBounds(point, range);
+        if (bounds.IsEmpty)
+        {
+            return [];
+        }
+
+        var result = new Bucket<T>[(bounds.MaxX - bounds.MinX + 1) * (bounds.MaxY - bounds.MinY + 1)];
+        int cursor = 0;
+        for (int x = bounds.MinX; x <= bounds.MaxX; x++)
+        {
+            for (int y = bounds.MinY; y <= bounds.MaxY; y++)
+            {
+                result[cursor++] = this.GetOrCreateAt(x + (y * this.SideLength));
             }
         }
 
@@ -189,21 +248,38 @@ internal class BucketMap<T>
     /// <returns><c>true</c> if the bucket range is unchanged; otherwise <c>false</c>.</returns>
     internal bool MatchesBucketsInRange(Point point, int range, Bucket<T>[] current)
     {
-        var (minX, maxX, minY, maxY) = this.GetBucketBounds(point, range);
-        if (maxX < minX || maxY < minY)
+        var bounds = this.GetBucketBounds(point, range);
+        if (bounds.IsEmpty)
         {
             return current.Length == 0;
         }
 
-        int expectedCount = (maxX - minX + 1) * (maxY - minY + 1);
+        int expectedCount = (bounds.MaxX - bounds.MinX + 1) * (bounds.MaxY - bounds.MinY + 1);
         if (current.Length != expectedCount)
         {
             return false;
         }
 
-        var first = this._list[minX + (minY * this.SideLength)];
-        var last = this._list[maxX + (maxY * this.SideLength)];
+        var first = Volatile.Read(ref this._list[bounds.MinX + (bounds.MinY * this.SideLength)]);
+        var last = Volatile.Read(ref this._list[bounds.MaxX + (bounds.MaxY * this.SideLength)]);
         return ReferenceEquals(current[0], first) && ReferenceEquals(current[^1], last);
+    }
+
+    internal Bucket<T>? TryGetBucket(int x, int y) => Volatile.Read(ref this._list[x + (y * this.SideLength)]);
+
+    internal Bucket<T>? TryGetBucket(Point point) => Volatile.Read(ref this._list[this.GetListIndex(point)]);
+
+    internal T[] ReadSnapshot(Point point) => this.TryGetBucket(point)?.Snapshot() ?? [];
+
+    internal bool TryReclaim(Bucket<T> bucket)
+    {
+        int index = bucket.MapIndex;
+        if ((uint)index >= (uint)this._list.Length || !bucket.IsReclaimable)
+        {
+            return false;
+        }
+
+        return ReferenceEquals(Interlocked.CompareExchange(ref this._list[index], null, bucket), bucket);
     }
 
     internal TTarget? FindNearest<TTarget>(Point p, int range, Predicate<TTarget> eligible)
@@ -219,19 +295,10 @@ internal class BucketMap<T>
         {
             for (int x = minX; x <= maxX; x++)
             {
-                foreach (var obj in this._list[x + (y * this.SideLength)].Snapshot())
+                var bucket = Volatile.Read(ref this._list[x + (y * this.SideLength)]);
+                if (bucket is not null)
                 {
-                    if (obj is TTarget t)
-                    {
-                        var at = t.Position;
-                        int dx = at.X - p.X, dy = at.Y - p.Y;
-                        int dist = (dx * dx) + (dy * dy);
-                        if (Math.Abs(dx) <= range && Math.Abs(dy) <= range && dist < bestDistance && eligible(t))
-                        {
-                            bestDistance = dist;
-                            best = t;
-                        }
-                    }
+                    ScanBucketForNearest(bucket.Snapshot(), p, range, eligible, ref best, ref bestDistance);
                 }
             }
         }
@@ -333,13 +400,54 @@ internal class BucketMap<T>
         return false;
     }
 
-    private int GetListIndex(Point point) => (point.X / this.BucketSideLength) + ((point.Y / this.BucketSideLength) * this.SideLength);
+    private static void ScanBucketForNearest<TTarget>(
+        T[] snapshot,
+        Point p,
+        int range,
+        Predicate<TTarget> eligible,
+        ref TTarget? best,
+        ref int bestDistance)
+        where TTarget : class, ILocateable
+    {
+        for (int i = 0; i < snapshot.Length; i++)
+        {
+            if (snapshot[i] is not TTarget target)
+            {
+                continue;
+            }
+
+            var at = target.Position;
+            int dx = at.X - p.X;
+            int dy = at.Y - p.Y;
+            int dist = (dx * dx) + (dy * dy);
+            if (Math.Abs(dx) <= range && Math.Abs(dy) <= range && dist < bestDistance && eligible(target))
+            {
+                bestDistance = dist;
+                best = target;
+            }
+        }
+    }
+
+    private Bucket<T> GetOrCreateAt(int index)
+    {
+        var existing = Volatile.Read(ref this._list[index]);
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        var created = new Bucket<T>(this._listCapacity, index);
+        return Interlocked.CompareExchange(ref this._list[index], created, null) ?? created;
+    }
+
+    private int GetListIndex(Point point) =>
+        (point.X / this.BucketSideLength) + ((point.Y / this.BucketSideLength) * this.SideLength);
 
     private void InitList(int listCapacity)
     {
         for (int i = 0; i < this._list.Length; ++i)
         {
-            this._list[i] = new Bucket<T>(listCapacity);
+            this._list[i] = new Bucket<T>(listCapacity, i);
         }
     }
 }

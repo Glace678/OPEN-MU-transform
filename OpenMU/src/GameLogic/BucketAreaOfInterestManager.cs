@@ -38,7 +38,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
     /// <summary>Initializes a new instance of the <see cref="BucketAreaOfInterestManager"/> class.</summary>
     /// <param name="chunkSize">The edge length of a spatial bucket.</param>
     internal BucketAreaOfInterestManager(int chunkSize) =>
-        this._map = new(0x100, true, chunkSize / 2, chunkSize);
+        this._map = new(0x100, false, chunkSize / 2, chunkSize);
 
     /// <summary>Gets the lock shared by topology mutations and map membership.</summary>
     internal object Gate { get; } = new();
@@ -57,6 +57,8 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             }
         }
     }
+
+    internal int AllocatedBucketCount => this._map.AllocatedBucketCount;
 
     /// <inheritdoc/>
     public ValueTask AddObjectAsync(ILocateable obj) => this.ApplyAsync(obj, obj.Position, null, remove: false);
@@ -95,7 +97,10 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
     {
         lock (this.Gate)
         {
-            return this._watchers.TryGetValue(this._map[point], out var watchers) ? watchers.Capacity : 0;
+            return this._map.TryGetBucket(point) is { } bucket
+                && this._watchers.TryGetValue(bucket, out var watchers)
+                ? watchers.Capacity
+                : 0;
         }
     }
 
@@ -272,6 +277,11 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         {
             var subscriptions = remove ? BucketBounds.Empty : this._map.GetBucketBounds(target, viewer.InfoRange);
             this.UpdateSubscriptions(viewer, subscriptions, previous is null, resetPrior, ref batch);
+        }
+
+        if (previous is not null)
+        {
+            this.TryReclaimBucket(previous);
         }
 
         return new(batch, previous, next, next is not null, notifyPosition, teleportArrivals);
@@ -454,15 +464,34 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         {
             for (int y = strip.MinY; y <= strip.MaxY; y++)
             {
-                var bucket = this._map.GetBucket(x, y);
+                var bucket = this._map.TryGetBucket(x, y);
+                if (bucket is null)
+                {
+                    continue;
+                }
+
                 RemoveObservedBucket(watching, observed, bucket);
+                bool lastWatcher = false;
                 if (this._watchers.TryGetValue(bucket, out var watchers) && watchers.Remove(viewer))
                 {
+                    lastWatcher = watchers.Count == 0;
                     this.UpdateWatcherBucketAfterRemoval(bucket, watchers);
                 }
 
                 departures.Add(bucket.Snapshot());
+                if (lastWatcher)
+                {
+                    this._map.TryReclaim(bucket);
+                }
             }
+        }
+    }
+
+    private void TryReclaimBucket(Bucket<ILocateable> bucket)
+    {
+        if (!this._watchers.ContainsKey(bucket))
+        {
+            this._map.TryReclaim(bucket);
         }
     }
 
