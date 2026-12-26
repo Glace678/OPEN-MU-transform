@@ -65,12 +65,12 @@ internal sealed partial class BotNavigator
             return await this.TryAdvanceShoppingTripAsync(map, target, cancellationToken).ConfigureAwait(false);
         }
 
-        if (DateTime.UtcNow < this._nextShoppingCheckUtc)
+        if (this.UtcNow() < this._nextShoppingCheckUtc)
         {
             return false;
         }
 
-        this._nextShoppingCheckUtc = DateTime.UtcNow + ShoppingCheckInterval;
+        this._nextShoppingCheckUtc = this.UtcNow() + ShoppingCheckInterval;
         if (!BotShoppingHandler.NeedsShopping(this._player))
         {
             return false;
@@ -85,9 +85,9 @@ internal sealed partial class BotNavigator
             if (this.TryGetHomeEscapeGate(out var homeGate, out var homeMap, out _))
             {
                 this.ResetNavigationState(null);
-                this._lastWarpUtc = DateTime.UtcNow;
                 this.ResetWarpScanBackoff();
-                this._nextShoppingCheckUtc = DateTime.UtcNow; // start the trip on the new map right away
+                this._lastWarpUtc = this.UtcNow();
+                this._nextShoppingCheckUtc = this.UtcNow(); // start the trip on the new map right away
                 this._player.Logger.LogDebug(
                     "Bot '{Name}' warps home to {Map} for a shopping trip - no merchant on its map.", this._player.Name,
                     homeMap.Name);
@@ -207,12 +207,12 @@ internal sealed partial class BotNavigator
             return await this.TryAdvanceBuffTripAsync(map, target, cancellationToken).ConfigureAwait(false);
         }
 
-        if (DateTime.UtcNow < this._nextBuffCheckUtc)
+        if (this.UtcNow() < this._nextBuffCheckUtc)
         {
             return false;
         }
 
-        this._nextBuffCheckUtc = DateTime.UtcNow + BuffCheckInterval;
+        this._nextBuffCheckUtc = this.UtcNow() + BuffCheckInterval;
         if (BotBuffHandler.TryGetApplicableBuff(this._player) is null)
         {
             // No buff dialog NPC configured (data without an Elf Soldier) or the bot does not qualify
@@ -228,9 +228,9 @@ internal sealed partial class BotNavigator
             if (this.TryGetHomeEscapeGate(out var homeGate, out var homeMap, out _))
             {
                 this.ResetNavigationState(null);
-                this._lastWarpUtc = DateTime.UtcNow;
                 this.ResetWarpScanBackoff();
-                this._nextBuffCheckUtc = DateTime.UtcNow; // start the trip on the new map right away
+                this._lastWarpUtc = this.UtcNow();
+                this._nextBuffCheckUtc = this.UtcNow(); // start the trip on the new map right away
                 this._player.Logger.LogDebug("Bot '{Name}' warps home to {Map} for its buff - no buff NPC on its map.",
                     this._player.Name, homeMap.Name);
                 await this._player.WarpToAsync(homeGate).ConfigureAwait(false);

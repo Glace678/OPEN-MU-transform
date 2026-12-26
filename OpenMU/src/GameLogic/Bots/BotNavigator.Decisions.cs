@@ -149,9 +149,9 @@ internal sealed partial class BotNavigator
         // Periodically evaluate looted gear and equip upgrades (drops the replaced piece), so the bot's
         // equipment progresses over its lifetime like a real player's. Queued for the same reason:
         // equipping mounts/unmounts item power-ups.
-        if (DateTime.UtcNow >= this._nextEquipCheckUtc)
+        if (this.UtcNow() >= this._nextEquipCheckUtc)
         {
-            this._nextEquipCheckUtc = DateTime.UtcNow + EquipCheckInterval;
+            this._nextEquipCheckUtc = this.UtcNow() + EquipCheckInterval;
             this._player.PendingBotActions.Enqueue(() => BotEquipmentHandler.TryEquipUpgradesAsync(this._player));
 
             // Wings don't drop, so the loot-driven equipment progression above never provides them;
@@ -176,10 +176,11 @@ internal sealed partial class BotNavigator
         this._player.HuntingOrigin = inSafezone && this._hasDestination ? this._destination : this._player.Position;
 
         // Watchdog bookkeeping: remember when the bot last actually changed position.
+        var nowUtc = this.UtcNow();
         if (this._player.Position != this._lastPosition)
         {
             this._lastPosition = this._player.Position;
-            this._lastMoveUtc = DateTime.UtcNow;
+            this._lastMoveUtc = nowUtc;
         }
 
         // Only monsters the bot would actually fight count (the combat AI ignores non-monster NPCs and
@@ -194,12 +195,12 @@ internal sealed partial class BotNavigator
         // around - standing still next to monsters usually just means fighting, but if the position stays
         // frozen well beyond that, something is wedged (e.g. a monster in range that cannot be reached).
         var stuckTimeout = monstersNearby > 0 ? StuckWithMonstersTimeout : StuckTimeout;
-        var stuck = DateTime.UtcNow - this._lastMoveUtc > stuckTimeout;
+        var stuck = nowUtc - this._lastMoveUtc > stuckTimeout;
         if (stuck)
         {
             // Break free: pick a fresh hunting ground and walk to it now. Issuing the walk resets the wedged
             // walker, and a new destination avoids re-stalling on the same blocked path.
-            this._lastMoveUtc = DateTime.UtcNow;
+            this._lastMoveUtc = nowUtc;
             this._emptyGroundSince = null;
             this._homingTarget = null;
             await this.PickGroundAndTravelAsync(map, cancellationToken).ConfigureAwait(false);
@@ -259,34 +260,33 @@ internal sealed partial class BotNavigator
         // gate instead of a random far-away spawn point. Only when nothing is loaded within the seek radius
         // (deep in town, or all nearby monsters too strong) does it fall back to the coarse spawn-area /
         // warp logic below to relocate.
-        if (this.TryFindNearestMonsterGround(map, out var monsterGround))
+        if (this.TryFindNearestMonsterGround(map, out var monsterGround, out var monster))
         {
-            this.SetDestination(map, monsterGround);
             if (await this.TravelTowardAsync(map, monsterGround, cancellationToken).ConfigureAwait(false))
             {
+                this.SetDestination(map, monsterGround);
                 this._emptyGroundSince = null;
                 return;
             }
 
-            // Unreachable monster (e.g. across a river): drop it and fall through to pick a spawn-area ground
-            // or warp, instead of re-targeting the same unreachable monster every tick.
+            // Unreachable monster (e.g. across a river): drop sticky homing target, record cooldown,
+            // and fall through while preserving any active spawn-area destination and cached travel path.
             this._homingTarget = null;
-            this._hasDestination = false;
+            this.RecordUnreachableTarget(monster);
         }
 
         // Nothing to fight here. If we still have a destination to reach, keep walking towards it. If the
-        // route turns out to be impossible (e.g. across a river), drop it and fall through to pick another
-        // ground in this same tick instead of standing still.
+        // route turns out to be impossible (e.g. across a river), drop it and wait out the empty-ground grace.
         if (this._hasDestination && this._player.GetDistanceTo(this._destination) > HuntingRange)
         {
             if (!await this.TravelTowardAsync(map, this._destination, cancellationToken).ConfigureAwait(false))
             {
-                // Impossible route: drop the destination and wait out the empty-ground grace before
-                // picking another one. Re-picking immediately turned a pocket of unreachable picks
-                // into a full-tick churn - a new far-away ground every second, hammering the path
-                // finder without the bot ever moving.
+                // Impossible route: drop the destination and cached path, then wait out the empty-ground
+                // grace before picking another one. Re-picking immediately turned a pocket of unreachable
+                // picks into a full-tick churn - hammering the pathfinder without the bot ever moving.
                 this._hasDestination = false;
-                this._emptyGroundSince ??= DateTime.UtcNow;
+                this.ClearTravelPath();
+                this._emptyGroundSince ??= this.UtcNow();
             }
 
             return;
@@ -297,8 +297,9 @@ internal sealed partial class BotNavigator
         this._hasDestination = false;
         if (!inSafezone)
         {
-            this._emptyGroundSince ??= DateTime.UtcNow;
-            if (DateTime.UtcNow - this._emptyGroundSince < EmptyGroundGrace)
+            var nowUtc = this.UtcNow();
+            this._emptyGroundSince ??= nowUtc;
+            if (nowUtc - this._emptyGroundSince < EmptyGroundGrace)
             {
                 return;
             }

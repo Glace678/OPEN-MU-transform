@@ -145,6 +145,14 @@ internal sealed partial class BotNavigator : AsyncDisposable
     private const int FollowDistance = 10;
 
     /// <summary>
+    /// Distance (tiles) a cooled-down target must move from its failed position to reset its cooldown early.
+    /// </summary>
+    private const int UnreachableTargetMoveResetDistance = 4;
+
+    /// <summary>Maximum number of per-bot unreachable target cooldown entries retained at once.</summary>
+    private const int MaxUnreachableTargetCooldowns = 64;
+
+    /// <summary>
     /// Hunting grounds closer than this (tiles) to a recent death site are avoided after the same
     /// player killed the bot repeatedly (see <see cref="OfflinePlayer.TryGetDeathSiteToAvoid"/>),
     /// so the bot farms somewhere else instead of walking back into the same lost fight.
@@ -247,6 +255,12 @@ internal sealed partial class BotNavigator : AsyncDisposable
     /// </summary>
     private static readonly TimeSpan StuckWithMonstersTimeout = TimeSpan.FromSeconds(30);
 
+    /// <summary>Cooldown before retrying whole-map pathfinding to a previously unreachable monster or event target.</summary>
+    private static readonly TimeSpan UnreachableTargetCooldownDuration = TimeSpan.FromSeconds(15);
+
+    /// <summary>Cooldown before retrying whole-map pathfinding to a previously unreachable party leader.</summary>
+    private static readonly TimeSpan UnreachableLeaderCooldownDuration = TimeSpan.FromSeconds(10);
+
     /// <summary>
     /// A pool of full-map pathfinders for long-distance travel. The pooled (scoped) pathfinder rejects
     /// start/end further apart than ~16 tiles, so travel uses a <see cref="FullGridNetwork"/> which resolves
@@ -268,9 +282,15 @@ internal sealed partial class BotNavigator : AsyncDisposable
 
     private readonly Func<CancellationToken, ValueTask>? _evaluateAsyncOverride;
 
+    private readonly Func<DateTime>? _utcNowProvider;
+
     private readonly CancellationTokenSource _cts = new();
 
+    private readonly Dictionary<ushort, UnreachableTargetCooldown> _unreachableTargets = new();
+
     private readonly PeriodicTimer _timer;
+
+    private LeaderFollowCooldown? _leaderFollowCooldown;
 
     private Task? _loopTask;
 
@@ -323,7 +343,7 @@ internal sealed partial class BotNavigator : AsyncDisposable
     /// When the bot considers a buff trip again. Like the shopping check, the first one is spread over the
     /// cooldown (not "now"), so bots don't all march to the Elf Soldier at once.
     /// </summary>
-    private DateTime _nextBuffCheckUtc = DateTime.UtcNow + (BuffCooldown * Rand.NextDouble());
+    private DateTime _nextBuffCheckUtc;
 
     /// <summary>
     /// When this bot looks at its supplies again. Bots come up with the server, so starting them all at
@@ -331,7 +351,7 @@ internal sealed partial class BotNavigator : AsyncDisposable
     /// was the same for everyone, nothing ever broke that herd apart again. The first check is therefore
     /// spread over the cooldown, and every following one is spread around it.
     /// </summary>
-    private DateTime _nextShoppingCheckUtc = DateTime.UtcNow + (ShoppingCooldown * Rand.NextDouble());
+    private DateTime _nextShoppingCheckUtc;
 
     private DateTime? _resetDueAtUtc;
 
@@ -344,7 +364,7 @@ internal sealed partial class BotNavigator : AsyncDisposable
     /// </summary>
     /// <param name="player">The bot player.</param>
     public BotNavigator(OfflinePlayer player)
-        : this(player, null, null)
+        : this(player, null, null, null)
     {
     }
 
@@ -354,7 +374,17 @@ internal sealed partial class BotNavigator : AsyncDisposable
     /// <param name="player">The bot player.</param>
     /// <param name="timeProvider">The optional time provider for periodic ticks and settle timing.</param>
     public BotNavigator(OfflinePlayer player, TimeProvider? timeProvider)
-        : this(player, timeProvider, null)
+        : this(player, timeProvider, null, null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="BotNavigator"/> class with an optional UTC clock override.
+    /// </summary>
+    /// <param name="player">The bot player.</param>
+    /// <param name="utcNowProvider">Optional UTC clock override for deterministic tests.</param>
+    public BotNavigator(OfflinePlayer player, Func<DateTime>? utcNowProvider)
+        : this(player, null, null, utcNowProvider)
     {
     }
 
@@ -368,12 +398,31 @@ internal sealed partial class BotNavigator : AsyncDisposable
         OfflinePlayer player,
         TimeProvider? timeProvider,
         Func<CancellationToken, ValueTask>? evaluateAsyncOverride)
+        : this(player, timeProvider, evaluateAsyncOverride, null)
+    {
+    }
+
+    private BotNavigator(
+        OfflinePlayer player,
+        TimeProvider? timeProvider,
+        Func<CancellationToken, ValueTask>? evaluateAsyncOverride,
+        Func<DateTime>? utcNowProvider)
     {
         this._player = player;
         this._timeProvider = timeProvider ?? player.TimeProvider;
         this._evaluateAsyncOverride = evaluateAsyncOverride;
+        this._utcNowProvider = utcNowProvider;
         this._timer = new PeriodicTimer(EvaluationInterval, this._timeProvider);
+        var nowUtc = this.UtcNow();
+        this._nextBuffCheckUtc = nowUtc + (BuffCooldown * Rand.NextDouble());
+        this._nextShoppingCheckUtc = nowUtc + (ShoppingCooldown * Rand.NextDouble());
     }
+
+    internal int FailedTravelPathSearchCount { get; private set; }
+
+    internal int UnreachableTargetCooldownCount => this._unreachableTargets.Count;
+
+    internal bool HasLeaderFollowCooldown => this._leaderFollowCooldown.HasValue;
 
     /// <summary>Gets the active sticky homing target, if any.</summary>
     internal Monster? HomingTarget => this._homingTarget;
@@ -449,9 +498,8 @@ internal sealed partial class BotNavigator : AsyncDisposable
         this._destination = default;
         this._hasDestination = false;
         this._homingTarget = null;
-        this._travelPath = null;
-        this._travelPathIndex = 0;
-        this._travelPathTarget = default;
+        this.ClearTravelPath();
+        this.ClearUnreachableCooldowns();
         this._shoppingTarget = null;
         this._buffTarget = null;
         this._player.IsOnShoppingTrip = false;
@@ -472,7 +520,7 @@ internal sealed partial class BotNavigator : AsyncDisposable
 
         this.ResetNavigationState(currentMap);
         this._lastPosition = this._player.Position;
-        this._lastMoveUtc = DateTime.UtcNow;
+        this._lastMoveUtc = this.UtcNow();
         return true;
     }
 
@@ -516,7 +564,8 @@ internal sealed partial class BotNavigator : AsyncDisposable
         await this.AwaitLoopShutdownAsync().ConfigureAwait(false);
         this._navigationMap = null;
         this._homingTarget = null;
-        this._travelPath = null;
+        this.ClearTravelPath();
+        this.ClearUnreachableCooldowns();
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
 
@@ -537,11 +586,128 @@ internal sealed partial class BotNavigator : AsyncDisposable
 
             this._navigationMap = null;
             this._homingTarget = null;
-            this._travelPath = null;
+            this.ClearTravelPath();
+            this.ClearUnreachableCooldowns();
             this._cts.Dispose();
         }
 
         base.Dispose(disposing);
+    }
+
+    private DateTime UtcNow() => this._utcNowProvider?.Invoke() ?? this._timeProvider.GetUtcNow().UtcDateTime;
+
+    private void ClearTravelPath()
+    {
+        this._travelPath = null;
+        this._travelPathIndex = 0;
+        this._travelPathTarget = default;
+    }
+
+    private void ClearUnreachableCooldowns()
+    {
+        this._unreachableTargets.Clear();
+        this._leaderFollowCooldown = null;
+    }
+
+    private void ClearLeaderFollowCooldown()
+    {
+        this._leaderFollowCooldown = null;
+    }
+
+    private bool IsTargetOnUnreachableCooldown(IAttackable target, DateTime nowUtc)
+    {
+        if (!this._unreachableTargets.TryGetValue(target.Id, out var cooldown))
+        {
+            return false;
+        }
+
+        if (nowUtc >= cooldown.ExpiresAtUtc
+            || target.Position.EuclideanDistanceTo(cooldown.Position) > UnreachableTargetMoveResetDistance)
+        {
+            this._unreachableTargets.Remove(target.Id);
+            return false;
+        }
+
+        return true;
+    }
+
+    private void RecordUnreachableTarget(IAttackable target)
+    {
+        var nowUtc = this.UtcNow();
+        if (!this._unreachableTargets.ContainsKey(target.Id)
+            && this._unreachableTargets.Count >= MaxUnreachableTargetCooldowns)
+        {
+            this.PruneOrEvictUnreachableTargets(nowUtc);
+        }
+
+        this._unreachableTargets[target.Id] = new UnreachableTargetCooldown(
+            nowUtc + UnreachableTargetCooldownDuration,
+            target.Position);
+    }
+
+    private void PruneOrEvictUnreachableTargets(DateTime nowUtc)
+    {
+        List<ushort>? expired = null;
+        ushort oldestKey = 0;
+        var oldestExpiry = DateTime.MaxValue;
+        var hasOldest = false;
+
+        foreach (var entry in this._unreachableTargets)
+        {
+            if (entry.Value.ExpiresAtUtc <= nowUtc)
+            {
+                expired ??= new List<ushort>();
+                expired.Add(entry.Key);
+            }
+            else if (!hasOldest || entry.Value.ExpiresAtUtc < oldestExpiry)
+            {
+                oldestKey = entry.Key;
+                oldestExpiry = entry.Value.ExpiresAtUtc;
+                hasOldest = true;
+            }
+        }
+
+        if (expired is not null)
+        {
+            foreach (var key in expired)
+            {
+                this._unreachableTargets.Remove(key);
+            }
+        }
+
+        if (this._unreachableTargets.Count >= MaxUnreachableTargetCooldowns && hasOldest)
+        {
+            this._unreachableTargets.Remove(oldestKey);
+        }
+    }
+
+    private bool IsLeaderFollowOnCooldown(Player leader, GameMap map)
+    {
+        if (this._leaderFollowCooldown is not { } cooldown)
+        {
+            return false;
+        }
+
+        var nowUtc = this.UtcNow();
+        if (cooldown.LeaderId != leader.Id
+            || cooldown.MapNumber != map.Definition.Number
+            || nowUtc >= cooldown.ExpiresAtUtc
+            || leader.Position.EuclideanDistanceTo(cooldown.Position) > UnreachableTargetMoveResetDistance)
+        {
+            this._leaderFollowCooldown = null;
+            return false;
+        }
+
+        return true;
+    }
+
+    private void RecordUnreachableLeader(Player leader, GameMap map)
+    {
+        this._leaderFollowCooldown = new LeaderFollowCooldown(
+            leader.Id,
+            map.Definition.Number,
+            leader.Position,
+            this.UtcNow() + UnreachableLeaderCooldownDuration);
     }
 
     private async Task RunLoopAsync(CancellationToken cancellationToken)
@@ -579,4 +745,12 @@ internal sealed partial class BotNavigator : AsyncDisposable
                 this._player.AccountLoginName);
         }
     }
+
+    private readonly record struct UnreachableTargetCooldown(DateTime ExpiresAtUtc, Point Position);
+
+    private readonly record struct LeaderFollowCooldown(
+        ushort LeaderId,
+        short MapNumber,
+        Point Position,
+        DateTime ExpiresAtUtc);
 }

@@ -220,7 +220,7 @@ internal sealed partial class BotNavigator
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>True, if a warp was performed.</returns>
     internal ValueTask<bool> TryWarpToBetterMapAsync(CancellationToken cancellationToken = default)
-        => this.TryWarpToBetterMapAsync(DateTime.UtcNow, cancellationToken);
+        => this.TryWarpToBetterMapAsync(this.UtcNow(), cancellationToken);
 
     /// <summary>
     /// Evaluates whether the bot should warp to a better, easier, or home map at <paramref name="utcNow"/>.
@@ -759,8 +759,8 @@ internal sealed partial class BotNavigator
     {
         // The barren timer restarts with the move: the new map deserves the same chance to prove itself
         // before it is judged, and without this every following tick would warp again.
-        this._player.LastAttackUtc = DateTime.UtcNow;
-        this._lastWarpUtc = DateTime.UtcNow;
+        this._player.LastAttackUtc = this.UtcNow();
+        this._lastWarpUtc = this.UtcNow();
         this.ResetWarpScanBackoff();
         this.ResetNavigationState(null);
         this._player.Logger.LogDebug(

@@ -93,16 +93,35 @@ internal sealed partial class BotNavigator
     /// <param name="ground">The target monster's position when found.</param>
     /// <returns><c>true</c> if a valid homing target was retained or selected; otherwise, <c>false</c>.</returns>
     internal bool TryFindNearestMonsterGround(GameMap map, out Point ground)
+        => this.TryFindNearestMonsterGround(map, out ground, out _);
+
+    /// <summary>
+    /// Finds the position of a live, attackable monster within <see cref="MonsterSeekRadius"/> that the bot can
+    /// safely fight, keeping a sticky reference to the chosen monster across hops while it stays valid, in range,
+    /// and not on unreachable cooldown.
+    /// </summary>
+    /// <param name="map">The current map.</param>
+    /// <param name="ground">The target monster's position when found.</param>
+    /// <param name="target">The selected monster target when found.</param>
+    /// <returns><c>true</c> if a valid homing target was retained or selected; otherwise, <c>false</c>.</returns>
+    internal bool TryFindNearestMonsterGround(
+        GameMap map,
+        out Point ground,
+        [MaybeNullWhen(false)] out IAttackable target)
     {
         ground = default;
+        target = null;
         var position = this._player.Position;
+        var nowUtc = this.UtcNow();
 
         if (this._homingTarget is { } tracked)
         {
             if (ReferenceEquals(tracked.CurrentMap, map)
                 && tracked.IsInRange(position, MonsterSeekRadius)
-                && IsHuntableMonster(this._player, tracked))
+                && IsHuntableMonster(this._player, tracked)
+                && !this.IsTargetOnUnreachableCooldown(tracked, nowUtc))
             {
+                target = tracked;
                 ground = tracked.Position;
                 return true;
             }
@@ -113,7 +132,9 @@ internal sealed partial class BotNavigator
         NearestTargets closest = default;
         foreach (var attackable in map.GetAttackablesInRange(position, MonsterSeekRadius))
         {
-            if (attackable is not Monster monster || !IsHuntableMonster(this._player, monster))
+            if (attackable is not Monster monster
+                || !IsHuntableMonster(this._player, monster)
+                || this.IsTargetOnUnreachableCooldown(monster, nowUtc))
             {
                 continue;
             }
@@ -130,6 +151,7 @@ internal sealed partial class BotNavigator
 
         // The monster stands on a walkable tile, so head straight for it; TravelTowardAsync walks a few steps
         // per tick and re-homes as the monster roams, closing the gap until combat range is reached.
+        target = chosen;
         ground = chosen.Position;
         return true;
     }
@@ -178,7 +200,6 @@ internal sealed partial class BotNavigator
             return;
         }
 
-        this.SetDestination(map, ground);
         this._player.Logger.LogDebug(
             "Bot {Character} (level {Level}) heading to hunting ground {Ground} (monster level ~{MonsterLevel}).",
             this._player.Name,
@@ -189,7 +210,11 @@ internal sealed partial class BotNavigator
         if (!await this.TravelTowardAsync(map, ground, cancellationToken).ConfigureAwait(false))
         {
             this._hasDestination = false;
+            this.ClearTravelPath();
+            return;
         }
+
+        this.SetDestination(map, ground);
     }
 
     /// <summary>

@@ -110,7 +110,9 @@ internal sealed partial class BotNavigator
     /// in the path so the bot can leave town.
     /// </summary>
     internal async ValueTask<bool> TravelTowardAsync(
-        GameMap map, Point destination, CancellationToken cancellationToken)
+        GameMap map,
+        Point destination,
+        CancellationToken cancellationToken)
     {
         var currentMap = this._player.CurrentMap;
         if (currentMap is null || !ReferenceEquals(currentMap, map))
@@ -134,23 +136,19 @@ internal sealed partial class BotNavigator
             return ReferenceEquals(this._player.CurrentMap, map);
         }
 
-        this._travelPath = null;
-        this._travelPathIndex = 0;
-        this._travelPathTarget = default;
-
         var (path, livePosition) = await this.PlanTravelPathAsync(map, destination, cancellationToken)
             .ConfigureAwait(false);
-        if (path is null || path.Count == 0)
-        {
-            // No route to this ground (e.g. across a river): report it so the navigator picks another one
-            // straight away instead of standing still re-issuing an impossible walk.
-            this._homingTarget = null;
-            return false;
-        }
-
         if (!ReferenceEquals(this._player.CurrentMap, map))
         {
             this.ResetNavigationState(this._player.CurrentMap);
+            return false;
+        }
+
+        if (path is null || path.Count == 0)
+        {
+            // No route to this ground (e.g. across a river): keep any existing cached route intact and
+            // report failure so the caller can back off or fall back safely.
+            this.FailedTravelPathSearchCount++;
             return false;
         }
 
