@@ -237,17 +237,16 @@ void CBitmapCache::Add(GLuint uiBitmapIndex, BITMAP_t* pBitmap)
         }
     }
 
-    if (pBitmap)
-    {
-        if (BITMAP_PLAYER_TEXTURE_BEGIN <= uiBitmapIndex && BITMAP_PLAYER_TEXTURE_END >= uiBitmapIndex)
-            m_mapCachePlayer.insert(type_cache_map::value_type(uiBitmapIndex, pBitmap));
-        else if (BITMAP_INTERFACE_TEXTURE_BEGIN <= uiBitmapIndex && BITMAP_INTERFACE_TEXTURE_END >= uiBitmapIndex)
-            m_mapCacheInterface.insert(type_cache_map::value_type(uiBitmapIndex, pBitmap));
-        else if (BITMAP_EFFECT_TEXTURE_BEGIN <= uiBitmapIndex && BITMAP_EFFECT_TEXTURE_END >= uiBitmapIndex)
-            m_mapCacheEffect.insert(type_cache_map::value_type(uiBitmapIndex, pBitmap));
-        else
-            m_mapCacheMain.insert(type_cache_map::value_type(uiBitmapIndex, pBitmap));
-    }
+    if (pBitmap == nullptr)
+        return;
+    if (BITMAP_PLAYER_TEXTURE_BEGIN <= uiBitmapIndex && BITMAP_PLAYER_TEXTURE_END >= uiBitmapIndex)
+        m_mapCachePlayer.insert_or_assign(uiBitmapIndex, pBitmap);
+    else if (BITMAP_INTERFACE_TEXTURE_BEGIN <= uiBitmapIndex && BITMAP_INTERFACE_TEXTURE_END >= uiBitmapIndex)
+        m_mapCacheInterface.insert_or_assign(uiBitmapIndex, pBitmap);
+    else if (BITMAP_EFFECT_TEXTURE_BEGIN <= uiBitmapIndex && BITMAP_EFFECT_TEXTURE_END >= uiBitmapIndex)
+        m_mapCacheEffect.insert_or_assign(uiBitmapIndex, pBitmap);
+    else
+        m_mapCacheMain.insert_or_assign(uiBitmapIndex, pBitmap);
 }
 void CBitmapCache::Remove(GLuint uiBitmapIndex)
 {
@@ -885,6 +884,8 @@ bool CGlobalBitmap::RegisterTexture(GLuint index, std::unique_ptr<BITMAP_t> bitm
         slot->second->Buffer = nullptr;
         std::vector<std::uint8_t>().swap(slot->second->BufferStorage);
     }
+    // Clear any stale entry (such as a QuickCache m_pNullBitmap sentinel) cached before load.
+    m_BitmapCache.Remove(index);
     return true;
 }
 

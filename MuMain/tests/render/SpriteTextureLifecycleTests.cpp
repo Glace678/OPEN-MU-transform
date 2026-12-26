@@ -13,6 +13,7 @@
 #include <doctest.h>
 #include <filesystem>
 #include <fstream>
+#include <string_view>
 #include <system_error>
 
 CErrorReport g_ErrorReport;
@@ -293,6 +294,78 @@ TEST_CASE("sprite_texture_bulk_release")
     CHECK(graphics.draws == draws + 1);
     CHECK(graphics.binds == binds);
     CHECK_FALSE(graphics.textured);
+}
+
+TEST_CASE("sprite_texture_query_before_load")
+{
+    TinyBitmaps files;
+    constexpr GLuint kQuickCacheSlot = BITMAP_MAPTILE_BEGIN;
+    const auto firstImage = files.Write("tile_first", 4, 2);
+    const auto secondImage = files.Write("tile_second", 2, 4);
+
+    // Querying an unloaded QuickCache index seeds m_pNullBitmap in CBitmapCache.
+    BITMAP_t* missing = Bitmaps.GetTexture(kQuickCacheSlot);
+    REQUIRE(missing != nullptr);
+    CHECK(missing->TextureNumber == 0);
+    CHECK(std::wstring_view(missing->FileName) == L"CGlobalBitmap::GetTexture Error!!!");
+    CHECK(Bitmaps.FindTexture(kQuickCacheSlot) == nullptr);
+
+    // RegisterTexture must invalidate the negative cache entry so lookups see the new bitmap.
+    REQUIRE(Bitmaps.LoadImage(kQuickCacheSlot, firstImage));
+    BITMAP_t* loaded = Bitmaps.FindTexture(kQuickCacheSlot);
+    REQUIRE(loaded != nullptr);
+    CHECK(loaded->BitmapIndex == kQuickCacheSlot);
+    CHECK(loaded->TextureNumber != 0);
+    CHECK(loaded->Width == 4.0f);
+    CHECK(loaded->Height == 2.0f);
+    CHECK(Bitmaps.GetTexture(kQuickCacheSlot) == loaded);
+
+    // Unload clears the cache; querying again re-seeds m_pNullBitmap, which reload must clear.
+    Bitmaps.UnloadImage(kQuickCacheSlot);
+    CHECK(Bitmaps.FindTexture(kQuickCacheSlot) == nullptr);
+    CHECK(Bitmaps.GetTexture(kQuickCacheSlot)->TextureNumber == 0);
+
+    REQUIRE(Bitmaps.LoadImage(kQuickCacheSlot, secondImage));
+    BITMAP_t* reloaded = Bitmaps.FindTexture(kQuickCacheSlot);
+    REQUIRE(reloaded != nullptr);
+    CHECK(reloaded->TextureNumber != 0);
+    CHECK(reloaded->Width == 2.0f);
+    CHECK(reloaded->Height == 4.0f);
+    CHECK(Bitmaps.GetTexture(kQuickCacheSlot) == reloaded);
+}
+
+TEST_CASE("sprite_texture_bitmap_cache_overwrite")
+{
+    CBitmapCache cache;
+    REQUIRE(cache.Create());
+
+    BITMAP_t first{};
+    first.TextureNumber = 101;
+    BITMAP_t second{};
+    second.TextureNumber = 202;
+
+    const std::array<GLuint, 4> mapCacheSlots{
+        BITMAP_PLAYER_TEXTURE_END,
+        kLoginSlot,
+        BITMAP_EFFECT_TEXTURE_BEGIN,
+        BITMAP_NONAMED_TEXTURES_BEGIN + 1,
+    };
+
+    for (GLuint slot : mapCacheSlots)
+    {
+        // Null pointers must never be stored in map caches where Find() increments dwCallCount.
+        cache.Add(slot, nullptr);
+        BITMAP_t* out = &first;
+        CHECK_FALSE(cache.Find(slot, &out));
+
+        cache.Add(slot, &first);
+        REQUIRE(cache.Find(slot, &out));
+        CHECK(out == &first);
+
+        cache.Add(slot, &second);
+        REQUIRE(cache.Find(slot, &out));
+        CHECK(out == &second);
+    }
 }
 
 TEST_CASE("sprite_texture_static_shutdown")
