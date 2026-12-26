@@ -283,6 +283,23 @@ internal sealed class PlayerMapTransitions
         this._summon.PlaceAtGate(gate);
     }
 
+    /// <summary>
+    /// Runs an asynchronous map-transition or summon-lifecycle operation serialized by the transition gate.
+    /// </summary>
+    /// <param name="work">The operation to run under the transition gate.</param>
+    internal async ValueTask RunSerializedTransitionAsync(Func<ValueTask> work)
+    {
+        await this._transitionGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await work().ConfigureAwait(false);
+        }
+        finally
+        {
+            this._transitionGate.Release();
+        }
+    }
+
     private static Point? FindNearestWalkableTile(GameMapTerrain terrain, Point origin)
     {
         var width = terrain.WalkMap.GetLength(0);
@@ -423,19 +440,6 @@ internal sealed class PlayerMapTransitions
 
         this._teleportCts = new CancellationTokenSource();
         return this._teleportCts;
-    }
-
-    private async ValueTask RunSerializedTransitionAsync(Func<ValueTask> work)
-    {
-        await this._transitionGate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            await work().ConfigureAwait(false);
-        }
-        finally
-        {
-            this._transitionGate.Release();
-        }
     }
 
     private async ValueTask<T> RunSerializedTransitionAsync<T>(Func<ValueTask<T>> action)
@@ -737,6 +741,7 @@ internal sealed class PlayerMapTransitions
         var player = this._player;
         Interlocked.Increment(ref this._transitionEpoch);
         this._origin = null;
+        this._hasCompletedInitialEntry = false;
         this._pendingMapChangeAck = false;
         this._pendingTargetMap = null;
         this._blockedSpawnRecoveryHops = 0;

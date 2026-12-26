@@ -108,6 +108,13 @@ public partial class Player
         }
     }
 
+    /// <summary>
+    /// Runs an asynchronous operation serialized by this player's map-transition gate.
+    /// </summary>
+    /// <param name="work">The operation to execute.</param>
+    internal ValueTask RunSerializedMapTransitionAsync(Func<ValueTask> work)
+        => this._mapTransitions.RunSerializedTransitionAsync(work);
+
     /// <inheritdoc />
     protected override async ValueTask DisposeAsyncCore()
     {
@@ -138,6 +145,7 @@ public partial class Player
         this.LastAttackedTarget.SetTarget(null);
 
         this.PersistenceContext.Dispose();
+        await this._summon.RemoveAsync().ConfigureAwait(false);
         await this._mapTransitions.RemoveFromCurrentMapAsync().ConfigureAwait(false);
         await this._observerToWorldViewAdapter.ClearObservingObjectsListAsync().ConfigureAwait(false);
         this._observerToWorldViewAdapter.Dispose();
@@ -282,6 +290,7 @@ public partial class Player
         }
 
         this.RemovePetCommandManager();
+        await this._summon.RemoveAsync().ConfigureAwait(false);
         this.LastAttackedTarget.SetTarget(null);
         this._comboStateLazy = null;
         lock (this._skillCooldowns)
