@@ -95,6 +95,86 @@ public sealed class PartyAndDuelClockTests
         health.Verify(view => view.UpdatePartyHealthAsync(), Times.Once);
     }
 
+    /// <summary>Keeps an all-offline party rejoinable before TTL expiry, then disbands and untracks it once elapsed.</summary>
+    [Test]
+    public async Task AllOfflinePartyRejoinsBeforeTtlAndDisbandsAfterTtlAsync()
+    {
+        var clock = new ManualTime();
+        var manager = new PartyManager(5, NullLogger<Party>.Instance, clock);
+        var party = manager.CreateParty();
+        var first = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var second = await PlayerTestHelper.CreatePlayerAsync(first.GameContext).ConfigureAwait(false);
+        first.SelectedCharacter!.Name = "OfflineOne";
+        second.SelectedCharacter!.Name = "OfflineTwo";
+        await party.AddAsync(first).ConfigureAwait(false);
+        await party.AddAsync(second).ConfigureAwait(false);
+        await clock.WaitForTimerAsync().ConfigureAwait(false);
+
+        await party.LeaveTemporarilyAsync(first).ConfigureAwait(false);
+        await party.LeaveTemporarilyAsync(second).ConfigureAwait(false);
+
+        // Just before TTL expiry, the party stays alive and members can still reconnect.
+        clock.Advance(Party.DefaultOfflineMemberTimeout - TimeSpan.FromSeconds(1));
+        await Task.Delay(25).ConfigureAwait(false);
+        Assert.That(party.IsDisposed, Is.False);
+        Assert.That(party.PartyList, Has.Count.EqualTo(2));
+
+        await manager.OnMemberReconnectedAsync(first).ConfigureAwait(false);
+        Assert.That(first.Party, Is.SameAs(party));
+        Assert.That(party.PartyList[0], Is.SameAs(first));
+
+        // Disconnect again so both slots are offline, then advance past the offline TTL.
+        await party.LeaveTemporarilyAsync(first).ConfigureAwait(false);
+        var snapshots = party.PartyList.OfType<OfflinePartyMember>().ToArray();
+        Assert.That(snapshots, Has.Length.EqualTo(2));
+
+        clock.Advance(Party.DefaultOfflineMemberTimeout);
+        await WaitUntilAsync(() => party.IsDisposed).ConfigureAwait(false);
+
+        Assert.That(party.IsDisposed, Is.True);
+        Assert.That(party.PartyList, Is.Empty);
+        Assert.That(snapshots.All(s => s.CurrentMap is null), Is.True);
+
+        // Members are untracked from PartyManager so later reconnects do not restore the disposed party.
+        await manager.OnMemberReconnectedAsync(first).ConfigureAwait(false);
+        await manager.OnMemberReconnectedAsync(second).ConfigureAwait(false);
+        Assert.That(first.Party, Is.Null);
+        Assert.That(second.Party, Is.Null);
+    }
+
+    /// <summary>Evicts only the expired offline member when at least two valid members remain.</summary>
+    [Test]
+    public async Task ExpiredOfflineMemberIsEvictedWhileRemainingPartyStaysAliveAsync()
+    {
+        var clock = new ManualTime();
+        var manager = new PartyManager(5, NullLogger<Party>.Instance, clock);
+        await using var party = manager.CreateParty();
+        var removed = new ConcurrentDictionary<string, byte>();
+        var first = CreateMember("LiveOne", removed);
+        var second = CreateMember("LiveTwo", removed);
+        var third = CreateMember("GoneThree", removed);
+        await party.AddAsync(first).ConfigureAwait(false);
+        await party.AddAsync(second).ConfigureAwait(false);
+        await party.AddAsync(third).ConfigureAwait(false);
+        await clock.WaitForTimerAsync().ConfigureAwait(false);
+
+        await party.LeaveTemporarilyAsync(third).ConfigureAwait(false);
+        clock.Advance(Party.DefaultOfflineMemberTimeout);
+        await WaitUntilAsync(() => party.PartyList.Count == 2).ConfigureAwait(false);
+
+        Assert.That(party.IsDisposed, Is.False);
+        Assert.That(party.PartyList, Is.EqualTo(new[] { first, second }));
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (!condition() && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(10).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>Drives a countdown and races ordinary match-point domain calls against cancellation.</summary>
     [Test]
     public async Task DuelTerminalWinnerAndDisposalAreSingleAsync()
