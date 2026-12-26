@@ -1,4 +1,4 @@
-﻿// <copyright file="FriendServerTest.cs" company="MUnique">
+// <copyright file="FriendServerTest.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -209,6 +209,277 @@ public sealed class FriendServerTest
 
         await this._friendServer.PlayerLeftGameAsync(this._player1.Id, this._player1.Name).ConfigureAwait(false);
         this._gameServer2.Verify(gs => gs.FriendOnlineStateChangedAsync(this._player2.Name, this._player1.Name, FriendServer.FriendServer.OfflineServerId), Times.AtLeastOnce);
+    }
+
+    /// <summary>
+    /// Tests that requesting a nonexistent character fails cleanly without creating a Guid.Empty friend row.
+    /// </summary>
+    [Test]
+    public async ValueTask FriendRequestToMissingCharacterDoesNotCreateEmptyGuidRowAsync()
+    {
+        await this.PlayerEnteredGameAsync(this._player1.Id, this._player1.Name, this._gameServer1.Object.Id).ConfigureAwait(false);
+
+        var added = await this._friendServer.FriendRequestAsync(this._player1.Name, "NonExistentHero").ConfigureAwait(false);
+        Assert.That(added, Is.False);
+
+        using var context = this._persistenceContextProvider.CreateNewFriendServerContext();
+        var friends = (await context.GetFriendsAsync(this._player1.Id).ConfigureAwait(false)).ToList();
+        Assert.That(friends, Is.Empty);
+        Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await context.CreateNewFriendAsync(this._player1.Name, "NonExistentHero").ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Tests that logging in with 10 online friends verifies them in one batched call instead of N per-friend lookups.
+    /// </summary>
+    [Test]
+    public async ValueTask PlayerEnteredGameWithTenOnlineFriendsUsesSingleBatchedReadAsync()
+    {
+        var countingProvider = new CountingFriendPersistenceProvider(this._persistenceContextProvider);
+        var notifier = new FriendNotifierToGameServer(new Dictionary<int, IGameServer>
+        {
+            { this._gameServer1.Object.Id, this._gameServer1.Object },
+            { this._gameServer2.Object.Id, this._gameServer2.Object },
+        });
+        var server = new FriendServer.FriendServer(
+            notifier,
+            new Mock<IChatServer>().Object,
+            countingProvider,
+            NullLogger<FriendServer.FriendServer>.Instance);
+
+        var onlineFriends = new Character[10];
+        using (var setupContext = this._persistenceContextProvider.CreateNewContext())
+        {
+            for (var i = 0; i < onlineFriends.Length; i++)
+            {
+                onlineFriends[i] = setupContext.CreateNew<Character>();
+                onlineFriends[i].Name = $"OnlineFriend{i:D2}";
+            }
+        }
+
+        await server.PlayerEnteredGameAsync((byte)this._gameServer1.Object.Id, this._player1.Id, this._player1.Name).ConfigureAwait(false);
+        foreach (var friend in onlineFriends)
+        {
+            await server.PlayerEnteredGameAsync((byte)this._gameServer2.Object.Id, friend.Id, friend.Name).ConfigureAwait(false);
+            await server.FriendRequestAsync(this._player1.Name, friend.Name).ConfigureAwait(false);
+            await server.FriendResponseAsync(friend.Name, this._player1.Name, true).ConfigureAwait(false);
+        }
+
+        await server.PlayerLeftGameAsync(this._player1.Id, this._player1.Name).ConfigureAwait(false);
+        countingProvider.Reset();
+        this._gameServer1.Invocations.Clear();
+
+        await server.PlayerEnteredGameAsync((byte)this._gameServer1.Object.Id, this._player1.Id, this._player1.Name).ConfigureAwait(false);
+
+        Assert.That(countingProvider.BatchedAcceptedCalls, Is.EqualTo(1));
+        Assert.That(countingProvider.GetFriendByNamesCalls, Is.EqualTo(0));
+        foreach (var friend in onlineFriends)
+        {
+            this._gameServer1.Verify(
+                gs => gs.FriendOnlineStateChangedAsync(this._player1.Name, friend.Name, this._gameServer2.Object.Id),
+                Times.AtLeastOnce);
+        }
+    }
+
+    /// <summary>
+    /// Tests that DeleteFriendAsync invokes DeleteBothDirectionsAsync once instead of two directional DeleteAsync calls.
+    /// </summary>
+    [Test]
+    public async ValueTask DeleteFriendUsesSingleBidirectionalDeleteCallAsync()
+    {
+        var countingProvider = new CountingFriendPersistenceProvider(this._persistenceContextProvider);
+        var notifier = new FriendNotifierToGameServer(new Dictionary<int, IGameServer>
+        {
+            { this._gameServer1.Object.Id, this._gameServer1.Object },
+            { this._gameServer2.Object.Id, this._gameServer2.Object },
+        });
+        var server = new FriendServer.FriendServer(
+            notifier,
+            new Mock<IChatServer>().Object,
+            countingProvider,
+            NullLogger<FriendServer.FriendServer>.Instance);
+
+        await server.PlayerEnteredGameAsync((byte)this._gameServer1.Object.Id, this._player1.Id, this._player1.Name).ConfigureAwait(false);
+        await server.PlayerEnteredGameAsync((byte)this._gameServer2.Object.Id, this._player2.Id, this._player2.Name).ConfigureAwait(false);
+        await server.FriendRequestAsync(this._player1.Name, this._player2.Name).ConfigureAwait(false);
+        await server.FriendResponseAsync(this._player2.Name, this._player1.Name, true).ConfigureAwait(false);
+
+        countingProvider.Reset();
+        await server.DeleteFriendAsync(this._player1.Name, this._player2.Name).ConfigureAwait(false);
+
+        Assert.That(countingProvider.BidirectionalDeleteCalls, Is.EqualTo(1));
+        Assert.That(countingProvider.SingleDeleteCalls, Is.EqualTo(0));
+        using var verifyContext = this._persistenceContextProvider.CreateNewFriendServerContext();
+        Assert.That(await verifyContext.GetFriendsAsync(this._player1.Id).ConfigureAwait(false), Is.Empty);
+        Assert.That(await verifyContext.GetFriendsAsync(this._player2.Id).ConfigureAwait(false), Is.Empty);
+    }
+
+    /// <summary>
+    /// Tests that FriendServerInMemoryContext honors cancelled CancellationTokens on all operations.
+    /// </summary>
+    [Test]
+    public void InMemoryContextHonorsCancelledToken()
+    {
+        using var context = this._persistenceContextProvider.CreateNewFriendServerContext();
+        using var cts = new System.Threading.CancellationTokenSource();
+        cts.Cancel();
+
+        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await context.CreateNewFriendAsync(this._player1.Name, this._player2.Name, cts.Token).ConfigureAwait(false));
+        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await context.GetFriendByNamesAsync(this._player1.Name, this._player2.Name, cts.Token).ConfigureAwait(false));
+        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await context.GetFriendsAsync(this._player1.Id, cts.Token).ConfigureAwait(false));
+        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await context.GetFriendNamesAsync(this._player1.Id, cts.Token).ConfigureAwait(false));
+        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await context.GetAcceptedFriendNamesAsync(this._player1.Id, new[] { this._player2.Name }, cts.Token).ConfigureAwait(false));
+        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await context.GetOpenFriendRequesterNamesAsync(this._player1.Id, cts.Token).ConfigureAwait(false));
+        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await context.DeleteAsync(this._player1.Name, this._player2.Name, cts.Token).ConfigureAwait(false));
+        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await context.DeleteBothDirectionsAsync(this._player1.Name, this._player2.Name, cts.Token).ConfigureAwait(false));
+    }
+
+    private sealed class CountingFriendPersistenceProvider(Persistence.IPersistenceContextProvider inner)
+        : Persistence.IPersistenceContextProvider
+    {
+        public int BatchedAcceptedCalls { get; private set; }
+
+        public int GetFriendByNamesCalls { get; private set; }
+
+        public int SingleDeleteCalls { get; private set; }
+
+        public int BidirectionalDeleteCalls { get; private set; }
+
+        public void Reset()
+        {
+            this.BatchedAcceptedCalls = 0;
+            this.GetFriendByNamesCalls = 0;
+            this.SingleDeleteCalls = 0;
+            this.BidirectionalDeleteCalls = 0;
+        }
+
+        public Persistence.IRepositoryProvider RepositoryProvider => inner.RepositoryProvider;
+
+        public Persistence.IContext CreateNewContext() => inner.CreateNewContext();
+
+        public Persistence.IContext CreateNewContext(DataModel.Configuration.GameConfiguration gameConfiguration)
+            => inner.CreateNewContext(gameConfiguration);
+
+        public Persistence.IContext CreateNewTradeContext() => inner.CreateNewTradeContext();
+
+        public Persistence.IPlayerContext CreateNewPlayerContext(DataModel.Configuration.GameConfiguration gameConfiguration)
+            => inner.CreateNewPlayerContext(gameConfiguration);
+
+        public Persistence.IConfigurationContext CreateNewConfigurationContext() => inner.CreateNewConfigurationContext();
+
+        public Persistence.IFriendServerContext CreateNewFriendServerContext()
+            => new CountingFriendContext(inner.CreateNewFriendServerContext(), this);
+
+        public Persistence.IGuildServerContext CreateNewGuildContext() => inner.CreateNewGuildContext();
+
+        public Persistence.IContext CreateNewTypedContext(Type editType, bool useCache, DataModel.Configuration.GameConfiguration? gameConfiguration = null)
+            => inner.CreateNewTypedContext(editType, useCache, gameConfiguration);
+
+        private sealed class CountingFriendContext(
+            Persistence.IFriendServerContext innerContext,
+            CountingFriendPersistenceProvider owner)
+            : Persistence.IFriendServerContext
+        {
+            public bool HasChanges => innerContext.HasChanges;
+
+            public IDisposable SuspendChangeNotifications() => innerContext.SuspendChangeNotifications();
+
+            public ValueTask<bool> SaveChangesAsync(System.Threading.CancellationToken cancellationToken = default)
+                => innerContext.SaveChangesAsync(cancellationToken);
+
+            public bool Detach(object item) => innerContext.Detach(item);
+
+            public void Attach(object item) => innerContext.Attach(item);
+
+            public T CreateNew<T>(params object?[] args)
+                where T : class => innerContext.CreateNew<T>(args);
+
+            public object CreateNew(Type type, params object?[] args) => innerContext.CreateNew(type, args);
+
+            public ValueTask<bool> DeleteAsync<T>(T obj)
+                where T : class => innerContext.DeleteAsync(obj);
+
+            public Task<T?> GetByIdAsync<T>(Guid id, System.Threading.CancellationToken cancellationToken = default)
+                where T : class => innerContext.GetByIdAsync<T>(id, cancellationToken);
+
+            public Task<object?> GetByIdAsync(Guid id, Type type, System.Threading.CancellationToken cancellationToken = default)
+                => innerContext.GetByIdAsync(id, type, cancellationToken);
+
+            public ValueTask<IEnumerable<T>> GetAsync<T>(System.Threading.CancellationToken cancellationToken = default)
+                where T : class => innerContext.GetAsync<T>(cancellationToken);
+
+            public ValueTask<System.Collections.IEnumerable> GetAsync(Type type, System.Threading.CancellationToken cancellationToken = default)
+                => innerContext.GetAsync(type, cancellationToken);
+
+            public bool IsSupporting(Type type) => innerContext.IsSupporting(type);
+
+            public ValueTask<Friend> CreateNewFriendAsync(
+                string characterName,
+                string friendName,
+                System.Threading.CancellationToken cancellationToken = default)
+                => innerContext.CreateNewFriendAsync(characterName, friendName, cancellationToken);
+
+            public ValueTask<Friend?> GetFriendByNamesAsync(
+                string characterName,
+                string friendName,
+                System.Threading.CancellationToken cancellationToken = default)
+            {
+                owner.GetFriendByNamesCalls++;
+                return innerContext.GetFriendByNamesAsync(characterName, friendName, cancellationToken);
+            }
+
+            public ValueTask<IEnumerable<FriendViewItem>> GetFriendsAsync(
+                Guid characterId,
+                System.Threading.CancellationToken cancellationToken = default)
+                => innerContext.GetFriendsAsync(characterId, cancellationToken);
+
+            public ValueTask<IEnumerable<string>> GetFriendNamesAsync(
+                Guid characterId,
+                System.Threading.CancellationToken cancellationToken = default)
+                => innerContext.GetFriendNamesAsync(characterId, cancellationToken);
+
+            public ValueTask<IReadOnlyList<string>> GetAcceptedFriendNamesAsync(
+                Guid characterId,
+                IReadOnlyCollection<string> friendNames,
+                System.Threading.CancellationToken cancellationToken = default)
+            {
+                owner.BatchedAcceptedCalls++;
+                return innerContext.GetAcceptedFriendNamesAsync(characterId, friendNames, cancellationToken);
+            }
+
+            public ValueTask DeleteAsync(
+                string characterName,
+                string friendName,
+                System.Threading.CancellationToken cancellationToken = default)
+            {
+                owner.SingleDeleteCalls++;
+                return innerContext.DeleteAsync(characterName, friendName, cancellationToken);
+            }
+
+            public ValueTask<int> DeleteBothDirectionsAsync(
+                string characterName,
+                string friendName,
+                System.Threading.CancellationToken cancellationToken = default)
+            {
+                owner.BidirectionalDeleteCalls++;
+                return innerContext.DeleteBothDirectionsAsync(characterName, friendName, cancellationToken);
+            }
+
+            public ValueTask<IEnumerable<string>> GetOpenFriendRequesterNamesAsync(
+                Guid characterId,
+                System.Threading.CancellationToken cancellationToken = default)
+                => innerContext.GetOpenFriendRequesterNamesAsync(characterId, cancellationToken);
+
+            public void Dispose() => innerContext.Dispose();
+        }
     }
 
     private async ValueTask PlayerEnteredGameAsync(Guid playerId, string playerName, int serverId)
