@@ -5,6 +5,7 @@
 // 重连步骤仍以实际服务端状态应答为准。
 #include "stdafx.h"
 #include "ReconnectManager.h"
+#include "ReconnectRetryTransition.h"
 
 #include "Core/Platform/WinSock.h"  // GetAddrInfoW + BSD-socket shims for the reachability probe
 
@@ -468,15 +469,30 @@ void ReconnectManager::UpdateRetrying()
         return;
     }
 
-    // Already torn down (Begin ran once); just re-open the socket and let the
-    // Connecting phase re-drive the login. Reset the protocol state so the
-    // server hello is treated as a fresh login rather than a map change.
-    LogIn                = 0;
-    CurrentProtocolState = REQUEST_JOIN_SERVER;
-    DeleteSocket();
-    CreateSocket(m_serverIp, m_serverPort);
+    // Already torn down (Begin ran once); restore LOG_IN_SCENE if a prior
+    // attempt advanced into CHARACTER_SCENE or LOADING_SCENE so
+    // NewMoveLogInScene can drive RECEIVE_LOG_IN_SUCCESS -> character list.
+    const Network::Reconnect::RetryTargetEndpoint target{m_serverIp, m_serverPort};
+    Network::Reconnect::RetryClientState          state{
+        szServerIpAddress,
+        g_ServerPort,
+        SceneFlag,
+        LogIn,
+        CurrentProtocolState,
+    };
 
-    if (IsSocketAlive())
+    struct RetryHooks
+    {
+        const ReconnectManager* manager;
+
+        void DeleteSocket() const { ::DeleteSocket(); }
+        void ResetSceneForDisconnect() const { g_sceneInit.ResetForDisconnect(); }
+        void CreateSocket(const wchar_t* ip, unsigned short port) const { ::CreateSocket(ip, port); }
+        bool IsSocketAlive() const { return manager->IsSocketAlive(); }
+    };
+
+    RetryHooks hooks{this};
+    if (Network::Reconnect::ExecuteRetryTransition(target, state, REQUEST_JOIN_SERVER, hooks))
     {
         g_bGameServerConnected = TRUE;
         EnterPhase(Phase::Connecting);

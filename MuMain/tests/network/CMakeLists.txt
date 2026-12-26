@@ -19,6 +19,7 @@ mu_add_test(
 )
 
 mu_add_test(NAME hit_packet_layout_tests SOURCES HitPacketViewTests.cpp)
+mu_add_test(NAME reconnect_retry_transition_tests SOURCES ReconnectRetryTransitionTests.cpp)
 if(HOST_PYTHON_EXECUTABLE)
     add_test(NAME packet_minimum_coverage
         COMMAND "${HOST_PYTHON_EXECUTABLE}"
