@@ -24,7 +24,6 @@ public abstract partial class AttackableNpcBase : NonPlayerCharacter, IAttackabl
     private readonly IEventStateProvider? _eventStateProvider;
     private readonly IDropGenerator _dropGenerator;
     private readonly PlugInManager _plugInManager;
-    private readonly List<IDisposable> _registrations = new();
 
     private CancellationTokenSource? _respawnCancellation;
 
@@ -201,16 +200,6 @@ public abstract partial class AttackableNpcBase : NonPlayerCharacter, IAttackabl
         (this.Attributes as MonsterAttributeHolder)?.ApplyChanges();
     }
 
-    /// <summary>
-    /// Registers a disposable (e.g. a configuration change registration) to be disposed
-    /// together with this instance.
-    /// </summary>
-    /// <param name="disposable">The disposable.</param>
-    public void RegisterDisposable(IDisposable disposable)
-    {
-        this._registrations.Add(disposable);
-    }
-
     /// <summary>Cancels a pending respawn without reopening its scheduling window.</summary>
     internal void CancelRespawn()
     {
@@ -245,12 +234,6 @@ public abstract partial class AttackableNpcBase : NonPlayerCharacter, IAttackabl
             this.CancelRespawn();
             this.Died = null;
             this.IsAlive = false;
-            foreach (var registration in this._registrations)
-            {
-                registration.Dispose();
-            }
-
-            this._registrations.Clear();
         }
 
         base.Dispose(managed);

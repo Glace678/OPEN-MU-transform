@@ -1,10 +1,11 @@
-﻿// <copyright file="ConfigurationChangeMediator.cs" company="MUnique">
+// <copyright file="ConfigurationChangeMediator.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
 namespace MUnique.OpenMU.GameLogic;
 
 using System.Collections.Concurrent;
+using System.Threading;
 using MUnique.OpenMU.Persistence;
 using MUnique.OpenMU.PlugIns;
 
@@ -51,67 +52,85 @@ public class ConfigurationChangeMediator : IConfigurationChangeMediator, IConfig
         where T : class
         where TConfig : class
     {
-        var registration = (ChangeRegistration<TConfig>)this._registrations.AddOrUpdate(
-            config.GetId(),
-            _ => new ChangeRegistration<TConfig>(config),
-            (_, value) => value);
+        var configId = config.GetId();
+        var unregistered = 0;
+        ChangeRegistration<TConfig>? registered = null;
+        AsyncEventHandler<TConfig>? onChangeHandler = null;
+        AsyncEventHandler<TConfig>? onDeleteHandler = null;
+        onChangeHandler = onChange is not null ? InvokeOnChangeAsync : null;
+        onDeleteHandler = onDelete is not null ? InvokeOnDeleteAsync : null;
 
-        if (onChange is not null)
+        while (true)
         {
-            registration.OnChange += InvokeOnChangeAsync;
+            var registration = (ChangeRegistration<TConfig>)this._registrations.GetOrAdd(
+                configId,
+                _ => new ChangeRegistration<TConfig>(config));
+
+            registered = registration;
+            if (registration.TryAddSubscriber(onChangeHandler, onDeleteHandler))
+            {
+                return new Nito.Disposables.Disposable(Unregister);
+            }
         }
 
-        if (onDelete is not null)
+        void Unregister()
         {
-            registration.OnDelete += InvokeOnDeleteAsync;
+            if (Interlocked.Exchange(ref unregistered, 1) != 0 || registered is null)
+            {
+                return;
+            }
+
+            registered.RemoveSubscriber(
+                onChangeHandler,
+                onDeleteHandler,
+                reg => this._registrations.TryRemove(
+                    new KeyValuePair<Guid, IChangeRegistration>(configId, reg)));
         }
-
-        var disposable = new Nito.Disposables.Disposable(() =>
-        {
-            if (onChange is not null)
-            {
-                registration.OnChange -= InvokeOnChangeAsync;
-            }
-
-            if (onDelete is not null)
-            {
-                registration.OnDelete -= InvokeOnDeleteAsync;
-            }
-        });
-
-        return disposable;
 
         async ValueTask InvokeOnChangeAsync(TConfig changedConfig)
         {
-            await onChange(
-                () =>
-                {
-                    registration.OnChange -= InvokeOnChangeAsync;
-                    if (onDelete is not null)
-                    {
-                        registration.OnDelete -= InvokeOnDeleteAsync;
-                    }
-                },
-                changedConfig,
-                obj).ConfigureAwait(false);
+            await onChange!(Unregister, changedConfig, obj).ConfigureAwait(false);
         }
 
         async ValueTask InvokeOnDeleteAsync(TConfig changedConfig)
         {
-            await onDelete(changedConfig, obj).ConfigureAwait(false);
+            await onDelete!(changedConfig, obj).ConfigureAwait(false);
         }
     }
 
     /// <inheritdoc />
     public IDisposable RegisterForNew<TConfig, T>(T obj, Func<TConfig, T, ValueTask> onNewConfig)
     {
-        var registration = (CreateRegistration<TConfig>)this._createRegistrations.AddOrUpdate(
-            typeof(TConfig),
-            _ => new CreateRegistration<TConfig>(),
-            (_, value) => value);
-        registration.OnCreate += InvokeOnCreateAsync;
+        var configType = typeof(TConfig);
+        var unregistered = 0;
+        CreateRegistration<TConfig>? registered = null;
+        AsyncEventHandler<TConfig> onCreateHandler = InvokeOnCreateAsync;
 
-        return new Nito.Disposables.Disposable(() => registration.OnCreate -= InvokeOnCreateAsync);
+        while (true)
+        {
+            var registration = (CreateRegistration<TConfig>)this._createRegistrations.GetOrAdd(
+                configType,
+                _ => new CreateRegistration<TConfig>());
+
+            registered = registration;
+            if (registration.TryAddSubscriber(onCreateHandler))
+            {
+                return new Nito.Disposables.Disposable(Unregister);
+            }
+        }
+
+        void Unregister()
+        {
+            if (Interlocked.Exchange(ref unregistered, 1) != 0 || registered is null)
+            {
+                return;
+            }
+
+            registered.RemoveSubscriber(
+                onCreateHandler,
+                reg => this._createRegistrations.TryRemove(
+                    new KeyValuePair<Type, ICreateRegistration>(configType, reg)));
+        }
 
         async ValueTask InvokeOnCreateAsync(TConfig config)
         {
@@ -155,6 +174,10 @@ public class ConfigurationChangeMediator : IConfigurationChangeMediator, IConfig
     private class ChangeRegistration<TConfig> : Disposable, IChangeRegistration
         where TConfig : class
     {
+        private readonly object _syncRoot = new();
+        private bool _isEvicted;
+        private int _subscriberCount;
+
         /// <summary>
         /// Initializes a new instance of the <see cref="ChangeRegistration{TConfig}"/> class.
         /// </summary>
@@ -167,36 +190,113 @@ public class ConfigurationChangeMediator : IConfigurationChangeMediator, IConfig
         /// <summary>
         /// Occurs when a config has been changed.
         /// </summary>
-        public event AsyncEventHandler<TConfig>? OnChange;
+        private event AsyncEventHandler<TConfig>? OnChange;
 
         /// <summary>
         /// Occurs when a config has been deleted.
         /// </summary>
-        public event AsyncEventHandler<TConfig>? OnDelete;
+        private event AsyncEventHandler<TConfig>? OnDelete;
 
         /// <summary>
         /// Gets the configuration in which the registration is interested in.
         /// </summary>
         private TConfig Configuration { get; }
 
+        /// <summary>
+        /// Atomically subscribes handlers if this shell has not been evicted.
+        /// </summary>
+        public bool TryAddSubscriber(AsyncEventHandler<TConfig>? onChange, AsyncEventHandler<TConfig>? onDelete)
+        {
+            lock (this._syncRoot)
+            {
+                if (this._isEvicted)
+                {
+                    return false;
+                }
+
+                if (onChange is not null)
+                {
+                    this.OnChange += onChange;
+                }
+
+                if (onDelete is not null)
+                {
+                    this.OnDelete += onDelete;
+                }
+
+                this._subscriberCount++;
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Atomically unsubscribes handlers and evicts this shell when the last subscriber leaves.
+        /// </summary>
+        public void RemoveSubscriber(
+            AsyncEventHandler<TConfig>? onChange,
+            AsyncEventHandler<TConfig>? onDelete,
+            Action<ChangeRegistration<TConfig>> evict)
+        {
+            lock (this._syncRoot)
+            {
+                if (onChange is not null)
+                {
+                    this.OnChange -= onChange;
+                }
+
+                if (onDelete is not null)
+                {
+                    this.OnDelete -= onDelete;
+                }
+
+                if (--this._subscriberCount == 0 && !this._isEvicted)
+                {
+                    this._isEvicted = true;
+                    evict(this);
+                    this.OnChange = null;
+                    this.OnDelete = null;
+                }
+            }
+        }
+
         /// <inheritdoc />
         public async ValueTask RaiseOnChangeAsync()
         {
-            await this.OnChange.SafeInvokeAsync(this.Configuration).ConfigureAwait(false);
+            AsyncEventHandler<TConfig>? handlers;
+            lock (this._syncRoot)
+            {
+                handlers = this.OnChange;
+            }
+
+            await handlers.SafeInvokeAsync(this.Configuration).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
         public async ValueTask RaiseOnDeleteAsync()
         {
-            await this.OnDelete.SafeInvokeAsync(this.Configuration).ConfigureAwait(false);
+            AsyncEventHandler<TConfig>? handlers;
+            lock (this._syncRoot)
+            {
+                handlers = this.OnDelete;
+            }
+
+            await handlers.SafeInvokeAsync(this.Configuration).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
         protected override void Dispose(bool disposing)
         {
+            if (disposing)
+            {
+                lock (this._syncRoot)
+                {
+                    this._isEvicted = true;
+                    this.OnDelete = null;
+                    this.OnChange = null;
+                }
+            }
+
             base.Dispose(disposing);
-            this.OnDelete = null;
-            this.OnChange = null;
         }
     }
 
@@ -206,10 +306,51 @@ public class ConfigurationChangeMediator : IConfigurationChangeMediator, IConfig
     /// <typeparam name="TConfig">The type of the configuration.</typeparam>
     private class CreateRegistration<TConfig> : Disposable, ICreateRegistration
     {
+        private readonly object _syncRoot = new();
+        private bool _isEvicted;
+        private int _subscriberCount;
+
         /// <summary>
         /// Occurs when a new config of <typeparamref name="TConfig"/> is created.
         /// </summary>
-        public event AsyncEventHandler<TConfig>? OnCreate;
+        private event AsyncEventHandler<TConfig>? OnCreate;
+
+        /// <summary>
+        /// Atomically subscribes a handler if this shell has not been evicted.
+        /// </summary>
+        public bool TryAddSubscriber(AsyncEventHandler<TConfig> onCreate)
+        {
+            lock (this._syncRoot)
+            {
+                if (this._isEvicted)
+                {
+                    return false;
+                }
+
+                this.OnCreate += onCreate;
+                this._subscriberCount++;
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Atomically unsubscribes a handler and evicts this shell when the last subscriber leaves.
+        /// </summary>
+        public void RemoveSubscriber(
+            AsyncEventHandler<TConfig> onCreate,
+            Action<CreateRegistration<TConfig>> evict)
+        {
+            lock (this._syncRoot)
+            {
+                this.OnCreate -= onCreate;
+                if (--this._subscriberCount == 0 && !this._isEvicted)
+                {
+                    this._isEvicted = true;
+                    evict(this);
+                    this.OnCreate = null;
+                }
+            }
+        }
 
         /// <inheritdoc />
         public async ValueTask RaiseOnCreateAsync(object created)
@@ -219,14 +360,28 @@ public class ConfigurationChangeMediator : IConfigurationChangeMediator, IConfig
                 throw new InvalidOperationException("created object is of wrong type");
             }
 
-            await this.OnCreate.SafeInvokeAsync(typed).ConfigureAwait(false);
+            AsyncEventHandler<TConfig>? handlers;
+            lock (this._syncRoot)
+            {
+                handlers = this.OnCreate;
+            }
+
+            await handlers.SafeInvokeAsync(typed).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
         protected override void Dispose(bool disposing)
         {
+            if (disposing)
+            {
+                lock (this._syncRoot)
+                {
+                    this._isEvicted = true;
+                    this.OnCreate = null;
+                }
+            }
+
             base.Dispose(disposing);
-            this.OnCreate = null;
         }
     }
 }

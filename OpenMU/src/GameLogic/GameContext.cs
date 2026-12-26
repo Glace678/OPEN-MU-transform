@@ -350,6 +350,8 @@ public class GameContext : AsyncDisposable, IGameContext
         {
             await miniGameContext.DisposeAsync().ConfigureAwait(false);
         }
+
+        await miniGameContext.Map.DisposeAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -533,16 +535,20 @@ public class GameContext : AsyncDisposable, IGameContext
         this._tasksTimer.Dispose();
         this._periodicLoopsCts.Dispose();
 
+        var maps = this._mapList.Values.ToArray();
+        this._mapList.Clear();
         var miniGames = this._miniGames.Values.ToArray();
+        this._miniGames.Clear();
 
         foreach (var miniGame in miniGames)
         {
             await miniGame.DisposeAsync().ConfigureAwait(false);
+            await miniGame.Map.DisposeAsync().ConfigureAwait(false);
         }
 
-        foreach (var map in await this.GetMapsAsync().ConfigureAwait(false))
+        foreach (var map in maps)
         {
-            await map.AiScheduler.StopAsync().ConfigureAwait(false);
+            await map.DisposeAsync().ConfigureAwait(false);
         }
 
         this.FeaturePlugIns.Dispose();
@@ -728,7 +734,7 @@ public class GameContext : AsyncDisposable, IGameContext
             catch
             {
                 this._mapInitializations.TryRemove(new KeyValuePair<ushort, Task<GameMap?>>(mapId, tcs.Task));
-                await createdMap.AiScheduler.StopAsync().ConfigureAwait(false);
+                await createdMap.DisposeAsync().ConfigureAwait(false);
                 throw;
             }
 
