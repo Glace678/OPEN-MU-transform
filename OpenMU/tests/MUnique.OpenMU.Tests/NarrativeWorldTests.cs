@@ -5,7 +5,9 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
 using System.IO.Pipelines;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -163,6 +165,141 @@ public sealed class NarrativeWorldTests
         Assert.That(TryReadText(heard), Does.Not.Contain("Another line."));
         await heard.CompleteAsync().ConfigureAwait(false); await silent.CompleteAsync().ConfigureAwait(false);
         await leaderOutput.CompleteAsync().ConfigureAwait(false);
+    }
+
+    [TestCase("{\"Revision\":2,\"Genre\":null}", TestName = "MalformedPrimary_NullGenre_FallsBackToPrevious")]
+    [TestCase("{\"Revision\":2,\"Lore\":null}", TestName = "MalformedPrimary_NullLore_FallsBackToPrevious")]
+    [TestCase("{\"Revision\":2,\"GenreName\":null}", TestName = "MalformedPrimary_NullGenreName_FallsBackToPrevious")]
+    [TestCase(
+        "{\"Revision\":2,\"Witnesses\":{\"Nodes\":null}}",
+        TestName = "MalformedPrimary_NullWitnessNodes_FallsBackToPrevious")]
+    [TestCase(
+        "{\"Revision\":2,\"Heroes\":{\"11111111-1111-1111-1111-111111111111\":null}}",
+        TestName = "MalformedPrimary_NullHeroArc_FallsBackToPrevious")]
+    [TestCase(
+        "{\"Revision\":2,\"Heroes\":{\"11111111-1111-1111-1111-111111111111\":{\"Chapter\":5}}}",
+        TestName = "MalformedPrimary_ChapterAboveMax_FallsBackToPrevious")]
+    [TestCase(
+        "{\"Revision\":2,\"Heroes\":{\"11111111-1111-1111-1111-111111111111\":{\"Chapter\":-1}}}",
+        TestName = "MalformedPrimary_ChapterNegative_FallsBackToPrevious")]
+    [TestCase(
+        "{\"Revision\":2,\"Archives\":[null]}",
+        TestName = "MalformedPrimary_NullArchiveEntry_FallsBackToPrevious")]
+    [TestCase(
+        "{\"Revision\":2,\"Witnesses\":{\"Nodes\":{\"npc:canon:251\":" +
+        "{\"Name\":\"Hanzo\",\"Region\":\"0:0\",\"Stance\":\"skeptic\",\"Roads\":null}}}}",
+        TestName = "MalformedPrimary_NullNodeRoads_FallsBackToPrevious")]
+    [TestCase(
+        "{\"Revision\":2,\"Witnesses\":{\"Reports\":[{\"Id\":\"22222222-2222-2222-2222-222222222222\"," +
+        "\"Family\":\"f\",\"Fact\":\"x\",\"Importance\":1,\"Occurred\":\"2026-01-01T00:00:00Z\",\"Audience\":null}]}}",
+        TestName = "MalformedPrimary_NullReportAudience_FallsBackToPrevious")]
+    [TestCase(
+        "{\"Revision\":2,\"Witnesses\":{\"Digests\":{\"k\":[{\"Id\":\"22222222-2222-2222-2222-222222222222\"," +
+        "\"Start\":\"2026-01-01T00:00:00Z\",\"End\":\"2026-01-01T00:00:00Z\",\"Facts\":null}]}}}",
+        TestName = "MalformedPrimary_NullDigestFacts_FallsBackToPrevious")]
+    public async Task MalformedPrimaryChronicleFallsBackToPreviousBackupAsync(string malformedWorldJson)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-snapshot-fallback-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new ChronicleStore(root);
+            var first = new WorldChronicle { Lore = "Backup bell rings." };
+            var second = new WorldChronicle { Lore = "Current bell rings." };
+            Assert.That(await store.CommitAsync("realm", 0, first, default).ConfigureAwait(false), Is.True);
+            Assert.That(await store.CommitAsync("realm", 1, second, default).ConfigureAwait(false), Is.True);
+
+            var primaryPath = Path.Combine(root, NarrativeText.Digest("realm") + ".json");
+            await File.WriteAllBytesAsync(primaryPath, WrapSnapshot(malformedWorldJson)).ConfigureAwait(false);
+
+            var recovered = await store.ReadAsync("realm", default).ConfigureAwait(false);
+            Assert.That(recovered, Is.Not.Null);
+            Assert.That(recovered!.Revision, Is.EqualTo(1));
+            Assert.That(recovered.Lore, Is.EqualTo("Backup bell rings."));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    [Test]
+    public async Task MalformedPrimaryAndPreviousChroniclesThrowInvalidDataExceptionAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-snapshot-both-bad-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            var primaryPath = Path.Combine(root, NarrativeText.Digest("realm") + ".json");
+            await File.WriteAllBytesAsync(primaryPath, WrapSnapshot("{\"Revision\":2,\"Genre\":null}"))
+                .ConfigureAwait(false);
+            await File.WriteAllBytesAsync(primaryPath + ".previous", WrapSnapshot("{\"Revision\":1,\"Lore\":null}"))
+                .ConfigureAwait(false);
+
+            var store = new ChronicleStore(root);
+            Assert.ThrowsAsync<InvalidDataException>(
+                async () => await store.ReadAsync("realm", default).ConfigureAwait(false));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    [Test]
+    public async Task UnwrappedLegacyChronicleWithoutOptionalFieldsLoadsCleanlyAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-snapshot-legacy-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            var heroId = Guid.NewGuid();
+            var legacyJson = $"{{\"Revision\":3,\"Lore\":\"Old road.\",\"Heroes\":{{\"{heroId}\":{{\"Chapter\":2}}}}}}";
+            var primaryPath = Path.Combine(root, NarrativeText.Digest("realm") + ".json");
+            await File.WriteAllTextAsync(primaryPath, legacyJson).ConfigureAwait(false);
+
+            var store = new ChronicleStore(root);
+            var loaded = await store.ReadAsync("realm", default).ConfigureAwait(false);
+            Assert.That(loaded, Is.Not.Null);
+            Assert.That(loaded!.Revision, Is.EqualTo(3));
+            Assert.That(loaded.Lore, Is.EqualTo("Old road."));
+            Assert.That(loaded.Genre, Is.Not.Null);
+            Assert.That(loaded.GenreName, Is.Not.Null);
+            Assert.That(loaded.Witnesses.Nodes, Is.Not.Null);
+            Assert.That(loaded.Heroes[heroId].Chapter, Is.EqualTo(2));
+            Assert.That(loaded.Heroes[heroId].Nemeses, Is.Not.Null);
+            Assert.That(loaded.Heroes[heroId].Observed, Is.Not.Null);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    private static byte[] WrapSnapshot(string worldJson)
+    {
+        var payload = Encoding.UTF8.GetBytes(worldJson);
+        var hash = Convert.ToHexString(SHA256.HashData(payload));
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("format", 1);
+            writer.WriteString("sha256", hash);
+            writer.WritePropertyName("world");
+            writer.WriteRawValue(payload, skipInputValidation: true);
+            writer.WriteEndObject();
+        }
+
+        return buffer.ToArray();
     }
 
     private static async Task<(RemotePlayer, PipeReader)> PlayerAsync()
