@@ -1,4 +1,4 @@
-﻿// <copyright file="FenrirUpgradeCraftingGold.cs" company="MUnique">
+// <copyright file="FenrirUpgradeCraftingGold.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -148,7 +148,7 @@ public class FenrirUpgradeCraftingGold : BaseItemCraftingHandler
         if (randomWeapons.Any())
         {
             items.Add(new CraftingRequiredItemLink(randomWeapons,
-                new TransientItemCraftingRequiredItem { MinimumAmount = 1, MaximumAmount = 1, Reference = 2 }));
+                new TransientItemCraftingRequiredItem { MinimumAmount = 1, MaximumAmount = 0, Reference = 2 }));
             successRateByItems = (byte)Math.Min(79, randomWeapons.Sum(
                 item => this._priceCalculator.CalculateSellingPrice(item,
                 player.GameContext.Configuration)) * 100 / 1_000_000);
@@ -157,7 +157,7 @@ public class FenrirUpgradeCraftingGold : BaseItemCraftingHandler
         if (randomArmors.Any())
         {
             items.Add(new CraftingRequiredItemLink(randomArmors, new TransientItemCraftingRequiredItem { MinimumAmount =
-                1, MaximumAmount = 1, Reference = 3 }));
+                1, MaximumAmount = 0, Reference = 3 }));
             successRateByItems = (byte)Math.Min(79, randomArmors.Sum(
                 item => this._priceCalculator.CalculateSellingPrice(item,
                 player.GameContext.Configuration)) * 100 / 1_000_000);
@@ -166,7 +166,7 @@ public class FenrirUpgradeCraftingGold : BaseItemCraftingHandler
         if (randomWeaponsGold.Any())
         {
             items.Add(new CraftingRequiredItemLink(randomWeaponsGold,
-                new TransientItemCraftingRequiredItem { MinimumAmount = 1, MaximumAmount = 1, Reference = 4 }));
+                new TransientItemCraftingRequiredItem { MinimumAmount = 1, MaximumAmount = 0, Reference = 4 }));
             successRateByItems = (byte)Math.Min(79, randomWeaponsGold.Sum(
                 item => this._priceCalculator.CalculateSellingPrice(item,
                 player.GameContext.Configuration)) * 100 / 1_000_000);
@@ -175,7 +175,7 @@ public class FenrirUpgradeCraftingGold : BaseItemCraftingHandler
         if (randomArmorsGold.Any())
         {
             items.Add(new CraftingRequiredItemLink(randomArmorsGold,
-                new TransientItemCraftingRequiredItem { MinimumAmount = 1, MaximumAmount = 1, Reference = 4 }));
+                new TransientItemCraftingRequiredItem { MinimumAmount = 1, MaximumAmount = 0, Reference = 4 }));
             successRateByItems = (byte)Math.Min(79, randomArmorsGold.Sum(
                 item => this._priceCalculator.CalculateSellingPrice(item,
                 player.GameContext.Configuration)) * 100 / 1_000_000);
